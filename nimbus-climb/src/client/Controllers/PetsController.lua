@@ -33,7 +33,8 @@
 --       Meta, XpBar, Row_Income | Power | Health | Speed with Label + Value, Work, Perks, ActPut | ActFighter + ActRemove, ActFeed,
 --       ActTrain, ActGarden, ActEvolve).
 --   Phone: the slots in a column on the left (a row on top when the screen is portrait), the same controls on the top row, 104 x
---       160 cards with the pet's name under the picture (held-calls I10: two 14 px lines, never cut, H.cardName), and the
+--       160 cards with the pet's name under the picture (held-calls I10: two 14 px lines, never cut, H.cardName; a portrait
+--       phone, C61: three columns lined up under the three slots, their width from the room before the scroll bar), and the
 --       Detail frame is the Sheet (renamed): over the grid, never over the slots, its actions at the bottom edge.
 -- Picking: a tap on a slot = pick mode (banner + glow); a tap on a pet drops it in at once (BattleRequest "TeamSet", the slot shows
 -- it with a pop and a heavy sound); a pet in another slot swaps; the slot's own pet ends pick mode on its details (Remove);
@@ -1923,6 +1924,7 @@ function H.layoutPhone(W, H0)
 	local chipH = 44
 	local gridX, gridY, gridW, gridH
 	local sheetX, sheetY, sheetW, sheetH
+	local cardW, cardGap, cardPadL = nil, nil, nil -- (held-calls C61) the portrait grid's cells (nil: K.PHONE_CARD)
 	if S.Portrait then
 		-- the slots in a row under the controls, the grid below them
 		-- (LOOK-ui, kitb-look1: the stone showed as an empty block between C and the X) A / B / C share the row from the
@@ -1951,6 +1953,14 @@ function H.layoutPhone(W, H0)
 		gridX, gridY = 6, slotY + 92 + 6
 		gridW, gridH = W - 12, H0 - gridY - 6
 		sheetX, sheetY, sheetW, sheetH = 6, gridY, W - 12, gridH
+		-- (held-calls C61, the owner's pick A: two 104 px cards left an empty third column at 360x640) three columns lined up
+		-- under the three slots: each card starts where its slot starts (the grid's left padding brings the first one to x0,
+		-- the gap is the slots' pitch less the card), as wide as the room before the scroll bar leaves the third one, never
+		-- wider than a slot or 104 px (100 px at 360x640, 104 from 375 px wide)
+		local pitch = slotW + 6
+		local barX = gridX + gridW - SignKit.Sizes.ScrollBarPhone
+		cardW = math.max(1, math.min(K.PHONE_CARD[1], slotW, barX - (x0 + 2 * pitch)))
+		cardGap, cardPadL = pitch - cardW, x0 - gridX
 	else
 		-- the slots in a column on the left, the controls on the top row
 		local slotH = math.floor((H0 - 42 - 6 - 2 * 4) / 3)
@@ -2015,9 +2025,13 @@ function H.layoutPhone(W, H0)
 	U.Well.BackgroundTransparency = 1
 	U.WellStroke.Enabled = false
 	place(U.Grid, 0, 0, gridW, gridH)
-	U.GridLayout.CellSize = UDim2.fromOffset(K.PHONE_CARD[1], K.PHONE_CARD[2])
-	U.GridLayout.CellPadding = UDim2.fromOffset(K.PHONE_CARD[3], K.PHONE_CARD[3])
+	S.CardW = cardW or K.PHONE_CARD[1] -- (held-calls C61) H.layoutCard reads it
+	U.GridLayout.CellSize = UDim2.fromOffset(S.CardW, K.PHONE_CARD[2])
+	U.GridLayout.CellPadding = UDim2.fromOffset(cardGap or K.PHONE_CARD[3], K.PHONE_CARD[3])
 	H.gridPad(2)
+	if cardPadL and U.GridPad then
+		U.GridPad.PaddingLeft = UDim.new(0, cardPadL)
+	end
 	SignKit.Scroll(U.Grid, SignKit.Sizes.ScrollBarPhone)
 	H.fillEmpty()
 	place(U.D.Frame, sheetX, sheetY, sheetW, sheetH)
@@ -2135,8 +2149,10 @@ function H.layout()
 	end
 	U.Well.BackgroundTransparency = 0
 	U.WellStroke.Enabled = true
+	local cardW = S.CardW
 	if phone then
 		H.layoutPhone(W, H0)
+		cardsStale = cardsStale or S.CardW ~= cardW -- (held-calls C61) a portrait card's width follows the screen's
 	else
 		H.layoutPC(W, H0)
 	end

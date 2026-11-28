@@ -360,10 +360,11 @@ local function clientScenarios()
 						okLeft = okLeft and math.abs(off[i]) <= 2
 					end
 					T.check(okLeft, tag .. ": ...lined up under the three team slots (left edges within 2 px)", fmt("%.1f, %.1f, %.1f px off", off[1], off[2], off[3]))
-					local want = math.min(104, slots[1].W, math.floor((barL - slots[1].X - 2 * 6) / 3))
+					-- the room the third slot's column leaves before the scroll bar, never over a slot's width or 104 px
+					local want = math.min(104, slots[1].W, math.floor(barL - slots[3].X + 0.001))
 					local sameW = math.abs(row[1].W - row[2].W) <= 0.5 and math.abs(row[2].W - row[3].W) <= 0.5
 					T.check(sameW and math.abs(row[1].W - want) <= 1 and row[1].W <= 104 + 0.5,
-						tag .. ": ...one width: the room from slot 1 to the scroll bar in three, never over a slot's width or 104 px",
+						tag .. ": ...one width: the room the third column leaves before the scroll bar, never over a slot's width or 104 px",
 						fmt("%.1f / %.1f / %.1f px, want %d (slot %.1f, bar at %.1f)", row[1].W, row[2].W, row[3].W, want, slots[1].W, barL))
 					T.check(row[3].R <= barL + 0.5 and row[3].R <= g.R + 0.5, tag .. ": ...the third card clear of the scroll bar, inside the grid",
 						fmt("card ends %.1f, bar from %.1f, grid ends %.1f", row[3].R, barL, g.R))
