@@ -253,7 +253,14 @@ local rng = Random.new()
 local UI = {} -- Gui, Stack, StackScale, ToastPad, ResultPad, ResultHolder
 local scalers = {}
 local toasts = {} -- live toasts, oldest first
-local waiting = {} -- toasts pushed out for room: { Text, Kind, Duration, Until, Seq, Keep }, oldest first (by Seq)
+local waiting = {} -- toasts pushed out for room: { Source, Kind, Duration, Until, Seq, Keep }, oldest first (by Seq)
+-- (C7 review 3b) when the last shown toast was dismissed: its slide-out (0.22 s) and its slot's collapse (0.25 .. 0.43 s)
+-- run 0.43 s, its slot destroyed a frame or two later (two chained task.delays); a waiting toast is not brought back on
+-- top meanwhile (flushWaiting)
+local COLLAPSE_SECONDS = 0.5
+local lastDismissAt = -math.huge
+local lastDismissed = nil -- that toast (newestNeed holds the column's place for it)
+local collapseRetry = false -- a flushWaiting is scheduled for the end of a collapse
 local holders = {} -- SetHeld owners: { [who] = true }; any owner holds the non-"bad" toasts
 local held = {} -- toasts waiting for the hold to end: { Text, Kind, Duration, Keep, Count, At }, oldest first (<= HELD_MAX)
 local released = {} -- held toasts let go and not shown yet (the drain), oldest first
@@ -554,6 +561,12 @@ end
 -- taller); a one-line toast's MIN_TOAST_H when no toast shows
 local function newestNeed(w)
 	local newest = toasts[#toasts]
+	-- (C7 review 3b) the last toast leaving: the column keeps its place for it until its slot has gone (COLLAPSE_SECONDS).
+	-- 2398361b went back to the corner under the strips at once, so the leaving toast slid 38 px (667 x 375) to 75 px
+	-- (640 x 360) down as it faded, at 667 x 375 onto the DASH / RUN
+	if not newest and lastDismissed and os.clock() - lastDismissAt < COLLAPSE_SECONDS then
+		newest = lastDismissed
+	end
 	local need = MIN_TOAST_H
 	if newest and newest.Card and newest.Card.Size.Y.Scale == 0 then
 		local h = newest.Card.Size.Y.Offset
@@ -871,7 +884,10 @@ local function trimToasts()
 			keepWaits = keepWaits + (entry.Keep and 1 or 0)
 		end
 		if shownFor < WAIT_MIN_SHOWN and left > MIN_DURATION and (#waiting < WAIT_MAX or (toast.KeepDrop and keepWaits < MAX_TOASTS)) then
-			local entry = { Text = toast.Text, Kind = toast.Kind, Duration = left, Until = now + WAIT_SECONDS, Seq = toast.Seq or 0, Keep = toast.KeepDrop == true }
+			-- (C4 review 3) the text as sent (Source), so addToast words it again for the device in use when it comes back
+			-- (2398361b queued the shown words: a touch laptop tapped, then typed on, read "Tap the battle buttons")
+			local source = type(toast.Source) == "string" and toast.Source or toast.Text
+			local entry = { Source = source, Kind = toast.Kind, Duration = left, Until = now + WAIT_SECONDS, Seq = toast.Seq or 0, Keep = toast.KeepDrop == true }
 			local at = #waiting + 1
 			for i, other in ipairs(waiting) do
 				if (other.Seq or 0) > entry.Seq then
@@ -1207,6 +1223,7 @@ function dismissToast(toast)
 		end
 		return
 	end
+	lastDismissAt, lastDismissed = os.clock(), toast
 	tween(toast.Card, 0.22, { Position = UDim2.new(0, TOAST_W + 40, 0, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	setToastAlpha(toast, 1, 0.22)
 	task.delay(0.25, function()
@@ -1478,16 +1495,33 @@ function flushWaiting()
 	-- (kit-b) an empty column always takes it, as the held toasts' drain does (drainStep) and as a new toast is always
 	-- shown (trimToasts keeps the newest): a text taller than a short column (the strips stacked down a landscape phone)
 	-- waited for room it could never get and was never read
-	if #toasts > 0 and not columnFits(entry.Text) then
+	-- measured in the words it will show with (addToast words the Source for the device in use)
+	local words = truncateText(toastWords(entry.Source), MAX_TOAST_CHARS)
+	if #toasts > 0 and not columnFits(words) then
 		return -- still no room: tried again when the next toast leaves
 	end
 	-- (C7 review) ... except where a TOAST_KEEP_CLEAR button leaves it no room (the ring's between-round Leave): it waits on
 	-- for the button to go (followPanels tries again)
-	if place.Keep and estimateToastHeight(entry.Text) > (place.Keep - place.Top) / math.max(0.01, currentScale()) then
+	if place.Keep and estimateToastHeight(words) > (place.Keep - place.Top) / math.max(0.01, currentScale()) then
+		return
+	end
+	-- (C7 review 3b) not while a dismissed toast's slot is still collapsing: the new toast goes on top and pushed the leaving
+	-- one a slot down as it faded (2398361b, 667x375: onto the DASH / RUN for about 0.10 s). Tried again once it has gone
+	local settle = lastDismissAt + COLLAPSE_SECONDS - now
+	if settle > 0 then
+		if not collapseRetry then
+			collapseRetry = true
+			task.delay(settle + 0.02, function()
+				collapseRetry = false
+				if #waiting > 0 then
+					flushWaiting()
+				end
+			end)
+		end
 		return
 	end
 	table.remove(waiting, 1)
-	addToast(entry.Text, entry.Kind, entry.Duration, entry.Seq)
+	addToast(entry.Source, entry.Kind, entry.Duration, entry.Seq)
 end
 
 -- (quick wins, review round 1) the drain of the released held toasts: one every HELD_PACE seconds while the column has

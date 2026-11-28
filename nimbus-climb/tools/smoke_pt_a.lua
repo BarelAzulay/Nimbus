@@ -1019,8 +1019,48 @@ local function clientScenarios()
 					d2.start()
 					T.check(not (card and shown(card)), tag .. ": (setup) the card has gone with the next round's start")
 					local read, first = {}, {}
+					-- (C7 review 3b) frame by frame through the hand-overs: a dismissed toast (sliding out, its slot collapsing)
+					-- never moves down. 2398361b brought a waiting toast back on top while the leaving toast's slot was still
+					-- there (the 0.3 s flush, or the half-second follow), so the leaving one went a slot down as it faded (at
+					-- 667x375 onto the DASH / RUN for about 0.10 s); and the last toast leaving, the column went back to the
+					-- corner under the strips at once, taking the leaving one 38 to 75 px down with it
+					-- (a hand-over: a toast slides in within a second of one starting to leave)
+					local cards, frame, handovers, down, lastGone = {}, 0, 0, {}, -math.huge
+					local function track()
+						frame = frame + 1
+						local gui = pg():FindFirstChild("NimbusNotify")
+						for _, c in ipairs(gui and gui:GetDescendants() or {}) do
+							if c.Name == "Toast" and c:IsA("GuiObject") then
+								local label = c:FindFirstChild("Text")
+								local alpha = label and label.TextTransparency or 0
+								local r = rect(c)
+								local st = cards[c]
+								if not st then
+									st = { card = c, text = label and label.Text or "?" }
+									cards[c] = st
+									if frame - lastGone <= 30 then
+										handovers = handovers + 1
+									end
+								end
+								if st.gone then
+									if r.Y > st.y + 0.5 then
+										down[#down + 1] = fmt("%.2f s '%s...' y %.0f -> %.0f", frame / 30, st.text:sub(1, 18), st.y, r.Y)
+									end
+									st.y = r.Y
+								elseif alpha < 0.05 and c.Position.X.Offset < 0.5 then
+									st.seen = true
+								elseif st.seen then
+									st.gone, st.y = true, r.Y
+									lastGone = frame
+								end
+							end
+						end
+					end
 					for i = 1, 150 do
-						KC.advance(0.2)
+						for _ = 1, 6 do
+							KC.advance(1 / 30) -- as KC.advance(0.2): six steps of the mock's 1/30 s
+							track()
+						end
 						for text in pairs(readable()) do
 							read[text] = (read[text] or 0) + 0.2
 							first[text] = first[text] or 0.2 * i
@@ -1035,6 +1075,9 @@ local function clientScenarios()
 					end
 					T.check(short == 0, tag .. ": after the card has gone each of the round's four toasts is read 1.5 s or more",
 						table.concat(all, "; "))
+					T.check(handovers >= 1, tag .. ": (setup) a waiting toast came back while a shown one was leaving", tostring(handovers))
+					T.check(#down == 0, tag .. ": frame by frame through the hand-overs no leaving toast moves down",
+						handovers .. " hand-overs; " .. table.concat(down, "; "))
 					if type(T.info) == "function" then
 						T.info(tag .. ": read after the card: " .. table.concat(all, "; "))
 					end
@@ -1812,11 +1855,63 @@ local function clientScenarios()
 			pcall(endTutorial, total)
 		end
 		signs.Root:Destroy()
+		-- (C4 review 3) a toast that waited is worded again for the device in use when it comes back: on a touch laptop at
+		-- 844x390 (a player's full HUD) the ring's start toast, sent after a tap, waits behind the between-round card; a key is
+		-- pressed; the card goes. 2398361b queued the shown words, so it came back as "... Tap the battle buttons" on a keyboard
+		local RING_KEYS = "Champion Ring, round 9: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash"
+		local RING_TAP = "Champion Ring, round 9: Obsidian Phoenix! Tap the battle buttons"
+		local Cfg = shared("Config")
+		local CASH, GEMS = (Cfg and Cfg.Attr.Cash) or "Cash", (Cfg and Cfg.Attr.Gems) or "Gems"
+		local LPs = game:GetService("Players").LocalPlayer
+		local oldStrips = { LPs:GetAttribute(CASH), LPs:GetAttribute(GEMS) }
+		local function ringToast()
+			for _, t in ipairs(toasts()) do
+				if t.Label and t.Label.Text:sub(1, 22) == RING_KEYS:sub(1, 22) then
+					return t.Label.Text
+				end
+			end
+			return nil
+		end
+		Mock.SetViewport(844, 390)
+		LPs:SetAttribute(CASH, 48200)
+		LPs:SetAttribute(GEMS, 320)
+		tapped("Touch")
+		KC.advance(9)
+		local d = newBattle("Ring", 8)
+		local ok2, err2 = pcall(function()
+			if not T.check(d ~= nil, "device switch: (setup) a ring round") then
+				return
+			end
+			d.start()
+			d.finish(ringWon(8))
+			KC.advance(0.9)
+			local bg = pg():FindFirstChild("NimbusBattle")
+			local card = bg and bg:FindFirstChild("NextRoundCard", true)
+			if not T.check(card ~= nil and shown(card), "device switch: (setup) the between-round card shows") then
+				return
+			end
+			send({ { RING_KEYS, "info", 8 } })
+			T.check(ringToast() == nil, "device switch: (setup) the ring's start toast waits behind the between-round card", tostring(ringToast()))
+			tapped("Keyboard")
+			KC.advance(0.5)
+			d.finish(ringFinal(8))
+			local waited = 0
+			while not ringToast() and waited < 9.5 do
+				KC.advance(0.5)
+				waited = waited + 0.5
+			end
+			T.check(ringToast() == RING_KEYS, "device switch: a toast that waited behind the card, a key pressed meanwhile, comes back in keyboard words",
+				tostring(ringToast()) .. " (touch words: " .. RING_TAP .. ") after " .. waited .. " s")
+		end)
+		pcall(closeBattle)
+		LPs:SetAttribute(CASH, oldStrips[1])
+		LPs:SetAttribute(GEMS, oldStrips[2])
 		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled = old[3], old[4], old[5], old[6]
 		tapped("Keyboard")
 		Mock.SetViewport(old[1], old[2])
 		KC.advance(9)
 		T.check(ok, "device switch: the checks ran", tostring(err))
+		T.check(ok2, "device switch: the waiting toast checks ran", tostring(err2))
 		KC.flushErrors("pta_device_switch")
 	end)
 
