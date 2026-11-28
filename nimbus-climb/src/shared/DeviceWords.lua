@@ -18,7 +18,9 @@
 --   DeviceWords.Watch()                 (client, once; PromptController.Init) every marked label shows its words in this
 --                                        device's words while its text is the marked one, follows a change of device, and
 --                                        fits: a pixel tag's boxes sized in px grow by the longer words (the sign stays as
---                                        built on a keyboard), a fixed board's text steps down to fit (never under MIN_PX)
+--                                        built on a keyboard), a fixed board's text steps down to fit (never under MIN_PX);
+--                                        a label that leaves the game is put back as built and forgotten
+--   DeviceWords._Watched() -> n         (client; the smoke tests) the marked labels Watch holds a state for
 -- Requires nothing (the services, read when called). Plain Lua 5.1-compatible syntax only.
 
 local DeviceWords = {}
@@ -213,17 +215,19 @@ function DeviceWords.Mark(label, source)
 	game:GetService("CollectionService"):AddTag(label, DeviceWords.Tag)
 end
 
-local states = setmetatable({}, { __mode = "k" }) -- label -> { shown, device, base, sizes = { [obj] = rec }, textSize }
+-- label -> { shown, device, base, sizes = { [obj] = rec }, textSize, conns }. (C4 review) Nothing in a state points back
+-- at its label (weak keys are no ephemerons in Luau: a state holding its own key was never collected), and a label that
+-- leaves the game (streamed out, a Food Machine sign rebuilt) is dropped at once (forget), its connections with it
+local states = setmetatable({}, { __mode = "k" })
 local watching = false
 
 -- puts back what a fit changed, where nothing changed it since (a server layout after a new line stands as written)
-local function unfit(st)
+local function unfit(label, st)
 	for obj, rec in pairs(st.sizes or {}) do
 		if obj.Parent and obj.Size == rec.set then
 			obj.Size = rec.orig
 		end
 	end
-	local label = st.label
 	if st.textSize and label.TextSize == st.textSize.set then
 		label.TextSize = st.textSize.orig
 	end
@@ -251,9 +255,13 @@ end
 -- the shown words wider than the label's box: on a pixel tag (BillboardGui) the label and every box above it sized in px
 -- grow by the overflow (the plate keeps its padding; the gui only past its slack), elsewhere (a SurfaceGui board, a box
 -- that cannot grow) the text steps down to fit with FIT_PAD clear each side, never under MIN_PX. Measured from the boxes
--- as built, so it is idempotent.
+-- as built, so it is idempotent. (C4 review) Not before the label is laid out (AbsoluteSize 0: a sign just streamed in, or
+-- a billboard past its MaxDistance): a base of 0 grew the plate by the whole line; Watch fits it once it has a size.
 local function fit(label, st)
 	if not st.sizes then
+		if label.AbsoluteSize.X <= 0 then
+			return
+		end
 		st.sizes = {}
 		st.base = label.AbsoluteSize.X
 	end
@@ -305,8 +313,8 @@ local function apply(label)
 	local text = label.Text
 	if text ~= src and text ~= st.shown then
 		-- the server wrote another line (a claimed gate's owner): it stands as written
-		unfit(st)
 		st.shown, st.device = nil, nil
+		unfit(label, st)
 		return
 	end
 	local device = DeviceWords.Device()
@@ -314,7 +322,9 @@ local function apply(label)
 	if text == want and st.device == device then
 		return
 	end
-	unfit(st)
+	-- (C4 review) nothing shown while the old fit is undone: a size signal fired meanwhile (Watch's refit) fits nothing
+	st.shown, st.device = nil, nil
+	unfit(label, st)
 	st.device, st.shown = device, want
 	if text ~= want then
 		label.Text = want
@@ -334,23 +344,49 @@ function DeviceWords.Watch()
 		if typeof(label) ~= "Instance" or not label:IsA("TextLabel") or states[label] then
 			return
 		end
-		local st = { label = label }
+		local st = {}
 		states[label] = st
-		label:GetPropertyChangedSignal("Text"):Connect(function()
-			apply(label)
-		end)
-		label:GetAttributeChangedSignal(DeviceWords.Attr):Connect(function()
-			apply(label)
-		end)
-		-- (a face that loads after the words were set measures again)
-		label:GetPropertyChangedSignal("TextBounds"):Connect(function()
+		-- (a face that loads after the words were set, or (C4 review) a label laid out only now, measures again)
+		local function refit()
 			if st.shown and st.shown ~= label:GetAttribute(DeviceWords.Attr) and label.Text == st.shown then
 				fit(label, st)
 			end
-		end)
+		end
+		st.conns = {
+			label:GetPropertyChangedSignal("Text"):Connect(function()
+				apply(label)
+			end),
+			label:GetAttributeChangedSignal(DeviceWords.Attr):Connect(function()
+				apply(label)
+			end),
+			label:GetPropertyChangedSignal("TextBounds"):Connect(refit),
+			label:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+				if not st.sizes then
+					refit()
+				end
+			end),
+		}
 		apply(label)
 	end
+	-- (C4 review) a label leaving the game: its state and connections go, and it is put back as built (its keyboard words,
+	-- its sizes), so the same label streamed in again starts afresh (hook) instead of reading as a server-written line
+	local function forget(label)
+		local st = states[label]
+		if not st then
+			return
+		end
+		states[label] = nil
+		for _, conn in ipairs(st.conns or {}) do
+			conn:Disconnect()
+		end
+		unfit(label, st)
+		local src = label:GetAttribute(DeviceWords.Attr)
+		if st.shown and label.Text == st.shown and type(src) == "string" then
+			label.Text = src
+		end
+	end
 	CollectionService:GetInstanceAddedSignal(DeviceWords.Tag):Connect(hook)
+	CollectionService:GetInstanceRemovedSignal(DeviceWords.Tag):Connect(forget)
 	for _, label in ipairs(CollectionService:GetTagged(DeviceWords.Tag)) do
 		hook(label)
 	end
@@ -359,6 +395,15 @@ function DeviceWords.Watch()
 			apply(label)
 		end
 	end)
+end
+
+-- (C4 review; the smoke tests) how many marked labels Watch holds a state for: the ones in the game, none that left
+function DeviceWords._Watched()
+	local n = 0
+	for _ in pairs(states) do
+		n = n + 1
+	end
+	return n
 end
 
 return DeviceWords

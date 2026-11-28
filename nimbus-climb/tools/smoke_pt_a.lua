@@ -6,12 +6,19 @@
 --                        of 57 live toasts lost their second half. A 70-character toast at 1274x580, 1920x1080, 667x375
 --                        and 360x640; the 57 toasts of the live log (studio/toast_log_1274x580.txt) one by one at 1274x580
 --                        (keyboard) and 667x375 (touch); a 90-character toast in the column narrowed beside the 360x640
---                        menu tiles: the label fits its text (TextFits), shows it whole (no "..."), and the card holds it
+--                        menu tiles: the label fits its text (TextFits), shows it whole (no "..."), and the card holds it.
+--                        (review) A 120-character toast there too; the ring's 92-character start toast for a keyboard
+--                        whole (the cap was 90); a reward's sparkle off the text of a toast of several lines
 --   pta_toast_clear      C7: the toast column draws over no live game panel: a dungeon run card ("NimbusDungeonRun".
 --                        "RunCard") under the currency strips, the ring's between-round card ("NimbusBattle".
 --                        "NextRoundCard"), a docked window (NeonKit.Dock: the Care, Arena, Dungeon windows) on the right,
 --                        and the menu tiles (NimbusMenu "MenuColumn") on a 360x640 phone; every toast still inside the
---                        screen and at least one shown
+--                        screen and at least one shown. (review) On phones with their touch keys: a docked window beside
+--                        the menu tiles at 640x360; the real battle HUD between two ring rounds and in a dungeon room at
+--                        844x390, 667x375, 640x360, 390x844 and 360x640, the currency strips pinned (a player's full HUD;
+--                        the tokens strip alone): where a free spot is left (390x844 between rounds, tokens strip) no toast
+--                        on a panel, the fighter and helper cards included; everywhere every toast inside the screen and
+--                        none on the between-round card's Leave (those waiting come back once the card goes)
 --   pta_device_words     C4: DeviceWords.Text per device (keyboard unchanged; touch "tap the button" and the touch
 --                        phrases; gamepad "press X"); on a touch-only screen the toasts, the tutorial card's body and
 --                        objective, an NPC's lines (and the highlighted key words), the update notes and the loading tips
@@ -22,7 +29,9 @@
 --   pta_world_signs      C4: the world signs marked by the server (DeviceWords.Tag, attribute DeviceText) read touch words
 --                        on a phone and fit: a gate nameplate's plate and a pixel tag's card grow by the longer words,
 --                        a fixed board's text steps down (never under 14 px); back on a keyboard the sign is as built; a
---                        line the server writes (a claimed gate's owner) stands as written
+--                        line the server writes (a claimed gate's owner) stands as written. (review) A sign that leaves
+--                        the game is forgotten (DeviceWords._Watched) and put back as built, streamed in again it reads the
+--                        device's words; a line laid out after its words were set grows its plate by the overflow only
 --   pta_sign_marks       C4 (server world): the free gates' nameplate line, the FREE HOME board's line and the Food
 --                        Machine sign's "press E" line at every level carry the mark
 -- Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input and the mock's clamp are put back.
@@ -215,6 +224,24 @@ local function clientScenarios()
 		Mock.SetViewport(old[1], old[2])
 		KC.advance(0.6)
 	end
+	-- (C7 review) at() on a touch phone with its touch RUN / DASH (MobileControls), as a phone boot builds them (this world
+	-- booted as a desktop): the column's floor over them is part of a phone's layout
+	local function phoneAt(w, h, label, fn)
+		at(w, h, true, label, function(tag)
+			local MC = client("Controllers/MovementController")
+			if MC and MC._TouchButtons then
+				MC._TouchButtons(true)
+				KC.advance(0.6)
+			end
+			local ok, err = pcall(fn, tag)
+			if MC and MC._TouchButtons then
+				MC._TouchButtons(false)
+			end
+			if not ok then
+				error(err, 0)
+			end
+		end)
+	end
 	-- the shown toast cards -> { { Card, Label } }
 	local function toasts()
 		local out = {}
@@ -244,6 +271,122 @@ local function clientScenarios()
 	end
 	local FOUR = { { "Magma Cub reached Lv 2!", "good" }, { "Obsidian Phoenix reached Lv 3!", "good" },
 		{ "Room 1 cleared! +$155 +5 tokens", "token" }, { "Stormfang reached Lv 2!", "good" } }
+
+	-- (C7 review) the real battle HUD on a phone: a battle sent the way BattleService sends it (BattleState Start / Snapshot /
+	-- End), as tools/dump_gui.lua's battle:ring:next<n> and dungeon:run draw it. -> { start, finish(payload) } or nil
+	local function petTeam(count, skip)
+		local PetCatalog = shared("PetCatalog")
+		local out, kinds = {}, {}
+		skip = skip or 0
+		for _, def in ipairs(PetCatalog and PetCatalog.Pets or {}) do
+			local sp = type(def.Special) == "table" and def.Special.Kind or nil
+			if sp and def.Role == "Combat" and not kinds[sp] and def.Rarity ~= "Secret" and not def.EventOnly then
+				if skip > 0 then
+					skip = skip - 1
+				else
+					kinds[sp] = true
+					out[#out + 1] = { Key = def.Id, PetId = def.Id, Level = 30 + 2 * #out, Tier = "Normal", Slot = #out + 1, Xp = 100, XpNext = 6000 }
+					if #out >= count then
+						break
+					end
+				end
+			end
+		end
+		return out
+	end
+	local function newBattle(mode, round)
+		local Sim, BCat = shared("BattleSim"), shared("BattleCatalog")
+		if not Sim or not BCat then
+			return nil
+		end
+		local LP = game:GetService("Players").LocalPlayer
+		local me = LP.UserId
+		local id = "pta_" .. mode .. "_" .. tostring(round or 0)
+		local opts = { Mode = mode, Seed = 11, Id = id, Zone = { X = 44, Z = 44 }, TimeLimit = 90, Teams = { { Owner = me, Side = 1, Pets = petTeam(3) } } }
+		local extra = {}
+		local wave = nil
+		if mode == "Ring" then
+			local spec = BCat.ChampionTeam(round, 7)
+			local ch = spec.Champion or {}
+			opts.Round = round
+			opts.Teams[2] = spec
+			extra.Ring = { Round = round, Best = 12, Start = 1, Champion = { PetId = ch.PetId, Level = ch.Level, Tier = ch.Tier, Boss = ch.Boss == true, Name = ch.Name } }
+		else
+			extra.Dungeon = { Floor = 3, Room = 2, Wave = 1, Waves = 3, Name = "Ember Hall", Boss = false }
+			wave = petTeam(4, 3)
+			for _, p in ipairs(wave) do
+				p.Wild = true
+			end
+			if wave[4] then
+				wave[4].Boss = true
+			end
+		end
+		local sim = Sim.new(opts)
+		if not sim then
+			return nil
+		end
+		if wave then
+			sim:SpawnEnemies(wave, { Wave = 1, Anchor = { 0, 12 } })
+		end
+		local d = { id = id }
+		function d.start()
+			local p = sim:Describe()
+			p.BattleId = id
+			p.Zone = { CFrame = CFrame.new(0, 200, 0), Size = Vector3.new(p.Zone.X, 30, p.Zone.Z), X = p.Zone.X, Z = p.Zone.Z }
+			p.Names = { [tostring(me)] = LP.Name }
+			p.Side, p.Spectator, p.T = 1, false, sim:Time()
+			p.Ring, p.Dungeon = extra.Ring, extra.Dungeon
+			LP:SetAttribute("InBattle", id)
+			KC.toClient("BattleState", "Start", p, id)
+			for _ = 1, 3 do
+				sim:Step(0.1)
+				local snap = sim:Snapshot()
+				snap.BattleId = id
+				KC.toClient("BattleState", "Snapshot", snap, id)
+				KC.advance(0.1)
+			end
+		end
+		function d.finish(payload)
+			payload.BattleId = id
+			KC.toClient("BattleState", "End", payload, id)
+			KC.advance(0.1)
+		end
+		return d
+	end
+	local function ringWon(round)
+		return { Mode = "Ring", Outcome = "Win", Won = true, Spectator = false, Reason = "Wipe",
+			Rewards = { Won = true, Next = round + 1, Round = round, Cash = 428, Xp = 20 + 6 * round, Tokens = 0, Record = false, LevelUps = 0 } }
+	end
+	local function ringFinal(round)
+		return { Mode = "Ring", Outcome = "Left", Won = false, Spectator = false, Reason = "Forfeit", Round = round,
+			Rewards = { Won = false, Final = true, Round = round, Cash = 0, Xp = 0, Run = { Wins = 1, Cash = 428, Xp = 68, Tokens = 0, Round = round, Start = 1, Best = 12 } } }
+	end
+	-- the battle over: no InBattle, the result card's OK
+	local function closeBattle()
+		game:GetService("Players").LocalPlayer:SetAttribute("InBattle", nil)
+		KC.advance(4)
+		local bg = pg():FindFirstChild("NimbusBattle")
+		local ok = bg and bg:FindFirstChild("OkButton", true)
+		if ok and shown(ok) then
+			Mock.Click(ok)
+		end
+		KC.advance(0.5)
+	end
+	-- the shown parts of a battle HUD holder (Root.Team: the fighter card and the helper cards)
+	local function battleParts(name)
+		local bg = pg():FindFirstChild("NimbusBattle")
+		local holder = bg and bg:FindFirstChild(name, true)
+		local out = {}
+		for _, part in ipairs(holder and shown(holder) and holder:GetChildren() or {}) do
+			if part:IsA("GuiObject") and shown(part) and part.AbsoluteSize.X > 4 then
+				out[#out + 1] = part
+			end
+		end
+		return out
+	end
+	-- the four toasts tools/dump_gui.lua's toasts:<scenario> lays over a scene
+	local DUMP_FOUR = { { "Welcome back to Nimbus Climb!", "info", 8 }, { "Checkpoint 2/4 reached!", "good", 8 }, { "Not enough cloud tokens", "bad", 8 },
+		{ "+25 cloud tokens", "token", 8 } }
 
 	----------------------------------------------------------------------------------------------------------------
 	-- C1 pta_toast_lines
@@ -369,12 +512,54 @@ local function clientScenarios()
 			end)
 		end
 
+		-- (C1 review) a server toast over 90 characters shows whole (the cap was 90): the ring's start toast for a keyboard with
+		-- a 16-letter champion (BattleService.EnterRing, 92 characters; it read "... Shift = da..."); and a reward's sparkle
+		-- keeps off the text of a toast of several lines (its tip touched "Legendary" beside the chip's corner)
+		for _, s in ipairs({ { 1274, 580 }, { 1920, 1080 } }) do
+			at(s[1], s[2], false, "long server toast", function(tag)
+				Mock.ClampWrappedLines = true
+				local ok, err = pcall(function()
+					local RING = "Champion Ring, round 1: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash"
+					T.check(#RING == 92, "long server toast: (setup) the ring's start toast is 92 characters", tostring(#RING))
+					local TOKEN = "Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index."
+					send({ { RING, "info", 8 }, { TOKEN, "token", 8 } })
+					local found = toastWith(RING)
+					if T.check(found ~= nil, tag .. ": the 92-character ring toast shows its whole text (no '...')") then
+						checkLines(tag .. " ring toast", found)
+					end
+					local token = toastWith(TOKEN)
+					local icon = token and token.Card:FindFirstChild("Icon")
+					local sparkle = icon and icon:FindFirstChild("Sparkle")
+					if T.check(sparkle ~= nil and token.Label ~= nil, tag .. ": (setup) the token toast and its sparkle") then
+						local sr, lr = rect(sparkle), rect(token.Label)
+						T.check(lr.B - lr.Y > 1.5 * token.Label.TextSize * (token.Card.AbsoluteSize.Y / math.max(1, token.Card.Size.Y.Offset)),
+							tag .. ": (setup) the token toast takes more than one line", show(lr))
+						T.check(sr.R <= lr.X + 0.01, tag .. ": the sparkle keeps off the text column of a toast of several lines",
+							"sparkle " .. show(sr) .. ", text " .. show(lr))
+					end
+				end)
+				Mock.ClampWrappedLines = false
+				if not ok then
+					error(err, 0)
+				end
+			end)
+		end
+
 		-- the column narrowed beside the 360x640 menu tiles (C7): a 90-character toast keeps every line there too
 		at(360, 640, true, "narrow toast", function(tag)
 			Mock.ClampWrappedLines = true
 			local ok, err = pcall(function()
 				local NINETY = "Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index. Your team cheers!!!"
 				T.check(#NINETY == 90, "narrow toast: (setup) the toast is 90 characters", tostring(#NINETY))
+				-- (C1 review) the longest a toast may be now (NotifyController MAX_TOAST_CHARS 120): whole in the narrowest column
+				local MOST = NINETY .. " Each one of them is yours now"
+				T.check(#MOST == 120, "narrow toast: (setup) the longest toast is 120 characters", tostring(#MOST))
+				send({ { MOST, "info" } })
+				local most = toastWith(MOST)
+				if T.check(most ~= nil, tag .. ": a 120-character toast shows whole in the narrowest column") then
+					checkLines(tag .. " 120 characters", most)
+				end
+				KC.advance(9)
 				send({ { NINETY, "token" } })
 				local found = toastWith(NINETY)
 				if T.check(found ~= nil, tag .. ": the 90-character toast shows whole") then
@@ -510,6 +695,213 @@ local function clientScenarios()
 			end
 			T.check(#tiles >= 2, tag .. ": (setup) the menu's tiles found", tostring(#tiles))
 		end)
+
+		-- (C7 review, finding 2) a 640x360 phone with a docked window (a Care window) beside the real menu tiles: the column
+		-- left of the window, narrowed past the tiles (the full-width column there had 33 px of room, so it lay on the window)
+		if NeonKit and type(NeonKit.Dock) == "function" then
+			phoneAt(640, 360, "toasts vs docked window and menu tiles", function(tag)
+				local menu = pg():FindFirstChild("NimbusMenu")
+				local column = menu and menu:FindFirstChild("MenuColumn", true)
+				T.check(column ~= nil and shown(column), tag .. ": (setup) the menu tiles show")
+				local gui = Instance.new("ScreenGui")
+				gui.Name = "PtaDockTest"
+				gui.IgnoreGuiInset = false
+				gui.Parent = pg()
+				local holder = Instance.new("Frame")
+				holder.Name = "Holder"
+				holder.Parent = gui
+				local dock = NeonKit.Dock(holder, nil, 560, 560)
+				KC.advance(0.2)
+				local ok, err = pcall(function()
+					send(DUMP_FOUR)
+					checkClear(tag, "docked window", rect(holder))
+					for _, d in ipairs(column and column:GetDescendants() or {}) do
+						if d:IsA("GuiObject") and d.Name:sub(1, 6) == "Entry_" and shown(d) then
+							checkClear(tag, d.Name, rect(d))
+						end
+					end
+				end)
+				if dock and dock.Disconnect then
+					pcall(dock.Disconnect)
+				end
+				gui:Destroy()
+				KC.advance(0.1)
+				if not ok then
+					error(err, 0)
+				end
+			end)
+		end
+
+		-- (C7 review, finding 1) the real battle HUD on phones (tools/dump_gui.lua toasts:battle:ring:next8 and
+		-- toasts:dungeon:run), its currency strips pinned (withStrips). Where a free spot is left (390x844 between two ring
+		-- rounds with the tokens strip alone: under the strips, right of the fighter card) no toast lies on a live panel, the
+		-- player's own fighter and helper cards included. Where none is (every phone with a player's full HUD, the landscape
+		-- phones and 360x640 between rounds, every phone in a dungeon room: which panel a toast may then cover is the owner's
+		-- call, held) every toast stays inside the screen and off the between-round card's Leave (a toast with no room above
+		-- it waits, and comes back once the card has gone)
+		local PHONES = { { 844, 390 }, { 667, 375 }, { 640, 360 }, { 390, 844 }, { 360, 640 } }
+		local FREE = { ["390x844"] = true }
+		-- the HUD's currency strips, pinned (they set the column's top, so the room a free spot has): "full" = Cash, Gems
+		-- and Tokens, as the server writes them for every player; "tokens" = the Tokens strip alone (the smoke world's boot,
+		-- where 390x844 keeps a free spot). Left as found afterwards (another section may have set them)
+		local Cfg = shared("Config")
+		local CASH, GEMS = (Cfg and Cfg.Attr.Cash) or "Cash", (Cfg and Cfg.Attr.Gems) or "Gems"
+		local function withStrips(full, fn)
+			local LPs = game:GetService("Players").LocalPlayer
+			local old = { LPs:GetAttribute(CASH), LPs:GetAttribute(GEMS) }
+			LPs:SetAttribute(CASH, full and 48200 or nil)
+			LPs:SetAttribute(GEMS, full and 320 or nil)
+			KC.advance(0.3)
+			local ok, err = pcall(fn)
+			LPs:SetAttribute(CASH, old[1])
+			LPs:SetAttribute(GEMS, old[2])
+			KC.advance(0.3)
+			if not ok then
+				error(err, 0)
+			end
+		end
+		local function teamClear(tag)
+			local parts = battleParts("Team")
+			T.check(#parts >= 2, tag .. ": (setup) the fighter card and the helper cards show", tostring(#parts))
+			for _, part in ipairs(parts) do
+				checkClear(tag, "team " .. part.Name, rect(part))
+			end
+		end
+		-- every toast inside the screen (the held cases: no free spot)
+		local function onScreen(tag, what)
+			local list, out = toasts(), {}
+			for _, t in ipairs(list) do
+				local r = rect(t.Card)
+				if r.X < -0.5 or r.R > Mock.Viewport.X + 0.5 or r.Y < -0.5 or r.B > Mock.Viewport.Y + 0.5 then
+					out[#out + 1] = show(r)
+				end
+			end
+			T.check(#list >= 1, tag .. ": at least the newest toast shows (" .. what .. ")", tostring(#list))
+			T.check(#out == 0, tag .. ": every toast inside the screen (" .. what .. ")", table.concat(out, "; "))
+		end
+		for _, s in ipairs(PHONES) do
+		for _, full in ipairs({ false, true }) do
+			phoneAt(s[1], s[2], full and "ring between rounds, full HUD" or "ring between rounds, tokens strip", function(tag)
+			withStrips(full, function()
+				local d = newBattle("Ring", 8)
+				if not T.check(d ~= nil, tag .. ": (setup) a ring round (BattleSim + ChampionTeam)") then
+					return
+				end
+				local ok, err = pcall(function()
+					d.start()
+					d.finish(ringWon(8))
+					KC.advance(0.9)
+					local bg = pg():FindFirstChild("NimbusBattle")
+					local card = bg and bg:FindFirstChild("NextRoundCard", true)
+					local leave = card and card:FindFirstChild("LeaveButton", true)
+					if not T.check(card ~= nil and shown(card) and leave ~= nil and shown(leave), tag .. ": (setup) the between-round card and its Leave show") then
+						return
+					end
+					send(DUMP_FOUR)
+					checkClear(tag, "between-round card's Leave", rect(leave))
+					if FREE[s[1] .. "x" .. s[2]] and not full then
+						teamClear(tag)
+						checkClear(tag, "between-round card (a free spot is left)", rect(card))
+						local top = bg:FindFirstChild("TopCard", true)
+						if top and shown(top) then
+							checkClear(tag, "top card (a free spot is left)", rect(top))
+						end
+					end
+					-- the card goes (the run ends here): a toast that waited comes back. With the tokens strip the column has room
+					-- for it at once (within the half-second follow: 4c871365 kept it waiting until a shown toast left, about 7 s);
+					-- with the full HUD the column holds one toast in that corner, so it comes back when the shown one leaves
+					local seen, before = {}, #toasts()
+					for _, t in ipairs(toasts()) do
+						seen[t.Label and t.Label.Text or ""] = true
+					end
+					d.finish(ringFinal(8))
+					local back, waited, limit = false, 0, full and 9.5 or 2.2
+					while not back and waited < limit - 1e-6 do
+						local step = math.min(0.5, limit - waited)
+						KC.advance(step)
+						waited = waited + step
+						for _, t in ipairs(toasts()) do
+							if not seen[t.Label and t.Label.Text or ""] then
+								back = true
+							end
+						end
+					end
+					T.check(not shown(card) and back, tag .. (full and ": a toast that waited shows once there is room (after the card)"
+						or ": the toasts that waited come back once the card has gone"),
+						before .. " shown with the card, " .. #toasts() .. " after " .. waited .. " s, a new one: " .. tostring(back))
+				end)
+				pcall(closeBattle)
+				if not ok then
+					error(err, 0)
+				end
+			end)
+			end)
+		end
+		end
+		-- the real order of a won round: its toasts first, the card a moment later (the column follows; at 844x390 no toast
+		-- stays on the card's Leave, not even the newest)
+		phoneAt(844, 390, "ring toasts then card", function(tag)
+		withStrips(true, function()
+			local d = newBattle("Ring", 8)
+			if not T.check(d ~= nil, tag .. ": (setup) a ring round") then
+				return
+			end
+			local ok, err = pcall(function()
+				d.start()
+				send({ { "Round 8 won! +$428, +68 XP (new record: x3 Cash!)", "token", 8 }, { "Stormfang reached Lv 5! Power 101, Health 573, Speed 273", "good", 8 } })
+				d.finish(ringWon(8))
+				KC.advance(1.2)
+				local bg = pg():FindFirstChild("NimbusBattle")
+				local card = bg and bg:FindFirstChild("NextRoundCard", true)
+				local leave = card and card:FindFirstChild("LeaveButton", true)
+				if T.check(leave ~= nil and shown(leave), tag .. ": (setup) the between-round card's Leave shows") then
+					local list, bad = toasts(), {}
+					for _, t in ipairs(list) do
+						if overlap(rect(t.Card), rect(leave)) then
+							bad[#bad + 1] = show(rect(t.Card))
+						end
+					end
+					T.check(#bad == 0, tag .. ": no toast on the between-round card's Leave after the column followed the card", table.concat(bad, "; ") .. " | Leave " .. show(rect(leave)))
+				end
+				d.finish(ringFinal(8))
+			end)
+			pcall(closeBattle)
+			if not ok then
+				error(err, 0)
+			end
+		end)
+		end)
+		for _, s in ipairs(PHONES) do
+			phoneAt(s[1], s[2], "dungeon run", function(tag)
+			withStrips(true, function()
+				local d = newBattle("Dungeon")
+				if not T.check(d ~= nil, tag .. ": (setup) a dungeon room (BattleSim + a wild wave)") then
+					return
+				end
+				local LP = game:GetService("Players").LocalPlayer
+				local ok, err = pcall(function()
+					d.start()
+					KC.toClient("DungeonState", "Lobby", { Parties = {}, Mine = nil, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
+					LP:SetAttribute("InBattle", "PtaD7")
+					KC.toClient("DungeonState", "Run", { RunId = "PtaD7", Floor = 3, Name = "Flooded Vaults", Element = "Water", Room = 2, RoomCount = 4, Wave = 2, Waves = 2,
+						State = "Fight", Members = { { UserId = LP.UserId, Name = LP.Name, Downed = false, Left = false } }, Joinable = true })
+					KC.advance(0.6)
+					local rg = pg():FindFirstChild("NimbusDungeonRun")
+					local chip = rg and rg:FindFirstChild("RunChip", true)
+					T.check(chip ~= nil and shown(chip) and #battleParts("Team") >= 2, tag .. ": (setup) the run chip and the fighter and helper cards show")
+					send(DUMP_FOUR)
+					onScreen(tag, "a dungeon room on a phone")
+					d.finish({ Mode = "Dungeon", Outcome = "Win", Won = true, Spectator = false, Reason = "Cleared", Rewards = { Dungeon = true } })
+				end)
+				LP:SetAttribute("InBattle", nil)
+				KC.advance(4.5) -- (DungeonController R.check: a run gone without an End is cleared after 3 s)
+				pcall(closeBattle)
+				if not ok then
+					error(err, 0)
+				end
+			end)
+			end)
+		end
 		KC.flushErrors("pta_toast_clear")
 	end)
 
@@ -719,8 +1111,10 @@ local function clientScenarios()
 		f.Parent = parent
 		return f
 	end
-	-- -> { Root, Nameplate = { Gui, Plate, Sub }, Board = { Gui, Info }, Card = { Gui, Plate, Info } }
-	local function buildSigns()
+	-- -> { Root, Nameplate = { Gui, Plate, Sub, LineW }, Board = { Gui, Info }, Card = { Gui, Plate, Info } }. late: the
+	-- nameplate's line has no width yet when the sign enters the game (as a billboard not laid out reads AbsoluteSize 0);
+	-- the caller gives it LineW
+	local function buildSigns(late)
 		local root = Instance.new("Model")
 		root.Name = "PtaSigns"
 		local part = Instance.new("Part")
@@ -767,8 +1161,12 @@ local function clientScenarios()
 			Size = UDim2.new(1, -24, 0, 24), TextXAlignment = Enum.TextXAlignment.Center })
 		-- (tagFit: the card as wide as its widest row and its padding)
 		cPlate.Size = UDim2.fromOffset(math.max(250, math.ceil(row.TextBounds.X) + 24), 90)
+		if late then
+			sub.Size = UDim2.fromOffset(0, 26)
+		end
 		root.Parent = workspace
-		return { Root = root, Nameplate = { Gui = npGui, Plate = plate, Texts = texts, Sub = sub }, Board = { Gui = bGui, Info = info }, Card = { Gui = cGui, Plate = cPlate, Info = row } }
+		return { Root = root, Nameplate = { Gui = npGui, Plate = plate, Texts = texts, Sub = sub, LineW = lineW }, Board = { Gui = bGui, Info = info },
+			Card = { Gui = cGui, Plate = cPlate, Info = row } }
 	end
 	-- the sign's words fit: the text inside its label, the label inside every box above it
 	local function signFits(label)
@@ -846,10 +1244,70 @@ local function clientScenarios()
 				"world signs: back on a keyboard every sign is as built (sizes, text size)")
 		end)
 		signs.Root:Destroy()
+
+		-- (C4 review) the per-sign state: a sign that leaves the game (streamed out, a Food Machine sign rebuilt) is forgotten
+		-- (its state held the label, so it was kept for the whole session) and put back as built; streamed in again it reads
+		-- this device's words afresh. A line laid out only after its words were set (AbsoluteSize 0) grows its plate by the
+		-- overflow, not by the whole line
+		local DW = shared("DeviceWords")
+		local ok2, err2 = pcall(function()
+			if not T.check(DW ~= nil and type(DW._Watched) == "function", "world signs: (setup) DeviceWords._Watched") then
+				return
+			end
+			device(true, false, false)
+			tapped("Touch")
+			local n0 = DW._Watched()
+			local again = buildSigns()
+			KC.advance(0.2)
+			local sub = again.Nameplate.Sub
+			T.check(DW._Watched() == n0 + 3 and sub.Text == "Tap the button at the gate", "world signs: (setup) the three signs are watched, in touch words",
+				n0 .. " -> " .. DW._Watched() .. ", " .. sub.Text)
+			again.Root.Parent = nil
+			KC.advance(0.2)
+			T.check(DW._Watched() == n0, "world signs: a sign that leaves the game is forgotten (no state kept for it)", n0 .. " -> " .. DW._Watched())
+			T.check(sub.Text == "Press E at the gate" and again.Nameplate.Plate.Size == UDim2.fromOffset(math.max(230, 83 + again.Nameplate.LineW + 16), 83),
+				"world signs: ...and put back as built", sub.Text .. " " .. tostring(again.Nameplate.Plate.Size))
+			again.Root.Parent = workspace
+			KC.advance(0.2)
+			T.check(sub.Text == "Tap the button at the gate" and DW._Watched() == n0 + 3, "world signs: the same sign streamed in again reads touch words",
+				sub.Text .. ", " .. DW._Watched())
+			device(false, true, false)
+			tapped("Keyboard")
+			T.check(sub.Text == "Press E at the gate", "world signs: ...and follows the device after that", sub.Text)
+			again.Root:Destroy()
+			KC.advance(0.2)
+			T.check(DW._Watched() == n0, "world signs: a destroyed sign is forgotten", n0 .. " -> " .. DW._Watched())
+		end)
+		local ok3, err3 = pcall(function()
+			device(true, false, false)
+			tapped("Touch")
+			local ref = buildSigns()
+			KC.advance(0.2)
+			local wantW = ref.Nameplate.Plate.Size.X.Offset
+			ref.Root:Destroy()
+			local late = buildSigns(true)
+			KC.advance(0.2)
+			T.check(late.Nameplate.Sub.AbsoluteSize.X == 0 and late.Nameplate.Sub.Text == "Tap the button at the gate",
+				"world signs: (setup) a line with no width yet when its touch words are set", tostring(late.Nameplate.Sub.AbsoluteSize.X))
+			-- the engine lays it out (the mock fires a label's AbsoluteSize change only when asked)
+			late.Nameplate.Sub.Size = UDim2.fromOffset(late.Nameplate.LineW, 26)
+			pcall(function()
+				late.Nameplate.Sub:GetPropertyChangedSignal("AbsoluteSize"):Fire()
+			end)
+			KC.advance(0.2)
+			local gotW = late.Nameplate.Plate.Size.X.Offset
+			T.check(math.abs(gotW - wantW) <= 1, "world signs: a line laid out late grows its plate by the overflow only (as a line laid out at once)",
+				"plate " .. gotW .. " px, laid out at once " .. wantW .. " px")
+			local fits, why = signFits(late.Nameplate.Sub)
+			T.check(fits, "world signs: ...and its touch words fit", why)
+			late.Root:Destroy()
+		end)
 		device(old[1], old[2], old[4])
 		UIS.MouseEnabled = old[3]
 		tapped("Keyboard")
 		T.check(ok, "world signs: the checks ran", tostring(err))
+		T.check(ok2, "world signs: the state checks ran", tostring(err2))
+		T.check(ok3, "world signs: the late layout checks ran", tostring(err3))
 		KC.flushErrors("pta_world_signs")
 	end)
 
