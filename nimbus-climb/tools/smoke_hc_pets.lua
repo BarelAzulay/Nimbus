@@ -16,7 +16,8 @@
 --                         team-number chips. Fails on 3c001a7c (two cards and an empty column at 360x640).
 --   hc_c37_back_left      (C37) pick mode at 844x390, 640x360, 390x844, 360x640 (touch) and 1280x720 (mouse): the cancel is
 --                         a stone "Back" chip (not Red) with the left-arrow lead icon at the LEFT of the banner (its right
---                         edge left of the banner's left edge), >= 200 px from the window's close X on a phone, >= 44 px
+--                         edge left of the banner's left edge), >= 200 px from the window's close X on a phone (360x640's
+--                         336 px window: half its width), >= 44 px
 --                         tall on touch, 16 px text on a phone and 20 on PC; "Back" and the banner's line whole; a tap
 --                         ends pick mode and leaves the window open. Fails on 3c001a7c (a red X 4 px from the close X).
 -- Deterministic: mock clock only. The viewport, the touch flags and the profile are restored at the end.
@@ -410,7 +411,11 @@ local function clientScenarios()
 				local cr, br, xr = H.rect(cancel), H.rect(banner), H.rect(close)
 				T.check(cr.R <= br.X + 0.5, tag .. ": ...at the banner's left (its right edge left of the banner)", H.show(cr) .. " vs banner " .. H.show(br))
 				if phone then
-					T.check(xr.X - cr.R >= 200, tag .. ": ...200 px or more from the close X", fmt("%.1f px (Back ends %.1f, X starts %.1f)", xr.X - cr.R, cr.R, xr.X))
+					-- the plan's phone sizes: 200 px or more; 360x640 (added here: a 336 px window, Back on the second row under
+					-- the X's row) half the window's width or more
+					local ww = H.rect(win).W
+					local need = ww >= 360 and 200 or math.floor(ww / 2)
+					T.check(xr.X - cr.R >= need, fmt("%s: ...%d px or more from the close X", tag, need), fmt("%.1f px (Back ends %.1f, X starts %.1f)", xr.X - cr.R, cr.R, xr.X))
 				end
 				if size[3] then
 					T.check(cr.H >= 44 - 0.01 and cr.W >= 44 - 0.01, tag .. ": ...a 44 px touch target or more", H.show(cr))

@@ -1493,8 +1493,9 @@ team. **Auto-fill best** puts your strongest free pets in (**Undo** takes it bac
 the team (press it twice). Below, every pet you own as a card, sorted **Strongest**, **Rarest** or by **Level**.
 
 - **Tap a slot, then a pet.** The banner says what you are picking; the pet drops in with a thud, no Save button. A
-  pet already in another slot swaps places. Tap the slot again or the X to cancel. If the server says no, the slot goes
-  back at once with the reason and the pick stays armed.
+  pet already in another slot swaps places. Tap the slot again or **Back** (the stone button left of the banner) to
+  cancel; the red X still closes the window. If the server says no, the slot goes back at once with the reason and the
+  pick stays armed.
 - **Tap a pet** to see it: name, level, XP, coins, battle power, health and speed, with **Put in team** (or **Make
   fighter** and **Remove**), **Feed**, **Train**, **Garden** and **Evolve** when it is ready. Feed and Train come back to
   this window on the same pet when you close them. If you came here from a battle panel or the loss screen, Evolve comes

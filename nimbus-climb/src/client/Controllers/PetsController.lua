@@ -38,7 +38,8 @@
 --       Detail frame is the Sheet (renamed): over the grid, never over the slots, its actions at the bottom edge.
 -- Picking: a tap on a slot = pick mode (banner + glow); a tap on a pet drops it in at once (BattleRequest "TeamSet", the slot shows
 -- it with a pop and a heavy sound); a pet in another slot swaps; the slot's own pet ends pick mode on its details (Remove);
--- tap the slot again or X to cancel. Every write is a draft until a sync shows it: a "bad" Notify, or no sync in K.ANSWER s,
+-- tap the slot again or Back (held-calls C37: the stone chip at the banner's left; the X only closes) to cancel. Every
+-- write is a draft until a sync shows it: a "bad" Notify, or no sync in K.ANSWER s,
 -- drops it AT ONCE with a toast and arms the same slot again (a pick that came from pick mode). A gardening pet asks first
 -- (PetBits.askRecall, HomeAction "GardenRecall" stores the team in ONE request); a training pet is refused on the spot.
 -- A hole ("") in a TeamSet keeps the others at their index: the server's kept rule lets a busy pet stay only in its slot.
@@ -1117,7 +1118,10 @@ function H.build()
 		ZIndex = 9,
 	})
 	stroke(U.Banner, SIGN.Wood, 3, 0).LineJoinMode = Enum.LineJoinMode.Miter
-	U.PickCancel = H.chipButton("PickCancel", G.Close, "Red", function()
+	-- (held-calls C37, the owner's pick C: a small red X sat 4 px from the window's red X on a phone, and a wrong tap closed
+	-- the window) the cancel is a stone "Back" chip with the left arrow at the banner's LEFT end (H.layout leads it): the
+	-- window's close X stands alone in its corner. A tap leaves pick mode only
+	U.PickCancel = H.chipButton("PickCancel", "Back", "Gray", function()
 		S.Pick = nil
 		H.refresh()
 	end)
@@ -1897,15 +1901,16 @@ function H.layoutPC(W, H0)
 	place(U.Well, x0, bodyY, wellW, bodyH)
 	U.Well.Visible = true
 	local tap = H.touchSize()
-	local cancelW = math.max(46, tap)
+	local cancelW = math.max(104, tap) -- (held-calls C37) the Back chip: its arrow and word
 	place(U.Sort, x0 + 14, bodyY + 10, 150, tap)
 	U.Sort.TextSize = 20
 	place(U.PetCount, x0 + wellW - 14 - 220, bodyY + 10, 220, tap)
 	S.CountRoom = true
-	place(U.Banner, x0 + 172, bodyY + 10, wellW - 172 - cancelW - 20, tap)
+	-- (held-calls C37) Back right after the sort chip, the banner 8 px after it to the well's edge
+	place(U.PickCancel, x0 + 172, bodyY + 10, cancelW, tap)
+	U.PickCancel.TextSize = 20
+	place(U.Banner, x0 + 172 + cancelW + 8, bodyY + 10, wellW - 172 - cancelW - 22, tap)
 	U.Banner.TextSize = 20
-	place(U.PickCancel, x0 + wellW - 14 - cancelW, bodyY + 10, cancelW, tap)
-	U.PickCancel.TextSize = 24
 	place(U.Grid, 8, 16 + tap, wellW - 16, bodyH - 24 - tap)
 	place(U.D.Frame, W - x0 - detailW, bodyY, detailW, bodyH)
 	U.D.Frame.Name = "Detail"
@@ -1948,8 +1953,9 @@ function H.layoutPhone(W, H0)
 			place(item.Button, x0 + (i - 1) * (slotW + 6), slotY, slotW, 92)
 			H.layoutSlot(item, slotW, 92)
 		end
-		place(U.Banner, x0, rowY, W - 2 * x0 - 52, chipH)
-		place(U.PickCancel, W - x0 - 46, rowY, 46, chipH)
+		-- (held-calls C37) Back at the row's left, the banner from 92 px to the row's end
+		place(U.PickCancel, x0, rowY, 86, chipH)
+		place(U.Banner, x0 + 92, rowY, W - 2 * x0 - 92, chipH)
 		gridX, gridY = 6, slotY + 92 + 6
 		gridW, gridH = W - 12, H0 - gridY - 6
 		sheetX, sheetY, sheetW, sheetH = 6, gridY, W - 12, gridH
@@ -2005,8 +2011,9 @@ function H.layoutPhone(W, H0)
 		U.PhonePowerRoom = powerW >= 100
 		place(U.TeamPower, x, top, math.max(0, powerW), chipH)
 		local bannerX = x0 + 128 + 8
-		place(U.Banner, bannerX, top, W - closeW - 8 - bannerX - 52, chipH)
-		place(U.PickCancel, W - closeW - 8 - 48, top, 46, chipH)
+		-- (held-calls C37) Back at the banner's old left end, the banner 96 px further right up to the close X
+		place(U.PickCancel, bannerX, top, 88, chipH)
+		place(U.Banner, bannerX + 96, top, W - closeW - 14 - bannerX - 96, chipH)
 		gridX, gridY = bannerX, 52
 		gridW, gridH = W - bannerX - 6, H0 - 58
 		sheetX, sheetY, sheetW, sheetH = bannerX, 4, W - bannerX - 6, H0 - 8
@@ -2019,7 +2026,7 @@ function H.layoutPhone(W, H0)
 	end
 	U.Sort.TextSize, U.AutoFill.TextSize, U.Clear.TextSize, U.Undo.TextSize = 15, 15, 15, 16
 	U.Banner.TextSize = 16
-	U.PickCancel.TextSize = 22
+	U.PickCancel.TextSize = 16 -- (held-calls C37) the Back chip's word on a phone
 	-- the grid fills the well; the well is the grid's own frame here
 	place(U.Well, gridX, gridY, gridW, gridH)
 	U.Well.BackgroundTransparency = 1
@@ -2158,6 +2165,10 @@ function H.layout()
 	end
 	-- (F0 review) the sort plank leads with its chevron (led once it has its size and text)
 	PixelIcon.Lead(U.Sort, "down", { Px = phone and 12 or 18 })
+	-- (held-calls C37) Back's arrow at 18 px on every screen, as in the approved picture (the sort's 12 px chevron drew a
+	-- 9 px arrow on a phone, smaller than the word's capitals)
+	PixelIcon.Lead(U.PickCancel, "left", { Px = 18 })
+	H.fitBanner()
 	H.showTeamExtras()
 	if cardsStale then
 		for _, item in pairs(U.Cards) do
@@ -2331,6 +2342,7 @@ function H.refreshTop()
 	H.showTeamExtras() -- (F0 review) the pet count gives the banner its row while picking
 	if picking then
 		U.Banner.Text = S.Pick == 1 and "Pick your fighter" or ("Pick a helper for slot " .. S.Pick)
+		H.fitBanner()
 	end
 	U.Clear.Text = S.ClearArmed ~= 0 and "Tap again to clear" or "Clear"
 	CloudUI.SetStyle(U.Clear, S.ClearArmed ~= 0 and "Red" or "Gray")
@@ -2448,8 +2460,8 @@ function H.fitTeamBusy()
 	U.TeamBusy.Text, U.TeamBusy.TextSize = words[#words], floor
 end
 
--- the pet count and the busy helpers' line where the layout gave them room (not while picking: the banner and Cancel
--- take the sort row)
+-- the pet count and the busy helpers' line where the layout gave them room (not while picking: the banner and Back take
+-- the sort row)
 function H.showTeamExtras()
 	if not U.PetCount then
 		return
@@ -2691,6 +2703,23 @@ function H.slotName(label, name, tier)
 		end
 	end
 	return name
+end
+
+-- (held-calls C37) the pick banner's line stays whole beside the Back chip: its layout size (16 on a phone, 20 on PC) or
+-- smaller while the words need more than its box less 8 px, never under the 14 px screen floor
+function H.fitBanner()
+	local banner = U.Banner
+	if not (banner and banner.Size.X.Offset > 0) then
+		return
+	end
+	local top = S.Mode == "Phone" and 16 or 20
+	local floor = math.min(top, math.ceil(Theme.Readability.MinPx / math.max(0.01, S.Scale or 1) - 0.001))
+	local room = banner.Size.X.Offset - 8
+	local size = top
+	while size > floor and math.ceil(H.metaTextW(banner.Text, size) * META_SPARE) > room do
+		size = size - 1
+	end
+	banner.TextSize = size
 end
 
 -- (playtest 2026-11-28 C36) the room a top-row chip needs for `text` on one line at `size` (its padding included; a
