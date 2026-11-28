@@ -412,11 +412,13 @@ end
 -- stroke ({ Top, Bottom }, gui px): the card lies wholly over it or wholly clear of it (resultSpan), its taps pass through
 -- the card. On a touch screen the touch buttons are the card's floor, not the lower quarter (the big phones' DASH reaches
 -- into that quarter: a card over it ends at the jump button)
-local function bottomLimitFor(toastLeft, toastRight, card)
+-- (C7 review 2) keysOnly: the buttons alone (the touch RUN / DASH, the jump button) and the screen's foot, not the centre
+-- band nor the lower quarter (the floor a toast must never pass, where those two only say where the column should end)
+local function bottomLimitFor(toastLeft, toastRight, card, keysOnly)
 	local vp = viewportSize()
 	local inset = topInset()
-	local limit = (card and isTouchDevice()) and (vp.Y - inset) or (vp.Y - inset) * 0.72
-	if toastLeft < vp.X * (0.5 + CENTRE_BAND) and toastRight > vp.X * (0.5 - CENTRE_BAND) then
+	local limit = ((card and isTouchDevice()) or keysOnly) and (vp.Y - inset) or (vp.Y - inset) * 0.72
+	if not keysOnly and toastLeft < vp.X * (0.5 + CENTRE_BAND) and toastRight > vp.X * (0.5 - CENTRE_BAND) then
 		limit = math.min(limit, vp.Y * (0.5 - CENTRE_BAND) - CENTRE_MARGIN - inset)
 	end
 	local jx0, jx1, jy0 = jumpButton()
@@ -527,12 +529,12 @@ local function toastObstacles()
 end
 
 -- (C7) the room (gui px) a column { Right, Top, Width } has above its lowest allowed y and the panels under it; 0 when a
--- panel covers the column's top
-local function columnRoom(c, panels)
+-- panel covers the column's top. (C7 review 2) keysOnly: down to the panels and buttons only (bottomLimitFor)
+local function columnRoom(c, panels, keysOnly)
 	local vp = viewportSize()
 	local k = currentScale()
 	local left, right = vp.X - c.Right - c.Width, vp.X - c.Right
-	local bottom = bottomLimitFor(left, right)
+	local bottom = bottomLimitFor(left, right, nil, keysOnly)
 	for _, p in ipairs(panels) do
 		if p.X1 > left and p.X0 < right and p.Y1 > c.Top then
 			if p.Y0 <= c.Top then
@@ -542,6 +544,25 @@ local function columnRoom(c, panels)
 		end
 	end
 	return bottom - c.Top
+end
+
+-- (C7 review 2) the design px the newest live toast takes whole (its wood edge included) in a column `w` design px wide:
+-- its card as sized at the column's width now, else its text measured at `w` (a toast re-wrapped in a narrower column is
+-- taller); a one-line toast's MIN_TOAST_H when no toast shows
+local function newestNeed(w)
+	local newest = toasts[#toasts]
+	local need = MIN_TOAST_H
+	if newest and newest.Card and newest.Card.Size.Y.Scale == 0 then
+		local h = newest.Card.Size.Y.Offset
+		if math.abs(w - toastWidth) > 0.5 and newest.Label then
+			local okM, m = pcall(Theme.Measure, newest.Label.Text, "Toast", TOAST_TEXT_SIZE, w - 2 * TOAST_PAD - (TOAST_ICON + 10))
+			if okM and typeof(m) == "Vector2" then
+				h = 2 * TOAST_PAD + TOAST_LIP + math.max(TOAST_TEXT_MIN, math.ceil(m.Y - 0.01))
+			end
+		end
+		need = math.max(need, h + 2 * TOAST_EDGE)
+	end
+	return need
 end
 
 -- Where the toast column goes: { Top, Right (padding from the right edge), Bottom (lowest y), Width (design px) } in gui px.
@@ -572,21 +593,10 @@ local function toastPlacement()
 		-- (playtest 2026-11-28 C1) a toast keeps all its lines now, so the corner has to hold the newest toast whole, not
 		-- one line: where it cannot (a 4-line toast at 844 x 390 reached over the touch DASH) the column moves left of the
 		-- stack when it has more room there
-		local newest = toasts[#toasts]
-		local need = MIN_TOAST_H
-		if newest and newest.Card and newest.Card.Size.Y.Scale == 0 then
-			local h = newest.Card.Size.Y.Offset
-			-- (C7 review) measured at the column's full width, as both columns here are: a toast re-wrapped in a column
-			-- narrowed beside a panel is taller, and judging the corner by that height flipped the column between the corner
-			-- (narrowed beside the 360 x 640 menu tiles) and the left of the strips (over the tiles) every half second
-			if toastWidth ~= TOAST_W and newest.Label then
-				local okM, m = pcall(Theme.Measure, newest.Label.Text, "Toast", TOAST_TEXT_SIZE, TOAST_W - 2 * TOAST_PAD - (TOAST_ICON + 10))
-				if okM and typeof(m) == "Vector2" then
-					h = 2 * TOAST_PAD + TOAST_LIP + math.max(TOAST_TEXT_MIN, math.ceil(m.Y - 0.01))
-				end
-			end
-			need = math.max(need, h + 2 * TOAST_EDGE)
-		end
+		-- (C7 review) measured at the column's full width, as both columns here are: a toast re-wrapped in a column
+		-- narrowed beside a panel is taller, and judging the corner by that height flipped the column between the corner
+		-- (narrowed beside the 360 x 640 menu tiles) and the left of the strips (over the tiles) every half second
+		local need = newestNeed(TOAST_W)
 		if room < need and stackLeft > 0 then
 			local altRight = math.max(side, vp.X - stackLeft + HUD_GAP)
 			-- (C7 review) never past the screen's left edge: the column left of the stack is narrowed to the edge (a 360 x 640
@@ -616,7 +626,23 @@ local function toastPlacement()
 	local base = { Right = right, Top = top, Width = width }
 	local room = columnRoom(base, panels)
 	if #panels > 0 and room < (2 * MIN_TOAST_H + TOAST_GAP) * k then
-		local best, bestRoom = (room >= MIN_TOAST_H * k) and base or nil, room
+		-- (C7 review 2) a spot is taken only where the newest toast, whole at the spot's width, stays above every panel and
+		-- button under it: a spot was taken for its room for a one-line toast (MIN_TOAST_H), and as trimToasts keeps the
+		-- newest toast whatever its height, a ring fight's three-line toasts (80 px) ran from a spot under the top card with
+		-- 50 px of room onto the battle keys' DASH and the touch RUN on a 667 x 375 / 640 x 360 phone. (The centre band and
+		-- the lower quarter stay soft floors, as for the newest toast anywhere: a long toast in the column narrowed beside the
+		-- 360 x 640 menu tiles reaches past them.) Where no spot holds it, the corner as before (held)
+		local needs = {} -- design width -> newestNeed
+		local function holds(c, r, list)
+			if r < MIN_TOAST_H * k then
+				return false
+			end
+			local w = math.min(TOAST_W, math.floor(c.Width / math.max(0.01, k) + 1e-6))
+			needs[w] = needs[w] or newestNeed(w)
+			local need = needs[w] * k
+			return r >= need or columnRoom(c, list, true) >= need
+		end
+		local best, bestRoom = holds(base, room, panels) and base or nil, room
 		local stackLeft = hudValue("TopRightLeft")
 		local function try(c)
 			if vp.X - c.Right - c.Width < side - 0.5 then
@@ -626,7 +652,7 @@ local function toastPlacement()
 				c.Top = math.max(c.Top, hudValue("TopLeftBottom") + HUD_GAP)
 			end
 			local r = columnRoom(c, panels)
-			if r >= MIN_TOAST_H * k and r > bestRoom then
+			if r > bestRoom and holds(c, r, panels) then
 				best, bestRoom = c, r
 			end
 		end
@@ -655,7 +681,10 @@ local function toastPlacement()
 			if leftRight > 0 and hudValue("TopLeftBottom") > 0 then
 				blockers[#blockers + 1] = { X0 = 0, Y0 = -1, X1 = leftRight, Y1 = hudValue("TopLeftBottom") }
 			end
-			local gap, minW, need = HUD_GAP * k, MIN_TOAST_W * k, MIN_TOAST_H * k
+			-- (C7 review 2) the panels beside the newest toast as it stands at the full width (it was one line's height), and
+			-- a column kept only where it holds that toast whole at its own width (holds)
+			local gap, minW = HUD_GAP * k, MIN_TOAST_W * k
+			local need = (needs[TOAST_W] or newestNeed(TOAST_W)) * k
 			local rights, tops = { vp.X - side, vp.X - right }, { top, EDGE }
 			for _, p in ipairs(blockers) do
 				rights[#rights + 1] = p.X0 - gap
@@ -672,7 +701,7 @@ local function toastPlacement()
 					if r - l >= minW - 0.5 and r <= vp.X - side + 0.5 then
 						local c = { Right = vp.X - r, Top = t, Width = r - l }
 						local roomC = columnRoom(c, blockers)
-						if roomC >= need and roomC > bestRoom then
+						if roomC > bestRoom and holds(c, roomC, blockers) then
 							best, bestRoom = c, roomC
 						end
 					end
@@ -811,13 +840,20 @@ local function trimToasts()
 			h = h + TOAST_GAP
 		end
 		if used + h > budget and (kept >= 1 or used + h > hard) then
-			for j = i, 1, -1 do
-				table.insert(drop, toasts[j])
+			if kept >= 1 then
+				for j = i, 1, -1 do
+					table.insert(drop, toasts[j])
+				end
+				break
 			end
-			break
+			-- (C7 review 2) a toast too tall for the room above a TOAST_KEEP_CLEAR button: it alone waits, and the older ones
+			-- are judged on (between two ring rounds at 844 x 390 a three-line level-up sent away with it a reward toast that
+			-- fitted above the Leave and had shown 2.3 s, so it never came back)
+			table.insert(drop, toast)
+		else
+			used = used + h
+			kept = kept + 1
 		end
-		used = used + h
-		kept = kept + 1
 	end
 	local now = os.clock()
 	for _, toast in ipairs(drop) do

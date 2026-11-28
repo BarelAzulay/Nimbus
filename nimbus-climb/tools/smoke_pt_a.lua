@@ -18,20 +18,28 @@
 --                        844x390, 667x375, 640x360, 390x844 and 360x640, the currency strips pinned (a player's full HUD;
 --                        the tokens strip alone): where a free spot is left (390x844 between rounds, tokens strip) no toast
 --                        on a panel, the fighter and helper cards included; everywhere every toast inside the screen and
---                        none on the between-round card's Leave (those waiting come back once the card goes)
+--                        none on the between-round card's Leave (those waiting come back once the card goes).
+--                        (review 2) A ring fight at 667x375 and 640x360 with its keys shown: the round's start toast and
+--                        a level-up toast (three lines) on no battle key (Commands) or touch button (MobileControls),
+--                        nor the toasts that waited behind the between-round card, back in the next round's fight; at
+--                        844x390 between two rounds a tall toast with no room above the Leave waits alone (the reward
+--                        toast above the Leave stays) and comes back after the card
 --   pta_device_words     C4: DeviceWords.Text per device (keyboard unchanged; touch "tap the button" and the touch
 --                        phrases; gamepad "press X"); on a touch-only screen the toasts, the tutorial card's body and
 --                        objective, an NPC's lines (and the highlighted key words), the update notes and the loading tips
---                        name no key ("press E", Shift, Ctrl, a lone Q / F); a keyboard screen keeps "press E"
+--                        name no key ("press E", Shift, Ctrl, a lone Q / F); a keyboard screen keeps "press E". (review
+--                        2) On a touch-only 360x640 phone every step that names a key opens its card and reads no key
 --   pta_device_switch    C4: the words follow the device in use: on a touch laptop (touch + keyboard + mouse) a tap
 --                        (LastInputTypeChanged Touch) turns a live toast, a new toast, the tutorial card, an open NPC
---                        dialog and the world signs to touch words, the keyboard (Keyboard) turns them back
+--                        dialog and the world signs to touch words, the keyboard (Keyboard) turns them back. (review 2)
+--                        A card the player folded stays folded, its body not typed out again
 --   pta_world_signs      C4: the world signs marked by the server (DeviceWords.Tag, attribute DeviceText) read touch words
 --                        on a phone and fit: a gate nameplate's plate and a pixel tag's card grow by the longer words,
 --                        a fixed board's text steps down (never under 14 px); back on a keyboard the sign is as built; a
 --                        line the server writes (a claimed gate's owner) stands as written. (review) A sign that leaves
 --                        the game is forgotten (DeviceWords._Watched) and put back as built, streamed in again it reads the
---                        device's words; a line laid out after its words were set grows its plate by the overflow only
+--                        device's words; a line laid out after its words were set grows its plate by the overflow only.
+--                        (review 2) A gate freed again, laid out by the server after its line, fits its touch words
 --   pta_sign_marks       C4 (server world): the free gates' nameplate line, the FREE HOME board's line and the Food
 --                        Machine sign's "press E" line at every level carry the mark
 -- Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input and the mock's clamp are put back.
@@ -871,6 +879,123 @@ local function clientScenarios()
 			end
 		end)
 		end)
+		local RING_START = "Champion Ring, round 1: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash"
+		local LEVEL_UP = "Stormfang reached Lv 5! Power 101, Health 573, Speed 273"
+		local REWARD = "+25 cloud tokens"
+		-- (C7 review 2) between two ring rounds at 844x390: a reward toast showing above the Leave, then a three-line level-up
+		-- toast with no room above the Leave. Only the level-up waits (00688a4e sent both away, and the reward, shown 2.3 s,
+		-- never came back); it comes back once the card has gone
+		phoneAt(844, 390, "ring between rounds, a tall toast", function(tag)
+		withStrips(true, function()
+			local d = newBattle("Ring", 8)
+			if not T.check(d ~= nil, tag .. ": (setup) a ring round") then
+				return
+			end
+			Mock.ClampWrappedLines = true
+			local ok, err = pcall(function()
+				d.start()
+				d.finish(ringWon(8))
+				KC.advance(0.9)
+				local bg = pg():FindFirstChild("NimbusBattle")
+				local card = bg and bg:FindFirstChild("NextRoundCard", true)
+				local leave = card and card:FindFirstChild("LeaveButton", true)
+				if not T.check(leave ~= nil and shown(leave), tag .. ": (setup) the between-round card and its Leave show") then
+					return
+				end
+				send({ { REWARD, "token", 8 } })
+				KC.advance(1.15) -- (shown 2.3 s)
+				T.check(toastWith(REWARD) ~= nil, tag .. ": (setup) the reward toast shows above the Leave")
+				send({ { LEVEL_UP, "good", 8 } })
+				T.check(toastWith(REWARD) ~= nil, tag .. ": the reward toast that fits stays when a taller toast has no room above the Leave",
+					"shown: " .. #toasts() .. ", the level-up: " .. tostring(toastWith(LEVEL_UP) ~= nil))
+				checkClear(tag, "between-round card's Leave (a tall toast)", rect(leave))
+				d.finish(ringFinal(8))
+				local waited = 0
+				while not toastWith(LEVEL_UP) and waited < 9.5 do
+					KC.advance(0.5)
+					waited = waited + 0.5
+				end
+				T.check(toastWith(LEVEL_UP) ~= nil, tag .. ": the tall toast comes back once the card has gone", "after " .. waited .. " s")
+			end)
+			Mock.ClampWrappedLines = false
+			pcall(closeBattle)
+			if not ok then
+				error(err, 0)
+			end
+		end)
+		end)
+		-- (C7 review 2) a ring fight on a landscape phone, its keys shown: the round's start toast as the server sends it
+		-- (BattleService.EnterRing, the 92-character one; touch words here) and a level-up toast, three lines each. A spot under
+		-- the top card was taken for its room for a one-line toast (50 px), so both ran onto the touch DASH and RUN (00688a4e:
+		-- 447,145 .. 647,225 at 667x375). No toast on a battle key (NimbusBattle Commands) or a touch button (MobileControls),
+		-- every toast inside the screen. Then the toasts that waited behind the between-round card, back in the next round's
+		-- fight: on no key either
+		local function keysClear(tag, what)
+			local keys = {}
+			for _, part in ipairs(battleParts("Commands")) do
+				keys[#keys + 1] = { Name = "Commands." .. part.Name, Rect = rect(part) }
+			end
+			local mobile = pg():FindFirstChild("MobileControls")
+			local touch = 0
+			for _, d in ipairs(mobile and mobile:GetDescendants() or {}) do
+				if (d:IsA("TextButton") or d:IsA("ImageButton")) and shown(d) and d.AbsoluteSize.X > 0 then
+					keys[#keys + 1] = { Name = "MobileControls." .. d.Name, Rect = rect(d) }
+					touch = touch + 1
+				end
+			end
+			-- (in a fight the touch DASH hides: the battle keys' own DASH takes its place)
+			T.check(#keys > touch and touch >= 1, tag .. ": (setup) the battle keys and the touch RUN show (" .. what .. ")", #keys - touch .. " keys, " .. touch .. " touch buttons")
+			local list, bad, out = toasts(), {}, {}
+			for _, t in ipairs(list) do
+				local r = rect(t.Card)
+				for _, key in ipairs(keys) do
+					if overlap(r, key.Rect) then
+						bad[#bad + 1] = "'" .. (t.Label and t.Label.Text or "?") .. "' " .. show(r) .. " on " .. key.Name .. " " .. show(key.Rect)
+					end
+				end
+				if r.X < -0.5 or r.R > Mock.Viewport.X + 0.5 or r.Y < -0.5 or r.B > Mock.Viewport.Y + 0.5 then
+					out[#out + 1] = show(r)
+				end
+			end
+			T.check(#list >= 1, tag .. ": at least the newest toast shows (" .. what .. ")", tostring(#list))
+			T.check(#bad == 0, tag .. ": no toast on a battle key or a touch button (" .. what .. ")", table.concat(bad, "; "))
+			T.check(#out == 0, tag .. ": every toast inside the screen (" .. what .. ")", table.concat(out, "; "))
+		end
+		for _, s in ipairs({ { 667, 375 }, { 640, 360 } }) do
+		for _, full in ipairs({ false, true }) do
+			phoneAt(s[1], s[2], full and "ring fight, full HUD" or "ring fight, tokens strip", function(tag)
+			withStrips(full, function()
+				local d = newBattle("Ring", 1)
+				if not T.check(d ~= nil, tag .. ": (setup) a ring round") then
+					return
+				end
+				Mock.ClampWrappedLines = true
+				local ok, err = pcall(function()
+					d.start()
+					KC.advance(0.6)
+					send({ { RING_START, "info", 4 }, { LEVEL_UP, "good", 8 } })
+					keysClear(tag, "the round's start and a level-up toast in a fight")
+					-- the round won, the between-round card's toasts (some wait for room), then the next round's fight
+					d.finish(ringWon(1))
+					KC.advance(0.9)
+					send(DUMP_FOUR)
+					local d2 = newBattle("Ring", 2)
+					if T.check(d2 ~= nil, tag .. ": (setup) the next ring round") then
+						d2.start()
+						KC.advance(1.2)
+						keysClear(tag, "the toasts that waited, back in the next round's fight")
+						d2.finish(ringFinal(2))
+					end
+				end)
+				Mock.ClampWrappedLines = false
+				pcall(closeBattle)
+				if not ok then
+					error(err, 0)
+				end
+			end)
+			end)
+		end
+		end
 		for _, s in ipairs(PHONES) do
 			phoneAt(s[1], s[2], "dungeon run", function(tag)
 			withStrips(true, function()
@@ -1027,6 +1152,42 @@ local function clientScenarios()
 				T.check(body == nil or body.Text:find("tap the button", 1, true) ~= nil, tag .. ": the body reads 'tap the button'", body and body.Text or "")
 				endTutorial(total)
 			end
+		end)
+
+		-- (C4 review 2) a touch-only 360x640 phone (its RUN / DASH shown): every step whose text or objective names a key opens
+		-- its card when the player taps the guide, and the card names no key. The touch words take a line more, and at steps
+		-- 10, 15 and 17 no spot held the compact card at 0.7 (00688a4e: only the quest strip, its "+" gone, the step unread)
+		phoneAt(360, 640, "tutorial on a small phone", function(tag)
+			local Steps = shared("TutorialSteps")
+			local list = Steps and Steps.Steps or {}
+			local total, tried, shut, named = #list, 0, {}, {}
+			for i, st in ipairs(list) do
+				if #keyWords(st.Text) > 0 or #keyWords(st.Hint) > 0 then
+					tried = tried + 1
+					sendStep(i, st, total)
+					KC.advance(12) -- the typewriter runs out
+					local gui = pg():FindFirstChild("NimbusTutorial")
+					local main = gui and gui:FindFirstChild("Main", true)
+					local toggle = gui and gui:FindFirstChild("Toggle", true)
+					if main and not shown(main) and toggle then
+						Mock.Click(toggle) -- the player taps the guide
+						KC.advance(1)
+					end
+					if not (main and shown(main)) then
+						shut[#shut + 1] = fmt("%d (%s)", i, tostring(st.Title))
+					else
+						for _, d in ipairs(gui:GetDescendants()) do
+							if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text ~= "" and shown(d) and #keyWords(d.Text) > 0 then
+								named[#named + 1] = fmt("%d %s: %s", i, d.Name, d.Text)
+							end
+						end
+					end
+				end
+			end
+			T.check(tried >= 5, tag .. ": (setup) the steps that name a key", tostring(tried))
+			T.check(#shut == 0, tag .. ": every step that names a key opens its card when the guide is tapped", table.concat(shut, ", "))
+			T.check(#named == 0, tag .. ": ...and the open card names no key", table.concat(named, " || "))
+			endTutorial(total)
 		end)
 
 		-- the loading tips on a touch-only phone: every tip shown names no key (a keyboard-only one is skipped)
@@ -1224,6 +1385,37 @@ local function clientScenarios()
 			signs.Nameplate.Sub.Text = "Press E at the gate"
 			KC.advance(0.2)
 			T.check(signs.Nameplate.Sub.Text == "Tap the button at the gate", "world signs: a gate freed again reads touch words", signs.Nameplate.Sub.Text)
+			-- (C4 review 2) the server lays the nameplate out after each line it writes (LobbyBuilder homeNameplate layout: the
+			-- line, the texts and the plate as wide as the line it wrote), and those sizes reach the client after the line: a
+			-- gate claimed, then freed again, its plate laid out for "Press E at the gate" over the plate grown for the touch
+			-- words. The sign is fitted again from the server's sizes (00688a4e left the touch words 54 px past the plate)
+			local np = signs.Nameplate
+			local function serverLayout(line)
+				local w = math.ceil(Mock.TextExtentOf(line, np.Sub.TextSize, np.Sub.TextSize))
+				np.Sub.Size = UDim2.fromOffset(w, 26)
+				np.Texts.Size = UDim2.new(0, w, 1, -5)
+				np.Plate.Size = UDim2.fromOffset(math.max(230, 83 + w + 16), 83)
+				pcall(function()
+					np.Sub:GetPropertyChangedSignal("AbsoluteSize"):Fire() -- (the mock fires it only when asked)
+				end)
+				KC.advance(0.2)
+			end
+			np.Sub.Text = "Home Level 3"
+			KC.advance(0.2)
+			serverLayout("Home Level 3")
+			np.Sub.Text = "Press E at the gate"
+			KC.advance(0.2)
+			serverLayout("Press E at the gate")
+			local fitsFreed, whyFreed = signFits(np.Sub)
+			T.check(np.Sub.Text == "Tap the button at the gate" and fitsFreed, "world signs: a gate freed again, laid out by the server after its line, fits its touch words",
+				np.Sub.Text .. ": " .. whyFreed .. " (plate " .. tostring(np.Plate.Size) .. ")")
+			-- the keyboard words afterwards: the plate as the server laid it out
+			device(false, true, false)
+			tapped("Keyboard")
+			T.check(np.Sub.Text == "Press E at the gate" and np.Plate.Size == built.plate, "world signs: ...and back on a keyboard the plate is as the server laid it out",
+				np.Sub.Text .. " " .. tostring(np.Plate.Size))
+			device(true, false, false)
+			tapped("Touch")
 			-- a sign streamed in while on touch
 			local late = buildSigns()
 			KC.advance(0.2)
@@ -1391,6 +1583,27 @@ local function clientScenarios()
 			if index then
 				local _, _, hint = tutorialTexts()
 				T.check(hint and hint.Text:find("Press E", 1, true) ~= nil, "device switch: typing turns the tutorial card back to 'Press E'", hint and hint.Text or "no Hint")
+				-- (C4 review 2) a card the player folded stays folded, and the body is not typed out again, when the device
+				-- changes (00688a4e read the re-worded step as new words from Nimbus: the card unfolded, the body re-typed)
+				local gui, body = tutorialTexts()
+				local main = gui and gui:FindFirstChild("Main", true)
+				local fold = gui and gui:FindFirstChild("Fold", true)
+				if main and shown(main) and fold then
+					Mock.Click(fold)
+					KC.advance(1)
+				end
+				if T.check(main ~= nil and not shown(main), "device switch: (setup) the player folds the tutorial card") then
+					tapped("Touch")
+					KC.advance(0.3)
+					local _, _, hint2 = tutorialTexts()
+					T.check(not shown(main), "device switch: a card the player folded stays folded when the device changes")
+					T.check(hint2 and hint2.Text:find("Tap the button", 1, true) ~= nil and body and #keyWords(body.Text) == 0,
+						"device switch: ...its words re-worded all the same", (hint2 and hint2.Text or "no Hint") .. " | " .. (body and body.Text or "no Body"))
+					T.check(body and body.MaxVisibleGraphemes == -1, "device switch: ...and its body is not typed out again",
+						tostring(body and body.MaxVisibleGraphemes))
+					tapped("Keyboard")
+					KC.advance(0.3)
+				end
 			end
 		end)
 		if index then

@@ -363,6 +363,17 @@ function DeviceWords.Watch()
 			label:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 				if not st.sizes then
 					refit()
+					return
+				end
+				-- (C4 review 2) the server laid the sign out again after its words were set (a gate freed: its line reaches
+				-- the client first, then LobbyBuilder's sizes for "Press E at the gate" overwrite the grown plate): those
+				-- sizes are the sign as built now, fitted again from them
+				for obj, rec in pairs(st.sizes) do
+					if rec.set and obj.Parent and obj.Size ~= rec.set then
+						st.sizes, st.base = nil, nil
+						refit()
+						return
+					end
 				end
 			end),
 		}

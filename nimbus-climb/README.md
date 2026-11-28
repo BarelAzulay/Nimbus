@@ -1600,15 +1600,17 @@ never drops below 14 px on a phone.
   column moves left of the currency strips, clear of the touch buttons). It keeps off the live game panels: the
   Dungeon's run card, the ring's between-round card, the battle's top card, enemy list, keys and your own fighter and
   helper cards, an open window, the menu tiles on a phone. While a panel shows it moves above, beside or under it, or
-  narrows between the panels, wherever a toast still fits. On a phone in a fight there is usually no such spot (in a
-  Dungeon room or between two ring rounds, on every phone size tested, with the usual three currency strips): then the
-  column keeps its usual place (the corner, or left of the strips), inside the screen, over the panel there (the top
-  card, the enemy list, the between-round card's title), but never on the between-round card's Leave (a toast with no room above it waits and shows
-  once the card has gone).
-- Every text that tells you a key reads your device's words: "press E" is "tap the button" on a phone and "press X"
+  narrows between the panels, wherever the newest toast fits whole above the panels and buttons under it. On a phone
+  in a fight there is usually no such spot (in a ring fight, in a Dungeon room or between two ring rounds, on every
+  phone size tested, with the usual three currency strips): then the column keeps its usual place (the corner, or left
+  of the strips), inside the screen, over the panel there (the top card, the enemy list, the between-round card's
+  title), but never on the between-round card's Leave (a toast with no room above it waits and shows once the card
+  has gone; the toasts that do fit stay).
+- The texts that tell you a key read your device's words: "press E" is "tap the button" on a phone and "press X"
   with a gamepad, the battle keys are the buttons a phone shows (toasts, the tutorial card, NPC lines, the UPDATES
-  notes, the loading tips and the world signs). They follow the device you are using: tap a touch laptop and they
-  switch to touch words, type and they switch back.
+  notes, the loading tips and the world signs the server marks: the gates' nameplates, the FREE HOME board, the Food
+  Machine's sign). They follow the device you are using: tap a touch laptop and they switch to touch words, type and
+  they switch back. The lobby's HOW TO PLAY board still lists the keyboard's keys.
 - On phones nothing sits under the thumbstick or the jump button: the health card steps aside or up, and the
   Dungeon's result card opens under the currency strips.
 - **In the Battle Arena:** duel invites and the Double Rewards countdown are small cards at the right edge.

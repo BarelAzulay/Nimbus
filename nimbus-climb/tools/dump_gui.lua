@@ -1636,6 +1636,16 @@ scenario("toasts", function(over, a, b, c)
 		end
 		advance(0.9)
 		return
+	elseif over == "fight" then
+		-- (C7 review 2) toasts:fight[:<round>]: a ring fight (battle:ring:fight<round>), then the round's start toast as the
+		-- server sends it and a level-up toast, three lines each on a phone, with Roblox's clamped wrapped lines
+		SCENARIOS.battle("ring", "fight" .. tostring(tonumber(a) or 1))
+		Mock.ClampWrappedLines = true
+		toClient("Notify", "Champion Ring, round 1: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash", "info", 4)
+		advance(0.15)
+		toClient("Notify", "Stormfang reached Lv 5! Power 101, Health 573, Speed 273", "good", 8)
+		advance(0.9)
+		return
 	elseif over and over ~= "" and SCENARIOS[over] then
 		SCENARIOS[over](a, b, c)
 	end

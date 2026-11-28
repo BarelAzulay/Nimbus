@@ -4331,15 +4331,9 @@ local function utf8len(text)
 	return n
 end
 
--- width, height of a text object's text (limit = wrap width or nil)
-local function textExtent(inst, limit)
-	local text = prop(inst, "Text") or ""
-	if prop(inst, "RichText") then
-		text = text:gsub("<[^>]*>", "")
-	end
-	local size = prop(inst, "TextSize") or 14
+-- the extent of `text` at `size` px, wrapped on spaces at `limit` px when given (0.5 em a character, `lineH` a line)
+local function textExtentOf(text, size, lineH, limit)
 	local charW = size * 0.5
-	local lineH = size * (prop(inst, "LineHeight") or 1)
 	local maxW, lines = 0, 0
 	for raw in (text .. "\n"):gmatch("([^\n]*)\n") do
 		local len = utf8len(raw)
@@ -4374,7 +4368,17 @@ local function textExtent(inst, limit)
 	end
 	return maxW, lines * lineH
 end
+-- width, height of a text object's text (limit = wrap width or nil)
+local function textExtent(inst, limit)
+	local text = prop(inst, "Text") or ""
+	if prop(inst, "RichText") then
+		text = text:gsub("<[^>]*>", "")
+	end
+	local size = prop(inst, "TextSize") or 14
+	return textExtentOf(text, size, size * (prop(inst, "LineHeight") or 1), limit)
+end
 Mock.TextExtent = textExtent
+Mock.TextExtentOf = textExtentOf
 
 local function paddingPx(inst, w, h, s)
 	local pad = firstChildIs(inst, "UIPadding")
@@ -6839,10 +6843,31 @@ service("HttpService", {
 })
 service("TextService", {
 	methods = {
-		GetTextSize = function(self, text, size, font)
+		GetTextSize = function(self, text, size, font, frame)
 			-- (kit-b U1 review) as in Roblox: a label whose FontFace has no Enum twin reads .Font = Unknown, refused here
 			if font == enumItem("Font", "Unknown") then
 				error("Enum.Font.Unknown can't be passed to TextService:GetTextSize()", 2)
+			end
+			-- (playtest 2026-11-28 C7 review 2) with Mock.ClampWrappedLines (the mode where text wraps as Roblox wraps it) the
+			-- text wraps at the frame's width as Roblox's GetTextSize does: Theme.Measure read every toast as one line, so the
+			-- toast column judged a spot by a one-line height; the suites' fit checks keep the flat one-line measure. Measured
+			-- as a label's text is (Mock.TextExtent: the renderer's font metrics where tools/dump_gui.lua put them in)
+			if Mock.ClampWrappedLines and typeof(frame) == "Vector2" and frame.X > 0 and frame.X < 99999 then
+				local ok, w, h = pcall(function()
+					local probe = Mock._MeasureProbe
+					if not probe then
+						probe = Instance.new("TextLabel")
+						Mock._MeasureProbe = probe
+					end
+					probe.Font = font
+					probe.TextSize = size or 14
+					probe.Text = tostring(text)
+					return Mock.TextExtent(probe, frame.X)
+				end)
+				if not ok then
+					w, h = textExtentOf(tostring(text), size or 14, size or 14, frame.X)
+				end
+				return v2(w, h)
 			end
 			return v2(#tostring(text) * (size or 14) * 0.5, size or 14)
 		end,
