@@ -33,7 +33,8 @@
 --       Meta, XpBar, Row_Income | Power | Health | Speed with Label + Value, Work, Perks, ActPut | ActFighter + ActRemove, ActFeed,
 --       ActTrain, ActGarden, ActEvolve).
 --   Phone: the slots in a column on the left (a row on top when the screen is portrait), the same controls on the top row, 104 x
---       130 cards, and the Detail frame is the Sheet (renamed): over the grid, never over the slots, its actions at the bottom edge.
+--       160 cards with the pet's name under the picture (held-calls I10: two 14 px lines, never cut, H.cardName), and the
+--       Detail frame is the Sheet (renamed): over the grid, never over the slots, its actions at the bottom edge.
 -- Picking: a tap on a slot = pick mode (banner + glow); a tap on a pet drops it in at once (BattleRequest "TeamSet", the slot shows
 -- it with a pop and a heavy sound); a pet in another slot swaps; the slot's own pet ends pick mode on its details (Remove);
 -- tap the slot again or X to cancel. Every write is a draft until a sync shows it: a "bad" Notify, or no sync in K.ANSWER s,
@@ -108,7 +109,10 @@ local K = {
 	STACK_W = 446, -- design px of a stacked top row: Auto-fill + Clear + the three team buttons
 	STACK_CLEAR_W = 100, -- ... Clear's (or Undo's) part of it
 	WIDE_W = 1150, -- design px: from this window width the buttons and the detail take their full size
-	PHONE_CARD = { 104, 130, 6 },
+	-- (held-calls I10, the owner's pick A) a phone card is 30 px taller for its name row under the picture (was 104 x 130)
+	PHONE_CARD = { 104, 160, 6 },
+	NAME_TEXT = 14, -- (I10) px of a phone card's name: the screen floor, two lines in the 30 px row
+	NAME_ROW = 30,
 	CARD_LIP = 6, -- (kit-b U8) px of a card's rarity lip
 	PHONE_TITLE = { 140, 134, 42 }, -- a phone's title sign: portrait width, landscape width, height (LOOK-ui: room for the paw)
 	PHONE_SLOT = 30, -- (LOOK-ui) the paw's gold square on a phone's title sign (18 px paw)
@@ -1225,16 +1229,23 @@ end
 function H.layoutCard(item)
 	local phone = S.Mode == "Phone"
 	local w, h = (phone and K.PHONE_CARD or K.PC_CARD)[1], (phone and K.PHONE_CARD or K.PC_CARD)[2]
+	if phone then
+		w = S.CardW or w -- (held-calls C61) a portrait phone's cards take their width from the grid (H.layoutPhone)
+	end
 	local fs = phone and 15 or 18
 	for _, label in ipairs({ item.Level, item.Power, item.Name, item.Count, item.Busy, item.Number, item.Stars }) do
 		label.TextSize = fs
 	end
 	-- (kit-b U8) the pet stands in its light well inside the edge; the element chip on its top-left, the team number top-right
 	if phone then
+		-- (held-calls I10, the owner's pick A) the name under the picture: a 30 px row of up to two 14 px lines, wrapped at a
+		-- space and never cut (H.cardName picks a form that fits); the level and the power move down under it
 		place(item.Picture, 4, 4, w - 8, 78)
-		place(item.Level, 6, 84, 44, 22)
-		place(item.Power, 4, 104, w - 10, 20)
-		item.Name.Visible = false
+		place(item.Name, 4, 84, w - 8, K.NAME_ROW)
+		item.Name.TextSize = K.NAME_TEXT
+		item.Name.Visible = true
+		place(item.Level, 6, 84 + K.NAME_ROW, 44, 22)
+		place(item.Power, 4, 104 + K.NAME_ROW, w - 10, 20)
 	else
 		place(item.Picture, 4, 4, w - 8, 92)
 		place(item.Level, 8, 72, 52, 24)
@@ -1248,7 +1259,10 @@ function H.layoutCard(item)
 	end
 	place(item.Number, w - 7 - K.CHIP, 7, K.CHIP, K.CHIP)
 	place(item.Tier, w - 7 - K.CHIP, 11 + K.CHIP, K.CHIP, K.CHIP)
-	place(item.Stars, w / 2 - 18, 4, 36, 22)
+	-- (held-calls C61: the pick's risk, a narrower card puts the stars against the team number) the star row keeps 1 px clear
+	-- of the element chip and the number chip on a narrow phone card (36 px wide from a 104 px card up)
+	local starsW = phone and math.min(36, w - 2 * (7 + K.CHIP + 1)) or 36
+	place(item.Stars, w / 2 - starsW / 2, 4, starsW, 22)
 	place(item.Count, w - 44, phone and 60 or 72, 40, 22)
 	-- (Pitch 2 fix round B, the F0 A mock: the opaque cover hid the portrait) a slim activity strip across the picture just
 	-- under the chips row, its mark before the word: the pet stays visible round it, the level and the count below it.
@@ -1263,6 +1277,74 @@ function H.layoutCard(item)
 	end
 	H.padTop(item.Busy, 0)
 	item.Busy.TextWrapped = false
+	if item.Key then
+		item.Name.Text = H.cardName(item) -- (I10) the form that fits this card's width
+	end
+end
+
+-- (held-calls I10, design review finding 13) the lines `text` takes when wrapped at its spaces into `width` px at `size`
+-- in the card name's face (Theme.Measure: Body widens the Builder Sans widths to Nunito's, never short); math.huge when one
+-- word alone is wider than a line (Roblox would break it mid-word)
+function H.nameLines(text, size, width)
+	local function wide(s)
+		local ok, v = pcall(Theme.Measure, s, "Body", size)
+		return (ok and typeof(v) == "Vector2" and v.X > 0) and v.X or #s * size * 0.6
+	end
+	local lines, cur = 0, nil
+	for word in tostring(text):gmatch("%S+") do
+		if wide(word) > width then
+			return math.huge
+		end
+		if cur and wide(cur .. " " .. word) <= width then
+			cur = cur .. " " .. word
+		else
+			lines = lines + (cur and 1 or 0)
+			cur = word
+		end
+	end
+	return lines + (cur and 1 or 0)
+end
+
+-- (held-calls I10 + design review finding 13) a grid card's name. PC: the pet's display name (as before). A phone card: the
+-- whole name on its two lines, never cut: a Golden / Rainbow copy of a catalog pet shows its pet's name ("Starlight
+-- Unicorn": "Golden Starlight Unicorn" needs three lines; the card's G / R tier chip and its finish say the tier), a
+-- hybrid its own name (its tier word kept: the chip says H only); a name that still needs a third line falls back to its
+-- first words' initials ("S. Unicorn"), the last word whole
+function H.cardName(item)
+	local key = item.Key
+	local def = Bits.defOfKey(key)
+	local name = Bits.displayName(key, def)
+	if S.Mode ~= "Phone" or not def then
+		return name
+	end
+	local tier = Bits.tierOf(key, def)
+	if (tier == "Golden" or tier == "Rainbow") and not Bits.isHybrid(key, def) then
+		local base = type(def.CatalogDef) == "table" and def.CatalogDef.Name or nil
+		name = type(base) == "string" and base or (tostring(name):gsub("^" .. tier .. "%s+", ""))
+	end
+	local width, size = item.Name.Size.X.Offset, item.Name.TextSize
+	local rows = math.max(1, math.floor(item.Name.Size.Y.Offset / math.max(1, size)))
+	if width <= 0 or H.nameLines(name, size, width) <= rows then
+		return name
+	end
+	local words = {}
+	for word in tostring(name):gmatch("%S+") do
+		words[#words + 1] = word
+	end
+	for keep = #words - 1, 1, -1 do
+		local out = {}
+		for i = 1, #words - keep do
+			out[i] = words[i]:sub(1, 1) .. "."
+		end
+		for i = #words - keep + 1, #words do
+			out[#out + 1] = words[i]
+		end
+		local short = table.concat(out, " ")
+		if H.nameLines(short, size, width) <= rows then
+			return short
+		end
+	end
+	return name
 end
 
 -- (playtest 2026-11-28 C53) a grid card's garden word: "Gardening", or "Garden" on a PC card whose word went up to the
@@ -2452,7 +2534,7 @@ function H.refreshCards(keys)
 		})
 		item.Button:SetAttribute("Rarity", def.Rarity)
 		item.Button:SetAttribute("Selected", selected)
-		item.Name.Text = Bits.displayName(key, def)
+		item.Name.Text = H.cardName(item) -- (held-calls I10) a phone card's name in the form that fits its two lines
 		item.Level.Text = "L" .. level
 		item.Power.Text = commas(H.powerOf(key))
 		-- the element chip: its drawn icon on the element's colour (was the element's first letter in a disc)

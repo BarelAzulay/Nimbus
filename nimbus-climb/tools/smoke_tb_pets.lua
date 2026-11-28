@@ -11,7 +11,8 @@
 --   client_tb_pets_actions  the detail's rows (Task 1's numbers), Put in team, Make fighter (a swap with slot 1), Remove, Feed and
 --                           Train come back to the window (and keep Open's ReturnTo), Evolve keeps its confirm, Garden stays a
 --                           HomeAction, Closed hands ReturnTo back, an Evolve pill opens the confirm, the Esc order
---   client_tb_pets_phone    (844x390 touch) 820x330 under the top bar, the slots in a column on the left, 104 x 130 cards, every
+--   client_tb_pets_phone    (844x390 touch) 820x330 under the top bar, the slots in a column on the left, 104 x 160 cards with
+--                           their names (held-calls I10; smoke_hc_pets.lua checks every name), every
 --                           target >= 44 px, the sheet over the grid (not the slots) with its actions at the bottom edge; the
 --                           menu tiles step aside; 667x375 and 640x360: the top row ends before the close button, labels fit;
 --                           a 1024x768 touch tablet: PC layout, touch controls off while open, targets >= 44 px
@@ -1332,8 +1333,9 @@ local function clientScenarios()
 			local grid = H.find(win, "Grid")
 			T.check(H.slot(1).AbsolutePosition.X + H.slot(1).AbsoluteSize.X <= grid.AbsolutePosition.X + 0.5 and H.shown(H.slot(3)), "tb pets phone: the slots in a column on the left, always visible")
 			T.check(H.slot(1).AbsolutePosition.Y < H.slot(2).AbsolutePosition.Y and H.slot(3).AbsolutePosition.Y + H.slot(3).AbsoluteSize.Y <= p.Y + sz.Y + 0.5, "tb pets phone: ...one under the other, inside the window")
-			T.check(math.abs(H.card(K1).AbsoluteSize.X - 104) <= 2 and math.abs(H.card(K1).AbsoluteSize.Y - 130) <= 2, "tb pets phone: 104 x 130 cards", fmt("%.0f x %.0f", H.card(K1).AbsoluteSize.X, H.card(K1).AbsoluteSize.Y))
-			T.check(not H.find(H.card(K1), "Name").Visible, "tb pets phone: no name on the phone cards")
+			-- (held-calls I10, the owner's pick A: was 104 x 130 with no name) the card's name row under the picture
+			T.check(math.abs(H.card(K1).AbsoluteSize.X - 104) <= 2 and math.abs(H.card(K1).AbsoluteSize.Y - 160) <= 2, "tb pets phone: 104 x 160 cards", fmt("%.0f x %.0f", H.card(K1).AbsoluteSize.X, H.card(K1).AbsoluteSize.Y))
+			T.check(H.shown(H.find(H.card(K1), "Name")) and H.find(H.card(K1), "Name").Text == State.DefOf(K1).Name, "tb pets phone: the pet's name on the phone cards (held-calls I10)", H.find(H.card(K1), "Name").Text)
 			local function allTargets(label)
 				for _, b in ipairs(H.targets(win)) do
 					T.check(b.AbsoluteSize.Y >= 44, "tb pets phone: " .. label .. ": " .. b.Name .. " >= 44 px", fmt("%.1f", b.AbsoluteSize.Y))
