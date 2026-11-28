@@ -600,7 +600,7 @@ def main():
         mobile_scenarios.extend(mobile)
 
     hc("smoke_hc_hud.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-hud, wave 1a] C10, C13, C11, C26 (smoke_hc_hud.lua: both worlds; no scenarios yet)
-    hc("smoke_hc_pets.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-pets, wave 1a] C61, C37, I10 (smoke_hc_pets.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_pets.lua", pure=[], server=[], client=[], mobile=["hc_i10_card_names", "hc_c61_three_columns", "hc_c37_back_left"])  # [held-calls, hc-pets, wave 1a] C61, C37, I10 (smoke_hc_pets.lua: both worlds; the phone world: I10 names on the phone cards, C61 three portrait columns under the slots, C37 the Back chip left of the banner)
     hc("smoke_hc_signs.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-signs, wave 1a] TOUCHWORDS, C54, C56, C55 (smoke_hc_signs.lua: both worlds; no scenarios yet)
     hc("smoke_hc_fight.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-fight, wave 1b] C21, TOASTFIGHT, I11, I3, I16 (smoke_hc_fight.lua: both worlds; no scenarios yet)
     hc("smoke_hc_windows.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-windows, wave 1b] C12, C14, C38, C50, I12 (smoke_hc_windows.lua: both worlds; no scenarios yet)

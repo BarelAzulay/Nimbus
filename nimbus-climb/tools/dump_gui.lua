@@ -3722,6 +3722,22 @@ scenario("pets", function(view)
 		snap.Teams = { Presets = { { ids.Garden1, ids.Epic, ids.Training }, { ids.Ready }, {} }, Active = 1, Slots = 3 }
 		toClient("ProfileSync", snap)
 		advance(0.5)
+	elseif view == "names" then
+		-- (held-calls hc-pets, I10 + C61, design review finding 13) pets:names: the long card names a phone card must show
+		-- whole: a Golden Starlight Unicorn and a Rainbow Frostling Penguin (three words: "Golden " / "Rainbow " + a two-word
+		-- name), the longest hybrid name (Hydralotl x Stormfang = "Hydrafang") and a Golden hybrid, all strong enough to
+		-- sort first ("Strongest")
+		snap.Tiers = { starlight_unicorn = { Golden = 1 }, frostling_penguin = { Rainbow = 1 } }
+		snap.Hybrids = {
+			hcnames1 = { Body = "hydralotl", Style = "stormfang", Tier = "Normal", Seed = 7 },
+			hcnames2 = { Body = "frostling_penguin", Style = "obsidian_phoenix", Tier = "Golden", Seed = 11 },
+		}
+		snap.PetLevels["starlight_unicorn@Golden"] = { Level = 90, Xp = 0 }
+		snap.PetLevels["frostling_penguin@Rainbow"] = { Level = 95, Xp = 0 }
+		snap.PetLevels["hyb:hcnames1"] = { Level = 85, Xp = 0 }
+		snap.PetLevels["hyb:hcnames2@Golden"] = { Level = 80, Xp = 0 }
+		toClient("ProfileSync", snap)
+		advance(0.5)
 	end
 	if view == "phone" or view == "sheet" then
 		Mock.SetViewport(844, 390)
@@ -3731,7 +3747,7 @@ scenario("pets", function(view)
 		args.Pick = 2
 	elseif view == "sheet" then
 		args.Key = ids.Epic
-	elseif view and view ~= "" and view ~= "phone" and view ~= "recall" and view ~= "busy" then
+	elseif view and view ~= "" and view ~= "phone" and view ~= "recall" and view ~= "busy" and view ~= "names" then
 		args.Key = view
 	end
 	toClient("OpenPanel", "Pets", args)
