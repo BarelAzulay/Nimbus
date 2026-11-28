@@ -131,7 +131,10 @@ local TOAST_KEEP_CLEAR = {
 local KEEP_CLEAR_GAP = 4 -- design px a toast keeps clear of such a button
 local MIN_TOAST_W = 180 -- design px a column narrowed beside a panel keeps (C7: 360x640 beside the menu tiles)
 -- a toast the screen had no room for (a short landscape phone fits one) waits and comes back when room frees up,
--- so two toasts sent together (/devhelp) are both read: up to WAIT_MAX wait, each for at most WAIT_SECONDS
+-- so two toasts sent together (/devhelp) are both read: up to WAIT_MAX wait, each for at most WAIT_SECONDS.
+-- (C7 review 3) A toast a TOAST_KEEP_CLEAR button sent to wait was never readable, so it waits whatever WAIT_MAX says
+-- (at most MAX_TOASTS of them, what the column shows at once), and its WAIT_SECONDS count from when the button has gone:
+-- a ring round's three level-ups and "Round N won!" all come back after the between-round card (the fourth was lost)
 local WAIT_MAX = 3
 local WAIT_SECONDS = 20
 local WAIT_MIN_SHOWN = 1.5 -- seconds a toast must have been readable before it may be pushed out for good
@@ -250,7 +253,7 @@ local rng = Random.new()
 local UI = {} -- Gui, Stack, StackScale, ToastPad, ResultPad, ResultHolder
 local scalers = {}
 local toasts = {} -- live toasts, oldest first
-local waiting = {} -- toasts pushed out for room: { Text, Kind, Duration, Until }, oldest first
+local waiting = {} -- toasts pushed out for room: { Text, Kind, Duration, Until, Seq, Keep }, oldest first (by Seq)
 local holders = {} -- SetHeld owners: { [who] = true }; any owner holds the non-"bad" toasts
 local held = {} -- toasts waiting for the hold to end: { Text, Kind, Duration, Keep, Count, At }, oldest first (<= HELD_MAX)
 local released = {} -- held toasts let go and not shown yet (the drain), oldest first
@@ -850,6 +853,7 @@ local function trimToasts()
 			-- are judged on (between two ring rounds at 844 x 390 a three-line level-up sent away with it a reward toast that
 			-- fitted above the Leave and had shown 2.3 s, so it never came back)
 			table.insert(drop, toast)
+			toast.KeepDrop = true
 		else
 			used = used + h
 			kept = kept + 1
@@ -857,11 +861,25 @@ local function trimToasts()
 	end
 	local now = os.clock()
 	for _, toast in ipairs(drop) do
-		-- pushed out before it could be read: it waits for room (see flushWaiting)
+		-- pushed out before it could be read: it waits for room (see flushWaiting). (C7 review 3) One the keep-clear floor
+		-- sent away waits past WAIT_MAX (at most MAX_TOASTS of those), and the queue stays in the order the toasts came
+		-- (Seq): each drop went to the front, so a burst waiting behind the between-round card came back newest first
 		local shownFor = now - (toast.Born or now)
 		local left = (toast.Expiry or now) - now
-		if shownFor < WAIT_MIN_SHOWN and left > MIN_DURATION and #waiting < WAIT_MAX then
-			table.insert(waiting, 1, { Text = toast.Text, Kind = toast.Kind, Duration = left, Until = now + WAIT_SECONDS })
+		local keepWaits = 0
+		for _, entry in ipairs(waiting) do
+			keepWaits = keepWaits + (entry.Keep and 1 or 0)
+		end
+		if shownFor < WAIT_MIN_SHOWN and left > MIN_DURATION and (#waiting < WAIT_MAX or (toast.KeepDrop and keepWaits < MAX_TOASTS)) then
+			local entry = { Text = toast.Text, Kind = toast.Kind, Duration = left, Until = now + WAIT_SECONDS, Seq = toast.Seq or 0, Keep = toast.KeepDrop == true }
+			local at = #waiting + 1
+			for i, other in ipairs(waiting) do
+				if (other.Seq or 0) > entry.Seq then
+					at = i
+					break
+				end
+			end
+			table.insert(waiting, at, entry)
 		end
 		dismissToast(toast)
 	end
@@ -1180,6 +1198,15 @@ function dismissToast(toast)
 			break
 		end
 	end
+	-- (C7 review 3) one sent to wait before it slid in (addToast) has nothing to slide out: its slot goes at once. Left in
+	-- the list for the 0.4 s of a slide-out, the empty slot at the top pushed the toasts showing down and back (88 px at
+	-- 844 x 390, across the between-round card's Leave)
+	if not toast.Shown then
+		if toast.Slot then
+			toast.Slot:Destroy()
+		end
+		return
+	end
 	tween(toast.Card, 0.22, { Position = UDim2.new(0, TOAST_W + 40, 0, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	setToastAlpha(toast, 1, 0.22)
 	task.delay(0.25, function()
@@ -1355,7 +1382,7 @@ local function toastWords(text)
 	return text
 end
 
-local function addToast(text, kind, duration)
+local function addToast(text, kind, duration, seq)
 	if not UI.Stack then
 		return
 	end
@@ -1384,6 +1411,7 @@ local function addToast(text, kind, duration)
 	toast.Born = os.clock()
 	toast.Expiry = toast.Born + duration -- (C7 review) its time to wait with, should trimToasts send it to wait at once
 	toast.Source = source -- (C4) re-worded on a change of device (rewordToasts)
+	toast.Seq = seq or toastSerial -- (C7 review 3) its place in the waiting queue: a toast that waited keeps the one it came with
 	if kindName == "bad" then
 		playSfx("Error") -- a refused action (a NEW "bad" toast; its merged repeats stay silent; Config MinGap 1 s)
 	end
@@ -1402,6 +1430,7 @@ local function addToast(text, kind, duration)
 		return
 	end
 
+	toast.Shown = true
 	toast.Card.Position = UDim2.new(0, TOAST_W + 40, 0, 0)
 	tween(toast.Card, 0.38, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	setToastAlpha(toast, 0, 0.2)
@@ -1423,11 +1452,27 @@ end
 -- Shows the oldest waiting toast when the column has room for it again (one at a time; stale ones are dropped).
 function flushWaiting()
 	local now = os.clock()
-	while #waiting > 0 and waiting[1].Until < now do
-		table.remove(waiting, 1)
+	if #waiting == 0 or not UI.Stack then
+		return
+	end
+	-- (C7 review 3) a toast waiting for a TOAST_KEEP_CLEAR button: its WAIT_SECONDS start once the button has gone (a
+	-- short phone's column shows one toast at a time, so the fourth of a ring round's toasts comes back 14 to 17 s after
+	-- the card, up to 20 s after it was sent)
+	local place = toastPlacement()
+	if place.Keep then
+		for _, waits in ipairs(waiting) do
+			if waits.Keep then
+				waits.Until = math.max(waits.Until, now + WAIT_SECONDS)
+			end
+		end
+	end
+	for i = #waiting, 1, -1 do
+		if waiting[i].Until < now then
+			table.remove(waiting, i)
+		end
 	end
 	local entry = waiting[1]
-	if not entry or not UI.Stack then
+	if not entry then
 		return
 	end
 	-- (kit-b) an empty column always takes it, as the held toasts' drain does (drainStep) and as a new toast is always
@@ -1438,12 +1483,11 @@ function flushWaiting()
 	end
 	-- (C7 review) ... except where a TOAST_KEEP_CLEAR button leaves it no room (the ring's between-round Leave): it waits on
 	-- for the button to go (followPanels tries again)
-	local place = toastPlacement()
 	if place.Keep and estimateToastHeight(entry.Text) > (place.Keep - place.Top) / math.max(0.01, currentScale()) then
 		return
 	end
 	table.remove(waiting, 1)
-	addToast(entry.Text, entry.Kind, entry.Duration)
+	addToast(entry.Text, entry.Kind, entry.Duration, entry.Seq)
 end
 
 -- (quick wins, review round 1) the drain of the released held toasts: one every HELD_PACE seconds while the column has

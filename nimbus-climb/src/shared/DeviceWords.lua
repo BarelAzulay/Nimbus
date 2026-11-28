@@ -18,8 +18,10 @@
 --   DeviceWords.Watch()                 (client, once; PromptController.Init) every marked label shows its words in this
 --                                        device's words while its text is the marked one, follows a change of device, and
 --                                        fits: a pixel tag's boxes sized in px grow by the longer words (the sign stays as
---                                        built on a keyboard), a fixed board's text steps down to fit (never under MIN_PX);
---                                        a label that leaves the game is put back as built and forgotten
+--                                        built on a keyboard), no wider than the screen less SCREEN_PAD a side (past that its
+--                                        words step down, never under MIN_PX; fitted again when the screen turns), a fixed
+--                                        board's text steps down to fit (never under MIN_PX); a label that leaves the game is
+--                                        put back as built and forgotten
 --   DeviceWords._Watched() -> n         (client; the smoke tests) the marked labels Watch holds a state for
 -- Requires nothing (the services, read when called). Plain Lua 5.1-compatible syntax only.
 
@@ -29,6 +31,10 @@ DeviceWords.Tag = "NC_DeviceWords"
 DeviceWords.Attr = "DeviceText"
 local MIN_PX = 14 -- a fixed board's text never steps under this (the readability floor of a small screen)
 local FIT_PAD = 12 -- px a fixed board keeps clear each side of words it steps down
+-- (C4 review 3) screen px a grown pixel tag keeps clear of each side of the screen: past that it grows no more and its
+-- words step down instead (never under MIN_PX). A free gate's nameplate grew from 293 to 349 px (the renderer's fonts;
+-- 359 in the smoke mock) on a 360 px phone, its wood edges 5 px from the screen's sides
+local SCREEN_PAD = 12
 
 -- the keyboard phrases written in the game's texts and the words a touch screen reads instead (found plainly, in order).
 -- (C4) NpcDialog's Sparky Fox lines, BattleService's duel / ring start toasts, the v6 update note; the touch words name
@@ -252,11 +258,40 @@ local function grow(st, obj, d)
 	end
 end
 
+-- (C4 review 3) the screen's width in px (a pixel tag's px), math.huge where there is no camera
+local function screenWidth()
+	local w = nil
+	pcall(function()
+		local cam = workspace.CurrentCamera
+		w = cam and cam.ViewportSize.X
+	end)
+	return (type(w) == "number" and w > 0) and w or math.huge
+end
+
+-- (C4 review 3) a pixel tag's words at `want` px (stepped down: the plate reached the screen's width), or put back to
+-- `orig`. The words' width at the built size is kept from the first step, so a refit reads the same width every time
+local function stepText(label, st, orig, want, full)
+	if want < orig then
+		st.textSize = st.textSize or { orig = orig, full = full }
+		st.textSize.set = want
+		if label.TextSize ~= want then
+			label.TextSize = want
+		end
+	elseif st.textSize then
+		if label.TextSize == st.textSize.set then
+			label.TextSize = st.textSize.orig
+		end
+		st.textSize = nil
+	end
+end
+
 -- the shown words wider than the label's box: on a pixel tag (BillboardGui) the label and every box above it sized in px
 -- grow by the overflow (the plate keeps its padding; the gui only past its slack), elsewhere (a SurfaceGui board, a box
 -- that cannot grow) the text steps down to fit with FIT_PAD clear each side, never under MIN_PX. Measured from the boxes
 -- as built, so it is idempotent. (C4 review) Not before the label is laid out (AbsoluteSize 0: a sign just streamed in, or
 -- a billboard past its MaxDistance): a base of 0 grew the plate by the whole line; Watch fits it once it has a size.
+-- (C4 review 3) A pixel tag grows no wider than the screen less SCREEN_PAD a side; the rest of the overflow steps its
+-- words down to the grown line (never under MIN_PX). Watch fits it again when the screen turns
 local function fit(label, st)
 	if not st.sizes then
 		if label.AbsoluteSize.X <= 0 then
@@ -267,30 +302,46 @@ local function fit(label, st)
 	end
 	local size = label.TextSize
 	local orig = st.textSize and st.textSize.orig or size
-	local full = label.TextBounds.X * orig / math.max(1, size) -- the words' width at the built text size
+	local full = (st.textSize and st.textSize.full) or label.TextBounds.X * orig / math.max(1, size) -- the words' width at the built text size
 	local need = full - (st.base or 0)
 	if need <= 0.5 then
 		return
 	end
 	local gui = label:FindFirstAncestorWhichIsA("LayerCollector")
 	if gui and gui:IsA("BillboardGui") and gui.Size.X.Scale == 0 then
-		local top, cur = nil, label
+		local chain, cur = {}, label
 		while cur and cur ~= gui do
 			if cur:IsA("GuiObject") and cur.Size.X.Scale == 0 and cur.AutomaticSize == Enum.AutomaticSize.None then
-				grow(st, cur, need)
-				top = cur
+				chain[#chain + 1] = cur
 			end
 			cur = cur.Parent
 		end
-		local topRec = top and st.sizes[top]
-		if topRec then
-			local gRec = st.sizes[gui]
-			local guiW = gRec and gRec.orig.X.Offset * gRec.ratio or gui.AbsoluteSize.X
-			local slack = guiW - topRec.orig.X.Offset * topRec.ratio
-			if need > slack then
-				grow(st, gui, need - slack)
+		local top = chain[#chain]
+		if top then
+			-- the outermost box (the plate) as built, and the growth the screen leaves it
+			local built = st.sizes[top]
+			local topW = built and built.orig.X.Offset * built.ratio or top.AbsoluteSize.X
+			local d = math.min(need, math.max(0, screenWidth() - 2 * SCREEN_PAD - topW))
+			for _, obj in ipairs(chain) do
+				grow(st, obj, d)
 			end
-			return
+			local topRec = st.sizes[top]
+			if topRec then
+				local gRec = st.sizes[gui]
+				local guiW = gRec and gRec.orig.X.Offset * gRec.ratio or gui.AbsoluteSize.X
+				local slack = guiW - topRec.orig.X.Offset * topRec.ratio
+				if d > slack then
+					grow(st, gui, d - slack)
+				elseif gRec then
+					grow(st, gui, 0)
+				end
+				local want = orig
+				if need > d + 0.5 then
+					want = math.max(MIN_PX, math.floor(orig * ((st.base or 0) + d) / full))
+				end
+				stepText(label, st, orig, want, full)
+				return
+			end
 		end
 	end
 	-- (12 px a side kept clear, as the kit's cards pad their text: the words never touch a board's frame)
@@ -396,6 +447,30 @@ function DeviceWords.Watch()
 			label.Text = src
 		end
 	end
+	-- (C4 review 3) the screen turned or resized: every grown tag is fitted to its new width (fit reads it from the boxes
+	-- as built, so the plate grows back where there is room and its words go back to their size)
+	local function refitAll()
+		for label, st in pairs(states) do
+			if st.sizes and st.shown and st.shown ~= label:GetAttribute(DeviceWords.Attr) and label.Text == st.shown then
+				fit(label, st)
+			end
+		end
+	end
+	pcall(function()
+		local camConn = nil
+		local function watchCamera()
+			if camConn then
+				camConn:Disconnect()
+				camConn = nil
+			end
+			local cam = workspace.CurrentCamera
+			if cam then
+				camConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(refitAll)
+			end
+		end
+		workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera)
+		watchCamera()
+	end)
 	CollectionService:GetInstanceAddedSignal(DeviceWords.Tag):Connect(hook)
 	CollectionService:GetInstanceRemovedSignal(DeviceWords.Tag):Connect(forget)
 	for _, label in ipairs(CollectionService:GetTagged(DeviceWords.Tag)) do

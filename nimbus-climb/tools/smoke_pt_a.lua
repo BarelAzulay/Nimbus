@@ -23,7 +23,10 @@
 --                        a level-up toast (three lines) on no battle key (Commands) or touch button (MobileControls),
 --                        nor the toasts that waited behind the between-round card, back in the next round's fight; at
 --                        844x390 between two rounds a tall toast with no room above the Leave waits alone (the reward
---                        toast above the Leave stays) and comes back after the card
+--                        toast above the Leave stays) and comes back after the card. (review 3) The reward toast keeps its
+--                        place while the tall toast is sent to wait; a ring round's four toasts (three level-ups and "Round
+--                        N won!") in one tick at 844x390, 667x375 and 640x360 with a full HUD, the card before and after
+--                        them: once the card has gone each is read 1.5 s or more
 --   pta_device_words     C4: DeviceWords.Text per device (keyboard unchanged; touch "tap the button" and the touch
 --                        phrases; gamepad "press X"); on a touch-only screen the toasts, the tutorial card's body and
 --                        objective, an NPC's lines (and the highlighted key words), the update notes and the loading tips
@@ -39,7 +42,10 @@
 --                        line the server writes (a claimed gate's owner) stands as written. (review) A sign that leaves
 --                        the game is forgotten (DeviceWords._Watched) and put back as built, streamed in again it reads the
 --                        device's words; a line laid out after its words were set grows its plate by the overflow only.
---                        (review 2) A gate freed again, laid out by the server after its line, fits its touch words
+--                        (review 2) A gate freed again, laid out by the server after its line, fits its touch words.
+--                        (review 3) The real free gate's nameplate (LobbyBuilder, cloned as a client has it) on five
+--                        phones and turned back to 360x640: its plate keeps 12 px clear of each screen side, its words fit
+--                        at 14 px or more; back on a keyboard it is as the server laid it out
 --   pta_sign_marks       C4 (server world): the free gates' nameplate line, the FREE HOME board's line and the Food
 --                        Machine sign's "press E" line at every level carry the mark
 -- Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input and the mock's clamp are put back.
@@ -905,7 +911,23 @@ local function clientScenarios()
 				send({ { REWARD, "token", 8 } })
 				KC.advance(1.15) -- (shown 2.3 s)
 				T.check(toastWith(REWARD) ~= nil, tag .. ": (setup) the reward toast shows above the Leave")
-				send({ { LEVEL_UP, "good", 8 } })
+				-- (C7 review 3) the reward toast keeps its place while the level-up is sent to wait: cee01757 left the waiting
+				-- toast's empty slot at the top of the list for 0.4 s, so the reward toast went 88 px down (over the Leave's
+				-- rows) and back. As send() would, 1.15 s in all, looked at 0.05, 0.2 and 0.35 s after the level-up arrives
+				local r0 = toastWith(REWARD) and rect(toastWith(REWARD).Card)
+				KC.toClient("Notify", LEVEL_UP, "good", 8)
+				local moved = {}
+				for _, step in ipairs({ 0.05, 0.15, 0.15 }) do
+					KC.advance(step)
+					local now = toastWith(REWARD)
+					local r = now and rect(now.Card)
+					if r0 and (not r or math.abs(r.X - r0.X) > 0.5 or math.abs(r.Y - r0.Y) > 0.5) then
+						moved[#moved + 1] = r and show(r) or "gone"
+					end
+				end
+				KC.advance(0.8)
+				T.check(r0 ~= nil and #moved == 0, tag .. ": the reward toast keeps its place while the tall toast is sent to wait",
+					"at first " .. show(r0) .. ", then " .. table.concat(moved, "; "))
 				T.check(toastWith(REWARD) ~= nil, tag .. ": the reward toast that fits stays when a taller toast has no room above the Leave",
 					"shown: " .. #toasts() .. ", the level-up: " .. tostring(toastWith(LEVEL_UP) ~= nil))
 				checkClear(tag, "between-round card's Leave (a tall toast)", rect(leave))
@@ -924,6 +946,109 @@ local function clientScenarios()
 			end
 		end)
 		end)
+		-- (C7 review 3) a ring round's usual burst on a landscape phone with a player's full HUD: three level-ups (PetCareService,
+		-- 5 s) and "Round N won!" (BattleService, 4 s) in one tick with the round's End, the between-round card shown before
+		-- them and after them. None has room above the Leave, so all four wait; the queue held three (WAIT_MAX), so the
+		-- fourth was dismissed unread (cee01757: 0.0 .. 0.3 s; 91aa9a7a showed all four, over the card). Once the card has
+		-- gone (the next round's Start, BattleCatalog.Ring.Intermission later) each of the four is read 1.5 s or more,
+		-- on the screen and faded in
+		local BCat = shared("BattleCatalog")
+		local GAP = (BCat and type(BCat.Ring) == "table" and tonumber(BCat.Ring.Intermission)) or 3
+		local BURST = {
+			{ "Stormfang reached Lv 4! Power 91, Health 517, Speed 254", "good", 5 },
+			{ "Obsidian Phoenix reached Lv 4! Power 84, Health 461, Speed 237", "good", 5 },
+			{ "Magma Cub reached Lv 4! Power 84, Health 503, Speed 152", "good", 5 },
+			{ "Round 3 won! +$279, +79 XP (new record: x3 Cash!)", "good", 4 },
+		}
+		local function readable()
+			local out = {}
+			for _, t in ipairs(toasts()) do
+				local r = rect(t.Card)
+				if t.Label and t.Label.TextTransparency < 0.5 and r.X >= -0.5 and r.R <= Mock.Viewport.X + 0.5 and r.Y >= -0.5 and r.B <= Mock.Viewport.Y + 0.5 then
+					out[t.Label.Text] = true
+				end
+			end
+			return out
+		end
+		for _, s in ipairs({ { 844, 390 }, { 667, 375 }, { 640, 360 } }) do
+		for _, cardFirst in ipairs({ false, true }) do
+			phoneAt(s[1], s[2], cardFirst and "ring round burst, card first" or "ring round burst, toasts first", function(tag)
+			withStrips(true, function()
+				local d = newBattle("Ring", 3)
+				if not T.check(d ~= nil, tag .. ": (setup) a ring round") then
+					return
+				end
+				Mock.ClampWrappedLines = true
+				local ok, err = pcall(function()
+					d.start()
+					KC.advance(0.6)
+					local function burst()
+						for _, t in ipairs(BURST) do
+							KC.toClient("Notify", t[1], t[2], t[3])
+						end
+					end
+					if cardFirst then
+						d.finish(ringWon(3))
+						burst()
+					else
+						burst()
+						d.finish(ringWon(3))
+					end
+					local bg = pg():FindFirstChild("NimbusBattle")
+					local card = bg and bg:FindFirstChild("NextRoundCard", true)
+					local leave = card and card:FindFirstChild("LeaveButton", true)
+					-- the intermission: the card and its Leave show, no toast on the Leave once the column has followed the card
+					-- (it looks twice a second: a toast shown in the fight before the card came slides off within the first second,
+					-- as "ring toasts then card" allows)
+					local onLeave, waited = {}, 0.1
+					while waited < GAP - 0.3 - 1e-6 do
+						KC.advance(0.2)
+						waited = waited + 0.2
+						for _, t in ipairs(waited >= 1.1 - 1e-6 and toasts() or {}) do
+							if leave and shown(leave) and overlap(rect(t.Card), rect(leave)) and t.Label and t.Label.TextTransparency < 0.5 then
+								onLeave[#onLeave + 1] = fmt("%.1f s %s", waited, show(rect(t.Card)))
+							end
+						end
+					end
+					T.check(card ~= nil and leave ~= nil and shown(leave), tag .. ": (setup) the between-round card and its Leave show through the intermission")
+					T.check(#onLeave == 0, tag .. ": no toast on the between-round card's Leave through the intermission", table.concat(onLeave, "; "))
+					local d2 = newBattle("Ring", 4)
+					if not T.check(d2 ~= nil, tag .. ": (setup) the next ring round") then
+						return
+					end
+					d2.start()
+					T.check(not (card and shown(card)), tag .. ": (setup) the card has gone with the next round's start")
+					local read, first = {}, {}
+					for i = 1, 150 do
+						KC.advance(0.2)
+						for text in pairs(readable()) do
+							read[text] = (read[text] or 0) + 0.2
+							first[text] = first[text] or 0.2 * i
+						end
+					end
+					local short, all = 0, {}
+					for _, t in ipairs(BURST) do
+						if (read[t[1]] or 0) < 1.5 - 1e-6 then
+							short = short + 1
+						end
+						all[#all + 1] = fmt("'%s...' %.1f s (from %.1f s)", t[1]:sub(1, 22), read[t[1]] or 0, first[t[1]] or -1)
+					end
+					T.check(short == 0, tag .. ": after the card has gone each of the round's four toasts is read 1.5 s or more",
+						table.concat(all, "; "))
+					if type(T.info) == "function" then
+						T.info(tag .. ": read after the card: " .. table.concat(all, "; "))
+					end
+					d2.finish(ringFinal(4))
+				end)
+				Mock.ClampWrappedLines = false
+				pcall(closeBattle)
+				if not ok then
+					error(err, 0)
+				end
+			end)
+			end)
+		end
+		end
 		-- (C7 review 2) a ring fight on a landscape phone, its keys shown: the round's start toast as the server sends it
 		-- (BattleService.EnterRing, the 92-character one; touch words here) and a level-up toast, three lines each. A spot under
 		-- the top card was taken for its room for a one-line toast (50 px), so both ran onto the touch DASH and RUN (00688a4e:
@@ -1494,12 +1619,89 @@ local function clientScenarios()
 			T.check(fits, "world signs: ...and its touch words fit", why)
 			late.Root:Destroy()
 		end)
+		-- (C4 review 3) the real free gate's nameplate (LobbyBuilder homeNameplate, laid out by the server for SpotService's
+		-- free lines, cloned so the server's layout listeners stay behind as they do for a client, marked as SpotService marks
+		-- it) on phones: a grown plate keeps 12 px clear of each screen side and its touch words fit it at 14 px or more.
+		-- cee01757 grew it by the whole overflow with no screen cap (301 -> 359 px in this mock, 293 -> 349 px with the
+		-- renderer's fonts: half a pixel and 5 px from the sides of a 360 px phone). A turn of the phone fits it again; back
+		-- on a keyboard it is as the server laid it out
+		local vp0 = { Mock.Viewport.X, Mock.Viewport.Y }
+		local ok4, err4 = pcall(function()
+			local LB = req(ROOTS["server"] .. "/Services/LobbyBuilder")
+			if not T.check(LB and type(LB.Build) == "function", "world signs: (setup) LobbyBuilder") then
+				return
+			end
+			local before = {}
+			for _, c in ipairs(workspace:GetChildren()) do
+				before[c] = true
+			end
+			local context = Mock.Context
+			Mock.Context = "server"
+			local okB, info = pcall(function()
+				local lobby = LB.Build()
+				local spot = type(lobby) == "table" and type(lobby.Spots) == "table" and lobby.Spots[1] or nil
+				if spot and spot.NameLabel and spot.SubLabel then
+					spot.NameLabel.Text, spot.SubLabel.Text = "Free home", "Press E at the gate"
+				end
+				return spot
+			end)
+			Mock.Context = context
+			local gui = okB and info and info.Nameplate and info.Nameplate:Clone() or nil
+			for _, c in ipairs(workspace:GetChildren()) do
+				if not before[c] and not c:IsA("Camera") and not c:IsA("Terrain") then
+					c:Destroy()
+				end
+			end
+			KC.advance(0.3)
+			local sub = gui and gui:FindFirstChild("SubLabel", true)
+			local plate = gui and gui:FindFirstChild("Plate", true)
+			if not T.check(sub ~= nil and plate ~= nil and sub.Text == "Press E at the gate", "world signs: (setup) the real gate nameplate, laid out for the free lines",
+				tostring(okB) .. " " .. tostring(info and info.SubLabel and info.SubLabel.Text or info)) then
+				return
+			end
+			local anchor = Instance.new("Part")
+			anchor.Name = "PtaRealNameplate"
+			anchor.Anchored = true
+			anchor.Position = Vector3.new(0, 300, 0)
+			anchor.Parent = workspace
+			gui.Adornee = anchor
+			gui.Parent = anchor
+			local built = { plate = plate.Size, sub = sub.Size, px = sub.TextSize }
+			local DW2 = shared("DeviceWords")
+			DW2.Mark(sub, "Press E at the gate")
+			device(true, false, false)
+			tapped("Touch")
+			local function phone(w, h, how)
+				local tagS = fmt("world signs: the real gate nameplate at %dx%d%s", w, h, how or "")
+				local pw = plate.AbsoluteSize.X
+				T.check(sub.Text == "Tap the button at the gate" and pw <= w - 24 + 0.5, tagS .. ": its plate keeps 12 px clear of each screen side",
+					fmt("plate %.0f px on a %d px screen (built %d px), '%s'", pw, w, built.plate.X.Offset, sub.Text))
+				local fits, why = signFits(sub)
+				T.check(fits and sub.TextSize >= 14, tagS .. ": its touch words fit the plate at 14 px or more", why .. " (" .. sub.TextSize .. " px)")
+			end
+			for _, s in ipairs({ { 360, 640 }, { 390, 844 }, { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+				Mock.SetViewport(s[1], s[2])
+				KC.advance(0.2)
+				phone(s[1], s[2])
+			end
+			-- turned back to portrait on the same sign (no new words, no new layout: the screen alone changed)
+			Mock.SetViewport(360, 640)
+			KC.advance(0.2)
+			phone(360, 640, ", turned from 844x390")
+			device(false, true, false)
+			tapped("Keyboard")
+			T.check(sub.Text == "Press E at the gate" and plate.Size == built.plate and sub.Size == built.sub and sub.TextSize == built.px,
+				"world signs: ...and back on a keyboard the real nameplate is as the server laid it out", sub.Text .. " " .. tostring(plate.Size) .. " " .. sub.TextSize)
+			anchor:Destroy()
+		end)
+		Mock.SetViewport(vp0[1], vp0[2])
 		device(old[1], old[2], old[4])
 		UIS.MouseEnabled = old[3]
 		tapped("Keyboard")
 		T.check(ok, "world signs: the checks ran", tostring(err))
 		T.check(ok2, "world signs: the state checks ran", tostring(err2))
 		T.check(ok3, "world signs: the late layout checks ran", tostring(err3))
+		T.check(ok4, "world signs: the real nameplate checks ran", tostring(err4))
 		KC.flushErrors("pta_world_signs")
 	end)
 

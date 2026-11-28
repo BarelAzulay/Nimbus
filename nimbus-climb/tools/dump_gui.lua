@@ -1625,7 +1625,8 @@ end)
 
 -- (playtest 2026-11-28, pt-a) toasts:long: four of the playtest's long toasts with Roblox's clamped wrapped lines
 -- (Mock.ClampWrappedLines, finding C1); toasts:<scenario>[:<a>[:<b>[:<c>]]]: that scenario first, then the four toasts
--- over it (C7: toasts:dungeon:run, toasts:battle:ring:next8, toasts:garden, toasts:feed)
+-- over it (C7: toasts:dungeon:run, toasts:battle:ring:next8, toasts:garden, toasts:feed); toasts:fight[:<round>] and
+-- toasts:burst[:<seconds>[:card]] (review 2 and 3) below
 scenario("toasts", function(over, a, b, c)
 	if over == "long" then
 		Mock.ClampWrappedLines = true
@@ -1645,6 +1646,47 @@ scenario("toasts", function(over, a, b, c)
 		advance(0.15)
 		toClient("Notify", "Stormfang reached Lv 5! Power 101, Health 573, Speed 273", "good", 8)
 		advance(0.9)
+		return
+	elseif over == "burst" then
+		-- (C7 review 3) toasts:burst[:<seconds>[:card]]: a ring round won with a player's full HUD (Cash, Gems, Tokens): its
+		-- three level-ups and "Round 3 won!" in one tick with the round's End (the between-round card; "card": the card
+		-- first), the intermission, the next round's fight, then <seconds> more (a time-lapse of the toasts that waited);
+		-- toasts:burst:i<seconds>: <seconds> into the intermission instead (the card up); a third part "tokens": the round's
+		-- toast with the tokens BattleService adds to a round that pays them (three lines: it no longer fits above the Leave)
+		local Cfg = req("shared/Config", true)
+		LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Cash) or "Cash", 48200)
+		LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Gems) or "Gems", 320)
+		SCENARIOS.battle("ring", "fight3")
+		Mock.ClampWrappedLines = true
+		local function burst()
+			for _, t in ipairs({ { "Stormfang reached Lv 4! Power 91, Health 517, Speed 254", 5 }, { "Obsidian Phoenix reached Lv 4! Power 84, Health 461, Speed 237", 5 },
+				{ "Magma Cub reached Lv 4! Power 84, Health 503, Speed 152", 5 },
+				{ "Round 3 won! +$279, +79 XP (new record: x3 Cash!)" .. (c == "tokens" and " +100 Tokens" or ""), 4 } }) do
+				toClient("Notify", t[1], "good", t[2])
+			end
+		end
+		local function won()
+			LocalPlayer:SetAttribute("InBattle", "dump_battle")
+			toClient("BattleState", "End", { BattleId = "dump_battle", Mode = "Ring", Outcome = "Win", Won = true, Spectator = false, Reason = "Wipe",
+				Rewards = { Won = true, Next = 4, Round = 3, Cash = 279, Xp = 79, Tokens = 0, Record = true, LevelUps = 3 } }, "dump_battle")
+			advance(0.1)
+		end
+		if b == "card" then
+			won()
+			burst()
+		else
+			burst()
+			won()
+		end
+		local mid = type(a) == "string" and tonumber(a:match("^i([%d%.]+)$")) or nil
+		if mid then
+			advance(math.max(0, mid - 0.1))
+			return
+		end
+		local BCat = req("shared/BattleCatalog", true)
+		advance(math.max(0.1, ((BCat and type(BCat.Ring) == "table" and tonumber(BCat.Ring.Intermission)) or 3) - 0.1))
+		SCENARIOS.battle("ring", "fight4")
+		advance(math.max(0, (tonumber(a) or 0) - 1.5))
 		return
 	elseif over and over ~= "" and SCENARIOS[over] then
 		SCENARIOS[over](a, b, c)
@@ -5722,9 +5764,6 @@ function WU.deviceSigns(screen)
 	local okBuild, why = pcall(function()
 		if spot and spot.SubLabel then
 			spot.NameLabel.Text, spot.SubLabel.Text = "Free home", "Press E at the gate"
-			if DW and DW.Mark then
-				DW.Mark(spot.SubLabel, "Press E at the gate")
-			end
 		end
 		local HB, TC = req("server/Services/HomeBuilder", true), req("shared/TycoonCatalog", true)
 		if HB and TC then
@@ -5747,13 +5786,28 @@ function WU.deviceSigns(screen)
 	if not okBuild then
 		note("worldui:devicesigns " .. tostring(why))
 	end
-	advance(0.3)
+	-- (C4 review 3) the nameplate as a client has it: a copy of the one the server laid out (LobbyBuilder's layout
+	-- listener stays on the server, so DeviceWords fits it here, not a server layout run in this world), marked as
+	-- SpotService marks it
+	local nameplate = nil
 	if spot and spot.Nameplate then
-		local w, h = canvasOf(spot.Nameplate)
+		local anchor = make("Part", { Name = "PtaNameplateAnchor", Anchored = true, Position = Vector3.new(-4000, 300, -4600) }, workspace)
+		nameplate = spot.Nameplate:Clone()
+		nameplate.Adornee = anchor
+		nameplate.Parent = anchor
+		local sub = nameplate:FindFirstChild("SubLabel", true)
+		if sub and DW and DW.Mark then
+			DW.Mark(sub, "Press E at the gate")
+		end
+	end
+	advance(0.3)
+	if nameplate then
+		local w, h = canvasOf(nameplate)
 		local cap = fmt("free gate nameplate (%dx%d px)", w, h)
 		local x, y = place(w, h, cap)
 		WU.caption(screen, cap, x, y - 26)
-		WU.cell(screen, spot.Nameplate, x, y)
+		-- (centred on the screen, as a gate straight ahead shows it: its plate's edges against the screen's sides)
+		WU.cell(screen, nameplate, math.floor((Mock.Viewport.X - w) / 2), y)
 	end
 	if machine then
 		local w, h = canvasOf(machine)

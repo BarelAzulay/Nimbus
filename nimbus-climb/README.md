@@ -1605,12 +1605,14 @@ never drops below 14 px on a phone.
   phone size tested, with the usual three currency strips): then the column keeps its usual place (the corner, or left
   of the strips), inside the screen, over the panel there (the top card, the enemy list, the between-round card's
   title), but never on the between-round card's Leave (a toast with no room above it waits and shows once the card
-  has gone; the toasts that do fit stay).
+  has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
 - The texts that tell you a key read your device's words: "press E" is "tap the button" on a phone and "press X"
   with a gamepad, the battle keys are the buttons a phone shows (toasts, the tutorial card, NPC lines, the UPDATES
   notes, the loading tips and the world signs the server marks: the gates' nameplates, the FREE HOME board, the Food
   Machine's sign). They follow the device you are using: tap a touch laptop and they switch to touch words, type and
-  they switch back. The lobby's HOW TO PLAY board still lists the keyboard's keys.
+  they switch back. A sign grows to its longer words, but never wider than your screen (12 px clear each side; past
+  that its words get a little smaller, never under 14 px). The lobby's HOW TO PLAY board still lists the keyboard's
+  keys.
 - On phones nothing sits under the thumbstick or the jump button: the health card steps aside or up, and the
   Dungeon's result card opens under the currency strips.
 - **In the Battle Arena:** duel invites and the Double Rewards countdown are small cards at the right edge.
