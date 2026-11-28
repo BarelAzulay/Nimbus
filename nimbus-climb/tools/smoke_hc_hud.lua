@@ -1,9 +1,36 @@
--- smoke_hc_hud.lua: the held-calls lane `hc-hud` (C10, C13, C11, C26; wave 1a, .superpowers/held-calls/PLAN.md section 3).
--- Wave 0 scaffold: no scenarios yet. Both worlds (ARGS.context picks the half; the phone world loads the client half);
--- registered on its own hc(...) line in tools/smoke.py, which loads this file in both worlds even while its name lists
--- are empty (an unwired smoke_*.lua fails the run). The lane adds a scenario here and its name to the matching list on
--- that line (pure / server / client / mobile), and edits only this file, that line and its tools/README.md row.
--- Plain Lua 5.1 syntax only.
+-- smoke_hc_hud.lua: the held-calls lane `hc-hud` (C10, C13, C11, C26; wave 1a, .superpowers/held-calls/PLAN.md section 3,
+-- with the design review and the builder read of that plan applied). Phone world (registered on its own hc(...) line in
+-- tools/smoke.py as `mobile`; the client half; at() sets the screen and the input of each case).
+--   hc_c10_lobby_slim    C10 (the owner's pick A "Slim bar at the bottom"): on a short landscape touch phone (640x360,
+--                        667x375, 844x390, 896x414) the lobby's vitals are the match's slim bar - its slot 76 (with the name
+--                        tab) or 50 (bare) design px tall, its box's foot 31 px over the screen's bottom edge (K.SLIM_FOOT;
+--                        the card's 2 px wood edge is drawn outside the box, so the pitch's drawn ink ends at 33), the tab
+--                        reading the player's whole name (no stamp, no trophies), no dash words - and it stays there when a
+--                        climb starts (a match: the same foot, still the slim bar); 568x320 the slim bar too; the party
+--                        pad shows it under the panel or steps it aside; beside a docked window (the Arena) the slim bar or
+--                        nothing, never the card or a cut name; a fighter in a battle keeps the card's slot (Cheer up! /
+--                        Retreat take it). At 1280x720, 1024x768 (touch) and 360x640 the full card (128 design px, the
+--                        trophies tag) as before
+--   hc_c13_invite_fits   C13 (pick A): with the slim bar a practice duel invite fits whole between the top bar's pill and
+--                        the vitals' name tab at 640x360, 667x375 and 844x390: the card wholly on the screen under Roblox's
+--                        band, >= 4 px under the pill, >= 4 px over the name tab, its title and "wants to battle" line whole
+--   hc_c11_short_dock    C11 (pick A): NeonKit.SideRect on a short landscape screen (landscape, <= 500 px tall:
+--                        NeonKit.ShortLandscape) docks a wide window at 0.66 W (within 0.5 px), right on the margin; 889x500
+--                        too, 889x501, 1280x720, 1920x1080 and 1024x768 keep <= 0.44 W; at 640x360 the Arena window's
+--                        title, FIGHTER / HELPER tags and "Edit team" read whole at real widths and the four menu tiles stay
+--                        shown left of the dock
+--   hc_c26_settings_whole C26 (pick B "Settings alone takes the height"): in portrait (360x640, 375x667, real widths) the
+--                        Settings window shows Music, Sound, Graphics, Camera shake and the note inside its list's box (no
+--                        scrolling), the wallet strips clear of it and its awning; What's New (its sister list) reaches
+--                        above the 56% sheet too; Credits and the Arena keep the 56% rule (top >= 0.44 H)
+-- Every scenario fails on 3c001a7c (the red-on-base log: .superpowers/held-calls/evidence/hc-hud/; a few of its checks pin
+-- what must not change and pass there too). Plain Lua 5.1 syntax only.
+-- Deterministic: mock clock only; the viewport, the input and the windows are put back.
+
+local T = SmokeCommon.T
+local guarded = SmokeCommon.guarded
+
+local fmt = string.format
 
 local function serverScenarios()
 	local S = {}
@@ -12,6 +39,338 @@ end
 
 local function clientScenarios()
 	local S = {}
+	local KC = _G.KC
+	local UIS = game:GetService("UserInputService")
+	local lp = game:GetService("Players").LocalPlayer
+
+	local function req(path)
+		local inst = Mock.GetPath(path)
+		local ok, mod = false, nil
+		if inst then
+			ok, mod = pcall(require, inst)
+		end
+		return (ok and type(mod) == "table") and mod or nil
+	end
+	local function shared(name)
+		return req(ROOTS.shared .. "/" .. name)
+	end
+	local function client(path)
+		return req(ROOTS.client .. "/" .. path)
+	end
+	local function pg()
+		return lp:FindFirstChildOfClass("PlayerGui")
+	end
+	-- an object's box in screen px (Roblox's top bar included)
+	local function rect(obj)
+		local gui = obj:FindFirstAncestorWhichIsA("LayerCollector")
+		local dy = (gui and gui:IsA("ScreenGui") and not gui.IgnoreGuiInset) and (Mock.TopInset or 0) or 0
+		local p, s = obj.AbsolutePosition, obj.AbsoluteSize
+		return { X = p.X, Y = p.Y + dy, R = p.X + s.X, B = p.Y + s.Y + dy }
+	end
+	local function show(r)
+		return r and fmt("%.0f,%.0f..%.0f,%.0f", r.X, r.Y, r.R, r.B) or "nil"
+	end
+	local function overlap(a, b)
+		return a.X < b.R - 0.5 and b.X < a.R - 0.5 and a.Y < b.B - 0.5 and b.Y < a.B - 0.5
+	end
+	local function shown(obj)
+		local cur = obj
+		while cur and not cur:IsA("LayerCollector") do
+			if cur:IsA("GuiObject") and not cur.Visible then
+				return false
+			end
+			cur = cur.Parent
+		end
+		return cur ~= nil and (not cur:IsA("ScreenGui") or cur.Enabled)
+	end
+	-- the product of the UIScales on an object and every GuiObject above it (screen px per design px)
+	local function scaleOf(o)
+		local s, cur = 1, o
+		while cur and not cur:IsA("LayerCollector") do
+			if cur:IsA("GuiObject") then
+				for _, c in ipairs(cur:GetChildren()) do
+					if c:IsA("UIScale") and c.Scale > 0 then
+						s = s * c.Scale
+					end
+				end
+			end
+			cur = cur.Parent
+		end
+		return s
+	end
+	-- Theme.Measure at real widths for one-line texts (the mock's is a flat 0.5 em): the screens then fit their words as in
+	-- Roblox. Returns the function that puts the mock's back (smoke_kitb_ui.lua U8.measureReal's rule)
+	local function measureReal()
+		local Theme = shared("Theme")
+		local mockMeasure = Theme.Measure
+		Theme.Measure = function(text, role, size, width)
+			if (tonumber(width) == nil or tonumber(width) >= 4096) and not tostring(text):find("\n") then
+				local font, spare = role, 1
+				text = tostring(text or "")
+				if type(role) == "string" and Theme.Fonts[role] then
+					font, spare = Theme.Fonts[role], Theme.MeasureSpare[role] or 1
+					if Theme.CapsRoles[role] then
+						text = Theme.Caps(text)
+					end
+				end
+				local w = typeof(font) == "EnumItem" and SmokeCommon.RealWidth(text, tonumber(size) or 14, font, true) or nil
+				if w then
+					return Vector2.new(math.ceil(w * spare), tonumber(size) or 14)
+				end
+			end
+			return mockMeasure(text, role, size, width)
+		end
+		return function()
+			Theme.Measure = mockMeasure
+		end
+	end
+	-- a text reads whole at its real width in its box: one line (or, wrapped, each word on a line of its own at most), its
+	-- padding counted. -> ok, how
+	local function whole(label)
+		local k = scaleOf(label)
+		local pad = label:FindFirstChildOfClass("UIPadding")
+		local inner = label.AbsoluteSize.X - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * k or 0)
+		local size = label.TextSize * k
+		local text = tostring(label.Text)
+		local widest = text
+		if label.TextWrapped then
+			widest = ""
+			for word in text:gmatch("%S+") do
+				local a = SmokeCommon.RealWidth(word, size, label.Font, true) or 0
+				local b = SmokeCommon.RealWidth(widest, size, label.Font, true) or 0
+				if a > b then
+					widest = word
+				end
+			end
+		end
+		local w = SmokeCommon.RealWidth(widest, size, label.Font, true) or label.TextBounds.X
+		return w <= inner + 0.5 and not text:find("%.%.%.$"), fmt("'%s' %.1f px in %.1f", widest, w, inner)
+	end
+
+	-- a wrapped label's text height at real widths (greedy word wrap in its box, one TextSize a line), screen px
+	local function wrappedH(label)
+		local k = scaleOf(label)
+		local size = label.TextSize * k
+		local room = label.AbsoluteSize.X
+		local lines, line = 1, ""
+		for word in tostring(label.Text):gmatch("%S+") do
+			local try = (line == "") and word or (line .. " " .. word)
+			if line ~= "" and (SmokeCommon.RealWidth(try, size, label.Font, true) or 0) > room then
+				lines, line = lines + 1, word
+			else
+				line = try
+			end
+		end
+		return lines * size * (tonumber(label.LineHeight) or 1)
+	end
+
+	local function closeAll()
+		for _, name in ipairs({ "Controllers/PetsController", "Controllers/IndexController", "Controllers/MenuController",
+			"Controllers/DailyController", "Controllers/ShopController", "Controllers/ArenaController" }) do
+			local m = client(name)
+			if m and type(m.Close) == "function" then
+				pcall(m.Close, true)
+			end
+		end
+		local MMC = client("Controllers/MainMenuController")
+		if MMC and type(MMC.CloseWindows) == "function" then
+			pcall(MMC.CloseWindows)
+		end
+		KC.advance(0.4)
+	end
+	-- runs fn(tag) at a screen size and input in the lobby (no match, no battle, no party, every window closed); `real`:
+	-- with Theme.Measure at real widths from before the screen changes, so the HUD and the windows lay out as in Roblox
+	local function at(w, h, touch, label, fn, real)
+		local Config = shared("Config")
+		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
+		local restore = real and measureReal() or nil
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = touch, not touch, not touch
+		Mock.SetViewport(w, h)
+		lp:SetAttribute(Config.Attr.InMatch, false)
+		lp:SetAttribute(Config.Attr.InBattle or "InBattle", nil)
+		KC.toClient("MatchState", nil)
+		KC.toClient("PartyState", nil)
+		lp:SetAttribute("PortalLocked", nil)
+		closeAll()
+		KC.advance(1.2) -- the HUD's layout poll (0.5 s) and the gift's relayout
+		local tag = fmt("%s %dx%d", label, w, h)
+		local ok, err = pcall(fn, tag)
+		T.check(ok, tag .. ": the check ran", tostring(err))
+		lp:SetAttribute(Config.Attr.InMatch, false)
+		lp:SetAttribute(Config.Attr.InBattle or "InBattle", nil)
+		KC.toClient("MatchState", nil)
+		KC.toClient("PartyState", nil)
+		lp:SetAttribute("PortalLocked", nil)
+		closeAll()
+		if restore then
+			restore()
+		end
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
+		Mock.SetViewport(old[1], old[2])
+		KC.advance(0.6)
+	end
+
+	local function hudGui()
+		return pg():FindFirstChild("NimbusHud")
+	end
+	local function vitalsRoot()
+		local hud = hudGui()
+		return hud and hud:FindFirstChild("Vitals", true)
+	end
+	local DASH_WORDS = { ["Dash ready"] = true, Recharging = true, ["Out of stamina"] = true, Charging = true, ["No stamina"] = true,
+		Ready = true, Wait = true, Empty = true }
+	-- the vitals card as laid out: { Root, H (design px of its slot), Box (screen px), Tab, Name, Stamp, Trophies, Words }
+	local function readVitals()
+		local v = vitalsRoot()
+		if not v then
+			return nil
+		end
+		local out = { Root = v, H = v.Size.Y.Offset, Box = rect(v), Shown = shown(v) }
+		local tab = v:FindFirstChild("NameTab", true)
+		out.Tab = (tab and shown(tab) and tab.AbsoluteSize.X > 0) and tab or nil
+		out.Name = tab and tab:FindFirstChild("PlayerName")
+		out.Stamp = tab and tab:FindFirstChild("Stamp")
+		out.Trophies = tab and tab:FindFirstChild("Trophies")
+		out.Words = {}
+		for _, d in ipairs(v:GetDescendants()) do
+			if d:IsA("TextLabel") and shown(d) and DASH_WORDS[d.Text] then
+				out.Words[#out.Words + 1] = d.Text
+			end
+		end
+		return out
+	end
+	local function isSlim(vt)
+		return vt ~= nil and (math.abs(vt.H - 76) < 1 or math.abs(vt.H - 50) < 1)
+	end
+	local function matchState()
+		local s = KC.matchState({})
+		s.Members = { { UserId = lp.UserId, Name = lp.Name, Health = 0.45, Downed = false, Finished = false, Tokens = 3 },
+			{ UserId = 77, Name = "Buddy", Health = 0.8, Downed = false, Finished = false, Tokens = 4 } }
+		return s
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- C10: the slim bar in the lobby on short landscape phones
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_c10_lobby_slim = guarded("hc_c10_lobby_slim", function()
+		local Config = shared("Config")
+		local HC = client("Controllers/HudController")
+		if not T.check(Config ~= nil and HC ~= nil and KC ~= nil, "hc c10: Config, HudController and the client helpers load") then
+			return
+		end
+		local name = (lp.DisplayName ~= "" and lp.DisplayName) or lp.Name
+		for _, s in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 }, { 896, 414 } }) do
+			at(s[1], s[2], true, "hc c10 lobby", function(tag)
+				HC.SetVitalsHidden("hc_c10", false)
+				KC.advance(1.2)
+				local vt = readVitals()
+				if not T.check(vt ~= nil and vt.Shown, tag .. ": (setup) the vitals show") then
+					return
+				end
+				T.check(isSlim(vt), tag .. ": the lobby's vitals are the slim bar (76 or 50 design px tall, not the 128 card)", fmt("%.2f", vt.H))
+				T.check(math.abs((s[2] - 31) - vt.Box.B) <= 1, tag .. ": the bar's foot is 31 px over the screen's bottom edge (the match's spot)",
+					fmt("foot %.1f, want %d", vt.Box.B, s[2] - 31))
+				if T.check(vt.Tab ~= nil and math.abs(vt.H - 76) < 1, tag .. ": the name tab rides on the bar's top-left (the slim layout with its tag)") then
+					local ok, how = whole(vt.Name)
+					T.check(vt.Name.Text == name and ok, tag .. ": the tab reads the player's whole name", fmt("'%s': %s", vt.Name.Text, how))
+					T.check(not (vt.Stamp and shown(vt.Stamp)) and not (vt.Trophies and shown(vt.Trophies)), tag .. ": no letter stamp and no trophy count on the tab")
+				end
+				T.check(#vt.Words == 0, tag .. ": no dash words on the bar", table.concat(vt.Words, ", "))
+				-- clear of the touch keys (the bar between the stick's zone and RUN)
+				local mobile = pg():FindFirstChild("MobileControls")
+				for _, d in ipairs(mobile and mobile:GetDescendants() or {}) do
+					if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 0 then
+						local kr = rect(d)
+						local air = math.max(kr.X - vt.Box.R, vt.Box.X - kr.R, kr.Y - vt.Box.B, vt.Box.Y - kr.B)
+						T.check(air >= 4, tag .. ": the bar keeps 4 px off " .. d.Name, fmt("bar %s, key %s, air %.1f", show(vt.Box), show(kr), air))
+					end
+				end
+				-- (C10: one bar, the same spot) a climb starts: the vitals stay the slim bar on the same foot (no jump)
+				lp:SetAttribute(Config.Attr.InMatch, true)
+				KC.toClient("MatchState", matchState())
+				KC.advance(2)
+				local mt = readVitals()
+				if T.check(mt ~= nil and mt.Shown, tag .. ": (setup) the vitals show in a match") then
+					T.check(isSlim(mt) and math.abs(mt.Box.B - vt.Box.B) <= 1, tag .. ": in a match the vitals are still the slim bar on the lobby's foot (no jump when a climb starts)",
+						fmt("lobby %s (%.0f), match %s (%.0f)", show(vt.Box), vt.H, show(mt.Box), mt.H))
+				end
+				KC.toClient("MatchState", nil)
+				lp:SetAttribute(Config.Attr.InMatch, false)
+				KC.advance(1.2)
+				-- a fighter in a battle: the card's slot is Cheer up! / Retreat's (BattleController): its geometry as before
+				lp:SetAttribute(Config.Attr.InBattle or "InBattle", "hc_c10_battle")
+				KC.advance(1.2)
+				local slot = HC.GetLayout().VitalsSlot
+				local bt = readVitals()
+				T.check(slot ~= nil and bt ~= nil and math.abs(bt.H - 128) < 1, tag .. ": a fighter's vitals slot keeps the card (Cheer up! / Retreat take its slot)",
+					bt and fmt("%.2f", bt.H) or "-")
+				lp:SetAttribute(Config.Attr.InBattle or "InBattle", nil)
+				KC.advance(1.2)
+			end, true)
+		end
+		-- the party pad of a 640x360 phone: the slim bar under the pad's panel (6 px of air off its box), or the vitals step aside
+		at(640, 360, true, "hc c10 pad", function(tag)
+			KC.toClient("PartyState", { PortalId = "Obby", Level = "Medium", Stars = 2, LeaderUserId = 77, DifficultyName = "Medium",
+				Players = { { UserId = 77, Name = "Buddy" }, { UserId = lp.UserId, Name = lp.Name } }, Max = 4, Countdown = 11, Locked = true })
+			lp:SetAttribute("PortalLocked", "Obby")
+			KC.advance(1.5)
+			local vt = readVitals()
+			local panel = hudGui():FindFirstChild("PartyPanel", true)
+			if vt and vt.Shown then
+				T.check(isSlim(vt), tag .. ": on the pad the vitals are the slim bar", fmt("%.2f", vt.H))
+				if panel and shown(panel) then
+					local pr = rect(panel)
+					local air = math.max(pr.X - vt.Box.R, vt.Box.X - pr.R, pr.Y - vt.Box.B, vt.Box.Y - pr.B)
+					T.check(air >= 4, tag .. ": the bar keeps clear of the pad's panel", fmt("bar %s, panel %s, air %.1f", show(vt.Box), show(pr), air))
+				end
+			else
+				T.check(true, tag .. ": (no row under the pad's panel: the vitals step aside, the pad rule)")
+			end
+		end)
+		-- the smallest gate phone (568 x 320): the slim bar too (bare where its tag has no row), on the same foot
+		at(568, 320, true, "hc c10 lobby", function(tag)
+			local vt = readVitals()
+			if T.check(vt ~= nil and vt.Shown, tag .. ": (setup) the vitals show") then
+				T.check(isSlim(vt) and math.abs((320 - 31) - vt.Box.B) <= 1, tag .. ": the slim bar, its foot 31 px over the bottom edge",
+					fmt("%.0f design px, foot %.1f", vt.H, vt.Box.B))
+				if vt.Tab then
+					local ok, how = whole(vt.Name)
+					T.check(ok, tag .. ": the tab reads the player's whole name", how)
+				end
+			end
+		end, true)
+		-- a window docked beside the bar (the Arena): the slim bar where it keeps its row, else the vitals step aside (one bar
+		-- on these phones: never the card beside the dock, never a cut name)
+		for _, s in ipairs({ { 640, 360 }, { 844, 390 } }) do
+			at(s[1], s[2], true, "hc c10 beside a dock", function(tag)
+				KC.toClient("OpenPanel", "Arena", { Tab = "Duels" })
+				KC.advance(1.5)
+				local vt = readVitals()
+				if vt and vt.Shown then
+					T.check(isSlim(vt), tag .. ": beside the dock the vitals are the slim bar or step aside, not the card", fmt("%.2f", vt.H))
+					if vt.Tab then
+						local ok, how = whole(vt.Name)
+						T.check(ok, tag .. ": the tab reads the player's whole name", how)
+					end
+				else
+					T.check(true, tag .. ": (no row beside the dock: the vitals step aside)")
+				end
+			end, true)
+		end
+		-- PC, a touch tablet and a portrait phone: the full card as before
+		for _, s in ipairs({ { 1280, 720, false }, { 1024, 768, true }, { 360, 640, true } }) do
+			at(s[1], s[2], s[3], "hc c10 full card", function(tag)
+				local vt = readVitals()
+				if not T.check(vt ~= nil and vt.Shown, tag .. ": (setup) the vitals show") then
+					return
+				end
+				T.check(math.abs(vt.H - 128) < 1, tag .. ": the full card (its 128 design px slot)", fmt("%.2f", vt.H))
+				T.check(vt.Tab ~= nil and vt.Trophies ~= nil and shown(vt.Trophies), tag .. ": the card's name tab keeps its trophies tag")
+			end)
+		end
+		KC.flushErrors("hc_c10_lobby_slim")
+	end)
+
 	return S
 end
 

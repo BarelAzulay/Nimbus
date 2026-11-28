@@ -17726,13 +17726,22 @@ local function clientScenarios()
 						tag .. ": a wood tab above the card, its foot tucked behind the card's top edge", U8.show(tr) .. " / card " .. U8.show(cr))
 					T.check(P2.inside(tr, vr) and P2.inside(cr, vr) and tr.X >= cr.X and tr.R <= cr.R, tag .. ": the tab and the card inside the vitals slot, the tab within the card's width",
 						U8.show(tr) .. " / " .. U8.show(cr) .. " in " .. U8.show(vr))
+					-- (held-calls C10, pick A) a short landscape touch phone (NeonKit.ShortLandscape: at most 500 px tall) shows the
+					-- match's slim bar in the lobby: its slot 76 design px, its tab the player's name only (no stamp, no trophies tag),
+					-- no dash words after the blocks; the HP track and the stamina group as on the card
+					local slimTab = s[3] and s[1] >= s[2] and s[2] <= 500
 					local stamp = tab:FindFirstChild("Stamp", true)
 					local letter = stamp and stamp:FindFirstChild("Letter")
 					local want = STAMPS[(lp.UserId % 5) + 1]
-					T.check(stamp and letter and letter.Text == case[1]:sub(1, 1):upper() and sameColor(stamp.BackgroundColor3, want)
-						and math.abs(stamp.AbsoluteSize.X / U8.scaleOf(stamp) - 30) < 0.6,
-						tag .. ": the stamp is the name's first letter on a 30 px block in the kit colour of UserId % 5",
-						stamp and fmt("%s on %s (%d)", letter and letter.Text or "-", hex(stamp.BackgroundColor3), lp.UserId % 5) or "no stamp")
+					if slimTab then
+						T.check(math.abs(vitals.Size.Y.Offset - 76) < 1, tag .. ": (held-calls C10) the slim bar with its name tab (76 design px)", fmt("%.2f", vitals.Size.Y.Offset))
+						T.check(not (stamp and U8.shown(stamp)), tag .. ": (held-calls C10) no letter stamp on the slim bar's tab")
+					else
+						T.check(stamp and letter and letter.Text == case[1]:sub(1, 1):upper() and sameColor(stamp.BackgroundColor3, want)
+							and math.abs(stamp.AbsoluteSize.X / U8.scaleOf(stamp) - 30) < 0.6,
+							tag .. ": the stamp is the name's first letter on a 30 px block in the kit colour of UserId % 5",
+							stamp and fmt("%s on %s (%d)", letter and letter.Text or "-", hex(stamp.BackgroundColor3), lp.UserId % 5) or "no stamp")
+					end
 					local name = tab:FindFirstChild("PlayerName", true)
 					T.check(name and U8.shown(name) and (name.Text == case[1] or (name.Text:sub(-3) == "..." and case[1]:find(name.Text:sub(1, -4), 1, true) == 1)),
 						tag .. ": the tab names the player (DisplayName)", name and name.Text or "missing")
@@ -17744,11 +17753,15 @@ local function clientScenarios()
 							icon = d
 						end
 					end
-					T.check(tv and tv.Text == case[3] and icon ~= nil and U8.shown(icon), tag .. ": the trophies tag: the pixel trophy and Theme.Short(Battle.Trophies)",
-						tv and tv.Text or "missing")
+					if slimTab then
+						T.check(not (trophies and U8.shown(trophies)), tag .. ": (held-calls C10) no trophies tag on the slim bar's tab", tv and tv.Text or "-")
+					else
+						T.check(tv and tv.Text == case[3] and icon ~= nil and U8.shown(icon), tag .. ": the trophies tag: the pixel trophy and Theme.Short(Battle.Trophies)",
+							tv and tv.Text or "missing")
+					end
 					local parts = {}
 					for _, p in ipairs({ stamp, name, trophies }) do
-						if p and not P2.inside(U8.rect(p), tr) then
+						if p and (not slimTab or U8.shown(p)) and not P2.inside(U8.rect(p), tr) then
 							parts[#parts + 1] = p.Name .. " " .. U8.show(U8.rect(p))
 						end
 					end
@@ -17784,8 +17797,13 @@ local function clientScenarios()
 						-- (look review round 1, minor: the right half of a phone's well was empty) the dash's state in words after
 						-- the blocks on every size (the phone mock-up's "Dash ready"; the shorter set where the longest will not fit)
 						local words = group:FindFirstChild("DashState")
-						T.check(words and U8.shown(words) and words.Text ~= "" and P2.inside(U8.rect(words), gr) and U8.rect(words).X >= U8.rect(st).R,
-							tag .. ": the dash's state in words after the stamina blocks", words and (words.Text .. " " .. U8.show(U8.rect(words)) .. " in " .. U8.show(gr) .. ", blocks " .. U8.show(U8.rect(st))) or "no DashState")
+						if slimTab then
+							T.check(not (words and U8.shown(words) and words.Text ~= ""), tag .. ": (held-calls C10) no dash words on the slim bar",
+								words and words.Text or "-")
+						else
+							T.check(words and U8.shown(words) and words.Text ~= "" and P2.inside(U8.rect(words), gr) and U8.rect(words).X >= U8.rect(st).R,
+								tag .. ": the dash's state in words after the stamina blocks", words and (words.Text .. " " .. U8.show(U8.rect(words)) .. " in " .. U8.show(gr) .. ", blocks " .. U8.show(U8.rect(st))) or "no DashState")
+						end
 					end
 					-- no level on the card (the game has no player level; Battle.Trophies is the tag)
 					local level = {}

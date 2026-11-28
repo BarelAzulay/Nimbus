@@ -300,6 +300,18 @@ function Vitals.DockRects(inset)
 	end
 	return out
 end
+
+-- (held-calls C10 / C11) the one rule for a short landscape screen (NeonKit.ShortLandscape: landscape, at most
+-- NeonKit.Metrics.ShortH = 500 px tall, the HUD's SMALL_PHONE), shared with the window rule's wider dock
+function Vitals.ShortLandscape(vp)
+	local ok, short = pcall(function()
+		return require(Client:WaitForChild("UI"):WaitForChild("NeonKit")).ShortLandscape(vp.X, vp.Y)
+	end)
+	if ok and type(short) == "boolean" then
+		return short
+	end
+	return vp.X >= vp.Y and vp.Y <= K.SMALL_PHONE
+end
 local CUR = Theme.Currency or {}
 
 -- Currency rows, top to bottom. Tokens is always shown (and sits right above the HP bar); the others appear
@@ -1091,10 +1103,17 @@ local function applyMargins(animate, force)
 	--     card 28 design px shorter: at 640 x 360 its corner and shadow lay on RUN);
 	--   * on the pad the vitals step aside while the panel shows (no damage comes on the pad; the tutorial's chip docks
 	--     bottom-left there): the pitch's pad rule.
+	-- (held-calls C10, the owner's pick A "Slim bar at the bottom") on a short landscape touch phone (NeonKit.ShortLandscape:
+	-- at most 500 px tall, the HUD's SMALL_PHONE) the vitals are the slim bar wherever they show and the player takes part in
+	-- no battle: the lobby, a home, the stands, the party pad (where the bar has its row under the panel; else the pad rule
+	-- above), a match and its countdown - one bar, the same spot, so it never jumps when a climb starts (844 x 390 and 896 x
+	-- 414 gave a match the card). Where not even the bare bar has a row (a window docked beside it) the vitals step aside
+	-- as in a match: one bar on these phones, never a second, cut form ('SkyC...' beside a dock). A fighter's card (hidden, its slot Cheer up! / Retreat's) keeps today's geometry. The
+	-- match card's own compact form keys on the match's no-row rule alone, as before
 	local noRow = touch and vp.X > vp.Y and (hasPanel or inMatch)
 		and not rowClear(obstacles, vitalsLeft, math.floor(vitalsW * k), vitalsBottom, vitalsH * k, tabUpPx, nameW)
-	local slim = noRow and inMatch
-	if setMatchCompact and setMatchCompact(slim and hasPanel) then
+	local slim = (noRow and inMatch) or (touch and not inBattle and Vitals.ShortLandscape(vp))
+	if setMatchCompact and setMatchCompact(noRow and inMatch and hasPanel) then
 		hasPanel, hasTitle, topH = topLeftState()
 	end
 	-- (kitb-matchhud) a panel never reaches into a touch key or Roblox's jump button that shares its rows (kit-b: at 568 x 320

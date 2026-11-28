@@ -21,7 +21,9 @@
 --                         block row, ropes, a hanging board, the Credits gable beside the flat awning) and every
 --                         shared/PixelIcon at 18, 27 and 36 px
 --   lobby[:gift|:fold]    the idle lobby HUD (gift: U9-4 look review, the daily payload in, the Gifts block's PlayBar; fold:
---                         Pitch 2 item 04 B, the menu column folded with a tile's badge on: the tab's red "!" block)
+--                         Pitch 2 item 04 B, the menu column folded with a tile's badge on: the tab's red "!" block);
+--                         lobby:hint[:<scenario>[:<a>]] the menu's side hint, after that scenario (held-calls C11:
+--                         lobby:hint:menu:Index, the hint beside a docked window)
 --   worldui[:npc|:prompt|:altar|:gates|:hits|:places|:places2|:poster|:guide|:guideahead|:guidenear|:guidetilt|:guidehere]  (Pitch 2 items 04 B /
 --                         13 A) the
 --                         world parts
@@ -91,7 +93,7 @@
 --                         mirrored flat into the ScreenGui WorldMirror
 --   tutorial[:<step>]     the tutorial side panel at step n (default 1); tutorial:<step>:open|fold:<window> then opens a
 --                         window over it (ring, dungeon, feed, garden, train, trove, fusion, gifts, shop, pets, settings,
---                         run = the dungeon run's chip in the chest room)
+--                         run = the dungeon run's chip in the chest room, index = the Index window: held-calls C11)
 --   npc[:<n>]             the NPC dialog of NPC n (default 1); the NPCs are built by the real NpcService
 --   dev                   the owner-only DEV panel (NC_Dev attribute), when DevController exists
 --   toasts                four side toasts (info / good / bad / token)
@@ -1140,12 +1142,18 @@ local function startTravel(where)
 	advance(where == "here" and 0.6 or 1.2)
 end
 
--- lobby[:boosts]: boosts (kit-b U8 review) owns the Cash2x and PetXp2x passes, so both boost chips hang under the gift
-scenario("lobby", function(arg)
+-- lobby[:boosts]: boosts (kit-b U8 review) owns the Cash2x and PetXp2x passes, so both boost chips hang under the gift.
+-- (held-calls C11, builder read 9) lobby:hint[:<scenario>[:<a>[:<b>]]]: that scenario first (e.g. lobby:hint:menu:Index,
+-- a docked window), then the hint, so the hint's column is drawn beside the dock
+scenario("lobby", function(arg, over, a, b)
 	if arg == "boosts" then
 		LocalPlayer:SetAttribute("OwnedPasses", "Cash2x,PetXp2x")
 	end
 	advance(0.5)
+	if (arg == "hint" or arg == "hintbad") and over and over ~= "" and SCENARIOS[over] then
+		SCENARIOS[over](a, b)
+		advance(0.5)
+	end
 	if arg == "hint" or arg == "hintbad" then
 		-- (kit-b gate U9 round 3) lobby:hint / lobby:hintbad: the menu's side hint (MenuController.Hint), a locked state / a refusal
 		-- (kit-b gate U9 r4) the claim hint in this device's words, as CareController / MenuController send it
@@ -1496,6 +1504,10 @@ scenario("tutorial", function(step, mode, arg)
 		end,
 		pets = function()
 			SCENARIOS.pets()
+		end,
+		-- (held-calls C11, design review 14) the Index step's docked window (step 6)
+		index = function()
+			SCENARIOS.menu("Index")
 		end,
 		-- (C17 review 2) the top bar gear's Settings window (MainMenuController's), the dungeon run's chip (its chest room)
 		settings = function()
@@ -3539,7 +3551,13 @@ scenario("battle", function(mode, phase)
 	if wave then
 		sim:SpawnEnemies(wave, { Wave = 1, Anchor = { 0, 12 } })
 	end
-	LocalPlayer:SetAttribute("InBattle", spectate and nil or id)
+	-- (held-calls C10) a spectator carries no InBattle (BattleService: only those who take part); `spectate and nil or id`
+	-- gave the stands the fighter's id
+	if spectate then
+		LocalPlayer:SetAttribute("InBattle", nil)
+	else
+		LocalPlayer:SetAttribute("InBattle", id)
+	end
 	local d = BCDUMP.startPayload(sim, id, me, spectate and 0 or 1, extra)
 	if mode == "fighter" then
 		d.Mode = "Ring" -- drawn as a Champion Ring round (the mode line) with the pack on the list

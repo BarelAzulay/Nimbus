@@ -69,6 +69,9 @@ NeonKit.Metrics = {
 	Margin = 12, -- window rule: screen margin x the screen factor
 	Inset = 58, -- window rule: Roblox's top bar
 	SideMaxW = 0.44, -- landscape: a docked window is at most this much of the width
+	-- (held-calls C10 / C11) a "short landscape" screen: landscape and at most this many px tall (NeonKit.ShortLandscape; the
+	-- HUD's SMALL_PHONE, where Roblox's touch controls shrink): the one threshold every short-phone rule reads
+	ShortH = 500,
 	SheetMaxH = 0.56, -- portrait: a bottom sheet is at most this much of the height
 	SheetScale = 0.8,
 	MinScaleDesktop = 0.85,
@@ -1201,6 +1204,13 @@ local function viewport()
 		return Vector2.new(1920, 1080)
 	end
 	return vp
+end
+
+-- (held-calls C10 / C11) true on a short landscape screen: W >= H and H <= Metrics.ShortH (500 px). The HUD's slim vitals bar
+-- (with a touch test) and the window rule's wider dock read this one rule, so 889 x 500 behaves the same everywhere
+function NeonKit.ShortLandscape(W, H)
+	W, H = tonumber(W), tonumber(H)
+	return W ~= nil and H ~= nil and W >= H and H <= MX.ShortH
 end
 
 -- The window rule (contract 6.6, the prototype's side_rect). Returns screen pixels (top bar included):
