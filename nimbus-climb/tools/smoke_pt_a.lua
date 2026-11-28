@@ -954,11 +954,23 @@ local function clientScenarios()
 		-- on the screen and faded in
 		local BCat = shared("BattleCatalog")
 		local GAP = (BCat and type(BCat.Ring) == "table" and tonumber(BCat.Ring.Intermission)) or 3
-		local BURST = {
-			{ "Stormfang reached Lv 4! Power 91, Health 517, Speed 254", "good", 5 },
-			{ "Obsidian Phoenix reached Lv 4! Power 84, Health 461, Speed 237", "good", 5 },
-			{ "Magma Cub reached Lv 4! Power 84, Health 503, Speed 152", "good", 5 },
-			{ "Round 3 won! +$279, +79 XP (new record: x3 Cash!)", "good", 4 },
+		-- the burst with its level-ups shown `lv` s and the round toast `rd` s
+		local function burstOf(lv, rd)
+			return {
+				{ "Stormfang reached Lv 4! Power 91, Health 517, Speed 254", "good", lv },
+				{ "Obsidian Phoenix reached Lv 4! Power 84, Health 461, Speed 237", "good", lv },
+				{ "Magma Cub reached Lv 4! Power 84, Health 503, Speed 152", "good", lv },
+				{ "Round 3 won! +$279, +79 XP (new record: x3 Cash!)", "good", rd },
+			}
+		end
+		-- (C7 review 3c) the usual burst; its durations 0.2 s later (the hand-overs then fall between the half-second follow's
+		-- ticks: the follow tick brings the waiting toast back, not the 0.3 s flush); and with 6 s level-ups, where the
+		-- collapse gate's wait (0.73 s a hand-over, not 0.50) was not credited to the waiting toasts' WAIT_SECONDS: 39c93820
+		-- dropped the fourth toast unread at 844x390, 667x375 and 640x360 (2398361b read it 3.4 to 3.8 s here)
+		local BURSTS = {
+			{ "", burstOf(5, 4) },
+			{ ", phase-shifted +0.2 s", burstOf(5.2, 4.2) },
+			{ ", 6 s level-ups", burstOf(6, 4) },
 		}
 		local function readable()
 			local out = {}
@@ -971,8 +983,10 @@ local function clientScenarios()
 			return out
 		end
 		for _, s in ipairs({ { 844, 390 }, { 667, 375 }, { 640, 360 } }) do
+		for _, variant in ipairs(BURSTS) do
+		local BURST = variant[2]
 		for _, cardFirst in ipairs({ false, true }) do
-			phoneAt(s[1], s[2], cardFirst and "ring round burst, card first" or "ring round burst, toasts first", function(tag)
+			phoneAt(s[1], s[2], (cardFirst and "ring round burst, card first" or "ring round burst, toasts first") .. variant[1], function(tag)
 			withStrips(true, function()
 				local d = newBattle("Ring", 3)
 				if not T.check(d ~= nil, tag .. ": (setup) a ring round") then
@@ -1025,10 +1039,29 @@ local function clientScenarios()
 					-- 667x375 onto the DASH / RUN for about 0.10 s); and the last toast leaving, the column went back to the
 					-- corner under the strips at once, taking the leaving one 38 to 75 px down with it
 					-- (a hand-over: a toast slides in within a second of one starting to leave)
-					local cards, frame, handovers, down, lastGone = {}, 0, 0, {}, -math.huge
+					-- (C7 review 3c) every frame from the first frame a card is seen whole: the mock applies a tween's goal only
+					-- at its end, so a card's alpha and slide only told it was leaving 0.22 s (about 7 frames) after its
+					-- dismissal, and a push-down in that time went unseen. The burst shows one toast at a time, so a seen card
+					-- never has a reason to move down. And on no frame does a toast lie on the touch DASH or RUN
+					local cards, frame, handovers, down, lastGone, onKeys, keyNames = {}, 0, 0, {}, -math.huge, {}, {}
 					local function track()
 						frame = frame + 1
 						local gui = pg():FindFirstChild("NimbusNotify")
+						local mobile = pg():FindFirstChild("MobileControls")
+						local keys = {}
+						for _, d in ipairs(mobile and mobile:GetDescendants() or {}) do
+							if (d.Name == "DashButton" or d.Name == "RunButton") and d:IsA("GuiObject") and shown(d) and d.AbsoluteSize.X > 0 then
+								keys[#keys + 1] = d
+								keyNames[d.Name] = true
+							end
+						end
+						-- (a hand-over: a card seen whole still there, or one gone within the last second, as a new one comes)
+						local seenAlive = false
+						for c, st in pairs(cards) do
+							if st.seen and c.Parent then
+								seenAlive = true
+							end
+						end
 						for _, c in ipairs(gui and gui:GetDescendants() or {}) do
 							if c.Name == "Toast" and c:IsA("GuiObject") then
 								local label = c:FindFirstChild("Text")
@@ -1038,20 +1071,28 @@ local function clientScenarios()
 								if not st then
 									st = { card = c, text = label and label.Text or "?" }
 									cards[c] = st
-									if frame - lastGone <= 30 then
+									if seenAlive or frame - lastGone <= 30 then
 										handovers = handovers + 1
 									end
 								end
-								if st.gone then
-									if r.Y > st.y + 0.5 then
-										down[#down + 1] = fmt("%.2f s '%s...' y %.0f -> %.0f", frame / 30, st.text:sub(1, 18), st.y, r.Y)
+								if st.seen and r.Y > st.y + 0.5 then
+									down[#down + 1] = fmt("%.2f s '%s...' y %.0f -> %.0f%s", frame / 30, st.text:sub(1, 18), st.y, r.Y, st.gone and " (leaving)" or "")
+								end
+								if shown(c) and c.AbsoluteSize.Y > 0 then
+									for _, key in ipairs(keys) do
+										if overlap(r, rect(key)) then
+											onKeys[#onKeys + 1] = fmt("%.2f s '%s...' %s on %s %s", frame / 30, st.text:sub(1, 18), show(r), key.Name, show(rect(key)))
+										end
 									end
-									st.y = r.Y
-								elseif alpha < 0.05 and c.Position.X.Offset < 0.5 then
+								end
+								if not st.seen and alpha < 0.05 and c.Position.X.Offset < 0.5 then
 									st.seen = true
-								elseif st.seen then
-									st.gone, st.y = true, r.Y
+								elseif st.seen and not st.gone and not (alpha < 0.05 and c.Position.X.Offset < 0.5) then
+									st.gone = true
 									lastGone = frame
+								end
+								if st.seen then
+									st.y = r.Y
 								end
 							end
 						end
@@ -1078,6 +1119,14 @@ local function clientScenarios()
 					T.check(handovers >= 1, tag .. ": (setup) a waiting toast came back while a shown one was leaving", tostring(handovers))
 					T.check(#down == 0, tag .. ": frame by frame through the hand-overs no leaving toast moves down",
 						handovers .. " hand-overs; " .. table.concat(down, "; "))
+					local named = {}
+					for name in pairs(keyNames) do
+						named[#named + 1] = name
+					end
+					table.sort(named)
+					T.check(#named >= 1, tag .. ": (setup) the touch DASH or RUN shows through the hand-overs", table.concat(named, ", "))
+					T.check(#onKeys == 0, tag .. ": frame by frame no toast lies on the touch DASH or RUN",
+						#onKeys .. " hits; " .. table.concat(onKeys, "; ", 1, math.min(#onKeys, 6)))
 					if type(T.info) == "function" then
 						T.info(tag .. ": read after the card: " .. table.concat(all, "; "))
 					end
@@ -1090,6 +1139,7 @@ local function clientScenarios()
 				end
 			end)
 			end)
+		end
 		end
 		end
 		-- (C7 review 2) a ring fight on a landscape phone, its keys shown: the round's start toast as the server sends it

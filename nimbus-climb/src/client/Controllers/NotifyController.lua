@@ -1224,6 +1224,11 @@ function dismissToast(toast)
 		return
 	end
 	lastDismissAt, lastDismissed = os.clock(), toast
+	task.delay(COLLAPSE_SECONDS, function()
+		if lastDismissed == toast then
+			lastDismissed = nil -- its slot has gone: not held on to
+		end
+	end)
 	tween(toast.Card, 0.22, { Position = UDim2.new(0, TOAST_W + 40, 0, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	setToastAlpha(toast, 1, 0.22)
 	task.delay(0.25, function()
@@ -1511,6 +1516,12 @@ function flushWaiting()
 	if settle > 0 then
 		if not collapseRetry then
 			collapseRetry = true
+			-- (C7 review 3c) the wait is the column's, not the toasts': it is added to each one's WAIT_SECONDS. 39c93820 let it
+			-- run down their wait (a hand-over 0.73 s, not 0.50), so behind three 6 s level-ups the round's toast ran out unread (844 x 390,
+			-- 667 x 375, 640 x 360)
+			for _, waits in ipairs(waiting) do
+				waits.Until = waits.Until + settle + 0.02
+			end
 			task.delay(settle + 0.02, function()
 				collapseRetry = false
 				if #waiting > 0 then
