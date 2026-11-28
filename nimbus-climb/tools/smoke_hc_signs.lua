@@ -15,6 +15,11 @@
 --                           start toast with no key list, "TARGET picks the enemy, DASH dodges", the lines a bare "tap" made
 --                           wrong name what to tap), keyboard words unchanged, gamepad "press X"; CloudUI's prompt words; no
 --                           tutorial step, NPC line, update note or server toast that names a key ends a clause on a bare "tap"
+--   hc_c54_sign_arrows      C54 (server world, booted): every pad sign with a level line ("Lv 1 -> 2", the Prestige pad's "0 ->
+--                           1 star") shows the kit's pixel arrow between LevelLabel and NextLabel (PixelIcon "arrow"), no
+--                           label holds "->", the words kept, the row as wide as the typed arrow's (within 4 px); a Build or
+--                           locked sign has no arrow; the Food Machine sign's Info row reads "Berries", the arrow, "XP" at
+--                           every level
 -- Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input and the windows are put back.
 
 local T = SmokeCommon.T
@@ -160,6 +165,162 @@ local function serverScenarios()
 		K.flushErrors("hc_touch_signs")
 	end)
 
+	S.hc_c54_sign_arrows = guarded("hc_c54_sign_arrows", function()
+		local HB = requireAt("server/Services/HomeBuilder")
+		local TC = requireAt("shared/TycoonCatalog")
+		local Theme = requireAt("shared/Theme")
+		if not T.check(HB and TC and Theme and type(HB.SetPads) == "function" and type(TC.AvailablePads) == "function" and type(Theme.Measure) == "function",
+			"sign arrows: (setup) HomeBuilder, TycoonCatalog, Theme") then
+			return
+		end
+		-- the width a text draws at in Roblox (SmokeCommon.RealWidth: the stand-in font's real advances; the mock's
+		-- Theme.Measure keeps a spare that is not drawn)
+		local function measure(text, role, size)
+			local w = SmokeCommon.RealWidth(text, size, Theme.Fonts[role] or Theme.Fonts.Body)
+			if w then
+				return w
+			end
+			local ok, v = pcall(Theme.Measure, text, role, size)
+			return (ok and typeof(v) == "Vector2") and math.ceil(v.X) or 0
+		end
+		-- a label's width as HomeBuilder lays it out (labelW): a fixed box its own width, else its text in its role plus
+		-- its UIPadding
+		local function labelW(label)
+			if label.AutomaticSize == Enum.AutomaticSize.None then
+				return label.Size.X.Offset
+			end
+			local pad = label:FindFirstChildOfClass("UIPadding")
+			local padW = pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) or 0
+			return (label.Text == "" and 0 or measure(label.Text, label:GetAttribute("FontRole") or "Body", label.TextSize)) + padW
+		end
+		local function rowW(row)
+			local layout = row:FindFirstChildOfClass("UIListLayout")
+			local gap = layout and layout.Padding.Offset or 0
+			local w, n = 0, 0
+			for _, c in ipairs(row:GetChildren()) do
+				if c:IsA("TextLabel") then
+					w = w + labelW(c) + ((n > 0) and gap or 0)
+					n = n + 1
+				end
+			end
+			return w
+		end
+		local function arrowsIn(root)
+			local n = 0
+			for _, d in ipairs(root and root:GetDescendants() or {}) do
+				if d:IsA("TextLabel") and SmokeCommon.IconOn(d) == "arrow" then
+					n = n + 1
+				end
+			end
+			return n
+		end
+		local function typed(root)
+			local out = {}
+			for _, d in ipairs(root and root:GetDescendants() or {}) do
+				if d:IsA("TextLabel") and d.Text:find("->", 1, true) then
+					out[#out + 1] = d.Name .. " '" .. d.Text .. "'"
+				end
+			end
+			return out
+		end
+
+		local spot, home, root = privatePlot(92, CFrame.new(-4600, 300, -4000))
+		-- two yards: every station at level 1 (the upgrade signs "Lv 1 -> 2"), and every station one short of its top with
+		-- the house at the top (the Prestige pad: "0 -> 1 star")
+		local low, high = { Stations = {}, Prestige = 0 }, { Stations = {}, Prestige = 0 }
+		for _, def in ipairs(TC.Stations or {}) do
+			if def.Kind ~= "Prestige" and not def.ComingSoon then
+				low.Stations[def.Id] = 1
+				high.Stations[def.Id] = (def.Kind == "House") and def.MaxLevel or math.max(1, def.MaxLevel - 1)
+			end
+		end
+		local arrowed, plain, problems, seenPrestige = 0, 0, {}, false
+		for _, state in ipairs({ low, high }) do
+			local pads = TC.AvailablePads(state)
+			local list = {}
+			for _, pad in ipairs(pads) do
+				local copy = {}
+				for k, v in pairs(pad) do
+					copy[k] = v
+				end
+				-- the Prestige pad's sign shows its level line once it is unlocked
+				if copy.StationId == "Prestige" then
+					copy.Locked = nil
+				end
+				list[#list + 1] = copy
+			end
+			HB.SetPads(spot, list)
+			local padFolder = home and home:FindFirstChild("Pads")
+			for _, pad in ipairs(list) do
+				local m = padFolder and padFolder:FindFirstChild("Pad_" .. pad.StationId)
+				local gui = m and m:FindFirstChild("PadSign", true)
+				local locked = pad.Locked ~= nil and pad.Locked ~= ""
+				local levelText = tostring(pad.LevelText or "")
+				local cur, nxt = levelText:match("^(.-) %-> (.+)$")
+				if not gui then
+					problems[#problems + 1] = pad.StationId .. ": no PadSign"
+				elseif locked or not cur then
+					plain = plain + 1
+					if arrowsIn(gui) > 0 then
+						problems[#problems + 1] = pad.StationId .. ": an arrow on a sign with no level line ('" .. (locked and tostring(pad.Locked) or levelText) .. "')"
+					end
+				else
+					arrowed = arrowed + 1
+					seenPrestige = seenPrestige or pad.StationId == "Prestige"
+					local row = gui:FindFirstChild("InfoRow", true)
+					local lv = row and row:FindFirstChild("LevelLabel")
+					local arrow = row and row:FindFirstChild("Arrow")
+					local nx = row and row:FindFirstChild("NextLabel")
+					local price = row and row:FindFirstChild("PriceLabel")
+					local left = typed(gui)
+					if not (lv and arrow and nx and price) then
+						problems[#problems + 1] = fmt("%s: InfoRow %s / %s / %s / %s", pad.StationId, tostring(lv and lv.Text), arrow and "Arrow" or "no Arrow",
+							tostring(nx and nx.Text), tostring(price and price.Text))
+					elseif SmokeCommon.IconOn(arrow) ~= "arrow" or arrow.Text ~= "" then
+						problems[#problems + 1] = pad.StationId .. ": the Arrow hosts " .. tostring(SmokeCommon.IconOn(arrow)) .. " ('" .. arrow.Text .. "')"
+					elseif not (lv.LayoutOrder < arrow.LayoutOrder and arrow.LayoutOrder < nx.LayoutOrder and nx.LayoutOrder < price.LayoutOrder) then
+						problems[#problems + 1] = pad.StationId .. ": not in the order LevelLabel, Arrow, NextLabel, PriceLabel"
+					elseif lv.Text ~= cur or nx.Text ~= nxt then
+						problems[#problems + 1] = fmt("%s: reads '%s' [arrow] '%s', want '%s' [arrow] '%s'", pad.StationId, lv.Text, nx.Text, cur, nxt)
+					elseif #left > 0 then
+						problems[#problems + 1] = pad.StationId .. ": a typed arrow left: " .. table.concat(left, ", ")
+					else
+						-- the row as wide as the typed one was (HomeBuilder's old row: the level text, 10 px, the price)
+						local was = measure(levelText, "Body", lv.TextSize) + 10 + labelW(price)
+						local now = rowW(row)
+						if math.abs(now - was) > 4 then
+							problems[#problems + 1] = fmt("%s: the row is %d px, the typed arrow's was %d px", pad.StationId, now, was)
+						end
+					end
+				end
+			end
+		end
+		T.check(arrowed >= 5 and seenPrestige, "sign arrows: (setup) upgrade signs with a level line, the Prestige pad among them",
+			fmt("%d with a level line, %d without, Prestige %s", arrowed, plain, tostring(seenPrestige)))
+		T.check(#problems == 0, "sign arrows: every pad sign's level line shows the kit's pixel arrow (LevelLabel, Arrow, NextLabel; no '->'; the words kept; the row within 4 px of the typed one's width); no arrow on a Build or locked sign",
+			table.concat(problems, "; "):sub(1, 900))
+		root:Destroy()
+
+		-- the Food Machine's sign at every level: "Berries", the arrow, "XP" in one row
+		local misses = {}
+		local kitchen = TC.Get("Kitchen")
+		for level = 1, (kitchen and kitchen.MaxLevel or 1) do
+			local okM, m = pcall(HB.BuildStationModel, "Kitchen", level)
+			local sign = okM and m and m:FindFirstChild("MachineSign", true)
+			local row = sign and sign:FindFirstChild("Info", true)
+			local left = typed(sign)
+			if not (row and row:IsA("Frame") and arrowsIn(row) == 1 and shownWords(row) == MACHINE_LINE and #left == 0) then
+				misses[#misses + 1] = fmt("level %d: %s '%s'%s", level, row and row.ClassName or "no Info", tostring(shownWords(row)),
+					#left > 0 and (" typed: " .. table.concat(left, ", ")) or "")
+			end
+			if okM and typeof(m) == "Instance" then
+				m:Destroy()
+			end
+		end
+		T.check(kitchen ~= nil and #misses == 0, "sign arrows: the Food Machine sign's Info row reads 'Berries', the kit's arrow, 'XP' at every level (no typed '->')",
+			table.concat(misses, "; "))
+		K.flushErrors("hc_c54_sign_arrows")
+	end)
 	return S
 end
 

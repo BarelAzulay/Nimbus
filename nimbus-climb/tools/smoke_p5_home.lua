@@ -1649,6 +1649,23 @@ if CONTEXT == "client" then
 		local home = mine.Folder:FindFirstChild("Home")
 		local function textOf(gui, name)
 			local l = gui and gui:FindFirstChild(name, true)
+			if l and l:IsA("Frame") then
+				-- (held-calls C54) a row of words: its labels in order, the kit's pixel arrow read as "->"
+				local kids = {}
+				for _, c in ipairs(l:GetChildren()) do
+					if c:IsA("TextLabel") then
+						kids[#kids + 1] = c
+					end
+				end
+				table.sort(kids, function(a, b)
+					return a.LayoutOrder < b.LayoutOrder
+				end)
+				local words = {}
+				for _, c in ipairs(kids) do
+					words[#words + 1] = (c.Text == "" and SmokeCommon.IconOn(c) == "arrow") and "->" or c.Text
+				end
+				return table.concat(words, " ")
+			end
 			return l and l:IsA("TextLabel") and l.Text or nil
 		end
 		local farm = home and home:FindFirstChild("FarmSign", true)

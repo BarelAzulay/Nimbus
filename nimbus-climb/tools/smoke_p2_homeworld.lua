@@ -151,11 +151,50 @@ local function findAll(root, pred)
 	return out
 end
 
+-- (held-calls C54) a row whose words hold the kit's pixel arrow (an empty label hosting PixelIcon "arrow") reads as one
+-- line: its labels in LayoutOrder, the arrow as "->" ("Lv 1 -> 2 $70", "Berries -> XP"); nil for any other parent
+local function arrowRow(row)
+	if not (row and row:IsA("Frame")) then
+		return nil
+	end
+	local kids, arrow = {}, false
+	for _, c in ipairs(row:GetChildren()) do
+		if c:IsA("TextLabel") then
+			kids[#kids + 1] = c
+			arrow = arrow or (c.Text == "" and SmokeCommon.IconOn(c) == "arrow")
+		end
+	end
+	if not arrow then
+		return nil
+	end
+	table.sort(kids, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	local words = {}
+	for _, c in ipairs(kids) do
+		if c.Text ~= "" then
+			words[#words + 1] = c.Text
+		elseif SmokeCommon.IconOn(c) == "arrow" then
+			words[#words + 1] = "->"
+		end
+	end
+	return table.concat(words, " ")
+end
+
 local function plainText(root)
-	local out = {}
+	local out, rows = {}, {}
 	for _, d in ipairs(root:GetDescendants()) do
 		if d:IsA("TextLabel") then
-			out[#out + 1] = d.Text
+			local row = d.Parent
+			if rows[row] == nil then
+				rows[row] = arrowRow(row) or false
+				if rows[row] then
+					out[#out + 1] = rows[row]
+				end
+			end
+			if not rows[row] then
+				out[#out + 1] = d.Text
+			end
 		end
 	end
 	return table.concat(out, " | ")
@@ -436,6 +475,16 @@ local function serverScenarios()
 				local ok, why = kitSign(gui, spec[4])
 				local plate = gui and gui:FindFirstChild("Plate")
 				local title, info = plate and plate:FindFirstChild("Title"), plate and plate:FindFirstChild("Info")
+				if info and info:IsA("Frame") then
+					-- (held-calls C54) an arrow row: its first words carry the line's ink and size (the arrow is the same ink)
+					local first = nil
+					for _, c in ipairs(info:GetChildren()) do
+						if c:IsA("TextLabel") and c.Text ~= "" and (first == nil or c.LayoutOrder < first.LayoutOrder) then
+							first = c
+						end
+					end
+					info = first
+				end
 				T.check(ok and plate and plate:FindFirstChild("SignEdge") ~= nil and plate:FindFirstChild("Lip") ~= nil and colorNear(plate.BackgroundColor3, Sign.Stone, 2)
 					and title and info and colorNear(title.TextColor3, Sign.Text, 2) and colorNear(info.TextColor3, Sign.TextMuted, 2) and title.TextSize >= 24 and info.TextSize >= 20,
 					"kit-b world signs: " .. spec[3] .. " is a stone card (Plate: Stone face, mitred SignEdge, Lip; title 24 px ink, info 20 px muted ink; no outline, round corner or gradient)", why)
