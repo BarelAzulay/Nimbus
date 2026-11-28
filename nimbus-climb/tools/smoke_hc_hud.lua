@@ -371,6 +371,80 @@ local function clientScenarios()
 		KC.flushErrors("hc_c10_lobby_slim")
 	end)
 
+	------------------------------------------------------------------------------------------------------------------
+	-- C13: the practice duel invite fits whole at 640x360 (with the slim bar)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_c13_invite_fits = guarded("hc_c13_invite_fits", function()
+		local AC = client("Controllers/ArenaController")
+		if not T.check(AC ~= nil, "hc c13: ArenaController loads") then
+			return
+		end
+		for _, s in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+			at(s[1], s[2], true, "hc c13 practice invite", function(tag)
+				local okRun, err = pcall(function()
+					KC.toClient("BattleState", "Lobby", { Queue = { Queued = false, Waiting = 0 },
+						Invites = { { FromUserId = 501, FromName = "StormChaser", Trophies = 1210, Power = 2380, ExpiresIn = 24, Practice = true } } })
+					KC.advance(2)
+					local side = pg():FindFirstChild("NimbusArenaSide")
+					local stack = side and side:FindFirstChild("SideStack")
+					local cards = {}
+					for _, c in ipairs(stack and stack:GetChildren() or {}) do
+						if c:IsA("GuiObject") and shown(c) and c.AbsoluteSize.Y > 0 then
+							cards[#cards + 1] = c
+						end
+					end
+					if not T.check(#cards >= 1, tag .. ": (setup) the invite card shows") then
+						return
+					end
+					local bar = pg():FindFirstChild("NimbusTopBar")
+					local pill = bar and bar:FindFirstChild("Pill", true)
+					local pr = (pill and shown(pill)) and rect(pill) or nil
+					local tab = hudGui() and hudGui():FindFirstChild("NameTab", true)
+					local tr = (tab and shown(tab) and tab.AbsoluteSize.X > 0) and rect(tab) or nil
+					if not T.check(tr ~= nil, tag .. ": (setup) the vitals' name tab shows") then
+						return
+					end
+					local inset = Mock.TopInset or 0
+					for _, c in ipairs(cards) do
+						local cr = rect(c)
+						local what = fmt("card %s, pill %s, name tab %s", show(cr), show(pr), show(tr))
+						T.check(cr.X >= -0.5 and cr.R <= s[1] + 0.5 and cr.Y >= inset - 0.5 and cr.B <= s[2] + 0.5,
+							tag .. ": the card " .. c.Name .. " is wholly on the screen, under Roblox's band", what)
+						if pr and pr.R > cr.X and pr.X < cr.R then
+							T.check(cr.Y >= pr.B + 4 - 0.5, tag .. ": the card " .. c.Name .. " sits 4 px or more under the top bar's pill", what)
+						end
+						if tr.R > cr.X and tr.X < cr.R then
+							T.check(cr.B <= tr.Y - 4 + 0.5, tag .. ": the card " .. c.Name .. " ends 4 px or more over the vitals' name tab", what)
+						end
+						local title, line = nil, nil
+						for _, d in ipairs(c:GetDescendants()) do
+							if d:IsA("TextLabel") and shown(d) then
+								if tostring(d.Text):lower():find("practice duel", 1, true) then
+									title = d
+								elseif tostring(d.Text):find("wants to battle", 1, true) then
+									line = d
+								end
+							end
+						end
+						if T.check(title ~= nil and line ~= nil, tag .. ": (setup) the card's title and its 'wants to battle' line show") then
+							for _, l in ipairs({ title, line }) do
+								local ok, how = whole(l)
+								local lr = rect(l)
+								T.check(ok and (not pr or not overlap(lr, pr)), tag .. ": '" .. l.Text .. "' reads whole, under no pill", how .. " | " .. show(lr))
+							end
+						end
+					end
+				end)
+				KC.toClient("BattleState", "Lobby", { Queue = { Queued = false, Waiting = 0 }, Invites = {} })
+				KC.advance(1)
+				if not okRun then
+					error(err, 0)
+				end
+			end, true)
+		end
+		KC.flushErrors("hc_c13_invite_fits")
+	end)
+
 	return S
 end
 

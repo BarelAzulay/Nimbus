@@ -10540,9 +10540,9 @@ local function clientScenarios()
 		-- title (both draw over the stack), and on the short landscape phones the stack's foot lay on the vitals card's name
 		-- tab (the stack draws over it: the player's name and trophies). Every shown side card keeps clear of every shown
 		-- menu tile. Where the stack fits between the pill and the name tab (6 px off each, under Roblox's band) it keeps
-		-- clear of both, 4 px or more (their strokes); where it does not (FITS false: 640x360 either card, a practice card at
-		-- 667x375 and 844x390) it keeps its own place, as with neither there: stepping down onto the name tab (5433cce3) only
-		-- swapped one cover for the other, and which gives way there is the owner's look call (playtest 1128 group C, held)
+		-- clear of both, 4 px or more (their strokes). (held-calls C13, the owner's pick A) with the slim vitals bar of C10 it
+		-- fits on every short phone, 568x320 included (was FITS false at 640x360 either card and a practice card at 667x375
+		-- and 844x390, where it kept its own place): no size is left where it does not fit
 		local function srect(o)
 			local r = U8.rect(o)
 			local g = o:FindFirstAncestorWhichIsA("LayerCollector")
@@ -10582,8 +10582,9 @@ local function clientScenarios()
 				table.concat(shown, " / "))
 		end
 		local CASES = { -- w, h, a practice card, FITS (between the pill and the vitals' name tab)
-			{ 360, 640, false, true }, { 640, 360, false, false }, { 640, 360, true, false }, { 667, 375, false, true },
-			{ 667, 375, true, false }, { 844, 390, false, true }, { 844, 390, true, false }, { 390, 844, false, true },
+			{ 360, 640, false, true }, { 640, 360, false, true }, { 640, 360, true, true }, { 667, 375, false, true },
+			{ 667, 375, true, true }, { 844, 390, false, true }, { 844, 390, true, true }, { 390, 844, false, true },
+			{ 568, 320, false, true }, { 568, 320, true, true },
 		}
 		for _, sz in ipairs(CASES) do
 			U8.at(sz[1], sz[2], true, "side stack clear" .. (sz[3] and " (practice)" or ""), function(tag)
@@ -10644,28 +10645,6 @@ local function clientScenarios()
 						T.check(#hits == 0 and sr.Y >= (Mock.TopInset or 0) - 0.5,
 							tag .. ": the cards keep 4 px or more off the top bar's pill and the vitals' name tab, under Roblox's band",
 							table.concat(hits, "; ") .. " | " .. where)
-					else
-						-- its own place: where it lies with neither neighbour there (the top bar and the HUD off for a moment)
-						local hudOn, barOn = hud and hud.Enabled, bar and bar.Enabled
-						if hud then
-							hud.Enabled = false
-						end
-						if bar then
-							bar.Enabled = false
-						end
-						LKC.advance(0.6)
-						local own = srect(stack)
-						if hud then
-							hud.Enabled = hudOn
-						end
-						if bar then
-							bar.Enabled = barOn
-						end
-						LKC.advance(0.6)
-						local now = srect(stack)
-						T.check(math.abs(now.Y - own.Y) < 0.5 and math.abs(now.B - own.B) < 0.5,
-							tag .. ": no room between the pill and the name tab: the stack keeps its own place, not stepped onto the name tab (held: the owner's look call)",
-							fmt("now %s, own %s | %s", U8.show(now), U8.show(own), where))
 					end
 				end
 				U97.close()

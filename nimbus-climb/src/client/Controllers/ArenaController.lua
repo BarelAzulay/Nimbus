@@ -2630,10 +2630,11 @@ local function relayoutSide()
 	-- "Practice duel" half under it at 640x360) and of the vitals card's name tab below it (the stack draws over that: the
 	-- player's name and trophies). Only where one really covers it (their boxes overlap, not only the edges' strokes) and
 	-- the stack fits between them, 6 px off each and under Roblox's band, it moves the least that clears both (667x375 and
-	-- 844x390: its foot was on the tab). Where it does not fit (640x360 either card, a practice card at 667x375 and
-	-- 844x390) it keeps its place: stepping down only put it on the name tab, and which of the two gives way (a card that
-	-- fits, or the tab held aside) is the owner's look call (playtest 1128 group C, held). Where it lies on the menu tiles,
-	-- they step aside (sideCoverMenu). Nothing to look up while the stack holds no card (its 10 px minimum)
+	-- 844x390: its foot was on the tab). Where it does not fit it keeps its place: stepping down only put it on the name
+	-- tab. (held-calls C13, the owner's pick A: with the slim vitals bar of C10 the card fits on every short phone; a duel
+	-- challenge's own place at 640x360 was 1 px under the pill) it steps wherever it fits and lies within the 6 px of either,
+	-- not only where a box really lies on it. Where it lies on the menu tiles, they step aside (sideCoverMenu). Nothing to
+	-- look up while the stack holds no card (its 10 px minimum)
 	local size = U.Side.AbsoluteSize
 	local cards = #U.SideCards > 0 and size.Y > 0
 	local gap = 6
@@ -2650,7 +2651,7 @@ local function relayoutSide()
 	if pill or tab then
 		local lo = math.max(0, pill and (pill.B + gap) or 0) -- the stack's highest top
 		local hi = tab and (tab.Y - gap) or area.Y -- its lowest foot
-		local covered = (pill and foot - size.Y < pill.B) or (tab and foot > tab.Y)
+		local covered = (pill and foot - size.Y < pill.B + gap) or (tab and foot > tab.Y - gap)
 		if covered and lo + size.Y <= hi then
 			foot = math.min(math.max(foot, lo + size.Y), hi)
 			bottom = area.Y - foot
