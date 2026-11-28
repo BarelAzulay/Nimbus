@@ -20,6 +20,9 @@
 --                           label holds "->", the words kept, the row as wide as the typed arrow's (within 4 px); a Build or
 --                           locked sign has no arrow; the Food Machine sign's Info row reads "Berries", the arrow, "XP" at
 --                           every level
+--   hc_c56_footer_words     C56 (client world): the lobby board's footer "New scores in 3:12 \194\183 next page in 0:15, or tap a
+--                           tab" (and "Next page in 0:15, or tap a tab" with no refresh clock), on one line, 20 px or more clear
+--                           of each side of the 800 px canvas
 -- Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input and the windows are put back.
 
 local T = SmokeCommon.T
@@ -596,6 +599,96 @@ local function clientScenarios()
 		tapped("Keyboard")
 		T.check(a == "Tap" and b == "tap" and c == "tap", "touch words: a phone's prompt words are 'Tap' / 'tap'", fmt("%s / %s / %s", tostring(a), tostring(b), tostring(c)))
 		KC.flushErrors("hc_touch_words")
+	end)
+
+	----------------------------------------------------------------------------------------------------------------
+	-- C56: the lobby board's footer
+	----------------------------------------------------------------------------------------------------------------
+	S.hc_c56_footer_words = guarded("hc_c56_footer_words", function()
+		local LC = client("Controllers/LeaderboardController")
+		local Config = shared("Config")
+		if not T.check(LC and type(LC.SetPage) == "function" and type(LC._S) == "table" and Config, "footer words: (setup) LeaderboardController and its _S") then
+			return
+		end
+		local CS = game:GetService("CollectionService")
+		local faceTag = (Config.Tags and Config.Tags.LeaderboardFace) or "NC_LeaderboardFace"
+		-- a cold controller (smoke_lb_ui.lua G.cold) and a board of our own
+		local function cold()
+			local st = LC._S
+			local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+			for _, g in ipairs(pg and pg:GetChildren() or {}) do
+				if g.Name == "LobbyLeaderboard" and g:IsA("SurfaceGui") then
+					g:Destroy()
+				end
+			end
+			if st.Gui then
+				pcall(function()
+					st.Gui:Destroy()
+				end)
+			end
+			st.Gui, st.Face, st.Ui, st.State, st.Page, st.Icon = nil, nil, nil, nil, nil, nil
+			st.Heads, st.HeadCount, st.TurnAt = {}, 0, 0
+		end
+		cold()
+		local model = Instance.new("Model")
+		model.Name = "LobbyLeaderboard"
+		local face = Instance.new("Part")
+		face.Name = "Face"
+		face.Size = Vector3.new(16, 13, 0.4)
+		face.Anchored = true
+		face.CFrame = CFrame.new(60, 9.5, -43.5)
+		CS:AddTag(face, faceTag)
+		face.Parent = model
+		model.Parent = workspace
+		KC.advance(0.6)
+		local ok, err = pcall(function()
+			local function state(nextIn)
+				local now = workspace:GetServerTimeNow()
+				local rows = {}
+				for i = 1, 10 do
+					rows[i] = { UserId = 975000 + i, Name = "Climber" .. i, Value = 5000 - i * 100 }
+				end
+				return {
+					Stats = { Trophies = { Top = rows, You = { Rank = 37, Value = 1240 } }, Pets = { Top = rows, You = { Rank = 5, Value = 31 } },
+						Ring = { Top = {}, You = { Rank = nil, Value = 0 } } },
+					Scope = "Global", NextAt = nextIn and (now + nextIn) or nil, UpdatedAt = now,
+				}
+			end
+			local function footer()
+				local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+				local gui = pg and pg:FindFirstChild("LobbyLeaderboard")
+				return find(gui, "Footer"), gui
+			end
+			local DOT = "\194\183"
+			for _, case in ipairs({
+				{ 192, "^New scores in %d+:%d%d " .. DOT .. " next page in %d+:%d%d, or tap a tab$", "New scores in 3:12 " .. DOT .. " next page in 0:15, or tap a tab" },
+				{ nil, "^Next page in %d+:%d%d, or tap a tab$", "Next page in 0:15, or tap a tab" },
+			}) do
+				KC.toClient("LeaderboardState", state(case[1]))
+				LC.SetPage("Trophies")
+				KC.advance(0.3)
+				local label, gui = footer()
+				local text = label and label.Text or ""
+				local what = case[1] and "the footer" or "the footer with no refresh clock"
+				T.check(text:find(case[2]) ~= nil, "footer words: " .. what .. " reads '" .. case[3] .. "' (each clock named)", text)
+				T.check(not text:find("turns", 1, true) and not text:find("Refreshes", 1, true), "footer words: " .. what .. " says neither 'it turns' nor 'Refreshes'", text)
+				if label and gui then
+					-- the width the line draws at in Roblox (RedoGeom's real font widths: the mock's own measure keeps a spare that
+					-- wraps even the old footer, which the render shows on one line)
+					local Theme = shared("Theme")
+					local canvas = face.Size.X * (gui.PixelsPerStud or 50)
+					local tw = (type(RedoGeom) == "table" and Theme) and RedoGeom.realWidth(text, label.TextSize, Theme.FontOf(label)) or label.TextBounds.X
+					local air = (canvas - tw) / 2
+					T.check(tw <= label.Size.X.Offset - 2 and air >= 20, "footer words: " .. what .. " is one line with 20 px or more clear of each side of the canvas",
+						fmt("%.0f px of text at %d px in a %d px box on a %.0f px canvas: %.0f px a side", tw, label.TextSize, label.Size.X.Offset, canvas, air))
+				end
+			end
+		end)
+		model:Destroy()
+		cold()
+		KC.advance(0.3)
+		T.check(ok, "footer words: the checks ran", tostring(err))
+		KC.flushErrors("hc_c56_footer_words")
 	end)
 
 	return S

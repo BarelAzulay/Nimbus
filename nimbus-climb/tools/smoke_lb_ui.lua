@@ -15,7 +15,7 @@
 --       Theme.ShortNumber from 1e6), ranks 1-3 gold / silver / bronze, the headshots fetched once per user
 --       (Players:GetUserThumbnailAsync HeadShot 48x48, cached), YouRow "You . 1,240 . #37"; Rank nil -> "not in the top
 --       100"; Value nil -> "You . ..."; Scope "Server" -> "This server only"; NextAt = now + 220 -> the footer starts
---       "Refreshes in 3:40"; an empty page -> "No scores yet. Be the first!"
+--       "New scores in 3:40" (held-calls C56: was "Refreshes in 3:40"); an empty page -> "No scores yet. Be the first!"
 --     tabs: SetPage("Pets") -> "TOP PETS FOUND"; a tap on a tab switches; the page turns by itself after 15 s and a tap
 --       at 10 s moves the turn to 25 s
 --     every text >= 30 px (0.6 stud at 50 px per stud, no TextScaled) and every shown object inside the 800 x 650 canvas
@@ -358,8 +358,8 @@ S.client_leaderboard = guarded("client_leaderboard", function()
 		T.eq(G.text(board, "YouRow"), "You " .. DOT .. " 1,240 " .. DOT .. " #37", "leaderboard: YouRow 'You . 1,240 . #37'")
 		T.eq(G.text(board, "Scope"), "All players " .. DOT .. " all time", "leaderboard: Global scope line")
 		local foot = G.text(board, "Footer") or ""
-		T.check(foot:sub(1, 17) == "Refreshes in 3:40", "leaderboard: NextAt = now + 220 -> the footer starts 'Refreshes in 3:40'", foot)
-		T.check(foot:find("tap a tab, or it turns in 0:1", 1, true) ~= nil, "leaderboard: the footer counts the turn ('tap a tab, or it turns in 0:ss')", foot)
+		T.check(foot:sub(1, 18) == "New scores in 3:40", "leaderboard: NextAt = now + 220 -> the footer starts 'New scores in 3:40'", foot)
+		T.check(foot:find("next page in 0:1%d, or tap a tab$") ~= nil, "leaderboard: the footer counts the turn ('next page in 0:ss, or tap a tab')", foot)
 
 		------------------------------------------------------------------ the You row both ways, the Server scope
 		KC.toClient("LeaderboardState", G.state({ You = { Rank = nil, Value = 1240 } }))
@@ -393,7 +393,7 @@ S.client_leaderboard = guarded("client_leaderboard", function()
 		LC.SetPage("Trophies")
 		KC.advance(0.1)
 		local foot0 = G.text(board, "Footer") or ""
-		T.check(foot0:find("it turns in 0:15", 1, true) ~= nil, "leaderboard: a page change restarts the turn at 0:15", foot0)
+		T.check(foot0:find("next page in 0:15", 1, true) ~= nil, "leaderboard: a page change restarts the turn at 0:15", foot0)
 		KC.advance(14.3)
 		T.eq(LC.Page(), "Trophies", "leaderboard: still Trophies at 14.4 s")
 		KC.advance(1)

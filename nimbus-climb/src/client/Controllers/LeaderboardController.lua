@@ -20,7 +20,8 @@
 --   server only"), Rows > Row1..10 (38 px each, flat bands: Rank block, Head 34 px headshot in a square well with a
 --   mitred wood edge, Name, Value; ranks 1-3 gold, silver, bronze blocks; my own row the selected gold), YouRow
 --   ("You . 1,240 . #37" / "You . 1,240 . not in the top 100" / "You . ..." while my value is unknown), Footer
---   ("Refreshes in m:ss . tap a tab, or it turns in 0:ss", from NextAt on workspace:GetServerTimeNow()), Status
+--   ("New scores in m:ss . next page in 0:ss, or tap a tab", from NextAt on workspace:GetServerTimeNow(); held-calls
+--   C56: each clock named, was "Refreshes in m:ss . tap a tab, or it turns in 0:ss"), Status
 --   ("Loading scores..." before the first state / "No scores yet. Be the first!" for an empty page).
 -- Every text is at least 30 px (0.6 stud: the project's world-text floor); values have commas, Theme.ShortNumber from 1e6.
 -- The page turns by itself every Config.Leaderboard.TurnSeconds; a tap (SetPage) restarts that count. One 4 Hz task
@@ -353,13 +354,14 @@ local function footer()
 	if not ui then
 		return
 	end
-	local turn = "tap a tab, or it turns in " .. mmss(S.TurnAt - os.clock())
+	-- (held-calls C56) each clock named: the scores' refresh and the page turn
+	local turn = "next page in " .. mmss(S.TurnAt - os.clock()) .. ", or tap a tab"
 	local nextAt = S.State and tonumber(S.State.NextAt)
 	local text
 	if not nextAt then
-		text = "Tap a tab, or it turns in " .. mmss(S.TurnAt - os.clock())
+		text = "Next page in " .. mmss(S.TurnAt - os.clock()) .. ", or tap a tab"
 	elseif nextAt - Workspace:GetServerTimeNow() > 0 then
-		text = "Refreshes in " .. mmss(nextAt - Workspace:GetServerTimeNow()) .. " \194\183 " .. turn
+		text = "New scores in " .. mmss(nextAt - Workspace:GetServerTimeNow()) .. " \194\183 " .. turn
 	else
 		text = "Refreshing... \194\183 " .. turn
 	end
