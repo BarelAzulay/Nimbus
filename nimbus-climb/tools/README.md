@@ -432,6 +432,20 @@ The Phase 4 files (still run, updated for Phase 5 where 12.2 says so):
 | `smoke_daily_ui.lua` | DailyController (the Gifts button, pip, ring and window), BoostBadgeController (the x2 chips), VipController (the chat tag, the lobby crown) |
 | `smoke_redo_hybrid.lua`, `smoke_redo_fusion.lua`, `smoke_redo_daily.lua` | the window redo's server half (spec 2026-11-06, plan `2026-11-06-window-redo.md`): a hybrid's `SpecialFrom` in the def, the saves, the client snapshot, battles and evolution (`hybrid_moves_*`); `Fusion("Mix", body, style, moves)` and `EquippedHybrids` field 6 (`fusion_moves`, `pet_attr_hybrid_elements`); the daily 10-minute unlock, the hold and `ClaimPlayAll` (`daily_unlock`, `daily_unlock_hold`, `daily_unlock_hop`, `daily_claim_all`) |
 | `smoke_redo_geom.lua`, `smoke_redo_picker.lua`, `smoke_redo_train.lua`, `smoke_redo_daily_ui.lua`, `smoke_redo_fusion_ui.lua` | the window redo's client half: `RedoGeom` (text >= 14 px, targets >= 44 px, inside the screen and under the top bar, no overlaps) and the shared pet picker, the Training Place window and its mats row, the Gifts window (Daily page, the locked CLAIM, Play time boxes, CLAIM ALL), the Fusion Machine window and the move chips, each at 844x390, 1280x720, 1920x1080 and on a portrait phone |
+| `smoke_hc_hud.lua` | held-calls lane `hc-hud` (wave 1a: C10, C13, C11, C26; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_pets.lua` | held-calls lane `hc-pets` (wave 1a: C61, C37, I10; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_signs.lua` | held-calls lane `hc-signs` (wave 1a: TOUCHWORDS, C54, C56, C55; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_fight.lua` | held-calls lane `hc-fight` (wave 1b: C21, TOASTFIGHT, I11, I3, I16; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_windows.lua` | held-calls lane `hc-windows` (wave 1b: C12, C14, C38, C50, I12; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_arena.lua` | held-calls lane `hc-arena` (wave 1b: C52, C16, I9; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_hatch.lua` | held-calls lane `hc-hatch` (wave 1c: I8, I1; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_cards.lua` | held-calls lane `hc-cards` (wave 1c: I2, I6; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_saves.lua` | held-calls lane `hc-saves` (wave 2a: the save fields I5, I13 and I15 need; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_clock.lua` | held-calls lane `hc-clock` (wave 2a: I4; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_luck.lua` | held-calls lane `hc-luck` (wave 2b: I13, I14; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_obby.lua` | held-calls lane `hc-obby` (wave 2b: I15; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_tasks.lua` | held-calls lane `hc-tasks` (wave 2b: I5; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_trove.lua` | held-calls lane `hc-trove` (wave 2 micro: C43; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
 
 ### Mesh mode: `--mesh` (Phase 6)
 

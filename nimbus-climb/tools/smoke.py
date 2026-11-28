@@ -583,6 +583,36 @@ def main():
     if p5("smoke_match_guard.lua"): server_files.append("smoke_match_guard.lua"); ins(server_scenarios, "shutdown", ["guard_finish_teleport", "guard_finish_order", "guard_finish_time", "guard_finish_respawn", "guard_finish_party", "guard_finish_padhop", "guard_finish_touch", "guard_finish_standin", "guard_finish_toast"])  # [playtest 2026-11-28 C22, branch pt-g] the obby finish's anti-cheat: a teleport onto the finish never finishes (logged once, one toast), every checkpoint in order per player (a skip, a respawn, a void rescue, a party member who stayed behind) and the course's shortest honest time; (review round) the floor from honest pace with a lower and an upper bound, a pad-by-pad teleport run waits it out on every difficulty, touches count only at the pad, an honest-pace stand-in wins, the refusal toast names the missing pad and repeats (smoke_match_guard.lua: server world, booted)
     if p5("smoke_pt_a.lua"): server_files.append("smoke_pt_a.lua"); client_files.append("smoke_pt_a.lua"); ins(server_scenarios, "shutdown", ["pta_sign_marks"]); ins(client_scenarios, "client_final", ["pta_toast_lines", "pta_toast_clear", "pta_device_words", "pta_world_signs", "pta_device_switch"])  # [playtest 2026-11-28, branch pt-a] C1: every side toast keeps every line (Mock.ClampWrappedLines: Roblox's clamped TextBounds; the 57 live toasts, a 90-character one in the narrowed column); C7: the toast column clear of the run card, the ring's between-round card, a docked window and the 360x640 menu tiles; C4: DeviceWords per device and per input in use, no key named on a touch screen in the toasts, the tutorial card, the NPC lines, the update notes, the loading tips and the marked world signs (fitted), a touch laptop tapped / typed on re-words them; (review) the real battle HUD on phones (a free spot used, every toast on screen, never on the between-round Leave), a 92-character server toast whole, the sparkle off the text, a sign leaving the game forgotten (smoke_pt_a.lua: both worlds; pta_sign_marks = server world)
     if p5("smoke_battle_tags.lua"): client_files.append("smoke_battle_tags.lua"); ins(client_scenarios, "client_final", ["battle_tags_clear", "egg_stage_resize_in_build"])  # [bug inbox 2026-11-27, branch fix-battle-tags] "damage total covers the pet level card": the total's chip clears the unit's plate in screen px (unit, EVOLVE!, mini-boss, champion, Phase 3 bar; 1080p / 1440p / 844x390; 10 .. 130 studs); the owner's "[EggStage] resize" log: a resize while the roll is built (smoke_battle_tags.lua: client world)
+    # -- held-calls (.superpowers/held-calls/PLAN.md section 2, wave 0 scaffold) -----------------------------------------
+    # One hc(...) line per lane, live as soon as tools/smoke_hc_<lane>.lua exists (p5()). Every line loads its file in
+    # BOTH worlds even while its name lists are empty (an unwired smoke_*.lua fails the run), so a lane only adds names
+    # to the four lists on ITS OWN line: pure (server world, no boot; placed after "petbuilder"), server (booted, before
+    # "shutdown"), client (before "client_final") and mobile (the phone world; it loads the client half). A scenario that
+    # must run earlier is moved by its lane on its own line. Lanes never edit another lane's line or this helper.
+    def hc(filename, pure, server, client, mobile):
+        if not p5(filename):
+            return
+        server_files.append(filename); client_files.append(filename)
+        i = server_scenarios.index("petbuilder") + 1
+        pure_scenarios.extend(pure); server_scenarios[i:i] = list(pure)
+        ins(server_scenarios, "shutdown", server)
+        ins(client_scenarios, "client_final", client)
+        mobile_scenarios.extend(mobile)
+
+    hc("smoke_hc_hud.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-hud, wave 1a] C10, C13, C11, C26 (smoke_hc_hud.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_pets.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-pets, wave 1a] C61, C37, I10 (smoke_hc_pets.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_signs.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-signs, wave 1a] TOUCHWORDS, C54, C56, C55 (smoke_hc_signs.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_fight.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-fight, wave 1b] C21, TOASTFIGHT, I11, I3, I16 (smoke_hc_fight.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_windows.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-windows, wave 1b] C12, C14, C38, C50, I12 (smoke_hc_windows.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_arena.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-arena, wave 1b] C52, C16, I9 (smoke_hc_arena.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_hatch.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-hatch, wave 1c] I8, I1 (smoke_hc_hatch.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_cards.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-cards, wave 1c] I2, I6 (smoke_hc_cards.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_saves.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-saves, wave 2a] the save fields I5, I13 and I15 need (smoke_hc_saves.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_clock.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-clock, wave 2a] I4 (smoke_hc_clock.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_luck.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-luck, wave 2b] I13, I14 (smoke_hc_luck.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_obby.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-obby, wave 2b] I15 (smoke_hc_obby.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_tasks.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-tasks, wave 2b] I5 (smoke_hc_tasks.lua: both worlds; no scenarios yet)
+    hc("smoke_hc_trove.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-trove, wave 2 micro] C43 (smoke_hc_trove.lua: both worlds; no scenarios yet)
     if getattr(args, "mesh", False) or os.environ.get("NC_MESH_FIXTURES") == "1": os.environ["NC_MESH_FIXTURES"] = "1"; only = only if only is not None else {"p6pets_mesh_on", "petbuilder", "evolved", "p3evo_pets", "p6evofx_build", "p2fusion_looks", "storm_pet", "p5looks_podium", "p6pets_default", "p6pets_server", "client_p6pets_mesh_on", "client_pets", "client_p4pets_follow", "client_p4pets_evolved", "client_p5follow_formation", "client_p5follow_motion", "client_p5wild", "client_p5looks", "client_p5models", "client_p6evofx", "client_p6pets", "client_p4pets_evolution", "client_p4careui_evolve", "client_p5home_roam", "client_p2home", "w6bug_wings", "client_w6bug_train", "client_p5hud_fighter", "client_p5team3", "client_p3evo_lineup", "client_p2fusion"}; only |= {"p6pets_mesh_on", "client_p6pets_mesh_on"}  # [owner: runtime-pets, Phase 6 W2] --mesh: the pet scenarios in fixture mesh mode (voxel-internal asserts of other owners may differ there, recipe 4.9)
     if args.list:
         print("server:", ", ".join(server_scenarios))
