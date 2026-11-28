@@ -5048,6 +5048,12 @@ local function clientScenarios()
 						wrong[#wrong + 1] = "Head" .. o
 					end
 					for i, text in ipairs(note.Lines or {}) do
+						-- (playtest 2026-11-28 C4) the line as this device reads it (DeviceWords: a phone reads v6's "F picks
+						-- who, and Shift makes your pet dash" in its buttons' words); still compared whole
+						local DW = LoadingH.shared("DeviceWords")
+						if DW and type(DW.Text) == "function" then
+							text = DW.Text(text)
+						end
 						local line = MenuH.find(holder, "Line" .. o .. "_" .. i)
 						local bullet = line and line:FindFirstChild("Bullet")
 						local t = line and line:FindFirstChild("Text")

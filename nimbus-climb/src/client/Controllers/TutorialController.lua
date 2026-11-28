@@ -3641,6 +3641,16 @@ local function sanitize(payload)
 		end
 	end
 	st.CompleteOn = st.CompleteOn or "Next"
+	-- (playtest 2026-11-28 C4) the card's body and objective in this device's words (a phone read "press E")
+	local CloudUI = mod("CloudUI")
+	if CloudUI and type(CloudUI.DeviceText) == "function" then
+		local okText, text = pcall(CloudUI.DeviceText, st.Text)
+		st.Text = (okText and type(text) == "string") and text or st.Text
+		if st.Hint then
+			local okHint, hint = pcall(CloudUI.DeviceText, st.Hint)
+			st.Hint = (okHint and type(hint) == "string") and hint or st.Hint
+		end
+	end
 	return st
 end
 
@@ -4694,6 +4704,7 @@ local function applyState(payload)
 	local prev = S.state
 	local st = sanitize(payload)
 	S.state = st
+	R.payload = payload -- (playtest 2026-11-28 C4) the step as the server wrote it, re-worded on a change of device
 	if st.Done then
 		if st.Completed and prev and not prev.Done and not S.finale then
 			-- just finished: a last word from Nimbus, a big burst, then the card leaves
@@ -4912,6 +4923,15 @@ function TutorialController.Init()
 			stateRemote.OnClientEvent:Connect(function(payload)
 				safe("state", applyState, payload)
 			end)
+			-- (playtest 2026-11-28 C4) a change of device (a touch laptop tapped, a pad picked up) re-words the shown step
+			local DeviceWords = mod("DeviceWords")
+			if DeviceWords and type(DeviceWords.Changed) == "function" then
+				DeviceWords.Changed(function()
+					if R.payload and S.state and not S.state.Done then
+						safe("state", applyState, R.payload)
+					end
+				end)
+			end
 		else
 			warnOnce("remote", "TutorialState remote missing: tutorial panel disabled")
 			return

@@ -59,6 +59,7 @@ local Util = require(Shared:WaitForChild("Util"))
 local SignKit = require(Shared:WaitForChild("SignKit")) -- (kit-b U8) the Signboard skin's roof and header
 local PixelIcon = require(Shared:WaitForChild("PixelIcon"))
 local NeonKit = require(script.Parent:WaitForChild("NeonKit"))
+local DeviceWords = require(Shared:WaitForChild("DeviceWords")) -- (playtest 2026-11-28 C4) PromptWords / DeviceText
 
 local CloudUI = {}
 
@@ -493,20 +494,16 @@ CloudUI.SyncLip = syncLip
 -- (kit-b gate U9 r4: a phone was told "press E") the words for using a world prompt on this device: "tap the button" on a
 -- touch-only screen, "press X" with a gamepad and no keyboard (the prompts' gamepad key), else "press E". cap = true
 -- starts them with a capital
+-- (playtest 2026-11-28 C4) the words live in Shared/DeviceWords, which the loading screen reads too
 function CloudUI.PromptWords(cap)
-	local words = "press E"
-	pcall(function()
-		local uis = game:GetService("UserInputService")
-		if uis.TouchEnabled and not uis.KeyboardEnabled then
-			words = "tap the button"
-		elseif uis.GamepadEnabled and not uis.KeyboardEnabled then
-			words = "press X"
-		end
-	end)
-	if cap then
-		return words:sub(1, 1):upper() .. words:sub(2)
-	end
-	return words
+	return DeviceWords.Prompt(cap)
+end
+
+-- (playtest 2026-11-28 C4) a text in this device's words ("press E" -> "tap the button" on a phone, the known keyboard
+-- phrases in touch words); the second result is true when it still names a keyboard key on a screen without one. The
+-- display points pass their texts here: every toast, the tutorial card, the NPC lines (DeviceWords.Text)
+function CloudUI.DeviceText(text)
+	return DeviceWords.Text(text)
 end
 
 -- Paints `obj` (a Frame / TextLabel / TextButton) as a kit B block, in place: its face, a wood edge (UIStroke "SignEdge",

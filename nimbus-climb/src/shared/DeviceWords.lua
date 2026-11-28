@@ -1,0 +1,364 @@
+-- DeviceWords (shared; the client's display points, the loading screen and the server's world signs): playtest
+-- 2026-11-28 finding C4. A phone was told "press E" (and Shift / Q / F) by the toasts, the tutorial card, the NPCs, the
+-- world signs and the loading tips. The texts stay as they are written (the server, TutorialSteps, NpcDialog,
+-- UpdateNotes, the sign builders); the screen that shows one passes it here first, so every device reads its own words,
+-- and they follow the device the player is really using: a touch laptop that is tapped reads touch words, a pad picked
+-- up mid-session reads pad words.
+--   DeviceWords.Device() -> "touch" | "gamepad" | "keyboard"   the device of the newest input (UserInputService's
+--                                        LastInputTypeChanged / GetLastInputType, when this screen has that device), else
+--                                        touch-only, a gamepad and no keyboard, else the keyboard
+--   DeviceWords.Prompt(cap, device) -> string   the words for using a world prompt: "tap the button" / "press X" /
+--                                        "press E" (cap = true starts them with a capital; CloudUI.PromptWords is this)
+--   DeviceWords.Text(text, device) -> text, keyboardOnly   "press E" / "Press E" in this device's words, the known
+--                                        keyboard phrases in touch words (TOUCH); keyboardOnly = true when the text still
+--                                        names a keyboard key on a screen without one (a caller may skip it: a loading tip)
+--   DeviceWords.Changed(fn) -> { Disconnect }   (client) fn(device) whenever Device() changes
+--   DeviceWords.Mark(label, source)     (server) a world sign's label that names a key: the attribute DeviceText (its
+--                                        keyboard words; `source`, else its text) and the tag DeviceWords.Tag
+--   DeviceWords.Watch()                 (client, once; PromptController.Init) every marked label shows its words in this
+--                                        device's words while its text is the marked one, follows a change of device, and
+--                                        fits: a pixel tag's boxes sized in px grow by the longer words (the sign stays as
+--                                        built on a keyboard), a fixed board's text steps down to fit (never under MIN_PX)
+-- Requires nothing (the services, read when called). Plain Lua 5.1-compatible syntax only.
+
+local DeviceWords = {}
+
+DeviceWords.Tag = "NC_DeviceWords"
+DeviceWords.Attr = "DeviceText"
+local MIN_PX = 14 -- a fixed board's text never steps under this (the readability floor of a small screen)
+local FIT_PAD = 12 -- px a fixed board keeps clear each side of words it steps down
+
+-- the keyboard phrases written in the game's texts and the words a touch screen reads instead (found plainly, in order).
+-- (C4) NpcDialog's Sparky Fox lines, BattleService's duel / ring start toasts, the v6 update note; the touch words name
+-- the buttons a phone shows (RUN, DASH, TARGET, the battle buttons)
+local TOUCH = {
+	{ "Hold Shift to run (the RUN button on phones; Ctrl in a battle)", "Hold RUN to run" },
+	{ "Press Q to dash (DASH on phones)", "Tap DASH to dash" },
+	{ "F = SWITCH TARGET, E = ELEMENT, Q = SPECIAL, Shift = DASH, 1 or 2 = a helper, hold it to SWAP!",
+		"Tap SWITCH TARGET, ELEMENT, SPECIAL or DASH. Tap a helper, hold it to SWAP!" },
+	{ "F = target, E = element, Q = special, Shift = dash", "Tap the battle buttons" },
+	{ "F picks who, and Shift makes your pet dash", "TARGET picks who, and DASH makes your pet dash" },
+}
+DeviceWords.Touch = TOUCH
+
+-- the device an input type belongs to, when this screen has that device (a touch laptop has both); nil for the rest
+-- (Focus, TextInput, None, the sensors: they say nothing about the device in the player's hands)
+local function inputDevice(uis, inputType)
+	local name = typeof(inputType) == "EnumItem" and inputType.Name or ""
+	if name == "Touch" then
+		return uis.TouchEnabled and "touch" or nil
+	elseif string.sub(name, 1, 7) == "Gamepad" then
+		return uis.GamepadEnabled and "gamepad" or nil
+	elseif name == "Keyboard" then
+		return uis.KeyboardEnabled and "keyboard" or nil
+	elseif string.sub(name, 1, 5) == "Mouse" then
+		return uis.MouseEnabled and "keyboard" or nil
+	end
+	return nil
+end
+
+local function valid(uis, device)
+	if device == "touch" then
+		return uis.TouchEnabled == true
+	elseif device == "gamepad" then
+		return uis.GamepadEnabled == true
+	elseif device == "keyboard" then
+		return uis.KeyboardEnabled == true or uis.MouseEnabled == true
+	end
+	return false
+end
+
+-- the client's input watch: the device of the newest input (LastInputTypeChanged), and the Changed callbacks
+local seen = nil
+local listening = false
+local callbacks = {}
+local lastDevice = nil
+
+local function notify()
+	local now = DeviceWords.Device()
+	if now == lastDevice then
+		return
+	end
+	lastDevice = now
+	for _, fn in ipairs(callbacks) do
+		local ok, err = pcall(fn, now)
+		if not ok then
+			warn("[DeviceWords] " .. tostring(err))
+		end
+	end
+end
+
+local function listen()
+	if listening then
+		return
+	end
+	listening = true
+	pcall(function()
+		if not game:GetService("RunService"):IsClient() then
+			return
+		end
+		local uis = game:GetService("UserInputService")
+		uis.LastInputTypeChanged:Connect(function(inputType)
+			local device = inputDevice(uis, inputType)
+			if device then
+				seen = device
+			end
+			notify()
+		end)
+	end)
+end
+
+function DeviceWords.Device()
+	listen()
+	local device = nil
+	pcall(function()
+		local uis = game:GetService("UserInputService")
+		if seen and valid(uis, seen) then
+			device = seen
+		else
+			device = inputDevice(uis, uis:GetLastInputType())
+		end
+		if not device then
+			if uis.TouchEnabled and not uis.KeyboardEnabled then
+				device = "touch"
+			elseif uis.GamepadEnabled and not uis.KeyboardEnabled then
+				device = "gamepad"
+			end
+		end
+	end)
+	return device or "keyboard"
+end
+
+function DeviceWords.Changed(fn)
+	listen()
+	if lastDevice == nil then
+		lastDevice = DeviceWords.Device()
+	end
+	callbacks[#callbacks + 1] = fn
+	return {
+		Disconnect = function()
+			for i = #callbacks, 1, -1 do
+				if callbacks[i] == fn then
+					table.remove(callbacks, i)
+				end
+			end
+		end,
+	}
+end
+
+function DeviceWords.Prompt(cap, device)
+	device = device or DeviceWords.Device()
+	local words = "press E"
+	if device == "touch" then
+		words = "tap the button"
+	elseif device == "gamepad" then
+		words = "press X"
+	end
+	if cap then
+		return words:sub(1, 1):upper() .. words:sub(2)
+	end
+	return words
+end
+
+local function replacePlain(text, from, to)
+	local out, init = {}, 1
+	while true do
+		local s, e = string.find(text, from, init, true)
+		if not s then
+			break
+		end
+		out[#out + 1] = string.sub(text, init, s - 1)
+		out[#out + 1] = to
+		init = e + 1
+	end
+	if init == 1 then
+		return text
+	end
+	out[#out + 1] = string.sub(text, init)
+	return table.concat(out)
+end
+
+-- a keyboard key named as a word: Shift, Ctrl, or a lone Q / F (E only as "E =": "press E" is swapped above)
+local function namesKey(text)
+	return string.find(text, "%f[%w]Shift%f[%W]") ~= nil or string.find(text, "%f[%w]Ctrl%f[%W]") ~= nil
+		or string.find(text, "%f[%w][QF]%f[%W]") ~= nil or string.find(text, "%f[%w]E =") ~= nil
+end
+
+function DeviceWords.Text(text, device)
+	if type(text) ~= "string" or text == "" then
+		return text, false
+	end
+	device = device or DeviceWords.Device()
+	if device == "keyboard" then
+		return text, false
+	end
+	if device == "touch" then
+		for _, pair in ipairs(TOUCH) do
+			text = replacePlain(text, pair[1], pair[2])
+		end
+	end
+	text = string.gsub(text, "%f[%w]Press E%f[%W]", DeviceWords.Prompt(true, device))
+	text = string.gsub(text, "%f[%w]press E%f[%W]", DeviceWords.Prompt(false, device))
+	return text, namesKey(text)
+end
+
+----------------------------------------------------------------------
+-- world signs (server: Mark; client: Watch)
+----------------------------------------------------------------------
+function DeviceWords.Mark(label, source)
+	if typeof(label) ~= "Instance" or not label:IsA("TextLabel") then
+		return
+	end
+	label:SetAttribute(DeviceWords.Attr, type(source) == "string" and source or label.Text)
+	game:GetService("CollectionService"):AddTag(label, DeviceWords.Tag)
+end
+
+local states = setmetatable({}, { __mode = "k" }) -- label -> { shown, device, base, sizes = { [obj] = rec }, textSize }
+local watching = false
+
+-- puts back what a fit changed, where nothing changed it since (a server layout after a new line stands as written)
+local function unfit(st)
+	for obj, rec in pairs(st.sizes or {}) do
+		if obj.Parent and obj.Size == rec.set then
+			obj.Size = rec.orig
+		end
+	end
+	local label = st.label
+	if st.textSize and label.TextSize == st.textSize.set then
+		label.TextSize = st.textSize.orig
+	end
+	st.sizes, st.textSize, st.base = nil, nil, nil
+end
+
+-- grows obj (a GuiObject or a BillboardGui sized in px) to its first size + d screen px
+local function grow(st, obj, d)
+	local rec = st.sizes[obj]
+	if not rec then
+		local s = obj.Size
+		if s.X.Offset <= 0 or obj.AbsoluteSize.X <= 0 then
+			return
+		end
+		rec = { orig = s, ratio = obj.AbsoluteSize.X / s.X.Offset }
+		st.sizes[obj] = rec
+	end
+	local s = rec.orig
+	rec.set = UDim2.new(s.X.Scale, s.X.Offset + math.ceil(d / rec.ratio - 1e-6), s.Y.Scale, s.Y.Offset)
+	if obj.Size ~= rec.set then
+		obj.Size = rec.set
+	end
+end
+
+-- the shown words wider than the label's box: on a pixel tag (BillboardGui) the label and every box above it sized in px
+-- grow by the overflow (the plate keeps its padding; the gui only past its slack), elsewhere (a SurfaceGui board, a box
+-- that cannot grow) the text steps down to fit with FIT_PAD clear each side, never under MIN_PX. Measured from the boxes
+-- as built, so it is idempotent.
+local function fit(label, st)
+	if not st.sizes then
+		st.sizes = {}
+		st.base = label.AbsoluteSize.X
+	end
+	local size = label.TextSize
+	local orig = st.textSize and st.textSize.orig or size
+	local full = label.TextBounds.X * orig / math.max(1, size) -- the words' width at the built text size
+	local need = full - (st.base or 0)
+	if need <= 0.5 then
+		return
+	end
+	local gui = label:FindFirstAncestorWhichIsA("LayerCollector")
+	if gui and gui:IsA("BillboardGui") and gui.Size.X.Scale == 0 then
+		local top, cur = nil, label
+		while cur and cur ~= gui do
+			if cur:IsA("GuiObject") and cur.Size.X.Scale == 0 and cur.AutomaticSize == Enum.AutomaticSize.None then
+				grow(st, cur, need)
+				top = cur
+			end
+			cur = cur.Parent
+		end
+		local topRec = top and st.sizes[top]
+		if topRec then
+			local gRec = st.sizes[gui]
+			local guiW = gRec and gRec.orig.X.Offset * gRec.ratio or gui.AbsoluteSize.X
+			local slack = guiW - topRec.orig.X.Offset * topRec.ratio
+			if need > slack then
+				grow(st, gui, need - slack)
+			end
+			return
+		end
+	end
+	-- (12 px a side kept clear, as the kit's cards pad their text: the words never touch a board's frame)
+	local want = math.max(MIN_PX, math.floor(orig * ((st.base or 0) - 2 * FIT_PAD) / full))
+	if want < orig then
+		st.textSize = st.textSize or { orig = orig }
+		st.textSize.set = want
+		if label.TextSize ~= want then
+			label.TextSize = want
+		end
+	end
+end
+
+local function apply(label)
+	local src = label:GetAttribute(DeviceWords.Attr)
+	local st = states[label]
+	if type(src) ~= "string" or not st then
+		return
+	end
+	local text = label.Text
+	if text ~= src and text ~= st.shown then
+		-- the server wrote another line (a claimed gate's owner): it stands as written
+		unfit(st)
+		st.shown, st.device = nil, nil
+		return
+	end
+	local device = DeviceWords.Device()
+	local want = DeviceWords.Text(src, device)
+	if text == want and st.device == device then
+		return
+	end
+	unfit(st)
+	st.device, st.shown = device, want
+	if text ~= want then
+		label.Text = want
+	end
+	if want ~= src then
+		fit(label, st)
+	end
+end
+
+function DeviceWords.Watch()
+	if watching then
+		return
+	end
+	watching = true
+	local CollectionService = game:GetService("CollectionService")
+	local function hook(label)
+		if typeof(label) ~= "Instance" or not label:IsA("TextLabel") or states[label] then
+			return
+		end
+		local st = { label = label }
+		states[label] = st
+		label:GetPropertyChangedSignal("Text"):Connect(function()
+			apply(label)
+		end)
+		label:GetAttributeChangedSignal(DeviceWords.Attr):Connect(function()
+			apply(label)
+		end)
+		-- (a face that loads after the words were set measures again)
+		label:GetPropertyChangedSignal("TextBounds"):Connect(function()
+			if st.shown and st.shown ~= label:GetAttribute(DeviceWords.Attr) and label.Text == st.shown then
+				fit(label, st)
+			end
+		end)
+		apply(label)
+	end
+	CollectionService:GetInstanceAddedSignal(DeviceWords.Tag):Connect(hook)
+	for _, label in ipairs(CollectionService:GetTagged(DeviceWords.Tag)) do
+		hook(label)
+	end
+	DeviceWords.Changed(function()
+		for _, label in ipairs(CollectionService:GetTagged(DeviceWords.Tag)) do
+			apply(label)
+		end
+	end)
+end
+
+return DeviceWords

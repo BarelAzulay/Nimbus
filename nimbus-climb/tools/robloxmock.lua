@@ -4827,8 +4827,19 @@ local function textBounds(self, st)
 		limit = box.w
 	end
 	local w, h = Mock.TextExtent(self, limit)
+	-- (playtest 2026-11-28 C1) Roblox keeps only the wrapped lines a fixed box has room for (at least one): TextBounds.Y is
+	-- those lines and TextFits is false (a toast read "You're in the Easy climb! Press Leave..." on one line, its second
+	-- half gone). Opt-in (Mock.ClampWrappedLines) so the suites' fit checks keep reading the whole text as before; in that
+	-- mode the text also wraps as Roblox wraps it, at the box's width in its own px (the glyphs are own px)
+	if limit and Mock.ClampWrappedLines then
+		w, h = Mock.TextExtent(self, box.w / s)
+		local lineH = (st.props.TextSize or 14) * (st.props.LineHeight or 1)
+		local fit = math.max(1, math.floor(box.h / s / lineH + 1e-6))
+		h = math.min(h, fit * lineH)
+	end
 	return v2(w * s, h * s)
 end
+Mock.ClampWrappedLines = false
 local textProps = {
 	Text = T.str(""), TextColor3 = T.rgb(27, 42, 53), TextSize = T.num(14, 1, 100), TextScaled = T.bool(false), TextWrapped = T.bool(false),
 	TextXAlignment = T.enum("TextXAlignment", "Center"), TextYAlignment = T.enum("TextYAlignment", "Center"), Font = T.enum("Font", "SourceSans"),
@@ -4838,7 +4849,14 @@ local textProps = {
 }
 local textGetters = {
 	TextBounds = textBounds,
-	TextFits = function()
+	TextFits = function(self, st)
+		-- (playtest 2026-11-28 C1) with Mock.ClampWrappedLines: false while a wrapped text has more lines than its box shows
+		if Mock.ClampWrappedLines and st.props.TextWrapped then
+			local box = Mock.GuiBox(self)
+			local s = box.scale or 1
+			local _, h = Mock.TextExtent(self, box.w / s)
+			return h * s <= box.h + 0.5
+		end
 		return true
 	end,
 	ContentText = function(_, st)

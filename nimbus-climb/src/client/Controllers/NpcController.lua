@@ -437,6 +437,18 @@ end
 ----------------------------------------------------------------------
 -- Rich text: numbers and key phrases of a line are highlighted
 ----------------------------------------------------------------------
+-- (playtest 2026-11-28 C4) a line or key phrase in this device's words (CloudUI.DeviceText: "press E" -> "tap the button"
+-- on a phone, Sparky Fox's keys in touch words)
+local function deviceText(s)
+	if CloudUI and type(CloudUI.DeviceText) == "function" and type(s) == "string" then
+		local ok, out = pcall(CloudUI.DeviceText, s)
+		if ok and type(out) == "string" then
+			return out
+		end
+	end
+	return s
+end
+
 local function escapeRich(s)
 	return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
 end
@@ -466,7 +478,7 @@ local function richLine(text, def, accent)
 	if def and type(def.Keywords) == "table" then
 		for _, k in ipairs(def.Keywords) do
 			if type(k) == "string" and k ~= "" then
-				keys[#keys + 1] = k
+				keys[#keys + 1] = deviceText(k) -- (C4) "press E" highlighted as the line now reads it
 			end
 		end
 	end
@@ -1949,10 +1961,19 @@ local function openRec(rec)
 	if #lines == 0 then
 		lines = { "Hello there, climber!" }
 	end
+	-- (playtest 2026-11-28 C4) the lines in this device's words (a phone was told "press E", "Hold Shift"); the written
+	-- ones are kept for a change of device while the dialog is open
+	local raw = lines
+	local said = {}
+	for i, line in ipairs(lines) do
+		said[i] = deviceText(line)
+	end
+	lines = said
 	local switching = dialog.Open and dialog.Rec ~= rec
 	if dialog.Open and dialog.Rec == rec then
 		return
 	end
+	dialog.Raw = raw
 	if switching then
 		setPromptText(dialog.Rec, "Talk")
 	end
@@ -2179,6 +2200,23 @@ function NpcController.Init()
 	local okUi, errUi = pcall(buildDialog)
 	if not okUi then
 		warn("[NpcController] dialog UI failed: " .. tostring(errUi))
+	end
+
+	-- (playtest 2026-11-28 C4) a change of device while a dialog is open re-words its lines and shows the page again
+	local DeviceWords = optionalShared("DeviceWords")
+	if DeviceWords and type(DeviceWords.Changed) == "function" then
+		DeviceWords.Changed(function()
+			if not (dialog.Open and type(dialog.Raw) == "table" and UI.Root) then
+				return
+			end
+			local said = {}
+			for i, line in ipairs(dialog.Raw) do
+				said[i] = deviceText(line)
+			end
+			dialog.Lines = said
+			layoutDialog()
+			showLine(dialog.Index or 1)
+		end)
 	end
 
 	-- prompts: the service-wide signal (one connection for every NPC)

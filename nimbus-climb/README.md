@@ -1595,7 +1595,15 @@ never drops below 14 px on a phone.
   the stamina bar (thin marks show how many dashes you have left), and the dash ring that sweeps while dash
   recharges. NPC dialogs open at the bottom-left.
 - **Right: toasts** stack at the top-right under the currency strips (purchases, level-ups, "Welcome back! Your
-  pets made ..." and the rest), and the compact result card shows up at the right edge after a climb.
+  pets made ..." and the rest), and the compact result card shows up at the right edge after a climb. A toast shows
+  its whole text (a long one takes as many lines as it needs; on a short phone where the corner cannot hold it, the
+  column moves left of the currency strips, clear of the touch buttons), and it never draws over a live game panel: the
+  Dungeon's run card, the ring's between-round card, the battle's enemy list and keys, an open window, the menu tiles on
+  a phone. It moves above, beside or under the panel, or narrows beside it, while the panel shows.
+- Every text that tells you a key reads your device's words: "press E" is "tap the button" on a phone and "press X"
+  with a gamepad, the battle keys are the buttons a phone shows (toasts, the tutorial card, NPC lines, the UPDATES
+  notes, the loading tips and the world signs). They follow the device you are using: tap a touch laptop and they
+  switch to touch words, type and they switch back.
 - On phones nothing sits under the thumbstick or the jump button: the health card steps aside or up, and the
   Dungeon's result card opens under the currency strips.
 - **In the Battle Arena:** duel invites and the Double Rewards countdown are small cards at the right edge.
@@ -1880,7 +1888,10 @@ src/shared   Config (every number)  TycoonCatalog (every tycoon number)  Theme  
              Signboard parts every window and the loading screen build from: roof, header, frame, body, planks)
              Logo (the game's logo on the menu and loading boards: the L1 picture once its TextureIds key has an id,
              else the L2 drawn letters)  WorldTag (the kit B stone tags in the world: NPC nameplates, the altar
-             board, pet tags, the CREATOR tag, shared by the server's signs and the client's tags)
+             board, pet tags, the CREATOR tag, shared by the server's signs and the client's tags)  DeviceWords
+             (a shown text in the words of the device in use: "press E" is "tap the button" on a phone, "press X"
+             on a pad; the toasts, the tutorial card, the NPC lines, the UPDATES notes, the loading tips and the
+             world signs the server marks with DeviceWords.Mark, fitted on the client by DeviceWords.Watch)
 src/server   Main.server.lua; Services: Lighting, LobbyBuilder, StormAltar, Player (the spawn after PLAY), Data,
              Damage, Token, Hazard, Course (layout + builder), Match, Portal, Gate (the Altar gate's prompt), Spot, Pet,
              Index, Tutorial, Npc, Dev, Tycoon, HomeBuilder, PetCare, Fusion, Gem, ArenaBuilder, Battle, Event,

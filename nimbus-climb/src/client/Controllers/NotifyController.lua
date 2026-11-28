@@ -85,12 +85,16 @@ local LocalPlayer = Players.LocalPlayer
 -- toasts
 local MAX_TOASTS = 4
 local TOAST_W = 250
+local toastWidth = TOAST_W -- (playtest 2026-11-28 C7) the column's width now: narrower beside a panel (toastPlacement)
 -- (U9-9 look) the column's rows in multiples of 5 design px, whole screen px at the phones' 0.8 and at 1080p (a UDim's
 -- Offset is whole in Roblox, so 8 px of padding would draw 6.4): the gap, the padding, the lip
 local TOAST_GAP = 10
 local TOAST_PAD = 10
 local TOAST_TEXT_SIZE = 18
 local TOAST_TEXT_MIN = 25 -- a one-line toast's text row (the card is then 50 design px: 40 px at 0.8)
+-- (playtest 2026-11-28 C1) the most lines a toast's row grows to while its label still drops a line: a 90-character toast
+-- in the narrowest column (MIN_TOAST_W, about 12 characters a line) wraps to 9 or 10, so this only stops a runaway
+local TOAST_MAX_LINES = 12
 local TOAST_ICON = 30
 local TOAST_BG = 0 -- (kit B U9-9) an opaque stone block
 local TOAST_EDGE = 2 -- the wood edge (as the HUD's currency strips)
@@ -102,6 +106,19 @@ local MIN_DURATION = 1.5
 local MAX_DURATION = 8
 local MAX_TOAST_CHARS = 90
 local MIN_TOAST_H = 52 -- a one-line toast (design px)
+-- (playtest 2026-11-28 C7) the live game panels the toast column keeps off: { ScreenGui, panel } (the dungeon's run card
+-- and its phone chip with Leave, the ring's between-round card, the battle HUD's top card, enemy list and keys, the menu
+-- tiles); the docked windows come from NeonKit.OpenDocks
+local TOAST_OBSTACLES = {
+	{ "NimbusDungeonRun", "RunCard" },
+	{ "NimbusDungeonRun", "RunChip" },
+	{ "NimbusBattle", "TopCard" },
+	{ "NimbusBattle", "NextRoundCard" },
+	{ "NimbusBattle", "Enemies" },
+	{ "NimbusBattle", "Commands", true }, -- (its keys sit round an 8 px anchor)
+	{ "NimbusMenu", "MenuColumn" },
+}
+local MIN_TOAST_W = 180 -- design px a column narrowed beside a panel keeps (C7: 360x640 beside the menu tiles)
 -- a toast the screen had no room for (a short landscape phone fits one) waits and comes back when room frees up,
 -- so two toasts sent together (/devhelp) are both read: up to WAIT_MAX wait, each for at most WAIT_SECONDS
 local WAIT_MAX = 3
@@ -420,7 +437,74 @@ local function bottomLimitFor(toastLeft, toastRight, card)
 	return limit, dash
 end
 
--- Where the toast column goes: { Top, Right (padding from the right edge), Bottom (lowest y) } in gui px.
+-- (playtest 2026-11-28 C7) the shown live game panels the toast column keeps off, as boxes in gui px ({ X0, Y0, X1, Y1 }):
+-- TOAST_OBSTACLES and every docked window (NeonKit.OpenDocks: the Care, Arena, Dungeon, Obby and raid gate windows)
+local neonKit = nil -- client/UI/NeonKit, lazy; false = unavailable
+local function toastObstacles()
+	local out = {}
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if not playerGui then
+		return out
+	end
+	local inset = topInset()
+	local function add(x0, y0, x1, y1)
+		if x1 - x0 > 4 and y1 - y0 > 4 then
+			out[#out + 1] = { X0 = x0, Y0 = y0, X1 = x1, Y1 = y1 }
+		end
+	end
+	for _, spec in ipairs(TOAST_OBSTACLES) do
+		for _, gui in ipairs(playerGui:GetChildren()) do
+			local obj = gui.Name == spec[1] and gui:IsA("ScreenGui") and gui.Enabled and gui:FindFirstChild(spec[2], true)
+			local shown = obj and obj:IsA("GuiObject")
+			local cur = obj
+			while shown and cur and cur ~= gui do
+				shown = not cur:IsA("GuiObject") or cur.Visible
+				cur = cur.Parent
+			end
+			if shown then
+				local dy = gui.IgnoreGuiInset and -inset or 0
+				-- spec[3]: a small anchor whose shown children are the panels (the battle keys round Commands' corner)
+				for _, part in ipairs(spec[3] and obj:GetChildren() or { obj }) do
+					if part:IsA("GuiObject") and part.Visible then
+						local p, s = part.AbsolutePosition, part.AbsoluteSize
+						add(p.X, p.Y + dy, p.X + s.X, p.Y + s.Y + dy)
+					end
+				end
+			end
+		end
+	end
+	if neonKit == nil then
+		local ok, mod = pcall(require, Client:WaitForChild("UI"):WaitForChild("NeonKit"))
+		neonKit = (ok and type(mod) == "table" and type(mod.OpenDocks) == "function") and mod or false
+	end
+	if neonKit then
+		local ok, docks = pcall(neonKit.OpenDocks)
+		for _, d in ipairs(ok and docks or {}) do
+			add(d.x0, d.y0 - inset, d.x1, d.y1 - inset) -- (OpenDocks: screen px, the top bar included)
+		end
+	end
+	return out
+end
+
+-- (C7) the room (gui px) a column { Right, Top, Width } has above its lowest allowed y and the panels under it; 0 when a
+-- panel covers the column's top
+local function columnRoom(c, panels)
+	local vp = viewportSize()
+	local k = currentScale()
+	local left, right = vp.X - c.Right - c.Width, vp.X - c.Right
+	local bottom = bottomLimitFor(left, right)
+	for _, p in ipairs(panels) do
+		if p.X1 > left and p.X0 < right and p.Y1 > c.Top then
+			if p.Y0 <= c.Top then
+				return 0
+			end
+			bottom = math.min(bottom, p.Y0 - TOAST_GAP * k)
+		end
+	end
+	return bottom - c.Top
+end
+
+-- Where the toast column goes: { Top, Right (padding from the right edge), Bottom (lowest y), Width (design px) } in gui px.
 -- Normally the top-right corner (below the HUD's currency stack when that sits there). On a short screen
 -- where not even one toast fits between that stack and the touch buttons, the column moves to the left of
 -- the stack instead; on a narrow screen it also stays below the top-left panel when the two would overlap.
@@ -445,9 +529,21 @@ local function toastPlacement()
 		local left = vp.X - right - width
 		local room = (bottomLimitFor(left, vp.X - right) - top) / math.max(0.01, k)
 		local stackLeft = hudValue("TopRightLeft")
-		if room < MIN_TOAST_H and stackLeft > 0 then
-			right = math.max(side, vp.X - stackLeft + HUD_GAP)
-			top = EDGE
+		-- (playtest 2026-11-28 C1) a toast keeps all its lines now, so the corner has to hold the newest toast whole, not
+		-- one line: where it cannot (a 4-line toast at 844 x 390 reached over the touch DASH) the column moves left of the
+		-- stack when it has more room there
+		local newest = toasts[#toasts]
+		local need = MIN_TOAST_H
+		if newest and newest.Card and newest.Card.Size.Y.Scale == 0 then
+			need = math.max(need, newest.Card.Size.Y.Offset + 2 * TOAST_EDGE)
+		end
+		if room < need and stackLeft > 0 then
+			local altRight = math.max(side, vp.X - stackLeft + HUD_GAP)
+			local altRoom = (bottomLimitFor(vp.X - altRight - width, vp.X - altRight) - EDGE) / math.max(0.01, k)
+			if room < MIN_TOAST_H or altRoom > room then
+				right = altRight
+				top = EDGE
+			end
 		end
 	end
 	local toastLeft = vp.X - right - width
@@ -455,16 +551,63 @@ local function toastPlacement()
 	if leftRight > 0 and leftRight > toastLeft - 4 then
 		top = math.max(top, hudValue("TopLeftBottom") + HUD_GAP)
 	end
+	-- (playtest 2026-11-28 C7) the column keeps off the live game panels (it drew over the dungeon's run card, the ring's
+	-- between-round card, the Care windows and the Index tile at 360x640): where a panel takes its room it stays put while
+	-- two toasts still fit above the panel, else it takes the roomiest of: its corner above the panel, beside the panel on
+	-- its left (at the top edge when that is clear of the currency strips), narrowed to the panel's right (>= MIN_TOAST_W)
+	-- or under it; where none fits a toast, its corner as before
+	local panels = toastObstacles()
+	local base = { Right = right, Top = top, Width = width }
+	local room = columnRoom(base, panels)
+	if #panels > 0 and room < (2 * MIN_TOAST_H + TOAST_GAP) * k then
+		local best, bestRoom = (room >= MIN_TOAST_H * k) and base or nil, room
+		local stackLeft = hudValue("TopRightLeft")
+		local function try(c)
+			if vp.X - c.Right - c.Width < side - 0.5 then
+				return -- off the screen's left edge
+			end
+			if leftRight > 0 and leftRight > vp.X - c.Right - c.Width - 4 then
+				c.Top = math.max(c.Top, hudValue("TopLeftBottom") + HUD_GAP)
+			end
+			local r = columnRoom(c, panels)
+			if r >= MIN_TOAST_H * k and r > bestRoom then
+				best, bestRoom = c, r
+			end
+		end
+		for _, p in ipairs(panels) do
+			if p.X1 > toastLeft and p.X0 < vp.X - right and p.Y1 > top then
+				local besideRight = vp.X - p.X0 + HUD_GAP * k
+				local besideTop = (stackLeft <= 0 or vp.X - besideRight <= stackLeft - HUD_GAP * k) and EDGE or top
+				try({ Right = besideRight, Top = besideTop, Width = width })
+				local narrow = (vp.X - right) - (p.X1 + HUD_GAP * k)
+				if p.X0 <= toastLeft and narrow >= MIN_TOAST_W * k and narrow < width then
+					try({ Right = right, Top = top, Width = narrow })
+				end
+				try({ Right = right, Top = p.Y1 + HUD_GAP * k, Width = width })
+			end
+		end
+		if best then
+			right, top, width = best.Right, best.Top, best.Width
+		end
+	end
+	toastLeft = vp.X - right - width
+	local bottom = bottomLimitFor(toastLeft, vp.X - right)
+	for _, p in ipairs(panels) do
+		if p.X1 > toastLeft and p.X0 < vp.X - right and p.Y1 > top and p.Y0 > top then
+			bottom = math.min(bottom, p.Y0 - TOAST_GAP * k)
+		end
+	end
 	return {
 		Top = math.floor(top),
 		Right = math.floor(right),
-		Bottom = bottomLimitFor(toastLeft, vp.X - right),
+		Bottom = bottom,
+		Width = math.min(TOAST_W, math.floor(width / math.max(0.01, k) + 1e-6)), -- design px
 	}
 end
 
 -- Conservative height of a toast in design px (wide glyphs, word wrap slack).
 local function estimateToastHeight(text)
-	local width = TOAST_W - 24 - (TOAST_ICON + 10)
+	local width = toastWidth - 24 - (TOAST_ICON + 10)
 	local perLine = math.max(1, math.floor(width / (TOAST_TEXT_SIZE * 0.62)))
 	local okLen, len = pcall(utf8.len, tostring(text or ""))
 	if not okLen or type(len) ~= "number" then
@@ -485,15 +628,28 @@ local function sizeToastText(toast)
 	end
 	local k = PixelCrisp.ScaleAbove(label)
 	local h = label.TextBounds.Y / math.max(0.01, k)
-	if h <= 0 then
-		local room = TOAST_W - 2 * TOAST_PAD - (TOAST_ICON + 10)
+	-- (playtest 2026-11-28 C1) TextBounds counts only the lines the label has room for (Roblox drops the rest of a
+	-- wrapped text, TextFits false), so a toast built one line tall stayed one line tall: while the label does not hold
+	-- every line the text is measured, and the row grows a line at a time until every line shows (at most
+	-- TOAST_MAX_LINES); a later TextBounds change sizes it to the text again
+	local fits = label.TextFits ~= false
+	if h <= 0 or not fits then
+		local room = toastWidth - 2 * TOAST_PAD - (TOAST_ICON + 10)
 		local okM, m = pcall(Theme.Measure, label.Text, "Toast", TOAST_TEXT_SIZE, room)
-		h = (okM and typeof(m) == "Vector2") and m.Y or TOAST_TEXT_MIN
+		h = math.max(h, (okM and typeof(m) == "Vector2") and m.Y or TOAST_TEXT_MIN)
 	end
-	h = PixelCrisp.Len(math.max(TOAST_TEXT_MIN, math.ceil(h - 0.01)), k)
-	local want = UDim2.new(1, -(TOAST_ICON + 10), 0, h)
-	if label.Size ~= want then
-		label.Size = want
+	local line = math.ceil(TOAST_TEXT_SIZE * 1.15)
+	local most = TOAST_TEXT_MIN + (TOAST_MAX_LINES - 1) * line
+	for _ = 1, TOAST_MAX_LINES do
+		h = PixelCrisp.Len(math.max(TOAST_TEXT_MIN, math.ceil(h - 0.01)), k)
+		local want = UDim2.new(1, -(TOAST_ICON + 10), 0, h)
+		if label.Size ~= want then
+			label.Size = want
+		end
+		if fits or label.TextFits ~= false or h >= most then
+			break
+		end
+		h = math.min(h + line, most)
 	end
 	local cardH = UDim2.new(1, 0, 0, 2 * TOAST_PAD + TOAST_LIP + h)
 	if card.Size ~= cardH then
@@ -558,10 +714,47 @@ local function applyMargins()
 		local place = toastPlacement()
 		UI.ToastPad.PaddingRight = UDim.new(0, place.Right)
 		UI.ToastPad.PaddingTop = UDim.new(0, place.Top)
+		-- (playtest 2026-11-28 C7) the column narrowed beside a panel: the stack's width (whole screen px, as relayout
+		-- rounds it) and the live toasts' text rows re-wrapped at it
+		if UI.Stack and place.Width ~= toastWidth then
+			toastWidth = place.Width
+			UI.Stack.Size = UDim2.fromOffset(toastWidth, 0)
+			if UI.StackScale then
+				UI.StackScale.Scale = math.max(1, math.floor(toastWidth * currentScale() + 0.5)) / toastWidth
+			end
+			for _, toast in ipairs(toasts) do
+				sizeToastText(toast)
+			end
+			PixelCrisp.Refresh(UI.Stack)
+		end
 	end
 	if UI.ResultPad then
 		UI.ResultPad.PaddingRight = UDim.new(0, side)
 	end
+end
+
+-- (playtest 2026-11-28 C7) while toasts show, the column follows the panels that open or close beside it (the ring's
+-- between-round card shows a moment after its round's toasts), twice a second
+local followArmed = false
+local function followPanels()
+	if followArmed then
+		return
+	end
+	followArmed = true
+	task.delay(0.5, function()
+		followArmed = false
+		if #toasts > 0 then
+			local ok, err = pcall(function()
+				applyMargins()
+				trimToasts()
+			end)
+			if not ok then
+				warn("[NotifyController] the toast column could not follow the panels: " .. tostring(err))
+				return
+			end
+			followPanels()
+		end
+	end)
 end
 
 -- Where a result card `width` design px wide goes: true = at the right edge, from its left x to its right x (gui px).
@@ -732,7 +925,7 @@ local function relayout()
 	sizeCloseHit(k)
 	-- (U9-9 look) the column's scale rounded so its 250 px width is whole screen px (its cards' edges on whole px)
 	if UI.StackScale then
-		UI.StackScale.Scale = math.max(1, math.floor(TOAST_W * k + 0.5)) / TOAST_W
+		UI.StackScale.Scale = math.max(1, math.floor(toastWidth * k + 0.5)) / toastWidth
 	end
 	applyMargins()
 	trimToasts()
@@ -989,11 +1182,21 @@ local function playSfx(name)
 	end
 end
 
+-- (playtest 2026-11-28 C4) a toast's text (the server's "Press E at the gate...") in this device's words
+local function toastWords(text)
+	if type(text) == "string" and type(CloudUI.DeviceText) == "function" then
+		local okWords, words = pcall(CloudUI.DeviceText, text)
+		return (okWords and type(words) == "string") and words or text
+	end
+	return text
+end
+
 local function addToast(text, kind, duration)
 	if not UI.Stack then
 		return
 	end
-	text = truncateText(text, MAX_TOAST_CHARS)
+	local source = text
+	text = truncateText(toastWords(text), MAX_TOAST_CHARS)
 	if text == "" then
 		return
 	end
@@ -1015,6 +1218,7 @@ local function addToast(text, kind, duration)
 
 	local toast = buildToast(text, kind)
 	toast.Born = os.clock()
+	toast.Source = source -- (C4) re-worded on a change of device (rewordToasts)
 	if kindName == "bad" then
 		playSfx("Error") -- a refused action (a NEW "bad" toast; its merged repeats stay silent; Config MinGap 1 s)
 	end
@@ -1032,6 +1236,7 @@ local function addToast(text, kind, duration)
 	tween(toast.Card, 0.38, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	setToastAlpha(toast, 0, 0.2)
 	scheduleExpiry(toast, duration)
+	followPanels()
 end
 
 -- true when the toast column fits one more toast with this text under the live ones (height only)
@@ -2082,6 +2287,28 @@ function NotifyController.Init()
 	Players.PlayerRemoving:Connect(function(player)
 		lastDashFx[player.UserId] = nil
 	end)
+	-- (playtest 2026-11-28 C4) a change of device (a touch laptop tapped, a pad picked up) re-words the live toasts
+	local okWords, DeviceWords = pcall(require, Shared:WaitForChild("DeviceWords"))
+	if okWords and type(DeviceWords) == "table" and type(DeviceWords.Changed) == "function" then
+		DeviceWords.Changed(function()
+			local okReword, why = pcall(function()
+				for _, live in ipairs(toasts) do
+					if not live.Dead and type(live.Source) == "string" then
+						local text = truncateText(toastWords(live.Source), MAX_TOAST_CHARS)
+						if text ~= "" and text ~= live.Text then
+							live.Text = text
+							refreshToastText(live)
+						end
+					end
+				end
+				applyMargins()
+				trimToasts()
+			end)
+			if not okReword then
+				warn("[NotifyController] the toasts could not follow the device: " .. tostring(why))
+			end
+		end)
+	end
 end
 
 return NotifyController

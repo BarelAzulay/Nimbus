@@ -3198,14 +3198,21 @@ function R.basketFit(m, label)
 		m.BasketBase = { Face = plate.Size.X.Offset, Gui = gui.Size.X.Offset }
 	end
 	local base = m.BasketBase
-	local tw = nil
-	if Theme and type(Theme.Measure) == "function" then
-		local ok, v = pcall(Theme.Measure, label.Text, label:GetAttribute("FontRole") or "Body", label.TextSize)
-		if ok and typeof(v) == "Vector2" then
-			tw = v.X
+	-- (playtest 2026-11-28 C4) the widest of the card's lines, not the basket's alone: a phone's "Berries -> XP: tap the
+	-- button" (DeviceWords.Watch widened the card for it) stays inside when the basket line changes
+	local tw = 0
+	for _, row in ipairs(plate:GetChildren()) do
+		if row:IsA("TextLabel") and row.Visible then
+			local w = nil
+			if Theme and type(Theme.Measure) == "function" then
+				local ok, v = pcall(Theme.Measure, row.Text, row:GetAttribute("FontRole") or "Body", row.TextSize)
+				if ok and typeof(v) == "Vector2" then
+					w = v.X
+				end
+			end
+			tw = max(tw, w or utf8len(row.Text) * row.TextSize * 0.56)
 		end
 	end
-	tw = tw or utf8len(label.Text) * label.TextSize * 0.56
 	local pad = max(0, -label.Size.X.Offset)
 	local face = max(base.Face, math.ceil(tw + pad))
 	local edge = plateEdge(plate)

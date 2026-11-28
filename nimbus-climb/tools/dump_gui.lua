@@ -1623,7 +1623,22 @@ scenario("dev", function()
 	advance(0.8)
 end)
 
-scenario("toasts", function()
+-- (playtest 2026-11-28, pt-a) toasts:long: four of the playtest's long toasts with Roblox's clamped wrapped lines
+-- (Mock.ClampWrappedLines, finding C1); toasts:<scenario>[:<a>[:<b>[:<c>]]]: that scenario first, then the four toasts
+-- over it (C7: toasts:dungeon:run, toasts:battle:ring:next8, toasts:garden, toasts:feed)
+scenario("toasts", function(over, a, b, c)
+	if over == "long" then
+		Mock.ClampWrappedLines = true
+		for _, t in ipairs({ { "You're in the Easy climb! Press Leave to step out.", "info" }, { "Put pets in your Pet Garden: they eat and pop out rainbow coins!", "good" },
+			{ "Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index.", "token" }, { "Mallow Kitten is working in your Garden! It left your side: one job at a time.", "bad" } }) do
+			toClient("Notify", t[1], t[2], 8)
+			advance(0.15)
+		end
+		advance(0.9)
+		return
+	elseif over and over ~= "" and SCENARIOS[over] then
+		SCENARIOS[over](a, b, c)
+	end
 	toClient("Notify", "Welcome back to Nimbus Climb!", "info", 8)
 	advance(0.15)
 	toClient("Notify", "Checkpoint 2/4 reached!", "good", 8)
@@ -5682,6 +5697,70 @@ function WU.faceCell(screen, face, x, y, s, name)
 	return cell
 end
 
+-- (playtest 2026-11-28 C4, pt-a) the three world signs the server marks with DeviceWords.Mark, as this device reads them
+-- (DeviceWords.Watch, started by PromptController): a free gate's nameplate (LobbyBuilder's, marked as SpotService.Init
+-- marks it), the FREE HOME board (HomeBuilder.PreparePlot) and the Food Machine's sign (HomeBuilder's Kitchen level 1)
+function WU.deviceSigns(screen)
+	NK.hideGame()
+	local lobby = WU.serverWorld()
+	local DW = req("shared/DeviceWords", true)
+	local place = WU.flow(24, 96)
+	local context = Mock.Context
+	Mock.Context = "server"
+	local spot = type(lobby.Spots) == "table" and lobby.Spots[1] or nil
+	local board, machine = nil, nil
+	local okBuild, why = pcall(function()
+		if spot and spot.SubLabel then
+			spot.NameLabel.Text, spot.SubLabel.Text = "Free home", "Press E at the gate"
+			if DW and DW.Mark then
+				DW.Mark(spot.SubLabel, "Press E at the gate")
+			end
+		end
+		local HB, TC = req("server/Services/HomeBuilder", true), req("shared/TycoonCatalog", true)
+		if HB and TC then
+			local folder = make("Folder", { Name = "Spot_86" }, workspace)
+			local cf = CFrame.new(-4000, 300, -4400)
+			HB.PreparePlot({ Index = 86, PlotCFrame = cf, PlotSize = TC.PlotSize, Center = cf.Position, Folder = folder })
+			for _, d in ipairs(folder:GetDescendants()) do
+				if d:IsA("SurfaceGui") and d.Name == "ClaimGui" then
+					board = d
+				end
+			end
+			local m = HB.BuildStationModel("Kitchen", 1)
+			if m then
+				m.Parent = workspace
+				machine = m:FindFirstChild("MachineSign", true)
+			end
+		end
+	end)
+	Mock.Context = context
+	if not okBuild then
+		note("worldui:devicesigns " .. tostring(why))
+	end
+	advance(0.3)
+	if spot and spot.Nameplate then
+		local w, h = canvasOf(spot.Nameplate)
+		local cap = fmt("free gate nameplate (%dx%d px)", w, h)
+		local x, y = place(w, h, cap)
+		WU.caption(screen, cap, x, y - 26)
+		WU.cell(screen, spot.Nameplate, x, y)
+	end
+	if machine then
+		local w, h = canvasOf(machine)
+		local cap = fmt("Food Machine sign (%dx%d px)", w, h)
+		local x, y = place(w, h, cap)
+		WU.caption(screen, cap, x, y - 26)
+		WU.cell(screen, machine, x, y)
+	end
+	if board then
+		local W, H = WU.surfaceCanvas(board)
+		local cap = fmt("FREE HOME board (%dx%d canvas)", W, H)
+		local x, y = place(W, H, cap)
+		WU.caption(screen, cap, x, y - 26)
+		WU.faceCell(screen, board, x, y, 1, "ClaimGui")
+	end
+end
+
 function WU.lobbySigns(screen, boards)
 	NK.hideGame()
 	local lobby = WU.serverWorld()
@@ -5822,11 +5901,13 @@ scenario("worldui", function(piece)
 		WU.poster(screen)
 	elseif piece == "lobby" or piece == "lobbyboards" then
 		WU.lobbySigns(screen, piece == "lobbyboards")
+	elseif piece == "devicesigns" then
+		WU.deviceSigns(screen)
 	elseif guide[piece] then
 		WU.guide(screen, guide[piece])
 	else
 		undo()
-		fail("usage: worldui[:npc|:prompt|:altar|:gates|:hits|:places|:places2|:poster|:lobby|:lobbyboards|:guide|:guideahead|:guidenear|:guidetilt|:guidehere]")
+		fail("usage: worldui[:npc|:prompt|:altar|:gates|:hits|:places|:places2|:poster|:lobby|:lobbyboards|:devicesigns|:guide|:guideahead|:guidenear|:guidetilt|:guidehere]")
 	end
 	screen.Parent = LocalPlayer:WaitForChild("PlayerGui")
 	if guide[piece] and workspace.CurrentCamera then

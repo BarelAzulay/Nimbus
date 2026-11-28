@@ -1,0 +1,956 @@
+-- smoke_pt_a.lua: the playtest of 2026-11-28 (.superpowers/slop-audit/playtest-1128/REPORT.md), group a "toasts and device
+-- words" (branch pt-a). Both worlds (ARGS.context picks the half); registered on its own line in tools/smoke.py.
+--   pta_toast_lines      C1: a side toast keeps every line. Roblox keeps only the wrapped lines a fixed box has room for
+--                        (TextBounds.Y = those lines, TextFits false; the mock's Mock.ClampWrappedLines does the same
+--                        here): the toast's text row was built one line tall and sized from that clamped TextBounds, so 38
+--                        of 57 live toasts lost their second half. A 70-character toast at 1274x580, 1920x1080, 667x375
+--                        and 360x640; the 57 toasts of the live log (studio/toast_log_1274x580.txt) one by one at 1274x580
+--                        (keyboard) and 667x375 (touch); a 90-character toast in the column narrowed beside the 360x640
+--                        menu tiles: the label fits its text (TextFits), shows it whole (no "..."), and the card holds it
+--   pta_toast_clear      C7: the toast column draws over no live game panel: a dungeon run card ("NimbusDungeonRun".
+--                        "RunCard") under the currency strips, the ring's between-round card ("NimbusBattle".
+--                        "NextRoundCard"), a docked window (NeonKit.Dock: the Care, Arena, Dungeon windows) on the right,
+--                        and the menu tiles (NimbusMenu "MenuColumn") on a 360x640 phone; every toast still inside the
+--                        screen and at least one shown
+--   pta_device_words     C4: DeviceWords.Text per device (keyboard unchanged; touch "tap the button" and the touch
+--                        phrases; gamepad "press X"); on a touch-only screen the toasts, the tutorial card's body and
+--                        objective, an NPC's lines (and the highlighted key words), the update notes and the loading tips
+--                        name no key ("press E", Shift, Ctrl, a lone Q / F); a keyboard screen keeps "press E"
+--   pta_device_switch    C4: the words follow the device in use: on a touch laptop (touch + keyboard + mouse) a tap
+--                        (LastInputTypeChanged Touch) turns a live toast, a new toast, the tutorial card, an open NPC
+--                        dialog and the world signs to touch words, the keyboard (Keyboard) turns them back
+--   pta_world_signs      C4: the world signs marked by the server (DeviceWords.Tag, attribute DeviceText) read touch words
+--                        on a phone and fit: a gate nameplate's plate and a pixel tag's card grow by the longer words,
+--                        a fixed board's text steps down (never under 14 px); back on a keyboard the sign is as built; a
+--                        line the server writes (a claimed gate's owner) stands as written
+--   pta_sign_marks       C4 (server world): the free gates' nameplate line, the FREE HOME board's line and the Food
+--                        Machine sign's "press E" line at every level carry the mark
+-- Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input and the mock's clamp are put back.
+
+local T = SmokeCommon.T
+local guarded = SmokeCommon.guarded
+
+local fmt = string.format
+local TAG, ATTR = "NC_DeviceWords", "DeviceText"
+
+----------------------------------------------------------------------------------------------------------------------
+-- server world: the marks on the real signs
+----------------------------------------------------------------------------------------------------------------------
+local function serverScenarios()
+	local S = {}
+	local K = _G.K
+	local CS = game:GetService("CollectionService")
+	local function requireAt(key)
+		local inst = K.moduleInstance(key)
+		local ok, mod = false, nil
+		if inst then
+			ok, mod = pcall(require, inst)
+		end
+		return (ok and type(mod) == "table") and mod or nil
+	end
+	local function marked(label, source)
+		return label ~= nil and CS:HasTag(label, TAG) and label:GetAttribute(ATTR) == source
+	end
+
+	S.pta_sign_marks = guarded("pta_sign_marks", function()
+		-- the lobby's free gates (SpotService: "Free home" / "Press E at the gate")
+		local free, bad = 0, {}
+		for _, d in ipairs(workspace:GetDescendants()) do
+			if d.Name == "SubLabel" and d:IsA("TextLabel") and d.Text == "Press E at the gate" then
+				free = free + 1
+				if not marked(d, "Press E at the gate") then
+					bad[#bad + 1] = d:GetFullName()
+				end
+			end
+		end
+		T.check(free >= 1, "sign marks: (setup) the lobby's free gates read 'Press E at the gate'", tostring(free))
+		T.check(#bad == 0, "sign marks: every free gate's nameplate line is marked (DeviceWords.Tag, DeviceText)", table.concat(bad, "; "))
+
+		local HB = requireAt("server/Services/HomeBuilder")
+		local TC = requireAt("shared/TycoonCatalog")
+		if not T.check(HB and TC and type(HB.PreparePlot) == "function", "sign marks: (setup) HomeBuilder and TycoonCatalog") then
+			return
+		end
+		-- the FREE HOME board beside a free plot's gate (a private plot far from the lobby)
+		local root = Instance.new("Folder")
+		root.Name = "SmokePtaHomes"
+		root.Parent = workspace
+		local spotFolder = Instance.new("Folder")
+		spotFolder.Name = "Spot_87"
+		spotFolder.Parent = root
+		local plotCF = CFrame.new(-4000, 300, -4000)
+		local ok, err = pcall(HB.PreparePlot, { Index = 87, PlotCFrame = plotCF, PlotSize = TC.PlotSize, Center = plotCF.Position, Folder = spotFolder })
+		T.check(ok, "sign marks: (setup) a plot prepares", tostring(err))
+		local info = nil
+		for _, d in ipairs(spotFolder:GetDescendants()) do
+			if d.Name == "Info" and d:IsA("TextLabel") and d:FindFirstAncestor("ClaimGui") then
+				info = d
+			end
+		end
+		T.check(info ~= nil and info.Text == "Press E at the gate" and marked(info, "Press E at the gate"),
+			"sign marks: the FREE HOME board's line is marked", info and info.Text or "no ClaimGui Info")
+		root:Destroy()
+		-- the Food Machine's sign at every level
+		if type(HB.BuildStationModel) == "function" and TC.Get("Kitchen") then
+			local misses = {}
+			for level = 1, TC.Get("Kitchen").MaxLevel do
+				local okM, m = pcall(HB.BuildStationModel, "Kitchen", level)
+				local sign = okM and m and m:FindFirstChild("MachineSign", true)
+				local line = sign and sign:FindFirstChild("Info", true)
+				if not (line and line.Text:find("press E", 1, true) and marked(line, line.Text)) then
+					misses[#misses + 1] = "level " .. level .. ": " .. (line and line.Text or "no Info")
+				end
+				if okM and typeof(m) == "Instance" then
+					m:Destroy()
+				end
+			end
+			T.check(#misses == 0, "sign marks: the Food Machine sign's 'press E' line is marked at every level", table.concat(misses, "; "))
+		end
+		K.flushErrors("pta_sign_marks")
+	end)
+	return S
+end
+
+----------------------------------------------------------------------------------------------------------------------
+-- client world
+----------------------------------------------------------------------------------------------------------------------
+local function req(path)
+	local inst = Mock.GetPath(path)
+	local ok, mod = false, nil
+	if inst then
+		ok, mod = pcall(require, inst)
+	end
+	return ok and mod or nil
+end
+local function shared(name)
+	return req(ROOTS.shared .. "/" .. name)
+end
+local function client(path)
+	return req(ROOTS["client"] .. "/" .. path)
+end
+local function overlap(a, b)
+	return a.X < b.R - 0.5 and b.X < a.R - 0.5 and a.Y < b.B - 0.5 and b.Y < a.B - 0.5
+end
+local function show(r)
+	return r and fmt("%.0f,%.0f .. %.0f,%.0f", r.X, r.Y, r.R, r.B) or "nil"
+end
+local function pg()
+	return game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui")
+end
+-- an object's box in screen px (the top bar included)
+local function rect(obj)
+	local gui = obj:FindFirstAncestorWhichIsA("LayerCollector")
+	local dy = (gui and gui:IsA("ScreenGui") and not gui.IgnoreGuiInset) and (Mock.TopInset or 0) or 0
+	local p, s = obj.AbsolutePosition, obj.AbsoluteSize
+	return { X = p.X, Y = p.Y + dy, R = p.X + s.X, B = p.Y + s.Y + dy }
+end
+local function shown(obj)
+	local cur = obj
+	while cur and not cur:IsA("LayerCollector") do
+		if cur:IsA("GuiObject") and not cur.Visible then
+			return false
+		end
+		cur = cur.Parent
+	end
+	return cur ~= nil and (not cur:IsA("ScreenGui") or cur.Enabled)
+end
+-- the key words a touch player must not read ("press E", Shift, Ctrl, a lone Q / F)
+local function keyWords(text)
+	text = tostring(text or "")
+	local hits = {}
+	if text:find("[Pp]ress E%f[%W]") then
+		hits[#hits + 1] = "press E"
+	end
+	for _, k in ipairs({ "Shift", "Ctrl", "Q", "F" }) do
+		if text:find("%f[%w]" .. k .. "%f[%W]") then
+			hits[#hits + 1] = k
+		end
+	end
+	return hits
+end
+
+-- the 57 side toasts of the live playtest (studio/toast_log_1274x580.txt), in order
+local LIVE = {
+	"You're in the Easy climb! Press Leave to step out.", "Easy: Serpent course", "Go! Climb together.", "Checkpoint 1/4 reached!",
+	"Checkpoint 2/4 reached!", "Checkpoint 3/4 reached!", "Checkpoint 4/4 reached!", "You made it! Wait for your team.",
+	"Basics complete! +100 Tokens from Nimbus", "Built Pet Garden!", "Put pets in your Pet Garden: they eat and pop out rainbow coins!",
+	"Not enough Cash: need $15K", "Mallow Kitten is working in your Garden! It left your side: one job at a time.", "Built Berry Farm! (-$15)",
+	"Not enough Cash: need $120", "DEV: tokens needs a whole number, like /tokens 50000", "DEV: berries needs a whole number, like /berries 50000",
+	"DEV: +50,000 Cloud Tokens", "DEV: +5,000 Berries", "Basket full! Feed your pets",
+	"Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index.", "Pet Index: every Mythic pet found! Claim 5,000 tokens in the Index.",
+	"Pet Index: every Secret pet found! Claim 10,000 tokens in the Index.", "DEV: you got 34 new pets: all 35 are yours!",
+	"Phantom Kitsune is working in your Garden!", "Built Food Machine! (-$120)", "Home tutorial complete! +$1,000 Cash from Nimbus",
+	"Mallow Kitten ate 40 berries: +5 XP (5/20 to Lv 2)", "Welcome to the Battle Arena!", "Team 1 saved.",
+	"Stormfang reached Lv 2! Power 73, Health 416, Speed 215", "Obsidian Phoenix reached Lv 2! Power 67, Health 371, Speed 200",
+	"Magma Cub reached Lv 2! Power 67, Health 405, Speed 129", "Battle tutorial complete! +500 Tokens from Nimbus",
+	"You fight Frost Wyrm (Starter tier)! DASH out of glowing circles and lines.", "The boss won this time. +10 tokens",
+	"+$6,213 Cash! Day 1 of 7", "+$3,106 Cash! 10 min played", "You're the trainer: cheer your pet on from the podium!",
+	"Champion Ring, round 1: Pebble Pup! F = target, E = element, Q = special, Shift = dash", "Round 1 won! +$246, +33 XP (new record: x3 Cash!)",
+	"Stormfang reached Lv 3! Power 82, Health 465, Speed 234", "Obsidian Phoenix reached Lv 3! Power 75, Health 414, Speed 218",
+	"Magma Cub reached Lv 3! Power 75, Health 452, Speed 140", "Round 2 won! +$264, +56 XP (new record: x3 Cash!)",
+	"Stormfang reached Lv 4! Power 91, Health 517, Speed 254", "Obsidian Phoenix reached Lv 4! Power 84, Health 461, Speed 237",
+	"Magma Cub reached Lv 4! Power 84, Health 503, Speed 152", "Round 3 won! +$279, +79 XP (new record: x3 Cash!)",
+	"Round 4 won! +$294, +102 XP (new record: x3 Cash!)", "Stormfang reached Lv 5! Power 101, Health 573, Speed 273",
+	"Obsidian Phoenix reached Lv 5! Power 93, Health 511, Speed 255", "Magma Cub reached Lv 5! Power 93, Health 558, Speed 164",
+	"Round 5 won! +$309, +125 XP (new record: x3 Cash!)", "Round 6 won! +$324, +148 XP (new record: x3 Cash!)", "You left the Champion Ring.",
+	"Run over after round 7: 6 wins, +$1,716, +543 XP. New record: round 6!",
+}
+
+local function clientScenarios()
+	local S = {}
+	local KC = _G.KC
+	local UIS = game:GetService("UserInputService")
+
+	-- runs fn(tag) at a screen size and input in the lobby, the toasts cleared before and after
+	local function at(w, h, touch, label, fn)
+		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = touch, not touch, not touch
+		Mock.SetViewport(w, h)
+		KC.advance(9) -- the HUD's layout poll; every earlier toast gone
+		local tag = fmt("%s %dx%d", label, w, h)
+		local ok, err = pcall(fn, tag)
+		T.check(ok, tag .. ": the check ran", tostring(err))
+		KC.advance(9)
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
+		Mock.SetViewport(old[1], old[2])
+		KC.advance(0.6)
+	end
+	-- the shown toast cards -> { { Card, Label } }
+	local function toasts()
+		local out = {}
+		local gui = pg():FindFirstChild("NimbusNotify")
+		for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+			if d.Name == "Toast" and d:IsA("GuiObject") and shown(d) and d.AbsoluteSize.Y > 0 then
+				out[#out + 1] = { Card = d, Label = d:FindFirstChild("Text") }
+			end
+		end
+		return out
+	end
+	local function send(list)
+		for _, t in ipairs(list) do
+			KC.toClient("Notify", t[1], t[2] or "info", t[3] or 6)
+			KC.advance(0.15)
+		end
+		KC.advance(1)
+	end
+	local function toastWith(text)
+		local found = nil
+		for _, t in ipairs(toasts()) do
+			if t.Label and t.Label.Text == text then
+				found = t
+			end
+		end
+		return found
+	end
+	local FOUR = { { "Magma Cub reached Lv 2!", "good" }, { "Obsidian Phoenix reached Lv 3!", "good" },
+		{ "Room 1 cleared! +$155 +5 tokens", "token" }, { "Stormfang reached Lv 2!", "good" } }
+
+	----------------------------------------------------------------------------------------------------------------
+	-- C1 pta_toast_lines
+	----------------------------------------------------------------------------------------------------------------
+	-- the toast with `text` keeps every line: its label fits the text (Mock.ClampWrappedLines: Roblox's clamped
+	-- TextBounds) and its card holds the drawn lines. -> true when all held
+	local function checkLines(tag, found, quiet)
+		local label, card = found.Label, found.Card
+		local lr, cr = rect(label), rect(card)
+		local fits = label.TextFits == true
+		-- a one-line toast's card is 50 design px (NotifyController: 2 pads, the lip, one 25 px text row); k = the
+		-- UIScales above the card (the column's ViewportScale)
+		local k = 1
+		local cur = card.Parent
+		while cur and not cur:IsA("LayerCollector") do
+			local s = cur:FindFirstChildOfClass("UIScale")
+			if s then
+				k = k * s.Scale
+			end
+			cur = cur.Parent
+		end
+		-- its drawn lines (TextBounds, centred in the label as TextYAlignment Center draws them) inside the card. The
+		-- label's box as Roblox sizes it: AutomaticSize Y = max(its row, its text); the mock's AutomaticSize measures a
+		-- text in unscaled px under a UIScale (taller than Roblox at 0.8), so the box is worked out, not read
+		local tb = label.TextBounds.Y
+		local rowH = math.max(label.Size.Y.Offset * k, tb)
+		local ty = lr.Y + (rowH - tb) / 2
+		local held = ty >= cr.Y - 0.5 and ty + tb <= cr.B + 0.5
+		if not quiet then
+			T.check(fits, tag .. ": the toast's text fits its label (no line dropped)", fmt("label %s, bounds %.0f", show(lr), tb))
+			T.check(held, tag .. ": the card holds the toast's lines", fmt("lines %.0f .. %.0f in %s", ty, ty + tb, show(cr)))
+		end
+		return fits and held, fmt("fits %s, lines %.0f .. %.0f in %s", tostring(fits), ty, ty + tb, show(cr)), k
+	end
+
+	S.pta_toast_lines = guarded("pta_toast_lines", function()
+		local DW = shared("DeviceWords")
+		local LONG = "Mallow Kitten is working in your Garden! It left your side: one job at a time."
+		for _, s in ipairs({ { 1274, 580, false }, { 1920, 1080, false }, { 667, 375, true }, { 844, 390, true }, { 360, 640, true } }) do
+			at(s[1], s[2], s[3], "toast lines", function(tag)
+				Mock.ClampWrappedLines = true
+				-- (the touch RUN / DASH keys, as a phone boot builds them: this world booted as a desktop)
+				local MC = s[3] and client("Controllers/MovementController")
+				if MC and MC._TouchButtons then
+					MC._TouchButtons(true)
+					KC.advance(0.6)
+				end
+				local ok, err = pcall(function()
+					send({ { LONG, "info" } })
+					local found = toastWith(LONG)
+					if not T.check(found ~= nil, tag .. ": the long toast shows") then
+						return
+					end
+					local _, _, k = checkLines(tag .. " long toast", found)
+					T.check(found.Card.AbsoluteSize.Y >= (50 + 0.6 * found.Label.TextSize) * k, tag .. ": the long toast's card is taller than a one-line toast's (its lines kept)",
+						fmt("long %.0f, one line %.0f", found.Card.AbsoluteSize.Y, 50 * k))
+					-- the taller card still keeps off the touch RUN / DASH (MobileControls) and Roblox's jump button (as
+					-- NotifyController.jumpButton places it): a 4-line toast at 844x390 reached over DASH
+					if s[3] then
+						local cr, bad = rect(found.Card), {}
+						local mobile = pg():FindFirstChild("MobileControls")
+						for _, d in ipairs(mobile and mobile:GetDescendants() or {}) do
+							if (d:IsA("TextButton") or d:IsA("ImageButton")) and shown(d) and d.AbsoluteSize.X > 0 and overlap(cr, rect(d)) then
+								bad[#bad + 1] = d.Name .. " " .. show(rect(d))
+							end
+						end
+						local vp, small = Mock.Viewport, math.min(Mock.Viewport.X, Mock.Viewport.Y) <= 500
+						local jump = { X = vp.X - (small and 115 or 190), R = vp.X - (small and 45 or 50), Y = vp.Y - (small and 90 or 210), B = vp.Y }
+						if overlap(cr, jump) then
+							bad[#bad + 1] = "jump " .. show(jump)
+						end
+						T.check(mobile ~= nil, tag .. ": (setup) the touch buttons show")
+						T.check(#bad == 0, tag .. ": the long toast keeps off the touch buttons", table.concat(bad, "; ") .. " | toast " .. show(cr))
+					end
+				end)
+				Mock.ClampWrappedLines = false
+				if MC and MC._TouchButtons then
+					MC._TouchButtons(false)
+				end
+				if not ok then
+					error(err, 0)
+				end
+			end)
+		end
+
+		-- the live log's 57 toasts, one at a time, on the playtest's PC view and on a landscape phone
+		for _, s in ipairs({ { 1274, 580, false }, { 667, 375, true } }) do
+			at(s[1], s[2], s[3], "live toasts", function(tag)
+				Mock.ClampWrappedLines = true
+				local ok, err = pcall(function()
+					local misses, held = {}, 0
+					for i, raw in ipairs(LIVE) do
+						local want = raw
+						if s[3] and DW and type(DW.Text) == "function" then
+							want = DW.Text(raw) -- (a phone reads the ring's keys in touch words: pta_device_words)
+						end
+						KC.toClient("Notify", raw, "info", 1.5)
+						KC.advance(0.6)
+						local found = toastWith(want)
+						if not found then
+							local texts = {}
+							for _, t in ipairs(toasts()) do
+								texts[#texts + 1] = t.Label and t.Label.Text or "?"
+							end
+							misses[#misses + 1] = fmt("#%d '%s' not shown whole (shown: %s)", i, want, table.concat(texts, " | "))
+						else
+							local good, why = checkLines(tag, found, true)
+							if good then
+								held = held + 1
+							else
+								misses[#misses + 1] = fmt("#%d '%s': %s", i, want, why)
+							end
+						end
+						KC.advance(2.2)
+					end
+					T.check(#misses == 0, tag .. ": every one of the 57 live toasts shows its whole text, every line in its card (" .. held .. " of " .. #LIVE .. ")",
+						table.concat(misses, " || "))
+				end)
+				Mock.ClampWrappedLines = false
+				if not ok then
+					error(err, 0)
+				end
+			end)
+		end
+
+		-- the column narrowed beside the 360x640 menu tiles (C7): a 90-character toast keeps every line there too
+		at(360, 640, true, "narrow toast", function(tag)
+			Mock.ClampWrappedLines = true
+			local ok, err = pcall(function()
+				local NINETY = "Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index. Your team cheers!!!"
+				T.check(#NINETY == 90, "narrow toast: (setup) the toast is 90 characters", tostring(#NINETY))
+				send({ { NINETY, "token" } })
+				local found = toastWith(NINETY)
+				if T.check(found ~= nil, tag .. ": the 90-character toast shows whole") then
+					checkLines(tag .. " 90 characters", found)
+					local menu = pg():FindFirstChild("NimbusMenu")
+					local column = menu and menu:FindFirstChild("MenuColumn", true)
+					local cr, bad = rect(found.Card), {}
+					for _, d in ipairs(column and column:GetDescendants() or {}) do
+						if d:IsA("GuiObject") and d.Name:sub(1, 6) == "Entry_" and shown(d) and overlap(cr, rect(d)) then
+							bad[#bad + 1] = d.Name
+						end
+					end
+					T.check(column ~= nil and #bad == 0, tag .. ": the tall toast clear of the menu tiles", table.concat(bad, ", ") .. " | " .. show(cr))
+				end
+			end)
+			Mock.ClampWrappedLines = false
+			if not ok then
+				error(err, 0)
+			end
+		end)
+		KC.flushErrors("pta_toast_lines")
+	end)
+
+	----------------------------------------------------------------------------------------------------------------
+	-- C7 pta_toast_clear
+	----------------------------------------------------------------------------------------------------------------
+	local function checkClear(tag, what, obstacle)
+		local list = toasts()
+		T.check(#list >= 1, tag .. ": at least the newest toast shows (" .. what .. ")", tostring(#list))
+		local vp = Mock.Viewport
+		local bad, out = {}, {}
+		for _, t in ipairs(list) do
+			local r = rect(t.Card)
+			if overlap(r, obstacle) then
+				bad[#bad + 1] = show(r)
+			end
+			if r.X < -0.5 or r.R > vp.X + 0.5 or r.Y < -0.5 or r.B > vp.Y + 0.5 then
+				out[#out + 1] = show(r)
+			end
+		end
+		T.check(#bad == 0, tag .. ": no toast over the " .. what, table.concat(bad, "; ") .. " | " .. what .. " " .. show(obstacle))
+		T.check(#out == 0, tag .. ": every toast inside the screen (" .. what .. ")", table.concat(out, "; "))
+	end
+	-- a panel `name` in a ScreenGui `guiName` at the right edge under the currency strips (as the playtest found the dungeon
+	-- run card at 1274x580: x 998..1262, from just under the strips; the ring's between-round card on the same column)
+	local function rightPanel(guiName, name, w, h)
+		local hud = pg():FindFirstChild("NimbusHud")
+		local top = (hud and tonumber(hud:GetAttribute("TopRightBottom")) or 120) + 16
+		local gui = Instance.new("ScreenGui")
+		gui.Name = guiName
+		gui.IgnoreGuiInset = false
+		gui.Parent = pg()
+		local card = Instance.new("Frame")
+		card.Name = name
+		card.Size = UDim2.fromOffset(w, h)
+		card.Position = UDim2.fromOffset(Mock.Viewport.X - 12 - w, top)
+		card.Parent = gui
+		return gui, card
+	end
+	S.pta_toast_clear = guarded("pta_toast_clear", function()
+		local NeonKit = client("UI/NeonKit")
+		for _, panel in ipairs({ { "NimbusDungeonRun", "RunCard", 264, 163, "run card" }, { "NimbusBattle", "NextRoundCard", 300, 150, "ring between-round card" } }) do
+			for _, s in ipairs({ { 1274, 580 }, { 1280, 720 }, { 1920, 1080 } }) do
+				at(s[1], s[2], false, "toasts vs " .. panel[5], function(tag)
+					local gui, card = rightPanel(panel[1], panel[2], panel[3], panel[4])
+					KC.advance(0.1)
+					local ok, err = pcall(function()
+						send(FOUR)
+						checkClear(tag, panel[5], rect(card))
+					end)
+					gui:Destroy()
+					if not ok then
+						error(err, 0)
+					end
+				end)
+			end
+		end
+		-- the ring's between-round card showing a moment after its round's toasts (the column follows it)
+		at(1274, 580, false, "toasts then ring card", function(tag)
+			send(FOUR)
+			local gui, card = rightPanel("NimbusBattle", "NextRoundCard", 300, 150)
+			KC.advance(1.2)
+			local ok, err = pcall(checkClear, tag, "ring between-round card shown after the toasts", rect(card))
+			gui:Destroy()
+			if not ok then
+				error(err, 0)
+			end
+		end)
+		-- a docked window (the Care / Arena / Dungeon windows dock with NeonKit.Dock)
+		if T.check(NeonKit and type(NeonKit.Dock) == "function", "toasts vs dock: (setup) NeonKit.Dock") then
+			for _, s in ipairs({ { 1274, 580 }, { 1280, 720 }, { 1920, 1080 } }) do
+				at(s[1], s[2], false, "toasts vs docked window", function(tag)
+					local gui = Instance.new("ScreenGui")
+					gui.Name = "PtaDockTest"
+					gui.IgnoreGuiInset = false
+					gui.Parent = pg()
+					local holder = Instance.new("Frame")
+					holder.Name = "Holder"
+					holder.Parent = gui
+					local dock = NeonKit.Dock(holder, nil, 560, 560)
+					KC.advance(0.2)
+					local ok, err = pcall(function()
+						send(FOUR)
+						checkClear(tag, "docked window", rect(holder))
+					end)
+					if dock and dock.Disconnect then
+						pcall(dock.Disconnect)
+					end
+					gui:Destroy()
+					KC.advance(0.1)
+					if not ok then
+						error(err, 0)
+					end
+				end)
+			end
+		end
+		-- the menu tiles on a 360x640 phone (the toasts lay over the Index tile)
+		at(360, 640, true, "toasts vs menu tiles", function(tag)
+			local menu = pg():FindFirstChild("NimbusMenu")
+			local column = menu and menu:FindFirstChild("MenuColumn", true)
+			if not T.check(column ~= nil and shown(column), tag .. ": (setup) the menu tiles show") then
+				return
+			end
+			local tiles = {}
+			for _, d in ipairs(column:GetDescendants()) do
+				if d:IsA("GuiObject") and d.Name:sub(1, 6) == "Entry_" and shown(d) then
+					tiles[#tiles + 1] = d
+				end
+			end
+			send({ { "+25 cloud tokens", "token" }, { "Not enough cloud tokens", "bad" } })
+			for _, tile in ipairs(tiles) do
+				checkClear(tag, tile.Name, rect(tile))
+			end
+			T.check(#tiles >= 2, tag .. ": (setup) the menu's tiles found", tostring(#tiles))
+		end)
+		KC.flushErrors("pta_toast_clear")
+	end)
+
+	----------------------------------------------------------------------------------------------------------------
+	-- C4 pta_device_words
+	----------------------------------------------------------------------------------------------------------------
+	local function device(touch, keyboard, gamepad)
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled = touch, keyboard, keyboard, gamepad
+	end
+	-- the tutorial step whose body and objective say "press E" (the claim step); index, step
+	local function claimStep()
+		local Steps = shared("TutorialSteps")
+		for i, st in ipairs(Steps and Steps.Steps or {}) do
+			if type(st.Text) == "string" and st.Text:find("press E", 1, true) and type(st.Hint) == "string" and st.Hint:find("Press E", 1, true) then
+				return i, st, #Steps.Steps
+			end
+		end
+		return nil
+	end
+	local function sendStep(index, st, total)
+		KC.toClient("TutorialState", { Step = index, Total = total, Id = st.Id, Title = st.Title, Text = st.Text, Target = st.Target,
+			Chapter = st.Chapter or 1, CompleteOn = st.CompleteOn, Hint = st.Hint, Button = st.Button, Done = false, Completed = false, Skipped = false, Reward = 0 })
+	end
+	local function endTutorial(total)
+		KC.toClient("TutorialState", { Step = total, Total = total, Id = "done", Text = "", Done = true, Completed = false, Skipped = true, Reward = 0 })
+		KC.advance(1)
+	end
+	local function tutorialTexts()
+		local gui = pg():FindFirstChild("NimbusTutorial")
+		local body = gui and gui:FindFirstChild("Body", true)
+		local hint = gui and gui:FindFirstChild("Hint", true)
+		return gui, body, hint
+	end
+
+	S.pta_device_words = guarded("pta_device_words", function()
+		local DW = shared("DeviceWords")
+		local CloudUI = client("UI/CloudUI")
+		local old = { UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled }
+		if T.check(DW and type(DW.Text) == "function" and CloudUI and type(CloudUI.DeviceText) == "function",
+			"device words: (setup) DeviceWords.Text and CloudUI.DeviceText") then
+			local ok, err = pcall(function()
+				-- the pure words
+				device(false, true, false)
+				T.check(DW.Text("Press E at the gate to claim this home!") == "Press E at the gate to claim this home!" and CloudUI.PromptWords(true) == "Press E",
+					"device words: a keyboard keeps 'Press E'")
+				device(true, false, false)
+				local a = DW.Text("Press E at the gate to claim this home!")
+				local b = DW.Text("Pick a free home: press E at its gate!")
+				T.check(a == "Tap the button at the gate to claim this home!" and b == "Pick a free home: tap the button at its gate!",
+					"device words: a touch screen reads 'tap the button' (case kept)", a .. " | " .. b)
+				local c = DW.Text("Duel vs Bob! F = target, E = element, Q = special, Shift = dash")
+				T.check(#keyWords(c) == 0, "device words: the duel toast names no key on a touch screen", c)
+				local _, kb = DW.Text("In a battle Shift makes your pet dash, for free. Outside a battle DASH is Q and costs stamina.")
+				T.check(kb == true, "device words: a keyboard-only tip is flagged on a touch screen")
+				T.check(CloudUI.DeviceText("press E") == "tap the button" and CloudUI.PromptWords(false) == "tap the button", "device words: CloudUI.DeviceText / PromptWords = DeviceWords")
+				device(false, false, true)
+				T.check(DW.Text("press E at it") == "press X at it", "device words: a gamepad reads 'press X'", DW.Text("press E at it"))
+				-- every NpcDialog line, TutorialSteps text and hint and update note line on a touch screen: no key named
+				device(true, false, false)
+				local ND = shared("NpcDialog")
+				local left = {}
+				for _, npc in ipairs(ND and ND.Npcs or {}) do
+					for _, line in ipairs(npc.Lines or {}) do
+						local hits = keyWords(DW.Text(line))
+						if #hits > 0 then
+							left[#left + 1] = npc.Id .. ": " .. table.concat(hits, ",") .. " in '" .. DW.Text(line) .. "'"
+						end
+					end
+				end
+				T.check(ND ~= nil and #left == 0, "device words: no NPC line names a key on a touch screen", table.concat(left, " || "))
+				local Steps = shared("TutorialSteps")
+				left = {}
+				for _, st in ipairs(Steps and Steps.Steps or {}) do
+					for _, field in ipairs({ "Text", "Hint" }) do
+						local hits = keyWords(DW.Text(st[field]))
+						if #hits > 0 then
+							left[#left + 1] = tostring(st.Id) .. "." .. field .. ": " .. table.concat(hits, ",")
+						end
+					end
+				end
+				T.check(Steps ~= nil and #left == 0, "device words: no tutorial step names a key on a touch screen", table.concat(left, "; "))
+				local UN = shared("UpdateNotes")
+				left = {}
+				for _, note in ipairs(UN and UN.Notes or {}) do
+					for _, line in ipairs(note.Lines or {}) do
+						if #keyWords(DW.Text(line)) > 0 then
+							left[#left + 1] = "v" .. tostring(note.Version) .. ": " .. DW.Text(line)
+						end
+					end
+				end
+				T.check(UN ~= nil and #left == 0, "device words: no update note line names a key on a touch screen (the UPDATES window)", table.concat(left, " || "))
+			end)
+			T.check(ok, "device words: the pure checks ran", tostring(err))
+		end
+		device(old[1], old[2], old[4])
+		UIS.MouseEnabled = old[3]
+
+		-- the display points on a touch-only 667x375 phone
+		at(667, 375, true, "device words", function(tag)
+			-- a server toast
+			send({ { "Press E at the gate to claim this home!", "info" } })
+			local texts = {}
+			for _, t in ipairs(toasts()) do
+				texts[#texts + 1] = t.Label and t.Label.Text or ""
+			end
+			local joined = table.concat(texts, " | ")
+			T.check(joined:find("Tap the button at the gate", 1, true) ~= nil and #keyWords(joined) == 0, tag .. ": the toast reads 'Tap the button'", joined)
+			KC.advance(8)
+			-- the tutorial card: step "claim" (body + objective "Press E at a free gate")
+			local index, st, total = claimStep()
+			if T.check(index ~= nil, tag .. ": (setup) a tutorial step with 'press E' in its text and objective") then
+				sendStep(index, st, total)
+				KC.advance(12) -- the typewriter runs out
+				local gui, body, hint = tutorialTexts()
+				local seen = {}
+				for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+					if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text ~= "" and #keyWords(d.Text) > 0 then
+						seen[#seen + 1] = d.Name .. ": " .. d.Text
+					end
+				end
+				T.check(gui ~= nil and #seen == 0, tag .. ": the tutorial card names no key", table.concat(seen, " || "))
+				T.check(hint and hint.Text:find("Tap the button", 1, true) ~= nil, tag .. ": the objective reads 'Tap the button'", hint and hint.Text or "no Hint")
+				T.check(body == nil or body.Text:find("tap the button", 1, true) ~= nil, tag .. ": the body reads 'tap the button'", body and body.Text or "")
+				endTutorial(total)
+			end
+		end)
+
+		-- the loading tips on a touch-only phone: every tip shown names no key (a keyboard-only one is skipped)
+		local folder = ROOTS["first"] and Mock.GetPath(ROOTS["first"]) or nil
+		local script = folder and folder:FindFirstChild("LoadingScreen") or nil
+		local Config = shared("Config")
+		local attr = (Config and Config.Attr and Config.Attr.ProfileLoaded) or "ProfileLoaded"
+		if T.check(script ~= nil, "device words: (setup) the loading screen script") then
+			local o = { UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
+			UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = true, false, false
+			local lp = game:GetService("Players").LocalPlayer
+			local before = {}
+			for _, g in ipairs(pg():GetChildren()) do
+				before[g] = true
+			end
+			lp:SetAttribute(attr, nil)
+			Mock.RunScript(script)
+			KC.advance(0.6)
+			local gui = nil
+			for _, g in ipairs(pg():GetChildren()) do
+				if not before[g] and g.Name == "NimbusLoading" then
+					gui = g
+				end
+			end
+			local tip = gui and gui:FindFirstChild("Tip", true)
+			local UN = shared("UpdateNotes")
+			local seen, bad = {}, {}
+			for _ = 1, 2 * #(UN and UN.Tips or {}) + 2 do
+				if tip then
+					seen[tip.Text] = true
+					if #keyWords(tip.Text) > 0 then
+						bad[tip.Text] = true
+					end
+				end
+				KC.advance(5.1)
+			end
+			local list, n = {}, 0
+			for text in pairs(bad) do
+				list[#list + 1] = text
+			end
+			for _ in pairs(seen) do
+				n = n + 1
+			end
+			T.check(tip ~= nil and n >= 3, "device words: (setup) the loading screen shows its tips", tostring(n))
+			T.check(#list == 0, "device words: no loading tip names a key on a touch screen", table.concat(list, " || "))
+			lp:SetAttribute(attr, true)
+			KC.advance(4)
+			UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = o[1], o[2], o[3]
+			Mock.SetViewport(1920, 1080)
+			KC.advance(0.1)
+		end
+		KC.flushErrors("pta_device_words")
+	end)
+
+	----------------------------------------------------------------------------------------------------------------
+	-- C4 world signs: synthetic copies of the three marked signs (the tag and attribute as DeviceWords.Mark sets them)
+	----------------------------------------------------------------------------------------------------------------
+	local WorldTag = shared("WorldTag")
+	local function signText(parent, name, text, role, px, props)
+		local label
+		if WorldTag and type(WorldTag.Text) == "function" then
+			label = WorldTag.Text(parent, name, text, role, px, nil, props)
+		else
+			label = Instance.new("TextLabel")
+			label.Name, label.Text, label.TextSize = name, text, px
+			for k, v in pairs(props or {}) do
+				label[k] = v
+			end
+			label.Parent = parent
+		end
+		label:SetAttribute(ATTR, text)
+		game:GetService("CollectionService"):AddTag(label, TAG)
+		return label
+	end
+	local function frame(parent, name, props)
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.BackgroundTransparency = 1
+		for k, v in pairs(props) do
+			f[k] = v
+		end
+		f.Parent = parent
+		return f
+	end
+	-- -> { Root, Nameplate = { Gui, Plate, Sub }, Board = { Gui, Info }, Card = { Gui, Plate, Info } }
+	local function buildSigns()
+		local root = Instance.new("Model")
+		root.Name = "PtaSigns"
+		local part = Instance.new("Part")
+		part.Name = "Board"
+		part.Anchored = true
+		part.Size = Vector3.new(7, 2.6, 0.4)
+		part.Position = Vector3.new(0, 300, 0)
+		part.Parent = root
+		-- the gate nameplate (LobbyBuilder homeNameplate: a 460 x 110 pixel tag, the plate as wide as its longer line)
+		local npGui = Instance.new("BillboardGui")
+		npGui.Name = "Nameplate"
+		npGui.Size = UDim2.fromOffset(460, 110)
+		npGui.Adornee = part
+		npGui.Parent = part
+		local plate = frame(npGui, "Plate", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -3), Size = UDim2.fromOffset(282, 83) })
+		local texts = frame(plate, "Texts", { Position = UDim2.fromOffset(83, 0), Size = UDim2.new(0, 183, 1, -5) })
+		frame(texts, "NameLabel", { Size = UDim2.fromOffset(183, 32), Position = UDim2.fromOffset(0, 8) })
+		local sub = signText(texts, "SubLabel", "Press E at the gate", "Body", 20, { Position = UDim2.fromOffset(0, 41), Size = UDim2.fromOffset(183, 26),
+			TextXAlignment = Enum.TextXAlignment.Left })
+		-- (LobbyBuilder's layout: the texts as wide as the line, the plate 83 + that + 16, never under 230)
+		local lineW = math.ceil(sub.TextBounds.X)
+		sub.Size = UDim2.fromOffset(lineW, 26)
+		texts.Size = UDim2.new(0, lineW, 1, -5)
+		plate.Size = UDim2.fromOffset(math.max(230, 83 + lineW + 16), 83)
+		-- the FREE HOME board (HomeBuilder buildClaimSign: a 7 x 2.6 stud SurfaceGui at 50 px a stud, a 340 x 40 line at 30 px)
+		local bGui = Instance.new("SurfaceGui")
+		bGui.Name = "ClaimGui"
+		bGui.Face = Enum.NormalId.Back
+		bGui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		bGui.PixelsPerStud = 50
+		bGui.Adornee = part
+		bGui.Parent = part
+		local panel = frame(bGui, "Panel", { Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10) })
+		local info = signText(panel, "Info", "Press E at the gate", "Body", 30, { Position = UDim2.fromOffset(0, 66), Size = UDim2.fromOffset(340, 40),
+			TextXAlignment = Enum.TextXAlignment.Center })
+		-- the Food Machine's card (HomeBuilder Kit.sign: a 360 x 120 tag, rows as wide as the plate less its padding)
+		local cGui = Instance.new("BillboardGui")
+		cGui.Name = "MachineSign"
+		cGui.Size = UDim2.fromOffset(360, 120)
+		cGui.Adornee = part
+		cGui.Parent = part
+		local cPlate = frame(cGui, "Plate", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -2), Size = UDim2.fromOffset(250, 90) })
+		local row = signText(cPlate, "Info", "Berries -> XP: press E", "Body", 20, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 40),
+			Size = UDim2.new(1, -24, 0, 24), TextXAlignment = Enum.TextXAlignment.Center })
+		-- (tagFit: the card as wide as its widest row and its padding)
+		cPlate.Size = UDim2.fromOffset(math.max(250, math.ceil(row.TextBounds.X) + 24), 90)
+		root.Parent = workspace
+		return { Root = root, Nameplate = { Gui = npGui, Plate = plate, Texts = texts, Sub = sub }, Board = { Gui = bGui, Info = info }, Card = { Gui = cGui, Plate = cPlate, Info = row } }
+	end
+	-- the sign's words fit: the text inside its label, the label inside every box above it
+	local function signFits(label)
+		local issues = {}
+		local tb = label.TextBounds
+		if tb.X > label.AbsoluteSize.X + 1 then
+			issues[#issues + 1] = fmt("text %.0f px in a %.0f px label", tb.X, label.AbsoluteSize.X)
+		end
+		local textR = label.AbsolutePosition.X + (label.AbsoluteSize.X + tb.X) / 2 -- (centred text: the worst side)
+		if label.TextXAlignment == Enum.TextXAlignment.Left then
+			textR = label.AbsolutePosition.X + tb.X
+		end
+		local cur = label.Parent
+		while cur and cur:IsA("GuiObject") do
+			local r = cur.AbsolutePosition.X + cur.AbsoluteSize.X
+			if textR > r + 1 then
+				issues[#issues + 1] = fmt("text right %.0f past %s right %.0f", textR, cur.Name, r)
+			end
+			cur = cur.Parent
+		end
+		return #issues == 0, table.concat(issues, "; ")
+	end
+	local function tapped(kind)
+		Mock.FireSignal(UIS, "LastInputTypeChanged", Enum.UserInputType[kind])
+		KC.advance(0.2)
+	end
+
+	S.pta_world_signs = guarded("pta_world_signs", function()
+		local old = { UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled }
+		local signs = buildSigns()
+		local built = {
+			plate = signs.Nameplate.Plate.Size, texts = signs.Nameplate.Texts.Size, sub = signs.Nameplate.Sub.Size, npGui = signs.Nameplate.Gui.Size,
+			cPlate = signs.Card.Plate.Size, info = signs.Board.Info.TextSize,
+		}
+		local ok, err = pcall(function()
+			-- a phone
+			device(true, false, false)
+			tapped("Touch")
+			for _, s in ipairs({ { "gate nameplate", signs.Nameplate.Sub, "Tap the button at the gate" }, { "FREE HOME board", signs.Board.Info, "Tap the button at the gate" },
+				{ "Food Machine sign", signs.Card.Info, "Berries -> XP: tap the button" } }) do
+				local label = s[2]
+				T.check(label.Text == s[3] and #keyWords(label.Text) == 0, "world signs: the " .. s[1] .. " reads '" .. s[3] .. "' on a phone", label.Text)
+				local fits, why = signFits(label)
+				T.check(fits, "world signs: the " .. s[1] .. "'s touch words fit the sign", why)
+			end
+			T.check(signs.Board.Info.TextSize >= 14 and signs.Board.Info.TextSize < built.info, "world signs: the fixed board's line steps down to fit, never under 14 px",
+				tostring(signs.Board.Info.TextSize))
+			T.check(signs.Nameplate.Sub.TextSize == 20 and signs.Card.Info.TextSize == 20, "world signs: the pixel tags keep their text size (their cards grow)",
+				signs.Nameplate.Sub.TextSize .. " / " .. signs.Card.Info.TextSize)
+			-- a line the server writes stands as written; the free line comes back in touch words
+			signs.Nameplate.Sub.Text = "Home Level 3"
+			KC.advance(0.2)
+			T.check(signs.Nameplate.Sub.Text == "Home Level 3" and signs.Nameplate.Plate.Size == built.plate,
+				"world signs: an owner's line (written by the server) stands as written, the plate as built", signs.Nameplate.Sub.Text .. " " .. tostring(signs.Nameplate.Plate.Size))
+			signs.Nameplate.Sub.Text = "Press E at the gate"
+			KC.advance(0.2)
+			T.check(signs.Nameplate.Sub.Text == "Tap the button at the gate", "world signs: a gate freed again reads touch words", signs.Nameplate.Sub.Text)
+			-- a sign streamed in while on touch
+			local late = buildSigns()
+			KC.advance(0.2)
+			T.check(late.Nameplate.Sub.Text == "Tap the button at the gate", "world signs: a sign streamed in on a phone reads touch words", late.Nameplate.Sub.Text)
+			late.Root:Destroy()
+			-- a pad on a console
+			device(false, false, true)
+			tapped("Gamepad1")
+			T.check(signs.Nameplate.Sub.Text == "Press X at the gate" and signs.Card.Info.Text == "Berries -> XP: press X", "world signs: a gamepad reads 'press X'",
+				signs.Nameplate.Sub.Text .. " / " .. signs.Card.Info.Text)
+			-- the keyboard: the signs as built
+			device(false, true, false)
+			tapped("Keyboard")
+			T.check(signs.Nameplate.Sub.Text == "Press E at the gate" and signs.Board.Info.Text == "Press E at the gate" and signs.Card.Info.Text == "Berries -> XP: press E",
+				"world signs: a keyboard reads 'press E'", signs.Nameplate.Sub.Text .. " / " .. signs.Card.Info.Text)
+			T.check(signs.Nameplate.Plate.Size == built.plate and signs.Nameplate.Texts.Size == built.texts and signs.Nameplate.Sub.Size == built.sub
+				and signs.Nameplate.Gui.Size == built.npGui and signs.Card.Plate.Size == built.cPlate and signs.Board.Info.TextSize == built.info,
+				"world signs: back on a keyboard every sign is as built (sizes, text size)")
+		end)
+		signs.Root:Destroy()
+		device(old[1], old[2], old[4])
+		UIS.MouseEnabled = old[3]
+		tapped("Keyboard")
+		T.check(ok, "world signs: the checks ran", tostring(err))
+		KC.flushErrors("pta_world_signs")
+	end)
+
+	----------------------------------------------------------------------------------------------------------------
+	-- C4 pta_device_switch: a touch laptop, tapped then typed on
+	----------------------------------------------------------------------------------------------------------------
+	S.pta_device_switch = guarded("pta_device_switch", function()
+		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled }
+		Mock.SetViewport(1280, 720)
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled = true, true, true, false
+		tapped("Keyboard")
+		KC.advance(9)
+		local signs = buildSigns()
+		local NpcController = client("Controllers/NpcController")
+		local index, st, total = claimStep()
+		local ok, err = pcall(function()
+			-- typed on: keyboard words (the tutorial card, Sparky Fox's dialog, a live toast, the signs)
+			if index then
+				sendStep(index, st, total)
+				KC.advance(12)
+			end
+			-- Sparky Fox (the run / dash / battle keys), built here as the world-sign audits do when the run has no NPCs
+			local CS = game:GetService("CollectionService")
+			if #CS:GetTagged("NC_Npc") == 0 then
+				local NS = req(ROOTS["server"] .. "/Services/NpcService")
+				local Config = shared("Config")
+				if NS and type(NS.Init) == "function" and Config then
+					local spots = {}
+					for i = 1, 6 do
+						local a = (i - 1) * math.pi / 3
+						local pos = Config.Lobby.Origin + Vector3.new(math.cos(a) * 30, 0, math.sin(a) * 30)
+						spots[i] = CFrame.new(pos, Vector3.new(Config.Lobby.Origin.X, pos.Y, Config.Lobby.Origin.Z))
+					end
+					pcall(NS.Init, { NpcSpots = spots })
+					KC.advance(1.5)
+				end
+			end
+			local sparky = nil
+			for _, m in ipairs(CS:GetTagged("NC_Npc")) do
+				if m:GetAttribute("NpcId") == "sparky_fox" or m.Name:lower():find("sparky", 1, true) then
+					sparky = m
+				end
+			end
+			if sparky then
+				local lp = game:GetService("Players").LocalPlayer
+				local at = sparky:GetPivot()
+				pcall(Mock.Teleport, lp, at.Position + at.LookVector * 6 + Vector3.new(0, 3, 0))
+				KC.advance(0.5)
+			end
+			local opened = NpcController and type(NpcController.Open) == "function" and NpcController.Open("sparky_fox")
+			KC.advance(1)
+			send({ { "Press E at the gate to claim this home!", "info", 8 } })
+			T.check(toastWith("Press E at the gate to claim this home!") ~= nil and signs.Nameplate.Sub.Text == "Press E at the gate",
+				"device switch: a touch laptop typed on reads 'Press E' (toast, sign)")
+			-- tapped: the live toast, a new toast, the tutorial card, the open NPC dialog and the signs in touch words
+			tapped("Touch")
+			KC.advance(1)
+			T.check(toastWith("Tap the button at the gate to claim this home!") ~= nil, "device switch: a tap re-words the live toast")
+			send({ { "Pick a free home: press E at its gate!", "info", 8 } })
+			T.check(toastWith("Pick a free home: tap the button at its gate!") ~= nil, "device switch: a new toast after a tap reads 'tap the button'")
+			T.check(signs.Nameplate.Sub.Text == "Tap the button at the gate" and signs.Card.Info.Text == "Berries -> XP: tap the button", "device switch: a tap re-words the world signs",
+				signs.Nameplate.Sub.Text)
+			if T.check(index ~= nil, "device switch: (setup) the claim step") then
+				KC.advance(12)
+				local _, body, hint = tutorialTexts()
+				T.check(hint and hint.Text:find("Tap the button", 1, true) ~= nil and body and #keyWords(body.Text) == 0, "device switch: a tap re-words the tutorial card",
+					(hint and hint.Text or "no Hint") .. " | " .. (body and body.Text or "no Body"))
+			end
+			if T.check(opened == true, "device switch: (setup) Sparky Fox's dialog opens") then
+				local dgui = pg():FindFirstChild("NimbusNpcDialog")
+				local line = dgui and dgui:FindFirstChild("Line", true)
+				KC.advance(6)
+				T.check(line and #keyWords(line.ContentText or line.Text) == 0, "device switch: a tap re-words the open NPC dialog", line and (line.ContentText or line.Text) or "no Line")
+				NpcController.Close()
+				KC.advance(0.5)
+			end
+			-- typed on again: keyboard words
+			tapped("Keyboard")
+			KC.advance(12)
+			T.check(signs.Nameplate.Sub.Text == "Press E at the gate", "device switch: typing turns the signs back to 'Press E'", signs.Nameplate.Sub.Text)
+			if index then
+				local _, _, hint = tutorialTexts()
+				T.check(hint and hint.Text:find("Press E", 1, true) ~= nil, "device switch: typing turns the tutorial card back to 'Press E'", hint and hint.Text or "no Hint")
+			end
+		end)
+		if index then
+			pcall(endTutorial, total)
+		end
+		signs.Root:Destroy()
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled = old[3], old[4], old[5], old[6]
+		tapped("Keyboard")
+		Mock.SetViewport(old[1], old[2])
+		KC.advance(9)
+		T.check(ok, "device switch: the checks ran", tostring(err))
+		KC.flushErrors("pta_device_switch")
+	end)
+
+	return S
+end
+
+if (ARGS and ARGS.context or "server") == "server" then
+	return serverScenarios()
+end
+return clientScenarios()
