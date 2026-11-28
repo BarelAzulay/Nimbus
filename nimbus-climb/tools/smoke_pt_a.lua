@@ -27,7 +27,8 @@
 --                        place while the tall toast is sent to wait; a ring round's four toasts (three level-ups and "Round
 --                        N won!") in one tick at 844x390, 667x375 and 640x360 with a full HUD, the card before and after
 --                        them: once the card has gone each is read 1.5 s or more
---   pta_device_words     C4: DeviceWords.Text per device (keyboard unchanged; touch "tap the button" and the touch
+--   pta_device_words     C4: DeviceWords.Text per device (keyboard unchanged; touch "tap" (held-calls TOUCHWORDS: was
+--                        "tap the button") and the touch
 --                        phrases; gamepad "press X"); on a touch-only screen the toasts, the tutorial card's body and
 --                        objective, an NPC's lines (and the highlighted key words), the update notes and the loading tips
 --                        name no key ("press E", Shift, Ctrl, a lone Q / F); a keyboard screen keeps "press E". (review
@@ -36,7 +37,9 @@
 --                        (LastInputTypeChanged Touch) turns a live toast, a new toast, the tutorial card, an open NPC
 --                        dialog and the world signs to touch words, the keyboard (Keyboard) turns them back. (review 2)
 --                        A card the player folded stays folded, its body not typed out again
---   pta_world_signs      C4: the world signs marked by the server (DeviceWords.Tag, attribute DeviceText) read touch words
+--   pta_world_signs      C4: (held-calls TOUCHWORDS: no real sign is marked now; synthetic marked signs with test-only touch
+--                        words longer than the keyboard's keep the resize logic tested) the world signs marked by the
+--                        server (DeviceWords.Tag, attribute DeviceText) read touch words
 --                        on a phone and fit: a gate nameplate's plate and a pixel tag's card grow by the longer words,
 --                        a fixed board's text steps down (never under 14 px); back on a keyboard the sign is as built; a
 --                        line the server writes (a claimed gate's owner) stands as written. (review) A sign that leaves
@@ -46,8 +49,9 @@
 --                        (review 3) The real free gate's nameplate (LobbyBuilder, cloned as a client has it) on five
 --                        phones and turned back to 360x640: its plate keeps 12 px clear of each screen side, its words fit
 --                        at 14 px or more; back on a keyboard it is as the server laid it out
---   pta_sign_marks       C4 (server world): the free gates' nameplate line, the FREE HOME board's line and the Food
---                        Machine sign's "press E" line at every level carry the mark
+--   pta_sign_marks       C4 (server world; held-calls TOUCHWORDS: was "carry the mark"): the free gates' nameplate line and
+--                        the FREE HOME board's line read "Claim it at the gate", the Food Machine sign names no key at
+--                        every level, and none of them carries the mark
 -- Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input and the mock's clamp are put back.
 
 local T = SmokeCommon.T
@@ -71,23 +75,35 @@ local function serverScenarios()
 		end
 		return (ok and type(mod) == "table") and mod or nil
 	end
-	local function marked(label, source)
-		return label ~= nil and CS:HasTag(label, TAG) and label:GetAttribute(ATTR) == source
+
+	-- (held-calls TOUCHWORDS) the signs name no key now, one text on every device: nothing on them is marked, so no client
+	-- re-words or resizes them (was: each "press E" line carried the mark)
+	local function unmarked(label)
+		return label ~= nil and not CS:HasTag(label, TAG) and label:GetAttribute(ATTR) == nil
+	end
+	local function noKey(root)
+		local out = {}
+		for _, d in ipairs(root and root:GetDescendants() or {}) do
+			if d:IsA("TextLabel") and (d.Text:find("press E", 1, true) or d.Text:find("Press E", 1, true) or not unmarked(d)) then
+				out[#out + 1] = d.Name .. " '" .. d.Text .. "'"
+			end
+		end
+		return out
 	end
 
 	S.pta_sign_marks = guarded("pta_sign_marks", function()
-		-- the lobby's free gates (SpotService: "Free home" / "Press E at the gate")
+		-- the lobby's free gates (SpotService: "Free home" / "Claim it at the gate")
 		local free, bad = 0, {}
 		for _, d in ipairs(workspace:GetDescendants()) do
-			if d.Name == "SubLabel" and d:IsA("TextLabel") and d.Text == "Press E at the gate" then
+			if d.Name == "SubLabel" and d:IsA("TextLabel") and d.Text == "Claim it at the gate" then
 				free = free + 1
-				if not marked(d, "Press E at the gate") then
+				if not unmarked(d) then
 					bad[#bad + 1] = d:GetFullName()
 				end
 			end
 		end
-		T.check(free >= 1, "sign marks: (setup) the lobby's free gates read 'Press E at the gate'", tostring(free))
-		T.check(#bad == 0, "sign marks: every free gate's nameplate line is marked (DeviceWords.Tag, DeviceText)", table.concat(bad, "; "))
+		T.check(free >= 1, "sign marks: (setup) the lobby's free gates read 'Claim it at the gate'", tostring(free))
+		T.check(#bad == 0, "sign marks: no free gate's nameplate line is marked (no DeviceWords.Tag, no DeviceText)", table.concat(bad, "; "))
 
 		local HB = requireAt("server/Services/HomeBuilder")
 		local TC = requireAt("shared/TycoonCatalog")
@@ -110,8 +126,8 @@ local function serverScenarios()
 				info = d
 			end
 		end
-		T.check(info ~= nil and info.Text == "Press E at the gate" and marked(info, "Press E at the gate"),
-			"sign marks: the FREE HOME board's line is marked", info and info.Text or "no ClaimGui Info")
+		T.check(info ~= nil and info.Text == "Claim it at the gate" and unmarked(info),
+			"sign marks: the FREE HOME board's line reads 'Claim it at the gate', unmarked", info and info.Text or "no ClaimGui Info")
 		root:Destroy()
 		-- the Food Machine's sign at every level
 		if type(HB.BuildStationModel) == "function" and TC.Get("Kitchen") then
@@ -120,14 +136,15 @@ local function serverScenarios()
 				local okM, m = pcall(HB.BuildStationModel, "Kitchen", level)
 				local sign = okM and m and m:FindFirstChild("MachineSign", true)
 				local line = sign and sign:FindFirstChild("Info", true)
-				if not (line and line.Text:find("press E", 1, true) and marked(line, line.Text)) then
-					misses[#misses + 1] = "level " .. level .. ": " .. (line and line.Text or "no Info")
+				local left = noKey(sign)
+				if not line or #left > 0 then
+					misses[#misses + 1] = "level " .. level .. ": " .. (line and table.concat(left, ", ") or "no Info")
 				end
 				if okM and typeof(m) == "Instance" then
 					m:Destroy()
 				end
 			end
-			T.check(#misses == 0, "sign marks: the Food Machine sign's 'press E' line is marked at every level", table.concat(misses, "; "))
+			T.check(#misses == 0, "sign marks: the Food Machine sign names no key and is unmarked at every level", table.concat(misses, "; "))
 		end
 		K.flushErrors("pta_sign_marks")
 	end)
@@ -1293,13 +1310,14 @@ local function clientScenarios()
 				device(true, false, false)
 				local a = DW.Text("Press E at the gate to claim this home!")
 				local b = DW.Text("Pick a free home: press E at its gate!")
-				T.check(a == "Tap the button at the gate to claim this home!" and b == "Pick a free home: tap the button at its gate!",
-					"device words: a touch screen reads 'tap the button' (case kept)", a .. " | " .. b)
+				-- (held-calls TOUCHWORDS) "press E" reads "tap" (was "tap the button")
+				T.check(a == "Tap at the gate to claim this home!" and b == "Pick a free home: tap at its gate!",
+					"device words: a touch screen reads 'tap' (case kept)", a .. " | " .. b)
 				local c = DW.Text("Duel vs Bob! F = target, E = element, Q = special, Shift = dash")
 				T.check(#keyWords(c) == 0, "device words: the duel toast names no key on a touch screen", c)
 				local _, kb = DW.Text("In a battle Shift makes your pet dash, for free. Outside a battle DASH is Q and costs stamina.")
 				T.check(kb == true, "device words: a keyboard-only tip is flagged on a touch screen")
-				T.check(CloudUI.DeviceText("press E") == "tap the button" and CloudUI.PromptWords(false) == "tap the button", "device words: CloudUI.DeviceText / PromptWords = DeviceWords")
+				T.check(CloudUI.DeviceText("press E") == "tap" and CloudUI.PromptWords(false) == "tap", "device words: CloudUI.DeviceText / PromptWords = DeviceWords")
 				device(false, false, true)
 				T.check(DW.Text("press E at it") == "press X at it", "device words: a gamepad reads 'press X'", DW.Text("press E at it"))
 				-- every NpcDialog line, TutorialSteps text and hint and update note line on a touch screen: no key named
@@ -1351,7 +1369,7 @@ local function clientScenarios()
 				texts[#texts + 1] = t.Label and t.Label.Text or ""
 			end
 			local joined = table.concat(texts, " | ")
-			T.check(joined:find("Tap the button at the gate", 1, true) ~= nil and #keyWords(joined) == 0, tag .. ": the toast reads 'Tap the button'", joined)
+			T.check(joined:find("Tap at the gate", 1, true) ~= nil and #keyWords(joined) == 0, tag .. ": the toast reads 'Tap at the gate'", joined)
 			KC.advance(8)
 			-- the tutorial card: step "claim" (body + objective "Press E at a free gate")
 			local index, st, total = claimStep()
@@ -1366,8 +1384,8 @@ local function clientScenarios()
 					end
 				end
 				T.check(gui ~= nil and #seen == 0, tag .. ": the tutorial card names no key", table.concat(seen, " || "))
-				T.check(hint and hint.Text:find("Tap the button", 1, true) ~= nil, tag .. ": the objective reads 'Tap the button'", hint and hint.Text or "no Hint")
-				T.check(body == nil or body.Text:find("tap the button", 1, true) ~= nil, tag .. ": the body reads 'tap the button'", body and body.Text or "")
+				T.check(hint and hint.Text:find("Tap at a free gate", 1, true) ~= nil, tag .. ": the objective reads 'Tap at a free gate'", hint and hint.Text or "no Hint")
+				T.check(body == nil or body.Text:find("free gate and tap to make it yours", 1, true) ~= nil, tag .. ": the body reads '...a free gate and tap to make it yours'", body and body.Text or "")
 				endTutorial(total)
 			end
 		end)
@@ -1574,6 +1592,18 @@ local function clientScenarios()
 	end
 
 	S.pta_world_signs = guarded("pta_world_signs", function()
+		-- (held-calls TOUCHWORDS) no real sign is marked any more and "press E" reads the shorter "tap": the resize logic
+		-- (DeviceWords.Mark / Watch, kept for a future sign) is tested on these synthetic marked signs and on the real
+		-- nameplate's plate (ok4) with test-only touch words longer than the keyboard's (the old "tap the button" lines),
+		-- put at the front of DeviceWords.Touch for this scenario and taken off after it
+		local DWT = shared("DeviceWords")
+		local LONG = { { "Press E at the gate", "Tap the button at the gate" }, { "Berries -> XP: press E", "Berries -> XP: tap the button" } }
+		if not T.check(DWT ~= nil and type(DWT.Touch) == "table", "world signs: (setup) DeviceWords.Touch") then
+			return
+		end
+		for i, pair in ipairs(LONG) do
+			table.insert(DWT.Touch, i, pair)
+		end
 		local old = { UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled }
 		local signs = buildSigns()
 		local built = {
@@ -1791,6 +1821,13 @@ local function clientScenarios()
 		device(old[1], old[2], old[4])
 		UIS.MouseEnabled = old[3]
 		tapped("Keyboard")
+		for _, pair in ipairs(LONG) do
+			for i = #DWT.Touch, 1, -1 do
+				if DWT.Touch[i] == pair then
+					table.remove(DWT.Touch, i)
+				end
+			end
+		end
 		T.check(ok, "world signs: the checks ran", tostring(err))
 		T.check(ok2, "world signs: the state checks ran", tostring(err2))
 		T.check(ok3, "world signs: the late layout checks ran", tostring(err3))
@@ -1852,15 +1889,16 @@ local function clientScenarios()
 			-- tapped: the live toast, a new toast, the tutorial card, the open NPC dialog and the signs in touch words
 			tapped("Touch")
 			KC.advance(1)
-			T.check(toastWith("Tap the button at the gate to claim this home!") ~= nil, "device switch: a tap re-words the live toast")
+			-- (held-calls TOUCHWORDS) "press E" reads "tap" (was "tap the button"); the signs here are synthetic marked ones
+			T.check(toastWith("Tap at the gate to claim this home!") ~= nil, "device switch: a tap re-words the live toast")
 			send({ { "Pick a free home: press E at its gate!", "info", 8 } })
-			T.check(toastWith("Pick a free home: tap the button at its gate!") ~= nil, "device switch: a new toast after a tap reads 'tap the button'")
-			T.check(signs.Nameplate.Sub.Text == "Tap the button at the gate" and signs.Card.Info.Text == "Berries -> XP: tap the button", "device switch: a tap re-words the world signs",
+			T.check(toastWith("Pick a free home: tap at its gate!") ~= nil, "device switch: a new toast after a tap reads 'tap'")
+			T.check(signs.Nameplate.Sub.Text == "Tap at the gate" and signs.Card.Info.Text == "Berries -> XP: tap", "device switch: a tap re-words the (marked) world signs",
 				signs.Nameplate.Sub.Text)
 			if T.check(index ~= nil, "device switch: (setup) the claim step") then
 				KC.advance(12)
 				local _, body, hint = tutorialTexts()
-				T.check(hint and hint.Text:find("Tap the button", 1, true) ~= nil and body and #keyWords(body.Text) == 0, "device switch: a tap re-words the tutorial card",
+				T.check(hint and hint.Text:find("Tap at a free gate", 1, true) ~= nil and body and #keyWords(body.Text) == 0, "device switch: a tap re-words the tutorial card",
 					(hint and hint.Text or "no Hint") .. " | " .. (body and body.Text or "no Body"))
 			end
 			if T.check(opened == true, "device switch: (setup) Sparky Fox's dialog opens") then
@@ -1892,7 +1930,7 @@ local function clientScenarios()
 					KC.advance(0.3)
 					local _, _, hint2 = tutorialTexts()
 					T.check(not shown(main), "device switch: a card the player folded stays folded when the device changes")
-					T.check(hint2 and hint2.Text:find("Tap the button", 1, true) ~= nil and body and #keyWords(body.Text) == 0,
+					T.check(hint2 and hint2.Text:find("Tap at a free gate", 1, true) ~= nil and body and #keyWords(body.Text) == 0,
 						"device switch: ...its words re-worded all the same", (hint2 and hint2.Text or "no Hint") .. " | " .. (body and body.Text or "no Body"))
 					T.check(body and body.MaxVisibleGraphemes == -1, "device switch: ...and its body is not typed out again",
 						tostring(body and body.MaxVisibleGraphemes))
@@ -1908,8 +1946,9 @@ local function clientScenarios()
 		-- (C4 review 3) a toast that waited is worded again for the device in use when it comes back: on a touch laptop at
 		-- 844x390 (a player's full HUD) the ring's start toast, sent after a tap, waits behind the between-round card; a key is
 		-- pressed; the card goes. 2398361b queued the shown words, so it came back as "... Tap the battle buttons" on a keyboard
+		-- (held-calls TOUCHWORDS: a phone's start toast now drops the key list)
 		local RING_KEYS = "Champion Ring, round 9: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash"
-		local RING_TAP = "Champion Ring, round 9: Obsidian Phoenix! Tap the battle buttons"
+		local RING_TAP = "Champion Ring, round 9: Obsidian Phoenix!"
 		local Cfg = shared("Config")
 		local CASH, GEMS = (Cfg and Cfg.Attr.Cash) or "Cash", (Cfg and Cfg.Attr.Gems) or "Gems"
 		local LPs = game:GetService("Players").LocalPlayer

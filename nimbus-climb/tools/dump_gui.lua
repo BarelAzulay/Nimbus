@@ -1687,7 +1687,7 @@ end)
 
 -- (playtest 2026-11-28, pt-a) toasts:long: four of the playtest's long toasts with Roblox's clamped wrapped lines
 -- (Mock.ClampWrappedLines, finding C1); toasts:<scenario>[:<a>[:<b>[:<c>]]]: that scenario first, then the four toasts
--- over it (C7: toasts:dungeon:run, toasts:battle:ring:next8, toasts:garden, toasts:feed); toasts:fight[:<round>] and
+-- over it (C7: toasts:dungeon:run, toasts:battle:ring:next8, toasts:garden, toasts:feed); toasts:fight[:<round>[:start]] and
 -- toasts:burst[:<seconds>[:card]] (review 2 and 3) below
 scenario("toasts", function(over, a, b, c)
 	if over == "long" then
@@ -1704,6 +1704,13 @@ scenario("toasts", function(over, a, b, c)
 		-- server sends it and a level-up toast, three lines each on a phone, with Roblox's clamped wrapped lines
 		SCENARIOS.battle("ring", "fight" .. tostring(tonumber(a) or 1))
 		Mock.ClampWrappedLines = true
+		if b == "start" then
+			-- (held-calls TOUCHWORDS) toasts:fight:<round>:start: the round's start toast alone, 8 s, so it can be read in a
+			-- still (a phone reads it without the key list: "Champion Ring, round 1: Obsidian Phoenix!")
+			toClient("Notify", "Champion Ring, round 1: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash", "info", 8)
+			advance(0.9)
+			return
+		end
 		toClient("Notify", "Champion Ring, round 1: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash", "info", 4)
 		advance(0.15)
 		toClient("Notify", "Stormfang reached Lv 5! Power 101, Health 573, Speed 273", "good", 8)
@@ -5854,13 +5861,13 @@ function WU.faceCell(screen, face, x, y, s, name)
 	return cell
 end
 
--- (playtest 2026-11-28 C4, pt-a) the three world signs the server marks with DeviceWords.Mark, as this device reads them
--- (DeviceWords.Watch, started by PromptController): a free gate's nameplate (LobbyBuilder's, marked as SpotService.Init
--- marks it), the FREE HOME board (HomeBuilder.PreparePlot) and the Food Machine's sign (HomeBuilder's Kitchen level 1)
+-- (playtest 2026-11-28 C4, pt-a) the three world signs that named a key, as this device reads them: a free gate's
+-- nameplate (LobbyBuilder's, with SpotService's free lines), the FREE HOME board (HomeBuilder.PreparePlot) and the Food
+-- Machine's sign (HomeBuilder's Kitchen level 1). (held-calls TOUCHWORDS) they name no key and no tap any more ("Claim
+-- it at the gate", "Berries -> XP"): one text on every device, nothing marked, nothing resized
 function WU.deviceSigns(screen)
 	NK.hideGame()
 	local lobby = WU.serverWorld()
-	local DW = req("shared/DeviceWords", true)
 	local place = WU.flow(24, 96)
 	local context = Mock.Context
 	Mock.Context = "server"
@@ -5868,7 +5875,7 @@ function WU.deviceSigns(screen)
 	local board, machine = nil, nil
 	local okBuild, why = pcall(function()
 		if spot and spot.SubLabel then
-			spot.NameLabel.Text, spot.SubLabel.Text = "Free home", "Press E at the gate"
+			spot.NameLabel.Text, spot.SubLabel.Text = "Free home", "Claim it at the gate"
 		end
 		local HB, TC = req("server/Services/HomeBuilder", true), req("shared/TycoonCatalog", true)
 		if HB and TC then
@@ -5892,18 +5899,13 @@ function WU.deviceSigns(screen)
 		note("worldui:devicesigns " .. tostring(why))
 	end
 	-- (C4 review 3) the nameplate as a client has it: a copy of the one the server laid out (LobbyBuilder's layout
-	-- listener stays on the server, so DeviceWords fits it here, not a server layout run in this world), marked as
-	-- SpotService marks it
+	-- listener stays on the server)
 	local nameplate = nil
 	if spot and spot.Nameplate then
 		local anchor = make("Part", { Name = "PtaNameplateAnchor", Anchored = true, Position = Vector3.new(-4000, 300, -4600) }, workspace)
 		nameplate = spot.Nameplate:Clone()
 		nameplate.Adornee = anchor
 		nameplate.Parent = anchor
-		local sub = nameplate:FindFirstChild("SubLabel", true)
-		if sub and DW and DW.Mark then
-			DW.Mark(sub, "Press E at the gate")
-		end
 	end
 	advance(0.3)
 	if nameplate then
@@ -5911,8 +5913,9 @@ function WU.deviceSigns(screen)
 		local cap = fmt("free gate nameplate (%dx%d px)", w, h)
 		local x, y = place(w, h, cap)
 		WU.caption(screen, cap, x, y - 26)
-		-- (centred on the screen, as a gate straight ahead shows it: its plate's edges against the screen's sides)
-		WU.cell(screen, nameplate, math.floor((Mock.Viewport.X - w) / 2), y)
+		-- (centred on a screen narrower than the canvas, as a gate straight ahead shows it: its plate's edges against the
+		-- screen's sides; (held-calls) on a wider screen in its own place, the next sign's cell beside it)
+		WU.cell(screen, nameplate, (Mock.Viewport.X < w + 48) and math.floor((Mock.Viewport.X - w) / 2) or x, y)
 	end
 	if machine then
 		local w, h = canvasOf(machine)
@@ -5926,7 +5929,8 @@ function WU.deviceSigns(screen)
 		local cap = fmt("FREE HOME board (%dx%d canvas)", W, H)
 		local x, y = place(W, H, cap)
 		WU.caption(screen, cap, x, y - 26)
-		WU.faceCell(screen, board, x, y, 1, "ClaimGui")
+		-- (held-calls) centred on a screen narrower than the canvas, as the nameplate: its canvas whole on the sheet
+		WU.faceCell(screen, board, (Mock.Viewport.X < W + 48) and math.floor((Mock.Viewport.X - W) / 2) or x, y, 1, "ClaimGui")
 	end
 end
 
@@ -5991,7 +5995,7 @@ function WU.lobbySigns(screen, boards)
 			disc.Silhouette.Visible = mode == "Owned"
 		end
 	end
-	local looks = { { "Free home", "Press E at the gate", "Free" }, { "Mia", "Home Level 3", "Owned" }, { "Alexandrovich_X", "Home Level 12 \226\128\162 2 stars", "Owned" } }
+	local looks = { { "Free home", "Claim it at the gate", "Free" }, { "Mia", "Home Level 3", "Owned" }, { "Alexandrovich_X", "Home Level 12 \226\128\162 2 stars", "Owned" } }
 	for i, look in ipairs(looks) do
 		local spot = spots[i]
 		if spot and spot.Nameplate then

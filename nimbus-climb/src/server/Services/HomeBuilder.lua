@@ -67,7 +67,7 @@
 --                                sight; the point 3 studs over the lawn); a closed bed = soil + Stem + Sprout + `ClosedSign` ("Prestige to open"). The
 --                                lawn top is y 0.2; the interior stays clear for the roaming pets (HomeRoam)
 --                              * FoodMachine (Kitchen): the glass `Hopper` part (PetCareService's FeedPrompt), the
---                                BillboardGui `MachineSign` (Title "Food Machine", Info "Berries -> XP: press E", the
+--                                BillboardGui `MachineSign` (Title "Food Machine", Info "Berries -> XP", the
 --                                TextLabel `BasketLine` HomeFx rewrites); points ChuteMouth / Tray / HopperTop / BasketTop
 --                              * Training (Gym): mats with Attachments Spot<i> (attribute Slot) on the `Deck`
 --                              * Fusion Machine: `Swirl` (a Model HomeFx spins) and `FusionPrompt` ("Fuse", owner
@@ -98,7 +98,6 @@ local Config = require(Shared.Config)
 local Theme = require(Shared.Theme)
 local PixelIcon = require(Shared.PixelIcon) -- (kit-b U7b) the pad signs' icons, the closed bed's star
 local WorldTag = require(Shared.WorldTag) -- (kit-b world signs) the kit's stone card every home sign is drawn as
-local DeviceWords = require(Shared.DeviceWords) -- (playtest 2026-11-28 C4) the signs that name a key, per device
 local Sign = Theme.Sign
 
 local HomeBuilder = {}
@@ -1291,7 +1290,7 @@ end
 -- Food Machine (Kitchen, contract 3.4 / 3.6; the slot swapped with the Training Place): front -Z. A wooden cabinet
 -- with iron bands on a slate plinth, a glass `Hopper` full of berries on a copper funnel (PetCareService puts the
 -- FeedPrompt on it), a dispenser mouth with a chute over a tray, a big red FEED button, the Berry Basket beside it
--- (HomeFx's berry flights land in it) and the machine's sign: "Food Machine" / "Berries -> XP: press E" + the basket
+-- (HomeFx's berry flights land in it) and the machine's sign: "Food Machine" / "Berries -> XP" + the basket
 -- line (TextLabel `BasketLine`, HomeFx rewrites it from the player attribute Berries and the plot's BerryCap).
 -- Lamps (2+), a berry press barrel (3+), a shelf of bowls (4+), brass trims and a bell (5). Points ChuteMouth,
 -- Tray, HopperTop, BasketTop. <= 55 parts.
@@ -1377,14 +1376,11 @@ function Art.FoodMachine(def, level)
 	end
 	-- the machine's sign (World text rule); HomeFx rewrites BasketLine for the owner
 	Kit.sign(body, "MachineSign", (gy0 + gh + 1.6) - (0.5 + (top - 0.5) / 2), "Food Machine", {
-		{ Name = "Info", Text = "Berries -> XP: press E" },
+		{ Name = "Info", Text = "Berries -> XP" }, -- (held-calls TOUCHWORDS) no key named: the prompt card shows E or TAP
 		-- the owner's line ("1,240 / 3,000 berries", HomeFx) in the ink, the card wide enough for a big basket (review: a
 		-- BasketCap past 99,999 writes a longer line; HomeFx's R.basketFit then widens the card to fit it)
 		{ Name = "BasketLine", Text = "Berry Basket", Color = Sign.Text, Reserve = "00,000 / 00,000 berries" },
 	}, 60, Sign.Grass)
-	-- (playtest 2026-11-28 C4) "press E" in each client's device words (DeviceWords.Watch; the clones keep the mark)
-	local machineSign = body:FindFirstChild("MachineSign")
-	DeviceWords.Mark(machineSign and machineSign:FindFirstChild("Info", true))
 	tpl.Points.ChuteMouth = Vector3.new(-0.6, 2.0, z0 - 0.5)
 	tpl.Points.Tray = Vector3.new(-0.6, 1.0, z0 - 1.0)
 	tpl.Points.HopperTop = Vector3.new(0, gy0 + gh, zc)
@@ -2336,8 +2332,9 @@ local function buildClaimSign(rec)
 	local gui = surfaceGui(board, Enum.NormalId.Back, "ClaimGui")
 	local panel = boardPanel(gui, 5, 6, Sign.GrassLip)
 	boardText(panel, "FREE HOME", "Title", 52, Sign.Text, "Title", 0, 6, 340, 58)
-	-- (playtest 2026-11-28 C4) each client reads the line in its device's words (DeviceWords.Watch)
-	DeviceWords.Mark(boardText(panel, "Press E at the gate", "Body", 30, Sign.TextMuted, "Info", 0, 66, 340, 40))
+	-- (held-calls TOUCHWORDS) one line for every device, naming no key (was "Press E at the gate", re-worded per device by
+	-- DeviceWords): the gate's prompt card shows E or TAP
+	boardText(panel, "Claim it at the gate", "Body", 30, Sign.TextMuted, "Info", 0, 66, 340, 40)
 	rec.ClaimSign = m
 	return m
 end

@@ -1656,7 +1656,7 @@ if CONTEXT == "client" then
 		local machine = home and home:FindFirstChild("MachineSign", true)
 		T.check(farm and textOf(farm, "Title") == "BERRY FARM LV 13" and textOf(farm, "Info") == "Grows berries for your pets", "p5 flow ui: the Berry Farm sign 'Berry Farm Lv 13 / Grows berries for your pets'", farm and tostring(textOf(farm, "Title")) or "none")
 		T.check(bowl and textOf(bowl, "Title") == "FOOD BOWL" and textOf(bowl, "Info") == "Pets eat here, then poop Cloud Cash!", "p5 flow ui: the Food Bowl sign", bowl and tostring(textOf(bowl, "Info")) or "none")
-		T.check(machine and textOf(machine, "Title") == "FOOD MACHINE" and textOf(machine, "Info") == "Berries -> XP: press E", "p5 flow ui: the Food Machine sign", machine and tostring(textOf(machine, "Info")) or "none")
+		T.check(machine and textOf(machine, "Title") == "FOOD MACHINE" and textOf(machine, "Info") == "Berries -> XP", "p5 flow ui: the Food Machine sign (held-calls TOUCHWORDS: no key named)", machine and tostring(textOf(machine, "Info")) or "none")
 		LocalPlayer:SetAttribute("Berries", 1240)
 		mine.Folder:SetAttribute("BerryCap", 3000)
 		KC.advance(0.2)

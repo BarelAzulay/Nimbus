@@ -405,7 +405,7 @@ local function serverScenarios()
 		farmSign:report()
 
 		-- the Food Machine: the glass Hopper part PetCareService's FeedPrompt sits on, the sign with the basket line
-		local hopper = T.tally("station art: the Food Machine (Kitchen) has one glass Hopper part on top and the MachineSign ('Food Machine' / 'Berries -> XP: press E' / BasketLine) at every level")
+		local hopper = T.tally("station art: the Food Machine (Kitchen) has one glass Hopper part on top and the MachineSign ('Food Machine' / 'Berries -> XP' / BasketLine) at every level")
 		for level = 1, TC.Get("Kitchen").MaxLevel do
 			local m = modelAt("Kitchen", level)
 			local list = {}
@@ -419,7 +419,7 @@ local function serverScenarios()
 			local gui = find(m, "MachineSign", "BillboardGui")
 			local text = gui and plainText(gui) or ""
 			hopper:case(TC.Get("Kitchen").Kind == "FoodMachine" and #list == 1 and h.Material == Enum.Material.Glass and h.Transparency > 0.2 and h.Transparency < 0.9 and h.Position.Y > height * 0.5
-				and gui ~= nil and text:find("FOOD MACHINE", 1, true) and text:find("Berries -> XP: press E", 1, true) and find(gui, "BasketLine", "TextLabel") ~= nil,
+				and gui ~= nil and text:find("FOOD MACHINE", 1, true) and text:find("Berries -> XP", 1, true) and not text:find("press E", 1, true) and find(gui, "BasketLine", "TextLabel") ~= nil,
 				"level " .. level .. ": " .. #list .. " Hopper parts, sign '" .. text .. "'")
 		end
 		hopper:report()
@@ -430,7 +430,7 @@ local function serverScenarios()
 			local Sign = Theme.Sign
 			for _, spec in ipairs({
 				{ "Press1", 13, "FarmSign", { "BERRY FARM LV 13", "Grows berries for your pets" } },
-				{ "Kitchen", 1, "MachineSign", { "FOOD MACHINE", "Berries -> XP: press E", "Berry Basket" } },
+				{ "Kitchen", 1, "MachineSign", { "FOOD MACHINE", "Berries -> XP", "Berry Basket" } }, -- (held-calls TOUCHWORDS: no key named)
 			}) do
 				local gui = find(modelAt(spec[1], spec[2]), spec[3], "BillboardGui")
 				local ok, why = kitSign(gui, spec[4])
@@ -902,11 +902,11 @@ local function serverScenarios()
 		end
 		T.check(signParts <= 3, "home plot: a free plot adds at most 3 parts (the lobby's part budget)", signParts .. " parts")
 		local sign = find(spotFolder, "ClaimGui", "SurfaceGui")
-		T.check(sign ~= nil and sign.PixelsPerStud >= 40 and sign.PixelsPerStud <= 60 and plainText(sign):find("FREE HOME", 1, true) and plainText(sign):find("Press E", 1, true),
-			"home plot: a FREE HOME signpost tells free plots apart (\"Press E at the gate\", 40-60 px per stud)")
+		T.check(sign ~= nil and sign.PixelsPerStud >= 40 and sign.PixelsPerStud <= 60 and plainText(sign):find("FREE HOME", 1, true) and plainText(sign):find("Claim it at the gate", 1, true),
+			"home plot: a FREE HOME signpost tells free plots apart (\"Claim it at the gate\", 40-60 px per stud; held-calls TOUCHWORDS)")
 		-- (kit-b world signs, lane B) the signpost's face is a stone card as THE GATES board: inset by its edge, a green lip
 		do
-			local ok, why = kitSign(sign, { "FREE HOME", "Press E at the gate" })
+			local ok, why = kitSign(sign, { "FREE HOME", "Claim it at the gate" })
 			local panel = sign and sign:FindFirstChild("Panel")
 			local lip = panel and panel:FindFirstChild("Lip")
 			local Sign = requireAt("shared/Theme").Sign
