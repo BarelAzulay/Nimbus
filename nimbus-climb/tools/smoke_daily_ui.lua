@@ -474,8 +474,9 @@ local function clientScenarios()
 		T.check(H.body():find("VIP x2", 1, true) == nil, "daily window: no VIP chip without the pass")
 		H.tapTab("Play time")
 		T.check(H.activeTab() == "Play" and H.header():find("47 min played today", 1, true) ~= nil and H.header():find("Resets in", 1, true) ~= nil
-			-- (gui-redo Task 10: the 60 min box shows its own clock, counting from the payload's ServerNow: at most "13:00")
-			and H.rowCount() == 7 and (H.find(H.row(4), "Clock") and H.find(H.row(4), "Clock").Text or ""):find("^1[23]:%d%d$") ~= nil
+			-- (gui-redo Task 10: the 60 min box shows its own clock, counting from the payload's ServerNow: at most "13:00";
+			-- held-calls C55: in the tier names' words, whole minutes rounded up: "13m" or "12m")
+			and H.rowCount() == 7 and (H.find(H.row(4), "Clock") and H.find(H.row(4), "Clock").Text or ""):find("^1[23]m$") ~= nil
 			and H.rowText(1):find("10 min", 1, true) ~= nil and H.rowText(1):find("+$200", 1, true) ~= nil,
 			"daily window: the Play tab boxes", fmt("tab %s, header '%s', %d rows, row1 '%s', row4 '%s'", tostring(H.activeTab()), H.header(), H.rowCount(), H.rowText(1), H.rowText(4)))
 		T.check(H.find(H.row(1), "Check") ~= nil and H.shown(H.find(H.row(1), "Check")) and H.rowButton(4) == nil, "daily window: a claimed tier has its check, a far one no CLAIM")

@@ -31,14 +31,16 @@
 --                          the double tile of row 2), RedoGeom.check passes for the ready, locked and wait views and the
 --                          Play tab
 -- Task 10 (spec 5.4, the Play time page, card B: gift boxes with their own countdowns and CLAIM ALL):
---   client_play_ui_b       the pure DailyController.TierCountdown(i, st, now) ("13:00" mm:ss under an hour, "2h 13m" from
---                          an hour, counting from ServerNow only while Active, never below "0:01" without a payload, ""
+--   client_play_ui_b       the pure DailyController.TierCountdown(i, st, now) (held-calls C55: the tier names' words, whole
+--                          minutes rounded up: "13m" under an hour, "2h 13m" from an hour, 59:01-59:59 "1h 0m", "45s"
+--                          under a minute; was "13:00" mm:ss), counting from ServerNow only while Active, never below "1s"
+--                          without a payload, ""
 --                          for a ready / claimed / missing tier or a Loading payload); the page (1920x1080, then 844x390
 --                          touch): PlayHeader "47 min played today . Resets in 5h" (phone "47 min today . ..."), seven
 --                          gift boxes (Time, Gift, Reward and one of Claim / Clock / Check), Tier3's CLAIM (its box
---                          pulsing, its gift bobbing), Tier4's clock "13:00" counting down on the window's tick, frozen
+--                          pulsing, its gift bobbing), Tier4's clock "13m" counting down on the window's tick, frozen
 --                          while paused (the gold paused header; on touch "Paused: close this and move around!"), held
---                          at "0:01", CLAIM ALL (n) sending one DailyRequest("ClaimPlayAll") (none within 1 s), a box's
+--                          at "1s", CLAIM ALL (n) sending one DailyRequest("ClaimPlayAll") (none within 1 s), a box's
 --                          CLAIM sending ClaimPlay(i), CLAIM ALL greyed out at 0 in the same place and size; review fix: a
 --                          full Berry Basket (Amount 0) reads "Basket is full", keeps its CLAIM and is left out of CLAIM ALL
 --   client_play_layouts    844x390 (touch), 1280x720, 1366x768, 1920x1080 (+ 667x375 touch): RedoGeom.check of the
@@ -723,23 +725,29 @@ local function clientScenarios()
 			local ok, v = pcall(DC.TierCountdown, i, s or st, at or now)
 			return ok and v or ("error: " .. tostring(v))
 		end
-		T.eq(cd(4), "13:00", "play ui b: the 60 min gift at 47 min played -> '13:00'")
-		T.eq(cd(4, now + 60), "12:00", "play ui b: ...'12:00' a minute later while Active")
-		T.eq(cd(4, now + 61.5), "11:59", "play ui b: ...the seconds tick (mm:ss)")
-		T.eq(cd(5), "43:00", "play ui b: the 90 min gift -> '43:00'")
+		-- (held-calls C55) the tier names' words, whole minutes rounded up (was "13:00" / "12:00" / "11:59" / "43:00")
+		T.eq(cd(4), "13m", "play ui b: the 60 min gift at 47 min played -> '13m'")
+		T.eq(cd(4, now + 60), "12m", "play ui b: ...'12m' a minute later while Active")
+		T.eq(cd(4, now + 61.5), "12m", "play ui b: ...a part minute rounds up (11:58.5 left -> '12m')")
+		T.eq(cd(4, now + 120.5), "11m", "play ui b: ...10:59.5 left reads '11m'")
+		T.eq(cd(5), "43m", "play ui b: the 90 min gift -> '43m'")
 		T.eq(cd(6), "1h 13m", "play ui b: the 120 min gift -> '1h 13m'")
 		T.eq(cd(7), "2h 13m", "play ui b: the 180 min gift (2 h away) -> '2h 13m'")
 		local paused = H.play(now, false)
-		T.eq(cd(4, now + 600, paused), "13:00", "play ui b: frozen while the clock is paused")
+		T.eq(cd(4, now + 600, paused), "13m", "play ui b: frozen while the clock is paused")
 		local edge = H.play(now)
 		edge.Play.Seconds = 0
 		T.eq(cd(4, now, edge), "1h 0m", "play ui b: exactly an hour -> '1h 0m'")
 		edge.Play.Seconds = 1
-		T.eq(cd(4, now, edge), "59:59", "play ui b: under an hour -> mm:ss")
+		T.eq(cd(4, now, edge), "1h 0m", "play ui b: 59:59 left rounds up to the hour form '1h 0m' (held-calls C55, design review 19: was '59:59')")
+		edge.Play.Seconds = 59
+		T.eq(cd(4, now, edge), "1h 0m", "play ui b: 59:01 left reads '1h 0m' too")
+		edge.Play.Seconds = 60
+		T.eq(cd(4, now, edge), "59m", "play ui b: 59:00 left reads '59m'")
 		local near = H.play(now)
 		near.Play.Seconds = 60 * 60 - 5
-		T.eq(cd(4, now, near), "0:05", "play ui b: five seconds left -> '0:05'")
-		T.eq(cd(4, now + 30, near), "0:01", "play ui b: never below '0:01' until a payload marks it Ready")
+		T.eq(cd(4, now, near), "5s", "play ui b: five seconds left -> '5s'")
+		T.eq(cd(4, now + 30, near), "1s", "play ui b: never below '1s' until a payload marks it Ready")
 		T.eq(cd(3), "", "play ui b: a Ready tier has no countdown")
 		T.eq(cd(1), "", "play ui b: a claimed tier has no countdown")
 		T.eq(cd(9), "", "play ui b: no such tier")
@@ -780,9 +788,9 @@ local function clientScenarios()
 					T.check(H.slot(3) == "Claim" and claim3.Text == "Claim" and H.tier(3):GetAttribute("State") == "Ready", label .. ": the ready box: Claim (kit-b U9-4: sentence case)", H.slot(3))
 					T.check(H.tier(3):GetAttribute("Pulsing") == true and H.part(3, "Gift"):GetAttribute("Bobbing") == true
 						and H.tier(4):GetAttribute("Pulsing") ~= true and H.part(4, "Gift"):GetAttribute("Bobbing") ~= true, label .. ": ...its box pulses and its gift bobs (only that one)")
-					T.check(H.slot(4) == "Clock" and H.text(H.part(4, "Clock")) == "13:00" and H.tier(4):GetAttribute("State") == "Locked", label .. ": the next box: its clock '13:00'",
+					T.check(H.slot(4) == "Clock" and H.text(H.part(4, "Clock")) == "13m" and H.tier(4):GetAttribute("State") == "Locked", label .. ": the next box: its clock '13m'",
 						H.slot(4) .. " '" .. H.text(H.part(4, "Clock")) .. "'")
-					T.eq(H.text(H.part(5, "Clock")), "43:00", label .. ": the 90 min box '43:00'")
+					T.eq(H.text(H.part(5, "Clock")), "43m", label .. ": the 90 min box '43m'")
 					T.eq(H.text(H.part(7, "Clock")), "2h 13m", label .. ": the 180 min box '2h 13m'")
 					-- CLAIM ALL
 					local all = H.claimAll()
@@ -790,11 +798,13 @@ local function clientScenarios()
 					T.check(H.shown(all) and all.Text == "Claim all (1)" and not H.disabled(all), label .. ": Claim all (1) (kit-b U9-4: sentence case)", all and all.Text or "missing")
 					T.check(all ~= nil and H.near(all.AbsoluteSize.X, size[1]) and H.near(all.AbsoluteSize.Y, size[2]), label .. fmt(": CLAIM ALL is %dx%d", size[1], size[2]), RedoGeom.desc(all))
 					-- the countdown on the window's tick
-					KC.advance(60)
+					-- (held-calls C55: whole minutes rounded up, so a second past the minute: 11:59 left reads "12m", and 12:00
+					-- left too when the tick's phase lags it)
+					KC.advance(61)
 					local c4 = H.text(H.part(4, "Clock"))
-					T.check(c4 == "12:00" or c4 == "12:01", label .. ": a minute later the clock reads 12:00 (the window's 1 s tick)", c4)
+					T.check(c4 == "12m", label .. ": a minute later the clock reads 12m (the window's 1 s tick)", c4)
 					DCx.Open({ Tab = "Play" }) -- (a render now, off the tick's phase)
-					T.eq(H.text(H.part(4, "Clock")), "12:00", label .. ": ...exactly 12:00 on a render now")
+					T.eq(H.text(H.part(4, "Clock")), "12m", label .. ": ...12m on a render now")
 					T.check(H.text(header):find("^48 min ") ~= nil, label .. ": ...and the header counts the live minutes", H.text(header))
 					-- paused: frozen, the gold paused header
 					H.fire(H.play(H.now(), false))
@@ -802,13 +812,13 @@ local function clientScenarios()
 					T.eq(H.text(header), sz[3] and "Paused: close this and move around!" or "Paused: move around to keep counting!", label .. ": the paused header")
 					T.check(header ~= nil and header.TextColor3 == Theme.Sign.RedLip, label .. ": ...in the kit's red ink (kit-b U9-4: was gold on the dark panel)")
 					KC.advance(30)
-					T.eq(H.text(H.part(4, "Clock")), "13:00", label .. ": the clock holds while paused")
-					-- one second left, no payload: it holds at 0:01
+					T.eq(H.text(H.part(4, "Clock")), "13m", label .. ": the clock holds while paused")
+					-- one second left, no payload: it holds at 1s
 					local nearP = H.play(H.now())
 					nearP.Play.Seconds = 60 * 60 - 1
 					H.fire(nearP)
 					KC.advance(5)
-					T.check(H.text(H.part(4, "Clock")) == "0:01" and H.slot(4) == "Clock", label .. ": it holds at '0:01' until a payload says Ready", H.slot(4) .. " '" .. H.text(H.part(4, "Clock")) .. "'")
+					T.check(H.text(H.part(4, "Clock")) == "1s" and H.slot(4) == "Clock", label .. ": it holds at '1s' until a payload says Ready", H.slot(4) .. " '" .. H.text(H.part(4, "Clock")) .. "'")
 					-- the payload that marks it Ready: CLAIM, and its border bright at once (not only on the next pulse); (U9-4
 					-- look review) a locked box keeps a solid wood edge (no fade), the ready one turns the ink edge at once
 					local stroke4 = H.tier(4):FindFirstChild("SignEdge") -- (kit-b U9-4: the kit B block's edge)

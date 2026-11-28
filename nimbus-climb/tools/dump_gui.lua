@@ -4306,6 +4306,9 @@ local function dailyPayload(view)
 end
 scenario("daily", function(view)
 	view = tostring(view or ""):lower()
+	-- (held-calls C55) the window places each clock mark from TextService's width of its countdown: the renderer's font
+	-- metrics, as Roblox measures (the mock's flat 0.5 em put the mark on "43m" and off "1h 13m" by 6 px)
+	homeRealMeasure(req("shared/Theme"))
 	toClient("DailyState", dailyPayload(view))
 	advance(0.5)
 	local DC = req("client/Controllers/DailyController")

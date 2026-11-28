@@ -23,6 +23,12 @@
 --   hc_c56_footer_words     C56 (client world): the lobby board's footer "New scores in 3:12 \194\183 next page in 0:15, or tap a
 --                           tab" (and "Next page in 0:15, or tap a tab" with no refresh clock), on one line, 20 px or more clear
 --                           of each side of the 800 px canvas
+--   hc_c55_time_format      C55 (client world): DailyController.ClockText / TierCountdown read like the tier names ("13m",
+--                           "43m", "1h 13m", "45s"; whole minutes rounded up: 59:01 reads "1h 0m", as the hour form); at
+--                           1280x720 and 390x844 every Play time box with a countdown shows its clock mark (a whole PixelIcon
+--                           size, 9 px or more: design review 19; one size for the whole row) beside its text, both inside
+--                           the box; a claimed Tokens day and a claimed Gems day show a token / gem mark (the Play page's
+--                           currency marks) before the number, a claimed Cash day and an open day none (builder finding 27)
 -- Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input and the windows are put back.
 
 local T = SmokeCommon.T
@@ -689,6 +695,185 @@ local function clientScenarios()
 		KC.advance(0.3)
 		T.check(ok, "footer words: the checks ran", tostring(err))
 		KC.flushErrors("hc_c56_footer_words")
+	end)
+
+	----------------------------------------------------------------------------------------------------------------
+	-- C55: the Daily and Play time tiles
+	----------------------------------------------------------------------------------------------------------------
+	S.hc_c55_time_format = guarded("hc_c55_time_format", function()
+		local DC = (KC.M and KC.M.DailyController) or client("Controllers/DailyController")
+		if not T.check(DC and type(DC.TierCountdown) == "function" and type(DC.Open) == "function", "time format: (setup) DailyController") then
+			return
+		end
+		-- the pure format
+		T.check(type(DC.ClockText) == "function", "time format: DailyController.ClockText(seconds) exists (the countdown's one format)")
+		if type(DC.ClockText) == "function" then
+			local want = { { 780, "13m" }, { 2580, "43m" }, { 4380, "1h 13m" }, { 7980, "2h 13m" }, { 45, "45s" }, { 1, "1s" }, { 59, "59s" }, { 60, "1m" },
+				{ 61, "2m" }, { 3540, "59m" }, { 3541, "1h 0m" }, { 3599, "1h 0m" }, { 3600, "1h 0m" }, { 3601, "1h 1m" } }
+			local bad = {}
+			for _, w in ipairs(want) do
+				local okC, got = pcall(DC.ClockText, w[1])
+				if not okC or got ~= w[2] then
+					bad[#bad + 1] = fmt("%d s -> '%s' (want '%s')", w[1], tostring(got), w[2])
+				end
+			end
+			T.check(#bad == 0, "time format: ClockText reads like the tier names ('13m', '1h 13m', '45s'; whole minutes rounded up, 59:01 -> '1h 0m')",
+				table.concat(bad, "; "))
+		end
+		-- TierCountdown on a payload: 47 min played (the 60 / 90 / 120 / 180 min gifts), then 59:15 played
+		local now = 1000000
+		local function payload(seconds, days, at)
+			local now = at or now
+			local tiers = {
+				{ Min = 10, Kind = "Cash", Amount = 200, Claimed = true, Ready = false },
+				{ Min = 20, Kind = "Tokens", Amount = 40, Claimed = true, Ready = false },
+				{ Min = 30, Kind = "Cash", Amount = 600, Claimed = false, Ready = true },
+				{ Min = 60, Kind = "Gems", Amount = 10, Claimed = false, Ready = false },
+				{ Min = 90, Kind = "Tokens", Amount = 150, Claimed = false, Ready = false },
+				{ Min = 120, Kind = "Berries", Claimed = false, Ready = false },
+				{ Min = 180, Kind = "Gems", Amount = 25, Claimed = false, Ready = false },
+			}
+			return {
+				Loading = false, Streak = 3, Paid = 3, Weeks = 1, Pet = false, ReadyAt = now - 1, KeepUntil = now + 28 * 3600,
+				Cell = 4, Vip = false, StepBack = 0, Days = days, ServerNow = now, StaleAt = 0, Unlock = { Need = 600, Left = 0 },
+				Play = { Seconds = seconds, DayEnds = now + 5 * 3600, Active = true, Tiers = tiers },
+			}
+		end
+		local days = {
+			{ Kind = "Cash", Amount = 400, Claimed = true, Today = false },
+			{ Kind = "Tokens", Amount = 50, Claimed = true, Today = false },
+			{ Kind = "Gems", Amount = 25, Claimed = true, Today = false },
+			{ Kind = "Cash", Amount = 1450, Claimed = false, Today = true },
+			{ Kind = "Tokens", Amount = 250, Claimed = false, Today = false },
+			{ Kind = "Gems", Amount = 25, Claimed = false, Today = false },
+			{ Kind = "Pet", PetId = "week_wisp", Claimed = false, Today = false },
+		}
+		local st = payload(47 * 60, days)
+		local function cd(i, s, at)
+			local okC, v = pcall(DC.TierCountdown, i, s or st, at or now)
+			return okC and v or ("error: " .. tostring(v))
+		end
+		T.check(cd(4) == "13m" and cd(5) == "43m" and cd(6) == "1h 13m" and cd(7) == "2h 13m",
+			"time format: the Play time countdowns read '13m', '43m', '1h 13m', '2h 13m' at 47 min played", fmt("%s, %s, %s, %s", cd(4), cd(5), cd(6), cd(7)))
+		local late = payload(59 * 60 + 15, days)
+		T.check(cd(4, late) == "45s", "time format: 45 s before the 60 min gift reads '45s'", cd(4, late))
+
+		-- the window: every box with a countdown keeps its clock mark; the claimed Tokens / Gems days their coin / gem mark
+		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		local function box(o)
+			return o.AbsolutePosition.X, o.AbsolutePosition.Y, o.AbsoluteSize.X, o.AbsoluteSize.Y
+		end
+		local function inside(o, outer)
+			local x, y, w, h = box(o)
+			local X, Y, W, H = box(outer)
+			return x >= X - 1 and y >= Y - 1 and x + w <= X + W + 1 and y + h <= Y + H + 1
+		end
+		-- (smoke_redo_daily_ui.lua H.realMeasure) TextService measures with the real font widths meanwhile, so the window picks
+		-- what Roblox would (the mock's own widths are narrower: "1h 13m" kept its mark there while the render dropped it)
+		local real = type(RedoGeom) == "table" and type(RedoGeom.realWidth) == "function"
+		game:GetService("TextService")
+		local methods = Mock.Classes.TextService.methods
+		local oldMeasure = methods.GetTextSize
+		if real then
+			methods.GetTextSize = function(_, text, size, font, frame)
+				local w = RedoGeom.realWidth(text, size, font)
+				local limit = (typeof(frame) == "Vector2" and frame.X > 0) and frame.X or math.huge
+				if w <= limit then
+					return Vector2.new(w, size)
+				end
+				return Vector2.new(limit, 2 * size)
+			end
+		end
+		local function inkW(label)
+			if real then
+				local s = label.AbsoluteSize.X / math.max(1, label.Size.X.Offset)
+				return RedoGeom.realWidth(label.Text, label.TextSize, shared("Theme").FontOf(label)) * s
+			end
+			return label.TextBounds.X
+		end
+		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled }
+		local ok, err = pcall(function()
+			T.check(real, "time format: (setup) RedoGeom's real font widths (smoke_redo_geom.lua)")
+			for _, view in ipairs({ { 1280, 720, false }, { 390, 844, true } }) do
+				Mock.SetViewport(view[1], view[2])
+				device(view[3], not view[3], false)
+				tapped(view[3] and "Touch" or "Keyboard")
+				KC.advance(0.5)
+				local tag = fmt("time format %dx%d", view[1], view[2])
+				KC.toClient("DailyState", payload(47 * 60, days, workspace:GetServerTimeNow()))
+				KC.advance(0.05)
+				DC.Close()
+				KC.advance(0.2)
+				DC.Open({ Tab = "Play" })
+				KC.advance(1.2)
+				local gui = pg:FindFirstChild("NimbusDaily")
+				local tiers = find(gui, "Tiers")
+				local counted, problems, sizes = 0, {}, {}
+				for i = 1, 7 do
+					local tier = find(tiers, "Tier" .. i)
+					local clock = find(tier, "Clock")
+					local glyph = find(tier, "ClockGlyph")
+					if tier and clock and KC.isShown(clock) and clock.Text ~= "" then
+						counted = counted + 1
+						local icon = glyph and glyph:FindFirstChild("Icon")
+						local px = icon and icon.Size.X.Offset or 0
+						if icon then
+							sizes[px] = true
+						end
+						if not (glyph and KC.isShown(glyph) and icon) then
+							problems[#problems + 1] = fmt("Tier%d '%s': no clock mark", i, clock.Text)
+						elseif px < 9 or px % 9 ~= 0 then
+							problems[#problems + 1] = fmt("Tier%d '%s': the mark draws %d px (a PixelIcon is a multiple of 9)", i, clock.Text, px)
+						else
+							local tw = inkW(clock)
+							local textL = clock.AbsolutePosition.X + (clock.AbsoluteSize.X - tw) / 2
+							local textR = textL + tw
+							local ix, _, iw = box(icon)
+							if not (inside(icon, tier) and inside(clock, tier)) or textL < ix + iw - 0.5 or textR > tier.AbsolutePosition.X + tier.AbsoluteSize.X then
+								problems[#problems + 1] = fmt("Tier%d '%s': mark %.0f..%.0f, text %.0f..%.0f, box %.0f..%.0f", i, clock.Text, ix, ix + iw, textL, textR,
+									tier.AbsolutePosition.X, tier.AbsolutePosition.X + tier.AbsoluteSize.X)
+							end
+						end
+					end
+				end
+				T.check(counted >= 4, tag .. ": (setup) the boxes with a countdown", tostring(counted))
+				T.check(#problems == 0, tag .. ": every countdown keeps its clock mark (a whole PixelIcon size), beside its text, both inside the box", table.concat(problems, "; "))
+				local list = {}
+				for px in pairs(sizes) do
+					list[#list + 1] = tostring(px)
+				end
+				T.check(#list <= 1, tag .. ": the row's clock marks are one size", table.concat(list, ", "))
+				-- the Daily page: claimed days
+				DC.Close()
+				KC.advance(0.2)
+				DC.Open({ Tab = "Daily" })
+				KC.advance(1.2)
+				gui = pg:FindFirstChild("NimbusDaily")
+				local cells = find(gui, "Cells")
+				local function lead(i)
+					local amount = find(find(cells, "Cell" .. i), "Amount")
+					local icon = amount and amount:FindFirstChild("LeadIcon")
+					return icon and icon:GetAttribute("PixelIcon") or nil, amount and amount.Text or "?"
+				end
+				local c1, t1 = lead(1)
+				local c2, t2 = lead(2)
+				local c3, t3 = lead(3)
+				local c5, t5 = lead(5)
+				T.check(c2 == "token" and t2 == "50", tag .. ": a claimed Tokens day shows the token mark (the Cloud Token coin) before '50'", tostring(c2) .. " " .. t2)
+				T.check(c3 == "gem" and t3 == "25", tag .. ": a claimed Gems day shows the gem mark before '25'", tostring(c3) .. " " .. t3)
+				T.check(c1 == nil and t1 == "$400" and c5 == nil, tag .. ": a claimed Cash day keeps '$400' and an open Tokens day has no mark", fmt("%s %s / %s %s", tostring(c1), t1, tostring(c5), t5))
+				DC.Close()
+				KC.advance(0.3)
+			end
+		end)
+		pcall(DC.Close)
+		methods.GetTextSize = oldMeasure
+		Mock.SetViewport(old[1], old[2])
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled = old[3], old[4], old[5], old[6]
+		tapped("Keyboard")
+		KC.advance(0.5)
+		T.check(ok, "time format: the window checks ran", tostring(err))
+		KC.flushErrors("hc_c55_time_format")
 	end)
 
 	return S
