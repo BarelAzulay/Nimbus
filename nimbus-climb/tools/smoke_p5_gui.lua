@@ -27,7 +27,7 @@ local COVER = {}
 --   Window = function() return <the window's root GuiObject> end, Sizes = { {W, H}, ... } (optional; default the 4) }
 --   Open runs after the screen size is set (size = { W, H, touch }); Close must leave nothing open. Window (optional)
 --   is checked against the window rule (landscape: left edge >= 0.5 W, >= 0.34 W - margin on a short landscape screen;
---   portrait: top >= 0.44 H). MaxCover (optional,
+--   portrait: top >= 0.44 H; SheetFull = true: Settings' full-height sheet, top >= the top bar + margin). MaxCover (optional,
 --   default 60): the % of the screen it may cover. Centered = true: the one big window (team balance, the Pets window),
 --   checked to sit in the middle of the width instead of the window rule.
 -- NK: the kit's helpers (shared by the scenarios below; other owners may call them read-only)
@@ -402,9 +402,11 @@ COVER[#COVER + 1] = {
 -- [owner: careui] end
 
 -- [owner: menu] begin
--- the SETTINGS window after PLAY (opened by the menu gear: MainMenuController.OpenSettings), docked by the window rule
+-- the SETTINGS window after PLAY (opened by the menu gear: MainMenuController.OpenSettings), docked by the window rule;
+-- (held-calls C26) the named exception to the 56% sheet: a portrait sheet up to the top bar (SheetFull)
 COVER[#COVER + 1] = {
 	Scene = "settings",
+	SheetFull = true,
 	Open = function()
 		local mm = NK.req("client/Controllers/MainMenuController")
 		pcall(mm.OpenSettings)
@@ -853,6 +855,11 @@ S.client_p5gui_cover = guarded("client_p5gui_cover", function()
 						local m = 12 * math.max(0.8, math.min(1.25, H / 1080))
 						T.check(r.x0 >= (short and (0.34 * W - m) or 0.5 * W) - 0.5, label .. (short and ": the window keeps to the 66% short-screen dock (left edge >= 0.34 W - margin)"
 							or ": the window stays right of the middle (left edge >= 0.5 W)"), string.format("x %.0f", r.x0))
+					elseif scene.SheetFull then
+						-- (held-calls C26, the owner's pick B) Settings / What's New: a sheet up to the screen under Roblox's top bar,
+						-- its margin kept
+						local m = 12 * math.max(0.8, math.min(1.25, H / 1080))
+						T.check(r.y0 >= 58 + m - 0.5, label .. ": the window is a full-height bottom sheet (top >= the top bar + margin)", string.format("y %.0f", r.y0))
 					else
 						T.check(r.y0 >= 0.44 * H - 0.5, label .. ": the window is a bottom sheet (top >= 0.44 H)", string.format("y %.0f", r.y0))
 					end

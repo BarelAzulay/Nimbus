@@ -1223,10 +1223,12 @@ end
 --                (held-calls C11) - on the bottom margin below the top bar; U9-7 look: it was centred, which put a short
 --                dock's roof into the HUD's currency strips at 1080p, so a dock that is not full height now sits on the
 --                bottom margin, clear of the top-right corner) | "Sheet" (portrait: a bottom sheet, scale 0.8, full width
---                minus the margins, <= 56% of the height: the top 44% where the character stands stays clear)
+--                minus the margins, <= 56% of the height: the top 44% where the character stands stays clear; with
+--                opts.SheetFull as tall as the screen under Roblox's top bar, its margin kept: held-calls C26, the main
+--                menu's Settings / What's New only)
 -- prefW / prefH: the preferred window size in design px; minW / minH (optional): the smallest design size the
 -- content accepts (the scale shrinks instead, down to the phone scale).
--- opts (optional, tests): { Width, Height, Touch } override the screen.
+-- opts (optional): { Width, Height, Touch } override the screen (tests); SheetFull (held-calls C26) the full-height sheet.
 function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 	opts = opts or {}
 	local vp = viewport()
@@ -1275,9 +1277,10 @@ function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 			mode = "Side",
 		}
 	else
-		-- the sheet (with its bottom margin) stays inside the lower 56%: its top edge is never above 0.44 H
+		-- the sheet (with its bottom margin) stays inside the lower 56%: its top edge is never above 0.44 H; (held-calls
+		-- C26) a SheetFull sheet may reach the margin under Roblox's top bar (it is still only as tall as its content)
 		local scale = MX.SheetScale
-		local room = H * MX.SheetMaxH - m
+		local room = opts.SheetFull and (H - inset - 2 * m) or (H * MX.SheetMaxH - m)
 		local w = (W - 2 * m) / scale
 		local h = math.min(prefH, room / scale)
 		if minH and h < minH then
@@ -1380,7 +1383,8 @@ end
 -- cursor is free; hiding / removing / destroying the holder releases it (independent of Disconnect). `uiScale` (optional) is the UIScale to drive; without one a UIScale "DockScale" is added
 -- (or reused) on the holder. Returns { Rect, Refresh(), Disconnect() }; Rect is the last SideRect.
 -- The holder's Position is in ITS gui's area: a ScreenGui with IgnoreGuiInset = false starts below the top bar.
-function NeonKit.Dock(holder, uiScale, prefW, prefH, minW, minH)
+-- `opts` (optional) goes to SideRect as it is (held-calls C26: { SheetFull = true } for Settings / What's New).
+function NeonKit.Dock(holder, uiScale, prefW, prefH, minW, minH, opts)
 	local dock = { Rect = nil }
 	if not holder then
 		return dock
@@ -1397,7 +1401,7 @@ function NeonKit.Dock(holder, uiScale, prefW, prefH, minW, minH)
 		if not holder.Parent then
 			return
 		end
-		local r = NeonKit.SideRect(prefW, prefH, minW, minH)
+		local r = NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 		dock.Rect = r
 		holder.AnchorPoint = Vector2.new(0, 0)
 		holder.Position = UDim2.fromOffset(math.floor(r.x + 0.5), math.floor(r.y - guiInsetOf(holder) + 0.5))

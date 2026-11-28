@@ -1096,7 +1096,10 @@ local function clientScenarios()
 		local holder = MMC.Window()
 		if T.check(holder ~= nil, "p5menu phone: SETTINGS opens over the menu") then
 			T.eq(holder:GetAttribute("DockMode"), "Sheet", "p5menu phone: the settings window is a bottom sheet")
-			T.check(holder.AbsolutePosition.Y >= 0.44 * Hh - 2, "p5menu phone: the sheet keeps the top 44% clear")
+			-- (held-calls C26, the owner's pick B "Settings alone takes the height") Settings is the named exception to the 56%
+			-- sheet: as tall as its list, up to the screen under Roblox's top bar, its margin kept (12 x the 0.8 screen factor)
+			T.check(holder.AbsolutePosition.Y >= 58 + 12 * 0.8 - 2, "p5menu phone: the settings sheet starts under Roblox's top bar and its margin",
+				string.format("y %.0f", holder.AbsolutePosition.Y))
 		end
 		MMC.CloseWindows()
 		Mock.Click(play)

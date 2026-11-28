@@ -533,6 +533,94 @@ local function clientScenarios()
 		KC.flushErrors("hc_c11_short_dock")
 	end)
 
+	------------------------------------------------------------------------------------------------------------------
+	-- C26: Settings (and its sister windows) may use the full height in portrait
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_c26_settings_whole = guarded("hc_c26_settings_whole", function()
+		local MMC = client("Controllers/MainMenuController")
+		if not T.check(MMC ~= nil and type(MMC.OpenSettings) == "function" and type(MMC.Window) == "function", "hc c26: MainMenuController loads") then
+			return
+		end
+		for _, s in ipairs({ { 360, 640 }, { 375, 667 } }) do
+			at(s[1], s[2], true, "hc c26 settings", function(tag)
+				MMC.OpenSettings()
+				KC.advance(0.6)
+				local holder = MMC.Window()
+				if not T.check(holder ~= nil and shown(holder), tag .. ": (setup) Settings opens") then
+					return
+				end
+				T.check(holder:GetAttribute("DockMode") == "Sheet", tag .. ": (setup) a portrait sheet", tostring(holder:GetAttribute("DockMode")))
+				local list = holder:FindFirstChild("List", true)
+				if not T.check(list ~= nil and list:IsA("ScrollingFrame"), tag .. ": (setup) the settings list") then
+					return
+				end
+				local lr = rect(list)
+				local hr = rect(holder)
+				for _, n in ipairs({ { "Row_Music", "Music" }, { "Row_Sfx", "Sound" }, { "Row_Gfx", "Graphics" }, { "Row_Shake", "Camera shake" }, { "Note", "the note" } }) do
+					local row = list:FindFirstChild(n[1])
+					if T.check(row ~= nil and shown(row), tag .. ": (setup) the row " .. n[2] .. " exists") then
+						local r = rect(row)
+						if row:IsA("TextLabel") then
+							-- the note wraps at real widths as Roblox draws it (the mock's AutomaticSize wraps its flat 0.5 em measure)
+							r = { X = r.X, Y = r.Y, R = r.R, B = r.Y + wrappedH(row) }
+						end
+						T.check(r.Y >= lr.Y - 1 and r.B <= lr.B + 1 and r.B <= hr.B + 1, tag .. ": " .. n[2] .. " shows whole inside the window, no scrolling",
+							fmt("row %s, list %s", show(r), show(lr)))
+					end
+				end
+				-- the wallet strips stay clear of the window and its awning (every shown part of the window's sign)
+				local ink = nil
+				for _, d in ipairs(holder:GetDescendants()) do
+					if d:IsA("GuiObject") and shown(d) and d.AbsoluteSize.X > 0 and d.BackgroundTransparency < 0.99 then
+						local r = rect(d)
+						ink = ink and { X = math.min(ink.X, r.X), Y = math.min(ink.Y, r.Y), R = math.max(ink.R, r.R), B = math.max(ink.B, r.B) } or r
+					end
+				end
+				for _, d in ipairs(hudGui() and hudGui():GetDescendants() or {}) do
+					if d.Name:match("^Currency_") and d:IsA("GuiObject") and shown(d) and ink then
+						T.check(not overlap(rect(d), ink), tag .. ": the wallet strip " .. d.Name .. " clears the window and its awning",
+							fmt("strip %s, window ink %s", show(rect(d)), show(ink)))
+					end
+				end
+			end, true)
+		end
+		-- What's New, Settings' sister list: the full-height sheet too; Credits keeps the 56% sheet (the title board above it)
+		at(360, 640, true, "hc c26 sisters", function(tag)
+			MMC.OpenUpdates()
+			KC.advance(0.6)
+			local holder = MMC.Window()
+			if T.check(holder ~= nil and shown(holder) and holder:GetAttribute("DockMode") == "Sheet", tag .. ": (setup) What's New opens as a sheet") then
+				T.check(rect(holder).Y < 0.44 * 640 - 0.5, tag .. ": What's New reaches above the 56% sheet (its list is longer)", show(rect(holder)))
+			end
+			MMC.CloseWindows()
+			KC.advance(0.4)
+			if type(MMC.OpenCredits) == "function" then
+				MMC.OpenCredits(true)
+				KC.advance(0.6)
+				local cr = MMC.Window()
+				if T.check(cr ~= nil and shown(cr), tag .. ": (setup) Credits opens") then
+					T.check(rect(cr).Y >= 0.44 * 640 - 0.5, tag .. ": Credits keeps the 56% sheet (its top 44% clear)", show(rect(cr)))
+				end
+			end
+		end, true)
+		-- every other window keeps the sheet rule: the Arena sheet at 360x640 starts at 0.44 H or lower
+		at(360, 640, true, "hc c26 arena sheet", function(tag)
+			KC.toClient("OpenPanel", "Arena", { Tab = "Duels" })
+			KC.advance(1.5)
+			local arena = pg():FindFirstChild("NimbusArena")
+			local holder = nil
+			for _, d in ipairs(arena and arena:GetDescendants() or {}) do
+				if d:IsA("GuiObject") and d:GetAttribute("DockMode") ~= nil and shown(d) then
+					holder = d
+				end
+			end
+			if T.check(holder ~= nil and holder:GetAttribute("DockMode") == "Sheet", tag .. ": (setup) the Arena window is a bottom sheet") then
+				T.check(rect(holder).Y >= 0.44 * 640 - 0.5, tag .. ": the Arena sheet keeps the top 44% clear", show(rect(holder)))
+			end
+		end)
+		KC.flushErrors("hc_c26_settings_whole")
+	end)
+
 	return S
 end
 
