@@ -1604,7 +1604,8 @@ local function layout()
 			end
 			local w2 = math.min(K.PANEL_W, math.floor((rightLimit - l) / k))
 			-- (an in-place last resort may still be PANEL_MIN_W wide at 0.7: its search below)
-			if w2 < K.PANEL_MIN_W and not (lastResort == "inPlace" and (rightLimit - l) / 0.7 >= K.PANEL_MIN_W) then
+			local inPlace = lastResort == "inPlace" or lastResort == "inPlaceAir"
+			if w2 < K.PANEL_MIN_W and not (inPlace and (rightLimit - l) / 0.7 >= K.PANEL_MIN_W) then
 				return nil
 			end
 			local designH2 = panelHeight(w2)
@@ -1614,35 +1615,43 @@ local function layout()
 			end
 			local x1 = l + w2 * k
 			local floorY = area.Y - edge
+			-- (C4 review 2) the same floor with the touch keys' and the thumbstick's air given up ("inPlaceAir"): the card
+			-- then ends on their edge, never over them
+			local airY = floorY
 			-- (kit-b backlog item 6) the touch keys and the thumbstick: GAP of air off the card's ink, its shadow included
 			-- (box to box, the shadow lay 1 px into RUN at 375 x 667 steps 7 / 11 / 14)
 			local s = K.SHADOW * k
 			for _, r in pairs(inputs) do
 				if l < r.x1 and x1 + s + K.GAP * k > r.x0 then
 					floorY = math.min(floorY, r.y0 - K.GAP * k - s)
+					airY = math.min(airY, r.y0 - s)
 				end
 			end
 			for _, r in pairs(hard) do
 				if l < r.x1 and x1 > r.x0 then
 					floorY = math.min(floorY, r.y0 - K.GAP * k)
+					airY = math.min(airY, r.y0 - K.GAP * k)
 				end
 			end
 			if avoidBar and bar and l < bar.x1 and x1 > bar.x0 then
 				floorY = math.min(floorY, bar.y0 - K.GAP * k)
+				airY = math.min(airY, bar.y0 - K.GAP * k)
 			end
 			if not lastResort and t + h2 <= floorY then
 				return { Width = w2, Left = l, Top = t, H = h2, Scale = k, Compact = compact }
-			elseif lastResort == "inPlace" then
+			elseif inPlace then
 				-- (kit-b backlog item 6) shrunk just enough (never below 0.7) to fit where it stands, or not here: a card
 				-- shrunk to s may be (rightLimit - l) / s design px wide, its words on fewer lines, so a few widths are
-				-- tried and the largest scale that fits both ways wins
+				-- tried and the largest scale that fits both ways wins. (C4 review 2) "inPlaceAir", the last of all: at
+				-- 0.7 exactly, down to the keys' and the stick's edge (airY)
+				local air = lastResort == "inPlaceAir"
 				local best = nil
 				for _, sTry in ipairs({ k, (k + 0.7) / 2, 0.7 }) do
 					local w3 = math.min(K.PANEL_W, math.floor((rightLimit - l) / sTry))
 					if w3 >= K.PANEL_MIN_W then
 						local designH3 = panelHeight(w3)
-						local fit = math.min(k, (floorY - t) / designH3, (rightLimit - l) / w3)
-						if fit >= 0.7 and (best == nil or fit > best.Scale) then
+						local fit = math.min(air and 0.7 or k, ((air and airY or floorY) - t) / designH3, (rightLimit - l) / w3)
+						if fit >= 0.7 and (best == nil or fit > best.Scale or (air and designH3 * fit < best.H)) then
 							best = { Width = w3, Left = l, Top = t, H = designH3 * fit, Scale = fit, Compact = compact }
 						end
 					end
@@ -1671,6 +1680,12 @@ local function layout()
 			-- other spot where the compact card fits shrunk in its place
 			for i = 2, #positions do
 				relaxed = relaxed or try(positions[i], false, true, "inPlace")
+			end
+			-- (playtest 2026-11-28 C4 review 2) nowhere at 0.7 even so: at 0.7 down to the keys' and the stick's edge (their
+			-- air given up, never more). A phone's touch words took the body a line more and the card could not be opened at
+			-- all (360 x 640 steps 10, 15 and 17: 1 - 4 px short under the menu column; only the quest strip, no "+")
+			for i = 2, #positions do
+				relaxed = relaxed or try(positions[i], false, true, "inPlaceAir")
 			end
 		end
 		-- the variant that won decides whether the objective line is shown
@@ -3700,6 +3715,16 @@ local function sanitize(payload)
 		end
 	end
 	st.CompleteOn = st.CompleteOn or "Next"
+	-- (playtest 2026-11-28 C4) the card's body and objective in this device's words (a phone read "press E")
+	local CloudUI = mod("CloudUI")
+	if CloudUI and type(CloudUI.DeviceText) == "function" then
+		local okText, text = pcall(CloudUI.DeviceText, st.Text)
+		st.Text = (okText and type(text) == "string") and text or st.Text
+		if st.Hint then
+			local okHint, hint = pcall(CloudUI.DeviceText, st.Hint)
+			st.Hint = (okHint and type(hint) == "string") and hint or st.Hint
+		end
+	end
 	return st
 end
 
@@ -4753,6 +4778,7 @@ local function applyState(payload)
 	local prev = S.state
 	local st = sanitize(payload)
 	S.state = st
+	R.payload = payload -- (playtest 2026-11-28 C4) the step as the server wrote it, re-worded on a change of device
 	if st.Done then
 		if st.Completed and prev and not prev.Done and not S.finale then
 			-- just finished: a last word from Nimbus, a big burst, then the card leaves
@@ -4893,6 +4919,35 @@ function Cover.underWindow()
 		end
 	end
 	return false
+end
+
+-- (playtest 2026-11-28 C4 review 2) a change of device: the shown step's body and objective in the new words, in place.
+-- Through applyState a step that names a key read as new words from Nimbus: a card the player had folded unfolded again
+-- (S.manual) and the body typed out again at every switch between touch and keyboard on a touch laptop
+function R.rewordState(payload) -- (a field: the chunk is at 189 of its 200 locals)
+	if type(payload) ~= "table" or not UI.Root or not S.state or S.state.Done or S.finale then
+		return
+	end
+	local st = sanitize(payload)
+	if st.Done or st.Id ~= S.state.Id or st.Step ~= S.state.Step then
+		applyState(payload) -- (not the step shown: as the server's state)
+		return
+	end
+	S.state = st
+	UI.Hint.Text = hintText()
+	if st.Text ~= S.fullText then
+		S.fullText = st.Text
+		UI.Body.Text = st.Text
+		if S.typing then
+			S.typeTotal = graphemeCount(st.Text)
+			S.typeShown = math.min(S.typeShown, S.typeTotal)
+			setVisibleGraphemes(math.floor(S.typeShown))
+		else
+			setVisibleGraphemes(-1)
+		end
+	end
+	S.heightKey = nil
+	safe("layout", layout)
 end
 
 -- One frame of every tutorial visual (RenderStepped). Public so tests can drive it.
@@ -5089,6 +5144,16 @@ function TutorialController.Init()
 			stateRemote.OnClientEvent:Connect(function(payload)
 				safe("state", applyState, payload)
 			end)
+			-- (playtest 2026-11-28 C4) a change of device (a touch laptop tapped, a pad picked up) re-words the shown step
+			-- ((C4 review 2) in place: R.rewordState)
+			local DeviceWords = mod("DeviceWords")
+			if DeviceWords and type(DeviceWords.Changed) == "function" then
+				DeviceWords.Changed(function()
+					if R.payload and S.state and not S.state.Done then
+						safe("state", R.rewordState, R.payload)
+					end
+				end)
+			end
 		else
 			warnOnce("remote", "TutorialState remote missing: tutorial panel disabled")
 			return

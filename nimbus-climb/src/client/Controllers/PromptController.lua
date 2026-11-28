@@ -19,7 +19,8 @@
 --   PromptController.CardOf(prompt) -> BillboardGui | nil
 --   PromptController.Custom(prompt)            sets one prompt's Style (the watch calls it for every new prompt)
 -- Init also starts WorldTag.WatchFit (look review r1, M4): the server's wide pixel boards marked with WorldTag.MarkFit
--- (the Storm Altar's header, the gates' boards) are fitted to each screen.
+-- (the Storm Altar's header, the gates' boards) are fitted to each screen; and (playtest 2026-11-28 C4) DeviceWords.Watch:
+-- the world signs marked with DeviceWords.Mark read this device's words.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -352,6 +353,15 @@ function PromptController.Init()
 		local okF, why = pcall(WorldTag.WatchFit)
 		if not okF then
 			warn("[PromptController] the world boards' fit failed: " .. tostring(why))
+		end
+	end
+	-- (playtest 2026-11-28 C4) the world signs that name a key ("Press E at the gate") read this device's words and follow
+	-- a change of device (DeviceWords.Mark on the server)
+	local okD, DeviceWords = pcall(require, Shared:WaitForChild("DeviceWords"))
+	if okD and type(DeviceWords) == "table" and type(DeviceWords.Watch) == "function" then
+		local okWatch, why = pcall(DeviceWords.Watch)
+		if not okWatch then
+			warn("[PromptController] the world signs' device words failed: " .. tostring(why))
 		end
 	end
 	for _, d in ipairs(workspace:GetDescendants()) do

@@ -2280,7 +2280,9 @@ function MainMenuController.OpenUpdates(quiet)
 		order = order + 1
 		Win.versionHead(list, "Head" .. order, "v" .. tostring(note.Version) .. " \194\183 " .. tostring(note.Title or ""), order * 100, width, order == 1)
 		for i, line in ipairs(note.Lines or {}) do
-			Win.noteLine(list, "Line" .. order .. "_" .. i, line, order * 100 + i)
+			-- (playtest 2026-11-28 C4) in this device's words (v6's "F picks who, and Shift makes your pet dash")
+			local okWords, words = pcall(CloudUI.DeviceText, line)
+			Win.noteLine(list, "Line" .. order .. "_" .. i, (okWords and type(words) == "string") and words or line, order * 100 + i)
 		end
 	end
 	if notes and tonumber(notes.Latest) then

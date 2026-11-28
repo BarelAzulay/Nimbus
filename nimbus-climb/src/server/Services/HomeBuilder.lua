@@ -98,6 +98,7 @@ local Config = require(Shared.Config)
 local Theme = require(Shared.Theme)
 local PixelIcon = require(Shared.PixelIcon) -- (kit-b U7b) the pad signs' icons, the closed bed's star
 local WorldTag = require(Shared.WorldTag) -- (kit-b world signs) the kit's stone card every home sign is drawn as
+local DeviceWords = require(Shared.DeviceWords) -- (playtest 2026-11-28 C4) the signs that name a key, per device
 local Sign = Theme.Sign
 
 local HomeBuilder = {}
@@ -1381,6 +1382,9 @@ function Art.FoodMachine(def, level)
 		-- BasketCap past 99,999 writes a longer line; HomeFx's R.basketFit then widens the card to fit it)
 		{ Name = "BasketLine", Text = "Berry Basket", Color = Sign.Text, Reserve = "00,000 / 00,000 berries" },
 	}, 60, Sign.Grass)
+	-- (playtest 2026-11-28 C4) "press E" in each client's device words (DeviceWords.Watch; the clones keep the mark)
+	local machineSign = body:FindFirstChild("MachineSign")
+	DeviceWords.Mark(machineSign and machineSign:FindFirstChild("Info", true))
 	tpl.Points.ChuteMouth = Vector3.new(-0.6, 2.0, z0 - 0.5)
 	tpl.Points.Tray = Vector3.new(-0.6, 1.0, z0 - 1.0)
 	tpl.Points.HopperTop = Vector3.new(0, gy0 + gh, zc)
@@ -2332,7 +2336,8 @@ local function buildClaimSign(rec)
 	local gui = surfaceGui(board, Enum.NormalId.Back, "ClaimGui")
 	local panel = boardPanel(gui, 5, 6, Sign.GrassLip)
 	boardText(panel, "FREE HOME", "Title", 52, Sign.Text, "Title", 0, 6, 340, 58)
-	boardText(panel, "Press E at the gate", "Body", 30, Sign.TextMuted, "Info", 0, 66, 340, 40)
+	-- (playtest 2026-11-28 C4) each client reads the line in its device's words (DeviceWords.Watch)
+	DeviceWords.Mark(boardText(panel, "Press E at the gate", "Body", 30, Sign.TextMuted, "Info", 0, 66, 340, 40))
 	rec.ClaimSign = m
 	return m
 end

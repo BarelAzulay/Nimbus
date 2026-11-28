@@ -67,6 +67,7 @@ local TAG_RARITY_PX = 18
 local TAG_RANGE = 80
 local TAG_LIFT = -1.2 -- studs: the plate's bottom edge sits ~0.7 stud over the highest point of the bob
 local WorldTag = require(Shared.WorldTag) -- (Pitch 2 item 04 B) the podium tag as a kit B stone card
+local DeviceWords = require(Shared.DeviceWords) -- (playtest 2026-11-28 C4) the free line in each device's words
 local Sign = Theme.Sign
 -- the stone card (px at 1080p): its wood edge and lip, the paddings, the rarity block (its edge outside it)
 local TAG = { Edge = 3, Lip = 5, PadX = 16, PadTop = 6, Gap = 3, PadBottom = 5, PillEdge = 2, PillLip = 3, PillPad = 10, MinW = 120 }
@@ -1157,6 +1158,9 @@ function SpotService.Init(lobbyInfo, deps)
 	end
 	for index = 1, spotCount do
 		if spots[index] then
+			-- (playtest 2026-11-28 C4) the free line names a key: each client shows it in its device's words
+			-- (DeviceWords.Watch: "Tap the button at the gate" on a phone); an owner's line stands as written
+			DeviceWords.Mark(spots[index].SubLabel, FREE_SUB)
 			setLabels(index, FREE_NAME, FREE_SUB)
 			setAvatar(index, "Free")
 		end

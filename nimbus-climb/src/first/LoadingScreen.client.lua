@@ -1,7 +1,7 @@
 pcall(function() game:GetService("ReplicatedFirst"):RemoveDefaultLoadingScreen() end)
 -- LoadingScreen (ReplicatedFirst; ARCHITECTURE_V3.md "Phase 5 build contract" 7.1). Roblox runs it before every other
 -- client script, so it may only use what is already there: ReplicatedStorage.Shared (Config, Theme, SignKit, PixelIcon,
--- TextureIds, UpdateNotes) and plain Roblox services. Never a PlayerScripts module (boot order, m13).
+-- TextureIds, UpdateNotes, DeviceWords) and plain Roblox services. Never a PlayerScripts module (boot order, m13).
 --
 -- kit B (U3 of .superpowers/slop-audit/round3/BUILD_PLAN.md; finding 4, sky F11; the owner's approved pitch,
 -- kit_pitch_mockups.html "B. Cloud Shop Signboard", loading thumbnail): ScreenGui "NimbusLoading" (DisplayOrder 100,
@@ -133,8 +133,23 @@ local St = {
 	Theme = nil,
 	Config = nil,
 	Tips = {},
+	Words = nil, -- (playtest 2026-11-28 C4) Shared/DeviceWords once it loads
 	Waiting = false, -- session lock: the player attribute SaveWaiting (another server still saves the progress)
 }
+
+-- (playtest 2026-11-28 C4) a tip in the words of `device` (nil: this device's); nil when it still names a keyboard key on
+-- a screen without one (skipped there)
+local function tipText(tip, device)
+	local words = St.Words
+	if not words then
+		return tip
+	end
+	local ok, text, keyboardOnly = pcall(words.Text, tip, device)
+	if not ok or type(text) ~= "string" then
+		return tip
+	end
+	return (not keyboardOnly) and text or nil
+end
 
 ----------------------------------------------------------------------
 -- the gui: sky, clouds and the board at once (no text until Theme arrives)
@@ -366,9 +381,12 @@ local function layout()
 		-- tall enough for the longest tip: its one-line width over the text box, plus a line for word breaks
 		local lines = 1
 		for _, tip in ipairs(St.Tips) do
-			local ok, size = pcall(Theme.Measure, tip, "Body", tipSize)
-			if ok and size then
-				lines = math.max(lines, math.ceil(size.X / (tipW - 76) + 0.25)) -- the card less the bulb, its gap and the edges
+			-- (playtest 2026-11-28 C4) in every device's words: a change of device keeps the card tall enough
+			for _, device in ipairs({ "keyboard", "touch", "gamepad" }) do
+				local ok, size = pcall(Theme.Measure, tipText(tip, device) or tip, "Body", tipSize)
+				if ok and size then
+					lines = math.max(lines, math.ceil(size.X / (tipW - 76) + 0.25)) -- the card less the bulb, its gap and the edges
+				end
 			end
 		end
 		tipH = math.max(64, math.ceil(lines * tipSize * 1.25) + 28)
@@ -778,9 +796,16 @@ local function nextTip()
 	if #tips == 0 or not St.Ui.Tip then
 		return
 	end
-	St.TipIndex = St.TipIndex % #tips + 1
-	St.Ui.Tip.Text = tips[St.TipIndex]
-	gui:SetAttribute("Tip", St.TipIndex)
+	-- (playtest 2026-11-28 C4) the next tip this device can read, in its words (tipText)
+	for _ = 1, #tips do
+		St.TipIndex = St.TipIndex % #tips + 1
+		local text = tipText(tips[St.TipIndex])
+		if text then
+			St.Ui.Tip.Text = text
+			gui:SetAttribute("Tip", St.TipIndex)
+			return
+		end
+	end
 end
 
 ----------------------------------------------------------------------
@@ -878,6 +903,23 @@ task.spawn(function()
 	end)
 	if okNotes and type(notes) == "table" and type(notes.Tips) == "table" then
 		St.Tips = notes.Tips
+		-- (playtest 2026-11-28 C4) the tips are shown in this device's words (Shared/DeviceWords, at each tip: tipText), and
+		-- a tip that still names a keyboard key on a screen without one ("Shift makes your pet dash") is skipped there; a
+		-- change of device shows the tip again in the new words
+		local okWords, DeviceWords = pcall(function()
+			return require(shared:WaitForChild("DeviceWords", 10))
+		end)
+		if okWords and type(DeviceWords) == "table" and type(DeviceWords.Text) == "function" then
+			St.Words = DeviceWords
+			if type(DeviceWords.Changed) == "function" then
+				pcall(DeviceWords.Changed, function()
+					if not St.Done and St.Ui.Tip and St.TipIndex > 0 then
+						St.TipIndex = St.TipIndex - 1
+						nextTip()
+					end
+				end)
+			end
+		end
 	end
 	if okNotes and type(notes) == "table" then
 		St.Latest = notes.Latest -- (sign/logo build) the rig's brass version plate

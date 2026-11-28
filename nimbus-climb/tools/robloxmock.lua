@@ -4331,15 +4331,9 @@ local function utf8len(text)
 	return n
 end
 
--- width, height of a text object's text (limit = wrap width or nil)
-local function textExtent(inst, limit)
-	local text = prop(inst, "Text") or ""
-	if prop(inst, "RichText") then
-		text = text:gsub("<[^>]*>", "")
-	end
-	local size = prop(inst, "TextSize") or 14
+-- the extent of `text` at `size` px, wrapped on spaces at `limit` px when given (0.5 em a character, `lineH` a line)
+local function textExtentOf(text, size, lineH, limit)
 	local charW = size * 0.5
-	local lineH = size * (prop(inst, "LineHeight") or 1)
 	local maxW, lines = 0, 0
 	for raw in (text .. "\n"):gmatch("([^\n]*)\n") do
 		local len = utf8len(raw)
@@ -4374,7 +4368,17 @@ local function textExtent(inst, limit)
 	end
 	return maxW, lines * lineH
 end
+-- width, height of a text object's text (limit = wrap width or nil)
+local function textExtent(inst, limit)
+	local text = prop(inst, "Text") or ""
+	if prop(inst, "RichText") then
+		text = text:gsub("<[^>]*>", "")
+	end
+	local size = prop(inst, "TextSize") or 14
+	return textExtentOf(text, size, size * (prop(inst, "LineHeight") or 1), limit)
+end
 Mock.TextExtent = textExtent
+Mock.TextExtentOf = textExtentOf
 
 local function paddingPx(inst, w, h, s)
 	local pad = firstChildIs(inst, "UIPadding")
@@ -4827,8 +4831,19 @@ local function textBounds(self, st)
 		limit = box.w
 	end
 	local w, h = Mock.TextExtent(self, limit)
+	-- (playtest 2026-11-28 C1) Roblox keeps only the wrapped lines a fixed box has room for (at least one): TextBounds.Y is
+	-- those lines and TextFits is false (a toast read "You're in the Easy climb! Press Leave..." on one line, its second
+	-- half gone). Opt-in (Mock.ClampWrappedLines) so the suites' fit checks keep reading the whole text as before; in that
+	-- mode the text also wraps as Roblox wraps it, at the box's width in its own px (the glyphs are own px)
+	if limit and Mock.ClampWrappedLines then
+		w, h = Mock.TextExtent(self, box.w / s)
+		local lineH = (st.props.TextSize or 14) * (st.props.LineHeight or 1)
+		local fit = math.max(1, math.floor(box.h / s / lineH + 1e-6))
+		h = math.min(h, fit * lineH)
+	end
 	return v2(w * s, h * s)
 end
+Mock.ClampWrappedLines = false
 local textProps = {
 	Text = T.str(""), TextColor3 = T.rgb(27, 42, 53), TextSize = T.num(14, 1, 100), TextScaled = T.bool(false), TextWrapped = T.bool(false),
 	TextXAlignment = T.enum("TextXAlignment", "Center"), TextYAlignment = T.enum("TextYAlignment", "Center"), Font = T.enum("Font", "SourceSans"),
@@ -4838,7 +4853,14 @@ local textProps = {
 }
 local textGetters = {
 	TextBounds = textBounds,
-	TextFits = function()
+	TextFits = function(self, st)
+		-- (playtest 2026-11-28 C1) with Mock.ClampWrappedLines: false while a wrapped text has more lines than its box shows
+		if Mock.ClampWrappedLines and st.props.TextWrapped then
+			local box = Mock.GuiBox(self)
+			local s = box.scale or 1
+			local _, h = Mock.TextExtent(self, box.w / s)
+			return h * s <= box.h + 0.5
+		end
 		return true
 	end,
 	ContentText = function(_, st)
@@ -6828,10 +6850,31 @@ service("HttpService", {
 })
 service("TextService", {
 	methods = {
-		GetTextSize = function(self, text, size, font)
+		GetTextSize = function(self, text, size, font, frame)
 			-- (kit-b U1 review) as in Roblox: a label whose FontFace has no Enum twin reads .Font = Unknown, refused here
 			if font == enumItem("Font", "Unknown") then
 				error("Enum.Font.Unknown can't be passed to TextService:GetTextSize()", 2)
+			end
+			-- (playtest 2026-11-28 C7 review 2) with Mock.ClampWrappedLines (the mode where text wraps as Roblox wraps it) the
+			-- text wraps at the frame's width as Roblox's GetTextSize does: Theme.Measure read every toast as one line, so the
+			-- toast column judged a spot by a one-line height; the suites' fit checks keep the flat one-line measure. Measured
+			-- as a label's text is (Mock.TextExtent: the renderer's font metrics where tools/dump_gui.lua put them in)
+			if Mock.ClampWrappedLines and typeof(frame) == "Vector2" and frame.X > 0 and frame.X < 99999 then
+				local ok, w, h = pcall(function()
+					local probe = Mock._MeasureProbe
+					if not probe then
+						probe = Instance.new("TextLabel")
+						Mock._MeasureProbe = probe
+					end
+					probe.Font = font
+					probe.TextSize = size or 14
+					probe.Text = tostring(text)
+					return Mock.TextExtent(probe, frame.X)
+				end)
+				if not ok then
+					w, h = textExtentOf(tostring(text), size or 14, size or 14, frame.X)
+				end
+				return v2(w, h)
 			end
 			return v2(#tostring(text) * (size or 14) * 0.5, size or 14)
 		end,
