@@ -2781,7 +2781,11 @@ local function clientScenarios()
 			return nil
 		end
 		local r = C5.rect(win)
-		if W >= H then
+		if W >= H and H <= 500 then
+			-- (held-calls C11, the owner's pick A) a short landscape screen docks up to 66% of the width
+			local m = 12 * math.max(0.8, math.min(1.25, H / 1080))
+			T.check(r.x0 >= 0.34 * W - m - 0.5, label .. ": docked right, within the 66% short-screen dock (left edge >= 0.34 W - margin)", string.format("%.0f", r.x0))
+		elseif W >= H then
 			T.check(r.x0 >= 0.5 * W - 0.5, label .. ": docked right of the middle (left edge >= 0.5 W)", string.format("%.0f", r.x0))
 		else
 			T.check(r.y0 >= 0.44 * H - 0.5, label .. ": a bottom sheet (top >= 0.44 H)", string.format("%.0f", r.y0))

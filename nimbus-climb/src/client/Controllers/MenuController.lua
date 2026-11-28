@@ -192,9 +192,9 @@ local K = {
 }
 
 -- Preferred design sizes of each window (W x H). Phase 5 (6.6, the window rule): windows dock RIGHT on landscape
--- screens (NeonKit.SideRect, <= 0.44 W) and are a bottom sheet on portrait ones (the top 44% stays clear); no backdrop
--- dims the game. (lobby-shop Task 22: the Cloud Shop, its odds popup and its roulette stage left for ShopController,
--- client/UI/ShopEggs and client/UI/EggStage.)
+-- screens (NeonKit.SideRect, <= 0.44 W; <= 0.66 W on a short landscape screen, held-calls C11) and are a bottom sheet on
+-- portrait ones (the top 44% stays clear); no backdrop dims the game. (lobby-shop Task 22: the Cloud Shop, its odds popup
+-- and its roulette stage left for ShopController, client/UI/ShopEggs and client/UI/EggStage.)
 -- (LOOK-ui, kitb-look1: Stats docked 640 x 760, Index 860 x 900, Home 820 x 900, so three tops, widths and Fits) the
 -- docked windows share one box: 860 x 900, the Index's (IndexController.K.PREF_W / PREF_H; at 820 its three 1080p
 -- columns wrapped the group heading)

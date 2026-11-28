@@ -1936,7 +1936,9 @@ local function buildArena()
 		end
 		ui.RaidScroll.Size = UDim2.new(1, 0, 1, 0)
 		ui.LeaderScroll.Size = UDim2.new(1, 0, 1, 0)
-		local mode = w < K.FACES_NARROW and "Compact" or "Card"
+		-- (held-calls C11) a landscape phone keeps the Compact row in its wider (66%) dock too: at 844 x 390 the Card row's
+		-- faces pushed Find a match under the list's fold
+		local mode = (w < K.FACES_NARROW or short) and "Compact" or "Card"
 		ui.DuelFaces.SetMode(mode)
 		ui.RaidFaces.SetMode(mode)
 		-- (U9-7 look) a landscape phone keeps the team and Find a match: the title row (the Record box says the

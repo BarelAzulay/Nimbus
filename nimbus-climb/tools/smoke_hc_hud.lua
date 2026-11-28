@@ -445,6 +445,94 @@ local function clientScenarios()
 		KC.flushErrors("hc_c13_invite_fits")
 	end)
 
+	------------------------------------------------------------------------------------------------------------------
+	-- C11: docked windows may take 66% of a short landscape screen
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_c11_short_dock = guarded("hc_c11_short_dock", function()
+		local NK = client("UI/NeonKit")
+		local Theme = shared("Theme")
+		if not T.check(NK ~= nil and type(NK.SideRect) == "function" and Theme ~= nil, "hc c11: NeonKit.SideRect loads") then
+			return
+		end
+		-- the window rule on its own: a wide window (the docked windows' shared 860 design px box) and the 640 one
+		for _, s in ipairs({ { 640, 360, true, 0.66 }, { 667, 375, true, 0.66 }, { 844, 390, true, 0.66 }, { 889, 500, true, 0.66 },
+			{ 889, 501, true, 0.44 }, { 1280, 720, false, 0.44 }, { 1920, 1080, false, 0.44 }, { 1024, 768, true, 0.44 } }) do
+			local W, H, share = s[1], s[2], s[4]
+			local ok, r = pcall(NK.SideRect, 860, 900, nil, nil, { Width = W, Height = H, Touch = s[3] })
+			if T.check(ok and type(r) == "table" and r.mode == "Side", fmt("hc c11 %dx%d: (setup) SideRect docks a window", W, H), tostring(r)) then
+				local m = 12 * Theme.ScreenFactor(H)
+				if share > 0.5 then
+					T.check(math.abs(r.w - share * W) <= 0.5, fmt("hc c11 %dx%d: a wide window docks at 66%% of the width (short landscape)", W, H), fmt("w %.1f, want %.1f", r.w, share * W))
+				else
+					T.check(r.w <= share * W + 0.5, fmt("hc c11 %dx%d: a docked window stays within 44%% of the width", W, H), fmt("w %.1f, max %.1f", r.w, share * W))
+				end
+				T.check(math.abs(r.x - (W - m - r.w)) <= 0.5, fmt("hc c11 %dx%d: docked right on the margin", W, H), fmt("x %.1f, want %.1f", r.x, W - m - r.w))
+			end
+			local ok2, r2 = pcall(NK.SideRect, 640, 800, nil, nil, { Width = W, Height = H, Touch = s[3] })
+			if ok2 and type(r2) == "table" then
+				local want = math.min(share * W, 640 * r2.scale)
+				T.check(math.abs(r2.w - want) <= 0.5, fmt("hc c11 %dx%d: a 640 design px window is min(%.0f%% W, its own size)", W, H, share * 100), fmt("w %.1f, want %.1f", r2.w, want))
+			end
+		end
+		-- the Arena window at 640x360: whole title, tags and Edit team at real widths; the menu tiles still shown left of it
+		at(640, 360, true, "hc c11 arena dock", function(tag)
+			KC.toClient("ArenaState", { Next = { Kind = "DoubleRewards", Name = "Double Rewards", StartsIn = 95, Announced = true },
+				Double = { Active = false, EndsIn = 0 }, Leaderboard = {} })
+			KC.toClient("BattleState", "Lobby", { Queue = { Queued = false, Waiting = 2 }, Invites = {} })
+			KC.advance(0.4)
+			KC.toClient("OpenPanel", "Arena", { Tab = "Duels" })
+			KC.advance(1.5)
+			local arena = pg():FindFirstChild("NimbusArena")
+			local holder = nil
+			for _, d in ipairs(arena and arena:GetDescendants() or {}) do
+				if d:IsA("GuiObject") and d:GetAttribute("DockMode") ~= nil and shown(d) then
+					holder = d
+				end
+			end
+			if not T.check(holder ~= nil, tag .. ": (setup) the Arena window is docked") then
+				return
+			end
+			local dock = rect(holder)
+			T.check(dock.R - dock.X >= 0.6 * 640, tag .. ": the Arena dock is the wide short-phone dock", show(dock))
+			local found = { title = 0, fighter = 0, helper = 0, edit = 0 }
+			for _, d in ipairs(holder:GetDescendants()) do
+				if (d:IsA("TextLabel") or d:IsA("TextButton")) and shown(d) and d.AbsoluteSize.X > 0 then
+					local key = nil
+					local text = tostring(d.Text)
+					if text:upper() == "BATTLE ARENA" then
+						key = "title"
+					elseif text == "FIGHTER" then
+						key = "fighter"
+					elseif text == "HELPER" then
+						key = "helper"
+					elseif text:gsub("%s+", " ") == "Edit team" then
+						key = "edit"
+					end
+					if key then
+						found[key] = found[key] + 1
+						local ok, how = whole(d)
+						T.check(ok, tag .. ": '" .. text .. "' reads whole (" .. d:GetFullName():gsub("^.*NimbusArena%.", "") .. ")", how)
+					end
+				end
+			end
+			T.check(found.title >= 1 and found.fighter >= 1 and found.helper >= 1 and found.edit >= 1,
+				tag .. ": (setup) the title, the FIGHTER / HELPER tags and Edit team show",
+				fmt("title %d, fighter %d, helper %d, edit %d", found.title, found.fighter, found.helper, found.edit))
+			local menu = pg():FindFirstChild("NimbusMenu")
+			local col = menu and menu:FindFirstChild("MenuColumn", true)
+			local tiles = 0
+			for _, n in ipairs({ "Entry_Pets", "Entry_Index", "Entry_Spot", "Entry_Stats" }) do
+				local t = col and col:FindFirstChild(n, true)
+				if t and shown(t) and t.AbsoluteSize.X > 0 then
+					tiles = tiles + 1
+					T.check(rect(t).R <= dock.X - 4 + 0.5, tag .. ": the tile " .. n .. " stays left of the dock", fmt("tile %s, dock %s", show(rect(t)), show(dock)))
+				end
+			end
+			T.check(tiles == 4, tag .. ": the four menu tiles stay shown beside the dock", tostring(tiles))
+		end, true)
+		KC.flushErrors("hc_c11_short_dock")
+	end)
+
 	return S
 end
 

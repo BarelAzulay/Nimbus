@@ -5167,7 +5167,9 @@ local function clientScenarios()
 	-- (playtest 2026-11-28 C27: on a landscape phone the docked Settings / What's New / Credits window left the title board's
 	-- PLAY and UPDATES cut in half under it, and after PLAY the HUD's wallet strip peeked beside its awning) a window that
 	-- still meets the board hides the board, a landscape touch window under the strips steps them aside, and both come back
-	-- on close; at 844 x 390 (the window narrows clear of the board) the board stays
+	-- on close; at 844 x 390 (the window narrows clear of the board) the board stays. (held-calls C11, the owner's pick A: a
+	-- short landscape screen docks the window at 66% of the width, so at 844 x 390 it can no longer narrow clear of the
+	-- board: the board steps aside while it is open, as at 640 x 360)
 	S.menu_windows_cover_board = guarded("menu_windows_cover_board", function()
 		local pg = game:GetService("Players").LocalPlayer.PlayerGui
 		local function shownIn(o)
@@ -5210,7 +5212,8 @@ local function clientScenarios()
 						T.check(not shownIn(swing) or bR <= hx, tag .. ": the board is hidden or clear of the window (nothing cut in half under it)",
 							fmt("board right %.0f, window left %.0f, board shown %s", bR, hx, tostring(shownIn(swing))))
 						if s[1] == 844 then
-							T.check(shownIn(swing), tag .. ": the board stays where the window narrows clear of it")
+							T.check(not shownIn(swing), tag .. ": (held-calls C11) the 66% dock meets the board: the board steps aside while it is open",
+								fmt("board right %.0f, window left %.0f", bR, hx))
 						end
 						if strips then
 							-- the window's ink (its awning over its top) against the strips' box: lying over them (more than a

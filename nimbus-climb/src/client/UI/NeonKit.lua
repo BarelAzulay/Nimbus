@@ -69,6 +69,9 @@ NeonKit.Metrics = {
 	Margin = 12, -- window rule: screen margin x the screen factor
 	Inset = 58, -- window rule: Roblox's top bar
 	SideMaxW = 0.44, -- landscape: a docked window is at most this much of the width
+	-- (held-calls C11, the owner's pick A) ... and on a short landscape screen (NeonKit.ShortLandscape, any input) this much:
+	-- 422 px at 640 x 360, 557 at 844 x 390, so a window's titles and tags read whole beside the menu column
+	SideMaxWShort = 0.66,
 	-- (held-calls C10 / C11) a "short landscape" screen: landscape and at most this many px tall (NeonKit.ShortLandscape; the
 	-- HUD's SMALL_PHONE, where Roblox's touch controls shrink): the one threshold every short-phone rule reads
 	ShortH = 500,
@@ -1215,11 +1218,12 @@ end
 
 -- The window rule (contract 6.6, the prototype's side_rect). Returns screen pixels (top bar included):
 --   x, y, w, h   the window's box on screen;  scale  the UIScale to put on a window designed at designW x designH;
---   mode         "Side" (landscape: docked right, <= 44% of the width, never left of 0.56 W - margin, on the bottom
---                margin below the top bar; U9-7 look: it was centred, which put a short dock's roof into the HUD's
---                currency strips at 1080p, so a dock that is not full height now sits on the bottom margin, clear of
---                the top-right corner) | "Sheet" (portrait: a bottom sheet, scale 0.8, full width minus the
---                margins, <= 56% of the height: the top 44% where the character stands stays clear)
+--   mode         "Side" (landscape: docked right, <= 44% of the width, never left of 0.56 W - margin - on a short
+--                landscape screen (NeonKit.ShortLandscape: at most 500 px tall) <= 66%, never left of 0.34 W - margin
+--                (held-calls C11) - on the bottom margin below the top bar; U9-7 look: it was centred, which put a short
+--                dock's roof into the HUD's currency strips at 1080p, so a dock that is not full height now sits on the
+--                bottom margin, clear of the top-right corner) | "Sheet" (portrait: a bottom sheet, scale 0.8, full width
+--                minus the margins, <= 56% of the height: the top 44% where the character stands stays clear)
 -- prefW / prefH: the preferred window size in design px; minW / minH (optional): the smallest design size the
 -- content accepts (the scale shrinks instead, down to the phone scale).
 -- opts (optional, tests): { Width, Height, Touch } override the screen.
@@ -1239,7 +1243,7 @@ function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 	local inset = MX.Inset
 	local rect
 	if W >= H then
-		local maxW, maxH = W * MX.SideMaxW, H - inset - 2 * m
+		local maxW, maxH = W * (NeonKit.ShortLandscape(W, H) and MX.SideMaxWShort or MX.SideMaxW), H - inset - 2 * m
 		local scale = f
 		if prefW * scale > maxW then
 			if touch then

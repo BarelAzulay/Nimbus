@@ -1683,8 +1683,9 @@ function Win.clearBehind(name)
 end
 
 -- (look review of finish pass A, minor: at 844x390 the Settings window covered the title board's right edge) on a
--- landscape screen the window rule docks a window right at 44% of the width, and the board reaches 55% of an 844 px
--- screen: a window that would meet the board's edge (its stroke, shadow and a 4 px gap, and the window's 5 px bevel)
+-- landscape screen the window rule docks a window right at 44% of the width (66% on a short landscape screen, held-calls
+-- C11: there the board gives way, Win.cover), and the board reaches 55% of an 844 px screen: a window that would meet the
+-- board's edge (its stroke, shadow and a 4 px gap, and the window's 5 px bevel)
 -- gives up those few design px of width. Where it would lose more than a tenth (a 667 px phone) it keeps its size and
 -- covers the board as before. Returns the design width to dock
 function Win.clearOfBoard(prefW, prefH)
@@ -2487,12 +2488,13 @@ function Credits.placeColumn(L, texts, sigMax, pad)
 end
 
 -- every number of the body's layout for a window of w x h design px (stacked: the polaroid above the text; a portrait
--- screen too short for that falls back to side by side, L.Stacked says which)
-function Credits.layout(w, h, stacked, texts)
+-- screen too short for that falls back to side by side, L.Stacked says which). `compact`: the small layout whatever the
+-- width (held-calls C11: a wide window too short for the wide layout's column takes it)
+function Credits.layout(w, h, stacked, texts, compact)
 	local C = K.CR
 	Credits.Widths = {}
 	local L = { Stacked = stacked }
-	local small = stacked or (w - 2 * C.WOOD) < C.WIDE_MIN
+	local small = compact or stacked or (w - 2 * C.WOOD) < C.WIDE_MIN
 	L.Small = small
 	L.HeadH = small and C.HEAD_H_SMALL or C.HEAD_H
 	L.HeadY = C.ROOF_H
@@ -2560,6 +2562,11 @@ function Credits.layout(w, h, stacked, texts)
 		if Credits.placeColumn(L, texts, size, pad) then
 			return L
 		end
+	end
+	-- (held-calls C11) the 66% dock of a short landscape screen is wide enough for the wide layout but not tall enough for
+	-- its column (740 x 360: 'Thanks for playing' past the body's foot): the small layout, as on a narrower dock
+	if not small then
+		return Credits.layout(w, h, stacked, texts, true)
 	end
 	return L
 end
