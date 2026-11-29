@@ -2209,7 +2209,10 @@ stream (the harness records them), so `sim_battle.lua` replays stay exact.
 * `BattleCommand(action, a)`: "Attack" (id|nil), "Element" (id | {x, z} | nil), "Special", "Dash", "Target" (id|nil), "Buff" (2|3),
   "Swap" (2|3), "Forfeit". A frantic player sends ~3/s; bucket 12 / 8 per s.
 * `BattleState(kind, payload, battleId)`: "Start" (Describe + Zone + Names + Side + T + `Ring` / `Dungeon` info + `Team` = { Fighter, Bench, Lives, Speed, Cooldowns }), "Snapshot" (delta
-  wire form, 10 Hz fighters / 5 Hz spectators), "Events" (batched per tick), "End", "Lobby". Wire form: `code = id x 128 + mask x 8 + state`,
+  wire form, 10 Hz fighters / 5 Hz spectators), "Events" (batched per tick), "End", "Lobby", "Area" (boss raids, bug batch 6: a raider
+  out of the fight area) and "Share" (held calls I3, 2026-11-29, boss raids: `{ Share = 0..1 }`, the receiver's own damage share at
+  0.001, at most once a second and only when it changed, then one `{ Share, Final = true }` just before the "End"; never at a medal's
+  share the raw share has not reached; BattleService's header is the contract). Wire form: `code = id x 128 + mask x 8 + state`,
   mask bits 1 hp, 2 meter, 4 shield, 8 target; NPC units carry `windup` (0|1) in the meter field; a fighter's shield field packs `shield x 4 +
   lives`. Cooldowns are not in snapshots: the client runs them from the `Element / Dash / Swap / Buff` events (`until`) and `Start.Team.Cooldowns`; speeds from `Speed` events.
 * Size: 25 units x ~12 B x 10 Hz = ~3 KB/s per client worst case + ~1 KB/s events; `p5battle_net16` asserts < 6 KB/s per client.
@@ -2428,7 +2431,10 @@ brightness -20% saturation, Neon eyes in the element colour); enemies Low, <= 5 
   ChestOwed }` (<= 1 KB; `ChestOwed` = the userIds still owed a chest pick, only in the Treasure state: the client says "Pick ONE chest!"
   while it lists me, and switches the other ChestPrompts off locally once I picked or it does not list me);
   "Loot" `{ Room, Cash, Tokens, Xp, LevelUps }`; "Chest" `{ Kind, Amount, Slot }`; "End" `{ Floor, Cleared, Reason, Totals = { Cash, Tokens, Xp, Gems },
-  FirstClear | nil, Unlocked | nil, NewBest }`. `OpenPanel("Dungeon", { Floor })` from the server (tutorial, prompt).
+  FirstClear | nil, Unlocked | nil, NewBest, Pets | nil, Ups | nil }` (`Pets`: a lost floor's loss rows `{ Key, PetId, Before, After, XpFrac,
+  XpBefore, Ready }`, team balance 2026-10-31; held calls C21, 2026-11-29: `Ready = true` on a pet that levelled in the run and can
+  evolve now, and on every other end `Ups = { { Name, Level, Ready }... }`, the pets that levelled in the member's run; one list an
+  End, never both; DungeonService's header is the contract). `OpenPanel("Dungeon", { Floor })` from the server (tutorial, prompt).
 
 ### 6. World, gates, obby, art, sky, GUI (world design; worldstyle W1, worldlobby W2, neonkit W2, ui owners W3-W4)
 

@@ -152,8 +152,8 @@
 --     list an End: under 1 KB). A toast that repeats a card goes: the run-over toast ("Run over after round N: ...") is sent
 --     only to a climber the SERVER found away from the fight (its own forfeit in a round, never the climber's LEAVE press:
 --     part.Pressed; reason "Left" between two rounds) or when the End with the run's rewards did not go out (the send
---     failed, or the round's end failed after its payer: run.CardOwed / RingRun.settleCard). Every other end is quiet,
---     whatever its reason (a wipe, a timeout, a draw, LEAVE, a shutdown, an error).
+--     failed, or the round's end failed after its payer, a WON round's too: run.CardOwed / RingRun.settleCard). Every
+--     other end is quiet, whatever its reason (a wipe, a timeout, a draw, LEAVE, a shutdown, an error).
 --   * Dungeon: the encounter API above (one encounter per ROOM, a fresh BattleSim with full HP, C1). Forfeit is refused in a
 --     dungeon ("Use LEAVE": DungeonService's Quit calls RemoveEncounterTeam); `present` = inside the encounter's zone part
 --     (+ ZONE_MARGIN); a leaver / leash / disconnect = RemoveEncounterTeam (the others fight on).
@@ -200,6 +200,10 @@
 --              C.SHARE_EVERY (1) s a fight and only when the number changed; then one { Share, Final = true } just before the "End", from
 --              the result's own Shares. To 0.001, and never at or above a medal's MinShare the raw share has not reached (Raid.wireShare:
 --              24.96% goes out as 0.249). Nothing about another player; none to a spectator or a leaver; never in another mode.
+--              For the client: the LAST one goes to every participant still in, also one whose "Start" never went out (the "End" goes
+--              to the same players): a Share whose battle id is not the open HUD's is ignored. A positive share under 0.0005 reads
+--              0 while the payer gives the Helper medal for any damage: what was paid is the "End"'s Rewards.Tier, never the Share.
+--              Just under a medal the last Share is 0.001 below Rewards.Share (payRaid rounds half up; its bytes are pinned).
 --   Spectators: a player who is in no battle watches the NEAREST running battle within SPECTATE_MARGIN studs of its zone
 --   (one at a time; refreshed once a second). Bandwidth: EstimateBytes approximates the remote encoding; GetNetStats()
 --   reports bytes per second per client; a 16-raid stays under 6 KB/s per client (p5battle_net16).
@@ -3373,6 +3377,11 @@ function RingRun.pay(b, part, res)
 	local winXp = (tonumber(R.XpBase) or 20) + (tonumber(R.XpPerRound) or 6) * round
 	local rw = emptyRewards()
 	rw.Cash, rw.Round, rw.Won = 0, round, false
+	if run then
+		-- (held calls C21) a text still owed from an earlier WON round whose End could not be sent: the run went on, so it
+		-- is no longer true. This round says its own below
+		run.CardOwed = nil
+	end
 	if res.WinnerSide == 1 and not part.Forfeited and not part.Left then
 		local isRecord = false
 		local okM = try(dataService(), "MutateRing", player, function(ring)
@@ -3404,6 +3413,10 @@ function RingRun.pay(b, part, res)
 			if isRecord then
 				run.Record = round
 			end
+			-- held calls C21 (review round 1): a WON round owes the run-over text too. If this round's end fails after
+			-- here, the fail-safe's End carries no rewards and no between-round card comes, so RingRun.abandon says what
+			-- the run paid (finalizeBody clears the text once the End with these rewards is out)
+			RingRun.oweCard(run, round)
 		end
 		-- (held calls C21: no "Round N won!" toast: the between-round card shows the Cash, the XP, the record, the Tokens
 		-- and, from Rewards.LevelUps, the level-ups)
@@ -3716,9 +3729,17 @@ function RingRun.finish(run, b)
 	run.State = "Ended"
 end
 
+-- Held calls C21 (review round 1): a WON round's run-over text, kept on the run like a lost round's. Called inside the
+-- payer after the money moved: never throws (no text is a missing toast; a throw would cost the End its rewards)
+function RingRun.oweCard(run, round)
+	local ok, text = pcall(RingRun.cardText, run, round)
+	run.CardOwed = (ok and type(text) == "string") and text or nil
+end
+
 -- Held calls C21: the run-over text RingRun.pay kept back for a card (run.CardOwed; finalizeBody clears it once the End
 -- with the run's rewards is out) is sent after all when that End never went out: the send failed, or the round's end
--- itself failed after the payer ran (forceRelease -> RingRun.abandon; its End "Error" carries no rewards). Never throws.
+-- itself failed after the payer ran (forceRelease -> RingRun.abandon; its End "Error" carries no rewards). A won round
+-- that goes on to the next one owes nothing (the next RingRun.pay drops the text). Never throws.
 function RingRun.settleCard(run)
 	local text = run.CardOwed
 	run.CardOwed = nil
@@ -5344,6 +5365,8 @@ function BattleService.Forfeit(player)
 	elseif b.Mode == "Ring" then
 		-- held calls C21: the climber's OWN leave (this function is BattleCommand "Forfeit"'s only way in): the RUN OVER
 		-- card follows, so RingRun.pay sends no run-over toast. All the mark does is keep that one toast back.
+		-- (BattleService.Forfeit IS the player's press. A server-side end of a ring round, a kick say, must not call it:
+		-- RingRun.dropOut is that way out, and it leaves the mark off so the climber keeps the toast.)
 		part.Pressed = true
 		RingRun.dropOut(b, part, "You left the Champion Ring.")
 	else
