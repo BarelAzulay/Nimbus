@@ -1330,6 +1330,8 @@ has more health the more players really fight it.
 
 The server reads your tier when you walk in, from your active team (pets that are training don't count). The prompt on the
 gate's pillar lets you **dare** a higher tier; you can never drop lower. Winning a dare pays the higher tier's rewards.
+The dare panel and the Raid page's **Your tier** tile name the tier chips' icons in one line: crown **Boss level**, sword
+**Boss hits**, coin **Rewards** (a narrow phone shows **Level**, **Hits**, **Rewards**).
 
 It is brutal on purpose. With a team near the top of a tier a solo win is rare (about 1 in 20), three teams win about 40 % of
 their fights, eight teams about 85 %, and group fights, won or lost, take 2 to 4 minutes. Everyone leaving or getting knocked out ends the

@@ -193,15 +193,20 @@ local function roughWidth(text, size)
 	end
 	return em * size
 end
-local function fit(label)
+-- the design width fit() gives `label` for `text` (its own text when nil): the measured width, its padding, 4 px
+local function fitW(label, text)
+	text = text or label.Text
 	local pad = label:FindFirstChildOfClass("UIPadding")
 	local inset = pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) or 0
 	local role = label:GetAttribute("FontRole") or "Body"
-	local shown = Theme.CapsRoles[role] and Theme.Caps(label.Text) or label.Text
-	local ok, size = pcall(Theme.Measure, label.Text, role, label.TextSize)
+	local shown = Theme.CapsRoles[role] and Theme.Caps(text) or text
+	local ok, size = pcall(Theme.Measure, text, role, label.TextSize)
 	local tw = math.max((ok and typeof(size) == "Vector2") and size.X or 0, roughWidth(shown, label.TextSize))
+	return math.ceil(tw) + inset + 4
+end
+local function fit(label)
 	label.AutomaticSize = Enum.AutomaticSize.X
-	label.Size = UDim2.new(0, math.ceil(tw) + inset + 4, label.Size.Y.Scale, label.Size.Y.Offset)
+	label.Size = UDim2.new(0, fitW(label), label.Size.Y.Scale, label.Size.Y.Offset)
 end
 local function fitWidth(label)
 	FITS[label] = true
@@ -1695,6 +1700,83 @@ function ArenaController.TierFacts(parent, tier, chipParent)
 	factTag(parent, "Rewards", "coin", "x" .. tostring(tier.Reward), 4)
 end
 
+-- (held-calls C52, the owner's pick A "One legend line above the rows") the tier facts' three icons named once: a muted row,
+-- crown "Boss level", sword "Boss hits", coin "Rewards", each word led by its icon (the chips' own: factTag's), 18 design px
+-- (14.4 on a phone; 17 would be 13.6), 16 px between them. The dare panel shows it under its intro, the Raid page's
+-- "Your tier" tile under its caption; the chips stay as short as they are. LEGEND_H: its row's height. A row too narrow for
+-- that (a portrait phone's "Your tier" tile, a narrow dare sheet: "Rewards" ran past the tile's edge) closes the gaps to 8 px,
+-- then drops "Boss" ("Level", "Hits", "Rewards"): always one line, every word whole at its size (FitLegend)
+ArenaController.LEGEND_H = 26
+local LEGEND = {
+	{ "crown", "Boss level", "Level" },
+	{ "sword", "Boss hits", "Hits" },
+	{ "coin", "Rewards", "Rewards" },
+	Forms = { { 16, 2 }, { 8, 2 }, { 8, 3 } }, -- tried in turn: the gap, the word (2 the long one, 3 the short)
+}
+function ArenaController.TierLegend(parent, order)
+	local row = makeFrame(parent, "Legend", { Size = UDim2.new(1, 0, 0, ArenaController.LEGEND_H), LayoutOrder = order or 0 })
+	listLayout(row, Enum.FillDirection.Horizontal, LEGEND.Forms[1][1], Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	for i, key in ipairs(LEGEND) do
+		local word = autoText(row, "Key" .. i, key[2], "Heading", 18, MUTED, i)
+		word.TextXAlignment = Enum.TextXAlignment.Left -- (before its icon: PixelIcon.Lead reads the alignment once)
+		lead(word, key[1])
+	end
+	row:SetAttribute("Form", 1)
+	row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		ArenaController.FitLegend(row)
+	end)
+	ArenaController.FitLegend(row)
+	return row
+end
+
+-- (held-calls C52) the first of LEGEND.Forms whose words and gaps fit the legend row's width (in design px: the words'
+-- scale, read off their height), the last when none does; written only when the form changes. Called on the row's size,
+-- after the dare panel's dock is made and on each Raid page refresh. A word the engine draws wider than fit() sized it
+-- (its automatic size) counts at that width: the row keeps the largest such growth it has seen (Grow), so the form it
+-- picks never swings back and forth between two refreshes
+function ArenaController.FitLegend(row)
+	local layout = row and row:FindFirstChildOfClass("UIListLayout")
+	local first = row and row:FindFirstChild("Key1")
+	if not (layout and first and first.AbsoluteSize.Y > 0 and row.AbsoluteSize.X > 0) then
+		return
+	end
+	local k = first.AbsoluteSize.Y / first.Size.Y.Offset
+	local room = row.AbsoluteSize.X / k
+	local grow = tonumber(row:GetAttribute("Grow")) or 1
+	for i = 1, #LEGEND do
+		local word = row:FindFirstChild("Key" .. i)
+		local want = word and fitW(word) or 0
+		if want > 0 and word.AbsoluteSize.X > 0 then
+			grow = math.max(grow, word.AbsoluteSize.X / k / want)
+		end
+	end
+	row:SetAttribute("Grow", grow)
+	local pick = #LEGEND.Forms
+	for f, form in ipairs(LEGEND.Forms) do
+		local need = form[1] * (#LEGEND - 1)
+		for i, key in ipairs(LEGEND) do
+			local word = row:FindFirstChild("Key" .. i)
+			need = need + (word and fitW(word, key[form[2]]) * grow or 0)
+		end
+		if need <= room then
+			pick = f
+			break
+		end
+	end
+	if row:GetAttribute("Form") == pick then
+		return
+	end
+	row:SetAttribute("Form", pick)
+	layout.Padding = UDim.new(0, LEGEND.Forms[pick][1])
+	for i, key in ipairs(LEGEND) do
+		local word = row:FindFirstChild("Key" .. i)
+		if word then
+			word.Text = key[LEGEND.Forms[pick][2]]
+			fit(word)
+		end
+	end
+end
+
 -- (U9-7 look) one live raid fight on the Raid page: a stone tile, its tier chip, the fighters and the floor tag on top, the
 -- boss's health under them as a block bar (10 red blocks on a 3 px lip) with the percent. The fight was one sentence
 function ArenaController.FightRow(parent, id, order)
@@ -1863,7 +1945,9 @@ local function buildArena()
 	listLayout(ui.TierHead, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
 	local caption = autoText(ui.TierHead, "Caption", "Your tier", "Heading", 18, MUTED, 0)
 	caption.TextXAlignment = Enum.TextXAlignment.Left
-	ui.TierFacts = makeFrame(ui.TierLine, "Facts", { Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
+	-- (held-calls C52) the legend line under the caption names the chips' icons
+	ui.TierLegend = ArenaController.TierLegend(ui.TierLine, 2)
+	ui.TierFacts = makeFrame(ui.TierLine, "Facts", { Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
 	listLayout(ui.TierFacts, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
 	ui.RewardLine = wrapText(ui.BossCard, "RewardLine", "", "Heading", 20, C.Power, 5)
 	ui.BossLine = wrapText(ui.BossCard, "Line", "", "Body", 19, INK, 6)
@@ -2281,6 +2365,9 @@ local function buildArena()
 			ui.BossLine.Text = "Walk through the iron boss gate beside the colosseum's main entrance to fight. Its pillar lets you dare a higher tier."
 		end
 		ui.TierLine.Visible = tier ~= nil
+		if ui.TierLegend then
+			ArenaController.FitLegend(ui.TierLegend) -- (held-calls C52: its words for the tile's width)
+		end
 		local tierSig = tier and table.concat({ tostring(tier.Id), tostring(tier.BossLevel), tostring(tier.Hit), tostring(tier.Reward) }, "|") or ""
 		if ui.TierSig ~= tierSig then
 			ui.TierSig = tierSig
