@@ -250,7 +250,7 @@ local function unfit(label, st)
 	if st.textSize and label.TextSize == st.textSize.set then
 		label.TextSize = st.textSize.orig
 	end
-	st.sizes, st.textSize, st.base = nil, nil, nil
+	st.sizes, st.textSize, st.base, st.scale = nil, nil, nil, nil
 end
 
 -- grows obj (a GuiObject or a BillboardGui sized in px) to its first size + d screen px
@@ -269,6 +269,22 @@ local function grow(st, obj, d)
 	if obj.Size ~= rec.set then
 		obj.Size = rec.set
 	end
+end
+
+-- (held-calls I12) a px-sized label's screen px per own px (every UIScale above it: a home's name card takes x0.8 on a
+-- phone through a ReadScale on its plate); nil for a label sized by scale or not laid out yet
+local function scaleOf(label)
+	local s = label.Size
+	if s.X.Scale == 0 and s.X.Offset > 0 and label.AbsoluteSize.X > 0 then
+		return label.AbsoluteSize.X / s.X.Offset
+	end
+	return nil
+end
+
+-- (held-calls I12) true when the scale above the label moved since its fit: the screen px the fit kept are stale
+local function scaleMoved(label, st)
+	local now = st.scale and scaleOf(label)
+	return now ~= nil and math.abs(now - st.scale) > 0.005 * st.scale
 end
 
 -- (C4 review 3) the screen's width in px (a pixel tag's px), math.huge where there is no camera
@@ -306,12 +322,21 @@ end
 -- (C4 review 3) A pixel tag grows no wider than the screen less SCREEN_PAD a side; the rest of the overflow steps its
 -- words down to the grown line (never under MIN_PX). Watch fits it again when the screen turns
 local function fit(label, st)
+	-- (held-calls I12) the boxes above scaled since the fit (a phone's x0.8 came or went): it starts again from the sign
+	-- as built (nothing shown meanwhile, so a size signal fired by the undo fits nothing)
+	if st.sizes and scaleMoved(label, st) then
+		local shown = st.shown
+		st.shown = nil
+		unfit(label, st)
+		st.shown = shown
+	end
 	if not st.sizes then
 		if label.AbsoluteSize.X <= 0 then
 			return
 		end
 		st.sizes = {}
 		st.base = label.AbsoluteSize.X
+		st.scale = scaleOf(label)
 	end
 	local size = label.TextSize
 	local orig = st.textSize and st.textSize.orig or size
@@ -438,6 +463,10 @@ function DeviceWords.Watch()
 						refit()
 						return
 					end
+				end
+				-- (held-calls I12) the same sizes drawn at another scale (a phone's x0.8 on a home's name card): fitted again
+				if scaleMoved(label, st) then
+					refit()
 				end
 			end),
 		}

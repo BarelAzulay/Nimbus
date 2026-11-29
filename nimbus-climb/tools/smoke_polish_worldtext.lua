@@ -12,14 +12,15 @@
 --                             2026-11-12 card range, named exceptions: gate and portal cards GateTag / PortalBillboard
 --                             exactly 55 (2026-11-13 owner: 55, was 45; the arena forum's Portal_Return 110, its
 --                             documented far-read exception), the
---                             own follower's pet card exactly 25 (2026-11-13 owner: 25, was 15), the Food Bowl sign >= 40). Surface
+--                             own follower's pet card exactly 25 (2026-11-13 owner: 25, was 15), a home's name card exactly 32
+--                             (held-calls I12: only the home you stand at), the Food Bowl sign >= 40). Surface
 --                             signs: 40-60 px per stud, LightInfluence 0, no TextScaled, the biggest line >= 0.95 stud
 --                             (not on a label strip of info lines only: LABEL_STRIPS, the egg row's RarityStrip) and every
 --                             line >= 0.6 stud, the text fits its box. The home nameplate: "Free home" /
 --                             "Claim it at the gate" (held-calls TOUCHWORDS) with the "+" icon; once claimed with E at the gate (Phase 2) the
 --                             owner's name, "Home Level <n>", the headshot (Players:GetUserThumbnailAsync, once per user,
 --                             cached) or the silhouette when the request fails; back to free when the owner leaves;
---                             readable from ~80 studs; the "No. N" gate signs; the podium tag of the best pet.
+--                             shown within 32 studs (held-calls I12); the "No. N" gate signs; the podium tag of the best pet.
 --   client_polish_worldtext   (client, 1920x1080) the tutorial guide sign and the NPC nameplates as the client
 --                             controllers show them (their UIScale included); the Phase 4 pet cards (PetCard, in the
 --                             PlayerGui): own and another player's follower cards and a ready card with its EVOLVE! pill,
@@ -52,6 +53,7 @@ local LABEL_STRIPS = { RarityStrip = true }
 local GATE_RANGE = 55 -- 2026-11-13 owner: 55 (was 45)
 local RETURN_RANGE = 110
 local OWN_FOLLOWER_RANGE = 25 -- 2026-11-13 owner: 25 (was 15)
+local HOME_CARD_RANGE = 32 -- (held-calls I12, Gemini's version) a home's name card: only the home you stand at (was 100)
 
 ----------------------------------------------------------------------------------------------------
 -- the audit (both worlds)
@@ -192,6 +194,9 @@ local function exactRange(gui, opts)
 	end
 	if gui.Name == "PortalBillboard" then
 		return GATE_RANGE, "a portal card"
+	end
+	if gui.Name == "Nameplate" and gui.Parent and gui.Parent.Name == "NameplateAnchor" then
+		return HOME_CARD_RANGE, "a home's name card (held-calls I12)"
 	end
 	if gui.Name == "GateTag" then
 		local ret = gui:FindFirstAncestor("Portal_Return")
@@ -417,7 +422,8 @@ end
 local function report(label, records)
 	local tags = T.tally(label .. ": every BillboardGui tag is pixel-sized with readable text (names >= " .. NAME_MIN .. " px, lines >= " .. INFO_MIN
 		.. " px, no TextScaled), outlined on a compact solid plate, LightInfluence 0, MaxDistance 50-150 (beacons further; gate / portal cards exactly "
-		.. GATE_RANGE .. ", the arena Return gate " .. RETURN_RANGE .. ", the own follower's pet card " .. OWN_FOLLOWER_RANGE .. ")", 4)
+		.. GATE_RANGE .. ", the arena Return gate " .. RETURN_RANGE .. ", the own follower's pet card " .. OWN_FOLLOWER_RANGE .. ", a home's name card "
+		.. HOME_CARD_RANGE .. ")", 4)
 	local signs = T.tally(label .. ": every SurfaceGui sign runs at 40-60 px per stud with fixed text: the biggest line >= " .. TITLE_STUDS
 		.. " stud, every line >= " .. INFO_STUDS .. " stud, fitting its box, LightInfluence 0", 4)
 	local counts = { BillboardGui = 0, SurfaceGui = 0 }
@@ -649,7 +655,7 @@ local function serverScenarios()
 			return table.concat(state, "+"), shot and shot.Image or "", disc
 		end
 
-		local plates = T.tally("home nameplates: a pixel-sized tag readable from ~80 studs (MaxDistance 80-120), name >= " .. NAME_MIN
+		local plates = T.tally("home nameplates: a pixel-sized tag shown near its home only (MaxDistance exactly " .. HOME_CARD_RANGE .. ": held-calls I12, was 80-120), name >= " .. NAME_MIN
 			.. " px over an info line >= " .. INFO_MIN .. " px, an avatar disc (Headshot / Silhouette / FreeIcon) and the '#N' badge")
 		local free = T.tally("free homes read 'Free home' / 'Claim it at the gate' with the '+' on the disc (no headshot)")
 		local signs = T.tally("every plot's gate sign reads 'No. N' on both faces in letters >= 1 stud")
@@ -687,7 +693,7 @@ local function serverScenarios()
 				end
 			end
 			kitSigns:case(numberSign ~= nil and #signProbs == 0, "spot " .. i .. ": " .. table.concat(signProbs, "; "))
-			local ok = gui ~= nil and gui:IsA("BillboardGui") and disc ~= nil and gui.Size.X.Scale == 0 and gui.MaxDistance >= 80 and gui.MaxDistance <= 120
+			local ok = gui ~= nil and gui:IsA("BillboardGui") and disc ~= nil and gui.Size.X.Scale == 0 and gui.MaxDistance == HOME_CARD_RANGE
 				and spot.NameLabel.TextSize >= NAME_MIN and spot.SubLabel.TextSize >= INFO_MIN and not spot.NameLabel.TextScaled
 			local badge = gui and gui:FindFirstChild("NumberBadge", true)
 			local badgeText = badge and badge:FindFirstChildWhichIsA("TextLabel", true)

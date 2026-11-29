@@ -490,9 +490,10 @@ the second run takes under an hour, the third a little less).
   **Claim a home**: a magic portal opens toward a free gate, walk in and press **E** there. Once you have a home, its
   big **Go home** button opens your own portal home. Nimbus' arrow leads to a free gate too. (There is no Home gate
   in the Gate Court any more.)
-- The name tag over the mailbox shows your avatar, your name, your **Home Level** and one star per **Prestige**,
-  and the podium by the gate shows a slowly turning copy of your best pet (rarest first, Rainbow and Golden copies
-  before plain ones, evolved when you evolved it). With a home, you respawn there instead of on the plaza.
+- The name tag over the mailbox shows your avatar, your name, your **Home Level** and one star per **Prestige**. It
+  shows within 32 studs, so you see the tag of the home you stand at, not every home at once; on a phone it is drawn
+  a little smaller (x0.8) so it fits the screen. The podium by the gate shows a slowly turning copy of your best pet
+  (rarest first, Rainbow and Golden copies before plain ones, evolved when you evolved it). With a home, you respawn there instead of on the plaza.
 
 ### The home portal
 

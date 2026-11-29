@@ -6126,6 +6126,12 @@ function WU.lobbySigns(screen, boards)
 		end
 	end
 	local looks = { { "Free home", "Claim it at the gate", "Free" }, { "Mia", "Home Level 3", "Owned" }, { "Alexandrovich_X", "Home Level 12 \226\128\162 2 stars", "Owned" } }
+	-- [hc-windows] (held-calls I12) the cards as a client draws them: LobbyFxController's pass fits every home's name card
+	-- (x0.8 on a phone: its gui 368x88 and a ReadScale on its plate; the base 460x110 elsewhere)
+	local LF = req("client/Controllers/LobbyFxController", true)
+	if LF and type(LF.Step) == "function" then
+		LF.Step((LF.K and LF.K.REFRESH or 0.5) + 0.01)
+	end
 	for i, look in ipairs(looks) do
 		local spot = spots[i]
 		if spot and spot.Nameplate then
