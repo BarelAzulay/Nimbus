@@ -5,7 +5,7 @@
 --                           marks + number badges + the tier chip + evolved stars on the cards, team power without busy pets
 --                           and its breakdown, no "Equip" word, PresetB sends TeamSelect(2), MenuController routes
 --   client_tb_pets_pick     pick mode: the banner + glow, one tap = TeamSet at once with the pop and the heavy sound, a swap,
---                           the holes that keep a busy pet's slot (the server's kept rule), X cancels, a gardening pet asks
+--                           the holes that keep a busy pet's slot (the server's kept rule), Back cancels, a gardening pet asks
 --                           for the recall and keeps pick mode armed (Review Focus 3), a refused TeamSet reverts AT ONCE with
 --                           the toast and re-arms, a save that never syncs says so, Auto-fill best + Undo, Clear's second tap
 --   client_tb_pets_actions  the detail's rows (Task 1's numbers), Put in team, Make fighter (a swap with slot 1), Remove, Feed and
@@ -647,7 +647,7 @@ local function clientScenarios()
 			T.check(banner().Text == "Pick your fighter", "tb pets: slot 1 asks for the fighter", banner().Text)
 			H.clickName("PickCancel")
 			KC.advance(0.05)
-			T.check(not banner().Visible, "tb pets: X cancels")
+			T.check(not banner().Visible, "tb pets: Back cancels")
 			-- one tap drops it in, at once
 			Mock.Click(H.slot(2))
 			local mark = #Mock.RemoteLog

@@ -9,17 +9,30 @@
 --                         spaces into at most two lines (each word whole on its line, measured with the face's real
 --                         widths), inside the card, under the picture and clear of Level and Power; the cards are 160 px
 --                         tall. Fails on 3c001a7c (the phone card hides its name).
---   hc_c61_three_columns  (C61) at 360x640, 375x667 and 390x844 the first grid row holds three cards lined up under the
---                         three team slots (left edges within 2 px), one width (<= 104 px, the room from slot 1's left
---                         edge to the scroll bar in three, never wider than a slot), the third card clear of the scroll
---                         bar and inside the grid, the evolution stars of the fighter's card clear of its element and
---                         team-number chips. Fails on 3c001a7c (two cards and an empty column at 360x640).
---   hc_c37_back_left      (C37) pick mode at 844x390, 640x360, 390x844, 360x640 (touch) and 1280x720 (mouse): the cancel is
---                         a stone "Back" chip (not Red) with the left-arrow lead icon at the LEFT of the banner (its right
---                         edge left of the banner's left edge), >= 200 px from the window's close X on a phone (360x640's
---                         336 px window: half its width), >= 44 px
---                         tall on touch, 16 px text on a phone and 20 on PC; "Back" and the banner's line whole; a tap
---                         ends pick mode and leaves the window open. Fails on 3c001a7c (a red X 4 px from the close X).
+--   hc_c61_three_columns  (C61) portrait, at 360x640, 375x667 and 390x844 (phones) and 480x854 and 768x1024 (wider portrait
+--                         windows, review round 1): the first grid row holds three cards or more, and at least as many as
+--                         the old 104 px grid fit (4 at 480x854, 6 at 768x1024); one width, <= 104 px, the widest the
+--                         room from slot 1's left edge to the scroll bar gives that many cards; every two neighbours 6 px
+--                         apart (the kit's shared divider: their 5 px wood edges overlap into one line, no double edge and
+--                         no hole); the first card on slot 1's left edge, the second and third within 6 px of theirs at
+--                         360x640 and 375x667; the last card's wood edge (its SignEdge, outside the face) ends 1 px or more
+--                         before the scroll bar; the fighter's two drawn stars (the LeadIcon, not the label's box) centred
+--                         between its element chip and team-number chip (clearances within 1 px) and at most 2 px into
+--                         either. Fails on 3c001a7c (two cards and an empty column at 360x640) and on a0173338 (a divider of
+--                         two wood edges, the third card's edge on the bar, three cards on a wide portrait, the stars 2 px
+--                         clear of the element chip and 2 px under the number).
+--   hc_c37_back_left      (C37) pick mode at 844x390, 640x360, 390x844, 360x640 and 1024x768 (touch), 1280x720, 960x640 and
+--                         948x640 (mouse): the cancel is a stone "Back" chip (its SignLook "Stone", not "Danger") with the
+--                         left-arrow lead icon at the LEFT of the banner (its right edge left of the banner's left edge),
+--                         >= 200 px from the window's close X on a phone (360x640's 336 px window: half its width), >= 44
+--                         px tall on touch, 16 px text on a phone and 20 on PC; on PC right after the sort chip where the
+--                         banner has the room (1280x720, the approved form), else in the sort's place with the sort put
+--                         away while picking (960x640, 948x640: review round 1); "Back" and the banner's line whole (>= 14
+--                         px on screen, 4 px spare); a tap ends pick mode, leaves the window open and brings the sort back;
+--                         on a landscape phone a second tap right after it on the team chip Back covered sends no
+--                         TeamSelect, one 0.5 s later does. Fails on 3c001a7c (a red X 4 px from the close X) and on
+--                         a0173338 (the banner's line over its sign at 960x640 and 948x640; the quick second tap changed
+--                         the active team).
 -- Deterministic: mock clock only. The viewport, the touch flags and the profile are restored at the end.
 -- Plain Lua 5.1 syntax only.
 
@@ -317,68 +330,92 @@ local function clientScenarios()
 		KC().flushErrors("hc_i10_card_names")
 	end)
 
-	-- C61: three columns under the team slots in portrait
+	-- C61: three columns (or more) from slot 1 to the scroll bar in portrait, on the kit's shared divider
 	S.hc_c61_three_columns = guarded("hc_c61_three_columns", function()
-		for _, size in ipairs({ { 360, 640 }, { 375, 667 }, { 390, 844 } }) do
+		local GAP, CAP = 6, 104 -- the kit's divider between two cards (K.PHONE_CARD[3]) and the widest card
+		-- the sizes; `slots`: the second and third columns' greatest distance from their team slots (nil: not pinned)
+		for _, size in ipairs({ { 360, 640, 6 }, { 375, 667, 6 }, { 390, 844 }, { 480, 854 }, { 768, 1024 } }) do
 			H.at(size[1], size[2], true, "hc_c61_three_columns", function(PC, tag)
 				PC.Open({})
 				KC().advance(0.6)
 				local win = H.win()
-				if not T.check(H.shown(win) and PC.Layout() == "Phone", tag .. ": the Pets window opens in the Phone layout", tostring(PC.Layout())) then
+				if not T.check(H.shown(win) and PC.Layout() == "Phone", tag .. ": the Pets window opens in the Phone layout (portrait)", tostring(PC.Layout())) then
 					return
 				end
 				local grid = H.find(win, "Grid")
 				local cards = H.cards()
-				if not T.check(grid ~= nil and #cards >= 4, tag .. ": the grid holds the cards", tostring(#cards)) then
+				if not T.check(grid ~= nil and #cards >= 8, tag .. ": the grid holds the cards", tostring(#cards)) then
 					return
 				end
 				local y0 = H.rect(cards[1]).Y
-				local row = {}
+				local row, rowCards = {}, {}
 				for _, c in ipairs(cards) do
 					if math.abs(H.rect(c).Y - y0) <= 0.5 then
 						row[#row + 1] = H.rect(c)
+						rowCards[#rowCards + 1] = c
 					end
 				end
-				T.check(#row == 3, tag .. ": the first grid row holds three cards", fmt("%d: %s", #row, table.concat((function()
-					local s = {}
-					for i, r in ipairs(row) do
-						s[i] = H.show(r)
-					end
-					return s
-				end)(), " ")))
+				local shown = {}
+				for i, r in ipairs(row) do
+					shown[i] = H.show(r)
+				end
+				local n = #row
+				local g = H.rect(grid)
+				local barL = g.R - grid.ScrollBarThickness * H.scaleOf(grid)
+				-- the old grid's count: 104 px cells on 6 px gaps in the grid less its 2 px padding each side
+				local old = math.floor((g.W - 4 + GAP) / (CAP + GAP) + 1e-6)
+				T.check(n >= 3 and n >= old, fmt("%s: the first grid row holds three cards or more, and at least the %d the old 104 px grid fit", tag, old),
+					fmt("%d: %s", n, table.concat(shown, " ")))
+				if n < 2 then
+					return
+				end
+				local sameW, gaps, worst = true, {}, 0
+				for i = 2, n do
+					sameW = sameW and math.abs(row[i].W - row[1].W) <= 0.5
+					gaps[#gaps + 1] = fmt("%.1f", row[i].X - row[i - 1].R)
+					worst = math.max(worst, math.abs(row[i].X - row[i - 1].R - GAP))
+				end
+				T.check(worst <= 0.5, tag .. ": ...every two neighbours 6 px apart (the kit's shared divider: no double wood edge, no hole)", table.concat(gaps, ", ") .. " px")
+				-- the last card's wood edge (outside its face) and 1 px before the bar: the room n cards share
+				local edge = rowCards[n]:FindFirstChild("SignEdge")
+				local edgePx = (edge and edge:IsA("UIStroke")) and edge.Thickness * H.scaleOf(grid) or 0
+				local want = math.min(CAP, math.floor((barL - 1 - edgePx - row[1].X - (n - 1) * GAP) / n + 1e-6))
+				T.check(sameW and row[1].W <= CAP + 0.5 and math.abs(row[1].W - want) <= 1,
+					tag .. ": ...one width, <= 104 px, the widest the room from slot 1 to the scroll bar gives them",
+					fmt("%.1f px (want %d: the row from %.1f, the bar at %.1f, the edge %.1f px)", row[1].W, want, row[1].X, barL, edgePx))
+				T.check(edge ~= nil and edgePx > 0 and row[n].R + edgePx <= barL - 1 + 0.5 and row[n].R <= g.R + 0.5,
+					tag .. ": ...the last card's wood edge ends 1 px or more before the scroll bar",
+					fmt("face ends %.1f + edge %.1f, bar from %.1f", row[n].R, edgePx, barL))
 				local slots = {}
 				for i = 1, 3 do
 					local s = H.find(win, "Slot" .. i)
 					slots[i] = s and H.rect(s)
 				end
-				local g = H.rect(grid)
-				local barL = g.R - grid.ScrollBarThickness * H.scaleOf(grid)
-				if #row == 3 and slots[1] and slots[2] and slots[3] then
+				if T.check(slots[1] ~= nil and slots[2] ~= nil and slots[3] ~= nil and n >= 3, tag .. ": the three team slots and three columns") then
 					local off = {}
-					local okLeft = true
 					for i = 1, 3 do
 						off[i] = row[i].X - slots[i].X
-						okLeft = okLeft and math.abs(off[i]) <= 2
 					end
-					T.check(okLeft, tag .. ": ...lined up under the three team slots (left edges within 2 px)", fmt("%.1f, %.1f, %.1f px off", off[1], off[2], off[3]))
-					-- the room the third slot's column leaves before the scroll bar, never over a slot's width or 104 px
-					local want = math.min(104, slots[1].W, math.floor(barL - slots[3].X + 0.001))
-					local sameW = math.abs(row[1].W - row[2].W) <= 0.5 and math.abs(row[2].W - row[3].W) <= 0.5
-					T.check(sameW and math.abs(row[1].W - want) <= 1 and row[1].W <= 104 + 0.5,
-						tag .. ": ...one width: the room the third column leaves before the scroll bar, never over a slot's width or 104 px",
-						fmt("%.1f / %.1f / %.1f px, want %d (slot %.1f, bar at %.1f)", row[1].W, row[2].W, row[3].W, want, slots[1].W, barL))
-					T.check(row[3].R <= barL + 0.5 and row[3].R <= g.R + 0.5, tag .. ": ...the third card clear of the scroll bar, inside the grid",
-						fmt("card ends %.1f, bar from %.1f, grid ends %.1f", row[3].R, barL, g.R))
+					T.check(math.abs(off[1]) <= 0.5, tag .. ": ...the first card on slot 1's left edge", fmt("%.1f px off", off[1]))
+					if size[3] then
+						T.check(math.abs(off[2]) <= size[3] and math.abs(off[3]) <= size[3], fmt("%s: ...the second and third within %d px of their slots", tag, size[3]),
+							fmt("%.1f, %.1f px off", off[2], off[3]))
+					end
 				end
-				-- (the pick's own risk: the narrower card puts the star row tighter against the team-number chip) the fighter's
-				-- card: evolved twice, in slot 1
+				-- (the pick's own risk: a narrower card puts the stars against the chips) the fighter's card, evolved twice: its
+				-- two DRAWN stars (the LeadIcon box, wider than the Stars label), centred between the element chip's box and the
+				-- team number's (their clearances within 1 px of each other) and at most 2 px into either (review round 1: the
+				-- label's box was checked, and the stars sat 1 px clear of the 22 px element chip and 3 px under the number)
 				local fighter = H.find(win, "Card_" .. TEAM[1])
 				local stars, number, element = fighter and fighter:FindFirstChild("Stars"), fighter and fighter:FindFirstChild("Number"), fighter and fighter:FindFirstChild("Element")
-				if T.check(stars ~= nil and H.shown(stars) and number ~= nil and H.shown(number), tag .. ": the fighter's card shows its stars and its team number") then
-					local sr = H.rect(stars)
-					local clear = not H.overlap(sr, H.rect(number)) and not (element and H.shown(element) and H.overlap(sr, H.rect(element)))
-					T.check(clear, tag .. ": ...the star row clear of the team-number and element chips",
-						fmt("stars %s, number %s, element %s", H.show(sr), H.show(H.rect(number)), element and H.show(H.rect(element)) or "-"))
+				local drawn = stars and stars:FindFirstChild("LeadIcon")
+				if T.check(drawn ~= nil and H.shown(stars) and number ~= nil and H.shown(number) and element ~= nil and H.shown(element),
+					tag .. ": the fighter's card shows its two stars, its element chip and its team number") then
+					local d, e, k = H.rect(drawn), H.rect(element), H.rect(number)
+					local clearE, clearN = d.X - e.R, k.X - d.R -- px between the drawn stars and each chip's box (< 0: into it)
+					T.check(math.abs(clearE - clearN) <= 1 + 0.01 and math.min(clearE, clearN) >= -2 - 0.01,
+						tag .. ": ...the drawn stars centred between the element chip and the team number, at most 2 px into either",
+						fmt("stars %s, element %s (%.1f px clear), number %s (%.1f px clear)", H.show(d), H.show(e), clearE, H.show(k), clearN))
 				end
 			end)
 		end
@@ -387,7 +424,10 @@ local function clientScenarios()
 
 	-- C37: the Back chip on the left in pick mode, the close X alone in its corner
 	S.hc_c37_back_left = guarded("hc_c37_back_left", function()
-		for _, size in ipairs({ { 844, 390, true }, { 640, 360, true }, { 390, 844, true }, { 360, 640, true }, { 1280, 720, false } }) do
+		-- { w, h, touch, PC form: "after" = Back right after the shown sort chip (the approved form), "sort" = in its place }
+		local sizes = { { 844, 390, true }, { 640, 360, true }, { 390, 844, true }, { 360, 640, true }, { 1024, 768, true },
+			{ 1280, 720, false, "after" }, { 960, 640, false, "sort" }, { 948, 640, false, "sort" } }
+		for _, size in ipairs(sizes) do
 			H.at(size[1], size[2], size[3], "hc_c37_back_left", function(PC, tag)
 				PC.Open({ Pick = 2 })
 				KC().advance(0.6)
@@ -406,8 +446,10 @@ local function clientScenarios()
 				for _, d in ipairs(cancel:GetDescendants()) do
 					icon = icon or (d:GetAttribute("PixelIcon") == "left" and d or nil)
 				end
-				T.check(cancel.Text == "Back" and cancel:GetAttribute("Style") ~= "Red" and icon ~= nil,
-					tag .. ": the cancel is a stone Back chip with the left arrow (not a red X)", fmt("%q style %s, arrow %s", cancel.Text, tostring(cancel:GetAttribute("Style")), tostring(icon ~= nil)))
+				-- (review round 1) the look CloudUI.SignBlock stamps (a Gray chip "Stone", a Red one "Danger"); CloudUI.Button never
+				-- sets "Style", so the old read could not fail
+				T.check(cancel.Text == "Back" and cancel:GetAttribute("SignLook") == "Stone" and icon ~= nil,
+					tag .. ": the cancel is a stone Back chip with the left arrow (not a red X)", fmt("%q look %s, arrow %s", cancel.Text, tostring(cancel:GetAttribute("SignLook")), tostring(icon ~= nil)))
 				local cr, br, xr = H.rect(cancel), H.rect(banner), H.rect(close)
 				T.check(cr.R <= br.X + 0.5, tag .. ": ...at the banner's left (its right edge left of the banner)", H.show(cr) .. " vs banner " .. H.show(br))
 				if phone then
@@ -433,17 +475,60 @@ local function clientScenarios()
 				local bw = H.textW(banner, banner.Text, banner.TextSize * bk)
 				T.check(banner.TextSize * bk >= 14 - 0.01 and bw <= br.W - 4, tag .. ": the banner's line is whole (>= 14 px)",
 					fmt("%.1f px text at %.1f px in %.1f", bw, banner.TextSize * bk, br.W))
+				local sort = H.find(win, "SortButton")
+				local sortX = sort and H.rect(sort).X
 				if not phone then
-					local sort = H.find(win, "SortButton")
+					-- (review round 1) where the banner has the room Back comes right after the sort chip (1280x720, the approved
+					-- form); on a narrow well it takes the sort's place and the sort steps aside while picking
 					local sr = sort and H.rect(sort)
-					T.check(sr ~= nil and cr.X >= sr.R - 0.5 and cr.X - sr.R <= 16, tag .. ": on PC the Back chip comes right after the sort chip",
-						sr and (H.show(sr) .. " then " .. H.show(cr)) or "no SortButton")
+					local form = (sort and H.shown(sort)) and "after" or "sort"
+					if form == "after" then
+						T.check(sr ~= nil and cr.X >= sr.R - 0.5 and cr.X - sr.R <= 16, tag .. ": on PC the Back chip comes right after the shown sort chip",
+							sr and (H.show(sr) .. " then " .. H.show(cr)) or "no SortButton")
+					else
+						T.check(sr ~= nil and math.abs(cr.X - sr.X) <= 0.5, tag .. ": on PC the Back chip takes the put-away sort chip's place",
+							sr and (H.show(sr) .. " / " .. H.show(cr)) or "no SortButton")
+					end
+					if size[4] then
+						T.check(form == size[4], fmt("%s: ...%s", tag, size[4] == "after" and "right after the sort chip here (the approved form)" or "in the sort's place here (a narrow well)"), form)
+					end
 				end
 				Mock.Click(cancel)
 				KC().advance(0.2)
 				local ring = H.find(H.find(win, "Slot2"), "PickRing")
 				T.check(not H.shown(banner) and not (ring and H.shown(ring)) and PC.IsOpen() and H.shown(win),
 					tag .. ": a tap on Back ends pick mode and leaves the window open")
+				T.check(sort ~= nil and H.shown(sort), tag .. ": ...and the sort chip is back")
+				if phone and H.rect(win).W > H.rect(win).H then
+					-- (review round 1) a landscape phone: Back sits over the hidden A / B chips; the second tap of a quick double
+					-- tap lands on B, which pick mode just uncovered, and must not change the active team. Pick mode again (a tap
+					-- on slot 2), Back, B 0.1 s later: no TeamSelect; B 0.5 s later: TeamSelect(2)
+					local b = H.find(win, "PresetB")
+					Mock.Click(H.find(win, "Slot2"))
+					KC().advance(0.3)
+					cr = H.rect(cancel)
+					if T.check(b ~= nil and H.shown(cancel) and H.overlap(cr, H.rect(b)), tag .. ": Back covers the B chip while picking", b and (H.show(cr) .. " / B " .. H.show(H.rect(b))) or "no PresetB") then
+						Mock.Click(cancel)
+						KC().advance(0.1)
+						local mark = #Mock.RemoteLog
+						Mock.Click(b)
+						KC().advance(0.05)
+						local sent = {}
+						for _, call in ipairs(KC().serverCalls("BattleRequest", mark)) do
+							sent[#sent + 1] = tostring(call.args[1]) .. "(" .. tostring(call.args[2]) .. ")"
+						end
+						T.check(#sent == 0 and b:GetAttribute("Selected") ~= true, tag .. ": ...a second tap 0.1 s after Back, on the uncovered B, changes no team", table.concat(sent, " "))
+						KC().advance(0.5)
+						mark = #Mock.RemoteLog
+						Mock.Click(b)
+						local calls = KC().serverCalls("BattleRequest", mark)
+						T.check(#calls == 1 and calls[1].args[1] == "TeamSelect" and calls[1].args[2] == 2, tag .. ": ...a tap on B 0.5 s later picks team B", tostring(#calls))
+						local snap = H.snapshot()
+						snap.Teams.Active = 2 -- the server's answer, so the window has no team change left waiting
+						KC().toClient("ProfileSync", snap)
+						KC().advance(0.2)
+					end
+				end
 			end)
 		end
 		KC().flushErrors("hc_c37_back_left")
