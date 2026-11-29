@@ -2190,7 +2190,7 @@ end
 -- owner's ruling 2026-11-14: the ribbon is for window titles only); each difficulty's row is a stone block whose lip and
 -- side bar carry the difficulty's colour. The dark wells, the coloured numbers, the round corners went.
 P5.STAT_TILES = {
-	{ "Matches", "Matches played", "mountain", Theme.Sign.Sky },
+	{ "Matches", "Matches played", "flag", Theme.Sign.Sky }, -- (held-calls C38) the finish flag (was the mountain)
 	{ "Wins", "Victories", "trophy", Theme.Sign.Sky },
 	{ "WinRate", "Win rate", "target", Theme.Sign.Sky },
 	{ "Tokens", "Cloud Tokens", "token", Theme.Sign.Gold }, -- (playtest 2026-11-28 C20: Theme.Currency.Tokens.Name) -- the chip's coin is the token icon (U7a: no second coin)
