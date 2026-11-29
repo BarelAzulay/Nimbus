@@ -468,3 +468,30 @@ records. Nine gaps, each with where it went:
 | 7 | Seven rows of section 7 had no check | the table under section 7 | `X.shutdown`, `X.lostEnds`, `X.dungeonFight`, `X.noCard`, the second watcher in `hc_i3_live_share` A; the rest marked "by reading" |
 | 8 | The size check was one ready pet, the plan asks for three; the ring's lost End was printed, never asserted | 6 | `X.sizes` |
 | 9 | A failed end after the payer ran lost the only message with the run's totals | 2.3, section 4, 7, decision 13 | `X.noCard` |
+
+## 14. As built (stage S, 2026-11-29)
+
+Commits on `hc-fight`: `b9ddeddc` (the checks and this note), `c32c234f` (revision 2: the design read's checks and
+45 more recorded numbers, still no `src` edit), `44723ba4` (the build), `a96eb79e` (a "Top damage" line beside the
+two older raid toast pins). The report with the evidence and the "held for review" list:
+`.superpowers/held-calls/WAVE1B_hc-fight.md`.
+
+Where the built code differs from, or adds to, the sections above:
+- **Names.** `RingRun.keepUps` / `writeUps` (the run's map), `RingRun.upsList` / `readyKeys` (the readers),
+  `BattleService.UpsReport(keys, ups)` (the one guarded builder), `RingRun.settleCard` (the owed run-over text),
+  `Raid.wireShare` / `shares` / `lastShare` / `lastShares`, `Dg.keepUp` / `Dg.grantXp`, EventService's `raidPercent` /
+  `topDamageText`. No new local in BattleService (139), PetCareService (107), DungeonService (84) or BattleSim (172);
+  EventService 64 to 66.
+- **`GrantXp`'s three new values** come back only when a level was gained; `ready` is then a boolean.
+- **The last `Share`** goes to every participant still in, also one whose `Start` never went out (the End goes to
+  the same players); a live `Share` only after the `Start`.
+- **The win toast has no "Top damage" part** when one raider is left, when the best raider still in has left the
+  game, or when its share rounds to 0% (it can only then: the leavers did nearly all the damage).
+- **Pins flipped** (each run red against a clean checkout of the base with `--root`,
+  `evidence\hc-fight\red_on_base_flipped_pins.log`, 10 lines): `smoke_p4_care.lua` (three lines), `smoke_p4_ring.lua`
+  958 and 1424 (and one line for the round-won and level-up toasts), `smoke_p3_flow.lua` 1414 and a new line at 2102,
+  `smoke_ring_noheal.lua` 427, a new line in `smoke_p3_fix_server.lua` at 647.
+- **A mutation proof** (`evidence\hc-fight\mutations_stage_S.txt`): 27 one-rule changes to the new code, each run
+  against the lane's scenarios; 26 turn them red. The one that does not ("a `Share` to spectators too") changes
+  nothing a client can see: a spectator is never in the participants' list the sender walks, and a fighter's `Start`
+  goes out earlier in the same flush.
