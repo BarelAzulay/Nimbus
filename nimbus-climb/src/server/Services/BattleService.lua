@@ -75,7 +75,9 @@
 --   flag BattleService.PayRaidRewards (default true: this service pays the raid tiers; see "Rewards"),
 --   Shutdown() (what game:BindToClose runs; tests call it: every running battle ends void with Reason "Shutdown", new
 --   battles are refused), SetClosing(bool) (tests: reopen after a Shutdown),
---   LevelSnapshot(player, keys) / LevelReport(player, keys, snapshot) (team balance: the loss screen's server-side levels),
+--   LevelSnapshot(player, keys) / LevelReport(player, keys, snapshot, ups | nil) (team balance: the loss screen's server-side
+--   levels; held calls C21: a row gets Ready = true for a pet of `ups` that can evolve now), UpsReport(keys, ups) -> { { Name,
+--   Level, Ready }... } | nil (held calls C21: a run's level-ups for its last message; DungeonService reads both),
 --   BattleService.Debug = nil | { FailEnd = n, HoldEnd = bool, RaidNow = fn } (tests: the next n battle ends fail, to exercise the
 --   fail-safe that frees the players, ring / pocket / raid, sends "End" and fires BattleEnded with Reason "Error" exactly once;
 --   HoldEnd leaves a finished dungeon sim un-finalized so the 10 s fail-safe shows; RaidNow replaces os.time for the reward clocks).
@@ -126,7 +128,8 @@
 --     2026-10-30): after every won round run.Hp[key] = the HP share the pet ended with (BattleSim Result().Units) and a pet
 --     at 0 HP goes into run.Fainted; the next round fields only RingRun.liveKeys(run), each with HpFraction = its share
 --     (KeysInBattle still locks every run key). A won round that leaves no pet standing ends the run (reason "Fainted",
---     the wins stay paid, the toast "Your whole team fainted: the run is over"); a new run starts at full HP. The run's
+--     the wins stay paid; its End is the loss screen, the toast "Your whole team fainted: the run is over" only when
+--     that End could not be sent); a new run starts at full HP. The run's
 --     pocket comes from the shared pool (St.pocketBusy) via ArenaBuilder.BuildPocket(index, "Ring"). Every round is a fresh BattleSim (Mode "Ring", Zone
 --     44 x 44, Teams = { the player's spec, BattleCatalog.ChampionTeam(round, seed) }, TimeLimit 90: a timeout is a loss).
 --     A WIN pays once (payOnce / RingRun.pay: Cash = BattleCatalog.RingRewards(round, TycoonService.IncomePerSecond(player),
@@ -138,9 +141,19 @@
 --     (the return teleport RETURN_DELAY later, release, FreePocket, Ring.Runs + 1 written at once) and the round that ends
 --     the run pays a third of its XP under the real-loss gate (BattleCatalog.LossXp; never for a forfeit, a leave, a
 --     disconnect or a shutdown). The final "End" carries Rewards.Final = true and Rewards.Run = { Wins, Cash, Xp, Tokens,
---     Round, Start, Record, Best }. "Start" carries Ring = { Round, Best, Start, Champion = { PetId, Level, Tier, Boss, Name } };
+--     Round, Start, Record, Best, Ups }. "Start" carries Ring = { Round, Best, Start, Champion = { PetId, Level, Tier, Boss, Name } };
 --     BattleEnded fires with Mode "Ring", Round and Won. When a run ends the Portal_Ring attribute RingBoard =
 --     "Alex|31;Sam|24;Kim|20" (the best records in this server) is rewritten.
+--     Held calls C21 (hc-fight stage S), "no toast in a fight: the cards say it": a won round sends NO toast (no "Round N
+--     won!", no level-up toast: PetCareService.GrantXp is quiet for the source "Ring"); Rewards.LevelUps keeps the count for
+--     the between-round card. The run keeps which pets levelled (run.Ups, by pet key: each pet once, at its newest level) and
+--     its LAST End says it: Rewards.Run.Ups = { { Name, Level, Ready = true | nil }... } (Ready: can evolve now), or, on a
+--     lost run (Wipe / Timeout / Fainted: the loss screen), Ready = true on the rows of Rewards.Pets and no Run.Ups (one
+--     list an End: under 1 KB). A toast that repeats a card goes: the run-over toast ("Run over after round N: ...") is sent
+--     only to a climber the SERVER found away from the fight (its own forfeit in a round, never the climber's LEAVE press:
+--     part.Pressed; reason "Left" between two rounds) or when the End with the run's rewards did not go out (the send
+--     failed, or the round's end failed after its payer: run.CardOwed / RingRun.settleCard). Every other end is quiet,
+--     whatever its reason (a wipe, a timeout, a draw, LEAVE, a shutdown, an error).
 --   * Dungeon: the encounter API above (one encounter per ROOM, a fresh BattleSim with full HP, C1). Forfeit is refused in a
 --     dungeon ("Use LEAVE": DungeonService's Quit calls RemoveEncounterTeam); `present` = inside the encounter's zone part
 --     (+ ZONE_MARGIN); a leaver / leash / disconnect = RemoveEncounterTeam (the others fight on).
@@ -182,6 +195,11 @@
 --   "Lobby"    the duel lobby status (above).
 --   "Area"     (bug batch 6, boss raids) { BattleId, Out = true, Left = seconds } a raider out of the fight area (Raid.watchArea) | { BattleId,
 --              Out = false } back in; to that raider only.
+--   "Share"    (held calls I3, boss raids) { Share = 0..1 } the RECEIVER's own damage share (BattleSim:LiveShares(): its team's damage /
+--              the damage of every player team of side 1, leavers counted), to each fighter that has had its "Start", at most once every
+--              C.SHARE_EVERY (1) s a fight and only when the number changed; then one { Share, Final = true } just before the "End", from
+--              the result's own Shares. To 0.001, and never at or above a medal's MinShare the raw share has not reached (Raid.wireShare:
+--              24.96% goes out as 0.249). Nothing about another player; none to a spectator or a leaver; never in another mode.
 --   Spectators: a player who is in no battle watches the NEAREST running battle within SPECTATE_MARGIN studs of its zone
 --   (one at a time; refreshed once a second). Bandwidth: EstimateBytes approximates the remote encoding; GetNetStats()
 --   reports bytes per second per client; a 16-raid stays under 6 KB/s per client (p5battle_net16).
@@ -201,7 +219,8 @@
 -- BattleRequest (action, a, b): "TeamSet" (preset 1-3, {keys}), "TeamSelect" (preset) (DataService validates: owned,
 --   unique, not training, at most 3 keys: "Teams have 3 pets: a fighter and two helpers"), "Challenge" (userId),
 --   "ChallengeReply" (userId, accept), "Queue", "Unqueue", "RaidDare" (tierId), "LeaveRaid", "Ring" (startRound). Type-checked, a
---   cooldown per action plus a shared bucket (req: burst 4, refill 1/s); refusals answer with a side toast (never centred).
+--   cooldown per action plus a shared bucket (req: burst 4, refill 1/s); refusals answer with a side toast (never centred). A saved
+--   "TeamSet" sends no toast (held calls C21: the Pets window shows the saved team); "TeamSelect" keeps its own.
 --
 -- Teams (4.8): the active preset (DataService.ActiveTeamKeys, at most GetTeams().Slots = 3 pets: slot 1 = the fighter), each
 --   key as { Key, PetId, Def = PetKeys.DefOf(key, profile), Level, Tier, Slot, Evo, Train, Xp, XpNext } (hybrids and tier
@@ -253,7 +272,8 @@
 --     left is a hop that lands while that save and its retries are failing (one extra payout at most for each such hop, no worse than a store
 --     outage's other effects); a load that fails outright is provisional: no team, so no fight.
 --   * Double Rewards (EventService's hour) doubles the Tokens (BattleCatalog.Events.DoubleRewardsMultiplier).
---   * Pet XP goes through PetCareService.GrantXp (level caps, level-up toasts); DataService.AddPetXp without it.
+--   * Pet XP goes through PetCareService.GrantXp (level caps; a level-up toast for a duel and a raid, none for the Ring:
+--     held calls C21); DataService.AddPetXp without it (its levels are counted, it has no names for Run.Ups).
 -- EventService integration: SetRaidBoss(bossId) is the rotation; GetRaidStatus() is non-nil from Init on; a FLOOR fight's start calls
 --   EventService.RaidFloorStarted({ Kind, BossId, Name, BattleId, Tier, Source = "floor" }) (the server-wide sky and the boards follow the floor
 --   fight); BattleEnded fires once per fight (Mode "Raid", Reason "BossDown" | "Wipe" | "Timeout" | "Abandoned", RaidTier, RaidFloor) after the
@@ -368,6 +388,7 @@ local C = {
 	DUEL_PAD_OUTSIDE = 5, -- studs outside the duel floor where the duellists stand (the ring's pads)
 	ZONE_HEIGHT = 30, -- Size.Y of the zone in "Start"
 	SPECTATOR_SNAPSHOT_EVERY = 2, -- spectators get every 2nd snapshot (5 Hz)
+	SHARE_EVERY = 1, -- held calls I3: seconds between two "Share" rounds of a raid fight (each fighter's own damage share)
 	TOAST_GAP = 1.5, -- the same toast text is not repeated within this many seconds
 	REFUSAL_TOAST_GAP = 3, -- one command-refusal toast (NotInZone / Charging / Cooldown / OutOfReach) per this many seconds per player
 	COMMAND_BURST = 12, -- BattleCommand token bucket (4.4: burst 12, refill 8/s; a frantic player sends ~3/s)
@@ -1203,6 +1224,11 @@ local function flush(b)
 			end
 		end
 	end
+	-- held calls I3: every raid fighter's own damage share, at most once a second (Raid.shares). Under pcall: a failure
+	-- there is no tick error (five of those end a battle) and never costs the snapshots above
+	if b.Mode == "Raid" then
+		pcall(Raid.shares, b)
+	end
 end
 
 local function stepOnce(b)
@@ -1353,28 +1379,35 @@ local function grantGems(player, n)
 end
 
 -- pet XP to every key of the team (PetCareService.GrantXp: level caps + level-up toasts; DataService.AddPetXp without
--- it). Returns the levels gained in total.
+-- it). Returns the levels gained in total, and (held calls C21) the pets that gained a level in this grant:
+-- { { Key, Name, Level, Ready = true | nil }... } from GrantXp's own name, new level and "can evolve now". A duel and a
+-- raid take the first value only (their level-up toast says the rest); the Ring keeps the list on the run. The
+-- AddPetXp fallback has no names: its levels are counted, the list gets no entry.
 local function grantXp(player, keys, xp, source)
 	if not finite(xp) or xp <= 0 or type(keys) ~= "table" then
-		return 0
+		return 0, {}
 	end
 	local care = petCareService()
 	local DS = dataService()
 	local ups = 0
+	local list = {}
 	for _, key in ipairs(keys) do
 		local done = false
 		if hasFn(care, "GrantXp") then
-			local ok, given, levels, why = pcall(care.GrantXp, player, key, xp, source)
+			local ok, given, levels, why, name, level, ready = pcall(care.GrantXp, player, key, xp, source)
 			if ok and not (given == 0 and why == "Pet care is not ready yet") then
 				done = true
 				ups = ups + (tonumber(levels) or 0)
+				if (tonumber(levels) or 0) > 0 and type(name) == "string" and finite(level) then
+					list[#list + 1] = { Key = key, Name = name, Level = level, Ready = (ready == true) or nil }
+				end
 			end
 		end
 		if not done and hasFn(DS, "AddPetXp") then
 			ups = ups + (tonumber(try(DS, "AddPetXp", player, key, xp)) or 0)
 		end
 	end
-	return ups
+	return ups, list
 end
 
 local function petName(petId)
@@ -2179,13 +2212,18 @@ local function finalizeBody(b, forcedReason)
 	b.Result = result
 	-- "End" to every receiver and every participant still here
 	local public = publicResult(result)
+	-- held calls I3: first each raid fighter's LAST share, the result's own (the live one is up to a second old). Under
+	-- pcall: it can never break an end
+	if b.Mode == "Raid" then
+		pcall(Raid.lastShares, b, result)
+	end
 	local told = {}
 	for _, part in ipairs(b.PartList) do
 		local player = part.Player
 		if not part.Left and isPlayer(player) then
 			told[player] = true
 			local outcome = outcomeOf(result, part)
-			send(player, "End", {
+			local sent = send(player, "End", {
 				BattleId = b.Id,
 				Mode = b.Mode,
 				Result = public,
@@ -2195,6 +2233,11 @@ local function finalizeBody(b, forcedReason)
 				Spectator = false,
 				Reason = result.Reason,
 			}, b.Id)
+			if sent and b.Ring and result.Rewards[part.UserId] then
+				-- held calls C21: the End with the run's rewards is out, so the card says what the run-over toast said
+				-- (RingRun.pay kept that text back on the run: RingRun.settleCard sends it when this never happens)
+				b.Ring.CardOwed = nil
+			end
 		end
 	end
 	for player in pairs(b.Receivers) do
@@ -3092,8 +3135,82 @@ function BattleService.LevelSnapshot(player, keys)
 	return out
 end
 
-function BattleService.LevelReport(player, keys, snapshot)
+-- Held calls C21 (hc-fight stage S): the Ring and the Dungeon send no level-up toast; a run KEEPS which pets levelled
+-- and its last message says it. `ups` below is that keep: a map by pet key of { Name, Level, Ready = true | nil }, each
+-- pet once, at its newest level (a ring run's run.Ups: RingRun.keepUps; a dungeon member's Ups: DungeonService).
+-- Every read and write of it runs after money moved or before a player is let go, so NONE of it may throw: the readers
+-- below run under pcall and answer "nothing" for anything they cannot read (a missing list is a missing row on a card;
+-- a throw would be a paid player with no rewards on the End, or a run left "Ending" for good).
+
+-- (unguarded: call it through BattleService.UpsReport) the list in team order
+function RingRun.upsList(keys, ups)
+	local list = {}
+	if type(keys) ~= "table" or type(ups) ~= "table" then
+		return list
+	end
+	for _, key in ipairs(keys) do
+		local up = ups[key]
+		if type(up) == "table" and type(up.Name) == "string" and finite(up.Level) then
+			list[#list + 1] = { Name = up.Name, Level = up.Level, Ready = (up.Ready == true) or nil }
+		end
+	end
+	return list
+end
+
+-- (unguarded: LevelReport calls it under pcall) { [key] = true } for the pets that levelled and can evolve now
+function RingRun.readyKeys(keys, ups)
+	local out = {}
+	if type(keys) ~= "table" or type(ups) ~= "table" then
+		return out
+	end
+	for _, key in ipairs(keys) do
+		local up = ups[key]
+		if type(up) == "table" and up.Ready == true then
+			out[key] = true
+		end
+	end
+	return out
+end
+
+-- (unguarded: call it through RingRun.keepUps) one grant's level-ups onto the run
+function RingRun.writeUps(run, list)
+	if type(run) ~= "table" or type(list) ~= "table" then
+		return
+	end
+	if type(run.Ups) ~= "table" then
+		run.Ups = {}
+	end
+	for _, up in ipairs(list) do
+		if type(up) == "table" and type(up.Key) == "string" then
+			run.Ups[up.Key] = up
+		end
+	end
+end
+
+-- the pets that levelled in one grant of a round (grantXp's list) stay on the run. Called inside the payer: never throws
+function RingRun.keepUps(run, list)
+	pcall(RingRun.writeUps, run, list)
+end
+
+-- BattleService.UpsReport(keys, ups) -> { { Name, Level, Ready = true | nil }... } in team order | nil when there is
+-- none (or `ups` cannot be read): what a run's last message carries (a ring run's Rewards.Run.Ups; DungeonService's
+-- End reads it for a member's Ups). Never throws.
+function BattleService.UpsReport(keys, ups)
+	local ok, list = pcall(RingRun.upsList, keys, ups)
+	if ok and type(list) == "table" and #list > 0 then
+		return list
+	end
+	return nil
+end
+
+-- `ups` (optional, held calls C21): the run's level-ups; a row whose pet levelled in the run and can evolve now carries
+-- Ready = true (the loss screen says "ready to evolve!" there). Junk in it never costs the rows.
+function BattleService.LevelReport(player, keys, snapshot, ups)
 	local current = BattleService.LevelSnapshot(player, keys)
+	local okR, ready = pcall(RingRun.readyKeys, keys, ups)
+	if not okR or type(ready) ~= "table" then
+		ready = {}
+	end
 	local rows = {}
 	for _, key in ipairs(type(keys) == "table" and keys or {}) do
 		local start = type(snapshot) == "table" and snapshot[key] or current[key]
@@ -3105,6 +3222,7 @@ function BattleService.LevelReport(player, keys, snapshot)
 			After = current[key].Level,
 			XpFrac = current[key].XpFrac,
 			XpBefore = start.XpFrac,
+			Ready = ready[key],
 		}
 	end
 	return rows
@@ -3113,10 +3231,14 @@ end
 -- the reasons that are a LOST run (the loss screen: Rewards.Pets + Start); never a forfeit, a leave, a shutdown or an error
 RingRun.LOST = { Wipe = true, Timeout = true, Fainted = true }
 
+-- (one list an End, held calls C21: the loss rows carry Ready, so the summary's Ups goes: both would pass 1 KB)
 function RingRun.addLossReport(rw, run)
 	if run then
-		rw.Pets = BattleService.LevelReport(run.Player, run.Keys, run.StartLevels)
+		rw.Pets = BattleService.LevelReport(run.Player, run.Keys, run.StartLevels, run.Ups)
 		rw.Start = run.Start
+		if type(rw.Run) == "table" then
+			rw.Run.Ups = nil
+		end
 	end
 end
 
@@ -3134,6 +3256,7 @@ function RingRun.summary(run, round)
 		Start = run.Start,
 		Record = run.Record, -- the round of the new record set in this run, or nil
 		Best = max(tonumber(run.Best0) or 0, tonumber(run.Record) or 0),
+		Ups = BattleService.UpsReport(run.Keys, run.Ups), -- held calls C21: the pets that levelled in the run (nil: none)
 	}
 end
 
@@ -3268,7 +3391,9 @@ function RingRun.pay(b, part, res)
 		end
 		local tokens = tonumber(rewards.Tokens) or 0
 		grantTokens(player, tokens)
-		rw.LevelUps = grantXp(player, part.Keys, winXp, "Ring")
+		local ups
+		rw.LevelUps, ups = grantXp(player, part.Keys, winXp, "Ring")
+		RingRun.keepUps(run, ups) -- held calls C21: no level-up toast for the Ring; the run's last End names them
 		rw.Cash, rw.Xp, rw.Tokens, rw.Record, rw.Next, rw.Won = cash, winXp, tokens, isRecord, round + 1, true
 		rw.Seconds = rewards.Seconds
 		if run then
@@ -3280,14 +3405,8 @@ function RingRun.pay(b, part, res)
 				run.Record = round
 			end
 		end
-		local text = "Round " .. round .. " won! +$" .. RingRun.money(cash) .. ", +" .. winXp .. " XP"
-		if isRecord then
-			text = text .. " (new record: x3 Cash!)"
-		end
-		if tokens > 0 then
-			text = text .. " +" .. tokens .. " Tokens"
-		end
-		notify(player, text, "good", 4)
+		-- (held calls C21: no "Round N won!" toast: the between-round card shows the Cash, the XP, the record, the Tokens
+		-- and, from Rewards.LevelUps, the level-ups)
 		return rw
 	end
 	local xp = 0
@@ -3298,7 +3417,9 @@ function RingRun.pay(b, part, res)
 		end
 	end
 	if xp > 0 then
-		rw.LevelUps = grantXp(player, part.Keys, xp, "Ring")
+		local ups
+		rw.LevelUps, ups = grantXp(player, part.Keys, xp, "Ring")
+		RingRun.keepUps(run, ups)
 	end
 	rw.Xp = xp
 	if run then
@@ -3310,7 +3431,17 @@ function RingRun.pay(b, part, res)
 	if RingRun.LOST[res.Reason] and not part.Forfeited and not part.Left then
 		RingRun.addLossReport(rw, run)
 	end
-	notify(player, RingRun.cardText(run, round), "info", 6)
+	-- Held calls C21, "a toast that repeats a card goes": this End carries the run (the loss screen, or the RUN OVER
+	-- card), so the run-over toast is sent at once only to a climber the SERVER found away from the fight (its own
+	-- forfeit: the presence check, the leash, an obby match, a disconnect; never the climber's own LEAVE press,
+	-- part.Pressed). For everyone else, whatever the reason (a wipe, a timeout, a draw, LEAVE), the text is kept on the
+	-- run until that End has gone out: RingRun.settleCard sends it after all when it never does.
+	local text = RingRun.cardText(run, round)
+	if (part.Forfeited and not part.Pressed) or not run then
+		notify(player, text, "info", 6)
+	else
+		run.CardOwed = text
+	end
 	return rw
 end
 
@@ -3419,7 +3550,9 @@ function RingRun.nextRound(run, round)
 	local ok, why = RingRun.startRound(run)
 	if not ok and why == "Fainted" then
 		RingRun.endRun(run, nil, "Fainted")
-		notify(player, RingRun.FAINTED_TEXT, "bad", 5)
+		if not run.CardSent then
+			notify(player, RingRun.FAINTED_TEXT, "bad", 5) -- (held calls C21: only when no loss screen says it)
+		end
 	elseif not ok then
 		notify(player, why or "The Champion Ring could not continue", "bad", 4)
 		RingRun.endRun(run, nil, "Error")
@@ -3478,7 +3611,10 @@ function RingRun.afterBattle(b, result)
 			run.Battle = nil
 			unregister(b)
 			RingRun.endRun(run, nil, "Fainted")
-			notify(player, RingRun.FAINTED_TEXT, "bad", 5)
+			if not run.CardSent then
+				-- (held calls C21: the loss screen is titled "your whole team fainted": the toast only when its End did not go out)
+				notify(player, RingRun.FAINTED_TEXT, "bad", 5)
+			end
 			return
 		end
 		run.State = "Intermission"
@@ -3513,7 +3649,7 @@ function RingRun.endRun(run, b, reason)
 	if b == nil and isPlayer(player) then
 		-- between two rounds: the client only knows the last round was won; the result card data goes out now
 		local round = max(1, (tonumber(run.Round) or 1) - 1)
-		send(player, "End", {
+		run.CardSent = send(player, "End", {
 			BattleId = run.LastId,
 			Mode = "Ring",
 			Round = round,
@@ -3523,9 +3659,14 @@ function RingRun.endRun(run, b, reason)
 			Spectator = false,
 			Reason = reason or "Left",
 		}, run.LastId)
-		if reason ~= "Forfeit" then
+		-- Held calls C21, "a toast that repeats a card goes": that End is the loss screen (Fainted) or the RUN OVER card,
+		-- so the run-over toast is only for a climber the SERVER found away ("Left": ran off, an obby match, dead at the
+		-- next round's start, gone) and for one whose End did not go out. Everything else is quiet (LEAVE was already).
+		if reason == "Left" or not run.CardSent then
 			notify(player, RingRun.cardText(run, round), "info", 6)
 		end
+	elseif b ~= nil then
+		RingRun.settleCard(run) -- the round's own End carried the run: its toast only if that End never went out
 	end
 	task.delay(C.RETURN_DELAY, function()
 		local ok, err = pcall(RingRun.finish, run, b)
@@ -3575,9 +3716,21 @@ function RingRun.finish(run, b)
 	run.State = "Ended"
 end
 
+-- Held calls C21: the run-over text RingRun.pay kept back for a card (run.CardOwed; finalizeBody clears it once the End
+-- with the run's rewards is out) is sent after all when that End never went out: the send failed, or the round's end
+-- itself failed after the payer ran (forceRelease -> RingRun.abandon; its End "Error" carries no rewards). Never throws.
+function RingRun.settleCard(run)
+	local text = run.CardOwed
+	run.CardOwed = nil
+	if type(text) == "string" then
+		notify(run.Player, text, "info", 6)
+	end
+end
+
 -- the fail-safe path (forceRelease of a ring battle): the record closed, the run forgotten (the pocket is freed by
 -- forceRelease itself)
 function RingRun.abandon(run)
+	RingRun.settleCard(run)
 	RingRun.closeRecord(run)
 	if St.ringRuns[run.Player] == run then
 		St.ringRuns[run.Player] = nil
@@ -3847,6 +4000,89 @@ function Raid.now()
 		return dbg.RaidNow()
 	end
 	return os.time()
+end
+
+-- Held calls I3 (hc-fight stage S): every raid fighter sees its own damage share live ("Your share 18%", the next medal).
+-- The ONE snapshot goes to every fighter, so a fighter's own share rides in a small message of its own: BattleState
+-- "Share" { Share = 0..1 } at most once every C.SHARE_EVERY seconds a fight, and one last { Share, Final = true } just
+-- before the End. Read-only: the damage is the sim's (BattleSim:LiveShares(), the result code's own expression), nothing
+-- here draws a random number, pays or writes to the sim; the reward path (payRaid, BattleCatalog.RaidTier) is not touched.
+-- A fighter gets its own share only; a spectator and a leaver get none.
+
+-- a share as it goes on the wire: rounded to 0.001 and kept on the raw share's side of every medal's MinShare. The medal
+-- is decided on the RAW share (BattleCatalog.RaidTier: share >= MinShare), so plain rounding would send 24.96% as 0.25
+-- and the client's row would read "Gold" for a Silver: it goes out as 0.249. (payRaid's Rewards.Share is rounded half up
+-- and stays so: its bytes are pinned. Away from a medal's edge the two numbers are equal.)
+function Raid.wireShare(share)
+	local s = tonumber(share) or 0
+	if s ~= s or s <= 0 then
+		return 0
+	end
+	if s >= 1 then
+		return 1
+	end
+	local n = floor(s * 1000 + 0.5)
+	local tiers = BattleCatalog and type(BattleCatalog.Raid) == "table" and BattleCatalog.Raid.Tiers or nil
+	for _, tier in ipairs(type(tiers) == "table" and tiers or {}) do
+		local m = type(tier) == "table" and tonumber(tier.MinShare) or nil
+		if m and m > 0 then
+			if s < m and n / 1000 >= m then
+				n = n - 1
+			elseif s >= m and n / 1000 < m then
+				n = n + 1
+			end
+		end
+	end
+	return max(0, min(1000, n)) / 1000
+end
+
+-- the live round (flush calls it under pcall after every tick of a raid fight): by the wall clock, so a server that
+-- catches up never sends two; to every participant still in who has had its "Start"; only a number that differs from
+-- the last one sent to that fighter (the first always goes out, a 0 too)
+function Raid.shares(b)
+	if b.Mode ~= "Raid" or b.State ~= "Running" then
+		return
+	end
+	local t = now()
+	if b.ShareAt and t - b.ShareAt < C.SHARE_EVERY then
+		return
+	end
+	b.ShareAt = t
+	local ok, shares = pcall(b.Sim.LiveShares, b.Sim)
+	if not ok or type(shares) ~= "table" then
+		return
+	end
+	for _, part in ipairs(b.PartList) do
+		local player = part.Player
+		if not part.Left and isPlayer(player) and b.Receivers[player] == true and not b.Spectators[player] then
+			local n = Raid.wireShare(shares[part.UserId])
+			if part.ShareSent ~= n and send(player, "Share", { Share = n }, b.Id) then
+				part.ShareSent = n
+			end
+		end
+	end
+end
+
+-- one fighter's last share: its entry of the result's own Shares (the number its medal is decided on); a missing entry is 0
+function Raid.lastShare(b, part, result)
+	local player = part.Player
+	if part.Left or not isPlayer(player) or b.Spectators[player] then
+		return
+	end
+	local shares = type(result) == "table" and type(result.Shares) == "table" and result.Shares or nil
+	send(player, "Share", { Share = Raid.wireShare(shares and shares[part.UserId] or 0), Final = true }, b.Id)
+end
+
+-- the last round (finalizeBody calls it under pcall after the rewards, before the "End"s): the live number is up to a second
+-- old, so the row would otherwise end on a share the medal was not decided on. Every fighter in its own guarded step: one
+-- failure never costs the later fighters theirs
+function Raid.lastShares(b, result)
+	if b.Mode ~= "Raid" then
+		return
+	end
+	for _, part in ipairs(b.PartList) do
+		pcall(Raid.lastShare, b, part, result)
+	end
 end
 
 -- a new fight for the tier: the real floor when it is free, else a pocket. -> battle | nil, reason
@@ -5106,6 +5342,9 @@ function BattleService.Forfeit(player)
 	elseif b.Mode == "Duel" then
 		forfeitDuel(b, part, "You forfeited the duel.")
 	elseif b.Mode == "Ring" then
+		-- held calls C21: the climber's OWN leave (this function is BattleCommand "Forfeit"'s only way in): the RUN OVER
+		-- card follows, so RingRun.pay sends no run-over toast. All the mark does is keep that one toast back.
+		part.Pressed = true
 		RingRun.dropOut(b, part, "You left the Champion Ring.")
 	else
 		forfeitSolo(b, part, "You left the battle.")
@@ -5358,8 +5597,7 @@ local function teamSet(player, preset, keys)
 	end
 	local ok, why = try(DS, "SetTeam", player, preset, clean)
 	if ok == true then
-		notify(player, "Team " .. preset .. " saved.", "good", 2)
-		return true
+		return true -- (held calls C21: no "Team N saved." toast: the Pets window, the only sender, shows the saved team itself)
 	end
 	return false, type(why) == "string" and why or "That team is not valid"
 end

@@ -661,7 +661,8 @@ has x5.9, a level-100 pet x10.9), and each level takes more XP than the one befo
 | 99 -> 100 | 31,190 |
 
 That is 17,375 XP in total to reach level 20, 195,880 to reach level 50 and 1,203,340 to reach level 100. A toast
-tells you about every level-up (one toast, even when a big meal jumps several levels). Levels belong to the pet
+tells you about a level-up from a meal, a Boss Raid or a duel (one toast, even when a big meal jumps several levels);
+the Champion Ring and the Dungeon send no level-up toast in a fight. Levels belong to the pet
 (every copy of the same pet and tier shares them) and are kept through Prestige. Evolved pets get more from every
 level: x1.5 of the bonus after the first EVOLVE, x1.875 after the second (a level-100 pet evolved twice has x19.56).
 
@@ -677,7 +678,7 @@ level: x1.5 of the bonus after the first EVOLVE, x1.875 after the second (a leve
 
 ### Evolution: the EVOLVE button
 
-At level **20** every pet is "Ready to evolve!": the level-up toast says so, its card gets a pulsing gold
+At level **20** every pet is "Ready to evolve!": a level-up toast says so (none in the Champion Ring and the Dungeon), its card gets a pulsing gold
 **EVOLVE!** pill, and the Pets window and the Food Machine list show an **EVOLVE** button. Press it (and Yes): the
 menu slides away, the pet charges up in a pillar of light right in front of you and bursts into its evolved form,
 with confetti. An evolved pet grows faster with every level: its level bonus counts x1.5 (Level bonus x1.5), in
@@ -1334,6 +1335,8 @@ their fights, eight teams about 85 %, and group fights, won or lost, take 2 to 4
 fight and resets the boss. After a kill that tier's boss is **back in 60 seconds** (the gate says so; the other tiers are not
 affected). You may fight as often as you like, but a win pays **once per 20 minutes** per player, also after moving to another
 server, and the loss reward at most **once per 5 minutes**. A loss never starts the 20 minutes, and the gate shows the time left.
+When a boss falls, everyone in the server reads who beat it and who hit it hardest: "Storm Titan (Mid) was defeated by 3 raiders!
+Top damage: Mia, 41%" (the raider with the most damage of those still in the fight, with that raider's share of all the damage).
 
 | Boss | Element | Strong pets against it | Its big attacks |
 |---|---|---|---|

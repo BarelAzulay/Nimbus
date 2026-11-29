@@ -984,7 +984,10 @@ FeedPrice(def, level)       = XpToNext(level) x RarityScale(def) x FeedBase     
   L50 = 195,880, L100 = 1,203,340; one level costs 20 XP at L1, 10,125 at L49, 31,190 at L99).
 * **Level cap 100 for every rarity** (PetCatalog.LevelCaps :946 -> 100 each, landed in wave 0; `FALLBACK_LEVEL_CAPS` PetCareService.lua:96
   too). Caps only rise, so no saved pet is above its cap; pets parked at 35/40/45 simply grow again.
-* XP sources (ALL through `PetCareService.GrantXp`, cap-aware, level-up toasts; never `DataService.AddPetXp` directly):
+* XP sources (ALL through `PetCareService.GrantXp`, cap-aware; never `DataService.AddPetXp` directly). A level-up toast
+  for every source but "Ring" and "Dungeon" (held calls C21, 2026-11-29: no toast in a fight; `GrantXp` hands the pet's
+  name, new level and "can evolve now" to its caller, and the run's last message names the pets: a ring run's
+  `Rewards.Run.Ups`, a dungeon End's `Ups`, or `Ready` on the loss rows `Pets`):
 
 | Source | XP per pet | Rule |
 |---|---|---|
@@ -1164,7 +1167,9 @@ FeedPrice(def, level)       = XpToNext(level) x RarityScale(def) x FeedBase     
   12" (today an unknown mode reads "DUEL"); the champion's crown + name tag; an End with `Rewards.Next` shows the side
   card "Round 8 won! +$319 +68 XP - Round 9 in 3" (no result card, floor kept; per-battle cleanup keyed by the battle id
   so `RESULT_SECONDS 12` / `END_LINGER 3.5` tolerate the next Start in the same pocket); the final End shows the result
-  card with a Cash line, "Rounds won" and "NEW RECORD".
+  card with a Cash line, "Rounds won" and "NEW RECORD". Held calls C21 (2026-11-29, hc-fight stage S): the server sends
+  no toast beside these cards: no "Round N won!", no level-up toast, and a run-over or "whole team fainted" toast only
+  when the climber gets no card (the server found them away from the ring, or the End could not be sent).
 
 #### 3.9 Pet cards and the follow-behind formation
 

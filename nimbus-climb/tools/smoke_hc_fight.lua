@@ -1579,12 +1579,18 @@ local function serverScenarios()
 				local head = boss .. " (Starter) was defeated by 2 raiders! Top damage: "
 				local _, text = noted(list[2], "was defeated by 2 raiders!", mark)
 				text = text or ""
+				-- (a failure prints the bytes as numbers: a toast cut inside a letter is not valid UTF-8)
+				local function bytes(s)
+					return (s:gsub("[\128-\255]", function(c)
+						return "<" .. c:byte() .. ">"
+					end))
+				end
 				T.check(shownName(list[1]) == string.rep(letter, 20) and text:sub(1, #head) == head and text:sub(-5) == ", 60%" and #text <= 90,
-					"I3 long name (" .. case[1] .. "): the win toast still ends in the raider's percent and is 90 bytes at most", #text .. " B: " .. text)
+					"I3 long name (" .. case[1] .. "): the win toast still ends in the raider's percent and is 90 bytes at most", #text .. " B: " .. bytes(text))
 				local shown = text:sub(#head + 1, -6)
 				local letters = (#shown - 1) / #letter
 				T.check(shown:sub(-1) == "." and letters == floor(letters) and letters >= 5 and shown == string.rep(letter, letters) .. ".",
-					"I3 long name (" .. case[1] .. "): ...the name is cut between two letters, never inside one (at least five stay, then a '.')", #shown .. " B: " .. shown)
+					"I3 long name (" .. case[1] .. "): ...the name is cut between two letters, never inside one (at least five stay, then a '.')", #shown .. " B: " .. bytes(shown))
 			end
 			raidTearDown()
 		end

@@ -619,15 +619,31 @@ S.p4care_feed = guarded("p4care_feed", function()
 	T.check(toasted(p, combat.Name .. " reached Lv 2! Power " .. compactText(cb.Power) .. ", Health " .. compactText(cb.Health) .. ", Speed " .. compactText(cs.Speed), "good", mark),
 		"care feed: a Combat pet's level-up toast shows the battle Power and Health, and Speed", toastsSince(p, mark))
 
-	-- ONE toast per XP grant, whatever the number of levels crossed (the client_replay GUI-size pin)
+	-- ONE toast per XP grant, whatever the number of levels crossed (the client_replay GUI-size pin). Held calls C21 (hc-fight
+	-- stage S): a grant from the Ring or the Dungeon sends NO toast (their cards say it); the caller gets the pet's name, its
+	-- new level and whether it can evolve now instead. Every other source keeps its toast.
 	setLevel(p, combat.Id, 1)
 	mark = K.logSize()
 	local big = Cat.XpForLevel(30) + 7
-	local given, levels = Care.GrantXp(p, combat.Id, big, "Ring")
+	local given, levels, _, upName, upLevel, upReady = Care.GrantXp(p, combat.Id, big, "Ring")
 	advance(0.1)
 	T.check(given == big and levels == 29 and DataS.GetPetLevel(p, combat.Id) == 30, "care feed: GrantXp of " .. big .. " XP takes a Lv 1 pet to Lv 30 at once (29 levels)", tostring(given) .. "/" .. tostring(levels))
-	T.eq(toasts(p, nil, nil, mark), 1, "care feed: ...with exactly ONE toast (never one per level)")
+	T.eq(toasts(p, nil, nil, mark), 0, "care feed: ...with NO toast for the source 'Ring' (held calls C21: the Ring's cards say it)")
+	T.check(upName == combat.Name and upLevel == 30 and upReady == true, "care feed: ...the caller gets the pet's name, its new level and 'ready to evolve' (level >= 20, not evolved yet)",
+		tostring(upName) .. " / " .. tostring(upLevel) .. " / " .. tostring(upReady))
+	setLevel(p, combat.Id, 1)
+	mark = K.logSize()
+	Care.GrantXp(p, combat.Id, big, "Raid")
+	advance(0.1)
+	T.eq(toasts(p, nil, nil, mark), 1, "care feed: the same grant from a raid: exactly ONE toast (never one per level)")
 	T.check(toasted(p, combat.Name .. " reached Lv 30: Ready to evolve!", "good", mark), "care feed: ...which says 'Ready to evolve!' (level >= 20, not evolved yet)", toastsSince(p, mark))
+	setLevel(p, combat.Id, 1)
+	mark = K.logSize()
+	local _, dLevels, _, dName, dLevel, dReady = Care.GrantXp(p, combat.Id, Cat.XpToNext(1), "Dungeon")
+	local _, nLevels, _, nName, nLevel, nReady = Care.GrantXp(p, combat.Id, 1, "Dungeon")
+	T.check(dLevels == 1 and dName == combat.Name and dLevel == 2 and dReady == false and toasts(p, nil, nil, mark) == 0, "care feed: a grant from the Dungeon is quiet too: the name, Lv 2, not ready",
+		tostring(dName) .. " / " .. tostring(dLevel) .. " / " .. tostring(dReady) .. " | " .. toastsSince(p, mark))
+	T.check(nLevels == 0 and nName == nil and nLevel == nil and nReady == nil, "care feed: ...and a grant that gains no level returns no name, level or ready")
 	setLevel(p, combat.Id, 19)
 	mark = K.logSize()
 	Care.GrantXp(p, combat.Id, Cat.XpToNext(19), "Trial")

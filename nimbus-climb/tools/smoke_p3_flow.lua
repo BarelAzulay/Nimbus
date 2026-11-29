@@ -1411,8 +1411,9 @@ S.p3flow_arrive = scenario("p3flow_arrive", function()
 	advance(0.4)
 	conn:Disconnect()
 	local at = data.GetTeams(ava)
-	T.check(sameList(at.Presets[1], TEAMS.Ava) and sameList(data.ActiveTeamKeys(ava), TEAMS.Ava) and (toasted(ava, "Team 1 saved", m3)),
-		"flow teams: three pets saved in preset 1 through BattleRequest TeamSet (toast; the active team)", listText(at.Presets[1]))
+	-- (held calls C21, hc-fight stage S: no "Team N saved." toast any more: the Pets window, the only sender, shows the saved team)
+	T.check(sameList(at.Presets[1], TEAMS.Ava) and sameList(data.ActiveTeamKeys(ava), TEAMS.Ava) and not toasted(ava, "saved", m3),
+		"flow teams: three pets saved in preset 1 through BattleRequest TeamSet (the active team; no 'saved' toast)", listText(at.Presets[1]))
 	T.check(changed == 1, "flow teams: DataService.TeamsChanged fired once (for the saved team only)", tostring(changed))
 	local sync = lastSync(ava, m3)
 	T.check(sync and sync.Teams and sameList(sync.Teams.Presets[1], TEAMS.Ava) and sync.Teams.Active == 1, "flow teams: ...and ProfileSync carries the new preset")
