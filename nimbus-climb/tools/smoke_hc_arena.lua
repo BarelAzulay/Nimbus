@@ -23,7 +23,9 @@
 --                         with 48 seeds in the goal's group size; a pick that fails at 48 seeds moves up, one whose lower
 --                         neighbour passes at 48 moves down; 33 of 48 is not 70% (34 is); a goal no rung meets is "none"
 --                         and that rests on 48 seeds at the tier's top rung; N = the rung's BattleCatalog.TeamPower rounded
---                         UP to two significant digits; the fixture is written only by a run with the plan's seeds, every
+--                         UP to two significant digits; `none` names the rungs it ran with 48 seeds (the top, the sweep's
+--                         best); a bottom pick says when every sweep rung meets the goal (N is then the tier's floor, not a
+--                         threshold); the drift pin's three fights are one a group size; the fixture is written only by a run with the plan's seeds, every
 --                         tier and every boss (confirm under 48, or fewer sweep seeds, is a trial run: no fixture)
 --   hc_c16_ladder_cells   the knobs `seeds1=` / `seeds3=` / `seeds8=`, `bosses=`, `out=` / `fixture=` and `cost` (real
 --                         fights, a few): a cell is SIM.raidCell's own result for that rung's team (alone, in three and in
@@ -369,12 +371,15 @@ local function serverScenarios()
 		T.check(#confirmTops >= 2 and confirmTops[#confirmTops] ~= nil, "ladder pick: the picked rung and the rung under it are run with 48 seeds in the goal's group size", joined(confirmTops))
 		local sB = r1.tiers.Starter.picks.B
 		T.check(type(sB) == "table" and sB.None == true and sB.Top == nil and sB.N == nil and type(sB.Best) == "table" and sB.Best.Top == 19 and sB.Best.Seeds == 48 and sB.Best.Players == 3, "ladder pick: a goal no rung meets is `none`, and that rests on 48 seeds at the tier's top rung (Starter goal B)", type(sB) == "table" and fmt("none %s best %s", tostring(sB.None), type(sB.Best) == "table" and tostring(sB.Best.Top) .. "@" .. tostring(sB.Best.Seeds) or "?") or tostring(sB))
+		T.check(type(sB) == "table" and type(sB.Tried) == "table" and #sB.Tried == 1 and sB.Tried[1].Top == 19 and sB.Tried[1].Seeds == 48 and r1.table:find("the tier's top rung", 1, true) ~= nil, "ladder pick: `none` names every rung it ran with 48 seeds (here the tier's top rung alone)")
+		T.check(type(sA) == "table" and sA.SweepAllMeet == false, "ladder pick: a pick above the tier's bottom does not claim the whole sweep (Starter goal A: the rungs under L13 fail)")
 		local mA = r1.tiers.Mid.picks.A
 		T.check(type(mA) == "table" and mA.Top == 35 and mA.Wins[STORM] == 34 and mA.Seeds == 48 and type(mA.Under) == "table" and mA.Under.Top == 34 and mA.Under.Wins[STORM] == 33 and mA.Under.Meets == false, "ladder pick: 34 of 48 is 70% and 33 of 48 is not (Mid goal A = L35, the rung under it L34 fails)", type(mA) == "table" and fmt("top %s wins %s", tostring(mA.Top), tostring(mA.Wins and mA.Wins[STORM])) or tostring(mA))
 		local mB = r1.tiers.Mid.picks.B
 		T.check(type(mB) == "table" and mB.None == true, "ladder pick: one boss under the goal is no rung (Mid goal B: three teams never beat the Storm Titan)")
 		local hA, hB = r1.tiers.High.picks.A, r1.tiers.High.picks.B
 		T.check(type(hA) == "table" and hA.Top == 50 and hA.Under == false and type(hB) == "table" and hB.Top == 50 and hB.Players == 3 and hB.Under == false, "ladder pick: a goal the tier's bottom rung meets picks the bottom, which has no rung under it (High, both goals)")
+		T.check(type(hA) == "table" and hA.SweepAllMeet == true and r1.table:find("NO level inside the tier", 1, true) ~= nil, "ladder pick: a bottom pick whose every sweep rung meets the goal says so (the ladder found NO level inside the tier under which the group fails: N is the tier's floor, not a threshold)")
 		-- an official run (the plan's seeds, every tier, every boss) writes the fixture, and the fixture is a Lua table
 		T.check(r1.official == true, "ladder pick: the plan's seeds on every tier and boss is an official run")
 		local fixtureText = fs1.files["mem/fixture.lua"]
@@ -396,10 +401,10 @@ local function serverScenarios()
 			T.check(type(fx.Seeds) == "table" and fx.Seeds.Alone == 24 and fx.Seeds.Three == 24 and fx.Seeds.Eight == 12 and fx.Seeds.Confirm == 48 and fx.Step == 4, "ladder pick: the fixture names the seeds and the step it was made with")
 			local fights = fx.Fights or {}
 			local fightsOk = #fights == 3
-			for _, f in ipairs(fights) do
-				fightsOk = fightsOk and f.Tier == "Starter" and f.Top == 13 and f.Players == 8 and type(f.Boss) == "string" and type(f.Seed) == "number" and type(f.Won) == "boolean" and type(f.Seconds) == "number" and f.Seconds > 0
+			for i, f in ipairs(fights) do
+				fightsOk = fightsOk and f.Tier == "Starter" and f.Top == 13 and f.Players == SIM.Ladder.Sizes[i] and f.Boss == BC.BossOrder[i] and f.Seed == i and type(f.Won) == "boolean" and type(f.Seconds) == "number" and f.Seconds > 0
 			end
-			T.check(fightsOk, "ladder pick: the fixture records three Starter fights at goal A's rung for the drift pin (boss, seed, won or lost, seconds)", fmt("%d fights", #fights))
+			T.check(fightsOk, "ladder pick: the fixture records three Starter fights at goal A's rung for the drift pin, one a group size (alone, in three, in eight: boss, seed, won or lost, seconds)", fmt("%d fights", #fights))
 			-- a recorded fight is a real one: run again it gives the recorded result
 			local f1 = fights[1]
 			if fightsOk and f1 then
@@ -440,6 +445,32 @@ local function serverScenarios()
 		local r4 = SIM.raidLadder({ tiers = { "Starter" }, run = run4, fs = memFs(), out = "mem", fixture = "mem/fixture.lua", quiet = true })
 		local p4 = type(r4) == "table" and r4.tiers.Starter.picks.A or nil
 		T.check(type(p4) == "table" and p4.Top == 6 and type(p4.Holes) == "table" and #p4.Holes == 1 and p4.Holes[1].Top == 14 and p4.Holes[1].Seeds == 48 and type(r4.table) == "string" and r4.table:find("NOT MONOTONE", 1, true) ~= nil, "ladder pick: a rung above the pick that fails the goal is run with 48 seeds and named in the table (NOT MONOTONE)", type(p4) == "table" and fmt("top %s holes %s", tostring(p4.Top), type(p4.Holes) == "table" and #p4.Holes or "?") or tostring(p4))
+		-- Case 5 (no rung meets, and the sweep's best rung is not the top): both are run with 48 seeds and named. Three
+		-- teams win 40% at L6 and nothing anywhere else
+		local run4b = fakeRun(function(tierId, top, players, seeds)
+			return (players == 3 and top == 6) and floor(0.4 * seeds) or 0
+		end)
+		local r4b = SIM.raidLadder({ tiers = { "Starter" }, run = run4b, fs = memFs(), out = "mem", fixture = "mem/fixture.lua", quiet = true })
+		local p4b = type(r4b) == "table" and r4b.tiers.Starter.picks.B or nil
+		T.check(type(p4b) == "table" and p4b.None == true and type(p4b.Tried) == "table" and #p4b.Tried == 2 and p4b.Tried[1].Top == 19 and p4b.Tried[2].Top == 6 and p4b.Tried[1].Seeds == 48 and p4b.Tried[2].Seeds == 48 and p4b.Best.Top == 6 and p4b.Best.WorstPct == 39 and r4b.table:find("the sweep's best rung", 1, true) ~= nil and r4b.table:find("the tier's top rung", 1, true) ~= nil, "ladder pick: `none` after 48 seeds at the tier's top rung AND at the sweep's best rung, both named; the closest is the better of the two", type(p4b) == "table" and fmt("tried %s best %s", type(p4b.Tried) == "table" and #p4b.Tried or "?", type(p4b.Best) == "table" and tostring(p4b.Best.Top) or "?") or tostring(p4b))
+		-- Case 6 (a sweep rung meets the goal with the sweep's seeds, then no level does with 48): the pick walks up to the
+		-- tier's top and ends in `none`; every level it ran is counted, the closest one is the best of ALL of them (not the
+		-- top rung by default) and the sweep's lucky rung is named. Three teams: 24 seeds, half at L1 only; 48 seeds, 21 of
+		-- 48 at L7 and nothing anywhere else
+		local run6 = fakeRun(function(tierId, top, players, seeds)
+			if players ~= 3 then
+				return 0
+			end
+			if seeds >= 48 then
+				return top == 7 and 21 or 0
+			end
+			return top == 1 and need(50, seeds) or 0
+		end)
+		local r6b = SIM.raidLadder({ tiers = { "Starter" }, run = run6, fs = memFs(), out = "mem", fixture = "mem/fixture.lua", quiet = true })
+		local p6 = type(r6b) == "table" and r6b.tiers.Starter.picks.B or nil
+		local walked = type(p6) == "table" and p6.Walked or nil
+		T.check(type(p6) == "table" and p6.None == true and type(walked) == "table" and walked.From == 1 and walked.To == 19 and walked.Count == 19 and p6.Best.Top == 7 and p6.Best.WorstPct == 43 and p6.Best.Seeds == 48, "ladder pick: a sweep rung that passes with the sweep's seeds and no level that passes with 48: `none`, every level from the rung to the tier's top counted (L1 to L19: 19 levels), the closest = the best of all of them", type(p6) == "table" and fmt("walked %s best %s", type(walked) == "table" and (tostring(walked.From) .. ".." .. tostring(walked.To) .. " x" .. tostring(walked.Count)) or "?", type(p6.Best) == "table" and (tostring(p6.Best.Top) .. " " .. tostring(p6.Best.WorstPct) .. "%") or "?") or tostring(p6))
+		T.check(type(r6b) == "table" and type(r6b.table) == "string" and r6b.table:find("every level from L1 to L19 (19 levels)", 1, true) ~= nil and r6b.table:find("the lowest sweep rung that met it with 24 seeds", 1, true) ~= nil, "ladder pick: the table says that every level was run with 48 seeds and names the sweep rung that had passed with fewer")
 		-- the knob confirm=: the picked rungs take that many seeds; under 48 the run is a trial and writes no fixture
 		local run5, calls5 = fakeRun(function(tierId, top, players, seeds)
 			return (players == 8 and top >= 13) and seeds or 0

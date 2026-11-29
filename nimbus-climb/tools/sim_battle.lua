@@ -2300,8 +2300,10 @@ end)
 --           that meets it and the rung under it are run one level at a time; then the picked rung and the rung under it
 --           are run with 48 seeds in the goal's group size on every boss. A pick that fails with 48 seeds moves up one
 --           level at a time, a pick whose lower neighbour passes with 48 moves down; a goal no rung meets is "none"
---           (after 48 seeds at the tier's top rung). A sweep rung ABOVE the pick that fails is run with 48 seeds too and
---           named (NOT MONOTONE), never hidden
+--           (after 48 seeds at the tier's top rung and at the sweep's best rung, both named; when a rung met the goal
+--           with the sweep's seeds only, after 48 seeds at EVERY level from that rung to the tier's top). A sweep rung ABOVE the pick
+--           that fails is run with 48 seeds too and named (NOT MONOTONE), never hidden. A pick at the tier's bottom whose
+--           every sweep rung meets the goal is the tier's FLOOR, not a threshold (the table and the fixture say so)
 --   N       the picked rung's BattleCatalog.TeamPower rounded UP to two significant digits
 -- Knobs (SIM_BATTLE words): ladder | cost | tiers=a,b | bosses=a,b | step=N | seeds1=N seeds3=N seeds8=N | confirm=N |
 --   out=DIR (the cells log C16_recommended_cells.txt and the table C16_recommended_table.txt; a path without spaces,
@@ -2699,8 +2701,11 @@ do
 					end
 				end
 				local closest = nil
-				for _, top in ipairs(best ~= hi and { hi, best } or { hi }) do
+				none.Tried = {}
+				for i, top in ipairs(best ~= hi and { hi, best } or { hi }) do
 					local j = judge(tierId, top, goal, confirm)
+					j.Label = i == 1 and "the tier's top rung" or "the sweep's best rung"
+					none.Tried[i] = j
 					if j.Meets and (not candidate or top < candidate) then
 						candidate = top
 					end
@@ -2719,7 +2724,29 @@ do
 				c = c + 1
 			end
 			if c > hi then
-				none.Best = judge(tierId, hi, goal, confirm)
+				-- the rung that met the goal with the sweep's seeds does not with the picked rungs' seeds, and no level above
+				-- it does either: "none", resting on EVERY level from that rung to the tier's top; the closest is the best of them
+				local first = judge(tierId, candidate, goal, confirm)
+				first.Label = fmt("the lowest sweep rung that met it with %d seeds", n)
+				local best = first
+				for top = candidate + 1, hi do
+					local j = judge(tierId, top, goal, confirm)
+					if j.WorstPct > best.WorstPct then
+						best = j
+					end
+				end
+				none.Walked = { From = candidate, To = hi, Count = hi - candidate + 1 }
+				none.Tried = { first }
+				if best ~= first then
+					best.Label = fmt("the closest of the %d levels", none.Walked.Count)
+					none.Tried[#none.Tried + 1] = best
+				end
+				local topRung = judge(tierId, hi, goal, confirm)
+				if topRung.Top ~= first.Top and topRung.Top ~= best.Top then
+					topRung.Label = "the tier's top rung"
+					none.Tried[#none.Tried + 1] = topRung
+				end
+				none.Best = best
 				return none
 			end
 			while c > lo and judge(tierId, c - 1, goal, confirm).Meets do
@@ -2731,6 +2758,15 @@ do
 			note(tierId, c, "pick " .. goal.Id)
 			if pick.Under then
 				note(tierId, c - 1, "under " .. goal.Id)
+			end
+			-- does every rung of the sweep meet the goal? Then a pick at the tier's bottom is the tier's floor, not a threshold
+			pick.SweepAllMeet = true
+			for _, top in ipairs(sweep) do
+				local j = judge(tierId, top, goal, n)
+				pick.SweepAllMeet = pick.SweepAllMeet and j.Meets
+				if not pick.SweepLeast or j.WorstPct < pick.SweepLeast.WorstPct then
+					pick.SweepLeast = j
+				end
 			end
 			-- a sweep rung above the pick that fails the goal: with the picked rungs' seeds too, and named
 			pick.Holes = {}
@@ -2840,12 +2876,20 @@ do
 						local size = L.SizeNames[goal.Players]
 						if pick.None then
 							add(fmt("  Goal %s (%s, at least %d%% on every boss): NONE inside the tier", goal.Id, goal.Words, goal.Pct))
-							add(fmt("      %d seeds %s at L%s (the closest rung run with them): %s, worst %d%% (%s): does not meet", pick.Best.Seeds, size, table.concat(pick.Best.Levels, "/"), winsText(pick.Best), pick.Best.WorstPct, pick.Best.WorstBoss))
+							if pick.Walked then
+								add(fmt("      every level from L%d to L%d (%d levels) was run with %d seeds %s on every boss: none meets the goal", pick.Walked.From, pick.Walked.To, pick.Walked.Count, pick.Best.Seeds, size))
+							end
+							for _, j in ipairs(pick.Tried) do
+								add(fmt("      %d seeds %s at L%s (%s): %s, worst %d%% (%s): does not meet", j.Seeds, size, table.concat(j.Levels, "/"), j.Label, winsText(j), j.WorstPct, j.WorstBoss))
+							end
 						else
 							add(fmt("  Goal %s (%s, at least %d%% on every boss): L%s, power %d -> N = %d", goal.Id, goal.Words, goal.Pct, table.concat(pick.Levels, "/"), pick.Power, pick.N))
 							add(fmt("      %d seeds %s at L%s (the picked rung): %s, worst %d%% (%s): meets", pick.Seeds, size, table.concat(pick.Levels, "/"), winsText(pick), pick.WorstPct, pick.WorstBoss))
 							if pick.Under then
 								add(fmt("      %d seeds %s at L%s (the rung under it, power %d): %s, worst %d%% (%s): does not meet", pick.Under.Seeds, size, table.concat(pick.Under.Levels, "/"), pick.Under.Power, winsText(pick.Under), pick.Under.WorstPct, pick.Under.WorstBoss))
+							elseif pick.SweepAllMeet then
+								add(fmt("      the picked rung is the tier's bottom and EVERY rung of the sweep meets the goal (the least: %d%% against %s at L%s, %d seeds):", pick.SweepLeast.WorstPct, pick.SweepLeast.WorstBoss, table.concat(pick.SweepLeast.Levels, "/"), pick.SweepLeast.Seeds))
+								add(fmt("      the ladder found NO level inside the tier under which %s fail. N is the tier's floor, not a threshold.", goal.Words))
 							else
 								add("      the picked rung is the tier's bottom: there is no rung under it")
 							end
@@ -2926,10 +2970,13 @@ do
 			add("-- held-calls PLAN.md section 4, C16 step 1: per fight tier the candidate \"Recommended power\" N of each goal the owner's")
 			add("-- question Q4 offers, the rung it was measured on and the seeds. Goal A = a full party of eight wins at least 70% on")
 			add("-- every boss; goal B = three teams win at least half on every boss (false = no rung inside the tier; Closest says how")
-			add("-- far the best rung is). N = the rung's BattleCatalog.TeamPower rounded UP to two significant digits. Wins are out of")
-			add("-- Seeds fights (seeds 1..Seeds of SIM.raidCell) in a group of Players. Fights: three recorded fights for the drift")
-			add("-- pin (SIM.ladderFight(Boss, Tier, Players, Seed, SIM.ladderTeam(Tier, Top)) -> Won, Seconds). The proof itself is")
-			add("-- the ladder's table (C16_recommended_table.txt) and its stamped log. A balance change: run the ladder again.")
+			add("-- far the best rung is; EveryLevelFrom / To: every level in that range was run with Seeds and none met the goal).")
+			add("-- N = the rung's BattleCatalog.TeamPower rounded UP to two significant digits. Wins are out of")
+			add("-- Seeds fights (seeds 1..Seeds of SIM.raidCell) in a group of Players. Bottom = the picked rung is the tier's bottom;")
+			add("-- SweepAllMeet = every rung of the sweep meets the goal (with Bottom: N is the tier's floor, not a threshold: the")
+			add("-- ladder found no level inside the tier under which the group fails). Fights: three recorded fights for the drift")
+			add("-- pin, one a group size (SIM.ladderFight(Boss, Tier, Players, Seed, SIM.ladderTeam(Tier, Top)) -> Won, Seconds). The")
+			add("-- proof itself is the ladder's table (C16_recommended_table.txt) and its stamped log. A balance change: run the ladder again.")
 			add("return {")
 			add(fmt("\tCommand = %q,", args))
 			add(fmt("\tStep = %d,", step))
@@ -2962,10 +3009,11 @@ do
 					local pick = entry.picks[goal.Id]
 					if pick.None then
 						add(fmt("\t\t\t%s = false,", goal.Id))
-						closest[#closest + 1] = fmt("\t\t\t\t%s = { %s },", goal.Id, judged(pick.Best))
+						closest[#closest + 1] = fmt("\t\t\t\t%s = { %s%s },", goal.Id, judged(pick.Best), pick.Walked and fmt(", EveryLevelFrom = %d, EveryLevelTo = %d", pick.Walked.From, pick.Walked.To) or "")
 					else
 						add(fmt("\t\t\t%s = {", goal.Id))
 						add(fmt("\t\t\t\tN = %d, %s,", pick.N, judged(pick)))
+						add(fmt("\t\t\t\tBottom = %s, SweepAllMeet = %s,", tostring(pick.Under == false), tostring(pick.SweepAllMeet)))
 						if pick.Under then
 							add(fmt("\t\t\t\tUnder = { %s },", judged(pick.Under)))
 						else
@@ -2993,15 +3041,17 @@ do
 				add("\t\t},")
 			end
 			add("\t},")
-			-- the drift pin's fights: the first tier, goal A's rung (the reference rung when A has none), three bosses
-			local pinTier, pinGoal = tiers[1], L.Goals[1]
-			local pinPick = res.tiers[pinTier].picks[pinGoal.Id]
+			-- the drift pin's fights: the first tier, goal A's rung (the reference rung when A has none), one fight a group
+			-- size (alone, in three, in eight: a lone team's hits, the group line and the full party each have one), three bosses
+			local pinTier = tiers[1]
+			local pinPick = res.tiers[pinTier].picks[L.Goals[1].Id]
 			local pinRow = rowOf(pinTier, pinPick.None and refTopOf(pinTier) or pinPick.Top)
 			add("\tFights = {")
-			for i = 1, min(3, #bosses) do
-				local won, seconds = fight(bosses[i], pinTier, pinGoal.Players, i, pinRow.Pets)
+			for i, players in ipairs(L.Sizes) do
+				local boss = bosses[(i - 1) % #bosses + 1]
+				local won, seconds = fight(boss, pinTier, players, i, pinRow.Pets)
 				res.fights = res.fights + 1
-				add(fmt("\t\t{ Tier = %q, Top = %d, Levels = { %s }, Players = %d, Boss = %q, Seed = %d, Won = %s, Seconds = %.1f },", pinTier, pinRow.Top, list(pinRow.Levels), pinGoal.Players, bosses[i], i, tostring(won), seconds))
+				add(fmt("\t\t{ Tier = %q, Top = %d, Levels = { %s }, Players = %d, Boss = %q, Seed = %d, Won = %s, Seconds = %.1f },", pinTier, pinRow.Top, list(pinRow.Levels), players, boss, i, tostring(won), seconds))
 			end
 			add("\t},")
 			add("}")

@@ -237,16 +237,19 @@ SIM_BATTLE="quick only=duels,raids" python3 -c "import lupa.luajit21 as L; L.Lua
   least 70 % on **every** boss; B: three teams win at least half on every boss), it runs the levels between the lowest
   rung that meets the goal and the rung under it one at a time, and the picked rung and the rung under it with **48
   seeds** in the goal's group size (a pick that fails with 48 seeds moves up, one whose lower neighbour passes moves
-  down; a goal no rung meets is "none", after 48 seeds at the tier's top rung; a rung above the pick that fails is
-  named `NOT MONOTONE`). N = the picked rung's `BattleCatalog.TeamPower` rounded up to two significant digits.
+  down; a goal no rung meets is "none", after 48 seeds at the tier's top rung and at the sweep's best rung, both
+  named; a rung above the pick that fails is named `NOT MONOTONE`; a pick at the tier's bottom whose every sweep rung
+  meets the goal is the tier's **floor, not a threshold**, and the table and the fixture say so). N = the picked
+  rung's `BattleCatalog.TeamPower` rounded up to two significant digits.
   It writes `DIR/C16_recommended_cells.txt` (one line a finished cell: a killed run resumes from it; delete it after
   a balance change), `DIR/C16_recommended_table.txt` (the table) and, **from an official run only** (every tier, every
   boss, at least the seeds above), `tools/fixtures/c16_recommended.lua` (per tier the candidate N of each goal, its
-  rung and seeds, and three recorded fights for a drift pin). Knobs: `tiers=a,b`, `bosses=a,b`, `step=N`,
+  rung and seeds, and three recorded fights for a drift pin, one a group size). Knobs: `tiers=a,b`, `bosses=a,b`, `step=N`,
   `seeds1=N` / `seeds3=N` / `seeds8=N`, `confirm=N`, `out=DIR` (no spaces; relative to the working directory),
   `fixture=PATH`; any run with fewer seeds, tiers or bosses is a TRIAL run (its table says so, no fixture).
   `SIM_BATTLE="ladder cost"` times one fight alone, in three and in eight a tier and prints the run's expected length
-  (about 15 minutes on the build PC), writing nothing. Heavy: through `hc_run.py`, never inside smoke. Its checks are
+  (the 2026-11-29 run: 528 cells, 14,931 fights, 36.5 minutes on the build PC), writing nothing. Heavy: through
+  `hc_run.py`, never inside smoke. Its checks are
   `hc_c16_ladder_*` in `smoke_hc_arena.lua` (one a knob).
 * `tools/sim_battle_same.py --base <ref> [--args "quick" ...]` proves an opt-in mode left the report alone: it runs
   the base ref's `sim_battle.lua` and the working file with the same option string (default `quick` and
