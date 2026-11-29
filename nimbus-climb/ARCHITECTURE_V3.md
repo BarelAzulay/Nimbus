@@ -213,7 +213,8 @@ TutorialSteps.Steps = {
   `{ Step = n, Total = #Steps, Id = step.Id, Text = step.Text, Target = step.Target, Done = bool }` on join, on change.
 * `TutorialController.Init()`: a compact side panel (left side, below the top-left panel area, never centred):
   a small round portrait of Nimbus (PetBuilder Cloudy Dragon in a ViewportFrame, gently flapping), the step text
-  (typewriter reveal, readable size), "Step 3/9", a Next button when CompleteOn = "Next", and a small Skip link
+  (typewriter reveal, readable size), the counter "Chapter 1 · 3/9" (held-calls I9: the step inside its chapter over
+  the chapter's steps, "3/9" on a narrow card), a Next button when CompleteOn = "Next", and a small Skip link
   (asks to confirm). **Guide arrow**: for world targets (Spot, Shop/Roulette machine, Portal) show a 3D bouncing
   arrow above the target plus a dotted Beam trail from the player's HumanoidRootPart toward it (client-side parts in
   workspace.ClientFx); for Menu targets highlight the menu button (pulsing ring around the `MenuButton_<Id>` button

@@ -40,17 +40,22 @@
 --                         1/9" .. "Chapter 4 · 3/3" (the step inside its chapter over the chapter's steps: 9, 5, 4, 3), whole
 --                         in its tag at real widths; the block row is that chapter's steps (one block a step, the current
 --                         gold, the ones before it grass, the rest the sunk well); folded, the strip reads "5/9" over the
---                         chapter's cells in groups of three. At 640x360 and 360x640 (touch) the card the player opens keeps
---                         its counter - the long form or the short "5/9", never dropped - whole, inside the card and clear
---                         of the fold, the name plank, the title and the block row. The guide measures at real widths there
---                         (TutorialController.Metrics.MEASURE: smoke_common's advance table, as dump_gui's renders do)
+--                         chapter's cells in groups of three. On the phones (844x390, 640x360, 390x844, 360x640: touch, the
+--                         game's RUN and DASH keys on screen, which the card steps round) the card the player opens keeps
+--                         its counter at every step - the long form or the short "5/9", never dropped - whole, inside the
+--                         card and clear of the fold, the name plank, the title and the block row, and a shown block row has
+--                         no sliver blocks (each 10 px or more: where groups of three would be thinner the row gives way).
+--                         The guide measures at real widths there (TutorialController.Metrics.MEASURE: smoke_common's
+--                         advance table, as dump_gui's renders do)
 --   hc_c52_tier_legend    C52 (pick A): the dare panel and the Raid page's "Your tier" tile each show one muted legend row
 --                         (crown "Boss level", sword "Boss hits", coin "Rewards", each word led by its icon) above the chips
---                         (under the dare panel's intro; under the tile's caption), whole on one line, every word >= 14
---                         screen px, at 1280x720 and 844x390 (the 66% dock); the dare panel's rows (a Starter team's three;
---                         at 844x390 a Mid team's two too) and their Dare buttons stay inside the panel's body, and its intro
---                         line stays where the panel has the room (PC, the Mid team at 844x390): must-not-change parts,
---                         green on the base
+--                         (under the dare panel's intro; under the tile's caption), whole on one line inside its box, every
+--                         word >= 14 screen px, at 1280x720 and 844x390 (the 66% dock: the long words), 640x360 and 390x844
+--                         (touch: a row too narrow for the long words may show "Level", "Hits", "Rewards"); the dare
+--                         panel's rows (a Starter team's three; on the phones a Mid team's two too) and their Dare buttons
+--                         stay inside the panel's body (not asked at 640x360: the base already ran the third row past it),
+--                         and its intro line stays where the panel has the room (PC, a Mid team on the phones):
+--                         must-not-change parts, green on the base
 -- Plain Lua 5.1 syntax only. Deterministic: seeded fights only, an in-memory file table (no disk writes); the client
 -- world on the mock clock, the viewport, the input, the tutorial state and the profile put back.
 
@@ -727,10 +732,22 @@ local function clientScenarios()
 		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
 		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = touch, not touch, not touch
 		Mock.SetViewport(w, h)
+		-- a touch screen is the phone world: the game's RUN and DASH keys on it (MovementController's MobileControls, as
+		-- smoke_kitb_ui's U99.atPhone brings them up), so a card that steps round them lays out as on a phone
+		local MC = touch and client("Controllers/MovementController") or nil
+		local keys = MC and type(MC._TouchButtons) == "function" and MC._TouchButtons(true) or nil
 		KC.advance(1.2) -- the HUD's layout poll and the guide's relayout
 		local tag = fmt("%dx%d", w, h)
+		if touch then
+			local mobile = pg():FindFirstChild("MobileControls")
+			T.check(keys ~= nil and mobile ~= nil and mobile.Enabled and find(mobile, "RunButton") ~= nil and find(mobile, "DashButton") ~= nil,
+				tag .. ": (setup) the game's RUN and DASH keys are on the screen (the phone world)")
+		end
 		local ok, err = pcall(fn, tag)
 		T.check(ok, tag .. ": the check ran", tostring(err))
+		if keys ~= nil then
+			MC._TouchButtons(false)
+		end
 		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
 		Mock.SetViewport(old[1], old[2])
 		KC.advance(0.6)
@@ -823,6 +840,12 @@ local function clientScenarios()
 		T.check(#Steps.Steps == 21 and counts[1] == 9 and counts[2] == 5 and counts[3] == 4 and counts[4] == 3,
 			"hc i9: (setup) the tutorial is 21 steps in four chapters of 9, 5, 4 and 3", fmt("%d steps: %s %s %s %s", #Steps.Steps, tostring(counts[1]), tostring(counts[2]), tostring(counts[3]), tostring(counts[4])))
 		local CASES = { { 1, 1, 1, 9 }, { 5, 1, 5, 9 }, { 9, 1, 9, 9 }, { 10, 2, 1, 5 }, { 14, 2, 5, 5 }, { 15, 3, 1, 4 }, { 18, 3, 4, 4 }, { 19, 4, 1, 3 }, { 21, 4, 3, 3 } }
+		-- the narrow cards: every step (a long title wraps there and moves the block row up beside the tag and the fold)
+		local EVERY = {}
+		for i, st in ipairs(Steps.Steps) do
+			local c = st.Chapter or 1
+			EVERY[#EVERY + 1] = { i, c, i - first[c] + 1, counts[c] }
+		end
 		local before = TC.GetState and TC.GetState() or nil
 		local restoreMeasure = tutorialMetrics(TC)
 		local ok, err = pcall(function()
@@ -887,9 +910,9 @@ local function clientScenarios()
 				end
 			end)
 			-- the phones: the card the player opens keeps its counter, whole, in the long form or the short "s/n"
-			for _, size in ipairs({ { 640, 360 }, { 360, 640 } }) do
+			for _, size in ipairs({ { 844, 390 }, { 640, 360 }, { 390, 844 }, { 360, 640 } }) do
 				at(size[1], size[2], true, function(sz)
-					for _, case in ipairs(CASES) do
+					for _, case in ipairs(EVERY) do
 						local g, c, s, n = case[1], case[2], case[3], case[4]
 						local tag = fmt("hc i9 %s step %d", sz, g)
 						local long, short = "Chapter " .. c .. " " .. DOT .. " " .. s .. "/" .. n, s .. "/" .. n
@@ -923,6 +946,22 @@ local function clientScenarios()
 								end
 								T.check(inside(pr, cr) and #clash == 0, tag .. ": the counter tag lies inside the card, clear of the fold, the name plank, the title and the block row",
 									show(pr) .. " in " .. show(cr) .. "; " .. table.concat(clash, "; "))
+							end
+							-- a narrow card's header holds the portrait, the counter tag and the fold: what room is left may be too
+							-- small for blocks; then the row gives way (the tag says the count), never slivers a few px wide (the
+							-- first after picture showed three 3 px slivers beside "2/9" at 360x640)
+							local row = find(find(main, "Progress"), "BlockRow")
+							if row and shown(row) then
+								local thin, count = {}, tonumber(row:GetAttribute("Count")) or 0
+								for i = 1, count do
+									local b = row:FindFirstChild("Block" .. i)
+									local w = b and b.AbsoluteSize.X or 0
+									if w < 10 then
+										thin[#thin + 1] = fmt("Block%d %.1f px", i, w)
+									end
+								end
+								T.check(count > 0 and #thin == 0, tag .. ": a shown block row has no sliver blocks: each 10 px or more wide (else the row gives way)",
+									count .. " blocks; " .. table.concat(thin, ", "))
 							end
 						end
 					end
@@ -965,9 +1004,11 @@ local function clientScenarios()
 			PetGrowth = {}, Ring = { Best = 0, Runs = 0 },
 		}
 	end
-	local LEGEND = { { "Boss level", "crown" }, { "Boss hits", "sword" }, { "Rewards", "coin" } }
-	-- the legend row under `parent` (one frame named Legend, shown): -> legend, its three labels in order, problems
-	local function readLegend(parent, MUTED)
+	-- the words, their icons and (a row too narrow for the long words: a portrait phone's tile) the short words
+	local LEGEND = { { "Boss level", "crown", "Level" }, { "Boss hits", "sword", "Hits" }, { "Rewards", "coin", "Rewards" } }
+	-- the legend row under `parent` (one frame named Legend, shown): -> legend, its three labels in order, problems.
+	-- `short`: the short words may show (all three of one form)
+	local function readLegend(parent, MUTED, short)
 		local legends = {}
 		for _, d in ipairs(parent and parent:GetDescendants() or {}) do
 			if d.Name == "Legend" and d:IsA("GuiObject") and shown(d) then
@@ -990,18 +1031,20 @@ local function clientScenarios()
 		if #labels ~= #LEGEND then
 			bad[#bad + 1] = fmt("%d words", #labels)
 		end
+		local form = (short and labels[1] and labels[1].Text == LEGEND[1][3]) and 3 or 1
 		for i, want in ipairs(LEGEND) do
 			local l = labels[i]
 			local icon = l and l:FindFirstChild("LeadIcon")
-			if not (l and l.Text == want[1] and icon and icon:GetAttribute("PixelIcon") == want[2]) then
-				bad[#bad + 1] = fmt("word %d '%s' icon %s (want %s %s)", i, l and tostring(l.Text) or "-", tostring(icon and icon:GetAttribute("PixelIcon")), want[2], want[1])
+			if not (l and l.Text == want[form] and icon and icon:GetAttribute("PixelIcon") == want[2]) then
+				bad[#bad + 1] = fmt("word %d '%s' icon %s (want %s %s)", i, l and tostring(l.Text) or "-", tostring(icon and icon:GetAttribute("PixelIcon")), want[2], want[form])
 			elseif MUTED and not sameColor(l.TextColor3, MUTED) then
 				bad[#bad + 1] = want[1] .. " not in the muted ink"
 			end
 		end
 		return legend, labels, bad
 	end
-	-- the legend reads on one line, whole, each word at least 14 screen px, inside `box`
+	-- the legend reads on one line, whole, each word at least 14 screen px, inside `box` (a row too narrow for the long
+	-- words takes the short ones: one line still)
 	local function legendFits(tag, labels, box)
 		local cut, line, size = {}, true, {}
 		for i, l in ipairs(labels) do
@@ -1030,10 +1073,12 @@ local function clientScenarios()
 
 	-- hc_c52_tier_legend: the dare panel and the Raid page's "Your tier" tile each show ONE muted legend row - crown "Boss
 	-- level", sword "Boss hits", coin "Rewards", each word led by its icon - above the chips (the dare panel: under the intro;
-	-- the tile: under its caption), whole on one line at 1280x720 and 844x390 (the 66% dock); the dare panel's rows (a
-	-- Starter team: Mid, High, Max; at 844x390 a Mid team too: High, Max) and their Dare buttons stay inside the panel, and
-	-- its intro line stays where the panel has the room (PC; the Mid team's two rows at 844x390). Red on held-calls
-	-- dab6f662 (no legend); the rows inside the panel and the intro line are must-not-change parts (green there too)
+	-- the tile: under its caption), whole on one line inside its box at 1280x720 and 844x390 (the 66% dock), 640x360 and
+	-- 390x844 (there the short words may show: the first after picture cut "Rewar" at the portrait tile's edge); the dare
+	-- panel's rows (a Starter team: Mid, High, Max; on the phones a Mid team too: High, Max) and their Dare buttons stay
+	-- inside the panel, and its intro line stays where the panel has the room (PC; a Mid team's two rows on the phones). Red
+	-- on held-calls dab6f662 (no legend); the rows inside the panel and the intro line are must-not-change parts (green there
+	-- too, but for 640x360's rows, which the base already ran past the panel's body: not asked there)
 	S.hc_c52_tier_legend = guarded("hc_c52_tier_legend", function()
 		local AC = client("Controllers/ArenaController")
 		local RG = client("Controllers/RaidGateController")
@@ -1048,7 +1093,11 @@ local function clientScenarios()
 		pcall(RG.Init)
 		pcall(AC.Init)
 		local ok, err = pcall(function()
-			for _, size in ipairs({ { 1280, 720, false }, { 844, 390, true } }) do
+			-- { w, h, touch, the rows-inside pin, the short words allowed }: PC and the 66% dock of a short landscape phone (the
+			-- long words: the pitched form), the shortest landscape phone (640x360: a Starter team's three rows already ran
+			-- past the panel's body at dab6f662, so the rows pin is not asked there; the legend still is) and a portrait phone
+			-- (its narrow "Your tier" tile: the short words may show, still on one line, whole)
+			for _, size in ipairs({ { 1280, 720, false, true, false }, { 844, 390, true, true, false }, { 640, 360, true, false, true }, { 390, 844, true, true, true } }) do
 				at(size[1], size[2], size[3], function(sz)
 					local tag = "hc c52 " .. sz
 					lp:SetAttribute("InBattle", nil)
@@ -1070,8 +1119,9 @@ local function clientScenarios()
 						local win = find(pg(), "Dare")
 						if T.check(win ~= nil and shown(win) and RG.IsOpen(), dtag .. ": (setup) the dare panel opens") then
 							local rows = find(win, "Rows")
-							local legend, labels, bad = readLegend(win, MUTED)
-							T.check(legend ~= nil and #bad == 0, dtag .. ": one legend row: crown 'Boss level', sword 'Boss hits', coin 'Rewards' in the muted ink", table.concat(bad, "; "))
+							local legend, labels, bad = readLegend(win, MUTED, size[5])
+							T.check(legend ~= nil and #bad == 0, dtag .. ": one legend row: crown 'Boss level', sword 'Boss hits', coin 'Rewards' in the muted ink"
+								.. (size[5] and " (or 'Level', 'Hits', 'Rewards' where the row is too narrow)" or ""), table.concat(bad, "; "))
 							local intro = find(rows, "Intro")
 							intro = (intro and shown(intro)) and intro or nil
 							local firstRow = nil
@@ -1105,8 +1155,10 @@ local function clientScenarios()
 									end
 								end
 							end
-							T.check(n == #team[3] and #out == 0, dtag .. ": (must not change) the " .. #team[3] .. " tier rows and their Dare buttons stay inside the panel's body",
-								fmt("%d rows in %s; %s", n, show(box), table.concat(out, "; ")))
+							if size[4] then
+								T.check(n == #team[3] and #out == 0, dtag .. ": (must not change) the " .. #team[3] .. " tier rows and their Dare buttons stay inside the panel's body",
+									fmt("%d rows in %s; %s", n, show(box), table.concat(out, "; ")))
+							end
 						end
 						pcall(RG.Close)
 						KC.advance(0.6)
@@ -1117,8 +1169,9 @@ local function clientScenarios()
 					local arena = find(pg(), "Window_Arena")
 					local tile = find(find(arena, "Page_Raid"), "TierLine")
 					if T.check(tile ~= nil and shown(tile), tag .. " raid: (setup) the Raid page shows the 'Your tier' tile") then
-						local legend, labels, bad = readLegend(tile, MUTED)
-						T.check(legend ~= nil and #bad == 0, tag .. " raid: one legend row in the 'Your tier' tile: crown 'Boss level', sword 'Boss hits', coin 'Rewards' in the muted ink", table.concat(bad, "; "))
+						local legend, labels, bad = readLegend(tile, MUTED, size[5])
+						T.check(legend ~= nil and #bad == 0, tag .. " raid: one legend row in the 'Your tier' tile: crown 'Boss level', sword 'Boss hits', coin 'Rewards' in the muted ink"
+							.. (size[5] and " (or 'Level', 'Hits', 'Rewards' where the row is too narrow)" or ""), table.concat(bad, "; "))
 						local head, facts = tile:FindFirstChild("Head"), tile:FindFirstChild("Facts")
 						if legend then
 							local lr = rect(legend)

@@ -379,6 +379,8 @@ Place), *The Champion Ring* (press **E** at the Champion Ring gate in the Gate C
 (tap **Home**, then **Go home**, and hop into your portal). Nimbus pays **300 Cloud Tokens** at the end. Players who
 had finished the whole tutorial before phase 4 start right at this chapter.
 
+The card counts inside the chapter: **Chapter 1 · 5/9** is step 5 of the first chapter's nine, with one block a step
+under the title (done steps green, the current one gold). A narrow card shows just **5/9**, as the folded bubble does.
 Tap Nimbus' portrait to fold the card into a small bubble (and again to open it). The **Skip tutorial** link
 ends it (it asks first). Your step is saved, so the tutorial continues where you left off.
 

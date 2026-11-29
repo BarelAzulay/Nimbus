@@ -17914,8 +17914,9 @@ local function clientScenarios()
 					wrong[#wrong + 1] = "Block" .. i .. " off the pixel grid " .. U8.show(r)
 				end
 			end
-			-- (kit-b gate U9 r4: 21 thin blocks beside "Step 1/21" repeated the counter as noise) more than 8 steps show as
-			-- chapters of 3 (21 steps: 7 blocks), each block 10 screen px or more
+			-- (kit-b gate U9 r4: 21 thin blocks beside "Step 1/21" repeated the counter as noise) more than 8 steps showed as
+			-- chapters of 3 (21 steps: 7 blocks), each block 10 screen px or more. (held-calls I9, pick A) the row is this
+			-- chapter's steps, one block a step (chapter 1: 9), groups of 3 only where a block would be under 10 px
 			local steps = row and row:GetAttribute("Steps") or 0
 			local narrow = {}
 			for i = 1, #states do
@@ -17924,8 +17925,8 @@ local function clientScenarios()
 					narrow[#narrow + 1] = "Block" .. i .. " " .. b.AbsoluteSize.X
 				end
 			end
-			T.check(row ~= nil and row:GetAttribute("SignKit") == "BlockRow" and (steps <= 8 or per == 3) and #states == math.ceil(steps / per) and #states <= 8 and #wrong == 0 and #narrow == 0,
-				tag .. ": the progress is one SignKit block row, chapters of 3 over 8 steps (done grass, the current gold, the rest the sunk well), each 10 px or more, on whole px",
+			T.check(row ~= nil and row:GetAttribute("SignKit") == "BlockRow" and steps == 9 and per == 1 and #states == math.ceil(steps / per) and #states <= 9 and #wrong == 0 and #narrow == 0,
+				tag .. ": the progress is one SignKit block row, this chapter's 9 steps one block each (done grass, the current gold, the rest the sunk well), each 10 px or more, on whole px",
 				table.concat(wrong, ", ") .. table.concat(narrow, ", ") .. " | per " .. tostring(per) .. " of " .. tostring(steps))
 			local old = {}
 			for _, name in ipairs({ "Pips", "PipBar", "Pip1" }) do
@@ -18186,7 +18187,14 @@ local function clientScenarios()
 			return math.min(a.R, b.R) - math.max(a.X, b.X) > 4 and math.min(a.B, b.B) - math.max(a.Y, b.Y) > 4
 		end
 		local payload = U99.tutorialPayload(3)
-		local total = payload.Total
+		-- (held-calls I9, pick A) the strip counts inside the chapter: step 3 of chapter 1's steps ("3/9"), its cells this
+		-- chapter's (it read "3/21" over seven chapter blocks)
+		local total = 0
+		for _, st in ipairs(LoadingH.shared("TutorialSteps").Steps) do
+			if (st.Chapter or 1) == payload.Chapter then
+				total = total + 1
+			end
+		end
 		for _, s in ipairs(U8.SIZES) do
 			local run = s[3] and U99.atPhone or function(w, h, label, fn)
 				U8.at(w, h, false, label, fn)

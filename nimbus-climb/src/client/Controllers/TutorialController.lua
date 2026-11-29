@@ -7,11 +7,12 @@
 --   * Side panel (ScreenGui "NimbusTutorial", display order 12): a compact cloud card on the LEFT, below the HUD's
 --     top-left panel area and right of the menu column (both MEASURED: NimbusHud attribute TopLeftBottom /
 --     BottomLeftTop and NimbusMenu.MenuColumn / MenuButton_*). It holds a round portrait of Nimbus (PetBuilder
---     Cloudy Dragon in a ViewportFrame, gently flapping, livelier while talking), the step title, "Step 3/9",
---     progress pips, the typewriter text, a hint line with the live distance, a Next button (CompleteOn = "Next",
+--     Cloudy Dragon in a ViewportFrame, gently flapping, livelier while talking), the step title, the counter
+--     "Chapter 1 · 3/9" (held-calls I9: the step inside its chapter; "3/9" on a narrow card) over the chapter's step
+--     blocks, the typewriter text, a hint line with the live distance, a Next button (CompleteOn = "Next",
 --     or AlsoNext) and a small "Skip tutorial" link that asks to confirm. Tapping the portrait folds the card into a
 --     bubble (the portrait keeps flapping in it, at half the frame rate; Pitch 2 item 03_tutorial_dock B: the "bubble"
---     is the quest strip, QuestStrip: the portrait chip, the step's title, "3/21", the steps in chapter blocks and a
+--     is the quest strip, QuestStrip: the portrait chip, the step's title, "3/9", the chapter's steps in blocks of 3 and a
 --     "+" block that opens the card; PC / a landscape phone top-left under the top bar, a portrait phone on the HUD
 --     stack over the vitals card; too narrow or meeting the arena's side stack: the portrait chip alone);
 --     screens too small for the card get the bubble automatically. The HUD's bottom-left block (HP / stamina card)
@@ -105,6 +106,10 @@ local K = {
 	TAG_Y = 16, -- the counter tag and the fold block (30 high), under the name plank's row
 	TAG_H = 30,
 	COUNTER_W = 105,
+	-- (held-calls I9) the counter tag is as wide as its words ("Chapter 1 · 5/9", or "5/9" on a narrow card): COUNTER_PAD
+	-- each side of them and their outline's room, never under COUNTER_MIN_W
+	COUNTER_PAD = 9,
+	COUNTER_MIN_W = 50,
 	FOLD_W = 35,
 	HEADER_H = 95, -- card height above the text well
 	WELL_PAD = 12,
@@ -129,7 +134,8 @@ local K = {
 	PROG_MIN = 10,
 	PROG_MAX = 14,
 	PROG_CHAPTER = 3,
-	PROG_BLOCKS = 8, -- (kit-b gate U9 r4) the most single-step blocks; more steps show as chapters
+	PROG_BLOCKS = 9, -- (kit-b gate U9 r4) the most single-step blocks; more show in groups. (held-calls I9) the row is one
+	-- chapter's steps (9, 5, 4, 3): 9
 	PROG_LIP = 2,
 	NAME_MIN = 20, -- narrow cards shrink the name (and the step title down to CAPTION_SIZE) before truncating
 	OUTLINE_ROOM = 6, -- the labels' glyph outline + stroke draw this much wider than TextService measures
@@ -821,12 +827,50 @@ local function titleLines(width)
 	return math.max(2, wrapLines(title, K.TITLE_FLOOR, "Heading", room))
 end
 
--- the header's extra design px for the title's lines: each line past the first is K.TITLE_LINE, but on a narrow card (no
--- counter tag) the progress row moves up beside the fold block and the first two lines fit the header (applyGeometry)
-local function titleExtraOf(width, lines)
+-- (held-calls I9, the owner's pick A "Chapter 1 · 5/9, one block a step") the card's counter counts inside the chapter:
+-- "Chapter 1 · 5/9", the step inside its chapter over the chapter's steps (9, 5, 4 and 3), and the block row and the
+-- folded strip show this chapter's steps. A card too narrow for that beside the fold block shows the short form "5/9" (as
+-- the folded strip reads it): the counter is never dropped (it was, with the progress row left to say it). Saved step
+-- numbers and the server's payload do not change; the chapter comes from TutorialSteps
+local Counter = {}
+
+-- the payload's step in TutorialSteps: its chapter, the step inside the chapter, the chapter's steps; nil when the data
+-- does not hold the step (then the payload's own "Step 5/21", as before)
+function Counter.chapter(st)
+	local Steps = mod("TutorialSteps")
+	local list = Steps and type(Steps.Steps) == "table" and Steps.Steps or nil
+	local step = st and tonumber(st.Step)
+	if not (list and step and list[step]) or tonumber(st.Total) ~= #list then
+		return nil
+	end
+	local c = list[step].Chapter or 1
+	local first, n = nil, 0
+	for i, s in ipairs(list) do
+		if (s.Chapter or 1) == c then
+			first, n = first or i, n + 1
+		end
+	end
+	return c, step - first + 1, n
+end
+
+-- the counter tag's design width for `text` at the caption size `cap`: the text, its outline's room, COUNTER_PAD each side
+function Counter.width(text, cap)
+	return math.max(K.COUNTER_MIN_W, math.ceil(textWidth(text, cap, "Heading")) + K.OUTLINE_ROOM + 2 * K.COUNTER_PAD)
+end
+
+-- true when the long form fits a card `width` design px wide, left of the fold block: measured at the largest caption
+-- size a card gets (14 screen px at its 0.7 floor), so its height (titleExtraOf) and its drawing (applyGeometry) agree
+function Counter.long(width)
 	local headRoom = width - (K.PAD + K.PORTRAIT + 12) - K.PAD
-	local counterShown = headRoom >= K.COUNTER_W + 6 + K.FOLD_W
-	return math.max(0, lines - (counterShown and 1 or 2)) * K.TITLE_LINE
+	local capMax = math.max(K.CAPTION_SIZE, math.ceil(14 / 0.7 - 1e-6))
+	return headRoom >= Counter.width(S.counterLong or "", capMax) + 6 + K.FOLD_W
+end
+
+-- the header's extra design px for the title's lines: each line past the first is K.TITLE_LINE, but on a narrow card (the
+-- counter's short form) the progress row moves up beside the counter tag and the first two lines fit the header
+-- (applyGeometry)
+local function titleExtraOf(width, lines)
+	return math.max(0, lines - (Counter.long(width) and 1 or 2)) * K.TITLE_LINE
 end
 
 local function hintShown()
@@ -1177,12 +1221,18 @@ local function layoutProgress(room)
 	local roomPx = math.max(0, math.floor(room * k))
 	local per, n = 1, total
 	local bw = n > 0 and math.floor((roomPx + K.PROG_GAP) / n) - K.PROG_GAP or 0
-	-- (kit-b gate U9 r4: 21 thin blocks beside "Step 1/21" said the same thing twice, as noise) more than PROG_BLOCKS steps
-	-- show as chapters of PROG_CHAPTER (21 steps: 7 blocks); the counter keeps the exact step
+	-- (kit-b gate U9 r4: 21 thin blocks beside "Step 1/21" said the same thing twice, as noise) more than PROG_BLOCKS steps,
+	-- or blocks under PROG_MIN px, show in groups of PROG_CHAPTER; (held-calls I9) `total` is this chapter's steps (at most
+	-- 9: one block a step, so the row moves on every step)
 	if bw < K.PROG_MIN or n > K.PROG_BLOCKS then
 		per = K.PROG_CHAPTER
 		n = math.ceil(total / per)
 		bw = n > 0 and math.floor((roomPx + K.PROG_GAP) / n) - K.PROG_GAP or 0
+		-- (held-calls I9) a narrow card's header beside the counter tag and the fold may not hold even these groups at
+		-- PROG_MIN px: then no row (4 - 6 px slivers read as a glitch, not as progress); the counter tag says the count
+		if bw < K.PROG_MIN then
+			n = 0
+		end
 	else
 		bw = math.min(bw, K.PROG_MAX)
 	end
@@ -1389,9 +1439,9 @@ local function applyGeometry(width, height, bodyH, hintH, titleExtra)
 	-- (written only when they move: PixelCrisp keeps its whole-px nudge in their Scale)
 	local x0 = K.PAD + K.PORTRAIT + 12
 	local headRoom = width - x0 - K.PAD
-	local counterShown = headRoom >= K.COUNTER_W + 6 + K.FOLD_W
+	local counterLong = Counter.long(width) -- (held-calls I9) else its short form, never dropped
 	local wraps = titleLines(width) > 1
-	local progUp = wraps and not counterShown
+	local progUp = wraps and not counterLong
 	local function at(obj, x, y)
 		if obj.Position.X.Offset ~= x or obj.Position.Y.Offset ~= y then
 			obj.Position = UDim2.fromOffset(x, y)
@@ -1411,9 +1461,16 @@ local function applyGeometry(width, height, bodyH, hintH, titleExtra)
 	-- (kit B U9-9) a card shrunk to fit a short phone (down to 0.7) keeps its small words at 14 screen px or more: the
 	-- caption size grows to 14 / scale (18 -> 20 at 0.7)
 	local cap = math.max(K.CAPTION_SIZE, math.ceil(14 / math.max(0.1, UI.Scale.Scale) - 1e-6))
-	-- narrow cards drop the counter tag (the progress row still shows the progress): the counter and the fold share the
-	-- row under the name plank (U9-9 look 2), the fold always shown
-	UI.CounterPill.Visible = counterShown
+	-- the counter and the fold share the row under the name plank (U9-9 look 2), both always shown: (held-calls I9) the
+	-- counter "Chapter 1 · 5/9", on a narrow card its short form "5/9" (narrow cards dropped the tag, the progress row left
+	-- to show the progress), its tag as wide as its words
+	local counterText = (counterLong and S.counterLong or S.counterShort) or ""
+	local counterW = Counter.width(counterText, cap)
+	UI.Counter.Text = counterText
+	if UI.CounterPill.Size.X.Offset ~= counterW then
+		UI.CounterPill.Size = UDim2.fromOffset(counterW, K.TAG_H)
+	end
+	UI.CounterPill.Visible = true
 	-- (U9-9 look 2) the name on its navy plank: as wide as the name at its size (measured as it shows, the Title role in
 	-- capitals) and its insets, never wider than the header; the name down to the caption size before it would cut, the
 	-- label TextScaled under that size (as the NPC's name), so the engine's own fit has the last word
@@ -1444,7 +1501,7 @@ local function applyGeometry(width, height, bodyH, hintH, titleExtra)
 	-- 2 px edge (4.1 - 4.5 on a phone card, whose edge is 2 screen px); 42 px still holds two 20 px lines
 	UI.StepTitle.Size = UDim2.new(1, -(x0 + K.PAD), 0, (progUp and (K.HEADER_H - 7 - 46) or 26) + titleExtra)
 	UI.StepTitle.TextSize = wraps and K.TITLE_FLOOR or fitTextSize(UI.StepTitle.Text, K.TITLE_SIZE, math.min(K.TITLE_FLOOR, cap), "Heading", headRoom)
-	layoutProgress(progUp and (headRoom - K.FOLD_W - 6) or headRoom)
+	layoutProgress(progUp and (headRoom - K.FOLD_W - 6 - counterW - 6) or headRoom)
 	-- narrow footers: "Skip tutorial" shortens to "Skip" and the Next button narrows, so they never overlap
 	local footerW = width - 2 * K.PAD - 2 * K.WELL_PAD
 	local shortSkip = footerW < K.SKIP_W + K.GAP + K.NEXT_W
@@ -2752,11 +2809,22 @@ local function renderStep()
 		return
 	end
 	UI.StepTitle.Text = st.Title ~= "" and st.Title or "Nimbus says"
-	UI.Counter.Text = "Step " .. st.Step .. "/" .. st.Total
+	-- (held-calls I9) the counter counts inside the chapter ("Chapter 1 · 5/9"; applyGeometry picks it or its short form
+	-- "5/9" by the card's width), the block row and the strip show this chapter's steps
+	local chapter, inChapter, chapterSteps = Counter.chapter(st)
+	if chapter then
+		S.counterLong = "Chapter " .. chapter .. " \194\183 " .. inChapter .. "/" .. chapterSteps
+		S.counterShort = inChapter .. "/" .. chapterSteps
+	else
+		inChapter, chapterSteps = st.Step, st.Total
+		S.counterLong = "Step " .. st.Step .. "/" .. st.Total
+		S.counterShort = st.Step .. "/" .. st.Total
+	end
+	UI.Counter.Text = S.counterLong
 	UI.StripTitle.Text = UI.StepTitle.Text -- (Pitch 2 03 B) the folded quest strip's title and count
-	UI.StripCount.Text = st.Step .. "/" .. st.Total
-	S.progTotal = st.Total -- (layout builds the row for it)
-	paintProgress(st.Step, false)
+	UI.StripCount.Text = S.counterShort
+	S.progTotal = chapterSteps -- (layout builds the row for it)
+	paintProgress(inChapter, false)
 	UI.Hint.Text = hintText()
 	local isNext = nextShown(st)
 	UI.Next.Text = st.Button or "Next"
@@ -2775,6 +2843,7 @@ local function renderFinale(reward)
 	S.finale = true
 	S.typing = false
 	UI.StepTitle.Text = "All done!"
+	S.counterLong, S.counterShort = "Complete!", "Done!" -- (held-calls I9: applyGeometry shows one of them)
 	UI.Counter.Text = "Complete!"
 	UI.StripTitle.Text = "All done!"
 	UI.StripCount.Text = "Done!"
