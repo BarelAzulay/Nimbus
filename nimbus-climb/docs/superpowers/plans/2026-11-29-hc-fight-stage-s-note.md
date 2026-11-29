@@ -16,6 +16,9 @@ State when written:
   cases, one unstated no-throw rule, five holes in the checks; no wrong payer, no missed XP path, no remote that
   trusts the client). They are folded in below, each where it belongs, and listed in section 13. Their checks and the
   45 more recorded numbers were committed with this revision, **still before the first `src` edit**.
+- **Revision 3 (review round 1, the same day): the stage S adversarial review** (the exploiter, the unlucky player, the
+  completeness critic) found no blocker and no major: 18 minor notes. What they changed is in section 15; the
+  sections below are corrected where a note showed them wrong or short (each place is marked "review round 1").
 
 ## 1. What stage S is, in one paragraph
 
@@ -62,6 +65,10 @@ exist; new ones need no entry), every client file (stage C).
   (`RingRun.addLossReport` hands `run.Ups` to `BattleService.LevelReport`, which takes it as an optional fourth
   argument). The run-over toast at 3313 follows the card rule (section 4): where it stays quiet the text is **kept on
   the run** (`run.CardOwed`) until the End with the rewards has gone out, and sent after all if it never does (gap 9).
+  **Review round 1:** a WON round keeps the same text on the run (`RingRun.oweCard`, under `pcall`): if its end fails
+  after the payer, the fail-safe's End has no rewards and no between-round card comes, so the toast is the only word
+  on what was paid. The End with the round's rewards clears it; the next round's `RingRun.pay` drops one that is
+  still there (that End could not be sent and the run went on), so no old text is ever sent beside a newer one.
 - **Must not change:** the order and the arguments of `MutateRing`, `BattleCatalog.RingRewards`, `Multipliers.Cash`,
   `AddCash`, `grantTokens`, `grantXp`; `rw.Cash / Xp / Tokens / Record / Next / Won / Seconds / LevelUps / Final`;
   `run.Wins / Cash / Xp / Tokens / Record`; the loss gate (`BattleCatalog.LossXp`, never for a forfeit, a leave, a
@@ -134,6 +141,12 @@ exist; new ones need no entry), every client file (stage C).
   (0.249 is "24%"), or the row can read "Your share 25%" beside "Gold at 25%". A lost fight, a reward on its clock and
   zero damage pay no medal whatever the share: the row shows the share and the medal's marks, the result card (the
   End's `Rewards.Tier`) says what was paid.
+- **What the wire share does not say** (review round 1). It gives a reader the Bronze, Silver and Gold marks the raw
+  share earns, nothing else: a positive share under 0.0005 goes out as 0, while the payer gives the Helper medal for
+  any damage of 1 or more (`BattleCatalog.RaidTier` answers Helper for every share above 0). **For stage C:** never
+  read "no reward" out of `Share = 0`; `Rewards.Tier` on the End is what was paid. And the result card prints its
+  "Your share" from the last `Share` (the one with `Final`) when it has one, or with a floor: `Rewards.Share` is the
+  payer's half-up number, so beside a row that ended on "24%" the card would read "25%" for the same fight.
 - **Must not change:** `payRaid`, `payOnce`, `BattleCatalog.RaidTier` / `scaledMedal` (their bytes are pinned); the
   order of `St.rng` draws (`payRaid` pays every raider in turn from one rng: a draw anywhere in the new code would
   move every later Gem and event-pet roll); the snapshot, the events and the End payload. A failure in either sender
@@ -197,6 +210,7 @@ does know: did the final message go out, and did the server itself find the play
 | 9 | "First clear of floor N!", DungeonService 1536 | the boss room cleared for the first time | yes, **later**: the End card's "First clear!" note, when the run ends or the member leaves | quiet |
 | 4, 5, 7, 8 | | the End could not be sent (`send` returned false) | no | kept |
 | 1, 1b, 2 | | the End could not be sent, or **the end failed after the payer ran** (`forceRelease` sends an End "Error" with no rewards, 2029) | no | kept: the text waits on the run (`run.CardOwed`) and is sent by `RingRun.endRun` / `RingRun.abandon` when the End with the rewards never went out (gap 9) |
+| 10 | run-over, a WON round (review round 1) | the round's end failed after its payer ran, or its End could not be sent and the run then ended with that battle | no (the between-round card never came) | **sent**: "Run over after round N: W wins, +$..., +... XP". On the base the payer's "Round N won!" and the level-up toasts had said it. A won round whose End went out, or whose run goes on, owes nothing |
 
 **The rule in one line, for every reason, listed or not** (gap 1): the run-over toast is sent only when the server
 itself found the climber away (in a round: `part.Forfeited and not part.Pressed`; between two rounds: reason "Left")
@@ -271,7 +285,10 @@ lost dungeon room and a duel are added because stage S edits their grant lines t
 - Sizes with the plan's largest case, three long names **all** ready to evolve (gap 8; measured on the base, plus 9 B a
   ready row): the ring's lost End 970 B on the base, **997 B** after; the ring's LEAVE End 362 B plus about 200 B of
   `Ups`; a first-cleared floor's End 227 B plus about 200 B; a lost floor's End 536 B plus 27 B. All four are
-  asserted under 1 KB. The ring's lost End is the tight one, and it is the base's size (its loss rows carry `Key`
+  asserted under 1 KB (1,024 B). **The two ring numbers move with the run order** (review round 1): a round's End
+  carries the battle id ("B" and a counter, `newBattleId`) twice and the End between two rounds once, so each
+  further digit of the id adds 2 B or 1 B. The lane's own runs print 997 B and 524 B, the 133-name list 999 B and
+  525 B; a server that has run a million battles would send 1,005 B, still under the check. The ring's lost End is the tight one, and it is the base's size (its loss rows carry `Key`
   and `PetId` both): a hybrid team's long keys could pass 1 KB on the base already. Not stage S's to change.
 - Double pay: no new code calls a pay function; the helper still calls `GrantXp` once a key; `b.Paid`, `run.Paid`
   and `St.paid` are written exactly where they are today.
@@ -290,7 +307,7 @@ lost dungeon room and a duel are added because stage S edits their grant lines t
 | A share just under a medal | n/a | sent 0.001 below the medal's share, live and last; the toast's percent likewise (2.6, 2.7) |
 | One raider | n/a | last `Share` 1; no "Top damage" part |
 | Shutdown | the void round's End still carries `Run.Ups` for the rounds already won | the fight pays like a loss (unchanged); the last `Share` is the result's entry |
-| The end fails (`forceRelease`) | End with Reason "Error", no rewards, no `Ups` (the levels are saved). If the payer had already run, its run-over text was owed to a card that never came: `RingRun.abandon` sends it (gap 9) | no last `Share`; the row keeps its last live number, the End "Error" closes the HUD |
+| The end fails (`forceRelease`) | End with Reason "Error", no rewards, no `Ups` (the levels are saved). If the payer had already run, its run-over text was owed to a card that never came: `RingRun.abandon` sends it (gap 9), **after a won round too** (review round 1). The level-ups of that round are not named anywhere on this path (the Pets window marks an evolve-ready pet) | no last `Share`; the row keeps its last live number, the End "Error" closes the HUD |
 | A ring round ends "Draw" | quiet (the RUN OVER card), the loss XP's level-ups in `Run.Ups` (gap 1) | n/a |
 | Junk in a level-up list | never a throw: the list is left out, the End goes out, the run ends (2.3) | a result without a `Shares` entry: the last `Share` is 0, for every fighter |
 | A payer throws | `payOnce` catches it; the End has no rewards, so no `Ups`. New payer lines cannot throw (2.3) | `payRaid` is not edited |
@@ -302,26 +319,27 @@ Which rows have a check, and which are held by reading only (gap 7), so nobody t
 
 | Row | Check |
 |---|---|
-| Disconnect in a ring round or a dungeon fight (`run.Ups` goes with the run) | by reading, no check (nothing is sent to a gone player) |
+| Disconnect in a ring round (`run.Ups` goes with the run) | `hc_probe_exploit` R3 (review round 1): the same account back at once gets no End with rewards, no `Share`, no run-over toast, and its wallet is the one it left with. A dungeon fight: by reading (nothing is sent to a gone player) |
 | Disconnect in a raid | `hc_i3_live_share` "eight" |
 | LEAVE in a ring round; ran off in a round / between two rounds | `hc_c21_quiet_rounds` D |
 | A dungeon member who quits | `hc_c21_quiet_rounds` E; a leashed member: by reading (the same `endPayload`) |
-| A raid leaver; a leaver who stays near the fight | `hc_i3_live_share` A (the leaver gets nothing after the leave, live or last) |
+| A raid leaver; a leaver who stays near the fight | `hc_i3_live_share` A (the leaver gets nothing after the leave, live or last); `hc_probe_exploit` (review round 1): the leaver WATCHES its old fight and still gets none; the same account back after a disconnect cannot re-enter and gets none |
 | Tie | `hc_i3_live_share` C |
-| Zero damage | `hc_i3_live_share` "eight"; a fight with no damage at all: by reading |
+| Zero damage | `hc_i3_live_share` "eight"; a fight with no damage at all: `X.noDamage` (review round 1) |
 | Spectator; a spectator who walks in; a late joiner | `hc_i3_live_share` A (the second watcher) |
 | A late dungeon joiner's `Ups` | by reading (the member's own map; `X.party` checks two members and a non-qualifier) |
 | The top raider left | `X.topLeft` |
 | One raider | `hc_i3_live_share` "solo" |
 | Shutdown, the Ring (in a round, between two rounds); Error between two rounds | `X.shutdown` |
 | Shutdown, a lost fight, `EndRaids`: the last `Share` | `X.lostEnds` |
-| The end fails | `X.noCard` (the Ring); the raid: by reading |
+| The end fails | `X.noCard` (the Ring: a lost round and, review round 1, a won round); the raid: `X.failedEnd` (review round 1) |
 | A payer throws | by reading (`payOnce`'s `pcall`); the new lines: `X.junkRing`, `X.junkDungeon` |
 | Pet care not ready | `hc_pay_same` part `ringstub` |
 | A pet at its level cap / a provisional save | by reading (`GrantXp` gives 0 levels: no entry) |
 | `PayRaidRewards = false` | `hc_i3_live_share` C |
 | A dungeon fight sends no `Share`; a ring run and a duel neither | `X.dungeonFight`; `hc_c21_quiet_rounds` A and F |
 | "End could not be sent: toast kept" | `X.noCard` |
+| Replays, spam and reordered commands through the real remotes (review round 1) | `hc_probe_exploit`: LEAVE x41 in the frame the champion falls, LEAVE and `Ring` replayed between two rounds and with no run, 600 commands against the `Share` rate, a room's end and `Quit` replayed |
 
 ## 8. The checks (committed with this note, before any `src` edit)
 
@@ -495,3 +513,52 @@ Where the built code differs from, or adds to, the sections above:
   against the lane's scenarios; 26 turn them red. The one that does not ("a `Share` to spectators too") changes
   nothing a client can see: a spectator is never in the participants' list the sender walks, and a fighter's `Start`
   goes out earlier in the same flush.
+
+## 15. Review round 1: the stage S adversarial review, as fixed (2026-11-29)
+
+Three reviewers (the exploiter, the unlucky player, the completeness critic) read `f6e4a6b6` against this note.
+**No blocker, no major; 18 minor notes** (two of them the same note twice). The report has every note with what was
+done: `.superpowers/held-calls/WAVE1B_hc-fight.md`, "Fix round 1". Commits: `afef236b` (the checks first, no `src`
+edit), `856a6ba4` (the one code fix and the words), then this revision of the note.
+
+**One code change** (2.3, section 4 row 10, section 7 "the end fails"): a WON ring round owes the run-over text too.
+Before, a won round whose end failed after its payer left the climber paid and told nothing. `RingRun.pay`'s win
+branch now calls `RingRun.oweCard`, and `RingRun.pay` drops a text still owed from an earlier won round. No payout
+line moved (`hc_pay_same`: 294 numbers, 12 byte pins, green).
+
+**Checks added** (each run red before its code or, for a "nothing happens" line, beside a positive control that is
+red on the base; the logs are `fix1_*.log` in the lane's evidence folder):
+- `hc_c21_quiet_rounds`: "C21 ring failed end (a won round)" (red at `f6e4a6b6`, green after the fix); "C21 ring
+  owed text" (the fix's guard: the mutation "do not drop the old text" turns it red); the raid of part F is the
+  positive control of the scenario's two "no `Share`" lines.
+- `hc_i3_live_share`: `X.failedEnd` (a raid whose end fails: no last `Share`, the one End "Error" still reaches every
+  raider) and `X.noDamage` (a fight with no damage at all: one live `Share` of 0 each, the last 0, tier None, no "Top
+  damage" part).
+- `hc_probe_exploit`, a fourth server scenario: the exploiter's 48 lines, folded in from
+  `review_adversarial_probe.patch` with user ids of its own (9905xx), plus one line (no run-over toast waits for an
+  account that dropped out of a ring round and came back).
+- Seven one-rule mutations of the code these lines guard (`fix1_mutations_head_856a6ba4.log`): six turn their own
+  line red. The seventh is the survivor held since the build, "a live `Share` to spectators too": alone it still
+  changes nothing (a spectator is no participant; a leaver who watches is stopped by the leaver test). With the
+  leaver test gone as well, only `hc_probe_exploit` sees it (three lines): the two tests cover each other, and the
+  pair is pinned now.
+
+**Notes answered without a code change, and why:**
+- `part.Pressed` inside the public `BattleService.Forfeit`: kept. The function is the player's own command (its one
+  caller in `src` is `BattleService.Command`), the mark is read in one place and can only silence that player's own
+  toast, and the builder's worry (a press that does not cause the forfeit) cannot happen: `Forfeit` returns before
+  the mark on the three conditions `forfeitSolo` refuses on. Setting the mark "only when `dropOut` answers true" has
+  no case in which it differs, so no check could tell the two apart. A comment at the mark now says a server-side
+  end of a round must use `RingRun.dropOut`, never this function.
+- The last `Share` to a participant whose `Start` never went out: kept (the End goes to the same player in the same
+  step, so the client must ignore a message for a battle it has no HUD for either way). Stage C ignores a `Share`
+  whose battle id is not the open HUD's; BattleService's header says so.
+- `Share = 0` for a share under 0.05%, and the result card's "Your share" beside the row: stage C's (2.6).
+- The first-clear toast: the owner's question 1, unchanged until answered.
+- `BattleService.PayRaidRewards = false` pays nobody: not this lane's (10, "found on the way"); for the integrator's
+  wave report and a later money lane.
+- `pta_toast_lines`' order-dependent red: stage C finds the scenario that causes it before its first
+  NotifyController edit and writes it into `base_reds.txt`.
+- `client_replay` has not seen this lane's traffic (it runs only with the whole server world): first seen at
+  whole-suite point W1; a red there is read against the replay's pick of the busiest player first. Review round 1
+  added eleven more players to the lane's scenarios.
