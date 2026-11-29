@@ -4,8 +4,8 @@
 Every heavy run of the held-calls build goes through it, so the PC never runs more heavy processes than its memory
 holds. Plain Python 3.12, standard library only (the memory reading is ctypes GlobalMemoryStatusEx on Windows).
 
-    py -3.12 tools/hc_run.py --lane <lane> [--wait MIN] [--log FILE] -- <command ...>
-    py -3.12 tools/hc_run.py --suite [--wait MIN] [--log FILE] -- <command ...>     (the integrator only)
+    py -3.12 tools/hc_run.py --lane <lane> [--wait MIN] [--log FILE | --log-name NAME] -- <command ...>
+    py -3.12 tools/hc_run.py --suite [--wait MIN] [--log FILE | --log-name NAME] -- <command ...>  (integrator only)
     py -3.12 tools/hc_run.py --status [--json]
     py -3.12 tools/hc_run.py --check-log FILE
     py -3.12 tools/hc_run.py --self-test                                            (= tools/test_hc_run.py)
@@ -26,6 +26,11 @@ import subprocess
 import sys
 import time
 
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)  # nimbus-climb/
 
@@ -38,7 +43,10 @@ POLL_S = 20.0              # a poll every 20 s while waiting
 DEFAULT_WAIT_MIN = 60.0    # then exit 75 without running
 EXIT_GAVE_UP = 75          # EX_TEMPFAIL: waited --wait minutes, did not run
 EXIT_USAGE = 2
-GATE_STALE_S = 30.0        # the short check-and-take mutex (_gate.lock) is stale after 30 s
+GATE_WAIT_S = 60.0         # the check-and-take mutex (an OS file lock, freed when its holder dies): wait this long
+                           # for it, then count this poll as "busy" and poll again (never break it)
+OWNER_TRIES = 40           # owner.json read / write tries (25 ms apart) while another process has it open
+RELEASE_WAIT_S = 5.0       # freeing a lock retries this long while another process has its owner.json open
 OWNERLESS_STALE_S = 120.0  # a lock folder with no owner.json for 2 min is a crash between mkdir and write
 HEARTBEAT_POLLS = 15       # repeat an unchanged wait reason every 15 polls (5 min at 20 s)
 
@@ -65,18 +73,31 @@ the slot rule (PLAN.md 2.4):
                  at least 2.0 GB of physical memory available (1.5 for the run, 0.5 kept free);
                  no other slot started in the last 60 s (its memory does not show yet).
                Otherwise it waits (a poll every 20 s, printing why) up to --wait minutes, then exits 75 without
-               running. A whole-suite command (smoke.py without --only, run_checks.sh without --only / --static) is
-               refused under --lane: it runs only through --suite.
+               running. A whole-suite command (smoke.py without --only, with or without --mesh; run_checks.sh
+               without --only / --static) is refused under --lane: it runs only through --suite. The lane form of a
+               mesh run is smoke.py --quick --mesh --only <names>.
   --suite      the integrator only. Makes suite.lock at once (from then on no slot starts), waits until no lane
                lock is left and 3.9 GB is available (3.4 + 0.5; while short it prints the five largest processes),
                and keeps the lock until the command ends. It never closes Studio or any other app: if memory stays
                short, the integrator asks the owner (sleep mode: "Questions for the morning").
 
-  locks        .superpowers/held-calls/slots/<lane>.lock/owner.json in the main checkout (found through git, so
-               every worktree shares one set): lane, PIDs and their start times, command, start, memory at start.
+  locks        .superpowers/held-calls/slots/<lane>.lock/owner.json in the main checkout (found through git, or
+               the worktree's .git file without git, so every worktree shares one set; if neither finds the main
+               checkout it refuses with exit 2): lane, PIDs and their start times, command, start, memory at start.
+               The lock is held until the command has ended, whatever happens to the wrapper's own stdout (a reader
+               that leaves early, e.g. "| head", only stops the echo; the log keeps everything).
   stale locks  a lock whose wrapper and command PIDs are both gone (or reused: the start time differs), or a lock
                folder with no owner.json for 2 min, is removed at the next poll (or --status) and noted in
-               slots/stale.log. The wrapper never kills a process.
+               slots/stale.log. An owner.json that cannot be read this poll counts as a live lock. The wrapper
+               never kills a process.
+
+the logs:
+  --log FILE       relative to the current folder (in a lane worktree that is the worktree, NOT the main
+                   checkout's evidence folder the integrator reads).
+  --log-name NAME  a plain file name: <main checkout>/.superpowers/held-calls/evidence/<lane>/NAME (suite runs:
+                   evidence/suite/NAME). Use this for gate evidence. Either way the file must not exist yet.
+  The command's stderr is merged into its stdout (one stream in the log). The wrapper sets PYTHONUNBUFFERED=1 and
+  PYTHONIOENCODING=utf-8 for it (unless already set), so a Python command keeps its out / err order.
 
 the stamps (a gate log without both is not evidence):
   first line   HC_RUN lane=<lane> avail=<x.xx>GB start=<iso time> id=<12 hex> slot=<lock> pid=<n> cmd=<command>
@@ -85,40 +106,89 @@ the stamps (a gate log without both is not evidence):
   are there, agree with each other and match the ledger entry of that id (exit 0 = valid stamps, 1 = not
   evidence); it prints the command's exit code. status=killed means the run died for memory: run it again, alone.
 
-exit codes: the command's own exit code; 75 = waited --wait minutes and did not run; 2 = usage (unknown lane, no
-command, a whole-suite command under --lane, the log file already exists, a second lane inside a slot);
-130 = interrupted while waiting.
+exit codes: the command's own exit code (Windows crash codes such as 0xC0000005 too); 75 = waited --wait minutes
+and did not run; 2 = usage (unknown lane, no command, a whole-suite command under --lane, the log file already
+exists, a bad --log-name, no main checkout found, a second lane inside a slot, a parent slot that does not hold the
+claimed id); 130 = interrupted while waiting. The end stamp is the source of truth for the command's exit code.
 
 a command started by hc_run that calls hc_run again for the same slot (or anything inside --suite) runs inside the
-parent's slot (stamp nested=<parent id>); asking for a different lane inside a lane's slot is refused.
+parent's slot (stamp nested=<parent id>), at any depth; the parent's lock must exist and carry that id.
+Asking for a different lane inside a lane's slot is refused.
 
 examples:
   py -3.12 tools/hc_run.py --lane hc-fight -- py -3.12 tools/smoke.py --quick --only hc_pay_same
-  py -3.12 tools/hc_run.py --lane hc-fight --log ../.superpowers/held-calls/evidence/hc-fight/gate1.log -- \\
-      py -3.12 tools/smoke.py --quick --only a,b,c
+  py -3.12 tools/hc_run.py --lane hc-fight --log-name gate1.log -- py -3.12 tools/smoke.py --quick --only a,b,c
+      (writes <main checkout>/.superpowers/held-calls/evidence/hc-fight/gate1.log)
+  py -3.12 tools/hc_run.py --lane hc-pets -- py -3.12 tools/smoke.py --quick --mesh --only pet_a,pet_b
   py -3.12 tools/hc_run.py --lane integrator -- py -3.12 tools/look_pins.py
-  py -3.12 tools/hc_run.py --suite --log W1_smoke.log -- py -3.12 tools/smoke.py --quick
+  py -3.12 tools/hc_run.py --suite --log-name W1_smoke.log -- py -3.12 tools/smoke.py --quick
   py -3.12 tools/hc_run.py --status
-  py -3.12 tools/hc_run.py --check-log ../.superpowers/held-calls/evidence/hc-fight/gate1.log
+  py -3.12 tools/hc_run.py --check-log "<main checkout>/.superpowers/held-calls/evidence/hc-fight/gate1.log"
 """
 
 
 # ---- where the slots live --------------------------------------------------------------------------------------
-def real_slots_dir():
-    """The main checkout's .superpowers/held-calls/slots (git's common dir, so every worktree finds the same)."""
+def _read_text(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _main_checkout_from_dotgit(start):
+    """The main checkout found by reading .git without git: a .git folder is the main checkout itself; a .git file
+    ("gitdir: <main>/.git/worktrees/<name>") leads through that folder's commondir file to <main>/.git. None when
+    the first .git found up the tree does not lead to an existing git folder."""
+    d = os.path.abspath(start)
+    while True:
+        dotgit = os.path.join(d, ".git")
+        if os.path.isdir(dotgit):
+            return d
+        if os.path.isfile(dotgit):
+            try:
+                m = re.search(r"^\s*gitdir:\s*(.+?)\s*$", _read_text(dotgit), re.M)
+                if not m:
+                    return None
+                gitdir = m.group(1)
+                gitdir = gitdir if os.path.isabs(gitdir) else os.path.join(d, gitdir)
+                if not os.path.isdir(gitdir):
+                    return None
+                common = gitdir
+                cfile = os.path.join(gitdir, "commondir")
+                if os.path.isfile(cfile):
+                    c = _read_text(cfile).strip()
+                    common = c if os.path.isabs(c) else os.path.join(gitdir, c)
+                common = os.path.normpath(common)
+                return os.path.dirname(common) if os.path.isdir(common) else None
+            except (OSError, ValueError):
+                return None
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def real_slots_dir(start=HERE, git="git"):
+    """The main checkout's .superpowers/held-calls/slots (git's common dir, so every worktree finds the same; the
+    .git file when git cannot answer). None when neither finds the main checkout: the caller refuses (fail closed),
+    it never falls back to a private lock set in this worktree."""
     top = None
     try:
-        res = subprocess.run(["git", "-C", HERE, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        res = subprocess.run([git, "-C", start, "rev-parse", "--path-format=absolute", "--git-common-dir"],
                              capture_output=True, timeout=30)
         if res.returncode == 0:
             common = res.stdout.decode("utf-8").strip()
             if common:
                 top = os.path.dirname(os.path.normpath(common))
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
         top = None
     if not top:
-        top = os.path.dirname(ROOT)
+        top = _main_checkout_from_dotgit(start)
+    if not top:
+        return None
     return os.path.normcase(os.path.abspath(os.path.join(top, ".superpowers", "held-calls", "slots")))
+
+
+class NoMainCheckout(Exception):
+    pass
 
 
 class Config(object):
@@ -143,6 +213,10 @@ def load_config(env=None):
     env = os.environ if env is None else env
     real = real_slots_dir()
     slots = env.get("HC_RUN_SLOTS", "")
+    if not slots and real is None:
+        raise NoMainCheckout("refused: cannot find the main checkout (git gave no common dir and no .git file leads "
+                             "to one), so the shared slots folder is unknown. Run from a Nimbus checkout or worktree; "
+                             "a private lock set would not enforce the rule")
     slots = os.path.normcase(os.path.abspath(slots)) if slots else real
     test_mode = slots != real
     if not test_mode:
@@ -276,30 +350,69 @@ def lock_path(cfg, name):
     return os.path.join(cfg.slots, name + ".lock")
 
 
-def read_owner(lockdir):
-    try:
-        with open(os.path.join(lockdir, "owner.json"), encoding="utf-8") as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return None
+UNREADABLE = "unreadable"  # read_owner: owner.json is there but could not be read (open elsewhere, or bad JSON)
 
 
-def write_owner(lockdir, owner):
+def read_owner(lockdir, tries=1):
+    """The owner dict; None only when owner.json does not exist; UNREADABLE when it exists but cannot be read now
+    (another process has it open, or it is not valid JSON). Never mistake an unreadable owner for a missing one: a
+    missing owner on an old folder makes it stale, an unreadable one is a live lock."""
+    for i in range(max(1, tries)):
+        try:
+            with open(os.path.join(lockdir, "owner.json"), encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict):
+                return data
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError):
+            pass
+        if i + 1 < tries:
+            time.sleep(0.025)
+    return UNREADABLE
+
+
+def write_owner(lockdir, owner, tries=OWNER_TRIES):
+    """Write owner.json atomically (temp file + replace). On Windows the replace fails while another process has
+    owner.json open (a sweep or --status reading it), so it retries; returns False when it could not."""
     tmp = os.path.join(lockdir, "owner.json.tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(owner, fh, indent=1)
-    os.replace(tmp, os.path.join(lockdir, "owner.json"))
+    for i in range(max(1, tries)):
+        try:
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(owner, fh, indent=1)
+            os.replace(tmp, os.path.join(lockdir, "owner.json"))
+            return True
+        except PermissionError:
+            time.sleep(0.025)
+        except OSError:
+            return False
+    return False
 
 
-def note_stale(cfg, name, reason, owner):
+def _discard(path, tag):
+    """Remove a lock folder: first rename it away (atomic, so its name is free at once and no later retry can hit a
+    new lock of the same name), then delete the renamed folder. Returns True when the name is free."""
+    trash = "%s.%s-%s" % (path, tag, secrets.token_hex(4))
+    try:
+        os.rename(path, trash)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return not os.path.exists(path)
+    shutil.rmtree(trash, ignore_errors=True)
+    return True
+
+
+def note_stale(cfg, name, reason, owner, notes):
     line = "%s removed stale %s.lock (%s) owner=%s\n" % (now_iso(), name, reason, json.dumps(owner, sort_keys=True))
     with open(os.path.join(cfg.slots, "stale.log"), "a", encoding="utf-8") as fh:
         fh.write(line)
-    print("[hc_run] removed stale %s.lock (%s); noted in %s" % (name, reason, os.path.join(cfg.slots, "stale.log")),
-          flush=True)
+    notes.append("removed stale %s.lock (%s); noted in %s" % (name, reason, os.path.join(cfg.slots, "stale.log")))
 
 
 def stale_reason(lockdir, owner):
+    if owner is UNREADABLE:
+        return None  # cannot read it this poll: treat it as live, look again at the next poll
     if owner is None:
         try:
             age = time.time() - os.path.getmtime(lockdir)
@@ -313,15 +426,20 @@ def stale_reason(lockdir, owner):
     return "pid %s gone" % owner.get("pid")
 
 
-def sweep(cfg):
+def sweep(cfg, notes=None):
     """Remove stale locks (noted in stale.log) and return {name: owner} of the live ones (an owner may be None for
-    a young folder whose owner.json is being written)."""
+    a young folder whose owner.json is being written). It prints nothing: the messages go to `notes`, which the
+    caller prints after leaving the mutex (a blocked stdout must never hold the mutex)."""
+    notes = [] if notes is None else notes
     live = {}
     try:
         names = os.listdir(cfg.slots)
     except OSError:
         return live
     for entry in sorted(names):
+        if ".lock.rel-" in entry or ".lock.stale-" in entry:
+            shutil.rmtree(os.path.join(cfg.slots, entry), ignore_errors=True)  # leftovers of a removal
+            continue
         if not entry.endswith(".lock") or entry.startswith("_"):
             continue
         name = entry[:-5]
@@ -331,60 +449,107 @@ def sweep(cfg):
         owner = read_owner(lockdir)
         reason = stale_reason(lockdir, owner)
         if reason:
-            shutil.rmtree(lockdir, ignore_errors=True)
-            if not os.path.exists(lockdir):
-                note_stale(cfg, name, reason, owner)
-            continue
+            if _discard(lockdir, "stale"):
+                note_stale(cfg, name, reason, owner, notes)
+                continue
+        if owner is UNREADABLE:
+            owner = {"lane": name, "unreadable": True}
         live[name] = owner
     return live
 
 
-class Gate(object):
-    """The short mutex around check-and-take, so two wrappers cannot both pass the ceiling or the settle window."""
+class GateBusy(Exception):
+    pass
 
-    def __init__(self, cfg):
-        self.path = os.path.join(cfg.slots, "_gate.lock")
+
+def _lock_file(fh):
+    fh.seek(0)
+    if os.name == "nt":
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock_file(fh):
+    fh.seek(0)
+    if os.name == "nt":
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+class Gate(object):
+    """The short mutex around check-and-take, so two wrappers cannot both pass the ceiling or the settle window.
+    It is an OS lock on one byte of slots/_gate.lck (msvcrt.locking / flock): the system frees it when its holder
+    dies, so it never goes stale and is never broken by another wrapper; nothing is created or deleted, so there is
+    no delete-pending folder to trip over on Windows. Held only for the check-and-take (no printing inside)."""
+
+    def __init__(self, cfg, wait_s=GATE_WAIT_S):
+        self.path = os.path.join(cfg.slots, "_gate.lck")
+        self.wait_s = wait_s
+        self.fh = None
 
     def __enter__(self):
-        deadline = time.time() + GATE_STALE_S * 2
+        deadline = time.time() + self.wait_s
         while True:
+            fh = None
             try:
-                os.mkdir(self.path)
+                fh = open(self.path, "a+b")
+                _lock_file(fh)
+                self.fh = fh
                 return self
-            except FileExistsError:
-                try:
-                    if time.time() - os.path.getmtime(self.path) > GATE_STALE_S:
-                        os.rmdir(self.path)
-                        continue
-                except OSError:
-                    pass
-                if time.time() > deadline:
-                    raise RuntimeError("could not take %s" % self.path)
-                time.sleep(0.05)
+            except OSError:
+                if fh is not None:
+                    fh.close()
+            if time.time() > deadline:
+                raise GateBusy("the check-and-take mutex %s stayed busy for %d s" % (self.path, self.wait_s))
+            time.sleep(0.02)
 
     def __exit__(self, *exc):
-        try:
-            os.rmdir(self.path)
-        except OSError:
-            pass
+        fh, self.fh = self.fh, None
+        if fh is not None:
+            try:
+                _unlock_file(fh)
+            except OSError:
+                pass
+            fh.close()
 
 
 def take(cfg, name, owner):
-    """Atomic mkdir; returns False when the lock exists."""
+    """Atomic mkdir; returns False when the lock exists (or its name is still being freed: Windows gives
+    PermissionError for a folder whose removal is pending), or when its owner.json could not be written."""
     lockdir = lock_path(cfg, name)
     try:
         os.mkdir(lockdir)
-    except FileExistsError:
+    except (FileExistsError, PermissionError):
         return False
-    write_owner(lockdir, owner)
-    return True
+    if write_owner(lockdir, owner):
+        return True
+    _discard(lockdir, "rel")
+    return False
 
 
 def release(cfg, name, run_id):
+    """Free our own lock (only when its owner.json carries our id). Retries while another process has the owner
+    open; renaming it away first means a retry can never remove a newer lock of the same name."""
     lockdir = lock_path(cfg, name)
-    owner = read_owner(lockdir)
-    if owner is not None and owner.get("id") == run_id:
-        shutil.rmtree(lockdir, ignore_errors=True)
+    deadline = time.time() + RELEASE_WAIT_S
+    owner = read_owner(lockdir, tries=OWNER_TRIES)
+    if not (isinstance(owner, dict) and owner.get("id") == run_id):
+        return
+    while True:
+        try:
+            os.rename(lockdir, "%s.rel-%s" % (lockdir, run_id))
+            shutil.rmtree("%s.rel-%s" % (lockdir, run_id), ignore_errors=True)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            if time.time() > deadline:
+                say("could not free %s (another process keeps its owner.json open); it is stale once this wrapper "
+                    "has ended and the next poll clears it" % lockdir)
+                return
+            time.sleep(0.02)
 
 
 # ---- the rule ------------------------------------------------------------------------------------------------------
@@ -437,55 +602,117 @@ def is_whole_suite(cmd):
 
 
 # ---- running ---------------------------------------------------------------------------------------------------
+_STDOUT = {"ok": True}
+
+
+def _stdout_gone():
+    """The reader of our stdout has left (e.g. `| head`): stop echoing, keep running and keep writing the log."""
+    _STDOUT["ok"] = False
+    try:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def emit(text):
+    if not _STDOUT["ok"]:
+        return
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        _stdout_gone()
+
+
+def echo_bytes(chunk):
+    if not _STDOUT["ok"]:
+        return
+    try:
+        buf = sys.stdout.buffer
+        buf.write(chunk)
+        buf.flush()
+    except (OSError, ValueError, AttributeError):
+        _stdout_gone()
+
+
 def say(msg):
-    print("[hc_run] " + msg, flush=True)
+    emit("[hc_run] " + msg + "\n")
 
 
 def join_cmd(cmd):
     return subprocess.list2cmdline(cmd) if os.name == "nt" else " ".join(shlex.quote(c) for c in cmd)
 
 
+def one_line(text):
+    """The command as the stamp shows it: CR and LF escaped, so a multi-line argument keeps the stamp one line."""
+    return (text or "").replace("\r", "\\r").replace("\n", "\\n")
+
+
+def shown_cmd(cmd):
+    return one_line(join_cmd(cmd))
+
+
 def ledger(cfg, entry):
-    with open(os.path.join(cfg.slots, "runs.log"), "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(entry, sort_keys=True) + "\n")
+    line = json.dumps(entry, sort_keys=True) + "\n"
+    for i in range(OWNER_TRIES):
+        try:
+            with open(os.path.join(cfg.slots, "runs.log"), "a", encoding="utf-8") as fh:
+                fh.write(line)
+            return True
+        except PermissionError:
+            time.sleep(0.025)
+    say("could not write %s; --check-log will not accept this run's log" % os.path.join(cfg.slots, "runs.log"))
+    return False
 
 
 def wait_for_slot(cfg, name, lane, owner, wait_min, suite):
-    """Take the slot or give up. Returns True when taken."""
+    """Take the slot or give up. Returns the memory available when taken, None when it gave up. Nothing is
+    printed while the mutex is held: messages are collected and printed after it is left."""
     deadline = time.time() + max(0.0, wait_min) * 60.0
     last, polls = None, 0
     phase_suite_lock = False
     while True:
-        with Gate(cfg):
-            live = sweep(cfg)
-            avail = avail_gb(cfg)
-            if suite:
-                if not phase_suite_lock:
-                    if SUITE in live:
-                        why = "suite.lock is held by another suite run (pid %s)" % (live[SUITE] or {}).get("pid")
+        msgs, taken = [], None
+        try:
+            with Gate(cfg):
+                live = sweep(cfg, msgs)
+                avail = avail_gb(cfg)
+                if suite:
+                    if not phase_suite_lock:
+                        if SUITE in live:
+                            why = "suite.lock is held by another suite run (pid %s)" % (live[SUITE] or {}).get("pid")
+                        else:
+                            owner["phase"] = "waiting"
+                            if take(cfg, SUITE, owner):
+                                phase_suite_lock = True
+                                msgs.append("took suite.lock: no new slot starts from now on")
+                                live[SUITE] = owner
+                                why = suite_blocker(live, avail)
+                            else:
+                                why = "suite.lock could not be made a moment ago"
                     else:
-                        owner["phase"] = "waiting"
-                        take(cfg, SUITE, owner)
-                        phase_suite_lock = True
-                        say("took suite.lock: no new slot starts from now on")
-                        live[SUITE] = owner
                         why = suite_blocker(live, avail)
+                    if phase_suite_lock and why is None:
+                        owner["phase"] = "running"
+                        owner["avail_gb"] = round(avail, 2)
+                        owner["start"], owner["start_epoch"] = now_iso(), time.time()
+                        write_owner(lock_path(cfg, SUITE), owner)  # best effort: the lock is ours either way
+                        taken = avail
                 else:
-                    why = suite_blocker(live, avail)
-                if phase_suite_lock and why is None:
-                    owner["phase"] = "running"
-                    owner["avail_gb"] = round(avail, 2)
-                    owner["start"], owner["start_epoch"] = now_iso(), time.time()
-                    write_owner(lock_path(cfg, SUITE), owner)
-                    return avail
-            else:
-                why = lane_blocker(cfg, lane, live, avail)
-                if why is None:
-                    owner["avail_gb"] = round(avail, 2)
-                    owner["start"], owner["start_epoch"] = now_iso(), time.time()
-                    if take(cfg, name, owner):
-                        return avail
-                    why = "%s.lock was taken a moment ago" % name
+                    why = lane_blocker(cfg, lane, live, avail)
+                    if why is None:
+                        owner["avail_gb"] = round(avail, 2)
+                        owner["start"], owner["start_epoch"] = now_iso(), time.time()
+                        if take(cfg, name, owner):
+                            taken = avail
+                        else:
+                            why = "%s.lock was taken (or was still being freed) a moment ago" % name
+        except GateBusy as e:
+            why = str(e)
+        for m in msgs:
+            say(m)
+        if taken is not None:
+            return taken
         if why != last or polls % HEARTBEAT_POLLS == 0:
             give_up = datetime.datetime.fromtimestamp(deadline).strftime("%H:%M:%S")
             say("waiting (%s): %s; poll every %g s, gives up at %s" % (name, why, cfg.poll_s, give_up))
@@ -508,7 +735,7 @@ def print_top_processes():
         return
     say("the five largest processes (it closes none of them; ask the owner):")
     for gb, proc, pid in rows:
-        print("           %6.2f GB  %s (pid %s)" % (gb, proc, pid), flush=True)
+        emit("           %6.2f GB  %s (pid %s)\n" % (gb, proc, pid))
 
 
 def default_log(cfg, lane, run_id):
@@ -517,48 +744,105 @@ def default_log(cfg, lane, run_id):
     return os.path.join(folder, "%s_%s_%s.log" % (lane, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), run_id[:6]))
 
 
-def run_command(cfg, slot, lane, cmd, log_path, avail, run_id, nested_parent):
-    """Run cmd, tee its output to the log between the two stamps; return the exit code."""
+def evidence_dir(cfg):
+    """<main checkout>/.superpowers/held-calls/evidence (the slots folder's sibling; in a test, the test folder's)."""
+    return os.path.join(os.path.dirname(cfg.slots), "evidence")
+
+
+def bad_log_name(name):
+    if not name or name in (".", "..") or name != os.path.basename(name):
+        return True
+    return any(c in name for c in "/\\:") or name != name.strip()
+
+
+def classify(code, interrupted, tail):
+    if interrupted:
+        return "interrupted"
+    if code == 0:
+        return "ok"
+    if (code & 0xFFFFFFFF) in OOM_EXIT_CODES or code in (-9,) or any(t in tail for t in OOM_TEXT):
+        return "killed"
+    return "failed"
+
+
+def wait_proc(proc):
+    """proc.wait() that a Ctrl+C cannot cut short (the command gets the Ctrl+C itself). Returns (code, interrupted)."""
+    interrupted = False
+    while True:
+        try:
+            return proc.wait(), interrupted
+        except KeyboardInterrupt:
+            interrupted = True
+
+
+def record_child(cfg, slot, run_id, proc):
+    """Add the command's PID to owner.json (so a lock whose wrapper died while its command runs stays live). Best
+    effort: if owner.json stays busy, the lock still holds through the wrapper's own PID."""
+    lockdir = lock_path(cfg, slot)
+    owner = read_owner(lockdir, tries=OWNER_TRIES)
+    if isinstance(owner, dict) and owner.get("id") == run_id:
+        owner["child_pid"], owner["child_ct"] = proc.pid, proc_create_time(proc.pid)
+        if not write_owner(lockdir, owner):
+            say("note: owner.json stayed busy, the command's pid is not in it (the lock still holds)")
+
+
+def run_command(cfg, slot, lane, cmd, log_path, avail, run_id, nested_parent, env_slot, env_id):
+    """Run cmd, tee its output to the log between the two stamps; return the command's exit code. Whatever the
+    wrapper's own stdout does, it returns only after the command has ended, and the end stamp carries the
+    command's real exit code (the slot is freed by the caller after this returns)."""
     t0 = time.time()
+    shown = shown_cmd(cmd)
     stamp = "HC_RUN lane=%s avail=%.2fGB start=%s id=%s slot=%s pid=%d" % (lane, avail, now_iso(), run_id, slot,
                                                                           os.getpid())
     if nested_parent:
         stamp += " nested=%s" % nested_parent
     if cfg.test_mode:
         stamp += " test=1"
-    stamp += " cmd=%s" % join_cmd(cmd)
+    stamp += " cmd=%s" % shown
+    try:
+        log = open(log_path, "xb")  # exclusive: a log is evidence and is never overwritten
+    except OSError as e:
+        say("refused: could not make the log %s (%s); logs are evidence and are never overwritten" % (log_path, e))
+        return EXIT_USAGE
     ledger(cfg, {"event": "start", "id": run_id, "lane": lane, "slot": slot, "avail_gb": round(avail, 2),
-                 "cmd": join_cmd(cmd), "cwd": os.getcwd(), "log": os.path.abspath(log_path), "start": now_iso(),
+                 "cmd": shown, "cwd": os.getcwd(), "log": os.path.abspath(log_path), "start": now_iso(),
                  "nested": nested_parent or ""})
     env = dict(os.environ)
     env.setdefault("PYTHONIOENCODING", "utf-8")
-    env["HC_RUN_ID"], env["HC_RUN_SLOT"], env["HC_RUN_LANE"] = run_id, slot, lane
-    log = open(log_path, "xb")  # exclusive: a log is evidence and is never overwritten
-    out = getattr(sys.stdout, "buffer", None)
-    log.write((stamp + "\n").encode("utf-8"))
-    log.flush()
-    say("running in slot %s (%.2f GB available): %s" % (slot, avail, join_cmd(cmd)))
+    env.setdefault("PYTHONUNBUFFERED", "1")  # stderr is merged into stdout: keep a Python command's order
+    env["HC_RUN_ID"], env["HC_RUN_SLOT"], env["HC_RUN_LANE"] = env_id, env_slot, lane
+    st = {"tail": b"", "last": b"\n", "log_ok": True}
+
+    def keep(chunk, echo):
+        if st["log_ok"]:
+            try:
+                log.write(chunk)
+            except (OSError, ValueError) as e:
+                st["log_ok"] = False
+                say("could not write the log (%s): this run is not evidence; the command runs on" % e)
+        if echo:
+            echo_bytes(chunk)
+        st["tail"] = (st["tail"] + chunk)[-4096:]
+        st["last"] = chunk[-1:]
+
+    keep((stamp + "\n").encode("utf-8"), False)
+    st["last"] = b"\n"
+    try:
+        log.flush()
+    except OSError:
+        pass
+    say("running in slot %s (%.2f GB available): %s" % (slot, avail, shown))
     say("log: %s" % os.path.abspath(log_path))
-    status, code, tail, last_byte = "failed", 1, b"", b"\n"
+    status, code, proc, interrupted, waited = "failed", 1, None, False, False
     try:
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env)
-        except OSError as e:
-            msg = ("[hc_run] could not start the command: %s\n" % e).encode("utf-8")
-            log.write(msg)
-            if out:
-                out.write(msg)
-                out.flush()
+        except (OSError, ValueError) as e:
+            keep(("[hc_run] could not start the command: %s\n" % e).encode("utf-8"), True)
             code, status = 127, "failed"
-            proc = None
         if proc is not None:
             if slot != "nested":
-                lockdir = lock_path(cfg, slot)
-                owner = read_owner(lockdir)
-                if owner is not None and owner.get("id") == run_id:
-                    owner["child_pid"], owner["child_ct"] = proc.pid, proc_create_time(proc.pid)
-                    write_owner(lockdir, owner)
-            interrupted = False
+                record_child(cfg, slot, run_id, proc)
             while True:
                 try:
                     chunk = proc.stdout.read1(65536)
@@ -567,33 +851,39 @@ def run_command(cfg, slot, lane, cmd, log_path, avail, run_id, nested_parent):
                     continue
                 if not chunk:
                     break
-                log.write(chunk)
-                if out:
-                    out.write(chunk)
-                    out.flush()
-                tail = (tail + chunk)[-4096:]
-                last_byte = chunk[-1:]
+                keep(chunk, True)
+            code, intr = wait_proc(proc)
+            waited = True
+            status = classify(code, interrupted or intr, st["tail"])
+    except KeyboardInterrupt:
+        interrupted = True
+    except Exception as e:  # a fault of the wrapper itself: the command still holds the slot, see below
+        say("wrapper error while the command runs (%s: %s); it keeps the slot until the command ends"
+            % (type(e).__name__, e))
+    finally:
+        if proc is not None and not waited:
+            # left the loop early: drain the command into the log and wait for its real end before the end stamp
             while True:
                 try:
-                    code = proc.wait()
-                    break
+                    chunk = proc.stdout.read1(65536)
                 except KeyboardInterrupt:
                     interrupted = True
-            unsigned = code & 0xFFFFFFFF
-            if interrupted:
-                status = "interrupted"
-            elif code == 0:
-                status = "ok"
-            elif unsigned in OOM_EXIT_CODES or code in (-9,) or any(t in tail for t in OOM_TEXT):
-                status = "killed"
-            else:
-                status = "failed"
-    finally:
+                    continue
+                except (OSError, ValueError):
+                    break
+                if not chunk:
+                    break
+                keep(chunk, False)
+            code, intr = wait_proc(proc)
+            status = classify(code, interrupted or intr, st["tail"])
         secs = time.time() - t0
         end = "HC_RUN_END lane=%s exit=%d status=%s end=%s secs=%.1f id=%s" % (lane, code, status, now_iso(), secs,
                                                                               run_id)
-        log.write(((b"" if last_byte == b"\n" else b"\n") + end.encode("utf-8") + b"\n"))
-        log.close()
+        keep(((b"" if st["last"] == b"\n" else b"\n") + end.encode("utf-8") + b"\n"), False)
+        try:
+            log.close()
+        except OSError:
+            pass
         ledger(cfg, {"event": "end", "id": run_id, "lane": lane, "exit": code, "status": status, "end": now_iso(),
                      "secs": round(secs, 1)})
     if status == "killed":
@@ -602,16 +892,26 @@ def run_command(cfg, slot, lane, cmd, log_path, avail, run_id, nested_parent):
     return code
 
 
-def do_run(cfg, lane, suite, cmd, log_path, wait_min):
+def do_run(cfg, lane, suite, cmd, log_path, wait_min, log_name=None):
     slot = SUITE if suite else lane
     lane = SUITE if suite else lane
     if not cmd:
         say("no command: put it after --, e.g. hc_run.py --lane hc-fight -- py -3.12 tools/smoke.py --quick --only x")
         return EXIT_USAGE
     if not suite and is_whole_suite(cmd):
-        say("refused: that is a whole-suite command (smoke.py without --only, or run_checks.sh without --only / "
-            "--static). The whole suite runs only alone: hc_run.py --suite -- ... (the integrator only)")
+        say("refused: that is a whole-suite command (smoke.py without --only, with or without --mesh; or "
+            "run_checks.sh without --only / --static). The whole suite runs only alone: hc_run.py --suite -- ... "
+            "(the integrator only). The lane forms: smoke.py --quick --only <names>, "
+            "smoke.py --quick --mesh --only <names>")
         return EXIT_USAGE
+    if log_path and log_name:
+        say("refused: --log and --log-name together; pick one")
+        return EXIT_USAGE
+    if log_name is not None:
+        if bad_log_name(log_name):
+            say("refused: --log-name takes a plain file name (no folder, no '..'): %r" % log_name)
+            return EXIT_USAGE
+        log_path = os.path.join(evidence_dir(cfg), lane, log_name)
     os.makedirs(cfg.slots, exist_ok=True)
     run_id = secrets.token_hex(6)
     if log_path:
@@ -628,14 +928,22 @@ def do_run(cfg, lane, suite, cmd, log_path, wait_min):
     parent_id, parent_slot = os.environ.get("HC_RUN_ID", ""), os.environ.get("HC_RUN_SLOT", "")
     if parent_id and parent_slot:
         if parent_slot == SUITE or parent_slot == slot:
+            powner = read_owner(lock_path(cfg, parent_slot), tries=OWNER_TRIES)
+            if not (isinstance(powner, dict) and powner.get("id") == parent_id):
+                say("refused: HC_RUN_ID=%s and HC_RUN_SLOT=%s claim a parent slot, but %s carries no such id; "
+                    "a nested run needs its parent's live lock" % (parent_id, parent_slot,
+                                                                   lock_path(cfg, parent_slot)))
+                return EXIT_USAGE
             say("inside the parent's slot %s (run %s): no new lock" % (parent_slot, parent_id))
-            return run_command(cfg, "nested", lane, cmd, log_path, avail_gb(cfg), run_id, parent_id)
+            return run_command(cfg, "nested", lane, cmd, log_path, avail_gb(cfg), run_id, parent_id,
+                               parent_slot, parent_id)
         say("refused: this runs inside lane %s's slot (run %s) and asks for %s; one heavy process per lane"
             % (parent_slot, parent_id, slot))
         return EXIT_USAGE
 
     owner = {"lane": lane, "slot": slot, "id": run_id, "pid": os.getpid(), "pid_ct": proc_create_time(os.getpid()),
-             "cmd": join_cmd(cmd), "cwd": os.getcwd(), "log": log_path, "start": now_iso(), "start_epoch": time.time()}
+             "cmd": shown_cmd(cmd), "cwd": os.getcwd(), "log": log_path, "start": now_iso(),
+             "start_epoch": time.time()}
     try:
         avail = wait_for_slot(cfg, slot, lane, owner, wait_min, suite)
     except KeyboardInterrupt:
@@ -645,7 +953,7 @@ def do_run(cfg, lane, suite, cmd, log_path, wait_min):
     if avail is None:
         return EXIT_GAVE_UP
     try:
-        return run_command(cfg, slot, lane, cmd, log_path, avail, run_id, "")
+        return run_command(cfg, slot, lane, cmd, log_path, avail, run_id, "", slot, run_id)
     finally:
         release(cfg, slot, run_id)
 
@@ -659,8 +967,15 @@ def fmt_age(secs):
 
 def do_status(cfg, as_json):
     os.makedirs(cfg.slots, exist_ok=True)
-    with Gate(cfg):
-        live = sweep(cfg)
+    notes = []
+    try:
+        with Gate(cfg):
+            live = sweep(cfg, notes)
+    except GateBusy as e:
+        print("hc_run status: %s; try again" % e)
+        return 1
+    for m in notes:
+        say(m)
     try:
         avail = avail_gb(cfg)
     except OSError:
@@ -689,6 +1004,9 @@ def do_status(cfg, as_json):
         print("suite.lock: none")
     print("lane locks: %d of %d" % (len(lanes), MAX_LANES))
     for o in locks:
+        if o.get("unreadable"):
+            print("  %-11s (owner.json could not be read this time: counted as live)" % o["lane"])
+            continue
         if not o.get("id"):
             print("  %-11s (being written: no owner.json yet)" % o["lane"])
             continue
@@ -754,7 +1072,7 @@ def do_check_log(cfg, path):
             problems.append("id %s has no start and end in %s" % (start.group("id"), os.path.join(cfg.slots,
                                                                                                    "runs.log")))
         else:
-            if s.get("lane") != start.group("lane") or s.get("cmd") != start.group("cmd"):
+            if s.get("lane") != start.group("lane") or one_line(s.get("cmd")) != start.group("cmd"):
                 problems.append("the start stamp does not match the ledger (lane / command)")
             if "%.2f" % float(s.get("avail_gb", -1)) != start.group("avail"):
                 problems.append("the start stamp's memory does not match the ledger")
@@ -791,14 +1109,21 @@ def main(argv=None):
     mode.add_argument("--self-test", action="store_true", help="run tools/test_hc_run.py")
     ap.add_argument("--wait", type=float, default=DEFAULT_WAIT_MIN, metavar="MIN",
                     help="minutes to wait for the slot before exit 75 (default %g)" % DEFAULT_WAIT_MIN)
-    ap.add_argument("--log", metavar="FILE", help="the log to tee into (default slots/logs/<lane>_<time>_<id>.log); "
-                                                  "must not exist yet")
+    ap.add_argument("--log", metavar="FILE", help="the log to tee into, relative to the current folder (default "
+                                                  "slots/logs/<lane>_<time>_<id>.log); must not exist yet")
+    ap.add_argument("--log-name", metavar="NAME", help="a plain file name: the log goes to <main checkout>/"
+                                                       ".superpowers/held-calls/evidence/<lane>/NAME (gate evidence); "
+                                                       "must not exist yet")
     ap.add_argument("--json", action="store_true", help="with --status: print JSON")
     args = ap.parse_args(argv)
 
     if args.self_test:
         return subprocess.call([sys.executable, os.path.join(HERE, "test_hc_run.py")])
-    cfg = load_config()
+    try:
+        cfg = load_config()
+    except NoMainCheckout as e:
+        say(str(e))
+        return EXIT_USAGE
     if args.status:
         return do_status(cfg, args.json)
     if args.check_log:
@@ -806,8 +1131,29 @@ def main(argv=None):
     if args.lane is not None and args.lane not in KNOWN_LANES:
         say("unknown lane %r; the lanes are: %s" % (args.lane, ", ".join(KNOWN_LANES)))
         return EXIT_USAGE
-    return do_run(cfg, args.lane, args.suite, cmd, args.log, args.wait)
+    return do_run(cfg, args.lane, args.suite, cmd, args.log, args.wait, args.log_name)
+
+
+def os_exit_code(code):
+    """The process exit status for `code`. On Windows a code of 2^31 or more (a crash code such as 0xC0000005) is
+    passed as its signed value, so the caller sees the same unsigned code (sys.exit would turn it into 0xFFFFFFFF)."""
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        return 1
+    if os.name == "nt":
+        code &= 0xFFFFFFFF
+        return code - 0x100000000 if code >= 0x80000000 else code
+    if code < 0:
+        return 128 + min(-code, 127)  # killed by a signal: the shell's convention
+    return code if code <= 255 else 255
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    _rc = main()
+    for _s in (sys.stdout, sys.stderr):
+        try:
+            _s.flush()
+        except (OSError, ValueError):
+            pass
+    os._exit(os_exit_code(_rc))  # no interpreter shutdown: a closed stdout cannot turn the exit code into 120

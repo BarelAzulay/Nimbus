@@ -10,6 +10,10 @@ test can never loosen the rule for real runs. Covered: a lock taken and freed, t
 held, the 3-lane ceiling, the 60 s settle window, the memory floor faked low, stale locks (dead PID, reused PID,
 an owner-less folder), the suite alone (waits for lanes, blocks new slots, its own floor, the five largest
 processes), the whole suite refused under --lane, the stamps and --check-log, --status, nested runs.
+Review round 1 added: a stdout reader that leaves early (the slot and the real exit code are kept), another process
+reading owner.json, 16 wrappers at once on one lane and on six lanes, Windows crash codes, a multi-line argument,
+--log-name, finding the main checkout without git and refusing without one, an unreadable owner.json, the out / err
+order, a forged parent id, three nested levels, and no printing while the mutex is held.
 """
 import json
 import os
@@ -67,7 +71,7 @@ class HcRunTest(unittest.TestCase):
     def env(self, **extra):
         env = dict(os.environ)
         for key in list(env):
-            if key.startswith("HC_RUN_"):
+            if key.startswith("HC_RUN_") or key == "PYTHONUNBUFFERED":
                 del env[key]
         env.update({"HC_RUN_SLOTS": self.slots, "HC_RUN_FAKE_AVAIL_GB": "8", "HC_RUN_POLL_S": "0.1",
                     "HC_RUN_SETTLE_S": "0", "PYTHONIOENCODING": "utf-8"})
@@ -346,7 +350,10 @@ class HcRunTest(unittest.TestCase):
         part = [["py", "-3.12", "tools/smoke.py", "--quick", "--only", "boot"],
                 ["py", "-3.12", "tools/smoke.py", "--quick", "--only=boot,x"], ["py", "tools/smoke.py", "--list-json"],
                 ["bash", "tools/run_checks.sh", "--static"], ["bash", "tools/run_checks.sh", "--smoke", "--only", "a"],
-                ["py", "-3.12", "tools/render_gui.py", "lobby", "--size", "844x390", "-o", "x.png"]]
+                ["py", "-3.12", "tools/render_gui.py", "lobby", "--size", "844x390", "-o", "x.png"],
+                ["py", "-3.12", "tools/smoke.py", "--quick", "--mesh", "--only", "pet_a,pet_b"]]
+        # --mesh is a whole-suite point (PLAN.md 2.5): without --only it runs only through --suite
+        whole.append(["py", "-3.12", "tools/smoke.py", "--quick", "--mesh"])
         for cmd in whole:
             self.assertTrue(hc.is_whole_suite(cmd), cmd)
         for cmd in part:
@@ -354,6 +361,10 @@ class HcRunTest(unittest.TestCase):
         res = self.run_hc(["--lane", "hc-pets", "--", "py", "-3.12", "tools/smoke.py", "--quick"])
         self.assertEqual(res.returncode, 2, res.out)
         self.assertIn("--suite", res.out)
+        res = self.run_hc(["--lane", "hc-pets", "--wait", "0", "--", "py", "-3.12", "tools/smoke.py", "--quick",
+                           "--mesh"])
+        self.assertEqual(res.returncode, 2, res.out)
+        self.assertIn("--mesh", res.out, "the refusal names the lane form --mesh --only")
 
     # ---- usage, status, check-log, nesting ---------------------------------------------------------------
     def test_unknown_lane_and_missing_command(self):
@@ -405,13 +416,233 @@ class HcRunTest(unittest.TestCase):
         res = self.run_hc(["--lane", "hc-pets", "--", PY, SCRIPT, "--lane", "hc-signs", "--wait", "0", "--",
                            PY, "-c", "print(1)"])
         self.assertEqual(res.returncode, 2, "a run inside one lane's slot may not take a second lane: " + res.out)
+        # three levels: the innermost run still finds the lock that holds the slot
+        res = self.run_hc(["--lane", "hc-pets", "--", PY, SCRIPT, "--lane", "hc-pets", "--wait", "0", "--",
+                           PY, SCRIPT, "--lane", "hc-pets", "--wait", "0", "--", PY, "-c", "print('innermost ran')"])
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertIn("innermost ran", res.out)
+
+    def test_nested_claim_needs_the_parent_lock(self):
+        # HC_RUN_ID / HC_RUN_SLOT from the environment alone do not open a slot: the parent's lock must carry the id
+        marker = self.path("marker")
+        for slot in ("hc-pets", "suite"):
+            res = self.run_hc(["--lane", "hc-pets", "--wait", "0", "--", PY, "-c", TOUCH, marker],
+                              HC_RUN_ID="abcdef012345", HC_RUN_SLOT=slot)
+            self.assertEqual(res.returncode, 2, res.out)
+            self.assertFalse(os.path.exists(marker), "a forged parent id must not run the command: " + res.out)
 
     def test_help_names_the_rules(self):
         res = self.run_hc(["--help"])
         self.assertEqual(res.returncode, 0, res.out)
         for word in ("--lane", "--suite", "--status", "--check-log", "--self-test", "2.0", "3.9", "75",
-                     "stale", "HC_RUN"):
+                     "stale", "HC_RUN", "--mesh", "--log-name", "stderr"):
             self.assertIn(word, res.out)
+
+    # ---- round 1 fixes: the wrapper keeps the slot and the real exit code whatever its own stdout does ------
+    def test_closed_stdout_keeps_the_slot_and_the_real_exit(self):
+        # `hc_run ... | head -n 4`: the reader of the wrapper's stdout goes away while the command still works
+        log = self.path("closed.log")
+        go, phase2, done = self.path("go"), self.path("phase2"), self.path("done")
+        code = ("import os,sys,time\n"
+                "print('first line', flush=True)\n"
+                "while not os.path.exists(sys.argv[1]): time.sleep(0.05)\n"
+                "for i in range(2000): print('after the reader left %d' % i)\n"
+                "sys.stdout.flush()\n"
+                "open(sys.argv[2], 'w').close()\n"
+                "while not os.path.exists(sys.argv[3]): time.sleep(0.05)\n"
+                "sys.exit(5)\n")
+        proc = subprocess.Popen([PY, SCRIPT, "--lane", "hc-pets", "--log", log, "--", PY, "-c", code, go, phase2,
+                                 done], env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.time() + 30
+            while b"first line" not in proc.stdout.readline():
+                self.assertLess(time.time(), deadline, "the command never printed its first line")
+            proc.stdout.close()  # the reader leaves
+            open(go, "w").close()
+            deadline = time.time() + 30
+            while not os.path.exists(phase2):
+                self.assertLess(time.time(), deadline, "the command never got past its output (its pipe broke)")
+                time.sleep(0.05)
+            time.sleep(0.5)
+            self.assertTrue(os.path.isdir(self.lock_dir("hc-pets")),
+                            "the lock must be held while the command still runs")
+            self.assertIsNone(proc.poll(), "the wrapper must not leave while its command runs")
+            open(done, "w").close()
+            rc = proc.wait(timeout=30)
+        finally:
+            open(done, "w").close()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self.assertEqual(rc, 5, "the wrapper returns the command's own exit code")
+        text = read(log)
+        self.assertIn("after the reader left 1999", text, "the log keeps all the output")
+        last = text.splitlines()[-1]
+        self.assertTrue(last.startswith("HC_RUN_END lane=hc-pets exit=5 status=failed"), last)
+        chk = self.run_hc(["--check-log", log])
+        self.assertEqual(chk.returncode, 0, chk.out)
+        self.assertIn("exit=5", chk.out)
+        self.assertFalse(os.path.exists(self.lock_dir("hc-pets")))
+
+    def test_owner_json_reader_does_not_break_runs(self):
+        # another wrapper's sweep (or --status) reading owner.json at the moment this one rewrites or removes it
+        os.makedirs(self.slots, exist_ok=True)
+        owner = os.path.join(self.lock_dir("hc-pets"), "owner.json")
+        stop = self.path("stop_reader")
+        reader_code = ("import os,sys,time\n"
+                       "while not os.path.exists(sys.argv[2]):\n"
+                       "    try:\n"
+                       "        fh = open(sys.argv[1], 'rb'); fh.read(); time.sleep(0.005); fh.close()\n"
+                       "    except OSError:\n"
+                       "        pass\n"
+                       "    time.sleep(0.005)\n")
+        reader = subprocess.Popen([PY, "-c", reader_code, owner, stop])
+        try:
+            for i in range(8):
+                log = self.path("reader_%d.log" % i)
+                res = self.run_hc(["--lane", "hc-pets", "--wait", "0.2", "--log", log, "--", PY, "-c",
+                                   "import time; time.sleep(0.2); print('run %d')" % i])
+                self.assertEqual(res.returncode, 0, res.out)
+                self.assertNotIn("Traceback", res.out)
+                self.assertEqual(self.run_hc(["--check-log", log]).returncode, 0, read(log))
+        finally:
+            open(stop, "w").close()
+            reader.wait(timeout=30)
+        self.assertFalse(os.path.exists(self.lock_dir("hc-pets")), "every run freed its lock")
+
+    def _crowd(self, lanes, n=16):
+        """Start n wrappers at once (dense poll); return [(lane, start, end)] of the commands and the outputs."""
+        code = ("import sys,time\nt = time.time(); time.sleep(0.3)\n"
+                "open(sys.argv[1], 'w').write('%r %r' % (t, time.time()))\n")
+        procs = []
+        for i in range(n):
+            lane = lanes[i % len(lanes)]
+            mark = self.path("crowd_%d" % i)
+            p = subprocess.Popen([PY, SCRIPT, "--lane", lane, "--wait", "3", "--", PY, "-c", code, mark],
+                                 env=self.env(HC_RUN_POLL_S="0.05"), stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT)
+            procs.append((lane, mark, p))
+        spans, outs = [], []
+        for lane, mark, p in procs:
+            out = p.communicate(timeout=240)[0].decode("utf-8", "replace")
+            outs.append(out)
+            self.assertEqual(p.returncode, 0, out)
+            self.assertNotIn("Traceback", out)
+            start, end = (float(x) for x in read(mark).split())
+            spans.append((lane, start, end))
+        return spans, outs
+
+    @staticmethod
+    def _max_overlap(spans):
+        events = sorted([(s, 1) for _, s, _ in spans] + [(e, -1) for _, _, e in spans], key=lambda x: (x[0], x[1]))
+        cur = best = 0
+        for _, d in events:
+            cur += d
+            best = max(best, cur)
+        return best
+
+    def test_crowd_on_one_lane(self):
+        spans, _ = self._crowd(["hc-gate"])
+        self.assertEqual(len(spans), 16)
+        self.assertEqual(self._max_overlap(spans), 1, "one heavy process per lane")
+
+    def test_crowd_on_six_lanes(self):
+        lanes = ["hc-pets", "hc-signs", "hc-hud", "hc-fight", "hc-gate", "hc-obby"]
+        spans, _ = self._crowd(lanes)
+        self.assertLessEqual(self._max_overlap(spans), 3, "three lanes at once is the ceiling")
+        for lane in lanes:
+            self.assertEqual(self._max_overlap([s for s in spans if s[0] == lane]), 1, lane)
+
+    @unittest.skipUnless(os.name == "nt", "Windows exit codes")
+    def test_windows_crash_code_passes_through(self):
+        log = self.path("crash.log")
+        res = self.run_hc(["--lane", "hc-pets", "--log", log, "--", PY, "-c", "import os; os._exit(-1073741801)"])
+        self.assertEqual(res.returncode, 0xC0000017, res.out)
+        last = read(log).splitlines()[-1]
+        self.assertTrue(last.startswith("HC_RUN_END lane=hc-pets exit=3221225495 status=killed"), last)
+
+    def test_multiline_argument_keeps_the_stamp_on_one_line(self):
+        log = self.path("multi.log")
+        res = self.run_hc(["--lane", "hc-pets", "--log", log, "--", PY, "-c",
+                           "import sys\nfor i in range(3):\n    print('line', i)\n"])
+        self.assertEqual(res.returncode, 0, res.out)
+        first = read(log).split("\n")[0]
+        self.assertTrue(first.startswith("HC_RUN lane=hc-pets "), first)
+        self.assertIn("\\n", first)
+        chk = self.run_hc(["--check-log", log])
+        self.assertEqual(chk.returncode, 0, chk.out)
+
+    def test_log_name_writes_to_the_evidence_folder(self):
+        res = self.run_hc(["--lane", "hc-pets", "--log-name", "gate1.log", "--", PY, "-c", "print('to evidence')"])
+        self.assertEqual(res.returncode, 0, res.out)
+        log = os.path.join(self.tmp, "evidence", "hc-pets", "gate1.log")
+        self.assertIn("to evidence", read(log))
+        self.assertEqual(self.run_hc(["--check-log", log]).returncode, 0)
+        res = self.run_hc(["--lane", "hc-pets", "--log-name", "gate1.log", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 2, "an existing evidence log is never overwritten: " + res.out)
+        for bad in ("../x.log", "sub/x.log", "sub\\x.log", ".."):
+            res = self.run_hc(["--lane", "hc-pets", "--log-name", bad, "--", PY, "-c", "print(1)"])
+            self.assertEqual(res.returncode, 2, bad + ": " + res.out)
+        res = self.run_hc(["--lane", "hc-pets", "--log", self.path("a.log"), "--log-name", "b.log", "--",
+                           PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 2, res.out)
+
+    def test_slots_found_without_git(self):
+        hc = load_module()
+        self.assertEqual(hc.real_slots_dir(git="no-such-git-hc-run"), hc.real_slots_dir(),
+                         "the worktree's .git file leads to the same main checkout")
+
+    def test_no_main_checkout_fails_closed(self):
+        # outside any checkout (a broken .git link), with no HC_RUN_SLOTS: refuse, never a private lock set
+        fake = os.path.join(self.tmp, "fake")
+        os.makedirs(os.path.join(fake, "nimbus-climb", "tools"))
+        shutil.copy(SCRIPT, os.path.join(fake, "nimbus-climb", "tools", "hc_run.py"))
+        write(os.path.join(fake, ".git"), "gitdir: %s\n" % os.path.join(self.tmp, "nowhere"))
+        env = self.env()
+        del env["HC_RUN_SLOTS"]
+        marker = self.path("marker")
+        res = subprocess.run([PY, os.path.join(fake, "nimbus-climb", "tools", "hc_run.py"), "--lane", "hc-pets",
+                              "--wait", "0", "--", PY, "-c", TOUCH, marker], env=env, cwd=fake,
+                             capture_output=True, timeout=60)
+        out = res.stdout.decode("utf-8", "replace") + res.stderr.decode("utf-8", "replace")
+        self.assertEqual(res.returncode, 2, out)
+        self.assertFalse(os.path.exists(marker), out)
+        self.assertFalse(os.path.exists(os.path.join(fake, ".superpowers")), "no private lock set was made")
+
+    def test_unreadable_owner_is_not_removed(self):
+        # an owner.json that cannot be read this poll is a live lock, not an owner-less one
+        os.makedirs(os.path.join(self.lock_dir("hc-fight"), "owner.json"))  # a folder: open() fails, not missing
+        old = time.time() - 600
+        os.utime(self.lock_dir("hc-fight"), (old, old))
+        res = self.run_hc(["--lane", "hc-fight", "--wait", "0.01", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 75, res.out)
+        self.assertTrue(os.path.isdir(self.lock_dir("hc-fight")))
+
+    def test_stdout_and_stderr_keep_their_order(self):
+        log = self.path("order.log")
+        code = "import sys\nfor i in range(3):\n    sys.stdout.write('out %d\\n' % i)\n    sys.stderr.write('err %d\\n' % i)\n"
+        res = self.run_hc(["--lane", "hc-pets", "--log", log, "--", PY, "-c", code])
+        self.assertEqual(res.returncode, 0, res.out)
+        body = [l for l in read(log).splitlines() if l.startswith(("out ", "err "))]
+        self.assertEqual(body, ["out 0", "err 0", "out 1", "err 1", "out 2", "err 2"])
+
+    def test_gate_is_not_held_while_printing(self):
+        # a wrapper whose stdout nobody reads must not hold the check-and-take mutex while it prints
+        for i in range(60):
+            self.write_lock("zz%02d" % i, {"lane": "zz", "id": "stale%07d" % i, "pid": self.dead_pid(), "pid_ct": 1,
+                                           "cmd": "x" * 400, "start_epoch": time.time() - 999})
+        stuck = subprocess.Popen([PY, SCRIPT, "--status"], env=self.env(), stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT)
+        try:
+            time.sleep(4)
+            t0 = time.time()
+            res = self.run_hc(["--lane", "hc-pets", "--wait", "0.5", "--", PY, "-c", "print('not blocked')"],
+                              timeout=120)
+            took = time.time() - t0
+        finally:
+            stuck.communicate(timeout=60)
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertLess(took, 15, "the second wrapper waited %.1f s for the mutex" % took)
 
 
 if __name__ == "__main__":
