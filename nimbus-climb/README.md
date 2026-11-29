@@ -992,14 +992,17 @@ the WINGED PETS board on the shop island ("Open" / "Shop", the Eggs tab), with *
 outlined in gold), with **E** at the Storm Altar (the Secret Roulette's card) or with **Open Shop** in the Pets window.
 The header shows your Gems and Cloud Tokens. A **tab rail** on the left (on a portrait phone a row of tabs on top)
 holds **Eggs**, **Gems**, **Packs**, **Passes** and **Boosts**; a gold dot on Packs means the Starter Pack is on sale
-and you have not bought it. The Shop closes with Esc, its X or gamepad B, and it is closed during a match.
+and you have not bought it. While the Shop sells eggs only (the Robux Store switched off, no Gem pack on sale) it has no
+rail at all: the machines take the window's whole width. The Shop closes with Esc, its X or gamepad B, and it is closed
+during a match.
 
 - **Eggs:** the **Secret Roulette** on top (500 Gems, its odds, the "Secret for sure in N more spins" chip; away from
   the Storm Altar it is greyed with "Available at the Storm Altar" and a **TRAVEL** button instead of SPIN) and one card
   per roulette machine (Cloud, Storm, Sky, Celestial): the machine with its eggs, the odds of every egg it can hatch,
   **SPIN** and **x3** for Cloud Tokens and a button for one spin with Gems. A card without odds cannot spin. While a
   spin waits for the server the cards dim; with no answer after about 7 seconds they come back with a short message.
-  On a computer the bottom of the rail holds the **Fast hatch** switch.
+  On a computer the bottom of the rail holds the **Fast hatch** switch (with no rail it sits in the header, right of
+  the title).
 - **Gems:** the four Gem packs (the Chest of Gems as the big card: "Chest: 1,950 gems buys 3 Secret spins + 2
   Celestial spins"), each with a "+N%" ribbon for the Gems per Robux it adds over the smallest pack and **BEST VALUE**
   on the best one; the **XP Potion (30 min)** for 100 Gems; and the three Token packs (1,500, 7,500 and 30,000 Cloud
@@ -1013,7 +1016,7 @@ look close), the egg rises onto a lit plinth (a flat disc that takes the rarity'
 inside a turning cloud ring (a gold flash for Legendary and better), and then the pet appears with its name and rarity,
 **SPIN AGAIN** and **DONE**. **x3** hatches three eggs side by side, cracking in the order the server rolled them. **Skip**
 (or Esc / gamepad B) jumps to the reveal at any moment, from the very first frame. **Fast hatch** (on the Eggs tab's
-rail and in the cutscene's bottom bar) shortens a single egg from about 5.8 to 1.9 seconds and x3 from 7.2 to 2.7; it is
+rail, or its header when there is no rail, and in the cutscene's bottom bar) shortens a single egg from about 5.8 to 1.9 seconds and x3 from 7.2 to 2.7; it is
 saved with your profile, so it follows you to other devices. The camera and your character are never touched: the
 cutscene even plays on through a respawn, and only DONE, an error, a match start or closing every window ends it. The
 Shop comes back after DONE. A pull that lands on a full stack (99) is never refused: you get another pet of the same
