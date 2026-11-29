@@ -33,7 +33,26 @@
 --                         killed resumes (the second run fights nothing, a log cut to three cells runs the rest); the table
 --                         names each rung's levels and TeamPower; a recorded fight (SIM.ladderFight) is one seed of
 --                         SIM.raidCell; `cost` times one cell a group size, prints the run's expected length, writes nothing
--- Plain Lua 5.1 syntax only. Deterministic: seeded fights only, an in-memory file table (no disk writes).
+--
+-- The client world (I9 and C52; the lane's checks of those two items, run red on held-calls dab6f662, the lane's cut, with
+-- this file and the lane's tools against a clean checkout: PLAN.md section 1, rule 2):
+--   hc_i9_chapter_counter I9 (pick A): at global steps 1, 5, 9, 10, 14, 15, 18, 19, 21 the card's counter reads "Chapter 1 ·
+--                         1/9" .. "Chapter 4 · 3/3" (the step inside its chapter over the chapter's steps: 9, 5, 4, 3), whole
+--                         in its tag at real widths; the block row is that chapter's steps (one block a step, the current
+--                         gold, the ones before it grass, the rest the sunk well); folded, the strip reads "5/9" over the
+--                         chapter's cells in groups of three. At 640x360 and 360x640 (touch) the card the player opens keeps
+--                         its counter - the long form or the short "5/9", never dropped - whole, inside the card and clear
+--                         of the fold, the name plank, the title and the block row. The guide measures at real widths there
+--                         (TutorialController.Metrics.MEASURE: smoke_common's advance table, as dump_gui's renders do)
+--   hc_c52_tier_legend    C52 (pick A): the dare panel and the Raid page's "Your tier" tile each show one muted legend row
+--                         (crown "Boss level", sword "Boss hits", coin "Rewards", each word led by its icon) above the chips
+--                         (under the dare panel's intro; under the tile's caption), whole on one line, every word >= 14
+--                         screen px, at 1280x720 and 844x390 (the 66% dock); the dare panel's rows (a Starter team's three;
+--                         at 844x390 a Mid team's two too) and their Dare buttons stay inside the panel's body, and its intro
+--                         line stays where the panel has the room (PC, the Mid team at 844x390): must-not-change parts,
+--                         green on the base
+-- Plain Lua 5.1 syntax only. Deterministic: seeded fights only, an in-memory file table (no disk writes); the client
+-- world on the mock clock, the viewport, the input, the tutorial state and the profile put back.
 
 local T = SmokeCommon.T
 local guarded = SmokeCommon.guarded
@@ -614,8 +633,516 @@ local function serverScenarios()
 	return S
 end
 
+----------------------------------------------------------------------------------------------------------------------
+-- client world (I9: the tutorial's chapter counter; C52: the tier chips' legend)
+----------------------------------------------------------------------------------------------------------------------
 local function clientScenarios()
 	local S = {}
+	local KC = _G.KC
+	local UIS = game:GetService("UserInputService")
+	local lp = game:GetService("Players").LocalPlayer
+	local DOT = "\194\183"
+
+	local function req(path)
+		local inst = Mock.GetPath(path)
+		local ok, mod = false, nil
+		if inst then
+			ok, mod = pcall(require, inst)
+		end
+		return (ok and type(mod) == "table") and mod or nil
+	end
+	local function shared(name)
+		return req(ROOTS.shared .. "/" .. name)
+	end
+	local function client(path)
+		return (KC and KC.M and KC.M[path:match("[^/]+$")]) or req(ROOTS.client .. "/" .. path)
+	end
+	local function pg()
+		return lp:FindFirstChildOfClass("PlayerGui")
+	end
+	local function find(root, name)
+		for _, d in ipairs(root and root:GetDescendants() or {}) do
+			if d.Name == name then
+				return d
+			end
+		end
+		return nil
+	end
+	-- an object's box in screen px (Roblox's top bar included)
+	local function rect(obj)
+		local gui = obj:FindFirstAncestorWhichIsA("LayerCollector")
+		local dy = (gui and gui:IsA("ScreenGui") and not gui.IgnoreGuiInset) and (Mock.TopInset or 0) or 0
+		local p, s = obj.AbsolutePosition, obj.AbsoluteSize
+		return { X = p.X, Y = p.Y + dy, R = p.X + s.X, B = p.Y + s.Y + dy }
+	end
+	local function show(r)
+		return r and fmt("%.1f,%.1f..%.1f,%.1f", r.X, r.Y, r.R, r.B) or "nil"
+	end
+	local function overlap(a, b)
+		return a.X < b.R - 0.5 and b.X < a.R - 0.5 and a.Y < b.B - 0.5 and b.Y < a.B - 0.5
+	end
+	local function inside(a, b)
+		return a.X >= b.X - 0.5 and a.R <= b.R + 0.5 and a.Y >= b.Y - 0.5 and a.B <= b.B + 0.5
+	end
+	local function sameColor(a, b)
+		return typeof(a) == "Color3" and typeof(b) == "Color3" and math.abs(a.R - b.R) < 0.004 and math.abs(a.G - b.G) < 0.004 and math.abs(a.B - b.B) < 0.004
+	end
+	local function shown(obj)
+		local cur = obj
+		while cur and not cur:IsA("LayerCollector") do
+			if cur:IsA("GuiObject") and not cur.Visible then
+				return false
+			end
+			cur = cur.Parent
+		end
+		return cur ~= nil and (not cur:IsA("ScreenGui") or cur.Enabled)
+	end
+	-- the product of the UIScales on an object and every GuiObject above it (screen px per design px)
+	local function scaleOf(o)
+		local s, cur = 1, o
+		while cur and not cur:IsA("LayerCollector") do
+			if cur:IsA("GuiObject") then
+				for _, c in ipairs(cur:GetChildren()) do
+					if c:IsA("UIScale") and c.Scale > 0 then
+						s = s * c.Scale
+					end
+				end
+			end
+			cur = cur.Parent
+		end
+		return s
+	end
+	-- a one-line label reads whole at its real width (the renderer's advance table: smoke_common RealWidth) in its box, its
+	-- padding (a lead icon's inset) counted. -> ok, how
+	local function whole(label)
+		local k = scaleOf(label)
+		local pad = label:FindFirstChildOfClass("UIPadding")
+		local inner = label.AbsoluteSize.X - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * k or 0)
+		local text = tostring(label.Text)
+		local w = SmokeCommon.RealWidth(text, label.TextSize * k, label.Font, true) or label.TextBounds.X
+		return w <= inner + 0.5 and not text:find("%.%.%.$"), fmt("'%s' %.1f px in %.1f", text, w, inner)
+	end
+	-- the screen size and input of a case, put back afterwards
+	local function at(w, h, touch, fn)
+		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = touch, not touch, not touch
+		Mock.SetViewport(w, h)
+		KC.advance(1.2) -- the HUD's layout poll and the guide's relayout
+		local tag = fmt("%dx%d", w, h)
+		local ok, err = pcall(fn, tag)
+		T.check(ok, tag .. ": the check ran", tostring(err))
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
+		Mock.SetViewport(old[1], old[2])
+		KC.advance(0.6)
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- I9: the chapter-relative tutorial counter
+	------------------------------------------------------------------------------------------------------------------
+	-- dump_gui's TutorialState payload for global step `index` (its placeholders filled; the chapter from the step)
+	local function tutorialPayload(index)
+		local Steps = shared("TutorialSteps")
+		local Config = shared("Config")
+		local list = Steps.Steps
+		index = math.max(1, math.min(#list, index))
+		local step = list[index]
+		local cfg = Config.Tutorial or {}
+		local text = tostring(step.Text or "")
+		text = (text:gsub("{GiftTokens}", tostring(cfg.GiftTokens or 0)))
+		text = (text:gsub("{FinishTokens}", tostring((cfg.FinishReward or {}).Tokens or 0)))
+		return { Step = index, Total = #list, Id = step.Id, Title = step.Title, Text = text, Target = step.Target, Chapter = step.Chapter or 1,
+			CompleteOn = step.CompleteOn, Hint = step.Hint, Button = step.Button, AlsoNext = step.AlsoNext == true, Gift = step.Gift == true,
+			Done = false, Completed = false, Skipped = false, Reward = 0 }
+	end
+	local function tutorialOff()
+		local n = #shared("TutorialSteps").Steps
+		KC.toClient("TutorialState", { Step = n, Total = n, Id = "done", Text = "", Done = true, Completed = false, Skipped = true, Reward = 0 })
+		KC.advance(1)
+	end
+	-- the tutorial on global step `index` as smoke_kitb_ui's U99.tutorial shows it (a card an earlier case opened is folded
+	-- first, then the tutorial is off and the step arrives); open: the card tapped open where the screen folded it
+	local function tutorial(index, open)
+		local g0 = pg():FindFirstChild("NimbusTutorial")
+		local fold, main0 = find(g0, "Fold"), find(g0, "Main")
+		if fold and main0 and shown(main0) then
+			Mock.Click(fold)
+			KC.advance(0.5)
+		end
+		tutorialOff()
+		KC.toClient("TutorialState", tutorialPayload(index))
+		KC.advance(3)
+		local gui = pg():FindFirstChild("NimbusTutorial")
+		local root = gui and gui:FindFirstChild("TutorialPanel")
+		local main, toggle = find(root, "Main"), find(root, "Toggle")
+		if open and main and not main.Visible and toggle then
+			Mock.Click(toggle)
+			KC.advance(1)
+		end
+		return root
+	end
+	-- the guide measures its one-line texts at the renderer's real widths (dump_gui's tutorialMetrics: the mock's TextService is
+	-- a flat 0.5 em a letter), as Roblox measures them; returns the function that puts the old hook back
+	local function tutorialMetrics(TC)
+		local Theme = shared("Theme")
+		local old = TC.Metrics.MEASURE
+		TC.Metrics.MEASURE = function(text, size, role)
+			text = tostring(text or "")
+			if Theme.CapsRoles and Theme.CapsRoles[role] then
+				text = Theme.Caps(text)
+			end
+			local w = SmokeCommon.RealWidth(text, size, Theme.Fonts[role] or Theme.Fonts.Body, true)
+			if w then
+				return Vector2.new(math.ceil(w), size)
+			end
+			return Theme.Measure(text, role, size, 10000)
+		end
+		return function()
+			TC.Metrics.MEASURE = old
+		end
+	end
+
+	-- hc_i9_chapter_counter: the counter reads "Chapter c · s/n" (the step inside its chapter over the chapter's steps: 9, 5, 4
+	-- and 3), the block row is this chapter's steps (one block a step: done grass, the current gold, the rest the sunk well),
+	-- the folded strip reads "s/n" over this chapter's cells; on a narrow card the counter takes its short form "s/n" and is
+	-- never dropped. Red on held-calls dab6f662 ("Step 5/21", 7 chapter blocks of 3, "5/21" on the strip, no tag on a narrow
+	-- card)
+	S.hc_i9_chapter_counter = guarded("hc_i9_chapter_counter", function()
+		local Steps = shared("TutorialSteps")
+		local TC = client("Controllers/TutorialController")
+		local SIGN = (shared("Theme") or {}).Sign
+		if not T.check(Steps ~= nil and TC ~= nil and type(TC.Metrics) == "table" and SIGN ~= nil and KC ~= nil, "hc i9: (setup) TutorialSteps, TutorialController and its Metrics hook, Theme.Sign, the client helpers load") then
+			return
+		end
+		-- the chapters as the data holds them: 9, 5, 4 and 3 steps (the expectations below are this data's)
+		local counts, first = {}, {}
+		for i, st in ipairs(Steps.Steps) do
+			local c = st.Chapter or 1
+			counts[c] = (counts[c] or 0) + 1
+			first[c] = first[c] or i
+		end
+		T.check(#Steps.Steps == 21 and counts[1] == 9 and counts[2] == 5 and counts[3] == 4 and counts[4] == 3,
+			"hc i9: (setup) the tutorial is 21 steps in four chapters of 9, 5, 4 and 3", fmt("%d steps: %s %s %s %s", #Steps.Steps, tostring(counts[1]), tostring(counts[2]), tostring(counts[3]), tostring(counts[4])))
+		local CASES = { { 1, 1, 1, 9 }, { 5, 1, 5, 9 }, { 9, 1, 9, 9 }, { 10, 2, 1, 5 }, { 14, 2, 5, 5 }, { 15, 3, 1, 4 }, { 18, 3, 4, 4 }, { 19, 4, 1, 3 }, { 21, 4, 3, 3 } }
+		local before = TC.GetState and TC.GetState() or nil
+		local restoreMeasure = tutorialMetrics(TC)
+		local ok, err = pcall(function()
+			-- the PC card (1280x720): the counter, the block row and the folded strip at every case
+			at(1280, 720, false, function(size)
+				for _, case in ipairs(CASES) do
+					local g, c, s, n = case[1], case[2], case[3], case[4]
+					local tag = fmt("hc i9 %s step %d", size, g)
+					local want = "Chapter " .. c .. " " .. DOT .. " " .. s .. "/" .. n
+					local root = tutorial(g, true)
+					local main = find(root, "Main")
+					if T.check(main ~= nil and shown(main), tag .. ": (setup) the card shows") then
+						local pill = find(main, "Counter")
+						local label = pill and pill:FindFirstChild("Text")
+						T.check(label ~= nil and shown(pill) and label.Text == want, tag .. ": the counter reads '" .. want .. "'", label and ("'" .. tostring(label.Text) .. "'" .. (shown(pill) and "" or " (hidden)")) or "no counter")
+						if label and shown(pill) then
+							local okW, how = whole(label)
+							T.check(okW, tag .. ": the counter reads whole in its tag", how)
+						end
+						local row = find(find(main, "Progress"), "BlockRow")
+						local blocks, wrong = 0, {}
+						for i = 1, 30 do
+							local b = row and row:FindFirstChild("Block" .. i)
+							if b then
+								blocks = blocks + 1
+								local stateWant = i < s and "Done" or (i == s and "Current" or "Open")
+								local face = b:FindFirstChild("Face")
+								local colour = ({ Done = SIGN.Grass, Current = SIGN.Gold, Open = SIGN.Well })[stateWant]
+								if not (b:GetAttribute("State") == stateWant and face and sameColor(face.BackgroundColor3, colour)) then
+									wrong[#wrong + 1] = "Block" .. i .. " " .. tostring(b:GetAttribute("State"))
+								end
+							end
+						end
+						T.check(row ~= nil and blocks == n and (row:GetAttribute("PerBlock") or 1) == 1 and row:GetAttribute("Current") == s and #wrong == 0,
+							tag .. ": the block row is this chapter's " .. n .. " steps, one block a step, block " .. s .. " gold, the ones before it grass",
+							fmt("%d blocks, %s a block, current %s; %s", blocks, tostring(row and row:GetAttribute("PerBlock")), tostring(row and row:GetAttribute("Current")), table.concat(wrong, ", ")))
+						-- folded: the quest strip's count and its cells
+						local foldB = find(main, "Fold")
+						if foldB then
+							Mock.Click(foldB)
+							KC.advance(1)
+						end
+						local strip = find(root, "QuestStrip")
+						if T.check(strip ~= nil and shown(strip), tag .. ": (setup) folded, the quest strip shows") then
+							local count = strip:FindFirstChild("QuestCount")
+							T.check(count ~= nil and shown(count) and count.Text == s .. "/" .. n, tag .. ": the folded strip reads '" .. s .. "/" .. n .. "'", count and ("'" .. tostring(count.Text) .. "'") or "none")
+							local cells, current, chapters = 0, nil, 0
+							for _, d in ipairs(strip:GetDescendants()) do
+								if d:GetAttribute("Step") then
+									cells = cells + 1
+									if d:GetAttribute("State") == "Current" then
+										current = d:GetAttribute("Step")
+									end
+								elseif d.Name:match("^Chapter%d+$") then
+									chapters = chapters + 1
+								end
+							end
+							T.check(cells == n and current == s and chapters == ceil(n / 3), tag .. ": the strip shows this chapter's " .. n .. " cells in groups of three, cell " .. s .. " gold",
+								fmt("%d cells, %d groups, current %s", cells, chapters, tostring(current)))
+						end
+					end
+				end
+			end)
+			-- the phones: the card the player opens keeps its counter, whole, in the long form or the short "s/n"
+			for _, size in ipairs({ { 640, 360 }, { 360, 640 } }) do
+				at(size[1], size[2], true, function(sz)
+					for _, case in ipairs(CASES) do
+						local g, c, s, n = case[1], case[2], case[3], case[4]
+						local tag = fmt("hc i9 %s step %d", sz, g)
+						local long, short = "Chapter " .. c .. " " .. DOT .. " " .. s .. "/" .. n, s .. "/" .. n
+						local root = tutorial(g, true)
+						local main = find(root, "Main")
+						if T.check(main ~= nil and shown(main), tag .. ": (setup) the card opens") then
+							local pill = find(main, "Counter")
+							local label = pill and pill:FindFirstChild("Text")
+							local text = label and tostring(label.Text) or ""
+							T.check(label ~= nil and shown(pill) and (text == long or text == short), tag .. ": the counter shows, '" .. long .. "' or '" .. short .. "' (never dropped)",
+								label and ("'" .. text .. "'" .. (shown(pill) and "" or " (hidden)")) or "no counter")
+							if label and shown(pill) then
+								local okW, how = whole(label)
+								T.check(okW, tag .. ": the counter reads whole in its tag", how)
+								local pr, fr, cr = rect(pill), rect(find(main, "Fold")), rect(main)
+								local plank = find(main, "NameTab")
+								local clash = {}
+								if overlap(pr, fr) then
+									clash[#clash + 1] = "the fold " .. show(fr)
+								end
+								if plank and overlap(pr, rect(plank)) then
+									clash[#clash + 1] = "the name plank " .. show(rect(plank))
+								end
+								local row = find(find(main, "Progress"), "BlockRow")
+								if row and shown(row) and overlap(pr, rect(row)) then
+									clash[#clash + 1] = "the block row " .. show(rect(row))
+								end
+								local title = find(main, "StepTitle")
+								if title and shown(title) and overlap(pr, rect(title)) then
+									clash[#clash + 1] = "the title " .. show(rect(title))
+								end
+								T.check(inside(pr, cr) and #clash == 0, tag .. ": the counter tag lies inside the card, clear of the fold, the name plank, the title and the block row",
+									show(pr) .. " in " .. show(cr) .. "; " .. table.concat(clash, "; "))
+							end
+						end
+					end
+				end)
+			end
+		end)
+		T.check(ok, "hc i9: the cases ran", tostring(err))
+		restoreMeasure()
+		if before then
+			KC.toClient("TutorialState", before)
+			KC.advance(1)
+		else
+			tutorialOff()
+		end
+		KC.flushErrors("hc_i9_chapter_counter")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- C52: one legend line for the tier chips
+	------------------------------------------------------------------------------------------------------------------
+	-- a ProfileSync snapshot whose whole active team is `pets` ({ key = level }: smoke_raid_client's snapshot)
+	local function snapshot(pets)
+		local owned, levels, discovered, team = {}, {}, {}, {}
+		for key, level in pairs(pets) do
+			owned[key] = 1
+			levels[key] = { Level = level, Xp = 0 }
+			discovered[key] = true
+			team[#team + 1] = key
+		end
+		table.sort(team)
+		return {
+			Tokens = 900, Pets = owned, Equipped = team, Items = {},
+			Stats = { Matches = 0, Wins = 0, TokensEarned = 0, Spins = 0, BestTimes = {} },
+			Perks = { MaxHealth = 0, TokenBonus = 0, StaminaRegen = 0, CheckpointHeal = 0 },
+			Discovered = discovered, IndexClaimed = {}, Tutorial = { Step = 1000, Done = true, Gifted = true },
+			Cash = 0, Gems = 0, Home = { Level = 5, Prestige = 0, Stations = {}, Garden = {}, Gym = {}, CollectorCash = 0 },
+			Food = {}, Tiers = {}, Hybrids = {}, PetLevels = levels,
+			Teams = { Presets = { team, {}, {} }, Active = 1, Slots = 3, Busy = {} },
+			Battle = { Trophies = 120, TrialBest = 0, TrialCleared = {}, Raids = 0, RaidBestDamage = 0, PvPWins = 0, PvPLosses = 0, EventPets = {} },
+			PetGrowth = {}, Ring = { Best = 0, Runs = 0 },
+		}
+	end
+	local LEGEND = { { "Boss level", "crown" }, { "Boss hits", "sword" }, { "Rewards", "coin" } }
+	-- the legend row under `parent` (one frame named Legend, shown): -> legend, its three labels in order, problems
+	local function readLegend(parent, MUTED)
+		local legends = {}
+		for _, d in ipairs(parent and parent:GetDescendants() or {}) do
+			if d.Name == "Legend" and d:IsA("GuiObject") and shown(d) then
+				legends[#legends + 1] = d
+			end
+		end
+		if #legends ~= 1 then
+			return nil, {}, { fmt("%d legend rows", #legends) }
+		end
+		local legend = legends[1]
+		local labels, bad = {}, {}
+		for _, c in ipairs(legend:GetChildren()) do
+			if c:IsA("TextLabel") and shown(c) then
+				labels[#labels + 1] = c
+			end
+		end
+		table.sort(labels, function(a, b)
+			return a.AbsolutePosition.X < b.AbsolutePosition.X
+		end)
+		if #labels ~= #LEGEND then
+			bad[#bad + 1] = fmt("%d words", #labels)
+		end
+		for i, want in ipairs(LEGEND) do
+			local l = labels[i]
+			local icon = l and l:FindFirstChild("LeadIcon")
+			if not (l and l.Text == want[1] and icon and icon:GetAttribute("PixelIcon") == want[2]) then
+				bad[#bad + 1] = fmt("word %d '%s' icon %s (want %s %s)", i, l and tostring(l.Text) or "-", tostring(icon and icon:GetAttribute("PixelIcon")), want[2], want[1])
+			elseif MUTED and not sameColor(l.TextColor3, MUTED) then
+				bad[#bad + 1] = want[1] .. " not in the muted ink"
+			end
+		end
+		return legend, labels, bad
+	end
+	-- the legend reads on one line, whole, each word at least 14 screen px, inside `box`
+	local function legendFits(tag, labels, box)
+		local cut, line, size = {}, true, {}
+		for i, l in ipairs(labels) do
+			local okW, how = whole(l)
+			if not okW then
+				cut[#cut + 1] = how
+			end
+			local r = rect(l)
+			if not inside(r, box) then
+				cut[#cut + 1] = fmt("'%s' %s outside %s", l.Text, show(r), show(box))
+			end
+			local px = l.TextSize * scaleOf(l)
+			if px < 14 - 0.05 then
+				size[#size + 1] = fmt("'%s' %.1f px", l.Text, px)
+			end
+			local prev = labels[i - 1]
+			if prev then
+				local a = rect(prev)
+				line = line and math.abs((a.Y + a.B) / 2 - (r.Y + r.B) / 2) < 1 and a.R <= r.X + 0.5
+			end
+		end
+		T.check(#labels == 3 and line, tag .. ": the three words stand on one line, apart")
+		T.check(#cut == 0, tag .. ": every word reads whole inside its box", table.concat(cut, "; "))
+		T.check(#size == 0, tag .. ": every word is 14 screen px or more", table.concat(size, "; "))
+	end
+
+	-- hc_c52_tier_legend: the dare panel and the Raid page's "Your tier" tile each show ONE muted legend row - crown "Boss
+	-- level", sword "Boss hits", coin "Rewards", each word led by its icon - above the chips (the dare panel: under the intro;
+	-- the tile: under its caption), whole on one line at 1280x720 and 844x390 (the 66% dock); the dare panel's rows (a
+	-- Starter team: Mid, High, Max; at 844x390 a Mid team too: High, Max) and their Dare buttons stay inside the panel, and
+	-- its intro line stays where the panel has the room (PC; the Mid team's two rows at 844x390). Red on held-calls
+	-- dab6f662 (no legend); the rows inside the panel and the intro line are must-not-change parts (green there too)
+	S.hc_c52_tier_legend = guarded("hc_c52_tier_legend", function()
+		local AC = client("Controllers/ArenaController")
+		local RG = client("Controllers/RaidGateController")
+		local St = client("State")
+		local Theme = shared("Theme")
+		if not T.check(AC ~= nil and RG ~= nil and type(RG.OpenDare) == "function" and type(AC.OpenArena) == "function" and Theme ~= nil and KC ~= nil,
+			"hc c52: (setup) ArenaController, RaidGateController, Theme and the client helpers load") then
+			return
+		end
+		local MUTED = Theme.Sign.TextMuted
+		local saved = St and type(St.Get) == "function" and St.Get() or nil
+		pcall(RG.Init)
+		pcall(AC.Init)
+		local ok, err = pcall(function()
+			for _, size in ipairs({ { 1280, 720, false }, { 844, 390, true } }) do
+				at(size[1], size[2], size[3], function(sz)
+					local tag = "hc c52 " .. sz
+					lp:SetAttribute("InBattle", nil)
+					KC.toClient("ArenaState", { Raid = { BossId = "frost_wyrm", Name = "Frost Wyrm", Active = false, FloorHiddenIn = 0, Fights = {}, Closed = {}, NextBossIn = 300 },
+						Double = { Active = false }, Leaderboard = {} })
+					KC.advance(0.3)
+					-- the dare panel: a Starter team dares Mid, High and Max (the longest list); on the short landscape phone also
+					-- a Mid team (High and Max), where the intro line has the room it needs and must stay
+					local teams = { { "Starter", { ember_phoenix = 5, biscuit_bear = 3, sunbeam_bear = 1 }, { "Mid", "High", "Max" } } }
+					if size[3] then
+						teams[2] = { "Mid", { ember_phoenix = 30, biscuit_bear = 20, sunbeam_bear = 10 }, { "High", "Max" } }
+					end
+					for _, team in ipairs(teams) do
+						local dtag = tag .. " dare (" .. team[1] .. " team)"
+						KC.toClient("ProfileSync", snapshot(team[2]))
+						KC.advance(0.3)
+						RG.OpenDare()
+						KC.advance(1)
+						local win = find(pg(), "Dare")
+						if T.check(win ~= nil and shown(win) and RG.IsOpen(), dtag .. ": (setup) the dare panel opens") then
+							local rows = find(win, "Rows")
+							local legend, labels, bad = readLegend(win, MUTED)
+							T.check(legend ~= nil and #bad == 0, dtag .. ": one legend row: crown 'Boss level', sword 'Boss hits', coin 'Rewards' in the muted ink", table.concat(bad, "; "))
+							local intro = find(rows, "Intro")
+							intro = (intro and shown(intro)) and intro or nil
+							local firstRow = nil
+							for _, d in ipairs(rows and rows:GetChildren() or {}) do
+								if d.Name:match("^Row_") and shown(d) and (not firstRow or d.AbsolutePosition.Y < firstRow.AbsolutePosition.Y) then
+									firstRow = d
+								end
+							end
+							if legend then
+								local lr = rect(legend)
+								T.check(firstRow ~= nil and lr.B <= rect(firstRow).Y + 0.5 and (intro == nil or rect(intro).B <= lr.Y + 0.5),
+									dtag .. ": the legend lies above the tier rows (and under the intro where it shows)",
+									fmt("intro %s, legend %s, first row %s", intro and show(rect(intro)) or "-", show(lr), firstRow and show(rect(firstRow)) or "-"))
+								legendFits(dtag, labels, rect(rows))
+							end
+							-- the intro line stays wherever the panel has the room for it: on PC, and beside a Mid team's two rows on
+							-- the short phone (only a Starter team's three rows there take its place: the plan's "rows inside")
+							if not size[3] or team[1] == "Mid" then
+								T.check(intro ~= nil and intro.Text == "Winning a dare pays that tier's rewards.", dtag .. ": the intro line shows", intro and intro.Text or "none")
+							end
+							-- (must not change: green on the base too) the rows and their Dare buttons stay inside the panel's body
+							local content = find(win, "Content")
+							local box = content and rect(content)
+							local out, n = {}, 0
+							for _, id in ipairs(team[3]) do
+								local row, dare = find(win, "Row_" .. id), find(win, "Dare_" .. id)
+								if row and dare then
+									n = n + 1
+									if not (box and inside(rect(row), box) and inside(rect(dare), box)) then
+										out[#out + 1] = fmt("%s row %s, Dare %s", id, show(rect(row)), show(rect(dare)))
+									end
+								end
+							end
+							T.check(n == #team[3] and #out == 0, dtag .. ": (must not change) the " .. #team[3] .. " tier rows and their Dare buttons stay inside the panel's body",
+								fmt("%d rows in %s; %s", n, show(box), table.concat(out, "; ")))
+						end
+						pcall(RG.Close)
+						KC.advance(0.6)
+					end
+					-- the Raid page's "Your tier" tile
+					AC.OpenArena("Raid")
+					KC.advance(1.5)
+					local arena = find(pg(), "Window_Arena")
+					local tile = find(find(arena, "Page_Raid"), "TierLine")
+					if T.check(tile ~= nil and shown(tile), tag .. " raid: (setup) the Raid page shows the 'Your tier' tile") then
+						local legend, labels, bad = readLegend(tile, MUTED)
+						T.check(legend ~= nil and #bad == 0, tag .. " raid: one legend row in the 'Your tier' tile: crown 'Boss level', sword 'Boss hits', coin 'Rewards' in the muted ink", table.concat(bad, "; "))
+						local head, facts = tile:FindFirstChild("Head"), tile:FindFirstChild("Facts")
+						if legend then
+							local lr = rect(legend)
+							T.check(head ~= nil and facts ~= nil and rect(head).B <= lr.Y + 0.5 and lr.B <= rect(facts).Y + 0.5,
+								tag .. " raid: the legend lies under the caption and above the chips",
+								fmt("head %s, legend %s, chips %s", head and show(rect(head)) or "-", show(lr), facts and show(rect(facts)) or "-"))
+							legendFits(tag .. " raid", labels, rect(tile))
+						end
+					end
+					pcall(AC.Close)
+					KC.advance(0.6)
+				end)
+			end
+		end)
+		T.check(ok, "hc c52: the cases ran", tostring(err))
+		pcall(RG.Close)
+		pcall(AC.Close)
+		if saved then
+			KC.toClient("ProfileSync", saved)
+			KC.advance(0.3)
+		end
+		KC.flushErrors("hc_c52_tier_legend")
+	end)
+
 	return S
 end
 
