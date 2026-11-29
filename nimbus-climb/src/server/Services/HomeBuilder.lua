@@ -67,7 +67,7 @@
 --                                sight; the point 3 studs over the lawn); a closed bed = soil + Stem + Sprout + `ClosedSign` ("Prestige to open"). The
 --                                lawn top is y 0.2; the interior stays clear for the roaming pets (HomeRoam)
 --                              * FoodMachine (Kitchen): the glass `Hopper` part (PetCareService's FeedPrompt), the
---                                BillboardGui `MachineSign` (Title "Food Machine", Info "Berries -> XP: press E", the
+--                                BillboardGui `MachineSign` (Title "Food Machine", Info "Berries [arrow] XP", the
 --                                TextLabel `BasketLine` HomeFx rewrites); points ChuteMouth / Tray / HopperTop / BasketTop
 --                              * Training (Gym): mats with Attachments Spot<i> (attribute Slot) on the `Deck`
 --                              * Fusion Machine: `Swirl` (a Model HomeFx spins) and `FusionPrompt` ("Fuse", owner
@@ -98,7 +98,6 @@ local Config = require(Shared.Config)
 local Theme = require(Shared.Theme)
 local PixelIcon = require(Shared.PixelIcon) -- (kit-b U7b) the pad signs' icons, the closed bed's star
 local WorldTag = require(Shared.WorldTag) -- (kit-b world signs) the kit's stone card every home sign is drawn as
-local DeviceWords = require(Shared.DeviceWords) -- (playtest 2026-11-28 C4) the signs that name a key, per device
 local Sign = Theme.Sign
 
 local HomeBuilder = {}
@@ -149,6 +148,10 @@ local SIGN_PPS = 50 -- surface signs: pixels per stud
 local TAG_NAME = 24 -- px: pad sign names (World text rule: >= 22)
 local TAG_INFO = 20 -- px: info lines (>= 18)
 local TAG_PRICE = 22
+-- (held-calls C54) a level line's arrow: the kit's pixel arrow (PixelIcon "arrow", 2 px cells) in place of a typed "->",
+-- with ARROW_GAP px of air each side; the price keeps its 10 px from the level line
+local ARROW_PX = 18
+local ARROW_GAP = 6
 -- (kit-b U7b) the signs' icons are PixelIcons (a station's TycoonCatalog Icon is a PixelIcon name); the emoji table went
 local PAD_ICON = "house" -- a pad that names no icon
 
@@ -470,6 +473,24 @@ local function tagFit(gui, plate, rows, reserve)
 	gui.Size = UDim2.fromOffset(max(size.X.Offset, faceW + 2 * Z.Edge), max(size.Y.Offset, faceH + 2 * Z.Edge))
 end
 
+-- (held-calls C54) "a -> b" drawn as text, the kit's pixel arrow, text in the horizontal list `row` (its layout's padding
+-- is the arrow's air): names = { first, arrow, last } for the three labels, their LayoutOrders from `order`. The arrow is a
+-- fixed ARROW_PX box hosting PixelIcon "arrow" in `color` (the muted ink of the line). -> first, arrow, last; nil (nothing
+-- built) when `text` holds no " -> "
+local function arrowParts(row, names, text, role, size, color, order)
+	local from, to = string.match(tostring(text or ""), "^(.-) %-> (.+)$")
+	if not from then
+		return nil
+	end
+	local first = tagText(row, names[1], from, role, size, color, order)
+	local arrow = tagText(row, names[2], "", role, size, color, order + 1)
+	arrow.AutomaticSize = Enum.AutomaticSize.None
+	arrow.Size = UDim2.fromOffset(ARROW_PX, ARROW_PX)
+	PixelIcon.Host(arrow, "arrow", ARROW_PX, color)
+	local last = tagText(row, names[3], to, role, size, color, order + 2)
+	return first, arrow, last
+end
+
 local function surfaceGui(part, face, name)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = name or "SignGui"
@@ -732,7 +753,9 @@ end
 
 -- a pixel billboard sign (World text rule): a title line and info lines on a stone card (kit-b world signs: the title
 -- in the brown ink, the info lines in the muted ink, the lip in `accent`'s lip); returns gui, labels. info.Reserve: a text
--- as long as the longest the client will write on that line (HomeFx's basket line), the card keeps room for it
+-- as long as the longest the client will write on that line (HomeFx's basket line), the card keeps room for it.
+-- (held-calls C54) info.Arrow: a line "a -> b" is a row Frame (named as the line) holding From, the kit's pixel arrow and
+-- To (arrowParts) in place of one label with a typed arrow
 function Kit.sign(adornee, name, lift, title, infos, maxDistance, accent)
 	local gui = newTag(adornee, name, 360, 120, maxDistance or 70)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, lift or 3, 0)
@@ -742,7 +765,17 @@ function Kit.sign(adornee, name, lift, title, infos, maxDistance, accent)
 	rows[1] = labels.Title
 	for i, info in ipairs(infos or {}) do
 		local key = info.Name or ("Info" .. i)
-		local label = tagText(plate, key, info.Text, "Body", TAG_INFO, info.Color or Sign.TextMuted, i + 1)
+		local label = nil
+		if info.Arrow then
+			local row = plainFrame(plate, key, { LayoutOrder = i + 1 })
+			listLayout(row, Enum.FillDirection.Horizontal, ARROW_GAP)
+			if arrowParts(row, { "From", "Arrow", "To" }, info.Text, "Body", TAG_INFO, info.Color or Sign.TextMuted, 1) then
+				label = row
+			else
+				row:Destroy()
+			end
+		end
+		label = label or tagText(plate, key, info.Text, "Body", TAG_INFO, info.Color or Sign.TextMuted, i + 1)
 		if info.Reserve then
 			reserve[label] = math.ceil(Theme.Measure(info.Reserve, "Body", TAG_INFO).X)
 		end
@@ -1291,7 +1324,7 @@ end
 -- Food Machine (Kitchen, contract 3.4 / 3.6; the slot swapped with the Training Place): front -Z. A wooden cabinet
 -- with iron bands on a slate plinth, a glass `Hopper` full of berries on a copper funnel (PetCareService puts the
 -- FeedPrompt on it), a dispenser mouth with a chute over a tray, a big red FEED button, the Berry Basket beside it
--- (HomeFx's berry flights land in it) and the machine's sign: "Food Machine" / "Berries -> XP: press E" + the basket
+-- (HomeFx's berry flights land in it) and the machine's sign: "Food Machine" / "Berries [arrow] XP" + the basket
 -- line (TextLabel `BasketLine`, HomeFx rewrites it from the player attribute Berries and the plot's BerryCap).
 -- Lamps (2+), a berry press barrel (3+), a shelf of bowls (4+), brass trims and a bell (5). Points ChuteMouth,
 -- Tray, HopperTop, BasketTop. <= 55 parts.
@@ -1377,14 +1410,12 @@ function Art.FoodMachine(def, level)
 	end
 	-- the machine's sign (World text rule); HomeFx rewrites BasketLine for the owner
 	Kit.sign(body, "MachineSign", (gy0 + gh + 1.6) - (0.5 + (top - 0.5) / 2), "Food Machine", {
-		{ Name = "Info", Text = "Berries -> XP: press E" },
+		-- (held-calls TOUCHWORDS) no key named: the prompt card shows E or TAP; (C54) the arrow is the kit's pixel arrow
+		{ Name = "Info", Text = "Berries -> XP", Arrow = true },
 		-- the owner's line ("1,240 / 3,000 berries", HomeFx) in the ink, the card wide enough for a big basket (review: a
 		-- BasketCap past 99,999 writes a longer line; HomeFx's R.basketFit then widens the card to fit it)
 		{ Name = "BasketLine", Text = "Berry Basket", Color = Sign.Text, Reserve = "00,000 / 00,000 berries" },
 	}, 60, Sign.Grass)
-	-- (playtest 2026-11-28 C4) "press E" in each client's device words (DeviceWords.Watch; the clones keep the mark)
-	local machineSign = body:FindFirstChild("MachineSign")
-	DeviceWords.Mark(machineSign and machineSign:FindFirstChild("Info", true))
 	tpl.Points.ChuteMouth = Vector3.new(-0.6, 2.0, z0 - 0.5)
 	tpl.Points.Tray = Vector3.new(-0.6, 1.0, z0 - 1.0)
 	tpl.Points.HopperTop = Vector3.new(0, gy0 + gh, zc)
@@ -2336,8 +2367,9 @@ local function buildClaimSign(rec)
 	local gui = surfaceGui(board, Enum.NormalId.Back, "ClaimGui")
 	local panel = boardPanel(gui, 5, 6, Sign.GrassLip)
 	boardText(panel, "FREE HOME", "Title", 52, Sign.Text, "Title", 0, 6, 340, 58)
-	-- (playtest 2026-11-28 C4) each client reads the line in its device's words (DeviceWords.Watch)
-	DeviceWords.Mark(boardText(panel, "Press E at the gate", "Body", 30, Sign.TextMuted, "Info", 0, 66, 340, 40))
+	-- (held-calls TOUCHWORDS) one line for every device, naming no key (was "Press E at the gate", re-worded per device by
+	-- DeviceWords): the gate's prompt card shows E or TAP
+	boardText(panel, "Claim it at the gate", "Body", 30, Sign.TextMuted, "Info", 0, 66, 340, 40)
 	rec.ClaimSign = m
 	return m
 end
@@ -3029,8 +3061,11 @@ local PAD_ACCENT = {
 	Prestige = Sign.Violet,
 }
 
--- the floating sign (pixel tag): icon + name, then "Lv a -> b" + price, or the lock reason; a stone card (kit-b world
--- signs: the name and the price in the ink, the level and the lock reason in the muted ink, the lip in PAD_ACCENT)
+-- the floating sign (pixel tag): icon + name, then "Lv a [arrow] b" + price, or the lock reason; a stone card (kit-b world
+-- signs: the name and the price in the ink, the level and the lock reason in the muted ink, the lip in PAD_ACCENT).
+-- (held-calls C54) the level line's typed "->" (TycoonCatalog's LevelText keeps it as data) is the kit's pixel arrow:
+-- LevelLabel "Lv 1", Arrow, NextLabel "2" (the Prestige pad: "0", Arrow, "1 star"); a line with no arrow ("Build") is one
+-- LevelLabel as before
 local function buildPadSign(anchor, pad, state)
 	local gui = newTag(anchor, "PadSign", 360, 130, PAD_SIGN_RANGE)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, PAD_SIGN_LIFT, 0)
@@ -3044,12 +3079,21 @@ local function buildPadSign(anchor, pad, state)
 	PixelIcon.Host(icon, PixelIcon.Bitmaps[pad.Icon] and pad.Icon or PAD_ICON, PixelIcon.Snap(TAG_NAME))
 	tagText(row1, "NameLabel", tostring(pad.Title or pad.Name or pad.StationId), "Title", TAG_NAME, Sign.Text, 2)
 	local row2 = plainFrame(plate, "InfoRow", { LayoutOrder = 2 })
-	listLayout(row2, Enum.FillDirection.Horizontal, 10)
+	local layout2 = listLayout(row2, Enum.FillDirection.Horizontal, 10)
 	if state == "Locked" then
 		PixelIcon.Lead(tagText(row2, "LockLabel", tostring(pad.Locked), "Body", TAG_INFO, Sign.TextMuted, 1), "lock") -- (kit-b U7b)
 	else
-		tagText(row2, "LevelLabel", tostring(pad.LevelText or ""), "Body", TAG_INFO, Sign.TextMuted, 1)
-		tagText(row2, "PriceLabel", priceText(pad), "Display", TAG_PRICE, Sign.Text, 2)
+		local _, _, nextLabel = arrowParts(row2, { "LevelLabel", "Arrow", "NextLabel" }, pad.LevelText, "Body", TAG_INFO, Sign.TextMuted, 1)
+		if nextLabel then
+			-- the arrow's air is the row's padding; the price keeps its 10 px from the level line
+			layout2.Padding = UDim.new(0, ARROW_GAP)
+			local inset = nextLabel:FindFirstChildOfClass("UIPadding") or Instance.new("UIPadding")
+			inset.PaddingRight = UDim.new(0, 10 - ARROW_GAP)
+			inset.Parent = nextLabel
+		else
+			tagText(row2, "LevelLabel", tostring(pad.LevelText or ""), "Body", TAG_INFO, Sign.TextMuted, 1)
+		end
+		tagText(row2, "PriceLabel", priceText(pad), "Display", TAG_PRICE, Sign.Text, 4)
 	end
 	tagFit(gui, plate, { row1, row2 })
 	return gui

@@ -5,7 +5,7 @@
 -- contract attributes is triggered instead):
 --   p2tycoon_claim      TycoonService API + signals; nobody gets a plot on join (no SpotIndex, GetSpot nil, a side
 --                       toast "press E at its gate"); every plot has a ClaimPrompt; free nameplates read "Free home" /
---                       "Press E at the gate"; E claims (GetSpot / GetPlot / attribute / folder owner / Claimed fires /
+--                       "Claim it at the gate" (held-calls TOUCHWORDS); E claims (GetSpot / GetPlot / attribute / folder owner / Claimed fires /
 --                       nameplate "Home Level 0" with the owner's name); double claim, someone else's plot, claiming in a
 --                       match and prompt spam are refused; GoToSpot / GoHome open the home portal (walk in: home when
 --                       claimed, else just outside the nearest free gate); leaving releases the plot (nameplate free
@@ -285,17 +285,17 @@ S.p2tycoon_claim = guarded("p2tycoon_claim", function()
 	end
 	T.check(remote("HomeAction") ~= nil, "tycoon: the HomeAction remote exists")
 
-	-- every plot has a ClaimPrompt and free plots read "Free home" / "Press E at the gate"
+	-- every plot has a ClaimPrompt and free plots read "Free home" / "Claim it at the gate"
 	local count = Config.Lobby.SpotCount
 	local prompts = T.tally("tycoon: every plot's gate has a ClaimPrompt (SpotIndex attribute)")
-	local labels = T.tally("tycoon: every free plot reads 'Free home' / 'Press E at the gate'")
+	local labels = T.tally("tycoon: every free plot reads 'Free home' / 'Claim it at the gate'")
 	for i = 1, count do
 		local info = spots()[i]
 		if info then
 			local prompt = claimPromptOf(i)
 			prompts:case(prompt ~= nil and (prompt:GetAttribute("SpotIndex") == i or prompt:IsDescendantOf(info.Folder)), "plot " .. i)
 			if not SS.GetOwner(i) then
-				labels:case(info.NameLabel.Text == "Free home" and info.SubLabel.Text == "Press E at the gate",
+				labels:case(info.NameLabel.Text == "Free home" and info.SubLabel.Text == "Claim it at the gate",
 					"plot " .. i .. ": " .. tostring(info.NameLabel.Text) .. " / " .. tostring(info.SubLabel.Text))
 			end
 		end
@@ -469,9 +469,9 @@ S.p2tycoon_claim = guarded("p2tycoon_claim", function()
 	leave(b)
 	advance(1.2)
 	local oi = spots()[other]
-	T.check(SS.GetOwner(other) == nil and oi.NameLabel.Text == "Free home" and oi.SubLabel.Text == "Press E at the gate"
+	T.check(SS.GetOwner(other) == nil and oi.NameLabel.Text == "Free home" and oi.SubLabel.Text == "Claim it at the gate"
 		and oi.Folder:GetAttribute("OwnerUserId") == nil and oi.Folder:GetAttribute("HomeLevel") == nil,
-		"tycoon: leaving releases the plot ('Free home' / 'Press E at the gate', attributes cleared)")
+		"tycoon: leaving releases the plot ('Free home' / 'Claim it at the gate', attributes cleared)")
 	local stale = 0
 	for _ in pairs(stationModels(other)) do
 		stale = stale + 1

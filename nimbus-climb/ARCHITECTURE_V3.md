@@ -1968,7 +1968,7 @@ FeedXp(level, machineLevel) unchanged (25..50% of the bar);  Vault offline coins
   berries fill your Berry Basket. At the Food Machine, Feed turns berries into XP." A full basket toasts "Basket full! Feed your
   pets" (coins never stop). Berries survive Prestige. Pets panel "Feed" becomes "Food Machine" (opens the window on that pet).
 * World signs (HomeBuilder, World text rule): Berry Farm "Berry Farm Lv 13 / Grows berries for your pets" (MaxDistance 70);
-  Food Bowl "Food Bowl / Pets eat here, then poop Cloud Cash!" (40); Food Machine "Food Machine / Berries -> XP: press E" + a
+  Food Bowl "Food Bowl / Pets eat here, then poop Cloud Cash!" (40); Food Machine "Food Machine / Berries -> XP" (held-calls TOUCHWORDS: no key; C54: the arrow is the kit's pixel arrow) + a
   basket line "1,240 / 3,000 berries" rewritten by HomeFx from the player attribute `Berries` and the plot attribute `BerryCap`.
 
 #### 3.5 Roaming pets and Cloud Cash (home 4; `shared/HomeRoam.lua` + `shared/TokenLook.lua` by economy+roam W1, ledger by tycoon W2, HomeFx W3)

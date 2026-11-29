@@ -1142,7 +1142,7 @@ def b_words(state, touch, texts):
     if state == "guidechip:away":
         ok = "Home first" in texts and any(t in ("then follow the arrow", "then the arrow") for t in texts)
     elif state == "guidechip:here":
-        ok = "You're here" in texts and ("tap the button" if touch else "press E") in texts
+        ok = "You're here" in texts and ("tap" if touch else "press E") in texts  # (held-calls TOUCHWORDS) was "tap the button"
     else:
         ok = "Storm Altar" in texts and any(re.match(r"^\d+ studs( away)?$", t) for t in texts)
     return ok, said

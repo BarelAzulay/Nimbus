@@ -151,11 +151,50 @@ local function findAll(root, pred)
 	return out
 end
 
+-- (held-calls C54) a row whose words hold the kit's pixel arrow (an empty label hosting PixelIcon "arrow") reads as one
+-- line: its labels in LayoutOrder, the arrow as "->" ("Lv 1 -> 2 $70", "Berries -> XP"); nil for any other parent
+local function arrowRow(row)
+	if not (row and row:IsA("Frame")) then
+		return nil
+	end
+	local kids, arrow = {}, false
+	for _, c in ipairs(row:GetChildren()) do
+		if c:IsA("TextLabel") then
+			kids[#kids + 1] = c
+			arrow = arrow or (c.Text == "" and SmokeCommon.IconOn(c) == "arrow")
+		end
+	end
+	if not arrow then
+		return nil
+	end
+	table.sort(kids, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	local words = {}
+	for _, c in ipairs(kids) do
+		if c.Text ~= "" then
+			words[#words + 1] = c.Text
+		elseif SmokeCommon.IconOn(c) == "arrow" then
+			words[#words + 1] = "->"
+		end
+	end
+	return table.concat(words, " ")
+end
+
 local function plainText(root)
-	local out = {}
+	local out, rows = {}, {}
 	for _, d in ipairs(root:GetDescendants()) do
 		if d:IsA("TextLabel") then
-			out[#out + 1] = d.Text
+			local row = d.Parent
+			if rows[row] == nil then
+				rows[row] = arrowRow(row) or false
+				if rows[row] then
+					out[#out + 1] = rows[row]
+				end
+			end
+			if not rows[row] then
+				out[#out + 1] = d.Text
+			end
 		end
 	end
 	return table.concat(out, " | ")
@@ -405,7 +444,7 @@ local function serverScenarios()
 		farmSign:report()
 
 		-- the Food Machine: the glass Hopper part PetCareService's FeedPrompt sits on, the sign with the basket line
-		local hopper = T.tally("station art: the Food Machine (Kitchen) has one glass Hopper part on top and the MachineSign ('Food Machine' / 'Berries -> XP: press E' / BasketLine) at every level")
+		local hopper = T.tally("station art: the Food Machine (Kitchen) has one glass Hopper part on top and the MachineSign ('Food Machine' / 'Berries -> XP' / BasketLine) at every level")
 		for level = 1, TC.Get("Kitchen").MaxLevel do
 			local m = modelAt("Kitchen", level)
 			local list = {}
@@ -419,7 +458,7 @@ local function serverScenarios()
 			local gui = find(m, "MachineSign", "BillboardGui")
 			local text = gui and plainText(gui) or ""
 			hopper:case(TC.Get("Kitchen").Kind == "FoodMachine" and #list == 1 and h.Material == Enum.Material.Glass and h.Transparency > 0.2 and h.Transparency < 0.9 and h.Position.Y > height * 0.5
-				and gui ~= nil and text:find("FOOD MACHINE", 1, true) and text:find("Berries -> XP: press E", 1, true) and find(gui, "BasketLine", "TextLabel") ~= nil,
+				and gui ~= nil and text:find("FOOD MACHINE", 1, true) and text:find("Berries -> XP", 1, true) and not text:find("press E", 1, true) and find(gui, "BasketLine", "TextLabel") ~= nil,
 				"level " .. level .. ": " .. #list .. " Hopper parts, sign '" .. text .. "'")
 		end
 		hopper:report()
@@ -430,12 +469,22 @@ local function serverScenarios()
 			local Sign = Theme.Sign
 			for _, spec in ipairs({
 				{ "Press1", 13, "FarmSign", { "BERRY FARM LV 13", "Grows berries for your pets" } },
-				{ "Kitchen", 1, "MachineSign", { "FOOD MACHINE", "Berries -> XP: press E", "Berry Basket" } },
+				{ "Kitchen", 1, "MachineSign", { "FOOD MACHINE", "Berries -> XP", "Berry Basket" } }, -- (held-calls TOUCHWORDS: no key named)
 			}) do
 				local gui = find(modelAt(spec[1], spec[2]), spec[3], "BillboardGui")
 				local ok, why = kitSign(gui, spec[4])
 				local plate = gui and gui:FindFirstChild("Plate")
 				local title, info = plate and plate:FindFirstChild("Title"), plate and plate:FindFirstChild("Info")
+				if info and info:IsA("Frame") then
+					-- (held-calls C54) an arrow row: its first words carry the line's ink and size (the arrow is the same ink)
+					local first = nil
+					for _, c in ipairs(info:GetChildren()) do
+						if c:IsA("TextLabel") and c.Text ~= "" and (first == nil or c.LayoutOrder < first.LayoutOrder) then
+							first = c
+						end
+					end
+					info = first
+				end
 				T.check(ok and plate and plate:FindFirstChild("SignEdge") ~= nil and plate:FindFirstChild("Lip") ~= nil and colorNear(plate.BackgroundColor3, Sign.Stone, 2)
 					and title and info and colorNear(title.TextColor3, Sign.Text, 2) and colorNear(info.TextColor3, Sign.TextMuted, 2) and title.TextSize >= 24 and info.TextSize >= 20,
 					"kit-b world signs: " .. spec[3] .. " is a stone card (Plate: Stone face, mitred SignEdge, Lip; title 24 px ink, info 20 px muted ink; no outline, round corner or gradient)", why)
@@ -902,11 +951,11 @@ local function serverScenarios()
 		end
 		T.check(signParts <= 3, "home plot: a free plot adds at most 3 parts (the lobby's part budget)", signParts .. " parts")
 		local sign = find(spotFolder, "ClaimGui", "SurfaceGui")
-		T.check(sign ~= nil and sign.PixelsPerStud >= 40 and sign.PixelsPerStud <= 60 and plainText(sign):find("FREE HOME", 1, true) and plainText(sign):find("Press E", 1, true),
-			"home plot: a FREE HOME signpost tells free plots apart (\"Press E at the gate\", 40-60 px per stud)")
+		T.check(sign ~= nil and sign.PixelsPerStud >= 40 and sign.PixelsPerStud <= 60 and plainText(sign):find("FREE HOME", 1, true) and plainText(sign):find("Claim it at the gate", 1, true),
+			"home plot: a FREE HOME signpost tells free plots apart (\"Claim it at the gate\", 40-60 px per stud; held-calls TOUCHWORDS)")
 		-- (kit-b world signs, lane B) the signpost's face is a stone card as THE GATES board: inset by its edge, a green lip
 		do
-			local ok, why = kitSign(sign, { "FREE HOME", "Press E at the gate" })
+			local ok, why = kitSign(sign, { "FREE HOME", "Claim it at the gate" })
 			local panel = sign and sign:FindFirstChild("Panel")
 			local lip = panel and panel:FindFirstChild("Lip")
 			local Sign = requireAt("shared/Theme").Sign

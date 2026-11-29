@@ -111,10 +111,13 @@
 --                         WorldMirror: the pixel billboard at its own size, the eye-level countdown face at the
 --                         size it has on this screen from <studs> away (default 36, a friend outside the lock
 --                         walls) over a sketch of the swirl, and the face's canvas at 1:1
---   homepads[:<tier>[:signs]]  no game HUD: a Phase 2 home (real LobbyBuilder + HomeBuilder + TycoonCatalog) built half way
+--   homepads[:<tier>[:signs|:prestige|:pads[:<page>]]]  no game HUD: a Phase 2 home (real LobbyBuilder + HomeBuilder +
+--                         TycoonCatalog) built half way
 --                         (signs: the stations' FarmSign / BowlSign / MachineSign, a closed garden bed's board, the
 --                         lobby egg shelf's RarityStrip and the home portal's PortalName tag in place of the pads and
---                         the claim post)
+--                         the claim post; prestige: a maxed Sky Castle home, its one pad sign the Prestige pad's;
+--                         page n: the sheet's n-th screenful, a row that would run past the screen's foot starts the
+--                         next page, the log says "page n of m")
 --                         to house tier <tier> (default 2) with its buy pads; every pad sign (pixel billboards at
 --                         their own size) and the "FREE HOME" signpost of a free plot (from 30 studs and at canvas
 --                         size) mirrored flat into the ScreenGui WorldMirror (the plot attributes CollectorCash /
@@ -1687,7 +1690,7 @@ end)
 
 -- (playtest 2026-11-28, pt-a) toasts:long: four of the playtest's long toasts with Roblox's clamped wrapped lines
 -- (Mock.ClampWrappedLines, finding C1); toasts:<scenario>[:<a>[:<b>[:<c>]]]: that scenario first, then the four toasts
--- over it (C7: toasts:dungeon:run, toasts:battle:ring:next8, toasts:garden, toasts:feed); toasts:fight[:<round>] and
+-- over it (C7: toasts:dungeon:run, toasts:battle:ring:next8, toasts:garden, toasts:feed); toasts:fight[:<round>[:start]] and
 -- toasts:burst[:<seconds>[:card]] (review 2 and 3) below
 scenario("toasts", function(over, a, b, c)
 	if over == "long" then
@@ -1704,6 +1707,13 @@ scenario("toasts", function(over, a, b, c)
 		-- server sends it and a level-up toast, three lines each on a phone, with Roblox's clamped wrapped lines
 		SCENARIOS.battle("ring", "fight" .. tostring(tonumber(a) or 1))
 		Mock.ClampWrappedLines = true
+		if b == "start" then
+			-- (held-calls TOUCHWORDS) toasts:fight:<round>:start: the round's start toast alone, 8 s, so it can be read in a
+			-- still (a phone reads it without the key list: "Champion Ring, round 1: Obsidian Phoenix!")
+			toClient("Notify", "Champion Ring, round 1: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash", "info", 8)
+			advance(0.9)
+			return
+		end
 		toClient("Notify", "Champion Ring, round 1: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash", "info", 4)
 		advance(0.15)
 		toClient("Notify", "Stormfang reached Lv 5! Power 101, Health 573, Speed 273", "good", 8)
@@ -2632,8 +2642,13 @@ local function homeRealMeasure(Theme)
 	Theme._wuReal = true
 end
 
-local function homePadsScene(tier, width, height, view)
+local function homePadsScene(tier, width, height, view, page)
 	Config = req("shared/Config")
+	-- (held-calls C54 fix round 1) view "prestige": a maxed Sky Castle home, whose one pad is the Prestige pad ("0 [arrow] 1
+	-- [star]"); page n: the sheet's n-th screenful (a row that would run past the screen's foot starts the next page)
+	view = tostring(view or ""):lower()
+	local prestige = view == "prestige"
+	page = max(1, floor(tonumber(page) or 1))
 	local okMetrics, why = installMetrics()
 	if not okMetrics then
 		note("text metrics: " .. tostring(why))
@@ -2655,13 +2670,16 @@ local function homePadsScene(tier, width, height, view)
 	local spot, free = lobby.Spots[1], lobby.Spots[2]
 	HB.SetOwner(spot, LocalPlayer)
 	tier = max(1, min(4, floor(tonumber(tier) or 2)))
+	if prestige then
+		tier = #TC.HouseTiers
+	end
 	local tierId = TC.HouseTiers[tier].Id
 	local home = { Stations = {}, Prestige = 0 }
 	for _, def in ipairs(TC.Stations) do
 		local cap = (def.TierCaps and def.TierCaps[tierId]) or 0
 		if def.Id == "House" then
 			cap = tier
-		elseif def.Id ~= "Press1" and def.Id ~= "Collector" then
+		elseif def.Id ~= "Press1" and def.Id ~= "Collector" and not prestige then
 			cap = floor(cap / 2)
 		end
 		if cap > 0 and not def.ComingSoon then
@@ -2682,16 +2700,20 @@ local function homePadsScene(tier, width, height, view)
 	local pg = LocalPlayer:WaitForChild("PlayerGui")
 	local screen = make("ScreenGui", { Name = "WorldMirror", IgnoreGuiInset = true, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
 	local vp = Mock.Viewport
-	local x, y, rowH = 24, 104, 0
+	local x, y, rowH, onPage = 24, 104, 0, 1
+	-- -> the cell's place and whether it is on the page asked for (a cell of another page is not mirrored)
 	local function place(w, h, caption)
 		w = max(w, utf8len(caption) * 10 + 12)
 		if x > 24 and x + w > vp.X - 24 then
 			x, y, rowH = 24, y + rowH + 56, 0
 		end
+		if y > 104 and y + h > vp.Y - 8 then
+			x, y, rowH, onPage = 24, 104, 0, onPage + 1
+		end
 		local px, py = x, y
 		x = x + w + 36
 		rowH = max(rowH, h)
-		return px, py
+		return px, py, onPage == page
 	end
 	-- (kit-b world signs, lane B) view "signs": the stations' own signs (Kit.sign: the farm, the bowl, the food machine)
 	-- in place of the pads, and a closed garden bed's board in place of the claim post
@@ -2721,8 +2743,10 @@ local function homePadsScene(tier, width, height, view)
 		if view == "signs" then
 			id = id .. " " .. gui.Name
 		end
-		local px, py = place(w, h, id)
-		mirrorCell(screen, gui, px, py, 1, id)
+		local px, py, on = place(w, h, id)
+		if on then
+			mirrorCell(screen, gui, px, py, 1, id)
+		end
 	end
 	-- a PixelsPerStud surface sign: its canvas is the adornee's face size x PixelsPerStud
 	local function surface(gui, caption)
@@ -2746,24 +2770,26 @@ local function homePadsScene(tier, width, height, view)
 		local w, h = fw * pps, fh * pps
 		for _, scale in ipairs({ onScreenScale(gui, 30), 1 }) do
 			local cap = (scale == 1) and (caption .. " canvas") or (caption .. fmt(" from 30 studs (x%.2f)", scale))
-			local px, py = place(w * scale, h * scale, cap)
-			local cell = make("Frame", { Name = gui.Name, BackgroundTransparency = 1, Position = UDim2.fromOffset(px, py), Size = UDim2.fromOffset(w * scale, h * scale) }, screen)
-			for _, c in ipairs(gui:GetChildren()) do
-				if c:IsA("GuiObject") then
-					c:Clone().Parent = cell
+			local px, py, on = place(w * scale, h * scale, cap)
+			if on then
+				local cell = make("Frame", { Name = gui.Name, BackgroundTransparency = 1, Position = UDim2.fromOffset(px, py), Size = UDim2.fromOffset(w * scale, h * scale) }, screen)
+				for _, c in ipairs(gui:GetChildren()) do
+					if c:IsA("GuiObject") then
+						c:Clone().Parent = cell
+					end
 				end
+				if math.abs(scale - 1) > 1e-3 then
+					deepScale(cell, scale)
+				end
+				label(screen, cap, 18, {
+					Name = "Caption",
+					Position = UDim2.fromOffset(px, py - 30),
+					Size = UDim2.fromOffset(max(utf8len(cap) * 10 + 12, w * scale), 24),
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextStrokeTransparency = 0.2,
+					TextStrokeColor3 = NAVY,
+				})
 			end
-			if math.abs(scale - 1) > 1e-3 then
-				deepScale(cell, scale)
-			end
-			label(screen, cap, 18, {
-				Name = "Caption",
-				Position = UDim2.fromOffset(px, py - 30),
-				Size = UDim2.fromOffset(max(utf8len(cap) * 10 + 12, w * scale), 24),
-				TextXAlignment = Enum.TextXAlignment.Left,
-				TextStrokeTransparency = 0.2,
-				TextStrokeColor3 = NAVY,
-			})
 		end
 	end
 	if view == "signs" then
@@ -2798,15 +2824,18 @@ local function homePadsScene(tier, width, height, view)
 		if tag then
 			local w, h = canvasOf(tag)
 			local cap = fmt("Home PortalName (%dx%d px)", w, h)
-			local px, py = place(w, h, cap)
-			mirrorCell(screen, tag, px, py, 1, cap)
+			local px, py, on = place(w, h, cap)
+			if on then
+				mirrorCell(screen, tag, px, py, 1, cap)
+			end
 		else
 			note("homepads: no PortalName tag" .. (okFx and "" or (": " .. tostring(whyFx))))
 		end
-	else
+	elseif not prestige then
 		local claim = free and free.Folder and free.Folder:FindFirstChild("ClaimGui", true)
 		surface(claim, "Claim sign")
 	end
+	note(fmt("homepads: page %d of %d", min(page, onPage), onPage))
 	screen.Parent = pg
 	advance(0.1)
 	return okMetrics
@@ -4285,9 +4314,13 @@ end
 -- daily[:locked|:play]  gui-redo Task 9: the Gifts window (DailyController, card A) with a VIP player on Week 2 Day 3
 --                       (Streak 9, days 1-2 claimed, today's $1,450 ready: CLAIM!); locked = the same day held by the
 --                       10-minute rule with 6 min to go; play = the Play time tab (Task 10, card B's gift boxes: 47 min
---                       played and paused, tiers 1-2 claimed, the 30 min gift ready, CLAIM ALL (1))
+--                       played and paused, tiers 1-2 claimed, the 30 min gift ready, CLAIM ALL (1)); (held-calls C55 fix
+--                       round 1) play<N> = the Play time tab N min into the day, paused, the gifts reached by then
+--                       claimed (10 / 20 min) or ready: wide clocks (play0 "3h 0m", "1h 30m"; play16 "2h 44m", "1h 44m");
+--                       week = every day claimed (Weeks 1 -> 2: the banner and the confetti)
 local function dailyPayload(view)
 	local now = workspace:GetServerTimeNow()
+	local playMin = tonumber(tostring(view or ""):match("^play(%d+)$"))
 	local days = {
 		{ Kind = "Cash", Amount = 400, Claimed = true, Today = false },
 		{ Kind = "Tokens", Amount = 50, Claimed = true, Today = false },
@@ -4306,19 +4339,30 @@ local function dailyPayload(view)
 		{ Min = 120, Kind = "Berries", Claimed = false, Ready = false },
 		{ Min = 180, Kind = "Gems", Amount = 25, Claimed = false, Ready = false },
 	}
+	if playMin then
+		for _, t in ipairs(tiers) do
+			local reached = playMin >= t.Min
+			t.Claimed = reached and t.Min <= 20
+			t.Ready = reached and not t.Claimed
+		end
+	end
+	local played = playMin or (view == "play" and 47 or 36)
 	return {
 		Loading = false, Streak = 9, Paid = 9, Weeks = 1, Pet = true, ReadyAt = now - 1, KeepUntil = now + 28 * 3600, StaleAt = 0,
 		Cell = 3, Repair = false, Vip = true, StepBack = 0, Days = days, ServerNow = now,
 		Unlock = { Need = 600, Left = view == "locked" and 330 or 0 },
-		Play = { Seconds = (view == "play" and 47 or 36) * 60, DayEnds = now + 5 * 3600 + 600, Active = view ~= "play", Tiers = tiers },
+		Play = { Seconds = played * 60, DayEnds = now + 5 * 3600 + 600, Active = view ~= "play" and not playMin, Tiers = tiers },
 	}
 end
 scenario("daily", function(view)
 	view = tostring(view or ""):lower()
+	-- (held-calls C55) the window places each clock mark from TextService's width of its countdown: the renderer's font
+	-- metrics, as Roblox measures (the mock's flat 0.5 em put the mark on "43m" and off "1h 13m" by 6 px)
+	homeRealMeasure(req("shared/Theme"))
 	toClient("DailyState", dailyPayload(view))
 	advance(0.5)
 	local DC = req("client/Controllers/DailyController")
-	DC.Open({ Tab = view == "play" and "Play" or "Daily" })
+	DC.Open({ Tab = (view == "play" or view:match("^play%d+$")) and "Play" or "Daily" })
 	advance(1.5)
 	if view == "week" then
 		-- (kit-b U9-4) day 7 claimed on a paid week (Weeks 1 -> 2): the banner and the confetti, caught mid-fall (the
@@ -5870,13 +5914,13 @@ function WU.faceCell(screen, face, x, y, s, name)
 	return cell
 end
 
--- (playtest 2026-11-28 C4, pt-a) the three world signs the server marks with DeviceWords.Mark, as this device reads them
--- (DeviceWords.Watch, started by PromptController): a free gate's nameplate (LobbyBuilder's, marked as SpotService.Init
--- marks it), the FREE HOME board (HomeBuilder.PreparePlot) and the Food Machine's sign (HomeBuilder's Kitchen level 1)
+-- (playtest 2026-11-28 C4, pt-a) the three world signs that named a key, as this device reads them: a free gate's
+-- nameplate (LobbyBuilder's, with SpotService's free lines), the FREE HOME board (HomeBuilder.PreparePlot) and the Food
+-- Machine's sign (HomeBuilder's Kitchen level 1). (held-calls TOUCHWORDS) they name no key and no tap any more ("Claim
+-- it at the gate", "Berries -> XP"): one text on every device, nothing marked, nothing resized
 function WU.deviceSigns(screen)
 	NK.hideGame()
 	local lobby = WU.serverWorld()
-	local DW = req("shared/DeviceWords", true)
 	local place = WU.flow(24, 96)
 	local context = Mock.Context
 	Mock.Context = "server"
@@ -5884,7 +5928,7 @@ function WU.deviceSigns(screen)
 	local board, machine = nil, nil
 	local okBuild, why = pcall(function()
 		if spot and spot.SubLabel then
-			spot.NameLabel.Text, spot.SubLabel.Text = "Free home", "Press E at the gate"
+			spot.NameLabel.Text, spot.SubLabel.Text = "Free home", "Claim it at the gate"
 		end
 		local HB, TC = req("server/Services/HomeBuilder", true), req("shared/TycoonCatalog", true)
 		if HB and TC then
@@ -5908,18 +5952,13 @@ function WU.deviceSigns(screen)
 		note("worldui:devicesigns " .. tostring(why))
 	end
 	-- (C4 review 3) the nameplate as a client has it: a copy of the one the server laid out (LobbyBuilder's layout
-	-- listener stays on the server, so DeviceWords fits it here, not a server layout run in this world), marked as
-	-- SpotService marks it
+	-- listener stays on the server)
 	local nameplate = nil
 	if spot and spot.Nameplate then
 		local anchor = make("Part", { Name = "PtaNameplateAnchor", Anchored = true, Position = Vector3.new(-4000, 300, -4600) }, workspace)
 		nameplate = spot.Nameplate:Clone()
 		nameplate.Adornee = anchor
 		nameplate.Parent = anchor
-		local sub = nameplate:FindFirstChild("SubLabel", true)
-		if sub and DW and DW.Mark then
-			DW.Mark(sub, "Press E at the gate")
-		end
 	end
 	advance(0.3)
 	if nameplate then
@@ -5927,8 +5966,9 @@ function WU.deviceSigns(screen)
 		local cap = fmt("free gate nameplate (%dx%d px)", w, h)
 		local x, y = place(w, h, cap)
 		WU.caption(screen, cap, x, y - 26)
-		-- (centred on the screen, as a gate straight ahead shows it: its plate's edges against the screen's sides)
-		WU.cell(screen, nameplate, math.floor((Mock.Viewport.X - w) / 2), y)
+		-- (centred on a screen narrower than the canvas, as a gate straight ahead shows it: its plate's edges against the
+		-- screen's sides; (held-calls) on a wider screen in its own place, the next sign's cell beside it)
+		WU.cell(screen, nameplate, (Mock.Viewport.X < w + 48) and math.floor((Mock.Viewport.X - w) / 2) or x, y)
 	end
 	if machine then
 		local w, h = canvasOf(machine)
@@ -5942,7 +5982,8 @@ function WU.deviceSigns(screen)
 		local cap = fmt("FREE HOME board (%dx%d canvas)", W, H)
 		local x, y = place(W, H, cap)
 		WU.caption(screen, cap, x, y - 26)
-		WU.faceCell(screen, board, x, y, 1, "ClaimGui")
+		-- (held-calls) centred on a screen narrower than the canvas, as the nameplate: its canvas whole on the sheet
+		WU.faceCell(screen, board, (Mock.Viewport.X < W + 48) and math.floor((Mock.Viewport.X - W) / 2) or x, y, 1, "ClaimGui")
 	end
 end
 
@@ -6007,7 +6048,7 @@ function WU.lobbySigns(screen, boards)
 			disc.Silhouette.Visible = mode == "Owned"
 		end
 	end
-	local looks = { { "Free home", "Press E at the gate", "Free" }, { "Mia", "Home Level 3", "Owned" }, { "Alexandrovich_X", "Home Level 12 \226\128\162 2 stars", "Owned" } }
+	local looks = { { "Free home", "Claim it at the gate", "Free" }, { "Mia", "Home Level 3", "Owned" }, { "Alexandrovich_X", "Home Level 12 \226\128\162 2 stars", "Owned" } }
 	for i, look in ipairs(looks) do
 		local spot = spots[i]
 		if spot and spot.Nameplate then
@@ -6255,7 +6296,7 @@ else
 		data.metrics = okMetrics and "font" or "mock"
 	elseif name == "homepads" then
 		-- the world GUIs of a Phase 2 home (no game HUD)
-		local okMetrics = homePadsScene(fields[2], width, height, fields[3])
+		local okMetrics = homePadsScene(fields[2], width, height, fields[3], fields[4])
 		data = walk()
 		data.metrics = okMetrics and "font" or "mock"
 	elseif name == "arenaboards" then

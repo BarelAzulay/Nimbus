@@ -3198,8 +3198,9 @@ function R.basketFit(m, label)
 		m.BasketBase = { Face = plate.Size.X.Offset, Gui = gui.Size.X.Offset }
 	end
 	local base = m.BasketBase
-	-- (playtest 2026-11-28 C4) the widest of the card's lines, not the basket's alone: a phone's "Berries -> XP: tap the
-	-- button" (DeviceWords.Watch widened the card for it) stays inside when the basket line changes
+	-- (playtest 2026-11-28 C4) the widest of the card's text lines, not the basket's alone, so no line runs out when the
+	-- basket line changes. (held-calls TOUCHWORDS / C54) the Info line is one text on every device now, a row "Berries
+	-- [arrow] XP" (a Frame, not counted here): the server's card, sized for it, stays the floor (base.Face)
 	local tw = 0
 	for _, row in ipairs(plate:GetChildren()) do
 		if row:IsA("TextLabel") and row.Visible then

@@ -16,7 +16,7 @@
 --                             signs: 40-60 px per stud, LightInfluence 0, no TextScaled, the biggest line >= 0.95 stud
 --                             (not on a label strip of info lines only: LABEL_STRIPS, the egg row's RarityStrip) and every
 --                             line >= 0.6 stud, the text fits its box. The home nameplate: "Free home" /
---                             "Press E at the gate" with the "+" icon; once claimed with E at the gate (Phase 2) the
+--                             "Claim it at the gate" (held-calls TOUCHWORDS) with the "+" icon; once claimed with E at the gate (Phase 2) the
 --                             owner's name, "Home Level <n>", the headshot (Players:GetUserThumbnailAsync, once per user,
 --                             cached) or the silhouette when the request fails; back to free when the owner leaves;
 --                             readable from ~80 studs; the "No. N" gate signs; the podium tag of the best pet.
@@ -651,7 +651,7 @@ local function serverScenarios()
 
 		local plates = T.tally("home nameplates: a pixel-sized tag readable from ~80 studs (MaxDistance 80-120), name >= " .. NAME_MIN
 			.. " px over an info line >= " .. INFO_MIN .. " px, an avatar disc (Headshot / Silhouette / FreeIcon) and the '#N' badge")
-		local free = T.tally("free homes read 'Free home' / 'Press E at the gate' with the '+' on the disc (no headshot)")
+		local free = T.tally("free homes read 'Free home' / 'Claim it at the gate' with the '+' on the disc (no headshot)")
 		local signs = T.tally("every plot's gate sign reads 'No. N' on both faces in letters >= 1 stud")
 		-- (kit B lane A: the owner's "home gui's havent changed") the nameplate is ONE stone card (a mitred wood edge, a lip
 		-- in the plot's colour), the avatar a square well with a mitred wood edge, the '#N' a gold block; the number sign a
@@ -696,7 +696,7 @@ local function serverScenarios()
 				.. ", badge " .. tostring(badgeText and badgeText.Text))
 			if not SS.GetSpot or spot.NameLabel.Text == "Free home" or spot.NameLabel.Text == "Free spot" then
 				local state, image = avatarState(spot)
-				free:case(spot.NameLabel.Text == "Free home" and spot.SubLabel.Text == "Press E at the gate" and state == "free" and image == "",
+				free:case(spot.NameLabel.Text == "Free home" and spot.SubLabel.Text == "Claim it at the gate" and state == "free" and image == "",
 					"spot " .. i .. ": '" .. spot.NameLabel.Text .. "' / '" .. spot.SubLabel.Text .. "', disc " .. state)
 			end
 			local sign = spot.Folder:FindFirstChild("NumberSign", true)
@@ -827,8 +827,8 @@ local function serverScenarios()
 			K.removePlayers({ p })
 			advance(0.5)
 			local state2, image2 = avatarState(info.Spots[index])
-			T.check(info.Spots[index].NameLabel.Text == "Free home" and info.Spots[index].SubLabel.Text == "Press E at the gate" and state2 == "free" and image2 == "",
-				"leaving frees the nameplate: 'Free home' / 'Press E at the gate', the '+', no headshot", info.Spots[index].NameLabel.Text .. " / " .. state2)
+			T.check(info.Spots[index].NameLabel.Text == "Free home" and info.Spots[index].SubLabel.Text == "Claim it at the gate" and state2 == "free" and image2 == "",
+				"leaving frees the nameplate: 'Free home' / 'Claim it at the gate', the '+', no headshot", info.Spots[index].NameLabel.Text .. " / " .. state2)
 			-- coming back: the cached headshot, no second request
 			local again = K.joinPlayer("WtAgain", userId)
 			advance(1.0)

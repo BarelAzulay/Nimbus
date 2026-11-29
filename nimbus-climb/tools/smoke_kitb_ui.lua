@@ -5287,8 +5287,8 @@ local function clientScenarios()
 	end)
 
 	-- (kit-b gate U9 r4) the side hint is the toasts' component: the kind's chip (face by kind, its pixel icon) left of the
-	-- text, all inside the stone block; and a prompt's words follow the device (CloudUI.PromptWords: tap the button / press
-	-- X / press E): the "claim a home first" hint on a touch phone never says "press E"
+	-- text, all inside the stone block; and a prompt's words follow the device (CloudUI.PromptWords: tap / press X / press
+	-- E; held-calls TOUCHWORDS: was "tap the button"): the "claim a home first" hint on a touch phone never says "press E"
 	S.hint_kit_and_words = guarded("hint_kit_and_words", function()
 		local UIS = game:GetService("UserInputService")
 		local CU = require(Mock.GetPath(ROOTS["client"] .. "/UI/CloudUI"))
@@ -5300,7 +5300,7 @@ local function clientScenarios()
 				UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.GamepadEnabled, UIS.MouseEnabled = touch, keyboard, pad, keyboard
 			end
 			input(true, false, false)
-			T.eq(CU.PromptWords(), "tap the button", "prompt words: a touch phone taps")
+			T.eq(CU.PromptWords(), "tap", "prompt words: a touch phone taps")
 			input(false, false, true)
 			T.eq(CU.PromptWords(true), "Press X", "prompt words: a gamepad presses X")
 			input(false, true, false)

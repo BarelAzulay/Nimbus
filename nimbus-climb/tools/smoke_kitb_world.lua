@@ -1973,7 +1973,7 @@ local function clientScenarios()
 
 	----------------------------------------------------------------------------------------------------------------
 	-- travel_guide_plank (look:new3 vs kit-b 1a55f73, its one new major: at the Storm Altar gate on small portrait phones
-	-- the chip "You're here: tap the button" lay over the gate's Enter plank, 'Enter' cut through: 21.4 px at 340 / 360 /
+	-- the chip "You're here: tap the button" (held-calls TOUCHWORDS: now "tap") lay over the gate's Enter plank, 'Enter' cut through: 21.4 px at 340 / 360 /
 	-- 384 / 400 x 640, 6 px at 375 x 667, from c1e122e on; travel_guide_clear has the rule but runs at 1920x1080,
 	-- 1280x720, 390x844 and 844x390 with no touch keys, so it stayed green). Here the portrait phones WITH the touch keys
 	-- (MovementController's MobileControls: RUN / DASH) at 320x568, 340x640, 360x640, 375x667, 384x640, 390x844, 400x640

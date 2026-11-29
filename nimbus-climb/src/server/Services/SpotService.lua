@@ -12,7 +12,8 @@
 --   star glyph),
 --   refreshed whenever the home changes; the avatar disc shows the owner's headshot (Players:GetUserThumbnailAsync in
 --   pcall, cached per user; the silhouette built from frames is the fallback). Free plots read "Free home" /
---   "Press E at the gate" with a "+" on the disc.
+--   "Claim it at the gate" with a "+" on the disc (held-calls TOUCHWORDS: one text on every device, it names no key;
+--   the gate's prompt card shows E or TAP).
 -- * Showcase podium: the owner's best pet (highest rarity, then the better tier: Rainbow > Golden > Normal, then an
 --   equipped copy) stands on the podium by the gate with a small name / rarity tag. Pet keys (shared/PetKeys) are
 --   understood: a Golden copy or a fused hybrid is built from PetKeys.DefOf. The model is rebuilt only when that
@@ -58,7 +59,7 @@ SpotService.Released = Util.Signal() -- Fire(player, index)
 local BULLET = "\226\128\162"
 
 local FREE_NAME = "Free home"
-local FREE_SUB = "Press E at the gate"
+local FREE_SUB = "Claim it at the gate" -- (held-calls TOUCHWORDS) was "Press E at the gate", re-worded per device
 
 -- Showcase tag (World text rule): pixel-sized, names >= 22 px, info >= 18 px, a compact stone card (kit B).
 local TAG_W, TAG_H = 300, 96
@@ -67,7 +68,6 @@ local TAG_RARITY_PX = 18
 local TAG_RANGE = 80
 local TAG_LIFT = -1.2 -- studs: the plate's bottom edge sits ~0.7 stud over the highest point of the bob
 local WorldTag = require(Shared.WorldTag) -- (Pitch 2 item 04 B) the podium tag as a kit B stone card
-local DeviceWords = require(Shared.DeviceWords) -- (playtest 2026-11-28 C4) the free line in each device's words
 local Sign = Theme.Sign
 -- the stone card (px at 1080p): its wood edge and lip, the paddings, the rarity block (its edge outside it)
 local TAG = { Edge = 3, Lip = 5, PadX = 16, PadTop = 6, Gap = 3, PadBottom = 5, PillEdge = 2, PillLip = 3, PillPad = 10, MinW = 120 }
@@ -1158,9 +1158,8 @@ function SpotService.Init(lobbyInfo, deps)
 	end
 	for index = 1, spotCount do
 		if spots[index] then
-			-- (playtest 2026-11-28 C4) the free line names a key: each client shows it in its device's words
-			-- (DeviceWords.Watch: "Tap the button at the gate" on a phone); an owner's line stands as written
-			DeviceWords.Mark(spots[index].SubLabel, FREE_SUB)
+			-- (held-calls TOUCHWORDS) the free line names no key, so it is not marked (DeviceWords.Mark): every device reads
+			-- it as written and no client resizes the nameplate
 			setLabels(index, FREE_NAME, FREE_SUB)
 			setAvatar(index, "Free")
 		end

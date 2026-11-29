@@ -564,7 +564,7 @@ A pad shows up as soon as the stations it needs are built; until the rest is the
 star) its sign says what is missing. Every station grows visibly with its level (a level-1 Berry Farm is a few
 red-berry bushes in an old lifeboat hull by a sky-sailor's cabin under an upturned red boat; blue berries come at level 11, a golden trellis at 23 and the glowing Starberry
 tree at 38), and three world signs tell the berry story: the Berry Farm ("Grows berries for your pets"), the Food Bowl ("Pets eat here, then poop Cloud Cash!") and the Food Machine
-("Berries -> XP: press E", with your Berry Basket under it). Decor is cheap, counts toward your Home Level like
+("Berries -> XP", with your Berry Basket under it). Decor is cheap, counts toward your Home Level like
 everything else and is **kept when you prestige**.
 
 ### The house: a new tier every 10 Home Levels
@@ -1609,13 +1609,13 @@ never drops below 14 px on a phone.
   of the strips), inside the screen, over the panel there (the top card, the enemy list, the between-round card's
   title), but never on the between-round card's Leave (a toast with no room above it waits and shows once the card
   has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
-- The texts that tell you a key read your device's words: "press E" is "tap the button" on a phone and "press X"
-  with a gamepad, the battle keys are the buttons a phone shows (toasts, the tutorial card, NPC lines, the UPDATES
-  notes, the loading tips and the world signs the server marks: the gates' nameplates, the FREE HOME board, the Food
-  Machine's sign). They follow the device you are using: tap a touch laptop and they switch to touch words, type and
-  they switch back. A sign grows to its longer words, but never wider than your screen (12 px clear each side; past
-  that its words get a little smaller, never under 14 px). The lobby's HOW TO PLAY board still lists the keyboard's
-  keys.
+- The texts that tell you a key read your device's words: "press E" is "tap" on a phone ("Tap at the gate to claim
+  this home!") and "press X" with a gamepad, the battle keys are the buttons a phone shows, and a ring or duel's start
+  toast drops its key list on a phone (toasts, the tutorial card, NPC lines, the UPDATES notes, the loading tips).
+  They follow the device you are using: tap a touch laptop and they switch to touch words, type and they switch back.
+  The world signs name no key, so they read the same on every device: a free gate's name tag and its FREE HOME board
+  say "Claim it at the gate", the Food Machine's sign "Berries -> XP" (the prompt card says E or TAP). The lobby's HOW
+  TO PLAY board still lists the keyboard's keys.
 - On phones nothing sits under the thumbstick or the jump button: the health card steps aside or up, and the
   Dungeon's result card opens under the currency strips.
 - **In the Battle Arena:** duel invites and the Double Rewards countdown are small cards at the right edge.
@@ -1901,9 +1901,9 @@ src/shared   Config (every number)  TycoonCatalog (every tycoon number)  Theme  
              Logo (the game's logo on the menu and loading boards: the L1 picture once its TextureIds key has an id,
              else the L2 drawn letters)  WorldTag (the kit B stone tags in the world: NPC nameplates, the altar
              board, pet tags, the CREATOR tag, shared by the server's signs and the client's tags)  DeviceWords
-             (a shown text in the words of the device in use: "press E" is "tap the button" on a phone, "press X"
-             on a pad; the toasts, the tutorial card, the NPC lines, the UPDATES notes, the loading tips and the
-             world signs the server marks with DeviceWords.Mark, fitted on the client by DeviceWords.Watch)
+             (a shown text in the words of the device in use: "press E" is "tap" on a phone, "press X" on a
+             pad; the toasts, the tutorial card, the NPC lines, the UPDATES notes, the loading tips; Mark / Watch
+             fit a marked world sign on the client, kept for a future sign: no live sign names a key)
 src/server   Main.server.lua; Services: Lighting, LobbyBuilder, StormAltar, Player (the spawn after PLAY), Data,
              Damage, Token, Hazard, Course (layout + builder), Match, Portal, Gate (the Altar gate's prompt), Spot, Pet,
              Index, Tutorial, Npc, Dev, Tycoon, HomeBuilder, PetCare, Fusion, Gem, ArenaBuilder, Battle, Event,

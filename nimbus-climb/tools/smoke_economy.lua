@@ -504,12 +504,12 @@ S.spots = guarded("spots", function()
 	end
 	local freeLabels = 0
 	for i = 1, count do
-		if info.Spots[i].NameLabel.Text == "Free home" and info.Spots[i].SubLabel.Text == "Press E at the gate" then
+		if info.Spots[i].NameLabel.Text == "Free home" and info.Spots[i].SubLabel.Text == "Claim it at the gate" then
 			freeLabels = freeLabels + 1
 		end
 	end
 	local _, owned = taken()
-	T.eq(freeLabels, count - owned, "every unowned spot reads 'Free home' / 'Press E at the gate' (" .. owned .. " of " .. count .. " are owned)")
+	T.eq(freeLabels, count - owned, "every unowned spot reads 'Free home' / 'Claim it at the gate' (" .. owned .. " of " .. count .. " are owned)")
 
 	-- new players get no plot; they claim a free one, never one that is taken
 	local before = lowestFree()
@@ -536,7 +536,7 @@ S.spots = guarded("spots", function()
 	advance(1.0)
 	if bobIndex then
 		T.eq(info.Spots[bobIndex].NameLabel.Text, "Free home", "leaving frees the spot: nameplate back to 'Free home'")
-		T.eq(subOf(bobIndex), "Press E at the gate", "...and 'Press E at the gate'")
+		T.eq(subOf(bobIndex), "Claim it at the gate", "...and 'Claim it at the gate' (held-calls TOUCHWORDS)")
 		T.check(info.Spots[bobIndex].Folder:FindFirstChild("ShowcasePet", true) == nil, "...and the podium is empty")
 		local reused = freshPlayers(1, "Reuse")[1]
 		T.check(claimAt(reused, bobIndex) ~= nil and SS.GetSpot(reused).Index == bobIndex, "a freed spot can be claimed again")

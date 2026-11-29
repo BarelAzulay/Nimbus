@@ -1494,7 +1494,7 @@ S.lobby = guarded("lobby", function()
 	local centres = {}
 	local spotProblems = T.tally("every SpotInfo has Index/Folder/Center/SpawnCFrame/NameLabel/SubLabel/PodiumCFrame on solid ground")
 	local ringProblems = T.tally("spots stand on the outer ring (radius " .. Config.Lobby.SpotRingRadius .. ")")
-	local freeProblems = T.tally("unowned spots read 'Free home' / 'Press E at the gate' (Phase 2: claimed with E at the gate)")
+	local freeProblems = T.tally("unowned spots read 'Free home' / 'Claim it at the gate' (Phase 2: claimed with E at the gate; held-calls TOUCHWORDS: the line names no key)")
 	for i = 1, Config.Lobby.SpotCount do
 		local sp = info.Spots and info.Spots[i]
 		if sp then
@@ -1507,7 +1507,7 @@ S.lobby = guarded("lobby", function()
 				spotProblems:case(sp.NameLabel:IsDescendantOf(sp.Folder) or sp.NameLabel:IsDescendantOf(folder), "spot " .. i .. ": nameplate is outside the lobby")
 				local horiz = math.sqrt((sp.Center.X - Config.Lobby.Origin.X) ^ 2 + (sp.Center.Z - Config.Lobby.Origin.Z) ^ 2)
 				ringProblems:case(math.abs(horiz - Config.Lobby.SpotRingRadius) <= 30, "spot " .. i .. " is " .. fmt(horiz) .. " from the origin")
-				freeProblems:case(sp.NameLabel.Text == "Free home" and sp.SubLabel.Text == "Press E at the gate", "spot " .. i .. " reads '" .. sp.NameLabel.Text .. "' / '" .. sp.SubLabel.Text .. "'")
+				freeProblems:case(sp.NameLabel.Text == "Free home" and sp.SubLabel.Text == "Claim it at the gate", "spot " .. i .. " reads '" .. sp.NameLabel.Text .. "' / '" .. sp.SubLabel.Text .. "'")
 				for j = 1, #centres do
 					if (centres[j] - sp.Center).Magnitude < 20 then
 						spotProblems:case(false, "spots " .. j .. " and " .. i .. " overlap")

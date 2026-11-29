@@ -1805,7 +1805,7 @@ S.p2flow_rejoin = guarded("p2flow_rejoin", function()
 	local recBank = type(rec.Home) == "table" and rec.Home.CollectorCash or nil
 	T.check(okLeave and rec.Cash == keep.Cash and type(recBank) == "number" and recBank >= floor(keep.Bank) and recBank == floor(recBank),
 		"flow rejoin: the leave save keeps her Cash and the coins on her lawn (the bank as whole Cash)", tostring(rec.Cash) .. " vs " .. keep.Cash .. ", bank " .. tostring(recBank) .. " vs " .. keep.Bank)
-	T.check(SS.GetOwner(annOld) == nil and annInfo.NameLabel.Text == "Free home" and annInfo.SubLabel.Text == "Press E at the gate" and #stationIds(annInfo) == 0
+	T.check(SS.GetOwner(annOld) == nil and annInfo.NameLabel.Text == "Free home" and annInfo.SubLabel.Text == "Claim it at the gate" and #stationIds(annInfo) == 0
 		and claimPromptOf(annOld) and claimPromptOf(annOld).Enabled == true, "flow rejoin: Ann's plot is released and cleared (Free home, no stations, the ClaimPrompt is back)",
 		table.concat(stationIds(annInfo), ","))
 
