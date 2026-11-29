@@ -1689,14 +1689,14 @@ end
 -- covers the board as before (Win.cover hides the board meanwhile). (held-calls C11, hc-hud fix round) a short landscape
 -- screen may dock it at 66%; the tenth is still weighed against the 44% width, so at 844 x 390 the window narrows clear
 -- of the board as before (the board stays) and only where it covered the board anyway (640 / 667) is it the wider one.
--- Returns the design width to dock
-function Win.clearOfBoard(prefW, prefH)
+-- `dock` (optional): the window's NeonKit.Dock opts (Win.SHEET, Win.CREDITS). Returns the design width to dock
+function Win.clearOfBoard(prefW, prefH, dock)
 	local vp = H.viewport()
 	local board = M.Ui and M.Ui.Board
 	if vp.Y > vp.X or not (board and board.Parent and board.Visible and M.Ui.Swing and M.Ui.Swing.Visible ~= false) then
 		return prefW
 	end
-	local ok, r = pcall(NeonKit.SideRect, prefW, prefH)
+	local ok, r = pcall(NeonKit.SideRect, prefW, prefH, nil, nil, dock)
 	if not (ok and type(r) == "table" and r.scale and r.scale > 0) then
 		return prefW
 	end
@@ -1727,6 +1727,10 @@ end
 -- long list scrolling as before. `sheet`: Win.SHEET or nil. Credits keeps its sheet: nothing of it was cut, and taller
 -- it hid the title board but for its ropes and roof tip
 Win.SHEET = { SheetFull = true }
+-- (held-calls C11, hc-hud fix round 2) Credits keeps the 44% dock on a short landscape screen too: it is not one of C11's
+-- nine windows, nothing of it was cut at 44%, and its tree is the owner's approved fixture (credits_unchanged_on_signkit,
+-- tools/fixtures/credits_tree_u1.txt: at 844 x 390 with no title board the 66% dock made it 556.8 px wide, not 371.2)
+Win.CREDITS = { SideMaxW = NeonKit.Metrics.SideMaxW }
 
 function Win.fitHeight(prefW, fit, sheet)
 	local D, Z = K.WIN, SignKit.Sizes
@@ -1755,14 +1759,15 @@ function Win.fitHeight(prefW, fit, sheet)
 end
 
 -- a window's root, docked by the window rule (prefW x prefH design px); nil without a gui. `fit` (optional, see
--- Win.fitHeight) sizes its height to its list instead of prefH; `sheet` (optional, held-calls C26) Win.SHEET
+-- Win.fitHeight) sizes its height to its list instead of prefH; `sheet` (optional) the NeonKit.Dock opts: Win.SHEET
+-- (held-calls C26) or Win.CREDITS (C11 fix round 2)
 function Win.holder(name, prefW, prefH, fit, sheet)
 	Win.close()
 	local gui = Menu.gui()
 	if not gui then
 		return nil
 	end
-	prefW = Win.clearOfBoard(prefW, prefH)
+	prefW = Win.clearOfBoard(prefW, prefH, sheet)
 	if type(fit) == "function" then
 		prefH = Win.fitHeight(prefW, fit, sheet) or prefH
 	end
@@ -2502,13 +2507,12 @@ function Credits.placeColumn(L, texts, sigMax, pad)
 end
 
 -- every number of the body's layout for a window of w x h design px (stacked: the polaroid above the text; a portrait
--- screen too short for that falls back to side by side, L.Stacked says which). `compact`: the small layout whatever the
--- width (held-calls C11: a wide window too short for the wide layout's column takes it)
-function Credits.layout(w, h, stacked, texts, compact)
+-- screen too short for that falls back to side by side, L.Stacked says which)
+function Credits.layout(w, h, stacked, texts)
 	local C = K.CR
 	Credits.Widths = {}
 	local L = { Stacked = stacked }
-	local small = compact or stacked or (w - 2 * C.WOOD) < C.WIDE_MIN
+	local small = stacked or (w - 2 * C.WOOD) < C.WIDE_MIN
 	L.Small = small
 	L.HeadH = small and C.HEAD_H_SMALL or C.HEAD_H
 	L.HeadY = C.ROOF_H
@@ -2544,7 +2548,6 @@ function Credits.layout(w, h, stacked, texts, compact)
 			L.PolY = pad + L.Pin / 2 + L.PolH / 2
 			L.ColTop = pad + L.Pin / 2 + L.PolH + 10
 			if Credits.placeColumn(L, texts, sigMax, pad) then
-				L.Placed = true
 				return L
 			end
 		end
@@ -2569,30 +2572,14 @@ function Credits.layout(w, h, stacked, texts, compact)
 	for P = pMax, C.P_MIN, -4 do
 		side(P)
 		if Credits.placeColumn(L, texts, sigMax, pad) then
-			L.Placed = true
 			return L
-		end
-	end
-	-- (held-calls C11, hc-hud fix round) a wide window whose wide layout would place only at its floor (812 x 375, 844 x 390
-	-- in the 66% dock: the polaroid at P_MIN, the signature shrunk) takes the small layout first where that places whole:
-	-- its polaroid about twice as big, as the 44% dock had it
-	if not small then
-		local compact = Credits.layout(w, h, stacked, texts, true)
-		if compact.Placed then
-			return compact
 		end
 	end
 	side(C.P_MIN)
 	for size = sigMax - 2, C.SIG_MIN, -2 do
 		if Credits.placeColumn(L, texts, size, pad) then
-			L.Placed = true
 			return L
 		end
-	end
-	-- (held-calls C11) the 66% dock of a short landscape screen is wide enough for the wide layout but not tall enough for
-	-- its column (740 x 360: 'Thanks for playing' past the body's foot): the small layout, as on a narrower dock
-	if not small then
-		return Credits.layout(w, h, stacked, texts, true)
 	end
 	return L
 end
@@ -2885,7 +2872,7 @@ end
 function MainMenuController.OpenCredits(quiet)
 	local vp = H.viewport()
 	local stacked = vp.Y > vp.X
-	local holder = Win.holder("Credits", K.CR.W, stacked and K.CR.TALL_H or K.CR.H)
+	local holder = Win.holder("Credits", K.CR.W, stacked and K.CR.TALL_H or K.CR.H, nil, Win.CREDITS)
 	if not holder then
 		return
 	end

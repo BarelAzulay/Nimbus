@@ -2550,7 +2550,9 @@ NeonKit.Pill(props) -> { Root, SetText };  NeonKit.Button(props) -> TextButton (
 NeonKit.SideRect(prefW, prefH, minW, minH, opts) -> { x, y, w, h, scale, mode = "Side" | "Sheet" };  NeonKit.Dock(holder, uiScale, prefW, prefH, minW, minH, opts);  NeonKit.ShortLandscape(W, H)
 ```
 Window rule (`SideRect`, f = `Theme.ScreenFactor()`, margin 12 f, inset 58): landscape = docked RIGHT, `maxW = 0.44 W`
-(held-calls C11: `0.66 W` on a short landscape screen, `NeonKit.ShortLandscape`: W >= H and H <= 500), scale f (or
+(held-calls C11: `0.66 W` on a short landscape screen, `NeonKit.ShortLandscape`: W >= H and H <= 500; `opts.SideMaxW`
+keeps a window's own share: the main menu's Credits keeps 0.44 W; the Pet Index keeps its stacked phone layout there,
+whatever its design width), scale f (or
 `max(0.85 desktop / 0.8 touch, maxW / prefW)`), vertically centred, left edge >= 0.56 W - m (0.34 W - m short); portrait = a bottom SHEET, scale 0.8, w = W - 2m,
 h <= 0.56 H (the top 44% clear; held-calls C26: `opts.SheetFull`, the main menu's Settings / What's New only, up to H - 58 - 2m); small confirms (Evolve, prestige, odds, purchase) centred <= 30% of the area; HUD popups (results, NPC
 dialog, party panel, tutorial) <= 25% of a phone screen and never in the centre third; NO full-screen dimming (the five `Backdrop` buttons,

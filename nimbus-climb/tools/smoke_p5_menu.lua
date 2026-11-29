@@ -1512,10 +1512,10 @@ local function clientScenarios()
 		end
 		-- the project's usual phone list (smoke_evo_buttons / smoke_egg_stage / smoke_fixr_daily_ui), as touch devices:
 		-- landscape side by side; a tall portrait stacks, a short one may fall back to side by side
-		-- (hc-hud fix round, review minor 5) s[4]: the polaroid's floor in screen px. With the 66% dock of a short landscape
-		-- screen (held-calls C11) the body at 812x375 and 844x390 is wide enough for the wide layout, which then fitted only at
-		-- its floor (P_MIN: a ~67 px polaroid, a smaller signature); the small layout places whole there with one about twice
-		-- that size, so it is taken first
+		-- (hc-hud fix round, review minor 5) s[4]: the polaroid's floor in screen px. In the 66% dock of a short landscape
+		-- screen (held-calls C11) the body at 812x375 and 844x390 took the wide layout, which fitted only at its floor (P_MIN:
+		-- a ~67 px polaroid, a smaller signature). (fix round 2) Credits keeps the 44% dock there (Win.CREDITS), the small
+		-- layout with a polaroid about twice that size, as approved; this pins it
 		for _, s in ipairs({ { 844, 390, false, 96 }, { 812, 375, false, 96 }, { 740, 360, false }, { 667, 375, false }, { 640, 360, false },
 			{ 390, 844, true }, { 360, 740, nil }, { 375, 667, nil }, { 360, 640, nil } }) do
 			local r = CR.at(s[1], s[2], s[3], true)

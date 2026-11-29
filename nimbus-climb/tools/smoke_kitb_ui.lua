@@ -11609,9 +11609,23 @@ local function clientScenarios()
 				end
 				local track, group = hud:FindFirstChild("HpTrack", true), hud:FindFirstChild("StaminaGroup", true)
 				local tr, gr = track and U8.rect(track), group and U8.rect(group)
-				T.check(#off == 0 and tr and gr and math.abs(tr.X - gr.X) <= 0.5 and math.abs(tr.R - gr.R) <= 0.5,
-					fmt("%s: each row one block width and one gap, the HP track and the stamina group on one line", tag),
-					table.concat(off, "; ") .. (tr and gr and (" | " .. U8.show(tr) .. " / " .. U8.show(gr)) or " | no wells"))
+				-- (held-calls C10, the owner's pick A; hc-hud fix round 2) a short landscape touch phone (NeonKit.ShortLandscape:
+				-- at most 500 px tall) shows the match's slim bar in the lobby: its slot 76 (name tab) or 50 (bare) design px, the
+				-- HP track and the stamina group side by side on its one row (one top, one foot, the group right of the track),
+				-- each row still one block width and one gap. The card's sizes keep the two wells stacked on one column
+				local slim = s[3] and s[1] >= s[2] and s[2] <= 500
+				if slim then
+					local vitals = hud:FindFirstChild("Vitals", true)
+					local slot = vitals and vitals.Size.Y.Offset
+					T.check(#off == 0 and tr and gr and slot and (math.abs(slot - 76) < 1 or math.abs(slot - 50) < 1) and math.abs(tr.Y - gr.Y) <= 0.5
+						and math.abs(tr.B - gr.B) <= 0.5 and gr.X >= tr.R - 0.5,
+						fmt("%s: (held-calls C10) the slim bar: each row one block width and one gap, the HP track and the stamina group side by side on one row", tag),
+						table.concat(off, "; ") .. fmt(" | slot %s", tostring(slot)) .. (tr and gr and (" | " .. U8.show(tr) .. " / " .. U8.show(gr)) or " | no wells"))
+				else
+					T.check(#off == 0 and tr and gr and math.abs(tr.X - gr.X) <= 0.5 and math.abs(tr.R - gr.R) <= 0.5,
+						fmt("%s: each row one block width and one gap, the HP track and the stamina group on one line", tag),
+						table.concat(off, "; ") .. (tr and gr and (" | " .. U8.show(tr) .. " / " .. U8.show(gr)) or " | no wells"))
+				end
 				local touch = s[3] == true
 				T.check(not (touch and key and U8.shown(key)), fmt("%s: no dash key on a touch screen (the touch DASH button is the dash)", tag))
 				local kr = key and U8.rect(key)

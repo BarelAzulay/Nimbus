@@ -24,7 +24,11 @@
 --                        shown left of the dock; the Arena's awning keeps off the top bar's pill at 640x360 (568x320: it
 --                        meets the pill's foot row, warned and held); the menu's side hint raised beside the Food Machine,
 --                        the Arena and Home at 640x360, 667x375 and 844x390 reads whole and is never under the window
---                        (clear of it, or in a gui drawn above the dock's: the toast it goes to)
+--                        (clear of it, or in a gui drawn above the dock's: the toast it goes to); (fix round 2) the Pet
+--                        Index at 896x414, 926x428, 932x430, 956x440 and 995x453 (desktop, the owner's Studio viewport):
+--                        its title whole and clear of the Elements plank,
+--                        the group header's name (where shown) whole and clear of its pips, more than one card a row; and
+--                        Credits keeps the 44% dock at 640x360, 740x360, 812x375, 844x390 and 932x430
 --   hc_c26_settings_whole C26 (pick B "Settings alone takes the height"): in portrait (360x640, 375x667, real widths) the
 --                        Settings window shows Music, Sound, Graphics, Camera shake and the note inside its list's box and
 --                        the list's content (the note at its real wrapped height) is no taller than its view (no scrolling),
@@ -33,7 +37,8 @@
 -- Every scenario fails on 3c001a7c (the red-on-base log: .superpowers/held-calls/evidence/hc-hud/; a few of its checks pin
 -- what must not change and pass there too). The fix round's checks for its fixes (the run between fights, the hint beside a
 -- dock) fail on 604146e7 (evidence fixround_red_*.log); its proofs of what already held (the bar beside Settings, the
--- list with nothing to scroll) pass there. Plain Lua 5.1 syntax only.
+-- list with nothing to scroll) pass there. Fix round 2's checks (the Pet Index on large phones, Credits' 44% dock) fail
+-- on a34f19ed (evidence fixround2_red_on_a34f19ed_c11.log). Plain Lua 5.1 syntax only.
 -- Deterministic: mock clock only; the viewport, the input and the windows are put back.
 
 local T = SmokeCommon.T
@@ -154,6 +159,25 @@ local function clientScenarios()
 		end
 		local w = SmokeCommon.RealWidth(widest, size, label.Font, true) or label.TextBounds.X
 		return w <= inner + 0.5 and not text:find("%.%.%.$"), fmt("'%s' %.1f px in %.1f", widest, w, inner)
+	end
+	-- a one-line label's ink at its real width: its box's height, the text's width placed by its padding and its
+	-- TextXAlignment (screen px; the box's own edges when the text is wider than it)
+	local function inkBox(label)
+		local k = scaleOf(label)
+		local r = rect(label)
+		local pad = label:FindFirstChildOfClass("UIPadding")
+		local l = r.X + (pad and pad.PaddingLeft.Offset * k or 0)
+		local rr = r.R - (pad and pad.PaddingRight.Offset * k or 0)
+		local w = SmokeCommon.RealWidth(tostring(label.Text), label.TextSize * k, label.Font, true) or label.TextBounds.X
+		local x
+		if label.TextXAlignment == Enum.TextXAlignment.Left then
+			x = l
+		elseif label.TextXAlignment == Enum.TextXAlignment.Right then
+			x = rr - w
+		else
+			x = (l + rr) / 2 - w / 2
+		end
+		return { X = x, Y = r.Y, R = x + w, B = r.B }
 	end
 
 	-- a wrapped label's text height at real widths (greedy word wrap in its box, one TextSize a line), screen px
@@ -738,6 +762,95 @@ local function clientScenarios()
 					KC.advance(4) -- (the toast's 3 s and its slide out: the next case starts with an empty column)
 				end, true)
 			end
+		end
+		-- (hc-hud fix round 2, review major: the Pet Index on large phones) from a 922 px wide short landscape phone up the 66%
+		-- dock is past the Index's K.TALL (760 design px): it left its stacked phone layout for the three columns, never laid
+		-- out for so short a window (932x430: the title's "/35" under the Elements plank, COMMON PETS over its pips, one card a
+		-- row). On every short landscape phone the title reads whole clear of the Elements plank, the group header's name (where
+		-- it shows) reads whole clear of its pips, and the grid's first row holds more than one card. 896x414 held before. The
+		-- rule has no touch test, so a short desktop window too: 995x453, the owner's Studio viewport, had the same three columns
+		local IC = client("Controllers/IndexController")
+		for _, s in ipairs({ { 896, 414, true }, { 926, 428, true }, { 932, 430, true }, { 956, 440, true }, { 995, 453, false } }) do
+			at(s[1], s[2], s[3], "hc c11 index", function(tag)
+				-- the Index sizes its tab names with its own measure (TextService, a flat 0.5 em in the mock): real widths here too
+				local oldMeasure = IC and IC.Metrics and IC.Metrics.MEASURE
+				if IC and type(IC.Metrics) == "table" then
+					IC.Metrics.MEASURE = function(text, size, font) -- (its width in px, as Theme.MeasureLabel's .X)
+						return SmokeCommon.RealWidth(tostring(text), tonumber(size) or 14, font, true) or 0
+					end
+				end
+				local okRun, err = pcall(function()
+					KC.toClient("OpenPanel", "Index", nil)
+					KC.advance(2.5)
+					local gui = pg():FindFirstChild("NimbusIndex")
+					local holder = gui and gui:FindFirstChild("Window_Index", true)
+					if not T.check(holder ~= nil and shown(holder), tag .. ": (setup) the Index window is docked",
+					fmt("gui %s, holder %s (visible %s, in %s), shown %s, open %s", tostring(gui ~= nil and gui.Enabled), tostring(holder ~= nil),
+						tostring(holder ~= nil and holder.Visible), holder and holder.Parent and holder.Parent:GetFullName() or "-", tostring(holder ~= nil and shown(holder)),
+						tostring(IC and IC.IsOpen and IC.IsOpen()))) then
+						return
+					end
+					local title, elements, header, gtitle, pips = nil, nil, nil, nil, nil
+					local cards = {}
+					for _, d in ipairs(holder:GetDescendants()) do
+						if d:IsA("TextLabel") and d.Name == "Title" and tostring(d.Text):lower():find("^pet index") and shown(d) then
+							title = d
+						elseif d:IsA("GuiButton") and d.Name == "Elements" and shown(d) then
+							elements = d
+						elseif d.Name == "GroupHeader" then
+							header = d
+							gtitle, pips = d:FindFirstChild("GroupTitle"), d:FindFirstChild("Progress")
+						elseif d:IsA("GuiObject") and d.Name:find("^IndexPet_") and shown(d) and d.AbsoluteSize.X > 0 then
+							cards[#cards + 1] = rect(d)
+						end
+					end
+					if T.check(title ~= nil and elements ~= nil, tag .. ": (setup) the title and the Elements plank show") then
+						local ok, how = whole(title)
+						local ink = inkBox(title)
+						local er = rect(elements)
+						T.check(ok and not overlap(ink, er), tag .. ": the title '" .. title.Text .. "' reads whole, clear of the Elements plank",
+							fmt("%s | ink %s, Elements %s", how, show(ink), show(er)))
+					end
+					if header and shown(header) and gtitle and pips then
+						local ok, how = whole(gtitle)
+						local ink, pr = inkBox(gtitle), rect(pips)
+						T.check(ok and ink.R <= pr.X + 0.5, tag .. ": the group header's '" .. gtitle.Text .. "' reads whole, clear of its pips",
+							fmt("%s | ink %s, pips %s", how, show(ink), show(pr)))
+					end
+					table.sort(cards, function(a, b)
+						return a.Y < b.Y or (a.Y == b.Y and a.X < b.X)
+					end)
+					local row = 0
+					for _, c in ipairs(cards) do
+						if cards[1] and math.abs(c.Y - cards[1].Y) < 1 then
+							row = row + 1
+						end
+					end
+					T.check(row >= 2, tag .. ": the grid's first row holds more than one card", fmt("%d card(s) in the first row, %d shown", row, #cards))
+				end)
+				if IC and type(IC.Metrics) == "table" then
+					IC.Metrics.MEASURE = oldMeasure
+				end
+				if not okRun then
+					error(err, 0)
+				end
+			end, true)
+		end
+		-- (hc-hud fix round 2, review major: credits_unchanged_on_signkit red) Credits is not one of C11's nine windows and its
+		-- tree is the owner's approved fixture: on a short landscape screen it keeps the 44% dock (Win.CREDITS), with the title
+		-- board up or not
+		local MMC = client("Controllers/MainMenuController")
+		for _, s in ipairs({ { 640, 360 }, { 740, 360 }, { 812, 375 }, { 844, 390 }, { 932, 430 } }) do
+			at(s[1], s[2], true, "hc c11 credits", function(tag)
+				MMC.OpenCredits()
+				KC.advance(0.6)
+				local holder = MMC.Window()
+				if T.check(holder ~= nil and shown(holder), tag .. ": (setup) Credits opens") then
+					local r = rect(holder)
+					T.check(r.R - r.X <= 0.44 * s[1] + 0.5 and math.abs(r.R - (s[1] - 12 * shared("Theme").ScreenFactor(s[2]))) <= 0.5,
+						tag .. ": Credits keeps the 44% dock, right on the margin", fmt("%s: w %.1f, max %.1f", show(r), r.R - r.X, 0.44 * s[1]))
+				end
+			end, true)
 		end
 		KC.flushErrors("hc_c11_short_dock")
 	end)

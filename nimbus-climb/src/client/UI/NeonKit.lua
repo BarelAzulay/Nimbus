@@ -1228,7 +1228,9 @@ end
 --                menu's Settings / What's New only)
 -- prefW / prefH: the preferred window size in design px; minW / minH (optional): the smallest design size the
 -- content accepts (the scale shrinks instead, down to the phone scale).
--- opts (optional): { Width, Height, Touch } override the screen (tests); SheetFull (held-calls C26) the full-height sheet.
+-- opts (optional): { Width, Height, Touch } override the screen (tests); SheetFull (held-calls C26) the full-height sheet;
+-- SideMaxW (held-calls C11, hc-hud fix round 2) the landscape share for this window whatever the screen's height (the main
+-- menu's Credits keeps Metrics.SideMaxW: it is not one of C11's nine windows and its look is an approved fixture).
 function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 	opts = opts or {}
 	local vp = viewport()
@@ -1245,7 +1247,8 @@ function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 	local inset = MX.Inset
 	local rect
 	if W >= H then
-		local maxW, maxH = W * (NeonKit.ShortLandscape(W, H) and MX.SideMaxWShort or MX.SideMaxW), H - inset - 2 * m
+		local share = tonumber(opts.SideMaxW) or (NeonKit.ShortLandscape(W, H) and MX.SideMaxWShort or MX.SideMaxW)
+		local maxW, maxH = W * share, H - inset - 2 * m
 		local scale = f
 		if prefW * scale > maxW then
 			if touch then
@@ -1383,7 +1386,8 @@ end
 -- cursor is free; hiding / removing / destroying the holder releases it (independent of Disconnect). `uiScale` (optional) is the UIScale to drive; without one a UIScale "DockScale" is added
 -- (or reused) on the holder. Returns { Rect, Refresh(), Disconnect() }; Rect is the last SideRect.
 -- The holder's Position is in ITS gui's area: a ScreenGui with IgnoreGuiInset = false starts below the top bar.
--- `opts` (optional) goes to SideRect as it is (held-calls C26: { SheetFull = true } for Settings / What's New).
+-- `opts` (optional) goes to SideRect as it is (held-calls C26: { SheetFull = true } for Settings / What's New; C11 fix
+-- round 2: { SideMaxW = Metrics.SideMaxW } for Credits).
 function NeonKit.Dock(holder, uiScale, prefW, prefH, minW, minH, opts)
 	local dock = { Rect = nil }
 	if not holder then
