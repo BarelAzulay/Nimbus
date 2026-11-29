@@ -14,19 +14,20 @@
 --                         UserOwnsGamePassAsync to confirm (retried), in both switch states.
 --   store_switch_on       on: the same requests prompt / charge as they did before this gate, the preview flag is back
 -- Client world (1920x1080) and phone world:
---   client_store_switch          off: the Shop opens on Eggs with ONE rail tab, no divider, no cards, no PREVIEW /
+--   client_store_switch          off: the Shop opens on Eggs with no rail (held-calls C12: one tab, no rail; the Fast
+--                                hatch toggle in the header), no divider, no cards, no PREVIEW /
 --                                "Coming soon" / "opens soon" text (a Studio dev with StorePreview too), a hidden tab
 --                                asked by name lands on Eggs, no GetProductInfo, no StoreRequest. Off + created gem
 --                                packs: Eggs + Gems in the first two slots, only the gem packs on the Gems page (no
 --                                potion, no token packs, no dead scroll space), Buy -> StoreRequest("Buy", "Gems1").
 --                                On: the five tabs, the divider, the potion and the token packs are back.
---   client_store_switch_mobile   off at 390x844 and 844x390: one tab (two with gem packs) inside the window, finite
+--   client_store_switch_mobile   off at 390x844 and 844x390: no tab and no rail (two tabs with gem packs) inside the window, finite
 --                                positions, the Gems row holds the gem packs only
 --   (combined release, kit-b's restyle: H.offAt) off at 1920x1080, 1024x600 (kit-b's Short rail under the Fast toggle),
---   1280x720, 1366x768, 390x844 and 844x390 with a Studio dev's preview flag: one rail tab, no "ROBUX ITEMS" rule (the
+--   1280x720, 1366x768, 390x844 and 844x390 with a Studio dev's preview flag: no rail (held-calls C12), no "ROBUX ITEMS" rule (the
 --   captioned divider, its label and dotted rules), no Starter square, no "opens soon", no card, no Store text (matched
 --   without case: "ROBUX ITEMS", a "Preview" Buy, the items' names) in the Shop window or anywhere in the PlayerGui, the
---   Fast toggle in the rail clear of the tab; then on at the same size: the five tabs
+--   Fast toggle in the header clear of the title (PC / Compact); then on at the same size: the five tabs
 -- Every scenario restores the switch, the Config ids, the attributes and the doubles. Plain Lua 5.1 syntax only.
 
 local T = SmokeCommon.T
@@ -642,9 +643,9 @@ local function clientScenarios()
 		return pa.X + sa.X <= pb.X + 1 or pb.X + sb.X <= pa.X + 1 or pa.Y + sa.Y <= pb.Y + 1 or pb.Y + sb.Y <= pa.Y + 1
 	end
 	-- (combined release) the Store-off rule at one window size, the shipped ids (every Id 0) and a Studio dev's preview
-	-- flag: one rail tab (Eggs), none of the Store's parts kit-b restyled (the "ROBUX ITEMS" rule, the Starter's red
+	-- flag: no rail (held-calls C12: one tab), none of the Store's parts kit-b restyled (the "ROBUX ITEMS" rule, the Starter's red
 	-- square, the "opens soon" line, a card), no Store text in the window or anywhere in the PlayerGui, the Fast toggle in
-	-- the rail clear of the tab. Then the same size ON: the five tabs, so the off rail is the switch's only change.
+	-- the header clear of the title. Then the same size ON: the five tabs.
 	function H.offAt(w, h, expectLayout)
 		local Shop = H.ctrl("ShopController")
 		local Config = KC.env()
@@ -659,9 +660,10 @@ local function clientScenarios()
 		if expectLayout then
 			T.eq(Shop.Layout(), expectLayout, tag .. "(precondition) the " .. expectLayout .. " layout")
 		end
-		local names, list = H.tabs()
-		T.eq(names, "Eggs", tag .. "one rail tab, Eggs (layout " .. tostring(Shop.Layout()) .. ")")
-		T.check(list[1] ~= nil and H.inside(list[1], H.win()), tag .. "the Eggs tab sits inside the window")
+		-- (held-calls C12, the owner's pick A) one tab: no rail at all (the Eggs page takes the width)
+		local names = H.tabs()
+		T.eq(names, "", tag .. "no rail tab: one tab, no rail (layout " .. tostring(Shop.Layout()) .. ")")
+		T.check(H.find("Rail") ~= nil and not H.shown("Rail") and H.shown("Page_Eggs"), tag .. "the rail is hidden and the Eggs page shows")
 		local div = H.find("RobuxDivider")
 		local divShown = div ~= nil and H.shownIn(div)
 		for _, part in ipairs({ "Label", "RuleL", "RuleR", "Line", "Glyph" }) do
@@ -675,9 +677,11 @@ local function clientScenarios()
 		bad = H.badTexts(H.pg())
 		T.check(#bad == 0, tag .. "no Store text anywhere in the PlayerGui", table.concat(bad, " | "))
 		if Shop.Layout() ~= "Phone" and Shop.Layout() ~= "Portrait" then
-			local fast, rail = H.find("FastHatch"), H.find("Rail")
-			T.check(fast ~= nil and rail ~= nil and list[1] ~= nil and H.shown("FastHatch") and H.inside(fast, rail) and H.apart(fast, list[1]),
-				tag .. "the Fast hatch toggle sits in the rail, clear of the Eggs tab")
+			-- (held-calls C12) the Fast hatch toggle moved into the header, clear of the title
+			local fast, header = H.find("FastHatch"), H.win():FindFirstChild("Header")
+			local title = header and header:FindFirstChild("Title")
+			T.check(fast ~= nil and header ~= nil and title ~= nil and H.shown("FastHatch") and H.inside(fast, header) and H.apart(fast, title),
+				tag .. "the Fast hatch toggle sits in the header, clear of the title")
 		end
 		Config.Store.Enabled = true
 		Shop._S.Tab = nil
@@ -807,8 +811,9 @@ local function clientScenarios()
 			local infoMark, callMark = #saved.Info, #Mock.RemoteLog
 			T.check(H.reopen() == true and H.win().Visible == true, "store switch ui: (off) the Shop still opens (the Eggs are not the Store)")
 			names, list = H.tabs()
-			T.eq(names, "Eggs", "store switch ui: (off) ONE rail tab, Eggs: no Gems / Packs / Passes / Boosts tab")
-			T.check(list[1] ~= nil and slot1 ~= nil and math.abs(list[1].AbsolutePosition.Y - slot1.Y) < 1 and math.abs(list[1].AbsolutePosition.X - slot1.X) < 1, "store switch ui: (off) Eggs keeps the first slot")
+			-- (held-calls C12, the owner's pick A) one tab: no rail and no tab button (no Gems / Packs / Passes / Boosts tab either)
+			T.eq(names, "", "store switch ui: (off) no rail tab at all: no Eggs / Gems / Packs / Passes / Boosts tab")
+			T.check(H.find("Rail") ~= nil and not H.shown("Rail") and slot1 ~= nil, "store switch ui: (off) the rail is hidden (one tab, no rail)")
 			T.check(Shop.Tab() == "Eggs" and H.shown("Page_Eggs"), "store switch ui: (off) the Eggs page shows")
 			T.check(not H.shown("RobuxDivider"), "store switch ui: (off) no 'Robux items' divider")
 			T.check(not H.shown("Soon"), "store switch ui: (off) no 'The Shop opens soon!'")
@@ -816,7 +821,7 @@ local function clientScenarios()
 			T.eq(H.cardCount(), 0, "store switch ui: (off) no Store card is built, preview flag or not")
 			local bad = H.badTexts()
 			T.check(#bad == 0, "store switch ui: (off) no PREVIEW / Coming soon / opens soon / Robux / potion / token-pack text is shown", table.concat(bad, " | "))
-			T.check(H.shown("FastHatch") and H.inside(H.find("FastHatch"), H.find("Rail")), "store switch ui: (off) the Fast hatch toggle still sits in the rail")
+			T.check(H.shown("FastHatch") and H.inside(H.find("FastHatch"), H.win():FindFirstChild("Header")), "store switch ui: (off) the Fast hatch toggle sits in the header (held-calls C12: no rail)")
 			local n = 0
 			for _ in pairs(Shop.Cards()) do
 				n = n + 1
@@ -998,8 +1003,9 @@ local function clientScenarios()
 				T.check(H.reopen() == true and H.win().Visible == true, tag .. "(off) the Shop opens")
 				T.eq(Shop.Layout(), view[3], tag .. "(precondition) the " .. view[3] .. " layout")
 				local names, list = H.tabs()
-				T.eq(names, "Eggs", tag .. "(off) one tab, Eggs")
-				T.check(list[1] ~= nil and H.inside(list[1], H.win()), tag .. "(off) the tab sits inside the window (finite, on screen)")
+				-- (held-calls C12) one tab: no rail, no tab button (portrait: no tab row)
+				T.eq(names, "", tag .. "(off) no tab button: one tab, no rail")
+				T.check(not H.shown("Rail") and H.shown("Page_Eggs"), tag .. "(off) the rail is hidden, the Eggs page shows")
 				T.check(not H.shown("RobuxDivider") and not H.shown("Soon") and H.cardCount() == 0, tag .. "(off) no divider, no 'opens soon', no card")
 				local bad = H.badTexts()
 				T.check(#bad == 0, tag .. "(off) no Store text", table.concat(bad, " | "))

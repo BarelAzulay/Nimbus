@@ -41,7 +41,8 @@
 -- handler: while the stage shows it calls EggStage.Back() (skip, then DONE) and stops there; else it closes the Shop.
 -- While the stage shows B does nothing here (NimbusHatchBack, High + 1, is the stage's). The Eggs page repaints on
 -- EggStage.Pending / Answered and once more WAIT_TIMEOUT after a Pending (the stage's timeout fires no signal).
--- The rail's FastHatch toggle (PC / Compact, Eggs only, under the tabs): ClientSettings.Set("FastHatch", not on).
+-- The rail's FastHatch toggle (PC / Compact, Eggs only, under the tabs; in the header while the Shop has one tab, held-calls
+-- C12): ClientSettings.Set("FastHatch", not on).
 --
 -- Screen: ScreenGui "NimbusShop" (DisplayOrder 19, IgnoreGuiInset, ResetOnSpawn false) > Frame "ShopWindow" (UIScale
 -- "Fit"; NeonKit.BigRect with RECT 820x330 at 390 px -> 1540x910 at 1080 px, PC_MAX_W 0.81) > Panel (the frame),
@@ -77,8 +78,10 @@
 -- Sounds: StorePop on a card tap (Click until AudioIds has it), StoreBuy on a purchase toast (Reward).
 -- Art: the store_* render of spec 9 (TextureIds[ART_KEYS key], an ImageLabel "Image") when it has an id, else the glyph.
 -- The Store switch (release step 1; Config.Store.Enabled through StoreCatalog.Enabled / ShownTabs, read on every refresh):
--- while it is off the rail shows Tab_Eggs only (plus Tab_Gems while a gem pack has an Id > 0), in the first slots of the
--- five-tab rail; the other tab buttons and RobuxDivider are hidden; no Card_<key> is built, StorePreview is ignored (no
+-- while it is off the Shop has the Eggs tab only (plus Tab_Gems while a gem pack has an Id > 0, then in the first slots of
+-- the five-tab rail); (held-calls C12) with Eggs alone there is no rail at all: no tab button, the Eggs page from the rail's
+-- inset across the window and, on PC / Compact, the FastHatch toggle in the header right of the title (Rail hidden,
+-- FastHatch a child of Header); the other tab buttons and RobuxDivider are hidden; no Card_<key> is built, StorePreview is ignored (no
 -- PREVIEW), "The Shop opens soon!" and the Starter dot never show, no price is asked for a Store item, the gem potion
 -- sends nothing, and a tab that is not on the rail (asked by name, or the session's last) opens Eggs. The Gems page shows
 -- the created gem packs only (ShopGems). On = everything above, unchanged.
@@ -132,14 +135,30 @@ local K = {
 	PC_MIN_H = 600,
 	PC_MAX_W = 0.81,
 	COMPACT_W = 1400, -- a PC design width under this is the Compact layout
+	-- (held-calls C12) the one-tab Shop's least design width on PC: ShopEggs' four 250 px machine cards, their three 16 px
+	-- gaps, edge (2 x 3) and shadow (5) = 1059, the page's scroll bar (8 + 2) and the two 12 px gutters; at most this share
+	-- of the screen
+	LONE_MIN_W = 1093,
+	LONE_MAX_W = 0.9,
 	BUY_GAP = 1, -- seconds between two Buy sends
 	TICK = 1, -- seconds between two refreshes while open (the potion's time left)
 	BACK_ACTION = "NimbusShopBack",
 	-- the rail's Fast hatch toggle (Eggs only): PC 224 x 52 ("Fast hatch" 20 px, the switch right), Compact 112 wide (the
 	-- switch over the label, >= 44 px at the 0.8 scale)
-	FAST = { PC = { W = 224, H = 52, Text = 20, SwitchW = 56, SwitchH = 30 }, Compact = { W = 112, H = 64, Text = 18, SwitchW = 48, SwitchH = 24 } },
+	-- (held-calls C12) Head: the toggle in the header while the Shop has one tab, the plan's 224 x 52 (C12_A: navy shows
+	-- round it) at every scale; where 52 is under a 44 px touch target (Compact's 0.8 Fit) a clear FastHit over it is
+	-- FAST_HEAD_TOUCH / the window's scale tall (fix round 2: fix round 1 drew the plank itself 55 tall there)
+	FAST = { PC = { W = 224, H = 52, Text = 20, SwitchW = 56, SwitchH = 30 }, Compact = { W = 112, H = 64, Text = 18, SwitchW = 48, SwitchH = 24 },
+		Head = { W = 224, H = 52, Text = 20, SwitchW = 56, SwitchH = 30 } },
 	FAST_FOOT = 16, -- the toggle's gap over the rail's bottom
 	FAST_GAP = 8, -- the least gap between the last tab and the toggle (a short window takes the rail's Short metrics)
+	FAST_HEAD_GAP = 24, -- (held-calls C12) the toggle in the header (one tab, no rail): px right of the title's box
+	-- (fix round 1) a narrow desktop window (under 934 design px) put the header toggle over the Gems pill: the toggle ends
+	-- FAST_HEAD_CLEAR left of the pill (the pills' own gap); FAST_HEAD_GAP shrinks to FAST_HEAD_MIN_GAP first, then the
+	-- toggle narrows and its label goes where "Fast hatch" no longer fits (the switch alone), then the toggle goes
+	FAST_HEAD_CLEAR = 10,
+	FAST_HEAD_MIN_GAP = 8,
+	FAST_HEAD_TOUCH = 44,
 	HATCH_WAIT = ((EggStage.Metrics and EggStage.Metrics.WAIT_TIMEOUT) or 7) + 0.1, -- an unanswered spin gives up: repaint
 	PULSE_EVERY = 2.5,
 	PULSE_SCALE = 1.04,
@@ -796,6 +815,22 @@ function H.build()
 		safe("fast hatch", H.toggleFast)
 	end)
 	U.Fast = fast
+	-- (held-calls C12, fix round 2) the header toggle's touch target where its 52 design px plank is under 44 screen px
+	-- (Compact's 0.8): a clear button over the plank, as wide and K.FAST_HEAD_TOUCH px tall (H.headFast); hidden elsewhere
+	local hit = Instance.new("TextButton")
+	hit.Name = "FastHit"
+	hit.Text = ""
+	hit.AutoButtonColor = false
+	hit.BackgroundTransparency = 1
+	hit.BorderSizePixel = 0
+	hit.Selectable = false -- (the toggle itself is the gamepad's stop)
+	hit.ZIndex = fast.ZIndex + 4 -- over the switch and its knob
+	hit.Visible = false
+	hit.Parent = fast
+	hit.Activated:Connect(function()
+		safe("fast hatch", H.toggleFast)
+	end)
+	U.FastHit = hit
 
 	-- the body (the content box): the Eggs page, the Gems page and the card pages
 	local body = frame("Body", holder, { ClipsDescendants = true })
@@ -1269,8 +1304,22 @@ function H.layoutGemPill()
 end
 
 -- the rail: PC / Compact / Phone a column at RailX; portrait one row of five tabs; answers the rail's bottom (portrait)
+-- (held-calls C12, the owner's pick A "No rail while one tab") while the Shop has ONE tab (the Store switched off and no
+-- gem pack created: Eggs alone) there is no rail and no tab button: the machines take the window's width (H.layout) and
+-- on PC / Compact the Fast hatch switch sits in the header, right of the title (H.layoutFast); a phone has none in the
+-- Shop (the hatch stage's Fast hatch chip is its switch). Two tabs or more: the rail below, exactly as before
 function H.layoutRail(W, Hh, R)
 	local layout = S.Layout
+	local lone = #S.Tabs == 1
+	U.Rail.Visible = not lone
+	if lone then
+		for _, tab in ipairs(K.TABS) do
+			U.Tabs[tab].Button.Visible = false
+		end
+		U.Divider.Visible = false
+		H.layoutFast((layout == "PC" or layout == "Compact") and { R = R, Header = true } or nil)
+		return R.Header
+	end
 	if layout == "Portrait" then
 		local pad = R.Pad
 		local gap = math.max(0, (W - 2 * pad - #K.TABS * R.TabW) / (#K.TABS - 1))
@@ -1388,15 +1437,33 @@ function H.layoutRail(W, Hh, R)
 	return R.Header
 end
 
--- the Fast hatch toggle at the rail's bottom (PC / Compact; nil = none on this layout); shown on the Eggs tab only
+-- the Fast hatch toggle at the rail's bottom (PC / Compact; nil = none on this layout); shown on the Eggs tab only.
+-- at.Header (held-calls C12: no rail while one tab): in the header's navy band, K.FAST_HEAD_GAP right of the title's box,
+-- at K.FAST.Head (224 x 52, its label left, the switch right; under 44 px a clear FastHit over it) on PC and Compact alike
+-- (the header is 76 tall on both), never over the Gems pill (fix round 1: H.headFast)
 function H.layoutFast(at)
 	U.FastAt = at
 	if not at then
 		U.Fast.Visible = false
 		return
 	end
-	local F = K.FAST[S.Layout] or K.FAST.PC
 	local R = at.R
+	if at.Header then
+		if U.Fast.Parent ~= U.Header then
+			U.Fast.Parent = U.Header
+		end
+		if not H.headFast(R) then
+			U.FastAt = nil -- (no room for even the switch: none in the Shop, as on a phone; the hatch stage keeps its chip)
+		end
+		H.paintFast()
+		return
+	end
+	U.FastLabel.Visible = true -- (the header may have hidden it)
+	U.FastHit.Visible = false -- (the header's touch target; the rail's toggle is 44 px or more itself)
+	if U.Fast.Parent ~= U.Rail then
+		U.Fast.Parent = U.Rail
+	end
+	local F = K.FAST[S.Layout] or K.FAST.PC
 	place(U.Fast, R.RailX, at.BodyH - F.H - K.FAST_FOOT, F.W, F.H)
 	U.FastLabel.TextSize = F.Text
 	if S.Layout == "Compact" then
@@ -1409,6 +1476,48 @@ function H.layoutFast(at)
 		U.FastLabel.TextXAlignment = Enum.TextXAlignment.Left
 	end
 	H.paintFast()
+end
+
+-- (fix round 1) the header's toggle: K.FAST.Head's size, K.FAST_HEAD_GAP right of the title's box and K.FAST_HEAD_CLEAR left
+-- of the Gems pill (H.layoutHeader placed it). Where that does not fit (a desktop window under 934 design px) the gap
+-- shrinks to K.FAST_HEAD_MIN_GAP, then the toggle narrows with its label, then the label goes and the switch stays alone;
+-- -> false where not even the switch fits.
+-- (fix round 2) the plank is always the plan's 52 design px, so navy shows round its wood edge at every scale (C12_A); its
+-- touch target is at least K.FAST_HEAD_TOUCH screen px tall: under Compact's 0.8 that is U.FastHit (55 design px, centred
+-- over the plank). Fix round 1 drew the plank 55 tall there, and its edge filled the band from the frame to the lip
+function H.headFast(R)
+	local F = K.FAST.Head
+	local scale = (type(S.Scale) == "number" and S.Scale > 0) and S.Scale or 1
+	local h = F.H
+	local hitH = math.max(F.H, math.ceil(K.FAST_HEAD_TOUCH / scale - 1e-6))
+	local left = R.Icon + 26 + R.TitleW -- the title's box's right edge
+	local limit = U.GemsPill.Position.X.Offset - K.FAST_HEAD_CLEAR
+	local alone = F.SwitchW + 24 -- the switch with its 12 px either side
+	local gap, w = K.FAST_HEAD_GAP, F.W
+	if left + gap + w > limit then
+		gap = math.max(K.FAST_HEAD_MIN_GAP, limit - left - w)
+		w = math.min(w, limit - left - gap)
+	end
+	if w < alone then
+		return false
+	end
+	local labelW = w - F.SwitchW - 28
+	local ok, v = pcall(Theme.MeasureLabel, U.FastLabel, U.FastLabel.Text, F.Text, 10000)
+	local label = labelW >= ((ok and typeof(v) == "Vector2") and math.ceil(v.X) or 0)
+	if not label then
+		w = alone
+	end
+	-- centred on the band's face (the frame's edge above it, its 4 px lip below)
+	place(U.Fast, left + gap, math.floor((K.FRAME + R.Header - 4 - h) / 2 + 0.5), w, h)
+	U.FastLabel.TextSize = F.Text
+	U.FastLabel.Visible = label
+	place(U.FastLabel, 14, 0, math.max(0, labelW), h)
+	place(U.FastSwitch, w - F.SwitchW - 12, (h - F.SwitchH) / 2, F.SwitchW, F.SwitchH)
+	U.FastLabel.TextXAlignment = Enum.TextXAlignment.Left
+	U.FastHit.Visible = hitH > h
+	U.FastHit.Position = UDim2.fromOffset(0, -(hitH - h) / 2)
+	U.FastHit.Size = UDim2.new(1, 0, 0, hitH)
+	return true
 end
 
 function H.paintFast()
@@ -1466,6 +1575,19 @@ function H.layout()
 		return
 	end
 	local r = NeonKit.BigRect(K)
+	-- (held-calls C12) one tab on a narrow PC screen (4:3: an iPad's or a PC's 1024 x 768): the window grows, up to
+	-- K.LONE_MAX_W of the screen, until the Eggs page holds its four machine cards whole (K.LONE_MIN_W); 1280 x 720 and
+	-- wider screens keep their window, and two tabs or more always do
+	if #S.Tabs == 1 and r.mode ~= "Phone" and r.w / r.scale < K.LONE_MIN_W then
+		local cam = workspace.CurrentCamera
+		local vpX = cam and cam.ViewportSize.X or 0
+		if vpX > 1 then
+			local wide = NeonKit.BigRect(setmetatable({ PC_MAX_W = math.min(K.LONE_MAX_W, K.LONE_MIN_W * r.scale / vpX) }, { __index = K }))
+			if wide.mode == r.mode and wide.w > r.w then
+				r = wide
+			end
+		end
+	end
 	S.Rect = r
 	S.Mode, S.Scale = r.mode, r.scale
 	local W = math.floor(r.w / r.scale + 0.5)
@@ -1491,6 +1613,12 @@ function H.layout()
 		bx, bw, by = R.Pad, W - 2 * R.Pad, top + 8
 	else
 		bx, bw, by = R.ContentX, W - R.ContentX - R.ContentR, top
+		if #S.Tabs == 1 then
+			-- (held-calls C12) no rail: the content from the rail's inset to as far in on the other side (a landscape phone
+			-- keeps its narrow right gutter: the Eggs row's fade and More arrow end there)
+			bx = R.RailX + 4
+			bw = W - bx - (S.Layout == "Phone" and R.ContentR or bx)
+		end
 	end
 	-- the body runs to the window's bottom (spec 16.3: 280 under the 50 px header at 844x390, 834 under 76 at 1920x1080)
 	local bh = Hh - by - (S.Layout == "Portrait" and R.Pad or 0)

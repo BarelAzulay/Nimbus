@@ -114,8 +114,10 @@ fine details (claws, beaks, nostrils, inner ears, feather/fur tufts). Cute and a
   (`WorldStyle.TagRange`; 2026-11-13 owner: 55, was 45; first 120), the own follower's pet card within **25** (2026-11-13 owner: 25, was 15; first 90). Far-read exceptions, kept on
   purpose: the arena forum's Return gate 110 (`spec.TagRange`: the forum's lone way home stands ~100 studs from the
   colosseum's main gate), the Storm Altar `TitleTag` 150, the downed marker 250, the tutorial guide sign 4000, battle
-  cards 140, `RaidGateTag` 120, the home portal tag and the home tags 120, the home nameplates (80), the arena boards
-  (`TAG_RANGE` 110); garden / training pet cards 90 and other players' pet cards 60 stay. Big signs on surfaces (SurfaceGui)
+  cards 140, `RaidGateTag` 120, the home portal tag and the home tags 120, the arena boards
+  (`TAG_RANGE` 110); garden / training pet cards 90 and other players' pet cards 60 stay. The home name cards over the
+  mailboxes show within **32 studs** (held-calls I12, `LobbyBuilder` `NP.Range`: only the home you stand at), drawn x0.8
+  on a phone (`LobbyFxController`). Big signs on surfaces (SurfaceGui)
   use PixelsPerStud ~40-60 and letters at least ~1 stud tall for titles and ~0.6 stud for info lines, so they read
   from ~30 studs. Never a fixed small TextSize inside a studs-sized billboard. Every new sign follows this.
 * **Terrain** (`workspace.Terrain`, smooth terrain) may be used for organic shapes (cloud islands, ground). Use
