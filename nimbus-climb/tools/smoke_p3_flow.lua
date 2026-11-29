@@ -2101,6 +2101,9 @@ S.p3flow_raid = scenario("p3flow_raid", function()
 	local fighters = type(res.Fighters) == "table" and #res.Fighters or -1
 	local okAll, allText = toasted(hal, bossName .. " (" .. tostring(raidTier) .. ") was defeated by " .. fighters .. " raiders", mO)
 	T.check(fighters == #fightersLeft and (not won or okAll), "flow raid: everyone hears how the raid went (" .. fighters .. " raiders: those still in at the end, not Gus and Eli who left)", allText)
+	-- held calls I3 (hc-fight stage S): the same toast names the top raider still in, with that raider's share
+	T.check(not won or fighters < 2 or (type(allText) == "string" and allText:find("! Top damage: ", 1, true) ~= nil and allText:sub(-1) == "%"),
+		"flow raid: ...and who did the most damage, with a percent ('... raiders! Top damage: <name>, N%')", allText)
 	-- nothing is paid twice (EventService's fallback payer stays out of it)
 	local after = {}
 	for _, p in ipairs(fightersLeft) do
