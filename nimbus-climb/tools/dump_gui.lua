@@ -4251,6 +4251,233 @@ end)
 -- (tutorial panel + pointer scenes for chapters 2-4)
 -- [owner: tutorial] end
 
+-- [owner: hc-fight] begin
+-- held-calls lane hc-fight, stage C (.superpowers/held-calls/PLAN.md section 4, "Render fixtures are this lane's own
+-- block"): the views that draw C21, I11 and I3 cannot show the new rows as the scenes above send them (a won round's
+-- LevelUps = 0, no Run.Ups, no dungeon End Ups, no Share message, toasts:burst fires its toasts on the client). This
+-- block wraps the scenes (nothing above is edited) and adds the payloads the server sends after stage S:
+--   battle:ring:next<n>          the won round's End with LevelUps = 3 ("3 level ups!")
+--   battle:ring:next<n>:tokens   the Tokens round of the approved risk: +$279, +79 XP, +5 tokens, 3 level ups
+--   battle:ring:result<n>[:long] the run's last End with Run.Ups: Stormfang Lv 20 (ready to evolve), Obsidian Phoenix
+--                                and Magma Cub Lv 4; ":long": the catalog's three longest names, all ready, Lv 20
+--   battle:raid[:<phase>][:gold] a live Share at 0.18 after the scene (":gold": 0.30); a won raid gets its last Share
+--                                (Final) before the End, as BattleService sends it
+--   battle:<mode>:<phase>:five   (and dungeon:run:five) a five-enemy dungeon wave ("+3 more" at 360x640)
+--   battle:spectate:raid         a raid watched from the stands (three raiders, no InBattle)
+--   dungeon:end                  the End's Ups (Stormfang Lv 20 ready, Magma Cub Lv 9)
+--   loss[:<view>]                the pet that reaches Lv 20 carries Ready (the loss screen's "ready to evolve!")
+--   toasts:burst:<a>[:<b>]:c21   toasts:burst without the synthetic level-up and round-won toasts (the server sends
+--                                none for a ring round after C21): the round's End with LevelUps = 3, the card alone
+--   pets:autofill                the Pets window right after Auto-fill best (the "Team filled" chip; no saved toast)
+--   toasts:raidwin               the won raid's card with the raid's win toast (the top raider and that raider's share)
+local HCF = { five = false }
+do
+	local function catalogName(id)
+		local PC = req("shared/PetCatalog", true)
+		local def = PC and type(PC.Get) == "function" and PC.Get(id) or nil
+		return (type(def) == "table" and def.Name) or id
+	end
+	-- the run's level-ups (Rewards.Run.Ups / the dungeon End's Ups): { Name, Level, Ready }
+	function HCF.ups(long)
+		if long then
+			local out = {}
+			for _, id in ipairs({ "starlight_unicorn", "frostling_penguin", "obsidian_phoenix" }) do
+				out[#out + 1] = { Name = catalogName(id), Level = 20, Ready = true }
+			end
+			return out
+		end
+		return { { Name = catalogName("stormfang"), Level = 20, Ready = true }, { Name = catalogName("obsidian_phoenix"), Level = 4 },
+			{ Name = catalogName("magma_cub"), Level = 4 } }
+	end
+	-- runs fn(...) with every Mock.ToClient passed through filter(remoteName, args, send, remote) first (args = { n, ... },
+	-- changed in place; send(remote, ...) sends an extra message before it)
+	function HCF.filtered(filter, fn, ...)
+		local orig = Mock.ToClient
+		Mock.ToClient = function(remote, ...)
+			local args = { n = select("#", ...), ... }
+			filter(remote and remote.Name, args, orig, remote)
+			return orig(remote, unpack(args, 1, args.n))
+		end
+		local ok, err = pcall(fn, ...)
+		Mock.ToClient = orig
+		if not ok then
+			error(err, 0)
+		end
+	end
+	-- a raid watched from the stands: three raiders (77, 78, 79), the local player in none of them
+	function HCF.spectateRaid()
+		local Sim = req("shared/BattleSim", true)
+		if not Sim then
+			fail("BattleSim missing")
+		end
+		local me, id, bossId = LocalPlayer.UserId, "dump_battle", "storm_titan"
+		local sim, why = Sim.new({ Seed = 11, Id = id, Mode = "Raid", Boss = bossId, Teams = {
+			{ Owner = 77, Side = 1, Pets = BCDUMP.team(3, 2, 26), Auto = true },
+			{ Owner = 78, Side = 1, Pets = BCDUMP.team(3, 4, 28), Auto = true },
+			{ Owner = 79, Side = 1, Pets = BCDUMP.team(3, 0, 30), Auto = true },
+		} })
+		if not sim then
+			fail("BattleSim.new failed: " .. tostring(why))
+		end
+		LocalPlayer:SetAttribute("InBattle", nil)
+		local d = BCDUMP.startPayload(sim, id, me, 0, { Raid = { Tier = "Starter", BossId = bossId } })
+		d.Names["79"] = "Mia"
+		toClient("BattleState", "Start", d, id)
+		BCDUMP.run(sim, id, 9)
+	end
+
+	local innerBattle = SCENARIOS.battle
+	SCENARIOS.battle = function(mode, phase, extra)
+		local m = (mode and mode ~= "") and mode:lower() or "fighter"
+		local p = (phase and phase ~= "") and phase:lower() or "fight"
+		if m == "spectate" and p == "raid" then
+			HCF.spectateRaid()
+			return
+		end
+		local x = tostring(extra or ""):lower()
+		local five = x == "five" or HCF.five
+		local Sim = req("shared/BattleSim", true)
+		local spawn = Sim and Sim.SpawnEnemies
+		if five and spawn then
+			-- a fifth wild pet in the wave (the scene's own four, one more of the first kind)
+			Sim.SpawnEnemies = function(self, wave, opts)
+				if type(wave) == "table" and #wave == 4 and wave[1] then
+					local extraPet = {}
+					for k, v in pairs(wave[1]) do
+						extraPet[k] = v
+					end
+					extraPet.Key = tostring(extraPet.Key) .. "_hcf5"
+					extraPet.Level = (tonumber(extraPet.Level) or 24) + 1
+					extraPet.Boss = nil
+					table.insert(wave, 4, extraPet)
+				end
+				return spawn(self, wave, opts)
+			end
+		end
+		local ok, err = pcall(HCF.filtered, function(name, args, send, remote)
+			if name ~= "BattleState" or args[1] ~= "End" or type(args[2]) ~= "table" then
+				return
+			end
+			local e, rw = args[2], args[2].Rewards
+			if type(rw) ~= "table" then
+				return
+			end
+			if e.Mode == "Ring" then
+				if rw.Won and rw.Next then
+					rw.LevelUps = 3
+					if x == "tokens" then
+						rw.Cash, rw.Xp, rw.Tokens = 279, 79, 5
+					end
+				elseif rw.Final and type(rw.Run) == "table" then
+					rw.Run.Ups = HCF.ups(x == "long")
+				end
+			elseif e.Mode == "Raid" and tonumber(rw.Share) then
+				send(remote, "Share", { Share = rw.Share, Final = true }, args[3])
+			end
+		end, innerBattle, mode, phase)
+		if five and spawn then
+			Sim.SpawnEnemies = spawn
+		end
+		if not ok then
+			error(err, 0)
+		end
+		if m == "raid" and (p == "fight" or p == "full" or p == "ready" or p == "solo") then
+			toClient("BattleState", "Share", { Share = (x == "gold") and 0.30 or 0.18 }, "dump_battle")
+			advance(0.4)
+		end
+	end
+
+	local innerDungeon = SCENARIOS.dungeon
+	SCENARIOS.dungeon = function(view, extra)
+		HCF.five = tostring(extra or ""):lower() == "five"
+		local ok, err = pcall(HCF.filtered, function(name, args)
+			if name == "DungeonState" and args[1] == "End" and type(args[2]) == "table" and args[2].Cleared then
+				args[2].Ups = { { Name = catalogName("stormfang"), Level = 20, Ready = true }, { Name = catalogName("magma_cub"), Level = 9 } }
+			end
+		end, innerDungeon, view)
+		HCF.five = false
+		if not ok then
+			error(err, 0)
+		end
+	end
+
+	local innerLoss = SCENARIOS.loss
+	SCENARIOS.loss = function(view, ...)
+		local LS = req("client/Controllers/LossScreen", true)
+		local show = LS and LS.Show
+		if show then
+			LS.Show = function(payload, ...)
+				for _, entry in ipairs(type(payload) == "table" and type(payload.Pets) == "table" and payload.Pets or {}) do
+					if type(entry) == "table" and (tonumber(entry.After) or 0) >= 20 and (tonumber(entry.Before) or 0) < 20 then
+						entry.Ready = true
+					end
+				end
+				return show(payload, ...)
+			end
+		end
+		local ok, err = pcall(innerLoss, view, ...)
+		if show then
+			LS.Show = show
+		end
+		if not ok then
+			error(err, 0)
+		end
+	end
+
+	local innerToasts = SCENARIOS.toasts
+	SCENARIOS.toasts = function(over, a, b, c)
+		if over == "raidwin" then
+			-- the raid's win toast as EventService sends it after stage S (the top raider still in, that raider's paid share),
+			-- over the won raid's result card
+			SCENARIOS.battle("raid", "won")
+			toClient("Notify", "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%", "good", 6)
+			advance(0.9)
+			return
+		end
+		if over == "burst" and (a == "c21" or b == "c21" or c == "c21") then
+			a = (a ~= "c21") and a or nil
+			local Cfg = req("shared/Config", true)
+			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Cash) or "Cash", 48200)
+			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Gems) or "Gems", 320)
+			SCENARIOS.battle("ring", "fight3")
+			Mock.ClampWrappedLines = true
+			LocalPlayer:SetAttribute("InBattle", "dump_battle")
+			toClient("BattleState", "End", { BattleId = "dump_battle", Mode = "Ring", Outcome = "Win", Won = true, Spectator = false, Reason = "Wipe",
+				Rewards = { Won = true, Next = 4, Round = 3, Cash = 279, Xp = 79, Tokens = 0, Record = true, LevelUps = 3 } }, "dump_battle")
+			advance(0.1)
+			local mid = type(a) == "string" and tonumber(a:match("^i([%d%.]+)$")) or nil
+			if mid then
+				advance(math.max(0, mid - 0.1))
+				return
+			end
+			local BCat = req("shared/BattleCatalog", true)
+			advance(math.max(0.1, ((BCat and type(BCat.Ring) == "table" and tonumber(BCat.Ring.Intermission)) or 3) - 0.1))
+			SCENARIOS.battle("ring", "fight4")
+			advance(math.max(0, (tonumber(a) or 0) - 1.5))
+			return
+		end
+		return innerToasts(over, a, b, c)
+	end
+
+	local innerPets = SCENARIOS.pets
+	SCENARIOS.pets = function(view, ...)
+		if view ~= "autofill" then
+			return innerPets(view, ...)
+		end
+		innerPets(nil)
+		local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
+		local gui = pg and pg:FindFirstChild("NimbusPets")
+		local button = gui and gui:FindFirstChild("AutoFill", true)
+		if button then
+			Mock.Click(button)
+		else
+			note("pets:autofill: no AutoFill button in NimbusPets")
+		end
+		advance(0.6)
+	end
+end
+-- [owner: hc-fight] end
+
 -- [gui-redo] begin
 -- picker[:train|:upgrade|:mix]  gui-redo Task 6: the shared pet picker sheet (client/UI/PetPicker) over the lobby with a
 --                       24-pet collection (the mock's pets and more, a hybrid, a Golden and a Rainbow copy, copies 5 / 4 /
