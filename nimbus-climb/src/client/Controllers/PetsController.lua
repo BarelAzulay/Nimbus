@@ -33,10 +33,13 @@
 --       Meta, XpBar, Row_Income | Power | Health | Speed with Label + Value, Work, Perks, ActPut | ActFighter + ActRemove, ActFeed,
 --       ActTrain, ActGarden, ActEvolve).
 --   Phone: the slots in a column on the left (a row on top when the screen is portrait), the same controls on the top row, 104 x
---       130 cards, and the Detail frame is the Sheet (renamed): over the grid, never over the slots, its actions at the bottom edge.
+--       160 cards with the pet's name under the picture (held-calls I10: two 14 px lines, never cut, H.cardName; a portrait
+--       phone, C61: at least three columns from slot 1's left edge to the scroll bar on the kit's 6 px divider, <= 104 px), and the
+--       Detail frame is the Sheet (renamed): over the grid, never over the slots, its actions at the bottom edge.
 -- Picking: a tap on a slot = pick mode (banner + glow); a tap on a pet drops it in at once (BattleRequest "TeamSet", the slot shows
 -- it with a pop and a heavy sound); a pet in another slot swaps; the slot's own pet ends pick mode on its details (Remove);
--- tap the slot again or X to cancel. Every write is a draft until a sync shows it: a "bad" Notify, or no sync in K.ANSWER s,
+-- tap the slot again or Back (held-calls C37: the stone chip at the banner's left; the X only closes) to cancel. Every
+-- write is a draft until a sync shows it: a "bad" Notify, or no sync in K.ANSWER s,
 -- drops it AT ONCE with a toast and arms the same slot again (a pick that came from pick mode). A gardening pet asks first
 -- (PetBits.askRecall, HomeAction "GardenRecall" stores the team in ONE request); a training pet is refused on the spot.
 -- A hole ("") in a TeamSet keeps the others at their index: the server's kept rule lets a busy pet stay only in its slot.
@@ -100,6 +103,7 @@ local K = {
 	BUILD_BUDGET = 0.004, -- card viewports: the first of a frame always, more while the frame spent < this many seconds
 	BUILD_MAX = 3,
 	BACK_ACTION = "NimbusPetsBack", -- owns gamepad B while the window is open (it would also dash)
+	BACK_GUARD = 0.35, -- (held-calls C37, review round 1) seconds the A / B / C chips ignore taps after Back ends pick mode
 	SORTS = { "Strongest", "Rarest", "Level" },
 	TOUCH = 44, -- screen px: the smallest tap target
 	PHONE_CHIPS = { 96, 116, 88 }, -- Sort, Auto-fill, Clear on a landscape phone's top row; they share what the close button leaves
@@ -108,7 +112,11 @@ local K = {
 	STACK_W = 446, -- design px of a stacked top row: Auto-fill + Clear + the three team buttons
 	STACK_CLEAR_W = 100, -- ... Clear's (or Undo's) part of it
 	WIDE_W = 1150, -- design px: from this window width the buttons and the detail take their full size
-	PHONE_CARD = { 104, 130, 6 },
+	-- (held-calls I10, the owner's pick A) a phone card is 30 px taller for its name row under the picture (was 104 x 130)
+	PHONE_CARD = { 104, 160, 6 },
+	NAME_TEXT = 14, -- (I10) px of a phone card's name: the screen floor, two lines in the 30 px row
+	NAME_ROW = 30,
+	PHONE_COL_MIN = 100, -- (C61 review round 1) a portrait grid adds a fourth (fifth ...) column while its cards stay this wide
 	CARD_LIP = 6, -- (kit-b U8) px of a card's rarity lip
 	PHONE_TITLE = { 140, 134, 42 }, -- a phone's title sign: portrait width, landscape width, height (LOOK-ui: room for the paw)
 	PHONE_SLOT = 30, -- (LOOK-ui) the paw's gold square on a phone's title sign (18 px paw)
@@ -1074,6 +1082,11 @@ function H.build()
 	for i = 1, K.PRESETS do
 		local letter = string.sub("ABC", i, i)
 		U.Presets[i] = H.chipButton("Preset" .. letter, letter, "Gray", function()
+			-- (held-calls C37, review round 1) on a landscape phone Back sits over A and B: a quick second tap that lands on
+			-- a chip pick mode just uncovered is the same tap again, not a team change (no TeamSelect, no confirm)
+			if S.BackAt and os.clock() - S.BackAt < K.BACK_GUARD then
+				return
+			end
 			H.selectTeam(i)
 		end)
 	end
@@ -1112,8 +1125,12 @@ function H.build()
 		ZIndex = 9,
 	})
 	stroke(U.Banner, SIGN.Wood, 3, 0).LineJoinMode = Enum.LineJoinMode.Miter
-	U.PickCancel = H.chipButton("PickCancel", G.Close, "Red", function()
+	-- (held-calls C37, the owner's pick C: a small red X sat 4 px from the window's red X on a phone, and a wrong tap closed
+	-- the window) the cancel is a stone "Back" chip with the left arrow at the banner's LEFT end (H.layout leads it): the
+	-- window's close X stands alone in its corner. A tap leaves pick mode only
+	U.PickCancel = H.chipButton("PickCancel", "Back", "Gray", function()
 		S.Pick = nil
+		S.BackAt = os.clock() -- (review round 1) the team chips it uncovers ignore the next K.BACK_GUARD s (H.build)
 		H.refresh()
 	end)
 	U.PickCancel.Visible = false
@@ -1225,16 +1242,23 @@ end
 function H.layoutCard(item)
 	local phone = S.Mode == "Phone"
 	local w, h = (phone and K.PHONE_CARD or K.PC_CARD)[1], (phone and K.PHONE_CARD or K.PC_CARD)[2]
+	if phone then
+		w = S.CardW or w -- (held-calls C61) a portrait phone's cards take their width from the grid (H.layoutPhone)
+	end
 	local fs = phone and 15 or 18
 	for _, label in ipairs({ item.Level, item.Power, item.Name, item.Count, item.Busy, item.Number, item.Stars }) do
 		label.TextSize = fs
 	end
 	-- (kit-b U8) the pet stands in its light well inside the edge; the element chip on its top-left, the team number top-right
 	if phone then
+		-- (held-calls I10, the owner's pick A) the name under the picture: a 30 px row of up to two 14 px lines, wrapped at a
+		-- space and never cut (H.cardName picks a form that fits); the level and the power move down under it
 		place(item.Picture, 4, 4, w - 8, 78)
-		place(item.Level, 6, 84, 44, 22)
-		place(item.Power, 4, 104, w - 10, 20)
-		item.Name.Visible = false
+		place(item.Name, 4, 84, w - 8, K.NAME_ROW)
+		item.Name.TextSize = K.NAME_TEXT
+		item.Name.Visible = true
+		place(item.Level, 6, 84 + K.NAME_ROW, 44, 22)
+		place(item.Power, 4, 104 + K.NAME_ROW, w - 10, 20)
 	else
 		place(item.Picture, 4, 4, w - 8, 92)
 		place(item.Level, 8, 72, 52, 24)
@@ -1248,7 +1272,15 @@ function H.layoutCard(item)
 	end
 	place(item.Number, w - 7 - K.CHIP, 7, K.CHIP, K.CHIP)
 	place(item.Tier, w - 7 - K.CHIP, 11 + K.CHIP, K.CHIP, K.CHIP)
-	place(item.Stars, w / 2 - 18, 4, 36, 22)
+	-- (held-calls C61: the pick's own risk; review round 1) on a phone card the two drawn stars (38 px: two 18 px icons a
+	-- 2 px cell apart) are centred between the element chip (its 22 px whole-px square, PixelIcon.BoxPx) and the team
+	-- number (26 px), not on the card: centred on the card they ran 3 px into the number at 360x640's 98 px card and under
+	-- its 2 px wood edge on a 104 px one. Now 1 px into each chip's box at 98 px, 2 px clear of both boxes at 104 px
+	local starsX = w / 2 - 18
+	if phone then
+		starsX = math.floor((7 + PixelIcon.BoxPx(18, 2, 1) + w - 7 - K.CHIP) / 2 - 18)
+	end
+	place(item.Stars, starsX, 4, 36, 22)
 	place(item.Count, w - 44, phone and 60 or 72, 40, 22)
 	-- (Pitch 2 fix round B, the F0 A mock: the opaque cover hid the portrait) a slim activity strip across the picture just
 	-- under the chips row, its mark before the word: the pet stays visible round it, the level and the count below it.
@@ -1263,6 +1295,74 @@ function H.layoutCard(item)
 	end
 	H.padTop(item.Busy, 0)
 	item.Busy.TextWrapped = false
+	if item.Key then
+		item.Name.Text = H.cardName(item) -- (I10) the form that fits this card's width
+	end
+end
+
+-- (held-calls I10, design review finding 13) the lines `text` takes when wrapped at its spaces into `width` px at `size`
+-- in the card name's face (Theme.Measure: Body widens the Builder Sans widths to Nunito's, never short); math.huge when one
+-- word alone is wider than a line (Roblox would break it mid-word)
+function H.nameLines(text, size, width)
+	local function wide(s)
+		local ok, v = pcall(Theme.Measure, s, "Body", size)
+		return (ok and typeof(v) == "Vector2" and v.X > 0) and v.X or #s * size * 0.6
+	end
+	local lines, cur = 0, nil
+	for word in tostring(text):gmatch("%S+") do
+		if wide(word) > width then
+			return math.huge
+		end
+		if cur and wide(cur .. " " .. word) <= width then
+			cur = cur .. " " .. word
+		else
+			lines = lines + (cur and 1 or 0)
+			cur = word
+		end
+	end
+	return lines + (cur and 1 or 0)
+end
+
+-- (held-calls I10 + design review finding 13) a grid card's name. PC: the pet's display name (as before). A phone card: the
+-- whole name on its two lines, never cut: a Golden / Rainbow copy of a catalog pet shows its pet's name ("Starlight
+-- Unicorn": "Golden Starlight Unicorn" needs three lines; the card's G / R tier chip and its finish say the tier), a
+-- hybrid its own name (its tier word kept: the chip says H only); a name that still needs a third line falls back to its
+-- first words' initials ("S. Unicorn"), the last word whole
+function H.cardName(item)
+	local key = item.Key
+	local def = Bits.defOfKey(key)
+	local name = Bits.displayName(key, def)
+	if S.Mode ~= "Phone" or not def then
+		return name
+	end
+	local tier = Bits.tierOf(key, def)
+	if (tier == "Golden" or tier == "Rainbow") and not Bits.isHybrid(key, def) then
+		local base = type(def.CatalogDef) == "table" and def.CatalogDef.Name or nil
+		name = type(base) == "string" and base or (tostring(name):gsub("^" .. tier .. "%s+", ""))
+	end
+	local width, size = item.Name.Size.X.Offset, item.Name.TextSize
+	local rows = math.max(1, math.floor(item.Name.Size.Y.Offset / math.max(1, size)))
+	if width <= 0 or H.nameLines(name, size, width) <= rows then
+		return name
+	end
+	local words = {}
+	for word in tostring(name):gmatch("%S+") do
+		words[#words + 1] = word
+	end
+	for keep = #words - 1, 1, -1 do
+		local out = {}
+		for i = 1, #words - keep do
+			out[i] = words[i]:sub(1, 1) .. "."
+		end
+		for i = #words - keep + 1, #words do
+			out[#out + 1] = words[i]
+		end
+		local short = table.concat(out, " ")
+		if H.nameLines(short, size, width) <= rows then
+			return short
+		end
+	end
+	return name
 end
 
 -- (playtest 2026-11-28 C53) a grid card's garden word: "Gardening", or "Garden" on a PC card whose word went up to the
@@ -1814,15 +1914,25 @@ function H.layoutPC(W, H0)
 	place(U.Well, x0, bodyY, wellW, bodyH)
 	U.Well.Visible = true
 	local tap = H.touchSize()
-	local cancelW = math.max(46, tap)
+	local cancelW = math.max(104, tap) -- (held-calls C37) the Back chip: its arrow and word
 	place(U.Sort, x0 + 14, bodyY + 10, 150, tap)
 	U.Sort.TextSize = 20
 	place(U.PetCount, x0 + wellW - 14 - 220, bodyY + 10, 220, tap)
 	S.CountRoom = true
-	place(U.Banner, x0 + 172, bodyY + 10, wellW - 172 - cancelW - 20, tap)
+	-- (held-calls C37) Back right after the sort chip, the banner 8 px after it to the well's edge. (review round 1: on PC
+	-- windows about 948 to 996 px wide the banner was too short for "Pick a helper for slot 2" even at the 14 px floor)
+	-- Where the banner could not hold the longest pick line beside Back at that floor, Back takes the sort chip's place
+	-- while picking (the sort steps aside, as a phone's whole row does) and the banner the rest
+	local backX = x0 + 172
+	S.BackOnSort = wellW - 172 - cancelW - 22 < H.bannerNeed()
+	if S.BackOnSort then
+		backX = x0 + 14
+	end
+	U.Sort.Visible = not (S.BackOnSort and S.Pick ~= nil)
+	place(U.PickCancel, backX, bodyY + 10, cancelW, tap)
+	U.PickCancel.TextSize = 20
+	place(U.Banner, backX + cancelW + 8, bodyY + 10, x0 + wellW - 14 - (backX + cancelW + 8), tap)
 	U.Banner.TextSize = 20
-	place(U.PickCancel, x0 + wellW - 14 - cancelW, bodyY + 10, cancelW, tap)
-	U.PickCancel.TextSize = 24
 	place(U.Grid, 8, 16 + tap, wellW - 16, bodyH - 24 - tap)
 	place(U.D.Frame, W - x0 - detailW, bodyY, detailW, bodyH)
 	U.D.Frame.Name = "Detail"
@@ -1841,6 +1951,8 @@ function H.layoutPhone(W, H0)
 	local chipH = 44
 	local gridX, gridY, gridW, gridH
 	local sheetX, sheetY, sheetW, sheetH
+	local cardW, cardPadL, cardPadR = nil, nil, nil -- (held-calls C61) the portrait grid's cells (nil: K.PHONE_CARD)
+	S.BackOnSort = false -- (held-calls C37) a phone's pick row takes the whole row (H.refreshTop)
 	if S.Portrait then
 		-- the slots in a row under the controls, the grid below them
 		-- (LOOK-ui, kitb-look1: the stone showed as an empty block between C and the X) A / B / C share the row from the
@@ -1864,11 +1976,25 @@ function H.layoutPhone(W, H0)
 			place(item.Button, x0 + (i - 1) * (slotW + 6), slotY, slotW, 92)
 			H.layoutSlot(item, slotW, 92)
 		end
-		place(U.Banner, x0, rowY, W - 2 * x0 - 52, chipH)
-		place(U.PickCancel, W - x0 - 46, rowY, 46, chipH)
+		-- (held-calls C37) Back at the row's left, the banner from 92 px to the row's end
+		place(U.PickCancel, x0, rowY, 86, chipH)
+		place(U.Banner, x0 + 92, rowY, W - 2 * x0 - 92, chipH)
 		gridX, gridY = 6, slotY + 92 + 6
 		gridW, gridH = W - 12, H0 - gridY - 6
 		sheetX, sheetY, sheetW, sheetH = 6, gridY, W - 12, gridH
+		-- (held-calls C61, the owner's pick A: two 104 px cards left an empty third column at 360x640) the cards fill the row
+		-- from slot 1's left edge to the scroll bar on the kit's shared divider (K.PHONE_CARD[3]: two cards' 5 px wood edges
+		-- overlap into one 6 px line): three columns, more while each extra one is still K.PHONE_COL_MIN px or wider, never
+		-- wider than 104 px; the last card's wood edge (SignKit.Sizes.Edge, outside its face) ends 1 px before the bar, and
+		-- the grid's right padding holds the bar and that edge, so the layout fits exactly these columns. 98 px at 360x640,
+		-- 103 at 375x667, 104 at 390x844 (the approved I10_A grid); a portrait tablet keeps 104 px cells, as many as fit
+		-- (review round 1: a gap of the slots' pitch less the card doubled every divider and, on a wider screen, kept three
+		-- columns with ever wider holes between them)
+		local gap = K.PHONE_CARD[3]
+		local room = gridX + gridW - SignKit.Sizes.ScrollBarPhone - x0 - SignKit.Sizes.Edge - 1
+		local cols = math.max(3, math.floor((room + gap) / (K.PHONE_COL_MIN + gap)))
+		cardW = math.max(1, math.min(K.PHONE_CARD[1], math.floor((room - (cols - 1) * gap) / cols)))
+		cardPadL, cardPadR = x0 - gridX, SignKit.Sizes.ScrollBarPhone + SignKit.Sizes.Edge + 1
 	else
 		-- the slots in a column on the left, the controls on the top row
 		local slotH = math.floor((H0 - 42 - 6 - 2 * 4) / 3)
@@ -1913,8 +2039,9 @@ function H.layoutPhone(W, H0)
 		U.PhonePowerRoom = powerW >= 100
 		place(U.TeamPower, x, top, math.max(0, powerW), chipH)
 		local bannerX = x0 + 128 + 8
-		place(U.Banner, bannerX, top, W - closeW - 8 - bannerX - 52, chipH)
-		place(U.PickCancel, W - closeW - 8 - 48, top, 46, chipH)
+		-- (held-calls C37) Back at the banner's old left end, the banner 96 px further right up to the close X
+		place(U.PickCancel, bannerX, top, 88, chipH)
+		place(U.Banner, bannerX + 96, top, W - closeW - 14 - bannerX - 96, chipH)
 		gridX, gridY = bannerX, 52
 		gridW, gridH = W - bannerX - 6, H0 - 58
 		sheetX, sheetY, sheetW, sheetH = bannerX, 4, W - bannerX - 6, H0 - 8
@@ -1927,15 +2054,20 @@ function H.layoutPhone(W, H0)
 	end
 	U.Sort.TextSize, U.AutoFill.TextSize, U.Clear.TextSize, U.Undo.TextSize = 15, 15, 15, 16
 	U.Banner.TextSize = 16
-	U.PickCancel.TextSize = 22
+	U.PickCancel.TextSize = 16 -- (held-calls C37) the Back chip's word on a phone
 	-- the grid fills the well; the well is the grid's own frame here
 	place(U.Well, gridX, gridY, gridW, gridH)
 	U.Well.BackgroundTransparency = 1
 	U.WellStroke.Enabled = false
 	place(U.Grid, 0, 0, gridW, gridH)
-	U.GridLayout.CellSize = UDim2.fromOffset(K.PHONE_CARD[1], K.PHONE_CARD[2])
+	S.CardW = cardW or K.PHONE_CARD[1] -- (held-calls C61) H.layoutCard reads it
+	U.GridLayout.CellSize = UDim2.fromOffset(S.CardW, K.PHONE_CARD[2])
 	U.GridLayout.CellPadding = UDim2.fromOffset(K.PHONE_CARD[3], K.PHONE_CARD[3])
 	H.gridPad(2)
+	if cardPadL and U.GridPad then
+		U.GridPad.PaddingLeft = UDim.new(0, cardPadL)
+		U.GridPad.PaddingRight = UDim.new(0, cardPadR)
+	end
 	SignKit.Scroll(U.Grid, SignKit.Sizes.ScrollBarPhone)
 	H.fillEmpty()
 	place(U.D.Frame, sheetX, sheetY, sheetW, sheetH)
@@ -2053,13 +2185,19 @@ function H.layout()
 	end
 	U.Well.BackgroundTransparency = 0
 	U.WellStroke.Enabled = true
+	local cardW = S.CardW
 	if phone then
 		H.layoutPhone(W, H0)
+		cardsStale = cardsStale or S.CardW ~= cardW -- (held-calls C61) a portrait card's width follows the screen's
 	else
 		H.layoutPC(W, H0)
 	end
 	-- (F0 review) the sort plank leads with its chevron (led once it has its size and text)
 	PixelIcon.Lead(U.Sort, "down", { Px = phone and 12 or 18 })
+	-- (held-calls C37) Back's arrow at 18 px on every screen, as in the approved picture (the sort's 12 px chevron drew a
+	-- 9 px arrow on a phone, smaller than the word's capitals)
+	PixelIcon.Lead(U.PickCancel, "left", { Px = 18 })
+	H.fitBanner()
 	H.showTeamExtras()
 	if cardsStale then
 		for _, item in pairs(U.Cards) do
@@ -2228,11 +2366,15 @@ function H.refreshTop()
 	for _, button in ipairs({ U.Sort, U.AutoFill, U.Clear }) do
 		button.Visible = not rowHidden
 	end
+	if picking and S.BackOnSort and not phone then
+		U.Sort.Visible = false -- (held-calls C37, review round 1) a narrow PC well: Back sits in the sort chip's place
+	end
 	U.Banner.Visible = picking
 	U.PickCancel.Visible = picking
 	H.showTeamExtras() -- (F0 review) the pet count gives the banner its row while picking
 	if picking then
-		U.Banner.Text = S.Pick == 1 and "Pick your fighter" or ("Pick a helper for slot " .. S.Pick)
+		U.Banner.Text = H.pickLine(S.Pick)
+		H.fitBanner()
 	end
 	U.Clear.Text = S.ClearArmed ~= 0 and "Tap again to clear" or "Clear"
 	CloudUI.SetStyle(U.Clear, S.ClearArmed ~= 0 and "Red" or "Gray")
@@ -2350,8 +2492,8 @@ function H.fitTeamBusy()
 	U.TeamBusy.Text, U.TeamBusy.TextSize = words[#words], floor
 end
 
--- the pet count and the busy helpers' line where the layout gave them room (not while picking: the banner and Cancel
--- take the sort row)
+-- the pet count and the busy helpers' line where the layout gave them room (not while picking: the banner and Back take
+-- the sort row)
 function H.showTeamExtras()
 	if not U.PetCount then
 		return
@@ -2452,7 +2594,7 @@ function H.refreshCards(keys)
 		})
 		item.Button:SetAttribute("Rarity", def.Rarity)
 		item.Button:SetAttribute("Selected", selected)
-		item.Name.Text = Bits.displayName(key, def)
+		item.Name.Text = H.cardName(item) -- (held-calls I10) a phone card's name in the form that fits its two lines
 		item.Level.Text = "L" .. level
 		item.Power.Text = commas(H.powerOf(key))
 		-- the element chip: its drawn icon on the element's colour (was the element's first letter in a disc)
@@ -2593,6 +2735,45 @@ function H.slotName(label, name, tier)
 		end
 	end
 	return name
+end
+
+-- the pick banner's line for team slot `pick`
+function H.pickLine(pick)
+	return pick == 1 and "Pick your fighter" or ("Pick a helper for slot " .. tostring(pick))
+end
+
+-- (held-calls C37) the banner's text sizes: its layout size (16 on a phone, 20 on PC) and the 14 px screen floor under
+-- the window's scale
+function H.bannerSizes()
+	local top = S.Mode == "Phone" and 16 or 20
+	return top, math.min(top, math.ceil(Theme.Readability.MinPx / math.max(0.01, S.Scale or 1) - 0.001))
+end
+
+-- (held-calls C37, review round 1) the banner width the longest pick line needs at the floor size: its words with the
+-- measure's spare and the 8 px fitBanner keeps
+function H.bannerNeed()
+	local _, floor = H.bannerSizes()
+	local need = 0
+	for pick = 1, K.SLOTS do
+		need = math.max(need, math.ceil(H.metaTextW(H.pickLine(pick), floor) * META_SPARE) + 8)
+	end
+	return need
+end
+
+-- (held-calls C37) the pick banner's line stays whole beside the Back chip: its layout size or smaller while the words
+-- need more than its box less 8 px, never under the 14 px screen floor
+function H.fitBanner()
+	local banner = U.Banner
+	if not (banner and banner.Size.X.Offset > 0) then
+		return
+	end
+	local top, floor = H.bannerSizes()
+	local room = banner.Size.X.Offset - 8
+	local size = top
+	while size > floor and math.ceil(H.metaTextW(banner.Text, size) * META_SPARE) > room do
+		size = size - 1
+	end
+	banner.TextSize = size
 end
 
 -- (playtest 2026-11-28 C36) the room a top-row chip needs for `text` on one line at `size` (its padding included; a
