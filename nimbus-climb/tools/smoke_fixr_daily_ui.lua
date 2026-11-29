@@ -7,7 +7,8 @@
 --   client_fixr_daily_play_cells  (1920x1080) the Play time tab is seven gift boxes (gui-redo Task 10, card B), one per tier,
 --                                 each its own saturated colour (Fill UIGradient + NeonStroke), the time, the gift and the
 --                                 reward, the states Claimed (the tick over the Dim) / Ready (CLAIM -> ClaimPlay(tier)) /
---                                 Locked (its own clock "28:00"); the Daily cells are coloured per day too (today Gold)
+--                                 Locked (its own clock "28m", held-calls C55: was "28:00"); the Daily cells are coloured per
+--                                 day too (today Gold)
 --   client_fixr_boost_toast       "x2 Pet XP started!" only for a potion that starts during this view: a second potion
 --                                 after an expired one (the attribute still holds the old end), never a potion bought
 --                                 earlier that arrives late (a provisional recovery / a slow profile), never an end in the
@@ -544,7 +545,8 @@ local function clientScenarios()
 		local b4 = H.tierButton(4)
 		T.check(state(4) == "Ready" and b4 ~= nil and b4.Text == "Claim" and not H.shown(H.find(H.tier(4), "Clock")), "fixr play cells: a ready box has its Claim (kit-b U9-4: sentence case)", H.texts(H.tier(4)))
 		local clock5 = H.find(H.tier(5), "Clock")
-		T.check(state(5) == "Locked" and H.tierButton(5) == nil and H.shown(clock5) and clock5.Text == "28:00" and not H.shown(H.find(H.tier(5), "Check")),
+		-- (held-calls C55) the tier names' words, whole minutes rounded up (was "28:00" m:ss)
+		T.check(state(5) == "Locked" and H.tierButton(5) == nil and H.shown(clock5) and clock5.Text == "28m" and not H.shown(H.find(H.tier(5), "Check")),
 			"fixr play cells: a locked box counts down to its gift (its own clock)", H.texts(H.tier(5)))
 		local s4, s5 = H.stroke(H.tier(4)), H.stroke(H.tier(5))
 		-- (U9-4 look review) the edges are solid kit tokens, never faded: the ready box stands out by the ink edge (its pulse

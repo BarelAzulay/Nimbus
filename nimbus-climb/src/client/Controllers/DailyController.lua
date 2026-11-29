@@ -104,7 +104,8 @@
 --     tag, attribute Role, the coin / gem KindIcon before the amount), and one slot: Claim
 --     (a stone "Claim" plank: DailyRequest("ClaimPlay", i)), Clock (+ ClockGlyph, a PixelIcon clock: TierCountdown, on the 1 s tick;
 --     held-calls C55: the glyph at 0.9 x the clock's size, or at 9 px for the whole row when a countdown would not fit beside
---     the full one, dropped only when not even that fits) or
+--     the full one, then the row's countdowns at the readability floor; chosen from the widest text each box can still read,
+--     so a mark never changes size or drops as the minutes tick; dropped only in a box where not even that fits, H.clockPlan) or
 --     Check (claimed: a big tick over the Dim). PC: 260 x 250 boxes at 1080p, four on top and three under, both rows
 --     centred (the rows slide from PlayCompact to PlayFull with the body); phone: seven 104 x 204 boxes in one row; portrait:
 --     four a row, row 2 centred. Fx: the week's 24 Confetti frames (skipped on Low; kit-b U9-4, finding 26: flat bits in the
@@ -1952,6 +1953,7 @@ function H.layoutTier(cell, bw, bh, M)
 		pad.PaddingLeft, pad.PaddingRight = UDim.new(0, side), UDim.new(0, side)
 	end
 	cell.Clock.TextSize, cell.Glyph.TextSize = M.ClockText, M.ClockText
+	cell.ClockPx = M.ClockText -- (held-calls C55) the row's countdown size before H.clockPlan steps it down to the floor
 	-- (U9-4 look review) the tick at the screen's art size, as a day tile's
 	local tick = hostSize(H.px("Art"))
 	cell.Check.TextSize = tick
@@ -2233,43 +2235,115 @@ end
 
 -- (held-calls C55) the clock glyph's two sizes: "Full" (0.9 x the countdown's size, the glyph's box size + 4 and a 4 px gap)
 -- or "Small" (the kit's smallest whole mark, 9 px: PixelIcon draws only at multiples of 9, so "never under 10 px" cannot
--- be; a 9 + 2 px box and a 3 px gap) -> px of room before the text, the glyph's box, its TextSize
+-- be; fix round 1: a box of the mark's own 9 px and a 3 px gap, was 9 + 2 and 3) -> px of room before the text, the
+-- glyph's box, its TextSize
 local CLOCK_SMALL = 9
+local CLOCK_SMALL_GAP = 3
 function H.clockRoom(size, step)
 	if step == "Small" then
-		return CLOCK_SMALL + 5, CLOCK_SMALL + 2, hostSize(CLOCK_SMALL)
+		return CLOCK_SMALL + CLOCK_SMALL_GAP, CLOCK_SMALL, hostSize(CLOCK_SMALL)
 	end
 	return size + 8, size + 4, size
 end
 
--- (held-calls C55) the glyph step of a row of countdowns: "Full" when every one fits its box beside the full glyph, else
--- "Small" when every one fits beside the 9 px one, else "None" (a text is never cut for its glyph). One step for the whole
--- row, so the marks are one size side by side
-function H.clockStep(cells, texts)
-	local step = "Full"
-	for i, cell in ipairs(cells) do
-		local text = texts[i] or ""
-		if text ~= "" then
-			local size = cell.Clock.TextSize
-			local textW = H.width(text, size, Theme.FontOf(cell.Clock))
-			local room = (cell.Inner or 0) - K.FIT_SLACK
-			if step == "Full" and textW + H.clockRoom(size, "Full") > room then
-				step = "Small"
-			end
-			if step == "Small" and textW + H.clockRoom(size, "Small") > room then
-				return "None"
-			end
+-- (held-calls C55, fix round 1) the widest countdown a box `left` s from its gift can still show (DailyController.ClockText
+-- of every second from `left` down to 1) at `size` in `font`. The marks are chosen from it, not from this minute's text, so
+-- a mark never changes size or drops as the minutes tick ("2h 13m" fitting where "2h 10m" a minute later does not: the
+-- marks went 18 / 9 / none and back on a 667 to 800 px phone); it only grows when a box's widest form is behind it. The
+-- running maxima are kept per size and font (and per TextService measure: a probe text's width is part of the key)
+local clockWide, clockWideCount = {}, 0
+function H.clockWidths(size, font)
+	local key = tostring(size) .. "|" .. tostring(font) .. "|" .. tostring(H.width("0123456789hms", size, font))
+	local t = clockWide[key]
+	if not t then
+		if clockWideCount >= 16 then
+			clockWide, clockWideCount = {}, 0
 		end
+		t = { Size = size, Font = font, Sec = { [0] = 0 }, Min = { [0] = 0 }, NSec = 0, NMin = 0 }
+		clockWide[key], clockWideCount = t, clockWideCount + 1
 	end
-	return step
+	return t
+end
+function H.widestClock(t, left)
+	left = math.max(1, math.ceil(tonumber(left) or 0))
+	local secs = math.min(left, 59)
+	while t.NSec < secs do
+		t.NSec = t.NSec + 1
+		t.Sec[t.NSec] = math.max(t.Sec[t.NSec - 1], H.width(DailyController.ClockText(t.NSec), t.Size, t.Font))
+	end
+	local best = t.Sec[secs]
+	if left >= 60 then
+		local m = math.ceil(left / 60)
+		while t.NMin < m do
+			t.NMin = t.NMin + 1
+			t.Min[t.NMin] = math.max(t.Min[t.NMin - 1], H.width(DailyController.ClockText(t.NMin * 60), t.Size, t.Font))
+		end
+		best = math.max(best, t.Min[m])
+	end
+	return best
 end
 
--- the clock slot: the countdown centred with the clock glyph before it (held-calls C55: at the row's step, H.clockStep;
--- was dropped whenever the full glyph did not fit, as "1h 13m" on a portrait phone)
-function H.placeClock(cell, text, step)
+-- (held-calls C55) the clock marks of a row of countdowns (`lefts[i]`: box i's seconds to its gift, nil for a box with no
+-- countdown) -> { Step, Size, Show = { [i] = true } }: one mark step and one countdown size for the whole row, so the
+-- marks are one size side by side. The steps in order: the full mark at the row's size, the 9 px one, then (fix round 1)
+-- the 9 px one beside the countdowns at the readability floor (H.floorPx: 15 px on a phone, was 16); the first that every
+-- box fits beside its widest text (H.widestClock) is taken. Where none fits every box, the one that fits the most boxes
+-- (the larger first) and the marks stay where they fit: a box whose text would be cut has none (a text is never cut for
+-- its glyph; was: one box over dropped every mark of the row, as at 640 x 360 and 667 x 375)
+function H.clockPlan(cells, lefts)
+	local any = nil
+	for i, cell in ipairs(cells) do
+		if lefts[i] then
+			any = cell
+			break
+		end
+	end
+	local base = any and (any.ClockPx or any.Clock.TextSize) or 16
+	local plan = { Step = "None", Size = base, Show = {} }
+	if not any then
+		return plan
+	end
+	local font = Theme.FontOf(any.Clock)
+	local steps = { { "Full", base }, { "Small", base } }
+	local floorPx = math.min(base, H.floorPx())
+	if floorPx < base then
+		steps[#steps + 1] = { "Small", floorPx }
+	end
+	local bestN = 0
+	for _, s in ipairs(steps) do
+		local step, size = s[1], s[2]
+		local widths = H.clockWidths(size, font)
+		local room = H.clockRoom(size, step)
+		local show, n, all = {}, 0, true
+		for i, cell in ipairs(cells) do
+			if lefts[i] then
+				if H.widestClock(widths, lefts[i]) + room <= (cell.Inner or 0) - K.FIT_SLACK then
+					show[i], n = true, n + 1
+				else
+					all = false
+				end
+			end
+		end
+		if n > bestN then
+			bestN = n
+			plan = { Step = step, Size = size, Show = show }
+		end
+		if all then
+			break
+		end
+	end
+	return plan
+end
+
+-- the clock slot: the countdown centred with the clock glyph before it (held-calls C55: at the row's step, H.clockPlan,
+-- and only where `show`; was dropped whenever the full glyph did not fit, as "1h 13m" on a portrait phone)
+function H.placeClock(cell, text, step, show)
 	step = step or "Full"
+	if show == nil then
+		show = true
+	end
 	local barOn = cell.Bar ~= nil and cell.Bar.Visible
-	local key = text .. "|" .. tostring(cell.SlotY) .. "|" .. tostring(cell.Inner) .. "|" .. cell.Clock.TextSize .. "|" .. tostring(barOn) .. "|" .. step
+	local key = text .. "|" .. tostring(cell.SlotY) .. "|" .. tostring(cell.Inner) .. "|" .. cell.Clock.TextSize .. "|" .. tostring(barOn) .. "|" .. step .. "|" .. tostring(show)
 	if cell.ClockKey == key then
 		return
 	end
@@ -2287,7 +2361,7 @@ function H.placeClock(cell, text, step)
 	local size = cell.Clock.TextSize
 	local textW = H.width(text, size, Theme.FontOf(cell.Clock))
 	local room, glyphBox, glyphSize = H.clockRoom(size, step)
-	local withGlyph = text ~= "" and step ~= "None" and textW + room <= inner - K.FIT_SLACK
+	local withGlyph = show and text ~= "" and step ~= "None" and textW + room <= inner - K.FIT_SLACK
 	cell.Glyph.Visible = withGlyph
 	if withGlyph then
 		if cell.Glyph.TextSize ~= glyphSize then
@@ -2437,18 +2511,30 @@ function H.renderDaily(st, M)
 	end
 	-- (held-calls C55) a claimed Tokens / Gems day keeps its currency's mark before the number (its art is under the
 	-- cover): "[token] 50", "[gem] 25", the Cloud Token coin and the gem of the Play page's tags, in one ink: the
-	-- number's muted ink (the approved picture's); Cash keeps "$400", an open day has none. At the glyph's size for the
-	-- amount, 9 px where that would not leave the number whole; redrawn when the amount's size or text changes
+	-- number's muted ink (the approved picture's); Cash keeps "$400", an open day has none. (fix round 1) One size for the
+	-- row of Days 1-6, as the Play page's clocks: the glyph's size for the amount where every marked number stays whole
+	-- beside it, else 9 px; a number that even 9 px would cut keeps no mark (it is never cut for its mark: "250" in a 39 px
+	-- tile at 568 x 320 read "2..."). Redrawn when the amount's size or text changes
+	local units, rowPx = {}, nil
 	for i, cell in ipairs(U.Cells) do
 		local e = entryAt(list, i)
 		local unit = (not cell.Species and e.Claimed == true) and ((e.Kind == "Tokens" and "token") or (e.Kind == "Gems" and "gem")) or nil
-		local px = 0
 		if unit then
-			px = PixelIcon.Snap(cell.Amount.TextSize * 0.9)
-			if H.drawnW(cell.Amount, cell.Amount.Text, cell.Amount.TextSize) + px + 6 > cell.Amount.Size.X.Offset - K.FIT_SLACK then
+			-- the px the number leaves free beside a mark and the Lead's 6 px gap
+			local free = cell.Amount.Size.X.Offset - K.FIT_SLACK - H.drawnW(cell.Amount, cell.Amount.Text, cell.Amount.TextSize) - 6
+			local px = PixelIcon.Snap(cell.Amount.TextSize * 0.9)
+			if free < px then
 				px = 9
 			end
+			if free >= px then
+				units[i] = unit
+				rowPx = math.min(rowPx or px, px)
+			end
 		end
+	end
+	for i, cell in ipairs(U.Cells) do
+		local unit = units[i]
+		local px = unit and rowPx or 0
 		local key = unit and (unit .. ":" .. px .. ":" .. cell.Amount.Text) or ""
 		if cell.UnitKey ~= key then
 			cell.UnitKey = key
@@ -2569,16 +2655,22 @@ function H.renderPlay(st, M)
 			cell.State = state
 		end
 	end
-	-- (held-calls C55) the clocks after the row is known: one glyph step for all of them (H.clockStep)
-	local shown, texts = {}, {}
+	-- (held-calls C55) the clocks after the row is known: one glyph step and one countdown size for all of them
+	-- (H.clockPlan, from each box's seconds to its gift)
+	local shown, texts, lefts = {}, {}, {}
 	for i, cell in ipairs(U.Tiers) do
 		if clocks[i] ~= nil then
-			shown[#shown + 1], texts[#texts + 1] = cell, clocks[i]
+			local n = #shown + 1
+			shown[n], texts[n] = cell, clocks[i]
+			lefts[n] = clocks[i] ~= "" and H.tierLeft(list[i], st, at) or nil
 		end
 	end
-	local step = H.clockStep(shown, texts)
+	local plan = H.clockPlan(shown, lefts)
 	for i, cell in ipairs(shown) do
-		H.placeClock(cell, texts[i], step)
+		if cell.Clock.TextSize ~= plan.Size then
+			cell.Clock.TextSize = plan.Size
+		end
+		H.placeClock(cell, texts[i], plan.Step, plan.Show[i] == true)
 	end
 end
 
@@ -2883,9 +2975,13 @@ function DailyController.TierCountdown(i, st, at)
 	if type(t) ~= "table" or t.Claimed == true or t.Ready == true then
 		return ""
 	end
-	at = tonumber(at) or now()
-	local left = math.max(1, math.ceil((tonumber(t.Min) or 0) * 60 - H.liveSeconds(st, at)))
-	return DailyController.ClockText(left)
+	return DailyController.ClockText(H.tierLeft(t, st, tonumber(at) or now()))
+end
+
+-- (held-calls C55) a waiting play tier's whole seconds to its gift at server time `at`, never below 1 (TierCountdown's and
+-- H.clockPlan's one count)
+function H.tierLeft(t, st, at)
+	return math.max(1, math.ceil((tonumber(type(t) == "table" and t.Min) or 0) * 60 - H.liveSeconds(st, at)))
 end
 
 -- (held-calls C55) a countdown of `seconds` in the words of the tier names: whole minutes rounded up ("13m", "43m";

@@ -491,16 +491,16 @@ local function syncLip(obj)
 end
 CloudUI.SyncLip = syncLip
 
--- (kit-b gate U9 r4: a phone was told "press E") the words for using a world prompt on this device: "tap the button" on a
--- touch-only screen, "press X" with a gamepad and no keyboard (the prompts' gamepad key), else "press E". cap = true
--- starts them with a capital
+-- (kit-b gate U9 r4: a phone was told "press E") the words for using a world prompt on this device: "tap" on a touch-only
+-- screen (held-calls TOUCHWORDS: was "tap the button"), "press X" with a gamepad and no keyboard (the prompts' gamepad
+-- key), else "press E". cap = true starts them with a capital
 -- (playtest 2026-11-28 C4) the words live in Shared/DeviceWords, which the loading screen reads too
 function CloudUI.PromptWords(cap)
 	return DeviceWords.Prompt(cap)
 end
 
--- (playtest 2026-11-28 C4) a text in this device's words ("press E" -> "tap the button" on a phone, the known keyboard
--- phrases in touch words); the second result is true when it still names a keyboard key on a screen without one. The
+-- (playtest 2026-11-28 C4) a text in this device's words ("press E" -> "tap" on a phone, the known keyboard phrases in
+-- touch words); the second result is true when it still names a keyboard key on a screen without one. The
 -- display points pass their texts here: every toast, the tutorial card, the NPC lines (DeviceWords.Text)
 function CloudUI.DeviceText(text)
 	return DeviceWords.Text(text)

@@ -25,10 +25,16 @@
 --                           of each side of the 800 px canvas
 --   hc_c55_time_format      C55 (client world): DailyController.ClockText / TierCountdown read like the tier names ("13m",
 --                           "43m", "1h 13m", "45s"; whole minutes rounded up: 59:01 reads "1h 0m", as the hour form); at
---                           1280x720 and 390x844 every Play time box with a countdown shows its clock mark (a whole PixelIcon
---                           size, 9 px or more: design review 19; one size for the whole row) beside its text, both inside
---                           the box; a claimed Tokens day and a claimed Gems day show a token / gem mark (the Play page's
---                           currency marks) before the number, a claimed Cash day and an open day none (builder finding 27)
+--                           1280x720, 390x844 and (fix round 1) the landscape phones 640x360, 667x375, 736x414, 844x390, 0 /
+--                           12 / 40 / 47 / 49 min played, every Play time box with a countdown shows its clock mark (a whole
+--                           PixelIcon size, 9 px or more: design review 19) beside its whole text at 14.4 px or more, both
+--                           inside the box, one mark size and one text size for the row, the same marks a minute later (the
+--                           one box left without: the 3 h gift while it can still read "2h 20m" or more in a 640x360 /
+--                           390x844 box, the owner's open call); a claimed Tokens day and a claimed Gems day show a token /
+--                           gem mark (the Play page's currency marks) before the number, a claimed Cash day and an open day
+--                           none (builder finding 27); a claimed week at six sizes (568x320 to 1280x720): every Tokens / Gems
+--                           number whole beside its mark, the mark inside the Amount, one size for the row, no mark where
+--                           even 9 px would cut the number
 -- Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input and the windows are put back.
 
 local T = SmokeCommon.T
@@ -791,77 +797,218 @@ local function clientScenarios()
 			end
 			return label.TextBounds.X
 		end
+		local function keys(set)
+			local list = {}
+			for k in pairs(set) do
+				list[#list + 1] = tostring(k)
+			end
+			table.sort(list)
+			return list
+		end
+		-- (fix round 1, majors 1-2) a payload `played` s into the day with the minutes ticking (Active): the 10 / 20 min gifts
+		-- claimed once reached, any other reached gift Ready, the rest counting down
+		local function playAt(played)
+			local p = payload(played, days, workspace:GetServerTimeNow())
+			for _, t in ipairs(p.Play.Tiers) do
+				local reached = played >= t.Min * 60
+				t.Claimed = reached and t.Min <= 20
+				t.Ready = reached and not t.Claimed
+			end
+			return p
+		end
+		-- the Play page's countdown boxes as drawn `played` s into the day: [i] = { Tier, Clock, Text, Icon (nil: no mark),
+		-- Px (0: no mark) }
+		local function playRow(played)
+			KC.toClient("DailyState", playAt(played))
+			KC.advance(1.2)
+			local tiers = find(pg:FindFirstChild("NimbusDaily"), "Tiers")
+			local row = {}
+			for i = 1, 7 do
+				local tier = find(tiers, "Tier" .. i)
+				local clock = find(tier, "Clock")
+				local glyph = find(tier, "ClockGlyph")
+				if tier and clock and KC.isShown(clock) and clock.Text ~= "" then
+					local icon = (glyph and KC.isShown(glyph)) and glyph:FindFirstChild("Icon") or nil
+					row[i] = { Tier = tier, Clock = clock, Text = clock.Text, Icon = icon, Px = icon and icon.Size.X.Offset or 0 }
+				end
+			end
+			return row
+		end
+		-- a row's problems: a countdown with no mark (but the boxes in `allow`), a mark not a whole PixelIcon size, a mark or text
+		-- outside its box or over each other, a text cut by its label or under the 14.4 px floor; the sets of mark sizes and of
+		-- countdown text sizes
+		local function rowProblems(row, allow)
+			local counted, problems, marks, sizes = 0, {}, {}, {}
+			for i = 1, 7 do
+				local r = row[i]
+				if r then
+					counted = counted + 1
+					local clock, tier, icon = r.Clock, r.Tier, r.Icon
+					local s = clock.AbsoluteSize.X / math.max(1, clock.Size.X.Offset)
+					local tw = inkW(clock)
+					sizes[clock.TextSize] = true
+					if tw > clock.AbsoluteSize.X + 0.5 then
+						problems[#problems + 1] = fmt("Tier%d '%s': the text (%.1f px) is cut by its %.1f px label", i, r.Text, tw, clock.AbsoluteSize.X)
+					end
+					if clock.TextSize * s < 14.4 - 1e-6 then
+						problems[#problems + 1] = fmt("Tier%d '%s': %.1f px text, under the 14.4 px floor", i, r.Text, clock.TextSize * s)
+					end
+					if not icon then
+						if not allow[i] then
+							problems[#problems + 1] = fmt("Tier%d '%s': no clock mark", i, r.Text)
+						end
+					elseif r.Px < 9 or r.Px % 9 ~= 0 then
+						problems[#problems + 1] = fmt("Tier%d '%s': the mark draws %d px (a PixelIcon is a multiple of 9)", i, r.Text, r.Px)
+					else
+						marks[r.Px] = true
+						local textL = clock.AbsolutePosition.X + (clock.AbsoluteSize.X - tw) / 2
+						local textR = textL + tw
+						local ix, _, iw = box(icon)
+						if not (inside(icon, tier) and inside(clock, tier)) or textL < ix + iw - 0.5 or textR > tier.AbsolutePosition.X + tier.AbsoluteSize.X then
+							problems[#problems + 1] = fmt("Tier%d '%s': mark %.0f..%.0f, text %.0f..%.0f, box %.0f..%.0f", i, r.Text, ix, ix + iw, textL, textR,
+								tier.AbsolutePosition.X, tier.AbsolutePosition.X + tier.AbsoluteSize.X)
+						end
+					end
+				end
+			end
+			return counted, problems, marks, sizes
+		end
+		local function view(v)
+			Mock.SetViewport(v[1], v[2])
+			device(v[3], not v[3], false)
+			tapped(v[3] and "Touch" or "Keyboard")
+			KC.advance(0.5)
+		end
 		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled }
 		local ok, err = pcall(function()
 			T.check(real, "time format: (setup) RedoGeom's real font widths (smoke_redo_geom.lua)")
-			for _, view in ipairs({ { 1280, 720, false }, { 390, 844, true } }) do
-				Mock.SetViewport(view[1], view[2])
-				device(view[3], not view[3], false)
-				tapped(view[3] and "Touch" or "Keyboard")
-				KC.advance(0.5)
-				local tag = fmt("time format %dx%d", view[1], view[2])
-				KC.toClient("DailyState", payload(47 * 60, days, workspace:GetServerTimeNow()))
+			-- (fix round 1, majors 1-2) the landscape phones too (portrait is off in the place: 640x360 to 844x390 are what
+			-- phone players get), and payloads whose clocks are wide: 0 min played ('3h 0m', '2h 0m', '1h 30m'), 12 ('2h 48m'),
+			-- 40 ('2h 20m') and 49 ('2h 11m', a minute before '2h 10m') beside the pitch's 47 ('13m', '43m', '1h 13m', '2h 13m')
+			local VIEWS = {
+				{ 1280, 720, false, Days = true }, { 390, 844, true, Days = true, Tight = true }, { 640, 360, true, Tight = true },
+				{ 667, 375, true }, { 736, 414, true }, { 844, 390, true },
+			}
+			for _, v in ipairs(VIEWS) do
+				view(v)
+				local tag = fmt("time format %dx%d", v[1], v[2])
+				KC.toClient("DailyState", playAt(47 * 60))
 				KC.advance(0.05)
 				DC.Close()
 				KC.advance(0.2)
 				DC.Open({ Tab = "Play" })
 				KC.advance(1.2)
-				local gui = pg:FindFirstChild("NimbusDaily")
-				local tiers = find(gui, "Tiers")
-				local counted, problems, sizes = 0, {}, {}
-				for i = 1, 7 do
-					local tier = find(tiers, "Tier" .. i)
-					local clock = find(tier, "Clock")
-					local glyph = find(tier, "ClockGlyph")
-					if tier and clock and KC.isShown(clock) and clock.Text ~= "" then
-						counted = counted + 1
-						local icon = glyph and glyph:FindFirstChild("Icon")
-						local px = icon and icon.Size.X.Offset or 0
-						if icon then
-							sizes[px] = true
-						end
-						if not (glyph and KC.isShown(glyph) and icon) then
-							problems[#problems + 1] = fmt("Tier%d '%s': no clock mark", i, clock.Text)
-						elseif px < 9 or px % 9 ~= 0 then
-							problems[#problems + 1] = fmt("Tier%d '%s': the mark draws %d px (a PixelIcon is a multiple of 9)", i, clock.Text, px)
-						else
-							local tw = inkW(clock)
-							local textL = clock.AbsolutePosition.X + (clock.AbsoluteSize.X - tw) / 2
-							local textR = textL + tw
-							local ix, _, iw = box(icon)
-							if not (inside(icon, tier) and inside(clock, tier)) or textL < ix + iw - 0.5 or textR > tier.AbsolutePosition.X + tier.AbsoluteSize.X then
-								problems[#problems + 1] = fmt("Tier%d '%s': mark %.0f..%.0f, text %.0f..%.0f, box %.0f..%.0f", i, clock.Text, ix, ix + iw, textL, textR,
-									tier.AbsolutePosition.X, tier.AbsolutePosition.X + tier.AbsoluteSize.X)
-							end
+				for _, minutes in ipairs({ 47, 0, 12, 40, 49 }) do
+					local played = minutes * 60
+					local row = playRow(played)
+					-- (the owner's open call) a 65 / 66 px box (640x360, 390x844) has no room for even the 9 px mark beside the
+					-- 15 px floor's "2h 20m" .. "2h 59m" (53 px + 12 > 63): the 3 h gift alone keeps no mark while it can still
+					-- read one of them (140 min or more to go); every other box keeps its mark
+					local allow = {}
+					if v.Tight and minutes <= 40 then
+						allow[7] = true
+					end
+					local counted, problems, marks, sizes = rowProblems(row, allow)
+					local at = fmt("%s, %d min played", tag, minutes)
+					T.check(counted >= 4, at .. ": (setup) the boxes with a countdown", tostring(counted))
+					T.check(#problems == 0, at .. ": every countdown keeps its clock mark (a whole PixelIcon size) beside its whole text at 14.4 px or more, "
+						.. "both inside the box (one exception: the 3 h gift beside 'Nh 2Nm'+ at 640x360 / 390x844)", table.concat(problems, "; "))
+					T.check(#keys(marks) <= 1 and #keys(sizes) <= 1, at .. ": the row's clock marks are one size and its countdowns one text size",
+						"marks " .. table.concat(keys(marks), ", ") .. " / text " .. table.concat(keys(sizes), ", "))
+					-- a minute later: the same marks (the size comes from the widest text each box can still read, not this
+					-- minute's); at 40 min the 3 h gift's '2h 20m' is its last wide form, so there a mark may only appear or grow
+					local later = playRow(played + 60)
+					local moved = {}
+					for i = 1, 7 do
+						local a, b = row[i], later[i]
+						if a and b and (b.Px < a.Px or (minutes ~= 40 and b.Px ~= a.Px)) then
+							moved[#moved + 1] = fmt("Tier%d %d px '%s' -> %d px '%s'", i, a.Px, a.Text, b.Px, b.Text)
 						end
 					end
+					T.check(#moved == 0, at .. ": a minute later every clock mark is the same size (never dropped or shrunk as the minutes tick)", table.concat(moved, "; "))
 				end
-				T.check(counted >= 4, tag .. ": (setup) the boxes with a countdown", tostring(counted))
-				T.check(#problems == 0, tag .. ": every countdown keeps its clock mark (a whole PixelIcon size), beside its text, both inside the box", table.concat(problems, "; "))
-				local list = {}
-				for px in pairs(sizes) do
-					list[#list + 1] = tostring(px)
+				if v.Days then
+					-- the Daily page: claimed days
+					DC.Close()
+					KC.advance(0.2)
+					KC.toClient("DailyState", payload(47 * 60, days, workspace:GetServerTimeNow()))
+					KC.advance(0.05)
+					DC.Open({ Tab = "Daily" })
+					KC.advance(1.2)
+					local cells = find(pg:FindFirstChild("NimbusDaily"), "Cells")
+					local function lead(i)
+						local amount = find(find(cells, "Cell" .. i), "Amount")
+						local icon = amount and amount:FindFirstChild("LeadIcon")
+						return icon and icon:GetAttribute("PixelIcon") or nil, amount and amount.Text or "?"
+					end
+					local c1, t1 = lead(1)
+					local c2, t2 = lead(2)
+					local c3, t3 = lead(3)
+					local c5, t5 = lead(5)
+					T.check(c2 == "token" and t2 == "50", tag .. ": a claimed Tokens day shows the token mark (the Cloud Token coin) before '50'", tostring(c2) .. " " .. t2)
+					T.check(c3 == "gem" and t3 == "25", tag .. ": a claimed Gems day shows the gem mark before '25'", tostring(c3) .. " " .. t3)
+					T.check(c1 == nil and t1 == "$400" and c5 == nil, tag .. ": a claimed Cash day keeps '$400' and an open Tokens day has no mark", fmt("%s %s / %s %s", tostring(c1), t1, tostring(c5), t5))
 				end
-				T.check(#list <= 1, tag .. ": the row's clock marks are one size", table.concat(list, ", "))
-				-- the Daily page: claimed days
+				DC.Close()
+				KC.advance(0.3)
+			end
+			-- (fix round 1, minor 3) a whole week claimed ("[token] 50", "[gem] 25", "[token] 250", "[gem] 25"): every claimed
+			-- Tokens / Gems number whole beside its mark, the mark inside its Amount box and before the number, one mark size for
+			-- the row of Days 1-6; a number that even the 9 px mark would cut keeps no mark (568x320's 39 px tile: "250")
+			local week = {
+				{ Kind = "Cash", Amount = 400, Claimed = true, Today = false },
+				{ Kind = "Tokens", Amount = 50, Claimed = true, Today = false },
+				{ Kind = "Gems", Amount = 25, Claimed = true, Today = false },
+				{ Kind = "Cash", Amount = 1450, Claimed = true, Today = false },
+				{ Kind = "Tokens", Amount = 250, Claimed = true, Today = false },
+				{ Kind = "Gems", Amount = 25, Claimed = true, Today = false },
+				{ Kind = "Pet", PetId = "week_wisp", Claimed = true, Today = false },
+			}
+			local Theme = shared("Theme")
+			for _, v in ipairs({ { 1280, 720, false }, { 390, 844, true }, { 844, 390, true }, { 640, 360, true }, { 667, 375, true }, { 568, 320, true, NoRoom = { [5] = true } } }) do
+				view(v)
+				local tag = fmt("claimed week %dx%d", v[1], v[2])
+				local p = payload(47 * 60, week, workspace:GetServerTimeNow())
+				p.Cell, p.ReadyAt = 7, p.ServerNow + 20 * 3600
+				KC.toClient("DailyState", p)
+				KC.advance(0.05)
 				DC.Close()
 				KC.advance(0.2)
 				DC.Open({ Tab = "Daily" })
 				KC.advance(1.2)
-				gui = pg:FindFirstChild("NimbusDaily")
-				local cells = find(gui, "Cells")
-				local function lead(i)
+				local cells = find(pg:FindFirstChild("NimbusDaily"), "Cells")
+				local problems, sizes = {}, {}
+				for _, i in ipairs({ 2, 3, 5, 6 }) do
 					local amount = find(find(cells, "Cell" .. i), "Amount")
-					local icon = amount and amount:FindFirstChild("LeadIcon")
-					return icon and icon:GetAttribute("PixelIcon") or nil, amount and amount.Text or "?"
+					if not amount then
+						problems[#problems + 1] = fmt("Day %d: no Amount", i)
+					else
+						local icon = amount:FindFirstChild("LeadIcon")
+						local pad = amount:FindFirstChildOfClass("UIPadding")
+						local padL, padR = pad and pad.PaddingLeft.Offset or 0, pad and pad.PaddingRight.Offset or 0
+						local area = amount.Size.X.Offset - padL - padR
+						local tw = real and RedoGeom.realWidth(amount.Text, amount.TextSize, Theme.FontOf(amount)) or amount.TextBounds.X
+						if tw > area + 0.25 then
+							problems[#problems + 1] = fmt("Day %d '%s': %.1f px of text in %.1f px (cut)", i, amount.Text, tw, area)
+						end
+						if icon then
+							local px = icon.Size.X.Offset
+							sizes[px] = true
+							local s = amount.AbsoluteSize.X / math.max(1, amount.Size.X.Offset)
+							local textL = amount.AbsolutePosition.X + (padL + (area - math.min(tw, area)) / 2) * s
+							local ix, _, iw = box(icon)
+							if not inside(icon, amount) or ix + iw > textL + 0.5 then
+								problems[#problems + 1] = fmt("Day %d '%s': mark %.1f..%.1f, text from %.1f, Amount %.1f..%.1f", i, amount.Text, ix, ix + iw, textL,
+									amount.AbsolutePosition.X, amount.AbsolutePosition.X + amount.AbsoluteSize.X)
+							end
+						elseif not (v.NoRoom and v.NoRoom[i]) then
+							problems[#problems + 1] = fmt("Day %d '%s': no token / gem mark", i, amount.Text)
+						end
+					end
 				end
-				local c1, t1 = lead(1)
-				local c2, t2 = lead(2)
-				local c3, t3 = lead(3)
-				local c5, t5 = lead(5)
-				T.check(c2 == "token" and t2 == "50", tag .. ": a claimed Tokens day shows the token mark (the Cloud Token coin) before '50'", tostring(c2) .. " " .. t2)
-				T.check(c3 == "gem" and t3 == "25", tag .. ": a claimed Gems day shows the gem mark before '25'", tostring(c3) .. " " .. t3)
-				T.check(c1 == nil and t1 == "$400" and c5 == nil, tag .. ": a claimed Cash day keeps '$400' and an open Tokens day has no mark", fmt("%s %s / %s %s", tostring(c1), t1, tostring(c5), t5))
+				T.check(#problems == 0, tag .. ": every claimed Tokens / Gems number whole with its mark inside the tile's Amount, before it "
+					.. "(568x320: '250' keeps no mark, 9 px would cut it)", table.concat(problems, "; "))
+				T.check(#keys(sizes) <= 1, tag .. ": the claimed days' marks are one size", table.concat(keys(sizes), ", "))
 				DC.Close()
 				KC.advance(0.3)
 			end

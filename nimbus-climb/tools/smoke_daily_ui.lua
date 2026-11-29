@@ -8,7 +8,8 @@
 --                        the big centred one (NeonKit.BigRect: 1180x720 at 1080p, the button stays where it is), so "nothing
 --                        in the screen centre" became the Store's form: opening it puts no OTHER text in the middle, and no
 --                        Gifts text is left there after Close. gui-redo Task 10: the Play tab is card B's gift boxes, so
---                        the header is PlayHeader and a far tier shows its own clock ("12:50", counting from ServerNow)
+--                        the header is PlayHeader and a far tier shows its own clock ("13m", counting from ServerNow;
+--                        held-calls C55: was "12:50" m:ss)
 --                        instead of "13 min to go". Slop-audit 2026-11-12: win 6, the CloseButton's X is drawn
 --                        (NeonKit.CloseMark, >= 44 px); win 5, the Gifts button, its ring and its pip hide behind every
 --                        window in DailyController.K.WINDOWS (the menu's Pets window, the Index, the Stats window), not only

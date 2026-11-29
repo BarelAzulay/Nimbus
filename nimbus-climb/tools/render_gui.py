@@ -1922,12 +1922,12 @@ def render_one(dump, fonts, args):
 def main():
     ap = argparse.ArgumentParser(description="Offline renders of the Nimbus Climb 2D UI (real client code + Pillow)")
     ap.add_argument("scenario", nargs="?", help="lobby, title, match[:hit], countdown, party, results[:loss], menu:<Window>[:<Tab>], "
-                    "tutorial[:<step>[:open]], npc[:<n>], dev, toasts, mousehint, portal[:<Id>[:<players>[:<studs>]]], homepads[:<tier>], "
+                    "tutorial[:<step>[:open]], npc[:<n>], dev, toasts, mousehint, portal[:<Id>[:<players>[:<studs>]]], homepads[:<tier>[:signs|prestige|pads[:<page>]]], "
                     "home[:coins], feed, garden[:<slot>], train[:<key>], evolve, ring[:<new|record>], petcards, "
                     "battle[:<mode>[:<phase>]] (battle:ring:<fight|next|result|record><round>, battle:dungeon:<ready|lost|cleared>, "
                     "battle:<fighter|raid|duel|spectate|dungeon>), arena[:<view>] (arena:practice, arena:dungeon[:<view>]), "
                     "dungeon:<lobby|party|leader|countdown|run|loot|treasure|end|wipe>, obby[:party|toast], portal:Obby, "
-                    "picker[:train|upgrade|mix], train:mats, daily[:locked|play], fusion[:upgrade|mix], "
+                    "picker[:train|upgrade|mix], train:mats, daily[:locked|play|play<min>|week], fusion[:upgrade|mix], "
                     "gems[:store], titles[:<studs>], eggs[:simple], hatch[:strip|strip3|crack|reveal|reveal3|secret], "
                     "hatch:<rarity>@<seconds> (e.g. hatch:epic@3.9), hatch3:<seconds>, "
                     "shop[:<tab>], lobbyboard[:2|:3], or a dump .json")

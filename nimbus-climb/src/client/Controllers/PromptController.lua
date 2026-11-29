@@ -355,8 +355,9 @@ function PromptController.Init()
 			warn("[PromptController] the world boards' fit failed: " .. tostring(why))
 		end
 	end
-	-- (playtest 2026-11-28 C4) the world signs that name a key ("Press E at the gate") read this device's words and follow
-	-- a change of device (DeviceWords.Mark on the server)
+	-- (playtest 2026-11-28 C4) a world sign that names a key reads this device's words and follows a change of device
+	-- (DeviceWords.Mark on the server). (held-calls TOUCHWORDS) no sign names a key now ("Claim it at the gate"), so none
+	-- is marked; the watch stays for a future one
 	local okD, DeviceWords = pcall(require, Shared:WaitForChild("DeviceWords"))
 	if okD and type(DeviceWords) == "table" and type(DeviceWords.Watch) == "function" then
 		local okWatch, why = pcall(DeviceWords.Watch)
