@@ -15017,11 +15017,15 @@ return Config
 -- UpdateNotes, the sign builders); the screen that shows one passes it here first, so every device reads its own words,
 -- and they follow the device the player is really using: a touch laptop that is tapped reads touch words, a pad picked
 -- up mid-session reads pad words.
+-- (held-calls TOUCHWORDS, the owner's pick B) the touch words are short: "press E" reads "tap" ("Tap at the gate to
+-- claim this home!"), the ring / duel start toast drops its key list, "TARGET picks the enemy, DASH dodges". The world
+-- signs name no key and no tap any more ("Claim it at the gate", "Berries -> XP"), so no live sign is marked: Mark and
+-- Watch stay here for a future sign that must name a key.
 --   DeviceWords.Device() -> "touch" | "gamepad" | "keyboard"   the device of the newest input (UserInputService's
 --                                        LastInputTypeChanged / GetLastInputType, when this screen has that device), else
 --                                        touch-only, a gamepad and no keyboard, else the keyboard
---   DeviceWords.Prompt(cap, device) -> string   the words for using a world prompt: "tap the button" / "press X" /
---                                        "press E" (cap = true starts them with a capital; CloudUI.PromptWords is this)
+--   DeviceWords.Prompt(cap, device) -> string   the words for using a world prompt: "tap" / "press X" / "press E"
+--                                        (cap = true starts them with a capital; CloudUI.PromptWords is this)
 --   DeviceWords.Text(text, device) -> text, keyboardOnly   "press E" / "Press E" in this device's words, the known
 --                                        keyboard phrases in touch words (TOUCH); keyboardOnly = true when the text still
 --                                        names a keyboard key on a screen without one (a caller may skip it: a loading tip)
@@ -15051,14 +15055,23 @@ local SCREEN_PAD = 12
 
 -- the keyboard phrases written in the game's texts and the words a touch screen reads instead (found plainly, in order).
 -- (C4) NpcDialog's Sparky Fox lines, BattleService's duel / ring start toasts, the v6 update note; the touch words name
--- the buttons a phone shows (RUN, DASH, TARGET, the battle buttons)
+-- the buttons a phone shows (RUN, DASH, TARGET, the battle buttons). (held-calls TOUCHWORDS) The duel / ring start
+-- toast drops its key list on a phone (the buttons are labelled on screen; the pair takes the space before it, so
+-- "Champion Ring, round 1: Obsidian Phoenix!" ends cleanly), and the lines that read wrong with a bare "tap" ("walk to
+-- one and tap", "Walk in and tap there!", "and tap.", "tap at it") name what to tap: DungeonService's chest refusal,
+-- NpcDialog's home line and TutorialSteps' home step (the gate's prompt reads "Claim Home"), PetCareService's two
+-- renamed-station toasts
 local TOUCH = {
 	{ "Hold Shift to run (the RUN button on phones; Ctrl in a battle)", "Hold RUN to run" },
 	{ "Press Q to dash (DASH on phones)", "Tap DASH to dash" },
 	{ "F = SWITCH TARGET, E = ELEMENT, Q = SPECIAL, Shift = DASH, 1 or 2 = a helper, hold it to SWAP!",
 		"Tap SWITCH TARGET, ELEMENT, SPECIAL or DASH. Tap a helper, hold it to SWAP!" },
-	{ "F = target, E = element, Q = special, Shift = dash", "Tap the battle buttons" },
-	{ "F picks who, and Shift makes your pet dash", "TARGET picks who, and DASH makes your pet dash" },
+	{ " F = target, E = element, Q = special, Shift = dash", "" },
+	{ "F picks who, and Shift makes your pet dash", "TARGET picks the enemy, DASH dodges" },
+	{ "walk to one and press E", "walk to one and tap it" },
+	{ "Walk in and press E there!", "Walk in and tap Claim Home!" },
+	{ "Walk up to a free gate and press E.", "Walk up to a free gate and tap Claim Home." },
+	{ "press E at it to", "tap it to" },
 }
 DeviceWords.Touch = TOUCH
 
@@ -15171,7 +15184,7 @@ function DeviceWords.Prompt(cap, device)
 	device = device or DeviceWords.Device()
 	local words = "press E"
 	if device == "touch" then
-		words = "tap the button"
+		words = "tap" -- (held-calls TOUCHWORDS) was "tap the button": the prompt card names the button itself
 	elseif device == "gamepad" then
 		words = "press X"
 	end
@@ -218440,7 +218453,7 @@ return HazardService
 --                                sight; the point 3 studs over the lawn); a closed bed = soil + Stem + Sprout + `ClosedSign` ("Prestige to open"). The
 --                                lawn top is y 0.2; the interior stays clear for the roaming pets (HomeRoam)
 --                              * FoodMachine (Kitchen): the glass `Hopper` part (PetCareService's FeedPrompt), the
---                                BillboardGui `MachineSign` (Title "Food Machine", Info "Berries -> XP: press E", the
+--                                BillboardGui `MachineSign` (Title "Food Machine", Info "Berries [arrow] XP", the
 --                                TextLabel `BasketLine` HomeFx rewrites); points ChuteMouth / Tray / HopperTop / BasketTop
 --                              * Training (Gym): mats with Attachments Spot<i> (attribute Slot) on the `Deck`
 --                              * Fusion Machine: `Swirl` (a Model HomeFx spins) and `FusionPrompt` ("Fuse", owner
@@ -218471,7 +218484,6 @@ local Config = require(Shared.Config)
 local Theme = require(Shared.Theme)
 local PixelIcon = require(Shared.PixelIcon) -- (kit-b U7b) the pad signs' icons, the closed bed's star
 local WorldTag = require(Shared.WorldTag) -- (kit-b world signs) the kit's stone card every home sign is drawn as
-local DeviceWords = require(Shared.DeviceWords) -- (playtest 2026-11-28 C4) the signs that name a key, per device
 local Sign = Theme.Sign
 
 local HomeBuilder = {}
@@ -218522,6 +218534,10 @@ local SIGN_PPS = 50 -- surface signs: pixels per stud
 local TAG_NAME = 24 -- px: pad sign names (World text rule: >= 22)
 local TAG_INFO = 20 -- px: info lines (>= 18)
 local TAG_PRICE = 22
+-- (held-calls C54) a level line's arrow: the kit's pixel arrow (PixelIcon "arrow", 2 px cells) in place of a typed "->",
+-- with ARROW_GAP px of air each side; the price keeps its 10 px from the level line
+local ARROW_PX = 18
+local ARROW_GAP = 6
 -- (kit-b U7b) the signs' icons are PixelIcons (a station's TycoonCatalog Icon is a PixelIcon name); the emoji table went
 local PAD_ICON = "house" -- a pad that names no icon
 
@@ -218843,6 +218859,24 @@ local function tagFit(gui, plate, rows, reserve)
 	gui.Size = UDim2.fromOffset(max(size.X.Offset, faceW + 2 * Z.Edge), max(size.Y.Offset, faceH + 2 * Z.Edge))
 end
 
+-- (held-calls C54) "a -> b" drawn as text, the kit's pixel arrow, text in the horizontal list `row` (its layout's padding
+-- is the arrow's air): names = { first, arrow, last } for the three labels, their LayoutOrders from `order`. The arrow is a
+-- fixed ARROW_PX box hosting PixelIcon "arrow" in `color` (the muted ink of the line). -> first, arrow, last; nil (nothing
+-- built) when `text` holds no " -> "
+local function arrowParts(row, names, text, role, size, color, order)
+	local from, to = string.match(tostring(text or ""), "^(.-) %-> (.+)$")
+	if not from then
+		return nil
+	end
+	local first = tagText(row, names[1], from, role, size, color, order)
+	local arrow = tagText(row, names[2], "", role, size, color, order + 1)
+	arrow.AutomaticSize = Enum.AutomaticSize.None
+	arrow.Size = UDim2.fromOffset(ARROW_PX, ARROW_PX)
+	PixelIcon.Host(arrow, "arrow", ARROW_PX, color)
+	local last = tagText(row, names[3], to, role, size, color, order + 2)
+	return first, arrow, last
+end
+
 local function surfaceGui(part, face, name)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = name or "SignGui"
@@ -219105,7 +219139,9 @@ end
 
 -- a pixel billboard sign (World text rule): a title line and info lines on a stone card (kit-b world signs: the title
 -- in the brown ink, the info lines in the muted ink, the lip in `accent`'s lip); returns gui, labels. info.Reserve: a text
--- as long as the longest the client will write on that line (HomeFx's basket line), the card keeps room for it
+-- as long as the longest the client will write on that line (HomeFx's basket line), the card keeps room for it.
+-- (held-calls C54) info.Arrow: a line "a -> b" is a row Frame (named as the line) holding From, the kit's pixel arrow and
+-- To (arrowParts) in place of one label with a typed arrow
 function Kit.sign(adornee, name, lift, title, infos, maxDistance, accent)
 	local gui = newTag(adornee, name, 360, 120, maxDistance or 70)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, lift or 3, 0)
@@ -219115,7 +219151,17 @@ function Kit.sign(adornee, name, lift, title, infos, maxDistance, accent)
 	rows[1] = labels.Title
 	for i, info in ipairs(infos or {}) do
 		local key = info.Name or ("Info" .. i)
-		local label = tagText(plate, key, info.Text, "Body", TAG_INFO, info.Color or Sign.TextMuted, i + 1)
+		local label = nil
+		if info.Arrow then
+			local row = plainFrame(plate, key, { LayoutOrder = i + 1 })
+			listLayout(row, Enum.FillDirection.Horizontal, ARROW_GAP)
+			if arrowParts(row, { "From", "Arrow", "To" }, info.Text, "Body", TAG_INFO, info.Color or Sign.TextMuted, 1) then
+				label = row
+			else
+				row:Destroy()
+			end
+		end
+		label = label or tagText(plate, key, info.Text, "Body", TAG_INFO, info.Color or Sign.TextMuted, i + 1)
 		if info.Reserve then
 			reserve[label] = math.ceil(Theme.Measure(info.Reserve, "Body", TAG_INFO).X)
 		end
@@ -219664,7 +219710,7 @@ end
 -- Food Machine (Kitchen, contract 3.4 / 3.6; the slot swapped with the Training Place): front -Z. A wooden cabinet
 -- with iron bands on a slate plinth, a glass `Hopper` full of berries on a copper funnel (PetCareService puts the
 -- FeedPrompt on it), a dispenser mouth with a chute over a tray, a big red FEED button, the Berry Basket beside it
--- (HomeFx's berry flights land in it) and the machine's sign: "Food Machine" / "Berries -> XP: press E" + the basket
+-- (HomeFx's berry flights land in it) and the machine's sign: "Food Machine" / "Berries [arrow] XP" + the basket
 -- line (TextLabel `BasketLine`, HomeFx rewrites it from the player attribute Berries and the plot's BerryCap).
 -- Lamps (2+), a berry press barrel (3+), a shelf of bowls (4+), brass trims and a bell (5). Points ChuteMouth,
 -- Tray, HopperTop, BasketTop. <= 55 parts.
@@ -219750,14 +219796,12 @@ function Art.FoodMachine(def, level)
 	end
 	-- the machine's sign (World text rule); HomeFx rewrites BasketLine for the owner
 	Kit.sign(body, "MachineSign", (gy0 + gh + 1.6) - (0.5 + (top - 0.5) / 2), "Food Machine", {
-		{ Name = "Info", Text = "Berries -> XP: press E" },
+		-- (held-calls TOUCHWORDS) no key named: the prompt card shows E or TAP; (C54) the arrow is the kit's pixel arrow
+		{ Name = "Info", Text = "Berries -> XP", Arrow = true },
 		-- the owner's line ("1,240 / 3,000 berries", HomeFx) in the ink, the card wide enough for a big basket (review: a
 		-- BasketCap past 99,999 writes a longer line; HomeFx's R.basketFit then widens the card to fit it)
 		{ Name = "BasketLine", Text = "Berry Basket", Color = Sign.Text, Reserve = "00,000 / 00,000 berries" },
 	}, 60, Sign.Grass)
-	-- (playtest 2026-11-28 C4) "press E" in each client's device words (DeviceWords.Watch; the clones keep the mark)
-	local machineSign = body:FindFirstChild("MachineSign")
-	DeviceWords.Mark(machineSign and machineSign:FindFirstChild("Info", true))
 	tpl.Points.ChuteMouth = Vector3.new(-0.6, 2.0, z0 - 0.5)
 	tpl.Points.Tray = Vector3.new(-0.6, 1.0, z0 - 1.0)
 	tpl.Points.HopperTop = Vector3.new(0, gy0 + gh, zc)
@@ -220709,8 +220753,9 @@ local function buildClaimSign(rec)
 	local gui = surfaceGui(board, Enum.NormalId.Back, "ClaimGui")
 	local panel = boardPanel(gui, 5, 6, Sign.GrassLip)
 	boardText(panel, "FREE HOME", "Title", 52, Sign.Text, "Title", 0, 6, 340, 58)
-	-- (playtest 2026-11-28 C4) each client reads the line in its device's words (DeviceWords.Watch)
-	DeviceWords.Mark(boardText(panel, "Press E at the gate", "Body", 30, Sign.TextMuted, "Info", 0, 66, 340, 40))
+	-- (held-calls TOUCHWORDS) one line for every device, naming no key (was "Press E at the gate", re-worded per device by
+	-- DeviceWords): the gate's prompt card shows E or TAP
+	boardText(panel, "Claim it at the gate", "Body", 30, Sign.TextMuted, "Info", 0, 66, 340, 40)
 	rec.ClaimSign = m
 	return m
 end
@@ -221402,8 +221447,11 @@ local PAD_ACCENT = {
 	Prestige = Sign.Violet,
 }
 
--- the floating sign (pixel tag): icon + name, then "Lv a -> b" + price, or the lock reason; a stone card (kit-b world
--- signs: the name and the price in the ink, the level and the lock reason in the muted ink, the lip in PAD_ACCENT)
+-- the floating sign (pixel tag): icon + name, then "Lv a [arrow] b" + price, or the lock reason; a stone card (kit-b world
+-- signs: the name and the price in the ink, the level and the lock reason in the muted ink, the lip in PAD_ACCENT).
+-- (held-calls C54) the level line's typed "->" (TycoonCatalog's LevelText keeps it as data) is the kit's pixel arrow:
+-- LevelLabel "Lv 1", Arrow, NextLabel "2" (the Prestige pad: "0", Arrow, "1 star"); a line with no arrow ("Build") is one
+-- LevelLabel as before
 local function buildPadSign(anchor, pad, state)
 	local gui = newTag(anchor, "PadSign", 360, 130, PAD_SIGN_RANGE)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, PAD_SIGN_LIFT, 0)
@@ -221417,12 +221465,21 @@ local function buildPadSign(anchor, pad, state)
 	PixelIcon.Host(icon, PixelIcon.Bitmaps[pad.Icon] and pad.Icon or PAD_ICON, PixelIcon.Snap(TAG_NAME))
 	tagText(row1, "NameLabel", tostring(pad.Title or pad.Name or pad.StationId), "Title", TAG_NAME, Sign.Text, 2)
 	local row2 = plainFrame(plate, "InfoRow", { LayoutOrder = 2 })
-	listLayout(row2, Enum.FillDirection.Horizontal, 10)
+	local layout2 = listLayout(row2, Enum.FillDirection.Horizontal, 10)
 	if state == "Locked" then
 		PixelIcon.Lead(tagText(row2, "LockLabel", tostring(pad.Locked), "Body", TAG_INFO, Sign.TextMuted, 1), "lock") -- (kit-b U7b)
 	else
-		tagText(row2, "LevelLabel", tostring(pad.LevelText or ""), "Body", TAG_INFO, Sign.TextMuted, 1)
-		tagText(row2, "PriceLabel", priceText(pad), "Display", TAG_PRICE, Sign.Text, 2)
+		local _, _, nextLabel = arrowParts(row2, { "LevelLabel", "Arrow", "NextLabel" }, pad.LevelText, "Body", TAG_INFO, Sign.TextMuted, 1)
+		if nextLabel then
+			-- the arrow's air is the row's padding; the price keeps its 10 px from the level line
+			layout2.Padding = UDim.new(0, ARROW_GAP)
+			local inset = nextLabel:FindFirstChildOfClass("UIPadding") or Instance.new("UIPadding")
+			inset.PaddingRight = UDim.new(0, 10 - ARROW_GAP)
+			inset.Parent = nextLabel
+		else
+			tagText(row2, "LevelLabel", tostring(pad.LevelText or ""), "Body", TAG_INFO, Sign.TextMuted, 1)
+		end
+		tagText(row2, "PriceLabel", priceText(pad), "Display", TAG_PRICE, Sign.Text, 4)
 	end
 	tagFit(gui, plate, { row1, row2 })
 	return gui
@@ -239044,7 +239101,8 @@ return SkyService
 --   star glyph),
 --   refreshed whenever the home changes; the avatar disc shows the owner's headshot (Players:GetUserThumbnailAsync in
 --   pcall, cached per user; the silhouette built from frames is the fallback). Free plots read "Free home" /
---   "Press E at the gate" with a "+" on the disc.
+--   "Claim it at the gate" with a "+" on the disc (held-calls TOUCHWORDS: one text on every device, it names no key;
+--   the gate's prompt card shows E or TAP).
 -- * Showcase podium: the owner's best pet (highest rarity, then the better tier: Rainbow > Golden > Normal, then an
 --   equipped copy) stands on the podium by the gate with a small name / rarity tag. Pet keys (shared/PetKeys) are
 --   understood: a Golden copy or a fused hybrid is built from PetKeys.DefOf. The model is rebuilt only when that
@@ -239090,7 +239148,7 @@ SpotService.Released = Util.Signal() -- Fire(player, index)
 local BULLET = "\226\128\162"
 
 local FREE_NAME = "Free home"
-local FREE_SUB = "Press E at the gate"
+local FREE_SUB = "Claim it at the gate" -- (held-calls TOUCHWORDS) was "Press E at the gate", re-worded per device
 
 -- Showcase tag (World text rule): pixel-sized, names >= 22 px, info >= 18 px, a compact stone card (kit B).
 local TAG_W, TAG_H = 300, 96
@@ -239099,7 +239157,6 @@ local TAG_RARITY_PX = 18
 local TAG_RANGE = 80
 local TAG_LIFT = -1.2 -- studs: the plate's bottom edge sits ~0.7 stud over the highest point of the bob
 local WorldTag = require(Shared.WorldTag) -- (Pitch 2 item 04 B) the podium tag as a kit B stone card
-local DeviceWords = require(Shared.DeviceWords) -- (playtest 2026-11-28 C4) the free line in each device's words
 local Sign = Theme.Sign
 -- the stone card (px at 1080p): its wood edge and lip, the paddings, the rarity block (its edge outside it)
 local TAG = { Edge = 3, Lip = 5, PadX = 16, PadTop = 6, Gap = 3, PadBottom = 5, PillEdge = 2, PillLip = 3, PillPad = 10, MinW = 120 }
@@ -240190,9 +240247,8 @@ function SpotService.Init(lobbyInfo, deps)
 	end
 	for index = 1, spotCount do
 		if spots[index] then
-			-- (playtest 2026-11-28 C4) the free line names a key: each client shows it in its device's words
-			-- (DeviceWords.Watch: "Tap the button at the gate" on a phone); an owner's line stands as written
-			DeviceWords.Mark(spots[index].SubLabel, FREE_SUB)
+			-- (held-calls TOUCHWORDS) the free line names no key, so it is not marked (DeviceWords.Mark): every device reads
+			-- it as written and no client resizes the nameplate
 			setLabels(index, FREE_NAME, FREE_SUB)
 			setAvatar(index, "Free")
 		end
@@ -275817,8 +275873,10 @@ return CareController
 --       A payload with no Unlock (an older server) or Need 0 (the rule off) is unlocked.
 --   DailyController.TierCountdown(i, st, now) -> text   pure (gui-redo Task 10): play tier i's own countdown at server time
 --       `now`: the seconds to its minute = Min x 60 - live, live = Play.Seconds + (now - ServerNow while Play.Active, else
---       0); "13:00" (m:ss) under an hour, "2h 13m" from an hour; never below "0:01" (the server's payload marks the tier
---       Ready: the client never does on its own clock); "" for a Ready / claimed / missing tier or a Loading payload.
+--       0), in ClockText's words; never below "1s" (the server's payload marks the tier Ready: the client never does on
+--       its own clock); "" for a Ready / claimed / missing tier or a Loading payload.
+--   DailyController.ClockText(seconds) -> text   pure (held-calls C55): "13m", "43m", "1h 13m" (whole minutes rounded
+--       up, the tier names' words; was "13:00" m:ss under an hour), "45s" under a minute
 --
 -- Data: DailyState (server -> client) is the only source (DailyService builds it; nothing here decides a reward):
 --   { Loading = bool (provisional: no CLAIM), Streak, Paid, Weeks, Pet, ReadyAt (unix), KeepUntil (unix), Cell (1..7: the NEXT
@@ -275867,7 +275925,8 @@ return CareController
 --     2026-11-14), StreakChip "Streak: 9 days" (phone "Streak: 9"; hidden at 0) and VipChip "VIP x2" (VIP only) as square
 --     tags (stone, VIP gold); Cells > Cell1..7 kit B blocks (NeonKit.Card Skin "Sign", the day's DAY_COLORS on its lip,
 --     CELL_LOOK: stone, today gold, claimed the sunk well; Day "Day n" or
---     "TODAY" while today's gift is due, Art (glyph or the Week Wisp's PetViewport), Amount, Dim, Check: a big tick on a
+--     "TODAY" while today's gift is due, Art (glyph or the Week Wisp's PetViewport), Amount (held-calls C55: a claimed
+--     Tokens / Gems day's LeadIcon, the token / gem mark before the number), Dim, Check: a big tick on a
 --     claimed tile; attributes Claimed / Today / Pulsing). (Pitch 2 item 09_daily_layout B, "Prize stand") Days 1-6 are
 --     one row; Day 7 is the prize card right of it (the Week Wisp on its Plinth, its name on the Amount wood plank, Species
 --     "Epic Owl . Storm", and the week's own countdown inside it); today is raised 8 px (same bottom; never the prize card),
@@ -275892,7 +275951,10 @@ return CareController
 --     attribute Bobbing: a Ready box's gift bobs and its border pulses on the 1 s tick), Reward (the resolved amount; on a
 --     box narrower inside than WRAP_BELOW it takes two lines: "Berry" / "Basket"; look review 2: a currency on its role's
 --     tag, attribute Role, the coin / gem KindIcon before the amount), and one slot: Claim
---     (a stone "Claim" plank: DailyRequest("ClaimPlay", i)), Clock (+ ClockGlyph, a PixelIcon clock, when it fits: TierCountdown, on the 1 s tick) or
+--     (a stone "Claim" plank: DailyRequest("ClaimPlay", i)), Clock (+ ClockGlyph, a PixelIcon clock: TierCountdown, on the 1 s tick;
+--     held-calls C55: the glyph at 0.9 x the clock's size, or at 9 px for the whole row when a countdown would not fit beside
+--     the full one, then the row's countdowns at the readability floor; chosen from the widest text each box can still read,
+--     so a mark never changes size or drops as the minutes tick; dropped only in a box where not even that fits, H.clockPlan) or
 --     Check (claimed: a big tick over the Dim). PC: 260 x 250 boxes at 1080p, four on top and three under, both rows
 --     centred (the rows slide from PlayCompact to PlayFull with the body); phone: seven 104 x 204 boxes in one row; portrait:
 --     four a row, row 2 centred. Fx: the week's 24 Confetti frames (skipped on Low; kit-b U9-4, finding 26: flat bits in the
@@ -277740,6 +277802,7 @@ function H.layoutTier(cell, bw, bh, M)
 		pad.PaddingLeft, pad.PaddingRight = UDim.new(0, side), UDim.new(0, side)
 	end
 	cell.Clock.TextSize, cell.Glyph.TextSize = M.ClockText, M.ClockText
+	cell.ClockPx = M.ClockText -- (held-calls C55) the row's countdown size before H.clockPlan steps it down to the floor
 	-- (U9-4 look review) the tick at the screen's art size, as a day tile's
 	local tick = hostSize(H.px("Art"))
 	cell.Check.TextSize = tick
@@ -278019,10 +278082,117 @@ function H.paintTierBar(bar, k, paused)
 	return k
 end
 
--- the clock slot: the countdown centred with the clock glyph before it, or alone when both would not fit the box
-function H.placeClock(cell, text)
+-- (held-calls C55) the clock glyph's two sizes: "Full" (0.9 x the countdown's size, the glyph's box size + 4 and a 4 px gap)
+-- or "Small" (the kit's smallest whole mark, 9 px: PixelIcon draws only at multiples of 9, so "never under 10 px" cannot
+-- be; fix round 1: a box of the mark's own 9 px and a 3 px gap, was 9 + 2 and 3) -> px of room before the text, the
+-- glyph's box, its TextSize
+local CLOCK_SMALL = 9
+local CLOCK_SMALL_GAP = 3
+function H.clockRoom(size, step)
+	if step == "Small" then
+		return CLOCK_SMALL + CLOCK_SMALL_GAP, CLOCK_SMALL, hostSize(CLOCK_SMALL)
+	end
+	return size + 8, size + 4, size
+end
+
+-- (held-calls C55, fix round 1) the widest countdown a box `left` s from its gift can still show (DailyController.ClockText
+-- of every second from `left` down to 1) at `size` in `font`. The marks are chosen from it, not from this minute's text, so
+-- a mark never changes size or drops as the minutes tick ("2h 13m" fitting where "2h 10m" a minute later does not: the
+-- marks went 18 / 9 / none and back on a 667 to 800 px phone); it only grows when a box's widest form is behind it. The
+-- running maxima are kept per size and font (and per TextService measure: a probe text's width is part of the key)
+local clockWide, clockWideCount = {}, 0
+function H.clockWidths(size, font)
+	local key = tostring(size) .. "|" .. tostring(font) .. "|" .. tostring(H.width("0123456789hms", size, font))
+	local t = clockWide[key]
+	if not t then
+		if clockWideCount >= 16 then
+			clockWide, clockWideCount = {}, 0
+		end
+		t = { Size = size, Font = font, Sec = { [0] = 0 }, Min = { [0] = 0 }, NSec = 0, NMin = 0 }
+		clockWide[key], clockWideCount = t, clockWideCount + 1
+	end
+	return t
+end
+function H.widestClock(t, left)
+	left = math.max(1, math.ceil(tonumber(left) or 0))
+	local secs = math.min(left, 59)
+	while t.NSec < secs do
+		t.NSec = t.NSec + 1
+		t.Sec[t.NSec] = math.max(t.Sec[t.NSec - 1], H.width(DailyController.ClockText(t.NSec), t.Size, t.Font))
+	end
+	local best = t.Sec[secs]
+	if left >= 60 then
+		local m = math.ceil(left / 60)
+		while t.NMin < m do
+			t.NMin = t.NMin + 1
+			t.Min[t.NMin] = math.max(t.Min[t.NMin - 1], H.width(DailyController.ClockText(t.NMin * 60), t.Size, t.Font))
+		end
+		best = math.max(best, t.Min[m])
+	end
+	return best
+end
+
+-- (held-calls C55) the clock marks of a row of countdowns (`lefts[i]`: box i's seconds to its gift, nil for a box with no
+-- countdown) -> { Step, Size, Show = { [i] = true } }: one mark step and one countdown size for the whole row, so the
+-- marks are one size side by side. The steps in order: the full mark at the row's size, the 9 px one, then (fix round 1)
+-- the 9 px one beside the countdowns at the readability floor (H.floorPx: 15 px on a phone, was 16); the first that every
+-- box fits beside its widest text (H.widestClock) is taken. Where none fits every box, the one that fits the most boxes
+-- (the larger first) and the marks stay where they fit: a box whose text would be cut has none (a text is never cut for
+-- its glyph; was: one box over dropped every mark of the row, as at 640 x 360 and 667 x 375)
+function H.clockPlan(cells, lefts)
+	local any = nil
+	for i, cell in ipairs(cells) do
+		if lefts[i] then
+			any = cell
+			break
+		end
+	end
+	local base = any and (any.ClockPx or any.Clock.TextSize) or 16
+	local plan = { Step = "None", Size = base, Show = {} }
+	if not any then
+		return plan
+	end
+	local font = Theme.FontOf(any.Clock)
+	local steps = { { "Full", base }, { "Small", base } }
+	local floorPx = math.min(base, H.floorPx())
+	if floorPx < base then
+		steps[#steps + 1] = { "Small", floorPx }
+	end
+	local bestN = 0
+	for _, s in ipairs(steps) do
+		local step, size = s[1], s[2]
+		local widths = H.clockWidths(size, font)
+		local room = H.clockRoom(size, step)
+		local show, n, all = {}, 0, true
+		for i, cell in ipairs(cells) do
+			if lefts[i] then
+				if H.widestClock(widths, lefts[i]) + room <= (cell.Inner or 0) - K.FIT_SLACK then
+					show[i], n = true, n + 1
+				else
+					all = false
+				end
+			end
+		end
+		if n > bestN then
+			bestN = n
+			plan = { Step = step, Size = size, Show = show }
+		end
+		if all then
+			break
+		end
+	end
+	return plan
+end
+
+-- the clock slot: the countdown centred with the clock glyph before it (held-calls C55: at the row's step, H.clockPlan,
+-- and only where `show`; was dropped whenever the full glyph did not fit, as "1h 13m" on a portrait phone)
+function H.placeClock(cell, text, step, show)
+	step = step or "Full"
+	if show == nil then
+		show = true
+	end
 	local barOn = cell.Bar ~= nil and cell.Bar.Visible
-	local key = text .. "|" .. tostring(cell.SlotY) .. "|" .. tostring(cell.Inner) .. "|" .. cell.Clock.TextSize .. "|" .. tostring(barOn)
+	local key = text .. "|" .. tostring(cell.SlotY) .. "|" .. tostring(cell.Inner) .. "|" .. cell.Clock.TextSize .. "|" .. tostring(barOn) .. "|" .. step .. "|" .. tostring(show)
 	if cell.ClockKey == key then
 		return
 	end
@@ -278039,13 +278209,16 @@ function H.placeClock(cell, text)
 	end
 	local size = cell.Clock.TextSize
 	local textW = H.width(text, size, Theme.FontOf(cell.Clock))
-	local room = size + 8 -- the glyph's box (size + 4) and a 4 px gap
-	local withGlyph = text ~= "" and textW + room <= inner - K.FIT_SLACK
+	local room, glyphBox, glyphSize = H.clockRoom(size, step)
+	local withGlyph = show and text ~= "" and step ~= "None" and textW + room <= inner - K.FIT_SLACK
 	cell.Glyph.Visible = withGlyph
 	if withGlyph then
+		if cell.Glyph.TextSize ~= glyphSize then
+			cell.Glyph.TextSize = glyphSize -- the hosted PixelIcon redraws at its size
+		end
 		-- the label is shifted right by the glyph's room, so the glyph + the centred text sit centred together
 		place(cell.Clock, 4 + room, slotY, inner - room, slotH)
-		place(cell.Glyph, 4 + (inner - textW) / 2 - room / 2, slotY + (slotH - size - 4) / 2, size + 4, size + 4)
+		place(cell.Glyph, 4 + (inner - textW) / 2 - room / 2, slotY + (slotH - glyphBox) / 2, glyphBox, glyphBox)
 	else
 		place(cell.Clock, 4, slotY, inner, slotH)
 	end
@@ -278185,6 +278358,42 @@ function H.renderDaily(st, M)
 			cell.Day.TextSize, cell.Amount.TextSize = dayPx, amountPx
 		end
 	end
+	-- (held-calls C55) a claimed Tokens / Gems day keeps its currency's mark before the number (its art is under the
+	-- cover): "[token] 50", "[gem] 25", the Cloud Token coin and the gem of the Play page's tags, in one ink: the
+	-- number's muted ink (the approved picture's); Cash keeps "$400", an open day has none. (fix round 1) One size for the
+	-- row of Days 1-6, as the Play page's clocks: the glyph's size for the amount where every marked number stays whole
+	-- beside it, else 9 px; a number that even 9 px would cut keeps no mark (it is never cut for its mark: "250" in a 39 px
+	-- tile at 568 x 320 read "2..."). Redrawn when the amount's size or text changes
+	local units, rowPx = {}, nil
+	for i, cell in ipairs(U.Cells) do
+		local e = entryAt(list, i)
+		local unit = (not cell.Species and e.Claimed == true) and ((e.Kind == "Tokens" and "token") or (e.Kind == "Gems" and "gem")) or nil
+		if unit then
+			-- the px the number leaves free beside a mark and the Lead's 6 px gap
+			local free = cell.Amount.Size.X.Offset - K.FIT_SLACK - H.drawnW(cell.Amount, cell.Amount.Text, cell.Amount.TextSize) - 6
+			local px = PixelIcon.Snap(cell.Amount.TextSize * 0.9)
+			if free < px then
+				px = 9
+			end
+			if free >= px then
+				units[i] = unit
+				rowPx = math.min(rowPx or px, px)
+			end
+		end
+	end
+	for i, cell in ipairs(U.Cells) do
+		local unit = units[i]
+		local px = unit and rowPx or 0
+		local key = unit and (unit .. ":" .. px .. ":" .. cell.Amount.Text) or ""
+		if cell.UnitKey ~= key then
+			cell.UnitKey = key
+			if unit then
+				PixelIcon.Lead(cell.Amount, unit, { Px = px, Colour = SIGN.TextMuted })
+			else
+				PixelIcon.Clear(cell.Amount)
+			end
+		end
+	end
 	-- the Week Wisp line and its bar (the banner takes the line's place while it is up)
 	local banner = time() < S.BannerUntil
 	U.Banner.Visible = banner
@@ -278257,6 +278466,7 @@ function H.renderPlay(st, M)
 		end
 	end
 	local live = H.liveSeconds(st, at)
+	local clocks = {}
 	for i, cell in ipairs(U.Tiers) do
 		local t = list[i]
 		cell.Root.Visible = type(t) == "table"
@@ -278289,10 +278499,27 @@ function H.renderPlay(st, M)
 					H.paintTierBar(cell.Bar, math.floor(K.TIER_BAR.Count * math.min(1, live / need) + 1e-6), paused)
 				end
 			end
-			H.placeClock(cell, countdown)
+			clocks[i] = countdown
 			H.paintLook(cell, color, state) -- (just ready: the ink edge at once; the tick then swaps it)
 			cell.State = state
 		end
+	end
+	-- (held-calls C55) the clocks after the row is known: one glyph step and one countdown size for all of them
+	-- (H.clockPlan, from each box's seconds to its gift)
+	local shown, texts, lefts = {}, {}, {}
+	for i, cell in ipairs(U.Tiers) do
+		if clocks[i] ~= nil then
+			local n = #shown + 1
+			shown[n], texts[n] = cell, clocks[i]
+			lefts[n] = clocks[i] ~= "" and H.tierLeft(list[i], st, at) or nil
+		end
+	end
+	local plan = H.clockPlan(shown, lefts)
+	for i, cell in ipairs(shown) do
+		if cell.Clock.TextSize ~= plan.Size then
+			cell.Clock.TextSize = plan.Size
+		end
+		H.placeClock(cell, texts[i], plan.Step, plan.Show[i] == true)
 	end
 end
 
@@ -278597,12 +278824,28 @@ function DailyController.TierCountdown(i, st, at)
 	if type(t) ~= "table" or t.Claimed == true or t.Ready == true then
 		return ""
 	end
-	at = tonumber(at) or now()
-	local left = math.max(1, math.ceil((tonumber(t.Min) or 0) * 60 - H.liveSeconds(st, at)))
-	if left >= 3600 then
-		return math.floor(left / 3600) .. "h " .. math.floor((left % 3600) / 60) .. "m"
+	return DailyController.ClockText(H.tierLeft(t, st, tonumber(at) or now()))
+end
+
+-- (held-calls C55) a waiting play tier's whole seconds to its gift at server time `at`, never below 1 (TierCountdown's and
+-- H.clockPlan's one count)
+function H.tierLeft(t, st, at)
+	return math.max(1, math.ceil((tonumber(type(t) == "table" and t.Min) or 0) * 60 - H.liveSeconds(st, at)))
+end
+
+-- (held-calls C55) a countdown of `seconds` in the words of the tier names: whole minutes rounded up ("13m", "43m";
+-- from 60 of them "1h 13m", "2h 0m"), under a minute the seconds ("45s"). One rounding everywhere: 59:01 to 59:59 left
+-- read "1h 0m", as the hour form does (was "13:00" mm:ss beside "1h 13m")
+function DailyController.ClockText(seconds)
+	local left = math.max(1, math.ceil(tonumber(seconds) or 0))
+	if left < 60 then
+		return left .. "s"
 	end
-	return math.floor(left / 60) .. ":" .. string.format("%02d", left % 60)
+	local minutes = math.ceil(left / 60)
+	if minutes >= 60 then
+		return math.floor(minutes / 60) .. "h " .. (minutes % 60) .. "m"
+	end
+	return minutes .. "m"
 end
 
 function DailyController.PipShown()
@@ -294192,8 +294435,9 @@ function R.basketFit(m, label)
 		m.BasketBase = { Face = plate.Size.X.Offset, Gui = gui.Size.X.Offset }
 	end
 	local base = m.BasketBase
-	-- (playtest 2026-11-28 C4) the widest of the card's lines, not the basket's alone: a phone's "Berries -> XP: tap the
-	-- button" (DeviceWords.Watch widened the card for it) stays inside when the basket line changes
+	-- (playtest 2026-11-28 C4) the widest of the card's text lines, not the basket's alone, so no line runs out when the
+	-- basket line changes. (held-calls TOUCHWORDS / C54) the Info line is one text on every device now, a row "Berries
+	-- [arrow] XP" (a Frame, not counted here): the server's card, sized for it, stays the floor (base.Face)
 	local tw = 0
 	for _, row in ipairs(plate:GetChildren()) do
 		if row:IsA("TextLabel") and row.Visible then
@@ -304119,7 +304363,8 @@ return IndexController
 --   server only"), Rows > Row1..10 (38 px each, flat bands: Rank block, Head 34 px headshot in a square well with a
 --   mitred wood edge, Name, Value; ranks 1-3 gold, silver, bronze blocks; my own row the selected gold), YouRow
 --   ("You . 1,240 . #37" / "You . 1,240 . not in the top 100" / "You . ..." while my value is unknown), Footer
---   ("Refreshes in m:ss . tap a tab, or it turns in 0:ss", from NextAt on workspace:GetServerTimeNow()), Status
+--   ("New scores in m:ss . next page in 0:ss, or tap a tab", from NextAt on workspace:GetServerTimeNow(); held-calls
+--   C56: each clock named, was "Refreshes in m:ss . tap a tab, or it turns in 0:ss"), Status
 --   ("Loading scores..." before the first state / "No scores yet. Be the first!" for an empty page).
 -- Every text is at least 30 px (0.6 stud: the project's world-text floor); values have commas, Theme.ShortNumber from 1e6.
 -- The page turns by itself every Config.Leaderboard.TurnSeconds; a tap (SetPage) restarts that count. One 4 Hz task
@@ -304452,13 +304697,14 @@ local function footer()
 	if not ui then
 		return
 	end
-	local turn = "tap a tab, or it turns in " .. mmss(S.TurnAt - os.clock())
+	-- (held-calls C56) each clock named: the scores' refresh and the page turn
+	local turn = "next page in " .. mmss(S.TurnAt - os.clock()) .. ", or tap a tab"
 	local nextAt = S.State and tonumber(S.State.NextAt)
 	local text
 	if not nextAt then
-		text = "Tap a tab, or it turns in " .. mmss(S.TurnAt - os.clock())
+		text = "Next page in " .. mmss(S.TurnAt - os.clock()) .. ", or tap a tab"
 	elseif nextAt - Workspace:GetServerTimeNow() > 0 then
-		text = "Refreshes in " .. mmss(nextAt - Workspace:GetServerTimeNow()) .. " \194\183 " .. turn
+		text = "New scores in " .. mmss(nextAt - Workspace:GetServerTimeNow()) .. " \194\183 " .. turn
 	else
 		text = "Refreshing... \194\183 " .. turn
 	end
@@ -329129,8 +329375,9 @@ function PromptController.Init()
 			warn("[PromptController] the world boards' fit failed: " .. tostring(why))
 		end
 	end
-	-- (playtest 2026-11-28 C4) the world signs that name a key ("Press E at the gate") read this device's words and follow
-	-- a change of device (DeviceWords.Mark on the server)
+	-- (playtest 2026-11-28 C4) a world sign that names a key reads this device's words and follows a change of device
+	-- (DeviceWords.Mark on the server). (held-calls TOUCHWORDS) no sign names a key now ("Claim it at the gate"), so none
+	-- is marked; the watch stays for a future one
 	local okD, DeviceWords = pcall(require, Shared:WaitForChild("DeviceWords"))
 	if okD and type(DeviceWords) == "table" and type(DeviceWords.Watch) == "function" then
 		local okWatch, why = pcall(DeviceWords.Watch)
@@ -350724,16 +350971,16 @@ local function syncLip(obj)
 end
 CloudUI.SyncLip = syncLip
 
--- (kit-b gate U9 r4: a phone was told "press E") the words for using a world prompt on this device: "tap the button" on a
--- touch-only screen, "press X" with a gamepad and no keyboard (the prompts' gamepad key), else "press E". cap = true
--- starts them with a capital
+-- (kit-b gate U9 r4: a phone was told "press E") the words for using a world prompt on this device: "tap" on a touch-only
+-- screen (held-calls TOUCHWORDS: was "tap the button"), "press X" with a gamepad and no keyboard (the prompts' gamepad
+-- key), else "press E". cap = true starts them with a capital
 -- (playtest 2026-11-28 C4) the words live in Shared/DeviceWords, which the loading screen reads too
 function CloudUI.PromptWords(cap)
 	return DeviceWords.Prompt(cap)
 end
 
--- (playtest 2026-11-28 C4) a text in this device's words ("press E" -> "tap the button" on a phone, the known keyboard
--- phrases in touch words); the second result is true when it still names a keyboard key on a screen without one. The
+-- (playtest 2026-11-28 C4) a text in this device's words ("press E" -> "tap" on a phone, the known keyboard phrases in
+-- touch words); the second result is true when it still names a keyboard key on a screen without one. The
 -- display points pass their texts here: every toast, the tutorial card, the NPC lines (DeviceWords.Text)
 function CloudUI.DeviceText(text)
 	return DeviceWords.Text(text)
