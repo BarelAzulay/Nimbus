@@ -333,5 +333,5 @@ Found on the way, outside the stage:
 After every step: `check.mjs`, `syntax.py`, `count_locals.py`, and `--only hc_pay_same` through the slot: it must
 stay green at every commit, not only at the end. Gate: the targeted list twice, `hc_c21_quiet_rounds` and
 `hc_i3_live_share` green, `hc_pay_same` green, no failing line outside `base_reds.txt`, every log stamped. Stage S
-draws nothing, so it has no look gate. "Then full" is whole-suite point W1 (PLAN 2.5). Then the Fable max adversarial review (exploiter, unlucky player), the
-completeness critic against this note, and the fix loop until dry.
+draws nothing, so it has no look gate. "Then full" is whole-suite point W1 (PLAN 2.5). Then the Fable max adversarial
+review (exploiter, unlucky player), the completeness critic against this note, and the fix loop until dry.
