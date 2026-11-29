@@ -251873,7 +251873,9 @@ local function buildArena()
 		end
 		ui.RaidScroll.Size = UDim2.new(1, 0, 1, 0)
 		ui.LeaderScroll.Size = UDim2.new(1, 0, 1, 0)
-		local mode = w < K.FACES_NARROW and "Compact" or "Card"
+		-- (held-calls C11) a landscape phone keeps the Compact row in its wider (66%) dock too: at 844 x 390 the Card row's
+		-- faces pushed Find a match under the list's fold
+		local mode = (w < K.FACES_NARROW or short) and "Compact" or "Card"
 		ui.DuelFaces.SetMode(mode)
 		ui.RaidFaces.SetMode(mode)
 		-- (U9-7 look) a landscape phone keeps the team and Find a match: the title row (the Record box says the
@@ -252567,10 +252569,11 @@ local function relayoutSide()
 	-- "Practice duel" half under it at 640x360) and of the vitals card's name tab below it (the stack draws over that: the
 	-- player's name and trophies). Only where one really covers it (their boxes overlap, not only the edges' strokes) and
 	-- the stack fits between them, 6 px off each and under Roblox's band, it moves the least that clears both (667x375 and
-	-- 844x390: its foot was on the tab). Where it does not fit (640x360 either card, a practice card at 667x375 and
-	-- 844x390) it keeps its place: stepping down only put it on the name tab, and which of the two gives way (a card that
-	-- fits, or the tab held aside) is the owner's look call (playtest 1128 group C, held). Where it lies on the menu tiles,
-	-- they step aside (sideCoverMenu). Nothing to look up while the stack holds no card (its 10 px minimum)
+	-- 844x390: its foot was on the tab). Where it does not fit it keeps its place: stepping down only put it on the name
+	-- tab. (held-calls C13, the owner's pick A: with the slim vitals bar of C10 the card fits on every short phone; a duel
+	-- challenge's own place at 640x360 was 1 px under the pill) it steps wherever it fits and lies within the 6 px of either,
+	-- not only where a box really lies on it. Where it lies on the menu tiles, they step aside (sideCoverMenu). Nothing to
+	-- look up while the stack holds no card (its 10 px minimum)
 	local size = U.Side.AbsoluteSize
 	local cards = #U.SideCards > 0 and size.Y > 0
 	local gap = 6
@@ -252587,7 +252590,7 @@ local function relayoutSide()
 	if pill or tab then
 		local lo = math.max(0, pill and (pill.B + gap) or 0) -- the stack's highest top
 		local hi = tab and (tab.Y - gap) or area.Y -- its lowest foot
-		local covered = (pill and foot - size.Y < pill.B) or (tab and foot > tab.Y)
+		local covered = (pill and foot - size.Y < pill.B + gap) or (tab and foot > tab.Y - gap)
 		if covered and lo + size.Y <= hi then
 			foot = math.min(math.max(foot, lo + size.Y), hi)
 			bottom = area.Y - foot
@@ -297142,6 +297145,18 @@ function Vitals.DockRects(inset)
 	end
 	return out
 end
+
+-- (held-calls C10 / C11) the one rule for a short landscape screen (NeonKit.ShortLandscape: landscape, at most
+-- NeonKit.Metrics.ShortH = 500 px tall, the HUD's SMALL_PHONE), shared with the window rule's wider dock
+function Vitals.ShortLandscape(vp)
+	local ok, short = pcall(function()
+		return require(Client:WaitForChild("UI"):WaitForChild("NeonKit")).ShortLandscape(vp.X, vp.Y)
+	end)
+	if ok and type(short) == "boolean" then
+		return short
+	end
+	return vp.X >= vp.Y and vp.Y <= K.SMALL_PHONE
+end
 local CUR = Theme.Currency or {}
 
 -- Currency rows, top to bottom. Tokens is always shown (and sits right above the HP bar); the others appear
@@ -297782,6 +297797,9 @@ local function applyMargins(animate, force)
 	local currencies = visibleCurrencies()
 	local inMatch = S.match ~= nil or (player and player:GetAttribute(Config.Attr.InMatch) == true)
 	local inBattle = player ~= nil and player:GetAttribute(Config.Attr.InBattle or "InBattle") ~= nil
+	-- (held-calls C10, hc-hud fix round) a fight holds the card (BattleController's SetVitalsHidden("Battle"): Cheer up! and
+	-- Retreat take its slot); InBattle alone is no fight (a dungeon run keeps its id between its rooms and in the treasure alcove)
+	local fighting = S.vitalsOwners.Battle == true
 	-- a phone in a battle / dungeon run: the strips go into Roblox's top band when they fit there in one row (the
 	-- battle HUD owns the top corners; a landscape phone always has the room, a portrait one for a single strip),
 	-- else (a portrait phone with Cash / Gems) they keep the narrow stack and the battle HUD's fighter card narrows
@@ -297790,7 +297808,7 @@ local function applyMargins(animate, force)
 		and nCur * K.BAND_MIN_W * k + (nCur - 1) * K.STRIP_GAP * k <= vp.X - bandX - K.BAND_RIGHT
 
 	local parts = { area.X, area.Y, vp.X, vp.Y, k, touch and 1 or 0, hasPanel and 1 or 0, hasTitle and 1 or 0, topH,
-		rectKey(column), rectKey(cornerCard), inMatch and 1 or 0, topBand and 1 or 0, inBattle and 1 or 0, bandX }
+		rectKey(column), rectKey(cornerCard), inMatch and 1 or 0, topBand and 1 or 0, inBattle and 1 or 0, bandX, fighting and 1 or 0 }
 	for _, c in ipairs(currencies) do
 		table.insert(parts, c.Id)
 	end
@@ -297933,10 +297951,19 @@ local function applyMargins(animate, force)
 	--     card 28 design px shorter: at 640 x 360 its corner and shadow lay on RUN);
 	--   * on the pad the vitals step aside while the panel shows (no damage comes on the pad; the tutorial's chip docks
 	--     bottom-left there): the pitch's pad rule.
+	-- (held-calls C10, the owner's pick A "Slim bar at the bottom") on a short landscape touch phone (NeonKit.ShortLandscape:
+	-- at most 500 px tall, the HUD's SMALL_PHONE) the vitals are the slim bar wherever they show and no fight holds the card:
+	-- the lobby, a home, the stands, the party pad (where the bar has its row under the panel; else the pad rule above), a
+	-- match and its countdown, a dungeon run between its fights and its treasure alcove - one bar, the same spot, so it never
+	-- jumps when a climb starts (844 x 390 and 896 x 414 gave a match the card). Where not even the bare bar has a row (a
+	-- window docked beside it) the vitals step aside as in a match: one bar on these phones, never a second, cut form
+	-- ('SkyC...' beside a dock). A fighter's card (held hidden by the fight, its slot Cheer up! / Retreat's) keeps today's
+	-- geometry: the hold, not the InBattle attribute (hc-hud fix round: a run's id stays for the whole run). The match
+	-- card's own compact form keys on the match's no-row rule alone, as before
 	local noRow = touch and vp.X > vp.Y and (hasPanel or inMatch)
 		and not rowClear(obstacles, vitalsLeft, math.floor(vitalsW * k), vitalsBottom, vitalsH * k, tabUpPx, nameW)
-	local slim = noRow and inMatch
-	if setMatchCompact and setMatchCompact(slim and hasPanel) then
+	local slim = (noRow and inMatch) or (touch and not fighting and Vitals.ShortLandscape(vp))
+	if setMatchCompact and setMatchCompact(noRow and inMatch and hasPanel) then
 		hasPanel, hasTitle, topH = topLeftState()
 	end
 	-- (kitb-matchhud) a panel never reaches into a touch key or Roblox's jump button that shares its rows (kit-b: at 568 x 320
@@ -300970,10 +300997,18 @@ end
 -- bottom edge cut the card in half at 1080p) hides the card while it is open. `who` names the window, `on` = true while
 -- it wants the card gone; the card comes back when the last window lets go. The layout and its published edges stay as
 -- they are (nothing else moves).
+-- (held-calls C10, hc-hud fix round) the fight's own hold ("Battle") also picks the card's form on a short landscape phone
+-- (the slim bar outside a fight, the card while a fight holds it): when it flips the layout re-runs at once, so
+-- GetLayout().VitalsSlot is the card's slot before BattleController's CheerUp.Place reads it on the next line
 function HudController.SetVitalsHidden(who, on)
-	S.vitalsOwners[type(who) == "string" and who or "?"] = (on == true) or nil
+	who = type(who) == "string" and who or "?"
+	local was = S.vitalsOwners[who] == true
+	S.vitalsOwners[who] = (on == true) or nil
 	if UI.Vitals then
 		UI.Vitals.Visible = next(S.vitalsOwners) == nil
+	end
+	if who == "Battle" and was ~= (on == true) and UI.Vitals then
+		relayout()
 	end
 end
 
@@ -302434,8 +302469,13 @@ local function relayout()
 	local w, h = fitWindow()
 
 	-- narrow windows get narrower side columns, short ones the compact layout, tall ones (portrait phones) stack
-	-- the group strip, the grid and the detail card
-	local tall = w < K.TALL
+	-- the group strip, the grid and the detail card. (held-calls C11, hc-hud fix round 2) a short landscape screen
+	-- (NeonKit.ShortLandscape) stacks too: its 66% dock is 769 design px or more from a 922 px wide phone up (932 x 430),
+	-- past K.TALL, and the three columns were never laid out for so short a window (the title's count under the Elements
+	-- plank, COMMON PETS over its pips, one card a row)
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize
+	local tall = w < K.TALL or (vp ~= nil and U.Kit.ShortLandscape(vp.X, vp.Y) == true)
 	local narrow = w < K.NARROW
 	local short = h < K.SHORT -- (Phase 5: a landscape-phone sheet is tall AND short: compact header, rewards, no footer)
 	S.Narrow, S.Short, S.Tall = narrow, short, tall
@@ -307614,14 +307654,17 @@ end
 -- landscape screen the window rule docks a window right at 44% of the width, and the board reaches 55% of an 844 px
 -- screen: a window that would meet the board's edge (its stroke, shadow and a 4 px gap, and the window's 5 px bevel)
 -- gives up those few design px of width. Where it would lose more than a tenth (a 667 px phone) it keeps its size and
--- covers the board as before. Returns the design width to dock
-function Win.clearOfBoard(prefW, prefH)
+-- covers the board as before (Win.cover hides the board meanwhile). (held-calls C11, hc-hud fix round) a short landscape
+-- screen may dock it at 66%; the tenth is still weighed against the 44% width, so at 844 x 390 the window narrows clear
+-- of the board as before (the board stays) and only where it covered the board anyway (640 / 667) is it the wider one.
+-- `dock` (optional): the window's NeonKit.Dock opts (Win.SHEET, Win.CREDITS). Returns the design width to dock
+function Win.clearOfBoard(prefW, prefH, dock)
 	local vp = H.viewport()
 	local board = M.Ui and M.Ui.Board
 	if vp.Y > vp.X or not (board and board.Parent and board.Visible and M.Ui.Swing and M.Ui.Swing.Visible ~= false) then
 		return prefW
 	end
-	local ok, r = pcall(NeonKit.SideRect, prefW, prefH)
+	local ok, r = pcall(NeonKit.SideRect, prefW, prefH, nil, nil, dock)
 	if not (ok and type(r) == "table" and r.scale and r.scale > 0) then
 		return prefW
 	end
@@ -307630,7 +307673,8 @@ function Win.clearOfBoard(prefW, prefH)
 	if over <= 0 then
 		return prefW
 	end
-	local width = r.w / r.scale
+	-- (the 44% window's width at this scale: the wider short-screen dock must not turn a narrowing it allowed into a cover)
+	local width = math.min(r.w, vp.X * NeonKit.Metrics.SideMaxW) / r.scale
 	local narrower = math.floor((r.w - over) / r.scale)
 	if narrower < width * 0.9 then
 		return prefW
@@ -307644,9 +307688,21 @@ end
 -- that content width, its row count and pitch, and the gap between rows). The window is as tall as its list; where the
 -- screen caps it, it ends on a whole row (never a heading without its strip) and the rest scrolls. Returns the design
 -- height to dock, nil when it cannot tell
-function Win.fitHeight(prefW, fit)
+-- (held-calls C26, the owner's pick B "Settings alone takes the height") the main menu's list windows - Settings and its
+-- sister What's New (Win.open) - may be as tall as a portrait screen under Roblox's top bar (NeonKit.SideRect's
+-- SheetFull; every other sheet keeps the 56% rule). Settings is as tall as its list (its fit); What's New has no fit and
+-- keeps its preferred K.WIN_H (640 design px, 512 screen px: the 56% cap no longer cuts it to 349 at 360 x 640), its
+-- long list scrolling as before. `sheet`: Win.SHEET or nil. Credits keeps its sheet: nothing of it was cut, and taller
+-- it hid the title board but for its ropes and roof tip
+Win.SHEET = { SheetFull = true }
+-- (held-calls C11, hc-hud fix round 2) Credits keeps the 44% dock on a short landscape screen too: it is not one of C11's
+-- nine windows, nothing of it was cut at 44%, and its tree is the owner's approved fixture (credits_unchanged_on_signkit,
+-- tools/fixtures/credits_tree_u1.txt: at 844 x 390 with no title board the 66% dock made it 556.8 px wide, not 371.2)
+Win.CREDITS = { SideMaxW = NeonKit.Metrics.SideMaxW }
+
+function Win.fitHeight(prefW, fit, sheet)
 	local D, Z = K.WIN, SignKit.Sizes
-	local ok, r0 = pcall(NeonKit.SideRect, prefW, K.WIN_H)
+	local ok, r0 = pcall(NeonKit.SideRect, prefW, K.WIN_H, nil, nil, sheet)
 	if not (ok and type(r0) == "table" and r0.designW) then
 		return nil
 	end
@@ -307658,7 +307714,7 @@ function Win.fitHeight(prefW, fit)
 	-- lip drawn on whole screen px (SignKit.Px) under a phone's scale
 	local chrome = D.HEAD_Y + D.HEAD_H + 2 * Z.Frame + 2 * D.PAD + Z.Lip + D.SLACK
 	local want = math.ceil(chrome + spec.Content)
-	local okR, r = pcall(NeonKit.SideRect, prefW, want)
+	local okR, r = pcall(NeonKit.SideRect, prefW, want, nil, nil, sheet)
 	if not (okR and type(r) == "table" and r.designH) or r.designH >= want - 0.5 then
 		return want
 	end
@@ -307671,16 +307727,17 @@ function Win.fitHeight(prefW, fit)
 end
 
 -- a window's root, docked by the window rule (prefW x prefH design px); nil without a gui. `fit` (optional, see
--- Win.fitHeight) sizes its height to its list instead of prefH
-function Win.holder(name, prefW, prefH, fit)
+-- Win.fitHeight) sizes its height to its list instead of prefH; `sheet` (optional) the NeonKit.Dock opts: Win.SHEET
+-- (held-calls C26) or Win.CREDITS (C11 fix round 2)
+function Win.holder(name, prefW, prefH, fit, sheet)
 	Win.close()
 	local gui = Menu.gui()
 	if not gui then
 		return nil
 	end
-	prefW = Win.clearOfBoard(prefW, prefH)
+	prefW = Win.clearOfBoard(prefW, prefH, sheet)
 	if type(fit) == "function" then
-		prefH = Win.fitHeight(prefW, fit) or prefH
+		prefH = Win.fitHeight(prefW, fit, sheet) or prefH
 	end
 	-- (fix round B) on a landscape touch screen the CREDITS tag hangs at the top right, in the docked window's column: a
 	-- window cut to its whole rows no longer reaches over it, so the tag waits hidden (half a tag behind the awning) and
@@ -307691,7 +307748,7 @@ function Win.holder(name, prefW, prefH, fit)
 	local W = M.Win
 	local holder = H.frame("Window_" .. name, { Size = UDim2.fromOffset(prefW, prefH), ZIndex = 10 }, gui)
 	local fit = Util.Create("UIScale", { Name = "Fit", Scale = 1, Parent = holder })
-	W.Dock = NeonKit.Dock(holder, fit, prefW, prefH)
+	W.Dock = NeonKit.Dock(holder, fit, prefW, prefH, nil, nil, sheet)
 	W.Name, W.Holder = name, holder
 	Win.cover(holder)
 	Win.clearBehind(name)
@@ -307708,15 +307765,18 @@ end
 -- (C27 round 2: on the touch tablets, 1024 x 768 .. 1366 x 1024, the window starts 100+ px under the strips, yet a test of
 -- x alone hid the wallet while Settings / What's New / Credits was open) the window's docked box (NeonKit.Dock's Rect, not
 -- the holder's AbsolutePosition of the frame that placed it) with its awning decides, by HudController.Overlaps, as the
--- game's windows do (MenuController's HideCurrency "Over")
+-- game's windows do (MenuController's HideCurrency "Over").
+-- (held-calls C26) a portrait sheet may now reach up under the strips (Win.SHEET): the same test steps them aside there
+-- (the board's edge test stays a landscape one)
 function Win.cover(holder)
 	local vp = H.viewport()
 	local rect = M.Win.Dock and M.Win.Dock.Rect
-	if vp.X <= vp.Y or not (holder and holder.Parent and rect) then
+	if not (holder and holder.Parent and rect) then
 		return
 	end
+	local portrait = vp.X <= vp.Y
 	local board = M.Ui and M.Ui.Board
-	if board and board.Parent and M.Ui.Swing and M.Ui.Swing.Visible ~= false then
+	if not portrait and board and board.Parent and M.Ui.Swing and M.Ui.Swing.Visible ~= false then
 		local right = board.AbsolutePosition.X + board.AbsoluteSize.X + 3 + 5 + 4 + 5 -- (Win.clearOfBoard's edge)
 		if right > rect.x then
 			M.Ui.Swing.Visible = false
@@ -307725,7 +307785,7 @@ function Win.cover(holder)
 	local uis = game:GetService("UserInputService")
 	local hud = H.mod("HudController")
 	local over = false
-	if uis.TouchEnabled and hud and type(hud.Overlaps) == "function" then
+	if (uis.TouchEnabled or portrait) and hud and type(hud.Overlaps) == "function" then
 		-- (the awning: SignKit.Roof seated at RoofSeat(HEAD_Y), over the window's top by that many design px)
 		local above = math.max(0, -SignKit.RoofSeat(K.WIN.HEAD_Y)) * (rect.scale or 1)
 		local ok, _, strips = pcall(hud.Overlaps, rect, above)
@@ -307837,7 +307897,7 @@ end
 -- docked design size and rebuilt by `reopen(true)` when the screen changes size (as Credits is). Returns the list and its
 -- content width (design px)
 function Win.open(name, title, icon, prefH, reopen, fit)
-	local holder = Win.holder(name, K.WIN_W, prefH, fit)
+	local holder = Win.holder(name, K.WIN_W, prefH, fit, Win.SHEET)
 	if not holder then
 		return nil
 	end
@@ -308780,7 +308840,7 @@ end
 function MainMenuController.OpenCredits(quiet)
 	local vp = H.viewport()
 	local stacked = vp.Y > vp.X
-	local holder = Win.holder("Credits", K.CR.W, stacked and K.CR.TALL_H or K.CR.H)
+	local holder = Win.holder("Credits", K.CR.W, stacked and K.CR.TALL_H or K.CR.H, nil, Win.CREDITS)
 	if not holder then
 		return
 	end
@@ -310001,9 +310061,9 @@ local K = {
 }
 
 -- Preferred design sizes of each window (W x H). Phase 5 (6.6, the window rule): windows dock RIGHT on landscape
--- screens (NeonKit.SideRect, <= 0.44 W) and are a bottom sheet on portrait ones (the top 44% stays clear); no backdrop
--- dims the game. (lobby-shop Task 22: the Cloud Shop, its odds popup and its roulette stage left for ShopController,
--- client/UI/ShopEggs and client/UI/EggStage.)
+-- screens (NeonKit.SideRect, <= 0.44 W; <= 0.66 W on a short landscape screen, held-calls C11) and are a bottom sheet on
+-- portrait ones (the top 44% stays clear); no backdrop dims the game. (lobby-shop Task 22: the Cloud Shop, its odds popup
+-- and its roulette stage left for ShopController, client/UI/ShopEggs and client/UI/EggStage.)
 -- (LOOK-ui, kitb-look1: Stats docked 640 x 760, Index 860 x 900, Home 820 x 900, so three tops, widths and Fits) the
 -- docked windows share one box: 860 x 900, the Index's (IndexController.K.PREF_W / PREF_H; at 820 its three 1080p
 -- columns wrapped the group heading)
@@ -310601,7 +310661,7 @@ function P5.clampHint()
 	if not (f and Hint.Scale) then
 		return
 	end
-	local base = Hint.MaxW or 300
+	local base = math.min(Hint.MaxW or 300, Hint.DockW or math.huge) -- (held-calls C11: narrowed beside a dock, P5.narrowHintForDock)
 	local s = Hint.ReadScale or Hint.Scale.Scale -- (the screen's read scale relayoutMenu set; a block shrunk below is put back)
 	if Hint.Wide then
 		-- (widened or shrunk for an earlier screen) back to the column's width and the read scale first
@@ -310693,15 +310753,103 @@ function showHint(text, kind)
 	end
 	P5.paintHintChip(kind)
 	Hint.Wide = nil
+	Hint.DockW = nil -- (a new hint measures its room beside the docks afresh)
 	Hint.Scale.Scale = Hint.ReadScale or Hint.Scale.Scale -- (a block shrunk for the last text: the screen's read scale back)
 	P5.sizeHint(Hint.MaxW or 300)
 	P5.clampHint()
+	-- (held-calls C11, hc-hud fix round) the hint's column starts right of the tiles and fitted beside the 44% dock; the 66%
+	-- dock of a short landscape screen reaches over it (a window in another gui drew over the hint, Home / Stats under it).
+	-- A hint that would meet a docked window first narrows to end left of it (844 x 390: its text still >= 120 design px,
+	-- the column's own minimum); where even that meets it (640 x 360, 667 x 375: 45 px between the column and the dock) it
+	-- goes to the toast stack instead (NimbusNotify, above every window), as it does while this gui is off: never drawn
+	-- under a window or over its buttons from below. Where the toast then stands beside a 66% dock is the toasts' rule (the
+	-- owner's call O1); the hint as before when the stack is not there
+	if P5.hintOnDock() then
+		P5.narrowHintForDock()
+	end
+	if P5.hintOnDock() and P5.toast(text, kind) then
+		Hint.Frame.Visible = false
+		Hint.DockW = nil
+		return
+	end
 	Hint.Frame.Visible = true
 	task.delay(K.HINT_SECONDS, function()
 		if Hint.Token == mine and Hint.Frame then
 			Hint.Frame.Visible = false
 		end
 	end)
+end
+
+-- (held-calls C11, hc-hud fix round) true when the hint's block as placed (P5.clampHint) meets a docked window on screen
+-- (NeonKit.OpenDocks: screen px, the top bar included; 4 px of air, the block's wood edge counted)
+function P5.hintOnDock()
+	local f = Hint.Frame
+	if not (f and gui) then
+		return false
+	end
+	local ok, docks = pcall(P5.Kit.OpenDocks)
+	if not (ok and type(docks) == "table") or #docks == 0 then
+		return false
+	end
+	local s = Hint.Scale and Hint.Scale.Scale or 1
+	local w, h = f.Size.X.Offset * s, f.Size.Y.Offset * s
+	local x0 = f.Position.X.Scale * gui.AbsoluteSize.X + f.Position.X.Offset - w * f.AnchorPoint.X
+	local y0 = f.Position.Y.Scale * gui.AbsoluteSize.Y + f.Position.Y.Offset - h * f.AnchorPoint.Y
+	y0 = y0 + (gui.IgnoreGuiInset and 0 or P5.inset())
+	local AIR = 4
+	for _, d in ipairs(docks) do
+		if x0 - AIR < d.x1 and x0 + w + AIR > d.x0 and y0 - AIR < d.y1 and y0 + h + AIR > d.y0 then
+			return true
+		end
+	end
+	return false
+end
+
+-- (held-calls C11, hc-hud fix round) the hint's text wrapped narrower so its block ends AIR px left of the nearest docked
+-- window right of the column, when that leaves it at least 120 design px (the column's minimum); false when it cannot
+function P5.narrowHintForDock()
+	local f = Hint.Frame
+	local ok, docks = pcall(P5.Kit.OpenDocks)
+	if not (f and gui and Hint.Scale and ok and type(docks) == "table") then
+		return false
+	end
+	local AIR, MIN_TEXT = 4, 120
+	local x0 = f.Position.X.Scale * gui.AbsoluteSize.X + f.Position.X.Offset
+	local edge = math.huge
+	for _, d in ipairs(docks) do
+		if d.x1 > x0 then
+			if d.x0 <= x0 + AIR then
+				return false -- (a window over the column's start: no narrower block clears it)
+			end
+			edge = math.min(edge, d.x0)
+		end
+	end
+	if edge == math.huge then
+		return false
+	end
+	local s = Hint.Scale.Scale
+	local maxW = math.floor((edge - AIR - x0) / math.max(s, 0.01)) - (28 + Hint.CHIP + Hint.CHIP_GAP)
+	if maxW < MIN_TEXT then
+		return false
+	end
+	-- (kept while this hint shows: a relayout's P5.clampHint widens back to its base width, never past the dock)
+	Hint.DockW = maxW
+	Hint.Wide = nil
+	P5.sizeHint(math.min(Hint.MaxW or 300, maxW))
+	P5.clampHint()
+	return true
+end
+
+-- (roll-look review round 1; hc-hud fix round) a side message as NotifyController's toast (NimbusNotify): true when shown
+-- (or queued for room, or held), false when the stack is not there
+function P5.toast(text, kind)
+	local module = script.Parent:FindFirstChild("NotifyController")
+	local ok, nc = pcall(require, module)
+	if ok and type(nc) == "table" and type(nc.Toast) == "function" then
+		local okT, shown = pcall(nc.Toast, text, kind or "info")
+		return okT and shown == true
+	end
+	return false
 end
 
 -- the hint's block for its text wrapped at `maxW` design px: one line when it fits, the label as tall as its lines
@@ -313969,15 +314117,12 @@ end
 
 -- The menu's side hint (CareController's local refusals use it too; never in the screen centre). (roll-look review round
 -- 1) While this gui is off (the egg stage hides the HUD: HatchLook.HideHud) the hint could not be seen, so it goes to
--- NotifyController's toast stack (NimbusNotify stays on); the hint again when that is not there.
+-- NotifyController's toast stack (NimbusNotify stays on); the hint again when that is not there. (held-calls C11) So does a
+-- hint that would meet a docked window (showHint).
 function MenuController.Hint(text, kind)
 	if initialized and type(text) == "string" then
-		if gui and gui.Enabled == false then
-			local module = script.Parent:FindFirstChild("NotifyController")
-			local ok, nc = pcall(require, module)
-			if ok and type(nc) == "table" and type(nc.Toast) == "function" and nc.Toast(text, kind or "info") then
-				return
-			end
+		if gui and gui.Enabled == false and P5.toast(text, kind) then
+			return
 		end
 		showHint(text, kind)
 	end
@@ -362379,6 +362524,12 @@ NeonKit.Metrics = {
 	Margin = 12, -- window rule: screen margin x the screen factor
 	Inset = 58, -- window rule: Roblox's top bar
 	SideMaxW = 0.44, -- landscape: a docked window is at most this much of the width
+	-- (held-calls C11, the owner's pick A) ... and on a short landscape screen (NeonKit.ShortLandscape, any input) this much:
+	-- 422 px at 640 x 360, 557 at 844 x 390, so a window's titles and tags read whole beside the menu column
+	SideMaxWShort = 0.66,
+	-- (held-calls C10 / C11) a "short landscape" screen: landscape and at most this many px tall (NeonKit.ShortLandscape; the
+	-- HUD's SMALL_PHONE, where Roblox's touch controls shrink): the one threshold every short-phone rule reads
+	ShortH = 500,
 	SheetMaxH = 0.56, -- portrait: a bottom sheet is at most this much of the height
 	SheetScale = 0.8,
 	MinScaleDesktop = 0.85,
@@ -363513,16 +363664,28 @@ local function viewport()
 	return vp
 end
 
+-- (held-calls C10 / C11) true on a short landscape screen: W >= H and H <= Metrics.ShortH (500 px). The HUD's slim vitals bar
+-- (with a touch test) and the window rule's wider dock read this one rule, so 889 x 500 behaves the same everywhere
+function NeonKit.ShortLandscape(W, H)
+	W, H = tonumber(W), tonumber(H)
+	return W ~= nil and H ~= nil and W >= H and H <= MX.ShortH
+end
+
 -- The window rule (contract 6.6, the prototype's side_rect). Returns screen pixels (top bar included):
 --   x, y, w, h   the window's box on screen;  scale  the UIScale to put on a window designed at designW x designH;
---   mode         "Side" (landscape: docked right, <= 44% of the width, never left of 0.56 W - margin, on the bottom
---                margin below the top bar; U9-7 look: it was centred, which put a short dock's roof into the HUD's
---                currency strips at 1080p, so a dock that is not full height now sits on the bottom margin, clear of
---                the top-right corner) | "Sheet" (portrait: a bottom sheet, scale 0.8, full width minus the
---                margins, <= 56% of the height: the top 44% where the character stands stays clear)
+--   mode         "Side" (landscape: docked right, <= 44% of the width, never left of 0.56 W - margin - on a short
+--                landscape screen (NeonKit.ShortLandscape: at most 500 px tall) <= 66%, never left of 0.34 W - margin
+--                (held-calls C11) - on the bottom margin below the top bar; U9-7 look: it was centred, which put a short
+--                dock's roof into the HUD's currency strips at 1080p, so a dock that is not full height now sits on the
+--                bottom margin, clear of the top-right corner) | "Sheet" (portrait: a bottom sheet, scale 0.8, full width
+--                minus the margins, <= 56% of the height: the top 44% where the character stands stays clear; with
+--                opts.SheetFull as tall as the screen under Roblox's top bar, its margin kept: held-calls C26, the main
+--                menu's Settings / What's New only)
 -- prefW / prefH: the preferred window size in design px; minW / minH (optional): the smallest design size the
 -- content accepts (the scale shrinks instead, down to the phone scale).
--- opts (optional, tests): { Width, Height, Touch } override the screen.
+-- opts (optional): { Width, Height, Touch } override the screen (tests); SheetFull (held-calls C26) the full-height sheet;
+-- SideMaxW (held-calls C11, hc-hud fix round 2) the landscape share for this window whatever the screen's height (the main
+-- menu's Credits keeps Metrics.SideMaxW: it is not one of C11's nine windows and its look is an approved fixture).
 function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 	opts = opts or {}
 	local vp = viewport()
@@ -363539,7 +363702,8 @@ function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 	local inset = MX.Inset
 	local rect
 	if W >= H then
-		local maxW, maxH = W * MX.SideMaxW, H - inset - 2 * m
+		local share = tonumber(opts.SideMaxW) or (NeonKit.ShortLandscape(W, H) and MX.SideMaxWShort or MX.SideMaxW)
+		local maxW, maxH = W * share, H - inset - 2 * m
 		local scale = f
 		if prefW * scale > maxW then
 			if touch then
@@ -363571,9 +363735,10 @@ function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 			mode = "Side",
 		}
 	else
-		-- the sheet (with its bottom margin) stays inside the lower 56%: its top edge is never above 0.44 H
+		-- the sheet (with its bottom margin) stays inside the lower 56%: its top edge is never above 0.44 H; (held-calls
+		-- C26) a SheetFull sheet may reach the margin under Roblox's top bar (it is still only as tall as its content)
 		local scale = MX.SheetScale
-		local room = H * MX.SheetMaxH - m
+		local room = opts.SheetFull and (H - inset - 2 * m) or (H * MX.SheetMaxH - m)
 		local w = (W - 2 * m) / scale
 		local h = math.min(prefH, room / scale)
 		if minH and h < minH then
@@ -363676,7 +363841,9 @@ end
 -- cursor is free; hiding / removing / destroying the holder releases it (independent of Disconnect). `uiScale` (optional) is the UIScale to drive; without one a UIScale "DockScale" is added
 -- (or reused) on the holder. Returns { Rect, Refresh(), Disconnect() }; Rect is the last SideRect.
 -- The holder's Position is in ITS gui's area: a ScreenGui with IgnoreGuiInset = false starts below the top bar.
-function NeonKit.Dock(holder, uiScale, prefW, prefH, minW, minH)
+-- `opts` (optional) goes to SideRect as it is (held-calls C26: { SheetFull = true } for Settings / What's New; C11 fix
+-- round 2: { SideMaxW = Metrics.SideMaxW } for Credits).
+function NeonKit.Dock(holder, uiScale, prefW, prefH, minW, minH, opts)
 	local dock = { Rect = nil }
 	if not holder then
 		return dock
@@ -363693,7 +363860,7 @@ function NeonKit.Dock(holder, uiScale, prefW, prefH, minW, minH)
 		if not holder.Parent then
 			return
 		end
-		local r = NeonKit.SideRect(prefW, prefH, minW, minH)
+		local r = NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 		dock.Rect = r
 		holder.AnchorPoint = Vector2.new(0, 0)
 		holder.Position = UDim2.fromOffset(math.floor(r.x + 0.5), math.floor(r.y - guiInsetOf(holder) + 0.5))
