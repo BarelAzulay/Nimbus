@@ -98,10 +98,12 @@ def main():
                 tail = out_w.decode("utf-8", "replace").rstrip().split("\n")
                 summary = [ln for ln in tail if ln.startswith("SUMMARY:")]
                 if summary:
-                    # the counting clock turns the wall-time targets (perf) into misses on BOTH sides: named, so nobody
-                    # reads this count as the report's real one
+                    # the report's own verdict at this base, printed so nobody has to guess what "identical" was identical
+                    # to. These are the report's misses, not the counting clock's: on 2026-11-29 (held-calls dab6f662) the
+                    # real-clock runs printed the same counts and the same MISS lines (quick xpmult=2: 60 of 69; full: 67
+                    # of 69, the two raid targets "solo <= 15% a cell" and "3 teams 25-55%")
                     misses = [ln.strip() for ln in tail if ln.startswith("  MISS ")]
-                    print("             its %s (on the counting clock, the same on both sides)" % summary[-1].strip(), flush=True)
+                    print("             its %s (the same on both sides; the seconds are the counting clock's)" % summary[-1].strip(), flush=True)
                     for ln in misses:
                         print("               %s" % ln[:150], flush=True)
                 continue
