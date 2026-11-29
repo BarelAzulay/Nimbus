@@ -1162,6 +1162,14 @@ local function clientScenarios()
 		mark = #Mock.RemoteLog
 		FC.Fuse()
 		advance(0.1)
+		-- (held-calls C14) a Mix asks first: Fuse() opens the stone confirm and sends nothing; the confirm's Fuse! sends
+		T.eq(#KC.serverCalls("Fusion", mark), 0, "fusion window: FUSE on Mix asks first (nothing sent before the confirm's Fuse!)")
+		local yes = find(g, "ConfirmFuse")
+		T.check(yes ~= nil and yes.Visible, "fusion window: ...the confirm's Fuse! shows")
+		if yes then
+			Mock.Click(yes)
+		end
+		advance(0.1)
 		local mc = KC.serverCalls("Fusion", mark)
 		T.check(#mc == 1 and mc[1].args[1] == "Mix" and mc[1].args[2] == "pip_penguin" and mc[1].args[3] == "ember_phoenix", "fusion window: FUSE sends Fusion(\"Mix\", body, style)")
 		KC.toClient("Fusion", "Result", { Ok = false, Action = "Mix", Reason = "x", Quiet = true })

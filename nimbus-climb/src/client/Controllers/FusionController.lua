@@ -172,6 +172,16 @@ local K = {
 		Bottom = 48, LineH = 40, Text = 15, PillH = 30, PillPad = 8, PillGap = 6, CostH = 40, FuseH = 60, FuseHMin = 48, HintH = 36,
 		ChipH = 44, ChipGap = 4, ChipTop = 4, ChipPad = 8, ChipText = 15, ChipMin = 15, Badge = 20, BadgeText = 15, OutMin = 14,
 	},
+	-- (held-calls C14) the Mix confirm: W the box's width (690 on PC: 356 tall with three one-line rows), a box under Stack
+	-- wide puts each label over its text, TextX where a row's text starts, Edge / Lip a row's wood edge and lip. Per mode:
+	-- Text / Line the rows' size and line height (a row is one line taller than one line of text needs, and grows by
+	-- Line per wrapped line), Gap between rows (Gap - 2 x Edge of cream shows), Top = the title's band, Foot = the
+	-- buttons' band, Margin = the least gap to the window. PC: 3 + 3 x 60 + 2 x 11 + 3 = 208 = 356 - 62 - 86
+	CONFIRM = {
+		W = 690, Stack = 460, TextX = 124, Edge = 3, Lip = 5,
+		PC = { Text = 19, Line = 23, Title = 32, TitleY = 12, Top = 62, Row = 60, Gap = 11, Foot = 86, ButtonH = 56, ButtonUp = 14, Margin = 20 },
+		PHONE = { Text = 18, Line = 22, Title = 26, TitleY = 4, Top = 46, Row = 52, Gap = 10, Foot = 66, ButtonH = 48, ButtonUp = 10, Margin = 6 },
+	},
 }
 -- the Mix move choice: letter 1 = the parent of the normal attack, letter 2 = the parent of the special (B Body, S Style)
 local MOVES = { BB = true, BS = true, SB = true, SS = true }
@@ -251,7 +261,7 @@ local TEXTS = {
 	TipMix = "Tap a slot to pick a pet: Body first, then Style.",
 	TipPhone = "Tap the copies to pick another pet. %d copies make 1 Golden; %d Golden make 1 Rainbow.",
 	InfoPC = "Your hybrid gets its own random look. Hybrids are one of a kind and can't be fused again.",
-	InfoPhone = "Body first, then Style. Your hybrid gets its own random look.",
+	InfoPhone = "Body first, then Style. Both pets are used up.", -- (held-calls C14) the phone line says the pets are used up
 	LockedSub = "Fuse 3 copies into a Golden or Rainbow pet, or mix two pets into a brand-new hybrid!",
 	-- the HintLine when the picker would have nothing to show (review fix)
 	EmptyNoPets = "No pets yet! Spin a roulette in the Shop to hatch one.",
@@ -719,6 +729,10 @@ function H.computePlan()
 		plan.ResultDef = okDef and def or nil
 		plan.ResultSig = "mix:" .. pa.PetId .. "+" .. pb.PetId .. "@" .. tostring(tier) .. "#" .. tostring(elements[1])
 		plan.ResultName = (tier ~= "Normal" and (tier .. " ") or "") .. name
+		-- (held-calls C14) the level the hybrid starts at: the parents' mean, rounded down (FusionService's plan.Level)
+		local okA, la = pcall(State.PetLevel, a)
+		local okB, lb = pcall(State.PetLevel, b)
+		plan.Level = math.max(1, math.floor(((okA and tonumber(la) or 1) + (okB and tonumber(lb) or 1)) / 2))
 		plan.Rarity = rarity
 		plan.Tier = tier
 		plan.Elements = elements
@@ -1139,6 +1153,7 @@ function H.build()
 	PixelIcon.Host(U.LockedIcon, ICON.Machine, 54) -- (kit-b U7b)
 	U.LockedText = label(U.Locked, "Text", "Heading", 24, { ZIndex = 21, TextWrapped = true, TextTruncate = Enum.TextTruncate.None })
 	U.LockedSub = label(U.Locked, "Sub", "Body", 20, { ZIndex = 21, Text = TEXTS.LockedSub, TextWrapped = true, TextColor3 = C.Muted, TextTruncate = Enum.TextTruncate.None })
+	H.buildConfirm(panel) -- (held-calls C14) the stone confirm a Mix asks first
 	-- the cursor is free while the window is shown (client/MouseLock, as the docked windows)
 	local mouseLock = Client:FindFirstChild("MouseLock")
 	local okLock, lock = pcall(function()
@@ -1146,6 +1161,232 @@ function H.build()
 	end)
 	if okLock and type(lock) == "table" and type(lock.WatchVisible) == "function" then
 		safe("mouse lock", lock.WatchVisible, "Dock:" .. holder.Name, holder)
+	end
+end
+
+----------------------------------------------------------------------
+-- (held-calls C14, the owner's pick A "A stone confirm before FUSE!") a Mix uses both pets up, so FUSE! asks first: a
+-- small kit B sign over the dimmed window (the Prestige confirm's build: MenuController's ConfirmPrestige), FuseConfirm (a
+-- navy shade, a tap on it closes) > Box (stone in a 6 px wood edge) > Title "Fuse these two?", Lines (a ScrollingFrame:
+-- Line_Used "Used up" in red, Line_Get "You get" in green, Line_Start "Starts at" in wood; each a raised stone row with its
+-- Label and its wrapped Text, as tall as its words), Buttons > ConfirmFuse "Fuse!" (green: the only part that sends) and
+-- CancelFuse "Not yet" (stone). Not yet, Esc / B and the shade close it and change nothing. PC: 690 x 356 design px with
+-- one line a row, centred on the window; a long name wraps inside its row and the sign grows by that line. Phones: as wide
+-- as the window allows, the rows scroll past its height and Fuse! reads "Read all" until the list has been scrolled to its
+-- end (C35's rule); a box under K.CONFIRM.Stack wide puts each label over its text. Upgrade does not ask.
+----------------------------------------------------------------------
+function H.buildConfirm(panel)
+	local shade = Util.Create("TextButton", {
+		Name = "FuseConfirm", Text = "", AutoButtonColor = false, BackgroundColor3 = C.Navy, BackgroundTransparency = 0.35, BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 40, Parent = panel,
+	})
+	shade.Activated:Connect(function()
+		safe("confirm shade", H.showConfirm, false)
+	end)
+	U.Confirm = shade
+	local box = Util.Create("Frame", {
+		Name = "Box", Active = true, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BorderSizePixel = 0,
+		Size = UDim2.fromOffset(K.CONFIRM.W, 356), ZIndex = 41, Parent = shade,
+	})
+	CloudUI.SignBlock(box, "Stone", { Face = C.Stone, Edge = C.Wood, EdgePx = 6, Pad = false })
+	U.ConfirmBox = box
+	U.ConfirmTitle = Theme.StyleTitle(label(box, "Title", "Title", 32, { Text = "Fuse these two?", ZIndex = 42, TextTruncate = Enum.TextTruncate.None }), "Section")
+	local list = SignKit.Scroll(Util.Create("ScrollingFrame", {
+		Name = "Lines", BackgroundTransparency = 1, BorderSizePixel = 0, ScrollingDirection = Enum.ScrollingDirection.Y,
+		CanvasSize = UDim2.fromOffset(0, 0), ZIndex = 42, Parent = box,
+	}))
+	list.ScrollBarImageColor3 = C.Wood
+	U.ConfirmList = list
+	U.ConfirmRows = {}
+	for i, spec in ipairs({ { "Used", "Used up", C.Bad }, { "Get", "You get", C.Good }, { "Start", "Starts at", C.Wood } }) do
+		local line = Util.Create("Frame", { Name = "Line_" .. spec[1], BorderSizePixel = 0, LayoutOrder = i, ZIndex = 42, Parent = list })
+		CloudUI.SignBlock(line, "Stone", { Face = C.Tile, LipColor = SIGN.StoneLip, EdgePx = K.CONFIRM.Edge, LipPx = K.CONFIRM.Lip, Pad = false })
+		local name = label(line, "Label", "Heading", 19, { Text = spec[2], TextColor3 = spec[3], TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 43, TextTruncate = Enum.TextTruncate.None })
+		local text = label(line, "Text", "Body", 19, {
+			TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 43, TextTruncate = Enum.TextTruncate.None,
+		})
+		U.ConfirmRows[i] = { Id = spec[1], Line = line, Label = name, Text = text }
+	end
+	local buttons = Util.Create("Frame", { Name = "Buttons", BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 1), ZIndex = 42, Parent = box })
+	Util.Create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 14), Parent = buttons,
+	})
+	U.ConfirmButtons = buttons
+	U.ConfirmYes = CloudUI.Button({
+		Name = "ConfirmFuse", Text = "Fuse!", Style = "Green", Skin = "Sign", Size = UDim2.fromOffset(220, 56), TextSize = 25, LayoutOrder = 1, ZIndex = 43,
+		Callback = function()
+			safe("confirm yes", H.confirmYes)
+		end,
+		Parent = buttons,
+	})
+	U.ConfirmNo = CloudUI.Button({
+		Name = "CancelFuse", Text = "Not yet", Style = "Blue", Skin = "Sign", Size = UDim2.fromOffset(170, 56), TextSize = 23, LayoutOrder = 2, ZIndex = 43,
+		Callback = function()
+			safe("confirm no", H.showConfirm, false)
+		end,
+		Parent = buttons,
+	})
+	-- only a scroll to the end reads the list (C35): the fit never does
+	list:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		local scrolls, endY = H.confirmScrolls()
+		if scrolls and not U.ConfirmRead and list.CanvasPosition.Y >= endY - 2 then
+			U.ConfirmRead = true
+			H.paintConfirmYes()
+		end
+	end)
+	for _, prop in ipairs({ "AbsoluteCanvasSize", "AbsoluteWindowSize" }) do
+		pcall(function()
+			list:GetPropertyChangedSignal(prop):Connect(function()
+				if shade.Visible then
+					H.paintConfirmYes()
+				end
+			end)
+		end)
+	end
+end
+
+-- whether the confirm's list scrolls, and where its end is (the frame's own numbers where the engine has them: the
+-- reachable end; H.fitConfirm's sum otherwise) -> scrolls, endY
+function H.confirmScrolls()
+	local list = U.ConfirmList
+	local ok, canvas, window = pcall(function()
+		return list.AbsoluteCanvasSize.Y, list.AbsoluteWindowSize.Y
+	end)
+	if ok and type(canvas) == "number" and type(window) == "number" and window > 0 then
+		return canvas - window > 1, canvas - window
+	end
+	return U.ConfirmEndY ~= nil, U.ConfirmEndY or 0
+end
+
+function H.paintConfirmYes()
+	local wait = H.confirmScrolls() and not U.ConfirmRead
+	U.ConfirmYes:SetAttribute("Disabled", wait)
+	U.ConfirmYes.Text = wait and "Read all" or "Fuse!"
+end
+
+-- the rows a text word-wraps into at `width` design px: greedy, as Roblox wraps, each line measured whole with the Body
+-- role (Theme.Measure: TextService on the role's font with the role's spare, as its drawn face is wider). A side-by-side
+-- row is a line taller than its rows need (one more line still fits), a stacked row's text box is not: it measures
+-- against 4 % less room
+function H.confirmRows(text, size, width, tight)
+	local room = tight and width / 1.04 or width
+	local rows, line = 1, ""
+	for word in string.gmatch(tostring(text), "%S+") do
+		local try = (line == "") and word or (line .. " " .. word)
+		if line ~= "" and H.width(try, size, "Body") > room then
+			rows, line = rows + 1, word
+		else
+			line = try
+		end
+	end
+	return rows
+end
+
+-- the sign at the window's size: its width, each row as tall as its words, the list as tall as its rows or the room
+-- the window has (it scrolls past that, stopping at a whole row), the box as tall as the list and its title and buttons.
+-- Each row's wood edge (K.CONFIRM.Edge) draws outside its box, so the rows sit that far inside the list (it clips)
+function H.fitConfirm()
+	if not U.ConfirmBox then
+		return
+	end
+	local phone = S.Mode == "Phone"
+	local M = phone and K.CONFIRM.PHONE or K.CONFIRM.PC
+	local E, lip = K.CONFIRM.Edge, K.CONFIRM.Lip
+	local W, Hh = S.W or K.CONFIRM.W, S.H or 356
+	local boxW = math.min(K.CONFIRM.W, W - 2 * M.Margin)
+	local stacked = boxW < K.CONFIRM.Stack
+	local lineW = boxW - 32
+	-- a phone's rows leave the list's scroll bar its room (SignKit's 8 px bar and 4 px of air)
+	local rowW = lineW - (phone and 12 or 0) - 2 * E
+	U.ConfirmTitle.TextSize = M.Title
+	place(U.ConfirmTitle, 16, M.TitleY, boxW - 32, 40)
+	local content, heights = E, {}
+	for i, row in ipairs(U.ConfirmRows) do
+		local textW = stacked and (rowW - 24) or (rowW - K.CONFIRM.TextX - 12)
+		local rows = H.confirmRows(row.Text.Text, M.Text, textW, stacked)
+		local rowH
+		row.Label.TextSize, row.Text.TextSize = M.Text, M.Text
+		if stacked then
+			-- the label over its text (a narrow box: a portrait phone), the text from the top of its box
+			rowH = 6 + 24 + rows * M.Line + 6 + lip
+			row.Text.TextYAlignment = Enum.TextYAlignment.Top
+			place(row.Label, 12, 6, rowW - 24, 24)
+			place(row.Text, 12, 30, textW, rows * M.Line)
+		else
+			rowH = M.Row + (rows - 1) * M.Line
+			row.Text.TextYAlignment = Enum.TextYAlignment.Center
+			place(row.Label, 12, 0, K.CONFIRM.TextX - 16, rowH - lip)
+			place(row.Text, K.CONFIRM.TextX, 0, textW, rowH - lip) -- (the lip below)
+		end
+		content = content + (i > 1 and M.Gap or 0)
+		place(row.Line, E, content, rowW, rowH)
+		content = content + rowH
+		heights[i] = rowH
+	end
+	content = content + E
+	local room = Hh - 2 * M.Margin
+	local listH = math.min(content, room - M.Top - M.Foot)
+	if listH < content then
+		-- a list that scrolls stops at a whole row, its edge included (C35: it sliced a row mid-text)
+		local whole = 0
+		for i, h in ipairs(heights) do
+			local nextH = (i > 1 and whole + M.Gap or E) + h
+			if nextH + E > listH then
+				break
+			end
+			whole = nextH
+		end
+		listH = whole > 0 and (whole + E) or listH
+	end
+	-- TextBounds-free: the scroll's end in screen px (the window's scales sit above the box)
+	local scale = (U.Fit and U.Fit.Scale or 1) * (U.Pop and U.Pop.Scale or 1)
+	U.ConfirmEndY = listH < content and math.max(0, (content - listH) * scale) or nil
+	U.ConfirmList.CanvasSize = UDim2.fromOffset(0, content)
+	place(U.ConfirmList, 16, M.Top, lineW, listH)
+	-- the two buttons share their row (the box less its 16 px margins): a narrow box never pushes them onto the wood
+	local btnW = boxW - 32
+	local yesW = math.min(220, math.floor((btnW - 14) * 0.56))
+	U.ConfirmYes.Size = UDim2.fromOffset(yesW, M.ButtonH)
+	U.ConfirmNo.Size = UDim2.fromOffset(math.min(170, btnW - 14 - yesW), M.ButtonH)
+	U.ConfirmButtons.Size = UDim2.fromOffset(btnW, M.ButtonH)
+	U.ConfirmButtons.Position = UDim2.new(0.5, 0, 1, -M.ButtonUp)
+	U.ConfirmBox.Size = UDim2.fromOffset(boxW, M.Top + listH + M.Foot)
+	H.paintConfirmYes()
+end
+
+-- shows the confirm for `plan` (its texts from the preview the page shows) or hides it
+function H.showConfirm(on, plan)
+	if not U.Confirm then
+		return
+	end
+	if not on then
+		U.Confirm.Visible = false
+		U.ConfirmFor = nil
+		return
+	end
+	local a, b = S.MixA, S.MixB
+	local rows = U.ConfirmRows
+	rows[1].Text.Text = H.nameOf(H.def(a), a) .. " and " .. H.nameOf(H.def(b), b) .. ". Both are gone for good."
+	rows[2].Text.Text = tostring(plan.ResultName or "Hybrid") .. ", a new " .. tostring(plan.Rarity or "") .. " hybrid with its own look"
+	rows[3].Text.Text = "Lv " .. tostring(plan.Level or 1) .. " with no evolution stars. It can't be fused again."
+	U.ConfirmFor = { A = a, B = b, Moves = FusionController.Moves() }
+	U.ConfirmRead = false
+	U.ConfirmList.CanvasPosition = Vector2.new(0, 0)
+	U.Confirm.Visible = true
+	H.fitConfirm()
+end
+
+-- the confirm's Fuse!: the same checks FUSE! makes, for the pets it named, then the request
+function H.confirmYes()
+	local asked = U.ConfirmFor
+	if not (U.Confirm and U.Confirm.Visible and asked) or not S.Open or S.Pending or S.Animating or U.ConfirmYes:GetAttribute("Disabled") == true then
+		return
+	end
+	H.showConfirm(false)
+	local plan, remote = H.readyToFuse()
+	if plan and plan.Action == "Mix" and S.MixA == asked.A and S.MixB == asked.B and FusionController.Moves() == asked.Moves then
+		H.send(plan, remote)
 	end
 end
 
@@ -1186,6 +1427,9 @@ function H.layout()
 	H.layoutLocked(W, B)
 	H.refresh()
 	H.coverColumn()
+	if U.Confirm and U.Confirm.Visible then
+		H.fitConfirm() -- (held-calls C14) the confirm follows a new screen size
+	end
 end
 
 function H.layoutHeader()
@@ -2774,9 +3018,11 @@ function H.coverColumn()
 	H.syncTouch()
 end
 
--- Esc / B: our sheet first, then the window
+-- Esc / B: the confirm first (held-calls C14), then our sheet, then the window
 function H.back()
-	if S.Sheet and PetPicker.IsOpen() then
+	if U.Confirm and U.Confirm.Visible then
+		H.showConfirm(false)
+	elseif S.Sheet and PetPicker.IsOpen() then
 		H.closeSheet()
 	elseif S.Open then
 		FusionController.Close()
@@ -2899,23 +3145,43 @@ function FusionController.MovesText(bodyKey, styleKey, moves)
 	}
 end
 
-function FusionController.Fuse()
-	if not S.Open or S.Pending or S.Animating then
-		return false
-	end
+-- the checks FUSE! makes before anything is sent -> plan, remote (nil when the fuse cannot go now)
+function H.readyToFuse()
 	local plan = H.computePlan()
 	S.Plan = plan
 	local machine = S.AtMachine or H.myMachine()
 	S.MachineNear = machine == nil or H.distanceTo(machine) <= K.NEAR_RANGE
 	if not plan.Ok or not S.MachineNear then
 		H.refresh()
-		return false
+		return nil
 	end
 	local remote = H.remote()
 	if not remote then
 		warnOnce("remote", "the Fusion remote is missing")
+		return nil
+	end
+	return plan, remote
+end
+
+-- FUSE!: an Upgrade is sent at once; (held-calls C14) a Mix asks first. The confirm opens here, above the token and
+-- pending lines, so "Not yet" leaves nothing pending: only its "Fuse!" (H.confirmYes) runs H.send
+function FusionController.Fuse()
+	if not S.Open or S.Pending or S.Animating or (U.Confirm and U.Confirm.Visible) then
 		return false
 	end
+	local plan, remote = H.readyToFuse()
+	if not plan then
+		return false
+	end
+	if plan.Action == "Mix" then
+		H.showConfirm(true, plan)
+		return false
+	end
+	return H.send(plan, remote)
+end
+
+-- the request: the token, the pending state, the remote, the inputs' glow and the timeout
+function H.send(plan, remote)
 	S.FuseToken = S.FuseToken + 1
 	local token = S.FuseToken
 	S.Pending = { Action = plan.Action, Token = token, At = os.clock(), Inputs = plan.Inputs }
@@ -2991,6 +3257,7 @@ end
 
 function FusionController.Close()
 	H.closeSheet()
+	H.showConfirm(false) -- (held-calls C14) a new open starts without the confirm
 	if not S.Open then
 		return
 	end

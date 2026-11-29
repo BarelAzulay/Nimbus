@@ -399,8 +399,9 @@ reports.
   `battle[:fighter|raid|dungeon|duel|spectate|ring[:<phase>]]` with the phases `fight` / `ready` / `result` / `lost` /
   `cleared` (fighter card, helper portraits, enemy rows, the action cluster) and `solo` (a fight with my fighter alone,
   no helpers: `battle:raid:solo`, `battle:dungeon:solo`, the action keys with no helper column), `home` / `feed` / `garden` / `train` /
-  `team` / `looks[:epic]` / `stats` / `fusion[:mix]` (the care windows on NeonKit: the Home strip, the one-button Food
-  Machine with the Berry Basket, the Team of 3 with FIGHTER / HELPER, evolved looks), `mainmenu[:updates|credits]`,
+  `team` / `looks[:epic]` / `stats` / `fusion[:mix[:confirm|confirmlong]]` (the care windows on NeonKit: the Home strip, the one-button Food
+  Machine with the Berry Basket, the Team of 3 with FIGHTER / HELPER, evolved looks; held-calls C14: `fusion:mix:confirm`
+  the Mix confirm over the window, `confirmlong` with the catalog's two longest names), `mainmenu[:updates|credits]`,
   `loading` and `settings[:hud]` (the loading screen, the main menu before PLAY and the settings window),
   `dungeon[:lobby|party|leader|countdown|run|loot|treasure|end|wipe]` (DungeonController's window, run card and end
   card), `obby[:picker|party|toast]` (ObbyController's level picker) and `arena[:team|duels|raid|leaders|side|practice|dungeon]`

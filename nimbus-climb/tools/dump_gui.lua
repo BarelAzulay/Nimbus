@@ -4484,6 +4484,63 @@ SCENARIOS.fusion = function(view)
 end
 -- [gui-redo] end
 
+-- [hc-windows] begin
+-- fusion:mix:confirm      (held-calls C14) fusion:mix with FUSE! tapped: the stone confirm "Fuse these two?" over the window
+-- fusion:mix:confirmlong  the same for the catalog's two longest names (the longer as a Golden at Lv 30, the other as a
+--                         Rainbow at Lv 41: the "Used up" row wraps, the sign grows by that line); the balances raised so
+--                         the plan is Ok whatever their rarity costs
+do
+	local fusionScene = SCENARIOS.fusion
+	SCENARIOS.fusion = function(view, extra, ...)
+		local e = tostring(extra or ""):lower()
+		if tostring(view or ""):lower() ~= "mix" or (e ~= "confirm" and e ~= "confirmlong") then
+			return fusionScene(view, extra, ...)
+		end
+		local a, b
+		if e == "confirmlong" then
+			local PC = req("shared/PetCatalog")
+			local list = {}
+			for _, def in ipairs(PC and PC.Pets or {}) do
+				if type(def.Id) == "string" and type(def.Name) == "string" and not def.EventOnly then
+					list[#list + 1] = def
+				end
+			end
+			table.sort(list, function(x, y)
+				if #x.Name ~= #y.Name then
+					return #x.Name > #y.Name
+				end
+				return x.Id > y.Id
+			end)
+			a, b = list[1] and (list[1].Id .. "@Golden"), list[2] and (list[2].Id .. "@Rainbow")
+		end
+		local fix = PICKDUMP.FIX
+		if a and b then
+			local more = {}
+			for i, f in ipairs(fix) do
+				more[i] = f
+			end
+			more[#more + 1] = { a, 30, 1 }
+			more[#more + 1] = { b, 41, 1 }
+			PICKDUMP.FIX = more
+		end
+		local ok, err = pcall(fusionScene, "mix")
+		PICKDUMP.FIX = fix
+		if not ok then
+			error(err, 0)
+		end
+		local FC = req("client/Controllers/FusionController")
+		if a and b then
+			LocalPlayer:SetAttribute(Config.Attr.Tokens, 50000)
+			LocalPlayer:SetAttribute(Config.Attr.Gems, 5000)
+			FC.Select(a, b)
+			advance(0.5)
+		end
+		FC.Fuse()
+		advance(1)
+	end
+end
+-- [hc-windows] end
+
 -- [lobby-shop] begin
 -- gems                  lobby-shop Task 15 (spec 5.7, pitch gemlook A): the drawn cut gem (client/UI/GemIcon) over the lobby
 --                       HUD (its Gems coin: the navy badge with the cyan ring, top right): icons at 16 / 20 / 24 / 32 / 96 px

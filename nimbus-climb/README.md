@@ -823,7 +823,9 @@ climb). It has two tabs:
 
 The window works like this: **UPGRADE** shows your copies on the left, an arrow and the new pet big and glowing on
 the right, the cost and one **FUSE!** button; tap the copies to pick another pet. **MIX** shows the two slots (Body
-and Style, with a swap button), the new hybrid and **FUSE!**; tap a slot to pick its pet. Both open the same pet
+and Style, with a swap button), the new hybrid and **FUSE!**; tap a slot to pick its pet. A Mix uses both pets up, so
+its FUSE! asks first: a stone sign "Fuse these two?" names the two pets that are used up, the hybrid you get and the
+level it starts at; **Fuse!** mixes them, **Not yet** (or Esc) changes nothing. Upgrade fuses at once. Both open the same pet
 picker as the Training Place, and it opens by itself when a slot is empty. The picker marks pets that cannot be used
 (a pet in training, or a pet of the species already in the other slot).
 

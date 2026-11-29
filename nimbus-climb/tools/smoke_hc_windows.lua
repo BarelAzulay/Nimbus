@@ -220,6 +220,15 @@ local function clientScenarios()
 			Theme.Measure = mockMeasure
 		end
 	end
+	-- the face a label draws: a FontFace label's .Font reads Unknown, so its role's font (Theme.FontOf); RealWidth knows
+	-- no "Unknown" and the checks below would fall back to the mock's own widths
+	local function fontOf(label)
+		local Theme = shared("Theme")
+		local ok, f = pcall(function()
+			return Theme and Theme.FontOf and Theme.FontOf(label)
+		end)
+		return (ok and f) or label.Font
+	end
 	-- a label's widest line at its real width against its box (padding counted): one line, or each word of a wrapped one
 	local function whole(label)
 		local k = scaleOf(label)
@@ -235,14 +244,14 @@ local function clientScenarios()
 		if label.TextWrapped then
 			widest = ""
 			for word in text:gmatch("%S+") do
-				local a = SmokeCommon.RealWidth(word, size, label.Font, true) or 0
-				local b = SmokeCommon.RealWidth(widest, size, label.Font, true) or 0
+				local a = SmokeCommon.RealWidth(word, size, fontOf(label), true) or 0
+				local b = SmokeCommon.RealWidth(widest, size, fontOf(label), true) or 0
 				if a > b then
 					widest = word
 				end
 			end
 		end
-		local w = SmokeCommon.RealWidth(widest, size, label.Font, true) or label.TextBounds.X
+		local w = SmokeCommon.RealWidth(widest, size, fontOf(label), true) or label.TextBounds.X
 		return w <= inner + 0.5 and not text:find("%.%.%.$"), fmt("'%s' %.1f px in %.1f", widest, w, inner)
 	end
 	-- a wrapped label's text height at real widths (greedy word wrap in its box, one TextSize a line), screen px -> h, rows
@@ -253,7 +262,7 @@ local function clientScenarios()
 		local lines, line = 1, ""
 		for word in tostring(label.Text):gmatch("%S+") do
 			local try = (line == "") and word or (line .. " " .. word)
-			if line ~= "" and (SmokeCommon.RealWidth(try, size, label.Font, true) or 0) > room then
+			if line ~= "" and (SmokeCommon.RealWidth(try, size, fontOf(label), true) or 0) > room then
 				lines, line = lines + 1, word
 			else
 				line = try
@@ -753,7 +762,10 @@ local function clientScenarios()
 			local off = yes:GetAttribute("Disabled") == true or yes.Active == false
 			if below then
 				T.check(off and yes.Text == "Read all", tag .. ": rows below the fold: Fuse! waits ('Read all') until the list is read", yes.Text .. " disabled=" .. tostring(off))
-				list.CanvasPosition = Vector2.new(0, 100000)
+				-- to the list's end: the engine clamps a scroll to the canvas less the window; the mock does not clamp, so the
+				-- check scrolls to that reachable end itself (a scroll past it would draw every row off the list)
+				local k = scaleOf(list)
+				list.CanvasPosition = Vector2.new(0, math.max(0, list.CanvasSize.Y.Offset * k - list.AbsoluteSize.Y))
 				KC.advance(0.2)
 				off = yes:GetAttribute("Disabled") == true or yes.Active == false
 				T.check(not off and yes.Text == "Fuse!", tag .. ": scrolled to its end, Fuse! is live", yes.Text .. " disabled=" .. tostring(off))
@@ -783,7 +795,8 @@ local function clientScenarios()
 				if not T.check(confirm ~= nil and box ~= nil and shown(box), tag .. ": ...it opens the stone confirm") then
 					return
 				end
-				T.eq(find("Title", box) and find("Title", box).Text, "Fuse these two?", tag .. ": the confirm's title")
+				-- the kit's title casing (a Title-role label shows its words in capitals, as the pitch's C14_A draws them)
+				T.eq(find("Title", box) and find("Title", box).Text, "FUSE THESE TWO?", tag .. ": the confirm's title")
 				local _, labU, textU = lineOf(list, "Used")
 				local _, labG, textG = lineOf(list, "Get")
 				local _, labS, textS = lineOf(list, "Start")
@@ -1016,7 +1029,7 @@ local function clientScenarios()
 			if name.TextScaled then
 				size = 20 * k -- (the floor: TextScaled shrinks the words to it before they would wrap)
 			end
-			local w = SmokeCommon.RealWidth(shownText, size, name.Font, true) or 0
+			local w = SmokeCommon.RealWidth(shownText, size, fontOf(name), true) or 0
 			local okRow = tab:GetAttribute("Rows") == 1
 			return okRow and w <= name.AbsoluteSize.X + 0.5, fmt("'%s' rows %s, %.1f px in %.1f", shownText, tostring(tab:GetAttribute("Rows")), w, name.AbsoluteSize.X), shownText
 		end
