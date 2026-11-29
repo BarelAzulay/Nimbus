@@ -4489,13 +4489,29 @@ end
 -- fusion:mix:confirmlong  the same for the catalog's two longest names (the longer as a Golden at Lv 30, the other as a
 --                         Rainbow at Lv 41: the "Used up" row wraps, the sign grows by that line); the balances raised so
 --                         the plan is Ok whatever their rarity costs
+-- (fix round 1) both views measure as Roblox does: the confirm sizes each row from Theme.Measure (FusionController
+-- H.confirmRows), which the mock answers with a flat 0.5 em (55 characters x 9.5 x 1.06 = 554 px of "Starts at" in 516 px of
+-- room, where the drawn line is 476): its rows and its box were drawn a line taller than the game draws them. For these two
+-- views Theme.Measure takes the renderer's font metrics (homeRealMeasure, the daily / homepads pattern); the mock's own
+-- measure is put back when the view has drawn
 do
 	local fusionScene = SCENARIOS.fusion
+	local confirmScene
 	SCENARIOS.fusion = function(view, extra, ...)
 		local e = tostring(extra or ""):lower()
 		if tostring(view or ""):lower() ~= "mix" or (e ~= "confirm" and e ~= "confirmlong") then
 			return fusionScene(view, extra, ...)
 		end
+		local Theme = req("shared/Theme")
+		local mockMeasure, mark = Theme.Measure, Theme._wuReal
+		homeRealMeasure(Theme)
+		local ok, err = pcall(confirmScene, fusionScene, e)
+		Theme.Measure, Theme._wuReal = mockMeasure, mark
+		if not ok then
+			error(err, 0)
+		end
+	end
+	confirmScene = function(fusionScene, e)
 		local a, b
 		if e == "confirmlong" then
 			local PC = req("shared/PetCatalog")

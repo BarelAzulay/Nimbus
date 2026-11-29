@@ -256,8 +256,8 @@ end
 -- phone (touch, and NeonKit.ShortLandscape on the screen or, portrait, on its turned sides: section 0's one rule) each
 -- card takes the HUD's phone factor K.PLATE_PHONE: the gui's Size x0.8 and a ReadScale UIScale of 0.8 on its Plate;
 -- anywhere else its base size and ReadScale 1. Each pass (refresh) reads the screen again (it turned, the device
--- changed) and picks up cards it has not seen (a streamed or rebuilt lobby); a server write of the gui's Size (a home
--- claimed or freed) is fitted again at once.
+-- changed), picks up cards it has not seen (a streamed or rebuilt lobby) and fits every card again (a Plate that
+-- arrived after its gui); a server write of the gui's Size (a home claimed or freed) is fitted again at once.
 local Plate = {}
 
 function Plate.kit()
@@ -326,16 +326,16 @@ function Plate.track(gui)
 	Plate.fit(gui)
 end
 
--- the screen read again, new cards tracked, gone ones dropped; every card fitted again when the factor changed
+-- the screen read again, new cards tracked, gone ones dropped; every card fitted again on each pass (fix round 1: a
+-- card's gui and its tag can replicate before its Plate child, and a fit only when the factor changed left such a card's
+-- Plate at the old scale for the session; a fit writes only what differs, for the lobby's 16 cards)
 function Plate.sync()
-	local f = Plate.factor()
-	local changed = f ~= S.PlateF
-	S.PlateF = f
+	S.PlateF = Plate.factor()
 	for gui, conn in pairs(S.Plates) do
 		if not gui:IsDescendantOf(game) then
 			conn:Disconnect()
 			S.Plates[gui] = nil
-		elseif changed then
+		else
 			Plate.fit(gui)
 		end
 	end

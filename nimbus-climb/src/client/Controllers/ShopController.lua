@@ -145,13 +145,20 @@ local K = {
 	BACK_ACTION = "NimbusShopBack",
 	-- the rail's Fast hatch toggle (Eggs only): PC 224 x 52 ("Fast hatch" 20 px, the switch right), Compact 112 wide (the
 	-- switch over the label, >= 44 px at the 0.8 scale)
-	-- (held-calls C12) Head: the toggle in the header while the Shop has one tab: the PC toggle 4 px taller (56: 44.8 px on
-	-- screen under Compact's 0.8 Fit, a 44 px touch target; 52 gave 41.6)
+	-- (held-calls C12) Head: the toggle in the header while the Shop has one tab, the plan's 224 x 52 (C12_A: navy shows
+	-- round it), as tall as a 44 px touch target needs where 52 is not (fix round 1: FAST_HEAD_TOUCH / the window's scale,
+	-- 55 under Compact's 0.8 Fit; it was 56 at every scale)
 	FAST = { PC = { W = 224, H = 52, Text = 20, SwitchW = 56, SwitchH = 30 }, Compact = { W = 112, H = 64, Text = 18, SwitchW = 48, SwitchH = 24 },
-		Head = { W = 224, H = 56, Text = 20, SwitchW = 56, SwitchH = 30 } },
+		Head = { W = 224, H = 52, Text = 20, SwitchW = 56, SwitchH = 30 } },
 	FAST_FOOT = 16, -- the toggle's gap over the rail's bottom
 	FAST_GAP = 8, -- the least gap between the last tab and the toggle (a short window takes the rail's Short metrics)
 	FAST_HEAD_GAP = 24, -- (held-calls C12) the toggle in the header (one tab, no rail): px right of the title's box
+	-- (fix round 1) a narrow desktop window (under 934 design px) put the header toggle over the Gems pill: the toggle ends
+	-- FAST_HEAD_CLEAR left of the pill (the pills' own gap); FAST_HEAD_GAP shrinks to FAST_HEAD_MIN_GAP first, then the
+	-- toggle narrows and its label goes where "Fast hatch" no longer fits (the switch alone), then the toggle goes
+	FAST_HEAD_CLEAR = 10,
+	FAST_HEAD_MIN_GAP = 8,
+	FAST_HEAD_TOUCH = 44,
 	HATCH_WAIT = ((EggStage.Metrics and EggStage.Metrics.WAIT_TIMEOUT) or 7) + 0.1, -- an unanswered spin gives up: repaint
 	PULSE_EVERY = 2.5,
 	PULSE_SCALE = 1.04,
@@ -1416,7 +1423,8 @@ end
 
 -- the Fast hatch toggle at the rail's bottom (PC / Compact; nil = none on this layout); shown on the Eggs tab only.
 -- at.Header (held-calls C12: no rail while one tab): in the header's navy band, K.FAST_HEAD_GAP right of the title's box,
--- at K.FAST.Head (224 x 56, its label left, the switch right) on PC and Compact alike (the header is 76 tall on both)
+-- at K.FAST.Head (224 x 52 or the height a 44 px target needs; its label left, the switch right) on PC and Compact alike
+-- (the header is 76 tall on both), never over the Gems pill (fix round 1: H.headFast)
 function H.layoutFast(at)
 	U.FastAt = at
 	if not at then
@@ -1425,19 +1433,16 @@ function H.layoutFast(at)
 	end
 	local R = at.R
 	if at.Header then
-		local F = K.FAST.Head
 		if U.Fast.Parent ~= U.Header then
 			U.Fast.Parent = U.Header
 		end
-		-- centred on the band's face (the frame's edge above it, its 4 px lip below)
-		place(U.Fast, R.Icon + 26 + R.TitleW + K.FAST_HEAD_GAP, math.floor((K.FRAME + R.Header - 4 - F.H) / 2 + 0.5), F.W, F.H)
-		U.FastLabel.TextSize = F.Text
-		place(U.FastLabel, 14, 0, F.W - F.SwitchW - 28, F.H)
-		place(U.FastSwitch, F.W - F.SwitchW - 12, (F.H - F.SwitchH) / 2, F.SwitchW, F.SwitchH)
-		U.FastLabel.TextXAlignment = Enum.TextXAlignment.Left
+		if not H.headFast(R) then
+			U.FastAt = nil -- (no room for even the switch: none in the Shop, as on a phone; the hatch stage keeps its chip)
+		end
 		H.paintFast()
 		return
 	end
+	U.FastLabel.Visible = true -- (the header may have hidden it)
 	if U.Fast.Parent ~= U.Rail then
 		U.Fast.Parent = U.Rail
 	end
@@ -1454,6 +1459,41 @@ function H.layoutFast(at)
 		U.FastLabel.TextXAlignment = Enum.TextXAlignment.Left
 	end
 	H.paintFast()
+end
+
+-- (fix round 1) the header's toggle: K.FAST.Head's size, at least K.FAST_HEAD_TOUCH screen px tall, K.FAST_HEAD_GAP right of
+-- the title's box and K.FAST_HEAD_CLEAR left of the Gems pill (H.layoutHeader placed it). Where that does not fit (a
+-- desktop window under 934 design px) the gap shrinks to K.FAST_HEAD_MIN_GAP, then the toggle narrows with its label, then
+-- the label goes and the switch stays alone; -> false where not even the switch fits
+function H.headFast(R)
+	local F = K.FAST.Head
+	local scale = (type(S.Scale) == "number" and S.Scale > 0) and S.Scale or 1
+	local h = math.max(F.H, math.ceil(K.FAST_HEAD_TOUCH / scale - 1e-6))
+	local left = R.Icon + 26 + R.TitleW -- the title's box's right edge
+	local limit = U.GemsPill.Position.X.Offset - K.FAST_HEAD_CLEAR
+	local alone = F.SwitchW + 24 -- the switch with its 12 px either side
+	local gap, w = K.FAST_HEAD_GAP, F.W
+	if left + gap + w > limit then
+		gap = math.max(K.FAST_HEAD_MIN_GAP, limit - left - w)
+		w = math.min(w, limit - left - gap)
+	end
+	if w < alone then
+		return false
+	end
+	local labelW = w - F.SwitchW - 28
+	local ok, v = pcall(Theme.MeasureLabel, U.FastLabel, U.FastLabel.Text, F.Text, 10000)
+	local label = labelW >= ((ok and typeof(v) == "Vector2") and math.ceil(v.X) or 0)
+	if not label then
+		w = alone
+	end
+	-- centred on the band's face (the frame's edge above it, its 4 px lip below)
+	place(U.Fast, left + gap, math.floor((K.FRAME + R.Header - 4 - h) / 2 + 0.5), w, h)
+	U.FastLabel.TextSize = F.Text
+	U.FastLabel.Visible = label
+	place(U.FastLabel, 14, 0, math.max(0, labelW), h)
+	place(U.FastSwitch, w - F.SwitchW - 12, (h - F.SwitchH) / 2, F.SwitchW, F.SwitchH)
+	U.FastLabel.TextXAlignment = Enum.TextXAlignment.Left
+	return true
 end
 
 function H.paintFast()

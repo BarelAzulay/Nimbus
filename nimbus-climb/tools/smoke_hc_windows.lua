@@ -18,7 +18,9 @@
 --                          switch in the Shop; 844x390: two token machines wholly in view beside the Secret card;
 --                          1024x768: the Celestial card whole; portrait: the body starts under the header (no tab row).
 --                          With a gem pack created (two tabs, Eggs + Gems) the rail is back. Store on: the five tabs'
---                          boxes are the base's (pinned numbers, held-calls dab6f662) at every size
+--                          boxes are the base's (pinned numbers, held-calls dab6f662) at every size. (fix round 1) Store
+--                          off at 760x560 (desktop, a window under 934 design px): the switch still clear of the Gems
+--                          pill; 1920x1080: navy shows above the switch's wood edge (C12_A)
 --   hc_c14_fuse_confirm    (phone world) C14: in Mix a tap on FUSE! sends nothing and opens the stone confirm "Fuse these
 --                          two?" naming both parents ("Used up"), the hybrid and its rarity ("You get") and its level
 --                          ("Starts at": Lv = the parents' mean, the server's rule); "Not yet", Escape and a tap on the
@@ -28,7 +30,10 @@
 --                          confirm). PC: the box 690x356 design px, centred, the window dimmed. 844x390, 640x360 and
 --                          390x844 (touch, real widths): every row whole (wrapped inside its line, >= 14 px), both buttons
 --                          >= 44 px, a list that scrolls holds Fuse! as "Read all" until it is scrolled to its end. The
---                          two longest finish names of the catalog wrap in "Used up" and never cut, the box grows
+--                          two longest finish names of the catalog wrap in "Used up" and never cut, the box grows.
+--                          (fix round 1) Both buttons' wood edges end above the sign's lip at every size; a fast double
+--                          tap on FUSE! (its second tap on the shade over it) leaves the confirm up, while Not yet and
+--                          Escape close it at once
 --   hc_c50_one_dialog_box  (phone world) C50: at 640x360 and 667x375 (touch, real widths) all six NPCs' dialog cards share
 --                          the left edge (the 20 px touch edge) and the width (within 2 px), the menu column steps aside
 --                          while one is open and is back after it closes, every name plank is one row and whole; Professor
@@ -37,7 +42,8 @@
 --   hc_i12_phone_scale     (phone world) I12: a home's name card (the server's, cloned as a client has it) is 368x88 px on
 --                          a 390x844 and an 844x390 touch phone (its plate under the 0.8 ReadScale, its texts whole at
 --                          real widths), 460x110 at 1280x720 (desktop), and still 368x88 after a claim and a free (the
---                          server writing its texts, its plate and its gui size again)
+--                          server writing its texts, its plate and its gui size again); (fix round 1) a card whose Plate
+--                          arrives after its tag is drawn x0.8 once the Plate is there
 -- Each scenario fails on held-calls dab6f662 (evidence: .superpowers/held-calls/evidence/hc-windows/red_on_base.log); the
 -- parts that pin what must not change pass there too. Plain Lua 5.1 syntax only. Deterministic: mock clock only; the
 -- viewport, the input, the Config switches, the profile and the windows are put back.
@@ -401,7 +407,10 @@ local function clientScenarios()
 		["640x360"] = "Eggs 20,113 104x44; Gems 20,162 104x44; Packs 20,211 104x44; Passes 20,260 104x44; Boosts 20,309 104x44",
 		["390x844"] = "Eggs 20,183 64x56; Gems 92,183 64x56; Packs 163,183 64x56; Passes 235,183 64x56; Boosts 306,183 64x56",
 	}
-	local SHOP_SIZES = { { 1920, 1080, false }, { 1280, 720, false }, { 1024, 768, false }, { 844, 390, true }, { 640, 360, true }, { 390, 844, true } }
+	-- (fix round 1) 760x560 (desktop): a PC-layout window under 934 design px wide, where the header's Fast hatch switch
+	-- met the Gems pill; Store off only (the five-tab rail's boxes are pinned at the six sizes above it)
+	local SHOP_SIZES = { { 1920, 1080, false }, { 1280, 720, false }, { 1024, 768, false }, { 844, 390, true }, { 640, 360, true }, { 390, 844, true },
+		{ 760, 560, false, "off" } }
 	local TOKEN_CARDS = { "Cloud", "Storm", "Sky", "Celestial" }
 
 	S.hc_c12_no_lone_rail = guarded("hc_c12_no_lone_rail", function()
@@ -457,23 +466,26 @@ local function clientScenarios()
 			for _, s in ipairs(SHOP_SIZES) do
 				at(s[1], s[2], s[3], "lone rail", function(tag)
 					local key = s[1] .. "x" .. s[2]
-					-- Store on: the five-tab rail exactly as before this lane
-					Config.Store.Enabled = true
-					T.check(reopen() == true and win() ~= nil and win().Visible, tag .. ": (on) the Shop opens")
-					local list, boxes, names = tabs(), {}, {}
-					for i, b in ipairs(list) do
-						local r = rect(b)
-						boxes[i] = fmt("%s %.0f,%.0f %.0fx%.0f", b.Name:sub(5), r.X, r.Y, r.R - r.X, r.B - r.Y)
-						names[i] = b.Name:sub(5)
-					end
-					T.eq(table.concat(names, ","), "Eggs,Gems,Packs,Passes,Boosts", tag .. ": (on) the five tabs")
-					local got = table.concat(boxes, "; ")
-					T.check(RAIL_ON[key] ~= nil and got == RAIL_ON[key], tag .. ": (on) the five tabs' boxes are held-calls dab6f662's", got .. " | pinned " .. tostring(RAIL_ON[key]))
-					local layout = Shop.Layout()
-					if layout == "PC" or layout == "Compact" then
-						local fast, rail = win():FindFirstChild("FastHatch", true), win():FindFirstChild("Rail")
-						T.check(fast ~= nil and rail ~= nil and shown(fast) and fast:IsDescendantOf(rail) and inside(rect(fast), rect(rail)),
-							tag .. ": (on) the Fast hatch switch sits at the rail's foot, as before")
+					local layout
+					if s[4] ~= "off" then
+						-- Store on: the five-tab rail exactly as before this lane
+						Config.Store.Enabled = true
+						T.check(reopen() == true and win() ~= nil and win().Visible, tag .. ": (on) the Shop opens")
+						local list, boxes, names = tabs(), {}, {}
+						for i, b in ipairs(list) do
+							local r = rect(b)
+							boxes[i] = fmt("%s %.0f,%.0f %.0fx%.0f", b.Name:sub(5), r.X, r.Y, r.R - r.X, r.B - r.Y)
+							names[i] = b.Name:sub(5)
+						end
+						T.eq(table.concat(names, ","), "Eggs,Gems,Packs,Passes,Boosts", tag .. ": (on) the five tabs")
+						local got = table.concat(boxes, "; ")
+						T.check(RAIL_ON[key] ~= nil and got == RAIL_ON[key], tag .. ": (on) the five tabs' boxes are held-calls dab6f662's", got .. " | pinned " .. tostring(RAIL_ON[key]))
+						layout = Shop.Layout()
+						if layout == "PC" or layout == "Compact" then
+							local fast, rail = win():FindFirstChild("FastHatch", true), win():FindFirstChild("Rail")
+							T.check(fast ~= nil and rail ~= nil and shown(fast) and fast:IsDescendantOf(rail) and inside(rect(fast), rect(rail)),
+								tag .. ": (on) the Fast hatch switch sits at the rail's foot, as before")
+						end
 					end
 
 					-- Store off: one tab, no rail
@@ -512,11 +524,22 @@ local function clientScenarios()
 						end
 					end
 					local fast = w:FindFirstChild("FastHatch", true)
+					if s[4] == "off" then
+						T.check(layout == "PC" or layout == "Compact", tag .. ": (setup) a desktop window (PC or Compact layout)", tostring(layout))
+					end
 					if layout == "PC" or layout == "Compact" then
 						local band = header and header:FindFirstChild("Band")
 						if T.check(fast ~= nil and band ~= nil and shown(fast), tag .. ": (off) the Fast hatch switch shows on Eggs") then
 							local fr = rect(fast)
 							T.check(inside(fr, rect(band)), tag .. ": (off) the Fast hatch switch sits inside the header's navy band", show(fr) .. " in " .. show(rect(band)))
+							if key == "1920x1080" then
+								-- (fix round 1) as C12_A draws it: navy shows above the switch's wood edge (its SignEdge, outside its
+								-- box); at scale 1 the plan's 52 design px is a 44 px target already
+								local edge = fast:FindFirstChild("SignEdge")
+								local top = fr.Y - ((edge and edge:IsA("UIStroke")) and edge.Thickness * scaleOf(fast) or 0)
+								T.check(edge ~= nil and top >= rect(band).Y + 1.5, tag .. ": (off) navy shows above the switch's wood edge (>= 2 px, as C12_A)",
+									fmt("edge from %.1f, band from %.1f", top, rect(band).Y))
+							end
 							local title, gems = header:FindFirstChild("Title"), header:FindFirstChild("Balance_Gems")
 							T.check(title ~= nil and gems ~= nil and apart(fr, rect(title)) and apart(fr, rect(gems)) and fr.X >= rect(title).R - 0.5,
 								tag .. ": (off) ...right of the SHOP title, clear of it and of the balances",
@@ -755,9 +778,16 @@ local function clientScenarios()
 				end
 			end
 			T.check(#bad == 0, tag .. ": every row reads whole in its line (real widths, >= 14 px)", table.concat(bad, "; "))
+			-- (fix round 1) each button's wood edge (its SignEdge, drawn outside its box) ends above the sign's bottom lip, as on
+			-- PC: on phones it lay over the lip
+			local lip = box:FindFirstChild("Lip")
 			for _, btn in ipairs({ yes, no }) do
 				local r = rect(btn)
 				T.check(r.B - r.Y >= 44 - 0.5 and r.R - r.X >= 44 - 0.5 and inside(r, b), tag .. ": " .. btn.Name .. " is >= 44 px and inside the box", show(r))
+				local edge = btn:FindFirstChild("SignEdge")
+				local edgeB = r.B + ((edge and edge:IsA("UIStroke")) and edge.Thickness * scaleOf(btn) or 0)
+				T.check(lip ~= nil and edge ~= nil and edgeB <= rect(lip).Y + 0.5, tag .. ": " .. btn.Name .. "'s wood edge ends above the sign's lip",
+					fmt("edge to %.1f, lip from %s", edgeB, lip and fmt("%.1f", rect(lip).Y) or "-"))
 			end
 			local off = yes:GetAttribute("Disabled") == true or yes.Active == false
 			if below then
@@ -844,6 +874,29 @@ local function clientScenarios()
 				click(confirm)
 				T.check(not shown(box) and FC.IsOpen(), tag .. ": a tap on the shade closes it")
 				T.eq(#calls(mark), 0, tag .. ": still no request")
+				-- (fix round 1) a fast double tap on FUSE!: here FUSE! lies outside the box, so the engine hands the second tap
+				-- to the shade on top of it; that tap must not close the sign the first one opened. Not yet and Esc stay live
+				Mock.Click(fuse)
+				KC.advance(0.1)
+				local fr, br1 = rect(fuse), rect(box)
+				local cx, cy = (fr.X + fr.R) / 2, (fr.Y + fr.B) / 2
+				T.check(shown(box) and not (cx >= br1.X and cx <= br1.R and cy >= br1.Y and cy <= br1.B),
+					tag .. ": (setup) FUSE! lies under the shade, outside the box", show(fr) .. " box " .. show(br1))
+				Mock.Click(confirm)
+				KC.advance(0.3)
+				T.check(shown(box), tag .. ": a fast double tap on FUSE! (its second tap on the shade over it) leaves the confirm up")
+				click(confirm)
+				T.check(not shown(box), tag .. ": ...a later tap on the shade still closes it")
+				Mock.Click(fuse)
+				KC.advance(0.05)
+				Mock.Click(no)
+				KC.advance(0.3)
+				T.check(not shown(box), tag .. ": Not yet closes it at once, even right after it opened")
+				Mock.Click(fuse)
+				KC.advance(0.05)
+				esc()
+				T.check(not shown(box) and FC.IsOpen(), tag .. ": Escape closes it at once, even right after it opened")
+				T.eq(#calls(mark), 0, tag .. ": still no request after the double taps")
 				-- Fuse!: exactly one request
 				click(fuse)
 				local moves = Moves()
@@ -1119,12 +1172,14 @@ local function clientScenarios()
 		-- the server's card, built as the server builds it, cloned as a client has it
 		local context = Mock.Context
 		Mock.Context = "server"
+		local lateCard
 		local okB, plate = pcall(function()
 			local lobby = LB.Build()
 			local spot = type(lobby) == "table" and type(lobby.Spots) == "table" and lobby.Spots[1] or nil
 			if spot and spot.NameLabel and spot.SubLabel then
 				spot.NameLabel.Text, spot.SubLabel.Text = "Free home", "Claim it at the gate" -- (SpotService's free lines: the server lays the card out)
 			end
+			lateCard = spot and spot.Nameplate and spot.Nameplate:Clone() or nil -- (fix round 1: its Plate arrives late)
 			return spot and spot.Nameplate and spot.Nameplate:Clone() or nil
 		end)
 		Mock.Context = context
@@ -1192,6 +1247,35 @@ local function clientScenarios()
 						asBuilt()
 						plate.Size = UDim2.fromOffset(460, 110)
 						check(tag .. " after a free", view[4], view[5], view[6], true)
+					end
+					if view[1] == 390 then
+						-- (fix round 1) join-time replication: a card's gui (and its tag) can arrive before its Plate child; the
+						-- card is fitted once the Plate is there (x0.8), not left at the old size for the session
+						local face2 = lateCard and lateCard:FindFirstChild("Plate")
+						if T.check(face2 ~= nil, tag .. ": (setup) a second card, its Plate held back") then
+							-- as the server sends it: no client fit yet (the build's tag can reach this client's pass during the
+							-- build, so the server copy the clone was taken from may carry a ReadScale and a fitted Size)
+							for _, d in ipairs(face2:GetChildren()) do
+								if d:IsA("UIScale") and d.Name == "ReadScale" then
+									d:Destroy()
+								end
+							end
+							lateCard.Size = UDim2.fromOffset(460, 110)
+							face2.Parent = nil
+							lateCard.Adornee = anchor
+							lateCard.Parent = anchor
+							KC.advance(1)
+							T.check(math.abs(lateCard.Size.X.Offset - view[4]) <= 2 and math.abs(lateCard.Size.Y.Offset - view[5]) <= 2,
+								tag .. ": a card that arrives without its Plate is sized for the phone at once",
+								fmt("%s x %s", tostring(lateCard.Size.X.Offset), tostring(lateCard.Size.Y.Offset)))
+							face2.Parent = lateCard
+							KC.advance(1)
+							local s2 = face2:FindFirstChild("ReadScale")
+							local k2 = (s2 and s2:IsA("UIScale")) and s2.Scale or 1
+							T.check(math.abs(k2 - view[6]) < 0.001, fmt("%s: its Plate, arriving after the tag, is drawn at x%.1f", tag, view[6]), fmt("x%.3f", k2))
+							lateCard:Destroy()
+							KC.advance(0.3)
+						end
 					end
 				end, true)
 			end

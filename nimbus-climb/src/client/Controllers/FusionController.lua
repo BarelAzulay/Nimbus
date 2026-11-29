@@ -179,10 +179,13 @@ local K = {
 	-- Text / Line the rows' size and line height (a row is one line taller than one line of text needs, and grows by
 	-- Line per wrapped line), Gap between rows (Gap - 2 x Edge of cream shows), Top = the title's band, Foot = the
 	-- buttons' band, Margin = the least gap to the window. PC: 3 + 3 x 60 + 2 x 11 + 3 = 208 = 356 - 62 - 86
+	-- ButtonUp = the buttons' foot over the box's: their 5 px wood edge ends above the box's 8 px lip (fix round 1: the
+	-- phone's 10 laid the edge on the lip; 14 as on PC, and Foot 4 taller with it). ShadeGuard: seconds after the sign opens
+	-- in which a tap on the shade does not close it (the second tap of a double tap on FUSE!, which lies under the shade)
 	CONFIRM = {
-		W = 690, Stack = 460, TextX = 124, Edge = 3, Lip = 5,
+		W = 690, Stack = 460, TextX = 124, Edge = 3, Lip = 5, ShadeGuard = 0.3,
 		PC = { Text = 19, Line = 23, Title = 32, TitleY = 12, Top = 62, Row = 60, Gap = 11, Foot = 86, ButtonH = 56, ButtonUp = 14, Margin = 20 },
-		PHONE = { Text = 18, Line = 22, Title = 26, TitleY = 4, Top = 46, Row = 52, Gap = 10, Foot = 66, ButtonH = 48, ButtonUp = 10, Margin = 6 },
+		PHONE = { Text = 18, Line = 22, Title = 26, TitleY = 4, Top = 46, Row = 52, Gap = 10, Foot = 70, ButtonH = 48, ButtonUp = 14, Margin = 6 },
 	},
 }
 -- the Mix move choice: letter 1 = the parent of the normal attack, letter 2 = the parent of the special (B Body, S Style)
@@ -1183,6 +1186,10 @@ function H.buildConfirm(panel)
 		Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 40, Parent = panel,
 	})
 	shade.Activated:Connect(function()
+		-- (fix round 1) not the second tap of a double tap on FUSE! (Not yet and Esc close it at once)
+		if os.clock() - (U.ConfirmAt or -math.huge) < K.CONFIRM.ShadeGuard then
+			return
+		end
 		safe("confirm shade", H.showConfirm, false)
 	end)
 	U.Confirm = shade
@@ -1373,6 +1380,7 @@ function H.showConfirm(on, plan)
 	rows[2].Text.Text = tostring(plan.ResultName or "Hybrid") .. ", a new " .. tostring(plan.Rarity or "") .. " hybrid with its own look"
 	rows[3].Text.Text = "Lv " .. tostring(plan.Level or 1) .. " with no evolution stars. It can't be fused again."
 	U.ConfirmFor = { A = a, B = b, Moves = FusionController.Moves() }
+	U.ConfirmAt = os.clock()
 	U.ConfirmRead = false
 	U.ConfirmList.CanvasPosition = Vector2.new(0, 0)
 	U.Confirm.Visible = true
