@@ -1429,6 +1429,22 @@ local function syncVitals(card)
 	setVitalsOff(off)
 end
 
+-- a plank name's width at `size` design px: Theme.Measure (the Title role, its capitals and its spare), and the offline
+-- renderer's font metrics too where the tools set them (NpcController.Metrics.MEASURE; the mock's own GetTextSize is a flat
+-- 0.5 em), so a render shows the plank Roblox draws: the wider measure decides
+local function plankWide(name, size)
+	local ok, v = pcall(Theme.Measure, name, "Title", size)
+	local wide = (ok and typeof(v) == "Vector2") and v.X or 0
+	local hook = NpcController.Metrics and NpcController.Metrics.MEASURE
+	if hook and UI.Name then
+		local okH, vh = pcall(hook, { FontFace = UI.Name.FontFace, TextSize = size, LineHeight = 1 }, Theme.Caps and Theme.Caps(name) or name, 100000)
+		if okH and typeof(vh) == "Vector2" then
+			wide = math.max(wide, vh.X)
+		end
+	end
+	return wide
+end
+
 -- Fits the card into the box left..rightLimit x topLimit..bottom (gui px): returns scale, design width, design
 -- height and its bottom rows (K.ROWS). Narrow boxes get the compact card, (U9-9 review) a box too short for it even at
 -- K.MIN_SCALE the short rows; the scale may come out below K.MIN_SCALE (= does not fit). (U9-9 look) On a portrait
@@ -1445,18 +1461,7 @@ local function tabFor(w)
 	end
 	local text = dialog.PlankFull or (UI.Name and UI.Name.Text) or ""
 	local function oneRow(name)
-		local ok, size = pcall(Theme.Measure, name, "Title", 20)
-		local wide = (ok and typeof(size) == "Vector2") and size.X or 0
-		-- the offline renderer's font metrics too where the tools set them (NpcController.Metrics.MEASURE; the mock's own
-		-- GetTextSize is a flat 0.5 em), so a render shows the plank Roblox draws: the wider measure decides
-		local hook = NpcController.Metrics and NpcController.Metrics.MEASURE
-		if hook and UI.Name then
-			local okH, v = pcall(hook, { FontFace = UI.Name.FontFace, TextSize = 20, LineHeight = 1 }, Theme.Caps and Theme.Caps(name) or name, 100000)
-			if okH and typeof(v) == "Vector2" then
-				wide = math.max(wide, v.X)
-			end
-		end
-		return wide <= tabW - 2 * K.TAB_INSET
+		return plankWide(name, 20) <= tabW - 2 * K.TAB_INSET
 	end
 	if text ~= "" and not oneRow(text) then
 		local short = dialog.PlankShort
@@ -1466,6 +1471,48 @@ local function tabFor(w)
 		return tabW, K.NAME_ROW, text
 	end
 	return tabW, 0, text
+end
+
+-- (held-calls C50, fix round 2) a short landscape phone gives every NPC the same wide-box plank, so every name draws at one
+-- size there: the largest whole size, up to K.NAME and the name's room in height, at which each of the six NPCs' one-row
+-- plank names (its full name, or its PlankName where tabFor would show that) fits the plank's room. Each name's own
+-- TextScaled size differed: at 667 x 375 SPARKY FOX stood 27 % taller than CAPTAIN PENGUIN. Never under the 20 px floor
+-- (a name that needs two rows has its own taller plank); PC and portrait keep each name's own size (K.NAME). Kept per
+-- plank size and measure (layoutDialog runs while the dialog is open)
+local function sharedNameSize(tabW, tabH)
+	local roomW = tabW - 2 * K.TAB_INSET
+	local size = math.floor(math.min(K.NAME, tabH - (10 + K.NAME_LIP)) + 1e-6)
+	local key = roomW .. "x" .. size .. "/" .. tostring(NpcController.Metrics and NpcController.Metrics.MEASURE)
+	if dialog.NameSizeKey == key and dialog.NameSize then
+		return dialog.NameSize
+	end
+	local names = {}
+	for _, def in ipairs((NpcDialog and NpcDialog.Npcs) or {}) do
+		local name = def.Name
+		if type(name) == "string" and plankWide(name, 20) > roomW then
+			local short = def.PlankName
+			name = (type(short) == "string" and short ~= "" and plankWide(short, 20) <= roomW) and short or nil
+		end
+		if type(name) == "string" and name ~= "" then
+			names[#names + 1] = name
+		end
+	end
+	while size > 20 do
+		local fits = true
+		for _, name in ipairs(names) do
+			if plankWide(name, size) > roomW then
+				fits = false
+				break
+			end
+		end
+		if fits then
+			break
+		end
+		size = size - 1
+	end
+	size = math.max(20, size)
+	dialog.NameSizeKey, dialog.NameSize = key, size
+	return size
 end
 
 local function fitCard(left, bottom, topLimit, rightLimit, f, tall)
@@ -1763,6 +1810,15 @@ local function layoutDialog()
 		UI.Name.Text = plank -- (held-calls C50) the full name or, where it needs two rows, the plank name
 	end
 	local tabH = rows.Tab + extra
+	-- (held-calls C50, fix round 2) on a short landscape phone every name on the plank draws at one size (sharedNameSize);
+	-- elsewhere, and for a name on a two-row plank, its own TextScaled size up to K.NAME as before
+	local nameCap = UI.Name and UI.Name:FindFirstChildOfClass("UITextSizeConstraint")
+	if nameCap then
+		local cap = (wideFirst and extra == 0) and sharedNameSize(tabW, tabH) or K.NAME
+		if nameCap.MaxTextSize ~= cap then
+			nameCap.MaxTextSize = cap
+		end
+	end
 	local pill = topBarPillRect()
 	if pill then
 		local px0, px1 = x + (K.WELL_X - 3) * scale, x + (K.WELL_X + tabW + 3) * scale

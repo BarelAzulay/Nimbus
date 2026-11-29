@@ -1161,7 +1161,7 @@ local function clientScenarios()
 		T.check(plan and type(plan.ResultDef) == "table" and plan.ResultDef.IsHybrid == true, "fusion window: ...with a hybrid preview pet (PetKeys.DefOf of a stand-in record)")
 		mark = #Mock.RemoteLog
 		FC.Fuse()
-		advance(0.1)
+		advance(0.4) -- (held-calls C14 fix round 2) a press in the confirm's first 0.3 s is a double tap's second: ignored
 		-- (held-calls C14) a Mix asks first: Fuse() opens the stone confirm and sends nothing; the confirm's Fuse! sends
 		T.eq(#KC.serverCalls("Fusion", mark), 0, "fusion window: FUSE on Mix asks first (nothing sent before the confirm's Fuse!)")
 		local yes = find(g, "ConfirmFuse")

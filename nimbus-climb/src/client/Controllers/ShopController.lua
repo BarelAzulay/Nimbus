@@ -146,8 +146,8 @@ local K = {
 	-- the rail's Fast hatch toggle (Eggs only): PC 224 x 52 ("Fast hatch" 20 px, the switch right), Compact 112 wide (the
 	-- switch over the label, >= 44 px at the 0.8 scale)
 	-- (held-calls C12) Head: the toggle in the header while the Shop has one tab, the plan's 224 x 52 (C12_A: navy shows
-	-- round it), as tall as a 44 px touch target needs where 52 is not (fix round 1: FAST_HEAD_TOUCH / the window's scale,
-	-- 55 under Compact's 0.8 Fit; it was 56 at every scale)
+	-- round it) at every scale; where 52 is under a 44 px touch target (Compact's 0.8 Fit) a clear FastHit over it is
+	-- FAST_HEAD_TOUCH / the window's scale tall (fix round 2: fix round 1 drew the plank itself 55 tall there)
 	FAST = { PC = { W = 224, H = 52, Text = 20, SwitchW = 56, SwitchH = 30 }, Compact = { W = 112, H = 64, Text = 18, SwitchW = 48, SwitchH = 24 },
 		Head = { W = 224, H = 52, Text = 20, SwitchW = 56, SwitchH = 30 } },
 	FAST_FOOT = 16, -- the toggle's gap over the rail's bottom
@@ -815,6 +815,22 @@ function H.build()
 		safe("fast hatch", H.toggleFast)
 	end)
 	U.Fast = fast
+	-- (held-calls C12, fix round 2) the header toggle's touch target where its 52 design px plank is under 44 screen px
+	-- (Compact's 0.8): a clear button over the plank, as wide and K.FAST_HEAD_TOUCH px tall (H.headFast); hidden elsewhere
+	local hit = Instance.new("TextButton")
+	hit.Name = "FastHit"
+	hit.Text = ""
+	hit.AutoButtonColor = false
+	hit.BackgroundTransparency = 1
+	hit.BorderSizePixel = 0
+	hit.Selectable = false -- (the toggle itself is the gamepad's stop)
+	hit.ZIndex = fast.ZIndex + 4 -- over the switch and its knob
+	hit.Visible = false
+	hit.Parent = fast
+	hit.Activated:Connect(function()
+		safe("fast hatch", H.toggleFast)
+	end)
+	U.FastHit = hit
 
 	-- the body (the content box): the Eggs page, the Gems page and the card pages
 	local body = frame("Body", holder, { ClipsDescendants = true })
@@ -1423,7 +1439,7 @@ end
 
 -- the Fast hatch toggle at the rail's bottom (PC / Compact; nil = none on this layout); shown on the Eggs tab only.
 -- at.Header (held-calls C12: no rail while one tab): in the header's navy band, K.FAST_HEAD_GAP right of the title's box,
--- at K.FAST.Head (224 x 52 or the height a 44 px target needs; its label left, the switch right) on PC and Compact alike
+-- at K.FAST.Head (224 x 52, its label left, the switch right; under 44 px a clear FastHit over it) on PC and Compact alike
 -- (the header is 76 tall on both), never over the Gems pill (fix round 1: H.headFast)
 function H.layoutFast(at)
 	U.FastAt = at
@@ -1443,6 +1459,7 @@ function H.layoutFast(at)
 		return
 	end
 	U.FastLabel.Visible = true -- (the header may have hidden it)
+	U.FastHit.Visible = false -- (the header's touch target; the rail's toggle is 44 px or more itself)
 	if U.Fast.Parent ~= U.Rail then
 		U.Fast.Parent = U.Rail
 	end
@@ -1461,14 +1478,18 @@ function H.layoutFast(at)
 	H.paintFast()
 end
 
--- (fix round 1) the header's toggle: K.FAST.Head's size, at least K.FAST_HEAD_TOUCH screen px tall, K.FAST_HEAD_GAP right of
--- the title's box and K.FAST_HEAD_CLEAR left of the Gems pill (H.layoutHeader placed it). Where that does not fit (a
--- desktop window under 934 design px) the gap shrinks to K.FAST_HEAD_MIN_GAP, then the toggle narrows with its label, then
--- the label goes and the switch stays alone; -> false where not even the switch fits
+-- (fix round 1) the header's toggle: K.FAST.Head's size, K.FAST_HEAD_GAP right of the title's box and K.FAST_HEAD_CLEAR left
+-- of the Gems pill (H.layoutHeader placed it). Where that does not fit (a desktop window under 934 design px) the gap
+-- shrinks to K.FAST_HEAD_MIN_GAP, then the toggle narrows with its label, then the label goes and the switch stays alone;
+-- -> false where not even the switch fits.
+-- (fix round 2) the plank is always the plan's 52 design px, so navy shows round its wood edge at every scale (C12_A); its
+-- touch target is at least K.FAST_HEAD_TOUCH screen px tall: under Compact's 0.8 that is U.FastHit (55 design px, centred
+-- over the plank). Fix round 1 drew the plank 55 tall there, and its edge filled the band from the frame to the lip
 function H.headFast(R)
 	local F = K.FAST.Head
 	local scale = (type(S.Scale) == "number" and S.Scale > 0) and S.Scale or 1
-	local h = math.max(F.H, math.ceil(K.FAST_HEAD_TOUCH / scale - 1e-6))
+	local h = F.H
+	local hitH = math.max(F.H, math.ceil(K.FAST_HEAD_TOUCH / scale - 1e-6))
 	local left = R.Icon + 26 + R.TitleW -- the title's box's right edge
 	local limit = U.GemsPill.Position.X.Offset - K.FAST_HEAD_CLEAR
 	local alone = F.SwitchW + 24 -- the switch with its 12 px either side
@@ -1493,6 +1514,9 @@ function H.headFast(R)
 	place(U.FastLabel, 14, 0, math.max(0, labelW), h)
 	place(U.FastSwitch, w - F.SwitchW - 12, (h - F.SwitchH) / 2, F.SwitchW, F.SwitchH)
 	U.FastLabel.TextXAlignment = Enum.TextXAlignment.Left
+	U.FastHit.Visible = hitH > h
+	U.FastHit.Position = UDim2.fromOffset(0, -(hitH - h) / 2)
+	U.FastHit.Size = UDim2.new(1, 0, 0, hitH)
 	return true
 end
 

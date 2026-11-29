@@ -20,7 +20,9 @@
 --                          With a gem pack created (two tabs, Eggs + Gems) the rail is back. Store on: the five tabs'
 --                          boxes are the base's (pinned numbers, held-calls dab6f662) at every size. (fix round 1) Store
 --                          off at 760x560 (desktop, a window under 934 design px): the switch still clear of the Gems
---                          pill; 1920x1080: navy shows above the switch's wood edge (C12_A)
+--                          pill; 1920x1080: navy shows above the switch's wood edge (C12_A). (fix round 2) At every desktop
+--                          size the switch's plank is 52 design px with navy above and below its wood edge; its tap target
+--                          (the plank, or under Compact's 0.8 the clear FastHit over it) is >= 44 px and toggles
 --   hc_c14_fuse_confirm    (phone world) C14: in Mix a tap on FUSE! sends nothing and opens the stone confirm "Fuse these
 --                          two?" naming both parents ("Used up"), the hybrid and its rarity ("You get") and its level
 --                          ("Starts at": Lv = the parents' mean, the server's rule); "Not yet", Escape and a tap on the
@@ -32,13 +34,17 @@
 --                          >= 44 px, a list that scrolls holds Fuse! as "Read all" until it is scrolled to its end. The
 --                          two longest finish names of the catalog wrap in "Used up" and never cut, the box grows.
 --                          (fix round 1) Both buttons' wood edges end above the sign's lip at every size; a fast double
---                          tap on FUSE! (its second tap on the shade over it) leaves the confirm up, while Not yet and
---                          Escape close it at once
+--                          tap on FUSE! (its second tap on the shade over it) leaves the confirm up, while Escape closes
+--                          it at once. (fix round 2) The second tap on Not yet or on the confirm's Fuse! does nothing
+--                          either (Fuse! sends once 0.4 s later); on PC the header stays lit (the shade and the centred
+--                          box under it, as C14_A) and a tap on its UPGRADE tab closes the sign; a phone's shade keeps
+--                          the whole window; the box sits on a whole screen px and every row's text is centred
 --   hc_c50_one_dialog_box  (phone world) C50: at 640x360 and 667x375 (touch, real widths) all six NPCs' dialog cards share
 --                          the left edge (the 20 px touch edge) and the width (within 2 px), the menu column steps aside
 --                          while one is open and is back after it closes, every name plank is one row and whole; Professor
 --                          Axolotl's plank reads "PROF. AXOLOTL" while his world name tag keeps "Professor Axolotl"; at
---                          1280x720 (desktop) his plank is one row too
+--                          1280x720 (desktop) his plank is one row too. (fix round 2) At 640x360 and 667x375 the six plank
+--                          names draw at one size (TextScaled at real widths); a PC plank keeps its own (max 28)
 --   hc_i12_phone_scale     (phone world) I12: a home's name card (the server's, cloned as a client has it) is 368x88 px on
 --                          a 390x844 and an 844x390 touch phone (its plate under the 0.8 ReadScale, its texts whole at
 --                          real widths), 460x110 at 1280x720 (desktop), and still 368x88 after a claim and a free (the
@@ -532,22 +538,33 @@ local function clientScenarios()
 						if T.check(fast ~= nil and band ~= nil and shown(fast), tag .. ": (off) the Fast hatch switch shows on Eggs") then
 							local fr = rect(fast)
 							T.check(inside(fr, rect(band)), tag .. ": (off) the Fast hatch switch sits inside the header's navy band", show(fr) .. " in " .. show(rect(band)))
-							if key == "1920x1080" then
-								-- (fix round 1) as C12_A draws it: navy shows above the switch's wood edge (its SignEdge, outside its
-								-- box); at scale 1 the plan's 52 design px is a 44 px target already
-								local edge = fast:FindFirstChild("SignEdge")
-								local top = fr.Y - ((edge and edge:IsA("UIStroke")) and edge.Thickness * scaleOf(fast) or 0)
-								T.check(edge ~= nil and top >= rect(band).Y + 1.5, tag .. ": (off) navy shows above the switch's wood edge (>= 2 px, as C12_A)",
-									fmt("edge from %.1f, band from %.1f", top, rect(band).Y))
-							end
+							-- (fix round 1, fix round 2 at every desktop size) as C12_A draws it: the plank is the plan's 52 design px
+							-- and navy shows above and below its wood edge (its SignEdge, outside its box) inside the band's face (down
+							-- to the band's lip); under Compact's 0.8 the 44 px touch target is a clear FastHit over it (a 55 px plank
+							-- filled the band from the frame to the lip)
+							local fk = scaleOf(fast)
+							T.check(math.abs((fr.B - fr.Y) / fk - 52) <= 0.5, tag .. ": (off) the switch's plank is 52 design px tall (the plan's 224 x 52)",
+								fmt("%.1f design px", (fr.B - fr.Y) / fk))
+							local edge = fast:FindFirstChild("SignEdge")
+							local ew = (edge and edge:IsA("UIStroke")) and edge.Thickness * fk or 0
+							local bandLip = band:FindFirstChild("Lip")
+							local faceB = (bandLip and shown(bandLip)) and rect(bandLip).Y or rect(band).B
+							local above, belowNavy = (fr.Y - ew) - rect(band).Y, faceB - (fr.B + ew)
+							T.check(edge ~= nil and above >= (key == "1920x1080" and 1.5 or 1) and belowNavy >= 1, tag .. ": (off) navy shows above and below the switch's wood edge (C12_A)",
+								fmt("%.1f px above, %.1f px below (edge %.1f px, band face %.1f..%.1f)", above, belowNavy, ew, rect(band).Y, faceB))
 							local title, gems = header:FindFirstChild("Title"), header:FindFirstChild("Balance_Gems")
 							T.check(title ~= nil and gems ~= nil and apart(fr, rect(title)) and apart(fr, rect(gems)) and fr.X >= rect(title).R - 0.5,
 								tag .. ": (off) ...right of the SHOP title, clear of it and of the balances",
 								show(fr) .. " title " .. (title and show(rect(title)) or "-") .. " gems " .. (gems and show(rect(gems)) or "-"))
-							T.check(fr.B - fr.Y >= 44 - 0.5, tag .. ": (off) the switch is >= 44 px tall", fmt("%.1f", fr.B - fr.Y))
+							-- the tap target: the plank where it is 44 px or more, else the clear FastHit over it (inside the band)
+							local hit = fast:FindFirstChild("FastHit")
+							local target = (hit and hit:IsA("GuiButton") and shown(hit)) and hit or fast
+							local tr = rect(target)
+							T.check(tr.B - tr.Y >= 44 - 0.5 and tr.R - tr.X >= 44 - 0.5 and inside(tr, rect(band)) and (target == fast or inside(fr, tr, 0.5)),
+								tag .. ": (off) the switch's tap target is >= 44 px tall, in the band, over the whole plank (" .. target.Name .. ")", show(tr))
 							CSet.Set("FastHatch", false)
 							KC.advance(0.5)
-							Mock.Click(fast)
+							Mock.Click(target)
 							KC.advance(0.6)
 							T.check(CSet.Get("FastHatch") == true and fast:GetAttribute("On") == true, tag .. ": (off) a tap on the header's switch turns Fast hatch on",
 								tostring(CSet.Get("FastHatch")) .. " / " .. tostring(fast:GetAttribute("On")))
@@ -755,7 +772,12 @@ local function clientScenarios()
 			local screen = { X = 0, Y = 0, R = gui.AbsoluteSize.X, B = gui.AbsoluteSize.Y }
 			local b = rect(box)
 			T.check(inside(b, screen), tag .. ": the confirm box sits on the screen", show(b))
-			local bad, below = {}, false
+			-- (fix round 2) the box's corner on a whole screen px: an odd box centred in an even shade sat on a half px at
+			-- 390x844, and every edge of the box, its rows and its buttons blurred across two pixel rows
+			local bp = box.AbsolutePosition
+			T.check(math.abs(bp.X - math.floor(bp.X + 0.5)) < 0.01 and math.abs(bp.Y - math.floor(bp.Y + 0.5)) < 0.01,
+				tag .. ": the confirm box sits on a whole screen px", fmt("%.2f, %.2f", bp.X, bp.Y))
+			local bad, below, offCentre = {}, false, {}
 			local lr = rect(list)
 			for _, id in ipairs({ "Used", "Get", "Start" }) do
 				local line, lab, text = lineOf(list, id)
@@ -772,12 +794,18 @@ local function clientScenarios()
 					if not okL or lab.TextSize * scaleOf(lab) < 14 - 0.01 then
 						bad[#bad + 1] = id .. " label " .. howL
 					end
+					-- (fix round 2) a row's text is centred in its box, stacked rows too: the estimate may keep a spare line
+					-- (real widths), and top-aligned it sat all at the foot of a portrait row
+					if text.TextYAlignment ~= Enum.TextYAlignment.Center then
+						offCentre[#offCentre + 1] = id .. " " .. text.TextYAlignment.Name
+					end
 					if rect(line).B > lr.B + 0.5 then
 						below = true
 					end
 				end
 			end
 			T.check(#bad == 0, tag .. ": every row reads whole in its line (real widths, >= 14 px)", table.concat(bad, "; "))
+			T.check(#offCentre == 0, tag .. ": every row's text is centred in its box (a spare line splits above and below)", table.concat(offCentre, "; "))
 			-- (fix round 1) each button's wood edge (its SignEdge, drawn outside its box) ends above the sign's bottom lip, as on
 			-- PC: on phones it lay over the lip
 			local lip = box:FindFirstChild("Lip")
@@ -838,16 +866,21 @@ local function clientScenarios()
 				T.eq(textG and textG.Text, tostring(plan.ResultName) .. ", a new " .. tostring(plan.Rarity) .. " hybrid with its own look", tag .. ": You get names the hybrid and its rarity")
 				T.eq(textS and textS.Text, "Lv 17 with no evolution stars. It can't be fused again.", tag .. ": Starts at gives its level (the parents' mean: 12 and 22)")
 				T.check(yes and no and yes.Text == "Fuse!" and no.Text == "Not yet", tag .. ": the buttons Fuse! and Not yet", fmt("%s / %s", yes and yes.Text or "-", no and no.Text or "-"))
-				-- the box: 690 x 356 design px, centred on the window, the window dimmed behind it
+				-- the box: 690 x 356 design px. (fix round 2) On PC the window under its header is dimmed and the box centred on
+				-- that body, as C14_A draws it and the Prestige confirm does: the header (title, tabs, balances, X) stays lit
 				local k = scaleOf(box)
 				local br = rect(box)
 				T.check(math.abs((br.R - br.X) / k - 690) <= 1 and math.abs((br.B - br.Y) / k - 356) <= 1, tag .. ": the box is 690 x 356 design px",
 					fmt("%.1f x %.1f", (br.R - br.X) / k, (br.B - br.Y) / k))
 				local panel = find("Panel")
 				local pr = rect(panel)
-				T.check(math.abs((br.X + br.R) / 2 - (pr.X + pr.R) / 2) <= 1 and math.abs((br.Y + br.B) / 2 - (pr.Y + pr.B) / 2) <= 1, tag .. ": ...centred on the window",
-					show(br) .. " in " .. show(pr))
-				T.check(confirm.BackgroundTransparency < 1 and inside(pr, rect(confirm), 1), tag .. ": the shade dims the whole window", show(rect(confirm)))
+				local hr = rect(panel:FindFirstChild("Header"))
+				local under = { X = pr.X, Y = hr.B, R = pr.R, B = pr.B }
+				T.check(math.abs((br.X + br.R) / 2 - (under.X + under.R) / 2) <= 1 and math.abs((br.Y + br.B) / 2 - (under.Y + under.B) / 2) <= 1,
+					tag .. ": ...centred on the window under its header (C14_A)", show(br) .. " in " .. show(under))
+				local sr = rect(confirm)
+				T.check(confirm.BackgroundTransparency < 1 and inside(under, sr, 1) and inside(sr, pr, 1) and math.abs(sr.Y - hr.B) <= 1,
+					tag .. ": the shade dims the window under its header; the header stays lit", show(sr) .. " header " .. show(hr))
 				local green = 0
 				for _, d in ipairs(confirm:GetDescendants()) do
 					if d:IsA("GuiButton") and shown(d) and d.BackgroundColor3 == fuse.BackgroundColor3 then
@@ -887,25 +920,39 @@ local function clientScenarios()
 				T.check(shown(box), tag .. ": a fast double tap on FUSE! (its second tap on the shade over it) leaves the confirm up")
 				click(confirm)
 				T.check(not shown(box), tag .. ": ...a later tap on the shade still closes it")
+				-- (fix round 2) the sign's own buttons take the same guard: on a landscape phone Not yet lies over part of FUSE!
+				-- and on a narrow portrait one Fuse! does, so a double tap's second tap may land on either (Mock.Click does no hit
+				-- test: the second tap is put on each button by hand). Escape is a key, not a tap: it closes at once
 				Mock.Click(fuse)
 				KC.advance(0.05)
 				Mock.Click(no)
+				KC.advance(0.05)
+				T.check(shown(box), tag .. ": a double tap's second tap on Not yet (0.05 s after FUSE!) leaves the confirm up")
+				KC.advance(0.4)
+				Mock.Click(no)
 				KC.advance(0.3)
-				T.check(not shown(box), tag .. ": Not yet closes it at once, even right after it opened")
+				T.check(not shown(box), tag .. ": ...Not yet closes it once that moment is past")
 				Mock.Click(fuse)
 				KC.advance(0.05)
 				esc()
 				T.check(not shown(box) and FC.IsOpen(), tag .. ": Escape closes it at once, even right after it opened")
 				T.eq(#calls(mark), 0, tag .. ": still no request after the double taps")
-				-- Fuse!: exactly one request
-				click(fuse)
+				-- Fuse!: exactly one request. (fix round 2) A double tap's second tap on the confirm's Fuse! sends nothing and the
+				-- sign stays up; a press 0.4 s later sends once
+				Mock.Click(fuse)
+				KC.advance(0.1)
 				local moves = Moves()
+				Mock.Click(yes)
+				KC.advance(0.05)
+				T.eq(#calls(mark), 0, tag .. ": a double tap's second tap on the confirm's Fuse! (0.1 s after FUSE!) sends nothing")
+				T.check(shown(box), tag .. ": ...and the confirm stays up")
+				KC.advance(0.4)
 				click(yes)
 				click(yes)
 				click(fuse)
 				local sent = calls(mark)
 				T.check(#sent == 1 and sent[1].args[1] == "Mix" and sent[1].args[2] == "maple_fox" and sent[1].args[3] == "storm_tabby" and sent[1].args[4] == moves,
-					tag .. ": Fuse! sends Fusion('Mix', body, style, moves) exactly once (a second tap and FUSE! send nothing more)", fmt("%d calls", #sent))
+					tag .. ": Fuse! 0.4 s later sends Fusion('Mix', body, style, moves) exactly once (a second tap and FUSE! send nothing more)", fmt("%d calls", #sent))
 				T.check(not shown(box), tag .. ": the confirm closes on Fuse!")
 				quiet()
 				-- Close() hides it
@@ -914,6 +961,15 @@ local function clientScenarios()
 				KC.advance(0.5)
 				openMix("maple_fox", "storm_tabby")
 				T.check(not shown(box), tag .. ": FusionController.Close() hides the confirm (a new open starts without it)")
+				-- (fix round 2) the header stays lit on PC, so its UPGRADE tab is live under the open sign: a tab change closes
+				-- it (no sign over the Upgrade page) and sends nothing
+				click(fuse)
+				local tabMark = #Mock.RemoteLog
+				if T.check(shown(box) and find("Tab_Upgrade") ~= nil, tag .. ": (setup) FUSE! opens the confirm again; the UPGRADE tab") then
+					click(find("Tab_Upgrade"))
+					T.check(not shown(box), tag .. ": a tap on the lit UPGRADE tab closes the confirm")
+					T.eq(#calls(tabMark), 0, tag .. ": ...with no request")
+				end
 				-- Upgrade fires at once
 				FC.Open("Upgrade", { Key = "maple_fox" })
 				KC.advance(0.6)
@@ -974,6 +1030,14 @@ local function clientScenarios()
 					click(find("FuseButton"))
 					T.eq(#calls(mark), 0, tag .. ": FUSE! sends nothing")
 					readable(tag)
+					-- (fix round 2) a phone's shade keeps the whole window, its header too (under the 50 px header the 844x390
+					-- sign would scroll), and the box is centred on the window
+					local confirmP, boxP = parts()
+					local pr = rect(find("Panel"))
+					local bpr = boxP and rect(boxP)
+					T.check(confirmP ~= nil and inside(pr, rect(confirmP), 1) and bpr ~= nil and math.abs((bpr.X + bpr.R) / 2 - (pr.X + pr.R) / 2) <= 1
+						and math.abs((bpr.Y + bpr.B) / 2 - (pr.Y + pr.B) / 2) <= 1, tag .. ": a phone's shade dims the whole window and the box is centred on it",
+						(bpr and show(bpr) or "-") .. " in " .. show(pr))
 					local _, _, _, yes = parts()
 					click(yes)
 					T.eq(#calls(mark), 1, tag .. ": Fuse! sends the request once")
@@ -1086,12 +1150,35 @@ local function clientScenarios()
 			local okRow = tab:GetAttribute("Rows") == 1
 			return okRow and w <= name.AbsoluteSize.X + 0.5, fmt("'%s' rows %s, %.1f px in %.1f", shownText, tostring(tab:GetAttribute("Rows")), w, name.AbsoluteSize.X), shownText
 		end
+		-- (fix round 2) the size the plank's TextScaled name draws at (design px), as Roblox and the renderer pick it: the
+		-- largest whole size from its UITextSizeConstraint's max down to its min that fits its box at real widths -> size, max
+		local function plankSize(root)
+			local tab = root and root:FindFirstChild("NameTab", true)
+			local name = tab and tab:FindFirstChild("Name", true)
+			if not name then
+				return nil
+			end
+			local k = scaleOf(name)
+			local c = name:FindFirstChildOfClass("UITextSizeConstraint")
+			local hi, lo = c and c.MaxTextSize or 100, c and c.MinTextSize or 1
+			local boxW, boxH = name.AbsoluteSize.X / k, name.AbsoluteSize.Y / k
+			local text = Theme.Caps(name.Text)
+			local best = lo
+			for s = math.floor(math.min(hi, boxH)), lo, -1 do
+				local w = SmokeCommon.RealWidth(text, s, fontOf(name), true)
+				if w and w <= boxW + 0.01 then
+					best = s
+					break
+				end
+			end
+			return best, hi
+		end
 		local okRun, errRun = pcall(function()
 			for _, view in ipairs({ { 640, 360 }, { 667, 375 } }) do
 				at(view[1], view[2], true, "one dialog box", function(tag)
 					local tilesBefore = menuTiles()
 					T.check(tilesBefore > 0, tag .. ": (setup) the menu tiles show", tostring(tilesBefore))
-					local lefts, widths, rows = {}, {}, {}
+					local lefts, widths, rows, sizes = {}, {}, {}, {}
 					for i, npc in ipairs(ND.Npcs) do
 						local root = openNpc(i)
 						if T.check(root ~= nil and shown(root), tag .. ": (setup) " .. npc.Name .. "'s dialog opens") then
@@ -1099,6 +1186,8 @@ local function clientScenarios()
 							lefts[#lefts + 1] = r.X
 							widths[#widths + 1] = r.R - r.X
 							rows[#rows + 1] = fmt("%s x %.1f w %.1f", npc.Name, r.X, r.R - r.X)
+							local s = plankSize(root)
+							sizes[#sizes + 1] = { npc.Name, s or -1 }
 							T.check(menuTiles() == 0, tag .. ": the menu column steps aside while " .. npc.Name .. " talks", fmt("%d tiles shown", menuTiles()))
 							local ok, how, text = plank(root)
 							T.check(ok, tag .. ": " .. npc.Name .. "'s name plank is one row and whole", how)
@@ -1117,6 +1206,15 @@ local function clientScenarios()
 					T.check(#lefts == 6 and hi - lo <= 2 and math.abs(lo - 20) <= 2, tag .. ": all six cards start at the left edge (the 20 px touch edge), within 2 px",
 						table.concat(rows, "; "))
 					T.check(#widths == 6 and whi - wlo <= 2, tag .. ": all six cards are one width (within 2 px)", table.concat(rows, "; "))
+					-- (fix round 2) one plank, one name size: on the wide box a short name's TextScaled grew it 27 % taller than
+					-- CAPTAIN PENGUIN at 667x375; every name now draws at the size the widest of the six gets
+					local slo, shi, said = math.huge, -math.huge, {}
+					for _, s in ipairs(sizes) do
+						slo, shi = math.min(slo, s[2]), math.max(shi, s[2])
+						said[#said + 1] = fmt("%s %d", s[1], s[2])
+					end
+					T.check(#sizes == 6 and slo >= 20 and shi - slo <= 0, tag .. ": all six plank names draw at one size (TextScaled at real widths, >= the 20 px floor)",
+						table.concat(said, "; "))
 				end, true)
 			end
 			at(1280, 720, false, "one dialog box desktop", function(tag)
@@ -1130,6 +1228,10 @@ local function clientScenarios()
 				if T.check(root ~= nil, tag .. ": (setup) Professor Axolotl's dialog opens") then
 					local ok, how, text = plank(root)
 					T.check(ok and text == "PROF. AXOLOTL", tag .. ": his plank is one row (the short name) on a PC too", how)
+					-- (fix round 2) the shared plank size is the short landscape phone's only: a PC plank keeps its own
+					-- TextScaled name up to K.NAME (28)
+					local _, hi = plankSize(root)
+					T.eq(hi, 28, tag .. ": a PC plank's name keeps its own TextScaled size (max 28, as before)")
 				end
 				closeNpc()
 			end, true)

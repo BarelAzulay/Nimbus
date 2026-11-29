@@ -180,10 +180,12 @@ local K = {
 	-- Line per wrapped line), Gap between rows (Gap - 2 x Edge of cream shows), Top = the title's band, Foot = the
 	-- buttons' band, Margin = the least gap to the window. PC: 3 + 3 x 60 + 2 x 11 + 3 = 208 = 356 - 62 - 86
 	-- ButtonUp = the buttons' foot over the box's: their 5 px wood edge ends above the box's 8 px lip (fix round 1: the
-	-- phone's 10 laid the edge on the lip; 14 as on PC, and Foot 4 taller with it). ShadeGuard: seconds after the sign opens
-	-- in which a tap on the shade does not close it (the second tap of a double tap on FUSE!, which lies under the shade)
+	-- phone's 10 laid the edge on the lip; 14 as on PC, and Foot 4 taller with it). TapGuard: seconds after the sign opens
+	-- in which a tap on it does nothing: the second tap of a double tap on FUSE! lands under the shade (PC), on Not yet (a
+	-- landscape phone: it lies over part of FUSE!) or on Fuse! (a portrait phone under about 368 px), so the shade, Not yet
+	-- and Fuse! all wait it out (fix round 2: only the shade did); Esc / B close at once (a key, not a tap)
 	CONFIRM = {
-		W = 690, Stack = 460, TextX = 124, Edge = 3, Lip = 5, ShadeGuard = 0.3,
+		W = 690, Stack = 460, TextX = 124, Edge = 3, Lip = 5, TapGuard = 0.3,
 		PC = { Text = 19, Line = 23, Title = 32, TitleY = 12, Top = 62, Row = 60, Gap = 11, Foot = 86, ButtonH = 56, ButtonUp = 14, Margin = 20 },
 		PHONE = { Text = 18, Line = 22, Title = 26, TitleY = 4, Top = 46, Row = 52, Gap = 10, Foot = 70, ButtonH = 48, ButtonUp = 14, Margin = 6 },
 	},
@@ -1171,8 +1173,9 @@ end
 
 ----------------------------------------------------------------------
 -- (held-calls C14, the owner's pick A "A stone confirm before FUSE!") a Mix uses both pets up, so FUSE! asks first: a
--- small kit B sign over the dimmed window (the Prestige confirm's build: MenuController's ConfirmPrestige), FuseConfirm (a
--- navy shade, a tap on it closes) > Box (stone in a 6 px wood edge) > Title "Fuse these two?", Lines (a ScrollingFrame:
+-- small kit B sign over the dimmed window (the Prestige confirm's build: MenuController's ConfirmPrestige; on PC the shade
+-- starts under the header, which stays lit, as C14_A draws it), FuseConfirm (a navy shade, a tap on it closes) > Box
+-- (stone in a 6 px wood edge, its corner on a whole screen px) > Title "Fuse these two?", Lines (a ScrollingFrame:
 -- Line_Used "Used up" in red, Line_Get "You get" in green, Line_Start "Starts at" in wood; each a raised stone row with its
 -- Label and its wrapped Text, as tall as its words), Buttons > ConfirmFuse "Fuse!" (green: the only part that sends) and
 -- CancelFuse "Not yet" (stone). Not yet, Esc / B and the shade close it and change nothing. PC: 690 x 356 design px with
@@ -1186,16 +1189,16 @@ function H.buildConfirm(panel)
 		Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 40, Parent = panel,
 	})
 	shade.Activated:Connect(function()
-		-- (fix round 1) not the second tap of a double tap on FUSE! (Not yet and Esc close it at once)
-		if os.clock() - (U.ConfirmAt or -math.huge) < K.CONFIRM.ShadeGuard then
+		-- (fix round 1) not the second tap of a double tap on FUSE! (K.CONFIRM.TapGuard; Esc closes it at once)
+		if H.confirmFresh() then
 			return
 		end
 		safe("confirm shade", H.showConfirm, false)
 	end)
 	U.Confirm = shade
+	-- (fix round 2) placed by its top-left corner (H.fitConfirm: centred on the shade, on a whole screen px)
 	local box = Util.Create("Frame", {
-		Name = "Box", Active = true, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), BorderSizePixel = 0,
-		Size = UDim2.fromOffset(K.CONFIRM.W, 356), ZIndex = 41, Parent = shade,
+		Name = "Box", Active = true, BorderSizePixel = 0, Size = UDim2.fromOffset(K.CONFIRM.W, 356), ZIndex = 41, Parent = shade,
 	})
 	CloudUI.SignBlock(box, "Stone", { Face = C.Stone, Edge = C.Wood, EdgePx = 6, Pad = false })
 	U.ConfirmBox = box
@@ -1232,6 +1235,10 @@ function H.buildConfirm(panel)
 	U.ConfirmNo = CloudUI.Button({
 		Name = "CancelFuse", Text = "Not yet", Style = "Blue", Skin = "Sign", Size = UDim2.fromOffset(170, 56), TextSize = 23, LayoutOrder = 2, ZIndex = 43,
 		Callback = function()
+			-- (fix round 2) on a landscape phone it lies over part of FUSE!: a double tap there must not open and shut the sign
+			if H.confirmFresh() then
+				return
+			end
 			safe("confirm no", H.showConfirm, false)
 		end,
 		Parent = buttons,
@@ -1303,6 +1310,11 @@ function H.fitConfirm()
 	local M = phone and K.CONFIRM.PHONE or K.CONFIRM.PC
 	local E, lip = K.CONFIRM.Edge, K.CONFIRM.Lip
 	local W, Hh = S.W or K.CONFIRM.W, S.H or 356
+	-- (fix round 2) on PC the shade starts under the header band, as C14_A draws it and as the Prestige confirm does: the
+	-- header (title, tabs, balances, X) stays lit, the sign is centred on the window's body, and a tab change closes it
+	-- (H.setTab). A phone's shade keeps the whole window: under its 50 px header the 844 x 390 sign would scroll
+	local top = phone and 0 or K.HEAD.PC.Header
+	place(U.Confirm, 0, top, W, Hh - top)
 	local boxW = math.min(K.CONFIRM.W, W - 2 * M.Margin)
 	local stacked = boxW < K.CONFIRM.Stack
 	local lineW = boxW - 32
@@ -1316,15 +1328,16 @@ function H.fitConfirm()
 		local rows = H.confirmRows(row.Text.Text, M.Text, textW, stacked)
 		local rowH
 		row.Label.TextSize, row.Text.TextSize = M.Text, M.Text
+		-- (fix round 2) centred in its box, stacked rows too: where the estimate keeps a spare line (real widths), it splits
+		-- above and below the text (top-aligned, all of it sat at the foot of a portrait row)
+		row.Text.TextYAlignment = Enum.TextYAlignment.Center
 		if stacked then
-			-- the label over its text (a narrow box: a portrait phone), the text from the top of its box
+			-- the label over its text (a narrow box: a portrait phone)
 			rowH = 6 + 24 + rows * M.Line + 6 + lip
-			row.Text.TextYAlignment = Enum.TextYAlignment.Top
 			place(row.Label, 12, 6, rowW - 24, 24)
 			place(row.Text, 12, 30, textW, rows * M.Line)
 		else
 			rowH = M.Row + (rows - 1) * M.Line
-			row.Text.TextYAlignment = Enum.TextYAlignment.Center
 			place(row.Label, 12, 0, K.CONFIRM.TextX - 16, rowH - lip)
 			place(row.Text, K.CONFIRM.TextX, 0, textW, rowH - lip) -- (the lip below)
 		end
@@ -1334,7 +1347,7 @@ function H.fitConfirm()
 		heights[i] = rowH
 	end
 	content = content + E
-	local room = Hh - 2 * M.Margin
+	local room = Hh - top - 2 * M.Margin
 	local listH = math.min(content, room - M.Top - M.Foot)
 	if listH < content then
 		-- a list that scrolls stops at a whole row, its edge included (C35: it sliced a row mid-text)
@@ -1360,8 +1373,20 @@ function H.fitConfirm()
 	U.ConfirmNo.Size = UDim2.fromOffset(math.min(170, btnW - 14 - yesW), M.ButtonH)
 	U.ConfirmButtons.Size = UDim2.fromOffset(btnW, M.ButtonH)
 	U.ConfirmButtons.Position = UDim2.new(0.5, 0, 1, -M.ButtonUp)
-	U.ConfirmBox.Size = UDim2.fromOffset(boxW, M.Top + listH + M.Foot)
+	local boxH = M.Top + listH + M.Foot
+	U.ConfirmBox.Size = UDim2.fromOffset(boxW, boxH)
+	-- (fix round 2) centred on the shade with its corner on a whole screen px under the window's Fit scale (the window
+	-- sits on whole px): centred by its anchor, an odd box in an even shade sat on a half px at 390 x 844 and every edge
+	-- of the box, its rows and its buttons blurred across two pixel rows
+	local k = (U.Fit and U.Fit.Scale or 1)
+	k = (k > 0) and k or 1
+	U.ConfirmBox.Position = UDim2.fromOffset(math.floor((W - boxW) * k / 2 + 0.5) / k, math.floor((top + (Hh - top - boxH) / 2) * k + 0.5) / k - top)
 	H.paintConfirmYes()
+end
+
+-- (fix round 2) true while the sign is younger than K.CONFIRM.TapGuard: a tap on it then is a double tap's second
+function H.confirmFresh()
+	return os.clock() - (U.ConfirmAt or -math.huge) < K.CONFIRM.TapGuard
 end
 
 -- shows the confirm for `plan` (its texts from the preview the page shows) or hides it
@@ -1391,6 +1416,11 @@ end
 function H.confirmYes()
 	local asked = U.ConfirmFor
 	if not (U.Confirm and U.Confirm.Visible and asked) or not S.Open or S.Pending or S.Animating or U.ConfirmYes:GetAttribute("Disabled") == true then
+		return
+	end
+	-- (fix round 2) a double tap's second tap (on a portrait phone under about 368 px Fuse! reaches under FUSE!): never a
+	-- fuse the sign was not read for
+	if H.confirmFresh() then
 		return
 	end
 	H.showConfirm(false)
@@ -2756,6 +2786,7 @@ function H.setTab(tab)
 	S.Tab = tab
 	if changed then
 		H.closeSheet()
+		H.showConfirm(false) -- (held-calls C14, fix round 2) the header stays lit on PC: a tab change closes the Mix sign
 		H.layout()
 	end
 	H.autoSheet()
@@ -3227,6 +3258,7 @@ function FusionController.Open(tab, args)
 	args = type(args) == "table" and args or {}
 	if (tab == "Upgrade" or tab == "Mix") and tab ~= S.Tab then
 		H.closeSheet()
+		H.showConfirm(false) -- (held-calls C14, fix round 2) no Mix sign over another tab
 		S.Tab = tab
 	end
 	if type(args.Key) == "string" then
