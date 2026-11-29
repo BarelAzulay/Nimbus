@@ -4350,7 +4350,9 @@ end)
 --             reviewed with the HUD
 do
 	local lobbyScene = SCENARIOS.lobby
-	SCENARIOS.lobby = function(arg)
+	-- (hc-hud fix round) the rest of the name goes on to the lobby scene: lobby:hint:<scenario>[:<a>[:<b>]] opens that
+	-- scenario first (this wrapper dropped it, so lobby:hint:menu:Index drew no window)
+	SCENARIOS.lobby = function(arg, ...)
 		local a = tostring(arg or ""):lower()
 		if a == "gift" or a == "giftpip" then
 			toClient("DailyState", dailyPayload(""))
@@ -4361,7 +4363,7 @@ do
 			end
 			return
 		end
-		return lobbyScene(arg)
+		return lobbyScene(arg, ...)
 	end
 end
 -- trove[:done|:preview]  (kit-b U9-4) the Sky Trove panel as the chest's prompt opens it (OpenPanel("Trove") + TroveState):

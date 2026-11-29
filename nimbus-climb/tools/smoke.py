@@ -599,7 +599,7 @@ def main():
         ins(client_scenarios, "client_final", client)
         mobile_scenarios.extend(mobile)
 
-    hc("smoke_hc_hud.lua", pure=[], server=[], client=[], mobile=["hc_c10_lobby_slim", "hc_c13_invite_fits", "hc_c11_short_dock", "hc_c26_settings_whole"])  # [held-calls, hc-hud, wave 1a] C10 the slim vitals bar on short landscape phones (lobby, pad, match: no jump), C13 the practice invite fits at 640x360, C11 the 66% dock on short landscape screens, C26 Settings / Updates / Credits full height in portrait (smoke_hc_hud.lua: phone world)
+    hc("smoke_hc_hud.lua", pure=[], server=[], client=[], mobile=["hc_c10_lobby_slim", "hc_c13_invite_fits", "hc_c11_short_dock", "hc_c26_settings_whole"])  # [held-calls, hc-hud, wave 1a] C10 the slim vitals bar on short landscape phones (lobby, pad, match: no jump), C13 the practice invite fits at 640x360, C11 the 66% dock on short landscape screens, C26 Settings / What's New full height in portrait, Credits keeps the sheet (smoke_hc_hud.lua: phone world)
     hc("smoke_hc_pets.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-pets, wave 1a] C61, C37, I10 (smoke_hc_pets.lua: both worlds; no scenarios yet)
     hc("smoke_hc_signs.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-signs, wave 1a] TOUCHWORDS, C54, C56, C55 (smoke_hc_signs.lua: both worlds; no scenarios yet)
     hc("smoke_hc_fight.lua", pure=[], server=[], client=[], mobile=[])  # [held-calls, hc-fight, wave 1b] C21, TOASTFIGHT, I11, I3, I16 (smoke_hc_fight.lua: both worlds; no scenarios yet)

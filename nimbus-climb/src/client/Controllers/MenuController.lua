@@ -792,7 +792,7 @@ function P5.clampHint()
 	if not (f and Hint.Scale) then
 		return
 	end
-	local base = Hint.MaxW or 300
+	local base = math.min(Hint.MaxW or 300, Hint.DockW or math.huge) -- (held-calls C11: narrowed beside a dock, P5.narrowHintForDock)
 	local s = Hint.ReadScale or Hint.Scale.Scale -- (the screen's read scale relayoutMenu set; a block shrunk below is put back)
 	if Hint.Wide then
 		-- (widened or shrunk for an earlier screen) back to the column's width and the read scale first
@@ -884,15 +884,103 @@ function showHint(text, kind)
 	end
 	P5.paintHintChip(kind)
 	Hint.Wide = nil
+	Hint.DockW = nil -- (a new hint measures its room beside the docks afresh)
 	Hint.Scale.Scale = Hint.ReadScale or Hint.Scale.Scale -- (a block shrunk for the last text: the screen's read scale back)
 	P5.sizeHint(Hint.MaxW or 300)
 	P5.clampHint()
+	-- (held-calls C11, hc-hud fix round) the hint's column starts right of the tiles and fitted beside the 44% dock; the 66%
+	-- dock of a short landscape screen reaches over it (a window in another gui drew over the hint, Home / Stats under it).
+	-- A hint that would meet a docked window first narrows to end left of it (844 x 390: its text still >= 120 design px,
+	-- the column's own minimum); where even that meets it (640 x 360, 667 x 375: 45 px between the column and the dock) it
+	-- goes to the toast stack instead (NimbusNotify, above every window), as it does while this gui is off: never drawn
+	-- under a window or over its buttons from below. Where the toast then stands beside a 66% dock is the toasts' rule (the
+	-- owner's call O1); the hint as before when the stack is not there
+	if P5.hintOnDock() then
+		P5.narrowHintForDock()
+	end
+	if P5.hintOnDock() and P5.toast(text, kind) then
+		Hint.Frame.Visible = false
+		Hint.DockW = nil
+		return
+	end
 	Hint.Frame.Visible = true
 	task.delay(K.HINT_SECONDS, function()
 		if Hint.Token == mine and Hint.Frame then
 			Hint.Frame.Visible = false
 		end
 	end)
+end
+
+-- (held-calls C11, hc-hud fix round) true when the hint's block as placed (P5.clampHint) meets a docked window on screen
+-- (NeonKit.OpenDocks: screen px, the top bar included; 4 px of air, the block's wood edge counted)
+function P5.hintOnDock()
+	local f = Hint.Frame
+	if not (f and gui) then
+		return false
+	end
+	local ok, docks = pcall(P5.Kit.OpenDocks)
+	if not (ok and type(docks) == "table") or #docks == 0 then
+		return false
+	end
+	local s = Hint.Scale and Hint.Scale.Scale or 1
+	local w, h = f.Size.X.Offset * s, f.Size.Y.Offset * s
+	local x0 = f.Position.X.Scale * gui.AbsoluteSize.X + f.Position.X.Offset - w * f.AnchorPoint.X
+	local y0 = f.Position.Y.Scale * gui.AbsoluteSize.Y + f.Position.Y.Offset - h * f.AnchorPoint.Y
+	y0 = y0 + (gui.IgnoreGuiInset and 0 or P5.inset())
+	local AIR = 4
+	for _, d in ipairs(docks) do
+		if x0 - AIR < d.x1 and x0 + w + AIR > d.x0 and y0 - AIR < d.y1 and y0 + h + AIR > d.y0 then
+			return true
+		end
+	end
+	return false
+end
+
+-- (held-calls C11, hc-hud fix round) the hint's text wrapped narrower so its block ends AIR px left of the nearest docked
+-- window right of the column, when that leaves it at least 120 design px (the column's minimum); false when it cannot
+function P5.narrowHintForDock()
+	local f = Hint.Frame
+	local ok, docks = pcall(P5.Kit.OpenDocks)
+	if not (f and gui and Hint.Scale and ok and type(docks) == "table") then
+		return false
+	end
+	local AIR, MIN_TEXT = 4, 120
+	local x0 = f.Position.X.Scale * gui.AbsoluteSize.X + f.Position.X.Offset
+	local edge = math.huge
+	for _, d in ipairs(docks) do
+		if d.x1 > x0 then
+			if d.x0 <= x0 + AIR then
+				return false -- (a window over the column's start: no narrower block clears it)
+			end
+			edge = math.min(edge, d.x0)
+		end
+	end
+	if edge == math.huge then
+		return false
+	end
+	local s = Hint.Scale.Scale
+	local maxW = math.floor((edge - AIR - x0) / math.max(s, 0.01)) - (28 + Hint.CHIP + Hint.CHIP_GAP)
+	if maxW < MIN_TEXT then
+		return false
+	end
+	-- (kept while this hint shows: a relayout's P5.clampHint widens back to its base width, never past the dock)
+	Hint.DockW = maxW
+	Hint.Wide = nil
+	P5.sizeHint(math.min(Hint.MaxW or 300, maxW))
+	P5.clampHint()
+	return true
+end
+
+-- (roll-look review round 1; hc-hud fix round) a side message as NotifyController's toast (NimbusNotify): true when shown
+-- (or queued for room, or held), false when the stack is not there
+function P5.toast(text, kind)
+	local module = script.Parent:FindFirstChild("NotifyController")
+	local ok, nc = pcall(require, module)
+	if ok and type(nc) == "table" and type(nc.Toast) == "function" then
+		local okT, shown = pcall(nc.Toast, text, kind or "info")
+		return okT and shown == true
+	end
+	return false
 end
 
 -- the hint's block for its text wrapped at `maxW` design px: one line when it fits, the label as tall as its lines
@@ -4160,15 +4248,12 @@ end
 
 -- The menu's side hint (CareController's local refusals use it too; never in the screen centre). (roll-look review round
 -- 1) While this gui is off (the egg stage hides the HUD: HatchLook.HideHud) the hint could not be seen, so it goes to
--- NotifyController's toast stack (NimbusNotify stays on); the hint again when that is not there.
+-- NotifyController's toast stack (NimbusNotify stays on); the hint again when that is not there. (held-calls C11) So does a
+-- hint that would meet a docked window (showHint).
 function MenuController.Hint(text, kind)
 	if initialized and type(text) == "string" then
-		if gui and gui.Enabled == false then
-			local module = script.Parent:FindFirstChild("NotifyController")
-			local ok, nc = pcall(require, module)
-			if ok and type(nc) == "table" and type(nc.Toast) == "function" and nc.Toast(text, kind or "info") then
-				return
-			end
+		if gui and gui.Enabled == false and P5.toast(text, kind) then
+			return
 		end
 		showHint(text, kind)
 	end

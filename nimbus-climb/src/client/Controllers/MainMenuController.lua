@@ -1683,11 +1683,13 @@ function Win.clearBehind(name)
 end
 
 -- (look review of finish pass A, minor: at 844x390 the Settings window covered the title board's right edge) on a
--- landscape screen the window rule docks a window right at 44% of the width (66% on a short landscape screen, held-calls
--- C11: there the board gives way, Win.cover), and the board reaches 55% of an 844 px screen: a window that would meet the
--- board's edge (its stroke, shadow and a 4 px gap, and the window's 5 px bevel)
+-- landscape screen the window rule docks a window right at 44% of the width, and the board reaches 55% of an 844 px
+-- screen: a window that would meet the board's edge (its stroke, shadow and a 4 px gap, and the window's 5 px bevel)
 -- gives up those few design px of width. Where it would lose more than a tenth (a 667 px phone) it keeps its size and
--- covers the board as before. Returns the design width to dock
+-- covers the board as before (Win.cover hides the board meanwhile). (held-calls C11, hc-hud fix round) a short landscape
+-- screen may dock it at 66%; the tenth is still weighed against the 44% width, so at 844 x 390 the window narrows clear
+-- of the board as before (the board stays) and only where it covered the board anyway (640 / 667) is it the wider one.
+-- Returns the design width to dock
 function Win.clearOfBoard(prefW, prefH)
 	local vp = H.viewport()
 	local board = M.Ui and M.Ui.Board
@@ -1703,7 +1705,8 @@ function Win.clearOfBoard(prefW, prefH)
 	if over <= 0 then
 		return prefW
 	end
-	local width = r.w / r.scale
+	-- (the 44% window's width at this scale: the wider short-screen dock must not turn a narrowing it allowed into a cover)
+	local width = math.min(r.w, vp.X * NeonKit.Metrics.SideMaxW) / r.scale
 	local narrower = math.floor((r.w - over) / r.scale)
 	if narrower < width * 0.9 then
 		return prefW
@@ -1719,8 +1722,10 @@ end
 -- height to dock, nil when it cannot tell
 -- (held-calls C26, the owner's pick B "Settings alone takes the height") the main menu's list windows - Settings and its
 -- sister What's New (Win.open) - may be as tall as a portrait screen under Roblox's top bar (NeonKit.SideRect's
--- SheetFull; every other sheet keeps the 56% rule); still only as tall as their list. `sheet`: Win.SHEET or nil. Credits
--- keeps its sheet: nothing of it was cut, and taller it hid the title board but for its ropes and roof tip
+-- SheetFull; every other sheet keeps the 56% rule). Settings is as tall as its list (its fit); What's New has no fit and
+-- keeps its preferred K.WIN_H (640 design px, 512 screen px: the 56% cap no longer cuts it to 349 at 360 x 640), its
+-- long list scrolling as before. `sheet`: Win.SHEET or nil. Credits keeps its sheet: nothing of it was cut, and taller
+-- it hid the title board but for its ropes and roof tip
 Win.SHEET = { SheetFull = true }
 
 function Win.fitHeight(prefW, fit, sheet)
@@ -2539,6 +2544,7 @@ function Credits.layout(w, h, stacked, texts, compact)
 			L.PolY = pad + L.Pin / 2 + L.PolH / 2
 			L.ColTop = pad + L.Pin / 2 + L.PolH + 10
 			if Credits.placeColumn(L, texts, sigMax, pad) then
+				L.Placed = true
 				return L
 			end
 		end
@@ -2563,12 +2569,23 @@ function Credits.layout(w, h, stacked, texts, compact)
 	for P = pMax, C.P_MIN, -4 do
 		side(P)
 		if Credits.placeColumn(L, texts, sigMax, pad) then
+			L.Placed = true
 			return L
+		end
+	end
+	-- (held-calls C11, hc-hud fix round) a wide window whose wide layout would place only at its floor (812 x 375, 844 x 390
+	-- in the 66% dock: the polaroid at P_MIN, the signature shrunk) takes the small layout first where that places whole:
+	-- its polaroid about twice as big, as the 44% dock had it
+	if not small then
+		local compact = Credits.layout(w, h, stacked, texts, true)
+		if compact.Placed then
+			return compact
 		end
 	end
 	side(C.P_MIN)
 	for size = sigMax - 2, C.SIG_MIN, -2 do
 		if Credits.placeColumn(L, texts, size, pad) then
+			L.Placed = true
 			return L
 		end
 	end

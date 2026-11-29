@@ -660,6 +660,14 @@ S.client_polish_vitals_mobile = guarded("client_polish_vitals_mobile", function(
 				-- panel) it is the bare bar (VG.SlimBare, 50 design px, no tab): the bar alone fills the slot
 				local tabBox = c.Vitals:FindFirstChild("NameTab", true)
 				local bare = math.abs(c.Vitals.Size.Y.Offset - 50) < 1
+				-- (hc-hud fix round, review minor 7) the form each case must take, stated rather than read off the screen: at
+				-- 844x390 the 4-player party's panel leaves the tag no row (the bare bar); alone there the slim bar with its tab
+				-- (76); the portrait phone and the tablet keep the card (128)
+				local short = size[1] >= size[2] and size[2] <= 500
+				local wantH = short and (players > 0 and 50 or 76) or 128
+				T.check(math.abs(c.Vitals.Size.Y.Offset - wantH) < 1, label .. ": the vitals take their form for this screen ("
+					.. (wantH == 50 and "the bare slim bar" or (wantH == 76 and "the slim bar with its tab" or "the card")) .. ")",
+					fmt("%.0f design px, want %d", c.Vitals.Size.Y.Offset, wantH))
 				local under
 				if bare then
 					under = (tabBox == nil or not shown(tabBox)) and math.abs(rect(c.Card).y1 - box.y1) <= 1

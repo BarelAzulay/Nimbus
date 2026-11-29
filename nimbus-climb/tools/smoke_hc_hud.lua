@@ -8,9 +8,12 @@
 --                        reading the player's whole name (no stamp, no trophies), no dash words - and it stays there when a
 --                        climb starts (a match: the same foot, still the slim bar); 568x320 the slim bar too; the party
 --                        pad shows it under the panel or steps it aside; beside a docked window (the Arena) the slim bar or
---                        nothing, never the card or a cut name; a fighter in a battle keeps the card's slot (Cheer up! /
---                        Retreat take it). At 1280x720, 1024x768 (touch) and 360x640 the full card (128 design px, the
---                        trophies tag) as before
+--                        nothing, never the card or a cut name, and the bar back on the lobby's foot once the window closes
+--                        (beside Settings at 844x390 the bar keeps its row: shown, the whole name, its gap off the dock); a
+--                        dungeon run between its fights (InBattle "D7", no fight holding the card) shows the slim bar too,
+--                        and a fighter (SetVitalsHidden("Battle")) keeps the card's slot at once (Cheer up! / Retreat take
+--                        it). At 1280x720, 1024x768 (touch) and 360x640 the full card (128 design px, the trophies tag) as
+--                        before
 --   hc_c13_invite_fits   C13 (pick A): with the slim bar a practice duel invite fits whole between the top bar's pill and
 --                        the vitals' name tab at 640x360, 667x375 and 844x390: the card wholly on the screen under Roblox's
 --                        band, >= 4 px under the pill, >= 4 px over the name tab, its title and "wants to battle" line whole
@@ -18,13 +21,19 @@
 --                        NeonKit.ShortLandscape) docks a wide window at 0.66 W (within 0.5 px), right on the margin; 889x500
 --                        too, 889x501, 1280x720, 1920x1080 and 1024x768 keep <= 0.44 W; at 640x360 the Arena window's
 --                        title, FIGHTER / HELPER tags and "Edit team" read whole at real widths and the four menu tiles stay
---                        shown left of the dock
+--                        shown left of the dock; the Arena's awning keeps off the top bar's pill at 640x360 (568x320: it
+--                        meets the pill's foot row, warned and held); the menu's side hint raised beside the Food Machine,
+--                        the Arena and Home at 640x360, 667x375 and 844x390 reads whole and is never under the window
+--                        (clear of it, or in a gui drawn above the dock's: the toast it goes to)
 --   hc_c26_settings_whole C26 (pick B "Settings alone takes the height"): in portrait (360x640, 375x667, real widths) the
---                        Settings window shows Music, Sound, Graphics, Camera shake and the note inside its list's box (no
---                        scrolling), the wallet strips clear of it and its awning; What's New (its sister list) reaches
---                        above the 56% sheet too; Credits and the Arena keep the 56% rule (top >= 0.44 H)
+--                        Settings window shows Music, Sound, Graphics, Camera shake and the note inside its list's box and
+--                        the list's content (the note at its real wrapped height) is no taller than its view (no scrolling),
+--                        the wallet strips clear of it and its awning; What's New (its sister list) reaches above the 56%
+--                        sheet too (its preferred height, no fit); Credits and the Arena keep the 56% rule (top >= 0.44 H)
 -- Every scenario fails on 3c001a7c (the red-on-base log: .superpowers/held-calls/evidence/hc-hud/; a few of its checks pin
--- what must not change and pass there too). Plain Lua 5.1 syntax only.
+-- what must not change and pass there too). The fix round's checks for its fixes (the run between fights, the hint beside a
+-- dock) fail on 604146e7 (evidence fixround_red_*.log); its proofs of what already held (the bar beside Settings, the
+-- list with nothing to scroll) pass there. Plain Lua 5.1 syntax only.
 -- Deterministic: mock clock only; the viewport, the input and the windows are put back.
 
 local T = SmokeCommon.T
@@ -166,7 +175,7 @@ local function clientScenarios()
 
 	local function closeAll()
 		for _, name in ipairs({ "Controllers/PetsController", "Controllers/IndexController", "Controllers/MenuController",
-			"Controllers/DailyController", "Controllers/ShopController", "Controllers/ArenaController" }) do
+			"Controllers/DailyController", "Controllers/ShopController", "Controllers/ArenaController", "Controllers/CareController" }) do
 			local m = client(name)
 			if m and type(m.Close) == "function" then
 				pcall(m.Close, true)
@@ -212,6 +221,54 @@ local function clientScenarios()
 
 	local function hudGui()
 		return pg():FindFirstChild("NimbusHud")
+	end
+	-- the docked windows on screen (NeonKit.OpenDocks: { x0, y0, x1, y1, mode } in screen px, the top bar included)
+	local function openDocks()
+		local NK = client("UI/NeonKit")
+		local ok, docks = pcall(function()
+			return NK.OpenDocks()
+		end)
+		return (ok and type(docks) == "table") and docks or {}
+	end
+	-- the shown docked holders (NeonKit.Dock sets DockMode) with their ScreenGuis: { Holder, Gui, Box }
+	local function dockHolders()
+		local out = {}
+		for _, gui in ipairs(pg():GetChildren()) do
+			if gui:IsA("ScreenGui") and gui.Enabled then
+				for _, d in ipairs(gui:GetDescendants()) do
+					if d:IsA("GuiObject") and d:GetAttribute("DockMode") ~= nil and shown(d) and d.AbsoluteSize.X > 4 then
+						out[#out + 1] = { Holder = d, Gui = gui, Box = rect(d) }
+					end
+				end
+			end
+		end
+		return out
+	end
+	-- what MenuController.Hint(text) put on screen: the menu's side hint block, or the toast it went to (NimbusNotify's
+	-- "Toast" card): { Box, Label, Gui, Kind } or nil
+	local function sideMessage(text)
+		local menu = pg():FindFirstChild("NimbusMenu")
+		local hint = menu and menu:FindFirstChild("MenuHint", true)
+		if hint and shown(hint) then
+			for _, d in ipairs(hint:GetDescendants()) do
+				if d:IsA("TextLabel") and d.Text == text then
+					return { Box = rect(hint), Label = d, Gui = menu, Kind = "hint" }
+				end
+			end
+		end
+		local notify = pg():FindFirstChild("NimbusNotify")
+		for _, d in ipairs(notify and notify:GetDescendants() or {}) do
+			if d:IsA("TextLabel") and shown(d) and tostring(d.Text):find(text, 1, true) then
+				local card = d
+				while card and card.Name ~= "Toast" and not card:IsA("LayerCollector") do
+					card = card.Parent
+				end
+				if card and card.Name == "Toast" then
+					return { Box = rect(card), Label = d, Gui = notify, Kind = "toast" }
+				end
+			end
+		end
+		return nil
 	end
 	local function vitalsRoot()
 		local hud = hudGui()
@@ -297,13 +354,33 @@ local function clientScenarios()
 				KC.toClient("MatchState", nil)
 				lp:SetAttribute(Config.Attr.InMatch, false)
 				KC.advance(1.2)
-				-- a fighter in a battle: the card's slot is Cheer up! / Retreat's (BattleController): its geometry as before
-				lp:SetAttribute(Config.Attr.InBattle or "InBattle", "hc_c10_battle")
+				-- (hc-hud fix round, review major 2) InBattle is not "in a fight": a dungeon run keeps its id ("D7") for the whole
+				-- run, its treasure alcove and the walks between rooms included. With no fight holding the card the vitals are
+				-- the slim bar on the lobby's foot there (the card in the middle of a phone was what C10 removed)
+				lp:SetAttribute(Config.Attr.InBattle or "InBattle", "D7")
 				KC.advance(1.2)
+				local rt = readVitals()
+				if T.check(rt ~= nil and rt.Shown, tag .. ": (setup) the vitals show in a dungeon run between its fights (InBattle = D7, no fight)") then
+					T.check(isSlim(rt) and math.abs(rt.Box.B - vt.Box.B) <= 1, tag .. ": a run's treasure alcove / walk between rooms shows the slim bar on the lobby's foot, not the card",
+						fmt("lobby %s (%.0f), run %s (%.0f)", show(vt.Box), vt.H, show(rt.Box), rt.H))
+				end
+				-- a fighter in a fight (BattleController's SetVitalsHidden("Battle", true)): the card's slot is Cheer up! /
+				-- Retreat's, its geometry as before, and it is in place the moment the hold comes (CheerUp.Place reads it
+				-- right after, BattleController.Hud.Rebuild)
+				HC.SetVitalsHidden("Battle", true)
 				local slot = HC.GetLayout().VitalsSlot
 				local bt = readVitals()
-				T.check(slot ~= nil and bt ~= nil and math.abs(bt.H - 128) < 1, tag .. ": a fighter's vitals slot keeps the card (Cheer up! / Retreat take its slot)",
-					bt and fmt("%.2f", bt.H) or "-")
+				local k = bt and scaleOf(bt.Root) or 1
+				T.check(slot ~= nil and bt ~= nil and math.abs(bt.H - 128) < 1 and math.abs(slot.H - 128 * k) <= 1,
+					tag .. ": a fighter's vitals slot is the card's at once (Cheer up! / Retreat take its slot)",
+					bt and fmt("%.2f design px, slot %.1f px (k %.3f)", bt.H, slot and slot.H or -1, k) or "-")
+				T.check(bt ~= nil and not bt.Shown, tag .. ": the fighter's card stays hidden while the fight holds it")
+				HC.SetVitalsHidden("Battle", false)
+				KC.advance(1.2)
+				local after = readVitals()
+				T.check(after ~= nil and after.Shown and isSlim(after) and math.abs(after.Box.B - vt.Box.B) <= 1,
+					tag .. ": when the fight lets go (the run goes on) the slim bar is back on the lobby's foot",
+					after and fmt("%s (%.0f)", show(after.Box), after.H) or "-")
 				lp:SetAttribute(Config.Attr.InBattle or "InBattle", nil)
 				KC.advance(1.2)
 			end, true)
@@ -341,22 +418,53 @@ local function clientScenarios()
 		end, true)
 		-- a window docked beside the bar (the Arena): the slim bar where it keeps its row, else the vitals step aside (one bar
 		-- on these phones: never the card beside the dock, never a cut name)
+		-- (hc-hud fix round, review minor 7) both branches assert something: hidden, the vitals come back as the slim bar on
+		-- the lobby's foot once the window closes; shown, the slim bar with the whole name, its gap off the dock kept
+		local function besideDock(tag, open, close, mustShow)
+			local lobby = readVitals()
+			open()
+			KC.advance(1.5)
+			local vt = readVitals()
+			local docks = openDocks()
+			if mustShow then
+				T.check(#docks >= 1, tag .. ": (setup) the window is docked", tostring(#docks))
+			end
+			if vt and vt.Shown then
+				T.check(isSlim(vt), tag .. ": beside the dock the vitals are the slim bar or step aside, not the card", fmt("%.2f", vt.H))
+				if T.check(vt.Tab ~= nil, tag .. ": the slim bar keeps its name tab beside the dock") then
+					local ok, how = whole(vt.Name)
+					T.check(ok, tag .. ": the tab reads the player's whole name", how)
+				end
+				for _, d in ipairs(docks) do
+					local air = math.max(d.x0 - vt.Box.R, vt.Box.X - d.x1, d.y0 - vt.Box.B, vt.Box.Y - d.y1)
+					T.check(air >= 7 - 0.5, tag .. ": the bar keeps its gap off the dock (OBSTACLE_TIGHT + its 2 px edge)",
+						fmt("bar %s, dock %.0f,%.0f..%.0f,%.0f, air %.1f", show(vt.Box), d.x0, d.y0, d.x1, d.y1, air))
+				end
+			else
+				T.check(not mustShow, tag .. (mustShow and ": the vitals show beside this narrower dock (the bar has its row there)"
+					or ": (no row beside this dock: the vitals step aside while it is open, the owner's call O3)"))
+			end
+			close()
+			KC.advance(1.5)
+			local back = readVitals()
+			T.check(back ~= nil and back.Shown and isSlim(back) and lobby ~= nil and math.abs(back.Box.B - lobby.Box.B) <= 1 and math.abs(back.H - lobby.H) < 1,
+				tag .. ": the window closed, the vitals are back as the lobby's slim bar on its foot",
+				back and fmt("%s (%.0f, shown %s), lobby %s", show(back.Box), back.H, tostring(back.Shown), lobby and show(lobby.Box) or "-") or "-")
+		end
 		for _, s in ipairs({ { 640, 360 }, { 844, 390 } }) do
 			at(s[1], s[2], true, "hc c10 beside a dock", function(tag)
-				KC.toClient("OpenPanel", "Arena", { Tab = "Duels" })
-				KC.advance(1.5)
-				local vt = readVitals()
-				if vt and vt.Shown then
-					T.check(isSlim(vt), tag .. ": beside the dock the vitals are the slim bar or step aside, not the card", fmt("%.2f", vt.H))
-					if vt.Tab then
-						local ok, how = whole(vt.Name)
-						T.check(ok, tag .. ": the tab reads the player's whole name", how)
-					end
-				else
-					T.check(true, tag .. ": (no row beside the dock: the vitals step aside)")
-				end
+				besideDock(tag, function()
+					KC.toClient("OpenPanel", "Arena", { Tab = "Duels" })
+				end, closeAll, false)
 			end, true)
 		end
+		-- a narrower dock at 844x390 (Settings after PLAY: 520 design px, 416 px): the slim bar keeps its row beside it
+		at(844, 390, true, "hc c10 beside Settings", function(tag)
+			local MMC = client("Controllers/MainMenuController")
+			besideDock(tag, function()
+				MMC.OpenSettings()
+			end, closeAll, true)
+		end, true)
 		-- PC, a touch tablet and a portrait phone: the full card as before
 		for _, s in ipairs({ { 1280, 720, false }, { 1024, 768, true }, { 360, 640, true } }) do
 			at(s[1], s[2], s[3], "hc c10 full card", function(tag)
@@ -530,6 +638,107 @@ local function clientScenarios()
 			end
 			T.check(tiles == 4, tag .. ": the four menu tiles stay shown beside the dock", tostring(tiles))
 		end, true)
+		-- (hc-hud fix round, review minor 9) the 66% dock reaches furthest left on the smallest gate phone: the Arena window's
+		-- awning keeps off the top bar's pill (at 568x320 the dock starts at x 184, its awning near the pill's foot)
+		for _, s in ipairs({ { 568, 320 }, { 640, 360 } }) do
+			at(s[1], s[2], true, "hc c11 awning", function(tag)
+				-- a phone's real top bar (Roblox's buttons on the left, the free band right of them: render_gui's touch inset),
+				-- so the pill stands where it does on the phone (unset, it takes the 212 px fallback)
+				Mock.TopbarInset = Rect.new(112, 0, s[1] - 72, 58)
+				local TB = client("Controllers/TopBarController")
+				if TB and TB.Refresh then
+					pcall(TB.Refresh)
+				end
+				KC.advance(0.6)
+				local okRun, err = pcall(function()
+					KC.toClient("OpenPanel", "Arena", { Tab = "Duels" })
+					KC.advance(1.5)
+					local docks = dockHolders()
+					local holder = docks[1] and docks[1].Holder
+					local roof = holder and holder:FindFirstChild("Roof", true)
+					local bar = pg():FindFirstChild("NimbusTopBar")
+					local pill = bar and bar:FindFirstChild("Pill", true)
+					if T.check(roof ~= nil and shown(roof) and pill ~= nil and shown(pill), tag .. ": (setup) the Arena's awning and the top bar's pill show") then
+						local rr, pr = rect(roof), rect(pill)
+						local what = fmt("awning %s, pill %s", show(rr), show(pr))
+						if s[1] == 640 then
+							T.check(not overlap(rr, pr), tag .. ": the dock's awning keeps off the top bar's pill", what)
+						else
+							-- 568x320 (not a C11 gate size): the awning's top row meets the pill's foot (the awning rises 16 px over a
+							-- full-height dock into Roblox's band, the pill ends 5 px over the band's foot). Keeping it off would cap
+							-- the dock at about 51% of the width there (its awning centred right of the pill), not "a few px": held
+							-- for the owner with the other 66% looks (warned, not hidden). Pinned: it covers no more than that row
+							local depth = math.min(rr.B, pr.B) - math.max(rr.Y, pr.Y)
+							local xs = math.min(rr.R, pr.R) - math.max(rr.X, pr.X)
+							T.check(xs <= 0 or depth <= 2, tag .. ": the dock's awning covers no more of the pill than its foot row (2 px)", what)
+							if overlap(rr, pr) then
+								T.warn(tag .. ": the awning's top row meets the top bar pill's foot (held: capping the dock there costs ~80 px)", what)
+							end
+						end
+					end
+				end)
+				Mock.TopbarInset = nil
+				if TB and TB.Refresh then
+					pcall(TB.Refresh)
+				end
+				KC.advance(0.6)
+				if not okRun then
+					error(err, 0)
+				end
+			end, true)
+		end
+		-- (hc-hud fix round, review majors 1 and 3) the menu's side hint beside a docked window: its column starts right of the
+		-- tiles and fitted beside the 44% dock; the 66% dock reaches over it (at 640x360 x 208, 844x390 x 277). A local refusal
+		-- raised with a window open (the Food Machine's "Not enough berries", the team row's hints in the Arena, a tile's hint
+		-- while Home is open) shows whole and never under the window: clear of the dock, or in a gui drawn above the dock's
+		-- (where it then goes - a toast beside a 66% dock at 640x360 - is the owner's call O1, not pinned here)
+		local CC = client("Controllers/CareController")
+		local AC = client("Controllers/ArenaController")
+		local MC = client("Controllers/MenuController")
+		local WINDOWS = {
+			{ "the Food Machine", "Not enough berries: a feed needs 5.", function()
+				CC.Open("Feed", { Slot = 4 })
+			end },
+			{ "the Arena", "Claim a home first: tap the button at a free gate.", function()
+				AC.OpenArena("Duels")
+			end },
+			{ "Home", "You need $1,250 more Cash.", function()
+				KC.toClient("OpenPanel", "Home", {})
+			end },
+		}
+		for _, s in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+			for _, win in ipairs(WINDOWS) do
+				at(s[1], s[2], true, "hc c11 hint beside " .. win[1], function(tag)
+					win[3]()
+					KC.advance(1.5)
+					local docks = dockHolders()
+					if not T.check(#docks >= 1, tag .. ": (setup) the window is docked") then
+						return
+					end
+					MC.Hint(win[2], "bad")
+					KC.advance(0.8)
+					local msg = sideMessage(win[2])
+					if T.check(msg ~= nil, tag .. ": the hint shows (as the menu's hint or a toast)") then
+						local ok, how = whole(msg.Label)
+						local b = msg.Box
+						T.check(ok and b.X >= -0.5 and b.R <= s[1] + 0.5 and b.Y >= -0.5 and b.B <= s[2] + 0.5, tag .. ": the hint's text reads whole on the screen",
+							how .. " | " .. msg.Kind .. " " .. show(b))
+						for _, d in ipairs(docks) do
+							local over = overlap(b, d.Box)
+							local above = msg.Gui ~= d.Gui and msg.Gui.DisplayOrder > d.Gui.DisplayOrder
+							local what = fmt("%s %s in %s (%d), dock %s in %s (%d)", msg.Kind, show(b), msg.Gui.Name, msg.Gui.DisplayOrder, show(d.Box), d.Gui.Name, d.Gui.DisplayOrder)
+							T.check(not over or above, tag .. ": the hint is not under the docked window (clear of it, or drawn above its gui)", what)
+							if s[1] == 844 then
+								-- (844x390: 178 px between the column and Home's dock) the hint narrows and stays the menu's hint, clear
+								-- of the window, rather than a toast over it
+								T.check(msg.Kind == "hint" and not over, tag .. ": with room left of the dock the hint stays beside it, narrowed, clear of the window", what)
+							end
+						end
+					end
+					KC.advance(4) -- (the toast's 3 s and its slide out: the next case starts with an empty column)
+				end, true)
+			end
+		end
 		KC.flushErrors("hc_c11_short_dock")
 	end)
 
@@ -568,6 +777,20 @@ local function clientScenarios()
 							fmt("row %s, list %s", show(r), show(lr)))
 					end
 				end
+				-- (hc-hud fix round, review minor 11) no scrolling at all: the list's content (every row, the note at its real
+				-- wrapped height, the layout's gaps between them) is no taller than the list's view
+				local layout = list:FindFirstChildOfClass("UIListLayout")
+				local gap = layout and layout.Padding.Offset * scaleOf(list) or 0
+				local content, items = 0, 0
+				for _, c in ipairs(list:GetChildren()) do
+					if c:IsA("GuiObject") and c.Visible then
+						items = items + 1
+						content = content + ((c.Name == "Note" and c:IsA("TextLabel")) and wrappedH(c) or c.AbsoluteSize.Y)
+					end
+				end
+				content = content + math.max(0, items - 1) * gap
+				T.check(items >= 5 and content <= (lr.B - lr.Y) + 1, tag .. ": the list's content is no taller than its view (nothing to scroll)",
+					fmt("content %.1f px in a %.1f px view (%d items)", content, lr.B - lr.Y, items))
 				-- the wallet strips stay clear of the window and its awning (every shown part of the window's sign)
 				local ink = nil
 				for _, d in ipairs(holder:GetDescendants()) do

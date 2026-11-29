@@ -1361,7 +1361,8 @@ local function clientScenarios()
 		local roof = part("Roof")
 		T.check(roof.Size.X.Scale == 0 and roof.Size.Y.Scale == 0 and roof:FindFirstChildOfClass("UIScale") == nil,
 			"p5credits " .. tag .. ": the roof is a fixed-size piece (offset only, no scale of its own)")
-		return { Roof = roof.Size.X.Offset .. "x" .. roof.Size.Y.Offset, HolderW = holder.Size.X.Offset, HolderPx = holder.AbsoluteSize }
+		return { Roof = roof.Size.X.Offset .. "x" .. roof.Size.Y.Offset, HolderW = holder.Size.X.Offset, HolderPx = holder.AbsoluteSize,
+			PolPx = pol.AbsoluteSize.X, Layout = holder:GetAttribute("CreditsLayout") }
 	end
 
 	-- opens the window at w x h (touch: as a phone, no keyboard / mouse), checks it; returns CR.check's result
@@ -1511,11 +1512,19 @@ local function clientScenarios()
 		end
 		-- the project's usual phone list (smoke_evo_buttons / smoke_egg_stage / smoke_fixr_daily_ui), as touch devices:
 		-- landscape side by side; a tall portrait stacks, a short one may fall back to side by side
-		for _, s in ipairs({ { 844, 390, false }, { 740, 360, false }, { 667, 375, false }, { 640, 360, false },
+		-- (hc-hud fix round, review minor 5) s[4]: the polaroid's floor in screen px. With the 66% dock of a short landscape
+		-- screen (held-calls C11) the body at 812x375 and 844x390 is wide enough for the wide layout, which then fitted only at
+		-- its floor (P_MIN: a ~67 px polaroid, a smaller signature); the small layout places whole there with one about twice
+		-- that size, so it is taken first
+		for _, s in ipairs({ { 844, 390, false, 96 }, { 812, 375, false, 96 }, { 740, 360, false }, { 667, 375, false }, { 640, 360, false },
 			{ 390, 844, true }, { 360, 740, nil }, { 375, 667, nil }, { 360, 640, nil } }) do
 			local r = CR.at(s[1], s[2], s[3], true)
 			if r and wide then
 				T.check(r.Roof == wide.Roof, "p5credits phone " .. s[1] .. "x" .. s[2] .. ": the roof keeps its one design size", tostring(r.Roof))
+			end
+			if r and s[4] then
+				T.check(r.PolPx >= s[4], "p5credits phone " .. s[1] .. "x" .. s[2] .. ": the polaroid keeps its size (>= " .. s[4] .. " px), not the wide layout's floor",
+					string.format("%.0f px, %s layout", r.PolPx, tostring(r.Layout)))
 			end
 		end
 		MMC.CloseWindows()
