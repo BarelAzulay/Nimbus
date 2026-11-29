@@ -31,7 +31,14 @@
 --                         fail. KEPT_BYTES: the functions the note says are called and never edited (the raid and duel
 --                         payers, payOnce, RaidTier, the sim's result builder, EventService's payer, PetCareService's inner
 --                         grantXp, the catalog's reward tables) are byte-identical to the base.
--- Plain Lua 5.1 syntax only. Deterministic: the mock clock, fixed user ids, BattleService's rng pinned for every paid part.
+--   The second round (the design read of the lane note, its section 13; the cases live in the table X): the Ups rules that
+--   were written and never run (a pet that levels in two rounds, ten rounds, a three-member room), a Draw, the shutdown
+--   and error ends, "no card: the toast is kept" (an End that cannot be sent, an end that fails after its payer), junk
+--   in run.Ups / a member's Ups (white-box), the largest payloads; a share just under a medal (never sent as the
+--   medal's share), a watcher who walks in, the best raiders leaving, long 2- and 3-byte names, the last Share of a lost
+--   fight, a shutdown and a result without Shares; in hc_pay_same the rng's next number, the helper's AddPetXp fallback,
+--   a Pro pack owner (the source string is money) and every level-up's source.
+-- Plain Lua 5.1 syntax only. Deterministic: the mock clock, fixed user ids, BattleService's rng pinned in every scenario.
 
 local function serverScenarios()
 	local K = _G.K
@@ -484,11 +491,12 @@ local function serverScenarios()
 		return run
 	end
 
+	-- `uid`: the member who qualified, or a list of them (a member left out is in the room and did not qualify)
 	local function roomEnds(run, room, reason, uid)
 		run.Room = room
 		run.State = "Fight"
 		run.Battle = nil
-		local result = { Reason = reason, Duration = reason == "Cleared" and 30 or 25, Fighters = { uid }, Damage = {}, Hp = { [2] = reason == "Cleared" and 0 or 0.9 } }
+		local result = { Reason = reason, Duration = reason == "Cleared" and 30 or 25, Fighters = type(uid) == "table" and uid or { uid }, Damage = {}, Hp = { [2] = reason == "Cleared" and 0 or 0.9 } }
 		DGS().Dg.onRoomEnd(run, result, nil)
 		advance(0.1)
 	end
@@ -535,6 +543,8 @@ local function serverScenarios()
 			end
 			local bs, St = BS(), svcState()
 			local rng0 = St.rng
+			-- (what the white-box cases swap out comes back whatever fails: pet care, the champions, the BattleState remote)
+			local care0, champion0 = St.deps.PetCareService, BC().ChampionTeam
 			local players = {}
 			local function add(p)
 				players[#players + 1] = p
@@ -542,6 +552,8 @@ local function serverScenarios()
 			end
 			quietReplication()
 			local ok, err = pcall(fn, add)
+			St.deps.PetCareService, BC().ChampionTeam = care0, champion0
+			St.remotes.BattleState = nil -- (a "missing" remote is looked up again)
 			for _, conn in ipairs(watching) do
 				pcall(conn.Disconnect, conn)
 			end
@@ -573,14 +585,530 @@ local function serverScenarios()
 	end
 
 	------------------------------------------------------------------------------------------------
+	-- The second round of checks: the design read of the lane note, folded in (the note's section 13). One function a
+	-- case in the table X, so no scenario runs out of upvalues; each case is called from the scenario that owns its rule.
+	------------------------------------------------------------------------------------------------
+	local X = {}
+
+	-- a share as it goes on the wire (the note 2.6): rounded to 0.001 and kept on the raw share's side of every medal's
+	-- MinShare (24.96% reads 0.249, never the 0.25 that says Gold). Written from the note, not copied from the service.
+	local function wire(share)
+		share = tonumber(share) or 0
+		local n = floor(share * 1000 + 0.5)
+		for _, tier in ipairs(BC().Raid.Tiers) do
+			local m = tier.MinShare
+			if m > 0 and share < m and n / 1000 >= m then
+				n = n - 1
+			elseif m > 0 and share >= m and n / 1000 < m then
+				n = n + 1
+			end
+		end
+		return n / 1000
+	end
+
+	-- the three LONG pets at these levels, each 1 XP short of its next level
+	function X.pets(p, l1, l2, l3)
+		setPet(p, LONG[1], l1, 1)
+		setPet(p, LONG[2], l2, 1)
+		setPet(p, LONG[3], l3, 1)
+	end
+
+	-- the last End of `p` after `mark`: the payload, its Rewards, its Rewards.Run (empty tables when missing)
+	function X.lastEnd(p, mark)
+		local e = lastMsg(p, "End", mark)
+		local rw = e and type(e.Rewards) == "table" and e.Rewards or {}
+		return e, rw, type(rw.Run) == "table" and rw.Run or {}
+	end
+
+	-- a level-up list as text, in the order of `ids`: "4 / 20 ready / 6 (3)" = Lv 4, Lv 20 with Ready = true, Lv 6, three
+	-- entries in all ("-" = that pet is not in the list)
+	function X.upsText(ups, ids)
+		if type(ups) ~= "table" then
+			return "no list"
+		end
+		local out = {}
+		for i, id in ipairs(ids) do
+			local u = findName(ups, nameOf(id))
+			if not u then
+				out[i] = "-"
+			elseif u.Ready == true then
+				out[i] = tostring(u.Level) .. " ready"
+			elseif u.Ready ~= nil then
+				out[i] = tostring(u.Level) .. " Ready=" .. tostring(u.Ready)
+			else
+				out[i] = tostring(u.Level)
+			end
+		end
+		return table.concat(out, " / ") .. " (" .. #ups .. ")"
+	end
+
+	-- how many loss rows carry Ready = true
+	function X.readyRows(rows)
+		local n = 0
+		for _, row in ipairs(type(rows) == "table" and rows or {}) do
+			if row.Ready == true then
+				n = n + 1
+			end
+		end
+		return n
+	end
+
+	-- waits until the run's round `round` runs (its Start is out); -> its battle | nil
+	function X.waitRound(p, round)
+		local t0 = Mock.Clock.now
+		local b = battleOf(p)
+		while not (b and b.Round == round and b.State == "Running") and Mock.Clock.now - t0 < 8 do
+			advance(0.1)
+			b = battleOf(p)
+		end
+		if not (b and b.Round == round and b.State == "Running") then
+			T.fail("(setup) round " .. round .. " of " .. p.Name .. " never started", tostring(b and b.Round))
+			return nil
+		end
+		stall(b) -- (at once: a strong team would beat the champion before the next look)
+		advance(0.3)
+		return b
+	end
+
+	-- starts a run for a team that would beat round 1's champion before the first look: the champion is stalled at once
+	function X.startStalled(p, label)
+		toRing(p)
+		local ok, id = BS().StartRing(p)
+		local run = svcState().ringRuns[p]
+		local b = run and run.Battle or nil
+		if b then
+			stall(b)
+		end
+		advance(0.5)
+		return T.check(ok == true and b ~= nil and b.Mode == "Ring" and b.State == "Running", label .. ": (setup) the ring run starts", tostring(id)), b
+	end
+
+	function X.quit(p)
+		Mock.FromClient(K.remoteFolder():FindFirstChild("DungeonRequest"), p, "Quit")
+		advance(0.5)
+	end
+
+	-- the dungeon's last End of `p` after `mark` ({} when none)
+	function X.dungeonEnd(p, mark)
+		local ends = dstates(p, "End", mark)
+		return ends[#ends] or {}, #ends
+	end
+
+	-- junk a level-up list may hold (white-box): nothing built from it may throw
+	X.JUNK = {
+		{ "a number", function()
+			return 7
+		end },
+		{ "junk entries", function()
+			return { [LONG[1]] = "x", [LONG[2]] = { Name = {}, Level = "x", Ready = "yes" }, [LONG[3]] = false }
+		end },
+		{ "a table that throws when read", function()
+			return setmetatable({}, { __index = function()
+				error("hc-fight: a junk level-up list was read without a guard (test)", 0)
+			end })
+		end },
+	}
+
+	-- gap 6a: ten rounds, twelve level-ups in nine of them: Run.Ups is each pet once, at its last level
+	function X.tenRounds(a)
+		setPet(a, LONG[1], 1)
+		setPet(a, LONG[2], 19, 30)
+		setPet(a, LONG[3], 3, 15)
+		if not startRing(a, "C21 ring ten rounds") then
+			return
+		end
+		local mark0 = K.logSize()
+		local ups = {}
+		for round = 1, 10 do
+			local e = winRound(a, round, 0.6)
+			ups[round] = e and type(e.Rewards) == "table" and tostring(e.Rewards.LevelUps) or "no End"
+		end
+		T.check(table.concat(ups, ",") == "3,1,0,2,1,1,1,1,1,1", "C21 ring ten rounds: (setup) the level-ups a round are 3, 1, 0, 2, 1, 1, 1, 1, 1, 1 (Rewards.LevelUps)", table.concat(ups, ","))
+		local markF = K.logSize()
+		BS().Forfeit(a)
+		advance(0.4)
+		local _, _, run = X.lastEnd(a, markF)
+		T.check(X.upsText(run.Ups, LONG) == "7 / 20 ready / 8 (3)", "C21 ring ten rounds: Run.Ups is three entries, each pet ONCE at its level when the run ended (Lv 7, 20, 8), Ready on the Lv 20 one",
+			X.upsText(run.Ups, LONG))
+		T.check(noted(a, "reached Lv", mark0) == 0 and noted(a, "won!", mark0) == 0, "C21 ring ten rounds: ...and ten won rounds sent no level-up and no round-won toast",
+			noted(a, "reached Lv", mark0) .. " level-up toasts, " .. noted(a, "won!", mark0) .. " round toasts")
+		afterRun(a)
+	end
+
+	-- gap 1: both sides knocked out in one step: the round ends "Draw" (only duels are judged by damage)
+	function X.draw(a)
+		X.pets(a, 3, 19, 5)
+		local ok, b = startRing(a, "C21 ring draw")
+		if not ok then
+			return
+		end
+		advance(0.3)
+		local mark = K.logSize()
+		knockOut(b, 1)
+		knockOut(b, 2)
+		advance(0.6)
+		local e, rw, run = X.lastEnd(a, mark)
+		local third = BC().LossXp(BC().Ring.XpBase + BC().Ring.XpPerRound, 0.5, 1)
+		T.check(e ~= nil and e.Reason == "Draw" and rw.Final == true and rw.Pets == nil and third > 0 and rw.Xp == third,
+			"C21 ring draw: (setup) both sides fall in one step: the round ends Draw, pays the loss third (" .. third .. " XP a pet) and is the run's last End, without loss rows (the RUN OVER card)",
+			e and fmt("%s, Final %s, Xp %s, Pets %s", tostring(e.Reason), tostring(rw.Final), tostring(rw.Xp), type(rw.Pets)) or "no End")
+		T.check(X.upsText(run.Ups, LONG) == "4 / 20 ready / 6 (3)", "C21 ring draw: that End carries Run.Ups with the loss XP's level-ups (Ready on the Lv 20 pet): the only place they are said",
+			X.upsText(run.Ups, LONG))
+		T.check(noted(a, "Run over after round", mark) == 0, "C21 ring draw: no run-over toast (the RUN OVER card shows the run; a reason no rule names is quiet)", joined(notes(a, mark)))
+		T.check(noted(a, "reached Lv", mark) == 0, "C21 ring draw: ...and no level-up toast", joined(notes(a, mark)))
+		afterRun(a)
+	end
+
+	-- gap 7: a shutdown in a round and between two rounds, an error between two rounds
+	function X.shutdown(a)
+		local bs = BS()
+		X.pets(a, 3, 19, 5)
+		if startRing(a, "C21 ring shutdown in a round") then
+			winRound(a, 1, 0.3)
+			if X.waitRound(a, 2) then
+				local mark = K.logSize()
+				bs.Shutdown()
+				advance(0.3)
+				bs.SetClosing(false)
+				local e, rw, run = X.lastEnd(a, mark)
+				T.check(e ~= nil and e.Reason == "Shutdown" and rw.Void == true and rw.Final == true and run.Wins == 1, "C21 ring shutdown: (setup) a shutdown in round 2: the void round's End is the run's last, the win kept",
+					e and tostring(e.Reason) or "no End")
+				T.check(X.upsText(run.Ups, LONG) == "4 / 20 ready / 6 (3)", "C21 ring shutdown: the void End still carries Run.Ups for the round already won", X.upsText(run.Ups, LONG))
+				T.check(noted(a, "ring round does not count", mark) == 1 and noted(a, "Run over after round", mark) == 0, "C21 ring shutdown: ...its 'does not count' toast stays, no run-over toast",
+					joined(notes(a, mark)))
+			end
+			bs.SetClosing(false)
+			afterRun(a)
+		end
+		X.pets(a, 3, 19, 5)
+		if startRing(a, "C21 ring shutdown between two rounds") then
+			winRound(a, 1, 0.6)
+			local mark = K.logSize()
+			bs.Shutdown()
+			advance(0.3)
+			bs.SetClosing(false)
+			local e, rw, run = X.lastEnd(a, mark)
+			T.check(e ~= nil and e.Reason == "Shutdown" and rw.Final == true and X.upsText(run.Ups, LONG) == "4 / 20 ready / 6 (3)", "C21 ring shutdown: a shutdown between two rounds: the End carries Run.Ups",
+				e and (tostring(e.Reason) .. ", " .. X.upsText(run.Ups, LONG)) or "no End")
+			T.check(noted(a, "Run over after round", mark) == 0, "C21 ring shutdown: ...and no run-over toast (the RUN OVER card shows the run)", joined(notes(a, mark)))
+			afterRun(a)
+		end
+		X.pets(a, 3, 19, 5)
+		if startRing(a, "C21 ring error between two rounds") then
+			winRound(a, 1, 0.6)
+			local mark = K.logSize()
+			local champion = BC().ChampionTeam
+			BC().ChampionTeam = function()
+				error("hc-fight: no champion for the next round (test)", 0)
+			end
+			advance(3.4)
+			BC().ChampionTeam = champion
+			local e, rw, run = X.lastEnd(a, mark)
+			T.check(e ~= nil and e.Reason == "Error" and rw.Final == true and X.upsText(run.Ups, LONG) == "4 / 20 ready / 6 (3)", "C21 ring error: the next round cannot start: the run ends Error between two rounds, its End carries Run.Ups",
+				e and (tostring(e.Reason) .. ", " .. X.upsText(run.Ups, LONG)) or "no End")
+			T.check(noted(a, "Run over after round", mark) == 0, "C21 ring error: ...and no run-over toast", joined(notes(a, mark)))
+			T.check(noted(a, "could not start", mark) == 1, "C21 ring error: ...the reason's own toast stays", joined(notes(a, mark)))
+			afterRun(a)
+		end
+	end
+
+	-- gap 7 "End could not be sent: toast kept", gap 9 "the end fails after the payer ran": no card, so the toast still says it
+	function X.noCard(a)
+		local St = svcState()
+		X.pets(a, 3, 19, 5)
+		local okN, bN = startRing(a, "C21 ring unsent End (fainted)")
+		if okN then
+			advance(0.3)
+			local mark = K.logSize()
+			St.remotes.BattleState = false -- (white-box: the remote is "missing": send() answers false)
+			winFainted(bN, a)
+			advance(0.6)
+			St.remotes.BattleState = nil
+			T.check(lastMsg(a, "End", mark) == nil, "C21 ring unsent End: (setup) no End reaches the climber of a fainted run")
+			T.check(noted(a, "Run over after round 1: 1 win", mark) == 1 and noted(a, "whole team fainted", mark) == 1, "C21 ring unsent End: with no End there is no card: the run-over toast and 'Your whole team fainted' are kept",
+				joined(notes(a, mark)))
+			afterRun(a)
+		end
+		X.pets(a, 3, 19, 5)
+		local okW, bW = startRing(a, "C21 ring unsent End (wipe)")
+		if okW then
+			stall(bW)
+			advance(21)
+			local mark = K.logSize()
+			St.remotes.BattleState = false
+			knockOut(bW, 1)
+			advance(0.6)
+			St.remotes.BattleState = nil
+			T.check(lastMsg(a, "End", mark) == nil and noted(a, "Run over after round 1: 0 wins", mark) == 1, "C21 ring unsent End: ...and a wiped run whose End cannot be sent keeps its run-over toast",
+				joined(notes(a, mark)))
+			afterRun(a)
+		end
+		X.pets(a, 3, 19, 5)
+		local okF, bF = startRing(a, "C21 ring failed end")
+		if okF then
+			stall(bF)
+			advance(21)
+			local mark = K.logSize()
+			-- (white-box) the end fails AFTER the payer ran and BEFORE any End went out: keeping the battle's result throws
+			setmetatable(bF, { __newindex = function(t, k, v)
+				if k == "Result" then
+					error("hc-fight: the end fails after the payer (test)", 0)
+				end
+				rawset(t, k, v)
+			end })
+			knockOut(bF, 1)
+			advance(0.6)
+			setmetatable(bF, nil)
+			local e = lastMsg(a, "End", mark)
+			T.check(e ~= nil and e.Reason == "Error" and e.Rewards == nil, "C21 ring failed end: (setup) the round's end fails after its payer ran: the fail-safe's End Error carries no rewards",
+				e and tostring(e.Reason) or "no End")
+			T.check(noted(a, "Run over after round 1: 0 wins", mark) == 1, "C21 ring failed end: ...so the run-over toast is still sent: the only message with the run's totals on that path", joined(notes(a, mark)))
+			advance(5)
+			T.check(a:GetAttribute("InBattle") == nil and St.ringRuns[a] == nil, "C21 ring failed end: ...and the climber is free")
+		end
+	end
+
+	-- gap 2: junk in run.Ups (white-box): the payer's End is whole, the run's last End still goes out, the climber is released
+	function X.junkRing(a)
+		local bs, St = BS(), svcState()
+		X.pets(a, 3, 19, 5)
+		if startRing(a, "C21 ring planted list") then
+			winRound(a, 1, 0.6)
+			local run = St.ringRuns[a]
+			local planted = run ~= nil and type(run.Ups) == "table" and type(run.Ups[LONG[1]]) == "table"
+			if planted then
+				run.Ups[LONG[1]].Level = 77
+			end
+			local mark = K.logSize()
+			bs.Forfeit(a)
+			advance(0.4)
+			local _, _, card = X.lastEnd(a, mark)
+			T.check(planted and X.upsText(card.Ups, LONG) == "77 / 20 ready / 6 (3)", "C21 ring junk: (the positive control) the run keeps its level-ups in run.Ups, a map by pet key, and the last End is built from it",
+				(planted and "planted, " or "no run.Ups to plant in, ") .. X.upsText(card.Ups, LONG))
+			afterRun(a)
+		end
+		for _, case in ipairs(X.JUNK) do
+			X.pets(a, 3, 19, 5)
+			if startRing(a, "C21 ring junk (" .. case[1] .. ")") then
+				winRound(a, 1, 0.6)
+				local run = St.ringRuns[a]
+				if run then
+					run.Ups = case[2]()
+				end
+				X.pets(a, 4, 20, 6)
+				local e2 = winRound(a, 2, 0.6)
+				local rw2 = e2 and type(e2.Rewards) == "table" and e2.Rewards or {}
+				T.check(rw2.Won == true and rw2.LevelUps == 3 and (rw2.Cash or 0) > 0 and rw2.Next == 3, "C21 ring junk: with " .. case[1] .. " in run.Ups a won round's End still carries its whole rewards (the payer did not throw)",
+					e2 and fmt("Won %s, LevelUps %s, Cash %s", tostring(rw2.Won), tostring(rw2.LevelUps), tostring(rw2.Cash)) or "no End")
+				if run then
+					run.Ups = case[2]()
+				end
+				local mark = K.logSize()
+				bs.Forfeit(a)
+				advance(0.4)
+				local e, rw, card = X.lastEnd(a, mark)
+				T.check(e ~= nil and rw.Final == true and card.Wins == 2 and card.Ups == nil, "C21 ring junk: ...and the run's last End still goes out with the run's totals, without Ups",
+					e and fmt("Final %s, Wins %s, Ups %s", tostring(rw.Final), tostring(card.Wins), type(card.Ups)) or "no End")
+				advance(5)
+				T.check(a:GetAttribute("InBattle") == nil and St.ringRuns[a] == nil, "C21 ring junk: ...and the run ends: the climber is released")
+				if a:GetAttribute("InBattle") ~= nil then
+					afterRun(a)
+				end
+			end
+		end
+		-- the loss rows: junk never stops them
+		X.pets(a, 3, 19, 5)
+		if startRing(a, "C21 ring junk (loss rows)") then
+			winRound(a, 1, 0.3)
+			local b2 = X.waitRound(a, 2)
+			if b2 then
+				local run = St.ringRuns[a]
+				if run then
+					run.Ups = X.JUNK[3][2]()
+				end
+				stall(b2)
+				advance(21)
+				local mark = K.logSize()
+				knockOut(b2, 1)
+				advance(0.6)
+				local e, rw, card = X.lastEnd(a, mark)
+				T.check(e ~= nil and e.Reason == "Wipe" and rw.Final == true and type(rw.Pets) == "table" and #rw.Pets == 3 and card.Wins == 1, "C21 ring junk: a lost round's End still carries its loss rows and the run's totals",
+					e and fmt("%s, Final %s, Pets %s", tostring(e.Reason), tostring(rw.Final), type(rw.Pets) == "table" and tostring(#rw.Pets) or type(rw.Pets)) or "no End")
+			end
+			afterRun(a)
+		end
+	end
+
+	-- gap 2: junk in a member's Ups (white-box): the room pays and moves on, the End goes out, the member is let go
+	function X.junkDungeon(d)
+		local dgs = DGS()
+		local uid = d.UserId
+		X.pets(d, 3, 19, 5)
+		local run = startSolo(d, 1)
+		if T.check(run ~= nil, "C21 dungeon planted list: (setup) a solo run") then
+			roomEnds(run, 1, "Cleared", uid)
+			local m = run.Members[uid]
+			local planted = type(m.Ups) == "table" and type(m.Ups[LONG[1]]) == "table"
+			if planted then
+				m.Ups[LONG[1]].Level = 77
+			end
+			local mark = K.logSize()
+			X.quit(d)
+			local eQ = X.dungeonEnd(d, mark)
+			T.check(planted and X.upsText(eQ.Ups, LONG) == "77 / 20 ready / 6 (3)", "C21 dungeon junk: (the positive control) a member keeps its level-ups in its own Ups, a map by pet key, and its End is built from it",
+				(planted and "planted, " or "no member Ups to plant in, ") .. X.upsText(eQ.Ups, LONG))
+			advance(5)
+		end
+		for _, case in ipairs(X.JUNK) do
+			X.pets(d, 3, 19, 5)
+			run = startSolo(d, 1)
+			if T.check(run ~= nil, "C21 dungeon junk (" .. case[1] .. "): (setup) a solo run") then
+				local m = run.Members[uid]
+				m.Ups = case[2]()
+				local markR = K.logSize()
+				roomEnds(run, 1, "Cleared", uid)
+				local loot = dstates(d, "Loot", markR)[1] or {}
+				T.check(loot.Xp == 70 and loot.LevelUps == 3 and loot.Cash == 30 and run.State == "Corridor", "C21 dungeon junk: with " .. case[1] .. " in the member's Ups the room still pays, sends its Loot and moves on",
+					fmt("Xp %s, LevelUps %s, Cash %s, State %s", tostring(loot.Xp), tostring(loot.LevelUps), tostring(loot.Cash), tostring(run.State)))
+				m.Ups = case[2]()
+				local mark = K.logSize()
+				X.quit(d)
+				local eQ, n = X.dungeonEnd(d, mark)
+				T.check(n >= 1 and eQ.Ups == nil and type(eQ.Totals) == "table" and eQ.Totals.Xp == 70, "C21 dungeon junk: ...and its End still goes out with its totals, without Ups",
+					fmt("%d End, Ups %s, Xp %s", n, type(eQ.Ups), tostring(type(eQ.Totals) == "table" and eQ.Totals.Xp)))
+				T.check(dgs.St.runOf[d] == nil, "C21 dungeon junk: ...and the member is let go (no run holds it)")
+				advance(5)
+			end
+		end
+		X.pets(d, 3, 19, 5)
+		run = startSolo(d, 1)
+		if T.check(run ~= nil, "C21 dungeon junk (loss rows): (setup) a solo run") then
+			run.Members[uid].Ups = X.JUNK[3][2]()
+			local mark = K.logSize()
+			roomEnds(run, 1, "Wipe", uid)
+			advance(0.3)
+			local eW = X.dungeonEnd(d, mark)
+			T.check(eW.Reason == "Wipe" and type(eW.Pets) == "table" and #eW.Pets == 3, "C21 dungeon junk: a lost floor's End still carries its loss rows",
+				fmt("%s, Pets %s", tostring(eW.Reason), type(eW.Pets) == "table" and tostring(#eW.Pets) or type(eW.Pets)))
+			advance(5)
+			T.check(dgs.St.runOf[d] == nil, "C21 dungeon junk: ...and the run ends: the member is let go")
+		end
+	end
+
+	-- gap 6b: two members with the SAME three pets at different levels, and one who did not qualify: each End lists its own
+	function X.party(add)
+		local dgs = DGS()
+		local x = add(newPlayer("HcQuietPartyX", 990211, { { LONG[1], 3, 1 }, { LONG[2], 19, 1 }, { LONG[3], 5, 1 } }))
+		local y = add(newPlayer("HcQuietPartyY", 990212, { { LONG[1], 7, 1 }, { LONG[2], 12, 1 }, { LONG[3], 9, 1 } }))
+		local z = add(newPlayer("HcQuietPartyZ", 990213, { { LONG[1], 30, 1 }, { LONG[2], 30, 1 }, { LONG[3], 30, 1 } }))
+		local remote = K.remoteFolder():FindFirstChild("DungeonRequest")
+		local info = DGB().GetInfo()
+		local pad = info and (info.Pad or info.PromptPart)
+		for i, p in ipairs({ x, y, z }) do
+			if pad then
+				Mock.Teleport(p, CFrame.new(pad.Position + Vector3.new(i * 2 - 4, 3.5, 0)))
+			end
+		end
+		advance(0.05)
+		for _, step in ipairs({ { x, "Create", 1 }, { y, "Join", x.UserId }, { y, "Ready", true }, { z, "Join", x.UserId }, { z, "Ready", true }, { x, "Start" } }) do
+			Mock.FromClient(remote, step[1], step[2], step[3])
+			advance(0.05)
+		end
+		advance(6.6)
+		local run = dgs.St.runOf[x]
+		if not T.check(run ~= nil and dgs.St.runOf[y] == run and dgs.St.runOf[z] == run, "C21 dungeon party: (setup) a three-member run") then
+			return
+		end
+		run.Waves = 2
+		local mark = K.logSize()
+		roomEnds(run, 1, "Cleared", { x.UserId, y.UserId }) -- (z is in the room and did not qualify)
+		local lx, ly = dstates(x, "Loot", mark)[1] or {}, dstates(y, "Loot", mark)[1] or {}
+		T.check(lx.LevelUps == 3 and ly.LevelUps == 3 and #dstates(z, "Loot", mark) == 0, "C21 dungeon party: (setup) room 1 pays the two who qualified, three level-ups each, and not the third",
+			fmt("%s / %s / %d Loot", tostring(lx.LevelUps), tostring(ly.LevelUps), #dstates(z, "Loot", mark)))
+		T.check(noted(x, "reached Lv", mark) + noted(y, "reached Lv", mark) == 0, "C21 dungeon party: ...and no level-up toast for either", joined(notes(x, mark)))
+		local markE = K.logSize()
+		dgs.Dg.endRun(run, false, "Abandoned")
+		advance(0.3)
+		local ex, ey, ez = X.dungeonEnd(x, markE), X.dungeonEnd(y, markE), X.dungeonEnd(z, markE)
+		T.check(X.upsText(ex.Ups, LONG) == "4 / 20 ready / 6 (3)", "C21 dungeon party: a member's End lists its own level-ups (Lv 4, Lv 20 ready, Lv 6)", X.upsText(ex.Ups, LONG))
+		T.check(X.upsText(ey.Ups, LONG) == "8 / 13 / 10 (3)", "C21 dungeon party: ...the second member's End lists ITS levels of the same three pets (Lv 8, 13, 10, none ready), never the first member's",
+			X.upsText(ey.Ups, LONG))
+		T.check(ez.Reason == "Abandoned" and ez.Ups == nil, "C21 dungeon party: ...and a member who did not qualify (no XP) gets an End without Ups", tostring(ez.Reason) .. ", " .. X.upsText(ez.Ups, LONG))
+		advance(5)
+	end
+
+	-- gap 8: the plan's largest case, three long names ALL ready to evolve, on all four last messages
+	function X.sizes(a, add)
+		local bs = BS()
+		X.pets(a, 19, 19, 19)
+		if X.startStalled(a, "C21 sizes ring") then
+			winRound(a, 1, 0.6)
+			local mark = K.logSize()
+			bs.Forfeit(a)
+			advance(0.4)
+			local e, _, run = X.lastEnd(a, mark)
+			local bytes = e and bs.EstimateBytes(e) or 0
+			T.check(X.upsText(run.Ups, LONG) == "20 ready / 20 ready / 20 ready (3)" and bytes > 0 and bytes < 1024, "C21 sizes: the ring's last End with the three longest names ALL ready to evolve is under 1 KB",
+				X.upsText(run.Ups, LONG) .. ", " .. bytes .. " B")
+			T.info("*C21 sizes (three ready): the ring's last End after LEAVE is " .. bytes .. " B")
+			afterRun(a)
+		end
+		X.pets(a, 19, 19, 19)
+		local okW, bW = X.startStalled(a, "C21 sizes ring loss")
+		if okW then
+			advance(21)
+			local mark = K.logSize()
+			knockOut(bW, 1)
+			advance(0.6)
+			local e, rw = X.lastEnd(a, mark)
+			local bytes = e and bs.EstimateBytes(e) or 0
+			T.check(X.readyRows(rw.Pets) == 3 and bytes > 0 and bytes < 1024, "C21 sizes: a lost ring run's last End, three loss rows ALL ready to evolve, is under 1 KB",
+				X.readyRows(rw.Pets) .. " ready rows, " .. bytes .. " B")
+			T.info("*C21 sizes (three ready): a lost ring run's last End is " .. bytes .. " B")
+			afterRun(a)
+		end
+		local s = add(newPlayer("HcQuietSizes", 990208, { { LONG[1], 19, 1 }, { LONG[2], 19, 1 }, { LONG[3], 19, 1 } }))
+		local run = startSolo(s, 1)
+		if T.check(run ~= nil, "C21 sizes dungeon: (setup) a solo run on floor 1") then
+			for room = 1, 4 do
+				roomEnds(run, room, "Cleared", s.UserId)
+			end
+			local mark = K.logSize()
+			DGS().Dg.endRun(run, true, "Cleared")
+			advance(0.3)
+			local eD = X.dungeonEnd(s, mark)
+			local bytes = bs.EstimateBytes(eD)
+			T.check(type(eD.FirstClear) == "table" and X.upsText(eD.Ups, LONG) == "20 ready / 20 ready / 20 ready (3)" and bytes < 1024, "C21 sizes: a first-cleared floor's End with three ready pets is under DungeonState's 1 KB",
+				X.upsText(eD.Ups, LONG) .. ", " .. bytes .. " B")
+			T.info("*C21 sizes (three ready): a first-cleared floor's End is " .. bytes .. " B")
+			advance(5)
+		end
+		X.pets(s, 19, 19, 19)
+		run = startSolo(s, 1)
+		if T.check(run ~= nil, "C21 sizes dungeon loss: (setup) a second solo run") then
+			local mark = K.logSize()
+			roomEnds(run, 1, "Wipe", s.UserId)
+			advance(0.3)
+			local eW = X.dungeonEnd(s, mark)
+			local bytes = bs.EstimateBytes(eW)
+			T.check(X.readyRows(eW.Pets) == 3 and bytes < 1024, "C21 sizes: a lost floor's End, three loss rows ALL ready to evolve, is under DungeonState's 1 KB", X.readyRows(eW.Pets) .. " ready rows, " .. bytes .. " B")
+			T.info("*C21 sizes (three ready): a lost floor's End is " .. bytes .. " B")
+			advance(5)
+		end
+	end
+
+	------------------------------------------------------------------------------------------------
 	-- hc_c21_quiet_rounds
 	------------------------------------------------------------------------------------------------
 	S.hc_c21_quiet_rounds = scenario("hc_c21_quiet_rounds", function(add)
 		local bs, data = BS(), DS()
 		bs.SetDoubleRewards(false)
+		svcState().rng = Random.new(RING_SEED + 1) -- (every round's seed: the same fights every run; the wrapper puts the rng back)
 
-		-- A. the Ring: a quiet round, then Rewards.Run.Ups on the LEAVE press after round 3
-		local a = add(newPlayer("HcQuietRing", 990201, { { LONG[1], 3, 1 }, { LONG[2], 19, 1 }, { LONG[3], 5, 1 } }))
+		-- A. the Ring: a quiet round, then Rewards.Run.Ups on the LEAVE press after round 3. The second pet levels in TWO
+		-- rounds (18 -> 19 in round 1, 19 -> 20 in round 3) and nothing levels in round 2: one entry a pet, its last level,
+		-- Ready as it stands at the end (a list that grows a round, keeps the first level or freezes Ready fails here)
+		local a = add(newPlayer("HcQuietRing", 990201, { { LONG[1], 3, 1 }, { LONG[2], 18, 1 }, { LONG[3], 5, 1 } }))
 		T.check(claimHome(a) ~= nil, "C21 ring: (setup) the climber claims a home")
 		if startRing(a, "C21 ring") then
 			local e1, mark1 = winRound(a, 1, 1.0)
@@ -589,8 +1117,11 @@ local function serverScenarios()
 				fmt("Won %s, Next %s, LevelUps %s", tostring(rw1.Won), tostring(rw1.Next), tostring(rw1.LevelUps)))
 			local shown = notes(a, mark1)
 			T.check(#shown == 0, "C21 ring: a won round sends no toast at all (no 'Round 1 won!', no 'reached Lv': the between-round card says it)", joined(shown))
-			winRound(a, 2, 0.6)
-			local _, mark3 = winRound(a, 3, 0.6)
+			local e2 = winRound(a, 2, 0.6)
+			setPet(a, LONG[2], 19, 1) -- (white-box, between two rounds: the next round's XP takes it to its evolve level)
+			local e3, mark3 = winRound(a, 3, 0.6)
+			T.check(e2 ~= nil and e2.Rewards.LevelUps == 0 and e3 ~= nil and e3.Rewards.LevelUps == 1, "C21 ring: (setup) round 2 levels nobody, round 3 takes the second pet from Lv 19 to 20",
+				fmt("%s / %s", tostring(e2 and e2.Rewards.LevelUps), tostring(e3 and e3.Rewards.LevelUps)))
 			T.check(#notes(a, mark3) == 0, "C21 ring: ...round 3 neither", joined(notes(a, mark3)))
 			local l1, l2, l3 = levelOf(a, LONG[1]), levelOf(a, LONG[2]), levelOf(a, LONG[3])
 			T.check(l1 == 4 and l2 == 20 and l3 == 6, "C21 ring: (setup) after three rounds the pets stand at Lv 4, 20 and 6", fmt("%s / %s / %s", tostring(l1), tostring(l2), tostring(l3)))
@@ -662,6 +1193,7 @@ local function serverScenarios()
 			T.check(row.After == 20 and row.Ready == true, "C21 ring: the fainted run's Rewards.Pets carries Ready for the pet the won round took to Lv 20", fmt("%s, Ready %s", tostring(row.After), tostring(row.Ready)))
 			T.check((plain.After or 0) > (plain.Before or 0) and plain.Ready == nil, "C21 ring: ...a pet that levelled and cannot evolve yet has no Ready",
 				fmt("%s -> %s, Ready %s", tostring(plain.Before), tostring(plain.After), tostring(plain.Ready)))
+			T.check(type(rwN.Run) == "table" and rwN.Run.Ups == nil, "C21 ring: ...the fainted End, with its loss rows, carries no Run.Ups either (one list an End)")
 			T.check(noted(a, "whole team fainted", markN) == 0, "C21 ring: no 'Your whole team fainted' toast where the loss screen says it", joined(notes(a, markN)))
 			T.check(noted(a, "Run over after round", markN) == 0, "C21 ring: ...and no run-over toast", joined(notes(a, markN)))
 			afterRun(a)
@@ -847,6 +1379,16 @@ local function serverScenarios()
 		Mock.FromClient(request, f, "TeamSet", 2, { "hc_fight_no_such_pet" })
 		advance(0.2)
 		T.check(#notes(f, markT2) == 1 and data.GetTeams(f).Presets[2][1] == COMMON[1], "C21 teams: a refused TeamSet still gets its refusal toast and changes nothing", joined(notes(f, markT2)))
+
+		-- I to P. the second round (the design read of the lane note): the rules that were written and never run
+		X.tenRounds(a) -- each pet once, at its last level, over ten rounds
+		X.draw(a) -- a Draw: quiet, Run.Ups with the loss XP's level-ups
+		X.shutdown(a) -- a shutdown in a round and between two rounds, an error between two rounds
+		X.noCard(a) -- no End, or an end that failed after the payer: the run-over toast is kept
+		X.junkRing(a) -- junk in run.Ups never stops a payer's End, the run's last End or the release
+		X.junkDungeon(d) -- the same for a dungeon member's Ups
+		X.party(add) -- two members with the same pets, one who did not qualify: each End its own list
+		X.sizes(a, add) -- the plan's largest case: three long names all ready, under 1 KB
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -885,11 +1427,264 @@ local function serverScenarios()
 		return gap
 	end
 
+	-- `n` raiders with level-5 teams (the Starter tier)
+	function X.raiders(add, prefix, firstId, n)
+		local list = {}
+		for i = 1, n do
+			list[i] = add(newPlayer(prefix .. i, firstId + i, { { COMMON[1], 5 }, { COMMON[2], 5 }, { COMMON[3], 5 } }))
+		end
+		return list
+	end
+
+	-- every raider walks into ONE fight, stops swinging and stands at its number of `damages`; a live Share is then due.
+	-- -> the fight's id | nil
+	function X.fight(label, list, damages)
+		local bs = BS()
+		for i, p in ipairs(list) do
+			toArena(p, i * 2 - 9, 3)
+		end
+		local id, all = nil, true
+		for _, p in ipairs(list) do
+			local ok, idN = bs.EnterRaid(p)
+			id = id or idN
+			all = all and ok == true and idN == id
+		end
+		if not T.check(all, label .. ": (setup) " .. #list .. " raiders in one fight", tostring(id)) then
+			return nil
+		end
+		advance(0.5)
+		for _, p in ipairs(list) do
+			holdAttacks(id, p)
+		end
+		advance(1.2) -- (a swing in flight lands first: the damage then stands still)
+		for i, p in ipairs(list) do
+			setDamage(id, p, damages[i])
+		end
+		advance(1.3)
+		return id
+	end
+
+	-- every raider's last Share after `mark`: Final, before its End, the wanted number; the End's reason; Rewards.Share (when
+	-- the fight paid) the same number
+	function X.finals(label, list, mark, want, reason)
+		local ok, why = true, ""
+		for i, p in ipairs(list) do
+			local eEnd, endEntry = lastMsg(p, "End", mark)
+			local shares = msgs(p, "Share", mark)
+			local last = shares[#shares]
+			local rw = eEnd and type(eEnd.Rewards) == "table" and eEnd.Rewards or {}
+			if not (eEnd and eEnd.Reason == reason and last and last.payload.Final == true and last.payload.Share == want[i] and last.index < endEntry.index and (rw.Share == nil or rw.Share == want[i])) then
+				ok = false
+				why = why .. fmt(" #%d: End %s, last Share %s (Final %s), Rewards.Share %s", i, tostring(eEnd and eEnd.Reason), tostring(last and last.payload.Share), tostring(last and last.payload.Final), tostring(rw.Share))
+			end
+		end
+		T.check(ok, label .. ": every raider still in gets one last Share (Final) before its End: the result's own share", why)
+	end
+
+	-- gap 3: shares just under a medal (24.96%, 9.96%, 1.96%): half-up rounding would send the medal's own share
+	function X.medalEdge(add, results, boss)
+		raidSetUp(24000)
+		local list = X.raiders(add, "HcShareEdge", 990330, 6)
+		local damages = { 2496, 996, 196, 2400, 2300, 1612 } -- 10,000 in all
+		local medals = { "Silver", "Bronze", "Helper", "Silver", "Silver", "Silver" }
+		local sent = { 0.249, 0.099, 0.019, 0.24, 0.23, 0.161 }
+		local id = X.fight("I3 medal edge", list, damages)
+		if id then
+			local ok, why = true, ""
+			for i, p in ipairs(list) do
+				local live = lastMsg(p, "Share", 0)
+				if not (live and live.Share == sent[i]) then
+					ok = false
+					why = why .. fmt(" #%d: %s, want %s", i, tostring(live and live.Share), tostring(sent[i]))
+				end
+			end
+			T.check(ok, "I3 medal edge: a live Share never reaches a medal's share the raw share has not reached (24.96% reads 0.249, 9.96% 0.099, 1.96% 0.019; the others to 0.001)", why)
+			local mark = K.logSize()
+			killBoss(id)
+			advance(0.4)
+			local res = results[id] or {}
+			local shares = type(res.Shares) == "table" and res.Shares or {}
+			local okPaid, okLast, okTier, okNear = true, true, true, true
+			local whyPaid, whyLast, whyTier, whyNear = "", "", "", ""
+			for i, p in ipairs(list) do
+				local eEnd = lastMsg(p, "End", mark)
+				local last = lastMsg(p, "Share", mark)
+				local rw = eEnd and type(eEnd.Rewards) == "table" and eEnd.Rewards or {}
+				if not (shares[p.UserId] == damages[i] / 10000 and rw.Tier == medals[i]) then
+					okPaid = false
+					whyPaid = whyPaid .. fmt(" #%d: share %s, %s", i, tostring(shares[p.UserId]), tostring(rw.Tier))
+				end
+				if not (last and last.Final == true and last.Share == sent[i] and last.Share == wire(shares[p.UserId])) then
+					okLast = false
+					whyLast = whyLast .. fmt(" #%d: %s, want %s", i, tostring(last and last.Share), tostring(sent[i]))
+				end
+				local derived = last and BC().RaidTier(last.Share, true, "Starter") or nil
+				if not (derived and derived.Id == rw.Tier) then
+					okTier = false
+					whyTier = whyTier .. fmt(" #%d: a reader gets %s, paid %s", i, tostring(derived and derived.Id), tostring(rw.Tier))
+				end
+				if not (last and type(rw.Share) == "number" and math.abs(last.Share - rw.Share) <= 0.001 + 1e-9) then
+					okNear = false
+					whyNear = whyNear .. fmt(" #%d: %s vs %s", i, tostring(last and last.Share), tostring(rw.Share))
+				end
+			end
+			T.check(okPaid, "I3 medal edge: (setup) the result's shares are 24.96%, 9.96%, 1.96% ... and the medals paid are Silver, Bronze, Helper, Silver, Silver, Silver", whyPaid)
+			T.check(okLast, "I3 medal edge: the last Share (Final) follows the same rule: 0.249, 0.099, 0.019, never the medal's own share", whyLast)
+			T.check(okTier, "I3 medal edge: ...so the medal a reader derives from the last Share is the medal that was paid, for every raider (nobody reads Gold for a Silver)", whyTier)
+			T.check(okNear, "I3 medal edge: ...and the last Share is within 0.001 of Rewards.Share (the payer rounds half up; its bytes are pinned)", whyNear)
+			local want = boss .. " (Starter) was defeated by 6 raiders! Top damage: " .. shownName(list[1]) .. ", 24%"
+			T.check(noted(list[2], want, mark) == 1, "I3 medal edge: the win toast's percent does not reach a medal's share either (24.96% reads 24%, not the 25% of Gold)", want .. " <> " .. joined(notes(list[2], mark)))
+		end
+		raidTearDown()
+	end
+
+	-- gap 4b / 4c: the five best raiders leave; the boards' five rows are then all leavers
+	function X.topLeft(add, boss)
+		local bs = BS()
+		raidSetUp(29000)
+		local list = X.raiders(add, "HcShareTop", 990340, 8)
+		local id = X.fight("I3 top left", list, { 900, 800, 700, 600, 500, 310, 150, 50 }) -- 4,010 in all
+		if id then
+			for i = 1, 5 do
+				bs.LeaveRaid(list[i])
+			end
+			advance(1.2)
+			local mark = K.logSize()
+			killBoss(id)
+			advance(0.4)
+			local want = boss .. " (Starter) was defeated by 3 raiders! Top damage: " .. shownName(list[6]) .. ", 8%"
+			T.check(noted(list[6], want, mark) == 1 and noted(list[1], want, mark) == 1, "I3 top left: when the best raiders left, the win toast names the best raider STILL IN with its own share (310 / 4,010 = 8%)",
+				want .. " <> " .. joined(notes(list[6], mark)))
+			local state = ES().GetState()
+			local top = type(state) == "table" and type(state.LastRaid) == "table" and type(state.LastRaid.Top) == "table" and state.LastRaid.Top or {}
+			T.check(#top == 5 and top[1].Name == shownName(list[1]) and top[5].Name == shownName(list[5]), "I3 top left: ...while the boards' list is what it was: the five best by damage, all of them leavers here",
+				#top .. " rows, first " .. tostring(top[1] and top[1].Name))
+		end
+		raidTearDown()
+	end
+
+	-- gap 4a: a display name of 20 letters that are 3 or 2 bytes each: the NAME is shortened, not the line
+	function X.longName(add, boss)
+		local cases = { { "20 letters of 3 bytes", "\231\149\140" }, { "20 Hebrew letters", "\215\169" } }
+		for n, case in ipairs(cases) do
+			raidSetUp(34000 + n * 5000)
+			local list = X.raiders(add, "HcShareName" .. n, 990350 + n * 10, 2)
+			local letter = case[2]
+			list[1].DisplayName = string.rep(letter, 20)
+			local id = X.fight("I3 long name", list, { 600, 400 })
+			if id then
+				local mark = K.logSize()
+				killBoss(id)
+				advance(0.4)
+				local head = boss .. " (Starter) was defeated by 2 raiders! Top damage: "
+				local _, text = noted(list[2], "was defeated by 2 raiders!", mark)
+				text = text or ""
+				T.check(shownName(list[1]) == string.rep(letter, 20) and text:sub(1, #head) == head and text:sub(-5) == ", 60%" and #text <= 90,
+					"I3 long name (" .. case[1] .. "): the win toast still ends in the raider's percent and is 90 bytes at most", #text .. " B: " .. text)
+				local shown = text:sub(#head + 1, -6)
+				local letters = (#shown - 1) / #letter
+				T.check(shown:sub(-1) == "." and letters == floor(letters) and letters >= 5 and shown == string.rep(letter, letters) .. ".",
+					"I3 long name (" .. case[1] .. "): ...the name is cut between two letters, never inside one (at least five stay, then a '.')", #shown .. " B: " .. shown)
+			end
+			raidTearDown()
+		end
+	end
+
+	-- gap 7: the last Share of a fight that was lost (EndRaids: a timeout) and of one a shutdown ended
+	function X.lostEnds(add)
+		local bs = BS()
+		raidSetUp(49000)
+		local list = X.raiders(add, "HcShareLost", 990380, 2)
+		local id = X.fight("I3 lost raid", list, { 300, 700 })
+		if id then
+			local mark = K.logSize()
+			bs.EndRaids("Ended")
+			advance(0.4)
+			X.finals("I3 lost raid (EndRaids: a timeout)", list, mark, { 0.3, 0.7 }, "Timeout")
+		end
+		raidTearDown()
+		raidSetUp(54000)
+		list = X.raiders(add, "HcShareDown", 990385, 2)
+		id = X.fight("I3 shutdown", list, { 200, 800 })
+		if id then
+			local mark = K.logSize()
+			bs.Shutdown()
+			advance(0.4)
+			bs.SetClosing(false)
+			X.finals("I3 shutdown", list, mark, { 0.2, 0.8 }, "Shutdown")
+		end
+		bs.SetClosing(false)
+		raidTearDown()
+	end
+
+	-- gap 2: a result with no Shares entry at all (white-box: the sim gives no result) must not stop the loop
+	function X.noShares(add)
+		local bs, St = BS(), svcState()
+		raidSetUp(59000)
+		local list = X.raiders(add, "HcShareNone", 990390, 2)
+		local id = X.fight("I3 no result", list, { 300, 700 })
+		if id then
+			St.battles[id].Sim.Result = function()
+				error("hc-fight: the sim gives no result (test)", 0)
+			end
+			local mark = K.logSize()
+			bs.EndRaids("Ended")
+			advance(0.4)
+			local ok, why = true, ""
+			for i, p in ipairs(list) do
+				local eEnd, endEntry = lastMsg(p, "End", mark)
+				local shares = msgs(p, "Share", mark)
+				local last = shares[#shares]
+				if not (eEnd and last and last.payload.Final == true and last.payload.Share == 0 and last.index < endEntry.index) then
+					ok = false
+					why = why .. fmt(" #%d: End %s, last Share %s", i, tostring(eEnd and eEnd.Reason), tostring(last and last.payload.Share))
+				end
+			end
+			T.check(ok, "I3 no result: a result without a Shares entry sends EVERY raider a last Share of 0 (one missing entry does not stop the others')", why)
+		end
+		raidTearDown()
+	end
+
+	-- gap 7: a dungeon-mode fight (the encounter API) sends no Share
+	function X.dungeonFight(add)
+		local bs = BS()
+		local p = add(newPlayer("HcShareDgn", 990398, { { COMMON[1], 20 }, { COMMON[2], 20 }, { COMMON[3], 20 } }))
+		local zone = Instance.new("Part")
+		zone.Name = "NC_BattleZone"
+		zone.Anchored = true
+		zone.CanCollide = false
+		zone.Transparency = 1
+		zone.Size = Vector3.new(44, 2, 44)
+		zone.CFrame = CFrame.new(3000, 600, -4100)
+		zone:SetAttribute("Mode", "Dungeon")
+		zone.Parent = workspace
+		Mock.Teleport(p, zone.CFrame * CFrame.new(-6, 3, -14))
+		advance(0.05)
+		local function quiet()
+		end
+		local mark = K.logSize()
+		local id, why = bs.OpenEncounter({
+			Mode = "Dungeon", Zone = zone, Seed = 4242, TimeLimit = 120, Label = "hc-fight", Teams = { { Player = p } },
+			Extra = { Floor = 1, Room = 1, Wave = 1, Waves = 1, Name = "Test Room" }, KeepInBattle = true,
+			OnEnd = quiet, OnWave = quiet, OnBossHp = quiet, OnDown = quiet, OnLeave = quiet,
+		})
+		if T.check(type(id) == "string", "I3 dungeon: (setup) a dungeon encounter opens", tostring(why)) then
+			bs.SpawnWave(id, { { PetId = "honey_bunny", Level = 30, Handicap = 0.3 }, { PetId = "puddle_frog", Level = 30, Handicap = 0.3 } }, { Wave = 1, Name = "Test" })
+			advance(2.6)
+			T.check(#msgs(p, "Snapshot", mark) >= 10, "I3 dungeon: (setup) the fight runs for 2.6 s (its snapshots reach the fighter)", #msgs(p, "Snapshot", mark) .. " snapshots")
+			T.check(#msgs(p, "Share", mark) == 0, "I3: a dungeon fight sends no Share (raids only)", #msgs(p, "Share", mark) .. " messages")
+			bs.FinishEncounter(id, "Abandoned")
+			advance(0.3)
+		end
+		zone:Destroy()
+	end
+
 	S.hc_i3_live_share = scenario("hc_i3_live_share", function(add)
 		local bs = BS()
 		local St = svcState()
 		local results = watchEnded()
 		local boss = BC().Bosses[BC().BossOrder[1]].Name
+		St.rng = Random.new(RAID_SEED + 2) -- (every fight's seed: the same fights every run; the wrapper puts the rng back)
 
 		-- A. a 3-player raid with a watcher: live shares, a leaver, the last Share at the End
 		raidSetUp(5000)
@@ -897,16 +1692,19 @@ local function serverScenarios()
 		local B = add(newPlayer("HcShareBob", 990302, { { "twilight_dragon", 30 }, { "moonlit_owl", 28 }, { "candy_unicorn", 26 } }))
 		local C = add(newPlayer("HcShareCid", 990303, { { COMMON[1], 22 }, { COMMON[2], 21 }, { COMMON[3], 20 } }))
 		local W = add(newPlayer("HcShareWatch", 990304, { { COMMON[1], 22 } }))
+		local V = add(newPlayer("HcShareLate", 990305, { { COMMON[1], 22 }, { COMMON[2], 21 }, { COMMON[3], 20 } })) -- (a Mid team: it watches first, then walks in)
 		toArena(A, 2, 0)
 		toArena(B, 4, 0)
 		toArena(C, 6, 0)
 		toArena(W, 8, 0)
+		toArena(V, 10, 0)
 		local mark = K.logSize()
 		local okA, id = bs.EnterRaid(A)
 		local okB, idB = bs.EnterRaid(B)
 		local okC, idC = bs.EnterRaid(C)
 		if T.check(okA == true and okB == true and okC == true and idB == id and idC == id, "I3: (setup) three raiders in one Mid fight", fmt("%s / %s / %s", tostring(id), tostring(idB), tostring(idC))) then
 			Mock.Teleport(W, arenaInfo().Floor.CFrame * CFrame.new(0, 3, 62)) -- in the stands: a spectator of the floor fight
+			Mock.Teleport(V, arenaInfo().Floor.CFrame * CFrame.new(8, 3, 62))
 			advance(5.0)
 			T.check(lastMsg(W, "Start", mark) ~= nil and lastMsg(W, "Start", mark).Spectator == true, "I3: (setup) a player beside the floor watches the fight (a spectator's Start)")
 			-- every pet stops swinging: the damage stands still, so the newest Share must be the sim's share of this moment
@@ -924,8 +1722,8 @@ local function serverScenarios()
 				lastOf[p] = last and last.payload.Share or nil
 				T.check(#list >= 3, "I3: " .. p.Name .. " gets BattleState 'Share' messages during the fight", #list .. " in 7.8 s")
 				T.check(#list <= 9 and (#list < 2 or smallestGap(list) >= 0.95), "I3: ...at most once a second", fmt("%d messages, smallest gap %.2f s", #list, #list >= 2 and smallestGap(list) or 0))
-				T.check(last ~= nil and last.payload.Share == round3(shares[p.UserId]), "I3: ...its newest is its own share by the sim's rule (team damage / side 1's player damage, at 0.001)",
-					fmt("got %s, the sim's %s", tostring(last and last.payload.Share), tostring(round3(shares[p.UserId]))))
+				T.check(last ~= nil and last.payload.Share == wire(shares[p.UserId]), "I3: ...its newest is its own share by the sim's rule (team damage / side 1's player damage, at 0.001)",
+					fmt("got %s, the sim's %s", tostring(last and last.payload.Share), tostring(wire(shares[p.UserId]))))
 				local bad = shareShape(list)
 				T.check(#list > 0 and #bad == 0, "I3: ...each payload is { Share } alone, 40 B at most (nothing about another player)", joined(bad))
 				T.check(#list > 0 and list[1].id == id, "I3: ...sent with the fight's battle id")
@@ -941,10 +1739,36 @@ local function serverScenarios()
 			local sharesL = simShares(id)
 			T.check(#msgs(C, "Share", markL) == 0, "I3: a raider who left gets no Share after the leave", #msgs(C, "Share", markL) .. " messages")
 			local newA = lastMsg(A, "Share", markL)
-			T.check(newA ~= nil and newA.Share == round3(sharesL[A.UserId]) and sharesL[C.UserId] > 0 and round3(sharesL[A.UserId] + sharesL[B.UserId]) < 1,
+			T.check(newA ~= nil and newA.Share == wire(sharesL[A.UserId]) and sharesL[C.UserId] > 0 and round3(sharesL[A.UserId] + sharesL[B.UserId]) < 1,
 				"I3: ...and the others' shares still count the leaver's damage (the rule the medals are paid by)",
-				fmt("A %s, the sim's %s, the leaver's %.3f", tostring(newA and newA.Share), tostring(round3(sharesL[A.UserId])), sharesL[C.UserId] or -1))
+				fmt("A %s, the sim's %s, the leaver's %.3f", tostring(newA and newA.Share), tostring(wire(sharesL[A.UserId])), sharesL[C.UserId] or -1))
 			T.check(#msgs(W, "Share", mark) == 0, "I3: ...the spectator still gets none")
+			-- a watcher walks in: a fighter from then on (a late joiner): its first Share within a second of its Start
+			local watchedV = lastMsg(V, "Start", mark)
+			T.check(watchedV ~= nil and watchedV.Spectator == true and #msgs(V, "Share", mark) == 0, "I3: (setup) a second player watches the fight too, and gets no Share while it only watches")
+			local markV = K.logSize()
+			local okV, idV = bs.EnterRaid(V)
+			advance(1.25)
+			local startV = nil
+			for _, e in ipairs(msgs(V, "Start", markV)) do
+				if e.payload.Spectator ~= true then
+					startV = startV or e
+				end
+			end
+			local firstV = msgs(V, "Share", markV)[1]
+			T.check(okV == true and idV == id and startV ~= nil, "I3: (setup) the watcher walks into the fight it watched: a fighter's Start", tostring(idV))
+			T.check(startV ~= nil and firstV ~= nil and firstV.index > startV.index and firstV.time - startV.time <= 1.05 and #shareShape({ firstV }) == 0,
+				"I3: a watcher who walks in (a late joiner) gets its first Share within a second of its Start", startV and firstV and fmt("%.2f s after its Start", firstV.time - startV.time) or "no Share")
+			holdAttacks(id, V)
+			advance(1.2)
+			local beforeA = lastMsg(A, "Share", mark)
+			setDamage(id, V, (simTeam(id, V) or { damage = 0 }).damage + 400)
+			advance(1.3)
+			local sharesV = simShares(id)
+			local newV, againA = lastMsg(V, "Share", markV), lastMsg(A, "Share", markV)
+			T.check(newV ~= nil and newV.Share > 0 and newV.Share == wire(sharesV[V.UserId]) and againA ~= nil and beforeA ~= nil and againA.Share == wire(sharesV[A.UserId]) and againA.Share < beforeA.Share,
+				"I3: ...then its Share is its own share, and the others' fall as its damage joins the total",
+				fmt("the joiner %s (the sim's %s), A %s -> %s", tostring(newV and newV.Share), tostring(wire(sharesV[V.UserId])), tostring(beforeA and beforeA.Share), tostring(againA and againA.Share)))
 			-- the End: one last Share before it, the share the medal is paid by
 			setDamage(id, B, simTeam(id, B).damage + 137) -- (damage after the last live message: the row must not end on a stale number)
 			local markE = K.logSize()
@@ -965,13 +1789,19 @@ local function serverScenarios()
 				T.check(eEnd ~= nil and eEnd.Won == true and type(rw.Share) == "number" and rw.Tier ~= nil, "I3: (setup) " .. p.Name .. " wins and is paid a medal", eEnd and tostring(rw.Tier) or "no End")
 				T.check(last ~= nil and last.payload.Final == true and endEntry ~= nil and last.index < endEntry.index, "I3: ...one last Share (Final) reaches " .. p.Name .. " before the End",
 					fmt("%d Share after the kill", #list))
-				T.check(last ~= nil and last.payload.Share == rw.Share, "I3: ...and it is the share the reward is paid by, exactly (Rewards.Share)", fmt("%s vs %s", tostring(last and last.payload.Share), tostring(rw.Share)))
-				T.check(last ~= nil and type(res.Shares) == "table" and last.payload.Share == round3(res.Shares[p.UserId] or -1), "I3: ...the result's own Shares entry")
+				-- (exactly, unless the raw share sits just under a medal: then 0.001 below it, X.medalEdge's case)
+				local raw = type(res.Shares) == "table" and res.Shares[p.UserId] or -1
+				T.check(last ~= nil and (last.payload.Share == rw.Share or (wire(raw) ~= round3(raw) and math.abs(last.payload.Share - rw.Share) <= 0.001 + 1e-9)),
+					"I3: ...and it is the share the reward is paid by, exactly (Rewards.Share)", fmt("%s vs %s", tostring(last and last.payload.Share), tostring(rw.Share)))
+				T.check(last ~= nil and type(res.Shares) == "table" and last.payload.Share == wire(res.Shares[p.UserId] or -1), "I3: ...the result's own Shares entry")
 			end
+			local lastV = lastMsg(V, "Share", markE)
+			T.check(lastV ~= nil and lastV.Final == true and type(res.Shares) == "table" and lastV.Share == wire(res.Shares[V.UserId] or -1), "I3: ...the late joiner gets its own last Share too",
+				tostring(lastV and lastV.Share))
 			T.check(#msgs(C, "Share", markE) == 0 and #msgs(W, "Share", markE) == 0, "I3: the leaver and the spectator get no last Share")
 			-- the win toast: the top raider still in, with that raider's own paid percent
 			local pct = floor((res.Shares and res.Shares[A.UserId] or 0) * 100 + 0.5)
-			local want = boss .. " (Mid) was defeated by 2 raiders! Top damage: " .. shownName(A) .. ", " .. pct .. "%"
+			local want = boss .. " (Mid) was defeated by 3 raiders! Top damage: " .. shownName(A) .. ", " .. pct .. "%"
 			T.check(noted(W, want, markE) == 1 and noted(A, want, markE) == 1, "I3: the win toast names the top raider and that raider's paid percent, to the whole server", want .. " <> " .. joined(notes(W, markE)))
 		end
 		raidTearDown()
@@ -1089,6 +1919,15 @@ local function serverScenarios()
 			local n, text = noted(solo, "was defeated by 1 raider!", markK)
 			T.check(n == 1 and text == boss .. " (Starter) was defeated by 1 raider!", "I3 solo: one raider: the win toast has no 'Top damage' part", tostring(text))
 		end
+		raidTearDown()
+
+		-- D to I. the second round (the design read of the lane note)
+		X.medalEdge(add, results, boss) -- a share just under a medal is never sent as the medal's share
+		X.topLeft(add, boss) -- the best raiders left: the toast names the best one still in
+		X.longName(add, boss) -- a long name in 2- and 3-byte letters: the name is shortened, the percent stays
+		X.lostEnds(add) -- the last Share of a lost fight (EndRaids) and of a shutdown
+		X.noShares(add) -- a result without Shares: every raider still gets its last Share
+		X.dungeonFight(add) -- a dungeon fight sends none
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -1161,6 +2000,23 @@ local function serverScenarios()
 		["duel.p2.LevelUps"] = 3, ["duel.p2.Outcome"] = "Loss", ["duel.p2.Tokens"] = 10, ["duel.p2.Trophies"] = 0, ["duel.p2.Xp"] = 25,
 		["duel.p2.pet1.Level"] = 11, ["duel.p2.pet1.Xp"] = 24, ["duel.p2.pet2.Level"] = 11, ["duel.p2.pet2.Xp"] = 24, ["duel.p2.pet3.Level"] = 11,
 		["duel.p2.pet3.Xp"] = 24, ["duel.p2.wallet.Cash"] = 0, ["duel.p2.wallet.Gems"] = 0, ["duel.p2.wallet.Tokens"] = 10,
+		-- The second round (the design read of the lane note, gap 5), recorded on the same base (held-calls dab6f662, src
+		-- untouched) before the first src edit: 45 more numbers, 294 in all.
+		-- every level-up's source, a part (PetCareService.LevelUp's fourth argument; the two lost parts level nobody)
+		["ring.levelups.Ring"] = 12, ["dgn.levelups.Dungeon"] = 6, ["raid.levelups.Raid"] = 9, ["duel.levelups.Duel"] = 6,
+		-- the rng's next number after the raid and its payer (one draw more or fewer anywhere in between moves it)
+		["raid.rng.next"] = "0.764918449824",
+		-- the helper's fallback: pet care "not ready" in round 1, pet care that throws in round 2 (DataService.AddPetXp)
+		["ringstub.pet1.Level"] = 12, ["ringstub.pet1.Xp"] = 55, ["ringstub.pet2.Level"] = 14, ["ringstub.pet2.Xp"] = 55, ["ringstub.pet3.Level"] = 16,
+		["ringstub.pet3.Xp"] = 55, ["ringstub.r1.Cash"] = 22, ["ringstub.r1.LevelUps"] = 3, ["ringstub.r1.Xp"] = 33, ["ringstub.r1.pet1.Level"] = 11,
+		["ringstub.r1.pet1.Xp"] = 32, ["ringstub.r1.pet2.Level"] = 13, ["ringstub.r1.pet2.Xp"] = 32, ["ringstub.r1.pet3.Level"] = 15,
+		["ringstub.r1.pet3.Xp"] = 32, ["ringstub.r2.Cash"] = 24, ["ringstub.r2.LevelUps"] = 3, ["ringstub.r2.Xp"] = 56, ["ringstub.run.Ups"] = "nil",
+		["ringstub.run.Wins"] = 2, ["ringstub.run.Xp"] = 89, ["ringstub.wallet.Cash"] = 46, ["ringstub.wallet.Gems"] = 0, ["ringstub.wallet.Tokens"] = 0,
+		-- the Pro pack owner: the Ring's XP x1 (33, then +19 = 52), the Dungeon's x1.5 (+105 = 157, then +34 = 191)
+		["pro.ring.r1.Xp"] = 33, ["pro.ring.r1.pet1.Xp"] = 33, ["pro.ring.r1.pet2.Xp"] = 33, ["pro.ring.r1.pet3.Xp"] = 33, ["pro.ring.loss.Xp"] = 19,
+		["pro.ring.loss.pet1.Xp"] = 52, ["pro.ring.loss.pet2.Xp"] = 52, ["pro.ring.loss.pet3.Xp"] = 52, ["pro.dgn.r1.Xp"] = 70, ["pro.dgn.r1.pet1.Xp"] = 157,
+		["pro.dgn.r1.pet2.Xp"] = 157, ["pro.dgn.r1.pet3.Xp"] = 157, ["pro.dgn.loss.Xp"] = 23, ["pro.dgn.loss.pet1.Xp"] = 191,
+		["pro.dgn.loss.pet2.Xp"] = 191, ["pro.dgn.loss.pet3.Xp"] = 191,
 	}
 
 	-- The functions the lane note says are called and never edited: { module, from (the block's first words), to (the first
@@ -1282,6 +2138,22 @@ local function serverScenarios()
 			end
 		end
 		bs.SetDoubleRewards(false)
+		-- every level-up's source, a part: PetCareService.LevelUp's fourth argument is the very variable Multipliers.PetXp
+		-- reads ("<part>.levelups.<source>" = how many; a grant line that passes another source shows here)
+		local sources = {}
+		watching[#watching + 1] = CARE().LevelUp:Connect(function(_, _, _, source)
+			sources[#sources + 1] = tostring(source)
+		end)
+		local function putSources(part)
+			local count = {}
+			for _, source in ipairs(sources) do
+				count[source] = (count[source] or 0) + 1
+			end
+			for source, n in pairs(count) do
+				put(part .. ".levelups." .. source, n)
+			end
+			sources = {}
+		end
 
 		-- 1. the Ring: ten rounds (round 10 is the boss round: its tokens), then LEAVE between two rounds
 		local a = add(newPlayer("HcPayRing", 990401, { { LONG[1], 1 }, { LONG[2], 19, 30 }, { LONG[3], 3, 15 } }))
@@ -1314,6 +2186,7 @@ local function serverScenarios()
 		putPets("ring", a, LONG)
 		put("ring.save.Best", data.GetRing(a).Best)
 		put("ring.save.Runs", data.GetRing(a).Runs)
+		putSources("ring")
 
 		-- 2. a ring run lost in round 2 (a real loss: 21 s): the loss third
 		w0 = wallet(a)
@@ -1354,6 +2227,51 @@ local function serverScenarios()
 		putWallet("ringloss", a, w0)
 		putPets("ringloss", a, LONG)
 		put("ringloss.save.Runs", data.GetRing(a).Runs)
+		putSources("ringloss")
+
+		-- 2b. the helper's fallback (the design read, gap 5b): pet care "not ready" for round 1 and pet care that THROWS for
+		-- round 2: the XP still lands, once, through DataService.AddPetXp, and its level-ups are counted (no names: the
+		-- run's last End carries no Ups)
+		w0 = wallet(a)
+		local care0 = St.deps.PetCareService
+		local okStub, errStub = pcall(function()
+			X.pets(a, 10, 12, 14)
+			St.deps.PetCareService = { GrantXp = function()
+				return 0, 0, "Pet care is not ready yet"
+			end }
+			if startRing(a, "pay same ring, pet care not ready") then
+				local e1 = winRound(a, 1, 0.6)
+				local rw1 = e1 and e1.Rewards or {}
+				put("ringstub.r1.Cash", rw1.Cash)
+				put("ringstub.r1.Xp", rw1.Xp)
+				put("ringstub.r1.LevelUps", rw1.LevelUps)
+				putPets("ringstub.r1", a, LONG)
+				X.pets(a, 11, 13, 15)
+				St.deps.PetCareService = { GrantXp = function()
+					error("hc-fight: pet care throws (test)", 0)
+				end }
+				local e2 = winRound(a, 2, 0.6)
+				local rw2 = e2 and e2.Rewards or {}
+				put("ringstub.r2.Cash", rw2.Cash)
+				put("ringstub.r2.Xp", rw2.Xp)
+				put("ringstub.r2.LevelUps", rw2.LevelUps)
+				local markF = K.logSize()
+				bs.Forfeit(a)
+				advance(0.4)
+				local _, _, run = X.lastEnd(a, markF)
+				put("ringstub.run.Wins", run.Wins)
+				put("ringstub.run.Xp", run.Xp)
+				put("ringstub.run.Ups", run.Ups)
+				afterRun(a)
+			end
+		end)
+		St.deps.PetCareService = care0
+		if not okStub then
+			error(errStub, 0)
+		end
+		putWallet("ringstub", a, w0)
+		putPets("ringstub", a, LONG)
+		putSources("ringstub")
 
 		-- 3. a dungeon floor: four rooms, the first clear, the chest, the End card's totals
 		local d = add(newPlayer("HcPayDgn", 990402, { { LONG[1], 1 }, { LONG[2], 19, 100 }, { LONG[3], 3, 15 } }))
@@ -1403,6 +2321,7 @@ local function serverScenarios()
 		put("dgn.save.Best", recD.Best)
 		put("dgn.save.Clears", recD.Clears)
 		put("dgn.save.Runs", recD.Runs)
+		putSources("dgn")
 
 		-- 4. a lost dungeon room (a real loss): the loss third
 		w0 = wallet(d)
@@ -1428,6 +2347,7 @@ local function serverScenarios()
 		putWallet("dgnloss", d, w0)
 		putPets("dgnloss", d, LONG)
 		put("dgnloss.save.Runs", data.GetDungeon(d).Runs)
+		putSources("dgnloss")
 
 		-- 5. a 3-player raid: 8 s of the real fight (seeded), then the boss falls: the medals by the real shares
 		raidSetUp(5000)
@@ -1454,6 +2374,9 @@ local function serverScenarios()
 			local markK = K.logSize()
 			killBoss(idR)
 			advance(0.4)
+			-- the rng's NEXT number after the fight and its payer (the design read, gap 5a): one more or one fewer draw
+			-- anywhere in the fight, in the share senders or in the payer shows here, whatever the rolls came to
+			put("raid.rng.next", fmt("%.12f", St.rng:NextNumber()))
 			for i, p in ipairs(raiders) do
 				local eEnd = lastMsg(p, "End", markK)
 				local rw = eEnd and type(eEnd.Rewards) == "table" and eEnd.Rewards or {}
@@ -1476,6 +2399,7 @@ local function serverScenarios()
 				put(key .. ".save.RaidRewardAt", rec.RaidRewardAt)
 			end
 		end
+		putSources("raid")
 		raidTearDown()
 
 		-- 6. a duel (the other payer that ignores the helper's list): the winner's and the loser's pay
@@ -1513,6 +2437,55 @@ local function serverScenarios()
 			end
 			advance(5)
 		end
+		putSources("duel")
+
+		-- 7. a Pro pack owner (the design read, gap 5c): Multipliers.PetXp pays the pack's x1.5 for the sources "Dungeon"
+		-- and "Raid" only, so the source string a grant line passes IS money. One player through the four grant lines stage
+		-- S rewrites: a won ring round and a lost one (x1: never "Ring"), a cleared dungeon room and a lost one (x1.5)
+		local pro = add(newPlayer("HcPayPro", 990431, { { LONG[1], 5 }, { LONG[2], 6 }, { LONG[3], 7 } }))
+		T.check(claimHome(pro) ~= nil and data.MarkBought(pro, "Pro") == true, "pay same pro: (setup) a climber with a home who owns the Pro pack")
+		local function petXp(key)
+			for i, id in ipairs(LONG) do
+				local _, xp = levelOf(pro, id)
+				put(key .. ".pet" .. i .. ".Xp", xp)
+			end
+		end
+		St.rng = Random.new(RING_SEED + 7)
+		if startRing(pro, "pay same pro ring") then
+			local e1 = winRound(pro, 1, 0.3)
+			put("pro.ring.r1.Xp", e1 and e1.Rewards.Xp)
+			petXp("pro.ring.r1")
+			local b2 = X.waitRound(pro, 2)
+			if b2 then
+				advance(21)
+				local markW = K.logSize()
+				knockOut(b2, 1)
+				advance(0.6)
+				local _, rw = X.lastEnd(pro, markW)
+				put("pro.ring.loss.Xp", rw.Xp)
+				petXp("pro.ring.loss")
+			end
+			afterRun(pro)
+		end
+		run = startSolo(pro, 1)
+		if T.check(run ~= nil, "pay same pro: (setup) a solo dungeon run") then
+			local markR = K.logSize()
+			roomEnds(run, 1, "Cleared", pro.UserId)
+			put("pro.dgn.r1.Xp", (dstates(pro, "Loot", markR)[1] or {}).Xp)
+			petXp("pro.dgn.r1")
+			X.quit(pro)
+			advance(5)
+		end
+		run = startSolo(pro, 1)
+		if T.check(run ~= nil, "pay same pro: (setup) a second solo dungeon run") then
+			local markW = K.logSize()
+			roomEnds(run, 1, "Wipe", pro.UserId)
+			advance(0.3)
+			put("pro.dgn.loss.Xp", (dstates(pro, "Loot", markW)[1] or {}).Xp)
+			petXp("pro.dgn.loss")
+			advance(5)
+		end
+		putSources("pro")
 
 		-- the comparison, and its own proof that it can fail
 		local n = 0
@@ -1523,7 +2496,7 @@ local function serverScenarios()
 			dump("PAY_RECORD", got)
 			T.fail("pay same: no record yet: the " .. n .. " numbers above are what this build pays (record them on the lane's base, before the first src edit)")
 		else
-			for _, part in ipairs({ "ring.", "ringloss.", "dgn.", "dgnloss.", "raid.", "duel." }) do
+			for _, part in ipairs({ "ring.", "ringloss.", "ringstub.", "dgn.", "dgnloss.", "raid.", "duel.", "pro." }) do
 				local want, have = {}, {}
 				for k, v in pairs(PAY_RECORD) do
 					if k:sub(1, #part) == part then
@@ -1542,9 +2515,9 @@ local function serverScenarios()
 			if #bad > 0 then
 				dump("paid", got)
 			end
-			T.check(n >= 150, "pay same: the record covers the run (" .. n .. " numbers)")
+			T.check(n >= 290, "pay same: the record covers the run (" .. n .. " numbers)")
 			-- the same record with ONE number changed must fail the same comparison (a check that cannot fail proves nothing)
-			for _, key in ipairs({ "ring.wallet.Cash", "ring.r10.Tokens", "dgn.end.FirstTokens", "raid.p1.Tokens", "raid.p3.pet1.Xp", "duel.p1.LevelUps", "ringloss.end.Xp" }) do
+			for _, key in ipairs({ "ring.wallet.Cash", "ring.r10.Tokens", "dgn.end.FirstTokens", "raid.p1.Tokens", "raid.p3.pet1.Xp", "duel.p1.LevelUps", "ringloss.end.Xp", "ringstub.r2.LevelUps", "pro.dgn.r1.pet1.Xp", "dgn.levelups.Dungeon" }) do
 				local tampered = {}
 				for k, v in pairs(PAY_RECORD) do
 					tampered[k] = v
