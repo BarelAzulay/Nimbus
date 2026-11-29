@@ -3,13 +3,16 @@
 -- tools/smoke.py. The lane edits only this file, that line and its tools/README.md row.
 --
 -- Step 1 of C16, the ladder table (tools only: the opt-in mode SIM_BATTLE="ladder" of tools/sim_battle.lua, PLAN.md C16
--- step 1; route BALANCE: one check per knob). All four are pure (server world, no boot) and load the sim as a library:
+-- step 1; route BALANCE: one check per knob). All five are pure (server world, no boot) and load the sim as a library:
 --   hc_c16_ladder_optin   the knob `ladder` (and its word `cost`): the mode is opt-in and never a section. SIM.order is
 --                         the 14 sections of the report and none of them is the ladder; SIM.parseArgs leaves the mode off
 --                         for every option string the report takes today; SIM.main("only=roster") still prints the report
 --                         (header, the Roster section, SUMMARY) and not one ladder line; SIM.main("ladder cost ...") runs
 --                         the ladder alone (no report header, no section, no TARGET line). The byte-for-byte proof that
---                         the report's output did not move is tools/sim_battle_same.py (a diff against the base file)
+--                         the report's output did not move is tools/sim_battle_same.py (a diff against the base file).
+--                         (fix round 1) From the command line (SIM.cli, the file's last statement) a REFUSED ladder run
+--                         (no out=, an unknown tier or boss) ends in an error = a non-zero exit, so hc_run.py never stamps
+--                         a run that fought nothing "ok"; `ladder cost` and the report end as before
 --   hc_c16_ladder_rungs   the knobs `step=` and `tiers=`: per tier the rungs by the highest pet's level are the plan's
 --                         (Starter 19 18 14 10 6 2 1; Mid 49 47 43 .. 23 20; High 79 77 73 .. 53 50; Max 100 96 .. 80: 31
 --                         rungs); every rung is the reference team SIM.RaidTeams[tier] with only Level moved (the same
@@ -26,13 +29,30 @@
 --                         UP to two significant digits; `none` names the rungs it ran with 48 seeds (the top, the sweep's
 --                         best); a bottom pick says when every sweep rung meets the goal (N is then the tier's floor, not a
 --                         threshold); the drift pin's three fights are one a group size; the fixture is written only by a run with the plan's seeds, every
---                         tier and every boss (confirm under 48, or fewer sweep seeds, is a trial run: no fixture)
+--                         tier and every boss (confirm under 48, or fewer sweep seeds, is a trial run: no fixture).
+--                         (fix round 1) "EVERY rung of the sweep meets the goal" is said only after each sweep rung at or
+--                         above the pick that is under a full score with the sweep's seeds was run with 48 (it passes: it
+--                         is named with its 48-seed counts; it fails: NOT MONOTONE, and the claim is not made); `none` is
+--                         "at any rung of the ladder" and names the levels run with 48 seeds (never "no level of the
+--                         tier" unless every level was run); the fixture says how many cells came from the cells log
 --   hc_c16_ladder_cells   the knobs `seeds1=` / `seeds3=` / `seeds8=`, `bosses=`, `out=` / `fixture=` and `cost` (real
 --                         fights, a few): a cell is SIM.raidCell's own result for that rung's team (alone, in three and in
 --                         eight, with the seeds asked); every finished cell is appended to the cells log, so a run that is
 --                         killed resumes (the second run fights nothing, a log cut to three cells runs the rest); the table
 --                         names each rung's levels and TeamPower; a recorded fight (SIM.ladderFight) is one seed of
---                         SIM.raidCell; `cost` times one cell a group size, prints the run's expected length, writes nothing
+--                         SIM.raidCell; `cost` times one cell a group size, prints the run's expected length, writes nothing.
+--                         (fix round 1) The cells log's key carries the boss's own numbers and BossRules: a cell logged
+--                         under another HpTier / attack damage / MinionDamage is fought again, never reused
+--   hc_c16_ladder_gameteams (fix round 1; the review's major) the ladder's rungs hold the SPECIES fixed, so its N is a
+--                         number for the reference species. The table and the fixture carry a block of the game's own
+--                         teams (SIM.Stages, each in the fight tier of its highest pet, and SIM.RaidBottom): power and the
+--                         wins per boss with 48 seeds in each goal's group size. A goal's pick is flagged when a game team
+--                         at or above N fails it (GameTeamsHold = false, the teams named; the table says N DOES NOT HOLD);
+--                         a `none` is flagged when a game team meets it. SIM.ladderNHolds(fixture, tier, goal) is the one
+--                         question C16's step 3 asks before it takes N (false for a flagged pick, a `none`, or a fixture
+--                         without the block). A game-team cell is SIM.raidCell's own result, is logged and resumes; and
+--                         the COMMITTED fixture (tools/fixtures/c16_recommended.lua) holds the block, 48 seeds a cell, its
+--                         flags agreeing with its rows
 --
 -- The client world (I9 and C52; the lane's checks of those two items, run red on held-calls dab6f662, the lane's cut, with
 -- this file and the lane's tools against a clean checkout: PLAN.md section 1, rule 2):
@@ -81,16 +101,24 @@ local function serverScenarios()
 	end
 
 	-- a fresh copy of the sim library (SIM.main keeps its lines and targets per load), its prints collected
-	local function loadSim()
-		local src = nil
-		for _, candidate in ipairs({ "tools/sim_battle.lua", "sim_battle.lua", "../tools/sim_battle.lua" }) do
+	local function readTool(name)
+		for _, candidate in ipairs({ "tools/" .. name, name, "../tools/" .. name }) do
 			local fh = io.open(candidate, "r")
 			if fh then
-				src = fh:read("*a")
+				local text = fh:read("*a")
 				fh:close()
-				break
+				return text
 			end
 		end
+		return nil
+	end
+
+	local function simSource()
+		return readTool("sim_battle.lua")
+	end
+
+	local function loadSim()
+		local src = simSource()
 		if not src then
 			return nil, "tools/sim_battle.lua not found from the working directory"
 		end
@@ -236,6 +264,22 @@ local function serverScenarios()
 		-- a real run needs to be told where its cells log and table go
 		local okBare, bare = SIM.main("ladder tiers=Starter")
 		T.check(okBare == false and type(bare) == "table" and bare.fights == 0, "ladder optin: `ladder` without out=DIR (and without cost) refuses and fights nothing", fmt("ok %s fights %s", tostring(okBare), type(bare) == "table" and tostring(bare.fights) or "?"))
+		-- (fix round 1) ... and from the command line that refusal is an ERROR (a non-zero exit): hc_run.py must never stamp
+		-- a ladder run that fought nothing "exit=0 status=ok". SIM.cli is what the file's last statement runs
+		if T.check(type(SIM.cli) == "function", "ladder optin: the sim has its command-line entry SIM.cli (what the file runs when it is not loaded as a library)") then
+			local okNoOut, errNoOut = pcall(SIM.cli, "ladder tiers=Starter")
+			T.check(okNoOut == false and tostring(errNoOut):find("refused", 1, true) ~= nil, "ladder optin: from the command line `ladder` without out=DIR ends in an error (a non-zero exit), never exit 0", fmt("ok %s: %s", tostring(okNoOut), tostring(errNoOut)))
+			local okTier, errTier = pcall(SIM.cli, "ladder out=mem tiers=Nowhere")
+			local okBoss, errBoss = pcall(SIM.cli, "ladder out=mem bosses=nobody")
+			T.check(okTier == false and tostring(errTier):find("refused", 1, true) ~= nil and okBoss == false and tostring(errBoss):find("refused", 1, true) ~= nil, "ladder optin: an unknown tier or boss ends in an error too", fmt("tier %s, boss %s", tostring(okTier), tostring(okBoss)))
+			local okCost, costOk = pcall(SIM.cli, "ladder cost tiers=Starter")
+			T.check(okCost == true and costOk == true, "ladder optin: `ladder cost` (a run that did what it was asked) ends without an error", fmt("%s %s", tostring(okCost), tostring(costOk)))
+			local okReport, reportOk = pcall(SIM.cli, "only=roster")
+			T.check(okReport == true and reportOk == true, "ladder optin: the report through SIM.cli ends as SIM.main does (no error, its own verdict)", fmt("%s %s", tostring(okReport), tostring(reportOk)))
+			local src = simSource() or ""
+			local tail = src:gsub("%s+$", ""):match("([^\n]*)$") or ""
+			T.check(tail:find("return SIM.cli(", 1, true) == 1, "ladder optin: the file's last statement is `return SIM.cli(...)`", tail)
+		end
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
@@ -518,6 +562,59 @@ local function serverScenarios()
 			return 0
 		end), fs = fs7, out = "mem", fixture = "mem/fixture.lua", quiet = true })
 		T.check(type(r7) == "table" and r7.official == false and fs7.files["mem/fixture.lua"] == nil, "ladder pick: a run without every boss is a trial run (\"on every boss\" is the goal)")
+
+		-- (fix round 1) Case 7: "EVERY rung of the sweep meets the goal" may not rest on 12 seeds a cell. Eight teams win
+		-- everything, but at L10 against the Lava Golem 10 of the sweep's 12 (83%: "meets", and no proof of 70%). That rung
+		-- is run with 48 seeds before the claim is made: 45 of 48, so the claim stands and names the 48-seed counts
+		local LAVA = "lava_golem"
+		local function noTeams()
+			return {}
+		end
+		local run8, calls8 = fakeRun(function(tierId, top, players, seeds, boss)
+			if players ~= 8 then
+				return 0
+			end
+			if top == 10 and boss == LAVA then
+				return seeds >= 48 and 45 or (seeds - 2)
+			end
+			return seeds
+		end)
+		local r8 = SIM.raidLadder({ tiers = { "Starter" }, run = run8, fs = memFs(), out = "mem", fixture = "mem/fixture.lua", quiet = true, gameTeams = noTeams })
+		local p8 = type(r8) == "table" and r8.tiers.Starter.picks.A or nil
+		local ran48 = false
+		for _, c in ipairs(calls8.seen) do
+			ran48 = ran48 or (c.top == 10 and c.players == 8 and c.seeds == 48 and c.boss == LAVA)
+		end
+		local checked = type(p8) == "table" and p8.SweepChecked or nil
+		T.check(type(p8) == "table" and p8.Top == 1 and p8.SweepAllMeet == true and ran48 and type(checked) == "table" and #checked == 1 and checked[1].Top == 10 and checked[1].Seeds == 48 and checked[1].Wins[LAVA] == 45 and checked[1].Meets == true, "ladder pick: a sweep rung under a full score with the sweep's seeds (L10: 10 of 12 against the Lava Golem) is run with 48 seeds before `every rung of the sweep meets the goal` is said", type(p8) == "table" and fmt("top %s all %s ran48 %s checked %s", tostring(p8.Top), tostring(p8.SweepAllMeet), tostring(ran48), type(checked) == "table" and #checked or "?") or tostring(p8))
+		T.check(type(r8) == "table" and type(r8.table) == "string" and r8.table:find("EVERY rung of the sweep meets the goal", 1, true) ~= nil and r8.table:find("L10/9/8: st 48/48  lg 45/48", 1, true) ~= nil, "ladder pick: the table then makes the claim and names that rung's 48-seed counts (L10/9/8: lg 45/48)")
+		-- Case 8: the same rung fails with 48 seeds (30 of 48 = 62%): the claim is NOT made and the rung is named
+		local run9 = fakeRun(function(tierId, top, players, seeds, boss)
+			if players ~= 8 then
+				return 0
+			end
+			if top == 10 and boss == LAVA then
+				return seeds >= 48 and 30 or (seeds - 2)
+			end
+			return seeds
+		end)
+		local r9 = SIM.raidLadder({ tiers = { "Starter" }, run = run9, fs = memFs(), out = "mem", fixture = "mem/fixture.lua", quiet = true, gameTeams = noTeams })
+		local p9 = type(r9) == "table" and r9.tiers.Starter.picks.A or nil
+		T.check(type(p9) == "table" and p9.Top == 1 and p9.SweepAllMeet == false and type(p9.Holes) == "table" and #p9.Holes == 1 and p9.Holes[1].Top == 10 and p9.Holes[1].Seeds == 48 and p9.Holes[1].Wins[LAVA] == 30 and type(r9.table) == "string" and r9.table:find("NOT MONOTONE", 1, true) ~= nil and r9.table:find("EVERY rung of the sweep meets the goal", 1, true) == nil and r9.table:find("NO level inside the tier", 1, true) == nil, "ladder pick: a sweep rung that passes with 12 seeds (10 of 12) and fails with 48 (30 of 48) is a hole (NOT MONOTONE): no `every rung meets`, no `floor`", type(p9) == "table" and fmt("all %s holes %s", tostring(p9.SweepAllMeet), type(p9.Holes) == "table" and #p9.Holes or "?") or tostring(p9))
+
+		-- (fix round 1) `none` is "at any rung of the ladder", and it names the levels run with 48 seeds: never "no level"
+		T.check(r1.table:find("NONE at any rung of the ladder", 1, true) ~= nil and r1.table:find("NONE inside the tier", 1, true) == nil, "ladder pick: a goal no rung meets reads `NONE at any rung of the ladder`, not `NONE inside the tier` (the levels between the rungs were not fought)")
+		T.check(type(sB) == "table" and type(sB.Confirmed) == "table" and joined(sB.Confirmed) == "19" and r1.table:find("levels run with 48 seeds in three: L19 (1 of the tier's 19 levels)", 1, true) ~= nil, "ladder pick: `none` names the levels that were run with 48 seeds in the goal's group size (Starter goal B: L19, 1 of the tier's 19 levels)", type(sB) == "table" and joined(sB.Confirmed or {}) or "?")
+		T.check(type(p6) == "table" and type(p6.Confirmed) == "table" and #p6.Confirmed == 19 and r6b.table:find("levels run with 48 seeds in three: every level of the tier (19)", 1, true) ~= nil, "ladder pick: where every level was run with 48 seeds the table says so (19 of 19)")
+		if fx then
+			local cb = fx.Tiers.Starter.Closest and fx.Tiers.Starter.Closest.B or nil
+			T.check(type(cb) == "table" and type(cb.Confirmed) == "table" and joined(cb.Confirmed) == "19", "ladder pick: the fixture's Closest names the levels run with 48 seeds (Confirmed = { 19 })")
+			-- the fixture says how many of its cells were fought in this run and how many came from the cells log
+			T.check(type(fx.Cells) == "table" and fx.Cells.Fought == r1.cellsRun and fx.Cells.FromLog == 0 and r1.cellsRun > 0 and fixtureText:find("cells read from the log: 0", 1, true) ~= nil, "ladder pick: the fixture's header and its Cells field say how many cells were fought and how many were read from the log (a fresh run: 0)", type(fx.Cells) == "table" and fmt("fought %s from log %s", tostring(fx.Cells.Fought), tostring(fx.Cells.FromLog)) or "no Cells")
+			local rAgain = SIM.raidLadder({ run = run1, fs = fs1, out = "mem", fixture = "mem/fixture.lua", quiet = true, args = "ladder out=mem (faked fights)" })
+			local againText = fs1.files["mem/fixture.lua"] or ""
+			T.check(type(rAgain) == "table" and rAgain.cellsRun == 0 and rAgain.cellsReused == r1.cellsRun and againText:find(fmt("cells read from the log: %d", r1.cellsRun), 1, true) ~= nil and againText:find(fmt("FromLog = %d", r1.cellsRun), 1, true) ~= nil, "ladder pick: a fixture rewritten from the cells log says so (every cell read from the log, none fought)", type(rAgain) == "table" and fmt("%d run, %d reused", rAgain.cellsRun, rAgain.cellsReused) or tostring(rAgain))
+		end
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
@@ -633,6 +730,317 @@ local function serverScenarios()
 		local c = type(cost) == "table" and cost.cost or nil
 		T.check(type(c) == "table" and c.sweepFights == 7 * 4 * (24 + 24 + 12) and type(c.expectedSeconds) == "number" and c.expectedSeconds >= 0 and cost.fights == 3 and said, "ladder cells: `cost` times one fight alone, one in three and one in eight a tier and prints the run's expected length (Starter: 7 rungs x 4 bosses x 60 fights in the sweep)", type(c) == "table" and fmt("%s sweep fights, %s fights timed", tostring(c.sweepFights), tostring(cost.fights)) or tostring(cost))
 		T.check(next(fsCost.files) == nil and fsCost.appends == 0 and fsCost.writes == 0, "ladder cells: `cost` writes nothing (no cells log, no table, no fixture)")
+
+		-- (fix round 1) the cells log's key carries the boss's own numbers and BossRules. A change to a boss's HpTier /
+		-- HpFactor / attack damage or to BossRules moves no tier number, no level and no TeamPower, so before the fix a
+		-- re-run read every logged cell and rewrote the table from stale wins. Fights faked (the key is what is read);
+		-- the sim reads the same BattleCatalog table this check changes and puts back
+		local LAVA = "lava_golem"
+		local runK = fakeRun(function(tierId, top, players, seeds)
+			return players == 8 and seeds or 0
+		end)
+		local fsK = memFs()
+		local optsK = { tiers = { "Starter" }, bosses = { STORM, LAVA }, step = 8, seeds1 = 1, seeds3 = 1, seeds8 = 1, confirm = 1, run = runK, fs = fsK, out = "mem", fixture = FIXTURE, quiet = true }
+		local k1 = SIM.raidLadder(optsK)
+		local allK = type(k1) == "table" and k1.cellsRun or 0
+		local lavaK = 0
+		for line in tostring(fsK.files[CELLS] or ""):gmatch("[^\n]+") do
+			if line:sub(1, 5) == "cell " and line:find(" " .. LAVA .. " ", 1, true) then
+				lavaK = lavaK + 1
+			end
+		end
+		local k2 = SIM.raidLadder(optsK)
+		T.check(allK > 0 and lavaK > 0 and lavaK < allK and type(k2) == "table" and k2.cellsRun == 0 and k2.cellsReused == allK, "ladder cells: (control) with nothing changed the second run reads every cell from the log", fmt("%d cells, %d against the Lava Golem; second run %s run", allK, lavaK, type(k2) == "table" and tostring(k2.cellsRun) or "?"))
+		local lava = BC.Bosses[LAVA]
+		local function with(tbl, key, value, fn)
+			local keep = tbl[key]
+			tbl[key] = value
+			local ok, result = pcall(fn)
+			tbl[key] = keep
+			return ok and result or nil
+		end
+		local function again()
+			return SIM.raidLadder(optsK)
+		end
+		-- one boss's share of the tier's HP: that boss's cells are fought again, the other boss's are read
+		local k3 = with(lava.HpTier, "Starter", lava.HpTier.Starter + 0.01, again)
+		T.check(type(k3) == "table" and k3.cellsRun == lavaK and k3.cellsReused == allK - lavaK, "ladder cells: a logged cell is NOT reused after its boss's HpTier moved (the Lava Golem's cells are fought again, the Storm Titan's are read)", type(k3) == "table" and fmt("%d run, %d reused; expected %d and %d", k3.cellsRun, k3.cellsReused, lavaK, allK - lavaK) or "the run failed")
+		-- a boss attack's damage
+		local k4 = with(lava.Attacks[1], "Damage", lava.Attacks[1].Damage + 0.01, again)
+		T.check(type(k4) == "table" and k4.cellsRun == lavaK and k4.cellsReused == allK - lavaK, "ladder cells: ... nor after one of its attacks' Damage moved", type(k4) == "table" and fmt("%d run, %d reused", k4.cellsRun, k4.cellsReused) or "the run failed")
+		-- BossRules: every boss's cells
+		local k5 = with(BC.BossRules, "MinionDamage", BC.BossRules.MinionDamage + 0.01, again)
+		T.check(type(k5) == "table" and k5.cellsRun == allK and k5.cellsReused == 0, "ladder cells: after BossRules.MinionDamage moved no logged cell is reused", type(k5) == "table" and fmt("%d run, %d reused of %d", k5.cellsRun, k5.cellsReused, allK) or "the run failed")
+		local k6 = with(BC.BossRules.DamageGroup, "Min", BC.BossRules.DamageGroup.Min + 0.1, again)
+		T.check(type(k6) == "table" and k6.cellsRun == allK and k6.cellsReused == 0, "ladder cells: ... nor after BossRules.DamageGroup.Min moved", type(k6) == "table" and fmt("%d run, %d reused of %d", k6.cellsRun, k6.cellsReused, allK) or "the run failed")
+		-- the numbers put back: the first run's lines are still in the log and are read again
+		local k7 = SIM.raidLadder(optsK)
+		T.check(type(k7) == "table" and k7.cellsRun == 0 and k7.cellsReused == allK and k7.table == k1.table, "ladder cells: with the numbers put back the first run's cells are read again and give the same table", type(k7) == "table" and fmt("%d run, %d reused", k7.cellsRun, k7.cellsReused) or tostring(k7))
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- (fix round 1; the review's major) the game's own teams beside the reference species
+	S.hc_c16_ladder_gameteams = guarded("hc_c16_ladder_gameteams", function()
+		local SIM = ladderSim("ladder gameteams")
+		if not SIM then
+			return
+		end
+		local BC = loadModule("BattleCatalog")
+		if not T.check(BC ~= nil, "ladder gameteams: BattleCatalog loads") then
+			return
+		end
+		if not T.check(type(SIM.ladderGameTeams) == "function" and type(SIM.ladderNHolds) == "function", "ladder gameteams: the sim has SIM.ladderGameTeams(tier) and SIM.ladderNHolds(fixture, tier, goal)") then
+			return
+		end
+		local STORM, LAVA, FROST = "storm_titan", "lava_golem", "frost_wyrm"
+		local function sigOf(pets)
+			local parts = {}
+			for i, p in ipairs(pets) do
+				parts[i] = fmt("%s:%d:%s:%d", tostring(p.Key), p.Level, tostring(p.Tier or "Normal"), p.Evo or 0)
+			end
+			return table.concat(parts, ",")
+		end
+		local function ids(list)
+			local out = {}
+			for i, t in ipairs(list or {}) do
+				out[i] = tostring(type(t) == "table" and t.Id or t)
+			end
+			return table.concat(out, " ")
+		end
+
+		-- 1. who the game's teams are: every SIM.Stages team in the fight tier of its highest pet, then SIM.RaidBottom
+		local expect = { Starter = "S1 S2 S3 S4 S5 S6", Mid = "S7 S8 S9 Bottom", High = "S10 Bottom", Max = "Bottom" }
+		local gameBySig, stageSeen = {}, 0
+		local listOk = T.tally("ladder gameteams: every team is in the fight tier of its highest pet, its power is BattleCatalog.TeamPower")
+		for _, tierId in ipairs(BC.RaidTierOrder) do
+			local list = SIM.ladderGameTeams(tierId)
+			T.eq(ids(list), expect[tierId], "ladder gameteams: " .. tierId .. "'s teams (SIM.Stages by the tier of the highest pet, then the tier's SIM.RaidBottom team)")
+			for _, gt in ipairs(list) do
+				local okTeam = type(gt.Pets) == "table" and BC.RaidTierOfTeam(gt.Pets).Id == tierId and gt.Power == BC.TeamPower(gt.Pets) and (gt.Kind == "stage" or gt.Kind == "bottom")
+				listOk:case(okTeam, fmt("%s %s", tierId, tostring(gt.Id)))
+				gameBySig[sigOf(gt.Pets)] = { Id = gt.Id, Tier = tierId }
+				if gt.Kind == "stage" then
+					stageSeen = stageSeen + 1
+				end
+			end
+		end
+		listOk:report()
+		T.eq(stageSeen, #SIM.Stages, "ladder gameteams: every SIM.Stages team is in exactly one tier's list")
+		local s1 = SIM.ladderGameTeams("Starter")[1]
+		T.check(type(s1) == "table" and s1.Id == "S1" and s1.AlsoBottom == true, "ladder gameteams: Starter's bottom-edge team is the Day 1 team itself (S1 is marked, not listed twice)")
+		-- no game team is a rung of the ladder (the fake below tells them apart by their pets)
+		local clash = false
+		for _, tierId in ipairs(BC.RaidTierOrder) do
+			local tier = BC.RaidTierById(tierId)
+			for top = tier.Level[1], tier.Level[2] do
+				clash = clash or gameBySig[sigOf(SIM.ladderTeam(tierId, top))] ~= nil
+			end
+		end
+		T.check(not clash, "ladder gameteams: (the check's own ground) no game team is a rung of the ladder")
+
+		-- 2. the rule, fights faked. The reference species: eight teams win everything, three and one nothing (so goal A
+		-- picks every tier's bottom rung and goal B is `none`). The game's teams in eight: S3 (power 50, UNDER Starter's N)
+		-- wins half against the Frost Wyrm, S4 21 of 48 against the Frost Wyrm, S5 nothing against the Lava Golem, all the
+		-- others everything. In three: High's bottom-edge team wins everything, nobody else anything.
+		local seen = { n = 0, bySize = {}, seeds = {} }
+		local function gameRule(tierId, id, players, seeds, boss)
+			if players == 8 then
+				if id == "S3" and boss == FROST then
+					return floor(seeds / 2)
+				elseif id == "S4" and boss == FROST then
+					return floor(seeds * 21 / 48)
+				elseif id == "S5" and boss == LAVA then
+					return 0
+				end
+				return seeds
+			elseif players == 3 then
+				return (tierId == "High" and id == "Bottom") and seeds or 0
+			end
+			return 0
+		end
+		local function makeRun(rule)
+			return function(boss, tierId, players, seeds, pets)
+				local game = gameBySig[sigOf(pets)]
+				local wins
+				if game then
+					seen.n = seen.n + 1
+					seen.bySize[players] = (seen.bySize[players] or 0) + 1
+					seen.seeds[seeds] = true
+					wins = rule(tierId, game.Id, players, seeds, boss)
+				else
+					wins = players == 8 and seeds or 0
+				end
+				return { n = seeds, wins = { [1] = wins, [2] = seeds - wins }, winPct = floor(100 * wins / seeds + 0.5), avgDur = 150, avgWonDur = wins > 0 and 140 or 0, timeouts = 0 }
+			end
+		end
+		local fs = memFs()
+		local opts = { run = makeRun(gameRule), fs = fs, out = "mem", fixture = "mem/fixture.lua", quiet = true, args = "ladder out=mem (faked fights)" }
+		local r = SIM.raidLadder(opts)
+		if not T.check(type(r) == "table" and r.ok == true and r.official == true and type(r.tiers.Starter) == "table" and type(r.tiers.Starter.teams) == "table", "ladder gameteams: an official run returns each tier's game-team rows (tiers[id].teams)") then
+			return
+		end
+		-- every game team was fought with the picked rungs' seeds (48), in eight and in three, on every boss
+		local teamsAll = 6 + 4 + 2 + 1
+		T.check(seen.n == teamsAll * 4 * 2 and seen.bySize[8] == teamsAll * 4 and seen.bySize[3] == teamsAll * 4 and seen.bySize[1] == nil and seen.seeds[48] == true and next(seen.seeds, 48) == nil and next(seen.seeds) == 48, "ladder gameteams: each of the 13 game teams is fought with 48 seeds on every boss in eight and in three (104 cells), never with fewer", fmt("%d cells, in eight %s, in three %s", seen.n, tostring(seen.bySize[8]), tostring(seen.bySize[3])))
+		local sA = r.tiers.Starter.picks.A
+		local nStarter = SIM.ladderRoundUp(BC.TeamPower(SIM.ladderTeam("Starter", 1)))
+		local p3, p4, p5 = BC.TeamPower(SIM.Stages[3].Pets), BC.TeamPower(SIM.Stages[4].Pets), BC.TeamPower(SIM.Stages[5].Pets)
+		T.check(type(sA) == "table" and sA.Top == 1 and sA.N == nStarter and sA.N > p3 and sA.N <= p4 and p4 <= p5, "ladder gameteams: (ground) Starter goal A picks the tier's bottom rung; its N sits over S3's power and at or under S4's and S5's", type(sA) == "table" and fmt("N %s; S3 %d, S4 %d, S5 %d", tostring(sA.N), p3, p4, p5) or "?")
+		T.check(type(sA) == "table" and sA.GameHold == false and ids(sA.GameFail) == "S4 S5" and sA.GameAtOrAbove == 3, "ladder gameteams: Starter goal A is FLAGGED: of the three game teams at or above N, S4 and S5 fail it (S3 fails too but is under N: not a broken promise, not flagged)", type(sA) == "table" and fmt("hold %s fail [%s] at or above %s", tostring(sA.GameHold), ids(sA.GameFail), tostring(sA.GameAtOrAbove)) or "?")
+		local mA, hA, xA = r.tiers.Mid.picks.A, r.tiers.High.picks.A, r.tiers.Max.picks.A
+		T.check(type(mA) == "table" and mA.GameHold == true and #mA.GameFail == 0 and mA.GameAtOrAbove == 2 and type(hA) == "table" and hA.GameHold == true and hA.GameAtOrAbove == 1, "ladder gameteams: Mid and High goal A are not flagged (their game teams at or above N all win: 2 and 1 of them)", type(mA) == "table" and fmt("Mid hold %s at or above %s", tostring(mA.GameHold), tostring(mA.GameAtOrAbove)) or "?")
+		T.check(type(xA) == "table" and xA.GameHold == true and xA.GameAtOrAbove == 0, "ladder gameteams: Max goal A: no game team is at or above its N, and the pick says so (GameAtOrAbove = 0: not tried, not `holds`)", type(xA) == "table" and fmt("hold %s at or above %s", tostring(xA.GameHold), tostring(xA.GameAtOrAbove)) or "?")
+		local hB, sB = r.tiers.High.picks.B, r.tiers.Starter.picks.B
+		T.check(type(hB) == "table" and hB.None == true and ids(hB.GameMeet) == "Bottom" and type(sB) == "table" and sB.None == true and ids(sB.GameMeet) == "", "ladder gameteams: a `none` is flagged the other way: High's bottom-edge team MEETS goal B (three teams), no Starter game team does", type(hB) == "table" and fmt("High [%s] Starter [%s]", ids(hB.GameMeet), ids(type(sB) == "table" and sB.GameMeet or {})) or "?")
+		-- the rows: the wins as the fights gave them
+		local rowS4 = nil
+		for _, row in ipairs(r.tiers.Starter.teams) do
+			if row.Team.Id == "S4" then
+				rowS4 = row
+			end
+		end
+		T.check(type(rowS4) == "table" and rowS4.Team.Power == BC.TeamPower(SIM.Stages[4].Pets) and rowS4.Goals.A.Seeds == 48 and rowS4.Goals.A.Players == 8 and rowS4.Goals.A.Wins[FROST] == 21 and rowS4.Goals.A.Wins[STORM] == 48 and rowS4.Goals.A.Meets == false and rowS4.Goals.A.WorstPct == 43 and rowS4.Goals.A.WorstBoss == FROST and rowS4.Goals.B.Players == 3 and rowS4.Goals.B.Wins[STORM] == 0, "ladder gameteams: a row holds the team's power and, per goal, the wins per boss, the seeds and the worst boss (S4 in eight: 21 of 48 against the Frost Wyrm = 43%)")
+		-- the table says it, where a reader of N looks
+		local tbl = r.table or ""
+		T.check(tbl:find("N DOES NOT HOLD for the game's own teams", 1, true) ~= nil and tbl:find(fmt("S4 Early+ (power %d) worst 43%% (frost_wyrm)", p4), 1, true) ~= nil and tbl:find(fmt("S5 Mid (power %d) worst 0%% (lava_golem)", p5), 1, true) ~= nil, "ladder gameteams: the table says under Starter's goal A that N DOES NOT HOLD for the game's own teams and names S4 and S5 with their worst boss")
+		T.check(tbl:find("The game's own teams in this tier", 1, true) ~= nil and tbl:find("S6 Mid+", 1, true) ~= nil and tbl:find("S10 Maxed", 1, true) ~= nil, "ladder gameteams: the table has the game-team rows of every tier (S6 Mid+, S10 Maxed)")
+		T.check(tbl:find("the game's bottom-edge team (power " .. tostring(BC.TeamPower(SIM.RaidBottom.High)) .. ") MEETS goal B", 1, true) ~= nil, "ladder gameteams: the table says under High's goal B that a game team meets it (`none` is true of the reference species only)")
+		local candS = tbl:match("\n  Starter [^\n]*")
+		T.check(type(candS) == "string" and candS:find("reference species only: S4, S5 at or above N fail", 1, true) ~= nil, "ladder gameteams: the Candidates line carries the flag beside Starter's N", tostring(candS))
+		T.check(tbl:find("of the reference species fail", 1, true) ~= nil and tbl:find("N is the tier's floor, not a threshold.", 1, true) == nil, "ladder gameteams: the `floor` sentence is about the reference species (no bare `N is the tier's floor, not a threshold.`)")
+
+		-- the fixture carries the block and the flags, and SIM.ladderNHolds reads them
+		local fx = nil
+		local chunk = (loadstring or load)(fs.files["mem/fixture.lua"] or "return nil", "=fixture")
+		if chunk then
+			local okFx, value = pcall(chunk)
+			fx = (okFx and type(value) == "table") and value or nil
+		end
+		if T.check(fx ~= nil and type(fx.Tiers) == "table" and type(fx.Tiers.Starter.GameTeams) == "table", "ladder gameteams: the fixture has a GameTeams block a tier") then
+			local st = fx.Tiers.Starter
+			local row4 = st.GameTeams[4]
+			T.check(#st.GameTeams == 6 and #fx.Tiers.Mid.GameTeams == 4 and #fx.Tiers.High.GameTeams == 2 and #fx.Tiers.Max.GameTeams == 1, "ladder gameteams: fixture: 6 / 4 / 2 / 1 game teams a tier")
+			T.check(type(row4) == "table" and row4.Id == "S4" and row4.Kind == "stage" and row4.Power == p4 and type(row4.Pets) == "string" and row4.Pets:find("storm_tabby L8", 1, true) ~= nil and type(row4.A) == "table" and row4.A.Players == 8 and row4.A.Seeds == 48 and row4.A.Meets == false and row4.A.WorstPct == 43 and row4.A.Wins[FROST] == 21 and type(row4.B) == "table" and row4.B.Players == 3 and row4.B.Seeds == 48 and row4.B.Meets == false, "ladder gameteams: fixture: a row names the team, its pets and power and, per goal, the party size, seeds, wins and whether it meets the goal")
+			T.check(st.A.GameTeamsHold == false and ids(st.A.GameTeamsFail) == "S4 S5" and st.A.GameTeamsAtOrAbove == 3 and fx.Tiers.Mid.A.GameTeamsHold == true and #fx.Tiers.Mid.A.GameTeamsFail == 0 and fx.Tiers.Max.A.GameTeamsAtOrAbove == 0, "ladder gameteams: fixture: Starter.A.GameTeamsHold = false with GameTeamsFail = { S4, S5 }; Mid's holds; Max's says no game team was at or above N")
+			T.check(fx.Tiers.High.B == false and type(fx.Tiers.High.Closest.B) == "table" and ids(fx.Tiers.High.Closest.B.GameTeamsMeet) == "Bottom" and ids(st.Closest.B.GameTeamsMeet) == "", "ladder gameteams: fixture: High's `B = false` carries GameTeamsMeet = { Bottom }")
+			local okS, whyS = SIM.ladderNHolds(fx, "Starter", "A")
+			local okM = SIM.ladderNHolds(fx, "Mid", "A")
+			local okB, whyB = SIM.ladderNHolds(fx, "High", "B")
+			T.check(okS == false and tostring(whyS):find("S4", 1, true) ~= nil and tostring(whyS):find("S5", 1, true) ~= nil and okM == true and okB == false and type(whyB) == "string", "ladder gameteams: SIM.ladderNHolds: Starter A does not hold (it names S4 and S5), Mid A holds, a `none` never holds", fmt("Starter %s (%s); Mid %s; High B %s (%s)", tostring(okS), tostring(whyS), tostring(okM), tostring(okB), tostring(whyB)))
+			-- it reads the rows, not only the flag: a fixture whose flag was set by hand still fails
+			st.A.GameTeamsHold = true
+			st.A.GameTeamsFail = {}
+			local okHand = SIM.ladderNHolds(fx, "Starter", "A")
+			st.GameTeams = nil
+			local okOld, whyOld = SIM.ladderNHolds(fx, "Starter", "A")
+			T.check(okHand == false and okOld == false and tostring(whyOld):find("GameTeams", 1, true) ~= nil, "ladder gameteams: SIM.ladderNHolds reads the rows (a flag turned by hand does not pass) and refuses a fixture without the block (made before this rule)", fmt("hand %s old %s (%s)", tostring(okHand), tostring(okOld), tostring(whyOld)))
+		end
+
+		-- 3. the cells of the block are logged like any other: the same run again fights nothing
+		local before = seen.n
+		local again = SIM.raidLadder(opts)
+		T.check(type(again) == "table" and again.cellsRun == 0 and seen.n == before and again.table == r.table, "ladder gameteams: a second run reads the game teams' cells from the cells log too (nothing fought, the same table)", type(again) == "table" and fmt("%d run, %d more game cells", again.cellsRun, seen.n - before) or tostring(again))
+		-- (positive control) with every game team winning in eight nothing is flagged: the flag is the fights' doing
+		local rOk = SIM.raidLadder({ run = makeRun(function(tierId, id, players, seeds)
+			return players == 8 and seeds or 0
+		end), fs = memFs(), out = "mem", fixture = "mem/fixture.lua", quiet = true })
+		local okA = type(rOk) == "table" and rOk.tiers.Starter.picks.A or nil
+		T.check(type(okA) == "table" and okA.GameHold == true and #okA.GameFail == 0 and okA.GameAtOrAbove == 3 and rOk.table:find("DOES NOT HOLD", 1, true) == nil and rOk.table:find("all meet goal A", 1, true) ~= nil and ids(rOk.tiers.High.picks.B.GameMeet) == "", "ladder gameteams: (control) when every game team wins in eight no pick is flagged and the table says the teams at or above N all meet goal A")
+		-- a run with the game teams replaced (the checks' own option) is never an official one
+		local fsT = memFs()
+		local rT = SIM.raidLadder({ run = makeRun(gameRule), fs = fsT, out = "mem", fixture = "mem/fixture.lua", quiet = true, gameTeams = function()
+			return {}
+		end })
+		T.check(type(rT) == "table" and rT.official == false and fsT.files["mem/fixture.lua"] == nil and rT.table:find("TRIAL", 1, true) ~= nil, "ladder gameteams: a run without the game's own teams is a trial run (no fixture)")
+
+		-- 4. a game-team cell IS SIM.raidCell's own result for that team in its tier (real fights, a few: High, one boss,
+		-- one seed; the ladder's own rungs faked)
+		local realCalls = 0
+		local function realForGame(boss, tierId, players, seeds, pets)
+			if gameBySig[sigOf(pets)] then
+				realCalls = realCalls + 1
+				return SIM.raidCell(boss, tierId, players, seeds, pets)
+			end
+			local wins = players == 8 and seeds or 0
+			return { n = seeds, wins = { [1] = wins, [2] = seeds - wins }, winPct = 0, avgDur = 150, avgWonDur = 140, timeouts = 0 }
+		end
+		local rReal = SIM.raidLadder({ tiers = { "High" }, bosses = { STORM }, confirm = 1, run = realForGame, fs = memFs(), out = "mem", fixture = "mem/fixture.lua", quiet = true })
+		local ref8 = SIM.raidCell(STORM, "High", 8, 1, SIM.Stages[10].Pets)
+		local ref3 = SIM.raidCell(STORM, "High", 3, 1, SIM.RaidBottom.High)
+		local same = type(rReal) == "table" and type(rReal.tiers.High) == "table" and type(rReal.tiers.High.teams) == "table" and #rReal.tiers.High.teams == 2
+		if same then
+			local s10, bottom = rReal.tiers.High.teams[1], rReal.tiers.High.teams[2]
+			same = s10.Team.Id == "S10" and bottom.Team.Id == "Bottom" and s10.Goals.A.Wins[STORM] == ref8.wins[1] and s10.Goals.A.Seeds == 1 and bottom.Goals.B.Wins[STORM] == ref3.wins[1]
+		end
+		T.check(same and realCalls == 4, "ladder gameteams: a game-team cell is SIM.raidCell(boss, the team's tier, party, seeds, the team's pets) itself (S10 in eight, High's bottom-edge team in three; real fights)", fmt("%d real cells", realCalls))
+
+		-- 5. the COMMITTED fixture: the block is there for every tier, 48 seeds a cell, and its flags agree with its rows.
+		-- Red until the official ladder run of this fix round is committed. It pins no balance result: after a balance
+		-- change the ladder is run again and whatever the fights give is what must agree
+		local text = readTool("fixtures/c16_recommended.lua")
+		local committed = nil
+		if text then
+			local cchunk = (loadstring or load)(text, "=tools/fixtures/c16_recommended.lua")
+			if cchunk then
+				local okC, value = pcall(cchunk)
+				committed = (okC and type(value) == "table") and value or nil
+			end
+		end
+		if T.check(committed ~= nil and type(committed.Tiers) == "table", "ladder gameteams: tools/fixtures/c16_recommended.lua loads") then
+			local blockOk = T.tally("ladder gameteams: the committed fixture has every tier's game teams, 48 seeds a boss in eight and in three")
+			local flagOk = T.tally("ladder gameteams: the committed fixture's flags agree with its rows (GameTeamsHold / GameTeamsFail / GameTeamsMeet), and SIM.ladderNHolds with them")
+			for _, tierId in ipairs(BC.RaidTierOrder) do
+				local t = committed.Tiers[tierId] or {}
+				local rows = type(t.GameTeams) == "table" and t.GameTeams or nil
+				local want = SIM.ladderGameTeams(tierId)
+				local okRows = rows ~= nil and #rows == #want
+				if okRows then
+					for i, row in ipairs(rows) do
+						okRows = okRows and row.Id == want[i].Id and row.Power == want[i].Power
+						for _, goal in ipairs(SIM.Ladder.Goals) do
+							local g = row[goal.Id]
+							okRows = okRows and type(g) == "table" and g.Players == goal.Players and g.Seeds == 48 and type(g.Wins) == "table"
+							if okRows then
+								local meets = true
+								for _, boss in ipairs(BC.BossOrder) do
+									okRows = okRows and type(g.Wins[boss]) == "number"
+									meets = meets and (g.Wins[boss] or 0) * 100 >= goal.Pct * g.Seeds
+								end
+								okRows = okRows and g.Meets == meets
+							end
+						end
+					end
+				end
+				blockOk:case(okRows, tierId)
+				if okRows then
+					for _, goal in ipairs(SIM.Ladder.Goals) do
+						local entry = t[goal.Id]
+						if type(entry) == "table" then
+							local fail = {}
+							for _, row in ipairs(rows) do
+								if row.Power >= entry.N and not row[goal.Id].Meets then
+									fail[#fail + 1] = row.Id
+								end
+							end
+							local holds = SIM.ladderNHolds(committed, tierId, goal.Id)
+							flagOk:case(entry.GameTeamsHold == (#fail == 0) and ids(entry.GameTeamsFail) == table.concat(fail, " ") and holds == (#fail == 0), fmt("%s %s: rows say [%s], the fixture says hold = %s [%s]", tierId, goal.Id, table.concat(fail, " "), tostring(entry.GameTeamsHold), ids(entry.GameTeamsFail)))
+						else
+							local meet = {}
+							for _, row in ipairs(rows) do
+								if row[goal.Id].Meets then
+									meet[#meet + 1] = row.Id
+								end
+							end
+							local closest = type(t.Closest) == "table" and t.Closest[goal.Id] or nil
+							flagOk:case(entry == false and type(closest) == "table" and ids(closest.GameTeamsMeet) == table.concat(meet, " ") and SIM.ladderNHolds(committed, tierId, goal.Id) == false, fmt("%s %s: rows say [%s] meet", tierId, goal.Id, table.concat(meet, " ")))
+						end
+					end
+				end
+			end
+			blockOk:report()
+			flagOk:report()
+			T.check(type(committed.Cells) == "table" and type(committed.Cells.Fought) == "number" and type(committed.Cells.FromLog) == "number", "ladder gameteams: the committed fixture says how many of its cells were fought and how many were read from the cells log")
+		end
 	end)
 
 	return S
