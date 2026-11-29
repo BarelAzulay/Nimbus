@@ -11,7 +11,8 @@
 --       ResultKey, ResultName, Rarity, Tier, Elements, Cost = { Currency, Amount }, Notes; Mix: Moves, SpecialFrom,
 --       SameElement, MovesText }),
 --   FusionController.Select(keyA, keyB) picks pets like the sheet does (Upgrade: keyA; Mix: Body, Style; nil empties),
---   FusionController.Fuse() (the FUSE! button), FusionController.Layout() -> "PC" | "Phone" | "Portrait",
+--   FusionController.Fuse() (the FUSE! button: an Upgrade is sent at once, a Mix opens the confirm first, held-calls C14),
+--   FusionController.Layout() -> "PC" | "Phone" | "Portrait",
 --   FusionController.SetMoves(attackKey, specialKey)   (Task 12) the Mix move choice: each argument must be the Body's or the
 --                                       Style's key (anything else is ignored); attackKey picks the parent of the normal
 --                                       attack (ignored when both parents share an element), specialKey the parent of the
@@ -68,7 +69,8 @@
 -- Tab_Upgrade, Tab_Mix, TokenChip, GemChip, CloseButton), Body (TipLine, Stack > Copy1..3, CopiesText, Slot_Body, Plus,
 -- SwapButton, Slot_Style, Chips_Body / Chips_Style > Attack / Special (> Check), Arrow, Result (> ... OutcomeAttack,
 -- OutcomeSpecial), Pills > Pill_*, Note, Info, Outcome, CostBar > CostLabel / CostIcon / Cost / Have, FuseButton, HintLine,
--- Locked, Flash, New). On a phone or a touch-only device the window hides Roblox's stick and jump
+-- Locked, Flash, New), FuseConfirm (held-calls C14: Box > Title, Lines > Line_Used / Line_Get / Line_Start > Label / Text,
+-- Buttons > ConfirmFuse / CancelFuse). On a phone or a touch-only device the window hides Roblox's stick and jump
 -- (MenuController.SetTouchHidden("Fusion")) and steps the menu column aside (SetColumnCovered); the cursor is free while it
 -- is shown (client/MouseLock). Pet looks are CloudUI.PetViewport (cached by what they show). Every number comes from the
 -- catalogs and the synced profile; the server decides. Plain Lua 5.1-compatible syntax only. All text goes through Theme roles.
