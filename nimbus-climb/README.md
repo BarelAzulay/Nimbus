@@ -1603,7 +1603,9 @@ never drops below 14 px on a phone.
 - **Bottom-centre:** the **health and stamina card**: a heart badge with
   a thick health bar (it flashes and shakes when you are hit and pulses when you are low), a lightning badge with
   the stamina bar (thin marks show how many dashes you have left), and the dash ring that sweeps while dash
-  recharges. NPC dialogs open at the bottom-left.
+  recharges. NPC dialogs open at the bottom-left; on a phone held sideways every NPC talks from the same wide box at
+  the left edge (the menu tiles step aside while it is open), and a long name shows short on its plank ("Prof.
+  Axolotl").
 - **Right: toasts** stack at the top-right under the currency strips (purchases, level-ups, "Welcome back! Your
   pets made ..." and the rest), and the compact result card shows up at the right edge after a climb. A toast shows
   its whole text (a long one takes as many lines as it needs; on a short phone where the corner cannot hold it, the

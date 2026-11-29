@@ -437,8 +437,8 @@ end
 ----------------------------------------------------------------------
 -- Rich text: numbers and key phrases of a line are highlighted
 ----------------------------------------------------------------------
--- (playtest 2026-11-28 C4) a line or key phrase in this device's words (CloudUI.DeviceText: "press E" -> "tap the button"
--- on a phone, Sparky Fox's keys in touch words)
+-- (playtest 2026-11-28 C4) a line or key phrase in this device's words (CloudUI.DeviceText: "press E" -> "tap" on a phone
+-- since held-calls TOUCHWORDS, Sparky Fox's keys in touch words)
 local function deviceText(s)
 	if CloudUI and type(CloudUI.DeviceText) == "function" and type(s) == "string" then
 		local ok, out = pcall(CloudUI.DeviceText, s)
@@ -1356,6 +1356,29 @@ local function setColumnCover(left)
 	end
 end
 
+-- (held-calls C50) true on a short landscape screen: NeonKit.ShortLandscape on the camera's viewport (section 0's one
+-- rule, never a second copy of it), NeonKit loaded on first use
+function NpcController.ShortLandscape()
+	if NpcController._NeonKit == nil then
+		NpcController._NeonKit = false
+		local ui = Client:FindFirstChild("UI")
+		local module = ui and ui:FindFirstChild("NeonKit")
+		if module then
+			local ok, mod = pcall(require, module)
+			if ok and type(mod) == "table" then
+				NpcController._NeonKit = mod
+			end
+		end
+	end
+	local NK = NpcController._NeonKit
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize
+	if not (NK and vp and type(NK.ShortLandscape) == "function") then
+		return false
+	end
+	return NK.ShortLandscape(vp.X, vp.Y) == true
+end
+
 -- (kit-b backlog 21 / 31) what a phone draws at the screen's foot, in our gui px: the touch RUN / DASH keys
 -- (MovementController's MobileControls, their wood edge counted, as HudController measures them) and Roblox's thumb
 -- stick's zone and jump button (where HudController's robloxTouchRects puts them)
@@ -1412,20 +1435,37 @@ end
 -- screen (`tall`) the compact card is K.PORTRAIT_EXTRA taller: its speech kept clear of the page dots.
 -- (U9-9 look 2) the name plank on a card of design width w: on the compact card it spans the well (flush with its right
 -- edge), on the full card it is at most 250 wide; its name gets one row, or a second NAME_ROW when the name at the 20 px floor is wider than its room (TAB_INSET in from
--- each end): the plank grows up by that row instead of TextScaled wrapping two rows inside a one-row plank. -> width, extra
+-- each end): the plank grows up by that row instead of TextScaled wrapping two rows inside a one-row plank.
+-- (held-calls C50) where the full name needs that second row and the NPC has a PlankName (NpcDialog: "Prof. Axolotl")
+-- that fits one, the plank shows the short name in one row instead, on any screen. -> width, extra, the plank's name
 local function tabFor(w)
 	local tabW = w - K.WELL_X - K.PAD
 	if w >= K.W - 60 then
 		tabW = math.min(250, tabW) -- (the full card's plank: the compact card's spans its whole well)
 	end
-	local text = UI.Name and UI.Name.Text or ""
-	if text ~= "" then
-		local ok, size = pcall(Theme.Measure, text, "Title", 20)
-		if ok and typeof(size) == "Vector2" and size.X > tabW - 2 * K.TAB_INSET then
-			return tabW, K.NAME_ROW
+	local text = dialog.PlankFull or (UI.Name and UI.Name.Text) or ""
+	local function oneRow(name)
+		local ok, size = pcall(Theme.Measure, name, "Title", 20)
+		local wide = (ok and typeof(size) == "Vector2") and size.X or 0
+		-- the offline renderer's font metrics too where the tools set them (NpcController.Metrics.MEASURE; the mock's own
+		-- GetTextSize is a flat 0.5 em), so a render shows the plank Roblox draws: the wider measure decides
+		local hook = NpcController.Metrics and NpcController.Metrics.MEASURE
+		if hook and UI.Name then
+			local okH, v = pcall(hook, { FontFace = UI.Name.FontFace, TextSize = 20, LineHeight = 1 }, Theme.Caps and Theme.Caps(name) or name, 100000)
+			if okH and typeof(v) == "Vector2" then
+				wide = math.max(wide, v.X)
+			end
 		end
+		return wide <= tabW - 2 * K.TAB_INSET
 	end
-	return tabW, 0
+	if text ~= "" and not oneRow(text) then
+		local short = dialog.PlankShort
+		if type(short) == "string" and short ~= "" and oneRow(short) then
+			return tabW, 0, short
+		end
+		return tabW, K.NAME_ROW, text
+	end
+	return tabW, 0, text
 end
 
 local function fitCard(left, bottom, topLimit, rightLimit, f, tall)
@@ -1649,7 +1689,11 @@ local function layoutDialog()
 		local cardTop = y - (h + rows.TabAbove + extraTab) * K.MIN_SCALE
 		return x + w * K.MIN_SCALE > area.X - edge + 0.5 or cardTop < 0
 	end
-	if scale < K.MIN_SCALE and touch and leavesScreen() then
+	-- (held-calls C50, the owner's pick A) a short landscape phone (touch and NeonKit.ShortLandscape: section 0's one rule)
+	-- takes the wide box from the left edge first, whatever the scale steps 1 and 2 found: every NPC talks from the same
+	-- box there, the menu tiles stepped aside under it, whatever its speech's length
+	local wideFirst = touch and NpcController.ShortLandscape()
+	if wideFirst or (scale < K.MIN_SCALE and touch and leavesScreen()) then
 		-- 3) (kit-b backlog 21 / 31: forced to MIN_SCALE in a box too small for it, the card ran 77 px past the right edge at
 		-- 360 x 640, from right of the tile column, and into Roblox's top band at 640 x 360 / 667 x 375, above the lobby's
 		-- vitals card) a phone gives it the rows down to its touch keys, Roblox's stick and jump button (the vitals card
@@ -1661,9 +1705,16 @@ local function layoutDialog()
 		local foot = touchRects(area)
 		local found = false
 		-- (kitb-matchhud look0 N3) first a box whose card shows every page of the speech whole (at 640 x 360 the full card
-		-- from the left edge, the tiles aside under it: as wide as the speech's rows need), then any box as before
-		for _, whole in ipairs({ true, false }) do
-			for _, box in ipairs({ { left, rightLimit, false }, { edge, area.X - edge, true } }) do
+		-- from the left edge, the tiles aside under it: as wide as the speech's rows need), then any box as before.
+		-- (held-calls C50) wideFirst: the wide box alone, whole then not, before the box right of the tile column
+		local boxes = { { left, rightLimit, false }, { edge, area.X - edge, true } }
+		local passes = { { true, boxes }, { false, boxes } }
+		if wideFirst then
+			passes = { { true, { boxes[2] } }, { false, { boxes[2] } }, { true, { boxes[1] } }, { false, { boxes[1] } } }
+		end
+		for _, pass in ipairs(passes) do
+			local whole = pass[1]
+			for _, box in ipairs(pass[2]) do
 				local l = box[1]
 				local rights = { box[2] }
 				for _, t in ipairs(foot) do
@@ -1707,7 +1758,10 @@ local function layoutDialog()
 	-- hid the plank's words): the card steps down until the plank's gold edge is K.PILL_GAP under the pill, and the
 	-- HUD's vitals card steps aside if the card then lies over it (syncVitals below)
 	-- (U9-9 look 2) the plank spans the well (it was 104 px short of it: "CAPTAIN PENGUIN" wrapped to two rows on its lip)
-	local tabW, extra = tabFor(w)
+	local tabW, extra, plank = tabFor(w)
+	if UI.Name and plank and plank ~= "" and UI.Name.Text ~= plank then
+		UI.Name.Text = plank -- (held-calls C50) the full name or, where it needs two rows, the plank name
+	end
 	local tabH = rows.Tab + extra
 	local pill = topBarPillRect()
 	if pill then
@@ -1986,7 +2040,10 @@ local function openRec(rec)
 
 	local def = rec.Def or {}
 	local accent = rec.Accent or C.Gold
-	UI.Name.Text = def.Name or rec.Model:GetAttribute("NpcName") or rec.Id
+	-- (held-calls C50) the plank's names: layoutDialog shows PlankShort where PlankFull needs two rows (tabFor)
+	dialog.PlankFull = def.Name or rec.Model:GetAttribute("NpcName") or rec.Id
+	dialog.PlankShort = def.PlankName
+	UI.Name.Text = dialog.PlankFull
 	UI.Title.Text = def.Title or rec.Model:GetAttribute("Title") or ""
 	-- (kit B U9-9) the NPC's colour by role: on the portrait's lip (the ground it stands on), nothing glossy
 	if UI.PortraitLip then

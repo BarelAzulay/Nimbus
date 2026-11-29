@@ -2,7 +2,9 @@
 -- Instances, so the server (NpcService builds the NPCs) and the client (NpcController shows the dialog) share it.
 --
 --   NpcDialog.Npcs            array in lobby-spot order: { Id, Name, Title, PetId, Species, Scale, Accent, Keywords,
---                             ColorWords (optional: word -> Color3), Lines = { "...", ... } }   (3-5 short lines each)
+--                             ColorWords (optional: word -> Color3), Lines = { "...", ... } }   (3-5 short lines each);
+--                             PlankName (optional, held-calls C50): the dialog plank's short name, used where Name would
+--                             need a second row at the plank's 20 px floor (the world tag and the role line keep Name)
 --   NpcDialog.ById[id]        the same entries by id
 --   NpcDialog.Get(id) -> entry | nil
 --   NpcDialog.GetLines(id) -> { line, ... }   (empty table for an unknown id)
@@ -450,6 +452,7 @@ NpcDialog.Npcs = {
 	{
 		Id = "professor_axolotl",
 		Name = "Professor Axolotl",
+		PlankName = "Prof. Axolotl", -- (held-calls C50) the dialog plank in one row
 		Title = "Element Scholar",
 		PetId = "nebula_axolotl",
 		Species = "Axolotl",
