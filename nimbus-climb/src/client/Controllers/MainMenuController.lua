@@ -1686,14 +1686,17 @@ end
 -- landscape screen the window rule docks a window right at 44% of the width, and the board reaches 55% of an 844 px
 -- screen: a window that would meet the board's edge (its stroke, shadow and a 4 px gap, and the window's 5 px bevel)
 -- gives up those few design px of width. Where it would lose more than a tenth (a 667 px phone) it keeps its size and
--- covers the board as before. Returns the design width to dock
-function Win.clearOfBoard(prefW, prefH)
+-- covers the board as before (Win.cover hides the board meanwhile). (held-calls C11, hc-hud fix round) a short landscape
+-- screen may dock it at 66%; the tenth is still weighed against the 44% width, so at 844 x 390 the window narrows clear
+-- of the board as before (the board stays) and only where it covered the board anyway (640 / 667) is it the wider one.
+-- `dock` (optional): the window's NeonKit.Dock opts (Win.SHEET, Win.CREDITS). Returns the design width to dock
+function Win.clearOfBoard(prefW, prefH, dock)
 	local vp = H.viewport()
 	local board = M.Ui and M.Ui.Board
 	if vp.Y > vp.X or not (board and board.Parent and board.Visible and M.Ui.Swing and M.Ui.Swing.Visible ~= false) then
 		return prefW
 	end
-	local ok, r = pcall(NeonKit.SideRect, prefW, prefH)
+	local ok, r = pcall(NeonKit.SideRect, prefW, prefH, nil, nil, dock)
 	if not (ok and type(r) == "table" and r.scale and r.scale > 0) then
 		return prefW
 	end
@@ -1702,7 +1705,8 @@ function Win.clearOfBoard(prefW, prefH)
 	if over <= 0 then
 		return prefW
 	end
-	local width = r.w / r.scale
+	-- (the 44% window's width at this scale: the wider short-screen dock must not turn a narrowing it allowed into a cover)
+	local width = math.min(r.w, vp.X * NeonKit.Metrics.SideMaxW) / r.scale
 	local narrower = math.floor((r.w - over) / r.scale)
 	if narrower < width * 0.9 then
 		return prefW
@@ -1716,9 +1720,21 @@ end
 -- that content width, its row count and pitch, and the gap between rows). The window is as tall as its list; where the
 -- screen caps it, it ends on a whole row (never a heading without its strip) and the rest scrolls. Returns the design
 -- height to dock, nil when it cannot tell
-function Win.fitHeight(prefW, fit)
+-- (held-calls C26, the owner's pick B "Settings alone takes the height") the main menu's list windows - Settings and its
+-- sister What's New (Win.open) - may be as tall as a portrait screen under Roblox's top bar (NeonKit.SideRect's
+-- SheetFull; every other sheet keeps the 56% rule). Settings is as tall as its list (its fit); What's New has no fit and
+-- keeps its preferred K.WIN_H (640 design px, 512 screen px: the 56% cap no longer cuts it to 349 at 360 x 640), its
+-- long list scrolling as before. `sheet`: Win.SHEET or nil. Credits keeps its sheet: nothing of it was cut, and taller
+-- it hid the title board but for its ropes and roof tip
+Win.SHEET = { SheetFull = true }
+-- (held-calls C11, hc-hud fix round 2) Credits keeps the 44% dock on a short landscape screen too: it is not one of C11's
+-- nine windows, nothing of it was cut at 44%, and its tree is the owner's approved fixture (credits_unchanged_on_signkit,
+-- tools/fixtures/credits_tree_u1.txt: at 844 x 390 with no title board the 66% dock made it 556.8 px wide, not 371.2)
+Win.CREDITS = { SideMaxW = NeonKit.Metrics.SideMaxW }
+
+function Win.fitHeight(prefW, fit, sheet)
 	local D, Z = K.WIN, SignKit.Sizes
-	local ok, r0 = pcall(NeonKit.SideRect, prefW, K.WIN_H)
+	local ok, r0 = pcall(NeonKit.SideRect, prefW, K.WIN_H, nil, nil, sheet)
 	if not (ok and type(r0) == "table" and r0.designW) then
 		return nil
 	end
@@ -1730,7 +1746,7 @@ function Win.fitHeight(prefW, fit)
 	-- lip drawn on whole screen px (SignKit.Px) under a phone's scale
 	local chrome = D.HEAD_Y + D.HEAD_H + 2 * Z.Frame + 2 * D.PAD + Z.Lip + D.SLACK
 	local want = math.ceil(chrome + spec.Content)
-	local okR, r = pcall(NeonKit.SideRect, prefW, want)
+	local okR, r = pcall(NeonKit.SideRect, prefW, want, nil, nil, sheet)
 	if not (okR and type(r) == "table" and r.designH) or r.designH >= want - 0.5 then
 		return want
 	end
@@ -1743,16 +1759,17 @@ function Win.fitHeight(prefW, fit)
 end
 
 -- a window's root, docked by the window rule (prefW x prefH design px); nil without a gui. `fit` (optional, see
--- Win.fitHeight) sizes its height to its list instead of prefH
-function Win.holder(name, prefW, prefH, fit)
+-- Win.fitHeight) sizes its height to its list instead of prefH; `sheet` (optional) the NeonKit.Dock opts: Win.SHEET
+-- (held-calls C26) or Win.CREDITS (C11 fix round 2)
+function Win.holder(name, prefW, prefH, fit, sheet)
 	Win.close()
 	local gui = Menu.gui()
 	if not gui then
 		return nil
 	end
-	prefW = Win.clearOfBoard(prefW, prefH)
+	prefW = Win.clearOfBoard(prefW, prefH, sheet)
 	if type(fit) == "function" then
-		prefH = Win.fitHeight(prefW, fit) or prefH
+		prefH = Win.fitHeight(prefW, fit, sheet) or prefH
 	end
 	-- (fix round B) on a landscape touch screen the CREDITS tag hangs at the top right, in the docked window's column: a
 	-- window cut to its whole rows no longer reaches over it, so the tag waits hidden (half a tag behind the awning) and
@@ -1763,7 +1780,7 @@ function Win.holder(name, prefW, prefH, fit)
 	local W = M.Win
 	local holder = H.frame("Window_" .. name, { Size = UDim2.fromOffset(prefW, prefH), ZIndex = 10 }, gui)
 	local fit = Util.Create("UIScale", { Name = "Fit", Scale = 1, Parent = holder })
-	W.Dock = NeonKit.Dock(holder, fit, prefW, prefH)
+	W.Dock = NeonKit.Dock(holder, fit, prefW, prefH, nil, nil, sheet)
 	W.Name, W.Holder = name, holder
 	Win.cover(holder)
 	Win.clearBehind(name)
@@ -1780,15 +1797,18 @@ end
 -- (C27 round 2: on the touch tablets, 1024 x 768 .. 1366 x 1024, the window starts 100+ px under the strips, yet a test of
 -- x alone hid the wallet while Settings / What's New / Credits was open) the window's docked box (NeonKit.Dock's Rect, not
 -- the holder's AbsolutePosition of the frame that placed it) with its awning decides, by HudController.Overlaps, as the
--- game's windows do (MenuController's HideCurrency "Over")
+-- game's windows do (MenuController's HideCurrency "Over").
+-- (held-calls C26) a portrait sheet may now reach up under the strips (Win.SHEET): the same test steps them aside there
+-- (the board's edge test stays a landscape one)
 function Win.cover(holder)
 	local vp = H.viewport()
 	local rect = M.Win.Dock and M.Win.Dock.Rect
-	if vp.X <= vp.Y or not (holder and holder.Parent and rect) then
+	if not (holder and holder.Parent and rect) then
 		return
 	end
+	local portrait = vp.X <= vp.Y
 	local board = M.Ui and M.Ui.Board
-	if board and board.Parent and M.Ui.Swing and M.Ui.Swing.Visible ~= false then
+	if not portrait and board and board.Parent and M.Ui.Swing and M.Ui.Swing.Visible ~= false then
 		local right = board.AbsolutePosition.X + board.AbsoluteSize.X + 3 + 5 + 4 + 5 -- (Win.clearOfBoard's edge)
 		if right > rect.x then
 			M.Ui.Swing.Visible = false
@@ -1797,7 +1817,7 @@ function Win.cover(holder)
 	local uis = game:GetService("UserInputService")
 	local hud = H.mod("HudController")
 	local over = false
-	if uis.TouchEnabled and hud and type(hud.Overlaps) == "function" then
+	if (uis.TouchEnabled or portrait) and hud and type(hud.Overlaps) == "function" then
 		-- (the awning: SignKit.Roof seated at RoofSeat(HEAD_Y), over the window's top by that many design px)
 		local above = math.max(0, -SignKit.RoofSeat(K.WIN.HEAD_Y)) * (rect.scale or 1)
 		local ok, _, strips = pcall(hud.Overlaps, rect, above)
@@ -1909,7 +1929,7 @@ end
 -- docked design size and rebuilt by `reopen(true)` when the screen changes size (as Credits is). Returns the list and its
 -- content width (design px)
 function Win.open(name, title, icon, prefH, reopen, fit)
-	local holder = Win.holder(name, K.WIN_W, prefH, fit)
+	local holder = Win.holder(name, K.WIN_W, prefH, fit, Win.SHEET)
 	if not holder then
 		return nil
 	end
@@ -2852,7 +2872,7 @@ end
 function MainMenuController.OpenCredits(quiet)
 	local vp = H.viewport()
 	local stacked = vp.Y > vp.X
-	local holder = Win.holder("Credits", K.CR.W, stacked and K.CR.TALL_H or K.CR.H)
+	local holder = Win.holder("Credits", K.CR.W, stacked and K.CR.TALL_H or K.CR.H, nil, Win.CREDITS)
 	if not holder then
 		return
 	end

@@ -26,7 +26,8 @@ local COVER = {}
 -- COVER entry (every window owner): { Scene = "<name>", Open = function(size) ... end, Close = function() ... end,
 --   Window = function() return <the window's root GuiObject> end, Sizes = { {W, H}, ... } (optional; default the 4) }
 --   Open runs after the screen size is set (size = { W, H, touch }); Close must leave nothing open. Window (optional)
---   is checked against the window rule (landscape: left edge >= 0.5 W; portrait: top >= 0.44 H). MaxCover (optional,
+--   is checked against the window rule (landscape: left edge >= 0.5 W, >= 0.34 W - margin on a short landscape screen;
+--   portrait: top >= 0.44 H; SheetFull = true: Settings' full-height sheet, top >= the top bar + margin). MaxCover (optional,
 --   default 60): the % of the screen it may cover. Centered = true: the one big window (team balance, the Pets window),
 --   checked to sit in the middle of the width instead of the window rule.
 -- NK: the kit's helpers (shared by the scenarios below; other owners may call them read-only)
@@ -49,7 +50,8 @@ function NK.protoRect(W, H, touch, prefW, prefH)
 	local f = math.max(0.8, math.min(1.25, H / 1080))
 	local m = 12 * f
 	if W >= H then
-		local maxW, maxH = W * 0.44, H - 58 - 2 * m
+		-- (held-calls C11, the owner's pick A) a short landscape screen (at most 500 px tall) docks up to 66% of the width
+		local maxW, maxH = W * ((H <= 500) and 0.66 or 0.44), H - 58 - 2 * m
 		local scale = f
 		if prefW * scale > maxW then
 			scale = touch and 0.8 or math.max(0.85, maxW / prefW)
@@ -400,9 +402,11 @@ COVER[#COVER + 1] = {
 -- [owner: careui] end
 
 -- [owner: menu] begin
--- the SETTINGS window after PLAY (opened by the menu gear: MainMenuController.OpenSettings), docked by the window rule
+-- the SETTINGS window after PLAY (opened by the menu gear: MainMenuController.OpenSettings), docked by the window rule;
+-- (held-calls C26) the named exception to the 56% sheet: a portrait sheet up to the top bar (SheetFull)
 COVER[#COVER + 1] = {
 	Scene = "settings",
+	SheetFull = true,
 	Open = function()
 		local mm = NK.req("client/Controllers/MainMenuController")
 		pcall(mm.OpenSettings)
@@ -646,7 +650,9 @@ S.client_p5neon = guarded("client_p5neon", function()
 		T.check(ok and r.mode == ((W >= H) and "Side" or "Sheet"), string.format("p5neon: SideRect(820, 900) at %dx%d == the prototype (%s)", W, H, r.mode),
 			string.format("%.1f,%.1f %.1fx%.1f s%.3f vs %.1f,%.1f %.1fx%.1f s%.3f", r.x, r.y, r.w, r.h, r.scale, p.x, p.y, p.w, p.h, p.scale))
 		if W >= H then
-			T.check(r.x >= 0.56 * W - r.margin - 0.5 and r.w <= 0.44 * W + 0.5, string.format("p5neon: %dx%d: docked right, <= 44%% of the width", W, H))
+			-- (held-calls C11) 66% on a short landscape screen (at most 500 px tall)
+			local share = (H <= 500) and 0.66 or 0.44
+			T.check(r.x >= (1 - share) * W - r.margin - 0.5 and r.w <= share * W + 0.5, string.format("p5neon: %dx%d: docked right, <= %d%% of the width", W, H, share * 100 + 0.5))
 		else
 			T.check(r.y >= 0.44 * H - 0.5 and r.h <= 0.56 * H + 0.5, string.format("p5neon: %dx%d: a bottom sheet, the top 44%% clear", W, H))
 		end
@@ -843,7 +849,17 @@ S.client_p5gui_cover = guarded("client_p5gui_cover", function()
 					if scene.Centered then
 						T.check(math.abs((r.x0 + r.x1) / 2 - W / 2) <= 1, label .. ": the window sits in the middle", string.format("x %.0f..%.0f", r.x0, r.x1))
 					elseif W >= H then
-						T.check(r.x0 >= 0.5 * W - 0.5, label .. ": the window stays right of the middle (left edge >= 0.5 W)", string.format("x %.0f", r.x0))
+						-- (held-calls C11) a short landscape screen (at most 500 px tall) docks up to 66% of the width: its left edge
+						-- >= 0.34 W - margin there
+						local short = H <= 500
+						local m = 12 * math.max(0.8, math.min(1.25, H / 1080))
+						T.check(r.x0 >= (short and (0.34 * W - m) or 0.5 * W) - 0.5, label .. (short and ": the window keeps to the 66% short-screen dock (left edge >= 0.34 W - margin)"
+							or ": the window stays right of the middle (left edge >= 0.5 W)"), string.format("x %.0f", r.x0))
+					elseif scene.SheetFull then
+						-- (held-calls C26, the owner's pick B) Settings / What's New: a sheet up to the screen under Roblox's top bar,
+						-- its margin kept
+						local m = 12 * math.max(0.8, math.min(1.25, H / 1080))
+						T.check(r.y0 >= 58 + m - 0.5, label .. ": the window is a full-height bottom sheet (top >= the top bar + margin)", string.format("y %.0f", r.y0))
 					else
 						T.check(r.y0 >= 0.44 * H - 0.5, label .. ": the window is a bottom sheet (top >= 0.44 H)", string.format("y %.0f", r.y0))
 					end

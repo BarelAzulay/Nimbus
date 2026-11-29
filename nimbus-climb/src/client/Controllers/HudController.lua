@@ -300,6 +300,18 @@ function Vitals.DockRects(inset)
 	end
 	return out
 end
+
+-- (held-calls C10 / C11) the one rule for a short landscape screen (NeonKit.ShortLandscape: landscape, at most
+-- NeonKit.Metrics.ShortH = 500 px tall, the HUD's SMALL_PHONE), shared with the window rule's wider dock
+function Vitals.ShortLandscape(vp)
+	local ok, short = pcall(function()
+		return require(Client:WaitForChild("UI"):WaitForChild("NeonKit")).ShortLandscape(vp.X, vp.Y)
+	end)
+	if ok and type(short) == "boolean" then
+		return short
+	end
+	return vp.X >= vp.Y and vp.Y <= K.SMALL_PHONE
+end
 local CUR = Theme.Currency or {}
 
 -- Currency rows, top to bottom. Tokens is always shown (and sits right above the HP bar); the others appear
@@ -940,6 +952,9 @@ local function applyMargins(animate, force)
 	local currencies = visibleCurrencies()
 	local inMatch = S.match ~= nil or (player and player:GetAttribute(Config.Attr.InMatch) == true)
 	local inBattle = player ~= nil and player:GetAttribute(Config.Attr.InBattle or "InBattle") ~= nil
+	-- (held-calls C10, hc-hud fix round) a fight holds the card (BattleController's SetVitalsHidden("Battle"): Cheer up! and
+	-- Retreat take its slot); InBattle alone is no fight (a dungeon run keeps its id between its rooms and in the treasure alcove)
+	local fighting = S.vitalsOwners.Battle == true
 	-- a phone in a battle / dungeon run: the strips go into Roblox's top band when they fit there in one row (the
 	-- battle HUD owns the top corners; a landscape phone always has the room, a portrait one for a single strip),
 	-- else (a portrait phone with Cash / Gems) they keep the narrow stack and the battle HUD's fighter card narrows
@@ -948,7 +963,7 @@ local function applyMargins(animate, force)
 		and nCur * K.BAND_MIN_W * k + (nCur - 1) * K.STRIP_GAP * k <= vp.X - bandX - K.BAND_RIGHT
 
 	local parts = { area.X, area.Y, vp.X, vp.Y, k, touch and 1 or 0, hasPanel and 1 or 0, hasTitle and 1 or 0, topH,
-		rectKey(column), rectKey(cornerCard), inMatch and 1 or 0, topBand and 1 or 0, inBattle and 1 or 0, bandX }
+		rectKey(column), rectKey(cornerCard), inMatch and 1 or 0, topBand and 1 or 0, inBattle and 1 or 0, bandX, fighting and 1 or 0 }
 	for _, c in ipairs(currencies) do
 		table.insert(parts, c.Id)
 	end
@@ -1091,10 +1106,19 @@ local function applyMargins(animate, force)
 	--     card 28 design px shorter: at 640 x 360 its corner and shadow lay on RUN);
 	--   * on the pad the vitals step aside while the panel shows (no damage comes on the pad; the tutorial's chip docks
 	--     bottom-left there): the pitch's pad rule.
+	-- (held-calls C10, the owner's pick A "Slim bar at the bottom") on a short landscape touch phone (NeonKit.ShortLandscape:
+	-- at most 500 px tall, the HUD's SMALL_PHONE) the vitals are the slim bar wherever they show and no fight holds the card:
+	-- the lobby, a home, the stands, the party pad (where the bar has its row under the panel; else the pad rule above), a
+	-- match and its countdown, a dungeon run between its fights and its treasure alcove - one bar, the same spot, so it never
+	-- jumps when a climb starts (844 x 390 and 896 x 414 gave a match the card). Where not even the bare bar has a row (a
+	-- window docked beside it) the vitals step aside as in a match: one bar on these phones, never a second, cut form
+	-- ('SkyC...' beside a dock). A fighter's card (held hidden by the fight, its slot Cheer up! / Retreat's) keeps today's
+	-- geometry: the hold, not the InBattle attribute (hc-hud fix round: a run's id stays for the whole run). The match
+	-- card's own compact form keys on the match's no-row rule alone, as before
 	local noRow = touch and vp.X > vp.Y and (hasPanel or inMatch)
 		and not rowClear(obstacles, vitalsLeft, math.floor(vitalsW * k), vitalsBottom, vitalsH * k, tabUpPx, nameW)
-	local slim = noRow and inMatch
-	if setMatchCompact and setMatchCompact(slim and hasPanel) then
+	local slim = (noRow and inMatch) or (touch and not fighting and Vitals.ShortLandscape(vp))
+	if setMatchCompact and setMatchCompact(noRow and inMatch and hasPanel) then
 		hasPanel, hasTitle, topH = topLeftState()
 	end
 	-- (kitb-matchhud) a panel never reaches into a touch key or Roblox's jump button that shares its rows (kit-b: at 568 x 320
@@ -4128,10 +4152,18 @@ end
 -- bottom edge cut the card in half at 1080p) hides the card while it is open. `who` names the window, `on` = true while
 -- it wants the card gone; the card comes back when the last window lets go. The layout and its published edges stay as
 -- they are (nothing else moves).
+-- (held-calls C10, hc-hud fix round) the fight's own hold ("Battle") also picks the card's form on a short landscape phone
+-- (the slim bar outside a fight, the card while a fight holds it): when it flips the layout re-runs at once, so
+-- GetLayout().VitalsSlot is the card's slot before BattleController's CheerUp.Place reads it on the next line
 function HudController.SetVitalsHidden(who, on)
-	S.vitalsOwners[type(who) == "string" and who or "?"] = (on == true) or nil
+	who = type(who) == "string" and who or "?"
+	local was = S.vitalsOwners[who] == true
+	S.vitalsOwners[who] = (on == true) or nil
 	if UI.Vitals then
 		UI.Vitals.Visible = next(S.vitalsOwners) == nil
+	end
+	if who == "Battle" and was ~= (on == true) and UI.Vitals then
+		relayout()
 	end
 end
 

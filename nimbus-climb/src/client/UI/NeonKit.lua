@@ -69,6 +69,12 @@ NeonKit.Metrics = {
 	Margin = 12, -- window rule: screen margin x the screen factor
 	Inset = 58, -- window rule: Roblox's top bar
 	SideMaxW = 0.44, -- landscape: a docked window is at most this much of the width
+	-- (held-calls C11, the owner's pick A) ... and on a short landscape screen (NeonKit.ShortLandscape, any input) this much:
+	-- 422 px at 640 x 360, 557 at 844 x 390, so a window's titles and tags read whole beside the menu column
+	SideMaxWShort = 0.66,
+	-- (held-calls C10 / C11) a "short landscape" screen: landscape and at most this many px tall (NeonKit.ShortLandscape; the
+	-- HUD's SMALL_PHONE, where Roblox's touch controls shrink): the one threshold every short-phone rule reads
+	ShortH = 500,
 	SheetMaxH = 0.56, -- portrait: a bottom sheet is at most this much of the height
 	SheetScale = 0.8,
 	MinScaleDesktop = 0.85,
@@ -1203,16 +1209,28 @@ local function viewport()
 	return vp
 end
 
+-- (held-calls C10 / C11) true on a short landscape screen: W >= H and H <= Metrics.ShortH (500 px). The HUD's slim vitals bar
+-- (with a touch test) and the window rule's wider dock read this one rule, so 889 x 500 behaves the same everywhere
+function NeonKit.ShortLandscape(W, H)
+	W, H = tonumber(W), tonumber(H)
+	return W ~= nil and H ~= nil and W >= H and H <= MX.ShortH
+end
+
 -- The window rule (contract 6.6, the prototype's side_rect). Returns screen pixels (top bar included):
 --   x, y, w, h   the window's box on screen;  scale  the UIScale to put on a window designed at designW x designH;
---   mode         "Side" (landscape: docked right, <= 44% of the width, never left of 0.56 W - margin, on the bottom
---                margin below the top bar; U9-7 look: it was centred, which put a short dock's roof into the HUD's
---                currency strips at 1080p, so a dock that is not full height now sits on the bottom margin, clear of
---                the top-right corner) | "Sheet" (portrait: a bottom sheet, scale 0.8, full width minus the
---                margins, <= 56% of the height: the top 44% where the character stands stays clear)
+--   mode         "Side" (landscape: docked right, <= 44% of the width, never left of 0.56 W - margin - on a short
+--                landscape screen (NeonKit.ShortLandscape: at most 500 px tall) <= 66%, never left of 0.34 W - margin
+--                (held-calls C11) - on the bottom margin below the top bar; U9-7 look: it was centred, which put a short
+--                dock's roof into the HUD's currency strips at 1080p, so a dock that is not full height now sits on the
+--                bottom margin, clear of the top-right corner) | "Sheet" (portrait: a bottom sheet, scale 0.8, full width
+--                minus the margins, <= 56% of the height: the top 44% where the character stands stays clear; with
+--                opts.SheetFull as tall as the screen under Roblox's top bar, its margin kept: held-calls C26, the main
+--                menu's Settings / What's New only)
 -- prefW / prefH: the preferred window size in design px; minW / minH (optional): the smallest design size the
 -- content accepts (the scale shrinks instead, down to the phone scale).
--- opts (optional, tests): { Width, Height, Touch } override the screen.
+-- opts (optional): { Width, Height, Touch } override the screen (tests); SheetFull (held-calls C26) the full-height sheet;
+-- SideMaxW (held-calls C11, hc-hud fix round 2) the landscape share for this window whatever the screen's height (the main
+-- menu's Credits keeps Metrics.SideMaxW: it is not one of C11's nine windows and its look is an approved fixture).
 function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 	opts = opts or {}
 	local vp = viewport()
@@ -1229,7 +1247,8 @@ function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 	local inset = MX.Inset
 	local rect
 	if W >= H then
-		local maxW, maxH = W * MX.SideMaxW, H - inset - 2 * m
+		local share = tonumber(opts.SideMaxW) or (NeonKit.ShortLandscape(W, H) and MX.SideMaxWShort or MX.SideMaxW)
+		local maxW, maxH = W * share, H - inset - 2 * m
 		local scale = f
 		if prefW * scale > maxW then
 			if touch then
@@ -1261,9 +1280,10 @@ function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 			mode = "Side",
 		}
 	else
-		-- the sheet (with its bottom margin) stays inside the lower 56%: its top edge is never above 0.44 H
+		-- the sheet (with its bottom margin) stays inside the lower 56%: its top edge is never above 0.44 H; (held-calls
+		-- C26) a SheetFull sheet may reach the margin under Roblox's top bar (it is still only as tall as its content)
 		local scale = MX.SheetScale
-		local room = H * MX.SheetMaxH - m
+		local room = opts.SheetFull and (H - inset - 2 * m) or (H * MX.SheetMaxH - m)
 		local w = (W - 2 * m) / scale
 		local h = math.min(prefH, room / scale)
 		if minH and h < minH then
@@ -1366,7 +1386,9 @@ end
 -- cursor is free; hiding / removing / destroying the holder releases it (independent of Disconnect). `uiScale` (optional) is the UIScale to drive; without one a UIScale "DockScale" is added
 -- (or reused) on the holder. Returns { Rect, Refresh(), Disconnect() }; Rect is the last SideRect.
 -- The holder's Position is in ITS gui's area: a ScreenGui with IgnoreGuiInset = false starts below the top bar.
-function NeonKit.Dock(holder, uiScale, prefW, prefH, minW, minH)
+-- `opts` (optional) goes to SideRect as it is (held-calls C26: { SheetFull = true } for Settings / What's New; C11 fix
+-- round 2: { SideMaxW = Metrics.SideMaxW } for Credits).
+function NeonKit.Dock(holder, uiScale, prefW, prefH, minW, minH, opts)
 	local dock = { Rect = nil }
 	if not holder then
 		return dock
@@ -1383,7 +1405,7 @@ function NeonKit.Dock(holder, uiScale, prefW, prefH, minW, minH)
 		if not holder.Parent then
 			return
 		end
-		local r = NeonKit.SideRect(prefW, prefH, minW, minH)
+		local r = NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 		dock.Rect = r
 		holder.AnchorPoint = Vector2.new(0, 0)
 		holder.Position = UDim2.fromOffset(math.floor(r.x + 0.5), math.floor(r.y - guiInsetOf(holder) + 0.5))

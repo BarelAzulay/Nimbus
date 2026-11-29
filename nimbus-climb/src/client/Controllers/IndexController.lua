@@ -1192,8 +1192,13 @@ local function relayout()
 	local w, h = fitWindow()
 
 	-- narrow windows get narrower side columns, short ones the compact layout, tall ones (portrait phones) stack
-	-- the group strip, the grid and the detail card
-	local tall = w < K.TALL
+	-- the group strip, the grid and the detail card. (held-calls C11, hc-hud fix round 2) a short landscape screen
+	-- (NeonKit.ShortLandscape) stacks too: its 66% dock is 769 design px or more from a 922 px wide phone up (932 x 430),
+	-- past K.TALL, and the three columns were never laid out for so short a window (the title's count under the Elements
+	-- plank, COMMON PETS over its pips, one card a row)
+	local cam = workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize
+	local tall = w < K.TALL or (vp ~= nil and U.Kit.ShortLandscape(vp.X, vp.Y) == true)
 	local narrow = w < K.NARROW
 	local short = h < K.SHORT -- (Phase 5: a landscape-phone sheet is tall AND short: compact header, rewards, no footer)
 	S.Narrow, S.Short, S.Tall = narrow, short, tall

@@ -656,9 +656,27 @@ S.client_polish_vitals_mobile = guarded("client_polish_vitals_mobile", function(
 				end
 				-- (Pitch 2 item 08 C, restated: a short screen took a flatter card with the dash key over both rows) one card on
 				-- every screen: the card under its name tab fills the slot's bottom, and a touch screen has no dash key (DASH)
+				-- (held-calls C10) a short landscape phone shows the slim bar; where its tag has no row (under the 4-player party
+				-- panel) it is the bare bar (VG.SlimBare, 50 design px, no tab): the bar alone fills the slot
 				local tabBox = c.Vitals:FindFirstChild("NameTab", true)
-				local under = tabBox ~= nil and math.abs(rect(c.Card).y1 - box.y1) <= 1 and rect(tabBox).y0 < rect(c.Card).y0
-				T.check(under and not shown(c.Key), label .. ": the card under its name tab fills the slot, no dash key on a touch screen")
+				local bare = math.abs(c.Vitals.Size.Y.Offset - 50) < 1
+				-- (hc-hud fix round, review minor 7) the form each case must take, stated rather than read off the screen: at
+				-- 844x390 the 4-player party's panel leaves the tag no row (the bare bar); alone there the slim bar with its tab
+				-- (76); the portrait phone and the tablet keep the card (128)
+				local short = size[1] >= size[2] and size[2] <= 500
+				local wantH = short and (players > 0 and 50 or 76) or 128
+				T.check(math.abs(c.Vitals.Size.Y.Offset - wantH) < 1, label .. ": the vitals take their form for this screen ("
+					.. (wantH == 50 and "the bare slim bar" or (wantH == 76 and "the slim bar with its tab" or "the card")) .. ")",
+					fmt("%.0f design px, want %d", c.Vitals.Size.Y.Offset, wantH))
+				local under
+				if bare then
+					under = (tabBox == nil or not shown(tabBox)) and math.abs(rect(c.Card).y1 - box.y1) <= 1
+				else
+					under = tabBox ~= nil and math.abs(rect(c.Card).y1 - box.y1) <= 1 and rect(tabBox).y0 < rect(c.Card).y0
+				end
+				T.check(under and not shown(c.Key), label .. ": the card under its name tab fills the slot (" .. (bare and "the bare slim bar: no tab" or "its tab above it")
+					.. "), no dash key on a touch screen", fmt("slot %.0f design px, card %.0f..%.0f, slot %.0f..%.0f, tab %s", c.Vitals.Size.Y.Offset,
+					rect(c.Card).y0, rect(c.Card).y1, box.y0, box.y1, tabBox and (shown(tabBox) and fmt("%.0f..%.0f", rect(tabBox).y0, rect(tabBox).y1) or "hidden") or "none"))
 			end
 			if players > 0 then
 				KC().toClient("PartyState", nil)

@@ -5167,7 +5167,9 @@ local function clientScenarios()
 	-- (playtest 2026-11-28 C27: on a landscape phone the docked Settings / What's New / Credits window left the title board's
 	-- PLAY and UPDATES cut in half under it, and after PLAY the HUD's wallet strip peeked beside its awning) a window that
 	-- still meets the board hides the board, a landscape touch window under the strips steps them aside, and both come back
-	-- on close; at 844 x 390 (the window narrows clear of the board) the board stays
+	-- on close; at 844 x 390 (the window narrows clear of the board) the board stays. (held-calls C11: a short landscape
+	-- screen may dock the window at 66% of the width; Win.clearOfBoard still weighs what narrowing costs against the 44%
+	-- width, so at 844 x 390 the window narrows clear of the board as before and only 640 / 667 take the wider window)
 	S.menu_windows_cover_board = guarded("menu_windows_cover_board", function()
 		local pg = game:GetService("Players").LocalPlayer.PlayerGui
 		local function shownIn(o)
@@ -5210,7 +5212,8 @@ local function clientScenarios()
 						T.check(not shownIn(swing) or bR <= hx, tag .. ": the board is hidden or clear of the window (nothing cut in half under it)",
 							fmt("board right %.0f, window left %.0f, board shown %s", bR, hx, tostring(shownIn(swing))))
 						if s[1] == 844 then
-							T.check(shownIn(swing), tag .. ": the board stays where the window narrows clear of it")
+							T.check(shownIn(swing), tag .. ": the board stays where the window narrows clear of it",
+								fmt("board right %.0f, window left %.0f", bR, hx))
 						end
 						if strips then
 							-- the window's ink (its awning over its top) against the strips' box: lying over them (more than a
@@ -10540,9 +10543,9 @@ local function clientScenarios()
 		-- title (both draw over the stack), and on the short landscape phones the stack's foot lay on the vitals card's name
 		-- tab (the stack draws over it: the player's name and trophies). Every shown side card keeps clear of every shown
 		-- menu tile. Where the stack fits between the pill and the name tab (6 px off each, under Roblox's band) it keeps
-		-- clear of both, 4 px or more (their strokes); where it does not (FITS false: 640x360 either card, a practice card at
-		-- 667x375 and 844x390) it keeps its own place, as with neither there: stepping down onto the name tab (5433cce3) only
-		-- swapped one cover for the other, and which gives way there is the owner's look call (playtest 1128 group C, held)
+		-- clear of both, 4 px or more (their strokes). (held-calls C13, the owner's pick A) with the slim vitals bar of C10 it
+		-- fits on every short phone, 568x320 included (was FITS false at 640x360 either card and a practice card at 667x375
+		-- and 844x390, where it kept its own place): no size is left where it does not fit
 		local function srect(o)
 			local r = U8.rect(o)
 			local g = o:FindFirstAncestorWhichIsA("LayerCollector")
@@ -10582,8 +10585,9 @@ local function clientScenarios()
 				table.concat(shown, " / "))
 		end
 		local CASES = { -- w, h, a practice card, FITS (between the pill and the vitals' name tab)
-			{ 360, 640, false, true }, { 640, 360, false, false }, { 640, 360, true, false }, { 667, 375, false, true },
-			{ 667, 375, true, false }, { 844, 390, false, true }, { 844, 390, true, false }, { 390, 844, false, true },
+			{ 360, 640, false, true }, { 640, 360, false, true }, { 640, 360, true, true }, { 667, 375, false, true },
+			{ 667, 375, true, true }, { 844, 390, false, true }, { 844, 390, true, true }, { 390, 844, false, true },
+			{ 568, 320, false, true }, { 568, 320, true, true },
 		}
 		for _, sz in ipairs(CASES) do
 			U8.at(sz[1], sz[2], true, "side stack clear" .. (sz[3] and " (practice)" or ""), function(tag)
@@ -10644,28 +10648,6 @@ local function clientScenarios()
 						T.check(#hits == 0 and sr.Y >= (Mock.TopInset or 0) - 0.5,
 							tag .. ": the cards keep 4 px or more off the top bar's pill and the vitals' name tab, under Roblox's band",
 							table.concat(hits, "; ") .. " | " .. where)
-					else
-						-- its own place: where it lies with neither neighbour there (the top bar and the HUD off for a moment)
-						local hudOn, barOn = hud and hud.Enabled, bar and bar.Enabled
-						if hud then
-							hud.Enabled = false
-						end
-						if bar then
-							bar.Enabled = false
-						end
-						LKC.advance(0.6)
-						local own = srect(stack)
-						if hud then
-							hud.Enabled = hudOn
-						end
-						if bar then
-							bar.Enabled = barOn
-						end
-						LKC.advance(0.6)
-						local now = srect(stack)
-						T.check(math.abs(now.Y - own.Y) < 0.5 and math.abs(now.B - own.B) < 0.5,
-							tag .. ": no room between the pill and the name tab: the stack keeps its own place, not stepped onto the name tab (held: the owner's look call)",
-							fmt("now %s, own %s | %s", U8.show(now), U8.show(own), where))
 					end
 				end
 				U97.close()
@@ -11627,9 +11609,23 @@ local function clientScenarios()
 				end
 				local track, group = hud:FindFirstChild("HpTrack", true), hud:FindFirstChild("StaminaGroup", true)
 				local tr, gr = track and U8.rect(track), group and U8.rect(group)
-				T.check(#off == 0 and tr and gr and math.abs(tr.X - gr.X) <= 0.5 and math.abs(tr.R - gr.R) <= 0.5,
-					fmt("%s: each row one block width and one gap, the HP track and the stamina group on one line", tag),
-					table.concat(off, "; ") .. (tr and gr and (" | " .. U8.show(tr) .. " / " .. U8.show(gr)) or " | no wells"))
+				-- (held-calls C10, the owner's pick A; hc-hud fix round 2) a short landscape touch phone (NeonKit.ShortLandscape:
+				-- at most 500 px tall) shows the match's slim bar in the lobby: its slot 76 (name tab) or 50 (bare) design px, the
+				-- HP track and the stamina group side by side on its one row (one top, one foot, the group right of the track),
+				-- each row still one block width and one gap. The card's sizes keep the two wells stacked on one column
+				local slim = s[3] and s[1] >= s[2] and s[2] <= 500
+				if slim then
+					local vitals = hud:FindFirstChild("Vitals", true)
+					local slot = vitals and vitals.Size.Y.Offset
+					T.check(#off == 0 and tr and gr and slot and (math.abs(slot - 76) < 1 or math.abs(slot - 50) < 1) and math.abs(tr.Y - gr.Y) <= 0.5
+						and math.abs(tr.B - gr.B) <= 0.5 and gr.X >= tr.R - 0.5,
+						fmt("%s: (held-calls C10) the slim bar: each row one block width and one gap, the HP track and the stamina group side by side on one row", tag),
+						table.concat(off, "; ") .. fmt(" | slot %s", tostring(slot)) .. (tr and gr and (" | " .. U8.show(tr) .. " / " .. U8.show(gr)) or " | no wells"))
+				else
+					T.check(#off == 0 and tr and gr and math.abs(tr.X - gr.X) <= 0.5 and math.abs(tr.R - gr.R) <= 0.5,
+						fmt("%s: each row one block width and one gap, the HP track and the stamina group on one line", tag),
+						table.concat(off, "; ") .. (tr and gr and (" | " .. U8.show(tr) .. " / " .. U8.show(gr)) or " | no wells"))
+				end
 				local touch = s[3] == true
 				T.check(not (touch and key and U8.shown(key)), fmt("%s: no dash key on a touch screen (the touch DASH button is the dash)", tag))
 				local kr = key and U8.rect(key)
@@ -17726,13 +17722,22 @@ local function clientScenarios()
 						tag .. ": a wood tab above the card, its foot tucked behind the card's top edge", U8.show(tr) .. " / card " .. U8.show(cr))
 					T.check(P2.inside(tr, vr) and P2.inside(cr, vr) and tr.X >= cr.X and tr.R <= cr.R, tag .. ": the tab and the card inside the vitals slot, the tab within the card's width",
 						U8.show(tr) .. " / " .. U8.show(cr) .. " in " .. U8.show(vr))
+					-- (held-calls C10, pick A) a short landscape touch phone (NeonKit.ShortLandscape: at most 500 px tall) shows the
+					-- match's slim bar in the lobby: its slot 76 design px, its tab the player's name only (no stamp, no trophies tag),
+					-- no dash words after the blocks; the HP track and the stamina group as on the card
+					local slimTab = s[3] and s[1] >= s[2] and s[2] <= 500
 					local stamp = tab:FindFirstChild("Stamp", true)
 					local letter = stamp and stamp:FindFirstChild("Letter")
 					local want = STAMPS[(lp.UserId % 5) + 1]
-					T.check(stamp and letter and letter.Text == case[1]:sub(1, 1):upper() and sameColor(stamp.BackgroundColor3, want)
-						and math.abs(stamp.AbsoluteSize.X / U8.scaleOf(stamp) - 30) < 0.6,
-						tag .. ": the stamp is the name's first letter on a 30 px block in the kit colour of UserId % 5",
-						stamp and fmt("%s on %s (%d)", letter and letter.Text or "-", hex(stamp.BackgroundColor3), lp.UserId % 5) or "no stamp")
+					if slimTab then
+						T.check(math.abs(vitals.Size.Y.Offset - 76) < 1, tag .. ": (held-calls C10) the slim bar with its name tab (76 design px)", fmt("%.2f", vitals.Size.Y.Offset))
+						T.check(not (stamp and U8.shown(stamp)), tag .. ": (held-calls C10) no letter stamp on the slim bar's tab")
+					else
+						T.check(stamp and letter and letter.Text == case[1]:sub(1, 1):upper() and sameColor(stamp.BackgroundColor3, want)
+							and math.abs(stamp.AbsoluteSize.X / U8.scaleOf(stamp) - 30) < 0.6,
+							tag .. ": the stamp is the name's first letter on a 30 px block in the kit colour of UserId % 5",
+							stamp and fmt("%s on %s (%d)", letter and letter.Text or "-", hex(stamp.BackgroundColor3), lp.UserId % 5) or "no stamp")
+					end
 					local name = tab:FindFirstChild("PlayerName", true)
 					T.check(name and U8.shown(name) and (name.Text == case[1] or (name.Text:sub(-3) == "..." and case[1]:find(name.Text:sub(1, -4), 1, true) == 1)),
 						tag .. ": the tab names the player (DisplayName)", name and name.Text or "missing")
@@ -17744,11 +17749,15 @@ local function clientScenarios()
 							icon = d
 						end
 					end
-					T.check(tv and tv.Text == case[3] and icon ~= nil and U8.shown(icon), tag .. ": the trophies tag: the pixel trophy and Theme.Short(Battle.Trophies)",
-						tv and tv.Text or "missing")
+					if slimTab then
+						T.check(not (trophies and U8.shown(trophies)), tag .. ": (held-calls C10) no trophies tag on the slim bar's tab", tv and tv.Text or "-")
+					else
+						T.check(tv and tv.Text == case[3] and icon ~= nil and U8.shown(icon), tag .. ": the trophies tag: the pixel trophy and Theme.Short(Battle.Trophies)",
+							tv and tv.Text or "missing")
+					end
 					local parts = {}
 					for _, p in ipairs({ stamp, name, trophies }) do
-						if p and not P2.inside(U8.rect(p), tr) then
+						if p and (not slimTab or U8.shown(p)) and not P2.inside(U8.rect(p), tr) then
 							parts[#parts + 1] = p.Name .. " " .. U8.show(U8.rect(p))
 						end
 					end
@@ -17784,8 +17793,13 @@ local function clientScenarios()
 						-- (look review round 1, minor: the right half of a phone's well was empty) the dash's state in words after
 						-- the blocks on every size (the phone mock-up's "Dash ready"; the shorter set where the longest will not fit)
 						local words = group:FindFirstChild("DashState")
-						T.check(words and U8.shown(words) and words.Text ~= "" and P2.inside(U8.rect(words), gr) and U8.rect(words).X >= U8.rect(st).R,
-							tag .. ": the dash's state in words after the stamina blocks", words and (words.Text .. " " .. U8.show(U8.rect(words)) .. " in " .. U8.show(gr) .. ", blocks " .. U8.show(U8.rect(st))) or "no DashState")
+						if slimTab then
+							T.check(not (words and U8.shown(words) and words.Text ~= ""), tag .. ": (held-calls C10) no dash words on the slim bar",
+								words and words.Text or "-")
+						else
+							T.check(words and U8.shown(words) and words.Text ~= "" and P2.inside(U8.rect(words), gr) and U8.rect(words).X >= U8.rect(st).R,
+								tag .. ": the dash's state in words after the stamina blocks", words and (words.Text .. " " .. U8.show(U8.rect(words)) .. " in " .. U8.show(gr) .. ", blocks " .. U8.show(U8.rect(st))) or "no DashState")
+						end
 					end
 					-- no level on the card (the game has no player level; Battle.Trophies is the tag)
 					local level = {}

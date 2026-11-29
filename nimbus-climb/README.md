@@ -1560,8 +1560,9 @@ once (30 / 45 / 150 per Heal Cloud / Shield Bubble / Phoenix Feather, with a mes
 ## The screen
 
 Nothing the game says appears in the middle of the screen, and since phase 5 no window covers the whole screen: every
-window is a dark neon card that slides in on the right (at most 44 % of the width on a computer or a landscape phone)
-or rises from the bottom on a portrait phone (at most 56 % of the height). All text follows one readability rule: it
+window is a dark neon card that slides in on the right (at most 44 % of the width on a computer or a tablet, 66 % on a
+landscape screen at most 500 px tall, such as a landscape phone, where Credits keeps 44 %) or rises from the bottom on a portrait phone (at most
+56 % of the height; the Settings and What's New windows may reach the top bar). All text follows one readability rule: it
 is designed for a 1080p screen (body text 18 px or more, buttons 20 px or more), scales with your screen height and
 never drops below 14 px on a phone.
 
