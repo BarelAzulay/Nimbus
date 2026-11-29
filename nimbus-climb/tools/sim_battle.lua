@@ -2303,16 +2303,31 @@ end)
 --           (after 48 seeds at the tier's top rung and at the sweep's best rung, both named; when a rung met the goal
 --           with the sweep's seeds only, after 48 seeds at EVERY level from that rung to the tier's top). A sweep rung ABOVE the pick
 --           that fails is run with 48 seeds too and named (NOT MONOTONE), never hidden. A pick at the tier's bottom whose
---           every sweep rung meets the goal is the tier's FLOOR, not a threshold (the table and the fixture say so)
+--           every sweep rung meets the goal is the tier's FLOOR for the reference species, not a threshold (the table
+--           and the fixture say so). "Every sweep rung meets" is never said on the sweep's seeds alone (12 in eight
+--           cannot tell 70% from a failing rate): a sweep rung at or above the pick that is under a full score with the
+--           sweep's seeds is run with 48 first (SweepChecked; one that then fails is a hole, NOT MONOTONE). "None" is
+--           "at no rung of the ladder": the levels that were run with 48 seeds are named (Confirmed), the others were
+--           not fought with 48
 --   N       the picked rung's BattleCatalog.TeamPower rounded UP to two significant digits
+--   teams   THE RUNGS HOLD THE SPECIES FIXED, so N is a number for the reference species. The game's own teams are
+--           fought beside them (SIM.ladderGameTeams: every SIM.Stages team in the fight tier of its highest pet, and
+--           the tier's SIM.RaidBottom team): 48 seeds a boss in each goal's group size. A pick is FLAGGED when a game
+--           team at or above N fails its goal (GameTeamsHold = false, the teams named: N DOES NOT HOLD for the game's
+--           teams); a "none" is flagged the other way when a game team meets the goal. SIM.ladderNHolds(fixture, tier,
+--           goal) is the one question C16's step 3 asks before it takes an N (held-calls review 2, the major)
 -- Knobs (SIM_BATTLE words): ladder | cost | tiers=a,b | bosses=a,b | step=N | seeds1=N seeds3=N seeds8=N | confirm=N |
 --   out=DIR (the cells log C16_recommended_cells.txt and the table C16_recommended_table.txt; a path without spaces,
 --   relative to the working directory) | fixture=PATH (default tools/fixtures/c16_recommended.lua).
--- The fixture is written only by an OFFICIAL run: every tier, every boss, at least the plan's seeds (24 / 24 / 12) and
--- at least 48 at the picked rungs. Anything less is a TRIAL run: its table says so and no fixture is written.
+-- The fixture is written only by an OFFICIAL run: every tier, every boss, at least the plan's seeds (24 / 24 / 12),
+-- at least 48 at the picked rungs, and the game's own teams. Anything less is a TRIAL run: its table says so and no
+-- fixture is written.
 -- `ladder cost` times one fight alone, in three and in eight a tier, prints the run's expected length, writes nothing.
--- A logged cell is reused only for the same tier numbers, levels and TeamPower; after any other balance change delete
--- the cells log and run the ladder again.
+-- A REFUSED run (no out=, an unknown tier or boss) is an error from the command line (SIM.cli): a non-zero exit.
+-- A logged cell is reused only for the same tier numbers, levels, TeamPower AND the same boss numbers and BossRules
+-- (their mark is in the cell's key: a moved HpTier / HpFactor / attack / MinionDamage / DamageGroup fights the cell
+-- again). After any other balance change (a pet's moves, BattleSim itself, Config.Battle) delete the cells log and
+-- run the ladder again. The fixture says how many of its cells were read from the log.
 ----------------------------------------------------------------------
 do
 	local L = {
@@ -2445,10 +2460,131 @@ do
 		return table.concat(parts, ", ")
 	end
 
-	-- the tier's own raid numbers: a logged cell made under other numbers is not reused
-	local function tierSig(tierId)
+	-- a short, stable mark of every number and word inside a value (tables by their sorted keys): the cells log's key
+	local function mark(value)
+		local parts, seen = {}, {}
+		local function walk(v, depth)
+			local kind = type(v)
+			if kind == "number" then
+				parts[#parts + 1] = fmt("%.10g", v)
+			elseif kind == "string" or kind == "boolean" then
+				parts[#parts + 1] = tostring(v)
+			elseif kind == "table" and depth < 8 and not seen[v] then
+				seen[v] = true
+				local keys = {}
+				for k in pairs(v) do
+					keys[#keys + 1] = { name = type(k) .. ":" .. tostring(k), key = k }
+				end
+				table.sort(keys, function(a, b)
+					return a.name < b.name
+				end)
+				parts[#parts + 1] = "{"
+				for _, entry in ipairs(keys) do
+					parts[#parts + 1] = entry.name
+					walk(v[entry.key], depth + 1)
+				end
+				parts[#parts + 1] = "}"
+			else
+				parts[#parts + 1] = "<" .. kind .. ">"
+			end
+		end
+		walk(value, 0)
+		local text = table.concat(parts, ";")
+		local h = 5381
+		for i = 1, #text do
+			h = (h * 33 + text:byte(i)) % 4294967296
+		end
+		return fmt("%04x%04x", floor(h / 65536), h % 65536)
+	end
+
+	-- the raid numbers a cell was fought under: the tier's own (readable, as before), then the mark of the whole tier
+	-- entry and BossRules, then the mark of the boss's own entry (HpFactor, HpTier, its attacks, its minions). A logged
+	-- cell made under other numbers is not reused. No spaces: it is one word of the cells log's line
+	local function cellSig(tierId, boss)
 		local t = BC.RaidTierById(tierId)
-		return fmt("%g:%g:%g:%g:%g:%g", t.BossLevel or 0, t.Hit or 0, t.Scale or 0, t.HpSeconds or 0, t.SoloHit or 0, t.GroupMin or 0)
+		return fmt("%g:%g:%g:%g:%g:%g:%s:%s", t.BossLevel or 0, t.Hit or 0, t.Scale or 0, t.HpSeconds or 0, t.SoloHit or 0, t.GroupMin or 0, mark({ t, BC.BossRules }), mark(BC.Bosses[boss]))
+	end
+
+	local function petsText(pets)
+		local parts = {}
+		for i, p in ipairs(pets) do
+			parts[i] = fmt("%s L%d%s%s", tostring(p.Key), p.Level, (p.Tier and p.Tier ~= "Normal") and (" " .. p.Tier) or "", (p.Evo and p.Evo > 0) and (" stage " .. p.Evo) or "")
+		end
+		return table.concat(parts, ", ")
+	end
+
+	-- a team as one word of the cells log's line
+	local function teamSig(pets)
+		local parts = {}
+		for i, p in ipairs(pets) do
+			parts[i] = fmt("%s.%d%s%s%s", tostring(p.Key), p.Level, (p.Tier and p.Tier ~= "Normal") and ("." .. p.Tier) or "", (p.Evo and p.Evo > 0) and (".e" .. p.Evo) or "", p.Train and (".t" .. mark(p.Train)) or "")
+		end
+		return table.concat(parts, "+")
+	end
+
+	-- The game's own teams of a fight tier (the ladder's rungs hold the species fixed; these do not): every SIM.Stages
+	-- team whose highest pet puts it in the tier (BattleCatalog.RaidTierOfTeam: the tier it really fights), in the
+	-- stages' order, then the tier's bottom-edge team SIM.RaidBottom (marked on the stage row when it IS a stage team)
+	function SIM.ladderGameTeams(tierId)
+		local list, bySig = {}, {}
+		local function add(id, name, kind, pets)
+			if type(pets) ~= "table" or BC.RaidTierOfTeam(pets).Id ~= tierId then
+				return
+			end
+			local sig = teamSig(pets)
+			if bySig[sig] then
+				if kind == "bottom" then
+					bySig[sig].AlsoBottom = true
+				end
+				return
+			end
+			local gt = { Id = id, Name = name, Kind = kind, Pets = pets, Sig = sig, Power = powerOf(pets), Label = kind == "stage" and (id .. " " .. name) or "the game's bottom-edge team" }
+			bySig[sig] = gt
+			list[#list + 1] = gt
+		end
+		for _, st in ipairs(SIM.Stages) do
+			add(st.Id, st.Name, "stage", st.Pets)
+		end
+		add("Bottom", "bottom edge", "bottom", SIM.RaidBottom[tierId])
+		return list
+	end
+
+	-- May C16's step 3 take this goal's N for the tier (`Recommended`)? Only when the goal has a rung AND no game team at
+	-- or above N fails it. Reads the fixture's ROWS (the wins), not only its flag. -> ok, why
+	function SIM.ladderNHolds(fx, tierId, goalId)
+		local t = type(fx) == "table" and type(fx.Tiers) == "table" and fx.Tiers[tierId] or nil
+		if type(t) ~= "table" then
+			return false, "the fixture has no tier " .. tostring(tierId)
+		end
+		local entry = t[goalId]
+		local goal = type(fx.Goals) == "table" and fx.Goals[goalId] or nil
+		if type(entry) ~= "table" or type(entry.N) ~= "number" or type(goal) ~= "table" then
+			return false, fmt("goal %s has no rung in %s (none at the ladder's rungs)", tostring(goalId), tostring(tierId))
+		end
+		if type(t.GameTeams) ~= "table" then
+			return false, "the fixture has no GameTeams block (it was made before the game's own teams were fought): run the ladder again"
+		end
+		local fail, tried = {}, 0
+		for _, row in ipairs(t.GameTeams) do
+			if type(row) == "table" and type(row.Power) == "number" and row.Power >= entry.N then
+				tried = tried + 1
+				local g = row[goalId]
+				local meets = type(g) == "table" and type(g.Wins) == "table" and type(g.Seeds) == "number" and g.Seeds > 0 and g.Meets == true
+				for _, boss in ipairs(type(fx.Bosses) == "table" and fx.Bosses or {}) do
+					meets = meets and type(g.Wins[boss]) == "number" and g.Wins[boss] * 100 >= goal.Pct * g.Seeds
+				end
+				if not meets then
+					fail[#fail + 1] = fmt("%s (power %d%s)", tostring(row.Id), row.Power, type(g) == "table" and g.WorstPct and fmt(", worst boss %d%%", g.WorstPct) or "")
+				end
+			end
+		end
+		if #fail > 0 then
+			return false, fmt("N = %d does not hold for the game's own teams at or above it: %s fail goal %s", entry.N, table.concat(fail, ", "), tostring(goalId))
+		end
+		if entry.GameTeamsHold ~= true then
+			return false, "the fixture's GameTeamsHold is not true"
+		end
+		return true, tried == 0 and "no game team at or above N was tried" or fmt("%d game teams at or above N meet the goal", tried)
 	end
 
 	-- the asked ids in the catalog's order -> list, "all of them?", or nil + what is wrong
@@ -2476,7 +2612,8 @@ do
 
 	-- opts: tiers, bosses (lists), step, seeds1 / seeds3 / seeds8, confirm, out, fixture, cost, args (the command, for the
 	-- headers), quiet; for the checks: fs = { read, append, write }, run = SIM.raidCell's shape, fight = SIM.ladderFight's.
-	-- Returns { ok, official, fights, cellsRun, cellsReused, tiers = { [id] = { rungs, picks } }, table, fixture, paths, cost }
+	-- gameTeams = function(tierId) -> list in SIM.ladderGameTeams' shape (replaces the game's own teams: a TRIAL run).
+	-- Returns { ok, official, fights, cellsRun, cellsReused, tiers = { [id] = { rungs, picks, teams } }, table, fixture, paths, cost }
 	function SIM.raidLadder(opts)
 		opts = opts or {}
 		local res = { ok = false, official = false, fights = 0, cellsRun = 0, cellsReused = 0, tiers = {}, paths = {} }
@@ -2503,6 +2640,7 @@ do
 		}
 		local confirm = max(1, floor(tonumber(opts.confirm) or L.Confirm))
 		local run = opts.run or SIM.raidCell
+		local gameTeamsOf = type(opts.gameTeams) == "function" and opts.gameTeams or SIM.ladderGameTeams
 		local fight = opts.fight or SIM.ladderFight
 		local args = tostring(opts.args or "ladder")
 
@@ -2536,8 +2674,16 @@ do
 					extra = extra + (step - 1) * #bosses * (seeds[1] * per[1] + seeds[3] * per[3] + seeds[8] * per[8]) + 2 * #bosses * confirm * per[goal.Players]
 				end
 			end
+			-- the game's own teams: per tier every team with `confirm` seeds on every boss in each goal's group size (timed
+			-- on the reference team's fights: an estimate)
+			for _, tierId in ipairs(tiers) do
+				local per = cost.perFight[tierId]
+				for _, goal in ipairs(L.Goals) do
+					extra = extra + #gameTeamsOf(tierId) * #bosses * confirm * per[goal.Players]
+				end
+			end
 			cost.refineSeconds = extra
-			say(fmt("  ladder cost: the sweep's expected length is about %.0f s (%.1f min) for %d fights; the one-level steps and the %d-seed rungs add about %.0f s or more", cost.expectedSeconds, cost.expectedSeconds / 60, cost.sweepFights, confirm, extra))
+			say(fmt("  ladder cost: the sweep's expected length is about %.0f s (%.1f min) for %d fights; the one-level steps, the %d-seed rungs and the game's own teams add about %.0f s or more", cost.expectedSeconds, cost.expectedSeconds / 60, cost.sweepFights, confirm, extra))
 			res.cost = cost
 			res.ok = true
 			return res
@@ -2567,6 +2713,9 @@ do
 		if confirm < L.Confirm then
 			trial[#trial + 1] = fmt("fewer than %d seeds at the picked rungs", L.Confirm)
 		end
+		if gameTeamsOf ~= SIM.ladderGameTeams then
+			trial[#trial + 1] = "not the game's own teams"
+		end
 		res.official = #trial == 0
 
 		-- the cells log: what a killed run already fought
@@ -2574,14 +2723,16 @@ do
 		local logText = fs.read(cellsPath)
 		if logText then
 			for line in logText:gmatch("[^\r\n]+") do
-				local tierId, top, levels, power, sig, boss, players, n0, wins, n, avgDur, avgWon, timeouts = line:match("^cell v1 (%S+) (%d+) (%S+) (%d+) (%S+) (%S+) (%d+) (%d+) (%d+) (%d+) (%S+) (%S+) (%d+)$")
+				-- "cell v1": a rung of the ladder (<who> = its highest level, <what> = its levels); "cell t1": one of the game's
+				-- own teams (<who> = its id, <what> = its pets as one word)
+				local kind, tierId, who, what, power, sig, boss, players, n0, wins, n, avgDur, avgWon, timeouts = line:match("^cell ([vt]1) (%S+) (%S+) (%S+) (%d+) (%S+) (%S+) (%d+) (%d+) (%d+) (%d+) (%S+) (%S+) (%d+)$")
 				if tierId then
-					local key = table.concat({ tierId, top, levels, power, sig, boss, players, n0 }, "|")
+					local key = table.concat({ kind, tierId, who, what, power, sig, boss, players, n0 }, "|")
 					cells[key] = { wins = tonumber(wins), n = tonumber(n), avgDur = tonumber(avgDur) or 0, avgWonDur = tonumber(avgWon) or 0, timeouts = tonumber(timeouts), logged = true }
 				end
 			end
 		else
-			fs.append(cellsPath, "# C16 ladder cells log (tools/sim_battle.lua, SIM_BATTLE=\"ladder ...\"): one line a finished cell; a run reads it and fights only the cells that are missing. Delete it after a balance change.\n# cell v1 <tier> <highest level> <levels> <TeamPower> <tier numbers> <boss> <teams> <seeds 1..N> <wins> <fights> <avg s> <avg won s> <timeouts>\n")
+			fs.append(cellsPath, "# C16 ladder cells log (tools/sim_battle.lua, SIM_BATTLE=\"ladder ...\"): one line a finished cell; a run reads it and fights only the cells that are missing. A cell is read only under the same tier numbers, BossRules and boss numbers (their marks are in its line); delete the log after any other balance change.\n# cell v1 <tier> <highest level> <levels> <TeamPower> <tier numbers:tier+BossRules mark:boss mark> <boss> <teams> <seeds 1..N> <wins> <fights> <avg s> <avg won s> <timeouts>\n# cell t1 <tier> <game team> <its pets> <TeamPower> <the same marks> <boss> <teams> <seeds 1..N> <wins> <fights> <avg s> <avg won s> <timeouts>\n")
 		end
 
 		-- rungs: one row a level that was fought, per tier
@@ -2602,9 +2753,18 @@ do
 			return row
 		end
 
-		local function cellOf(tierId, top, boss, players, n)
-			local row = rowOf(tierId, top)
-			local key = table.concat({ tierId, tostring(top), row.LevelsText, tostring(row.Power), tierSig(tierId), boss, tostring(players), tostring(n) }, "|")
+		-- the raid numbers' mark, worked out once a run for each tier and boss
+		local sigs = {}
+		local function sigOf(tierId, boss)
+			local id = tierId .. "|" .. boss
+			sigs[id] = sigs[id] or cellSig(tierId, boss)
+			return sigs[id]
+		end
+
+		-- one cell: read from the log when it was fought under the same numbers, else fought and logged
+		local function cellAt(kind, tierId, who, what, power, boss, players, n, pets)
+			local sig = sigOf(tierId, boss)
+			local key = table.concat({ kind, tierId, who, what, tostring(power), sig, boss, tostring(players), tostring(n) }, "|")
 			local cell = cells[key]
 			if cell then
 				if cell.logged and not cell.used then
@@ -2613,13 +2773,18 @@ do
 				end
 				return cell
 			end
-			local agg = run(boss, tierId, players, n, row.Pets)
+			local agg = run(boss, tierId, players, n, pets)
 			cell = { wins = agg.wins[1], n = agg.n, avgDur = round1(agg.avgDur), avgWonDur = round1(agg.avgWonDur), timeouts = agg.timeouts or 0 }
 			cells[key] = cell
 			res.cellsRun = res.cellsRun + 1
 			res.fights = res.fights + n
-			fs.append(cellsPath, fmt("cell v1 %s %d %s %d %s %s %d %d %d %d %.1f %.1f %d\n", tierId, top, row.LevelsText, row.Power, tierSig(tierId), boss, players, n, cell.wins, cell.n, cell.avgDur, cell.avgWonDur, cell.timeouts))
+			fs.append(cellsPath, fmt("cell %s %s %s %s %d %s %s %d %d %d %d %.1f %.1f %d\n", kind, tierId, who, what, power, sig, boss, players, n, cell.wins, cell.n, cell.avgDur, cell.avgWonDur, cell.timeouts))
 			return cell
+		end
+
+		local function cellOf(tierId, top, boss, players, n)
+			local row = rowOf(tierId, top)
+			return cellAt("v1", tierId, tostring(top), row.LevelsText, row.Power, boss, players, n, row.Pets)
 		end
 
 		-- a level's row of the table: alone, in three and in eight at the sweep's seeds, on every boss
@@ -2638,13 +2803,14 @@ do
 		end
 
 		-- does the group of `goal` meet it at this level, with n seeds a boss? (every boss; exact counts, no rounding)
-		local function judge(tierId, top, goal, n)
-			local row = rowOf(tierId, top)
-			local j = { Top = top, Levels = row.Levels, Power = row.Power, N = row.N, Seeds = n, Players = goal.Players, Meets = true, Wins = {}, WorstPct = 100, WorstBoss = bosses[1] }
+		local confirmedAt = {} -- [tierId][goal id][top] = true: the levels judged with the picked rungs' seeds
+		-- fills a judgement from its cells: Meets (every boss; exact counts, no rounding), Full (every fight won), the worst boss
+		local function score(j, goal, cellFor)
 			local worst = huge
 			for _, boss in ipairs(bosses) do
-				local cell = cellOf(tierId, top, boss, goal.Players, n)
+				local cell = cellFor(boss)
 				j.Wins[boss] = cell.wins
+				j.Full = j.Full and cell.wins >= cell.n
 				if cell.wins * 100 < goal.Pct * cell.n then
 					j.Meets = false
 				end
@@ -2655,6 +2821,36 @@ do
 				end
 			end
 			return j
+		end
+		local function judge(tierId, top, goal, n)
+			local row = rowOf(tierId, top)
+			local j = { Top = top, Levels = row.Levels, Power = row.Power, N = row.N, Seeds = n, Players = goal.Players, Meets = true, Full = true, Wins = {}, WorstPct = 100, WorstBoss = bosses[1] }
+			if n == confirm then
+				confirmedAt[tierId] = confirmedAt[tierId] or {}
+				confirmedAt[tierId][goal.Id] = confirmedAt[tierId][goal.Id] or {}
+				confirmedAt[tierId][goal.Id][top] = true
+			end
+			return score(j, goal, function(boss)
+				return cellOf(tierId, top, boss, goal.Players, n)
+			end)
+		end
+		-- one of the game's own teams against a goal, in the goal's group size
+		local function judgeTeam(tierId, gt, goal, n)
+			local j = { Id = gt.Id, Name = gt.Name, Kind = gt.Kind, Label = gt.Label or tostring(gt.Id), Power = gt.Power, Seeds = n, Players = goal.Players, Meets = true, Full = true, Wins = {}, WorstPct = 100, WorstBoss = bosses[1] }
+			return score(j, goal, function(boss)
+				return cellAt("t1", tierId, tostring(gt.Id), gt.Sig or teamSig(gt.Pets), gt.Power, boss, goal.Players, n, gt.Pets)
+			end)
+		end
+		-- the levels of a tier that were judged with the picked rungs' seeds for a goal, highest first
+		local function confirmedLevels(tierId, goal)
+			local tops = {}
+			for top in pairs(confirmedAt[tierId] and confirmedAt[tierId][goal.Id] or {}) do
+				tops[#tops + 1] = top
+			end
+			table.sort(tops, function(a, b)
+				return a > b
+			end)
+			return tops
 		end
 
 		local function note(tierId, top, text)
@@ -2715,6 +2911,7 @@ do
 				end
 				if not candidate then
 					none.Best = closest
+					none.Confirmed = confirmedLevels(tierId, goal)
 					return none
 				end
 			end
@@ -2747,6 +2944,7 @@ do
 					none.Tried[#none.Tried + 1] = topRung
 				end
 				none.Best = best
+				none.Confirmed = confirmedLevels(tierId, goal)
 				return none
 			end
 			while c > lo and judge(tierId, c - 1, goal, confirm).Meets do
@@ -2759,23 +2957,29 @@ do
 			if pick.Under then
 				note(tierId, c - 1, "under " .. goal.Id)
 			end
-			-- does every rung of the sweep meet the goal? Then a pick at the tier's bottom is the tier's floor, not a threshold
+			-- Does every rung of the sweep meet the goal? Then a pick at the tier's bottom is the tier's floor (for the
+			-- reference species), not a threshold. The sweep's seeds alone do not say it (10 of 12 in eight is "83%" and
+			-- cannot tell 70% from a failing rate): a sweep rung ABOVE the pick that is under a full score with the sweep's
+			-- seeds, or fails with them, is run with the picked rungs' seeds first (SweepChecked). One that fails with those
+			-- is a hole above the pick: named (NOT MONOTONE), and "every rung meets" is not said. The pick's own rung is the
+			-- pick (already at the picked rungs' seeds); rungs under the pick keep the sweep's reading
 			pick.SweepAllMeet = true
+			pick.SweepChecked, pick.Holes = {}, {}
 			for _, top in ipairs(sweep) do
 				local j = judge(tierId, top, goal, n)
+				if top == c then
+					j = pick
+				elseif top > c and not (j.Meets and j.Full) then
+					j = judge(tierId, top, goal, confirm)
+					if j.Meets then
+						pick.SweepChecked[#pick.SweepChecked + 1] = j
+					else
+						pick.Holes[#pick.Holes + 1] = j
+					end
+				end
 				pick.SweepAllMeet = pick.SweepAllMeet and j.Meets
 				if not pick.SweepLeast or j.WorstPct < pick.SweepLeast.WorstPct then
 					pick.SweepLeast = j
-				end
-			end
-			-- a sweep rung above the pick that fails the goal: with the picked rungs' seeds too, and named
-			pick.Holes = {}
-			for _, top in ipairs(sweep) do
-				if top > c and not judge(tierId, top, goal, n).Meets then
-					local j = judge(tierId, top, goal, confirm)
-					if not j.Meets then
-						pick.Holes[#pick.Holes + 1] = j
-					end
 				end
 			end
 			return pick
@@ -2871,30 +3075,95 @@ do
 						end
 						add(line .. " | " .. table.concat(notes, ", "))
 					end
+					-- the game's own teams of the tier: the rungs above hold the species fixed, these rows do not
+					local teamRows = entry.teams or {}
+					if #teamRows > 0 then
+						add(fmt("  The game's own teams in this tier (SIM.Stages, each in the fight tier of its highest pet; SIM.RaidBottom), %d seeds a boss:", confirm))
+						local thead = fmt("  %-34s %7s", "team", "power")
+						for _, goal in ipairs(L.Goals) do
+							thead = thead .. fmt(" | %-8s", L.SizeNames[goal.Players])
+							for _, boss in ipairs(bosses) do
+								thead = thead .. fmt(" %4s", L.BossShort[boss] or boss:sub(1, 2))
+							end
+							thead = thead .. " worst"
+						end
+						add(thead .. " | pets")
+						for _, trow in ipairs(teamRows) do
+							local gt = trow.Team
+							local name = gt.Kind == "stage" and (gt.Id .. " " .. gt.Name .. (gt.AlsoBottom and " (= the bottom edge)" or "")) or "Bottom (SIM.RaidBottom)"
+							local line = fmt("  %-34s %7d", name, gt.Power)
+							for _, goal in ipairs(L.Goals) do
+								local j = trow.Goals[goal.Id]
+								line = line .. fmt(" | %-8s", "")
+								for _, boss in ipairs(bosses) do
+									line = line .. fmt(" %3d%%", floor(100 * j.Wins[boss] / max(1, j.Seeds)))
+								end
+								line = line .. fmt(" %4d%%", j.WorstPct)
+							end
+							add(line .. " | " .. petsText(gt.Pets))
+						end
+					end
 					for _, goal in ipairs(L.Goals) do
 						local pick = entry.picks[goal.Id]
 						local size = L.SizeNames[goal.Players]
 						if pick.None then
-							add(fmt("  Goal %s (%s, at least %d%% on every boss): NONE inside the tier", goal.Id, goal.Words, goal.Pct))
+							add(fmt("  Goal %s (%s, at least %d%% on every boss): NONE at any rung of the ladder (the reference species)", goal.Id, goal.Words, goal.Pct))
 							if pick.Walked then
 								add(fmt("      every level from L%d to L%d (%d levels) was run with %d seeds %s on every boss: none meets the goal", pick.Walked.From, pick.Walked.To, pick.Walked.Count, pick.Best.Seeds, size))
 							end
 							for _, j in ipairs(pick.Tried) do
 								add(fmt("      %d seeds %s at L%s (%s): %s, worst %d%% (%s): does not meet", j.Seeds, size, table.concat(j.Levels, "/"), j.Label, winsText(j), j.WorstPct, j.WorstBoss))
 							end
+							-- which levels that rests on: never "no level of the tier" unless every level was run
+							local ran = pick.Confirmed or {}
+							local levelsInTier = tier.Level[2] - tier.Level[1] + 1
+							if #ran >= levelsInTier then
+								add(fmt("      levels run with %d seeds %s: every level of the tier (%d)", pick.Best.Seeds, size, levelsInTier))
+							else
+								local names = {}
+								for i, top in ipairs(ran) do
+									names[i] = "L" .. top
+								end
+								add(fmt("      levels run with %d seeds %s: %s (%d of the tier's %d levels); the other levels were not fought %s with %d seeds", pick.Best.Seeds, size, table.concat(names, ", "), #ran, levelsInTier, size, pick.Best.Seeds))
+							end
+							if pick.GameMeet and #pick.GameMeet > 0 then
+								local met = {}
+								for i, j in ipairs(pick.GameMeet) do
+									met[i] = fmt("%s (power %d) MEETS goal %s with %d seeds %s (%s, worst %d%%)", j.Label, j.Power, goal.Id, j.Seeds, size, winsText(j), j.WorstPct)
+								end
+								add(fmt("      BUT of the game's own teams in this tier %s: `none` is true of the reference species only", table.concat(met, "; ")))
+							elseif pick.GameMeet and #teamRows > 0 then
+								add(fmt("      none of the game's own teams in this tier (%d) meets goal %s with %d seeds %s either", #teamRows, goal.Id, confirm, size))
+							end
 						else
 							add(fmt("  Goal %s (%s, at least %d%% on every boss): L%s, power %d -> N = %d", goal.Id, goal.Words, goal.Pct, table.concat(pick.Levels, "/"), pick.Power, pick.N))
 							add(fmt("      %d seeds %s at L%s (the picked rung): %s, worst %d%% (%s): meets", pick.Seeds, size, table.concat(pick.Levels, "/"), winsText(pick), pick.WorstPct, pick.WorstBoss))
+							for _, j in ipairs(pick.SweepChecked) do
+								add(fmt("      under a full score with the sweep's %d seeds, so run with %d: L%s: %s, worst %d%% (%s): meets", seeds[goal.Players], j.Seeds, table.concat(j.Levels, "/"), winsText(j), j.WorstPct, j.WorstBoss))
+							end
 							if pick.Under then
 								add(fmt("      %d seeds %s at L%s (the rung under it, power %d): %s, worst %d%% (%s): does not meet", pick.Under.Seeds, size, table.concat(pick.Under.Levels, "/"), pick.Under.Power, winsText(pick.Under), pick.Under.WorstPct, pick.Under.WorstBoss))
 							elseif pick.SweepAllMeet then
 								add(fmt("      the picked rung is the tier's bottom and EVERY rung of the sweep meets the goal (the least: %d%% against %s at L%s, %d seeds):", pick.SweepLeast.WorstPct, pick.SweepLeast.WorstBoss, table.concat(pick.SweepLeast.Levels, "/"), pick.SweepLeast.Seeds))
-								add(fmt("      the ladder found NO level inside the tier under which %s fail. N is the tier's floor, not a threshold.", goal.Words))
+								add(fmt("      the ladder found NO level inside the tier under which %s of the reference species fail: for those species N is the tier's floor and not a threshold.", goal.Words))
 							else
 								add("      the picked rung is the tier's bottom: there is no rung under it")
 							end
 							for _, hole in ipairs(pick.Holes) do
 								add(fmt("      NOT MONOTONE: L%s above the pick (power %d) fails with %d seeds %s: %s, worst %d%% (%s)", table.concat(hole.Levels, "/"), hole.Power, hole.Seeds, size, winsText(hole), hole.WorstPct, hole.WorstBoss))
+							end
+							-- does N hold for the game's own teams at or above it?
+							if pick.GameFail and #pick.GameFail > 0 then
+								local failed = {}
+								for i, j in ipairs(pick.GameFail) do
+									failed[i] = fmt("%s (power %d) worst %d%% (%s)", j.Label, j.Power, j.WorstPct, j.WorstBoss)
+								end
+								add(fmt("      N DOES NOT HOLD for the game's own teams: %d of the %d at or above N = %d fail goal %s with %d seeds %s: %s.", #pick.GameFail, pick.GameAtOrAbove, pick.N, goal.Id, confirm, size, table.concat(failed, ", ")))
+								add("      The pick is true of the reference species only: N is not a power at which the group the words name wins.")
+							elseif pick.GameFail and pick.GameAtOrAbove > 0 then
+								add(fmt("      the game's own teams at or above N = %d (%d of them) all meet goal %s with %d seeds %s", pick.N, pick.GameAtOrAbove, goal.Id, confirm, size))
+							elseif pick.GameFail then
+								add(fmt("      none of the game's own teams in this tier is at or above N = %d: N was not tried on a game team", pick.N))
 							end
 						end
 					end
@@ -2922,10 +3191,14 @@ do
 					local parts = {}
 					for _, goal in ipairs(L.Goals) do
 						local pick = entry.picks[goal.Id]
+						local teamIds = {}
+						for i, j in ipairs(pick.GameFail or pick.GameMeet or {}) do
+							teamIds[i] = j.Id
+						end
 						if pick.None then
-							parts[#parts + 1] = fmt("%s (party of %d, %d%%): none (closest L%d: worst %d%% of %d)", goal.Id, goal.Players, goal.Pct, pick.Best.Top, pick.Best.WorstPct, pick.Best.Seeds)
+							parts[#parts + 1] = fmt("%s (party of %d, %d%%): none at the ladder's rungs (closest L%d: worst %d%% of %d)%s", goal.Id, goal.Players, goal.Pct, pick.Best.Top, pick.Best.WorstPct, pick.Best.Seeds, #teamIds > 0 and fmt(" [reference species only: a game team meets it: %s]", table.concat(teamIds, ", ")) or "")
 						else
-							parts[#parts + 1] = fmt("%s (party of %d, %d%%): N = %d (L%s, power %d, worst %d%% of %d)", goal.Id, goal.Players, goal.Pct, pick.N, table.concat(pick.Levels, "/"), pick.Power, pick.WorstPct, pick.Seeds)
+							parts[#parts + 1] = fmt("%s (party of %d, %d%%): N = %d (L%s, power %d, worst %d%% of %d)%s", goal.Id, goal.Players, goal.Pct, pick.N, table.concat(pick.Levels, "/"), pick.Power, pick.WorstPct, pick.Seeds, #teamIds > 0 and fmt(" [reference species only: %s at or above N fail]", table.concat(teamIds, ", ")) or "")
 						end
 					end
 					add(fmt("  %-7s %s", tierId, table.concat(parts, " | ")))
@@ -2947,7 +3220,40 @@ do
 			for _, goal in ipairs(L.Goals) do
 				picks[goal.Id] = pickGoal(tierId, goal, sweep)
 			end
-			res.tiers[tierId] = { rungs = sortedRows(tierId), picks = picks }
+			-- the game's own teams of the tier, with the picked rungs' seeds in each goal's group size on every boss
+			local teamRows = {}
+			for _, gt in ipairs(gameTeamsOf(tierId) or {}) do
+				local trow = { Team = gt, Goals = {} }
+				for _, goal in ipairs(L.Goals) do
+					trow.Goals[goal.Id] = judgeTeam(tierId, gt, goal, confirm)
+				end
+				teamRows[#teamRows + 1] = trow
+				say(fmt("  ladder %-7s %-10s power %6d: the game's own team fought (%d cells run, %d read from the log so far)", tierId, tostring(gt.Id), gt.Power, res.cellsRun, res.cellsReused))
+			end
+			-- a pick is flagged when a game team at or above its N fails the goal; a "none" when a game team meets it
+			for _, goal in ipairs(L.Goals) do
+				local pick = picks[goal.Id]
+				if pick.None then
+					pick.GameMeet = {}
+					for _, trow in ipairs(teamRows) do
+						if trow.Goals[goal.Id].Meets then
+							pick.GameMeet[#pick.GameMeet + 1] = trow.Goals[goal.Id]
+						end
+					end
+				else
+					pick.GameFail, pick.GameAtOrAbove = {}, 0
+					for _, trow in ipairs(teamRows) do
+						if trow.Team.Power >= pick.N then
+							pick.GameAtOrAbove = pick.GameAtOrAbove + 1
+							if not trow.Goals[goal.Id].Meets then
+								pick.GameFail[#pick.GameFail + 1] = trow.Goals[goal.Id]
+							end
+						end
+					end
+					pick.GameHold = #pick.GameFail == 0
+				end
+			end
+			res.tiers[tierId] = { rungs = sortedRows(tierId), picks = picks, teams = teamRows }
 			res.table = tableText()
 			fs.write(tablePath, res.table)
 			say(fmt("  ladder %-7s done: table written to %s", tierId, tablePath))
@@ -2959,6 +3265,13 @@ do
 			local function add(s)
 				f[#f + 1] = s
 			end
+			local function quotedIds(judgements)
+				local ids = {}
+				for i, j in ipairs(judgements or {}) do
+					ids[i] = fmt("%q", tostring(j.Id))
+				end
+				return table.concat(ids, ", ")
+			end
 			local function judged(j)
 				local wins = {}
 				for _, boss in ipairs(bosses) do
@@ -2969,18 +3282,31 @@ do
 			add("-- tools/fixtures/c16_recommended.lua: WRITTEN BY tools/sim_battle.lua's opt-in ladder mode (SIM_BATTLE=\"ladder ...\"); never by hand.")
 			add("-- held-calls PLAN.md section 4, C16 step 1: per fight tier the candidate \"Recommended power\" N of each goal the owner's")
 			add("-- question Q4 offers, the rung it was measured on and the seeds. Goal A = a full party of eight wins at least 70% on")
-			add("-- every boss; goal B = three teams win at least half on every boss (false = no rung inside the tier; Closest says how")
-			add("-- far the best rung is; EveryLevelFrom / To: every level in that range was run with Seeds and none met the goal).")
+			add("-- every boss; goal B = three teams win at least half on every boss (false = no RUNG OF THE LADDER meets it; Closest")
+			add("-- says how far the best rung is; Confirmed = the levels that were run with Seeds, highest first: the other levels of")
+			add("-- the tier were not; EveryLevelFrom / To: every level in that range was run with Seeds and none met the goal).")
 			add("-- N = the rung's BattleCatalog.TeamPower rounded UP to two significant digits. Wins are out of")
 			add("-- Seeds fights (seeds 1..Seeds of SIM.raidCell) in a group of Players. Bottom = the picked rung is the tier's bottom;")
-			add("-- SweepAllMeet = every rung of the sweep meets the goal (with Bottom: N is the tier's floor, not a threshold: the")
-			add("-- ladder found no level inside the tier under which the group fails). Fights: three recorded fights for the drift")
+			add("-- SweepAllMeet = every rung of the sweep meets the goal (with Bottom: for the reference species N is the tier's floor,")
+			add("-- not a threshold); SweepChecked = the sweep rungs that were under a full score with the sweep's seeds and were run")
+			add("-- with Seeds before that was said.")
+			add("-- THE RUNGS HOLD THE SPECIES FIXED (the tier's reference team, only Level moved), so N is a number for those species.")
+			add("-- GameTeams = the game's own teams of the tier (SIM.Stages in the fight tier of their highest pet; Kind \"bottom\" =")
+			add("-- SIM.RaidBottom): their power and, per goal, the wins in that goal's group size. On a goal: GameTeamsHold = false")
+			add("-- when a game team AT OR ABOVE N fails it (GameTeamsFail names them; GameTeamsAtOrAbove = how many were at or above")
+			add("-- N, 0 = N was not tried on a game team). On a goal that is false: Closest.<goal>.GameTeamsMeet = the game teams that")
+			add("-- DO meet it. ASK SIM.ladderNHolds(fixture, tier, goal) BEFORE TAKING AN N (hc_c16_recommended must): an N whose")
+			add("-- GameTeamsHold is false is not a power at which the group the words name wins.")
+			add("-- Fights: three recorded fights for the drift")
 			add("-- pin, one a group size (SIM.ladderFight(Boss, Tier, Players, Seed, SIM.ladderTeam(Tier, Top)) -> Won, Seconds). The")
 			add("-- proof itself is the ladder's table (C16_recommended_table.txt) and its stamped log. A balance change: run the ladder again.")
+			add(fmt("-- This file's cells: fought in the run that wrote it: %d; cells read from the log: %d (a log line is read only", res.cellsRun, res.cellsReused))
+			add("-- under the same tier numbers, BossRules and boss numbers; after any other balance change delete the log first).")
 			add("return {")
 			add(fmt("\tCommand = %q,", args))
 			add(fmt("\tStep = %d,", step))
 			add(fmt("\tSeeds = { Alone = %d, Three = %d, Eight = %d, Confirm = %d, First = 1 },", seeds[1], seeds[3], seeds[8], confirm))
+			add(fmt("\tCells = { Fought = %d, FromLog = %d },", res.cellsRun, res.cellsReused))
 			local quoted = {}
 			for i, boss in ipairs(bosses) do
 				quoted[i] = fmt("%q", boss)
@@ -3009,11 +3335,21 @@ do
 					local pick = entry.picks[goal.Id]
 					if pick.None then
 						add(fmt("\t\t\t%s = false,", goal.Id))
-						closest[#closest + 1] = fmt("\t\t\t\t%s = { %s%s },", goal.Id, judged(pick.Best), pick.Walked and fmt(", EveryLevelFrom = %d, EveryLevelTo = %d", pick.Walked.From, pick.Walked.To) or "")
+						closest[#closest + 1] = fmt("\t\t\t\t%s = { %s%s, Confirmed = { %s }, GameTeamsMeet = { %s } },", goal.Id, judged(pick.Best), pick.Walked and fmt(", EveryLevelFrom = %d, EveryLevelTo = %d", pick.Walked.From, pick.Walked.To) or "", list(pick.Confirmed or {}), quotedIds(pick.GameMeet))
 					else
 						add(fmt("\t\t\t%s = {", goal.Id))
 						add(fmt("\t\t\t\tN = %d, %s,", pick.N, judged(pick)))
+						add(fmt("\t\t\t\tGameTeamsHold = %s, GameTeamsAtOrAbove = %d, GameTeamsFail = { %s },", tostring(pick.GameHold == true), pick.GameAtOrAbove or 0, quotedIds(pick.GameFail)))
 						add(fmt("\t\t\t\tBottom = %s, SweepAllMeet = %s,", tostring(pick.Under == false), tostring(pick.SweepAllMeet)))
+						if #pick.SweepChecked > 0 then
+							add("\t\t\t\tSweepChecked = {")
+							for _, j in ipairs(pick.SweepChecked) do
+								add(fmt("\t\t\t\t\t{ %s },", judged(j)))
+							end
+							add("\t\t\t\t},")
+						else
+							add("\t\t\t\tSweepChecked = {},")
+						end
 						if pick.Under then
 							add(fmt("\t\t\t\tUnder = { %s },", judged(pick.Under)))
 						else
@@ -3038,6 +3374,25 @@ do
 					end
 					add("\t\t\t},")
 				end
+				add("\t\t\tGameTeams = {")
+				for _, trow in ipairs(entry.teams or {}) do
+					local gt = trow.Team
+					local goals = {}
+					for _, goal in ipairs(L.Goals) do
+						local j = trow.Goals[goal.Id]
+						local wins = {}
+						for _, boss in ipairs(bosses) do
+							wins[#wins + 1] = fmt("%s = %d", boss, j.Wins[boss])
+						end
+						goals[#goals + 1] = fmt("\t\t\t\t\t%s = { Players = %d, Seeds = %d, Meets = %s, WorstPct = %d, WorstBoss = %q, Wins = { %s } },", goal.Id, j.Players, j.Seeds, tostring(j.Meets), j.WorstPct, j.WorstBoss, table.concat(wins, ", "))
+					end
+					add(fmt("\t\t\t\t{ Id = %q, Name = %q, Kind = %q, AlsoBottom = %s, Power = %d, Pets = %q,", tostring(gt.Id), tostring(gt.Name), tostring(gt.Kind), tostring(gt.AlsoBottom == true), gt.Power, petsText(gt.Pets)))
+					for _, line in ipairs(goals) do
+						add(line)
+					end
+					add("\t\t\t\t},")
+				end
+				add("\t\t\t},")
 				add("\t\t},")
 			end
 			add("\t},")
@@ -3131,8 +3486,19 @@ SIM.ranks = ranks
 SIM.median = median
 SIM.parseArgs = parseArgs
 
+-- The command line's entry: what this file runs when it is not loaded as a library. SIM.main's own returns, except
+-- that a ladder run that did not run (REFUSED: no out=, an unknown tier or boss) is an ERROR, so the process ends
+-- non-zero and tools/hc_run.py never stamps a run that fought nothing "exit=0 status=ok". The report is not touched.
+function SIM.cli(argString)
+	local ok, a, b = SIM.main(argString)
+	if parseArgs(argString).ladder and ok ~= true then
+		error("sim_battle ladder: refused, nothing was fought (the REFUSED line above says why)", 0)
+	end
+	return ok, a, b
+end
+
 if SIM_BATTLE_LIBRARY then
 	return SIM
 end
 
-return SIM.main(os.getenv and os.getenv("SIM_BATTLE") or SIM_BATTLE_ARGS or "")
+return SIM.cli(os.getenv and os.getenv("SIM_BATTLE") or SIM_BATTLE_ARGS or "")

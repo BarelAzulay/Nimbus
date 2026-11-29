@@ -704,6 +704,13 @@ local function serverScenarios()
 		fsStale.files[CELLS] = (fs.files[CELLS]:gsub("(\ncell v1 Starter %d+ [%d/]+ )(%d+)", function(head, power)
 			return head .. tostring(tonumber(power) + 1)
 		end))
+		-- (fix round 1) ... and the same for the game's own teams' lines (`cell t1 <tier> <team> <its pets> <TeamPower>`)
+		local teamLines = 0
+		fsStale.files[CELLS] = (fsStale.files[CELLS]:gsub("(\ncell t1 Starter %S+ %S+ )(%d+)", function(head, power)
+			teamLines = teamLines + 1
+			return head .. tostring(tonumber(power) + 1)
+		end))
+		T.check(teamLines == 6 * 2, "ladder cells: the small real run logged the game's own Starter teams too (six teams, in eight and in three, one boss: 12 `cell t1` lines)", fmt("%d lines", teamLines))
 		local staleOpts = {}
 		for k, v in pairs(opts) do
 			staleOpts[k] = v
