@@ -42,6 +42,50 @@ Flags only raise a route: `--saves --money --security --live --hard-to-undo --ma
 `--studio-only` raises the route but not the level, since the owner's look is the test there. An unknown kind exits 2 and lists the kinds (`other` is the table's default, Opus high with
 a Fable high review). Change a route in the spec and here together; `test_pick_model.py` pins the table and the floors.
 
+## Slot wrapper: `hc_run.py` (held-calls, one heavy process per lane)
+
+`hc_run.py` (Python 3.12, standard library only; the memory reading is ctypes `GlobalMemoryStatusEx`) enforces the
+held-calls memory rule, `.superpowers/held-calls/PLAN.md` 2.4. **Every heavy run of that build goes through it**:
+`smoke.py`, `smoke_parallel.py`, `render_gui.py`, `look_pins.py`, `battle_hud_no_overlap.py`, `stroke_walk.py`,
+`test_render_sheets.py`, `save_roundtrip.py`, `sim_battle.lua`, `sim_measure.py`, `run_checks.sh`, the place rebuild.
+`check.mjs`, `syntax.py`, `count_locals.py`, `sim_tycoon.py` and git need no slot.
+
+```sh
+py -3.12 tools/hc_run.py --lane hc-fight -- py -3.12 tools/smoke.py --quick --only hc_pay_same,p4ring_run
+py -3.12 tools/hc_run.py --lane hc-fight --log ../.superpowers/held-calls/evidence/hc-fight/gate1.log -- py -3.12 tools/smoke.py --quick --only a,b
+py -3.12 tools/hc_run.py --lane integrator -- py -3.12 tools/look_pins.py      # the integrator's runs count as a lane
+py -3.12 tools/hc_run.py --suite --log W1_smoke.log -- py -3.12 tools/smoke.py --quick   # the whole suite: integrator only
+py -3.12 tools/hc_run.py --status            # who holds which slot, the memory now, the last stale removals (--json too)
+py -3.12 tools/hc_run.py --check-log FILE    # exit 0 = both stamps there and matching the ledger; 1 = not evidence
+py -3.12 tools/hc_run.py --self-test         # = py -3.12 tools/test_hc_run.py (27 offline tests, about 20 s)
+```
+
+- **Slots** are lock folders `.superpowers/held-calls/slots/<lane>.lock/owner.json` in the main checkout (found
+  through git's common dir, so every worktree shares one set). One lock per lane name: a lane's builder, reviewers and
+  gate agents share it. Lane names are fixed (`integrator`, `hc-hud` ... `hc-tasks`, `hc-gate`); a typo exits 2.
+- **A lane slot starts** only when, under one short mutex: there is no `suite.lock`; fewer than 3 lane locks; the
+  lane's own lock is free; at least **2.0 GB** of physical memory is available; no other slot started in the last
+  60 s. Otherwise it waits (a poll every 20 s, printing why) up to `--wait` minutes (default 60), then **exits 75
+  without running**. A whole-suite command (`smoke.py` without `--only`, `run_checks.sh` without `--only` / `--static`)
+  is refused under `--lane` (exit 2).
+- **`--suite`** makes `suite.lock` at once (no slot starts from then on), waits until no lane lock is left and
+  **3.9 GB** is available (while short it prints the five largest processes; it closes nothing), and holds the lock
+  until the command ends.
+- **Stamps**: the log it tees (default `slots/logs/<lane>_<time>_<id>.log`; `--log` must not exist yet) starts with
+  `HC_RUN lane=... avail=...GB start=... id=... slot=... pid=... cmd=...` and ends with `HC_RUN_END lane=... exit=N
+  status=ok|failed|killed|interrupted end=... secs=... id=...`; both are also written to `slots/runs.log`. **A gate
+  log without both stamps is not evidence**; `--check-log` checks them against the ledger and prints the command's
+  exit code. `status=killed` (a memory exit code or a MemoryError) means run it again, alone. The wrapper returns the
+  command's own exit code.
+- **Stale locks**: a lock whose wrapper and command PIDs are both gone (or reused: the recorded start time differs),
+  or a folder with no `owner.json` for 2 minutes, is removed at the next poll or `--status` and noted in
+  `slots/stale.log`, so a killed agent cannot block a lane for ever. The wrapper never kills a process.
+- A command run by the wrapper that calls it again for the same lane (or anything inside `--suite`) runs in the
+  parent's slot (stamp `nested=<id>`); asking for another lane from inside a lane's slot exits 2.
+- `test_hc_run.py` runs the real wrapper against a temporary slots folder with the memory faked
+  (`HC_RUN_SLOTS`, `HC_RUN_FAKE_AVAIL_GB`, `HC_RUN_POLL_S`, `HC_RUN_SETTLE_S`). The wrapper honours those overrides
+  **only** for a folder that is not the real one, so they cannot loosen the rule for real runs.
+
 ## Place verifier: is the place file up to date?
 
 `verify_place.py` checks a Rojo-built place against `src/` (Python 3 only, no other packages): every

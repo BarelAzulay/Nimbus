@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""Offline self-test of tools/hc_run.py, the held-calls slot wrapper (PLAN.md 2.4). Exit code 0 = all passed.
+
+    py -3.12 tools/test_hc_run.py          (or: py -3.12 tools/hc_run.py --self-test)
+
+Every test runs the real wrapper as a subprocess against a temporary slots folder (HC_RUN_SLOTS), with the memory
+reading faked (HC_RUN_FAKE_AVAIL_GB), a short poll and no settle window. The wrapper honours those overrides only
+for a folder that is not the real `.superpowers/held-calls/slots` (test_overrides_ignored_for_real_slots), so the
+test can never loosen the rule for real runs. Covered: a lock taken and freed, two lanes at once, a lane's lock
+held, the 3-lane ceiling, the 60 s settle window, the memory floor faked low, stale locks (dead PID, reused PID,
+an owner-less folder), the suite alone (waits for lanes, blocks new slots, its own floor, the five largest
+processes), the whole suite refused under --lane, the stamps and --check-log, --status, nested runs.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+SCRIPT = os.path.join(HERE, "hc_run.py")
+PY = sys.executable
+
+WAIT_FOR_FILE = "import os,sys,time\nwhile not os.path.exists(sys.argv[1]): time.sleep(0.05)\n"
+TOUCH = "import sys\nopen(sys.argv[1], 'w').write('ran')\n"
+
+
+def read(path):
+    with open(path, encoding="utf-8") as fh:
+        return fh.read()
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+
+def load_module():
+    import hc_run  # noqa: E402  (imported late so a missing tool is a red test, not an import crash)
+    return hc_run
+
+
+class HcRunTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="hc_run_test_")
+        self.slots = os.path.join(self.tmp, "slots")
+        self.holders = []
+
+    def tearDown(self):
+        for proc, release in self.holders:
+            if proc.poll() is None:
+                open(release, "w").close()
+                try:
+                    proc.communicate(timeout=20)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.communicate()
+            if proc.stdout and not proc.stdout.closed:
+                proc.stdout.close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    # ---- helpers -------------------------------------------------------------------------------------------
+    def env(self, **extra):
+        env = dict(os.environ)
+        for key in list(env):
+            if key.startswith("HC_RUN_"):
+                del env[key]
+        env.update({"HC_RUN_SLOTS": self.slots, "HC_RUN_FAKE_AVAIL_GB": "8", "HC_RUN_POLL_S": "0.1",
+                    "HC_RUN_SETTLE_S": "0", "PYTHONIOENCODING": "utf-8"})
+        env.update({k: str(v) for k, v in extra.items()})
+        return env
+
+    def run_hc(self, args, timeout=60, **env):
+        res = subprocess.run([PY, SCRIPT] + args, env=self.env(**env), capture_output=True, timeout=timeout)
+        res.out = res.stdout.decode("utf-8", "replace") + res.stderr.decode("utf-8", "replace")
+        return res
+
+    def path(self, name):
+        return os.path.join(self.tmp, name)
+
+    def hold(self, slot_args, tag, **env):
+        """Start a wrapper that holds its slot until the test releases it; return when the command runs."""
+        release = self.path("release_" + tag)
+        started = self.path("started_" + tag)
+        code = "import os,sys,time\nopen(sys.argv[2],'w').close()\n" \
+               "while not os.path.exists(sys.argv[1]): time.sleep(0.05)\n"
+        proc = subprocess.Popen([PY, SCRIPT] + slot_args + ["--wait", "0.5", "--", PY, "-c", code, release, started],
+                                env=self.env(**env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.holders.append((proc, release))
+        deadline = time.time() + 30
+        while not os.path.exists(started):
+            if proc.poll() is not None:
+                self.fail("holder %s exited early: %s" % (tag, proc.stdout.read().decode("utf-8", "replace")))
+            if time.time() > deadline:
+                self.fail("holder %s never started its command" % tag)
+            time.sleep(0.05)
+        return proc, release
+
+    def release(self, holder):
+        proc, release = holder
+        open(release, "w").close()
+        out = proc.communicate(timeout=30)[0].decode("utf-8", "replace")
+        return proc.returncode, out
+
+    def lock_dir(self, name):
+        return os.path.join(self.slots, name + ".lock")
+
+    def write_lock(self, name, owner):
+        os.makedirs(self.lock_dir(name), exist_ok=True)
+        with open(os.path.join(self.lock_dir(name), "owner.json"), "w", encoding="utf-8") as fh:
+            json.dump(owner, fh)
+
+    def dead_pid(self):
+        p = subprocess.Popen([PY, "-c", "pass"])
+        p.wait()
+        return p.pid
+
+    # ---- a lock taken and freed ----------------------------------------------------------------------------
+    def test_lane_run_takes_and_frees_lock_with_stamps(self):
+        log = self.path("run.log")
+        res = self.run_hc(["--lane", "hc-pets", "--log", log, "--", PY, "-c", "print('hello from the command')"])
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertIn("hello from the command", res.out)
+        self.assertFalse(os.path.exists(self.lock_dir("hc-pets")), "the lock must be freed after the run")
+        lines = [l for l in read(log).splitlines() if l.strip()]
+        self.assertTrue(lines[0].startswith("HC_RUN lane=hc-pets avail=8.00GB start="), lines[0])
+        self.assertIn(" cmd=", lines[0])
+        self.assertIn("hello from the command", lines[1])
+        self.assertTrue(lines[-1].startswith("HC_RUN_END lane=hc-pets exit=0 status=ok"), lines[-1])
+        chk = self.run_hc(["--check-log", log])
+        self.assertEqual(chk.returncode, 0, chk.out)
+        self.assertIn("exit=0", chk.out)
+
+    def test_exit_code_passes_through(self):
+        log = self.path("fail.log")
+        res = self.run_hc(["--lane", "hc-signs", "--log", log, "--", PY, "-c", "import sys; sys.exit(3)"])
+        self.assertEqual(res.returncode, 3, res.out)
+        last = read(log).splitlines()[-1]
+        self.assertTrue(last.startswith("HC_RUN_END lane=hc-signs exit=3 status=failed"), last)
+        chk = self.run_hc(["--check-log", log])
+        self.assertEqual(chk.returncode, 0, "the stamps are valid even when the command failed: " + chk.out)
+        self.assertIn("exit=3", chk.out)
+
+    def test_default_log_under_slots_logs(self):
+        res = self.run_hc(["--lane", "integrator", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 0, res.out)
+        logs = os.listdir(os.path.join(self.slots, "logs"))
+        self.assertEqual(len(logs), 1, logs)
+        self.assertTrue(logs[0].startswith("integrator_"), logs)
+
+    def test_existing_log_is_not_overwritten(self):
+        log = self.path("old.log")
+        write(log, "old evidence\n")
+        res = self.run_hc(["--lane", "hc-pets", "--log", log, "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 2, res.out)
+        self.assertEqual(read(log), "old evidence\n")
+
+    # ---- two lanes, a lane's lock held, the ceiling, the settle window -------------------------------------
+    def test_two_lanes_at_once(self):
+        holder = self.hold(["--lane", "hc-pets"], "pets")
+        res = self.run_hc(["--lane", "hc-signs", "--wait", "0.05", "--", PY, "-c", "print('second lane ran')"])
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertIn("second lane ran", res.out)
+        rc, out = self.release(holder)
+        self.assertEqual(rc, 0, out)
+
+    def test_same_lane_waits_then_gives_up_75(self):
+        holder = self.hold(["--lane", "hc-pets"], "pets")
+        marker = self.path("marker")
+        res = self.run_hc(["--lane", "hc-pets", "--wait", "0.01", "--", PY, "-c", TOUCH, marker])
+        self.assertEqual(res.returncode, 75, res.out)
+        self.assertFalse(os.path.exists(marker), "the command must not run while the lane's lock is held")
+        self.assertIn("hc-pets.lock is held", res.out)
+        self.release(holder)
+        res = self.run_hc(["--lane", "hc-pets", "--wait", "0.05", "--", PY, "-c", TOUCH, marker])
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertTrue(os.path.exists(marker))
+
+    def test_waiter_starts_when_the_lock_frees(self):
+        holder = self.hold(["--lane", "hc-pets"], "pets")
+        marker = self.path("marker")
+        waiter = subprocess.Popen([PY, SCRIPT, "--lane", "hc-pets", "--wait", "0.5", "--", PY, "-c", TOUCH, marker],
+                                  env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        time.sleep(1.0)
+        self.assertFalse(os.path.exists(marker))
+        self.release(holder)
+        out = waiter.communicate(timeout=30)[0].decode("utf-8", "replace")
+        self.assertEqual(waiter.returncode, 0, out)
+        self.assertTrue(os.path.exists(marker))
+
+    def test_three_lane_ceiling(self):
+        for lane in ("hc-pets", "hc-signs", "hc-hud"):
+            self.hold(["--lane", lane], lane)
+        res = self.run_hc(["--lane", "hc-fight", "--wait", "0.01", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 75, res.out)
+        self.assertIn("3 lane locks", res.out)
+
+    def test_settle_window_after_a_slot_starts(self):
+        self.hold(["--lane", "hc-pets"], "pets")
+        res = self.run_hc(["--lane", "hc-signs", "--wait", "0.01", "--", PY, "-c", "print(1)"], HC_RUN_SETTLE_S=60)
+        self.assertEqual(res.returncode, 75, res.out)
+        self.assertIn("started", res.out)
+        self.assertIn("60 s", res.out)
+
+    # ---- the memory floor faked low ------------------------------------------------------------------------
+    def test_memory_floor_faked_low(self):
+        marker = self.path("marker")
+        res = self.run_hc(["--lane", "hc-pets", "--wait", "0.01", "--", PY, "-c", TOUCH, marker],
+                          HC_RUN_FAKE_AVAIL_GB="1.99")
+        self.assertEqual(res.returncode, 75, res.out)
+        self.assertFalse(os.path.exists(marker))
+        self.assertIn("1.99 GB available", res.out)
+        self.assertIn("2.00 GB", res.out)
+        self.assertFalse(os.path.exists(self.lock_dir("hc-pets")))
+        res = self.run_hc(["--lane", "hc-pets", "--wait", "0.01", "--", PY, "-c", TOUCH, marker],
+                          HC_RUN_FAKE_AVAIL_GB="2.0")
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertTrue(os.path.exists(marker))
+
+    def test_overrides_ignored_for_real_slots(self):
+        hc = load_module()
+        real = hc.real_slots_dir()
+        cfg = hc.load_config({"HC_RUN_SLOTS": real, "HC_RUN_FAKE_AVAIL_GB": "99", "HC_RUN_POLL_S": "0.1",
+                              "HC_RUN_SETTLE_S": "0"})
+        self.assertFalse(cfg.test_mode)
+        self.assertIsNone(cfg.fake_avail_gb)
+        self.assertEqual((cfg.poll_s, cfg.settle_s), (20.0, 60.0))
+        cfg = hc.load_config({"HC_RUN_FAKE_AVAIL_GB": "99"})
+        self.assertIsNone(cfg.fake_avail_gb, "no fake memory without a test slots folder")
+        cfg = hc.load_config({"HC_RUN_SLOTS": self.slots, "HC_RUN_FAKE_AVAIL_GB": "1.5"})
+        self.assertTrue(cfg.test_mode)
+        self.assertEqual(cfg.fake_avail_gb, 1.5)
+
+    def test_real_memory_reading(self):
+        hc = load_module()
+        gb = hc.real_avail_gb()
+        self.assertGreater(gb, 0.05)
+        self.assertLess(gb, 4096)
+
+    # ---- stale locks -------------------------------------------------------------------------------------
+    def test_stale_lock_dead_pid_is_cleared(self):
+        self.write_lock("hc-pets", {"lane": "hc-pets", "slot": "hc-pets", "id": "deadbeef0000",
+                                    "pid": self.dead_pid(), "pid_ct": 1, "start_epoch": time.time() - 999})
+        res = self.run_hc(["--lane", "hc-pets", "--wait", "0.05", "--", PY, "-c", "print('after stale')"])
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertIn("after stale", res.out)
+        stale = read(os.path.join(self.slots, "stale.log"))
+        self.assertIn("hc-pets", stale)
+        self.assertIn("deadbeef0000", stale)
+
+    def test_stale_lock_reused_pid_is_cleared(self):
+        # an alive PID whose start time does not match the one recorded = the PID was reused
+        self.write_lock("hc-signs", {"lane": "hc-signs", "slot": "hc-signs", "id": "reused000000",
+                                     "pid": os.getpid(), "pid_ct": 12345, "start_epoch": time.time() - 999})
+        res = self.run_hc(["--lane", "hc-signs", "--wait", "0.05", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertIn("reused000000", read(os.path.join(self.slots, "stale.log")))
+
+    def test_live_lock_is_not_stale(self):
+        hc = load_module()
+        self.write_lock("hc-signs", {"lane": "hc-signs", "slot": "hc-signs", "id": "alive0000000",
+                                     "pid": os.getpid(), "pid_ct": hc.proc_create_time(os.getpid()),
+                                     "start_epoch": time.time() - 999})
+        res = self.run_hc(["--lane", "hc-signs", "--wait", "0.01", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 75, res.out)
+        self.assertTrue(os.path.isdir(self.lock_dir("hc-signs")))
+
+    def test_child_alive_keeps_the_lock(self):
+        # the wrapper's PID is gone but its command still runs: the memory is still in use, so not stale
+        hc = load_module()
+        self.write_lock("hc-hud", {"lane": "hc-hud", "slot": "hc-hud", "id": "orphan000000",
+                                   "pid": self.dead_pid(), "pid_ct": 1, "child_pid": os.getpid(),
+                                   "child_ct": hc.proc_create_time(os.getpid()), "start_epoch": time.time() - 999})
+        res = self.run_hc(["--lane", "hc-hud", "--wait", "0.01", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 75, res.out)
+
+    def test_ownerless_lock_folder(self):
+        os.makedirs(self.lock_dir("hc-fight"))
+        res = self.run_hc(["--lane", "hc-fight", "--wait", "0.01", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 75, "a young folder without owner.json is a lock being written: " + res.out)
+        old = time.time() - 600
+        os.utime(self.lock_dir("hc-fight"), (old, old))
+        res = self.run_hc(["--lane", "hc-fight", "--wait", "0.05", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertIn("no owner.json", read(os.path.join(self.slots, "stale.log")))
+
+    # ---- the suite alone ---------------------------------------------------------------------------------
+    def test_suite_waits_for_lane_locks(self):
+        self.hold(["--lane", "hc-pets"], "pets")
+        marker = self.path("marker")
+        res = self.run_hc(["--suite", "--wait", "0.01", "--", PY, "-c", TOUCH, marker])
+        self.assertEqual(res.returncode, 75, res.out)
+        self.assertIn("hc-pets", res.out)
+        self.assertFalse(os.path.exists(marker))
+        self.assertFalse(os.path.exists(self.lock_dir("suite")), "a suite that gave up frees suite.lock")
+
+    def test_suite_lock_blocks_new_slots(self):
+        suite = self.hold(["--suite"], "suite")
+        res = self.run_hc(["--lane", "hc-pets", "--wait", "0.01", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 75, res.out)
+        self.assertIn("suite.lock", res.out)
+        res = self.run_hc(["--suite", "--wait", "0.01", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 75, "one suite at a time: " + res.out)
+        rc, out = self.release(suite)
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(os.path.exists(self.lock_dir("suite")))
+        res = self.run_hc(["--lane", "hc-pets", "--wait", "0.05", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 0, res.out)
+
+    def test_waiting_suite_blocks_new_slots(self):
+        # a suite waiting for lanes already holds suite.lock, so no new lane slips in ahead of it
+        holder = self.hold(["--lane", "hc-pets"], "pets")
+        suite = subprocess.Popen([PY, SCRIPT, "--suite", "--wait", "0.5", "--", PY, "-c", "print('suite ran')"],
+                                 env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        deadline = time.time() + 20
+        while not os.path.exists(os.path.join(self.lock_dir("suite"), "owner.json")):
+            self.assertLess(time.time(), deadline, "the suite never made suite.lock")
+            time.sleep(0.05)
+        res = self.run_hc(["--lane", "hc-signs", "--wait", "0.01", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 75, res.out)
+        self.release(holder)
+        out = suite.communicate(timeout=30)[0].decode("utf-8", "replace")
+        self.assertEqual(suite.returncode, 0, out)
+        self.assertIn("suite ran", out)
+
+    def test_suite_memory_floor(self):
+        res = self.run_hc(["--suite", "--wait", "0.01", "--", PY, "-c", "print(1)"], HC_RUN_FAKE_AVAIL_GB="3.8")
+        self.assertEqual(res.returncode, 75, res.out)
+        self.assertIn("3.90 GB", res.out)
+        self.assertIn("largest processes", res.out)
+        log = self.path("suite.log")
+        res = self.run_hc(["--suite", "--wait", "0.01", "--log", log, "--", PY, "-c", "print(1)"],
+                          HC_RUN_FAKE_AVAIL_GB="3.9")
+        self.assertEqual(res.returncode, 0, res.out)
+        first = read(log).split("\n")[0]
+        self.assertTrue(first.startswith("HC_RUN lane=suite avail=3.90GB"), first)
+
+    def test_whole_suite_refused_under_lane(self):
+        hc = load_module()
+        whole = [["py", "-3.12", "tools/smoke.py", "--quick"], ["python3", "tools/smoke.py"],
+                 ["bash", "tools/run_checks.sh"], ["bash", "tools/run_checks.sh", "--smoke"]]
+        part = [["py", "-3.12", "tools/smoke.py", "--quick", "--only", "boot"],
+                ["py", "-3.12", "tools/smoke.py", "--quick", "--only=boot,x"], ["py", "tools/smoke.py", "--list-json"],
+                ["bash", "tools/run_checks.sh", "--static"], ["bash", "tools/run_checks.sh", "--smoke", "--only", "a"],
+                ["py", "-3.12", "tools/render_gui.py", "lobby", "--size", "844x390", "-o", "x.png"]]
+        for cmd in whole:
+            self.assertTrue(hc.is_whole_suite(cmd), cmd)
+        for cmd in part:
+            self.assertFalse(hc.is_whole_suite(cmd), cmd)
+        res = self.run_hc(["--lane", "hc-pets", "--", "py", "-3.12", "tools/smoke.py", "--quick"])
+        self.assertEqual(res.returncode, 2, res.out)
+        self.assertIn("--suite", res.out)
+
+    # ---- usage, status, check-log, nesting ---------------------------------------------------------------
+    def test_unknown_lane_and_missing_command(self):
+        res = self.run_hc(["--lane", "hc_pets", "--", PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 2, res.out)
+        self.assertIn("hc-pets", res.out, "the error lists the known lanes")
+        res = self.run_hc(["--lane", "hc-pets"])
+        self.assertEqual(res.returncode, 2, res.out)
+
+    def test_status_lists_holders(self):
+        holder = self.hold(["--lane", "hc-pets"], "pets")
+        res = self.run_hc(["--status"])
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertIn("hc-pets", res.out)
+        self.assertIn("pid %d" % holder[0].pid, res.out)
+        self.assertIn("1 of 3", res.out)
+        res = self.run_hc(["--status", "--json"])
+        data = json.loads(res.stdout.decode("utf-8"))
+        self.assertEqual([l["lane"] for l in data["locks"]], ["hc-pets"])
+        self.assertIsNone(data["suite"])
+        self.assertEqual(data["avail_gb"], 8.0)
+
+    def test_check_log_rejects_bad_logs(self):
+        log = self.path("good.log")
+        self.assertEqual(self.run_hc(["--lane", "hc-pets", "--log", log, "--", PY, "-c", "print(1)"]).returncode, 0)
+        text = read(log)
+        no_end = self.path("no_end.log")
+        write(no_end, "\n".join(text.splitlines()[:-1]) + "\n")
+        self.assertEqual(self.run_hc(["--check-log", no_end]).returncode, 1)
+        forged = self.path("forged.log")
+        write(forged, text.replace("id=", "id=f"))
+        res = self.run_hc(["--check-log", forged])
+        self.assertEqual(res.returncode, 1, res.out)
+        changed = self.path("changed_exit.log")
+        write(changed, text.replace(" exit=0 ", " exit=1 "))
+        self.assertEqual(self.run_hc(["--check-log", changed]).returncode, 1)
+        plain = self.path("plain.log")
+        write(plain, "12 passed\n")
+        self.assertEqual(self.run_hc(["--check-log", plain]).returncode, 1)
+
+    def test_nested_run_shares_the_parent_slot(self):
+        inner_log = self.path("inner.log")
+        log = self.path("outer.log")
+        res = self.run_hc(["--lane", "hc-pets", "--log", log, "--", PY, SCRIPT, "--lane", "hc-pets", "--log",
+                           inner_log, "--wait", "0", "--", PY, "-c", "print('inner ran')"])
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertIn("inner ran", res.out)
+        self.assertIn("nested=", read(inner_log).split("\n")[0])
+        res = self.run_hc(["--lane", "hc-pets", "--", PY, SCRIPT, "--lane", "hc-signs", "--wait", "0", "--",
+                           PY, "-c", "print(1)"])
+        self.assertEqual(res.returncode, 2, "a run inside one lane's slot may not take a second lane: " + res.out)
+
+    def test_help_names_the_rules(self):
+        res = self.run_hc(["--help"])
+        self.assertEqual(res.returncode, 0, res.out)
+        for word in ("--lane", "--suite", "--status", "--check-log", "--self-test", "2.0", "3.9", "75",
+                     "stale", "HC_RUN"):
+            self.assertIn(word, res.out)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
