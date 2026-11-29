@@ -38,6 +38,19 @@
 --   medal's share), a watcher who walks in, the best raiders leaving, long 2- and 3-byte names, the last Share of a lost
 --   fight, a shutdown and a result without Shares; in hc_pay_same the rng's next number, the helper's AddPetXp fallback,
 --   a Pro pack owner (the source string is money) and every level-up's source.
+--   Review round 1 (the stage S adversarial review, 2026-11-29): in hc_c21_quiet_rounds a WON round whose end fails after
+--   its payer still gets the run-over toast (the only message that says what was paid) and a text owed for a won round
+--   is dropped when the run goes on; the raid of part F is the positive control of the two "no Share" lines; in
+--   hc_i3_live_share a raid whose end fails (no last Share, the End "Error" still goes out) and a fight with no damage
+--   at all (every Share 0, no "Top damage" part); and a fourth scenario:
+--   hc_probe_exploit      the exploiter's sequences through the REAL remotes (written by the review as a scratch patch,
+--                         folded in here so later stages keep them): LEAVE x41 in the frame the champion falls, LEAVE and
+--                         Ring replayed between two rounds and with no run at all, the same account back after a
+--                         disconnect in a ring round and in a raid, a leaver who watches its old fight, 600 commands
+--                         against the Share rate, the same room's end and Quit replayed. Nothing is paid twice, nobody
+--                         who left is paid, no Share reaches anyone but a raider still in. Its "nothing happened" lines
+--                         are green on the base; the same scenario holds their positive controls (Run.Ups, the live and
+--                         the last Share, "Top damage", the End's Ups), which are red there.
 -- Plain Lua 5.1 syntax only. Deterministic: the mock clock, fixed user ids, BattleService's rng pinned in every scenario.
 
 local function serverScenarios()
@@ -866,6 +879,69 @@ local function serverScenarios()
 			advance(5)
 			T.check(a:GetAttribute("InBattle") == nil and St.ringRuns[a] == nil, "C21 ring failed end: ...and the climber is free")
 		end
+		-- (review round 1) the other half of gap 9: the same failure after a WON round's payer. The climber is paid, the
+		-- fail-safe's End carries no rewards and no between-round card comes, so the run-over toast must say what was paid
+		-- (on the base the payer's own "Round 1 won!" toast had already gone out)
+		X.pets(a, 3, 19, 5)
+		local okV, bV = startRing(a, "C21 ring failed end (a won round)")
+		if okV then
+			stall(bV)
+			advance(0.3)
+			local cash0 = wallet(a).Cash
+			local mark = K.logSize()
+			setmetatable(bV, { __newindex = function(t, k, v)
+				if k == "Result" then
+					error("hc-fight: the end fails after the payer (test)", 0)
+				end
+				rawset(t, k, v)
+			end })
+			knockOut(bV, 2)
+			advance(0.6)
+			setmetatable(bV, nil)
+			local e = lastMsg(a, "End", mark)
+			local paid = wallet(a).Cash - cash0
+			local l1, l2, l3 = levelOf(a, LONG[1]), levelOf(a, LONG[2]), levelOf(a, LONG[3])
+			T.check(e ~= nil and e.Reason == "Error" and e.Rewards == nil and paid > 0 and l1 == 4 and l2 == 20 and l3 == 6,
+				"C21 ring failed end (a won round): (setup) a WON round's end fails after its payer ran: the climber is paid (Cash, three level-ups) and the fail-safe's End Error carries no rewards",
+				e and fmt("%s, Rewards %s, paid $%s, Lv %s / %s / %s", tostring(e.Reason), type(e.Rewards), tostring(paid), tostring(l1), tostring(l2), tostring(l3)) or "no End")
+			local want = "Run over after round 1: 1 win, +$" .. tostring(paid) .. ", +" .. tostring(BC().Ring.XpBase + BC().Ring.XpPerRound) .. " XP"
+			T.check(noted(a, want, mark) == 1 and noted(a, "Run over after round", mark) == 1,
+				"C21 ring failed end (a won round): ...so the run-over toast is sent, once, with the win and what it paid: no card says it on that path", want .. " <> " .. joined(notes(a, mark)))
+			advance(5)
+			T.check(a:GetAttribute("InBattle") == nil and St.ringRuns[a] == nil, "C21 ring failed end (a won round): ...and the climber is free")
+			if a:GetAttribute("InBattle") ~= nil then
+				afterRun(a)
+			end
+		end
+		-- (review round 1) ...and a text owed for a WON round is dropped when the run goes on: round 1's End cannot be sent,
+		-- the run goes on, the climber runs off in round 2 and that End cannot be sent either. ONE run-over toast, round
+		-- 2's own (sent at once: the server found the climber away), never round 1's old text beside it
+		X.pets(a, 3, 19, 5)
+		local okS, bS = startRing(a, "C21 ring owed text of a won round")
+		if okS then
+			stall(bS)
+			advance(0.3)
+			local mark1 = K.logSize()
+			St.remotes.BattleState = false
+			knockOut(bS, 2)
+			advance(0.6)
+			St.remotes.BattleState = nil
+			local b2 = X.waitRound(a, 2)
+			T.check(b2 ~= nil and lastMsg(a, "End", mark1) == nil and noted(a, "Run over after round", mark1) == 0,
+				"C21 ring owed text: (setup) round 1 is won, its End cannot be sent, and the run goes on to round 2 without a run-over toast", joined(notes(a, mark1)))
+			if b2 then
+				local mark = K.logSize()
+				St.remotes.BattleState = false
+				toLobby(a)
+				advance(1.8)
+				St.remotes.BattleState = nil
+				T.check(lastMsg(a, "End", mark) == nil and noted(a, "You left the ring", mark) == 1, "C21 ring owed text: (setup) the climber runs off in round 2 (the presence check's forfeit) and that End cannot be sent either",
+					joined(notes(a, mark)))
+				T.check(noted(a, "Run over after round 2: 1 win", mark) == 1 and noted(a, "Run over after round", mark) == 1,
+					"C21 ring owed text: exactly ONE run-over toast, round 2's own: the text owed for the won round 1 was dropped when the run went on", joined(notes(a, mark)))
+			end
+			afterRun(a)
+		end
 	end
 
 	-- gap 2: junk in run.Ups (white-box): the payer's End is whole, the run's last End still goes out, the climber is released
@@ -1322,6 +1398,11 @@ local function serverScenarios()
 			killBoss(idE)
 			advance(0.4)
 			T.check(noted(r, "reached Lv 11", markX) >= 1, "C21: a raid keeps its level-up toast", joined(notes(r, markX)))
+			-- (review round 1) the positive control of this scenario's two "no Share" lines (the ring run above, the duel
+			-- below): a base that sends no Share at all passes those two and fails here
+			local sharesR = msgs(r, "Share", 0)
+			T.check(#sharesR >= 1 and sharesR[#sharesR].payload.Final == true, "I3: (the positive control of 'a ring run / a duel sends no Share') the raid of this scenario DOES send its raider a Share, the last one Final",
+				#sharesR .. " Share messages")
 		end
 		raidTearDown()
 		local da = add(newPlayer("HcQuietDuelA", 990204, { { COMMON[1], 10, 1 }, { COMMON[2], 10, 1 }, { COMMON[3], 10, 1 } }))
@@ -1651,6 +1732,102 @@ local function serverScenarios()
 		raidTearDown()
 	end
 
+	-- (review round 1; the note's section 7, "the end fails") a raid whose end FAILS (BattleService.Debug.FailEnd: the
+	-- fail-safe path) has no result: no last Share goes out, the row keeps its last live number, and the fail-safe's End
+	-- "Error" still reaches every raider and lets them go
+	function X.failedEnd(add)
+		local bs, St = BS(), svcState()
+		raidSetUp(64000)
+		local list = X.raiders(add, "HcShareFail", 990440, 2)
+		local id = X.fight("I3 failed end", list, { 300, 700 })
+		if id then
+			local live = {}
+			for i, p in ipairs(list) do
+				local e = lastMsg(p, "Share", 0)
+				live[i] = e and e.Share or nil
+			end
+			T.check(live[1] == 0.3 and live[2] == 0.7, "I3 failed end: (the positive control) both raiders have their live Share before the end (0.3 and 0.7)", fmt("%s / %s", tostring(live[1]), tostring(live[2])))
+			local mark = K.logSize()
+			bs.Debug.FailEnd = 1
+			killBoss(id)
+			advance(0.4)
+			local ok, why = true, ""
+			for i, p in ipairs(list) do
+				local ends = msgs(p, "End", mark)
+				local eEnd = ends[#ends] and ends[#ends].payload or nil
+				local finals = 0
+				for _, e in ipairs(msgs(p, "Share", mark)) do
+					if e.payload.Final == true then
+						finals = finals + 1
+					end
+				end
+				if not (#ends == 1 and eEnd.Reason == "Error" and eEnd.Rewards == nil and finals == 0 and p:GetAttribute("InBattle") == nil) then
+					ok = false
+					why = why .. fmt(" #%d: %d End (%s), %d last Share, InBattle %s", i, #ends, tostring(eEnd and eEnd.Reason), finals, tostring(p:GetAttribute("InBattle")))
+				end
+			end
+			T.check((tonumber(bs.Debug and bs.Debug.FailEnd) or 0) == 0 and St.battles[id] == nil, "I3 failed end: (setup) the end of the fight failed (the injected failure was used) and the fight is gone")
+			T.check(ok, "I3 failed end: a raid whose end fails sends NO last Share (there is no result to take it from); the fail-safe's one End Error still reaches every raider and lets them go", why)
+		end
+		raidTearDown()
+	end
+
+	-- (review round 1; the note's section 7, "zero damage") a fight with no damage at all: every share is 0, the first
+	-- Share is sent (a 0 too) and stays the only live one, the last Share is 0, nobody is paid a medal, and the win toast
+	-- has no "Top damage" part (0% names nobody)
+	function X.noDamage(add, boss)
+		local bs = BS()
+		raidSetUp(69000)
+		local list = X.raiders(add, "HcShareZero", 990450, 2)
+		for i, p in ipairs(list) do
+			toArena(p, i * 2 - 9, 3)
+		end
+		local mark0 = K.logSize()
+		local id, all = nil, true
+		for _, p in ipairs(list) do
+			local okE, idN = bs.EnterRaid(p)
+			id = id or idN
+			all = all and okE == true and idN == id
+			if okE == true then
+				holdAttacks(idN, p) -- (at once: no pet ever swings)
+			end
+		end
+		if T.check(all, "I3 no damage: (setup) two raiders in one fight, no pet swings", tostring(id)) then
+			advance(3.0)
+			for _, p in ipairs(list) do
+				holdAttacks(id, p)
+			end
+			local _, total = simShares(id)
+			local okLive, whyLive = true, ""
+			for i, p in ipairs(list) do
+				local shares = msgs(p, "Share", mark0)
+				if not (#shares == 1 and shares[1].payload.Share == 0 and shares[1].payload.Final == nil) then
+					okLive = false
+					whyLive = whyLive .. fmt(" #%d: %d Share, first %s", i, #shares, tostring(shares[1] and shares[1].payload.Share))
+				end
+			end
+			T.check(total == 0, "I3 no damage: (setup) after 3 s nobody has hit the boss (the fight's damage is 0)", fmt("total %s", tostring(total)))
+			T.check(okLive, "I3 no damage: every raider gets its first Share, a 0, and no second one while the number stands (one live Share each in 3 s)", whyLive)
+			local mark = K.logSize()
+			killBoss(id)
+			advance(0.4)
+			local okLast, whyLast = true, ""
+			for i, p in ipairs(list) do
+				local eEnd = lastMsg(p, "End", mark)
+				local last = lastMsg(p, "Share", mark)
+				local rw = eEnd and type(eEnd.Rewards) == "table" and eEnd.Rewards or {}
+				if not (eEnd and eEnd.Won == true and rw.Tier == "None" and last and last.Final == true and last.Share == 0) then
+					okLast = false
+					whyLast = whyLast .. fmt(" #%d: Won %s, tier %s, last Share %s", i, tostring(eEnd and eEnd.Won), tostring(rw.Tier), tostring(last and last.Share))
+				end
+			end
+			T.check(okLast, "I3 no damage: the boss falls with no damage dealt: every last Share is 0 and nobody is paid a medal (tier None)", whyLast)
+			local n, text = noted(list[1], "was defeated by 2 raiders!", mark)
+			T.check(n == 1 and text == boss .. " (Starter) was defeated by 2 raiders!", "I3 no damage: the win toast has no 'Top damage' part (a 0% share names nobody)", tostring(text))
+		end
+		raidTearDown()
+	end
+
 	-- gap 7: a dungeon-mode fight (the encounter API) sends no Share
 	function X.dungeonFight(add)
 		local bs = BS()
@@ -1934,6 +2111,9 @@ local function serverScenarios()
 		X.lostEnds(add) -- the last Share of a lost fight (EndRaids) and of a shutdown
 		X.noShares(add) -- a result without Shares: every raider still gets its last Share
 		X.dungeonFight(add) -- a dungeon fight sends none
+		-- J, K. review round 1: two rows of the note's section 7 that were held by reading only
+		X.failedEnd(add) -- the end of a raid fails: no last Share, the End "Error" still goes out
+		X.noDamage(add, boss) -- no damage at all: every Share 0, no "Top damage" part
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -1941,9 +2121,10 @@ local function serverScenarios()
 	------------------------------------------------------------------------------------------------
 	-- Recorded on the lane's base (held-calls dab6f662), before the first src edit:
 	--   py -3.12 tools/hc_run.py --lane hc-fight -- py -3.12 tools/smoke.py --quick --only hc_pay_same
-	-- with an empty table here (the scenario then prints what the base pays: evidence\hc-fight\pay_record_base.log).
-	-- A key is "<part>.<what>"; a number is a whole number, a share is its text at 0.001. Three runs on the base, alone and
-	-- in two other orders, printed the same 249 numbers (evidence\hc-fight\work_bootstrap_run*.record.txt). A later lane
+	-- with an empty table here (the scenario then prints what the base pays). A key is "<part>.<what>"; a number is a
+	-- whole number, a share is its text at 0.001. Three runs on the base, alone and in two other orders, printed the same
+	-- 249 numbers (the dumps: evidence\hc-fight\work_bootstrap_run1 / run2_alone / run3_order.record.txt; the second
+	-- round's 45 more numbers: work2_r2_on_base.log, green there in base2_pay_same_*.log). A later lane
 	-- that changes a payout on purpose records the changed numbers again in the same commit and says so in its report.
 	local PAY_RECORD = {
 		-- the ring run of ten rounds, ended by LEAVE (round 10: the boss round's 100 tokens)
@@ -2552,6 +2733,379 @@ local function serverScenarios()
 			local text = blockOf(KEPT_BLOCKS[4])
 			T.check(text ~= nil and adler32(text .. " ") ~= KEPT_BYTES[4][2] and #(text .. " ") ~= KEPT_BYTES[4][1], "pay same: kept bytes: one more byte in the raid payer fails its pin")
 		end
+	end)
+
+	------------------------------------------------------------------------------------------------
+	-- hc_probe_exploit: the exploiter's sequences (the stage S adversarial review wrote them as a scratch patch,
+	-- evidence\hc-fight\review_adversarial_probe.patch; review round 1 folds them in so later stages keep them). A modified
+	-- client that replays, spams and reorders the REAL remotes, leaves and comes back with the same account. Its own
+	-- user ids (9905xx): no other scenario's save is read. The "nothing happened" lines are green on a base without the
+	-- feature; their positive controls in the same scenario (Run.Ups, the live and the last Share, "Top damage", the
+	-- End's Ups) are red there.
+	------------------------------------------------------------------------------------------------
+	local P = {}
+
+	function P.finalEnds(p, mark)
+		local n, all = 0, msgs(p, "End", mark)
+		for _, e in ipairs(all) do
+			if type(e.payload.Rewards) == "table" and e.payload.Rewards.Final == true then
+				n = n + 1
+			end
+		end
+		return n, #all
+	end
+
+	function P.xp(p, ids)
+		local s = ""
+		for _, id in ipairs(ids or LONG) do
+			local l, x = levelOf(p, id)
+			s = s .. tostring(l) .. ":" .. tostring(x) .. " "
+		end
+		return s
+	end
+
+	function P.purse(w)
+		return fmt("$%s T%s G%s", tostring(w.Cash), tostring(w.Tokens), tostring(w.Gems))
+	end
+
+	function P.same(w1, w0)
+		return w1.Cash == w0.Cash and w1.Tokens == w0.Tokens and w1.Gems == w0.Gems
+	end
+
+	function P.ring(add)
+		local bs, data, St = BS(), DS(), svcState()
+		local cmd = K.remoteFolder():FindFirstChild("BattleCommand")
+		local request = K.remoteFolder():FindFirstChild("BattleRequest")
+		local a = add(newPlayer("HcProbeRing", 990501, { { LONG[1], 3, 1 }, { LONG[2], 18, 1 }, { LONG[3], 5, 1 } }))
+		if not T.check(claimHome(a) ~= nil and cmd ~= nil and request ~= nil, "probe ring: (setup) a home and the two remotes") then
+			return
+		end
+		local function runs()
+			local ring = data.GetRing(a)
+			return type(ring) == "table" and tonumber(ring.Runs) or 0
+		end
+
+		-- R1. the champion is down (the next step would pay a WIN) and the client sends LEAVE in that very frame, 41 times
+		local runs0 = runs()
+		local ok1, b1 = startRing(a, "probe ring R1")
+		if ok1 then
+			stall(b1)
+			advance(0.3)
+			local w0, x0 = wallet(a), P.xp(a)
+			local mark = K.logSize()
+			knockOut(b1, 2)
+			local junk = { 7, { 1, 2 }, -1, 1e300 }
+			Mock.FromClient(cmd, a, "Forfeit")
+			for i = 1, 40 do
+				Mock.FromClient(cmd, a, "Forfeit", junk[i % #junk + 1])
+			end
+			advance(0.6)
+			local finals, ends = P.finalEnds(a, mark)
+			local e = lastMsg(a, "End", mark)
+			local rw = e and type(e.Rewards) == "table" and e.Rewards or {}
+			local w1 = wallet(a)
+			T.check(finals == 1 and ends == 1, "probe ring R1: LEAVE x41 in the frame the champion fell: exactly one End, the run's last", fmt("%d final of %d", finals, ends))
+			T.check(rw.Won ~= true and (rw.Cash or 0) == 0 and (rw.Xp or 0) == 0 and (rw.Tokens or 0) == 0 and (rw.LevelUps or 0) == 0,
+				"probe ring R1: ...which pays nothing (a forfeit is never a win, whatever the champion's health)", fmt("Won %s, Cash %s, Xp %s, Reason %s", tostring(rw.Won), tostring(rw.Cash), tostring(rw.Xp), tostring(e and e.Reason)))
+			T.check(P.same(w1, w0) and P.xp(a) == x0, "probe ring R1: ...the wallet and every pet's XP are what they were", P.purse(w0) .. " -> " .. P.purse(w1) .. " | " .. x0 .. "-> " .. P.xp(a))
+			T.check(type(rw.Run) == "table" and rw.Run.Ups == nil and rw.Run.Wins == 0, "probe ring R1: ...the summary: no win, no level-up list", tostring(type(rw.Run) == "table" and rw.Run.Wins))
+			afterRun(a)
+			T.check(runs() == runs0 + 1, "probe ring R1: ...Ring.Runs + 1, exactly once", runs0 .. " -> " .. runs())
+		end
+
+		-- R2. a won round is paid once; LEAVE and "Ring" are then replayed 30 times each between two rounds
+		runs0 = runs()
+		if startRing(a, "probe ring R2") then
+			local w0 = wallet(a)
+			local l0 = { levelOf(a, LONG[1]), levelOf(a, LONG[2]), levelOf(a, LONG[3]) }
+			local e1 = winRound(a, 1, 0.3)
+			local rw1 = e1 and e1.Rewards or {}
+			local w1, x1 = wallet(a), P.xp(a)
+			local levelled = 0
+			for i, id in ipairs(LONG) do
+				if levelOf(a, id) > l0[i] then
+					levelled = levelled + 1
+				end
+			end
+			T.check(rw1.Won == true and (rw1.Cash or 0) > 0 and w1.Cash - w0.Cash == rw1.Cash and levelled >= 1, "probe ring R2: (setup) round 1 is won and paid: the wallet grew by Rewards.Cash, pets levelled",
+				fmt("Cash %s, wallet +%s, %d pets levelled", tostring(rw1.Cash), tostring(w1.Cash - w0.Cash), levelled))
+			local markF = K.logSize()
+			for _ = 1, 30 do
+				Mock.FromClient(cmd, a, "Forfeit")
+				Mock.FromClient(request, a, "Ring", 1)
+				Mock.FromClient(request, a, "Ring")
+			end
+			for _ = 1, 5 do
+				bs.Forfeit(a) -- (as if the rate bucket had let every one of them through)
+			end
+			advance(0.5)
+			local finals, ends = P.finalEnds(a, markF)
+			local eF = lastMsg(a, "End", markF)
+			local run = eF and type(eF.Rewards) == "table" and type(eF.Rewards.Run) == "table" and eF.Rewards.Run or {}
+			T.check(finals == 1 and ends == 1, "probe ring R2: LEAVE x35 and Ring x60 between two rounds: exactly one End, the run's last", fmt("%d final of %d", finals, ends))
+			T.check(run.Wins == 1 and run.Cash == rw1.Cash and type(run.Ups) == "table" and #run.Ups == levelled, "probe ring R2: ...its summary: one win, that round's Cash, each levelled pet once (the positive control: Run.Ups)",
+				fmt("Wins %s, Cash %s, Ups %s", tostring(run.Wins), tostring(run.Cash), type(run.Ups) == "table" and tostring(#run.Ups) or "none"))
+			local w2 = wallet(a)
+			T.check(P.same(w2, w1) and P.xp(a) == x1, "probe ring R2: ...and nothing more is paid by any replay", P.purse(w1) .. " -> " .. P.purse(w2))
+			advance(1.0)
+			T.check(#msgs(a, "Start", markF) == 0, "probe ring R2: ...no replayed Ring request starts a second run while the first is ending", #msgs(a, "Start", markF) .. " Start")
+			afterRun(a)
+			local markZ = K.logSize()
+			for _ = 1, 10 do
+				Mock.FromClient(cmd, a, "Forfeit") -- out of order: there is no run at all
+			end
+			advance(0.5)
+			T.check(#msgs(a, "End", markZ) == 0 and P.same(wallet(a), w2) and runs() == runs0 + 1, "probe ring R2: LEAVE with no run at all: no End, no pay, Ring.Runs + 1 only once for the run",
+				fmt("%d End, runs %s -> %s", #msgs(a, "End", markZ), tostring(runs0), tostring(runs())))
+		end
+
+		-- R3. the climber drops its connection in a round and the same account is back at once (the note's section 7,
+		-- "disconnect in a fight": run.Ups goes with the run, nothing is sent to a gone player)
+		local ok3, b3 = startRing(a, "probe ring R3")
+		if ok3 then
+			stall(b3)
+			advance(0.3)
+			local run3 = St.ringRuns[a]
+			local w0 = wallet(a)
+			local mark = K.logSize()
+			K.removePlayers({ a })
+			local a2 = add(Mock.AddPlayer("HcProbeRing", 990501))
+			advance(1.0)
+			local wBack = wallet(a2)
+			advance(6)
+			local paidEnds = 0
+			for _, e in ipairs(msgs(a2, "End", mark)) do
+				if type(e.payload.Rewards) == "table" then
+					paidEnds = paidEnds + 1
+				end
+			end
+			T.check(paidEnds == 0 and #msgs(a2, "Share", mark) == 0, "probe ring R3: the same account back after a disconnect in a round: no End with rewards, no Share reaches it", paidEnds .. " End with rewards")
+			T.check(noted(a2, "Run over after round", mark) == 0, "probe ring R3: ...and no run-over toast of the dropped run waits for it (nothing is sent to a player who is gone)", joined(notes(a2, mark)))
+			T.check(type(run3) == "table" and run3.State == "Ended" and St.ringRuns[a2] == nil and St.ringRuns[a] == nil and a2:GetAttribute("InBattle") == nil,
+				"probe ring R3: ...the old run is closed and the returning account holds no run", tostring(run3 and run3.State))
+			T.check(P.same(wallet(a2), wBack) and (wBack.Cash == nil or wBack.Cash == w0.Cash), "probe ring R3: ...and its wallet is the one it left with (nothing paid for the dropped round)",
+				P.purse(w0) .. " -> " .. P.purse(wBack) .. " -> " .. P.purse(wallet(a2)))
+		end
+	end
+
+	function P.raid(add)
+		local bs, St = BS(), svcState()
+		local cmd = K.remoteFolder():FindFirstChild("BattleCommand")
+		local request = K.remoteFolder():FindFirstChild("BattleRequest")
+		local results = watchEnded()
+		local boss = BC().Bosses[BC().BossOrder[1]].Name
+		raidSetUp(31000)
+		local team = { { COMMON[1], 5 }, { COMMON[2], 5 }, { COMMON[3], 5 } }
+		local A = add(newPlayer("HcProbeAnn", 990521, team))
+		local B = add(newPlayer("HcProbeBob", 990522, team))
+		local Cc = add(newPlayer("HcProbeCid", 990523, team))
+		local D = add(newPlayer("HcProbeDee", 990524, team))
+		local W = add(newPlayer("HcProbeWatch", 990525, { { COMMON[1], 5 } }))
+		local markFight = K.logSize()
+		local id = X.fight("probe raid", { A, B, Cc, D }, { 500, 5000, 200, 100 })
+		if not id then
+			raidTearDown()
+			return
+		end
+		local b = St.battles[id]
+		Mock.Teleport(W, arenaInfo().Floor.CFrame * CFrame.new(0, 3, 62))
+		advance(2.5)
+		local parts0 = #b.PartList
+
+		-- 1) Cc leaves through the real remote, then tries every way back in and keeps listening
+		local wC = wallet(Cc)
+		Mock.FromClient(request, Cc, "LeaveRaid")
+		advance(0.1)
+		local markC = K.logSize()
+		T.check(b.Parts[Cc.UserId] ~= nil and b.Parts[Cc.UserId].Left == true, "probe raid: (setup) BattleRequest LeaveRaid takes the raider out")
+		for _ = 1, 12 do
+			Mock.FromClient(request, Cc, "RaidDare", "Starter")
+			Mock.FromClient(request, Cc, "RaidDare")
+			Mock.FromClient(cmd, Cc, "Forfeit")
+			Mock.FromClient(cmd, Cc, "Attack", 1)
+			advance(0.5)
+		end
+		local okIn, whyIn = bs.EnterRaid(Cc) -- (as if the rate bucket had let it through)
+		T.check(okIn ~= true and #b.PartList == parts0 and St.battleOf[Cc] == nil, "probe raid: a raider who left cannot get back into the fight (no second participant record)", tostring(whyIn) .. ", " .. #b.PartList .. " records")
+		local watchingC = false
+		for _, e in ipairs(msgs(Cc, "Start", markC)) do
+			if type(e.payload) == "table" and e.payload.Spectator == true then
+				watchingC = true
+			end
+		end
+		T.check(watchingC and b.Spectators[Cc] == true, "probe raid: (setup) the leaver, still beside the floor, now WATCHES the fight it left (a spectator's Start)")
+		setDamage(id, A, simTeam(id, A).damage + 300)
+		advance(2.2)
+		T.check(#msgs(A, "Share", markC) >= 1, "probe raid: (the positive control) fresh live Shares went out meanwhile", #msgs(A, "Share", markC) .. " to A")
+		T.check(#msgs(Cc, "Share", markC) == 0, "probe raid: a leaver gets no Share, also while it watches its old fight", #msgs(Cc, "Share", markC) .. " messages")
+
+		-- 2) B (the top damage) drops its connection and the same account comes back and walks up to the floor
+		K.removePlayers({ B })
+		local markB = K.logSize()
+		T.check(b.Parts[B.UserId] ~= nil and b.Parts[B.UserId].Left == true, "probe raid: (setup) a disconnect is a leave")
+		local B2 = add(Mock.AddPlayer("HcProbeBob", 990522))
+		advance(1.0)
+		toArena(B2, 4, 3)
+		local wB = wallet(B2)
+		local okB2, whyB2 = bs.EnterRaid(B2)
+		Mock.FromClient(request, B2, "RaidDare", "Starter")
+		advance(0.2)
+		T.check(okB2 ~= true and #b.PartList == parts0 and St.battleOf[B2] == nil, "probe raid: the same account back after a disconnect cannot re-enter the fight it left", tostring(whyB2))
+		Mock.Teleport(B2, arenaInfo().Floor.CFrame * CFrame.new(4, 3, 62))
+		setDamage(id, A, simTeam(id, A).damage + 200)
+		advance(4.5)
+		T.check(#msgs(B2, "Share", markB) == 0, "probe raid: ...and it gets no Share for its old team's damage", #msgs(B2, "Share", markB) .. " messages")
+
+		-- 3) command spam from the two fighters still in, the damage moving every step: still one Share a second each
+		local markS = K.logSize()
+		local tS = Mock.Clock.now
+		for i = 1, 30 do
+			setDamage(id, A, simTeam(id, A).damage + 7)
+			for k = 1, 20 do
+				Mock.FromClient(cmd, A, (k % 3 == 0) and "Attack" or ((k % 3 == 1) and "Dash" or "Target"), (k % 2 == 0) and { i, -k } or k)
+				Mock.FromClient(cmd, D, "Engage")
+			end
+			advance(0.1)
+		end
+		local span = Mock.Clock.now - tS
+		for _, p in ipairs({ A, D }) do
+			local list = msgs(p, "Share", markS)
+			local gap = math.huge
+			for i = 2, #list do
+				gap = math.min(gap, list[i].time - list[i - 1].time)
+			end
+			T.check(#list <= math.floor(span) + 1 and (#list < 2 or gap >= 0.95), "probe raid: 600 commands in 3 s do not raise " .. p.Name .. "'s Share rate (one a second at most)",
+				fmt("%d Share in %.2f s, smallest gap %.2f", #list, span, #list >= 2 and gap or 0))
+		end
+		-- (the spammed orders may have set pets swinging again: hold them, let a swing in flight land, then pin the damage)
+		holdAttacks(id, A)
+		holdAttacks(id, D)
+		advance(1.2)
+		setDamage(id, A, 800)
+		setDamage(id, D, 100)
+		advance(1.3)
+		local live = simShares(id)
+		local lastA, lastD = lastMsg(A, "Share", markS), lastMsg(D, "Share", markFight)
+		T.check(lastA ~= nil and lastA.Share == wire(live[A.UserId]) and lastD ~= nil and lastD.Share == wire(live[D.UserId]) and lastA.Share ~= lastD.Share,
+			"probe raid: each fighter still in reads its OWN share (the leavers' damage counted in the total)", fmt("A %s (sim %s), D %s (sim %s)", tostring(lastA and lastA.Share), tostring(wire(live[A.UserId])), tostring(lastD and lastD.Share), tostring(wire(live[D.UserId]))))
+
+		-- 4) the end: only the two still in are paid, once; the last Share goes to them only
+		local wA, wD = wallet(A), wallet(D)
+		local markE = K.logSize()
+		killBoss(id)
+		advance(0.4)
+		local res = results[id] or {}
+		local shares = type(res.Shares) == "table" and res.Shares or {}
+		for _, row in ipairs({ { A, wA }, { D, wD } }) do
+			local p, w = row[1], row[2]
+			local eEnd, endEntry = lastMsg(p, "End", markE)
+			local list = msgs(p, "Share", markE)
+			local last = list[#list]
+			local rw = eEnd and type(eEnd.Rewards) == "table" and eEnd.Rewards or {}
+			local wNow = wallet(p)
+			T.check(#msgs(p, "End", markE) == 1 and eEnd ~= nil and eEnd.Won == true, "probe raid: " .. p.Name .. " gets exactly one End, a win", tostring(#msgs(p, "End", markE)))
+			T.check(wNow.Tokens - w.Tokens == (rw.Tokens or 0) and wNow.Gems - w.Gems == (rw.Gems or 0) and wNow.Cash == w.Cash, "probe raid: ...and is paid what that End says, once",
+				fmt("Tokens +%s (End %s), Gems +%s (End %s), tier %s", tostring(wNow.Tokens - w.Tokens), tostring(rw.Tokens), tostring(wNow.Gems - w.Gems), tostring(rw.Gems), tostring(rw.Tier)))
+			T.check(last ~= nil and last.payload.Final == true and endEntry ~= nil and last.index < endEntry.index and #list <= 2 and last.payload.Share == wire(shares[p.UserId] or -1),
+				"probe raid: ...its last Share is its own entry of the result, before the End", fmt("%d Share, last %s, the result's %s", #list, tostring(last and last.payload.Share), tostring(wire(shares[p.UserId] or -1))))
+		end
+		T.check(#msgs(Cc, "Share", markC) == 0 and #msgs(B2, "Share", markB) == 0 and #msgs(W, "Share", 0) == 0, "probe raid: no Share at all, live or last, to the leaver, the returning account or the watcher",
+			fmt("%d / %d / %d", #msgs(Cc, "Share", markC), #msgs(B2, "Share", markB), #msgs(W, "Share", 0)))
+		local paidOthers = 0
+		for _, row in ipairs({ { Cc, markC }, { B2, markB }, { W, 0 } }) do
+			for _, e in ipairs(msgs(row[1], "End", row[2])) do
+				if type(e.payload.Rewards) == "table" then
+					paidOthers = paidOthers + 1
+				end
+			end
+		end
+		T.check(paidOthers == 0 and P.same(wallet(Cc), wC) and P.same(wallet(B2), wB), "probe raid: nobody who left is paid: not the leaver, not the account that came back (5,000 of the 6,100 damage)",
+			fmt("%d End with rewards; C %s -> %s; B %s -> %s", paidOthers, P.purse(wC), P.purse(wallet(Cc)), P.purse(wB), P.purse(wallet(B2))))
+		local pct = math.floor((shares[A.UserId] or 0) * 100 + 0.5)
+		local want = boss .. " (Starter) was defeated by 2 raiders! Top damage: " .. shownName(A) .. ", " .. pct .. "%"
+		T.check(noted(W, want, markE) == 1 and noted(W, "HcProbeBob", markE) == 0, "probe raid: the win toast names the best raider STILL IN with its own share, never the account that left and came back", want .. " <> " .. joined(notes(W, markE)))
+		-- every Share of the whole fight: to a participant, and never after it left
+		local stray = {}
+		local log = Mock.RemoteLog
+		for i = markFight + 1, #log do
+			local e = log[i]
+			if e.remote == "BattleState" and e.kind ~= "server" and e.args[1] == "Share" then
+				local uid = e.userId
+				local okTo = (uid == A.UserId or uid == D.UserId) or (uid == B.UserId and i <= markB) or (uid == Cc.UserId and i <= markC)
+				if e.kind == "all" or not okTo then
+					stray[#stray + 1] = tostring(uid) .. "@" .. i
+				end
+			end
+		end
+		T.check(#stray == 0, "probe raid: every Share of the fight went to a raider who was in it at that moment", joined(stray))
+		-- 5) replays after the end
+		local wA2 = wallet(A)
+		local markZ = K.logSize()
+		for _ = 1, 20 do
+			Mock.FromClient(cmd, A, "Forfeit")
+			Mock.FromClient(request, A, "LeaveRaid")
+		end
+		advance(1.5)
+		T.check(#msgs(A, "End", markZ) == 0 and #msgs(A, "Share", markZ) == 0 and P.same(wallet(A), wA2), "probe raid: LEAVE and LeaveRaid replayed after the end: no End, no Share, no pay", P.purse(wA2) .. " -> " .. P.purse(wallet(A)))
+		raidTearDown()
+	end
+
+	function P.dungeon(add)
+		local dreq = K.remoteFolder():FindFirstChild("DungeonRequest")
+		local d = add(newPlayer("HcProbeDgn", 990531, { { LONG[1], 3, 1 }, { LONG[2], 19, 1 }, { LONG[3], 5, 1 } }))
+		local run = startSolo(d, 1)
+		if not T.check(run ~= nil and dreq ~= nil, "probe dungeon: (setup) a solo run on floor 1") then
+			return
+		end
+		local uid = d.UserId
+		local w0 = wallet(d)
+		local markR = K.logSize()
+		roomEnds(run, 1, "Cleared", uid)
+		local w1, x1 = wallet(d), P.xp(d)
+		local loot = dstates(d, "Loot", markR)[1] or {}
+		T.check(w1.Cash - w0.Cash == (loot.Cash or -1) and w1.Tokens - w0.Tokens == (loot.Tokens or -1) and loot.LevelUps == 3, "probe dungeon: (setup) room 1 pays its Loot once", fmt("Cash +%s, Loot %s", tostring(w1.Cash - w0.Cash), tostring(loot.Cash)))
+		-- the same room's end arrives again (a replayed end): the pay-once mark holds, the level-up list does not grow
+		roomEnds(run, 1, "Cleared", uid)
+		roomEnds(run, 1, "Wipe", uid)
+		local w2 = wallet(d)
+		T.check(#dstates(d, "Loot", markR) == 1 and P.same(w2, w1) and P.xp(d) == x1, "probe dungeon: the same room's end replayed (cleared again, then lost): no second Loot, no XP, no pay",
+			fmt("%d Loot, %s -> %s, %s -> %s", #dstates(d, "Loot", markR), P.purse(w1), P.purse(w2), x1, P.xp(d)))
+		advance(5.5)
+		-- a fresh run: Quit replayed 50 times, with junk arguments
+		setPet(d, LONG[1], 3, 1)
+		setPet(d, LONG[2], 19, 1)
+		setPet(d, LONG[3], 5, 1)
+		run = startSolo(d, 1)
+		if not T.check(run ~= nil, "probe dungeon: (setup) a second solo run") then
+			return
+		end
+		roomEnds(run, 1, "Cleared", uid)
+		local w3, x3 = wallet(d), P.xp(d)
+		local markQ = K.logSize()
+		for i = 1, 25 do
+			Mock.FromClient(dreq, d, "Quit")
+			Mock.FromClient(dreq, d, "Quit", { i, "x" }, 1e300)
+		end
+		advance(0.5)
+		local ends = dstates(d, "End", markQ)
+		local eQ = ends[1] or {}
+		T.check(#ends == 1 and type(eQ.Ups) == "table" and #eQ.Ups == 3 and eQ.Pets == nil, "probe dungeon: Quit x50: exactly one End, with the run's three level-ups once (the positive control: Ups)", fmt("%d End, Ups %s", #ends, type(eQ.Ups) == "table" and tostring(#eQ.Ups) or "none"))
+		T.check(P.same(wallet(d), w3) and P.xp(d) == x3, "probe dungeon: ...and the quit pays nothing", P.purse(w3) .. " -> " .. P.purse(wallet(d)))
+		advance(5.5)
+		local markZ = K.logSize()
+		for _ = 1, 10 do
+			Mock.FromClient(dreq, d, "Quit")
+		end
+		advance(1.0)
+		T.check(#dstates(d, "End", markZ) == 0 and P.same(wallet(d), w3), "probe dungeon: Quit with no run at all: no End, no pay")
+	end
+
+	S.hc_probe_exploit = scenario("hc_probe_exploit", function(add)
+		BS().SetDoubleRewards(false)
+		svcState().rng = Random.new(RING_SEED + 77)
+		P.ring(add)
+		P.raid(add)
+		P.dungeon(add)
 	end)
 
 	return S
