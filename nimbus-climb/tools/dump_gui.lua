@@ -5059,7 +5059,8 @@ end
 --                       hero's Lock line replaces the pity chip)
 -- store[:<tab>]         the same, opened through the StoreController forwarder (old callers; "Currency" -> the Gems tab)
 -- shop:off              release step 1 (the Store switch): the Shop as it SHIPS, Config.Store.Enabled = false and every
---                       Id 0: one rail tab (Eggs), no divider, no card, no PREVIEW
+--                       Id 0: no rail at all (held-calls C12: one tab; the Eggs page across the window, the Fast hatch
+--                       toggle in the header on PC), no divider, no card, no PREVIEW
 -- shop:offgems          the switch off with the gem packs created (what the live game already sold): Eggs + Gems, the
 --                       Gems tab with the gem packs only
 -- Every other view draws the Store ON (the shipped Config line is false; these views exist to look at the Store).
