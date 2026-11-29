@@ -15263,7 +15263,7 @@ local function unfit(label, st)
 	if st.textSize and label.TextSize == st.textSize.set then
 		label.TextSize = st.textSize.orig
 	end
-	st.sizes, st.textSize, st.base = nil, nil, nil
+	st.sizes, st.textSize, st.base, st.scale = nil, nil, nil, nil
 end
 
 -- grows obj (a GuiObject or a BillboardGui sized in px) to its first size + d screen px
@@ -15282,6 +15282,22 @@ local function grow(st, obj, d)
 	if obj.Size ~= rec.set then
 		obj.Size = rec.set
 	end
+end
+
+-- (held-calls I12) a px-sized label's screen px per own px (every UIScale above it: a home's name card takes x0.8 on a
+-- phone through a ReadScale on its plate); nil for a label sized by scale or not laid out yet
+local function scaleOf(label)
+	local s = label.Size
+	if s.X.Scale == 0 and s.X.Offset > 0 and label.AbsoluteSize.X > 0 then
+		return label.AbsoluteSize.X / s.X.Offset
+	end
+	return nil
+end
+
+-- (held-calls I12) true when the scale above the label moved since its fit: the screen px the fit kept are stale
+local function scaleMoved(label, st)
+	local now = st.scale and scaleOf(label)
+	return now ~= nil and math.abs(now - st.scale) > 0.005 * st.scale
 end
 
 -- (C4 review 3) the screen's width in px (a pixel tag's px), math.huge where there is no camera
@@ -15319,12 +15335,21 @@ end
 -- (C4 review 3) A pixel tag grows no wider than the screen less SCREEN_PAD a side; the rest of the overflow steps its
 -- words down to the grown line (never under MIN_PX). Watch fits it again when the screen turns
 local function fit(label, st)
+	-- (held-calls I12) the boxes above scaled since the fit (a phone's x0.8 came or went): it starts again from the sign
+	-- as built (nothing shown meanwhile, so a size signal fired by the undo fits nothing)
+	if st.sizes and scaleMoved(label, st) then
+		local shown = st.shown
+		st.shown = nil
+		unfit(label, st)
+		st.shown = shown
+	end
 	if not st.sizes then
 		if label.AbsoluteSize.X <= 0 then
 			return
 		end
 		st.sizes = {}
 		st.base = label.AbsoluteSize.X
+		st.scale = scaleOf(label)
 	end
 	local size = label.TextSize
 	local orig = st.textSize and st.textSize.orig or size
@@ -15451,6 +15476,10 @@ function DeviceWords.Watch()
 						refit()
 						return
 					end
+				end
+				-- (held-calls I12) the same sizes drawn at another scale (a phone's x0.8 on a home's name card): fitted again
+				if scaleMoved(label, st) then
+					refit()
 				end
 			end),
 		}
@@ -153245,7 +153274,9 @@ return {
 -- Instances, so the server (NpcService builds the NPCs) and the client (NpcController shows the dialog) share it.
 --
 --   NpcDialog.Npcs            array in lobby-spot order: { Id, Name, Title, PetId, Species, Scale, Accent, Keywords,
---                             ColorWords (optional: word -> Color3), Lines = { "...", ... } }   (3-5 short lines each)
+--                             ColorWords (optional: word -> Color3), Lines = { "...", ... } }   (3-5 short lines each);
+--                             PlankName (optional, held-calls C50): the dialog plank's short name, used where Name would
+--                             need a second row at the plank's 20 px floor (the world tag and the role line keep Name)
 --   NpcDialog.ById[id]        the same entries by id
 --   NpcDialog.Get(id) -> entry | nil
 --   NpcDialog.GetLines(id) -> { line, ... }   (empty table for an unknown id)
@@ -153693,6 +153724,7 @@ NpcDialog.Npcs = {
 	{
 		Id = "professor_axolotl",
 		Name = "Professor Axolotl",
+		PlankName = "Prof. Axolotl", -- (held-calls C50) the dialog plank in one row
 		Title = "Element Scholar",
 		PetId = "nebula_axolotl",
 		Species = "Axolotl",
@@ -165963,6 +165995,9 @@ PixelIcon.Bitmaps = {
 	house = "....#..../...###.../..#####../.#######./#########/.#######./.##...##./.##...##./.##...##.",
 	stats = "........./......##./......##./...##.##./...##.##./##.##.##./##.##.##./##.##.##./.........",
 	bag = "...###.../..#...#../.#######./#########/#########/#########/#########/#########/.#######.",
+	-- (held-calls C38, the owner's pick A) a checkered finish flag on its pole, the one-pixel base under the pole: the
+	-- Stats tile "Matches played" (the mountain stays the Earth element's, the Obby button's and the HUD party icon's)
+	flag = ".########/.##.#.#.#/.#.#.#.##/.##.#.#.#/.########/.#......./.#......./.#......./###......",
 	arrow = "........./....#..../....##.../#######../########./#######../....##.../....#..../.........",
 	gear = "...###.../.#.###.#./.#######./###...###/###...###/###...###/.#######./.#.###.#./...###...",
 	heart = "........./.##...##./####.####/#########/#########/.#######./..#####../...###.../....#....",
@@ -224326,7 +224361,7 @@ end
 --   * Tags above things are PIXEL-sized BillboardGuis (offset UDim2), so their text keeps one on-screen size at
 --     any distance: names >= 22 px and info lines >= 18 px at 1080p, ink on a compact stone plate (kit B)
 --     that sizes itself to its text, LightInfluence 0 and a MaxDistance of ~60-120 studs (a gate's name card 55:
---     the gate card range, WorldStyle.TagRange; 2026-11-13 owner: 55, was 45).
+--     the gate card range, WorldStyle.TagRange; 2026-11-13 owner: 55, was 45; a home's name card 32, held-calls I12: NP.Range).
 --   * Signs on surfaces are SurfaceGuis at SIGN_PPS pixels per stud with FIXED text sizes: titles >= 1 stud,
 --     info lines >= 0.6 stud.
 --   * Never TextScaled in the world: the engine drew the auto-scaled world text tiny in the playtest.
@@ -227988,6 +228023,13 @@ local NP = {
 	Badge = 26, -- the number block's height (its 2 px edge outside, a 4 px gold lip)
 	BadgePad = 6,
 	BadgeOut = 6, -- px it reaches past the well's left and bottom
+	-- (held-calls I12, Gemini's version) the card's billboard: W x H px, shown within Range studs only (was 100: every
+	-- home's card at once), so only the home the player stands at has its card. Tag marks it for the client's phone fit
+	-- (LobbyFxController: x0.8 of BaseWidth x BaseHeight and a ReadScale UIScale on its Plate on a phone)
+	W = 460,
+	H = 110,
+	Range = 32,
+	Tag = "NC_HomePlate",
 }
 
 local function avatarDisc(parent, index, accent)
@@ -228064,7 +228106,10 @@ end
 
 local function homeNameplate(anchor, index, accent)
 	-- bottom edge 7.2 studs up: a few studs over the mailbox, under the gate lanterns' glow
-	local gui = newTag(anchor, "Nameplate", 460, 110, -2.4, 100)
+	local gui = newTag(anchor, "Nameplate", NP.W, NP.H, -2.4, NP.Range)
+	gui:SetAttribute("BaseWidth", NP.W)
+	gui:SetAttribute("BaseHeight", NP.H)
+	CollectionService:AddTag(gui, NP.Tag)
 	local plate = tagPlate(gui, accent, NP.MinW)
 	plate.Size = UDim2.fromOffset(NP.MinW, NP.FaceH)
 	avatarDisc(plate, index, accent)
@@ -288103,7 +288148,8 @@ return FountainFx
 --       ResultKey, ResultName, Rarity, Tier, Elements, Cost = { Currency, Amount }, Notes; Mix: Moves, SpecialFrom,
 --       SameElement, MovesText }),
 --   FusionController.Select(keyA, keyB) picks pets like the sheet does (Upgrade: keyA; Mix: Body, Style; nil empties),
---   FusionController.Fuse() (the FUSE! button), FusionController.Layout() -> "PC" | "Phone" | "Portrait",
+--   FusionController.Fuse() (the FUSE! button: an Upgrade is sent at once, a Mix opens the confirm first, held-calls C14),
+--   FusionController.Layout() -> "PC" | "Phone" | "Portrait",
 --   FusionController.SetMoves(attackKey, specialKey)   (Task 12) the Mix move choice: each argument must be the Body's or the
 --                                       Style's key (anything else is ignored); attackKey picks the parent of the normal
 --                                       attack (ignored when both parents share an element), specialKey the parent of the
@@ -288160,7 +288206,8 @@ return FountainFx
 -- Tab_Upgrade, Tab_Mix, TokenChip, GemChip, CloseButton), Body (TipLine, Stack > Copy1..3, CopiesText, Slot_Body, Plus,
 -- SwapButton, Slot_Style, Chips_Body / Chips_Style > Attack / Special (> Check), Arrow, Result (> ... OutcomeAttack,
 -- OutcomeSpecial), Pills > Pill_*, Note, Info, Outcome, CostBar > CostLabel / CostIcon / Cost / Have, FuseButton, HintLine,
--- Locked, Flash, New). On a phone or a touch-only device the window hides Roblox's stick and jump
+-- Locked, Flash, New), FuseConfirm (held-calls C14: Box > Title, Lines > Line_Used / Line_Get / Line_Start > Label / Text,
+-- Buttons > ConfirmFuse / CancelFuse). On a phone or a touch-only device the window hides Roblox's stick and jump
 -- (MenuController.SetTouchHidden("Fusion")) and steps the menu column aside (SetColumnCovered); the cursor is free while it
 -- is shown (client/MouseLock). Pet looks are CloudUI.PetViewport (cached by what they show). Every number comes from the
 -- catalogs and the synced profile; the server decides. Plain Lua 5.1-compatible syntax only. All text goes through Theme roles.
@@ -288264,6 +288311,21 @@ local K = {
 		Bottom = 48, LineH = 40, Text = 15, PillH = 30, PillPad = 8, PillGap = 6, CostH = 40, FuseH = 60, FuseHMin = 48, HintH = 36,
 		ChipH = 44, ChipGap = 4, ChipTop = 4, ChipPad = 8, ChipText = 15, ChipMin = 15, Badge = 20, BadgeText = 15, OutMin = 14,
 	},
+	-- (held-calls C14) the Mix confirm: W the box's width (690 on PC: 356 tall with three one-line rows), a box under Stack
+	-- wide puts each label over its text, TextX where a row's text starts, Edge / Lip a row's wood edge and lip. Per mode:
+	-- Text / Line the rows' size and line height (a row is one line taller than one line of text needs, and grows by
+	-- Line per wrapped line), Gap between rows (Gap - 2 x Edge of cream shows), Top = the title's band, Foot = the
+	-- buttons' band, Margin = the least gap to the window. PC: 3 + 3 x 60 + 2 x 11 + 3 = 208 = 356 - 62 - 86
+	-- ButtonUp = the buttons' foot over the box's: their 5 px wood edge ends above the box's 8 px lip (fix round 1: the
+	-- phone's 10 laid the edge on the lip; 14 as on PC, and Foot 4 taller with it). TapGuard: seconds after the sign opens
+	-- in which a tap on it does nothing: the second tap of a double tap on FUSE! lands under the shade (PC), on Not yet (a
+	-- landscape phone: it lies over part of FUSE!) or on Fuse! (a portrait phone under about 368 px), so the shade, Not yet
+	-- and Fuse! all wait it out (fix round 2: only the shade did); Esc / B close at once (a key, not a tap)
+	CONFIRM = {
+		W = 690, Stack = 460, TextX = 124, Edge = 3, Lip = 5, TapGuard = 0.3,
+		PC = { Text = 19, Line = 23, Title = 32, TitleY = 12, Top = 62, Row = 60, Gap = 11, Foot = 86, ButtonH = 56, ButtonUp = 14, Margin = 20 },
+		PHONE = { Text = 18, Line = 22, Title = 26, TitleY = 4, Top = 46, Row = 52, Gap = 10, Foot = 70, ButtonH = 48, ButtonUp = 14, Margin = 6 },
+	},
 }
 -- the Mix move choice: letter 1 = the parent of the normal attack, letter 2 = the parent of the special (B Body, S Style)
 local MOVES = { BB = true, BS = true, SB = true, SS = true }
@@ -288343,7 +288405,7 @@ local TEXTS = {
 	TipMix = "Tap a slot to pick a pet: Body first, then Style.",
 	TipPhone = "Tap the copies to pick another pet. %d copies make 1 Golden; %d Golden make 1 Rainbow.",
 	InfoPC = "Your hybrid gets its own random look. Hybrids are one of a kind and can't be fused again.",
-	InfoPhone = "Body first, then Style. Your hybrid gets its own random look.",
+	InfoPhone = "Body first, then Style. Both pets are used up.", -- (held-calls C14) the phone line says the pets are used up
 	LockedSub = "Fuse 3 copies into a Golden or Rainbow pet, or mix two pets into a brand-new hybrid!",
 	-- the HintLine when the picker would have nothing to show (review fix)
 	EmptyNoPets = "No pets yet! Spin a roulette in the Shop to hatch one.",
@@ -288811,6 +288873,10 @@ function H.computePlan()
 		plan.ResultDef = okDef and def or nil
 		plan.ResultSig = "mix:" .. pa.PetId .. "+" .. pb.PetId .. "@" .. tostring(tier) .. "#" .. tostring(elements[1])
 		plan.ResultName = (tier ~= "Normal" and (tier .. " ") or "") .. name
+		-- (held-calls C14) the level the hybrid starts at: the parents' mean, rounded down (FusionService's plan.Level)
+		local okA, la = pcall(State.PetLevel, a)
+		local okB, lb = pcall(State.PetLevel, b)
+		plan.Level = math.max(1, math.floor(((okA and tonumber(la) or 1) + (okB and tonumber(lb) or 1)) / 2))
 		plan.Rarity = rarity
 		plan.Tier = tier
 		plan.Elements = elements
@@ -289231,6 +289297,7 @@ function H.build()
 	PixelIcon.Host(U.LockedIcon, ICON.Machine, 54) -- (kit-b U7b)
 	U.LockedText = label(U.Locked, "Text", "Heading", 24, { ZIndex = 21, TextWrapped = true, TextTruncate = Enum.TextTruncate.None })
 	U.LockedSub = label(U.Locked, "Sub", "Body", 20, { ZIndex = 21, Text = TEXTS.LockedSub, TextWrapped = true, TextColor3 = C.Muted, TextTruncate = Enum.TextTruncate.None })
+	H.buildConfirm(panel) -- (held-calls C14) the stone confirm a Mix asks first
 	-- the cursor is free while the window is shown (client/MouseLock, as the docked windows)
 	local mouseLock = Client:FindFirstChild("MouseLock")
 	local okLock, lock = pcall(function()
@@ -289238,6 +289305,265 @@ function H.build()
 	end)
 	if okLock and type(lock) == "table" and type(lock.WatchVisible) == "function" then
 		safe("mouse lock", lock.WatchVisible, "Dock:" .. holder.Name, holder)
+	end
+end
+
+----------------------------------------------------------------------
+-- (held-calls C14, the owner's pick A "A stone confirm before FUSE!") a Mix uses both pets up, so FUSE! asks first: a
+-- small kit B sign over the dimmed window (the Prestige confirm's build: MenuController's ConfirmPrestige; on PC the shade
+-- starts under the header, which stays lit, as C14_A draws it), FuseConfirm (a navy shade, a tap on it closes) > Box
+-- (stone in a 6 px wood edge, its corner on a whole screen px) > Title "Fuse these two?", Lines (a ScrollingFrame:
+-- Line_Used "Used up" in red, Line_Get "You get" in green, Line_Start "Starts at" in wood; each a raised stone row with its
+-- Label and its wrapped Text, as tall as its words), Buttons > ConfirmFuse "Fuse!" (green: the only part that sends) and
+-- CancelFuse "Not yet" (stone). Not yet, Esc / B and the shade close it and change nothing. PC: 690 x 356 design px with
+-- one line a row, centred on the window; a long name wraps inside its row and the sign grows by that line. Phones: as wide
+-- as the window allows, the rows scroll past its height and Fuse! reads "Read all" until the list has been scrolled to its
+-- end (C35's rule); a box under K.CONFIRM.Stack wide puts each label over its text. Upgrade does not ask.
+----------------------------------------------------------------------
+function H.buildConfirm(panel)
+	local shade = Util.Create("TextButton", {
+		Name = "FuseConfirm", Text = "", AutoButtonColor = false, BackgroundColor3 = C.Navy, BackgroundTransparency = 0.35, BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 40, Parent = panel,
+	})
+	shade.Activated:Connect(function()
+		-- (fix round 1) not the second tap of a double tap on FUSE! (K.CONFIRM.TapGuard; Esc closes it at once)
+		if H.confirmFresh() then
+			return
+		end
+		safe("confirm shade", H.showConfirm, false)
+	end)
+	U.Confirm = shade
+	-- (fix round 2) placed by its top-left corner (H.fitConfirm: centred on the shade, on a whole screen px)
+	local box = Util.Create("Frame", {
+		Name = "Box", Active = true, BorderSizePixel = 0, Size = UDim2.fromOffset(K.CONFIRM.W, 356), ZIndex = 41, Parent = shade,
+	})
+	CloudUI.SignBlock(box, "Stone", { Face = C.Stone, Edge = C.Wood, EdgePx = 6, Pad = false })
+	U.ConfirmBox = box
+	U.ConfirmTitle = Theme.StyleTitle(label(box, "Title", "Title", 32, { Text = "Fuse these two?", ZIndex = 42, TextTruncate = Enum.TextTruncate.None }), "Section")
+	local list = SignKit.Scroll(Util.Create("ScrollingFrame", {
+		Name = "Lines", BackgroundTransparency = 1, BorderSizePixel = 0, ScrollingDirection = Enum.ScrollingDirection.Y,
+		CanvasSize = UDim2.fromOffset(0, 0), ZIndex = 42, Parent = box,
+	}))
+	list.ScrollBarImageColor3 = C.Wood
+	U.ConfirmList = list
+	U.ConfirmRows = {}
+	for i, spec in ipairs({ { "Used", "Used up", C.Bad }, { "Get", "You get", C.Good }, { "Start", "Starts at", C.Wood } }) do
+		local line = Util.Create("Frame", { Name = "Line_" .. spec[1], BorderSizePixel = 0, LayoutOrder = i, ZIndex = 42, Parent = list })
+		CloudUI.SignBlock(line, "Stone", { Face = C.Tile, LipColor = SIGN.StoneLip, EdgePx = K.CONFIRM.Edge, LipPx = K.CONFIRM.Lip, Pad = false })
+		local name = label(line, "Label", "Heading", 19, { Text = spec[2], TextColor3 = spec[3], TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 43, TextTruncate = Enum.TextTruncate.None })
+		local text = label(line, "Text", "Body", 19, {
+			TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 43, TextTruncate = Enum.TextTruncate.None,
+		})
+		U.ConfirmRows[i] = { Id = spec[1], Line = line, Label = name, Text = text }
+	end
+	local buttons = Util.Create("Frame", { Name = "Buttons", BackgroundTransparency = 1, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 1), ZIndex = 42, Parent = box })
+	Util.Create("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 14), Parent = buttons,
+	})
+	U.ConfirmButtons = buttons
+	U.ConfirmYes = CloudUI.Button({
+		Name = "ConfirmFuse", Text = "Fuse!", Style = "Green", Skin = "Sign", Size = UDim2.fromOffset(220, 56), TextSize = 25, LayoutOrder = 1, ZIndex = 43,
+		Callback = function()
+			safe("confirm yes", H.confirmYes)
+		end,
+		Parent = buttons,
+	})
+	U.ConfirmNo = CloudUI.Button({
+		Name = "CancelFuse", Text = "Not yet", Style = "Blue", Skin = "Sign", Size = UDim2.fromOffset(170, 56), TextSize = 23, LayoutOrder = 2, ZIndex = 43,
+		Callback = function()
+			-- (fix round 2) on a landscape phone it lies over part of FUSE!: a double tap there must not open and shut the sign
+			if H.confirmFresh() then
+				return
+			end
+			safe("confirm no", H.showConfirm, false)
+		end,
+		Parent = buttons,
+	})
+	-- only a scroll to the end reads the list (C35): the fit never does
+	list:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		local scrolls, endY = H.confirmScrolls()
+		if scrolls and not U.ConfirmRead and list.CanvasPosition.Y >= endY - 2 then
+			U.ConfirmRead = true
+			H.paintConfirmYes()
+		end
+	end)
+	for _, prop in ipairs({ "AbsoluteCanvasSize", "AbsoluteWindowSize" }) do
+		pcall(function()
+			list:GetPropertyChangedSignal(prop):Connect(function()
+				if shade.Visible then
+					H.paintConfirmYes()
+				end
+			end)
+		end)
+	end
+end
+
+-- whether the confirm's list scrolls, and where its end is (the frame's own numbers where the engine has them: the
+-- reachable end; H.fitConfirm's sum otherwise) -> scrolls, endY
+function H.confirmScrolls()
+	local list = U.ConfirmList
+	local ok, canvas, window = pcall(function()
+		return list.AbsoluteCanvasSize.Y, list.AbsoluteWindowSize.Y
+	end)
+	if ok and type(canvas) == "number" and type(window) == "number" and window > 0 then
+		return canvas - window > 1, canvas - window
+	end
+	return U.ConfirmEndY ~= nil, U.ConfirmEndY or 0
+end
+
+function H.paintConfirmYes()
+	local wait = H.confirmScrolls() and not U.ConfirmRead
+	U.ConfirmYes:SetAttribute("Disabled", wait)
+	U.ConfirmYes.Text = wait and "Read all" or "Fuse!"
+end
+
+-- the rows a text word-wraps into at `width` design px: greedy, as Roblox wraps, each line measured whole with the Body
+-- role (Theme.Measure: TextService on the role's font with the role's spare, as its drawn face is wider). A side-by-side
+-- row is a line taller than its rows need (one more line still fits), a stacked row's text box is not: it measures
+-- against 4 % less room
+function H.confirmRows(text, size, width, tight)
+	local room = tight and width / 1.04 or width
+	local rows, line = 1, ""
+	for word in string.gmatch(tostring(text), "%S+") do
+		local try = (line == "") and word or (line .. " " .. word)
+		if line ~= "" and H.width(try, size, "Body") > room then
+			rows, line = rows + 1, word
+		else
+			line = try
+		end
+	end
+	return rows
+end
+
+-- the sign at the window's size: its width, each row as tall as its words, the list as tall as its rows or the room
+-- the window has (it scrolls past that, stopping at a whole row), the box as tall as the list and its title and buttons.
+-- Each row's wood edge (K.CONFIRM.Edge) draws outside its box, so the rows sit that far inside the list (it clips)
+function H.fitConfirm()
+	if not U.ConfirmBox then
+		return
+	end
+	local phone = S.Mode == "Phone"
+	local M = phone and K.CONFIRM.PHONE or K.CONFIRM.PC
+	local E, lip = K.CONFIRM.Edge, K.CONFIRM.Lip
+	local W, Hh = S.W or K.CONFIRM.W, S.H or 356
+	-- (fix round 2) on PC the shade starts under the header band, as C14_A draws it and as the Prestige confirm does: the
+	-- header (title, tabs, balances, X) stays lit, the sign is centred on the window's body, and a tab change closes it
+	-- (H.setTab). A phone's shade keeps the whole window: under its 50 px header the 844 x 390 sign would scroll
+	local top = phone and 0 or K.HEAD.PC.Header
+	place(U.Confirm, 0, top, W, Hh - top)
+	local boxW = math.min(K.CONFIRM.W, W - 2 * M.Margin)
+	local stacked = boxW < K.CONFIRM.Stack
+	local lineW = boxW - 32
+	-- a phone's rows leave the list's scroll bar its room (SignKit's 8 px bar and 4 px of air)
+	local rowW = lineW - (phone and 12 or 0) - 2 * E
+	U.ConfirmTitle.TextSize = M.Title
+	place(U.ConfirmTitle, 16, M.TitleY, boxW - 32, 40)
+	local content, heights = E, {}
+	for i, row in ipairs(U.ConfirmRows) do
+		local textW = stacked and (rowW - 24) or (rowW - K.CONFIRM.TextX - 12)
+		local rows = H.confirmRows(row.Text.Text, M.Text, textW, stacked)
+		local rowH
+		row.Label.TextSize, row.Text.TextSize = M.Text, M.Text
+		-- (fix round 2) centred in its box, stacked rows too: where the estimate keeps a spare line (real widths), it splits
+		-- above and below the text (top-aligned, all of it sat at the foot of a portrait row)
+		row.Text.TextYAlignment = Enum.TextYAlignment.Center
+		if stacked then
+			-- the label over its text (a narrow box: a portrait phone)
+			rowH = 6 + 24 + rows * M.Line + 6 + lip
+			place(row.Label, 12, 6, rowW - 24, 24)
+			place(row.Text, 12, 30, textW, rows * M.Line)
+		else
+			rowH = M.Row + (rows - 1) * M.Line
+			place(row.Label, 12, 0, K.CONFIRM.TextX - 16, rowH - lip)
+			place(row.Text, K.CONFIRM.TextX, 0, textW, rowH - lip) -- (the lip below)
+		end
+		content = content + (i > 1 and M.Gap or 0)
+		place(row.Line, E, content, rowW, rowH)
+		content = content + rowH
+		heights[i] = rowH
+	end
+	content = content + E
+	local room = Hh - top - 2 * M.Margin
+	local listH = math.min(content, room - M.Top - M.Foot)
+	if listH < content then
+		-- a list that scrolls stops at a whole row, its edge included (C35: it sliced a row mid-text)
+		local whole = 0
+		for i, h in ipairs(heights) do
+			local nextH = (i > 1 and whole + M.Gap or E) + h
+			if nextH + E > listH then
+				break
+			end
+			whole = nextH
+		end
+		listH = whole > 0 and (whole + E) or listH
+	end
+	-- TextBounds-free: the scroll's end in screen px (the window's scales sit above the box)
+	local scale = (U.Fit and U.Fit.Scale or 1) * (U.Pop and U.Pop.Scale or 1)
+	U.ConfirmEndY = listH < content and math.max(0, (content - listH) * scale) or nil
+	U.ConfirmList.CanvasSize = UDim2.fromOffset(0, content)
+	place(U.ConfirmList, 16, M.Top, lineW, listH)
+	-- the two buttons share their row (the box less its 16 px margins): a narrow box never pushes them onto the wood
+	local btnW = boxW - 32
+	local yesW = math.min(220, math.floor((btnW - 14) * 0.56))
+	U.ConfirmYes.Size = UDim2.fromOffset(yesW, M.ButtonH)
+	U.ConfirmNo.Size = UDim2.fromOffset(math.min(170, btnW - 14 - yesW), M.ButtonH)
+	U.ConfirmButtons.Size = UDim2.fromOffset(btnW, M.ButtonH)
+	U.ConfirmButtons.Position = UDim2.new(0.5, 0, 1, -M.ButtonUp)
+	local boxH = M.Top + listH + M.Foot
+	U.ConfirmBox.Size = UDim2.fromOffset(boxW, boxH)
+	-- (fix round 2) centred on the shade with its corner on a whole screen px under the window's Fit scale (the window
+	-- sits on whole px): centred by its anchor, an odd box in an even shade sat on a half px at 390 x 844 and every edge
+	-- of the box, its rows and its buttons blurred across two pixel rows
+	local k = (U.Fit and U.Fit.Scale or 1)
+	k = (k > 0) and k or 1
+	U.ConfirmBox.Position = UDim2.fromOffset(math.floor((W - boxW) * k / 2 + 0.5) / k, math.floor((top + (Hh - top - boxH) / 2) * k + 0.5) / k - top)
+	H.paintConfirmYes()
+end
+
+-- (fix round 2) true while the sign is younger than K.CONFIRM.TapGuard: a tap on it then is a double tap's second
+function H.confirmFresh()
+	return os.clock() - (U.ConfirmAt or -math.huge) < K.CONFIRM.TapGuard
+end
+
+-- shows the confirm for `plan` (its texts from the preview the page shows) or hides it
+function H.showConfirm(on, plan)
+	if not U.Confirm then
+		return
+	end
+	if not on then
+		U.Confirm.Visible = false
+		U.ConfirmFor = nil
+		return
+	end
+	local a, b = S.MixA, S.MixB
+	local rows = U.ConfirmRows
+	rows[1].Text.Text = H.nameOf(H.def(a), a) .. " and " .. H.nameOf(H.def(b), b) .. ". Both are gone for good."
+	rows[2].Text.Text = tostring(plan.ResultName or "Hybrid") .. ", a new " .. tostring(plan.Rarity or "") .. " hybrid with its own look"
+	rows[3].Text.Text = "Lv " .. tostring(plan.Level or 1) .. " with no evolution stars. It can't be fused again."
+	U.ConfirmFor = { A = a, B = b, Moves = FusionController.Moves() }
+	U.ConfirmAt = os.clock()
+	U.ConfirmRead = false
+	U.ConfirmList.CanvasPosition = Vector2.new(0, 0)
+	U.Confirm.Visible = true
+	H.fitConfirm()
+end
+
+-- the confirm's Fuse!: the same checks FUSE! makes, for the pets it named, then the request
+function H.confirmYes()
+	local asked = U.ConfirmFor
+	if not (U.Confirm and U.Confirm.Visible and asked) or not S.Open or S.Pending or S.Animating or U.ConfirmYes:GetAttribute("Disabled") == true then
+		return
+	end
+	-- (fix round 2) a double tap's second tap (on a portrait phone under about 368 px Fuse! reaches under FUSE!): never a
+	-- fuse the sign was not read for
+	if H.confirmFresh() then
+		return
+	end
+	H.showConfirm(false)
+	local plan, remote = H.readyToFuse()
+	if plan and plan.Action == "Mix" and S.MixA == asked.A and S.MixB == asked.B and FusionController.Moves() == asked.Moves then
+		H.send(plan, remote)
 	end
 end
 
@@ -289278,6 +289604,9 @@ function H.layout()
 	H.layoutLocked(W, B)
 	H.refresh()
 	H.coverColumn()
+	if U.Confirm and U.Confirm.Visible then
+		H.fitConfirm() -- (held-calls C14) the confirm follows a new screen size
+	end
 end
 
 function H.layoutHeader()
@@ -290594,6 +290923,7 @@ function H.setTab(tab)
 	S.Tab = tab
 	if changed then
 		H.closeSheet()
+		H.showConfirm(false) -- (held-calls C14, fix round 2) the header stays lit on PC: a tab change closes the Mix sign
 		H.layout()
 	end
 	H.autoSheet()
@@ -290866,9 +291196,11 @@ function H.coverColumn()
 	H.syncTouch()
 end
 
--- Esc / B: our sheet first, then the window
+-- Esc / B: the confirm first (held-calls C14), then our sheet, then the window
 function H.back()
-	if S.Sheet and PetPicker.IsOpen() then
+	if U.Confirm and U.Confirm.Visible then
+		H.showConfirm(false)
+	elseif S.Sheet and PetPicker.IsOpen() then
 		H.closeSheet()
 	elseif S.Open then
 		FusionController.Close()
@@ -290991,23 +291323,43 @@ function FusionController.MovesText(bodyKey, styleKey, moves)
 	}
 end
 
-function FusionController.Fuse()
-	if not S.Open or S.Pending or S.Animating then
-		return false
-	end
+-- the checks FUSE! makes before anything is sent -> plan, remote (nil when the fuse cannot go now)
+function H.readyToFuse()
 	local plan = H.computePlan()
 	S.Plan = plan
 	local machine = S.AtMachine or H.myMachine()
 	S.MachineNear = machine == nil or H.distanceTo(machine) <= K.NEAR_RANGE
 	if not plan.Ok or not S.MachineNear then
 		H.refresh()
-		return false
+		return nil
 	end
 	local remote = H.remote()
 	if not remote then
 		warnOnce("remote", "the Fusion remote is missing")
+		return nil
+	end
+	return plan, remote
+end
+
+-- FUSE!: an Upgrade is sent at once; (held-calls C14) a Mix asks first. The confirm opens here, above the token and
+-- pending lines, so "Not yet" leaves nothing pending: only its "Fuse!" (H.confirmYes) runs H.send
+function FusionController.Fuse()
+	if not S.Open or S.Pending or S.Animating or (U.Confirm and U.Confirm.Visible) then
 		return false
 	end
+	local plan, remote = H.readyToFuse()
+	if not plan then
+		return false
+	end
+	if plan.Action == "Mix" then
+		H.showConfirm(true, plan)
+		return false
+	end
+	return H.send(plan, remote)
+end
+
+-- the request: the token, the pending state, the remote, the inputs' glow and the timeout
+function H.send(plan, remote)
 	S.FuseToken = S.FuseToken + 1
 	local token = S.FuseToken
 	S.Pending = { Action = plan.Action, Token = token, At = os.clock(), Inputs = plan.Inputs }
@@ -291043,6 +291395,7 @@ function FusionController.Open(tab, args)
 	args = type(args) == "table" and args or {}
 	if (tab == "Upgrade" or tab == "Mix") and tab ~= S.Tab then
 		H.closeSheet()
+		H.showConfirm(false) -- (held-calls C14, fix round 2) no Mix sign over another tab
 		S.Tab = tab
 	end
 	if type(args.Key) == "string" then
@@ -291083,6 +291436,7 @@ end
 
 function FusionController.Close()
 	H.closeSheet()
+	H.showConfirm(false) -- (held-calls C14) a new open starts without the confirm
 	if not S.Open then
 		return
 	end
@@ -304944,6 +305298,9 @@ return LeaderboardController
 --     0.5 / 2.4 s); on a Model or a Part: the bob alone.
 --   * Every JoinBillboard (the trove's Join sign, found through its NC_Bob tag) has Enabled = false while
 --     LocalPlayer:GetAttribute(Config.Attr.TroveGroupDone) == true, true otherwise, a sign built after a rebuild included.
+--   * (held-calls I12) every home's name card (LobbyBuilder's Nameplate, tagged NC_HomePlate) is drawn x0.8 on a phone
+--     (its Size and a ReadScale UIScale on its Plate), at its base size elsewhere; see Plate below. Not motion: it holds
+--     on Low graphics too.
 -- Rules: only targets within RANGE studs of the camera move (a moving one rests only past RANGE_OUT: no flicker at the
 -- edge); Low graphics (GraphicsQuality.Effective(), the read PortalFxController uses) = nothing moves. A target that stops
 -- (out of range, Low, untagged, parked outside the workspace) is put back exactly at its built pivot / offset. The turn starts
@@ -304979,6 +305336,7 @@ local K = {
 	REFRESH = 0.5, -- seconds between two passes (near targets, attributes, graphics quality, the Join signs)
 	BOB_SECONDS = 3, -- a bob without BobSeconds
 	JOIN = "JoinBillboard",
+	PLATE_PHONE = 0.8, -- (held-calls I12) a home's name card on a phone: the HUD's phone factor (368 x 88 of 460 x 110)
 }
 LobbyFx.K = K
 
@@ -304987,6 +305345,7 @@ local TAG = {
 	Bob = (type(Config.Tags) == "table" and Config.Tags.Bob) or "NC_Bob",
 	Done = (type(Config.Attr) == "table" and Config.Attr.TroveGroupDone) or "TroveGroupDone",
 	Mesh = "ML_Mesh",
+	Plate = "NC_HomePlate", -- (held-calls I12) a home's name card (LobbyBuilder NP.Tag)
 }
 local TWO_PI = math.pi * 2
 
@@ -305000,6 +305359,8 @@ local S = {
 	Low = false,
 	Moving = {},
 	Quality0 = nil, -- GraphicsQuality module (lazy; tests put a stub here)
+	Plates = {}, -- (held-calls I12) [home name card gui] = its Size watch
+	PlateF = nil, -- the factor the cards were last fitted at
 }
 LobbyFx._S = S
 
@@ -305178,6 +305539,101 @@ end
 -- the loop
 ----------------------------------------------------------------------
 
+----------------------------------------------------------------------
+-- (held-calls I12, Gemini's version) the homes' name cards on a phone
+----------------------------------------------------------------------
+-- LobbyBuilder tags every home's Nameplate BillboardGui TAG.Plate with its BaseWidth / BaseHeight (460 x 110). On a
+-- phone (touch, and NeonKit.ShortLandscape on the screen or, portrait, on its turned sides: section 0's one rule) each
+-- card takes the HUD's phone factor K.PLATE_PHONE: the gui's Size x0.8 and a ReadScale UIScale of 0.8 on its Plate;
+-- anywhere else its base size and ReadScale 1. Each pass (refresh) reads the screen again (it turned, the device
+-- changed), picks up cards it has not seen (a streamed or rebuilt lobby) and fits every card again (a Plate that
+-- arrived after its gui); a server write of the gui's Size (a home claimed or freed) is fitted again at once.
+local Plate = {}
+
+function Plate.kit()
+	if Plate.NK == nil then
+		Plate.NK = false
+		local client = script.Parent and script.Parent.Parent
+		local ui = client and client:FindFirstChild("UI")
+		local module = ui and ui:FindFirstChild("NeonKit")
+		if module then
+			local ok, mod = pcall(require, module)
+			if ok and type(mod) == "table" then
+				Plate.NK = mod
+			end
+		end
+	end
+	return Plate.NK or nil
+end
+
+-- the factor for this screen: K.PLATE_PHONE on a phone, else 1
+function Plate.factor()
+	local UIS = game:GetService("UserInputService")
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize
+	local NK = Plate.kit()
+	if not (UIS.TouchEnabled and not UIS.KeyboardEnabled) or not vp or vp.X < 2 or vp.Y < 2 or not (NK and type(NK.ShortLandscape) == "function") then
+		return 1
+	end
+	local phone = NK.ShortLandscape(vp.X, vp.Y) or (vp.X < vp.Y and NK.ShortLandscape(vp.Y, vp.X))
+	return phone and K.PLATE_PHONE or 1
+end
+
+function Plate.fit(gui)
+	local f = S.PlateF or 1
+	local bw, bh = tonumber(gui:GetAttribute("BaseWidth")), tonumber(gui:GetAttribute("BaseHeight"))
+	if not (bw and bh) then
+		return
+	end
+	local want = UDim2.fromOffset(math.floor(bw * f + 0.5), math.floor(bh * f + 0.5))
+	if gui.Size ~= want then
+		gui.Size = want
+	end
+	local face = gui:FindFirstChild("Plate")
+	if face then
+		local scale = face:FindFirstChild("ReadScale")
+		if not (scale and scale:IsA("UIScale")) then
+			if f == 1 then
+				return
+			end
+			scale = Instance.new("UIScale")
+			scale.Name = "ReadScale"
+			scale.Parent = face
+		end
+		if scale.Scale ~= f then
+			scale.Scale = f
+		end
+	end
+end
+
+function Plate.track(gui)
+	if S.Plates[gui] or not gui:IsA("BillboardGui") then
+		return
+	end
+	S.Plates[gui] = gui:GetPropertyChangedSignal("Size"):Connect(function()
+		Plate.fit(gui)
+	end)
+	Plate.fit(gui)
+end
+
+-- the screen read again, new cards tracked, gone ones dropped; every card fitted again on each pass (fix round 1: a
+-- card's gui and its tag can replicate before its Plate child, and a fit only when the factor changed left such a card's
+-- Plate at the old scale for the session; a fit writes only what differs, for the lobby's 16 cards)
+function Plate.sync()
+	S.PlateF = Plate.factor()
+	for gui, conn in pairs(S.Plates) do
+		if not gui:IsDescendantOf(game) then
+			conn:Disconnect()
+			S.Plates[gui] = nil
+		else
+			Plate.fit(gui)
+		end
+	end
+	for _, gui in ipairs(CollectionService:GetTagged(TAG.Plate)) do
+		Plate.track(gui)
+	end
+end
+
 -- picks the near targets, re-reads attributes and the quality, drops targets that left the game, re-applies the Join signs
 local function refresh()
 	S.Low = quality() == "Low"
@@ -305202,6 +305658,7 @@ local function refresh()
 		end
 	end
 	applyJoins()
+	Plate.sync() -- (held-calls I12)
 end
 
 function LobbyFx.Step(dt)
@@ -305266,6 +305723,8 @@ function LobbyFx.Init()
 	if lp then
 		S.Conns[#S.Conns + 1] = lp:GetAttributeChangedSignal(TAG.Done):Connect(applyJoins)
 	end
+	-- (held-calls I12) a home's name card that streams in is fitted at once (refresh's pass finds the rest)
+	S.Conns[#S.Conns + 1] = CollectionService:GetInstanceAddedSignal(TAG.Plate):Connect(Plate.track)
 	S.Conns[#S.Conns + 1] = RunService.Heartbeat:Connect(LobbyFx.Step)
 	refresh()
 end
@@ -312059,7 +312518,7 @@ end
 -- owner's ruling 2026-11-14: the ribbon is for window titles only); each difficulty's row is a stone block whose lip and
 -- side bar carry the difficulty's colour. The dark wells, the coloured numbers, the round corners went.
 P5.STAT_TILES = {
-	{ "Matches", "Matches played", "mountain", Theme.Sign.Sky },
+	{ "Matches", "Matches played", "flag", Theme.Sign.Sky }, -- (held-calls C38) the finish flag (was the mountain)
 	{ "Wins", "Victories", "trophy", Theme.Sign.Sky },
 	{ "WinRate", "Win rate", "target", Theme.Sign.Sky },
 	{ "Tokens", "Cloud Tokens", "token", Theme.Sign.Gold }, -- (playtest 2026-11-28 C20: Theme.Currency.Tokens.Name) -- the chip's coin is the token icon (U7a: no second coin)
@@ -319419,8 +319878,8 @@ end
 ----------------------------------------------------------------------
 -- Rich text: numbers and key phrases of a line are highlighted
 ----------------------------------------------------------------------
--- (playtest 2026-11-28 C4) a line or key phrase in this device's words (CloudUI.DeviceText: "press E" -> "tap the button"
--- on a phone, Sparky Fox's keys in touch words)
+-- (playtest 2026-11-28 C4) a line or key phrase in this device's words (CloudUI.DeviceText: "press E" -> "tap" on a phone
+-- since held-calls TOUCHWORDS, Sparky Fox's keys in touch words)
 local function deviceText(s)
 	if CloudUI and type(CloudUI.DeviceText) == "function" and type(s) == "string" then
 		local ok, out = pcall(CloudUI.DeviceText, s)
@@ -320338,6 +320797,29 @@ local function setColumnCover(left)
 	end
 end
 
+-- (held-calls C50) true on a short landscape screen: NeonKit.ShortLandscape on the camera's viewport (section 0's one
+-- rule, never a second copy of it), NeonKit loaded on first use
+function NpcController.ShortLandscape()
+	if NpcController._NeonKit == nil then
+		NpcController._NeonKit = false
+		local ui = Client:FindFirstChild("UI")
+		local module = ui and ui:FindFirstChild("NeonKit")
+		if module then
+			local ok, mod = pcall(require, module)
+			if ok and type(mod) == "table" then
+				NpcController._NeonKit = mod
+			end
+		end
+	end
+	local NK = NpcController._NeonKit
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize
+	if not (NK and vp and type(NK.ShortLandscape) == "function") then
+		return false
+	end
+	return NK.ShortLandscape(vp.X, vp.Y) == true
+end
+
 -- (kit-b backlog 21 / 31) what a phone draws at the screen's foot, in our gui px: the touch RUN / DASH keys
 -- (MovementController's MobileControls, their wood edge counted, as HudController measures them) and Roblox's thumb
 -- stick's zone and jump button (where HudController's robloxTouchRects puts them)
@@ -320388,26 +320870,90 @@ local function syncVitals(card)
 	setVitalsOff(off)
 end
 
+-- a plank name's width at `size` design px: Theme.Measure (the Title role, its capitals and its spare), and the offline
+-- renderer's font metrics too where the tools set them (NpcController.Metrics.MEASURE; the mock's own GetTextSize is a flat
+-- 0.5 em), so a render shows the plank Roblox draws: the wider measure decides
+local function plankWide(name, size)
+	local ok, v = pcall(Theme.Measure, name, "Title", size)
+	local wide = (ok and typeof(v) == "Vector2") and v.X or 0
+	local hook = NpcController.Metrics and NpcController.Metrics.MEASURE
+	if hook and UI.Name then
+		local okH, vh = pcall(hook, { FontFace = UI.Name.FontFace, TextSize = size, LineHeight = 1 }, Theme.Caps and Theme.Caps(name) or name, 100000)
+		if okH and typeof(vh) == "Vector2" then
+			wide = math.max(wide, vh.X)
+		end
+	end
+	return wide
+end
+
 -- Fits the card into the box left..rightLimit x topLimit..bottom (gui px): returns scale, design width, design
 -- height and its bottom rows (K.ROWS). Narrow boxes get the compact card, (U9-9 review) a box too short for it even at
 -- K.MIN_SCALE the short rows; the scale may come out below K.MIN_SCALE (= does not fit). (U9-9 look) On a portrait
 -- screen (`tall`) the compact card is K.PORTRAIT_EXTRA taller: its speech kept clear of the page dots.
 -- (U9-9 look 2) the name plank on a card of design width w: on the compact card it spans the well (flush with its right
 -- edge), on the full card it is at most 250 wide; its name gets one row, or a second NAME_ROW when the name at the 20 px floor is wider than its room (TAB_INSET in from
--- each end): the plank grows up by that row instead of TextScaled wrapping two rows inside a one-row plank. -> width, extra
+-- each end): the plank grows up by that row instead of TextScaled wrapping two rows inside a one-row plank.
+-- (held-calls C50) where the full name needs that second row and the NPC has a PlankName (NpcDialog: "Prof. Axolotl")
+-- that fits one, the plank shows the short name in one row instead, on any screen. -> width, extra, the plank's name
 local function tabFor(w)
 	local tabW = w - K.WELL_X - K.PAD
 	if w >= K.W - 60 then
 		tabW = math.min(250, tabW) -- (the full card's plank: the compact card's spans its whole well)
 	end
-	local text = UI.Name and UI.Name.Text or ""
-	if text ~= "" then
-		local ok, size = pcall(Theme.Measure, text, "Title", 20)
-		if ok and typeof(size) == "Vector2" and size.X > tabW - 2 * K.TAB_INSET then
-			return tabW, K.NAME_ROW
+	local text = dialog.PlankFull or (UI.Name and UI.Name.Text) or ""
+	local function oneRow(name)
+		return plankWide(name, 20) <= tabW - 2 * K.TAB_INSET
+	end
+	if text ~= "" and not oneRow(text) then
+		local short = dialog.PlankShort
+		if type(short) == "string" and short ~= "" and oneRow(short) then
+			return tabW, 0, short
+		end
+		return tabW, K.NAME_ROW, text
+	end
+	return tabW, 0, text
+end
+
+-- (held-calls C50, fix round 2) a short landscape phone gives every NPC the same wide-box plank, so every name draws at one
+-- size there: the largest whole size, up to K.NAME and the name's room in height, at which each of the six NPCs' one-row
+-- plank names (its full name, or its PlankName where tabFor would show that) fits the plank's room. Each name's own
+-- TextScaled size differed: at 667 x 375 SPARKY FOX stood 27 % taller than CAPTAIN PENGUIN. Never under the 20 px floor
+-- (a name that needs two rows has its own taller plank); PC and portrait keep each name's own size (K.NAME). Kept per
+-- plank size and measure (layoutDialog runs while the dialog is open)
+local function sharedNameSize(tabW, tabH)
+	local roomW = tabW - 2 * K.TAB_INSET
+	local size = math.floor(math.min(K.NAME, tabH - (10 + K.NAME_LIP)) + 1e-6)
+	local key = roomW .. "x" .. size .. "/" .. tostring(NpcController.Metrics and NpcController.Metrics.MEASURE)
+	if dialog.NameSizeKey == key and dialog.NameSize then
+		return dialog.NameSize
+	end
+	local names = {}
+	for _, def in ipairs((NpcDialog and NpcDialog.Npcs) or {}) do
+		local name = def.Name
+		if type(name) == "string" and plankWide(name, 20) > roomW then
+			local short = def.PlankName
+			name = (type(short) == "string" and short ~= "" and plankWide(short, 20) <= roomW) and short or nil
+		end
+		if type(name) == "string" and name ~= "" then
+			names[#names + 1] = name
 		end
 	end
-	return tabW, 0
+	while size > 20 do
+		local fits = true
+		for _, name in ipairs(names) do
+			if plankWide(name, size) > roomW then
+				fits = false
+				break
+			end
+		end
+		if fits then
+			break
+		end
+		size = size - 1
+	end
+	size = math.max(20, size)
+	dialog.NameSizeKey, dialog.NameSize = key, size
+	return size
 end
 
 local function fitCard(left, bottom, topLimit, rightLimit, f, tall)
@@ -320631,7 +321177,11 @@ local function layoutDialog()
 		local cardTop = y - (h + rows.TabAbove + extraTab) * K.MIN_SCALE
 		return x + w * K.MIN_SCALE > area.X - edge + 0.5 or cardTop < 0
 	end
-	if scale < K.MIN_SCALE and touch and leavesScreen() then
+	-- (held-calls C50, the owner's pick A) a short landscape phone (touch and NeonKit.ShortLandscape: section 0's one rule)
+	-- takes the wide box from the left edge first, whatever the scale steps 1 and 2 found: every NPC talks from the same
+	-- box there, the menu tiles stepped aside under it, whatever its speech's length
+	local wideFirst = touch and NpcController.ShortLandscape()
+	if wideFirst or (scale < K.MIN_SCALE and touch and leavesScreen()) then
 		-- 3) (kit-b backlog 21 / 31: forced to MIN_SCALE in a box too small for it, the card ran 77 px past the right edge at
 		-- 360 x 640, from right of the tile column, and into Roblox's top band at 640 x 360 / 667 x 375, above the lobby's
 		-- vitals card) a phone gives it the rows down to its touch keys, Roblox's stick and jump button (the vitals card
@@ -320643,9 +321193,16 @@ local function layoutDialog()
 		local foot = touchRects(area)
 		local found = false
 		-- (kitb-matchhud look0 N3) first a box whose card shows every page of the speech whole (at 640 x 360 the full card
-		-- from the left edge, the tiles aside under it: as wide as the speech's rows need), then any box as before
-		for _, whole in ipairs({ true, false }) do
-			for _, box in ipairs({ { left, rightLimit, false }, { edge, area.X - edge, true } }) do
+		-- from the left edge, the tiles aside under it: as wide as the speech's rows need), then any box as before.
+		-- (held-calls C50) wideFirst: the wide box alone, whole then not, before the box right of the tile column
+		local boxes = { { left, rightLimit, false }, { edge, area.X - edge, true } }
+		local passes = { { true, boxes }, { false, boxes } }
+		if wideFirst then
+			passes = { { true, { boxes[2] } }, { false, { boxes[2] } }, { true, { boxes[1] } }, { false, { boxes[1] } } }
+		end
+		for _, pass in ipairs(passes) do
+			local whole = pass[1]
+			for _, box in ipairs(pass[2]) do
 				local l = box[1]
 				local rights = { box[2] }
 				for _, t in ipairs(foot) do
@@ -320689,8 +321246,20 @@ local function layoutDialog()
 	-- hid the plank's words): the card steps down until the plank's gold edge is K.PILL_GAP under the pill, and the
 	-- HUD's vitals card steps aside if the card then lies over it (syncVitals below)
 	-- (U9-9 look 2) the plank spans the well (it was 104 px short of it: "CAPTAIN PENGUIN" wrapped to two rows on its lip)
-	local tabW, extra = tabFor(w)
+	local tabW, extra, plank = tabFor(w)
+	if UI.Name and plank and plank ~= "" and UI.Name.Text ~= plank then
+		UI.Name.Text = plank -- (held-calls C50) the full name or, where it needs two rows, the plank name
+	end
 	local tabH = rows.Tab + extra
+	-- (held-calls C50, fix round 2) on a short landscape phone every name on the plank draws at one size (sharedNameSize);
+	-- elsewhere, and for a name on a two-row plank, its own TextScaled size up to K.NAME as before
+	local nameCap = UI.Name and UI.Name:FindFirstChildOfClass("UITextSizeConstraint")
+	if nameCap then
+		local cap = (wideFirst and extra == 0) and sharedNameSize(tabW, tabH) or K.NAME
+		if nameCap.MaxTextSize ~= cap then
+			nameCap.MaxTextSize = cap
+		end
+	end
 	local pill = topBarPillRect()
 	if pill then
 		local px0, px1 = x + (K.WELL_X - 3) * scale, x + (K.WELL_X + tabW + 3) * scale
@@ -320968,7 +321537,10 @@ local function openRec(rec)
 
 	local def = rec.Def or {}
 	local accent = rec.Accent or C.Gold
-	UI.Name.Text = def.Name or rec.Model:GetAttribute("NpcName") or rec.Id
+	-- (held-calls C50) the plank's names: layoutDialog shows PlankShort where PlankFull needs two rows (tabFor)
+	dialog.PlankFull = def.Name or rec.Model:GetAttribute("NpcName") or rec.Id
+	dialog.PlankShort = def.PlankName
+	UI.Name.Text = dialog.PlankFull
 	UI.Title.Text = def.Title or rec.Model:GetAttribute("Title") or ""
 	-- (kit B U9-9) the NPC's colour by role: on the portrait's lip (the ground it stands on), nothing glossy
 	if UI.PortraitLip then
@@ -331704,7 +332276,8 @@ return RingCrowdFx
 -- handler: while the stage shows it calls EggStage.Back() (skip, then DONE) and stops there; else it closes the Shop.
 -- While the stage shows B does nothing here (NimbusHatchBack, High + 1, is the stage's). The Eggs page repaints on
 -- EggStage.Pending / Answered and once more WAIT_TIMEOUT after a Pending (the stage's timeout fires no signal).
--- The rail's FastHatch toggle (PC / Compact, Eggs only, under the tabs): ClientSettings.Set("FastHatch", not on).
+-- The rail's FastHatch toggle (PC / Compact, Eggs only, under the tabs; in the header while the Shop has one tab, held-calls
+-- C12): ClientSettings.Set("FastHatch", not on).
 --
 -- Screen: ScreenGui "NimbusShop" (DisplayOrder 19, IgnoreGuiInset, ResetOnSpawn false) > Frame "ShopWindow" (UIScale
 -- "Fit"; NeonKit.BigRect with RECT 820x330 at 390 px -> 1540x910 at 1080 px, PC_MAX_W 0.81) > Panel (the frame),
@@ -331740,8 +332313,10 @@ return RingCrowdFx
 -- Sounds: StorePop on a card tap (Click until AudioIds has it), StoreBuy on a purchase toast (Reward).
 -- Art: the store_* render of spec 9 (TextureIds[ART_KEYS key], an ImageLabel "Image") when it has an id, else the glyph.
 -- The Store switch (release step 1; Config.Store.Enabled through StoreCatalog.Enabled / ShownTabs, read on every refresh):
--- while it is off the rail shows Tab_Eggs only (plus Tab_Gems while a gem pack has an Id > 0), in the first slots of the
--- five-tab rail; the other tab buttons and RobuxDivider are hidden; no Card_<key> is built, StorePreview is ignored (no
+-- while it is off the Shop has the Eggs tab only (plus Tab_Gems while a gem pack has an Id > 0, then in the first slots of
+-- the five-tab rail); (held-calls C12) with Eggs alone there is no rail at all: no tab button, the Eggs page from the rail's
+-- inset across the window and, on PC / Compact, the FastHatch toggle in the header right of the title (Rail hidden,
+-- FastHatch a child of Header); the other tab buttons and RobuxDivider are hidden; no Card_<key> is built, StorePreview is ignored (no
 -- PREVIEW), "The Shop opens soon!" and the Starter dot never show, no price is asked for a Store item, the gem potion
 -- sends nothing, and a tab that is not on the rail (asked by name, or the session's last) opens Eggs. The Gems page shows
 -- the created gem packs only (ShopGems). On = everything above, unchanged.
@@ -331795,14 +332370,30 @@ local K = {
 	PC_MIN_H = 600,
 	PC_MAX_W = 0.81,
 	COMPACT_W = 1400, -- a PC design width under this is the Compact layout
+	-- (held-calls C12) the one-tab Shop's least design width on PC: ShopEggs' four 250 px machine cards, their three 16 px
+	-- gaps, edge (2 x 3) and shadow (5) = 1059, the page's scroll bar (8 + 2) and the two 12 px gutters; at most this share
+	-- of the screen
+	LONE_MIN_W = 1093,
+	LONE_MAX_W = 0.9,
 	BUY_GAP = 1, -- seconds between two Buy sends
 	TICK = 1, -- seconds between two refreshes while open (the potion's time left)
 	BACK_ACTION = "NimbusShopBack",
 	-- the rail's Fast hatch toggle (Eggs only): PC 224 x 52 ("Fast hatch" 20 px, the switch right), Compact 112 wide (the
 	-- switch over the label, >= 44 px at the 0.8 scale)
-	FAST = { PC = { W = 224, H = 52, Text = 20, SwitchW = 56, SwitchH = 30 }, Compact = { W = 112, H = 64, Text = 18, SwitchW = 48, SwitchH = 24 } },
+	-- (held-calls C12) Head: the toggle in the header while the Shop has one tab, the plan's 224 x 52 (C12_A: navy shows
+	-- round it) at every scale; where 52 is under a 44 px touch target (Compact's 0.8 Fit) a clear FastHit over it is
+	-- FAST_HEAD_TOUCH / the window's scale tall (fix round 2: fix round 1 drew the plank itself 55 tall there)
+	FAST = { PC = { W = 224, H = 52, Text = 20, SwitchW = 56, SwitchH = 30 }, Compact = { W = 112, H = 64, Text = 18, SwitchW = 48, SwitchH = 24 },
+		Head = { W = 224, H = 52, Text = 20, SwitchW = 56, SwitchH = 30 } },
 	FAST_FOOT = 16, -- the toggle's gap over the rail's bottom
 	FAST_GAP = 8, -- the least gap between the last tab and the toggle (a short window takes the rail's Short metrics)
+	FAST_HEAD_GAP = 24, -- (held-calls C12) the toggle in the header (one tab, no rail): px right of the title's box
+	-- (fix round 1) a narrow desktop window (under 934 design px) put the header toggle over the Gems pill: the toggle ends
+	-- FAST_HEAD_CLEAR left of the pill (the pills' own gap); FAST_HEAD_GAP shrinks to FAST_HEAD_MIN_GAP first, then the
+	-- toggle narrows and its label goes where "Fast hatch" no longer fits (the switch alone), then the toggle goes
+	FAST_HEAD_CLEAR = 10,
+	FAST_HEAD_MIN_GAP = 8,
+	FAST_HEAD_TOUCH = 44,
 	HATCH_WAIT = ((EggStage.Metrics and EggStage.Metrics.WAIT_TIMEOUT) or 7) + 0.1, -- an unanswered spin gives up: repaint
 	PULSE_EVERY = 2.5,
 	PULSE_SCALE = 1.04,
@@ -332459,6 +333050,22 @@ function H.build()
 		safe("fast hatch", H.toggleFast)
 	end)
 	U.Fast = fast
+	-- (held-calls C12, fix round 2) the header toggle's touch target where its 52 design px plank is under 44 screen px
+	-- (Compact's 0.8): a clear button over the plank, as wide and K.FAST_HEAD_TOUCH px tall (H.headFast); hidden elsewhere
+	local hit = Instance.new("TextButton")
+	hit.Name = "FastHit"
+	hit.Text = ""
+	hit.AutoButtonColor = false
+	hit.BackgroundTransparency = 1
+	hit.BorderSizePixel = 0
+	hit.Selectable = false -- (the toggle itself is the gamepad's stop)
+	hit.ZIndex = fast.ZIndex + 4 -- over the switch and its knob
+	hit.Visible = false
+	hit.Parent = fast
+	hit.Activated:Connect(function()
+		safe("fast hatch", H.toggleFast)
+	end)
+	U.FastHit = hit
 
 	-- the body (the content box): the Eggs page, the Gems page and the card pages
 	local body = frame("Body", holder, { ClipsDescendants = true })
@@ -332932,8 +333539,22 @@ function H.layoutGemPill()
 end
 
 -- the rail: PC / Compact / Phone a column at RailX; portrait one row of five tabs; answers the rail's bottom (portrait)
+-- (held-calls C12, the owner's pick A "No rail while one tab") while the Shop has ONE tab (the Store switched off and no
+-- gem pack created: Eggs alone) there is no rail and no tab button: the machines take the window's width (H.layout) and
+-- on PC / Compact the Fast hatch switch sits in the header, right of the title (H.layoutFast); a phone has none in the
+-- Shop (the hatch stage's Fast hatch chip is its switch). Two tabs or more: the rail below, exactly as before
 function H.layoutRail(W, Hh, R)
 	local layout = S.Layout
+	local lone = #S.Tabs == 1
+	U.Rail.Visible = not lone
+	if lone then
+		for _, tab in ipairs(K.TABS) do
+			U.Tabs[tab].Button.Visible = false
+		end
+		U.Divider.Visible = false
+		H.layoutFast((layout == "PC" or layout == "Compact") and { R = R, Header = true } or nil)
+		return R.Header
+	end
 	if layout == "Portrait" then
 		local pad = R.Pad
 		local gap = math.max(0, (W - 2 * pad - #K.TABS * R.TabW) / (#K.TABS - 1))
@@ -333051,15 +333672,33 @@ function H.layoutRail(W, Hh, R)
 	return R.Header
 end
 
--- the Fast hatch toggle at the rail's bottom (PC / Compact; nil = none on this layout); shown on the Eggs tab only
+-- the Fast hatch toggle at the rail's bottom (PC / Compact; nil = none on this layout); shown on the Eggs tab only.
+-- at.Header (held-calls C12: no rail while one tab): in the header's navy band, K.FAST_HEAD_GAP right of the title's box,
+-- at K.FAST.Head (224 x 52, its label left, the switch right; under 44 px a clear FastHit over it) on PC and Compact alike
+-- (the header is 76 tall on both), never over the Gems pill (fix round 1: H.headFast)
 function H.layoutFast(at)
 	U.FastAt = at
 	if not at then
 		U.Fast.Visible = false
 		return
 	end
-	local F = K.FAST[S.Layout] or K.FAST.PC
 	local R = at.R
+	if at.Header then
+		if U.Fast.Parent ~= U.Header then
+			U.Fast.Parent = U.Header
+		end
+		if not H.headFast(R) then
+			U.FastAt = nil -- (no room for even the switch: none in the Shop, as on a phone; the hatch stage keeps its chip)
+		end
+		H.paintFast()
+		return
+	end
+	U.FastLabel.Visible = true -- (the header may have hidden it)
+	U.FastHit.Visible = false -- (the header's touch target; the rail's toggle is 44 px or more itself)
+	if U.Fast.Parent ~= U.Rail then
+		U.Fast.Parent = U.Rail
+	end
+	local F = K.FAST[S.Layout] or K.FAST.PC
 	place(U.Fast, R.RailX, at.BodyH - F.H - K.FAST_FOOT, F.W, F.H)
 	U.FastLabel.TextSize = F.Text
 	if S.Layout == "Compact" then
@@ -333072,6 +333711,48 @@ function H.layoutFast(at)
 		U.FastLabel.TextXAlignment = Enum.TextXAlignment.Left
 	end
 	H.paintFast()
+end
+
+-- (fix round 1) the header's toggle: K.FAST.Head's size, K.FAST_HEAD_GAP right of the title's box and K.FAST_HEAD_CLEAR left
+-- of the Gems pill (H.layoutHeader placed it). Where that does not fit (a desktop window under 934 design px) the gap
+-- shrinks to K.FAST_HEAD_MIN_GAP, then the toggle narrows with its label, then the label goes and the switch stays alone;
+-- -> false where not even the switch fits.
+-- (fix round 2) the plank is always the plan's 52 design px, so navy shows round its wood edge at every scale (C12_A); its
+-- touch target is at least K.FAST_HEAD_TOUCH screen px tall: under Compact's 0.8 that is U.FastHit (55 design px, centred
+-- over the plank). Fix round 1 drew the plank 55 tall there, and its edge filled the band from the frame to the lip
+function H.headFast(R)
+	local F = K.FAST.Head
+	local scale = (type(S.Scale) == "number" and S.Scale > 0) and S.Scale or 1
+	local h = F.H
+	local hitH = math.max(F.H, math.ceil(K.FAST_HEAD_TOUCH / scale - 1e-6))
+	local left = R.Icon + 26 + R.TitleW -- the title's box's right edge
+	local limit = U.GemsPill.Position.X.Offset - K.FAST_HEAD_CLEAR
+	local alone = F.SwitchW + 24 -- the switch with its 12 px either side
+	local gap, w = K.FAST_HEAD_GAP, F.W
+	if left + gap + w > limit then
+		gap = math.max(K.FAST_HEAD_MIN_GAP, limit - left - w)
+		w = math.min(w, limit - left - gap)
+	end
+	if w < alone then
+		return false
+	end
+	local labelW = w - F.SwitchW - 28
+	local ok, v = pcall(Theme.MeasureLabel, U.FastLabel, U.FastLabel.Text, F.Text, 10000)
+	local label = labelW >= ((ok and typeof(v) == "Vector2") and math.ceil(v.X) or 0)
+	if not label then
+		w = alone
+	end
+	-- centred on the band's face (the frame's edge above it, its 4 px lip below)
+	place(U.Fast, left + gap, math.floor((K.FRAME + R.Header - 4 - h) / 2 + 0.5), w, h)
+	U.FastLabel.TextSize = F.Text
+	U.FastLabel.Visible = label
+	place(U.FastLabel, 14, 0, math.max(0, labelW), h)
+	place(U.FastSwitch, w - F.SwitchW - 12, (h - F.SwitchH) / 2, F.SwitchW, F.SwitchH)
+	U.FastLabel.TextXAlignment = Enum.TextXAlignment.Left
+	U.FastHit.Visible = hitH > h
+	U.FastHit.Position = UDim2.fromOffset(0, -(hitH - h) / 2)
+	U.FastHit.Size = UDim2.new(1, 0, 0, hitH)
+	return true
 end
 
 function H.paintFast()
@@ -333129,6 +333810,19 @@ function H.layout()
 		return
 	end
 	local r = NeonKit.BigRect(K)
+	-- (held-calls C12) one tab on a narrow PC screen (4:3: an iPad's or a PC's 1024 x 768): the window grows, up to
+	-- K.LONE_MAX_W of the screen, until the Eggs page holds its four machine cards whole (K.LONE_MIN_W); 1280 x 720 and
+	-- wider screens keep their window, and two tabs or more always do
+	if #S.Tabs == 1 and r.mode ~= "Phone" and r.w / r.scale < K.LONE_MIN_W then
+		local cam = workspace.CurrentCamera
+		local vpX = cam and cam.ViewportSize.X or 0
+		if vpX > 1 then
+			local wide = NeonKit.BigRect(setmetatable({ PC_MAX_W = math.min(K.LONE_MAX_W, K.LONE_MIN_W * r.scale / vpX) }, { __index = K }))
+			if wide.mode == r.mode and wide.w > r.w then
+				r = wide
+			end
+		end
+	end
 	S.Rect = r
 	S.Mode, S.Scale = r.mode, r.scale
 	local W = math.floor(r.w / r.scale + 0.5)
@@ -333154,6 +333848,12 @@ function H.layout()
 		bx, bw, by = R.Pad, W - 2 * R.Pad, top + 8
 	else
 		bx, bw, by = R.ContentX, W - R.ContentX - R.ContentR, top
+		if #S.Tabs == 1 then
+			-- (held-calls C12) no rail: the content from the rail's inset to as far in on the other side (a landscape phone
+			-- keeps its narrow right gutter: the Eggs row's fade and More arrow end there)
+			bx = R.RailX + 4
+			bw = W - bx - (S.Layout == "Phone" and R.ContentR or bx)
+		end
 	end
 	-- the body runs to the window's bottom (spec 16.3: 280 under the 50 px header at 844x390, 834 under 76 at 1920x1080)
 	local bh = Hh - by - (S.Layout == "Portrait" and R.Pad or 0)
