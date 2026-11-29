@@ -59,7 +59,7 @@ py -3.12 tools/hc_run.py --lane integrator -- py -3.12 tools/look_pins.py      #
 py -3.12 tools/hc_run.py --suite --log-name W1_smoke.log -- py -3.12 tools/smoke.py --quick   # whole suite: integrator only
 py -3.12 tools/hc_run.py --status            # who holds which slot, the memory now, the last stale removals (--json too)
 py -3.12 tools/hc_run.py --check-log FILE    # exit 0 = both stamps there and matching the ledger; 1 = not evidence
-py -3.12 tools/hc_run.py --self-test         # = py -3.12 tools/test_hc_run.py (40 offline tests, about 45 s)
+py -3.12 tools/hc_run.py --self-test         # = py -3.12 tools/test_hc_run.py (43 offline tests, about 45 s)
 ```
 
 - **Slots** are lock folders `.superpowers/held-calls/slots/<lane>.lock/owner.json` in the main checkout (found
@@ -87,6 +87,10 @@ py -3.12 tools/hc_run.py --self-test         # = py -3.12 tools/test_hc_run.py (
   file must not exist yet. The command's **stderr is merged into its stdout** (one stream in the log); the wrapper
   sets `PYTHONUNBUFFERED=1` and `PYTHONIOENCODING=utf-8` for it (unless already set), so a Python command keeps its
   out / err order.
+- **No `PYTHONIOENCODING` needed for the wrapper itself.** It prints its own lines (and `--status`, `--check-log`)
+  as UTF-8, and a character the stream cannot encode is written as a backslash escape, never an error; so the
+  Hebrew folder in the main checkout's path, or a non-ASCII argument, never silences the echo or crashes a run.
+  (If `PYTHONIOENCODING` is set, its encoding is kept and only the error handling changes.)
 - **Stamps**: the log starts with `HC_RUN lane=... avail=...GB start=... id=... slot=... pid=... cmd=...` (a CR or LF
   inside an argument is written `\r` / `\n`, so the stamp stays one line) and ends with `HC_RUN_END lane=... exit=N
   status=ok|failed|killed|interrupted end=... secs=... id=...`; both are also written to `slots/runs.log`. **A gate

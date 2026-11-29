@@ -14,6 +14,9 @@ Review round 1 added: a stdout reader that leaves early (the slot and the real e
 reading owner.json, 16 wrappers at once on one lane and on six lanes, Windows crash codes, a multi-line argument,
 --log-name, finding the main checkout without git and refusing without one, an unreadable owner.json, the out / err
 order, a forged parent id, three nested levels, and no printing while the mutex is held.
+Review round 2 added: no PYTHONIOENCODING with the slots, the log and an argument under non-ASCII names (the echo,
+--status and --check-log all work), and emit() not mistaking a UnicodeEncodeError for a reader that left. The crowd
+tests send each wrapper's output to its own file, so no wrapper blocks on a full pipe while holding a lock.
 """
 import json
 import os
@@ -514,17 +517,25 @@ class HcRunTest(unittest.TestCase):
         """Start n wrappers at once (dense poll); return [(lane, start, end)] of the commands and the outputs."""
         code = ("import sys,time\nt = time.time(); time.sleep(0.3)\n"
                 "open(sys.argv[1], 'w').write('%r %r' % (t, time.time()))\n")
+        # Each wrapper writes to its own file, never to a pipe: a Windows pipe holds about 4 KB, so a waiter whose pipe
+        # nobody reads yet blocks in its own print after taking the lock and starves the waiter being read (review r2).
         procs = []
         for i in range(n):
             lane = lanes[i % len(lanes)]
             mark = self.path("crowd_%d" % i)
-            p = subprocess.Popen([PY, SCRIPT, "--lane", lane, "--wait", "3", "--", PY, "-c", code, mark],
-                                 env=self.env(HC_RUN_POLL_S="0.05"), stdout=subprocess.PIPE,
-                                 stderr=subprocess.STDOUT)
-            procs.append((lane, mark, p))
+            out_path = self.path("crowd_out_%d.txt" % i)
+            fh = open(out_path, "wb")
+            try:
+                p = subprocess.Popen([PY, SCRIPT, "--lane", lane, "--wait", "3", "--", PY, "-c", code, mark],
+                                     env=self.env(HC_RUN_POLL_S="0.05"), stdout=fh, stderr=subprocess.STDOUT)
+            finally:
+                fh.close()  # the child has its own handle
+            procs.append((lane, mark, out_path, p))
         spans, outs = [], []
-        for lane, mark, p in procs:
-            out = p.communicate(timeout=240)[0].decode("utf-8", "replace")
+        for lane, mark, out_path, p in procs:
+            p.wait(timeout=240)
+            with open(out_path, "rb") as fh:
+                out = fh.read().decode("utf-8", "replace")
             outs.append(out)
             self.assertEqual(p.returncode, 0, out)
             self.assertNotIn("Traceback", out)
@@ -643,6 +654,95 @@ class HcRunTest(unittest.TestCase):
             stuck.communicate(timeout=60)
         self.assertEqual(res.returncode, 0, res.out)
         self.assertLess(took, 15, "the second wrapper waited %.1f s for the mutex" % took)
+
+    # ---- review round 2: no PYTHONIOENCODING, non-ASCII paths (the main checkout sits under a Hebrew folder) ----
+    def _plain_env(self, slots, **extra):
+        """The agents' default shell: PYTHONIOENCODING (and PYTHONUTF8) unset, so a piped stdout is the ANSI code page."""
+        env = self.env(HC_RUN_SLOTS=slots, **extra)
+        for key in ("PYTHONIOENCODING", "PYTHONUTF8"):
+            env.pop(key, None)
+        env.update({k: str(v) for k, v in extra.items()})
+        return env
+
+    def _run_plain(self, args, slots, **extra):
+        res = subprocess.run([PY, SCRIPT] + args, env=self._plain_env(slots, **extra), capture_output=True, timeout=60)
+        res.out = res.stdout.decode("utf-8", "replace") + res.stderr.decode("utf-8", "replace")
+        return res
+
+    def _non_ascii_home(self):
+        home = os.path.join(self.tmp, "שולחן café")  # Hebrew + Latin-1
+        os.makedirs(home, exist_ok=True)
+        return home, os.path.join(home, "slots")
+
+    def test_no_ioencoding_non_ascii_paths_keep_the_echo(self):
+        home, slots = self._non_ascii_home()
+        # unset = the reported case; "ascii" makes the same failure certain on a PC whose code page is UTF-8
+        for variant in ({}, {"PYTHONIOENCODING": "ascii"}):
+            with self.subTest(variant=variant):
+                log = os.path.join(home, "plain_%d.log" % len(variant))
+                res = self._run_plain(["--lane", "hc-pets", "--log", log, "--", PY, "-c",
+                                       "print('the command spoke'); print('second line')"], slots, **variant)
+                self.assertEqual(res.returncode, 0, res.out)
+                self.assertNotIn("Traceback", res.out)
+                self.assertIn("the command spoke", res.out, "the command's output is echoed")
+                self.assertIn("second line", res.out)
+                self.assertIn("[hc_run] log: ", res.out, "the agent is told where the log is")
+                self.assertIn("[hc_run] done: exit 0", res.out)
+                self.assertIn("second line", read(log))
+                # --status and --check-log on the same non-ASCII folder print and exit 0
+                st = self._run_plain(["--status"], slots, **variant)
+                self.assertEqual(st.returncode, 0, st.out)
+                self.assertNotIn("Traceback", st.out)
+                self.assertIn("a new lane slot now", st.out)
+                st = self._run_plain(["--status", "--json"], slots, **variant)
+                self.assertEqual(st.returncode, 0, st.out)
+                self.assertEqual(json.loads(st.stdout.decode("utf-8"))["locks"], [])
+                chk = self._run_plain(["--check-log", os.path.abspath(log)], slots, **variant)
+                self.assertEqual(chk.returncode, 0, chk.out)
+                self.assertIn("exit=0 status=ok", chk.out)
+                bad = os.path.join(home, "missing_%d.log" % len(variant))
+                chk = self._run_plain(["--check-log", bad], slots, **variant)
+                self.assertEqual(chk.returncode, 1, "a missing log is 'not evidence', never a crash: " + chk.out)
+                self.assertIn("NOT EVIDENCE", chk.out)
+                self.assertNotIn("Traceback", chk.out)
+
+    def test_no_ioencoding_non_ascii_command_line(self):
+        home, slots = self._non_ascii_home()
+        log = os.path.join(home, "cmdline.log")
+        marker = self.path("marker")
+        res = self._run_plain(["--lane", "hc-signs", "--log", log, "--", PY, "-c",
+                               "import sys; open(sys.argv[1], 'w').close(); print('ran with', len(sys.argv) - 1)",
+                               marker, "café ✓ ש"], slots)
+        self.assertEqual(res.returncode, 0, res.out)
+        self.assertTrue(os.path.exists(marker))
+        self.assertNotIn("Traceback", res.out)
+        self.assertIn("[hc_run] running in slot hc-signs", res.out)
+        self.assertIn("ran with 2", res.out)
+        self.assertIn("[hc_run] done: exit 0", res.out)
+        self.assertIn("café ✓ ש", read(log).split("\n")[0], "the stamp keeps the real argument")
+        self.assertEqual(self._run_plain(["--check-log", log], slots).returncode, 0)
+
+    def test_emit_keeps_echoing_after_an_unencodable_line(self):
+        # a UnicodeEncodeError is not a reader that left: the next lines still reach stdout
+        hc = load_module()
+        import io
+        buf = io.BytesIO()
+        stream = io.TextIOWrapper(buf, encoding="ascii", errors="strict", write_through=True)
+        saved_out, saved_ok = sys.stdout, dict(hc._STDOUT)
+        sys.stdout = stream
+        try:
+            hc.emit("path ש here\n")
+            hc.emit("next line\n")
+            ok = hc._STDOUT["ok"]
+        finally:
+            sys.stdout = saved_out
+            hc._STDOUT.clear()
+            hc._STDOUT.update(saved_ok)
+        text = buf.getvalue().decode("ascii")
+        self.assertTrue(ok, "stdout must not be marked gone")
+        self.assertIn("path ", text)
+        self.assertIn("here", text)
+        self.assertIn("next line", text)
 
 
 if __name__ == "__main__":

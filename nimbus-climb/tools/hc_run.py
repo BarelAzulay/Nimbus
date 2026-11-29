@@ -97,7 +97,9 @@ the logs:
   --log-name NAME  a plain file name: <main checkout>/.superpowers/held-calls/evidence/<lane>/NAME (suite runs:
                    evidence/suite/NAME). Use this for gate evidence. Either way the file must not exist yet.
   The command's stderr is merged into its stdout (one stream in the log). The wrapper sets PYTHONUNBUFFERED=1 and
-  PYTHONIOENCODING=utf-8 for it (unless already set), so a Python command keeps its out / err order.
+  PYTHONIOENCODING=utf-8 for it (unless already set), so a Python command keeps its out / err order. The wrapper
+  itself needs no PYTHONIOENCODING: it prints UTF-8, and a character its stdout cannot encode becomes a backslash
+  escape, never an error (the main checkout's path holds a Hebrew folder name).
 
 the stamps (a gate log without both is not evidence):
   first line   HC_RUN lane=<lane> avail=<x.xx>GB start=<iso time> id=<12 hex> slot=<lock> pid=<n> cmd=<command>
@@ -614,11 +616,30 @@ def _stdout_gone():
         pass
 
 
+def safe_streams():
+    """Make our own stdout / stderr able to print any text (the main checkout sits under a Hebrew folder name, and a
+    piped stdout without PYTHONIOENCODING is the ANSI code page): UTF-8 unless PYTHONIOENCODING names an encoding,
+    and never an error for a character the encoding lacks (backslash escapes instead)."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if os.environ.get("PYTHONIOENCODING", "").split(":")[0].strip():
+                stream.reconfigure(errors="backslashreplace")
+            else:
+                stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, OSError, ValueError, LookupError):
+            pass
+
+
 def emit(text):
     if not _STDOUT["ok"]:
         return
     try:
-        sys.stdout.write(text)
+        try:
+            sys.stdout.write(text)
+        except UnicodeEncodeError:
+            # a character this stdout cannot encode is not a reader that left: write it again, escaped
+            enc = getattr(sys.stdout, "encoding", None) or "ascii"
+            sys.stdout.write(text.encode(enc, "backslashreplace").decode(enc, "replace"))
         sys.stdout.flush()
     except (OSError, ValueError):
         _stdout_gone()
@@ -1092,6 +1113,7 @@ def do_check_log(cfg, path):
 
 # ---- main ------------------------------------------------------------------------------------------------------
 def main(argv=None):
+    safe_streams()
     argv = list(sys.argv[1:] if argv is None else argv)
     cmd = []
     if "--" in argv:
