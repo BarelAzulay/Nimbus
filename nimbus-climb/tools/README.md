@@ -228,6 +228,31 @@ SIM_BATTLE="quick only=duels,raids" python3 -c "import lupa.luajit21 as L; L.Lua
   per fighter-minute. A second argument runs another Lua file in its place (the fit's own scans). The `raids` table
   reads 48 seeds a solo and a 3-team cell in full (feel-balance review; it was 12, where one seed was 8 points), 6 for
   8 teams; quick reads 12 / 4 / 2: read a noisy cell at 96 seeds before changing a number for it.
+* **The C16 ladder: an opt-in mode, never a section** (held-calls `PLAN.md` section 4, C16 step 1; lane `hc-arena`).
+  `SIM_BATTLE="ladder out=DIR"` runs `SIM.raidLadder(opts)` and nothing else: per fight tier it walks the tier's
+  reference team (`SIM.RaidTeams`) down a ladder of rungs (the same species, Tier, Evo and Train; only Level moves,
+  every pet by the same number of levels inside the tier's own Level range: the top, the reference, every 4 levels
+  down, the bottom) and fights each rung against every boss alone, in three and in eight
+  (`SIM.raidCell`, seeds 1..24 / 24 / 12). Then, for each goal the owner's question Q4 offers (A: eight teams win at
+  least 70 % on **every** boss; B: three teams win at least half on every boss), it runs the levels between the lowest
+  rung that meets the goal and the rung under it one at a time, and the picked rung and the rung under it with **48
+  seeds** in the goal's group size (a pick that fails with 48 seeds moves up, one whose lower neighbour passes moves
+  down; a goal no rung meets is "none", after 48 seeds at the tier's top rung; a rung above the pick that fails is
+  named `NOT MONOTONE`). N = the picked rung's `BattleCatalog.TeamPower` rounded up to two significant digits.
+  It writes `DIR/C16_recommended_cells.txt` (one line a finished cell: a killed run resumes from it; delete it after
+  a balance change), `DIR/C16_recommended_table.txt` (the table) and, **from an official run only** (every tier, every
+  boss, at least the seeds above), `tools/fixtures/c16_recommended.lua` (per tier the candidate N of each goal, its
+  rung and seeds, and three recorded fights for a drift pin). Knobs: `tiers=a,b`, `bosses=a,b`, `step=N`,
+  `seeds1=N` / `seeds3=N` / `seeds8=N`, `confirm=N`, `out=DIR` (no spaces; relative to the working directory),
+  `fixture=PATH`; any run with fewer seeds, tiers or bosses is a TRIAL run (its table says so, no fixture).
+  `SIM_BATTLE="ladder cost"` times one fight alone, in three and in eight a tier and prints the run's expected length
+  (about 15 minutes on the build PC), writing nothing. Heavy: through `hc_run.py`, never inside smoke. Its checks are
+  `hc_c16_ladder_*` in `smoke_hc_arena.lua` (one a knob).
+* `tools/sim_battle_same.py --base <ref> [--args "quick" ...]` proves an opt-in mode left the report alone: it runs
+  the base ref's `sim_battle.lua` and the working file with the same option string (default `quick` and
+  `quick xpmult=2`, the balance matrix's row; `--args ""` is the full run), each in its own process on the same `src`,
+  both on one counting clock (the report prints wall times), and compares the two outputs **byte for byte**; exit 1
+  and the first differing line when they differ. Heavy: through `hc_run.py`.
 
 ## Model renderer: see the voxel art without Studio
 
