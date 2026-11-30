@@ -4986,7 +4986,16 @@ end
 --   team-slot    two level-1 Commons: an empty slot (the Power part alone, Put in team)
 --   team-copy    team-weaker + dup: a copy stronger than a team pet of another kind (the tag, the line, the plank)
 --   team-busy    team-weaker, the hatched pet in training (no offer)
-HATCH.FIXTURES = { dup = true, ["team-weaker"] = true, ["team-slot"] = true, ["team-copy"] = true, ["team-busy"] = true }
+-- (fix round, the pre-read) three more, for the views no picture had shown:
+--   team-in      team-weaker, then Put in team tapped once it arms and the team synced with the hatched key in it: the
+--                plank's "In your team" (stone, the pixel check) and Done green again
+--   team-wait    team-weaker, the plank tapped and no sync yet: the waiting (disabled) plank
+--   team-long    the weakest team pet a Rainbow Frostling Penguin (level 1) beside two level-100 Legendaries: the compare
+--                line's name ladder ("Stronger than Rainbow Frostling Penguin!", its base name, its initials)
+HATCH.FIXTURES = {
+	dup = true, ["team-weaker"] = true, ["team-slot"] = true, ["team-copy"] = true, ["team-busy"] = true, ["team-in"] = true, ["team-wait"] = true,
+	["team-long"] = true,
+}
 function HATCH.fixture(PC, snap, pulls, on)
 	local word = nil
 	for w in pairs(HATCH.FIXTURES) do
@@ -5009,13 +5018,21 @@ function HATCH.fixture(PC, snap, pulls, on)
 		end
 		return out
 	end
-	local weak = word ~= nil and word ~= "dup"
+	local weak = word ~= nil and word ~= "dup" and word ~= "team-long"
 	local team = weak and pick({ "Common" }, word == "team-slot" and 2 or 3) or pick({ "Mythic", "Legendary" }, 3)
 	snap.Pets = snap.Pets or {}
 	snap.PetLevels = snap.PetLevels or {}
 	for _, key in ipairs(team) do
 		snap.Pets[key] = math.max(1, snap.Pets[key] or 0)
 		snap.PetLevels[key] = { Level = weak and 1 or 100, Xp = 0 }
+	end
+	if word == "team-long" then
+		-- the first slot a level-1 Rainbow copy of the longest-named Rare: the team's weakest
+		local long = "frostling_penguin"
+		snap.Tiers = snap.Tiers or {}
+		snap.Tiers[long] = { Golden = 0, Rainbow = 1 }
+		team[1] = long .. "@Rainbow"
+		snap.PetLevels[team[1]] = { Level = 1, Xp = 0 }
 	end
 	for _, p in ipairs(pulls) do
 		snap.Pets[p.PetId] = math.max(1, snap.Pets[p.PetId] or 0)
@@ -5033,6 +5050,42 @@ function HATCH.fixture(PC, snap, pulls, on)
 	snap.Teams = { Presets = { team, {}, {} }, Active = 1, Slots = 3, Busy = busy }
 	snap.Equipped = { team[1], team[2], team[3] }
 	return word
+end
+-- (fix round) team-in / team-wait: tap Put in team once it arms (up to 3 s past the view's second); team-in then syncs the
+-- active team the tap sent (the TeamSet the mock logged), so the plank turns to "In your team"; team-wait leaves it waiting
+function HATCH.tapPut(snap, synced)
+	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local gui = pg and pg:FindFirstChild("NimbusHatch")
+	local put = gui and gui:FindFirstChild("PutTeam", true)
+	if not put then
+		note("hatch fixture: no PutTeam plank to tap")
+		return
+	end
+	local t0 = os.clock()
+	while put:GetAttribute("Disabled") ~= false and os.clock() - t0 < 3 do
+		advance(1 / 30)
+	end
+	local mark = #Mock.RemoteLog
+	Mock.Click(put)
+	advance(0.1)
+	local keys = nil
+	for i = mark + 1, #Mock.RemoteLog do
+		local e = Mock.RemoteLog[i]
+		if e.kind == "server" and e.remote == "BattleRequest" and e.args and e.args[1] == "TeamSet" then
+			keys = e.args[3]
+		end
+	end
+	note(fmt("hatch fixture: Put in team tapped %.2f s after the view's second, TeamSet %s", os.clock() - t0, keys and table.concat(keys, ",") or "not sent"))
+	if synced and type(keys) == "table" then
+		local team = {}
+		for i, k in ipairs(keys) do
+			team[i] = k
+		end
+		snap.Teams.Presets[1] = team
+		snap.Equipped = { team[1], team[2], team[3] }
+		toClient("ProfileSync", snap)
+	end
+	advance(0.3)
 end
 function HATCH.scene(view, f1, f2, f3)
 	local on = HATCH.flags(f1, f2, f3)
@@ -5124,6 +5177,9 @@ function HATCH.scene(view, f1, f2, f3)
 	end
 	while os.clock() - t0 < at - 1e-6 do
 		advance(1 / 30)
+	end
+	if fixture == "team-in" or fixture == "team-wait" then
+		HATCH.tapPut(snap, fixture == "team-in")
 	end
 	-- [roll-look review round 1] the mock applies a tween's goal only when it completes: the playing tweens are snapped to
 	-- their eased in-between values, so a moment mid-tween draws what Roblox would (Mock.SnapTweens)

@@ -1953,6 +1953,57 @@ S.client_roll_look_reveal = guarded("client_roll_look_reveal", function()
 		T.check(ES.IsShowing() and where2 ~= nil, "roll look reveal: no answer in 7 s: 'Still waiting...' shows as a toast while the stage is up", tostring(where2))
 		ES.Done()
 		G.advance(0.4)
+		------------------------------------------------------------------ (held-calls I1, fix round) the armed pills with and without a team offer
+		-- the pin above takes whatever this world's profile gives (today an offer: it owns the Epic, its team is empty); here
+		-- both states run on purpose: the Epic already in the active team (no offer: Done the grass block's ink, no Put in
+		-- team) and an empty team (the offer: Put in team the grass block's ink, Done the stone block's). The profile is put
+		-- back after
+		local State = G.req("client/State")
+		local was = State and State.Get()
+		if T.check(type(was) == "table", "roll look pills: (setup) the synced profile reads") then
+			local function withTeam(team)
+				local snap = {}
+				for k, v in pairs(was) do
+					snap[k] = v
+				end
+				local pets = {}
+				for k, v in pairs(was.Pets or {}) do
+					pets[k] = v
+				end
+				pets[epic.Id] = math.max(1, pets[epic.Id] or 0)
+				snap.Pets = pets
+				snap.Teams = { Presets = { team, {}, {} }, Active = 1, Slots = 3, Busy = {} }
+				snap.Equipped = { team[1], team[2], team[3] }
+				KC.toClient("ProfileSync", snap)
+				G.advance(0.2)
+			end
+			local function armedInks(label, wantOffer)
+				local t = G.toReveal(ES, G.result(PC, "Cloud", { epic }))
+				if not T.check(t ~= nil, label .. ": (setup) the Epic x1 reaches its reveal") then
+					return
+				end
+				G.advance(1.2)
+				local put2, done2 = G.bar("PutTeam"), G.bar("Done")
+				local offer2 = put2 ~= nil and put2.Visible
+				local pd2 = pillParts(done2)
+				local pp2 = offer2 and pillParts(put2) or nil
+				if wantOffer then
+					T.check(offer2 and pp2.Label ~= nil and G.near(pp2.Label.TextColor3, looks.Primary.Text) and pd2.Label ~= nil and G.near(pd2.Label.TextColor3, looks.Stone.Text),
+						label .. ": Put in team's label the grass block's ink, Done's the stone block's", fmt("offer %s, put %s, done %s", tostring(offer2), G.c3(pp2 and pp2.Label and pp2.Label.TextColor3), G.c3(pd2.Label and pd2.Label.TextColor3)))
+				else
+					T.check(not offer2 and done2 ~= nil and done2:GetAttribute("Disabled") == false and pd2.Label ~= nil and G.near(pd2.Label.TextColor3, looks.Primary.Text),
+						label .. ": no Put in team, Done's label the grass block's ink", fmt("offer %s, done %s", tostring(offer2), G.c3(pd2.Label and pd2.Label.TextColor3)))
+				end
+				ES.Done()
+				G.advance(0.4)
+			end
+			withTeam({ epic.Id })
+			armedInks("roll look pills (no offer: the Epic already in the team)", false)
+			withTeam({})
+			armedInks("roll look pills (an offer: an empty team)", true)
+			KC.toClient("ProfileSync", was)
+			G.advance(0.3)
+		end
 		------------------------------------------------------------------ 1280x720: the pills are 44 real px (U9-2b look review 2: whole px, an even box)
 		Mock.SetViewport(1280, 720)
 		G.advance(0.3)

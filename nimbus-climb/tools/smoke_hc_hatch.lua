@@ -142,16 +142,33 @@ local function clientScenarios()
 		return w * spare
 	end
 	-- the note's text box as the stage's nameplate reads it (EggStage H.placePlate): one line centred in the label's box at
-	-- 1.15 x its size, two or more lines down to the label's bottom
+	-- 1.15 x its size, two or more lines down to the label's bottom; (fix round) its width the widest line's (real widths,
+	-- centred or left-aligned in the label), so a tag beside the words is not read as on them
 	function H.noteBox(note)
 		local r = H.rect(note)
-		local lines = 1
-		for _ in tostring(note.Text):gmatch("\n") do
+		local lines, tw = 0, 0
+		for line in (tostring(note.Text) .. "\n"):gmatch("(.-)\n") do
 			lines = lines + 1
+			tw = math.max(tw, H.textW(note, line, note.TextSize))
 		end
+		lines = math.max(1, lines)
+		tw = math.min(r.W, tw)
 		local th = math.min(r.H, lines * note.TextSize * 1.15)
 		local top = lines > 1 and (r.B - th) or (r.Y + (r.H - th) / 2)
-		return { X = r.X, Y = top, R = r.R, B = lines > 1 and r.B or (r.Y + (r.H + th) / 2), W = r.W, H = th }
+		local x = (note.TextXAlignment == Enum.TextXAlignment.Left) and r.X or (r.X + (r.W - tw) / 2)
+		return { X = x, Y = top, R = x + tw, B = lines > 1 and r.B or (r.Y + (r.H + th) / 2), W = tw, H = th }
+	end
+	-- (fix round) a plank's or chip's drawn block grown by its kit edge (the SignEdge stroke outside the block), and the
+	-- gap between two boxes (negative when they overlap): the kit's hatch_fits_phone rule keeps the blocks >= 2 px apart
+	function H.blockBox(btn)
+		local block = btn and (btn:FindFirstChild("Body", true) or btn:FindFirstChild("Pill", true))
+		local r = H.rect(block or btn)
+		local edge = block and block:FindFirstChild("SignEdge")
+		local e = (edge and edge:IsA("UIStroke")) and edge.Thickness or 0
+		return { X = r.X - e, Y = r.Y - e, R = r.R + e, B = r.B + e, W = r.W + 2 * e, H = r.H + 2 * e }
+	end
+	function H.apart(a, b)
+		return math.max(b.X - a.R, a.X - b.R, b.Y - a.B, a.Y - b.B)
 	end
 	function H.calls(mark)
 		local out = {}
@@ -210,6 +227,10 @@ local function clientScenarios()
 		end
 		for id, n in pairs(spec.Owned or {}) do
 			pets[id] = n
+			discovered[id] = true
+		end
+		for id, t in pairs(spec.Tiers or {}) do
+			tiers[id] = t
 			discovered[id] = true
 		end
 		for key, lvl in pairs(spec.Levels or {}) do
@@ -373,7 +394,9 @@ local function clientScenarios()
 		-- the reveal: an evolved Epic (its EVOLVED tag beside the GARDEN HELPER one), in the team (no I1 offer)
 		local spec = { Team = { epic.Id }, Owned = { [epic.Id] = 2 }, Levels = { [epic.Id] = 60 }, Growth = { [epic.Id] = { Evo = 1 } } }
 		local GREEN = Theme.Sign.Grass
-		for _, size in ipairs({ { 1920, 1080, false, 40, 20, 36 }, { 390, 844, true, 26, 15, 24 } }) do
+		-- (fix round, the pre-read: open point 1) a phone's tag row is 4 + 24 = 28 px (the plan's 26 had a 2 px gap: the
+		-- tag's edge ran into the note's descenders); 844x390 and 568x320 (side by side) added, 568x320 with the bar's check
+		for _, size in ipairs({ { 1920, 1080, false, 40, 20, 36 }, { 390, 844, true, 28, 15, 24 }, { 844, 390, true, 28, 15, 24 }, { 568, 320, true, 28, 15, 24, "bar" } }) do
 			H.at(size[1], size[2], size[3], "hc_i8_copy_note", function(ES2, tag)
 				H.sync(spec)
 				H.reveal(ES2, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = true, Count = 1 }) }))
@@ -404,6 +427,10 @@ local function clientScenarios()
 				T.check(H.inside(tr, pr, 2), tag .. ": ...inside the nameplate, clear of its edge", H.show(tr) .. " in " .. H.show(pr) .. fmt(" (edge %.0f)", e))
 				local nb = H.noteBox(note)
 				T.check(tr.Y >= nb.B - 0.5 and not H.overlap(tr, nb), tag .. ": ...under the note and clear of it", H.show(tr) .. " note text " .. H.show(nb))
+				-- (fix round) its drawn edge (the SignEdge stroke outside its box) 2 px or more under the note's words
+				local tagEdge = tagF:FindFirstChild("SignEdge")
+				local te = (tagEdge and tagEdge:IsA("UIStroke")) and tagEdge.Thickness or 0
+				T.check(tr.Y - te - nb.B >= 2 - 0.01, tag .. ": ...its edge 2 px or more under the note's words", fmt("edge top %.1f, the words end %.1f (edge %d px)", tr.Y - te, nb.B, te))
 				local bad = {}
 				for _, part in ipairs({ name, H.part(1, "New"), H.part(1, "EvolvedRibbon") }) do
 					if part and H.shown(part) and H.overlap(tr, H.rect(part)) then
@@ -425,6 +452,10 @@ local function clientScenarios()
 				local under = pr.B - nb.B
 				T.check(abs(under - newUnder - size[4]) <= 1, fmt("%s: the nameplate grows by the tag's row (%d px)", tag, size[4]), fmt("under the note %.1f -> %.1f", newUnder, under))
 				T.check(H.inside(pr, { X = 0, Y = 0, R = size[1], B = size[2] }), tag .. ": the nameplate whole on screen", H.show(pr))
+				if size[7] == "bar" then
+					-- (fix round) a short landscape phone: the taller sign leaves Spin again / Done and the chips apart and clear of it
+					H.checkBar(tag, { size[1], size[2], size[3], "row" }, { pr }, { NoTeam = true })
+				end
 			end)
 		end
 
@@ -675,7 +706,9 @@ local function clientScenarios()
 
 		-- the sizes: a copy stronger than a team pet of another kind (the tag, the line and the plank: the tallest sign), x1
 		-- and x3; the bar's planks and chips apart, 44 px, words whole; the plate whole on screen
-		local sizes = { { 1920, 1080, false, "pc" }, { 1280, 720, false, "pc" }, { 390, 844, true, "portrait" }, { 640, 360, true, "row" }, { 667, 375, true, "row" }, { 844, 390, true, "row" } }
+		-- (fix round, the pre-read) + 568x320, the shortest landscape phone the kit checks (hatch_fits_phone): there the x1 copy
+		-- and stronger put its planks over Fast hatch; its x3 is checked against the plain x3 of that size (below)
+		local sizes = { { 1920, 1080, false, "pc" }, { 1280, 720, false, "pc" }, { 390, 844, true, "portrait" }, { 640, 360, true, "row" }, { 667, 375, true, "row" }, { 844, 390, true, "row" }, { 568, 320, true, "row", "short" } }
 		for _, size in ipairs(sizes) do
 			H.at(size[1], size[2], size[3], "hc_i1_put_in_team", function(ES, tag)
 				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 2 }), Levels = weakLevels })
@@ -711,13 +744,41 @@ local function clientScenarios()
 				end
 				T.check(pr.X >= -0.5 and pr.Y >= -0.5 and pr.R <= size[1] + 0.5 and pr.B <= size[2] + 0.5, tag .. ": ...the sign whole on screen", H.show(pr))
 				H.checkBar(tag, size, { pr })
+				if size[5] == "short" then
+					-- (fix round) the line alone (a new pet stronger than the team): its sign over the planks, the planks over the chips
+					H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
+					H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+					local line1, plate1 = H.part(1, "PowerLine"), H.part(1, "Plate")
+					if T.check(line1 ~= nil and H.shown(line1) and H.shown(H.bar("PutTeam")), tag .. " line: a new pet stronger than the team shows the line and the plank") then
+						T.check(H.inside(H.rect(line1), H.rect(plate1), 2), tag .. " line: ...the line inside the nameplate", H.show(H.rect(line1)) .. " in " .. H.show(H.rect(plate1)))
+						H.checkBar(tag .. " line", size, { H.rect(plate1) })
+					end
+				end
 				-- x3
 				local storm = function(r)
 					return PC.RarityPool("Storm", r)
 				end
 				local lo, hi = storm("Common")[1] or storm("Uncommon")[1] or commons[1], storm("Legendary")[1]
+				local x3pulls = function()
+					return { H.pull("Storm", lo), H.pull("Storm", hi), H.pull("Storm", lo, { IsNew = false, Count = 2 }) }
+				end
+				-- the plain x3 of this size first (the strong team: no offer), to hold the offer's x3 against
+				local plain = nil
+				if size[5] == "short" then
+					H.sync({ Team = strongTeam, Owned = owned(strongTeam, { [lo.Id] = 2, [hi.Id] = 1 }), Levels = strongLevels })
+					H.reveal(ES, H.result("Storm", x3pulls()))
+					plain = { Plates = {} }
+					for j = 1, 3 do
+						local pj = H.part(j, "Plate")
+						plain.Plates[j] = pj and H.shown(pj) and H.rect(pj) or nil
+					end
+					for _, nm in ipairs({ "SpinAgain", "Done", "Skip", "FastHatch" }) do
+						plain[nm] = H.shown(H.bar(nm)) and H.rect(H.bar(nm)) or nil
+					end
+					T.check(not H.shown(H.bar("PutTeam")) and plain.SpinAgain ~= nil, tag .. " x3: (precondition) the strong team's x3 has no offer")
+				end
 				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [lo.Id] = 1, [hi.Id] = 1 }), Levels = weakLevels })
-				H.reveal(ES, H.result("Storm", { H.pull("Storm", lo), H.pull("Storm", hi), H.pull("Storm", lo, { IsNew = false, Count = 2 }) }))
+				H.reveal(ES, H.result("Storm", x3pulls()))
 				put = H.bar("PutTeam")
 				if T.check(put ~= nil and H.shown(put), tag .. " x3: the plank shows") then
 					-- (every column's nameplate: the x3 bar's rows never cover a sign)
@@ -729,10 +790,111 @@ local function clientScenarios()
 						end
 					end
 					T.check(#plates == 3, tag .. " x3: (precondition) the three nameplates show", tostring(#plates))
-					H.checkBar(tag .. " x3", size, plates)
+					if plain then
+						-- (fix round) 568x320: the plain x3's own two-row bar already covers its three nameplates (on the base too: a
+						-- base defect, evidence\hc-hatch\base_reds.txt); the offer must not make it worse: it moves no sign and
+						-- adds no row (Put best in team joins Spin again and Done in their row; the chips stay)
+						H.checkBar(tag .. " x3", size, nil)
+						local moved = {}
+						for j = 1, 3 do
+							local a, b = plain.Plates[j], plates[j]
+							if not (a and b and abs(a.X - b.X) <= 0.5 and abs(a.Y - b.Y) <= 0.5 and abs(a.W - b.W) <= 0.5 and abs(a.H - b.H) <= 0.5) then
+								moved[#moved + 1] = fmt("sign %d %s -> %s", j, H.show(a), H.show(b))
+							end
+						end
+						local cy = function(r)
+							return r.Y + r.H / 2
+						end
+						for _, nm in ipairs({ "PutTeam", "SpinAgain", "Done" }) do
+							local r = H.rect(H.bar(nm))
+							if plain.SpinAgain and abs(cy(r) - cy(plain.SpinAgain)) > 1 then
+								moved[#moved + 1] = fmt("%s row %s (plain %s)", nm, H.show(r), H.show(plain.SpinAgain))
+							end
+						end
+						for _, nm in ipairs({ "Skip", "FastHatch" }) do
+							local a, b = plain[nm], H.rect(H.bar(nm))
+							if not (a and abs(a.Y - b.Y) <= 0.5 and abs(a.H - b.H) <= 0.5) then
+								moved[#moved + 1] = fmt("%s %s (plain %s)", nm, H.show(b), H.show(a))
+							end
+						end
+						T.check(#moved == 0, tag .. " x3: the offer moves no sign and adds no bar row (the plain x3's bar covers its signs at this size: a base defect)", table.concat(moved, "; "))
+					else
+						H.checkBar(tag .. " x3", size, plates)
+					end
 				end
 			end)
 		end
+
+		-- (fix round, the pre-read: design 7e) the compare line's name ladder: the weakest team pet a Rainbow Frostling
+		-- Penguin (the longest catalog name, its tier word on top); on a narrow sign the line takes its base name ("Stronger
+		-- than Frostling Penguin!"), then its initials ("F. Penguin"), then "Stronger!": the gold words are always one of
+		-- those forms, whole, and the longest form that fits the sign's row (the note's box: the rows' width)
+		local LONG = "frostling_penguin"
+		local longKey = LONG .. "@Rainbow"
+		local hatchLeg = PC.RarityPool("Storm", "Legendary")[1]
+		local mates = {}
+		for _, d in ipairs(legends) do
+			if d.Id ~= hatchLeg.Id and #mates < 2 then
+				mates[#mates + 1] = d.Id
+			end
+		end
+		local longTeam = { longKey, mates[1], mates[2] }
+		local longLevels = { [longKey] = 1, [mates[1]] = 100, [mates[2]] = 100, [hatchLeg.Id] = 60 }
+		local shownForms = {}
+		for _, size in ipairs({ { 390, 844 }, { 360, 640 }, { 320, 568 }, { 640, 360 }, { 568, 320 } }) do
+			H.at(size[1], size[2], true, "hc_i1_put_in_team", function(ES, tag)
+				H.sync({ Team = longTeam, Owned = owned({ mates[1], mates[2] }, { [hatchLeg.Id] = 1 }), Tiers = { [LONG] = { Golden = 0, Rainbow = 1 } }, Levels = longLevels })
+				local wi, wp = weakest(longTeam)
+				if not T.check(#mates == 2 and wi == 1 and H.power(hatchLeg.Id) > wp, tag .. " ladder: (precondition) the Rainbow Frostling Penguin is the weakest and the hatched Legendary beats it",
+					fmt("weakest slot %s (%d), the Legendary %d", tostring(wi), wp, H.power(hatchLeg.Id))) then
+					return
+				end
+				local full = Bits.displayName(longKey)
+				local _, base = PCtl.BaseName(longKey)
+				local words = {}
+				for wd in tostring(base):gmatch("%S+") do
+					words[#words + 1] = wd
+				end
+				local initials = {}
+				for i = 1, #words - 1 do
+					initials[i] = words[i]:sub(1, 1) .. "."
+				end
+				initials[#initials + 1] = words[#words]
+				local forms = { "Stronger than " .. full .. "!", "Stronger than " .. base .. "!", "Stronger than " .. table.concat(initials, " ") .. "!", "Stronger!" }
+				T.check(full ~= base and base == "Frostling Penguin", tag .. " ladder: (precondition) the display name carries its tier word, the base name does not", fmt("%q / %q", tostring(full), tostring(base)))
+				H.reveal(ES, H.result("Storm", { H.pull("Storm", hatchLeg) }))
+				local line, note = H.part(1, "PowerLine"), H.part(1, "Note")
+				local than = line and line:FindFirstChild("Than")
+				if not T.check(line ~= nil and H.shown(line) and than ~= nil and than.Text ~= "", tag .. " ladder: the line shows its gold words") then
+					return
+				end
+				local at = nil
+				for i, f in ipairs(forms) do
+					if than.Text == f then
+						at = i
+					end
+				end
+				T.check(at ~= nil, tag .. " ladder: the gold words are one of the ladder's forms (never a cut word)", than.Text)
+				local tr, lr, nw = H.rect(than), H.rect(line), H.rect(note).W
+				local w = H.textW(than, than.Text, than.TextSize)
+				T.check(w <= tr.W + 1 and tr.R <= lr.R + 0.5 and H.inside(lr, H.rect(H.part(1, "Plate")), 2), tag .. " ladder: ...whole, inside the line and the nameplate", fmt("%.1f in %.1f", w, tr.W))
+				if at then
+					shownForms[at] = (shownForms[at] or 0) + 1
+					-- the line's lead (the sword, the Power part, the space) as drawn, then each longer form at the same place
+					local lead = tr.X - lr.X
+					local fits = {}
+					for i = 1, at - 1 do
+						local need = lead + H.textW(than, forms[i], than.TextSize) + 4
+						if need <= nw - 1 then
+							fits[#fits + 1] = fmt("%q needs %.0f of %.0f", forms[i], need, nw)
+						end
+					end
+					T.check(#fits == 0, tag .. " ladder: ...the longest form that fits the row (" .. than.Text .. ")", table.concat(fits, "; "))
+				end
+			end)
+		end
+		T.check((shownForms[2] or 0) + (shownForms[3] or 0) >= 1 and (shownForms[1] or 0) >= 1, "hc_i1_put_in_team ladder: the sizes show the full name and at least one fallback (the base name or the initials)",
+			fmt("full %d, base %d, initials %d, Stronger! %d", shownForms[1] or 0, shownForms[2] or 0, shownForms[3] or 0, shownForms[4] or 0))
 
 		-- BaseName: the phone Pets card's name for every catalog pet, its Golden and Rainbow copies and three hybrids
 		H.at(844, 390, true, "hc_i1_put_in_team", function(_, tag)
@@ -766,8 +928,11 @@ local function clientScenarios()
 
 	-- the bar at one size: the three planks and the two chips apart, >= 44 px, words whole (Spin again: its words, or its coin
 	-- and price alone), above the sign; portrait: Put in team on its own row above Spin again / Done; a landscape phone: one row
-	function H.checkBar(tag, size, plates)
-		local names = { "PutTeam", "SpinAgain", "Done", "Skip", "FastHatch" }
+	-- (fix round) opts.NoTeam: a reveal without an offer (Spin again, Done and the two chips); every size: the drawn blocks
+	-- (their kit edges included) >= 2 px apart, the kit's hatch_fits_phone rule (touching tap boxes put two edges on one line)
+	function H.checkBar(tag, size, plates, opts)
+		opts = opts or {}
+		local names = opts.NoTeam and { "SpinAgain", "Done", "Skip", "FastHatch" } or { "PutTeam", "SpinAgain", "Done", "Skip", "FastHatch" }
 		local boxes, missing = {}, {}
 		for _, nm in ipairs(names) do
 			local b = H.bar(nm)
@@ -798,8 +963,21 @@ local function clientScenarios()
 		end
 		T.check(#bad == 0, tag .. ": ...none on another, all on screen", table.concat(bad, ", "))
 		T.check(#short == 0, tag .. ": ...each >= 44 px tall", table.concat(short, ", "))
+		local near = {}
+		for i = 1, #names do
+			for k = i + 1, #names do
+				local a, b = H.bar(names[i]), H.bar(names[k])
+				if boxes[names[i]] and boxes[names[k]] then
+					local gap = H.apart(H.blockBox(a), H.blockBox(b))
+					if gap < 2 - 0.01 then
+						near[#near + 1] = fmt("%s / %s %.1f px", names[i], names[k], gap)
+					end
+				end
+			end
+		end
+		T.check(#near == 0, tag .. ": ...their drawn blocks (kit edges included) >= 2 px apart", table.concat(near, ", "))
 		local cut = {}
-		for _, nm in ipairs({ "PutTeam", "SpinAgain", "Done" }) do
+		for _, nm in ipairs(opts.NoTeam and { "SpinAgain", "Done" } or { "PutTeam", "SpinAgain", "Done" }) do
 			local btn = H.bar(nm)
 			local lab = H.label(btn)
 			if lab and lab.Text ~= "" then
@@ -826,17 +1004,17 @@ local function clientScenarios()
 				end
 				T.check(abs(cy(put) - cy(again)) <= 1 and abs(cy(put) - cy(done)) <= 1, tag .. ": ...a landscape phone: the three planks in one row", H.show(put) .. " " .. H.show(again) .. " " .. H.show(done))
 			end
-			if plates then
-				local onSign = {}
-				for _, nm in ipairs(names) do
-					for j, pr in ipairs(plates) do
-						if boxes[nm] and H.overlap(boxes[nm], pr) then
-							onSign[#onSign + 1] = fmt("%s on sign %d (%s / %s)", nm, j, H.show(boxes[nm]), H.show(pr))
-						end
+		end
+		if plates then
+			local onSign = {}
+			for _, nm in ipairs(names) do
+				for j, pr in ipairs(plates) do
+					if boxes[nm] and H.overlap(boxes[nm], pr) then
+						onSign[#onSign + 1] = fmt("%s on sign %d (%s / %s)", nm, j, H.show(boxes[nm]), H.show(pr))
 					end
 				end
-				T.check(#onSign == 0, tag .. ": ...no plank or chip on the sign" .. (#plates > 1 and "s" or ""), table.concat(onSign, ", "))
 			end
+			T.check(#onSign == 0, tag .. ": ...no plank or chip on the sign" .. (#plates > 1 and "s" or ""), table.concat(onSign, ", "))
 		end
 	end
 

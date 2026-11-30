@@ -236,6 +236,69 @@ function G.hero(name)
 	local hero = content and content:FindFirstChild("Hero")
 	return hero and hero:FindFirstChild(name) or nil
 end
+-- (held-calls I1 / I8, the hc-hatch fix round) the reveal's new parts in the box sweeps, wherever this world's reveal shows
+-- them (its profile decides: today it owns the Epic with an empty team, so an x1 Epic gets the offer): Put in team, a bar
+-- plank, clear of every sign part and of the other planks and chips and a 44 px tap target; the compare line and the
+-- GARDEN HELPER tag clear of the word, the pedestal, the name and the bar (the rows rise into the note's own box by design:
+-- the note's words against them are smoke_hc_hatch's check). -> the names it checked (for the label)
+function G.i1Parts(label)
+	local col = G.colPart(1)
+	local parts = {
+		PutTeam = G.bar("PutTeam"),
+		PowerLine = col and col:FindFirstChild("PowerLine"),
+		Helper = col and col:FindFirstChild("Helper"),
+	}
+	local others = { "Banner", "Pedestal1", "Name", "Note", "SpinAgain", "Done", "Skip", "FastHatch" }
+	local function find(nm)
+		if parts[nm] then
+			return parts[nm]
+		end
+		if nm == "Pedestal1" then
+			return G.hero(nm)
+		end
+		return G.bar(nm) or (col and col:FindFirstChild(nm, true))
+	end
+	local checked, hits, small = {}, {}, {}
+	for _, nm in ipairs({ "PutTeam", "PowerLine", "Helper" }) do
+		local o = parts[nm]
+		if o and G.shown(o) then
+			checked[#checked + 1] = nm
+			local b = G.box(o)
+			local against = {}
+			for _, x in ipairs(others) do
+				if not (x == "Note" and nm ~= "PutTeam") then
+					against[#against + 1] = x
+				end
+			end
+			for _, x in ipairs({ "PutTeam", "PowerLine", "Helper" }) do
+				if x ~= nm then
+					against[#against + 1] = x
+				end
+			end
+			for _, x in ipairs(against) do
+				local p = find(x)
+				if p and G.shown(p) and G.intersects(b, G.box(p)) then
+					local key = nm < x and (nm .. " x " .. x) or (x .. " x " .. nm)
+					hits[key] = true
+				end
+			end
+			if nm == "PutTeam" and math.min(b.w, b.h) < 44 - 0.6 then
+				small[#small + 1] = fmt("PutTeam %.1fx%.1f", b.w, b.h)
+			end
+		end
+	end
+	local list = {}
+	for k in pairs(hits) do
+		list[#list + 1] = k
+	end
+	table.sort(list)
+	if #checked > 0 then
+		local what = table.concat(checked, ", ")
+		T.check(#list == 0, label .. ": the reveal's " .. what .. " never overlap the sign's parts, the planks or the chips", table.concat(list, "; "))
+		T.check(#small == 0, label .. ": Put in team is a 44 px tap target", table.concat(small, "; "))
+	end
+	return checked
+end
 -- (Task 27) a crack egg's laid-out height on screen: its Size attribute times the stage's Fit (its box changes during the
 -- shakes' squash and the push-in, so the layout checks read the egg it was laid out as)
 function G.eggH(egg)
@@ -783,6 +846,9 @@ S.client_egg_stage = guarded("client_egg_stage", function()
 		T.check(G.shown(G.bar("SpinAgain")) and G.shown(G.bar("Done")), "egg stage: SPIN AGAIN and DONE on the reveal")
 		T.check(ES.Stats().Instances <= 450, "egg stage: x1 reveal within 450 instances", tostring(ES.Stats().Instances))
 		RedoGeom.check(G.content(), "egg stage 1920x1080 x1 reveal", { MinText = 18, NoOverlap = { "Banner", "Pedestal1", "Name", "Note", "SpinAgain", "Done", "Skip", "FastHatch" }, Skip = { Rays = true, Flash = true, Vignette = true } })
+		-- (held-calls I1, fix round) this world owns the Epic with an empty team: the offer's parts are in the sweep too
+		local i1 = G.i1Parts("egg stage 1920x1080 x1 reveal")
+		T.check(#i1 >= 2, "egg stage 1920x1080 x1 reveal: (held-calls I1) this world's Epic gets a team offer: Put in team and the line are checked", table.concat(i1, ", "))
 		local epicSounds = soundsFrom(s0)
 		-- the uploaded egg sounds (AudioIds has every egg id): they play, today's roulette sounds do not
 		local noId = {}
@@ -1598,6 +1664,9 @@ S.client_egg_stage_mobile = guarded("client_egg_stage_mobile", function()
 			G.until_(t0, 2.45)
 			T.eq(ES.Phase(), "Reveal", label .. " x1: the reveal")
 			RedoGeom.check(G.content(), label .. " x1 reveal", { MinText = minText, NoOverlap = { "Banner", "Pedestal1", "Name", "Note", "SpinAgain", "Done", "Skip", "FastHatch" }, Skip = SKIP })
+			-- (held-calls I1, fix round) the offer's parts, wherever this world's reveal shows them (the label names them)
+			local i1x1 = G.i1Parts(label .. " x1 reveal")
+			T.info(label .. " x1 reveal: (held-calls I1) the offer's parts in this sweep: " .. (#i1x1 > 0 and table.concat(i1x1, ", ") or "none (no offer in this world)"))
 			bottomOk(label .. " x1 reveal", h)
 			skipClear(label .. " x1", rollSkip1)
 			if phone then
@@ -1661,6 +1730,8 @@ S.client_egg_stage_mobile = guarded("client_egg_stage_mobile", function()
 			G.until_(t0, 3.2)
 			T.eq(ES.Phase(), "Reveal", label .. " x3: the reveal")
 			RedoGeom.check(G.content(), label .. " x3 reveal", { MinText = minText, NoOverlap = BAR, Skip = SKIP })
+			local i1x3 = G.i1Parts(label .. " x3 reveal")
+			T.info(label .. " x3 reveal: (held-calls I1) the offer's parts in this sweep: " .. (#i1x3 > 0 and table.concat(i1x3, ", ") or "none (no offer in this world)"))
 			bottomOk(label .. " x3 reveal", h)
 			skipClear(label .. " x3", rollSkip3)
 			for j = 1, 3 do
