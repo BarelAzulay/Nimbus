@@ -1187,16 +1187,19 @@ end
 
 -- (held-calls I8 / I1) an x1 nameplate's rows under the note, in order: the GARDEN HELPER tag (a copy, H.helperTag) and
 -- the compare line (a team offer with its line, roll.Offer); each Gap px under the one above and H px tall (PC: 4 + 36 and
--- 6 + 34 design px at 1080p, the EVOLVED tag's height; a phone 2 + 24). Extra = the height they add to the sign, which
--- the layouts reserve (an x3 column has none: its note stays short)
+-- 6 + 34 design px at 1080p, the EVOLVED tag's height; a phone 4 + 24 and 2 + 24: the fix round's 4 px, the tag's edge
+-- clear of the note's descenders). Extra = the height they add to the sign, which the layouts reserve (an x3 column has
+-- none: its note stays short); Note = the x1 note's words (a short side-by-side column measures them: L.reveal1Side)
 function L.rows(lay, roll)
 	local rows = { List = {}, Extra = 0 }
 	if lay.X3 or type(roll) ~= "table" or type(roll.Pulls) ~= "table" or not roll.Pulls[1] then
 		return rows
 	end
 	local pc = lay.PC
-	if H.helperTag(roll.Pulls[1], roll.N) then
-		rows.List[#rows.List + 1] = { Name = "Helper", Gap = pc and H.px(lay, 4) or 2, H = pc and H.px(lay, 36) or 24 }
+	local pull = roll.Pulls[1]
+	rows.Note = EggStage.NoteText(pull, pull.Rarity)
+	if H.helperTag(pull, roll.N) then
+		rows.List[#rows.List + 1] = { Name = "Helper", Gap = pc and H.px(lay, 4) or 4, H = pc and H.px(lay, 36) or 24 }
 	end
 	if roll.Offer and roll.Offer.Line then
 		rows.List[#rows.List + 1] = { Name = "PowerLine", Gap = pc and H.px(lay, 6) or 2, H = pc and H.px(lay, 34) or 24 }
@@ -1264,22 +1267,59 @@ function L.reveal1Side(lay, P)
 		pillH = math.max(pillH, it[2][3])
 	end
 	-- (held-calls I8 / I1) the nameplate's rows under the note (L.rows) take their height from the two gaps first when the
-	-- column is short (640x360: the word-to-name gap down to 6, the note-to-planks gap down to 8), never from the words
+	-- column is short (640x360: the word-to-name gap down to 6, the note-to-planks gap down to 8), never from the words.
+	-- (fix round, the pre-read) a column those gaps cannot fit (568x320: a copy stronger than a team pet was 28 px over and
+	-- its planks sat on Fast hatch) gives, in order: the note box's empty second line (one line of words: R1's 20 px box);
+	-- the GARDEN HELPER tag's own row (the tag after the one-line note, "1 of 3 Epic pets · copy 2 [GARDEN HELPER]", the
+	-- name row's way with EVOLVED; where the two cannot share a line, no tag: the plan's x3 rule, no room); then NoteGap
+	-- and the planks' gap down to 2 and 6. A column that fits as it is does not change (the plain views, 640x360 and up)
 	local extra = lay.Rows and lay.Rows.Extra or 0
+	local noteH, noteGap, pillFloor = r.NoteH, r.NoteGap, 8
+	local function stackOf(g, pg)
+		return r.WordRow + g + r.NameH + noteGap + noteH + pg + pillH + extra
+	end
+	if stackOf(6, pillFloor) > avail and lay.Rows and lay.Rows.Note then
+		local text = lay.Rows.Note
+		local oneLine = H.wideW(text, r.Note, "Body") <= rw
+		if oneLine then
+			noteH = P.R1.NoteH
+		end
+		local helper = nil
+		for _, row in ipairs(lay.Rows.List) do
+			if row.Name == "Helper" then
+				helper = row
+			end
+		end
+		if stackOf(6, pillFloor) > avail and helper then
+			extra = extra - (helper.Gap + helper.H)
+			if oneLine and H.wideW(text, r.Note, "Body") + 8 + H.helperW(lay) <= rw then
+				helper.Inline = true
+				noteH = math.max(noteH, helper.H)
+			else
+				helper.Hidden = true
+			end
+		end
+		local short = stackOf(6, pillFloor) - avail
+		if short > 0 then
+			local ng = math.min(short, noteGap - 2)
+			noteGap, short = noteGap - ng, short - ng
+			pillFloor = pillFloor - math.min(short, 2)
+		end
+	end
 	local gap, pillGap = r.Gap, r.PillGap
-	local stack = r.WordRow + gap + r.NameH + r.NoteGap + r.NoteH + pillGap + pillH + extra
+	local stack = stackOf(gap, pillGap)
 	local over = stack - avail
 	if over > 0 then
 		local g = math.min(over, r.Gap - 6)
 		gap, over = r.Gap - g, over - g
-		pillGap = r.PillGap - math.max(0, math.min(over, r.PillGap - 8))
-		stack = r.WordRow + gap + r.NameH + r.NoteGap + r.NoteH + pillGap + pillH + extra
+		pillGap = r.PillGap - math.max(0, math.min(over, r.PillGap - pillFloor))
+		stack = stackOf(gap, pillGap)
 	end
 	local top = midTop + math.max(0, (avail - stack) / 2)
 	col.Banner = { CX = rx + rw / 2, Y = top + (r.WordRow - r.BannerH) / 2, H = r.BannerH, Word = r.Word, WordMin = r.WordMin, Min = 0, Pad = r.BannerPad, MaxW = rw }
 	col.NameX, col.NameW = rx, rw
 	col.NameY, col.NameH, col.NameSize = top + r.WordRow + gap, r.NameH, r.Name
-	col.NoteY, col.NoteH, col.NoteSize = col.NameY + r.NameH + r.NoteGap, r.NoteH, r.Note
+	col.NoteY, col.NoteH, col.NoteSize = col.NameY + r.NameH + noteGap, noteH, r.Note
 	col.Rows = lay.Rows and lay.Rows.List or nil
 	col.New = { W = r.NewW, H = r.NewH, Size = r.New }
 	-- the pills: preferred widths, down to their least when the column is narrow, centred under the note
@@ -1289,7 +1329,7 @@ function L.reveal1Side(lay, P)
 	end
 	local k = (pref <= rw or pref == least) and 1 or math.max(0, (rw - least) / (pref - least))
 	local x = rx + (rw - (least + (pref - least) * k)) / 2
-	local py = col.NoteY + r.NoteH + extra + pillGap
+	local py = col.NoteY + noteH + extra + pillGap
 	for _, it in ipairs(items) do
 		local w = it[2][2] + (it[2][1] - it[2][2]) * k
 		lay.BarReveal.Items[it[1]] = { x = x, y = py + (pillH - it[2][3]) / 2 - lay.BarReveal.Y, w = w, h = it[2][3] }
@@ -1383,10 +1423,11 @@ function L.reveal3(lay, P, colW)
 	-- (look review) PC: the x1's BarGap between the notes and the planks
 	local colH = lay.BarReveal.Y - (lay.PC and P.R1.BarGap or 2) - colY
 	-- (held-calls I1) a phone's nameplate reaches PadPhone / 2 + LipPhone under the note's box (H.placePlate, its 2 px edge
-	-- outside that): the stack keeps that and 2 px more over the column's foot (the base's 640x360 gap). A column with that
-	-- room already under its centred stack does not move; a short one (the two-row bar of a short phone's x3 with a team
-	-- offer: the pet filled the column and the plates sat 4 px under the planks) takes it from the pet
-	local under = lay.PC and 0 or (K.LOOK.PLATE.PadPhone / 2 + K.LOOK.PLATE.LipPhone + 2)
+	-- outside that): with a team offer the stack keeps that and 2 px more over the column's foot. A column with that room
+	-- already under its centred stack does not move; a short one (the two-row bar of a short phone's x3 with a team offer:
+	-- the pet filled the column and the plates sat 4 px under the planks) takes it from the pet. (fix round) Only with an
+	-- offer: the plain x3 keeps the base's layout to the px (at 640x360 the rule had lifted its columns 1 px)
+	local under = (lay.PC or not lay.Team) and 0 or (K.LOOK.PLATE.PadPhone / 2 + K.LOOK.PLATE.LipPhone + 2)
 	for j = 1, 3 do
 		local col = { X = cw / 2 - 1.5 * colW + (j - 1) * colW, Y = colY, W = colW, H = colH }
 		local midTop = r.BannerH + r.Gap
@@ -2088,27 +2129,45 @@ function H.noteBottom(c, g)
 	return lines > 1 and (g.NoteY + g.NoteH) or (g.NoteY + (g.NoteH + noteH) / 2)
 end
 
--- (held-calls I8 / I1) the nameplate's rows (g.Rows, L.rows) under the note's text, each Gap px under the one above and
+-- (held-calls I8 / I1) the nameplate's rows (g.Rows, L.rows) under the note's text, each Gap px (at least) under the one above and
 -- centred on the note's box (left-aligned in a row layout), on whole px; each row sizes its own parts first (K.ROWS) and
--- rises with the text (c.Rest). -> { Bottom, Left, Right } of the rows, or nil without one
+-- rises with the text (c.Rest). (fix round) A row marked Inline (L.reveal1Side: a short column's GARDEN HELPER tag) stands
+-- 8 px after the note's one line, the note and the tag one centred group (the note's box moves left by half the tag and
+-- its gap: NoteShift), the tag on the line's middle; a row marked Hidden stays hidden (no room). -> { Bottom, Left, Right,
+-- NoteShift } of the rows, or nil without one
 K.ROWS = {}
 function H.placeRows(c, g, lay, nx, nw)
 	if not g.Rows or #g.Rows == 0 then
 		return nil
 	end
 	local y = H.noteBottom(c, g)
-	local box = { Bottom = y, Left = math.huge, Right = -math.huge }
+	local box = { Bottom = y, Left = math.huge, Right = -math.huge, NoteShift = 0 }
 	for _, row in ipairs(g.Rows) do
 		local o = c[row.Name]
 		local size = o and K.ROWS[row.Name]
-		if size then
+		if o and row.Hidden then
+			o.Visible = false
+		elseif size then
 			local w = math.min(nw, size(c, o, lay, row, nw))
-			local x = math.floor((g.Row and nx or (nx + (nw - w) / 2)) + 1e-6)
-			y = math.floor(y + row.Gap + 1e-6)
-			H.placeWhole(o, x, y, w, row.H)
+			local x
+			if row.Inline and c.Note then
+				local shift = math.floor((8 + w) / 2 + 0.5)
+				local tw = math.ceil(H.wideW(c.Note.Text, g.NoteSize, "Body"))
+				H.placeWhole(c.Note, nx - shift, g.NoteY, nw, g.NoteH)
+				box.NoteShift = shift
+				x = math.floor(nx - shift + (nw + tw) / 2 + 8 + 1e-6)
+				local ty = math.floor(g.NoteY + (g.NoteH - row.H) / 2 + 1e-6)
+				H.placeWhole(o, x, ty, w, row.H)
+				y = math.max(y, ty + math.ceil(row.H - 1e-6))
+			else
+				-- (fix round) never closer than Gap to the words above: a whole px rounded down had taken up to 1 px of it
+				x = math.floor((g.Row and nx or (nx + (nw - w) / 2)) + 1e-6)
+				y = math.ceil(y + row.Gap - 1e-6)
+				H.placeWhole(o, x, y, w, row.H)
+				y = y + math.ceil(row.H - 1e-6)
+			end
 			o.Visible = true
 			c.Rest[row.Name] = o.Position
-			y = y + math.ceil(row.H - 1e-6)
 			box.Bottom, box.Left, box.Right = y, math.min(box.Left, x), math.max(box.Right, x + math.ceil(w - 1e-6))
 		end
 	end
@@ -2116,13 +2175,16 @@ function H.placeRows(c, g, lay, nx, nw)
 end
 
 -- the GARDEN HELPER tag: the EVOLVED tag's words and height (H.applyReveal's ribbonSize / rh), its words' width + its pad
-function K.ROWS.Helper(_, o, lay, row)
+function H.helperW(lay)
 	local size = lay.PC and H.px(lay, 20) or 15
+	return math.ceil(H.wideW("GARDEN HELPER", size, "Tag") + (lay.PC and H.px(lay, 28) or 14))
+end
+function K.ROWS.Helper(_, o, lay, row)
 	local text = o:FindFirstChild("Text")
 	if text then
-		text.TextSize = size
+		text.TextSize = lay.PC and H.px(lay, 20) or 15
 	end
-	return math.ceil(H.wideW("GARDEN HELPER", size, "Tag") + (lay.PC and H.px(lay, 28) or 14))
+	return H.helperW(lay)
 end
 
 -- (held-calls I1) the names the compare line may give the weakest team pet, longest first: its display name, its base
@@ -2230,7 +2292,7 @@ function H.placePlate(c, g, lay, rowX, rowW, nx, nw, rows)
 		noteW = math.max(noteW, H.textW(line, g.NoteSize, "Body"))
 	end
 	noteW = math.min(nw, math.ceil(noteW))
-	local noteX = g.Row and nx or (nx + (nw - noteW) / 2)
+	local noteX = (g.Row and nx or (nx + (nw - noteW) / 2)) - (rows and rows.NoteShift or 0)
 	local left = math.min(rowX, noteX) - pad
 	local right = math.max(rowX + rowW, noteX + noteW) + pad
 	-- the words' own rows: the name's glyphs in its box, the note's lines from the top of its box (Center: centred)

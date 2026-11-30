@@ -30,6 +30,15 @@
 --                      PetsController.BaseName(key) gives the name the phone Pets card shows for every catalog pet, its
 --                      Golden and Rainbow copies and three hybrids. Fails on 3c001a7c / c7a8e141 (no line, no plank, no
 --                      helpers).
+--   (fix round, the pre-read) both also run 568x320, the shortest landscape phone the kit checks: hc_i8 at 844x390 and
+--                      568x320 too (568x320 with the bar's check), the tag's drawn edge 2 px or more under the note's words
+--                      and a phone's tag row 4 + 24 = 28 px; hc_i1 at 568x320 (the copy and stronger, the line alone; its x3
+--                      held against the plain x3 of that size: the plain x3's own two-row bar covers its signs there, a
+--                      base defect in base_reds.txt, so the offer may move no sign and add no row), the bar's drawn blocks
+--                      >= 2 px apart at every size (hatch_fits_phone's rule), and the line's name ladder (a Rainbow
+--                      Frostling Penguin the weakest: the gold words one of full / base name / initials / "Stronger!", whole,
+--                      the longest that fits; the sizes show the full name and a fallback). Red on 4b8c569f:
+--                      evidence\hc-hatch\fix_red_on_4b8c569f.log.
 -- Deterministic: mock clock only. The viewport, the touch flags, the attributes, the measure hook and the profile are
 -- restored at the end. Plain Lua 5.1 syntax only.
 
