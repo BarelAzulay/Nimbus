@@ -4330,6 +4330,13 @@ do
 	SCENARIOS.battle = function(mode, phase, extra)
 		local m = (mode and mode ~= "") and mode:lower() or "fighter"
 		local p = (phase and phase ~= "") and phase:lower() or "fight"
+		if m == "spectate" then
+			-- (I16) the spectator's cells fit their fighters' names with Theme.Measure (Hud.SetFit: the whole name, else its
+			-- base name), which Roblox answers with the font; the mock's flat 0.5 em said "Bamboo Panda" fits a 640 x 360 cell
+			-- and the render cut it. The renderer's metrics, as homepads' scene takes them
+			installMetrics()
+			homeRealMeasure(req("shared/Theme"))
+		end
 		if m == "spectate" and p == "raid" then
 			HCF.spectateRaid()
 			return

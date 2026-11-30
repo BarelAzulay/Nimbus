@@ -989,12 +989,15 @@ local function clientScenarios()
 			{ ", phase-shifted +0.2 s", burstOf(5.2, 4.2) },
 			{ ", 6 s level-ups", burstOf(6, 4) },
 		}
+		-- (held calls TOASTFIGHT, hc-fight stage C: on these landscape phones a toast in a fight is the one-line fight strip
+		-- under the top card, its text the strip form, "Stormfang reached Lv 4!"; one at a time. A strip counts as its whole
+		-- text read: the card's StripOf attribute names it)
 		local function readable()
 			local out = {}
 			for _, t in ipairs(toasts()) do
 				local r = rect(t.Card)
 				if t.Label and t.Label.TextTransparency < 0.5 and r.X >= -0.5 and r.R <= Mock.Viewport.X + 0.5 and r.Y >= -0.5 and r.B <= Mock.Viewport.Y + 0.5 then
-					out[t.Label.Text] = true
+					out[t.Card:GetAttribute("StripOf") or t.Label.Text] = true
 				end
 			end
 			return out

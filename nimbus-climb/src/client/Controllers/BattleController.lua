@@ -449,6 +449,7 @@ local K = {
 	TARGET_OVER = 22, -- the TARGET tab sits on its row's top edge, this far over it with 2 px to spare (wide screens; U9-6 review: was 12, the tab hung over the name)
 	TOP_W = 470,
 	TOP_W_COMPACT = 300,
+	TOP_W_SPECTATE = 420, -- (held calls I16) a phone spectator's card right of the menu tiles: its two cells' room
 	-- (Pitch 2 item 1b, look review r2) a wide phone's top card in the gap between the team and the three keys, at least
 	-- this wide (640 x 360: 274); narrower than TOP_W_COMPACT it went into the right column, on DASH and RUN
 	TOP_W_GAP_MIN = 240,
@@ -687,6 +688,7 @@ local Leave = {} -- LEAVE (two presses -> BattleCommand "Forfeit"): Champion Rin
 local CheerUp = {} -- wave 6: the Cheer up! button (BattleCommand "Cheer"): Raid / Dungeon fighters only
 local Retreat = {} -- evolved forms: the Retreat / Engage button and the R key: boss raid fighters only
 local AreaWarn = {} -- bug batch 6: the "Back to the fight! 3" banner (BattleState "Area": out of a raid's fight area)
+local Share = {} -- held calls I3: a raid fighter's own live damage share on the boss card (BattleState "Share")
 local Me = {} -- Phase 5: my fighter at the character's shoulder, my helpers behind me, the camera shake
 local Atk = {} -- pet attack VFX: client/Controllers/AttackFx first (the cube Fx.* as the fallback) + the battle poses
 
@@ -6254,6 +6256,11 @@ function Hud.BuildTop()
 	signBlock(Hud.modeTag, SIGN.Wood, SIGN.WoodDark, SIGN.Stone, 4, 2)
 	signEdge(Hud.modeTag, SIGN.WoodDark, 2)
 	Hud.mode = label(mode.Body, "", "Heading", 20, { Name = "Mode", TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, TextColor3 = KB.Ink, ZIndex = 2 })
+	-- (held calls I16) a spectator's navy WATCHING tag, gold words, in front of the names: never dropped (Hud.LayoutWatch)
+	Hud.watchTag = label(mode.Body, "WATCHING", "Heading", 18, { Name = "WatchTag", Visible = false, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = SIGN.Gold, ZIndex = 2 })
+	make("UIPadding", { Name = "LipPad", PaddingBottom = UDim.new(0, 4) }, Hud.watchTag)
+	signBlock(Hud.watchTag, SIGN.Navy, SIGN.NavyLip, SIGN.Gold, 4, 2)
+	signEdge(Hud.watchTag, SIGN.NavyLip, 2)
 	Hud.timer = label(mode.Body, "", "Display", 24, { Name = "Timer", TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = KB.Ink, ZIndex = 2 })
 	Hud.clock = PixelIcon.New(mode.Body, "clock", 18, KB.Muted)
 	Hud.clock.Name = "Clock"
@@ -6295,6 +6302,9 @@ function Hud.BuildTop()
 	Hud.wavePill = smallPill(Hud.pills, "", SIGN.Tile, { Name = "Wave", LayoutOrder = 5, Visible = false, ZIndex = 2 })
 	-- (the tier as a pill where row 1 has no room for it, as the pitch's rule)
 	Hud.tierPill = smallPill(Hud.pills, "", SIGN.Tile, { Name = "TierPill", LayoutOrder = 6, Visible = false, ZIndex = 2 })
+	-- (held calls I3) a short landscape phone's share: "[sword] 18% · Gold at 25%" (Share)
+	Hud.sharePill = smallPill(Hud.pills, "", SIGN.Tile, { Name = "SharePill", LayoutOrder = 7, Visible = false, ZIndex = 2 })
+	PixelIcon.Lead(Hud.sharePill, "sword")
 	Ring.BuildInfo(top)
 	Hud.info.ZIndex = 2
 end
@@ -6795,6 +6805,7 @@ function Hud.Rebuild()
 		Hud.SetTopReserve(nil)
 		Hud.HoldStrips("BattleKeys", false)
 		Hud.HoldStrips("BattleList", false)
+		Hud.HoldStrips("BattleWallet", false)
 		Hud.SetMenuHidden(false)
 		Hud.SetVitalsHidden(false)
 		Leave.Place(m, nil, false)
@@ -6806,6 +6817,8 @@ function Hud.Rebuild()
 	local isFighting = B.Fighter and not B.ended
 	-- between two ring rounds the top card and the fighter card stay (no flicker); the commands go
 	local between = B.Fighter and B.ended and B.ringNext ~= nil
+	-- (held calls I11, owner decision 2) a phone's Raid or Dungeon fight puts the wallet away before the strips are read
+	Hud.HoldStrips("BattleWallet", Hud.WalletAway(B, m))
 	local curBottom, curLeft, curRight = Hud.CurrencyTop(m)
 	local topY = K.EDGE
 	-- (P2 fix A, item 06 A: at 390 x 844 the boss card was a 196 px tower under the enemy list, its name cut, its track 50 px)
@@ -6815,6 +6828,7 @@ function Hud.Rebuild()
 	Hud.bandOn = band == true -- (LayoutTop reads it: the strip only while the HUD's strips are held under it)
 	Hud.helpersRow = false
 	Hud.listLeft = false
+	Hud.shareTight = false -- (held calls I3: the band test below may set it)
 	local bandY = K.EDGE
 	local listAside = false -- (P2 fix round C) the strips step aside for the enemy list under the boss strip (below)
 	-- (keys look r4: at 360 x 640 the 8 px under the strip left its hard shadow 1.6 px on the fighter card) the strip's shadow,
@@ -6837,10 +6851,25 @@ function Hud.Rebuild()
 		-- a wide screen's: the block is one helper shorter
 		if (isFighting or between) and not Hud.BandRoom(B, m, bandY) then
 			Hud.helpersRow = true
+			if not Hud.BandRoom(B, m, bandY) and Share.On(B) and not Share.PillOn(B) then
+				-- (held calls I3, "the card may not grow": at 320 x 568 the share row's 34 px turned a raid's strip into
+				-- the old card beside the fighter's, 1.6 px on it) where the row costs the strip its place, the share is a
+				-- pill in the strip's pill row (Share.FitPill: where it adds a row, it joins the players pill or leaves)
+				Hud.shareTight = true
+				Hud.helpersRow = false
+				Hud.LayoutTop(B, m, 0, 0, K.EDGE, true)
+				bandY = K.EDGE + (Hud.topH or 0) + bandGap
+				if not Hud.BandRoom(B, m, bandY) then
+					Hud.helpersRow = true
+				end
+			end
 			if not Hud.BandRoom(B, m, bandY) then
 				band = false
 				Hud.bandOn = false
 				Hud.helpersRow = false
+				-- (held calls I3: the old card a portrait phone falls back to is the screen's too-tall card: at 320 x 568 a full
+				-- raid's ran under HALO and the row would go further; it takes no row either, Share.FitPill)
+				Hud.shareTight = Share.On(B)
 			end
 		end
 	end
@@ -6898,6 +6927,7 @@ function Hud.Rebuild()
 				band = false
 				Hud.bandOn = false
 				Hud.helpersRow = false
+				Hud.shareTight = Share.On(B) -- (held calls I3: the old card takes no share row either, as above)
 				Hud.SetTopReserve(nil)
 				listAside = false
 				curBottom, curLeft, curRight = Hud.CurrencyTop(m)
@@ -8435,6 +8465,21 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 			x = gapL + free / 2
 		end
 	end
+	if spectator and compact and not band then
+		-- (held calls I16) a phone spectator's card right of the menu tiles and left of the HUD's strips in the top band (the
+		-- 640 x 360 card two rows, 84 px: it would lie on Pets / Index), centred in that room, as wide as its cells need
+		local air = max(12, Hud.Air(m, K.SHADOW_PX + 2 + K.INK_AIR_PX))
+		local left, right = K.EDGE, m.W - K.EDGE
+		local menuR = Hud.MenuRight(m)
+		if menuR > 0 then
+			left = max(left, menuR + air)
+		end
+		if curBottom > 0 and curLeft > left then
+			right = min(right, curLeft - air)
+		end
+		w = min(bossUnit and K.TOP_W_BOSS_COMPACT or K.TOP_W_SPECTATE, right - left)
+		x, anchor, y = left + (right - left) / 2, 0.5, K.EDGE
+	end
 	w = floor(w)
 	-- (a landscape phone's currency pills in the top band: stay under them where they overlap)
 	if not band and curBottom > 0 and anchor == 0.5 and curRight > x - w / 2 and curLeft < x + w / 2 then
@@ -8450,6 +8495,12 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 	local fpx = math.ceil(Hud.FloorPx() / max(0.05, m.F) - 1e-6) -- the readability floor in design px
 	local function px(n)
 		return max(n, fpx)
+	end
+	-- (held calls I16) a spectator's WATCHING tag starts row 1: the row's own words start after it
+	local cardX0 = x0
+	local watchW = Hud.LayoutWatch(B, x0, P, rowH, px)
+	if watchW > 0 then
+		x0 = x0 + watchW + 10
 	end
 	-- row 1, right: LEAVE's room (Leave.Place lays Root.LeaveButton over it), then the clock and the timer
 	local leaveOn = Leave.Allowed(B) and not B.ended
@@ -8562,13 +8613,17 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 	if hasTimer and raidName then
 		local function clockFits(tw)
 			local withClock = right - tw - 4 - 18 - 8
-			local tagW = math.ceil(4 * px(18) * 0.62) + 18 -- (the RAID tag's width below)
-			local tagRoom = (withClock - x0 - tagW - 10 >= 110) and (tagW + 10) or 0
+			-- (held calls I16: a spectator's WATCHING tag stands where the RAID tag would, x0 already past it; at 667 x 375
+			-- the room weighed for a tag not drawn cost the watched raid its clock)
+			local tagW = (watchW > 0) and -10 or (math.ceil(4 * px(18) * 0.62) + 18) -- (the RAID tag's width below)
+			local tagRoom = (watchW <= 0 and withClock - x0 - tagW - 10 >= 110) and (tagW + 10) or 0
 			-- (keys lane, look fixA r1) the clock gives its room to the tier too: shown only where the whole name and, where the
 			-- row holds it without the clock, the tier beside it still fit
 			local without = right - tw - gapT
-			local tagRoom0 = (without - x0 - tagW - 10 >= 110) and (tagW + 10) or 0
-			local tierFits = raidTier ~= "" and without - x0 - tagRoom0 - 4 >= nameNeed + tierNeed
+			local tagRoom0 = (watchW <= 0 and without - x0 - tagW - 10 >= 110) and (tagW + 10) or 0
+			-- (held calls I16: a watched raid's card keeps its clock as 640 x 360's does, the tier a pill under it: the WATCHING
+			-- tag takes the RAID tag's room and more)
+			local tierFits = watchW <= 0 and raidTier ~= "" and without - x0 - tagRoom0 - 4 >= nameNeed + tierNeed
 			return withClock - x0 - tagRoom - 4 >= nameNeed + (tierFits and tierNeed or 0)
 		end
 		showClock = (not timerLow) and clockFits(timerW)
@@ -8596,7 +8651,7 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 		Hud.mode.Visible = false
 		local tagPx = px(18)
 		local tagW = math.ceil(4 * tagPx * 0.62) + 18
-		local showTag = leftEnd - x0 - tagW - 10 >= 110
+		local showTag = watchW <= 0 and leftEnd - x0 - tagW - 10 >= 110 -- (a spectator's WATCHING tag stands there)
 		Hud.modeTag.Visible = showTag
 		Hud.raidPill.Visible = not showTag
 		local lx = x0
@@ -8665,6 +8720,7 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 			tierPill = tostring(bossUnit.name or "") -- (a dungeon's boss: its name on the pill row; the mode line says the room)
 		end
 	end
+	x0 = cardX0 -- (held calls I16: row 1 ends; the rows under it span the card)
 	-- under row 1: a boss's head and its track, then the pills; a dungeon's pills; the ring's pay pills
 	local yy = P + rowH + 8
 	local pillX, pillW = x0, x1 - x0
@@ -8741,6 +8797,8 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 	-- the pills (a boss, a dungeon run): every one shown, wrapped into rows inside the card
 	Hud.pills.Visible = bossUnit ~= nil or B.Mode == "Dungeon"
 	Hud.pillsShort = compact
+	Hud.shareForm = "pill" -- (held calls I3: Share.FitPill decides it again below)
+	Hud.shareShort = false
 	Hud.SetPills(B, bossUnit, tierPill, compact, fpx)
 	local pillsH = 0
 	if Hud.pills.Visible then
@@ -8778,7 +8836,7 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 			-- (fix6 look0 #1) the timer that left row 1: right-aligned at the card's inner edge (under Leave), on the last pill
 			-- row where it clears that row's pills by K.PILL_GAP, else on a row of its own under them
 			local e, lastY, lastR = 2, -1, 0
-			for _, pill in ipairs({ Hud.raidPill, Hud.bossElement, Hud.enragePill, Hud.minionPill, Hud.wavePill, Hud.playersPill, Hud.tierPill }) do
+			for _, pill in ipairs(Hud.PillList()) do
 				if pill.Visible then
 					local py, pr = pill.Position.Y.Offset, pill.Position.X.Offset + pill.Size.X.Offset + e
 					if py > lastY + 0.5 then
@@ -8813,6 +8871,14 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 				Hud.timer.Size = UDim2.fromOffset(timerW, K.PILL_H)
 			end
 		end
+		-- (held calls I3) the share's pill, joined or left out where it would make the card taller (after the RAID pill took
+		-- the time: the rows as they will stand)
+		if Hud.sharePill and Hud.sharePill.Visible then
+			pillsH = Share.FitPill(B, pillW, pillsH)
+			Hud.pills.Size = UDim2.fromOffset(pillW, max(1, pillsH))
+		else
+			Hud.shareForm = "none"
+		end
 		if pillsH > 0 then
 			yy = yy + pillsH + 8
 		end
@@ -8823,6 +8889,8 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 	if not bossUnit and not (Hud.pills.Visible and pillsH > 0) then
 		yy = P + rowH + 8
 	end
+	yy = Hud.LayoutWatchCells(B, m, x0, x1, yy, px)
+	yy = Share.LayoutRow(B, m, x0, x1, yy, px)
 	yy = Ring.LayoutInfo(B, w, yy)
 	local h = yy + 5 -- (the card's lip)
 	Hud.modeCard.Root.Size = UDim2.fromOffset(w, h)
@@ -8841,6 +8909,393 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 	end
 	Hud.topH = h
 	Hud.topRect = { x - anchor * w, y, x - anchor * w + w, y + h }
+end
+
+----------------------------------------------------------------------
+-- (held calls I16, pick B) a spectator's light strip: row 1 the navy WATCHING tag (gold words) in front of the names ("Buddy
+-- vs Rival"; a raid's, ring's or dungeon's mode line) and the clock, the tag kept in every short form (the names shorten:
+-- Hud.ModeText); row 2 one cell per side (a duel, the ring), the side's fighter as the enemy rows draw one: its element
+-- chip, its name, its health blocks following the snapshots (a block while any is left). A raid's row 2 is the boss's
+-- track and the pills (the fighter count). On a phone the card stands right of the menu tiles (Hud.LayoutTop)
+----------------------------------------------------------------------
+-- the tag at (x0, P) on a spectator's card (hidden otherwise); returns its width (0: none)
+function Hud.LayoutWatch(B, x0, P, rowH, px)
+	local tag = Hud.watchTag
+	local on = B.Spectator == true and tag ~= nil
+	if tag then
+		tag.Visible = on
+	end
+	if not on then
+		return 0
+	end
+	local tpx = px(18)
+	local ok, ms = pcall(Theme.Measure, "WATCHING", "Heading", tpx)
+	local tw = math.ceil(max((ok and typeof(ms) == "Vector2") and ms.X or 0, 8 * tpx * 0.62)) + 18
+	setText(tag, "WATCHING")
+	tag.TextSize = tpx
+	tag:SetAttribute("BaseText", tpx)
+	tag.Position = UDim2.fromOffset(x0, P)
+	tag.Size = UDim2.fromOffset(tw, rowH)
+	return tw
+end
+
+-- the side's fighter a spectator's cell shows: its owner's unit on the field (not benched), the living one first
+function Hud.WatchUnit(B, side)
+	local pick, any = nil, nil
+	for _, u in ipairs(B.list or {}) do
+		if u.side == side and u.owner ~= nil and u.kind ~= "Minion" and not u.isBoss and u.state ~= S_BENCHED then
+			if u.hp > 0 and u.state ~= S_DOWN then
+				if not pick or u.id < pick.id then
+					pick = u
+				end
+			elseif not any or u.id < any.id then
+				any = u
+			end
+		end
+	end
+	return pick or any
+end
+
+-- the two cells (built once)
+function Hud.WatchCell(i)
+	Hud.watchCells = Hud.watchCells or {}
+	local c = Hud.watchCells[i]
+	if c then
+		return c
+	end
+	local f = make("Frame", { Name = (i == 1) and "CellA" or "CellB", Visible = false, ZIndex = 2 }, Hud.top)
+	signBlock(f, KB.Face, SIGN.StoneLip, nil, K.SMALL_LIP, K.SMALL_EDGE)
+	local icon = make("Frame", { Name = "Icon", BorderSizePixel = 0, BackgroundColor3 = COLORS.Enemy, ZIndex = 3 }, f)
+	signEdge(icon, KB.Edge, 2)
+	local glyph = label(icon, "", "Display", 18, { Name = "Glyph", Size = UDim2.fromScale(1, 1), ZIndex = 4, TextXAlignment = Enum.TextXAlignment.Center })
+	local name = label(f, "", "Body", 16, { Name = "PetName", TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3, TextColor3 = KB.Ink })
+	local hp = blockBar(f, "Hp", K.HP_BLOCKS, KB.Loss, SIGN.RedLip, { Gap = 2, ZIndex = 3 })
+	c = { Frame = f, Icon = icon, Glyph = glyph, Name = name, Hp = hp }
+	Hud.watchCells[i] = c
+	return c
+end
+
+-- (Hud.LayoutTop) a duel's / the ring's spectator: the two cells side by side from `yy` between x0 and x1. Returns the
+-- next y
+function Hud.LayoutWatchCells(B, m, x0, x1, yy, px)
+	local on = B.Spectator == true and (B.Mode == "Duel" or B.Mode == "Ring") and Hud.BossUnit(B) == nil
+	if not on then
+		for _, c in ipairs(Hud.watchCells or {}) do
+			c.Frame.Visible = false
+		end
+		return yy
+	end
+	local h = m.Compact and K.ROW_H_COMPACT or K.ROW_H
+	local gap = 8 + Hud.Air(m, 4 + K.INK_AIR_PX)
+	local cw = floor((x1 - x0 - gap) / 2)
+	for i = 1, 2 do
+		local c = Hud.WatchCell(i)
+		c.Frame.Visible = true
+		c.Frame.Position = UDim2.fromOffset(x0 + (i - 1) * (cw + gap), yy)
+		c.Frame.Size = UDim2.fromOffset(cw, h)
+		local icon = h - 12
+		c.Icon.Position = UDim2.fromOffset(8, 5)
+		c.Icon.Size = UDim2.fromOffset(icon, icon)
+		local nx = 8 + icon + 6
+		c.Name.Position = UDim2.fromOffset(nx, 3)
+		c.Name.Size = UDim2.fromOffset(cw - nx - 6, h - 18)
+		local npx = px(16)
+		c.Name.TextSize = npx
+		c.Name:SetAttribute("BaseText", npx)
+		c.Hp.Root.Position = UDim2.fromOffset(nx, h - 17)
+		c.Hp.Root.Size = UDim2.fromOffset(cw - nx - 6, 10)
+		c.unitId = nil -- (Hud.FillWatchCells fills it again)
+	end
+	Hud.FillWatchCells(B, true)
+	return yy + h + 8
+end
+
+-- the cells' fighters, names and health blocks (each frame: a write only when they change)
+function Hud.FillWatchCells(B, force)
+	for i, c in ipairs(Hud.watchCells or {}) do
+		if c.Frame.Visible then
+			local u = Hud.WatchUnit(B, i)
+			if u then
+				if force or c.unitId ~= u.id then
+					c.unitId = u.id
+					c.Icon.BackgroundColor3, c.Glyph.TextColor3 = Theme.ReadableFace(elementColor(u.element), 4.5)
+					PixelIcon.Set(c.Glyph, ELEMENT_ICON[u.element] or ICON.Star, 18)
+					-- (the name whole: where the cell is short, 640 x 360's "Bamboo Panda", the pet's base name, its last word, as the
+					-- fight strip's rule)
+					local full = tostring(u.name or "?")
+					Hud.SetFit(c.Name, { full, (full:match("(%S+)%s*$") or full) }, Hud.m)
+				end
+				setBlocks(c.Hp, healthBlocks(clamp(num(u.hp, 0) / max(1, num(u.maxHp, 1)), 0, 1), c.Hp.count))
+			end
+		end
+	end
+end
+
+-- the top card's pills in their flow order (held calls I3: the share's pill last)
+function Hud.PillList()
+	local list = { Hud.raidPill, Hud.bossElement, Hud.enragePill, Hud.minionPill, Hud.wavePill, Hud.playersPill, Hud.tierPill }
+	if Hud.sharePill then
+		list[#list + 1] = Hud.sharePill
+	end
+	return list
+end
+
+----------------------------------------------------------------------
+-- (held calls I3, pick A) a raid fighter's own live damage share. The server sends each fighter its own BattleState
+-- "Share" { Share = 0..1 } at most once a second and one last { Share, Final = true } before the End (BattleService
+-- Raid.wireShare: rounded to 0.001 on the raw share's side of every medal's MinShare). The boss card's row (a PC, a
+-- portrait phone): the sword, "Your share 18%", a block meter linear from 0 to 30% (full above) with the medals' marks
+-- (BattleCatalog.Raid.Tiers: Bronze 2%, Silver 10%, Gold 25%) and the next medal at its right end ("Gold at 25%", "Gold!"
+-- from 25%): the card grows 34 design px. A short landscape phone (touch and NeonKit.ShortLandscape): no row, the card
+-- may not grow; a pill in the pill row, "[sword] 18% · Gold at 25%", or, where that pill would add a row, the share joined
+-- to the players pill ("3 · 18%"). A spectator gets no share and shows none. The medals' colours are the kit's own (Post
+-- for bronze, Iron for silver, Gold): no new Theme token
+----------------------------------------------------------------------
+Share.METER_MAX = 0.30
+Share.ROW_H = 26
+Share.BLOCKS = 15 -- (2 % a block)
+Share.COLORS = { Bronze = SIGN.Post, Silver = SIGN.Iron, Gold = SIGN.Gold }
+
+-- the medals by share, lowest first: { Id, Min } (the Helper's 0 left out)
+function Share.Tiers()
+	local out = {}
+	local list = BattleCatalog and type(BattleCatalog.Raid) == "table" and BattleCatalog.Raid.Tiers or nil
+	for _, t in ipairs(type(list) == "table" and list or {}) do
+		if type(t) == "table" and num(t.MinShare, 0) > 0 then
+			out[#out + 1] = { Id = tostring(t.Id), Min = num(t.MinShare, 0) }
+		end
+	end
+	table.sort(out, function(a, b)
+		return a.Min < b.Min
+	end)
+	return out
+end
+
+-- a share as a whole percent, floored (24.9 % reads 24: the medal is decided on the raw share)
+function Share.Pct(share)
+	return floor(clamp(num(share, 0), 0, 1) * 100 + 1e-6)
+end
+
+-- the next medal's words: "Gold at 25%", "Silver at 10%", "Bronze at 2%"; "Gold!" from the top medal's share
+function Share.Next(share)
+	share = num(share, 0)
+	local tiers = Share.Tiers()
+	for _, t in ipairs(tiers) do
+		if share < t.Min then
+			return t.Id .. " at " .. Share.Pct(t.Min) .. "%"
+		end
+	end
+	local top = tiers[#tiers]
+	return top and (top.Id .. "!") or ""
+end
+
+-- whether this battle shows a share: the player's own boss raid fight
+function Share.On(B)
+	return B ~= nil and B.Mode == "Raid" and B.Fighter ~= nil and B.Fighter ~= false and not B.Spectator and Hud.BossUnit(B) ~= nil
+end
+
+-- a short landscape phone: the pill form (Hud.m, the HUD's metrics); and a portrait phone's boss strip that keeps its
+-- place only without the row (Hud.shareTight: Hud.Rebuild's band test, "the card may not grow")
+function Share.PillOn(B)
+	local m = Hud.m
+	local NK = Mods.NeonKit
+	return Share.On(B) and m ~= nil and (Hud.shareTight == true or (m.Touch == true and NK ~= nil and type(NK.ShortLandscape) == "function"
+		and NK.ShortLandscape(m.VX, m.VY) == true))
+end
+
+-- `short`: the share alone ("18%"), where the whole pill is wider than the card's pill column (Share.FitPill)
+function Share.PillText(B, short)
+	if short then
+		return Share.Pct(B.share) .. "%"
+	end
+	return Share.Pct(B.share) .. "% \194\183 " .. Share.Next(B.share)
+end
+
+-- the players pill with the share joined: "3 · 18%"
+function Share.JoinText(B, players)
+	return tostring(players) .. " \194\183 " .. Share.Pct(B.share) .. "%"
+end
+
+-- (Hud.LayoutTop, the pills flowed in `pillW` with the share's pill) the pill, as drawn, which may add a pill row; but a
+-- full raid's card (an enraged boss with a wave: all four pills, PLAN "the card may not grow where it is already too tall":
+-- 53 % of 640 x 360's height) takes no row more: there the share joins the players pill ("3 · 18%") where that adds no
+-- row, else it leaves the card (the result card says it; HELD for Fable review, stage C report: at 640 x 360 and 667 x 375
+-- the joined pill, 133 design px, has no row with room in the 164 / 198 px pill column). Hud.shareForm keeps the choice
+-- ("pill" / "join" / "none") for Hud.SetPills' own calls each frame; the card's attributes ShareForm and SharePillRows /
+-- ShareJoinRows / ShareBaseRows (the pills' heights each way) say why. Returns the pills' height
+function Share.FitPill(B, pillW, pillsH)
+	local pill = Hud.sharePill
+	local card = Hud.top
+	if not (pill and pill.Visible) then
+		Hud.shareForm = "none"
+		return pillsH
+	end
+	-- (640 x 360: "18% \194\183 Gold at 25%" and its sword, 150 px, in a 131 px pill column: the pill was cut to the
+	-- column and its sword stood 8.6 px out of it, on the card's ink) a pill wider than the column says the share alone
+	-- (its words as the font draws them, Theme.MeasureLabel, its insets with the sword's, FlowPills' 4 px: fitPill's 0.62 em
+	-- floor would call 667 x 375's whole pill too wide, where it stands whole with its sword inside)
+	local pad = pill:FindFirstChildOfClass("UIPadding")
+	local inset = pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) or 16
+	local okM, ms = pcall(Theme.MeasureLabel, pill)
+	local wholeW = math.ceil((okM and typeof(ms) == "Vector2") and ms.X or textWidth(pill.Text, pill.TextSize)) + inset + 4 + 4
+	card:SetAttribute("SharePillW", wholeW) -- (the whole pill and the column: the tests read them)
+	card:SetAttribute("SharePillCol", pillW - 4)
+	if wholeW > pillW - 4 then
+		Hud.shareShort = true
+		setText(pill, Share.PillText(B, true))
+		pillsH = Hud.FlowPills(pillW)
+	end
+	card:SetAttribute("ShareShort", Hud.shareShort == true)
+	pill.Visible = false
+	local without = Hud.FlowPills(pillW)
+	-- (a portrait strip that keeps its place only without the row, Hud.shareTight: it takes no pill row either)
+	local full = (Hud.enragePill.Visible and Hud.wavePill.Visible) or Hud.shareTight == true
+	card:SetAttribute("SharePillRows", pillsH)
+	card:SetAttribute("ShareBaseRows", without)
+	card:SetAttribute("ShareJoinRows", nil)
+	if pillsH <= without + 0.5 or not full then
+		pill.Visible = true
+		Hud.shareForm = "pill"
+		card:SetAttribute("ShareForm", "pill")
+		return Hud.FlowPills(pillW)
+	end
+	local base = Hud.playersPill.Text
+	if Hud.playersPill.Visible then
+		setText(Hud.playersPill, Share.JoinText(B, base))
+		local joined = Hud.FlowPills(pillW)
+		card:SetAttribute("ShareJoinRows", joined)
+		if joined <= without + 0.5 then
+			Hud.shareForm = "join"
+			card:SetAttribute("ShareForm", "join")
+			return joined
+		end
+		setText(Hud.playersPill, base)
+	end
+	Hud.shareForm = "none"
+	card:SetAttribute("ShareForm", "none")
+	return Hud.FlowPills(pillW)
+end
+
+-- the row's parts (built once, on the boss card)
+function Share.Ensure()
+	if Share.row or not Hud.boss then
+		return Share.row
+	end
+	local row = make("Frame", { Name = "ShareRow", BackgroundTransparency = 1, Visible = false, ZIndex = 2 }, Hud.boss)
+	local icon = PixelIcon.New(row, "sword", 18, KB.Ink)
+	if icon then
+		icon.Name = "Sword"
+		icon.ZIndex = 3
+	end
+	local text = label(row, "", "Heading", 18, { Name = "ShareText", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = KB.Ink, ZIndex = 3 })
+	local nextMedal = label(row, "", "Heading", 18, { Name = "NextMedal", TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = KB.Muted, ZIndex = 3 })
+	local meter = make("Frame", { Name = "Meter", BackgroundTransparency = 1, ZIndex = 3 }, row)
+	local bar = blockBar(meter, "Blocks", Share.BLOCKS, SIGN.Gold, SIGN.GoldLip, { Gap = 2, ZIndex = 3 })
+	local marks = {}
+	for _, t in ipairs(Share.Tiers()) do
+		local mark = make("Frame", { Name = "Mark" .. t.Id, BackgroundColor3 = Share.COLORS[t.Id] or SIGN.Wood, BorderSizePixel = 0, ZIndex = 5 }, meter)
+		signEdge(mark, KB.Edge, 1)
+		mark:SetAttribute("Share", t.Min)
+		marks[#marks + 1] = mark
+	end
+	Share.row = { Root = row, Icon = icon, Text = text, Next = nextMedal, Meter = meter, Bar = bar, Marks = marks }
+	return Share.row
+end
+
+-- (Hud.LayoutTop) the row from `yy` between x0 and x1 (a PC, a portrait phone: the card grows ROW_H and its 8 px gap);
+-- hidden elsewhere. Returns the next y
+function Share.LayoutRow(B, m, x0, x1, yy, px)
+	local on = Share.On(B) and not Share.PillOn(B)
+	local r = (on or Share.row) and Share.Ensure() or nil
+	if not r then
+		return yy
+	end
+	r.Root.Visible = on
+	if not on then
+		return yy
+	end
+	local h, tpx = Share.ROW_H, px(18)
+	r.Root.Position = UDim2.fromOffset(x0, yy)
+	r.Root.Size = UDim2.fromOffset(x1 - x0, h)
+	if r.Icon then
+		r.Icon.Position = UDim2.fromOffset(0, floor((h - 18) / 2))
+	end
+	-- the words' boxes as wide as their widest forms (the row never shifts as the share moves)
+	local function width(t)
+		local ok, ms = pcall(Theme.Measure, t, "Heading", tpx)
+		return math.ceil(max((ok and typeof(ms) == "Vector2") and ms.X or 0, #t * tpx * 0.56) * 1.04) + 4
+	end
+	local nextW = 0
+	for _, t in ipairs(Share.Tiers()) do
+		nextW = max(nextW, width(t.Id .. " at " .. Share.Pct(t.Min) .. "%"), width(t.Id .. "!"))
+	end
+	-- the words: "Your share 18%"; a narrow card (a portrait phone's right column) "Share 18%" where the long words and the
+	-- next medal do not both fit (the meter goes first); narrower still, where the widest forms do not both fit (320 x
+	-- 568's card: "Share 18%" ran into "Gold at 25%"), the next medal shows where the words drawn leave it room
+	-- (Share.Fill, each update: 360 x 640's "Share 18%  Gold at 25%" fits, "Share 18%  Silver at 10%" may not)
+	local inner = x1 - x0
+	r.Short = 26 + width("Your share 100%") + 10 + nextW > inner
+	r.Tight = 26 + width("Share 100%") + 10 + nextW > inner
+	r.Width, r.Inner = width, inner
+	local textW = width(r.Short and "Share 100%" or "Your share 100%")
+	for _, l in ipairs({ r.Text, r.Next }) do
+		l.TextSize = tpx
+		l:SetAttribute("BaseText", tpx)
+	end
+	r.Text.Position = UDim2.fromOffset(26, 0)
+	r.Text.Size = UDim2.fromOffset(textW, h)
+	r.Next.Position = UDim2.fromOffset(inner - nextW, 0)
+	r.Next.Size = UDim2.fromOffset(nextW, h)
+	local mx0, mx1 = 26 + textW + 10, inner - nextW - 10
+	r.Meter.Visible = not r.Tight and mx1 - mx0 >= 60
+	r.Meter.Position = UDim2.fromOffset(mx0, 6)
+	r.Meter.Size = UDim2.fromOffset(max(0, mx1 - mx0), h - 12)
+	local mw = max(0, mx1 - mx0)
+	for _, mark in ipairs(r.Marks) do
+		local at = clamp(num(mark:GetAttribute("Share"), 0) / Share.METER_MAX, 0, 1)
+		mark.Position = UDim2.fromOffset(floor(at * mw) - 2, -4)
+		mark.Size = UDim2.fromOffset(4, h - 12 + 8)
+	end
+	Share.Fill(B)
+	return yy + h + 8
+end
+
+-- the row's words and meter for the latest share (the pill's words: Hud.SetPills, each frame)
+function Share.Fill(B)
+	local r = Share.row
+	if not (r and r.Root.Visible and B) then
+		return
+	end
+	local share = num(B.share, 0)
+	setText(r.Text, (r.Short and "Share " or "Your share ") .. Share.Pct(share) .. "%")
+	setText(r.Next, Share.Next(share))
+	if r.Tight and r.Width then
+		r.Next.Visible = 26 + r.Width(r.Text.Text) + 10 + r.Width(r.Next.Text) <= r.Inner
+	else
+		r.Next.Visible = true
+	end
+	setBlocks(r.Bar, chargeBlocks(share / Share.METER_MAX, r.Bar.count))
+end
+
+-- BattleState "Share" { Share = 0..1, Final = true? } for this battle (another battle's id: ignored)
+function Share.Set(payload, battleId)
+	local B = St.battle
+	if not B or type(payload) ~= "table" then
+		return
+	end
+	local id = payload.BattleId or battleId
+	if id ~= nil and id ~= B.Id then
+		return
+	end
+	local s = tonumber(payload.Share)
+	if not s or s ~= s then
+		return
+	end
+	B.share = clamp(s, 0, 1)
+	if payload.Final == true then
+		B.shareFinal = B.share
+	end
+	Share.Fill(B)
 end
 
 -- (Pitch 2 item 06 A) the pills' texts, icons and sizes for this battle (a phone's shorter words: "Wave 2/3", the people icon
@@ -8867,6 +9322,16 @@ function Hud.SetPills(B, bossUnit, tierPill, compact, fpx)
 	setText(Hud.minionPill, "Minions x" .. minions)
 	Hud.playersPill.Visible = (B.Mode == "Raid" or (B.Mode == "Dungeon" and pc > 1)) and pc > 0
 	setText(Hud.playersPill, compact and tostring(pc) or (pc == 1 and "1 player" or (pc .. " players")))
+	-- (held calls I3) the share's pill on a short landscape phone, or the share joined to the players pill ("3 · 18%")
+	-- where Hud.LayoutTop found the pill would add a row (Share.FitPill)
+	local sharePill = Share.PillOn(B)
+	if Hud.sharePill then
+		Hud.sharePill.Visible = sharePill and Hud.shareForm == "pill"
+		setText(Hud.sharePill, sharePill and Share.PillText(B, Hud.shareShort) or "")
+	end
+	if sharePill and Hud.shareForm == "join" and Hud.playersPill.Visible then
+		setText(Hud.playersPill, Share.JoinText(B, Hud.playersPill.Text))
+	end
 	local d = B.Dungeon
 	local waveText = ""
 	-- (a phone's dungeon line already says "Room 1 - Wave 2/3" (Hud.ModeText): no second wave pill there)
@@ -8911,7 +9376,7 @@ function Hud.SetPills(B, bossUnit, tierPill, compact, fpx)
 	end
 	Hud.bossElement.Visible = bossUnit ~= nil
 	local key = { size }
-	for _, pill in ipairs({ Hud.raidPill, Hud.bossElement, Hud.enragePill, Hud.minionPill, Hud.wavePill, Hud.playersPill, Hud.tierPill }) do
+	for _, pill in ipairs(Hud.PillList()) do
 		if pill.TextSize ~= size then
 			pill.TextSize = size
 		end
@@ -8929,7 +9394,7 @@ function Hud.FlowPills(width)
 	-- drawn gap PILL_GAP, as the pitch's)
 	local e = 2
 	local items = {}
-	for _, pill in ipairs({ Hud.raidPill, Hud.bossElement, Hud.enragePill, Hud.minionPill, Hud.wavePill, Hud.playersPill, Hud.tierPill }) do
+	for _, pill in ipairs(Hud.PillList()) do
 		if pill.Visible then
 			fitPill(pill, K.PILL_H - 2 * e)
 			local pw = min(pill.Size.X.Offset + 4, width - 2 * e) -- (4 px more: a lead icon's pill reads tight at 0.8 scale)
@@ -9104,9 +9569,10 @@ function Hud.Update(B, now, force)
 			setText(Hud.bossText, Hud.bossShort and hpText or (hpText .. " / " .. Theme.Short(bossUnit.maxHp))) -- (playtest 2026-11-28 C6: a narrow track, the HP alone)
 		end
 	end
-	if Hud.pills.Visible and Hud.topArgs then
+	if Hud.pills.Visible and Hud.top.Visible and Hud.topArgs then
 		-- (Pitch 2 item 06 A) a pill that comes, goes or changes its words flows the rows again (the card grows by a row
-		-- where they wrap anew)
+		-- where they wrap anew). (held calls I3: only while the card shows: the won raid's last Share changed the share
+		-- pill's words under the result card, and the relayout showed the card again, 11 px out beside it at 844 x 390)
 		local m = Hud.m or Hud.Metrics()
 		local fpx = math.ceil(Hud.FloorPx() / max(0.05, m.F) - 1e-6)
 		local short = m.Compact
@@ -9128,6 +9594,7 @@ function Hud.Update(B, now, force)
 			end
 		end
 	end
+	Hud.FillWatchCells(B, force)
 	if not B.Fighter then
 		return
 	end
@@ -9346,9 +9813,17 @@ function Hud.ModeText(B)
 		end
 	end
 	if B.Spectator then
-		local what = (B.Mode == "Duel") and (Hud.SideName(B, 1) .. " vs " .. Hud.SideName(B, 2)) or text
-		text = "WATCHING - " .. what
-		shorts = { what, "WATCHING" }
+		-- (held calls I16) the WATCHING tag is drawn apart (Hud.LayoutWatch) and never dropped: the line is the names (a duel) or
+		-- the mode line, and where it must shorten the names shorten (10, then 6 letters each)
+		if B.Mode == "Duel" then
+			local a, b = Hud.SideName(B, 1), Hud.SideName(B, 2)
+			local function cut(n, k)
+				return (#n > k) and (n:sub(1, k) .. ".") or n
+			end
+			text = a .. " vs " .. b
+			shorts = { cut(a, 10) .. " vs " .. cut(b, 10), cut(a, 6) .. " vs " .. cut(b, 6) }
+		end
+		return text, color, shorts, true
 	end
 	return text, color, shorts
 end
@@ -9514,7 +9989,9 @@ function Hud.ResultModel(B, payload)
 	-- (C9) the server's "Loss" medal (BattleCatalog.RaidTier on a lost raid) is no tier to show
 	local realTier = rw.Tier and rw.Tier ~= "None" and rw.Tier ~= "Cooldown"
 	if raid and realTier then
-		stat("Damage", "sword", "Your share", tostring(floor(num(rw.Share, 0) * 100 + 0.5)) .. "%", won) -- (C9) the share of the damage, not "Damage"
+		-- (C9) the share of the damage, not "Damage". (held calls I3) the last Share the server sent (Final: on the raw share's
+		-- side of every medal, Raid.wireShare), else the payer's, FLOORED: 24.96% beside a Silver medal reads 24%, never 25%
+		stat("Damage", "sword", "Your share", tostring(Share.Pct(B.shareFinal ~= nil and B.shareFinal or rw.Share)) .. "%", won)
 		if rw.Tier ~= "Loss" then
 			stat("Tier", "crown", "Tier", tostring(rw.Tier), won)
 		end
@@ -9602,6 +10079,11 @@ function Hud.ResultModel(B, payload)
 	if B.Mode == "Dungeon" and (extra.Name or dg.Name) then
 		note(tostring(extra.Name or dg.Name))
 	end
+	-- (held calls C21) the run's level ups (the ring sends no level-up toast for its rounds): one row, the run's end card
+	local upsNote = run and Hud.LevelUpsNote(run.Ups)
+	if upsNote then
+		M.notes[#M.notes + 1] = upsNote
+	end
 	return M
 end
 
@@ -9609,6 +10091,134 @@ end
 local function measureW(text, role, size)
 	local ok, m = pcall(Theme.Measure, text, role, size)
 	return math.ceil(max((ok and typeof(m) == "Vector2") and m.X or 0, #tostring(text) * size * 0.56) * 1.04)
+end
+
+-- the lines `text` takes word-wrapped in `width` design px (measureW per line: never under the face's em)
+function Hud.WrapLines(text, role, size, width)
+	local lines, line = 1, ""
+	for word in tostring(text):gmatch("%S+") do
+		local try = (line == "") and word or (line .. " " .. word)
+		if line ~= "" and measureW(try, role, size) > width then
+			lines, line = lines + 1, word
+		else
+			line = try
+		end
+	end
+	return lines
+end
+
+-- (held calls C21) the gold of "ready to evolve!" on a stone card: the kit's Gold reads 1.4:1 on stone, so its words are
+-- the kit's gold taken towards the kit's brown ink, the least it takes to read as small text (4.5:1) on Stone and Tile
+function Hud.GoldInk()
+	if not Hud.goldInk then
+		local ink = SIGN.Wood
+		for step = 0, 25 do
+			local c = Theme.Mix(SIGN.Gold, SIGN.Text, step * 0.04)
+			if Theme.Contrast(c, SIGN.Stone) >= 4.5 and Theme.Contrast(c, SIGN.Tile) >= 4.5 then
+				ink = c
+				break
+			end
+		end
+		Hud.goldInk = ink
+	end
+	return Hud.goldInk
+end
+
+-- (held calls C21) the run's "Level ups:" note from the End's Ups ({ Name, Level, Ready }): the ready pets first, a ready
+-- pet "Stormfang Lv 20, ready to evolve!" (the last words in Hud.GoldInk), the rest "Magma Cub Lv 4". Its forms, longest
+-- first: all of them, then the first k and "+N more" (Hud.BuildResult takes the first that fits two lines); each form
+-- names the ready pets it shows whole (Shown). -> the note { text, weak, name, icon, Forms, Ready } or nil
+function Hud.LevelUpsNote(ups)
+	if type(ups) ~= "table" then
+		return nil
+	end
+	local list, ready = {}, {}
+	for pass = 1, 2 do
+		for _, u in ipairs(ups) do
+			if type(u) == "table" and u.Name ~= nil and ((u.Ready == true) == (pass == 1)) then
+				list[#list + 1] = { Name = tostring(u.Name), Level = floor(num(u.Level, 0)), Ready = u.Ready == true }
+				if u.Ready == true then
+					ready[#ready + 1] = tostring(u.Name)
+				end
+			end
+		end
+	end
+	if #list == 0 then
+		return nil
+	end
+	local c = Hud.GoldInk()
+	local open = string.format('<font color="#%02X%02X%02X">', floor(c.R * 255 + 0.5), floor(c.G * 255 + 0.5), floor(c.B * 255 + 0.5))
+	local function esc(s)
+		s = s:gsub("&", "&amp;")
+		s = s:gsub("<", "&lt;")
+		s = s:gsub(">", "&gt;")
+		return s
+	end
+	local forms = {}
+	for k = #list, 1, -1 do
+		local plain, rich, shown = "Level ups: ", "Level ups: ", {}
+		for i = 1, k do
+			local e = list[i]
+			local sep = (i == 1) and "" or (list[i - 1].Ready and " " or ", ")
+			local head = e.Name .. " Lv " .. e.Level
+			plain = plain .. sep .. head .. (e.Ready and ", ready to evolve!" or "")
+			rich = rich .. sep .. esc(head) .. (e.Ready and (", " .. open .. "ready to evolve!</font>") or "")
+			if e.Ready then
+				shown[#shown + 1] = e.Name
+			end
+		end
+		if k < #list then
+			local more = (list[k].Ready and " +" or ", +") .. (#list - k) .. " more"
+			plain, rich = plain .. more, rich .. more
+		end
+		forms[#forms + 1] = { Plain = plain, Rich = rich, Shown = shown }
+	end
+	return { forms[1].Plain, false, "LevelUps", "up", Forms = forms, Ready = ready }
+end
+
+-- (held calls C21) the ready pets a card did not name whole go to NotifyController's one local toast after the fight's
+-- screens have closed (`key`: the card; a later build of the same card replaces its list)
+function Hud.ReportReady(all, shown, key)
+	local seen, rest = {}, {}
+	for _, n in ipairs(shown or {}) do
+		seen[n] = true
+	end
+	for _, n in ipairs(all or {}) do
+		if not seen[n] then
+			rest[#rest + 1] = n
+		end
+	end
+	if Mods.NotifyC == nil then
+		Mods.NotifyC = optional(script.Parent, "NotifyController") or false
+	end
+	if Mods.NotifyC and type(Mods.NotifyC.ReadyAfterFight) == "function" then
+		pcall(Mods.NotifyC.ReadyAfterFight, rest, key or "Battle")
+	end
+end
+
+-- the ready pets an End names (Rewards.Run.Ups, a lost run's Rewards.Pets) -> { name, ... }
+function Hud.ReadyNames(payload)
+	local rw = type(payload) == "table" and type(payload.Rewards) == "table" and payload.Rewards or {}
+	local out = {}
+	local run = type(rw.Run) == "table" and rw.Run or nil
+	for _, u in ipairs(run and type(run.Ups) == "table" and run.Ups or {}) do
+		if type(u) == "table" and u.Ready == true and u.Name ~= nil then
+			out[#out + 1] = tostring(u.Name)
+		end
+	end
+	for _, p in ipairs(type(rw.Pets) == "table" and rw.Pets or {}) do
+		if type(p) == "table" and p.Ready == true then
+			local name = tostring(p.PetId or p.Key or "?")
+			if PetCatalog and PetCatalog.Get then
+				local ok, d = pcall(PetCatalog.Get, p.PetId or p.Key)
+				if ok and type(d) == "table" and d.Name then
+					name = d.Name
+				end
+			end
+			out[#out + 1] = name
+		end
+	end
+	return out
 end
 
 -- (Pitch 2 item 02 B) THE result template, the one body of every end card: the head band in M.color with its icon and word
@@ -9751,10 +10361,26 @@ function Hud.BuildResult(body, M, opts)
 	-- its own name (the dungeon's FirstClear / Unlocked)
 	for i, n in ipairs(M.notes) do
 		local npx = px(18)
+		local text, rich = n[1], false
 		local lines = ((measureW(n[1], "Body", npx) + 28) * 1.08 > inner) and 2 or 1
+		if type(n.Forms) == "table" and n.Forms[1] then
+			-- (held calls C21) the "Level ups:" row: the longest of its forms that fits two lines (the icon's room kept), never
+			-- cut with "..."; the ready pets it does not name whole get the one toast after the fight (Hud.ReportReady)
+			local room = inner - 28 -- (the icon's room; measureW keeps its 4% spare)
+			local pick = n.Forms[#n.Forms]
+			for _, f in ipairs(n.Forms) do
+				if Hud.WrapLines(f.Plain, "Body", npx, room) <= 2 then
+					pick = f
+					break
+				end
+			end
+			text, rich = pick.Rich, true
+			lines = min(2, Hud.WrapLines(pick.Plain, "Body", npx, room))
+			Hud.ReportReady(n.Ready, pick.Shown, opts.ReadyKey or "BattleResult")
+		end
 		local nh = lines * (npx + 4) + 2
-		local l = part(label(body, n[1], "Body", npx, { Name = n[3] or ("Note" .. i), Position = UDim2.fromOffset(P, y), Size = UDim2.fromOffset(inner, nh), TextXAlignment = Enum.TextXAlignment.Left,
-			TextWrapped = lines > 1, TextColor3 = n[2] and KB.Muted or KB.Ink }))
+		local l = part(label(body, text, "Body", npx, { Name = n[3] or ("Note" .. i), Position = UDim2.fromOffset(P, y), Size = UDim2.fromOffset(inner, nh), TextXAlignment = Enum.TextXAlignment.Left,
+			TextWrapped = lines > 1, RichText = rich, TextColor3 = n[2] and KB.Muted or KB.Ink }))
 		local ic = not n[2] and (n[4] or Hud.RewardIcon(n[1]))
 		if ic then
 			PixelIcon.Lead(l, ic)
@@ -9918,6 +10544,23 @@ function Hud.HoldStrips(owner, on)
 	if hc and type(hc.SetCurrencyHidden) == "function" then
 		pcall(hc.SetCurrencyHidden, owner, on)
 	end
+end
+
+-- (held calls I11, the owner's note "too much on phone screen", owner decision 2) whether the HUD's currency strips (the
+-- wallet) step aside for this battle: the player's own Raid or Dungeon fight (not a spectator's), the whole fight and
+-- between its rounds, on a phone (touch; a portrait phone 500 px wide or less, or a short landscape one:
+-- NeonKit.ShortLandscape) in both orientations. Tablets and PCs keep the wallet; the Ring and the Duel keep it. The hold
+-- is let go where the HUD closes (Hud.Rebuild with no battle, Hud.SetVisible(false))
+function Hud.WalletAway(B, m)
+	if not (B and m and m.Touch) or B.Spectator then
+		return false
+	end
+	if B.Mode ~= "Raid" and B.Mode ~= "Dungeon" then
+		return false
+	end
+	local NK = Mods.NeonKit
+	local short = NK and type(NK.ShortLandscape) == "function" and NK.ShortLandscape(m.VX, m.VY)
+	return short == true or (m.VX < m.VY and m.VX <= 500)
 end
 
 -- (P2 fix A r1) whether the HUD's currency strips, as the HUD laid them out (shown or held aside: TopRightLeft /
@@ -10225,6 +10868,7 @@ function Hud.SetVisible(on)
 		Hud.SetStripsAside(false)
 		Hud.HoldStrips("BattleKeys", false)
 		Hud.HoldStrips("BattleList", false)
+		Hud.HoldStrips("BattleWallet", false)
 	end
 	if not Hud.gui then
 		return
@@ -11331,6 +11975,17 @@ function AreaWarn.Place(m, B)
 			break
 		end
 	end
+	-- (held calls I3: the raid card grew by the share row, and at 1280 x 720 the banner under it reached 272 px of the
+	-- 252 px top band) where the banner under the card would leave the top band (35 % of the height), it takes the
+	-- card's place, as a phone's does
+	local bandBottom = (m.VY * 0.35 - (m.Inset or 0)) / max(0.05, m.F)
+	if y + h > bandBottom and Hud.topRect and Hud.top.Visible then
+		local r = Hud.topRect
+		b.Size = UDim2.fromOffset(r[3] - r[1] + 8, r[4] - r[2] + 8)
+		b.Position = UDim2.fromOffset((r[1] + r[3]) / 2, r[2] - 4)
+		b.Visible = true
+		return
+	end
 	b.Size = UDim2.fromOffset(w, h)
 	b.Position = UDim2.fromOffset(m.W / 2, y)
 	b.Visible = true
@@ -11728,6 +12383,12 @@ function Ring.EnsureNext()
 	Hud.next = f
 	Hud.nextTitle = Theme.StyleTitle(label(f, "", "Title", 28, { Name = "Title", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = KB.Ink }), "Section")
 	Hud.nextLine = label(f, "", "Heading", 21, { Name = "Pay", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = KB.Ink })
+	-- (held calls C21) the pay line's second row (the parts that do not fit the first: Ring.PayRows) and the round's level
+	-- ups after the last part: "3 level ups!" (Ups), or the up-chevron and the count where the words do not fit (UpsChevron)
+	Hud.nextLine2 = label(f, "", "Heading", 21, { Name = "Pay2", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = KB.Ink, Visible = false })
+	Hud.nextUps = label(f, "", "Heading", 21, { Name = "Ups", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = SIGN.Good, Visible = false })
+	Hud.nextUpsChevron = label(f, "", "Heading", 21, { Name = "UpsChevron", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = SIGN.Good, Visible = false })
+	PixelIcon.Lead(Hud.nextUpsChevron, "up", { Gap = 4 })
 	Hud.nextExtra = label(f, "", "Label", 18, { Name = "Extra", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = SIGN.GrassLip })
 	Hud.nextCount = label(f, "", "Display", 24, { Name = "Countdown", TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = KB.Ink })
 	Hud.nextBar = timerBlocks(f, "Timer") -- (LOOK-ui2: was an 8 px flat gold line) five gold kit blocks
@@ -11746,6 +12407,7 @@ function Ring.ShowNext(B, payload)
 		Xp = num(rw.Xp, 0),
 		Tokens = num(rw.Tokens, 0),
 		Record = rw.Record == true,
+		LevelUps = max(0, floor(num(rw.LevelUps, 0))), -- (held calls C21: the round's level ups ride here, no toast)
 		At = os.clock(),
 		Seconds = Ring.INTERMISSION,
 	}
@@ -11759,6 +12421,46 @@ function Ring.ShowNext(B, payload)
 	end
 	pcall(Hud.Rebuild) -- top card + team stay, the commands go, Ring.PlaceNext shows the side card
 	BattleController._wake()
+end
+
+-- (held calls C21, review 9: "+$279   +79 XP   +5 tokens   3 level ups!" must stand whole on a landscape phone's card)
+-- the pay line's parts in reading order over at most two rows of `inner` design px (a part never cut: one that does not
+-- fit the row starts the next), then the level ups after the last part: the words where they fit there, else the
+-- up-chevron and the count (PixelIcon "up", 4 px gap), else the words alone on the next row. Measured at the line's own
+-- font (Heading `size`: 21, or the floor's size Ring.PlaceNext tries on a landscape phone; measureW: Theme.Measure, never
+-- under 0.56 em a letter, 4% to spare).
+-- -> { Rows = { text, ... }, Form = "words" | "chevron" | nil, Words, Row, X (design px from the row's left), Size }
+function Ring.PayRows(parts, ups, inner, size)
+	local SEP = "   "
+	size = tonumber(size) or 21
+	local rows = {}
+	for _, p in ipairs(parts) do
+		local last = rows[#rows]
+		if last and (#rows >= 2 or measureW(last .. SEP .. p, "Heading", size) <= inner) then
+			rows[#rows] = last .. SEP .. p
+		else
+			rows[#rows + 1] = p
+		end
+	end
+	local out = { Rows = rows, Size = size }
+	ups = floor(tonumber(ups) or 0)
+	if ups <= 0 then
+		return out
+	end
+	out.Words = (ups == 1) and "1 level up!" or (ups .. " level ups!")
+	local rowW = measureW(rows[#rows] or "", "Heading", size)
+	local gap = math.ceil(14 * size / 21) -- (the "   " between two parts: 14 at 21 px)
+	local chevron = PixelIcon.Snap(size * 0.9) + 4 + measureW(tostring(ups), "Heading", size)
+	if #rows == 0 then
+		out.Form, out.Row, out.X = "words", 1, 0
+	elseif rowW + gap + measureW(out.Words, "Heading", size) <= inner then
+		out.Form, out.Row, out.X = "words", #rows, rowW + gap
+	elseif rowW + gap + chevron <= inner then
+		out.Form, out.Row, out.X = "chevron", #rows, rowW + gap
+	else
+		out.Form, out.Row, out.X = "words", #rows + 1, 0
+	end
+	return out
 end
 
 function Ring.PlaceNext(B)
@@ -11775,13 +12477,15 @@ function Ring.PlaceNext(B)
 	end
 	local m = Hud.m or Hud.Metrics()
 	setText(Hud.nextTitle, "Round " .. nx.Round .. " won!")
-	setText(Hud.nextLine, "+" .. Ring.Money(nx.Cash) .. "   +" .. Theme.Short(nx.Xp) .. " XP")
+	-- (held calls C21) the pay line: "+$279   +79 XP   +5 tokens   3 level ups!" (the Tokens on it, no longer on the green
+	-- extra line), laid out by Ring.PayRows once the card's width is known
+	local parts = { "+" .. Ring.Money(nx.Cash), "+" .. Theme.Short(nx.Xp) .. " XP" }
+	if nx.Tokens > 0 then
+		parts[#parts + 1] = "+" .. Theme.Short(nx.Tokens) .. " tokens"
+	end
 	local extra = {}
 	if nx.Record then
 		extra[#extra + 1] = "New record! Cash x3"
-	end
-	if nx.Tokens > 0 then
-		extra[#extra + 1] = "+" .. Theme.Short(nx.Tokens) .. " Tokens"
 	end
 	Hud.nextExtra.Visible = #extra > 0
 	setText(Hud.nextExtra, table.concat(extra, "  "))
@@ -11846,15 +12550,56 @@ function Ring.PlaceNext(B)
 		end
 	end
 	local inner = w - 2 * K.PAD - 8
+	local pay = Ring.PayRows(parts, nx.LevelUps or 0, inner)
+	if m.Compact and m.Landscape and pay.Form == "words" and pay.Row > #pay.Rows then
+		-- (held calls C21: at 640 x 360 "3 level ups!" on a row of its own put the card 6.6 px on DASH) a landscape phone's
+		-- pay line at the readability floor's size where that keeps the level-ups on its last row (the chevron there)
+		local small = max(18, math.ceil(Hud.FloorPx() / max(0.05, m.F) - 1e-6))
+		if small < 21 then
+			local try = Ring.PayRows(parts, nx.LevelUps or 0, inner, small)
+			if try.Form and try.Row <= #try.Rows then
+				pay = try
+			end
+		end
+	end
+	local chevronSize = Hud.nextUpsChevron.TextSize
+	for _, l in ipairs({ Hud.nextLine, Hud.nextLine2, Hud.nextUps, Hud.nextUpsChevron }) do
+		l.TextSize = pay.Size
+		l:SetAttribute("BaseText", pay.Size)
+	end
+	if chevronSize ~= pay.Size then
+		PixelIcon.Lead(Hud.nextUpsChevron, "up", { Gap = 4 }) -- (the chevron as big as the line's text again)
+	end
+	setText(Hud.nextLine, pay.Rows[1] or "")
+	setText(Hud.nextLine2, pay.Rows[2] or "")
+	Hud.nextLine2.Visible = pay.Rows[2] ~= nil
+	Hud.nextUps.Visible = pay.Form == "words"
+	Hud.nextUpsChevron.Visible = pay.Form == "chevron"
+	setText(Hud.nextUps, pay.Words or "")
+	setText(Hud.nextUpsChevron, tostring(nx.LevelUps or 0))
 	-- the rows, top down; `inline`: LEAVE shares the countdown's row -> the card's height
 	local function layRows(inline)
 		local y = K.PAD
 		Hud.nextTitle.Position = UDim2.fromOffset(K.PAD + 4, y)
 		Hud.nextTitle.Size = UDim2.fromOffset(inner, 32)
 		y = y + 34
-		Hud.nextLine.Position = UDim2.fromOffset(K.PAD + 4, y)
-		Hud.nextLine.Size = UDim2.fromOffset(inner, 26)
-		y = y + 28
+		-- the pay rows, the level-up part on the row PayRows put it (its own row when it fit after none)
+		local payLabels = { Hud.nextLine, Hud.nextLine2 }
+		for i = 1, 3 do
+			local row = payLabels[i]
+			if row and i <= #pay.Rows then
+				row.Position = UDim2.fromOffset(K.PAD + 4, y)
+				row.Size = UDim2.fromOffset(inner, 26)
+			end
+			if pay.Form and pay.Row == i then
+				local ups = (pay.Form == "chevron") and Hud.nextUpsChevron or Hud.nextUps
+				ups.Position = UDim2.fromOffset(K.PAD + 4 + pay.X, y)
+				ups.Size = UDim2.fromOffset(max(10, inner - pay.X), 26)
+			end
+			if i <= max(#pay.Rows, pay.Row or 0) then
+				y = y + 28
+			end
+		end
 		if #extra > 0 then
 			Hud.nextExtra.Position = UDim2.fromOffset(K.PAD + 4, y)
 			Hud.nextExtra.Size = UDim2.fromOffset(inner, 22)
@@ -13534,6 +14279,9 @@ function Net.End(payload, battleId)
 		return
 	end
 	if not B or (id ~= nil and id ~= B.Id) then
+		-- (held calls C21) an End no card of this client will show (the fight's floor already gone): its ready pets get the
+		-- one local toast once the fight's screens have closed
+		Hud.ReportReady(Hud.ReadyNames(payload), nil, "NoCard")
 		return
 	end
 	if B.ended then
@@ -13609,6 +14357,8 @@ function BattleController.HandleState(kind, payload, battleId)
 		Net.End(payload, battleId)
 	elseif kind == "Area" then
 		AreaWarn.Set(payload, battleId)
+	elseif kind == "Share" then
+		Share.Set(payload, battleId)
 	end
 end
 
@@ -14134,6 +14884,12 @@ end
 -- Hud.BuildResult. -> { H, Ok, Segs, ReasonRow }. PaintResultTimer(t, frac) lights OK's lip parts, t = { segs, count, lit }
 function BattleController.ResultTemplate(body, M, opts)
 	return Hud.BuildResult(body, M, opts or {})
+end
+
+-- (held calls C21) the "Level ups:" note of an end card from a run's Ups ({ Name, Level, Ready }), for another card built
+-- with ResultTemplate (DungeonController's End card); nil when there is none
+function BattleController.LevelUpsNote(ups)
+	return Hud.LevelUpsNote(ups)
 end
 
 function BattleController.PaintResultTimer(t, frac)

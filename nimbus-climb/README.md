@@ -678,7 +678,7 @@ level: x1.5 of the bonus after the first EVOLVE, x1.875 after the second (a leve
 
 ### Evolution: the EVOLVE button
 
-At level **20** every pet is "Ready to evolve!": a level-up toast says so (none in the Champion Ring and the Dungeon), its card gets a pulsing gold
+At level **20** every pet is "Ready to evolve!": a level-up toast says so (in the Champion Ring and the Dungeon the end cards say "ready to evolve!" instead), its card gets a pulsing gold
 **EVOLVE!** pill, and the Pets window and the Food Machine list show an **EVOLVE** button. Press it (and Yes): the
 menu slides away, the pet charges up in a pillar of light right in front of you and bursts into its evolved form,
 with confetti. An evolved pet grows faster with every level: its level bonus counts x1.5 (Level bonus x1.5), in
@@ -1608,11 +1608,21 @@ never drops below 14 px on a phone.
   Dungeon's run card, the ring's between-round card, the battle's top card, enemy list, keys and your own fighter and
   helper cards, an open window, the menu tiles on a phone. While a panel shows it moves above, beside or under it, or
   narrows between the panels, wherever the newest toast fits whole above the panels and buttons under it. On a phone
-  in a fight there is usually no such spot (in a ring fight, in a Dungeon room or between two ring rounds, on every
-  phone size tested, with the usual three currency strips): then the column keeps its usual place (the corner, or left
-  of the strips), inside the screen, over the panel there (the top card, the enemy list, the between-round card's
-  title), but never on the between-round card's Leave (a toast with no room above it waits and shows once the card
-  has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
+  held sideways in a fight (a battle, a Dungeon room, a raid, a duel, and between two ring rounds) a toast is one slim
+  line hanging under the fight's top card, as wide as the card: its icon and a short form of its words ("Round 1:
+  Obsidian Phoenix!", "Stormfang reached Lv 5!", "Storm Titan defeated!"; a long one keeps its first sentence). One
+  line at a time: a newer toast waits until the shown one has gone. Held upright, on a tablet and on a PC the column
+  keeps its place, inside the screen, never on the between-round card's Leave (a toast with no room above it waits and
+  shows once the card has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
+- **In a fight the cards say it.** The Champion Ring's between-round card names the round's pay and its level-ups
+  ("+$279   +79 XP   +5 tokens", "Stormfang Lv 5"), the run's end card, the Dungeon's end card and the loss screen
+  name the pets that levelled up and say "ready to evolve!" for a pet that reached level 20; a pet the card had no
+  room for is named by one toast once the fight's screens have closed ("Stormfang and 2 more are ready to evolve!").
+  On a phone the wallet (Cloud Cash, gems, tokens) steps aside for a Raid or a Dungeon fight and comes back when the
+  fight's screens close. In a raid the boss card shows your own share of the damage and the next medal ("Your share
+  18%", "Gold at 25%"; on a phone held sideways, or a small phone's boss strip, a pill "18% · Gold at 25%" ("18%"
+  where the card is too narrow for the whole pill) or the players pill "3 · 18%"). Watching a fight from the stands, the card
+  says WATCHING in front of the names and shows each side's fighter with its health.
 - The texts that tell you a key read your device's words: "press E" is "tap" on a phone ("Tap at the gate to claim
   this home!") and "press X" with a gamepad, the battle keys are the buttons a phone shows, and a ring or duel's start
   toast drops its key list on a phone (toasts, the tutorial card, NPC lines, the UPDATES notes, the loading tips).

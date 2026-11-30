@@ -10,7 +10,8 @@ reviews render, and fails on:
   overlap   any two of: the keys (MOVE / DASH / RUN on a phone, every Commands key on a PC), CHEER, BACK, the top card
             (with its Leave), the enemy list's rows, the fighter card, each helper (its cell and Swap), the vitals card
             (with its name tab), the dungeon run chip, the result card (the battle's and the dungeon's End card), the
-            card between two ring rounds, the currency strip, and on a phone Roblox's own thumbstick and jump rings, closer than MIN_GAP (4) px; the run
+            card between two ring rounds, the currency strip, the fight strip (held calls TOASTFIGHT: a short landscape phone's
+            toast under the top card), and on a phone Roblox's own thumbstick and jump rings, closer than MIN_GAP (4) px; the run
             chip closer than RUNCHIP_GAP (6) px to any of them. Each part is measured by its INK (keys look r4), what
             render_gui paints of its subtree: backgrounds, Outer / Center UIStrokes and borders past the box (the enemy
             row's gold target bracket), children past their parent (a helper's Lv tag, the hearts' pixel art), images,
@@ -58,7 +59,11 @@ SCENARIOS = ["battle:raid", "battle:raid:full", "battle:raid:ready", "battle:dun
              # with the ring's strip across a portrait phone's top (kit-b backlog 9) the team moved down under it and the
              # card did not - at 360 x 640 it lay 32.8 px on the helpers ('HA', 'T... ME'), at 375 x 667 19.4, at 384 x 640
              # 13.6; at 390 x 844 .. 430 x 932 it ended 2-3 px above RUN)
-             "battle:ring:next8"]
+             "battle:ring:next8",
+             # (held calls TOASTFIGHT) a toast in a fight: on a short landscape phone the fight strip under the top card
+             # (group STRIP below), the dungeon's taller card too; (held calls I16) the spectator's strip, a duel's and a
+             # raid's (its card right of the menu tiles on a phone)
+             "toasts:fight", "toasts:battle:dungeon", "battle:spectate", "battle:spectate:raid"]
 # (look0 N2) the portrait phones the look rendered the card between ring rounds at, beyond SIZES (a default run only)
 SCENARIO_SIZES = {"battle:ring:next8": [(375, 667), (384, 640), (393, 852), (412, 915), (430, 932)]}
 
@@ -104,6 +109,10 @@ GROUPS = [
     # (look0 N2) the card between two ring rounds (Ring.PlaceNext), its LEAVE on it
     ("NEXT", r"^NimbusBattle\.Root\.NextRoundCard$"),
     ("CURRENCY", r"^NimbusHud\.\w+\.Currency\.Currency_\w+$"),
+    # (held calls TOASTFIGHT) the fight strip: the toast card under the top card. Counted on a short landscape touch phone
+    # only (landscape, 500 px tall or less: NeonKit.ShortLandscape), where the strip is drawn; elsewhere the toast column
+    # keeps its own rule (pta_toast_clear)
+    ("STRIP", r"^NimbusNotify\.ToastHolder\.ToastStack\.ToastSlot\.Toast$"),
 ]
 GROUPS = [(g, re.compile(p)) for g, p in GROUPS]
 # labels that must be whole (not cut, not broken mid-word): path regex
@@ -120,6 +129,10 @@ WHOLE = [
     r"^NimbusBattle\.Root\.Commands\.\w+Button\.(Caption|NamePlate)(\.\w+)?$",
     # (look0 N2 re-look) the next round's countdown ('Next in 3' ran past its box under LEAVE at 640 x 360)
     r"^NimbusBattle\.Root\.NextRoundCard\.Countdown$",
+    # (held calls I16) the spectator's WATCHING tag and its fighters' names; (held calls I3) the share row's words
+    r"^NimbusBattle\.Root\.TopCard\.ModeCard\.Body\.WatchTag$",
+    r"^NimbusBattle\.Root\.TopCard\.Cell[AB]\.PetName$",
+    r"^NimbusBattle\.Root\.TopCard\.BossBar\.ShareRow\.(ShareText|NextMedal)$",
 ]
 WHOLE = [re.compile(p) for p in WHOLE]
 
@@ -348,6 +361,8 @@ class Checker:
         touch = bool(dump.get("touch"))
         nodes = nodes_of(dump)
         groups, inks = collect(nodes, self.rg, self.fonts)
+        if not (touch and w >= h and h <= 500):
+            groups.pop("STRIP", None)  # (the fight strip is a short landscape phone's; the column elsewhere)
         boxes = []  # (group, path, ink union)
         for g, items in sorted(groups.items()):
             for path, r in items:

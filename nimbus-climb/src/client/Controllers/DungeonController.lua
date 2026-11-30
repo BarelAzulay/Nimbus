@@ -2949,6 +2949,12 @@ function R.endModel(e)
 	if tonumber(e.Unlocked) then
 		M.notes[#M.notes + 1] = { "Floor " .. math.floor(e.Unlocked) .. " unlocked!", false, "Unlocked", Config.Icons.Dungeon or "key" }
 	end
+	-- (held calls C21) the run's level ups (a dungeon room sends no level-up toast): the battle cards' "Level ups:" row
+	local BC = H.controller("BattleController")
+	local ups = BC and type(BC.LevelUpsNote) == "function" and BC.LevelUpsNote(e.Ups) or nil
+	if ups then
+		M.notes[#M.notes + 1] = ups
+	end
 	return M
 end
 
@@ -2983,6 +2989,7 @@ function R.fillEnd()
 			Landscape = landscape,
 			Cols = (landscape and inner >= K.END_TWO_COL - 20) and 2 or 1,
 			NoReason = S.EndCompact == true,
+			ReadyKey = "DungeonEnd", -- (held calls C21: the ready pets this card does not name whole)
 			OnOk = function()
 				S.End = nil
 				R.refresh()

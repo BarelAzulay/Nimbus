@@ -1170,6 +1170,23 @@ FeedPrice(def, level)       = XpToNext(level) x RarityScale(def) x FeedBase     
   card with a Cash line, "Rounds won" and "NEW RECORD". Held calls C21 (2026-11-29, hc-fight stage S): the server sends
   no toast beside these cards: no "Round N won!", no level-up toast, and a run-over or "whole team fainted" toast only
   when the climber gets no card (the server found them away from the ring, or the End could not be sent).
+  Held calls stage C (2026-11-30, the cards say it, client only): the between-round card's pay flows over two rows
+  (`Ring.PayRows`: Cash, XP, tokens, then the level-ups in words or the up-chevron and a count); the run's end card, the
+  Dungeon's End card (`BattleController.LevelUpsNote`) and the loss screen (`LossScreen`'s gold "ready to evolve!" band,
+  its ink `Theme.Mix(Gold, Text)` to 4.5:1, no new token) name the level-ups; a ready pet no card names whole goes to
+  `NotifyController.ReadyAfterFight(names, key)`, one local toast once the fight's screens close. TOASTFIGHT: on a short
+  landscape touch phone (`NeonKit.ShortLandscape`) with `NimbusBattle.TopCard` shown, `NotifyController.toastPlacement`
+  returns the fight strip (`Strip = true`: one 40 design px line under the card, as wide as it, `FightStrip` attribute,
+  one at a time through the wait queue); `STRIP_FORMS` / `NotifyController.StripRow` hold the server's fight toasts'
+  strip forms, matched on the device-worded text. I11: `Hud.HoldStrips("BattleWallet", Hud.WalletAway(B, m))` puts the
+  HUD's currency strips away for a phone's Raid / Dungeon fight (both orientations). I3: `Share.*` in BattleController
+  (the "Share" message, the boss card's ShareRow / SharePill / the players pill join, the result's floored share; a
+  portrait strip that keeps its place only without the row sets `Hud.shareTight` in `Hud.Rebuild`'s band test (and the
+  old card a portrait phone falls back to keeps it), and the share is then a pill that adds no row; a pill wider than
+  the card's pill column says the share alone, `Hud.shareShort`; the pills flow again only while the card shows; a PC's `AreaWarn` that would leave the 35 % top band under the taller card
+  takes the card's place). I16: `Hud.LayoutWatch` / `Hud.LayoutWatchCells` (the spectator's WATCHING tag and CellA /
+  CellB; a watched raid's tier yields to the clock). A landscape phone's between-round pay line may drop to the floor
+  size (`Ring.PayRows(parts, ups, inner, size)`) to keep the level-ups on its last row.
 
 #### 3.9 Pet cards and the follow-behind formation
 
