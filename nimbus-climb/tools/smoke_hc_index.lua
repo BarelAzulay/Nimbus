@@ -1144,6 +1144,22 @@ local function clientScenarios()
 									bad[#bad + 1] = fmt("%s: the Fusions line %d lines, widest %.1f in %.1f, %.1f tall in %.1f", where, lines, widest, room, tall, P.Sub.AbsoluteSize.Y)
 								end
 							end
+							-- (found in task 4's renders: "No fused pets yet" ran out of the narrowed well at 568x320) the empty
+							-- card's shown words read whole: each word inside its label by measure, one line unless the label
+							-- wraps, as tall as its box holds, at 14 px or more, the label inside the well
+							local empty = P.Well and P.Well:FindFirstChild("FusionEmpty")
+							if empty and shown(empty) then
+								for _, d in ipairs(empty:GetChildren()) do
+									if d:IsA("TextLabel") and shown(d) and d.Text ~= "" then
+										local lines, widest, room = wrapped(d)
+										local size = d.TextSize * scaleOf(d)
+										local tall = lines * size * (tonumber(d.LineHeight) or 1)
+										if widest > room + 0.5 or (lines > 1 and not d.TextWrapped) or tall > d.AbsoluteSize.Y + 0.5 or size < 14 - 0.01 or not inside(rect(d), rect(P.Well)) then
+											bad[#bad + 1] = fmt("%s: the empty card's %s %q %d line(s), widest %.1f in %.1f, %.1f tall in %.1f, at %.1f px", where, d.Name, d.Text, lines, widest, room, tall, d.AbsoluteSize.Y, size)
+										end
+									end
+								end
+							end
 						end
 						local greens = {}
 						for _, d in ipairs(P.Gui:GetDescendants()) do
@@ -1157,7 +1173,7 @@ local function clientScenarios()
 					end
 				end
 				T.check(#bad == 0, tag .. ": in every state and on every group and Fusions: Claim 44 px tall and 88 wide or more, its word whole at 14 px or more, "
-					.. (s[1] == 568 and "K.CLAIM_W_SLIM" or "150") .. " wide; the amount's ink 6 px or more left of Claim; the Fusions line whole or not shown; the one green is Claim",
+					.. (s[1] == 568 and "K.CLAIM_W_SLIM" or "150") .. " wide; the amount's ink 6 px or more left of Claim; the Fusions line whole or not shown; the empty Fusions card's words whole in the well; the one green is Claim",
 					table.concat(bad, " ;; ", 1, math.min(#bad, 6)) .. fmt(" (%d)", #bad))
 			end)
 		end
