@@ -1068,17 +1068,19 @@ Every amount is shown as a number before you claim it.
 ### The Sky Trove
 
 A wooden chest on the plaza's west lawn, between the two west benches beside the Guide board, facing the middle of the
-plaza (right of the avenue as you look from the spawn). A "Join the group!" sign bobs over it; once you have claimed
-the Trove the sign is hidden for you (other players still see theirs). Walk up and press **Open**: join the game's group
-from the Trove and it pays **$2,000 Cash and 200 Cloud Tokens**, once per player. If Roblox says you are not in the
-group yet, rejoin the game and open the Trove again. The second row only asks for a thumbs up on the game page and pays
-nothing.
+plaza (right of the avenue as you look from the spawn), with a sign bobbing over it. Walk up and press **Open** to see
+its window: a group row, and a second row that only asks for a thumbs up on the game page and pays nothing.
 
 **As shipped there is no group yet** (`Config.Trove.GroupId = 0`): the sign over the chest reads "Group rewards coming
 soon!", the Trove's group row reads "Coming soon" with no button, and nothing can be claimed. **To switch it on:** set
 `Config.Trove.GroupId` to the group's id (that one number, nothing else), rebuild the place, publish, then one live test
 (the join prompt, the payout, a second account) before players see it. The sign is written when the lobby is built, so
 it changes with the rebuild, not on a running server (`tools/smoke_hc_trove.lua` proves the switch).
+
+**Once the group is set,** the sign reads "Join the group!" over "2,000 Cash + 200 Tokens"; once you have claimed the
+Trove it is hidden for you (other players still see theirs). Join the game's group from the Trove and it pays **$2,000
+Cash and 200 Cloud Tokens**, once per player. If Roblox says you are not in the group yet, rejoin the game and open the
+Trove again.
 
 ### The leaderboard and titles
 

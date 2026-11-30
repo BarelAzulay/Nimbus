@@ -4,17 +4,25 @@
 -- is built, and by the client only through the server's TroveState), so these checks build nothing: they PROVE the switch
 -- is that one number. They are green on the lane's base by design: the second named exception to "red on the base"
 -- (PLAN.md section 1, rule 4); the lane's evidence also shows each one turning red on a scratch copy of src with the
--- switch broken (evidence\hc-trove\mutants_red.log).
+-- switch broken (evidence\hc-trove\mutants_red.log; the pre-read fix round's three more: mutants_fixround.log).
 -- Both worlds (ARGS.context picks the half), registered on the lane's own hc(...) line in tools/smoke.py:
 --   hc_c43_soon_shipped         (server, booted) as shipped: Config.Trove.GroupId is 0 in the loaded Config AND in the
---                               Config source text (the shipped number, not a value a test left behind); TroveService.State
---                               answers "Soon" with GroupId 0; the booted lobby's Join sign reads "Group rewards coming
---                               soon!" (JoinSoon) with no JoinTitle and no JoinReward; the chest's prompt opens the panel
---                               with the Group row "Soon"; a TroveRequest("Joined") (the account IS in the group by the
---                               double) makes no IsInGroupAsync call and pays nothing (Cash, Tokens, the ask)
+--                               Config source text (the shipped number, not a value a test left behind); the player joins
+--                               under the SHIPPED Store switch (SmokeCommon.StoreShipped: the harness boots every scenario
+--                               with the Store on) in Studio, so StoreService itself decides StorePreview = false (no
+--                               "Preview" row as shipped, not even for Studio or a dev account) and TroveService.State
+--                               answers "Soon" (Preview false) with GroupId 0; the booted lobby's Join sign reads "Group
+--                               rewards coming soon!" (JoinSoon) with no JoinTitle and no JoinReward; the chest's prompt
+--                               opens the panel with the Group row "Soon"; a TroveRequest("Joined") (the account IS in the
+--                               group by the double) makes no IsInGroupAsync call and pays nothing (Cash, Tokens, the ask).
+--                               (If the Store ever ships on, the StorePreview line goes red beside smoke_store_switch's
+--                               pin, by design: Studio would then show the Preview row.)
 --   hc_c43_one_number           (server, booted) with nothing changed but Config.Trove.GroupId = 777 (set and restored
---                               inside the check; the rest of Config.Trove compared field by field): State "Open" with
---                               GroupId 777 and the reward 2,000 Cash + 200 Tokens; a lobby BUILT under 777 inside the check
+--                               inside the check; at the start the loaded Config.Trove equals the block Config.lua ships,
+--                               evaluated from the source text field by field, so the only change is the check's own
+--                               GroupId; at the end it equals that block again, so the builds, joins and pay under 777
+--                               changed no field of it): State "Open" with GroupId 777 and the reward 2,000 Cash + 200
+--                               Tokens; a lobby BUILT under 777 inside the check
 --                               (a second LobbyBuilder.Build() beside the booted lobby, which is set aside and put back:
 --                               the sign is written at build time, so toggling the number on a lobby built under 0 cannot
 --                               change it) carries JoinTitle "Join the group!" (shown in the Title role's capitals) over
@@ -199,6 +207,35 @@ local function serverScenarios()
 		end
 		return module, release
 	end
+	-- the Config.Trove block of src/shared/Config.lua as written: the source text of the booted Config module (the
+	-- shipped values, not what a test or a service left behind in the loaded table)
+	local function troveBlock()
+		local inst = K.moduleInstance("shared/Config")
+		local src = ""
+		pcall(function()
+			src = inst and inst.Source or ""
+		end)
+		return src:match("Config%.Trove%s*=%s*(%b{})")
+	end
+	-- that block evaluated as a table literal (numbers, strings and tables only; an empty environment)
+	local function shippedTrove()
+		local block = troveBlock()
+		if not block then
+			return nil, "no Config.Trove block in the source text"
+		end
+		local fn, err = (loadstring or load)("return " .. block, "=Config.Trove(source)")
+		if not fn then
+			return nil, tostring(err)
+		end
+		if setfenv then
+			setfenv(fn, {})
+		end
+		local ok, t = pcall(fn)
+		if not ok or type(t) ~= "table" then
+			return nil, tostring(t)
+		end
+		return t
+	end
 	-- Config.Trove's fields other than GroupId, flattened ("Asks.1.Reward.Cash=2000" ...), to prove nothing else moved
 	local function flatten(t, prefix, out)
 		local keys = {}
@@ -227,12 +264,7 @@ local function serverScenarios()
 		local Config = K.config()
 		-- the shipped number: the loaded Config and the Config source text
 		T.eq(Config.Trove and Config.Trove.GroupId, 0, "c43 soon: the loaded Config.Trove.GroupId is 0 (no group yet)")
-		local inst = K.moduleInstance("shared/Config")
-		local src = ""
-		pcall(function()
-			src = inst and inst.Source or ""
-		end)
-		local block = src:match("Config%.Trove%s*=%s*(%b{})")
+		local block = troveBlock()
 		local shipped = block and block:match("\n%s*GroupId%s*=%s*([^,\n]+),")
 		T.check(block ~= nil and shipped == "0", "c43 soon: src/shared/Config.lua ships Config.Trove.GroupId = 0", tostring(shipped))
 		-- the state
@@ -240,41 +272,60 @@ local function serverScenarios()
 		if not T.check(svc ~= nil and type(svc.State) == "function" and trovePrompt() ~= nil, "c43 soon: (precondition) TroveService and the chest's prompt") then
 			return
 		end
-		local p = join("HcTroveSoon", newUserId())
-		T.check(loaded(p), "c43 soon: (precondition) the profile loads")
-		p:SetAttribute(Config.Attr.StorePreview, nil)
-		local st = svc.State(p)
-		T.check(st.GroupId == 0 and groupAsk(st) and groupAsk(st).State == "Soon", "c43 soon: TroveService.State answers Soon with GroupId 0",
-			tostring(st.GroupId) .. " / " .. tostring(groupAsk(st) and groupAsk(st).State))
-		-- the world sign of the booted lobby (built under the shipped 0)
-		checkSoonSign("c43 soon (booted lobby)", shop().ItemShop.Model)
-		-- the prompt opens the panel with the Group row Soon
-		near(p)
-		local mark = K.logSize()
-		Mock.Trigger(trovePrompt(), p)
-		K.advance(0.1)
-		local open = K.lastRemote("OpenPanel", p.UserId, mark)
-		local sent = lastState(p, mark)
-		T.check(open ~= nil and open.args[1] == "Trove" and groupAsk(sent) ~= nil and groupAsk(sent).State == "Soon" and sent.GroupId == 0,
-			"c43 soon: the chest's prompt opens the panel with the Group row Soon", tostring(open and open.args[1]) .. " / " .. tostring(groupAsk(sent) and groupAsk(sent).State))
-		-- a Joined pays nothing, even for an account that is in a group
-		local calls = 0
-		p.IsInGroupAsync = function()
-			calls = calls + 1
-			return true
+		-- the shipped Store switch for this player's whole visit, in Studio: the harness turns the Store on for every
+		-- scenario (smoke_common.lua), and StoreService decides StorePreview at the join (setPreview: Store on and Studio or
+		-- a dev account), so only a join under the shipped switch shows what the owner's Studio check sees
+		local savedStore, savedStudio = Config.Store and Config.Store.Enabled, Mock.Options.Studio
+		if not T.check(type(SmokeCommon.StoreShipped) == "boolean" and type(Config.Store) == "table",
+			"c43 soon: (precondition) the harness kept the shipped Store switch", tostring(SmokeCommon.StoreShipped)) then
+			return
 		end
-		local cash, tokens = DS().GetCash(p), DS().GetTokens(p)
-		K.advance(1.2)
-		mark = K.logSize()
-		Mock.FromClient(remote("TroveRequest"), p, "Joined")
-		K.advance(0.5)
-		local trove = DS().GetTrove(p) or {}
-		T.check(calls == 0 and DS().GetCash(p) == cash and DS().GetTokens(p) == tokens and trove.Group ~= true,
-			"c43 soon: TroveRequest('Joined') makes no IsInGroupAsync call and pays nothing",
-			string.format("calls %d, cash %+d, tokens %+d, ask %s", calls, DS().GetCash(p) - cash, DS().GetTokens(p) - tokens, tostring(trove.Group)))
-		T.eq(groupAsk(lastState(p, mark)) and groupAsk(lastState(p, mark)).State, "Soon", "c43 soon: ...and answers the Soon state")
-		p.IsInGroupAsync = nil
-		leave(p)
+		Config.Store.Enabled = SmokeCommon.StoreShipped
+		Mock.Options.Studio = true
+		local p
+		local ok, err = pcall(function()
+			p = join("HcTroveSoon", newUserId())
+			T.check(loaded(p), "c43 soon: (precondition) the profile loads")
+			T.eq(p:GetAttribute(Config.Attr.StorePreview), false,
+				"c43 soon: with the shipped Store switch StoreService sets StorePreview = false, in Studio too (no Preview row as shipped)")
+			local st = svc.State(p)
+			T.check(st.GroupId == 0 and st.Preview == false and groupAsk(st) and groupAsk(st).State == "Soon",
+				"c43 soon: TroveService.State answers Soon (not Preview) with GroupId 0",
+				tostring(st.GroupId) .. " / " .. tostring(st.Preview) .. " / " .. tostring(groupAsk(st) and groupAsk(st).State))
+			-- the world sign of the booted lobby (built under the shipped 0)
+			checkSoonSign("c43 soon (booted lobby)", shop().ItemShop.Model)
+			-- the prompt opens the panel with the Group row Soon
+			near(p)
+			local mark = K.logSize()
+			Mock.Trigger(trovePrompt(), p)
+			K.advance(0.1)
+			local open = K.lastRemote("OpenPanel", p.UserId, mark)
+			local sent = lastState(p, mark)
+			T.check(open ~= nil and open.args[1] == "Trove" and groupAsk(sent) ~= nil and groupAsk(sent).State == "Soon" and sent.GroupId == 0 and sent.Preview == false,
+				"c43 soon: the chest's prompt opens the panel with the Group row Soon", tostring(open and open.args[1]) .. " / " .. tostring(groupAsk(sent) and groupAsk(sent).State))
+			-- a Joined pays nothing, even for an account that is in a group
+			local calls = 0
+			p.IsInGroupAsync = function()
+				calls = calls + 1
+				return true
+			end
+			local cash, tokens = DS().GetCash(p), DS().GetTokens(p)
+			K.advance(1.2)
+			mark = K.logSize()
+			Mock.FromClient(remote("TroveRequest"), p, "Joined")
+			K.advance(0.5)
+			local trove = DS().GetTrove(p) or {}
+			T.check(calls == 0 and DS().GetCash(p) == cash and DS().GetTokens(p) == tokens and trove.Group ~= true,
+				"c43 soon: TroveRequest('Joined') makes no IsInGroupAsync call and pays nothing",
+				string.format("calls %d, cash %+d, tokens %+d, ask %s", calls, DS().GetCash(p) - cash, DS().GetTokens(p) - tokens, tostring(trove.Group)))
+			T.eq(groupAsk(lastState(p, mark)) and groupAsk(lastState(p, mark)).State, "Soon", "c43 soon: ...and answers the Soon state")
+		end)
+		if p then
+			p.IsInGroupAsync = nil
+			leave(p)
+		end
+		Config.Store.Enabled, Mock.Options.Studio = savedStore, savedStudio
+		T.check(ok, "c43 soon: the scenario body ran", tostring(err))
 	end)
 
 	S.hc_c43_one_number = guarded("hc_c43_one_number", function()
@@ -286,14 +337,25 @@ local function serverScenarios()
 		if not T.check(svc ~= nil and type(svc.State) == "function" and trovePrompt() ~= nil, "c43 one number: (precondition) TroveService and the chest's prompt") then
 			return
 		end
-		local before = table.concat(flatten(Config.Trove, "", {}), "; ")
+		-- the start: the loaded Config.Trove is the block Config.lua ships, field by field (a field left changed by boot
+		-- or by an earlier scenario turns this red), so the one change below is the check's own GroupId
+		local shippedT, whyT = shippedTrove()
+		if not T.check(shippedT ~= nil, "c43 one number: (precondition) the Config.Trove block of Config.lua evaluates", tostring(whyT)) then
+			return
+		end
+		local shippedFlat = table.concat(flatten(shippedT, "", {}), "; ")
+		T.eq(table.concat(flatten(Config.Trove, "", {}), "; "), shippedFlat,
+			"c43 one number: at the start the loaded Config.Trove equals the block Config.lua ships, every field but GroupId")
+		T.check(Config.Trove.GroupId == 0 and shippedT.GroupId == 0, "c43 one number: ...and GroupId is the shipped 0 in both",
+			tostring(Config.Trove.GroupId) .. " / " .. tostring(shippedT.GroupId))
 		local old = Config.Trove.GroupId
 		Config.Trove.GroupId = ON_ID
 		local ok, err = pcall(function()
-			T.eq(table.concat(flatten(Config.Trove, "", {}), "; "), before, "c43 one number: nothing in Config.Trove changed but GroupId")
 			local uid = newUserId()
 			local p = join("HcTroveOn", uid)
 			T.check(loaded(p), "c43 one number: (precondition) the profile loads")
+			-- the Store switch is beside the point here: the harness's Store-on preview flag is cleared by hand (the shipped
+			-- switch's own path is hc_c43_soon_shipped's)
 			p:SetAttribute(Config.Attr.StorePreview, nil)
 			local st = svc.State(p)
 			local a = groupAsk(st)
@@ -395,6 +457,9 @@ local function serverScenarios()
 		p3:SetAttribute(Config.Attr.StorePreview, nil)
 		T.eq(groupAsk(svc.State(p3)) and groupAsk(svc.State(p3)).State, "Soon", "c43 one number: back at 0 State answers Soon again")
 		leave(p3)
+		-- the end: the builds, the joins and the pay under 777 (and back at 0) changed no field of Config.Trove
+		T.eq(table.concat(flatten(Config.Trove, "", {}), "; "), shippedFlat,
+			"c43 one number: at the end Config.Trove still equals the shipped block, every field but GroupId (the switch-on path changed nothing in it)")
 	end)
 
 	return S
