@@ -59,7 +59,7 @@ py -3.12 tools/hc_run.py --lane integrator -- py -3.12 tools/look_pins.py      #
 py -3.12 tools/hc_run.py --suite --log-name W1_smoke.log -- py -3.12 tools/smoke.py --quick   # whole suite: integrator only
 py -3.12 tools/hc_run.py --status            # who holds which slot, the memory now, the last stale removals (--json too)
 py -3.12 tools/hc_run.py --check-log FILE    # exit 0 = both stamps there and matching the ledger; 1 = not evidence
-py -3.12 tools/hc_run.py --self-test         # = py -3.12 tools/test_hc_run.py (43 offline tests, about 45 s)
+py -3.12 tools/hc_run.py --self-test         # = py -3.12 tools/test_hc_run.py (44 offline tests, about 45 s)
 ```
 
 - **Slots** are lock folders `.superpowers/held-calls/slots/<lane>.lock/owner.json` in the main checkout (found
