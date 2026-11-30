@@ -1838,8 +1838,16 @@ S.client_roll_look_reveal = guarded("client_roll_look_reveal", function()
 		local looks = G.req("client/UI/CloudUI").SignLooks
 		local Sign = G.req("shared/Theme").Sign
 		T.check(disabled01 == true and labelOff ~= nil and G.near(labelOff, Sign.TextMuted), "roll look pills: disabled before ARM_AFTER (the Off well: the Label Sign.TextMuted)", G.c3(labelOff))
-		T.check(again:GetAttribute("Disabled") == false and done:GetAttribute("Disabled") == false and G.near(pa.Label.TextColor3, looks.Selected.Text) and G.near(pd.Label.TextColor3, looks.Primary.Text),
-			"roll look pills: armed: Spin again's label the gold block's ink, Done's the grass block's", fmt("%s / %s", G.c3(pa.Label and pa.Label.TextColor3), G.c3(pd.Label and pd.Label.TextColor3)))
+		-- (held-calls I1) a team offer (this client world's profile owns the Epic and has an empty team) makes Put in team the
+		-- view's one green plank and Done the stone one; without an offer Done is the green one
+		local put = G.bar("PutTeam")
+		local offer = put ~= nil and put.Visible
+		local putLabel = offer and put:FindFirstChild("Label", true) or nil
+		local doneInk = offer and looks.Stone.Text or looks.Primary.Text
+		T.check(again:GetAttribute("Disabled") == false and done:GetAttribute("Disabled") == false and G.near(pa.Label.TextColor3, looks.Selected.Text) and G.near(pd.Label.TextColor3, doneInk)
+			and (not offer or (put:GetAttribute("Disabled") == false and putLabel ~= nil and G.near(putLabel.TextColor3, looks.Primary.Text))),
+			"roll look pills: armed: Spin again's label the gold block's ink, Done's the grass block's (held-calls I1: with a team offer, Put in team's the grass block's and Done's the stone block's)",
+			fmt("%s / %s (offer %s)", G.c3(pa.Label and pa.Label.TextColor3), G.c3(pd.Label and pd.Label.TextColor3), tostring(offer)))
 		-- the chips
 		local skip, fast = G.bar("Skip"), G.bar("FastHatch")
 		-- (PC: the tap box is 56 design px, 44.8 real px at the 0.8 floor: the readability rule; the pill it draws is 36, its
