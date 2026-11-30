@@ -604,10 +604,16 @@ local function clientScenarios()
 
 			-- the offer with the Pets window never opened, then open; then the window's cache after a level-up
 			if type(PCtl.TeamOffer) == "function" then
+				-- (the stage refuses the Pets window while it shows)
+				if ES.IsShowing() then
+					ES.Close()
+					KC().advance(0.3)
+				end
 				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
 				local closed = PCtl.TeamOffer(epic.Id)
 				PCtl.Open({})
 				KC().advance(0.6)
+				T.check(PCtl.IsOpen() == true, tag .. ": (precondition) the Pets window opens (its power cache fills)")
 				local open = PCtl.TeamOffer(epic.Id)
 				T.check(closed ~= nil and open ~= nil and closed.Slot == open.Slot and closed.Power == open.Power and closed.WeakestName == open.WeakestName and H.list(closed.Keys) == H.list(open.Keys),
 					tag .. ": the offer is the same with the Pets window never opened and with it open", fmt("%s / %s", closed and H.list(closed.Keys) or "nil", open and H.list(open.Keys) or "nil"))
