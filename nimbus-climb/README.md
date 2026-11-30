@@ -1074,6 +1074,12 @@ from the Trove and it pays **$2,000 Cash and 200 Cloud Tokens**, once per player
 group yet, rejoin the game and open the Trove again. The second row only asks for a thumbs up on the game page and pays
 nothing.
 
+**As shipped there is no group yet** (`Config.Trove.GroupId = 0`): the sign over the chest reads "Group rewards coming
+soon!", the Trove's group row reads "Coming soon" with no button, and nothing can be claimed. **To switch it on:** set
+`Config.Trove.GroupId` to the group's id (that one number, nothing else), rebuild the place, publish, then one live test
+(the join prompt, the payout, a second account) before players see it. The sign is written when the lobby is built, so
+it changes with the rebuild, not on a running server (`tools/smoke_hc_trove.lua` proves the switch).
+
 ### The leaderboard and titles
 
 **The board** stands on the plaza's south lawn: a wooden notice board under a small roof. It shows the **top 10 of all
