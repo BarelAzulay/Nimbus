@@ -1211,6 +1211,22 @@ local function clientScenarios()
 				T.fail(tag .. " poor: error", tostring(err))
 			end
 		end)
+		-- (fix round 1, the review's "the icon-only Spin again loses its reason at 640x360") where the words form fits, a
+		-- spin the player cannot pay writes its reason on the plank with an offer too, whole, the bar still clear
+		for _, size in ipairs({ { 640, 360, true, "row" }, { 667, 375, true, "row" } }) do
+			H.at(size[1], size[2], size[3], "hc_i1_put_in_team", function(ES, tag)
+				local Config = KC().env()
+				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
+				LocalPlayer:SetAttribute(Config.Attr.Tokens, 10)
+				KC().advance(0.2)
+				H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+				local again = H.bar("SpinAgain")
+				local lab = H.label(again)
+				T.check(H.shown(H.bar("PutTeam")) and again ~= nil and again:GetAttribute("Disabled") == true, tag .. " poor: (precondition) an offer, Spin again greyed (10 Tokens)")
+				T.check(lab ~= nil and lab.Text == "Not enough Tokens", tag .. " poor: with an offer the plank still says why ('Not enough Tokens')", lab and fmt("%q", lab.Text) or "no label")
+				H.checkBar(tag .. " poor", size, nil, {})
+			end)
+		end
 
 		-- (fix round, the pre-read: design 7e) the compare line's name ladder: the weakest team pet a Rainbow Frostling
 		-- Penguin (the longest catalog name, its tier word on top); on a narrow sign the line takes its base name ("Stronger
