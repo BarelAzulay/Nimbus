@@ -193,6 +193,10 @@ local K = {
 	RAIL_PAD_B = 6,
 	RAIL_TAB_GAP = 6,
 	RAIL_GAP = 8,
+	-- (hc-index) under the rail Elements stands in the header left of the X: on touch a K.TOUCH_H block (the swap icon
+	-- alone, K.TOUCH_H wide, or with its word K.HEAD_PLANK_W wide), off touch the 1080p plank; the word from a window
+	-- HEAD_WORD_W design px wide (H_fitHead: the header's room by measure)
+	HEAD_WORD_W = 640,
 	SNAP_DELAY = 0.25, -- (12_index_badge B) seconds after the strip stops moving before it settles on whole tabs
 	-- (12_index_badge B, look review r0: the dots sat in the tabs' hard shadow, tan on cream, and read as a shadow line) the
 	-- strip's page dots DOT_W x DOT_H, DOT_GAP px of clear stone under the tabs' drawn foot (TAB_DRAWN: a tab's outer edge
@@ -926,7 +930,9 @@ local function renderFooter()
 	-- the compact layout has no footer: the title carries the count
 	if U.Panel then
 		if S.Short then
-			if S.Tall then
+			if S.Rail and S.TitleCount == false then
+				U.Panel.SetTitle("Pet Index") -- (hc-index) no room by measure (H_fitHead): each tab has its own count
+			elseif S.Tall then
 				U.Panel.SetTitle(string.format("Pet Index %d/%d", unlocked, total))
 			else
 				U.Panel.SetTitle(string.format("Pet Index   Unlocked: %d/%d", unlocked, total))
@@ -1111,6 +1117,83 @@ local function H_railTabH()
 		return K.TOUCH_H
 	end
 	return S.Short and K.GROUP_TILE_H_SHORT or K.GROUP_TILE_H
+end
+
+-- (hc-index) a one-line text's width in px at `size`: K.MEASURE (real font metrics: the offline renderer and the checks)
+-- or Theme.MeasureLabel (TextService; it capitalises a caps role's text itself). `caps`: the label's role draws capitals
+local function H_measure(label, text, size, caps)
+	local ok, w = pcall(function()
+		if K.MEASURE then
+			return K.MEASURE(caps and Theme.Caps(text) or text, size, label.Font)
+		end
+		return Theme.MeasureLabel(label, text, size).X
+	end)
+	return (ok and tonumber(w)) or (#tostring(text) * size * 0.6)
+end
+
+-- (hc-index, 5b.2 "Elements beside the X, and the title's rule") under the rail Elements leaves the tabs for the header,
+-- left of the X as the 1080p window has it, and the header gives its room out by measure, never by a screen's name:
+-- (1) "Pet Index" whole, always; (2) Elements as a block a thumb can hit (on touch K.TOUCH_H tall on the X's row, 8
+-- screen px or more clear of the X); (3) on a short window the count ("Pet Index 20/35", measured at its widest, every
+-- pet found), where the title with it reads whole with 4 px to spare and ends 8 px or more left of Elements; (4) the
+-- word "Elements" on the block, from K.HEAD_WORD_W design px of window, where (3) still holds beside the wider block.
+-- `w` the window's design width. Off the rail the title's box is put back (S.TitleBox)
+local function H_fitHead(w)
+	local E, X, title = U.ElementsButton, U.Panel and U.Panel.CloseButton, U.Panel and U.Panel.TitleLabel
+	if not (E and X and title) then
+		return
+	end
+	if not S.TitleBox then
+		S.TitleBox = { Size = title.Size, X = title.Position.X.Offset }
+	end
+	if not S.Rail then
+		title.Size = S.TitleBox.Size
+		E.Text = "Elements"
+		S.TitleCount = nil
+		return
+	end
+	local scale = math.max((U.Fit and U.Fit.Scale) or 1, 0.01)
+	local touch = UserInputService.TouchEnabled
+	-- the X: its middle (CloudUI's Signboard close, anchored at its centre) and its box once NeonKit.CloseBlock grew it to
+	-- the kit's 44 screen px (it only grows)
+	local xs = math.max(X.Size.X.Offset, SignKit.Sizes.CloseMin / scale)
+	local cx, cy = -X.Position.X.Offset, X.Position.Y.Offset
+	local clear = math.max(10, math.ceil(8 / scale)) -- (8 screen px or more: a slip closes the window)
+	local right = math.ceil(cx + xs / 2 + clear) -- Elements' right end, in from the window's right
+	local blockH = touch and K.TOUCH_H or K.HEAD_PLANK_H
+	local iconW = blockH
+	-- the title's box: from its x in the plate (the plate inside the header's 6 px rim) to 8 screen px left of the block
+	-- (+1 for the rim's whole-pixel rounding)
+	local rim = 6
+	local function reserveFor(blockW)
+		return right + blockW + math.ceil(8 / scale) + 1 - rim
+	end
+	local function room(blockW)
+		return (w - 2 * rim) - S.TitleBox.X - reserveFor(blockW) - 1
+	end
+	local spare = math.ceil(4 / scale)
+	local total = totalPets()
+	local function fits(text, blockW)
+		return H_measure(title, text, title.TextSize, true) + spare <= room(blockW)
+	end
+	local counted = string.format("Pet Index %d/%d", total, total)
+	local word, count
+	if S.Short then
+		count = fits(counted, iconW)
+		word = count and w >= K.HEAD_WORD_W and fits(counted, K.HEAD_PLANK_W)
+	else
+		count = false -- (a window that is not short has its footer: the count is there)
+		word = w >= K.HEAD_WORD_W and fits("Pet Index", K.HEAD_PLANK_W)
+	end
+	local blockW = word and K.HEAD_PLANK_W or iconW
+	E.Parent = U.Panel.Root
+	E.ZIndex = 8
+	E.AnchorPoint = Vector2.new(1, 0.5)
+	E.Position = UDim2.new(1, -right, 0, touch and cy or K.HEAD_PLANK_Y)
+	E.Size = UDim2.fromOffset(blockW, blockH)
+	E.Text = word and "Elements" or ""
+	title.Size = UDim2.new(1, -(S.TitleBox.X + reserveFor(blockW)), S.TitleBox.Size.Y.Scale, S.TitleBox.Size.Y.Offset)
+	S.TitleCount = count
 end
 
 -- (hc-index, 5b.2 "the canvas on a layout change") a same-layout run keeps the rail where the player left it and only
@@ -1489,6 +1572,7 @@ local function relayout()
 	end
 	H_layoutDots(stripViewW)
 	if U.ElementsButton then
+		H_fitHead(w) -- (hc-index) under the rail the header's block and the title's box; off it both are put back
 		if tall and not rail then
 			-- (12_index_badge B) the strip's end: fixed there, so the chart's entry point never scrolls away
 			U.ElementsButton.Parent = U.Groups
@@ -1496,7 +1580,7 @@ local function relayout()
 			U.ElementsButton.AnchorPoint = Vector2.new(1, 0)
 			U.ElementsButton.Position = UDim2.new(1, 0, 0, 0)
 			U.ElementsButton.Size = UDim2.new(0, K.ELEMENTS_STRIP_W, 1, -(S.StripFoot or 12))
-		else
+		elseif not rail then
 			-- (Pitch 2 item 12_index_badge B) the column layout: the plank in the Index's header by the X (the column's foot
 			-- goes to the tabs). The X sits K.HEAD_CLOSE_R px from the right on the header's middle (CloudUI's Signboard)
 			local buttonH = K.HEAD_PLANK_H

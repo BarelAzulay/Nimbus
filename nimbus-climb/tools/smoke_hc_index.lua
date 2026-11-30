@@ -1586,8 +1586,10 @@ local function clientScenarios()
 						E.AbsoluteSize.Y / scaleOf(E), low, P.Plate and rect(P.Plate).B or -1))
 				T.check(P.Close ~= nil and rect(E).R <= rect(P.Close).X - 8 + 0.01, tag .. ": Elements ends 8 px or more left of the X", show(rect(E)) .. " / " .. (P.Close and show(rect(P.Close)) or "-"))
 			end
-			T.check(P.Title ~= nil and P.Title.Text:upper() == "PET INDEX" and P.Footer ~= nil and shown(P.Footer) and (P.Footer:FindFirstChild("Unlocked") and P.Footer:FindFirstChild("Unlocked").Text or ""):match("^Unlocked: %d+/%d+$") ~= nil,
-				tag .. ": the title reads \"Pet Index\" and the footer has the count", P.Title and P.Title.Text or "-")
+			-- (both in the Title role, which stores its capitals)
+			local unlockedText = P.Footer and P.Footer:FindFirstChild("Unlocked") and P.Footer:FindFirstChild("Unlocked").Text or ""
+			T.check(P.Title ~= nil and P.Title.Text:upper() == "PET INDEX" and P.Footer ~= nil and shown(P.Footer) and unlockedText:upper():match("^UNLOCKED: %d+/%d+$") ~= nil,
+				tag .. ": the title reads \"Pet Index\" and the footer has the count", fmt("%s; footer %s %q", P.Title and P.Title.Text or "-", tostring(P.Footer ~= nil and shown(P.Footer)), unlockedText))
 			local main = rect(P.Main)
 			local okParts = P.Header and shown(P.Header) and inside(rect(P.Header), main) and P.Sub and shown(P.Sub) and P.Sub.Text ~= "" and inside(rect(P.Sub), rect(P.Rewards))
 				and inside(rect(P.Rewards), main) and P.Detail and shown(P.Detail) and inside(rect(P.Detail), main)
