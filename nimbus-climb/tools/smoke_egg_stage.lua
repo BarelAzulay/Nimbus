@@ -728,10 +728,11 @@ S.client_egg_stage = guarded("client_egg_stage", function()
 			"egg stage: x3 Stagger 0.6 (fast 0.25), Crack 0.9 (0.4), RevealAt 7.15 (2.66)", fmt("%s %s %s / %s %s %s", tostring(t3.Stagger), tostring(t3.Crack), tostring(t3.RevealAt), tostring(f3.Stagger), tostring(f3.Crack), tostring(f3.RevealAt)))
 		T.eq(ES.Layout(), "PC", "egg stage: Layout() at 1920x1080 is PC")
 		T.eq(ES.NoteText({ PoolSize = 3, IsNew = true, PetId = epic.Id }, "Epic"), "1 of 3 Epic pets " .. DOT .. " added to your pets", "egg stage: NoteText for a new pet")
-		T.eq(ES.NoteText({ PoolSize = 3, IsNew = false, Count = 2, PetId = epic.Id }, "Epic"), "1 of 3 Epic pets " .. DOT .. " you have 2 " .. epic.Name .. " now", "egg stage: NoteText names the pet when it is not new")
+		-- (held-calls I8, Gemini's version: was "you have 2 <pet> now") a copy's note is its copy number; the name sits right above
+		T.eq(ES.NoteText({ PoolSize = 3, IsNew = false, Count = 2, PetId = epic.Id }, "Epic"), "1 of 3 Epic pets " .. DOT .. " copy 2", "egg stage: NoteText of a copy reads its copy number (held-calls I8)")
 		-- (review round 3) an x3 column's note leaves the name out: it sits right above the note, and the 18 px phone column wrapped
-		-- "... you have 12 Candy Unicorn now" to three lines in its 36 px box
-		T.eq(ES.NoteText({ PoolSize = 3, IsNew = false, Count = 12, PetId = epic.Id }, "Epic", true), "1 of 3 Epic pets " .. DOT .. " you have 12 now", "egg stage: NoteText(pull, rarity, true) (x3) leaves the pet's name out")
+		-- the long form to three lines in its 36 px box (held-calls I8: the short copy form is the x1's too now)
+		T.eq(ES.NoteText({ PoolSize = 3, IsNew = false, Count = 12, PetId = epic.Id }, "Epic", true), "1 of 3 Epic pets " .. DOT .. " copy 12", "egg stage: NoteText(pull, rarity, true) (x3) reads the copy number")
 		T.eq(ES.NoteText({ PoolSize = 3, IsNew = true, PetId = epic.Id }, "Epic", true), "1 of 3 Epic pets " .. DOT .. " added to your pets", "egg stage: NoteText(..., true) for a new pet is unchanged")
 		T.eq(ES.NoteText({ PoolSize = 3, IsNew = false, Count = 99, PetId = epic.Id, Substitute = { Tokens = 800 } }, "Epic"), "Stack full: +800 Tokens instead", "egg stage: NoteText for a substitute")
 		local pityNote = ES.NoteText({ PoolSize = 4, IsNew = true, PetId = epic.Id, Pity = true }, "Secret")
@@ -852,7 +853,7 @@ S.client_egg_stage = guarded("client_egg_stage", function()
 			G.advance(0.4)
 		end
 		quickReveal(G.result("Cloud", "Tokens", { G.pull(PC, "Cloud", epic, { IsNew = false, Count = 2 }) }), "not new")
-		T.eq((G.colPart(1, "Note") or {}).Text, "1 of " .. #epicPool .. " Epic pets " .. DOT .. " you have 2 " .. epic.Name .. " now", "egg stage: the note names the pet (not new)")
+		T.eq((G.colPart(1, "Note") or {}).Text, "1 of " .. #epicPool .. " Epic pets " .. DOT .. " copy 2", "egg stage: a copy's note reads its copy number (not new; held-calls I8)")
 		T.check(not G.shown(G.colPart(1, "New")), "egg stage: no NEW! for a pet you had")
 		ES.Back()
 		G.advance(STEP)

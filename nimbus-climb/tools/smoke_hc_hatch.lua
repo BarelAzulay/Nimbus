@@ -553,7 +553,8 @@ local function clientScenarios()
 				Mock.Click(put)
 				KC().advance(0.2)
 				KC().toClient("Notify", "That team is not valid", "bad", 3)
-				KC().advance(0.2)
+				-- (past the stage's ARM_QUIET 0.5 s after a tap: every plank re-arms then)
+				KC().advance(0.5)
 				T.check(H.label(put).Text == "Put in team" and put:GetAttribute("Disabled") ~= true and put:GetAttribute("Kind") == "Green" and done:GetAttribute("Kind") == "Stone",
 					tag .. ": a 'bad' Notify puts the green plank back (Done stone)", fmt("%q disabled %s kind %s done %s", H.label(put).Text, tostring(put:GetAttribute("Disabled")), tostring(put:GetAttribute("Kind")), tostring(done:GetAttribute("Kind"))))
 				-- no sync for 3 s: the same

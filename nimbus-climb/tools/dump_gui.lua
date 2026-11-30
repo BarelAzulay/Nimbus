@@ -4981,7 +4981,7 @@ end
 -- hatch3:9.0:team-weaker), read by HATCH.fixture after the pulls are known:
 --   (none)       a full active team of three level-100 Mythic / Legendary pets, stronger than every hatched pull: no
 --                "Put in team" offer, the older views as they were
---   dup          the x1 pull a copy (copy 2: the GARDEN HELPER tag), the strong team
+--   dup          the x1 pull a copy (copy 2: the GARDEN HELPER tag; an x3's last pull: its short note), the strong team
 --   team-weaker  a team of three level-1 Commons: a new pull beats the weakest (the compare line, Put in team)
 --   team-slot    two level-1 Commons: an empty slot (the Power part alone, Put in team)
 --   team-copy    team-weaker + dup: a copy stronger than a team pet of another kind (the tag, the line, the plank)
@@ -5020,9 +5020,11 @@ function HATCH.fixture(PC, snap, pulls, on)
 	for _, p in ipairs(pulls) do
 		snap.Pets[p.PetId] = math.max(1, snap.Pets[p.PetId] or 0)
 	end
-	if (word == "dup" or word == "team-copy") and #pulls == 1 then
-		pulls[1].IsNew, pulls[1].Count = false, 2
-		snap.Pets[pulls[1].PetId] = 2
+	if word == "dup" or word == "team-copy" then
+		-- the x1 pull (an x3's last) a copy: copy 2
+		local p = pulls[#pulls]
+		p.IsNew, p.Count = false, 2
+		snap.Pets[p.PetId] = 2
 	end
 	local busy = {}
 	if word == "team-busy" then

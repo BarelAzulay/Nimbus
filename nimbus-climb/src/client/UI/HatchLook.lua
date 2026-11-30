@@ -1078,8 +1078,9 @@ function HatchLook.PillParts(btn)
 	}
 end
 
+-- (held-calls I1) a ticked plank (HatchLook.PillTick: its job done) never sinks either: a press does nothing there
 local function pressed(btn)
-	return btn:GetAttribute("PillState") == "Press" and btn:GetAttribute("Disabled") ~= true
+	return btn:GetAttribute("PillState") == "Press" and btn:GetAttribute("Disabled") ~= true and btn:GetAttribute("Ticked") ~= true
 end
 
 -- (look review) the gap between an inline price row's parts: the Shop's Spin row gap, max(3, floor(size x 0.3)) px
@@ -1099,7 +1100,8 @@ local function layoutPill(btn, p)
 	local w = math.max(0, math.ceil(btn:GetAttribute("ChipW") or 0))
 	if w > 0 and p.Chip then
 		local labelW = math.ceil(btn:GetAttribute("LabelW") or 0)
-		local gap = rowGap(p.Label.TextSize)
+		-- (held-calls I1) no words (a short landscape phone's Spin again: its coin and price alone): no gap before the price
+		local gap = labelW > 0 and rowGap(p.Label.TextSize) or 0
 		local x0 = e + math.max(P.LabelL, math.floor((btn.Size.X.Offset - 2 * e - (labelW + gap + w)) / 2))
 		p.Label.Position = UDim2.fromOffset(x0 - 1, e + drop)
 		p.Label.Size = UDim2.new(0, labelW + 2, 1, -(2 * e + P.Lip))
@@ -1265,6 +1267,31 @@ function HatchLook.SetPillChip(btn, w, parts, labelW)
 	btn:SetAttribute("ChipW", math.max(0, w))
 	btn:SetAttribute("LabelW", math.max(0, tonumber(labelW) or 0))
 	layoutPill(btn, parts or HatchLook.PillParts(btn))
+end
+
+-- (held-calls I1) a plank's role in place: Kind Green (the view's one main action), Gold or Stone, repainted at once
+function HatchLook.SetPillKind(btn, kind)
+	if btn and btn.Parent and K.PILL.Look[kind] and btn:GetAttribute("Kind") ~= kind then
+		btn:SetAttribute("Kind", kind)
+		paintPill(btn)
+	end
+end
+
+-- (held-calls I1) a plank whose job is done ("In your team"): the kit's pixel check mark before its words (PixelIcon.Lead,
+-- the label's ink), attribute Ticked, and a press never sinks it; off: the mark goes
+function HatchLook.PillTick(btn, on)
+	local p = btn and HatchLook.PillParts(btn)
+	if not (p and p.Label) then
+		return
+	end
+	on = on == true
+	btn:SetAttribute("Ticked", on)
+	paintPill(btn)
+	if on then
+		PixelIcon.Lead(p.Label, "check", { Colour = p.Label.TextColor3 })
+	else
+		PixelIcon.Clear(p.Label)
+	end
 end
 
 function HatchLook.PillIn(parts, k, rise)
