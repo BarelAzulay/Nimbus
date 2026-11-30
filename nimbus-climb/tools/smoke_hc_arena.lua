@@ -66,7 +66,12 @@
 --                         card and clear of the fold, the name plank, the title and the block row, and a shown block row has
 --                         no sliver blocks (each 10 px or more: where groups of three would be thinner the row gives way).
 --                         The guide measures at real widths there (TutorialController.Metrics.MEASURE: smoke_common's
---                         advance table, as dump_gui's renders do)
+--                         advance table, as dump_gui's renders do). (Fix round 1, Opus stand-in for Fable, owner decision
+--                         16) On the phones the form is held, not "either": the long form wherever it fits beside the fold
+--                         at the 20 px caption (Counter.long's own rule; every step at 844x390 and 640x360), the short one
+--                         only where it does not (568x320, added: every step); the block row is this chapter's (its count,
+--                         its current block) and the tag keeps clear of the portrait too; folded at 1280x720 the strip's
+--                         cells are one width (each block as wide as its own cells), the row filling its room
 --   hc_c52_tier_legend    C52 (pick A): the dare panel and the Raid page's "Your tier" tile each show one muted legend row
 --                         (crown "Boss level", sword "Boss hits", coin "Rewards", each word led by its icon) above the chips
 --                         (under the dare panel's intro; under the tile's caption), whole on one line inside its box, every
@@ -75,7 +80,14 @@
 --                         panel's rows (a Starter team's three; on the phones a Mid team's two too) and their Dare buttons
 --                         stay inside the panel's body (not asked at 640x360: the base already ran the third row past it),
 --                         and its intro line stays where the panel has the room (PC, a Mid team on the phones):
---                         must-not-change parts, green on the base
+--                         must-not-change parts, green on the base. (Fix round 1) A turn or a shorter window with the
+--                         panel left open (1280x720 -> 1280x400, 390x844 -> 844x390) decides the intro again: the rows and
+--                         their Dare buttons stay inside the body, one legend row
+--   hc_guide_here_words   (fix round 1; the hc-signs handover, PLAN.md section 4 lane hc-arena and section 13) at the Storm
+--                         Altar gate the travel guide's chip reads "You're here" over "tap Enter" on touch (the gate
+--                         prompt's action, as the touch prompt card names it under its TAP cap; was the bare "tap"), at
+--                         844x390, 640x360, 390x844, 360x640 and a 1024x768 tablet; "press E" on a keyboard and "press X"
+--                         on a gamepad unchanged; both lines whole, the touch line no wider than "You're here"
 -- Plain Lua 5.1 syntax only. Deterministic: seeded fights only, an in-memory file table (no disk writes); the client
 -- world on the mock clock, the viewport, the input, the tutorial state and the profile put back.
 
@@ -1320,25 +1332,75 @@ local function clientScenarios()
 							end
 							T.check(cells == n and current == s and chapters == ceil(n / 3), tag .. ": the strip shows this chapter's " .. n .. " cells in groups of three, cell " .. s .. " gold",
 								fmt("%d cells, %d groups, current %s", cells, chapters, tostring(current)))
+							-- (fix round 1, the review's minor "uneven cells") one cell width for the whole row: each block as
+							-- wide as its own cells (chapter 3's four steps: a block of three and a block of one, a third as
+							-- wide), no two cells more than 1 px apart, the row filling the strip's steps. Red on 075f176f:
+							-- every block took one width, so chapter 3's fourth cell drew about 110 px beside three of 36
+							local stepsBox = strip:FindFirstChild("QuestSteps")
+							local widths, lo, hi, rowR = {}, math.huge, 0, 0
+							for _, d in ipairs(stepsBox and stepsBox:GetDescendants() or {}) do
+								if d:IsA("GuiObject") and d:GetAttribute("Step") then
+									local w = d.AbsoluteSize.X
+									lo, hi = math.min(lo, w), math.max(hi, w)
+									widths[#widths + 1] = fmt("%.0f", w)
+								elseif d:IsA("GuiObject") and d.Name:match("^Chapter%d+$") then
+									rowR = math.max(rowR, d.AbsolutePosition.X + d.AbsoluteSize.X)
+								end
+							end
+							local roomR = stepsBox and (stepsBox.AbsolutePosition.X + stepsBox.AbsoluteSize.X) or -1
+							T.check(#widths == n and hi - lo <= 1.01 and math.abs(rowR - roomR) <= 1.01,
+								tag .. ": the strip's cells are one width (no two more than 1 px apart, each block as wide as its cells) and the row fills the steps' room",
+								fmt("cells %s px; the row ends at %.1f, the room at %.1f", table.concat(widths, " "), rowR, roomR))
 						end
 					end
 				end
 			end)
-			-- the phones: the card the player opens keeps its counter, whole, in the long form or the short "s/n"
-			for _, size in ipairs({ { 844, 390 }, { 640, 360 }, { 390, 844 }, { 360, 640 } }) do
+			-- the phones: the card the player opens keeps its counter, whole: the long form wherever it fits beside the fold,
+			-- the short "s/n" only where it does not (the plan's I9 rule), never dropped.
+			-- (fix round 1, the review's major) The form is held, not "either one": the long form is due where the card's
+			-- header holds its tag at the largest caption size a card gets (20 design px, the 0.7 floor: Counter.long's own
+			-- rule, the builder's held item 2) beside the fold - headRoom = the card's design width - (PAD 15 + PORTRAIT 95 +
+			-- 12) - PAD 15 >= max(COUNTER_MIN_W 50, the text's width + OUTLINE_ROOM 6 + 2 x COUNTER_PAD 9) + 6 + FOLD_W 35, the
+			-- width measured by the guide's own hook (the renderer's advance table, installed above). Was: either text passed
+			-- at every step, so a change that took the chapter off every phone card stayed green (the review's mutations
+			-- MI1 / MI10: 0 failures here). 844x390 and 640x360 hold the long form at every step whatever the measure
+			-- (cards 411-440 design px: headRoom 274-303 against at most 259 needed); 568x320 (the smallest landscape phone,
+			-- U1_EXTRA / PLAN 4b) holds the short one (headRoom 196). The block row is checked as on PC (this chapter's
+			-- count, one block a step or groups of three, the current one), and the tag keeps clear of the portrait too
+			local LONG_EVERYWHERE = { ["844x390"] = true, ["640x360"] = true }
+			for _, size in ipairs({ { 844, 390 }, { 640, 360 }, { 390, 844 }, { 360, 640 }, { 568, 320 } }) do
 				at(size[1], size[2], true, function(sz)
+					-- (568x320: the card the player taps stays folded at steps 5, 6, 16 and 21, on dab6f662 too - the
+					-- screen too short for those cards; they are counted, not failed, and the size must open the rest)
+					local stayedFolded = {}
 					for _, case in ipairs(EVERY) do
 						local g, c, s, n = case[1], case[2], case[3], case[4]
 						local tag = fmt("hc i9 %s step %d", sz, g)
 						local long, short = "Chapter " .. c .. " " .. DOT .. " " .. s .. "/" .. n, s .. "/" .. n
 						local root = tutorial(g, true)
 						local main = find(root, "Main")
-						if T.check(main ~= nil and shown(main), tag .. ": (setup) the card opens") then
+						local opened = main ~= nil and shown(main)
+						if sz == "568x320" and not opened then
+							stayedFolded[#stayedFolded + 1] = tostring(g)
+						elseif T.check(opened, tag .. ": (setup) the card opens") then
 							local pill = find(main, "Counter")
 							local label = pill and pill:FindFirstChild("Text")
 							local text = label and tostring(label.Text) or ""
 							T.check(label ~= nil and shown(pill) and (text == long or text == short), tag .. ": the counter shows, '" .. long .. "' or '" .. short .. "' (never dropped)",
 								label and ("'" .. text .. "'" .. (shown(pill) and "" or " (hidden)")) or "no counter")
+							local width = root.Size.X.Offset
+							local headRoom = width - (15 + 95 + 12) - 15
+							local okM, m = pcall(TC.Metrics.MEASURE, long, 20, "Heading")
+							local need = (okM and typeof(m) == "Vector2") and (math.max(50, ceil(m.X) + 6 + 18) + 6 + 35) or nil
+							if T.check(need ~= nil, tag .. ": (setup) the long form measured at 20 design px", tostring(m)) then
+								local wantLong = headRoom >= need
+								local want = wantLong and long or short
+								T.check(text == want, tag .. ": the counter reads '" .. want .. "': the " .. (wantLong and "long form fits" or "long form does not fit") .. " beside the fold",
+									fmt("'%s'; the card %d design px, headRoom %d, the long form needs %d", text, width, headRoom, need))
+							end
+							if LONG_EVERYWHERE[sz] then
+								T.check(text == long, tag .. ": the long form '" .. long .. "' (this phone's card holds it at every step)", "'" .. text .. "'")
+							end
 							if label and shown(pill) then
 								local okW, how = whole(label)
 								T.check(okW, tag .. ": the counter reads whole in its tag", how)
@@ -1359,7 +1421,12 @@ local function clientScenarios()
 								if title and shown(title) and overlap(pr, rect(title)) then
 									clash[#clash + 1] = "the title " .. show(rect(title))
 								end
-								T.check(inside(pr, cr) and #clash == 0, tag .. ": the counter tag lies inside the card, clear of the fold, the name plank, the title and the block row",
+								-- (fix round 1) Nimbus' portrait on the card's left (a tag pushed left would land on it first)
+								local portrait = find(root, "Portrait")
+								if portrait and shown(portrait) and overlap(pr, rect(portrait)) then
+									clash[#clash + 1] = "the portrait " .. show(rect(portrait))
+								end
+								T.check(inside(pr, cr) and #clash == 0, tag .. ": the counter tag lies inside the card, clear of the fold, the name plank, the title, the block row and the portrait",
 									show(pr) .. " in " .. show(cr) .. "; " .. table.concat(clash, "; "))
 							end
 							-- a narrow card's header holds the portrait, the counter tag and the fold: what room is left may be too
@@ -1377,8 +1444,19 @@ local function clientScenarios()
 								end
 								T.check(count > 0 and #thin == 0, tag .. ": a shown block row has no sliver blocks: each 10 px or more wide (else the row gives way)",
 									count .. " blocks; " .. table.concat(thin, ", "))
+								-- (fix round 1) and it is this chapter's row: n blocks one a step, or ceil(n / 3) groups of three, the
+								-- current one the step's (or its group's)
+								local per = tonumber(row:GetAttribute("PerBlock")) or 1
+								T.check(((per == 1 and count == n) or (per == 3 and count == ceil(n / 3))) and row:GetAttribute("Current") == ceil(s / per),
+									tag .. ": the block row is this chapter's " .. n .. " steps (one block a step, or groups of three), the current block the step's",
+									fmt("%d blocks of %d, current %s (want %d)", count, per, tostring(row:GetAttribute("Current")), ceil(s / per)))
 							end
 						end
+					end
+					if sz == "568x320" then
+						T.check(#stayedFolded <= 4, "hc i9 568x320: (setup) the card opens at 17 or more of the 21 steps (dab6f662 keeps 5, 6, 16 and 21 folded there too)",
+							"stayed folded at steps " .. table.concat(stayedFolded, ", "))
+						T.info("hc i9 568x320: the tapped card stayed folded at steps " .. (#stayedFolded > 0 and table.concat(stayedFolded, ", ") or "none"))
 					end
 				end)
 			end
@@ -1600,6 +1678,54 @@ local function clientScenarios()
 					KC.advance(0.6)
 				end)
 			end
+			-- (fix round 1, the review's minor) a screen turned, or a window made shorter, with the dare panel left open (no
+			-- new open): whether the intro gives way is decided again, so a Starter team's three rows and their Dare buttons
+			-- stay inside the panel's body, and the legend stays one row. Red on 075f176f (decided only at the open: 1280x720
+			-- -> 1280x400 left the Max row 6.4 px past the body, 390x844 -> 844x390 its Dare button too); green on dab6f662
+			-- (no legend: its 386 design px fit)
+			local STARTER = { "Starter", { ember_phoenix = 5, biscuit_bear = 3, sunbeam_bear = 1 }, { "Mid", "High", "Max" } }
+			for _, turn in ipairs({ { { 1280, 720, false }, { 1280, 400, false } }, { { 390, 844, true }, { 844, 390, true } } }) do
+				local a, b = turn[1], turn[2]
+				at(a[1], a[2], a[3], function(tagA)
+					lp:SetAttribute("InBattle", nil)
+					KC.toClient("ArenaState", { Raid = { BossId = "frost_wyrm", Name = "Frost Wyrm", Active = false, FloorHiddenIn = 0, Fights = {}, Closed = {}, NextBossIn = 300 },
+						Double = { Active = false }, Leaderboard = {} })
+					KC.advance(0.3)
+					KC.toClient("ProfileSync", snapshot(STARTER[2]))
+					KC.advance(0.3)
+					RG.OpenDare()
+					KC.advance(1)
+					at(b[1], b[2], b[3], function(tagB)
+						local ttag = fmt("hc c52 turn %s -> %s, the dare panel left open (Starter team)", tagA, tagB)
+						local win = find(pg(), "Dare")
+						if T.check(win ~= nil and shown(win) and RG.IsOpen(), ttag .. ": (setup) the panel is still open") then
+							local content = find(win, "Content")
+							local box = content and rect(content)
+							local out, n = {}, 0
+							for _, id in ipairs(STARTER[3]) do
+								local row, dare = find(win, "Row_" .. id), find(win, "Dare_" .. id)
+								if row and dare then
+									n = n + 1
+									if not (box and inside(rect(row), box) and inside(rect(dare), box)) then
+										out[#out + 1] = fmt("%s row %s, Dare %s", id, show(rect(row)), show(rect(dare)))
+									end
+								end
+							end
+							T.check(n == #STARTER[3] and #out == 0, ttag .. ": the three tier rows and their Dare buttons stay inside the panel's body",
+								fmt("%d rows in %s; %s", n, show(box), table.concat(out, "; ")))
+							local legends = 0
+							for _, d in ipairs(win:GetDescendants()) do
+								if d.Name == "Legend" and d:IsA("GuiObject") and shown(d) then
+									legends = legends + 1
+								end
+							end
+							T.check(legends <= 1, ttag .. ": at most one legend row", legends .. " legend rows")
+						end
+					end)
+					pcall(RG.Close)
+					KC.advance(0.6)
+				end)
+			end
 		end)
 		T.check(ok, "hc c52: the cases ran", tostring(err))
 		pcall(RG.Close)
@@ -1609,6 +1735,121 @@ local function clientScenarios()
 			KC.advance(0.3)
 		end
 		KC.flushErrors("hc_c52_tier_legend")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the hc-signs handover (PLAN.md section 4, lane hc-arena; section 13): the travel guide's chip at the gate
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_guide_here_words (fix round 1): at the Storm Altar gate the travel guide's chip reads "You're here" over the
+	-- words for using the gate's prompt. On touch the bare "tap" named nothing (the PC line names its key, "press E"), so
+	-- the line names the prompt's action, as the touch prompt card shows it under its TAP cap: "tap Enter" (the gate's
+	-- AltarGatePrompt, ActionText "Enter": GateService PROMPTS). Keyboard "press E" and gamepad "press X" do not change.
+	-- Both lines whole at real widths, and on touch the second line no wider than "You're here", so the ticket stays as
+	-- wide as before (its width is the wider line's). Red on dab6f662 and 075f176f (touch: "tap")
+	S.hc_guide_here_words = guarded("hc_guide_here_words", function()
+		local TC = client("Controllers/TutorialController")
+		local Config = shared("Config")
+		local Theme = shared("Theme")
+		local Guide = TC and TC.Guide
+		if not T.check(type(Guide) == "table" and type(Guide.Start) == "function" and type(Guide.Stop) == "function" and Config ~= nil and type(Config.Lobby) == "table"
+			and Theme ~= nil and type(TC.Metrics) == "table" and KC ~= nil and type(KC.root) == "function" and KC.root() ~= nil,
+			"hc guide: (setup) TutorialController.Guide, Config.Lobby, Theme, the guide's Metrics hook and my root load") then
+			return
+		end
+		local origin = Config.Lobby.Origin
+		-- (the client world has no server lobby) the Altar gate as the lobby replicates it: NimbusLobby > its prompt part >
+		-- ProximityPrompt "AltarGatePrompt", 'Enter' (travel_shows_way's and dump_gui's startTravel's stand-in)
+		local lobby = workspace:FindFirstChild("NimbusLobby")
+		local madeLobby = lobby == nil
+		if madeLobby then
+			lobby = Instance.new("Model")
+			lobby.Name = "NimbusLobby"
+			lobby.Parent = workspace
+		end
+		local gatePart = Instance.new("Part")
+		gatePart.Name = "AltarGatePromptPart"
+		gatePart.Anchored = true
+		gatePart.Size = Vector3.new(4, 4, 4)
+		gatePart.CFrame = CFrame.new(origin + Vector3.new(60, 4, 100))
+		gatePart.Parent = lobby
+		local gatePrompt = Instance.new("ProximityPrompt")
+		gatePrompt.Name = "AltarGatePrompt"
+		gatePrompt.ActionText = "Enter"
+		gatePrompt.ObjectText = "Storm Altar"
+		gatePrompt.Parent = gatePart
+		local padWas = UIS.GamepadEnabled
+		local rootWas = KC.root().CFrame
+		local restoreMeasure = tutorialMetrics(TC)
+		-- the chip's two lines (Place over Info) as shown
+		local function chipLines()
+			local g = pg():FindFirstChild("NimbusGuide")
+			local chip = g and g.Enabled and g:FindFirstChild("Chip", true)
+			if not (chip and chip.Visible) then
+				return nil, nil, nil
+			end
+			return chip:FindFirstChild("Place", true), chip:FindFirstChild("Info", true), chip
+		end
+		local ok, err = pcall(function()
+			-- { w, h, touch, gamepad, the words }: a PC (its one-line bar), a gamepad, and touch at the plan's five chip sizes
+			-- (two landscape phones: the ticket in the top band; three portrait ones: the ticket on the vitals stack)
+			local CASES = {
+				{ 1280, 720, false, false, "press E" },
+				{ 1280, 720, false, true, "press X" },
+				{ 844, 390, true, false, "tap Enter" },
+				{ 640, 360, true, false, "tap Enter" },
+				{ 390, 844, true, false, "tap Enter" },
+				{ 360, 640, true, false, "tap Enter" },
+				{ 1024, 768, true, false, "tap Enter" },
+			}
+			for _, case in ipairs(CASES) do
+				at(case[1], case[2], case[3], function(sz)
+					local device = case[3] and "touch" or (case[4] and "gamepad" or "keyboard")
+					local tag = fmt("hc guide %s %s", sz, device)
+					if case[4] then
+						UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled = false, false, true
+					else
+						UIS.GamepadEnabled = false
+					end
+					KC.advance(0.3)
+					-- at the gate, the guide started there (dump_gui's guidechip:here): the "You're here" phase at once
+					Mock.Teleport(lp, CFrame.new(gatePart.Position + Vector3.new(0, 0, 4)))
+					KC.advance(0.3)
+					local started = Guide.Start("StormAltar")
+					KC.advance(0.6)
+					local place, info = chipLines()
+					if T.check(started == true and Guide.Phase and Guide.Phase() == "Here" and place ~= nil and info ~= nil, tag .. ": (setup) at the gate the chip shows its 'You're here' phase",
+						fmt("started %s, phase %s", tostring(started), tostring(Guide.Phase and Guide.Phase()))) then
+						T.check(place.Text == "You're here" and info.Text == case[5], tag .. ": the chip reads 'You're here' / '" .. case[5] .. "'",
+							fmt("'%s' / '%s'", tostring(place.Text), tostring(info.Text)))
+						for _, l in ipairs({ place, info }) do
+							local okW, how = whole(l)
+							T.check(okW, tag .. ": '" .. tostring(l.Text) .. "' reads whole", how)
+						end
+						if case[3] then
+							local k = scaleOf(info)
+							local iw = SmokeCommon.RealWidth(tostring(info.Text), info.TextSize * k, info.Font, true) or 0
+							local nw = SmokeCommon.RealWidth(tostring(place.Text), place.TextSize * scaleOf(place), place.Font, true) or 0
+							T.check(iw > 0 and iw <= nw, tag .. ": the second line is no wider than 'You're here' (the ticket keeps its width: the wider line sets it)",
+								fmt("'%s' %.1f px, 'You're here' %.1f px", tostring(info.Text), iw, nw))
+						end
+					end
+					pcall(Guide.Stop)
+					KC.advance(0.5)
+					UIS.GamepadEnabled = false
+				end)
+			end
+		end)
+		T.check(ok, "hc guide: the cases ran", tostring(err))
+		pcall(Guide.Stop)
+		restoreMeasure()
+		UIS.GamepadEnabled = padWas
+		gatePart:Destroy()
+		if madeLobby then
+			lobby:Destroy()
+		end
+		Mock.Teleport(lp, rootWas)
+		KC.advance(0.5)
+		KC.flushErrors("hc_guide_here_words")
 	end)
 
 	return S

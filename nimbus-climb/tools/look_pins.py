@@ -1167,7 +1167,9 @@ def b_words(state, touch, texts):
     if state == "guidechip:away":
         ok = "Home first" in texts and any(t in ("then follow the arrow", "then the arrow") for t in texts)
     elif state == "guidechip:here":
-        ok = "You're here" in texts and ("tap" if touch else "press E") in texts  # (held-calls TOUCHWORDS) was "tap the button"
+        # (held-calls TOUCHWORDS) was "tap the button"; (held-calls hc-arena fix round 1, the hc-signs handover) was the bare
+        # "tap": touch names the gate prompt's action, "tap Enter", as the touch prompt card shows it under its TAP cap
+        ok = "You're here" in texts and ("tap Enter" if touch else "press E") in texts
     else:
         ok = "Storm Altar" in texts and any(re.match(r"^\d+ studs( away)?$", t) for t in texts)
     return ok, said
