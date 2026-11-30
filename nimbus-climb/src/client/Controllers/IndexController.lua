@@ -201,6 +201,11 @@ local K = {
 	-- gets the narrow Claim, CLAIM_W_SLIM wide, and the amount at 24 in place of 30 (H_fitClaimRow)
 	CLAIM_W_SLIM = 112,
 	CLAIM_SLIM_UNDER = 290,
+	-- (hc-index, Gemini's fix 1) the off-screen reward marker: MARK_W x MARK_H, the tab chip's gold block with the token and
+	-- an arrow (18 each: the 9-cell icons on whole px), pinned 2 px inside the rail's top or foot while a waiting reward's
+	-- chip is out of view; a still picture that takes no tap
+	MARK_W = 44,
+	MARK_H = 26,
 	SNAP_DELAY = 0.25, -- (12_index_badge B) seconds after the strip stops moving before it settles on whole tabs
 	-- (12_index_badge B, look review r0: the dots sat in the tabs' hard shadow, tan on cream, and read as a shadow line) the
 	-- strip's page dots DOT_W x DOT_H, DOT_GAP px of clear stone under the tabs' drawn foot (TAB_DRAWN: a tab's outer edge
@@ -1135,6 +1140,37 @@ local function H_measure(label, text, size, caps)
 	return (ok and tonumber(w)) or (#tostring(text) * size * 0.6)
 end
 
+-- (hc-index, 5b.2 "the off-screen reward marker") while the rail stands and its tabs overflow, a tab whose reward waits
+-- (row state Reward) and whose gold chip is not wholly in the rail's view shows the marker at that edge: RewardUp for one
+-- above, RewardDown for one below, both at once if need be; gone once the chip is whole in view, the reward is claimed
+-- or the rail is left. In the canvas's own unit (H_stripUnit("Y")); repainted from the list's CanvasPosition signal,
+-- refreshGroupTiles and relayout (no per-frame loop)
+local function H_paintMarkers()
+	local up, down = U.RewardUp, U.RewardDown
+	if not (up and down) then
+		return
+	end
+	local showUp, showDown = false, false
+	local g = H_railGeom()
+	if g and g.Content > g.View + 0.5 and U.GroupList then
+		local y = U.GroupList.CanvasPosition.Y / H_stripUnit("Y")
+		for i, group in ipairs(S.Groups) do
+			local tile = S.GroupTiles[group.Id]
+			if tile and tile.State == "Reward" and tile.Reward then
+				-- the chip hangs 6 above its tab's foot (H_placeRow)
+				local foot = K.RAIL_PAD_T + (i - 1) * (g.TabH + K.RAIL_TAB_GAP) + g.TabH - 6
+				local top = foot - tile.Reward.Size.Y.Offset
+				if top < y - 0.01 then
+					showUp = true
+				elseif foot > y + g.View + 0.01 then
+					showDown = true
+				end
+			end
+		end
+	end
+	up.Visible, down.Visible = showUp, showDown
+end
+
 -- (hc-index) does a wrapped label's text read whole in `width` design px: every word fits, `maxLines` lines at most, at
 -- 14 screen px or more (a greedy wrap by measure, as the engine wraps)
 local function H_wrapFits(label, width, maxLines)
@@ -1736,6 +1772,7 @@ local function relayout()
 	elseif rail then
 		H_clampRail()
 	end
+	H_paintMarkers()
 end
 
 ----------------------------------------------------------------------
@@ -1958,6 +1995,7 @@ local function refreshGroupTiles()
 		fusionTile.Progress.Text = n == 1 and "1 fused pet" or (n .. " fused pets")
 		H_paintTab(fusionTile, S.GroupId == FUSIONS)
 	end
+	H_paintMarkers() -- (hc-index) a reward that comes or goes shows or drops its marker
 end
 
 ----------------------------------------------------------------------
@@ -3174,7 +3212,45 @@ local function buildWindow()
 	-- (12_index_badge B) the strip's page dots under its tabs, and the snap to whole tabs after a swipe
 	U.PageDots = makeFrame(U.Groups, "PageDots", { Visible = false, ZIndex = 3 })
 	S.SnapToken = 0
+	-- (hc-index, Gemini's fix 1) the rail's off-screen reward markers: children of Groups (not of the list: they stay put
+	-- while it scrolls), drawn over the tabs, centred on the tabs' column so clear of the bar; a Frame with no button in it
+	-- and Active false on every part, so a tap goes to the tab under it and a flick that starts on it scrolls the rail
+	local colMid = K.RAIL_PAD_L + math.floor((K.RAIL_W - K.RAIL_PAD_L - K.RAIL_PAD_R) / 2)
+	for _, m in ipairs({ { "RewardUp", "arrowup", 0, 2 }, { "RewardDown", "arrowdown", 1, -2 } }) do
+		local mark = makeFrame(U.Groups, m[1], {
+			AnchorPoint = Vector2.new(0.5, m[3]),
+			Position = UDim2.new(0, colMid, m[3], m[4]),
+			Size = UDim2.fromOffset(K.MARK_W, K.MARK_H),
+			Visible = false,
+			Active = false,
+			ZIndex = 6,
+		})
+		CloudUI.SignBlock(mark, "Selected", { Face = GOLD, LipColor = SIGN.GoldLip, EdgePx = 2, LipPx = 3 })
+		-- the token and the arrow, 18 each, 2 px apart, centred on the face above the 3 px lip (the tick chip's rule)
+		local x0 = math.floor((K.MARK_W - (18 + 2 + 18)) / 2)
+		local y0 = math.max(0, math.floor((K.MARK_H - 3 - 18) / 2))
+		local token = PixelIcon.New(mark, "token", 18, PixelIcon.Own)
+		local arrow = PixelIcon.New(mark, m[2], 18, INK)
+		for i, icon in ipairs({ token, arrow }) do
+			if icon then
+				icon.Position = UDim2.fromOffset(x0 + (i - 1) * 20, y0)
+				icon.ZIndex = 7
+				for _, c in ipairs(icon:GetDescendants()) do
+					if c:IsA("GuiObject") then
+						c.ZIndex = 7
+					end
+				end
+			end
+		end
+		for _, d in ipairs(mark:GetDescendants()) do
+			if d:IsA("GuiObject") then
+				d.Active = false
+			end
+		end
+		U[m[1]] = mark
+	end
 	U.GroupList:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		H_paintMarkers() -- (hc-index) the markers follow the rail's scroll
 		-- (hc-index) the rail never snaps: only the player's scroll, a pick and a layout change move it, never a timer
 		if not S.Tall or S.Rail then
 			return
