@@ -836,8 +836,10 @@ end
 -- the bottom bar: { H, Items = { [name] = { x, y, w, h } } } for the roll (Skip, Fast hatch) or the reveal
 -- (held-calls I1) team = L.teamSpec's { Spec = Put in team's { pref, min, height }, Icon = Spin again's coin-and-price form,
 -- Short = a short landscape phone } or nil: the reveal's third plank sits between SPIN AGAIN and DONE (the anchored PC row,
--- a packed row); a short landscape phone that cannot hold the five with Spin again's words packs them with its coin and
--- price alone (out.AgainIcon); a portrait bar puts it on its own row above SPIN AGAIN / DONE, as wide as that row
+-- a packed row); a short landscape phone that cannot hold the five with Spin again's words takes two rows, the planks over
+-- the chips, and only a top row that cannot hold the words either shows Spin again's coin and price alone (out.AgainIcon;
+-- fix round 1: before, the one-row coin-and-price form came first); a portrait bar puts it on its own row above SPIN AGAIN
+-- / DONE, as wide as that row
 function L.bar(cw, P, portrait, reveal, hasAgain, x3, team)
 	local spec = P.Bar
 	local gap = spec.Gap
@@ -934,7 +936,9 @@ function L.bar(cw, P, portrait, reveal, hasAgain, x3, team)
 		packRow(items, 0, h)
 		out.H = h
 	else
-		-- (held-calls I1) Spin again's coin-and-price form in place of its words (a short landscape phone)
+		-- (held-calls I1) Spin again's coin-and-price form in place of its words (a short landscape phone). (fix round 1, the
+		-- look pick of the review: a paid plank says what it buys) only where its words fit in no row: the x3 at 667x375 takes
+		-- the 640x360 x3's two rows (the planks with their words, the chips under them), not one row with Spin again a price
 		local function iconForm(list)
 			local outList = {}
 			for i, it in ipairs(list) do
@@ -943,11 +947,6 @@ function L.bar(cw, P, portrait, reveal, hasAgain, x3, team)
 			return outList
 		end
 		local short = team and team.Short and team.Icon and hasAgain and not portrait
-		if short and sum(iconForm(items), 2) <= avail then
-			packRow(iconForm(items), 0, h)
-			out.H, out.AgainIcon = h, true
-			return out
-		end
 		-- two rows: the main controls on top
 		local top, low
 		if reveal then
@@ -1189,7 +1188,10 @@ end
 -- the compare line (a team offer with its line, roll.Offer); each Gap px under the one above and H px tall (PC: 4 + 36 and
 -- 6 + 34 design px at 1080p, the EVOLVED tag's height; a phone 4 + 24 and 2 + 24: the fix round's 4 px, the tag's edge
 -- clear of the note's descenders). Extra = the height they add to the sign, which the layouts reserve (an x3 column has
--- none: its note stays short); Note = the x1 note's words (a short side-by-side column measures them: L.reveal1Side)
+-- none: its note stays short); Note = the x1 note's words (a short side-by-side column measures them: L.reveal1Side).
+-- (fix round 1) Edge = the tag's kit edge (HatchLook.TAG.Edge, a stroke outside its box): the row reaches that far under
+-- its box (the plate's pad and lip are measured from the drawn edge, as from the note's words: the edge had sat flush on
+-- the lip), and its Gap is at least the edge + 2 (H.px(4) is 3 at 720p: 1 px of air over the edge)
 function L.rows(lay, roll)
 	local rows = { List = {}, Extra = 0 }
 	if lay.X3 or type(roll) ~= "table" or type(roll.Pulls) ~= "table" or not roll.Pulls[1] then
@@ -1199,13 +1201,14 @@ function L.rows(lay, roll)
 	local pull = roll.Pulls[1]
 	rows.Note = EggStage.NoteText(pull, pull.Rarity)
 	if H.helperTag(pull, roll.N) then
-		rows.List[#rows.List + 1] = { Name = "Helper", Gap = pc and H.px(lay, 4) or 4, H = pc and H.px(lay, 36) or 24 }
+		local edge = HatchLook.TAG.Edge
+		rows.List[#rows.List + 1] = { Name = "Helper", Gap = math.max(pc and H.px(lay, 4) or 4, edge + 2), H = pc and H.px(lay, 36) or 24, Edge = edge }
 	end
 	if roll.Offer and roll.Offer.Line then
 		rows.List[#rows.List + 1] = { Name = "PowerLine", Gap = pc and H.px(lay, 6) or 2, H = pc and H.px(lay, 34) or 24 }
 	end
 	for _, row in ipairs(rows.List) do
-		rows.Extra = rows.Extra + row.Gap + row.H
+		rows.Extra = rows.Extra + row.Gap + row.H + (row.Edge or 0)
 	end
 	return rows
 end
@@ -1232,8 +1235,10 @@ function L.reveal1Side(lay, P)
 	items[#items + 1] = { "Done", bar.Done }
 	if lay.Team then
 		-- (held-calls I1) the three planks in one row of the right column, each whole: the pet's column gives its spare first
-		-- (the pet keeps its size: the column down to the pet + 24, at least 0.3 of the width), then Spin again shows its
-		-- coin and price alone (640x360, 667x375)
+		-- (the pet keeps its size: the column down to the pet + 24, at least 0.3 of the width); (fix round 1, the look pick
+		-- of the review: a paid plank says what it buys) then the pet gives its size, down to PetMin, so Spin again keeps
+		-- its words (640x360: 170 -> 144 px; 667x375 keeps 170); only a column that cannot (568x320) shows its coin and
+		-- price alone
 		local function need(list)
 			local s = bar.Gap * (#list - 1)
 			for _, it in ipairs(list) do
@@ -1246,8 +1251,12 @@ function L.reveal1Side(lay, P)
 			return cw - (lw + r.Gap) - 12
 		end
 		if need(items) > room(leftW) then
+			local words = cw - 12 - r.Gap - need(items)
 			if need(items) <= room(narrow) then
 				leftW = narrow
+			elseif words - 24 >= r.PetMin then
+				leftW = words
+				pet = math.min(pet, words - 24)
 			elseif lay.Team.Icon and lay.HasAgain then
 				items[1] = { "SpinAgain", lay.Team.Icon }
 				lay.AgainIcon = true
@@ -1291,10 +1300,12 @@ function L.reveal1Side(lay, P)
 			end
 		end
 		if stackOf(6, pillFloor) > avail and helper then
-			extra = extra - (helper.Gap + helper.H)
+			extra = extra - (helper.Gap + helper.H + (helper.Edge or 0))
 			if oneLine and H.wideW(text, r.Note, "Body") + 8 + H.helperW(lay) <= rw then
 				helper.Inline = true
 				noteH = math.max(noteH, helper.H)
+				-- (fix round 1) its edge still reaches under the note's box (H.placeRows)
+				extra = extra + (helper.Edge or 0)
 			else
 				helper.Hidden = true
 			end
@@ -2151,20 +2162,24 @@ function H.placeRows(c, g, lay, nx, nw)
 			local w = math.min(nw, size(c, o, lay, row, nw))
 			local x
 			if row.Inline and c.Note then
+				-- (fix round 1) 8 px after the words' measured width (H.textW, as H.placePlate measures them), not the spared
+				-- one: the spare (about 6 % of the words) had put the tag that much further right, the group and its plate
+				-- 3 px right of the column's centre and of the compare line under them
 				local shift = math.floor((8 + w) / 2 + 0.5)
-				local tw = math.ceil(H.wideW(c.Note.Text, g.NoteSize, "Body"))
+				local tw = math.ceil(H.textW(c.Note.Text, g.NoteSize, "Body") - 1e-6)
 				H.placeWhole(c.Note, nx - shift, g.NoteY, nw, g.NoteH)
 				box.NoteShift = shift
 				x = math.floor(nx - shift + (nw + tw) / 2 + 8 + 1e-6)
 				local ty = math.floor(g.NoteY + (g.NoteH - row.H) / 2 + 1e-6)
 				H.placeWhole(o, x, ty, w, row.H)
-				y = math.max(y, ty + math.ceil(row.H - 1e-6))
+				y = math.max(y, ty + math.ceil(row.H - 1e-6) + (row.Edge or 0))
 			else
-				-- (fix round) never closer than Gap to the words above: a whole px rounded down had taken up to 1 px of it
+				-- (fix round) never closer than Gap to the words above: a whole px rounded down had taken up to 1 px of it.
+				-- (fix round 1) the row reaches its drawn edge under its box (row.Edge: the tag's kit stroke)
 				x = math.floor((g.Row and nx or (nx + (nw - w) / 2)) + 1e-6)
 				y = math.ceil(y + row.Gap - 1e-6)
 				H.placeWhole(o, x, y, w, row.H)
-				y = y + math.ceil(row.H - 1e-6)
+				y = y + math.ceil(row.H - 1e-6) + (row.Edge or 0)
 			end
 			o.Visible = true
 			c.Rest[row.Name] = o.Position
@@ -2189,7 +2204,8 @@ end
 
 -- (held-calls I1) the names the compare line may give the weakest team pet, longest first: its display name, its base
 -- name (PetsController.BaseName: a Golden / Rainbow copy its pet's name) and that name's first words as initials, the
--- last whole ("S. Unicorn", the phone card's rule); never a cut word
+-- last whole ("S. Unicorn"); never a cut word. (fix round 1) The initials go one word at a time, as the phone card's
+-- H.cardName takes them ("S. Fang Hydra", then "S. F. Hydra")
 function H.thanNames(offer)
 	local out, seen = {}, {}
 	local function add(n)
@@ -2210,12 +2226,14 @@ function H.thanNames(offer)
 	for w in tostring(out[#out] or ""):gmatch("%S+") do
 		words[#words + 1] = w
 	end
-	if #words > 1 then
+	for keep = #words - 1, 1, -1 do
 		local parts = {}
-		for i = 1, #words - 1 do
+		for i = 1, #words - keep do
 			parts[i] = words[i]:sub(1, 1) .. "."
 		end
-		parts[#parts + 1] = words[#words]
+		for i = #words - keep + 1, #words do
+			parts[#parts + 1] = words[i]
+		end
 		add(table.concat(parts, " "))
 	end
 	return out
@@ -2224,7 +2242,12 @@ end
 -- (held-calls I1, pick A) the compare line in a row nw px wide at the note's size: the snapped pixel sword (PixelIcon,
 -- redrawn when its size changes), 6 px, the Power part ("Power 2.14K ·"; a phone "2.14K ·"), a space and the gold
 -- "Stronger than <name>!" in the first of its forms that fits (H.thanNames, then "Stronger!"; a PC drops its "Power"
--- word before the name goes); an empty slot shows the Power part alone. Whole px; -> its width
+-- word before the name goes: the names are the outer loop); an empty slot shows the Power part alone. -> its width.
+-- (fix round 1, the review's centring finding) the line's box is its drawn extent, so the row centres the words: the
+-- sword at 0, each part right-aligned to the end its measured width gives it (the gold words end at the box's right edge,
+-- the Power part a space before them), each label box its words' width with the measure's spare on the LEFT, inside the
+-- line (a left-aligned box had put that spare after the words: the line sat 8 to 13 px left of the sign's centre and the
+-- gap after the dot was wider than a space). Whole px
 function K.ROWS.PowerLine(c, o, lay, row, nw)
 	local offer = S.Roll and S.Roll.Offer
 	if not offer then
@@ -2251,9 +2274,11 @@ function K.ROWS.PowerLine(c, o, lay, row, nw)
 			thans[#thans + 1] = "Stronger than " .. n .. "!"
 		end
 		thans[#thans + 1] = "Stronger!"
-		for _, pre in ipairs(prefixes) do
-			for _, t in ipairs(thans) do
-				local w = lead + H.wideW(pre .. " " .. DOT, size, "Body") + space + H.wideW(t, size, "Body") + 4
+		-- (fix round 1) names outer, prefixes inner: the "Power" word goes before the name is shortened. The fit: the Power
+		-- part at its measured width, the gold words at their spared width (+ 4)
+		for _, t in ipairs(thans) do
+			for _, pre in ipairs(prefixes) do
+				local w = lead + H.textW(pre .. " " .. DOT, size, "Body") + space + H.wideW(t, size, "Body") + 4
 				if pick == nil and w <= nw then
 					pick = { pre .. " " .. DOT, t }
 				end
@@ -2261,20 +2286,23 @@ function K.ROWS.PowerLine(c, o, lay, row, nw)
 		end
 		pick = pick or { prefixes[#prefixes] .. " " .. DOT, thans[#thans] }
 	end
-	local powerW = math.ceil(H.wideW(pick[1], size, "Body"))
-	pw.Text, pw.TextSize = pick[1], size
-	H.placeWhole(pw, lead, 0, powerW + 2, row.H)
-	local w = lead + powerW
+	local w1 = H.textW(pick[1], size, "Body")
+	local box1 = math.ceil(H.wideW(pick[1], size, "Body")) + 2
+	pw.Text, pw.TextSize, pw.TextXAlignment = pick[1], size, Enum.TextXAlignment.Right
+	local w = math.ceil(lead + w1 - 1e-6)
 	if pick[2] then
-		local thanW = math.ceil(H.wideW(pick[2], size, "Body"))
-		than.Text, than.TextSize, than.Visible = pick[2], size, true
-		H.placeWhole(than, w + space, 0, thanW + 2, row.H)
-		w = w + space + thanW
+		local w2 = H.textW(pick[2], size, "Body")
+		local box2 = math.ceil(H.wideW(pick[2], size, "Body")) + 2
+		w = math.ceil(lead + w1 + space + w2 - 1e-6)
+		than.Text, than.TextSize, than.Visible, than.TextXAlignment = pick[2], size, true, Enum.TextXAlignment.Right
+		H.placeWhole(than, w - box2, 0, box2, row.H)
+		H.placeWhole(pw, math.floor(w - w2 - space + 0.5) - box1, 0, box1, row.H)
 	else
 		than.Text, than.Visible = "", false
+		H.placeWhole(pw, w - box1, 0, box1, row.H)
 	end
 	H.placeWhole(mark, 0, math.floor((row.H - px) / 2), px, px)
-	return w + 2
+	return w
 end
 
 function H.placePlate(c, g, lay, rowX, rowW, nx, nw, rows)
@@ -2529,6 +2557,8 @@ function H.refreshAgain()
 	-- (review round 2) R.advance refreshes every 8 heartbeats for the whole reveal: nothing is looked up, measured or
 	-- written again while what the pills show is the same (H.applyBar clears the key: a layout's sizes changed)
 	local iconOnly = S.Lay ~= nil and S.Lay.AgainIcon == true
+	-- (fix round 1) the reason, for a tap on the coin-and-price form (H.againTap: it has no room for the words)
+	roll.AgainWhy = (reason ~= nil and reason ~= "none") and reason or nil
 	local key = table.concat({ tostring(armed), tostring(S.Pending), reason or "", tostring(price), tostring(roll.TeamState), tostring(iconOnly) }, "|")
 	if roll.AgainKey == key then
 		return
@@ -2538,10 +2568,12 @@ function H.refreshAgain()
 	if done and done.Parent then
 		CloudUI.SetDisabled(done, not armed)
 	end
-	-- (held-calls I1) Put in team arms with the others; it waits (disabled) while its TeamSet has no answer
+	-- (held-calls I1) Put in team arms with the others; it waits (disabled) while its TeamSet has no answer. (fix round 1)
+	-- and while a Spin again waits for its answer: the next roll's offer is read against the team the player has, and a
+	-- TeamSet landing after that roll's sync would make it stale (its tap could throw out the pet just put in)
 	local team = roll.UI.Team
 	if team and team.Parent then
-		CloudUI.SetDisabled(team, not armed or roll.TeamState == "Wait")
+		CloudUI.SetDisabled(team, not armed or S.Pending or roll.TeamState == "Wait")
 	end
 	if not btn or not btn.Parent then
 		return
@@ -4144,12 +4176,17 @@ function H.doneTap()
 	end
 end
 
--- SPIN AGAIN: a new paid request once armed, and only while it shows enabled (no reason, not pending)
+-- SPIN AGAIN: a new paid request once armed, and only while it shows enabled (no reason, not pending). (fix round 1) Its
+-- coin-and-price form (the shortest phone with a team offer) has no room for the reason's words: an armed tap on it while
+-- it cannot be paid says why (a hint) and buys nothing
 function H.againTap()
 	local roll = S.Roll
 	local btn = roll and roll.UI.Again
-	if H.press() and btn and btn:GetAttribute("Disabled") ~= true then
+	local armed = H.press()
+	if armed and btn and btn:GetAttribute("Disabled") ~= true then
 		H.again()
+	elseif armed and btn and roll.AgainWhy and not S.Pending and S.Lay and S.Lay.AgainIcon == true then
+		H.toast(roll.AgainWhy)
 	end
 end
 
@@ -4160,7 +4197,8 @@ end
 function H.teamTap()
 	local roll = S.Roll
 	local btn = roll and roll.UI.Team
-	if not (H.press() and btn and btn.Parent and roll.Revealed and roll.Offer and roll.TeamState == "Offer") then
+	-- (fix round 1) never while a Spin again waits for its answer (H.refreshAgain shows it disabled then)
+	if not (H.press() and btn and btn.Parent and roll.Revealed and roll.Offer and roll.TeamState == "Offer") or S.Pending then
 		return
 	end
 	local remote = H.remote("BattleRequest")
@@ -4206,6 +4244,46 @@ function H.teamBack(roll)
 	end
 end
 
+-- (fix round 1) what an offer shows and sends: its key, the slot, the preset, the weakest pet, the shown power, the keys
+function H.offerSig(o)
+	if type(o) ~= "table" then
+		return ""
+	end
+	local keys = {}
+	for i, k in ipairs(type(o.Keys) == "table" and o.Keys or {}) do
+		keys[i] = tostring(k)
+	end
+	return table.concat({ tostring(o.Key), tostring(o.Slot), tostring(o.Preset), tostring(o.WeakestKey), Theme.Short(tonumber(o.Power) or 0), table.concat(keys, ",") }, "|")
+end
+
+-- (fix round 1, the review's race finding) a sync that changed the active team while the revealed plank offers (a team
+-- set some other way, a pet levelled): the offer is read again. A changed one renames the line and changes what the tap
+-- sends (the sign laid out again); none any more hides the line and the plank and gives Done its green back (the stage
+-- laid out without them, as a resize lays it out)
+function H.reoffer(roll)
+	local okOffer, fresh = pcall(H.offer, roll)
+	fresh = okOffer and fresh or nil
+	if fresh and H.offerSig(fresh) == H.offerSig(roll.Offer) then
+		return
+	end
+	if fresh then
+		roll.Offer = fresh
+		if S.Lay then
+			H.applyReveal(roll, S.Lay)
+		end
+		return
+	end
+	roll.Offer, roll.TeamState = nil, nil
+	roll.TeamToken = (roll.TeamToken or 0) + 1
+	for _, c in pairs(roll.Cols) do
+		if c.PowerLine then
+			c.PowerLine.Visible = false
+		end
+	end
+	HatchLook.SetPillKind(roll.UI.Done, "Green")
+	H.relayout()
+end
+
 -- a sync: the key in the ACTIVE preset turns the plank to "In your team" (whoever put it there)
 function H.teamSync()
 	local roll = S.Roll
@@ -4224,6 +4302,10 @@ function H.teamSync()
 			H.paintTeam(roll)
 			return
 		end
+	end
+	-- (fix round 1) a standing offer (not one waiting for its TeamSet's answer) is read again
+	if roll.TeamState == "Offer" and roll.Revealed then
+		H.reoffer(roll)
 	end
 end
 

@@ -1278,7 +1278,9 @@ function HatchLook.SetPillKind(btn, kind)
 end
 
 -- (held-calls I1) a plank whose job is done ("In your team"): the kit's pixel check mark before its words (PixelIcon.Lead,
--- the label's ink), attribute Ticked, and a press never sinks it; off: the mark goes
+-- the label's ink, following it: fix round 1, a fixed colour kept the ink of the moment the tick was drawn, so a plank
+-- disabled then or later showed its mark in the other state's ink), attribute Ticked, and a press never sinks it; off: the
+-- mark goes
 function HatchLook.PillTick(btn, on)
 	local p = btn and HatchLook.PillParts(btn)
 	if not (p and p.Label) then
@@ -1288,7 +1290,7 @@ function HatchLook.PillTick(btn, on)
 	btn:SetAttribute("Ticked", on)
 	paintPill(btn)
 	if on then
-		PixelIcon.Lead(p.Label, "check", { Colour = p.Label.TextColor3 })
+		PixelIcon.Lead(p.Label, "check")
 	else
 		PixelIcon.Clear(p.Label)
 	end
