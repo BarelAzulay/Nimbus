@@ -710,7 +710,7 @@ local function clientScenarios()
 						tag .. ": ..." .. (size[4] == "pc" and "'Power <n> ·' on PC" or "'<n> ·' on a phone (the sword mark and the number)"), pw.Text)
 				end
 				T.check(pr.X >= -0.5 and pr.Y >= -0.5 and pr.R <= size[1] + 0.5 and pr.B <= size[2] + 0.5, tag .. ": ...the sign whole on screen", H.show(pr))
-				H.checkBar(tag, size, pr)
+				H.checkBar(tag, size, { pr })
 				-- x3
 				local storm = function(r)
 					return PC.RarityPool("Storm", r)
@@ -720,7 +720,16 @@ local function clientScenarios()
 				H.reveal(ES, H.result("Storm", { H.pull("Storm", lo), H.pull("Storm", hi), H.pull("Storm", lo, { IsNew = false, Count = 2 }) }))
 				put = H.bar("PutTeam")
 				if T.check(put ~= nil and H.shown(put), tag .. " x3: the plank shows") then
-					H.checkBar(tag .. " x3", size, nil)
+					-- (every column's nameplate: the x3 bar's rows never cover a sign)
+					local plates = {}
+					for j = 1, 3 do
+						local pj = H.part(j, "Plate")
+						if pj and H.shown(pj) then
+							plates[#plates + 1] = H.rect(pj)
+						end
+					end
+					T.check(#plates == 3, tag .. " x3: (precondition) the three nameplates show", tostring(#plates))
+					H.checkBar(tag .. " x3", size, plates)
 				end
 			end)
 		end
@@ -757,7 +766,7 @@ local function clientScenarios()
 
 	-- the bar at one size: the three planks and the two chips apart, >= 44 px, words whole (Spin again: its words, or its coin
 	-- and price alone), above the sign; portrait: Put in team on its own row above Spin again / Done; a landscape phone: one row
-	function H.checkBar(tag, size, pr)
+	function H.checkBar(tag, size, plates)
 		local names = { "PutTeam", "SpinAgain", "Done", "Skip", "FastHatch" }
 		local boxes, missing = {}, {}
 		for _, nm in ipairs(names) do
@@ -817,14 +826,16 @@ local function clientScenarios()
 				end
 				T.check(abs(cy(put) - cy(again)) <= 1 and abs(cy(put) - cy(done)) <= 1, tag .. ": ...a landscape phone: the three planks in one row", H.show(put) .. " " .. H.show(again) .. " " .. H.show(done))
 			end
-			if pr then
+			if plates then
 				local onSign = {}
 				for _, nm in ipairs(names) do
-					if boxes[nm] and H.overlap(boxes[nm], pr) then
-						onSign[#onSign + 1] = nm
+					for j, pr in ipairs(plates) do
+						if boxes[nm] and H.overlap(boxes[nm], pr) then
+							onSign[#onSign + 1] = fmt("%s on sign %d (%s / %s)", nm, j, H.show(boxes[nm]), H.show(pr))
+						end
 					end
 				end
-				T.check(#onSign == 0, tag .. ": ...no plank or chip on the sign", table.concat(onSign, ", "))
+				T.check(#onSign == 0, tag .. ": ...no plank or chip on the sign" .. (#plates > 1 and "s" or ""), table.concat(onSign, ", "))
 			end
 		end
 	end

@@ -1382,14 +1382,20 @@ function L.reveal3(lay, P, colW)
 	local colY = lay.PC and H.px(lay, 20) or 2
 	-- (look review) PC: the x1's BarGap between the notes and the planks
 	local colH = lay.BarReveal.Y - (lay.PC and P.R1.BarGap or 2) - colY
+	-- (held-calls I1) a phone's nameplate reaches PadPhone / 2 + LipPhone under the note's box (H.placePlate, its 2 px edge
+	-- outside that): the stack keeps that and 2 px more over the column's foot (the base's 640x360 gap). A column with that
+	-- room already under its centred stack does not move; a short one (the two-row bar of a short phone's x3 with a team
+	-- offer: the pet filled the column and the plates sat 4 px under the planks) takes it from the pet
+	local under = lay.PC and 0 or (K.LOOK.PLATE.PadPhone / 2 + K.LOOK.PLATE.LipPhone + 2)
 	for j = 1, 3 do
 		local col = { X = cw / 2 - 1.5 * colW + (j - 1) * colW, Y = colY, W = colW, H = colH }
 		local midTop = r.BannerH + r.Gap
 		local fixed = r.NameGap + r.NameH + r.NoteGap + r.NoteH
 		local pedK = r.Lip and 0 or r.PedH
-		local pet = math.floor(Util.Clamp((colH - midTop - fixed) / (1 + pedK), r.PetMin, math.min(r.Pet, colW - 8)))
+		local pet = math.floor(Util.Clamp((colH - midTop - fixed - under) / (1 + pedK), r.PetMin, math.min(r.Pet, colW - 8)))
 		local stack = pet * (1 + pedK) + fixed
-		local top = midTop + math.max(0, (colH - midTop - stack) / 2)
+		local slack = colH - midTop - stack
+		local top = midTop + math.max(0, math.min(slack / 2, slack - under))
 		col.Banner = { Y = 0, H = r.BannerH, Word = r.Word, Min = r.BannerMin, Pad = r.BannerPad, MaxW = colW - 8 }
 		col.Pet = { X = (colW - pet) / 2, Y = top, S = pet }
 		col.NameY, col.NameH, col.NameSize = top + pet * (1 + pedK) + r.NameGap, r.NameH, r.Name
