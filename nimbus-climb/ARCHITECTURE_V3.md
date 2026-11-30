@@ -182,7 +182,11 @@ PetCatalog.TotalCount() -> n
   CloudUI): title bar "Pet Index" + red X; left: vertical group list (one tile per rarity group: rarity-coloured
   gradient art tile, group name, "3/6" progress; held-calls hc-index: a stacked window lays the tabs out by the screen's
   turn, a sideways strip in portrait and a rail down the left side in landscape, published as the `Rail` attribute on
-  `Groups`; the rail moves only by the player's scroll, a picked tab and a layout switch); centre: grid of pet tiles (ViewportFrame of the pet; undiscovered
+  `Groups`; the rail moves only by the player's scroll, a picked tab and a layout switch, a tab revealed from below by
+  whole tabs; where the tabs overflow, the tab at the rail's foot shows its name to its baseline and is cut through its
+  bar, "more below"; a still gold token-and-arrow marker, `RewardUp` / `RewardDown` under `Groups`, a picture that takes
+  no tap, shows at the rail's top or foot while a waiting reward's chip is out of view; Elements stands beside the X);
+  centre: grid of pet tiles (ViewportFrame of the pet; undiscovered
   pets are black silhouettes using `ViewportFrame.ImageColor3 = Color3.new(0,0,0)` with a "???" caption; discovered
   show name); a group progress bar "x/N"; right: detail card (big viewport, name or "???", rarity, Role, stats and
   special name when discovered); rewards box ("Rewards:" with the token amount) and a CLAIM button (green when

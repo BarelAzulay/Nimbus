@@ -7,29 +7,38 @@
 --                        byte for byte; without it nothing is written; the file holds exactly one writing open, the helper's
 --   hc_idx_rail          (phone sizes) the eight tabs stand in order down the rail, 144 design px wide, 44 px tall or more,
 --                        none cut at the side or under the bar, names whole at 18 or more; the tabs overflow and the bar is
---                        the kit's; no page dots; each group opened shows its tab gold and whole; Fusions whole at the
---                        canvas's end; the canvas's X 0; the chip 24 / 19 and the tick 24 on every cue height; the pets'
---                        well takes the strip's height (the table of 5b.2), two tiles a row or more, whole; every found
---                        pet's name whole at 14 px or more (568x320, all seven groups); nothing of the window off its dock
+--                        the kit's; no page dots; each group opened shows its tab gold and whole, and (design read) unless
+--                        the rail is then at its end the view starts on a whole tab and the foot shows the cue; Fusions
+--                        whole at the canvas's end; the canvas's X 0; the chip 24 / 19 and the tick 24 on every cue height;
+--                        the pets' well takes the strip's height (the table of 5b.2), two tiles a row or more, whole; every
+--                        found pet's name whole at 14 px or more (568x320, all seven groups); nothing of the window off its
+--                        dock
 --   hc_idx_no_snap       (844x390, 640x360) the rail put between two tabs stays there after 0.3, 0.8 and 2 s, a
 --                        ProfileSync, a claim's answer, the Fusions list rebuilding, a tap on a whole tab; a tap on the cut
---                        tab at the foot brings it whole and no further; a same-layout relayout (Open() on the open window,
---                        the gui 1 px wider) keeps it there, and clamps it to its end from 40 px past it (fix round).
+--                        tab at the foot brings it whole by whole tabs and no further (design read: the next tab cut as at
+--                        the top); a same-layout relayout (Open() on the open window, the gui 1 px wider) keeps it there,
+--                        and clamps it to its end from 40 px past it (fix round); with no fused pet, neither an Open on the
+--                        open Fusions tab nor the ProfileSync of the first fused pet moves it (design read).
 --                        Positive control: the portrait strip still snaps
 --   hc_idx_head          (phone sizes) Elements beside the X: a child of the panel's root, 44 px or more, 8 px clear of
 --                        the X, its top and foot within 1 px of the X's; the word at 812 px wide and up, the icon alone
 --                        below; the icon opens the chart and Esc comes back; the title whole with 4 px to spare, 8 px clear
---                        of Elements, its count from 640x360 up, "Pet Index" at 568x320; by measure (1.3 x drops the count)
---   hc_idx_claim_row     (phone sizes, seven groups and Fusions; five states: nothing to claim, a reward waiting, claimed,
---                        a Fusion Machine at home ("Fuse pets"), a claim waiting for its answer ("...")) the amount's ink 6 px clear of Claim; Claim
---                        44 x 88 px or more, its word whole at 14 px or more in every state; 112 wide at 568x320, 150 from
---                        640x360; the Fusions line whole or hidden; the one green is Claim. Same as base: the send
+--                        of Elements, its count from 640x360 up, "Pet Index" at 568x320; by measure (1.3 x drops the count);
+--                        the count measured at its widest (design read: a "2" made wider)
+--   hc_idx_claim_row     (phone sizes, seven groups and Fusions; six states: nothing to claim, a reward waiting, claimed,
+--                        Prestige 1 with no machine, a Fusion Machine at home ("Fuse pets"), a claim waiting for its answer
+--                        ("...")) the amount's ink 6 px clear of Claim; Claim 44 x 88 px or more, its word whole at 14 px or
+--                        more in every state; 112 wide at 568x320, 150 from 640x360; the Fusions line whole or hidden, and
+--                        with no fused pet whole in the row or the empty card wherever either holds it (always with no
+--                        machine), kept by a same-layout relayout (design read); the one green is Claim. Same as base: the
+--                        send
 --   hc_idx_marker        (568x320, 640x360, 844x390) the off-screen reward marker: up / down / both / none, on the gold
 --                        block with the token and the arrow, clear of the bar, gone once claimed; the two icons' drawn
 --                        cells inside the block's face above its lip, a cell or more apart (fix round); it takes no input;
 --                        never on the portrait strip, never at 1280x720
 --   hc_idx_more_below    (phone sizes; 844 wide from 320 to 453 tall) the cue: exactly one tab crosses the rail's foot,
---                        12 px or more of it shown and hidden; all tabs one height, the smallest from the base up by
+--                        12 px or more of it shown and hidden, its name in view down to its baseline (design read);
+--                        all tabs one height, the smallest from the base up by
 --                        K.RAIL_TAB_GROW that meets it; the gap K.RAIL_TAB_GAP, never under the drawn edge; the bar draws
 --   hc_idx_portrait_same (390x844, 360x640) same as base: the portrait window's tree equals the base record
 --   hc_idx_turn          844x390 -> 390x844 -> 844x390 with the window open: the portrait tree is the record's, the second
@@ -646,6 +655,38 @@ local function clientScenarios()
 		P.List.CanvasPosition = Vector2.new(0, y)
 		KC.advance(0.05)
 	end
+	-- (design read, Opus stand-in for Fable, owner decision 16) the "more below" cue as 5b.2 now rules it: the one tab that
+	-- crosses the rail's foot shows 12 px or more of itself and its name down to its baseline (the name label's top plus
+	-- its text size), and hides 12 px or more. -> ok, how
+	local function cueAtFoot(P, G)
+		local crossing = {}
+		for _, t in ipairs(G.tabs) do
+			local r = rect(t)
+			if r.Y < G.list.B - 0.01 and r.B > G.list.B + 0.01 then
+				crossing[#crossing + 1] = t
+			end
+		end
+		if #crossing ~= 1 then
+			return false, fmt("%d tabs cross the foot", #crossing)
+		end
+		local t = crossing[1]
+		local r = rect(t)
+		local name = t:FindFirstChild("GroupName", true)
+		local base = name and (rect(name).Y + name.TextSize * scaleOf(name)) or math.huge
+		local shownPx, hiddenPx = G.list.B - r.Y, r.B - G.list.B
+		return shownPx >= 12 - 0.01 and hiddenPx >= 12 - 0.01 and base <= G.list.B + 0.01,
+			fmt("%s: %.1f shown, %.1f hidden, its name's baseline at %.1f, the foot at %.1f", t.Name, shownPx, hiddenPx, base, G.list.B)
+	end
+	-- the tab cut by the rail's top, or nil
+	local function cutAtTop(G)
+		for _, t in ipairs(G.tabs) do
+			local r = rect(t)
+			if r.Y < G.list.Y - 0.01 and r.B > G.list.Y + 0.01 then
+				return t
+			end
+		end
+		return nil
+	end
 	local function barIsKits(P)
 		local Theme = shared("Theme")
 		local SignKit = shared("SignKit")
@@ -816,8 +857,10 @@ local function clientScenarios()
 					chip and fmt("%s tall, %s px text", tostring(chip.Size.Y.Offset), tostring(chip.TextSize)) or "no chip")
 				T.check(tick ~= nil and shown(tick) and tick.Size.X.Offset == 24 and tick.Size.Y.Offset == 24,
 					tag .. fmt(": a claimed set's tick is 24 design px square (tab %.0f design px)", tabH), tick and tostring(tick.Size) or "no tick")
-				-- opened on each group: its tab gold-faced and whole in view
-				local wrong = {}
+				-- opened on each group: its tab gold-faced and whole in view; (design read, Opus stand-in for Fable: a reveal at the
+				-- foot left the open tab flush on it and no tab below, so nothing said "more") and unless the rail is then at its
+				-- end, the view starts on a whole tab and the foot shows the cue as it does with the rail at its top
+				local wrong, nocue = {}, {}
 				for i, name in ipairs(want) do
 					local id = name:gsub("^Group_", "")
 					IC().Open(id)
@@ -828,8 +871,18 @@ local function clientScenarios()
 					if not (t and gold and inside(r, rect(P.List))) then
 						wrong[#wrong + 1] = fmt("%s gold %s %s", id, tostring(gold), r and show(r) or "-")
 					end
+					local Gi = railGeom(P)
+					if P.List.CanvasPosition.Y < Gi.endY - 0.6 then
+						local top = cutAtTop(Gi)
+						local okCue, howCue = cueAtFoot(P, Gi)
+						if top or not okCue then
+							nocue[#nocue + 1] = fmt("%s (canvas %.1f, its end %.1f): %s%s", id, P.List.CanvasPosition.Y, Gi.endY, howCue, top and ("; " .. top.Name .. " cut by the top") or "")
+						end
+					end
 				end
 				T.check(#wrong == 0, tag .. ": opened on each of the eight groups in turn, that tab is gold-faced and whole in view", table.concat(wrong, "; ") .. " | list " .. show(rect(P.List)))
+				T.check(#nocue == 0, tag .. ": opened on each of the eight groups in turn, unless the rail is then at its end the view starts on a whole tab and the tab after the last whole one crosses the foot as the cue does at the top (12 px or more shown, its name to its baseline, 12 px or more hidden)",
+					table.concat(nocue, " ;; ") .. " | list " .. show(rect(P.List)))
 				-- at the canvas's end Fusions is whole in view
 				IC().Open("Rare")
 				KC.advance(0.8)
@@ -979,14 +1032,31 @@ local function clientScenarios()
 					KC.advance(0.8)
 					still("after a tap on a tab that is whole in view (" .. whole.Name .. ")")
 				end
-				-- a tap on the cut tab at the foot: whole into view, and no further
+				-- a tap on the cut tab at the foot: whole into view, and no further. (design read, Opus stand-in for Fable: 5b.2 (b)
+				-- raised, this line changed in the same commit, not loosened) a downward reveal moves the rail by whole tabs: the
+				-- view then starts on a whole tab at the padding, the next tab is cut as at the rail's top (or the rail is at its
+				-- end), and one tab's step less would have left the tapped tab cut
 				if T.check(cutTab ~= nil, tag .. ": (setup) a tab is cut by the rail's foot") then
 					Mock.Click(cutTab)
 					KC.advance(0.8)
 					local r = rect(cutTab)
-					local foot = G.list.B - G.padB
-					T.check(inside(r, rect(P.List)) and math.abs(r.B - foot) <= 0.6, tag .. ": a tap on the cut tab at the foot (" .. cutTab.Name .. ") brings it whole into view and moves nothing more",
-						fmt("%s, its foot %.1f, the list's foot less its padding %.1f", show(r), r.B, foot))
+					local G2 = railGeom(P)
+					local atEnd = P.List.CanvasPosition.Y >= G2.endY - 0.6
+					local first = nil
+					for _, t2 in ipairs(G2.tabs) do
+						local r2 = rect(t2)
+						if not first and r2.B > G2.list.Y + 0.01 then
+							first = r2
+						end
+					end
+					local onWhole = first ~= nil and math.abs(first.Y - (G2.list.Y + G2.padT)) <= 0.6
+					local okCue, howCue = cueAtFoot(P, G2)
+					local stepPx = (r.B - r.Y) + (IC().Metrics.RAIL_TAB_GAP or 0) * G2.k
+					local further = r.B + stepPx <= G2.list.B + 0.01
+					T.check(inside(r, rect(P.List)) and (atEnd or (onWhole and okCue and not further)),
+						tag .. ": a tap on the cut tab at the foot (" .. cutTab.Name .. ") brings it whole into view by whole tabs and no further: the view starts on a whole tab at the padding, the next tab is cut as at the rail's top (or the rail is at its end), and one tab's step less would leave it cut",
+						fmt("%s in %s; canvas %.1f (end %.1f); first tab in view %s; %s; one step less %s", show(r), show(rect(P.List)), P.List.CanvasPosition.Y, G2.endY,
+							first and show(first) or "-", howCue, further and "still whole" or "cut"))
 				end
 				-- (fix round, the Opus pre-read's finding 1; 5b.2 "never a reset there", 15.6 point 3) a same-layout relayout keeps
 				-- the rail where the player left it and only clamps it. Two such runs: an Open on the open window with no group
@@ -1033,6 +1103,32 @@ local function clientScenarios()
 						KC.advance(0.5)
 					end
 				end
+			end)
+			-- (design read, Opus stand-in for Fable, gap 3) the Fusions tab with no fused pet, every new player's: an empty
+			-- grid read as a changed group and moved the rail on an Open of the open window and on the ProfileSync that brings
+			-- the first fused pet (5b.2: "an Open on an open window ... must not move the rail", "never by a data refresh")
+			at(s[1], s[2], true, "idx no snap empty fusions", function(tag)
+				feed({ complete = { Common = true } })
+				open("Fusions")
+				local P = parts()
+				if not railStands(tag, P) then
+					return
+				end
+				local empty = P.Well and P.Well:FindFirstChild("FusionEmpty")
+				T.check(empty ~= nil and shown(empty), tag .. ": (setup) Fusions open with no fused pet (the empty card shows)")
+				local function still(what)
+					T.check(math.abs(P.List.CanvasPosition.Y - 37) <= 0.5 and math.abs(P.List.CanvasPosition.X) <= 0.01,
+						tag .. ": the rail put between two tabs (CanvasPosition.Y 37) is still there " .. what, tostring(P.List.CanvasPosition))
+				end
+				setCanvasY(P, 37)
+				IC().Open()
+				KC.advance(0.5)
+				still("after Open() on the open window with no fused pet, no group named")
+				setCanvasY(P, 37)
+				feed({ complete = { Common = true }, tiers = { pebble_pup = { Golden = 1 } } })
+				KC.advance(0.5)
+				T.check(empty ~= nil and not shown(empty), tag .. ": (setup) the ProfileSync brought the first fused pet (the empty card is gone)")
+				still("after the ProfileSync that brings the first fused pet")
 			end)
 		end
 		-- positive control: the portrait strip still snaps to whole tabs (the base's snap lives, and it is the strip's alone)
@@ -1135,6 +1231,28 @@ local function clientScenarios()
 					end)
 					ic.Metrics.MEASURE = real
 					T.check(ok, tag .. ": the 1.3 x case ran", tostring(err))
+					-- (design read, Opus stand-in for Fable, gap 6) the count is measured at its widest: FredokaOne's digits are not
+					-- one width ("22/35" is 0.08 em wider than "35/35"). With every "2" made 40 design px wider by MEASURE, the title
+					-- keeps its count only where its widest count reads whole, so the title shown reads whole by that measure
+					local function twos(text)
+						local _, n = tostring(text):gsub("2", "")
+						return n
+					end
+					ic.Metrics.MEASURE = function(text, size, font)
+						return real(text, size, font) + 40 * twos(text)
+					end
+					local ok2, err2 = pcall(function()
+						ic.Open("Rare")
+						KC.advance(0.8)
+						local t = P.Title
+						local k = scaleOf(t)
+						local w = realW(Theme.Caps(t.Text), t.TextSize * k, t.Font) + 40 * k * twos(t.Text)
+						local tr = rect(t)
+						T.check(w + 4 <= (tr.R - tr.X) + 0.01, tag .. ": the count is measured at its widest: with every \"2\" 40 design px wider by MEASURE, the title shown still reads whole with 4 px to spare",
+							fmt("%q, %.1f px in %.1f", t.Text, w, tr.R - tr.X))
+					end)
+					ic.Metrics.MEASURE = real
+					T.check(ok2, tag .. ": the widest-count case ran", tostring(err2))
 				end
 			end)
 		end
@@ -1155,12 +1273,62 @@ local function clientScenarios()
 		-- (fix round, the Opus pre-read's finding 3) a fourth fixture: a Fusion Machine at home, so the Fusions tab's button reads
 		-- "Fuse pets" (5b.2 names it among Claim's longer words; H_fitClaimRow sizes for it). The fifth state, "..." (a claim
 		-- waiting for its answer), is a tap on a waiting reward's Claim, measured before the answer (below)
+		-- (design read, Opus stand-in for Fable, gap 10) the Fusions tab's three how-to lines each have a fixture with no fused
+		-- pet: Prestige 0 (the first state), Prestige 1 with no machine, and the machine
 		local STATES = {
 			{ "nothing to claim", {} },
 			{ "a reward waiting", { complete = all } },
 			{ "claimed", { claimed = claimedAll } },
+			{ "Prestige 1 and no Fusion Machine", { home = { Level = 1, Prestige = 1, Stations = {} } } },
 			{ "a Fusion Machine at home", { home = { Level = 1, Prestige = 1, Stations = { FusionMachine = 1 } } } },
 		}
+		-- a text's lines at real widths, greedy as the engine wraps, at `sizePx` in `width` px: lines, every word fits
+		local function wrapText(text, font, sizePx, width)
+			local lines, line, ok = 1, "", true
+			for word in tostring(text):gmatch("%S+") do
+				if realW(word, sizePx, font) > width + 0.01 then
+					ok = false
+				end
+				local try = (line == "") and word or (line .. " " .. word)
+				if line ~= "" and realW(try, sizePx, font) > width + 0.01 then
+					lines, line = lines + 1, word
+				else
+					line = try
+				end
+			end
+			return lines, ok
+		end
+		-- where the Fusions line reads now: "row" (the reward row's Sub), "card" (the empty card's Body carrying the row's
+		-- text), or "none"; and whether the row or the card could hold it whole, by this check's own measure: the row's box at
+		-- its text size, as many lines as its height holds; the card's room (the well less the title's own text height with
+		-- its 4 px of air, and the list's gap) at the smallest whole size of 14 screen px or more, in the Body's width
+		local function fusionLine(P)
+			local empty = P.Well and P.Well:FindFirstChild("FusionEmpty")
+			local body = empty and empty:FindFirstChild("Body")
+			local text = P.Sub and P.Sub.Text or ""
+			local where = "none"
+			if P.Sub and shown(P.Sub) then
+				where = "row"
+			elseif body and shown(body) and body.Text == text then
+				where = "card"
+			end
+			local k = scaleOf(P.Sub)
+			local pad = P.Sub:FindFirstChildOfClass("UIPadding")
+			local rowW = P.Sub.AbsoluteSize.X - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * k or 0)
+			local rowSize = P.Sub.TextSize * k
+			local rowLines, rowWords = wrapText(text, P.Sub.Font, rowSize, rowW)
+			local rowHolds = rowSize >= 14 - 0.01 and rowWords and rowLines * rowSize <= P.Sub.AbsoluteSize.Y + 0.5
+			local cardHolds = false
+			if empty and shown(empty) and body then
+				local title = empty:FindFirstChild("Title")
+				local list = empty:FindFirstChildOfClass("UIListLayout")
+				local room = rect(P.Well).B - rect(P.Well).Y - (title and (title.TextSize + 4) * k or 0) - (list and list.Padding.Offset * k or 0)
+				local size = math.ceil(14 / k - 0.001) * k
+				local cardLines, cardWords = wrapText(text, body.Font, size, body.AbsoluteSize.X)
+				cardHolds = cardWords and cardLines * size <= room + 0.5
+			end
+			return where, rowHolds, cardHolds, text
+		end
 		local function green(c)
 			return c and c.G > c.R + 0.2 and c.G > c.B + 0.2
 		end
@@ -1180,7 +1348,7 @@ local function clientScenarios()
 					return
 				end
 				local K = IC().Metrics
-				local bad, seen = {}, {}
+				local bad, seen, fusionMiss = {}, {}, {}
 				-- one row, measured as shown now: `where` names the state and the group
 				local function measureRow(where, gid)
 					local c = P.Claim
@@ -1208,11 +1376,24 @@ local function clientScenarios()
 							end
 						end
 					else
+						-- (design read, Opus stand-in for Fable, gap 10: 5b.3 point 2's "two lines at most" became "the lines its box
+						-- holds", the rule changed with this line in the same commit; the base itself draws three in this row) the
+						-- line reads whole: every word in its box, its lines within the box's height, at 14 px or more
 						if shown(P.Sub) then
 							local lines, widest, room = wrapped(P.Sub)
 							local tall = lines * P.Sub.TextSize * scaleOf(P.Sub) * (tonumber(P.Sub.LineHeight) or 1)
-							if lines > 2 or widest > room + 0.5 or P.Sub.TextSize * scaleOf(P.Sub) < 14 - 0.01 or tall > P.Sub.AbsoluteSize.Y + 0.5 or not inside(rect(P.Sub), rect(P.Rewards)) then
+							if widest > room + 0.5 or P.Sub.TextSize * scaleOf(P.Sub) < 14 - 0.01 or tall > P.Sub.AbsoluteSize.Y + 0.5 or not inside(rect(P.Sub), rect(P.Rewards)) then
 								bad[#bad + 1] = fmt("%s: the Fusions line %d lines, widest %.1f in %.1f, %.1f tall in %.1f", where, lines, widest, room, tall, P.Sub.AbsoluteSize.Y)
+							end
+						end
+						-- (gap 10) with no fused pet the line reads whole in the row or in the empty card, wherever either can hold it;
+						-- and with no machine yet (the button reads "My Home": the Prestige 0 and Prestige 1 lines) at every phone size
+						-- (5b.3 point 2, as ruled)
+						local empty = P.Well and P.Well:FindFirstChild("FusionEmpty")
+						if empty and shown(empty) then
+							local at, rowHolds, cardHolds, text = fusionLine(P)
+							if (rowHolds or cardHolds or P.Claim.Text == "My Home") and at == "none" then
+								fusionMiss[#fusionMiss + 1] = fmt("%s: %q shows nowhere (the row could hold it: %s, the card: %s)", where, text, tostring(rowHolds), tostring(cardHolds))
 							end
 						end
 						-- (found in task 4's renders: "No fused pets yet" ran out of the narrowed well at 568x320) the empty
@@ -1258,6 +1439,22 @@ local function clientScenarios()
 					end
 				end
 				T.check(seen["Fuse pets"] == true, tag .. ": (setup) with a Fusion Machine at home the Fusions tab's button reads \"Fuse pets\"")
+				T.check(#fusionMiss == 0, tag .. ": with no fused pet the Fusions line reads whole in the row or in the empty card, wherever either can hold it, and with no machine yet (Prestige 0, Prestige 1) at every phone size",
+					table.concat(fusionMiss, " ;; ", 1, math.min(#fusionMiss, 4)) .. fmt(" (%d)", #fusionMiss))
+				-- (design read, gap 2's second half) a same-layout relayout (the gui 1 px wider, then back) leaves the Fusions line
+				-- where it was: relayout hid it on every run of a short window until the next data refresh
+				feed({})
+				IC().Open("Fusions")
+				KC.advance(0.5)
+				local where0 = fusionLine(P)
+				Mock.SetViewport(s[1] + 1, s[2])
+				KC.advance(0.5)
+				local where1 = fusionLine(P)
+				Mock.SetViewport(s[1], s[2])
+				KC.advance(0.5)
+				local where2 = fusionLine(P)
+				T.check(where0 ~= "none" and where1 == where0 and where2 == where0, tag .. ": a same-layout relayout (the gui 1 px wider, then back) leaves the Fusions line where it was (Prestige 0, no fused pet)",
+					fmt("before %s, 1 px wider %s, back %s", where0, where1, where2))
 				-- the fifth state: a tap on a waiting reward's Claim, measured before the answer ("..."); the claim then times out
 				feed({ complete = all })
 				IC().Open("Common")
@@ -1494,7 +1691,9 @@ local function clientScenarios()
 	-- hc_idx_more_below
 	------------------------------------------------------------------------------------------------------------------
 	S.hc_idx_more_below = guarded("hc_idx_more_below", function()
-		local EXPECT = { ["568x320"] = 67, ["640x360"] = 61, ["844x390"] = 56, ["932x430"] = 56 }
+		-- (design read, Opus stand-in for Fable, gap 9: the cut tab shows its name down to its baseline, K.RAIL_TAB_GROW 15)
+		-- 667x375 and 812x375 (a 270 design px rail): 66, three whole tabs and 48 of the fourth, its name whole and its pips cut
+		local EXPECT = { ["568x320"] = 67, ["640x360"] = 61, ["667x375"] = 66, ["740x360"] = 61, ["812x375"] = 66, ["844x390"] = 56, ["896x414"] = 61, ["932x430"] = 56 }
 		local cases = {}
 		for _, s in ipairs(PHONES) do
 			cases[#cases + 1] = s
@@ -1503,6 +1702,9 @@ local function clientScenarios()
 			cases[#cases + 1] = { 844, hgt }
 		end
 		cases[#cases + 1] = { 844, 453 }
+		-- (design read, gap 9) a rail inside the band (207 to 214 design px) where the name rule has no answer under a grow of
+		-- 12: 327 px tall gives a 210 design px rail (the sweep's 330 gives 214, just past it)
+		cases[#cases + 1] = { 844, 327 }
 		for _, s in ipairs(cases) do
 			at(s[1], s[2], true, "idx more below", function(tag)
 				feed(REWARDS)
@@ -1566,16 +1768,29 @@ local function clientScenarios()
 					local c = crossing[1]
 					T.check(#crossing == 1 and c[2] >= 12 - 0.01 and c[3] >= 12 - 0.01, tag .. ": the rail at its top: exactly one tab crosses its foot, 12 px or more of it shown and 12 or more hidden",
 						#crossing == 1 and fmt("%s: %.1f shown, %.1f hidden", c[1], c[2], c[3]) or fmt("%d tabs cross the foot", #crossing))
-					-- the smallest such height: the rule worked out again from the list's height for every whole height below
+					-- (design read, gap 9: the 12/12 cut sliced "Legendary" across its letters at 667x375 and 812x375, the look the
+					-- lane's Gemini consult called a clipping bug) the cut tab's name label is in view down to its baseline: its
+					-- top plus its text size
+					local okName, howName = cueAtFoot(P, G)
+					T.check(okName, tag .. ": the rail at its top: the cut tab's name label is in view down to its baseline (its top plus its text size)", howName)
+					-- the smallest such height: the rule worked out again from the list's height for every whole height below; the
+					-- name's foot in design px is read off the tabs (the label's top in its tab plus its text size)
 					local L = G.view / k
 					local pad = (P.Pad and P.Pad.PaddingTop.Offset or 0)
 					local gap = K.RAIL_TAB_GAP or 0
 					local peek = 12 / k
+					local nameFoot = 0
+					for _, t in ipairs(G.tabs) do
+						local nm = t:FindFirstChild("GroupName", true)
+						if nm then
+							nameFoot = math.max(nameFoot, (rect(nm).Y - rect(t).Y) / k + nm.TextSize)
+						end
+					end
 					local function holds(hh)
 						for i = 0, #G.tabs - 1 do
 							local top = pad + i * (hh + gap)
 							if top < L and top + hh > L then
-								return L - top >= peek - 1e-6 and top + hh - L >= peek - 1e-6
+								return L - top >= math.max(peek, nameFoot) - 1e-6 and top + hh - L >= peek - 1e-6
 							end
 						end
 						return false

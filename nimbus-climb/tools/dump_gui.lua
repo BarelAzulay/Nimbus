@@ -4563,10 +4563,26 @@ end
 --                                under its foot on a phone (the down marker)
 -- menu:Index:<Tab>:rewards_both  Common's and Secret's sets complete (Uncommon claimed): a reward waits at each end of the
 --                                rail (both markers where the open tab is neither)
+-- menu:Index:Fusions:prestige1   (design read, Opus stand-in for Fable) the snapshot with a home at Prestige 1 and no Fusion
+--                                Machine, no fused pet: the Fusions tab's second how-to line ("Build the Fusion Machine...")
+-- menu:Index:Fusions:machine     the same home with the Fusion Machine, no fused pet: the third line ("Fuse 3 copies...") and
+--                                "Fuse pets"
 do
 	local menuScene = SCENARIOS.menu
 	local WAITING = { rewards_low = { Mythic = true }, rewards_both = { Common = true, Secret = true } }
+	local HOMES = {
+		prestige1 = { Level = 12, Prestige = 1, Stations = { Garden = 1 }, Garden = {}, Gym = {} },
+		machine = { Level = 21, Prestige = 1, Stations = { Garden = 1, FusionMachine = 1 }, Garden = {}, Gym = {} },
+	}
 	SCENARIOS.menu = function(window, tab, action, key)
+		local home = HOMES[tostring(action or "")]
+		if tostring(window or ""):lower() == "index" and home then
+			local snap = snapshot()
+			snap.Home = home
+			toClient("ProfileSync", snap)
+			advance(0.5)
+			return menuScene(window, tab, nil, key)
+		end
 		local waits = WAITING[tostring(action or "")]
 		if tostring(window or ""):lower() ~= "index" or not waits then
 			return menuScene(window, tab, action, key)
