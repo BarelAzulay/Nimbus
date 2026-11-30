@@ -1194,7 +1194,7 @@ end
 
 local function H_snapStrip()
 	local list = U.GroupList
-	if not (list and S.Tall and S.StripTabW) then
+	if not (list and S.Tall and S.StripTabW) or S.Rail then -- (hc-index) the portrait strip's alone
 		return
 	end
 	local pitch = (S.StripTabW + K.STRIP_GAP) * H_stripUnit() -- (playtest 2026-11-28 C41) in the canvas's units
@@ -1681,7 +1681,7 @@ local function buildGroupTile(group, index)
 		tween(tile.Pop, 0.12, { Scale = 1 })
 	end)
 	button.Activated:Connect(function()
-		safe("select group", selectGroup, group.Id)
+		safe("select group", selectGroup, group.Id, true)
 	end)
 	tile.Button = button
 	S.GroupTiles[group.Id] = tile
@@ -1725,7 +1725,7 @@ local function buildFusionTile(index)
 		tween(tile.Pop, 0.12, { Scale = 1 })
 	end)
 	button.Activated:Connect(function()
-		safe("select group", selectGroup, FUSIONS)
+		safe("select group", selectGroup, FUSIONS, true)
 	end)
 	tile.Button = button
 	S.FusionTile = tile
@@ -2434,7 +2434,9 @@ local function defaultPetOf(group)
 	return group.Pets[1] and group.Pets[1].Id or nil
 end
 
-function selectGroup(groupId)
+-- `picked`: a tab the player tapped, or the group the window was opened on (hc-index: on the rail that tab is brought
+-- whole into view, also when it is the open one; a refresh that rebuilds the Fusions list never moves the rail)
+function selectGroup(groupId, picked)
 	-- the Fusions tab is a pseudo group: the player's fused copies (keys), rebuilt when that set changes
 	local fusions = groupId == FUSIONS
 	local group = S.GroupById[groupId]
@@ -2447,7 +2449,14 @@ function selectGroup(groupId)
 	else
 		pets = group.Pets
 	end
-	local changed = S.GroupId ~= groupId or #S.TileOrder == 0 or (fusions and S.FusionSig ~= sig)
+	local groupChanged = S.GroupId ~= groupId or #S.TileOrder == 0
+	local changed = groupChanged or (fusions and S.FusionSig ~= sig)
+	-- (hc-index, 5b.2 "what may move it") the rail moves for a pick or a new group, never for a data refresh; the strip and
+	-- the columns reveal as they did
+	local reveal = changed
+	if S.Rail then
+		reveal = groupChanged or picked == true
+	end
 	S.GroupId = groupId
 	if S.ElementsShown then
 		showElements(false)
@@ -2476,7 +2485,7 @@ function selectGroup(groupId)
 	if U.FusionEmpty then
 		U.FusionEmpty.Visible = fusions and #pets == 0
 	end
-	if changed then
+	if reveal then
 		revealGroupTile(groupId)
 	end
 	refreshGroupTiles()
@@ -2972,7 +2981,8 @@ local function buildWindow()
 	U.PageDots = makeFrame(U.Groups, "PageDots", { Visible = false, ZIndex = 3 })
 	S.SnapToken = 0
 	U.GroupList:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
-		if not S.Tall then
+		-- (hc-index) the rail never snaps: only the player's scroll, a pick and a layout change move it, never a timer
+		if not S.Tall or S.Rail then
 			return
 		end
 		H_paintDots()
@@ -3159,7 +3169,8 @@ function IndexController.Open(groupId)
 	if not wasOpen then
 		U.Pop.Scale = 1
 	end
-	safe("select", selectGroup, target)
+	-- (hc-index) the group the window was opened on, or asked for, is brought whole into view on the rail
+	safe("select", selectGroup, target, (not wasOpen) or type(groupId) == "string")
 	safe("refresh", refreshAll)
 	syncTouch()
 	syncHud()
