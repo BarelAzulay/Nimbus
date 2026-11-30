@@ -16,7 +16,11 @@
 --                               opens the panel with the Group row "Soon"; a TroveRequest("Joined") (the account IS in the
 --                               group by the double) makes no IsInGroupAsync call and pays nothing (Cash, Tokens, the ask).
 --                               (If the Store ever ships on, the StorePreview line goes red beside smoke_store_switch's
---                               pin, by design: Studio would then show the Preview row.)
+--                               pin, by design: Studio would then show the Preview row.) README.md "The Sky Trove" gives
+--                               the switch-on steps in the plan's order (set Config.Trove.GroupId, rebuild, publish, then
+--                               one live test straight away) and promises no test "before players see it": a publish
+--                               reaches players at once (README "Publishing an update"). README.md is read from the
+--                               folder smoke.py runs in, the repo root (smoke_p2_final.lua's readFile)
 --   hc_c43_one_number           (server, booted) with nothing changed but Config.Trove.GroupId = 777 (set and restored
 --                               inside the check; at the start the loaded Config.Trove equals the block Config.lua ships,
 --                               evaluated from the source text field by field, so the only change is the check's own
@@ -25,7 +29,8 @@
 --                               Tokens; a lobby BUILT under 777 inside the check
 --                               (a second LobbyBuilder.Build() beside the booted lobby, which is set aside and put back:
 --                               the sign is written at build time, so toggling the number on a lobby built under 0 cannot
---                               change it) carries JoinTitle "Join the group!" (shown in the Title role's capitals) over
+--                               change it) carries JoinTitle "JOIN THE GROUP!" exactly (the source string "Join the
+--                               group!" as the Title role draws it, in capitals; smoke_lobby_shop_world.lua's pin) over
 --                               JoinReward "2,000 Cash + 200 Tokens" and no JoinSoon; the prompt opens the Group row "Open";
 --                               a verified join (one IsInGroupAsync call, asked with 777) pays exactly 2,000 Cash and 200
 --                               Tokens once and sets the ask; a second request, a second server (a second DataService copy
@@ -35,10 +40,11 @@
 --   hc_c43_soon_shipped_client  (client) the shipped client Config.Trove.GroupId is 0; the server's "Soon" state (GroupId 0)
 --                               renders the Group row "Coming soon" with no button shown, and Join asks Roblox nothing
 --   hc_c43_one_number_client    (client) the row follows the server's state only: the "Open" state with GroupId 777 shows
---                               the green "Join" (enabled) while the client's own Config copy still says 0 (and then 555:
---                               the prompt is still asked with 777); Join runs PromptJoinAsync(777) once and Joined sends
---                               TroveRequest("Joined") once; "Done" = "Done", disabled; back to "Soon" = "Coming soon", no
---                               button
+--                               the green "Join" (enabled) while the client's own Config copy still says 0; Join clicked
+--                               while that copy says 0 runs PromptJoinAsync(777) once and sends TroveRequest("Joined")
+--                               once (so the client neither reads nor gates on its own copy); clicked again with the copy
+--                               at 555, it asks 777 again and sends "Joined" once more; "Done" = "Done", disabled; back to
+--                               "Soon" = "Coming soon", no button
 -- Plain Lua 5.1 syntax only.
 
 local T = SmokeCommon.T
@@ -46,6 +52,7 @@ local guarded = SmokeCommon.guarded
 
 local SOON_SIGN = "Group rewards coming soon!"
 local JOIN_SIGN = "Join the group!"
+local JOIN_SIGN_SHOWN = "JOIN THE GROUP!" -- JOIN_SIGN as the Title role draws it (Theme.CapsRoles), exactly
 local REWARD_SIGN = "2,000 Cash + 200 Tokens"
 local SOON_ROW = "Coming soon"
 local ON_ID = 777
@@ -256,6 +263,30 @@ local function serverScenarios()
 		end
 		return out
 	end
+	-- one section of README.md (its heading line up to the next heading), read the way smoke_p2_final.lua's readFile
+	-- reads it: from the folder smoke.py runs in (the repo root); nil + why when it cannot
+	local function readmeSection(heading)
+		local here = (debug.getinfo(1, "S").source or ""):match("^=(.*)smoke_hc_trove%.lua$") or ""
+		local text
+		for _, path in ipairs({ "README.md", here .. "../README.md", "../README.md" }) do
+			local fh = io.open(path, "r")
+			if fh then
+				text = fh:read("*a")
+				fh:close()
+				break
+			end
+		end
+		if not text then
+			return nil, "README.md not found from the working directory (run tools/smoke.py from the repo root)"
+		end
+		local s = text:find("\n" .. heading .. "\r?\n")
+		if not s then
+			return nil, "README.md has no '" .. heading .. "' heading"
+		end
+		local body = text:sub(s + 1)
+		local e = body:find("\n#", 2, true)
+		return e and body:sub(1, e) or body
+	end
 
 	S.hc_c43_soon_shipped = guarded("hc_c43_soon_shipped", function()
 		if not K.needBoot() then
@@ -267,6 +298,24 @@ local function serverScenarios()
 		local block = troveBlock()
 		local shipped = block and block:match("\n%s*GroupId%s*=%s*([^,\n]+),")
 		T.check(block ~= nil and shipped == "0", "c43 soon: src/shared/Config.lua ships Config.Trove.GroupId = 0", tostring(shipped))
+		-- the owner's switch-on line (PLAN lane hc-trove: "set, rebuild, publish, then one live test"): in that order, the
+		-- test straight after the publish, and no test promised "before players see it" (a publish reaches players at once:
+		-- README "Publishing an update", Publish then Migrate to Latest Update)
+		local sec, whySec = readmeSection("### The Sky Trove")
+		-- (one space for every run of white space: the README wraps at 120 columns, and is CRLF in a Windows checkout)
+		local flat = sec and (sec:gsub("%s+", " "))
+		local line = flat and flat:match("To switch it on:(.-)The sign is written")
+		local function at(s)
+			return line and line:find(s, 1, true)
+		end
+		local steps = { "`Config.Trove.GroupId`", "rebuild", "publish", "live test straight away" }
+		local inOrder = line ~= nil
+		for i, s in ipairs(steps) do
+			inOrder = inOrder and at(s) ~= nil and (i == 1 or at(steps[i - 1]) < at(s))
+		end
+		T.check(inOrder and not at("before players"),
+			"c43 soon: README 'The Sky Trove' says how to switch it on in order (set Config.Trove.GroupId, rebuild, publish, then one live test straight away) and promises no test before players see it",
+			line or tostring(whySec))
 		-- the state
 		local svc = TS()
 		if not T.check(svc ~= nil and type(svc.State) == "function" and trovePrompt() ~= nil, "c43 soon: (precondition) TroveService and the chest's prompt") then
@@ -365,8 +414,9 @@ local function serverScenarios()
 			-- the world sign of a lobby built under 777
 			rebuild("c43 one number (lobby built under 777)", function(info)
 				local sg = joinSign(info.Shop and info.Shop.ItemShop and info.Shop.ItemShop.Model)
-				T.check(sg.JoinTitle ~= nil and string.upper(sg.JoinTitle.Text) == string.upper(JOIN_SIGN),
-					"c43 one number: the built Join sign's JoinTitle reads '" .. JOIN_SIGN .. "' (the Title role's capitals)", textOf(sg.JoinTitle))
+				T.check(sg.JoinTitle ~= nil and sg.JoinTitle.Text == JOIN_SIGN_SHOWN,
+					"c43 one number: the built Join sign's JoinTitle reads '" .. JOIN_SIGN_SHOWN .. "' exactly (the source string '" .. JOIN_SIGN .. "' in the Title role's capitals)",
+					textOf(sg.JoinTitle))
 				T.check(sg.JoinReward ~= nil and sg.JoinReward.Text == REWARD_SIGN, "c43 one number: ...over JoinReward '" .. REWARD_SIGN .. "'", textOf(sg.JoinReward))
 				T.check(sg.JoinSoon == nil, "c43 one number: ...and no JoinSoon line", textOf(sg.JoinSoon))
 			end)
@@ -586,14 +636,28 @@ local function clientScenarios()
 				join and (join.Text .. " shown " .. tostring(KC.isShown(join))))
 			local label = find(row, "Label")
 			T.check(label ~= nil and label.Text ~= SOON_ROW, "c43 one number client: ...and the row no longer reads '" .. SOON_ROW .. "'", label and label.Text)
-			Config.Trove.GroupId = 555
+			-- Join clicked while the client's own copy still says 0: a client that read its copy (asks 0) or gated on it
+			-- (asks nothing) turns this red
+			T.eq(Config.Trove.GroupId, 0, "c43 one number client: (precondition) the client's own Config copy says 0 at the first Join")
 			local mark = #Mock.RemoteLog
 			Mock.Click(join)
 			KC.advance(0.3)
 			local calls = KC.serverCalls("TroveRequest", mark)
-			T.check(#asked == 1 and asked[1] == ON_ID, "c43 one number client: Join runs PromptJoinAsync once with the server's id 777 (the client's own copy, 555, is not read)",
+			T.check(#asked == 1 and asked[1] == ON_ID, "c43 one number client: Join, clicked while the client's own copy says 0, runs PromptJoinAsync once with the server's id 777",
 				tostring(#asked) .. " / " .. tostring(asked[1]))
-			T.check(#calls == 1 and calls[1].args[1] == "Joined", "c43 one number client: Joined sends TroveRequest('Joined') once", tostring(#calls))
+			T.check(#calls == 1 and calls[1].args[1] == "Joined", "c43 one number client: ...and Joined sends TroveRequest('Joined') once", tostring(#calls))
+			-- again with the copy at a different number (555): still the server's 777
+			Config.Trove.GroupId = 555
+			join = find(panel, "JoinButton")
+			mark = #Mock.RemoteLog
+			if join then
+				Mock.Click(join)
+			end
+			KC.advance(0.3)
+			calls = KC.serverCalls("TroveRequest", mark)
+			T.check(#asked == 2 and asked[2] == ON_ID, "c43 one number client: Join clicked again with the client's copy at 555 asks 777 again (the copy is not read)",
+				tostring(#asked) .. " / " .. tostring(asked[2]))
+			T.check(#calls == 1 and calls[1].args[1] == "Joined", "c43 one number client: ...and sends TroveRequest('Joined') once more", tostring(#calls))
 			Config.Trove.GroupId = oldGid
 			KC.toClient("TroveState", stateOf("Done", ON_ID))
 			KC.advance(0.2)
