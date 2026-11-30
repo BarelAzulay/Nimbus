@@ -212,7 +212,9 @@ local K = {
 	CLAIM_SLIM_UNDER = 290,
 	-- (hc-index, Gemini's fix 1) the off-screen reward marker: MARK_W x MARK_H, the tab chip's gold block with the token and
 	-- an arrow (18 each: the 9-cell icons on whole px), pinned 2 px inside the rail's top or foot while a waiting reward's
-	-- chip is out of view; a still picture that takes no tap
+	-- chip is out of view; a still picture that takes no tap. (fix round) MARK_W x MARK_H is the block at a scale of 1 and
+	-- its floor: the icons' cells are whole screen px (18 screen px under a phone's 0.8 too), so there the block grows to
+	-- hold them as they draw (H_placeMarks)
 	MARK_W = 44,
 	MARK_H = 26,
 	SNAP_DELAY = 0.25, -- (12_index_badge B) seconds after the strip stops moving before it settles on whole tabs
@@ -1201,6 +1203,52 @@ local function H_paintMarkers()
 	up.Visible, down.Visible = showUp, showDown
 end
 
+-- (hc-index fix round, the Opus pre-read's finding 2) the marker's two icons placed by their drawn cells. PixelIcon draws an
+-- 18 px icon's cells on whole screen px (2 px cells from a 0.75 window up), so under a phone's 0.8 window each icon draws
+-- 18 screen px (22.5 design px), the token one cell more of hard shadow; placed by their 18 px boxes the coin ran into the
+-- arrow and over the block's top and its lip. In screen px now: 3 px from the block's sides to the cells, one cell between
+-- the token's cells (its shadow too) and the arrow's, both centred on the face above the lip with 1 px or more over and
+-- under the taller; the block is K.MARK_W x K.MARK_H or more (at a scale of 1 exactly that), on whole screen px. From
+-- relayout, once the window's scale is set (the cells are read after PixelIcon.Fit, so the kit's own rounding counts)
+local function H_placeMarks()
+	for _, mark in ipairs({ U.RewardUp, U.RewardDown }) do
+		local icons = mark and U.MarkIcons and U.MarkIcons[mark]
+		local token, arrow = icons and icons[1], icons and icons[2]
+		if token and arrow then
+			local s = math.max(PixelIcon.RestScale(mark), 0.01)
+			-- an icon's drawn cells, design px from its own box's corner (its R frames, or a sheet's art)
+			local function ink(icon)
+				PixelIcon.Fit(icon)
+				local b = nil
+				for _, c in ipairs(icon:GetChildren()) do
+					if c:IsA("GuiObject") and c.Size.X.Scale == 0 and c.Size.Y.Scale == 0 then
+						local x, y = c.Position.X.Offset, c.Position.Y.Offset
+						local r, f = x + c.Size.X.Offset, y + c.Size.Y.Offset
+						b = b and { math.min(b[1], x), math.min(b[2], y), math.max(b[3], r), math.max(b[4], f) } or { x, y, r, f }
+					end
+				end
+				return b
+			end
+			local t, a = ink(token), ink(arrow)
+			if t and a then
+				local function px(v) -- design px to whole screen px
+					return math.floor(v * s + 0.5)
+				end
+				local cell = tonumber(token:GetAttribute("CellPx")) or 2
+				local tw, th, aw, ah = px(t[3] - t[1]), px(t[4] - t[2]), px(a[3] - a[1]), px(a[4] - a[2])
+				local lip = px(PixelIcon.Px(3, s)) -- (the block's LipPx 3, on whole screen px as SignBlock draws it)
+				local inkW = tw + cell + aw
+				local w = math.max(px(K.MARK_W), inkW + 2 * 3)
+				local face = math.max(px(K.MARK_H) - lip, math.max(th, ah) + 2 * 1)
+				mark.Size = UDim2.fromOffset(w / s, (face + lip) / s)
+				local left = math.floor((w - inkW) / 2)
+				token.Position = UDim2.fromOffset(left / s - t[1], math.floor((face - th) / 2) / s - t[2])
+				arrow.Position = UDim2.fromOffset((left + tw + cell) / s - a[1], math.floor((face - ah) / 2) / s - a[2])
+			end
+		end
+	end
+end
+
 -- (hc-index) does a wrapped label's text read whole in `width` design px: every word fits, `maxLines` lines at most, at
 -- 14 screen px or more (a greedy wrap by measure, as the engine wraps)
 local function H_wrapFits(label, width, maxLines)
@@ -1292,21 +1340,30 @@ end
 -- screen px or more clear of the X); (3) on a short window the count ("Pet Index 20/35", measured at its widest, every
 -- pet found), where the title with it reads whole with 4 px to spare and ends 8 px or more left of Elements; (4) the
 -- word "Elements" on the block, from K.HEAD_WORD_W design px of window, where (3) still holds beside the wider block.
--- `w` the window's design width. Off the rail the title's box is put back (S.TitleBox)
+-- `w` the window's design width. Off the rail the title's box is put back: the kit's, at the header rim it has now
+-- (S.TitleBox). (fix round, found by the fix round's red run) SignKit's header moves the title and widens its box by the
+-- rim's change whenever the window's scale changes the rim's whole px (placePlate); the box as first seen carried the
+-- rim of that first scale, and put back as it was it drew the 1920x1080 title 0.1 px narrower after a first open at
+-- 1280x720 (the "same as base" pin, red with hc_idx_pc first in the client world). Under the rail the title's x is read
+-- where the kit has it now, for the same reason
 local function H_fitHead(w)
 	local E, X, title = U.ElementsButton, U.Panel and U.Panel.CloseButton, U.Panel and U.Panel.TitleLabel
 	if not (E and X and title) then
 		return
 	end
+	local plate = title.Parent
+	local rimNow = (plate and plate:IsA("GuiObject")) and plate.Position.X.Offset or 0
 	if not S.TitleBox then
-		S.TitleBox = { Size = title.Size, X = title.Position.X.Offset }
+		S.TitleBox = { Size = title.Size, Rim = rimNow }
 	end
 	if not S.Rail then
-		title.Size = S.TitleBox.Size
+		local box = S.TitleBox.Size
+		title.Size = UDim2.new(box.X.Scale, box.X.Offset + (rimNow - S.TitleBox.Rim), box.Y.Scale, box.Y.Offset)
 		E.Text = "Elements"
 		S.TitleCount = nil
 		return
 	end
+	local titleX = title.Position.X.Offset
 	local scale = math.max((U.Fit and U.Fit.Scale) or 1, 0.01)
 	local touch = UserInputService.TouchEnabled
 	-- the X: its middle (CloudUI's Signboard close, anchored at its centre) and its box once NeonKit.CloseBlock grew it to
@@ -1324,7 +1381,7 @@ local function H_fitHead(w)
 		return right + blockW + math.ceil(8 / scale) + 1 - rim
 	end
 	local function room(blockW)
-		return (w - 2 * rim) - S.TitleBox.X - reserveFor(blockW) - 1
+		return (w - 2 * rim) - titleX - reserveFor(blockW) - 1
 	end
 	local spare = math.ceil(4 / scale)
 	local total = totalPets()
@@ -1347,7 +1404,7 @@ local function H_fitHead(w)
 	E.Position = UDim2.new(1, -right, 0, touch and cy or K.HEAD_PLANK_Y)
 	E.Size = UDim2.fromOffset(blockW, blockH)
 	E.Text = word and "Elements" or ""
-	title.Size = UDim2.new(1, -(S.TitleBox.X + reserveFor(blockW)), S.TitleBox.Size.Y.Scale, S.TitleBox.Size.Y.Offset)
+	title.Size = UDim2.new(1, -(titleX + reserveFor(blockW)), S.TitleBox.Size.Y.Scale, S.TitleBox.Size.Y.Offset)
 	S.TitleCount = count
 end
 
@@ -1802,6 +1859,7 @@ local function relayout()
 	elseif rail then
 		H_clampRail()
 	end
+	H_placeMarks() -- (fix round) the marker's icons by their drawn cells at this scale
 	H_paintMarkers()
 end
 
@@ -3246,6 +3304,7 @@ local function buildWindow()
 	-- while it scrolls), drawn over the tabs, centred on the tabs' column so clear of the bar; a Frame with no button in it
 	-- and Active false on every part, so a tap goes to the tab under it and a flick that starts on it scrolls the rail
 	local colMid = K.RAIL_PAD_L + math.floor((K.RAIL_W - K.RAIL_PAD_L - K.RAIL_PAD_R) / 2)
+	U.MarkIcons = {} -- (fix round) [marker] = { token, arrow }: H_placeMarks places them by their drawn cells
 	for _, m in ipairs({ { "RewardUp", "arrowup", 0, 2 }, { "RewardDown", "arrowdown", 1, -2 } }) do
 		local mark = makeFrame(U.Groups, m[1], {
 			AnchorPoint = Vector2.new(0.5, m[3]),
@@ -3255,15 +3314,17 @@ local function buildWindow()
 			Active = false,
 			ZIndex = 6,
 		})
+		-- (fix round) a chip casts no shadow; the block grows past the kit's 30 px "chip" height on a phone (H_placeMarks), so
+		-- it says so itself (the kit's NoShadow attribute)
+		mark:SetAttribute("NoShadow", true)
 		CloudUI.SignBlock(mark, "Selected", { Face = GOLD, LipColor = SIGN.GoldLip, EdgePx = 2, LipPx = 3 })
-		-- the token and the arrow, 18 each, 2 px apart, centred on the face above the 3 px lip (the tick chip's rule)
-		local x0 = math.floor((K.MARK_W - (18 + 2 + 18)) / 2)
-		local y0 = math.max(0, math.floor((K.MARK_H - 3 - 18) / 2))
+		-- the token and the arrow, 18 each, on the face above the 3 px lip: placed by their drawn cells (H_placeMarks, from
+		-- relayout once the window's scale is set)
 		local token = PixelIcon.New(mark, "token", 18, PixelIcon.Own)
 		local arrow = PixelIcon.New(mark, m[2], 18, INK)
-		for i, icon in ipairs({ token, arrow }) do
+		U.MarkIcons[mark] = { token, arrow }
+		for _, icon in ipairs({ token, arrow }) do
 			if icon then
-				icon.Position = UDim2.fromOffset(x0 + (i - 1) * 20, y0)
 				icon.ZIndex = 7
 				for _, c in ipairs(icon:GetDescendants()) do
 					if c:IsA("GuiObject") then

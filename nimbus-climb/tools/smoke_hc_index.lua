@@ -13,16 +13,20 @@
 --                        pet's name whole at 14 px or more (568x320, all seven groups); nothing of the window off its dock
 --   hc_idx_no_snap       (844x390, 640x360) the rail put between two tabs stays there after 0.3, 0.8 and 2 s, a
 --                        ProfileSync, a claim's answer, the Fusions list rebuilding, a tap on a whole tab; a tap on the cut
---                        tab at the foot brings it whole and no further. Positive control: the portrait strip still snaps
+--                        tab at the foot brings it whole and no further; a same-layout relayout (Open() on the open window,
+--                        the gui 1 px wider) keeps it there, and clamps it to its end from 40 px past it (fix round).
+--                        Positive control: the portrait strip still snaps
 --   hc_idx_head          (phone sizes) Elements beside the X: a child of the panel's root, 44 px or more, 8 px clear of
 --                        the X, its top and foot within 1 px of the X's; the word at 812 px wide and up, the icon alone
 --                        below; the icon opens the chart and Esc comes back; the title whole with 4 px to spare, 8 px clear
 --                        of Elements, its count from 640x360 up, "Pet Index" at 568x320; by measure (1.3 x drops the count)
---   hc_idx_claim_row     (phone sizes, seven groups and Fusions, three states) the amount's ink 6 px clear of Claim; Claim
+--   hc_idx_claim_row     (phone sizes, seven groups and Fusions; five states: nothing to claim, a reward waiting, claimed,
+--                        a Fusion Machine at home ("Fuse pets"), a claim waiting for its answer ("...")) the amount's ink 6 px clear of Claim; Claim
 --                        44 x 88 px or more, its word whole at 14 px or more in every state; 112 wide at 568x320, 150 from
 --                        640x360; the Fusions line whole or hidden; the one green is Claim. Same as base: the send
 --   hc_idx_marker        (568x320, 640x360, 844x390) the off-screen reward marker: up / down / both / none, on the gold
---                        block with the token and the arrow, clear of the bar, gone once claimed; it takes no input;
+--                        block with the token and the arrow, clear of the bar, gone once claimed; the two icons' drawn
+--                        cells inside the block's face above its lip, a cell or more apart (fix round); it takes no input;
 --                        never on the portrait strip, never at 1280x720
 --   hc_idx_more_below    (phone sizes; 844 wide from 320 to 453 tall) the cue: exactly one tab crosses the rail's foot,
 --                        12 px or more of it shown and hidden; all tabs one height, the smallest from the base up by
@@ -38,6 +42,8 @@
 -- The base records (PLAN 5b.5): tools/fixtures/hc_index_base/{portrait_390x844, portrait_360x640, pc_1920x1080, claim_send}.txt,
 -- taken on the lane's cut by record mode (NC_HC_INDEX_RECORD=1 for one command): each "same as base" check then writes the
 -- scratch file <name>.txt.new and FAILS; the builder moves the scratch onto the record by hand. No check ever writes a record.
+-- The comparison folds the history two kit parts carry in the mock (the footer's FitBlocks split, the X's grown box: see
+-- folded()), and each pin shows it can fail, on a rectangle and on a folded part's name.
 -- Every check's first line is its setup ("the rail stands"; the portrait and 1920x1080 pins: it does not), so none passes on
 -- a strip. Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input and the measures are put back.
 
@@ -103,39 +109,40 @@ local function writeScratch(name, lines)
 	return true, path
 end
 
--- (found in task 1, PLAN 5b.5) the footer's progress bar is a SignKit.FitBlocks row: the kit lays its blocks' whole-px
--- split when the block count changes and on the row's own AbsoluteSize signal, and the mock signals no size but the
--- ScreenGuis' (Mock.SetViewport). In the mock the split so keeps the run's history: the base itself gives 0.1 px other
--- blocks at 1920x1080 after two kit-b scenarios (evidence hc-index/probe_base_pc_order.log), and a turn lays the row
--- where a fresh window does not. The pins read that row by its own line (its rectangle) and its block count, never by
--- its blocks' rectangles. The same for the window's X: NeonKit.CloseBlock grows it about its centre to CloseMin screen
--- px under the smallest window scale it has seen and never shrinks it (the kit's rule), so its size is the run's
--- history too (the base at 1920x1080: 51.8 px after a run at 0.85, 55.0 after one at 0.8, the same centre). The pins
--- read the X by its centre, to the whole px. Every other line is read as it is
+-- (found in task 1, PLAN 5b.5; narrowed in the fix round, the Opus pre-read's finding 6) two kit parts carry the run's
+-- history in the mock; the pins read all of them but that history:
+-- * the footer's progress bar is a SignKit.FitBlocks row: the kit lays its blocks' whole-px split when the block count
+--   changes and on the row's own AbsoluteSize signal, and the mock signals no size but the ScreenGuis' (Mock.SetViewport).
+--   So the split keeps the run's history: the base itself gives 0.1 px other blocks at 1920x1080 after two kit-b scenarios
+--   (evidence hc-index/probe_base_pc_order.log), and a turn lays the row's blocks, their faces and lips other widths,
+--   heights and places than a fresh window does. The row's own line is read as it is; every line of a block and its parts
+--   by its name path, class and text, never by its rectangle.
+-- * the window's X: NeonKit.CloseBlock grows it about its centre to CloseMin screen px under the smallest window scale it
+--   has seen and never shrinks it (the kit's rule), so its box is the run's history too (the base at 1920x1080: 51.8 px
+--   after a run at 0.85, 55.0 after one at 0.8, the same centre). The X is read by its centre to the whole px, its class,
+--   text and text size; a part drawn at its size (its lip, its shine) by name path, class, height and text; its mark and
+--   the mark's cells (centred on it: the same in both) as they are.
+-- Every other line is read as it is
 local FOLD = "/Footer/Bar/Block%d"
 local CLOSE = "/IndexPanel/Close"
+local RECT = "^(.-) (%-?%d+%.%d),(%-?%d+%.%d) (%d+%.%d)x(%d+%.%d)(.*)$"
 local function folded(lines)
-	local out, n, at = {}, 0, nil
+	local out = {}
 	for _, line in ipairs(lines) do
-		if line:find(FOLD) then
-			if line:match("/Footer/Bar/Block%d+ ") then
-				n = n + 1
-			end
-			if not at then
-				out[#out + 1] = ""
-				at = #out
-			end
+		local a, x, y, w, h, b = line:match(RECT)
+		if not a then
+			out[#out + 1] = line
+		elseif line:find(FOLD) then
+			out[#out + 1] = a .. " (the FitBlocks row's split)" .. b
+		elseif line:find(CLOSE .. "/CloseMark", 1, true) then
+			out[#out + 1] = line
 		elseif line:find(CLOSE .. "/", 1, true) then
-			-- (the X's own parts: the kit's, drawn at the X's size)
+			out[#out + 1] = fmt("%s (at the X's size) h %s%s", a, h, b)
 		elseif line:find(CLOSE .. " ", 1, true) then
-			local x, y, w, h = line:match(" (%-?%d+%.%d),(%-?%d+%.%d) (%d+%.%d)x(%d+%.%d)")
-			out[#out + 1] = x and fmt("(the X: its centre %.0f,%.0f)", tonumber(x) + tonumber(w) / 2, tonumber(y) + tonumber(h) / 2) or line
+			out[#out + 1] = fmt("%s (its centre %.0f,%.0f)%s", a, tonumber(x) + tonumber(w) / 2, tonumber(y) + tonumber(h) / 2, b)
 		else
 			out[#out + 1] = line
 		end
-	end
-	if at then
-		out[at] = fmt("(the footer's FitBlocks row: %d blocks)", n)
 	end
 	return out
 end
@@ -176,6 +183,20 @@ local function planted(want)
 	return copy
 end
 
+-- (fix round, the Opus pre-read's finding 6) a copy of a record with the first line that matches `pat` renamed (an "X" after
+-- its name path): -> the copy, that line (nil where none matches)
+local function plantedName(want, pat, plain)
+	local copy, hit = {}, nil
+	for i, line in ipairs(want) do
+		copy[i] = line
+		if not hit and line:find(pat, 1, plain) then
+			copy[i] = (line:gsub("^(%S+)", "%1X", 1))
+			hit = line
+		end
+	end
+	return copy, hit
+end
+
 -- a "same as base" pin: in record mode the scratch file and a failure; else the record compared (and shown to be able to
 -- fail with a planted copy)
 local function asBase(tag, name, lines)
@@ -192,6 +213,14 @@ local function asBase(tag, name, lines)
 	T.check(ok, tag .. ": same as base: equals the base record " .. name .. ".txt", how)
 	local okP = sameLines(planted(want), want)
 	T.check(not okP, tag .. ": (the pin can fail) a copy of the record with one rectangle or id changed reads as different")
+	-- (fix round, the Opus pre-read's finding 6) the folded parts are still read: their names, classes and texts
+	for _, which in ipairs({ { FOLD .. "/", false, "a footer block's part" }, { CLOSE .. "/", true, "one of the X's parts" } }) do
+		local copy, hit = plantedName(want, which[1], which[2])
+		if hit then
+			local okN = sameLines(copy, want)
+			T.check(not okN, tag .. ": (the pin can fail) a copy of the record with " .. which[3] .. " renamed reads as different", hit)
+		end
+	end
 end
 
 ----------------------------------------------------------------------------------------------------------------------
@@ -443,7 +472,7 @@ local function clientScenarios()
 	end
 
 	-- a profile like dump_gui.lua's snapshot (two owned pets of every rarity but Secret), plus the given groups' pets all
-	-- found (complete), claimed groups, every pet found (all), fused copies (Tiers)
+	-- found (complete), claimed groups, every pet found (all), fused copies (Tiers), a home (home)
 	local function profile(opts)
 		opts = opts or {}
 		local PC = shared("PetCatalog")
@@ -472,6 +501,9 @@ local function clientScenarios()
 		}
 		if opts.tiers then
 			snap.Tiers = opts.tiers
+		end
+		if opts.home then
+			snap.Home = opts.home -- (fix round) a home with stations: the Fusions tab's "Fuse pets"
 		end
 		return snap
 	end
@@ -956,6 +988,51 @@ local function clientScenarios()
 					T.check(inside(r, rect(P.List)) and math.abs(r.B - foot) <= 0.6, tag .. ": a tap on the cut tab at the foot (" .. cutTab.Name .. ") brings it whole into view and moves nothing more",
 						fmt("%s, its foot %.1f, the list's foot less its padding %.1f", show(r), r.B, foot))
 				end
+				-- (fix round, the Opus pre-read's finding 1; 5b.2 "never a reset there", 15.6 point 3) a same-layout relayout keeps
+				-- the rail where the player left it and only clamps it. Two such runs: an Open on the open window with no group
+				-- named (it keeps the open group and reveals nothing), and the gui's size changed by 1 px (845 wide: the same
+				-- layout). No group is named, so no reveal can hide a reset; the rail is put at 37 and 40 px past its end by hand
+				local function selectedTab()
+					for _, t in ipairs(tabs(P)) do
+						if t:GetAttribute("Selected") == true then
+							return t.Name
+						end
+					end
+					return "none"
+				end
+				local function relaid(how)
+					if how == "open" then
+						IC().Open()
+					else
+						Mock.SetViewport(s[1] + 1, s[2])
+					end
+					KC.advance(0.5)
+				end
+				for _, how in ipairs({ "open", "nudge" }) do
+					local what = (how == "open") and "Open() on the open window, no group named" or fmt("the gui's size changed by 1 px (%dx%d)", s[1] + 1, s[2])
+					local openTab = selectedTab()
+					setCanvasY(P, 37)
+					relaid(how)
+					T.check(P.Groups:GetAttribute("Rail") == true and selectedTab() == openTab, tag .. ": (setup) " .. what .. " keeps the rail and the open group",
+						fmt("Rail %s, open %s then %s", tostring(P.Groups:GetAttribute("Rail")), openTab, selectedTab()))
+					still("after a same-layout relayout: " .. what)
+					if how == "nudge" then
+						Mock.SetViewport(s[1], s[2])
+						KC.advance(0.5)
+						still(fmt("after the gui's size went back to %dx%d", s[1], s[2]))
+					end
+					setCanvasY(P, railGeom(P).endY + 40)
+					relaid(how)
+					local G2 = railGeom(P)
+					local fus = tabByName(P, "Group_Fusions")
+					T.check(math.abs(P.List.CanvasPosition.Y - G2.endY) <= 0.6 and math.abs(P.List.CanvasPosition.X) <= 0.01 and fus ~= nil and inside(rect(fus), rect(P.List)),
+						tag .. ": the rail put 40 px past its end is clamped to its end by a same-layout relayout (" .. what .. "), Fusions whole in view",
+						fmt("canvas %s, the end %.1f; Fusions %s, list %s", tostring(P.List.CanvasPosition), G2.endY, fus and show(rect(fus)) or "-", show(rect(P.List))))
+					if how == "nudge" then
+						Mock.SetViewport(s[1], s[2])
+						KC.advance(0.5)
+					end
+				end
 			end)
 		end
 		-- positive control: the portrait strip still snaps to whole tabs (the base's snap lives, and it is the strip's alone)
@@ -1075,10 +1152,14 @@ local function clientScenarios()
 			all[g.Id] = true
 			claimedAll[g.Id] = true
 		end
+		-- (fix round, the Opus pre-read's finding 3) a fourth fixture: a Fusion Machine at home, so the Fusions tab's button reads
+		-- "Fuse pets" (5b.2 names it among Claim's longer words; H_fitClaimRow sizes for it). The fifth state, "..." (a claim
+		-- waiting for its answer), is a tap on a waiting reward's Claim, measured before the answer (below)
 		local STATES = {
 			{ "nothing to claim", {} },
 			{ "a reward waiting", { complete = all } },
 			{ "claimed", { claimed = claimedAll } },
+			{ "a Fusion Machine at home", { home = { Level = 1, Prestige = 1, Stations = { FusionMachine = 1 } } } },
 		}
 		local function green(c)
 			return c and c.G > c.R + 0.2 and c.G > c.B + 0.2
@@ -1099,7 +1180,68 @@ local function clientScenarios()
 					return
 				end
 				local K = IC().Metrics
-				local bad = {}
+				local bad, seen = {}, {}
+				-- one row, measured as shown now: `where` names the state and the group
+				local function measureRow(where, gid)
+					local c = P.Claim
+					seen[c.Text] = true
+					local k = scaleOf(c)
+					local cr = rect(c)
+					if not (shown(c) and (cr.B - cr.Y) >= 44 - 0.01 and (cr.R - cr.X) >= 88 - 0.01 and inside(cr, rect(P.Rewards))) then
+						bad[#bad + 1] = where .. ": Claim " .. show(cr)
+					end
+					local pad = c:FindFirstChildOfClass("UIPadding")
+					local inner = (cr.R - cr.X) - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * k or 0)
+					local tw = realW(c.Text, c.TextSize * k, c.Font)
+					if c.TextSize * k < 14 - 0.01 or tw > inner + 0.01 or c.TextScaled then
+						bad[#bad + 1] = fmt("%s: Claim's %q %.1f px in %.1f at %.1f px", where, c.Text, tw, inner, c.TextSize * k)
+					end
+					local wantW = (s[1] == 568) and K.CLAIM_W_SLIM or 150
+					if type(wantW) ~= "number" or math.abs((cr.R - cr.X) - wantW * k) > 0.5 then
+						bad[#bad + 1] = fmt("%s: Claim %.1f px wide, want %s design px", where, cr.R - cr.X, tostring(wantW))
+					end
+					if gid ~= "Fusions" then
+						if shown(P.Amount) then
+							local ink = inkBox(P.Amount)
+							if ink.R > cr.X - 6 + 0.01 then
+								bad[#bad + 1] = fmt("%s: the amount %q ends %.1f, Claim at %.1f", where, P.Amount.Text, ink.R, cr.X)
+							end
+						end
+					else
+						if shown(P.Sub) then
+							local lines, widest, room = wrapped(P.Sub)
+							local tall = lines * P.Sub.TextSize * scaleOf(P.Sub) * (tonumber(P.Sub.LineHeight) or 1)
+							if lines > 2 or widest > room + 0.5 or P.Sub.TextSize * scaleOf(P.Sub) < 14 - 0.01 or tall > P.Sub.AbsoluteSize.Y + 0.5 or not inside(rect(P.Sub), rect(P.Rewards)) then
+								bad[#bad + 1] = fmt("%s: the Fusions line %d lines, widest %.1f in %.1f, %.1f tall in %.1f", where, lines, widest, room, tall, P.Sub.AbsoluteSize.Y)
+							end
+						end
+						-- (found in task 4's renders: "No fused pets yet" ran out of the narrowed well at 568x320) the empty
+						-- card's shown words read whole: each word inside its label by measure, one line unless the label
+						-- wraps, as tall as its box holds, at 14 px or more, the label inside the well
+						local empty = P.Well and P.Well:FindFirstChild("FusionEmpty")
+						if empty and shown(empty) then
+							for _, d in ipairs(empty:GetChildren()) do
+								if d:IsA("TextLabel") and shown(d) and d.Text ~= "" then
+									local lines, widest, room = wrapped(d)
+									local size = d.TextSize * scaleOf(d)
+									local tall = lines * size * (tonumber(d.LineHeight) or 1)
+									if widest > room + 0.5 or (lines > 1 and not d.TextWrapped) or tall > d.AbsoluteSize.Y + 0.5 or size < 14 - 0.01 or not inside(rect(d), rect(P.Well)) then
+										bad[#bad + 1] = fmt("%s: the empty card's %s %q %d line(s), widest %.1f in %.1f, %.1f tall in %.1f, at %.1f px", where, d.Name, d.Text, lines, widest, room, tall, d.AbsoluteSize.Y, size)
+									end
+								end
+							end
+						end
+					end
+					local greens = {}
+					for _, d in ipairs(P.Gui:GetDescendants()) do
+						if d:IsA("GuiButton") and shown(d) and green(faceOf(d)) then
+							greens[#greens + 1] = d.Name
+						end
+					end
+					if not (#greens == 0 or (#greens == 1 and greens[1] == "Claim")) then
+						bad[#bad + 1] = where .. ": greens " .. table.concat(greens, ", ")
+					end
+				end
 				for _, st in ipairs(STATES) do
 					feed(st[2])
 					for _, gid in ipairs((function()
@@ -1112,67 +1254,22 @@ local function clientScenarios()
 					end)()) do
 						IC().Open(gid)
 						KC.advance(0.5)
-						local c = P.Claim
-						local k = scaleOf(c)
-						local cr = rect(c)
-						local where = fmt("%s / %s", st[1], gid)
-						if not (shown(c) and (cr.B - cr.Y) >= 44 - 0.01 and (cr.R - cr.X) >= 88 - 0.01 and inside(cr, rect(P.Rewards))) then
-							bad[#bad + 1] = where .. ": Claim " .. show(cr)
-						end
-						local pad = c:FindFirstChildOfClass("UIPadding")
-						local inner = (cr.R - cr.X) - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * k or 0)
-						local tw = realW(c.Text, c.TextSize * k, c.Font)
-						if c.TextSize * k < 14 - 0.01 or tw > inner + 0.01 or c.TextScaled then
-							bad[#bad + 1] = fmt("%s: Claim's %q %.1f px in %.1f at %.1f px", where, c.Text, tw, inner, c.TextSize * k)
-						end
-						local wantW = (s[1] == 568) and K.CLAIM_W_SLIM or 150
-						if type(wantW) ~= "number" or math.abs((cr.R - cr.X) - wantW * k) > 0.5 then
-							bad[#bad + 1] = fmt("%s: Claim %.1f px wide, want %s design px", where, cr.R - cr.X, tostring(wantW))
-						end
-						if gid ~= "Fusions" then
-							if shown(P.Amount) then
-								local ink = inkBox(P.Amount)
-								if ink.R > cr.X - 6 + 0.01 then
-									bad[#bad + 1] = fmt("%s: the amount %q ends %.1f, Claim at %.1f", where, P.Amount.Text, ink.R, cr.X)
-								end
-							end
-						else
-							if shown(P.Sub) then
-								local lines, widest, room = wrapped(P.Sub)
-								local tall = lines * P.Sub.TextSize * scaleOf(P.Sub) * (tonumber(P.Sub.LineHeight) or 1)
-								if lines > 2 or widest > room + 0.5 or P.Sub.TextSize * scaleOf(P.Sub) < 14 - 0.01 or tall > P.Sub.AbsoluteSize.Y + 0.5 or not inside(rect(P.Sub), rect(P.Rewards)) then
-									bad[#bad + 1] = fmt("%s: the Fusions line %d lines, widest %.1f in %.1f, %.1f tall in %.1f", where, lines, widest, room, tall, P.Sub.AbsoluteSize.Y)
-								end
-							end
-							-- (found in task 4's renders: "No fused pets yet" ran out of the narrowed well at 568x320) the empty
-							-- card's shown words read whole: each word inside its label by measure, one line unless the label
-							-- wraps, as tall as its box holds, at 14 px or more, the label inside the well
-							local empty = P.Well and P.Well:FindFirstChild("FusionEmpty")
-							if empty and shown(empty) then
-								for _, d in ipairs(empty:GetChildren()) do
-									if d:IsA("TextLabel") and shown(d) and d.Text ~= "" then
-										local lines, widest, room = wrapped(d)
-										local size = d.TextSize * scaleOf(d)
-										local tall = lines * size * (tonumber(d.LineHeight) or 1)
-										if widest > room + 0.5 or (lines > 1 and not d.TextWrapped) or tall > d.AbsoluteSize.Y + 0.5 or size < 14 - 0.01 or not inside(rect(d), rect(P.Well)) then
-											bad[#bad + 1] = fmt("%s: the empty card's %s %q %d line(s), widest %.1f in %.1f, %.1f tall in %.1f, at %.1f px", where, d.Name, d.Text, lines, widest, room, tall, d.AbsoluteSize.Y, size)
-										end
-									end
-								end
-							end
-						end
-						local greens = {}
-						for _, d in ipairs(P.Gui:GetDescendants()) do
-							if d:IsA("GuiButton") and shown(d) and green(faceOf(d)) then
-								greens[#greens + 1] = d.Name
-							end
-						end
-						if not (#greens == 0 or (#greens == 1 and greens[1] == "Claim")) then
-							bad[#bad + 1] = where .. ": greens " .. table.concat(greens, ", ")
-						end
+						measureRow(fmt("%s / %s", st[1], gid), gid)
 					end
 				end
-				T.check(#bad == 0, tag .. ": in every state and on every group and Fusions: Claim 44 px tall and 88 wide or more, its word whole at 14 px or more, "
+				T.check(seen["Fuse pets"] == true, tag .. ": (setup) with a Fusion Machine at home the Fusions tab's button reads \"Fuse pets\"")
+				-- the fifth state: a tap on a waiting reward's Claim, measured before the answer ("..."); the claim then times out
+				feed({ complete = all })
+				IC().Open("Common")
+				KC.advance(0.5)
+				local before = #Mock.RemoteLog
+				Mock.Click(P.Claim)
+				KC.advance(0.1)
+				T.check(#claimSends(before) == 1 and P.Claim.Text == "...", tag .. ": (setup) a tap on Common's waiting reward sends IndexClaim and Claim reads \"...\" before the answer",
+					fmt("%d sends, Claim %q", #claimSends(before), P.Claim.Text))
+				measureRow("a claim waiting for its answer / Common", "Common")
+				KC.advance((K.CLAIM_TIMEOUT or 5) + 0.5)
+				T.check(#bad == 0, tag .. ": in every state (nothing to claim, a reward waiting, claimed, a Fusion Machine at home, a claim waiting for its answer) and on every group and Fusions: Claim 44 px tall and 88 wide or more, its word whole at 14 px or more, "
 					.. (s[1] == 568 and "K.CLAIM_W_SLIM" or "150") .. " wide; the amount's ink 6 px or more left of Claim; the Fusions line whole or not shown; the empty Fusions card's words whole in the well; the one green is Claim",
 					table.concat(bad, " ;; ", 1, math.min(#bad, 6)) .. fmt(" (%d)", #bad))
 			end)
@@ -1211,6 +1308,39 @@ local function clientScenarios()
 		local function states(P)
 			return P.Up ~= nil and shown(P.Up), P.Down ~= nil and shown(P.Down)
 		end
+		-- (fix round, the Opus pre-read's finding 2) the marker's two icons as they draw: PixelIcon puts an 18 px icon's cells on
+		-- whole screen px (2 px cells under the phone's 0.8 window: 18 screen px, not 14.4), so their boxes say nothing; their
+		-- drawn cells (the R frames, the token's hard shadow too, or a sheet's art) are what the player sees
+		local function cellsOf(icon)
+			local box = nil
+			for _, c in ipairs(icon and icon:GetChildren() or {}) do
+				if c:IsA("GuiObject") and shown(c) and c.AbsoluteSize.X > 0 and c.AbsoluteSize.Y > 0 then
+					local r = rect(c)
+					box = box and { X = math.min(box.X, r.X), Y = math.min(box.Y, r.Y), R = math.max(box.R, r.R), B = math.max(box.B, r.B) } or r
+				end
+			end
+			return box
+		end
+		local function drawnClean(tag, m, arrowName)
+			local token, arrow = nil, nil
+			for _, d in ipairs(m:GetChildren()) do
+				local n = d:GetAttribute("PixelIcon")
+				if n == "token" then
+					token = d
+				elseif n == arrowName then
+					arrow = d
+				end
+			end
+			local tr, ar = cellsOf(token), cellsOf(arrow)
+			local box = rect(m)
+			local lip = m:FindFirstChild("Lip")
+			local face = { X = box.X, Y = box.Y, R = box.R, B = (lip and shown(lip)) and rect(lip).Y or box.B }
+			local cell = (token and tonumber(token:GetAttribute("CellPx"))) or 2
+			local apart = tr ~= nil and ar ~= nil and (ar.X >= tr.R + cell - 0.05 or tr.X >= ar.R + cell - 0.05)
+			T.check(apart and inside(tr, face, 0.05) and inside(ar, face, 0.05),
+				tag .. ": " .. m.Name .. "'s token and arrow draw inside the block's face above its lip, a cell or more apart (their whole-px cells, the token's shadow too)",
+				fmt("token cells %s, arrow cells %s, face %s, a cell %s px", show(tr), show(ar), show(face), tostring(cell)))
+		end
 		for _, s in ipairs({ { 568, 320 }, { 640, 360 }, { 844, 390 } }) do
 			at(s[1], s[2], true, "idx marker", function(tag)
 				feed({ complete = { Common = true } })
@@ -1238,6 +1368,7 @@ local function clientScenarios()
 						fmt("%s in %s, the column's middle %.1f, lane from %.1f", show(r), show(g), colMid, lane))
 					T.check(have.token and have.arrowup and P.Up.BackgroundColor3 == Theme.Sign.Gold, tag .. ": RewardUp is the token and the up arrow on the gold block",
 						fmt("token %s, arrowup %s, face %s", tostring(have.token), tostring(have.arrowup), tostring(P.Up.BackgroundColor3)))
+					drawnClean(tag, P.Up, "arrowup")
 				end
 				-- the marker takes no input: a child of Groups, no button in it, Active false on every part; the tab under it opens
 				local buttons, active = {}, {}
@@ -1301,6 +1432,7 @@ local function clientScenarios()
 						and have.token and have.arrowdown and P.Down.BackgroundColor3 == Theme.Sign.Gold,
 						tag .. ": RewardDown sits 2 px inside the rail's foot, whole, centred on the tabs' column, clear of the bar: the token and the down arrow on the gold block",
 						fmt("%s, the column's middle %.1f, token %s, arrowdown %s", show(r), colMid, tostring(have.token), tostring(have.arrowdown)))
+					drawnClean(tag, P.Down, "arrowdown")
 				end
 				-- the state one step after the canvas moves: Mythic's chip whole in view -> none
 				local my = tabByName(P, "Group_Mythic")
