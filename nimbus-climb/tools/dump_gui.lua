@@ -4557,6 +4557,37 @@ do
 end
 -- [hc-windows] end
 
+-- [hc-index] begin
+-- menu:Index:<Tab>:rewards_low   (held-calls IDX, PLAN 5b.7) the fixture of menu:Index:<Tab>:rewards (Uncommon complete and
+--                                claimed) with Mythic's set complete in place of Common's: a reward waits low on the rail,
+--                                under its foot on a phone (the down marker)
+-- menu:Index:<Tab>:rewards_both  Common's and Secret's sets complete (Uncommon claimed): a reward waits at each end of the
+--                                rail (both markers where the open tab is neither)
+do
+	local menuScene = SCENARIOS.menu
+	local WAITING = { rewards_low = { Mythic = true }, rewards_both = { Common = true, Secret = true } }
+	SCENARIOS.menu = function(window, tab, action, key)
+		local waits = WAITING[tostring(action or "")]
+		if tostring(window or ""):lower() ~= "index" or not waits then
+			return menuScene(window, tab, action, key)
+		end
+		local snap = snapshot()
+		local PetCatalog = req("shared/PetCatalog", true)
+		for _, g in ipairs(PetCatalog and PetCatalog.IndexGroups() or {}) do
+			if waits[g.Id] or g.Id == "Uncommon" then
+				for _, def in ipairs(g.Pets) do
+					snap.Discovered[def.Id] = true
+				end
+			end
+		end
+		snap.IndexClaimed = { Uncommon = true }
+		toClient("ProfileSync", snap)
+		advance(0.5)
+		return menuScene(window, tab, nil, key)
+	end
+end
+-- [hc-index] end
+
 -- [lobby-shop] begin
 -- gems                  lobby-shop Task 15 (spec 5.7, pitch gemlook A): the drawn cut gem (client/UI/GemIcon) over the lobby
 --                       HUD (its Gems coin: the navy badge with the cyan ring, top right): icons at 16 / 20 / 24 / 32 / 96 px

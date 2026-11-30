@@ -1,17 +1,1629 @@
--- smoke_hc_index.lua: the held-calls lane `hc-index` (IDX; micro after wave 1b, .superpowers/held-calls/PLAN.md section 5b).
--- Wave 0 scaffold: no scenarios yet. Both worlds (ARGS.context picks the half; the phone world loads the client half);
--- registered on its own hc(...) line in tools/smoke.py, which loads this file in both worlds even while its name lists
--- are empty (an unwired smoke_*.lua fails the run). The lane adds a scenario here and its name to the matching list on
--- that line (pure / server / client / mobile), and edits only this file, that line and its tools/README.md row.
--- Plain Lua 5.1 syntax only.
+-- smoke_hc_index.lua: the held-calls lane `hc-index` (IDX; micro after wave 1b, .superpowers/held-calls/PLAN.md section 5b:
+-- the owner's pick C, the Pet Index's rarity tabs as a rail down the window's left side on landscape screens).
+-- Both worlds: the records' control runs in the server world (pure), the phone checks in the phone world (`mobile`), the PC
+-- check in the client world (`client`); registered on its own hc(...) line in tools/smoke.py.
+--   hc_idx_record_safe   (pure) record mode never writes a record: no scratch record is left in the folder; with the
+--                        variable answered "1" the one writing helper writes <name>.txt.new and the four records stay
+--                        byte for byte; without it nothing is written; the file holds exactly one writing open, the helper's
+--   hc_idx_rail          (phone sizes) the eight tabs stand in order down the rail, 144 design px wide, 44 px tall or more,
+--                        none cut at the side or under the bar, names whole at 18 or more; the tabs overflow and the bar is
+--                        the kit's; no page dots; each group opened shows its tab gold and whole; Fusions whole at the
+--                        canvas's end; the canvas's X 0; the chip 24 / 19 and the tick 24 on every cue height; the pets'
+--                        well takes the strip's height (the table of 5b.2), two tiles a row or more, whole; every found
+--                        pet's name whole at 14 px or more (568x320, all seven groups); nothing of the window off its dock
+--   hc_idx_no_snap       (844x390, 640x360) the rail put between two tabs stays there after 0.3, 0.8 and 2 s, a
+--                        ProfileSync, a claim's answer, the Fusions list rebuilding, a tap on a whole tab; a tap on the cut
+--                        tab at the foot brings it whole and no further. Positive control: the portrait strip still snaps
+--   hc_idx_head          (phone sizes) Elements beside the X: a child of the panel's root, 44 px or more, 8 px clear of
+--                        the X, its top and foot within 1 px of the X's; the word at 812 px wide and up, the icon alone
+--                        below; the icon opens the chart and Esc comes back; the title whole with 4 px to spare, 8 px clear
+--                        of Elements, its count from 640x360 up, "Pet Index" at 568x320; by measure (1.3 x drops the count)
+--   hc_idx_claim_row     (phone sizes, seven groups and Fusions, three states) the amount's ink 6 px clear of Claim; Claim
+--                        44 x 88 px or more, its word whole at 14 px or more in every state; 112 wide at 568x320, 150 from
+--                        640x360; the Fusions line whole or hidden; the one green is Claim. Same as base: the send
+--   hc_idx_marker        (568x320, 640x360, 844x390) the off-screen reward marker: up / down / both / none, on the gold
+--                        block with the token and the arrow, clear of the bar, gone once claimed; it takes no input;
+--                        never on the portrait strip, never at 1280x720
+--   hc_idx_more_below    (phone sizes; 844 wide from 320 to 453 tall) the cue: exactly one tab crosses the rail's foot,
+--                        12 px or more of it shown and hidden; all tabs one height, the smallest from the base up by
+--                        K.RAIL_TAB_GROW that meets it; the gap K.RAIL_TAB_GAP, never under the drawn edge; the bar draws
+--   hc_idx_portrait_same (390x844, 360x640) same as base: the portrait window's tree equals the base record
+--   hc_idx_turn          844x390 -> 390x844 -> 844x390 with the window open: the portrait tree is the record's, the second
+--                        landscape tree the first's; scrolled to the ends before each turn: the canvas reset, the open
+--                        tab whole
+--   hc_idx_pc            (client world) 1280x720: the rail with all eight tabs whole and nothing to scroll, the 1080p tab's
+--                        sizes, Elements' word on the band, the title "Pet Index" and the footer's count, the header, the
+--                        reward line and the detail card whole, three tiles a row; 995x453: the rail overflows with its
+--                        thumb, hc_c11_short_dock's three Index rules; 1920x1080 same as base (the record)
+-- The base records (PLAN 5b.5): tools/fixtures/hc_index_base/{portrait_390x844, portrait_360x640, pc_1920x1080, claim_send}.txt,
+-- taken on the lane's cut by record mode (NC_HC_INDEX_RECORD=1 for one command): each "same as base" check then writes the
+-- scratch file <name>.txt.new and FAILS; the builder moves the scratch onto the record by hand. No check ever writes a record.
+-- Every check's first line is its setup ("the rail stands"; the portrait and 1920x1080 pins: it does not), so none passes on
+-- a strip. Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input and the measures are put back.
 
+local T = SmokeCommon.T
+local guarded = SmokeCommon.guarded
+
+local fmt = string.format
+
+----------------------------------------------------------------------------------------------------------------------
+-- the base records (both worlds)
+----------------------------------------------------------------------------------------------------------------------
+local RECORD_DIR = "tools/fixtures/hc_index_base/"
+local RECORD_VAR = "NC_HC_INDEX_RECORD"
+local RECORD_NAMES = { "portrait_390x844", "portrait_360x640", "pc_1920x1080", "claim_send" }
+local SELF_PATH = "tools/smoke_hc_index.lua"
+
+local function recordMode()
+	return type(os) == "table" and type(os.getenv) == "function" and os.getenv(RECORD_VAR) == "1"
+end
+
+-- a text file's bytes, or nil (read only)
+local function readBytes(path)
+	local fh = io.open(path, "rb")
+	if not fh then
+		return nil
+	end
+	local text = fh:read("*a") or ""
+	fh:close()
+	return text
+end
+
+-- a text file as lines (CRLF read as LF), or nil
+local function readLines(path)
+	local text = readBytes(path)
+	if not text then
+		return nil
+	end
+	text = text:gsub("\r\n", "\n")
+	if text ~= "" and text:sub(-1) ~= "\n" then
+		text = text .. "\n"
+	end
+	local out = {}
+	for line in text:gmatch("([^\n]*)\n") do
+		out[#out + 1] = line
+	end
+	return out
+end
+
+-- THE writing helper (the file's one writing open, hc_idx_record_safe (e)): record mode writes the scratch file
+-- <name>.txt.new beside the record and never the record itself (PLAN 5b.5, 15.7); binary, so its lines end in LF on
+-- every system (the comparison reads CRLF as LF). -> ok, path or why not
+local function writeScratch(name, lines)
+	if not recordMode() then
+		return false, "record mode is off"
+	end
+	local path = RECORD_DIR .. name .. ".txt.new"
+	local fh = io.open(path, "wb")
+	if not fh then
+		return false, "could not write " .. path
+	end
+	fh:write(table.concat(lines, "\n") .. "\n")
+	fh:close()
+	return true, path
+end
+
+-- two line lists: equal? and the first differences
+local function sameLines(want, got)
+	local diffs = {}
+	for i = 1, math.max(#want, #got) do
+		if want[i] ~= got[i] then
+			diffs[#diffs + 1] = fmt("line %d: record %s | now %s", i, tostring(want[i]), tostring(got[i]))
+			if #diffs >= 4 then
+				break
+			end
+		end
+	end
+	return #diffs == 0, table.concat(diffs, " ;; ")
+end
+
+-- a copy of a record with one thing changed (a rectangle's x, or the send's id): the pin must call it different
+local function planted(want)
+	local copy = {}
+	for i, line in ipairs(want) do
+		copy[i] = line
+	end
+	for i = #copy, 1, -1 do
+		local a, x, b = copy[i]:match("^(.- )(%-?%d+%.%d)(,%-?%d+%.%d %d+%.%dx%d+%.%d.*)$")
+		if a then
+			copy[i] = a .. fmt("%.1f", tonumber(x) + 3) .. b
+			return copy
+		end
+	end
+	if #copy > 0 then
+		copy[#copy] = copy[#copy] .. "X"
+	else
+		copy[1] = "planted"
+	end
+	return copy
+end
+
+-- a "same as base" pin: in record mode the scratch file and a failure; else the record compared (and shown to be able to
+-- fail with a planted copy)
+local function asBase(tag, name, lines)
+	if recordMode() then
+		local ok, how = writeScratch(name, lines)
+		T.check(false, tag .. ": " .. (ok and ("recorded to " .. how .. ", not compared") or how), fmt("%d lines", #lines))
+		return
+	end
+	local want = readLines(RECORD_DIR .. name .. ".txt")
+	if not T.check(want ~= nil and #want > 0, tag .. ": (same as base) the base record " .. name .. ".txt exists", "no record: it is taken in task 0 or a retake, never by a check") then
+		return
+	end
+	local ok, how = sameLines(want, lines)
+	T.check(ok, tag .. ": same as base: equals the base record " .. name .. ".txt", how)
+	local okP = sameLines(planted(want), want)
+	T.check(not okP, tag .. ": (the pin can fail) a copy of the record with one rectangle or id changed reads as different")
+end
+
+----------------------------------------------------------------------------------------------------------------------
+-- server world: the records' control
+----------------------------------------------------------------------------------------------------------------------
 local function serverScenarios()
 	local S = {}
+
+	-- (PLAN 5b.5, 15.7) record mode writes scratch files only; a record is only ever a whole scratch file moved by hand
+	S.hc_idx_record_safe = guarded("hc_idx_record_safe", function()
+		-- (a) no scratch record lies in the folder (a real one is left alone: nothing more is written)
+		local left = {}
+		for _, name in ipairs(RECORD_NAMES) do
+			if readBytes(RECORD_DIR .. name .. ".txt.new") then
+				left[#left + 1] = name .. ".txt.new"
+			end
+		end
+		if not T.check(#left == 0, "idx record safe: no scratch record lies in tools/fixtures/hc_index_base (a scratch record was left: move it in task 0 or a retake, or delete it)",
+			table.concat(left, ", ")) then
+			return
+		end
+		-- (b) record mode on: the helper writes the scratch files and the records stay byte for byte
+		local before = {}
+		for _, name in ipairs(RECORD_NAMES) do
+			before[name] = readBytes(RECORD_DIR .. name .. ".txt")
+		end
+		local getenv = os.getenv
+		local plantedText = { "hc_idx_record_safe planted line 1", "hc_idx_record_safe planted line 2" }
+		local wrote = {}
+		local okRun, err = pcall(function()
+			os.getenv = function(var)
+				if var == RECORD_VAR then
+					return "1"
+				end
+				return getenv(var)
+			end
+			for _, name in ipairs(RECORD_NAMES) do
+				local ok, how = writeScratch(name, plantedText)
+				wrote[name] = { ok = ok, how = how }
+			end
+		end)
+		os.getenv = getenv
+		T.check(okRun, "idx record safe: record mode ran", tostring(err))
+		local moved = {}
+		for _, name in ipairs(RECORD_NAMES) do
+			local now = readBytes(RECORD_DIR .. name .. ".txt")
+			if now ~= before[name] then
+				moved[#moved + 1] = name .. ".txt"
+			end
+		end
+		T.check(#moved == 0, "idx record safe: (b) with record mode on, the four records are byte for byte what they were", table.concat(moved, ", "))
+		-- the byte comparison can say "different": the planted text against a record
+		local some = before[RECORD_NAMES[1]]
+		T.check(some == nil or some ~= table.concat(plantedText, "\n") .. "\n", "idx record safe: (b) the byte comparison tells the planted text from a record")
+		-- (c) the write did happen, somewhere else: each scratch file holds the planted text; then they go again
+		local missing = {}
+		for _, name in ipairs(RECORD_NAMES) do
+			local got = readBytes(RECORD_DIR .. name .. ".txt.new")
+			if got ~= table.concat(plantedText, "\n") .. "\n" then
+				missing[#missing + 1] = name .. ".txt.new (" .. tostring(wrote[name] and wrote[name].how) .. ")"
+			end
+			os.remove(RECORD_DIR .. name .. ".txt.new")
+		end
+		T.check(#missing == 0, "idx record safe: (c) record mode wrote each <name>.txt.new with the planted text (and they are removed again)", table.concat(missing, "; "))
+		-- (d) record mode off: the same call writes no file
+		local okOff, howOff = writeScratch(RECORD_NAMES[1], plantedText)
+		local stray = readBytes(RECORD_DIR .. RECORD_NAMES[1] .. ".txt.new")
+		if stray then
+			os.remove(RECORD_DIR .. RECORD_NAMES[1] .. ".txt.new")
+		end
+		T.check(okOff == false and stray == nil, "idx record safe: (d) without the variable the helper writes nothing", tostring(howOff))
+		-- (e) the file's own text: exactly one writing open, and it is the helper's
+		local src = readLines(SELF_PATH)
+		if T.check(src ~= nil, "idx record safe: (e) the smoke file reads (" .. SELF_PATH .. ")") then
+			local writes, where = {}, {}
+			local helperFrom, helperTo = nil, nil
+			for i, line in ipairs(src) do
+				if line:match("^local function writeScratch%(") then
+					helperFrom = i
+				elseif helperFrom and not helperTo and line:match("^end%s*$") then
+					helperTo = i
+				end
+				local code = line:gsub("%-%-.*$", "")
+				for args in code:gmatch("io%.open%s*(%b())") do
+					local mode = args:match("^%([^,]*,%s*\"([^\"]*)\"")
+					if not (mode == "r" or mode == "rb") then
+						writes[#writes + 1] = i
+						where[#where + 1] = fmt("line %d: %s", i, line:gsub("^%s+", ""))
+					end
+				end
+			end
+			T.check(#writes == 1 and helperFrom ~= nil and helperTo ~= nil and writes[1] > helperFrom and writes[1] < helperTo,
+				"idx record safe: (e) the smoke file holds exactly one io.open that is not a read, inside writeScratch",
+				table.concat(where, "; ") .. fmt(" | helper %s..%s", tostring(helperFrom), tostring(helperTo)))
+		end
+	end)
+
 	return S
 end
 
+----------------------------------------------------------------------------------------------------------------------
+-- client worlds: the window
+----------------------------------------------------------------------------------------------------------------------
 local function clientScenarios()
 	local S = {}
+	local KC = _G.KC
+	local UIS = game:GetService("UserInputService")
+	local lp = game:GetService("Players").LocalPlayer
+
+	local PHONES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 740, 360 }, { 812, 375 }, { 844, 390 }, { 896, 414 }, { 932, 430 } }
+	local WORD_AT = { [812] = true, [844] = true, [896] = true, [932] = true } -- the screens whose Elements block has its word
+
+	local function req(path)
+		local inst = Mock.GetPath(path)
+		local ok, mod = false, nil
+		if inst then
+			ok, mod = pcall(require, inst)
+		end
+		return (ok and type(mod) == "table") and mod or nil
+	end
+	local function shared(name)
+		return req(ROOTS.shared .. "/" .. name)
+	end
+	local function client(path)
+		return req(ROOTS.client .. "/" .. path)
+	end
+	local function pg()
+		return lp:FindFirstChildOfClass("PlayerGui")
+	end
+	local function IC()
+		return client("Controllers/IndexController")
+	end
+	-- an object's box in screen px (Roblox's top bar included)
+	local function rect(obj)
+		local gui = obj:FindFirstAncestorWhichIsA("LayerCollector")
+		local dy = (gui and gui:IsA("ScreenGui") and not gui.IgnoreGuiInset) and (Mock.TopInset or 0) or 0
+		local p, s = obj.AbsolutePosition, obj.AbsoluteSize
+		return { X = p.X, Y = p.Y + dy, R = p.X + s.X, B = p.Y + s.Y + dy }
+	end
+	local function show(r)
+		return r and fmt("%.1f,%.1f..%.1f,%.1f", r.X, r.Y, r.R, r.B) or "nil"
+	end
+	local function overlap(a, b)
+		return a.X < b.R - 0.5 and b.X < a.R - 0.5 and a.Y < b.B - 0.5 and b.Y < a.B - 0.5
+	end
+	local function inside(a, b, slack)
+		slack = slack or 0.5
+		return a.X >= b.X - slack and a.R <= b.R + slack and a.Y >= b.Y - slack and a.B <= b.B + slack
+	end
+	local function shown(obj)
+		local cur = obj
+		while cur and not cur:IsA("LayerCollector") do
+			if cur:IsA("GuiObject") and not cur.Visible then
+				return false
+			end
+			cur = cur.Parent
+		end
+		return cur ~= nil and (not cur:IsA("ScreenGui") or cur.Enabled)
+	end
+	-- the product of the UIScales on an object and every GuiObject above it (screen px per design px)
+	local function scaleOf(o)
+		local s, cur = 1, o
+		while cur and not cur:IsA("LayerCollector") do
+			if cur:IsA("GuiObject") then
+				for _, c in ipairs(cur:GetChildren()) do
+					if c:IsA("UIScale") and c.Scale > 0 then
+						s = s * c.Scale
+					end
+				end
+			end
+			cur = cur.Parent
+		end
+		return s
+	end
+	local function realW(text, size, font)
+		return SmokeCommon.RealWidth(tostring(text or ""), tonumber(size) or 14, font) or 0
+	end
+	-- Theme.Measure at real widths for one-line texts (smoke_hc_hud.lua's measureReal): returns the function that puts it back
+	local function measureReal()
+		local Theme = shared("Theme")
+		local mockMeasure = Theme.Measure
+		Theme.Measure = function(text, role, size, width)
+			if (tonumber(width) == nil or tonumber(width) >= 4096) and not tostring(text):find("\n") then
+				local font, spare = role, 1
+				text = tostring(text or "")
+				if type(role) == "string" and Theme.Fonts[role] then
+					font, spare = Theme.Fonts[role], Theme.MeasureSpare[role] or 1
+					if Theme.CapsRoles[role] then
+						text = Theme.Caps(text)
+					end
+				end
+				local w = typeof(font) == "EnumItem" and SmokeCommon.RealWidth(text, tonumber(size) or 14, font, true) or nil
+				if w then
+					return Vector2.new(math.ceil(w * spare), tonumber(size) or 14)
+				end
+			end
+			return mockMeasure(text, role, size, width)
+		end
+		return function()
+			Theme.Measure = mockMeasure
+		end
+	end
+	-- a one-line label's ink at its real width (screen px): its box's height, the text placed by its padding and alignment;
+	-- with its lead icon when it has one
+	local function inkBox(label)
+		local k = scaleOf(label)
+		local r = rect(label)
+		local pad = label:FindFirstChildOfClass("UIPadding")
+		local l = r.X + (pad and pad.PaddingLeft.Offset * k or 0)
+		local rr = r.R - (pad and pad.PaddingRight.Offset * k or 0)
+		local w = realW(label.Text, label.TextSize * k, label.Font)
+		local x
+		if label.TextXAlignment == Enum.TextXAlignment.Left then
+			x = l
+		elseif label.TextXAlignment == Enum.TextXAlignment.Right then
+			x = rr - w
+		else
+			x = (l + rr) / 2 - w / 2
+		end
+		local out = { X = x, Y = r.Y, R = x + w, B = r.B }
+		local lead = label:FindFirstChild("LeadIcon")
+		if lead and shown(lead) then
+			local lr = rect(lead)
+			out.X = math.min(out.X, lr.X)
+			out.R = math.max(out.R, lr.R)
+		end
+		return out
+	end
+	-- a wrapped label's lines at real widths (greedy word wrap in its padded box): lines, widest word, fits
+	local function wrapped(label)
+		local k = scaleOf(label)
+		local pad = label:FindFirstChildOfClass("UIPadding")
+		local room = label.AbsoluteSize.X - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * k or 0)
+		local size = label.TextSize * k
+		local lines, line, widest = 1, "", 0
+		for word in tostring(label.Text):gmatch("%S+") do
+			widest = math.max(widest, realW(word, size, label.Font))
+			local try = (line == "") and word or (line .. " " .. word)
+			if line ~= "" and realW(try, size, label.Font) > room + 0.01 then
+				lines, line = lines + 1, word
+			else
+				line = try
+			end
+		end
+		return lines, widest, room
+	end
+	local function press(key)
+		Mock.FireSignal(UIS, "InputBegan", Mock.NewInput(key, "Keyboard", "Begin"), false)
+	end
+
+	-- a profile like dump_gui.lua's snapshot (two owned pets of every rarity but Secret), plus the given groups' pets all
+	-- found (complete), claimed groups, every pet found (all), fused copies (Tiers)
+	local function profile(opts)
+		opts = opts or {}
+		local PC = shared("PetCatalog")
+		local pets, disc, per, owned = {}, {}, {}, {}
+		for _, def in ipairs(PC.Pets) do
+			local r = tostring(def.Rarity)
+			if r ~= "Secret" and (per[r] or 0) < 2 then
+				per[r] = (per[r] or 0) + 1
+				pets[def.Id] = (#owned % 3) + 1
+				disc[def.Id] = true
+				owned[#owned + 1] = def.Id
+			end
+		end
+		for _, g in ipairs(PC.IndexGroups()) do
+			if opts.all or (opts.complete and opts.complete[g.Id]) or (opts.claimed and opts.claimed[g.Id]) then
+				for _, def in ipairs(g.Pets) do
+					disc[def.Id] = true
+				end
+			end
+		end
+		local snap = {
+			Tokens = 1250, Pets = pets, Equipped = { owned[1], owned[2] },
+			Stats = { Matches = 12, Wins = 7, TokensEarned = 900, Spins = 5, BestTimes = { Easy = 123.4 } },
+			SpotIndex = 3, Perks = { MaxHealth = 0.12, TokenBonus = 0.25, StaminaRegen = 0, CheckpointHeal = 0.02 },
+			Discovered = disc, IndexClaimed = opts.claimed or {}, Tutorial = { Step = 9, Done = true, Gifted = true },
+		}
+		if opts.tiers then
+			snap.Tiers = opts.tiers
+		end
+		return snap
+	end
+	local function feed(opts)
+		lp:SetAttribute("CloudTokens", 1250)
+		KC.toClient("ProfileSync", profile(opts))
+		KC.advance(0.5)
+	end
+	-- the render's fixture (dump_gui menu:Index:<Tab>:rewards): Common's reward waits, Uncommon is claimed
+	local REWARDS = { complete = { Common = true }, claimed = { Uncommon = true } }
+
+	local function closeAll()
+		for _, name in ipairs({ "Controllers/PetsController", "Controllers/IndexController", "Controllers/MenuController",
+			"Controllers/DailyController", "Controllers/ShopController", "Controllers/ArenaController", "Controllers/CareController" }) do
+			local m = client(name)
+			if m and type(m.Close) == "function" then
+				pcall(m.Close, true)
+			end
+		end
+		KC.advance(0.4)
+	end
+	-- runs fn(tag) at a screen size and input in the lobby, every window closed, real text widths (Theme.Measure and the
+	-- Index's own MEASURE hook, as the renderer gives them)
+	local function at(w, h, touch, label, fn)
+		local Config = shared("Config")
+		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
+		local restore = measureReal()
+		local ic = IC()
+		local oldMeasure = ic and ic.Metrics and ic.Metrics.MEASURE
+		if ic and type(ic.Metrics) == "table" then
+			ic.Metrics.MEASURE = function(text, size, font)
+				return realW(text, size, font)
+			end
+		end
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = touch, not touch, not touch
+		Mock.SetViewport(w, h)
+		lp:SetAttribute(Config.Attr.InMatch, false)
+		lp:SetAttribute(Config.Attr.InBattle or "InBattle", nil)
+		KC.toClient("MatchState", nil)
+		KC.toClient("PartyState", nil)
+		closeAll()
+		KC.advance(1.2)
+		local tag = fmt("%s %dx%d", label, w, h)
+		local ok, err = pcall(fn, tag)
+		T.check(ok, tag .. ": the check ran", tostring(err))
+		closeAll()
+		if ic and type(ic.Metrics) == "table" then
+			ic.Metrics.MEASURE = oldMeasure
+		end
+		restore()
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
+		Mock.SetViewport(old[1], old[2])
+		KC.advance(0.6)
+	end
+
+	-- the window's parts (nil where missing)
+	local function parts()
+		local gui = pg():FindFirstChild("NimbusIndex")
+		local holder = gui and gui:FindFirstChild("Window_Index", true)
+		local P = { Gui = gui, Holder = holder }
+		if not holder then
+			return P
+		end
+		P.Panel = holder:FindFirstChild("IndexPanel", true)
+		P.Main = holder:FindFirstChild("Main", true)
+		P.Groups = P.Main and P.Main:FindFirstChild("Groups")
+		P.List = P.Groups and P.Groups:FindFirstChild("GroupList")
+		P.Pad = P.List and P.List:FindFirstChildOfClass("UIPadding")
+		P.Centre = P.Main and P.Main:FindFirstChild("Centre")
+		P.Well = P.Centre and P.Centre:FindFirstChild("GridWell")
+		P.Rewards = P.Centre and P.Centre:FindFirstChild("Rewards")
+		P.Claim = P.Rewards and P.Rewards:FindFirstChild("Claim")
+		P.Amount = P.Rewards and P.Rewards:FindFirstChild("Amount")
+		P.Sub = P.Rewards and P.Rewards:FindFirstChild("Sub")
+		P.Header = P.Centre and P.Centre:FindFirstChild("GroupHeader")
+		P.Detail = P.Main and P.Main:FindFirstChild("Detail")
+		P.Dots = P.Groups and P.Groups:FindFirstChild("PageDots")
+		P.Up = P.Groups and P.Groups:FindFirstChild("RewardUp")
+		P.Down = P.Groups and P.Groups:FindFirstChild("RewardDown")
+		local head = P.Panel and P.Panel:FindFirstChild("TitleBar", true)
+		P.Plate = head and head:FindFirstChild("Plate")
+		P.Title = P.Plate and P.Plate:FindFirstChild("Title")
+		P.Close = P.Panel and P.Panel:FindFirstChild("Close") -- (CloudUI.Panel puts the X on the panel's root)
+		for _, d in ipairs(holder:GetDescendants()) do
+			if d:IsA("GuiButton") and d.Name == "Elements" then
+				P.Elements = d
+			end
+		end
+		P.Footer = holder:FindFirstChild("Footer", true)
+		return P
+	end
+	-- the rail's tabs in LayoutOrder (Common .. Secret, Fusions)
+	local function tabs(P)
+		local out = {}
+		for _, c in ipairs(P.List and P.List:GetChildren() or {}) do
+			if c:IsA("GuiButton") and c.Name:match("^Group_") then
+				out[#out + 1] = c
+			end
+		end
+		table.sort(out, function(a, b)
+			return a.LayoutOrder < b.LayoutOrder
+		end)
+		return out
+	end
+	local function wantOrder()
+		local out = {}
+		for _, g in ipairs(shared("PetCatalog").IndexGroups()) do
+			out[#out + 1] = "Group_" .. g.Id
+		end
+		out[#out + 1] = "Group_Fusions"
+		return out
+	end
+	-- (5b.5) "the rail stands": Groups has Rail = true, the list scrolls up and down, Groups at Main's left, K.RAIL_W wide
+	local function railStands(tag, P)
+		local K = IC().Metrics
+		local ok = P.Groups ~= nil and P.List ~= nil and P.Main ~= nil and P.Groups:GetAttribute("Rail") == true
+			and P.List.ScrollingDirection == Enum.ScrollingDirection.Y and type(K.RAIL_W) == "number"
+			and math.abs(rect(P.Groups).X - rect(P.Main).X) <= 0.5 and math.abs(P.Groups.AbsoluteSize.X - K.RAIL_W * scaleOf(P.Groups)) <= 0.5
+		return T.check(ok, tag .. ": (setup) the rail stands: Groups has Rail = true, the list scrolls up and down, Groups at Main's left and K.RAIL_W wide",
+			P.Groups and fmt("Rail %s, dir %s, groups %s, main %s, K.RAIL_W %s", tostring(P.Groups:GetAttribute("Rail")), tostring(P.List and P.List.ScrollingDirection),
+				show(rect(P.Groups)), P.Main and show(rect(P.Main)) or "-", tostring(K.RAIL_W)) or "no Groups")
+	end
+	-- the rail's numbers from the rects with the canvas where it is: pads (screen px), the content's extent, the view
+	local function railGeom(P)
+		local k = scaleOf(P.List)
+		local list = rect(P.List)
+		local ts = tabs(P)
+		local padT = (P.Pad and P.Pad.PaddingTop.Offset or 0) * k
+		local padB = (P.Pad and P.Pad.PaddingBottom.Offset or 0) * k
+		local first, last = ts[1] and rect(ts[1]), ts[#ts] and rect(ts[#ts])
+		local content = (first and last) and ((last.B + padB) - (first.Y - padT)) or 0
+		local cp = P.List.CanvasPosition
+		return {
+			k = k, list = list, tabs = ts, padT = padT, padB = padB, content = content, view = list.B - list.Y,
+			-- the canvas's end (5b.5: the mock moves the children by exactly CanvasPosition)
+			endY = (first and last) and ((last.B + padB) - list.B + cp.Y) or 0,
+		}
+	end
+	local function setCanvasY(P, y)
+		P.List.CanvasPosition = Vector2.new(0, y)
+		KC.advance(0.05)
+	end
+	local function barIsKits(P)
+		local Theme = shared("Theme")
+		local SignKit = shared("SignKit")
+		local L = P.List
+		return L:GetAttribute("SignBar") == true and L.ScrollBarThickness == SignKit.Sizes.ScrollBar and L.ScrollBarImageTransparency == 0
+			and L.ScrollBarImageColor3 == Theme.Sign.Wood and L.ScrollingEnabled == true,
+			fmt("SignBar %s, thickness %s (kit %s), transparency %s, colour %s, enabled %s", tostring(L:GetAttribute("SignBar")), tostring(L.ScrollBarThickness),
+				tostring(SignKit.Sizes.ScrollBar), tostring(L.ScrollBarImageTransparency), tostring(L.ScrollBarImageColor3), tostring(L.ScrollingEnabled))
+	end
+	local function open(group)
+		IC().Open(group)
+		KC.advance(2.5)
+	end
+	-- a whole open on `group` from another group first (a group change resets the grid; the default pet is selected)
+	local function openFresh(group, other)
+		open(other or (group == "Common" and "Rare" or "Common"))
+		open(group)
+		local ic = IC()
+		local P = parts()
+		-- the shown group's default pet (its first found pet, else its first): a tap on its tile, so the card does not carry a
+		-- pet an earlier case selected
+		local PC = shared("PetCatalog")
+		local State = client("State")
+		for _, g in ipairs(PC.IndexGroups()) do
+			if g.Id == group then
+				local id = g.Pets[1] and g.Pets[1].Id
+				for _, def in ipairs(g.Pets) do
+					if State.IsDiscovered(def.Id) then
+						id = def.Id
+						break
+					end
+				end
+				local tile = id and P.Holder and P.Holder:FindFirstChild("IndexPet_" .. id, true)
+				if tile then
+					Mock.Click(tile)
+					KC.advance(0.5)
+				end
+			end
+		end
+		return ic
+	end
+	-- the window's tree (5b.5 "The base records"): one line a shown GuiObject under the Index window, in child order: its name
+	-- path (#n for a repeated name among siblings), its class, abs x,y wxh to one decimal, a text object's text and size
+	local function tree(holder)
+		local out = {}
+		local function walk(inst, path)
+			local seen = {}
+			for _, c in ipairs(inst:GetChildren()) do
+				if c:IsA("GuiObject") then
+					seen[c.Name] = (seen[c.Name] or 0) + 1
+					local name = c.Name .. ((seen[c.Name] > 1) and ("#" .. seen[c.Name]) or "")
+					if c.Visible then
+						local p, s = c.AbsolutePosition, c.AbsoluteSize
+						local line = fmt("%s/%s %s %.1f,%.1f %.1fx%.1f", path, name, c.ClassName, p.X, p.Y, s.X, s.Y)
+						if c:IsA("TextLabel") or c:IsA("TextButton") or c:IsA("TextBox") then
+							line = line .. fmt(" %q %s", tostring(c.Text), tostring(c.TextSize))
+						end
+						out[#out + 1] = line
+						walk(c, path .. "/" .. name)
+					end
+				end
+			end
+		end
+		if holder then
+			walk(holder, holder.Name)
+		end
+		return out
+	end
+	local function claimSends(from)
+		local out = {}
+		for i = (from or 0) + 1, #Mock.RemoteLog do
+			local e = Mock.RemoteLog[i]
+			if e.kind == "server" and e.remote == "IndexClaim" then
+				local args = {}
+				for j, a in ipairs(e.args or {}) do
+					args[j] = tostring(a)
+				end
+				out[#out + 1] = "IndexClaim " .. table.concat(args, " ")
+			end
+		end
+		return out
+	end
+	local function tabByName(P, name)
+		return P.List and P.List:FindFirstChild(name)
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_idx_rail
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_idx_rail = guarded("hc_idx_rail", function()
+		local Theme = shared("Theme")
+		local SPARE = 2
+		local WELL = { [568] = 106, [640] = 146, [844] = 175, [932] = 215 } -- 5b.2's table, screen px
+		for _, s in ipairs(PHONES) do
+			at(s[1], s[2], true, "idx rail", function(tag)
+				feed(REWARDS)
+				open("Rare")
+				local P = parts()
+				if not railStands(tag, P) then
+					return
+				end
+				local K = IC().Metrics
+				local k = scaleOf(P.List)
+				local G = railGeom(P)
+				-- the eight tabs in order, down the rail
+				local names, ys, want = {}, {}, wantOrder()
+				for i, t in ipairs(G.tabs) do
+					names[i] = t.Name
+					ys[i] = rect(t).Y
+				end
+				local ordered = #names == #want
+				for i = 1, #want do
+					ordered = ordered and names[i] == want[i] and (i == 1 or ys[i] > ys[i - 1])
+				end
+				T.check(ordered, tag .. ": the eight tabs stand in order down the rail (Common to Secret, then Fusions)", table.concat(names, ", "))
+				-- their boxes: 144 design px wide, 44 px tall or more, never cut at the side, never under the bar's lane
+				local bad, lane = {}, G.list.R - P.List.ScrollBarThickness * k
+				for _, t in ipairs(G.tabs) do
+					local r = rect(t)
+					if math.abs((r.R - r.X) - 144 * k) > 0.5 or (r.B - r.Y) < 44 - 0.01 or r.X < G.list.X - 0.5 or r.R > lane + 0.5 then
+						bad[#bad + 1] = t.Name .. " " .. show(r)
+					end
+				end
+				T.check(#bad == 0, tag .. ": every tab is 144 design px wide and 44 px tall or more, none cut at its left or right, none under the bar's lane",
+					table.concat(bad, "; ") .. fmt(" | list %s, lane from %.1f", show(G.list), lane))
+				-- names whole (index_tabs_fit_phone's rule) and clear of the count, the chip and the tick
+				local tight, meets = {}, {}
+				for _, t in ipairs(G.tabs) do
+					local name = t:FindFirstChild("GroupName", true)
+					if name then
+						local sc = scaleOf(name)
+						local pad = name:FindFirstChildOfClass("UIPadding")
+						local inset = pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) or 0
+						local w = realW(name.Text, name.TextSize, name.Font)
+						local room = name.AbsoluteSize.X / sc
+						if name.TextScaled or inset + w + SPARE > room + 0.01 or name.TextSize < 18 then
+							tight[#tight + 1] = fmt("%s %q %.1f + %d in %.1f at %s", t.Name, name.Text, w, inset, room, tostring(name.TextSize))
+						end
+						local nr = inkBox(name)
+						local half = name.TextSize * sc / 2
+						local cy = (rect(name).Y + rect(name).B) / 2
+						nr.Y, nr.B = cy - half, cy + half
+						for _, other in ipairs({ "Progress", "Reward", "Claimed" }) do
+							local o = t:FindFirstChild(other)
+							if o and shown(o) then
+								local orr = (other == "Progress") and inkBox(o) or rect(o)
+								if overlap(nr, orr) then
+									meets[#meets + 1] = fmt("%s %q meets its %s", t.Name, name.Text, other)
+								end
+							end
+						end
+					end
+				end
+				T.check(#tight == 0, tag .. ": every tab's name fits it at 18 px or more (real FredokaOne widths, its inset and 2 px to spare)", table.concat(tight, "; "))
+				T.check(#meets == 0, tag .. ": no tab's name meets its count, its chip or its tick", table.concat(meets, "; "))
+				-- the tabs overflow, and the bar is the kit's
+				local okBar, howBar = barIsKits(P)
+				T.check(G.content > G.view + 0.5 and okBar, tag .. ": the tabs overflow the rail and its bar is the kit's (SignBar, the kit's thickness, opaque, in the wood)",
+					fmt("content %.1f, view %.1f | %s", G.content, G.view, howBar))
+				T.check(not (P.Dots and shown(P.Dots)), tag .. ": the rail has no page dots")
+				T.check(math.abs(P.List.CanvasPosition.X) < 0.01, tag .. ": the list's CanvasPosition.X is 0", tostring(P.List.CanvasPosition))
+				-- the chip and the tick at the 1080p column's sizes on this cue height (S.TabH is the rail tab's)
+				local common, unc = tabByName(P, "Group_Common"), tabByName(P, "Group_Uncommon")
+				local chip, tick = common and common:FindFirstChild("Reward"), unc and unc:FindFirstChild("Claimed")
+				local tabH = common and (common.AbsoluteSize.Y / k) or 0
+				T.check(chip ~= nil and shown(chip) and chip.Size.Y.Offset == 24 and chip.TextSize == 19,
+					tag .. fmt(": a waiting reward's chip is 24 design px tall with 19 px text (tab %.0f design px)", tabH),
+					chip and fmt("%s tall, %s px text", tostring(chip.Size.Y.Offset), tostring(chip.TextSize)) or "no chip")
+				T.check(tick ~= nil and shown(tick) and tick.Size.X.Offset == 24 and tick.Size.Y.Offset == 24,
+					tag .. fmt(": a claimed set's tick is 24 design px square (tab %.0f design px)", tabH), tick and tostring(tick.Size) or "no tick")
+				-- opened on each group: its tab gold-faced and whole in view
+				local wrong = {}
+				for i, name in ipairs(want) do
+					local id = name:gsub("^Group_", "")
+					IC().Open(id)
+					KC.advance(0.8)
+					local t = tabByName(P, name)
+					local r = t and rect(t)
+					local gold = t and t:GetAttribute("Selected") == true and t.BackgroundColor3 == Theme.Sign.Selected
+					if not (t and gold and inside(r, rect(P.List))) then
+						wrong[#wrong + 1] = fmt("%s gold %s %s", id, tostring(gold), r and show(r) or "-")
+					end
+				end
+				T.check(#wrong == 0, tag .. ": opened on each of the eight groups in turn, that tab is gold-faced and whole in view", table.concat(wrong, "; ") .. " | list " .. show(rect(P.List)))
+				-- at the canvas's end Fusions is whole in view
+				IC().Open("Rare")
+				KC.advance(0.8)
+				setCanvasY(P, 0)
+				G = railGeom(P)
+				setCanvasY(P, G.endY)
+				local fus = tabByName(P, "Group_Fusions")
+				T.check(fus ~= nil and inside(rect(fus), rect(P.List)), tag .. ": at the canvas's end Fusions is whole in view",
+					fus and (show(rect(fus)) .. " | list " .. show(rect(P.List)) .. fmt(", canvas %.1f", G.endY)) or "no Fusions tab")
+				setCanvasY(P, 0)
+				-- the pets' well: as tall as the centre less the reward row (the strip's height given to it), the table's numbers
+				local well, centre, rewards = rect(P.Well), rect(P.Centre), rect(P.Rewards)
+				local wellH = well.B - well.Y
+				local wantH = (rewards.Y - 8 * scaleOf(P.Centre)) - centre.Y
+				T.check(math.abs(wellH - wantH) <= 1 and math.abs((centre.B - centre.Y) - (rect(P.Main).B - rect(P.Main).Y)) <= 1,
+					tag .. ": the pets' well takes the height the strip used (the centre the rail's full height, the well all of it above the reward row)",
+					fmt("well %.1f, want %.1f; centre %s, main %s", wellH, wantH, show(centre), show(rect(P.Main))))
+				if WELL[s[1]] then
+					T.check(math.abs(wellH - WELL[s[1]]) <= 1, tag .. fmt(": the pets' well is %d px tall (5b.2's table), within 1 px", WELL[s[1]]), fmt("%.1f px", wellH))
+				end
+				-- the first row: two tiles or more, each whole in the well's width
+				local cards = {}
+				for _, d in ipairs(P.Well:GetDescendants()) do
+					if d:IsA("GuiButton") and d.Name:match("^IndexPet_") and shown(d) then
+						cards[#cards + 1] = rect(d)
+					end
+				end
+				table.sort(cards, function(a, b)
+					return a.Y < b.Y or (a.Y == b.Y and a.X < b.X)
+				end)
+				local row, cut = 0, {}
+				for _, c in ipairs(cards) do
+					if math.abs(c.Y - cards[1].Y) < 1 then
+						row = row + 1
+						if c.X < well.X - 0.5 or c.R > well.R + 0.5 then
+							cut[#cut + 1] = show(c)
+						end
+					end
+				end
+				T.check(row >= 2 and #cut == 0, tag .. ": the grid's first row holds two tiles or more, each whole in the well's width", fmt("%d in the first row; cut %s | well %s", row, table.concat(cut, ", "), show(well)))
+				-- nothing of the window outside its dock's box (a scrolled list's rows are judged by their list)
+				local box, out = rect(P.Holder), {}
+				local function walk(o)
+					for _, c in ipairs(o:GetChildren()) do
+						if c:IsA("GuiObject") and c.Visible then
+							local r = rect(c)
+							if c.AbsoluteSize.X > 0 and c.AbsoluteSize.Y > 0 and not inside(r, box) then
+								out[#out + 1] = c.Name .. " " .. show(r)
+							end
+							if not c:IsA("ScrollingFrame") then
+								walk(c)
+							end
+						end
+					end
+				end
+				walk(P.Main)
+				T.check(#out == 0, tag .. ": nothing of the window lies outside its dock's box", table.concat(out, "; ", 1, math.min(#out, 6)) .. " | box " .. show(box))
+			end)
+		end
+		-- every found pet's name on a tile reads whole at 14 px or more, all seven groups at 568x320
+		at(568, 320, true, "idx rail names", function(tag)
+			feed({ all = true, claimed = { Uncommon = true } })
+			open("Common")
+			local P = parts()
+			if not railStands(tag, P) then
+				return
+			end
+			local bad, n = {}, 0
+			for _, g in ipairs(shared("PetCatalog").IndexGroups()) do
+				IC().Open(g.Id)
+				KC.advance(1.5)
+				for _, d in ipairs(P.Well:GetDescendants()) do
+					if d:IsA("GuiButton") and d.Name:match("^IndexPet_") and shown(d) then
+						local cap = d:FindFirstChild("Caption", true)
+						if cap and shown(cap) then
+							n = n + 1
+							local k = scaleOf(cap)
+							local lines, widest, room = wrapped(cap)
+							local tall = lines * cap.TextSize * k * (tonumber(cap.LineHeight) or 1)
+							if cap.TextSize * k < 14 - 0.01 or widest > room + 0.5 or tall > cap.AbsoluteSize.Y + 0.5 or cap.Text:find("%.%.%.$") then
+								bad[#bad + 1] = fmt("%s %q %d lines, widest %.1f in %.1f, %.1f tall in %.1f", g.Id, cap.Text, lines, widest, room, tall, cap.AbsoluteSize.Y)
+							end
+						end
+					end
+				end
+			end
+			T.check(n > 0 and #bad == 0, tag .. fmt(": every found pet's name on a tile reads whole at 14 px or more (%d names, all seven groups)", n), table.concat(bad, "; ", 1, math.min(#bad, 6)))
+		end)
+		KC.flushErrors("hc_idx_rail")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_idx_no_snap
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_idx_no_snap = guarded("hc_idx_no_snap", function()
+		for _, s in ipairs({ { 844, 390 }, { 640, 360 } }) do
+			at(s[1], s[2], true, "idx no snap", function(tag)
+				feed({ complete = { Common = true }, tiers = { pebble_pup = { Golden = 2 } } })
+				open("Common")
+				local P = parts()
+				if not railStands(tag, P) then
+					return
+				end
+				local function still(what)
+					T.check(math.abs(P.List.CanvasPosition.Y - 37) <= 0.5 and math.abs(P.List.CanvasPosition.X) <= 0.01,
+						tag .. ": the rail put between two tabs (CanvasPosition.Y 37) is still there " .. what, tostring(P.List.CanvasPosition))
+				end
+				setCanvasY(P, 37)
+				KC.advance(0.25)
+				still("after 0.3 s")
+				KC.advance(0.5)
+				still("after 0.8 s")
+				KC.advance(1.2)
+				still("after 2 s")
+				feed({ complete = { Common = true }, tiers = { pebble_pup = { Golden = 2 } } })
+				still("after a ProfileSync")
+				-- a claim's answer
+				local before = #Mock.RemoteLog
+				if P.Claim then
+					Mock.Click(P.Claim)
+				end
+				KC.advance(0.3)
+				T.check(#claimSends(before) == 1, tag .. ": (setup) Claim on Common sent IndexClaim", table.concat(claimSends(before), "; "))
+				still("after the claim's send")
+				feed({ complete = { Common = true }, claimed = { Common = true }, tiers = { pebble_pup = { Golden = 2 } } })
+				still("after the claim's answer")
+				-- the Fusions list rebuilding itself while it is shown
+				IC().Open("Fusions")
+				KC.advance(0.8)
+				setCanvasY(P, 37)
+				feed({ complete = { Common = true }, claimed = { Common = true }, tiers = { pebble_pup = { Golden = 2 }, maple_fox = { Golden = 1 } } })
+				KC.advance(0.8)
+				still("after the Fusions list rebuilds")
+				-- a tap on a tab whole in view
+				local G = railGeom(P)
+				local whole, cutTab = nil, nil
+				for _, t in ipairs(G.tabs) do
+					local r = rect(t)
+					if inside(r, G.list) and not whole and t.Name ~= "Group_Fusions" then
+						whole = t
+					elseif overlap(r, G.list) and not inside(r, G.list) and r.B > G.list.B then
+						cutTab = t
+					end
+				end
+				if T.check(whole ~= nil, tag .. ": (setup) a tab is whole in view") then
+					Mock.Click(whole)
+					KC.advance(0.8)
+					still("after a tap on a tab that is whole in view (" .. whole.Name .. ")")
+				end
+				-- a tap on the cut tab at the foot: whole into view, and no further
+				if T.check(cutTab ~= nil, tag .. ": (setup) a tab is cut by the rail's foot") then
+					Mock.Click(cutTab)
+					KC.advance(0.8)
+					local r = rect(cutTab)
+					local foot = G.list.B - G.padB
+					T.check(inside(r, rect(P.List)) and math.abs(r.B - foot) <= 0.6, tag .. ": a tap on the cut tab at the foot (" .. cutTab.Name .. ") brings it whole into view and moves nothing more",
+						fmt("%s, its foot %.1f, the list's foot less its padding %.1f", show(r), r.B, foot))
+				end
+			end)
+		end
+		-- positive control: the portrait strip still snaps to whole tabs (the base's snap lives, and it is the strip's alone)
+		at(390, 844, true, "idx no snap strip", function(tag)
+			feed(REWARDS)
+			open("Common")
+			local P = parts()
+			T.check(P.Groups and P.Groups:GetAttribute("Rail") ~= true, tag .. ": (setup) portrait keeps the strip (no rail)")
+			P.List.CanvasPosition = Vector2.new(37, 0)
+			KC.advance(0.8)
+			local view, cut = rect(P.List), {}
+			for _, t in ipairs(tabs(P)) do
+				local r = rect(t)
+				if shown(t) and overlap(r, view) and not inside(r, view) then
+					cut[#cut + 1] = t.Name .. " " .. show(r)
+				end
+			end
+			T.check(math.abs(P.List.CanvasPosition.X - 37) > 0.5 and #cut == 0, tag .. ": (positive control) the strip put at X = 37 is on whole tabs 0.8 s later",
+				tostring(P.List.CanvasPosition) .. " | " .. table.concat(cut, "; "))
+		end)
+		KC.flushErrors("hc_idx_no_snap")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_idx_head
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_idx_head = guarded("hc_idx_head", function()
+		local Theme = shared("Theme")
+		local function titleCheck(tag, P, wantCount)
+			local t = P.Title
+			local k = scaleOf(t)
+			local text = Theme.Caps(t.Text)
+			local w = realW(text, t.TextSize * k, t.Font)
+			local tr, er = rect(t), rect(P.Elements)
+			T.check(w + 4 <= (tr.R - tr.X) + 0.01 and tr.R <= er.X - 8 + 0.01, tag .. ": the title '" .. t.Text .. "' reads whole (its measured width and 4 px inside its box) and ends 8 px or more left of Elements",
+				fmt("text %.1f in a box of %.1f; box ends %.1f, Elements at %.1f", w, tr.R - tr.X, tr.R, er.X))
+			if wantCount ~= nil then
+				local has = t.Text:match("^Pet Index %d+/%d+$") ~= nil
+				T.check(has == wantCount and (has or t.Text == "Pet Index"), tag .. (wantCount and ": the title has its count" or ": the title reads \"Pet Index\" (no count)"), t.Text)
+			end
+		end
+		for _, s in ipairs(PHONES) do
+			at(s[1], s[2], true, "idx head", function(tag)
+				feed(REWARDS)
+				open("Rare")
+				local P = parts()
+				if not railStands(tag, P) then
+					return
+				end
+				local E, X = P.Elements, P.Close
+				if not T.check(E ~= nil and X ~= nil and shown(E), tag .. ": (setup) Elements and the X show") then
+					return
+				end
+				T.check(E.Parent == P.Panel and not E:IsDescendantOf(P.Groups), tag .. ": Elements is a child of the panel's root, not of Groups", E.Parent and E.Parent:GetFullName() or "-")
+				local er, xr = rect(E), rect(X)
+				T.check((er.R - er.X) >= 44 - 0.01 and (er.B - er.Y) >= 44 - 0.01, tag .. ": Elements' box is 44 x 44 px or more", show(er))
+				T.check(er.R <= xr.X - 8 + 0.01, tag .. ": Elements ends 8 px or more left of the X", fmt("Elements %s, X %s", show(er), show(xr)))
+				T.check(math.abs(er.Y - xr.Y) <= 1 and math.abs(er.B - xr.B) <= 1, tag .. ": Elements' top and foot are within 1 px of the X's (one row of two blocks)",
+					fmt("Elements %s, X %s", show(er), show(xr)))
+				local lead = E:FindFirstChild("LeadIcon")
+				local icon = nil
+				for _, d in ipairs(E:GetDescendants()) do
+					if d:GetAttribute("PixelIcon") == "swap" and shown(d) then
+						icon = d
+					end
+				end
+				if WORD_AT[s[1]] then
+					T.check(E.Text == "Elements" and lead ~= nil and icon ~= nil, tag .. ": Elements carries its word and the swap icon", fmt("text %q, lead %s, icon %s", E.Text, tostring(lead ~= nil), tostring(icon ~= nil)))
+				else
+					T.check(E.Text == "" and icon ~= nil, tag .. ": Elements is the swap icon alone", fmt("text %q, icon %s", E.Text, tostring(icon ~= nil)))
+				end
+				titleCheck(tag, P, s[1] ~= 568)
+				if s[1] == 568 or s[1] == 640 then
+					-- the icon alone opens the chart; Esc comes back to the open Index
+					Mock.Click(E)
+					KC.advance(0.8)
+					local win = P.Gui:FindFirstChild("Window_Elements", true)
+					T.check(win ~= nil and shown(win), tag .. ": the icon opens the element chart")
+					press("Escape")
+					KC.advance(0.5)
+					T.check(not (win and shown(win)) and IC().IsOpen() and shown(P.Holder), tag .. ": Esc closes the chart and comes back to the open Index",
+						fmt("chart %s, open %s, window shown %s", tostring(win and shown(win)), tostring(IC().IsOpen()), tostring(shown(P.Holder))))
+				end
+				if s[1] == 640 then
+					-- by measure: a title 1.3 times as wide gives its count up and still reads whole
+					local ic = IC()
+					local real = ic.Metrics.MEASURE
+					ic.Metrics.MEASURE = function(text, size, font)
+						return 1.3 * real(text, size, font)
+					end
+					local ok, err = pcall(function()
+						ic.Open("Rare")
+						KC.advance(0.8)
+						local t = P.Title
+						local k = scaleOf(t)
+						local w = 1.3 * realW(Theme.Caps(t.Text), t.TextSize * k, t.Font)
+						local tr = rect(t)
+						T.check(t.Text == "Pet Index" and w + 4 <= (tr.R - tr.X) + 0.01, tag .. ": by measure: with MEASURE at 1.3 x the count goes at 640x360 too and the title still reads whole",
+							fmt("%q, %.1f px in %.1f", t.Text, w, tr.R - tr.X))
+					end)
+					ic.Metrics.MEASURE = real
+					T.check(ok, tag .. ": the 1.3 x case ran", tostring(err))
+				end
+			end)
+		end
+		KC.flushErrors("hc_idx_head")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_idx_claim_row
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_idx_claim_row = guarded("hc_idx_claim_row", function()
+		local Theme = shared("Theme")
+		local groups = shared("PetCatalog").IndexGroups()
+		local all, claimedAll = {}, {}
+		for _, g in ipairs(groups) do
+			all[g.Id] = true
+			claimedAll[g.Id] = true
+		end
+		local STATES = {
+			{ "nothing to claim", {} },
+			{ "a reward waiting", { complete = all } },
+			{ "claimed", { claimed = claimedAll } },
+		}
+		local function green(c)
+			return c and c.G > c.R + 0.2 and c.G > c.B + 0.2
+		end
+		local function faceOf(b)
+			if b.BackgroundTransparency < 0.5 then
+				return b.BackgroundColor3
+			end
+			local face = b:FindFirstChild("Face", true)
+			return face and face:IsA("GuiObject") and face.BackgroundTransparency < 0.5 and face.BackgroundColor3 or nil
+		end
+		for _, s in ipairs(PHONES) do
+			at(s[1], s[2], true, "idx claim row", function(tag)
+				feed({})
+				open("Rare")
+				local P = parts()
+				if not railStands(tag, P) then
+					return
+				end
+				local K = IC().Metrics
+				local bad = {}
+				for _, st in ipairs(STATES) do
+					feed(st[2])
+					for _, gid in ipairs((function()
+						local ids = {}
+						for _, g in ipairs(groups) do
+							ids[#ids + 1] = g.Id
+						end
+						ids[#ids + 1] = "Fusions"
+						return ids
+					end)()) do
+						IC().Open(gid)
+						KC.advance(0.5)
+						local c = P.Claim
+						local k = scaleOf(c)
+						local cr = rect(c)
+						local where = fmt("%s / %s", st[1], gid)
+						if not (shown(c) and (cr.B - cr.Y) >= 44 - 0.01 and (cr.R - cr.X) >= 88 - 0.01 and inside(cr, rect(P.Rewards))) then
+							bad[#bad + 1] = where .. ": Claim " .. show(cr)
+						end
+						local pad = c:FindFirstChildOfClass("UIPadding")
+						local inner = (cr.R - cr.X) - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * k or 0)
+						local tw = realW(c.Text, c.TextSize * k, c.Font)
+						if c.TextSize * k < 14 - 0.01 or tw > inner + 0.01 or c.TextScaled then
+							bad[#bad + 1] = fmt("%s: Claim's %q %.1f px in %.1f at %.1f px", where, c.Text, tw, inner, c.TextSize * k)
+						end
+						local wantW = (s[1] == 568) and K.CLAIM_W_SLIM or 150
+						if type(wantW) ~= "number" or math.abs((cr.R - cr.X) - wantW * k) > 0.5 then
+							bad[#bad + 1] = fmt("%s: Claim %.1f px wide, want %s design px", where, cr.R - cr.X, tostring(wantW))
+						end
+						if gid ~= "Fusions" then
+							if shown(P.Amount) then
+								local ink = inkBox(P.Amount)
+								if ink.R > cr.X - 6 + 0.01 then
+									bad[#bad + 1] = fmt("%s: the amount %q ends %.1f, Claim at %.1f", where, P.Amount.Text, ink.R, cr.X)
+								end
+							end
+						else
+							if shown(P.Sub) then
+								local lines, widest, room = wrapped(P.Sub)
+								local tall = lines * P.Sub.TextSize * scaleOf(P.Sub) * (tonumber(P.Sub.LineHeight) or 1)
+								if lines > 2 or widest > room + 0.5 or P.Sub.TextSize * scaleOf(P.Sub) < 14 - 0.01 or tall > P.Sub.AbsoluteSize.Y + 0.5 or not inside(rect(P.Sub), rect(P.Rewards)) then
+									bad[#bad + 1] = fmt("%s: the Fusions line %d lines, widest %.1f in %.1f, %.1f tall in %.1f", where, lines, widest, room, tall, P.Sub.AbsoluteSize.Y)
+								end
+							end
+						end
+						local greens = {}
+						for _, d in ipairs(P.Gui:GetDescendants()) do
+							if d:IsA("GuiButton") and shown(d) and green(faceOf(d)) then
+								greens[#greens + 1] = d.Name
+							end
+						end
+						if not (#greens == 0 or (#greens == 1 and greens[1] == "Claim")) then
+							bad[#bad + 1] = where .. ": greens " .. table.concat(greens, ", ")
+						end
+					end
+				end
+				T.check(#bad == 0, tag .. ": in every state and on every group and Fusions: Claim 44 px tall and 88 wide or more, its word whole at 14 px or more, "
+					.. (s[1] == 568 and "K.CLAIM_W_SLIM" or "150") .. " wide; the amount's ink 6 px or more left of Claim; the Fusions line whole or not shown; the one green is Claim",
+					table.concat(bad, " ;; ", 1, math.min(#bad, 6)) .. fmt(" (%d)", #bad))
+			end)
+		end
+		-- same as base: a tap on the green Claim sends IndexClaim once with the group's id (recorded on the base, whatever the
+		-- setup line says)
+		at(844, 390, true, "idx claim send", function(tag)
+			feed({ complete = { Common = true } })
+			open("Common")
+			local P = parts()
+			local before = #Mock.RemoteLog
+			if T.check(P.Claim ~= nil and shown(P.Claim), tag .. ": (setup) Claim shows") then
+				Mock.Click(P.Claim)
+				KC.advance(0.3)
+			end
+			asBase(tag, "claim_send", claimSends(before))
+		end)
+		KC.flushErrors("hc_idx_claim_row")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_idx_marker
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_idx_marker = guarded("hc_idx_marker", function()
+		local Theme = shared("Theme")
+		local function iconsOf(m)
+			local have = {}
+			for _, d in ipairs(m and m:GetDescendants() or {}) do
+				local n = d:GetAttribute("PixelIcon")
+				if n and shown(d) then
+					have[n] = true
+				end
+			end
+			return have
+		end
+		local function states(P)
+			return P.Up ~= nil and shown(P.Up), P.Down ~= nil and shown(P.Down)
+		end
+		for _, s in ipairs({ { 568, 320 }, { 640, 360 }, { 844, 390 } }) do
+			at(s[1], s[2], true, "idx marker", function(tag)
+				feed({ complete = { Common = true } })
+				open("Rare")
+				local P = parts()
+				if not railStands(tag, P) then
+					return
+				end
+				local k = scaleOf(P.List)
+				local G0 = railGeom(P)
+				local endY = G0.endY
+				local lane = rect(P.List).R - P.List.ScrollBarThickness * k
+				-- the tabs' column's middle (a tab's box, from the rects)
+				local t1 = G0.tabs[1] and rect(G0.tabs[1])
+				local colMid = t1 and (t1.X + t1.R) / 2 or 0
+				-- Common waits, the rail at its end: the up marker
+				setCanvasY(P, endY)
+				local up, down = states(P)
+				if T.check(up and not down, tag .. ": a reward waits on Common and the rail is at its end: RewardUp shows, RewardDown does not",
+					fmt("up %s, down %s", tostring(up), tostring(down))) then
+					local r, g = rect(P.Up), rect(P.Groups)
+					local have = iconsOf(P.Up)
+					T.check(inside(r, g) and math.abs(r.Y - (rect(P.List).Y + 2 * k)) <= 0.6 and r.R <= lane + 0.5 and math.abs((r.X + r.R) / 2 - colMid) <= 1,
+						tag .. ": RewardUp sits 2 px inside the rail's top, whole inside the rail, centred on the tabs' column, clear of the bar",
+						fmt("%s in %s, the column's middle %.1f, lane from %.1f", show(r), show(g), colMid, lane))
+					T.check(have.token and have.arrowup and P.Up.BackgroundColor3 == Theme.Sign.Gold, tag .. ": RewardUp is the token and the up arrow on the gold block",
+						fmt("token %s, arrowup %s, face %s", tostring(have.token), tostring(have.arrowup), tostring(P.Up.BackgroundColor3)))
+				end
+				-- the marker takes no input: a child of Groups, no button in it, Active false on every part; the tab under it opens
+				local buttons, active = {}, {}
+				for _, m in ipairs({ P.Up, P.Down }) do
+					if m then
+						if m:IsA("GuiButton") then
+							buttons[#buttons + 1] = m.Name
+						end
+						if m.Active then
+							active[#active + 1] = m.Name
+						end
+						for _, d in ipairs(m:GetDescendants()) do
+							if d:IsA("GuiButton") then
+								buttons[#buttons + 1] = d.Name
+							end
+							if d:IsA("GuiObject") and d.Active then
+								active[#active + 1] = d.Name
+							end
+						end
+					end
+				end
+				T.check(P.Up ~= nil and P.Down ~= nil and P.Up.Parent == P.Groups and P.Down.Parent == P.Groups and #buttons == 0 and #active == 0,
+					tag .. ": the markers take no input: children of Groups (not of the list), no GuiButton in them, Active false on every part",
+					fmt("buttons %s; active %s", table.concat(buttons, ","), table.concat(active, ",")))
+				if up then
+					local r = rect(P.Up)
+					local cx, cy = (r.X + r.R) / 2, (r.Y + r.B) / 2
+					local under = nil
+					for _, t in ipairs(tabs(P)) do
+						local tr = rect(t)
+						if cx >= tr.X and cx <= tr.R and cy >= tr.Y and cy <= tr.B then
+							under = t
+						end
+					end
+					if T.check(under ~= nil, tag .. ": (setup) a tab lies under the marker's centre") then
+						Mock.Click(under)
+						KC.advance(0.5)
+						T.check(under:GetAttribute("Selected") == true, tag .. ": the tab under the marker (" .. under.Name .. ") still opens its group by a tap")
+						IC().Open("Rare")
+						KC.advance(0.5)
+						setCanvasY(P, endY)
+					end
+				end
+				-- the reward is claimed: its marker gone on the next step
+				feed({ complete = { Common = true }, claimed = { Common = true } })
+				up, down = states(P)
+				T.check(not up and not down, tag .. ": the reward claimed, its marker is gone on the next step", fmt("up %s, down %s", tostring(up), tostring(down)))
+				-- nothing waits: none, at the end and at the top
+				setCanvasY(P, 0)
+				up, down = states(P)
+				T.check(not up and not down, tag .. ": nothing waits: no marker", fmt("up %s, down %s", tostring(up), tostring(down)))
+				-- Mythic waits, the rail at its top: the down marker
+				feed({ complete = { Mythic = true } })
+				setCanvasY(P, 0)
+				up, down = states(P)
+				if T.check(down and not up, tag .. ": a reward waits on Mythic and the rail is at its top: RewardDown shows, RewardUp does not",
+					fmt("up %s, down %s", tostring(up), tostring(down))) then
+					local r = rect(P.Down)
+					local have = iconsOf(P.Down)
+					T.check(inside(r, rect(P.Groups)) and math.abs(r.B - (rect(P.List).B - 2 * k)) <= 0.6 and r.R <= lane + 0.5 and math.abs((r.X + r.R) / 2 - colMid) <= 1
+						and have.token and have.arrowdown and P.Down.BackgroundColor3 == Theme.Sign.Gold,
+						tag .. ": RewardDown sits 2 px inside the rail's foot, whole, centred on the tabs' column, clear of the bar: the token and the down arrow on the gold block",
+						fmt("%s, the column's middle %.1f, token %s, arrowdown %s", show(r), colMid, tostring(have.token), tostring(have.arrowdown)))
+				end
+				-- the state one step after the canvas moves: Mythic's chip whole in view -> none
+				local my = tabByName(P, "Group_Mythic")
+				local chip = my and my:FindFirstChild("Reward")
+				if chip then
+					local cr = rect(chip)
+					setCanvasY(P, math.max(0, cr.B - rect(P.List).B + 4 * k))
+					up, down = states(P)
+					T.check(inside(rect(chip), rect(P.List)) and not up and not down, tag .. ": the reward's chip whole in view: no marker (one step after the canvas moved)",
+						fmt("chip %s, list %s, up %s, down %s", show(rect(chip)), show(rect(P.List)), tostring(up), tostring(down)))
+					-- the chip cut by the rail's foot: the down marker shows
+					cr = rect(chip)
+					local mid = (cr.Y + cr.B) / 2
+					setCanvasY(P, P.List.CanvasPosition.Y + (mid - rect(P.List).B))
+					up, down = states(P)
+					T.check(down and not up, tag .. ": the reward's chip cut by the rail's foot: that edge's marker shows", fmt("chip %s, list %s, up %s, down %s",
+						show(rect(chip)), show(rect(P.List)), tostring(up), tostring(down)))
+				end
+				-- both wait (Common and Secret) and the rail stands in the middle: both show
+				feed({ complete = { Common = true, Secret = true } })
+				setCanvasY(P, 0)
+				local G = railGeom(P)
+				setCanvasY(P, G.endY / 2)
+				up, down = states(P)
+				T.check(up and down, tag .. ": rewards wait on Common and Secret and the rail stands in the middle: both markers show", fmt("up %s, down %s, canvas %.1f", tostring(up), tostring(down), G.endY / 2))
+				-- the chip cut by the rail's top: the up marker
+				feed({ complete = { Common = true } })
+				setCanvasY(P, 0)
+				local cm = tabByName(P, "Group_Common")
+				local cc = cm and cm:FindFirstChild("Reward")
+				if cc then
+					local cr = rect(cc)
+					setCanvasY(P, (cr.Y + cr.B) / 2 - rect(P.List).Y)
+					up, down = states(P)
+					T.check(up and not down, tag .. ": the reward's chip cut by the rail's top: the up marker shows", fmt("chip %s, list %s", show(rect(cc)), show(rect(P.List))))
+				end
+				setCanvasY(P, 0)
+			end)
+		end
+		-- never on the portrait strip, never where all eight tabs fit
+		for _, s in ipairs({ { 390, 844, true }, { 1280, 720, false } }) do
+			at(s[1], s[2], s[3], "idx marker none", function(tag)
+				feed({ complete = { Common = true, Secret = true } })
+				open("Rare")
+				local P = parts()
+				if P.List then
+					for _, y in ipairs({ 0, 200 }) do
+						P.List.CanvasPosition = Vector2.new(P.List.ScrollingDirection == Enum.ScrollingDirection.X and y or 0, P.List.ScrollingDirection == Enum.ScrollingDirection.X and 0 or y)
+						KC.advance(0.1)
+						T.check(not (P.Up and shown(P.Up)) and not (P.Down and shown(P.Down)), tag .. fmt(": no reward marker (canvas %d)", y))
+					end
+				end
+			end)
+		end
+		KC.flushErrors("hc_idx_marker")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_idx_more_below
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_idx_more_below = guarded("hc_idx_more_below", function()
+		local EXPECT = { ["568x320"] = 67, ["640x360"] = 61, ["844x390"] = 56, ["932x430"] = 56 }
+		local cases = {}
+		for _, s in ipairs(PHONES) do
+			cases[#cases + 1] = s
+		end
+		for hgt = 320, 450, 10 do
+			cases[#cases + 1] = { 844, hgt }
+		end
+		cases[#cases + 1] = { 844, 453 }
+		for _, s in ipairs(cases) do
+			at(s[1], s[2], true, "idx more below", function(tag)
+				feed(REWARDS)
+				open("Common")
+				local P = parts()
+				if not railStands(tag, P) then
+					return
+				end
+				local K = IC().Metrics
+				setCanvasY(P, 0)
+				local G = railGeom(P)
+				local k = G.k
+				local list = G.list
+				-- the tabs' heights: all one, in [base, base + grow], 44 px or more
+				local hs = {}
+				local same = true
+				for i, t in ipairs(G.tabs) do
+					hs[i] = t.AbsoluteSize.Y / k
+					same = same and math.abs(hs[i] - hs[1]) < 0.01
+				end
+				local h = hs[1] or 0
+				local base = K.TOUCH_H
+				local grow = K.RAIL_TAB_GROW
+				T.check(same and type(grow) == "number" and h >= base - 0.01 and h <= base + grow + 0.01 and h * k >= 44 - 0.01,
+					tag .. fmt(": all eight tabs one height (%.1f design px), from the base %s to the base + K.RAIL_TAB_GROW %s, 44 px or more", h, tostring(base), tostring(grow)), table.concat(hs, ", "))
+				if EXPECT[s[1] .. "x" .. s[2]] then
+					T.check(math.abs(h - EXPECT[s[1] .. "x" .. s[2]]) < 0.01, tag .. fmt(": the tabs are %d design px tall (5b.2's expected height)", EXPECT[s[1] .. "x" .. s[2]]), fmt("%.1f", h))
+				end
+				-- the gap: the same for all, K.RAIL_TAB_GAP, never under the drawn edge; the first tab that far or more under the top
+				local gaps, gapOk = {}, true
+				local edgeMax = 0
+				for i, t in ipairs(G.tabs) do
+					local e = t:FindFirstChild("SignEdge")
+					edgeMax = math.max(edgeMax, e and e.Thickness * k or 0)
+					if i > 1 then
+						gaps[#gaps + 1] = rect(t).Y - rect(G.tabs[i - 1]).B
+					end
+				end
+				for _, gp in ipairs(gaps) do
+					gapOk = gapOk and type(K.RAIL_TAB_GAP) == "number" and math.abs(gp - K.RAIL_TAB_GAP * k) <= 0.05 and gp >= edgeMax - 0.01
+				end
+				local firstTop = G.tabs[1] and (rect(G.tabs[1]).Y - list.Y) or 0
+				T.check(gapOk and firstTop >= edgeMax - 0.01, tag .. ": every gap between two tabs' boxes is K.RAIL_TAB_GAP and no less than the drawn edge; the first tab's top that far or more under the list's top",
+					fmt("gaps %s; edge %.1f px; first tab %.1f px under the top", table.concat((function()
+						local o = {}
+						for i, gp in ipairs(gaps) do
+							o[i] = fmt("%.2f", gp)
+						end
+						return o
+					end)(), " "), edgeMax, firstTop))
+				local okBar, howBar = barIsKits(P)
+				if G.content > G.view + 0.5 then
+					-- exactly one tab crosses the foot, 12 px or more of it shown and hidden
+					local crossing = {}
+					for _, t in ipairs(G.tabs) do
+						local r = rect(t)
+						if r.Y < list.B - 0.01 and r.B > list.B + 0.01 then
+							crossing[#crossing + 1] = { t.Name, list.B - r.Y, r.B - list.B }
+						end
+					end
+					local c = crossing[1]
+					T.check(#crossing == 1 and c[2] >= 12 - 0.01 and c[3] >= 12 - 0.01, tag .. ": the rail at its top: exactly one tab crosses its foot, 12 px or more of it shown and 12 or more hidden",
+						#crossing == 1 and fmt("%s: %.1f shown, %.1f hidden", c[1], c[2], c[3]) or fmt("%d tabs cross the foot", #crossing))
+					-- the smallest such height: the rule worked out again from the list's height for every whole height below
+					local L = G.view / k
+					local pad = (P.Pad and P.Pad.PaddingTop.Offset or 0)
+					local gap = K.RAIL_TAB_GAP or 0
+					local peek = 12 / k
+					local function holds(hh)
+						for i = 0, #G.tabs - 1 do
+							local top = pad + i * (hh + gap)
+							if top < L and top + hh > L then
+								return L - top >= peek - 1e-6 and top + hh - L >= peek - 1e-6
+							end
+						end
+						return false
+					end
+					local smaller = {}
+					for hh = base, math.floor(h + 0.5) - 1 do
+						if holds(hh) then
+							smaller[#smaller + 1] = tostring(hh)
+						end
+					end
+					T.check(#smaller == 0, tag .. ": it is the smallest height that meets the rule (each whole height from the base up to it breaks it)", "would hold at " .. table.concat(smaller, ", "))
+					T.check(okBar, tag .. ": the bar draws (the kit's)", howBar)
+				end
+			end)
+		end
+		KC.flushErrors("hc_idx_more_below")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_idx_portrait_same
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_idx_portrait_same = guarded("hc_idx_portrait_same", function()
+		for _, s in ipairs({ { 390, 844 }, { 360, 640 } }) do
+			at(s[1], s[2], true, "idx portrait same", function(tag)
+				feed(REWARDS)
+				openFresh("Rare")
+				local P = parts()
+				T.check(P.Groups ~= nil and P.Groups:GetAttribute("Rail") ~= true, tag .. ": (setup) portrait keeps the strip: Rail is not true")
+				asBase(tag, fmt("portrait_%dx%d", s[1], s[2]), tree(P.Holder))
+			end)
+		end
+		KC.flushErrors("hc_idx_portrait_same")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_idx_turn
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_idx_turn = guarded("hc_idx_turn", function()
+		local function turn(w, h)
+			Mock.SetViewport(w, h)
+			KC.advance(1.5)
+		end
+		at(844, 390, true, "idx turn", function(tag)
+			feed(REWARDS)
+			openFresh("Rare")
+			local P = parts()
+			local first = tree(P.Holder)
+			-- (its line of its own, on the base too: the comparison of the two landscape trees can answer "different")
+			T.check(#first > 0 and not sameLines(planted(first), first), tag .. ": (the pin can fail) the landscape tree with one planted rectangle reads as different", fmt("%d lines", #first))
+			if railStands(tag, P) then
+				turn(390, 844)
+				T.check(P.Groups:GetAttribute("Rail") ~= true, tag .. ": turned to 390x844 with the window open, the strip stands")
+				local want = readLines(RECORD_DIR .. "portrait_390x844.txt")
+				if T.check(want ~= nil, tag .. ": (setup) the portrait record exists") then
+					local ok, how = sameLines(want, tree(P.Holder))
+					T.check(ok, tag .. ": turned to portrait, the window's tree equals hc_idx_portrait_same's record (nothing of the rail left on the strip)", how)
+				end
+				turn(844, 390)
+				local ok2, how2 = sameLines(first, tree(P.Holder))
+				T.check(P.Groups:GetAttribute("Rail") == true and ok2, tag .. ": turned back to 844x390, the rail stands and its tree equals the first landscape tree (nothing of the strip left on the rail)", how2)
+			end
+		end)
+		-- scrolled to the ends before each turn: the lane sets the canvas on a switch (the mock clamps nothing)
+		at(844, 390, true, "idx turn scrolled", function(tag)
+			feed(REWARDS)
+			openFresh("Rare")
+			local P = parts()
+			if not railStands(tag, P) then
+				return
+			end
+			-- wantDir "X": the strip (its CanvasPosition.Y 0); "Y": the rail (its X 0). In both no tab in view is cut at its
+			-- left or right, and the open tab is whole in view
+			local function check(what, wantDir)
+				local view, cutSide, open = rect(P.List), {}, nil
+				for _, t in ipairs(tabs(P)) do
+					local r = rect(t)
+					if shown(t) and overlap(r, view) and (r.X < view.X - 0.5 or r.R > view.R + 0.5) then
+						cutSide[#cutSide + 1] = t.Name .. " " .. show(r)
+					end
+					if t:GetAttribute("Selected") == true then
+						open = t
+					end
+				end
+				local cp = P.List.CanvasPosition
+				local okCanvas
+				if wantDir == "X" then
+					okCanvas = math.abs(cp.Y) < 0.01 and P.Groups:GetAttribute("Rail") ~= true
+				else
+					okCanvas = math.abs(cp.X) < 0.01 and P.Groups:GetAttribute("Rail") == true
+				end
+				T.check(okCanvas and #cutSide == 0 and open ~= nil and inside(rect(open), view),
+					tag .. ": " .. what .. ": " .. (wantDir == "X" and "the strip's CanvasPosition.Y is 0" or "the rail's CanvasPosition.X is 0") .. ", no tab cut at its left or right, the open tab whole in view",
+					fmt("canvas %s; cut %s; open %s | view %s", tostring(cp), table.concat(cutSide, "; "), open and show(rect(open)) or "none", show(view)))
+			end
+			setCanvasY(P, 0)
+			setCanvasY(P, railGeom(P).endY)
+			turn(390, 844)
+			check("turned to 390x844 from the rail's end", "X")
+			local sw = 0
+			for _, t in ipairs(tabs(P)) do
+				sw = math.max(sw, rect(t).R)
+			end
+			P.List.CanvasPosition = Vector2.new(math.max(0, sw - rect(P.List).R), 0)
+			KC.advance(1)
+			turn(844, 390)
+			check("turned back to 844x390 from the strip's end", "Y")
+		end)
+		KC.flushErrors("hc_idx_turn")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_idx_pc
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_idx_pc = guarded("hc_idx_pc", function()
+		local Theme = shared("Theme")
+		at(1280, 720, false, "idx pc", function(tag)
+			feed(REWARDS)
+			open("Rare")
+			local P = parts()
+			-- all eight whole in view with nothing to scroll (asked before the setup line: the base's strip shows three)
+			local view, seen, cut = P.List and rect(P.List), 0, {}
+			for _, t in ipairs(tabs(P)) do
+				local r = rect(t)
+				if view and shown(t) and inside(r, view) then
+					seen = seen + 1
+				elseif view and shown(t) and overlap(r, view) then
+					cut[#cut + 1] = t.Name
+				end
+			end
+			T.check(seen == 8 and #cut == 0, tag .. ": all eight tabs whole in view", fmt("%d whole; cut %s", seen, table.concat(cut, ", ")))
+			if not railStands(tag, P) then
+				return
+			end
+			local K = IC().Metrics
+			local k = scaleOf(P.List)
+			local G = railGeom(P)
+			T.check(G.content <= G.view + 0.5 and math.abs(P.List.CanvasPosition.Y) < 0.01 and not (P.Up and shown(P.Up)) and not (P.Down and shown(P.Down)),
+				tag .. ": nothing to scroll: no thumb (the content fits), the canvas at 0, no marker", fmt("content %.1f, view %.1f, canvas %s", G.content, G.view, tostring(P.List.CanvasPosition)))
+			local common, unc = tabByName(P, "Group_Common"), tabByName(P, "Group_Uncommon")
+			T.check(common ~= nil and math.abs(common.AbsoluteSize.Y / k - K.GROUP_TILE_H) < 0.01, tag .. ": a tab is K.GROUP_TILE_H tall", common and fmt("%.1f", common.AbsoluteSize.Y / k) or "-")
+			local chip, tick = common and common:FindFirstChild("Reward"), unc and unc:FindFirstChild("Claimed")
+			T.check(chip ~= nil and shown(chip) and chip.Size.Y.Offset == 24 and chip.TextSize == 19 and tick ~= nil and shown(tick) and tick.Size.X.Offset == 24 and tick.Size.Y.Offset == 24,
+				tag .. ": on it a waiting reward's chip is 24 design px tall with 19 px text and a claimed set's tick 24 square",
+				fmt("chip %s / %s, tick %s", chip and tostring(chip.Size.Y.Offset) or "-", chip and tostring(chip.TextSize) or "-", tick and tostring(tick.Size) or "-"))
+			-- Elements: the word, K.HEAD_PLANK_H tall, its edge and shadow on the navy band
+			local E = P.Elements
+			if T.check(E ~= nil and shown(E) and E.Parent == P.Panel, tag .. ": (setup) Elements stands in the header") then
+				local low = rect(E).B
+				for _, d in ipairs(E:GetDescendants()) do
+					if d:IsA("GuiObject") and shown(d) and d.BackgroundTransparency < 1 and d.AbsoluteSize.Y > 0 then
+						low = math.max(low, rect(d).B)
+					end
+				end
+				T.check(E.Text == "Elements" and math.abs(E.AbsoluteSize.Y / scaleOf(E) - K.HEAD_PLANK_H) < 0.01 and P.Plate ~= nil and low <= rect(P.Plate).B + 0.5,
+					tag .. ": Elements has its word, is K.HEAD_PLANK_H tall and its edge and shadow are on the navy band", fmt("%q %.1f tall, drawn to %.1f, band ends %.1f", E.Text,
+						E.AbsoluteSize.Y / scaleOf(E), low, P.Plate and rect(P.Plate).B or -1))
+				T.check(P.Close ~= nil and rect(E).R <= rect(P.Close).X - 8 + 0.01, tag .. ": Elements ends 8 px or more left of the X", show(rect(E)) .. " / " .. (P.Close and show(rect(P.Close)) or "-"))
+			end
+			T.check(P.Title ~= nil and P.Title.Text == "Pet Index" and P.Footer ~= nil and shown(P.Footer) and (P.Footer:FindFirstChild("Unlocked") and P.Footer:FindFirstChild("Unlocked").Text or ""):match("^Unlocked: %d+/%d+$") ~= nil,
+				tag .. ": the title reads \"Pet Index\" and the footer has the count", P.Title and P.Title.Text or "-")
+			local main = rect(P.Main)
+			local okParts = P.Header and shown(P.Header) and inside(rect(P.Header), main) and P.Sub and shown(P.Sub) and P.Sub.Text ~= "" and inside(rect(P.Sub), rect(P.Rewards))
+				and inside(rect(P.Rewards), main) and P.Detail and shown(P.Detail) and inside(rect(P.Detail), main)
+			T.check(okParts == true, tag .. ": the group's header, the reward row with its line and the detail card are whole",
+				fmt("header %s, sub %s (%q), rewards %s, detail %s, main %s", P.Header and show(rect(P.Header)) or "-", P.Sub and show(rect(P.Sub)) or "-", P.Sub and P.Sub.Text or "",
+					show(rect(P.Rewards)), P.Detail and show(rect(P.Detail)) or "-", show(main)))
+			local cards = {}
+			for _, d in ipairs(P.Well:GetDescendants()) do
+				if d:IsA("GuiButton") and d.Name:match("^IndexPet_") and shown(d) then
+					cards[#cards + 1] = rect(d)
+				end
+			end
+			table.sort(cards, function(a, b)
+				return a.Y < b.Y or (a.Y == b.Y and a.X < b.X)
+			end)
+			local row = 0
+			for _, c in ipairs(cards) do
+				if math.abs(c.Y - cards[1].Y) < 1 then
+					row = row + 1
+				end
+			end
+			T.check(row >= 3, tag .. ": three tiles or more a row", fmt("%d", row))
+		end)
+		at(995, 453, false, "idx pc short", function(tag)
+			feed(REWARDS)
+			open("Rare")
+			local P = parts()
+			if not railStands(tag, P) then
+				return
+			end
+			local G = railGeom(P)
+			local okBar, howBar = barIsKits(P)
+			T.check(G.content > G.view + 0.5 and okBar, tag .. ": the tabs overflow and the thumb draws", fmt("content %.1f, view %.1f | %s", G.content, G.view, howBar))
+			-- hc_c11_short_dock's three Index rules
+			local t, E = P.Title, P.Elements
+			if T.check(t ~= nil and E ~= nil and shown(E), tag .. ": (setup) the title and Elements show") then
+				local k = scaleOf(t)
+				local w = realW(Theme.Caps(t.Text), t.TextSize * k, t.Font)
+				local tr = rect(t)
+				T.check(w <= (tr.R - tr.X) + 0.5 and tr.X + w <= rect(E).X + 0.5, tag .. ": the title '" .. t.Text .. "' reads whole, clear of Elements", fmt("%.1f px in %s, Elements %s", w, show(tr), show(rect(E))))
+			end
+			if P.Header and shown(P.Header) then
+				local gt, pips = P.Header:FindFirstChild("GroupTitle"), P.Header:FindFirstChild("Progress")
+				local ink = inkBox(gt)
+				T.check(ink.R <= (gt.AbsolutePosition.X + gt.AbsoluteSize.X) + 0.5 and ink.R <= rect(pips).X + 0.5, tag .. ": the group header's name reads whole, clear of its pips", show(ink) .. " / " .. show(rect(pips)))
+			end
+			local cards = {}
+			for _, d in ipairs(P.Well:GetDescendants()) do
+				if d:IsA("GuiButton") and d.Name:match("^IndexPet_") and shown(d) then
+					cards[#cards + 1] = rect(d)
+				end
+			end
+			table.sort(cards, function(a, b)
+				return a.Y < b.Y or (a.Y == b.Y and a.X < b.X)
+			end)
+			local row = 0
+			for _, c in ipairs(cards) do
+				if math.abs(c.Y - cards[1].Y) < 1 then
+					row = row + 1
+				end
+			end
+			T.check(row >= 2, tag .. ": the grid's first row holds more than one card", tostring(row))
+		end)
+		-- 1920x1080: the three-column window as on the base
+		at(1920, 1080, false, "idx pc wide", function(tag)
+			feed(REWARDS)
+			openFresh("Rare")
+			local P = parts()
+			T.check(P.Groups ~= nil and P.Groups:GetAttribute("Rail") ~= true, tag .. ": (setup) the three columns: Rail is not true")
+			asBase(tag, "pc_1920x1080", tree(P.Holder))
+		end)
+		KC.flushErrors("hc_idx_pc")
+	end)
+
 	return S
 end
 

@@ -517,7 +517,7 @@ The Phase 4 files (still run, updated for Phase 5 where 12.2 says so):
 | `smoke_hc_trove.lua` | held-calls lane `hc-trove` (wave 2 micro: C43; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
 | `smoke_hc_dock_o1.lua` | held-calls lane `hc-dock-o1` (micro after wave 1b: O1, toasts use the free foot room while a phone window is open; `.superpowers/held-calls/PLAN.md` section 4b): wave 0c scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
 | `smoke_hc_dock_o2.lua` | held-calls lane `hc-dock-o2` (micro after wave 1b: O2, the folded tutorial strip narrows beside a docked window; `.superpowers/held-calls/PLAN.md` section 4b): wave 0c scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
-| `smoke_hc_index.lua` | held-calls lane `hc-index` (micro after wave 1b: IDX, the Pet Index's rarity tabs as a rail down the side; `.superpowers/held-calls/PLAN.md` section 5b): wave 0c scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_index.lua` | held-calls lane `hc-index` (micro after wave 1b: IDX, the Pet Index's rarity tabs as a rail down the side; `.superpowers/held-calls/PLAN.md` section 5b): ten checks (`hc_idx_record_safe` pure; `hc_idx_pc` client; `hc_idx_rail`, `hc_idx_no_snap`, `hc_idx_head`, `hc_idx_claim_row`, `hc_idx_marker`, `hc_idx_more_below`, `hc_idx_portrait_same`, `hc_idx_turn` phone world) and the base records in `tools/fixtures/hc_index_base/` (taken by `NC_HC_INDEX_RECORD=1`, which only ever writes `<name>.txt.new`); its own `hc(...)` line in `smoke.py` |
 
 ### Mesh mode: `--mesh` (Phase 6)
 
