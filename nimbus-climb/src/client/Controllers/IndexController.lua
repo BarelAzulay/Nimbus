@@ -42,7 +42,11 @@
 --             landscape (the docked 1280x720 PC window too): the rail, the 1080p column's tabs standing down the
 --             window's left side (K.RAIL_W), scrolled up and down under the kit's wood bar; nothing but the player's
 --             scroll, a picked tab (or the group opened on) brought whole into view and a layout switch moves it, never a
---             timer or a data refresh
+--             timer or a data refresh, and it never snaps. Where the tabs overflow, the tab at the rail's foot shows
+--             K.RAIL_PEEK of itself and hides as much ("more below": the tabs grow by up to K.RAIL_TAB_GROW for it), and a
+--             waiting reward whose chip is out of view shows a still gold marker at that edge (RewardUp / RewardDown: the
+--             token and an arrow, no tap). Elements stands left of the X (the swap icon alone, or with its word from
+--             K.HEAD_WORD_W design px of window); the title keeps its count where it reads whole beside it (by measure)
 --   centre  group header with an x/N progress bar, a grid of pet tiles (ViewportFrame of the pet; pets not
 --           discovered yet are black silhouettes via ViewportFrame.ImageColor3 = (0, 0, 0) with a "???"
 --           caption), and the rewards box ("Rewards:" + the token amount) with a CLAIM button (green when
@@ -193,6 +197,11 @@ local K = {
 	RAIL_PAD_B = 6,
 	RAIL_TAB_GAP = 6,
 	RAIL_GAP = 8,
+	-- (hc-index, Gemini's fix 2: the "more below" cue) where the tabs overflow the rail and it stands at its top, the tab
+	-- that crosses its foot shows RAIL_PEEK design px of itself and hides as much (12 screen px at the phone's 0.8): the
+	-- tabs grow by up to RAIL_TAB_GROW for it (H_railTabH; 12 always holds an answer on a rail 145 design px tall or more)
+	RAIL_PEEK = 15,
+	RAIL_TAB_GROW = 12,
 	-- (hc-index) under the rail Elements stands in the header left of the X: on touch a K.TOUCH_H block (the swap icon
 	-- alone, K.TOUCH_H wide, or with its word K.HEAD_PLANK_W wide), off touch the 1080p plank; the word from a window
 	-- HEAD_WORD_W design px wide (H_fitHead: the header's room by measure)
@@ -1119,13 +1128,34 @@ local function H_railGeom()
 	return { View = S.RailViewH, TabH = h, N = n, Content = content, MaxY = math.max(0, content - S.RailViewH) }
 end
 
--- (hc-index) a rail tab's height, design px: its base, the 1080p column's tab (on touch K.TOUCH_H; off touch
--- K.GROUP_TILE_H_SHORT on a short window, else K.GROUP_TILE_H)
+-- (hc-index) a rail tab's height, design px, the one value S.TabH, revealGroupTile and the clamp read: its base, the
+-- 1080p column's tab (on touch K.TOUCH_H; off touch K.GROUP_TILE_H_SHORT on a short window, else K.GROUP_TILE_H), and
+-- where the tabs overflow the rail (S.RailViewH) the "more below" cue (Gemini's fix 2): the smallest whole height, from
+-- the base up by at most K.RAIL_TAB_GROW, at which the tab that crosses the rail's foot shows K.RAIL_PEEK of itself and
+-- hides as much. Gap and padding are no levers (each tab's edge would lie on its neighbour's rarity lip); never under
+-- the base, so never under K.TOUCH_H on touch
 local function H_railTabH()
+	local base = S.Short and K.GROUP_TILE_H_SHORT or K.GROUP_TILE_H
 	if UserInputService.TouchEnabled then
-		return K.TOUCH_H
+		base = K.TOUCH_H
 	end
-	return S.Short and K.GROUP_TILE_H_SHORT or K.GROUP_TILE_H
+	local view, n = S.RailViewH, H_tabCount()
+	local pad, gap = K.RAIL_PAD_T, K.RAIL_TAB_GAP
+	if not (view and view > 0) or pad + n * base + math.max(0, n - 1) * gap + K.RAIL_PAD_B <= view + 0.5 then
+		return base -- (nothing to scroll: 1280x720)
+	end
+	for tabH = base, base + K.RAIL_TAB_GROW do
+		for i = 0, n - 1 do
+			local top = pad + i * (tabH + gap)
+			if top < view and top + tabH > view then
+				if view - top >= K.RAIL_PEEK and top + tabH - view >= K.RAIL_PEEK then
+					return tabH
+				end
+				break
+			end
+		end
+	end
+	return base
 end
 
 -- (hc-index) a one-line text's width in px at `size`: K.MEASURE (real font metrics: the offline renderer and the checks)
