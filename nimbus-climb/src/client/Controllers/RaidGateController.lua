@@ -604,6 +604,9 @@ function H.fillRows()
 	if legendH > 0 and H.contentH(count, legendH, introH) > H.roomH() then
 		introH = 0
 	end
+	-- (held-calls C52 fix round 1, Opus stand-in for Fable, owner decision 16) what the give-way was decided on, so a screen
+	-- that turns or a window made shorter while the panel is open decides it again (H.heartbeat)
+	U.GiveWay = legendH > 0 and { Count = count, LegendH = legendH, Intro = introH > 0 } or nil
 	if introH > 0 then
 		H.text(U.List, "Intro", count > 0 and "Winning a dare pays that tier's rewards." or "You are already at the top tier.", "Body", 18, C.Muted, {
 			Size = UDim2.new(1, 0, 0, K.INTRO_H),
@@ -801,6 +804,16 @@ function H.heartbeat()
 	end
 	S.TickAt = now + K.TICK
 	H.safe("boss", H.syncBoss)
+	-- (held-calls C52 fix round 1) the panel open on a screen that turned or a window made shorter (or taller): whether the
+	-- intro gives way is decided again on the dock's new room, the rows laid out again (it was decided only at the open:
+	-- 1280x720 -> 1280x400 left a Starter team's Max row 6 px past the panel's body until it was opened again)
+	local gw = U.GiveWay
+	if S.Open and gw and U.List and (H.contentH(gw.Count, gw.LegendH, K.INTRO_H) <= H.roomH()) ~= gw.Intro then
+		H.safe("fill", H.fillRows)
+		if U.Dock and U.Dock.Refresh then
+			H.safe("dock", U.Dock.Refresh)
+		end
+	end
 	if now >= S.TagAt then
 		S.TagAt = now + K.TAG_EVERY
 		H.safe("tag", H.syncTag)
