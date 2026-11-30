@@ -2364,6 +2364,36 @@ function R.endVitals(off)
 	end
 end
 
+-- (U9-7 review) a room fight's battle HUD is up (its mode card): a chip dropped under the band is then its LEAVE alone
+-- (R.placeChip's S.ChipCompact). battle: R.battleParts(), nil = read it now
+function R.chipFight(battle)
+	battle = battle or R.battleParts()
+	return battle.TopCard ~= nil and S.Run ~= nil and S.Run.State ~= "Ending"
+end
+
+-- (gate 2 C21, Opus stand-in) true while a loot flash with level ups is up whose words and count would not both stay whole
+-- in a chip maxW design px wide (R.fitChip's sum: the 12 px pad, the icon tile, the words with the widest digits, the
+-- count 6 px after them, the 8 px end; a flash shows no button). The count is built here at its real width (R.ups; the
+-- refresh that follows draws the same count), so a count of two digits is measured too
+function R.upsCut(maxW)
+	local toast = S.Toast
+	if not toast or os.clock() >= (tonumber(toast.Until) or 0) then
+		return false
+	end
+	local n = math.floor(tonumber(toast.Ups) or 0)
+	if n <= 0 then
+		return false
+	end
+	R.ups(U.ChipText, n)
+	local tag = U.ChipText:FindFirstChild("Ups")
+	local words = tostring(toast.Short or toast.Text or "")
+	local m = R.measure(U.ChipText, (words:gsub("%d", "8")), nil)
+	local textW = m and math.ceil(m.X) or math.ceil(#words * U.ChipText.TextSize * 0.6)
+	local ix = toast.Icon and (K.ICON_TILE + 4) or 0
+	local upsW = tag and (tag.Size.X.Offset + 6) or K.CHIP_UPS_W
+	return 12 + ix + textW + upsW + 8 > maxW
+end
+
 -- (U9-7 review) the phone chip. In Roblox's top band right of the top bar's pill (and of the HUD's strips when a battle
 -- puts them in the band) and left of Roblox's "..." button, as wide as that span allows: the text truncates before LEAVE
 -- moves. A span under K.CHIP_BAND_MIN (a run's three strips fill a landscape band, the pill a portrait one) drops the chip
@@ -2378,16 +2408,25 @@ function R.placeChip(w, h, top, view)
 	local x1 = w - K.CHIP_RIGHT
 	S.ChipCompact = false
 	S.ChipRight = nil -- (U9-7 look) R.fitChip: a chip in the band keeps its left edge
-	if x1 - x0 >= K.CHIP_BAND_MIN then
+	local bandW = math.min(K.CHIP_MAX_W, math.floor((x1 - x0) / scale))
+	local band = x1 - x0 >= K.CHIP_BAND_MIN
+	-- (gate 2 C21, Opus stand-in: at 926 x 428 to 956 x 440 the band beside a whole wallet is 220 to 250 px, and the count
+	-- took its room out of the loot's words, "+$380 +24 tokens..." then the chevron) a loot flash whose words and count do
+	-- not both fit the band whole drops under it for its few seconds, where the chip takes the count's room (below), as on
+	-- every smaller phone; not in a fight, where the dropped chip is its LEAVE alone and the flash would not show at all
+	if band and view == "Run" and R.upsCut(bandW) and not R.chipFight() then
+		band = false
+	end
+	if band then
 		R.listReserve(0)
 		R.chipSkin(false)
-		U.Chip.Root.Size = UDim2.fromOffset(math.min(K.CHIP_MAX_W, math.floor((x1 - x0) / scale)), K.CHIP_H)
+		U.Chip.Root.Size = UDim2.fromOffset(bandW, K.CHIP_H)
 		U.Chip.Root.Position = UDim2.fromOffset(x0, 4 - top)
 		S.ChipMaxW = U.Chip.Root.Size.X.Offset
 		return
 	end
 	local battle = R.battleParts()
-	S.ChipCompact = view == "Run" and battle.TopCard ~= nil and S.Run ~= nil and S.Run.State ~= "Ending"
+	S.ChipCompact = view == "Run" and R.chipFight(battle)
 	R.chipSkin(S.ChipCompact)
 	-- (keys look r3: at 640 x 360 the dropped chip's red Leave stood 10 px above RUN, a held key, between the list's "+2
 	-- more" and the keys, its shadow on RUN) in a fight the battle HUD's enemy list keeps the chip, its shadow, the gap

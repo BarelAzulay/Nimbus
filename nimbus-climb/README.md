@@ -1617,7 +1617,9 @@ never drops below 14 px on a phone.
   shows once the card has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
 - **In a fight the cards say it.** The Champion Ring's between-round card names the round's pay and how many pets
   levelled up ("+$279   +79 XP   +5 tokens", "3 level ups!"; where that row would reach DASH on a phone held sideways,
-  a level-up arrow and the count), the Dungeon's loot chip ends with the same arrow and count, and the run's end card,
+  a level-up arrow and the count), the Dungeon's loot chip ends with the same arrow and count (its words always whole:
+  on the largest phones held sideways, where the chip sits in Roblox's top bar beside the wallet, a loot line with a
+  count that does not fit there hangs just under the bar for its few seconds), and the run's end card,
   the Dungeon's end card and the loss screen name the pets that levelled up and tag "ready to evolve!" in gold for a
   pet that reached level 20; a pet the card had no room for is named by one toast once the fight's screens have closed
   ("Stormfang and 2 more are ready to evolve!"). On a phone the wallet (Cloud Cash, gems, tokens) steps aside for a

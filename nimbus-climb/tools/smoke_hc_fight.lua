@@ -3122,7 +3122,11 @@ end
 --                         844x390, 640x360 and 1280x720, "ready to evolve!" (gold) for a pet that reached its evolve level;
 --                         the dungeon's End card the same row; the loss screen of a wiped ring run and of a lost floor
 --                         "ready to evolve!" on that pet's row; the words whole on a card: no toast after; the row cut to
---                         "+N more": exactly one local toast naming the rest, after the fight's HUD has closed, none before
+--                         "+N more": exactly one local toast naming the rest, after the fight's HUD has closed, none before;
+--                         the dungeon's loot chip: the chevron and the count after its whole words at 640x360, 667x375,
+--                         844x390, and at 926x428, 932x430, 956x440 (Roblox's top band reported, a whole wallet) where it
+--                         leaves the band for the count, clear of the wallet, back in the band after the flash; a loot with
+--                         no level up keeps the band
 --   hc_toastfight_strip   TOASTFIGHT: in a ring, dungeon, raid and duel fight on a short landscape touch phone (667x375,
 --                         640x360, 844x390) a toast is ONE slim line under the top card: its first sentence, the top card's
 --                         x (within 2 px), 4 to 10 px under it, clear of the enemy rows, the team, the keys, Leave, the
@@ -3815,39 +3819,144 @@ local function clientScenarios()
 		-- which had no count, and the level-up toasts of a dungeon room are gone) the loot chip of a room that paid level ups
 		-- carries the up-chevron and the count after its words, whole, inside the chip, at the phone sizes and on a PC
 		-- (a PC between two rooms shows the run card, whose loot toast keeps its words, "(3 level ups!)": smoke_p5_dungeon.lua)
+		-- (gate 2 C21, Opus stand-in) the chip sizes itself with DungeonController's R.measure, which on a device is
+		-- TextService's real width; the mock's TextService is a flat 0.5 em ("+$380 +24 tokens +70XP" 209 design px, really
+		-- 220.6), so the chip would size itself to words narrower than it draws. Its MEASURE hook gives it the real widths
+		-- (faceW, the widths the "whole" lines read) for these cases, as the renders' metrics do; put back after
+		local function realChip(fn)
+			return function(tag)
+				local DC = client("Controllers/DungeonController")
+				local metrics = DC and type(DC.Metrics) == "table" and DC.Metrics or nil
+				T.check(metrics ~= nil, tag .. ": (setup) DungeonController.Metrics, the chip's measure hook")
+				local saved = metrics and metrics.MEASURE
+				if metrics then
+					metrics.MEASURE = function(label, text)
+						local w = faceW(label, text, label.TextSize)
+						return w and Vector2.new(w, label.TextSize) or nil
+					end
+				end
+				local ok, err = pcall(fn, tag)
+				if metrics then
+					metrics.MEASURE = saved
+				end
+				if not ok then
+					error(err, 0)
+				end
+			end
+		end
+		-- band: the case of the largest phones (below)
+		local function lootChip(tag, band)
+			KC.toClient("DungeonState", "Lobby", { Parties = {}, Mine = nil, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
+			-- (a band case keeps its run past the flash: an InBattle that starts with "D", as the server's run sets it, else
+			-- DungeonController's R.check drops the run 3 s after the attribute changes)
+			lp:SetAttribute("InBattle", band and "DHcf10" or "HcfD10")
+			KC.toClient("DungeonState", "Run", { RunId = "HcfD10", Floor = 3, Name = "Flooded Vaults", Element = "Water", Room = 2, RoomCount = 4, Wave = 2, Waves = 2,
+				State = "Corridor", Phase = "Walk", Members = { { UserId = lp.UserId, Name = lp.Name, Downed = false, Left = false } }, Joinable = false })
+			KC.advance(0.4)
+			KC.toClient("DungeonState", "Loot", { Room = 2, Cash = 380, Tokens = 24, Xp = 70, LevelUps = 3 })
+			KC.advance(0.4)
+			local run = pg():FindFirstChild("NimbusDungeonRun")
+			local chip = run and run:FindFirstChild("RunChip", true)
+			local text = chip and chip:FindFirstChild("Text", true)
+			if not T.check(chip ~= nil and shown(chip) and text ~= nil and shown(text) and plain(text.Text):find("+$380", 1, true) ~= nil,
+				tag .. ": (setup) the chip flashes the room's loot", text and plain(text.Text) or "no chip") then
+				return
+			end
+			local ups = chip:FindFirstChild("Ups", true)
+			if not T.check(ups ~= nil and shown(ups) and plain(ups.Text) == "3", tag .. ": the chip counts the room's level ups ('3' after the loot)",
+				ups and ("'" .. plain(ups.Text) .. "' shown " .. tostring(shown(ups))) or "no Ups part") then
+				return
+			end
+			local icon = ups:FindFirstChild("LeadIcon")
+			T.check(icon ~= nil and shown(icon), tag .. ": with the up-chevron", tostring(icon))
+			local cr, ur = rect(chip), rect(ups)
+			local upad = ups:FindFirstChildOfClass("UIPadding")
+			local inkR = ur.X + (upad and upad.PaddingLeft.Offset * scaleOf(ups) or 0) + realW(ups)
+			T.check(ur.X >= cr.X - 0.5 and inkR <= cr.R + 0.5 and ur.Y >= cr.Y - 0.5 and ur.B <= cr.B + 0.5, tag .. ": the count inside the chip",
+				show(ur) .. fmt(" (ink to %.1f)", inkR) .. " in " .. show(cr))
+			local tr = rect(text)
+			T.check(ur.X >= tr.X + math.min(realW(text), tr.R - tr.X) - 0.5, tag .. ": after the loot's words", show(ur) .. " vs words " .. show(tr))
+			local ok, how = whole(text)
+			local inBand = cr.Y < (Mock.TopInset or 0) - 0.5
+			T.check(ok, tag .. ": the loot's words whole beside it", how .. (inBand and " (the chip in Roblox's top band)" or " (the chip under the band)"))
+			if band then
+				-- wherever the chip goes for the words and the count, it stays clear of the wallet strips it sits beside or
+				-- hangs under, inside the screen, and in the band left of Roblox's "..." button (the band's right 60 px)
+				local vp = Mock.Viewport
+				local hud = pg():FindFirstChild("NimbusHud")
+				local cur = hud and hud:FindFirstChild("Currency", true)
+				local wr = (cur and shown(cur) and cur.AbsoluteSize.X > 0) and rect(cur) or nil
+				T.check(wr ~= nil, tag .. ": (setup) the wallet strips show beside the loot chip")
+				T.check(wr == nil or not overlap(cr, wr), tag .. ": the chip clear of the wallet strips", show(cr) .. " vs wallet " .. show(wr))
+				T.check(cr.X >= -0.5 and cr.R <= vp.X + 0.5 and cr.B <= vp.Y + 0.5 and (not inBand or cr.R <= vp.X - 60 + 0.5),
+					tag .. ": the chip inside the screen (in the band: left of Roblox's '...' button)", show(cr) .. fmt(" in %dx%d", vp.X, vp.Y))
+				-- the flash over (its 4 s), the chip is back in the band with the run's words and no count
+				KC.advance(4.5)
+				local after = rect(chip)
+				local left = chip:FindFirstChild("Ups", true)
+				T.check(shown(chip) and after.Y < (Mock.TopInset or 0) - 0.5 and not (left and shown(left)),
+					tag .. ": the flash over, the chip is back in the band, no count", show(after) .. " '" .. plain(text.Text) .. "'" .. ((left and shown(left)) and " with a count" or ""))
+			end
+		end
+		-- the band sizes' own control: a room's loot with no level up keeps the chip in the band, its words whole, as before
+		-- the count (the chip leaves the band only for a count it cannot hold beside the whole words)
+		local function lootNoUps(tag)
+			KC.toClient("DungeonState", "Lobby", { Parties = {}, Mine = nil, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
+			lp:SetAttribute("InBattle", "DHcf11")
+			KC.toClient("DungeonState", "Run", { RunId = "HcfD11", Floor = 3, Name = "Flooded Vaults", Element = "Water", Room = 2, RoomCount = 4, Wave = 2, Waves = 2,
+				State = "Corridor", Phase = "Walk", Members = { { UserId = lp.UserId, Name = lp.Name, Downed = false, Left = false } }, Joinable = false })
+			KC.advance(0.4)
+			KC.toClient("DungeonState", "Loot", { Room = 2, Cash = 380, Tokens = 24, Xp = 70, LevelUps = 0 })
+			KC.advance(0.4)
+			local run = pg():FindFirstChild("NimbusDungeonRun")
+			local chip = run and run:FindFirstChild("RunChip", true)
+			local text = chip and chip:FindFirstChild("Text", true)
+			if not T.check(chip ~= nil and shown(chip) and text ~= nil and shown(text) and plain(text.Text):find("+$380", 1, true) ~= nil,
+				tag .. ": (setup) the chip flashes the room's loot", text and plain(text.Text) or "no chip") then
+				return
+			end
+			local ups = chip:FindFirstChild("Ups", true)
+			local cr = rect(chip)
+			T.check(not (ups and shown(ups)), tag .. ": no count", ups and plain(ups.Text) or "")
+			T.check(cr.Y < (Mock.TopInset or 0) - 0.5, tag .. ": the chip stays in Roblox's top band", show(cr))
+			local ok, how = whole(text)
+			T.check(ok, tag .. ": the loot's words whole", how)
+		end
 		for _, s in ipairs({ { 640, 360, true }, { 667, 375, true }, { 844, 390, true } }) do
-			at(s[1], s[2], s[3], "C21 dungeon loot chip", function(tag)
-				KC.toClient("DungeonState", "Lobby", { Parties = {}, Mine = nil, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
-				lp:SetAttribute("InBattle", "HcfD10")
-				KC.toClient("DungeonState", "Run", { RunId = "HcfD10", Floor = 3, Name = "Flooded Vaults", Element = "Water", Room = 2, RoomCount = 4, Wave = 2, Waves = 2,
-					State = "Corridor", Phase = "Walk", Members = { { UserId = lp.UserId, Name = lp.Name, Downed = false, Left = false } }, Joinable = false })
-				KC.advance(0.4)
-				KC.toClient("DungeonState", "Loot", { Room = 2, Cash = 380, Tokens = 24, Xp = 70, LevelUps = 3 })
-				KC.advance(0.4)
-				local run = pg():FindFirstChild("NimbusDungeonRun")
-				local chip = run and run:FindFirstChild("RunChip", true)
-				local text = chip and chip:FindFirstChild("Text", true)
-				if not T.check(chip ~= nil and shown(chip) and text ~= nil and shown(text) and plain(text.Text):find("+$380", 1, true) ~= nil,
-					tag .. ": (setup) the chip flashes the room's loot", text and plain(text.Text) or "no chip") then
-					return
+			at(s[1], s[2], s[3], "C21 dungeon loot chip", realChip(function(tag)
+				lootChip(tag, false)
+			end))
+		end
+		-- (gate 2 C21, Opus stand-in: on the largest iPhones in landscape the chip sits in Roblox's top band beside a whole
+		-- wallet, sized to the band's free span, and the count took its room out of the words: "+$380 +24 tokens..." and the
+		-- chevron at 932x430, "+70.." at 956x440; the words were whole there before the count) the band sizes as a phone
+		-- draws them: Roblox's top band reported (GuiService.TopbarInset: its left buttons to 112, its "..." from W - 72, as
+		-- the client reads it on a device and the renders draw it; the mock's nil puts the pill at the 212 fallback, 92 px
+		-- right, and the chip then drops under the band) and the render's whole wallet (48.2K, 320, 1.25K tokens); both
+		-- put back after
+		local Cfg = shared("Config")
+		local WALLET = { { (Cfg and Cfg.Attr.Cash) or "Cash", 48200 }, { (Cfg and Cfg.Attr.Gems) or "Gems", 320 }, { (Cfg and Cfg.Attr.Tokens) or "CloudTokens", 1250 } }
+		local kept = {}
+		for i, a in ipairs(WALLET) do
+			kept[i] = lp:GetAttribute(a[1])
+			lp:SetAttribute(a[1], a[2])
+		end
+		for _, s in ipairs({ { 926, 428, true }, { 932, 430, true }, { 956, 440, true } }) do
+			Mock.TopbarInset = Rect.new(112, 0, s[1] - 72, 58)
+			at(s[1], s[2], s[3], "C21 dungeon loot chip, the top band", realChip(function(tag)
+				local tb = pg():FindFirstChild("NimbusTopBar")
+				local pill = tb and tb:FindFirstChild("Pill", true)
+				local pr = pill and shown(pill) and rect(pill) or nil
+				-- (the band as a phone reports it: the pill right of Roblox's buttons at 112 + 8, not at the mock's 212 fallback)
+				if T.check(pr ~= nil and math.abs(pr.X - 120) < 0.5, tag .. ": (setup) Roblox's top band reported: the pill starts at 120", show(pr)) then
+					lootChip(tag, true)
 				end
-				local ups = chip:FindFirstChild("Ups", true)
-				if not T.check(ups ~= nil and shown(ups) and plain(ups.Text) == "3", tag .. ": the chip counts the room's level ups ('3' after the loot)",
-					ups and ("'" .. plain(ups.Text) .. "' shown " .. tostring(shown(ups))) or "no Ups part") then
-					return
-				end
-				local icon = ups:FindFirstChild("LeadIcon")
-				T.check(icon ~= nil and shown(icon), tag .. ": with the up-chevron", tostring(icon))
-				local cr, ur = rect(chip), rect(ups)
-				local upad = ups:FindFirstChildOfClass("UIPadding")
-				local inkR = ur.X + (upad and upad.PaddingLeft.Offset * scaleOf(ups) or 0) + realW(ups)
-				T.check(ur.X >= cr.X - 0.5 and inkR <= cr.R + 0.5 and ur.Y >= cr.Y - 0.5 and ur.B <= cr.B + 0.5, tag .. ": the count inside the chip",
-					show(ur) .. fmt(" (ink to %.1f)", inkR) .. " in " .. show(cr))
-				local tr = rect(text)
-				T.check(ur.X >= tr.X + math.min(realW(text), tr.R - tr.X) - 0.5, tag .. ": after the loot's words", show(ur) .. " vs words " .. show(tr))
-				local ok, how = whole(text)
-				T.check(ok, tag .. ": the loot's words whole beside it", how)
-			end)
+			end))
+			at(s[1], s[2], s[3], "C21 dungeon loot chip, the top band, no level up", realChip(lootNoUps))
+			Mock.TopbarInset = nil
+		end
+		for i, a in ipairs(WALLET) do
+			lp:SetAttribute(a[1], kept[i])
 		end
 
 		-- the dungeon's End card: the same row from the End's Ups
