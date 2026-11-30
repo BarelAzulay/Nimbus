@@ -32,10 +32,17 @@
 --   title bar "Pet Index" + red X
 --   left    vertical group list: one rarity tab per rarity group with "3/6" progress,
 --           (Pitch 2 item 12_index_badge B, no badge) a waiting reward's gold token chip "+800" or a claimed group's
---           grass check in the count's place; the strip snaps to whole tabs under its page dots; an "Elements" button
---           (in the header by the X in the column layout, fixed at the strip's end in the strip layout) that opens
---           the element chart as its own centred window (client/UI/ElementsWindow, Pitch 2 item 12_elements A; Esc and
---           its X return here; Open("Elements") opens the Index with the chart over it)
+--           grass check in the count's place; an "Elements" button (in the header by the X in the column layout and
+--           beside the rail, fixed at the strip's end in the strip layout) that opens the element chart as its own
+--           centred window (client/UI/ElementsWindow, Pitch 2 item 12_elements A; Esc and its X return here;
+--           Open("Elements") opens the Index with the chart over it). The stacked layout (a window under K.TALL, or a
+--           short landscape screen) lays the tabs out by the screen's turn (held-calls hc-index, IDX pick C; the
+--           `Rail` attribute on Groups):
+--             portrait: the sideways strip over the grid; it snaps to whole tabs under its page dots
+--             landscape (the docked 1280x720 PC window too): the rail, the 1080p column's tabs standing down the
+--             window's left side (K.RAIL_W), scrolled up and down under the kit's wood bar; nothing but the player's
+--             scroll, a picked tab (or the group opened on) brought whole into view and a layout switch moves it, never a
+--             timer or a data refresh
 --   centre  group header with an x/N progress bar, a grid of pet tiles (ViewportFrame of the pet; pets not
 --           discovered yet are black silhouettes via ViewportFrame.ImageColor3 = (0, 0, 0) with a "???"
 --           caption), and the rewards box ("Rewards:" + the token amount) with a CLAIM button (green when
@@ -174,6 +181,18 @@ local K = {
 	HEAD_PLANK_TOUCH_H = 44,
 	HEAD_PLANK_R = 70,
 	HEAD_PLANK_Y = 31,
+	-- (held-calls hc-index, IDX: the owner's pick C) on a landscape screen the stacked window's rarity tabs stand as a rail
+	-- down its left side: the 1080p column's own tabs (RAIL_W less RAIL_PAD_L and RAIL_PAD_R wide: 144), scrolled up and
+	-- down under the kit's wood bar (the right padding keeps the tabs' boxes clear of its 8 px lane), RAIL_TAB_GAP between
+	-- two tabs' boxes (the column's 6, never under the drawn edge SignKit.Sizes.Edge, so two edges lie on each other as one
+	-- line), RAIL_PAD_T over the first (never under the edge either: the list's clip would cut it) and RAIL_GAP to the centre
+	RAIL_W = 160,
+	RAIL_PAD_L = 4,
+	RAIL_PAD_R = 12,
+	RAIL_PAD_T = 6,
+	RAIL_PAD_B = 6,
+	RAIL_TAB_GAP = 6,
+	RAIL_GAP = 8,
 	SNAP_DELAY = 0.25, -- (12_index_badge B) seconds after the strip stops moving before it settles on whole tabs
 	-- (12_index_badge B, look review r0: the dots sat in the tabs' hard shadow, tan on cream, and read as a shadow line) the
 	-- strip's page dots DOT_W x DOT_H, DOT_GAP px of clear stone under the tabs' drawn foot (TAB_DRAWN: a tab's outer edge
@@ -1052,17 +1071,61 @@ end
 -- (playtest 2026-11-28 C41) the strip canvas's units per design px: the window's resting scale (0.8 on a 360 px phone)
 -- when the canvas counts screen px (its window size matches its screen size), else 1; the tab pitch is in design px, so
 -- the snap, the dots and the reveal landed between tabs under a 0.8 window. Never the pop-in scale: it runs only while
--- the window opens, and a position outlives it
-local function H_stripUnit()
+-- the window opens, and a position outlives it. (hc-index) The rail reads the same rule on its own axis, `axis` "Y": the
+-- rail's 8 px bar may narrow its window's width by 5%, past the 0.98 test, but never its height. One unit for the rail's
+-- clamp, its reveal and the reward marker's "whole in view"
+local function H_stripUnit(axis)
 	local list = U.GroupList
 	local unit = math.max((U.Fit and U.Fit.Scale) or 1, 0.01)
 	local okW, win = pcall(function()
 		return list.AbsoluteWindowSize
 	end)
-	if okW and typeof(win) == "Vector2" and win.X > 0 and list.AbsoluteSize.X > 0 and win.X / list.AbsoluteSize.X < 0.98 then
+	local y = axis == "Y"
+	local winD = okW and typeof(win) == "Vector2" and (y and win.Y or win.X) or 0
+	local size = y and list.AbsoluteSize.Y or list.AbsoluteSize.X
+	if winD > 0 and size > 0 and winD / size < 0.98 then
 		unit = 1
 	end
 	return unit
+end
+
+local refreshAll, selectGroup, selectPet, renderDetail, showElements, revealGroupTile, H_paintTab, syncTouch, renderRewards
+
+-- (hc-index) the rail's numbers in design px: its view's height (the window's height less the panel's and Main's insets:
+-- the rects' own, never a mid-tween AbsoluteSize), a tab's height (S.TabH), the content's extent (top padding, the tabs
+-- and their gaps, bottom padding) and the canvas's furthest Y; nil off the rail
+local function H_railGeom()
+	if not (S.Rail and S.RailViewH) then
+		return nil
+	end
+	local n = H_tabCount()
+	local h = S.TabH or K.TOUCH_H
+	local content = K.RAIL_PAD_T + n * h + math.max(0, n - 1) * K.RAIL_TAB_GAP + K.RAIL_PAD_B
+	return { View = S.RailViewH, TabH = h, N = n, Content = content, MaxY = math.max(0, content - S.RailViewH) }
+end
+
+-- (hc-index) a rail tab's height, design px: its base, the 1080p column's tab (on touch K.TOUCH_H; off touch
+-- K.GROUP_TILE_H_SHORT on a short window, else K.GROUP_TILE_H)
+local function H_railTabH()
+	if UserInputService.TouchEnabled then
+		return K.TOUCH_H
+	end
+	return S.Short and K.GROUP_TILE_H_SHORT or K.GROUP_TILE_H
+end
+
+-- (hc-index, 5b.2 "the canvas on a layout change") a same-layout run keeps the rail where the player left it and only
+-- brings Y inside 0 .. content less view (and X to 0): never a reset, never a move by a timer or a data refresh
+local function H_clampRail()
+	local list, g = U.GroupList, H_railGeom()
+	if not (list and g) then
+		return
+	end
+	local unit = H_stripUnit("Y")
+	local y = list.CanvasPosition.Y
+	local want = math.max(0, math.min(y, g.MaxY * unit))
+	if math.abs(want - y) > 0.01 or list.CanvasPosition.X ~= 0 then
+		list.CanvasPosition = Vector2.new(0, want)
+	end
 end
 
 local function H_paintDots()
@@ -1099,8 +1162,10 @@ local function H_layoutDots(viewW)
 	if not dots then
 		return
 	end
-	dots.Visible = S.Tall == true
-	if not S.Tall then
+	-- (hc-index) the portrait strip's alone: the rail has no dots (its wood bar and the cut tab at its foot say there is more)
+	local strip = S.Tall == true and not S.Rail
+	dots.Visible = strip
+	if not strip then
 		return
 	end
 	local n = math.max(1, S.StripN or 1)
@@ -1202,12 +1267,25 @@ local function relayout()
 	local narrow = w < K.NARROW
 	local short = h < K.SHORT -- (Phase 5: a landscape-phone sheet is tall AND short: compact header, rewards, no footer)
 	S.Narrow, S.Short, S.Tall = narrow, short, tall
+	-- (held-calls hc-index, IDX: the owner's pick C) the stacked layout on a landscape screen (a square one counts, as in
+	-- ShortLandscape; no touch test, so the docked 1280x720 PC window and a short desktop window too): the tabs stand as a
+	-- rail down the window's left side. Portrait (and no viewport) keeps the strip, a window wide enough its three columns.
+	-- S.Tall stays true under the rail: the stacked layout's other rules hold (no group header on a short window, the
+	-- detail card below the centre from 600 design px of height, the footer on a window that is not short)
+	local rail = tall and vp ~= nil and vp.X >= vp.Y
+	S.Rail = rail
+	U.Groups:SetAttribute("Rail", rail) -- (the layout, for the checks and later lanes)
+	-- the layout laid out last tells a switch (the canvas is set here) from a same-layout run (the canvas is kept)
+	local layout = rail and "Rail" or (tall and "Strip" or "Columns")
+	local switched = S.Layout ~= layout
+	S.Layout = layout
 	local groupW = narrow and K.GROUP_W_NARROW or K.GROUP_W
 	local detailW = narrow and K.DETAIL_W_NARROW or K.DETAIL_W
 	local headerH = short and K.HEADER_H_SHORT or K.HEADER_H
 	local rewardH = short and K.REWARD_H_SHORT or K.REWARD_H
 	local footerH = short and 0 or K.FOOTER_H
-	S.HeaderW = (w - K.PANEL_INSET_W - 20) - (tall and 0 or (groupW + detailW + 2 * K.GAP)) -- the centre's width (fitHeader)
+	local railSide = K.RAIL_W + K.RAIL_GAP -- (hc-index) the rail and its gap, left of the centre and the detail card
+	S.HeaderW = (w - K.PANEL_INSET_W - 20) - (rail and railSide or (tall and 0 or (groupW + detailW + 2 * K.GAP))) -- the centre's width (fitHeader)
 	U.Main.Size = UDim2.new(1, -20, 1, -(20 + footerH))
 	U.Footer.Visible = not short
 	-- (LOOK-ui) the footer's block bar: tenths where it has room, fifths on a narrow window (ten blocks were slivers)
@@ -1216,7 +1294,35 @@ local function relayout()
 		SignKit.SetBlockCount(U.FooterBlocks, footerBlocks)
 		safe("footer", renderFooter)
 	end
-	if tall then
+	if rail then
+		-- (hc-index) left: the rail, Main's height; right of it the centre (the grid and the reward row) and, on a window 600
+		-- design px tall or more, the detail card under the centre
+		U.Groups.Size = UDim2.new(0, K.RAIL_W, 1, 0)
+		U.GroupLayout.FillDirection = Enum.FillDirection.Vertical
+		U.GroupLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
+		U.GroupLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+		U.GroupLayout.Padding = UDim.new(0, K.RAIL_TAB_GAP)
+		U.GroupList.ScrollingDirection = Enum.ScrollingDirection.Y
+		SignKit.Scroll(U.GroupList) -- the kit's wood bar, the pet grid's beside it: it draws while the tabs overflow
+		U.GroupList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		U.GroupList.Size = UDim2.new(1, 0, 1, 0)
+		U.GroupPad.PaddingTop = UDim.new(0, K.RAIL_PAD_T)
+		U.GroupPad.PaddingBottom = UDim.new(0, K.RAIL_PAD_B)
+		U.GroupPad.PaddingLeft = UDim.new(0, K.RAIL_PAD_L)
+		U.GroupPad.PaddingRight = UDim.new(0, K.RAIL_PAD_R)
+		S.StripN, S.StripTabW = nil, nil -- (the strip's snap and dots: not the rail's)
+		local frac = (h < 600) and 0 or 0.34
+		U.Detail.Visible = frac > 0
+		U.Centre.Position = UDim2.new(0, railSide, 0, 0)
+		U.Centre.Size = UDim2.new(1, -railSide, 1 - frac, 0)
+		U.Detail.AnchorPoint = Vector2.new(0, 1)
+		U.Detail.Position = UDim2.new(0, railSide, 1, 0)
+		U.Detail.Size = UDim2.new(1, -railSide, frac, -8)
+		-- the rail's view, design px: the window less the panel's content insets and Main's (the rects' numbers, never a
+		-- mid-tween AbsoluteSize)
+		local content = U.Panel and U.Panel.Content
+		S.RailViewH = h + (content and content.Size.Y.Offset or 0) + U.Main.Size.Y.Offset
+	elseif tall then
 		-- top: a sideways strip of group tiles (+ Elements); then the centre (header, grid, rewards); the detail
 		-- card fills the bottom
 		local strip = K.STRIP_H
@@ -1224,6 +1330,7 @@ local function relayout()
 		U.GroupLayout.FillDirection = Enum.FillDirection.Horizontal
 		U.GroupLayout.HorizontalAlignment = Enum.HorizontalAlignment.Left
 		U.GroupLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+		U.GroupLayout.Padding = UDim.new(0, K.STRIP_GAP)
 		U.GroupList.ScrollingDirection = Enum.ScrollingDirection.X
 		-- (LOOK-ui) no bar under the sideways tab strip (a swipe moves it; the cut tile at its edge says there is more)
 		SignKit.Scroll(U.GroupList, 0)
@@ -1254,6 +1361,7 @@ local function relayout()
 		U.GroupLayout.FillDirection = Enum.FillDirection.Vertical
 		U.GroupLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 		U.GroupLayout.VerticalAlignment = Enum.VerticalAlignment.Top
+		U.GroupLayout.Padding = UDim.new(0, 6)
 		U.GroupList.ScrollingDirection = Enum.ScrollingDirection.Y
 		SignKit.Scroll(U.GroupList)
 		U.GroupList.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -1301,7 +1409,7 @@ local function relayout()
 		-- and when "Rewards:" and the amount do not both fit left of it the amount takes the label's place
 		-- (Main is the window less the panel's content inset and its own 20 px)
 		local mainW = w - K.PANEL_INSET_W - 20
-		local centreW = tall and mainW or (mainW - groupW - detailW - 2 * K.GAP)
+		local centreW = rail and (mainW - railSide) or (tall and mainW or (mainW - groupW - detailW - 2 * K.GAP)) -- (hc-index: beside the rail)
 		local small = tall or centreW < K.REWARD_ROOMY_W
 		local buttonW, buttonH = small and 150 or 184, small and 52 or 60
 		if UserInputService.TouchEnabled then
@@ -1336,20 +1444,23 @@ local function relayout()
 	-- half under the Elements button)
 	local stripTabW = K.STRIP_TILE_W
 	local stripViewW = 0
-	if tall then
+	if tall and not rail then
 		local viewW = (w - K.PANEL_INSET_W - 20) - (U.ElementsButton and (K.ELEMENTS_STRIP_W + 8) or 0)
 		local room = viewW - K.STRIP_PAD_L
 		local n = math.max(1, math.floor((room + K.STRIP_GAP) / (K.STRIP_TILE_MIN_W + K.STRIP_GAP)))
 		stripTabW = math.floor((room - (n - 1) * K.STRIP_GAP) / n)
 		S.StripN, S.StripTabW, stripViewW = n, stripTabW, viewW -- (12_index_badge B) the snap and the page dots
 	end
-	S.TabH = tall and (K.STRIP_H - (S.StripFoot or 12)) or tileH
-	local tileSize = tall and UDim2.new(0, stripTabW, 1, 0) or UDim2.new(1, -10, 0, tileH)
-	-- the names sit at a fixed size (never TextScaled: it shrank "Uncommon" in the strip): 20 px in the strip, 24 px in
-	-- the column, stepped down to NAME_MIN for a name that does not fit its row (U8 review: "Uncommon" and "Legendary" ran
-	-- past the narrow column's box, and into the count in the strip). The row is one name tall from the top, so the
-	-- count on the bar row below never meets it
-	local tabW = tall and stripTabW or (groupW - U.GroupPad.PaddingLeft.Offset - U.GroupPad.PaddingRight.Offset - 10)
+	-- (hc-index) S.TabH is the rail tab's real height (H_railTabH): H_placeRow sizes the chip and the tick from it (the
+	-- 1080p column's 24, 19 and 24), revealGroupTile and the rail's clamp read it
+	S.TabH = rail and H_railTabH() or (tall and (K.STRIP_H - (S.StripFoot or 12)) or tileH)
+	local railTabW = K.RAIL_W - K.RAIL_PAD_L - K.RAIL_PAD_R
+	local tileSize = rail and UDim2.fromOffset(railTabW, S.TabH) or (tall and UDim2.new(0, stripTabW, 1, 0) or UDim2.new(1, -10, 0, tileH))
+	-- the names sit at a fixed size (never TextScaled: it shrank "Uncommon" in the strip): 20 px in the strip (and on the
+	-- rail, hc-index), 24 px in the column, stepped down to NAME_MIN for a name that does not fit its row (U8 review:
+	-- "Uncommon" and "Legendary" ran past the narrow column's box, and into the count in the strip). The row is one name
+	-- tall from the top, so the count on the bar row below never meets it
+	local tabW = rail and railTabW or (tall and stripTabW or (groupW - U.GroupPad.PaddingLeft.Offset - U.GroupPad.PaddingRight.Offset - 10))
 	local nameMax = tall and 20 or 24
 	local nameRoom = tabW - K.TAB_NAME_X - K.TAB_BADGE_W
 	local nameSize = UDim2.new(0, nameRoom, 0, nameMax + 4)
@@ -1378,7 +1489,7 @@ local function relayout()
 	end
 	H_layoutDots(stripViewW)
 	if U.ElementsButton then
-		if tall then
+		if tall and not rail then
 			-- (12_index_badge B) the strip's end: fixed there, so the chart's entry point never scrolls away
 			U.ElementsButton.Parent = U.Groups
 			U.ElementsButton.ZIndex = 1
@@ -1403,16 +1514,42 @@ local function relayout()
 		-- its size and text (placed at build time it read the text before its size)
 		PixelIcon.Lead(U.ElementsButton, ICON.Swap, { Px = 18 })
 	end
-	local petW = narrow and K.TILE_W_NARROW or K.TILE_W
+	local petW = (narrow or rail) and K.TILE_W_NARROW or K.TILE_W
 	local petH = narrow and K.TILE_H_NARROW or K.TILE_H
 	if short then
 		petH = math.min(petH, K.TILE_H_SHORT)
+	end
+	if rail then
+		-- (hc-index) two tiles a row or more beside the rail, never fewer: the grid is the centre less the well's 4 px inset
+		-- each side and its own 8 + 12 px pads (109 at 568x320)
+		local gridW = (w - K.PANEL_INSET_W - 20) - railSide - 8 - 20
+		petW = math.max(1, math.min(petW, math.floor((gridW - K.TILE_GAP) / 2)))
 	end
 	U.GridLayout.CellSize = UDim2.fromOffset(petW, petH)
 	S.PetH = petH
 	H_fitLandTiles()
 	fitHeader()
 	renderFooter()
+	-- (hc-index, 5b.4 task 7: found by hc_idx_turn) the reward row again when the window turns short or back: a short
+	-- window's one-row box gives the line under the amount no width (S.RewardTextW nil), and a turn to a window that is
+	-- not short left it shown 0 px wide until the next data refresh (the base's own). Only on a change, so a window that
+	-- keeps its height renders as before
+	if S.LaidShort ~= nil and S.LaidShort ~= short and renderRewards then
+		safe("rewards", renderRewards)
+	end
+	S.LaidShort = short
+	-- (hc-index, 5b.2) the tabs' canvas on a layout change: the lane sets it, the engine is not relied on (the mock clamps
+	-- nothing, and a strip's X left in the list would draw the rail's tabs shifted, a rail's Y lift the strip's). On a
+	-- switch (0, 0) and then the open tab shown whole; on a same-layout run the rail keeps its place, Y clamped
+	local list = U.GroupList
+	if switched then
+		list.CanvasPosition = Vector2.new(0, 0)
+		if S.GroupId and revealGroupTile then
+			safe("reveal", revealGroupTile, S.GroupId)
+		end
+	elseif rail then
+		H_clampRail()
+	end
 end
 
 ----------------------------------------------------------------------
@@ -1455,8 +1592,9 @@ end
 
 ----------------------------------------------------------------------
 -- Group list (left)
+-- (refreshAll, selectGroup, selectPet, renderDetail, showElements, revealGroupTile, H_paintTab and syncTouch are declared
+-- over relayout, which reveals the open tab after a layout switch: hc-index)
 ----------------------------------------------------------------------
-local refreshAll, selectGroup, selectPet, renderDetail, showElements, revealGroupTile, H_paintTab, syncTouch
 
 local function buildGroupTile(group, index)
 	local color = rarityColor(group.Rarity)
@@ -1926,7 +2064,7 @@ local function renderHeader()
 	fitHeader()
 end
 
-local function renderRewards()
+function renderRewards() -- (declared with relayout's forward names: hc-index re-renders the row on a turn)
 	if S.GroupId == FUSIONS then
 		-- fusions are not a reward group: how to fuse, and the way to the Fusion Machine (or to the Home window
 		-- that builds it / shows the prestige progress)
@@ -2224,6 +2362,29 @@ function revealGroupTile(groupId)
 		end
 	end
 	if not list or not index then
+		return
+	end
+	if S.Rail then
+		-- (hc-index) the rail: a tab whole in view stays put; else the smallest move that shows it whole, with the rail's
+		-- padding beside it (the rail's real tab height, gap and padding, in the canvas's own unit: H_stripUnit("Y"))
+		local g = H_railGeom()
+		if not g then
+			return
+		end
+		local unit = H_stripUnit("Y")
+		local top = K.RAIL_PAD_T + (index - 1) * (g.TabH + K.RAIL_TAB_GAP)
+		local bottom = top + g.TabH
+		local y = list.CanvasPosition.Y / unit
+		local want = y
+		if top < y - 0.01 then
+			want = top - K.RAIL_PAD_T
+		elseif bottom > y + g.View + 0.01 then
+			want = bottom + K.RAIL_PAD_B - g.View
+		end
+		want = math.max(0, math.min(want, g.MaxY))
+		if math.abs(want - y) > 0.01 or list.CanvasPosition.X ~= 0 then
+			list.CanvasPosition = Vector2.new(0, want * unit)
+		end
 		return
 	end
 	if S.Tall then

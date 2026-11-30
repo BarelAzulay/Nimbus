@@ -180,7 +180,9 @@ PetCatalog.TotalCount() -> n
 * `IndexController` (client): `IndexController.Init()`, `IndexController.Open(groupId|nil)`, `IndexController.Close()`.
   Opens on the menu "Index" button and on `OpenPanel("Index")`. Layout (like the reference, cloud-styled through
   CloudUI): title bar "Pet Index" + red X; left: vertical group list (one tile per rarity group: rarity-coloured
-  gradient art tile, group name, "3/6" progress); centre: grid of pet tiles (ViewportFrame of the pet; undiscovered
+  gradient art tile, group name, "3/6" progress; held-calls hc-index: a stacked window lays the tabs out by the screen's
+  turn, a sideways strip in portrait and a rail down the left side in landscape, published as the `Rail` attribute on
+  `Groups`; the rail moves only by the player's scroll, a picked tab and a layout switch); centre: grid of pet tiles (ViewportFrame of the pet; undiscovered
   pets are black silhouettes using `ViewportFrame.ImageColor3 = Color3.new(0,0,0)` with a "???" caption; discovered
   show name); a group progress bar "x/N"; right: detail card (big viewport, name or "???", rarity, Role, stats and
   special name when discovered); rewards box ("Rewards:" with the token amount) and a CLAIM button (green when

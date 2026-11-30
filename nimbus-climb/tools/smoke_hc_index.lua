@@ -103,8 +103,46 @@ local function writeScratch(name, lines)
 	return true, path
 end
 
--- two line lists: equal? and the first differences
+-- (found in task 1, PLAN 5b.5) the footer's progress bar is a SignKit.FitBlocks row: the kit lays its blocks' whole-px
+-- split when the block count changes and on the row's own AbsoluteSize signal, and the mock signals no size but the
+-- ScreenGuis' (Mock.SetViewport). In the mock the split so keeps the run's history: the base itself gives 0.1 px other
+-- blocks at 1920x1080 after two kit-b scenarios (evidence hc-index/probe_base_pc_order.log), and a turn lays the row
+-- where a fresh window does not. The pins read that row by its own line (its rectangle) and its block count, never by
+-- its blocks' rectangles. The same for the window's X: NeonKit.CloseBlock grows it about its centre to CloseMin screen
+-- px under the smallest window scale it has seen and never shrinks it (the kit's rule), so its size is the run's
+-- history too (the base at 1920x1080: 51.8 px after a run at 0.85, 55.0 after one at 0.8, the same centre). The pins
+-- read the X by its centre, to the whole px. Every other line is read as it is
+local FOLD = "/Footer/Bar/Block%d"
+local CLOSE = "/IndexPanel/Close"
+local function folded(lines)
+	local out, n, at = {}, 0, nil
+	for _, line in ipairs(lines) do
+		if line:find(FOLD) then
+			if line:match("/Footer/Bar/Block%d+ ") then
+				n = n + 1
+			end
+			if not at then
+				out[#out + 1] = ""
+				at = #out
+			end
+		elseif line:find(CLOSE .. "/", 1, true) then
+			-- (the X's own parts: the kit's, drawn at the X's size)
+		elseif line:find(CLOSE .. " ", 1, true) then
+			local x, y, w, h = line:match(" (%-?%d+%.%d),(%-?%d+%.%d) (%d+%.%d)x(%d+%.%d)")
+			out[#out + 1] = x and fmt("(the X: its centre %.0f,%.0f)", tonumber(x) + tonumber(w) / 2, tonumber(y) + tonumber(h) / 2) or line
+		else
+			out[#out + 1] = line
+		end
+	end
+	if at then
+		out[at] = fmt("(the footer's FitBlocks row: %d blocks)", n)
+	end
+	return out
+end
+
+-- two line lists: equal? and the first differences (the footer's blocks folded on both sides)
 local function sameLines(want, got)
+	want, got = folded(want), folded(got)
 	local diffs = {}
 	for i = 1, math.max(#want, #got) do
 		if want[i] ~= got[i] then
@@ -125,7 +163,7 @@ local function planted(want)
 	end
 	for i = #copy, 1, -1 do
 		local a, x, b = copy[i]:match("^(.- )(%-?%d+%.%d)(,%-?%d+%.%d %d+%.%dx%d+%.%d.*)$")
-		if a then
+		if a and not copy[i]:find(FOLD) and not copy[i]:find(CLOSE, 1, true) then -- (a line the comparison reads as it is)
 			copy[i] = a .. fmt("%.1f", tonumber(x) + 3) .. b
 			return copy
 		end
@@ -955,8 +993,8 @@ local function clientScenarios()
 			T.check(w + 4 <= (tr.R - tr.X) + 0.01 and tr.R <= er.X - 8 + 0.01, tag .. ": the title '" .. t.Text .. "' reads whole (its measured width and 4 px inside its box) and ends 8 px or more left of Elements",
 				fmt("text %.1f in a box of %.1f; box ends %.1f, Elements at %.1f", w, tr.R - tr.X, tr.R, er.X))
 			if wantCount ~= nil then
-				local has = t.Text:match("^Pet Index %d+/%d+$") ~= nil
-				T.check(has == wantCount and (has or t.Text == "Pet Index"), tag .. (wantCount and ": the title has its count" or ": the title reads \"Pet Index\" (no count)"), t.Text)
+				local has = t.Text:upper():match("^PET INDEX %d+/%d+$") ~= nil -- (the Title role stores its capitals)
+				T.check(has == wantCount and (has or t.Text:upper() == "PET INDEX"), tag .. (wantCount and ": the title has its count" or ": the title reads \"Pet Index\" (no count)"), t.Text)
 			end
 		end
 		for _, s in ipairs(PHONES) do
@@ -1015,7 +1053,7 @@ local function clientScenarios()
 						local k = scaleOf(t)
 						local w = 1.3 * realW(Theme.Caps(t.Text), t.TextSize * k, t.Font)
 						local tr = rect(t)
-						T.check(t.Text == "Pet Index" and w + 4 <= (tr.R - tr.X) + 0.01, tag .. ": by measure: with MEASURE at 1.3 x the count goes at 640x360 too and the title still reads whole",
+						T.check(t.Text:upper() == "PET INDEX" and w + 4 <= (tr.R - tr.X) + 0.01, tag .. ": by measure: with MEASURE at 1.3 x the count goes at 640x360 too and the title still reads whole",
 							fmt("%q, %.1f px in %.1f", t.Text, w, tr.R - tr.X))
 					end)
 					ic.Metrics.MEASURE = real
@@ -1548,7 +1586,7 @@ local function clientScenarios()
 						E.AbsoluteSize.Y / scaleOf(E), low, P.Plate and rect(P.Plate).B or -1))
 				T.check(P.Close ~= nil and rect(E).R <= rect(P.Close).X - 8 + 0.01, tag .. ": Elements ends 8 px or more left of the X", show(rect(E)) .. " / " .. (P.Close and show(rect(P.Close)) or "-"))
 			end
-			T.check(P.Title ~= nil and P.Title.Text == "Pet Index" and P.Footer ~= nil and shown(P.Footer) and (P.Footer:FindFirstChild("Unlocked") and P.Footer:FindFirstChild("Unlocked").Text or ""):match("^Unlocked: %d+/%d+$") ~= nil,
+			T.check(P.Title ~= nil and P.Title.Text:upper() == "PET INDEX" and P.Footer ~= nil and shown(P.Footer) and (P.Footer:FindFirstChild("Unlocked") and P.Footer:FindFirstChild("Unlocked").Text or ""):match("^Unlocked: %d+/%d+$") ~= nil,
 				tag .. ": the title reads \"Pet Index\" and the footer has the count", P.Title and P.Title.Text or "-")
 			local main = rect(P.Main)
 			local okParts = P.Header and shown(P.Header) and inside(rect(P.Header), main) and P.Sub and shown(P.Sub) and P.Sub.Text ~= "" and inside(rect(P.Sub), rect(P.Rewards))

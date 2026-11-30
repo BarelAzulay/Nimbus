@@ -1545,6 +1545,12 @@ owner's artwork as a banner. Every pet you ever win counts as discovered. The fo
 Boss Raid pet is listed under its own rarity: Magma Cub and Hydralotl with the Mythics, Rime Wyrmling with the Secrets;
 the two exclusive pets, Week Wisp and Crown Phoenix, are in no group and count in the footer only).
 
+On a phone held upright the rarity tabs are a strip over the pets that settles on whole tabs. On a landscape phone,
+and in the docked window on a computer, they stand as a **rail** down the window's left side, the same tabs as the
+big window's column: flick it up and down (or use the mouse wheel or its wood scroll bar); it stays where you leave
+it and never jumps to a tab by itself. Tapping a tab, or opening the window on a group, brings that tab whole into
+view.
+
 Discover every pet of a group and press **CLAIM** for its reward (once per group; a red `!` on the group tile
 means a reward is waiting):
 
