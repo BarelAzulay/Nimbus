@@ -39,6 +39,17 @@
 --                      Frostling Penguin the weakest: the gold words one of full / base name / initials / "Stronger!", whole,
 --                      the longest that fits; the sizes show the full name and a fallback). Red on 4b8c569f:
 --                      evidence\hc-hatch\fix_red_on_4b8c569f.log.
+--   (fix round 1, the Opus stand-in review of 621246a3) hc_i8: the tag's drawn edge 2 px or more over the plate's lip (it sat
+--                      flush on every phone and at 720p), 1280x720 added, the sign's growth = gap + tag + its 2 px edge (30
+--                      on a phone, 42 at 1080p, 35 at 720p), a stack-full substitute shows no tag (M6). hc_i1: the ACTIVE
+--                      preset 2 (M2), a sync without the key leaves the plank waiting (M3), a stack-full substitute shows
+--                      neither (M4), a garden-busy key shows neither, the check mark in the words' ink, Put in team
+--                      disabled while a Spin again is pending and roll B's plank always a fresh offer's (the race), a team
+--                      changed under a standing offer reads it again (renamed, or gone with Done green), the line's drawn
+--                      words centred on the plate (1 px) at every size, Spin again's words kept wherever a words form fits
+--                      (all but 568x320), a tap on 568x320's greyed coin-and-price plank says why, the PC ladder drops
+--                      "Power" before the name, a three-word name's initials one word at a time. Red on 621246a3:
+--                      evidence\hc-hatch\fix1_red_on_621246a3.log.
 -- Deterministic: mock clock only. The viewport, the touch flags, the attributes, the measure hook and the profile are
 -- restored at the end. Plain Lua 5.1 syntax only.
 
@@ -179,6 +190,41 @@ local function clientScenarios()
 	function H.apart(a, b)
 		return math.max(b.X - a.R, a.X - b.R, b.Y - a.B, a.Y - b.B)
 	end
+	-- (fix round 1) the lit pixel cells of a PixelIcon (its Frames with a fill)
+	function H.cells(root)
+		local out = {}
+		for _, d in ipairs(root and root:GetDescendants() or {}) do
+			if d:IsA("Frame") and d.BackgroundTransparency < 1 and #d:GetChildren() == 0 then
+				out[#out + 1] = d
+			end
+		end
+		return out
+	end
+	-- (fix round 1, the review's centring finding) a label's drawn words: their real advance width (the renderer's face, no
+	-- measure spare) placed by the label's alignment in its box -> { X, R }
+	function H.ink(label)
+		local r = H.rect(label)
+		local w = SmokeCommon.RealWidth(label.Text, label.TextSize, H.req("shared/Theme").FontOf(label), true) or (#label.Text * label.TextSize * 0.6)
+		local a = label.TextXAlignment
+		local x = (a == Enum.TextXAlignment.Left and r.X) or (a == Enum.TextXAlignment.Right and (r.R - w)) or (r.X + (r.W - w) / 2)
+		return { X = x, R = x + w }
+	end
+	-- the compare line's drawn extent: the sword's leftmost lit cell to the last label's words' end -> { X, R, C }
+	function H.lineInk(line)
+		local left, right = math.huge, -math.huge
+		for _, c in ipairs(H.cells(line:FindFirstChild("Mark"))) do
+			local r = H.rect(c)
+			left, right = math.min(left, r.X), math.max(right, r.R)
+		end
+		for _, nm in ipairs({ "Power", "Than" }) do
+			local l = line:FindFirstChild(nm)
+			if l and l.Visible and l.Text ~= "" then
+				local k = H.ink(l)
+				left, right = math.min(left, k.X), math.max(right, k.R)
+			end
+		end
+		return { X = left, R = right, C = (left + right) / 2 }
+	end
 	function H.calls(mark)
 		local out = {}
 		for _, call in ipairs(KC().serverCalls("BattleRequest", mark)) do
@@ -245,12 +291,30 @@ local function clientScenarios()
 		for key, lvl in pairs(spec.Levels or {}) do
 			levels[key] = { Level = lvl, Xp = 0 }
 		end
+		-- (fix round 1) spec.Hybrids = { [uid] = { Body, Style, Tier, Name } }: owned hybrids (their key "hyb:<uid>")
+		for uid, rec in pairs(spec.Hybrids or {}) do
+			hybrids[uid] = { Body = rec.Body, Style = rec.Style, Tier = rec.Tier or "Normal", Seed = rec.Seed or 5, Name = rec.Name }
+		end
 		local team = {}
 		for i, key in ipairs(spec.Team or {}) do
 			team[i] = key
 		end
+		-- (fix round 1, the review's M2) spec.Presets = { {keys}, {keys}, {keys} } and spec.Active: the three presets and the
+		-- active one (default: Team in preset 1, active 1); Equipped is the active preset's keys
+		local presets = { team, {}, {} }
+		if spec.Presets then
+			presets = {}
+			for p = 1, 3 do
+				presets[p] = {}
+				for i, key in ipairs(spec.Presets[p] or {}) do
+					presets[p][i] = key
+				end
+			end
+		end
+		local active = spec.Active or 1
+		local act = presets[active] or {}
 		return {
-			Tokens = 50000, Pets = pets, Equipped = { team[1], team[2], team[3] }, Items = {},
+			Tokens = 50000, Pets = pets, Equipped = { act[1], act[2], act[3] }, Items = {},
 			Stats = { Matches = 0, Wins = 0, TokensEarned = 0, Spins = 0, BestTimes = {} },
 			Perks = { MaxHealth = 0, TokenBonus = 0, StaminaRegen = 0, CheckpointHeal = 0 },
 			Discovered = discovered, IndexClaimed = {},
@@ -259,7 +323,7 @@ local function clientScenarios()
 			Home = { Level = 5, Prestige = 0, Stations = { Garden = 1 }, Garden = {}, Gym = {}, CollectorCash = 0 },
 			Food = {}, Tiers = tiers, Hybrids = hybrids,
 			PetLevels = levels,
-			Teams = { Presets = { team, {}, {} }, Active = 1, Slots = 3, Busy = spec.Busy or {} },
+			Teams = { Presets = presets, Active = active, Slots = 3, Busy = spec.Busy or {} },
 			Battle = { Trophies = 120, TrialBest = 0, TrialCleared = {}, Raids = 0, RaidBestDamage = 0, PvPWins = 0, PvPLosses = 0, EventPets = {} },
 			PetGrowth = spec.Growth or {},
 			Ring = { Best = 0, Runs = 0 },
@@ -405,7 +469,10 @@ local function clientScenarios()
 		local GREEN = Theme.Sign.Grass
 		-- (fix round, the pre-read: open point 1) a phone's tag row is 4 + 24 = 28 px (the plan's 26 had a 2 px gap: the
 		-- tag's edge ran into the note's descenders); 844x390 and 568x320 (side by side) added, 568x320 with the bar's check
-		for _, size in ipairs({ { 1920, 1080, false, 40, 20, 36 }, { 390, 844, true, 28, 15, 24 }, { 844, 390, true, 28, 15, 24 }, { 568, 320, true, 28, 15, 24, "bar" } }) do
+		-- (fix round 1, the review's I8 finding) the row counts the tag's 2 px edge under its box too (the edge sat flush on the
+		-- plate's lip on every phone and at 720p): the sign grows by gap + tag + edge, 4 + 24 + 2 = 30 on a phone, 4 + 36 + 2 =
+		-- 42 at 1080p, 4 + 29 + 2 = 35 at 1280x720 (added: its gap above the tag is at least the edge + 2, not H.px(4) = 3)
+		for _, size in ipairs({ { 1920, 1080, false, 42, 20, 36 }, { 1280, 720, false, 35, 16, 29 }, { 390, 844, true, 30, 15, 24 }, { 844, 390, true, 30, 15, 24 }, { 568, 320, true, 30, 15, 24, "bar" } }) do
 			H.at(size[1], size[2], size[3], "hc_i8_copy_note", function(ES2, tag)
 				H.sync(spec)
 				H.reveal(ES2, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = true, Count = 1 }) }))
@@ -440,6 +507,12 @@ local function clientScenarios()
 				local tagEdge = tagF:FindFirstChild("SignEdge")
 				local te = (tagEdge and tagEdge:IsA("UIStroke")) and tagEdge.Thickness or 0
 				T.check(tr.Y - te - nb.B >= 2 - 0.01, tag .. ": ...its edge 2 px or more under the note's words", fmt("edge top %.1f, the words end %.1f (edge %d px)", tr.Y - te, nb.B, te))
+				-- (fix round 1, the review's I8 finding) and its drawn edge 2 px or more over the plate's lip (navy between them)
+				local lip = plate:FindFirstChild("Lip")
+				if T.check(lip ~= nil and H.shown(lip), tag .. ": (precondition) the nameplate draws its lip") then
+					local lt = H.rect(lip).Y
+					T.check(lt - (tr.B + te) >= 2 - 0.01, tag .. ": ...its drawn edge 2 px or more over the plate's lip", fmt("edge bottom %.1f, the lip from %.1f (edge %d px)", tr.B + te, lt, te))
+				end
 				local bad = {}
 				for _, part in ipairs({ name, H.part(1, "New"), H.part(1, "EvolvedRibbon") }) do
 					if part and H.shown(part) and H.overlap(tr, H.rect(part)) then
@@ -485,6 +558,18 @@ local function clientScenarios()
 			T.check(H.col(3) ~= nil and tags == 0, tag .. ": an x3 reveal's columns show no GARDEN HELPER tag", tostring(tags))
 			local note = H.part(3, "Note")
 			T.check(note ~= nil and note.Text:gsub("\n", " "):find("copy 2", 1, true) ~= nil, tag .. ": ...the copy's column says 'copy 2'", note and note.Text or "no Note")
+			-- (fix round 1, the review's M6) a stack-full substitute (99 copies: the server paid Tokens instead) is no copy the
+			-- garden gets: its x1 reveal shows the stack-full line and no GARDEN HELPER tag; the control: a copy shows one
+			H.sync({ Team = { a.Id }, Owned = { [a.Id] = 1, [epic.Id] = 99 }, Levels = { [a.Id] = 80, [epic.Id] = 1 } })
+			H.reveal(ES2, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = false, Count = 2 }) }))
+			T.check(H.tagWith(1, "GARDEN HELPER") ~= nil, tag .. ": (control) a copy's x1 reveal shows the GARDEN HELPER tag")
+			local sub = H.pull("Cloud", epic, { IsNew = false, Count = 99 })
+			sub.Substitute = { Tokens = 800 }
+			H.reveal(ES2, H.result("Cloud", { sub }))
+			local subNote = H.part(1, "Note")
+			T.check(subNote ~= nil and subNote.Text:find("Stack full", 1, true) ~= nil, tag .. ": (precondition) the substitute's reveal reads its stack-full line", subNote and subNote.Text or "no Note")
+			local subTag = H.tagWith(1, "GARDEN HELPER")
+			T.check(subTag == nil, tag .. ": a stack-full substitute shows no GARDEN HELPER tag", subTag and H.show(H.rect(subTag)) or "none")
 		end)
 	end)
 
@@ -581,8 +666,30 @@ local function clientScenarios()
 			T.check(done:GetAttribute("Kind") == "Green", tag .. ": ...Done green again", tostring(done:GetAttribute("Kind")))
 			KC().advance(0.6)
 			mark = #Mock.RemoteLog
+			local inInk = H.label(put).TextColor3
 			Mock.Click(put)
+			-- (fix round 1, the review's tick finding) the tap restarts ARM_QUIET: the plank shows disabled for 0.5 s, its words
+			-- in the Off ink; the check mark takes the words' ink with them (it kept the stone ink before)
+			KC().advance(0.2)
+			local function tickInk(when)
+				local box = H.has(put, "PixelIcon", "check")
+				local cells = H.cells(box)
+				local ink = H.label(put).TextColor3
+				local off = {}
+				for _, c in ipairs(cells) do
+					local col = c.BackgroundColor3
+					if abs(col.R - ink.R) > 0.01 or abs(col.G - ink.G) > 0.01 or abs(col.B - ink.B) > 0.01 then
+						off[#off + 1] = fmt("(%.2f,%.2f,%.2f)", col.R, col.G, col.B)
+					end
+				end
+				T.check(#cells > 0 and #off == 0, tag .. ": ...the check mark in the words' ink " .. when, fmt("%d cells, %d off the ink (%.2f,%.2f,%.2f): %s", #cells, #off, ink.R, ink.G, ink.B, table.concat(off, " ", 1, math.min(#off, 3))))
+			end
+			local quietInk = H.label(put).TextColor3
+			T.check(put:GetAttribute("Disabled") == true and (abs(quietInk.R - inInk.R) + abs(quietInk.G - inInk.G) + abs(quietInk.B - inInk.B)) > 0.03,
+				tag .. ": (precondition) a tap's quiet time shows the plank disabled, its words in another ink", fmt("disabled %s", tostring(put:GetAttribute("Disabled"))))
+			tickInk("while it is disabled")
 			KC().advance(0.6)
+			tickInk("armed again")
 			T.check(#H.calls(mark) == 0, tag .. ": ...'In your team' fires nothing", tostring(#H.calls(mark)))
 
 			-- a refusal: a "bad" Notify puts the green plank back
@@ -606,6 +713,36 @@ local function clientScenarios()
 			else
 				T.fail(tag .. ": a 'bad' Notify puts the green plank back (Done stone)", "no plank")
 			end
+
+			-- (fix round 1, the review's M3) a sync WITHOUT the key while the plank waits (any other profile change, or the
+			-- refusal's own sync) leaves it waiting: only the key in the team says "In your team"; the refusal after it puts the
+			-- green plank back
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+			put, done = H.bar("PutTeam"), H.bar("Done")
+			if T.check(put ~= nil and H.shown(put), tag .. " sync-wait: (setup) the plank shows") then
+				mark = #Mock.RemoteLog
+				Mock.Click(put)
+				KC().advance(0.1)
+				T.check(#H.calls(mark) == 1, tag .. " sync-wait: (step) the tap sends TeamSet", tostring(#H.calls(mark)))
+				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
+				T.check(H.label(put).Text ~= "In your team" and put:GetAttribute("Disabled") == true and done:GetAttribute("Kind") == "Stone",
+					tag .. " sync-wait: a sync without the key leaves the plank waiting (disabled, not 'In your team', Done stone)", fmt("%q disabled %s done %s", H.label(put).Text, tostring(put:GetAttribute("Disabled")), tostring(done:GetAttribute("Kind"))))
+				KC().toClient("Notify", "That team is not valid", "bad", 3)
+				KC().advance(0.5)
+				T.check(H.label(put).Text == "Put in team" and put:GetAttribute("Disabled") ~= true and put:GetAttribute("Kind") == "Green",
+					tag .. " sync-wait: ...and the refusal after it puts the green plank back", fmt("%q disabled %s kind %s", H.label(put).Text, tostring(put:GetAttribute("Disabled")), tostring(put:GetAttribute("Kind"))))
+			end
+
+			-- (fix round 1, the review's M4) a stack-full substitute of a pet stronger than the weakest team pet: the server
+			-- paid Tokens and granted no pet, so neither the line nor the plank shows; the control: the same pet as a copy shows both
+			H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 99 }), Levels = weakLevels })
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = false, Count = 99 }) }))
+			T.check(H.shown(H.part(1, "PowerLine")) and H.shown(H.bar("PutTeam")), tag .. " substitute: (control) a copy of the same stronger pet shows the line and the plank")
+			local subPull = H.pull("Cloud", epic, { IsNew = false, Count = 99 })
+			subPull.Substitute = { Tokens = 800 }
+			H.reveal(ES, H.result("Cloud", { subPull }))
+			T.check(not H.shown(H.part(1, "PowerLine")) and not H.shown(H.bar("PutTeam")), tag .. " substitute: a stack-full substitute shows no line and no plank")
+			T.check(H.bar("Done") ~= nil and H.bar("Done"):GetAttribute("Kind") == "Green", tag .. " substitute: ...Done stays green")
 
 			-- a weaker pet: neither
 			H.sync({ Team = strongTeam, Owned = owned(strongTeam, { [commons[1].Id] = 1 }), Levels = strongLevels })
@@ -641,6 +778,14 @@ local function clientScenarios()
 			H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 2 }), Levels = weakLevels, Busy = { [epic.Id] = "Training" } })
 			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = false, Count = 2 }) }))
 			T.check(not H.shown(H.part(1, "PowerLine")) and not H.shown(H.bar("PutTeam")), tag .. ": a busy key (in training) shows no line and no plank")
+			-- (fix round 1) and busy in the garden (State.Busy "Garden": the server marks it only when no copy is free)
+			H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 2 }), Levels = weakLevels, Busy = { [epic.Id] = "Garden" } })
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = false, Count = 2 }) }))
+			T.check(not H.shown(H.part(1, "PowerLine")) and not H.shown(H.bar("PutTeam")), tag .. ": a busy key (in the garden) shows no line and no plank")
+			-- (the control: the same copy, not busy, shows both)
+			H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 2 }), Levels = weakLevels })
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = false, Count = 2 }) }))
+			T.check(H.shown(H.part(1, "PowerLine")) and H.shown(H.bar("PutTeam")), tag .. ": (control) the same copy, not busy, shows the line and the plank")
 
 			-- the offer with the Pets window never opened, then open; then the window's cache after a level-up
 			if type(PCtl.TeamOffer) == "function" then
@@ -713,6 +858,185 @@ local function clientScenarios()
 			T.check(H.col(3) ~= nil and lines == 0, tag .. ": ...no compare line in its columns", tostring(lines))
 		end)
 
+		-- (fix round 1, the review's M2) the ACTIVE preset (the plan: "the active preset from State"), not preset 1: a weak
+		-- active preset 2 beside a strong preset 1 gets the offer, its tap sends TeamSet(2, preset 2's team with the key) and
+		-- the sync with the key in preset 2 says "In your team"; a strong active preset 2 beside a weak preset 1 gets none
+		H.at(1920, 1080, false, "hc_i1_put_in_team", function(ES, tag)
+			local all = owned(weakTeam, { [epic.Id] = 1 })
+			local levels = { [epic.Id] = 1 }
+			for _, list in ipairs({ weakTeam, strongTeam }) do
+				for _, k in ipairs(list) do
+					all[k] = 1
+				end
+			end
+			for k, v in pairs(weakLevels) do
+				levels[k] = v
+			end
+			for k, v in pairs(strongLevels) do
+				levels[k] = v
+			end
+			H.sync({ Presets = { strongTeam, weakTeam }, Active = 2, Owned = all, Levels = levels })
+			local wi = weakest(weakTeam)
+			if type(PCtl.TeamOffer) == "function" then
+				local o = PCtl.TeamOffer(epic.Id)
+				T.check(type(o) == "table" and o.Preset == 2 and o.Slot == wi, tag .. " preset 2: TeamOffer reads the active preset (2)", o and fmt("preset %s slot %s keys %s", tostring(o.Preset), tostring(o.Slot), H.list(o.Keys)) or "nil")
+			end
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+			local put = H.bar("PutTeam")
+			if T.check(put ~= nil and H.shown(put) and H.shown(H.part(1, "PowerLine")), tag .. " preset 2: a weak active preset 2 (preset 1 strong) shows the line and the plank") then
+				local mark = #Mock.RemoteLog
+				Mock.Click(put)
+				KC().advance(0.1)
+				local calls = H.calls(mark)
+				local sent = calls[1] and calls[1].args[3]
+				local want = { weakTeam[1], weakTeam[2], weakTeam[3] }
+				want[wi] = epic.Id
+				T.check(#calls == 1 and calls[1].args[2] == 2 and H.list(sent) == H.list(want), tag .. " preset 2: the tap sends TeamSet(2, preset 2's team with the key)",
+					fmt("%d call(s), preset %s, keys %s (want %s)", #calls, tostring(calls[1] and calls[1].args[2]), H.list(sent), H.list(want)))
+				-- the sync puts the key in preset 2 (preset 1 keeps its strong team)
+				H.sync({ Presets = { strongTeam, want }, Active = 2, Owned = all, Levels = levels })
+				T.eq(H.label(put).Text, "In your team", tag .. " preset 2: the sync with the key in the active preset 2 says 'In your team'")
+			end
+			-- preset 1 weak, the active preset 2 strong: none
+			H.sync({ Presets = { weakTeam, strongTeam }, Active = 2, Owned = all, Levels = levels })
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+			T.check(not H.shown(H.bar("PutTeam")) and not H.shown(H.part(1, "PowerLine")), tag .. " preset 2: a strong active preset 2 (preset 1 weak) shows no line and no plank")
+			-- and a weak preset 1 with the key already in the active preset 2: none (the key is in the active team)
+			H.sync({ Presets = { weakTeam, { epic.Id, weakTeam[1], weakTeam[2] } }, Active = 2, Owned = all, Levels = levels })
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+			T.check(not H.shown(H.bar("PutTeam")) and not H.shown(H.part(1, "PowerLine")), tag .. " preset 2: the key in the active preset 2 shows no line and no plank")
+		end)
+
+		-- (fix round 1, the review's race finding) Spin again first, then Put in team while the spin waits for its answer:
+		-- the plank shows disabled while the spin is pending and a tap on it sends nothing, so the next roll's offer is read
+		-- against the team the player really has. The server's order is played as it runs (BuyRoulette is one step: its sync
+		-- with the team as it stands, then RouletteResult; a TeamSet sent after it lands after it): roll B's line and plank
+		-- always match a fresh TeamOffer(B), and its tap never throws out a pet put in a moment before
+		H.at(1920, 1080, false, "hc_i1_put_in_team", function(ES, tag)
+			H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
+			local wp = select(2, weakest(weakTeam))
+			local ep = H.power(epic.Id)
+			-- roll B: a pull that beats the weakest team pet but not the Epic (puddle_frog in today's catalog)
+			local B = nil
+			for _, def in ipairs(PC.PossiblePets("Cloud")) do
+				local p = H.power(def.Id)
+				if not B and def.Id ~= epic.Id and p > wp and p < ep and def.Id ~= weakTeam[1] and def.Id ~= weakTeam[2] and def.Id ~= weakTeam[3] then
+					B = def
+				end
+			end
+			if not T.check(B ~= nil, tag .. " race: (precondition) a Cloud pull B between the weakest team pet and the Epic") then
+				return
+			end
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+			local again, put = H.bar("SpinAgain"), H.bar("PutTeam")
+			if not T.check(again ~= nil and put ~= nil and H.shown(put), tag .. " race: (setup) roll A shows Spin again and Put in team") then
+				return
+			end
+			local m0 = #Mock.RemoteLog
+			Mock.Click(again)
+			KC().advance(0.1)
+			T.check(#KC().serverCalls("BuyRoulette", m0) == 1 and ES.IsPending(), tag .. " race: (step) Spin again sent BuyRoulette, the stage waits for its answer")
+			-- past ARM_QUIET: every other plank would be armed again
+			KC().advance(0.6)
+			T.check(put:GetAttribute("Disabled") == true, tag .. " race: Put in team shows disabled while the spin is pending", fmt("disabled %s", tostring(put:GetAttribute("Disabled"))))
+			local m1 = #Mock.RemoteLog
+			Mock.Click(put)
+			KC().advance(0.1)
+			local setsA = H.calls(m1)
+			T.check(#setsA == 0, tag .. " race: ...and a tap on it sends nothing", fmt("%d TeamSet %s", #setsA, setsA[1] and H.list(setsA[1].args[3]) or ""))
+			-- the server: BuyRoulette's sync (the team as it stands, B owned), then RouletteResult B; then any TeamSet sent
+			local ownedB = owned(weakTeam, { [epic.Id] = 1, [B.Id] = 1 })
+			H.sync({ Team = weakTeam, Owned = ownedB, Levels = weakLevels })
+			local resB = H.result("Cloud", { H.pull("Cloud", B) })
+			KC().toClient("RouletteResult", resB)
+			KC().advance(0.1)
+			if ES.IsPending() then
+				ES._Answer(resB)
+				KC().advance(0.1)
+			end
+			local teamNow = weakTeam
+			if setsA[1] and type(setsA[1].args[3]) == "table" then
+				teamNow = setsA[1].args[3]
+				H.sync({ Team = teamNow, Owned = ownedB, Levels = weakLevels })
+			end
+			ES.Skip()
+			KC().advance(STEP)
+			KC().advance(2.2)
+			local nameB = H.part(1, "Name")
+			T.check(nameB ~= nil and nameB.Text:lower():find(B.Name:lower(), 1, true) ~= nil, tag .. " race: (step) roll B is revealed", nameB and nameB.Text or "-")
+			local fresh = PCtl.TeamOffer(B.Id)
+			local putB, lineB = H.bar("PutTeam"), H.part(1, "PowerLine")
+			local thanB = lineB and lineB:FindFirstChild("Than")
+			T.check((fresh ~= nil) == (putB ~= nil and H.shown(putB)), tag .. " race: roll B shows Put in team exactly when a fresh offer exists",
+				fmt("plank shown %s, a fresh TeamOffer(B) %s (team %s)", tostring(putB ~= nil and H.shown(putB)), fresh and H.list(fresh.Keys) or "nil", H.list(teamNow)))
+			if fresh and thanB and H.shown(lineB) then
+				T.check(thanB.Text:find(tostring(fresh.WeakestName), 1, true) ~= nil or thanB.Text == "Stronger!", tag .. " race: ...its line names the team's weakest pet now",
+					fmt("line %q, the weakest now %s", thanB.Text, tostring(fresh.WeakestName)))
+			end
+			if putB and H.shown(putB) then
+				KC().advance(0.6)
+				local m2 = #Mock.RemoteLog
+				Mock.Click(putB)
+				KC().advance(0.1)
+				local setsB = H.calls(m2)
+				local sent = setsB[1] and setsB[1].args[3]
+				T.check(#setsB == 1 and fresh ~= nil and H.list(sent) == H.list(fresh.Keys), tag .. " race: ...its tap sends the fresh offer's team",
+					fmt("%d TeamSet, keys %s (fresh %s)", #setsB, H.list(sent), fresh and H.list(fresh.Keys) or "nil"))
+			end
+		end)
+
+		-- (fix round 1, the review's race finding, part 2) a sync that changes the active team while the plank offers (any
+		-- other path: a team set elsewhere, a pet levelled) reads the offer again: a new weakest pet renames the line and
+		-- changes what the tap sends; a team that no longer loses to the pet hides the line and the plank (Done green)
+		H.at(1920, 1080, false, "hc_i1_put_in_team", function(ES, tag)
+			H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+			local put, line = H.bar("PutTeam"), H.part(1, "PowerLine")
+			local than = line and line:FindFirstChild("Than")
+			if not T.check(put ~= nil and H.shown(put) and than ~= nil, tag .. " re-offer: (setup) the line and the plank show") then
+				return
+			end
+			-- the weakest pet levels up past the second weakest: the offer's weakest changes
+			local wi = weakest(weakTeam)
+			local up = {}
+			for k, v in pairs(weakLevels) do
+				up[k] = v
+			end
+			up[weakTeam[wi]] = 10
+			local cut = {}
+			for i = 1, 3 do
+				cut[i] = H.power(weakTeam[i], up[weakTeam[i]])
+			end
+			local wj, wpj = nil, math.huge
+			for i = 3, 1, -1 do
+				if cut[i] < wpj then
+					wj, wpj = i, cut[i]
+				end
+			end
+			if T.check(wj ~= wi and wpj < H.power(epic.Id), tag .. " re-offer: (precondition) the level-up moves the weakest to another slot, still weaker than the Epic", fmt("slot %s -> %s", tostring(wi), tostring(wj))) then
+				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = up })
+				local newName = Bits.displayName(weakTeam[wj])
+				line = H.part(1, "PowerLine")
+				than = line and line:FindFirstChild("Than")
+				T.check(than ~= nil and H.shown(line) and than.Text == "Stronger than " .. newName .. "!", tag .. " re-offer: the line names the new weakest pet", fmt("%q (want %s)", than and than.Text or "-", newName))
+				KC().advance(0.6)
+				local mark = #Mock.RemoteLog
+				Mock.Click(H.bar("PutTeam"))
+				KC().advance(0.1)
+				local calls = H.calls(mark)
+				local sent = calls[1] and calls[1].args[3]
+				T.check(#calls == 1 and type(sent) == "table" and sent[wj] == epic.Id and sent[wi] == weakTeam[wi], tag .. " re-offer: ...and the tap puts the key in its slot", H.list(sent))
+				KC().toClient("Notify", "That team is not valid", "bad", 3)
+				KC().advance(0.6)
+			end
+			-- the team grows strong while the plank offers: the line and the plank go, Done turns green
+			H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = { [weakTeam[1]] = 100, [weakTeam[2]] = 100, [weakTeam[3]] = 100, [epic.Id] = 1 } })
+			T.check(PCtl.TeamOffer(epic.Id) == nil, tag .. " re-offer: (precondition) the levelled team gets no offer")
+			T.check(not H.shown(H.bar("PutTeam")) and not H.shown(H.part(1, "PowerLine")), tag .. " re-offer: a team that no longer loses to the pet hides the line and the plank",
+				fmt("plank %s, line %s", tostring(H.shown(H.bar("PutTeam"))), tostring(H.shown(H.part(1, "PowerLine")))))
+			T.check(H.bar("Done") ~= nil and H.bar("Done"):GetAttribute("Kind") == "Green", tag .. " re-offer: ...and Done is the green action again", tostring(H.bar("Done") and H.bar("Done"):GetAttribute("Kind")))
+		end)
+
 		-- the sizes: a copy stronger than a team pet of another kind (the tag, the line and the plank: the tallest sign), x1
 		-- and x3; the bar's planks and chips apart, 44 px, words whole; the plate whole on screen
 		-- (fix round, the pre-read) + 568x320, the shortest landscape phone the kit checks (hatch_fits_phone): there the x1 copy
@@ -752,16 +1076,27 @@ local function clientScenarios()
 						tag .. ": ..." .. (size[4] == "pc" and "'Power <n> ·' on PC" or "'<n> ·' on a phone (the sword mark and the number)"), pw.Text)
 				end
 				T.check(pr.X >= -0.5 and pr.Y >= -0.5 and pr.R <= size[1] + 0.5 and pr.B <= size[2] + 0.5, tag .. ": ...the sign whole on screen", H.show(pr))
-				H.checkBar(tag, size, { pr })
-				if size[5] == "short" then
-					-- (fix round) the line alone (a new pet stronger than the team): its sign over the planks, the planks over the chips
-					H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
-					H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
-					local line1, plate1 = H.part(1, "PowerLine"), H.part(1, "Plate")
-					if T.check(line1 ~= nil and H.shown(line1) and H.shown(H.bar("PutTeam")), tag .. " line: a new pet stronger than the team shows the line and the plank") then
-						T.check(H.inside(H.rect(line1), H.rect(plate1), 2), tag .. " line: ...the line inside the nameplate", H.show(H.rect(line1)) .. " in " .. H.show(H.rect(plate1)))
-						H.checkBar(tag .. " line", size, { H.rect(plate1) })
-					end
+				-- (fix round 1, the review's centring finding) the line's drawn words (the sword's first lit cell to the gold words'
+				-- end) centred on the nameplate, as the note and the tag above it are (they had sat 8 to 13 px left of it)
+				local function centred(lbl, ln, pl)
+					local ink, prr = H.lineInk(ln), H.rect(pl)
+					local pcx = prr.X + prr.W / 2
+					T.check(abs(ink.C - pcx) <= 1, lbl .. ": ...the line's drawn words centred on the nameplate (1 px)",
+						fmt("ink %.1f..%.1f (centre %.1f), the plate %.1f..%.1f (centre %.1f): %.1f px", ink.X, ink.R, ink.C, prr.X, prr.R, pcx, ink.C - pcx))
+				end
+				centred(tag, line, plate)
+				-- (fix round 1, the review's words finding) Spin again keeps its words wherever a words form fits: every size but the
+				-- shortest phone (568x320), whose x1 has no room for them (its coin and price alone)
+				H.checkBar(tag, size, { pr }, { Words = size[5] ~= "short" })
+				-- (fix round) the line alone (a new pet stronger than the team): its sign over the planks, the planks over the chips
+				-- (fix round 1: at every size, for the centring and the words; the note sets the plate's width there)
+				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
+				H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+				local line1, plate1 = H.part(1, "PowerLine"), H.part(1, "Plate")
+				if T.check(line1 ~= nil and H.shown(line1) and H.shown(H.bar("PutTeam")), tag .. " line: a new pet stronger than the team shows the line and the plank") then
+					T.check(H.inside(H.rect(line1), H.rect(plate1), 2), tag .. " line: ...the line inside the nameplate", H.show(H.rect(line1)) .. " in " .. H.show(H.rect(plate1)))
+					centred(tag .. " line", line1, plate1)
+					H.checkBar(tag .. " line", size, { H.rect(plate1) }, { Words = size[5] ~= "short" })
 				end
 				-- x3
 				local storm = function(r)
@@ -828,11 +1163,54 @@ local function clientScenarios()
 						end
 						T.check(#moved == 0, tag .. " x3: the offer moves no sign and adds no bar row (the plain x3's bar covers its signs at this size: a base defect)", table.concat(moved, "; "))
 					else
-						H.checkBar(tag .. " x3", size, plates)
+						H.checkBar(tag .. " x3", size, plates, { Words = true })
 					end
 				end
 			end)
 		end
+
+		-- (fix round 1, the reviews' icon-form findings) the shortest phone keeps Spin again's coin and price alone with an
+		-- offer: a spin it cannot pay greys the plank with no words to say why, so a tap on it says why (the reason as a hint)
+		-- and buys nothing; the control: the plain view (no offer) still writes the reason on the plank
+		H.at(568, 320, true, "hc_i1_put_in_team", function(ES, tag)
+			local Config = KC().env()
+			local mc = H.mod("MenuController")
+			local hints = {}
+			local realHint = mc and mc.Hint
+			if not T.check(type(realHint) == "function", tag .. " poor: (precondition) MenuController.Hint exists") then
+				return
+			end
+			mc.Hint = function(text, ...)
+				hints[#hints + 1] = tostring(text)
+				return realHint(text, ...)
+			end
+			local ok, err = pcall(function()
+				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
+				LocalPlayer:SetAttribute(Config.Attr.Tokens, 10)
+				KC().advance(0.2)
+				H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+				local again = H.bar("SpinAgain")
+				local lab = H.label(again)
+				if T.check(again ~= nil and H.shown(H.bar("PutTeam")) and lab ~= nil and lab.Text == "" and again:GetAttribute("Disabled") == true,
+					tag .. " poor: (setup) an offer at 568x320: Spin again its coin and price alone, greyed (10 Tokens)", fmt("words %q disabled %s", lab and lab.Text or "-", tostring(again and again:GetAttribute("Disabled")))) then
+					local m0, h0 = #Mock.RemoteLog, #hints
+					Mock.Click(again)
+					KC().advance(0.2)
+					local said = table.concat(hints, " | ", h0 + 1)
+					T.check(#hints > h0 and said:find("Not enough Tokens", 1, true) ~= nil, tag .. " poor: a tap on the greyed coin-and-price plank says why ('Not enough Tokens')", said)
+					T.check(#KC().serverCalls("BuyRoulette", m0) == 0, tag .. " poor: ...and buys nothing")
+				end
+				-- the control: no offer (a strong team), the plank's words say it
+				H.sync({ Team = strongTeam, Owned = owned(strongTeam, { [epic.Id] = 1 }), Levels = strongLevels })
+				H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+				lab = H.label(H.bar("SpinAgain"))
+				T.check(not H.shown(H.bar("PutTeam")) and lab ~= nil and lab.Text == "Not enough Tokens", tag .. " poor: (control) without an offer the plank reads 'Not enough Tokens'", lab and lab.Text or "-")
+			end)
+			mc.Hint = realHint
+			if not ok then
+				T.fail(tag .. " poor: error", tostring(err))
+			end
+		end)
 
 		-- (fix round, the pre-read: design 7e) the compare line's name ladder: the weakest team pet a Rainbow Frostling
 		-- Penguin (the longest catalog name, its tier word on top); on a narrow sign the line takes its base name ("Stronger
@@ -856,6 +1234,10 @@ local function clientScenarios()
 				local wi, wp = weakest(longTeam)
 				if not T.check(#mates == 2 and wi == 1 and H.power(hatchLeg.Id) > wp, tag .. " ladder: (precondition) the Rainbow Frostling Penguin is the weakest and the hatched Legendary beats it",
 					fmt("weakest slot %s (%d), the Legendary %d", tostring(wi), wp, H.power(hatchLeg.Id))) then
+					return
+				end
+				-- (fix round 1, the review's red-base note) a named failure where BaseName is missing (the cut commit), not a Lua error
+				if not T.check(type(PCtl.BaseName) == "function", tag .. " ladder: (precondition) PetsController.BaseName exists") then
 					return
 				end
 				local full = Bits.displayName(longKey)
@@ -890,7 +1272,8 @@ local function clientScenarios()
 				if at then
 					shownForms[at] = (shownForms[at] or 0) + 1
 					-- the line's lead (the sword, the Power part, the space) as drawn, then each longer form at the same place
-					local lead = tr.X - lr.X
+					-- (fix round 1: the gold words' drawn start; their label is right-aligned, its box's spare before the words)
+					local lead = H.ink(than).X - lr.X
 					local fits = {}
 					for i = 1, at - 1 do
 						local need = lead + H.textW(than, forms[i], than.TextSize) + 4
@@ -904,6 +1287,90 @@ local function clientScenarios()
 		end
 		T.check((shownForms[2] or 0) + (shownForms[3] or 0) >= 1 and (shownForms[1] or 0) >= 1, "hc_i1_put_in_team ladder: the sizes show the full name and at least one fallback (the base name or the initials)",
 			fmt("full %d, base %d, initials %d, Stronger! %d", shownForms[1] or 0, shownForms[2] or 0, shownForms[3] or 0, shownForms[4] or 0))
+
+		-- (fix round 1, the review's ladder findings) the line's pick in a row narrower than any real screen gives it (a PC row
+		-- is 1000 px or more, so the stage's own layouts never reach these steps): the row's maker (EggStage.Metrics.ROWS
+		-- .PowerLine) run on the shown line with a chosen width. (1) PC: the "Power" word goes before the name does ("<n> ·
+		-- Stronger than Rainbow Frostling Penguin!", not "Power <n> · Stronger than Frostling Penguin!"). (2) A name of three
+		-- words or more takes the phone card's initials one word at a time ("S. Fang Hydra" before "S. F. Hydra")
+		local ThemeL = Theme
+		local function realOf(text, size)
+			return SmokeCommon.RealWidth(text, size, ThemeL.Fonts.Body, true) or (#text * size * 0.6)
+		end
+		local function wideOf(text, size)
+			return realOf(text, size) * ((ThemeL.MeasureSpare and ThemeL.MeasureSpare.Body) or 1)
+		end
+		local PIc = H.req("shared/PixelIcon")
+		-- the row a form needs: the sword, 6 px, the Power part's words, a space, the gold words with the measure's spare, 4 px
+		local function need(pre, t, size)
+			local lead = PIc.Snap(size * 0.9) + 6
+			local space = math.max(3, math.floor(size * 0.3))
+			return lead + realOf(pre .. " " .. DOT, size) + (t and (space + wideOf(t, size)) or 0) + 4
+		end
+		local function runRow(ES, lay, nw)
+			local rows = ES.Metrics.ROWS
+			local line, note = H.part(1, "PowerLine"), H.part(1, "Note")
+			if not (rows and type(rows.PowerLine) == "function" and line and note) then
+				return nil
+			end
+			local ok, err = pcall(rows.PowerLine, { Note = note }, line, lay, { H = 34 }, nw)
+			if not ok then
+				T.fail("hc_i1_put_in_team ladder: the row maker runs", tostring(err))
+				return nil
+			end
+			return line:FindFirstChild("Power"), line:FindFirstChild("Than")
+		end
+		H.at(1920, 1080, false, "hc_i1_put_in_team", function(ES, tag)
+			H.sync({ Team = longTeam, Owned = owned({ mates[1], mates[2] }, { [hatchLeg.Id] = 1 }), Tiers = { [LONG] = { Golden = 0, Rainbow = 1 } }, Levels = longLevels })
+			H.reveal(ES, H.result("Storm", { H.pull("Storm", hatchLeg) }))
+			local note = H.part(1, "Note")
+			if not T.check(type(PCtl.BaseName) == "function", tag .. " PC ladder: (precondition) PetsController.BaseName exists") then
+				return
+			end
+			local full = Bits.displayName(longKey)
+			local _, base = PCtl.BaseName(longKey)
+			if not T.check(note ~= nil and H.shown(H.part(1, "PowerLine")) and full ~= base, tag .. " PC ladder: (setup) the line shows, the weakest's name carries its tier word") then
+				return
+			end
+			local size = note.TextSize
+			local num = Theme.Short(H.power(hatchLeg.Id))
+			local pf = need("Power " .. num, "Stronger than " .. full .. "!", size)
+			local pb = need("Power " .. num, "Stronger than " .. base .. "!", size)
+			local nf = need(num, "Stronger than " .. full .. "!", size)
+			local nw = math.ceil(math.max(nf, pb)) + 1
+			if T.check(pb <= nw and nf <= nw and nw < pf - 1, tag .. " PC ladder: (precondition) a row where '<n> · <full name>' and 'Power <n> · <base name>' fit and 'Power <n> · <full name>' does not",
+				fmt("row %d: power+full %.0f, power+base %.0f, number+full %.0f", nw, pf, pb, nf)) then
+				local pw, than = runRow(ES, { PC = true, F = 1 }, nw)
+				T.check(pw ~= nil and than ~= nil and pw.Text == num .. " " .. DOT and than.Text == "Stronger than " .. full .. "!", tag .. " PC ladder: the 'Power' word goes before the name is shortened",
+					fmt("%q + %q", pw and pw.Text or "-", than and than.Text or "-"))
+			end
+		end)
+		H.at(844, 390, true, "hc_i1_put_in_team", function(ES, tag)
+			local hyb = "hyb:hcname1"
+			local three = "Storm Fang Hydra"
+			local team3 = { hyb, mates[1], mates[2] }
+			local lv = { [hyb] = 1, [mates[1]] = 100, [mates[2]] = 100, [hatchLeg.Id] = 60 }
+			H.sync({ Team = team3, Owned = owned({ mates[1], mates[2] }, { [hatchLeg.Id] = 1 }), Levels = lv, Hybrids = { hcname1 = { Body = "hydralotl", Style = "stormfang", Name = three } } })
+			local wi, wp = weakest(team3)
+			if not T.check(wi == 1 and H.power(hatchLeg.Id) > wp and Bits.displayName(hyb) == three, tag .. " initials: (precondition) the hybrid '" .. three .. "' is the weakest and the Legendary beats it",
+				fmt("weakest slot %s (%d), the Legendary %d, its name %q", tostring(wi), wp, H.power(hatchLeg.Id), tostring(Bits.displayName(hyb)))) then
+				return
+			end
+			H.reveal(ES, H.result("Storm", { H.pull("Storm", hatchLeg) }))
+			local note = H.part(1, "Note")
+			if not T.check(note ~= nil and H.shown(H.part(1, "PowerLine")), tag .. " initials: (setup) the line shows") then
+				return
+			end
+			local size = note.TextSize
+			local num = Theme.Short(H.power(hatchLeg.Id))
+			local one = need(num, "Stronger than S. Fang Hydra!", size)
+			local whole = need(num, "Stronger than " .. three .. "!", size)
+			local nw = math.ceil(one) + 1
+			if T.check(nw < whole - 1, tag .. " initials: (precondition) a row where 'S. Fang Hydra' fits and the whole name does not", fmt("row %d: whole %.0f, one initial %.0f", nw, whole, one)) then
+				local _, than = runRow(ES, { PC = false }, nw)
+				T.eq(than and than.Text or "-", "Stronger than S. Fang Hydra!", tag .. " initials: a three-word name drops one word to its initial first (the phone card's rule)")
+			end
+		end)
 
 		-- BaseName: the phone Pets card's name for every catalog pet, its Golden and Rainbow copies and three hybrids
 		H.at(844, 390, true, "hc_i1_put_in_team", function(_, tag)
@@ -997,12 +1464,19 @@ local function clientScenarios()
 				end
 			elseif nm == "SpinAgain" then
 				local price = btn and btn:FindFirstChild("Price", true)
-				if not (price and price.Text ~= "" and H.shown(price)) then
+				if opts.Words then
+					-- (fix round 1) where a words form fits, Spin again keeps its words
+					cut[#cut + 1] = fmt("SpinAgain: its words gone (the coin and price %q alone)", price and price.Text or "-")
+				elseif not (price and price.Text ~= "" and H.shown(price)) then
 					cut[#cut + 1] = "SpinAgain: no words and no price"
 				end
 			end
 		end
-		T.check(#cut == 0, tag .. ": ...every plank's words whole (Spin again may be its coin and price alone)", table.concat(cut, "; "))
+		T.check(#cut == 0, tag .. (opts.Words and ": ...every plank's words whole, Spin again's too" or ": ...every plank's words whole (Spin again may be its coin and price alone)"), table.concat(cut, "; "))
+		if opts.Words then
+			local lab = H.label(H.bar("SpinAgain"))
+			T.check(lab ~= nil and (lab.Text == "Spin again" or lab.Text == "Spin again x3"), tag .. ": ...Spin again reads its words", lab and fmt("%q", lab.Text) or "no label")
+		end
 		local put, again, done = boxes.PutTeam, boxes.SpinAgain, boxes.Done
 		if put and again and done then
 			if size[4] == "portrait" then
