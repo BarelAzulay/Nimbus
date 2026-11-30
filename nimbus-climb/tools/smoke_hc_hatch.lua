@@ -1,9 +1,45 @@
--- smoke_hc_hatch.lua: the held-calls lane `hc-hatch` (I8, I1; wave 1c, .superpowers/held-calls/PLAN.md section 5).
--- Wave 0 scaffold: no scenarios yet. Both worlds (ARGS.context picks the half; the phone world loads the client half);
--- registered on its own hc(...) line in tools/smoke.py, which loads this file in both worlds even while its name lists
--- are empty (an unwired smoke_*.lua fails the run). The lane adds a scenario here and its name to the matching list on
--- that line (pure / server / client / mobile), and edits only this file, that line and its tools/README.md row.
--- Plain Lua 5.1 syntax only.
+-- smoke_hc_hatch.lua: the held-calls lane `hc-hatch` (I8, I1; wave 1c, .superpowers/held-calls/PLAN.md section 5, with
+-- the plan's reads 24 to 27 and design 7 / 19). Both worlds (ARGS.context picks the half); the two scenarios run in the
+-- phone world (`mobile` on this lane's hc(...) line in tools/smoke.py), each setting its own size and touch flags:
+--   hc_i8_copy_note    (I8, Gemini's version) EggStage.NoteText of a copy reads "1 of 3 Epic pets · copy 2" (x1 and an x3
+--                      column alike; "Copy 2" without a pool size; a new pet, the stack-full line and "guaranteed" as
+--                      before); a copy's reveal at 1920x1080 and 390x844 shows ONE green "GARDEN HELPER" tag (the kit's
+--                      Primary look, its words in capitals) inside the nameplate, under the note and clear of it, of the
+--                      name row and of the plate's edge, the EVOLVED tag's size (its height and its words' size, the pet
+--                      evolved so both show), never under 14 px on a phone; the plate 40 px taller on PC and 26 px on a
+--                      phone than a new pet's; a new pet shows no tag; an x3 reveal's columns show no tag, the copy's note
+--                      "copy 2". Fails on 3c001a7c / c7a8e141 ("you have 2 <pet> now", no tag).
+--   hc_i1_put_in_team  (I1, pick A) PetsController.TeamOffer / BaseName exist; a pet stronger than the active team's
+--                      weakest shows the sign's line (Col1 > PowerLine: the sword mark, "Power <n> ·" on PC or "<n> ·" on a
+--                      phone, then the gold "Stronger than <weakest>!") and the green "Put in team" plank (PC between Spin
+--                      again and Done, Done stone: one green action); one armed tap fires BattleRequest("TeamSet", 1, keys)
+--                      ONCE with the new key in the weakest's slot and the other two unchanged; the plank waits (disabled)
+--                      and fires nothing more; the sync with the key in the team turns it to "In your team" (stone, the
+--                      check mark) and Done green again; a weaker pet shows neither; an empty slot shows the Power part
+--                      alone and the plank (the new key appended); an x3 reveal reads "Put best in team" and sends the
+--                      strongest pull that beats the team, no line in its columns; a copy of a pet already in the team
+--                      and a busy key show neither; a copy stronger than a team pet of another kind shows the GARDEN
+--                      HELPER tag, the line and the plank, none of them on another; a "bad" Notify, and 3 s without the
+--                      sync, put the green plank back (Done stone again); the offer is the same with the Pets window never
+--                      opened and with it open; after the window cached a team pet's power and that pet levelled up, the
+--                      offer compares against the new power; at 1920x1080, 1280x720, 390x844, 640x360, 667x375 and
+--                      844x390 (x1 copy-and-stronger, the tallest sign, and x3) the three planks and the two chips never
+--                      overlap, each is >= 44 px tall, its words whole (or Spin again's coin and price alone on a short
+--                      landscape phone), the plate with its new rows whole on screen and above the planks; portrait puts
+--                      the plank on its own row above Spin again / Done, a landscape phone keeps the three in one row;
+--                      PetsController.BaseName(key) gives the name the phone Pets card shows for every catalog pet, its
+--                      Golden and Rainbow copies and three hybrids. Fails on 3c001a7c / c7a8e141 (no line, no plank, no
+--                      helpers).
+-- Deterministic: mock clock only. The viewport, the touch flags, the attributes, the measure hook and the profile are
+-- restored at the end. Plain Lua 5.1 syntax only.
+
+local T = SmokeCommon.T
+local guarded = SmokeCommon.guarded
+local fmt = string.format
+local abs = math.abs
+
+local DOT = "\194\183"
+local STEP = 1 / 30
 
 local function serverScenarios()
 	local S = {}
@@ -12,6 +48,780 @@ end
 
 local function clientScenarios()
 	local S = {}
+	local H = {}
+	local Players = game:GetService("Players")
+	local LocalPlayer = Players.LocalPlayer
+
+	local function KC()
+		return _G.KC
+	end
+	function H.req(path)
+		local root, rest = path:match("^(%a+)/(.+)$")
+		local inst = Mock.GetPath(ROOTS[root] .. "/" .. rest)
+		local ok, result = pcall(function()
+			return inst and require(inst)
+		end)
+		return ok and type(result) == "table" and result or nil
+	end
+	function H.mod(name)
+		local kc = KC()
+		if kc and kc.M and kc.M[name] then
+			return kc.M[name]
+		end
+		return H.req("client/Controllers/" .. name)
+	end
+	function H.shown(o)
+		return o ~= nil and KC().isShown(o)
+	end
+	function H.rect(o)
+		local p, s = o.AbsolutePosition, o.AbsoluteSize
+		return { X = p.X, Y = p.Y, R = p.X + s.X, B = p.Y + s.Y, W = s.X, H = s.Y }
+	end
+	function H.show(r)
+		return r and fmt("(%.1f,%.1f %.1fx%.1f)", r.X, r.Y, r.W, r.H) or "-"
+	end
+	function H.overlap(a, b)
+		return a.X < b.R - 0.5 and b.X < a.R - 0.5 and a.Y < b.B - 0.5 and b.Y < a.B - 0.5
+	end
+	function H.inside(a, b, m)
+		m = m or 0
+		return a.X >= b.X + m - 0.5 and a.Y >= b.Y + m - 0.5 and a.R <= b.R - m + 0.5 and a.B <= b.B - m + 0.5
+	end
+	function H.gui()
+		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		return pg and pg:FindFirstChild("NimbusHatch") or nil
+	end
+	function H.content()
+		local gui = H.gui()
+		local stage = gui and gui:FindFirstChild("Stage")
+		return stage and stage:FindFirstChild("Content") or nil
+	end
+	function H.col(j)
+		local c = H.content()
+		local reveal = c and c:FindFirstChild("Reveal")
+		return reveal and reveal:FindFirstChild("Col" .. j) or nil
+	end
+	function H.part(j, name)
+		local col = H.col(j)
+		return col and col:FindFirstChild(name, true) or nil
+	end
+	function H.bar(name)
+		local c = H.content()
+		local bar = c and c:FindFirstChild("BottomBar")
+		return bar and bar:FindFirstChild(name) or nil
+	end
+	-- a plank's words (HatchLook.Pill: Face > Label)
+	function H.label(btn)
+		local face = btn and btn:FindFirstChild("Face")
+		return face and face:FindFirstChild("Label") or nil
+	end
+	function H.has(root, attr, value)
+		for _, d in ipairs(root and root:GetDescendants() or {}) do
+			if d:GetAttribute(attr) == value then
+				return d
+			end
+		end
+		return nil
+	end
+	-- the shown tag in a column whose words read `text` (HatchLook.Tag: a Frame and its "Text")
+	function H.tagWith(j, text)
+		local col = H.col(j)
+		for _, d in ipairs(col and col:GetDescendants() or {}) do
+			if d:IsA("TextLabel") and d.Name == "Text" and d.Text == text and d.Parent and H.shown(d.Parent) then
+				return d.Parent, d
+			end
+		end
+		return nil, nil
+	end
+	-- a label's text width at `size` screen px: the real advance widths of its face, widened by its role's spare
+	function H.textW(label, text, size)
+		local Theme = H.req("shared/Theme")
+		local role = label:GetAttribute("FontRole")
+		local spare = (role and Theme.MeasureSpare[role]) or 1
+		local w = SmokeCommon.RealWidth(text, size, Theme.FontOf(label), true) or (#text * size * 0.6)
+		return w * spare
+	end
+	-- the note's text box as the stage's nameplate reads it (EggStage H.placePlate): one line centred in the label's box at
+	-- 1.15 x its size, two or more lines down to the label's bottom
+	function H.noteBox(note)
+		local r = H.rect(note)
+		local lines = 1
+		for _ in tostring(note.Text):gmatch("\n") do
+			lines = lines + 1
+		end
+		local th = math.min(r.H, lines * note.TextSize * 1.15)
+		local top = lines > 1 and (r.B - th) or (r.Y + (r.H - th) / 2)
+		return { X = r.X, Y = top, R = r.R, B = lines > 1 and r.B or (r.Y + (r.H + th) / 2), W = r.W, H = th }
+	end
+	function H.calls(mark)
+		local out = {}
+		for _, call in ipairs(KC().serverCalls("BattleRequest", mark)) do
+			if call.args[1] == "TeamSet" then
+				out[#out + 1] = call
+			end
+		end
+		return out
+	end
+	function H.list(t)
+		local out = {}
+		for i, v in ipairs(t or {}) do
+			out[i] = tostring(v)
+		end
+		return "{" .. table.concat(out, ", ") .. "}"
+	end
+
+	-- the catalog's pets by rarity, in catalog order
+	function H.pool(rarity)
+		local PC = H.req("shared/PetCatalog")
+		local out = {}
+		for _, def in ipairs(PC.Pets or {}) do
+			if def.Rarity == rarity then
+				out[#out + 1] = def
+			end
+		end
+		return out
+	end
+	function H.power(key, level)
+		local Bits = H.req("client/UI/PetBits")
+		local def = Bits.defOfKey(key)
+		return def and (Bits.battlePower(key, def, level or Bits.petLevel(key)) or 0) or 0
+	end
+
+	-- a profile: spec = { Team = {key...}, Owned = {[petId] = count}, Levels = {[key] = level}, Growth = {[key] = {...}},
+	-- Busy = {[key] = "Training"}, All = true (every catalog pet + its Golden / Rainbow copy + three hybrids) }
+	local HYBRIDS = {
+		hchatch1 = { Body = "hydralotl", Style = "stormfang", Tier = "Normal", Seed = 7 },
+		hchatch2 = { Body = "hydralotl", Style = "stormfang", Tier = "Golden", Seed = 11 },
+		hchatch3 = { Body = "hydralotl", Style = "stormfang", Tier = "Rainbow", Seed = 13 },
+	}
+	function H.snapshot(spec)
+		local PC = H.req("shared/PetCatalog")
+		local pets, tiers, levels, discovered, hybrids = {}, {}, {}, {}, {}
+		if spec.All then
+			for _, def in ipairs(PC.Pets or {}) do
+				pets[def.Id] = 1
+				tiers[def.Id] = { Golden = 1, Rainbow = 1 }
+				levels[def.Id] = { Level = 5, Xp = 0 }
+				discovered[def.Id] = true
+			end
+			for uid, rec in pairs(HYBRIDS) do
+				hybrids[uid] = { Body = rec.Body, Style = rec.Style, Tier = rec.Tier, Seed = rec.Seed }
+			end
+		end
+		for id, n in pairs(spec.Owned or {}) do
+			pets[id] = n
+			discovered[id] = true
+		end
+		for key, lvl in pairs(spec.Levels or {}) do
+			levels[key] = { Level = lvl, Xp = 0 }
+		end
+		local team = {}
+		for i, key in ipairs(spec.Team or {}) do
+			team[i] = key
+		end
+		return {
+			Tokens = 50000, Pets = pets, Equipped = { team[1], team[2], team[3] }, Items = {},
+			Stats = { Matches = 0, Wins = 0, TokensEarned = 0, Spins = 0, BestTimes = {} },
+			Perks = { MaxHealth = 0, TokenBonus = 0, StaminaRegen = 0, CheckpointHeal = 0 },
+			Discovered = discovered, IndexClaimed = {},
+			Tutorial = { Step = 1000, Done = true, Gifted = true },
+			Cash = 1000, Gems = 5000,
+			Home = { Level = 5, Prestige = 0, Stations = { Garden = 1 }, Garden = {}, Gym = {}, CollectorCash = 0 },
+			Food = {}, Tiers = tiers, Hybrids = hybrids,
+			PetLevels = levels,
+			Teams = { Presets = { team, {}, {} }, Active = 1, Slots = 3, Busy = spec.Busy or {} },
+			Battle = { Trophies = 120, TrialBest = 0, TrialCleared = {}, Raids = 0, RaidBestDamage = 0, PvPWins = 0, PvPLosses = 0, EventPets = {} },
+			PetGrowth = spec.Growth or {},
+			Ring = { Best = 0, Runs = 0 },
+		}
+	end
+	function H.sync(spec)
+		KC().toClient("ProfileSync", H.snapshot(spec))
+		KC().advance(0.2)
+	end
+
+	-- a 40-cell strip with the winner at 34 (EggStage's window), and a result of these pulls
+	function H.strip(rid, winnerId)
+		local PC = H.req("shared/PetCatalog")
+		local all = {}
+		for _, def in ipairs(PC.PossiblePets(rid)) do
+			all[#all + 1] = def.Id
+		end
+		local ids = {}
+		for i = 1, 40 do
+			ids[i] = all[((i * 7) % #all) + 1]
+		end
+		ids[34] = winnerId
+		return ids
+	end
+	function H.pull(rid, def, opts)
+		local PC = H.req("shared/PetCatalog")
+		opts = opts or {}
+		local isNew = opts.IsNew ~= false
+		return {
+			PetId = def.Id, Key = def.Id, Rarity = def.Rarity, IsNew = isNew, NewDiscovery = isNew, Count = opts.Count or 1,
+			PoolSize = opts.PoolSize or #PC.RarityPool(rid, def.Rarity), Strip = H.strip(rid, def.Id),
+		}
+	end
+	function H.result(rid, pulls)
+		local p1 = pulls[1]
+		return {
+			Ok = true, RouletteId = rid, Currency = "Tokens", Spins = #pulls, UnitPrice = 50, Price = 50 * #pulls, Pulls = pulls, Tokens = 50000, Gems = 5000,
+			PetId = p1.PetId, Key = p1.Key, IsNew = p1.IsNew, NewDiscovery = p1.NewDiscovery, Count = p1.Count, Strip = p1.Strip,
+		}
+	end
+	-- plays a result to its reveal (Skip at t = 0) and waits until its planks are armed
+	function H.reveal(ES, result)
+		if ES.IsShowing() then
+			ES.Close()
+			KC().advance(0.2)
+		end
+		ES.Show(result)
+		ES.Skip()
+		KC().advance(STEP)
+		KC().advance(2.2)
+	end
+
+	-- one size: the viewport, the touch flags, the real text widths for the stage's fits, the Shop / stage closed before
+	-- and after, the token and gem attributes for Spin again
+	function H.at(w, h, touch, label, fn)
+		local kc = KC()
+		local Config = kc.env()
+		local ES = H.req("client/UI/EggStage")
+		local SF = H.req("client/SoundFx")
+		local CS = H.req("client/ClientSettings")
+		if not T.check(type(ES) == "table" and type(ES.Show) == "function", label .. ": client/UI/EggStage loads") then
+			return
+		end
+		local UIS = game:GetService("UserInputService")
+		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
+		local keep = {}
+		for _, name in ipairs({ Config.Attr.Tokens, Config.Attr.Gems, "PaidRandomItemsRestricted", "GemsSettled", Config.Attr.InMatch }) do
+			keep[name] = LocalPlayer:GetAttribute(name)
+		end
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = touch, not touch, not touch
+		Mock.SetViewport(w, h)
+		LocalPlayer:SetAttribute(Config.Attr.Tokens, 50000)
+		LocalPlayer:SetAttribute(Config.Attr.Gems, 5000)
+		LocalPlayer:SetAttribute("PaidRandomItemsRestricted", false)
+		LocalPlayer:SetAttribute("GemsSettled", true)
+		LocalPlayer:SetAttribute(Config.Attr.InMatch, nil)
+		if CS then
+			CS.Set("FastHatch", false)
+		end
+		local realPlay = SF and SF.Play
+		if SF then
+			SF.Play = function()
+				return nil
+			end
+		end
+		local oldMeasure = ES.Metrics.MEASURE
+		ES.Metrics.MEASURE = function(text, size, font)
+			return SmokeCommon.RealWidth(text, size, font, true) or (#tostring(text) * size * 0.6)
+		end
+		for _, name in ipairs({ "ShopController", "PetsController", "MenuController" }) do
+			local m = H.mod(name)
+			if m and type(m.Close) == "function" then
+				pcall(m.Close, true)
+			end
+		end
+		kc.advance(0.6)
+		local ok, err = pcall(fn, ES, fmt("%s %dx%d", label, w, h))
+		if not ok then
+			T.fail(label .. fmt(" %dx%d: error", w, h), tostring(err))
+		end
+		if ES.IsShowing() then
+			ES.Close()
+		end
+		local PCtl = H.mod("PetsController")
+		if PCtl and type(PCtl.Close) == "function" then
+			pcall(PCtl.Close, true)
+		end
+		ES.Metrics.MEASURE = oldMeasure
+		if SF then
+			SF.Play = realPlay
+		end
+		for name, v in pairs(keep) do
+			LocalPlayer:SetAttribute(name, v)
+		end
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
+		Mock.SetViewport(old[1], old[2])
+		kc.advance(0.6)
+		kc.flushErrors(label)
+	end
+
+	----------------------------------------------------------------------
+	-- I8: the copy's note and the GARDEN HELPER tag
+	----------------------------------------------------------------------
+	S.hc_i8_copy_note = guarded("hc_i8_copy_note", function()
+		local ES = H.req("client/UI/EggStage")
+		local PC = H.req("shared/PetCatalog")
+		local Theme = H.req("shared/Theme")
+		if not T.check(ES ~= nil and type(ES.NoteText) == "function", "hc_i8: EggStage.NoteText exists") then
+			return
+		end
+		local epic = PC.RarityPool("Cloud", "Epic")[1]
+		-- the words
+		T.eq(ES.NoteText({ Count = 2, PoolSize = 3, IsNew = false, PetId = epic.Id }, "Epic"), "1 of 3 Epic pets " .. DOT .. " copy 2", "hc_i8: NoteText of a copy reads '1 of 3 Epic pets · copy 2'")
+		T.eq(ES.NoteText({ Count = 2, PoolSize = 3, IsNew = false, PetId = epic.Id }, "Epic", true), "1 of 3 Epic pets " .. DOT .. " copy 2", "hc_i8: ...an x3 column's note the same short form")
+		T.eq(ES.NoteText({ Count = 12, IsNew = false, PetId = epic.Id }, "Epic"), "Copy 12", "hc_i8: ...without a pool size 'Copy 12'")
+		T.eq(ES.NoteText({ PoolSize = 3, IsNew = true, PetId = epic.Id }, "Epic"), "1 of 3 Epic pets " .. DOT .. " added to your pets", "hc_i8: a new pet's note is unchanged")
+		T.eq(ES.NoteText({ PoolSize = 3, IsNew = false, Count = 99, PetId = epic.Id, Substitute = { Tokens = 800 } }, "Epic"), "Stack full: +800 Tokens instead", "hc_i8: the stack-full line is unchanged")
+		local pity = ES.NoteText({ PoolSize = 4, IsNew = false, Count = 2, PetId = epic.Id, Pity = true }, "Epic")
+		T.eq(pity, "1 of 4 Epic pets " .. DOT .. " copy 2 " .. DOT .. " guaranteed", "hc_i8: ...the 'guaranteed' suffix kept after the copy")
+
+		-- the reveal: an evolved Epic (its EVOLVED tag beside the GARDEN HELPER one), in the team (no I1 offer)
+		local spec = { Team = { epic.Id }, Owned = { [epic.Id] = 2 }, Levels = { [epic.Id] = 60 }, Growth = { [epic.Id] = { Evo = 1 } } }
+		local GREEN = Theme.Sign.Grass
+		for _, size in ipairs({ { 1920, 1080, false, 40, 20, 36 }, { 390, 844, true, 26, 15, 24 } }) do
+			H.at(size[1], size[2], size[3], "hc_i8_copy_note", function(ES2, tag)
+				H.sync(spec)
+				H.reveal(ES2, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = true, Count = 1 }) }))
+				local plate, note0 = H.part(1, "Plate"), H.part(1, "Note")
+				-- the plate's height under the note's text (its pad and lip: a new pet's note may take another line count)
+				local newUnder = (plate and note0) and (H.rect(plate).B - H.noteBox(note0).B) or 0
+				T.check(H.tagWith(1, "GARDEN HELPER") == nil, tag .. ": a new pet shows no GARDEN HELPER tag")
+				H.reveal(ES2, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = false, Count = 2 }) }))
+				local note, name = H.part(1, "Note"), H.part(1, "Name")
+				T.check(note ~= nil and note.Text:find("copy 2", 1, true) ~= nil and note.Text:find("you have", 1, true) == nil, tag .. ": the copy's note says 'copy 2' (not 'you have 2 ... now')", note and note.Text or "no Note")
+				local tagF, words = H.tagWith(1, "GARDEN HELPER")
+				if not T.check(tagF ~= nil, tag .. ": a copy's reveal shows a GARDEN HELPER tag") then
+					return
+				end
+				local n = 0
+				for _, d in ipairs(H.col(1):GetDescendants()) do
+					if d:IsA("TextLabel") and d.Text == "GARDEN HELPER" and H.shown(d) then
+						n = n + 1
+					end
+				end
+				T.check(n == 1, tag .. ": ...one tag", tostring(n))
+				T.check(tagF:GetAttribute("SignLook") == "Primary" and abs(tagF.BackgroundColor3.R - GREEN.R) < 0.01 and abs(tagF.BackgroundColor3.G - GREEN.G) < 0.01,
+					tag .. ": ...the kit's green look (Primary)", tostring(tagF:GetAttribute("SignLook")))
+				plate = H.part(1, "Plate")
+				local pr, tr = H.rect(plate), H.rect(tagF)
+				local edge = plate:FindFirstChild("SignEdge")
+				local e = (edge and edge:IsA("UIStroke")) and edge.Thickness or 2
+				T.check(H.inside(tr, pr, 2), tag .. ": ...inside the nameplate, clear of its edge", H.show(tr) .. " in " .. H.show(pr) .. fmt(" (edge %.0f)", e))
+				local nb = H.noteBox(note)
+				T.check(tr.Y >= nb.B - 0.5 and not H.overlap(tr, nb), tag .. ": ...under the note and clear of it", H.show(tr) .. " note text " .. H.show(nb))
+				local bad = {}
+				for _, part in ipairs({ name, H.part(1, "New"), H.part(1, "EvolvedRibbon") }) do
+					if part and H.shown(part) and H.overlap(tr, H.rect(part)) then
+						bad[#bad + 1] = part.Name .. " " .. H.show(H.rect(part))
+					end
+				end
+				T.check(#bad == 0, tag .. ": ...clear of the name row", table.concat(bad, ", "))
+				local ribbon = H.part(1, "EvolvedRibbon")
+				local rText = ribbon and ribbon:FindFirstChild("Text")
+				if T.check(ribbon ~= nil and H.shown(ribbon) and rText ~= nil, tag .. ": the evolved copy shows its EVOLVED tag too") then
+					T.check(abs(tr.H - H.rect(ribbon).H) <= 0.5 and words.TextSize == rText.TextSize, tag .. ": ...GARDEN HELPER is the EVOLVED tag's size (height and words)",
+						fmt("tag %.1f px / %d px words, EVOLVED %.1f px / %d px", tr.H, words.TextSize, H.rect(ribbon).H, rText.TextSize))
+				end
+				T.check(words.TextSize == size[5] and abs(tr.H - size[6]) <= 0.5, fmt("%s: ...its words %d px, %d px tall", tag, size[5], size[6]), fmt("%d px, %.1f tall", words.TextSize, tr.H))
+				T.check(H.textW(words, words.Text, words.TextSize) <= tr.W - 4 + 0.5, tag .. ": ...its words whole inside it", fmt("%.1f in %.1f", H.textW(words, words.Text, words.TextSize), tr.W))
+				if size[3] then
+					T.check(words.TextSize >= 14, tag .. ": ...never under 14 px on a phone", tostring(words.TextSize))
+				end
+				local under = pr.B - nb.B
+				T.check(abs(under - newUnder - size[4]) <= 1, fmt("%s: the nameplate grows by the tag's row (%d px)", tag, size[4]), fmt("under the note %.1f -> %.1f", newUnder, under))
+				T.check(H.inside(pr, { X = 0, Y = 0, R = size[1], B = size[2] }), tag .. ": the nameplate whole on screen", H.show(pr))
+			end)
+		end
+
+		-- x3: the columns show the short note only, no tag
+		H.at(1920, 1080, false, "hc_i8_copy_note", function(ES2, tag)
+			local storm = function(r)
+				return PC.RarityPool("Storm", r)[1]
+			end
+			local a, b, c = storm("Rare") or epic, storm("Legendary") or epic, storm("Epic") or epic
+			H.sync({ Team = { a.Id, b.Id, c.Id }, Owned = { [a.Id] = 1, [b.Id] = 1, [c.Id] = 2 }, Levels = { [a.Id] = 80, [b.Id] = 80, [c.Id] = 80 } })
+			H.reveal(ES2, H.result("Storm", { H.pull("Storm", a), H.pull("Storm", b), H.pull("Storm", c, { IsNew = false, Count = 2 }) }))
+			local tags = 0
+			for j = 1, 3 do
+				if H.tagWith(j, "GARDEN HELPER") then
+					tags = tags + 1
+				end
+			end
+			T.check(H.col(3) ~= nil and tags == 0, tag .. ": an x3 reveal's columns show no GARDEN HELPER tag", tostring(tags))
+			local note = H.part(3, "Note")
+			T.check(note ~= nil and note.Text:gsub("\n", " "):find("copy 2", 1, true) ~= nil, tag .. ": ...the copy's column says 'copy 2'", note and note.Text or "no Note")
+		end)
+	end)
+
+	----------------------------------------------------------------------
+	-- I1: the compare line and the Put in team plank
+	----------------------------------------------------------------------
+	S.hc_i1_put_in_team = guarded("hc_i1_put_in_team", function()
+		local PC = H.req("shared/PetCatalog")
+		local Theme = H.req("shared/Theme")
+		local Bits = H.req("client/UI/PetBits")
+		local PCtl = H.mod("PetsController")
+		T.check(type(PCtl) == "table" and type(PCtl.TeamOffer) == "function", "hc_i1: PetsController.TeamOffer(key) exists")
+		T.check(type(PCtl) == "table" and type(PCtl.BaseName) == "function", "hc_i1: PetsController.BaseName(key) exists")
+		local commons, epics, legends = H.pool("Common"), H.pool("Epic"), H.pool("Legendary")
+		local epic = PC.RarityPool("Cloud", "Epic")[1]
+		local weakTeam = { commons[1].Id, commons[2].Id, commons[3].Id }
+		local strongTeam = { legends[1].Id, legends[2].Id, (legends[3] or epics[2]).Id }
+		local function owned(list, extra)
+			local o = {}
+			for _, id in ipairs(list) do
+				o[id] = 1
+			end
+			for id, n in pairs(extra or {}) do
+				o[id] = n
+			end
+			return o
+		end
+		local weakLevels = { [weakTeam[1]] = 3, [weakTeam[2]] = 2, [weakTeam[3]] = 1, [epic.Id] = 1 }
+		local strongLevels = { [strongTeam[1]] = 60, [strongTeam[2]] = 60, [strongTeam[3]] = 60 }
+		local gold = Theme.Sign.Gold
+
+		-- the weakest of the weak team (slot 3 at level 1: the later slot on a tie)
+		local function weakest(team)
+			local at, p = nil, math.huge
+			for i = #team, 1, -1 do
+				local v = H.power(team[i])
+				if v < p then
+					at, p = i, v
+				end
+			end
+			return at, p
+		end
+
+		-- PC, 1920x1080: the line, the plank, the tap, the wait, the sync
+		H.at(1920, 1080, false, "hc_i1_put_in_team", function(ES, tag)
+			H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
+			local wi, wp = weakest(weakTeam)
+			local ep = H.power(epic.Id)
+			if not T.check(ep > wp, tag .. ": (precondition) the hatched Epic beats the weakest team pet", fmt("%d vs %d", ep, wp)) then
+				return
+			end
+			local wname = Bits.displayName(weakTeam[wi])
+			if type(PCtl.TeamOffer) == "function" then
+				local o = PCtl.TeamOffer(epic.Id)
+				T.check(type(o) == "table" and o.Slot == wi and o.Power == ep and o.WeakestName == wname and type(o.Keys) == "table" and o.Keys[wi] == epic.Id,
+					tag .. ": TeamOffer(key) = { Slot = the weakest's, Keys with the key there, WeakestName, Power }", o and fmt("slot %s keys %s name %s power %s", tostring(o.Slot), H.list(o.Keys), tostring(o.WeakestName), tostring(o.Power)) or "nil")
+			end
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+			local line = H.part(1, "PowerLine")
+			local pw, than = line and line:FindFirstChild("Power"), line and line:FindFirstChild("Than")
+			if T.check(line ~= nil and H.shown(line) and pw ~= nil and than ~= nil, tag .. ": the sign shows the compare line (Col1 > PowerLine: Power, Than)") then
+				T.check(H.has(line, "PixelIcon", "sword") ~= nil, tag .. ": ...led by the sword mark")
+				T.eq(pw.Text, "Power " .. Theme.Short(ep) .. " " .. DOT, tag .. ": ...'Power <n> ·' on PC")
+				T.eq(than.Text, "Stronger than " .. wname .. "!", tag .. ": ...then 'Stronger than <weakest>!'")
+				T.check(abs(than.TextColor3.R - gold.R) < 0.01 and abs(than.TextColor3.G - gold.G) < 0.01 and abs(than.TextColor3.B - gold.B) < 0.01, tag .. ": ...in gold")
+				T.check(H.inside(H.rect(line), H.rect(H.part(1, "Plate")), 2), tag .. ": ...inside the nameplate", H.show(H.rect(line)))
+			end
+			local put, again, done = H.bar("PutTeam"), H.bar("SpinAgain"), H.bar("Done")
+			if not T.check(put ~= nil and H.shown(put) and H.label(put) ~= nil, tag .. ": the bar shows the Put in team plank (BottomBar > PutTeam)") then
+				return
+			end
+			T.eq(H.label(put).Text, "Put in team", tag .. ": ...reading 'Put in team'")
+			T.check(put:GetAttribute("Kind") == "Green" and done:GetAttribute("Kind") == "Stone", tag .. ": ...green, Done stone (one green action)", fmt("put %s, done %s", tostring(put:GetAttribute("Kind")), tostring(done:GetAttribute("Kind"))))
+			T.check(H.rect(again).R <= H.rect(put).X + 0.5 and H.rect(put).R <= H.rect(done).X + 0.5, tag .. ": ...between Spin again and Done", H.show(H.rect(again)) .. " " .. H.show(H.rect(put)) .. " " .. H.show(H.rect(done)))
+			local mark = #Mock.RemoteLog
+			Mock.Click(put)
+			KC().advance(0.1)
+			local calls = H.calls(mark)
+			local want = { weakTeam[1], weakTeam[2], weakTeam[3] }
+			want[wi] = epic.Id
+			local sent = calls[1] and calls[1].args[3]
+			T.check(#calls == 1 and calls[1].args[2] == 1 and type(sent) == "table" and #sent == 3 and sent[1] == want[1] and sent[2] == want[2] and sent[3] == want[3],
+				tag .. ": one tap sends TeamSet(1, keys) once, the new key in the weakest's slot, the other two unchanged", fmt("%d call(s), keys %s (want %s)", #calls, H.list(sent), H.list(want)))
+			T.check(put:GetAttribute("Disabled") == true and H.label(put).Text ~= "In your team", tag .. ": ...the plank waits (disabled) until the sync shows it", fmt("disabled %s, %q", tostring(put:GetAttribute("Disabled")), H.label(put).Text))
+			mark = #Mock.RemoteLog
+			Mock.Click(put)
+			KC().advance(0.6)
+			Mock.Click(put)
+			KC().advance(0.1)
+			T.check(#H.calls(mark) == 0, tag .. ": ...and fires nothing more while it waits", tostring(#H.calls(mark)))
+			H.sync({ Team = want, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
+			T.eq(H.label(put).Text, "In your team", tag .. ": the sync with the key in the team: 'In your team'")
+			T.check(put:GetAttribute("Kind") == "Stone" and H.has(put, "PixelIcon", "check") ~= nil, tag .. ": ...stone, with the check mark", tostring(put:GetAttribute("Kind")))
+			T.check(done:GetAttribute("Kind") == "Green", tag .. ": ...Done green again", tostring(done:GetAttribute("Kind")))
+			KC().advance(0.6)
+			mark = #Mock.RemoteLog
+			Mock.Click(put)
+			KC().advance(0.6)
+			T.check(#H.calls(mark) == 0, tag .. ": ...'In your team' fires nothing", tostring(#H.calls(mark)))
+
+			-- a refusal: a "bad" Notify puts the green plank back
+			H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+			put, done = H.bar("PutTeam"), H.bar("Done")
+			if put then
+				Mock.Click(put)
+				KC().advance(0.2)
+				KC().toClient("Notify", "That team is not valid", "bad", 3)
+				KC().advance(0.2)
+				T.check(H.label(put).Text == "Put in team" and put:GetAttribute("Disabled") ~= true and put:GetAttribute("Kind") == "Green" and done:GetAttribute("Kind") == "Stone",
+					tag .. ": a 'bad' Notify puts the green plank back (Done stone)", fmt("%q disabled %s kind %s done %s", H.label(put).Text, tostring(put:GetAttribute("Disabled")), tostring(put:GetAttribute("Kind")), tostring(done:GetAttribute("Kind"))))
+				-- no sync for 3 s: the same
+				KC().advance(0.6)
+				Mock.Click(put)
+				KC().advance(3.2)
+				T.check(H.label(put).Text == "Put in team" and put:GetAttribute("Disabled") ~= true and put:GetAttribute("Kind") == "Green",
+					tag .. ": 3 s without the sync put the green plank back", fmt("%q disabled %s", H.label(put).Text, tostring(put:GetAttribute("Disabled"))))
+			else
+				T.fail(tag .. ": a 'bad' Notify puts the green plank back (Done stone)", "no plank")
+			end
+
+			-- a weaker pet: neither
+			H.sync({ Team = strongTeam, Owned = owned(strongTeam, { [commons[1].Id] = 1 }), Levels = strongLevels })
+			T.check(H.power(commons[1].Id) < select(2, weakest(strongTeam)), tag .. ": (precondition) the Common is weaker than every team pet", fmt("%d vs %d", H.power(commons[1].Id), select(2, weakest(strongTeam))))
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", commons[1]) }))
+			T.check(not H.shown(H.part(1, "PowerLine")) and not H.shown(H.bar("PutTeam")), tag .. ": a weaker pet shows no line and no plank")
+			T.check(H.bar("Done") ~= nil and H.bar("Done"):GetAttribute("Kind") == "Green", tag .. ": ...Done stays green")
+
+			-- an empty slot: the Power part alone and the plank (the key appended)
+			local two = { weakTeam[1], weakTeam[2] }
+			H.sync({ Team = two, Owned = owned(two, { [epic.Id] = 1 }), Levels = weakLevels })
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+			line = H.part(1, "PowerLine")
+			than = line and line:FindFirstChild("Than")
+			T.check(line ~= nil and H.shown(line) and not (than and H.shown(than) and than.Text ~= ""), tag .. ": an empty slot: the Power part alone")
+			put = H.bar("PutTeam")
+			if T.check(put ~= nil and H.shown(put), tag .. ": ...and the plank") then
+				mark = #Mock.RemoteLog
+				Mock.Click(put)
+				KC().advance(0.1)
+				calls = H.calls(mark)
+				sent = calls[1] and calls[1].args[3]
+				T.check(#calls == 1 and type(sent) == "table" and #sent == 3 and sent[1] == two[1] and sent[2] == two[2] and sent[3] == epic.Id, tag .. ": ...its tap fills the empty slot", H.list(sent))
+			end
+
+			-- a copy of a pet already in the team: neither
+			local inTeam = { epic.Id, weakTeam[1], weakTeam[2] }
+			H.sync({ Team = inTeam, Owned = owned(inTeam, { [epic.Id] = 2 }), Levels = weakLevels })
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = false, Count = 2 }) }))
+			T.check(not H.shown(H.part(1, "PowerLine")) and not H.shown(H.bar("PutTeam")), tag .. ": a copy of a pet already in the team shows no line and no plank")
+
+			-- a busy key: neither
+			H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 2 }), Levels = weakLevels, Busy = { [epic.Id] = "Training" } })
+			H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = false, Count = 2 }) }))
+			T.check(not H.shown(H.part(1, "PowerLine")) and not H.shown(H.bar("PutTeam")), tag .. ": a busy key (in training) shows no line and no plank")
+
+			-- the offer with the Pets window never opened, then open; then the window's cache after a level-up
+			if type(PCtl.TeamOffer) == "function" then
+				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = weakLevels })
+				local closed = PCtl.TeamOffer(epic.Id)
+				PCtl.Open({})
+				KC().advance(0.6)
+				local open = PCtl.TeamOffer(epic.Id)
+				T.check(closed ~= nil and open ~= nil and closed.Slot == open.Slot and closed.Power == open.Power and closed.WeakestName == open.WeakestName and H.list(closed.Keys) == H.list(open.Keys),
+					tag .. ": the offer is the same with the Pets window never opened and with it open", fmt("%s / %s", closed and H.list(closed.Keys) or "nil", open and H.list(open.Keys) or "nil"))
+				PCtl.Close(true)
+				KC().advance(0.4)
+				-- the window cached every team pet's power; the weakest levels up past the Epic while it is closed
+				local up = {}
+				for k, v in pairs(weakLevels) do
+					up[k] = v
+				end
+				for i = 1, 3 do
+					up[weakTeam[i]] = 100
+				end
+				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 1 }), Levels = up })
+				local fresh = math.huge
+				for i = 1, 3 do
+					fresh = math.min(fresh, H.power(weakTeam[i], 100))
+				end
+				local after = PCtl.TeamOffer(epic.Id)
+				if fresh >= ep then
+					T.check(after == nil, tag .. ": after the team levelled up (the window's cache holding the old power) the offer reads the new power: none", fmt("weakest now %d, the Epic %d, offer %s", fresh, ep, after and H.list(after.Keys) or "nil"))
+				else
+					T.check(after ~= nil and after.WeakestName ~= nil, tag .. ": after a level-up the offer reads the new power", fmt("weakest now %d, the Epic %d", fresh, ep))
+				end
+			end
+		end)
+
+		-- x3: "Put best in team", the strongest pull that beats the team, no line in the columns
+		H.at(1920, 1080, false, "hc_i1_put_in_team", function(ES, tag)
+			local storm = function(r)
+				return PC.RarityPool("Storm", r)
+			end
+			local lo = storm("Common")[1] or storm("Uncommon")[1] or commons[1]
+			local mid = storm("Rare")[1] or storm("Epic")[1]
+			local hi = storm("Legendary")[1]
+			H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [lo.Id] = 1, [mid.Id] = 1, [hi.Id] = 1 }), Levels = weakLevels })
+			local wi = weakest(weakTeam)
+			T.check(H.power(hi.Id) > H.power(mid.Id) and H.power(mid.Id) > select(2, weakest(weakTeam)), tag .. ": (precondition) two of the three pulls beat the team, the Legendary the most",
+				fmt("%d / %d / weakest %d", H.power(hi.Id), H.power(mid.Id), select(2, weakest(weakTeam))))
+			H.reveal(ES, H.result("Storm", { H.pull("Storm", lo), H.pull("Storm", hi), H.pull("Storm", mid) }))
+			local put = H.bar("PutTeam")
+			if T.check(put ~= nil and H.shown(put) and H.label(put) ~= nil, tag .. ": an x3 reveal shows the plank") then
+				T.eq(H.label(put).Text, "Put best in team", tag .. ": ...reading 'Put best in team'")
+				local mark = #Mock.RemoteLog
+				Mock.Click(put)
+				KC().advance(0.1)
+				local calls = H.calls(mark)
+				local sent = calls[1] and calls[1].args[3]
+				T.check(#calls == 1 and type(sent) == "table" and sent[wi] == hi.Id, tag .. ": ...its tap sends the strongest pull that beats the team", H.list(sent))
+			end
+			local lines = 0
+			for j = 1, 3 do
+				if H.shown(H.part(j, "PowerLine")) then
+					lines = lines + 1
+				end
+			end
+			T.check(H.col(3) ~= nil and lines == 0, tag .. ": ...no compare line in its columns", tostring(lines))
+		end)
+
+		-- the sizes: a copy stronger than a team pet of another kind (the tag, the line and the plank: the tallest sign), x1
+		-- and x3; the bar's planks and chips apart, 44 px, words whole; the plate whole on screen
+		local sizes = { { 1920, 1080, false, "pc" }, { 1280, 720, false, "pc" }, { 390, 844, true, "portrait" }, { 640, 360, true, "row" }, { 667, 375, true, "row" }, { 844, 390, true, "row" } }
+		for _, size in ipairs(sizes) do
+			H.at(size[1], size[2], size[3], "hc_i1_put_in_team", function(ES, tag)
+				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 2 }), Levels = weakLevels })
+				H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = false, Count = 2 }) }))
+				local tagF = H.tagWith(1, "GARDEN HELPER")
+				local line, note, name, plate = H.part(1, "PowerLine"), H.part(1, "Note"), H.part(1, "Name"), H.part(1, "Plate")
+				local put = H.bar("PutTeam")
+				if not T.check(tagF ~= nil and line ~= nil and H.shown(line) and put ~= nil and H.shown(put), tag .. ": a copy stronger than another team pet shows the GARDEN HELPER tag, the line and the plank") then
+					return
+				end
+				local parts = { { "tag", H.rect(tagF) }, { "line", H.rect(line) }, { "note", H.noteBox(note) }, { "name", H.rect(name) } }
+				local bad = {}
+				for i = 1, #parts do
+					for k = i + 1, #parts do
+						if H.overlap(parts[i][2], parts[k][2]) then
+							bad[#bad + 1] = parts[i][1] .. " on " .. parts[k][1]
+						end
+					end
+				end
+				T.check(#bad == 0, tag .. ": ...the name, the note, the tag and the line apart", table.concat(bad, ", "))
+				local pr = H.rect(plate)
+				T.check(H.inside(H.rect(tagF), pr, 2) and H.inside(H.rect(line), pr, 2), tag .. ": ...the tag and the line inside the nameplate", H.show(H.rect(line)) .. " in " .. H.show(pr))
+				-- the line's words whole: the line inside the plate, its gold words whole
+				local than = line:FindFirstChild("Than")
+				if than and than.Text ~= "" then
+					local tr = H.rect(than)
+					T.check(H.textW(than, than.Text, than.TextSize) <= tr.W + 1 and tr.R <= pr.R + 0.5, tag .. ": ...'" .. than.Text .. "' whole", fmt("%.1f in %.1f", H.textW(than, than.Text, than.TextSize), tr.W))
+				end
+				local pw = line:FindFirstChild("Power")
+				if pw then
+					T.check(pw.Text == (size[4] == "pc" and ("Power " .. Theme.Short(H.power(epic.Id)) .. " " .. DOT) or (Theme.Short(H.power(epic.Id)) .. " " .. DOT)),
+						tag .. ": ..." .. (size[4] == "pc" and "'Power <n> ·' on PC" or "'<n> ·' on a phone (the sword mark and the number)"), pw.Text)
+				end
+				T.check(pr.X >= -0.5 and pr.Y >= -0.5 and pr.R <= size[1] + 0.5 and pr.B <= size[2] + 0.5, tag .. ": ...the sign whole on screen", H.show(pr))
+				H.checkBar(tag, size, pr)
+				-- x3
+				local storm = function(r)
+					return PC.RarityPool("Storm", r)
+				end
+				local lo, hi = storm("Common")[1] or storm("Uncommon")[1] or commons[1], storm("Legendary")[1]
+				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [lo.Id] = 1, [hi.Id] = 1 }), Levels = weakLevels })
+				H.reveal(ES, H.result("Storm", { H.pull("Storm", lo), H.pull("Storm", hi), H.pull("Storm", lo, { IsNew = false, Count = 2 }) }))
+				put = H.bar("PutTeam")
+				if T.check(put ~= nil and H.shown(put), tag .. " x3: the plank shows") then
+					H.checkBar(tag .. " x3", size, nil)
+				end
+			end)
+		end
+
+		-- BaseName: the phone Pets card's name for every catalog pet, its Golden and Rainbow copies and three hybrids
+		H.at(844, 390, true, "hc_i1_put_in_team", function(_, tag)
+			if type(PCtl.BaseName) ~= "function" then
+				T.fail(tag .. ": BaseName gives the phone card's name", "no PetsController.BaseName")
+				return
+			end
+			H.sync({ All = true, Team = { epic.Id } })
+			PCtl.Open({})
+			KC().advance(0.6)
+			local gui = LocalPlayer:FindFirstChildOfClass("PlayerGui"):FindFirstChild("NimbusPets")
+			local grid = gui and gui:FindFirstChild("Grid", true)
+			local t = T.tally(tag .. ": BaseName(key) gives the name the phone Pets card shows (every catalog pet, its Golden and Rainbow copies, three hybrids)", 5)
+			local tn = T.tally(tag .. ": ...and BaseName's first value is the pet's display name", 3)
+			local n = 0
+			for _, card in ipairs(grid and grid:GetChildren() or {}) do
+				if card.Name:sub(1, 5) == "Card_" then
+					local key = card.Name:sub(6)
+					local label = card:FindFirstChild("Name")
+					local full, base = PCtl.BaseName(key)
+					n = n + 1
+					t:case(label ~= nil and label.Text == base, fmt("%s: card %q, BaseName %q", key, label and label.Text or "-", tostring(base)))
+					tn:case(full == Bits.displayName(key), fmt("%s: %q", key, tostring(full)))
+				end
+			end
+			t:report()
+			tn:report()
+			T.check(n >= 108, tag .. ": ...over every card (catalog x3 + the hybrids)", tostring(n))
+		end)
+	end)
+
+	-- the bar at one size: the three planks and the two chips apart, >= 44 px, words whole (Spin again: its words, or its coin
+	-- and price alone), above the sign; portrait: Put in team on its own row above Spin again / Done; a landscape phone: one row
+	function H.checkBar(tag, size, pr)
+		local names = { "PutTeam", "SpinAgain", "Done", "Skip", "FastHatch" }
+		local boxes, missing = {}, {}
+		for _, nm in ipairs(names) do
+			local b = H.bar(nm)
+			if b and H.shown(b) then
+				boxes[nm] = H.rect(b)
+			else
+				missing[#missing + 1] = nm
+			end
+		end
+		T.check(#missing == 0, tag .. ": the three planks and the two chips show", table.concat(missing, ", "))
+		local bad, short = {}, {}
+		for i = 1, #names do
+			local a = boxes[names[i]]
+			if a then
+				if a.H < 44 - 0.01 then
+					short[#short + 1] = fmt("%s %.1f", names[i], a.H)
+				end
+				for k = i + 1, #names do
+					local b = boxes[names[k]]
+					if b and H.overlap(a, b) then
+						bad[#bad + 1] = names[i] .. " on " .. names[k]
+					end
+				end
+				if a.X < -0.5 or a.R > size[1] + 0.5 or a.B > size[2] + 0.5 then
+					bad[#bad + 1] = names[i] .. " off screen " .. H.show(a)
+				end
+			end
+		end
+		T.check(#bad == 0, tag .. ": ...none on another, all on screen", table.concat(bad, ", "))
+		T.check(#short == 0, tag .. ": ...each >= 44 px tall", table.concat(short, ", "))
+		local cut = {}
+		for _, nm in ipairs({ "PutTeam", "SpinAgain", "Done" }) do
+			local btn = H.bar(nm)
+			local lab = H.label(btn)
+			if lab and lab.Text ~= "" then
+				local w = H.textW(lab, lab.Text, lab.TextSize)
+				local lr = H.rect(lab)
+				if w > lr.W + 1 or lr.R > H.rect(btn).R + 0.5 then
+					cut[#cut + 1] = fmt("%s %q %.1f in %.1f", nm, lab.Text, w, lr.W)
+				end
+			elseif nm == "SpinAgain" then
+				local price = btn and btn:FindFirstChild("Price", true)
+				if not (price and price.Text ~= "" and H.shown(price)) then
+					cut[#cut + 1] = "SpinAgain: no words and no price"
+				end
+			end
+		end
+		T.check(#cut == 0, tag .. ": ...every plank's words whole (Spin again may be its coin and price alone)", table.concat(cut, "; "))
+		local put, again, done = boxes.PutTeam, boxes.SpinAgain, boxes.Done
+		if put and again and done then
+			if size[4] == "portrait" then
+				T.check(put.B <= math.min(again.Y, done.Y) + 0.5, tag .. ": ...portrait: Put in team on its own row above Spin again / Done", H.show(put) .. " / " .. H.show(again))
+			elseif size[4] == "row" then
+				local cy = function(r)
+					return r.Y + r.H / 2
+				end
+				T.check(abs(cy(put) - cy(again)) <= 1 and abs(cy(put) - cy(done)) <= 1, tag .. ": ...a landscape phone: the three planks in one row", H.show(put) .. " " .. H.show(again) .. " " .. H.show(done))
+			end
+			if pr then
+				local onSign = {}
+				for _, nm in ipairs(names) do
+					if boxes[nm] and H.overlap(boxes[nm], pr) then
+						onSign[#onSign + 1] = nm
+					end
+				end
+				T.check(#onSign == 0, tag .. ": ...no plank or chip on the sign", table.concat(onSign, ", "))
+			end
+		end
+	end
+
 	return S
 end
 

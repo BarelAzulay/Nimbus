@@ -4923,19 +4923,19 @@ function HATCH.forced(PC, rarity)
 	end
 	return rid, (rid == "Secret") and "Gems" or "Tokens", { HATCH.pull(PC, rid, def, { Pity = name == "Secret" or nil }) }
 end
-scenario("hatch3", function(arg, f1, f2)
-	return HATCH.scene("x3@" .. tostring((arg ~= nil and arg ~= "") and arg or "7.3"), f1, f2)
+scenario("hatch3", function(arg, f1, f2, f3)
+	return HATCH.scene("x3@" .. tostring((arg ~= nil and arg ~= "") and arg or "7.3"), f1, f2, f3)
 end)
-scenario("hatch", function(view, f1, f2)
-	return HATCH.scene(view, f1, f2)
+scenario("hatch", function(view, f1, f2, f3)
+	return HATCH.scene(view, f1, f2, f3)
 end)
 -- (egg-cards, spec 16.18) the scene's flags after the view: "pics" stubs the seven egg_card ids (HatchLook._Textures) and
 -- maps them to blender/textures/eggs/egg_card_<rarity>.png, so the strip cards draw the egg pictures; "3d" stubs Egg3D's
 -- MeshLibrary (every egg key ready, a small model per key), so the hero eggs take the 3D path (x1 and x3), each frame
 -- drawn by the renderer from its egg's card picture (a stand-in: the same mesh at the same camera, labelled)
-function HATCH.flags(f1, f2)
+function HATCH.flags(f1, f2, f3)
 	local on = {}
-	for _, f in ipairs({ f1, f2 }) do
+	for _, f in pairs({ f1, f2, f3 }) do
 		if f then
 			on[tostring(f):lower()] = true
 		end
@@ -4977,8 +4977,63 @@ function HATCH.flags(f1, f2)
 	end
 	return on
 end
-function HATCH.scene(view, f1, f2)
-	HATCH.flags(f1, f2)
+-- (held-calls hc-hatch, I8 / I1) the copy and team fixtures: a word among the flags (hatch:epic@7.3:pics:3d:team-copy,
+-- hatch3:9.0:team-weaker), read by HATCH.fixture after the pulls are known:
+--   (none)       a full active team of three level-100 Mythic / Legendary pets, stronger than every hatched pull: no
+--                "Put in team" offer, the older views as they were
+--   dup          the x1 pull a copy (copy 2: the GARDEN HELPER tag), the strong team
+--   team-weaker  a team of three level-1 Commons: a new pull beats the weakest (the compare line, Put in team)
+--   team-slot    two level-1 Commons: an empty slot (the Power part alone, Put in team)
+--   team-copy    team-weaker + dup: a copy stronger than a team pet of another kind (the tag, the line, the plank)
+--   team-busy    team-weaker, the hatched pet in training (no offer)
+HATCH.FIXTURES = { dup = true, ["team-weaker"] = true, ["team-slot"] = true, ["team-copy"] = true, ["team-busy"] = true }
+function HATCH.fixture(PC, snap, pulls, on)
+	local word = nil
+	for w in pairs(HATCH.FIXTURES) do
+		if on[w] then
+			word = w
+		end
+	end
+	local hatched = {}
+	for _, p in ipairs(pulls) do
+		hatched[p.PetId] = true
+	end
+	local function pick(rarities, n)
+		local out = {}
+		for _, r in ipairs(rarities) do
+			for _, def in ipairs(PC.Pets or {}) do
+				if #out < n and def.Rarity == r and not hatched[def.Id] then
+					out[#out + 1] = def.Id
+				end
+			end
+		end
+		return out
+	end
+	local weak = word ~= nil and word ~= "dup"
+	local team = weak and pick({ "Common" }, word == "team-slot" and 2 or 3) or pick({ "Mythic", "Legendary" }, 3)
+	snap.Pets = snap.Pets or {}
+	snap.PetLevels = snap.PetLevels or {}
+	for _, key in ipairs(team) do
+		snap.Pets[key] = math.max(1, snap.Pets[key] or 0)
+		snap.PetLevels[key] = { Level = weak and 1 or 100, Xp = 0 }
+	end
+	for _, p in ipairs(pulls) do
+		snap.Pets[p.PetId] = math.max(1, snap.Pets[p.PetId] or 0)
+	end
+	if (word == "dup" or word == "team-copy") and #pulls == 1 then
+		pulls[1].IsNew, pulls[1].Count = false, 2
+		snap.Pets[pulls[1].PetId] = 2
+	end
+	local busy = {}
+	if word == "team-busy" then
+		busy[pulls[1].Key or pulls[1].PetId] = "Training"
+	end
+	snap.Teams = { Presets = { team, {}, {} }, Active = 1, Slots = 3, Busy = busy }
+	snap.Equipped = { team[1], team[2], team[3] }
+	return word
+end
+function HATCH.scene(view, f1, f2, f3)
+	local on = HATCH.flags(f1, f2, f3)
 	view = tostring(view or "reveal"):lower()
 	local at = HATCH.At[view] or HATCH.At.reveal
 	local PC = req("shared/PetCatalog")
@@ -5051,8 +5106,15 @@ function HATCH.scene(view, f1, f2)
 	else
 		pulls = { HATCH.pull(PC, rid, epic) }
 	end
+	-- (held-calls hc-hatch) the team and copy fixture, synced before the roll (the stage reads the team as it opens)
+	local fixture = HATCH.fixture(PC, snap, pulls, on)
+	toClient("ProfileSync", snap)
+	advance(0.2)
 	local p1 = pulls[1]
 	local result = { Ok = true, RouletteId = rid, Currency = currency, Spins = #pulls, Pulls = pulls, PetId = p1.PetId, Key = p1.Key, IsNew = p1.IsNew, Count = p1.Count, Strip = p1.Strip }
+	if fixture then
+		note("hatch fixture: " .. fixture)
+	end
 	local t0 = os.clock()
 	if not ES.Show(result) then
 		note("hatch: EggStage.Show refused the result")
