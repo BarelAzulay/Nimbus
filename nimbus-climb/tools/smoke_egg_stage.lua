@@ -1518,6 +1518,41 @@ S.client_egg_stage_mobile = guarded("client_egg_stage_mobile", function()
 	local function x3()
 		return G.result("Storm", "Tokens", { G.pull(PC, "Storm", rare), G.pull(PC, "Storm", leg), G.pull(PC, "Storm", epic) })
 	end
+	-- (held-calls I1, the hc-hatch fix round) this phone world's profile gives no team offer, so each size below also runs
+	-- its x1 and x3 reveal once WITH an offer: the profile owns the three pets and its active team is empty (Put in team and
+	-- the compare line show); the profile is put back after. The plain run above it stays the base's sweep
+	local State = G.req("client/State")
+	local function withOffer(label, fn)
+		local was = State and State.Get()
+		if not T.check(type(was) == "table", label .. ": (setup) the synced profile reads") then
+			return
+		end
+		local snap = {}
+		for k, v in pairs(was) do
+			snap[k] = v
+		end
+		local pets = {}
+		for k, v in pairs(was.Pets or {}) do
+			pets[k] = v
+		end
+		for _, d in ipairs({ epic, rare, leg }) do
+			pets[d.Id] = math.max(1, pets[d.Id] or 0)
+		end
+		snap.Pets = pets
+		snap.Teams = { Presets = { {}, {}, {} }, Active = 1, Slots = 3, Busy = {} }
+		snap.Equipped = {}
+		G.KC().toClient("ProfileSync", snap)
+		G.advance(0.2)
+		local ok, err = pcall(fn)
+		if ES.IsShowing() then
+			ES.Close()
+		end
+		G.KC().toClient("ProfileSync", was)
+		G.advance(0.2)
+		if not ok then
+			T.fail(label .. ": error", tostring(err))
+		end
+	end
 	-- (review round 3) an x3 reveal laid out with Roblox's real font widths: RedoGeom.realWidth (Luckiest Guy for the
 	-- Title / Accent roles since kit-b U1, Fredoka One, Builder Sans for the Nunito-faced Body roles, Montserrat Black for any
 	-- other name) through EggStage.Metrics.MEASURE, the hook the live game leaves to TextService.
@@ -1664,9 +1699,6 @@ S.client_egg_stage_mobile = guarded("client_egg_stage_mobile", function()
 			G.until_(t0, 2.45)
 			T.eq(ES.Phase(), "Reveal", label .. " x1: the reveal")
 			RedoGeom.check(G.content(), label .. " x1 reveal", { MinText = minText, NoOverlap = { "Banner", "Pedestal1", "Name", "Note", "SpinAgain", "Done", "Skip", "FastHatch" }, Skip = SKIP })
-			-- (held-calls I1, fix round) the offer's parts, wherever this world's reveal shows them (the label names them)
-			local i1x1 = G.i1Parts(label .. " x1 reveal")
-			T.info(label .. " x1 reveal: (held-calls I1) the offer's parts in this sweep: " .. (#i1x1 > 0 and table.concat(i1x1, ", ") or "none (no offer in this world)"))
 			bottomOk(label .. " x1 reveal", h)
 			skipClear(label .. " x1", rollSkip1)
 			if phone then
@@ -1730,8 +1762,6 @@ S.client_egg_stage_mobile = guarded("client_egg_stage_mobile", function()
 			G.until_(t0, 3.2)
 			T.eq(ES.Phase(), "Reveal", label .. " x3: the reveal")
 			RedoGeom.check(G.content(), label .. " x3 reveal", { MinText = minText, NoOverlap = BAR, Skip = SKIP })
-			local i1x3 = G.i1Parts(label .. " x3 reveal")
-			T.info(label .. " x3 reveal: (held-calls I1) the offer's parts in this sweep: " .. (#i1x3 > 0 and table.concat(i1x3, ", ") or "none (no offer in this world)"))
 			bottomOk(label .. " x3 reveal", h)
 			skipClear(label .. " x3", rollSkip3)
 			for j = 1, 3 do
@@ -1747,6 +1777,36 @@ S.client_egg_stage_mobile = guarded("client_egg_stage_mobile", function()
 			ES.Done()
 			G.advance(0.2)
 			realX3(label)
+			-- (held-calls I1, the hc-hatch fix round) the x1 and the x3 again with a team offer: the same box sweep with Put in
+			-- team, the compare line (G.i1Parts: clear of the sign's parts, the planks and the chips; Put in team a 44 px tap).
+			-- Read 1 s into the reveal, after the burst's sparks (life <= 0.9 s): they fly from the crack eggs, whose places do not
+			-- depend on the offer, up to ~110 px (260 px/s, drag 2.4), so one can be past a 390 px screen's edge at any frame,
+			-- with or without the offer (the first try of this pass met one at 390x844, x3)
+			withOffer(label .. " offer", function()
+				local to = os.clock()
+				ES.Show(x1())
+				G.until_(to, 3.45)
+				T.eq(ES.Phase(), "Reveal", label .. " x1 offer: the reveal")
+				RedoGeom.check(G.content(), label .. " x1 offer reveal", { MinText = minText, NoOverlap = { "Banner", "Pedestal1", "Name", "Note", "SpinAgain", "Done", "Skip", "FastHatch" }, Skip = SKIP })
+				local parts1 = G.i1Parts(label .. " x1 offer reveal")
+				T.check(#parts1 >= 2, label .. " x1 offer reveal: Put in team and the compare line show (and are swept)", table.concat(parts1, ", "))
+				bottomOk(label .. " x1 offer reveal", h)
+				ES.Done()
+				G.advance(0.2)
+				to = os.clock()
+				ES.Show(x3())
+				G.until_(to, 4.2)
+				T.eq(ES.Phase(), "Reveal", label .. " x3 offer: the reveal")
+				RedoGeom.check(G.content(), label .. " x3 offer reveal", { MinText = minText, NoOverlap = BAR, Skip = SKIP })
+				local parts3 = G.i1Parts(label .. " x3 offer reveal")
+				T.check(#parts3 == 1 and parts3[1] == "PutTeam", label .. " x3 offer reveal: Put best in team shows (and is swept), no line in the columns", table.concat(parts3, ", "))
+				bottomOk(label .. " x3 offer reveal", h)
+				for j = 1, 3 do
+					RedoGeom.check(G.colPart(j), label .. " x3 offer column " .. j, { MinText = minText, NoOverlap = { "Banner", "Name", "Note" }, Skip = SKIP })
+				end
+				ES.Done()
+				G.advance(0.2)
+			end)
 		end)
 	end
 	-- resize mid-roll (Review Focus 1): an x3 started at 844x390, turned to 390x844 during Strip and to 1920x1080 on the reveal
