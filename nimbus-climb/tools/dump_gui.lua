@@ -5085,7 +5085,9 @@ function HATCH.tapPut(snap, synced)
 		snap.Equipped = { team[1], team[2], team[3] }
 		toClient("ProfileSync", snap)
 	end
-	advance(0.3)
+	-- past ARM_QUIET (0.5 s after the last tap every plank draws disarmed, dim): the view shows the settled bar, not the
+	-- tap's half second (the first renders of this fixture caught that, every plank dim and Done not yet green)
+	advance(0.6)
 end
 function HATCH.scene(view, f1, f2, f3)
 	local on = HATCH.flags(f1, f2, f3)
