@@ -4330,6 +4330,7 @@ do
 	SCENARIOS.battle = function(mode, phase, extra)
 		local m = (mode and mode ~= "") and mode:lower() or "fighter"
 		local p = (phase and phase ~= "") and phase:lower() or "fight"
+		local x = tostring(extra or ""):lower()
 		if m == "spectate" then
 			-- (I16) the spectator's cells fit their fighters' names with Theme.Measure (Hud.SetFit: the whole name, else its
 			-- base name), which Roblox answers with the font; the mock's flat 0.5 em said "Bamboo Panda" fits a 640 x 360 cell
@@ -4337,11 +4338,21 @@ do
 			installMetrics()
 			homeRealMeasure(req("shared/Theme"))
 		end
+		if m == "spectate" and (p == "wallet" or x == "wallet") then
+			-- (review C) a real player's wallet, Cash, Gems and Tokens: on a short landscape phone the Gifts button stands left
+			-- of the three strips, in the band the spectator's card reaches into
+			local Cfg = req("shared/Config", true)
+			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Cash) or "Cash", 48200)
+			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Gems) or "Gems", 320)
+			advance(0.3)
+			if p == "wallet" then
+				phase, p = nil, "fight"
+			end
+		end
 		if m == "spectate" and p == "raid" then
 			HCF.spectateRaid()
 			return
 		end
-		local x = tostring(extra or ""):lower()
 		local five = x == "five" or HCF.five
 		local Sim = req("shared/BattleSim", true)
 		local spawn = Sim and Sim.SpawnEnemies
@@ -4397,9 +4408,26 @@ do
 	local innerDungeon = SCENARIOS.dungeon
 	SCENARIOS.dungeon = function(view, extra)
 		HCF.five = tostring(extra or ""):lower() == "five"
-		local ok, err = pcall(HCF.filtered, function(name, args)
+		local loot = tostring(view or ""):lower() == "loot"
+		if loot then
+			-- (review C, C21) the loot chip sizes itself to its words and the level-up count with Theme.Measure, which Roblox
+			-- answers with the font; the mock's flat 0.5 em drew "+70.." cut in the render. The renderer's metrics, as the
+			-- spectator's cells take them
+			installMetrics()
+			homeRealMeasure(req("shared/Theme"))
+		end
+		local ok, err = pcall(HCF.filtered, function(name, args, send, remote)
 			if name == "DungeonState" and args[1] == "End" and type(args[2]) == "table" and args[2].Cleared then
 				args[2].Ups = { { Name = catalogName("stormfang"), Level = 20, Ready = true }, { Name = catalogName("magma_cub"), Level = 9 } }
+			end
+			-- (review C: dungeon:loot left the room's fight up, so a phone's chip was its LEAVE alone and the loot never showed)
+			-- the room's fight ends as the server ends it (a cleared room: no result card) before the run walks on and pays
+			if loot and name == "DungeonState" and args[1] == "Run" and type(args[2]) == "table" and args[2].State == "Corridor" then
+				local battleRemote = remote and remote.Parent and remote.Parent:FindFirstChild("BattleState")
+				if battleRemote then
+					send(battleRemote, "End", { BattleId = "dump_battle", Mode = "Dungeon", Outcome = "Win", Won = true, Spectator = false, Reason = "Cleared",
+						Rewards = { Dungeon = true } }, "dump_battle")
+				end
 			end
 		end, innerDungeon, view)
 		HCF.five = false
@@ -4433,6 +4461,22 @@ do
 
 	local innerToasts = SCENARIOS.toasts
 	SCENARIOS.toasts = function(over, a, b, c)
+		if over == "raidstart" then
+			-- (review C) the raid's start toast as BattleService sends a fighter at the Start: on a short landscape phone the
+			-- fight strip shows its teaching sentence's strip form
+			SCENARIOS.battle("raid", "fight")
+			toClient("Notify", "You fight Storm Titan (Starter tier)! DASH out of glowing circles and lines.", "info", 4)
+			advance(0.9)
+			return
+		end
+		if over == "spectatedock" then
+			-- (review C) a spectator (no InBattle) with the Arena window docked beside the arena: no fight strip, the column
+			SCENARIOS.battle("spectate")
+			SCENARIOS.arena(a or "raid")
+			toClient("Notify", "Welcome back to Nimbus Climb! Your pets missed you.", "info", 4)
+			advance(0.9)
+			return
+		end
 		if over == "raidwin" then
 			-- the raid's win toast as EventService sends it after stage S (the top raider still in, that raider's paid share),
 			-- over the won raid's result card

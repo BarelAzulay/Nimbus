@@ -63,7 +63,10 @@ SCENARIOS = ["battle:raid", "battle:raid:full", "battle:raid:ready", "battle:dun
              # (held calls TOASTFIGHT) a toast in a fight: on a short landscape phone the fight strip under the top card
              # (group STRIP below), the dungeon's taller card too; (held calls I16) the spectator's strip, a duel's and a
              # raid's (its card right of the menu tiles on a phone)
-             "toasts:fight", "toasts:battle:dungeon", "battle:spectate", "battle:spectate:raid"]
+             "toasts:fight", "toasts:battle:dungeon", "battle:spectate", "battle:spectate:raid",
+             # (held calls review C: the strip's 4 px rule was never run on the raid's card, the tallest, nor between two ring
+             # rounds; the Tokens round's card stood 6.6 px on DASH at 640 x 360 in no listed view)
+             "toasts:battle:raid", "toasts:battle:raid:full", "toasts:battle:ring:next8", "battle:ring:next8:tokens"]
 # (look0 N2) the portrait phones the look rendered the card between ring rounds at, beyond SIZES (a default run only)
 SCENARIO_SIZES = {"battle:ring:next8": [(375, 667), (384, 640), (393, 852), (412, 915), (430, 932)]}
 
@@ -520,6 +523,22 @@ class Checker:
         # pills (the full raid's boss strip)
         if scen == "battle:raid:full":
             self.pills(tag, w, h, nodes)
+        elif scen in ("battle:raid", "battle:raid:ready"):
+            # (held calls review C: at 640 x 360 the share's pill alone on a fourth row took the plain raid's card to 51 % of
+            # the height, which only the full raid's views measured) the plain raid's card keeps the same two rules: no pill
+            # alone on a row, a landscape phone's card under 45 % of the height
+            self.pills(tag, w, h, nodes, rules_only=True)
+        # (held calls review C, I3: at 390 x 844 the share row's meter drew 15 blocks of 3.5 px at a 5 px pitch, all wood edge,
+        # so the 18 % and the 30 % meters looked the same) every block of a shown share meter keeps a face inside its 2 px
+        # edges (SignKit's MIN_FACE: 4 px, so 8 px a block)
+        meter = []
+        for p, n in nodes.items():
+            head, sep, tail = p.partition(".ShareRow.Meter.Blocks.")
+            if sep and head.startswith(B + "TopCard") and tail.startswith("Block") and "." not in tail:
+                meter.append((p, n))
+        if meter:
+            thin = ["%s %.1f px" % (p.rsplit(".", 1)[-1], float(n["w"])) for p, n in meter if float(n["w"]) < 8 - 0.05]
+            self.check(not thin, tag + "the share meter's blocks show their faces (8 px or more each)", ", ".join(thin[:4]) + (" ..." if len(thin) > 4 else ""))
         # place: a portrait phone's top card spans the top above the team (spec 06 A's 390 x 844 frame), the duel's as
         # the raid's and the dungeon's (look fixA r1: the duel's dropped between the helpers and the list; at 360 x 640 the
         # full raid's squeezed to a ~170-211 px column under the fighter card, its pills one per line)
@@ -603,7 +622,7 @@ class Checker:
                 self.check(not (len(lines) == 1 and ah >= 2 * line - 0.5), tag + "helper %d's name plate is as tall as its lines" % i,
                            "'%s' on %d line(s) of %.1f px in a %.1f px plate" % (t["text"], len(lines), line, ah))
 
-    def pills(self, tag, w, h, nodes):
+    def pills(self, tag, w, h, nodes, rules_only=False):
         pre = B + "TopCard.Pills."
         pills = [(p, rect(n)) for p, n in nodes.items() if p.startswith(pre) and p.count(".") == pre.count(".") and n["w"] > 1]
         if not pills:
@@ -614,6 +633,15 @@ class Checker:
             rows.setdefault(round(r[1] / 4.0), []).append(p)
         order = [rows[k] for k in sorted(rows)]
         names = " | ".join(" ".join(x.split(".")[-1] for x in row) for row in order)
+        if rules_only:
+            if len(order) > 1:
+                lone = [" ".join(x.split(".")[-1] for x in row) for row in order if len(row) < 2]
+                self.check(not lone, tag + "no pill alone on a row", names)
+            card = nodes.get(B + "TopCard")
+            if card and h < w and min(w, h) <= 500:
+                ch = float(card["h"])
+                self.check(ch <= 0.45 * h + 0.5, tag + "the top card stays under 45 % of the screen's height", "%.0f px = %.0f %%" % (ch, 100.0 * ch / h))
+            return
         if (w, h) == (844, 390):
             self.check(len(order) == 1, tag + "the pills sit in one row (spec 06 A: all four in one row on the phone)", names)
         if w >= 1000:

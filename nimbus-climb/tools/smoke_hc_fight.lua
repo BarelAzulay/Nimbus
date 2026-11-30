@@ -3616,6 +3616,61 @@ local function clientScenarios()
 			end)
 		end
 
+		-- (review C) the between-round card on a landscape phone stays clear of DASH (the kit's 4 px of ink: the card's 2 px
+		-- edge, DASH's 2 px edge), the Tokens round too (640 x 360: 6.6 px on DASH); where the taller card with the words on
+		-- a row of their own stays clear (667 x 375, 844 x 390) the level ups read in words, as the approved C21_B
+		for _, s in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+			for _, tokens in ipairs({ 0, 5 }) do
+				at(s[1], s[2], true, "C21 between-round card beside DASH" .. (tokens > 0 and ", Tokens" or ""), function(tag)
+					local b = battle("Ring", { Round = 8 })
+					if not T.check(b ~= nil, tag .. ": (setup) a ring round") then
+						return
+					end
+					b.End(ringWon(8, { Cash = 279, Xp = 79, Tokens = tokens, LevelUps = 3 }))
+					KC.advance(0.9)
+					local card, _, ups = nextCard()
+					local mobile = pg():FindFirstChild("MobileControls")
+					local dash = mobile and mobile:FindFirstChild("DashButton", true)
+					if not T.check(card ~= nil and shown(card) and dash ~= nil and shown(dash), tag .. ": (setup) the between-round card and DASH show") then
+						return
+					end
+					local cr, dr = rect(card), rect(dash)
+					local xOver = cr.X < dr.R and dr.X < cr.R
+					local gap = dr.Y - cr.B
+					-- (the card's ink under its box: its edge and its drawn hard shadow, whole screen px, as the gate tool paints
+					-- them: 6 px at 640 x 360, where the edge alone, 2.4, let the shadow stand 2.2 px from DASH's wood edge)
+					local cf = card.AbsoluteSize.X / math.max(1, card.Size.X.Offset)
+					local reach = math.max(1, math.floor(3 * cf + 0.5)) + math.max(1, math.floor(5 * cf + 0.5))
+					local need = reach + 4 + 3 - 0.5
+					T.check(not xOver or gap >= need, tag .. ": the card's ink keeps 4 px off DASH's (the card's edge and hard shadow under its box, DASH's 3 px wood edge over its own)",
+						fmt("card %s, DASH %s: %.1f px, needs %.1f (limit %s, tried %s)", show(cr), show(dr), gap, need, tostring(card:GetAttribute("DashLimit")), tostring(card:GetAttribute("FormsTried"))))
+					-- (review C: at 667 x 375 / 844 x 390 the chevron hid the words where the words' card stayed clear) the words
+					-- where that card stays clear (844 x 390 both rounds); the chevron only where every form tried before it, the
+					-- words among them, reached past DASH's limit (the card's own measure: DashLimit, FormsTried)
+					local chevron = card:FindFirstChild("UpsChevron")
+					local limit, triedS = card:GetAttribute("DashLimit"), tostring(card:GetAttribute("FormsTried") or "")
+					if s[1] == 844 then
+						T.check(ups ~= nil and shown(ups) and plain(ups.Text) == "3 level ups!", tag .. ": the level ups in words ('3 level ups!') where the card stays clear in that form",
+							ups and plain(ups.Text) or "none")
+					end
+					if chevron and shown(chevron) then
+						local entries, wordsTried, allOver = {}, false, true
+						for e in triedS:gmatch("[^,]+") do
+							entries[#entries + 1] = e
+						end
+						for i = 1, #entries - 1 do
+							local form, at = entries[i]:match("^(%a+).-:([%d%.]+)$")
+							wordsTried = wordsTried or form == "words"
+							allOver = allOver and type(limit) == "number" and tonumber(at) ~= nil and tonumber(at) > limit
+						end
+						T.check(#entries >= 2 and wordsTried and allOver, tag .. ": the chevron only where every form before it (the words among them) reaches past DASH's limit",
+							fmt("limit %s, tried %s", tostring(limit), triedS))
+					end
+					b.End(ringFinal(8))
+				end)
+			end
+		end
+
 		-- the RUN OVER card's "Level ups:" row (LEAVE after round 3): the three pets, the ready one's words gold
 		local function upsRow(root)
 			local found = nil
@@ -3756,6 +3811,45 @@ local function clientScenarios()
 			end)
 		end
 
+		-- (review C, C21: "the dungeon loot chip already says 3 level ups!" was not true: the chip shows the toast's short form,
+		-- which had no count, and the level-up toasts of a dungeon room are gone) the loot chip of a room that paid level ups
+		-- carries the up-chevron and the count after its words, whole, inside the chip, at the phone sizes and on a PC
+		-- (a PC between two rooms shows the run card, whose loot toast keeps its words, "(3 level ups!)": smoke_p5_dungeon.lua)
+		for _, s in ipairs({ { 640, 360, true }, { 667, 375, true }, { 844, 390, true } }) do
+			at(s[1], s[2], s[3], "C21 dungeon loot chip", function(tag)
+				KC.toClient("DungeonState", "Lobby", { Parties = {}, Mine = nil, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
+				lp:SetAttribute("InBattle", "HcfD10")
+				KC.toClient("DungeonState", "Run", { RunId = "HcfD10", Floor = 3, Name = "Flooded Vaults", Element = "Water", Room = 2, RoomCount = 4, Wave = 2, Waves = 2,
+					State = "Corridor", Phase = "Walk", Members = { { UserId = lp.UserId, Name = lp.Name, Downed = false, Left = false } }, Joinable = false })
+				KC.advance(0.4)
+				KC.toClient("DungeonState", "Loot", { Room = 2, Cash = 380, Tokens = 24, Xp = 70, LevelUps = 3 })
+				KC.advance(0.4)
+				local run = pg():FindFirstChild("NimbusDungeonRun")
+				local chip = run and run:FindFirstChild("RunChip", true)
+				local text = chip and chip:FindFirstChild("Text", true)
+				if not T.check(chip ~= nil and shown(chip) and text ~= nil and shown(text) and plain(text.Text):find("+$380", 1, true) ~= nil,
+					tag .. ": (setup) the chip flashes the room's loot", text and plain(text.Text) or "no chip") then
+					return
+				end
+				local ups = chip:FindFirstChild("Ups", true)
+				if not T.check(ups ~= nil and shown(ups) and plain(ups.Text) == "3", tag .. ": the chip counts the room's level ups ('3' after the loot)",
+					ups and ("'" .. plain(ups.Text) .. "' shown " .. tostring(shown(ups))) or "no Ups part") then
+					return
+				end
+				local icon = ups:FindFirstChild("LeadIcon")
+				T.check(icon ~= nil and shown(icon), tag .. ": with the up-chevron", tostring(icon))
+				local cr, ur = rect(chip), rect(ups)
+				local upad = ups:FindFirstChildOfClass("UIPadding")
+				local inkR = ur.X + (upad and upad.PaddingLeft.Offset * scaleOf(ups) or 0) + realW(ups)
+				T.check(ur.X >= cr.X - 0.5 and inkR <= cr.R + 0.5 and ur.Y >= cr.Y - 0.5 and ur.B <= cr.B + 0.5, tag .. ": the count inside the chip",
+					show(ur) .. fmt(" (ink to %.1f)", inkR) .. " in " .. show(cr))
+				local tr = rect(text)
+				T.check(ur.X >= tr.X + math.min(realW(text), tr.R - tr.X) - 0.5, tag .. ": after the loot's words", show(ur) .. " vs words " .. show(tr))
+				local ok, how = whole(text)
+				T.check(ok, tag .. ": the loot's words whole beside it", how)
+			end)
+		end
+
 		-- the dungeon's End card: the same row from the End's Ups
 		for _, s in ipairs({ { 1280, 720, false }, { 844, 390, true } }) do
 			at(s[1], s[2], s[3], "C21 dungeon End card", function(tag)
@@ -3798,6 +3892,12 @@ local function clientScenarios()
 				T.check(plain(found.Label.Text) == "ready to evolve!", tag .. ": its words", plain(found.Label.Text))
 				local ok, how = whole(found.Label)
 				T.check(ok, tag .. ": whole", how)
+				-- (review C) a kit gold tag, as the battle HUD's TARGET: the gold face, the brown ink, a 2 px wood edge
+				local Sign = shared("Theme").Sign
+				local stroke = found.Label:FindFirstChildOfClass("UIStroke")
+				T.check(found.Label.BackgroundTransparency < 0.5 and found.Label.BackgroundColor3 == Sign.Gold and found.Label.TextColor3 == Sign.Text
+					and stroke ~= nil and stroke.Thickness >= 2 - 0.01, tag .. ": a gold tag (the gold face, the brown ink, its 2 px edge: PixelIcon.WholeTree makes it 2 whole screen px), as TARGET",
+					fmt("face %s (T %.1f), ink %s, edge %s", tostring(found.Label.BackgroundColor3), found.Label.BackgroundTransparency, tostring(found.Label.TextColor3), tostring(stroke and stroke.Thickness)))
 				local rr, lr = rect(found.Row), rect(found.Label)
 				T.check(lr.X >= rr.X - 0.5 and lr.R <= rr.R + 0.5 and lr.Y >= rr.Y - 0.5 and lr.B <= rr.B + 0.5, tag .. ": inside its row", show(lr) .. " in " .. show(rr))
 				local name = found.Row:FindFirstChild("Name")
@@ -3908,6 +4008,9 @@ local function clientScenarios()
 		local ok, how = whole(s.Label)
 		T.check(ok and s.Label.TextWrapped ~= true, tag .. ": one line, whole", how)
 		T.check(math.abs(sr.X - tr.X) <= 2 and math.abs(sr.R - tr.R) <= 2, tag .. ": as wide as the top card (within 2 px)", show(sr) .. " vs top card " .. show(tr))
+		-- (review C: the strip's width taken from its unrounded right edge put its left edge 0.2 px left of the card's, its ink
+		-- 3.8 px from the fighter card's at 640 x 360) never left of the card, never past its right edge
+		T.check(sr.X >= tr.X - 0.05 and sr.R <= tr.R + 0.05, tag .. ": inside the top card's span (its left edge the card's)", fmt("strip %.2f..%.2f, card %.2f..%.2f", sr.X, sr.R, tr.X, tr.R))
 		-- (PLAN: "6 px under the card's shadow") the strip's wood edge (2 px outside its box) 6 to 10 px under the top card's
 		-- drawn hard shadow (BattleController K.SHADOW_PX: 6 px past its box)
 		local air = (sr.Y - 2) - (tr.B + 6)
@@ -3969,6 +4072,145 @@ local function clientScenarios()
 				b.End(ringFinal(3))
 			end)
 		end
+		-- (review C) the strip is a fighter's: a spectator (no InBattle; spectating starts by itself near a running duel or raid)
+		-- keeps the column, and a docked window (the Arena window beside the arena) turns the strip off for anyone, so no
+		-- toast hangs over the window from a card it covers
+		local NK = client("UI/NeonKit")
+		for _, s in ipairs({ { 640, 360 }, { 844, 390 } }) do
+			for _, docked in ipairs({ false, true }) do
+				at(s[1], s[2], true, docked and "TOASTFIGHT spectator, docked window" or "TOASTFIGHT spectator", function(tag)
+					local b = battle("Spectate", { Seconds = 1.5 })
+					if not T.check(b ~= nil and part("TopCard") ~= nil and shown(part("TopCard")), tag .. ": (setup) a duel from the stands, its card shown") then
+						return
+					end
+					local gui, dock = nil, nil
+					if docked then
+						if not T.check(NK and type(NK.Dock) == "function", tag .. ": (setup) NeonKit.Dock") then
+							return
+						end
+						gui = Instance.new("ScreenGui")
+						gui.Name = "HcfDockTest"
+						gui.IgnoreGuiInset = false
+						gui.Parent = pg()
+						local holder = Instance.new("Frame")
+						holder.Name = "Holder"
+						holder.Parent = gui
+						dock = NK.Dock(holder, nil, 560, 560)
+						KC.advance(0.3)
+					end
+					local ok, err = pcall(function()
+						KC.toClient("Notify", "Welcome back to Nimbus Climb! Your pets missed you.", "info", 4)
+						KC.advance(1)
+						local list = toasts()
+						if T.check(#list >= 1, tag .. ": (setup) the toast shows", toastTexts()) then
+							local t = list[#list]
+							T.check(t.Card:GetAttribute("FightStrip") ~= true, tag .. ": no fight strip (a spectator / a docked window keeps the column)",
+								"'" .. plain(t.Text) .. "' FightStrip " .. tostring(t.Card:GetAttribute("FightStrip")))
+							-- (the column itself, where no spot beside the window holds a toast on a phone in a fight, keeps its corner:
+							-- the C7 rule held for the owner, playtest 1128 group A; this lane's part is the strip, off over a window)
+						end
+					end)
+					if dock and dock.Disconnect then
+						pcall(dock.Disconnect)
+					end
+					if gui then
+						gui:Destroy()
+					end
+					b.End({ Mode = "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = "Wipe", Rewards = {} })
+					if not ok then
+						error(err, 0)
+					end
+				end)
+			end
+		end
+		-- (review C) a repeated toast on the strip: its form fitted beside the count, the count whole at the line's end (the
+		-- form used to fit the whole room and the count ran past the strip, cut by the label's AtEnd)
+		at(640, 360, true, "TOASTFIGHT strip repeat count", function(tag)
+			local b = battle("Raid", { Seconds = 1.5 })
+			if not T.check(b ~= nil, tag .. ": (setup) a raid") then
+				return
+			end
+			KC.toClient("Notify", "Bubble Axolotl reached Lv 12! Power 88, Health 410, Speed 190", "good", 6)
+			KC.advance(0.2)
+			KC.toClient("Notify", "Bubble Axolotl reached Lv 12! Power 88, Health 410, Speed 190", "good", 6)
+			KC.advance(1)
+			local list = toasts()
+			if T.check(#list == 1 and list[1].Card:GetAttribute("FightStrip") == true, tag .. ": (setup) one strip", toastTexts()) then
+				local s = list[1]
+				local line = plain(s.Text)
+				T.check(line:find("  x2$") ~= nil, tag .. ": the strip ends with its count ('  x2')", "'" .. line .. "'")
+				local ok, how = whole(s.Label)
+				T.check(ok, tag .. ": the line with its count whole", how)
+			end
+			b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
+		end)
+		-- (review C) a toast of one word wider than the strip is cut at a character, never inside one ("a" then 30 two-byte
+		-- letters: an 8-byte cut split the fourth)
+		at(640, 360, true, "TOASTFIGHT strip, one long accented word", function(tag)
+			local b = battle("Raid", { Seconds = 1.5 })
+			if not T.check(b ~= nil, tag .. ": (setup) a raid") then
+				return
+			end
+			KC.toClient("Notify", "a" .. string.rep("\195\133", 30), "info", 4)
+			KC.advance(1)
+			local list = toasts()
+			if T.check(#list >= 1 and list[#list].Card:GetAttribute("FightStrip") == true, tag .. ": (setup) the strip shows", toastTexts()) then
+				local text = list[#list].Label.Text
+				-- (the mock's utf8.len counts bytes: the bytes walked here) every lead byte with its continuation bytes
+				local function valid(s)
+					local i = 1
+					while i <= #s do
+						local c = s:byte(i)
+						local len = (c < 128 and 1) or (c >= 194 and c <= 223 and 2) or (c >= 224 and c <= 239 and 3) or (c >= 240 and c <= 244 and 4) or nil
+						if not len or i + len - 1 > #s then
+							return false
+						end
+						for j = i + 1, i + len - 1 do
+							local d = s:byte(j)
+							if d < 128 or d > 191 then
+								return false
+							end
+						end
+						i = i + len
+					end
+					return true
+				end
+				T.check(valid(text) and text:find("...", 1, true) ~= nil, tag .. ": the strip's words are whole UTF-8 (no letter split)", fmt("%q", text))
+			end
+			b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
+		end)
+		-- (review C) a fighter's own fight with a docked window open: the column's rule there too
+		at(844, 390, true, "TOASTFIGHT fighter, docked window", function(tag)
+			local b = battle("Raid", { Seconds = 1.5 })
+			if not T.check(b ~= nil and NK and type(NK.Dock) == "function", tag .. ": (setup) a raid and NeonKit.Dock") then
+				return
+			end
+			local gui = Instance.new("ScreenGui")
+			gui.Name = "HcfDockTest"
+			gui.IgnoreGuiInset = false
+			gui.Parent = pg()
+			local holder = Instance.new("Frame")
+			holder.Name = "Holder"
+			holder.Parent = gui
+			local dock = NK.Dock(holder, nil, 560, 560)
+			KC.advance(0.3)
+			local ok, err = pcall(function()
+				KC.toClient("Notify", LEVEL_UP, "good", 4)
+				KC.advance(1)
+				local list = toasts()
+				if T.check(#list >= 1, tag .. ": (setup) the toast shows", toastTexts()) then
+					T.check(list[#list].Card:GetAttribute("FightStrip") ~= true, tag .. ": no fight strip while a window is docked", toastTexts())
+				end
+			end)
+			if dock and dock.Disconnect then
+				pcall(dock.Disconnect)
+			end
+			gui:Destroy()
+			b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
+			if not ok then
+				error(err, 0)
+			end
+		end)
 		-- the column elsewhere: a PC, a tablet, a portrait phone (no strip)
 		for _, s in ipairs({ { 1280, 720, false }, { 1024, 768, true }, { 390, 844, true } }) do
 			at(s[1], s[2], s[3], "TOASTFIGHT column kept", function(tag)
@@ -3995,13 +4237,18 @@ local function clientScenarios()
 		-- brings the plan's form back)
 		{ "Champion Ring, round 1: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash", "info", "Round 1: Obsidian Phoenix!", "server/Services/BattleService.lua", '"Champion Ring, round " .. first .. who .. "! F = target', "Round 1: Phoenix!" },
 		{ "Double Rewards hour in 2 minutes! Battle tokens x2.", "info", "x2 Rewards in 2 minutes!", "server/Services/EventService.lua", '"Double Rewards hour in " .. minutesText(secondsLeft) .. "! Battle tokens x"' },
-		{ "Step into the battle zone to fight.", "bad", "Step into the battle zone.", "server/Services/BattleService.lua", "Step into the battle zone to fight." },
+		-- (review C: 640 x 360's strip keeps its whole-px edges inside the card's span, 181 px: the plan's form is measured too wide)
+		{ "Step into the battle zone to fight.", "bad", "Step into the battle zone.", "server/Services/BattleService.lua", "Step into the battle zone to fight.", "Enter the battle zone." },
 		{ "Your pet is back with you: press Engage first.", "bad", "Engage first.", "server/Services/BattleService.lua", "Your pet is back with you: press Engage first." },
 		{ "Stormfang reached Lv 5! Power 101, Health 573, Speed 273", "good", "Stormfang reached Lv 5!", "server/Services/PetCareService.lua", 'petName(def, key) .. " reached Lv " .. level' },
 		{ "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%", "good", "Storm Titan defeated!", "server/Services/EventService.lua", 'who .. " was defeated by " .. #fighters' },
 		-- (stage S fix round 1's note: the run-over toast can arrive as the fight's HUD closes)
 		{ "Run over after round 12: 11 wins, +$2,571, +806 XP. New record: round 11!", "info", "Run over after round 12.", "server/Services/BattleService.lua", 'local text = "Run over after round " .. tostring(s.Round) .. ": "' },
 		{ "Your whole team fainted: the run is over", "bad", "Your team fainted.", "server/Services/BattleService.lua", "Your whole team fainted: the run is over" },
+		-- (review C) the raid's start toast (BattleService, a raid fighter's Start): its one teaching sentence, the dodge, is
+		-- what the strip keeps (the first-sentence rule cut it to "You fight Storm...", the advice never shown on a phone)
+		{ "You fight Storm Titan (Starter tier)! DASH out of glowing circles and lines.", "info", "DASH out of glowing circles!", "server/Services/BattleService.lua",
+			'" (" .. tier.Id .. " tier)! DASH out of glowing circles and lines."', "DASH out of the circles!" },
 	}
 	S.hc_toastfight_forms = guarded("hc_toastfight_forms", function()
 		local NC = client("Controllers/NotifyController")
@@ -4050,6 +4297,26 @@ local function clientScenarios()
 				b.End({ Mode = "Ring", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 			end)
 		end
+		-- (review C, the render toasts:raidstart) in a real raid at 640 x 360 the strip stops short of DASH beside it: the raid
+		-- start's line still says the dodge whole ("DASH out of ... circles!"), never the word cut "DASH out of the..."
+		at(640, 360, true, "TOASTFIGHT raid start in a raid", function(tag)
+			local b = battle("Raid")
+			if not T.check(b ~= nil, tag .. ": (setup) a raid") then
+				return
+			end
+			b.Run(1)
+			KC.toClient("Notify", FORMS[9][1], FORMS[9][2], 4)
+			KC.advance(1)
+			local list = toasts()
+			local got = list[1]
+			if T.check(#list == 1 and got ~= nil and got.Card:GetAttribute("FightStrip") == true, tag .. ": (setup) the strip shows", toastTexts()) then
+				local text = plain(got.Text)
+				T.check(text:find("^DASH out of .*circles!$") ~= nil, tag .. ": the dodge whole ('DASH out of ... circles!')", "'" .. text .. "'")
+				local ok, how = whole(got.Label)
+				T.check(ok, tag .. ": whole (no '...')", how)
+			end
+			b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
+		end)
 		KC.flushErrors("hc_toastfight_forms")
 	end)
 
@@ -4115,13 +4382,8 @@ local function clientScenarios()
 			T.check(during, tag .. ": a ring fight keeps the wallet (the item is the Raid and the Dungeon)")
 			b.End({ Mode = "Ring", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 		end)
-		-- 360x640, a dungeon room of five: two rows and "+3 more" in the freed spot, clear of the fighter card, the keys and CHEER
-		at(360, 640, true, "I11 dungeon list in the freed spot", function(tag)
-			local b = battle("Dungeon", { Enemies = 5 })
-			if not T.check(b ~= nil, tag .. ": (setup) a dungeon room of five") then
-				return
-			end
-			KC.advance(0.6)
+		-- the enemy list's shown rows and its "+n more" tag
+		local function listParts()
 			local bg = battleGui()
 			local en = bg and bg:FindFirstChild("Enemies", true)
 			local rows, more = {}, nil
@@ -4132,8 +4394,13 @@ local function clientScenarios()
 					more = c
 				end
 			end
-			T.check(#rows == 2, tag .. ": two enemy rows", tostring(#rows))
-			T.check(more ~= nil and plain(more.Text) == "+3 more", tag .. ": '+3 more' under them", more and plain(more.Text) or "none")
+			table.sort(rows, function(a, c)
+				return rect(a).Y < rect(c).Y
+			end)
+			return rows, more
+		end
+		-- every shown row and the tag clear of the fighter card, the keys, CHEER / BACK and the run chip; the names whole
+		local function listClear(tag, rows, more)
 			local fighter = part("Fighter")
 			local bad = {}
 			local obstacles = {}
@@ -4141,8 +4408,17 @@ local function clientScenarios()
 				obstacles[#obstacles + 1] = { "the fighter card", rect(fighter) }
 			end
 			for _, p in ipairs(fightParts()) do
-				if p.Name:find("^Commands%.") or p.Name == "Cheer" or p.Name == "Retreat" or p.Name:find("^MobileControls%.") then
+				if p.Name:find("^Commands%.") or p.Name == "Cheer" or p.Name == "Retreat" or p.Name:find("^MobileControls%.") or p.Name == "RunChip" then
 					obstacles[#obstacles + 1] = { p.Name, p.Rect }
+				end
+			end
+			-- (review C) the helper cards under the fighter card (side by side they reach under the list's column)
+			local bgH = battleGui()
+			local holderH = bgH and bgH:FindFirstChild("Team", true)
+			holderH = holderH and holderH:FindFirstChild("Helpers")
+			for _, hcell in ipairs(holderH and holderH:GetChildren() or {}) do
+				if hcell:IsA("GuiObject") and hcell.Name:match("^Helper%d$") and shown(hcell) then
+					obstacles[#obstacles + 1] = { "helper " .. hcell.Name, rect(hcell) }
 				end
 			end
 			local list = {}
@@ -4157,16 +4433,22 @@ local function clientScenarios()
 					end
 				end
 			end
-			T.check(fighter ~= nil and #bad == 0, tag .. ": no row on the fighter card, a key or CHEER", table.concat(bad, "; "))
-			-- (PLAN I11 also moves this list into the spot the wallet left, right of the fighter card: HELD for Fable review,
-			-- stage C report. Measured: the spot is 195 design px only beside a 208 card, which cuts the fighter's name to
-			-- 'Biscuit ...'; the 230 card that keeps 'Biscuit Bear' whole leaves 173, whose rows cut 'Bubble Axolotl' (133 px
-			-- for 119). So the list stays under the fighter's block here, and this pins what that choice keeps: the fighter's
-			-- name whole beside the wallet's empty band)
+			T.check(fighter ~= nil and #bad == 0, tag .. ": no row on the fighter card, a helper, a key, CHEER or the run chip", table.concat(bad, "; "))
+			-- (review C, I11: beside the fighter card under a portrait strip the first row kept 6.4 px of the 8 off the strip's
+			-- shadow, battle_hud_no_overlap's rule) the rows' selected bracket (4 design px and its 2.4 px edge) 8 px under the
+			-- top card's 6 px shadow, where the card stands above them
+			local topCard = part("TopCard")
+			if topCard and rows[1] and rect(topCard).B <= rect(rows[1]).Y then
+				local f = rows[1].AbsoluteSize.Y / math.max(1, rows[1].Size.Y.Offset)
+				local air = rect(rows[1]).Y - (4 * f + 2.4) - (rect(topCard).B + 6)
+				T.check(air >= 8 - 0.5, tag .. ": the rows keep 8 px off the top card above them (its shadow and their bracket counted)", fmt("%.1f px", air))
+			end
+			-- the fighter's name whole beside the list, and every row's name whole (the row's base name where the whole one has no
+			-- room: the kit's fallback, as the spectator's cells and the fight strip)
 			local fname = fighter and fighter:FindFirstChild("PetName", true)
 			if fname and fname:IsA("TextLabel") then
 				local ok, how = whole(fname)
-				T.check(ok, tag .. ": the fighter's name whole (the reason the list keeps its place: stage C report)", how)
+				T.check(ok, tag .. ": the fighter's name whole", how)
 			end
 			for _, r in ipairs(rows) do
 				local name = r:FindFirstChild("PetName")
@@ -4175,8 +4457,90 @@ local function clientScenarios()
 					T.check(ok, tag .. ": " .. r.Name .. "'s name whole", how)
 				end
 			end
+			return fighter
+		end
+		-- the real dungeon run's room fight (DungeonController's run chip shown, its room reserved under the list, as the
+		-- dungeon:run view draws it): the run state first, then the room's battle
+		local function dungeonRoom(enemies, runId)
+			KC.toClient("DungeonState", "Lobby", { Parties = {}, Mine = nil, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
+			local b = battle("Dungeon", { Enemies = enemies })
+			lp:SetAttribute("InBattle", runId)
+			KC.toClient("DungeonState", "Run", { RunId = runId, Floor = 3, Name = "Flooded Vaults", Element = "Water", Room = 2, RoomCount = 4, Wave = 1, Waves = 3,
+				State = "Fight", Members = { { UserId = lp.UserId, Name = lp.Name, Downed = false, Left = false } }, Joinable = true })
+			KC.advance(0.6)
+			if b then
+				b.Run(0.5)
+			end
+			return b
+		end
+		-- 360x640, a dungeon room of five in the real run: two rows and "+3 more" in the freed spot right of the fighter card
+		-- (PLAN I11, the approved I11_A), clear of the fighter card, the keys, CHEER and the run chip
+		at(360, 640, true, "I11 dungeon list in the freed spot", function(tag)
+			local b = dungeonRoom(5, "HcfD11")
+			if not T.check(b ~= nil, tag .. ": (setup) a dungeon room of five") then
+				return
+			end
+			local chip = pg():FindFirstChild("NimbusDungeonRun")
+			chip = chip and chip:FindFirstChild("RunChip", true)
+			T.check(chip ~= nil and shown(chip), tag .. ": (setup) the run's chip shows (the real dungeon:run view)")
+			local rows, more = listParts()
+			T.check(#rows == 2, tag .. ": two enemy rows", tostring(#rows))
+			-- (review C: in the real run the helpers stand side by side under the fighter card, helper 2 reaching under the
+			-- list's column: "+3 more" at either end of the column lay on it, 8.8 px in the render) "+3 more", or its short
+			-- form "+3" (Hud.TagBeside's) only where the whole tag, at the column's right end, would reach a helper
+			local moreText = more and plain(more.Text) or nil
+			local fullFits = true
+			if moreText == "+3" and rows[1] then
+				local size = more.TextSize
+				local fullW = #"+3 more" * size * 0.53 + 18 * (more.AbsoluteSize.X / math.max(1, more.Size.X.Offset))
+				local colR = rect(rows[1]).R
+				local tagY0, tagY1 = rect(more).Y, rect(more).B
+				local holderH = battleGui() and battleGui():FindFirstChild("Team", true)
+				holderH = holderH and holderH:FindFirstChild("Helpers")
+				for _, hcell in ipairs(holderH and holderH:GetChildren() or {}) do
+					if hcell:IsA("GuiObject") and hcell.Name:match("^Helper%d$") and shown(hcell) then
+						local hr = rect(hcell)
+						if hr.R + 4 > colR - fullW and hr.Y < tagY1 + 4 and hr.B > tagY0 then
+							fullFits = false
+						end
+					end
+				end
+			end
+			T.check(moreText == "+3 more" or (moreText == "+3" and not fullFits), tag .. ": '+3 more' under them (or '+3' where the whole tag would reach a helper)",
+				tostring(moreText))
+			local fighter = listClear(tag, rows, more)
+			if fighter and rows[1] then
+				T.check(rect(rows[1]).X >= rect(fighter).R and rect(rows[1]).Y < rect(fighter).B, tag .. ": the rows stand beside the fighter card (the freed spot)",
+					show(rect(rows[1])) .. " vs " .. show(rect(fighter)))
+			end
 			b.End({ Mode = "Dungeon", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 		end)
+		-- (review C) the full raid at 360 x 640 and the C5 views at 320 x 568 (the base's enemy rows on the fighter card, 15.2 /
+		-- 36 to 42 px; with the wallet away they started at the top beside a wider card, 32.8 px on it): the list in the freed
+		-- spot, no row on the fighter card
+		for _, c in ipairs({ { 360, 640, "Raid" }, { 320, 568, "Raid" }, { 320, 568, "Dungeon" }, { 320, 568, "DungeonRun" } }) do
+			at(c[1], c[2], true, "I11 list beside the fighter card, " .. c[3], function(tag)
+				local b
+				if c[3] == "DungeonRun" then
+					b = dungeonRoom(4, "HcfD12")
+				else
+					b = battle(c[3], { Full = c[3] == "Raid", Seconds = 4 })
+					if b then
+						b.Run(1)
+					end
+				end
+				if not T.check(b ~= nil, tag .. ": (setup) the fight") then
+					return
+				end
+				local rows, more = listParts()
+				T.check(#rows >= 1, tag .. ": (setup) the enemy list shows", tostring(#rows))
+				local fighter = listClear(tag, rows, more)
+				if fighter and rows[1] and rect(rows[1]).Y < rect(fighter).B then
+					T.check(rect(rows[1]).X >= rect(fighter).R, tag .. ": a row level with the fighter card stands right of it", show(rect(rows[1])) .. " vs " .. show(rect(fighter)))
+				end
+				b.End({ Mode = c[3] == "Raid" and "Raid" or "Dungeon", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
+			end)
+		end
 		lp:SetAttribute(CASH, nil)
 		lp:SetAttribute(GEMS, nil)
 		KC.flushErrors("hc_i11_wallet_away")
@@ -4201,10 +4565,29 @@ local function clientScenarios()
 				if not T.check(b ~= nil, tag .. ": (setup) a raid") then
 					return
 				end
+				-- (review C: at 390 x 844 the 15 blocks were 3 px wide, all edge: the 18 % and the 30 % meters drew the same) the
+				-- meter's blocks each show a face (no pips) and its lit part follows the share
+				local litAt = {}
 				for _, c in ipairs(CASES) do
 					b.Send("Share", { Share = c[1] })
 					b.Run(0.4)
 					local top, row = shareParts()
+					local blocks = row and row:FindFirstChild("Meter") and row.Meter:FindFirstChild("Blocks", true)
+					if blocks and shown(blocks) then
+						local lit, n, minW = 0, 0, math.huge
+						local stone = shared("Theme") and shared("Theme").Sign and shared("Theme").Sign.Stone
+						for _, blk in ipairs(blocks:GetChildren()) do
+							local face = blk.Name:match("^Block%d+$") and blk:FindFirstChild("Face")
+							if face then
+								n = n + 1
+								minW = math.min(minW, blk.AbsoluteSize.X)
+								if stone and face.BackgroundColor3 ~= stone then
+									lit = lit + 1
+								end
+							end
+						end
+						litAt[c[1]] = { Lit = lit, Count = n, Px = minW }
+					end
 					if T.check(row ~= nil and shown(row), tag .. ": the share row shows (" .. c[1] .. ")") then
 						local text, nextMedal = row:FindFirstChild("ShareText"), row:FindFirstChild("NextMedal")
 						T.check(text ~= nil and plain(text.Text) == "Your share " .. c[2], tag .. ": 'Your share " .. c[2] .. "' for " .. c[1], text and plain(text.Text) or "none")
@@ -4226,6 +4609,18 @@ local function clientScenarios()
 						end
 						T.check(rr.X >= rect(top).X - 0.5 and rr.R <= rect(top).R + 0.5 and rr.B <= rect(top).B + 0.5, tag .. ": inside the boss card", show(rr) .. " in " .. show(rect(top)))
 					end
+				end
+				local a, z = litAt[0.18], litAt[0.30]
+				if a or z then
+					-- (SignKit's layFit: a block's face shows inside its 2 px wood edges where it keeps MIN_FACE, 4 px: 8 screen px a
+					-- block) every block 8 screen px or more, the lit part growing with the share
+					local function faces(r)
+						return r ~= nil and type(r.Px) == "number" and r.Px >= 8 - 0.05
+					end
+					T.check(faces(a) and faces(z) and z.Lit > a.Lit,
+						tag .. ": the meter's blocks show their faces (8 px or more) and the 30 % meter is fuller than the 18 % one",
+						fmt("18%%: %s of %s lit, blocks %s px; 30%%: %s of %s lit, blocks %s px", tostring(a and a.Lit), tostring(a and a.Count), tostring(a and a.Px),
+							tostring(z and z.Lit), tostring(z and z.Count), tostring(z and z.Px)))
 				end
 				-- a Share for another battle: ignored
 				KC.toClient("BattleState", "Share", { Share = 0.9 }, "not_this_battle")
@@ -4262,27 +4657,60 @@ local function clientScenarios()
 					T.check(row == nil or not shown(row), tag .. ": no row on a short landscape phone (the card may not grow)")
 					local inPill = pill and shown(pill) and plain(pill.Text) or nil
 					local inPlayers = players and shown(players) and plain(players.Text) or nil
-					-- (a full raid's card takes no row more: where neither the pill nor the joined players pill stands without one,
-					-- the share leaves the card: HELD for Fable review, stage C report. Then the card's own measure must show both
-					-- forms a row taller than the pills without the share)
+					-- (review C: the share took any row it needed, a pill alone on it, the card past 45 %) the share's forms in their
+					-- order (Share.FitPill): the whole pill, "18% · Gold 25%" with the sword, "18%·Gold 25%" without it, each in its own
+					-- place then in the tier pill's; "18%"; joined to the players pill; none. A form is taken only where every one before
+					-- it broke a rule, as the card's own measure shows (ShareTried: "wide" wider than the pill column, "tall" past the
+					-- card's limit, "lone" a pill more alone on a row), and the one taken keeps them (the pills' rows and lone pills
+					-- read below)
 					local form = top and top:GetAttribute("ShareForm")
+					local triedS = top and top:GetAttribute("ShareTried") or ""
 					local base, pRows, jRows = top and top:GetAttribute("ShareBaseRows"), top and top:GetAttribute("SharePillRows"), top and top:GetAttribute("ShareJoinRows")
-					local leftOut = full and form == "none" and type(base) == "number" and type(pRows) == "number" and type(jRows) == "number"
-						and pRows > base + 0.5 and jRows > base + 0.5
-					-- (stage C: at 640 x 360 the whole pill and its sword, 150 px, is wider than the card's 131 px pill column; there it
-					-- says the share alone, "18%", where the card's own measure shows the whole pill wider than the column)
+					local FORMS = { ["18% · Gold at 25%"] = "whole", ["18% · Gold 25%"] = "mid", ["18%·Gold 25%"] = "bare", ["18%"] = "short" }
+					local taken = (inPill and FORMS[inPill]) or ((inPlayers and inPlayers:find(" · 18%", 1, true)) and "join") or (form == "none" and "none") or nil
+					T.check(taken ~= nil, tag .. ": the share as one of its forms (a pill, joined to the players pill, or none)", tostring(inPill) .. " / " .. tostring(inPlayers))
+					local before, okBefore = {}, true
+					for entry in tostring(triedS):gmatch("[^,]+") do
+						local f, why = entry:match("^([%w/]+):(%a+)$")
+						if f then
+							before[#before + 1] = entry
+							if why == "ok" then
+								okBefore = (f:gsub("/tier", "") == taken)
+								break
+							end
+						end
+					end
+					T.check(taken == nil or taken == "none" or taken == "join" or okBefore, tag .. ": the form taken is the first that keeps the rules (each one before it broke one)",
+						fmt("taken %s; tried %s", tostring(taken), table.concat(before, ",")))
+					-- (the whole form's own measure: its width against the column, its rows and lone pills against the card's)
 					local pillW, colW = top and top:GetAttribute("SharePillW"), top and top:GetAttribute("SharePillCol")
-					local shortOk = inPill == "18%" and top and top:GetAttribute("ShareShort") == true and type(pillW) == "number"
-						and type(colW) == "number" and pillW > colW
-					if inPill == "18%" then
-						T.check(shortOk, tag .. ": the short pill only where the whole one is wider than the pill column", fmt("pill %s, column %s", tostring(pillW), tostring(colW)))
+					if taken and taken ~= "whole" then
+						local wholeWhy = tostring(triedS):match("^whole:(%a+)")
+						T.check(wholeWhy == "wide" and type(pillW) == "number" and type(colW) == "number" and pillW > colW
+							or wholeWhy == "tall" or wholeWhy == "lone", tag .. ": a shorter form only where the whole pill breaks a rule (the card's own measure)",
+							fmt("whole: %s; pill %s, column %s, rows %s of %s", tostring(wholeWhy), tostring(pillW), tostring(colW), tostring(pRows), tostring(top and top:GetAttribute("ShareLimit"))))
 					end
-					T.check(inPill == "18% · Gold at 25%" or shortOk or (inPlayers ~= nil and inPlayers:find(" · 18%", 1, true) ~= nil) or leftOut,
-						tag .. ": the share as a pill ('18% · Gold at 25%'), or joined to the players pill ('3 · 18%')" .. (full and ", or (full raid) left out where both would add a row" or ""),
-						tostring(inPill) .. " / " .. tostring(inPlayers) .. fmt(" (form %s: pills %s, with the pill %s, joined %s)", tostring(form), tostring(base), tostring(pRows), tostring(jRows)))
 					if not full then
-						T.check(inPill == "18% · Gold at 25%" or shortOk, tag .. ": a raid that is not full shows the pill itself (PLAN: 'at 640x360 the pill form')", tostring(inPill))
+						T.check(inPill ~= nil, tag .. ": a raid that is not full shows the pill itself (PLAN: 'at 640x360 the pill form')", tostring(inPill) .. " / " .. tostring(inPlayers))
 					end
+					-- the pills keep the kit's rule: no more pills alone on a row than without the share
+					local lone, rowsY = 0, {}
+					for _, p in ipairs(top and top:FindFirstChild("Pills", true) and top:FindFirstChild("Pills", true):GetChildren() or {}) do
+						if p:IsA("GuiObject") and shown(p) and p.AbsoluteSize.X > 1 then
+							local k = math.floor(rect(p).Y / 4 + 0.5)
+							rowsY[k] = (rowsY[k] or 0) + 1
+						end
+					end
+					local nRows = 0
+					for _, n in pairs(rowsY) do
+						nRows = nRows + 1
+						if n == 1 then
+							lone = lone + 1
+						end
+					end
+					local baseLone = top and top:GetAttribute("ShareBaseLone")
+					T.check(type(baseLone) == "number" and (nRows < 2 and 0 or lone) <= baseLone, tag .. ": no more pills alone on a row than without the share",
+						fmt("%s alone now, %s without the share", tostring(nRows < 2 and 0 or lone), tostring(baseLone)))
 					-- the pill's sword inside the pill's own box (640 x 360: it stood 8.6 px out of it, on the card's ink)
 					local leadIcon = pill and shown(pill) and pill:FindFirstChild("LeadIcon")
 					if leadIcon then
@@ -4291,7 +4719,7 @@ local function clientScenarios()
 					end
 					if pill and shown(pill) then
 						local lead = pill:FindFirstChild("LeadIcon")
-						T.check(lead ~= nil, tag .. ": the pill leads with the sword")
+						T.check((lead ~= nil) == (taken ~= "bare"), tag .. ": the pill leads with the sword (all but the bare form)", tostring(taken) .. ", sword " .. tostring(lead ~= nil))
 					end
 					-- the form that shows stands inside the boss card (its laid-out place, not a pill left outside the flow)
 					local form = (pill and shown(pill)) and pill or ((players and shown(players)) and players or nil)
@@ -4302,6 +4730,28 @@ local function clientScenarios()
 					local h1 = top and top.AbsoluteSize.Y or 0
 					if full then
 						T.check(h1 <= h0 + 0.5, tag .. ": the full raid's card is no taller with the share", fmt("%.1f -> %.1f px", h0, h1))
+					else
+						-- (review C: at 640 x 360 the pill alone on a fourth pill row took the card from 43.8 % to 50.9 % of the height)
+						-- the share never takes a landscape phone's card past 45 % of the screen's height (the kit's rule the gate tool
+						-- reads for the full raid)
+						local cap = 0.45 * Mock.Viewport.Y
+						T.check(h1 <= math.max(h0, cap) + 0.5, tag .. ": the share keeps the card under 45 % of the height (or no taller)",
+							fmt("%.1f -> %.1f px, 45 %% = %.1f", h0, h1, cap))
+						-- (review C: "18%" alone dropped the next medal, the item's point) a raid that is not full names the next medal;
+						-- at 640 x 360 it does (the bare form in the tier's place). Elsewhere "18%" only where every form that names it
+						-- broke a rule (ShareTried: no "ok" before "short")
+						local names = inPill ~= nil and inPill:find("Gold", 1, true) ~= nil and inPill:find("25%%") ~= nil
+						local medalTried, medalOk = 0, false
+						for entry in tostring(triedS):gmatch("[^,]+") do
+							local f, why = entry:match("^(%a+)[/%a]*:(%a+)$")
+							if f == "whole" or f == "mid" or f == "bare" then
+								medalTried = medalTried + 1
+								medalOk = medalOk or why == "ok"
+							end
+						end
+						local medalBroke = taken == "short" and medalTried >= 3 and not medalOk
+						T.check(names or (s[1] ~= 640 and medalBroke), tag .. ": the pill names the next medal ('Gold' and '25%'" .. (s[1] ~= 640 and ", or every form naming it breaks a rule)" or ")"),
+							tostring(inPill) .. " (tried " .. tostring(triedS) .. ")")
 					end
 					b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 				end)
@@ -4329,7 +4779,9 @@ local function clientScenarios()
 			T.check(row == nil or not shown(row), tag .. ": no share row in the tight strip")
 			local inPill = pill and shown(pill) and plain(pill.Text) or nil
 			local inPlayers = players and shown(players) and plain(players.Text) or nil
-			T.check(inPill == "18% · Gold at 25%" or (inPlayers ~= nil and inPlayers:find(" · 18%", 1, true) ~= nil),
+			-- (review C) one of the pill's forms (Share.FitPill: in its own place or the tier pill's), or joined
+			local PILLS = { ["18% · Gold at 25%"] = true, ["18% · Gold 25%"] = true, ["18%·Gold 25%"] = true, ["18%"] = true }
+			T.check((inPill ~= nil and PILLS[inPill] == true) or (inPlayers ~= nil and inPlayers:find(" · 18%", 1, true) ~= nil),
 				tag .. ": the share as a pill or joined to the players pill", tostring(inPill) .. " / " .. tostring(inPlayers))
 			T.check(top ~= nil and top.AbsoluteSize.Y <= h0 + 0.5, tag .. ": the strip no taller with the share", fmt("%.1f -> %.1f px", h0, top and top.AbsoluteSize.Y or 0))
 			b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
@@ -4343,14 +4795,48 @@ local function clientScenarios()
 			end
 			b.Send("Share", { Share = 0.18 })
 			b.Run(1)
+			-- (review C: with an advance between them the pills relaid while the boss card still showed, so the check passed
+			-- without its fix) the last Share and the End in one server step, as BattleService sends them: the pills' words
+			-- change only once the result card holds the screen
 			b.Send("Share", { Share = 0.34, Final = true })
-			KC.advance(0.1)
-			b.End({ Mode = "Raid", Outcome = "Win", Won = true, Spectator = false, Reason = "BossDown",
+			b.Send("End", { BattleId = b.Id, Mode = "Raid", Outcome = "Win", Won = true, Spectator = false, Reason = "BossDown",
 				Rewards = { Tokens = 420, Gems = 5, Xp = 180, LevelUps = 2, Tier = "Gold", Share = 0.34, Damage = 5120 } })
-			KC.advance(1.5)
+			local peeked = nil
+			for _ = 1, 15 do
+				KC.advance(0.1)
+				local top = part("TopCard")
+				if not peeked and top and shown(top) and part("ResultCard") and shown(part("ResultCard")) then
+					peeked = show(rect(top))
+				end
+			end
 			local result, top = part("ResultCard"), part("TopCard")
 			T.check(result ~= nil and shown(result), tag .. ": (setup) the result card shows")
-			T.check(not (top and shown(top)), tag .. ": the boss card stays hidden behind the result card", top and show(rect(top)) or "")
+			T.check(peeked == nil and not (top and shown(top)), tag .. ": the boss card stays hidden behind the result card (every frame)", peeked or (top and show(rect(top))) or "")
+		end)
+		-- (review C) the battle HUD built anew (its gui gone: Hud.Ensure builds it again; BattleController.Stop): the share row
+		-- is built on the new boss card (Share.row cached the old card's, so the new card had none)
+		at(1280, 720, false, "I3 share row on a rebuilt HUD", function(tag)
+			local first = battle("Raid")
+			if first then
+				first.Send("Share", { Share = 0.18 })
+				first.Run(0.4)
+				first.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
+				KC.advance(4)
+			end
+			local old = pg():FindFirstChild("NimbusBattle")
+			if old then
+				old:Destroy()
+			end
+			local b = battle("Raid")
+			if not T.check(b ~= nil, tag .. ": (setup) a raid on the rebuilt HUD") then
+				return
+			end
+			b.Send("Share", { Share = 0.18 })
+			b.Run(0.4)
+			local top, row = shareParts()
+			T.check(top ~= nil and shown(top) and row ~= nil and shown(row), tag .. ": the share row shows on the new boss card",
+				top and (row and show(rect(row)) or "no ShareRow under the new card") or "no card")
+			b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 		end)
 		-- (stage C) a full raid on a portrait phone falls back to the old card in the right column (a base red: "the top card
 		-- spans the top of the screen"); at 320 x 568 it ran under HALO. That card takes no share row either: the share joins
@@ -4380,13 +4866,19 @@ local function clientScenarios()
 				end
 				T.check(row == nil or not shown(row), tag .. ": no share row in the fallback card")
 				local inPlayers = players and shown(players) and plain(players.Text) or nil
+				local inPill = pill and shown(pill) and plain(pill.Text) or nil
 				local form = top and top:GetAttribute("ShareForm")
 				local base, pRows, jRows = top and top:GetAttribute("ShareBaseRows"), top and top:GetAttribute("SharePillRows"), top and top:GetAttribute("ShareJoinRows")
 				local leftOut = form == "none" and type(base) == "number" and type(pRows) == "number" and type(jRows) == "number"
 					and pRows > base + 0.5 and jRows > base + 0.5
-				T.check((inPlayers ~= nil and inPlayers:find(" · 18%", 1, true) ~= nil) or leftOut,
-					tag .. ": the share joined to the players pill, or left out where both forms add a row",
-					tostring(inPlayers) .. fmt(" (form %s: pills %s, with the pill %s, joined %s)", tostring(form), tostring(base), tostring(pRows), tostring(jRows)))
+				-- (review C: Share.FitPill tries each pill form in its own place and in the tier pill's, where it adds no row: the
+				-- card's height is checked below)
+				local PILLS = { ["18% · Gold at 25%"] = true, ["18% · Gold 25%"] = true, ["18%·Gold 25%"] = true, ["18%"] = true }
+				local asPill = inPill ~= nil and PILLS[inPill] == true and form == "pill"
+				T.check((inPlayers ~= nil and inPlayers:find(" · 18%", 1, true) ~= nil) or leftOut or asPill,
+					tag .. ": the share as a pill that adds no row (its place or the tier pill's), joined to the players pill, or left out",
+					tostring(inPill) .. " / " .. tostring(inPlayers) .. fmt(" (form %s: pills %s, with the pill %s, joined %s; tried %s)", tostring(form), tostring(base), tostring(pRows),
+						tostring(jRows), tostring(top and top:GetAttribute("ShareTried"))))
 				T.check(top ~= nil and top.AbsoluteSize.Y <= h0 + 0.5, tag .. ": the card no taller with the share", fmt("%.1f -> %.1f px", h0, top and top.AbsoluteSize.Y or 0))
 				b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 			end)
@@ -4474,6 +4966,95 @@ local function clientScenarios()
 					b.End({ Mode = "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = "Wipe", Rewards = {} })
 				end)
 			end
+		end
+		-- (review C) the names line's shortened names are cut at a character, never inside one (a display name's accent: "a"
+		-- then 14 two-byte letters, cut at 10 / 6 bytes split the fifth / third one)
+		at(640, 360, true, "I16 watching, accented names", function(tag)
+			local acc = "a" .. string.rep("\195\133", 14)
+			local b = battle("Spectate", { Names = { ["77"] = acc, ["78"] = "b" .. string.rep("\195\152", 14) }, Seconds = 1.5 })
+			local top = part("TopCard")
+			if not T.check(b ~= nil and top ~= nil and shown(top), tag .. ": (setup) a duel from the stands") then
+				return
+			end
+			local mode = top:FindFirstChild("Mode", true)
+			local text = mode and mode.Text or ""
+			-- (the mock's utf8.len counts bytes: the bytes walked here) every lead byte with its continuation bytes
+			local function valid(s)
+				local i = 1
+				while i <= #s do
+					local c = s:byte(i)
+					local len = (c < 128 and 1) or (c >= 194 and c <= 223 and 2) or (c >= 224 and c <= 239 and 3) or (c >= 240 and c <= 244 and 4) or nil
+					if not len or i + len - 1 > #s then
+						return false
+					end
+					for j = i + 1, i + len - 1 do
+						local d = s:byte(j)
+						if d < 128 or d > 191 then
+							return false
+						end
+					end
+					i = i + len
+				end
+				return true
+			end
+			T.check(mode ~= nil and valid(text) and text:find(" vs ", 1, true) ~= nil, tag .. ": the names line is whole UTF-8 (no letter split)", fmt("%q", text))
+			b.End({ Mode = "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = "Wipe", Rewards = {} })
+		end)
+		-- (review C) the battle HUD built anew (Hud.Ensure, BattleController.Stop): a spectator's two cells are built on the new
+		-- top card (Hud.watchCells cached the old card's)
+		at(1280, 720, false, "I16 watching cells on a rebuilt HUD", function(tag)
+			local first = battle("Spectate", { Seconds = 1.5 })
+			if first then
+				first.End({ Mode = "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = "Wipe", Rewards = {} })
+				KC.advance(4)
+			end
+			local old = pg():FindFirstChild("NimbusBattle")
+			if old then
+				old:Destroy()
+			end
+			local b = battle("Spectate", { Seconds = 1.5 })
+			local top = part("TopCard")
+			if not T.check(b ~= nil and top ~= nil and shown(top), tag .. ": (setup) a duel from the stands on the rebuilt HUD") then
+				return
+			end
+			local a, c = top:FindFirstChild("CellA", true), top:FindFirstChild("CellB", true)
+			T.check(a ~= nil and shown(a) and c ~= nil and shown(c), tag .. ": both fighters' cells show on the new card", tostring(a) .. " / " .. tostring(c))
+			b.End({ Mode = "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = "Wipe", Rewards = {} })
+		end)
+		-- (review C) a real player's wallet (Cash, Gems and Tokens): on a short landscape phone the Gifts button stands left of
+		-- the three strips, in the band the spectator's card reaches into. The card stays clear of it and of the strips, its
+		-- clock and timer whole
+		local Cfg = shared("Config")
+		local CASH, GEMS = (Cfg and Cfg.Attr.Cash) or "Cash", (Cfg and Cfg.Attr.Gems) or "Gems"
+		for _, s in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+			lp:SetAttribute(CASH, 48200)
+			lp:SetAttribute(GEMS, 320)
+			at(s[1], s[2], true, "I16 watching beside a full wallet", function(tag)
+				local b = battle("Spectate", { Seconds = 1.5 })
+				local top = part("TopCard")
+				if not T.check(b ~= nil and top ~= nil and shown(top), tag .. ": (setup) the spectator's card shows") then
+					return
+				end
+				KC.advance(1)
+				local daily = pg():FindFirstChild("NimbusDaily")
+				local gift = daily and daily:FindFirstChild("GiftsButton", true)
+				T.check(gift ~= nil and shown(gift) and gift.AbsoluteSize.X > 4, tag .. ": (setup) the Gifts button shows")
+				local hud = pg():FindFirstChild("NimbusHud")
+				local tr = rect(top)
+				local bad = {}
+				if gift and shown(gift) and overlap(tr, rect(gift)) then
+					bad[#bad + 1] = "GiftsButton " .. show(rect(gift))
+				end
+				for _, d in ipairs(hud and hud:GetDescendants() or {}) do
+					if d:IsA("GuiObject") and d.Name:match("^Currency_") and shown(d) and d.AbsoluteSize.X > 4 and overlap(tr, rect(d)) then
+						bad[#bad + 1] = d.Name .. " " .. show(rect(d))
+					end
+				end
+				T.check(#bad == 0, tag .. ": the card clear of the Gifts button and the currency strips", show(tr) .. " on " .. table.concat(bad, ", "))
+				b.End({ Mode = "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = "Wipe", Rewards = {} })
+			end)
+			lp:SetAttribute(CASH, nil)
+			lp:SetAttribute(GEMS, nil)
 		end
 		KC.flushErrors("hc_i16_watching_strip")
 	end)

@@ -114,24 +114,6 @@ local function drawnW(value, role, px)
 	return math.ceil(math.max(est * px, (okM and typeof(size) == "Vector2") and size.X or 0))
 end
 
--- (held calls C21) "ready to evolve!" in gold that reads: the kit's Gold is 1.4:1 on the pet well, so the kit's gold taken
--- towards the kit's brown ink the least it takes to read as small text (4.5:1) on the row's well (as BattleController's
--- Hud.GoldInk on stone)
-local readyGold = nil
-local function readyInk()
-	if not readyGold then
-		readyGold = SIGN.Wood
-		for step = 0, 25 do
-			local c = Theme.Mix(SIGN.Gold, SIGN.Text, step * 0.04)
-			if Theme.Contrast(c, ROW_BACK) >= 4.5 then
-				readyGold = c
-				break
-			end
-		end
-	end
-	return readyGold
-end
-
 local LocalPlayer = Players.LocalPlayer
 local IN_BATTLE = (Config.Attr and Config.Attr.InBattle) or "InBattle"
 
@@ -395,13 +377,19 @@ local function petRow(i, entry)
 		SignKit.FillBlocks(out.Bar, math.floor(math.max(0, math.min(1, tonumber(entry.XpBefore) or 0)) * K.XP_BLOCKS + 1e-6))
 	end
 	-- (held calls C21) the level-up toast that said "Ready to evolve!" is gone for the Ring's and the Dungeon's XP: the row
-	-- says it, in the band under the levels, the kit's gold taken towards the brown ink until it reads on the pet well
+	-- says it, in the band under the levels. (review C: gold words taken towards brown read as a muddy brown) a kit gold
+	-- tag, as the battle HUD's TARGET: the gold face, the brown ink, its 2 px wood edge, as wide as its words
 	if entry.Ready == true then
-		text(root, "Ready", "ready to evolve!", "Heading", 18, readyInk(), {
-			Position = UDim2.fromOffset(8, rowH - 2),
-			Size = UDim2.new(1, -16, 0, K.READY_H - 4),
+		local tag = text(root, "Ready", "ready to evolve!", "Heading", 18, INK, {
+			Position = UDim2.fromOffset(8, rowH),
+			Size = UDim2.fromOffset(drawnW("ready to evolve!", "Heading", 18) + 20 + 4, K.READY_H - 6),
+			BackgroundTransparency = 0,
+			BackgroundColor3 = SIGN.Gold,
+			TextXAlignment = Enum.TextXAlignment.Center,
 			TextTruncate = Enum.TextTruncate.None,
 		})
+		edge(tag, SIGN.Wood, 2)
+		Util.Create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = tag })
 	end
 	return out
 end

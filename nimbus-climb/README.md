@@ -1607,22 +1607,27 @@ never drops below 14 px on a phone.
   column moves left of the currency strips, clear of the touch buttons). It keeps off the live game panels: the
   Dungeon's run card, the ring's between-round card, the battle's top card, enemy list, keys and your own fighter and
   helper cards, an open window, the menu tiles on a phone. While a panel shows it moves above, beside or under it, or
-  narrows between the panels, wherever the newest toast fits whole above the panels and buttons under it. On a phone
-  held sideways in a fight (a battle, a Dungeon room, a raid, a duel, and between two ring rounds) a toast is one slim
-  line hanging under the fight's top card, as wide as the card: its icon and a short form of its words ("Round 1:
-  Obsidian Phoenix!", "Stormfang reached Lv 5!", "Storm Titan defeated!"; a long one keeps its first sentence). One
-  line at a time: a newer toast waits until the shown one has gone. Held upright, on a tablet and on a PC the column
+  narrows between the panels, wherever the newest toast fits whole above the panels and buttons under it. On a short
+  phone held sideways while you fight (a battle, a Dungeon room, a raid, a duel, and between two ring rounds; not while
+  you watch from the stands, and not while a window is docked) a toast is one slim line hanging under the fight's top
+  card, as wide as the card and stopping short of a key beside it: its icon and a short form of its words ("Round 1:
+  Obsidian Phoenix!", "Stormfang reached Lv 5!", "Storm Titan defeated!", "DASH out of glowing circles!"; a long one
+  keeps its first sentence, a repeat adds "x2"). One line at a time: a newer toast waits until the shown one has gone. Held upright, on a tablet and on a PC the column
   keeps its place, inside the screen, never on the between-round card's Leave (a toast with no room above it waits and
   shows once the card has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
-- **In a fight the cards say it.** The Champion Ring's between-round card names the round's pay and its level-ups
-  ("+$279   +79 XP   +5 tokens", "Stormfang Lv 5"), the run's end card, the Dungeon's end card and the loss screen
-  name the pets that levelled up and say "ready to evolve!" for a pet that reached level 20; a pet the card had no
-  room for is named by one toast once the fight's screens have closed ("Stormfang and 2 more are ready to evolve!").
-  On a phone the wallet (Cloud Cash, gems, tokens) steps aside for a Raid or a Dungeon fight and comes back when the
-  fight's screens close. In a raid the boss card shows your own share of the damage and the next medal ("Your share
-  18%", "Gold at 25%"; on a phone held sideways, or a small phone's boss strip, a pill "18% · Gold at 25%" ("18%"
-  where the card is too narrow for the whole pill) or the players pill "3 · 18%"). Watching a fight from the stands, the card
-  says WATCHING in front of the names and shows each side's fighter with its health.
+- **In a fight the cards say it.** The Champion Ring's between-round card names the round's pay and how many pets
+  levelled up ("+$279   +79 XP   +5 tokens", "3 level ups!"; where that row would reach DASH on a phone held sideways,
+  a level-up arrow and the count), the Dungeon's loot chip ends with the same arrow and count, and the run's end card,
+  the Dungeon's end card and the loss screen name the pets that levelled up and tag "ready to evolve!" in gold for a
+  pet that reached level 20; a pet the card had no room for is named by one toast once the fight's screens have closed
+  ("Stormfang and 2 more are ready to evolve!"). On a phone the wallet (Cloud Cash, gems, tokens) steps aside for a
+  Raid or a Dungeon fight and comes back when the fight's screens close; on a small upright phone the enemy list then
+  stands beside your fighter card, in the spot the wallet left. In a raid the boss card shows your own share of the
+  damage and the next medal ("Your share 18%", "Gold at 25%"; on a phone held sideways, or a small phone's boss strip,
+  a pill: "18% · Gold at 25%", else "18% · Gold 25%", else "18%·Gold 25%" without its sword, in the tier pill's place
+  where its own would add a row or leave a pill alone; "18%" only where none of those fits; or the players pill
+  "3 · 18%"). Watching a fight from the stands, the card says WATCHING in front of the names and shows each side's
+  fighter with its health, stopping short of the Gifts button.
 - The texts that tell you a key read your device's words: "press E" is "tap" on a phone ("Tap at the gate to claim
   this home!") and "press X" with a gamepad, the battle keys are the buttons a phone shows, and a ring or duel's start
   toast drops its key list on a phone (toasts, the tutorial card, NPC lines, the UPDATES notes, the loading tips).

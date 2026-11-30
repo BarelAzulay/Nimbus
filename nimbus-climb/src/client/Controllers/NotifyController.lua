@@ -128,6 +128,11 @@ local STRIP = {
 	Side = 6, -- left and right (the approved mock-up: the chip 7 px in, the text 6 px after it, at 0.8)
 	Chip = 22,
 	ChipGap = 6,
+	-- (review C) screen px: the strip's ink past its box (its 2 px edge and its drawn hard shadow), a key's wood edge past its
+	-- box, the kit's air between two inks (stripKeys / toastPlacement)
+	Ink = 6,
+	KeyInk = 3,
+	KeyAir = 4,
 }
 -- the server's fight toasts and their strip forms, tried on the text in this device's words (toastWords: a phone's
 -- ring start has no key list). A row's pattern no longer matching its sender's string fails hc_toastfight_forms.
@@ -153,7 +158,8 @@ local STRIP_FORMS = {
 	end },
 	-- BattleService's refusals
 	{ "^Step into the battle zone to fight%.", function()
-		return { "Step into the battle zone." }
+		-- (review C: 640 x 360's strip, its edges whole px inside the card's span, is 181 px: 1 px short of the first)
+		return { "Step into the battle zone.", "Enter the battle zone." }
 	end },
 	{ "^Your pet is back with you: %a+ Engage first%.", function()
 		return { "Engage first." }
@@ -190,6 +196,13 @@ local STRIP_FORMS = {
 	-- BattleService RingRun.FAINTED_TEXT (only where no loss screen says it)
 	{ "^Your whole team fainted: the run is over", function()
 		return { "Your team fainted." }
+	end },
+	-- (review C) BattleService, a raid fighter's Start: "You fight Storm Titan (Starter tier)! DASH out of glowing circles
+	-- and lines." The boss and its tier are on the card right above; the strip keeps the one teaching line, the dodge (its
+	-- key in this device's words: DASH on a phone)
+	{ "^You fight .-%)! (%S+) out of glowing circles", function(key)
+		-- (the last: a raid's strip at 640 x 360, stopped short of DASH beside it, read "DASH out of the...")
+		return { key .. " out of glowing circles!", key .. " out of the circles!", key .. " out of circles!" }
 	end },
 }
 -- (playtest 2026-11-28 C7) the live game panels the toast column keeps off: { ScreenGui, panel } (the dungeon's run card
@@ -546,6 +559,13 @@ end
 -- TOAST_OBSTACLES and every docked window (NeonKit.OpenDocks: the Care, Arena, Dungeon, Obby and raid gate windows).
 -- (C7 review) second: the shown buttons of the TOAST_KEEP_CLEAR panels, as boxes too
 local neonKit = nil -- client/UI/NeonKit, lazy; false = unavailable
+local function neonKitOf()
+	if neonKit == nil then
+		local ok, mod = pcall(require, Client:WaitForChild("UI"):WaitForChild("NeonKit"))
+		neonKit = (ok and type(mod) == "table" and type(mod.OpenDocks) == "function") and mod or false
+	end
+	return neonKit
+end
 local function toastObstacles()
 	local out, keep = {}, {}
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -607,11 +627,7 @@ local function toastObstacles()
 			end
 		end
 	end
-	if neonKit == nil then
-		local ok, mod = pcall(require, Client:WaitForChild("UI"):WaitForChild("NeonKit"))
-		neonKit = (ok and type(mod) == "table" and type(mod.OpenDocks) == "function") and mod or false
-	end
-	if neonKit then
+	if neonKitOf() then
 		local ok, docks = pcall(neonKit.OpenDocks)
 		for _, d in ipairs(ok and docks or {}) do
 			add(out, d.x0, d.y0 - inset, d.x1, d.y1 - inset) -- (OpenDocks: screen px, the top bar included)
@@ -664,14 +680,34 @@ local function newestNeed(w)
 end
 
 -- (held calls TOASTFIGHT) the battle HUD's top card when the fight strip is on (a touch phone in landscape, 500 px tall or
--- less, NeonKit.ShortLandscape; the top card shown): its box in gui px { X0, Y0, X1, Y1 }, else nil
+-- less, NeonKit.ShortLandscape; the top card shown): its box in gui px { X0, Y0, X1, Y1 }, else nil.
+-- (review C) the strip is a fighter's (InBattle set: a fight, a raid, a dungeon run, a ring run between its rounds): a
+-- spectator watching from the stands keeps the column. And no strip while a window is docked (NeonKit.OpenDocks: the
+-- Arena, Care, Dungeon windows): the column's rule keeps its toasts off the window, the strip under the card would hang
+-- over it
 local function stripBox()
 	if not isTouchDevice() then
 		return nil
 	end
 	local vp = viewportSize()
-	if vp.X < vp.Y or vp.Y > 500 then
+	local kit = neonKitOf()
+	local short
+	if kit and type(kit.ShortLandscape) == "function" then
+		short = kit.ShortLandscape(vp.X, vp.Y)
+	else
+		short = vp.X >= vp.Y and vp.Y <= 500
+	end
+	if not short then
 		return nil
+	end
+	if LocalPlayer:GetAttribute((Config.Attr and Config.Attr.InBattle) or "InBattle") == nil then
+		return nil
+	end
+	if kit then
+		local ok, docks = pcall(kit.OpenDocks)
+		if ok and type(docks) == "table" and docks[1] ~= nil then
+			return nil
+		end
 	end
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	local gui = playerGui and playerGui:FindFirstChild("NimbusBattle")
@@ -695,6 +731,44 @@ local function stripBox()
 	end
 	local dy = gui.IgnoreGuiInset and -topInset() or 0
 	return { X0 = p.X, Y0 = p.Y + dy, X1 = p.X + s.X, Y1 = p.Y + s.Y + dy }
+end
+
+-- (review C) the shown action keys a fight strip keeps off, boxes in gui px { X0, Y0, X1, Y1 }: the battle HUD's keys
+-- (NimbusBattle's Commands) and MovementController's (MobileControls: RUN, DASH)
+local function stripKeys()
+	local out = {}
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if not playerGui then
+		return out
+	end
+	local inset = topInset()
+	local function add(gui, holder)
+		if not (gui and gui:IsA("ScreenGui") and gui.Enabled and holder) then
+			return
+		end
+		local dy = gui.IgnoreGuiInset and -inset or 0
+		for _, d in ipairs(holder:GetDescendants()) do
+			if d:IsA("GuiButton") and d.AbsoluteSize.X > 4 and d.AbsoluteSize.Y > 4 then
+				local cur, shown = d, true
+				while cur and cur ~= gui do
+					if cur:IsA("GuiObject") and not cur.Visible then
+						shown = false
+						break
+					end
+					cur = cur.Parent
+				end
+				if shown then
+					local p, s = d.AbsolutePosition, d.AbsoluteSize
+					out[#out + 1] = { X0 = p.X, Y0 = p.Y + dy, X1 = p.X + s.X, Y1 = p.Y + s.Y + dy }
+				end
+			end
+		end
+	end
+	local battle = playerGui:FindFirstChild("NimbusBattle")
+	add(battle, battle and battle:FindFirstChild("Commands", true))
+	local mobile = playerGui:FindFirstChild("MobileControls")
+	add(mobile, mobile)
+	return out
 end
 
 -- (held calls TOASTFIGHT) the STRIP_FORMS row `text` (in this device's words) matches, its index and its forms
@@ -747,7 +821,19 @@ local function stripText(text, room)
 		out = try
 	end
 	out = out:gsub("[%.,:;!%?]+$", "")
-	return (out ~= "" and out or sentence:sub(1, 8)) .. "..."
+	if out == "" then
+		-- (review C) a first word wider than the strip: its first 8 characters, not bytes (a name's accent or emoji whole:
+		-- UTF-8's lead byte and its continuation bytes walked as one character)
+		local chars = {}
+		for ch in sentence:gmatch("[\1-\127\194-\244][\128-\191]*") do
+			if #chars >= 8 then
+				break
+			end
+			chars[#chars + 1] = ch
+		end
+		out = table.concat(chars)
+	end
+	return out .. "..."
 end
 
 -- Where the toast column goes: { Top, Right (padding from the right edge), Bottom (lowest y), Width (design px) } in gui px.
@@ -762,13 +848,31 @@ local function toastPlacement()
 	local strip = stripBox()
 	if strip then
 		local top = strip.Y1 + STRIP.Shadow + STRIP.Air + STRIP.Edge
-		return {
-			Top = math.floor(top + 0.5),
-			Right = math.floor(vp.X - strip.X1 + 0.5),
-			Bottom = math.floor(top + 0.5) + (STRIP.H + 2 * TOAST_EDGE) * k + 1,
-			Width = math.max(120, (strip.X1 - strip.X0) / math.max(0.01, k)),
-			Strip = true,
-		}
+		local bottom = math.floor(top + 0.5) + (STRIP.H + 2 * TOAST_EDGE) * k + 1
+		-- (review C: under a raid's tall card the strip's drawn shadow stood 3 px from QUAKE at 640 x 360, 4 px on it at 667 x
+		-- 375) the strip's ink (its edge and hard shadow, STRIP.Ink past its box) keeps 4 px off a key's (its wood edge,
+		-- STRIP.KeyInk) beside its band: the strip ends that much sooner on the right; no strip where it would lose a third
+		local right = strip.X1
+		for _, key in ipairs(stripKeys()) do
+			local reach = STRIP.KeyInk + STRIP.KeyAir + STRIP.Ink
+			if key.Y0 - reach < bottom and key.Y1 + reach > top - STRIP.Edge and key.X0 - reach < right and key.X1 > strip.X0 then
+				right = math.min(right, key.X0 - reach)
+			end
+		end
+		if right - strip.X0 >= (strip.X1 - strip.X0) * 2 / 3 then
+			-- (review C: rounded to the nearest px the strip ended 0.1 px past the card's right edge, its ink 3.9 px from the
+			-- between-round card's at 640 x 360) never past it; and its width from that whole right edge, whole screen px down
+			-- (the stack's scale rounds it to whole px), so its left edge never passes the card's (the width from the unrounded
+			-- edge put it 0.2 px left of the card, its ink 3.8 px from the fighter card's at 640 x 360)
+			local padRight = math.ceil(vp.X - right - 1e-6)
+			return {
+				Top = math.floor(top + 0.5),
+				Right = padRight,
+				Bottom = bottom,
+				Width = math.max(120, math.floor(vp.X - padRight - strip.X0 + 1e-6) / math.max(0.01, k)),
+				Strip = true,
+			}
+		end
 	end
 	local width = TOAST_W * k
 	local right = side
@@ -1097,6 +1201,19 @@ local function trimToasts()
 	end
 end
 
+-- (review C) a strip's line: its strip form fitted to the room the repeat count ("  x2") leaves (the count was added after
+-- a form fitted to the whole room, so the line ran past the strip and the label's AtEnd cut the count), then the count
+local function stripLine(toast)
+	local suffix = (toast.Count or 1) > 1 and ("  x" .. tostring(toast.Count)) or ""
+	local room = toastWidth - 2 * STRIP.Side - (STRIP.Chip + STRIP.ChipGap)
+	if suffix ~= "" then
+		local ok, m = pcall(Theme.Measure, suffix, "Toast", TOAST_TEXT_SIZE)
+		room = room - ((ok and typeof(m) == "Vector2") and m.X or (#suffix * TOAST_TEXT_SIZE * 0.6))
+	end
+	toast.StripText = stripText(toast.Text, room)
+	return toast.StripText .. suffix
+end
+
 -- (held calls TOASTFIGHT) a toast as a fight strip (strip = true: one line of its strip form, the strip's padding and chip)
 -- or as the column's card (its whole text, wrapped), and back when the strip goes (the fight's HUD closed, the phone
 -- turned); its FightStrip attribute tells which
@@ -1125,10 +1242,8 @@ local function styleToast(toast, strip)
 	card:SetAttribute("StripOf", strip and toast.Text or nil) -- (the whole text the strip shortens: the tests read it)
 	local text = toast.Text
 	if strip then
-		text = stripText(toast.Text, toastWidth - 2 * STRIP.Side - (STRIP.Chip + STRIP.ChipGap))
-		toast.StripText = text
-	end
-	if toast.Count > 1 then
+		text = stripLine(toast)
+	elseif toast.Count > 1 then
 		text = text .. "  x" .. tostring(toast.Count)
 	end
 	label.Text = text
@@ -1510,8 +1625,10 @@ local function scheduleExpiry(toast, duration)
 end
 
 local function refreshToastText(toast)
-	local text = (toast.Strip and toast.StripText) or toast.Text -- (TOASTFIGHT: a strip keeps its strip form)
-	if toast.Count > 1 then
+	local text = toast.Text
+	if toast.Strip then
+		text = stripLine(toast) -- (TOASTFIGHT: a strip keeps its strip form, fitted beside its count)
+	elseif toast.Count > 1 then
 		text = text .. "  x" .. tostring(toast.Count)
 	end
 	toast.Label.Text = text
