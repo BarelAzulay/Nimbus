@@ -14,7 +14,7 @@ sys.path.insert(0, HERE)
 import pick_model as P  # noqa: E402
 
 SCRIPT = os.path.join(HERE, "pick_model.py")
-FABLE, OPUS, SONNET, HAIKU = "Fable 5.1", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"
+FABLE, OPUS, SONNET, HAIKU = "Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"
 ALL_FLAGS = sorted(P.FLAGS)
 STAGES = ("plan", "build", "review", "fix", "gate")
 BUILD_KINDS = [k for k, j in P.JOBS.items() if j["level"]]
@@ -264,13 +264,13 @@ class CommandLine(unittest.TestCase):
     def test_job_prints_model_effort_and_reason(self):
         out = run("--job", "saves")
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("model:    Fable 5.1", out.stdout)
+        self.assertIn("model:    Fable 5.2", out.stdout)
         self.assertIn("effort:   high", out.stdout)
         self.assertIn(P.JOBS["saves"]["why"], out.stdout)
 
     def test_flags_reach_the_route(self):
         self.assertIn("effort:   xhigh", run("--job", "game-feature", "--many-systems").stdout)
-        self.assertIn("model:    Fable 5.1", run("--job", "doc-update", "--saves").stdout)
+        self.assertIn("model:    Fable 5.2", run("--job", "doc-update", "--saves").stdout)
 
     def test_every_flag_exists_on_the_command_line(self):
         for flag in ALL_FLAGS:
