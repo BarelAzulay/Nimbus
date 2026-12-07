@@ -31,7 +31,11 @@
 --                        more in every state; 112 wide at 568x320, 150 from 640x360; the Fusions line whole or hidden, and
 --                        with no fused pet whole in the row or the empty card wherever either holds it (always with no
 --                        machine), kept by a same-layout relayout (design read); the one green is Claim. Same as base: the
---                        send
+--                        send. (Fable gate 1 round 1) the rail's floor on touch landscape windows (800x600, 853x533,
+--                        900x600, 960x540, 1024x768, 480x320, 1180x820, 1366x1024): the rail does not stand, or its centre
+--                        holds its rows in five states (rowsHold: the title left of its meter, the amount and caption 6 px
+--                        clear of Claim, the lines whole in the row, every text 14 px or more, none outside the window); it
+--                        stands at 1366x1024
 --   hc_idx_marker        (568x320, 640x360, 844x390) the off-screen reward marker: up / down / both / none, on the gold
 --                        block with the token and the arrow, clear of the bar, gone once claimed; the two icons' drawn
 --                        cells inside the block's face above its lip, a cell or more apart (fix round); it takes no input;
@@ -47,7 +51,10 @@
 --   hc_idx_pc            (client world) 1280x720: the rail with all eight tabs whole and nothing to scroll, the 1080p tab's
 --                        sizes, Elements' word on the band, the title "Pet Index" and the footer's count, the header, the
 --                        reward line and the detail card whole, three tiles a row; 995x453: the rail overflows with its
---                        thumb, hc_c11_short_dock's three Index rules; 1920x1080 same as base (the record)
+--                        thumb, hc_c11_short_dock's three Index rules; 1920x1080 same as base (the record). (Fable gate 1
+--                        round 1) the rail's floor: a width sweep at 600 px tall (800 to 1366, through 800x600 and 900x600):
+--                        the rail does not stand, or its centre holds its rows (rowsHold); it stands at 1280x600 and
+--                        1366x600, and once it stands at a width it stands at every wider one
 -- The base records (PLAN 5b.5): tools/fixtures/hc_index_base/{portrait_390x844, portrait_360x640, pc_1920x1080, claim_send}.txt,
 -- taken on the lane's cut by record mode (NC_HC_INDEX_RECORD=1 for one command): each "same as base" check then writes the
 -- scratch file <name>.txt.new and FAILS; the builder moves the scratch onto the record by hand. No check ever writes a record.
@@ -773,6 +780,180 @@ local function clientScenarios()
 		return P.List and P.List:FindFirstChild(name)
 	end
 
+	-- (Fable gate 1 round 1; 5b.2 "When the rail stands", sharpened) the rail's floor. On a landscape window either the rail
+	-- does not stand and the strip does (its tabs a sideways strip, as on the base), or the centre beside the rail holds its
+	-- rows on every group and Fusions, in five fixture states (nothing to claim, a reward waiting, claimed, Prestige 1 with no
+	-- Fusion Machine, the machine; Prestige 0 is the first): the group title's ink inside its box and left of its meter; the
+	-- amount's ink and its caption's 6 px or more left of Claim; the line under the amount and the Fusions line whole inside
+	-- the row; every text of the window at 14 px or more; no text of the window outside it (a text in a scrolling frame is
+	-- clipped by it and left out). The window is open when it is called. -> whether the rail stood
+	-- a text's drawn box at real widths: a one-line text by its ink (inkBox) at its vertical alignment, a wrapped one by its
+	-- greedy lines from its padded box's left
+	local function textBox(d)
+		local r = rect(d)
+		local px = d.TextSize * scaleOf(d)
+		local x, xr, h
+		if d.TextWrapped then
+			local lines, widest = wrapped(d)
+			local pad = d:FindFirstChildOfClass("UIPadding")
+			x = r.X + (pad and pad.PaddingLeft.Offset * scaleOf(d) or 0)
+			xr = math.max(r.R, x + widest)
+			h = lines * px * (tonumber(d.LineHeight) or 1)
+		else
+			local ink = inkBox(d)
+			x, xr, h = ink.X, ink.R, px
+		end
+		local y
+		if d.TextYAlignment == Enum.TextYAlignment.Top then
+			y = r.Y
+		elseif d.TextYAlignment == Enum.TextYAlignment.Bottom then
+			y = r.B - h
+		else
+			y = (r.Y + r.B - h) / 2
+		end
+		return { X = x, R = xr, Y = y, B = y + h }
+	end
+	-- Theme.MeasureLabel at real widths for a one-line text with an Enum font, as measureReal does for Theme.Measure: the group
+	-- header's fitHeader sizes its title's box with it (TextService, a flat 0.5 em in the mock, where Roblox and the renderer
+	-- measure the font; the first run of rowsHold read "RARE PETS" at 24 in a box fitted to 0.5 em, `fix1_a_red_green.log`).
+	-- Returns the function that puts it back
+	local function measureLabelReal()
+		local Theme = shared("Theme")
+		local mock = Theme.MeasureLabel
+		Theme.MeasureLabel = function(obj, text, size, width)
+			local f = obj and obj.Font
+			if f and f ~= Enum.Font.Unknown and (tonumber(width) == nil or tonumber(width) >= 4096) then
+				local t = tostring(text == nil and obj.Text or text)
+				if not t:find("\n") then
+					local okR, role = pcall(function()
+						return obj:GetAttribute("FontRole")
+					end)
+					if okR and Theme.CapsRoles[role] then
+						t = Theme.Caps(t)
+					end
+					local sz = tonumber(size) or obj.TextSize
+					local w = SmokeCommon.RealWidth(t, sz, f, true)
+					if w then
+						return Vector2.new(math.ceil(w), sz)
+					end
+				end
+			end
+			return mock(obj, text, size, width)
+		end
+		return function()
+			Theme.MeasureLabel = mock
+		end
+	end
+	local rowsHoldIn
+	local function rowsHold(tag)
+		local undo = measureLabelReal()
+		local ok, res = pcall(rowsHoldIn, tag)
+		undo()
+		if not ok then
+			error(res, 0)
+		end
+		return res
+	end
+	function rowsHoldIn(tag)
+		local P = parts()
+		if not T.check(P.Groups ~= nil and P.List ~= nil and P.Panel ~= nil, tag .. ": (setup) the Index window is open") then
+			return false
+		end
+		if P.Groups:GetAttribute("Rail") ~= true then
+			T.check(P.List.ScrollingDirection == Enum.ScrollingDirection.X and not (P.Up and shown(P.Up)) and not (P.Down and shown(P.Down)),
+				tag .. ": (the rail's floor) the rail does not stand here: the strip stands, its tabs a sideways strip, no marker",
+				fmt("direction %s", tostring(P.List.ScrollingDirection)))
+			return false
+		end
+		local groups = shared("PetCatalog").IndexGroups()
+		local ids, all = {}, {}
+		for _, g in ipairs(groups) do
+			ids[#ids + 1] = g.Id
+			all[g.Id] = true
+		end
+		local states = {
+			{ "nothing to claim", {}, true },
+			{ "a reward waiting", { complete = all }, false },
+			{ "claimed", { claimed = all }, false },
+			{ "Prestige 1, no Fusion Machine", { home = { Level = 1, Prestige = 1, Stations = {} } }, "fusions" },
+			{ "a Fusion Machine at home", { home = { Level = 1, Prestige = 1, Stations = { FusionMachine = 1 } } }, "fusions" },
+		}
+		local bad = { head = {}, claim = {}, lines = {}, small = {}, out = {} }
+		local function note(list, s)
+			list.n = (list.n or 0) + 1
+			if #list < 5 then
+				list[#list + 1] = s
+			end
+		end
+		local panel = rect(P.Panel)
+		local function measure(where)
+			if P.Header and shown(P.Header) then
+				local gt, meter = P.Header:FindFirstChild("GroupTitle"), P.Header:FindFirstChild("Progress")
+				if gt and meter and shown(gt) and gt.Text ~= "" then
+					local ink, box, m = inkBox(gt), rect(gt), rect(meter)
+					if ink.R > box.R + 0.5 or ink.R > m.X + 0.5 then
+						note(bad.head, fmt("%s: %q ink to %.1f, its box to %.1f, its meter from %.1f", where, gt.Text, ink.R, box.R, m.X))
+					end
+				end
+			end
+			local cr = rect(P.Claim)
+			for _, lab in ipairs({ P.Amount, P.Rewards:FindFirstChild("AmountCaption") }) do
+				if lab and shown(lab) and lab.Text ~= "" then
+					local ink = inkBox(lab)
+					if ink.R > cr.X - 6 + 0.01 then
+						note(bad.claim, fmt("%s: %s %q ink to %.1f, Claim from %.1f", where, lab.Name, lab.Text, ink.R, cr.X))
+					end
+				end
+			end
+			if P.Sub and shown(P.Sub) and P.Sub.Text ~= "" then
+				local lines, widest, room = wrapped(P.Sub)
+				local tall = lines * P.Sub.TextSize * scaleOf(P.Sub) * (tonumber(P.Sub.LineHeight) or 1)
+				if widest > room + 0.5 or tall > P.Sub.AbsoluteSize.Y + 0.5 or not inside(rect(P.Sub), rect(P.Rewards)) then
+					note(bad.lines, fmt("%s: %q %d lines, widest %.1f in %.1f, %.1f tall in %.1f", where, P.Sub.Text, lines, widest, room, tall, P.Sub.AbsoluteSize.Y))
+				end
+			end
+			for _, d in ipairs(P.Holder:GetDescendants()) do
+				if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text ~= "" and not d.TextScaled and shown(d) then
+					local px = d.TextSize * scaleOf(d)
+					if px < 14 - 0.01 then
+						note(bad.small, fmt("%s: %s %q at %.1f px", where, d.Name, d.Text, px))
+					end
+					if not d:FindFirstAncestorWhichIsA("ScrollingFrame") then
+						local b = textBox(d)
+						if not inside(b, panel) then
+							note(bad.out, fmt("%s: %s %q drawn %s, the window %s", where, d.Name, d.Text, show(b), show(panel)))
+						end
+					end
+				end
+			end
+		end
+		for _, st in ipairs(states) do
+			feed(st[2])
+			local tabsNow = (st[3] == "fusions") and { "Fusions" } or ids
+			if st[3] == true then
+				tabsNow = {}
+				for _, id in ipairs(ids) do
+					tabsNow[#tabsNow + 1] = id
+				end
+				tabsNow[#tabsNow + 1] = "Fusions"
+			end
+			for _, gid in ipairs(tabsNow) do
+				IC().Open(gid)
+				KC.advance(0.5)
+				measure(st[1] .. " / " .. gid)
+			end
+		end
+		local function why(list)
+			return table.concat(list, " ;; ") .. fmt(" (%d)", list.n or 0)
+		end
+		T.check(#bad.head == 0, tag .. ": (the rail stands) each group's title reads inside its box, its ink left of its meter", why(bad.head))
+		T.check(#bad.claim == 0, tag .. ": (the rail stands) the amount's ink and its caption's end 6 px or more left of Claim", why(bad.claim))
+		T.check(#bad.lines == 0, tag .. ": (the rail stands) the line under the amount and the Fusions line read whole inside the row", why(bad.lines))
+		T.check(#bad.small == 0, tag .. ": (the rail stands) every text of the window at 14 px or more", why(bad.small))
+		T.check(#bad.out == 0, tag .. ": (the rail stands) no text of the window outside it", why(bad.out))
+		return true
+	end
+
 	------------------------------------------------------------------------------------------------------------------
 	-- hc_idx_rail
 	------------------------------------------------------------------------------------------------------------------
@@ -1471,6 +1652,21 @@ local function clientScenarios()
 					table.concat(bad, " ;; ", 1, math.min(#bad, 6)) .. fmt(" (%d)", #bad))
 			end)
 		end
+		-- (Fable gate 1 round 1) the rail's floor on touch landscape windows: 800x600 (the gate's red: the title into its
+		-- meter, the amount and its caption under Claim), 853x533 and 900x600 (the amount and caption 2 to 4 px from Claim),
+		-- 960x540 (the caption at 13.6 px), 1024x768 (the line under the amount and the Fusions line past their box), 480x320
+		-- (a short window under the one-line row's measure: the amount cut by Claim), 1180x820 (the Fusions machine line in five
+		-- lines and "Discover all 6 Uncommon pets" in three) and 1366x1024. At each either the rail does not stand or the centre
+		-- holds its rows (rowsHold); control: the rail stands at 1366x1024 (the floor is no "never" on a touch tablet)
+		local touchStood = {}
+		for _, s in ipairs({ { 800, 600 }, { 853, 533 }, { 900, 600 }, { 960, 540 }, { 1024, 768 }, { 480, 320 }, { 1180, 820 }, { 1366, 1024 } }) do
+			at(s[1], s[2], true, "idx claim floor", function(tag)
+				feed(REWARDS)
+				open("Rare")
+				touchStood[s[1]] = rowsHold(tag)
+			end)
+		end
+		T.check(touchStood[1366] == true, "idx claim floor: (control) the rail stands at 1366x1024 on touch")
 		-- same as base: a tap on the green Claim sends IndexClaim once with the group's id (recorded on the base, whatever the
 		-- setup line says)
 		at(844, 390, true, "idx claim send", function(tag)
@@ -2016,6 +2212,31 @@ local function clientScenarios()
 			end
 			T.check(row >= 2, tag .. ": the grid's first row holds more than one card", tostring(row))
 		end)
+		-- (Fable gate 1 round 1) the rail's floor on PC windows that are not short: a width sweep at 600 px tall, as
+		-- hc_idx_more_below sweeps heights, through 800x600 and 900x600 (the gate's reds on a628c639: the title over its pips,
+		-- the amount and its caption under Claim, the Fusions line out of the window's foot) and 960x600 and 1024x600. At each
+		-- width either the rail does not stand or the centre holds its rows (rowsHold). Controls: the rail stands at 1280x600
+		-- and 1366x600 (the floor is no "never"), and once it stands it stands at every wider width of the sweep
+		local stood, flips = {}, {}
+		local SWEEP = { 800, 850, 900, 960, 1024, 1100, 1180, 1280, 1366 }
+		for _, wd in ipairs(SWEEP) do
+			at(wd, 600, false, "idx pc floor", function(tag)
+				feed(REWARDS)
+				open("Rare")
+				stood[wd] = rowsHold(tag)
+			end)
+		end
+		for i = 2, #SWEEP do
+			if stood[SWEEP[i - 1]] and not stood[SWEEP[i]] then
+				flips[#flips + 1] = fmt("%d stands, %d not", SWEEP[i - 1], SWEEP[i])
+			end
+		end
+		local seen = {}
+		for _, wd in ipairs(SWEEP) do
+			seen[#seen + 1] = fmt("%d %s", wd, stood[wd] and "rail" or "no rail")
+		end
+		T.check(stood[1280] == true and stood[1366] == true, "idx pc floor: (control) the rail stands at 1280x600 and 1366x600", table.concat(seen, ", "))
+		T.check(#flips == 0, "idx pc floor: once the rail stands at a width of the sweep it stands at every wider one", table.concat(flips, "; "))
 		-- 1920x1080: the three-column window as on the base
 		at(1920, 1080, false, "idx pc wide", function(tag)
 			feed(REWARDS)

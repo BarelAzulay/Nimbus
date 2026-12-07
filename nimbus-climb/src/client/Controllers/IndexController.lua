@@ -38,7 +38,10 @@
 --           Open("Elements") opens the Index with the chart over it). The stacked layout (a window under K.TALL, or a
 --           short landscape screen) lays the tabs out by the screen's turn (held-calls hc-index, IDX pick C; the
 --           `Rail` attribute on Groups):
---             portrait: the sideways strip over the grid; it snaps to whole tabs under its page dots
+--             portrait: the sideways strip over the grid; it snaps to whole tabs under its page dots; also a landscape
+--             window whose centre beside the rail would not hold its rows (Fable gate 1 round 1, by measure, H_railHolds:
+--             the group's title beside its meter, the amount and its caption clear of Claim, the Fusions line in the row;
+--             a short window by its one-line row): 800x600, 900x600, 1024x600 and 480x320 keep the strip as on the base
 --             landscape (the docked 1280x720 PC window too): the rail, the 1080p column's tabs standing down the
 --             window's left side (K.RAIL_W), scrolled up and down under the kit's wood bar; nothing but the player's
 --             scroll, a picked tab (or the group opened on) brought whole into view and a layout switch moves it, never a
@@ -218,6 +221,13 @@ local K = {
 	-- gets the narrow Claim, CLAIM_W_SLIM wide, and the amount at 24 in place of 30 (H_fitClaimRow)
 	CLAIM_W_SLIM = 112,
 	CLAIM_SLIM_UNDER = 290,
+	-- (hc-index, Fable gate 1 round 1) the rail stands only where the centre beside it holds its rows, by measure
+	-- (H_railHolds): CLAIM_CLEAR screen px between the reward's ink (the widest amount, its caption) and Claim; CLAIM_W_MIN
+	-- the narrowest Claim of a window that is not short (relayout's narrow centre, H_rowNums); REWARD_SUB_H the box of the
+	-- line under the amount (two lines at its 18)
+	CLAIM_CLEAR = 6,
+	CLAIM_W_MIN = 132,
+	REWARD_SUB_H = 44,
 	-- (hc-index, Gemini's fix 1) the off-screen reward marker: MARK_W x MARK_H, the tab chip's gold block with the token and
 	-- an arrow (18 each: the 9-cell icons on whole px), pinned 2 px inside the rail's top or foot while a waiting reward's
 	-- chip is out of view; a still picture that takes no tap. (fix round) MARK_W x MARK_H is the block at a scale of 1 and
@@ -290,6 +300,12 @@ local S = {
 	FusionSig = nil, -- the fusion keys shown in the grid (rebuilt when they change)
 }
 local FUSIONS = "Fusions" -- the Fusions tab's group id
+-- the Fusions tab's how-to line in the reward row, by the player's home (renderRewards; the rail's floor measures each)
+local FUSION_LINE = {
+	Machine = "Fuse 3 copies into Golden (x1.5), 3 Golden into Rainbow (x2.5), or mix two pets into a hybrid!",
+	Build = "Build the Fusion Machine at home for Golden, Rainbow and hybrid pets!",
+	Prestige = "Reach Prestige 1 at home to unlock the Fusion Machine!",
+}
 local warned = {}
 local claimRemote = nil
 
@@ -1258,15 +1274,16 @@ local function H_placeMarks()
 end
 
 -- (hc-index) does a wrapped label's text read whole in `width` design px: every word fits, `maxLines` lines at most, at
--- 14 screen px or more (a greedy wrap by measure, as the engine wraps); and its lines
-local function H_wrapFits(label, width, maxLines)
+-- 14 screen px or more (a greedy wrap by measure, as the engine wraps); and its lines. `text` (Fable gate 1 round 1, the
+-- rail's floor): another text measured in the label's font and size, in place of its own
+local function H_wrapFits(label, width, maxLines, text)
 	local scale = math.max((U.Fit and U.Fit.Scale) or 1, 0.01)
 	local size = label.TextSize
 	if width <= 0 or size * scale < 14 - 0.01 then
 		return false
 	end
 	local lines, line = 1, ""
-	for word in tostring(label.Text):gmatch("%S+") do
+	for word in tostring(text or label.Text):gmatch("%S+") do
 		if H_measure(label, word, size, false) > width then
 			return false
 		end
@@ -1280,14 +1297,16 @@ local function H_wrapFits(label, width, maxLines)
 	return lines <= maxLines, lines
 end
 
--- (hc-index, 5b.2 "Claim beside the rail") a short window's one-line reward row beside the rail: the token and the amount
--- at the left, Claim at the right. Under K.CLAIM_SLIM_UNDER design px of centre the narrow Claim and the amount at 24.
--- Claim's word reads whole in each of its states at 14 screen px or more (its text steps down before the button widens);
--- the widest group's amount (its token and digits) ends 6 screen px or more left of Claim
-local function H_fitClaimRow(w, narrow)
+-- (hc-index, 5b.2 "Claim beside the rail") a short window's one-line reward row beside the rail, for a centre `centreW`
+-- design px wide: the token and the amount at the left, Claim at the right. Under K.CLAIM_SLIM_UNDER design px of centre
+-- the narrow Claim and the amount at 24. Claim's word reads whole in each of its states at 14 screen px or more (its text
+-- steps down before the button widens); the amount's box runs from its x to K.CLAIM_CLEAR screen px left of Claim (Claim
+-- stands 14 in from the row's right). -> Claim's width and text size, the amount's box width and text size, and (Fable
+-- gate 1 round 1: the rail's floor on a short window) whether the widest group's amount, its token and digits, reads
+-- whole in that box
+local function H_shortRow(centreW, narrow)
 	local claim, amount = U.ClaimButton, U.RewardAmount
 	local scale = math.max((U.Fit and U.Fit.Scale) or 1, 0.01)
-	local centreW = (w - K.PANEL_INSET_W - 20) - (K.RAIL_W + K.RAIL_GAP)
 	local slim = centreW < K.CLAIM_SLIM_UNDER
 	local claimW = slim and K.CLAIM_W_SLIM or 150
 	local pad = claim:FindFirstChildOfClass("UIPadding")
@@ -1305,19 +1324,131 @@ local function H_fitClaimRow(w, narrow)
 		size = size - 1
 	end
 	claimW = math.max(claimW, math.ceil(widest(size)))
-	claim.TextSize = size
-	claim.Size = UDim2.fromOffset(claimW, UserInputService.TouchEnabled and K.TOUCH_H or 52)
-	-- the amount's box from its x to 6 screen px left of Claim (Claim stands 14 in from the row's right)
 	local x = narrow and 14 or 128
-	local boxW = math.max(0, centreW - x - 14 - claimW - math.ceil(6 / scale))
-	amount.Size = UDim2.new(0, boxW, 0, 34)
+	local boxW = math.max(0, centreW - x - 14 - claimW - math.ceil(K.CLAIM_CLEAR / scale))
 	local apad = amount:FindFirstChildOfClass("UIPadding")
 	local lead = apad and apad.PaddingLeft.Offset or 0 -- (the token: PixelIcon.Lead's inset)
-	local inkW = 0
-	for _, group in ipairs(S.Groups) do
-		inkW = math.max(inkW, H_measure(amount, commas(rewardTokens(group)), S.AmountTextSize, false))
+	local function inkAt(textSize)
+		local m = 0
+		for _, group in ipairs(S.Groups) do
+			m = math.max(m, H_measure(amount, commas(rewardTokens(group)), textSize, false))
+		end
+		return lead + m
 	end
-	amount.TextSize = (slim or lead + inkW > boxW) and 24 or S.AmountTextSize
+	local amountSize = (slim or inkAt(S.AmountTextSize) > boxW) and 24 or S.AmountTextSize
+	return { ClaimW = claimW, ClaimSize = size, BoxW = boxW, AmountSize = amountSize, Fits = inkAt(amountSize) <= boxW }
+end
+
+-- the short row beside the rail laid out (H_shortRow); `w` the window's design width
+local function H_fitClaimRow(w, narrow)
+	local row = H_shortRow((w - K.PANEL_INSET_W - 20) - (K.RAIL_W + K.RAIL_GAP), narrow)
+	U.ClaimButton.TextSize = row.ClaimSize
+	U.ClaimButton.Size = UDim2.fromOffset(row.ClaimW, UserInputService.TouchEnabled and K.TOUCH_H or 52)
+	U.RewardAmount.Size = UDim2.new(0, row.BoxW, 0, 34)
+	U.RewardAmount.TextSize = row.AmountSize
+end
+
+-- the reward row of a window that is not short, for a centre `centreW` design px wide (relayout's numbers, one copy): Claim
+-- 150 wide on a small row (else 184), narrowed down to K.CLAIM_W_MIN before the amount is crowded; the room left of it;
+-- "Rewards:" where it and the widest amount fit. -> Claim's width, the room, the label shown
+local function H_rowNums(centreW, small)
+	local buttonW = small and 150 or 184
+	local textW = math.max(0, centreW - 16 - (buttonW + 14 + 10))
+	if small and textW < K.REWARD_AMOUNT_W then
+		-- (LOOK-ui: at 1080p the docked window sits at a whole scale of 1, a few px narrower) a narrower CLAIM before the
+		-- amount is crowded
+		buttonW = math.max(K.CLAIM_W_MIN, buttonW - (K.REWARD_AMOUNT_W - textW))
+		textW = math.max(0, centreW - 16 - (buttonW + 14 + 10))
+	end
+	return buttonW, textW, textW >= K.REWARD_LABEL_W + K.REWARD_AMOUNT_W
+end
+
+-- (hc-index, Fable gate 1 round 1) the amount's caption ("at 5 / 5"): beside the rail at 14 screen px or more (17 design px
+-- drew 13.6 px under a phone's 0.8), elsewhere the build's size
+local function H_captionSize(rail)
+	local scale = math.max((U.Fit and U.Fit.Scale) or 1, 0.01)
+	return rail and math.max(S.CaptionTextSize, math.ceil(14 / scale)) or S.CaptionTextSize
+end
+
+-- the reward row's line under the amount for a group in a state ("claimed", "pending", "claimable" or nil), renderRewards'
+-- words (the rail's floor measures every one)
+local function H_subText(group, found, total, state)
+	if state == "claimed" then
+		return "Reward claimed. Great collecting!"
+	elseif state == "pending" then
+		return "Claiming your reward..."
+	elseif state == "claimable" then
+		return "Every " .. group.Rarity .. " pet found. Claim it!"
+	end
+	return string.format("Discover all %d %s pets (%d to go).", total, group.Rarity, total - found)
+end
+
+-- (hc-index, Fable gate 1 round 1; 5b.2 "When the rail stands", sharpened) the rail stands only where the centre beside it
+-- holds its rows, by measure: its K.RAIL_W + K.RAIL_GAP leave a narrow landscape window that is not short too little centre
+-- (800x600: 202 design px) for the group's title, the amount, its caption and the Fusions line, which ran over the meter,
+-- under Claim and out of the window's foot. `w` the window's design width, `short` its compact layout. A short window: the
+-- one-line row's own measure (H_shortRow: 257 design px of centre at 568x320 holds, 184 at 480x320 does not). Else every
+-- group and state, as relayout, renderRewards and fitHeader lay them out: the widest amount and, where the line under it has
+-- no room, its caption end K.CLAIM_CLEAR screen px or more left of the narrowest Claim; that line in its two lines; the
+-- Fusions tab's three how-to lines in the row's box; each group's title on one line beside its meter at the smallest
+-- title size. Every text measured at 14 screen px or more (H_wrapFits). Below it the strip stands, exactly as on the base
+local function H_railHolds(w, short)
+	local centreW = (w - K.PANEL_INSET_W - 20) - (K.RAIL_W + K.RAIL_GAP)
+	if short then
+		return H_shortRow(centreW, w < K.NARROW).Fits
+	end
+	local scale = math.max((U.Fit and U.Fit.Scale) or 1, 0.01)
+	local buttonW, textW, withLabel = H_rowNums(centreW, true)
+	local apad = U.RewardAmount:FindFirstChildOfClass("UIPadding")
+	local inkX = (withLabel and (16 + K.REWARD_LABEL_W) or 16) + (apad and apad.PaddingLeft.Offset or 0)
+	local claimX = centreW - 14 - buttonW - math.ceil(K.CLAIM_CLEAR / scale) -- (Claim stands 14 in from the row's right)
+	local caption = textW < K.REWARD_SUB_MIN_W -- (renderRewards: the caption where the line under the amount has no room)
+	local capSize = H_captionSize(true)
+	if caption and capSize * scale < 14 - 0.01 then
+		return false
+	end
+	-- the Fusions tab's lines in the row: textW wide, the row less its 8 tall (renderRewards' compact box)
+	local sub = U.RewardSub
+	for _, line in pairs(FUSION_LINE) do
+		if not H_wrapFits(sub, textW, math.floor((K.REWARD_H - 8) / sub.TextSize), line) then
+			return false
+		end
+	end
+	local title, count = U.GroupTitle, U.HeaderCount
+	local titleSize = K.HEADER_TITLE_SIZES[#K.HEADER_TITLE_SIZES]
+	-- (fitHeader) the title's room beside a meter of `n` boxes and its count `countW` wide
+	local function titleRoom(n, countW)
+		return centreW - 16 - 12 - 14 - math.max(K.HEADER_PROGRESS_MIN, n * K.HEADER_BLOCK_MIN + (n - 1) * 2 + countW)
+	end
+	if H_measure(title, FUSIONS, titleSize, true) + 30 > titleRoom(1, K.HEADER_COUNT_W) then -- (the sparkle mark: 30)
+		return false
+	end
+	for _, group in ipairs(S.Groups) do
+		local total = #group.Pets
+		local amountR = inkX + H_measure(U.RewardAmount, commas(rewardTokens(group)), S.AmountTextSize, false)
+		local capR = caption and (inkX + H_measure(U.AmountCaption, string.format("at %d / %d", total, total), capSize, false)) or 0
+		if math.max(amountR, capR) > claimX then
+			return false
+		end
+		-- the count at its widest (FredokaOne's digits are not one width), 10 px clear of the boxes, in fitHeader's bounds
+		local countW = 0
+		for found = 0, total do
+			countW = math.max(countW, H_measure(count, string.format("%d/%d", found, total), count.TextSize, false))
+		end
+		countW = math.max(28, math.min(K.HEADER_COUNT_W, math.ceil(countW) + 10))
+		if H_measure(title, group.Rarity .. " Pets", titleSize, true) > titleRoom(H_blockCount(total), countW) then
+			return false
+		end
+		if not caption then
+			for _, state in ipairs({ "claimed", "pending", "claimable", "none" }) do
+				local text = H_subText(group, 0, total, state)
+				if not H_wrapFits(sub, textW, math.floor(K.REWARD_SUB_H / sub.TextSize), text) then
+					return false
+				end
+			end
+		end
+	end
+	return true
 end
 
 -- (hc-index, found in task 4's renders) beside the rail the grid well is the centre's, narrower than the window: the
@@ -1566,6 +1697,7 @@ local function relayout()
 	-- (hc-index) the build's text sizes of Claim and the amount (the rail's short row steps them, H_fitClaimRow)
 	S.ClaimTextSize = S.ClaimTextSize or U.ClaimButton.TextSize
 	S.AmountTextSize = S.AmountTextSize or U.RewardAmount.TextSize
+	S.CaptionTextSize = S.CaptionTextSize or U.AmountCaption.TextSize -- (Fable gate 1 round 1: H_captionSize)
 
 	-- narrow windows get narrower side columns, short ones the compact layout, tall ones (portrait phones) stack
 	-- the group strip, the grid and the detail card. (held-calls C11, hc-hud fix round 2) a short landscape screen
@@ -1582,10 +1714,14 @@ local function relayout()
 	-- ShortLandscape; no touch test, so the docked 1280x720 PC window and a short desktop window too): the tabs stand as a
 	-- rail down the window's left side. Portrait (and no viewport) keeps the strip, a window wide enough its three columns.
 	-- S.Tall stays true under the rail: the stacked layout's other rules hold (no group header on a short window, the
-	-- detail card below the centre from 600 design px of height, the footer on a window that is not short)
-	local rail = tall and vp ~= nil and vp.X >= vp.Y
+	-- detail card below the centre from 600 design px of height, the footer on a window that is not short). (Fable gate 1
+	-- round 1) Only where the centre beside the rail holds its rows, by measure (H_railHolds): a narrow landscape window that
+	-- is not short (800x600, 900x600, 1024x600) or a short one under the one-line row's measure (480x320) keeps the strip,
+	-- exactly as on the base
+	local rail = tall and vp ~= nil and vp.X >= vp.Y and H_railHolds(w, short)
 	S.Rail = rail
 	U.Groups:SetAttribute("Rail", rail) -- (the layout, for the checks and later lanes)
+	U.AmountCaption.TextSize = H_captionSize(rail) -- (Fable gate 1 round 1) beside the rail at 14 screen px or more
 	-- the layout laid out last tells a switch (the canvas is set here) from a same-layout run (the canvas is kept)
 	local layout = rail and "Rail" or (tall and "Strip" or "Columns")
 	local switched = S.Layout ~= layout
@@ -1726,18 +1862,13 @@ local function relayout()
 		local mainW = w - K.PANEL_INSET_W - 20
 		local centreW = rail and (mainW - railSide) or (tall and mainW or (mainW - groupW - detailW - 2 * K.GAP)) -- (hc-index: beside the rail)
 		local small = tall or centreW < K.REWARD_ROOMY_W
-		local buttonW, buttonH = small and 150 or 184, small and 52 or 60
+		-- the room left of the button, Claim narrowed before the amount is crowded, "Rewards:" where it fits (H_rowNums: the
+		-- rail's floor reads the same numbers)
+		local buttonW, textW, withLabel = H_rowNums(centreW, small)
+		local buttonH = small and 52 or 60
 		if UserInputService.TouchEnabled then
 			buttonH = math.max(buttonH, K.TOUCH_H) -- (F0 review, major 7) a thumb's Claim
 		end
-		local textW = math.max(0, centreW - 16 - (buttonW + 14 + 10)) -- the room left of the button
-		if small and textW < K.REWARD_AMOUNT_W then
-			-- (LOOK-ui: at 1080p the docked window sits at a whole scale of 1, a few px narrower) a narrower CLAIM before the
-			-- amount is crowded
-			buttonW = math.max(132, buttonW - (K.REWARD_AMOUNT_W - textW))
-			textW = math.max(0, centreW - 16 - (buttonW + 14 + 10))
-		end
-		local withLabel = textW >= K.REWARD_LABEL_W + K.REWARD_AMOUNT_W
 		U.RewardLabel.Visible = withLabel
 		S.RewardLabelOk = withLabel
 		U.RewardLabel.AnchorPoint = Vector2.new(0, 0)
@@ -2454,11 +2585,11 @@ function renderRewards() -- (declared with relayout's forward names: hc-index re
 			U.RewardSub.Size = UDim2.new(0, S.RewardTextW, 1, compact and -8 or -16)
 		end
 		if machine then
-			U.RewardSub.Text = "Fuse 3 copies into Golden (x1.5), 3 Golden into Rainbow (x2.5), or mix two pets into a hybrid!"
+			U.RewardSub.Text = FUSION_LINE.Machine
 		elseif stars >= 1 then
-			U.RewardSub.Text = "Build the Fusion Machine at home for Golden, Rainbow and hybrid pets!"
+			U.RewardSub.Text = FUSION_LINE.Build
 		else
-			U.RewardSub.Text = "Reach Prestige 1 at home to unlock the Fusion Machine!"
+			U.RewardSub.Text = FUSION_LINE.Prestige
 		end
 		U.RewardSub.TextColor3 = MUTED
 		local carried = false
@@ -2494,7 +2625,7 @@ function renderRewards() -- (declared with relayout's forward names: hc-index re
 	local subW = S.RewardTextW
 	U.RewardSub.Visible = not S.Short and subW ~= nil and subW >= K.REWARD_SUB_MIN_W
 	U.RewardSub.Position = UDim2.fromOffset(16, 44)
-	U.RewardSub.Size = UDim2.new(0, subW or 0, 0, 44)
+	U.RewardSub.Size = UDim2.new(0, subW or 0, 0, K.REWARD_SUB_H)
 	local found, total, complete, claimed, claimable = groupStatus(group)
 	U.RewardAmount.Text = commas(rewardTokens(group))
 	-- the short caption under the amount where the long line has no room (not on a short window's one-row box)
@@ -2509,23 +2640,21 @@ function renderRewards() -- (declared with relayout's forward names: hc-index re
 	end
 	local button = U.ClaimButton
 	local pending = S.ClaimPending == group.Id and not claimed
+	local state = (claimed and "claimed") or (pending and "pending") or (claimable and "claimable") or nil
+	U.RewardSub.Text = H_subText(group, found, total, state) -- (one copy of the words: the rail's floor measures them)
 	if claimed then
-		U.RewardSub.Text = "Reward claimed. Great collecting!"
 		button.Text = "Claimed"
 		CloudUI.SetStyle(button, "Gray")
 		CloudUI.SetDisabled(button, true)
 	elseif pending then
-		U.RewardSub.Text = "Claiming your reward..."
 		button.Text = "..."
 		CloudUI.SetStyle(button, "Green")
 		CloudUI.SetDisabled(button, true)
 	elseif claimable then
-		U.RewardSub.Text = "Every " .. group.Rarity .. " pet found. Claim it!"
 		button.Text = "Claim"
 		CloudUI.SetStyle(button, "Green")
 		CloudUI.SetDisabled(button, false)
 	else
-		U.RewardSub.Text = string.format("Discover all %d %s pets (%d to go).", total, group.Rarity, total - found)
 		button.Text = "Claim"
 		CloudUI.SetStyle(button, "Gray")
 		CloudUI.SetDisabled(button, true)
