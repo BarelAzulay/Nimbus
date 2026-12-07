@@ -182,8 +182,10 @@ python3 tools/sim_tycoon.py --quiet --cash-mult 2 --xp-mult 3 --dungeon 0.1 --da
   egg starts the count again). `--index [SETS]` (I14: a set's prize, 150 to 30,000 Tokens, at the minute this player's
   own rolls finish the set, and +1% Cash a claimed set up to +7%, one more factor of the Cash multiplier; `SETS` =
   sets held from minute 0, whose prizes are not paid again; `--index 7` is the perk at its cap. Sets held from minute
-  0 move the paid band like `--cash-mult` does, a set claimed on the way moves no target. A roll gives rollable pets
-  only, so the sim's player can finish Common to Legendary). `--obby-once [SCHEDULE]` (I15: the one-time obby Tokens,
+  0 move the paid band like `--cash-mult` does, a set claimed on the way moves no target: this is the one target line
+  the knobs changed, `TARGETS_PAID(max(CASH_MULT x index_held(), XP_MULT, 1))` in `run_report`, and the owner may
+  still turn it (question 3 of `.superpowers/held-calls/KNOBS_REPORT.md`). A roll gives rollable pets only, so the
+  sim's player can finish Common to Legendary; a set paid twice stops the run with an error). `--obby-once [SCHEDULE]` (I15: the one-time obby Tokens,
   each flag once; no value = the numbers page's new player, 275 Tokens by minute 90; or
   `MIN:Level:flag+flag,...`). `--tasks [TOKENS]` (I5: the day's three of the five tasks, 65 to 80 Tokens, every play
   day, or a flat number a day; `--gems --tasks` adds the weekly's 5 Gems a week). `--double HOURS --battle-tokens
@@ -197,8 +199,8 @@ python3 tools/sim_tycoon.py --quiet --cash-mult 2 --xp-mult 3 --dungeon 0.1 --da
 
 | Run | What it does |
 |---|---|
-| `py -3.12 tools/test_sim_knobs.py` | 34 checks, about 3 minutes, light (no slot). One check per knob with the approved numbers: `--pity` (over 200,000 seeded pulls a machine the top egg's rate is p / (1 - (1 - p)^N), 2.31 / 5.74 / 3.84 / 2.56%, within 0.1 point, and no dry streak reaches the count), `--index` (54,810 Tokens for every set, each once, at the minute its set completes; the perk x1.03 with three sets, never over x1.07), `--obby-once` (1,695 Tokens for every flag, nothing on a second clear), `--tasks` (65 to 80 Tokens a sim day, never a fourth task; 5 Gems a week in `--gems`), `--double` (exactly H x R Tokens a sim day, nothing with either at 0). And **off = identical**: the six matrix rows, the plain player, `--gems` and `--check` print byte for byte what the commit before the knobs printed (`2641cb90`; the saved prints are in `.superpowers/held-calls/evidence/integrator/knobs_rows_base_2641cb90/`). |
-| `... --skip-rows` | The knob checks without the row diff (under a minute; not the gate). |
+| `py -3.12 tools/test_sim_knobs.py` | 43 checks, about 5 minutes, light (no slot). One check per knob with the approved numbers: `--pity` (over 200,000 seeded pulls a machine the top egg's rate is p / (1 - (1 - p)^N), 2.31 / 5.74 / 3.84 / 2.56%, within 0.1 point, and no dry streak reaches the count), `--index` (54,810 Tokens for every set, each once, at the minute its set completes; the perk x1.03 with three sets, never over x1.07; x2.14 on the pass, not x2.07; a set claimed during the run raises the Cash factor from the next scoop on, `Result.cash_factor`; a set paid twice stops the run instead of hanging), `--obby-once` (1,695 Tokens for every flag, nothing on a second clear), `--tasks` (65 to 80 Tokens a sim day, never a fourth task; 5 Gems a week in `--gems`), `--double` (exactly H x R Tokens a sim day, nothing with either at 0). **The command line**: every flag alone and all at once through `sim_tycoon.py --quiet --mc 3`, so a dead flag turns red. **Held sets** (owner question 3 may turn it): `--index N` is judged on the band of `--cash-mult` x1.0N. And **off = identical**: the six matrix rows, the plain player, `--gems` and `--check` print byte for byte what the commit before the knobs printed (`2641cb90`; the saved prints are in `.superpowers/held-calls/evidence/integrator/knobs_rows_base_2641cb90/`). |
+| `... --skip-rows` | The knob checks without the row diff (about 2 minutes; not the gate). |
 | `... --save-base` | Writes the saved "before" prints again from `git show 2641cb90:.../sim_tycoon.py`. |
 | `... --cross-check [--json FILE]` | About 8 minutes. Runs the sim rows of the wave-2 numbers page (`pitch2/numbers/model.json`: `obby_sim`, `tasks.sim`, `index.sim`, `combined_sim`) once more through the knobs and compares: Villa and first prestige within 2 minutes, the same verdict lines. Exit 1 when a row disagrees: that is a question for the owner, never something to tune away. |
 

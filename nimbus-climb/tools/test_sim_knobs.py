@@ -2,8 +2,8 @@
 """Checks of the wave-2 knobs of tools/sim_tycoon.py (held-calls PLAN.md 2.6: --pity, --index, --obby-once, --tasks,
 --double with --battle-tokens). Plain Python, light, no slot (the sim's own rule). Exit code 0 = all passed.
 
-    py -3.12 tools/test_sim_knobs.py                 every check (about 4 minutes: the seven rows run once each)
-    py -3.12 tools/test_sim_knobs.py --skip-rows     the knob checks only (under a minute; not the gate)
+    py -3.12 tools/test_sim_knobs.py                 every check (about 5 minutes: the seven rows run once each)
+    py -3.12 tools/test_sim_knobs.py --skip-rows     the knob checks only (about 2 minutes; not the gate)
     py -3.12 tools/test_sim_knobs.py --save-base     write the "before" outputs again from the commit before the knobs
     py -3.12 tools/test_sim_knobs.py --cross-check   the numbers page's rows once more through the knobs (see below)
 
@@ -13,12 +13,18 @@ purpose: a number changed in the sim alone turns this red.
                 p / (1 - (1 - p)^N), 2.31 / 5.74 / 3.84 / 2.56% for 100 / 40 / 50 / 75, within 0.1 point, and no dry
                 streak reaches the count. Control: without the knob the rate is p and a streak does reach the count.
   --index       the seven prizes add up to exactly 54,810 tokens for a player who completes every set, each credited
-                once, at the minute its set completes; the Cash perk is x1.03 with three sets, never over x1.07.
+                once, at the minute its set completes; the Cash perk is x1.03 with three sets, never over x1.07; it
+                multiplies with the x2 pass (x2.14, not x2.07); a set claimed during the run raises the factor from the
+                first scoop after the claim (Result.cash_factor); a set paid twice stops the run with an error, not a hang.
   --obby-once   the one-time obby tokens add up to exactly 1,695 for a player who earns every flag, and to nothing more
                 on a second clear.
   --tasks       a sim day credits 65 to 80 tokens (three of the five tasks 20 / 30 / 25 / 25 / 20), never a fourth
                 task; the weekly adds 5 gems a week to --gems.
   --double      --double H --battle-tokens R adds exactly H x R tokens a sim day, and nothing with either at 0.
+  command line  every flag through sim_tycoon.py's command line (how the matrix lines run it), alone and all at once:
+                the print says what it was told and its timeline player is simulate()'s with the same knobs.
+  held sets     (owner question 3 may turn this) --index N picks the paid band of --cash-mult x1.0N; no set held, or
+                sets claimed on the way, keep the plain band.
   off           with no knob the six matrix rows of run_checks.sh (and the plain player, --gems and --check) print
                 output identical to the commit before the knobs (KNOBS_BASE): a diff against the saved outputs in
                 <main checkout>/.superpowers/held-calls/evidence/integrator/knobs_rows_base_<commit>/ (--save-base
@@ -183,6 +189,59 @@ def pull(machine, n, pity, seed):
             dry += 1
             longest = max(longest, dry)
     return tops / float(n), longest, sure
+
+
+# the once-only rule of the Index broken on purpose (Index.test_a_set_paid_twice_...): a finished set pays again
+PAYS_AGAIN = ("import os, sys; sys.path.insert(0, os.environ['SIM_TOOLS']); import sim_tycoon as S\n"
+              "def again(self, ri, n):\n"
+              "    self.seen[ri].add(n)\n"
+              "    if len(self.seen[ri]) < S.INDEX_SET_SIZE[ri]:\n"
+              "        return 0\n"
+              "    self.claimed += 1\n"
+              "    return S.INDEX_PRIZES[ri]\n"
+              "S.IndexBook.discover = again\n"
+              "S.simulate(seed=7, runs=1, max_minutes=60, grant=[(0, 30, 50 * 400)], index=0)\n")
+
+QUICK = ["--quiet", "--mc", "3"]  # a command-line run of a couple of seconds (3 Monte Carlo players)
+THIS_PLAYER = re.compile(r"this player: sure top eggs (\d+) / (\d+) / (\d+) / (\d+); Index sets claimed (\d+) \(([^)]*)\), "
+                         r"perk x([\d.]+); Tokens: Index ([\d,]+), obby ([\d,]+), tasks ([\d,]+) over (\d+) day\(s\), "
+                         r"double (\d+); they bought (\d+) Cloud spins \((\d+) left\)")
+
+
+def this_player(text):
+    """The timeline player's knob numbers in a print ("this player: ..."), or None when the print has no such line."""
+    m = THIS_PLAYER.search(text)
+    if not m:
+        return None
+    g = m.groups()
+    num = lambda s: int(s.replace(",", ""))  # noqa: E731
+    return dict(sure=[int(x) for x in g[0:4]], claimed=int(g[4]), sets=g[5], perk=float(g[6]), index=num(g[7]), obby=num(g[8]),
+                tasks=num(g[9]), days=int(g[10]), double=int(g[11]), spins=int(g[12]), left=int(g[13]))
+
+
+def as_printed(r):
+    """The same numbers from a simulate() Result."""
+    return dict(sure=[r.pity_sure[m] for m in MACHINES], claimed=r.index_claimed,
+                sets=", ".join("%s at %d min" % (S.RARITIES[ri], m) for m, ri, _ in r.index_sets) or "none in the run",
+                perk=round(S.index_perk(r.index_claimed), 2), index=int(r.index_tokens), obby=int(r.obby_tokens),
+                tasks=int(r.task_tokens), days=len(r.task_days), double=int(round(r.double_tokens)), spins=r.knob_spins,
+                left=int(round(r.wallet)))
+
+
+def settings(text):
+    """The "wave-2 knobs: ..." line of a print (what the run was told), or None."""
+    m = re.search(r"^  wave-2 knobs: (.*)$", text, re.M)
+    return m.group(1) if m else None
+
+
+def bands(text):
+    """What a print's Targets block judges a row on (the bands and floors), without the medians it measured."""
+    out = {}
+    for key, pat in (("villa", r"Villa at (\S+) min"), ("first prestige floor", r"first Prestige after .*, floor (\d+)\)"),
+                     ("first EVOLVE", r"first EVOLVE moment after (\S+) min"), ("prestige gems", r"prestige Gems <= (\d+) per hour")):
+        m = re.search(pat, text)
+        out[key] = m.group(1) if m else None
+    return out
 
 
 def longest_dry(pets, top):
@@ -482,6 +541,64 @@ class Index(unittest.TestCase):
         b = S.simulate(seed=1001, runs=1, cash_mult=1.07)
         self.assertEqual(a.ms, b.ms)
 
+    def test_the_perk_multiplies_with_the_pass(self):
+        """I14 "multiplying with the Cash x2 pass (x2.14)": --cash-mult 2 --index 7 pays purchase for purchase like
+        --cash-mult 2.14, and not like the perk added to the pass (x2.07)."""
+        for seed in (1001, 1002, 1003):
+            a = S.simulate(seed=seed, runs=1, cash_mult=2, index=7)
+            times = S.simulate(seed=seed, runs=1, cash_mult=2.14)
+            plus = S.simulate(seed=seed, runs=1, cash_mult=2.07)
+            self.assertEqual(a.ms, times.ms, seed)
+            self.assertEqual(a.gaps, times.gaps, seed)
+            self.assertNotEqual(a.ms, plus.ms, seed)
+
+    def test_a_set_claimed_on_the_way_raises_the_factor_from_the_next_scoop(self):
+        """I14, a set claimed during the run (the row to watch's case; "the scoop before a claim pays x1.02, the next
+        one x1.03"): the Cash factor a scoop pays is the pass alone until the first claim, then the pass x
+        index_perk(the sets claimed so far), from the first scoop after each claim. Seed 7, no set held, the x2 pass,
+        400 Cloud spins at minute 30 (several sets complete there). Result.cash_factor = (second, factor) at each scoop
+        whose factor changed."""
+        res = S.simulate(seed=7, runs=1, max_minutes=240, cash_mult=2, grant=[(0, 30, 50 * 400)], index=0)
+        claimed = []  # (minute, sets claimed by the end of that minute)
+        for m, _, _ in res.index_sets:
+            n = (claimed[-1][1] if claimed else 0) + 1
+            if claimed and claimed[-1][0] == m:
+                claimed[-1] = (m, n)
+            else:
+                claimed.append((m, n))
+        self.assertTrue(claimed and claimed[0][0] == 30 and claimed[0][1] >= 3, claimed)
+        self.assertEqual([f for _, f in res.cash_factor], [2.0] + [2 * S.index_perk(n) for _, n in claimed])
+        for (t, _), (m, _) in zip(res.cash_factor[1:], claimed):
+            self.assertTrue(m * 60 < t <= m * 60 + 60 + S.SCOOP_EVERY, (t, m))  # the first scoop after the claim
+
+    def test_a_set_claimed_on_the_way_changes_the_run_from_its_minute_on(self):
+        """The same run with a perk worth nothing (INDEX_PERK [0, 0]) claims the same sets, buys the same pads up to
+        the first claim, and prestiges later (the review's reading: 4487 s against 4567 s)."""
+        kw = dict(seed=7, runs=1, max_minutes=240, grant=[(0, 30, 50 * 400)], index=0)
+        res = S.simulate(**kw)
+        saved = S.INDEX_PERK
+        S.INDEX_PERK = [0.0, 0.0]
+        try:
+            flat = S.simulate(**kw)
+        finally:
+            S.INDEX_PERK = saved
+        self.assertEqual(res.index_sets, flat.index_sets)
+        first = res.index_sets[0][0] * 60
+        self.assertEqual([g for g in res.gaps if g[1] < first], [g for g in flat.gaps if g[1] < first])
+        self.assertLess(res.ms["P1"], flat.ms["P1"])
+
+    def test_a_set_paid_twice_stops_the_run_instead_of_hanging(self):
+        """If the once-only rule broke, the prize spins would feed each other without end and eat the PC's memory. The
+        sim must stop with an error instead. The fault is put in a child process, stopped after 15 s at most."""
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1", SIM_TOOLS=HERE)
+        try:
+            p = subprocess.run([sys.executable, "-B", "-c", PAYS_AGAIN], capture_output=True, cwd=ROOT, env=env, timeout=15)
+        except subprocess.TimeoutExpired:
+            self.fail("a set paid twice: the prize spins ran 15 s without end (the child was stopped)")
+        err = p.stderr.decode("utf-8", "replace")
+        self.assertNotEqual(p.returncode, 0, err)
+        self.assertIn("a set was paid twice", err)
+
     def test_each_prize_once_at_the_minute_its_set_completes(self):
         """400 Cloud spins at minute 30: the sets that complete are claimed at the minute of the roll that completed
         them (worked out again here from the pets), each once, for the approved prize."""
@@ -637,6 +754,109 @@ class Wallet(unittest.TestCase):
         res = S.simulate(seed=1, runs=1, mode="one", max_minutes=120, tasks=75, obby=S.OBBY_NEW_PLAYER)
         self.assertEqual(len(res.pets), 1)
         self.assertGreater(res.task_tokens, 0)
+
+
+class CommandLine(unittest.TestCase):
+    """Every knob through the command line, the way run_checks.sh's matrix lines, the cross-check and the expected file
+    run the sim (the checks above call simulate() with keyword arguments, so a dead flag would pass them). Each run is
+    --quiet --mc 3 (a couple of seconds). The run must say what it was told ("wave-2 knobs: ...", typed here a second
+    time) and its timeline player ("this player: ...", seed 3, 3 runs) must be what simulate() gives with the same
+    knobs, and not what it gives without them."""
+    EVERYTHING = "; ".join([
+        "pity at 100 / 40 / 50 / 75 spins",
+        "Index prizes 150 / 360 / 900 / 2,400 / 6,000 / 15,000 / 30,000 and +1% Cash a set (cap +7%), 0 set(s) held from minute 0",
+        "obby one-time Tokens at minutes 10, 40, 90",
+        "the day's three tasks (65-80 Tokens) a 30-minute play day",
+        "Double Rewards 0.125 h of a 30-minute play day at 135 battle Tokens an hour (16.875 a day)"])
+    PRIZES = "Index prizes 150 / 360 / 900 / 2,400 / 6,000 / 15,000 / 30,000 and +1% Cash a set (cap +7%)"
+    # 120 Cloud spins at minute 5 for the timeline player of seed 1: one dry run reaches the count of 100 and three sets
+    # complete (a bigger grant gives every Monte Carlo player its pets too: 1,000 spins make a run of 30 s)
+    GRANT = (0, 5, 50 * 120)
+    LUCKY = ["--seed", "1", "--grant", "0@5,6000"]
+    # (flags, simulate() keywords of the same run, the settings line, the same run without the knob, what must show)
+    ALONE = [
+        (["--pity"] + LUCKY, dict(seed=1, pity=True, grant=[GRANT]), "pity at 100 / 40 / 50 / 75 spins",
+         dict(seed=1, grant=[GRANT]), lambda p: p["sure"][0] > 0),
+        (["--index"] + LUCKY, dict(seed=1, index=0, grant=[GRANT]), PRIZES + ", 0 set(s) held from minute 0",
+         dict(seed=1, grant=[GRANT]), lambda p: p["claimed"] >= 3 and p["index"] > 0),
+        (["--index", "3"], dict(index=3), PRIZES + ", 3 set(s) held from minute 0", dict(), lambda p: p["claimed"] == 3 and p["perk"] == 1.03),
+        (["--obby-once"], dict(obby=S.OBBY_NEW_PLAYER), "obby one-time Tokens at minutes 10, 40, 90", dict(), lambda p: p["obby"] == 275),
+        (["--obby-once", "10:Easy:first+bronze,40:Medium:gold"], dict(obby=[(10, "Easy", "first"), (10, "Easy", "bronze"), (40, "Medium", "gold")]),
+         "obby one-time Tokens at minutes 10, 40", dict(), lambda p: p["obby"] == 25 + 10 + 50),
+        (["--tasks"], dict(tasks="approved"), "the day's three tasks (65-80 Tokens) a 30-minute play day", dict(),
+         lambda p: p["days"] > 2 and 65 * p["days"] <= p["tasks"] <= 80 * p["days"]),
+        (["--tasks", "75"], dict(tasks=75), "tasks 75 Tokens a 30-minute play day", dict(), lambda p: p["days"] > 2 and p["tasks"] == 75 * p["days"]),
+        (["--tasks", "150", "--day-minutes", "90"], dict(tasks=150, day_minutes=90), "tasks 150 Tokens a 90-minute play day", dict(tasks=150),
+         lambda p: p["days"] > 0 and p["tasks"] == 150 * p["days"]),
+        (["--double", "0.125", "--battle-tokens", "135"], dict(double=0.125, battle_tokens=135),
+         "Double Rewards 0.125 h of a 30-minute play day at 135 battle Tokens an hour (16.875 a day)", dict(), lambda p: p["double"] > 0),
+    ]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.plain_code, cls.plain = run_sim(QUICK)
+
+    def timeline(self, seed=3, **kw):
+        return as_printed(S.simulate(seed=seed, runs=3, **kw))
+
+    def test_the_plain_run_has_no_knob_line(self):
+        self.assertIn(self.plain_code, (0, 1), self.plain)
+        self.assertIsNone(settings(self.plain))
+        self.assertIsNone(this_player(self.plain))
+
+    def test_every_knob_at_once(self):
+        flags = ["--obby-once", "--tasks", "--pity", "--index", "--double", "0.125", "--battle-tokens", "135"]
+        code, text = run_sim(QUICK + flags)
+        self.assertIn(code, (0, 1), text)
+        self.assertEqual(settings(text), self.EVERYTHING)
+        got = this_player(text)
+        self.assertEqual(got, self.timeline(pity=True, index=0, obby=S.OBBY_NEW_PLAYER, tasks="approved", double=0.125, battle_tokens=135))
+        self.assertEqual(got["obby"], 275)
+        self.assertTrue(got["days"] > 2 and 65 * got["days"] <= got["tasks"] <= 80 * got["days"], got)
+        self.assertGreater(got["double"], 0)
+        self.assertGreater(got["spins"], 0)
+        print("  command line, every knob: %s" % text[text.index("this player:"):].split("\n")[0][:170])
+
+    def test_each_flag_alone(self):
+        for flags, kw, line, without, shows in self.ALONE:
+            code, text = run_sim(QUICK + flags)
+            self.assertIn(code, (0, 1), (flags, text))
+            self.assertEqual(settings(text), line, flags)
+            got = this_player(text)
+            self.assertEqual(got, self.timeline(**kw), flags)
+            self.assertNotEqual(got, self.timeline(**without), flags)
+            self.assertTrue(shows(got), (flags, got))
+            self.assertNotEqual(text, self.plain, flags)
+
+
+class HeldSetsFloor(unittest.TestCase):
+    """OWNER QUESTION 3 MAY TURN THIS (KNOBS_REPORT.md): which band a row with the Index perk is judged on. As built, the
+    sets --index N holds from minute 0 pick the paid band (Villa, first prestige, first EVOLVE, prestige gems) the way
+    --cash-mult does (PLAN 2.6 point 3: "a row with the perk on is judged on its own floor"; step 4: "114 min on a floor
+    of 112"), and a set claimed on the way moves none. If the owner says no, this check is turned with the one line in
+    run_report (TARGETS_PAID(max(CASH_MULT * index_held(), ...))), not the other way round."""
+
+    def band(self, flags):
+        code, text = run_sim(QUICK + flags)
+        self.assertIn(code, (0, 1), (flags, text))
+        return bands(text)
+
+    def test_held_sets_pick_the_band_of_the_same_cash_mult(self):
+        plain = self.band([])
+        self.assertTrue(all(plain.values()), plain)
+        for knob, same in ((["--index", "7"], ["--cash-mult", "1.07"]), (["--index", "3"], ["--cash-mult", "1.03"]),
+                           (["--cash-mult", "2", "--index", "7"], ["--cash-mult", "2.14"])):
+            got = self.band(knob)
+            self.assertEqual(got, self.band(same), knob)
+            self.assertNotEqual(got, plain, knob)
+        print("  held sets: --index 7 is judged on %s (the plain player on %s)" % (self.band(["--index", "7"]), plain))
+
+    def test_no_set_held_is_the_plain_band(self):
+        self.assertEqual(self.band(["--index"]), self.band([]))
+        lucky = CommandLine.LUCKY  # three sets claimed on the way (seed 1, 120 spins at minute 5) move no band
+        code, text = run_sim(QUICK + ["--index"] + lucky)
+        self.assertGreaterEqual(this_player(text)["claimed"], 3, text)
+        self.assertEqual(bands(text), self.band(lucky))
 
 
 class OffIsIdentical(unittest.TestCase):

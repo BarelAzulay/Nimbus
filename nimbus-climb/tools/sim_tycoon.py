@@ -737,6 +737,10 @@ def hatch(rng, roulette, mode, pets, minute, knobs, res):
                 if prize:
                     res.index_sets.append((minute, p["r"], prize))
                     res.index_tokens += prize
+                    if res.index_tokens > sum(INDEX_PRIZES):  # each set pays once; past that the prize spins would feed
+                        # each other without end (and fill the PC's memory), so a broken rule stops the run instead
+                        raise RuntimeError("--index paid %s Tokens, more than its seven prizes (%s): a set was paid twice" % (
+                            money(res.index_tokens), money(sum(INDEX_PRIZES))))
                     knobs.wallet += prize
                     knobs.perk = knobs.book.perk()
         elif mode == "one" and not pets:
@@ -826,6 +830,8 @@ class Result:
         self.task_tokens = 0
         self.double_days = []  # --double: the doubled battle Tokens by play day
         self.double_tokens = 0
+        self.cash_factor = []  # (second, the Cash factor that scoop paid) at each scoop whose factor changed: --cash-mult
+                               # x the Index perk [I14] (the first scoop included)
         self.knob_spins = 0  # Cloud spins the knob Tokens bought
         self.wallet = 0.0  # knob Tokens left at the end (under one spin)
         self.at_p1 = None  # at the first prestige: (sets claimed, knob Tokens earned, knob spins)
@@ -994,6 +1000,8 @@ def simulate(seed=1, runs=3, mode="random", max_minutes=900, ring=None, feed_sha
         last_scoop = t
         next_scoop = t + SCOOP_EVERY
         cash += lawn * cash_mult  # the x2 Cash pass pays at the scoop (the lawn, the piles and the berries stay base)
+        if not res.cash_factor or res.cash_factor[-1][1] != cash_mult:
+            res.cash_factor.append((t, cash_mult))
         lawn = 0
         kl = st.get("Kitchen", 0)
         # --- feeding: berries from the Berry Farm (no Cash); the kid feeds whenever it scoops ---
