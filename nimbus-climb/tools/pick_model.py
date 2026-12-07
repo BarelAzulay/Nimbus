@@ -12,7 +12,7 @@ unknown kind fails: it never guesses low. It picks the route only; the speed sco
 import argparse
 import sys
 
-HAIKU, SONNET, OPUS, FABLE = "Haiku 5.5", "Sonnet 5.5", "Opus 5.5", "Fable 5.1"
+HAIKU, SONNET, OPUS, FABLE = "Haiku 5.5", "Sonnet 5.5", "Opus 5.5", "Fable 5.2"
 MODELS = (HAIKU, SONNET, OPUS, FABLE)  # cheapest first
 EFFORTS = ("low", "medium", "high", "xhigh", "max")  # the owner's "easy" = low, "extra high" = xhigh
 LEVELS = ("easy", "medium", "high", "xhigh", "ultracode")  # whole-job levels; ultracode is a way to run a job, not an effort

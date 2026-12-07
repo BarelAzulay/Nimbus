@@ -1,13 +1,13 @@
 # Model and effort router (which model, what effort, for which job)
 
 Date: 2026-11-01. Status: **standing rule** (owner's ask: "a program that knows when to use which model for what AND what
-effort"). It refines the law in `ABSOLUTE_RULES.md` ("Opus 5.5 builds and implements; Fable 5.1 does the hardest design,
+effort"). It refines the law in `ABSOLUTE_RULES.md` ("Opus 5.5 builds and implements; Fable 5.2 does the hardest design,
 review, judging and adversarial verification"); it never replaces it. This is the routing table; `tools/pick_model.py` is the
 program that holds it as data, so a change here goes there too.
 
 ## The words
 
-- Models, costliest first: **Fable 5.1**, **Opus 5.5**, **Sonnet 5.5**, **Haiku 5.5**.
+- Models, costliest first: **Fable 5.2**, **Opus 5.5**, **Sonnet 5.5**, **Haiku 5.5**.
 - Efforts of a workflow agent or an Agent call: **low, medium, high, xhigh, max**. The owner's "easy" = low, "extra high" = xhigh.
 - **Ultracode** is not an effort. It is a way of running a whole job: several workflows in sequence, adversarial verification,
   completeness critics, loop-until-dry, and token cost is not the constraint (section 3).
