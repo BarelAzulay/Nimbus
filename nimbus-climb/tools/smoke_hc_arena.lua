@@ -1855,6 +1855,21 @@ local function clientScenarios()
 								fmt("head %s, legend %s, chips %s", head and show(rect(head)) or "-", show(lr), facts and show(rect(facts)) or "-"))
 							legendFits(tag .. " raid", labels, rect(tile))
 							formRule(tag .. " raid", legend, labels, long, size.tile)
+							-- (Fable gate round 1) a word's width follows its icon's inset at once: PixelIcon.Lead insets a lead again on
+							-- a new rest scale (PixelIcon.Whole: 24 design px at 1, 30 at 0.8), so the row keeps laying out what FitLegend
+							-- counts whichever signal comes first (6 px more inset: 6 px wider; back again)
+							local pad = (size.w == 844 and labels[3]) and labels[3]:FindFirstChildOfClass("UIPadding") or nil
+							if size.w == 844 and T.check(pad ~= nil, tag .. " raid: (setup) the 'Rewards' word has its icon's inset") then
+								local word, old = labels[3], pad.PaddingLeft
+								local before = word.Size.X.Offset
+								pad.PaddingLeft = UDim.new(old.Scale, old.Offset + 6)
+								local grown = word.Size.X.Offset
+								pad.PaddingLeft = old
+								local back = word.Size.X.Offset
+								T.check(math.abs(grown - before - 6) < 0.5 and math.abs(back - before) < 0.5,
+									tag .. " raid: a legend word's width follows its icon's inset at once (6 px more inset, 6 px wider; back again)",
+									fmt("width %.1f, with 6 px more inset %.1f, back %.1f", before, grown, back))
+							end
 						end
 					end
 					pcall(AC.Close)
