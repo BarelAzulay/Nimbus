@@ -82,7 +82,18 @@
 --                         and its intro line stays where the panel has the room (PC, a Mid team on the phones):
 --                         must-not-change parts, green on the base. (Fix round 1) A turn or a shorter window with the
 --                         panel left open (1280x720 -> 1280x400, 390x844 -> 844x390) decides the intro again: the rows and
---                         their Dare buttons stay inside the body, one legend row
+--                         their Dare buttons stay inside the body, one legend row.
+--                         (Fable gate round 1) The check runs with the renderer's font metrics (the mock's AutomaticSize
+--                         measure swapped for SmokeCommon.RealWidth, as dump_gui's installMetrics swaps it; PLAN.md
+--                         section 0). The words' form is held, not "either": the legend shows the FIRST of "Boss level /
+--                         Boss hits / Rewards" with 16 px gaps, the same with 8 px gaps, "Level / Hits / Rewards" whose row
+--                         fits, as the row is laid out (a word's box: its Size offset, or with an automatic width the
+--                         wider of that and its text at real width plus its icon's inset; the long boxes read where the
+--                         long words show). Sizes 667x375, 736x414 and 568x320 join the four: the Raid tile reads the
+--                         long words at 667x375 and 736x414, the dare panel at 568x320; the tile keeps the short words at
+--                         568x320 and 390x844 (the long row does not fit there). The turn cases ask exactly one legend row
+--                         with its three words and icons, under the intro where one shows and above the rows, and turn
+--                         back (1280x400 -> 1280x720, 844x390 -> 390x844) with the intro line asked again
 --   hc_guide_here_words   (fix round 1; the hc-signs handover, PLAN.md section 4 lane hc-arena and section 13) at the Storm
 --                         Altar gate the travel guide's chip reads "You're here" over "tap Enter" on touch (the gate
 --                         prompt's action, as the touch prompt card names it under its TAP cap; was the bare "tap"), at
@@ -1564,14 +1575,199 @@ local function clientScenarios()
 		T.check(#size == 0, tag .. ": every word is 14 screen px or more", table.concat(size, "; "))
 	end
 
+	-- (Fable gate round 1) the renderer's font metrics for the mock's layout: its AutomaticSize measure (resolveSize ->
+	-- measureContent -> textExtent, one shared upvalue) and Mock.TextExtent (TextBounds) take SmokeCommon.RealWidth, as
+	-- dump_gui's installMetrics swaps them for the renders (PLAN.md section 0: never the mock's flat 0.5 em). Same contract
+	-- as the mock's own textExtent: the width and height at the label's TextSize, wrapped on spaces at `limit`. Returns the
+	-- function that puts the mock's own measure back (nil + the reason when the measure was not found)
+	local function realMetrics()
+		local Theme = shared("Theme")
+		local function up(fn, name)
+			if type(fn) ~= "function" or type(debug) ~= "table" or not debug.getupvalue then
+				return nil
+			end
+			local i = 1
+			while true do
+				local n, v = debug.getupvalue(fn, i)
+				if n == nil then
+					return nil
+				end
+				if n == name then
+					return v, i
+				end
+				i = i + 1
+			end
+		end
+		local function flush()
+			local j = rawget(_G, "jit")
+			if type(j) == "table" and type(j.flush) == "function" then
+				pcall(j.flush)
+			end
+		end
+		local function realExtent(inst, limit)
+			local text = tostring(inst.Text or "")
+			if inst.RichText then
+				text = text:gsub("<[^>]*>", "")
+			end
+			local size = tonumber(inst.TextSize) or 14
+			local font = (Theme and type(Theme.FontOf) == "function" and Theme.FontOf(inst)) or inst.Font
+			local function width(s)
+				return SmokeCommon.RealWidth(s, size, font) or (#s * size * 0.5)
+			end
+			local space = width(" ")
+			local maxW, lines = 0, 0
+			for raw in (text .. "\n"):gmatch("([^\n]*)\n") do
+				local full = width(raw)
+				if limit and limit > 0 and full > limit + 0.01 then
+					local cur, rows = 0, 1
+					for word in raw:gmatch("%S+") do
+						local wl = width(word)
+						if cur > 0 and cur + space + wl > limit then
+							rows = rows + 1
+							maxW = math.max(maxW, cur)
+							cur = 0
+						end
+						cur = (cur > 0) and (cur + space + wl) or wl
+					end
+					maxW = math.max(maxW, cur)
+					lines = lines + rows
+				else
+					maxW = math.max(maxW, full)
+					lines = lines + 1
+				end
+			end
+			return maxW, lines * size * (tonumber(inst.LineHeight) or 1)
+		end
+		local computeBox = up(Mock.GuiBox, "computeBox")
+		local placeIn = up(computeBox, "placeIn")
+		local resolveSize = up(placeIn, "resolveSize")
+		local measureContent = up(resolveSize, "measureContent")
+		local original, index = up(measureContent, "textExtent")
+		if not index then
+			return nil, "the mock's text measure (textExtent) was not found"
+		end
+		local originalPublic = Mock.TextExtent
+		debug.setupvalue(measureContent, index, realExtent)
+		Mock.TextExtent = realExtent
+		Mock.GuiEpoch = (Mock.GuiEpoch or 0) + 1
+		flush()
+		return function()
+			debug.setupvalue(measureContent, index, original)
+			Mock.TextExtent = originalPublic
+			Mock.GuiEpoch = (Mock.GuiEpoch or 0) + 1
+			flush()
+		end
+	end
+
+	-- (Fable gate round 1) a legend word's box in design px as Roblox lays it out: its Size offset; with an automatic width
+	-- the wider of that and its text at the renderer's real width plus its padding (the lead icon's inset). Roblox sizes an
+	-- automatic box in the label's own (pre-UIScale) space; the mock adds the text unscaled to the scaled padding, so its
+	-- AbsoluteSize under a UIScale under 1 is no measure of what Roblox lays out
+	local function designBox(l)
+		local w = l.Size.X.Offset
+		local auto = l.AutomaticSize
+		if auto == Enum.AutomaticSize.X or auto == Enum.AutomaticSize.XY then
+			local pad = l:FindFirstChildOfClass("UIPadding")
+			local inset = pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) or 0
+			local real = SmokeCommon.RealWidth(tostring(l.Text), l.TextSize, l.Font) or 0
+			w = math.max(w, real + inset)
+		end
+		return w
+	end
+	local FORM_WORDS = { "'Boss level', 'Boss hits', 'Rewards' 16 px apart", "'Boss level', 'Boss hits', 'Rewards' 8 px apart", "'Level', 'Hits', 'Rewards'" }
+	-- (Fable gate round 1) the legend shows the FIRST form whose row, as it is laid out, fits the legend row's width (in
+	-- design px: the row's width over its scale): the long words 16 px apart, the long words 8 px apart, the short words.
+	-- `long` (a table the scenario keeps): the long words' boxes, read off the first legend that shows them (a box is design
+	-- px, so it is the same on every screen). `want` ("long" / "short" / nil): the words this size must show, named by the
+	-- gate (the rule decides them too; a named size says it in words)
+	local function formRule(tag, legend, labels, long, want)
+		local layout = legend and legend:FindFirstChildOfClass("UIListLayout")
+		if not T.check(layout ~= nil and #labels == 3, tag .. ": (setup) the legend row has its list layout and three words") then
+			return
+		end
+		local k = scaleOf(legend)
+		local room = legend.AbsoluteSize.X / k
+		local gap = layout.Padding.Offset
+		local isLong = labels[1].Text == LEGEND[1][1]
+		local boxes, used = {}, gap * (#labels - 1)
+		for i, l in ipairs(labels) do
+			boxes[i] = designBox(l)
+			used = used + boxes[i]
+		end
+		if isLong and not long.boxes then
+			long.boxes, long.from = boxes, tag
+		end
+		local shown = isLong and (gap >= 16 and 1 or 2) or 3
+		local how = fmt("shown %s (gaps %d); the row %.1f design px (%.1f px at scale %.3f); its words and gaps as laid out %.1f (%.1f + %.1f + %.1f)",
+			FORM_WORDS[shown], gap, room, legend.AbsoluteSize.X, k, used, boxes[1], boxes[2], boxes[3])
+		T.check(used <= room + 0.5, tag .. ": the shown words and gaps fit the legend row as it is laid out", how)
+		if not T.check(long.boxes ~= nil, tag .. ": (setup) the long words' boxes were read where they show", how) then
+			return
+		end
+		local sum = long.boxes[1] + long.boxes[2] + long.boxes[3]
+		local expect = (sum + 32 <= room + 0.5) and 1 or ((sum + 16 <= room + 0.5) and 2 or 3)
+		T.check(shown == expect, tag .. ": the legend shows the first form whose row fits: " .. FORM_WORDS[expect],
+			how .. fmt("; the long words' boxes %.1f + %.1f + %.1f (read at %s): %.1f with 16 px gaps, %.1f with 8", long.boxes[1], long.boxes[2], long.boxes[3],
+				tostring(long.from), sum + 32, sum + 16))
+		if want then
+			T.check((want == "long") == isLong, tag .. ": the legend reads " .. (want == "long" and "'Boss level', 'Boss hits', 'Rewards'" or "'Level', 'Hits', 'Rewards' (the long row does not fit)"), how)
+		end
+	end
+
+	-- the dare panel `win`'s legend: exactly one row with its three words and icons in the muted ink, under the intro
+	-- where one shows and above the tier rows, one line, whole, inside the panel's list, in the form the rule picks.
+	-- -> the intro label shown (or nil)
+	local function dareLegend(dtag, win, MUTED, long, want)
+		local rows = find(win, "Rows")
+		local legend, labels, bad = readLegend(win, MUTED, true)
+		T.check(legend ~= nil and #bad == 0, dtag .. ": one legend row: crown 'Boss level', sword 'Boss hits', coin 'Rewards' in the muted ink (or 'Level', 'Hits', 'Rewards' where the row is too narrow)",
+			table.concat(bad, "; "))
+		local intro = find(rows, "Intro")
+		intro = (intro and shown(intro)) and intro or nil
+		local firstRow = nil
+		for _, d in ipairs(rows and rows:GetChildren() or {}) do
+			if d.Name:match("^Row_") and shown(d) and (not firstRow or d.AbsolutePosition.Y < firstRow.AbsolutePosition.Y) then
+				firstRow = d
+			end
+		end
+		if legend then
+			local lr = rect(legend)
+			T.check(firstRow ~= nil and lr.B <= rect(firstRow).Y + 0.5 and (intro == nil or rect(intro).B <= lr.Y + 0.5),
+				dtag .. ": the legend lies above the tier rows (and under the intro where it shows)",
+				fmt("intro %s, legend %s, first row %s", intro and show(rect(intro)) or "-", show(lr), firstRow and show(rect(firstRow)) or "-"))
+			legendFits(dtag, labels, rect(rows))
+			formRule(dtag, legend, labels, long, want)
+		end
+		return intro
+	end
+	-- the dare panel's rows `ids` and their Dare buttons inside the panel's body: -> ok, how
+	local function rowsInside(win, ids)
+		local content = find(win, "Content")
+		local box = content and rect(content)
+		local out, n = {}, 0
+		for _, id in ipairs(ids) do
+			local row, dare = find(win, "Row_" .. id), find(win, "Dare_" .. id)
+			if row and dare then
+				n = n + 1
+				if not (box and inside(rect(row), box) and inside(rect(dare), box)) then
+					out[#out + 1] = fmt("%s row %s, Dare %s", id, show(rect(row)), show(rect(dare)))
+				end
+			end
+		end
+		return n == #ids and #out == 0, fmt("%d rows in %s; %s", n, show(box), table.concat(out, "; "))
+	end
+
 	-- hc_c52_tier_legend: the dare panel and the Raid page's "Your tier" tile each show ONE muted legend row - crown "Boss
 	-- level", sword "Boss hits", coin "Rewards", each word led by its icon - above the chips (the dare panel: under the intro;
-	-- the tile: under its caption), whole on one line inside its box at 1280x720 and 844x390 (the 66% dock), 640x360 and
-	-- 390x844 (there the short words may show: the first after picture cut "Rewar" at the portrait tile's edge); the dare
-	-- panel's rows (a Starter team: Mid, High, Max; on the phones a Mid team too: High, Max) and their Dare buttons stay
-	-- inside the panel, and its intro line stays where the panel has the room (PC; a Mid team's two rows on the phones). Red
-	-- on held-calls dab6f662 (no legend); the rows inside the panel and the intro line are must-not-change parts (green there
-	-- too, but for 640x360's rows, which the base already ran past the panel's body: not asked there)
+	-- the tile: under its caption), whole on one line inside its box; the dare panel's rows (a Starter team: Mid, High, Max;
+	-- on the phones a Mid team too: High, Max) and their Dare buttons stay inside the panel, and its intro line stays where
+	-- the panel has the room (PC; a Mid team's two rows on the short landscape phones). Red on held-calls dab6f662 (no
+	-- legend); the rows inside the panel and the intro line are must-not-change parts (green there too, but for 640x360's
+	-- rows, which the base already ran past the panel's body: not asked there).
+	-- (Fable gate round 1, the gate's major) With the renderer's font metrics (realMetrics). The words' form is the first
+	-- whose row, as laid out, fits (formRule), at every size: 7a821b2a learned a growth ratio from the mock's automatic
+	-- widths while the window popped open (scale 0.688) and dropped "Boss" on landscape phones up to 736 px wide (the Raid
+	-- tile at 640x360, 667x375, 736x414; the dare panel at 568x320) where the long row fits
 	S.hc_c52_tier_legend = guarded("hc_c52_tier_legend", function()
 		local AC = client("Controllers/ArenaController")
 		local RG = client("Controllers/RaidGateController")
@@ -1583,24 +1779,40 @@ local function clientScenarios()
 		end
 		local MUTED = Theme.Sign.TextMuted
 		local saved = St and type(St.Get) == "function" and St.Get() or nil
+		local restoreMetrics, why = realMetrics()
+		if not T.check(restoreMetrics ~= nil, "hc c52: (setup) the mock lays text out at the renderer's font metrics", tostring(why)) then
+			return
+		end
 		pcall(RG.Init)
 		pcall(AC.Init)
+		local long = {} -- the long words' boxes (formRule)
 		local ok, err = pcall(function()
-			-- { w, h, touch, the rows-inside pin, the short words allowed }: PC and the 66% dock of a short landscape phone (the
-			-- long words: the pitched form), the shortest landscape phone (640x360: a Starter team's three rows already ran
-			-- past the panel's body at dab6f662, so the rows pin is not asked there; the legend still is) and a portrait phone
-			-- (its narrow "Your tier" tile: the short words may show, still on one line, whole)
-			for _, size in ipairs({ { 1280, 720, false, true, false }, { 844, 390, true, true, false }, { 640, 360, true, false, true }, { 390, 844, true, true, true } }) do
-				at(size[1], size[2], size[3], function(sz)
+			-- PC and the 66% dock of a short landscape phone (the long words: the pitched form); the landscape phones 736x414,
+			-- 667x375, 640x360 and 568x320 (Fable gate round 1: the tile's row fits the long words at 640x360 and wider, the
+			-- dare panel's at 568x320, the tile's not at 568x320); a portrait phone (its narrow "Your tier" tile: the short
+			-- words). rows: the rows-inside pin (not asked at 640x360: a Starter team's three rows already ran past the panel's
+			-- body at dab6f662, nor at the sizes this round added, which the legend brought here); intro: a Mid team's intro
+			-- line pinned on the phone; dare / tile: the words the gate named for that size (the rule holds every size)
+			local SIZES = {
+				{ w = 1280, h = 720, touch = false, rows = true, intro = true, dare = "long", tile = "long" },
+				{ w = 844, h = 390, touch = true, rows = true, intro = true, dare = "long", tile = "long" },
+				{ w = 736, h = 414, touch = true, rows = false, intro = false, tile = "long" },
+				{ w = 667, h = 375, touch = true, rows = false, intro = false, tile = "long" },
+				{ w = 640, h = 360, touch = true, rows = false, intro = true },
+				{ w = 568, h = 320, touch = true, rows = false, intro = false, dare = "long", tile = "short" },
+				{ w = 390, h = 844, touch = true, rows = true, intro = true, tile = "short" },
+			}
+			for _, size in ipairs(SIZES) do
+				at(size.w, size.h, size.touch, function(sz)
 					local tag = "hc c52 " .. sz
 					lp:SetAttribute("InBattle", nil)
 					KC.toClient("ArenaState", { Raid = { BossId = "frost_wyrm", Name = "Frost Wyrm", Active = false, FloorHiddenIn = 0, Fights = {}, Closed = {}, NextBossIn = 300 },
 						Double = { Active = false }, Leaderboard = {} })
 					KC.advance(0.3)
-					-- the dare panel: a Starter team dares Mid, High and Max (the longest list); on the short landscape phone also
-					-- a Mid team (High and Max), where the intro line has the room it needs and must stay
+					-- the dare panel: a Starter team dares Mid, High and Max (the longest list); on the phones also a Mid team
+					-- (High and Max), where the intro line has the room it needs and must stay
 					local teams = { { "Starter", { ember_phoenix = 5, biscuit_bear = 3, sunbeam_bear = 1 }, { "Mid", "High", "Max" } } }
-					if size[3] then
+					if size.touch then
 						teams[2] = { "Mid", { ember_phoenix = 30, biscuit_bear = 20, sunbeam_bear = 10 }, { "High", "Max" } }
 					end
 					for _, team in ipairs(teams) do
@@ -1611,46 +1823,16 @@ local function clientScenarios()
 						KC.advance(1)
 						local win = find(pg(), "Dare")
 						if T.check(win ~= nil and shown(win) and RG.IsOpen(), dtag .. ": (setup) the dare panel opens") then
-							local rows = find(win, "Rows")
-							local legend, labels, bad = readLegend(win, MUTED, size[5])
-							T.check(legend ~= nil and #bad == 0, dtag .. ": one legend row: crown 'Boss level', sword 'Boss hits', coin 'Rewards' in the muted ink"
-								.. (size[5] and " (or 'Level', 'Hits', 'Rewards' where the row is too narrow)" or ""), table.concat(bad, "; "))
-							local intro = find(rows, "Intro")
-							intro = (intro and shown(intro)) and intro or nil
-							local firstRow = nil
-							for _, d in ipairs(rows and rows:GetChildren() or {}) do
-								if d.Name:match("^Row_") and shown(d) and (not firstRow or d.AbsolutePosition.Y < firstRow.AbsolutePosition.Y) then
-									firstRow = d
-								end
-							end
-							if legend then
-								local lr = rect(legend)
-								T.check(firstRow ~= nil and lr.B <= rect(firstRow).Y + 0.5 and (intro == nil or rect(intro).B <= lr.Y + 0.5),
-									dtag .. ": the legend lies above the tier rows (and under the intro where it shows)",
-									fmt("intro %s, legend %s, first row %s", intro and show(rect(intro)) or "-", show(lr), firstRow and show(rect(firstRow)) or "-"))
-								legendFits(dtag, labels, rect(rows))
-							end
+							local intro = dareLegend(dtag, win, MUTED, long, size.dare)
 							-- the intro line stays wherever the panel has the room for it: on PC, and beside a Mid team's two rows on
 							-- the short phone (only a Starter team's three rows there take its place: the plan's "rows inside")
-							if not size[3] or team[1] == "Mid" then
+							if not size.touch or (team[1] == "Mid" and size.intro) then
 								T.check(intro ~= nil and intro.Text == "Winning a dare pays that tier's rewards.", dtag .. ": the intro line shows", intro and intro.Text or "none")
 							end
 							-- (must not change: green on the base too) the rows and their Dare buttons stay inside the panel's body
-							local content = find(win, "Content")
-							local box = content and rect(content)
-							local out, n = {}, 0
-							for _, id in ipairs(team[3]) do
-								local row, dare = find(win, "Row_" .. id), find(win, "Dare_" .. id)
-								if row and dare then
-									n = n + 1
-									if not (box and inside(rect(row), box) and inside(rect(dare), box)) then
-										out[#out + 1] = fmt("%s row %s, Dare %s", id, show(rect(row)), show(rect(dare)))
-									end
-								end
-							end
-							if size[4] then
-								T.check(n == #team[3] and #out == 0, dtag .. ": (must not change) the " .. #team[3] .. " tier rows and their Dare buttons stay inside the panel's body",
-									fmt("%d rows in %s; %s", n, show(box), table.concat(out, "; ")))
+							if size.rows then
+								local okRows, how = rowsInside(win, team[3])
+								T.check(okRows, dtag .. ": (must not change) the " .. #team[3] .. " tier rows and their Dare buttons stay inside the panel's body", how)
 							end
 						end
 						pcall(RG.Close)
@@ -1662,9 +1844,9 @@ local function clientScenarios()
 					local arena = find(pg(), "Window_Arena")
 					local tile = find(find(arena, "Page_Raid"), "TierLine")
 					if T.check(tile ~= nil and shown(tile), tag .. " raid: (setup) the Raid page shows the 'Your tier' tile") then
-						local legend, labels, bad = readLegend(tile, MUTED, size[5])
-						T.check(legend ~= nil and #bad == 0, tag .. " raid: one legend row in the 'Your tier' tile: crown 'Boss level', sword 'Boss hits', coin 'Rewards' in the muted ink"
-							.. (size[5] and " (or 'Level', 'Hits', 'Rewards' where the row is too narrow)" or ""), table.concat(bad, "; "))
+						local legend, labels, bad = readLegend(tile, MUTED, true)
+						T.check(legend ~= nil and #bad == 0, tag .. " raid: one legend row in the 'Your tier' tile: crown 'Boss level', sword 'Boss hits', coin 'Rewards' in the muted ink (or 'Level', 'Hits', 'Rewards' where the row is too narrow)",
+							table.concat(bad, "; "))
 						local head, facts = tile:FindFirstChild("Head"), tile:FindFirstChild("Facts")
 						if legend then
 							local lr = rect(legend)
@@ -1672,6 +1854,7 @@ local function clientScenarios()
 								tag .. " raid: the legend lies under the caption and above the chips",
 								fmt("head %s, legend %s, chips %s", head and show(rect(head)) or "-", show(lr), facts and show(rect(facts)) or "-"))
 							legendFits(tag .. " raid", labels, rect(tile))
+							formRule(tag .. " raid", legend, labels, long, size.tile)
 						end
 					end
 					pcall(AC.Close)
@@ -1680,9 +1863,12 @@ local function clientScenarios()
 			end
 			-- (fix round 1, the review's minor) a screen turned, or a window made shorter, with the dare panel left open (no
 			-- new open): whether the intro gives way is decided again, so a Starter team's three rows and their Dare buttons
-			-- stay inside the panel's body, and the legend stays one row. Red on 075f176f (decided only at the open: 1280x720
-			-- -> 1280x400 left the Max row 6.4 px past the body, 390x844 -> 844x390 its Dare button too); green on dab6f662
-			-- (no legend: its 386 design px fit)
+			-- stay inside the panel's body. Red on 075f176f (decided only at the open: 1280x720 -> 1280x400 left the Max row
+			-- 6.4 px past the body, 390x844 -> 844x390 its Dare button too); green on dab6f662 (no legend: its 386 design px fit).
+			-- (Fable gate round 1, minor) After the turn exactly one legend row with its three words and icons, under the intro
+			-- where one shows and above the rows, in the form its new width takes (was "at most one legend row": a panel that
+			-- lost its legend on a turn passed); then the screen turns back (1280x400 -> 1280x720, 844x390 -> 390x844), the
+			-- panel still open: the rows inside, the legend as before, and the intro line back where it showed at the open
 			local STARTER = { "Starter", { ember_phoenix = 5, biscuit_bear = 3, sunbeam_bear = 1 }, { "Mid", "High", "Max" } }
 			for _, turn in ipairs({ { { 1280, 720, false }, { 1280, 400, false } }, { { 390, 844, true }, { 844, 390, true } } }) do
 				local a, b = turn[1], turn[2]
@@ -1695,33 +1881,39 @@ local function clientScenarios()
 					KC.advance(0.3)
 					RG.OpenDare()
 					KC.advance(1)
-					at(b[1], b[2], b[3], function(tagB)
-						local ttag = fmt("hc c52 turn %s -> %s, the dare panel left open (Starter team)", tagA, tagB)
+					local otag = fmt("hc c52 turn: the dare panel opened at %s (Starter team)", tagA)
+					local winA = find(pg(), "Dare")
+					local introAtOpen = nil
+					if T.check(winA ~= nil and shown(winA) and RG.IsOpen(), otag .. ": (setup) the panel opens") then
+						introAtOpen = dareLegend(otag, winA, MUTED, long, nil) ~= nil
+						T.check(introAtOpen, otag .. ": the intro line shows at the open (the panel has the room for it here)")
+					end
+					local tagB = nil
+					at(b[1], b[2], b[3], function(sz)
+						tagB = sz
+						local ttag = fmt("hc c52 turn %s -> %s, the dare panel left open (Starter team)", tagA, sz)
 						local win = find(pg(), "Dare")
 						if T.check(win ~= nil and shown(win) and RG.IsOpen(), ttag .. ": (setup) the panel is still open") then
-							local content = find(win, "Content")
-							local box = content and rect(content)
-							local out, n = {}, 0
-							for _, id in ipairs(STARTER[3]) do
-								local row, dare = find(win, "Row_" .. id), find(win, "Dare_" .. id)
-								if row and dare then
-									n = n + 1
-									if not (box and inside(rect(row), box) and inside(rect(dare), box)) then
-										out[#out + 1] = fmt("%s row %s, Dare %s", id, show(rect(row)), show(rect(dare)))
-									end
-								end
-							end
-							T.check(n == #STARTER[3] and #out == 0, ttag .. ": the three tier rows and their Dare buttons stay inside the panel's body",
-								fmt("%d rows in %s; %s", n, show(box), table.concat(out, "; ")))
-							local legends = 0
-							for _, d in ipairs(win:GetDescendants()) do
-								if d.Name == "Legend" and d:IsA("GuiObject") and shown(d) then
-									legends = legends + 1
-								end
-							end
-							T.check(legends <= 1, ttag .. ": at most one legend row", legends .. " legend rows")
+							local okRows, how = rowsInside(win, STARTER[3])
+							T.check(okRows, ttag .. ": the three tier rows and their Dare buttons stay inside the panel's body", how)
+							dareLegend(ttag, win, MUTED, long, nil)
 						end
 					end)
+					-- the turn back: the inner case put the first screen back (its touch keys too, as the outer case set them)
+					local MC = a[3] and client("Controllers/MovementController") or nil
+					if MC and type(MC._TouchButtons) == "function" then
+						MC._TouchButtons(true)
+					end
+					KC.advance(1)
+					local btag = fmt("hc c52 turn back %s -> %s, the dare panel left open (Starter team)", tostring(tagB), tagA)
+					local win = find(pg(), "Dare")
+					if T.check(win ~= nil and shown(win) and RG.IsOpen(), btag .. ": (setup) the panel is still open") then
+						local okRows, how = rowsInside(win, STARTER[3])
+						T.check(okRows, btag .. ": the three tier rows and their Dare buttons stay inside the panel's body", how)
+						local intro = dareLegend(btag, win, MUTED, long, nil)
+						T.check(introAtOpen == true and intro ~= nil and intro.Text == "Winning a dare pays that tier's rewards.",
+							btag .. ": the intro line shows again, as it did at the open", intro and intro.Text or "none")
+					end
 					pcall(RG.Close)
 					KC.advance(0.6)
 				end)
@@ -1730,6 +1922,7 @@ local function clientScenarios()
 		T.check(ok, "hc c52: the cases ran", tostring(err))
 		pcall(RG.Close)
 		pcall(AC.Close)
+		restoreMetrics()
 		if saved then
 			KC.toClient("ProfileSync", saved)
 			KC.advance(0.3)
