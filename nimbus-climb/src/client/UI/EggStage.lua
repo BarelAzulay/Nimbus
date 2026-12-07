@@ -513,8 +513,9 @@ function H.remote(name)
 	return ok and remote or nil
 end
 
--- the text's width (TextService: the real font). K.MEASURE(text, size, font) replaces it when set: tools/dump_gui.lua's
--- renders pass the renderer's font metrics (the mock's GetTextSize is a flat 0.5 em per character)
+-- the text's width (TextService: the role's Enum font, measured 1:1: for a FontFace role not the face it draws, see
+-- H.wideW / H.drawnW). K.MEASURE(text, size, font) replaces it when set: tools/dump_gui.lua's renders pass the renderer's
+-- font metrics (the mock's GetTextSize is a flat 0.5 em per character)
 function H.textW(text, size, role)
 	local font = Theme.Fonts[role] or Theme.Fonts.Body
 	local ok, v = pcall(function()
@@ -530,9 +531,40 @@ function H.textW(text, size, role)
 end
 
 -- (held-calls I1) H.textW widened by the role's Theme.MeasureSpare (a Nunito-faced Body / Label draws about 6 % wider
--- than its Enum font measures): the width a new box of words needs, never short
+-- than its Enum font measures): the width a new box of words needs. (Fable gate 2 round 1) H.textW itself is NOT
+-- spared: it passes the role's Enum font, which Theme.Measure measures 1:1 (Builder Sans Bold for Body), while the label
+-- draws Nunito ExtraBold, 0.99 to 1.19 x as wide (its digits are tabular). A box sized from a measure can hold the words;
+-- words placed from one (aligned to a measured end) can collide: H.drawnW places them
 function H.wideW(text, size, role)
 	return H.textW(text, size, role) * ((Theme.MeasureSpare and Theme.MeasureSpare[role]) or 1)
+end
+
+-- (Fable gate 2 round 1) the product of the UIScales on `obj` and above it, up to its ScreenGui (TextBounds is screen px)
+function H.scaleAbove(obj)
+	local s, cur = 1, obj
+	while cur and not cur:IsA("LayerCollector") do
+		local ui = cur:IsA("GuiObject") and cur:FindFirstChildOfClass("UIScale") or nil
+		if ui and ui.Scale > 0 then
+			s = s * ui.Scale
+		end
+		cur = cur.Parent
+	end
+	return s
+end
+
+-- (Fable gate 2 round 1, the live-measure finding) a label's DRAWN width for the text it holds now, in its own px: the
+-- engine's TextBounds (the face it really draws), back through every UIScale above it. While that reads 0 (a face still
+-- loading, a label not laid out yet) the role's spared measure of the text with its digits as zeros (Nunito's digits are
+-- tabular, 0.64 em; Builder Sans's "1" is 0.41 em), close to the drawn words; the caller places the words again when
+-- TextBounds arrives (H.drawnChanged)
+function H.drawnW(label, size, role)
+	local ok, b = pcall(function()
+		return label.TextBounds.X
+	end)
+	if ok and type(b) == "number" and b > 0 then
+		return b / H.scaleAbove(label)
+	end
+	return H.wideW((tostring(label.Text):gsub("%d", "0")), size, role)
 end
 
 function H.tween(inst, seconds, goals, style, direction, overlay)
@@ -1843,16 +1875,29 @@ function B.cols(roll)
 			helper = HatchLook.Tag(col, "Helper", "GARDEN HELPER", "Primary", { ZIndex = 6 })
 		end
 		-- (held-calls I1, pick A) an x1 team offer's compare line on the sign, under the note (and the tag): the kit's pixel
-		-- sword, "Power 2.14K ·" in stone, the gold "Stronger than <weakest>!" (an empty slot: the Power part alone). One
-		-- CanvasGroup, so the chain fades it whole (K.ROWS.PowerLine lays it out)
+		-- sword, "Power 2.14K ·" in stone, the gold "Stronger than <weakest>!" (an empty slot: the Power part alone)
+		-- (K.ROWS.PowerLine lays it out). (Fable gate 2 round 1) A plain Frame, not a CanvasGroup (text drawn through a
+		-- CanvasGroup's texture can look softer than the note right above it): the chain fades the words as it fades the
+		-- note's, and the sword through its host label (Mark: PixelIcon.Host follows the label's TextTransparency). A line
+		-- label's TextBounds (the face it draws) places the sign again when it changes (H.drawnChanged); so does the note's
+		-- under an inline GARDEN HELPER tag (568x320: the tag stands after the note's drawn words)
 		local line = nil
 		if roll.N == 1 and roll.Offer and roll.Offer.Line then
-			line = Util.Create("CanvasGroup", { Name = "PowerLine", BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 6, Parent = col })
-			H.frame(line, "Mark", { ZIndex = 6 })
-			for _, spec in ipairs({ { "Power", Theme.Sign.Stone }, { "Than", Theme.Sign.Gold } }) do
+			line = H.frame(col, "PowerLine", { ZIndex = 6 })
+			for _, spec in ipairs({ { "Mark", Theme.Sign.Stone }, { "Power", Theme.Sign.Stone }, { "Than", Theme.Sign.Gold } }) do
 				local l = Theme.Label("", "Body", { Size = 15 })
 				l.Name, l.ZIndex, l.TextColor3, l.TextXAlignment, l.Parent = spec[1], 6, spec[2], Enum.TextXAlignment.Left, line
+				if spec[1] ~= "Mark" then
+					l:GetPropertyChangedSignal("TextBounds"):Connect(function()
+						H.drawnChanged(roll, j)
+					end)
+				end
 			end
+		end
+		if helper then
+			note:GetPropertyChangedSignal("TextBounds"):Connect(function()
+				H.drawnChanged(roll, j)
+			end)
 		end
 		if stage >= 1 then
 			-- (kit-b U9-2b) the evolved stage's tag, square and untilted; its words follow the room (H.applyReveal:
@@ -1873,7 +1918,10 @@ function B.cols(roll)
 			texts[#texts + 1] = helper:FindFirstChild("Text")
 		end
 		if line then
-			fade[#fade + 1] = { line, "GroupTransparency", 0 }
+			-- (Fable gate 2 round 1) the sword's host and the two labels, as the note (no CanvasGroup)
+			for _, nm in ipairs({ "Mark", "Power", "Than" }) do
+				texts[#texts + 1] = line:FindFirstChild(nm)
+			end
 		end
 		for _, l in ipairs(texts) do
 			fade[#fade + 1] = { l, "TextTransparency", 0 }
@@ -2153,23 +2201,27 @@ function H.placeRows(c, g, lay, nx, nw)
 	end
 	local y = H.noteBottom(c, g)
 	local box = { Bottom = y, Left = math.huge, Right = -math.huge, NoteShift = 0 }
+	c.Drawn = {} -- (Fable gate 2 round 1) the drawn widths this layout placed words by (H.drawnChanged compares them)
 	for _, row in ipairs(g.Rows) do
 		local o = c[row.Name]
 		local size = o and K.ROWS[row.Name]
 		if o and row.Hidden then
 			o.Visible = false
 		elseif size then
+			o.Visible = true -- (Fable gate 2 round 1) shown before its maker reads its labels' TextBounds
 			local w = math.min(nw, size(c, o, lay, row, nw))
 			local x
 			if row.Inline and c.Note then
-				-- (fix round 1) 8 px after the words' measured width (H.textW, as H.placePlate measures them), not the spared
-				-- one: the spare (about 6 % of the words) had put the tag that much further right, the group and its plate
-				-- 3 px right of the column's centre and of the compare line under them
+				-- (Fable gate 2 round 1, the live-measure finding) 8 px after the note's DRAWN words (H.drawnW: its TextBounds),
+				-- whole px up. Fix round 1 took H.textW, the Enum font's measure: the note draws wider (Nunito ExtraBold), so the
+				-- tag stood 2.6 to 4.5 px after the words. The group (the note, 8 px, the tag) stays centred on the column: the
+				-- note's box moves left by half the tag and its gap, whatever the note's drawn width
 				local shift = math.floor((8 + w) / 2 + 0.5)
-				local tw = math.ceil(H.textW(c.Note.Text, g.NoteSize, "Body") - 1e-6)
 				H.placeWhole(c.Note, nx - shift, g.NoteY, nw, g.NoteH)
+				local tw = H.drawnW(c.Note, g.NoteSize, "Body")
+				c.Drawn[c.Note] = tw
 				box.NoteShift = shift
-				x = math.floor(nx - shift + (nw + tw) / 2 + 8 + 1e-6)
+				x = math.ceil(math.floor(nx - shift + 1e-6) + (math.ceil(nw - 1e-6) + tw) / 2 + 8 - 1e-6)
 				local ty = math.floor(g.NoteY + (g.NoteH - row.H) / 2 + 1e-6)
 				H.placeWhole(o, x, ty, w, row.H)
 				y = math.max(y, ty + math.ceil(row.H - 1e-6) + (row.Edge or 0))
@@ -2243,11 +2295,13 @@ end
 -- redrawn when its size changes), 6 px, the Power part ("Power 2.14K ·"; a phone "2.14K ·"), a space and the gold
 -- "Stronger than <name>!" in the first of its forms that fits (H.thanNames, then "Stronger!"; a PC drops its "Power"
 -- word before the name goes: the names are the outer loop); an empty slot shows the Power part alone. -> its width.
--- (fix round 1, the review's centring finding) the line's box is its drawn extent, so the row centres the words: the
--- sword at 0, each part right-aligned to the end its measured width gives it (the gold words end at the box's right edge,
--- the Power part a space before them), each label box its words' width with the measure's spare on the LEFT, inside the
--- line (a left-aligned box had put that spare after the words: the line sat 8 to 13 px left of the sign's centre and the
--- gap after the dot was wider than a space). Whole px
+-- (Fable gate 2 round 1, the live-measure finding) every part is placed by its DRAWN width (H.drawnW: the label's own
+-- TextBounds, the face the engine draws), never aligned to a measured end. Fix round 1 right-aligned both labels to ends
+-- worked out from H.textW (Builder Sans Bold, 1:1), and the labels draw Nunito ExtraBold, up to 1.19 x as wide: the
+-- extra width grew left, into the sword (4.4 px at 1080p) and onto the dot (0 px with a long name). Now: the sword at 0;
+-- the Power words left-aligned at sword + 6; the gold words left-aligned a space after the Power words' drawn end; the
+-- line's box the drawn extent (the row centres it, the plate reaches round it); each form's fit by the same drawn widths
+-- + 4. Whole px
 function K.ROWS.PowerLine(c, o, lay, row, nw)
 	local offer = S.Roll and S.Roll.Offer
 	if not offer then
@@ -2256,53 +2310,80 @@ function K.ROWS.PowerLine(c, o, lay, row, nw)
 	local size = c.Note.TextSize
 	local px = PixelIcon.Snap(size * 0.9)
 	local mark, pw, than = o:FindFirstChild("Mark"), o:FindFirstChild("Power"), o:FindFirstChild("Than")
-	if mark:GetAttribute("Px") ~= px then
-		mark:ClearAllChildren()
-		PixelIcon.New(mark, "sword", px, Theme.Sign.Stone)
-		mark:SetAttribute("Px", px)
-	end
+	H.placeWhole(mark, 0, math.floor((row.H - px) / 2), px, px)
+	-- the sword hosted in its label: it follows the label's TextTransparency (the chain's fade); redrawn when px changes
+	PixelIcon.Set(mark, "sword", px, Theme.Sign.Stone)
 	local num = Theme.Short(offer.Power)
 	local prefixes = lay.PC and { "Power " .. num, num } or { num }
 	local lead = px + 6
 	local space = math.max(3, math.floor(size * 0.3))
+	pw.TextSize, than.TextSize = size, size
+	pw.TextXAlignment, than.TextXAlignment = Enum.TextXAlignment.Left, Enum.TextXAlignment.Left
+	local function drawn(label, text)
+		label.Text = text
+		return H.drawnW(label, size, "Body")
+	end
 	local pick = nil
 	if offer.WeakestKey == nil then
 		pick = { prefixes[1] }
 	else
+		than.Visible = true
 		local thans = {}
 		for _, n in ipairs(H.thanNames(offer)) do
 			thans[#thans + 1] = "Stronger than " .. n .. "!"
 		end
 		thans[#thans + 1] = "Stronger!"
-		-- (fix round 1) names outer, prefixes inner: the "Power" word goes before the name is shortened. The fit: the Power
-		-- part at its measured width, the gold words at their spared width (+ 4)
+		-- (fix round 1) names outer, prefixes inner: the "Power" word goes before the name is shortened
 		for _, t in ipairs(thans) do
 			for _, pre in ipairs(prefixes) do
-				local w = lead + H.textW(pre .. " " .. DOT, size, "Body") + space + H.wideW(t, size, "Body") + 4
-				if pick == nil and w <= nw then
+				if pick == nil and lead + drawn(pw, pre .. " " .. DOT) + space + drawn(than, t) + 4 <= nw then
 					pick = { pre .. " " .. DOT, t }
 				end
 			end
 		end
 		pick = pick or { prefixes[#prefixes] .. " " .. DOT, thans[#thans] }
 	end
-	local w1 = H.textW(pick[1], size, "Body")
-	local box1 = math.ceil(H.wideW(pick[1], size, "Body")) + 2
-	pw.Text, pw.TextSize, pw.TextXAlignment = pick[1], size, Enum.TextXAlignment.Right
-	local w = math.ceil(lead + w1 - 1e-6)
+	c.Drawn = c.Drawn or {}
+	local d1 = drawn(pw, pick[1])
+	c.Drawn[pw] = d1
+	H.placeWhole(pw, lead, 0, d1, row.H)
+	local w = math.ceil(lead + d1 - 1e-6)
 	if pick[2] then
-		local w2 = H.textW(pick[2], size, "Body")
-		local box2 = math.ceil(H.wideW(pick[2], size, "Body")) + 2
-		w = math.ceil(lead + w1 + space + w2 - 1e-6)
-		than.Text, than.TextSize, than.Visible, than.TextXAlignment = pick[2], size, true, Enum.TextXAlignment.Right
-		H.placeWhole(than, w - box2, 0, box2, row.H)
-		H.placeWhole(pw, math.floor(w - w2 - space + 0.5) - box1, 0, box1, row.H)
+		local d2 = drawn(than, pick[2])
+		local x2 = math.floor(lead + d1 + space + 0.5)
+		than.Visible = true
+		c.Drawn[than] = d2
+		H.placeWhole(than, x2, 0, d2, row.H)
+		w = math.ceil(x2 + d2 - 1e-6)
 	else
 		than.Text, than.Visible = "", false
-		H.placeWhole(pw, w - box1, 0, box1, row.H)
+		c.Drawn[than] = nil
 	end
-	H.placeWhole(mark, 0, math.floor((row.H - px) / 2), px, px)
 	return w
+end
+
+-- (Fable gate 2 round 1) a line label's TextBounds changed (or the note's under an inline tag): its face loaded after the
+-- first layout, or the engine laid it out again. Once the running layout is done (task.defer: the row maker sets each
+-- form's text while it fits them), the sign is placed again if a drawn width now differs from the one its layout used
+-- (c.Drawn) by more than half a px; one deferred check a column at a time
+function H.drawnChanged(roll, j)
+	local c = roll and roll.Cols and roll.Cols[j]
+	if not c or c.DrawnQueued then
+		return
+	end
+	c.DrawnQueued = true
+	task.defer(function()
+		c.DrawnQueued = nil
+		if roll ~= S.Roll or not roll.Revealed or not S.Lay then
+			return
+		end
+		for label, used in pairs(c.Drawn or {}) do
+			if label.Parent and label.Visible and label.Parent.Visible and math.abs(H.drawnW(label, label.TextSize, "Body") - used) > 0.5 then
+				H.applyReveal(roll, S.Lay)
+				return
+			end
+		end
+	end)
 end
 
 function H.placePlate(c, g, lay, rowX, rowW, nx, nw, rows)
@@ -2320,6 +2401,13 @@ function H.placePlate(c, g, lay, rowX, rowW, nx, nw, rows)
 		noteW = math.max(noteW, H.textW(line, g.NoteSize, "Body"))
 	end
 	noteW = math.min(nw, math.ceil(noteW))
+	-- (Fable gate 2 round 1) under an inline GARDEN HELPER tag (568x320) the note and the tag are one group placed by the
+	-- note's DRAWN width (H.placeRows): the plate takes the note at that width too, so it reaches round the group evenly
+	-- (by the Enum font's measure its left edge stood 2 px in from the drawn words and the plate sat right of the line)
+	local drawnNote = rows and rows.NoteShift ~= 0 and c.Drawn and c.Drawn[note]
+	if drawnNote then
+		noteW = math.min(nw, drawnNote)
+	end
 	local noteX = (g.Row and nx or (nx + (nw - noteW) / 2)) - (rows and rows.NoteShift or 0)
 	local left = math.min(rowX, noteX) - pad
 	local right = math.max(rowX + rowW, noteX + noteW) + pad

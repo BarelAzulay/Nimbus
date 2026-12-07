@@ -790,6 +790,34 @@ local function clientScenarios()
 				T.eq(than.Text, "Stronger than " .. wname .. "!", tag .. ": ...then 'Stronger than <weakest>!'")
 				T.check(abs(than.TextColor3.R - gold.R) < 0.01 and abs(than.TextColor3.G - gold.G) < 0.01 and abs(than.TextColor3.B - gold.B) < 0.01, tag .. ": ...in gold")
 				T.check(H.inside(H.rect(line), H.rect(H.part(1, "Plate")), 2), tag .. ": ...inside the nameplate", H.show(H.rect(line)))
+				-- (Fable gate 2 round 1, the CanvasGroup minor) the line's words are drawn as plain labels, as the note right above
+				-- them (text through a CanvasGroup's texture can look softer), and the chain's text fade still reaches every part:
+				-- at the rise's start (TextIn 0) the two labels and the sword's lit cells are clear, at its end (1) shown again
+				T.check(not line:IsA("CanvasGroup"), tag .. ": ...its words plain labels, no CanvasGroup (as the note)", line.ClassName)
+				local reveal = H.content() and H.content():FindFirstChild("Reveal")
+				local textIn = reveal and reveal:FindFirstChild("TextIn")
+				if T.check(textIn ~= nil and textIn:IsA("NumberValue"), tag .. ": (precondition) the reveal's text rise (Reveal > TextIn)") then
+					local function faded()
+						local out = {}
+						for _, l in ipairs({ pw, than }) do
+							out[#out + 1] = fmt("%s %.2f", l.Name, l.TextTransparency)
+						end
+						local cells = H.cells(line:FindFirstChild("Mark"))
+						local lit = 0
+						for _, c in ipairs(line:FindFirstChild("Mark") and line:FindFirstChild("Mark"):GetDescendants() or {}) do
+							if c:IsA("Frame") and #c:GetChildren() == 0 and c.BackgroundTransparency < 0.99 then
+								lit = lit + 1
+							end
+						end
+						return pw.TextTransparency, than.TextTransparency, lit, #cells, table.concat(out, ", ")
+					end
+					textIn.Value = 0
+					local p0, t0, lit0, _, s0 = faded()
+					textIn.Value = 1
+					local p1, t1, lit1, n1, s1 = faded()
+					T.check(p0 > 0.99 and t0 > 0.99 and lit0 == 0, tag .. ": ...the chain's fade clears the Power words, the gold words and the sword (TextIn 0)", fmt("%s, %d sword cells lit", s0, lit0))
+					T.check(p1 < 0.01 and t1 < 0.01 and lit1 > 0 and lit1 == n1, tag .. ": ...and shows them again (TextIn 1)", fmt("%s, %d of %d sword cells lit", s1, lit1, n1))
+				end
 			end
 			local put, again, done = H.bar("PutTeam"), H.bar("SpinAgain"), H.bar("Done")
 			if not T.check(put ~= nil and H.shown(put) and H.label(put) ~= nil, tag .. ": the bar shows the Put in team plank (BottomBar > PutTeam)") then
