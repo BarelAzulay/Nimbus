@@ -53,3 +53,4 @@ Read with [`ABSOLUTE_RULES.md`](ABSOLUTE_RULES.md) before working.
   High 0.96 (solos 1% -> about 4-5%); `Damage.ModeDamage = { Duel = 1.1 }` (dodgeable casts had pushed mirror duels onto
   the 120 s clock); two new sim targets (solo average 2-8%, duel pace: <= 5% timeouts, average < 100 s) and the raid
   table at 48 seeds a solo / 3-team cell (was 12). Details: `BUILD_STATE.md` and the ledger.
+- 2026-11-30: Fable stages use Fable 5.2 (owner's rule). ABSOLUTE_RULES.md, CLAUDE.md, the router spec and `tools/pick_model.py` (with its test) now say 5.2, not 5.1.
