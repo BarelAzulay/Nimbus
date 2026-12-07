@@ -845,39 +845,46 @@ U1_PANEL = "NimbusTutorial.TutorialPanel"
 
 
 def tutorial_counter(nodes):
-    """the tutorial's counter as it shows: (chapter, step, of) for the card's 'Chapter 1 · 5/9' (held-calls I9: the
-    step inside its chapter), (None, step, of) for 'Step 5/21' or the strip's '5/9'; None when it shows none. The
-    chapter form wins wherever it shows (the strip's '1/9' beside it is one chapter's count, not the tutorial's)"""
-    plain = None
+    """the tutorial's counter as it shows: (kind, chapter, step, of). kind "chapter" for the card's 'Chapter 1 · 5/9'
+    (held-calls I9: the step inside its chapter), "step" for 'Step 5/21' (the payload's whole count), "plain" for a
+    bare '5/9' (the card's short form or the folded strip: one chapter's count); chapter None but for "chapter". None
+    when it shows none. The chapter form wins wherever it shows, then the "Step" form"""
+    found = {}
     for p, n in nodes.items():
         t = n.get("text")
         if p.startswith("NimbusTutorial.") and isinstance(t, dict):
             text = str(t.get("text", ""))
             m = re.match(r"^\s*Chapter\s+(\d+)\s*\S{1,2}\s*(\d+)\s*/\s*(\d+)\s*$", text)
             if m:
-                return int(m.group(1)), int(m.group(2)), int(m.group(3))
-            m = re.match(r"^\s*(?:Step\s+)?(\d+)\s*/\s*(\d+)\s*$", text)
-            if m and plain is None:
-                plain = (None, int(m.group(1)), int(m.group(2)))
-    return plain
+                return "chapter", int(m.group(1)), int(m.group(2)), int(m.group(3))
+            m = re.match(r"^\s*(Step\s+)?(\d+)\s*/\s*(\d+)\s*$", text)
+            if m:
+                kind = "step" if m.group(1) else "plain"
+                found.setdefault(kind, (kind, None, int(m.group(2)), int(m.group(3))))
+    return found.get("step") or found.get("plain")
 
 
 def tutorial_total(c, w, h):
-    """the tutorial's whole step count, read off what it shows at w x h ('Step 1/21' on the card, '1/21' on the strip):
-    (held-calls I9) the card counts inside the chapter ('Chapter 1 · 1/9'), so the first step of each next chapter
-    is read and the chapters' steps are added up until none follows (the step past the last shows the last chapter again).
-    None when the tutorial shows no count"""
+    """the tutorial's whole step count, read off what it shows at w x h, which U1, U2 and U3 iterate. (held-calls I9)
+    The card counts inside the chapter ('Chapter 1 · 1/9'): the first step of each next chapter is read and the
+    chapters' steps added up. (hc-arena, Fable gate round 1) Only a whole count is taken, so the pins never check fewer
+    steps without a red line: the walk counts only when the step past its end shows the chapter form of the last
+    chapter's last step ('Chapter 4 · 3/3': the dump clamps the step); a plain count only in the payload's 'Step 1/T'
+    form. A short '1/9' or the folded strip anywhere on the walk, a walk out of step, or no count: None, so the pin's
+    own check "the tutorial shows its step count" fails"""
     cur = tutorial_counter(c.nodes(c.dump("tutorial:1", w, h)))
-    if cur is None:
+    if cur is None or cur[0] == "plain":
         return None
-    if cur[0] is None:
-        return cur[2]
-    total, want = 0, 1
-    while cur is not None and cur[0] == want and cur[1] == 1:
-        total += cur[2]
+    if cur[0] == "step":
+        return cur[3] if cur[2] == 1 else None
+    total, want, last = 0, 1, None
+    while cur is not None and cur[0] == "chapter" and cur[1] == want and cur[2] == 1:
+        total += cur[3]
+        last = cur[3]
         want += 1
         cur = tutorial_counter(c.nodes(c.dump("tutorial:%d" % (total + 1), w, h)))
-    return total if total > 0 else None
+    ended = cur is not None and cur[0] == "chapter" and cur[1] == want - 1 and cur[2] == cur[3] == last
+    return total if total > 0 and ended else None
 
 
 def pin_U1(c, sizes):

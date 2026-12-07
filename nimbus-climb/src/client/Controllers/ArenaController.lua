@@ -1704,8 +1704,12 @@ end
 -- crown "Boss level", sword "Boss hits", coin "Rewards", each word led by its icon (the chips' own: factTag's), 18 design px
 -- (14.4 on a phone; 17 would be 13.6), 16 px between them. The dare panel shows it under its intro, the Raid page's
 -- "Your tier" tile under its caption; the chips stay as short as they are. LEGEND_H: its row's height. A row too narrow for
--- that (a portrait phone's "Your tier" tile, a narrow dare sheet: "Rewards" ran past the tile's edge) closes the gaps to 8 px,
--- then drops "Boss" ("Level", "Hits", "Rewards"): always one line, every word whole at its size (FitLegend)
+-- that closes the gaps to 8 px, then drops "Boss" ("Level", "Hits", "Rewards"): always one line, every word whole at its
+-- size (FitLegend). (held-calls C52, Fable gate round 1) Each word's box is exactly its text's fitW (the measured width,
+-- the rough floor, its icon's inset, 4 px), never an automatic width, so the row lays out what FitLegend counts in Roblox,
+-- the smoke mock and the renderer alike: under a window's UIScale the mock sizes an automatic width otherwise than Roblox,
+-- and the growth ratio 7a821b2a learned from it (while the window popped open) dropped "Boss" on landscape phones up to 736
+-- px wide, where the long row fits. Where "Boss" really goes: the portrait "Your tier" tile and a 568x320 one
 ArenaController.LEGEND_H = 26
 local LEGEND = {
 	{ "crown", "Boss level", "Level" },
@@ -1713,13 +1717,34 @@ local LEGEND = {
 	{ "coin", "Rewards", "Rewards" },
 	Forms = { { 16, 2 }, { 8, 2 }, { 8, 3 } }, -- tried in turn: the gap, the word (2 the long one, 3 the short)
 }
+-- (Fable gate round 1) a legend word's box: as wide as fitW of its text (its icon's inset as it is now), LEGEND_H tall,
+-- no automatic size; written only when it changes
+function LEGEND.Size(word)
+	local w = fitW(word)
+	if word.AutomaticSize ~= Enum.AutomaticSize.None then
+		word.AutomaticSize = Enum.AutomaticSize.None
+	end
+	local s = word.Size
+	if s.X.Scale ~= 0 or s.X.Offset ~= w or s.Y.Scale ~= 0 or s.Y.Offset ~= ArenaController.LEGEND_H then
+		word.Size = UDim2.fromOffset(w, ArenaController.LEGEND_H)
+	end
+end
 function ArenaController.TierLegend(parent, order)
 	local row = makeFrame(parent, "Legend", { Size = UDim2.new(1, 0, 0, ArenaController.LEGEND_H), LayoutOrder = order or 0 })
 	listLayout(row, Enum.FillDirection.Horizontal, LEGEND.Forms[1][1], Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
 	for i, key in ipairs(LEGEND) do
-		local word = autoText(row, "Key" .. i, key[2], "Heading", 18, MUTED, i)
+		local word = makeText(row, "Key" .. i, key[2], "Heading", 18, MUTED, { Size = UDim2.fromOffset(0, ArenaController.LEGEND_H), LayoutOrder = i })
 		word.TextXAlignment = Enum.TextXAlignment.Left -- (before its icon: PixelIcon.Lead reads the alignment once)
 		lead(word, key[1])
+		LEGEND.Size(word) -- (after its icon: its inset counts)
+		-- (Fable gate round 1) the icon's inset follows the window's rest scale (PixelIcon.Whole: 24 design px at 1, 30 at a
+		-- phone's 0.8): the words' widths and the form are decided again with it
+		local pad = word:FindFirstChildOfClass("UIPadding")
+		if pad then
+			pad:GetPropertyChangedSignal("PaddingLeft"):Connect(function()
+				ArenaController.FitLegend(row)
+			end)
+		end
 	end
 	row:SetAttribute("Form", 1)
 	row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
@@ -1729,50 +1754,49 @@ function ArenaController.TierLegend(parent, order)
 	return row
 end
 
--- (held-calls C52) the first of LEGEND.Forms whose words and gaps fit the legend row's width (in design px: the words'
--- scale, read off their height), the last when none does; written only when the form changes. Called on the row's size,
--- after the dare panel's dock is made and on each Raid page refresh. A word the engine draws wider than fit() sized it
--- (its automatic size) counts at that width: the row keeps the largest such growth it has seen (Grow), so the form it
--- picks never swings back and forth between two refreshes
+-- (held-calls C52) the first of LEGEND.Forms whose words and gaps fit the legend row's width, the last when none does,
+-- in design px (the row's width over the words' scale, read off their height). Called on the row's size, on a word's
+-- icon inset, after the dare panel's dock is made and on each Raid page refresh. (Fable gate round 1) A form's need is
+-- its gaps plus the three words' fitW, which is exactly the boxes the row lays out (LEGEND.Size): no ratio learned from
+-- an automatic width, so the form follows the row's width both ways and never depends on the window's scale or its
+-- entrance tween. Each word's width is written again whenever its text or its inset changed
 function ArenaController.FitLegend(row)
 	local layout = row and row:FindFirstChildOfClass("UIListLayout")
 	local first = row and row:FindFirstChild("Key1")
-	if not (layout and first and first.AbsoluteSize.Y > 0 and row.AbsoluteSize.X > 0) then
+	if not (layout and first) then
 		return
 	end
-	local k = first.AbsoluteSize.Y / first.Size.Y.Offset
-	local room = row.AbsoluteSize.X / k
-	local grow = tonumber(row:GetAttribute("Grow")) or 1
-	for i = 1, #LEGEND do
-		local word = row:FindFirstChild("Key" .. i)
-		local want = word and fitW(word) or 0
-		if want > 0 and word.AbsoluteSize.X > 0 then
-			grow = math.max(grow, word.AbsoluteSize.X / k / want)
+	local pick = tonumber(row:GetAttribute("Form")) or 1
+	if first.AbsoluteSize.Y > 0 and row.AbsoluteSize.X > 0 then
+		local k = first.AbsoluteSize.Y / first.Size.Y.Offset
+		local room = row.AbsoluteSize.X / k
+		pick = #LEGEND.Forms
+		for f, form in ipairs(LEGEND.Forms) do
+			local need = form[1] * (#LEGEND - 1)
+			for i, key in ipairs(LEGEND) do
+				local word = row:FindFirstChild("Key" .. i)
+				need = need + (word and fitW(word, key[form[2]]) or 0)
+			end
+			if need <= room then
+				pick = f
+				break
+			end
 		end
 	end
-	row:SetAttribute("Grow", grow)
-	local pick = #LEGEND.Forms
-	for f, form in ipairs(LEGEND.Forms) do
-		local need = form[1] * (#LEGEND - 1)
-		for i, key in ipairs(LEGEND) do
-			local word = row:FindFirstChild("Key" .. i)
-			need = need + (word and fitW(word, key[form[2]]) * grow or 0)
-		end
-		if need <= room then
-			pick = f
-			break
-		end
+	if row:GetAttribute("Form") ~= pick then
+		row:SetAttribute("Form", pick)
 	end
-	if row:GetAttribute("Form") == pick then
-		return
+	local form = LEGEND.Forms[pick]
+	if layout.Padding.Scale ~= 0 or layout.Padding.Offset ~= form[1] then
+		layout.Padding = UDim.new(0, form[1])
 	end
-	row:SetAttribute("Form", pick)
-	layout.Padding = UDim.new(0, LEGEND.Forms[pick][1])
 	for i, key in ipairs(LEGEND) do
 		local word = row:FindFirstChild("Key" .. i)
 		if word then
-			word.Text = key[LEGEND.Forms[pick][2]]
-			fit(word)
+			if word.Text ~= key[form[2]] then
+				word.Text = key[form[2]]
+			end
+			LEGEND.Size(word)
 		end
 	end
 end
