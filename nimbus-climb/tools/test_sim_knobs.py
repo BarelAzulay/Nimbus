@@ -21,8 +21,11 @@ purpose: a number changed in the sim alone turns this red.
   --tasks       a sim day credits 65 to 80 tokens (three of the five tasks 20 / 30 / 25 / 25 / 20), never a fourth
                 task; the weekly adds 5 gems a week to --gems.
   --double      --double H --battle-tokens R adds exactly H x R tokens a sim day, and nothing with either at 0.
+  wallet        every 50 knob tokens are a Cloud spin at any rate (worked out again in fractions), bought at the minute
+                the 50th token is in; what is left stays under one spin.
   command line  every flag through sim_tycoon.py's command line (how the matrix lines run it), alone and all at once:
-                the print says what it was told and its timeline player is simulate()'s with the same knobs.
+                the print says what it was told and its timeline player is simulate()'s with the same knobs; the Monte
+                Carlo players (every target is judged on them) are simulate()'s with the same knobs too.
   held sets     (owner question 3 may turn this) --index N picks the paid band of --cash-mult x1.0N; no set held, or
                 sets claimed on the way, keep the plain band.
   off           with no knob the six matrix rows of run_checks.sh (and the plain player, --gems and --check) print
@@ -43,6 +46,7 @@ import argparse
 import contextlib
 import io
 import itertools
+from fractions import Fraction
 import json
 import os
 import random
@@ -226,6 +230,33 @@ def as_printed(r):
                 perk=round(S.index_perk(r.index_claimed), 2), index=int(r.index_tokens), obby=int(r.obby_tokens),
                 tasks=int(r.task_tokens), days=len(r.task_days), double=int(round(r.double_tokens)), spins=r.knob_spins,
                 left=int(round(r.wallet)))
+
+
+MC_P1 = re.compile(r"^  1st prestige\s+p10\s+(\S+)\s+median\s+(\S+)\s+p90\s+(\S+)\s+\((\d+) players\)$", re.M)
+MC_KNOBS = re.compile(r"wave-2 knobs by the first prestige \(median player\): Index sets claimed (\d+) \(most (\d+)\), knob Tokens (\d+) "
+                      r"\(most (\d+)\), Cloud spins from them (\d+) \(most (\d+)\); after 3 runs: sets claimed (\d+) \(most (\d+)\), "
+                      r"players with a sure top egg (\d+) of (\d+)")
+
+
+def monte_carlo_printed(text):
+    """The Monte Carlo players' first prestige (p10, median, p90, players) and their knob line, as a print gives them."""
+    p1, knobs = MC_P1.search(text), MC_KNOBS.search(text)
+    return (p1.groups() if p1 else None), (tuple(int(x) for x in knobs.groups()) if knobs else None)
+
+
+def monte_carlo_of(n, **kw):
+    """The same two from simulate() on the Monte Carlo players' seeds (1000 ..), 3 runs each, the way run_report counts."""
+    rs = [S.simulate(seed=seed, runs=3, **kw) for seed in range(1000, 1000 + n)]
+    p1 = [r.ms["run1"] for r in rs if "run1" in r.ms]
+    at = [r.at_p1 for r in rs if r.at_p1]
+    first = (S.fmt(S.pct(p1, .1)), S.fmt(S.pct(p1, .5)), S.fmt(S.pct(p1, .9)), str(len(p1)))
+    if not at:
+        return first, None
+    col = lambda i: [a[i] for a in at]  # noqa: E731
+    ends = [r.index_claimed for r in rs]
+    return first, (int(S.pct(col(0), .5)), max(col(0)), int("%.0f" % S.pct(col(1), .5)), int("%.0f" % max(col(1))),
+                   int(S.pct(col(2), .5)), max(col(2)), int(S.pct(ends, .5)), max(ends),
+                   sum(1 for r in rs if sum(r.pity_sure.values())), n)
 
 
 def settings(text):
@@ -535,6 +566,19 @@ class Index(unittest.TestCase):
                 self.assertEqual(a.index_claimed, sets)
                 compared += 1
         self.assertGreaterEqual(compared, 6)
+        # review round 2: the game's Cash multiplier also pays on the Ring Cash and the Dungeon Cash, so the perk does too
+        for seed in (1001, 1002, 1003):
+            for sets, mult in ((3, 1.03), (7, 1.07)):
+                kw = dict(seed=seed, runs=1, ring=0.25, dungeon=0.1)
+                a = S.simulate(index=sets, **kw)
+                if a.index_sets:
+                    continue
+                b = S.simulate(cash_mult=mult, **kw)
+                self.assertGreater(a.dungeon_runs, 0, (seed, sets))
+                self.assertEqual(a.ms, b.ms, (seed, sets, "ring 0.25, dungeon 0.1"))
+                self.assertEqual(a.gaps, b.gaps, (seed, sets, "ring 0.25, dungeon 0.1"))
+                compared += 1
+        self.assertGreaterEqual(compared, 12)
 
     def test_junk_sets_never_pass_the_cap(self):
         a = S.simulate(seed=1001, runs=1, index=99)
@@ -747,8 +791,39 @@ class Wallet(unittest.TestCase):
                              double=0.125, battle_tokens=135)
             earned = res.index_tokens + res.obby_tokens + res.task_tokens + res.double_tokens
             self.assertAlmostEqual(earned, res.knob_spins * S.KNOB_SPIN_TOKENS + res.wallet, places=6)
-            self.assertTrue(0 <= res.wallet < S.KNOB_SPIN_TOKENS, res.wallet)
+            self.assertTrue(0 <= res.wallet < S.KNOB_SPIN_TOKENS - 1e-6, res.wallet)  # a full spin's Tokens never wait
             self.assertGreater(res.knob_spins, 0)
+
+    def test_a_days_doubled_tokens_buy_their_spin_at_the_minute_they_are_in(self):
+        """Review round 2 (major): the wallet rounded each minute's Tokens to 9 decimals, so at 200 battle Tokens an hour
+        (3.333... a minute) a day's 50 summed to 49.999999995 and the spin waited for the next day's first Token, 16
+        minutes later. 0.25 h of a 30-minute day at 200 an hour is 50 Tokens in minutes 0-14 of each day: one spin a
+        full day, bought at minute 14 of the day, purchase for purchase like a grant of 50 Tokens at that minute."""
+        res = S.simulate(seed=3, runs=1, double=0.25, battle_tokens=200)
+        full = sum(1 for tokens in res.double_days if abs(tokens - 50) < 1e-9)
+        self.assertGreaterEqual(full, 5, res.double_days)
+        self.assertEqual(res.knob_spins, full, "spins %d for %d full days, wallet %r" % (res.knob_spins, full, res.wallet))
+        self.assertLess(res.wallet, 1e-6)
+        grant = S.simulate(seed=3, runs=1, grant=[(0, 30 * d + 14, 50) for d in range(30)])
+        self.assertEqual(res.ms, grant.ms)
+        self.assertEqual(res.gaps, grant.gaps)
+        self.assertEqual(res.pets, grant.pets)
+
+    def test_every_50_tokens_buy_a_spin_at_any_rate(self):
+        """Every 50 knob Tokens are a Cloud spin, at any --battle-tokens rate (a stated input; owner question 5 asks
+        whether 135 is right), the approved 135 / 516 and rates whose minutes are not whole numbers alike. The exact
+        Tokens are worked out again here in fractions from the seconds of each day's window (rate x seconds / 3600)."""
+        for hours, rate, day in ((0.25, 200, 30), (0.125, 200, 30), (0.5, 100, 30), (0.25, 500, 30), (0.125, 135, 30),
+                                 (0.5, 135, 30), (0.375, 516, 90), (1.5, 516, 90)):
+            res = S.simulate(seed=3, runs=2, double=hours, battle_tokens=rate, day_minutes=day)
+            seconds = [int(round(tokens * 3600 / rate)) for tokens in res.double_days]
+            exact = sum(Fraction(rate) * s / 3600 for s in seconds)
+            spins = int(exact // S.KNOB_SPIN_TOKENS)
+            case = (hours, rate, day, "exact %s, spins %d, wallet %r" % (float(exact), res.knob_spins, res.wallet))
+            self.assertGreater(spins, 0, case)
+            self.assertEqual(res.knob_spins, spins, case)
+            self.assertAlmostEqual(res.wallet, float(exact - spins * S.KNOB_SPIN_TOKENS), places=6, msg=str(case))
+            self.assertTrue(0 <= res.wallet < S.KNOB_SPIN_TOKENS - 1e-6, case)
 
     def test_the_one_pet_player_gets_no_pet_from_them(self):
         res = S.simulate(seed=1, runs=1, mode="one", max_minutes=120, tasks=75, obby=S.OBBY_NEW_PLAYER)
@@ -790,6 +865,10 @@ class CommandLine(unittest.TestCase):
          lambda p: p["days"] > 0 and p["tasks"] == 150 * p["days"]),
         (["--double", "0.125", "--battle-tokens", "135"], dict(double=0.125, battle_tokens=135),
          "Double Rewards 0.125 h of a 30-minute play day at 135 battle Tokens an hour (16.875 a day)", dict(), lambda p: p["double"] > 0),
+        # review round 2: other values than 0.125 and 135 (the plan's mid player), so a sim that always used those two fails
+        (["--double", "0.375", "--battle-tokens", "516", "--day-minutes", "90"], dict(double=0.375, battle_tokens=516, day_minutes=90),
+         "Double Rewards 0.375 h of a 90-minute play day at 516 battle Tokens an hour (193.5 a day)",
+         dict(double=0.125, battle_tokens=135, day_minutes=90), lambda p: p["double"] > 0),
     ]
 
     @classmethod
@@ -816,6 +895,23 @@ class CommandLine(unittest.TestCase):
         self.assertGreater(got["double"], 0)
         self.assertGreater(got["spins"], 0)
         print("  command line, every knob: %s" % text[text.index("this player:"):].split("\n")[0][:170])
+
+    def test_the_monte_carlo_players_get_the_knobs(self):
+        """Review round 2: every target is judged on the Monte Carlo players, not on the timeline player. With every knob
+        on, their first prestige (p10 / median / p90) and their knob line must be what simulate() gives the same seeds
+        with the same knobs, and not what it gives without them."""
+        flags = ["--obby-once", "--tasks", "--pity", "--index", "--double", "0.125", "--battle-tokens", "135"]
+        code, text = run_sim(QUICK + flags)
+        self.assertIn(code, (0, 1), text)
+        first, knobs = monte_carlo_printed(text)
+        self.assertIsNotNone(first, text)
+        self.assertIsNotNone(knobs, text)
+        want = monte_carlo_of(3, pity=True, index=0, obby=S.OBBY_NEW_PLAYER, tasks="approved", double=0.125, battle_tokens=135)
+        self.assertEqual((first, knobs), want)
+        self.assertGreater(knobs[2], 0, "the median Monte Carlo player earned no knob Token by the first prestige")
+        self.assertNotEqual(first, monte_carlo_of(3)[0], "the knobs moved no Monte Carlo player: the check proves nothing")
+        print("  command line, the Monte Carlo players: first prestige p10 / median / p90 %s, knob Tokens %d (most %d)" % (
+            " / ".join(first[:3]), knobs[2], knobs[3]))
 
     def test_each_flag_alone(self):
         for flags, kw, line, without, shows in self.ALONE:

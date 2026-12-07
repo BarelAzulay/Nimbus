@@ -87,6 +87,7 @@ import os
 import random
 import statistics
 import sys
+from fractions import Fraction
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -702,7 +703,9 @@ class Knobs:
         self.pity = {} if pity else None
         self.book = IndexBook(index) if (index is not None and index is not False) else None
         self.perk = self.book.perk() if self.book else 1.0
-        self.wallet = 0.0
+        # the wallet counts in fractions (review round 2): a float wallet rounded each minute's Tokens and lost a spin, e.g.
+        # 49.999999995 after a day's 50 at 200 battle Tokens an hour (3.333... a minute), so the spin waited a day
+        self.wallet = Fraction(0)
         self.obby = sorted(obby, key=lambda e: e[0]) if obby else []
         self.obby_i = 0
         self.obby_done = set()
@@ -710,12 +713,19 @@ class Knobs:
         self.tasks_rng = random.Random("sky tasks of player %d" % seed)  # its own stream: the pets' luck does not move
         self.day = max(1, int(day_minutes))
         self.met_s = int(round(double * 3600)) if (double > 0 and battle_tokens > 0) else 0
-        self.rate = float(battle_tokens)
+        self.rate = float(battle_tokens)  # the record's rate (Result.double_days, as printed)
+        self.rate_q = exact_tokens(battle_tokens) if self.met_s else Fraction(0)  # the wallet's: the rate as given
+        self.met_paid = []  # by play day: the seconds of its window already paid into the wallet
         self.minute = 0  # the next play minute the clock has not paid yet
         self.timed = bool(self.obby) or self.tasks is not None or self.met_s > 0
 
     def earned(self, res):
         return res.index_tokens + res.obby_tokens + res.task_tokens + res.double_tokens
+
+
+def exact_tokens(x):
+    """A Token amount as an exact fraction for the knob wallet: the decimal a flag or a constant gives (135, 75, 72.5)."""
+    return Fraction(str(x))
 
 
 def hatch(rng, roulette, mode, pets, minute, knobs, res):
@@ -747,7 +757,7 @@ def hatch(rng, roulette, mode, pets, minute, knobs, res):
             pets.append(new_pet(0, False))
             changed = True
         while knobs.wallet >= KNOB_SPIN_TOKENS:
-            knobs.wallet = round(knobs.wallet - KNOB_SPIN_TOKENS, 9)
+            knobs.wallet -= KNOB_SPIN_TOKENS
             res.knob_spins += 1
             queue.append(KNOB_SPIN)
     return changed
@@ -759,7 +769,7 @@ def knob_minute(rng, mode, pets, knobs, res):
     wallet's Cloud spins. True when the pets changed."""
     m = knobs.minute
     knobs.minute += 1
-    got = 0.0
+    got = 0  # this minute's Tokens for the wallet, exact: whole obby / task Tokens, the doubled share in fractions
     while knobs.obby_i < len(knobs.obby) and knobs.obby[knobs.obby_i][0] <= m:
         _, level, flag = knobs.obby[knobs.obby_i]
         knobs.obby_i += 1
@@ -778,22 +788,24 @@ def knob_minute(rng, mode, pets, knobs, res):
             ids, tokens = (), knobs.tasks
         res.task_days.append((day, ids, tokens))
         res.task_tokens += tokens
-        got += tokens
+        got += exact_tokens(tokens)
     if knobs.met_s:
         met = max(0, min(knobs.met_s, into * 60 + 60))  # seconds of this day inside a window up to this minute's end
         while len(res.double_days) <= day:
             res.double_days.append(0.0)
-        total = knobs.rate * met / 3600.0  # the day's doubled share so far: PER_HOUR Tokens for each hour met
-        if total > res.double_days[day]:
-            got += total - res.double_days[day]
+            knobs.met_paid.append(0)
+        if met > knobs.met_paid[day]:  # PER_HOUR Tokens for each hour met: the new seconds, in fractions
+            got += knobs.rate_q * (met - knobs.met_paid[day]) / 3600
+            knobs.met_paid[day] = met
+            total = knobs.rate * met / 3600.0  # the record: the day's doubled share so far
             res.double_tokens += total - res.double_days[day]
             res.double_days[day] = total
     if got <= 0:
         return False
-    knobs.wallet = round(knobs.wallet + got, 9)
+    knobs.wallet += got
     changed = False
     while knobs.wallet >= KNOB_SPIN_TOKENS:
-        knobs.wallet = round(knobs.wallet - KNOB_SPIN_TOKENS, 9)
+        knobs.wallet -= KNOB_SPIN_TOKENS
         res.knob_spins += 1
         changed = hatch(rng, KNOB_SPIN, mode, pets, m, knobs, res) or changed
     return changed
@@ -1091,7 +1103,7 @@ def simulate(seed=1, runs=3, mode="random", max_minutes=900, ring=None, feed_sha
     res.stars = stars
     res.total_t = t
     res.index_claimed = knobs.book.claimed if knobs.book else 0
-    res.wallet = knobs.wallet
+    res.wallet = float(knobs.wallet)
     res.final_stations = st
     return res
 
@@ -1700,7 +1712,9 @@ def run_check():
     same("PET_ECON_ROLLABLE", PET_ECON_ROLLABLE, econ)
     # [held-calls 2.6] the wave-2 knobs. The Index set sizes are the catalog's today. The approved numbers are compared as
     # soon as the game has them (hc-luck writes Config.Roulettes[i].PityAt and Config.Index.Perk with the x3 Rewards);
-    # until then Config has no such field and nothing is compared (the knob checks: tools/test_sim_knobs.py)
+    # until then Config has no such field and nothing is compared (the knob checks: tools/test_sim_knobs.py).
+    # MERGE STEP (knobs reviews 1 and 2): at hc-luck's merge the integrator makes both compares below unconditional (a
+    # missing field is a difference), in the same commit that adds --pity / --index to run_checks.sh's matrix lines
     group_size = {}
     for grp in lua_list(pc.IndexGroups()):
         group_size[grp.Id] = len(lua_list(grp.Pets))
