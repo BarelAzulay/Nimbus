@@ -545,7 +545,7 @@ end
 --   * Tags above things are PIXEL-sized BillboardGuis (offset UDim2), so their text keeps one on-screen size at
 --     any distance: names >= 22 px and info lines >= 18 px at 1080p, ink on a compact stone plate (kit B)
 --     that sizes itself to its text, LightInfluence 0 and a MaxDistance of ~60-120 studs (a gate's name card 55:
---     the gate card range, WorldStyle.TagRange; 2026-11-13 owner: 55, was 45).
+--     the gate card range, WorldStyle.TagRange; 2026-11-13 owner: 55, was 45; a home's name card 32, held-calls I12: NP.Range).
 --   * Signs on surfaces are SurfaceGuis at SIGN_PPS pixels per stud with FIXED text sizes: titles >= 1 stud,
 --     info lines >= 0.6 stud.
 --   * Never TextScaled in the world: the engine drew the auto-scaled world text tiny in the playtest.
@@ -4207,6 +4207,13 @@ local NP = {
 	Badge = 26, -- the number block's height (its 2 px edge outside, a 4 px gold lip)
 	BadgePad = 6,
 	BadgeOut = 6, -- px it reaches past the well's left and bottom
+	-- (held-calls I12, Gemini's version) the card's billboard: W x H px, shown within Range studs only (was 100: every
+	-- home's card at once), so only the home the player stands at has its card. Tag marks it for the client's phone fit
+	-- (LobbyFxController: x0.8 of BaseWidth x BaseHeight and a ReadScale UIScale on its Plate on a phone)
+	W = 460,
+	H = 110,
+	Range = 32,
+	Tag = "NC_HomePlate",
 }
 
 local function avatarDisc(parent, index, accent)
@@ -4283,7 +4290,10 @@ end
 
 local function homeNameplate(anchor, index, accent)
 	-- bottom edge 7.2 studs up: a few studs over the mailbox, under the gate lanterns' glow
-	local gui = newTag(anchor, "Nameplate", 460, 110, -2.4, 100)
+	local gui = newTag(anchor, "Nameplate", NP.W, NP.H, -2.4, NP.Range)
+	gui:SetAttribute("BaseWidth", NP.W)
+	gui:SetAttribute("BaseHeight", NP.H)
+	CollectionService:AddTag(gui, NP.Tag)
 	local plate = tagPlate(gui, accent, NP.MinW)
 	plate.Size = UDim2.fromOffset(NP.MinW, NP.FaceH)
 	avatarDisc(plate, index, accent)

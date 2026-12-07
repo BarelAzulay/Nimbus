@@ -4762,6 +4762,79 @@ SCENARIOS.fusion = function(view)
 end
 -- [gui-redo] end
 
+-- [hc-windows] begin
+-- fusion:mix:confirm      (held-calls C14) fusion:mix with FUSE! tapped: the stone confirm "Fuse these two?" over the window
+-- fusion:mix:confirmlong  the same for the catalog's two longest names (the longer as a Golden at Lv 30, the other as a
+--                         Rainbow at Lv 41: the "Used up" row wraps, the sign grows by that line); the balances raised so
+--                         the plan is Ok whatever their rarity costs
+-- (fix round 1) both views measure as Roblox does: the confirm sizes each row from Theme.Measure (FusionController
+-- H.confirmRows), which the mock answers with a flat 0.5 em (55 characters x 9.5 x 1.06 = 554 px of "Starts at" in 516 px of
+-- room, where the drawn line is 476): its rows and its box were drawn a line taller than the game draws them. For these two
+-- views Theme.Measure takes the renderer's font metrics (homeRealMeasure, the daily / homepads pattern); the mock's own
+-- measure is put back when the view has drawn
+do
+	local fusionScene = SCENARIOS.fusion
+	local confirmScene
+	SCENARIOS.fusion = function(view, extra, ...)
+		local e = tostring(extra or ""):lower()
+		if tostring(view or ""):lower() ~= "mix" or (e ~= "confirm" and e ~= "confirmlong") then
+			return fusionScene(view, extra, ...)
+		end
+		local Theme = req("shared/Theme")
+		local mockMeasure, mark = Theme.Measure, Theme._wuReal
+		homeRealMeasure(Theme)
+		local ok, err = pcall(confirmScene, fusionScene, e)
+		Theme.Measure, Theme._wuReal = mockMeasure, mark
+		if not ok then
+			error(err, 0)
+		end
+	end
+	confirmScene = function(fusionScene, e)
+		local a, b
+		if e == "confirmlong" then
+			local PC = req("shared/PetCatalog")
+			local list = {}
+			for _, def in ipairs(PC and PC.Pets or {}) do
+				if type(def.Id) == "string" and type(def.Name) == "string" and not def.EventOnly then
+					list[#list + 1] = def
+				end
+			end
+			table.sort(list, function(x, y)
+				if #x.Name ~= #y.Name then
+					return #x.Name > #y.Name
+				end
+				return x.Id > y.Id
+			end)
+			a, b = list[1] and (list[1].Id .. "@Golden"), list[2] and (list[2].Id .. "@Rainbow")
+		end
+		local fix = PICKDUMP.FIX
+		if a and b then
+			local more = {}
+			for i, f in ipairs(fix) do
+				more[i] = f
+			end
+			more[#more + 1] = { a, 30, 1 }
+			more[#more + 1] = { b, 41, 1 }
+			PICKDUMP.FIX = more
+		end
+		local ok, err = pcall(fusionScene, "mix")
+		PICKDUMP.FIX = fix
+		if not ok then
+			error(err, 0)
+		end
+		local FC = req("client/Controllers/FusionController")
+		if a and b then
+			LocalPlayer:SetAttribute(Config.Attr.Tokens, 50000)
+			LocalPlayer:SetAttribute(Config.Attr.Gems, 5000)
+			FC.Select(a, b)
+			advance(0.5)
+		end
+		FC.Fuse()
+		advance(1)
+	end
+end
+-- [hc-windows] end
+
 -- [lobby-shop] begin
 -- gems                  lobby-shop Task 15 (spec 5.7, pitch gemlook A): the drawn cut gem (client/UI/GemIcon) over the lobby
 --                       HUD (its Gems coin: the navy badge with the cyan ring, top right): icons at 16 / 20 / 24 / 32 / 96 px
@@ -5280,7 +5353,8 @@ end
 --                       hero's Lock line replaces the pity chip)
 -- store[:<tab>]         the same, opened through the StoreController forwarder (old callers; "Currency" -> the Gems tab)
 -- shop:off              release step 1 (the Store switch): the Shop as it SHIPS, Config.Store.Enabled = false and every
---                       Id 0: one rail tab (Eggs), no divider, no card, no PREVIEW
+--                       Id 0: no rail at all (held-calls C12: one tab; the Eggs page across the window, the Fast hatch
+--                       toggle in the header on PC), no divider, no card, no PREVIEW
 -- shop:offgems          the switch off with the gem packs created (what the live game already sold): Eggs + Gems, the
 --                       Gems tab with the gem packs only
 -- Every other view draws the Store ON (the shipped Config line is false; these views exist to look at the Store).
@@ -6347,6 +6421,12 @@ function WU.lobbySigns(screen, boards)
 		end
 	end
 	local looks = { { "Free home", "Claim it at the gate", "Free" }, { "Mia", "Home Level 3", "Owned" }, { "Alexandrovich_X", "Home Level 12 \226\128\162 2 stars", "Owned" } }
+	-- [hc-windows] (held-calls I12) the cards as a client draws them: LobbyFxController's pass fits every home's name card
+	-- (x0.8 on a phone: its gui 368x88 and a ReadScale on its plate; the base 460x110 elsewhere)
+	local LF = req("client/Controllers/LobbyFxController", true)
+	if LF and type(LF.Step) == "function" then
+		LF.Step((LF.K and LF.K.REFRESH or 0.5) + 0.01)
+	end
 	for i, look in ipairs(looks) do
 		local spot = spots[i]
 		if spot and spot.Nameplate then

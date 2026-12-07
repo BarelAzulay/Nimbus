@@ -587,8 +587,11 @@ local function clientScenarios()
 				-- FUSE (Mix)
 				mark = #Mock.RemoteLog
 				H.click(H.find("FuseButton"))
+				-- (held-calls C14) a Mix asks first: FUSE! opens the stone confirm and sends nothing; its Fuse! sends
+				T.eq(#H.calls(mark), 0, "fusion ui: FUSE! asks first (nothing sent before the confirm's Fuse!)")
+				H.click(H.find("ConfirmFuse"))
 				calls = H.calls(mark)
-				T.check(#calls == 1 and calls[1].args[1] == "Mix" and calls[1].args[2] == "storm_tabby" and calls[1].args[3] == "maple_fox", "fusion ui: FUSE! sends Fusion('Mix', body, style)", #calls .. " calls")
+				T.check(#calls == 1 and calls[1].args[1] == "Mix" and calls[1].args[2] == "storm_tabby" and calls[1].args[3] == "maple_fox", "fusion ui: FUSE!, then the confirm's Fuse!, sends Fusion('Mix', body, style)", #calls .. " calls")
 				KC.toClient("Fusion", "Result", { Ok = false, Reason = "x", Quiet = true })
 				KC.advance(0.3)
 				H.esc()
@@ -861,6 +864,8 @@ local function clientScenarios()
 				-- FUSE sends the moves
 				local mark = #Mock.RemoteLog
 				H.click(H.find("FuseButton"))
+				T.eq((lastMix(mark)), 0, "fusion moves: FUSE! asks first (held-calls C14: nothing sent before the confirm's Fuse!)")
+				H.click(H.find("ConfirmFuse"))
 				local n, args = lastMix(mark)
 				T.check(n == 1 and args[1] == "Mix" and args[2] == "maple_fox" and args[3] == "storm_tabby" and args[4] == "SS",
 					"fusion moves: FUSE! sends exactly one Fusion('Mix', maple, tabby, 'SS')", n .. " calls, moves " .. tostring(args[4]))
@@ -897,8 +902,9 @@ local function clientScenarios()
 				KC.advance(0.2)
 				mark = #Mock.RemoteLog
 				H.click(H.find("FuseButton"))
+				H.click(H.find("ConfirmFuse")) -- (held-calls C14) the confirm's Fuse! sends
 				n, args = lastMix(mark)
-				T.check(n == 1 and args[4] == "SB", "fusion moves: FUSE! sends 'SB'", n .. " calls, moves " .. tostring(args[4]))
+				T.check(n == 1 and args[4] == "SB", "fusion moves: FUSE! (then the confirm's Fuse!) sends 'SB'", n .. " calls, moves " .. tostring(args[4]))
 				KC.toClient("Fusion", "Result", { Ok = false, Reason = "x", Quiet = true })
 				KC.advance(0.3)
 
@@ -989,8 +995,20 @@ local function clientScenarios()
 				T.eq(H.text(out), "Normal attack: Flame (Flare) " .. DOT .. " Special: Storm (Static Storm)", "fusion moves phone: ...the line follows")
 				local mark = #Mock.RemoteLog
 				H.click(H.find("FuseButton"))
+				T.eq((lastMix(mark)), 0, "fusion moves phone: FUSE! asks first (held-calls C14)")
+				-- a phone's confirm may scroll (its Fuse! reads "Read all" until the list is read): the player reads it to its end
+				-- (the engine stops a scroll at the canvas less the window; the mock does not clamp, so that end is set here)
+				local lines = H.find("Lines")
+				if lines then
+					local k = lines.AbsoluteSize.Y / math.max(1, lines.Size.Y.Offset)
+					lines.CanvasPosition = Vector2.new(0, math.max(0, lines.CanvasSize.Y.Offset * k - lines.AbsoluteSize.Y))
+					KC.advance(0.2)
+				end
+				local yes = H.find("ConfirmFuse")
+				local said = yes and (yes.Text .. (yes:GetAttribute("Disabled") == true and " (disabled)" or "")) or "no confirm"
+				H.click(yes)
 				local n, args = lastMix(mark)
-				T.check(n == 1 and args[4] == "BS", "fusion moves phone: FUSE! sends 'BS'", n .. " calls")
+				T.check(n == 1 and args[4] == "BS", "fusion moves phone: FUSE! (then the confirm's Fuse!) sends 'BS'", n .. " calls; the confirm's button read " .. said)
 				KC.toClient("Fusion", "Result", { Ok = false, Reason = "x", Quiet = true })
 				KC.advance(0.3)
 

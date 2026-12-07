@@ -490,9 +490,10 @@ the second run takes under an hour, the third a little less).
   **Claim a home**: a magic portal opens toward a free gate, walk in and press **E** there. Once you have a home, its
   big **Go home** button opens your own portal home. Nimbus' arrow leads to a free gate too. (There is no Home gate
   in the Gate Court any more.)
-- The name tag over the mailbox shows your avatar, your name, your **Home Level** and one star per **Prestige**,
-  and the podium by the gate shows a slowly turning copy of your best pet (rarest first, Rainbow and Golden copies
-  before plain ones, evolved when you evolved it). With a home, you respawn there instead of on the plaza.
+- The name tag over the mailbox shows your avatar, your name, your **Home Level** and one star per **Prestige**. It
+  shows within 32 studs, so you see the tag of the home you stand at, not every home at once; on a phone it is drawn
+  a little smaller (x0.8) so it fits the screen. The podium by the gate shows a slowly turning copy of your best pet
+  (rarest first, Rainbow and Golden copies before plain ones, evolved when you evolved it). With a home, you respawn there instead of on the plaza.
 
 ### The home portal
 
@@ -824,7 +825,9 @@ climb). It has two tabs:
 
 The window works like this: **UPGRADE** shows your copies on the left, an arrow and the new pet big and glowing on
 the right, the cost and one **FUSE!** button; tap the copies to pick another pet. **MIX** shows the two slots (Body
-and Style, with a swap button), the new hybrid and **FUSE!**; tap a slot to pick its pet. Both open the same pet
+and Style, with a swap button), the new hybrid and **FUSE!**; tap a slot to pick its pet. A Mix uses both pets up, so
+its FUSE! asks first: a stone sign "Fuse these two?" names the two pets that are used up, the hybrid you get and the
+level it starts at; **Fuse!** mixes them, **Not yet** (or Esc) changes nothing. Upgrade fuses at once. Both open the same pet
 picker as the Training Place, and it opens by itself when a slot is empty. The picker marks pets that cannot be used
 (a pet in training, or a pet of the species already in the other slot).
 
@@ -993,14 +996,17 @@ the WINGED PETS board on the shop island ("Open" / "Shop", the Eggs tab), with *
 outlined in gold), with **E** at the Storm Altar (the Secret Roulette's card) or with **Open Shop** in the Pets window.
 The header shows your Gems and Cloud Tokens. A **tab rail** on the left (on a portrait phone a row of tabs on top)
 holds **Eggs**, **Gems**, **Packs**, **Passes** and **Boosts**; a gold dot on Packs means the Starter Pack is on sale
-and you have not bought it. The Shop closes with Esc, its X or gamepad B, and it is closed during a match.
+and you have not bought it. While the Shop sells eggs only (the Robux Store switched off, no Gem pack on sale) it has no
+rail at all: the machines take the window's whole width. The Shop closes with Esc, its X or gamepad B, and it is closed
+during a match.
 
 - **Eggs:** the **Secret Roulette** on top (500 Gems, its odds, the "Secret for sure in N more spins" chip; away from
   the Storm Altar it is greyed with "Available at the Storm Altar" and a **TRAVEL** button instead of SPIN) and one card
   per roulette machine (Cloud, Storm, Sky, Celestial): the machine with its eggs, the odds of every egg it can hatch,
   **SPIN** and **x3** for Cloud Tokens and a button for one spin with Gems. A card without odds cannot spin. While a
   spin waits for the server the cards dim; with no answer after about 7 seconds they come back with a short message.
-  On a computer the bottom of the rail holds the **Fast hatch** switch.
+  On a computer the bottom of the rail holds the **Fast hatch** switch (with no rail it sits in the header, right of
+  the title).
 - **Gems:** the four Gem packs (the Chest of Gems as the big card: "Chest: 1,950 gems buys 3 Secret spins + 2
   Celestial spins"), each with a "+N%" ribbon for the Gems per Robux it adds over the smallest pack and **BEST VALUE**
   on the best one; the **XP Potion (30 min)** for 100 Gems; and the three Token packs (1,500, 7,500 and 30,000 Cloud
@@ -1014,7 +1020,7 @@ look close), the egg rises onto a lit plinth (a flat disc that takes the rarity'
 inside a turning cloud ring (a gold flash for Legendary and better), and then the pet appears with its name and rarity,
 **SPIN AGAIN** and **DONE**. **x3** hatches three eggs side by side, cracking in the order the server rolled them. **Skip**
 (or Esc / gamepad B) jumps to the reveal at any moment, from the very first frame. **Fast hatch** (on the Eggs tab's
-rail and in the cutscene's bottom bar) shortens a single egg from about 5.8 to 1.9 seconds and x3 from 7.2 to 2.7; it is
+rail, or its header when there is no rail, and in the cutscene's bottom bar) shortens a single egg from about 5.8 to 1.9 seconds and x3 from 7.2 to 2.7; it is
 saved with your profile, so it follows you to other devices. The camera and your character are never touched: the
 cutscene even plays on through a respawn, and only DONE, an error, a match start or closing every window ends it. The
 Shop comes back after DONE. A pull that lands on a full stack (99) is never refused: you get another pet of the same
@@ -1600,7 +1606,9 @@ never drops below 14 px on a phone.
 - **Bottom-centre:** the **health and stamina card**: a heart badge with
   a thick health bar (it flashes and shakes when you are hit and pulses when you are low), a lightning badge with
   the stamina bar (thin marks show how many dashes you have left), and the dash ring that sweeps while dash
-  recharges. NPC dialogs open at the bottom-left.
+  recharges. NPC dialogs open at the bottom-left; on a phone held sideways (640x360 and larger) every NPC talks from
+  the same wide box at the left edge (the menu tiles step aside while it is open), and a long name shows short on its
+  plank ("Prof. Axolotl").
 - **Right: toasts** stack at the top-right under the currency strips (purchases, level-ups, "Welcome back! Your
   pets made ..." and the rest), and the compact result card shows up at the right edge after a climb. A toast shows
   its whole text (a long one takes as many lines as it needs; on a short phone where the corner cannot hold it, the

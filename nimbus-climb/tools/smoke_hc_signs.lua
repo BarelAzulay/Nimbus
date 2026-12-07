@@ -8,8 +8,9 @@
 --   hc_touch_signs_client   TOUCHWORDS (client world): the real signs as the server builds them (LobbyBuilder's free gate
 --                           nameplate with the free lines, HomeBuilder's FREE HOME board and Food Machine sign) on a 360x640
 --                           touch phone and on a keyboard: the same words, no mark, nothing resized by DeviceWords (the Size and
---                           TextSize properties as built; design review 16: hc-windows' I12 may scale a phone's nameplate with
---                           a UIScale, so the boxes on the screen are not pinned), every line whole in its box and the
+--                           TextSize properties as built; design review 16: hc-windows' I12 scales a phone's nameplate with
+--                           a UIScale, so the boxes on the screen are not pinned, and its gui is 368x88 on the phone: I12's
+--                           x0.8 of 460x110), every line whole in its box and the
 --                           nameplate inside the phone's width with 12 px clear each side
 --   hc_touch_words          TOUCHWORDS (client world): DeviceWords.Text in touch words ("press E" reads "tap", the ring / duel
 --                           start toast with no key list, "TARGET picks the enemy, DASH dodges", the lines a bare "tap" made
@@ -475,7 +476,14 @@ local function clientScenarios()
 					local tag = fmt("touch signs client: on %s %s", view[4], s[1])
 					local marks = markedUnder(s[2])
 					T.check(shownWords(s[3]) == s[4] and #marks == 0, tag .. " reads '" .. s[4] .. "', unmarked", tostring(shownWords(s[3])) .. " " .. table.concat(marks, ", "))
-					T.check(snapshot(s[2]) == asBuilt[i], tag .. " is as the server built it (no DeviceWords resize: sizes and text sizes)")
+					local want = asBuilt[i]
+					if view[3] and s[2] == np then
+						-- (held-calls I12) a phone draws a home's name card x0.8 (LobbyFxController: the gui 368x88 of its 460x110, a
+						-- ReadScale UIScale on its plate); every box and text size under it stays as the server built it
+						want = (want:gsub("gui=[^;]*$", "gui=" .. tostring(UDim2.fromOffset(368, 88))))
+					end
+					T.check(snapshot(s[2]) == want, tag .. " is as the server built it (no DeviceWords resize: sizes and text sizes)",
+						snapshot(s[2]) ~= want and ("got " .. snapshot(s[2]):match("gui=[^;]*$") .. ", want " .. want:match("gui=[^;]*$")) or nil)
 					local label = s[3]
 					if label:IsA("TextLabel") then
 						T.check(label.TextBounds.X <= label.AbsoluteSize.X + 1, tag .. ": its line is whole in its box",
