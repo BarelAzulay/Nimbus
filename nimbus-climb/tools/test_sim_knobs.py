@@ -23,6 +23,15 @@ purpose: a number changed in the sim alone turns this red.
                 output identical to the commit before the knobs (KNOBS_BASE): a diff against the saved outputs in
                 <main checkout>/.superpowers/held-calls/evidence/integrator/knobs_rows_base_<commit>/ (--save-base
                 writes them from `git show`, so they can always be made again); sim_tycoon.py --check is ok.
+
+--cross-check (PLAN 2.6 "the cross-check is owed"; about 8 minutes, light, one run at a time)
+  The numbers page the owner approved was made WITHOUT the knobs: its sim rows stood in for them with --grant and
+  --cash-mult (pitch2/numbers/run_tycoon_series.py). This mode reads those rows from pitch2/numbers/model.json (blocks
+  obby_sim, tasks.sim, index.sim, combined_sim; the flags of each from tycoon_series.json), runs each once more through
+  the knobs (CROSS below says how each row is expressed) and compares: the Villa and first-prestige minutes within 2
+  minutes, and the same verdict lines (the last line, and the same targets MISSED). It also sets the page's luck-meter
+  rates beside the knob's. Exit 0 = every row agrees. A row that disagrees is NOT a tool detail to tune away: the owner
+  approved the numbers on the page's result, so both results go to the owner (--json FILE keeps them).
 """
 import argparse
 import contextlib
@@ -36,6 +45,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -77,6 +87,14 @@ ROWS = [
     ("check", ["--check"]),
 ]
 SKIP_ROWS = False
+
+
+def catalogs():
+    """The game's catalogs through the sim's own loader (lupa); its open() calls are never closed, which is not this
+    test's business."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", ResourceWarning)
+        return S.load_catalog(with_pets=True, with_battle=True)
 
 
 def main_checkout():
@@ -176,6 +194,147 @@ def longest_dry(pets, top):
             dry += 1
             longest = max(longest, dry)
     return longest
+
+
+# ------------------------------------------------------------------------------------------------
+# --cross-check: the page's rows once more through the knobs
+# ------------------------------------------------------------------------------------------------
+OBBY_LEAN = {"first": [15, 30, 55, 90, 150], "bronze": [5, 10, 20, 30, 50], "silver": [10, 20, 35, 60, 100], "gold": [15, 30, 55, 90, 150]}
+OBBY_GEN = {"first": [50, 100, 175, 300, 500], "bronze": [20, 40, 70, 120, 200], "silver": [30, 60, 105, 180, 300], "gold": [50, 100, 175, 300, 500]}
+PERK_HALF = {"INDEX_PERK": [0.005, 0.035]}  # the page's "+0.5% a set" rows (x1.015 with three sets, x1.035 at the cap)
+PERK_TWO = {"INDEX_PERK": [0.02, 0.14]}  # the page's option C, +2% a set (x1.06 with three sets, x1.14 at the cap)
+FREE = ["--daily", "--grant", "2000@3,200"]
+# (block, the page's row, the knob flags, constants patched for this row only, what the row is). "approved" = the
+# owner's pick for that item, or a row with no wave-2 number in it; the others are the options not taken, run with their
+# own numbers patched in, so the page's whole picture is checked and not only the winner.
+CROSS = [
+    ("obby_sim", "plain", [], {}, "the plain player (reference)", True),
+    ("obby_sim", "obby_plan", ["--obby-once"], {}, "I15 the approved prizes (option B), the page's new player", True),
+    ("obby_sim", "obby_lean", ["--obby-once"], {"OBBY_PRIZES": OBBY_LEAN}, "I15 option A prizes (not taken)", False),
+    ("obby_sim", "obby_gen", ["--obby-once"], {"OBBY_PRIZES": OBBY_GEN}, "I15 option C prizes (not taken)", False),
+    ("tasks.sim", "tasks_lean", ["--tasks", "75"], {}, "I5 the approved option A as the page paid it: 75 a 30-minute day", True),
+    ("tasks.sim", "tasks_plan", ["--tasks", "150"], {}, "I5 option B, 150 a day (not taken)", False),
+    ("tasks.sim", "tasks_gen", ["--tasks", "300"], {}, "I5 option C, 300 a day (not taken)", False),
+    ("tasks.sim", "tasks_reg_plan", ["--tasks", "150", "--day-minutes", "90"], {}, "I5 option B, a 90-minute day (not taken)", False),
+    ("tasks.sim", "tasks_reg_gen", ["--tasks", "300", "--day-minutes", "90"], {}, "I5 option C, a 90-minute day (not taken)", False),
+    ("index.sim", "cash103", ["--index", "3"], {}, "I14 the approved perk with three sets held (x1.03)", True),
+    ("index.sim", "cash107", ["--index", "7"], {}, "I14 the approved perk at its cap (x1.07)", True),
+    ("index.sim", "cash200", ["--cash-mult", "2"], {}, "the Cash x2 pass alone (reference)", True),
+    ("index.sim", "cash214", ["--cash-mult", "2", "--index", "7"], {}, "I14 the cap on the pass (x2.14)", True),
+    ("index.sim", "cash1035", ["--index", "7"], PERK_HALF, "I14 a +0.5% perk at its cap (x1.035; not taken)", False),
+    ("index.sim", "cash114", ["--index", "7"], PERK_TWO, "I14 option C at its cap (x1.14; not taken)", False),
+    ("index.sim", "cash228", ["--cash-mult", "2", "--index", "7"], PERK_TWO, "I14 option C on the pass (x2.28; not taken)", False),
+    ("combined_sim", "free_now", FREE, {}, "the free player today (reference)", True),
+    ("combined_sim", "free_lean", FREE + ["--index", "3", "--obby-once", "--tasks", "75"], dict(PERK_HALF, OBBY_PRIZES=OBBY_LEAN),
+     "the free player, everything lean (perk x1.015, obby A, tasks A)", False),
+    ("combined_sim", "free_plan", FREE + ["--index", "3", "--obby-once", "--tasks", "150"], {},
+     "the free player, the plan's old defaults (perk x1.03, obby B, tasks B)", False),
+    ("combined_sim", "free_gen", FREE + ["--index", "3", "--obby-once", "--tasks", "300"], dict(PERK_TWO, OBBY_PRIZES=OBBY_GEN),
+     "the free player, everything generous (perk x1.06, obby C, tasks C)", False),
+    ("combined_sim", "all_plan", ["--index", "3", "--obby-once", "--tasks", "150"], {},
+     "the plain player, the plan's old defaults (perk x1.03, obby B, tasks B)", False),
+    ("combined_sim", "all_gen", ["--index", "3", "--obby-once", "--tasks", "300"], dict(PERK_TWO, OBBY_PRIZES=OBBY_GEN),
+     "the plain player, everything generous (perk x1.06, obby C, tasks C)", False),
+]
+PATCHED_RUN = ("import json, os, sys; sys.path.insert(0, os.environ['SIM_TOOLS']); import sim_tycoon as S\n"
+               "for k, v in json.loads(os.environ['SIM_PATCH']).items(): setattr(S, k, v)\n"
+               "sys.argv = ['sim_tycoon.py'] + json.loads(os.environ['SIM_FLAGS']); sys.exit(S.main())")
+
+
+def run_patched(flags, patch):
+    """One sim run in its own process with some module constants replaced first (an option the owner did not take)."""
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1", SIM_TOOLS=HERE,
+               SIM_PATCH=json.dumps(patch), SIM_FLAGS=json.dumps(list(flags)))
+    p = subprocess.run([sys.executable, "-B", "-c", PATCHED_RUN], capture_output=True, cwd=ROOT, env=env)
+    return p.returncode, (p.stdout + p.stderr).decode("utf-8", "replace").replace("\r\n", "\n")
+
+
+def read_row(text):
+    """The numbers the page kept of a run (run_tycoon_series.py's patterns)."""
+    m = re.search(r"Villa at .* \(median ([\d.]+)\)", text)
+    villa = float(m.group(1)) if m else None
+    m = re.search(r"first Prestige after .* \(median (\d+) min, floor (\d+)\)", text)
+    p1, floor = (float(m.group(1)), float(m.group(2))) if m else (None, None)
+    lines = text.strip().split("\n")
+    return dict(villa=villa, p1=p1, floor=floor, missed=re.findall(r"\[MISSED\] (.*)", text), verdict=lines[-1] if lines else "")
+
+
+def target_of(line):
+    """A MISSED line without its numbers: which target it is."""
+    return re.sub(r"\d[\d.,:]*", "#", line)
+
+
+def cross_check(json_path=None):
+    hc = held_calls_dir()
+    numbers = os.path.join(hc, "pitch2", "numbers") if hc else None
+    if not numbers or not os.path.isfile(os.path.join(numbers, "model.json")):
+        print("no pitch2/numbers/model.json under %s" % hc, file=sys.stderr)
+        return 2
+    with open(os.path.join(numbers, "model.json"), encoding="utf-8") as fh:
+        model = json.load(fh)
+    with open(os.path.join(numbers, "tycoon_series.json"), encoding="utf-8") as fh:
+        series = json.load(fh)
+    blocks = {"obby_sim": model["obby_sim"], "tasks.sim": model["tasks"]["sim"], "index.sim": model["index"]["sim"],
+              "combined_sim": model["combined_sim"]}
+    named = set((b, r) for b, r, _, _, _, _ in CROSS)
+    left_out = sorted("%s/%s" % (b, r) for b, rows in blocks.items() for r in rows
+                      if (b, r) not in named and r != "plain")  # "plain" stands in all four blocks: run once
+    print("cross-check: the numbers page's sim rows (pitch2/numbers/model.json) once more through the knobs of sim_tycoon.py")
+    print("  agree = Villa and first prestige within 2 minutes AND the same verdict lines; one run at a time\n")
+    out, bad = [], 0
+    for block, name, flags, patch, what, approved in CROSS:
+        page = blocks[block][name]
+        code, text = run_patched(["--quiet"] + flags, patch)
+        got = read_row(text)
+        why = []
+        if got["villa"] is None or abs(got["villa"] - page["villa"]) > 2:
+            why.append("Villa %s against %s" % (got["villa"], page["villa"]))
+        if got["p1"] is None or abs(got["p1"] - page["p1"]) > 2:
+            why.append("first prestige %s against %s" % (got["p1"], page["p1"]))
+        if got["verdict"] != page["verdict"] or sorted(map(target_of, got["missed"])) != sorted(map(target_of, page["missed"])):
+            why.append("verdict lines differ")
+        bad += 1 if why else 0
+        row = dict(block=block, row=name, what=what, approved=approved, page_flags=series.get(name, {}).get("args"),
+                   knob_flags=" ".join(flags), patch=patch, page=dict(villa=page["villa"], p1=page["p1"], verdict=page["verdict"],
+                                                                     missed=page["missed"]),
+                   knobs=got, agree=not why, why=why)
+        out.append(row)
+        print("%-9s %-13s %s%s" % ("AGREE" if not why else "DISAGREE", name, what, "" if approved else "  [an option not taken]"))
+        print("    page : Villa %5.1f  first prestige %3.0f  %s   (flags: %s)" % (page["villa"], page["p1"], page["verdict"], row["page_flags"] or "none"))
+        for line in page["missed"]:
+            print("           [MISSED] %s" % line)
+        print("    knobs: Villa %5s  first prestige %3s  %s   (flags: %s%s)" % (
+            got["villa"], "%.0f" % got["p1"] if got["p1"] is not None else None, got["verdict"], " ".join(flags) or "none",
+            "; patched " + ", ".join(sorted(patch)) if patch else ""))
+        for line in got["missed"]:
+            print("           [MISSED] %s" % line)
+        if why:
+            print("    -> %s" % "; ".join(why))
+    # the luck meter: the page measured it by its own Monte Carlo (model.json luck.options); the knob's pulls beside it
+    print("\nI13, the luck meter (the page's Monte Carlo against 200,000 pulls through the knob; agree = within 0.1 point):")
+    luck = []
+    for i, m in enumerate(MACHINES):
+        n = PITY_AT[m]
+        page = next((o[m] for o in model["luck"]["options"].values() if o[m]["pity"] == n), None)
+        rate, longest, sure = pull(m, PULLS, True, PULL_SEED + i)
+        ok = page is not None and abs(rate - page["rate"]) * 100 <= 0.1 and longest <= page["cap"]
+        bad += 0 if ok else 1
+        luck.append(dict(machine=m, pity=n, page_rate=page and page["rate"], page_rate_mc=page and page["rate_mc"],
+                         page_longest=page and page["longest_mc"], knob_rate=rate, knob_longest=longest, agree=ok))
+        print("%-9s %-9s count %3d: page %.3f%% by the formula, %.3f%% measured, longest dry run %s; knob %.3f%%, longest %d" % (
+            "AGREE" if ok else "DISAGREE", m, n, (page["rate"] if page else float("nan")) * 100,
+            (page["rate_mc"] if page else float("nan")) * 100, page["longest_mc"] if page else None, rate * 100, longest))
+    agree = sum(1 for r in out if r["agree"])
+    print("\n%d of %d sim rows agree (%d of the %d rows with the approved numbers); the luck meter: %d of 4" % (
+        agree, len(out), sum(1 for r in out if r["agree"] and r["approved"]), sum(1 for r in out if r["approved"]),
+        sum(1 for r in luck if r["agree"])))
+    if left_out:
+        print("page rows not run: %s" % ", ".join(left_out))
+    if json_path:
+        with open(json_path, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(dict(base=KNOBS_BASE, rows=out, luck=luck, left_out=left_out), fh, indent=1)
+    print("CROSS-CHECK %s" % ("AGREES" if not bad else "DISAGREES in %d place(s): both results go to the owner (PLAN 2.6)" % bad))
+    return 0 if not bad else 1
 
 
 class OffByDefault(unittest.TestCase):
@@ -413,11 +572,11 @@ class Tasks(unittest.TestCase):
         self.assertEqual(set((ids, t) for _, ids, t in res.task_days), {((), 75)})
 
     def test_the_day_length(self):
-        res = S.simulate(seed=3, runs=1, max_minutes=200, tasks=150, day_minutes=90)
-        self.assertEqual(res.task_tokens, 300)  # minutes 85 and 175
+        res = S.simulate(seed=3, runs=3, max_minutes=180, tasks=150, day_minutes=90)
+        self.assertEqual([(d, t) for d, _, t in res.task_days], [(0, 150), (1, 150)])  # claimed at minutes 85 and 175
 
     def test_the_weekly_adds_5_gems_a_week(self):
-        rt, cat, pc, config, battle = S.load_catalog(with_pets=True, with_battle=True)
+        rt, cat, pc, config, battle = catalogs()
         for minutes in (30, 90):
             rows0, _ = S.gem_income(config, battle, minutes)
             rows1, _ = S.gem_income(config, battle, minutes, weekly_gems=S.WEEKLY_GEMS)
@@ -425,7 +584,7 @@ class Tasks(unittest.TestCase):
             self.assertAlmostEqual((sum(r[1] for r in rows1) - sum(r[1] for r in rows0)) * 7, WEEKLY_GEMS, places=9)
 
     def test_gems_with_the_knob(self):
-        rt, cat, pc, config, battle = S.load_catalog(with_pets=True, with_battle=True)
+        rt, cat, pc, config, battle = catalogs()
         want = [(str(minutes), "%.1f" % (sum(r[1] for r in S.gem_income(config, battle, minutes)[0]) + WEEKLY_GEMS / 7.0))
                 for minutes in (30, 90)]  # 8.3 and 27.4 gems a day today, + 5 / 7
         code, text = run_sim(["--gems", "--tasks"])
@@ -503,9 +662,13 @@ def main():
     ap = argparse.ArgumentParser(description="Checks of the wave-2 knobs of tools/sim_tycoon.py (PLAN 2.6)")
     ap.add_argument("--skip-rows", action="store_true", help="skip the seven-row 'off = identical' diff (about 3 minutes)")
     ap.add_argument("--save-base", action="store_true", help="write the saved 'before' outputs again from %s (git show)" % KNOBS_BASE)
+    ap.add_argument("--cross-check", action="store_true", help="the numbers page's sim rows once more through the knobs (about 8 minutes)")
+    ap.add_argument("--json", metavar="FILE", help="with --cross-check: keep both results of every row in this file")
     args, rest = ap.parse_known_args()
     if args.save_base:
         return save_base()
+    if args.cross_check:
+        return cross_check(args.json)
     SKIP_ROWS = args.skip_rows
     prog = unittest.main(argv=[sys.argv[0]] + rest, exit=False, verbosity=2)
     return 0 if prog.result.wasSuccessful() else 1
