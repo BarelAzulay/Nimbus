@@ -2,8 +2,8 @@
 """Checks of the wave-2 knobs of tools/sim_tycoon.py (held-calls PLAN.md 2.6: --pity, --index, --obby-once, --tasks,
 --double with --battle-tokens). Plain Python, light, no slot (the sim's own rule). Exit code 0 = all passed.
 
-    py -3.12 tools/test_sim_knobs.py                 every check (about 5 minutes: the seven rows run once each)
-    py -3.12 tools/test_sim_knobs.py --skip-rows     the knob checks only (about 2 minutes; not the gate)
+    py -3.12 tools/test_sim_knobs.py                 every check (about 3.5 minutes: the seven rows run once each)
+    py -3.12 tools/test_sim_knobs.py --skip-rows     the knob checks only (about 1 minute; not the gate)
     py -3.12 tools/test_sim_knobs.py --save-base     write the "before" outputs again from the commit before the knobs
     py -3.12 tools/test_sim_knobs.py --cross-check   the numbers page's rows once more through the knobs (see below)
 
