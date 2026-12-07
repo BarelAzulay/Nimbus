@@ -4188,6 +4188,48 @@ do
 	end)
 end
 
+-- [held-calls hc-arena] begin
+-- (held-calls C52 fix round 1, Opus stand-in for Fable, owner decision 16; PLAN.md 2.3: a lane's own views in its own
+-- block) arena:raid:tier: the Raid page scrolled so its "Your tier" tile (the tier chip, the legend line naming the chips'
+-- icons and the chips) is in view: on a short landscape phone (844x390, 640x360) the tile sits under the page's fold, so
+-- arena:raid never showed it there. The page's scroller (Page_Raid.Scroll) gets the CanvasPosition that brings the tile's
+-- top 8 px under its top edge, never past the canvas' end; a note says where it scrolled
+do
+	local arenaBefore = SCENARIOS.arena
+	scenario("arena", function(view, arg, ...)
+		if tostring(view or ""):lower() ~= "raid" or tostring(arg or ""):lower() ~= "tier" then
+			return arenaBefore(view, arg, ...)
+		end
+		arenaBefore("raid")
+		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		local page = pg and pg:FindFirstChild("Page_Raid", true)
+		local scroll = page and page:FindFirstChild("Scroll")
+		local tile = scroll and scroll:FindFirstChild("TierLine", true)
+		if not (scroll and scroll:IsA("ScrollingFrame") and tile) then
+			note("arena:raid:tier: the Raid page's scroller or its TierLine tile was not found")
+			return
+		end
+		local top = scroll.AbsolutePosition.Y
+		local cp = scroll.CanvasPosition
+		-- the content's foot in canvas px (the scroller's children and its bottom padding), so the scroll stops at the end
+		local foot = 0
+		for _, c in ipairs(scroll:GetChildren()) do
+			if c:IsA("GuiObject") and c.Visible then
+				foot = math.max(foot, c.AbsolutePosition.Y + c.AbsoluteSize.Y - top + cp.Y)
+			end
+		end
+		local padding = scroll:FindFirstChildOfClass("UIPadding")
+		foot = foot + (padding and padding.PaddingBottom.Offset or 0)
+		local want = tile.AbsolutePosition.Y - top + cp.Y - 8
+		local y = math.max(0, math.min(want, foot - scroll.AbsoluteSize.Y))
+		scroll.CanvasPosition = Vector2.new(cp.X, y)
+		advance(0.4)
+		note(fmt("arena:raid:tier: the Raid page scrolled to y %.0f (the tile at %.0f in the canvas, the content's foot %.0f, the view %.0f tall)",
+			y, want + 8, foot, scroll.AbsoluteSize.Y))
+	end)
+end
+-- [held-calls hc-arena] end
+
 scenario("dungeon", function(view)
 	DGC.dungeon(view)
 end)

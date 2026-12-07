@@ -593,18 +593,66 @@ function H.fillRows()
 			H.row(BC.RaidTierById(id), count + 1)
 		end
 	end
-	H.text(U.List, "Intro", count > 0 and "Winning a dare pays that tier's rewards." or "You are already at the top tier.", "Body", 18, C.Muted, {
-		Size = UDim2.new(1, 0, 0, K.INTRO_H),
-		TextXAlignment = Enum.TextXAlignment.Left,
-		LayoutOrder = 1,
-	})
-	H.fitDock(count)
+	-- (held-calls C52, pick A) one muted legend line under the intro names the chips' icons (crown Boss level, sword Boss
+	-- hits, coin Rewards): ArenaController.TierLegend, the Raid page's own. Where the dock cannot hold the intro, the legend
+	-- and the rows (a short landscape phone, a Starter team's three rows: 420 design px in the 391 of 844x390) the intro
+	-- line gives way, so every row and its Dare block stay inside the panel (the legend's "Rewards" and the coin chips still
+	-- say what a dare pays); it stays wherever it fits (a Mid team's two rows there, every PC)
+	local arena = count > 0 and H.controller("ArenaController") or nil
+	local legendH = (arena and type(arena.TierLegend) == "function") and (tonumber(arena.LEGEND_H) or 26) or 0
+	local introH = K.INTRO_H
+	if legendH > 0 and H.contentH(count, legendH, introH) > H.roomH() then
+		introH = 0
+	end
+	-- (held-calls C52 fix round 1, Opus stand-in for Fable, owner decision 16) what the give-way was decided on, so a screen
+	-- that turns or a window made shorter while the panel is open decides it again (H.heartbeat)
+	U.GiveWay = legendH > 0 and { Count = count, LegendH = legendH, Intro = introH > 0 } or nil
+	if introH > 0 then
+		H.text(U.List, "Intro", count > 0 and "Winning a dare pays that tier's rewards." or "You are already at the top tier.", "Body", 18, C.Muted, {
+			Size = UDim2.new(1, 0, 0, K.INTRO_H),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			LayoutOrder = 0,
+		})
+	end
+	local legendRow = nil
+	if legendH > 0 then
+		local ok, row = pcall(arena.TierLegend, U.List, 1)
+		legendRow = ok and row or nil
+		legendH = legendRow and legendH or 0
+	end
+	H.fitDock(count, legendH, introH)
+	if legendRow and type(arena.FitLegend) == "function" then
+		pcall(arena.FitLegend, legendRow) -- (its words for the dock's width: a narrow sheet drops "Boss")
+	end
+end
+
+-- (held-calls C52) the design px the panel's parts take as the list lays them out: the frame round Panel.Content (82), the
+-- list's 8 px top and bottom, the intro (`introH`, 0 = none), the legend (`legendH`, 0 = none) and `count` rows, K.GAP
+-- between two of them
+function H.contentH(count, legendH, introH)
+	local items, h = 0, 0
+	for _, part in ipairs({ introH, legendH }) do
+		if part > 0 then
+			items, h = items + 1, h + part
+		end
+	end
+	items, h = items + count, h + count * K.ROW_H
+	return 82 + 8 + h + math.max(0, items - 1) * K.GAP + 8
+end
+
+-- (held-calls C52) the most design px of height the dock gives the panel on this screen (NeonKit.SideRect's own rule)
+function H.roomH()
+	local ok, r = pcall(NeonKit.SideRect, K.PREF_W, 100000)
+	return (ok and type(r) == "table" and tonumber(r.designH)) or math.huge
 end
 
 -- (U9-7 look) the panel as tall as its rows: the frame round Panel.Content (82), the list's 8 px top and bottom, the intro
--- and `count` rows (at least one), 14 px to spare; the dock is made again for a new height
-function H.fitDock(count)
-	local h = math.min(K.PREF_H, 82 + 8 + K.INTRO_H + math.max(1, count) * (K.ROW_H + K.GAP) + 8 + 14)
+-- (`introH`; held-calls C52: 0 where it gave way), the legend line (`legendH`, with its gap) and `count` rows (at least
+-- one), 14 px to spare; the dock is made again for a new height
+function H.fitDock(count, legendH, introH)
+	legendH = tonumber(legendH) or 0
+	introH = tonumber(introH) or K.INTRO_H
+	local h = math.min(K.PREF_H, 82 + 8 + introH + (legendH > 0 and legendH + K.GAP or 0) + math.max(1, count) * (K.ROW_H + K.GAP) + 8 + 14)
 	if U.DockH == h or not U.Holder then
 		return
 	end
@@ -756,6 +804,16 @@ function H.heartbeat()
 	end
 	S.TickAt = now + K.TICK
 	H.safe("boss", H.syncBoss)
+	-- (held-calls C52 fix round 1) the panel open on a screen that turned or a window made shorter (or taller): whether the
+	-- intro gives way is decided again on the dock's new room, the rows laid out again (it was decided only at the open:
+	-- 1280x720 -> 1280x400 left a Starter team's Max row 6 px past the panel's body until it was opened again)
+	local gw = U.GiveWay
+	if S.Open and gw and U.List and (H.contentH(gw.Count, gw.LegendH, K.INTRO_H) <= H.roomH()) ~= gw.Intro then
+		H.safe("fill", H.fillRows)
+		if U.Dock and U.Dock.Refresh then
+			H.safe("dock", U.Dock.Refresh)
+		end
+	end
 	if now >= S.TagAt then
 		S.TagAt = now + K.TAG_EVERY
 		H.safe("tag", H.syncTag)

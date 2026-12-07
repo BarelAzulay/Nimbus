@@ -844,20 +844,52 @@ U1_EXTRA = [(320, 568), (375, 667), (384, 640), (393, 852), (412, 915), (430, 93
 U1_PANEL = "NimbusTutorial.TutorialPanel"
 
 
-def tutorial_total(nodes):
-    """the step count the tutorial shows ('Step 1/21' on the card, '1/21' on the strip), None when it shows none"""
+def tutorial_counter(nodes):
+    """the tutorial's counter as it shows: (kind, chapter, step, of). kind "chapter" for the card's 'Chapter 1 · 5/9'
+    (held-calls I9: the step inside its chapter), "step" for 'Step 5/21' (the payload's whole count), "plain" for a
+    bare '5/9' (the card's short form or the folded strip: one chapter's count); chapter None but for "chapter". None
+    when it shows none. The chapter form wins wherever it shows, then the "Step" form"""
+    found = {}
     for p, n in nodes.items():
         t = n.get("text")
         if p.startswith("NimbusTutorial.") and isinstance(t, dict):
-            m = re.match(r"^\s*(?:Step\s+)?\d+\s*/\s*(\d+)\s*$", str(t.get("text", "")))
+            text = str(t.get("text", ""))
+            m = re.match(r"^\s*Chapter\s+(\d+)\s*\S{1,2}\s*(\d+)\s*/\s*(\d+)\s*$", text)
             if m:
-                return int(m.group(1))
-    return None
+                return "chapter", int(m.group(1)), int(m.group(2)), int(m.group(3))
+            m = re.match(r"^\s*(Step\s+)?(\d+)\s*/\s*(\d+)\s*$", text)
+            if m:
+                kind = "step" if m.group(1) else "plain"
+                found.setdefault(kind, (kind, None, int(m.group(2)), int(m.group(3))))
+    return found.get("step") or found.get("plain")
+
+
+def tutorial_total(c, w, h):
+    """the tutorial's whole step count, read off what it shows at w x h, which U1, U2 and U3 iterate. (held-calls I9)
+    The card counts inside the chapter ('Chapter 1 · 1/9'): the first step of each next chapter is read and the
+    chapters' steps added up. (hc-arena, Fable gate round 1) Only a whole count is taken, so the pins never check fewer
+    steps without a red line: the walk counts only when the step past its end shows the chapter form of the last
+    chapter's last step ('Chapter 4 · 3/3': the dump clamps the step); a plain count only in the payload's 'Step 1/T'
+    form. A short '1/9' or the folded strip anywhere on the walk, a walk out of step, or no count: None, so the pin's
+    own check "the tutorial shows its step count" fails"""
+    cur = tutorial_counter(c.nodes(c.dump("tutorial:1", w, h)))
+    if cur is None or cur[0] == "plain":
+        return None
+    if cur[0] == "step":
+        return cur[3] if cur[2] == 1 else None
+    total, want, last = 0, 1, None
+    while cur is not None and cur[0] == "chapter" and cur[1] == want and cur[2] == 1:
+        total += cur[3]
+        last = cur[3]
+        want += 1
+        cur = tutorial_counter(c.nodes(c.dump("tutorial:%d" % (total + 1), w, h)))
+    ended = cur is not None and cur[0] == "chapter" and cur[1] == want - 1 and cur[2] == cur[3] == last
+    return total if total > 0 and ended else None
 
 
 def pin_U1(c, sizes):
     # the step count as the PC card shows it (a phone's portrait chip shows none)
-    total = tutorial_total(c.nodes(c.dump("tutorial:1", 1280, 720)))
+    total = tutorial_total(c, 1280, 720)
     if not c.check("U1", total is not None and total > 1, "U1 tutorial 1280x720: the tutorial shows its step count"):
         return
     for (w, h) in list(sizes) + [s for s in U1_EXTRA if s not in sizes]:
@@ -979,7 +1011,7 @@ U2_BACKLOG = kitb_backlog("U2")
 
 
 def pin_U2(c, sizes):
-    total = tutorial_total(c.nodes(c.dump("tutorial:1", 1280, 720)))
+    total = tutorial_total(c, 1280, 720)
     if not c.check("U2", total is not None and total > 1, "U2 tutorial 1280x720: the tutorial shows its step count"):
         return
     for (w, h) in list(sizes) + [s for s in U2_EXTRA if s not in sizes]:
@@ -1027,7 +1059,7 @@ U3_NO_ROOM = {(320, 568), (320, 640), (320, 720)} | {(w, 568) for w in (340, 360
 
 
 def pin_U3(c, sizes):
-    total = tutorial_total(c.nodes(c.dump("tutorial:1", U3_REF[0], U3_REF[1])))
+    total = tutorial_total(c, U3_REF[0], U3_REF[1])
     if not c.check("U3", total is not None and total > 1, "U3 tutorial %dx%d: the tutorial shows its step count" % U3_REF):
         return
     has_next = {}
@@ -1142,7 +1174,9 @@ def b_words(state, touch, texts):
     if state == "guidechip:away":
         ok = "Home first" in texts and any(t in ("then follow the arrow", "then the arrow") for t in texts)
     elif state == "guidechip:here":
-        ok = "You're here" in texts and ("tap" if touch else "press E") in texts  # (held-calls TOUCHWORDS) was "tap the button"
+        # (held-calls TOUCHWORDS) was "tap the button"; (held-calls hc-arena fix round 1, the hc-signs handover) was the bare
+        # "tap": touch names the gate prompt's action, "tap Enter", as the touch prompt card shows it under its TAP cap
+        ok = "You're here" in texts and ("tap Enter" if touch else "press E") in texts
     else:
         ok = "Storm Altar" in texts and any(re.match(r"^\d+ studs( away)?$", t) for t in texts)
     return ok, said

@@ -379,6 +379,8 @@ Place), *The Champion Ring* (press **E** at the Champion Ring gate in the Gate C
 (tap **Home**, then **Go home**, and hop into your portal). Nimbus pays **300 Cloud Tokens** at the end. Players who
 had finished the whole tutorial before phase 4 start right at this chapter.
 
+The card counts inside the chapter: **Chapter 1 · 5/9** is step 5 of the first chapter's nine, with one block a step
+under the title (done steps green, the current one gold). A narrow card shows just **5/9**, as the folded bubble does.
 Tap Nimbus' portrait to fold the card into a small bubble (and again to open it). The **Skip tutorial** link
 ends it (it asks first). Your step is saved, so the tutorial continues where you left off.
 
@@ -1334,6 +1336,9 @@ has more health the more players really fight it.
 
 The server reads your tier when you walk in, from your active team (pets that are training don't count). The prompt on the
 gate's pillar lets you **dare** a higher tier; you can never drop lower. Winning a dare pays the higher tier's rewards.
+The dare panel and the Raid page's **Your tier** tile name the tier chips' icons in one line: crown **Boss level**, sword
+**Boss hits**, coin **Rewards**. Only where that line does not fit (the **Your tier** tile on a portrait phone and on the
+smallest landscape phones, 568x320) it reads **Level**, **Hits**, **Rewards**.
 
 It is brutal on purpose. With a team near the top of a tier a solo win is rare (about 1 in 20), three teams win about 40 % of
 their fights, eight teams about 85 %, and group fights, won or lost, take 2 to 4 minutes. Everyone leaving or getting knocked out ends the

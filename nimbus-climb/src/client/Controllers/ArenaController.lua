@@ -193,15 +193,20 @@ local function roughWidth(text, size)
 	end
 	return em * size
 end
-local function fit(label)
+-- the design width fit() gives `label` for `text` (its own text when nil): the measured width, its padding, 4 px
+local function fitW(label, text)
+	text = text or label.Text
 	local pad = label:FindFirstChildOfClass("UIPadding")
 	local inset = pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) or 0
 	local role = label:GetAttribute("FontRole") or "Body"
-	local shown = Theme.CapsRoles[role] and Theme.Caps(label.Text) or label.Text
-	local ok, size = pcall(Theme.Measure, label.Text, role, label.TextSize)
+	local shown = Theme.CapsRoles[role] and Theme.Caps(text) or text
+	local ok, size = pcall(Theme.Measure, text, role, label.TextSize)
 	local tw = math.max((ok and typeof(size) == "Vector2") and size.X or 0, roughWidth(shown, label.TextSize))
+	return math.ceil(tw) + inset + 4
+end
+local function fit(label)
 	label.AutomaticSize = Enum.AutomaticSize.X
-	label.Size = UDim2.new(0, math.ceil(tw) + inset + 4, label.Size.Y.Scale, label.Size.Y.Offset)
+	label.Size = UDim2.new(0, fitW(label), label.Size.Y.Scale, label.Size.Y.Offset)
 end
 local function fitWidth(label)
 	FITS[label] = true
@@ -1695,6 +1700,107 @@ function ArenaController.TierFacts(parent, tier, chipParent)
 	factTag(parent, "Rewards", "coin", "x" .. tostring(tier.Reward), 4)
 end
 
+-- (held-calls C52, the owner's pick A "One legend line above the rows") the tier facts' three icons named once: a muted row,
+-- crown "Boss level", sword "Boss hits", coin "Rewards", each word led by its icon (the chips' own: factTag's), 18 design px
+-- (14.4 on a phone; 17 would be 13.6), 16 px between them. The dare panel shows it under its intro, the Raid page's
+-- "Your tier" tile under its caption; the chips stay as short as they are. LEGEND_H: its row's height. A row too narrow for
+-- that closes the gaps to 8 px, then drops "Boss" ("Level", "Hits", "Rewards"): always one line, every word whole at its
+-- size (FitLegend). (held-calls C52, Fable gate round 1) Each word's box is exactly its text's fitW (the measured width,
+-- the rough floor, its icon's inset, 4 px), never an automatic width, so the row lays out what FitLegend counts in Roblox,
+-- the smoke mock and the renderer alike: under a window's UIScale the mock sizes an automatic width otherwise than Roblox,
+-- and the growth ratio 7a821b2a learned from it (while the window popped open) dropped "Boss" on landscape phones up to 736
+-- px wide, where the long row fits. Where "Boss" really goes: the portrait "Your tier" tile and a 568x320 one
+ArenaController.LEGEND_H = 26
+local LEGEND = {
+	{ "crown", "Boss level", "Level" },
+	{ "sword", "Boss hits", "Hits" },
+	{ "coin", "Rewards", "Rewards" },
+	Forms = { { 16, 2 }, { 8, 2 }, { 8, 3 } }, -- tried in turn: the gap, the word (2 the long one, 3 the short)
+}
+-- (Fable gate round 1) a legend word's box: as wide as fitW of its text (its icon's inset as it is now), LEGEND_H tall,
+-- no automatic size; written only when it changes
+function LEGEND.Size(word)
+	local w = fitW(word)
+	if word.AutomaticSize ~= Enum.AutomaticSize.None then
+		word.AutomaticSize = Enum.AutomaticSize.None
+	end
+	local s = word.Size
+	if s.X.Scale ~= 0 or s.X.Offset ~= w or s.Y.Scale ~= 0 or s.Y.Offset ~= ArenaController.LEGEND_H then
+		word.Size = UDim2.fromOffset(w, ArenaController.LEGEND_H)
+	end
+end
+function ArenaController.TierLegend(parent, order)
+	local row = makeFrame(parent, "Legend", { Size = UDim2.new(1, 0, 0, ArenaController.LEGEND_H), LayoutOrder = order or 0 })
+	listLayout(row, Enum.FillDirection.Horizontal, LEGEND.Forms[1][1], Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	for i, key in ipairs(LEGEND) do
+		local word = makeText(row, "Key" .. i, key[2], "Heading", 18, MUTED, { Size = UDim2.fromOffset(0, ArenaController.LEGEND_H), LayoutOrder = i })
+		word.TextXAlignment = Enum.TextXAlignment.Left -- (before its icon: PixelIcon.Lead reads the alignment once)
+		lead(word, key[1])
+		LEGEND.Size(word) -- (after its icon: its inset counts)
+		-- (Fable gate round 1) the icon's inset follows the window's rest scale (PixelIcon.Whole: 24 design px at 1, 30 at a
+		-- phone's 0.8): the words' widths and the form are decided again with it
+		local pad = word:FindFirstChildOfClass("UIPadding")
+		if pad then
+			pad:GetPropertyChangedSignal("PaddingLeft"):Connect(function()
+				ArenaController.FitLegend(row)
+			end)
+		end
+	end
+	row:SetAttribute("Form", 1)
+	row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		ArenaController.FitLegend(row)
+	end)
+	ArenaController.FitLegend(row)
+	return row
+end
+
+-- (held-calls C52) the first of LEGEND.Forms whose words and gaps fit the legend row's width, the last when none does,
+-- in design px (the row's width over the words' scale, read off their height). Called on the row's size, on a word's
+-- icon inset, after the dare panel's dock is made and on each Raid page refresh. (Fable gate round 1) A form's need is
+-- its gaps plus the three words' fitW, which is exactly the boxes the row lays out (LEGEND.Size): no ratio learned from
+-- an automatic width, so the form follows the row's width both ways and never depends on the window's scale or its
+-- entrance tween. Each word's width is written again whenever its text or its inset changed
+function ArenaController.FitLegend(row)
+	local layout = row and row:FindFirstChildOfClass("UIListLayout")
+	local first = row and row:FindFirstChild("Key1")
+	if not (layout and first) then
+		return
+	end
+	local pick = tonumber(row:GetAttribute("Form")) or 1
+	if first.AbsoluteSize.Y > 0 and row.AbsoluteSize.X > 0 then
+		local k = first.AbsoluteSize.Y / first.Size.Y.Offset
+		local room = row.AbsoluteSize.X / k
+		pick = #LEGEND.Forms
+		for f, form in ipairs(LEGEND.Forms) do
+			local need = form[1] * (#LEGEND - 1)
+			for i, key in ipairs(LEGEND) do
+				local word = row:FindFirstChild("Key" .. i)
+				need = need + (word and fitW(word, key[form[2]]) or 0)
+			end
+			if need <= room then
+				pick = f
+				break
+			end
+		end
+	end
+	if row:GetAttribute("Form") ~= pick then
+		row:SetAttribute("Form", pick)
+	end
+	local form = LEGEND.Forms[pick]
+	if layout.Padding.Scale ~= 0 or layout.Padding.Offset ~= form[1] then
+		layout.Padding = UDim.new(0, form[1])
+	end
+	for i, key in ipairs(LEGEND) do
+		local word = row:FindFirstChild("Key" .. i)
+		if word then
+			if word.Text ~= key[form[2]] then
+				word.Text = key[form[2]]
+			end
+			LEGEND.Size(word)
+		end
+	end
+end
+
 -- (U9-7 look) one live raid fight on the Raid page: a stone tile, its tier chip, the fighters and the floor tag on top, the
 -- boss's health under them as a block bar (10 red blocks on a 3 px lip) with the percent. The fight was one sentence
 function ArenaController.FightRow(parent, id, order)
@@ -1863,7 +1969,9 @@ local function buildArena()
 	listLayout(ui.TierHead, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
 	local caption = autoText(ui.TierHead, "Caption", "Your tier", "Heading", 18, MUTED, 0)
 	caption.TextXAlignment = Enum.TextXAlignment.Left
-	ui.TierFacts = makeFrame(ui.TierLine, "Facts", { Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2 })
+	-- (held-calls C52) the legend line under the caption names the chips' icons
+	ui.TierLegend = ArenaController.TierLegend(ui.TierLine, 2)
+	ui.TierFacts = makeFrame(ui.TierLine, "Facts", { Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
 	listLayout(ui.TierFacts, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
 	ui.RewardLine = wrapText(ui.BossCard, "RewardLine", "", "Heading", 20, C.Power, 5)
 	ui.BossLine = wrapText(ui.BossCard, "Line", "", "Body", 19, INK, 6)
@@ -2281,6 +2389,9 @@ local function buildArena()
 			ui.BossLine.Text = "Walk through the iron boss gate beside the colosseum's main entrance to fight. Its pillar lets you dare a higher tier."
 		end
 		ui.TierLine.Visible = tier ~= nil
+		if ui.TierLegend then
+			ArenaController.FitLegend(ui.TierLegend) -- (held-calls C52: its words for the tile's width)
+		end
 		local tierSig = tier and table.concat({ tostring(tier.Id), tostring(tier.BossLevel), tostring(tier.Hit), tostring(tier.Reward) }, "|") or ""
 		if ui.TierSig ~= tierSig then
 			ui.TierSig = tierSig
