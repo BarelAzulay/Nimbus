@@ -6744,6 +6744,74 @@ function Hud.GiftBox(m)
 	return { Left = p.X / f, Top = (p.Y + dy) / f, Right = (p.X + s.X) / f, Bottom = (p.Y + dy + s.Y) / f }
 end
 
+-- (held calls Fable gate round 1, I16) the tutorial's folded quest strip (TutorialController: NimbusTutorial's QuestStrip,
+-- the step's title, its count and the "+" block that opens the guide) as a box in our design px at its resting place (the
+-- panel's slide counted out: its Slide moves inside the panel while it comes and goes), nil when it is not shown. The
+-- tutorial folds it away for a fighter (its battleTeamRect), never for a spectator: a phone spectator's card keeps off it
+function Hud.QuestBox(m)
+	local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
+	local gui = pg and pg:FindFirstChild("NimbusTutorial")
+	local strip = gui and gui:IsA("ScreenGui") and gui.Enabled and gui:FindFirstChild("QuestStrip", true)
+	if not strip or not strip:IsA("GuiObject") or strip.AbsoluteSize.X <= 4 then
+		return nil
+	end
+	local cur, slide = strip, nil
+	while cur and cur ~= gui do
+		if cur:IsA("GuiObject") and not cur.Visible then
+			return nil
+		end
+		if cur.Name == "Slide" then
+			slide = cur
+		end
+		cur = cur.Parent
+	end
+	local f = max(0.05, m.F)
+	local dy = gui.IgnoreGuiInset and -m.Inset or 0
+	local p, s = strip.AbsolutePosition, strip.AbsoluteSize
+	local sx, sy = 0, 0
+	local holder = slide and slide.Parent
+	if holder and holder:IsA("GuiObject") then
+		sx, sy = slide.AbsolutePosition.X - holder.AbsolutePosition.X, slide.AbsolutePosition.Y - holder.AbsolutePosition.Y
+	end
+	local x0, y0 = p.X - sx, p.Y - sy + dy
+	return { Left = x0 / f, Top = y0 / f, Right = (x0 + s.X) / f, Bottom = (y0 + s.Y) / f }
+end
+
+-- (Fable gate round 1, I16) the quest strip's box as a key (whole design px; "" without one): Hud.Update lays the
+-- spectator's card out again when it changes (the strip comes, goes or moves while the fight is watched)
+function Hud.QuestKey(q)
+	return q and string.format("%d,%d,%d,%d", floor(q.Left + 0.5), floor(q.Top + 0.5), floor(q.Right + 0.5), floor(q.Bottom + 0.5)) or ""
+end
+
+-- (Fable gate round 1, I16) whether a phone spectator's card `w` x `h` design px with its left edge at `x0` and its top at
+-- `y` keeps K.INK_AIR_PX of ink off the touch keys (Roblox's jump button, RUN, DASH: their 3 px wood edge) and the vitals
+-- card, and stays on the screen: its ink is its 2 px edge and, right and under it, its hard shadow
+function Hud.SpectateFits(m, x0, y, w, h)
+	local f = max(0.05, m.F)
+	local e, sh, air, key = Hud.Air(m, 2), Hud.Air(m, K.SHADOW_PX), Hud.Air(m, K.INK_AIR_PX), Hud.Air(m, K.KEY_EDGE)
+	local L, T, R, Bt = x0 - e, y - e, x0 + w + sh, y + h + sh
+	if Bt > m.H or L < 0 or R > m.W then
+		return false
+	end
+	local function meets(o, out)
+		return L < o[3] + out + air and o[1] - out < R + air and T < o[4] + out + air and o[2] - out < Bt + air
+	end
+	local r = Hud.TouchRects(m)
+	for _, k in pairs(r) do
+		if type(k) == "table" and k[4] then
+			-- (screen px from the left and the BOTTOM edge -> design px from our top left)
+			if meets({ k[1] / f, m.H - k[4] / f, k[3] / f, m.H - k[2] / f }, key) then
+				return false
+			end
+		end
+	end
+	local v, hidden = CheerUp.Layout()
+	if v and not hidden and meets({ v.X / f, v.Y / f, (v.X + v.W) / f, (v.Y + v.H) / f }, e) then
+		return false
+	end
+	return true
+end
+
 function Hud.MenuRight(m)
 	local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
 	local menu = pg and pg:FindFirstChild("NimbusMenu")
@@ -8498,6 +8566,8 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 	end
 	local x, y, anchor = m.W / 2, K.EDGE, 0.5
 	local underList, leftTop = false, false
+	local underQuest = nil -- (Fable gate round 1, I16: the tutorial's quest strip a phone spectator's card goes under)
+	Hud.questKey = nil
 	local curBottom, curLeft, curRight = Hud.CurrencyTop(m)
 	local band = Hud.bandOn == true and Hud.BandMode(B, m)
 	if band then
@@ -8614,8 +8684,19 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 		if gift and gift.Top < m.H * 0.5 and gift.Right > left and gift.Left > left then
 			right = min(right, gift.Left - air)
 		end
-		w = min(bossUnit and K.TOP_W_BOSS_COMPACT or K.TOP_W_SPECTATE, right - left)
+		-- (Fable gate round 1, I16 note 3: at 844 x 390 "Bamboo Panda" read "Panda" with free room beside the card, its cell
+		-- 0.5 design px short) a duel's card as wide as its cells need for each side's longest name, up to the room
+		w = min(bossUnit and K.TOP_W_BOSS_COMPACT or max(K.TOP_W_SPECTATE, Hud.WatchNeedW(B, m)), right - left)
 		x, anchor, y = left + (right - left) / 2, 0.5, K.EDGE
+		-- (Fable gate round 1, I16: a new player still in the tutorial watches from the stands - chapter 3 sends them to the
+		-- arena and the raid floor - and the card stood on the tutorial's folded quest strip right of the menu tiles, 99 % of
+		-- it and its "+" block covered at 640 x 360) where the strip stands in the card's room, the card goes under it once its
+		-- height is known (the end of this function), where it then keeps clear of the keys and the vitals; else as before
+		local quest = Hud.QuestBox(m)
+		Hud.questKey = Hud.QuestKey(quest)
+		if quest and quest.Top < m.H * 0.5 and quest.Right + air > left and quest.Left - air < right then
+			underQuest = quest
+		end
 	end
 	w = floor(w)
 	-- (a landscape phone's currency pills in the top band: stay under them where they overlap)
@@ -8736,12 +8817,28 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 			forms[#forms + 1] = tostring(t)
 		end
 		local without = right - timerW - gapT - x0
+		local formNeed = nil
 		for i, form in ipairs(forms) do
 			local okM, mM = pcall(Theme.Measure, form, "Heading", px(20))
 			local need = (okM and typeof(mM) == "Vector2" and mM.X > 0) and (mM.X * 1.04 + 4) or textWidth(form, px(20))
 			if need <= without or i == #forms then
 				showClock = right - timerW - 4 - 18 - 8 - x0 >= need
+				formNeed = need
 				break
+			end
+		end
+		if not showClock and formNeed and watchW > 0 then
+			-- (held calls Fable gate round 1, I16: the approved spectator card draws the clock at 640 x 360; the duel's had none
+			-- there with about 30 px free between the names and the time, the timer's box sized at 0.56 em a digit) a spectator's
+			-- timer as wide as its widest time really is (the Display face's "8:88", 4 % over, as a raid card's), the clock
+			-- before it where the line's form still fits beside it
+			local okW, mW = pcall(Theme.Measure, (fmtTime(B.TimeLimit):gsub("%d", "8")), "Display", timerPx)
+			local real = (okW and typeof(mW) == "Vector2" and mW.X > 0) and (math.ceil(mW.X * 1.04) + 4) or timerW
+			if real < timerW and right - real - 4 - 18 - 8 - x0 >= formNeed then
+				timerW = real
+				showClock = true
+				Hud.timer.Position = UDim2.fromOffset(right - timerW, P)
+				Hud.timer.Size = UDim2.fromOffset(timerW, rowH)
 			end
 		end
 	end
@@ -9019,7 +9116,15 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 			if m.VY and m.VX and m.VY <= m.VX then
 				capH = 0.45 * m.VY / max(0.05, m.F) - yy - 8 - 5
 			end
-			pillsH = Share.FitPill(B, pillW, pillsH, capH)
+			-- (held calls Fable gate round 1, I3) a portrait phone's card that stands over the keys (320 x 568's fallback card
+			-- under HALO): how far down the pill column the share may reach (pills-local design px)
+			local keyY = nil
+			if compact and m.Touch and not m.Landscape then
+				local cardL = x - anchor * w
+				local kt = Share.KeyTop(m, cardL + pillX, cardL + pillX + pillW, y + yy)
+				keyY = kt and (kt - (y + yy)) or nil
+			end
+			pillsH = Share.FitPill(B, pillW, pillsH, capH, keyY)
 			Hud.pills.Size = UDim2.fromOffset(pillW, max(1, pillsH))
 		else
 			Hud.shareForm = "none"
@@ -9051,6 +9156,19 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 		y = rightY
 		top.Position = UDim2.fromOffset(x, y)
 		Hud.enemies.Position = UDim2.fromOffset(m.W - K.EDGE, y + h + 8)
+	end
+	top:SetAttribute("UnderQuest", nil)
+	if underQuest then
+		-- (Fable gate round 1, I16) under the quest strip: the card's ink K.INK_AIR_PX under the strip's (its 2 px wood edge,
+		-- the card's own); where the card would then reach the keys or the vitals (a watched raid's 132 px card at 640 x 360 /
+		-- 667 x 375) it keeps its place (held for the strip's own fold, hc-dock-o2)
+		local y2 = underQuest.Bottom + Hud.Air(m, 2 + K.INK_AIR_PX + 2)
+		local fits = Hud.SpectateFits(m, x - anchor * w, y2, w, h)
+		top:SetAttribute("UnderQuest", fits and "under" or "no room")
+		if fits then
+			y = y2
+			top.Position = UDim2.fromOffset(x, y)
+		end
 	end
 	Hud.topH = h
 	Hud.topRect = { x - anchor * w, y, x - anchor * w + w, y + h }
@@ -9118,6 +9236,33 @@ function Hud.WatchCell(i)
 	c = { Frame = f, Icon = icon, Glyph = glyph, Name = name, Hp = hp }
 	Hud.watchCells[i] = c
 	return c
+end
+
+-- (held calls Fable gate round 1, I16 note 3) the width (design px) a phone spectator's card needs for each cell to hold its
+-- side's longest fighter name whole (Hud.LayoutWatchCells' cell, Hud.SetFit's room: the kit's measure), 0 where no cells
+-- show. Every pet a side may send out counts, so the card keeps its width through the fight
+function Hud.WatchNeedW(B, m)
+	if not (B.Spectator == true and (B.Mode == "Duel" or B.Mode == "Ring") and Hud.BossUnit(B) == nil) then
+		return 0
+	end
+	local label = Hud.WatchCell(1).Name
+	local f = max(0.05, m.F)
+	local npx = max(16, math.ceil(Hud.FloorPx() / f - 1e-6))
+	local nameW = 0
+	for _, u in ipairs(B.list or {}) do
+		if (u.side == 1 or u.side == 2) and u.owner ~= nil and u.kind ~= "Minion" and not u.isBoss then
+			local ok, size = pcall(Theme.MeasureLabel, label, tostring(u.name or "?"), npx)
+			if ok and typeof(size) == "Vector2" then
+				nameW = max(nameW, size.X)
+			end
+		end
+	end
+	if nameW <= 0 then
+		return 0
+	end
+	local h = m.Compact and K.ROW_H_COMPACT or K.ROW_H
+	local cellW = nameW + 2 / f + (8 + (h - 12) + 6) + 6 -- (the name's room: the icon, its gaps, SetFit's 2 screen px)
+	return math.ceil(2 * cellW + 8 + Hud.Air(m, 4 + K.INK_AIR_PX) + 2 * K.TOP_PAD) + 2
 end
 
 -- (Hud.LayoutTop) a duel's / the ring's spectator: the two cells side by side from `yy` between x0 and x1. Returns the
@@ -9300,6 +9445,28 @@ function Hud.PillRows()
 	return rows, rows > 1 and lone or 0
 end
 
+-- (held calls Fable gate round 1, I3: 320 x 568's fallback raid card stands over HALO, its last pill row too; the share pill
+-- in the tier's place there lay 8.8 of its 17.6 px under the key, the live number unreadable) the lowest a pill may end
+-- (design px from our top) in a column from x0 to x1 whose pills start at `top`: the top of the highest key under the
+-- column (MOVE and DASH: Hud.KeyBoxes, their wood edge; RUN: Hud.TouchRects) less the pill's 2 px edge and K.INK_AIR_PX
+-- of air; nil where no key stands under the column
+function Share.KeyTop(m, x0, x1, top)
+	local f = max(0.05, m.F)
+	local boxes = Hud.KeyBoxes(m)
+	local run = Hud.TouchRects(m).run
+	if type(run) == "table" and run[4] then
+		local e = Hud.Air(m, K.KEY_EDGE)
+		boxes[#boxes + 1] = { X0 = run[1] / f - e, X1 = run[3] / f + e, Y0 = m.H - run[4] / f - e, Y1 = m.H - run[2] / f + e }
+	end
+	local best = nil
+	for _, k in ipairs(boxes) do
+		if k.X0 < x1 and k.X1 > x0 and k.Y1 > top then
+			best = min(best or math.huge, k.Y0)
+		end
+	end
+	return best and (best - Hud.Air(m, 2 + K.INK_AIR_PX)) or nil
+end
+
 -- the players pill with the share joined: "3 · 18%"
 function Share.JoinText(B, players)
 	return tostring(players) .. " \194\183 " .. Share.Pct(B.share) .. "%"
@@ -9321,9 +9488,10 @@ end
 -- and no more pills alone on a row than without the share. The card's attributes (SharePillW / SharePillCol: the whole pill
 -- and the column; ShareBaseRows / SharePillRows / ShareJoinRows and ShareBaseLone / ShareWholeLone: the heights and the
 -- lone pills each way; ShareForm / ShareText / ShareSwap: the choice) say why
-function Share.FitPill(B, pillW, pillsH, capH)
+function Share.FitPill(B, pillW, pillsH, capH, keyY)
 	local pill = Hud.sharePill
 	local card = Hud.top
+	card:SetAttribute("ShareKeyY", keyY)
 	if not (pill and pill.Visible) then
 		Hud.shareForm = "none"
 		return pillsH
@@ -9360,7 +9528,9 @@ function Share.FitPill(B, pillW, pillsH, capH)
 			card:SetAttribute("SharePillRows", h)
 			card:SetAttribute("ShareWholeLone", lone)
 		end
-		local why = (not fits and "wide") or (h > limit + 0.5 and "tall") or (lone > baseLone and "lone") or "ok"
+		-- (held calls Fable gate round 1, I3) "key": the pill's row ends under a key (keyY: Hud.LayoutTop's, a portrait phone's)
+		local underKey = keyY ~= nil and pill.Position.Y.Offset + pill.Size.Y.Offset > keyY + 0.5
+		local why = (not fits and "wide") or (h > limit + 0.5 and "tall") or (lone > baseLone and "lone") or (underKey and "key") or "ok"
 		tried[#tried + 1] = form .. (swap and "/tier" or "") .. ":" .. why
 		card:SetAttribute("ShareTried", table.concat(tried, ","))
 		if why == "ok" then
@@ -9389,7 +9559,11 @@ function Share.FitPill(B, pillW, pillsH, capH)
 				local joined = Hud.FlowPills(pillW)
 				local _, lone = Hud.PillRows()
 				card:SetAttribute("ShareJoinRows", joined)
-				if joined <= limit + 0.5 and lone <= baseLone then
+				local pp = Hud.playersPill
+				local joinUnder = keyY ~= nil and pp.Position.Y.Offset + pp.Size.Y.Offset > keyY + 0.5
+				tried[#tried + 1] = "join:" .. ((joined > limit + 0.5 and "tall") or (lone > baseLone and "lone") or (joinUnder and "key") or "ok")
+				card:SetAttribute("ShareTried", table.concat(tried, ","))
+				if joined <= limit + 0.5 and lone <= baseLone and not joinUnder then
 					Hud.shareForm, Hud.shareText, Hud.shareSwap, Hud.shareShort = "join", "short", false, true
 					card:SetAttribute("ShareForm", "join")
 					card:SetAttribute("ShareText", nil)
@@ -9847,6 +10021,17 @@ function Hud.Update(B, now, force)
 					AreaWarn.Place(m, B)
 				end
 			end
+		end
+	end
+	if not B.Fighter and Hud.top.Visible and Hud.topArgs and Hud.m and Hud.m.Compact and (force or (last.questAt or -1) + 0.5 <= now or now < (last.questAt or 0)) then
+		-- (held calls Fable gate round 1, I16) a phone spectator's card follows the tutorial's quest strip (Hud.LayoutTop, under
+		-- it): twice a second, its box against the one the layout read; laid out again when the strip comes, goes or moves
+		last.questAt = now
+		local m = Hud.m
+		if Hud.questKey ~= nil and Hud.QuestKey(Hud.QuestBox(m)) ~= Hud.questKey then
+			local a = Hud.topArgs
+			Hud.LayoutTop(a[1], a[2], a[3], a[4], a[5], a[6])
+			AreaWarn.Place(m, B)
 		end
 	end
 	Hud.FillWatchCells(B, force)
@@ -12793,6 +12978,79 @@ function Ring.PayRows(parts, ups, inner, size)
 	return out
 end
 
+-- (look0 N2 re-look) an inline LEAVE's width on a card whose pay rows are `inner` design px wide: 92, narrower (down to
+-- 76) where the countdown's short form "Next in 9" needs the room beside it
+function Ring.InlineLeaveW(inner)
+	local leaveW = 92
+	if inner - 92 - 6 < 150 then
+		local okN, mN = pcall(Theme.Measure, "Next in 9", "Display", 24)
+		local need = (okN and typeof(mN) == "Vector2" and mN.X > 0) and (mN.X * 1.04 + 4) or 0
+		leaveW = max(76, min(92, floor(inner - 6 - need)))
+	end
+	return leaveW
+end
+
+-- (held calls Fable gate round 1, C21: on a landscape phone LEAVE shares the countdown's row and stands up into the row above
+-- it; the level-up part at that row's end lay on LEAVE's edge, 640 x 360's chevron 3 px into it, 812 x 375's "3 level ups!"
+-- its descenders cut) the room, design px from the pay rows' left, that the row laid out last keeps for the level-up part:
+-- up to LEAVE's box less its wood edge (K.PLANK_EDGE, drawn outside the box) and K.INK_AIR_PX of air (1 px spare)
+function Ring.LeaveRoom(m, inner)
+	return inner - Ring.InlineLeaveW(inner) - K.PLANK_EDGE - Hud.Air(m, K.INK_AIR_PX) - 1
+end
+
+-- (held calls Fable gate round 1, C21) every place the level-up part may take on Ring.PayRows' rows `p`, in the card's order:
+-- first the places that add no row to the card (the gate: "add no card height"), the words before the chevron - the words
+-- after the last part, the words at the end of an earlier row (the parts' reading order given up: 896 x 414's "+$279   +79 XP
+-- 3 level ups!" over "+5 tokens"), the chevron after the last part, the chevron at the end of an earlier row (640 x 360's
+-- "+$279   +79 XP   ^3") - then the words on a row of their own, last the chevron on a row of its own. `lastRoom` (nil:
+-- none, Ring.LeaveRoom where LEAVE is inline): a level-up part on the row laid out last (the last pay row, or its own row)
+-- ends there; on an earlier row it has the whole `inner`. -> { pay, ... } in the Ring.PayRows shape; just `p` for a round
+-- without level ups
+function Ring.UpsPlaces(p, inner, lastRoom)
+	if not p.Words then
+		return { p }
+	end
+	local size, rows = p.Size, p.Rows
+	local n = #rows
+	local gap = math.ceil(14 * size / 21)
+	local wordsW = measureW(p.Words, "Heading", size)
+	local count = p.Words:match("^(%d+)") or "1"
+	local chevW = PixelIcon.Snap(size * 0.9) + 4 + measureW(count, "Heading", size)
+	local function place(form, row, x, partW)
+		local room = (row >= n and lastRoom) and min(inner, lastRoom) or inner
+		if x + partW <= room then
+			return { Rows = rows, Size = size, Words = p.Words, Form = form, Row = row, X = x }
+		end
+		return nil
+	end
+	local function endOf(k)
+		return measureW(rows[k], "Heading", size) + gap
+	end
+	if n == 0 then
+		return { { Rows = rows, Size = size, Words = p.Words, Form = "words", Row = 1, X = 0 } }
+	end
+	local out = {}
+	local function add(q)
+		if q then
+			out[#out + 1] = q
+		end
+	end
+	add(place("words", n, endOf(n), wordsW))
+	for k = n - 1, 1, -1 do
+		add(place("words", k, endOf(k), wordsW))
+	end
+	add(place("chevron", n, endOf(n), chevW))
+	for k = n - 1, 1, -1 do
+		add(place("chevron", k, endOf(k), chevW))
+	end
+	add(place("words", n + 1, 0, wordsW))
+	add(place("chevron", n + 1, 0, chevW))
+	if #out == 0 then
+		out[1] = { Rows = rows, Size = size, Words = p.Words, Form = "chevron", Row = n + 1, X = 0 }
+	end
+	return out
+end
+
 function Ring.PlaceNext(B)
 	local nx = B and B.ringNext
 	if not nx then
@@ -12882,31 +13140,46 @@ function Ring.PlaceNext(B)
 	end
 	local inner = w - 2 * K.PAD - 8
 	local pay = Ring.PayRows(parts, nx.LevelUps or 0, inner)
+	-- a landscape phone: LEAVE shares the countdown's row (the card stays clear of the DASH / RUN buttons under it)
+	local inline = m.Compact and m.Landscape and Leave.Allowed(B)
 	-- (review C, C21: at 640 x 360 the Tokens round's card stood 6.6 px on DASH, its plain round's 3.9 px from the toast
 	-- strip; at 667 x 375 / 844 x 390, where the card's taller form stays clear, the chevron hid the words) a landscape
 	-- phone's card picks the first of its forms whose box keeps its ink 4 px off DASH's (Ring.NextForms): the level ups in
 	-- words on the pay line's row, in words on a row of their own, as the chevron, then the same at the readability floor's
-	-- size, then with the rows' steps tightened to that size
-	local forms = { { Pay = pay } }
+	-- size, then with the rows' steps tightened to that size. (Fable gate round 1) Every form keeps the level-up part off the
+	-- inline LEAVE's ink (Ring.UpsPlaces, Ring.LeaveRoom): where the last row has no room for it, the end of an earlier row;
+	-- the places that add no row to the card first
+	local forms, offLeave, placesSeen = { { Pay = pay } }, {}, {}
 	if m.Compact and m.Landscape then
 		forms = {}
+		local lastRoom = inline and Ring.LeaveRoom(m, inner) or nil
+		local offSeen = {}
 		local function add(p, tight)
 			forms[#forms + 1] = { Pay = p, Tight = tight }
 		end
 		local function variants(size, tight)
-			local p = Ring.PayRows(parts, nx.LevelUps or 0, inner, size)
-			if p.Form == "chevron" then
-				-- the words on a row of their own first (the chevron only where that card reaches DASH)
-				add({ Rows = p.Rows, Size = p.Size, Words = p.Words, Form = "words", Row = #p.Rows + 1, X = 0 }, tight)
+			local rows = Ring.PayRows(parts, nx.LevelUps or 0, inner, size)
+			local places = Ring.UpsPlaces(rows, inner, lastRoom)
+			for _, p in ipairs(places) do
+				add(p, tight)
+				if size == nil and not tight and p.Form then
+					-- (the tests read them: the line-size places in their order, "words/row1,chevron/row3"; a row past the pay
+					-- rows is a row of its own)
+					placesSeen[#placesSeen + 1] = tostring(p.Form) .. "/row" .. tostring(p.Row) .. ((p.Row > #rows.Rows) and "+" or "")
+				end
 			end
-			add(p, tight)
-			if p.Form == "words" and p.Row > #p.Rows and #p.Rows > 0 then
-				-- (the words alone on their own row: the chevron on the pay line's last row where it fits there)
-				local rowW = measureW(p.Rows[#p.Rows], "Heading", p.Size)
-				local gap = math.ceil(14 * p.Size / 21)
-				local ups = floor(tonumber(nx.LevelUps) or 0)
-				if rowW + gap + PixelIcon.Snap(p.Size * 0.9) + 4 + measureW(tostring(ups), "Heading", p.Size) <= inner then
-					add({ Rows = p.Rows, Size = p.Size, Words = p.Words, Form = "chevron", Row = #p.Rows, X = rowW + gap }, tight)
+			if lastRoom then
+				-- (the tests read them: the places LEAVE's edge alone ruled out, "words@18/row2")
+				local kept = {}
+				for _, p in ipairs(places) do
+					kept[tostring(p.Form) .. tostring(p.Row)] = true
+				end
+				for _, p in ipairs(Ring.UpsPlaces(rows, inner, nil)) do
+					local id = tostring(p.Form) .. "@" .. tostring(p.Size) .. "/row" .. tostring(p.Row)
+					if p.Form and not kept[tostring(p.Form) .. tostring(p.Row)] and not offSeen[id] then
+						offSeen[id] = true
+						offLeave[#offLeave + 1] = id
+					end
 				end
 			end
 		end
@@ -12976,12 +13249,7 @@ function Ring.PlaceNext(B)
 		end
 		-- (look0 N2 re-look: the landscape card, kept off the top card's shadow, is 5 design px narrower at 640 x 360 /
 		-- 667 x 375 and 'Next in 3' ran under LEAVE) an inline LEAVE gives the countdown's short form its room, down to 76
-		local leaveW = 92
-		if inline and inner - 92 - 6 < 150 then
-			local okN, mN = pcall(Theme.Measure, "Next in 9", "Display", 24)
-			local need = (okN and typeof(mN) == "Vector2" and mN.X > 0) and (mN.X * 1.04 + 4) or 0
-			leaveW = max(76, min(92, floor(inner - 6 - need)))
-		end
+		local leaveW = inline and Ring.InlineLeaveW(inner) or 92
 		local countW = inline and (inner - leaveW - 6) or inner
 		Hud.nextShort = countW < 150 -- ("Next in 3" when the row is short)
 		Hud.nextCount.Position = UDim2.fromOffset(K.PAD + 4, y + (inline and 4 or 0))
@@ -12997,27 +13265,37 @@ function Ring.PlaceNext(B)
 		end
 		return y
 	end
-	-- a landscape phone: LEAVE shares the countdown's row (the card stays clear of the DASH / RUN buttons under it)
-	local inline = m.Compact and m.Landscape and Leave.Allowed(B)
 	local y = layRows(inline)
 	if m.Compact and m.Landscape and #forms > 1 and nx.LandTop then
-		-- (review C, C21) the first form whose card keeps clear of DASH (the last, the shortest, where none does)
+		-- (review C, C21) the first form whose card keeps clear of DASH (the shortest, the first of them, where none does:
+		-- Fable gate round 1, the list now ends with the chevron on a row of its own, which is not the shortest)
 		local limit = Ring.DashLimit(m, w)
 		local tried = {}
 		if limit and nx.LandTop + y > limit then
+			local best = nil
 			for _, fm in ipairs(forms) do
 				usePay(fm.Pay, fm.Tight)
 				y = layRows(inline)
 				tried[#tried + 1] = string.format("%s%s%s:%.1f", tostring(fm.Pay.Form), (fm.Tight == 2 and "/tight2") or (fm.Tight and "/tight") or "", fm.Pay.Size and ("@" .. fm.Pay.Size) or "", nx.LandTop + y)
 				if nx.LandTop + y <= limit then
+					best = nil
 					break
 				end
+				if not best or y < best.Y then
+					best = { Form = fm, Y = y }
+				end
+			end
+			if best then
+				usePay(best.Form.Pay, best.Form.Tight)
+				y = layRows(inline)
 			end
 		end
 		-- (the tests read them: the DASH limit and each form's box bottom, design px)
 		f:SetAttribute("DashLimit", limit)
 		f:SetAttribute("FormsTried", table.concat(tried, ","))
 	end
+	f:SetAttribute("FormsOffLeave", (#offLeave > 0) and table.concat(offLeave, ",") or nil)
+	f:SetAttribute("UpsPlaces", (#placesSeen > 0) and table.concat(placesSeen, ",") or nil)
 	local above = nil
 	if m.Compact and not m.Landscape then
 		local r = Hud.TouchRects(m)
@@ -13028,6 +13306,9 @@ function Ring.PlaceNext(B)
 		-- are taller than that room (384 x 640), LEAVE shares the countdown's row, as on a landscape phone
 		if Hud.bandOn and portraitTop and not inline and Leave.Allowed(B) and portraitTop + y > m.H - above then
 			inline = true
+			-- (held calls Fable gate round 1, C21: 360 x 640's chevron and 384 x 640's words ended the last pay row over the inline
+			-- LEAVE's edge, 0 px of ink between) the level-up part off LEAVE's ink, the places that add no row first
+			usePay(Ring.UpsPlaces(pay, inner, Ring.LeaveRoom(m, inner))[1], tight)
 			y = layRows(true)
 		end
 	end

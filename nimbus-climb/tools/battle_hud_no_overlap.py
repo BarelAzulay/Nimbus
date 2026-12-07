@@ -11,7 +11,8 @@ reviews render, and fails on:
             (with its Leave), the enemy list's rows, the fighter card, each helper (its cell and Swap), the vitals card
             (with its name tab), the dungeon run chip, the result card (the battle's and the dungeon's End card), the
             card between two ring rounds, the currency strip, the fight strip (held calls TOASTFIGHT: a short landscape phone's
-            toast under the top card), and on a phone Roblox's own thumbstick and jump rings, closer than MIN_GAP (4) px; the run
+            toast under the top card), the tutorial's folded quest strip (held calls I16), and on a phone Roblox's own
+            thumbstick and jump rings, closer than MIN_GAP (4) px; the run
             chip closer than RUNCHIP_GAP (6) px to any of them. Each part is measured by its INK (keys look r4), what
             render_gui paints of its subtree: backgrounds, Outer / Center UIStrokes and borders past the box (the enemy
             row's gold target bracket), children past their parent (a helper's Lv tag, the hearts' pixel art), images,
@@ -25,7 +26,9 @@ reviews render, and fails on:
   tags      (PC) a key's name tag not under its own key (it spans the key's centre);
   helpers   at 844 x 390 a helper without 01b C's cell (Lv / name / labelled Swap under each other); a name plate as tall
             as two lines that draws one;
-  clock     the top card's timer without its clock (640 x 360's raid / dungeon card excepted: no room);
+  clock     the top card's timer without its clock (640 x 360's raid / dungeon card excepted: no room; a spectator's is not);
+  leave     the card between two ring rounds: its countdown, its pay rows or its level-up part (the words or the chevron)
+            closer than MIN_GAP to its LEAVE's ink;
   cut       a name cut ("Storm Ti...") or broken mid-word: the boss name, the top card's pills and mode line ('Round 8'),
             the fighter's and the helpers' names, the vitals name, the keys' captions;
   pills     (battle:raid:full) the boss strip's pills: one row at 844 x 390, at most two rows on a portrait phone with
@@ -66,7 +69,10 @@ SCENARIOS = ["battle:raid", "battle:raid:full", "battle:raid:ready", "battle:dun
              "toasts:fight", "toasts:battle:dungeon", "battle:spectate", "battle:spectate:raid",
              # (held calls review C: the strip's 4 px rule was never run on the raid's card, the tallest, nor between two ring
              # rounds; the Tokens round's card stood 6.6 px on DASH at 640 x 360 in no listed view)
-             "toasts:battle:raid", "toasts:battle:raid:full", "toasts:battle:ring:next8", "battle:ring:next8:tokens"]
+             "toasts:battle:raid", "toasts:battle:raid:full", "toasts:battle:ring:next8", "battle:ring:next8:tokens",
+             # (held calls Fable gate round 1, I16: a new player still in the tutorial watching a duel; the phone card stood
+             # right of the menu tiles where the folded quest strip stands, 99 % of it covered at 640 x 360; group QUEST)
+             "battle:spectate:tutorial"]
 # (look0 N2) the portrait phones the look rendered the card between ring rounds at, beyond SIZES (a default run only)
 SCENARIO_SIZES = {"battle:ring:next8": [(375, 667), (384, 640), (393, 852), (412, 915), (430, 932)]}
 
@@ -116,6 +122,9 @@ GROUPS = [
     # only (landscape, 500 px tall or less: NeonKit.ShortLandscape), where the strip is drawn; elsewhere the toast column
     # keeps its own rule (pta_toast_clear)
     ("STRIP", r"^NimbusNotify\.ToastHolder\.ToastStack\.ToastSlot\.Toast$"),
+    # (held calls Fable gate round 1, I16) the tutorial's folded quest strip (TutorialController): its title, its count and
+    # its "+" block that opens the guide
+    ("QUEST", r"^NimbusTutorial\.\w+\.Slide\.QuestStrip$"),
 ]
 GROUPS = [(g, re.compile(p)) for g, p in GROUPS]
 # labels that must be whole (not cut, not broken mid-word): path regex
@@ -499,7 +508,9 @@ class Checker:
         # wears the mock-up's clock ("clock 4:57") at every size; 640 x 360's 274 px raid / dungeon card in the gap has no room
         # for it beside the whole boss name / mode line (the duel's has)
         timer = nodes.get(B + "TopCard.ModeCard.Body.Timer")
-        if timer and text_of(timer) and not ((w, h) == (640, 360) and not scen.startswith("battle:duel")):
+        # (held calls Fable gate round 1, I16: the approved spectator card draws the clock at 640 x 360 too, and the raid
+        # spectator's card there has it; the duel spectator's had none with about 30 px free) a spectator's card as the duel's
+        if timer and text_of(timer) and not ((w, h) == (640, 360) and not scen.startswith(("battle:duel", "battle:spectate"))):
             self.check(B + "TopCard.ModeCard.Body.Clock" in nodes, tag + "the top card's timer wears its clock")
         # (keys look r5 c07: at 640 x 360 the timer '5:21' ended 2.8 px from Leave's frame; both ride in the TOP part) the
         # timer's text keeps MIN_GAP off Leave's ink
@@ -520,6 +531,20 @@ class Checker:
                 d = ink_gap([ci], li, ci, union(li), MIN_GAP)[0]
                 self.check(d >= MIN_GAP - 0.05, tag + "the next round's countdown keeps %g px off its LEAVE" % MIN_GAP,
                            "countdown %s, LEAVE %s: %.1f px" % (fmt(ci), fmt(union(li)), d))
+        # (held calls Fable gate round 1, C21: on a landscape phone LEAVE shares the countdown's row and stands up into the row
+        # above it, where the round's level-up part ends the last pay row: 640 x 360's chevron 3 px into LEAVE's edge, 812 x
+        # 375's '3 level ups!' on it, no check looking) the level-up part, the words or the chevron and its count, keeps
+        # MIN_GAP off its LEAVE's ink; the pay rows too (the plain round's one pay row, 640 x 360's '+$428   +68 XP', ended
+        # 0.8 px from LEAVE's edge where the level-up part rode it)
+        for part in ("Pay", "Pay2", "Ups", "UpsChevron"):
+            un = nodes.get(B + "NextRoundCard." + part)
+            if un and nleave and un["w"] > 1 and nleave["w"] > 1 and self.rg is not None:
+                ui, li = ink_of(un, self.rg, self.fonts), ink_of(nleave, None, None)
+                if ui and li:
+                    d = ink_gap(ui, li, union(ui), union(li), MIN_GAP)[0]
+                    what = "level-up part" if part.startswith("Ups") else "pay row"
+                    self.check(d >= MIN_GAP - 0.05, tag + "the next round's %s (%s) keeps %g px off its LEAVE" % (what, part, MIN_GAP),
+                               "%s %s, LEAVE %s: %s" % (part, fmt(union(ui)), fmt(union(li)), ("%.1f px apart" % d) if d >= 0 else ("%.1f px over" % -d)))
         # pills (the full raid's boss strip)
         if scen == "battle:raid:full":
             self.pills(tag, w, h, nodes)

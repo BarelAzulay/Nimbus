@@ -1625,7 +1625,9 @@ never drops below 14 px on a phone.
   shows once the card has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
 - **In a fight the cards say it.** The Champion Ring's between-round card names the round's pay and how many pets
   levelled up ("+$279   +79 XP   +5 tokens", "3 level ups!"; where that row would reach DASH on a phone held sideways,
-  a level-up arrow and the count), the Dungeon's loot chip ends with the same arrow and count (its words always whole:
+  a level-up arrow and the count; on a phone held sideways, where Leave stands beside the countdown, the level-up part
+  keeps clear of Leave, at the end of the first pay row where the last one has no room, and takes a row of its own only
+  where no pay row has room), the Dungeon's loot chip ends with the same arrow and count (its words always whole:
   on the largest phones held sideways, where the chip sits in Roblox's top bar beside the wallet, a loot line with a
   count that does not fit there hangs just under the bar for its few seconds), and the run's end card,
   the Dungeon's end card and the loss screen name the pets that levelled up and tag "ready to evolve!" in gold for a
@@ -1636,8 +1638,11 @@ never drops below 14 px on a phone.
   damage and the next medal ("Your share 18%", "Gold at 25%"; on a phone held sideways, or a small phone's boss strip,
   a pill: "18% · Gold at 25%", else "18% · Gold 25%", else "18%·Gold 25%" without its sword, in the tier pill's place
   where its own would add a row or leave a pill alone; "18%" only where none of those fits; or the players pill
-  "3 · 18%"). Watching a fight from the stands, the card says WATCHING in front of the names and shows each side's
-  fighter with its health, stopping short of the Gifts button.
+  "3 · 18%"; never on a row that ends under a key: there it joins the players pill or stays off). Watching a fight from
+  the stands, the card says WATCHING in front of the names and shows each side's fighter with its health and whole
+  name where the screen has the room, the clock before the time, stopping short of the Gifts button; on a phone it
+  stands under the tutorial's folded quest strip where the strip would be under it (a watched raid's taller card on the
+  smallest phones held sideways still covers the strip).
 - The texts that tell you a key read your device's words: "press E" is "tap" on a phone ("Tap at the gate to claim
   this home!") and "press X" with a gamepad, the battle keys are the buttons a phone shows, and a ring or duel's start
   toast drops its key list on a phone (toasts, the tutorial card, NPC lines, the UPDATES notes, the loading tips).

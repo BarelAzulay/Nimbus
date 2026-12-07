@@ -3151,6 +3151,17 @@ end
 --                         clear of the menu tiles, the top bar's pill and the vitals
 -- Every scenario is red on the lane's stage C base (hc-fight 55ac74d2, held-calls dab6f662 with hc-hud merged in): the
 -- red log is evidence\hc-fight\stageC_red_on_base.log.
+-- Fable gate round 1 (red on cec7b309: evidence\hc-fight\fr1_red_on_cec7b309_smoke.log):
+--   hc_c21_cards          the Tokens line at 568x320, 640x360, 667x375, 812x375, 844x390, 896x414, 932x430 and the DASH
+--                         cases: the level-up part keeps 4 px of ink off the inline LEAVE's edge (offLeave) and, on a
+--                         landscape phone, rides a pay row (the gate's "add no card height"); the chevron only where the
+--                         words had no place before it or every form before it reached past DASH (UpsPlaces / FormsTried)
+--   hc_i16_watching_strip the tutorial's folded quest strip (step 18) up before the watch and arriving during it, at 640x360,
+--                         667x375 and 844x390 (a duel; a watched raid at 844x390): the card's ink 4 px off the strip's, its
+--                         "+" block uncovered, clear of DASH, RUN and the vitals; whole names at 844x390 (PetNames: a
+--                         15-letter catalog name); the clock at 640x360 (a guard: battle_hud_no_overlap's is the red one)
+--   hc_i3_share_row       at 320x568 the portrait full raid's share, where it shows, keeps 4 px of ink off MOVE, DASH and
+--                         RUN; else it joins the players pill or stays off where every form broke a rule (ShareTried "key")
 ----------------------------------------------------------------------------------------------------------------------
 local function clientScenarios()
 	local S = {}
@@ -3295,6 +3306,33 @@ local function clientScenarios()
 		end
 		return lines, widest, room
 	end
+	-- (Fable gate round 1) what a part paints, screen px: its box and its visible descendants' (a card's hard shadow, a strip's
+	-- "+" block, a pill's sword), each with its border stroke (a UIStroke drawn outside the box)
+	local function inkOf(root)
+		local r = nil
+		local function addBox(o)
+			local b = rect(o)
+			local out = 0
+			for _, c in ipairs(o:GetChildren()) do
+				if c:IsA("UIStroke") and c.Enabled ~= false and c.Transparency < 0.99 and c.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+					out = math.max(out, c.Thickness * scaleOf(o))
+				end
+			end
+			b = { X = b.X - out, Y = b.Y - out, R = b.R + out, B = b.B + out }
+			r = r and { X = math.min(r.X, b.X), Y = math.min(r.Y, b.Y), R = math.max(r.R, b.R), B = math.max(r.B, b.B) } or b
+		end
+		addBox(root)
+		for _, d in ipairs(root:GetDescendants()) do
+			if d:IsA("GuiObject") and shown(d) and d.AbsoluteSize.X > 0.5 and d.AbsoluteSize.Y > 0.5 and d.BackgroundTransparency < 0.99 then
+				addBox(d)
+			end
+		end
+		return r
+	end
+	-- the gap between two boxes (negative: they overlap by that much on the axis that separates them least)
+	local function apart(a, b)
+		return math.max(b.X - a.R, a.X - b.R, b.Y - a.B, a.Y - b.B)
+	end
 
 	local function closeEverything()
 		local BC = client("Controllers/BattleController")
@@ -3376,13 +3414,14 @@ local function clientScenarios()
 		SEQ = SEQ + 1
 		local me = lp.UserId
 		local id = "hcf_" .. mode .. "_" .. SEQ
-		local spectate = mode == "Spectate"
+		-- (Fable gate round 1) opts.Watch: a raid watched from the stands (three raiders, 77, 78 and 79, the local player in none)
+		local spectate = mode == "Spectate" or (mode == "Raid" and opts.Watch == true)
 		local mine = { Owner = me, Side = 1, Pets = petTeam(3, 0, 30), Auto = true }
 		local setup = { Seed = 11, Id = id }
 		local extra, wave = {}, nil
 		if mode == "Raid" then
 			setup.Mode, setup.Boss = "Raid", "storm_titan"
-			setup.Teams = { mine, { Owner = 77, Side = 1, Pets = petTeam(3, 2, 26), Auto = true }, { Owner = 78, Side = 1, Pets = petTeam(3, 4, 28), Auto = true } }
+			setup.Teams = { spectate and { Owner = 79, Side = 1, Pets = petTeam(3, 0, 30), Auto = true } or mine, { Owner = 77, Side = 1, Pets = petTeam(3, 2, 26), Auto = true }, { Owner = 78, Side = 1, Pets = petTeam(3, 4, 28), Auto = true } }
 			extra.Raid = { Tier = "Starter", BossId = "storm_titan" }
 		elseif mode == "Dungeon" then
 			setup.Mode, setup.Zone, setup.TimeLimit = "Dungeon", { X = 44, Z = 44 }, 90
@@ -3407,6 +3446,13 @@ local function clientScenarios()
 		local sim = Sim.new(setup)
 		if not sim then
 			return nil
+		end
+		-- (Fable gate round 1) opts.PetNames: { [owner] = name } the fighters' shown names (a catalog name of that length)
+		for owner, nm in pairs(opts.PetNames or {}) do
+			local team = sim.teamByOwner and sim.teamByOwner[owner]
+			if team and team.fighter then
+				team.fighter.name = nm
+			end
 		end
 		if wave then
 			sim:SpawnEnemies(wave, { Wave = 1, Anchor = { 0, 12 } })
@@ -3530,6 +3576,26 @@ local function clientScenarios()
 			end
 			return card, card and card:FindFirstChild("Pay"), ups
 		end
+		-- (Fable gate round 1) a landscape phone's LEAVE shares the countdown's row and stands up into the row above it: the
+		-- level-up part (the words, or the chevron and its count) keeps 4 px of ink off LEAVE's (its wood edge, a border stroke
+		-- outside its box, counted; the part by its label's height and its drawn width). -> ok, how
+		local function offLeave(card, ups)
+			local leave = card:FindFirstChild("LeaveButton")
+			if not (leave and shown(leave) and leave.AbsoluteSize.X > 1) then
+				return true, "no LEAVE on the card"
+			end
+			local lr = rect(leave)
+			local edge = leave:FindFirstChild("SignEdge")
+			local out = (edge and edge:IsA("UIStroke")) and edge.Thickness * scaleOf(leave) or 0
+			local li = { X = lr.X - out, Y = lr.Y - out, R = lr.R + out, B = lr.B + out }
+			local ur = rect(ups)
+			local upad = ups:FindFirstChildOfClass("UIPadding")
+			local lead = upad and upad.PaddingLeft.Offset * scaleOf(ups) or 0
+			local ui = { X = ur.X, Y = ur.Y, R = ur.X + lead + realW(ups), B = ur.B }
+			local dx = math.max(li.X - ui.R, ui.X - li.R)
+			local dy = math.max(li.Y - ui.B, ui.Y - li.B)
+			return dx >= 4 - 0.05 or dy >= 4 - 0.05, fmt("'%s' %s, LEAVE's ink %s: %.1f px across, %.1f px down", plain(ups.Text), show(ui), show(li), dx, dy)
+		end
 		for _, c in ipairs({ { 3, "3 level ups!" }, { 1, "1 level up!" }, { 0, nil } }) do
 			at(1280, 720, false, "C21 between-round card, " .. c[1] .. " level ups", function(tag)
 				local b = battle("Ring", { Round = 3 })
@@ -3555,8 +3621,10 @@ local function clientScenarios()
 		-- the tight line (the approved risk, review 9): Cash, XP, Tokens and three level ups at 640x360 and 667x375 (touch), every
 		-- part whole (real widths), none cut, the level ups in words or as the up-chevron and the count where the words do not
 		-- fit; the parts flow in reading order over the pay rows (Pay, Pay2), the level-up part after the last of them, 4 px of
-		-- ink apart, all inside the card. 1280x720: one row, the words
-		for _, s in ipairs({ { 640, 360, true }, { 667, 375, true }, { 844, 390, true }, { 1280, 720, false } }) do
+		-- ink apart, all inside the card. 1280x720: one row, the words. (Fable gate round 1) 568x320, 812x375, 896x414 and
+		-- 932x430 too, and the level-up part keeps 4 px of ink off the inline LEAVE's edge (640x360's chevron stood 3 px into
+		-- it, 812x375's "3 level ups!" 0.4 px, 844x390 to 932x430's 1.6 px above it)
+		for _, s in ipairs({ { 568, 320, true }, { 640, 360, true }, { 667, 375, true }, { 812, 375, true }, { 844, 390, true }, { 896, 414, true }, { 932, 430, true }, { 1280, 720, false } }) do
 			at(s[1], s[2], s[3], "C21 between-round line with Tokens", function(tag)
 				local b = battle("Ring", { Round = 8 })
 				if not T.check(b ~= nil, tag .. ": (setup) a ring round") then
@@ -3616,6 +3684,19 @@ local function clientScenarios()
 					bad[#bad + 1] = "Ups ink ends " .. fmt("%.1f", upsInk)
 				end
 				T.check(#bad == 0, tag .. ": the parts 4 px of ink apart, inside the card", table.concat(bad, "; ") .. " | ups " .. show(ur) .. ", card " .. show(cr))
+				local okL, howL = offLeave(card, ups)
+				T.check(okL, tag .. ": the level-up part keeps 4 px of ink off LEAVE's edge (LEAVE stands up into the row above it)", howL)
+				-- (Fable gate round 1: "add no card height") a landscape phone's Tokens round: the level-up part rides one of its pay
+				-- rows, its card no taller for the inline LEAVE (row 1's end has the room where the last row's is LEAVE's). (A PC
+				-- card's LEAVE has its own row: its words keep theirs, as before)
+				if s[3] then
+					local onRow, ys = false, {}
+					for _, r in ipairs(rows) do
+						onRow = onRow or math.abs(rect(r).Y - ur.Y) <= 1
+						ys[#ys + 1] = fmt("%.1f", rect(r).Y)
+					end
+					T.check(onRow, tag .. ": the level-up part rides a pay row (no row of its own)", fmt("ups at y %.1f, rows at %s", ur.Y, table.concat(ys, ", ")))
+				end
 				b.End(ringFinal(8))
 			end)
 		end
@@ -3653,22 +3734,53 @@ local function clientScenarios()
 					-- words among them, reached past DASH's limit (the card's own measure: DashLimit, FormsTried)
 					local chevron = card:FindFirstChild("UpsChevron")
 					local limit, triedS = card:GetAttribute("DashLimit"), tostring(card:GetAttribute("FormsTried") or "")
-					if s[1] == 844 then
+					-- (Fable gate round 1) the plain round at 844x390: its words on a row of their own stay clear of DASH and of the
+					-- inline LEAVE (as before the fix). The Tokens round's words there ended "+5 tokens" over LEAVE's edge (0 px of
+					-- ink between), and at row 1's end they pass the card's inner edge by its measure (0.56 em a letter at the least):
+					-- the chevron after "+5 tokens", which adds no row (the gate: "add no card height"), read by the rule below
+					if s[1] == 844 and tokens == 0 then
 						T.check(ups ~= nil and shown(ups) and plain(ups.Text) == "3 level ups!", tag .. ": the level ups in words ('3 level ups!') where the card stays clear in that form",
 							ups and plain(ups.Text) or "none")
+					end
+					if ups and shown(ups) then
+						local okL, howL = offLeave(card, ups)
+						T.check(okL, tag .. ": the level-up part keeps 4 px of ink off LEAVE's edge (LEAVE stands up into the row above it)", howL)
 					end
 					if chevron and shown(chevron) then
 						local entries, wordsTried, allOver = {}, false, true
 						for e in triedS:gmatch("[^,]+") do
 							entries[#entries + 1] = e
 						end
-						for i = 1, #entries - 1 do
+						-- (Fable gate round 1) the chosen form is the first that keeps clear of DASH, else the shortest: every one
+						-- tried before the chevron reached past the limit
+						local chosen = #entries
+						for i, e in ipairs(entries) do
+							local at = tonumber(e:match(":([%d%.]+)$"))
+							if type(limit) == "number" and at and at <= limit then
+								chosen = i
+								break
+							end
+						end
+						for i = 1, chosen - 1 do
 							local form, at = entries[i]:match("^(%a+).-:([%d%.]+)$")
 							wordsTried = wordsTried or form == "words"
 							allOver = allOver and type(limit) == "number" and tonumber(at) ~= nil and tonumber(at) > limit
 						end
-						T.check(#entries >= 2 and wordsTried and allOver, tag .. ": the chevron only where every form before it (the words among them) reaches past DASH's limit",
-							fmt("limit %s, tried %s", tostring(limit), triedS))
+						-- (Fable gate round 1, "add no card height") the card's places for the level-up part at the line's size, in
+						-- its order (UpsPlaces: the ones that keep off the inline LEAVE's edge and inside the card, a row of its own
+						-- marked "+"; FormsOffLeave: the ones LEAVE's edge ruled out). The chevron held from the first form only
+						-- where no place for the words came before it; else only where every form tried before it reached past DASH's
+						-- limit, the words among them where the words had a place
+						local places = tostring(card:GetAttribute("UpsPlaces") or "")
+						local offL = tostring(card:GetAttribute("FormsOffLeave") or "")
+						local okChev
+						if #entries == 0 then
+							okChev = places:match("^chevron/") ~= nil
+						else
+							okChev = chosen >= 2 and allOver and (wordsTried or not places:find("words", 1, true))
+						end
+						T.check(okChev, tag .. ": the chevron only where the words had no place before it (no row added: the places that add none first), or every form before it reaches past DASH's limit",
+							fmt("limit %s, tried %s, places %s, off LEAVE %s", tostring(limit), triedS, places, offL))
 					end
 					b.End(ringFinal(8))
 				end)
@@ -4978,8 +5090,10 @@ local function clientScenarios()
 				local inPill = pill and shown(pill) and plain(pill.Text) or nil
 				local form = top and top:GetAttribute("ShareForm")
 				local base, pRows, jRows = top and top:GetAttribute("ShareBaseRows"), top and top:GetAttribute("SharePillRows"), top and top:GetAttribute("ShareJoinRows")
-				local leftOut = form == "none" and type(base) == "number" and type(pRows) == "number" and type(jRows) == "number"
-					and pRows > base + 0.5 and jRows > base + 0.5
+				local triedS = tostring(top and top:GetAttribute("ShareTried") or "")
+				-- (Fable gate round 1) left out where every form broke a rule: a row taller, or (320x568) its row under a key
+				local everyBroke = triedS:find("join:", 1, true) ~= nil and not triedS:find(":ok", 1, true)				local leftOut = form == "none" and type(base) == "number" and type(pRows) == "number" and type(jRows) == "number"
+					and ((pRows > base + 0.5 and jRows > base + 0.5) or everyBroke)
 				-- (review C: Share.FitPill tries each pill form in its own place and in the tier pill's, where it adds no row: the
 				-- card's height is checked below)
 				local PILLS = { ["18% · Gold at 25%"] = true, ["18% · Gold 25%"] = true, ["18%·Gold 25%"] = true, ["18%"] = true }
@@ -4989,6 +5103,23 @@ local function clientScenarios()
 					tostring(inPill) .. " / " .. tostring(inPlayers) .. fmt(" (form %s: pills %s, with the pill %s, joined %s; tried %s)", tostring(form), tostring(base), tostring(pRows),
 						tostring(jRows), tostring(top and top:GetAttribute("ShareTried"))))
 				T.check(top ~= nil and top.AbsoluteSize.Y <= h0 + 0.5, tag .. ": the card no taller with the share", fmt("%.1f -> %.1f px", h0, top and top.AbsoluteSize.Y or 0))
+				-- (Fable gate round 1: at 320x568 the share pill "18%·Gold 25%" in the tier's place, the fallback card's last row,
+				-- lay 8.8 of its 17.6 px under HALO, the live number unreadable) the share, where it shows, keeps 4 px of ink off
+				-- every key (MOVE, DASH, RUN); else it is joined to the players pill or left out
+				local shownAs = (pill and shown(pill) and form == "pill") and pill or ((inPlayers ~= nil and inPlayers:find(" · 18%", 1, true) ~= nil) and players or nil)
+				if shownAs then
+					local si = inkOf(shownAs)
+					local bad = {}
+					local bg = battleGui()
+					local cmd = bg and bg:FindFirstChild("Commands", true)
+					local mobile = pg():FindFirstChild("MobileControls")
+					for _, k in ipairs({ cmd and cmd:FindFirstChild("ElementButton"), cmd and cmd:FindFirstChild("DashButton"), mobile and mobile:FindFirstChild("DashButton", true), mobile and mobile:FindFirstChild("RunButton", true) }) do
+						if k and shown(k) and k.AbsoluteSize.X > 4 and apart(si, inkOf(k)) < 4 - 0.05 then
+							bad[#bad + 1] = k.Name .. " " .. show(inkOf(k))
+						end
+					end
+					T.check(#bad == 0, tag .. ": the share's " .. shownAs.Name .. " ('" .. plain(shownAs.Text) .. "') keeps 4 px of ink off every key", show(si) .. " on " .. table.concat(bad, ", ") .. " (tried " .. triedS .. ")")
+				end
 				b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 			end)
 		end
@@ -5164,6 +5295,178 @@ local function clientScenarios()
 			end)
 			lp:SetAttribute(CASH, nil)
 			lp:SetAttribute(GEMS, nil)
+		end
+
+		-- (Fable gate round 1, the approved I16_B draws the clock at 640x360) the duel's card wears the clock before the time at
+		-- 640x360 too, the names line whole beside it, 4 px of ink between the names, the clock and the time. (A guard: the
+		-- smoke's card here has more room than the render's, whose menu column and Gift button narrow it, so it wore the clock
+		-- before the fix too; battle_hud_no_overlap's clock check on battle:spectate at 640x360 is the one the fix turns green)
+		at(640, 360, true, "I16 watching, the clock", function(tag)
+			local b = battle("Spectate", { Seconds = 1.5 })
+			local top = part("TopCard")
+			if not T.check(b ~= nil and top ~= nil and shown(top), tag .. ": (setup) a duel from the stands") then
+				return
+			end
+			KC.advance(0.5)
+			local clock, mode, timer = top:FindFirstChild("Clock", true), top:FindFirstChild("Mode", true), top:FindFirstChild("Timer", true)
+			if T.check(clock ~= nil and shown(clock), tag .. ": the timer wears its clock") and mode and timer then
+				local okM, howM = whole(mode)
+				T.check(okM and plain(mode.Text) == "Buddy vs Rival", tag .. ": the names line whole beside it ('Buddy vs Rival')", howM)
+				local mr, kr, tr = rect(mode), inkOf(clock), rect(timer)
+				local namesR = mr.X + realW(mode)
+				local timeX = tr.R - realW(timer) -- (the time right-aligned in its box)
+				T.check(kr.X - namesR >= 4 - 0.05 and timeX - kr.R >= 4 - 0.05, tag .. ": 4 px of ink between the names, the clock and the time",
+					fmt("names end %.1f, clock %s, time starts %.1f", namesR, show(kr), timeX))
+			end
+			b.End({ Mode = "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = "Wipe", Rewards = {} })
+		end)
+
+		-- (Fable gate round 1, the Fable review's I16 note 3: at 844x390 "Bamboo Panda" read "Panda" while the card, capped at
+		-- K.TOP_W_SPECTATE, had free room beside it) the card takes the room its cells need for each fighter's whole name.
+		-- (The smoke's real widths are a few px narrower than the renderer's, so "Bamboo Panda" fits the old card here: the
+		-- catalog's 15-letter "Phantom Kitsune" stands in for it; the render shows "Bamboo Panda" whole, the lane report)
+		at(844, 390, true, "I16 watching, whole names", function(tag)
+			local b = battle("Spectate", { Seconds = 1.5, PetNames = { [78] = "Phantom Kitsune" } })
+			local top = part("TopCard")
+			if not T.check(b ~= nil and top ~= nil and shown(top), tag .. ": (setup) a duel from the stands") then
+				return
+			end
+			for i, owner in ipairs({ 77, 78 }) do
+				local team = b.Sim.teamByOwner and b.Sim.teamByOwner[owner]
+				local want = team and team.fighter and team.fighter.name
+				local cell = top:FindFirstChild(i == 1 and "CellA" or "CellB", true)
+				local nm = cell and cell:FindFirstChild("PetName")
+				T.check(nm ~= nil and want ~= nil and plain(nm.Text) == want, tag .. ": " .. (i == 1 and "CellA" or "CellB") .. " reads its fighter's whole name",
+					fmt("'%s', the fighter '%s'", nm and plain(nm.Text) or "none", tostring(want)))
+				if nm then
+					local ok, how = whole(nm)
+					T.check(ok, tag .. ": " .. (i == 1 and "CellA" or "CellB") .. "'s name stands whole in its box", how)
+				end
+			end
+			b.End({ Mode = "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = "Wipe", Rewards = {} })
+		end)
+
+		-- (Fable gate round 1) a new player still in the tutorial watching from the stands: chapter 3 sends them to the Battle
+		-- Arena and the raid floor, where spectating starts by itself, and the tutorial folds its quest strip away only for a
+		-- fighter (TutorialController's battleTeamRect). At step 18 the card covered 99 % of the strip at 640x360 (98 % at
+		-- 667x375, 65 % at 844x390) and its "+" block. The card keeps 4 px of ink off the strip, the "+" block (QuestOpen)
+		-- uncovered, and stays clear of the touch keys and the vitals; the strip up before the fight (the real order) and arriving
+		-- while it is watched. (A watched raid's 132 px card at 640x360 / 667x375 has no room under the strip: held for the
+		-- strip's own fold beside it, the lane report says why; at 844x390 it goes under it.)
+		local Steps = shared("TutorialSteps")
+		local TC = client("Controllers/TutorialController")
+		local tut = (Cfg and Cfg.Tutorial) or {}
+		local function tutorialAt(index)
+			local step = Steps.Steps[index]
+			local text = tostring(step.Text or ""):gsub("{GiftTokens}", tostring(tut.GiftTokens or 0))
+			text = text:gsub("{FinishTokens}", tostring((tut.FinishReward or {}).Tokens or 0)):gsub("{RaidMinutes}", "20")
+			return { Step = index, Total = #Steps.Steps, Id = step.Id, Title = step.Title, Text = text, Target = step.Target, Chapter = step.Chapter or 1,
+				CompleteOn = step.CompleteOn, Hint = step.Hint, Button = step.Button, Gift = step.Gift == true, Done = false, Completed = false, Skipped = false, Reward = 0 }
+		end
+		-- (the full list's client world: an earlier scenario, client_p3fixcli_tutorial, opens the guide's card and leaves it
+		-- open, and an opened card stays open across steps) the state under test is the folded strip, a phone's default:
+		-- where the card is open, its portrait (Toggle) folds it, as the player's tap does; opened again after. -> folded?
+		local function foldCard()
+			local tg = pg():FindFirstChild("NimbusTutorial")
+			local main = tg and tg:FindFirstChild("Main", true)
+			local st = tg and tg:FindFirstChild("QuestStrip", true)
+			if main and shown(main) and main.AbsoluteSize.X > 0 and not (st and shown(st)) then
+				local t = tg:FindFirstChild("Toggle", true)
+				if t then
+					Mock.Click(t)
+					T.info("I16 quest strip: (setup) the guide's card was open (an earlier scenario's): folded by its portrait")
+					return true
+				end
+			end
+			return false
+		end
+		for _, s in ipairs({ { 640, 360, false }, { 667, 375, false }, { 844, 390, false }, { 844, 390, true } }) do
+			for _, late in ipairs({ false, true }) do
+				at(s[1], s[2], true, "I16 watching with the tutorial's quest strip" .. (s[3] and ", a raid" or "") .. (late and ", the strip arriving" or ""), function(tag)
+					if not T.check(Steps ~= nil and Steps.Steps ~= nil and Steps.Steps[18] ~= nil, tag .. ": (setup) the tutorial has a step 18") then
+						return
+					end
+					local saved = (TC and type(TC.GetState) == "function") and TC.GetState() or nil
+					local folded = false
+					if not late then
+						KC.toClient("TutorialState", tutorialAt(18))
+						KC.advance(5)
+						if foldCard() then
+							folded = true
+							KC.advance(1)
+						end
+					end
+					local b = s[3] and battle("Raid", { Watch = true, Seconds = 2 }) or battle("Spectate", { Seconds = 1.5 })
+					if late then
+						KC.toClient("TutorialState", tutorialAt(18))
+					end
+					if b then
+						b.Run(late and 5 or 1)
+						if late and foldCard() then
+							folded = true
+							b.Run(1.5)
+						end
+					end
+					local tutGui = pg():FindFirstChild("NimbusTutorial")
+					local strip = tutGui and tutGui:FindFirstChild("QuestStrip", true)
+					local open = strip and strip:FindFirstChild("QuestOpen", true)
+					local top = part("TopCard")
+					local why = {}
+					if strip then
+						local cur = strip
+						while cur and cur ~= tutGui do
+							if cur:IsA("GuiObject") and not cur.Visible then
+								why[#why + 1] = cur.Name .. " hidden"
+							end
+							cur = cur.Parent
+						end
+						why[#why + 1] = "size " .. fmt("%.0fx%.0f", strip.AbsoluteSize.X, strip.AbsoluteSize.Y)
+					end
+					why[#why + 1] = "gui " .. tostring(tutGui and tutGui.Enabled)
+					local mainCard = tutGui and tutGui:FindFirstChild("Main", true)
+					why[#why + 1] = "guide card open " .. tostring(mainCard ~= nil and shown(mainCard)) .. (folded and " (folded by the test)" or "")
+					why[#why + 1] = "spectator card " .. tostring(top ~= nil and shown(top))
+					if T.check(b ~= nil and top ~= nil and shown(top) and strip ~= nil and shown(strip), tag .. ": (setup) the spectator's card and the folded quest strip show", table.concat(why, ", ")) then
+						local ci, si = inkOf(top), inkOf(strip)
+						T.check(apart(ci, si) >= 4 - 0.05, tag .. ": the card's ink keeps 4 px off the quest strip's",
+							fmt("card %s, strip %s: %.1f px (%s)", show(ci), show(si), apart(ci, si), tostring(top:GetAttribute("UnderQuest"))))
+						if open and shown(open) then
+							T.check(not overlap(ci, rect(open)), tag .. ": the strip's '+' block (QuestOpen, the way to open the guide) uncovered", show(rect(open)))
+						end
+						local bad = {}
+						local mobile = pg():FindFirstChild("MobileControls")
+						for _, name in ipairs({ "DashButton", "RunButton" }) do
+							local k = mobile and mobile:FindFirstChild(name, true)
+							if k and shown(k) and apart(ci, inkOf(k)) < 4 - 0.05 then
+								bad[#bad + 1] = name .. " " .. show(inkOf(k))
+							end
+						end
+						local hud = pg():FindFirstChild("NimbusHud")
+						local vitals = hud and hud:FindFirstChild("Vitals", true)
+						if vitals and shown(vitals) and vitals.AbsoluteSize.X > 4 and apart(ci, inkOf(vitals)) < 4 - 0.05 then
+							bad[#bad + 1] = "Vitals " .. show(inkOf(vitals))
+						end
+						if ci.B > Mock.Viewport.Y + 0.5 then
+							bad[#bad + 1] = "past the screen's foot"
+						end
+						T.check(#bad == 0, tag .. ": the card's ink keeps 4 px off the touch keys and the vitals, on the screen", show(ci) .. " on " .. table.concat(bad, ", "))
+					end
+					if b then
+						b.End({ Mode = s[3] and "Raid" or "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = s[3] and "BossDown" or "Wipe", Rewards = {} })
+						KC.advance(1.2)
+					end
+					if folded then
+						-- (the card the earlier scenario opened, opened again: the world as it was)
+						local t = tutGui and tutGui:FindFirstChild("Toggle", true)
+						if t then
+							Mock.Click(t)
+							KC.advance(0.6)
+						end
+					end
+					KC.toClient("TutorialState", saved or { Done = true, Step = #Steps.Steps, Total = #Steps.Steps })
+					KC.advance(1.2)
+				end)
+			end
 		end
 		KC.flushErrors("hc_i16_watching_strip")
 	end)

@@ -4264,6 +4264,7 @@ end)
 --                                (Final) before the End, as BattleService sends it
 --   battle:<mode>:<phase>:five   (and dungeon:run:five) a five-enemy dungeon wave ("+3 more" at 360x640)
 --   battle:spectate:raid         a raid watched from the stands (three raiders, no InBattle)
+--   battle:spectate[:raid]:tutorial  the same with the tutorial's folded quest strip up first (step 18, chapter 3)
 --   dungeon:end                  the End's Ups (Stormfang Lv 20 ready, Magma Cub Lv 9)
 --   loss[:<view>]                the pet that reaches Lv 20 carries Ready (the loss screen's "ready to evolve!")
 --   toasts:burst:<a>[:<b>]:c21   toasts:burst without the synthetic level-up and round-won toasts (the server sends
@@ -4346,6 +4347,17 @@ do
 			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Gems) or "Gems", 320)
 			advance(0.3)
 			if p == "wallet" then
+				phase, p = nil, "fight"
+			end
+		end
+		if m == "spectate" and (p == "tutorial" or x == "tutorial") then
+			-- (Fable gate round 1, I16) a new player still in the tutorial watching from the stands: chapter 3 sends them to the
+			-- Battle Arena and the raid floor, where spectating starts by itself, so the folded quest strip (step 18) is up
+			-- before the fight; the spectator's card keeps off it
+			tutorialMetrics()
+			toClient("TutorialState", tutorialPayload(18))
+			advance(5)
+			if p == "tutorial" then
 				phase, p = nil, "fight"
 			end
 		end
