@@ -50,6 +50,15 @@
 --                      (all but 568x320), a tap on 568x320's greyed coin-and-price plank says why, the PC ladder drops
 --                      "Power" before the name, a three-word name's initials one word at a time. Red on 621246a3:
 --                      evidence\hc-hatch\fix1_red_on_621246a3.log.
+--   (Fable gate 2 round 1, the live-measure finding) the game's two faces modelled: the stage measures with Builder Sans
+--                      Bold (SmokeCommon's table, the middle dot at its own 0.264 em) and the engine's TextBounds give a Nunito
+--                      ExtraBold label its drawn width (NUNITO_XB: the renderer's model). hc_i1, the compare line as drawn:
+--                      the Power words >= 4 px after the sword, the gold words a space after the dot (3 px to twice the
+--                      stage's space), centred on the plate (1 px), >= 4 px inside its gold edge, for the copy case, the line
+--                      alone, an empty slot and the long name at the seven sizes; 568x320's inline GARDEN HELPER tag 8 to 9
+--                      px after the note's drawn end; labels whose TextBounds read 0 at the reveal (a face still loading):
+--                      no collision then, the sign placed again on the drawn widths when they arrive. Red on 4f78d61d:
+--                      evidence\hc-hatch\fg1_red_on_4f78d61d.log.
 -- Deterministic: mock clock only. The viewport, the touch flags, the attributes, the measure hook and the profile are
 -- restored at the end. Plain Lua 5.1 syntax only.
 
@@ -200,11 +209,111 @@ local function clientScenarios()
 		end
 		return out
 	end
-	-- (fix round 1, the review's centring finding) a label's drawn words: their real advance width (the renderer's face, no
-	-- measure spare) placed by the label's alignment in its box -> { X, R }
+	-- (Fable gate 2, round 1: the live-measure finding) the game MEASURES a Body text with its role's Enum font (EggStage
+	-- H.textW -> Theme.Measure with an EnumItem: Builder Sans Bold, 1:1) and DRAWS it in Nunito ExtraBold (Theme.Faces.Body),
+	-- which runs 0.99 to 1.19 x as wide (its digits are tabular). Fix round 1's check read the drawn width from the Builder
+	-- table too, so it compared the layout with itself. The model here: the stage's measure is SmokeCommon's Builder table
+	-- with the middle dot at Builder Sans Bold's own advance (0.264 em; the table counts any non-ASCII as 0.6 em), and the
+	-- engine's TextBounds of a Nunito ExtraBold label is its drawn width from NUNITO_XB below: the renderer's model of that
+	-- face (tools/render_gui.py: tools/fixtures/fonts/Nunito-Regular.ttf, faux weight x 1.07), the advances of ASCII 32..126
+	-- in 1/1000 em, the x 1.07 included; the middle dot 245; any other character 0.6 em
+	local NUNITO_XB = { 276, 245, 450, 642, 642, 995, 710, 236, 336, 336, 482, 642, 245, 455, 245, 303, 642, 642, 642, 642, 642, 642, 641, 642, 642, 642, 245, 245, 642, 642, 642, 474, 991, 778, 721, 724, 791, 623, 596, 775, 811, 274, 349, 672, 578, 900, 791, 817, 690, 817, 734, 660, 640, 775, 739, 1178, 691, 643, 631, 336, 302, 336, 642, 535, 321, 567, 623, 513, 623, 564, 351, 627, 608, 248, 248, 535, 248, 912, 608, 594, 623, 623, 378, 514, 364, 600, 550, 901, 554, 550, 538, 376, 279, 376, 642 }
+	local NUNITO_DOT, BUILDER_DOT = 245, 264
+	function H.nunitoW(text, size)
+		local em = 0
+		for ch in tostring(text):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+			local b = ch:byte()
+			if #ch == 1 then
+				if b >= 32 and b <= 126 then
+					em = em + NUNITO_XB[b - 31] / 1000
+				end
+			elseif ch == DOT then
+				em = em + NUNITO_DOT / 1000
+			else
+				em = em + 0.6
+			end
+		end
+		return em * (tonumber(size) or 14)
+	end
+	-- the game's measure (the stage's K.MEASURE hook): Builder Sans Bold for an Enum Builder font, the dot at its own width
+	function H.gameW(text, size, font)
+		text = tostring(text)
+		local name = (typeof(font) == "EnumItem" and font.Name) or tostring(font)
+		if SmokeCommon.Faces[name] == "Builder" then
+			local plain, dots = text:gsub(DOT, "")
+			return (SmokeCommon.RealWidth(plain, size, font, true) or 0) + dots * BUILDER_DOT / 1000 * (tonumber(size) or 14)
+		end
+		return SmokeCommon.RealWidth(text, size, font, true) or (#text * size * 0.6)
+	end
+	-- true when the engine draws `inst` in Nunito ExtraBold (the last font written is that FontFace: Mock.FontOf)
+	function H.nunitoXB(inst)
+		local ok, last = pcall(function()
+			return Mock.FontOf and Mock.FontOf(inst)
+		end)
+		if not (ok and typeof(last) == "Font") then
+			return false
+		end
+		local fam = tostring(last.Family or ""):match("families/([%w_]+)%.json")
+		local w = last.Weight and tostring(last.Weight.Name or last.Weight) or ""
+		local st = last.Style and tostring(last.Style.Name or last.Style) or ""
+		return fam == "Nunito" and w == "ExtraBold" and st ~= "Italic"
+	end
+	-- a label's DRAWN width of `text` at `size`: Nunito ExtraBold's table for a Nunito-faced label, else its Enum font's
+	function H.drawnW(label, text, size)
+		if H.nunitoXB(label) then
+			return H.nunitoW(text, size)
+		end
+		return SmokeCommon.RealWidth(text, size, H.req("shared/Theme").FontOf(label), true) or (#tostring(text) * size * 0.6)
+	end
+	-- Mock.TextExtent (the mock's TextBounds) as the engine reports it for a Nunito ExtraBold label: its drawn width, wrapped
+	-- on spaces at `limit` as the mock wraps; every other label keeps the mock's own extent. H.zeroBounds[name] = true: that
+	-- label's TextBounds read 0 (a face still loading), until the case clears it and fires TextBounds
+	H.zeroBounds = {}
+	function H.engineExtent(realExtent)
+		return function(inst, limit)
+			if H.zeroBounds[inst.Name] then
+				return 0, 0
+			end
+			if not H.nunitoXB(inst) then
+				return realExtent(inst, limit)
+			end
+			local text = tostring(inst.Text or "")
+			if inst.RichText then
+				text = text:gsub("<[^>]*>", "")
+			end
+			local size = tonumber(inst.TextSize) or 14
+			local lineH = size * (tonumber(inst.LineHeight) or 1)
+			local spaceW = H.nunitoW(" ", size)
+			local maxW, lines = 0, 0
+			for raw in (text .. "\n"):gmatch("([^\n]*)\n") do
+				local full = H.nunitoW(raw, size)
+				if limit and limit > 0 and full > limit + 0.01 then
+					local cur, rows = 0, 1
+					for word in raw:gmatch("%S+") do
+						local wl = H.nunitoW(word, size)
+						if cur > 0 and cur + spaceW + wl > limit then
+							rows = rows + 1
+							maxW = math.max(maxW, cur)
+							cur = 0
+						end
+						cur = (cur > 0) and (cur + spaceW + wl) or wl
+					end
+					maxW = math.max(maxW, cur)
+					lines = lines + rows
+				else
+					maxW = math.max(maxW, full)
+					lines = lines + 1
+				end
+			end
+			return maxW, lines * lineH
+		end
+	end
+	-- (fix round 1, the review's centring finding) a label's drawn words: their drawn width ((Fable gate 2 round 1) the face
+	-- the engine draws: H.drawnW, no measure spare; fix round 1 read the Builder table here) placed by the label's
+	-- alignment in its box -> { X, R }
 	function H.ink(label)
 		local r = H.rect(label)
-		local w = SmokeCommon.RealWidth(label.Text, label.TextSize, H.req("shared/Theme").FontOf(label), true) or (#label.Text * label.TextSize * 0.6)
+		local w = H.drawnW(label, label.Text, label.TextSize)
 		local a = label.TextXAlignment
 		local x = (a == Enum.TextXAlignment.Left and r.X) or (a == Enum.TextXAlignment.Right and (r.R - w)) or (r.X + (r.W - w) / 2)
 		return { X = x, R = x + w }
@@ -224,6 +333,44 @@ local function clientScenarios()
 			end
 		end
 		return { X = left, R = right, C = (left + right) / 2 }
+	end
+	-- (Fable gate 2 round 1, the live-measure finding) the compare line's parts as the engine draws them (H.ink: Nunito
+	-- ExtraBold) while the stage measures with Builder Sans Bold: the Power words 4 px or more after the sword's last lit
+	-- cell (meant 6), the gold words a space after the dot (3 px to twice the stage's space, max(3, floor(0.3 x size))), the
+	-- drawn line 4 px or more inside the plate's gold edge (the plate frame: its 2 px edge is drawn outside it); the centring
+	-- is the `centred` check of fix round 1 (1 px), now on the drawn face. -> true when every part held
+	function H.lineParts(tag, line, plate)
+		local swordR = -math.huge
+		for _, c in ipairs(H.cells(line:FindFirstChild("Mark"))) do
+			swordR = math.max(swordR, H.rect(c).R)
+		end
+		local pw, than = line:FindFirstChild("Power"), line:FindFirstChild("Than")
+		if not T.check(swordR > -math.huge and pw ~= nil and pw.Text ~= "", tag .. ": (precondition) the line draws its sword and its Power words") then
+			return false
+		end
+		local p = H.ink(pw)
+		local ok = T.check(p.X - swordR >= 4 - 0.01, tag .. ": ...the Power words 4 px or more after the sword (drawn)",
+			fmt("sword ends %.1f, %q starts %.1f: %.1f px", swordR, pw.Text, p.X, p.X - swordR))
+		if than and than.Visible and than.Text ~= "" then
+			local t = H.ink(than)
+			local space = math.max(3, math.floor(pw.TextSize * 0.3))
+			local gap = t.X - p.R
+			ok = T.check(gap >= 3 - 0.01 and gap <= 2 * space + 0.01, fmt("%s: ...the gold words a space after the dot, 3 to %d px (drawn)", tag, 2 * space),
+				fmt("%q ends %.1f, %q starts %.1f: %.1f px", pw.Text, p.R, than.Text, t.X, gap)) and ok
+		end
+		local ink, pr = H.lineInk(line), H.rect(plate)
+		ok = T.check(ink.X - pr.X >= 4 - 0.01 and pr.R - ink.R >= 4 - 0.01, tag .. ": ...the drawn line 4 px or more inside the plate's gold edge",
+			fmt("ink %.1f..%.1f in the plate %.1f..%.1f: %.1f / %.1f px", ink.X, ink.R, pr.X, pr.R, ink.X - pr.X, pr.R - ink.R)) and ok
+		return ok
+	end
+	-- (fix round 1, the review's centring finding) the line's drawn words (the sword's first lit cell to the gold words' end)
+	-- centred on the nameplate (1 px), as the note and the tag above it are; ((Fable gate 2 round 1) drawn in the engine's
+	-- face, H.ink)
+	function H.lineCentred(lbl, ln, pl)
+		local ink, prr = H.lineInk(ln), H.rect(pl)
+		local pcx = prr.X + prr.W / 2
+		return T.check(abs(ink.C - pcx) <= 1, lbl .. ": ...the line's drawn words centred on the nameplate (1 px)",
+			fmt("ink %.1f..%.1f (centre %.1f), the plate %.1f..%.1f (centre %.1f): %.1f px", ink.X, ink.R, ink.C, prr.X, prr.R, pcx, ink.C - pcx))
 	end
 	function H.calls(mark)
 		local out = {}
@@ -410,9 +557,14 @@ local function clientScenarios()
 			end
 		end
 		local oldMeasure = ES.Metrics.MEASURE
+		-- (Fable gate 2 round 1) the game's measure (Builder Sans Bold, the dot at its own width) and the engine's TextBounds
+		-- (a Nunito ExtraBold label's drawn width), restored below
 		ES.Metrics.MEASURE = function(text, size, font)
-			return SmokeCommon.RealWidth(text, size, font, true) or (#tostring(text) * size * 0.6)
+			return H.gameW(text, size, font)
 		end
+		local realExtent = Mock.TextExtent
+		Mock.TextExtent = H.engineExtent(realExtent)
+		H.zeroBounds = {}
 		for _, name in ipairs({ "ShopController", "PetsController", "MenuController" }) do
 			local m = H.mod(name)
 			if m and type(m.Close) == "function" then
@@ -432,6 +584,8 @@ local function clientScenarios()
 			pcall(PCtl.Close, true)
 		end
 		ES.Metrics.MEASURE = oldMeasure
+		Mock.TextExtent = realExtent
+		H.zeroBounds = {}
 		if SF then
 			SF.Play = realPlay
 		end
@@ -1065,10 +1219,11 @@ local function clientScenarios()
 				local pr = H.rect(plate)
 				T.check(H.inside(H.rect(tagF), pr, 2) and H.inside(H.rect(line), pr, 2), tag .. ": ...the tag and the line inside the nameplate", H.show(H.rect(line)) .. " in " .. H.show(pr))
 				-- the line's words whole: the line inside the plate, its gold words whole
+				-- ((Fable gate 2 round 1) the drawn words, H.ink: fix round 1 read them in the measure's face)
 				local than = line:FindFirstChild("Than")
 				if than and than.Text ~= "" then
-					local tr = H.rect(than)
-					T.check(H.textW(than, than.Text, than.TextSize) <= tr.W + 1 and tr.R <= pr.R + 0.5, tag .. ": ...'" .. than.Text .. "' whole", fmt("%.1f in %.1f", H.textW(than, than.Text, than.TextSize), tr.W))
+					local tr, ti = H.rect(than), H.ink(than)
+					T.check(ti.X >= tr.X - 1 and ti.R <= tr.R + 1 and ti.R <= pr.R + 0.5, tag .. ": ...'" .. than.Text .. "' whole", fmt("drawn %.1f..%.1f in its box %.1f..%.1f", ti.X, ti.R, tr.X, tr.R))
 				end
 				local pw = line:FindFirstChild("Power")
 				if pw then
@@ -1078,13 +1233,20 @@ local function clientScenarios()
 				T.check(pr.X >= -0.5 and pr.Y >= -0.5 and pr.R <= size[1] + 0.5 and pr.B <= size[2] + 0.5, tag .. ": ...the sign whole on screen", H.show(pr))
 				-- (fix round 1, the review's centring finding) the line's drawn words (the sword's first lit cell to the gold words'
 				-- end) centred on the nameplate, as the note and the tag above it are (they had sat 8 to 13 px left of it)
-				local function centred(lbl, ln, pl)
-					local ink, prr = H.lineInk(ln), H.rect(pl)
-					local pcx = prr.X + prr.W / 2
-					T.check(abs(ink.C - pcx) <= 1, lbl .. ": ...the line's drawn words centred on the nameplate (1 px)",
-						fmt("ink %.1f..%.1f (centre %.1f), the plate %.1f..%.1f (centre %.1f): %.1f px", ink.X, ink.R, ink.C, prr.X, prr.R, pcx, ink.C - pcx))
-				end
+				local centred = H.lineCentred
 				centred(tag, line, plate)
+				H.lineParts(tag, line, plate)
+				-- (Fable gate 2 round 1) 568x320's GARDEN HELPER tag on the note's line: 8 px after the note's DRAWN end (8 to 9:
+				-- whole px), the tag's box from the words' last letter (fix round 1 measured the words in the Enum font)
+				if size[5] == "short" then
+					local nr = H.rect(note)
+					local tr = H.rect(tagF)
+					if T.check(abs((tr.Y + tr.H / 2) - (nr.Y + nr.H / 2)) <= 1 and not note.Text:find("\n", 1, true), tag .. ": (precondition) the GARDEN HELPER tag sits on the note's one line (inline)", H.show(tr) .. " note " .. H.show(nr)) then
+						local drawnEnd = nr.X + (nr.W + H.drawnW(note, note.Text, note.TextSize)) / 2
+						local gap = tr.X - drawnEnd
+						T.check(gap >= 8 - 0.01 and gap <= 9 + 0.01, tag .. ": ...the tag 8 px after the note's drawn words (8 to 9)", fmt("words end %.1f, tag from %.1f: %.1f px", drawnEnd, tr.X, gap))
+					end
+				end
 				-- (fix round 1, the review's words finding) Spin again keeps its words wherever a words form fits: every size but the
 				-- shortest phone (568x320), whose x1 has no room for them (its coin and price alone)
 				H.checkBar(tag, size, { pr }, { Words = size[5] ~= "short" })
@@ -1096,6 +1258,7 @@ local function clientScenarios()
 				if T.check(line1 ~= nil and H.shown(line1) and H.shown(H.bar("PutTeam")), tag .. " line: a new pet stronger than the team shows the line and the plank") then
 					T.check(H.inside(H.rect(line1), H.rect(plate1), 2), tag .. " line: ...the line inside the nameplate", H.show(H.rect(line1)) .. " in " .. H.show(H.rect(plate1)))
 					centred(tag .. " line", line1, plate1)
+					H.lineParts(tag .. " line", line1, plate1)
 					H.checkBar(tag .. " line", size, { H.rect(plate1) }, { Words = size[5] ~= "short" })
 				end
 				-- x3
@@ -1283,7 +1446,8 @@ local function clientScenarios()
 				end
 				T.check(at ~= nil, tag .. " ladder: the gold words are one of the ladder's forms (never a cut word)", than.Text)
 				local tr, lr, nw = H.rect(than), H.rect(line), H.rect(note).W
-				local w = H.textW(than, than.Text, than.TextSize)
+				-- ((Fable gate 2 round 1) the drawn width, H.drawnW: the engine's face; fix round 1 used the measure's)
+				local w = H.drawnW(than, than.Text, than.TextSize)
 				T.check(w <= tr.W + 1 and tr.R <= lr.R + 0.5 and H.inside(lr, H.rect(H.part(1, "Plate")), 2), tag .. " ladder: ...whole, inside the line and the nameplate", fmt("%.1f in %.1f", w, tr.W))
 				if at then
 					shownForms[at] = (shownForms[at] or 0) + 1
@@ -1292,7 +1456,7 @@ local function clientScenarios()
 					local lead = H.ink(than).X - lr.X
 					local fits = {}
 					for i = 1, at - 1 do
-						local need = lead + H.textW(than, forms[i], than.TextSize) + 4
+						local need = lead + H.drawnW(than, forms[i], than.TextSize) + 4
 						if need <= nw - 1 then
 							fits[#fits + 1] = fmt("%q needs %.0f of %.0f", forms[i], need, nw)
 						end
@@ -1304,24 +1468,74 @@ local function clientScenarios()
 		T.check((shownForms[2] or 0) + (shownForms[3] or 0) >= 1 and (shownForms[1] or 0) >= 1, "hc_i1_put_in_team ladder: the sizes show the full name and at least one fallback (the base name or the initials)",
 			fmt("full %d, base %d, initials %d, Stronger! %d", shownForms[1] or 0, shownForms[2] or 0, shownForms[3] or 0, shownForms[4] or 0))
 
+		-- (Fable gate 2 round 1, the live-measure finding) the two line cases the seven-size loop above does not show: an empty
+		-- slot (the Power part alone) and the long name (the Rainbow Frostling Penguin the weakest), each drawn in the engine's
+		-- face with the game's measure: the parts apart (H.lineParts) and the line centred (1 px)
+		for _, size in ipairs(sizes) do
+			H.at(size[1], size[2], size[3], "hc_i1_put_in_team", function(ES, tag)
+				local two = { weakTeam[1], weakTeam[2] }
+				H.sync({ Team = two, Owned = owned(two, { [epic.Id] = 1 }), Levels = weakLevels })
+				H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic) }))
+				local line, plate = H.part(1, "PowerLine"), H.part(1, "Plate")
+				local than = line and line:FindFirstChild("Than")
+				if T.check(line ~= nil and H.shown(line) and plate ~= nil and not (than and H.shown(than) and than.Text ~= ""), tag .. " slot: (setup) an empty slot shows the Power part alone") then
+					H.lineCentred(tag .. " slot", line, plate)
+					H.lineParts(tag .. " slot", line, plate)
+				end
+				H.sync({ Team = longTeam, Owned = owned({ mates[1], mates[2] }, { [hatchLeg.Id] = 1 }), Tiers = { [LONG] = { Golden = 0, Rainbow = 1 } }, Levels = longLevels })
+				H.reveal(ES, H.result("Storm", { H.pull("Storm", hatchLeg) }))
+				line, plate = H.part(1, "PowerLine"), H.part(1, "Plate")
+				than = line and line:FindFirstChild("Than")
+				if T.check(line ~= nil and H.shown(line) and plate ~= nil and than ~= nil and than.Text ~= "", tag .. " long: (setup) the Frostling Penguin team shows the line with its gold words") then
+					H.lineCentred(tag .. " long (" .. than.Text .. ")", line, plate)
+					H.lineParts(tag .. " long (" .. than.Text .. ")", line, plate)
+				end
+			end)
+		end
+		-- a face that loads after the first layout: the line's labels' TextBounds read 0 at the reveal (the stage places them
+		-- from its measure: the parts never collide, the line stays inside the plate), then they arrive (TextBounds fires) and
+		-- the sign is placed again on the drawn widths (the parts and the centring as above)
+		for _, size in ipairs({ { 1920, 1080, false }, { 640, 360, true } }) do
+			H.at(size[1], size[2], size[3], "hc_i1_put_in_team", function(ES, tag)
+				H.sync({ Team = weakTeam, Owned = owned(weakTeam, { [epic.Id] = 2 }), Levels = weakLevels })
+				H.zeroBounds = { Power = true, Than = true }
+				H.reveal(ES, H.result("Cloud", { H.pull("Cloud", epic, { IsNew = false, Count = 2 }) }))
+				local line, plate = H.part(1, "PowerLine"), H.part(1, "Plate")
+				local pw, than = line and line:FindFirstChild("Power"), line and line:FindFirstChild("Than")
+				if not T.check(line ~= nil and H.shown(line) and pw ~= nil and than ~= nil and than.Text ~= "" and pw.TextBounds.X == 0, tag .. " loading: (setup) the line shows while its labels' TextBounds read 0") then
+					H.zeroBounds = {}
+					return
+				end
+				local swordR = -math.huge
+				for _, c in ipairs(H.cells(line:FindFirstChild("Mark"))) do
+					swordR = math.max(swordR, H.rect(c).R)
+				end
+				local p, t, ink, pr = H.ink(pw), H.ink(than), H.lineInk(line), H.rect(plate)
+				T.check(p.X - swordR >= 4 - 0.01 and t.X - p.R >= 3 - 0.01 and ink.X - pr.X >= 4 - 0.01 and pr.R - ink.R >= 4 - 0.01,
+					tag .. " loading: before the face's bounds: the sword, the Power words and the gold words apart, the line inside the plate",
+					fmt("sword..words %.1f, dot..gold %.1f, plate margins %.1f / %.1f", p.X - swordR, t.X - p.R, ink.X - pr.X, pr.R - ink.R))
+				H.zeroBounds = {}
+				pw:GetPropertyChangedSignal("TextBounds"):Fire()
+				than:GetPropertyChangedSignal("TextBounds"):Fire()
+				KC().advance(STEP)
+				H.lineCentred(tag .. " loading: the bounds arrive", line, plate)
+				H.lineParts(tag .. " loading: the bounds arrive", line, plate)
+			end)
+		end
+
 		-- (fix round 1, the review's ladder findings) the line's pick in a row narrower than any real screen gives it (a PC row
 		-- is 1000 px or more, so the stage's own layouts never reach these steps): the row's maker (EggStage.Metrics.ROWS
 		-- .PowerLine) run on the shown line with a chosen width. (1) PC: the "Power" word goes before the name does ("<n> ·
 		-- Stronger than Rainbow Frostling Penguin!", not "Power <n> · Stronger than Frostling Penguin!"). (2) A name of three
 		-- words or more takes the phone card's initials one word at a time ("S. Fang Hydra" before "S. F. Hydra")
-		local ThemeL = Theme
-		local function realOf(text, size)
-			return SmokeCommon.RealWidth(text, size, ThemeL.Fonts.Body, true) or (#text * size * 0.6)
-		end
-		local function wideOf(text, size)
-			return realOf(text, size) * ((ThemeL.MeasureSpare and ThemeL.MeasureSpare.Body) or 1)
-		end
 		local PIc = H.req("shared/PixelIcon")
-		-- the row a form needs: the sword, 6 px, the Power part's words, a space, the gold words with the measure's spare, 4 px
+		-- the row a form needs: the sword, 6 px, the Power part's words, a space, the gold words, 4 px ((Fable gate 2 round 1)
+		-- each part at its drawn width, the engine's TextBounds: H.nunitoW; fix round 1's rule measured the Power part in the
+		-- Enum font and the gold words with the measure's spare)
 		local function need(pre, t, size)
 			local lead = PIc.Snap(size * 0.9) + 6
 			local space = math.max(3, math.floor(size * 0.3))
-			return lead + realOf(pre .. " " .. DOT, size) + (t and (space + wideOf(t, size)) or 0) + 4
+			return lead + H.nunitoW(pre .. " " .. DOT, size) + (t and (space + H.nunitoW(t, size)) or 0) + 4
 		end
 		local function runRow(ES, lay, nw)
 			local rows = ES.Metrics.ROWS
