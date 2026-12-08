@@ -358,8 +358,8 @@ local function clientScenarios()
 		out[#out + 1] = { Name = "the thumbstick ring", Box = { X = 25, Y = h - 96, R = 104, B = h - 20 } }
 		return out
 	end
-	-- the shown parts of the tutorial's gui that take a tap at (x, y): a shown button (Active and Interactable) or a shown
-	-- Active part (screen px)
+	-- the shown parts of the tutorial's gui that take a tap at (x, y): a shown button (Interactable; a GuiButton takes the
+	-- tap whatever its Active, which Roblox defaults to true and the mock to false) or a shown Active part (screen px)
 	local function takersAt(gui, x, y)
 		local out = {}
 		for _, d in ipairs(gui and gui:GetDescendants() or {}) do
@@ -368,7 +368,7 @@ local function clientScenarios()
 				if x >= r.X and x <= r.R and y >= r.Y and y <= r.B then
 					local takes
 					if d:IsA("GuiButton") then
-						takes = d.Active ~= false and d.Interactable ~= false
+						takes = d.Interactable ~= false
 					else
 						takes = d.Active == true
 					end
