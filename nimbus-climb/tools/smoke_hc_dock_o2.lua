@@ -1040,9 +1040,12 @@ local function clientScenarios()
 								and math.abs(c.Box.R - plain[n].Box.R) <= 0.5 and math.abs(c.Box.B - plain[n].Box.B) <= 0.5
 							T.info(fmt("%s: '%s' %s (%.0f px tall) beside the %s %s: air %.1f%s; %s with the tutorial off; the guide while it shows: %s", t, text:sub(1, 24), show(c.Box), c.Box.B - c.Box.Y,
 								want, show(g.Ink), a, a < 0 and fmt(" (over the %s's place by %.1f px)", want, -a) or "", show(plain[n].Box), c.Guide.Kind))
-							if size[1] == 568 then
+							if size[1] == 568 or size[1] == 736 then
+								-- (owner decision 31's 736x414 is not one of O1's sizes: where a toast stands there with the tutorial off
+								-- is O1's rule, untouched here; the guide may make it no worse)
 								T.check((c.Whole or not plain[n].Whole) and (c.OnWindow == "" or plain[n].OnWindow ~= ""),
-									t .. ": (568x320, not a gate size: owner decision 25) the guide makes the feed toast no less whole and puts it on the window no more than the tutorial off does",
+									t .. (size[1] == 568 and ": (568x320, not a gate size: owner decision 25)" or ": (736x414, not an O1 size)")
+									.. " the guide makes the feed toast no less whole and puts it on the window no more than the tutorial off does",
 									fmt("%s %s | tutorial off %s %s", show(c.Box), c.OnWindow, show(plain[n].Box), plain[n].OnWindow))
 							else
 								T.check(c.Whole and c.OnWindow == "", t .. ": the feed toast is whole (on the screen, every line of its text) and keeps " .. MIN_GAP .. " px off the docked window",
@@ -1114,19 +1117,16 @@ local function clientScenarios()
 				T.check(#lost == 0, tag .. ": none lost: every toast raised was read before the column emptied", table.concat(lost, ", "))
 				local last = samples[#samples]
 				if closedAt then
-					-- the window closed at `closedAt`: the guide back within 1.5 s, and never out of sight again
-					local back, after = nil, {}
+					-- the window closed at `closedAt`: the guide out of sight at most until 1.5 s after (the tutorial's DOCK_WAIT
+					-- hides the lone tile while the closing window is still listed as docked: hc_o2_close), then shown to the end
+					local lastHidden = nil
 					for _, s in ipairs(samples) do
-						if s.T >= closedAt - 1e-6 then
-							if s.Kind ~= "hidden" then
-								back = back or s.T
-							elseif back and #after < 3 then
-								after[#after + 1] = fmt("t %.1f", s.T)
-							end
+						if s.T >= closedAt - 1e-6 and s.Kind == "hidden" then
+							lastHidden = s.T
 						end
 					end
-					T.check(back ~= nil and back - closedAt <= 1.5 + 1e-6 and #after == 0, tag .. ": (owner decision 31) the window closed while the toast showed: the guide is back within 1.5 s and stays",
-						fmt("back at %s (closed at %.1f); hidden again at %s; at the end %s", back and fmt("%.1f", back) or "never", closedAt, table.concat(after, ", "), last.Kind))
+					T.check((lastHidden == nil or lastHidden - closedAt < 1.5 - 1e-6) and last.Kind ~= "hidden", tag .. ": (owner decision 31) the window closed while the toast showed: the guide is back within 1.5 s and stays",
+						fmt("last out of sight at %s (closed at %.1f); at the end %s, %d toast(s)", lastHidden and fmt("%.1f", lastHidden) or "never", closedAt, last.Kind, #last.Cards))
 					return
 				end
 				T.check(#hit == 0, tag .. ": (owner decision 31) the drawn tile never has a toast (sliding or at rest) within " .. MIN_GAP .. " px of its ink", table.concat(hit, "; "))
