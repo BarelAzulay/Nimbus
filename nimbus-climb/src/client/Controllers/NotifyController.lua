@@ -1082,12 +1082,28 @@ local function toastPlacement()
 	if keepY then
 		bottom = math.min(bottom, keepY)
 	end
+	-- (held calls O1, Fable gate round 1) a column narrowed beside a docked window on a phone keeps the stack's scale on the
+	-- screen factor: its design width is taken down (at most 4 design px, never under MIN_TOAST_W) to one whose screen width
+	-- is whole. At 667 x 375 the column between the menu tiles and the window was 189 px for 236 design px, a stack scale of
+	-- 0.8008 for which PixelCrisp.Len finds no whole height, so the toasts' wood edge and lip went soft; now 188 px, 235. Its
+	-- left edge stays (in line with the tiles over it): the px it gives up come off its right, away from the window
+	local design = math.min(TOAST_W, math.floor(width / math.max(0.01, k) + 1e-6))
+	local padRight = math.floor(right)
+	if design < TOAST_W and footFree() then
+		for w = design, math.max(MIN_TOAST_W, design - 4), -1 do
+			if math.abs(w * k - math.floor(w * k + 0.5)) < 1e-3 then
+				padRight = padRight + math.floor(design * k + 0.5) - math.floor(w * k + 0.5) -- applyMargins' stack px
+				design = w
+				break
+			end
+		end
+	end
 	return {
 		Top = math.floor(top),
-		Right = math.floor(right),
+		Right = padRight,
 		Bottom = bottom,
 		Keep = keepY,
-		Width = math.min(TOAST_W, math.floor(width / math.max(0.01, k) + 1e-6)), -- design px
+		Width = design, -- design px
 	}
 end
 

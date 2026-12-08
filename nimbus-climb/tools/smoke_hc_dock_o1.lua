@@ -9,7 +9,8 @@
 --                        every toast lies inside the screen; at 568x320 the newest toast stands under the tiles (it lay on
 --                        the window's title) and keeps every line (pta_toast_lines' rule: Roblox's clamped wrapped lines);
 --                        at 640x360 two toasts are on screen, both clear (one fitted); where the slim bar shows under the
---                        column the lowest toast ends above it
+--                        column the lowest toast ends above it; (Fable gate round 1) every toast's card and lip on whole
+--                        screen px (at 667x375 the column narrowed beside the window had a stack scale off the screen factor)
 --   hc_o1_floor_back     the positive control: with the Pet Index open at 640x360 the column reaches the room under the old
 --                        floor (the lower 28% of the screen it kept for the thumbstick): two toasts, the lower one past it
 --                        (before, only the newest toast could run past it, kept whole); the window closes, the thumbstick
@@ -401,6 +402,25 @@ local function clientScenarios()
 		T.check(#low == 0, tag .. ": where the slim bar shows under the column the lowest toast ends above it (" .. what .. ")", table.concat(low, "; "))
 		return list, tiles
 	end
+	-- (Fable gate round 1, finding 2) every toast's card and its stone lip on whole screen px (PixelCrisp: the column's cards
+	-- rest on whole px). At 667x375 the column narrowed beside the window was 189 px for 236 design px, a stack scale of
+	-- 0.8008 for which PixelCrisp.Len finds no whole height: the card 48.852 px tall, the second toast at y 292.86 with its
+	-- lip at y 337.712, its wood edge and lip soft
+	local function offWhole(v)
+		return math.abs(v - math.floor(v + 0.5)) > 0.01
+	end
+	local function checkWhole(tag, what)
+		local off = {}
+		for _, t in ipairs(toasts()) do
+			local r = t.Rect
+			local lipObj = t.Card:FindFirstChild("Lip") -- CloudUI.SignBlock's stone lip along the card's bottom
+			local lip = (lipObj and lipObj:IsA("GuiObject")) and rect(lipObj) or nil
+			if offWhole(r.X) or offWhole(r.Y) or offWhole(r.R) or offWhole(r.B) or (lip and (offWhole(lip.Y) or offWhole(lip.B))) then
+				off[#off + 1] = fmt("'%s' card %.3f,%.3f .. %.3f,%.3f lip y %s", t.Text, r.X, r.Y, r.R, r.B, lip and fmt("%.3f .. %.3f", lip.Y, lip.B) or "none")
+			end
+		end
+		T.check(#off == 0, tag .. ": every toast's card and lip on whole screen px (" .. what .. ")", table.concat(off, "; "))
+	end
 	-- the docked window open with Roblox's thumbstick hidden for it: the setup checks
 	local function openWindow(tag, win)
 		win[2]()
@@ -430,6 +450,7 @@ local function clientScenarios()
 					Mock.ClampWrappedLines = true
 					send(ONE)
 					local list, tiles = allClear(tag, "one toast")
+					checkWhole(tag, "one toast")
 					local newest = nil
 					for _, t in ipairs(list) do
 						if t.Text == ONE[1][1] then
@@ -451,6 +472,7 @@ local function clientScenarios()
 					drain()
 					send(TWO)
 					list = allClear(tag, "two toasts")
+					checkWhole(tag, "two toasts")
 					if s[1] == 640 then
 						T.check(#list == 2, tag .. ": two toasts are on screen (one fitted)", toastTexts())
 					end
