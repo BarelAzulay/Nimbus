@@ -31,7 +31,9 @@
 --                        raised: no toast's card comes within MIN_GAP of the guide's ink (the tile's, the strip's) nor of the
 --                        docked window, the guide stays whole on the screen (the strip: its title, count and cells), and
 --                        every toast that shows is whole (on the screen, its text's wrapped lines inside its label at real
---                        widths). Where the room holds one toast beside the guide the second waits (NotifyController's WAIT)
+--                        widths). Where the room holds one toast beside the guide the second waits (NotifyController's WAIT):
+--                        none is lost, and where it rests it keeps off the guide and the window too. The playtest's long
+--                        Index toast beside the guide keeps off the window wherever it does with the tutorial off
 -- Red on held-calls 1fe29edd (the lane's cut): the strip hides under every one of these windows there
 -- (TutorialController's Cover.underWindow), so no strip and no tile shows beside any of them
 -- (evidence/hc-dock-o2/red_on_base.log). Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the

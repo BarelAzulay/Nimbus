@@ -5013,11 +5013,13 @@ end
 -- [hc-dock-o1] end
 
 -- [hc-dock-o2] begin
--- toasts:guide:<step>:<window>[:two]   (held-calls O2, the Fable gate's round 1; render phone-booted: render_gui.py --touch)
+-- toasts:guide:<step>:<window>[:two|:long]   (held-calls O2, the Fable gate's round 1; render phone-booted: render_gui.py --touch)
 --                              the tutorial folded on <step> with <window> opened over it (tutorial:<step>:fold:<window>: the
 --                              narrowed strip or Nimbus' lone tile beside the docked window), then one toast ("+25 cloud
 --                              tokens"), or with :two two of them sent together ("Not enough cloud tokens", then "+25 cloud
---                              tokens"), as hc_o2_tile_vs_toast raises them. Where the room holds one, the second waits
+--                              tokens"), as hc_o2_tile_vs_toast raises them. Where the room holds one, the second waits. :long:
+--                              the playtest's long Index toast alone (no room beside the guide holds it: the column as with
+--                              no guide, the toast over the guide rather than on the window)
 do
 	local toastsScene = SCENARIOS.toasts
 	SCENARIOS.toasts = function(over, a, b, c)
@@ -5025,6 +5027,11 @@ do
 			return toastsScene(over, a, b, c)
 		end
 		SCENARIOS.tutorial(a, "fold", b)
+		if c == "long" then
+			toClient("Notify", "Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index.", "token", 8)
+			advance(0.9)
+			return
+		end
 		if c == "two" then
 			toClient("Notify", "Not enough cloud tokens", "bad", 8)
 			advance(0.15)
