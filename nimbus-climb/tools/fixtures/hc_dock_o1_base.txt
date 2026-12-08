@@ -1,0 +1,41 @@
+o1 not elsewhere, PC 1280x720 no window | 3 toasts
+o1 not elsewhere, PC 1280x720 no window | toast 1 1068.0,217.0 200.0x40.0 '+25 cloud tokens'
+o1 not elsewhere, PC 1280x720 no window | toast 2 1068.0,265.0 200.0x52.0 'Not enough cloud tokens'
+o1 not elsewhere, PC 1280x720 no window | toast 3 1068.0,325.0 200.0x52.0 'Checkpoint 2/4 reached!'
+o1 not elsewhere, PC 1280x720 the Pet Index | 3 toasts
+o1 not elsewhere, PC 1280x720 the Pet Index | toast 1 499.0,70.0 200.0x40.0 '+25 cloud tokens'
+o1 not elsewhere, PC 1280x720 the Pet Index | toast 2 499.0,118.0 200.0x52.0 'Not enough cloud tokens'
+o1 not elsewhere, PC 1280x720 the Pet Index | toast 3 499.0,178.0 200.0x52.0 'Checkpoint 2/4 reached!'
+o1 not elsewhere, PC 1920x1080 no window | 4 toasts
+o1 not elsewhere, PC 1920x1080 no window | toast 1 1658.0,252.0 250.0x50.0 '+25 cloud tokens'
+o1 not elsewhere, PC 1920x1080 no window | toast 2 1658.0,312.0 250.0x61.0 'Not enough cloud tokens'
+o1 not elsewhere, PC 1920x1080 no window | toast 3 1658.0,383.0 250.0x61.0 'Checkpoint 2/4 reached!'
+o1 not elsewhere, PC 1920x1080 no window | toast 4 1658.0,454.0 250.0x61.0 'Welcome back to Nimbus Climb!'
+o1 not elsewhere, PC 1920x1080 the Pet Index | 4 toasts
+o1 not elsewhere, PC 1920x1080 the Pet Index | toast 1 803.0,70.0 250.0x50.0 '+25 cloud tokens'
+o1 not elsewhere, PC 1920x1080 the Pet Index | toast 2 803.0,130.0 250.0x61.0 'Not enough cloud tokens'
+o1 not elsewhere, PC 1920x1080 the Pet Index | toast 3 803.0,201.0 250.0x61.0 'Checkpoint 2/4 reached!'
+o1 not elsewhere, PC 1920x1080 the Pet Index | toast 4 803.0,272.0 250.0x61.0 'Welcome back to Nimbus Climb!'
+o1 not elsewhere, touch tablet 1024x768 the Pet Index | 3 toasts
+o1 not elsewhere, touch tablet 1024x768 the Pet Index | toast 1 356.0,70.0 200.0x40.0 '+25 cloud tokens'
+o1 not elsewhere, touch tablet 1024x768 the Pet Index | toast 2 356.0,118.0 200.0x52.0 'Not enough cloud tokens'
+o1 not elsewhere, touch tablet 1024x768 the Pet Index | toast 3 356.0,178.0 200.0x52.0 'Checkpoint 2/4 reached!'
+o1 not elsewhere, portrait 390x844 the Pet Index | 3 toasts
+o1 not elsewhere, portrait 390x844 the Pet Index | toast 1 120.0,102.0 200.0x40.0 '+25 cloud tokens'
+o1 not elsewhere, portrait 390x844 the Pet Index | toast 2 120.0,150.0 200.0x52.0 'Not enough cloud tokens'
+o1 not elsewhere, portrait 390x844 the Pet Index | toast 3 120.0,210.0 200.0x52.0 'Checkpoint 2/4 reached!'
+o1 not elsewhere, portrait 360x640 the Food Machine | 2 toasts
+o1 not elsewhere, portrait 360x640 the Food Machine | toast 1 90.0,102.0 200.0x40.0 '+25 cloud tokens'
+o1 not elsewhere, portrait 360x640 the Food Machine | toast 2 90.0,150.0 200.0x52.0 'Not enough cloud tokens'
+o1 not elsewhere, a dock that keeps the thumbstick 568x320 | 1 toasts
+o1 not elsewhere, a dock that keeps the thumbstick 568x320 | toast 1 153.0,70.0 200.0x40.0 '+25 cloud tokens'
+o1 not elsewhere, a dock that keeps the thumbstick 640x360 | 1 toasts
+o1 not elsewhere, a dock that keeps the thumbstick 640x360 | toast 1 20.0,228.0 180.0x52.0 '+25 cloud tokens'
+o1 not elsewhere, a dock that keeps the thumbstick 667x375 | 1 toasts
+o1 not elsewhere, a dock that keeps the thumbstick 667x375 | toast 1 20.0,236.0 189.0x48.9 '+25 cloud tokens'
+o1 not elsewhere, a dock that keeps the thumbstick 844x390 | 1 toasts
+o1 not elsewhere, a dock that keeps the thumbstick 844x390 | toast 1 178.0,70.0 200.0x40.0 '+25 cloud tokens'
+o1 not elsewhere, ring fight 640x360 level-up | 1 toasts
+o1 not elsewhere, ring fight 640x360 level-up | toast 1 224.0,151.0 213.0x32.0 'Stormfang reached Lv 5!'
+o1 not elsewhere, ring fight 844x390 level-up | 1 toasts
+o1 not elsewhere, ring fight 844x390 level-up | toast 1 313.0,151.0 239.0x32.0 'Stormfang reached Lv 5!'
