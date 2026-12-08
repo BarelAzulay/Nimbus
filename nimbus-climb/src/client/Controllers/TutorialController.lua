@@ -164,6 +164,7 @@ local K = {
 	SKIP_LOCK = 3,
 	LAYOUT_EVERY = 0.5,
 	COVER_EVERY = 0.15, -- (C17 review) seconds between two reads of a covering window's ink over the guide (Cover.underWindow)
+	DOCK_WAIT = 1, -- (held-calls O2, stand-in gate 2) at most this long out of sight while a closed window's dock is still listed
 	PORTRAIT_STEP = 1 / 30,
 	PORTRAIT_FOLDED_STEP = 1 / 15, -- the folded bubble keeps flapping at half the rate (bug batch 2 #23; phone battery)
 	FINALE_SECONDS = 4.5,
@@ -413,7 +414,7 @@ local function mod(name)
 	local cached = Mods[name]
 	if cached == nil then
 		local loaded
-		if name == "CloudUI" or name == "PixelCrisp" then
+		if name == "CloudUI" or name == "PixelCrisp" or name == "NeonKit" then -- (held-calls O2: NeonKit.OpenDocks)
 			loaded = loadModule(Client:FindFirstChild("UI"), name, 5)
 		elseif name == "PetPicker" then -- (2026-11-28 playtest C17 review: windowCovering, the garden picker)
 			loaded = loadModule(Client:FindFirstChild("UI"), name)
@@ -1375,6 +1376,26 @@ local function arenaSideRect()
 	return nil
 end
 
+-- (held-calls O2; T1 "decided in plan" until the owner answers, PLAN section 4b / 8) what a tap on Nimbus' portrait does
+-- now: "open" (folded, it opens the card; open, it folds it: as before), or nil while a window covers the guide
+-- (S.windowOpen: a docked window beside the narrowed strip or the lone tile, PLAN 4b). Nil: the portrait is no button - it
+-- opens no card, closes no window and takes no tap from anything under it (layout hides its Toggle; the tap handler asks
+-- here too). The owner's answer to T1 is a change in this one function (a card opened over a window would also have to
+-- pass collapsed()'s window rule). (Fable gate round 1) S.windowOpen is true for EVERY covering window (windowCovering:
+-- the Gifts, an NPC's dialog, Settings, the dungeon run's chip as well as the docked ones), so today the portrait is no
+-- button beside any of them (where the strip stays in view beside one, at 1920 x 1080, a click falls through to the world:
+-- harmless). Before the owner's answer lets a tap do anything, this function must first tell a docked window
+-- (Cover.docks()) from the other covers. (Opus stand-in gate 2) And it is no longer a one-function change then: beside a
+-- docked window the lone tile's first spot is MIN_AIR (7 px) off the screen's foot (layout's dock foot spot), in the phone's
+-- home-indicator and gesture edge - safe only while the tile takes no tap. A tile that takes a tap there moves that spot
+-- back to the touch edge (K.TOUCH_EDGE, 20 px) first, and the toast room above it (NotifyController) is measured again
+function R.tileTap()
+	if S.windowOpen then
+		return nil
+	end
+	return "open"
+end
+
 -- (Pitch 2 03 B) lays the folded guide out as the quest strip at `x, y` (gui px), `w` design px wide, or as the portrait
 -- chip alone (`chip`): the strip's parts, the portrait on its left end, the "+" only while the card can open
 local function placeStrip(w, chip)
@@ -1844,6 +1865,14 @@ local function layout()
 			if hud.TopRightLeft > 0 and top < hud.TopRightBottom + K.GAP * k then
 				rightLimit = math.min(rightLimit, hud.TopRightLeft - K.STRIP_DOCK_GAP - K.STRIP_EDGE * k)
 			end
+			-- (held-calls O2, the owner's pick DOCK-B A) the strip narrows to the room left of a docked window it would meet,
+			-- STRIP_DOCK_GAP of air past its own wood edge (whole beside the Pet Garden and the Food Machine at 844 x 390);
+			-- under STRIP_MIN_W it folds to the portrait chip below, whose spot keeps clear of the window too
+			for _, d in ipairs(Cover.docks()) do
+				if d.x1 > left and d.y1 > top and d.y0 < top + h2 then
+					rightLimit = math.min(rightLimit, d.x0 - K.STRIP_DOCK_GAP - K.STRIP_EDGE * k)
+				end
+			end
 			stripW = math.min(K.STRIP_W, math.floor((rightLimit - left) / k))
 			dockBlocked = keyIn(left, left + stripW * k, top, top + h2) ~= nil
 		end
@@ -1883,9 +1912,14 @@ local function layout()
 					end
 				end
 				wide[#wide + 1] = thumbstickRect(area)
+				-- (held-calls O2) and off every docked window: the lone tile stands beside it, never under it
+				for _, r in ipairs(Cover.docks()) do
+					wide[#wide + 1] = r
+				end
 			end
 			local blocks = bottomLeftRects()
-			local function clear(l, t, col, gap)
+			-- `foot`: the air the spot keeps off the screen's foot (the edge unless given)
+			local function clear(l, t, col, gap, foot)
 				local m = gap and (gap - 0.5) or d
 				local function meets(r)
 					return r ~= nil and r.x1 > l - m and r.x0 < l + chipH + m and r.y1 > t - m and r.y0 < t + chipH + m
@@ -1893,7 +1927,7 @@ local function layout()
 				if t < edge or l + chipH > area.X - edge or meets(col) or meets(arenaSideRect()) then
 					return false
 				end
-				if not v and (l < edge or t + chipH > area.Y - edge) then
+				if not v and (l < edge or t + chipH > area.Y - (foot or edge)) then
 					return false
 				end
 				for _, list in ipairs({ touchButtonRects(), blocks, pieces, wide }) do
@@ -1951,6 +1985,18 @@ local function layout()
 					local t = col.y1 + dockPanel
 					spots[#spots + 1] = { leftFor(t, chipH), t }
 				end
+				-- (held-calls O2) beside a docked window the lone tile tries the room's lowest spot first, MIN_AIR off the screen's
+				-- foot (search() below puts it right of Roblox's thumbstick where it meets it), low in the room as the owner's
+				-- picture has it: O1's toast column takes the room left of the window from its top, under the menu tiles, and
+				-- keeps off the tile (NotifyController's TOAST_OBSTACLES, the Fable gate's round 1). At 568 x 320 that room holds
+				-- one two-line toast (206 - 262) over the tile only with the tile this low (268 - 313; at the edge's 20 px it lay
+				-- 7 px under the toast); at 640 x 360 and 667 x 375 one toast stands over it and the next waits. (Opus stand-in
+				-- gate 2) MIN_AIR is inside a phone's home-indicator / gesture edge: safe only because the tile takes no tap
+				-- beside a docked window (R.tileTap is nil there). Should T1's answer make it take one, this spot goes back to
+				-- the touch edge (K.TOUCH_EDGE) first (R.tileTap's comment)
+				if #Cover.docks() > 0 then
+					table.insert(spots, 1, { edge, area.Y - K.MIN_AIR - chipH, K.MIN_AIR })
+				end
 				local function search()
 					for _, gap in ipairs({ K.STRIP_DOCK_GAP, K.MIN_AIR }) do
 						for _, s in ipairs(spots) do
@@ -1958,7 +2004,7 @@ local function layout()
 							if stick and stick.x1 > l - gap and stick.x0 < l + chipH + gap and stick.y1 > t - gap and stick.y0 < t + chipH + gap then
 								l = stick.x1 + gap
 							end
-							if clear(l, t, col, gap) then
+							if clear(l, t, col, gap, s[3]) then
 								left, top = l, t
 								return true
 							end
@@ -1986,6 +2032,9 @@ local function layout()
 	end
 	S.stripChip = folded and stripChip
 	S.chipAside = folded and stripChip and chipAside
+	-- (held-calls O2, T1 decided in plan) Nimbus' portrait takes a tap only while it does something (R.tileTap): beside a
+	-- docked window it is no button (hidden, it draws nothing: the frame and the model under it stay)
+	UI.Toggle.Visible = R.tileTap() ~= nil
 	applyGeometry(width, designH, bodyH, hintH, titleExtra)
 	if folded then
 		placeStrip(stripW, stripChip)
@@ -2009,11 +2058,22 @@ local function layout()
 		local gx, gy = goal.X.Offset, goal.Y.Offset
 		syncVitals({ x0 = gx, y0 = gy, x1 = gx + width * cardScale, y1 = gy + designH * cardScale })
 	end
+	-- (held-calls O2, the Opus stand-in gate 2) the guide comes to or leaves a docked window's side, or turns from the lone
+	-- tile into the strip (or back) beside one: it is put in its new place at once, not slid there. The 0.25 s slide carried
+	-- the strip from the tile's spot at the screen's foot up across the vitals and the menu column when the window closed
+	-- (and the tile down from the strip's place when it opened). Every other move slides as before
+	local docked = #Cover.docks() > 0
+	local jump = S.placedDocked ~= nil and (docked ~= S.placedDocked or (docked and S.placedChip ~= (folded and stripChip)))
+	S.placedDocked, S.placedChip = docked, folded and stripChip
 	if S.placed ~= goal then
 		S.placed = goal
-		if UI.Root.Visible and S.hasPlaced then
-			tween(UI.Root, 0.25, { Position = goal })
+		if UI.Root.Visible and S.hasPlaced and not jump then
+			S.rootTween = tween(UI.Root, 0.25, { Position = goal })
 		else
+			if S.rootTween then
+				S.rootTween:Cancel() -- (a slide still under way would write its own goal over this one)
+				S.rootTween = nil
+			end
 			UI.Root.Position = goal
 		end
 		S.hasPlaced = true
@@ -2509,8 +2569,8 @@ local function buildPanel()
 	end)
 	UI.Toggle.Activated:Connect(function()
 		if collapsed() then
-			if S.canOpen == false or S.windowOpen then
-				return -- the card has no room right now (a match on a short screen) or a window covers it
+			if S.canOpen == false or R.tileTap() ~= "open" then
+				return -- the card has no room right now (a match on a short screen) or a window covers it (R.tileTap)
 			end
 			S.manual = "expanded"
 		else
@@ -4999,6 +5059,21 @@ function Cover.guideInk()
 	return { x0 = box.x0 - dx, y0 = box.y0, x1 = box.x1 - dx, y1 = box.y1 }
 end
 
+-- (held-calls O2) the docked windows on screen (NeonKit.OpenDocks: screen px, the top bar included) in the guide's gui px
+-- { x0, y0, x1, y1 }; none without NeonKit
+function Cover.docks()
+	local kit = mod("NeonKit")
+	local ok, docks = false, nil
+	if kit and type(kit.OpenDocks) == "function" then
+		ok, docks = pcall(kit.OpenDocks)
+	end
+	local out, dy = {}, topInset()
+	for _, d in ipairs((ok and type(docks) == "table") and docks or {}) do
+		out[#out + 1] = { x0 = d.x0, y0 = d.y0 - dy, x1 = d.x1, y1 = d.y1 - dy }
+	end
+	return out
+end
+
 -- a covering window's ink meets the guide's (the strip beside the docked Ring window at 1920 x 1080 stays; the Ring window
 -- over the strip at 667 x 375, or the Pets window over its right end at 1920 x 1080, does not)
 function Cover.underWindow()
@@ -5084,6 +5159,17 @@ function TutorialController.Step(dt)
 	if covered ~= (S.windowOpen == true) then
 		S.windowOpen = covered
 		S.coverRead = 0
+		-- (held-calls O2, the Opus stand-in gate 2) a docked window closed: its holder stays on screen for its slide-out
+		-- (IndexController hides it 0.13 s after Close), so NeonKit.OpenDocks still lists it while the HUD's vitals come back
+		-- under the lone tile's spot beside it. The tile stays out of sight until the dock goes (DOCK_WAIT at most), then the
+		-- guide lays out at once, in its place without the window - as the base guide, hidden beside the window, came back.
+		-- (The narrowed strip beside a window stands at the top, clear of the vitals: it stays and widens)
+		S.dockWait = (not covered and S.shown and S.stripChip and #Cover.docks() > 0) and (S.clock + K.DOCK_WAIT) or nil
+		safe("layout", layout)
+	end
+	if S.dockWait and (#Cover.docks() == 0 or S.clock >= S.dockWait) then
+		S.dockWait = nil
+		S.coverRead = 0
 		safe("layout", layout)
 	end
 	-- (2026-11-28 playtest C17: the Shop left 'Pick a B' of the folded strip showing, its '5/21' under the window) the
@@ -5099,7 +5185,7 @@ function TutorialController.Step(dt)
 			if covered then
 				ok, under = pcall(Cover.underWindow)
 			end
-			local hide = ok and under == true
+			local hide = (ok and under == true) or S.dockWait ~= nil
 			if UI.Slide.Visible == hide then
 				UI.Slide.Visible = not hide
 			end

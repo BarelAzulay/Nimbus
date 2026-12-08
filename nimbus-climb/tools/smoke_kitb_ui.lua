@@ -18417,9 +18417,11 @@ local function clientScenarios()
 		-- over the card and the strip ('The Champion Rin', '20/21' and the + under it), and the first fix hid the guide under
 		-- every window, also where nothing lay over it. Each window folds the card; the guide (card or strip) is out of sight
 		-- exactly while the window's ink meets its own (measured here: the guide's drawn parts against the window's shown,
-		-- drawn parts, clipped to their clipping frames); both back when the window goes. Pinned: at 667 x 375 the Ring,
-		-- Dungeon and Food Machine windows, (C17 review 2) the Settings window and the dungeon run's chip hide it, at
-		-- 1920 x 1080 the docked Ring window leaves the strip in view
+		-- drawn parts, clipped to their clipping frames); both back when the window goes. Pinned: the dungeon run's chip
+		-- hides it at 667 x 375; at 1920 x 1080 the docked Ring window leaves the strip in view. (held-calls O2, the owner's
+		-- pick DOCK-B A: this pin flipped) beside a DOCKED window the guide no longer goes: the strip narrows to the room
+		-- left of it, or only Nimbus' tile stands clear of it, so at 667 x 375 the Ring, Dungeon and Food Machine windows
+		-- and (C17 review 2) the Settings window leave it in view (was: they hid it; smoke_hc_dock_o2.lua holds the rule)
 		local function draws(o)
 			if o.BackgroundTransparency < 0.99 or o:FindFirstChildOfClass("UIStroke") then
 				return true
@@ -18519,12 +18521,12 @@ local function clientScenarios()
 						U97.open("ring")
 					end, function()
 						U97.close()
-					end, "NimbusArena", s[3] and "hides" or "shows" },
+					end, "NimbusArena", "shows" },
 					{ "the Dungeon window", function()
 						U97.open("dungeon")
 					end, function()
 						U97.close()
-					end, "NimbusDungeon", s[3] and "hides" or nil },
+					end, "NimbusDungeon", s[3] and "shows" or nil },
 					{ "the Food Machine", function()
 						-- (as the U9-5 family opens it; that U9 is out of scope here)
 						LKC.toClient("OpenPanel", "Pets", { Tab = "Pets", Action = "Feed" })
@@ -18534,7 +18536,7 @@ local function clientScenarios()
 						pcall(U7.client("Controllers/PetsController").Close, true)
 						pcall(U7.client("Controllers/MenuController").Close)
 						LKC.advance(0.5)
-					end, "NimbusCare", s[3] and "hides" or nil },
+					end, "NimbusCare", s[3] and "shows" or nil },
 				}
 				-- (C17 review 2: the top bar gear's Settings window, MainMenuController's, lay over the open card and the strip on
 				-- the phones, the card still open; at 1920 x 1080 it lies over neither)
@@ -18545,7 +18547,7 @@ local function clientScenarios()
 					assert(win ~= nil and win.Name == "Window_Settings", "the Settings window is not up")
 				end, function()
 					pcall(U7.client("Controllers/MainMenuController").CloseWindows)
-				end, "NimbusMainMenu", s[3] and "hides" or nil, "Window_Settings" }
+				end, "NimbusMainMenu", s[3] and "shows" or nil, "Window_Settings" }
 				if s[3] then
 					-- (a phone: the party countdown's chip in Roblox's top band; a desktop shows the side card instead)
 					covers[#covers + 1] = { "the dungeon party's chip", function()

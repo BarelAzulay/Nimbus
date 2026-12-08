@@ -5012,6 +5012,43 @@ do
 end
 -- [hc-dock-o1] end
 
+-- [hc-dock-o2] begin
+-- toasts:guide:<step>:<window>[:two|:long|:ate|:lv|:evo]   (held-calls O2, the Fable gate's round 1; render phone-booted: render_gui.py --touch)
+--                              the tutorial folded on <step> with <window> opened over it (tutorial:<step>:fold:<window>: the
+--                              narrowed strip or Nimbus' lone tile beside the docked window), then one toast ("+25 cloud
+--                              tokens"), or with :two two of them sent together ("Not enough cloud tokens", then "+25 cloud
+--                              tokens"), as hc_o2_tile_vs_toast raises them. Where the room holds one, the second waits. :long:
+--                              the playtest's long Index toast alone (no room beside the guide holds it: the column as with
+--                              no guide, the toast over the guide rather than on the window). (Opus stand-in gate 2, round 1)
+--                              :ate / :lv / :evo: the Food Machine's own feed toast alone (PetCareService's ate-berries line,
+--                              a level-up line, the evolve one), as hc_o2_tile_vs_toast raises them
+do
+	local toastsScene = SCENARIOS.toasts
+	local FEED = {
+		ate = "Biscuit Bear ate 2130 berries: +320 XP (620/1065 to Lv 13)",
+		lv = "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30",
+		evo = "Pebble Pup reached Lv 20: Ready to evolve! Power 312, Health 1.2K, Speed 98",
+	}
+	SCENARIOS.toasts = function(over, a, b, c)
+		if over ~= "guide" then
+			return toastsScene(over, a, b, c)
+		end
+		SCENARIOS.tutorial(a, "fold", b)
+		if c == "long" or FEED[c] then
+			toClient("Notify", FEED[c] or "Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index.", FEED[c] and "good" or "token", 8)
+			advance(0.9)
+			return
+		end
+		if c == "two" then
+			toClient("Notify", "Not enough cloud tokens", "bad", 8)
+			advance(0.15)
+		end
+		toClient("Notify", "+25 cloud tokens", "token", 8)
+		advance(0.9)
+	end
+end
+-- [hc-dock-o2] end
+
 -- [lobby-shop] begin
 -- gems                  lobby-shop Task 15 (spec 5.7, pitch gemlook A): the drawn cut gem (client/UI/GemIcon) over the lobby
 --                       HUD (its Gems coin: the navy badge with the cyan ring, top right): icons at 16 / 20 / 24 / 32 / 96 px
