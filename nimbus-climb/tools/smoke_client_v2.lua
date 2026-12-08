@@ -1482,7 +1482,9 @@ S.client_menu = guarded("client_menu", function()
 	T.check(findText(winnerDef.Name:lower()) ~= nil, "the roulette reveal names the won pet", allShownText())
 	T.check(findText("new!") ~= nil or findText("new") ~= nil, "...and flags it NEW!", allShownText())
 	T.check(peakViewports <= 40, "the spin strip never builds all 40 viewports at once", "peak " .. peakViewports .. " viewports")
-	-- spec 11: "Put in team" left the reveal (the pitch shows SPIN AGAIN and DONE); DONE ends the stage, sends nothing
+	-- spec 11: the old Equip "Put in team" button left the reveal (the pitch shows SPIN AGAIN and DONE); DONE ends the stage,
+	-- sends nothing. (held-calls I1 brings back a Put in team plank, BottomBar.PutTeam, only with a team offer:
+	-- hc_i1_put_in_team checks it. This pin looks for the old button by its name and stays as it was.)
 	local hatch = gui():FindFirstChild("NimbusHatch")
 	local done = hatch and descendantNamed(hatch, "Done")
 	local putInTeam
@@ -1491,7 +1493,7 @@ S.client_menu = guarded("client_menu", function()
 			putInTeam = d
 		end
 	end
-	if T.check(done ~= nil and isShown(done) and putInTeam == nil, "the reveal card offers DONE and no Put in team button (spec 11)", "DONE " .. tostring(done ~= nil and isShown(done)) .. ", Put in team " .. tostring(putInTeam ~= nil)) then
+	if T.check(done ~= nil and isShown(done) and putInTeam == nil, "the reveal card offers DONE; the old Equip 'Put in team' button stays gone (held-calls I1 brings back a Put in team plank, BottomBar.PutTeam, only with a team offer: hc_i1_put_in_team)", "DONE " .. tostring(done ~= nil and isShown(done)) .. ", Put in team " .. tostring(putInTeam ~= nil)) then
 		local e0 = #serverCalls("EquipPet")
 		Mock.Click(done)
 		advance(0.6)
