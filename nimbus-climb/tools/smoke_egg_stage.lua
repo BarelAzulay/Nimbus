@@ -236,6 +236,69 @@ function G.hero(name)
 	local hero = content and content:FindFirstChild("Hero")
 	return hero and hero:FindFirstChild(name) or nil
 end
+-- (held-calls I1 / I8, the hc-hatch fix round) the reveal's new parts in the box sweeps, wherever this world's reveal shows
+-- them (its profile decides: today it owns the Epic with an empty team, so an x1 Epic gets the offer): Put in team, a bar
+-- plank, clear of every sign part and of the other planks and chips and a 44 px tap target; the compare line and the
+-- GARDEN HELPER tag clear of the word, the pedestal, the name and the bar (the rows rise into the note's own box by design:
+-- the note's words against them are smoke_hc_hatch's check). -> the names it checked (for the label)
+function G.i1Parts(label)
+	local col = G.colPart(1)
+	local parts = {
+		PutTeam = G.bar("PutTeam"),
+		PowerLine = col and col:FindFirstChild("PowerLine"),
+		Helper = col and col:FindFirstChild("Helper"),
+	}
+	local others = { "Banner", "Pedestal1", "Name", "Note", "SpinAgain", "Done", "Skip", "FastHatch" }
+	local function find(nm)
+		if parts[nm] then
+			return parts[nm]
+		end
+		if nm == "Pedestal1" then
+			return G.hero(nm)
+		end
+		return G.bar(nm) or (col and col:FindFirstChild(nm, true))
+	end
+	local checked, hits, small = {}, {}, {}
+	for _, nm in ipairs({ "PutTeam", "PowerLine", "Helper" }) do
+		local o = parts[nm]
+		if o and G.shown(o) then
+			checked[#checked + 1] = nm
+			local b = G.box(o)
+			local against = {}
+			for _, x in ipairs(others) do
+				if not (x == "Note" and nm ~= "PutTeam") then
+					against[#against + 1] = x
+				end
+			end
+			for _, x in ipairs({ "PutTeam", "PowerLine", "Helper" }) do
+				if x ~= nm then
+					against[#against + 1] = x
+				end
+			end
+			for _, x in ipairs(against) do
+				local p = find(x)
+				if p and G.shown(p) and G.intersects(b, G.box(p)) then
+					local key = nm < x and (nm .. " x " .. x) or (x .. " x " .. nm)
+					hits[key] = true
+				end
+			end
+			if nm == "PutTeam" and math.min(b.w, b.h) < 44 - 0.6 then
+				small[#small + 1] = fmt("PutTeam %.1fx%.1f", b.w, b.h)
+			end
+		end
+	end
+	local list = {}
+	for k in pairs(hits) do
+		list[#list + 1] = k
+	end
+	table.sort(list)
+	if #checked > 0 then
+		local what = table.concat(checked, ", ")
+		T.check(#list == 0, label .. ": the reveal's " .. what .. " never overlap the sign's parts, the planks or the chips", table.concat(list, "; "))
+		T.check(#small == 0, label .. ": Put in team is a 44 px tap target", table.concat(small, "; "))
+	end
+	return checked
+end
 -- (Task 27) a crack egg's laid-out height on screen: its Size attribute times the stage's Fit (its box changes during the
 -- shakes' squash and the push-in, so the layout checks read the egg it was laid out as)
 function G.eggH(egg)
@@ -728,10 +791,11 @@ S.client_egg_stage = guarded("client_egg_stage", function()
 			"egg stage: x3 Stagger 0.6 (fast 0.25), Crack 0.9 (0.4), RevealAt 7.15 (2.66)", fmt("%s %s %s / %s %s %s", tostring(t3.Stagger), tostring(t3.Crack), tostring(t3.RevealAt), tostring(f3.Stagger), tostring(f3.Crack), tostring(f3.RevealAt)))
 		T.eq(ES.Layout(), "PC", "egg stage: Layout() at 1920x1080 is PC")
 		T.eq(ES.NoteText({ PoolSize = 3, IsNew = true, PetId = epic.Id }, "Epic"), "1 of 3 Epic pets " .. DOT .. " added to your pets", "egg stage: NoteText for a new pet")
-		T.eq(ES.NoteText({ PoolSize = 3, IsNew = false, Count = 2, PetId = epic.Id }, "Epic"), "1 of 3 Epic pets " .. DOT .. " you have 2 " .. epic.Name .. " now", "egg stage: NoteText names the pet when it is not new")
+		-- (held-calls I8, Gemini's version: was "you have 2 <pet> now") a copy's note is its copy number; the name sits right above
+		T.eq(ES.NoteText({ PoolSize = 3, IsNew = false, Count = 2, PetId = epic.Id }, "Epic"), "1 of 3 Epic pets " .. DOT .. " copy 2", "egg stage: NoteText of a copy reads its copy number (held-calls I8)")
 		-- (review round 3) an x3 column's note leaves the name out: it sits right above the note, and the 18 px phone column wrapped
-		-- "... you have 12 Candy Unicorn now" to three lines in its 36 px box
-		T.eq(ES.NoteText({ PoolSize = 3, IsNew = false, Count = 12, PetId = epic.Id }, "Epic", true), "1 of 3 Epic pets " .. DOT .. " you have 12 now", "egg stage: NoteText(pull, rarity, true) (x3) leaves the pet's name out")
+		-- the long form to three lines in its 36 px box (held-calls I8: the short copy form is the x1's too now)
+		T.eq(ES.NoteText({ PoolSize = 3, IsNew = false, Count = 12, PetId = epic.Id }, "Epic", true), "1 of 3 Epic pets " .. DOT .. " copy 12", "egg stage: NoteText(pull, rarity, true) (x3) reads the copy number")
 		T.eq(ES.NoteText({ PoolSize = 3, IsNew = true, PetId = epic.Id }, "Epic", true), "1 of 3 Epic pets " .. DOT .. " added to your pets", "egg stage: NoteText(..., true) for a new pet is unchanged")
 		T.eq(ES.NoteText({ PoolSize = 3, IsNew = false, Count = 99, PetId = epic.Id, Substitute = { Tokens = 800 } }, "Epic"), "Stack full: +800 Tokens instead", "egg stage: NoteText for a substitute")
 		local pityNote = ES.NoteText({ PoolSize = 4, IsNew = true, PetId = epic.Id, Pity = true }, "Secret")
@@ -782,6 +846,9 @@ S.client_egg_stage = guarded("client_egg_stage", function()
 		T.check(G.shown(G.bar("SpinAgain")) and G.shown(G.bar("Done")), "egg stage: SPIN AGAIN and DONE on the reveal")
 		T.check(ES.Stats().Instances <= 450, "egg stage: x1 reveal within 450 instances", tostring(ES.Stats().Instances))
 		RedoGeom.check(G.content(), "egg stage 1920x1080 x1 reveal", { MinText = 18, NoOverlap = { "Banner", "Pedestal1", "Name", "Note", "SpinAgain", "Done", "Skip", "FastHatch" }, Skip = { Rays = true, Flash = true, Vignette = true } })
+		-- (held-calls I1, fix round) this world owns the Epic with an empty team: the offer's parts are in the sweep too
+		local i1 = G.i1Parts("egg stage 1920x1080 x1 reveal")
+		T.check(#i1 >= 2, "egg stage 1920x1080 x1 reveal: (held-calls I1) this world's Epic gets a team offer: Put in team and the line are checked", table.concat(i1, ", "))
 		local epicSounds = soundsFrom(s0)
 		-- the uploaded egg sounds (AudioIds has every egg id): they play, today's roulette sounds do not
 		local noId = {}
@@ -852,7 +919,7 @@ S.client_egg_stage = guarded("client_egg_stage", function()
 			G.advance(0.4)
 		end
 		quickReveal(G.result("Cloud", "Tokens", { G.pull(PC, "Cloud", epic, { IsNew = false, Count = 2 }) }), "not new")
-		T.eq((G.colPart(1, "Note") or {}).Text, "1 of " .. #epicPool .. " Epic pets " .. DOT .. " you have 2 " .. epic.Name .. " now", "egg stage: the note names the pet (not new)")
+		T.eq((G.colPart(1, "Note") or {}).Text, "1 of " .. #epicPool .. " Epic pets " .. DOT .. " copy 2", "egg stage: a copy's note reads its copy number (not new; held-calls I8)")
 		T.check(not G.shown(G.colPart(1, "New")), "egg stage: no NEW! for a pet you had")
 		ES.Back()
 		G.advance(STEP)
@@ -1451,6 +1518,41 @@ S.client_egg_stage_mobile = guarded("client_egg_stage_mobile", function()
 	local function x3()
 		return G.result("Storm", "Tokens", { G.pull(PC, "Storm", rare), G.pull(PC, "Storm", leg), G.pull(PC, "Storm", epic) })
 	end
+	-- (held-calls I1, the hc-hatch fix round) this phone world's profile gives no team offer, so each size below also runs
+	-- its x1 and x3 reveal once WITH an offer: the profile owns the three pets and its active team is empty (Put in team and
+	-- the compare line show); the profile is put back after. The plain run above it stays the base's sweep
+	local State = G.req("client/State")
+	local function withOffer(label, fn)
+		local was = State and State.Get()
+		if not T.check(type(was) == "table", label .. ": (setup) the synced profile reads") then
+			return
+		end
+		local snap = {}
+		for k, v in pairs(was) do
+			snap[k] = v
+		end
+		local pets = {}
+		for k, v in pairs(was.Pets or {}) do
+			pets[k] = v
+		end
+		for _, d in ipairs({ epic, rare, leg }) do
+			pets[d.Id] = math.max(1, pets[d.Id] or 0)
+		end
+		snap.Pets = pets
+		snap.Teams = { Presets = { {}, {}, {} }, Active = 1, Slots = 3, Busy = {} }
+		snap.Equipped = {}
+		G.KC().toClient("ProfileSync", snap)
+		G.advance(0.2)
+		local ok, err = pcall(fn)
+		if ES.IsShowing() then
+			ES.Close()
+		end
+		G.KC().toClient("ProfileSync", was)
+		G.advance(0.2)
+		if not ok then
+			T.fail(label .. ": error", tostring(err))
+		end
+	end
 	-- (review round 3) an x3 reveal laid out with Roblox's real font widths: RedoGeom.realWidth (Luckiest Guy for the
 	-- Title / Accent roles since kit-b U1, Fredoka One, Builder Sans for the Nunito-faced Body roles, Montserrat Black for any
 	-- other name) through EggStage.Metrics.MEASURE, the hook the live game leaves to TextService.
@@ -1675,6 +1777,36 @@ S.client_egg_stage_mobile = guarded("client_egg_stage_mobile", function()
 			ES.Done()
 			G.advance(0.2)
 			realX3(label)
+			-- (held-calls I1, the hc-hatch fix round) the x1 and the x3 again with a team offer: the same box sweep with Put in
+			-- team, the compare line (G.i1Parts: clear of the sign's parts, the planks and the chips; Put in team a 44 px tap).
+			-- Read 1 s into the reveal, after the burst's sparks (life <= 0.9 s): they fly from the crack eggs, whose places do not
+			-- depend on the offer, up to ~110 px (260 px/s, drag 2.4), so one can be past a 390 px screen's edge at any frame,
+			-- with or without the offer (the first try of this pass met one at 390x844, x3)
+			withOffer(label .. " offer", function()
+				local to = os.clock()
+				ES.Show(x1())
+				G.until_(to, 3.45)
+				T.eq(ES.Phase(), "Reveal", label .. " x1 offer: the reveal")
+				RedoGeom.check(G.content(), label .. " x1 offer reveal", { MinText = minText, NoOverlap = { "Banner", "Pedestal1", "Name", "Note", "SpinAgain", "Done", "Skip", "FastHatch" }, Skip = SKIP })
+				local parts1 = G.i1Parts(label .. " x1 offer reveal")
+				T.check(#parts1 >= 2, label .. " x1 offer reveal: Put in team and the compare line show (and are swept)", table.concat(parts1, ", "))
+				bottomOk(label .. " x1 offer reveal", h)
+				ES.Done()
+				G.advance(0.2)
+				to = os.clock()
+				ES.Show(x3())
+				G.until_(to, 4.2)
+				T.eq(ES.Phase(), "Reveal", label .. " x3 offer: the reveal")
+				RedoGeom.check(G.content(), label .. " x3 offer reveal", { MinText = minText, NoOverlap = BAR, Skip = SKIP })
+				local parts3 = G.i1Parts(label .. " x3 offer reveal")
+				T.check(#parts3 == 1 and parts3[1] == "PutTeam", label .. " x3 offer reveal: Put best in team shows (and is swept), no line in the columns", table.concat(parts3, ", "))
+				bottomOk(label .. " x3 offer reveal", h)
+				for j = 1, 3 do
+					RedoGeom.check(G.colPart(j), label .. " x3 offer column " .. j, { MinText = minText, NoOverlap = { "Banner", "Name", "Note" }, Skip = SKIP })
+				end
+				ES.Done()
+				G.advance(0.2)
+			end)
 		end)
 	end
 	-- resize mid-roll (Review Focus 1): an x3 started at 844x390, turned to 390x844 during Strip and to 1920x1080 on the reveal

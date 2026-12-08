@@ -5351,19 +5351,19 @@ function HATCH.forced(PC, rarity)
 	end
 	return rid, (rid == "Secret") and "Gems" or "Tokens", { HATCH.pull(PC, rid, def, { Pity = name == "Secret" or nil }) }
 end
-scenario("hatch3", function(arg, f1, f2)
-	return HATCH.scene("x3@" .. tostring((arg ~= nil and arg ~= "") and arg or "7.3"), f1, f2)
+scenario("hatch3", function(arg, f1, f2, f3)
+	return HATCH.scene("x3@" .. tostring((arg ~= nil and arg ~= "") and arg or "7.3"), f1, f2, f3)
 end)
-scenario("hatch", function(view, f1, f2)
-	return HATCH.scene(view, f1, f2)
+scenario("hatch", function(view, f1, f2, f3)
+	return HATCH.scene(view, f1, f2, f3)
 end)
 -- (egg-cards, spec 16.18) the scene's flags after the view: "pics" stubs the seven egg_card ids (HatchLook._Textures) and
 -- maps them to blender/textures/eggs/egg_card_<rarity>.png, so the strip cards draw the egg pictures; "3d" stubs Egg3D's
 -- MeshLibrary (every egg key ready, a small model per key), so the hero eggs take the 3D path (x1 and x3), each frame
 -- drawn by the renderer from its egg's card picture (a stand-in: the same mesh at the same camera, labelled)
-function HATCH.flags(f1, f2)
+function HATCH.flags(f1, f2, f3)
 	local on = {}
-	for _, f in ipairs({ f1, f2 }) do
+	for _, f in pairs({ f1, f2, f3 }) do
 		if f then
 			on[tostring(f):lower()] = true
 		end
@@ -5405,8 +5405,120 @@ function HATCH.flags(f1, f2)
 	end
 	return on
 end
-function HATCH.scene(view, f1, f2)
-	HATCH.flags(f1, f2)
+-- (held-calls hc-hatch, I8 / I1) the copy and team fixtures: a word among the flags (hatch:epic@7.3:pics:3d:team-copy,
+-- hatch3:9.0:team-weaker), read by HATCH.fixture after the pulls are known:
+--   (none)       a full active team of three level-100 Mythic / Legendary pets, stronger than every hatched pull: no
+--                "Put in team" offer, the older views as they were
+--   dup          the x1 pull a copy (copy 2: the GARDEN HELPER tag; an x3's last pull: its short note), the strong team
+--   team-weaker  a team of three level-1 Commons: a new pull beats the weakest (the compare line, Put in team)
+--   team-slot    two level-1 Commons: an empty slot (the Power part alone, Put in team)
+--   team-copy    team-weaker + dup: a copy stronger than a team pet of another kind (the tag, the line, the plank)
+--   team-busy    team-weaker, the hatched pet in training (no offer)
+-- (fix round, the pre-read) three more, for the views no picture had shown:
+--   team-in      team-weaker, then Put in team tapped once it arms and the team synced with the hatched key in it: the
+--                plank's "In your team" (stone, the pixel check) and Done green again
+--   team-wait    team-weaker, the plank tapped and no sync yet: the waiting (disabled) plank
+--   team-long    the weakest team pet a Rainbow Frostling Penguin (level 1) beside two level-100 Legendaries: the compare
+--                line's name ladder ("Stronger than Rainbow Frostling Penguin!", its base name, its initials)
+HATCH.FIXTURES = {
+	dup = true, ["team-weaker"] = true, ["team-slot"] = true, ["team-copy"] = true, ["team-busy"] = true, ["team-in"] = true, ["team-wait"] = true,
+	["team-long"] = true,
+}
+function HATCH.fixture(PC, snap, pulls, on)
+	local word = nil
+	for w in pairs(HATCH.FIXTURES) do
+		if on[w] then
+			word = w
+		end
+	end
+	local hatched = {}
+	for _, p in ipairs(pulls) do
+		hatched[p.PetId] = true
+	end
+	local function pick(rarities, n)
+		local out = {}
+		for _, r in ipairs(rarities) do
+			for _, def in ipairs(PC.Pets or {}) do
+				if #out < n and def.Rarity == r and not hatched[def.Id] then
+					out[#out + 1] = def.Id
+				end
+			end
+		end
+		return out
+	end
+	local weak = word ~= nil and word ~= "dup" and word ~= "team-long"
+	local team = weak and pick({ "Common" }, word == "team-slot" and 2 or 3) or pick({ "Mythic", "Legendary" }, 3)
+	snap.Pets = snap.Pets or {}
+	snap.PetLevels = snap.PetLevels or {}
+	for _, key in ipairs(team) do
+		snap.Pets[key] = math.max(1, snap.Pets[key] or 0)
+		snap.PetLevels[key] = { Level = weak and 1 or 100, Xp = 0 }
+	end
+	if word == "team-long" then
+		-- the first slot a level-1 Rainbow copy of the longest-named Rare: the team's weakest
+		local long = "frostling_penguin"
+		snap.Tiers = snap.Tiers or {}
+		snap.Tiers[long] = { Golden = 0, Rainbow = 1 }
+		team[1] = long .. "@Rainbow"
+		snap.PetLevels[team[1]] = { Level = 1, Xp = 0 }
+	end
+	for _, p in ipairs(pulls) do
+		snap.Pets[p.PetId] = math.max(1, snap.Pets[p.PetId] or 0)
+	end
+	if word == "dup" or word == "team-copy" then
+		-- the x1 pull (an x3's last) a copy: copy 2
+		local p = pulls[#pulls]
+		p.IsNew, p.Count = false, 2
+		snap.Pets[p.PetId] = 2
+	end
+	local busy = {}
+	if word == "team-busy" then
+		busy[pulls[1].Key or pulls[1].PetId] = "Training"
+	end
+	snap.Teams = { Presets = { team, {}, {} }, Active = 1, Slots = 3, Busy = busy }
+	snap.Equipped = { team[1], team[2], team[3] }
+	return word
+end
+-- (fix round) team-in / team-wait: tap Put in team once it arms (up to 3 s past the view's second); team-in then syncs the
+-- active team the tap sent (the TeamSet the mock logged), so the plank turns to "In your team"; team-wait leaves it waiting
+function HATCH.tapPut(snap, synced)
+	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local gui = pg and pg:FindFirstChild("NimbusHatch")
+	local put = gui and gui:FindFirstChild("PutTeam", true)
+	if not put then
+		note("hatch fixture: no PutTeam plank to tap")
+		return
+	end
+	local t0 = os.clock()
+	while put:GetAttribute("Disabled") ~= false and os.clock() - t0 < 3 do
+		advance(1 / 30)
+	end
+	local mark = #Mock.RemoteLog
+	Mock.Click(put)
+	advance(0.1)
+	local keys = nil
+	for i = mark + 1, #Mock.RemoteLog do
+		local e = Mock.RemoteLog[i]
+		if e.kind == "server" and e.remote == "BattleRequest" and e.args and e.args[1] == "TeamSet" then
+			keys = e.args[3]
+		end
+	end
+	note(fmt("hatch fixture: Put in team tapped %.2f s after the view's second, TeamSet %s", os.clock() - t0, keys and table.concat(keys, ",") or "not sent"))
+	if synced and type(keys) == "table" then
+		local team = {}
+		for i, k in ipairs(keys) do
+			team[i] = k
+		end
+		snap.Teams.Presets[1] = team
+		snap.Equipped = { team[1], team[2], team[3] }
+		toClient("ProfileSync", snap)
+	end
+	-- past ARM_QUIET (0.5 s after the last tap every plank draws disarmed, dim): the view shows the settled bar, not the
+	-- tap's half second (the first renders of this fixture caught that, every plank dim and Done not yet green)
+	advance(0.6)
+end
+function HATCH.scene(view, f1, f2, f3)
+	local on = HATCH.flags(f1, f2, f3)
 	view = tostring(view or "reveal"):lower()
 	local at = HATCH.At[view] or HATCH.At.reveal
 	local PC = req("shared/PetCatalog")
@@ -5479,8 +5591,15 @@ function HATCH.scene(view, f1, f2)
 	else
 		pulls = { HATCH.pull(PC, rid, epic) }
 	end
+	-- (held-calls hc-hatch) the team and copy fixture, synced before the roll (the stage reads the team as it opens)
+	local fixture = HATCH.fixture(PC, snap, pulls, on)
+	toClient("ProfileSync", snap)
+	advance(0.2)
 	local p1 = pulls[1]
 	local result = { Ok = true, RouletteId = rid, Currency = currency, Spins = #pulls, Pulls = pulls, PetId = p1.PetId, Key = p1.Key, IsNew = p1.IsNew, Count = p1.Count, Strip = p1.Strip }
+	if fixture then
+		note("hatch fixture: " .. fixture)
+	end
 	local t0 = os.clock()
 	if not ES.Show(result) then
 		note("hatch: EggStage.Show refused the result")
@@ -5488,6 +5607,9 @@ function HATCH.scene(view, f1, f2)
 	end
 	while os.clock() - t0 < at - 1e-6 do
 		advance(1 / 30)
+	end
+	if fixture == "team-in" or fixture == "team-wait" then
+		HATCH.tapPut(snap, fixture == "team-in")
 	end
 	-- [roll-look review round 1] the mock applies a tween's goal only when it completes: the playing tweens are snapped to
 	-- their eased in-between values, so a moment mid-tween draws what Roblox would (Mock.SnapTweens)

@@ -120,6 +120,7 @@ local Theme = require(Shared:WaitForChild("Theme"))
 local PetCatalog = require(Shared:WaitForChild("PetCatalog"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local StoreCatalog = require(Shared:WaitForChild("StoreCatalog"))
+local PixelIcon = require(Shared:WaitForChild("PixelIcon"))
 
 local UIFolder = script.Parent
 local ClientFolder = UIFolder.Parent
@@ -153,6 +154,9 @@ local K = {
 	-- last tap on the stage (each tap restarts the wait): a double tap or a mash on the Skip chip never spends a spin
 	ARM_AFTER = 0.8,
 	ARM_QUIET = 0.5,
+	-- (held-calls I1) seconds the Put in team plank waits for the sync that shows the pet in the team; then (or at a "bad"
+	-- Notify) the green plank comes back
+	TEAM_WAIT = 3,
 	-- (review round 3) SPIN AGAIN's row (label + coin + price + its two 6 px gaps) keeps this much of the button free (8 px a
 	-- side, clear of the rounded gold border), else the price takes its short form from 1,000 up ("3K")
 	AGAIN_SLACK = 16,
@@ -367,6 +371,11 @@ function H.menu()
 	return H.lazy("Menu", ClientFolder:FindFirstChild("Controllers"), "MenuController")
 end
 
+-- (held-calls I1) the Pets window's two pure helpers (TeamOffer, BaseName), loaded on first use: never a top-level require
+function H.pets()
+	return H.lazy("PetsCtl", ClientFolder:FindFirstChild("Controllers"), "PetsController")
+end
+
 function H.toast(text)
 	local mc = H.menu()
 	if mc and type(mc.Hint) == "function" then
@@ -504,8 +513,9 @@ function H.remote(name)
 	return ok and remote or nil
 end
 
--- the text's width (TextService: the real font). K.MEASURE(text, size, font) replaces it when set: tools/dump_gui.lua's
--- renders pass the renderer's font metrics (the mock's GetTextSize is a flat 0.5 em per character)
+-- the text's width (TextService: the role's Enum font, measured 1:1: for a FontFace role not the face it draws, see
+-- H.wideW / H.drawnW). K.MEASURE(text, size, font) replaces it when set: tools/dump_gui.lua's renders pass the renderer's
+-- font metrics (the mock's GetTextSize is a flat 0.5 em per character)
 function H.textW(text, size, role)
 	local font = Theme.Fonts[role] or Theme.Fonts.Body
 	local ok, v = pcall(function()
@@ -518,6 +528,43 @@ function H.textW(text, size, role)
 		return v.X
 	end
 	return #tostring(text) * size * 0.6
+end
+
+-- (held-calls I1) H.textW widened by the role's Theme.MeasureSpare (a Nunito-faced Body / Label draws about 6 % wider
+-- than its Enum font measures): the width a new box of words needs. (Fable gate 2 round 1) H.textW itself is NOT
+-- spared: it passes the role's Enum font, which Theme.Measure measures 1:1 (Builder Sans Bold for Body), while the label
+-- draws Nunito ExtraBold, 0.99 to 1.19 x as wide (its digits are tabular). A box sized from a measure can hold the words;
+-- words placed from one (aligned to a measured end) can collide: H.drawnW places them
+function H.wideW(text, size, role)
+	return H.textW(text, size, role) * ((Theme.MeasureSpare and Theme.MeasureSpare[role]) or 1)
+end
+
+-- (Fable gate 2 round 1) the product of the UIScales on `obj` and above it, up to its ScreenGui (TextBounds is screen px)
+function H.scaleAbove(obj)
+	local s, cur = 1, obj
+	while cur and not cur:IsA("LayerCollector") do
+		local ui = cur:IsA("GuiObject") and cur:FindFirstChildOfClass("UIScale") or nil
+		if ui and ui.Scale > 0 then
+			s = s * ui.Scale
+		end
+		cur = cur.Parent
+	end
+	return s
+end
+
+-- (Fable gate 2 round 1, the live-measure finding) a label's DRAWN width for the text it holds now, in its own px: the
+-- engine's TextBounds (the face it really draws), back through every UIScale above it. While that reads 0 (a face still
+-- loading, a label not laid out yet) the role's spared measure of the text with its digits as zeros (Nunito's digits are
+-- tabular, 0.64 em; Builder Sans's "1" is 0.41 em), close to the drawn words; the caller places the words again when
+-- TextBounds arrives (H.drawnChanged)
+function H.drawnW(label, size, role)
+	local ok, b = pcall(function()
+		return label.TextBounds.X
+	end)
+	if ok and type(b) == "number" and b > 0 then
+		return b / H.scaleAbove(label)
+	end
+	return H.wideW((tostring(label.Text):gsub("%d", "0")), size, role)
 end
 
 function H.tween(inst, seconds, goals, style, direction, overlay)
@@ -636,8 +683,25 @@ function EggStage.Timings(fast, spins)
 	return t
 end
 
--- brief (an x3 column, review round 3): a duplicate's note leaves the pet's name out ("you have 12 now"); the name sits right
--- above it, and on a phone the long form wrapped to three lines in the column's 36 px box
+-- (held-calls I8) a copy's number: the server's Count (the pet's copies after the spin), else the owned count; at least 1
+function H.copyCount(pull)
+	local count = tonumber(pull.Count)
+	if not count then
+		local ok, n = pcall(State.OwnedCount, pull.Key or pull.PetId)
+		count = (ok and type(n) == "number") and n or 1
+	end
+	return math.max(1, math.floor(count))
+end
+
+-- (held-calls I8) an x1 copy's nameplate shows the GARDEN HELPER tag: not new, not a stack-full substitute, two or more
+-- copies (the plan's call: every such copy, no Golden pips); an x3 column keeps the short note alone
+function H.helperTag(pull, n)
+	return n == 1 and pull.IsNew ~= true and pull.Substitute == nil and H.copyCount(pull) >= 2
+end
+
+-- (held-calls I8, Gemini's version) a copy's tail is its copy number, "copy 2" ("1 of 3 Epic pets · copy 2"; "Copy 2"
+-- without a pool size): the pet's name sits right above it, and an x1 copy's nameplate adds the GARDEN HELPER tag that
+-- says what the copy is for (B.cols). brief (an x3 column) keeps its argument; the short form is the same there now
 function EggStage.NoteText(pull, rarity, brief)
 	pull = type(pull) == "table" and pull or {}
 	local def = type(pull.PetId) == "string" and PetCatalog.Get(pull.PetId) or nil
@@ -651,13 +715,7 @@ function EggStage.NoteText(pull, rarity, brief)
 		if pull.IsNew == true then
 			tail = "added to your pets"
 		else
-			local count = tonumber(pull.Count)
-			if not count then
-				local ok, n = pcall(State.OwnedCount, pull.Key or pull.PetId)
-				count = (ok and type(n) == "number") and n or 1
-			end
-			local what = brief and "" or (" " .. (def and def.Name or "of them"))
-			tail = "you have " .. math.floor(count) .. what .. " now"
+			tail = "copy " .. H.copyCount(pull)
 		end
 		local n = tonumber(pull.PoolSize)
 		if n and n >= 1 then
@@ -779,20 +837,55 @@ function H.makeRoll(result)
 	return roll
 end
 
+-- (held-calls I1, pick A) the reveal's "Put in team" offer, read as the roll starts (the server syncs the profile before
+-- it answers, so the pet is owned by then): PetsController.TeamOffer of each pull that was granted (a stack-full
+-- substitute gave nothing), the strongest one an x3 offers ("Put best in team"). Line: an x1 shows the compare line on its
+-- sign (an x3's columns do not). -> nil | the TeamOffer + { Key, Pull (its index), Line }
+function H.offer(roll)
+	local pets = H.pets()
+	if not (pets and type(pets.TeamOffer) == "function") then
+		return nil
+	end
+	local best = nil
+	for j, pull in ipairs(roll.Pulls) do
+		if pull.Substitute == nil then
+			local ok, o = pcall(pets.TeamOffer, pull.Key)
+			if ok and type(o) == "table" and type(o.Keys) == "table" and (best == nil or (tonumber(o.Power) or 0) > (tonumber(best.Power) or 0)) then
+				o.Key, o.Pull = pull.Key, j
+				best = o
+			end
+		end
+	end
+	if best then
+		best.Line = roll.N == 1
+	end
+	return best
+end
+
 ----------------------------------------------------------------------
 -- layout (design px in Content's own space; Content = the screen under the top bar at the UIScale "Fit")
 ----------------------------------------------------------------------
 -- the bottom bar: { H, Items = { [name] = { x, y, w, h } } } for the roll (Skip, Fast hatch) or the reveal
-function L.bar(cw, P, portrait, reveal, hasAgain, x3)
+-- (held-calls I1) team = L.teamSpec's { Spec = Put in team's { pref, min, height }, Icon = Spin again's coin-and-price form,
+-- Short = a short landscape phone } or nil: the reveal's third plank sits between SPIN AGAIN and DONE (the anchored PC row,
+-- a packed row); a short landscape phone that cannot hold the five with Spin again's words takes two rows, the planks over
+-- the chips, and only a top row that cannot hold the words either shows Spin again's coin and price alone (out.AgainIcon;
+-- fix round 1: before, the one-row coin-and-price form came first); a portrait bar puts it on its own row above SPIN AGAIN
+-- / DONE, as wide as that row
+function L.bar(cw, P, portrait, reveal, hasAgain, x3, team)
 	local spec = P.Bar
 	local gap = spec.Gap
 	local avail = cw - 24
 	local again = (x3 and spec.Again3) or spec.Again
+	team = reveal and team or nil
 	local items
 	if reveal then
 		items = { { "Skip", spec.SkipReveal } }
 		if hasAgain then
 			items[#items + 1] = { "SpinAgain", again }
+		end
+		if team then
+			items[#items + 1] = { "PutTeam", team.Spec }
 		end
 		items[#items + 1] = { "Done", spec.Done }
 		items[#items + 1] = { "FastHatch", spec.Fast }
@@ -841,7 +934,7 @@ function L.bar(cw, P, portrait, reveal, hasAgain, x3)
 		local fastX = cw - 12 - fast
 		local okAnchored
 		if reveal then
-			local mainW = (hasAgain and (again[1] + gap) or 0) + spec.Done[1]
+			local mainW = (hasAgain and (again[1] + gap) or 0) + (team and (team.Spec[1] + gap) or 0) + spec.Done[1]
 			local mainX = (cw - mainW) / 2
 			okAnchored = 12 + spec.SkipReveal[1] + gap <= mainX and mainX + mainW + gap <= fastX
 			if okAnchored then
@@ -850,6 +943,11 @@ function L.bar(cw, P, portrait, reveal, hasAgain, x3)
 				if hasAgain then
 					out.Items.SpinAgain = { x = x, y = (h - again[3]) / 2, w = again[1], h = again[3] }
 					x = x + again[1] + gap
+				end
+				if team then
+					local t = team.Spec
+					out.Items.PutTeam = { x = x, y = (h - t[3]) / 2, w = t[1], h = t[3] }
+					x = x + t[1] + gap
 				end
 				out.Items.Done = { x = x, y = (h - spec.Done[3]) / 2, w = spec.Done[1], h = spec.Done[3] }
 			end
@@ -870,24 +968,82 @@ function L.bar(cw, P, portrait, reveal, hasAgain, x3)
 		packRow(items, 0, h)
 		out.H = h
 	else
+		-- (held-calls I1) Spin again's coin-and-price form in place of its words (a short landscape phone). (fix round 1, the
+		-- look pick of the review: a paid plank says what it buys) only where its words fit in no row: the x3 at 667x375 takes
+		-- the 640x360 x3's two rows (the planks with their words, the chips under them), not one row with Spin again a price
+		local function iconForm(list)
+			local outList = {}
+			for i, it in ipairs(list) do
+				outList[i] = (it[1] == "SpinAgain" and team and team.Icon) and { "SpinAgain", team.Icon } or it
+			end
+			return outList
+		end
+		local short = team and team.Short and team.Icon and hasAgain and not portrait
 		-- two rows: the main controls on top
 		local top, low
 		if reveal then
 			top = {}
 			if hasAgain then
-				top[1] = items[2]
+				top[1] = { "SpinAgain", again }
+			end
+			if team and not portrait then
+				top[#top + 1] = { "PutTeam", team.Spec }
 			end
 			top[#top + 1] = { "Done", spec.Done }
 			low = { { "Skip", spec.SkipReveal }, { "FastHatch", spec.Fast } }
+			if short and sum(top, 2) > avail then
+				top, out.AgainIcon = iconForm(top), true
+			end
 		else
 			top, low = { items[1] }, { items[2] }
 		end
 		local h1, h2 = rowH(top), rowH(low)
-		packRow(top, 0, h1)
-		packRow(low, h1 + 8, h2)
-		out.H = h1 + 8 + h2
+		local y0 = 0
+		local teamRow = team and portrait
+		if teamRow then
+			y0 = team.Spec[3] + 6
+		end
+		packRow(top, y0, h1)
+		packRow(low, y0 + h1 + 8, h2)
+		if teamRow then
+			-- (held-calls I1) portrait: Put in team on its own row above SPIN AGAIN / DONE, the width of that row
+			local left, right = math.huge, -math.huge
+			for _, it in ipairs(top) do
+				local b = out.Items[it[1]]
+				left, right = math.min(left, b.x), math.max(right, b.x + b.w)
+			end
+			out.Items.PutTeam = { x = left, y = 0, w = right - left, h = team.Spec[3] }
+		end
+		out.H = y0 + h1 + 8 + h2
 	end
 	return out
+end
+
+-- (held-calls I1) the Put in team plank's { pref, min, height } in this layout: its words ("Put in team", an x3's "Put
+-- best in team") or "In your team" after the check mark (PixelIcon.Lead: the snapped mark and 6 px), whichever is wider,
+-- plus the plank's insets; PC prefers 280 design px (the pitch). Icon: SPIN AGAIN's coin and price alone (its whole-px
+-- row) for a short landscape phone that cannot hold the words. nil without an offer
+function L.teamSpec(lay, P, roll)
+	if type(roll) ~= "table" or not roll.Offer then
+		return nil
+	end
+	local pill = HatchLook.Metrics.PILL
+	local size = P.Bar.Text
+	local insets = 2 * (pill.Edge + pill.LabelL) + 6
+	local words = roll.N > 1 and "Put best in team" or "Put in team"
+	local tick = PixelIcon.Snap(size * 0.9) + 6
+	local least = math.ceil(math.max(H.wideW(words, size, "Button"), H.wideW("In your team", size, "Button") + tick)) + insets
+	local h = P.Bar.Done[3]
+	local pref = lay.PC and math.max(least, math.floor(280 * (lay.F or 1) + 0.5)) or (least + 16)
+	local vw, vh = H.viewport()
+	local spec = { Spec = { pref, least, h }, Short = NeonKit.ShortLandscape(vw, vh) }
+	if roll.Roulette then
+		local okP, price = pcall(H.price, roll.Roulette, roll.Currency)
+		local text = Theme.Short((okP and tonumber(price) or 0) * roll.N)
+		local w = math.ceil(P.Bar.Coin + math.max(3, math.floor(size * 0.3)) + H.textW(text, size, "Button")) + insets + 4
+		spec.Icon = { w + 12, w, (roll.N > 1 and P.Bar.Again3 or P.Bar.Again)[3] }
+	end
+	return spec
 end
 
 -- (roll-look) a landscape phone's x1 reveal (side by side, its pills in the right column, L.reveal1Side): the bottom row
@@ -993,7 +1149,10 @@ function L.compute(n, roll)
 	-- (roll-look) a landscape phone's x1 reveal stands side by side: its pills go to the right column, the bottom row
 	-- keeps the two chips (L.reveal1Side places the pills)
 	lay.Side = mode == "Phone" and not x3
-	lay.BarReveal = lay.Side and L.chipBar(cw, P) or L.bar(cw, P, lay.Portrait, true, hasAgain, x3)
+	-- (held-calls I1) the Put in team plank's sizes when the roll has a team offer (L.teamSpec)
+	lay.Team = L.teamSpec(lay, P, roll)
+	lay.BarReveal = lay.Side and L.chipBar(cw, P) or L.bar(cw, P, lay.Portrait, true, hasAgain, x3, lay.Team)
+	lay.AgainIcon = lay.BarReveal.AgainIcon == true
 	lay.BarRoll = L.rollBar(lay.BarReveal) or L.bar(cw, P, lay.Portrait, false, hasAgain, x3)
 	lay.BarRoll.Y = ch - bm - lay.BarRoll.H
 	lay.BarReveal.Y = ch - bm - lay.BarReveal.H
@@ -1046,6 +1205,7 @@ function L.compute(n, roll)
 		lay.Crack.Cx[j] = math.floor(x3 and (cw / 2 + (j - 2) * colW) or cw / 2)
 	end
 	-- the reveal
+	lay.Rows = L.rows(lay, roll)
 	if x3 then
 		L.reveal3(lay, P, colW)
 	elseif lay.Side then
@@ -1054,6 +1214,35 @@ function L.compute(n, roll)
 		L.reveal1(lay, P)
 	end
 	return lay
+end
+
+-- (held-calls I8 / I1) an x1 nameplate's rows under the note, in order: the GARDEN HELPER tag (a copy, H.helperTag) and
+-- the compare line (a team offer with its line, roll.Offer); each Gap px under the one above and H px tall (PC: 4 + 36 and
+-- 6 + 34 design px at 1080p, the EVOLVED tag's height; a phone 4 + 24 and 2 + 24: the fix round's 4 px, the tag's edge
+-- clear of the note's descenders). Extra = the height they add to the sign, which the layouts reserve (an x3 column has
+-- none: its note stays short); Note = the x1 note's words (a short side-by-side column measures them: L.reveal1Side).
+-- (fix round 1) Edge = the tag's kit edge (HatchLook.TAG.Edge, a stroke outside its box): the row reaches that far under
+-- its box (the plate's pad and lip are measured from the drawn edge, as from the note's words: the edge had sat flush on
+-- the lip), and its Gap is at least the edge + 2 (H.px(4) is 3 at 720p: 1 px of air over the edge)
+function L.rows(lay, roll)
+	local rows = { List = {}, Extra = 0 }
+	if lay.X3 or type(roll) ~= "table" or type(roll.Pulls) ~= "table" or not roll.Pulls[1] then
+		return rows
+	end
+	local pc = lay.PC
+	local pull = roll.Pulls[1]
+	rows.Note = EggStage.NoteText(pull, pull.Rarity)
+	if H.helperTag(pull, roll.N) then
+		local edge = HatchLook.TAG.Edge
+		rows.List[#rows.List + 1] = { Name = "Helper", Gap = math.max(pc and H.px(lay, 4) or 4, edge + 2), H = pc and H.px(lay, 36) or 24, Edge = edge }
+	end
+	if roll.Offer and roll.Offer.Line then
+		rows.List[#rows.List + 1] = { Name = "PowerLine", Gap = pc and H.px(lay, 6) or 2, H = pc and H.px(lay, 34) or 24 }
+	end
+	for _, row in ipairs(rows.List) do
+		rows.Extra = rows.Extra + row.Gap + row.H + (row.Edge or 0)
+	end
+	return rows
 end
 
 -- (roll-look, spec 16.15, the pitch's phoneA) a landscape phone's x1 reveal side by side: the pet (and its lip) centred in
@@ -1068,26 +1257,113 @@ function L.reveal1Side(lay, P)
 	local midTop, midBot = 2, lay.BarReveal.Y - 2
 	local avail = midBot - midTop
 	local pet = math.floor(Util.Clamp(math.min(r.Pet, leftW - 24, avail - 20), r.PetMin, r.Pet))
+	local items = {}
+	if lay.HasAgain then
+		items[1] = { "SpinAgain", bar.Again }
+	end
+	if lay.Team then
+		items[#items + 1] = { "PutTeam", lay.Team.Spec }
+	end
+	items[#items + 1] = { "Done", bar.Done }
+	if lay.Team then
+		-- (held-calls I1) the three planks in one row of the right column, each whole: the pet's column gives its spare first
+		-- (the pet keeps its size: the column down to the pet + 24, at least 0.3 of the width); (fix round 1, the look pick
+		-- of the review: a paid plank says what it buys) then the pet gives its size, down to PetMin, so Spin again keeps
+		-- its words (640x360: 170 -> 144 px; 667x375 keeps 170); only a column that cannot (568x320) shows its coin and
+		-- price alone
+		local function need(list)
+			local s = bar.Gap * (#list - 1)
+			for _, it in ipairs(list) do
+				s = s + it[2][2]
+			end
+			return s
+		end
+		local narrow = math.min(leftW, math.max(pet + 24, math.floor(0.3 * cw)))
+		local function room(lw)
+			return cw - (lw + r.Gap) - 12
+		end
+		if need(items) > room(leftW) then
+			local words = cw - 12 - r.Gap - need(items)
+			if need(items) <= room(narrow) then
+				leftW = narrow
+			elseif words - 24 >= r.PetMin then
+				leftW = words
+				pet = math.min(pet, words - 24)
+			elseif lay.Team.Icon and lay.HasAgain then
+				items[1] = { "SpinAgain", lay.Team.Icon }
+				lay.AgainIcon = true
+				if need(items) > room(leftW) then
+					leftW = narrow
+				end
+			end
+		end
+	end
 	local petY = midTop + math.max(0, (avail - pet) / 2)
 	col.Pet = { X = (leftW - pet) / 2, Y = petY, S = pet }
 	col.Ped = { X = col.Pet.X + (pet - K.LIP.W * pet) / 2, Y = petY + H.feet(pet), W = K.LIP.W * pet, H = K.LIP.H }
 	local rx = leftW + r.Gap
 	local rw = cw - rx - 12
-	local items = {}
-	if lay.HasAgain then
-		items[1] = { "SpinAgain", bar.Again }
-	end
-	items[#items + 1] = { "Done", bar.Done }
 	local pillH = 0
 	for _, it in ipairs(items) do
 		pillH = math.max(pillH, it[2][3])
 	end
-	local stack = r.WordRow + r.Gap + r.NameH + r.NoteGap + r.NoteH + r.PillGap + pillH
+	-- (held-calls I8 / I1) the nameplate's rows under the note (L.rows) take their height from the two gaps first when the
+	-- column is short (640x360: the word-to-name gap down to 6, the note-to-planks gap down to 8), never from the words.
+	-- (fix round, the pre-read) a column those gaps cannot fit (568x320: a copy stronger than a team pet was 28 px over and
+	-- its planks sat on Fast hatch) gives, in order: the note box's empty second line (one line of words: R1's 20 px box);
+	-- the GARDEN HELPER tag's own row (the tag after the one-line note, "1 of 3 Epic pets · copy 2 [GARDEN HELPER]", the
+	-- name row's way with EVOLVED; where the two cannot share a line, no tag: the plan's x3 rule, no room); then NoteGap
+	-- and the planks' gap down to 2 and 6. A column that fits as it is does not change (the plain views, 640x360 and up)
+	local extra = lay.Rows and lay.Rows.Extra or 0
+	local noteH, noteGap, pillFloor = r.NoteH, r.NoteGap, 8
+	local function stackOf(g, pg)
+		return r.WordRow + g + r.NameH + noteGap + noteH + pg + pillH + extra
+	end
+	if stackOf(6, pillFloor) > avail and lay.Rows and lay.Rows.Note then
+		local text = lay.Rows.Note
+		local oneLine = H.wideW(text, r.Note, "Body") <= rw
+		if oneLine then
+			noteH = P.R1.NoteH
+		end
+		local helper = nil
+		for _, row in ipairs(lay.Rows.List) do
+			if row.Name == "Helper" then
+				helper = row
+			end
+		end
+		if stackOf(6, pillFloor) > avail and helper then
+			extra = extra - (helper.Gap + helper.H + (helper.Edge or 0))
+			if oneLine and H.wideW(text, r.Note, "Body") + 8 + H.helperW(lay) <= rw then
+				helper.Inline = true
+				noteH = math.max(noteH, helper.H)
+				-- (fix round 1) its edge still reaches under the note's box (H.placeRows)
+				extra = extra + (helper.Edge or 0)
+			else
+				helper.Hidden = true
+			end
+		end
+		local short = stackOf(6, pillFloor) - avail
+		if short > 0 then
+			local ng = math.min(short, noteGap - 2)
+			noteGap, short = noteGap - ng, short - ng
+			pillFloor = pillFloor - math.min(short, 2)
+		end
+	end
+	local gap, pillGap = r.Gap, r.PillGap
+	local stack = stackOf(gap, pillGap)
+	local over = stack - avail
+	if over > 0 then
+		local g = math.min(over, r.Gap - 6)
+		gap, over = r.Gap - g, over - g
+		pillGap = r.PillGap - math.max(0, math.min(over, r.PillGap - pillFloor))
+		stack = stackOf(gap, pillGap)
+	end
 	local top = midTop + math.max(0, (avail - stack) / 2)
 	col.Banner = { CX = rx + rw / 2, Y = top + (r.WordRow - r.BannerH) / 2, H = r.BannerH, Word = r.Word, WordMin = r.WordMin, Min = 0, Pad = r.BannerPad, MaxW = rw }
 	col.NameX, col.NameW = rx, rw
-	col.NameY, col.NameH, col.NameSize = top + r.WordRow + r.Gap, r.NameH, r.Name
-	col.NoteY, col.NoteH, col.NoteSize = col.NameY + r.NameH + r.NoteGap, r.NoteH, r.Note
+	col.NameY, col.NameH, col.NameSize = top + r.WordRow + gap, r.NameH, r.Name
+	col.NoteY, col.NoteH, col.NoteSize = col.NameY + r.NameH + noteGap, noteH, r.Note
+	col.Rows = lay.Rows and lay.Rows.List or nil
 	col.New = { W = r.NewW, H = r.NewH, Size = r.New }
 	-- the pills: preferred widths, down to their least when the column is narrow, centred under the note
 	local pref, least = bar.Gap * (#items - 1), bar.Gap * (#items - 1)
@@ -1096,7 +1372,7 @@ function L.reveal1Side(lay, P)
 	end
 	local k = (pref <= rw or pref == least) and 1 or math.max(0, (rw - least) / (pref - least))
 	local x = rx + (rw - (least + (pref - least) * k)) / 2
-	local py = col.NoteY + r.NoteH + r.PillGap
+	local py = col.NoteY + noteH + extra + pillGap
 	for _, it in ipairs(items) do
 		local w = it[2][2] + (it[2][1] - it[2][2]) * k
 		lay.BarReveal.Items[it[1]] = { x = x, y = py + (pillH - it[2][3]) / 2 - lay.BarReveal.Y, w = w, h = it[2][3] }
@@ -1115,7 +1391,8 @@ function L.reveal1(lay, P)
 	-- room first, down to PetMin)
 	local midBot = lay.BarReveal.Y - math.max(r.Gap, r.BarGap or 0)
 	local noteH = (lay.Portrait and r.NoteH2) or r.NoteH
-	local fixed = r.NameGap + r.NameH + r.NoteGap + noteH
+	-- (held-calls I8 / I1) the nameplate's rows under the note (L.rows): the pet gives their room first
+	local fixed = r.NameGap + r.NameH + r.NoteGap + noteH + (lay.Rows and lay.Rows.Extra or 0)
 	local pedK = r.Lip and 0 or r.Ped
 	local pet = math.floor(Util.Clamp((midBot - midTop - fixed) / (1 + pedK), r.PetMin, r.Pet))
 	local stack = pet * (1 + pedK) + fixed
@@ -1135,6 +1412,7 @@ function L.reveal1(lay, P)
 	col.NameY = top + pet * (1 + pedK) + r.NameGap
 	col.NameH, col.NameSize = r.NameH, r.Name
 	col.NoteY, col.NoteH, col.NoteSize = col.NameY + r.NameH + r.NoteGap, noteH, r.Note
+	col.Rows = lay.Rows and lay.Rows.List or nil
 	col.New = { W = r.NewW, H = r.NewH, Size = r.New }
 	if r.Lip then
 		col.Ped = { X = (cw - K.LIP.W * pet) / 2, Y = top + H.feet(pet), W = K.LIP.W * pet, H = K.LIP.H }
@@ -1187,14 +1465,21 @@ function L.reveal3(lay, P, colW)
 	local colY = lay.PC and H.px(lay, 20) or 2
 	-- (look review) PC: the x1's BarGap between the notes and the planks
 	local colH = lay.BarReveal.Y - (lay.PC and P.R1.BarGap or 2) - colY
+	-- (held-calls I1) a phone's nameplate reaches PadPhone / 2 + LipPhone under the note's box (H.placePlate, its 2 px edge
+	-- outside that): with a team offer the stack keeps that and 2 px more over the column's foot. A column with that room
+	-- already under its centred stack does not move; a short one (the two-row bar of a short phone's x3 with a team offer:
+	-- the pet filled the column and the plates sat 4 px under the planks) takes it from the pet. (fix round) Only with an
+	-- offer: the plain x3 keeps the base's layout to the px (at 640x360 the rule had lifted its columns 1 px)
+	local under = (lay.PC or not lay.Team) and 0 or (K.LOOK.PLATE.PadPhone / 2 + K.LOOK.PLATE.LipPhone + 2)
 	for j = 1, 3 do
 		local col = { X = cw / 2 - 1.5 * colW + (j - 1) * colW, Y = colY, W = colW, H = colH }
 		local midTop = r.BannerH + r.Gap
 		local fixed = r.NameGap + r.NameH + r.NoteGap + r.NoteH
 		local pedK = r.Lip and 0 or r.PedH
-		local pet = math.floor(Util.Clamp((colH - midTop - fixed) / (1 + pedK), r.PetMin, math.min(r.Pet, colW - 8)))
+		local pet = math.floor(Util.Clamp((colH - midTop - fixed - under) / (1 + pedK), r.PetMin, math.min(r.Pet, colW - 8)))
 		local stack = pet * (1 + pedK) + fixed
-		local top = midTop + math.max(0, (colH - midTop - stack) / 2)
+		local slack = colH - midTop - stack
+		local top = midTop + math.max(0, math.min(slack / 2, slack - under))
 		col.Banner = { Y = 0, H = r.BannerH, Word = r.Word, Min = r.BannerMin, Pad = r.BannerPad, MaxW = colW - 8 }
 		col.Pet = { X = (colW - pet) / 2, Y = top, S = pet }
 		col.NameY, col.NameH, col.NameSize = top + pet * (1 + pedK) + r.NameGap, r.NameH, r.Name
@@ -1475,9 +1760,22 @@ function B.bar(roll)
 		HatchLook.PillState(again, "Rest")
 	end
 	roll.UI.Again, roll.UI.AgainLabel, roll.UI.AgainCoin, roll.UI.AgainPrice = again, parts.Label, parts.Coin, parts.Price
-	-- the pills' rise (spec 16.15 "Pills"): one NumberValue tweened 0 -> 1 drives both (H.pillsIn)
-	roll.UI.Pills = { again, roll.UI.Done }
-	roll.UI.PillParts = { parts, HatchLook.PillParts(roll.UI.Done) }
+	-- (held-calls I1, pick A) a team offer: the green Put in team plank between SPIN AGAIN and DONE, the view's one green
+	-- action (DONE stone until the sync shows the pet in the team: H.paintTeam)
+	local pills, pillParts = { again }, { parts }
+	if roll.Offer then
+		local put = HatchLook.Pill(bar, { Name = "PutTeam", Kind = "Green", Text = roll.N > 1 and "Put best in team" or "Put in team", TextSize = P.Bar.Text, Phone = phone, ZIndex = 6 })
+		put.Activated:Connect(function()
+			H.safe("team", H.teamTap)
+		end)
+		roll.UI.Team, roll.UI.TeamParts = put, HatchLook.PillParts(put)
+		HatchLook.SetPillKind(roll.UI.Done, "Stone")
+		pills[#pills + 1], pillParts[#pillParts + 1] = put, roll.UI.TeamParts
+	end
+	pills[#pills + 1], pillParts[#pillParts + 1] = roll.UI.Done, HatchLook.PillParts(roll.UI.Done)
+	-- the pills' rise (spec 16.15 "Pills"): one NumberValue tweened 0 -> 1 drives them all (H.pillsIn); SPIN AGAIN first
+	roll.UI.Pills = pills
+	roll.UI.PillParts = pillParts
 	roll.UI.Rise = {}
 	local pillsIn = Util.Create("NumberValue", { Name = "PillsIn", Value = 1, Parent = bar })
 	roll.PillsIn = pillsIn
@@ -1570,6 +1868,37 @@ function B.cols(roll)
 		end
 		local note = Theme.Label(EggStage.NoteText(pull, pull.Rarity, brief), "Body", { Size = 15 })
 		note.Name, note.ZIndex, note.TextWrapped, note.TextColor3, note.Parent = "Note", 5, true, Theme.Sign.Stone, col
+		-- (held-calls I8, Gemini's version) an x1 copy's job on its nameplate: the kit's green tag GARDEN HELPER on its own
+		-- row under the note, the EVOLVED tag's size (H.applyReveal places it, the plate grows round it)
+		local helper = nil
+		if H.helperTag(pull, roll.N) then
+			helper = HatchLook.Tag(col, "Helper", "GARDEN HELPER", "Primary", { ZIndex = 6 })
+		end
+		-- (held-calls I1, pick A) an x1 team offer's compare line on the sign, under the note (and the tag): the kit's pixel
+		-- sword, "Power 2.14K ·" in stone, the gold "Stronger than <weakest>!" (an empty slot: the Power part alone)
+		-- (K.ROWS.PowerLine lays it out). (Fable gate 2 round 1) A plain Frame, not a CanvasGroup (text drawn through a
+		-- CanvasGroup's texture can look softer than the note right above it): the chain fades the words as it fades the
+		-- note's, and the sword through its host label (Mark: PixelIcon.Host follows the label's TextTransparency). A line
+		-- label's TextBounds (the face it draws) places the sign again when it changes (H.drawnChanged); so does the note's
+		-- under an inline GARDEN HELPER tag (568x320: the tag stands after the note's drawn words)
+		local line = nil
+		if roll.N == 1 and roll.Offer and roll.Offer.Line then
+			line = H.frame(col, "PowerLine", { ZIndex = 6 })
+			for _, spec in ipairs({ { "Mark", Theme.Sign.Stone }, { "Power", Theme.Sign.Stone }, { "Than", Theme.Sign.Gold } }) do
+				local l = Theme.Label("", "Body", { Size = 15 })
+				l.Name, l.ZIndex, l.TextColor3, l.TextXAlignment, l.Parent = spec[1], 6, spec[2], Enum.TextXAlignment.Left, line
+				if spec[1] ~= "Mark" then
+					l:GetPropertyChangedSignal("TextBounds"):Connect(function()
+						H.drawnChanged(roll, j)
+					end)
+				end
+			end
+		end
+		if helper then
+			note:GetPropertyChangedSignal("TextBounds"):Connect(function()
+				H.drawnChanged(roll, j)
+			end)
+		end
 		if stage >= 1 then
 			-- (kit-b U9-2b) the evolved stage's tag, square and untilted; its words follow the room (H.applyReveal:
 			-- "EVOLVED II", or "EVO II" on a phone's small corner tag). (kit-b gate U9 round 3: navy on the navy nameplate it
@@ -1579,7 +1908,22 @@ function B.cols(roll)
 		end
 		-- the chain's fades: { object, property, its shown value } (the name and note: their text, classic stroke, outline)
 		local fade = { { plate, "BackgroundTransparency", 0 }, { plate.SignEdge, "Transparency", 0 }, { plate.Lip, "BackgroundTransparency", 0 } }
-		for _, l in ipairs({ name, note }) do
+		local texts = { name, note }
+		if helper then
+			-- (held-calls I8) the tag rises and fades in with the plate it sits on
+			fade[#fade + 1] = { helper, "BackgroundTransparency", 0 }
+			for _, part in ipairs({ helper:FindFirstChild("SignEdge"), helper:FindFirstChild("Lip") }) do
+				fade[#fade + 1] = { part, part:IsA("UIStroke") and "Transparency" or "BackgroundTransparency", 0 }
+			end
+			texts[#texts + 1] = helper:FindFirstChild("Text")
+		end
+		if line then
+			-- (Fable gate 2 round 1) the sword's host and the two labels, as the note (no CanvasGroup)
+			for _, nm in ipairs({ "Mark", "Power", "Than" }) do
+				texts[#texts + 1] = line:FindFirstChild(nm)
+			end
+		end
+		for _, l in ipairs(texts) do
 			fade[#fade + 1] = { l, "TextTransparency", 0 }
 			fade[#fade + 1] = { l, "TextStrokeTransparency", l.TextStrokeTransparency }
 			local outline = l:FindFirstChild("TextOutline")
@@ -1589,7 +1933,7 @@ function B.cols(roll)
 		end
 		roll.Cols[j] = {
 			Root = col, Pet = pet, Pop = pop, Banner = banner, Word = word, Name = name, New = new, NewPop = newPop, Note = note, NoteFull = note.Text, View = vf, Fade = fade, Rest = {}, Plate = plate,
-			Sil = H.order(pull.Rarity) >= K.LOOK.SIL.From,
+			Sil = H.order(pull.Rarity) >= K.LOOK.SIL.From, Helper = helper, PowerLine = line,
 		}
 	end
 	-- the name / NEW! / note rise (spec 16.15): one NumberValue tweened 0 -> 1 drives every column (H.textIn)
@@ -1834,7 +2178,215 @@ end
 -- (in a box nx, nw wide: centred, or left-aligned in a row layout): PLATE.Pad px of plank round the words a side, Top px
 -- over the name's glyphs, the lip under the note; whole px
 K.LOOK.PLATE = { Pad = 12, PadPhone = 8, Top = 2, Lip = 5, LipPhone = 4 }
-function H.placePlate(c, g, lay, rowX, rowW, nx, nw)
+-- the note's text bottom in its box: one line centred (1.15 x its size), more lines down to the box's bottom
+function H.noteBottom(c, g)
+	local lines = 0
+	for _ in string.gmatch(c.Note.Text .. "\n", "(.-)\n") do
+		lines = lines + 1
+	end
+	local noteH = math.min(g.NoteH, lines * g.NoteSize * 1.15)
+	return lines > 1 and (g.NoteY + g.NoteH) or (g.NoteY + (g.NoteH + noteH) / 2)
+end
+
+-- (held-calls I8 / I1) the nameplate's rows (g.Rows, L.rows) under the note's text, each Gap px (at least) under the one above and
+-- centred on the note's box (left-aligned in a row layout), on whole px; each row sizes its own parts first (K.ROWS) and
+-- rises with the text (c.Rest). (fix round) A row marked Inline (L.reveal1Side: a short column's GARDEN HELPER tag) stands
+-- 8 px after the note's one line, the note and the tag one centred group (the note's box moves left by half the tag and
+-- its gap: NoteShift), the tag on the line's middle; a row marked Hidden stays hidden (no room). -> { Bottom, Left, Right,
+-- NoteShift } of the rows, or nil without one
+K.ROWS = {}
+function H.placeRows(c, g, lay, nx, nw)
+	if not g.Rows or #g.Rows == 0 then
+		return nil
+	end
+	local y = H.noteBottom(c, g)
+	local box = { Bottom = y, Left = math.huge, Right = -math.huge, NoteShift = 0 }
+	c.Drawn = {} -- (Fable gate 2 round 1) the drawn widths this layout placed words by (H.drawnChanged compares them)
+	for _, row in ipairs(g.Rows) do
+		local o = c[row.Name]
+		local size = o and K.ROWS[row.Name]
+		if o and row.Hidden then
+			o.Visible = false
+		elseif size then
+			o.Visible = true -- (Fable gate 2 round 1) shown before its maker reads its labels' TextBounds
+			local w = math.min(nw, size(c, o, lay, row, nw))
+			local x
+			if row.Inline and c.Note then
+				-- (Fable gate 2 round 1, the live-measure finding) 8 px after the note's DRAWN words (H.drawnW: its TextBounds),
+				-- whole px up. Fix round 1 took H.textW, the Enum font's measure: the note draws wider (Nunito ExtraBold), so the
+				-- tag stood 2.6 to 4.5 px after the words. The group (the note, 8 px, the tag) stays centred on the column: the
+				-- note's box moves left by half the tag and its gap, whatever the note's drawn width
+				local shift = math.floor((8 + w) / 2 + 0.5)
+				H.placeWhole(c.Note, nx - shift, g.NoteY, nw, g.NoteH)
+				local tw = H.drawnW(c.Note, g.NoteSize, "Body")
+				c.Drawn[c.Note] = tw
+				box.NoteShift = shift
+				x = math.ceil(math.floor(nx - shift + 1e-6) + (math.ceil(nw - 1e-6) + tw) / 2 + 8 - 1e-6)
+				local ty = math.floor(g.NoteY + (g.NoteH - row.H) / 2 + 1e-6)
+				H.placeWhole(o, x, ty, w, row.H)
+				y = math.max(y, ty + math.ceil(row.H - 1e-6) + (row.Edge or 0))
+			else
+				-- (fix round) never closer than Gap to the words above: a whole px rounded down had taken up to 1 px of it.
+				-- (fix round 1) the row reaches its drawn edge under its box (row.Edge: the tag's kit stroke)
+				x = math.floor((g.Row and nx or (nx + (nw - w) / 2)) + 1e-6)
+				y = math.ceil(y + row.Gap - 1e-6)
+				H.placeWhole(o, x, y, w, row.H)
+				y = y + math.ceil(row.H - 1e-6) + (row.Edge or 0)
+			end
+			o.Visible = true
+			c.Rest[row.Name] = o.Position
+			box.Bottom, box.Left, box.Right = y, math.min(box.Left, x), math.max(box.Right, x + math.ceil(w - 1e-6))
+		end
+	end
+	return box.Left < math.huge and box or nil
+end
+
+-- the GARDEN HELPER tag: the EVOLVED tag's words and height (H.applyReveal's ribbonSize / rh), its words' width + its pad
+function H.helperW(lay)
+	local size = lay.PC and H.px(lay, 20) or 15
+	return math.ceil(H.wideW("GARDEN HELPER", size, "Tag") + (lay.PC and H.px(lay, 28) or 14))
+end
+function K.ROWS.Helper(_, o, lay, row)
+	local text = o:FindFirstChild("Text")
+	if text then
+		text.TextSize = lay.PC and H.px(lay, 20) or 15
+	end
+	return H.helperW(lay)
+end
+
+-- (held-calls I1) the names the compare line may give the weakest team pet, longest first: its display name, its base
+-- name (PetsController.BaseName: a Golden / Rainbow copy its pet's name) and that name's first words as initials, the
+-- last whole ("S. Unicorn"); never a cut word. (fix round 1) The initials go one word at a time, as the phone card's
+-- H.cardName takes them ("S. Fang Hydra", then "S. F. Hydra")
+function H.thanNames(offer)
+	local out, seen = {}, {}
+	local function add(n)
+		if type(n) == "string" and n ~= "" and not seen[n] then
+			seen[n] = true
+			out[#out + 1] = n
+		end
+	end
+	add(offer.WeakestName)
+	local pets = H.pets()
+	if pets and type(pets.BaseName) == "function" and offer.WeakestKey then
+		local ok, _, base = pcall(pets.BaseName, offer.WeakestKey)
+		if ok then
+			add(base)
+		end
+	end
+	local words = {}
+	for w in tostring(out[#out] or ""):gmatch("%S+") do
+		words[#words + 1] = w
+	end
+	for keep = #words - 1, 1, -1 do
+		local parts = {}
+		for i = 1, #words - keep do
+			parts[i] = words[i]:sub(1, 1) .. "."
+		end
+		for i = #words - keep + 1, #words do
+			parts[#parts + 1] = words[i]
+		end
+		add(table.concat(parts, " "))
+	end
+	return out
+end
+
+-- (held-calls I1, pick A) the compare line in a row nw px wide at the note's size: the snapped pixel sword (PixelIcon,
+-- redrawn when its size changes), 6 px, the Power part ("Power 2.14K ·"; a phone "2.14K ·"), a space and the gold
+-- "Stronger than <name>!" in the first of its forms that fits (H.thanNames, then "Stronger!"; a PC drops its "Power"
+-- word before the name goes: the names are the outer loop); an empty slot shows the Power part alone. -> its width.
+-- (Fable gate 2 round 1, the live-measure finding) every part is placed by its DRAWN width (H.drawnW: the label's own
+-- TextBounds, the face the engine draws), never aligned to a measured end. Fix round 1 right-aligned both labels to ends
+-- worked out from H.textW (Builder Sans Bold, 1:1), and the labels draw Nunito ExtraBold, up to 1.19 x as wide: the
+-- extra width grew left, into the sword (4.4 px at 1080p) and onto the dot (0 px with a long name). Now: the sword at 0;
+-- the Power words left-aligned at sword + 6; the gold words left-aligned a space after the Power words' drawn end; the
+-- line's box the drawn extent (the row centres it, the plate reaches round it); each form's fit by the same drawn widths
+-- + 4. Whole px
+function K.ROWS.PowerLine(c, o, lay, row, nw)
+	local offer = S.Roll and S.Roll.Offer
+	if not offer then
+		return 0
+	end
+	local size = c.Note.TextSize
+	local px = PixelIcon.Snap(size * 0.9)
+	local mark, pw, than = o:FindFirstChild("Mark"), o:FindFirstChild("Power"), o:FindFirstChild("Than")
+	H.placeWhole(mark, 0, math.floor((row.H - px) / 2), px, px)
+	-- the sword hosted in its label: it follows the label's TextTransparency (the chain's fade); redrawn when px changes
+	PixelIcon.Set(mark, "sword", px, Theme.Sign.Stone)
+	local num = Theme.Short(offer.Power)
+	local prefixes = lay.PC and { "Power " .. num, num } or { num }
+	local lead = px + 6
+	local space = math.max(3, math.floor(size * 0.3))
+	pw.TextSize, than.TextSize = size, size
+	pw.TextXAlignment, than.TextXAlignment = Enum.TextXAlignment.Left, Enum.TextXAlignment.Left
+	local function drawn(label, text)
+		label.Text = text
+		return H.drawnW(label, size, "Body")
+	end
+	local pick = nil
+	if offer.WeakestKey == nil then
+		pick = { prefixes[1] }
+	else
+		than.Visible = true
+		local thans = {}
+		for _, n in ipairs(H.thanNames(offer)) do
+			thans[#thans + 1] = "Stronger than " .. n .. "!"
+		end
+		thans[#thans + 1] = "Stronger!"
+		-- (fix round 1) names outer, prefixes inner: the "Power" word goes before the name is shortened
+		for _, t in ipairs(thans) do
+			for _, pre in ipairs(prefixes) do
+				if pick == nil and lead + drawn(pw, pre .. " " .. DOT) + space + drawn(than, t) + 4 <= nw then
+					pick = { pre .. " " .. DOT, t }
+				end
+			end
+		end
+		pick = pick or { prefixes[#prefixes] .. " " .. DOT, thans[#thans] }
+	end
+	c.Drawn = c.Drawn or {}
+	local d1 = drawn(pw, pick[1])
+	c.Drawn[pw] = d1
+	H.placeWhole(pw, lead, 0, d1, row.H)
+	local w = math.ceil(lead + d1 - 1e-6)
+	if pick[2] then
+		local d2 = drawn(than, pick[2])
+		local x2 = math.floor(lead + d1 + space + 0.5)
+		than.Visible = true
+		c.Drawn[than] = d2
+		H.placeWhole(than, x2, 0, d2, row.H)
+		w = math.ceil(x2 + d2 - 1e-6)
+	else
+		than.Text, than.Visible = "", false
+		c.Drawn[than] = nil
+	end
+	return w
+end
+
+-- (Fable gate 2 round 1) a line label's TextBounds changed (or the note's under an inline tag): its face loaded after the
+-- first layout, or the engine laid it out again. Once the running layout is done (task.defer: the row maker sets each
+-- form's text while it fits them), the sign is placed again if a drawn width now differs from the one its layout used
+-- (c.Drawn) by more than half a px; one deferred check a column at a time
+function H.drawnChanged(roll, j)
+	local c = roll and roll.Cols and roll.Cols[j]
+	if not c or c.DrawnQueued then
+		return
+	end
+	c.DrawnQueued = true
+	task.defer(function()
+		c.DrawnQueued = nil
+		if roll ~= S.Roll or not roll.Revealed or not S.Lay then
+			return
+		end
+		for label, used in pairs(c.Drawn or {}) do
+			if label.Parent and label.Visible and label.Parent.Visible and math.abs(H.drawnW(label, label.TextSize, "Body") - used) > 0.5 then
+				H.applyReveal(roll, S.Lay)
+				return
+			end
+		end
+	end)
+end
+
+function H.placePlate(c, g, lay, rowX, rowW, nx, nw, rows)
 	local plate = c.Plate
 	if not plate then
 		return
@@ -1844,19 +2396,29 @@ function H.placePlate(c, g, lay, rowX, rowW, nx, nw)
 	local pad = phone and pl.PadPhone or H.px(lay, pl.Pad)
 	local lip = phone and pl.LipPhone or pl.Lip
 	local note = c.Note
-	local lines, noteW = 0, 0
+	local noteW = 0
 	for line in string.gmatch(note.Text .. "\n", "(.-)\n") do
-		lines = lines + 1
 		noteW = math.max(noteW, H.textW(line, g.NoteSize, "Body"))
 	end
 	noteW = math.min(nw, math.ceil(noteW))
-	local noteX = g.Row and nx or (nx + (nw - noteW) / 2)
+	-- (Fable gate 2 round 1) under an inline GARDEN HELPER tag (568x320) the note and the tag are one group placed by the
+	-- note's DRAWN width (H.placeRows): the plate takes the note at that width too, so it reaches round the group evenly
+	-- (by the Enum font's measure its left edge stood 2 px in from the drawn words and the plate sat right of the line)
+	local drawnNote = rows and rows.NoteShift ~= 0 and c.Drawn and c.Drawn[note]
+	if drawnNote then
+		noteW = math.min(nw, drawnNote)
+	end
+	local noteX = (g.Row and nx or (nx + (nw - noteW) / 2)) - (rows and rows.NoteShift or 0)
 	local left = math.min(rowX, noteX) - pad
 	local right = math.max(rowX + rowW, noteX + noteW) + pad
 	-- the words' own rows: the name's glyphs in its box, the note's lines from the top of its box (Center: centred)
 	local nameTop = g.NameY + (g.NameH - g.NameSize) / 2
-	local noteH = math.min(g.NoteH, lines * g.NoteSize * 1.15)
-	local noteBottom = lines > 1 and (g.NoteY + g.NoteH) or (g.NoteY + (g.NoteH + noteH) / 2)
+	local noteBottom = H.noteBottom(c, g)
+	if rows then
+		-- (held-calls I8 / I1) the rows under the note: the plate reaches round them
+		left, right = math.min(left, rows.Left - pad), math.max(right, rows.Right + pad)
+		noteBottom = rows.Bottom
+	end
 	local top = nameTop - pad / 2 - pl.Top
 	local bottom = noteBottom + pad / 2 + lip
 	left, right = math.max(0, left), math.min(g.W, right)
@@ -1981,7 +2543,7 @@ function H.applyReveal(roll, lay)
 			note.TextXAlignment = g.Row and Enum.TextXAlignment.Left or Enum.TextXAlignment.Center
 			note.Text = H.fitNote(c.NoteFull or note.Text, g.NoteSize, nw)
 			H.placeWhole(note, nx, g.NoteY, nw, g.NoteH)
-			H.placePlate(c, g, lay, rowX, textW + newW + (inRow and ribW or 0), nx, nw)
+			H.placePlate(c, g, lay, rowX, textW + newW + (inRow and ribW or 0), nx, nw, H.placeRows(c, g, lay, nx, nw))
 			if ribbon then
 				if wordLine then
 					H.placeWhole(ribbon, wordRight + 8, g.Banner.Y + (g.Banner.H - rh) / 2, rw, rh)
@@ -2038,7 +2600,7 @@ function H.applyBar(roll, lay)
 	for _, btn in ipairs(roll.UI.Pills) do
 		HatchLook.SizePill(btn, P.Bar.Text, phone, P.Bar.Coin)
 	end
-	for _, name in ipairs({ "Skip", "FastHatch", "SpinAgain", "Done" }) do
+	for _, name in ipairs({ "Skip", "FastHatch", "SpinAgain", "PutTeam", "Done" }) do
 		local o = roll.UI.Bar:FindFirstChild(name)
 		local it = bar.Items[name]
 		if o then
@@ -2082,7 +2644,10 @@ function H.refreshAgain()
 	end
 	-- (review round 2) R.advance refreshes every 8 heartbeats for the whole reveal: nothing is looked up, measured or
 	-- written again while what the pills show is the same (H.applyBar clears the key: a layout's sizes changed)
-	local key = table.concat({ tostring(armed), tostring(S.Pending), reason or "", tostring(price) }, "|")
+	local iconOnly = S.Lay ~= nil and S.Lay.AgainIcon == true
+	-- (fix round 1) the reason, for a tap on the coin-and-price form (H.againTap: it has no room for the words)
+	roll.AgainWhy = (reason ~= nil and reason ~= "none") and reason or nil
+	local key = table.concat({ tostring(armed), tostring(S.Pending), reason or "", tostring(price), tostring(roll.TeamState), tostring(iconOnly) }, "|")
 	if roll.AgainKey == key then
 		return
 	end
@@ -2090,6 +2655,13 @@ function H.refreshAgain()
 	local done = roll.UI.Done
 	if done and done.Parent then
 		CloudUI.SetDisabled(done, not armed)
+	end
+	-- (held-calls I1) Put in team arms with the others; it waits (disabled) while its TeamSet has no answer. (fix round 1)
+	-- and while a Spin again waits for its answer: the next roll's offer is read against the team the player has, and a
+	-- TeamSet landing after that roll's sync would make it stale (its tap could throw out the pet just put in)
+	local team = roll.UI.Team
+	if team and team.Parent then
+		CloudUI.SetDisabled(team, not armed or S.Pending or roll.TeamState == "Wait")
 	end
 	if not btn or not btn.Parent then
 		return
@@ -2103,7 +2675,13 @@ function H.refreshAgain()
 	lbl.Text = reason or ((roll.N > 1) and "Spin again x3" or "Spin again")
 	local priceText = (S.Lay and S.Lay.PC) and Util.Commas(price) or Theme.Short(price)
 	local chipW, labelW = 0, 0
-	if reason == nil then
+	if iconOnly then
+		-- (held-calls I1) a short landscape phone's three planks in one row: SPIN AGAIN its coin and price alone (a reason
+		-- greys it: the words have no room there)
+		lbl.Text = ""
+		priceText = Theme.Short(price)
+		chipW = HatchLook.FitPill(btn, 0, H.textW(priceText, roll.UI.AgainPrice.TextSize, "Button"), parts)
+	elseif reason == nil then
 		-- (review round 3) measured with the real fonts (TextService): a label that would not fit beside the price takes the
 		-- short price ("3K"); (look review) the coin and the price inline after the label, like the Shop's Spin (Button role)
 		labelW = H.textW(lbl.Text, lbl.TextSize, "Button")
@@ -3372,6 +3950,20 @@ function H.open()
 			H.paintFast(S.Roll)
 		end
 	end)
+	-- (held-calls I1) the Put in team plank's answers: the sync that shows the pet in the team, a refusal
+	S.Conns[#S.Conns + 1] = State.Changed:Connect(function()
+		H.safe("teamSync", H.teamSync)
+	end)
+	local notify = H.remote("Notify")
+	if notify then
+		S.Conns[#S.Conns + 1] = notify.OnClientEvent:Connect(function(_, kind)
+			if kind == "bad" then
+				H.safe("teamBad", function()
+					H.teamBack(S.Roll)
+				end)
+			end
+		end)
+	end
 	if not S.Bound then
 		S.Bound = true
 		pcall(function()
@@ -3394,6 +3986,10 @@ function H.startRoll(roll)
 	S.Roll = roll
 	roll.Start = os.clock()
 	roll.Phase = "Intro"
+	-- (held-calls I1) the team offer first: the layout reserves its sign row and its plank
+	local okOffer, offer = pcall(H.offer, roll)
+	roll.Offer = okOffer and offer or nil
+	roll.TeamState = roll.Offer and "Offer" or nil
 	S.Lay = L.compute(roll.N, roll)
 	B.roll(roll)
 	-- (owner's log 2026-11-27, "[EggStage] resize: ...HatchLook:1326") the roll is published above before its chips exist:
@@ -3668,12 +4264,136 @@ function H.doneTap()
 	end
 end
 
--- SPIN AGAIN: a new paid request once armed, and only while it shows enabled (no reason, not pending)
+-- SPIN AGAIN: a new paid request once armed, and only while it shows enabled (no reason, not pending). (fix round 1) Its
+-- coin-and-price form (the shortest phone with a team offer) has no room for the reason's words: an armed tap on it while
+-- it cannot be paid says why (a hint) and buys nothing
 function H.againTap()
 	local roll = S.Roll
 	local btn = roll and roll.UI.Again
-	if H.press() and btn and btn:GetAttribute("Disabled") ~= true then
+	local armed = H.press()
+	if armed and btn and btn:GetAttribute("Disabled") ~= true then
 		H.again()
+	elseif armed and btn and roll.AgainWhy and not S.Pending and S.Lay and S.Lay.AgainIcon == true then
+		H.toast(roll.AgainWhy)
+	end
+end
+
+-- (held-calls I1, pick A) Put in team: one armed tap sends BattleRequest("TeamSet", the active preset, the team with the
+-- new key in the weakest's slot, or the empty one) and the plank waits, disabled; only the sync that shows the key in the
+-- active team turns it to "In your team" (stone, the check mark, DONE green again: H.teamSync); a "bad" Notify or
+-- TEAM_WAIT s without that sync puts the green plank back (H.teamBack)
+function H.teamTap()
+	local roll = S.Roll
+	local btn = roll and roll.UI.Team
+	-- (fix round 1) never while a Spin again waits for its answer (H.refreshAgain shows it disabled then)
+	if not (H.press() and btn and btn.Parent and roll.Revealed and roll.Offer and roll.TeamState == "Offer") or S.Pending then
+		return
+	end
+	local remote = H.remote("BattleRequest")
+	if not remote then
+		return
+	end
+	roll.TeamState = "Wait"
+	roll.TeamToken = (roll.TeamToken or 0) + 1
+	local token = roll.TeamToken
+	remote:FireServer("TeamSet", roll.Offer.Preset, roll.Offer.Keys)
+	H.paintTeam(roll)
+	task.delay(K.TEAM_WAIT, function()
+		if S.Roll == roll and roll.TeamToken == token and not roll.Dead then
+			H.safe("teamWait", H.teamBack, roll)
+		end
+	end)
+end
+
+-- the plank as its state says: "Offer" green (DONE stone), "Wait" the same words disabled (H.refreshAgain), "In" the
+-- stone "In your team" with the check mark (DONE green: the view's one green action again)
+function H.paintTeam(roll)
+	local btn = roll and roll.UI.Team
+	if not (btn and btn.Parent) then
+		return
+	end
+	local inTeam = roll.TeamState == "In"
+	roll.UI.TeamParts.Label.Text = inTeam and "In your team" or (roll.N > 1 and "Put best in team" or "Put in team")
+	HatchLook.SetPillKind(btn, inTeam and "Stone" or "Green")
+	if (btn:GetAttribute("Ticked") == true) ~= inTeam then
+		HatchLook.PillTick(btn, inTeam)
+	end
+	HatchLook.SetPillKind(roll.UI.Done, inTeam and "Green" or "Stone")
+	roll.AgainKey = nil
+	H.refreshAgain()
+end
+
+-- a waiting TeamSet that was refused ("bad" Notify) or never answered: the offer stands again
+function H.teamBack(roll)
+	if roll and roll.TeamState == "Wait" then
+		roll.TeamState = "Offer"
+		roll.TeamToken = (roll.TeamToken or 0) + 1
+		H.paintTeam(roll)
+	end
+end
+
+-- (fix round 1) what an offer shows and sends: its key, the slot, the preset, the weakest pet, the shown power, the keys
+function H.offerSig(o)
+	if type(o) ~= "table" then
+		return ""
+	end
+	local keys = {}
+	for i, k in ipairs(type(o.Keys) == "table" and o.Keys or {}) do
+		keys[i] = tostring(k)
+	end
+	return table.concat({ tostring(o.Key), tostring(o.Slot), tostring(o.Preset), tostring(o.WeakestKey), Theme.Short(tonumber(o.Power) or 0), table.concat(keys, ",") }, "|")
+end
+
+-- (fix round 1, the review's race finding) a sync that changed the active team while the revealed plank offers (a team
+-- set some other way, a pet levelled): the offer is read again. A changed one renames the line and changes what the tap
+-- sends (the sign laid out again); none any more hides the line and the plank and gives Done its green back (the stage
+-- laid out without them, as a resize lays it out)
+function H.reoffer(roll)
+	local okOffer, fresh = pcall(H.offer, roll)
+	fresh = okOffer and fresh or nil
+	if fresh and H.offerSig(fresh) == H.offerSig(roll.Offer) then
+		return
+	end
+	if fresh then
+		roll.Offer = fresh
+		if S.Lay then
+			H.applyReveal(roll, S.Lay)
+		end
+		return
+	end
+	roll.Offer, roll.TeamState = nil, nil
+	roll.TeamToken = (roll.TeamToken or 0) + 1
+	for _, c in pairs(roll.Cols) do
+		if c.PowerLine then
+			c.PowerLine.Visible = false
+		end
+	end
+	HatchLook.SetPillKind(roll.UI.Done, "Green")
+	H.relayout()
+end
+
+-- a sync: the key in the ACTIVE preset turns the plank to "In your team" (whoever put it there)
+function H.teamSync()
+	local roll = S.Roll
+	if not (roll and roll.Offer and roll.UI.Team and roll.TeamState ~= "In") then
+		return
+	end
+	local ok, teams = pcall(State.Teams)
+	if not (ok and type(teams) == "table" and type(teams.Presets) == "table") then
+		return
+	end
+	local preset = math.floor(tonumber(teams.Active) or 1)
+	for _, k in ipairs(teams.Presets[preset] or {}) do
+		if k == roll.Offer.Key then
+			roll.TeamState = "In"
+			roll.TeamToken = (roll.TeamToken or 0) + 1
+			H.paintTeam(roll)
+			return
+		end
+	end
+	-- (fix round 1) a standing offer (not one waiting for its TeamSet's answer) is read again
+	if roll.TeamState == "Offer" and roll.Revealed then
+		H.reoffer(roll)
 	end
 end
 

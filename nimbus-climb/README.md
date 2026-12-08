@@ -1020,7 +1020,12 @@ during a match.
 High graphics), a strip of eggs slides past and stops on yours (the strip comes from the server, nothing is staged to
 look close), the egg rises onto a lit plinth (a flat disc that takes the rarity's colour), shakes, glows through its cracks and bursts in rays and sparks
 inside a turning cloud ring (a gold flash for Legendary and better), and then the pet appears with its name and rarity,
-**SPIN AGAIN** and **DONE**. **x3** hatches three eggs side by side, cracking in the order the server rolled them. **Skip**
+**SPIN AGAIN** and **DONE**. A pet you already had says which copy it is ("1 of 3 Epic pets · copy 2") and, on a single
+egg, wears a green **GARDEN HELPER** tag on its nameplate. When the new pet beats the weakest pet of your active battle
+team (or the team has a free slot), its nameplate adds a sword line ("Power 2.14K · Stronger than Biscuit Bear!") and a
+green **Put in team** plank sits between SPIN AGAIN and DONE: one tap puts it in that pet's slot, and the plank reads
+**In your team** once the save comes back (a refused or unanswered change gives the plank back). An x3 offers the
+strongest such pet (**Put best in team**). **x3** hatches three eggs side by side, cracking in the order the server rolled them. **Skip**
 (or Esc / gamepad B) jumps to the reveal at any moment, from the very first frame. **Fast hatch** (on the Eggs tab's
 rail, or its header when there is no rail, and in the cutscene's bottom bar) shortens a single egg from about 5.8 to 1.9 seconds and x3 from 7.2 to 2.7; it is
 saved with your profile, so it follows you to other devices. The camera and your character are never touched: the
