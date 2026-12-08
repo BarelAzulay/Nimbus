@@ -702,7 +702,7 @@ local function clientScenarios()
 						label = c
 					end
 				end
-				out[#out + 1] = { Box = ink(d), Label = label }
+				out[#out + 1] = { Box = ink(d), Label = label, Obj = d, Slot = (d.Parent and d.Parent.Name == "ToastSlot" and d.Parent:IsA("GuiObject")) and d.Parent or nil }
 			end
 		end
 		return out
@@ -773,7 +773,39 @@ local function clientScenarios()
 							end
 						end
 					end
-					KC.advance(7) -- (the toasts' 6 s and their slide out: the next case starts with an empty column)
+					-- (round 1) where the room holds one toast beside the guide the other waits (NotifyController's WAIT): none is
+					-- lost - both toasts are read before the column empties - and the one that comes back keeps off the guide and
+					-- the window too, where it rests (a toast sliding in or out moves across its slot: NotifyController's slide,
+					-- which this lane does not touch, carries a leaving toast of the left column over the window for a moment).
+					-- Drained to an empty column (up to 40 s of mock time), so the next case starts with none
+					local seen, late, quiet, judged = {}, {}, 0, 0
+					for _ = 1, 80 do
+						local g2 = guideNow()
+						local shownNow = toasts()
+						for _, c in ipairs(shownNow) do
+							local text = c.Label and tostring(c.Label.Text) or ""
+							seen[text:find("Not enough", 1, true) and "bad" or (text:find("+25", 1, true) and "token" or text)] = true
+							local resting = c.Slot == nil or math.abs(c.Obj.AbsolutePosition.X - c.Slot.AbsolutePosition.X) < 1
+							judged = judged + (resting and 1 or 0)
+							local hit = (resting and g2.Ink and air(g2.Ink, c.Box) < MIN_GAP) and ("the guide " .. show(g2.Ink)) or nil
+							for _, d in ipairs(docks) do
+								hit = hit or ((resting and air(d, c.Box) < MIN_GAP) and ("the window " .. show(d)) or nil)
+							end
+							if hit and #late < 3 then
+								late[#late + 1] = fmt("'%s' %s on %s", text, show(c.Box), hit)
+							end
+						end
+						quiet = (#shownNow == 0) and (quiet + 1) or 0
+						if seen.bad and seen.token and quiet >= 4 then
+							break
+						end
+						KC.advance(0.5)
+					end
+					T.check(seen.bad == true and seen.token == true, tag .. ": none lost: both toasts were read before the column emptied (the second waited its turn)",
+						fmt("'+25 cloud tokens' %s, 'Not enough cloud tokens' %s", tostring(seen.token == true), tostring(seen.bad == true)))
+					T.check(judged > 0 and #late == 0, tag .. ": every toast shown after the two were raised (the one that waited included) keeps " .. MIN_GAP .. " px off the guide and the window where it rests",
+						fmt("%d resting samples; %s", judged, table.concat(late, "; ")))
+					T.check(#toasts() == 0, tag .. ": (teardown) the column is empty before the next case", tostring(#toasts()))
 				end)
 			end
 		end)
