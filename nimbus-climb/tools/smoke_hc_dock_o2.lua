@@ -808,6 +808,64 @@ local function clientScenarios()
 					T.check(#toasts() == 0, tag .. ": (teardown) the column is empty before the next case", tostring(#toasts()))
 				end)
 			end
+			-- (round 1) a toast too long for the room beside the guide (the playtest's long Index toast, three lines or more in
+			-- the column beside the window) is never sent onto the docked window by the guide: where no room beside the guide
+			-- holds it, the column takes its room as with no guide (NotifyController's fallback; the toast may stand over the
+			-- guide then: the window comes first). Measured against the same toast beside the same window with the tutorial off
+			-- (O1's own place for it): where that keeps off the window, so does the toast beside the guide
+			local LONG = "Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index."
+			local function longToast(tag, size, docks)
+				KC.toClient("Notify", LONG, "token", 6)
+				KC.advance(1.2)
+				local shownToasts = toasts()
+				local c = shownToasts[1]
+				if not T.check(#shownToasts == 1, tag .. ": (setup) the long toast shows", tostring(#shownToasts)) then
+					KC.advance(8)
+					return nil
+				end
+				local on = {}
+				for _, d in ipairs(docks) do
+					if air(d, c.Box) < MIN_GAP then
+						on[#on + 1] = fmt("window %s air %.1f", show(d), air(d, c.Box))
+					end
+				end
+				local wholeT = c.Label ~= nil and onScreen(c.Box, size[1], size[2])
+				if c.Label then
+					local hT = wrappedH(c.Label)
+					local lr = rect(c.Label)
+					wholeT = wholeT and hT <= (lr.B - lr.Y) + 0.5 and not tostring(c.Label.Text):find("%.%.%.$")
+				end
+				T.check(wholeT, tag .. ": the long toast is whole (on the screen, every line of its text)", "card " .. show(c.Box))
+				KC.advance(8)
+				return { Box = c.Box, OnWindow = table.concat(on, "; ") }
+			end
+			for _, case in ipairs(cases) do
+				local size, win, want = case[1], case[2], case[3]
+				if win.Id == "index" or win.Id == "garden" then
+					at(size[1], size[2], "hc o2 long toast beside " .. win.Id, function(tag)
+						tutorialOff()
+						win.Open()
+						local plain = longToast(tag .. " (tutorial off)", size, openDocks())
+						closeAll()
+						KC.advance(1)
+						tutorialFolded(win.Step)
+						win.Open()
+						local docks = openDocks()
+						if not T.check(guideNow().Kind == want and #docks >= 1, tag .. ": (setup) the guide (" .. want .. ") shows beside the docked window", guideNow().Kind) then
+							return
+						end
+						local guide = guideNow().Ink
+						local withGuide = longToast(tag, size, docks)
+						if plain and withGuide then
+							T.info(fmt("%s: the long toast %s with the tutorial off%s; %s beside the guide %s%s", tag, show(plain.Box),
+								plain.OnWindow ~= "" and (" (on the window there: " .. plain.OnWindow .. ")") or "", show(withGuide.Box), show(guide),
+								withGuide.OnWindow ~= "" and (" (on the window: " .. withGuide.OnWindow .. ")") or ""))
+							T.check(plain.OnWindow ~= "" or withGuide.OnWindow == "", tag .. ": the guide never sends the long toast onto the docked window (it keeps off it with the tutorial off, so it does beside the guide)",
+								fmt("tutorial off %s; beside the guide %s %s", show(plain.Box), show(withGuide.Box), withGuide.OnWindow))
+						end
+					end)
+				end
+			end
 		end)
 		T.check(ok, "hc o2 toast: the cases ran", tostring(err))
 		restoreMeasure()
