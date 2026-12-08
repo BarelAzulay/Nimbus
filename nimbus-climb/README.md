@@ -386,8 +386,8 @@ Pet Index, the Pet Garden, the Food Machine, the Dungeon, the Ring), the folded 
 window, or only Nimbus' tile shows where the strip has no room (on most phones held sideways); a tap on the tile does
 nothing while the window is open, and the full strip is back when it closes. A message that pops up meanwhile keeps
 clear of the strip and the tile wherever the room beside the window holds it (where it holds only one, the next waits
-its turn); on the smallest phones a message too tall for that room, such as the Food Machine's feed message, stands
-over the tile until it goes. The **Skip tutorial** link
+its turn); a message too tall for the room above the tile, such as the Food Machine's feed message on a small phone,
+has the tile step aside until it goes, and the tile comes back. The **Skip tutorial** link
 ends it (it asks first). Your step is saved, so the tutorial continues where you left off.
 
 ## The village

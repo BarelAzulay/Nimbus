@@ -165,6 +165,7 @@ local K = {
 	LAYOUT_EVERY = 0.5,
 	COVER_EVERY = 0.15, -- (C17 review) seconds between two reads of a covering window's ink over the guide (Cover.underWindow)
 	DOCK_WAIT = 1, -- (held-calls O2, stand-in gate 2) at most this long out of sight while a closed window's dock is still listed
+	TOAST_AIR = 4, -- (held-calls O2, owner decision 31) screen px of ink a toast card keeps off the lone tile, else it steps aside
 	PORTRAIT_STEP = 1 / 30,
 	PORTRAIT_FOLDED_STEP = 1 / 15, -- the folded bubble keeps flapping at half the rate (bug batch 2 #23; phone battery)
 	FINALE_SECONDS = 4.5,
@@ -1990,7 +1991,8 @@ local function layout()
 				-- picture has it: O1's toast column takes the room left of the window from its top, under the menu tiles, and
 				-- keeps off the tile (NotifyController's TOAST_OBSTACLES, the Fable gate's round 1). At 568 x 320 that room holds
 				-- one two-line toast (206 - 262) over the tile only with the tile this low (268 - 313; at the edge's 20 px it lay
-				-- 7 px under the toast); at 640 x 360 and 667 x 375 one toast stands over it and the next waits. (Opus stand-in
+				-- 7 px under the toast); at 640 x 360 and 667 x 375 one toast stands above it and the next waits, and one too tall
+				-- for that room has the tile step aside while it shows (owner decision 31, R.toastYield). (Opus stand-in
 				-- gate 2) MIN_AIR is inside a phone's home-indicator / gesture edge: safe only because the tile takes no tap
 				-- beside a docked window (R.tileTap is nil there). Should T1's answer make it take one, this spot goes back to
 				-- the touch edge (K.TOUCH_EDGE) first (R.tileTap's comment)
@@ -2981,8 +2983,11 @@ local function setPanelShown(on)
 		out.Completed:Connect(function()
 			if not S.shown and UI.Root then
 				UI.Root.Visible = false
-				-- (C17 review) a guide that slid out unseen under a window is whole again for its next show
+				-- (C17 review) a guide that slid out unseen under a window is whole again for its next show (held-calls O2,
+				-- decision 31: and not aside for a toast)
 				UI.Slide.Visible = true
+				UI.Slide:SetAttribute("ToastYield", nil)
+				S.toastYield = nil
 			end
 		end)
 	end
@@ -5102,6 +5107,43 @@ function Cover.underWindow()
 	return false
 end
 
+-- (held-calls O2, owner decision 31: the tile steps aside) true while a shown toast card of NotifyController's column draws
+-- within K.TOAST_AIR of the lone tile's place, where it is or where it rests (its slot: the card slides in to it and out
+-- of it): a toast too tall for the room above the tile is placed as with no guide and stands over it (NotifyController's
+-- fallback); one the room holds keeps off it. The card's own ink (its box and wood edge), as NotifyController keeps it off.
+-- Step hides the tile meanwhile and shows it again as soon as no card meets its place (the toast's expiry, a toast that
+-- fits above the tile, the next step; the window's close ends the lone tile itself). The Slide's ToastYield attribute
+-- tells NotifyController the tile is only aside, so its place still counts for the column (the same place, the next waits)
+function R.toastYield()
+	local pg = playerGui()
+	local notify = pg and pg:FindFirstChild("NimbusNotify")
+	local stack = notify and notify:IsA("ScreenGui") and notify.Enabled and notify:FindFirstChild("ToastStack", true)
+	local place = stack and Cover.guideInk()
+	if not place then
+		return false
+	end
+	local cur = stack
+	while cur and cur ~= notify do
+		if cur:IsA("GuiObject") and not cur.Visible then
+			return false
+		end
+		cur = cur.Parent
+	end
+	local a = K.TOAST_AIR
+	for _, slot in ipairs(stack:GetChildren()) do
+		local card = slot:IsA("GuiObject") and slot.Visible and slot:FindFirstChild("Toast")
+		if card and card:IsA("GuiObject") and card.Visible and card.AbsoluteSize.X > 1 and card.AbsoluteSize.Y > 1 then
+			local r = inkRect(card)
+			for _, dx in ipairs({ 0, card.AbsolutePosition.X - slot.AbsolutePosition.X }) do
+				if r.x0 - dx < place.x1 + a and place.x0 - a < r.x1 - dx and r.y0 < place.y1 + a and place.y0 - a < r.y1 then
+					return true
+				end
+			end
+		end
+	end
+	return false
+end
+
 -- (playtest 2026-11-28 C4 review 2) a change of device: the shown step's body and objective in the new words, in place.
 -- Through applyState a step that names a key read as new words from Nimbus: a card the player had folded unfolded again
 -- (S.manual) and the body typed out again at every switch between touch and keyboard on a touch laptop
@@ -5178,6 +5220,14 @@ function TutorialController.Step(dt)
 	-- every COVER_EVERY s and at once when a window comes or goes. Written only while the panel shows (C17 review: a guide
 	-- sent away under a window popped back in for its slide-out); the slide-out's end makes it whole again
 	if S.shown and UI.Slide then
+		-- (held-calls O2, owner decision 31) the lone tile beside a docked window steps aside while a toast stands over its
+		-- place (R.toastYield: one too tall for the room above it), read every frame so it goes as the toast is placed there
+		-- and is back as soon as no card (nor its slot) meets it
+		local yield = covered and S.stripChip == true and #Cover.docks() > 0 and R.toastYield() == true
+		if yield ~= (S.toastYield == true) then
+			S.toastYield = yield
+			S.coverRead = 0
+		end
 		S.coverRead = (S.coverRead or 0) - dt
 		if S.coverRead <= 0 then
 			S.coverRead = K.COVER_EVERY
@@ -5186,6 +5236,12 @@ function TutorialController.Step(dt)
 				ok, under = pcall(Cover.underWindow)
 			end
 			local hide = (ok and under == true) or S.dockWait ~= nil
+			-- aside for a toast only: NotifyController still counts the tile's place (shownUpTo's ToastYield)
+			local aside = (S.toastYield == true and not hide) or nil
+			if UI.Slide:GetAttribute("ToastYield") ~= aside then
+				UI.Slide:SetAttribute("ToastYield", aside)
+			end
+			hide = hide or S.toastYield == true
 			if UI.Slide.Visible == hide then
 				UI.Slide.Visible = not hide
 			end
