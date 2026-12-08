@@ -33,7 +33,16 @@
 --                        every toast that shows is whole (on the screen, its text's wrapped lines inside its label at real
 --                        widths). Where the room holds one toast beside the guide the second waits (NotifyController's WAIT):
 --                        none is lost, and where it rests it keeps off the guide and the window too. The playtest's long
---                        Index toast beside the guide keeps off the window wherever it does with the tutorial off
+--                        Index toast beside the guide keeps off the window wherever it does with the tutorial off.
+--                        (Opus stand-in gate 2, round 1) Beside the narrowed strip every toast keeps MIN_GAP of ink off the
+--                        menu's drawn tiles and fold tab. The Food Machine's own feed toasts (the ate-berries and level-up
+--                        lines, 84 - 140 px of ink) at the four sizes, as built (owner decision 22): one the room beside the
+--                        guide holds keeps MIN_GAP off it; one it cannot hold stands where it does with the tutorial off
+--                        (over the tile), whole and off the window at the gate sizes (568x320: no worse than the tutorial off)
+--   hc_o2_close          (Opus stand-in gate 2, round 1) beside the Pet Index, the Food Machine, the Dungeon and the Ring
+--                        window at 640x360, 667x375 and 844x390, the guide judged on every frame of 1/30 s while the window
+--                        opens (30 frames) and closes (75): never off the screen, on a touch key, a menu tile or the shown
+--                        vitals; 2.5 s after the close it is as before the window opened
 -- Red on held-calls 1fe29edd (the lane's cut): the strip hides under every one of these windows there
 -- (TutorialController's Cover.underWindow), so no strip and no tile shows beside any of them
 -- (evidence/hc-dock-o2/red_on_base.log). Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the
@@ -328,13 +337,15 @@ local function clientScenarios()
 		out.K = scaleOf(g.Strip or g.Root)
 		return out
 	end
-	-- the menu's tiles and its fold tab (MenuController's MenuColumn: its shown buttons), screen px
-	local function menuTiles()
+	-- the menu's tiles and its fold tab (MenuController's MenuColumn: its shown buttons), screen px. (stand-in round 1)
+	-- `drawnOnly`: only what draws (a toast is a plain Frame: lying over the fold tab's invisible tap pad, ToggleHit, takes
+	-- no tap, so a toast is measured against the drawn tiles and the drawn tab)
+	local function menuTiles(drawnOnly)
 		local menu = pg():FindFirstChild("NimbusMenu")
 		local column = menu and menu:FindFirstChild("MenuColumn", true)
 		local out = {}
 		for _, d in ipairs(column and column:GetDescendants() or {}) do
-			if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 4 then
+			if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 4 and (not drawnOnly or draws(d)) then
 				out[#out + 1] = { Name = d.Name, Box = ink(d) }
 			end
 		end
@@ -405,33 +416,36 @@ local function clientScenarios()
 		end
 	end
 
-	-- the five windows, opened as the game opens them; each with the step that sends the player there
+	-- the five windows, opened as the game opens them; each with the step that sends the player there. (stand-in round 1)
+	-- Send: the open alone, no time passed (hc_o2_close samples the frames after it); Open: Send, then Wait s
 	local function windows()
 		local CC = client("Controllers/CareController")
-		return {
-			{ Id = "index", Name = "the Pet Index", Step = 6, Open = function()
+		local list = {
+			{ Id = "index", Name = "the Pet Index", Step = 6, Wait = 2.5, Send = function()
 				KC.toClient("OpenPanel", "Index", nil)
-				KC.advance(2.5)
 			end },
-			{ Id = "garden", Name = "the Pet Garden", Step = 11, Open = function()
+			{ Id = "garden", Name = "the Pet Garden", Step = 11, Wait = 2, Send = function()
 				CC.Open("Garden", { Slot = 4 })
-				KC.advance(2)
 			end },
-			{ Id = "feed", Name = "the Food Machine", Step = 14, Open = function()
+			{ Id = "feed", Name = "the Food Machine", Step = 14, Wait = 2, Send = function()
 				CC.Open("Feed", { Slot = 4 })
-				KC.advance(2)
 			end },
-			{ Id = "dungeon", Name = "the Dungeon window", Step = 17, Open = function()
+			{ Id = "dungeon", Name = "the Dungeon window", Step = 17, Wait = 1.5, Send = function()
 				KC.toClient("DungeonState", "Lobby", { Parties = {}, Record = { Best = 4, Cleared = { true, true, true, true }, Runs = 12, Clears = 7 } })
 				KC.advance(0.3)
 				KC.toClient("OpenPanel", "Dungeon", { Floor = 3 })
-				KC.advance(1.5)
 			end },
-			{ Id = "ring", Name = "the Ring window", Step = 20, Open = function()
+			{ Id = "ring", Name = "the Ring window", Step = 20, Wait = 2.5, Send = function()
 				KC.toClient("OpenPanel", "Ring", {})
-				KC.advance(2.5)
 			end },
 		}
+		for _, win in ipairs(list) do
+			win.Open = function()
+				win.Send()
+				KC.advance(win.Wait)
+			end
+		end
+		return list
 	end
 	-- where the owner's pick wants the strip (it fits whole there) rather than the lone tile
 	local STRIP_CASES = { ["844x390 garden"] = true, ["844x390 feed"] = true }
@@ -764,6 +778,19 @@ local function clientScenarios()
 								end
 								T.check(#onWin == 0, tag .. fmt(": with %d toast(s) raised toast %d keeps %d px off the docked window", i, j, MIN_GAP),
 									fmt("toast %s | %s", show(c.Box), table.concat(onWin, "; ")))
+								-- (stand-in round 1, gate 2 minors 2 / 6) beside the narrowed strip the column stands under it, left of the
+								-- centre band: every toast of it (the lower one too) keeps MIN_GAP of ink off the menu's drawn tiles and its
+								-- fold tab (the lower toast stood 3.4 px from the tab at 844x390)
+								if want == "strip" then
+									local near = {}
+									for _, t in ipairs(menuTiles(true)) do
+										if air(t.Box, c.Box) < MIN_GAP then
+											near[#near + 1] = fmt("the menu's %s %s air %.1f", t.Name, show(t.Box), air(t.Box, c.Box))
+										end
+									end
+									T.check(#near == 0, tag .. fmt(": with %d toast(s) raised toast %d keeps %d px of ink off the menu's drawn tiles and fold tab", i, j, MIN_GAP),
+										fmt("toast %s | %s", show(c.Box), table.concat(near, "; ")))
+								end
 								local wholeT, how = c.Label ~= nil and onScreen(c.Box, size[1], size[2]), "no label"
 								if c.Label then
 									local hT, lines = wrappedH(c.Label)
@@ -868,6 +895,107 @@ local function clientScenarios()
 					end)
 				end
 			end
+			-- (stand-in round 1, gate 2 major 1) the Food Machine's own feed toasts, through NotifyController's Notify path:
+			-- PetCareService sends ONE toast per feed (the ate-berries line, else the level-up line; the evolve one, with "(max)",
+			-- the longest), and the tutorial's step 14 'Snack Time!' completes on that feed, beside the docked Food Machine. The
+			-- rule as built (owner decision 22 "as built"; owner question 1 of the stand-in gate 2 asks whether it stands): a toast
+			-- the room beside the guide holds keeps MIN_GAP off the guide; one it cannot hold (beside the tile at 568x320, 640x360
+			-- and 667x375 every one of these: 96 - 140 px of ink in 58 - 85 px of room over the tile) is placed as with no guide,
+			-- its box the same as with the tutorial off, so it stands over the tile; at the gate sizes it is whole and keeps
+			-- MIN_GAP off the window (at 568x320, not a gate size - owner decision 25 - the guide makes it no worse than the
+			-- tutorial off does: O1's own place there runs off the screen or onto the window for the two longest). Beside the
+			-- narrowed strip at 844x390 every feed toast keeps off the strip, and MIN_GAP of ink off the menu's drawn tiles and
+			-- fold tab
+			local FEED = {
+				"Biscuit Bear ate 2130 berries: +320 XP (620/1065 to Lv 13)",
+				"Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30",
+				"Pebble Pup reached Lv 20: Ready to evolve! Power 312, Health 1.2K, Speed 98",
+				"Pebble Pup reached Lv 20 (max): Ready to evolve! Power 312, Health 1.2K, Speed 98",
+			}
+			local function drained()
+				for _ = 1, 40 do
+					if #toasts() == 0 then
+						return true
+					end
+					KC.advance(0.5)
+				end
+				return #toasts() == 0
+			end
+			-- one feed toast raised: its ink box, whole?, the window it lies on ("" when none), the drawn menu tiles within
+			-- MIN_GAP of its ink ("" when none)
+			local function feedToast(tag, text, size, docks)
+				KC.toClient("Notify", text, "good", 5)
+				KC.advance(1.2)
+				local list = toasts()
+				local c = list[1]
+				if not T.check(#list == 1 and c.Label ~= nil, tag .. ": (setup) the feed toast shows, alone", tostring(#list)) then
+					drained()
+					return nil
+				end
+				local hT = wrappedH(c.Label)
+				local lr = rect(c.Label)
+				local on, near = {}, {}
+				for _, d in ipairs(docks) do
+					if air(d, c.Box) < MIN_GAP then
+						on[#on + 1] = fmt("window %s air %.1f", show(d), air(d, c.Box))
+					end
+				end
+				for _, t in ipairs(menuTiles(true)) do
+					if air(t.Box, c.Box) < MIN_GAP then
+						near[#near + 1] = fmt("the menu's %s %s air %.1f", t.Name, show(t.Box), air(t.Box, c.Box))
+					end
+				end
+				local out = { Box = c.Box, OnWindow = table.concat(on, "; "), NearTiles = table.concat(near, "; "),
+					Whole = onScreen(c.Box, size[1], size[2]) and hT <= (lr.B - lr.Y) + 0.5 and not tostring(c.Label.Text):find("%.%.%.$") }
+				T.check(drained(), tag .. ": (teardown) the feed toast goes before the next", tostring(#toasts()))
+				return out
+			end
+			local feedWin = list[3]
+			for _, size in ipairs(SIZES) do
+				local want = STRIP_CASES[fmt("%dx%d feed", size[1], size[2])] and "strip" or "tile"
+				at(size[1], size[2], "hc o2 feed toasts beside feed", function(tag)
+					tutorialOff()
+					feedWin.Open()
+					local plain = {}
+					for n, text in ipairs(FEED) do
+						plain[n] = feedToast(tag .. fmt(" feed toast %d (tutorial off)", n), text, size, openDocks())
+					end
+					closeAll()
+					KC.advance(1)
+					tutorialFolded(feedWin.Step)
+					feedWin.Open()
+					local docks = openDocks()
+					local g = guideNow()
+					if not T.check(g.Kind == want and #docks >= 1, tag .. ": (setup) the guide (" .. want .. ") shows beside the docked Food Machine", g.Kind) then
+						return
+					end
+					for n, text in ipairs(FEED) do
+						local t = tag .. fmt(" feed toast %d", n)
+						local c = feedToast(t, text, size, docks)
+						if c and plain[n] then
+							local a = air(g.Ink, c.Box)
+							local same = math.abs(c.Box.X - plain[n].Box.X) <= 0.5 and math.abs(c.Box.Y - plain[n].Box.Y) <= 0.5
+								and math.abs(c.Box.R - plain[n].Box.R) <= 0.5 and math.abs(c.Box.B - plain[n].Box.B) <= 0.5
+							T.info(fmt("%s: '%s' %s (%.0f px tall) beside the %s %s: air %.1f%s; %s with the tutorial off", t, text:sub(1, 24), show(c.Box), c.Box.B - c.Box.Y,
+								want, show(g.Ink), a, a < 0 and fmt(" (over the %s by %.1f px)", want, -a) or "", show(plain[n].Box)))
+							if size[1] == 568 then
+								T.check((c.Whole or not plain[n].Whole) and (c.OnWindow == "" or plain[n].OnWindow ~= ""),
+									t .. ": (568x320, not a gate size: owner decision 25) the guide makes the feed toast no less whole and puts it on the window no more than the tutorial off does",
+									fmt("%s %s | tutorial off %s %s", show(c.Box), c.OnWindow, show(plain[n].Box), plain[n].OnWindow))
+							else
+								T.check(c.Whole and c.OnWindow == "", t .. ": the feed toast is whole (on the screen, every line of its text) and keeps " .. MIN_GAP .. " px off the docked window",
+									fmt("%s | %s", show(c.Box), c.OnWindow))
+							end
+							T.check(a >= MIN_GAP or (want == "tile" and same), t .. ": the feed toast keeps " .. MIN_GAP .. " px off the " .. want
+								.. ", or (as built, beside the tile) one the room above the tile cannot hold stands where it does with the tutorial off",
+								fmt("'%s' %s; the %s %s, air %.1f; tutorial off %s", text, show(c.Box), want, show(g.Ink), a, show(plain[n].Box)))
+							if want == "strip" then
+								T.check(c.NearTiles == "", t .. ": the feed toast keeps " .. MIN_GAP .. " px of ink off the menu's drawn tiles and fold tab", show(c.Box) .. " | " .. c.NearTiles)
+							end
+						end
+					end
+				end)
+			end
 		end)
 		T.check(ok, "hc o2 toast: the cases ran", tostring(err))
 		restoreMeasure()
@@ -878,6 +1006,122 @@ local function clientScenarios()
 			tutorialOff()
 		end
 		KC.flushErrors("hc_o2_tile_vs_toast")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_o2_close (Opus stand-in gate 2, major: the window closes beside the lone tile)
+	------------------------------------------------------------------------------------------------------------------
+	-- the guide's ink, one frame: off the screen, within MIN_GAP of a touch key (RUN, DASH, the thumbstick ring), a menu
+	-- tile (its tap pad too) or the shown vitals -> the hits
+	local function guideHits(g, w, h)
+		local hits = {}
+		if not onScreen(g.Ink, w, h) then
+			hits[#hits + 1] = "off the screen"
+		end
+		for _, key in ipairs(touchKeys(h)) do
+			if air(g.Ink, key.Box) < MIN_GAP then
+				hits[#hits + 1] = fmt("%s %.1f", key.Name, air(g.Ink, key.Box))
+			end
+		end
+		for _, t in ipairs(menuTiles()) do
+			if air(g.Ink, t.Box) < MIN_GAP then
+				hits[#hits + 1] = fmt("the menu's %s %.1f", t.Name, air(g.Ink, t.Box))
+			end
+		end
+		local v = vitals()
+		if v and air(g.Ink, v) < MIN_GAP then
+			hits[#hits + 1] = fmt("the vitals %.1f", air(g.Ink, v))
+		end
+		return hits
+	end
+	-- `n` frames of 1/30 s, the guide judged on each: -> the frames with a hit, the first few of them (each change of the
+	-- guide's form or place is logged)
+	local function frames(tag, w, h, n)
+		local last, bad, count = nil, {}, 0
+		for f = 1, n do
+			KC.advance(1 / 30)
+			local g = guideNow()
+			local key = g.Kind .. " " .. show(g.Ink)
+			if key ~= last then
+				T.info(fmt("%s: frame %d (%.2f s) the guide %s", tag, f, f / 30, key))
+				last = key
+			end
+			if g.Ink then
+				local hits = guideHits(g, w, h)
+				if #hits > 0 then
+					count = count + 1
+					if #bad < 6 then
+						bad[#bad + 1] = fmt("frame %d %s %s: %s", f, g.Kind, show(g.Ink), table.concat(hits, ", "))
+					end
+				end
+			end
+		end
+		return count, bad
+	end
+	-- the windows' Close, with no time passed (closeAll waits 0.6 s)
+	local function closeNow()
+		for _, name in ipairs({ "Controllers/PetsController", "Controllers/IndexController", "Controllers/MenuController",
+			"Controllers/DailyController", "Controllers/ShopController", "Controllers/ArenaController", "Controllers/CareController",
+			"Controllers/DungeonController", "Controllers/RaidGateController" }) do
+			local m = client(name)
+			if m and type(m.Close) == "function" then
+				pcall(m.Close, true)
+			end
+		end
+		local MMC = client("Controllers/MainMenuController")
+		if MMC and type(MMC.CloseWindows) == "function" then
+			pcall(MMC.CloseWindows)
+		end
+	end
+	-- Beside the Pet Index, the Food Machine, the Dungeon and the Ring window at 640x360, 667x375 and 844x390: the window
+	-- opens (its first 30 frames) and closes (75 frames, 2.5 s), the guide judged on every frame of 1/30 s: never drawn off
+	-- the screen, on a touch key, a menu tile or the vitals (the lone tile lay on the vitals card while the closing window
+	-- was still listed as docked, then the strip swept up from the screen's foot: its 0.25 s tween); after the close the
+	-- guide is as it was before the window opened
+	S.hc_o2_close = guarded("hc_o2_close", function()
+		local TC = client("Controllers/TutorialController")
+		if not T.check(TC ~= nil and type(TC.Metrics) == "table" and KC ~= nil, "hc o2 close: (setup) TutorialController and the client helpers load") then
+			return
+		end
+		local before = TC.GetState and TC.GetState() or nil
+		local restoreMeasure = realMetrics(TC)
+		local ok, err = pcall(function()
+			local list = windows()
+			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+				local w, h = size[1], size[2]
+				for _, win in ipairs({ list[1], list[3], list[4], list[5] }) do
+					at(w, h, "hc o2 close " .. win.Id, function(tag)
+						tutorialFolded(win.Step)
+						local g0 = guideNow()
+						win.Send()
+						local nOpen, badOpen = frames(tag .. " opening", w, h, 30)
+						KC.advance(math.max(0, win.Wait - 1))
+						local g1 = guideNow()
+						if not T.check(#openDocks() >= 1 and (g1.Kind == "tile" or g1.Kind == "strip"), tag .. ": (setup) " .. win.Name .. " is docked, the guide beside it", g1.Kind .. " " .. show(g1.Ink)) then
+							return
+						end
+						T.check(nOpen == 0, tag .. ": while the window opens (30 frames) the guide is never drawn off the screen, on a touch key, a menu tile or the vitals",
+							fmt("%d frame(s); %s", nOpen, table.concat(badOpen, " | ")))
+						closeNow()
+						local nClose, badClose = frames(tag .. " closing", w, h, 75)
+						T.check(nClose == 0, tag .. ": while the window closes (75 frames) the guide is never drawn off the screen, on a touch key, a menu tile or the vitals",
+							fmt("%d frame(s); %s", nClose, table.concat(badClose, " | ")))
+						local g2 = guideNow()
+						T.check(g2.Kind == g0.Kind and show(g2.Ink) == show(g0.Ink), tag .. ": 2.5 s after the close the guide is as before the window opened",
+							g0.Kind .. " " .. show(g0.Ink) .. " -> " .. g2.Kind .. " " .. show(g2.Ink))
+					end)
+				end
+			end
+		end)
+		T.check(ok, "hc o2 close: the cases ran", tostring(err))
+		restoreMeasure()
+		if before then
+			KC.toClient("TutorialState", before)
+			KC.advance(1)
+		else
+			tutorialOff()
+		end
+		KC.flushErrors("hc_o2_close")
 	end)
 
 	return S
