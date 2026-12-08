@@ -413,7 +413,7 @@ local function mod(name)
 	local cached = Mods[name]
 	if cached == nil then
 		local loaded
-		if name == "CloudUI" or name == "PixelCrisp" then
+		if name == "CloudUI" or name == "PixelCrisp" or name == "NeonKit" then -- (held-calls O2: NeonKit.OpenDocks)
 			loaded = loadModule(Client:FindFirstChild("UI"), name, 5)
 		elseif name == "PetPicker" then -- (2026-11-28 playtest C17 review: windowCovering, the garden picker)
 			loaded = loadModule(Client:FindFirstChild("UI"), name)
@@ -1375,6 +1375,19 @@ local function arenaSideRect()
 	return nil
 end
 
+-- (held-calls O2; T1 "decided in plan" until the owner answers, PLAN section 4b / 8) what a tap on Nimbus' portrait does
+-- now: "open" (folded, it opens the card; open, it folds it: as before), or nil while a window covers the guide
+-- (S.windowOpen: a docked window beside the narrowed strip or the lone tile, PLAN 4b). Nil: the portrait is no button - it
+-- opens no card, closes no window and takes no tap from anything under it (layout hides its Toggle; the tap handler asks
+-- here too). The owner's answer to T1 is a change in this one function (a card opened over a window would also have to
+-- pass collapsed()'s window rule)
+function R.tileTap()
+	if S.windowOpen then
+		return nil
+	end
+	return "open"
+end
+
 -- (Pitch 2 03 B) lays the folded guide out as the quest strip at `x, y` (gui px), `w` design px wide, or as the portrait
 -- chip alone (`chip`): the strip's parts, the portrait on its left end, the "+" only while the card can open
 local function placeStrip(w, chip)
@@ -1844,6 +1857,14 @@ local function layout()
 			if hud.TopRightLeft > 0 and top < hud.TopRightBottom + K.GAP * k then
 				rightLimit = math.min(rightLimit, hud.TopRightLeft - K.STRIP_DOCK_GAP - K.STRIP_EDGE * k)
 			end
+			-- (held-calls O2, the owner's pick DOCK-B A) the strip narrows to the room left of a docked window it would meet,
+			-- STRIP_DOCK_GAP of air past its own wood edge (whole beside the Pet Garden and the Food Machine at 844 x 390);
+			-- under STRIP_MIN_W it folds to the portrait chip below, whose spot keeps clear of the window too
+			for _, d in ipairs(Cover.docks()) do
+				if d.x1 > left and d.y1 > top and d.y0 < top + h2 then
+					rightLimit = math.min(rightLimit, d.x0 - K.STRIP_DOCK_GAP - K.STRIP_EDGE * k)
+				end
+			end
 			stripW = math.min(K.STRIP_W, math.floor((rightLimit - left) / k))
 			dockBlocked = keyIn(left, left + stripW * k, top, top + h2) ~= nil
 		end
@@ -1883,6 +1904,10 @@ local function layout()
 					end
 				end
 				wide[#wide + 1] = thumbstickRect(area)
+				-- (held-calls O2) and off every docked window: the lone tile stands beside it, never under it
+				for _, r in ipairs(Cover.docks()) do
+					wide[#wide + 1] = r
+				end
 			end
 			local blocks = bottomLeftRects()
 			local function clear(l, t, col, gap)
@@ -1951,6 +1976,13 @@ local function layout()
 					local t = col.y1 + dockPanel
 					spots[#spots + 1] = { leftFor(t, chipH), t }
 				end
+				-- (held-calls O2) beside a docked window the lone tile tries the room's foot first, right of Roblox's thumbstick
+				-- (a phone hides it for the window; it comes back when the window closes), as the owner's picture has it: the
+				-- toast column takes the room left of the window from its top (NotifyController), so the two keep apart (640 x
+				-- 360: a toast at 226 - 282 lay over a tile under the tiles at 236 - 281)
+				if #Cover.docks() > 0 then
+					table.insert(spots, 1, { edge, area.Y - edge - chipH })
+				end
 				local function search()
 					for _, gap in ipairs({ K.STRIP_DOCK_GAP, K.MIN_AIR }) do
 						for _, s in ipairs(spots) do
@@ -1986,6 +2018,9 @@ local function layout()
 	end
 	S.stripChip = folded and stripChip
 	S.chipAside = folded and stripChip and chipAside
+	-- (held-calls O2, T1 decided in plan) Nimbus' portrait takes a tap only while it does something (R.tileTap): beside a
+	-- docked window it is no button (hidden, it draws nothing: the frame and the model under it stay)
+	UI.Toggle.Visible = R.tileTap() ~= nil
 	applyGeometry(width, designH, bodyH, hintH, titleExtra)
 	if folded then
 		placeStrip(stripW, stripChip)
@@ -2509,8 +2544,8 @@ local function buildPanel()
 	end)
 	UI.Toggle.Activated:Connect(function()
 		if collapsed() then
-			if S.canOpen == false or S.windowOpen then
-				return -- the card has no room right now (a match on a short screen) or a window covers it
+			if S.canOpen == false or R.tileTap() ~= "open" then
+				return -- the card has no room right now (a match on a short screen) or a window covers it (R.tileTap)
 			end
 			S.manual = "expanded"
 		else
@@ -4997,6 +5032,21 @@ function Cover.guideInk()
 	end
 	local dx = slide.Position.X.Offset * math.max(0.01, UI.Scale.Scale)
 	return { x0 = box.x0 - dx, y0 = box.y0, x1 = box.x1 - dx, y1 = box.y1 }
+end
+
+-- (held-calls O2) the docked windows on screen (NeonKit.OpenDocks: screen px, the top bar included) in the guide's gui px
+-- { x0, y0, x1, y1 }; none without NeonKit
+function Cover.docks()
+	local kit = mod("NeonKit")
+	local ok, docks = false, nil
+	if kit and type(kit.OpenDocks) == "function" then
+		ok, docks = pcall(kit.OpenDocks)
+	end
+	local out, dy = {}, topInset()
+	for _, d in ipairs((ok and type(docks) == "table") and docks or {}) do
+		out[#out + 1] = { x0 = d.x0, y0 = d.y0 - dy, x1 = d.x1, y1 = d.y1 - dy }
+	end
+	return out
 end
 
 -- a covering window's ink meets the guide's (the strip beside the docked Ring window at 1920 x 1080 stays; the Ring window
