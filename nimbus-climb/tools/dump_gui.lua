@@ -4188,6 +4188,48 @@ do
 	end)
 end
 
+-- [held-calls hc-arena] begin
+-- (held-calls C52 fix round 1, Opus stand-in for Fable, owner decision 16; PLAN.md 2.3: a lane's own views in its own
+-- block) arena:raid:tier: the Raid page scrolled so its "Your tier" tile (the tier chip, the legend line naming the chips'
+-- icons and the chips) is in view: on a short landscape phone (844x390, 640x360) the tile sits under the page's fold, so
+-- arena:raid never showed it there. The page's scroller (Page_Raid.Scroll) gets the CanvasPosition that brings the tile's
+-- top 8 px under its top edge, never past the canvas' end; a note says where it scrolled
+do
+	local arenaBefore = SCENARIOS.arena
+	scenario("arena", function(view, arg, ...)
+		if tostring(view or ""):lower() ~= "raid" or tostring(arg or ""):lower() ~= "tier" then
+			return arenaBefore(view, arg, ...)
+		end
+		arenaBefore("raid")
+		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		local page = pg and pg:FindFirstChild("Page_Raid", true)
+		local scroll = page and page:FindFirstChild("Scroll")
+		local tile = scroll and scroll:FindFirstChild("TierLine", true)
+		if not (scroll and scroll:IsA("ScrollingFrame") and tile) then
+			note("arena:raid:tier: the Raid page's scroller or its TierLine tile was not found")
+			return
+		end
+		local top = scroll.AbsolutePosition.Y
+		local cp = scroll.CanvasPosition
+		-- the content's foot in canvas px (the scroller's children and its bottom padding), so the scroll stops at the end
+		local foot = 0
+		for _, c in ipairs(scroll:GetChildren()) do
+			if c:IsA("GuiObject") and c.Visible then
+				foot = math.max(foot, c.AbsolutePosition.Y + c.AbsoluteSize.Y - top + cp.Y)
+			end
+		end
+		local padding = scroll:FindFirstChildOfClass("UIPadding")
+		foot = foot + (padding and padding.PaddingBottom.Offset or 0)
+		local want = tile.AbsolutePosition.Y - top + cp.Y - 8
+		local y = math.max(0, math.min(want, foot - scroll.AbsoluteSize.Y))
+		scroll.CanvasPosition = Vector2.new(cp.X, y)
+		advance(0.4)
+		note(fmt("arena:raid:tier: the Raid page scrolled to y %.0f (the tile at %.0f in the canvas, the content's foot %.0f, the view %.0f tall)",
+			y, want + 8, foot, scroll.AbsoluteSize.Y))
+	end)
+end
+-- [held-calls hc-arena] end
+
 scenario("dungeon", function(view)
 	DGC.dungeon(view)
 end)
@@ -4250,6 +4292,345 @@ end)
 -- [owner: tutorial] begin
 -- (tutorial panel + pointer scenes for chapters 2-4)
 -- [owner: tutorial] end
+
+-- [owner: hc-fight] begin
+-- held-calls lane hc-fight, stage C (.superpowers/held-calls/PLAN.md section 4, "Render fixtures are this lane's own
+-- block"): the views that draw C21, I11 and I3 cannot show the new rows as the scenes above send them (a won round's
+-- LevelUps = 0, no Run.Ups, no dungeon End Ups, no Share message, toasts:burst fires its toasts on the client). This
+-- block wraps the scenes (nothing above is edited) and adds the payloads the server sends after stage S:
+--   battle:ring:next<n>          the won round's End with LevelUps = 3 ("3 level ups!")
+--   battle:ring:next<n>:tokens   the line the approved risk names (PLAN C21, review 9): +$279, +79 XP, +5 tokens, 3 level
+--                                ups. NOT A SERVER PAYLOAD: BattleCatalog.RingRewards pays Tokens only on a boss round's
+--                                first win (BossTokens, 100), which always carries the record line; the server's own
+--                                Tokens round is :boss below
+--   battle:ring:next<n>:record[0]  (Fable gate round 2) a record round: the record line ("New record! Cash x3"), 3 level
+--                                ups (record0: none)
+--   battle:ring:next10:boss[0|k|k0]  (Fable gate round 2) the Tokens round as the server sends it: round 10's first win,
+--                                BattleCatalog.RingRewards(10, ..., true)'s Xp (240), Tokens (100) and record line; Cash
+--                                375 (k: 34500, a five-figure garden), 3 level ups (0 / k0: none)
+--   (the between-round card's views measure as Roblox does: Theme.Measure takes the renderer's font metrics,
+--   homeRealMeasure, as the spectator's views; the card places the level-up words on a row of their own by their real
+--   width, which the mock's flat 0.5 em overstates)
+--   battle:ring:result<n>[:long] the run's last End with Run.Ups: Stormfang Lv 20 (ready to evolve), Obsidian Phoenix
+--                                and Magma Cub Lv 4; ":long": the catalog's three longest names, all ready, Lv 20
+--   battle:raid[:<phase>][:gold] a live Share at 0.18 after the scene (":gold": 0.30); a won raid gets its last Share
+--                                (Final) before the End, as BattleService sends it
+--   battle:<mode>:<phase>:five   (and dungeon:run:five) a five-enemy dungeon wave ("+3 more" at 360x640)
+--   battle:spectate:raid         a raid watched from the stands (three raiders, no InBattle)
+--   battle:spectate[:raid]:tutorial  the same with the tutorial's folded quest strip up first (step 18, chapter 3)
+--   dungeon:end                  the End's Ups (Stormfang Lv 20 ready, Magma Cub Lv 9)
+--   loss[:<view>]                the pet that reaches Lv 20 carries Ready (the loss screen's "ready to evolve!")
+--   toasts:burst:<a>[:<b>]:c21   toasts:burst without the synthetic level-up and round-won toasts (the server sends
+--                                none for a ring round after C21): the round's End with LevelUps = 3, the card alone
+--   pets:autofill                the Pets window right after Auto-fill best (the "Team filled" chip; no saved toast)
+--   toasts:raidwin               the won raid's card with the raid's win toast (the top raider and that raider's share)
+local HCF = { five = false }
+-- (Fable gate round 2) the between-round card's rounds: Boss = BattleCatalog.RingRewards' Xp, Tokens and record line
+HCF.RING = {
+	record = { Record = true },
+	record0 = { Record = true, LevelUps = 0 },
+	boss = { Boss = true, Cash = 375 },
+	boss0 = { Boss = true, Cash = 375, LevelUps = 0 },
+	bossk = { Boss = true, Cash = 34500 },
+	bossk0 = { Boss = true, Cash = 34500, LevelUps = 0 },
+}
+do
+	local function catalogName(id)
+		local PC = req("shared/PetCatalog", true)
+		local def = PC and type(PC.Get) == "function" and PC.Get(id) or nil
+		return (type(def) == "table" and def.Name) or id
+	end
+	-- the run's level-ups (Rewards.Run.Ups / the dungeon End's Ups): { Name, Level, Ready }
+	function HCF.ups(long)
+		if long then
+			local out = {}
+			for _, id in ipairs({ "starlight_unicorn", "frostling_penguin", "obsidian_phoenix" }) do
+				out[#out + 1] = { Name = catalogName(id), Level = 20, Ready = true }
+			end
+			return out
+		end
+		return { { Name = catalogName("stormfang"), Level = 20, Ready = true }, { Name = catalogName("obsidian_phoenix"), Level = 4 },
+			{ Name = catalogName("magma_cub"), Level = 4 } }
+	end
+	-- runs fn(...) with every Mock.ToClient passed through filter(remoteName, args, send, remote) first (args = { n, ... },
+	-- changed in place; send(remote, ...) sends an extra message before it)
+	function HCF.filtered(filter, fn, ...)
+		local orig = Mock.ToClient
+		Mock.ToClient = function(remote, ...)
+			local args = { n = select("#", ...), ... }
+			filter(remote and remote.Name, args, orig, remote)
+			return orig(remote, unpack(args, 1, args.n))
+		end
+		local ok, err = pcall(fn, ...)
+		Mock.ToClient = orig
+		if not ok then
+			error(err, 0)
+		end
+	end
+	-- a raid watched from the stands: three raiders (77, 78, 79), the local player in none of them
+	function HCF.spectateRaid()
+		local Sim = req("shared/BattleSim", true)
+		if not Sim then
+			fail("BattleSim missing")
+		end
+		local me, id, bossId = LocalPlayer.UserId, "dump_battle", "storm_titan"
+		local sim, why = Sim.new({ Seed = 11, Id = id, Mode = "Raid", Boss = bossId, Teams = {
+			{ Owner = 77, Side = 1, Pets = BCDUMP.team(3, 2, 26), Auto = true },
+			{ Owner = 78, Side = 1, Pets = BCDUMP.team(3, 4, 28), Auto = true },
+			{ Owner = 79, Side = 1, Pets = BCDUMP.team(3, 0, 30), Auto = true },
+		} })
+		if not sim then
+			fail("BattleSim.new failed: " .. tostring(why))
+		end
+		LocalPlayer:SetAttribute("InBattle", nil)
+		local d = BCDUMP.startPayload(sim, id, me, 0, { Raid = { Tier = "Starter", BossId = bossId } })
+		d.Names["79"] = "Mia"
+		toClient("BattleState", "Start", d, id)
+		BCDUMP.run(sim, id, 9)
+	end
+
+	local innerBattle = SCENARIOS.battle
+	SCENARIOS.battle = function(mode, phase, extra)
+		local m = (mode and mode ~= "") and mode:lower() or "fighter"
+		local p = (phase and phase ~= "") and phase:lower() or "fight"
+		local x = tostring(extra or ""):lower()
+		if m == "spectate" then
+			-- (I16) the spectator's cells fit their fighters' names with Theme.Measure (Hud.SetFit: the whole name, else its
+			-- base name), which Roblox answers with the font; the mock's flat 0.5 em said "Bamboo Panda" fits a 640 x 360 cell
+			-- and the render cut it. The renderer's metrics, as homepads' scene takes them
+			installMetrics()
+			homeRealMeasure(req("shared/Theme"))
+		end
+		if m == "spectate" and (p == "wallet" or x == "wallet") then
+			-- (review C) a real player's wallet, Cash, Gems and Tokens: on a short landscape phone the Gifts button stands left
+			-- of the three strips, in the band the spectator's card reaches into
+			local Cfg = req("shared/Config", true)
+			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Cash) or "Cash", 48200)
+			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Gems) or "Gems", 320)
+			advance(0.3)
+			if p == "wallet" then
+				phase, p = nil, "fight"
+			end
+		end
+		if m == "spectate" and (p == "tutorial" or x == "tutorial") then
+			-- (Fable gate round 1, I16) a new player still in the tutorial watching from the stands: chapter 3 sends them to the
+			-- Battle Arena and the raid floor, where spectating starts by itself, so the folded quest strip (step 18) is up
+			-- before the fight; the spectator's card keeps off it
+			tutorialMetrics()
+			toClient("TutorialState", tutorialPayload(18))
+			advance(5)
+			if p == "tutorial" then
+				phase, p = nil, "fight"
+			end
+		end
+		if m == "spectate" and p == "raid" then
+			HCF.spectateRaid()
+			return
+		end
+		if m == "ring" and p:match("^next") then
+			-- (Fable gate round 2, C21) the between-round card measures its level-up words with Theme.Measure, which Roblox
+			-- answers with the font: the renderer's metrics, as the spectator's views take them
+			homeRealMeasure(req("shared/Theme"))
+		end
+		-- (Fable gate round 2, C21) the record round and the server's own Tokens round (BattleCatalog.RingRewards)
+		local ringFx = nil
+		if m == "ring" and HCF.RING[x] then
+			local BCat = req("shared/BattleCatalog", true)
+			local round = tonumber(p:match("(%d+)$")) or 8
+			ringFx = {}
+			for k, v in pairs(HCF.RING[x]) do
+				ringFx[k] = v
+			end
+			if ringFx.Boss then
+				local rr = BCat and type(BCat.RingRewards) == "function" and BCat.RingRewards(round, 0, true) or nil
+				if type(rr) ~= "table" or not ((tonumber(rr.Tokens) or 0) > 0) then
+					fail("battle:ring:next" .. round .. ":" .. x .. ": not a boss round (BattleCatalog.RingRewards pays no Tokens)")
+				end
+				ringFx.Xp, ringFx.Tokens, ringFx.Record = rr.Xp, rr.Tokens, rr.Record == true
+				ringFx.Boss = nil
+			end
+		end
+		local five = x == "five" or HCF.five
+		local Sim = req("shared/BattleSim", true)
+		local spawn = Sim and Sim.SpawnEnemies
+		if five and spawn then
+			-- a fifth wild pet in the wave (the scene's own four, one more of the first kind)
+			Sim.SpawnEnemies = function(self, wave, opts)
+				if type(wave) == "table" and #wave == 4 and wave[1] then
+					local extraPet = {}
+					for k, v in pairs(wave[1]) do
+						extraPet[k] = v
+					end
+					extraPet.Key = tostring(extraPet.Key) .. "_hcf5"
+					extraPet.Level = (tonumber(extraPet.Level) or 24) + 1
+					extraPet.Boss = nil
+					table.insert(wave, 4, extraPet)
+				end
+				return spawn(self, wave, opts)
+			end
+		end
+		local ok, err = pcall(HCF.filtered, function(name, args, send, remote)
+			if name ~= "BattleState" or args[1] ~= "End" or type(args[2]) ~= "table" then
+				return
+			end
+			local e, rw = args[2], args[2].Rewards
+			if type(rw) ~= "table" then
+				return
+			end
+			if e.Mode == "Ring" then
+				if rw.Won and rw.Next then
+					rw.LevelUps = 3
+					if x == "tokens" then
+						-- (not a server payload: the plan's approved-risk line; see the block's head)
+						rw.Cash, rw.Xp, rw.Tokens = 279, 79, 5
+					end
+					for k, v in pairs(ringFx or {}) do
+						rw[k] = v
+					end
+				elseif rw.Final and type(rw.Run) == "table" then
+					rw.Run.Ups = HCF.ups(x == "long")
+				end
+			elseif e.Mode == "Raid" and tonumber(rw.Share) then
+				send(remote, "Share", { Share = rw.Share, Final = true }, args[3])
+			end
+		end, innerBattle, mode, phase)
+		if five and spawn then
+			Sim.SpawnEnemies = spawn
+		end
+		if not ok then
+			error(err, 0)
+		end
+		if m == "raid" and (p == "fight" or p == "full" or p == "ready" or p == "solo") then
+			toClient("BattleState", "Share", { Share = (x == "gold") and 0.30 or 0.18 }, "dump_battle")
+			advance(0.4)
+		end
+	end
+
+	local innerDungeon = SCENARIOS.dungeon
+	SCENARIOS.dungeon = function(view, extra)
+		HCF.five = tostring(extra or ""):lower() == "five"
+		local loot = tostring(view or ""):lower() == "loot"
+		if loot then
+			-- (review C, C21) the loot chip sizes itself to its words and the level-up count with Theme.Measure, which Roblox
+			-- answers with the font; the mock's flat 0.5 em drew "+70.." cut in the render. The renderer's metrics, as the
+			-- spectator's cells take them
+			installMetrics()
+			homeRealMeasure(req("shared/Theme"))
+		end
+		local ok, err = pcall(HCF.filtered, function(name, args, send, remote)
+			if name == "DungeonState" and args[1] == "End" and type(args[2]) == "table" and args[2].Cleared then
+				args[2].Ups = { { Name = catalogName("stormfang"), Level = 20, Ready = true }, { Name = catalogName("magma_cub"), Level = 9 } }
+			end
+			-- (review C: dungeon:loot left the room's fight up, so a phone's chip was its LEAVE alone and the loot never showed)
+			-- the room's fight ends as the server ends it (a cleared room: no result card) before the run walks on and pays
+			if loot and name == "DungeonState" and args[1] == "Run" and type(args[2]) == "table" and args[2].State == "Corridor" then
+				local battleRemote = remote and remote.Parent and remote.Parent:FindFirstChild("BattleState")
+				if battleRemote then
+					send(battleRemote, "End", { BattleId = "dump_battle", Mode = "Dungeon", Outcome = "Win", Won = true, Spectator = false, Reason = "Cleared",
+						Rewards = { Dungeon = true } }, "dump_battle")
+				end
+			end
+		end, innerDungeon, view)
+		HCF.five = false
+		if not ok then
+			error(err, 0)
+		end
+	end
+
+	local innerLoss = SCENARIOS.loss
+	SCENARIOS.loss = function(view, ...)
+		local LS = req("client/Controllers/LossScreen", true)
+		local show = LS and LS.Show
+		if show then
+			LS.Show = function(payload, ...)
+				for _, entry in ipairs(type(payload) == "table" and type(payload.Pets) == "table" and payload.Pets or {}) do
+					if type(entry) == "table" and (tonumber(entry.After) or 0) >= 20 and (tonumber(entry.Before) or 0) < 20 then
+						entry.Ready = true
+					end
+				end
+				return show(payload, ...)
+			end
+		end
+		local ok, err = pcall(innerLoss, view, ...)
+		if show then
+			LS.Show = show
+		end
+		if not ok then
+			error(err, 0)
+		end
+	end
+
+	local innerToasts = SCENARIOS.toasts
+	SCENARIOS.toasts = function(over, a, b, c)
+		if over == "raidstart" then
+			-- (review C) the raid's start toast as BattleService sends a fighter at the Start: on a short landscape phone the
+			-- fight strip shows its teaching sentence's strip form
+			SCENARIOS.battle("raid", "fight")
+			toClient("Notify", "You fight Storm Titan (Starter tier)! DASH out of glowing circles and lines.", "info", 4)
+			advance(0.9)
+			return
+		end
+		if over == "spectatedock" then
+			-- (review C) a spectator (no InBattle) with the Arena window docked beside the arena: no fight strip, the column
+			SCENARIOS.battle("spectate")
+			SCENARIOS.arena(a or "raid")
+			toClient("Notify", "Welcome back to Nimbus Climb! Your pets missed you.", "info", 4)
+			advance(0.9)
+			return
+		end
+		if over == "raidwin" then
+			-- the raid's win toast as EventService sends it after stage S (the top raider still in, that raider's paid share),
+			-- over the won raid's result card
+			SCENARIOS.battle("raid", "won")
+			toClient("Notify", "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%", "good", 6)
+			advance(0.9)
+			return
+		end
+		if over == "burst" and (a == "c21" or b == "c21" or c == "c21") then
+			a = (a ~= "c21") and a or nil
+			-- (Fable gate round 2) the between-round card measures as Roblox does (the block's head)
+			homeRealMeasure(req("shared/Theme"))
+			local Cfg = req("shared/Config", true)
+			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Cash) or "Cash", 48200)
+			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Gems) or "Gems", 320)
+			SCENARIOS.battle("ring", "fight3")
+			Mock.ClampWrappedLines = true
+			LocalPlayer:SetAttribute("InBattle", "dump_battle")
+			toClient("BattleState", "End", { BattleId = "dump_battle", Mode = "Ring", Outcome = "Win", Won = true, Spectator = false, Reason = "Wipe",
+				Rewards = { Won = true, Next = 4, Round = 3, Cash = 279, Xp = 79, Tokens = 0, Record = true, LevelUps = 3 } }, "dump_battle")
+			advance(0.1)
+			local mid = type(a) == "string" and tonumber(a:match("^i([%d%.]+)$")) or nil
+			if mid then
+				advance(math.max(0, mid - 0.1))
+				return
+			end
+			local BCat = req("shared/BattleCatalog", true)
+			advance(math.max(0.1, ((BCat and type(BCat.Ring) == "table" and tonumber(BCat.Ring.Intermission)) or 3) - 0.1))
+			SCENARIOS.battle("ring", "fight4")
+			advance(math.max(0, (tonumber(a) or 0) - 1.5))
+			return
+		end
+		return innerToasts(over, a, b, c)
+	end
+
+	local innerPets = SCENARIOS.pets
+	SCENARIOS.pets = function(view, ...)
+		if view ~= "autofill" then
+			return innerPets(view, ...)
+		end
+		innerPets(nil)
+		local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
+		local gui = pg and pg:FindFirstChild("NimbusPets")
+		local button = gui and gui:FindFirstChild("AutoFill", true)
+		if button then
+			Mock.Click(button)
+		else
+			note("pets:autofill: no AutoFill button in NimbusPets")
+		end
+		advance(0.6)
+	end
+end
+-- [owner: hc-fight] end
 
 -- [gui-redo] begin
 -- picker[:train|:upgrade|:mix]  gui-redo Task 6: the shared pet picker sheet (client/UI/PetPicker) over the lobby with a
@@ -4556,6 +4937,53 @@ do
 	end
 end
 -- [hc-windows] end
+
+-- [hc-index] begin
+-- menu:Index:<Tab>:rewards_low   (held-calls IDX, PLAN 5b.7) the fixture of menu:Index:<Tab>:rewards (Uncommon complete and
+--                                claimed) with Mythic's set complete in place of Common's: a reward waits low on the rail,
+--                                under its foot on a phone (the down marker)
+-- menu:Index:<Tab>:rewards_both  Common's and Secret's sets complete (Uncommon claimed): a reward waits at each end of the
+--                                rail (both markers where the open tab is neither)
+-- menu:Index:Fusions:prestige1   (design read, Opus stand-in for Fable) the snapshot with a home at Prestige 1 and no Fusion
+--                                Machine, no fused pet: the Fusions tab's second how-to line ("Build the Fusion Machine...")
+-- menu:Index:Fusions:machine     the same home with the Fusion Machine, no fused pet: the third line ("Fuse 3 copies...") and
+--                                "Fuse pets"
+do
+	local menuScene = SCENARIOS.menu
+	local WAITING = { rewards_low = { Mythic = true }, rewards_both = { Common = true, Secret = true } }
+	local HOMES = {
+		prestige1 = { Level = 12, Prestige = 1, Stations = { Garden = 1 }, Garden = {}, Gym = {} },
+		machine = { Level = 21, Prestige = 1, Stations = { Garden = 1, FusionMachine = 1 }, Garden = {}, Gym = {} },
+	}
+	SCENARIOS.menu = function(window, tab, action, key)
+		local home = HOMES[tostring(action or "")]
+		if tostring(window or ""):lower() == "index" and home then
+			local snap = snapshot()
+			snap.Home = home
+			toClient("ProfileSync", snap)
+			advance(0.5)
+			return menuScene(window, tab, nil, key)
+		end
+		local waits = WAITING[tostring(action or "")]
+		if tostring(window or ""):lower() ~= "index" or not waits then
+			return menuScene(window, tab, action, key)
+		end
+		local snap = snapshot()
+		local PetCatalog = req("shared/PetCatalog", true)
+		for _, g in ipairs(PetCatalog and PetCatalog.IndexGroups() or {}) do
+			if waits[g.Id] or g.Id == "Uncommon" then
+				for _, def in ipairs(g.Pets) do
+					snap.Discovered[def.Id] = true
+				end
+			end
+		end
+		snap.IndexClaimed = { Uncommon = true }
+		toClient("ProfileSync", snap)
+		advance(0.5)
+		return menuScene(window, tab, nil, key)
+	end
+end
+-- [hc-index] end
 
 -- [lobby-shop] begin
 -- gems                  lobby-shop Task 15 (spec 5.7, pitch gemlook A): the drawn cut gem (client/UI/GemIcon) over the lobby
@@ -4923,19 +5351,19 @@ function HATCH.forced(PC, rarity)
 	end
 	return rid, (rid == "Secret") and "Gems" or "Tokens", { HATCH.pull(PC, rid, def, { Pity = name == "Secret" or nil }) }
 end
-scenario("hatch3", function(arg, f1, f2)
-	return HATCH.scene("x3@" .. tostring((arg ~= nil and arg ~= "") and arg or "7.3"), f1, f2)
+scenario("hatch3", function(arg, f1, f2, f3)
+	return HATCH.scene("x3@" .. tostring((arg ~= nil and arg ~= "") and arg or "7.3"), f1, f2, f3)
 end)
-scenario("hatch", function(view, f1, f2)
-	return HATCH.scene(view, f1, f2)
+scenario("hatch", function(view, f1, f2, f3)
+	return HATCH.scene(view, f1, f2, f3)
 end)
 -- (egg-cards, spec 16.18) the scene's flags after the view: "pics" stubs the seven egg_card ids (HatchLook._Textures) and
 -- maps them to blender/textures/eggs/egg_card_<rarity>.png, so the strip cards draw the egg pictures; "3d" stubs Egg3D's
 -- MeshLibrary (every egg key ready, a small model per key), so the hero eggs take the 3D path (x1 and x3), each frame
 -- drawn by the renderer from its egg's card picture (a stand-in: the same mesh at the same camera, labelled)
-function HATCH.flags(f1, f2)
+function HATCH.flags(f1, f2, f3)
 	local on = {}
-	for _, f in ipairs({ f1, f2 }) do
+	for _, f in pairs({ f1, f2, f3 }) do
 		if f then
 			on[tostring(f):lower()] = true
 		end
@@ -4977,8 +5405,120 @@ function HATCH.flags(f1, f2)
 	end
 	return on
 end
-function HATCH.scene(view, f1, f2)
-	HATCH.flags(f1, f2)
+-- (held-calls hc-hatch, I8 / I1) the copy and team fixtures: a word among the flags (hatch:epic@7.3:pics:3d:team-copy,
+-- hatch3:9.0:team-weaker), read by HATCH.fixture after the pulls are known:
+--   (none)       a full active team of three level-100 Mythic / Legendary pets, stronger than every hatched pull: no
+--                "Put in team" offer, the older views as they were
+--   dup          the x1 pull a copy (copy 2: the GARDEN HELPER tag; an x3's last pull: its short note), the strong team
+--   team-weaker  a team of three level-1 Commons: a new pull beats the weakest (the compare line, Put in team)
+--   team-slot    two level-1 Commons: an empty slot (the Power part alone, Put in team)
+--   team-copy    team-weaker + dup: a copy stronger than a team pet of another kind (the tag, the line, the plank)
+--   team-busy    team-weaker, the hatched pet in training (no offer)
+-- (fix round, the pre-read) three more, for the views no picture had shown:
+--   team-in      team-weaker, then Put in team tapped once it arms and the team synced with the hatched key in it: the
+--                plank's "In your team" (stone, the pixel check) and Done green again
+--   team-wait    team-weaker, the plank tapped and no sync yet: the waiting (disabled) plank
+--   team-long    the weakest team pet a Rainbow Frostling Penguin (level 1) beside two level-100 Legendaries: the compare
+--                line's name ladder ("Stronger than Rainbow Frostling Penguin!", its base name, its initials)
+HATCH.FIXTURES = {
+	dup = true, ["team-weaker"] = true, ["team-slot"] = true, ["team-copy"] = true, ["team-busy"] = true, ["team-in"] = true, ["team-wait"] = true,
+	["team-long"] = true,
+}
+function HATCH.fixture(PC, snap, pulls, on)
+	local word = nil
+	for w in pairs(HATCH.FIXTURES) do
+		if on[w] then
+			word = w
+		end
+	end
+	local hatched = {}
+	for _, p in ipairs(pulls) do
+		hatched[p.PetId] = true
+	end
+	local function pick(rarities, n)
+		local out = {}
+		for _, r in ipairs(rarities) do
+			for _, def in ipairs(PC.Pets or {}) do
+				if #out < n and def.Rarity == r and not hatched[def.Id] then
+					out[#out + 1] = def.Id
+				end
+			end
+		end
+		return out
+	end
+	local weak = word ~= nil and word ~= "dup" and word ~= "team-long"
+	local team = weak and pick({ "Common" }, word == "team-slot" and 2 or 3) or pick({ "Mythic", "Legendary" }, 3)
+	snap.Pets = snap.Pets or {}
+	snap.PetLevels = snap.PetLevels or {}
+	for _, key in ipairs(team) do
+		snap.Pets[key] = math.max(1, snap.Pets[key] or 0)
+		snap.PetLevels[key] = { Level = weak and 1 or 100, Xp = 0 }
+	end
+	if word == "team-long" then
+		-- the first slot a level-1 Rainbow copy of the longest-named Rare: the team's weakest
+		local long = "frostling_penguin"
+		snap.Tiers = snap.Tiers or {}
+		snap.Tiers[long] = { Golden = 0, Rainbow = 1 }
+		team[1] = long .. "@Rainbow"
+		snap.PetLevels[team[1]] = { Level = 1, Xp = 0 }
+	end
+	for _, p in ipairs(pulls) do
+		snap.Pets[p.PetId] = math.max(1, snap.Pets[p.PetId] or 0)
+	end
+	if word == "dup" or word == "team-copy" then
+		-- the x1 pull (an x3's last) a copy: copy 2
+		local p = pulls[#pulls]
+		p.IsNew, p.Count = false, 2
+		snap.Pets[p.PetId] = 2
+	end
+	local busy = {}
+	if word == "team-busy" then
+		busy[pulls[1].Key or pulls[1].PetId] = "Training"
+	end
+	snap.Teams = { Presets = { team, {}, {} }, Active = 1, Slots = 3, Busy = busy }
+	snap.Equipped = { team[1], team[2], team[3] }
+	return word
+end
+-- (fix round) team-in / team-wait: tap Put in team once it arms (up to 3 s past the view's second); team-in then syncs the
+-- active team the tap sent (the TeamSet the mock logged), so the plank turns to "In your team"; team-wait leaves it waiting
+function HATCH.tapPut(snap, synced)
+	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local gui = pg and pg:FindFirstChild("NimbusHatch")
+	local put = gui and gui:FindFirstChild("PutTeam", true)
+	if not put then
+		note("hatch fixture: no PutTeam plank to tap")
+		return
+	end
+	local t0 = os.clock()
+	while put:GetAttribute("Disabled") ~= false and os.clock() - t0 < 3 do
+		advance(1 / 30)
+	end
+	local mark = #Mock.RemoteLog
+	Mock.Click(put)
+	advance(0.1)
+	local keys = nil
+	for i = mark + 1, #Mock.RemoteLog do
+		local e = Mock.RemoteLog[i]
+		if e.kind == "server" and e.remote == "BattleRequest" and e.args and e.args[1] == "TeamSet" then
+			keys = e.args[3]
+		end
+	end
+	note(fmt("hatch fixture: Put in team tapped %.2f s after the view's second, TeamSet %s", os.clock() - t0, keys and table.concat(keys, ",") or "not sent"))
+	if synced and type(keys) == "table" then
+		local team = {}
+		for i, k in ipairs(keys) do
+			team[i] = k
+		end
+		snap.Teams.Presets[1] = team
+		snap.Equipped = { team[1], team[2], team[3] }
+		toClient("ProfileSync", snap)
+	end
+	-- past ARM_QUIET (0.5 s after the last tap every plank draws disarmed, dim): the view shows the settled bar, not the
+	-- tap's half second (the first renders of this fixture caught that, every plank dim and Done not yet green)
+	advance(0.6)
+end
+function HATCH.scene(view, f1, f2, f3)
+	local on = HATCH.flags(f1, f2, f3)
 	view = tostring(view or "reveal"):lower()
 	local at = HATCH.At[view] or HATCH.At.reveal
 	local PC = req("shared/PetCatalog")
@@ -5051,8 +5591,15 @@ function HATCH.scene(view, f1, f2)
 	else
 		pulls = { HATCH.pull(PC, rid, epic) }
 	end
+	-- (held-calls hc-hatch) the team and copy fixture, synced before the roll (the stage reads the team as it opens)
+	local fixture = HATCH.fixture(PC, snap, pulls, on)
+	toClient("ProfileSync", snap)
+	advance(0.2)
 	local p1 = pulls[1]
 	local result = { Ok = true, RouletteId = rid, Currency = currency, Spins = #pulls, Pulls = pulls, PetId = p1.PetId, Key = p1.Key, IsNew = p1.IsNew, Count = p1.Count, Strip = p1.Strip }
+	if fixture then
+		note("hatch fixture: " .. fixture)
+	end
 	local t0 = os.clock()
 	if not ES.Show(result) then
 		note("hatch: EggStage.Show refused the result")
@@ -5060,6 +5607,9 @@ function HATCH.scene(view, f1, f2)
 	end
 	while os.clock() - t0 < at - 1e-6 do
 		advance(1 / 30)
+	end
+	if fixture == "team-in" or fixture == "team-wait" then
+		HATCH.tapPut(snap, fixture == "team-in")
 	end
 	-- [roll-look review round 1] the mock applies a tween's goal only when it completes: the playing tweens are snapped to
 	-- their eased in-between values, so a moment mid-tween draws what Roblox would (Mock.SnapTweens)

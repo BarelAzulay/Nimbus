@@ -635,8 +635,15 @@ local function tutorialClientChecks()
 	toClient("TutorialState", tutorialPayload(Steps, 1))
 	advance(5)
 	local tg = gui():FindFirstChild("NimbusTutorial")
-	local counter = tg and findText("step 1/" .. #Steps.Steps, tg)
-	T.check(tg ~= nil and counter ~= nil, "Tutorial panel: a TutorialState shows the side panel with 'Step 1/" .. #Steps.Steps .. "'", allShownText():sub(1, 300))
+	-- (held-calls I9, pick A) the counter counts inside the chapter: "Chapter 1 \194\183 1/9" (it read "Step 1/21")
+	local inChapter = 0
+	for _, st in ipairs(Steps.Steps) do
+		if (st.Chapter or 1) == (Steps.Steps[1].Chapter or 1) then
+			inChapter = inChapter + 1
+		end
+	end
+	local counter = tg and findText("chapter 1 \194\183 1/" .. inChapter, tg)
+	T.check(tg ~= nil and counter ~= nil, "Tutorial panel: a TutorialState shows the side panel with 'Chapter 1 \194\183 1/" .. inChapter .. "'", allShownText():sub(1, 300))
 	if not counter then
 		return
 	end
@@ -738,7 +745,14 @@ local function tutorialClientChecks()
 	T.check(not isShown(counter), "Tutorial panel: hidden in a match (step 'portal')")
 	toClient("TutorialState", tutorialPayload(Steps, 8))
 	advance(2)
-	T.check(isShown(counter) and findText("step 8/", tg) ~= nil, "Tutorial panel: ...except the 'finish' step text", allShownText():sub(1, 200))
+	-- (held-calls I9) step 8 in its chapter's count ("Chapter 1 \194\183 8/9"; it read "Step 8/21")
+	local c8, at8, of8 = Steps.Steps[8].Chapter or 1, 0, 0
+	for i, st in ipairs(Steps.Steps) do
+		if (st.Chapter or 1) == c8 then
+			of8, at8 = of8 + 1, at8 + (i <= 8 and 1 or 0)
+		end
+	end
+	T.check(isShown(counter) and findText("chapter " .. c8 .. " \194\183 " .. at8 .. "/" .. of8, tg) ~= nil, "Tutorial panel: ...except the 'finish' step text", allShownText():sub(1, 200))
 	LocalPlayer:SetAttribute("InMatch", false)
 	advance(1)
 	-- Skip asks to confirm, then fires TutorialEvent('Skip')

@@ -645,6 +645,9 @@ local function serverScenarios()
 			advance(0.3)
 			local okT, text = toasted(hero, "defeated by 2 raiders", m2)
 			T.check(okT, "raid toast: '<Boss> was defeated by N raiders' counts the raiders still in at the end, not the leaver (lead extra)", text)
+			-- held calls I3 (hc-fight stage S): it names the top raider still in with that raider's own share of the result (0.6 = 60%)
+			local heroName = (type(hero.DisplayName) == "string" and hero.DisplayName ~= "") and hero.DisplayName or hero.Name
+			T.check(okT and text:sub(-(#heroName + 18)) == " Top damage: " .. heroName .. ", 60%", "raid toast: ...and ends with the top raider still in and that raider's share ('Top damage: <name>, 60%')", text)
 			local last = es.GetState().LastRaid
 			T.check(type(last) == "table" and last.Players == 2, "raid toast: LastRaid.Players counts them too", last and tostring(last.Players) or "nil")
 		else

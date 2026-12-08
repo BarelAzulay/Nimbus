@@ -12,7 +12,8 @@
 --   step. A { Count } / { Food } / string second argument from an old client is ignored (one feed). The old Food
 --   items were converted into berries once by DataService's P5Home step: there is no leftover path and no Cash path.
 --   ONE toast per XP grant (a feed, a fight), never one per level: a level-up toast shows the new stats and "Ready to
---   evolve!" at 20 / 50 (PetCatalog.CanEvolve).
+--   evolve!" at 20 / 50 (PetCatalog.CanEvolve). Held calls C21: XP from the Champion Ring and the Dungeon (GrantXp's
+--   sources "Ring" / "Dungeon") sends no toast: their cards say it.
 -- * EVOLVE: Evolve(key): owned, loaded and not provisional, level >= the next threshold (PetCatalog.EvolutionLevels
 --   20 / 50), stage < PetCatalog.MaxEvolution(def) (Common / Uncommon / Rare once, Epic and rarer twice), not in a
 --   running battle or ring run. Writes the stored stage (DataService.SetEvolution, only up), fires Evolved, toasts
@@ -54,7 +55,8 @@
 --   Evolve(player, key) -> ok, stage | reason
 --   Train(player, key, stat) -> ok, { Rank, Ends, Cost, Slot, From } | reason
 --   TrainStop(player, key) -> ok, refund | reason
---   GrantXp(player, key, xp, source) -> xpGiven, levelsGained, reason   (cap-aware XP for other services, one toast)
+--   GrantXp(player, key, xp, source) -> xpGiven, levelsGained, reason [, name, newLevel, ready when a level was gained]
+--                                             (cap-aware XP for other services; one toast, none for "Ring" / "Dungeon")
 --   LevelCap(player, key) -> n | nil          ClearSessions(player) -> true   (developer reset)
 --   Signals Fed(player, key, "Berries", levelsGained), LevelUp(player, key, level,
 --   source), Evolved(player, key, stage), TrainingStarted(player, key, stat), TrainingDone(player, key, stat, rank)
@@ -1644,9 +1646,13 @@ end
 -- Extras
 ----------------------------------------------------------------------
 
--- Cap-aware XP for other services (battles, the Champion Ring): never past the pet's level cap. Returns xpGiven,
--- levelsGained, reason (nil when XP was given). ONE toast per grant: the level-up toast with the new stats (and
--- "Ready to evolve!" at 20 / 50), whatever the number of levels crossed.
+-- Cap-aware XP for other services (battles, the Champion Ring, the Dungeon): never past the pet's level cap. Returns
+-- xpGiven, levelsGained, reason (nil when XP was given) and, for a grant that gained a level, the pet's name
+-- (petName: 28 letters at most), its new level and whether it can evolve now. ONE toast per grant: the level-up toast
+-- with the new stats (and "Ready to evolve!" at 20 / 50), whatever the number of levels crossed.
+-- Held calls C21: NO toast for the sources "Ring" and "Dungeon" (the between-round card, the loot chip and the run's
+-- last End say it: the callers pass the name, the level and `ready` on). `source` is only compared here; the XP
+-- multiplier reads the same string inside grantXp.
 function PetCareService.GrantXp(player, key, xp, source)
 	if not initialized then
 		return 0, 0, "Pet care is not ready yet"
@@ -1656,7 +1662,10 @@ function PetCareService.GrantXp(player, key, xp, source)
 	end
 	local given, levels, why, newLevel, _, cap, def, ready, stage = grantXp(player, key, tonumber(xp), source or "Other")
 	if levels > 0 and def then
-		notify(player, levelUpText(def, key, newLevel, cap, stage, ready), "good", 5)
+		if source ~= "Ring" and source ~= "Dungeon" then
+			notify(player, levelUpText(def, key, newLevel, cap, stage, ready), "good", 5)
+		end
+		return given, levels, why, petName(def, key), newLevel, ready == true
 	end
 	return given, levels, why
 end

@@ -52,6 +52,11 @@
 -- Watchdog (the loop): a Fight whose encounter is gone for 15 s, or any run older than MaxRunSeconds(floor) -> endRun
 -- "Error". MaxRunSeconds no longer counts DoorTime: it allows WAIT_ALLOWANCE seconds per door (5 doors) in total, so a
 -- slow-walking group is never ended early while an AFK group still frees its pocket.
+-- Held calls C21 (hc-fight stage S), "no toast in a fight: the cards say it": the room XP sends no level-up toast
+-- (PetCareService.GrantXp is quiet for the source "Dungeon"; the Loot's LevelUps keeps the count for the loot chip) and
+-- a first clear sends none (the End's FirstClear is the card's note). Each MEMBER keeps which of its pets levelled
+-- (member.Ups, by pet key: Dg.grantXp) and its End says it: Ups = { { Name, Level, Ready = true | nil }... } on a
+-- cleared / quit / left run, Ready = true on the rows of Pets on a lost floor (Wipe / Timeout), never both.
 -- Rate limits: DungeonRequest burst 6 refill 2 / s + per-action cooldowns; the ladder type -> range -> permission ->
 -- plausibility; refusals are throttled side toasts.
 -- Plain Lua 5.1 syntax only (Luau subset); no per-frame loops, no server tweens.
@@ -658,10 +663,17 @@ local function endPayload(run, member, reason)
 		Unlocked = member.Unlocked,
 		NewBest = member.NewBest == true,
 	}
-	-- team balance (spec 2026-10-31 s.7): a lost floor's numbers for the loss screen (the client never computes levels)
+	-- team balance (spec 2026-10-31 s.7): a lost floor's numbers for the loss screen (the client never computes levels).
+	-- Held calls C21: the room XP sends no level-up toast any more, so this message says which pets levelled in the
+	-- member's run (member.Ups, kept by Dg.grantXp): on a lost floor as Ready = true on the loss rows (a pet that
+	-- levelled and can evolve now), on every other end as Ups = { { Name, Level, Ready }... }. ONE list an End, never
+	-- both (DungeonState stays under 1 KB). Both are built by BattleService under pcall (`try` adds its own): whatever
+	-- member.Ups holds, this function does not throw (it runs before the member is unbound).
 	if payload.Reason == "Wipe" or payload.Reason == "Timeout" then
-		payload.Pets = try(St.deps.BattleService, "LevelReport", member.Player, member.Keys, member.StartLevels)
+		payload.Pets = try(St.deps.BattleService, "LevelReport", member.Player, member.Keys, member.StartLevels, member.Ups)
 		payload.Solo = (#run.Order == 1) and true or nil
+	else
+		payload.Ups = try(St.deps.BattleService, "UpsReport", member.Keys, member.Ups)
 	end
 	return payload
 end
@@ -1412,10 +1424,43 @@ function Dg.onLeave(run, player, why, battleId)
 	Dg.removeMember(run, player, why or "Left")
 end
 
+-- (unguarded: Dg.grantXp calls it under pcall) one pet's level-up onto its member: member.Ups, a map by pet key of
+-- { Name, Level, Ready = true | nil }, each pet once at its newest level. The MEMBER's map, never the run's: two members
+-- hold the same pet keys.
+function Dg.keepUp(m, key, name, level, ready)
+	if type(name) ~= "string" or not finite(level) then
+		return
+	end
+	if type(m.Ups) ~= "table" then
+		m.Ups = {}
+	end
+	m.Ups[key] = { Name = name, Level = level, Ready = (ready == true) or nil }
+end
+
+-- Held calls C21: one pet's room XP (PetCareService.GrantXp, source "Dungeon": no level-up toast, the loot chip counts
+-- them and the End names them). -> the levels gained. It runs inside payRoom / payLoss after the pay-once mark and
+-- after run.Battle was cleared, so it never throws: like `try`, a missing GrantXp is 0 and a failing one is warned.
+function Dg.grantXp(m, key, xp)
+	local PC = St.deps.PetCareService
+	if not hasFn(PC, "GrantXp") then
+		return 0
+	end
+	local ok, given, levels, _, name, level, ready = pcall(PC.GrantXp, m.Player, key, xp, "Dungeon")
+	if not ok then
+		warn("[DungeonService] GrantXp failed: " .. tostring(given))
+		return 0
+	end
+	levels = tonumber(levels) or 0
+	if levels > 0 then
+		pcall(Dg.keepUp, m, key, name, level, ready)
+	end
+	return levels
+end
+
 -- the loot of a cleared room: once per room per qualifying fighter (result.Fighters), marked before paying
 function Dg.payRoom(run, room, result)
 	local BC = catalog()
-	local DS, PC, TS, BS = St.deps.DataService, St.deps.PetCareService, St.deps.TycoonService, St.deps.BattleService
+	local DS, TS, BS = St.deps.DataService, St.deps.TycoonService, St.deps.BattleService
 	local mult = St.deps.Multipliers -- store: x2 Cash with the pass (Init deps only); Tokens and XP are not its business
 	if not BC then
 		return
@@ -1444,8 +1489,7 @@ function Dg.payRoom(run, room, result)
 				local levelUps = 0
 				if xp > 0 then
 					for _, key in ipairs(m.Keys) do
-						local _, levels = try(PC, "GrantXp", m.Player, key, xp, "Dungeon")
-						levelUps = levelUps + (tonumber(levels) or 0)
+						levelUps = levelUps + Dg.grantXp(m, key, xp)
 					end
 				end
 				loot.Cash = loot.Cash + cash
@@ -1474,7 +1518,7 @@ function Dg.payLoss(run, room, result)
 	run.Paid[room] = run.Paid[room] or {}
 	local paid = run.Paid[room]
 	local waves = (room == 4) and num(D().BossRoomWaves, 4) or run.Waves
-	local PC, TS = St.deps.PetCareService, St.deps.TycoonService
+	local TS = St.deps.TycoonService
 	for _, uid in ipairs(type(result.Fighters) == "table" and result.Fighters or {}) do
 		local m = run.Members[uid]
 		if m and not m.Left and (m.JoinedRoom or 1) <= room and not paid[uid] then
@@ -1484,7 +1528,7 @@ function Dg.payLoss(run, room, result)
 			local xp = okR and type(rewards) == "table" and floor(num(rewards.Xp, 0) / 3 + 0.5) or 0
 			if xp > 0 then
 				for _, key in ipairs(m.Keys) do
-					try(PC, "GrantXp", m.Player, key, xp, "Dungeon")
+					Dg.grantXp(m, key, xp)
 				end
 				lootOf(run, uid).Xp = lootOf(run, uid).Xp + xp
 				sendState(m.Player, "Loot", { Room = room, Cash = 0, Tokens = 0, Xp = xp, LevelUps = 0, Loss = true })
@@ -1532,8 +1576,7 @@ function Dg.clearFloor(run)
 				local loot = lootOf(run, m.Player.UserId)
 				loot.Tokens = loot.Tokens + tokens
 				loot.Gems = loot.Gems + gems
-				m.FirstClear = { Tokens = tokens, Gems = gems }
-				notify(m.Player, "First clear of floor " .. tostring(floorIndex) .. "! +" .. tostring(tokens) .. " tokens, +" .. tostring(gems) .. " gems", "good", 5)
+				m.FirstClear = { Tokens = tokens, Gems = gems } -- (held calls C21: no toast: the End card's "First clear!" note says it)
 			end
 		end
 		if qualifies then

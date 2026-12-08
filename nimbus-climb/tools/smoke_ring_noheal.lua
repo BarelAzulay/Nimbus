@@ -424,7 +424,16 @@ S.ringnh_service = guarded("ringnh_service", function()
 	local final = lastSent(a, "End")
 	local toasts = toastsOf(a, mark3)
 	T.check(final and final.Reason == "Fainted" and type(final.Rewards) == "table" and final.Rewards.Final == true and final.Rewards.Run and final.Rewards.Run.Wins == 3, "ring no-heal service: a win with no pet left ends the run: the final End has Reason Fainted and the result card (3 wins)", final and tostring(final.Reason) or "no End")
-	T.check(#toasts > 0 and toasts[#toasts]:find("whole team fainted", 1, true) ~= nil, "ring no-heal service: ...and the toast 'Your whole team fainted: the run is over'", table.concat(toasts, " | "))
+	-- held calls C21 (hc-fight stage S): that End is the loss screen (its rows, titled "your whole team fainted"), so neither the
+	-- "whole team fainted" toast nor the run-over toast repeats it
+	local faintedToast = false
+	for _, text in ipairs(toasts) do
+		if text:find("whole team fainted", 1, true) or text:find("Run over after round", 1, true) then
+			faintedToast = true
+		end
+	end
+	T.check(not faintedToast and final ~= nil and type(final.Rewards.Pets) == "table" and #final.Rewards.Pets >= 1,
+		"ring no-heal service: ...with its loss rows (Rewards.Pets), and no 'whole team fainted' or run-over toast beside the loss screen", table.concat(toasts, " | "))
 	K.advance(5)
 	T.check(runOf(a) == nil and a:GetAttribute("InBattle") == nil, "ring no-heal service: the run is gone after the return")
 	local ring = data.GetRing(a)

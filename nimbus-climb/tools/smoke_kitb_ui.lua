@@ -7462,6 +7462,19 @@ local function clientScenarios()
 				end
 				local view = U8.rect(list)
 				local elements = index:FindFirstChild("ElementsButton", true)
+				-- (held-calls hc-index, IDX pick C: the flip, evidence\hc-index\pins_moved.md) on a landscape screen the stacked
+				-- window's tabs stand as a rail (Groups' Rail attribute): a tab in view is never cut at its left or right and never
+				-- lies under Elements or the rail's bar; only the rail's top or foot may cut one (the "more below" cue the owner's
+				-- pick asks for; hc_idx_more_below holds its size)
+				local rail = list.Parent ~= nil and list.Parent:GetAttribute("Rail") == true
+				local lane = view.R - list.ScrollBarThickness * U8.scaleOf(list)
+				if rail then
+					for _, d in ipairs(index:GetDescendants()) do
+						if d:IsA("GuiButton") and d.Name == "Elements" then
+							elements = d
+						end
+					end
+				end
 				local cut, tight, seen, meets = {}, {}, 0, {}
 				for _, tab in ipairs(list:GetDescendants()) do
 					if tab.Name:match("^Group_") and tab:IsA("GuiButton") and U8.shown(tab) then
@@ -7469,6 +7482,9 @@ local function clientScenarios()
 						if U8.overlap(r, view) then
 							seen = seen + 1
 							local inside = r.X >= view.X - 0.5 and r.R <= view.R + 0.5 and r.Y >= view.Y - 0.5 and r.B <= view.B + 0.5
+							if rail then
+								inside = r.X >= view.X - 0.5 and r.R <= lane + 0.5
+							end
 							local under = elements and U8.shown(elements) and U8.overlap(r, U8.rect(elements))
 							if not inside or under then
 								cut[#cut + 1] = tab.Name .. " " .. U8.show(r)
@@ -7496,7 +7512,12 @@ local function clientScenarios()
 					end
 				end
 				T.check(seen >= 2, tag .. ": the strip shows at least two tabs", tostring(seen))
-				T.check(#cut == 0, tag .. ": every tab in view shows whole (none half under the strip's edge or the Elements button)", table.concat(cut, "; ") .. " | view " .. U8.show(view))
+				if rail then
+					T.check(#cut == 0, tag .. ": (the rail) every tab in view stands whole across the rail (none cut at its left or right, none under Elements or the bar's lane; only the rail's top or foot may cut one)",
+						table.concat(cut, "; ") .. " | view " .. U8.show(view) .. fmt(", lane from %.1f", lane))
+				else
+					T.check(#cut == 0, tag .. ": every tab in view shows whole (none half under the strip's edge or the Elements button)", table.concat(cut, "; ") .. " | view " .. U8.show(view))
+				end
 				T.check(#tight == 0, tag .. ": every tab's name (with its lead icon's inset and 2 px to spare) fits it at a fixed size of 18 px or more, real FredokaOne widths",
 					table.concat(tight, "; "))
 				T.check(#meets == 0, tag .. ": no tab's name meets the tab's count or its badge corner", table.concat(meets, "; "))
@@ -7903,8 +7924,62 @@ local function clientScenarios()
 				T.check(done ~= nil and U8.shown(done) and inside(U8.rect(done), U8.rect(t2)) and not U8.overlap(U8.rect(done), drawn(name2))
 					and not (count2 and U8.shown(count2)), tag .. ": the claimed group shows a grass check, whole in its tab, clear of the name, the count gone",
 					done and fmt("%s in %s", U8.show(U8.rect(done)), U8.show(U8.rect(t2))) or "no check")
-				local column = list.ScrollingDirection == Enum.ScrollingDirection.Y
-				if column then
+				-- (held-calls hc-index, IDX pick C; evidence\hc-index\pins_moved.md) the branch by layout, not by the list's scroll
+				-- direction: three columns (1920x1080), the rail (a landscape stacked window: 844x390, 1280x720; Groups' Rail
+				-- attribute) and the strip (portrait)
+				local rail = list.Parent ~= nil and list.Parent:GetAttribute("Rail") == true
+				local column = list.ScrollingDirection == Enum.ScrollingDirection.Y and not rail
+				if rail then
+					local view = U8.rect(list)
+					Menu.Open("Index", { Tab = "Mythic", GroupId = "Mythic" })
+					LKC.advance(1)
+					local mythic = list:FindFirstChild("Group_Mythic", true)
+					T.check(mythic ~= nil and U8.shown(mythic) and inside(U8.rect(mythic), view), tag .. ": opened on Mythic, the rail shows the Mythic tab whole",
+						mythic and (U8.show(U8.rect(mythic)) .. " | view " .. U8.show(view)) or "no Group_Mythic")
+					-- the column's header rule: Elements left of the X and clear of the title (on touch on the X's row, off touch
+					-- in the band with its edge and shadow on the navy, as at 1080p)
+					local panel = index:FindFirstChild("IndexPanel", true)
+					local head = panel and panel:FindFirstChild("TitleBar", true)
+					local plank = nil
+					for _, d in ipairs(index:GetDescendants()) do
+						if d:IsA("GuiButton") and d.Name == "Elements" and U8.shown(d) then
+							plank = d
+						end
+					end
+					local close = panel and panel:FindFirstChild("Close")
+					local title = head and head:FindFirstChild("Title", true)
+					local pr = plank and U8.rect(plank)
+					local touch = s[3] == true
+					local okRow = pr ~= nil and close ~= nil
+					if okRow and touch then
+						local cr = U8.rect(close)
+						okRow = math.abs(pr.Y - cr.Y) <= 1 and math.abs(pr.B - cr.B) <= 1
+					elseif okRow then
+						okRow = head ~= nil and inside(pr, U8.rect(head))
+					end
+					T.check(plank ~= nil and okRow and close ~= nil and pr.R <= U8.rect(close).X + 0.5
+						and not (title and U8.overlap(pr, { X = U8.rect(title).X, R = U8.rect(title).X + title.TextBounds.X, Y = U8.rect(title).Y, B = U8.rect(title).B })),
+						tag .. (touch and ": the Elements block stands on the X's row (its top and foot within 1 px of the X's), left of the X and clear of the title"
+							or ": the Elements plank sits in the header band, left of the X and clear of the title"),
+						pr and fmt("plank %s, X %s, head %s", U8.show(pr), close and U8.show(U8.rect(close)) or "-", head and U8.show(U8.rect(head)) or "-") or "no plank")
+					local plate = head and head:FindFirstChild("Plate")
+					if plank and plate and not touch then
+						local low = pr.B
+						for _, d in ipairs(plank:GetDescendants()) do
+							if d:IsA("GuiObject") and U8.shown(d) and d.BackgroundTransparency < 1 and d.AbsoluteSize.Y > 0 then
+								low = math.max(low, U8.rect(d).B)
+							end
+						end
+						T.check(low <= U8.rect(plate).B + 0.5, tag .. ": the Elements plank's edge and shadow stay on the navy band",
+							fmt("plank drawn to %.1f, band ends %.1f", low, U8.rect(plate).B))
+					end
+					-- (the flip of the strip's snap and dots) the rail has no page dots; its wood bar is the kit's (hc_idx_no_snap holds
+					-- the no-snap rule, hc_idx_rail and hc_idx_more_below the bar and the cut tab)
+					local dots = index:FindFirstChild("PageDots", true)
+					T.check(not (dots and U8.shown(dots)) and list:GetAttribute("SignBar") == true and list.ScrollBarThickness > 0,
+						tag .. ": the rail has no page dots and carries the kit's wood bar", fmt("dots %s, SignBar %s, thickness %s", tostring(dots and U8.shown(dots)),
+							tostring(list:GetAttribute("SignBar")), tostring(list.ScrollBarThickness)))
+				elseif column then
 					-- the column layout: the Elements plank in the header, by the X
 					local panel = index:FindFirstChild("IndexPanel", true)
 					local head = panel and panel:FindFirstChild("TitleBar", true)
@@ -17914,8 +17989,9 @@ local function clientScenarios()
 					wrong[#wrong + 1] = "Block" .. i .. " off the pixel grid " .. U8.show(r)
 				end
 			end
-			-- (kit-b gate U9 r4: 21 thin blocks beside "Step 1/21" repeated the counter as noise) more than 8 steps show as
-			-- chapters of 3 (21 steps: 7 blocks), each block 10 screen px or more
+			-- (kit-b gate U9 r4: 21 thin blocks beside "Step 1/21" repeated the counter as noise) more than 8 steps showed as
+			-- chapters of 3 (21 steps: 7 blocks), each block 10 screen px or more. (held-calls I9, pick A) the row is this
+			-- chapter's steps, one block a step (chapter 1: 9), groups of 3 only where a block would be under 10 px
 			local steps = row and row:GetAttribute("Steps") or 0
 			local narrow = {}
 			for i = 1, #states do
@@ -17924,8 +18000,8 @@ local function clientScenarios()
 					narrow[#narrow + 1] = "Block" .. i .. " " .. b.AbsoluteSize.X
 				end
 			end
-			T.check(row ~= nil and row:GetAttribute("SignKit") == "BlockRow" and (steps <= 8 or per == 3) and #states == math.ceil(steps / per) and #states <= 8 and #wrong == 0 and #narrow == 0,
-				tag .. ": the progress is one SignKit block row, chapters of 3 over 8 steps (done grass, the current gold, the rest the sunk well), each 10 px or more, on whole px",
+			T.check(row ~= nil and row:GetAttribute("SignKit") == "BlockRow" and steps == 9 and per == 1 and #states == math.ceil(steps / per) and #states <= 9 and #wrong == 0 and #narrow == 0,
+				tag .. ": the progress is one SignKit block row, this chapter's 9 steps one block each (done grass, the current gold, the rest the sunk well), each 10 px or more, on whole px",
 				table.concat(wrong, ", ") .. table.concat(narrow, ", ") .. " | per " .. tostring(per) .. " of " .. tostring(steps))
 			local old = {}
 			for _, name in ipairs({ "Pips", "PipBar", "Pip1" }) do
@@ -18186,7 +18262,14 @@ local function clientScenarios()
 			return math.min(a.R, b.R) - math.max(a.X, b.X) > 4 and math.min(a.B, b.B) - math.max(a.Y, b.Y) > 4
 		end
 		local payload = U99.tutorialPayload(3)
-		local total = payload.Total
+		-- (held-calls I9, pick A) the strip counts inside the chapter: step 3 of chapter 1's steps ("3/9"), its cells this
+		-- chapter's (it read "3/21" over seven chapter blocks)
+		local total = 0
+		for _, st in ipairs(LoadingH.shared("TutorialSteps").Steps) do
+			if (st.Chapter or 1) == payload.Chapter then
+				total = total + 1
+			end
+		end
 		for _, s in ipairs(U8.SIZES) do
 			local run = s[3] and U99.atPhone or function(w, h, label, fn)
 				U8.at(w, h, false, label, fn)

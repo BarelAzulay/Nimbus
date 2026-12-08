@@ -379,6 +379,8 @@ Place), *The Champion Ring* (press **E** at the Champion Ring gate in the Gate C
 (tap **Home**, then **Go home**, and hop into your portal). Nimbus pays **300 Cloud Tokens** at the end. Players who
 had finished the whole tutorial before phase 4 start right at this chapter.
 
+The card counts inside the chapter: **Chapter 1 · 5/9** is step 5 of the first chapter's nine, with one block a step
+under the title (done steps green, the current one gold). A narrow card shows just **5/9**, as the folded bubble does.
 Tap Nimbus' portrait to fold the card into a small bubble (and again to open it). The **Skip tutorial** link
 ends it (it asks first). Your step is saved, so the tutorial continues where you left off.
 
@@ -662,7 +664,8 @@ has x5.9, a level-100 pet x10.9), and each level takes more XP than the one befo
 | 99 -> 100 | 31,190 |
 
 That is 17,375 XP in total to reach level 20, 195,880 to reach level 50 and 1,203,340 to reach level 100. A toast
-tells you about every level-up (one toast, even when a big meal jumps several levels). Levels belong to the pet
+tells you about a level-up from a meal, a Boss Raid or a duel (one toast, even when a big meal jumps several levels);
+the Champion Ring and the Dungeon send no level-up toast in a fight. Levels belong to the pet
 (every copy of the same pet and tier shares them) and are kept through Prestige. Evolved pets get more from every
 level: x1.5 of the bonus after the first EVOLVE, x1.875 after the second (a level-100 pet evolved twice has x19.56).
 
@@ -678,7 +681,7 @@ level: x1.5 of the bonus after the first EVOLVE, x1.875 after the second (a leve
 
 ### Evolution: the EVOLVE button
 
-At level **20** every pet is "Ready to evolve!": the level-up toast says so, its card gets a pulsing gold
+At level **20** every pet is "Ready to evolve!": a level-up toast says so (in the Champion Ring and the Dungeon the end cards say "ready to evolve!" instead), its card gets a pulsing gold
 **EVOLVE!** pill, and the Pets window and the Food Machine list show an **EVOLVE** button. Press it (and Yes): the
 menu slides away, the pet charges up in a pillar of light right in front of you and bursts into its evolved form,
 with confetti. An evolved pet grows faster with every level: its level bonus counts x1.5 (Level bonus x1.5), in
@@ -1017,7 +1020,12 @@ during a match.
 High graphics), a strip of eggs slides past and stops on yours (the strip comes from the server, nothing is staged to
 look close), the egg rises onto a lit plinth (a flat disc that takes the rarity's colour), shakes, glows through its cracks and bursts in rays and sparks
 inside a turning cloud ring (a gold flash for Legendary and better), and then the pet appears with its name and rarity,
-**SPIN AGAIN** and **DONE**. **x3** hatches three eggs side by side, cracking in the order the server rolled them. **Skip**
+**SPIN AGAIN** and **DONE**. A pet you already had says which copy it is ("1 of 3 Epic pets · copy 2") and, on a single
+egg, wears a green **GARDEN HELPER** tag on its nameplate. When the new pet beats the weakest pet of your active battle
+team (or the team has a free slot), its nameplate adds a sword line ("Power 2.14K · Stronger than Biscuit Bear!") and a
+green **Put in team** plank sits between SPIN AGAIN and DONE: one tap puts it in that pet's slot, and the plank reads
+**In your team** once the save comes back (a refused or unanswered change gives the plank back). An x3 offers the
+strongest such pet (**Put best in team**). **x3** hatches three eggs side by side, cracking in the order the server rolled them. **Skip**
 (or Esc / gamepad B) jumps to the reveal at any moment, from the very first frame. **Fast hatch** (on the Eggs tab's
 rail, or its header when there is no rail, and in the cutscene's bottom bar) shortens a single egg from about 5.8 to 1.9 seconds and x3 from 7.2 to 2.7; it is
 saved with your profile, so it follows you to other devices. The camera and your character are never touched: the
@@ -1068,11 +1076,21 @@ Every amount is shown as a number before you claim it.
 ### The Sky Trove
 
 A wooden chest on the plaza's west lawn, between the two west benches beside the Guide board, facing the middle of the
-plaza (right of the avenue as you look from the spawn). A "Join the group!" sign bobs over it; once you have claimed
-the Trove the sign is hidden for you (other players still see theirs). Walk up and press **Open**: join the game's group
-from the Trove and it pays **$2,000 Cash and 200 Cloud Tokens**, once per player. If Roblox says you are not in the
-group yet, rejoin the game and open the Trove again. The second row only asks for a thumbs up on the game page and pays
-nothing.
+plaza (right of the avenue as you look from the spawn), with a sign bobbing over it. Walk up and press **Open** to see
+its window: a group row, and a second row that only asks for a thumbs up on the game page and pays nothing.
+
+**As shipped there is no group yet** (`Config.Trove.GroupId = 0`): the sign over the chest reads "Group rewards coming
+soon!", the Trove's group row reads "Coming soon" with no button, and nothing can be claimed. **To switch it on:** set
+`Config.Trove.GroupId` to the group's id (that one number, nothing else), rebuild the place, publish, then one live test
+straight away (the join prompt, the payout, a second account): a publish reaches players at once (see
+[Publishing an update](#publishing-an-update-owner)), so they may see "Join the group!" before the test is done. The
+sign is written when the lobby is built, so it changes with the rebuild, not on a running server
+(`tools/smoke_hc_trove.lua` proves the switch).
+
+**Once the group is set,** the sign reads "Join the group!" over "2,000 Cash + 200 Tokens"; once you have claimed the
+Trove it is hidden for you (other players still see theirs). Join the game's group from the Trove and it pays **$2,000
+Cash and 200 Cloud Tokens**, once per player. If Roblox says you are not in the group yet, rejoin the game and open the
+Trove again.
 
 ### The leaderboard and titles
 
@@ -1334,12 +1352,17 @@ has more health the more players really fight it.
 
 The server reads your tier when you walk in, from your active team (pets that are training don't count). The prompt on the
 gate's pillar lets you **dare** a higher tier; you can never drop lower. Winning a dare pays the higher tier's rewards.
+The dare panel and the Raid page's **Your tier** tile name the tier chips' icons in one line: crown **Boss level**, sword
+**Boss hits**, coin **Rewards**. Only where that line does not fit (the **Your tier** tile on a portrait phone and on the
+smallest landscape phones, 568x320) it reads **Level**, **Hits**, **Rewards**.
 
 It is brutal on purpose. With a team near the top of a tier a solo win is rare (about 1 in 20), three teams win about 40 % of
 their fights, eight teams about 85 %, and group fights, won or lost, take 2 to 4 minutes. Everyone leaving or getting knocked out ends the
 fight and resets the boss. After a kill that tier's boss is **back in 60 seconds** (the gate says so; the other tiers are not
 affected). You may fight as often as you like, but a win pays **once per 20 minutes** per player, also after moving to another
 server, and the loss reward at most **once per 5 minutes**. A loss never starts the 20 minutes, and the gate shows the time left.
+When a boss falls, everyone in the server reads who beat it and who hit it hardest: "Storm Titan (Mid) was defeated by 3 raiders!
+Top damage: Mia, 41%" (the raider with the most damage of those still in the fight, with that raider's share of all the damage).
 
 | Boss | Element | Strong pets against it | Its big attacks |
 |---|---|---|---|
@@ -1545,8 +1568,21 @@ owner's artwork as a banner. Every pet you ever win counts as discovered. The fo
 Boss Raid pet is listed under its own rarity: Magma Cub and Hydralotl with the Mythics, Rime Wyrmling with the Secrets;
 the two exclusive pets, Week Wisp and Crown Phoenix, are in no group and count in the footer only).
 
-Discover every pet of a group and press **CLAIM** for its reward (once per group; a red `!` on the group tile
-means a reward is waiting):
+On a phone held upright the rarity tabs are a strip over the pets that settles on whole tabs. On a landscape phone,
+and in the docked window on a computer, they stand as a **rail** down the window's left side, the same tabs as the
+big window's column, wherever the room beside the rail still holds the group's title, the reward with its Claim
+button and the Fusions how-to line whole (measured; a narrow landscape window such as 800x600, 1024x600 or a 1024x768
+tablet, and a 480x320 phone, keeps the strip): flick it up and down (or use the mouse wheel or its wood scroll bar); it stays where you leave
+it and never jumps to a tab by itself. Where the tabs do not all fit, the tab at the rail's foot shows its name and
+is cut through its bar, so you can see there is more below. Tapping a tab, or opening the window on a group, brings
+that tab whole into view; a tab low on the rail moves it by whole tabs, so the next tab still shows cut at the foot.
+A still gold coin-and-arrow at the rail's top or foot points to a waiting reward that is out of view; it goes once
+that reward is in view or claimed, and it takes no tap. **Elements** stands beside the X (as the swap icon alone on
+small phones). On a small landscape phone the Fusions tab's how-to line stands beside its button where it fits, or
+else under "No fused pets yet".
+
+Discover every pet of a group and press **CLAIM** for its reward (once per group; a waiting reward shows a gold
+"+N" chip with the token on its group's tab, and a claimed group a green tick):
 
 | Group | Common | Uncommon | Rare | Epic | Legendary | Mythic | Secret |
 |---|---|---|---|---|---|---|---|
@@ -1612,12 +1648,36 @@ never drops below 14 px on a phone.
   column moves left of the currency strips, clear of the touch buttons). It keeps off the live game panels: the
   Dungeon's run card, the ring's between-round card, the battle's top card, enemy list, keys and your own fighter and
   helper cards, an open window, the menu tiles on a phone. While a panel shows it moves above, beside or under it, or
-  narrows between the panels, wherever the newest toast fits whole above the panels and buttons under it. On a phone
-  in a fight there is usually no such spot (in a ring fight, in a Dungeon room or between two ring rounds, on every
-  phone size tested, with the usual three currency strips): then the column keeps its usual place (the corner, or left
-  of the strips), inside the screen, over the panel there (the top card, the enemy list, the between-round card's
-  title), but never on the between-round card's Leave (a toast with no room above it waits and shows once the card
-  has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
+  narrows between the panels, wherever the newest toast fits whole above the panels and buttons under it. On a short
+  phone held sideways while you fight (a battle, a Dungeon room, a raid, a duel, and between two ring rounds; not while
+  you watch from the stands, and not while a window is docked) a toast is one slim line hanging under the fight's top
+  card, as wide as the card and stopping short of a key beside it: its icon and a short form of its words ("Round 1:
+  Obsidian Phoenix!", "Stormfang reached Lv 5!", "Storm Titan defeated!", "DASH out of glowing circles!"; a long one
+  keeps its first sentence, a repeat adds "x2"). One line at a time: a newer toast waits until the shown one has gone. Held upright, on a tablet and on a PC the column
+  keeps its place, inside the screen, never on the between-round card's Leave (a toast with no room above it waits and
+  shows once the card has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
+- **In a fight the cards say it.** The Champion Ring's between-round card names the round's pay and how many pets
+  levelled up ("+$375   +240 XP   +100 tokens" on a boss round's first win, "3 level ups!"; on a phone held sideways
+  the words come first, on a pay row or a row of their own, and a level-up arrow and the count only where every form
+  with the words would reach DASH or Leave, which stands beside the countdown; a record round's card, with its "New
+  record! Cash x3" line, where nothing else keeps it off DASH, drops its gold timer blocks, the countdown's words
+  keeping the time, then sets that line and its title closer; a long title, "Round 10 won!", steps down to fit the
+  card), the Dungeon's loot chip ends with the same arrow and count (its words always whole:
+  on the largest phones held sideways, where the chip sits in Roblox's top bar beside the wallet, a loot line with a
+  count that does not fit there hangs just under the bar for its few seconds), and the run's end card,
+  the Dungeon's end card and the loss screen name the pets that levelled up and tag "ready to evolve!" in gold for a
+  pet that reached level 20; a pet the card had no room for is named by one toast once the fight's screens have closed
+  ("Stormfang and 2 more are ready to evolve!"). On a phone the wallet (Cloud Cash, gems, tokens) steps aside for a
+  Raid or a Dungeon fight and comes back when the fight's screens close; on a small upright phone the enemy list then
+  stands beside your fighter card, in the spot the wallet left. In a raid the boss card shows your own share of the
+  damage and the next medal ("Your share 18%", "Gold at 25%"; on a phone held sideways, or a small phone's boss strip,
+  a pill: "18% · Gold at 25%", else "18% · Gold 25%", else "18%·Gold 25%" without its sword, in the tier pill's place
+  where its own would add a row or leave a pill alone; "18%" only where none of those fits; or the players pill
+  "3 · 18%"; never on a row that ends under a key: there it joins the players pill or stays off). Watching a fight from
+  the stands, the card says WATCHING in front of the names and shows each side's fighter with its health and whole
+  name where the screen has the room, the clock before the time, stopping short of the Gifts button; on a phone it
+  stands under the tutorial's folded quest strip where the strip would be under it (a watched raid's taller card on the
+  smallest phones held sideways still covers the strip).
 - The texts that tell you a key read your device's words: "press E" is "tap" on a phone ("Tap at the gate to claim
   this home!") and "press X" with a gamepad, the battle keys are the buttons a phone shows, and a ring or duel's start
   toast drops its key list on a phone (toasts, the tutorial card, NPC lines, the UPDATES notes, the loading tips).

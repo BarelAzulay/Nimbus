@@ -1328,6 +1328,24 @@ end
 -- Unicorn": "Golden Starlight Unicorn" needs three lines; the card's G / R tier chip and its finish say the tier), a
 -- hybrid its own name (its tier word kept: the chip says H only); a name that still needs a third line falls back to its
 -- first words' initials ("S. Unicorn"), the last word whole
+-- (held-calls I1) a key's display name and its base name: a Golden / Rainbow copy of a catalog pet its pet's name
+-- ("Starlight Unicorn"; the tier word dropped), a hybrid and a Normal pet their own name. The phone card (H.cardName) and
+-- the egg reveal's compare line (EggStage, through PetsController.BaseName) share it. -> name, base
+function H.baseName(key)
+	local def = Bits.defOfKey(key)
+	local name = Bits.displayName(key, def)
+	if not def then
+		return name, name
+	end
+	local base = name
+	local tier = Bits.tierOf(key, def)
+	if (tier == "Golden" or tier == "Rainbow") and not Bits.isHybrid(key, def) then
+		local cat = type(def.CatalogDef) == "table" and def.CatalogDef.Name or nil
+		base = type(cat) == "string" and cat or (tostring(name):gsub("^" .. tier .. "%s+", ""))
+	end
+	return name, base
+end
+
 function H.cardName(item)
 	local key = item.Key
 	local def = Bits.defOfKey(key)
@@ -1335,11 +1353,8 @@ function H.cardName(item)
 	if S.Mode ~= "Phone" or not def then
 		return name
 	end
-	local tier = Bits.tierOf(key, def)
-	if (tier == "Golden" or tier == "Rainbow") and not Bits.isHybrid(key, def) then
-		local base = type(def.CatalogDef) == "table" and def.CatalogDef.Name or nil
-		name = type(base) == "string" and base or (tostring(name):gsub("^" .. tier .. "%s+", ""))
-	end
+	local _, base = H.baseName(key)
+	name = base
 	local width, size = item.Name.Size.X.Offset, item.Name.TextSize
 	local rows = math.max(1, math.floor(item.Name.Size.Y.Offset / math.max(1, size)))
 	if width <= 0 or H.nameLines(name, size, width) <= rows then
@@ -3443,6 +3458,66 @@ end
 ----------------------------------------------------------------------
 function PetsController.IsOpen()
 	return S.Open
+end
+
+-- (held-calls I1) the egg reveal's "Put in team" offer for a pet key, read from the synced profile alone (never this
+-- window's draft, its shown preset or its power cache, so it is the same with the window open or never opened, and a
+-- level-up is read at once): the ACTIVE preset (State.Teams().Active) with an empty slot takes the key at its end; a
+-- full one swaps it for its weakest pet when the key's battle power (Bits.battlePower, uncached) beats it (a tie of the
+-- weakest: the later slot, a helper before the fighter). nil when the key is not owned, unknown, busy (training or in the
+-- garden) or already in that team. -> nil | { Slot, Keys (the team's new dense key list), Power, Preset, WeakestKey,
+-- WeakestName, WeakestPower (the three nil for an empty slot) }
+function PetsController.TeamOffer(key)
+	if type(key) ~= "string" or key == "" then
+		return nil
+	end
+	local okN, owned = pcall(State.OwnedCount, key)
+	if not (okN and type(owned) == "number" and owned > 0) then
+		return nil
+	end
+	local def = Bits.defOfKey(key)
+	if not def or Bits.busyOf(key) then
+		return nil
+	end
+	local teams = H.teams()
+	local preset = math.floor(tonumber(teams.Active) or 1)
+	if preset < 1 or preset > K.PRESETS then
+		preset = 1
+	end
+	local slots = math.max(1, math.min(K.SLOTS, math.floor(tonumber(teams.Slots) or K.SLOTS)))
+	local keys = {}
+	for i, k in ipairs(teams.Presets[preset] or {}) do
+		if k == key then
+			return nil
+		end
+		keys[i] = k
+	end
+	local power = Bits.battlePower(key, def, Bits.petLevel(key)) or 0
+	if #keys < slots then
+		keys[#keys + 1] = key
+		return { Slot = #keys, Keys = keys, Power = power, Preset = preset }
+	end
+	local at, weakest = nil, math.huge
+	for i = #keys, 1, -1 do
+		local d = Bits.defOfKey(keys[i])
+		local p = d and Bits.battlePower(keys[i], d, Bits.petLevel(keys[i])) or 0
+		if p < weakest then
+			at, weakest = i, p
+		end
+	end
+	if not at or power <= weakest then
+		return nil
+	end
+	local out = { Slot = at, Keys = keys, Power = power, Preset = preset, WeakestKey = keys[at], WeakestPower = weakest }
+	out.WeakestName = Bits.displayName(keys[at])
+	keys[at] = key
+	return out
+end
+
+-- (held-calls I1) a key's display name and its base name (a Golden / Rainbow catalog copy: its pet's name), as the phone
+-- Pets card shows it: H.baseName. -> name, base
+function PetsController.BaseName(key)
+	return H.baseName(key)
 end
 
 function PetsController.Sort()
