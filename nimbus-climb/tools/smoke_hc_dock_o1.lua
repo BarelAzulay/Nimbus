@@ -10,7 +10,11 @@
 --                        the window's title) and keeps every line (pta_toast_lines' rule: Roblox's clamped wrapped lines);
 --                        at 640x360 two toasts are on screen, both clear (one fitted); where the slim bar shows under the
 --                        column the lowest toast ends above it; (Fable gate round 1) every toast's card and lip on whole
---                        screen px (at 667x375 the column narrowed beside the window had a stack scale off the screen factor)
+--                        screen px (at 667x375 the column narrowed beside the window had a stack scale off the screen factor);
+--                        (owner decision 21, the O1 follow-up) the same at 780x360 and 800x360, where the newest toast
+--                        stands under the tiles keeping every line and two toasts are on screen (beside the Pet Garden and
+--                        the Food Machine the toast lay on the window's title: no spot held, the centre band capped the
+--                        column under the tiles)
 --   hc_o1_floor_back     the positive control: with the Pet Index open at 640x360 the column reaches the room under the old
 --                        floor (the lower 28% of the screen it kept for the thumbstick): two toasts, the lower one past it
 --                        (before, only the newest toast could run past it, kept whole); the window closes, the thumbstick
@@ -354,6 +358,13 @@ local function clientScenarios()
 		end },
 	}
 	local PHONES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 844, 390 } }
+	-- (owner decision 21, the O1 follow-up) hc_o1_toast_foot's sizes: the four, then 780x360 and 800x360 (after them, so the
+	-- four's cases run as before). Beside the Pet Garden and the Food Machine there the toast lay on the window's title (the
+	-- column under the tiles reached into the centre band, which capped it at the band's top; no other spot held)
+	local FOOT_SIZES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 844, 390 }, { 780, 360 }, { 800, 360 } }
+	local function underTilesSize(s)
+		return s[1] == 568 or (s[2] == 360 and (s[1] == 780 or s[1] == 800))
+	end
 
 	-- every toast clear of the docked windows, the menu tiles (and the fold tab), the slim bar, RUN and DASH, inside the screen;
 	-- where the slim bar shows under a toast that toast ends above it
@@ -441,7 +452,7 @@ local function clientScenarios()
 		if not T.check(CC ~= nil and type(CC.Open) == "function", "o1 foot: (setup) CareController loads") then
 			return
 		end
-		for _, s in ipairs(PHONES) do
+		for _, s in ipairs(FOOT_SIZES) do
 			for _, win in ipairs(WINDOWS) do
 				at(s[1], s[2], true, "o1 foot beside " .. win[1], function(tag)
 					if not openWindow(tag, win) then
@@ -457,7 +468,7 @@ local function clientScenarios()
 							newest = t
 						end
 					end
-					if s[1] == 568 and T.check(newest ~= nil, tag .. ": the toast shows", toastTexts()) then
+					if underTilesSize(s) and T.check(newest ~= nil, tag .. ": the toast shows", toastTexts()) then
 						-- under the tiles: its top below the lowest tile's foot, within the tiles' span across
 						local x0, x1, foot = math.huge, -math.huge, -math.huge
 						for _, d in ipairs(tiles) do
@@ -475,6 +486,9 @@ local function clientScenarios()
 					checkWhole(tag, "two toasts")
 					if s[1] == 640 then
 						T.check(#list == 2, tag .. ": two toasts are on screen (one fitted)", toastTexts())
+					elseif underTilesSize(s) and s[1] ~= 568 then
+						-- (decision 21) 780x360 / 800x360: the room under the tiles holds both (as beside the Pet Index there)
+						T.check(#list == 2, tag .. ": two toasts are on screen, under the tiles", toastTexts())
 					end
 				end)
 			end
