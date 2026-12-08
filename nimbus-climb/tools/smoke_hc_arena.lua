@@ -1286,6 +1286,21 @@ local function clientScenarios()
 		end
 		local before = TC.GetState and TC.GetState() or nil
 		local restoreMeasure = tutorialMetrics(TC)
+		-- (hc-dock-o2: the hc-fight merge's run-order finding) the wallet as the booted client has it: the Tokens strip
+		-- alone, Cash and Gems unset (HudController shows those once their attribute exists). client_p3flow replays Ava's
+		-- Cash and Gems attributes and leaves them set: three strips stacked top-right put the Gifts tile left of them at
+		-- 640x360 (the HUD's TopRightLeft 435, the booted 486), and the card the player opens at the four Menu steps (5, 6,
+		-- 16, 21, beside the pointer) stood 347 design px wide, not 411: the short form there, red only in that order.
+		-- The card widths this scenario's rules name (411-440 design px at 844x390 and 640x360) are the booted HUD's; the
+		-- two attributes are put back after
+		local Cfg = shared("Config")
+		local WALLET = { Cfg.Attr.Cash, Cfg.Attr.Gems }
+		local keptWallet = {}
+		for i, a in ipairs(WALLET) do
+			keptWallet[i] = lp:GetAttribute(a)
+			lp:SetAttribute(a, nil)
+		end
+		KC.advance(0.6)
 		local ok, err = pcall(function()
 			-- the PC card (1280x720): the counter, the block row and the folded strip at every case
 			at(1280, 720, false, function(size)
@@ -1474,6 +1489,9 @@ local function clientScenarios()
 		end)
 		T.check(ok, "hc i9: the cases ran", tostring(err))
 		restoreMeasure()
+		for i, a in ipairs(WALLET) do
+			lp:SetAttribute(a, keptWallet[i])
+		end
 		if before then
 			KC.toClient("TutorialState", before)
 			KC.advance(1)
