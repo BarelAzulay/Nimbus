@@ -28,7 +28,7 @@ reviews render, and fails on:
             as two lines that draws one;
   clock     the top card's timer without its clock (640 x 360's raid / dungeon card excepted: no room; a spectator's is not);
   leave     the card between two ring rounds: its countdown, its pay rows or its level-up part (the words or the chevron)
-            closer than MIN_GAP to its LEAVE's ink;
+            closer than MIN_GAP to its LEAVE's ink; its title's or its rows' text past its box less CARD_TEXT_IN (2) px;
   cut       a name cut ("Storm Ti...") or broken mid-word: the boss name, the top card's pills and mode line ('Round 8'),
             the fighter's and the helpers' names, the vitals name, the keys' captions;
   pills     (battle:raid:full) the boss strip's pills: one row at 844 x 390, at most two rows on a portrait phone with
@@ -72,9 +72,25 @@ SCENARIOS = ["battle:raid", "battle:raid:full", "battle:raid:ready", "battle:dun
              "toasts:battle:raid", "toasts:battle:raid:full", "toasts:battle:ring:next8", "battle:ring:next8:tokens",
              # (held calls Fable gate round 1, I16: a new player still in the tutorial watching a duel; the phone card stood
              # right of the menu tiles where the folded quest strip stands, 99 % of it covered at 640 x 360; group QUEST)
-             "battle:spectate:tutorial"]
-# (look0 N2) the portrait phones the look rendered the card between ring rounds at, beyond SIZES (a default run only)
-SCENARIO_SIZES = {"battle:ring:next8": [(375, 667), (384, 640), (393, 852), (412, 915), (430, 932)]}
+             "battle:spectate:tutorial",
+             # (held calls Fable gate round 2, C21: no listed view had the record line, so a card that grew a row onto DASH
+             # in a record round, 667 x 375's approved C21_B scene 0.0 px from it, stayed green; and battle:ring:next8:tokens,
+             # +5 tokens with no record line, is not a round the server sends: BattleCatalog.RingRewards pays Tokens only on a
+             # boss round's first win, 100 with the record line, which stood 11.4 px on DASH at 640 x 360) the record round
+             # with and without level ups, the server's own Tokens round with a small and a five-figure Cash
+             "battle:ring:next8:record", "battle:ring:next8:record0", "battle:ring:next10:boss", "battle:ring:next10:boss0",
+             "battle:ring:next10:bossk", "battle:ring:next10:bossk0",
+             # (Fable gate round 2, I16: the watched raid's 132 px card at 640 x 360 / 667 x 375 still covers the folded
+             # quest strip, its "+" block too; held for hc-dock-o2 (PLAN 4b) and carried in base_reds.txt, so it stays red
+             # here instead of unlisted)
+             "battle:spectate:raid:tutorial"]
+# (look0 N2) the portrait phones the look rendered the card between ring rounds at, beyond SIZES (a default run only);
+# (Fable gate round 2) the record and boss rounds at 812 x 375 (DASH under the card, as at 667 x 375) and the record
+# round at 384 x 640 (its inline LEAVE)
+SCENARIO_SIZES = {"battle:ring:next8": [(375, 667), (384, 640), (393, 852), (412, 915), (430, 932)],
+                  "battle:ring:next8:record": [(812, 375), (384, 640)], "battle:ring:next8:record0": [(812, 375), (384, 640)],
+                  "battle:ring:next10:boss": [(812, 375)], "battle:ring:next10:boss0": [(812, 375)],
+                  "battle:ring:next10:bossk": [(812, 375)], "battle:ring:next10:bossk0": [(812, 375)]}
 
 B = "NimbusBattle.Root."
 PHONE_KEYS = ("MOVE", "DASH", "RUN")
@@ -83,6 +99,7 @@ PHONE_KEYS = ("MOVE", "DASH", "RUN")
 MIN_GAP = 4.0
 RUNCHIP_GAP = 6.0
 PART_GAP = 1.0
+CARD_TEXT_IN = 2.0  # (Fable gate round 2) the between-round card's rows: text ink this far inside its box (its frame)
 # the cards and keys, by group: (group, path regex). A node matched by a group's regex joins that group's boxes; the
 # first group that matches wins. The keys' NamePlate / HoldTag ride with their key.
 GROUPS = [
@@ -545,6 +562,21 @@ class Checker:
                     what = "level-up part" if part.startswith("Ups") else "pay row"
                     self.check(d >= MIN_GAP - 0.05, tag + "the next round's %s (%s) keeps %g px off its LEAVE" % (what, part, MIN_GAP),
                                "%s %s, LEAVE %s: %s" % (part, fmt(union(ui)), fmt(union(li)), ("%.1f px apart" % d) if d >= 0 else ("%.1f px over" % -d)))
+        # (held calls Fable gate round 2, C21: Ring.PayRows put every part after the second row on it, so the server's boss
+        # round with a five-figure Cash drew '+240 XP   +100 tokens' 1.8 px past the card's edge at 640 x 360, 1.1 at 667 x
+        # 375) the next round's rows end inside the card: their text ink CARD_TEXT_IN px inside its box (off its frame); and
+        # its title (the boss round's 'ROUND 10 WON!' at 28 px ran 3.1 px past the card's edge at 640 x 360, 2.4 at 667 x 375)
+        ncard = nodes.get(B + "NextRoundCard")
+        if ncard and ncard["w"] > 1 and self.rg is not None:
+            cr = rect(ncard)
+            for part in ("Title", "Pay", "Pay2", "Ups", "UpsChevron", "Extra", "Countdown"):
+                un = nodes.get(B + "NextRoundCard." + part)
+                if un and un["w"] > 1:
+                    ti = text_ink(un, self.rg, self.fonts)
+                    if ti:
+                        inside = min(cr[2] - ti[2], ti[0] - cr[0])
+                        self.check(inside >= CARD_TEXT_IN - 0.05, tag + "the next round's %s ends inside its card (%g px off the card's edge)" % (part, CARD_TEXT_IN),
+                                   "'%s' %s, card %s: %.1f px" % ((text_of(un) or {}).get("text", ""), fmt(ti), fmt(cr), inside))
         # pills (the full raid's boss strip)
         if scen == "battle:raid:full":
             self.pills(tag, w, h, nodes)

@@ -4257,7 +4257,18 @@ end)
 -- LevelUps = 0, no Run.Ups, no dungeon End Ups, no Share message, toasts:burst fires its toasts on the client). This
 -- block wraps the scenes (nothing above is edited) and adds the payloads the server sends after stage S:
 --   battle:ring:next<n>          the won round's End with LevelUps = 3 ("3 level ups!")
---   battle:ring:next<n>:tokens   the Tokens round of the approved risk: +$279, +79 XP, +5 tokens, 3 level ups
+--   battle:ring:next<n>:tokens   the line the approved risk names (PLAN C21, review 9): +$279, +79 XP, +5 tokens, 3 level
+--                                ups. NOT A SERVER PAYLOAD: BattleCatalog.RingRewards pays Tokens only on a boss round's
+--                                first win (BossTokens, 100), which always carries the record line; the server's own
+--                                Tokens round is :boss below
+--   battle:ring:next<n>:record[0]  (Fable gate round 2) a record round: the record line ("New record! Cash x3"), 3 level
+--                                ups (record0: none)
+--   battle:ring:next10:boss[0|k|k0]  (Fable gate round 2) the Tokens round as the server sends it: round 10's first win,
+--                                BattleCatalog.RingRewards(10, ..., true)'s Xp (240), Tokens (100) and record line; Cash
+--                                375 (k: 34500, a five-figure garden), 3 level ups (0 / k0: none)
+--   (the between-round card's views measure as Roblox does: Theme.Measure takes the renderer's font metrics,
+--   homeRealMeasure, as the spectator's views; the card places the level-up words on a row of their own by their real
+--   width, which the mock's flat 0.5 em overstates)
 --   battle:ring:result<n>[:long] the run's last End with Run.Ups: Stormfang Lv 20 (ready to evolve), Obsidian Phoenix
 --                                and Magma Cub Lv 4; ":long": the catalog's three longest names, all ready, Lv 20
 --   battle:raid[:<phase>][:gold] a live Share at 0.18 after the scene (":gold": 0.30); a won raid gets its last Share
@@ -4272,6 +4283,15 @@ end)
 --   pets:autofill                the Pets window right after Auto-fill best (the "Team filled" chip; no saved toast)
 --   toasts:raidwin               the won raid's card with the raid's win toast (the top raider and that raider's share)
 local HCF = { five = false }
+-- (Fable gate round 2) the between-round card's rounds: Boss = BattleCatalog.RingRewards' Xp, Tokens and record line
+HCF.RING = {
+	record = { Record = true },
+	record0 = { Record = true, LevelUps = 0 },
+	boss = { Boss = true, Cash = 375 },
+	boss0 = { Boss = true, Cash = 375, LevelUps = 0 },
+	bossk = { Boss = true, Cash = 34500 },
+	bossk0 = { Boss = true, Cash = 34500, LevelUps = 0 },
+}
 do
 	local function catalogName(id)
 		local PC = req("shared/PetCatalog", true)
@@ -4365,6 +4385,29 @@ do
 			HCF.spectateRaid()
 			return
 		end
+		if m == "ring" and p:match("^next") then
+			-- (Fable gate round 2, C21) the between-round card measures its level-up words with Theme.Measure, which Roblox
+			-- answers with the font: the renderer's metrics, as the spectator's views take them
+			homeRealMeasure(req("shared/Theme"))
+		end
+		-- (Fable gate round 2, C21) the record round and the server's own Tokens round (BattleCatalog.RingRewards)
+		local ringFx = nil
+		if m == "ring" and HCF.RING[x] then
+			local BCat = req("shared/BattleCatalog", true)
+			local round = tonumber(p:match("(%d+)$")) or 8
+			ringFx = {}
+			for k, v in pairs(HCF.RING[x]) do
+				ringFx[k] = v
+			end
+			if ringFx.Boss then
+				local rr = BCat and type(BCat.RingRewards) == "function" and BCat.RingRewards(round, 0, true) or nil
+				if type(rr) ~= "table" or not ((tonumber(rr.Tokens) or 0) > 0) then
+					fail("battle:ring:next" .. round .. ":" .. x .. ": not a boss round (BattleCatalog.RingRewards pays no Tokens)")
+				end
+				ringFx.Xp, ringFx.Tokens, ringFx.Record = rr.Xp, rr.Tokens, rr.Record == true
+				ringFx.Boss = nil
+			end
+		end
 		local five = x == "five" or HCF.five
 		local Sim = req("shared/BattleSim", true)
 		local spawn = Sim and Sim.SpawnEnemies
@@ -4396,7 +4439,11 @@ do
 				if rw.Won and rw.Next then
 					rw.LevelUps = 3
 					if x == "tokens" then
+						-- (not a server payload: the plan's approved-risk line; see the block's head)
 						rw.Cash, rw.Xp, rw.Tokens = 279, 79, 5
+					end
+					for k, v in pairs(ringFx or {}) do
+						rw[k] = v
 					end
 				elseif rw.Final and type(rw.Run) == "table" then
 					rw.Run.Ups = HCF.ups(x == "long")
@@ -4499,6 +4546,8 @@ do
 		end
 		if over == "burst" and (a == "c21" or b == "c21" or c == "c21") then
 			a = (a ~= "c21") and a or nil
+			-- (Fable gate round 2) the between-round card measures as Roblox does (the block's head)
+			homeRealMeasure(req("shared/Theme"))
 			local Cfg = req("shared/Config", true)
 			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Cash) or "Cash", 48200)
 			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Gems) or "Gems", 320)

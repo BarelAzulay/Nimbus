@@ -1173,7 +1173,8 @@ FeedPrice(def, level)       = XpToNext(level) x RarityScale(def) x FeedBase     
   no toast beside these cards: no "Round N won!", no level-up toast, and a run-over or "whole team fainted" toast only
   when the climber gets no card (the server found them away from the ring, or the End could not be sent).
   Held calls stage C (2026-11-30, the cards say it, client only): the between-round card's pay flows over two rows
-  (`Ring.PayRows`: Cash, XP, tokens, then the level-ups in words or the up-chevron and a count); the run's end card, the
+  (`Ring.PayRows`: Cash, XP, tokens, then the level-ups in words or the up-chevron and a count; on a phone the first of
+  the card's forms, `Ring.UpsPlaces` words first, that keeps clear of DASH, its LEAVE and, in portrait, the fighter card); the run's end card, the
   Dungeon's End card (`BattleController.LevelUpsNote`) and the loss screen (`LossScreen`'s gold "ready to evolve!" band,
   its ink `Theme.Mix(Gold, Text)` to 4.5:1, no new token) name the level-ups; a ready pet no card names whole goes to
   `NotifyController.ReadyAfterFight(names, key)`, one local toast once the fight's screens close. TOASTFIGHT: on a short

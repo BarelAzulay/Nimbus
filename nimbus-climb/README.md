@@ -1624,10 +1624,12 @@ never drops below 14 px on a phone.
   keeps its place, inside the screen, never on the between-round card's Leave (a toast with no room above it waits and
   shows once the card has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
 - **In a fight the cards say it.** The Champion Ring's between-round card names the round's pay and how many pets
-  levelled up ("+$279   +79 XP   +5 tokens", "3 level ups!"; where that row would reach DASH on a phone held sideways,
-  a level-up arrow and the count; on a phone held sideways, where Leave stands beside the countdown, the level-up part
-  keeps clear of Leave, at the end of the first pay row where the last one has no room, and takes a row of its own only
-  where no pay row has room), the Dungeon's loot chip ends with the same arrow and count (its words always whole:
+  levelled up ("+$375   +240 XP   +100 tokens" on a boss round's first win, "3 level ups!"; on a phone held sideways
+  the words come first, on a pay row or a row of their own, and a level-up arrow and the count only where every form
+  with the words would reach DASH or Leave, which stands beside the countdown; a record round's card, with its "New
+  record! Cash x3" line, where nothing else keeps it off DASH, drops its gold timer blocks, the countdown's words
+  keeping the time, then sets that line and its title closer; a long title, "Round 10 won!", steps down to fit the
+  card), the Dungeon's loot chip ends with the same arrow and count (its words always whole:
   on the largest phones held sideways, where the chip sits in Roblox's top bar beside the wallet, a loot line with a
   count that does not fit there hangs just under the bar for its few seconds), and the run's end card,
   the Dungeon's end card and the loss screen name the pets that levelled up and tag "ready to evolve!" in gold for a

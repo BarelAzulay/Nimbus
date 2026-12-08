@@ -12944,7 +12944,9 @@ end
 -- up-chevron and the count (PixelIcon "up", 4 px gap), else the words alone on the next row. Measured at the line's own
 -- font (Heading `size`: 21, or the floor's size Ring.PlaceNext tries on a landscape phone; measureW: Theme.Measure, never
 -- under 0.56 em a letter, 4% to spare).
--- -> { Rows = { text, ... }, Form = "words" | "chevron" | nil, Words, Row, X (design px from the row's left), Size }
+-- -> { Rows = { text, ... }, Form = "words" | "chevron" | nil, Words, Row, X (design px from the row's left), Size, Fits }.
+-- (Fable gate round 2) Fits: every row within `inner` (a third part joins the second row whatever its width: the server's
+-- boss round with a five-figure Cash drew "+240 XP   +100 tokens" 1.8 px past the 640 x 360 card at 21 px)
 function Ring.PayRows(parts, ups, inner, size)
 	local SEP = "   "
 	size = tonumber(size) or 21
@@ -12957,7 +12959,11 @@ function Ring.PayRows(parts, ups, inner, size)
 			rows[#rows + 1] = p
 		end
 	end
-	local out = { Rows = rows, Size = size }
+	local fits = true
+	for _, r in ipairs(rows) do
+		fits = fits and measureW(r, "Heading", size) <= inner
+	end
+	local out = { Rows = rows, Size = size, Fits = fits }
 	ups = floor(tonumber(ups) or 0)
 	if ups <= 0 then
 		return out
@@ -12998,14 +13004,25 @@ function Ring.LeaveRoom(m, inner)
 	return inner - Ring.InlineLeaveW(inner) - K.PLANK_EDGE - Hud.Air(m, K.INK_AIR_PX) - 1
 end
 
--- (held calls Fable gate round 1, C21) every place the level-up part may take on Ring.PayRows' rows `p`, in the card's order:
--- first the places that add no row to the card (the gate: "add no card height"), the words before the chevron - the words
--- after the last part, the words at the end of an earlier row (the parts' reading order given up: 896 x 414's "+$279   +79 XP
--- 3 level ups!" over "+5 tokens"), the chevron after the last part, the chevron at the end of an earlier row (640 x 360's
--- "+$279   +79 XP   ^3") - then the words on a row of their own, last the chevron on a row of its own. `lastRoom` (nil:
--- none, Ring.LeaveRoom where LEAVE is inline): a level-up part on the row laid out last (the last pay row, or its own row)
--- ends there; on an earlier row it has the whole `inner`. -> { pay, ... } in the Ring.PayRows shape; just `p` for a round
--- without level ups
+-- (held calls Fable gate round 2, C21) the level-up words' width on a row of their own, design px at `size`: their real width
+-- (Theme.Measure, which Roblox answers with the face) and 4 % to spare; 0.56 em a letter only where the measure gives
+-- nothing. (measureW's floor counted "3 level ups!" 121 design px at 18 where it draws 99, and ruled the words out of the
+-- plain round's own row at 640 x 360, 15 to 27 px short of LEAVE's ink at 568 x 320 to 736 x 414)
+function Ring.WordsW(text, size)
+	local ok, v = pcall(Theme.Measure, text, "Heading", size)
+	local w = (ok and typeof(v) == "Vector2" and v.X > 0) and v.X or (#tostring(text) * size * 0.56)
+	return math.ceil(w * 1.04)
+end
+
+-- (held calls Fable gate round 1, C21; round 2: the words first, review C's rule) every place the level-up part may take on
+-- Ring.PayRows' rows `p`, in the card's order: the words before the chevron (the chevron only where every words form reaches
+-- past DASH or LEAVE) - the words after the last part, the words at the end of an earlier row (the parts' reading order
+-- given up), the words on a row of their own (Ring.WordsW), then the chevron after the last part, at the end of an earlier
+-- row, on a row of its own. `lastRoom` (nil: none; Ring.LeaveRoom where LEAVE is inline and stands up into the pay rows'
+-- last one, no record line between): a level-up part on the row laid out last (the last pay row, or its own row) ends
+-- there; on an earlier row it has the whole `inner`. -> { pay, ... } in the Ring.PayRows shape, each with its Rank (1 the
+-- words on a pay row, 2 the words on a row of their own, 3 the chevron on a pay row, 4 the chevron on a row of its own);
+-- just `p` for a round without level ups
 function Ring.UpsPlaces(p, inner, lastRoom)
 	if not p.Words then
 		return { p }
@@ -13016,10 +13033,10 @@ function Ring.UpsPlaces(p, inner, lastRoom)
 	local wordsW = measureW(p.Words, "Heading", size)
 	local count = p.Words:match("^(%d+)") or "1"
 	local chevW = PixelIcon.Snap(size * 0.9) + 4 + measureW(count, "Heading", size)
-	local function place(form, row, x, partW)
+	local function place(form, row, x, partW, rank)
 		local room = (row >= n and lastRoom) and min(inner, lastRoom) or inner
 		if x + partW <= room then
-			return { Rows = rows, Size = size, Words = p.Words, Form = form, Row = row, X = x }
+			return { Rows = rows, Size = size, Words = p.Words, Form = form, Row = row, X = x, Rank = rank, Fits = p.Fits }
 		end
 		return nil
 	end
@@ -13027,7 +13044,7 @@ function Ring.UpsPlaces(p, inner, lastRoom)
 		return measureW(rows[k], "Heading", size) + gap
 	end
 	if n == 0 then
-		return { { Rows = rows, Size = size, Words = p.Words, Form = "words", Row = 1, X = 0 } }
+		return { { Rows = rows, Size = size, Words = p.Words, Form = "words", Row = 1, X = 0, Rank = 2, Fits = p.Fits } }
 	end
 	local out = {}
 	local function add(q)
@@ -13035,18 +13052,18 @@ function Ring.UpsPlaces(p, inner, lastRoom)
 			out[#out + 1] = q
 		end
 	end
-	add(place("words", n, endOf(n), wordsW))
+	add(place("words", n, endOf(n), wordsW, 1))
 	for k = n - 1, 1, -1 do
-		add(place("words", k, endOf(k), wordsW))
+		add(place("words", k, endOf(k), wordsW, 1))
 	end
-	add(place("chevron", n, endOf(n), chevW))
+	add(place("words", n + 1, 0, Ring.WordsW(p.Words, size), 2))
+	add(place("chevron", n, endOf(n), chevW, 3))
 	for k = n - 1, 1, -1 do
-		add(place("chevron", k, endOf(k), chevW))
+		add(place("chevron", k, endOf(k), chevW, 3))
 	end
-	add(place("words", n + 1, 0, wordsW))
-	add(place("chevron", n + 1, 0, chevW))
+	add(place("chevron", n + 1, 0, chevW, 4))
 	if #out == 0 then
-		out[1] = { Rows = rows, Size = size, Words = p.Words, Form = "chevron", Row = n + 1, X = 0 }
+		out[1] = { Rows = rows, Size = size, Words = p.Words, Form = "chevron", Row = n + 1, X = 0, Rank = 4, Fits = p.Fits }
 	end
 	return out
 end
@@ -13139,6 +13156,16 @@ function Ring.PlaceNext(B)
 		end
 	end
 	local inner = w - 2 * K.PAD - 8
+	-- (Fable gate round 2) the title inside the card: "ROUND 10 WON!" (a boss round's two-digit round) at 28 px ran 2.4 px
+	-- (667 x 375) and 3.1 px (640 x 360) past the card's edge, on 7c3b57b1 as on held-calls; a longer title steps its size
+	-- down to the inner width (Theme.Measure, 4 % spare), never under the floor size
+	do
+		local ok, v = pcall(Theme.Measure, Hud.nextTitle.Text, "Title", 28)
+		local tw = (ok and typeof(v) == "Vector2" and v.X > 0) and v.X * 1.04 or 0
+		local size = (tw > inner) and max(math.ceil(Hud.FloorPx() / max(0.05, m.F) - 1e-6), math.floor(28 * inner / tw)) or 28
+		Hud.nextTitle.TextSize = size
+		Hud.nextTitle:SetAttribute("BaseText", size) -- (Hud.FixText puts a label back to its BaseText)
+	end
 	local pay = Ring.PayRows(parts, nx.LevelUps or 0, inner)
 	-- a landscape phone: LEAVE shares the countdown's row (the card stays clear of the DASH / RUN buttons under it)
 	local inline = m.Compact and m.Landscape and Leave.Allowed(B)
@@ -13147,28 +13174,38 @@ function Ring.PlaceNext(B)
 	-- phone's card picks the first of its forms whose box keeps its ink 4 px off DASH's (Ring.NextForms): the level ups in
 	-- words on the pay line's row, in words on a row of their own, as the chevron, then the same at the readability floor's
 	-- size, then with the rows' steps tightened to that size. (Fable gate round 1) Every form keeps the level-up part off the
-	-- inline LEAVE's ink (Ring.UpsPlaces, Ring.LeaveRoom): where the last row has no room for it, the end of an earlier row;
-	-- the places that add no row to the card first
-	local forms, offLeave, placesSeen = { { Pay = pay } }, {}, {}
-	if m.Compact and m.Landscape then
-		forms = {}
-		local lastRoom = inline and Ring.LeaveRoom(m, inner) or nil
+	-- inline LEAVE's ink (Ring.UpsPlaces, Ring.LeaveRoom). (Fable gate round 2) The words first, review C's rule: the forms go
+	-- by the place's rank (the words on a pay row, on a row of their own, the chevron on a pay row, on a row of its own), each
+	-- over the size variants; LEAVE's room only where LEAVE stands up into the pay rows' last one (no record line between:
+	-- round 1 gave it to the record round too, whose part then took a row of its own onto DASH, 667 x 375's approved C21_B
+	-- scene 0.0 px from it); a variant whose pay rows run past the card (Ring.PayRows' Fits) only where every one does; and
+	-- where the record line shows, two more forms where nothing else keeps clear of DASH (the server's Tokens round, a boss
+	-- round's first win, always carries it: 11.4 px on DASH at 640 x 360): the card without its gold timer blocks (the
+	-- countdown's words keep the time), then its record line's row and its top 4 px shorter (layRows' `shed`; the record line at the pay
+	-- rows' tight step, the gate's first idea, put its words 3.2 px onto LEAVE's edge at 640 x 360). A portrait phone whose LEAVE shares the
+	-- countdown's row takes the same forms against the room between the fighter card and RUN (below)
+	local offLeave, placesSeen = {}, {}
+	-- the card's forms in its order (`lastRoom`: Ring.UpsPlaces'; `seen`: write the tests' UpsPlaces / FormsOffLeave)
+	local function formsFor(lastRoom, seen)
+		local forms = {}
 		local offSeen = {}
-		local function add(p, tight)
-			forms[#forms + 1] = { Pay = p, Tight = tight }
-		end
-		local function variants(size, tight)
-			local rows = Ring.PayRows(parts, nx.LevelUps or 0, inner, size)
+		local small = max(18, math.ceil(Hud.FloorPx() / max(0.05, m.F) - 1e-6))
+		local sizes = (small < 21) and { { nil, false }, { small, false }, { small, true }, { small, 2 } } or { { nil, false }, { nil, true }, { nil, 2 } }
+		local byRank, anyFits = {}, false
+		for _, v in ipairs(sizes) do
+			local rows = Ring.PayRows(parts, nx.LevelUps or 0, inner, v[1])
+			anyFits = anyFits or rows.Fits
 			local places = Ring.UpsPlaces(rows, inner, lastRoom)
 			for _, p in ipairs(places) do
-				add(p, tight)
-				if size == nil and not tight and p.Form then
-					-- (the tests read them: the line-size places in their order, "words/row1,chevron/row3"; a row past the pay
-					-- rows is a row of its own)
-					placesSeen[#placesSeen + 1] = tostring(p.Form) .. "/row" .. tostring(p.Row) .. ((p.Row > #rows.Rows) and "+" or "")
+				local r = p.Rank or 0
+				byRank[r] = byRank[r] or {}
+				table.insert(byRank[r], { Pay = p, Tight = v[2] })
+				if seen and p.Form and not v[2] then
+					-- (the tests read them: every place in the card's order, "words/row2@21,words+/row3@18"; "+" a row of its own)
+					placesSeen[#placesSeen + 1] = tostring(p.Form) .. ((p.Row > #rows.Rows) and "+" or "") .. "/row" .. tostring(p.Row) .. "@" .. tostring(p.Size)
 				end
 			end
-			if lastRoom then
+			if seen and lastRoom then
 				-- (the tests read them: the places LEAVE's edge alone ruled out, "words@18/row2")
 				local kept = {}
 				for _, p in ipairs(places) do
@@ -13183,20 +13220,35 @@ function Ring.PlaceNext(B)
 				end
 			end
 		end
-		variants(nil, false)
-		local small = max(18, math.ceil(Hud.FloorPx() / max(0.05, m.F) - 1e-6))
-		if small < 21 then
-			variants(small, false)
-			variants(small, true)
-			variants(small, 2)
-		else
-			variants(nil, true)
-			variants(nil, 2)
+		for r = 0, 4 do
+			for _, fm in ipairs(byRank[r] or {}) do
+				if fm.Pay.Fits or not anyFits then
+					forms[#forms + 1] = fm
+				end
+			end
 		end
+		if #extra > 0 then
+			local tightForms = {}
+			for _, fm in ipairs(forms) do
+				if fm.Tight then
+					tightForms[#tightForms + 1] = fm
+				end
+			end
+			for shed = 1, 2 do
+				for _, fm in ipairs(tightForms) do
+					forms[#forms + 1] = { Pay = fm.Pay, Tight = fm.Tight, Shed = shed }
+				end
+			end
+		end
+		return forms
 	end
-	local tight = false
-	local function usePay(p, t)
-		pay, tight = p, (t == 2) and 2 or (t == true)
+	local forms = { { Pay = pay } }
+	if m.Compact and m.Landscape then
+		forms = formsFor((inline and #extra == 0) and Ring.LeaveRoom(m, inner) or nil, true)
+	end
+	local tight, shed = false, 0
+	local function usePay(p, t, sh)
+		pay, tight, shed = p, (t == 2) and 2 or (t == true), tonumber(sh) or 0
 		local chevronSize = Hud.nextUpsChevron.TextSize
 		for _, l in ipairs({ Hud.nextLine, Hud.nextLine2, Hud.nextUps, Hud.nextUpsChevron }) do
 			l.TextSize = pay.Size
@@ -13215,16 +13267,23 @@ function Ring.PlaceNext(B)
 		setText(Hud.nextUps, pay.Words or "")
 		setText(Hud.nextUpsChevron, tostring(nx.LevelUps or 0))
 	end
-	usePay(forms[1].Pay, forms[1].Tight)
+	usePay(forms[1].Pay, forms[1].Tight, forms[1].Shed)
 	-- the rows, top down; `inline`: LEAVE shares the countdown's row -> the card's height. (review C) `tight`: the title's and
 	-- the pay rows' steps as tall as the floor-size text needs, not the 21 px line's; `tight` 2, the last form (640 x 360's
-	-- Tokens round: the shortest card's hard shadow still stood 2.2 px from DASH's edge), the pay rows 2 px apart
+	-- Tokens round: the shortest card's hard shadow still stood 2.2 px from DASH's edge), the pay rows 2 px apart.
+	-- (Fable gate round 2) `shed` 1: no timer blocks (the countdown's words keep the time; the card's foot is LEAVE's wood
+	-- edge, K.INK_AIR_PX and the card's 6 px lip), the inline LEAVE and the countdown 4 px lower in their row: LEAVE's wood
+	-- edge stands up into the record line's row, whose ink keeps 4 px off it now (0.8 on the base's card); 2: and the record
+	-- line's row 4 px shorter, its ink as far off LEAVE as the base's, and the title 4 px nearer the card's top (640 x 360's
+	-- boss round, whose card no form keeps 4 px off DASH: 0.6 px apart, held-calls 5.0 px over; base_reds.txt)
 	local function layRows(inline)
-		local y = K.PAD
+		local y = K.PAD - ((shed >= 2) and 4 or 0)
 		local rowStep = (tight == 2 and (pay.Size + 2)) or (tight and (pay.Size + 4)) or 28
 		Hud.nextTitle.Position = UDim2.fromOffset(K.PAD + 4, y)
-		Hud.nextTitle.Size = UDim2.fromOffset(inner, 32)
-		y = y + (tight and 30 or 34)
+		-- (a tight form: the title's row as tall as its size needs, 30 at 28 px; a fitted title, smaller, takes less)
+		local titlePx = Hud.nextTitle.TextSize
+		Hud.nextTitle.Size = UDim2.fromOffset(inner, tight and (titlePx + 4) or 32)
+		y = y + (tight and (titlePx + 2) or 34)
 		-- the pay rows, the level-up part on the row PayRows put it (its own row when it fit after none)
 		local payLabels = { Hud.nextLine, Hud.nextLine2 }
 		for i = 1, 3 do
@@ -13245,21 +13304,30 @@ function Ring.PlaceNext(B)
 		if #extra > 0 then
 			Hud.nextExtra.Position = UDim2.fromOffset(K.PAD + 4, y)
 			Hud.nextExtra.Size = UDim2.fromOffset(inner, 22)
-			y = y + 26
+			y = y + ((shed >= 2) and 22 or 26)
 		end
 		-- (look0 N2 re-look: the landscape card, kept off the top card's shadow, is 5 design px narrower at 640 x 360 /
 		-- 667 x 375 and 'Next in 3' ran under LEAVE) an inline LEAVE gives the countdown's short form its room, down to 76
 		local leaveW = inline and Ring.InlineLeaveW(inner) or 92
 		local countW = inline and (inner - leaveW - 6) or inner
 		Hud.nextShort = countW < 150 -- ("Next in 3" when the row is short)
-		Hud.nextCount.Position = UDim2.fromOffset(K.PAD + 4, y + (inline and 4 or 0))
+		local low = (inline and shed >= 1) and 4 or 0 -- (a shed form: LEAVE and the countdown 4 px lower in their row)
+		Hud.nextCount.Position = UDim2.fromOffset(K.PAD + 4, y + (inline and 4 or 0) + low)
 		Hud.nextCount.Size = UDim2.fromOffset(countW, 30)
 		local countY = y
 		y = y + (inline and 42 or 32)
 		Hud.nextBar.Root.Position = UDim2.fromOffset(K.PAD + 4, y)
-		y = y + 14 + K.PAD
+		Hud.nextBar.Root.Visible = shed < 1
+		if shed < 1 then
+			y = y + 14 + K.PAD
+		elseif inline then
+			-- (no timer blocks: LEAVE's wood edge K.INK_AIR_PX over the card's lip, neonCard's LipPx 6)
+			y = y + K.PLANK_EDGE + Hud.Air(m, K.INK_AIR_PX) + 6
+		else
+			y = y + K.PAD
+		end
 		if inline then
-			Leave.PlaceOnCard(m, B, w, countY, true, leaveW)
+			Leave.PlaceOnCard(m, B, w, countY + low, true, leaveW)
 		else
 			y = Leave.PlaceOnCard(m, B, w, y)
 		end
@@ -13274,9 +13342,11 @@ function Ring.PlaceNext(B)
 		if limit and nx.LandTop + y > limit then
 			local best = nil
 			for _, fm in ipairs(forms) do
-				usePay(fm.Pay, fm.Tight)
+				usePay(fm.Pay, fm.Tight, fm.Shed)
 				y = layRows(inline)
-				tried[#tried + 1] = string.format("%s%s%s:%.1f", tostring(fm.Pay.Form), (fm.Tight == 2 and "/tight2") or (fm.Tight and "/tight") or "", fm.Pay.Size and ("@" .. fm.Pay.Size) or "", nx.LandTop + y)
+				-- ("words+/tight2@18/shed1:206.4": the form, "+" a row of its own, the steps, the size, the shed form, the bottom)
+				tried[#tried + 1] = string.format("%s%s%s%s%s:%.1f", tostring(fm.Pay.Form), (fm.Pay.Form and fm.Pay.Row and fm.Pay.Row > #fm.Pay.Rows) and "+" or "",
+					(fm.Tight == 2 and "/tight2") or (fm.Tight and "/tight") or "", fm.Pay.Size and ("@" .. fm.Pay.Size) or "", fm.Shed and ("/shed" .. fm.Shed) or "", nx.LandTop + y)
 				if nx.LandTop + y <= limit then
 					best = nil
 					break
@@ -13286,7 +13356,7 @@ function Ring.PlaceNext(B)
 				end
 			end
 			if best then
-				usePay(best.Form.Pay, best.Form.Tight)
+				usePay(best.Form.Pay, best.Form.Tight, best.Form.Shed)
 				y = layRows(inline)
 			end
 		end
@@ -13307,9 +13377,27 @@ function Ring.PlaceNext(B)
 		if Hud.bandOn and portraitTop and not inline and Leave.Allowed(B) and portraitTop + y > m.H - above then
 			inline = true
 			-- (held calls Fable gate round 1, C21: 360 x 640's chevron and 384 x 640's words ended the last pay row over the inline
-			-- LEAVE's edge, 0 px of ink between) the level-up part off LEAVE's ink, the places that add no row first
-			usePay(Ring.UpsPlaces(pay, inner, Ring.LeaveRoom(m, inner))[1], tight)
-			y = layRows(true)
+			-- LEAVE's edge, 0 px of ink between) the level-up part off LEAVE's ink (its room only where no record line lies
+			-- between the pay rows and LEAVE), the words first; (Fable gate round 2: round 1's first place, the words on a row of
+			-- their own, took the record round's card 4 px onto the fighter card at 360 x 640 and 384 x 640, and the boss round's
+			-- two pay rows and record line 4 px with no level up) the first of the landscape card's forms (formsFor) whose card
+			-- stays in the room between portraitTop and RUN, else the shortest
+			local room, best = m.H - above - portraitTop, nil
+			for _, fm in ipairs(formsFor((#extra == 0) and Ring.LeaveRoom(m, inner) or nil, false)) do
+				usePay(fm.Pay, fm.Tight, fm.Shed)
+				y = layRows(true)
+				if y <= room then
+					best = nil
+					break
+				end
+				if not best or y < best.Y then
+					best = { Form = fm, Y = y }
+				end
+			end
+			if best then
+				usePay(best.Form.Pay, best.Form.Tight, best.Form.Shed)
+				y = layRows(true)
+			end
 		end
 	end
 	f.Size = UDim2.fromOffset(w, y)

@@ -3162,6 +3162,16 @@ end
 --                         15-letter catalog name); the clock at 640x360 (a guard: battle_hud_no_overlap's is the red one)
 --   hc_i3_share_row       at 320x568 the portrait full raid's share, where it shows, keeps 4 px of ink off MOVE, DASH and
 --                         RUN; else it joins the players pill or stays off where every form broke a rule (ShareTried "key")
+-- Fable gate round 2 (red on 7c3b57b1: evidence\hc-fight\fr2_red_on_7c3b57b1_smoke.log):
+--   hc_c21_cards          the record round and the server's own Tokens round (round 10's first win: 240 XP, 100 tokens, the
+--                         record line; Cash 375 and 34500), with no level up and with three, at 640x360, 667x375, 812x375
+--                         and 844x390: the pay rows in reading order, every part (the title too) whole and inside the card, the level-up part
+--                         4 px off LEAVE, the card 4 px off DASH (the boss round at 640x360: its shortest form, less on
+--                         DASH than held-calls' 5.0 px; base_reds.txt), the chevron on a pay row with the card no taller
+--                         than with none; the record
+--                         round at 360x640 and 384x640 4 px off the fighter card; review C's rule back in every C21 case
+--                         (chevronRule: the chevron only where every words form reaches past DASH or LEAVE, the words on a
+--                         row of their own measured at their real width); round 1's "rides a pay row" pin dropped
 ----------------------------------------------------------------------------------------------------------------------
 local function clientScenarios()
 	local S = {}
@@ -3596,6 +3606,103 @@ local function clientScenarios()
 			local dy = math.max(li.Y - ui.B, ui.Y - li.B)
 			return dx >= 4 - 0.05 or dy >= 4 - 0.05, fmt("'%s' %s, LEAVE's ink %s: %.1f px across, %.1f px down", plain(ups.Text), show(ui), show(li), dx, dy)
 		end
+		-- (Fable gate round 2: review C's rule back, "the chevron only where every words form reaches past DASH or LEAVE"; round
+		-- 1's "places that add no row first" had put the chevron before the words on a row of their own) -> ok, how. The card's
+		-- forms in their order (FormsTried: each form and its box bottom in design px, "+" a row of its own; the chosen one is
+		-- the first within DashLimit, else the first of the shortest; empty: the first form, which kept clear): a chevron is
+		-- chosen only after a words form, or where the card had no place for the words at all (UpsPlaces); and where the
+		-- chevron stands on a row of its own and the words at their real width (4 % spare, its size) fit that row (up to
+		-- LEAVE's ink less 4 px where LEAVE stands up into it, the plain round's; else the row's box), a words form on a row of
+		-- its own was tried before it and reached past DASH
+		local function chevronRule(card, rows)
+			local chevron = card:FindFirstChild("UpsChevron")
+			if not (chevron and shown(chevron)) then
+				return true, "the words show"
+			end
+			local limit = card:GetAttribute("DashLimit")
+			local triedS = tostring(card:GetAttribute("FormsTried") or "")
+			local places = tostring(card:GetAttribute("UpsPlaces") or "")
+			local how = fmt("limit %s, tried %s, places %s", tostring(limit), triedS, places)
+			local entries = {}
+			for e in triedS:gmatch("[^,]+") do
+				entries[#entries + 1] = { form = e:match("^(%a+)"), own = e:match("^%a+%+") ~= nil, at = tonumber(e:match(":([%d%.]+)$")) }
+			end
+			local chosen = nil
+			if #entries > 0 then
+				for i, e in ipairs(entries) do
+					if type(limit) == "number" and e.at and e.at <= limit then
+						chosen = i
+						break
+					end
+				end
+				if not chosen then
+					chosen = 1
+					for i, e in ipairs(entries) do
+						if e.at and entries[chosen].at and e.at < entries[chosen].at - 0.05 then
+							chosen = i
+						end
+					end
+				end
+				if entries[chosen].form ~= "chevron" then
+					return false, "the chosen form is not the chevron: " .. how
+				end
+			end
+			local wordsBefore, ownWordsOver = false, false
+			for i = 1, (chosen or 1) - 1 do
+				local e = entries[i]
+				if e.form == "words" then
+					wordsBefore = true
+					ownWordsOver = ownWordsOver or (e.own and type(limit) == "number" and e.at ~= nil and e.at > limit)
+				end
+			end
+			local noWordsPlace = not places:find("words", 1, true)
+			if not (wordsBefore or noWordsPlace) then
+				return false, "no words form tried before the chevron: " .. how
+			end
+			local cr = rect(chevron)
+			local onPay = false
+			for _, r in ipairs(rows) do
+				onPay = onPay or math.abs(rect(r).Y - cr.Y) <= 1
+			end
+			if not onPay then
+				local extra = card:FindFirstChild("Extra")
+				local roomEnd = cr.R
+				local leave = card:FindFirstChild("LeaveButton")
+				if not (extra and shown(extra) and plain(extra.Text) ~= "") and leave and shown(leave) and leave.AbsoluteSize.X > 1 then
+					local edge = leave:FindFirstChild("SignEdge")
+					local out = (edge and edge:IsA("UIStroke")) and edge.Thickness * scaleOf(leave) or 0
+					roomEnd = math.min(roomEnd, rect(leave).X - out - 4)
+				end
+				local n = tonumber(plain(chevron.Text)) or 0
+				local words = (n == 1) and "1 level up!" or (n .. " level ups!")
+				local need = realW(chevron, words) * 1.04 + 2
+				if cr.X + need <= roomEnd and not ownWordsOver then
+					return false, fmt("the words ('%s', %.1f px with 4 %% spare and 2 px of slack) fit the chevron's own row (%.1f px to %.1f) and no words form on a row of its own was tried: %s", words, need, cr.X, roomEnd, how)
+				end
+			end
+			return true, how
+		end
+		-- the pay rows (Pay, Pay2) shown on the card
+		local function payRows(card, pay)
+			local rows = { pay }
+			local pay2 = card:FindFirstChild("Pay2")
+			if pay2 and shown(pay2) and plain(pay2.Text) ~= "" then
+				rows[2] = pay2
+			end
+			return rows
+		end
+		-- a landscape phone's card against DASH: -> ink gap (screen px: the card's edge and hard shadow under its box, DASH's 3 px
+		-- wood edge over its own), how; nil where DASH is not under the card
+		local function dashInk(card, dash)
+			local cr, dr = rect(card), rect(dash)
+			if not (cr.X < dr.R and dr.X < cr.R) then
+				return nil, "DASH not under the card"
+			end
+			local cf = card.AbsoluteSize.X / math.max(1, card.Size.X.Offset)
+			local reach = math.max(1, math.floor(3 * cf + 0.5)) + math.max(1, math.floor(5 * cf + 0.5))
+			local ink = (dr.Y - 3) - (cr.B + reach)
+			return ink, fmt("card %s, DASH %s: %.1f px of ink between (limit %s, tried %s)", show(cr), show(dr), ink, tostring(card:GetAttribute("DashLimit")), tostring(card:GetAttribute("FormsTried")))
+		end
 		for _, c in ipairs({ { 3, "3 level ups!" }, { 1, "1 level up!" }, { 0, nil } }) do
 			at(1280, 720, false, "C21 between-round card, " .. c[1] .. " level ups", function(tag)
 				local b = battle("Ring", { Round = 3 })
@@ -3623,7 +3730,9 @@ local function clientScenarios()
 		-- fit; the parts flow in reading order over the pay rows (Pay, Pay2), the level-up part after the last of them, 4 px of
 		-- ink apart, all inside the card. 1280x720: one row, the words. (Fable gate round 1) 568x320, 812x375, 896x414 and
 		-- 932x430 too, and the level-up part keeps 4 px of ink off the inline LEAVE's edge (640x360's chevron stood 3 px into
-		-- it, 812x375's "3 level ups!" 0.4 px, 844x390 to 932x430's 1.6 px above it)
+		-- it, 812x375's "3 level ups!" 0.4 px, 844x390 to 932x430's 1.6 px above it). (Fable gate round 2) This +5 tokens
+		-- round is NOT a server payload: BattleCatalog.RingRewards pays Tokens only on a boss round's first win, 100 with the
+		-- record line; the server's own Tokens round is the boss round below. Kept as the line the plan's approved risk names
 		for _, s in ipairs({ { 568, 320, true }, { 640, 360, true }, { 667, 375, true }, { 812, 375, true }, { 844, 390, true }, { 896, 414, true }, { 932, 430, true }, { 1280, 720, false } }) do
 			at(s[1], s[2], s[3], "C21 between-round line with Tokens", function(tag)
 				local b = battle("Ring", { Round = 8 })
@@ -3686,16 +3795,12 @@ local function clientScenarios()
 				T.check(#bad == 0, tag .. ": the parts 4 px of ink apart, inside the card", table.concat(bad, "; ") .. " | ups " .. show(ur) .. ", card " .. show(cr))
 				local okL, howL = offLeave(card, ups)
 				T.check(okL, tag .. ": the level-up part keeps 4 px of ink off LEAVE's edge (LEAVE stands up into the row above it)", howL)
-				-- (Fable gate round 1: "add no card height") a landscape phone's Tokens round: the level-up part rides one of its pay
-				-- rows, its card no taller for the inline LEAVE (row 1's end has the room where the last row's is LEAVE's). (A PC
-				-- card's LEAVE has its own row: its words keep theirs, as before)
+				-- (Fable gate round 2: round 1's pin "the level-up part rides a pay row" held the chevron over the words at 896x414
+				-- and 932x430, where the words on a row of their own keep clear of DASH; dropped for review C's rule) a landscape
+				-- phone: the chevron only where every words form reached past DASH or LEAVE
 				if s[3] then
-					local onRow, ys = false, {}
-					for _, r in ipairs(rows) do
-						onRow = onRow or math.abs(rect(r).Y - ur.Y) <= 1
-						ys[#ys + 1] = fmt("%.1f", rect(r).Y)
-					end
-					T.check(onRow, tag .. ": the level-up part rides a pay row (no row of its own)", fmt("ups at y %.1f, rows at %s", ur.Y, table.concat(ys, ", ")))
+					local okC, howC = chevronRule(card, rows)
+					T.check(okC, tag .. ": the chevron only where every words form reaches past DASH or LEAVE (the words first)", howC)
 				end
 				b.End(ringFinal(8))
 			end)
@@ -3733,11 +3838,9 @@ local function clientScenarios()
 					-- where that card stays clear (844 x 390 both rounds); the chevron only where every form tried before it, the
 					-- words among them, reached past DASH's limit (the card's own measure: DashLimit, FormsTried)
 					local chevron = card:FindFirstChild("UpsChevron")
-					local limit, triedS = card:GetAttribute("DashLimit"), tostring(card:GetAttribute("FormsTried") or "")
 					-- (Fable gate round 1) the plain round at 844x390: its words on a row of their own stay clear of DASH and of the
-					-- inline LEAVE (as before the fix). The Tokens round's words there ended "+5 tokens" over LEAVE's edge (0 px of
-					-- ink between), and at row 1's end they pass the card's inner edge by its measure (0.56 em a letter at the least):
-					-- the chevron after "+5 tokens", which adds no row (the gate: "add no card height"), read by the rule below
+					-- inline LEAVE (as before the fix). (Fable gate round 2) The Tokens round there is read by the rule below: the
+					-- words first, the chevron only where every words form reaches past DASH or LEAVE
 					if s[1] == 844 and tokens == 0 then
 						T.check(ups ~= nil and shown(ups) and plain(ups.Text) == "3 level ups!", tag .. ": the level ups in words ('3 level ups!') where the card stays clear in that form",
 							ups and plain(ups.Text) or "none")
@@ -3747,44 +3850,191 @@ local function clientScenarios()
 						T.check(okL, tag .. ": the level-up part keeps 4 px of ink off LEAVE's edge (LEAVE stands up into the row above it)", howL)
 					end
 					if chevron and shown(chevron) then
-						local entries, wordsTried, allOver = {}, false, true
-						for e in triedS:gmatch("[^,]+") do
-							entries[#entries + 1] = e
-						end
-						-- (Fable gate round 1) the chosen form is the first that keeps clear of DASH, else the shortest: every one
-						-- tried before the chevron reached past the limit
-						local chosen = #entries
-						for i, e in ipairs(entries) do
-							local at = tonumber(e:match(":([%d%.]+)$"))
-							if type(limit) == "number" and at and at <= limit then
-								chosen = i
-								break
-							end
-						end
-						for i = 1, chosen - 1 do
-							local form, at = entries[i]:match("^(%a+).-:([%d%.]+)$")
-							wordsTried = wordsTried or form == "words"
-							allOver = allOver and type(limit) == "number" and tonumber(at) ~= nil and tonumber(at) > limit
-						end
-						-- (Fable gate round 1, "add no card height") the card's places for the level-up part at the line's size, in
-						-- its order (UpsPlaces: the ones that keep off the inline LEAVE's edge and inside the card, a row of its own
-						-- marked "+"; FormsOffLeave: the ones LEAVE's edge ruled out). The chevron held from the first form only
-						-- where no place for the words came before it; else only where every form tried before it reached past DASH's
-						-- limit, the words among them where the words had a place
-						local places = tostring(card:GetAttribute("UpsPlaces") or "")
-						local offL = tostring(card:GetAttribute("FormsOffLeave") or "")
-						local okChev
-						if #entries == 0 then
-							okChev = places:match("^chevron/") ~= nil
-						else
-							okChev = chosen >= 2 and allOver and (wordsTried or not places:find("words", 1, true))
-						end
-						T.check(okChev, tag .. ": the chevron only where the words had no place before it (no row added: the places that add none first), or every form before it reaches past DASH's limit",
-							fmt("limit %s, tried %s, places %s, off LEAVE %s", tostring(limit), triedS, places, offL))
+						-- (Fable gate round 2: review C's rule back, the words first) the chevron only where every words form tried
+						-- before it reached past DASH's limit, and none was left out that fits (chevronRule)
+						local okC, howC = chevronRule(card, payRows(card, card:FindFirstChild("Pay")))
+						T.check(okC, tag .. ": the chevron only where every words form reaches past DASH or LEAVE (the words first)", howC .. ", off LEAVE " .. tostring(card:GetAttribute("FormsOffLeave")))
 					end
 					b.End(ringFinal(8))
 				end)
 			end
+		end
+
+		-- (Fable gate round 2) the record round and the server's own Tokens round on a landscape phone (DASH under the card at
+		-- 640x360, 667x375, 812x375; 844x390 the control). The record line ("New record! Cash x3") lies between the pay rows and
+		-- the countdown, so the pay rows' last one is not the row LEAVE stands up into: round 1 gave the level-up part LEAVE's
+		-- room there anyway and pushed it onto a row of its own, the card a row taller (667x375's approved C21_B scene and
+		-- 812x375 0.0 px from DASH, 640x360 11.4 px on it). And BattleCatalog.RingRewards pays Tokens only on a boss round's
+		-- first win (100, with the record line): that card stood on DASH from stage C on (640x360 11.4 px; the tests' +5
+		-- tokens round has no record line). Each round with no level up and with three:
+		--   the pay rows in reading order, the record line, every part (the title too) whole and inside the card, 4 px of ink apart;
+		--   the level-up part 4 px of ink off LEAVE, the chevron only where every words form reached past DASH or LEAVE;
+		--   the card's ink 4 px off DASH's (the boss round at 640x360, the gate's acceptance: clear, or in its shortest form
+		--   less on DASH than held-calls 2641cb90's 5.0 px; the 4 px rule's shortfall is carried in base_reds.txt);
+		--   where the level ups show as the chevron, it rides a pay row and the card is no taller than the round's with none
+		local ROUNDS = {
+			{ name = "record round", round = 8, rw = { Cash = 279, Xp = 79, Record = true }, line = "+$279   +79 XP" },
+			{ name = "boss round", round = 10, rw = { Cash = 375, Xp = 240, Tokens = 100, Record = true }, line = "+$375   +240 XP   +100 tokens", boss = true },
+			{ name = "boss round, five-figure Cash", round = 10, rw = { Cash = 34500, Xp = 240, Tokens = 100, Record = true }, line = "+$34.5K   +240 XP   +100 tokens", boss = true },
+		}
+		do
+			-- (the boss rounds' numbers are the server's: BattleCatalog.RingRewards(10, ..., true))
+			local BCat = shared("BattleCatalog")
+			local rr = BCat and type(BCat.RingRewards) == "function" and BCat.RingRewards(10, 0, true) or {}
+			T.check(rr.Tokens == 100 and rr.Xp == 240 and rr.Record == true, "C21 boss round: (setup) the server's round 10 record win pays 240 XP, 100 tokens and the record line",
+				fmt("Xp %s, Tokens %s, Record %s", tostring(rr.Xp), tostring(rr.Tokens), tostring(rr.Record)))
+		end
+		for _, s in ipairs({ { 640, 360 }, { 667, 375 }, { 812, 375 }, { 844, 390 } }) do
+			for _, R in ipairs(ROUNDS) do
+				local heights = {}
+				for _, ups in ipairs({ 0, 3 }) do
+					at(s[1], s[2], true, "C21 between-round card, " .. R.name .. ", " .. ups .. " level ups", function(tag)
+						local b = battle("Ring", { Round = R.round })
+						if not T.check(b ~= nil, tag .. ": (setup) a ring round") then
+							return
+						end
+						local rw = { LevelUps = ups }
+						for k, v in pairs(R.rw) do
+							rw[k] = v
+						end
+						b.End(ringWon(R.round, rw))
+						KC.advance(0.9)
+						local card, pay, upsL = nextCard()
+						local mobile = pg():FindFirstChild("MobileControls")
+						local dash = mobile and mobile:FindFirstChild("DashButton", true)
+						if not T.check(card ~= nil and shown(card) and pay ~= nil and dash ~= nil and shown(dash), tag .. ": (setup) the between-round card, its pay line and DASH show") then
+							b.End(ringFinal(R.round))
+							return
+						end
+						local rows = payRows(card, pay)
+						local texts = {}
+						for _, r in ipairs(rows) do
+							texts[#texts + 1] = plain(r.Text)
+						end
+						T.check(table.concat(texts, "   ") == R.line, tag .. ": the pay rows in reading order ('" .. R.line .. "')", table.concat(texts, " / "))
+						local extra = card:FindFirstChild("Extra")
+						T.check(extra ~= nil and shown(extra) and plain(extra.Text) == "New record! Cash x3", tag .. ": the record line shows", extra and plain(extra.Text) or "none")
+						local cr = rect(card)
+						local bad = {}
+						local parts = { pay, rows[2], extra, card:FindFirstChild("Countdown") }
+						if ups > 0 then
+							parts[#parts + 1] = upsL
+						end
+						for _, l in pairs(parts) do
+							if l and shown(l) and plain(l.Text) ~= "" then
+								local okW, howW = whole(l)
+								if not okW then
+									bad[#bad + 1] = l.Name .. " not whole: " .. howW
+								end
+								local lr = rect(l)
+								local lpad = l:FindFirstChildOfClass("UIPadding")
+								local inkR = lr.X + (lpad and lpad.PaddingLeft.Offset * scaleOf(l) or 0) + realW(l)
+								if lr.X < cr.X + 4 - 0.5 or inkR > cr.R - 4 + 0.5 then
+									bad[#bad + 1] = fmt("%s ink %.1f..%.1f outside the card %s", l.Name, lr.X, inkR, show(cr))
+								end
+							end
+						end
+						if ups > 0 and upsL then
+							local ur = rect(upsL)
+							for _, r in ipairs(rows) do
+								local rr = rect(r)
+								local inkR = rr.X + realW(r)
+								if ur.Y < rr.B - 0.5 and rr.Y < ur.B - 0.5 and ur.X < inkR + 4 - 0.5 then
+									bad[#bad + 1] = r.Name .. " ink ends " .. fmt("%.1f", inkR) .. " under the level-up part at " .. fmt("%.1f", ur.X)
+								end
+							end
+						end
+						-- (the title too: the boss round's "ROUND 10 WON!" at 28 px ran past the card's edge on 7c3b57b1; as drawn,
+						-- its caps role's capitals at their real width)
+						local title = card:FindFirstChild("Title")
+						if title and shown(title) then
+							local Theme = shared("Theme")
+							local tt = plain(title.Text)
+							if Theme.CapsRoles and Theme.CapsRoles[title:GetAttribute("FontRole")] and type(Theme.Caps) == "function" then
+								tt = Theme.Caps(tt)
+							end
+							local tr = rect(title)
+							local inkR = tr.X + realW(title, tt)
+							if tr.X < cr.X + 4 - 0.5 or inkR > cr.R - 4 + 0.5 then
+								local okM, mv = pcall(Theme.Measure, title.Text, "Title", 28)
+								bad[#bad + 1] = fmt("Title '%s' ink %.1f..%.1f outside the card %s (TextSize %s; Theme.Measure at 28: %s)", tt, tr.X, inkR, show(cr), tostring(title.TextSize), okM and tostring(mv) or "error")
+							end
+						end
+						T.check(#bad == 0, tag .. ": every part whole and inside the card, 4 px of ink apart", table.concat(bad, "; "))
+						if ups > 0 then
+							if T.check(upsL ~= nil and shown(upsL), tag .. ": the line has its level-up part", upsL and "hidden" or "none") then
+								local u = plain(upsL.Text)
+								local icon = upsL:FindFirstChild("LeadIcon")
+								T.check(u == "3 level ups!" or (u == "3" and icon ~= nil and shown(icon)), tag .. ": the level-up part reads '3 level ups!', or the up-chevron and '3'", "'" .. u .. "'")
+								local okL, howL = offLeave(card, upsL)
+								T.check(okL, tag .. ": the level-up part keeps 4 px of ink off LEAVE's edge", howL)
+								local okC, howC = chevronRule(card, rows)
+								T.check(okC, tag .. ": the chevron only where every words form reaches past DASH or LEAVE (the words first)", howC)
+							end
+						end
+						local ink, howD = dashInk(card, dash)
+						if ink then
+							if R.boss and s[1] == 640 then
+								-- (the gate's acceptance: clear, or no worse than held-calls 2641cb90, which drew it 5.0 px over DASH with its
+								-- record line off the screen; the 4 px rule's shortfall is carried in base_reds.txt) 4 px off DASH, or where no
+								-- form keeps that, the shortest form (FormsTried: each form's box bottom, design px), less than 5.0 px on DASH
+								local triedS = tostring(card:GetAttribute("FormsTried") or "")
+								local lowest = nil
+								for e in triedS:gmatch("[^,]+") do
+									local v = tonumber(e:match(":([%d%.]+)$"))
+									lowest = (v and (lowest == nil or v < lowest)) and v or lowest
+								end
+								local bottom = card.Position.Y.Offset + card.Size.Y.Offset
+								local shortest = lowest ~= nil and math.abs(bottom - lowest) <= 0.1
+								T.check(ink >= 4 - 0.5 or (shortest and ink > -5.0), tag .. ": the card's ink 4 px off DASH's, or in its shortest form less on it than held-calls' 5.0 px (base_reds.txt)",
+									howD .. fmt(", the card's bottom %.1f, the shortest %s", bottom, tostring(lowest)))
+							else
+								T.check(ink >= 4 - 0.5, tag .. ": the card's ink keeps 4 px off DASH's", howD)
+							end
+						end
+						heights[ups] = { H = cr.B - cr.Y, Chevron = ups > 0 and upsL ~= nil and upsL.Name == "UpsChevron" and shown(upsL), UpsY = upsL and rect(upsL).Y, Rows = (function()
+							local ys = {}
+							for _, r in ipairs(rows) do
+								ys[#ys + 1] = rect(r).Y
+							end
+							return ys
+						end)() }
+						b.End(ringFinal(R.round))
+					end)
+				end
+				local h0, h3 = heights[0], heights[3]
+				if h0 and h3 and h3.Chevron then
+					local onRow = false
+					for _, y in ipairs(h3.Rows) do
+						onRow = onRow or math.abs(y - (h3.UpsY or -1e9)) <= 1
+					end
+					T.check(onRow and h3.H <= h0.H + 0.5, fmt("C21 between-round card, %s %dx%d: the chevron rides a pay row, the card no taller than with no level up", R.name, s[1], s[2]),
+						fmt("chevron on a pay row %s, %.1f px against %.1f", tostring(onRow), h3.H, h0.H))
+				end
+			end
+		end
+		-- (Fable gate round 2) a portrait phone whose LEAVE shares the countdown's row (360x640, 384x640): the record round with
+		-- three level ups keeps its ink 4 px off the fighter card's (round 1's own row took it 4.0 px onto it)
+		for _, s in ipairs({ { 360, 640 }, { 384, 640 } }) do
+			at(s[1], s[2], true, "C21 between-round card, record round, portrait", function(tag)
+				local b = battle("Ring", { Round = 8 })
+				if not T.check(b ~= nil, tag .. ": (setup) a ring round") then
+					return
+				end
+				b.End(ringWon(8, { Cash = 279, Xp = 79, Record = true, LevelUps = 3 }))
+				KC.advance(0.9)
+				local card, _, upsL = nextCard()
+				local fighter = part("Fighter")
+				if not T.check(card ~= nil and shown(card) and fighter ~= nil and shown(fighter) and upsL ~= nil and shown(upsL), tag .. ": (setup) the card, its level-up part and the fighter card show") then
+					b.End(ringFinal(8))
+					return
+				end
+				local gapF = apart(inkOf(card), inkOf(fighter))
+				T.check(gapF >= 4 - 0.5, tag .. ": the card's ink keeps 4 px off the fighter card's", fmt("card %s, fighter %s: %.1f px", show(inkOf(card)), show(inkOf(fighter)), gapF))
+				local okL, howL = offLeave(card, upsL)
+				T.check(okL, tag .. ": the level-up part keeps 4 px of ink off LEAVE's edge", howL)
+				b.End(ringFinal(8))
+			end)
 		end
 
 		-- the RUN OVER card's "Level ups:" row (LEAVE after round 3): the three pets, the ready one's words gold
@@ -5092,7 +5342,8 @@ local function clientScenarios()
 				local base, pRows, jRows = top and top:GetAttribute("ShareBaseRows"), top and top:GetAttribute("SharePillRows"), top and top:GetAttribute("ShareJoinRows")
 				local triedS = tostring(top and top:GetAttribute("ShareTried") or "")
 				-- (Fable gate round 1) left out where every form broke a rule: a row taller, or (320x568) its row under a key
-				local everyBroke = triedS:find("join:", 1, true) ~= nil and not triedS:find(":ok", 1, true)				local leftOut = form == "none" and type(base) == "number" and type(pRows) == "number" and type(jRows) == "number"
+				local everyBroke = triedS:find("join:", 1, true) ~= nil and not triedS:find(":ok", 1, true)
+				local leftOut = form == "none" and type(base) == "number" and type(pRows) == "number" and type(jRows) == "number"
 					and ((pRows > base + 0.5 and jRows > base + 0.5) or everyBroke)
 				-- (review C: Share.FitPill tries each pill form in its own place and in the tier pill's, where it adds no row: the
 				-- card's height is checked below)
