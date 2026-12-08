@@ -1380,7 +1380,11 @@ end
 -- (S.windowOpen: a docked window beside the narrowed strip or the lone tile, PLAN 4b). Nil: the portrait is no button - it
 -- opens no card, closes no window and takes no tap from anything under it (layout hides its Toggle; the tap handler asks
 -- here too). The owner's answer to T1 is a change in this one function (a card opened over a window would also have to
--- pass collapsed()'s window rule)
+-- pass collapsed()'s window rule). (Fable gate round 1) S.windowOpen is true for EVERY covering window (windowCovering:
+-- the Gifts, an NPC's dialog, Settings, the dungeon run's chip as well as the docked ones), so today the portrait is no
+-- button beside any of them (where the strip stays in view beside one, at 1920 x 1080, a click falls through to the world:
+-- harmless). Before the owner's answer lets a tap do anything, this function must first tell a docked window
+-- (Cover.docks()) from the other covers
 function R.tileTap()
 	if S.windowOpen then
 		return nil
@@ -1910,7 +1914,8 @@ local function layout()
 				end
 			end
 			local blocks = bottomLeftRects()
-			local function clear(l, t, col, gap)
+			-- `foot`: the air the spot keeps off the screen's foot (the edge unless given)
+			local function clear(l, t, col, gap, foot)
 				local m = gap and (gap - 0.5) or d
 				local function meets(r)
 					return r ~= nil and r.x1 > l - m and r.x0 < l + chipH + m and r.y1 > t - m and r.y0 < t + chipH + m
@@ -1918,7 +1923,7 @@ local function layout()
 				if t < edge or l + chipH > area.X - edge or meets(col) or meets(arenaSideRect()) then
 					return false
 				end
-				if not v and (l < edge or t + chipH > area.Y - edge) then
+				if not v and (l < edge or t + chipH > area.Y - (foot or edge)) then
 					return false
 				end
 				for _, list in ipairs({ touchButtonRects(), blocks, pieces, wide }) do
@@ -1976,12 +1981,14 @@ local function layout()
 					local t = col.y1 + dockPanel
 					spots[#spots + 1] = { leftFor(t, chipH), t }
 				end
-				-- (held-calls O2) beside a docked window the lone tile tries the room's foot first (search() below puts it right
-				-- of Roblox's thumbstick where it meets it), low in the room as the owner's picture has it: the toast column takes
-				-- the room left of the window from its top (NotifyController), so the two keep apart (640 x 360: a toast at
-				-- 226 - 282 lay over a tile under the tiles at 236 - 281)
+				-- (held-calls O2) beside a docked window the lone tile tries the room's lowest spot first, MIN_AIR off the screen's
+				-- foot (search() below puts it right of Roblox's thumbstick where it meets it), low in the room as the owner's
+				-- picture has it: O1's toast column takes the room left of the window from its top, under the menu tiles, and
+				-- keeps off the tile (NotifyController's TOAST_OBSTACLES, the Fable gate's round 1). At 568 x 320 that room holds
+				-- one two-line toast (206 - 262) over the tile only with the tile this low (268 - 313; at the edge's 20 px it lay
+				-- 7 px under the toast); at 640 x 360 and 667 x 375 one toast stands over it and the next waits
 				if #Cover.docks() > 0 then
-					table.insert(spots, 1, { edge, area.Y - edge - chipH })
+					table.insert(spots, 1, { edge, area.Y - K.MIN_AIR - chipH, K.MIN_AIR })
 				end
 				local function search()
 					for _, gap in ipairs({ K.STRIP_DOCK_GAP, K.MIN_AIR }) do
@@ -1990,7 +1997,7 @@ local function layout()
 							if stick and stick.x1 > l - gap and stick.x0 < l + chipH + gap and stick.y1 > t - gap and stick.y0 < t + chipH + gap then
 								l = stick.x1 + gap
 							end
-							if clear(l, t, col, gap) then
+							if clear(l, t, col, gap, s[3]) then
 								left, top = l, t
 								return true
 							end

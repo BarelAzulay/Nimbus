@@ -384,7 +384,8 @@ under the title (done steps green, the current one gold). A narrow card shows ju
 Tap Nimbus' portrait to fold the card into a small bubble (and again to open it). With a window open beside it (the
 Pet Index, the Pet Garden, the Food Machine, the Dungeon, the Ring), the folded strip narrows to the room left of the
 window, or only Nimbus' tile shows where the strip has no room (on most phones held sideways); a tap on the tile does
-nothing while the window is open, and the full strip is back when it closes. The **Skip tutorial** link
+nothing while the window is open, and the full strip is back when it closes. A message that pops up meanwhile keeps
+clear of the strip and the tile (where the room beside the window holds only one, the next waits its turn). The **Skip tutorial** link
 ends it (it asks first). Your step is saved, so the tutorial continues where you left off.
 
 ## The village

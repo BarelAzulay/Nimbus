@@ -217,6 +217,13 @@ local TOAST_OBSTACLES = {
 	{ "NimbusBattle", "Team", true }, -- (C7 review) the player's own fighter card and helper cards
 	{ "NimbusBattle", "Commands", true }, -- (its keys sit round an 8 px anchor)
 	{ "NimbusMenu", "MenuColumn" },
+	-- (held calls O2 meets O1, the Fable gate's round 1) the tutorial's folded guide beside a docked window: the narrowed
+	-- strip or Nimbus' lone tile (TutorialController, the owner's DOCK-B A). spec[4]: only while a window is docked (with
+	-- none, O1's cases and every other screen are as before), kept KEEP_CLEAR_GAP off rather than TOAST_GAP (toastObstacles'
+	-- Gap): at 568 x 320 the room under the menu tiles holds one two-line toast over the tile at the room's foot only so.
+	-- Where the room holds one toast beside the guide, the next waits (WAIT) and none is lost
+	{ "NimbusTutorial", "QuestStrip", false, true },
+	{ "NimbusTutorial", "Portrait", false, true },
 }
 -- (C7 review) the panels whose buttons no toast covers, not even the newest one: where the column has no other room it
 -- waits for room (WAIT) instead. The ring's between-round card (its Leave), shown a few seconds between two rounds
@@ -622,7 +629,14 @@ local function toastObstacles()
 	local function add(list, x0, y0, x1, y1)
 		if x1 - x0 > 4 and y1 - y0 > 4 then
 			list[#list + 1] = { X0 = x0, Y0 = y0, X1 = x1, Y1 = y1 }
+			return list[#list]
 		end
+		return nil
+	end
+	local docks = {}
+	if neonKitOf() then
+		local ok, list = pcall(neonKit.OpenDocks)
+		docks = (ok and type(list) == "table") and list or {}
 	end
 	-- obj and every GuiObject above it up to `top` show
 	local function shownUpTo(obj, top)
@@ -645,17 +659,21 @@ local function toastObstacles()
 	end
 	local function box(list, part, dy)
 		local p, s = part.AbsolutePosition, part.AbsoluteSize
-		add(list, p.X, p.Y + dy, p.X + s.X, p.Y + s.Y + dy)
+		return add(list, p.X, p.Y + dy, p.X + s.X, p.Y + s.Y + dy)
 	end
 	for _, spec in ipairs(TOAST_OBSTACLES) do
-		for _, gui in ipairs(playerGui:GetChildren()) do
+		-- spec[4]: the tutorial's guide, an obstacle only beside a docked window (Guide; its Gap is KEEP_CLEAR_GAP's)
+		for _, gui in ipairs((not spec[4] or docks[1] ~= nil) and playerGui:GetChildren() or {}) do
 			local obj, dy = panelIn(gui, spec[1], spec[2])
 			if obj then
 				-- spec[3]: a holder whose shown children are the panels (the battle keys round Commands' corner, the fighter
 				-- and helper cards of the Team)
 				for _, part in ipairs(spec[3] and obj:GetChildren() or { obj }) do
 					if part:IsA("GuiObject") and part.Visible then
-						box(out, part, dy)
+						local b = box(out, part, dy)
+						if b and spec[4] then
+							b.Guide, b.Gap = true, KEEP_CLEAR_GAP * currentScale()
+						end
 					end
 				end
 			end
@@ -673,11 +691,8 @@ local function toastObstacles()
 			end
 		end
 	end
-	if neonKitOf() then
-		local ok, docks = pcall(neonKit.OpenDocks)
-		for _, d in ipairs(ok and docks or {}) do
-			add(out, d.x0, d.y0 - inset, d.x1, d.y1 - inset) -- (OpenDocks: screen px, the top bar included)
-		end
+	for _, d in ipairs(docks) do
+		add(out, d.x0, d.y0 - inset, d.x1, d.y1 - inset) -- (OpenDocks: screen px, the top bar included)
 	end
 	return out, keep
 end
@@ -694,7 +709,7 @@ local function columnRoom(c, panels, keysOnly)
 			if p.Y0 <= c.Top then
 				return 0
 			end
-			bottom = math.min(bottom, p.Y0 - TOAST_GAP * k)
+			bottom = math.min(bottom, p.Y0 - (p.Gap or TOAST_GAP * k)) -- (held calls O2: the guide's own Gap)
 		end
 	end
 	return bottom - c.Top
@@ -1036,6 +1051,12 @@ local function toastPlacement()
 			for _, p in ipairs(blockers) do
 				rights[#rights + 1] = p.X0 - gap
 				tops[#tops + 1] = math.max(EDGE, p.Y1 + gap)
+				-- (held calls O2 meets O1, the Fable gate's round 1) beside a docked window the narrowed strip takes the top of
+				-- the room left of it (844 x 390 beside the Pet Garden and the Food Machine): a column under it that ends at
+				-- the centre band's left edge, so the band's soft floor (bottomLimitFor) leaves it the room down to the slim bar
+				if p.Guide then
+					rights[#rights + 1] = math.floor(vp.X * (0.5 - CENTRE_BAND))
+				end
 			end
 			for _, r in ipairs(rights) do
 				for _, t in ipairs(tops) do
@@ -1068,7 +1089,7 @@ local function toastPlacement()
 	local bottom = bottomLimitFor(toastLeft, vp.X - right)
 	for _, p in ipairs(panels) do
 		if p.X1 > toastLeft and p.X0 < vp.X - right and p.Y1 > top and p.Y0 > top then
-			bottom = math.min(bottom, p.Y0 - TOAST_GAP * k)
+			bottom = math.min(bottom, p.Y0 - (p.Gap or TOAST_GAP * k))
 		end
 	end
 	-- (C7 review) a TOAST_KEEP_CLEAR button under the column (the ring's between-round Leave, where the column found no

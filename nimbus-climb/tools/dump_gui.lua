@@ -5012,6 +5012,29 @@ do
 end
 -- [hc-dock-o1] end
 
+-- [hc-dock-o2] begin
+-- toasts:guide:<step>:<window>[:two]   (held-calls O2, the Fable gate's round 1; render phone-booted: render_gui.py --touch)
+--                              the tutorial folded on <step> with <window> opened over it (tutorial:<step>:fold:<window>: the
+--                              narrowed strip or Nimbus' lone tile beside the docked window), then one toast ("+25 cloud
+--                              tokens"), or with :two two of them sent together ("Not enough cloud tokens", then "+25 cloud
+--                              tokens"), as hc_o2_tile_vs_toast raises them. Where the room holds one, the second waits
+do
+	local toastsScene = SCENARIOS.toasts
+	SCENARIOS.toasts = function(over, a, b, c)
+		if over ~= "guide" then
+			return toastsScene(over, a, b, c)
+		end
+		SCENARIOS.tutorial(a, "fold", b)
+		if c == "two" then
+			toClient("Notify", "Not enough cloud tokens", "bad", 8)
+			advance(0.15)
+		end
+		toClient("Notify", "+25 cloud tokens", "token", 8)
+		advance(0.9)
+	end
+end
+-- [hc-dock-o2] end
+
 -- [lobby-shop] begin
 -- gems                  lobby-shop Task 15 (spec 5.7, pitch gemlook A): the drawn cut gem (client/UI/GemIcon) over the lobby
 --                       HUD (its Gems coin: the navy badge with the cyan ring, top right): icons at 16 / 20 / 24 / 32 / 96 px
