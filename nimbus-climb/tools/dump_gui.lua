@@ -4985,6 +4985,33 @@ do
 end
 -- [hc-index] end
 
+-- [hc-dock-o1] begin
+-- toasts:dock:<window>[:two]   (held-calls O1, PLAN 4b; render phone-booted: render_gui.py --touch) a docked window opened as
+--                              the game opens it (index: the Pet Index, garden: the Pet Garden, feed: the Food Machine,
+--                              dungeon: the Dungeon window), then one toast ("+25 cloud tokens"), or with :two two of them
+--                              ("Not enough cloud tokens", then "+25 cloud tokens": the newest on top)
+do
+	local toastsScene = SCENARIOS.toasts
+	local OPEN = { index = { "menu", "Index" }, garden = { "garden" }, feed = { "feed" }, dungeon = { "dungeon" } }
+	SCENARIOS.toasts = function(over, a, b, c)
+		if over ~= "dock" then
+			return toastsScene(over, a, b, c)
+		end
+		local open = OPEN[tostring(a or ""):lower()]
+		if not open then
+			fail("usage: toasts:dock:<index|garden|feed|dungeon>[:two]")
+		end
+		SCENARIOS[open[1]](open[2])
+		if b == "two" then
+			toClient("Notify", "Not enough cloud tokens", "bad", 8)
+			advance(0.15)
+		end
+		toClient("Notify", "+25 cloud tokens", "token", 8)
+		advance(0.9)
+	end
+end
+-- [hc-dock-o1] end
+
 -- [lobby-shop] begin
 -- gems                  lobby-shop Task 15 (spec 5.7, pitch gemlook A): the drawn cut gem (client/UI/GemIcon) over the lobby
 --                       HUD (its Gems coin: the navy badge with the cyan ring, top right): icons at 16 / 20 / 24 / 32 / 96 px

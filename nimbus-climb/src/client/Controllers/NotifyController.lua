@@ -510,9 +510,49 @@ local function jumpButton()
 	return vp.X - 190, vp.X - 50, areaY - 210
 end
 
+local neonKit = nil -- client/UI/NeonKit, lazy; false = unavailable
+local function neonKitOf()
+	if neonKit == nil then
+		local ok, mod = pcall(require, Client:WaitForChild("UI"):WaitForChild("NeonKit"))
+		neonKit = (ok and type(mod) == "table" and type(mod.OpenDocks) == "function") and mod or false
+	end
+	return neonKit
+end
+
+-- (held calls O1, the owner's pick DOCK-A A) the screen's foot is free for the toast column: on a phone (touch only, and
+-- NeonKit.ShortLandscape or a portrait phone: W < H, W <= 500) while a docked window is open (NeonKit.OpenDocks) and
+-- Roblox's thumbstick and jump button are hidden for it (MenuController.SetTouchHidden: GuiService.TouchControlsEnabled
+-- false). Not in a fight (InBattle: TOASTFIGHT's strip owns it), nor beside a dock that leaves the thumbstick up
+local function footFree()
+	if not isTouchDevice() then
+		return false
+	end
+	local okT, on = pcall(function()
+		return GuiService.TouchControlsEnabled
+	end)
+	if not okT or on ~= false or LocalPlayer:GetAttribute((Config.Attr and Config.Attr.InBattle) or "InBattle") ~= nil then
+		return false
+	end
+	local kit = neonKitOf()
+	if not kit then
+		return false
+	end
+	local vp = viewportSize()
+	local short = type(kit.ShortLandscape) == "function" and kit.ShortLandscape(vp.X, vp.Y)
+	if not (short == true or (vp.X < vp.Y and vp.X <= 500)) then
+		return false
+	end
+	local okD, docks = pcall(kit.OpenDocks)
+	return okD and type(docks) == "table" and docks[1] ~= nil
+end
+
 -- Lowest gui y a toast column whose left edge is at `toastLeft` (right edge `toastRight`) may reach: above the
 -- centre band when the column reaches into it sideways (portrait phones), above the touch RUN / DASH buttons
 -- under the column, (kit B U9-9) 6 px above Roblox's jump button, and never into the lower quarter of the screen.
+-- (held calls O1) The lower quarter is kept for Roblox's thumbstick: where it is hidden for a docked window on a phone
+-- (footFree) the column may reach the screen's foot, less the edge gap (the room under the menu tiles: at 568 x 320 the
+-- newest toast leaves the window's title, at 640 x 360 two toasts fit), and the slim vitals bar's top where the bar shows
+-- under the column. A card's and the keys-only limit are as before.
 -- (U9-9 review) card: the result card's limit. The touch DASH under it is left out and returned as its rows with its
 -- stroke ({ Top, Bottom }, gui px): the card lies wholly over it or wholly clear of it (resultSpan), its taps pass through
 -- the card. On a touch screen the touch buttons are the card's floor, not the lower quarter (the big phones' DASH reaches
@@ -523,6 +563,19 @@ local function bottomLimitFor(toastLeft, toastRight, card, keysOnly)
 	local vp = viewportSize()
 	local inset = topInset()
 	local limit = ((card and isTouchDevice()) or keysOnly) and (vp.Y - inset) or (vp.Y - inset) * 0.72
+	if not card and not keysOnly and footFree() then
+		limit = vp.Y - inset - EDGE
+		local gui = hud.Gui
+		local vit = gui and gui.Parent and gui:FindFirstChild("Vitals", true)
+		local cur, shownBar = vit, vit ~= nil and vit:IsA("GuiObject") and gui:IsA("ScreenGui") and gui.Enabled
+		while shownBar and cur and cur ~= gui do
+			shownBar = not cur:IsA("GuiObject") or cur.Visible
+			cur = cur.Parent
+		end
+		if shownBar and hudValue("BottomCentreTop") > 0 and hudValue("BottomCentreRight") > toastLeft and hudValue("BottomCentreLeft") < toastRight then
+			limit = math.min(limit, hudValue("BottomCentreTop") - HUD_GAP)
+		end
+	end
 	if not keysOnly and toastLeft < vp.X * (0.5 + CENTRE_BAND) and toastRight > vp.X * (0.5 - CENTRE_BAND) then
 		limit = math.min(limit, vp.Y * (0.5 - CENTRE_BAND) - CENTRE_MARGIN - inset)
 	end
@@ -557,15 +610,8 @@ end
 
 -- (playtest 2026-11-28 C7) the shown live game panels the toast column keeps off, as boxes in gui px ({ X0, Y0, X1, Y1 }):
 -- TOAST_OBSTACLES and every docked window (NeonKit.OpenDocks: the Care, Arena, Dungeon, Obby and raid gate windows).
--- (C7 review) second: the shown buttons of the TOAST_KEEP_CLEAR panels, as boxes too
-local neonKit = nil -- client/UI/NeonKit, lazy; false = unavailable
-local function neonKitOf()
-	if neonKit == nil then
-		local ok, mod = pcall(require, Client:WaitForChild("UI"):WaitForChild("NeonKit"))
-		neonKit = (ok and type(mod) == "table" and type(mod.OpenDocks) == "function") and mod or false
-	end
-	return neonKit
-end
+-- (C7 review) second: the shown buttons of the TOAST_KEEP_CLEAR panels, as boxes too (NeonKit: neonKitOf, above
+-- bottomLimitFor)
 local function toastObstacles()
 	local out, keep = {}, {}
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
