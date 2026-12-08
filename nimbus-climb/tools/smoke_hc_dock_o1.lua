@@ -18,7 +18,10 @@
 --                        with the tutorial folded beside the Pet Garden (step 11) and the Food Machine (step 14) there, Nimbus'
 --                        lone tile under the column: the newest toast under the tiles, off the window, its ink MIN_GAP (4 px)
 --                        off the guide's; two raised: none within MIN_GAP of the guide, none lost, the one that waited off the
---                        guide and the window where it rests (both showed there, the older one over the tile's top)
+--                        guide and the window where it rests (both showed there, the older one over the tile's top); (owner
+--                        decision 31, the tile steps aside) a toast too tall for the room above the tile (the Food Machine's
+--                        evolve "(max)" line): no toast within MIN_GAP of the drawn guide while it shows (the tile out of
+--                        sight), the toast off the window and the tiles, and the guide back in its place once it has gone
 --   hc_o1_floor_back     the positive control: with the Pet Index open at 640x360 the column reaches the room under the old
 --                        floor (the lower 28% of the screen it kept for the thumbstick): two toasts, the lower one past it
 --                        (before, only the newest toast could run past it, kept whole); the window closes, the thumbstick
@@ -189,6 +192,8 @@ local function clientScenarios()
 	end
 	local ONE = { { "+25 cloud tokens", "token", 8 } }
 	local TWO = { { "Not enough cloud tokens", "bad", 8 }, { "+25 cloud tokens", "token", 8 } }
+	-- (owner decision 31) the Food Machine's evolve "(max)" feed toast, the longest it sends (smoke_hc_dock_o2.lua's FEED[4])
+	local TALL = "Pebble Pup reached Lv 20 (max): Ready to evolve! Power 312, Health 1.2K, Speed 98"
 	-- the four toasts tools/dump_gui.lua's toasts:<scenario> lays over a scene (pta_toast_clear's DUMP_FOUR)
 	local DUMP_FOUR = { { "Welcome back to Nimbus Climb!", "info", 8 }, { "Checkpoint 2/4 reached!", "good", 8 }, { "Not enough cloud tokens", "bad", 8 },
 		{ "+25 cloud tokens", "token", 8 } }
@@ -459,9 +464,10 @@ local function clientScenarios()
 		return r.Y >= foot - 0.5 and r.X < x1 - 0.5 and x0 < r.R - 0.5, fmt("toast %s, tiles %.0f..%.0f down to %.0f", show(r), x0, x1, foot)
 	end
 
-	-- (stand-in round 1 of the O1 follow-up; owner decision 22: toasts keep off the tutorial's guide, a second waits, the
-	-- guide tile always shows) the guide folded beside a docked window, as smoke_hc_dock_o2.lua folds it (its helpers, cut
-	-- down): dump_gui's TutorialState payload for a global step, the guide's parts, its drawn ink
+	-- (stand-in round 1 of the O1 follow-up; owner decision 22: toasts keep off the tutorial's guide, a second waits; owner
+	-- decision 31: the lone tile steps aside while a toast too tall for the room above it shows, and comes back when it goes)
+	-- the guide folded beside a docked window, as smoke_hc_dock_o2.lua folds it (its helpers, cut down): dump_gui's
+	-- TutorialState payload for a global step, the guide's parts, its drawn ink
 	local MIN_GAP = 4 -- (look_pins' MIN_GAP, hc_o2_tile_vs_toast's: the kit's ink gap between two HUD pieces, screen px)
 	local function find(root, name)
 		for _, d in ipairs(root and root:GetDescendants() or {}) do
@@ -733,6 +739,29 @@ local function clientScenarios()
 								fmt("'%s' %s, '%s' %s", TWO[1][1], tostring(seen[TWO[1][1]] == true), TWO[2][1], tostring(seen[TWO[2][1]] == true)))
 							T.check(judged > 0 and #late == 0, tag .. ": every toast shown after the two were raised keeps " .. MIN_GAP .. " px off the guide and off the window where it rests",
 								fmt("%d resting samples; %s", judged, table.concat(late, "; ")))
+							-- (owner decision 31: the tile steps aside) a toast too tall for the room above Nimbus' tile, the Food
+							-- Machine's evolve "(max)" line: while it shows no toast's ink comes within MIN_GAP of the drawn guide (the
+							-- tile is out of sight while the toast stands over its place), the toast keeps off the window and the tiles;
+							-- once it has gone the guide is back in its place
+							drain()
+							send({ { TALL, "good", 5 } })
+							allClear(tag, "the tall toast, the guide folded")
+							local g3 = guideNow()
+							local over = {}
+							for _, t in ipairs(toasts()) do
+								local a = (g3.Kind ~= "hidden" and g3.Ink) and air(g3.Ink, ink(t.Card)) or math.huge
+								if a < MIN_GAP then
+									over[#over + 1] = fmt("'%s' %s, the guide (%s) %s, air %.1f", t.Text:sub(1, 24), show(ink(t.Card)), g3.Kind, show(g3.Ink), a)
+								end
+							end
+							T.info(fmt("%s: the guide while the tall toast shows: %s %s (before it %s %s)", tag, g3.Kind, show(g3.Ink), g.Kind, show(g.Ink)))
+							T.check(#over == 0, tag .. ": (owner decision 31) the tall toast: no toast within " .. MIN_GAP .. " px of the drawn guide (the tile steps aside while one too tall for the room above it shows)",
+								table.concat(over, "; "))
+							drain()
+							local g4 = guideNow()
+							local back = g4.Kind == g.Kind and g4.Ink ~= nil and math.abs(g4.Ink.X - g.Ink.X) <= 0.5 and math.abs(g4.Ink.Y - g.Ink.Y) <= 0.5
+								and math.abs(g4.Ink.R - g.Ink.R) <= 0.5 and math.abs(g4.Ink.B - g.Ink.B) <= 0.5
+							T.check(back, tag .. ": (owner decision 31) the tall toast gone, the guide is back in its place", fmt("%s %s (was %s %s)", g4.Kind, show(g4.Ink), g.Kind, show(g.Ink)))
 						end)
 					end
 				end
