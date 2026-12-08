@@ -12,9 +12,13 @@
 --                        column the lowest toast ends above it; (Fable gate round 1) every toast's card and lip on whole
 --                        screen px (at 667x375 the column narrowed beside the window had a stack scale off the screen factor);
 --                        (owner decision 21, the O1 follow-up) the same at 780x360 and 800x360, where the newest toast
---                        stands under the tiles keeping every line and two toasts are on screen (beside the Pet Garden and
---                        the Food Machine the toast lay on the window's title: no spot held, the centre band capped the
---                        column under the tiles)
+--                        stands under the tiles keeping every line and two toasts are on screen, each under the tiles (beside
+--                        the Pet Garden and the Food Machine the toast lay on the window's title: no spot held, the centre
+--                        band capped the column under the tiles); (stand-in round 1 of the follow-up, owner decision 22) and
+--                        with the tutorial folded beside the Pet Garden (step 11) and the Food Machine (step 14) there, Nimbus'
+--                        lone tile under the column: the newest toast under the tiles, off the window, its ink MIN_GAP (4 px)
+--                        off the guide's; two raised: none within MIN_GAP of the guide, none lost, the one that waited off the
+--                        guide and the window where it rests (both showed there, the older one over the tile's top)
 --   hc_o1_floor_back     the positive control: with the Pet Index open at 640x360 the column reaches the room under the old
 --                        floor (the lower 28% of the screen it kept for the thumbstick): two toasts, the lower one past it
 --                        (before, only the newest toast could run past it, kept whole); the window closes, the thumbstick
@@ -444,6 +448,164 @@ local function clientScenarios()
 		local okTiles = T.check(#tiles >= 2, tag .. ": (setup) the menu tiles show beside it", tostring(#tiles))
 		return okDock and okTouch and okTiles
 	end
+	-- a toast under the menu tiles: its top at or below the lowest tile's foot, its span across meeting the tiles'
+	local function underTiles(t, tiles)
+		local x0, x1, foot = math.huge, -math.huge, -math.huge
+		for _, d in ipairs(tiles) do
+			local r = rect(d)
+			x0, x1, foot = math.min(x0, r.X), math.max(x1, r.R), math.max(foot, r.B)
+		end
+		local r = t.Rect
+		return r.Y >= foot - 0.5 and r.X < x1 - 0.5 and x0 < r.R - 0.5, fmt("toast %s, tiles %.0f..%.0f down to %.0f", show(r), x0, x1, foot)
+	end
+
+	-- (stand-in round 1 of the O1 follow-up; owner decision 22: toasts keep off the tutorial's guide, a second waits, the
+	-- guide tile always shows) the guide folded beside a docked window, as smoke_hc_dock_o2.lua folds it (its helpers, cut
+	-- down): dump_gui's TutorialState payload for a global step, the guide's parts, its drawn ink
+	local MIN_GAP = 4 -- (look_pins' MIN_GAP, hc_o2_tile_vs_toast's: the kit's ink gap between two HUD pieces, screen px)
+	local function find(root, name)
+		for _, d in ipairs(root and root:GetDescendants() or {}) do
+			if d.Name == name then
+				return d
+			end
+		end
+		return nil
+	end
+	local function scaleOf(o)
+		local s, cur = 1, o
+		while cur and not cur:IsA("LayerCollector") do
+			if cur:IsA("GuiObject") then
+				for _, c in ipairs(cur:GetChildren()) do
+					if c:IsA("UIScale") and c.Scale > 0 then
+						s = s * c.Scale
+					end
+				end
+			end
+			cur = cur.Parent
+		end
+		return s
+	end
+	-- an object's ink: its box grown by a Border stroke (the wood edges are UIStrokes drawn outside the box)
+	local function ink(obj)
+		local r = rect(obj)
+		local st = obj:FindFirstChildOfClass("UIStroke")
+		if st and st.Enabled and st.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+			local e = st.Thickness * scaleOf(obj)
+			r = { X = r.X - e, Y = r.Y - e, R = r.R + e, B = r.B + e }
+		end
+		return r
+	end
+	-- the air between two boxes (negative: they overlap by that much on the nearer axis)
+	local function air(a, b)
+		return math.max(b.X - a.R, a.X - b.R, b.Y - a.B, a.Y - b.B)
+	end
+	local function draws(o)
+		if o.BackgroundTransparency < 0.99 or o:FindFirstChildOfClass("UIStroke") then
+			return true
+		end
+		if (o:IsA("ImageLabel") or o:IsA("ImageButton")) and o.Image ~= "" and o.ImageTransparency < 0.99 then
+			return true
+		end
+		return (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text ~= "" and o.TextTransparency < 0.99
+	end
+	local function tutorialPayload(index)
+		local list = shared("TutorialSteps").Steps
+		local cfg = shared("Config").Tutorial or {}
+		index = math.max(1, math.min(#list, index))
+		local step = list[index]
+		local text = tostring(step.Text or "")
+		text = (text:gsub("{GiftTokens}", tostring(cfg.GiftTokens or 0)))
+		text = (text:gsub("{FinishTokens}", tostring((cfg.FinishReward or {}).Tokens or 0)))
+		return { Step = index, Total = #list, Id = step.Id, Title = step.Title, Text = text, Target = step.Target, Chapter = step.Chapter or 1,
+			CompleteOn = step.CompleteOn, Hint = step.Hint, Button = step.Button, AlsoNext = step.AlsoNext == true, Gift = step.Gift == true,
+			Done = false, Completed = false, Skipped = false, Reward = 0 }
+	end
+	local function tutorialOff()
+		local n = #shared("TutorialSteps").Steps
+		KC.toClient("TutorialState", { Step = n, Total = n, Id = "done", Text = "", Done = true, Completed = false, Skipped = true, Reward = 0 })
+		KC.advance(1)
+	end
+	local function guideParts()
+		local gui = pg():FindFirstChild("NimbusTutorial")
+		local root = gui and gui:FindFirstChild("TutorialPanel")
+		return { Root = root, Slide = root and root:FindFirstChild("Slide"), Main = find(root, "Main"), Fold = find(root, "Fold"),
+			Strip = find(root, "QuestStrip"), Portrait = find(root, "Portrait") }
+	end
+	-- the guide on global step `index`, folded as the player folds it
+	local function tutorialFolded(index)
+		local g0 = guideParts()
+		if g0.Fold and g0.Main and shown(g0.Main) then
+			Mock.Click(g0.Fold)
+			KC.advance(0.5)
+		end
+		tutorialOff()
+		KC.toClient("TutorialState", tutorialPayload(index))
+		KC.advance(3)
+		local g = guideParts()
+		if g.Fold and g.Main and shown(g.Main) then
+			Mock.Click(g.Fold)
+			KC.advance(1)
+		end
+	end
+	-- the guide as it stands ("strip", "tile", "card" or "hidden") and its drawn ink (its Slide's shown, drawn parts)
+	local function guideNow()
+		local g = guideParts()
+		local out = { Kind = "hidden" }
+		if not (g.Root and shown(g.Root) and g.Slide and shown(g.Slide)) then
+			return out
+		end
+		out.Kind = (g.Main and shown(g.Main)) and "card" or ((g.Strip and shown(g.Strip)) and "strip" or ((g.Portrait and shown(g.Portrait)) and "tile" or "hidden"))
+		local box = nil
+		local function walk(o)
+			for _, c in ipairs(o:GetChildren()) do
+				if c:IsA("GuiObject") and c.Visible then
+					if c.AbsoluteSize.X > 1 and c.AbsoluteSize.Y > 1 and draws(c) then
+						local r = ink(c)
+						box = box and { X = math.min(box.X, r.X), Y = math.min(box.Y, r.Y), R = math.max(box.R, r.R), B = math.max(box.B, r.B) } or r
+					end
+					walk(c)
+				end
+			end
+		end
+		walk(g.Slide)
+		out.Ink = box
+		return out
+	end
+	-- TutorialController.Metrics.MEASURE at the renderer's real widths (hc_o2's hook: the strip or the lone tile is chosen by
+	-- the real widths, as in the game); returns the function that puts the old hook back
+	local function realMetrics(TC)
+		local Theme = shared("Theme")
+		local old = TC.Metrics.MEASURE
+		TC.Metrics.MEASURE = function(text, size, role)
+			text = tostring(text or "")
+			if Theme.CapsRoles and Theme.CapsRoles[role] then
+				text = Theme.Caps(text)
+			end
+			local w = SmokeCommon.RealWidth(text, size, Theme.Fonts[role] or Theme.Fonts.Body, true)
+			if w then
+				return Vector2.new(math.ceil(w), size)
+			end
+			return Theme.Measure(text, role, size, 10000)
+		end
+		return function()
+			TC.Metrics.MEASURE = old
+		end
+	end
+	-- every shown toast's ink MIN_GAP off the guide's ink, and the guide whole on the screen as it was
+	local function offGuide(tag, what, kind)
+		local g = guideNow()
+		local vp = Mock.Viewport
+		T.check(g.Kind == kind and g.Ink ~= nil and g.Ink.X >= -0.5 and g.Ink.Y >= -0.5 and g.Ink.R <= vp.X + 0.5 and g.Ink.B <= vp.Y + 0.5,
+			tag .. ": the guide (" .. kind .. ") shows whole on the screen (" .. what .. ")", g.Kind .. " " .. show(g.Ink))
+		local near = {}
+		for _, t in ipairs(toasts()) do
+			local a = g.Ink and air(g.Ink, ink(t.Card)) or math.huge
+			if a < MIN_GAP then
+				near[#near + 1] = fmt("'%s' %s, the guide %s, air %.1f", t.Text, show(ink(t.Card)), show(g.Ink), a)
+			end
+		end
+		T.check(#near == 0, tag .. ": every toast keeps " .. MIN_GAP .. " px of ink off the guide's (" .. what .. ")", table.concat(near, "; "))
+	end
 
 	------------------------------------------------------------------------------------------------------------------
 	-- hc_o1_toast_foot
@@ -470,27 +632,118 @@ local function clientScenarios()
 					end
 					if underTilesSize(s) and T.check(newest ~= nil, tag .. ": the toast shows", toastTexts()) then
 						-- under the tiles: its top below the lowest tile's foot, within the tiles' span across
-						local x0, x1, foot = math.huge, -math.huge, -math.huge
-						for _, d in ipairs(tiles) do
-							local r = rect(d)
-							x0, x1, foot = math.min(x0, r.X), math.max(x1, r.R), math.max(foot, r.B)
-						end
-						local r = newest.Rect
-						T.check(r.Y >= foot - 0.5 and r.X < x1 - 0.5 and x0 < r.R - 0.5, tag .. ": the newest toast stands under the menu tiles (it lay on the window's title)",
-							fmt("toast %s, tiles %.0f..%.0f down to %.0f", show(r), x0, x1, foot))
+						local okU, how = underTiles(newest, tiles)
+						T.check(okU, tag .. ": the newest toast stands under the menu tiles (it lay on the window's title)", how)
 						checkLines(tag, newest)
 					end
 					drain()
 					send(TWO)
-					list = allClear(tag, "two toasts")
+					list, tiles = allClear(tag, "two toasts")
 					checkWhole(tag, "two toasts")
 					if s[1] == 640 then
 						T.check(#list == 2, tag .. ": two toasts are on screen (one fitted)", toastTexts())
 					elseif underTilesSize(s) and s[1] ~= 568 then
-						-- (decision 21) 780x360 / 800x360: the room under the tiles holds both (as beside the Pet Index there)
-						T.check(#list == 2, tag .. ": two toasts are on screen, under the tiles", toastTexts())
+						-- (decision 21) 780x360 / 800x360: the room under the tiles holds both (as beside the Pet Index there).
+						-- (stand-in round 1, minor) each of the two under the tiles, as the newest toast above (the line only counted)
+						local notUnder = {}
+						for _, t in ipairs(list) do
+							local okU, how = underTiles(t, tiles)
+							if not okU then
+								notUnder[#notUnder + 1] = "'" .. t.Text .. "' " .. how
+							end
+						end
+						T.check(#list == 2 and #notUnder == 0, tag .. ": two toasts are on screen, each under the tiles", toastTexts() .. " | " .. table.concat(notUnder, "; "))
 					end
 				end)
+			end
+		end
+		-- (stand-in round 1 of the follow-up, major: owner decision 22 at the follow-up's sizes) the tutorial folded beside the
+		-- Pet Garden (step 11) and the Food Machine (step 14) at 780x360 and 800x360, where Nimbus' lone tile shows under the
+		-- tiles' column: one toast stands under the tiles, off the window and MIN_GAP of ink off the guide; with two raised no
+		-- toast comes within MIN_GAP of the guide's ink (the second waits where the room holds one), none is lost, and every
+		-- toast that comes back keeps off the guide and the window where it rests. (On 2b34eb29 both showed, the older one over
+		-- the tile's top 20 px; on 4cc57bea the toast lay on the window's title)
+		local TC = (KC.M and KC.M.TutorialController) or client("Controllers/TutorialController")
+		if T.check(TC ~= nil and type(TC.Metrics) == "table" and shared("TutorialSteps") ~= nil, "o1 foot guide: (setup) TutorialController and its Metrics hook, TutorialSteps load") then
+			local before = TC.GetState and TC.GetState() or nil
+			local restoreMeasure = realMetrics(TC)
+			local ok, err = pcall(function()
+				for _, s in ipairs({ { 780, 360 }, { 800, 360 } }) do
+					for _, case in ipairs({ { WINDOWS[2], 11 }, { WINDOWS[3], 14 } }) do
+						local win, step = case[1], case[2]
+						at(s[1], s[2], true, "o1 foot guide (step " .. step .. ") beside " .. win[1], function(tag)
+							tutorialFolded(step)
+							if not openWindow(tag, win) then
+								return
+							end
+							KC.advance(1) -- the guide's relayout beside the window (hc_o2's windows wait 2 s)
+							local g = guideNow()
+							if not T.check(g.Ink ~= nil and (g.Kind == "tile" or g.Kind == "strip"), tag .. ": (setup) the folded guide shows beside the docked window", g.Kind .. " " .. show(g.Ink)) then
+								return
+							end
+							Mock.ClampWrappedLines = true
+							send(ONE)
+							local list, tiles = allClear(tag, "one toast, the guide folded")
+							offGuide(tag, "one toast", g.Kind)
+							local newest = nil
+							for _, t in ipairs(list) do
+								if t.Text == ONE[1][1] then
+									newest = t
+								end
+							end
+							if T.check(newest ~= nil, tag .. ": the toast shows", toastTexts()) then
+								local okU, how = underTiles(newest, tiles)
+								T.check(okU, tag .. ": the newest toast stands under the menu tiles (it lay on the window's title)", how)
+								checkLines(tag, newest)
+							end
+							drain()
+							send(TWO)
+							allClear(tag, "two toasts, the guide folded")
+							offGuide(tag, "two toasts", g.Kind)
+							-- none lost, and the one that waited keeps off the guide and the window where it rests (a toast sliding in or
+							-- out crosses its slot: judged at rest only, as hc_o2_tile_vs_toast does); drained to an empty column
+							local seen, late, quiet, judged = {}, {}, 0, 0
+							for _ = 1, 80 do
+								local g2 = guideNow()
+								local docks = dockHolders()
+								local shownNow = toasts()
+								for _, t in ipairs(shownNow) do
+									seen[t.Text] = true
+									local slot = t.Card.Parent
+									local resting = not (slot and slot.Name == "ToastSlot" and slot:IsA("GuiObject")) or math.abs(t.Card.AbsolutePosition.X - slot.AbsolutePosition.X) < 1
+									if resting then
+										judged = judged + 1
+										local box = ink(t.Card)
+										local hit = (g2.Ink and air(g2.Ink, box) < MIN_GAP) and ("the guide " .. show(g2.Ink)) or nil
+										for _, d in ipairs(docks) do
+											hit = hit or ((air(d.Box, box) < MIN_GAP) and ("the window " .. show(d.Box)) or nil)
+										end
+										if hit and #late < 3 then
+											late[#late + 1] = fmt("'%s' %s on %s", t.Text, show(box), hit)
+										end
+									end
+								end
+								quiet = (#shownNow == 0) and (quiet + 1) or 0
+								if seen[TWO[1][1]] and seen[TWO[2][1]] and quiet >= 4 then
+									break
+								end
+								KC.advance(0.5)
+							end
+							T.check(seen[TWO[1][1]] == true and seen[TWO[2][1]] == true, tag .. ": none lost: both toasts were read before the column emptied",
+								fmt("'%s' %s, '%s' %s", TWO[1][1], tostring(seen[TWO[1][1]] == true), TWO[2][1], tostring(seen[TWO[2][1]] == true)))
+							T.check(judged > 0 and #late == 0, tag .. ": every toast shown after the two were raised keeps " .. MIN_GAP .. " px off the guide and off the window where it rests",
+								fmt("%d resting samples; %s", judged, table.concat(late, "; ")))
+						end)
+					end
+				end
+			end)
+			T.check(ok, "o1 foot guide: the cases ran", tostring(err))
+			restoreMeasure()
+			if before then
+				KC.toClient("TutorialState", before)
+				KC.advance(1)
+			else
+				tutorialOff()
 			end
 		end
 		KC.flushErrors("hc_o1_toast_foot")
