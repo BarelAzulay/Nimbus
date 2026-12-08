@@ -1563,8 +1563,21 @@ owner's artwork as a banner. Every pet you ever win counts as discovered. The fo
 Boss Raid pet is listed under its own rarity: Magma Cub and Hydralotl with the Mythics, Rime Wyrmling with the Secrets;
 the two exclusive pets, Week Wisp and Crown Phoenix, are in no group and count in the footer only).
 
-Discover every pet of a group and press **CLAIM** for its reward (once per group; a red `!` on the group tile
-means a reward is waiting):
+On a phone held upright the rarity tabs are a strip over the pets that settles on whole tabs. On a landscape phone,
+and in the docked window on a computer, they stand as a **rail** down the window's left side, the same tabs as the
+big window's column, wherever the room beside the rail still holds the group's title, the reward with its Claim
+button and the Fusions how-to line whole (measured; a narrow landscape window such as 800x600, 1024x600 or a 1024x768
+tablet, and a 480x320 phone, keeps the strip): flick it up and down (or use the mouse wheel or its wood scroll bar); it stays where you leave
+it and never jumps to a tab by itself. Where the tabs do not all fit, the tab at the rail's foot shows its name and
+is cut through its bar, so you can see there is more below. Tapping a tab, or opening the window on a group, brings
+that tab whole into view; a tab low on the rail moves it by whole tabs, so the next tab still shows cut at the foot.
+A still gold coin-and-arrow at the rail's top or foot points to a waiting reward that is out of view; it goes once
+that reward is in view or claimed, and it takes no tap. **Elements** stands beside the X (as the swap icon alone on
+small phones). On a small landscape phone the Fusions tab's how-to line stands beside its button where it fits, or
+else under "No fused pets yet".
+
+Discover every pet of a group and press **CLAIM** for its reward (once per group; a waiting reward shows a gold
+"+N" chip with the token on its group's tab, and a claimed group a green tick):
 
 | Group | Common | Uncommon | Rare | Epic | Legendary | Mythic | Secret |
 |---|---|---|---|---|---|---|---|
