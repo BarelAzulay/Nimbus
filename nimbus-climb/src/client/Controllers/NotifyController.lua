@@ -618,8 +618,8 @@ end
 -- (playtest 2026-11-28 C7) the shown live game panels the toast column keeps off, as boxes in gui px ({ X0, Y0, X1, Y1 }):
 -- TOAST_OBSTACLES and every docked window (NeonKit.OpenDocks: the Care, Arena, Dungeon, Obby and raid gate windows).
 -- (C7 review) second: the shown buttons of the TOAST_KEEP_CLEAR panels, as boxes too (NeonKit: neonKitOf, above
--- bottomLimitFor)
-local function toastObstacles()
+-- bottomLimitFor). (held calls O2) noGuide: without the tutorial's guide (toastPlacement's fallback)
+local function toastObstacles(noGuide)
 	local out, keep = {}, {}
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	if not playerGui then
@@ -663,7 +663,7 @@ local function toastObstacles()
 	end
 	for _, spec in ipairs(TOAST_OBSTACLES) do
 		-- spec[4]: the tutorial's guide, an obstacle only beside a docked window (Guide; its Gap is KEEP_CLEAR_GAP's)
-		for _, gui in ipairs((not spec[4] or docks[1] ~= nil) and playerGui:GetChildren() or {}) do
+		for _, gui in ipairs((not spec[4] or (docks[1] ~= nil and not noGuide)) and playerGui:GetChildren() or {}) do
 			local obj, dy = panelIn(gui, spec[1], spec[2])
 			if obj then
 				-- spec[3]: a holder whose shown children are the panels (the battle keys round Commands' corner, the fighter
@@ -901,7 +901,8 @@ end
 -- Normally the top-right corner (below the HUD's currency stack when that sits there). On a short screen
 -- where not even one toast fits between that stack and the touch buttons, the column moves to the left of
 -- the stack instead; on a narrow screen it also stays below the top-left panel when the two would overlap.
-local function toastPlacement()
+-- (held calls O2) noGuide: the tutorial's guide left out of the obstacles (the fallback below)
+local function toastPlacement(noGuide)
 	local side = isTouchDevice() and TOUCH_EDGE or EDGE
 	local k = currentScale()
 	local vp = viewportSize()
@@ -984,7 +985,7 @@ local function toastPlacement()
 	-- or under it; (C7 review) where none of those fits a toast, a column narrowed between the panels (see below); where
 	-- none fits a toast at all (a phone in a fight: the owner's call, playtest 1128 group A "held"), its corner as before,
 	-- inside the screen, and no toast on a TOAST_KEEP_CLEAR button (it waits for room instead)
-	local panels, keep = toastObstacles()
+	local panels, keep = toastObstacles(noGuide)
 	local base = { Right = right, Top = top, Width = width }
 	local room = columnRoom(base, panels)
 	if #panels > 0 and room < (2 * MIN_TOAST_H + TOAST_GAP) * k then
@@ -1078,6 +1079,16 @@ local function toastPlacement()
 		end
 		if best then
 			right, top, width = best.Right, best.Top, best.Width
+		elseif not noGuide then
+			-- (held calls O2, the Fable gate's round 1) no spot holds the newest toast with the tutorial's guide kept clear (a
+			-- toast of three lines or more beside a window at 568 x 320 / 640 x 360): the column as without the guide, so the
+			-- toast stands over the guide (which does nothing while the window is open) rather than going back to the corner,
+			-- over the window
+			for _, p in ipairs(panels) do
+				if p.Guide then
+					return toastPlacement(true)
+				end
+			end
 		end
 	end
 	-- (C7 review) inside the screen whatever happened above: narrowed to the left edge (>= MIN_TOAST_W), else moved in
