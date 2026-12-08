@@ -22,7 +22,9 @@ purpose: a number changed in the sim alone turns this red.
                 task; the weekly adds 5 gems a week to --gems.
   --double      --double H --battle-tokens R adds exactly H x R tokens a sim day, and nothing with either at 0.
   wallet        every 50 knob tokens are a Cloud spin at any rate (worked out again in fractions), bought at the minute
-                the 50th token is in; what is left stays under one spin.
+                the 50th token is in; what is left stays under one spin. Five rates are compared purchase for purchase
+                with grants of 50 tokens at the exact minutes, so a plain float wallet (a spin a minute or a day late,
+                often with the same count at the end) turns red.
   command line  every flag through sim_tycoon.py's command line (how the matrix lines run it), alone and all at once:
                 the print says what it was told and its timeline player is simulate()'s with the same knobs; the Monte
                 Carlo players (every target is judged on them) are simulate()'s with the same knobs too.
@@ -814,7 +816,8 @@ class Wallet(unittest.TestCase):
         whether 135 is right), the approved 135 / 516 and rates whose minutes are not whole numbers alike. The exact
         Tokens are worked out again here in fractions from the seconds of each day's window (rate x seconds / 3600)."""
         for hours, rate, day in ((0.25, 200, 30), (0.125, 200, 30), (0.5, 100, 30), (0.25, 500, 30), (0.125, 135, 30),
-                                 (0.5, 135, 30), (0.375, 516, 90), (1.5, 516, 90)):
+                                 (0.5, 135, 30), (0.375, 516, 90), (1.5, 516, 90),
+                                 (0.2, 250, 30)):  # gate 3: a plain float wallet ends this one a spin short (6 for 7)
             res = S.simulate(seed=3, runs=2, double=hours, battle_tokens=rate, day_minutes=day)
             seconds = [int(round(tokens * 3600 / rate)) for tokens in res.double_days]
             exact = sum(Fraction(rate) * s / 3600 for s in seconds)
@@ -824,6 +827,46 @@ class Wallet(unittest.TestCase):
             self.assertEqual(res.knob_spins, spins, case)
             self.assertAlmostEqual(res.wallet, float(exact - spins * S.KNOB_SPIN_TOKENS), places=6, msg=str(case))
             self.assertTrue(0 <= res.wallet < S.KNOB_SPIN_TOKENS - 1e-6, case)
+
+    @staticmethod
+    def spin_minutes(hours, rate, day, minutes):
+        """The play minutes at which the doubled Tokens of `--double hours --battle-tokens rate` fill a Cloud spin, worked
+        out here in fractions and without the sim: each play day's first `hours` are inside a window, a minute's share is
+        rate x its seconds met / 3600, and a spin is bought in the minute its 50th Token is in (a minute may hold two)."""
+        met_s = int(round(Fraction(str(hours)) * 3600))
+        bank, out = Fraction(0), []
+        for m in range(minutes):
+            into = m % day
+            bank += Fraction(str(rate)) * (min(met_s, into * 60 + 60) - min(met_s, into * 60)) / 3600
+            while bank >= 50:
+                bank -= 50
+                out.append(m)
+        return out
+
+    def test_each_spin_is_bought_in_the_minute_its_50th_token_is_in(self):
+        """Gate 3 (minor): the count of spins at the end does not see a plain float wallet (float sums, no rounding): at
+        many rates it ends with the same count and only buys a spin late. So the run is compared purchase for purchase
+        and pet for pet (a pet carries the minute of its spin) with the same run fed by grants of 50 Tokens at the exact
+        minutes, worked out in spin_minutes() without the sim. Rates whose minute shares are not whole numbers: 250 an
+        hour for 0.2 h (4.1666... a minute: the exact spins are at minutes 11, 41, 71, ...; a float wallet holds
+        49.99999999999995 after minute 11 and buys them at 30, 60, 90, ... and one fewer), 100 for the whole day
+        (1.6666...: exact 29, 59, 89, ...; a float wallet 30, 60, 90, ..., the same count, so only the minutes tell),
+        200 for 0.125 h (25 a day, a spin every second day), the approved 135 and the mid player's 516 on a 90-minute
+        day."""
+        for hours, rate, day in ((0.2, 250, 30), (0.5, 100, 30), (0.125, 200, 30), (0.5, 135, 30), (0.375, 516, 90)):
+            res = S.simulate(seed=3, runs=1, double=hours, battle_tokens=rate, day_minutes=day)
+            last = res.total_t // 60  # the run's last second is in this minute or the one before
+            minutes = self.spin_minutes(hours, rate, day, last + 2 * day)
+            case = "--double %s --battle-tokens %s, a %d-minute day" % (hours, rate, day)
+            self.assertGreaterEqual(len([m for m in minutes if m < last]), 2, case)  # the compare is not an empty one
+            grant = S.simulate(seed=3, runs=1, grant=[(0, m, 50) for m in minutes], day_minutes=day)
+            self.assertEqual([p["m"] for p in res.pets], [p["m"] for p in grant.pets], case)  # the minute of every spin
+            self.assertEqual(res.pets, grant.pets, case)
+            self.assertEqual(res.ms, grant.ms, case)
+            self.assertEqual(res.gaps, grant.gaps, case)
+            self.assertEqual(res.knob_spins, len([m for m in minutes if m * 60 < res.total_t]), case)
+            print("  wallet: %s: %d Cloud spins at the exact minutes %s, the run purchase for purchase the grants'"
+                  % (case, res.knob_spins, [m for m in minutes if m * 60 < res.total_t]))
 
     def test_the_one_pet_player_gets_no_pet_from_them(self):
         res = S.simulate(seed=1, runs=1, mode="one", max_minutes=120, tasks=75, obby=S.OBBY_NEW_PLAYER)
