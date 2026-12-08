@@ -987,7 +987,10 @@ FeedPrice(def, level)       = XpToNext(level) x RarityScale(def) x FeedBase     
   L50 = 195,880, L100 = 1,203,340; one level costs 20 XP at L1, 10,125 at L49, 31,190 at L99).
 * **Level cap 100 for every rarity** (PetCatalog.LevelCaps :946 -> 100 each, landed in wave 0; `FALLBACK_LEVEL_CAPS` PetCareService.lua:96
   too). Caps only rise, so no saved pet is above its cap; pets parked at 35/40/45 simply grow again.
-* XP sources (ALL through `PetCareService.GrantXp`, cap-aware, level-up toasts; never `DataService.AddPetXp` directly):
+* XP sources (ALL through `PetCareService.GrantXp`, cap-aware; never `DataService.AddPetXp` directly). A level-up toast
+  for every source but "Ring" and "Dungeon" (held calls C21, 2026-11-29: no toast in a fight; `GrantXp` hands the pet's
+  name, new level and "can evolve now" to its caller, and the run's last message names the pets: a ring run's
+  `Rewards.Run.Ups`, a dungeon End's `Ups`, or `Ready` on the loss rows `Pets`):
 
 | Source | XP per pet | Rule |
 |---|---|---|
@@ -1167,7 +1170,27 @@ FeedPrice(def, level)       = XpToNext(level) x RarityScale(def) x FeedBase     
   12" (today an unknown mode reads "DUEL"); the champion's crown + name tag; an End with `Rewards.Next` shows the side
   card "Round 8 won! +$319 +68 XP - Round 9 in 3" (no result card, floor kept; per-battle cleanup keyed by the battle id
   so `RESULT_SECONDS 12` / `END_LINGER 3.5` tolerate the next Start in the same pocket); the final End shows the result
-  card with a Cash line, "Rounds won" and "NEW RECORD".
+  card with a Cash line, "Rounds won" and "NEW RECORD". Held calls C21 (2026-11-29, hc-fight stage S): the server sends
+  no toast beside these cards: no "Round N won!", no level-up toast, and a run-over or "whole team fainted" toast only
+  when the climber gets no card (the server found them away from the ring, or the End could not be sent).
+  Held calls stage C (2026-11-30, the cards say it, client only): the between-round card's pay flows over two rows
+  (`Ring.PayRows`: Cash, XP, tokens, then the level-ups in words or the up-chevron and a count; on a phone the first of
+  the card's forms, `Ring.UpsPlaces` words first, that keeps clear of DASH, its LEAVE and, in portrait, the fighter card); the run's end card, the
+  Dungeon's End card (`BattleController.LevelUpsNote`) and the loss screen (`LossScreen`'s gold "ready to evolve!" band,
+  its ink `Theme.Mix(Gold, Text)` to 4.5:1, no new token) name the level-ups; a ready pet no card names whole goes to
+  `NotifyController.ReadyAfterFight(names, key)`, one local toast once the fight's screens close. TOASTFIGHT: on a short
+  landscape touch phone (`NeonKit.ShortLandscape`) with `NimbusBattle.TopCard` shown, `NotifyController.toastPlacement`
+  returns the fight strip (`Strip = true`: one 40 design px line under the card, as wide as it, `FightStrip` attribute,
+  one at a time through the wait queue); `STRIP_FORMS` / `NotifyController.StripRow` hold the server's fight toasts'
+  strip forms, matched on the device-worded text. I11: `Hud.HoldStrips("BattleWallet", Hud.WalletAway(B, m))` puts the
+  HUD's currency strips away for a phone's Raid / Dungeon fight (both orientations). I3: `Share.*` in BattleController
+  (the "Share" message, the boss card's ShareRow / SharePill / the players pill join, the result's floored share; a
+  portrait strip that keeps its place only without the row sets `Hud.shareTight` in `Hud.Rebuild`'s band test (and the
+  old card a portrait phone falls back to keeps it), and the share is then a pill that adds no row; a pill wider than
+  the card's pill column says the share alone, `Hud.shareShort`; the pills flow again only while the card shows; a PC's `AreaWarn` that would leave the 35 % top band under the taller card
+  takes the card's place). I16: `Hud.LayoutWatch` / `Hud.LayoutWatchCells` (the spectator's WATCHING tag and CellA /
+  CellB; a watched raid's tier yields to the clock). A landscape phone's between-round pay line may drop to the floor
+  size (`Ring.PayRows(parts, ups, inner, size)`) to keep the level-ups on its last row.
 
 #### 3.9 Pet cards and the follow-behind formation
 
@@ -2207,7 +2230,10 @@ stream (the harness records them), so `sim_battle.lua` replays stay exact.
 * `BattleCommand(action, a)`: "Attack" (id|nil), "Element" (id | {x, z} | nil), "Special", "Dash", "Target" (id|nil), "Buff" (2|3),
   "Swap" (2|3), "Forfeit". A frantic player sends ~3/s; bucket 12 / 8 per s.
 * `BattleState(kind, payload, battleId)`: "Start" (Describe + Zone + Names + Side + T + `Ring` / `Dungeon` info + `Team` = { Fighter, Bench, Lives, Speed, Cooldowns }), "Snapshot" (delta
-  wire form, 10 Hz fighters / 5 Hz spectators), "Events" (batched per tick), "End", "Lobby". Wire form: `code = id x 128 + mask x 8 + state`,
+  wire form, 10 Hz fighters / 5 Hz spectators), "Events" (batched per tick), "End", "Lobby", "Area" (boss raids, bug batch 6: a raider
+  out of the fight area) and "Share" (held calls I3, 2026-11-29, boss raids: `{ Share = 0..1 }`, the receiver's own damage share at
+  0.001, at most once a second and only when it changed, then one `{ Share, Final = true }` just before the "End"; never at a medal's
+  share the raw share has not reached; BattleService's header is the contract). Wire form: `code = id x 128 + mask x 8 + state`,
   mask bits 1 hp, 2 meter, 4 shield, 8 target; NPC units carry `windup` (0|1) in the meter field; a fighter's shield field packs `shield x 4 +
   lives`. Cooldowns are not in snapshots: the client runs them from the `Element / Dash / Swap / Buff` events (`until`) and `Start.Team.Cooldowns`; speeds from `Speed` events.
 * Size: 25 units x ~12 B x 10 Hz = ~3 KB/s per client worst case + ~1 KB/s events; `p5battle_net16` asserts < 6 KB/s per client.
@@ -2426,7 +2452,10 @@ brightness -20% saturation, Neon eyes in the element colour); enemies Low, <= 5 
   ChestOwed }` (<= 1 KB; `ChestOwed` = the userIds still owed a chest pick, only in the Treasure state: the client says "Pick ONE chest!"
   while it lists me, and switches the other ChestPrompts off locally once I picked or it does not list me);
   "Loot" `{ Room, Cash, Tokens, Xp, LevelUps }`; "Chest" `{ Kind, Amount, Slot }`; "End" `{ Floor, Cleared, Reason, Totals = { Cash, Tokens, Xp, Gems },
-  FirstClear | nil, Unlocked | nil, NewBest }`. `OpenPanel("Dungeon", { Floor })` from the server (tutorial, prompt).
+  FirstClear | nil, Unlocked | nil, NewBest, Pets | nil, Ups | nil }` (`Pets`: a lost floor's loss rows `{ Key, PetId, Before, After, XpFrac,
+  XpBefore, Ready }`, team balance 2026-10-31; held calls C21, 2026-11-29: `Ready = true` on a pet that levelled in the run and can
+  evolve now, and on every other end `Ups = { { Name, Level, Ready }... }`, the pets that levelled in the member's run; one list an
+  End, never both; DungeonService's header is the contract). `OpenPanel("Dungeon", { Floor })` from the server (tutorial, prompt).
 
 ### 6. World, gates, obby, art, sky, GUI (world design; worldstyle W1, worldlobby W2, neonkit W2, ui owners W3-W4)
 

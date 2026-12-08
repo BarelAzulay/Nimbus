@@ -10,7 +10,9 @@ reviews render, and fails on:
   overlap   any two of: the keys (MOVE / DASH / RUN on a phone, every Commands key on a PC), CHEER, BACK, the top card
             (with its Leave), the enemy list's rows, the fighter card, each helper (its cell and Swap), the vitals card
             (with its name tab), the dungeon run chip, the result card (the battle's and the dungeon's End card), the
-            card between two ring rounds, the currency strip, and on a phone Roblox's own thumbstick and jump rings, closer than MIN_GAP (4) px; the run
+            card between two ring rounds, the currency strip, the fight strip (held calls TOASTFIGHT: a short landscape phone's
+            toast under the top card), the tutorial's folded quest strip (held calls I16), and on a phone Roblox's own
+            thumbstick and jump rings, closer than MIN_GAP (4) px; the run
             chip closer than RUNCHIP_GAP (6) px to any of them. Each part is measured by its INK (keys look r4), what
             render_gui paints of its subtree: backgrounds, Outer / Center UIStrokes and borders past the box (the enemy
             row's gold target bracket), children past their parent (a helper's Lv tag, the hearts' pixel art), images,
@@ -24,7 +26,9 @@ reviews render, and fails on:
   tags      (PC) a key's name tag not under its own key (it spans the key's centre);
   helpers   at 844 x 390 a helper without 01b C's cell (Lv / name / labelled Swap under each other); a name plate as tall
             as two lines that draws one;
-  clock     the top card's timer without its clock (640 x 360's raid / dungeon card excepted: no room);
+  clock     the top card's timer without its clock (640 x 360's raid / dungeon card excepted: no room; a spectator's is not);
+  leave     the card between two ring rounds: its countdown, its pay rows or its level-up part (the words or the chevron)
+            closer than MIN_GAP to its LEAVE's ink; its title's or its rows' text past its box less CARD_TEXT_IN (2) px;
   cut       a name cut ("Storm Ti...") or broken mid-word: the boss name, the top card's pills and mode line ('Round 8'),
             the fighter's and the helpers' names, the vitals name, the keys' captions;
   pills     (battle:raid:full) the boss strip's pills: one row at 844 x 390, at most two rows on a portrait phone with
@@ -58,9 +62,35 @@ SCENARIOS = ["battle:raid", "battle:raid:full", "battle:raid:ready", "battle:dun
              # with the ring's strip across a portrait phone's top (kit-b backlog 9) the team moved down under it and the
              # card did not - at 360 x 640 it lay 32.8 px on the helpers ('HA', 'T... ME'), at 375 x 667 19.4, at 384 x 640
              # 13.6; at 390 x 844 .. 430 x 932 it ended 2-3 px above RUN)
-             "battle:ring:next8"]
-# (look0 N2) the portrait phones the look rendered the card between ring rounds at, beyond SIZES (a default run only)
-SCENARIO_SIZES = {"battle:ring:next8": [(375, 667), (384, 640), (393, 852), (412, 915), (430, 932)]}
+             "battle:ring:next8",
+             # (held calls TOASTFIGHT) a toast in a fight: on a short landscape phone the fight strip under the top card
+             # (group STRIP below), the dungeon's taller card too; (held calls I16) the spectator's strip, a duel's and a
+             # raid's (its card right of the menu tiles on a phone)
+             "toasts:fight", "toasts:battle:dungeon", "battle:spectate", "battle:spectate:raid",
+             # (held calls review C: the strip's 4 px rule was never run on the raid's card, the tallest, nor between two ring
+             # rounds; the Tokens round's card stood 6.6 px on DASH at 640 x 360 in no listed view)
+             "toasts:battle:raid", "toasts:battle:raid:full", "toasts:battle:ring:next8", "battle:ring:next8:tokens",
+             # (held calls Fable gate round 1, I16: a new player still in the tutorial watching a duel; the phone card stood
+             # right of the menu tiles where the folded quest strip stands, 99 % of it covered at 640 x 360; group QUEST)
+             "battle:spectate:tutorial",
+             # (held calls Fable gate round 2, C21: no listed view had the record line, so a card that grew a row onto DASH
+             # in a record round, 667 x 375's approved C21_B scene 0.0 px from it, stayed green; and battle:ring:next8:tokens,
+             # +5 tokens with no record line, is not a round the server sends: BattleCatalog.RingRewards pays Tokens only on a
+             # boss round's first win, 100 with the record line, which stood 11.4 px on DASH at 640 x 360) the record round
+             # with and without level ups, the server's own Tokens round with a small and a five-figure Cash
+             "battle:ring:next8:record", "battle:ring:next8:record0", "battle:ring:next10:boss", "battle:ring:next10:boss0",
+             "battle:ring:next10:bossk", "battle:ring:next10:bossk0",
+             # (Fable gate round 2, I16: the watched raid's 132 px card at 640 x 360 / 667 x 375 still covers the folded
+             # quest strip, its "+" block too; held for hc-dock-o2 (PLAN 4b) and carried in base_reds.txt, so it stays red
+             # here instead of unlisted)
+             "battle:spectate:raid:tutorial"]
+# (look0 N2) the portrait phones the look rendered the card between ring rounds at, beyond SIZES (a default run only);
+# (Fable gate round 2) the record and boss rounds at 812 x 375 (DASH under the card, as at 667 x 375) and the record
+# round at 384 x 640 (its inline LEAVE)
+SCENARIO_SIZES = {"battle:ring:next8": [(375, 667), (384, 640), (393, 852), (412, 915), (430, 932)],
+                  "battle:ring:next8:record": [(812, 375), (384, 640)], "battle:ring:next8:record0": [(812, 375), (384, 640)],
+                  "battle:ring:next10:boss": [(812, 375)], "battle:ring:next10:boss0": [(812, 375)],
+                  "battle:ring:next10:bossk": [(812, 375)], "battle:ring:next10:bossk0": [(812, 375)]}
 
 B = "NimbusBattle.Root."
 PHONE_KEYS = ("MOVE", "DASH", "RUN")
@@ -69,6 +99,7 @@ PHONE_KEYS = ("MOVE", "DASH", "RUN")
 MIN_GAP = 4.0
 RUNCHIP_GAP = 6.0
 PART_GAP = 1.0
+CARD_TEXT_IN = 2.0  # (Fable gate round 2) the between-round card's rows: text ink this far inside its box (its frame)
 # the cards and keys, by group: (group, path regex). A node matched by a group's regex joins that group's boxes; the
 # first group that matches wins. The keys' NamePlate / HoldTag ride with their key.
 GROUPS = [
@@ -104,6 +135,13 @@ GROUPS = [
     # (look0 N2) the card between two ring rounds (Ring.PlaceNext), its LEAVE on it
     ("NEXT", r"^NimbusBattle\.Root\.NextRoundCard$"),
     ("CURRENCY", r"^NimbusHud\.\w+\.Currency\.Currency_\w+$"),
+    # (held calls TOASTFIGHT) the fight strip: the toast card under the top card. Counted on a short landscape touch phone
+    # only (landscape, 500 px tall or less: NeonKit.ShortLandscape), where the strip is drawn; elsewhere the toast column
+    # keeps its own rule (pta_toast_clear)
+    ("STRIP", r"^NimbusNotify\.ToastHolder\.ToastStack\.ToastSlot\.Toast$"),
+    # (held calls Fable gate round 1, I16) the tutorial's folded quest strip (TutorialController): its title, its count and
+    # its "+" block that opens the guide
+    ("QUEST", r"^NimbusTutorial\.\w+\.Slide\.QuestStrip$"),
 ]
 GROUPS = [(g, re.compile(p)) for g, p in GROUPS]
 # labels that must be whole (not cut, not broken mid-word): path regex
@@ -120,6 +158,10 @@ WHOLE = [
     r"^NimbusBattle\.Root\.Commands\.\w+Button\.(Caption|NamePlate)(\.\w+)?$",
     # (look0 N2 re-look) the next round's countdown ('Next in 3' ran past its box under LEAVE at 640 x 360)
     r"^NimbusBattle\.Root\.NextRoundCard\.Countdown$",
+    # (held calls I16) the spectator's WATCHING tag and its fighters' names; (held calls I3) the share row's words
+    r"^NimbusBattle\.Root\.TopCard\.ModeCard\.Body\.WatchTag$",
+    r"^NimbusBattle\.Root\.TopCard\.Cell[AB]\.PetName$",
+    r"^NimbusBattle\.Root\.TopCard\.BossBar\.ShareRow\.(ShareText|NextMedal)$",
 ]
 WHOLE = [re.compile(p) for p in WHOLE]
 
@@ -348,6 +390,8 @@ class Checker:
         touch = bool(dump.get("touch"))
         nodes = nodes_of(dump)
         groups, inks = collect(nodes, self.rg, self.fonts)
+        if not (touch and w >= h and h <= 500):
+            groups.pop("STRIP", None)  # (the fight strip is a short landscape phone's; the column elsewhere)
         boxes = []  # (group, path, ink union)
         for g, items in sorted(groups.items()):
             for path, r in items:
@@ -481,7 +525,9 @@ class Checker:
         # wears the mock-up's clock ("clock 4:57") at every size; 640 x 360's 274 px raid / dungeon card in the gap has no room
         # for it beside the whole boss name / mode line (the duel's has)
         timer = nodes.get(B + "TopCard.ModeCard.Body.Timer")
-        if timer and text_of(timer) and not ((w, h) == (640, 360) and not scen.startswith("battle:duel")):
+        # (held calls Fable gate round 1, I16: the approved spectator card draws the clock at 640 x 360 too, and the raid
+        # spectator's card there has it; the duel spectator's had none with about 30 px free) a spectator's card as the duel's
+        if timer and text_of(timer) and not ((w, h) == (640, 360) and not scen.startswith(("battle:duel", "battle:spectate"))):
             self.check(B + "TopCard.ModeCard.Body.Clock" in nodes, tag + "the top card's timer wears its clock")
         # (keys look r5 c07: at 640 x 360 the timer '5:21' ended 2.8 px from Leave's frame; both ride in the TOP part) the
         # timer's text keeps MIN_GAP off Leave's ink
@@ -502,9 +548,54 @@ class Checker:
                 d = ink_gap([ci], li, ci, union(li), MIN_GAP)[0]
                 self.check(d >= MIN_GAP - 0.05, tag + "the next round's countdown keeps %g px off its LEAVE" % MIN_GAP,
                            "countdown %s, LEAVE %s: %.1f px" % (fmt(ci), fmt(union(li)), d))
+        # (held calls Fable gate round 1, C21: on a landscape phone LEAVE shares the countdown's row and stands up into the row
+        # above it, where the round's level-up part ends the last pay row: 640 x 360's chevron 3 px into LEAVE's edge, 812 x
+        # 375's '3 level ups!' on it, no check looking) the level-up part, the words or the chevron and its count, keeps
+        # MIN_GAP off its LEAVE's ink; the pay rows too (the plain round's one pay row, 640 x 360's '+$428   +68 XP', ended
+        # 0.8 px from LEAVE's edge where the level-up part rode it)
+        for part in ("Pay", "Pay2", "Ups", "UpsChevron"):
+            un = nodes.get(B + "NextRoundCard." + part)
+            if un and nleave and un["w"] > 1 and nleave["w"] > 1 and self.rg is not None:
+                ui, li = ink_of(un, self.rg, self.fonts), ink_of(nleave, None, None)
+                if ui and li:
+                    d = ink_gap(ui, li, union(ui), union(li), MIN_GAP)[0]
+                    what = "level-up part" if part.startswith("Ups") else "pay row"
+                    self.check(d >= MIN_GAP - 0.05, tag + "the next round's %s (%s) keeps %g px off its LEAVE" % (what, part, MIN_GAP),
+                               "%s %s, LEAVE %s: %s" % (part, fmt(union(ui)), fmt(union(li)), ("%.1f px apart" % d) if d >= 0 else ("%.1f px over" % -d)))
+        # (held calls Fable gate round 2, C21: Ring.PayRows put every part after the second row on it, so the server's boss
+        # round with a five-figure Cash drew '+240 XP   +100 tokens' 1.8 px past the card's edge at 640 x 360, 1.1 at 667 x
+        # 375) the next round's rows end inside the card: their text ink CARD_TEXT_IN px inside its box (off its frame); and
+        # its title (the boss round's 'ROUND 10 WON!' at 28 px ran 3.1 px past the card's edge at 640 x 360, 2.4 at 667 x 375)
+        ncard = nodes.get(B + "NextRoundCard")
+        if ncard and ncard["w"] > 1 and self.rg is not None:
+            cr = rect(ncard)
+            for part in ("Title", "Pay", "Pay2", "Ups", "UpsChevron", "Extra", "Countdown"):
+                un = nodes.get(B + "NextRoundCard." + part)
+                if un and un["w"] > 1:
+                    ti = text_ink(un, self.rg, self.fonts)
+                    if ti:
+                        inside = min(cr[2] - ti[2], ti[0] - cr[0])
+                        self.check(inside >= CARD_TEXT_IN - 0.05, tag + "the next round's %s ends inside its card (%g px off the card's edge)" % (part, CARD_TEXT_IN),
+                                   "'%s' %s, card %s: %.1f px" % ((text_of(un) or {}).get("text", ""), fmt(ti), fmt(cr), inside))
         # pills (the full raid's boss strip)
         if scen == "battle:raid:full":
             self.pills(tag, w, h, nodes)
+        elif scen in ("battle:raid", "battle:raid:ready"):
+            # (held calls review C: at 640 x 360 the share's pill alone on a fourth row took the plain raid's card to 51 % of
+            # the height, which only the full raid's views measured) the plain raid's card keeps the same two rules: no pill
+            # alone on a row, a landscape phone's card under 45 % of the height
+            self.pills(tag, w, h, nodes, rules_only=True)
+        # (held calls review C, I3: at 390 x 844 the share row's meter drew 15 blocks of 3.5 px at a 5 px pitch, all wood edge,
+        # so the 18 % and the 30 % meters looked the same) every block of a shown share meter keeps a face inside its 2 px
+        # edges (SignKit's MIN_FACE: 4 px, so 8 px a block)
+        meter = []
+        for p, n in nodes.items():
+            head, sep, tail = p.partition(".ShareRow.Meter.Blocks.")
+            if sep and head.startswith(B + "TopCard") and tail.startswith("Block") and "." not in tail:
+                meter.append((p, n))
+        if meter:
+            thin = ["%s %.1f px" % (p.rsplit(".", 1)[-1], float(n["w"])) for p, n in meter if float(n["w"]) < 8 - 0.05]
+            self.check(not thin, tag + "the share meter's blocks show their faces (8 px or more each)", ", ".join(thin[:4]) + (" ..." if len(thin) > 4 else ""))
         # place: a portrait phone's top card spans the top above the team (spec 06 A's 390 x 844 frame), the duel's as
         # the raid's and the dungeon's (look fixA r1: the duel's dropped between the helpers and the list; at 360 x 640 the
         # full raid's squeezed to a ~170-211 px column under the fighter card, its pills one per line)
@@ -588,7 +679,7 @@ class Checker:
                 self.check(not (len(lines) == 1 and ah >= 2 * line - 0.5), tag + "helper %d's name plate is as tall as its lines" % i,
                            "'%s' on %d line(s) of %.1f px in a %.1f px plate" % (t["text"], len(lines), line, ah))
 
-    def pills(self, tag, w, h, nodes):
+    def pills(self, tag, w, h, nodes, rules_only=False):
         pre = B + "TopCard.Pills."
         pills = [(p, rect(n)) for p, n in nodes.items() if p.startswith(pre) and p.count(".") == pre.count(".") and n["w"] > 1]
         if not pills:
@@ -599,6 +690,15 @@ class Checker:
             rows.setdefault(round(r[1] / 4.0), []).append(p)
         order = [rows[k] for k in sorted(rows)]
         names = " | ".join(" ".join(x.split(".")[-1] for x in row) for row in order)
+        if rules_only:
+            if len(order) > 1:
+                lone = [" ".join(x.split(".")[-1] for x in row) for row in order if len(row) < 2]
+                self.check(not lone, tag + "no pill alone on a row", names)
+            card = nodes.get(B + "TopCard")
+            if card and h < w and min(w, h) <= 500:
+                ch = float(card["h"])
+                self.check(ch <= 0.45 * h + 0.5, tag + "the top card stays under 45 % of the screen's height", "%.0f px = %.0f %%" % (ch, 100.0 * ch / h))
+            return
         if (w, h) == (844, 390):
             self.check(len(order) == 1, tag + "the pills sit in one row (spec 06 A: all four in one row on the phone)", names)
         if w >= 1000:

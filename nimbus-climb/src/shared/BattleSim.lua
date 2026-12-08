@@ -1696,6 +1696,26 @@ function BattleSim:LivingEnemies()
 	return n
 end
 
+-- Held calls I3 (the raid's live "Your share"): every side-1 player team's damage share RIGHT NOW, by the very rule
+-- the result is built with (finish(): team.damage / the damage of all of side 1's player teams, a team that left
+-- included; 0 while nobody has hit). -> { [owner] = 0..1 }. Read-only: it draws no random number and writes nothing,
+-- so calling it never moves a fight; after the end it equals Result().Shares entry by entry.
+function BattleSim:LiveShares()
+	local total = 0
+	for _, team in ipairs(self.teams) do
+		if team.player and team.side == 1 then
+			total = total + team.damage
+		end
+	end
+	local out = {}
+	for _, team in ipairs(self.teams) do
+		if team.player and team.side == 1 then
+			out[team.owner] = (total > 0) and (team.damage / total) or 0
+		end
+	end
+	return out
+end
+
 function BattleSim:SetAnchor(owner, x, z)
 	local team = self.teamByOwner[owner]
 	if not team or not finite(x) or not finite(z) then

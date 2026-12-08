@@ -62,6 +62,7 @@ local K = {
 	ROW_H = 104,
 	ROW_H_TALL = 96,
 	ROW_GAP = 8,
+	READY_H = 26, -- (held calls C21) the band under a pet's row for its "ready to evolve!" (every row, when one pet has it)
 	LINE_H = 36,
 	TAG_H = 32, -- (LOOK-ui2) a reward's fact tag in its LINE_H row
 	XP_BLOCKS = 10,
@@ -206,7 +207,7 @@ local function layout()
 
 	-- the pets: three columns, stacked rows on a portrait phone
 	local n = math.max(1, #S.Rows)
-	local rowH = tall and K.ROW_H_TALL or K.ROW_H
+	local rowH = (tall and K.ROW_H_TALL or K.ROW_H) + (S.AnyReady and K.READY_H or 0)
 	local rowW = tall and inner or math.floor((inner - (n - 1) * K.ROW_GAP) / n)
 	for i, row in ipairs(S.Rows) do
 		if tall then
@@ -374,6 +375,21 @@ local function petRow(i, entry)
 		out.Bar = SignKit.FitBlocks(root, { Name = "XpBar", Count = K.XP_BLOCKS, Gap = 2, Weight = "Bar", Fill = XP_FILL, FillLip = XP_LIP,
 			Position = UDim2.fromOffset(x, 76), Size = UDim2.new(1, -x - 10, 0, 14) })
 		SignKit.FillBlocks(out.Bar, math.floor(math.max(0, math.min(1, tonumber(entry.XpBefore) or 0)) * K.XP_BLOCKS + 1e-6))
+	end
+	-- (held calls C21) the level-up toast that said "Ready to evolve!" is gone for the Ring's and the Dungeon's XP: the row
+	-- says it, in the band under the levels. (review C: gold words taken towards brown read as a muddy brown) a kit gold
+	-- tag, as the battle HUD's TARGET: the gold face, the brown ink, its 2 px wood edge, as wide as its words
+	if entry.Ready == true then
+		local tag = text(root, "Ready", "ready to evolve!", "Heading", 18, INK, {
+			Position = UDim2.fromOffset(8, rowH),
+			Size = UDim2.fromOffset(drawnW("ready to evolve!", "Heading", 18) + 20 + 4, K.READY_H - 6),
+			BackgroundTransparency = 0,
+			BackgroundColor3 = SIGN.Gold,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextTruncate = Enum.TextTruncate.None,
+		})
+		edge(tag, SIGN.Wood, 2)
+		Util.Create("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), Parent = tag })
 	end
 	return out
 end
@@ -620,6 +636,13 @@ local function fill(payload)
 		end
 	end
 	clearRows()
+	-- (held calls C21) a pet that reached its evolve level: every row a band taller for its "ready to evolve!"
+	S.AnyReady = false
+	for i, entry in ipairs(type(payload.Pets) == "table" and payload.Pets or {}) do
+		if i <= 3 and type(entry) == "table" and entry.Ready == true then
+			S.AnyReady = true
+		end
+	end
 	for i, entry in ipairs(type(payload.Pets) == "table" and payload.Pets or {}) do
 		if i > 3 then
 			break

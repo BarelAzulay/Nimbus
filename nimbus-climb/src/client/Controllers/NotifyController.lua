@@ -110,6 +110,101 @@ local MAX_DURATION = 8
 -- ("... Shift = da..."); the longest the server sends is about 95
 local MAX_TOAST_CHARS = 120
 local MIN_TOAST_H = 52 -- a one-line toast (design px)
+-- (held calls TOASTFIGHT, the owner's pick B) the fight strip: on a short landscape touch phone (NeonKit.ShortLandscape:
+-- landscape, 500 px tall or less) while the battle HUD's top card shows (a fight, a dungeon room, a raid, a duel, between
+-- two ring rounds) a toast is ONE slim line under that card, as wide as the card: STRIP.H design px tall (32 px at the
+-- phones' 0.8), its wood edge STRIP.Air screen px under the card's drawn shadow, the kind's chip at its left, the toast's
+-- 18 px font, the text's strip form (STRIP_FORMS, else its first sentence, else cut at a word end with "..."). One strip
+-- at a time: a newer toast waits (the waiting queue) until the shown one has gone. A portrait phone, a tablet and a PC
+-- keep the column.
+local STRIP = {
+	H = 40,
+	-- screen px: the top card's drawn hard shadow reaches SHADOW past its box (BattleController K.SHADOW_PX), the toast's
+	-- wood edge stands EDGE outside its own box, and the plan keeps Air between them
+	Shadow = 6,
+	Air = 6,
+	Edge = 2,
+	Pad = 5, -- over and under the text row (the lip under the bottom one)
+	Side = 6, -- left and right (the approved mock-up: the chip 7 px in, the text 6 px after it, at 0.8)
+	Chip = 22,
+	ChipGap = 6,
+	-- (review C) screen px: the strip's ink past its box (its 2 px edge and its drawn hard shadow), a key's wood edge past its
+	-- box, the kit's air between two inks (stripKeys / toastPlacement)
+	Ink = 6,
+	KeyInk = 3,
+	KeyAir = 4,
+}
+-- the server's fight toasts and their strip forms, tried on the text in this device's words (toastWords: a phone's
+-- ring start has no key list). A row's pattern no longer matching its sender's string fails hc_toastfight_forms.
+-- Each row: { pattern, function(captures...) -> { forms, longest first } }
+local STRIP_FORMS = {
+	-- BattleService.EnterRing: "Champion Ring, round 1: Obsidian Phoenix! F = target, ..."
+	{ "^Champion Ring, round (%d+): (.-)!", function(round, who)
+		-- (TOASTFIGHT) the opponent's whole name where the strip has the room (667x375 up); at 640x360 "Obsidian Phoenix"
+		-- does not fit (the plan's form measures 194 px for the label's 182): its base name, as a level-up row's
+		local out, words = {}, {}
+		for w in who:gmatch("%S+") do
+			words[#words + 1] = w
+		end
+		for first = 1, #words do
+			out[#out + 1] = "Round " .. round .. ": " .. table.concat(words, " ", first) .. "!"
+		end
+		out[#out + 1] = "Round " .. round .. "!"
+		return out
+	end },
+	-- EventService: "Double Rewards hour in 2 minutes! Battle tokens x2."
+	{ "^Double Rewards hour in (.-)! Battle tokens x(%d+)", function(when, x)
+		return { "x" .. x .. " Rewards in " .. when .. "!" }
+	end },
+	-- BattleService's refusals
+	{ "^Step into the battle zone to fight%.", function()
+		-- (review C: 640 x 360's strip, its edges whole px inside the card's span, is 181 px: 1 px short of the first)
+		return { "Step into the battle zone.", "Enter the battle zone." }
+	end },
+	{ "^Your pet is back with you: %a+ Engage first%.", function()
+		return { "Engage first." }
+	end },
+	-- PetCareService.levelUpText: "Stormfang reached Lv 5! Power ...", "... reached Lv 20: Ready to evolve! ...",
+	-- "... reached Lv 100 (max)! ..." (a raid's, a duel's, a feed's: the Ring and the Dungeon send none since C21)
+	{ "^(.-) reached Lv (%d+)(.-)!", function(name, level, rest)
+		local out = {}
+		local words = {}
+		for w in name:gmatch("%S+") do
+			words[#words + 1] = w
+		end
+		local ready = rest:find("Ready to evolve", 1, true) ~= nil
+		-- the name, then the base name: its tier word(s) dropped from the front, down to its last word
+		for first = 1, math.max(1, #words) do
+			local n = table.concat(words, " ", first)
+			if ready then
+				out[#out + 1] = n .. " can evolve!"
+			end
+			out[#out + 1] = n .. " reached Lv " .. level .. "!"
+		end
+		return out
+	end },
+	-- EventService's raid win: "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%"
+	{ "^(.-) was defeated by %d+ raiders?!", function(who)
+		local boss = who:gsub("%s*%b()%s*$", "")
+		return { boss .. " defeated!" }
+	end },
+	-- BattleService's run-over toast (RingRun: only where the climber got no card; it can arrive as the HUD closes):
+	-- "Run over after round 12: 11 wins, +$2,571, +806 XP. New record: round 11!"
+	{ "^Run over after round (%d+):", function(round)
+		return { "Run over after round " .. round .. ".", "Run over." }
+	end },
+	-- BattleService RingRun.FAINTED_TEXT (only where no loss screen says it)
+	{ "^Your whole team fainted: the run is over", function()
+		return { "Your team fainted." }
+	end },
+	-- (review C) BattleService, a raid fighter's Start: "You fight Storm Titan (Starter tier)! DASH out of glowing circles
+	-- and lines." The boss and its tier are on the card right above; the strip keeps the one teaching line, the dodge (its
+	-- key in this device's words: DASH on a phone)
+	{ "^You fight .-%)! (%S+) out of glowing circles", function(key)
+		-- (the last: a raid's strip at 640 x 360, stopped short of DASH beside it, read "DASH out of the...")
+		return { key .. " out of glowing circles!", key .. " out of the circles!", key .. " out of circles!" }
+	end },
+}
 -- (playtest 2026-11-28 C7) the live game panels the toast column keeps off: { ScreenGui, panel } (the dungeon's run card
 -- and its phone chip with Leave, the ring's between-round card, the battle HUD's top card, enemy list and keys, the menu
 -- tiles); the docked windows come from NeonKit.OpenDocks
@@ -464,6 +559,13 @@ end
 -- TOAST_OBSTACLES and every docked window (NeonKit.OpenDocks: the Care, Arena, Dungeon, Obby and raid gate windows).
 -- (C7 review) second: the shown buttons of the TOAST_KEEP_CLEAR panels, as boxes too
 local neonKit = nil -- client/UI/NeonKit, lazy; false = unavailable
+local function neonKitOf()
+	if neonKit == nil then
+		local ok, mod = pcall(require, Client:WaitForChild("UI"):WaitForChild("NeonKit"))
+		neonKit = (ok and type(mod) == "table" and type(mod.OpenDocks) == "function") and mod or false
+	end
+	return neonKit
+end
 local function toastObstacles()
 	local out, keep = {}, {}
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -525,11 +627,7 @@ local function toastObstacles()
 			end
 		end
 	end
-	if neonKit == nil then
-		local ok, mod = pcall(require, Client:WaitForChild("UI"):WaitForChild("NeonKit"))
-		neonKit = (ok and type(mod) == "table" and type(mod.OpenDocks) == "function") and mod or false
-	end
-	if neonKit then
+	if neonKitOf() then
 		local ok, docks = pcall(neonKit.OpenDocks)
 		for _, d in ipairs(ok and docks or {}) do
 			add(out, d.x0, d.y0 - inset, d.x1, d.y1 - inset) -- (OpenDocks: screen px, the top bar included)
@@ -581,6 +679,163 @@ local function newestNeed(w)
 	return need
 end
 
+-- (held calls TOASTFIGHT) the battle HUD's top card when the fight strip is on (a touch phone in landscape, 500 px tall or
+-- less, NeonKit.ShortLandscape; the top card shown): its box in gui px { X0, Y0, X1, Y1 }, else nil.
+-- (review C) the strip is a fighter's (InBattle set: a fight, a raid, a dungeon run, a ring run between its rounds): a
+-- spectator watching from the stands keeps the column. And no strip while a window is docked (NeonKit.OpenDocks: the
+-- Arena, Care, Dungeon windows): the column's rule keeps its toasts off the window, the strip under the card would hang
+-- over it
+local function stripBox()
+	if not isTouchDevice() then
+		return nil
+	end
+	local vp = viewportSize()
+	local kit = neonKitOf()
+	local short
+	if kit and type(kit.ShortLandscape) == "function" then
+		short = kit.ShortLandscape(vp.X, vp.Y)
+	else
+		short = vp.X >= vp.Y and vp.Y <= 500
+	end
+	if not short then
+		return nil
+	end
+	if LocalPlayer:GetAttribute((Config.Attr and Config.Attr.InBattle) or "InBattle") == nil then
+		return nil
+	end
+	if kit then
+		local ok, docks = pcall(kit.OpenDocks)
+		if ok and type(docks) == "table" and docks[1] ~= nil then
+			return nil
+		end
+	end
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local gui = playerGui and playerGui:FindFirstChild("NimbusBattle")
+	if not (gui and gui:IsA("ScreenGui") and gui.Enabled) then
+		return nil
+	end
+	local top = gui:FindFirstChild("TopCard", true)
+	if not (top and top:IsA("GuiObject")) then
+		return nil
+	end
+	local cur = top
+	while cur and cur ~= gui do
+		if cur:IsA("GuiObject") and not cur.Visible then
+			return nil
+		end
+		cur = cur.Parent
+	end
+	local p, s = top.AbsolutePosition, top.AbsoluteSize
+	if s.X < 40 or s.Y < 10 then
+		return nil
+	end
+	local dy = gui.IgnoreGuiInset and -topInset() or 0
+	return { X0 = p.X, Y0 = p.Y + dy, X1 = p.X + s.X, Y1 = p.Y + s.Y + dy }
+end
+
+-- (review C) the shown action keys a fight strip keeps off, boxes in gui px { X0, Y0, X1, Y1 }: the battle HUD's keys
+-- (NimbusBattle's Commands) and MovementController's (MobileControls: RUN, DASH)
+local function stripKeys()
+	local out = {}
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if not playerGui then
+		return out
+	end
+	local inset = topInset()
+	local function add(gui, holder)
+		if not (gui and gui:IsA("ScreenGui") and gui.Enabled and holder) then
+			return
+		end
+		local dy = gui.IgnoreGuiInset and -inset or 0
+		for _, d in ipairs(holder:GetDescendants()) do
+			if d:IsA("GuiButton") and d.AbsoluteSize.X > 4 and d.AbsoluteSize.Y > 4 then
+				local cur, shown = d, true
+				while cur and cur ~= gui do
+					if cur:IsA("GuiObject") and not cur.Visible then
+						shown = false
+						break
+					end
+					cur = cur.Parent
+				end
+				if shown then
+					local p, s = d.AbsolutePosition, d.AbsoluteSize
+					out[#out + 1] = { X0 = p.X, Y0 = p.Y + dy, X1 = p.X + s.X, Y1 = p.Y + s.Y + dy }
+				end
+			end
+		end
+	end
+	local battle = playerGui:FindFirstChild("NimbusBattle")
+	add(battle, battle and battle:FindFirstChild("Commands", true))
+	local mobile = playerGui:FindFirstChild("MobileControls")
+	add(mobile, mobile)
+	return out
+end
+
+-- (held calls TOASTFIGHT) the STRIP_FORMS row `text` (in this device's words) matches, its index and its forms
+local function stripRow(text)
+	text = tostring(text or "")
+	for i, row in ipairs(STRIP_FORMS) do
+		local caps = { string.match(text, row[1]) }
+		if caps[1] ~= nil then
+			local ok, forms = pcall(row[2], (table.unpack or unpack)(caps))
+			if ok and type(forms) == "table" and forms[1] then
+				return i, forms
+			end
+		end
+	end
+	return nil, nil
+end
+
+-- (held calls TOASTFIGHT) what the strip shows of `text` in `room` design px at the toast's 18 px: the first of its
+-- STRIP_FORMS forms that fits, else its first sentence (up to the first . ! ? followed by a space or the end) when that
+-- fits, else that sentence cut at a word end with "..."
+local function stripText(text, room)
+	text = tostring(text or "")
+	local function width(s)
+		local ok, m = pcall(Theme.Measure, s, "Toast", TOAST_TEXT_SIZE)
+		return (ok and typeof(m) == "Vector2") and m.X or (#s * TOAST_TEXT_SIZE * 0.6) -- (Theme.Measure has the face's spare)
+	end
+	local _, forms = stripRow(text)
+	for _, f in ipairs(forms or {}) do
+		if width(f) <= room then
+			return f
+		end
+	end
+	local sentence = text
+	local stop = string.find(text, "[%.!%?]%s")
+	if stop then
+		sentence = string.sub(text, 1, stop)
+	end
+	if forms and forms[#forms] then
+		sentence = forms[#forms]
+	end
+	if width(sentence) <= room then
+		return sentence
+	end
+	local out = ""
+	for word in sentence:gmatch("%S+") do
+		local try = (out == "") and word or (out .. " " .. word)
+		if width((try:gsub("[%.,:;!%?]+$", "")) .. "...") > room then
+			break
+		end
+		out = try
+	end
+	out = out:gsub("[%.,:;!%?]+$", "")
+	if out == "" then
+		-- (review C) a first word wider than the strip: its first 8 characters, not bytes (a name's accent or emoji whole:
+		-- UTF-8's lead byte and its continuation bytes walked as one character)
+		local chars = {}
+		for ch in sentence:gmatch("[\1-\127\194-\244][\128-\191]*") do
+			if #chars >= 8 then
+				break
+			end
+			chars[#chars + 1] = ch
+		end
+		out = table.concat(chars)
+	end
+	return out .. "..."
+end
+
 -- Where the toast column goes: { Top, Right (padding from the right edge), Bottom (lowest y), Width (design px) } in gui px.
 -- Normally the top-right corner (below the HUD's currency stack when that sits there). On a short screen
 -- where not even one toast fits between that stack and the touch buttons, the column moves to the left of
@@ -589,6 +844,36 @@ local function toastPlacement()
 	local side = isTouchDevice() and TOUCH_EDGE or EDGE
 	local k = currentScale()
 	local vp = viewportSize()
+	-- (held calls TOASTFIGHT) the fight strip: under the top card, as wide as it, room for one strip
+	local strip = stripBox()
+	if strip then
+		local top = strip.Y1 + STRIP.Shadow + STRIP.Air + STRIP.Edge
+		local bottom = math.floor(top + 0.5) + (STRIP.H + 2 * TOAST_EDGE) * k + 1
+		-- (review C: under a raid's tall card the strip's drawn shadow stood 3 px from QUAKE at 640 x 360, 4 px on it at 667 x
+		-- 375) the strip's ink (its edge and hard shadow, STRIP.Ink past its box) keeps 4 px off a key's (its wood edge,
+		-- STRIP.KeyInk) beside its band: the strip ends that much sooner on the right; no strip where it would lose a third
+		local right = strip.X1
+		for _, key in ipairs(stripKeys()) do
+			local reach = STRIP.KeyInk + STRIP.KeyAir + STRIP.Ink
+			if key.Y0 - reach < bottom and key.Y1 + reach > top - STRIP.Edge and key.X0 - reach < right and key.X1 > strip.X0 then
+				right = math.min(right, key.X0 - reach)
+			end
+		end
+		if right - strip.X0 >= (strip.X1 - strip.X0) * 2 / 3 then
+			-- (review C: rounded to the nearest px the strip ended 0.1 px past the card's right edge, its ink 3.9 px from the
+			-- between-round card's at 640 x 360) never past it; and its width from that whole right edge, whole screen px down
+			-- (the stack's scale rounds it to whole px), so its left edge never passes the card's (the width from the unrounded
+			-- edge put it 0.2 px left of the card, its ink 3.8 px from the fighter card's at 640 x 360)
+			local padRight = math.ceil(vp.X - right - 1e-6)
+			return {
+				Top = math.floor(top + 0.5),
+				Right = padRight,
+				Bottom = bottom,
+				Width = math.max(120, math.floor(vp.X - padRight - strip.X0 + 1e-6) / math.max(0.01, k)),
+				Strip = true,
+			}
+		end
+	end
 	local width = TOAST_W * k
 	local right = side
 	local top = EDGE
@@ -781,6 +1066,19 @@ local function sizeToastText(toast)
 	if not (label and label.Parent and card) then
 		return
 	end
+	if toast.Strip then
+		-- (held calls TOASTFIGHT) the fight strip: one line, a set height
+		local row = STRIP.H - 2 * STRIP.Pad - TOAST_LIP
+		local want = UDim2.new(1, -(STRIP.Chip + STRIP.ChipGap), 0, row)
+		if label.Size ~= want then
+			label.Size = want
+		end
+		local cardH = UDim2.new(1, 0, 0, STRIP.H)
+		if card.Size ~= cardH then
+			card.Size = cardH
+		end
+		return
+	end
 	local k = PixelCrisp.ScaleAbove(label)
 	local h = label.TextBounds.Y / math.max(0.01, k)
 	-- (playtest 2026-11-28 C1) TextBounds counts only the lines the label has room for (Roblox drops the rest of a
@@ -885,7 +1183,9 @@ local function trimToasts()
 		end
 		if shownFor < WAIT_MIN_SHOWN and left > MIN_DURATION and (#waiting < WAIT_MAX or (toast.KeepDrop and keepWaits < MAX_TOASTS)) then
 			-- (C4 review 3) the text as sent (Source), so addToast words it again for the device in use when it comes back
-			-- (2398361b queued the shown words: a touch laptop tapped, then typed on, read "Tap the battle buttons")
+			-- (2398361b queued the shown words: a touch laptop tapped, then typed on, read the touch line of the battle keys,
+			-- "Tap SWITCH TARGET, ELEMENT, SPECIAL or DASH. ...", DeviceWords' TOUCH pair; held calls TOASTFIGHT: the quote was
+			-- the pre-TOUCHWORDS "Tap the battle buttons")
 			local source = type(toast.Source) == "string" and toast.Source or toast.Text
 			local entry = { Source = source, Kind = toast.Kind, Duration = left, Until = now + WAIT_SECONDS, Seq = toast.Seq or 0, Keep = toast.KeepDrop == true }
 			local at = #waiting + 1
@@ -901,6 +1201,56 @@ local function trimToasts()
 	end
 end
 
+-- (review C) a strip's line: its strip form fitted to the room the repeat count ("  x2") leaves (the count was added after
+-- a form fitted to the whole room, so the line ran past the strip and the label's AtEnd cut the count), then the count
+local function stripLine(toast)
+	local suffix = (toast.Count or 1) > 1 and ("  x" .. tostring(toast.Count)) or ""
+	local room = toastWidth - 2 * STRIP.Side - (STRIP.Chip + STRIP.ChipGap)
+	if suffix ~= "" then
+		local ok, m = pcall(Theme.Measure, suffix, "Toast", TOAST_TEXT_SIZE)
+		room = room - ((ok and typeof(m) == "Vector2") and m.X or (#suffix * TOAST_TEXT_SIZE * 0.6))
+	end
+	toast.StripText = stripText(toast.Text, room)
+	return toast.StripText .. suffix
+end
+
+-- (held calls TOASTFIGHT) a toast as a fight strip (strip = true: one line of its strip form, the strip's padding and chip)
+-- or as the column's card (its whole text, wrapped), and back when the strip goes (the fight's HUD closed, the phone
+-- turned); its FightStrip attribute tells which
+local function styleToast(toast, strip)
+	strip = strip == true
+	local card, label, icon = toast.Card, toast.Label, toast.Icon
+	if not (card and label and label.Parent) then
+		return
+	end
+	toast.Strip = strip
+	local pad = card:FindFirstChildOfClass("UIPadding")
+	if pad then
+		pad.PaddingTop = UDim.new(0, strip and STRIP.Pad or TOAST_PAD)
+		pad.PaddingBottom = UDim.new(0, (strip and STRIP.Pad or TOAST_PAD) + TOAST_LIP)
+		pad.PaddingLeft = UDim.new(0, strip and STRIP.Side or TOAST_PAD)
+		pad.PaddingRight = UDim.new(0, strip and STRIP.Side or TOAST_PAD)
+	end
+	if icon then
+		local c = strip and STRIP.Chip or TOAST_ICON
+		icon.Size = UDim2.fromOffset(c, c)
+	end
+	label.Position = UDim2.new(0, strip and (STRIP.Chip + STRIP.ChipGap) or (TOAST_ICON + 10), 0, 0)
+	label.TextWrapped = not strip
+	label.TextTruncate = strip and Enum.TextTruncate.AtEnd or (toast.Truncate or Enum.TextTruncate.None)
+	card:SetAttribute("FightStrip", strip or nil)
+	card:SetAttribute("StripOf", strip and toast.Text or nil) -- (the whole text the strip shortens: the tests read it)
+	local text = toast.Text
+	if strip then
+		text = stripLine(toast)
+	elseif toast.Count > 1 then
+		text = text .. "  x" .. tostring(toast.Count)
+	end
+	label.Text = text
+	sizeToastText(toast)
+	PixelCrisp.Refresh(card)
+end
+
 local function applyMargins()
 	local side = isTouchDevice() and TOUCH_EDGE or EDGE
 	if UI.ToastPad then
@@ -909,15 +1259,27 @@ local function applyMargins()
 		UI.ToastPad.PaddingTop = UDim.new(0, place.Top)
 		-- (playtest 2026-11-28 C7) the column narrowed beside a panel: the stack's width (whole screen px, as relayout
 		-- rounds it) and the live toasts' text rows re-wrapped at it
-		if UI.Stack and place.Width ~= toastWidth then
+		local strip = place.Strip == true
+		local widthChanged = UI.Stack and place.Width ~= toastWidth
+		if widthChanged then
 			toastWidth = place.Width
 			UI.Stack.Size = UDim2.fromOffset(toastWidth, 0)
 			if UI.StackScale then
 				UI.StackScale.Scale = math.max(1, math.floor(toastWidth * currentScale() + 0.5)) / toastWidth
 			end
-			for _, toast in ipairs(toasts) do
+		end
+		-- (held calls TOASTFIGHT) a live toast follows the strip coming or going (its style and its words), and a strip the
+		-- card's new width (its form fitted again)
+		local restyled = false
+		for _, toast in ipairs(toasts) do
+			if not toast.Dead and ((toast.Strip == true) ~= strip or (strip and widthChanged)) then
+				styleToast(toast, strip)
+				restyled = true
+			elseif widthChanged then
 				sizeToastText(toast)
 			end
+		end
+		if widthChanged or restyled then
 			PixelCrisp.Refresh(UI.Stack)
 		end
 	end
@@ -1264,7 +1626,9 @@ end
 
 local function refreshToastText(toast)
 	local text = toast.Text
-	if toast.Count > 1 then
+	if toast.Strip then
+		text = stripLine(toast) -- (TOASTFIGHT: a strip keeps its strip form, fitted beside its count)
+	elseif toast.Count > 1 then
 		text = text .. "  x" .. tostring(toast.Count)
 	end
 	toast.Label.Text = text
@@ -1363,7 +1727,7 @@ local function buildToast(text, kind)
 		Slot = slot, Card = card, Stroke = stroke, Lip = lip, Icon = icon, IconStroke = iconStroke, IconLip = iconLip,
 		IconGlyph = glyph, IconHolder = holder, Sparkle = sparkle, SparkleHolder = sparkleHolder, SparkleX = SPARKLE_X, Label = label,
 		Text = text, Kind = kindName, Count = 1,
-		Dead = false, Expiry = 0, Color = color,
+		Dead = false, Expiry = 0, Color = color, Truncate = label.TextTruncate,
 	}
 	-- (U9-9 look) the text row sized to whole px (again once the text is laid out), then the chip and its icons on whole
 	-- px of the card
@@ -1429,7 +1793,36 @@ local function addToast(text, kind, duration, seq)
 		end
 	end
 
+	-- (held calls TOASTFIGHT) one fight strip at a time: while one shows, a new toast waits in the queue (in the order sent)
+	-- and comes back when the shown one has gone (scheduleExpiry -> flushWaiting); never beside it
+	local strip = toastPlacement().Strip == true
+	if strip then
+		for _, live in ipairs(toasts) do
+			if not live.Dead then
+				local entry = { Source = source, Kind = kind, Duration = duration, Until = os.clock() + WAIT_SECONDS, Seq = seq or (toastSerial + 1), Keep = true }
+				local at = #waiting + 1
+				for i, other in ipairs(waiting) do
+					if (other.Seq or 0) > entry.Seq then
+						at = i
+						break
+					end
+				end
+				if seq == nil then
+					toastSerial = toastSerial + 1
+				end
+				table.insert(waiting, at, entry)
+				while #waiting > MAX_TOASTS + WAIT_MAX do
+					table.remove(waiting, 1)
+				end
+				followPanels()
+				return
+			end
+		end
+	end
 	local toast = buildToast(text, kind)
+	if strip then
+		styleToast(toast, true)
+	end
 	toast.Born = os.clock()
 	toast.Expiry = toast.Born + duration -- (C7 review) its time to wait with, should trimToasts send it to wait at once
 	toast.Source = source -- (C4) re-worded on a change of device (rewordToasts)
@@ -1464,6 +1857,15 @@ end
 local function columnFits(text)
 	local k = currentScale()
 	local place = toastPlacement()
+	if place.Strip then
+		-- (held calls TOASTFIGHT) the fight strip holds one toast
+		for _, live in ipairs(toasts) do
+			if not live.Dead then
+				return false
+			end
+		end
+		return true
+	end
 	local used = 0
 	for _, live in ipairs(toasts) do
 		used = used + liveToastHeight(live) + TOAST_GAP
@@ -2481,6 +2883,100 @@ function NotifyController.Toast(text, kind, duration)
 	end
 	local ok = pcall(onNotify, text, kind or "info", duration)
 	return ok
+end
+
+-- (held calls TOASTFIGHT) the STRIP_FORMS row a toast's text (in this device's words) matches, or nil; and what the fight
+-- strip shows of it in `room` design px (tests and the renders read these)
+function NotifyController.StripRow(text)
+	return (stripRow(text))
+end
+
+function NotifyController.StripText(text, room)
+	return stripText(text, tonumber(room) or (TOAST_W - 2 * STRIP.Side - (STRIP.Chip + STRIP.ChipGap)))
+end
+
+-- (held calls C21) "ready to evolve" without the level-up toast: the Ring's and the Dungeon's end cards name a pet that
+-- reached its evolve level ("Stormfang Lv 20, ready to evolve!"); the pets a card could not name whole (its row cut to
+-- "+N more"), and every ready pet of an End no card showed, come here (`names`; `key`: the card, whose later build replaces
+-- its list). Once the fight's screens have closed (no InBattle, no battle HUD, result card, loss screen or dungeon End
+-- card) ONE local toast names them: "Stormfang is ready to evolve!", "Stormfang and 2 more are ready to evolve!". The
+-- server sends no extra notice (PLAN section 4, C21, review 10).
+local readyState = { Lists = {}, Armed = false } -- Lists: [key] = { name, ... }
+local function fightScreensUp()
+	local inBattle = LocalPlayer:GetAttribute((Config.Attr and Config.Attr.InBattle) or "InBattle")
+	if inBattle ~= nil and inBattle ~= false and inBattle ~= "" then
+		return true
+	end
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	if not playerGui then
+		return false
+	end
+	local function up(guiName, names)
+		local gui = playerGui:FindFirstChild(guiName)
+		if not (gui and gui:IsA("ScreenGui") and gui.Enabled) then
+			return false
+		end
+		for _, name in ipairs(names) do
+			local obj = gui:FindFirstChild(name, true)
+			local cur, shown = obj, obj ~= nil and obj:IsA("GuiObject")
+			while shown and cur and cur ~= gui do
+				if cur:IsA("GuiObject") and not cur.Visible then
+					shown = false
+				end
+				cur = cur.Parent
+			end
+			if shown then
+				return true
+			end
+		end
+		return false
+	end
+	return up("NimbusBattle", { "ResultCard", "NextRoundCard", "Team", "Commands" }) or up("NimbusLoss", { "LossCard" })
+		or up("NimbusDungeonRun", { "EndCard" })
+end
+local flushReady
+function flushReady()
+	readyState.Armed = false
+	local keys = {}
+	for key in pairs(readyState.Lists) do
+		keys[#keys + 1] = key
+	end
+	table.sort(keys)
+	local all, seen = {}, {}
+	for _, key in ipairs(keys) do
+		for _, name in ipairs(readyState.Lists[key]) do
+			if not seen[name] then
+				seen[name] = true
+				all[#all + 1] = name
+			end
+		end
+	end
+	if #all == 0 then
+		readyState.Lists = {}
+		return
+	end
+	if fightScreensUp() then
+		readyState.Armed = true
+		task.delay(0.5, flushReady)
+		return
+	end
+	readyState.Lists = {}
+	local text = (#all == 1) and (all[1] .. " is ready to evolve!") or (all[1] .. " and " .. (#all - 1) .. " more are ready to evolve!")
+	pcall(onNotify, text, "good", 6)
+end
+
+function NotifyController.ReadyAfterFight(names, key)
+	local list = {}
+	for _, name in ipairs(type(names) == "table" and names or {}) do
+		if type(name) == "string" and name ~= "" then
+			list[#list + 1] = name
+		end
+	end
+	readyState.Lists[tostring(key or "Fight")] = list
+	if not readyState.Armed then
+		readyState.Armed = true
+		task.delay(1, flushReady)
+	end
 end
 
 -- (quick wins, win 1) owner-keyed hold of the gameplay toasts (see the header). Letting go as the last owner drops the

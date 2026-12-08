@@ -664,7 +664,8 @@ has x5.9, a level-100 pet x10.9), and each level takes more XP than the one befo
 | 99 -> 100 | 31,190 |
 
 That is 17,375 XP in total to reach level 20, 195,880 to reach level 50 and 1,203,340 to reach level 100. A toast
-tells you about every level-up (one toast, even when a big meal jumps several levels). Levels belong to the pet
+tells you about a level-up from a meal, a Boss Raid or a duel (one toast, even when a big meal jumps several levels);
+the Champion Ring and the Dungeon send no level-up toast in a fight. Levels belong to the pet
 (every copy of the same pet and tier shares them) and are kept through Prestige. Evolved pets get more from every
 level: x1.5 of the bonus after the first EVOLVE, x1.875 after the second (a level-100 pet evolved twice has x19.56).
 
@@ -680,7 +681,7 @@ level: x1.5 of the bonus after the first EVOLVE, x1.875 after the second (a leve
 
 ### Evolution: the EVOLVE button
 
-At level **20** every pet is "Ready to evolve!": the level-up toast says so, its card gets a pulsing gold
+At level **20** every pet is "Ready to evolve!": a level-up toast says so (in the Champion Ring and the Dungeon the end cards say "ready to evolve!" instead), its card gets a pulsing gold
 **EVOLVE!** pill, and the Pets window and the Food Machine list show an **EVOLVE** button. Press it (and Yes): the
 menu slides away, the pet charges up in a pillar of light right in front of you and bursts into its evolved form,
 with confetti. An evolved pet grows faster with every level: its level bonus counts x1.5 (Level bonus x1.5), in
@@ -1345,6 +1346,8 @@ their fights, eight teams about 85 %, and group fights, won or lost, take 2 to 4
 fight and resets the boss. After a kill that tier's boss is **back in 60 seconds** (the gate says so; the other tiers are not
 affected). You may fight as often as you like, but a win pays **once per 20 minutes** per player, also after moving to another
 server, and the loss reward at most **once per 5 minutes**. A loss never starts the 20 minutes, and the gate shows the time left.
+When a boss falls, everyone in the server reads who beat it and who hit it hardest: "Storm Titan (Mid) was defeated by 3 raiders!
+Top damage: Mia, 41%" (the raider with the most damage of those still in the fight, with that raider's share of all the damage).
 
 | Boss | Element | Strong pets against it | Its big attacks |
 |---|---|---|---|
@@ -1617,12 +1620,36 @@ never drops below 14 px on a phone.
   column moves left of the currency strips, clear of the touch buttons). It keeps off the live game panels: the
   Dungeon's run card, the ring's between-round card, the battle's top card, enemy list, keys and your own fighter and
   helper cards, an open window, the menu tiles on a phone. While a panel shows it moves above, beside or under it, or
-  narrows between the panels, wherever the newest toast fits whole above the panels and buttons under it. On a phone
-  in a fight there is usually no such spot (in a ring fight, in a Dungeon room or between two ring rounds, on every
-  phone size tested, with the usual three currency strips): then the column keeps its usual place (the corner, or left
-  of the strips), inside the screen, over the panel there (the top card, the enemy list, the between-round card's
-  title), but never on the between-round card's Leave (a toast with no room above it waits and shows once the card
-  has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
+  narrows between the panels, wherever the newest toast fits whole above the panels and buttons under it. On a short
+  phone held sideways while you fight (a battle, a Dungeon room, a raid, a duel, and between two ring rounds; not while
+  you watch from the stands, and not while a window is docked) a toast is one slim line hanging under the fight's top
+  card, as wide as the card and stopping short of a key beside it: its icon and a short form of its words ("Round 1:
+  Obsidian Phoenix!", "Stormfang reached Lv 5!", "Storm Titan defeated!", "DASH out of glowing circles!"; a long one
+  keeps its first sentence, a repeat adds "x2"). One line at a time: a newer toast waits until the shown one has gone. Held upright, on a tablet and on a PC the column
+  keeps its place, inside the screen, never on the between-round card's Leave (a toast with no room above it waits and
+  shows once the card has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
+- **In a fight the cards say it.** The Champion Ring's between-round card names the round's pay and how many pets
+  levelled up ("+$375   +240 XP   +100 tokens" on a boss round's first win, "3 level ups!"; on a phone held sideways
+  the words come first, on a pay row or a row of their own, and a level-up arrow and the count only where every form
+  with the words would reach DASH or Leave, which stands beside the countdown; a record round's card, with its "New
+  record! Cash x3" line, where nothing else keeps it off DASH, drops its gold timer blocks, the countdown's words
+  keeping the time, then sets that line and its title closer; a long title, "Round 10 won!", steps down to fit the
+  card), the Dungeon's loot chip ends with the same arrow and count (its words always whole:
+  on the largest phones held sideways, where the chip sits in Roblox's top bar beside the wallet, a loot line with a
+  count that does not fit there hangs just under the bar for its few seconds), and the run's end card,
+  the Dungeon's end card and the loss screen name the pets that levelled up and tag "ready to evolve!" in gold for a
+  pet that reached level 20; a pet the card had no room for is named by one toast once the fight's screens have closed
+  ("Stormfang and 2 more are ready to evolve!"). On a phone the wallet (Cloud Cash, gems, tokens) steps aside for a
+  Raid or a Dungeon fight and comes back when the fight's screens close; on a small upright phone the enemy list then
+  stands beside your fighter card, in the spot the wallet left. In a raid the boss card shows your own share of the
+  damage and the next medal ("Your share 18%", "Gold at 25%"; on a phone held sideways, or a small phone's boss strip,
+  a pill: "18% · Gold at 25%", else "18% · Gold 25%", else "18%·Gold 25%" without its sword, in the tier pill's place
+  where its own would add a row or leave a pill alone; "18%" only where none of those fits; or the players pill
+  "3 · 18%"; never on a row that ends under a key: there it joins the players pill or stays off). Watching a fight from
+  the stands, the card says WATCHING in front of the names and shows each side's fighter with its health and whole
+  name where the screen has the room, the clock before the time, stopping short of the Gifts button; on a phone it
+  stands under the tutorial's folded quest strip where the strip would be under it (a watched raid's taller card on the
+  smallest phones held sideways still covers the strip).
 - The texts that tell you a key read your device's words: "press E" is "tap" on a phone ("Tap at the gate to claim
   this home!") and "press X" with a gamepad, the battle keys are the buttons a phone shows, and a ring or duel's start
   toast drops its key list on a phone (toasts, the tutorial card, NPC lines, the UPDATES notes, the loading tips).

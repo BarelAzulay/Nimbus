@@ -19,7 +19,9 @@
 --   * Boss Raid: the boss is always there (BattleService runs the fights, see its header), so the BossRaid slot is only the ROTATION:
 --     every Schedule.BossRaid.EveryMinutes (20), the first FirstAfterSeconds (300) after the server starts,
 --     BattleService.SetRaidBoss(the next of BattleCatalog.NextBoss) changes the boss, at once or when the running fights end. No
---     announcement, no toast. On BattleService.BattleEnded (Mode "Raid"), a win is told to everyone with who won an event pet;
+--     announcement, no toast. On BattleService.BattleEnded (Mode "Raid"), a win is told to everyone ("Storm Titan (Mid) was
+--     defeated by 3 raiders! Top damage: Mia, 41%": held calls I3, the best raider still in with its own share of the result's
+--     Shares; one raider: no "Top damage" part; topDamageText) with who won an event pet;
 --     EventStarted / EventEnded("BossRaid") follow the FLOOR fight only (the server-wide sky and the boards).
 --   * Double Rewards: a DurationSeconds (1 hour) window every EveryMinutes (180), the first one EveryMinutes after the
 --     server starts (or the entry's FirstAfterSeconds when the catalog adds one). Announced like the raid; while it
@@ -693,6 +695,55 @@ local function grantEventPet(player)
 	return chosen
 end
 
+-- Held calls I3: the raid's win toast names the top raider, " Top damage: Mia, 41%".
+-- * The percent is that raider's own entry of the result's Shares (the number its medal is decided on), to a whole
+--   percent and never UP to a medal's share the raider did not reach: 24.96% reads 24%, not Gold's 25%.
+-- * The toast is clipped at 90 BYTES and a display name can be 2 or 3 bytes a letter (20 letters = up to 60 bytes), so
+--   the NAME is shortened, between two letters and with a "." after the cut, never the line: `room` is the bytes this
+--   part may take. "" when there is nobody to name, a share of 0, or no room for even one letter.
+local function raidPercent(share)
+	local s = tonumber(share) or 0
+	if s ~= s or s <= 0 then
+		return 0
+	end
+	local pct = math.floor(math.min(1, s) * 100 + 0.5)
+	local tiers = BattleCatalog and type(BattleCatalog.Raid) == "table" and BattleCatalog.Raid.Tiers or nil
+	for _, tier in ipairs(type(tiers) == "table" and tiers or {}) do
+		local m = type(tier) == "table" and tonumber(tier.MinShare) or nil
+		if m and m > 0 and s < m and pct / 100 >= m then
+			pct = pct - 1
+		end
+	end
+	return math.max(0, pct)
+end
+
+local function topDamageText(name, share, room)
+	local pct = raidPercent(share)
+	if type(name) ~= "string" or name == "" or pct <= 0 then
+		return ""
+	end
+	local head, tail = " Top damage: ", ", " .. pct .. "%"
+	local budget = room - #head - #tail
+	if #name > budget then
+		-- the longest run of whole letters that leaves a byte for the "." (a UTF-8 continuation byte is 128..191: the
+		-- cut never falls right before one)
+		local k = budget - 1
+		while k > 0 do
+			local after = string.byte(name, k + 1)
+			if after and after >= 128 and after <= 191 then
+				k = k - 1
+			else
+				break
+			end
+		end
+		if k < 1 then
+			return ""
+		end
+		name = string.sub(name, 1, k) .. "."
+	end
+	return head .. name .. tail
+end
+
 -- pays one raider's tier when BattleService did not (see the header). Marked before anything is paid.
 local function payRaider(battleId, result, uid, won)
 	local paid = St.paid[battleId]
@@ -820,13 +871,32 @@ local function onBattleEnded(battleId, result)
 	table.sort(top, function(a, b)
 		return a.Damage > b.Damage
 	end)
+	-- held calls I3: the raider the win toast names = the boards' first row among the raiders STILL IN, taken here,
+	-- before the list is cut to five: leavers stay in it (they did the damage) and can fill all five rows
+	local stillIn, best = {}, nil
+	for _, uid in ipairs(fighters) do
+		stillIn[uid] = true
+	end
+	for _, row in ipairs(top) do
+		if stillIn[row.UserId] then
+			best = row
+			break
+		end
+	end
 	while #top > 5 do
 		table.remove(top)
 	end
 	St.lastRaid = { BossId = bossId, Name = bossName(bossId), Tier = result.RaidTier, Won = won, Players = #fighters, Top = top, EndedAt = now() }
 	if won then
 		local who = bossName(bossId) .. (result.RaidTier and (" (" .. tostring(result.RaidTier) .. ")") or "")
-		notifyAll(who .. " was defeated by " .. #fighters .. (#fighters == 1 and " raider!" or " raiders!"), "good", 6)
+		local text = who .. " was defeated by " .. #fighters .. (#fighters == 1 and " raider!" or " raiders!")
+		-- "... Top damage: Mia, 41%" (topDamageText): not for a lone raider, not when the raider's player is gone
+		local bestPlayer = best and #fighters > 1 and Players:GetPlayerByUserId(best.UserId) or nil
+		if isPlayer(bestPlayer) then
+			local shares = type(result.Shares) == "table" and result.Shares or {}
+			text = text .. topDamageText(displayName(bestPlayer), shares[best.UserId] or shares[tostring(best.UserId)], 90 - #text)
+		end
+		notifyAll(text, "good", 6)
 	end
 	-- shout-out for every event pet won (BattleService or the fallback payer)
 	for uid, rw in pairs(rewards) do

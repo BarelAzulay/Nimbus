@@ -955,7 +955,11 @@ S.p4ring_run = scenario("p4ring_run", function()
 	T.check((K.root(p).Position - (info.RingSite.Position + info.RingSite.LookVector * 12 + Vector3.new(0, 3, 0))).Magnitude < 12, "p4 ring run: the player is back in front of the Champion Ring portal (ArenaInfo.RingSite)", tostring(K.root(p).Position))
 	T.eq(pocketCount(), 0, "p4 ring run: the pocket is freed")
 	T.eq(#bs.ListBattles(), 0, "p4 ring run: no battle is left behind")
-	T.check((toasted(p, "Run over after round", run.mark)), "p4 ring run: the result card toast ('Run over after round N: W wins, +$X, +Y XP')", table.concat(toasts(p, run.mark), " | "))
+	-- held calls C21 (hc-fight stage S): a lost run is the loss screen, so no run-over toast repeats it (the final End's loss
+	-- rows say it), and a won round sends no "Round N won!" and no level-up toast (the between-round card says it)
+	T.check(not toasted(p, "Run over after round", run.mark) and lossEnd ~= nil and type(lossEnd.Rewards.Pets) == "table" and #lossEnd.Rewards.Pets >= 1,
+		"p4 ring run: no run-over toast after a lost run (the loss screen shows it): the final End carries the loss rows (Rewards.Pets)", table.concat(toasts(p, run.mark), " | "))
+	T.check(not toasted(p, "won!", run.mark) and not toasted(p, "reached Lv", run.mark), "p4 ring run: ...and no round-won and no level-up toast for the whole run", table.concat(toasts(p, run.mark), " | "))
 	-- the intermission: ~3 s between a won round's End and the next Start
 	local gapOk, gapText = true, ""
 	if #run.wins >= 1 and #run.starts >= 2 then
@@ -1421,7 +1425,9 @@ S.p4ring_lossxp = scenario("p4ring_lossxp", function()
 		end
 		T.check(gained, "p4 loss xp: ...every team pet got exactly " .. tostring(want) .. " XP (PetCareService.GrantXp)")
 		T.eq(data.GetCash(p), cash0, "p4 loss xp: ...no Cash")
-		T.check((toasted(p, "Run over after round 1", mark)), "p4 loss xp: ...the result card toast", table.concat(toasts(p, mark), " | "))
+		-- held calls C21 (hc-fight stage S): the loss screen shows the run (the End's loss rows): no run-over toast repeats it
+		T.check(not toasted(p, "Run over after round", mark) and e ~= nil and type(e.Rewards.Pets) == "table" and #e.Rewards.Pets == #MID,
+			"p4 loss xp: ...no run-over toast (the loss screen shows the run): the End carries the loss rows", table.concat(toasts(p, mark), " | "))
 	end
 	advance(4.6)
 	-- a forfeit pays nothing (X15), however long the round lasted

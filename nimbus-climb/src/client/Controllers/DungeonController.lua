@@ -145,6 +145,7 @@ local K = {
 	CHIP_MAX_W = 520, -- design px of a chip in Roblox's top band at most (it is as wide as the free span there) ...
 	CHIP_BAND_MIN = 200, -- ... which must hold this much (the text keeps about 140 design px beside LEAVE), else it drops
 	CHIP_DROP_W = 320, -- design px of a chip under the band ("Pick ONE chest! 0:40" whole beside LEAVE)
+	CHIP_UPS_W = 48, -- (review C, C21) design px more for a loot flash's level-up count (the chevron, "3" and the 6 px gap)
 	CHIP_LEAVE_W = 102, -- design px of a chip that is its LEAVE alone (the 92 px button, 5 px each side)
 	CHIP_RIGHT = 60, -- the band's right end kept free: Roblox's "..." button (44 px, 12 px off the edge) and 4 px
 	CHIP_EDGE = 20, -- a dropped chip's right margin (the HUD's touch margin: the strips' right edge)
@@ -1936,12 +1937,14 @@ function R.fitChip()
 	end
 	local textW = wordsW()
 	local blocks = nil
+	local ups = U.ChipText:FindFirstChild("Ups") -- (review C, C21: a loot flash's level-up count, R.ups)
 	if U.ChipCount.Visible then
 		blocks = U.ChipCount
 	else
-		blocks = U.ChipText:FindFirstChild("Rooms")
+		blocks = U.ChipText:FindFirstChild("Rooms") or ups
 	end
-	local blocksW = blocks and (blocks.Size.X.Offset + 10) or 0
+	-- (review C, C21: the level-up count 6 px after the words, the "   " between the loot's parts: 10 cut 640 x 360's words)
+	local blocksW = blocks and (blocks.Size.X.Offset + ((blocks == ups) and 6 or 10)) or 0
 	local buttonW = U.ChipButton.Visible and (U.ChipButton.Size.X.Offset + 5) or 0
 	local want = 12 + ix + textW + blocksW + buttonW + 8 + 16
 	-- the room blocks only beside words that stay whole ("Pick ONE chest! 0:40" beside LEAVE fills a dropped chip): the
@@ -1982,6 +1985,12 @@ function R.fitChip()
 		-- the room blocks hang off the words' right end (R.pips anchors them to the label's right edge)
 		rooms.AnchorPoint = Vector2.new(1, 0.5)
 		rooms.Position = UDim2.new(1, 10 + rooms.Size.X.Offset, 0.5, 0)
+	end
+	if ups and not rooms then
+		-- (review C, C21) the level-up count right after the loot's words, as the room blocks hang (never dropped: it is the
+		-- flash's one news the short words leave out; the words keep the rest of the chip)
+		ups.AnchorPoint = Vector2.new(1, 0.5)
+		ups.Position = UDim2.new(1, 6 + ups.Size.X.Offset, 0.5, 0)
 	end
 	if width ~= root.Size.X.Offset then
 		root.Size = UDim2.fromOffset(width, root.Size.Y.Offset)
@@ -2035,6 +2044,31 @@ function R.pips(label, room, count)
 			lip.BackgroundColor3 = SIGN.RedLip
 		end
 	end
+end
+
+-- (review C, C21: a phone's chip flashed the loot's short form, "+$380 +24 tokens +70XP", and the room's level ups, said
+-- only in the long toast's "(3 level ups!)", never reached a phone, whose level-up toasts C21 took away) the loot flash's
+-- level-up count after its words: the up-chevron and the count ("^ 3"), hung off the words' right end as the room blocks
+-- are (R.fitChip counts it in the chip's width). n nil / 0: none
+function R.ups(label, n)
+	local tag = label:FindFirstChild("Ups")
+	n = math.floor(tonumber(n) or 0)
+	if n <= 0 then
+		if tag then
+			tag:Destroy()
+		end
+		return
+	end
+	if not tag then
+		tag = H.text(label, "Ups", "", "Heading", label.TextSize, INK, { AnchorPoint = Vector2.new(1, 0.5), TextXAlignment = Enum.TextXAlignment.Left })
+		PixelIcon.Lead(tag, "up", { Gap = 4 })
+	end
+	tag.TextSize = label.TextSize
+	tag.Text = tostring(n)
+	local m = R.measure(tag, (tag.Text:gsub("%d", "8")), nil)
+	local pad = tag:FindFirstChildOfClass("UIPadding")
+	local inset = pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) or 0
+	tag.Size = UDim2.new(0, math.ceil(m and m.X or (#tag.Text * tag.TextSize * 0.6)) + inset + 2, 1, 0)
 end
 
 function R.lootText()
@@ -2330,6 +2364,36 @@ function R.endVitals(off)
 	end
 end
 
+-- (U9-7 review) a room fight's battle HUD is up (its mode card): a chip dropped under the band is then its LEAVE alone
+-- (R.placeChip's S.ChipCompact). battle: R.battleParts(), nil = read it now
+function R.chipFight(battle)
+	battle = battle or R.battleParts()
+	return battle.TopCard ~= nil and S.Run ~= nil and S.Run.State ~= "Ending"
+end
+
+-- (gate 2 C21, Opus stand-in) true while a loot flash with level ups is up whose words and count would not both stay whole
+-- in a chip maxW design px wide (R.fitChip's sum: the 12 px pad, the icon tile, the words with the widest digits, the
+-- count 6 px after them, the 8 px end; a flash shows no button). The count is built here at its real width (R.ups; the
+-- refresh that follows draws the same count), so a count of two digits is measured too
+function R.upsCut(maxW)
+	local toast = S.Toast
+	if not toast or os.clock() >= (tonumber(toast.Until) or 0) then
+		return false
+	end
+	local n = math.floor(tonumber(toast.Ups) or 0)
+	if n <= 0 then
+		return false
+	end
+	R.ups(U.ChipText, n)
+	local tag = U.ChipText:FindFirstChild("Ups")
+	local words = tostring(toast.Short or toast.Text or "")
+	local m = R.measure(U.ChipText, (words:gsub("%d", "8")), nil)
+	local textW = m and math.ceil(m.X) or math.ceil(#words * U.ChipText.TextSize * 0.6)
+	local ix = toast.Icon and (K.ICON_TILE + 4) or 0
+	local upsW = tag and (tag.Size.X.Offset + 6) or K.CHIP_UPS_W
+	return 12 + ix + textW + upsW + 8 > maxW
+end
+
 -- (U9-7 review) the phone chip. In Roblox's top band right of the top bar's pill (and of the HUD's strips when a battle
 -- puts them in the band) and left of Roblox's "..." button, as wide as that span allows: the text truncates before LEAVE
 -- moves. A span under K.CHIP_BAND_MIN (a run's three strips fill a landscape band, the pill a portrait one) drops the chip
@@ -2344,16 +2408,25 @@ function R.placeChip(w, h, top, view)
 	local x1 = w - K.CHIP_RIGHT
 	S.ChipCompact = false
 	S.ChipRight = nil -- (U9-7 look) R.fitChip: a chip in the band keeps its left edge
-	if x1 - x0 >= K.CHIP_BAND_MIN then
+	local bandW = math.min(K.CHIP_MAX_W, math.floor((x1 - x0) / scale))
+	local band = x1 - x0 >= K.CHIP_BAND_MIN
+	-- (gate 2 C21, Opus stand-in: at 926 x 428 to 956 x 440 the band beside a whole wallet is 220 to 250 px, and the count
+	-- took its room out of the loot's words, "+$380 +24 tokens..." then the chevron) a loot flash whose words and count do
+	-- not both fit the band whole drops under it for its few seconds, where the chip takes the count's room (below), as on
+	-- every smaller phone; not in a fight, where the dropped chip is its LEAVE alone and the flash would not show at all
+	if band and view == "Run" and R.upsCut(bandW) and not R.chipFight() then
+		band = false
+	end
+	if band then
 		R.listReserve(0)
 		R.chipSkin(false)
-		U.Chip.Root.Size = UDim2.fromOffset(math.min(K.CHIP_MAX_W, math.floor((x1 - x0) / scale)), K.CHIP_H)
+		U.Chip.Root.Size = UDim2.fromOffset(bandW, K.CHIP_H)
 		U.Chip.Root.Position = UDim2.fromOffset(x0, 4 - top)
 		S.ChipMaxW = U.Chip.Root.Size.X.Offset
 		return
 	end
 	local battle = R.battleParts()
-	S.ChipCompact = view == "Run" and battle.TopCard ~= nil and S.Run ~= nil and S.Run.State ~= "Ending"
+	S.ChipCompact = view == "Run" and R.chipFight(battle)
 	R.chipSkin(S.ChipCompact)
 	-- (keys look r3: at 640 x 360 the dropped chip's red Leave stood 10 px above RUN, a held key, between the list's "+2
 	-- more" and the keys, its shadow on RUN) in a fight the battle HUD's enemy list keeps the chip, its shadow, the gap
@@ -2367,7 +2440,11 @@ function R.placeChip(w, h, top, view)
 	local right = w - K.CHIP_EDGE
 	local width = S.ChipCompact and U.ChipButton.Size.X.Offset or K.CHIP_LEAVE_W
 	if not S.ChipCompact then
-		width = math.min(K.CHIP_DROP_W, math.floor((right - R.menuRight(w) - 8) / scale))
+		-- (review C, C21: the loot flash's level-up count beside its words cut them, "+$380 +24 tokens +70..", at 640 x 360 to
+		-- 844 x 390) a loot flash with level ups may take the count's room more, where the screen has it (the chip still drops
+		-- past everything in its wider columns; R.fitChip trims it to what it shows)
+		local ups = (S.Toast and tonumber(S.Toast.Ups) or 0) > 0
+		width = math.min(K.CHIP_DROP_W + (ups and K.CHIP_UPS_W or 0), math.floor((right - R.menuRight(w) - 8) / scale))
 	end
 	local left = right - width * scale
 	local list = battle.Enemies
@@ -2809,6 +2886,8 @@ function R.refresh()
 	U.ChipCount.Visible = false
 	-- (U9-7 look) the run's room blocks after the chip's words (not on a toast, not on a chip that is its LEAVE alone)
 	R.pips(U.ChipText, (toast == nil and not S.ChipCompact) and room or nil, count)
+	-- (review C, C21) a loot flash's level ups after its words (R.ups)
+	R.ups(U.ChipText, (toast ~= nil and not S.ChipCompact) and toast.Ups or nil)
 	R.cardHeight()
 	R.fitChip()
 	R.fitCard()
@@ -2949,6 +3028,12 @@ function R.endModel(e)
 	if tonumber(e.Unlocked) then
 		M.notes[#M.notes + 1] = { "Floor " .. math.floor(e.Unlocked) .. " unlocked!", false, "Unlocked", Config.Icons.Dungeon or "key" }
 	end
+	-- (held calls C21) the run's level ups (a dungeon room sends no level-up toast): the battle cards' "Level ups:" row
+	local BC = H.controller("BattleController")
+	local ups = BC and type(BC.LevelUpsNote) == "function" and BC.LevelUpsNote(e.Ups) or nil
+	if ups then
+		M.notes[#M.notes + 1] = ups
+	end
 	return M
 end
 
@@ -2983,6 +3068,7 @@ function R.fillEnd()
 			Landscape = landscape,
 			Cols = (landscape and inner >= K.END_TWO_COL - 20) and 2 or 1,
 			NoReason = S.EndCompact == true,
+			ReadyKey = "DungeonEnd", -- (held calls C21: the ready pets this card does not name whole)
 			OnOk = function()
 				S.End = nil
 				R.refresh()
@@ -4406,6 +4492,13 @@ function R.onState(kind, payload)
 		end
 		R.toast(text, payload.Loss and C.Blue or C.Gold, nil, "+$" .. H.commas(payload.Cash) .. " +" .. H.commas(payload.Tokens) .. " tokens +" .. H.commas(payload.Xp) .. "XP",
 			payload.Loss and "up" or Config.Icons.Trove) -- (U9-7 look) the room's chest; a lost room's XP
+		if S.Toast and not payload.Loss then
+			-- (review C, C21) the room's level ups beside the short words on a phone's chip (R.ups)
+			S.Toast.Ups = math.max(0, math.floor(tonumber(payload.LevelUps) or 0))
+			if S.Toast.Ups > 0 then
+				R.refresh() -- (the chip placed again with the count's room, R.placeChip, before the next tick)
+			end
+		end
 		if not payload.Loss then
 			R.sound("Reward")
 		end
