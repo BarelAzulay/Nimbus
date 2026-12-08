@@ -25,11 +25,13 @@
 --                        part of the tutorial's gui under its centre takes the tap from a control under it. Positive control
 --                        (the same scenario): with no window open the folded strip's portrait is a button there and a tap
 --                        on it opens the card, as today (844x390 and 640x360, step 11)
---   hc_o2_tile_vs_toast  (PLAN section 4b: run again on the branch that holds hc-dock-o1, before gate 2) with the lone tile
---                        showing beside the Pet Index and the Dungeon window at the four sizes, one toast and then a second
---                        raised: no toast's card comes within MIN_GAP of the tile's ink, the tile stays whole on the screen,
---                        and every toast that shows is whole (on the screen, its text's wrapped lines inside its label at
---                        real widths)
+--   hc_o2_tile_vs_toast  (PLAN section 4b: on the branch that holds hc-dock-o1, merged in at efc5200c) with the lone tile
+--                        showing beside the Pet Index and the Dungeon window at the four sizes, and (Fable gate round 1) the
+--                        narrowed strip beside the Pet Garden and the Food Machine at 844x390, one toast and then a second
+--                        raised: no toast's card comes within MIN_GAP of the guide's ink (the tile's, the strip's) nor of the
+--                        docked window, the guide stays whole on the screen (the strip: its title, count and cells), and
+--                        every toast that shows is whole (on the screen, its text's wrapped lines inside its label at real
+--                        widths). Where the room holds one toast beside the guide the second waits (NotifyController's WAIT)
 -- Red on held-calls 1fe29edd (the lane's cut): the strip hides under every one of these windows there
 -- (TutorialController's Cover.underWindow), so no strip and no tile shows beside any of them
 -- (evidence/hc-dock-o2/red_on_base.log). Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the
@@ -714,40 +716,65 @@ local function clientScenarios()
 		local restoreMeasure = realMetrics(TC)
 		local ok, err = pcall(function()
 			local list = windows()
+			-- the lone tile beside the Pet Index and the Dungeon window at the four sizes; (Fable gate round 1, major 2) the
+			-- narrowed strip beside the Pet Garden and the Food Machine at 844x390, the owner's two "fits whole" cases (a toast
+			-- lay 196 x 32 px over the strip there, its title and count hidden)
+			local cases = {}
 			for _, size in ipairs(SIZES) do
 				for _, win in ipairs({ list[1], list[4] }) do
-					at(size[1], size[2], "hc o2 toast beside " .. win.Id, function(tag)
-						tutorialFolded(win.Step)
-						win.Open()
-						local now = guideNow()
-						if not T.check(now.Kind == "tile" and #openDocks() >= 1, tag .. ": (setup) the lone tile shows beside the docked window", now.Kind) then
-							return
+					cases[#cases + 1] = { size, win, "tile" }
+				end
+			end
+			for _, win in ipairs({ list[2], list[3] }) do
+				cases[#cases + 1] = { { 844, 390 }, win, "strip" }
+			end
+			for _, case in ipairs(cases) do
+				local size, win, want = case[1], case[2], case[3]
+				local what = (want == "strip") and "the strip" or "the tile"
+				at(size[1], size[2], "hc o2 toast beside " .. win.Id, function(tag)
+					tutorialFolded(win.Step)
+					win.Open()
+					local now = guideNow()
+					local docks = openDocks()
+					if not T.check(now.Kind == want and #docks >= 1, tag .. ": (setup) " .. (want == "strip" and "the narrowed strip" or "the lone tile") .. " shows beside the docked window", now.Kind) then
+						return
+					end
+					for i, t in ipairs({ { "+25 cloud tokens", "token" }, { "Not enough cloud tokens", "bad" } }) do
+						KC.toClient("Notify", t[1], t[2], 6)
+						KC.advance(1.2)
+						local tile = guideNow()
+						local shownToasts = toasts()
+						T.check(tile.Kind == want and onScreen(tile.Ink, size[1], size[2]), tag .. fmt(": with %d toast(s) raised %s shows whole on the screen", i, what), tile.Kind .. " " .. show(tile.Ink))
+						if want == "strip" and tile.Kind == "strip" then
+							stripWhole(tag .. fmt(" (%d toast(s) raised)", i), tile, true)
 						end
-						for i, t in ipairs({ { "+25 cloud tokens", "token" }, { "Not enough cloud tokens", "bad" } }) do
-							KC.toClient("Notify", t[1], t[2], 6)
-							KC.advance(1.2)
-							local tile = guideNow()
-							local shownToasts = toasts()
-							T.check(tile.Kind == "tile" and onScreen(tile.Ink, size[1], size[2]), tag .. fmt(": with %d toast(s) raised the tile shows whole on the screen", i), tile.Kind .. " " .. show(tile.Ink))
-							if T.check(#shownToasts >= 1, tag .. fmt(": (setup) with %d toast(s) raised a toast shows", i), tostring(#shownToasts)) and tile.Ink then
-								for j, c in ipairs(shownToasts) do
-									local a = air(tile.Ink, c.Box)
-									T.check(a >= MIN_GAP, tag .. fmt(": with %d toast(s) raised toast %d keeps %d px off the tile", i, j, MIN_GAP),
-										fmt("toast %s, tile %s, air %.1f", show(c.Box), show(tile.Ink), a))
-									local wholeT, how = c.Label ~= nil and onScreen(c.Box, size[1], size[2]), "no label"
-									if c.Label then
-										local hT, lines = wrappedH(c.Label)
-										local lr = rect(c.Label)
-										wholeT = wholeT and hT <= (lr.B - lr.Y) + 0.5 and not tostring(c.Label.Text):find("%.%.%.$")
-										how = fmt("'%s': %d line(s), %.1f px in %.1f; card %s", tostring(c.Label.Text), lines, hT, lr.B - lr.Y, show(c.Box))
+						if T.check(#shownToasts >= 1, tag .. fmt(": (setup) with %d toast(s) raised a toast shows", i), tostring(#shownToasts)) and tile.Ink then
+							for j, c in ipairs(shownToasts) do
+								local a = air(tile.Ink, c.Box)
+								T.check(a >= MIN_GAP, tag .. fmt(": with %d toast(s) raised toast %d keeps %d px off %s", i, j, MIN_GAP, what),
+									fmt("toast %s, %s %s, air %.1f", show(c.Box), what, show(tile.Ink), a))
+								-- (round 1) and off the docked window: a toast that leaves the guide's room for the window's is no fix
+								local onWin = {}
+								for _, d in ipairs(docks) do
+									if air(d, c.Box) < MIN_GAP then
+										onWin[#onWin + 1] = fmt("window %s air %.1f", show(d), air(d, c.Box))
 									end
-									T.check(wholeT, tag .. fmt(": with %d toast(s) raised toast %d is whole (on the screen, every line of its text)", i, j), how)
 								end
+								T.check(#onWin == 0, tag .. fmt(": with %d toast(s) raised toast %d keeps %d px off the docked window", i, j, MIN_GAP),
+									fmt("toast %s | %s", show(c.Box), table.concat(onWin, "; ")))
+								local wholeT, how = c.Label ~= nil and onScreen(c.Box, size[1], size[2]), "no label"
+								if c.Label then
+									local hT, lines = wrappedH(c.Label)
+									local lr = rect(c.Label)
+									wholeT = wholeT and hT <= (lr.B - lr.Y) + 0.5 and not tostring(c.Label.Text):find("%.%.%.$")
+									how = fmt("'%s': %d line(s), %.1f px in %.1f; card %s", tostring(c.Label.Text), lines, hT, lr.B - lr.Y, show(c.Box))
+								end
+								T.check(wholeT, tag .. fmt(": with %d toast(s) raised toast %d is whole (on the screen, every line of its text)", i, j), how)
 							end
 						end
-						KC.advance(7) -- (the toasts' 6 s and their slide out: the next case starts with an empty column)
-					end)
-				end
+					end
+					KC.advance(7) -- (the toasts' 6 s and their slide out: the next case starts with an empty column)
+				end)
 			end
 		end)
 		T.check(ok, "hc o2 toast: the cases ran", tostring(err))
