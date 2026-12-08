@@ -13,8 +13,9 @@
 --                        "RunCard") under the currency strips, the ring's between-round card ("NimbusBattle".
 --                        "NextRoundCard"), a docked window (NeonKit.Dock: the Care, Arena, Dungeon windows) on the right,
 --                        and the menu tiles (NimbusMenu "MenuColumn") on a 360x640 phone; every toast still inside the
---                        screen and at least one shown. (review) On phones with their touch keys: a docked window beside
---                        the menu tiles at 640x360; the real battle HUD between two ring rounds and in a dungeon room at
+--                        screen and at least one shown. (review) On phones with their touch keys: (a docked window beside
+--                        the menu tiles at 640x360 moved to smoke_hc_dock_o1.lua hc_o1_pta_dock_case, the phone world:
+--                        held-calls O1) the real battle HUD between two ring rounds and in a dungeon room at
 --                        844x390, 667x375, 640x360, 390x844 and 360x640, the currency strips pinned (a player's full HUD;
 --                        the tokens strip alone): where a free spot is left (390x844 between rounds, tokens strip) no toast
 --                        on a panel, the fighter and helper cards included; everywhere every toast inside the screen and
@@ -727,41 +728,13 @@ local function clientScenarios()
 			T.check(#tiles >= 2, tag .. ": (setup) the menu's tiles found", tostring(#tiles))
 		end)
 
-		-- (C7 review, finding 2) a 640x360 phone with a docked window (a Care window) beside the real menu tiles: the column
-		-- left of the window, narrowed past the tiles (the full-width column there had 33 px of room, so it lay on the window)
-		if NeonKit and type(NeonKit.Dock) == "function" then
-			phoneAt(640, 360, "toasts vs docked window and menu tiles", function(tag)
-				local menu = pg():FindFirstChild("NimbusMenu")
-				local column = menu and menu:FindFirstChild("MenuColumn", true)
-				T.check(column ~= nil and shown(column), tag .. ": (setup) the menu tiles show")
-				local gui = Instance.new("ScreenGui")
-				gui.Name = "PtaDockTest"
-				gui.IgnoreGuiInset = false
-				gui.Parent = pg()
-				local holder = Instance.new("Frame")
-				holder.Name = "Holder"
-				holder.Parent = gui
-				local dock = NeonKit.Dock(holder, nil, 560, 560)
-				KC.advance(0.2)
-				local ok, err = pcall(function()
-					send(DUMP_FOUR)
-					checkClear(tag, "docked window", rect(holder))
-					for _, d in ipairs(column and column:GetDescendants() or {}) do
-						if d:IsA("GuiObject") and d.Name:sub(1, 6) == "Entry_" and shown(d) then
-							checkClear(tag, d.Name, rect(d))
-						end
-					end
-				end)
-				if dock and dock.Disconnect then
-					pcall(dock.Disconnect)
-				end
-				gui:Destroy()
-				KC.advance(0.1)
-				if not ok then
-					error(err, 0)
-				end
-			end)
-		end
+		-- (C7 review, finding 2) a 640x360 phone with a docked window beside the real menu tiles: MOVED (held-calls hc-dock-o1,
+		-- the owner's call O1 = DOCK-A A; PLAN.md section 4b) to tools/smoke_hc_dock_o1.lua hc_o1_pta_dock_case, the phone
+		-- world. This world boots as a desktop (phoneAt's comment above): the touch flags came on afterwards, the menu tiles
+		-- stood in one column as on a PC and the "window" was a bare test frame that did not hide the thumbstick, a screen no
+		-- phone shows. The new home keeps its assertions word for word (the menu tiles show; at least the newest toast shows;
+		-- no toast over the docked window; every toast inside the screen; the same for every menu tile) with a real docked
+		-- window opened by a tap on the Index tile, at 568x320, 640x360, 667x375 and 844x390
 
 		-- (C7 review, finding 1) the real battle HUD on phones (tools/dump_gui.lua toasts:battle:ring:next8 and
 		-- toasts:dungeon:run), its currency strips pinned (withStrips). Where a free spot is left (390x844 between two ring
