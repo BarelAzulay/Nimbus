@@ -385,7 +385,9 @@ Tap Nimbus' portrait to fold the card into a small bubble (and again to open it)
 Pet Index, the Pet Garden, the Food Machine, the Dungeon, the Ring), the folded strip narrows to the room left of the
 window, or only Nimbus' tile shows where the strip has no room (on most phones held sideways); a tap on the tile does
 nothing while the window is open, and the full strip is back when it closes. A message that pops up meanwhile keeps
-clear of the strip and the tile (where the room beside the window holds only one, the next waits its turn). The **Skip tutorial** link
+clear of the strip and the tile wherever the room beside the window holds it (where it holds only one, the next waits
+its turn); on the smallest phones a message too tall for that room, such as the Food Machine's feed message, stands
+over the tile until it goes. The **Skip tutorial** link
 ends it (it asks first). Your step is saved, so the tutorial continues where you left off.
 
 ## The village

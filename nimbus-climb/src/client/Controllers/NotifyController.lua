@@ -1049,22 +1049,30 @@ local function toastPlacement(noGuide)
 			local gap, minW = HUD_GAP * k, MIN_TOAST_W * k
 			local need = (needs[TOAST_W] or newestNeed(TOAST_W)) * k
 			local rights, tops = { vp.X - side, vp.X - right }, { top, EDGE }
+			local bandRight = nil
 			for _, p in ipairs(blockers) do
 				rights[#rights + 1] = p.X0 - gap
 				tops[#tops + 1] = math.max(EDGE, p.Y1 + gap)
 				-- (held calls O2 meets O1, the Fable gate's round 1) beside a docked window the narrowed strip takes the top of
 				-- the room left of it (844 x 390 beside the Pet Garden and the Food Machine): a column under it that ends at
 				-- the centre band's left edge, so the band's soft floor (bottomLimitFor) leaves it the room down to the slim bar
-				if p.Guide then
-					rights[#rights + 1] = math.floor(vp.X * (0.5 - CENTRE_BAND))
+				if p.Guide and not bandRight then
+					bandRight = math.floor(vp.X * (0.5 - CENTRE_BAND))
+					rights[#rights + 1] = bandRight
 				end
 			end
 			for _, r in ipairs(rights) do
 				for _, t in ipairs(tops) do
 					local l = math.max(side, r - width)
+					-- (held calls O2, the Opus stand-in gate 2) the column at the band's edge keeps HUD_GAP plus its own wood edge
+					-- off every panel beside it as well as under it, down the whole stack (not only its newest toast's height): at
+					-- 844 x 390 its left edge (295 - 200) stood 6.3 px right of the menu column's box, the lower toast's ink 2.3 px
+					-- from the fold tab's (the kit keeps 4). Every other column as before
+					local atBand = r == bandRight
+					local airL = atBand and (gap + TOAST_EDGE * k) or gap
 					for _, p in ipairs(blockers) do
-						if p.X0 < r and p.X1 > l and p.Y1 > t and p.Y0 < t + need + gap then
-							l = math.max(l, p.X1 + gap)
+						if p.X0 < r and p.X1 + (atBand and airL or 0) > l and p.Y1 > t and (atBand or p.Y0 < t + need + gap) then
+							l = math.max(l, p.X1 + airL)
 						end
 					end
 					if r - l >= minW - 0.5 and r <= vp.X - side + 0.5 then
