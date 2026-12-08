@@ -59,14 +59,14 @@ py -3.12 tools/hc_run.py --lane integrator -- py -3.12 tools/look_pins.py      #
 py -3.12 tools/hc_run.py --suite --log-name W1_smoke.log -- py -3.12 tools/smoke.py --quick   # whole suite: integrator only
 py -3.12 tools/hc_run.py --status            # who holds which slot, the memory now, the last stale removals (--json too)
 py -3.12 tools/hc_run.py --check-log FILE    # exit 0 = both stamps there and matching the ledger; 1 = not evidence
-py -3.12 tools/hc_run.py --self-test         # = py -3.12 tools/test_hc_run.py (43 offline tests, about 45 s)
+py -3.12 tools/hc_run.py --self-test         # = py -3.12 tools/test_hc_run.py (44 offline tests, about 45 s)
 ```
 
 - **Slots** are lock folders `.superpowers/held-calls/slots/<lane>.lock/owner.json` in the main checkout (found
   through git's common dir, or by reading the worktree's `.git` file when git cannot answer, so every worktree shares
   one set; if neither finds the main checkout it **refuses with exit 2**, never a private lock set). One lock per lane
   name: a lane's builder, reviewers and gate agents share it. Lane names are fixed (`integrator`, `hc-hud` ...
-  `hc-tasks`, `hc-gate`); a typo exits 2.
+  `hc-tasks`, `hc-gate`; wave 0c added `hc-dock-o1`, `hc-dock-o2`, `hc-index`); a typo exits 2.
 - **A lane slot starts** only when, under one short mutex (an OS lock on `slots/_gate.lck`, freed by the system if
   its holder dies, so it never goes stale): there is no `suite.lock`; fewer than 3 lane locks; the lane's own lock is
   free; at least **2.0 GB** of physical memory is available; no other slot started in the last 60 s. Otherwise it
@@ -553,6 +553,9 @@ The Phase 4 files (still run, updated for Phase 5 where 12.2 says so):
 | `smoke_hc_obby.lua` | held-calls lane `hc-obby` (wave 2b: I15; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
 | `smoke_hc_tasks.lua` | held-calls lane `hc-tasks` (wave 2b: I5; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
 | `smoke_hc_trove.lua` | held-calls lane `hc-trove` (wave 2 micro: C43; `.superpowers/held-calls/PLAN.md`): wave 0 scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_dock_o1.lua` | held-calls lane `hc-dock-o1` (micro after wave 1b: O1, toasts use the free foot room while a phone window is open; `.superpowers/held-calls/PLAN.md` section 4b): wave 0c scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_dock_o2.lua` | held-calls lane `hc-dock-o2` (micro after wave 1b: O2, the folded tutorial strip narrows beside a docked window; `.superpowers/held-calls/PLAN.md` section 4b): wave 0c scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
+| `smoke_hc_index.lua` | held-calls lane `hc-index` (micro after wave 1b: IDX, the Pet Index's rarity tabs as a rail down the side; `.superpowers/held-calls/PLAN.md` section 5b): wave 0c scaffold, no scenarios yet; both worlds, its own `hc(...)` line in `smoke.py` |
 
 ### Mesh mode: `--mesh` (Phase 6)
 

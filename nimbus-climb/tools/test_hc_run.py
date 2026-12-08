@@ -17,6 +17,7 @@ order, a forged parent id, three nested levels, and no printing while the mutex 
 Review round 2 added: no PYTHONIOENCODING with the slots, the log and an argument under non-ASCII names (the echo,
 --status and --check-log all work), and emit() not mistaking a UnicodeEncodeError for a reader that left. The crowd
 tests send each wrapper's output to its own file, so no wrapper blocks on a full pipe while holding a lock.
+Wave 0c added: the three micro-lane names (hc-dock-o1, hc-dock-o2, hc-index) are in KNOWN_LANES and each runs.
 """
 import json
 import os
@@ -376,6 +377,16 @@ class HcRunTest(unittest.TestCase):
         self.assertIn("hc-pets", res.out, "the error lists the known lanes")
         res = self.run_hc(["--lane", "hc-pets"])
         self.assertEqual(res.returncode, 2, res.out)
+
+    def test_wave0c_lane_names_are_known(self):
+        # wave 0c (PLAN.md 2.2 step 2b): the three micro-lanes' names stay known; a dropped one would refuse its lane
+        hc = load_module()
+        names = ("hc-dock-o1", "hc-dock-o2", "hc-index")
+        self.assertTrue(set(names) <= set(hc.KNOWN_LANES), "KNOWN_LANES=%s" % (hc.KNOWN_LANES,))
+        for lane in names:
+            res = self.run_hc(["--lane", lane, "--wait", "0.5", "--", PY, "-c", "print('ran under ' + '%s')" % lane])
+            self.assertEqual(res.returncode, 0, res.out)
+            self.assertIn("ran under " + lane, res.out)
 
     def test_status_lists_holders(self):
         holder = self.hold(["--lane", "hc-pets"], "pets")

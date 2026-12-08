@@ -51,7 +51,8 @@ OWNERLESS_STALE_S = 120.0  # a lock folder with no owner.json for 2 min is a cra
 HEARTBEAT_POLLS = 15       # repeat an unchanged wait reason every 15 polls (5 min at 20 s)
 
 KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-windows", "hc-arena", "hc-hatch",
-               "hc-cards", "hc-trove", "hc-gate", "hc-saves", "hc-clock", "hc-luck", "hc-obby", "hc-tasks")
+               "hc-cards", "hc-trove", "hc-gate", "hc-saves", "hc-clock", "hc-luck", "hc-obby", "hc-tasks",
+               "hc-dock-o1", "hc-dock-o2", "hc-index")  # wave 0c (PLAN.md 2.2 step 2b): the micro-lanes
 SUITE = "suite"
 GB = 1024.0 ** 3
 
