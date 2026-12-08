@@ -175,7 +175,39 @@ python3 tools/sim_tycoon.py --quiet --cash-mult 2 --xp-mult 3 --dungeon 0.1 --da
   returns before them). The pacing targets stay fixed; the four speed targets use the paid band `TARGETS_PAID(m)` with
   m = max(cash-mult, xp-mult, 1): Villa (25 / m, 40) min, first prestige (120 / m, 180), first EVOLVE (40 / m, 100),
   prestige Gems per hour up to 135 x m.
+* The wave-2 knobs (held-calls, 2026-12-07; `.superpowers/held-calls/PLAN.md` 2.6), **all off by default**: with none of
+  them a run prints what it printed before they existed. Their numbers are the ones the owner approved and sit outside
+  the constants block, because the game gets them only with wave 2b.
+  `--pity` (I13: a sure top egg on spin 100 / 40 / 50 / 75 of a dry run on Cloud / Storm / Sky / Celestial; any top
+  egg starts the count again). `--index [SETS]` (I14: a set's prize, 150 to 30,000 Tokens, at the minute this player's
+  own rolls finish the set, and +1% Cash a claimed set up to +7%, one more factor of the Cash multiplier; `SETS` =
+  sets held from minute 0, whose prizes are not paid again; `--index 7` is the perk at its cap. Sets held from minute
+  0 move the paid band like `--cash-mult` does, a set claimed on the way moves no target: this is the one target line
+  the knobs changed, `TARGETS_PAID(max(CASH_MULT x index_held(), XP_MULT, 1))` in `run_report`, and the owner may
+  still turn it (question 3 of `.superpowers/held-calls/KNOBS_REPORT.md`). A roll gives rollable pets only, so the
+  sim's player can finish Common to Legendary; a set paid twice stops the run with an error). `--obby-once [SCHEDULE]` (I15: the one-time obby Tokens,
+  each flag once; no value = the numbers page's new player, 275 Tokens by minute 90; or
+  `MIN:Level:flag+flag,...`). `--tasks [TOKENS]` (I5: the day's three of the five tasks, 65 to 80 Tokens, every play
+  day, or a flat number a day; `--gems --tasks` adds the weekly's 5 Gems a week). `--double HOURS --battle-tokens
+  PER_HOUR` (I4: HOURS x PER_HOUR Tokens a play day; the rate is a stated input, because the sim has no battle
+  Tokens of its own; the page's model has 135 for a new player). `--day-minutes MIN` (the play day of `--tasks` and
+  `--double`, default 30). Knob Tokens share one wallet and buy Cloud spins at 50, the way `--grant`'s Tokens do;
+  what is left waits for the next Tokens. The wallet counts in fractions, so every 50 Tokens are a spin at any
+  `--battle-tokens` rate (at 200 an hour a float wallet once held 49.999999995 after a day's 50). With a knob on, the
+  report adds two `wave-2 knobs` lines.
 * Exit status 1 when a target is missed (or `--check` / `--migrate5` finds a problem).
+
+### The knob checks: `test_sim_knobs.py`
+
+| Run | What it does |
+|---|---|
+| `py -3.12 tools/test_sim_knobs.py` | 47 checks, about 3.5 minutes, light (no slot). One check per knob with the approved numbers: `--pity` (over 200,000 seeded pulls a machine the top egg's rate is p / (1 - (1 - p)^N), 2.31 / 5.74 / 3.84 / 2.56%, within 0.1 point, and no dry streak reaches the count), `--index` (54,810 Tokens for every set, each once, at the minute its set completes; the perk x1.03 with three sets, never over x1.07; x2.14 on the pass, not x2.07; the perk pays on the Ring and Dungeon Cash too, like `--cash-mult`; a set claimed during the run raises the Cash factor from the next scoop on, `Result.cash_factor`; a set paid twice stops the run instead of hanging), `--obby-once` (1,695 Tokens for every flag, nothing on a second clear), `--tasks` (65 to 80 Tokens a sim day, never a fourth task; 5 Gems a week in `--gems`), `--double` (exactly H x R Tokens a sim day, nothing with either at 0). **The wallet**: every 50 knob Tokens are a Cloud spin at any rate (worked out again in fractions; at 200 an hour a day's 50 buy their spin at minute 14, like a grant of 50 Tokens there; five rates, 250 and 100 an hour among them, are compared purchase for purchase with grants of 50 Tokens at the exact minutes, so a plain float wallet, which buys a spin a minute or a day late and often ends with the same count, turns red). **The command line**: every flag alone and all at once through `sim_tycoon.py --quiet --mc 3`, so a dead flag turns red; `--double` / `--battle-tokens` also with the mid player's 0.375 / 516 / 90-minute day; and the Monte Carlo players (every target is judged on them) get the knobs: their first prestige and knob line are `simulate()`'s with the same knobs. **Held sets** (owner question 3 may turn it): `--index N` is judged on the band of `--cash-mult` x1.0N. And **off = identical**: the six matrix rows, the plain player, `--gems` and `--check` print byte for byte what the commit before the knobs printed (`2641cb90`; the saved prints are in `.superpowers/held-calls/evidence/integrator/knobs_rows_base_2641cb90/`). |
+| `... --skip-rows` | The knob checks without the row diff (about 1 minute; not the gate). |
+| `... --save-base` | Writes the saved "before" prints again from `git show 2641cb90:.../sim_tycoon.py`. |
+| `... --cross-check [--json FILE]` | About 8 minutes. Runs the sim rows of the wave-2 numbers page (`pitch2/numbers/model.json`: `obby_sim`, `tasks.sim`, `index.sim`, `combined_sim`) once more through the knobs and compares: Villa and first prestige within 2 minutes, the same verdict lines. Exit 1 when a row disagrees: that is a question for the owner, never something to tune away. |
+
+A sim change that moves the no-knob rows on purpose (a retune) makes "off = identical" red by design: the saved prints
+belong to the knobs commit, so take them again from the new base and say so in the commit.
 
 ## Battle balance simulation (Phase 5)
 

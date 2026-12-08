@@ -41,6 +41,22 @@ HOW TO RUN (from the repo root; Python 3.8+, no packages needed for the simulati
     python3 tools/sim_tycoon.py --migrate5       300 Phase 4 homes (tools/fixtures/sim_tycoon_phase4.py, frozen) folded
                                                  by FoldLegacy: Home Level never down, food, dead ends, pad-time ratios
     python3 tools/sim_tycoon.py --plan plan.png  draw the yard layout of TycoonCatalog.lua from above (lupa + Pillow)
+  The wave-2 knobs (held-calls PLAN.md 2.6; the numbers the owner approved, WAVE-2 KNOBS below; all off by default):
+    python3 tools/sim_tycoon.py --pity           [I13] the luck meter: a sure top egg on spin PITY_AT of each machine
+                                                 (Cloud 100 / Storm 40 / Sky 50 / Celestial 75), counted like the game
+    python3 tools/sim_tycoon.py --index          [I14] the Pet Index: a set's prize (150 .. 30,000 Tokens) at the minute
+                                                 this player finishes the set, and +1% Cash a claimed set (up to +7%)
+    python3 tools/sim_tycoon.py --index 3        ...for a player who already held 3 sets at minute 0 (x1.03 from the
+                                                 start, those prizes not paid again; 7 = the perk at its cap)
+    python3 tools/sim_tycoon.py --obby-once      [I15] the one-time obby Tokens (first clear, bronze, silver, gold) at the
+                                                 minutes of OBBY_NEW_PLAYER, or of "MIN:Level:flag+flag,..."
+    python3 tools/sim_tycoon.py --tasks          [I5] the day's three Sky Tasks (65-80 Tokens) a play day; --tasks 75 = a
+                                                 flat 75 a day; with --gems: the weekly task's 5 Gems a week
+    python3 tools/sim_tycoon.py --double 0.125 --battle-tokens 135   [I4] 0.125 h of each play day inside a Double
+                                                 Rewards window for a player who earns 135 battle Tokens an hour
+                                                 (a stated input: the sim has no battle Tokens of its own)
+    python3 tools/sim_tycoon.py --day-minutes 90 the length of a play day for --tasks and --double (default 30)
+  Knob Tokens go into one wallet and buy Cloud spins at 50, the way --grant's Tokens do; the rest stays in the wallet.
 Exit status 1 when a target is missed (or --check / --migrate5 finds a problem).
 
 WHAT IT SIMULATES (one second per step)
@@ -71,6 +87,7 @@ import os
 import random
 import statistics
 import sys
+from fractions import Fraction
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -235,6 +252,47 @@ ROLLS = [(0, "Cloud"), (0, "Cloud"), (12, "Cloud"), (25, "Cloud"), (40, "Cloud")
          (95, "Storm"), (115, "Cloud"), (135, "Storm"), (160, "Storm"), (190, "Sky"), (220, "Storm"), (250, "Sky"),
          (280, "Storm"), (320, "Sky"), (360, "Storm"), (400, "Sky"), (440, "Storm"), (480, "Sky"), (540, "Sky"),
          (600, "Celestial"), (660, "Sky"), (720, "Celestial")]
+# ---- WAVE-2 KNOBS (held-calls PLAN.md 2.6 and 12.1; tools/test_sim_knobs.py holds one check per knob) ----
+# Every knob is off by default: with none of them a run prints what it printed before they existed. The numbers are the
+# ones the owner approved (owner decision 9); the game gets them with wave 2b (hc-luck, hc-obby, hc-tasks), so they are
+# NOT in the SIM CONSTANTS block above (smoke_p4_economy.lua compares that block with the game as it is today).
+# --check compares PITY_AT, INDEX_PERK and INDEX_PRIZES as soon as Config has them, and INDEX_SET_SIZE today.
+PITY = False  # --pity [I13]: a machine's spin without its top egg adds one; spin PITY_AT of a dry run gives the top egg
+PITY_AT = {"Cloud": 100, "Storm": 40, "Sky": 50, "Celestial": 75}  # Config.Roulettes[i].PityAt (approved)
+INDEX = None  # --index [SETS] [I14]: None = off; N = the sets (Common first) this player held before minute 0
+INDEX_PRIZES = [150, 360, 900, 2400, 6000, 15000, 30000]  # Config.Index.Rewards Tokens, Common .. Secret (approved: x3)
+INDEX_PERK = [0.01, 0.07]  # Config.Index.Perk Cash (a claimed set), Max: one factor in Multipliers.Cash, times the pass
+INDEX_SET_SIZE = [6, 6, 5, 3, 4, 4, 5]  # pets in each PetCatalog.IndexGroups() set (--check compares). A roll can only
+                                        # give a ROLLABLE pet (PET_ROLLABLE: 2 of the 4 Mythics, 4 of the 5 Secrets), so
+                                        # the sim's player can finish Common .. Legendary; Mythic and Secret need raid pets
+OBBY_ONCE = None  # --obby-once [I15]: None = off; a schedule [(minute, level, flag)]: each (level, flag) pays once
+OBBY_LEVELS = ["Easy", "Medium", "Hard", "Extreme", "Saint"]
+OBBY_PRIZES = {"first": [25, 50, 90, 150, 250], "bronze": [10, 20, 35, 60, 100], "silver": [15, 30, 55, 90, 150],
+               "gold": [25, 50, 90, 150, 250]}  # ObbyLevels (approved): 1,695 Tokens in all, once per account
+# ASSUMPTION (the numbers page's typical new player, pitch2/numbers/run_tycoon_series.py "obby_plan"): Easy first clear +
+# bronze at minute 10, Easy silver + Medium first clear + bronze at 40, Medium silver + Hard first clear + bronze at 90:
+# 275 of the 1,695 Tokens. The page gave no minute for the other eleven flags, so this player never earns them.
+OBBY_NEW_PLAYER = [(10, "Easy", "first"), (10, "Easy", "bronze"), (40, "Easy", "silver"), (40, "Medium", "first"),
+                   (40, "Medium", "bronze"), (90, "Medium", "silver"), (90, "Hard", "first"), (90, "Hard", "bronze")]
+TASKS = None  # --tasks [TOKENS] [I5]: None = off; "approved" = three of TASK_PRIZES a play day; a number = that many a day
+TASK_PRIZES = [20, 30, 25, 25, 20]  # SkyTasks (approved): Hatch 3 eggs, Clear a Dungeon room, Win 2 Sky Obby runs,
+                                    # Win 3 Ring rounds, Feed your pets 5 times
+TASKS_A_DAY = 3  # three of the five a day (65-80 Tokens, 72 on average); a fourth claim is refused
+WEEKLY_GEMS = 5  # the weekly task (approved): --gems --tasks adds it to the free gems
+# ASSUMPTIONS of the play day (the numbers page's, 12.2): a day is DAY_MINUTES of play (30 = the page's casual player; 90 its
+# regular one); the player finishes all three tasks every day and claims them TASKS_CLAIM_BEFORE_END_MIN before the day's
+# end (the page's grants sat at minutes 25, 55, ...; for a 90-minute day at 85, 175).
+DAY_MINUTES = 30  # --day-minutes
+TASKS_CLAIM_BEFORE_END_MIN = 5
+DOUBLE_HOURS = 0.0  # --double HOURS [I4]: the hours of each play day this player is inside a Double Rewards window (the
+                    # first HOURS of the day). 12 windows of 30 min a day: a quarter of the play time for a random log-in
+                    # (0.125 h of a 30-minute day), all of it for a player who times every session (0.5 h)
+BATTLE_TOKENS = 0.0  # --battle-tokens PER_HOUR: a STATED INPUT (the sim has no battle-token income; ROLLS stands for the
+                     # spending). The window doubles them, so each hour met adds PER_HOUR Tokens. The page's model: 135 (a
+                     # new player) / 516 (a mid player) battle Tokens an hour (pitch2/numbers/model.json players.*.battle_doubled)
+KNOB_SPIN = "Cloud"  # knob Tokens buy this machine's spins, the way --grant's Tokens do (GRANT_SPIN_TOKENS)...
+KNOB_SPIN_TOKENS = 50  # ...at Config.Roulettes Cloud price; what is left stays in the wallet for the next Tokens
+
 # [lobby-shop] --gems: the free-gem player model (assumptions, not catalog data; spec 2026-11-07 5.3). Generous on purpose for a
 # player who never prestiges, so a missed balance rule is not the model's fault:
 GEM_PLAYERS = [("casual", 30), ("regular", 90)]  # play minutes a day (the pitch research: casual 30 min, regular 1.5 h)
@@ -572,7 +630,19 @@ def new_pet(rarity_index, econ):
     return {"r": rarity_index, "econ": econ, "level": 1, "xp": 0, "tier": 1.0, "evo": 0}
 
 
-def roll(rng, roulette, mode):
+def top_egg(roulette):
+    """The rarity index of a machine's top egg: the rarest row of its odds (Cloud Epic, Storm Legendary, Sky Mythic,
+    Celestial Secret)."""
+    weights = globals()["ODDS_" + roulette]
+    return max(i for i, w in enumerate(weights) if w > 0)
+
+
+def roll(rng, roulette, mode, pity=None):
+    """One spin. pity = None (the knob is off: today's roll), or the luck meters {machine: spins since its last top
+    egg} of --pity [I13]: a spin that does not give the machine's top egg adds one; at PITY_AT - 1 the next spin gives it
+    for sure ("sure": True on the pet); any top egg of that machine, natural or sure, starts its count again. The sure
+    pull still draws its random numbers, so a run with the meter differs from one without only from that pull on.
+    The pet's "n" is its number among the rollable pets of its rarity (the draw that already decided Economy / Combat)."""
     weights = globals()["ODDS_" + roulette]
     r = rng.random() * sum(weights)
     ri = 0
@@ -581,8 +651,164 @@ def roll(rng, roulette, mode):
         if r < 0:
             ri = i
             break
-    econ = rng.randrange(PET_ROLLABLE[ri]) < PET_ECON_ROLLABLE[ri] and mode != "combat"
-    return new_pet(ri, econ)
+    sure = False
+    if pity is not None:
+        top = top_egg(roulette)
+        if ri != top and pity.get(roulette, 0) >= PITY_AT[roulette] - 1:
+            ri = top
+            sure = True
+        pity[roulette] = 0 if ri == top else pity.get(roulette, 0) + 1
+    n = rng.randrange(PET_ROLLABLE[ri])
+    econ = n < PET_ECON_ROLLABLE[ri] and mode != "combat"
+    p = new_pet(ri, econ)
+    p["n"] = n
+    if sure:
+        p["sure"] = True
+    return p
+
+
+def index_perk(sets):
+    """[I14] the Cash factor of `sets` claimed Index sets: 1 + Perk.Cash a set, never over 1 + Perk.Max (x1.07)."""
+    return 1 + min(INDEX_PERK[1], INDEX_PERK[0] * max(0, int(sets)))
+
+
+class IndexBook:
+    """[I14] --index: the pets one player has discovered and the sets they have claimed. A set is claimed the moment its
+    last pet is discovered (the sim's player claims at once) and pays its prize once; `held` sets (Common first) were
+    claimed before minute 0: the perk counts them, their prize is not paid again."""
+
+    def __init__(self, held=0):
+        self.seen = [set() for _ in INDEX_SET_SIZE]
+        self.done = [i < held for i in range(len(INDEX_SET_SIZE))]
+        self.claimed = max(0, int(held))  # kept as given: junk above 7 must still stop at the cap (index_perk)
+
+    def discover(self, rarity_index, n):
+        """A pet was rolled: the Tokens paid now (the set's prize when this pet completes it, else 0)."""
+        self.seen[rarity_index].add(n)
+        if self.done[rarity_index] or len(self.seen[rarity_index]) < INDEX_SET_SIZE[rarity_index]:
+            return 0
+        self.done[rarity_index] = True
+        self.claimed += 1
+        return INDEX_PRIZES[rarity_index]
+
+    def perk(self):
+        return index_perk(self.claimed)
+
+
+class Knobs:
+    """The wave-2 knobs of one simulate() call: the luck meters, the Index book, the wallet of knob Tokens and the minute
+    clock that pays the obby flags, the day's tasks and the doubled battle Tokens."""
+
+    def __init__(self, seed, pity, index, obby, tasks, double, battle_tokens, day_minutes):
+        self.pity = {} if pity else None
+        self.book = IndexBook(index) if (index is not None and index is not False) else None
+        self.perk = self.book.perk() if self.book else 1.0
+        # the wallet counts in fractions (review round 2): a float wallet rounded each minute's Tokens and lost a spin, e.g.
+        # 49.999999995 after a day's 50 at 200 battle Tokens an hour (3.333... a minute), so the spin waited a day
+        self.wallet = Fraction(0)
+        self.obby = sorted(obby, key=lambda e: e[0]) if obby else []
+        self.obby_i = 0
+        self.obby_done = set()
+        self.tasks = None if (tasks is None or tasks is False or tasks == 0) else tasks
+        self.tasks_rng = random.Random("sky tasks of player %d" % seed)  # its own stream: the pets' luck does not move
+        self.day = max(1, int(day_minutes))
+        self.met_s = int(round(double * 3600)) if (double > 0 and battle_tokens > 0) else 0
+        self.rate = float(battle_tokens)  # the record's rate (Result.double_days, as printed)
+        self.rate_q = exact_tokens(battle_tokens) if self.met_s else Fraction(0)  # the wallet's: the rate as given
+        self.met_paid = []  # by play day: the seconds of its window already paid into the wallet
+        self.minute = 0  # the next play minute the clock has not paid yet
+        self.timed = bool(self.obby) or self.tasks is not None or self.met_s > 0
+
+    def earned(self, res):
+        return res.index_tokens + res.obby_tokens + res.task_tokens + res.double_tokens
+
+
+def exact_tokens(x):
+    """A Token amount as an exact fraction for the knob wallet: the decimal a flag or a constant gives (135, 75, 72.5)."""
+    return Fraction(str(x))
+
+
+def hatch(rng, roulette, mode, pets, minute, knobs, res):
+    """One spin of the sim's player at `minute`: the pet (by the mode's rule), its Index discovery (the set's prize into
+    the wallet, the perk up) and every Cloud spin the wallet can pay. True when the pets changed."""
+    changed = False
+    queue = [roulette]
+    while queue:
+        machine = queue.pop()
+        if mode in ("random", "combat"):
+            p = roll(rng, machine, mode, knobs.pity)
+            p["m"] = minute
+            pets.append(p)
+            changed = True
+            if "sure" in p:
+                res.pity_sure[machine] += 1
+            if knobs.book is not None:
+                prize = knobs.book.discover(p["r"], p["n"])
+                if prize:
+                    res.index_sets.append((minute, p["r"], prize))
+                    res.index_tokens += prize
+                    if res.index_tokens > sum(INDEX_PRIZES):  # each set pays once; past that the prize spins would feed
+                        # each other without end (and fill the PC's memory), so a broken rule stops the run instead
+                        raise RuntimeError("--index paid %s Tokens, more than its seven prizes (%s): a set was paid twice" % (
+                            money(res.index_tokens), money(sum(INDEX_PRIZES))))
+                    knobs.wallet += prize
+                    knobs.perk = knobs.book.perk()
+        elif mode == "one" and not pets:
+            pets.append(new_pet(0, False))
+            changed = True
+        while knobs.wallet >= KNOB_SPIN_TOKENS:
+            knobs.wallet -= KNOB_SPIN_TOKENS
+            res.knob_spins += 1
+            queue.append(KNOB_SPIN)
+    return changed
+
+
+def knob_minute(rng, mode, pets, knobs, res):
+    """Pay play minute knobs.minute (each minute once, in order, also when a purchase jumped the clock over its first
+    second): the obby flags due [I15], the day's tasks [I5], the doubled battle Tokens of the seconds met [I4]; then the
+    wallet's Cloud spins. True when the pets changed."""
+    m = knobs.minute
+    knobs.minute += 1
+    got = 0  # this minute's Tokens for the wallet, exact: whole obby / task Tokens, the doubled share in fractions
+    while knobs.obby_i < len(knobs.obby) and knobs.obby[knobs.obby_i][0] <= m:
+        _, level, flag = knobs.obby[knobs.obby_i]
+        knobs.obby_i += 1
+        if (level, flag) not in knobs.obby_done:  # once per account: a second clear pays nothing
+            knobs.obby_done.add((level, flag))
+            tokens = OBBY_PRIZES[flag][OBBY_LEVELS.index(level)]
+            res.obby_paid.append((m, level, flag, tokens))
+            res.obby_tokens += tokens
+            got += tokens
+    day, into = divmod(m, knobs.day)
+    if knobs.tasks is not None and into == max(0, knobs.day - TASKS_CLAIM_BEFORE_END_MIN):
+        if knobs.tasks == "approved":  # the day's three of the five: one draw a day, so never a fourth
+            ids = tuple(sorted(knobs.tasks_rng.sample(range(len(TASK_PRIZES)), TASKS_A_DAY)))
+            tokens = sum(TASK_PRIZES[i] for i in ids)
+        else:
+            ids, tokens = (), knobs.tasks
+        res.task_days.append((day, ids, tokens))
+        res.task_tokens += tokens
+        got += exact_tokens(tokens)
+    if knobs.met_s:
+        met = max(0, min(knobs.met_s, into * 60 + 60))  # seconds of this day inside a window up to this minute's end
+        while len(res.double_days) <= day:
+            res.double_days.append(0.0)
+            knobs.met_paid.append(0)
+        if met > knobs.met_paid[day]:  # PER_HOUR Tokens for each hour met: the new seconds, in fractions
+            got += knobs.rate_q * (met - knobs.met_paid[day]) / 3600
+            knobs.met_paid[day] = met
+            total = knobs.rate * met / 3600.0  # the record: the day's doubled share so far
+            res.double_tokens += total - res.double_days[day]
+            res.double_days[day] = total
+    if got <= 0:
+        return False
+    knobs.wallet += got
+    changed = False
+    while knobs.wallet >= KNOB_SPIN_TOKENS:
+        knobs.wallet -= KNOB_SPIN_TOKENS
+        res.knob_spins += 1
+        changed = hatch(rng, KNOB_SPIN, mode, pets, m, knobs, res) or changed
+    return changed
 
 
 # ------------------------------------------------------------------------------------------------
@@ -605,6 +831,22 @@ class Result:
         self.daily_berries = 0  # berries the Basket tier added
         self.grant_cash = 0  # [store] --grant
         self.grant_tokens = 0
+        # [held-calls 2.6] the wave-2 knobs (all empty while they are off)
+        self.pity_sure = {"Cloud": 0, "Storm": 0, "Sky": 0, "Celestial": 0}  # --pity: sure top eggs by machine
+        self.index_sets = []  # --index: (minute, rarity index, Tokens) for each set claimed in the run
+        self.index_tokens = 0
+        self.index_claimed = 0  # sets claimed at the end (the ones held from minute 0 included)
+        self.obby_paid = []  # --obby-once: (minute, level, flag, Tokens)
+        self.obby_tokens = 0
+        self.task_days = []  # --tasks: (day, the three task numbers, Tokens)
+        self.task_tokens = 0
+        self.double_days = []  # --double: the doubled battle Tokens by play day
+        self.double_tokens = 0
+        self.cash_factor = []  # (second, the Cash factor that scoop paid) at each scoop whose factor changed: --cash-mult
+                               # x the Index perk [I14] (the first scoop included)
+        self.knob_spins = 0  # Cloud spins the knob Tokens bought
+        self.wallet = 0.0  # knob Tokens left at the end (under one spin)
+        self.at_p1 = None  # at the first prestige: (sets claimed, knob Tokens earned, knob spins)
         self.evolve_t = None
         self.evolve2_t = None
         self.inc_at = {}  # minute -> income (first run)
@@ -657,7 +899,8 @@ def dungeon_cash(inc, stars):
 
 
 def simulate(seed=1, runs=3, mode="random", max_minutes=900, ring=None, feed_share=None, dungeon=None, cash_mult=None, xp_mult=None,
-             daily=None, vip=None, grant=None):
+             daily=None, vip=None, grant=None, pity=None, index=None, obby=None, tasks=None, double=None, battle_tokens=None,
+             day_minutes=None):
     ring = RING_BONUS if ring is None else ring
     dungeon = DUNGEON_RUNS if dungeon is None else dungeon
     cash_mult = CASH_MULT if cash_mult is None else cash_mult
@@ -665,6 +908,12 @@ def simulate(seed=1, runs=3, mode="random", max_minutes=900, ring=None, feed_sha
     daily = DAILY if daily is None else daily
     vip = VIP if vip is None else vip
     grant = GRANT if grant is None else grant
+    # [held-calls 2.6] the wave-2 knobs: None = the module constant (main() sets it from the flag), like the store knobs
+    knobs = Knobs(seed, PITY if pity is None else pity, INDEX if index is None else index, OBBY_ONCE if obby is None else obby,
+                  TASKS if tasks is None else tasks, DOUBLE_HOURS if double is None else double,
+                  BATTLE_TOKENS if battle_tokens is None else battle_tokens, DAY_MINUTES if day_minutes is None else day_minutes)
+    base_cash_mult = cash_mult
+    cash_mult = base_cash_mult * knobs.perk  # [I14] the Index perk is one more factor of the Cash multiplier (x1.0 when off)
     rolls = ROLLS
     if grant:  # a grant's Tokens are Cloud spins at its minute, in a COPY of the schedule (sorted: the roll loop walks it in order)
         rolls = sorted(ROLLS + [(minute, "Cloud") for _, minute, tokens in grant for _ in range(int(tokens // GRANT_SPIN_TOKENS))],
@@ -687,13 +936,14 @@ def simulate(seed=1, runs=3, mode="random", max_minutes=900, ring=None, feed_sha
     dirty = True
     while t < max_minutes * 60 and run < runs:
         while roll_i < len(rolls) and rolls[roll_i][0] * 60 <= t:
-            if mode in ("random", "combat"):
-                pets.append(roll(rng, rolls[roll_i][1], mode))
-                dirty = True
-            elif mode == "one" and not pets:
-                pets.append(new_pet(0, False))
+            if hatch(rng, rolls[roll_i][1], mode, pets, t // 60, knobs, res):
                 dirty = True
             roll_i += 1
+        while knobs.timed and knobs.minute * 60 <= t:
+            if knob_minute(rng, mode, pets, knobs, res):
+                dirty = True
+        if knobs.book is not None:
+            cash_mult = base_cash_mult * knobs.perk  # a set claimed just now pays its +1% from the next credit on
         if dirty:
             inc = income(st, pets, stars)
             dirty = False
@@ -762,6 +1012,8 @@ def simulate(seed=1, runs=3, mode="random", max_minutes=900, ring=None, feed_sha
         last_scoop = t
         next_scoop = t + SCOOP_EVERY
         cash += lawn * cash_mult  # the x2 Cash pass pays at the scoop (the lawn, the piles and the berries stay base)
+        if not res.cash_factor or res.cash_factor[-1][1] != cash_mult:
+            res.cash_factor.append((t, cash_mult))
         lawn = 0
         kl = st.get("Kitchen", 0)
         # --- feeding: berries from the Berry Farm (no Cash); the kid feeds whenever it scoops ---
@@ -790,6 +1042,8 @@ def simulate(seed=1, runs=3, mode="random", max_minutes=900, ring=None, feed_sha
             if can_prestige(st):
                 stars += 1
                 run += 1
+                if stars == 1:
+                    res.at_p1 = (knobs.book.claimed if knobs.book else 0, knobs.earned(res), res.knob_spins)
                 res.gems += gem_reward(stars)
                 res.ms["P%d" % stars] = t
                 res.ms["run%d" % stars] = t - run_start
@@ -848,6 +1102,8 @@ def simulate(seed=1, runs=3, mode="random", max_minutes=900, ring=None, feed_sha
     res.pets = pets
     res.stars = stars
     res.total_t = t
+    res.index_claimed = knobs.book.claimed if knobs.book else 0
+    res.wallet = float(knobs.wallet)
     res.final_stations = st
     return res
 
@@ -919,6 +1175,33 @@ def xp_road_lines():
     return lines
 
 
+def knobs_on():
+    return bool(PITY or INDEX is not None or OBBY_ONCE or TASKS is not None or (DOUBLE_HOURS > 0 and BATTLE_TOKENS > 0))
+
+
+def index_held():
+    """[I14] the Cash factor of the Index sets --index N holds from minute 0 (1 when the knob is off or N is 0)."""
+    return index_perk(INDEX) if INDEX is not None else 1.0
+
+
+def knob_settings():
+    parts = []
+    if PITY:
+        parts.append("pity at %s spins" % " / ".join(str(PITY_AT[m]) for m in ("Cloud", "Storm", "Sky", "Celestial")))
+    if INDEX is not None:
+        parts.append("Index prizes %s and +%g%% Cash a set (cap +%g%%), %d set(s) held from minute 0" % (
+            " / ".join(money(x) for x in INDEX_PRIZES), INDEX_PERK[0] * 100, INDEX_PERK[1] * 100, INDEX))
+    if OBBY_ONCE:
+        parts.append("obby one-time Tokens at minutes %s" % ", ".join(str(m) for m in sorted(set(e[0] for e in OBBY_ONCE))))
+    if TASKS is not None:
+        parts.append(("the day's three tasks (%d-%d Tokens)" % (sum(sorted(TASK_PRIZES)[:TASKS_A_DAY]), sum(sorted(TASK_PRIZES)[-TASKS_A_DAY:]))
+                      if TASKS == "approved" else "tasks %g Tokens" % TASKS) + " a %d-minute play day" % DAY_MINUTES)
+    if DOUBLE_HOURS > 0 and BATTLE_TOKENS > 0:
+        parts.append("Double Rewards %g h of a %d-minute play day at %g battle Tokens an hour (%g a day)" % (
+            DOUBLE_HOURS, DAY_MINUTES, BATTLE_TOKENS, DOUBLE_HOURS * BATTLE_TOKENS))
+    return "; ".join(parts)
+
+
 def run_report(args):
     failures = []
 
@@ -946,14 +1229,27 @@ def run_report(args):
         print("  store knobs: cash x%.2g, feed XP x%.2g%s; daily gifts %s$%.0f Cash, %d Tokens, %d Gems, %.0f berries; grants $%.0f Cash, %d Tokens" % (
             CASH_MULT, XP_MULT, ", VIP" if VIP else "", "(off) " if not DAILY else "", one.daily_cash, one.daily_tokens, one.daily_gems,
             one.daily_berries, one.grant_cash, one.grant_tokens))
+    if knobs_on():  # [held-calls 2.6] printed only with a wave-2 knob on
+        print("  wave-2 knobs: %s" % knob_settings())
+        print("    this player: sure top eggs %s; Index sets claimed %d (%s), perk x%.2f; Tokens: Index %s, obby %s, tasks %s over %d day(s), "
+              "double %.0f; they bought %d Cloud spins (%.0f left)" % (
+                  " / ".join(str(one.pity_sure[m]) for m in ("Cloud", "Storm", "Sky", "Celestial")), one.index_claimed,
+                  ", ".join("%s at %d min" % (RARITIES[ri], m) for m, ri, _ in one.index_sets) or "none in the run",
+                  index_perk(one.index_claimed), money(one.index_tokens), money(one.obby_tokens), money(one.task_tokens),
+                  len(one.task_days), one.double_tokens, one.knob_spins, one.wallet))
     print("  top-3 pet levels every 30 min of run 1: %s" % one.levels_at)
 
     # Monte Carlo over pet luck
     n = args.mc
     ms = {}
     em, ep, dead, evo, evo2, piles = [], [], [], [], [], []
+    at_p1, sure_players, sets_end = [], 0, []
     for seed in range(1000, 1000 + n):
         r = simulate(seed=seed, runs=3, ring=ring, feed_share=share, dungeon=dng)
+        if r.at_p1:
+            at_p1.append(r.at_p1)
+        sure_players += 1 if sum(r.pity_sure.values()) else 0
+        sets_end.append(r.index_claimed)
         for k, v in r.ms.items():
             ms.setdefault(k, []).append(v)
         eg = [g[0] for g in r.gaps if g[4] == 0 and g[5] <= 1800]
@@ -976,6 +1272,11 @@ def run_report(args):
         len(e2), n, (" (median %s)" % fmt(pct(e2, .5))) if e2 else ""))
     print("  early purchase gap (first 30 min): median player mean %.2f min, 90th pct gap %.2f min" % (pct(em, .5) / 60, pct(ep, .5) / 60))
     print("  longest stretch with nothing affordable: median %.1f min, worst %.1f min" % (pct(dead, .5) / 60, max(dead) / 60))
+    if knobs_on() and at_p1:  # [held-calls 2.6]
+        print("  wave-2 knobs by the first prestige (median player): Index sets claimed %d (most %d), knob Tokens %.0f (most %.0f), "
+              "Cloud spins from them %d (most %d); after 3 runs: sets claimed %d (most %d), players with a sure top egg %d of %d" % (
+                  pct([a[0] for a in at_p1], .5), max(a[0] for a in at_p1), pct([a[1] for a in at_p1], .5), max(a[1] for a in at_p1),
+                  pct([a[2] for a in at_p1], .5), max(a[2] for a in at_p1), pct(sets_end, .5), max(sets_end), sure_players, n))
 
     combat = simulate(seed=1, runs=2, mode="combat", ring=ring, feed_share=share, dungeon=dng)
     onepet = simulate(seed=1, runs=1, mode="one", max_minutes=600, ring=ring, feed_share=share, dungeon=dng)
@@ -1003,7 +1304,10 @@ def run_report(args):
         print(row)
 
     print("\nTargets:")
-    TP = TARGETS_PAID(max(CASH_MULT, XP_MULT, 1))  # [store] the four targets a paid multiplier moves; the rest stay TARGETS
+    # [store] the four targets a paid multiplier moves; the rest stay TARGETS. [held-calls 2.6] Index sets HELD FROM
+    # MINUTE 0 (--index N) are a Cash multiplier from the start, so they move the same four like --cash-mult does (PLAN
+    # 2.6: "a row with the perk on is judged on its own floor"); a set claimed on the way moves no target. x1.0 when off.
+    TP = TARGETS_PAID(max(CASH_MULT * index_held(), XP_MULT, 1))
     firsts = ms.get("first_paid", [])
     check(bool(firsts) and len(firsts) == n and max(firsts) <= TARGETS["first_paid_s"],
           "first paid purchase within %d s (worst %s)" % (TARGETS["first_paid_s"], fmt(max(firsts or [0]))))
@@ -1406,6 +1710,21 @@ def run_check():
             econ[ri] += 1 if d.Role == "Economy" else 0
     same("PET_ROLLABLE", PET_ROLLABLE, rollable)
     same("PET_ECON_ROLLABLE", PET_ECON_ROLLABLE, econ)
+    # [held-calls 2.6] the wave-2 knobs. The Index set sizes are the catalog's today. The approved numbers are compared as
+    # soon as the game has them (hc-luck writes Config.Roulettes[i].PityAt and Config.Index.Perk with the x3 Rewards);
+    # until then Config has no such field and nothing is compared (the knob checks: tools/test_sim_knobs.py).
+    # MERGE STEP (knobs reviews 1 and 2): at hc-luck's merge the integrator makes both compares below unconditional (a
+    # missing field is a difference), in the same commit that adds --pity / --index to run_checks.sh's matrix lines
+    group_size = {}
+    for grp in lua_list(pc.IndexGroups()):
+        group_size[grp.Id] = len(lua_list(grp.Pets))
+    same("INDEX_SET_SIZE", INDEX_SET_SIZE, [group_size.get(r, 0) for r in RARITIES])
+    for r in lua_list(config.Roulettes):
+        if r.PityAt is not None:
+            same("PITY_AT[%s]" % r.Id, PITY_AT.get(r.Id), r.PityAt)
+    if config.Index.Perk is not None:
+        same("INDEX_PERK", INDEX_PERK, [config.Index.Perk.Cash, config.Index.Perk.Max])
+        same("INDEX_PRIZES", INDEX_PRIZES, [config.Index.Rewards[r].Tokens for r in RARITIES])
     if problems:
         print("sim_tycoon --check: %d difference(s)" % len(problems))
         for pr in problems:
@@ -1461,9 +1780,10 @@ def rt_empty():
     return {1: None}
 
 
-def gem_income(config, battle, minutes):
+def gem_income(config, battle, minutes, weekly_gems=0):
     """Free gems of a player who plays `minutes` a day and never prestiges, from Config and BattleCatalog, with the
-    GEM_* player model: ([(source, gems a day, how)], [(source, one-time gems, how)])."""
+    GEM_* player model: ([(source, gems a day, how)], [(source, one-time gems, how)]). weekly_gems ([I5], --gems --tasks):
+    the weekly Sky Task's Gems, as a row of its own (0 = no row: today's output)."""
     rows, once = [], []
     days = lua_list(config.Daily.Days)
     streak = sum(c.Gems for c in days if c.Gems is not None)  # a Pet cell's Else pays only with a full stack: not counted
@@ -1494,6 +1814,8 @@ def gem_income(config, battle, minutes):
     once.append(("dungeon first clears", sum(first), "floors 1-%d (BattleCatalog.DungeonFirstClear)" % len(first)))
     index = sum((config.Index.Rewards[r].Gems or 0) for r in RARITIES if config.Index.Rewards[r] is not None)
     once.append(("Pet Index groups", index, "Config.Index.Rewards Gems (the groups pay Tokens)"))
+    if weekly_gems:
+        rows.append(("Sky Tasks weekly", weekly_gems / 7.0, "%d gems every 7 days (the weekly task, finished every week)" % weekly_gems))
     return rows, once
 
 
@@ -1505,7 +1827,7 @@ def secret_pet_gems(config):
     return GEM_SECRET * sum((1 - p) ** k for k in range(SECRET_PITY)), p
 
 
-def run_gems():
+def run_gems(weekly_gems=0):
     rt, cat, pc, config, battle = load_catalog(with_pets=True, with_battle=True)
     failures = []
 
@@ -1522,7 +1844,7 @@ def run_gems():
     print("  the pitch research's assumptions (not compared): casual %d gems a day, regular %d a day" % (GEM_DAY_CASUAL, GEM_DAY_REGULAR))
     day = {}
     for who, minutes in GEM_PLAYERS:
-        rows, once = gem_income(config, battle, minutes)
+        rows, once = gem_income(config, battle, minutes, weekly_gems)
         day[who] = sum(r[1] for r in rows)
         print("\nA %s player who never prestiges (%d min a day): %.1f gems a day" % (who, minutes, day[who]))
         for name, gems, how in rows:
@@ -1838,8 +2160,39 @@ def parse_grant(text):
     return int(parts[0]), int(parts[1]), int(parts[2])
 
 
+def parse_tasks(text):
+    """[I5] --tasks: 'approved' (no value given) or a flat number of Tokens a play day; exit 2 on anything else."""
+    if text == "approved":
+        return text
+    try:
+        value = float(text)
+    except ValueError:
+        value = -1
+    if value < 0:
+        print("--tasks expects no value (the day's three approved tasks) or TOKENS a play day (for example 75), got %r" % text, file=sys.stderr)
+        sys.exit(2)
+    return int(value) if value == int(value) else value
+
+
+def parse_obby(text):
+    """[I15] --obby-once: 'new' (no value given: OBBY_NEW_PLAYER) or 'MIN:Level:flag+flag,...' (for example
+    '10:Easy:first+bronze,40:Medium:first'); exit 2 on a malformed value."""
+    if text == "new":
+        return list(OBBY_NEW_PLAYER)
+    out = []
+    for part in text.split(","):
+        bits = part.strip().split(":")
+        flags = bits[2].split("+") if len(bits) == 3 else []
+        if len(bits) != 3 or not bits[0].isdigit() or bits[1] not in OBBY_LEVELS or not flags or any(f not in OBBY_PRIZES for f in flags):
+            print("--obby-once expects no value or MIN:Level:flag+flag,... (levels %s; flags %s), got %r" % (
+                " ".join(OBBY_LEVELS), " ".join(OBBY_PRIZES), text), file=sys.stderr)
+            sys.exit(2)
+        out += [(int(bits[0]), bits[1], f) for f in flags]
+    return out
+
+
 def main():
-    global CASH_MULT, XP_MULT, DAILY, VIP, GRANT
+    global CASH_MULT, XP_MULT, DAILY, VIP, GRANT, PITY, INDEX, OBBY_ONCE, TASKS, DOUBLE_HOURS, BATTLE_TOKENS, DAY_MINUTES
     ap = argparse.ArgumentParser(description="Nimbus Climb tycoon economy simulation (Phase 5: one Berry Farm, berries, roaming pets)")
     ap.add_argument("--seed", type=int, default=3, help="roulette luck of the timeline player (default 3)")
     ap.add_argument("--runs", type=int, default=3, help="prestige runs in the timeline (default 3)")
@@ -1855,6 +2208,21 @@ def main():
     ap.add_argument("--vip", action="store_true", help="[store] VIP: doubles the Cash / Tokens streak cells of --daily")
     ap.add_argument("--grant", action="append", default=[], metavar="CASH@MIN,TOKENS",
                     help="[store] a one-time grant, e.g. the Sky Trove 2000@3,200 (Cash and Tokens at that minute; Tokens = Cloud spins at 50); repeatable")
+    ap.add_argument("--pity", action="store_true", help="[wave 2, I13] the luck meter: a sure top egg on spin 100 / 40 / 50 / 75 of a dry run (Cloud / Storm / Sky / Celestial)")
+    ap.add_argument("--index", nargs="?", const=0, type=int, default=None, metavar="SETS",
+                    help="[wave 2, I14] the Pet Index: each set's prize at the minute this player finishes it and +1%% Cash a claimed set (cap +7%%); "
+                         "SETS = sets already held at minute 0 (default 0; their prizes are not paid again)")
+    ap.add_argument("--obby-once", nargs="?", const="new", default=None, metavar="SCHEDULE",
+                    help="[wave 2, I15] the one-time obby Tokens: no value = the new player of OBBY_NEW_PLAYER (275 Tokens by minute 90), "
+                         "or MIN:Level:flag+flag,... (flags first bronze silver gold); each flag pays once")
+    ap.add_argument("--tasks", nargs="?", const="approved", default=None, metavar="TOKENS",
+                    help="[wave 2, I5] Sky Tasks: no value = the day's three approved tasks (65-80 Tokens) every play day, or a flat TOKENS a day; "
+                         "with --gems: the weekly task's 5 Gems a week")
+    ap.add_argument("--double", type=float, default=0.0, metavar="HOURS",
+                    help="[wave 2, I4] the hours of each play day inside a Double Rewards window (needs --battle-tokens; default 0)")
+    ap.add_argument("--battle-tokens", type=float, default=0.0, metavar="PER_HOUR",
+                    help="[wave 2, I4] a stated input: the battle Tokens an hour this player earns (the page's model: 135 new, 516 mid); --double adds HOURS x PER_HOUR a play day")
+    ap.add_argument("--day-minutes", type=int, default=DAY_MINUTES, metavar="MIN", help="[wave 2] play minutes in a day for --tasks and --double (default %d)" % DAY_MINUTES)
     ap.add_argument("--quiet", action="store_true", help="no purchase-by-purchase timeline")
     ap.add_argument("--check", action="store_true", help="compare with src/shared/TycoonCatalog.lua (lupa) and Validate()")
     ap.add_argument("--migrate5", nargs="?", const=300, type=int, metavar="N",
@@ -1865,7 +2233,7 @@ def main():
     if args.check:
         return run_check()
     if args.gems:
-        return run_gems()
+        return run_gems(WEEKLY_GEMS if args.tasks is not None else 0)  # [I5] --gems --tasks: the weekly task's Gems
     if args.migrate5:
         return run_migrate5(args.migrate5)
     if args.plan:
@@ -1873,6 +2241,23 @@ def main():
     # [store] the knobs live in the module constants so run_report's five simulate() calls need no new arguments
     CASH_MULT, XP_MULT, DAILY, VIP = args.cash_mult, args.xp_mult, args.daily, args.vip
     GRANT = [parse_grant(g) for g in args.grant]
+    # [held-calls 2.6] the wave-2 knobs, the same way
+    if args.index is not None and args.index < 0:
+        print("--index expects the number of sets held at minute 0 (0 to %d), got %d" % (len(INDEX_SET_SIZE), args.index), file=sys.stderr)
+        sys.exit(2)
+    if args.day_minutes < 10:
+        print("--day-minutes expects at least 10 minutes, got %d" % args.day_minutes, file=sys.stderr)
+        sys.exit(2)
+    if args.double < 0 or args.battle_tokens < 0:
+        print("--double and --battle-tokens expect 0 or more", file=sys.stderr)
+        sys.exit(2)
+    if args.double * 60 > args.day_minutes:
+        print("--double %g h is longer than the play day (--day-minutes %d)" % (args.double, args.day_minutes), file=sys.stderr)
+        sys.exit(2)
+    PITY, INDEX, DAY_MINUTES = args.pity, args.index, args.day_minutes
+    OBBY_ONCE = parse_obby(args.obby_once) if args.obby_once is not None else None
+    TASKS = parse_tasks(args.tasks) if args.tasks is not None else None
+    DOUBLE_HOURS, BATTLE_TOKENS = args.double, args.battle_tokens
     return run_report(args)
 
 
