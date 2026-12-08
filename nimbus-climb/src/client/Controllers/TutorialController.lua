@@ -1976,10 +1976,10 @@ local function layout()
 					local t = col.y1 + dockPanel
 					spots[#spots + 1] = { leftFor(t, chipH), t }
 				end
-				-- (held-calls O2) beside a docked window the lone tile tries the room's foot first, right of Roblox's thumbstick
-				-- (a phone hides it for the window; it comes back when the window closes), as the owner's picture has it: the
-				-- toast column takes the room left of the window from its top (NotifyController), so the two keep apart (640 x
-				-- 360: a toast at 226 - 282 lay over a tile under the tiles at 236 - 281)
+				-- (held-calls O2) beside a docked window the lone tile tries the room's foot first (search() below puts it right
+				-- of Roblox's thumbstick where it meets it), low in the room as the owner's picture has it: the toast column takes
+				-- the room left of the window from its top (NotifyController), so the two keep apart (640 x 360: a toast at
+				-- 226 - 282 lay over a tile under the tiles at 236 - 281)
 				if #Cover.docks() > 0 then
 					table.insert(spots, 1, { edge, area.Y - edge - chipH })
 				end
