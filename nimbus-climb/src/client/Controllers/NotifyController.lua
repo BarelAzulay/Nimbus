@@ -1061,28 +1061,40 @@ local function toastPlacement(noGuide)
 					rights[#rights + 1] = bandRight
 				end
 			end
-			for _, r in ipairs(rights) do
-				for _, t in ipairs(tops) do
-					local l = math.max(side, r - width)
-					-- (held calls O2, the Opus stand-in gate 2) the column at the band's edge keeps HUD_GAP plus its own wood edge
-					-- off every panel beside it as well as under it, down the whole stack (not only its newest toast's height): at
-					-- 844 x 390 its left edge (295 - 200) stood 6.3 px right of the menu column's box, the lower toast's ink 2.3 px
-					-- from the fold tab's (the kit keeps 4). Every other column as before
-					local atBand = r == bandRight
-					local airL = atBand and (gap + TOAST_EDGE * k) or gap
-					for _, p in ipairs(blockers) do
-						if p.X0 < r and p.X1 + (atBand and airL or 0) > l and p.Y1 > t and (atBand or p.Y0 < t + need + gap) then
-							l = math.max(l, p.X1 + airL)
+			local function search(list)
+				for _, r in ipairs(list) do
+					for _, t in ipairs(tops) do
+						local l = math.max(side, r - width)
+						-- (held calls O2, the Opus stand-in gate 2) the column at the band's edge keeps HUD_GAP plus its own wood edge
+						-- off every panel beside it as well as under it, down the whole stack (not only its newest toast's height): at
+						-- 844 x 390 its left edge (295 - 200) stood 6.3 px right of the menu column's box, the lower toast's ink 2.3 px
+						-- from the fold tab's (the kit keeps 4). Every other column as before
+						local atBand = r == bandRight
+						local airL = atBand and (gap + TOAST_EDGE * k) or gap
+						for _, p in ipairs(blockers) do
+							if p.X0 < r and p.X1 + (atBand and airL or 0) > l and p.Y1 > t and (atBand or p.Y0 < t + need + gap) then
+								l = math.max(l, p.X1 + airL)
+							end
 						end
-					end
-					if r - l >= minW - 0.5 and r <= vp.X - side + 0.5 then
-						local c = { Right = vp.X - r, Top = t, Width = r - l }
-						local roomC = columnRoom(c, blockers)
-						if roomC > bestRoom and holds(c, roomC, blockers) then
-							best, bestRoom = c, roomC
+						if r - l >= minW - 0.5 and r <= vp.X - side + 0.5 then
+							local c = { Right = vp.X - r, Top = t, Width = r - l }
+							local roomC = columnRoom(c, blockers)
+							if roomC > bestRoom and holds(c, roomC, blockers) then
+								best, bestRoom = c, roomC
+							end
 						end
 					end
 				end
+			end
+			search(rights)
+			-- (held calls O1 follow-up, owner decision 21) still no spot on a phone whose foot is free (footFree): the column that
+			-- ends at the centre band's left edge, as O2's beside the guide, so the band's soft floor leaves it the room under the
+			-- menu tiles. At 780 x 360 / 800 x 360 beside the Pet Garden and the Food Machine the column under the tiles ended 8 px
+			-- from the window, inside the band, which capped it at the band's top, and the toast went back over the window's
+			-- title. Tried only here: where any other spot holds (844 x 390 and the wider phones) nothing changes
+			if not best and not bandRight and footFree() then
+				bandRight = math.floor(vp.X * (0.5 - CENTRE_BAND))
+				search({ bandRight })
 			end
 		end
 		if best then
