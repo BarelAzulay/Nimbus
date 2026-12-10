@@ -26,6 +26,9 @@
 --   * The dare panel: a NeonKit side panel (docked right on landscape screens, a bottom sheet on portrait phones) with one row per
 --     tier above mine, "<Tier> - boss L<n>, hits x<h>, rewards x<r>" and a Dare button. One side panel at a time; Esc / gamepad B / the
 --     red X / walking away from the pillar / my fight's Start close it. Dare with an empty team leads to the Pets window (TeamFaces.Ensure).
+--     (pitch4 dare A, owner decision 23) Where the rows do not fit as built (a Starter team on a 360-375 px tall phone) they go
+--     tight (68 design px, 6 apart; the Dare block as built); where even those do not fit (568x320) they scroll in the kit's
+--     wood-bar view that ends after the last whole row. A turn or a resize with the panel open decides it again (H.heartbeat).
 -- Remotes: ArenaState (in), BattleState ("Start" in); the dare goes out through ArenaController.Request. Plain Lua 5.1-compatible syntax only.
 
 local CollectionService = game:GetService("CollectionService")
@@ -62,6 +65,11 @@ local K = {
 	ROW_H = 78, -- (U9-7 look) two lines: the tier's steps and chip, then its facts
 	STEP = 8, -- (U9-7 look) a step of the tier's stair: 8 px wide, 6 px higher than the one before
 	GAP = 8,
+	-- (pitch4 dare A, owner decision 23) where a Starter team's three rows do not fit as built (a 360-375 px tall phone):
+	-- tight rows, head 4..32, facts 34..62, the lip 64..68; the Dare block keeps its size
+	ROW_H_TIGHT = 68,
+	GAP_TIGHT = 6,
+	BAR_ROOM = 12, -- (pitch4 dare A, the last resort) the scrolling view's right pad: the 8 px wood bar and 4 px clear
 	BUTTON_W = 96, -- (U9-7 look) was 120: on a landscape phone the three fact tags ran under the Dare block
 	BUTTON_H = 56, -- >= 44 px under the 0.8 touch scale
 	TICK = 0.25, -- seconds between two looks at the state (the idle boss, the walk-away)
@@ -469,7 +477,7 @@ function H.build()
 	list.Position = UDim2.fromOffset(CloudUI.Metrics.SignPagePad, 8) -- (U9-7 look) the dock family's page inset
 	list.Size = UDim2.new(1, -2 * CloudUI.Metrics.SignPagePad, 1, -16)
 	list.Parent = panel.Content
-	Util.Create("UIListLayout", { Padding = UDim.new(0, K.GAP), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
+	U.ListLayout = Util.Create("UIListLayout", { Padding = UDim.new(0, K.GAP), SortOrder = Enum.SortOrder.LayoutOrder, Parent = list })
 	U.List = list
 end
 
@@ -517,13 +525,15 @@ end
 function H.row(tier, order)
 	-- (kit-b U9-7) a stone tile per tier; Dare is a red (risky) block, the window has no green. (U9-7 look) Two lines: the
 	-- tier's rising steps and its chip, then its facts as the Raid page's tags (crown L40, sword x0.8, coin x0.7; the
-	-- comma sentence wrapped on a phone)
+	-- comma sentence wrapped on a phone). (pitch4 dare A, owner decision 23) In the form H.decide chose: the tight form's
+	-- lines sit closer (head 4, facts 34, 28 tall), the Dare block as built
+	local F = U.Form or H.normalForm()
 	local row = Instance.new("Frame")
 	row.Name = "Row_" .. tostring(tier.Id)
 	row.BorderSizePixel = 0
-	row.Size = UDim2.new(1, 0, 0, K.ROW_H)
+	row.Size = UDim2.new(1, 0, 0, F.RowH)
 	row.LayoutOrder = order
-	row.Parent = U.List
+	row.Parent = U.RowParent or U.List
 	CloudUI.SignBlock(row, "Stone", { EdgePx = 2, LipPx = 4 })
 	local arena = H.controller("ArenaController")
 	local rank = 0
@@ -539,7 +549,7 @@ function H.row(tier, order)
 		f.BackgroundTransparency = 1
 		f.BorderSizePixel = 0
 		f.Position = UDim2.fromOffset(12, y)
-		f.Size = UDim2.new(1, -(K.BUTTON_W + 32), 0, 30)
+		f.Size = UDim2.new(1, -(K.BUTTON_W + 32), 0, F.Tight and 28 or 30)
 		f.Parent = row
 		Util.Create("UIListLayout", {
 			FillDirection = Enum.FillDirection.Horizontal,
@@ -550,9 +560,9 @@ function H.row(tier, order)
 		})
 		return f
 	end
-	local head = line("Head", 6)
+	local head = line("Head", F.Tight and 4 or 6)
 	H.steps(head, math.max(1, math.min(3, rank)))
-	local facts = line("Facts", 40)
+	local facts = line("Facts", F.Tight and 34 or 40)
 	if arena and type(arena.TierFacts) == "function" then
 		pcall(arena.TierFacts, facts, tier, head)
 	else
@@ -586,27 +596,27 @@ function H.fillRows()
 	end
 	local BC = H.catalog()
 	local mine = RaidGateController.Tier()
-	local count = 0
+	local ids = {}
 	for _, id in ipairs(BC and BC.RaidTierOrder or {}) do
 		if mine and BC.RaidCanDare(mine.Id, id) then
-			count = count + 1
-			H.row(BC.RaidTierById(id), count + 1)
+			ids[#ids + 1] = id
 		end
 	end
+	local count = #ids
 	-- (held-calls C52, pick A) one muted legend line under the intro names the chips' icons (crown Boss level, sword Boss
-	-- hits, coin Rewards): ArenaController.TierLegend, the Raid page's own. Where the dock cannot hold the intro, the legend
-	-- and the rows (a short landscape phone, a Starter team's three rows: 420 design px in the 391 of 844x390) the intro
-	-- line gives way, so every row and its Dare block stay inside the panel (the legend's "Rewards" and the coin chips still
-	-- say what a dare pays); it stays wherever it fits (a Mid team's two rows there, every PC)
+	-- hits, coin Rewards): ArenaController.TierLegend, the Raid page's own. The rows' form and whether the intro shows:
+	-- H.decide (the intro gives way where only that lets the rows fit; pitch4 dare A: tight rows where even that does not)
 	local arena = count > 0 and H.controller("ArenaController") or nil
 	local legendH = (arena and type(arena.TierLegend) == "function") and (tonumber(arena.LEGEND_H) or 26) or 0
-	local introH = K.INTRO_H
-	if legendH > 0 and H.contentH(count, legendH, introH) > H.roomH() then
-		introH = 0
+	local form, introH = H.decide(count, legendH, H.roomH())
+	-- (held-calls C52 fix round 1, Opus stand-in for Fable, owner decision 16) what the layout was decided on, so a screen
+	-- that turns or a window made shorter while the panel is open decides it again (H.heartbeat); (pitch4 dare A) the form
+	-- too, so a turn lands on the rows a fresh open there lays out
+	U.Form = form
+	U.GiveWay = count > 0 and { Count = count, LegendH = legendH, Key = H.formKey(form, introH) } or nil
+	if U.ListLayout then
+		U.ListLayout.Padding = UDim.new(0, form.Gap)
 	end
-	-- (held-calls C52 fix round 1, Opus stand-in for Fable, owner decision 16) what the give-way was decided on, so a screen
-	-- that turns or a window made shorter while the panel is open decides it again (H.heartbeat)
-	U.GiveWay = legendH > 0 and { Count = count, LegendH = legendH, Intro = introH > 0 } or nil
 	if introH > 0 then
 		H.text(U.List, "Intro", count > 0 and "Winning a dare pays that tier's rewards." or "You are already at the top tier.", "Body", 18, C.Muted, {
 			Size = UDim2.new(1, 0, 0, K.INTRO_H),
@@ -620,24 +630,88 @@ function H.fillRows()
 		legendRow = ok and row or nil
 		legendH = legendRow and legendH or 0
 	end
-	H.fitDock(count, legendH, introH)
+	-- (pitch4 dare A, the last resort: 568x320, not a gate size, decision 25) the rows in the kit's wood-bar scrolling view,
+	-- which ends after the last WHOLE row (the Arena lists' wholeCards rule), 4 px for the lip's shadow
+	U.RowParent = U.List
+	local viewH = nil
+	if form.ViewN then
+		viewH = form.ViewN * form.RowH + (form.ViewN - 1) * form.Gap + 4
+		local scroll = Util.Create("ScrollingFrame", {
+			Name = "RowScroll",
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, viewH),
+			CanvasSize = UDim2.new(0, 0, 0, 0),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			LayoutOrder = 2,
+			Parent = U.List,
+		})
+		SignKit.ScrollBar(scroll) -- the kit's wood bar, square ends
+		Util.Create("UIPadding", { PaddingRight = UDim.new(0, K.BAR_ROOM), PaddingBottom = UDim.new(0, 4), Parent = scroll })
+		Util.Create("UIListLayout", { Padding = UDim.new(0, form.Gap), SortOrder = Enum.SortOrder.LayoutOrder, Parent = scroll })
+		U.RowParent = scroll
+	end
+	for i, id in ipairs(ids) do
+		H.row(BC.RaidTierById(id), i + 1)
+	end
+	H.fitDock(count, legendH, introH, form, viewH)
 	if legendRow and type(arena.FitLegend) == "function" then
 		pcall(arena.FitLegend, legendRow) -- (its words for the dock's width: a narrow sheet drops "Boss")
 	end
 end
 
+-- (pitch4 dare A, owner decision 23) the rows as built: K.ROW_H tall, K.GAP apart
+function H.normalForm()
+	return { RowH = K.ROW_H, Gap = K.GAP }
+end
+
+-- (pitch4 dare A, owner decision 23; held-calls C52) the panel's form for `count` rows and a legend `legendH` tall on a
+-- dock `room` design px tall: the rows as built with the intro where all of it fits; without the intro where only that
+-- lets them fit (C52: with a legend); where even that does not (a Starter team on a 360-375 px tall phone) tight rows
+-- (K.ROW_H_TIGHT, K.GAP_TIGHT), the intro back where it fits beside them; where even tight rows do not fit (568x320) the
+-- tight rows in a scrolling view of `ViewN` whole rows. -> form, introH (0 = the intro gives way)
+function H.decide(count, legendH, room)
+	local form, introH = H.normalForm(), K.INTRO_H
+	local function fits()
+		return H.contentH(count, legendH, introH, form) <= room
+	end
+	if legendH > 0 and not fits() then
+		introH = 0
+	end
+	if count > 0 and not fits() then
+		form = { RowH = K.ROW_H_TIGHT, Gap = K.GAP_TIGHT, Tight = true }
+		introH = K.INTRO_H
+		if not fits() then
+			introH = 0
+		end
+		if not fits() then
+			-- the room under the frame (82), the list's 8 px top and bottom and the legend line (with its gap)
+			local avail = room - 82 - 16 - (legendH > 0 and legendH + form.Gap or 0)
+			form.ViewN = math.max(1, math.floor((avail - 4 + form.Gap) / (form.RowH + form.Gap)))
+		end
+	end
+	return form, introH
+end
+
+-- (pitch4 dare A) what a layout was decided on, as one word: the form, the scrolling view's rows, the intro
+function H.formKey(form, introH)
+	return (form.Tight and "tight" or "built") .. (form.ViewN and ("/view" .. tostring(form.ViewN)) or "") .. ((introH or 0) > 0 and "/intro" or "")
+end
+
 -- (held-calls C52) the design px the panel's parts take as the list lays them out: the frame round Panel.Content (82), the
--- list's 8 px top and bottom, the intro (`introH`, 0 = none), the legend (`legendH`, 0 = none) and `count` rows, K.GAP
--- between two of them
-function H.contentH(count, legendH, introH)
+-- list's 8 px top and bottom, the intro (`introH`, 0 = none), the legend (`legendH`, 0 = none) and `count` rows, the
+-- form's gap between two of them (pitch4 dare A: `form`, the rows as built where it is nil)
+function H.contentH(count, legendH, introH, form)
+	form = form or H.normalForm()
 	local items, h = 0, 0
 	for _, part in ipairs({ introH, legendH }) do
 		if part > 0 then
 			items, h = items + 1, h + part
 		end
 	end
-	items, h = items + count, h + count * K.ROW_H
-	return 82 + 8 + h + math.max(0, items - 1) * K.GAP + 8
+	items, h = items + count, h + count * form.RowH
+	return 82 + 8 + h + math.max(0, items - 1) * form.Gap + 8
 end
 
 -- (held-calls C52) the most design px of height the dock gives the panel on this screen (NeonKit.SideRect's own rule)
@@ -648,11 +722,19 @@ end
 
 -- (U9-7 look) the panel as tall as its rows: the frame round Panel.Content (82), the list's 8 px top and bottom, the intro
 -- (`introH`; held-calls C52: 0 where it gave way), the legend line (`legendH`, with its gap) and `count` rows (at least
--- one), 14 px to spare; the dock is made again for a new height
-function H.fitDock(count, legendH, introH)
+-- one), 14 px to spare; the dock is made again for a new height. (pitch4 dare A) In the form's row height and gap; with the
+-- scrolling view (`viewH`) the panel ends 8 px under it
+function H.fitDock(count, legendH, introH, form, viewH)
+	form = form or H.normalForm()
 	legendH = tonumber(legendH) or 0
 	introH = tonumber(introH) or K.INTRO_H
-	local h = math.min(K.PREF_H, 82 + 8 + introH + (legendH > 0 and legendH + K.GAP or 0) + math.max(1, count) * (K.ROW_H + K.GAP) + 8 + 14)
+	local h
+	if viewH then
+		h = 82 + 8 + (introH > 0 and introH + form.Gap or 0) + (legendH > 0 and legendH + form.Gap or 0) + viewH + 8
+	else
+		h = 82 + 8 + introH + (legendH > 0 and legendH + form.Gap or 0) + math.max(1, count) * (form.RowH + form.Gap) + 8 + 14
+	end
+	h = math.min(K.PREF_H, h)
 	if U.DockH == h or not U.Holder then
 		return
 	end
@@ -806,9 +888,12 @@ function H.heartbeat()
 	H.safe("boss", H.syncBoss)
 	-- (held-calls C52 fix round 1) the panel open on a screen that turned or a window made shorter (or taller): whether the
 	-- intro gives way is decided again on the dock's new room, the rows laid out again (it was decided only at the open:
-	-- 1280x720 -> 1280x400 left a Starter team's Max row 6 px past the panel's body until it was opened again)
+	-- 1280x720 -> 1280x400 left a Starter team's Max row 6 px past the panel's body until it was opened again). (pitch4 dare
+	-- A, owner decision 23) The rows' form too (built, tight, the scrolling view's rows): a turn 640x360 -> 844x390 lands on
+	-- the rows as built, and back on the tight rows, as a fresh open there lays them out; laid out again only when the
+	-- decision changes
 	local gw = U.GiveWay
-	if S.Open and gw and U.List and (H.contentH(gw.Count, gw.LegendH, K.INTRO_H) <= H.roomH()) ~= gw.Intro then
+	if S.Open and gw and U.List and H.formKey(H.decide(gw.Count, gw.LegendH, H.roomH())) ~= gw.Key then
 		H.safe("fill", H.fillRows)
 		if U.Dock and U.Dock.Refresh then
 			H.safe("dock", U.Dock.Refresh)
