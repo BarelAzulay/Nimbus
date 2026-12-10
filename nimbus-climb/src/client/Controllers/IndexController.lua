@@ -141,6 +141,13 @@ local K = {
 	FOOTER_H = 46,
 	VIEW_H = 180,
 	VIEW_H_SHORT = 140,
+	-- (hc-indexrail, owner decision 38) the stacked layout's detail card: its share of the window's height (CARD_FRAC, from
+	-- 600 design px tall), the gap of its list and of its tags (CARD_GAP), and the least height of its pet picture where it
+	-- gives the tags their lines on the short-words rail (VIEW_H_CARD_MIN: H_fitCard)
+	CARD_FRAC = 0.34,
+	CARD_GAP = 6,
+	VIEW_H_CARD_MIN = 72,
+	BANNER_H = 128, -- Stormfang's art on its card (the build's height; on the short-words rail no taller than the View's room)
 	GROUP_TILE_H = 60, -- 7 rarity groups + the Fusions tile fit a 1080p window without scrolling
 	GROUP_TILE_H_SHORT = 56,
 	-- portrait screens (a phone held upright): the window may get as narrow as TALL_MIN_W and as tall as TALL_MAX_H
@@ -215,7 +222,8 @@ local K = {
 	RAIL_TAB_GROW = 15,
 	-- (hc-index) under the rail Elements stands in the header left of the X: on touch a K.TOUCH_H block (the swap icon
 	-- alone, K.TOUCH_H wide, or with its word K.HEAD_PLANK_W wide), off touch the 1080p plank; the word from a window
-	-- HEAD_WORD_W design px wide (H_fitHead: the header's room by measure)
+	-- HEAD_WORD_W design px wide (H_fitHead: the header's room by measure). (hc-indexrail, decision 38) a short window's
+	-- rule only: a window that is not short has the word wherever the plank fits beside the title, by measure
 	HEAD_WORD_W = 640,
 	-- (hc-index) a short window's reward row beside the rail: a centre under CLAIM_SLIM_UNDER design px wide (568x320: 257)
 	-- gets the narrow Claim, CLAIM_W_SLIM wide, and the amount at 24 in place of 30 (H_fitClaimRow)
@@ -305,6 +313,13 @@ local FUSION_LINE = {
 	Machine = "Fuse 3 copies into Golden (x1.5), 3 Golden into Rainbow (x2.5), or mix two pets into a hybrid!",
 	Build = "Build the Fusion Machine at home for Golden, Rainbow and hybrid pets!",
 	Prestige = "Reach Prestige 1 at home to unlock the Fusion Machine!",
+}
+-- (hc-indexrail, owner decision 26 C "Short words") the same lines in short words, for a rail whose built row does not hold
+-- (H_railHolds' brief form): '(x1.5)', '(x2.5)' and 'hybrid' are left out; the set lines are H_subText's brief form
+local FUSION_SHORT = {
+	Machine = "Fuse 3 copies for Golden, 3 Golden for Rainbow, or mix two pets!",
+	Build = "Build the Fusion Machine at home!",
+	Prestige = "Reach Prestige 1 at home to unlock fusing!",
 }
 local warned = {}
 local claimRemote = nil
@@ -1371,8 +1386,19 @@ local function H_captionSize(rail)
 end
 
 -- the reward row's line under the amount for a group in a state ("claimed", "pending", "claimable" or nil), renderRewards'
--- words (the rail's floor measures every one)
-local function H_subText(group, found, total, state)
+-- words (the rail's floor measures every one). `brief` (hc-indexrail, owner decision 26 C): the short words that fit beside
+-- Claim on a narrow rail (S.ShortWords)
+local function H_subText(group, found, total, state, brief)
+	if brief then
+		if state == "claimed" then
+			return "Reward claimed!"
+		elseif state == "pending" then
+			return "Claiming..."
+		elseif state == "claimable" then
+			return "All found. Claim it!"
+		end
+		return string.format("%d more to find!", total - found)
+	end
 	if state == "claimed" then
 		return "Reward claimed. Great collecting!"
 	elseif state == "pending" then
@@ -1391,8 +1417,12 @@ end
 -- group and state, as relayout, renderRewards and fitHeader lay them out: the widest amount and, where the line under it has
 -- no room, its caption end K.CLAIM_CLEAR screen px or more left of the narrowest Claim; that line in its two lines; the
 -- Fusions tab's three how-to lines in the row's box; each group's title on one line beside its meter at the smallest
--- title size. Every text measured at 14 screen px or more (H_wrapFits). Below it the strip stands, exactly as on the base
-local function H_railHolds(w, short)
+-- title size. Every text measured at 14 screen px or more (H_wrapFits). Below it the strip stands, exactly as on the base.
+-- `brief` (hc-indexrail, owner decision 26 C "Short words"; a window that is not short): the same rules for the row's short
+-- words (H_subText's brief form, FUSION_SHORT), the row laid out as built. In the game the measure is TextService with the
+-- role's spare (Theme.MeasureLabel: Body 1.06); the pitch's renders read every Body text 4% wider in its place (P_SPARE,
+-- the offline renderer's Nunito about 2% narrower than Roblox), and the checks still do (hc_idx_claim_row)
+local function H_railHolds(w, short, brief)
 	local centreW = (w - K.PANEL_INSET_W - 20) - (K.RAIL_W + K.RAIL_GAP)
 	if short then
 		return H_shortRow(centreW, w < K.NARROW).Fits
@@ -1409,7 +1439,7 @@ local function H_railHolds(w, short)
 	end
 	-- the Fusions tab's lines in the row: textW wide, the row less its 8 tall (renderRewards' compact box)
 	local sub = U.RewardSub
-	for _, line in pairs(FUSION_LINE) do
+	for _, line in pairs(brief and FUSION_SHORT or FUSION_LINE) do
 		if not H_wrapFits(sub, textW, math.floor((K.REWARD_H - 8) / sub.TextSize), line) then
 			return false
 		end
@@ -1441,7 +1471,7 @@ local function H_railHolds(w, short)
 		end
 		if not caption then
 			for _, state in ipairs({ "claimed", "pending", "claimable", "none" }) do
-				local text = H_subText(group, 0, total, state)
+				local text = H_subText(group, 0, total, state, brief)
 				if not H_wrapFits(sub, textW, math.floor(K.REWARD_SUB_H / sub.TextSize), text) then
 					return false
 				end
@@ -1471,6 +1501,71 @@ local function H_fitEmptyTitle(w)
 		end
 	end
 	title.TextSize = size
+end
+
+-- (hc-indexrail, owner decision 38: the pet card's third tag at 1024x768) on a window that has the rail by its short words
+-- (S.ShortWords: an iPad at 1024x768 or 1080x810, the iPad mini, a PC window under about 1,220 px) the detail card under the
+-- centre is the centre's width and a share of a short height: at 1024x768 its tags' line stood at the card's foot, cut by
+-- its fold, and a third tag that did not fit beside the other two wrapped under it (the pitch's renders). There the pet's
+-- picture (the View) gives the tags' lines their height, so the name and every tag stand inside the card without
+-- scrolling; the card's and the grid's rects are as before (the grid keeps its rows). The tags' widths are set by measure
+-- (a tag's text and its padding, to the whole px up: the Heading face is the Enum font TextService measures; a pill no
+-- narrower than its 34 px floor; an element chip's icon square and its name's tag), so the lines the View makes room for are the lines the Meta's list draws, K.CARD_GAP apart, whatever the
+-- engine's AutomaticSize would read in that frame. Never under K.VIEW_H_CARD_MIN (more tags than that holds scroll, as
+-- before). Stormfang's art (the ArtBanner, K.BANNER_H tall, shown once it is discovered) has no room beside the View in
+-- that card: there the card shows one picture, the art in the View's place at the View's height (no taller than its
+-- own), so its name and tags stand inside the card as every other pet's do. Elsewhere (the built rail at 1180x820 and
+-- 1280x720, the strip, the columns) the View, the art and the tags are the build's
+local function H_fitCard()
+	local base = (S.Short or S.Tall) and K.VIEW_H_SHORT or K.VIEW_H
+	local viewH = base
+	local fit = S.ShortWords == true and U.Detail.Visible and S.CentreW ~= nil and S.RailViewH ~= nil
+	local scale = math.max((U.Fit and U.Fit.Scale) or 1, 0.01)
+	local room = (S.CentreW or 0) - 8 - 24 -- (DetailBody's 4 px inset each side, its 10 + 14 padding)
+	local pills = {}
+	for i, pill in ipairs(S.DetailPills) do
+		if pill.Parent then
+			pills[#pills + 1] = { Pill = pill, Order = pill.LayoutOrder, I = i }
+		end
+	end
+	table.sort(pills, function(a, b)
+		return a.Order < b.Order or (a.Order == b.Order and a.I < b.I)
+	end)
+	local lines, used = 1, 0
+	for _, p in ipairs(pills) do
+		local pill = p.Pill
+		local label = pill:IsA("TextLabel") and pill or pill:FindFirstChild("Label")
+		if label and fit then
+			local pad = label:FindFirstChildOfClass("UIPadding")
+			local inset = pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) or 0
+			local labelW = math.ceil(H_measure(label, label.Text, label.TextSize, false) + inset)
+			label.AutomaticSize = Enum.AutomaticSize.None
+			label.Size = UDim2.fromOffset(labelW, label.Size.Y.Offset)
+			-- (a chip: its icon square, then the name's tag; it keeps its own AutomaticSize round the two)
+			local tagW = (pill == label) and math.max(34 / scale, labelW) or (pill.Size.X.Offset + labelW)
+			if used > 0 and used + K.CARD_GAP + tagW > room then
+				lines, used = lines + 1, tagW
+			else
+				used = used + (used > 0 and K.CARD_GAP or 0) + tagW
+			end
+		elseif label then
+			label.AutomaticSize = Enum.AutomaticSize.X -- (the build's: signPill, CloudUI.ElementChip)
+			label.Size = UDim2.fromOffset(0, label.Size.Y.Offset)
+		end
+	end
+	if fit then
+		-- the card's body: the detail's share of Main less its 8, DetailBody's 4 px inset each side and its top padding;
+		-- under the View: the list's gap, the name's box, the gap, the tags' lines (a pill 28 screen px tall at least: its
+		-- UISizeConstraint) and the list's gap kept clear under the last one
+		local bodyH = S.RailViewH * K.CARD_FRAC - 8 - 8 - 8
+		local lineH = math.max(28, 28 / scale)
+		local under = K.CARD_GAP + U.Name.Size.Y.Offset + K.CARD_GAP + lines * lineH + (lines - 1) * K.CARD_GAP + K.CARD_GAP
+		viewH = math.max(K.VIEW_H_CARD_MIN, math.min(base, math.floor(bodyH - under)))
+	end
+	local art = fit and U.Banner.Visible
+	U.View.Visible = not art
+	U.View.Size = UDim2.new(1, 0, 0, viewH)
+	U.Banner.Size = UDim2.new(1, 0, 0, art and math.min(K.BANNER_H, viewH) or K.BANNER_H)
 end
 
 -- (hc-index, 5b.2 "Elements beside the X, and the title's rule") under the rail Elements leaves the tabs for the header,
@@ -1539,7 +1634,10 @@ local function H_fitHead(w)
 		word = count and w >= K.HEAD_WORD_W and fits(counted, K.HEAD_PLANK_W)
 	else
 		count = false -- (a window that is not short has its footer: the count is there)
-		word = w >= K.HEAD_WORD_W and fits(H_measure(title, "Pet Index", title.TextSize, true), K.HEAD_PLANK_W)
+		-- (hc-indexrail, owner decision 38: the word 'Elements' wherever it fits) on a window that is not short the word by
+		-- measure alone: the full plank where the title still reads whole beside it (an iPad at 1024x768 and the iPad mini
+		-- had the icon by K.HEAD_WORD_W). A short window (the phones) keeps its rule: decision 14's icon as drawn
+		word = fits(H_measure(title, "Pet Index", title.TextSize, true), K.HEAD_PLANK_W)
 	end
 	local blockW = word and K.HEAD_PLANK_W or iconW
 	E.Parent = U.Panel.Root
@@ -1718,9 +1816,18 @@ local function relayout()
 	-- round 1) Only where the centre beside the rail holds its rows, by measure (H_railHolds): a narrow landscape window that
 	-- is not short (800x600, 900x600, 1024x600) or a short one under the one-line row's measure (480x320) keeps the strip,
 	-- exactly as on the base
-	local rail = tall and vp ~= nil and vp.X >= vp.Y and H_railHolds(w, short)
+	local landscape = tall and vp ~= nil and vp.X >= vp.Y
+	local rail = landscape and H_railHolds(w, short)
+	-- (hc-indexrail, owner decision 26 C "Short words") a window that is not short where the built row does not hold beside
+	-- the rail (an iPad at 1024x768 or 1080x810, the iPad mini at 1133x744, a PC window under about 1,220 px) gets the rail
+	-- where the row holds in its short words: the row laid out as built (the amount, the line under it, Claim at the right),
+	-- the lines short enough for the room left of Claim. Off it (and where the built row holds) the words are the built ones
+	local brief = landscape and not rail and not short and H_railHolds(w, false, true)
+	rail = rail or brief
 	S.Rail = rail
+	S.ShortWords = brief
 	U.Groups:SetAttribute("Rail", rail) -- (the layout, for the checks and later lanes)
+	U.Rewards:SetAttribute("ShortWords", brief)
 	U.AmountCaption.TextSize = H_captionSize(rail) -- (Fable gate 1 round 1) beside the rail at 14 screen px or more
 	-- the layout laid out last tells a switch (the canvas is set here) from a same-layout run (the canvas is kept)
 	local layout = rail and "Rail" or (tall and "Strip" or "Columns")
@@ -1758,7 +1865,7 @@ local function relayout()
 		U.GroupPad.PaddingLeft = UDim.new(0, K.RAIL_PAD_L)
 		U.GroupPad.PaddingRight = UDim.new(0, K.RAIL_PAD_R)
 		S.StripN, S.StripTabW = nil, nil -- (the strip's snap and dots: not the rail's)
-		local frac = (h < 600) and 0 or 0.34
+		local frac = (h < 600) and 0 or K.CARD_FRAC
 		U.Detail.Visible = frac > 0
 		U.Centre.Position = UDim2.new(0, railSide, 0, 0)
 		U.Centre.Size = UDim2.new(1, -railSide, 1 - frac, 0)
@@ -1889,7 +1996,7 @@ local function relayout()
 		U.RewardAmount.TextSize = S.AmountTextSize
 	end
 	S.CentreW = rail and ((w - K.PANEL_INSET_W - 20) - railSide) or nil -- (renderRewards: the Fusions line beside the rail)
-	U.View.Size = UDim2.new(1, 0, 0, (short or tall) and K.VIEW_H_SHORT or K.VIEW_H)
+	H_fitCard() -- (hc-indexrail) the card's picture: the build's height, less on the short-words rail for the tags' lines
 	local tileH = short and K.GROUP_TILE_H_SHORT or K.GROUP_TILE_H
 	-- (kit-b U8) the strip shows a whole number of tabs: as many as fit at STRIP_TILE_MIN_W share the strip's width, so
 	-- the strip's edge (and the Elements button beside it) never cuts one at rest (the owner's phone render: "UNCOMMON"
@@ -1989,10 +2096,13 @@ local function relayout()
 	-- keeps its height renders as before. (design read, Opus stand-in for Fable) and on every run while the Fusions tab is
 	-- open: the line's place beside the rail (the row or the empty card) is renderRewards' call, and the rules above hid it
 	-- on a same-layout run until the next data refresh
-	if renderRewards and ((S.LaidShort ~= nil and S.LaidShort ~= short) or S.GroupId == FUSIONS) then
+	-- (hc-indexrail) and when the row's words change form (a PC window dragged across the floor, a turn): the line's text
+	-- is renderRewards'
+	if renderRewards and ((S.LaidShort ~= nil and S.LaidShort ~= short) or (S.LaidBrief ~= nil and S.LaidBrief ~= brief) or S.GroupId == FUSIONS) then
 		safe("rewards", renderRewards)
 	end
 	S.LaidShort = short
+	S.LaidBrief = brief
 	-- (hc-index, 5b.2) the tabs' canvas on a layout change: the lane sets it, the engine is not relied on (the mock clamps
 	-- nothing, and a strip's X left in the list would draw the rail's tabs shifted, a rail's Y lift the strip's). On a
 	-- switch (0, 0) and then the open tab shown whole; on a same-layout run the rail keeps its place, Y clamped
@@ -2584,12 +2694,13 @@ function renderRewards() -- (declared with relayout's forward names: hc-index re
 			-- (the same room as the reward line: left of the button)
 			U.RewardSub.Size = UDim2.new(0, S.RewardTextW, 1, compact and -8 or -16)
 		end
+		local lines = S.ShortWords and FUSION_SHORT or FUSION_LINE -- (hc-indexrail, decision 26 C) the short words
 		if machine then
-			U.RewardSub.Text = FUSION_LINE.Machine
+			U.RewardSub.Text = lines.Machine
 		elseif stars >= 1 then
-			U.RewardSub.Text = FUSION_LINE.Build
+			U.RewardSub.Text = lines.Build
 		else
-			U.RewardSub.Text = FUSION_LINE.Prestige
+			U.RewardSub.Text = lines.Prestige
 		end
 		U.RewardSub.TextColor3 = MUTED
 		local carried = false
@@ -2641,7 +2752,7 @@ function renderRewards() -- (declared with relayout's forward names: hc-index re
 	local button = U.ClaimButton
 	local pending = S.ClaimPending == group.Id and not claimed
 	local state = (claimed and "claimed") or (pending and "pending") or (claimable and "claimable") or nil
-	U.RewardSub.Text = H_subText(group, found, total, state) -- (one copy of the words: the rail's floor measures them)
+	U.RewardSub.Text = H_subText(group, found, total, state, S.ShortWords) -- (one copy of the words: the rail's floor measures them)
 	if claimed then
 		button.Text = "Claimed"
 		CloudUI.SetStyle(button, "Gray")
@@ -2760,6 +2871,7 @@ function renderDetail()
 			table.insert(S.DetailPills, rolePill)
 		end
 	end
+	H_fitCard() -- (hc-indexrail) the tags' widths and lines, and the one picture, on the short-words rail
 	U.RoleBlurb.Visible = role ~= nil
 	if role then
 		local blurbs = PetCatalog.RoleBlurbs or {}
@@ -3302,7 +3414,7 @@ local function buildDetail(detail)
 	})
 	U.DetailBody = body
 	pad(body, 10, 8, 14, 12)
-	listLayout(body, Enum.FillDirection.Vertical, 6, Enum.HorizontalAlignment.Center)
+	listLayout(body, Enum.FillDirection.Vertical, K.CARD_GAP, Enum.HorizontalAlignment.Center)
 
 	-- big viewport in the square light pet well (kit-b U8: was two soft gold glow discs) and a "?" behind silhouettes
 	local view = makeFrame(body, "View", { Size = UDim2.new(1, 0, 0, K.VIEW_H), LayoutOrder = 1 })
@@ -3331,7 +3443,7 @@ local function buildDetail(detail)
 		BackgroundColor3 = Color3.fromRGB(16, 22, 50),
 		BackgroundTransparency = 0,
 		BorderSizePixel = 0,
-		Size = UDim2.new(1, 0, 0, 128),
+		Size = UDim2.new(1, 0, 0, K.BANNER_H),
 		ScaleType = Enum.ScaleType.Crop,
 		Visible = false,
 		LayoutOrder = 2,
@@ -3351,7 +3463,7 @@ local function buildDetail(detail)
 		AutomaticSize = Enum.AutomaticSize.Y,
 		LayoutOrder = 4,
 	})
-	local metaLayout = listLayout(U.Meta, Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
+	local metaLayout = listLayout(U.Meta, Enum.FillDirection.Horizontal, K.CARD_GAP, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center)
 	metaLayout.Wraps = true
 	U.RoleBlurb = makeText(body, "RoleBlurb", "", "Body", 18, MUTED, {
 		Size = UDim2.new(1, 0, 0, 0),

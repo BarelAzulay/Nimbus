@@ -52,7 +52,8 @@ HEARTBEAT_POLLS = 15       # repeat an unchanged wait reason every 15 polls (5 m
 
 KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-windows", "hc-arena", "hc-hatch",
                "hc-cards", "hc-trove", "hc-gate", "hc-saves", "hc-clock", "hc-luck", "hc-obby", "hc-tasks",
-               "hc-dock-o1", "hc-dock-o2", "hc-index")  # wave 0c (PLAN.md 2.2 step 2b): the micro-lanes
+               "hc-dock-o1", "hc-dock-o2", "hc-index",  # wave 0c (PLAN.md 2.2 step 2b): the micro-lanes
+               "hc-indexrail")  # (PLAN_pitch4 Task 2, owner decision 26: the Index rail on small tablets)
 SUITE = "suite"
 GB = 1024.0 ** 3
 
