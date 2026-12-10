@@ -54,6 +54,7 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-cards", "hc-trove", "hc-gate", "hc-saves", "hc-clock", "hc-luck", "hc-obby", "hc-tasks",
                "hc-dock-o1", "hc-dock-o2", "hc-index",  # wave 0c (PLAN.md 2.2 step 2b): the micro-lanes
                "hc-indexrail")  # (PLAN_pitch4 Task 2, owner decision 26: the Index rail on small tablets)
+KNOWN_LANES = KNOWN_LANES + ("hc-dare",)  # pitch4 (owner decision 38, PLAN_pitch4.md Task 1): the dare panel's lane
 SUITE = "suite"
 GB = 1024.0 ** 3
 

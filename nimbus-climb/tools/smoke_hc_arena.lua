@@ -94,12 +94,22 @@
 --                         568x320 and 390x844 (the long row does not fit there). The turn cases ask exactly one legend row
 --                         with its three words and icons, under the intro where one shows and above the rows, and turn
 --                         back (1280x400 -> 1280x720, 844x390 -> 390x844) with the intro line asked again
+--                         (pitch4 dare A, owner decision 23; Opus stand-in for Fable, owner decision 19; red on held-calls
+--                         59e0ab36) A Starter team's three rows and their Dare blocks inside the panel's body at 640x360,
+--                         667x375, 780x360 and 800x360 (tight rows there), each Dare block 77x45 screen px; where the rows
+--                         fit as built every shown part's box and words equal the base record tools/fixtures/hc_dare_base.txt
+--                         (1280x720, 844x390, 390x844 Starter; a Mid team at 640x360, 667x375, 780x360, 800x360, 844x390;
+--                         a Max team's empty panel at 640x360, 667x375, 844x390;
+--                         record mode NC_HC_DARE_RECORD=1 writes only the scratch <record>.new and FAILS); at 568x320 (not a
+--                         gate size, decision 25) the rows in the kit's wood-bar scrolling view inside the body, whole rows
+--                         only at rest, the Max row fitting the view whole; a turn 640x360 -> 844x390 -> 640x360 with the
+--                         panel open lands on the fresh open's boxes, the rows not built again on the next ticks
 --   hc_guide_here_words   (fix round 1; the hc-signs handover, PLAN.md section 4 lane hc-arena and section 13) at the Storm
 --                         Altar gate the travel guide's chip reads "You're here" over "tap Enter" on touch (the gate
 --                         prompt's action, as the touch prompt card names it under its TAP cap; was the bare "tap"), at
 --                         844x390, 640x360, 390x844, 360x640 and a 1024x768 tablet; "press E" on a keyboard and "press X"
 --                         on a gamepad unchanged; both lines whole, the touch line no wider than "You're here"
--- Plain Lua 5.1 syntax only. Deterministic: seeded fights only, an in-memory file table (no disk writes); the client
+-- Plain Lua 5.1 syntax only. Deterministic: seeded fights only, an in-memory file table (no disk writes but the dare record mode's scratch file); the client
 -- world on the mock clock, the viewport, the input, the tutorial state and the profile put back.
 
 local T = SmokeCommon.T
@@ -1743,7 +1753,8 @@ local function clientScenarios()
 		local intro = find(rows, "Intro")
 		intro = (intro and shown(intro)) and intro or nil
 		local firstRow = nil
-		for _, d in ipairs(rows and rows:GetChildren() or {}) do
+		-- (pitch4 dare A) the rows may sit in the scrolling view under the list (568x320): every row under it counts
+		for _, d in ipairs(rows and rows:GetDescendants() or {}) do
 			if d.Name:match("^Row_") and shown(d) and (not firstRow or d.AbsolutePosition.Y < firstRow.AbsolutePosition.Y) then
 				firstRow = d
 			end
@@ -1773,6 +1784,95 @@ local function clientScenarios()
 			end
 		end
 		return n == #ids and #out == 0, fmt("%d rows in %s; %s", n, show(box), table.concat(out, "; "))
+	end
+	-- (pitch4 dare, owner decision 23 A) the dare panel's Dare blocks `ids` each at least `minW` x `minH` screen px: -> ok, how
+	local function dareBlocks(win, ids, minW, minH)
+		local out, bad = {}, 0
+		for _, id in ipairs(ids) do
+			local dare = find(win, "Dare_" .. id)
+			if dare then
+				local r = rect(dare)
+				out[#out + 1] = fmt("%s %.1fx%.1f", id, r.R - r.X, r.B - r.Y)
+				if r.R - r.X < minW or r.B - r.Y < minH then
+					bad = bad + 1
+				end
+			else
+				out[#out + 1] = id .. " missing"
+				bad = bad + 1
+			end
+		end
+		return bad == 0, table.concat(out, ", ")
+	end
+	-- (pitch4 dare, owner decision 23 A) the record of the dare panel's rectangles where the tight rows must not show (PC,
+	-- 844x390, portrait, a Mid team's two rows on the short phones), taken on the lane's base (held-calls 59e0ab36) by record
+	-- mode: NC_HC_DARE_RECORD=1 for one command makes hc_c52_tier_legend write the scratch file <record>.new and FAIL; the
+	-- builder moves the scratch onto the record by hand, on the base only. No check ever writes the record
+	local DARE_RECORD = "tools/fixtures/hc_dare_base.txt"
+	local function dareRecordMode()
+		return type(os) == "table" and type(os.getenv) == "function" and os.getenv("NC_HC_DARE_RECORD") == "1"
+	end
+	local function dareReadLines(path)
+		local fh = io.open(path, "rb")
+		if not fh then
+			return nil
+		end
+		local text = (fh:read("*a") or ""):gsub("\r\n", "\n")
+		fh:close()
+		local out = {}
+		for line in text:gmatch("([^\n]+)") do
+			out[#out + 1] = line
+		end
+		return out
+	end
+	-- the file's one writing open: record mode writes the scratch file beside the record, never the record
+	local function dareWriteScratch(lines)
+		if not dareRecordMode() then
+			return false, "record mode is off"
+		end
+		local path = DARE_RECORD .. ".new"
+		local fh = io.open(path, "wb")
+		if not fh then
+			return false, "could not write " .. path
+		end
+		fh:write(table.concat(lines, "\n") .. "\n")
+		fh:close()
+		return true, path
+	end
+	-- every shown GuiObject of the dare panel (the Dare holder and all under it): its path under the holder, its screen box
+	-- to 0.1 px and a text's words, as sorted lines `case | path x,y wxh 'text'` (the order the parts were made in does not
+	-- count; what is drawn where does)
+	local function dareRects(case, win)
+		local out, all = {}, { win }
+		for _, d in ipairs(win and win:GetDescendants() or {}) do
+			all[#all + 1] = d
+		end
+		for _, d in ipairs(win and all or {}) do
+			if d:IsA("GuiObject") and shown(d) then
+				local names, cur = {}, d
+				while cur and cur ~= win do
+					table.insert(names, 1, cur.Name)
+					cur = cur.Parent
+				end
+				local r = rect(d)
+				local text = (d:IsA("TextLabel") or d:IsA("TextButton")) and (" '" .. tostring(d.Text) .. "'") or ""
+				out[#out + 1] = fmt("%s | %s %.1f,%.1f %.1fx%.1f%s", case, d == win and "(holder)" or table.concat(names, "/"), r.X, r.Y, r.R - r.X, r.B - r.Y, text)
+			end
+		end
+		table.sort(out)
+		return out
+	end
+	-- two sets of dareRects lines alike: -> ok, how (the count and the first differences)
+	local function sameRects(want, got)
+		local diffs = {}
+		for i = 1, math.max(#want, #got) do
+			if want[i] ~= got[i] then
+				diffs[#diffs + 1] = fmt("#%d want [%s] got [%s]", i, tostring(want[i]), tostring(got[i]))
+				if #diffs >= 3 then
+					break
+				end
+			end
+		end
+		return #want > 0 and #diffs == 0, fmt("%d parts (want %d)%s", #got, #want, #diffs > 0 and ("; " .. table.concat(diffs, "; ")) or "")
 	end
 
 	-- hc_c52_tier_legend: the dare panel and the Raid page's "Your tier" tile each show ONE muted legend row - crown "Boss
@@ -1809,7 +1909,8 @@ local function clientScenarios()
 			-- 667x375, 640x360 and 568x320 (Fable gate round 1: the tile's row fits the long words at 640x360 and wider, the
 			-- dare panel's at 568x320, the tile's not at 568x320); a portrait phone (its narrow "Your tier" tile: the short
 			-- words). rows: the rows-inside pin (not asked at 640x360: a Starter team's three rows already ran past the panel's
-			-- body at dab6f662, nor at the sizes this round added, which the legend brought here); intro: a Mid team's intro
+			-- body at dab6f662, nor at the sizes this round added, which the legend brought here; pitch4 dare A asks them at
+			-- 640x360, 667x375, 780x360 and 800x360 in its own block below); intro: a Mid team's intro
 			-- line pinned on the phone; dare / tile: the words the gate named for that size (the rule holds every size)
 			local SIZES = {
 				{ w = 1280, h = 720, touch = false, rows = true, intro = true, dare = "long", tile = "long" },
@@ -1894,6 +1995,180 @@ local function clientScenarios()
 					KC.advance(0.6)
 				end)
 			end
+			-- (pitch4 dare, owner decision 23 A: tight rows only where the rows do not fit; Opus stand-in for Fable, owner decision
+			-- 19) A Starter team's three rows on the 360-375 px tall gate phones (640x360, 667x375, 780x360, 800x360): every row
+			-- and its Dare block inside the panel's body (the base ran the Max row past it), each Dare block still 77x45 screen
+			-- px (whole px; 76.8x44.8 as built). Where the rows fit as built the panel is pixel-for-pixel today's: every shown
+			-- part's box and words equal the base record (PC 1280x720, 844x390 and portrait 390x844 with a Starter team; a Mid
+			-- team's two rows at 640x360, 667x375, 780x360, 800x360 and 844x390; a Max team's empty panel, Review Focus 3, at
+			-- 640x360, 667x375 and 844x390). 568x320 (not a gate size, decision 25): the
+			-- last resort, the rows in the kit's wood-bar scrolling view that ends after the last whole row. A turn 640x360 ->
+			-- 844x390 -> 640x360 with the panel open lands on the fresh open's boxes, decided once (the rows not built again on
+			-- every tick)
+			local P4_STARTER = { ember_phoenix = 5, biscuit_bear = 3, sunbeam_bear = 1 }
+			local P4_MID = { ember_phoenix = 30, biscuit_bear = 20, sunbeam_bear = 10 }
+			local P4_MAX = { ember_phoenix = 90, biscuit_bear = 85, sunbeam_bear = 80 } -- (Review Focus 3) no tier to dare: no rows
+			local THREE = { "Mid", "High", "Max" }
+			local function openDare(team)
+				lp:SetAttribute("InBattle", nil)
+				KC.toClient("ArenaState", { Raid = { BossId = "frost_wyrm", Name = "Frost Wyrm", Active = false, FloorHiddenIn = 0, Fights = {}, Closed = {}, NextBossIn = 300 },
+					Double = { Active = false }, Leaderboard = {} })
+				KC.advance(0.3)
+				KC.toClient("ProfileSync", snapshot(team))
+				KC.advance(0.3)
+				RG.OpenDare()
+				KC.advance(1)
+				local gui = pg():FindFirstChild("NimbusRaidGate")
+				local win = gui and gui:FindFirstChild("Dare")
+				return (win and shown(win) and RG.IsOpen()) and win or nil
+			end
+			local function openWin()
+				local gui = pg():FindFirstChild("NimbusRaidGate")
+				local win = gui and gui:FindFirstChild("Dare")
+				return (win and shown(win) and RG.IsOpen()) and win or nil
+			end
+			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 }, { 800, 360 } }) do
+				at(size[1], size[2], true, function(sz)
+					local dtag = "hc c52 dare A " .. sz .. " (Starter team)"
+					local win = openDare(P4_STARTER)
+					if T.check(win ~= nil, dtag .. ": (setup) the dare panel opens") then
+						local okRows, how = rowsInside(win, THREE)
+						T.check(okRows, dtag .. ": all three tier rows (Mid, High, Max) and their Dare blocks inside the panel's body (the Max row's foot on or above the body's)", how)
+						local okDare, dhow = dareBlocks(win, THREE, 76.5, 44.5)
+						T.check(okDare, dtag .. ": each Dare block is at least 77x45 screen px (whole px)", dhow)
+					end
+					pcall(RG.Close)
+					KC.advance(0.6)
+				end)
+			end
+			local same = {}
+			for _, case in ipairs({ { 1280, 720, false, "Starter" }, { 844, 390, true, "Starter" }, { 390, 844, true, "Starter" }, { 844, 390, true, "Mid" },
+				{ 667, 375, true, "Mid" }, { 640, 360, true, "Mid" }, { 780, 360, true, "Mid" }, { 800, 360, true, "Mid" },
+				{ 640, 360, true, "Max" }, { 667, 375, true, "Max" }, { 844, 390, true, "Max" } }) do
+				at(case[1], case[2], case[3], function(sz)
+					local name = sz .. " " .. case[4]
+					local win = openDare(case[4] == "Mid" and P4_MID or case[4] == "Max" and P4_MAX or P4_STARTER)
+					if T.check(win ~= nil, "hc c52 dare A " .. name .. " team: (setup) the dare panel opens") then
+						local lines = dareRects(name, win)
+						T.check(#lines >= 20, "hc c52 dare A " .. name .. " team: (setup) the panel's parts are read", tostring(#lines))
+						same[#same + 1] = { name = name, lines = lines }
+					end
+					pcall(RG.Close)
+					KC.advance(0.6)
+				end)
+			end
+			if dareRecordMode() then
+				local all = {}
+				for _, c in ipairs(same) do
+					for _, line in ipairs(c.lines) do
+						all[#all + 1] = line
+					end
+				end
+				local okW, how = dareWriteScratch(all)
+				T.check(false, "hc c52 dare A: " .. (okW and ("recorded to " .. how .. ", not compared") or how), fmt("%d lines", #all))
+			else
+				local want = dareReadLines(DARE_RECORD)
+				if T.check(want ~= nil and #want > 0, "hc c52 dare A: (same as today) the base record " .. DARE_RECORD .. " exists", "taken on the lane's base by record mode, never by a check") then
+					for _, c in ipairs(same) do
+						local mine = {}
+						for _, line in ipairs(want) do
+							if line:sub(1, #c.name + 3) == c.name .. " | " then
+								mine[#mine + 1] = line
+							end
+						end
+						local okSame, how = sameRects(mine, c.lines)
+						T.check(okSame, "hc c52 dare A " .. c.name .. " team: (same as today) every shown part of the dare panel where its rows fit as built is where it was on the base, with the same words", how)
+					end
+					-- (the pin can fail) the record's first case with one box moved 3 px reads as different
+					local copy = {}
+					for i, line in ipairs(same[1] and same[1].lines or {}) do
+						local a, x, b = line:match("^(.- )(%-?%d+%.%d)(,.*)$")
+						copy[i] = (i == 1 and a) and (a .. fmt("%.1f", tonumber(x) + 3) .. b) or line
+					end
+					T.check(#copy > 0 and not (sameRects(copy, same[1].lines)), "hc c52 dare A: (the pin can fail) a copy of a case with one box moved 3 px reads as different")
+				end
+			end
+			-- 568x320 (not a gate size, decision 25): even tight rows do not fit; the rows scroll in the kit's wood-bar view
+			at(568, 320, true, function(sz)
+				local dtag = "hc c52 dare A " .. sz .. " (Starter team; not a gate size, decision 25)"
+				local win = openDare(P4_STARTER)
+				if T.check(win ~= nil, dtag .. ": (setup) the dare panel opens") then
+					local content = find(win, "Content")
+					local view = nil
+					for _, d in ipairs(win:GetDescendants()) do
+						if d:IsA("ScrollingFrame") and shown(d) and find(d, "Row_Mid") and find(d, "Row_High") and find(d, "Row_Max") then
+							view = d
+						end
+					end
+					T.check(view ~= nil and view:GetAttribute("SignBar") == true and view.ScrollingDirection == Enum.ScrollingDirection.Y and view.AutomaticCanvasSize == Enum.AutomaticSize.Y,
+						dtag .. ": the three rows sit in one scrolling view with the kit's wood bar (SignKit.ScrollBar), scrolling down, its canvas as tall as its rows",
+						view and fmt("bar %s, direction %s, canvas %s", tostring(view:GetAttribute("SignBar")), tostring(view.ScrollingDirection), tostring(view.AutomaticCanvasSize)) or "no scrolling view holds the three rows")
+					if view then
+						local vr = rect(view)
+						local k = scaleOf(view)
+						T.check(content ~= nil and inside(vr, rect(content)), dtag .. ": the view lies inside the panel's body", fmt("view %s, body %s", show(vr), content and show(rect(content)) or "-"))
+						local whole, cut, last = {}, {}, nil
+						for _, id in ipairs(THREE) do
+							local rr = rect(find(view, "Row_" .. id))
+							if inside(rr, vr) then
+								whole[#whole + 1] = id
+								last = rr
+							elseif overlap(rr, vr) then
+								cut[#cut + 1] = id .. " " .. show(rr)
+							end
+						end
+						T.check(#whole >= 1 and #cut == 0 and last ~= nil and vr.B - last.B <= 4 * k + 0.5,
+							dtag .. ": at rest the view shows whole rows only and ends after the last whole one (its 4 px lip room)",
+							fmt("view %s; whole %s; cut %s; last row's foot %s", show(vr), table.concat(whole, ","), table.concat(cut, "; "), last and fmt("%.1f", last.B) or "-"))
+						local okDare, dhow = dareBlocks(win, whole, 76.5, 44.5)
+						T.check(#whole >= 1 and okDare, dtag .. ": each Dare block in view is at least 77x45 screen px", dhow)
+						local mr = rect(find(view, "Row_Max"))
+						T.check(mr.B - mr.Y <= vr.B - vr.Y + 0.5, dtag .. ": the Max row, scrolled to, fits the view whole", fmt("row %s, view %s", show(mr), show(vr)))
+					end
+				end
+				pcall(RG.Close)
+				KC.advance(0.6)
+			end)
+			-- the turn: 640x360 -> 844x390 (the panel left open) -> 640x360 (the panel left open)
+			at(640, 360, true, function(tagA)
+				local ttag = "hc c52 dare A turn " .. tagA .. " -> 844x390 -> " .. tagA .. " (Starter team)"
+				local win = openDare(P4_STARTER)
+				local freshA = win and dareRects("turn", win) or {}
+				local turnedB, freshB, keptB = {}, {}, false
+				at(844, 390, true, function()
+					local w = openWin()
+					if T.check(w ~= nil, ttag .. ": (setup) the panel is still open at 844x390") then
+						turnedB = dareRects("turn", w)
+						local maxRow = find(w, "Row_Max")
+						KC.advance(1)
+						keptB = maxRow ~= nil and find(w, "Row_Max") == maxRow
+						pcall(RG.Close)
+						KC.advance(0.6)
+						local w2 = openDare(P4_STARTER)
+						freshB = w2 and dareRects("turn", w2) or {}
+					end
+				end)
+				local MC = client("Controllers/MovementController")
+				if MC and type(MC._TouchButtons) == "function" then
+					MC._TouchButtons(true)
+				end
+				KC.advance(1)
+				local w3 = openWin()
+				local backA, keptA = {}, false
+				if T.check(w3 ~= nil, ttag .. ": (setup) the panel is still open after the turn back") then
+					backA = dareRects("turn", w3)
+					local maxRow = find(w3, "Row_Max")
+					KC.advance(1)
+					keptA = maxRow ~= nil and find(w3, "Row_Max") == maxRow
+				end
+				local okB, howB = sameRects(freshB, turnedB)
+				T.check(okB, ttag .. ": turned to 844x390 with the panel open, every part lands where a fresh open at 844x390 puts it", howB)
+				local okA, howA = sameRects(freshA, backA)
+				T.check(okA, ttag .. ": turned back to " .. tagA .. " with the panel open, every part lands where the fresh open at " .. tagA .. " put it", howA)
+				T.check(keptB and keptA, ttag .. ": after each turn the layout is decided once: the rows are not built again on the next ticks", fmt("844x390 %s, back %s", tostring(keptB), tostring(keptA)))
+				pcall(RG.Close)
+				KC.advance(0.6)
+			end)
 			-- (fix round 1, the review's minor) a screen turned, or a window made shorter, with the dare panel left open (no
 			-- new open): whether the intro gives way is decided again, so a Starter team's three rows and their Dare buttons
 			-- stay inside the panel's body. Red on 075f176f (decided only at the open: 1280x720 -> 1280x400 left the Max row
