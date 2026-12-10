@@ -5278,6 +5278,23 @@ function R.toastOverStrip()
 	return over
 end
 
+-- (pitch4, the decision 31 minors) NotifyController's column as it stands: the stamp of its last placement (NimbusNotify's
+-- ColumnSeq, moved each time the column is placed while toasts show) and whether a toast card shows
+function R.toastColumn()
+	local pg = playerGui()
+	local notify = pg and pg:FindFirstChild("NimbusNotify")
+	if not (notify and notify:IsA("ScreenGui") and notify.Enabled) then
+		return 0, false
+	end
+	local stack = notify:FindFirstChild("ToastStack", true)
+	local card = false
+	for _, slot in ipairs(stack and stack:GetChildren() or {}) do
+		local c = slot:IsA("GuiObject") and slot.Visible and slot:FindFirstChild("Toast")
+		card = card or (c and c:IsA("GuiObject") and c.Visible and c.AbsoluteSize.X > 1) == true
+	end
+	return tonumber(notify:GetAttribute("ColumnSeq")) or 0, card
+end
+
 -- (playtest 2026-11-28 C4 review 2) a change of device: the shown step's body and objective in the new words, in place.
 -- Through applyState a step that names a key read as new words from Nimbus: a card the player had folded unfolded again
 -- (S.manual) and the body typed out again at every switch between touch and keyboard on a touch laptop
@@ -5341,12 +5358,28 @@ function TutorialController.Step(dt)
 		-- guide lays out at once, in its place without the window - as the base guide, hidden beside the window, came back.
 		-- (The narrowed strip beside a window stands at the top, clear of the vitals: it stays and widens)
 		S.dockWait = (not covered and S.shown and S.stripChip and #Cover.docks() > 0) and (S.clock + K.DOCK_WAIT) or nil
+		-- (pitch4, the decision 31 minors: a fast reopen drew the tall toast over the shown tile for a frame) a window opens
+		-- or closes while a toast card shows: the guide holds its toast state - beside the window the tile aside, with none
+		-- out of sight - until NotifyController has placed its column again with the window come or gone (its ColumnSeq moves;
+		-- for a closing window, a placement after it has left NeonKit's list), so no frame draws the guide where the column is
+		-- about to move a toast onto it
+		local seq, card = R.toastColumn()
+		S.columnWait = card and seq or nil
 		safe("layout", layout)
 	end
 	if S.dockWait and (#Cover.docks() == 0 or S.clock >= S.dockWait) then
 		S.dockWait = nil
 		S.coverRead = 0
 		safe("layout", layout)
+	end
+	if S.columnWait ~= nil then
+		local seq, card = R.toastColumn()
+		if S.dockWait ~= nil then
+			S.columnWait = seq -- (the closing window still listed: the column's placement after it has gone counts)
+		elseif not card or seq ~= S.columnWait then
+			S.columnWait = nil
+			S.coverRead = 0
+		end
 	end
 	-- (2026-11-28 playtest C17: the Shop left 'Pick a B' of the folded strip showing, its '5/21' under the window) the
 	-- folded guide steps out of sight while a covering window's ink meets its own (Cover.underWindow; C17 review: hidden
@@ -5376,7 +5409,7 @@ function TutorialController.Step(dt)
 		-- (held-calls O2, owner decision 31) the lone tile beside a docked window steps aside while a toast stands over its
 		-- place (R.toastYield: one too tall for the room above it), read every frame so it goes as the toast is placed there
 		-- and is back as soon as no card (nor its slot) meets it
-		local yield = covered and S.stripChip == true and #Cover.docks() > 0 and R.toastYield() == true
+		local yield = covered and S.stripChip == true and #Cover.docks() > 0 and (S.columnWait ~= nil or R.toastYield() == true)
 		if yield ~= (S.toastYield == true) then
 			S.toastYield = yield
 			S.coverRead = 0
@@ -5395,7 +5428,7 @@ function TutorialController.Step(dt)
 			if covered then
 				ok, under = pcall(Cover.underWindow)
 			end
-			local hide = (ok and under == true) or S.dockWait ~= nil
+			local hide = (ok and under == true) or S.dockWait ~= nil or (not covered and S.columnWait ~= nil)
 			-- aside for a toast only: NotifyController still counts the tile's place (shownUpTo's ToastYield)
 			local aside = (S.toastYield == true and not hide) or nil
 			if UI.Slide:GetAttribute("ToastYield") ~= aside then

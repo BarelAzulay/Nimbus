@@ -1018,6 +1018,17 @@ local function clientScenarios()
 				return out
 			end
 			local feedWin = list[3]
+			-- (pitch4, owner decision 36; lane hc-fold, red on the lane after Task 4) at 736x414 the Food Machine's two evolve
+			-- toasts stood on the docked window's top-right corner (514..718 x 154..266): they stand in O1's column under the
+			-- menu tiles, whole and off the window, with the tutorial off and beside the guide. -> under?, how
+			local function underTiles(box)
+				local bottom, right = nil, nil
+				for _, tile in ipairs(menuTiles(true)) do
+					bottom = math.max(bottom or -math.huge, tile.Box.B)
+					right = math.max(right or -math.huge, tile.Box.R)
+				end
+				return bottom ~= nil and box.Y >= bottom - 0.5 and box.X < right, fmt("the menu tiles down to y %.1f, right to x %.1f", bottom or -1, right or -1)
+			end
 			for _, size in ipairs(RULE_SIZES) do
 				local want = STRIP_CASES[fmt("%dx%d feed", size[1], size[2])] and "strip" or "tile"
 				at(size[1], size[2], "hc o2 feed toasts beside feed", function(tag)
@@ -1056,6 +1067,13 @@ local function clientScenarios()
 								T.check(c.Whole and c.OnWindow == "", t .. ": the feed toast is whole (on the screen, every line of its text) and keeps " .. MIN_GAP .. " px off the docked window",
 									fmt("%s | %s", show(c.Box), c.OnWindow))
 							end
+							if size[1] == 736 and n >= 3 then
+								for _, rec in ipairs({ { "", c }, { " (tutorial off)", plain[n] } }) do
+									local under, how = underTiles(rec[2].Box)
+									T.check(rec[2].Whole and rec[2].OnWindow == "" and under, t .. rec[1] .. ": (owner decision 36) the evolve toast stands under the menu tiles (O1's column), whole and "
+										.. MIN_GAP .. " px off the docked window, not on its corner", fmt("%s whole %s | %s | %s", show(rec[2].Box), tostring(rec[2].Whole), rec[2].OnWindow, how))
+								end
+							end
 							if want == "tile" then
 								tileRule(t, "the feed toast", c.Box, c.Guide, g.Ink, same, c.After)
 							else
@@ -1088,6 +1106,11 @@ local function clientScenarios()
 				while t <= maxS + 1e-6 do
 					local g2 = guideNow()
 					local s = { T = t, Kind = g2.Kind, Ink = g2.Ink, Cards = toasts() }
+					for _, c in ipairs(s.Cards) do
+						-- (pitch4 Task 5) where its slot rests, read now (judgeTile's over measure)
+						local dx = c.Slot and (c.Obj.AbsolutePosition.X - c.Slot.AbsolutePosition.X) or 0
+						c.Rest = { X = c.Box.X - dx, Y = c.Box.Y, R = c.Box.R - dx, B = c.Box.B }
+					end
 					out[#out + 1] = s
 					empty = (#s.Cards == 0) and (empty + 1) or 0
 					if empty > 10 then
@@ -1107,7 +1130,11 @@ local function clientScenarios()
 						for _, want in ipairs(texts) do
 							seen[want] = seen[want] or text:find(want:sub(1, 20), 1, true) ~= nil
 						end
-						s.Over = s.Over or air(place, c.Box) < MIN_GAP
+						-- (pitch4 Task 5, lane hc-fold: the gate31s probe's measure) over the place where the card is or where its slot
+						-- rests: a card sliding in, as R.toastYield reads it (the tile steps aside as the toast is placed there). The mock
+						-- ends a slide in one jump, and since owner decision 35 a tall toast a short one pushes out before its slide ended
+						-- (tall, short) goes at once, never drawn at rest: its slot over the place is what the tile stepped aside for
+						s.Over = s.Over or air(place, c.Box) < MIN_GAP or air(place, c.Rest or c.Box) < MIN_GAP
 						if s.Kind == "tile" and s.Ink and air(s.Ink, c.Box) < MIN_GAP and #hit < 3 then
 							hit[#hit + 1] = fmt("t %.1f '%s' %s on the tile %s (%.1f)", s.T, text:sub(1, 24), show(c.Box), show(s.Ink), air(s.Ink, c.Box))
 						end
@@ -1526,6 +1553,217 @@ local function clientScenarios()
 			tutorialOff()
 		end
 		KC.flushErrors("hc_o2_close")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_o2_toast_frames (pitch4, lane hc-fold Task 5: owner decision 35, the decision 31 minors; the gate31s Opus stand-in
+	-- gate's probe lifted from evidence\hc-dock-o2\gate31s_scripts\probe.patch). Beside the docked Food Machine (step 14)
+	-- at 640x360, 667x375 and 780x360 the guide and the toasts are read on EVERY frame of 1/30 s:
+	--   short, short          (decision 35) two toasts that fit, 1.2 s apart: the one the second pushes out vanishes at
+	--                         once (its card gone the next frame: no slide over the tile's place), and the tile never steps
+	--                         aside (not one frame: decision 22 without the hand-over gap)
+	--   tall, short, short    (d31 minor 1, the gate's probe line) no toast that fits rests within MIN_GAP of the tile's place
+	--                         for 0.5 s or more, also while the tile is aside for the tall one (red on mutant M2: NotifyController
+	--                         counting a tile that stepped aside as gone); each toast pushed out vanishes at once
+	--   reopen 0.3 s / 1.2 s, closed, toast, reopen
+	--                         (d31 minor 2) the window closed and opened again while the tall '(max)' toast shows: no frame
+	--                         draws a toast within MIN_GAP of the drawn guide (the tile beside the window, the strip or its
+	--                         tile with the window closed: decision 33 B)
+	-- and in every case: none lost, on every frame no toast within MIN_GAP of the drawn guide, the column empty and the
+	-- tile back in its place. Red on the lane after Task 4 (evidence\hc-fold\t5_red_*.log)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_o2_toast_frames = guarded("hc_o2_toast_frames", function()
+		local TC = client("Controllers/TutorialController")
+		local CC = client("Controllers/CareController")
+		if not T.check(TC ~= nil and type(TC.Metrics) == "table" and CC ~= nil and KC ~= nil, "hc o2 toast frames: (setup) the controllers and the client helpers load") then
+			return
+		end
+		local before = TC.GetState and TC.GetState() or nil
+		local restoreMeasure = realMetrics(TC)
+		local ok, err = pcall(function()
+			local feedWin = windows()[3]
+			local TALL = "Pebble Pup reached Lv 20 (max): Ready to evolve! Power 312, Health 1.2K, Speed 98"
+			local SHORT, SHORT2 = "+25 cloud tokens", "Not enough cloud tokens"
+			local FRAME = 1 / 30
+			local function sameBox(a, b)
+				return a ~= nil and b ~= nil and math.abs(a.X - b.X) <= 0.5 and math.abs(a.Y - b.Y) <= 0.5 and math.abs(a.R - b.R) <= 0.5
+					and math.abs(a.B - b.B) <= 0.5
+			end
+			local function notify(text, kind)
+				return function()
+					KC.toClient("Notify", text, kind or "good", 5)
+				end
+			end
+			local function closeFeed()
+				pcall(CC.Close)
+			end
+			local function openFeed()
+				CC.Open("Feed", { Slot = 4 })
+			end
+			local function fits(text)
+				return text:find("+25 cloud", 1, true) ~= nil or text:find("Not enough cloud", 1, true) ~= nil
+			end
+			-- one frame: the guide, the shown toasts (their texts), a card (where it is or where its slot rests) within MIN_GAP
+			-- of the tile's place, a toast that fits at rest on that place, a toast within MIN_GAP of the drawn guide
+			local function sample(t, place)
+				local g = guideNow()
+				local cards = toasts()
+				local s = { T = t, Kind = g.Kind, Ink = g.Ink, N = #cards, Over = false, Hit = nil, FitOver = nil, Texts = {}, Docks = #openDocks() }
+				for _, c in ipairs(cards) do
+					local text = c.Label and tostring(c.Label.Text) or ""
+					s.Texts[#s.Texts + 1] = text
+					local box = c.Box
+					local rest = box
+					if c.Slot then
+						local dx = c.Obj.AbsolutePosition.X - c.Slot.AbsolutePosition.X
+						rest = { X = box.X - dx, Y = box.Y, R = box.R - dx, B = box.B }
+					end
+					if air(place, box) < MIN_GAP or air(place, rest) < MIN_GAP then
+						s.Over = true
+					end
+					local resting = c.Slot == nil or math.abs(c.Obj.AbsolutePosition.X - c.Slot.AbsolutePosition.X) < 1
+					if resting and fits(text) and air(place, box) < MIN_GAP and not s.FitOver then
+						s.FitOver = fmt("'%s' %s at rest on the tile's place %s (%.1f)", text:sub(1, 20), show(box), show(place), air(place, box))
+					end
+					if g.Kind ~= "hidden" and g.Ink and air(g.Ink, box) < MIN_GAP and not s.Hit then
+						s.Hit = fmt("'%s' %s on the %s %s (%.1f)", text:sub(1, 20), show(box), g.Kind, show(g.Ink), air(g.Ink, box))
+					end
+				end
+				return s
+			end
+			-- the actions at their times, every frame sampled, until the column has been empty 1 s after the last action
+			local function run(place, actions, maxS)
+				local out, t, quiet, ai, lastAt = {}, 0, 0, 1, 0
+				for _, a in ipairs(actions) do
+					lastAt = math.max(lastAt, a[1])
+				end
+				while t <= maxS do
+					while actions[ai] and actions[ai][1] <= t + 1e-6 do
+						actions[ai][2]()
+						ai = ai + 1
+					end
+					KC.advance(FRAME)
+					t = t + FRAME
+					local s = sample(t, place)
+					out[#out + 1] = s
+					if t > lastAt then
+						quiet = (s.N == 0) and (quiet + FRAME) or 0
+						if quiet >= 1 - 1e-6 then
+							break
+						end
+					end
+				end
+				return out
+			end
+			local function judge(tag, samples, place, case)
+				local hits, nHits, seen, fitOver, fitRun = {}, 0, {}, {}, 0
+				local hiddenN, blinks, wasHidden = 0, 0, nil
+				local lastKey = nil
+				for _, s in ipairs(samples) do
+					for _, text in ipairs(s.Texts) do
+						for _, want in ipairs(case.Texts) do
+							if text:find(want:sub(1, 20), 1, true) then
+								seen[want] = true
+							end
+						end
+					end
+					-- a fitting toast at rest on the tile's place for 0.5 s or more (a push-down of a frame or two is judged by
+					-- the hide count instead)
+					if s.FitOver and s.Docks > 0 then
+						fitRun = fitRun + FRAME
+						if fitRun >= 0.5 - 1e-6 and #fitOver < 3 and fitRun < 0.5 + FRAME - 1e-6 then
+							fitOver[#fitOver + 1] = fmt("t %.2f %s (the guide %s)", s.T, s.FitOver, s.Kind)
+						end
+					else
+						fitRun = 0
+					end
+					if s.Hit then
+						nHits = nHits + 1
+						if #hits < 4 then
+							hits[#hits + 1] = fmt("t %.2f %s, %d dock(s)", s.T, s.Hit, s.Docks)
+						end
+					end
+					local hidden = s.Kind == "hidden"
+					hiddenN = hiddenN + (hidden and 1 or 0)
+					if hidden and wasHidden == false then
+						blinks = blinks + 1
+					end
+					wasHidden = hidden
+					local key = fmt("%s %s, %d toast(s) [%s], %d dock(s), over %s", s.Kind, show(s.Ink), s.N, table.concat(s.Texts, " | "):sub(1, 60), s.Docks, tostring(s.Over))
+					if key ~= lastKey then
+						T.info(fmt("%s: t %.2f %s", tag, s.T, key))
+						lastKey = key
+					end
+				end
+				local lost = {}
+				for _, want in ipairs(case.Texts) do
+					if not seen[want] then
+						lost[#lost + 1] = "'" .. want:sub(1, 24) .. "'"
+					end
+				end
+				local last = samples[#samples]
+				T.check(#lost == 0, tag .. ": none lost", table.concat(lost, ", "))
+				T.check(nHits == 0, tag .. ": on every frame (1/30 s), the window docked or not, no toast within " .. MIN_GAP .. " px of the drawn guide",
+					fmt("%d frame(s): %s", nHits, table.concat(hits, "; ")))
+				T.check(#fitOver == 0, tag .. ": (decision 22, the gate's probe line) with a window docked, no toast that fits rests within " .. MIN_GAP .. " px of the tile's place for 0.5 s or more (also while the tile is aside)",
+					table.concat(fitOver, "; "))
+				if case.AllFit then
+					T.check(hiddenN == 0, tag .. ": (decision 35) with only toasts that fit, the tile never steps aside (not one frame)",
+						fmt("hidden in %d frame(s), %d hide(s)", hiddenN, blinks))
+				end
+				-- (decision 35) a toast pushed out by a newer one that fits vanishes at once: from the frame after the newer one
+				-- is raised until it has shown its time, the pushed-out one's card never shows (it waits, and comes back later)
+				for _, p in ipairs(case.Push or {}) do
+					local n, first = 0, nil
+					for _, s in ipairs(samples) do
+						if s.T > p[1] + 1e-6 and s.T < p[3] - 1e-6 then
+							for _, text in ipairs(s.Texts) do
+								if text:find(p[2]:sub(1, 20), 1, true) then
+									n = n + 1
+									first = first or s.T
+								end
+							end
+						end
+					end
+					T.check(n == 0, tag .. fmt(": (decision 35) '%s' pushed out at t %.1f vanishes at once (its card never shows again before t %.1f)", p[2]:sub(1, 24), p[1], p[3]),
+						fmt("%d frame(s), the first at t %s", n, first and fmt("%.2f", first) or "-"))
+				end
+				T.check(last.Kind == "tile" and sameBox(last.Ink, place) and last.N == 0, tag .. ": the column empty, the tile is back in its place",
+					fmt("%s %s at t %.2f (was %s), %d toast(s)", last.Kind, show(last.Ink), last.T, show(place), last.N))
+				T.info(fmt("%s: %d frames, hidden in %d, %d hide(s) after a shown frame", tag, #samples, hiddenN, blinks))
+			end
+			local CASES = {
+				{ Id = "short, short", Actions = { { 0, notify(SHORT2, "bad") }, { 1.2, notify(SHORT, "token") } }, Texts = { SHORT2, SHORT }, AllFit = true,
+					Push = { { 1.2, SHORT2, 1.2 + 4.5 } } },
+				{ Id = "tall, short, short", Actions = { { 0, notify(TALL) }, { 0.3, notify(SHORT, "token") }, { 0.6, notify(SHORT2, "bad") } }, Texts = { TALL, SHORT, SHORT2 },
+					Push = { { 0.3, TALL, 0.6 }, { 0.6, SHORT, 0.6 + 4.5 } } },
+				{ Id = "reopen 0.3 s", Actions = { { 0, notify(TALL) }, { 1.2, closeFeed }, { 1.5, openFeed } }, Texts = { TALL } },
+				{ Id = "reopen 1.2 s", Actions = { { 0, notify(TALL) }, { 1.2, closeFeed }, { 2.4, openFeed } }, Texts = { TALL } },
+				{ Id = "closed, toast, reopen", Actions = { { 0, closeFeed }, { 0.2, notify(TALL) }, { 0.5, openFeed } }, Texts = { TALL } },
+			}
+			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 } }) do
+				for _, case in ipairs(CASES) do
+					at(size[1], size[2], "hc o2 toast frames (" .. case.Id .. ")", function(tag)
+						tutorialFolded(feedWin.Step)
+						feedWin.Open()
+						local g = guideNow()
+						if not T.check(g.Kind == "tile" and #openDocks() >= 1, tag .. ": (setup) the lone tile shows beside the docked Food Machine", g.Kind) then
+							return
+						end
+						judge(tag, run(g.Ink, case.Actions, 45), g.Ink, case)
+					end)
+				end
+			end
+		end)
+		T.check(ok, "hc o2 toast frames: the cases ran", tostring(err))
+		restoreMeasure()
+		if before then
+			KC.toClient("TutorialState", before)
+			KC.advance(1)
+		else
+			tutorialOff()
+		end
+		KC.flushErrors("hc_o2_toast_frames")
 	end)
 
 	return S

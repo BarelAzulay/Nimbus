@@ -5904,6 +5904,250 @@ local function clientScenarios()
 				end)
 			end
 		end
+		-- (pitch4, lane hc-fold Task 5: the plan's Review Focus 5 and 2; red on the lane after Task 4: evidence\hc-fold\t5_red_*.log)
+		-- At 640x360 (where a toast meets the strip's place, decision 33 B), a watched raid with the tutorial's strip folded
+		-- (step 18), read every 0.1 s during the watch and every frame of 1/30 s after it:
+		--   RF5  a toast folds the strip, the watch starts (the tile beside the card) and ends while the toast still shows:
+		--        the strip comes back once, whole (its place and size before), only after both are gone (the watch over and
+		--        K.UNFOLD_HOLD, 1.5 s, since a toast card last met its place); no toast within 4 px of the drawn guide and
+		--        nothing of it under the card on any read
+		--   RF2  a toast, the watch card and a docked window at once (the Food Machine where this world has the pet, else the
+		--        Pet Index, opened during the watch; a level-up toast raised): on every read the drawn guide keeps 8 px off the
+		--        card and 4 px off the window and has no toast within 4 px of it; all gone (the toast, the window, the watch),
+		--        the strip is back whole within 2.5 s and stays
+		do
+			local FRAME = 1 / 30
+			local function toastBoxes()
+				local out = {}
+				for _, x in ipairs(toasts()) do
+					out[#out + 1] = { Box = edgeBox(x.Card), Text = tostring(x.Text) }
+				end
+				return out
+			end
+			local function dockBoxes()
+				local NK = client("UI/NeonKit")
+				local okD, list = pcall(function()
+					return NK.OpenDocks()
+				end)
+				local out = {}
+				for _, d in ipairs((okD and type(list) == "table") and list or {}) do
+					out[#out + 1] = { X = d.x0, Y = d.y0, R = d.x1, B = d.y1 }
+				end
+				return out
+			end
+			local function closeWindows()
+				for _, name in ipairs({ "Controllers/CareController", "Controllers/IndexController", "Controllers/MenuController" }) do
+					local m = client(name)
+					if m and type(m.Close) == "function" then
+						pcall(m.Close, true)
+					end
+				end
+				local MMC = client("Controllers/MainMenuController")
+				if MMC and type(MMC.CloseWindows) == "function" then
+					pcall(MMC.CloseWindows)
+				end
+			end
+			-- one read: the guide, the card's ink while it shows, the docks, the toasts; Meet: a toast within 4 px of `place`
+			-- (the strip's ink before); Bad: a toast within 4 px of the drawn guide, the guide within 8 px of the card's ink or
+			-- 4 px of a docked window
+			local function read(t, place, log)
+				local g = guideNow()
+				local top = part("TopCard")
+				local s = { T = t, Kind = g.Kind, Ink = g.Ink, Card = (top and shown(top)) and inkOf(top) or nil, Docks = dockBoxes(), Toasts = toastBoxes(), Bad = {}, Meet = false }
+				local drawn = g.Ink ~= nil and g.Kind ~= "hidden"
+				for _, c in ipairs(s.Toasts) do
+					if apart(place, c.Box) < 4 then
+						s.Meet = true
+					end
+					if drawn and apart(g.Ink, c.Box) < 4 then
+						s.Bad[#s.Bad + 1] = fmt("'%s' %s on the %s %s", c.Text:sub(1, 20), show(c.Box), g.Kind, show(g.Ink))
+					end
+				end
+				if drawn and s.Card and apart(g.Ink, s.Card) < 8 - 0.05 then
+					s.Bad[#s.Bad + 1] = fmt("the %s %s within 8 px of the card %s (%.1f)", g.Kind, show(g.Ink), show(s.Card), apart(g.Ink, s.Card))
+				end
+				for _, d in ipairs(s.Docks) do
+					if drawn and apart(g.Ink, d) < 4 then
+						s.Bad[#s.Bad + 1] = fmt("the %s %s on the window %s", g.Kind, show(g.Ink), show(d))
+					end
+				end
+				log[#log + 1] = s
+				return s
+			end
+			local function timeline(tag, log)
+				local line, prev = {}, nil
+				for _, s in ipairs(log) do
+					local texts = {}
+					for _, c in ipairs(s.Toasts) do
+						texts[#texts + 1] = c.Text:sub(1, 16)
+					end
+					local k = fmt("%s %s%s%s [%s]", s.Kind, show(s.Ink), s.Card and " +card" or "", #s.Docks > 0 and " +dock" or "", table.concat(texts, " | "))
+					if k ~= prev then
+						line[#line + 1] = fmt("t %.2f %s", s.T, k)
+						prev = k
+					end
+				end
+				T.info(tag .. ": " .. table.concat(line, ", "))
+			end
+			local function badReads(log)
+				local n, out = 0, {}
+				for _, s in ipairs(log) do
+					if #s.Bad > 0 then
+						n = n + 1
+						if #out < 3 then
+							out[#out + 1] = fmt("t %.2f %s", s.T, table.concat(s.Bad, "; "))
+						end
+					end
+				end
+				return n, table.concat(out, " | ")
+			end
+			local function stopRaid(b)
+				b.End({ Mode = "Raid", Outcome = "Win", Won = true, Spectator = true, Reason = "BossDown", Rewards = {} })
+			end
+			-- the tutorial at step 18, folded -> its strip's ink (nil when the strip does not show), the folded flag, the state
+			local function stripUp()
+				local saved = (TC and type(TC.GetState) == "function") and TC.GetState() or nil
+				KC.toClient("TutorialState", tutorialAt(18))
+				KC.advance(5)
+				local folded = foldCard()
+				if folded then
+					KC.advance(1)
+				end
+				local g0 = guideNow()
+				return g0.Kind == "strip" and g0.Ink or nil, folded, saved, g0.Kind
+			end
+			local function putBack(folded, saved)
+				if folded then
+					local tutGui = pg():FindFirstChild("NimbusTutorial")
+					local t = tutGui and tutGui:FindFirstChild("Toggle", true)
+					if t then
+						Mock.Click(t)
+						KC.advance(0.6)
+					end
+				end
+				KC.toClient("TutorialState", saved or tutorialOffState())
+				KC.advance(1.2)
+			end
+			at(640, 360, true, "I16 RF5: a watch that ends while a toast folds the strip", function(tag)
+				local place, folded, saved, kind0 = stripUp()
+				if T.check(place ~= nil, tag .. ": (setup) the folded strip shows", kind0) then
+					local log, t = {}, 0
+					KC.toClient("Notify", "+25 cloud tokens", "token", 4)
+					for _ = 1, 15 do
+						KC.advance(FRAME)
+						t = t + FRAME
+						read(t, place, log)
+					end
+					local b = battle("Raid", { Watch = true })
+					if T.check(b ~= nil, tag .. ": (setup) the watch starts") then
+						for _ = 1, 15 do
+							b.Run(0.1)
+							t = t + 0.1
+							read(t, place, log)
+						end
+						stopRaid(b)
+						t = t + 0.1
+						local tEnd = t
+						read(t, place, log)
+						for _ = 1, math.floor(7 / FRAME) do
+							KC.advance(FRAME)
+							t = t + FRAME
+							read(t, place, log)
+						end
+						timeline(tag, log)
+						local backs, lastMeet, firstTile = {}, nil, nil
+						for i, s in ipairs(log) do
+							if s.Meet then
+								lastMeet = s.T
+							end
+							firstTile = firstTile or (s.Kind == "tile" and s.T or nil)
+							if s.Kind == "strip" and i > 1 and log[i - 1].Kind ~= "strip" then
+								backs[#backs + 1] = fmt("%.2f", s.T)
+							end
+						end
+						local want = math.max(tEnd, (lastMeet or -math.huge) + 1.5)
+						local back = tonumber(backs[1] or "")
+						T.check(firstTile ~= nil and firstTile < 0.5, tag .. ": (setup) the toast folds the strip before the watch starts", fmt("the tile first at t %s", tostring(firstTile)))
+						T.check(#backs == 1, tag .. ": (Review Focus 5) the strip comes back once", fmt("%d time(s): t %s", #backs, table.concat(backs, ", ")))
+						T.check(back ~= nil and back >= want - FRAME - 1e-6, tag .. ": (Review Focus 5) only after both are gone (the watch over, no toast card on its place for 1.5 s)",
+							fmt("back at t %s; the watch over at t %.2f, a toast on its place last at t %s", backs[1] or "never", tEnd, lastMeet and fmt("%.2f", lastMeet) or "-"))
+						local last = log[#log]
+						T.check(last.Kind == "strip" and sameBox(last.Ink, place), tag .. ": (Review Focus 5) the strip back whole in its place and size",
+							fmt("%s %s, before %s", last.Kind, show(last.Ink), show(place)))
+						local n, how = badReads(log)
+						T.check(n == 0, tag .. ": on every read no toast within 4 px of the drawn guide and nothing of it within 8 px of the card", fmt("%d read(s): %s", n, how))
+					end
+				end
+				putBack(folded, saved)
+			end)
+			at(640, 360, true, "I16 RF2: a toast, the watch card and a docked window at once", function(tag)
+				local place, folded, saved, kind0 = stripUp()
+				if T.check(place ~= nil, tag .. ": (setup) the folded strip shows", kind0) then
+					local b = battle("Raid", { Watch = true })
+					if T.check(b ~= nil, tag .. ": (setup) the watch starts") then
+						b.Run(1)
+						local which = "the Food Machine"
+						local CC = client("Controllers/CareController")
+						if CC and type(CC.Open) == "function" then
+							pcall(CC.Open, "Feed", { Slot = 4 })
+						end
+						b.Run(2)
+						if #dockBoxes() == 0 then
+							which = "the Pet Index"
+							KC.toClient("OpenPanel", "Index", nil)
+							b.Run(2.5)
+						end
+						local top = part("TopCard")
+						if T.check(#dockBoxes() >= 1 and top ~= nil and shown(top), tag .. ": (setup) the watch card and a docked window show (" .. which .. ")",
+							fmt("%d dock(s), the card %s", #dockBoxes(), tostring(top ~= nil and shown(top)))) then
+							local log, t = {}, 0
+							KC.toClient("Notify", "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "good", 3)
+							for _ = 1, 40 do
+								b.Run(0.1)
+								t = t + 0.1
+								read(t, place, log)
+							end
+							closeWindows()
+							for _ = 1, 10 do
+								b.Run(0.1)
+								t = t + 0.1
+								read(t, place, log)
+							end
+							stopRaid(b)
+							t = t + 0.1
+							local tGone = t
+							read(t, place, log)
+							for _ = 1, math.floor(4 / FRAME) do
+								KC.advance(FRAME)
+								t = t + FRAME
+								read(t, place, log)
+							end
+							timeline(tag, log)
+							local n, how = badReads(log)
+							T.check(n == 0, tag .. ": (Review Focus 2) on every read the drawn guide keeps 8 px off the card and 4 px off the window, and no toast within 4 px of it",
+								fmt("%d read(s): %s", n, how))
+							local backAt = nil
+							for _, s in ipairs(log) do
+								if s.T >= tGone - 1e-6 then
+									if s.Kind == "strip" and sameBox(s.Ink, place) then
+										backAt = backAt or s.T
+									else
+										backAt = nil
+									end
+								end
+							end
+							T.check(backAt ~= nil and backAt - tGone <= 2.5 + 1e-6, tag .. ": (Review Focus 2) all gone (the toast, the window, the watch), the strip is back whole within 2.5 s and stays",
+								fmt("back at t %s, all gone at t %.2f; at the end %s %s, before %s", backAt and fmt("%.2f", backAt) or "never (to the end)", tGone, log[#log].Kind, show(log[#log].Ink), show(place)))
+						else
+							stopRaid(b)
+						end
+					end
+				end
+				closeWindows()
+				KC.advance(1)
+				putBack(folded, saved)
+			end)
+		end
 		KC.flushErrors("hc_i16_watching_strip")
 	end)
 

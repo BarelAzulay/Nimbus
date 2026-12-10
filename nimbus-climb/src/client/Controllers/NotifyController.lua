@@ -989,6 +989,12 @@ local function toastPlacement(noGuide)
 	-- none fits a toast at all (a phone in a fight: the owner's call, playtest 1128 group A "held"), its corner as before,
 	-- inside the screen, and no toast on a TOAST_KEEP_CLEAR button (it waits for room instead)
 	local panels, keep = toastObstacles(noGuide)
+	-- (pitch4, owner decision 35) the tutorial's guide is one of them (beside a docked window): trimToasts drops a toast it
+	-- pushes out at once
+	local guided = false
+	for _, p in ipairs(panels) do
+		guided = guided or p.Guide == true
+	end
 	local base = { Right = right, Top = top, Width = width }
 	local room = columnRoom(base, panels)
 	if #panels > 0 and room < (2 * MIN_TOAST_H + TOAST_GAP) * k then
@@ -1171,6 +1177,7 @@ local function toastPlacement(noGuide)
 		Bottom = bottom,
 		Keep = keepY,
 		Width = design, -- design px
+		Guide = guided or nil, -- (pitch4, decision 35) the tutorial's guide kept clear of
 	}
 end
 
@@ -1326,7 +1333,18 @@ local function trimToasts()
 			end
 			table.insert(waiting, at, entry)
 		end
+		-- (pitch4, owner decision 35) beside a docked window with the tutorial's guide kept clear of, the toast pushed out
+		-- goes at once, as one sent to wait before it slid in does (dismissToast): its 0.4 s slide-out, its slot pushed down
+		-- under the newer toast, lay over Nimbus' lone tile's place, and the tile stepped aside for a toast that fits
+		if place.Guide then
+			toast.Shown = false
+		end
 		dismissToast(toast)
+	end
+	-- (pitch4, the decision 31 minors) the column placed again: TutorialController holds the guide's toast state from a
+	-- window (re)opening or closing until this moves (the column's next placement with the new window)
+	if UI.Gui then
+		UI.Gui:SetAttribute("ColumnSeq", (tonumber(UI.Gui:GetAttribute("ColumnSeq")) or 0) + 1)
 	end
 end
 
