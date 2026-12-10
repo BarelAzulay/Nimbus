@@ -167,6 +167,8 @@ local K = {
 	DOCK_WAIT = 1, -- (held-calls O2, stand-in gate 2) at most this long out of sight while a closed window's dock is still listed
 	TOAST_AIR = 4, -- (held-calls O2, owner decision 31) screen px of ink a toast card keeps off the lone tile, else it steps aside
 	WATCH_GAP = 8, -- (pitch4 raidfold) screen px of ink the lone tile beside a phone spectator's card keeps off a piece over it
+	UNFOLD_HOLD = 1.5, -- (pitch4 stripfold, owner decision 33 B; Gemini's 1.5 s, kept) s the strip folded for a toast stays the
+	-- lone tile after the last toast card has left its place, so a burst of toasts does not fold and unfold it each time
 	PORTRAIT_STEP = 1 / 30,
 	PORTRAIT_FOLDED_STEP = 1 / 15, -- the folded bubble keeps flapping at half the rate (bug batch 2 #23; phone battery)
 	FINALE_SECONDS = 4.5,
@@ -1889,7 +1891,9 @@ local function layout()
 		local x1, y1 = left + stripW * k, top + h2
 		local g = K.GAP * k
 		local meets = side ~= nil and left < side.x1 + g and x1 > side.x0 - g and top < side.y1 + g and y1 > side.y0 - g
-		stripChip = stripW < K.STRIP_MIN_W or meets or dockBlocked or (v == nil and y1 > bottomLimit)
+		-- (pitch4 stripfold, owner decision 33 B) with no window open the strip folds to Nimbus' lone tile while a toast card
+		-- stands over its place (S.toastFold: TutorialController.Step), the toast keeping its usual place
+		stripChip = stripW < K.STRIP_MIN_W or meets or dockBlocked or (v == nil and y1 > bottomLimit) or (v == nil and S.toastFold == true)
 		if stripChip then
 			-- (look:fix6b2 N1) the chip's spot keeps STRIP_DOCK_GAP of air off every HUD piece round it (the column, the keys,
 			-- the vitals block, the top-left panel, each piece of the top-right stack - the wallet strips, the Gift tile, the
@@ -2039,7 +2043,9 @@ local function layout()
 				if slot then
 					blocks[#blocks + 1] = slot
 				end
-				local found = search()
+				-- (pitch4 stripfold B) folded for a toast, the tile keeps the strip's own corner (its portrait's place, 6 px up and
+				-- left): nothing moved, the strip unfolds where it stood. Beside a window or a spectator's card it seeks its spot
+				local found = (S.toastFold == true and v == nil and #Cover.blocks() == 0) or search()
 				if not found and (slot or vitalsRect()) then
 					blocks = bottomLeftRects(true)
 					found = search()
@@ -5235,6 +5241,43 @@ function R.toastYield()
 	return false
 end
 
+-- (pitch4 stripfold, owner decision 33 B) true while a shown toast card's ink meets the folded strip's place, K.TOAST_AIR of
+-- air: its place as it stood before it folded to the tile for the toast (S.stripPlace, so the tile it folds to never unfolds
+-- it). A card sliding in counts at its slot too (where it comes to rest: the strip has gone before the card reaches it,
+-- whatever runs first in a frame); one that has rested counts as drawn (sliding out, it leaves the place as it goes)
+function R.toastOverStrip()
+	if not S.toastFold then
+		S.stripPlace = Cover.guideInk()
+	end
+	local place = S.stripPlace
+	local pg = playerGui()
+	local notify = pg and pg:FindFirstChild("NimbusNotify")
+	local stack = place and notify and notify:IsA("ScreenGui") and notify.Enabled and notify:FindFirstChild("ToastStack", true)
+	if not (stack and shownIn(stack, notify)) then
+		return false
+	end
+	local a = K.TOAST_AIR
+	local rested = S.cardRested or setmetatable({}, { __mode = "k" }) -- (the cards seen at rest in their slot)
+	S.cardRested = rested
+	local over = false
+	for _, slot in ipairs(stack:GetChildren()) do
+		local card = slot:IsA("GuiObject") and slot.Visible and slot:FindFirstChild("Toast")
+		if card and card:IsA("GuiObject") and card.Visible and card.AbsoluteSize.X > 1 and card.AbsoluteSize.Y > 1 then
+			local r = inkRect(card)
+			local dx = card.AbsolutePosition.X - slot.AbsolutePosition.X
+			if math.abs(dx) <= 0.5 then
+				rested[card] = true
+			end
+			for _, d in ipairs(rested[card] and { 0 } or { 0, dx }) do
+				if r.x0 - d < place.x1 + a and place.x0 - a < r.x1 - d and r.y0 < place.y1 + a and place.y0 - a < r.y1 then
+					over = true
+				end
+			end
+		end
+	end
+	return over
+end
+
 -- (playtest 2026-11-28 C4 review 2) a change of device: the shown step's body and objective in the new words, in place.
 -- Through applyState a step that names a key read as new words from Nimbus: a card the player had folded unfolded again
 -- (S.manual) and the body typed out again at every switch between touch and keyboard on a touch laptop
@@ -5310,6 +5353,25 @@ function TutorialController.Step(dt)
 	-- under every window, it also went where nothing lay over it, as the Gifts window and an NPC's dialog at 1920 x 1080), read
 	-- every COVER_EVERY s and at once when a window comes or goes. Written only while the panel shows (C17 review: a guide
 	-- sent away under a window popped back in for its slide-out); the slide-out's end makes it whole again
+	if S.shown and UI.Slide then
+		-- (pitch4 stripfold, owner decision 33 B; decision 31's "the guide gives way to a toast" with no window open) the
+		-- folded strip folds to Nimbus' lone tile in its own corner while a toast card stands over its place, read every
+		-- frame; it unfolds K.UNFOLD_HOLD s after the last card has left the place (a second toast within the hold keeps it
+		-- folded). Not beside a window or a spectator's card (the tile already, O2 / raidfold)
+		local can = not covered and collapsed() and (S.toastFold == true or not S.stripChip)
+		local over = can and R.toastOverStrip() == true
+		if over or not S.toastFold then
+			S.toastClearAt = nil
+		elseif not S.toastClearAt then
+			S.toastClearAt = S.clock -- (the first frame no card meets the place)
+		end
+		local fold = over or (can and S.toastFold == true and S.clock - S.toastClearAt < K.UNFOLD_HOLD - 1e-6)
+		if fold ~= (S.toastFold == true) then
+			S.toastFold = fold or nil
+			S.toastClearAt = nil
+			safe("layout", layout)
+		end
+	end
 	if S.shown and UI.Slide then
 		-- (held-calls O2, owner decision 31) the lone tile beside a docked window steps aside while a toast stands over its
 		-- place (R.toastYield: one too tall for the room above it), read every frame so it goes as the toast is placed there

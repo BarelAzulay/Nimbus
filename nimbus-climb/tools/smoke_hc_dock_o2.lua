@@ -43,7 +43,12 @@
 --                        window (568x320: no worse than the tutorial off); the toast gone, the tile is back in its place.
 --                        Through a toast's life (expiry, the window closed, the tutorial's next step, a second toast raised
 --                        before or after it) the drawn tile never has a toast within MIN_GAP of it, it is out of sight only
---                        while a toast stands over its place, and it never stays hidden once the toast has gone
+--                        while a toast stands over its place, and it never stays hidden once the toast has gone.
+--                        (pitch4 stripfold, owner decision 33 B) With no window open at 640x360 and 667x375, one toast
+--                        and two 0.3 s apart judged on every frame: while a toast card stands over the folded strip's place
+--                        the strip shows as the lone tile, no toast on the tile, folded until the last card has left (the
+--                        second waits its turn), unfolded K.UNFOLD_HOLD (1.5 s, +- a frame) after, not before; the toasts
+--                        rest where they do with the tutorial off; 844x390 unchanged
 --   hc_o2_close          (Opus stand-in gate 2, round 1) beside the Pet Index, the Food Machine, the Dungeon and the Ring
 --                        window at 640x360, 667x375 and 844x390, the guide judged on every frame of 1/30 s while the window
 --                        opens (30 frames) and closes (75): never off the screen, on a touch key, a menu tile or the shown
@@ -1212,6 +1217,186 @@ local function clientScenarios()
 							texts[#texts + 1] = SHORT
 						end
 						judgeTile(tag, samples, g.Ink, texts)
+					end)
+				end
+			end
+			-- (pitch4 stripfold, owner decision 33 pick B; lane hc-fold, red on the lane after Task 3: evidence\hc-fold\t4_red_*.log)
+			-- with no window open a toast keeps its usual place and the folded strip folds to Nimbus' lone tile while a toast card
+			-- stands over the strip's place; one toast, then two raised 0.3 s apart (B: "two toasts work as today": the same
+			-- cards on the same frames as with the tutorial off), judged on every frame of 1/30 s: while any toast card comes within MIN_GAP of the strip's place the guide shows as
+			-- the lone tile, and no toast comes within MIN_GAP of the tile; from the fold until the last card has left the
+			-- place it stays folded (between the two toasts too); it unfolds K.UNFOLD_HOLD (1.5 s, +- one frame) after the last
+			-- card leaves the place, not before, to the strip's own place and size; each toast rests where it does with the
+			-- tutorial off (the same toasts raised the same way). At 844x390 no toast meets the strip: nothing changes (the strip as before on every frame, the toast
+			-- where it rests with the tutorial off)
+			local FOLD_STEP, HOLD, FRAME = 14, 1.5, 1 / 30
+			local ONE, TWO = "+25 cloud tokens", "Not enough cloud tokens"
+			local function textOf(c)
+				return c.Label and tostring(c.Label.Text) or ""
+			end
+			-- the shown toast's card reading `text`, resting at its slot -> its ink, nil when none rests
+			local function restingBox(text)
+				for _, c in ipairs(toasts()) do
+					if textOf(c):find(text, 1, true) and (c.Slot == nil or math.abs(c.Obj.AbsolutePosition.X - c.Slot.AbsolutePosition.X) < 1) then
+						return c.Box
+					end
+				end
+				return nil
+			end
+			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+				local folds = size[1] < 844
+				for _, two in ipairs({ false, true }) do
+					at(size[1], size[2], "hc o2 strip vs toast, no window" .. (two and ", two toasts 0.3 s apart" or ", one toast"), function(tag)
+						-- the toasts raised (ONE, then TWO 0.3 s later where `two`), every frame of 1/30 s read against `place` (the
+						-- strip's ink, nil with the tutorial off) until both are read, the column empty for 2 s (a toast sent to wait
+						-- comes back 0.3 s after the column has room) and the hold long over ->
+						-- the samples, the texts read, each toast's first resting ink, the last frame a card met the place
+						local function run(place)
+							KC.toClient("Notify", ONE, "token", 3)
+							local samples, t, raised = {}, 0, { [ONE] = true }
+							local seen, rest, lastMeet, quiet = {}, {}, nil, 0
+							for _ = 1, math.floor(14 / FRAME) do
+								KC.advance(FRAME)
+								t = t + FRAME
+								if two and not raised[TWO] and t >= 0.3 - 1e-6 then
+									KC.toClient("Notify", TWO, "bad", 3)
+									raised[TWO] = true
+								end
+								local now = guideNow()
+								local s = { T = t, Kind = now.Kind, Ink = now.Ink, Meet = nil, OnTile = nil, Cards = {} }
+								for _, c in ipairs(toasts()) do
+									local text = textOf(c)
+									s.Cards[#s.Cards + 1] = text
+									for _, want in ipairs({ ONE, TWO }) do
+										if text:find(want, 1, true) then
+											seen[want] = true
+											rest[want] = rest[want] or restingBox(want)
+										end
+									end
+									if place and air(place, c.Box) < MIN_GAP then
+										s.Meet = s.Meet or fmt("'%s' %s air %.1f", text, show(c.Box), air(place, c.Box))
+									end
+									if place and now.Kind == "tile" and now.Ink and air(now.Ink, c.Box) < MIN_GAP then
+										s.OnTile = s.OnTile or fmt("'%s' %s on the tile %s, air %.1f", text, show(c.Box), show(now.Ink), air(now.Ink, c.Box))
+									end
+								end
+								samples[#samples + 1] = s
+								if s.Meet then
+									lastMeet = t
+								end
+								quiet = (#s.Cards == 0) and (quiet + FRAME) or 0
+								if seen[ONE] and (not two or seen[TWO]) and quiet >= 2 - 1e-6 and t > (lastMeet or 0) + HOLD + 1 then
+									break
+								end
+							end
+							return samples, seen, rest, lastMeet
+						end
+						tutorialOff()
+						local offSamples, _, offBox = run(nil)
+						tutorialFolded(FOLD_STEP)
+						local g = guideNow()
+						if not T.check(g.Kind == "strip" and g.Ink ~= nil and #openDocks() == 0 and #toasts() == 0, tag .. ": (setup) the folded strip shows with no window open and no toast", g.Kind .. " " .. show(g.Ink)) then
+							return
+						end
+						local place = g.Ink
+						local samples, seen, rest, lastMeet = run(place)
+						local firstTile, tBack = nil, nil
+						for _, s in ipairs(samples) do
+							if s.Kind == "tile" then
+								firstTile = firstTile or s.T
+							elseif s.Kind == "strip" and lastMeet and s.T > lastMeet + 1e-6 and not tBack then
+								tBack = s.T
+							end
+						end
+						local last = samples[#samples]
+						T.info(fmt("%s: the strip's place %s; %d frames, a toast on the place in the last at t %s, the tile first at t %s, the strip back at t %s; resting %s / %s, tutorial off %s / %s",
+							tag, show(place), #samples, lastMeet and fmt("%.3f", lastMeet) or "-", firstTile and fmt("%.3f", firstTile) or "-", tBack and fmt("%.3f", tBack) or "-",
+							show(rest[ONE]), show(rest[TWO]), show(offBox[ONE]), show(offBox[TWO])))
+						T.check(seen[ONE] == true and (not two or seen[TWO] == true), tag .. ": none lost: every toast raised was read",
+							fmt("'%s' %s, '%s' %s", ONE, tostring(seen[ONE] == true), TWO, tostring(seen[TWO] == true)))
+						-- the toast keeps its usual place (option B: nothing moves into the play view; at 844x390 the rects equal today's),
+						-- and the toasts work as today (B: "two toasts work as today: one shows, the second waits" where the room holds
+						-- one): the same cards on the same frames as with the tutorial off
+						local differ, nDiffer = {}, 0
+						for i = 1, math.max(#samples, #offSamples) do
+							local a, b = samples[i] and table.concat(samples[i].Cards, " | ") or "", offSamples[i] and table.concat(offSamples[i].Cards, " | ") or ""
+							if a ~= b then
+								nDiffer = nDiffer + 1
+								if #differ < 3 then
+									differ[#differ + 1] = fmt("frame %d: '%s', tutorial off '%s'", i, a, b)
+								end
+							end
+						end
+						local most = 0
+						for _, s in ipairs(offSamples) do
+							most = math.max(most, #s.Cards)
+						end
+						T.info(fmt("%s: with the tutorial off at most %d toast card(s) show at once", tag, most))
+						-- the cards' timeline, each run (the frames where the shown cards change)
+						for _, run2 in ipairs({ { "tutorial off", offSamples }, { "the strip up", samples } }) do
+							local line, prev = {}, nil
+							for _, s in ipairs(run2[2]) do
+								local k = table.concat(s.Cards, " | ") .. " / " .. s.Kind
+								if k ~= prev then
+									line[#line + 1] = fmt("t %.2f [%s]", s.T, k)
+									prev = k
+								end
+							end
+							T.info(fmt("%s: %s: %s", tag, run2[1], table.concat(line, ", ")))
+						end
+						T.check(nDiffer == 0, tag .. ": the toasts show as with the tutorial off (the same cards on the same frames)", fmt("%d frame(s): %s", nDiffer, table.concat(differ, "; ")))
+						for _, text in ipairs(two and { ONE, TWO } or { ONE }) do
+							T.check(sameBox(rest[text], offBox[text]), tag .. fmt(": '%s' rests where it does with the tutorial off", text),
+								fmt("%s, tutorial off %s", show(rest[text]), show(offBox[text])))
+						end
+						if not folds then
+							local moved, met = {}, {}
+							for _, s in ipairs(samples) do
+								if not (s.Kind == "strip" and sameBox(s.Ink, place)) and #moved < 3 then
+									moved[#moved + 1] = fmt("t %.3f %s %s", s.T, s.Kind, show(s.Ink))
+								end
+								if s.Meet and #met < 3 then
+									met[#met + 1] = fmt("t %.3f %s", s.T, s.Meet)
+								end
+							end
+							T.check(#met == 0, tag .. ": no toast comes within " .. MIN_GAP .. " px of the strip (the corner under the coins holds it)", table.concat(met, "; "))
+							T.check(#moved == 0, tag .. ": nothing changes: the strip shows in its place on every frame of the toasts' life", table.concat(moved, "; "))
+							return
+						end
+						if not T.check(lastMeet ~= nil, tag .. ": (setup) a toast card stood over the strip's place (the room left of the coins)", show(place)) then
+							return
+						end
+						local notTile, onTile, unfolded = {}, {}, {}
+						local nNot, nOn = 0, 0
+						for _, s in ipairs(samples) do
+							if s.Meet and s.Kind ~= "tile" then
+								nNot = nNot + 1
+								if #notTile < 3 then
+									notTile[#notTile + 1] = fmt("t %.3f %s, %s", s.T, s.Kind, s.Meet)
+								end
+							end
+							if s.OnTile then
+								nOn = nOn + 1
+								if #onTile < 3 then
+									onTile[#onTile + 1] = fmt("t %.3f %s", s.T, s.OnTile)
+								end
+							end
+							if firstTile and s.T >= firstTile and s.T < (tBack or math.huge) - 1e-6 and s.Kind ~= "tile" and #unfolded < 3 then
+								unfolded[#unfolded + 1] = fmt("t %.3f %s", s.T, s.Kind)
+							end
+						end
+						T.check(nNot == 0, tag .. ": on every frame a toast card comes within " .. MIN_GAP .. " px of the strip's place the guide shows as Nimbus' lone tile",
+							fmt("%d frame(s): %s", nNot, table.concat(notTile, "; ")))
+						T.check(nOn == 0, tag .. ": no toast comes within " .. MIN_GAP .. " px of the shown tile", fmt("%d frame(s): %s", nOn, table.concat(onTile, "; ")))
+						T.check(firstTile ~= nil and #unfolded == 0, tag .. ": folded from the fold until it unfolds (past the last card's leaving" .. (two and ", between the two toasts too)" or ")"),
+							table.concat(unfolded, "; "))
+						-- the last card leaves the place on the frame after the last one it met it on
+						local leave = lastMeet + FRAME
+						T.check(tBack ~= nil and math.abs(tBack - (leave + HOLD)) <= FRAME + 1e-6,
+							tag .. fmt(": the strip unfolds %.1f s (+- one frame) after the last card leaves its place, not before", HOLD),
+							fmt("the last card left at t %.3f, the strip back at t %s (want %.3f)", leave, tBack and fmt("%.3f", tBack) or "never", leave + HOLD))
+						T.check(last.Kind == "strip" and sameBox(last.Ink, place), tag .. ": the strip back whole in its place and size",
+							fmt("%s %s, before %s", last.Kind, show(last.Ink), show(place)))
 					end)
 				end
 			end
