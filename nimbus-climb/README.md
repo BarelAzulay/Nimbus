@@ -387,7 +387,9 @@ window, or only Nimbus' tile shows where the strip has no room (on most phones h
 nothing while the window is open, and the full strip is back when it closes. A message that pops up meanwhile keeps
 clear of the strip and the tile wherever the room beside the window holds it (where it holds only one, the next waits
 its turn); a message too tall for the room above the tile, such as the Food Machine's feed message on a small phone,
-has the tile step aside until it goes, and the tile comes back. The **Skip tutorial** link
+has the tile step aside until it goes, and the tile comes back. On a phone watching a fight from the stands, the battle
+card keeps its place at the top and the strip folds to Nimbus' tile beside it (a tap on the tile does nothing during the
+watch); the whole strip is back when the watch ends. The **Skip tutorial** link
 ends it (it asks first). Your step is saved, so the tutorial continues where you left off.
 
 ## The village

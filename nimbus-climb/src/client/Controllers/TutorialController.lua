@@ -166,6 +166,7 @@ local K = {
 	COVER_EVERY = 0.15, -- (C17 review) seconds between two reads of a covering window's ink over the guide (Cover.underWindow)
 	DOCK_WAIT = 1, -- (held-calls O2, stand-in gate 2) at most this long out of sight while a closed window's dock is still listed
 	TOAST_AIR = 4, -- (held-calls O2, owner decision 31) screen px of ink a toast card keeps off the lone tile, else it steps aside
+	WATCH_GAP = 8, -- (pitch4 raidfold) screen px of ink the lone tile beside a phone spectator's card keeps off a piece over it
 	PORTRAIT_STEP = 1 / 30,
 	PORTRAIT_FOLDED_STEP = 1 / 15, -- the folded bubble keeps flapping at half the rate (bug batch 2 #23; phone battery)
 	FINALE_SECONDS = 4.5,
@@ -1394,6 +1395,11 @@ function R.tileTap()
 	if S.windowOpen then
 		return nil
 	end
+	-- (pitch4 raidfold, owner decision 38) the lone tile beside a phone spectator's card does nothing either (its card would
+	-- lie over the watch)
+	if S.stripChip and Cover.watchCard() then
+		return nil
+	end
 	return "open"
 end
 
@@ -1868,8 +1874,10 @@ local function layout()
 			end
 			-- (held-calls O2, the owner's pick DOCK-B A) the strip narrows to the room left of a docked window it would meet,
 			-- STRIP_DOCK_GAP of air past its own wood edge (whole beside the Pet Garden and the Food Machine at 844 x 390);
-			-- under STRIP_MIN_W it folds to the portrait chip below, whose spot keeps clear of the window too
-			for _, d in ipairs(Cover.docks()) do
+			-- under STRIP_MIN_W it folds to the portrait chip below, whose spot keeps clear of the window too. (pitch4 raidfold,
+			-- owner decision 38 A) A phone spectator's card is one of them (Cover.blocks): the strip folds beside it as beside a
+			-- window, the card keeps its top-band place
+			for _, d in ipairs(Cover.blocks()) do
 				if d.x1 > left and d.y1 > top and d.y0 < top + h2 then
 					rightLimit = math.min(rightLimit, d.x0 - K.STRIP_DOCK_GAP - K.STRIP_EDGE * k)
 				end
@@ -1913,19 +1921,21 @@ local function layout()
 					end
 				end
 				wide[#wide + 1] = thumbstickRect(area)
-				-- (held-calls O2) and off every docked window: the lone tile stands beside it, never under it
-				for _, r in ipairs(Cover.docks()) do
+				-- (held-calls O2) and off every docked window (pitch4 raidfold: and a phone spectator's card): the lone tile stands
+				-- beside it, never under it
+				for _, r in ipairs(Cover.blocks()) do
 					wide[#wide + 1] = r
 				end
 			end
 			local blocks = bottomLeftRects()
-			-- `foot`: the air the spot keeps off the screen's foot (the edge unless given)
-			local function clear(l, t, col, gap, foot)
+			-- `foot`: the air the spot keeps off the screen's foot (the edge unless given); `high`: the highest top it may have (the
+			-- edge unless given)
+			local function clear(l, t, col, gap, foot, high)
 				local m = gap and (gap - 0.5) or d
 				local function meets(r)
 					return r ~= nil and r.x1 > l - m and r.x0 < l + chipH + m and r.y1 > t - m and r.y0 < t + chipH + m
 				end
-				if t < edge or l + chipH > area.X - edge or meets(col) or meets(arenaSideRect()) then
+				if t < (high or edge) - 0.5 or l + chipH > area.X - edge or meets(col) or meets(arenaSideRect()) then
 					return false
 				end
 				if not v and (l < edge or t + chipH > area.Y - (foot or edge)) then
@@ -1996,6 +2006,12 @@ local function layout()
 				-- gate 2) MIN_AIR is inside a phone's home-indicator / gesture edge: safe only because the tile takes no tap
 				-- beside a docked window (R.tileTap is nil there). Should T1's answer make it take one, this spot goes back to
 				-- the touch edge (K.TOUCH_EDGE) first (R.tileTap's comment)
+				-- (pitch4 raidfold, owner decision 38 A) beside a phone spectator's card the tile stands right of it, after its own
+				-- corner (Cover.watchSpots: level with the card's top, else WATCH_GAP under the piece over it; each spot its own Gap
+				-- and highest top)
+				for i, s in ipairs(Cover.watchSpots(chipH)) do
+					table.insert(spots, 1 + i, s)
+				end
 				if #Cover.docks() > 0 then
 					table.insert(spots, 1, { edge, area.Y - K.MIN_AIR - chipH, K.MIN_AIR })
 				end
@@ -2006,7 +2022,7 @@ local function layout()
 							if stick and stick.x1 > l - gap and stick.x0 < l + chipH + gap and stick.y1 > t - gap and stick.y0 < t + chipH + gap then
 								l = stick.x1 + gap
 							end
-							if clear(l, t, col, gap, s[3]) then
+							if clear(l, t, col, s.Gap or gap, s[3], s.Top) then
 								left, top = l, t
 								return true
 							end
@@ -2064,7 +2080,7 @@ local function layout()
 	-- tile into the strip (or back) beside one: it is put in its new place at once, not slid there. The 0.25 s slide carried
 	-- the strip from the tile's spot at the screen's foot up across the vitals and the menu column when the window closed
 	-- (and the tile down from the strip's place when it opened). Every other move slides as before
-	local docked = #Cover.docks() > 0
+	local docked = #Cover.blocks() > 0 -- (pitch4 raidfold: a phone spectator's card too; the tile never slides across it)
 	local jump = S.placedDocked ~= nil and (docked ~= S.placedDocked or (docked and S.placedChip ~= (folded and stripChip)))
 	S.placedDocked, S.placedChip = docked, folded and stripChip
 	if S.placed ~= goal then
@@ -5079,6 +5095,81 @@ function Cover.docks()
 	return out
 end
 
+-- (pitch4 raidfold, owner decision 38 A) a phone spectator's battle card on screen (BattleController's TopCard while its
+-- WatchDock attribute is set) in the guide's gui px with its 2 px edge and 6 px hard shadow, { x0, y0, x1, y1 }; nil when
+-- none shows
+function Cover.watchCard()
+	local pg = playerGui()
+	local battle = pg and pg:FindFirstChild("NimbusBattle")
+	local top = battle and battle:IsA("ScreenGui") and battle.Enabled and battle:FindFirstChild("TopCard", true)
+	if not (top and top:IsA("GuiObject") and top:GetAttribute("WatchDock") and top.AbsoluteSize.X > 0 and shownIn(top, battle)) then
+		return nil
+	end
+	local r = rectOf(top, insetShift(battle))
+	return { x0 = r.x0 - 2, y0 = r.y0 - 2, x1 = r.x1 + 6, y1 = r.y1 + 6 }
+end
+
+-- (pitch4 raidfold) what the folded strip yields to, as to a docked window: the docked windows and a phone spectator's card
+function Cover.blocks()
+	local out = Cover.docks()
+	local wc = Cover.watchCard()
+	if wc then
+		out[#out + 1] = wc
+	end
+	return out
+end
+
+-- (pitch4 raidfold, owner decision 38 A; Gemini's "8 px aligned with the coin pill", kept) the lone tile's spots beside a
+-- phone spectator's card, gui px, highest first: right of the card, STRIP_DOCK_GAP off its shadow; level with the card's
+-- top (its ink's), else WATCH_GAP of ink under each top-right piece over that column (the coin pill at 640 x 360 and
+-- 667 x 375). Each keeps WATCH_GAP of air (Gap) and may stand as high as the card's own top (Top: in the touch edge under
+-- Roblox's top bar, where the card stands too; the tile takes no tap during a watch, R.tileTap). {} when no card shows
+function Cover.watchSpots(chip)
+	local wc = Cover.watchCard()
+	if not wc then
+		return {}
+	end
+	local x, g, dy = wc.x1 + K.STRIP_DOCK_GAP, K.WATCH_GAP, topInset()
+	local tops, inks = { wc.y0 }, {}
+	local function visit(c)
+		if c:IsA("GuiObject") and c.Visible then
+			if c.AbsoluteSize.X > 0.5 and c.AbsoluteSize.Y > 0.5 and Cover.drawn(c) then
+				local r = inkRect(c) -- (screen px: our gui's are dy higher)
+				if r.x0 < x + chip + g and r.x1 > x - g and r.y1 - dy + g > wc.y0 then
+					tops[#tops + 1] = r.y1 - dy + g
+					inks[#inks + 1] = { r.y0 - dy, r.y1 - dy }
+				end
+			end
+			for _, d in ipairs(c:GetChildren()) do
+				visit(d)
+			end
+		end
+	end
+	local pg = playerGui()
+	for _, spec in ipairs({ { "NimbusHud", "TopRight" }, { "NimbusDaily", "GiftsButton" }, { "NimbusBoosts" } }) do
+		local gui = pg and pg:FindFirstChild(spec[1])
+		local holder = gui and gui:IsA("ScreenGui") and gui.Enabled and (spec[2] and gui:FindFirstChild(spec[2], true) or gui)
+		if holder and (holder == gui or shownIn(holder, gui)) then
+			for _, c in ipairs(holder == gui and gui:GetChildren() or { holder }) do
+				visit(c)
+			end
+		end
+	end
+	table.sort(tops)
+	local out = {}
+	for _, t in ipairs(tops) do
+		-- (WATCH_GAP off every drawn part in the column, a piece's wood edge too: not only off the part it is under)
+		local free = true
+		for _, r in ipairs(inks) do
+			free = free and (r[2] + g <= t + 1e-3 or r[1] - g >= t + chip - 1e-3)
+		end
+		if free then
+			out[#out + 1] = { x, t, nil, Gap = g, Top = wc.y0 }
+		end
+	end
+	return out
+end
+
 -- a covering window's ink meets the guide's (the strip beside the docked Ring window at 1920 x 1080 stays; the Ring window
 -- over the strip at 667 x 375, or the Pets window over its right end at 1920 x 1080, does not)
 function Cover.underWindow()
@@ -5231,6 +5322,13 @@ function TutorialController.Step(dt)
 		S.coverRead = (S.coverRead or 0) - dt
 		if S.coverRead <= 0 then
 			S.coverRead = K.COVER_EVERY
+			-- (pitch4 raidfold) a phone spectator's card comes or goes: the guide lays out at once (the strip folds to the tile
+			-- beside it, or is whole again), not at the next LAYOUT_EVERY
+			local watching = Cover.watchCard() ~= nil
+			if watching ~= (S.watching == true) then
+				S.watching = watching
+				safe("layout", layout)
+			end
 			local ok, under = true, false
 			if covered then
 				ok, under = pcall(Cover.underWindow)

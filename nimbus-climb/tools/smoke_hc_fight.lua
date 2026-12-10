@@ -3172,6 +3172,12 @@ end
 --                         round at 360x640 and 384x640 4 px off the fighter card; review C's rule back in every C21 case
 --                         (chevronRule: the chevron only where every words form reaches past DASH or LEAVE, the words on a
 --                         row of their own measured at their real width); round 1's "rides a pay row" pin dropped
+-- pitch4 raidfold, owner decisions 24 / 38 pick A (lane hc-fold; red on held-calls 59e0ab36: evidence\hc-fold\t3_red_*.log):
+--   hc_i16_watching_strip a watched raid and a watched duel at 640x360, 667x375 and 844x390 with the tutorial's folded strip
+--                         (step 18): the card keeps its top-band place (as with no tutorial), the strip folds to Nimbus'
+--                         lone tile beside it (8 px of ink off the card and the top-right pieces, level with the card's
+--                         top, else 8 px under the coin pill), the tile takes no tap during the watch, the strip back
+--                         whole within 1.5 s of the watch's end; round 1's card-under-the-strip pins replaced
 ----------------------------------------------------------------------------------------------------------------------
 local function clientScenarios()
 	local S = {}
@@ -5600,10 +5606,18 @@ local function clientScenarios()
 		-- (Fable gate round 1) a new player still in the tutorial watching from the stands: chapter 3 sends them to the Battle
 		-- Arena and the raid floor, where spectating starts by itself, and the tutorial folds its quest strip away only for a
 		-- fighter (TutorialController's battleTeamRect). At step 18 the card covered 99 % of the strip at 640x360 (98 % at
-		-- 667x375, 65 % at 844x390) and its "+" block. The card keeps 4 px of ink off the strip, the "+" block (QuestOpen)
-		-- uncovered, and stays clear of the touch keys and the vitals; the strip up before the fight (the real order) and arriving
-		-- while it is watched. (A watched raid's 132 px card at 640x360 / 667x375 has no room under the strip: held for the
-		-- strip's own fold beside it, the lane report says why; at 844x390 it goes under it.)
+		-- 667x375, 65 % at 844x390) and its "+" block.
+		-- (pitch4 raidfold, owner decisions 24 and 38: pick A) one rule at every phone size, the O2 rule beside a docked window:
+		-- the card keeps its top-band place (its box as with no tutorial; at 844x390 it no longer goes under the strip, which
+		-- with it covered y 78-264 of 390) and the folded strip yields to it, Nimbus' lone tile beside it. Nothing of the guide
+		-- under the card (its ink 8 px or more off the card's), the tile's ink 8 px or more off the top-right pieces (the coin
+		-- pill, the wallet's strips, the Gift tile), as high as that lets it stand: level with the card's top, else 8 px under
+		-- the piece over it (the coin pill at 640x360 / 667x375; Gemini's "8 px aligned with the coin pill", kept). A tap on the
+		-- tile does nothing during the watch (as T1 beside a window; decision 38). The watch over, the strip is back whole (its
+		-- place and size before the watch) within 1.5 s. A watched raid and a watched duel at 640x360, 667x375 and 844x390; the
+		-- strip up before the watch (the real order) and arriving during it. (Round 1's pins - the card under the strip at
+		-- 844x390, its ink 4 px off the strip's - are replaced by these lines, red first on held-calls 59e0ab36:
+		-- evidence\hc-fold\t3_red_*.log)
 		local Steps = shared("TutorialSteps")
 		local TC = client("Controllers/TutorialController")
 		local tut = (Cfg and Cfg.Tutorial) or {}
@@ -5613,6 +5627,9 @@ local function clientScenarios()
 			text = text:gsub("{FinishTokens}", tostring((tut.FinishReward or {}).Tokens or 0)):gsub("{RaidMinutes}", "20")
 			return { Step = index, Total = #Steps.Steps, Id = step.Id, Title = step.Title, Text = text, Target = step.Target, Chapter = step.Chapter or 1,
 				CompleteOn = step.CompleteOn, Hint = step.Hint, Button = step.Button, Gift = step.Gift == true, Done = false, Completed = false, Skipped = false, Reward = 0 }
+		end
+		local function tutorialOffState()
+			return { Done = true, Step = #Steps.Steps, Total = #Steps.Steps }
 		end
 		-- (the full list's client world: an earlier scenario, client_p3fixcli_tutorial, opens the guide's card and leaves it
 		-- open, and an opened card stays open across steps) the state under test is the folded strip, a phone's default:
@@ -5631,13 +5648,132 @@ local function clientScenarios()
 			end
 			return false
 		end
-		for _, s in ipairs({ { 640, 360, false }, { 667, 375, false }, { 844, 390, false }, { 844, 390, true } }) do
+		-- what a part draws (TutorialController's Cover.drawn) and its box grown by its wood edge (a Border UIStroke)
+		local function draws(o)
+			if o.BackgroundTransparency < 0.99 or o:FindFirstChildOfClass("UIStroke") then
+				return true
+			end
+			if (o:IsA("ImageLabel") or o:IsA("ImageButton")) and o.Image ~= "" and o.ImageTransparency < 0.99 then
+				return true
+			end
+			return (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text ~= "" and o.TextTransparency < 0.99
+		end
+		local function edgeBox(o)
+			local r = rect(o)
+			local st = o:FindFirstChildOfClass("UIStroke")
+			if st and st.Enabled ~= false and st.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+				local e = st.Thickness * scaleOf(o)
+				r = { X = r.X - e, Y = r.Y - e, R = r.R + e, B = r.B + e }
+			end
+			return r
+		end
+		-- the guide as it stands: Kind "strip" (the quest strip), "tile" (Nimbus' portrait alone), "card" (open) or "hidden";
+		-- Ink: its Slide's drawn parts (screen px)
+		local function guideNow()
+			local tg = pg():FindFirstChild("NimbusTutorial")
+			local root = tg and tg:FindFirstChild("TutorialPanel")
+			local slide = root and root:FindFirstChild("Slide")
+			local out = { Kind = "hidden", Gui = tg }
+			if not (slide and shown(slide)) then
+				return out
+			end
+			local main, strip, portrait = slide:FindFirstChild("Main", true), slide:FindFirstChild("QuestStrip", true), slide:FindFirstChild("Portrait", true)
+			out.Toggle, out.Strip = slide:FindFirstChild("Toggle", true), strip
+			if main and shown(main) then
+				out.Kind = "card"
+			elseif strip and shown(strip) then
+				out.Kind = "strip"
+			elseif portrait and shown(portrait) then
+				out.Kind = "tile"
+			end
+			local box = nil
+			local function walk(o)
+				for _, c in ipairs(o:GetChildren()) do
+					if c:IsA("GuiObject") and c.Visible then
+						if c.AbsoluteSize.X > 1 and c.AbsoluteSize.Y > 1 and draws(c) then
+							local r = edgeBox(c)
+							box = box and { X = math.min(box.X, r.X), Y = math.min(box.Y, r.Y), R = math.max(box.R, r.R), B = math.max(box.B, r.B) } or r
+						end
+						walk(c)
+					end
+				end
+			end
+			walk(slide)
+			out.Ink = box
+			return out
+		end
+		local function sameBox(a, b)
+			return a ~= nil and b ~= nil and math.abs(a.X - b.X) <= 0.5 and math.abs(a.Y - b.Y) <= 0.5 and math.abs(a.R - b.R) <= 0.5 and math.abs(a.B - b.B) <= 0.5
+		end
+		-- the top-right pieces round the tile's spot: the wallet's strips (the coin pill first) and the Gift tile, their ink
+		local function topRightPieces()
+			local out = {}
+			local hud = pg():FindFirstChild("NimbusHud")
+			for _, d in ipairs(hud and hud:GetDescendants() or {}) do
+				if d:IsA("GuiObject") and d.Name:match("^Currency_") and shown(d) and d.AbsoluteSize.X > 4 then
+					out[#out + 1] = { Name = d.Name, Box = inkOf(d) }
+				end
+			end
+			local daily = pg():FindFirstChild("NimbusDaily")
+			local gift = daily and daily:FindFirstChild("GiftsButton", true)
+			if gift and shown(gift) and gift.AbsoluteSize.X > 4 then
+				out[#out + 1] = { Name = "GiftsButton", Box = inkOf(gift) }
+			end
+			return out
+		end
+		-- the shown parts of the tutorial's gui that take a tap at (x, y): a shown button (Interactable; a GuiButton takes the
+		-- tap whatever its Active) or a shown Active part (smoke_hc_dock_o2's takersAt)
+		local function takersAt(gui, x, y)
+			local out = {}
+			for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+				if d:IsA("GuiObject") and shown(d) and d.AbsoluteSize.X > 0 and d.AbsoluteSize.Y > 0 then
+					local r = rect(d)
+					if x >= r.X and x <= r.R and y >= r.Y and y <= r.B then
+						local takes
+						if d:IsA("GuiButton") then
+							takes = d.Interactable ~= false
+						else
+							takes = d.Active == true
+						end
+						if takes then
+							out[#out + 1] = d.Name
+						end
+					end
+				end
+			end
+			return out
+		end
+		local baseCard, stripBefore = {}, {}
+		local WATCH_CASES = { { 640, 360, true }, { 667, 375, true }, { 844, 390, true }, { 640, 360, false }, { 667, 375, false }, { 844, 390, false } }
+		for _, s in ipairs(WATCH_CASES) do
+			local size = fmt("%dx%d", s[1], s[2])
+			local key = size .. (s[3] and " raid" or " duel")
+			local function watch()
+				return s[3] and battle("Raid", { Watch = true, Seconds = 2 }) or battle("Spectate", { Seconds = 1.5 })
+			end
+			local function stop(b)
+				b.End({ Mode = s[3] and "Raid" or "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = s[3] and "BossDown" or "Wipe", Rewards = {} })
+			end
 			for _, late in ipairs({ false, true }) do
-				at(s[1], s[2], true, "I16 watching with the tutorial's quest strip" .. (s[3] and ", a raid" or "") .. (late and ", the strip arriving" or ""), function(tag)
+				at(s[1], s[2], true, "I16 watching with the tutorial's quest strip" .. (s[3] and ", a raid" or ", a duel") .. (late and ", the strip arriving" or ""), function(tag)
 					if not T.check(Steps ~= nil and Steps.Steps ~= nil and Steps.Steps[18] ~= nil, tag .. ": (setup) the tutorial has a step 18") then
 						return
 					end
 					local saved = (TC and type(TC.GetState) == "function") and TC.GetState() or nil
+					if not late then
+						-- the card's place with no tutorial (the base record its place is kept to)
+						KC.toClient("TutorialState", tutorialOffState())
+						KC.advance(1.2)
+						local b0 = watch()
+						if b0 then
+							b0.Run(1)
+							local top0 = part("TopCard")
+							baseCard[key] = (top0 and shown(top0)) and rect(top0) or nil
+							stop(b0)
+							KC.advance(1.2)
+						end
+						T.info(fmt("%s: (record) the watch card with no tutorial %s", tag, show(baseCard[key])))
+					end
 					local folded = false
 					if not late then
 						KC.toClient("TutorialState", tutorialAt(18))
@@ -5646,8 +5782,13 @@ local function clientScenarios()
 							folded = true
 							KC.advance(1)
 						end
+						local g0 = guideNow()
+						if g0.Kind == "strip" then
+							stripBefore[size] = g0.Ink
+						end
+						T.info(fmt("%s: (record) the folded guide before the watch: %s %s", tag, g0.Kind, show(g0.Ink)))
 					end
-					local b = s[3] and battle("Raid", { Watch = true, Seconds = 2 }) or battle("Spectate", { Seconds = 1.5 })
+					local b = watch()
 					if late then
 						KC.toClient("TutorialState", tutorialAt(18))
 					end
@@ -5658,31 +5799,55 @@ local function clientScenarios()
 							b.Run(1.5)
 						end
 					end
-					local tutGui = pg():FindFirstChild("NimbusTutorial")
-					local strip = tutGui and tutGui:FindFirstChild("QuestStrip", true)
-					local open = strip and strip:FindFirstChild("QuestOpen", true)
 					local top = part("TopCard")
-					local why = {}
-					if strip then
-						local cur = strip
-						while cur and cur ~= tutGui do
-							if cur:IsA("GuiObject") and not cur.Visible then
-								why[#why + 1] = cur.Name .. " hidden"
+					local g = guideNow()
+					if T.check(b ~= nil and top ~= nil and shown(top) and (g.Kind == "tile" or g.Kind == "strip"), tag .. ": (setup) the spectator's card and the folded guide show",
+						fmt("card %s, the guide %s", tostring(top ~= nil and shown(top)), g.Kind)) then
+						local ci = inkOf(top)
+						T.check(baseCard[key] ~= nil and sameBox(rect(top), baseCard[key]), tag .. ": the card keeps its top-band place (its box as with no tutorial)",
+							fmt("%s, with no tutorial %s", show(rect(top)), show(baseCard[key])))
+						T.check(g.Kind == "tile", tag .. ": the folded strip yields to the card: Nimbus' lone tile shows (not the strip)", fmt("%s %s", g.Kind, show(g.Ink)))
+						T.check(g.Ink ~= nil and apart(g.Ink, ci) >= 8 - 0.05, tag .. ": nothing of the guide under the card: its ink keeps 8 px off the card's",
+							fmt("the guide %s %s, the card %s: %.1f px", g.Kind, show(g.Ink), show(ci), g.Ink and apart(g.Ink, ci) or 0))
+						if g.Kind == "tile" and g.Ink then
+							local gi = g.Ink
+							local near, want, over = {}, ci.Y, "the card's top"
+							for _, p in ipairs(topRightPieces()) do
+								local a = apart(gi, p.Box)
+								if a < 8 - 0.05 then
+									near[#near + 1] = fmt("%s %s %.1f px", p.Name, show(p.Box), a)
+								end
+								if p.Box.X < gi.R + 8 and p.Box.R > gi.X - 8 and p.Box.Y < gi.B and p.Box.B + 8 > want then
+									want, over = p.Box.B + 8, "8 px under " .. p.Name
+								end
 							end
-							cur = cur.Parent
+							T.check(#near == 0, tag .. ": the tile's ink keeps 8 px off the coin pill, the wallet's strips and the Gift tile", show(gi) .. " | " .. table.concat(near, "; "))
+							T.check(math.abs(gi.Y - want) <= 1, tag .. ": the tile stands as high as that lets it: level with the card's top, else 8 px under the piece over it",
+								fmt("the tile's top %.1f, want %.1f (%s; the card's top %.1f)", gi.Y, want, over, ci.Y))
 						end
-						why[#why + 1] = "size " .. fmt("%.0fx%.0f", strip.AbsoluteSize.X, strip.AbsoluteSize.Y)
-					end
-					why[#why + 1] = "gui " .. tostring(tutGui and tutGui.Enabled)
-					local mainCard = tutGui and tutGui:FindFirstChild("Main", true)
-					why[#why + 1] = "guide card open " .. tostring(mainCard ~= nil and shown(mainCard)) .. (folded and " (folded by the test)" or "")
-					why[#why + 1] = "spectator card " .. tostring(top ~= nil and shown(top))
-					if T.check(b ~= nil and top ~= nil and shown(top) and strip ~= nil and shown(strip), tag .. ": (setup) the spectator's card and the folded quest strip show", table.concat(why, ", ")) then
-						local ci, si = inkOf(top), inkOf(strip)
-						T.check(apart(ci, si) >= 4 - 0.05, tag .. ": the card's ink keeps 4 px off the quest strip's",
-							fmt("card %s, strip %s: %.1f px (%s)", show(ci), show(si), apart(ci, si), tostring(top:GetAttribute("UnderQuest"))))
-						if open and shown(open) then
-							T.check(not overlap(ci, rect(open)), tag .. ": the strip's '+' block (QuestOpen, the way to open the guide) uncovered", show(rect(open)))
+						-- (decision 38: a tap on the tile during a watch does nothing, as T1 beside a window) read on Nimbus' portrait in
+						-- whatever form the folded guide has (on the base, the strip's portrait: it opens the card over the watch)
+						local face = g.Gui and g.Gui:FindFirstChild("Portrait", true)
+						if face and shown(face) then
+							local fr = rect(face)
+							local cx, cy = (fr.X + fr.R) / 2, (fr.Y + fr.B) / 2
+							local takers = takersAt(g.Gui, cx, cy)
+							T.check(#takers == 0, tag .. ": Nimbus' portrait is no button during the watch: nothing of the guide takes a tap at its centre",
+								fmt("the guide %s; at %.0f,%.0f: %s", g.Kind, cx, cy, table.concat(takers, ", ")))
+							if g.Toggle then
+								Mock.Click(g.Toggle) -- (as a tap that reached it would)
+							end
+							KC.advance(1)
+							local after = guideNow()
+							T.check(after.Kind == g.Kind and shown(top), tag .. ": a tap on it opens no card during the watch (the guide as it was, the card shows)",
+								fmt("%s -> %s, the card %s", g.Kind, after.Kind, tostring(shown(top))))
+							if after.Kind == "card" then
+								local fold = g.Gui:FindFirstChild("Fold", true)
+								if fold then
+									Mock.Click(fold) -- (the base: the opened card folded again, so the rest reads the watch as before)
+									KC.advance(1)
+								end
+							end
 						end
 						local bad = {}
 						local mobile = pg():FindFirstChild("MobileControls")
@@ -5703,18 +5868,38 @@ local function clientScenarios()
 						T.check(#bad == 0, tag .. ": the card's ink keeps 4 px off the touch keys and the vitals, on the screen", show(ci) .. " on " .. table.concat(bad, ", "))
 					end
 					if b then
-						b.End({ Mode = s[3] and "Raid" or "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = s[3] and "BossDown" or "Wipe", Rewards = {} })
-						KC.advance(1.2)
+						-- the watch over: the strip back whole (its place and size before the watch) within 1.5 s, read every frame
+						stop(b)
+						local backAt, last = nil, nil
+						for f = 1, 42 do
+							KC.advance(1 / 30)
+							last = guideNow()
+							if last.Kind == "strip" and sameBox(last.Ink, stripBefore[size]) then
+								backAt = 0.1 + f / 30
+								break
+							end
+						end
+						T.check(backAt ~= nil, tag .. ": the watch over, the strip is back whole (its place and size before the watch) within 1.5 s",
+							fmt("%s; at the end %s %s, before the watch %s", backAt and fmt("back at %.2f s", backAt) or "not back", last and last.Kind or "-", show(last and last.Ink), show(stripBefore[size])))
+						if backAt and last.Strip then
+							local title = last.Strip:FindFirstChild("QuestTitle", true)
+							if title and shown(title) then
+								local ok, how = whole(title)
+								T.check(ok, tag .. ": the strip's title reads whole again", how)
+							end
+						end
+						KC.advance(1)
 					end
 					if folded then
 						-- (the card the earlier scenario opened, opened again: the world as it was)
+						local tutGui = pg():FindFirstChild("NimbusTutorial")
 						local t = tutGui and tutGui:FindFirstChild("Toggle", true)
 						if t then
 							Mock.Click(t)
 							KC.advance(0.6)
 						end
 					end
-					KC.toClient("TutorialState", saved or { Done = true, Step = #Steps.Steps, Total = #Steps.Steps })
+					KC.toClient("TutorialState", saved or tutorialOffState())
 					KC.advance(1.2)
 				end)
 			end

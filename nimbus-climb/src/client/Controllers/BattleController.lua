@@ -6744,74 +6744,6 @@ function Hud.GiftBox(m)
 	return { Left = p.X / f, Top = (p.Y + dy) / f, Right = (p.X + s.X) / f, Bottom = (p.Y + dy + s.Y) / f }
 end
 
--- (held calls Fable gate round 1, I16) the tutorial's folded quest strip (TutorialController: NimbusTutorial's QuestStrip,
--- the step's title, its count and the "+" block that opens the guide) as a box in our design px at its resting place (the
--- panel's slide counted out: its Slide moves inside the panel while it comes and goes), nil when it is not shown. The
--- tutorial folds it away for a fighter (its battleTeamRect), never for a spectator: a phone spectator's card keeps off it
-function Hud.QuestBox(m)
-	local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
-	local gui = pg and pg:FindFirstChild("NimbusTutorial")
-	local strip = gui and gui:IsA("ScreenGui") and gui.Enabled and gui:FindFirstChild("QuestStrip", true)
-	if not strip or not strip:IsA("GuiObject") or strip.AbsoluteSize.X <= 4 then
-		return nil
-	end
-	local cur, slide = strip, nil
-	while cur and cur ~= gui do
-		if cur:IsA("GuiObject") and not cur.Visible then
-			return nil
-		end
-		if cur.Name == "Slide" then
-			slide = cur
-		end
-		cur = cur.Parent
-	end
-	local f = max(0.05, m.F)
-	local dy = gui.IgnoreGuiInset and -m.Inset or 0
-	local p, s = strip.AbsolutePosition, strip.AbsoluteSize
-	local sx, sy = 0, 0
-	local holder = slide and slide.Parent
-	if holder and holder:IsA("GuiObject") then
-		sx, sy = slide.AbsolutePosition.X - holder.AbsolutePosition.X, slide.AbsolutePosition.Y - holder.AbsolutePosition.Y
-	end
-	local x0, y0 = p.X - sx, p.Y - sy + dy
-	return { Left = x0 / f, Top = y0 / f, Right = (x0 + s.X) / f, Bottom = (y0 + s.Y) / f }
-end
-
--- (Fable gate round 1, I16) the quest strip's box as a key (whole design px; "" without one): Hud.Update lays the
--- spectator's card out again when it changes (the strip comes, goes or moves while the fight is watched)
-function Hud.QuestKey(q)
-	return q and string.format("%d,%d,%d,%d", floor(q.Left + 0.5), floor(q.Top + 0.5), floor(q.Right + 0.5), floor(q.Bottom + 0.5)) or ""
-end
-
--- (Fable gate round 1, I16) whether a phone spectator's card `w` x `h` design px with its left edge at `x0` and its top at
--- `y` keeps K.INK_AIR_PX of ink off the touch keys (Roblox's jump button, RUN, DASH: their 3 px wood edge) and the vitals
--- card, and stays on the screen: its ink is its 2 px edge and, right and under it, its hard shadow
-function Hud.SpectateFits(m, x0, y, w, h)
-	local f = max(0.05, m.F)
-	local e, sh, air, key = Hud.Air(m, 2), Hud.Air(m, K.SHADOW_PX), Hud.Air(m, K.INK_AIR_PX), Hud.Air(m, K.KEY_EDGE)
-	local L, T, R, Bt = x0 - e, y - e, x0 + w + sh, y + h + sh
-	if Bt > m.H or L < 0 or R > m.W then
-		return false
-	end
-	local function meets(o, out)
-		return L < o[3] + out + air and o[1] - out < R + air and T < o[4] + out + air and o[2] - out < Bt + air
-	end
-	local r = Hud.TouchRects(m)
-	for _, k in pairs(r) do
-		if type(k) == "table" and k[4] then
-			-- (screen px from the left and the BOTTOM edge -> design px from our top left)
-			if meets({ k[1] / f, m.H - k[4] / f, k[3] / f, m.H - k[2] / f }, key) then
-				return false
-			end
-		end
-	end
-	local v, hidden = CheerUp.Layout()
-	if v and not hidden and meets({ v.X / f, v.Y / f, (v.X + v.W) / f, (v.Y + v.H) / f }, e) then
-		return false
-	end
-	return true
-end
-
 function Hud.MenuRight(m)
 	local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
 	local menu = pg and pg:FindFirstChild("NimbusMenu")
@@ -8566,8 +8498,6 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 	end
 	local x, y, anchor = m.W / 2, K.EDGE, 0.5
 	local underList, leftTop = false, false
-	local underQuest = nil -- (Fable gate round 1, I16: the tutorial's quest strip a phone spectator's card goes under)
-	Hud.questKey = nil
 	local curBottom, curLeft, curRight = Hud.CurrencyTop(m)
 	local band = Hud.bandOn == true and Hud.BandMode(B, m)
 	if band then
@@ -8688,16 +8618,11 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 		-- 0.5 design px short) a duel's card as wide as its cells need for each side's longest name, up to the room
 		w = min(bossUnit and K.TOP_W_BOSS_COMPACT or max(K.TOP_W_SPECTATE, Hud.WatchNeedW(B, m)), right - left)
 		x, anchor, y = left + (right - left) / 2, 0.5, K.EDGE
-		-- (Fable gate round 1, I16: a new player still in the tutorial watches from the stands - chapter 3 sends them to the
-		-- arena and the raid floor - and the card stood on the tutorial's folded quest strip right of the menu tiles, 99 % of
-		-- it and its "+" block covered at 640 x 360) where the strip stands in the card's room, the card goes under it once its
-		-- height is known (the end of this function), where it then keeps clear of the keys and the vitals; else as before
-		local quest = Hud.QuestBox(m)
-		Hud.questKey = Hud.QuestKey(quest)
-		if quest and quest.Top < m.H * 0.5 and quest.Right + air > left and quest.Left - air < right then
-			underQuest = quest
-		end
 	end
+	-- (pitch4 raidfold, owner decisions 24 / 38 A: replaces Fable gate round 1's "the card goes under the tutorial's quest
+	-- strip") a phone spectator's card keeps its top-band place at every size; the tutorial's folded strip yields to it as to
+	-- a docked window (TutorialController's Cover.watchCard reads this attribute): Nimbus' lone tile beside it
+	top:SetAttribute("WatchDock", (spectator and compact and not band) or nil)
 	w = floor(w)
 	-- (a landscape phone's currency pills in the top band: stay under them where they overlap)
 	if not band and curBottom > 0 and anchor == 0.5 and curRight > x - w / 2 and curLeft < x + w / 2 then
@@ -9156,19 +9081,6 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 		y = rightY
 		top.Position = UDim2.fromOffset(x, y)
 		Hud.enemies.Position = UDim2.fromOffset(m.W - K.EDGE, y + h + 8)
-	end
-	top:SetAttribute("UnderQuest", nil)
-	if underQuest then
-		-- (Fable gate round 1, I16) under the quest strip: the card's ink K.INK_AIR_PX under the strip's (its 2 px wood edge,
-		-- the card's own); where the card would then reach the keys or the vitals (a watched raid's 132 px card at 640 x 360 /
-		-- 667 x 375) it keeps its place (held for the strip's own fold, hc-dock-o2)
-		local y2 = underQuest.Bottom + Hud.Air(m, 2 + K.INK_AIR_PX + 2)
-		local fits = Hud.SpectateFits(m, x - anchor * w, y2, w, h)
-		top:SetAttribute("UnderQuest", fits and "under" or "no room")
-		if fits then
-			y = y2
-			top.Position = UDim2.fromOffset(x, y)
-		end
 	end
 	Hud.topH = h
 	Hud.topRect = { x - anchor * w, y, x - anchor * w + w, y + h }
@@ -10021,17 +9933,6 @@ function Hud.Update(B, now, force)
 					AreaWarn.Place(m, B)
 				end
 			end
-		end
-	end
-	if not B.Fighter and Hud.top.Visible and Hud.topArgs and Hud.m and Hud.m.Compact and (force or (last.questAt or -1) + 0.5 <= now or now < (last.questAt or 0)) then
-		-- (held calls Fable gate round 1, I16) a phone spectator's card follows the tutorial's quest strip (Hud.LayoutTop, under
-		-- it): twice a second, its box against the one the layout read; laid out again when the strip comes, goes or moves
-		last.questAt = now
-		local m = Hud.m
-		if Hud.questKey ~= nil and Hud.QuestKey(Hud.QuestBox(m)) ~= Hud.questKey then
-			local a = Hud.topArgs
-			Hud.LayoutTop(a[1], a[2], a[3], a[4], a[5], a[6])
-			AreaWarn.Place(m, B)
 		end
 	end
 	Hud.FillWatchCells(B, force)
