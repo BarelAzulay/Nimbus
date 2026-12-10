@@ -390,7 +390,7 @@ its turn, and the one making room goes at once, so the tile never blinks); a mes
 tile, such as the Food Machine's feed message on a small phone, has the tile step aside until it goes, and the tile
 comes back. On a phone watching a fight from the stands, the battle
 card keeps its place at the top and the strip folds to Nimbus' tile beside it (a tap on the tile does nothing during the
-watch); the whole strip is back when the watch ends. On a small phone with no window open, a message that pops up
+watch; messages keep clear of the tile, as beside an open window, and one too tall for the room steps it aside until it goes); the whole strip is back when the watch ends. On a small phone with no window open, a message that pops up
 over the strip has it fold to Nimbus' tile until the message has gone (and a moment more, so a burst of messages does not
 make it fold and unfold each time); the message keeps its usual place. The **Skip tutorial** link
 ends it (it asks first). Your step is saved, so the tutorial continues where you left off.

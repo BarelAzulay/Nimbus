@@ -423,7 +423,8 @@ local function mod(name)
 		elseif name == "PetPicker" then -- (2026-11-28 playtest C17 review: windowCovering, the garden picker)
 			loaded = loadModule(Client:FindFirstChild("UI"), name)
 		elseif name == "MenuController" or name == "IndexController" or name == "HudController" or name == "PromptController"
-			or name == "MainMenuController" or Cover.CONTROLLERS[name] then -- (2026-11-28 playtest C17: windowCovering)
+			or name == "MainMenuController" or name == "NotifyController" or Cover.CONTROLLERS[name] then -- (2026-11-28 playtest
+			-- C17: windowCovering; pitch4 hc-fold fix round 1: NotifyController.PlaceColumn, R.placeColumn)
 			loaded = loadModule(script.Parent, name)
 		else
 			loaded = loadModule(Shared, name, 5)
@@ -2086,9 +2087,17 @@ local function layout()
 	-- tile into the strip (or back) beside one: it is put in its new place at once, not slid there. The 0.25 s slide carried
 	-- the strip from the tile's spot at the screen's foot up across the vitals and the menu column when the window closed
 	-- (and the tile down from the strip's place when it opened). Every other move slides as before
-	local docked = #Cover.blocks() > 0 -- (pitch4 raidfold: a phone spectator's card too; the tile never slides across it)
-	local jump = S.placedDocked ~= nil and (docked ~= S.placedDocked or (docked and S.placedChip ~= (folded and stripChip)))
-	S.placedDocked, S.placedChip = docked, folded and stripChip
+	-- (pitch4 raidfold: a phone spectator's card too. Fix round 1 of its Opus stand-in gate: keyed on "any block", a window
+	-- opening or closing during a watch slid the tile 0.25 s between the window's foot spot and the card's side, across the
+	-- vitals and the card's corner) the blocks the guide stands beside, by kind: 0 none, 1 a docked window, 2 a phone
+	-- spectator's card, 3 both. Beside any of them the lone tile is put in its new place at once, never slid (the card moves
+	-- after a turn too: R.watchMoved); S.watchAt: the card this layout read
+	local wc = Cover.watchCard()
+	S.watchAt = wc
+	local docked = (#Cover.docks() > 0 and 1 or 0) + (wc and 2 or 0)
+	local chip = folded and stripChip
+	local jump = S.placedDocked ~= nil and (docked ~= S.placedDocked or (docked > 0 and (chip or S.placedChip ~= chip)))
+	S.placedDocked, S.placedChip = docked, chip
 	if S.placed ~= goal then
 		S.placed = goal
 		if UI.Root.Visible and S.hasPlaced and not jump then
@@ -5107,7 +5116,15 @@ end
 function Cover.watchCard()
 	local pg = playerGui()
 	local battle = pg and pg:FindFirstChild("NimbusBattle")
-	local top = battle and battle:IsA("ScreenGui") and battle.Enabled and battle:FindFirstChild("TopCard", true)
+	if not (battle and battle:IsA("ScreenGui") and battle.Enabled) then
+		return nil
+	end
+	-- (pitch4 hc-fold fix round 1: read every frame now, R.watchMoved) the TopCard found once, not searched for each read
+	local top = S.topCard
+	if not (top and top.Parent and top:IsDescendantOf(battle)) then
+		top = battle:FindFirstChild("TopCard", true)
+		S.topCard = top
+	end
 	if not (top and top:IsA("GuiObject") and top:GetAttribute("WatchDock") and top.AbsoluteSize.X > 0 and shownIn(top, battle)) then
 		return nil
 	end
@@ -5231,8 +5248,11 @@ function R.toastYield()
 		local card = slot:IsA("GuiObject") and slot.Visible and slot:FindFirstChild("Toast")
 		if card and card:IsA("GuiObject") and card.Visible and card.AbsoluteSize.X > 1 and card.AbsoluteSize.Y > 1 then
 			local r = inkRect(card)
+			-- (fix round 1 of the Opus stand-in gate) a card sliding out (NotifyController's Leaving) sweeps to the screen's right
+			-- edge: the tile right of it (beside the watch card) steps aside as it starts, not a frame after it is over it
+			local x1 = card:GetAttribute("Leaving") == true and math.huge or r.x1
 			for _, dx in ipairs({ 0, card.AbsolutePosition.X - slot.AbsolutePosition.X }) do
-				if r.x0 - dx < place.x1 + a and place.x0 - a < r.x1 - dx and r.y0 < place.y1 + a and place.y0 - a < r.y1 then
+				if r.x0 - dx < place.x1 + a and place.x0 - a < x1 - dx and r.y0 < place.y1 + a and place.y0 - a < r.y1 then
 					return true
 				end
 			end
@@ -5246,16 +5266,15 @@ end
 -- it). A card sliding in counts at its slot too (where it comes to rest: the strip has gone before the card reaches it,
 -- whatever runs first in a frame); one that has rested counts as drawn (sliding out, it leaves the place as it goes)
 function R.toastOverStrip()
-	if not S.toastFold then
-		S.stripPlace = Cover.guideInk()
-	end
-	local place = S.stripPlace
 	local pg = playerGui()
 	local notify = pg and pg:FindFirstChild("NimbusNotify")
-	local stack = place and notify and notify:IsA("ScreenGui") and notify.Enabled and notify:FindFirstChild("ToastStack", true)
+	local stack = notify and notify:IsA("ScreenGui") and notify.Enabled and notify:FindFirstChild("ToastStack", true)
 	if not (stack and shownIn(stack, notify)) then
 		return false
 	end
+	-- (pitch4 hc-fold fix round 1: this runs every frame the strip is folded) the shown cards first, the strip's place (a
+	-- walk of the guide's whole Slide) only while one shows
+	local place = nil
 	local a = K.TOAST_AIR
 	local rested = S.cardRested or setmetatable({}, { __mode = "k" }) -- (the cards seen at rest in their slot)
 	S.cardRested = rested
@@ -5263,6 +5282,15 @@ function R.toastOverStrip()
 	for _, slot in ipairs(stack:GetChildren()) do
 		local card = slot:IsA("GuiObject") and slot.Visible and slot:FindFirstChild("Toast")
 		if card and card:IsA("GuiObject") and card.Visible and card.AbsoluteSize.X > 1 and card.AbsoluteSize.Y > 1 then
+			if not place then
+				if not S.toastFold then
+					S.stripPlace = Cover.guideInk()
+				end
+				place = S.stripPlace
+				if not place then
+					return false
+				end
+			end
 			local r = inkRect(card)
 			local dx = card.AbsolutePosition.X - slot.AbsolutePosition.X
 			if math.abs(dx) <= 0.5 then
@@ -5293,6 +5321,82 @@ function R.toastColumn()
 		card = card or (c and c:IsA("GuiObject") and c.Visible and c.AbsoluteSize.X > 1) == true
 	end
 	return tonumber(notify:GetAttribute("ColumnSeq")) or 0, card
+end
+
+-- (pitch4 hc-fold fix round 1, the Opus stand-in gate's majors) NotifyController places its toast column now, as its
+-- half-second follow would, while a toast card shows: a window opened (the column hold of the decision 31 minors then
+-- lasts this frame, not up to 0.5 s with the tile aside for a toast that fits), a closed window's dock gone, a phone
+-- spectator's card come, gone or moved (the column keeps off the tile beside it, or takes its usual place again), so the
+-- guide's toast state (aside, the strip's fold) is decided on the column's new place in the same frame
+function R.placeColumn()
+	local _, card = R.toastColumn()
+	local nc = card and mod("NotifyController")
+	if nc and type(nc.PlaceColumn) == "function" then
+		pcall(nc.PlaceColumn)
+	end
+end
+
+-- (held-calls O2, owner decision 31; pitch4 hc-fold fix round 1, owner decisions 22 / 24: the O2 rule beside a phone
+-- spectator's card too, whose tile NotifyController's column keeps clear of as beside a docked window) whether the lone
+-- tile steps aside now: beside a docked window or the watch card, while the column holds (S.columnWait) or a toast card
+-- stands over its place (R.toastYield). covered: a window covers the guide (Step's read)
+function R.yieldWanted(covered)
+	local beside = (covered and #Cover.docks() > 0) or S.watchAt ~= nil
+	return beside and S.stripChip == true and (S.columnWait ~= nil or R.toastYield() == true)
+end
+
+-- (fix round 1 of the Opus stand-in gate) NotifyController placed its column (its ColumnSeq moved: a toast added, one back
+-- from waiting, the half-second follow), maybe after this frame's Step ran: the tile steps aside or comes back at once, so
+-- no frame draws a toast placed over it (a toast back from the queue at 640 x 360 during a watch stood on the tile a frame)
+function R.yieldNow()
+	if not (S.shown and UI.Slide) then
+		return
+	end
+	local yield = R.yieldWanted(S.windowOpen == true)
+	if yield == (S.toastYield == true) then
+		return
+	end
+	S.toastYield = yield
+	local hide = S.coverHide == true
+	local aside = (yield and not hide) or nil
+	if UI.Slide:GetAttribute("ToastYield") ~= aside then
+		UI.Slide:SetAttribute("ToastYield", aside)
+	end
+	hide = hide or yield
+	if UI.Slide.Visible == hide then
+		UI.Slide.Visible = not hide
+	end
+end
+
+-- the column's ColumnSeq followed (R.yieldNow) on the NimbusNotify gui there is now
+function R.watchColumn()
+	local pg = playerGui()
+	local notify = pg and pg:FindFirstChild("NimbusNotify")
+	if notify == S.columnGui then
+		return
+	end
+	if S.columnConn then
+		S.columnConn:Disconnect()
+		S.columnConn = nil
+	end
+	S.columnGui = notify
+	if notify then
+		S.columnConn = notify:GetAttributeChangedSignal("ColumnSeq"):Connect(function()
+			safe("toast yield", R.yieldNow)
+		end)
+	end
+end
+
+-- (pitch4 hc-fold fix round 1, review focus 1: a turn during a watch left the tile on the moved card for up to 0.7 s) true
+-- when the phone spectator's card came, went or moved since the guide's last layout (S.watchAt). BattleController lays the
+-- card out again after a turn, after or before the guide's own ViewportSize relayout, and only the card's coming or going
+-- was read (every COVER_EVERY s): read every frame now, so the guide is laid out again on the frame the card moves
+function R.watchMoved()
+	local wc, was = Cover.watchCard(), S.watchAt
+	if wc == nil or was == nil then
+		return (wc == nil) ~= (was == nil)
+	end
+	return math.abs(wc.x0 - was.x0) > 0.5 or math.abs(wc.y0 - was.y0) > 0.5 or math.abs(wc.x1 - was.x1) > 0.5 or math.abs(wc.y1 - was.y1) > 0.5
 end
 
 -- (playtest 2026-11-28 C4 review 2) a change of device: the shown step's body and objective in the new words, in place.
@@ -5359,27 +5463,41 @@ function TutorialController.Step(dt)
 		-- (The narrowed strip beside a window stands at the top, clear of the vitals: it stays and widens)
 		S.dockWait = (not covered and S.shown and S.stripChip and #Cover.docks() > 0) and (S.clock + K.DOCK_WAIT) or nil
 		-- (pitch4, the decision 31 minors: a fast reopen drew the tall toast over the shown tile for a frame) a window opens
-		-- or closes while a toast card shows: the guide holds its toast state - beside the window the tile aside, with none
-		-- out of sight - until NotifyController has placed its column again with the window come or gone (its ColumnSeq moves;
-		-- for a closing window, a placement after it has left NeonKit's list), so no frame draws the guide where the column is
-		-- about to move a toast onto it
+		-- while a toast card shows: beside it the tile holds aside until NotifyController has placed its column again with
+		-- the window come (its ColumnSeq moves), so no frame draws the tile where the column is about to move a toast onto it.
+		-- (Fix round 1 of the Opus stand-in gate: the column is placed at once, R.placeColumn, so the hold ends this frame;
+		-- it waited for the column's half-second follow, the tile aside for toasts that fit too. And no hold on a close: it
+		-- kept the whole guide out of sight up to 0.5 s after any window closed, on a PC too, where nothing needed it - the
+		-- lone tile beside a closing dock waits for the dock to go, DOCK_WAIT above, and a toast over the strip's place
+		-- folds it, the stripfold below)
 		local seq, card = R.toastColumn()
-		S.columnWait = card and seq or nil
+		S.columnWait = (covered and card) and seq or nil
 		safe("layout", layout)
+		if S.columnWait ~= nil then
+			R.placeColumn()
+		end
 	end
 	if S.dockWait and (#Cover.docks() == 0 or S.clock >= S.dockWait) then
 		S.dockWait = nil
 		S.coverRead = 0
 		safe("layout", layout)
+		R.placeColumn() -- (fix round 1: the column takes its place without the window on the frame the guide does)
 	end
 	if S.columnWait ~= nil then
 		local seq, card = R.toastColumn()
-		if S.dockWait ~= nil then
-			S.columnWait = seq -- (the closing window still listed: the column's placement after it has gone counts)
-		elseif not card or seq ~= S.columnWait then
+		if not card or seq ~= S.columnWait then
 			S.columnWait = nil
 			S.coverRead = 0
 		end
+	end
+	-- (pitch4 hc-fold fix round 1, review focus 1 and 5) a phone spectator's card came, went or moved (a turn: the card is
+	-- laid out for the new size after or before the guide was): the guide is laid out again on this frame, and the toast
+	-- column with it, before the stripfold below reads the strip's place (a watch ending under a toast unfolded the strip
+	-- for a frame before it folded again)
+	if S.shown and UI.Slide and R.watchMoved() then
+		safe("layout", layout)
+		R.placeColumn()
+		S.coverRead = 0
 	end
 	-- (2026-11-28 playtest C17: the Shop left 'Pick a B' of the folded strip showing, its '5/21' under the window) the
 	-- folded guide steps out of sight while a covering window's ink meets its own (Cover.underWindow; C17 review: hidden
@@ -5409,7 +5527,11 @@ function TutorialController.Step(dt)
 		-- (held-calls O2, owner decision 31) the lone tile beside a docked window steps aside while a toast stands over its
 		-- place (R.toastYield: one too tall for the room above it), read every frame so it goes as the toast is placed there
 		-- and is back as soon as no card (nor its slot) meets it
-		local yield = covered and S.stripChip == true and #Cover.docks() > 0 and (S.columnWait ~= nil or R.toastYield() == true)
+		-- (pitch4 hc-fold fix round 1, owner decisions 22 / 24 / 31: the O2 rule beside a phone spectator's card too, whose
+		-- tile NotifyController's column keeps clear of as beside a docked window; a resting toast stood 3 px under the tile
+		-- at 667 x 375)
+		R.watchColumn()
+		local yield = R.yieldWanted(covered)
 		if yield ~= (S.toastYield == true) then
 			S.toastYield = yield
 			S.coverRead = 0
@@ -5417,18 +5539,12 @@ function TutorialController.Step(dt)
 		S.coverRead = (S.coverRead or 0) - dt
 		if S.coverRead <= 0 then
 			S.coverRead = K.COVER_EVERY
-			-- (pitch4 raidfold) a phone spectator's card comes or goes: the guide lays out at once (the strip folds to the tile
-			-- beside it, or is whole again), not at the next LAYOUT_EVERY
-			local watching = Cover.watchCard() ~= nil
-			if watching ~= (S.watching == true) then
-				S.watching = watching
-				safe("layout", layout)
-			end
 			local ok, under = true, false
 			if covered then
 				ok, under = pcall(Cover.underWindow)
 			end
-			local hide = (ok and under == true) or S.dockWait ~= nil or (not covered and S.columnWait ~= nil)
+			local hide = (ok and under == true) or S.dockWait ~= nil
+			S.coverHide = hide -- (R.yieldNow, between two reads)
 			-- aside for a toast only: NotifyController still counts the tile's place (shownUpTo's ToastYield)
 			local aside = (S.toastYield == true and not hide) or nil
 			if UI.Slide:GetAttribute("ToastYield") ~= aside then

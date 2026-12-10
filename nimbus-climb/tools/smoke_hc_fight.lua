@@ -3177,7 +3177,11 @@ end
 --                         (step 18): the card keeps its top-band place (as with no tutorial), the strip folds to Nimbus'
 --                         lone tile beside it (8 px of ink off the card and the top-right pieces, level with the card's
 --                         top, else 8 px under the coin pill), the tile takes no tap during the watch, the strip back
---                         whole within 1.5 s of the watch's end; round 1's card-under-the-strip pins replaced
+--                         whole within 1.5 s of the watch's end; round 1's card-under-the-strip pins replaced.
+--                         (pitch4 hc-fold fix round 1) read on every frame: RF2 at 640x360, 667x375, 780x360, 844x390
+--                         (no slide while a block shows), RF1 a turn during the watch, RF5's neighbours V2 - V4, toasts
+--                         during a watched raid and duel at the five gate sizes (none on the tile, none at rest on the
+--                         vitals)
 ----------------------------------------------------------------------------------------------------------------------
 local function clientScenarios()
 	local S = {}
@@ -6028,6 +6032,58 @@ local function clientScenarios()
 				KC.toClient("TutorialState", saved or tutorialOffState())
 				KC.advance(1.2)
 			end
+			-- (pitch4 hc-fold, the Opus stand-in gate's fix round 1, owner decision 19) the watch read on EVERY frame of 1/30 s,
+			-- the sim stepped with it: `each(i)` after each frame
+			local function frames(b, seconds, each)
+				for i = 1, math.floor(seconds / FRAME + 0.5) do
+					if b and not b.Sim:IsFinished() then
+						local evs = b.Sim:Step(FRAME)
+						if #evs > 0 then
+							b.Send("Events", evs)
+						end
+						local snap = b.Sim:Snapshot()
+						snap.BattleId = b.Id
+						b.Send("Snapshot", snap)
+					end
+					KC.advance(FRAME)
+					if each then
+						each(i)
+					end
+				end
+			end
+			-- a watch's End sent with no clock move (b.End moves it 0.1 s unread)
+			local function endWatch(b, raid)
+				b.Send("End", { Mode = raid and "Raid" or "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = raid and "BossDown" or "Wipe", Rewards = {}, BattleId = b.Id })
+			end
+			-- read(), and the drawn guide MIN 4 px off the shown vitals and touch keys (a slide across them shows here)
+			local function readAll(t, place, log)
+				local s = read(t, place, log)
+				if s.Ink and s.Kind ~= "hidden" then
+					local hud = pg():FindFirstChild("NimbusHud")
+					local v = hud and hud:FindFirstChild("Vitals", true)
+					if v and shown(v) and v.AbsoluteSize.X > 4 and apart(s.Ink, inkOf(v)) < 4 - 0.05 then
+						s.Bad[#s.Bad + 1] = fmt("the %s %s on the vitals %s (%.1f)", s.Kind, show(s.Ink), show(inkOf(v)), apart(s.Ink, inkOf(v)))
+					end
+					local mobile = pg():FindFirstChild("MobileControls")
+					for _, d in ipairs(mobile and mobile:GetDescendants() or {}) do
+						if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 0 and apart(s.Ink, inkOf(d)) < 4 - 0.05 then
+							s.Bad[#s.Bad + 1] = fmt("the %s %s on the key %s %s (%.1f)", s.Kind, show(s.Ink), d.Name, show(inkOf(d)), apart(s.Ink, inkOf(d)))
+						end
+					end
+				end
+				return s
+			end
+			-- where each shown toast card comes to rest (its slot; a card sliding in or out is offset from it), with its edge
+			local function restBoxes()
+				local out = {}
+				for _, x in ipairs(toasts()) do
+					local slot = x.Card.Parent
+					local dx = (slot and slot:IsA("GuiObject")) and (x.Card.AbsolutePosition.X - slot.AbsolutePosition.X) or 0
+					local r = edgeBox(x.Card)
+					out[#out + 1] = { X = r.X - dx, Y = r.Y, R = r.R - dx, B = r.B }
+				end
+				return out
+			end
 			at(640, 360, true, "I16 RF5: a watch that ends while a toast folds the strip", function(tag)
 				local place, folded, saved, kind0 = stripUp()
 				if T.check(place ~= nil, tag .. ": (setup) the folded strip shows", kind0) then
@@ -6080,73 +6136,316 @@ local function clientScenarios()
 				end
 				putBack(folded, saved)
 			end)
-			at(640, 360, true, "I16 RF2: a toast, the watch card and a docked window at once", function(tag)
-				local place, folded, saved, kind0 = stripUp()
-				if T.check(place ~= nil, tag .. ": (setup) the folded strip shows", kind0) then
-					local b = battle("Raid", { Watch = true })
-					if T.check(b ~= nil, tag .. ": (setup) the watch starts") then
-						b.Run(1)
-						local which = "the Food Machine"
-						local CC = client("Controllers/CareController")
-						if CC and type(CC.Open) == "function" then
-							pcall(CC.Open, "Feed", { Slot = 4 })
-						end
-						b.Run(2)
-						if #dockBoxes() == 0 then
-							which = "the Pet Index"
-							KC.toClient("OpenPanel", "Index", nil)
-							b.Run(2.5)
-						end
-						local top = part("TopCard")
-						if T.check(#dockBoxes() >= 1 and top ~= nil and shown(top), tag .. ": (setup) the watch card and a docked window show (" .. which .. ")",
-							fmt("%d dock(s), the card %s", #dockBoxes(), tostring(top ~= nil and shown(top)))) then
+			-- (fix round 1 of the Opus stand-in gate, owner decision 19; red on the lane head 877787a7: the gate's RF2 probe
+			-- found the tile 8 frames on the vitals at 667x375 after the close, read every 0.1 s here it did not show) RF2 read on
+			-- EVERY frame, the window's open and close included, at 640x360, 667x375, 780x360 and 844x390; the drawn guide also
+			-- keeps 4 px off the vitals and the touch keys; and the lone tile never stands at a stale spot (it never slides while
+			-- a block shows): beside the card alone where the watch put it, beside the window where the docked window put it
+			for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 }, { 844, 390 } }) do
+				at(sz[1], sz[2], true, "I16 RF2: a toast, the watch card and a docked window at once", function(tag)
+					local place, folded, saved, kind0 = stripUp()
+					if T.check(place ~= nil, tag .. ": (setup) the folded strip shows", kind0) then
+						local b = battle("Raid", { Watch = true })
+						if T.check(b ~= nil, tag .. ": (setup) the watch starts") then
+							frames(b, 1)
+							local watchSpot = guideNow()
 							local log, t = {}, 0
-							KC.toClient("Notify", "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "good", 3)
-							for _ = 1, 40 do
-								b.Run(0.1)
-								t = t + 0.1
-								read(t, place, log)
-							end
-							closeWindows()
-							for _ = 1, 10 do
-								b.Run(0.1)
-								t = t + 0.1
-								read(t, place, log)
-							end
-							stopRaid(b)
-							t = t + 0.1
-							local tGone = t
-							read(t, place, log)
-							for _ = 1, math.floor(4 / FRAME) do
-								KC.advance(FRAME)
+							local function each()
 								t = t + FRAME
-								read(t, place, log)
+								readAll(t, place, log)
 							end
-							timeline(tag, log)
-							local n, how = badReads(log)
-							T.check(n == 0, tag .. ": (Review Focus 2) on every read the drawn guide keeps 8 px off the card and 4 px off the window, and no toast within 4 px of it",
-								fmt("%d read(s): %s", n, how))
-							local backAt = nil
-							for _, s in ipairs(log) do
-								if s.T >= tGone - 1e-6 then
-									if s.Kind == "strip" and sameBox(s.Ink, place) then
-										backAt = backAt or s.T
-									else
-										backAt = nil
+							local which = "the Food Machine"
+							local CC = client("Controllers/CareController")
+							if CC and type(CC.Open) == "function" then
+								pcall(CC.Open, "Feed", { Slot = 4 })
+							end
+							frames(b, 2, each)
+							if #dockBoxes() == 0 then
+								which = "the Pet Index"
+								KC.toClient("OpenPanel", "Index", nil)
+								frames(b, 2.5, each)
+							end
+							local dockSpot = guideNow()
+							local top = part("TopCard")
+							if T.check(#dockBoxes() >= 1 and top ~= nil and shown(top), tag .. ": (setup) the watch card and a docked window show (" .. which .. ")",
+								fmt("%d dock(s), the card %s", #dockBoxes(), tostring(top ~= nil and shown(top)))) then
+								T.info(fmt("%s: the tile beside the card %s %s, beside the window too %s %s", tag, watchSpot.Kind, show(watchSpot.Ink), dockSpot.Kind, show(dockSpot.Ink)))
+								KC.toClient("Notify", "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "good", 3)
+								frames(b, 4, each)
+								closeWindows()
+								frames(b, 1, each)
+								endWatch(b, true)
+								local tGone = t
+								frames(nil, 4, each)
+								timeline(tag, log)
+								local n, how = badReads(log)
+								T.check(n == 0, tag .. ": (Review Focus 2) on every frame the drawn guide keeps 8 px off the card, 4 px off the window, the vitals and the touch keys, and no toast within 4 px of it",
+									fmt("%d frame(s): %s", n, how))
+								local stale, nStale = {}, 0
+								for _, s in ipairs(log) do
+									if s.Kind == "tile" and s.Card then
+										local want = (#s.Docks > 0) and dockSpot or watchSpot
+										if not (want.Kind == "tile" and sameBox(s.Ink, want.Ink)) then
+											nStale = nStale + 1
+											if #stale < 3 then
+												stale[#stale + 1] = fmt("t %.3f the tile %s with %d dock(s), want %s %s", s.T, show(s.Ink), #s.Docks, want.Kind, show(want.Ink))
+											end
+										end
 									end
 								end
+								T.check(nStale == 0, tag .. ": (Review Focus 2) the lone tile never stands at a stale spot (no slide while a block shows): beside the card alone where the watch puts it, beside the window where the window puts it",
+									fmt("%d frame(s): %s", nStale, table.concat(stale, " | ")))
+								local backAt = nil
+								for _, s in ipairs(log) do
+									if s.T >= tGone - 1e-6 then
+										if s.Kind == "strip" and sameBox(s.Ink, place) then
+											backAt = backAt or s.T
+										else
+											backAt = nil
+										end
+									end
+								end
+								T.check(backAt ~= nil and backAt - tGone <= 2.5 + 1e-6, tag .. ": (Review Focus 2) all gone (the toast, the window, the watch), the strip is back whole within 2.5 s and stays",
+									fmt("back at t %s, all gone at t %.2f; at the end %s %s, before %s", backAt and fmt("%.2f", backAt) or "never (to the end)", tGone, log[#log].Kind, show(log[#log].Ink), show(place)))
+							else
+								stopRaid(b)
 							end
-							T.check(backAt ~= nil and backAt - tGone <= 2.5 + 1e-6, tag .. ": (Review Focus 2) all gone (the toast, the window, the watch), the strip is back whole within 2.5 s and stays",
-								fmt("back at t %s, all gone at t %.2f; at the end %s %s, before %s", backAt and fmt("%.2f", backAt) or "never (to the end)", tGone, log[#log].Kind, show(log[#log].Ink), show(place)))
-						else
-							stopRaid(b)
 						end
 					end
+					closeWindows()
+					KC.advance(1)
+					putBack(folded, saved)
+				end)
+			end
+			-- (fix round 1, review focus 1: "a turn or resize with a panel open: the layout re-decides once and lands on the same
+			-- rects as a fresh open"; red on 877787a7, where the tile stood on the new card for 20 frames after the turn to
+			-- 844x390 and moved twice) RF1: a watched raid with the strip folded to the tile at 640x360, turned to 844x390, to
+			-- 667x375 and back to 640x360, read every frame for 1.5 s after each turn: on every frame the drawn guide keeps 8 px
+			-- off the card and 4 px off the vitals and the touch keys; from the first frame after the turn it moves only with the
+			-- card (it decides once); it and the card end where a fresh watch at that size puts them; the watch over, the strip
+			-- is back whole within 1.5 s
+			local fresh = {}
+			for _, sz in ipairs({ { 640, 360 }, { 844, 390 }, { 667, 375 } }) do
+				at(sz[1], sz[2], true, "I16 RF1 (record) a fresh watch", function(tag)
+					local place, folded, saved = stripUp()
+					local b = place and battle("Raid", { Watch = true }) or nil
+					if b then
+						frames(b, 1.5)
+						local g = guideNow()
+						local top = part("TopCard")
+						fresh[sz[1]] = { Kind = g.Kind, Ink = g.Ink, Card = (top and shown(top)) and rect(top) or nil }
+						T.info(fmt("%s: (record) the guide %s %s, the card %s", tag, g.Kind, show(g.Ink), show(fresh[sz[1]].Card)))
+						stopRaid(b)
+					end
+					putBack(folded, saved)
+				end)
+			end
+			at(640, 360, true, "I16 RF1: a turn during a watch", function(tag)
+				local place, folded, saved, kind0 = stripUp()
+				local b = place and battle("Raid", { Watch = true }) or nil
+				if T.check(place ~= nil and b ~= nil, tag .. ": (setup) the folded strip shows and the watch starts", kind0) then
+					frames(b, 1.5)
+					for _, sz in ipairs({ { 844, 390 }, { 667, 375 }, { 640, 360 } }) do
+						local stag = fmt("%s, turned to %dx%d", tag, sz[1], sz[2])
+						Mock.SetViewport(sz[1], sz[2])
+						local log, t, moves, cardMoves, prev, prevCard = {}, 0, 0, 0, nil, nil
+						frames(b, 1.5, function()
+							t = t + FRAME
+							local s = readAll(t, place, log)
+							if s.Kind ~= "hidden" and s.Ink then
+								if prev and not sameBox(prev, s.Ink) then
+									moves = moves + 1
+								end
+								prev = s.Ink
+							end
+							if s.Card then
+								if prevCard and not sameBox(prevCard, s.Card) then
+									cardMoves = cardMoves + 1
+								end
+								prevCard = s.Card
+							end
+						end)
+						timeline(stag, log)
+						local n, how = badReads(log)
+						T.check(n == 0, stag .. ": (Review Focus 1) on every frame after the turn the drawn guide keeps 8 px off the card and 4 px off the vitals and the touch keys",
+							fmt("%d frame(s): %s", n, how))
+						T.check(moves <= cardMoves, stag .. ": (Review Focus 1) the guide decides once: from the first frame after the turn it moves only with the card",
+							fmt("the guide moved %d time(s), the card %d", moves, cardMoves))
+						local f, last, top = fresh[sz[1]], log[#log], part("TopCard")
+						T.check(f ~= nil and last.Kind == f.Kind and sameBox(last.Ink, f.Ink), stag .. ": (Review Focus 1) the guide lands where a fresh watch puts it",
+							fmt("%s %s, fresh %s %s", last.Kind, show(last.Ink), f and f.Kind or "-", show(f and f.Ink)))
+						T.check(f ~= nil and top ~= nil and shown(top) and sameBox(rect(top), f.Card), stag .. ": (Review Focus 1) the card lands where a fresh watch puts it",
+							fmt("%s, fresh %s", show(top and rect(top)), show(f and f.Card)))
+					end
+					stopRaid(b)
+					local backAt, last = nil, nil
+					for f = 1, 45 do
+						KC.advance(FRAME)
+						last = guideNow()
+						if last.Kind == "strip" and sameBox(last.Ink, place) then
+							backAt = 0.1 + f * FRAME
+							break
+						end
+					end
+					T.check(backAt ~= nil, tag .. ": the watch over after the turns, the strip is back whole in its place within 1.5 s",
+						fmt("%s; at the end %s %s, before %s", backAt and fmt("back at %.2f s", backAt) or "not back", last and last.Kind or "-", show(last and last.Ink), show(place)))
 				end
-				closeWindows()
-				KC.advance(1)
 				putBack(folded, saved)
 			end)
+			-- (fix round 1; red on 877787a7) RF5's neighbours, every frame at 640x360 and 667x375 (RF5 above: the toast first,
+			-- then the watch):
+			--   V2  the toast gone, a watch starts inside the strip's 1.5 s hold and ends 2 s later
+			--   V3  the watch on, a toast arrives during it, the watch ends while the toast shows
+			--   V4  the watch ends and a toast arrives on the same frame (a raid's end toast)
+			-- on every frame no toast within 4 px of the drawn guide (sliding or at rest) and nothing of it within 8 px of the card;
+			-- the whole strip never shows while a toast meets its place; it comes back once, only after both are gone (the watch
+			-- over, K.UNFOLD_HOLD since a toast last met its place), whole in its place
+			for _, sz in ipairs({ { 640, 360 }, { 667, 375 } }) do
+				for _, v in ipairs({ "V2", "V3", "V4" }) do
+					at(sz[1], sz[2], true, "I16 RF5 " .. v, function(tag)
+						local place, folded, saved, kind0 = stripUp()
+						if T.check(place ~= nil, tag .. ": (setup) the folded strip shows", kind0) then
+							local log, t, tEnd = {}, 0, nil
+							local function each()
+								t = t + FRAME
+								readAll(t, place, log)
+							end
+							local b
+							if v == "V2" then
+								KC.toClient("Notify", "+25 cloud tokens", "token", 1.5)
+								frames(nil, 2.2, each)
+								b = battle("Raid", { Watch = true, Seconds = 0.1 })
+								frames(b, 2, each)
+							elseif v == "V3" then
+								b = battle("Raid", { Watch = true, Seconds = 0.1 })
+								frames(b, 1, each)
+								KC.toClient("Notify", "+25 cloud tokens", "token", 3)
+								frames(b, 1, each)
+							else
+								b = battle("Raid", { Watch = true, Seconds = 0.1 })
+								frames(b, 1.5, each)
+							end
+							if T.check(b ~= nil, tag .. ": (setup) the watch starts") then
+								endWatch(b, true)
+								if v == "V4" then
+									KC.toClient("Notify", "+25 cloud tokens", "token", 3)
+								end
+								tEnd = t
+								frames(nil, 6, each)
+								timeline(tag, log)
+								local backs, lastMeet, under = {}, nil, {}
+								for i, s in ipairs(log) do
+									if s.Meet then
+										lastMeet = s.T
+									end
+									if s.Kind == "strip" and i > 1 and log[i - 1].Kind ~= "strip" then
+										backs[#backs + 1] = fmt("%.3f", s.T)
+									end
+									if s.Kind == "strip" and s.Meet and #under < 3 then
+										under[#under + 1] = fmt("t %.3f", s.T)
+									end
+								end
+								local n, how = badReads(log)
+								T.check(n == 0, tag .. ": on every frame no toast within 4 px of the drawn guide and nothing of it within 8 px of the card (4 px off the vitals and the keys)",
+									fmt("%d frame(s): %s", n, how))
+								T.check(#under == 0, tag .. ": the whole strip never shows while a toast meets its place", table.concat(under, ", "))
+								T.check(#backs == 1, tag .. ": the strip comes back once", fmt("%d time(s): t %s", #backs, table.concat(backs, ", ")))
+								local want = math.max(tEnd, (lastMeet or -math.huge) + 1.5)
+								local back = tonumber(backs[#backs] or "")
+								T.check(back ~= nil and back >= want - FRAME - 1e-6, tag .. ": only after both are gone (the watch over, no toast card on its place for 1.5 s)",
+									fmt("back at t %s; the watch over at t %.2f, a toast on its place last at t %s", backs[#backs] or "never", tEnd, lastMeet and fmt("%.2f", lastMeet) or "-"))
+								local last = log[#log]
+								T.check(last.Kind == "strip" and sameBox(last.Ink, place), tag .. ": the strip back whole in its place and size", fmt("%s %s, before %s", last.Kind, show(last.Ink), show(place)))
+							end
+						end
+						putBack(folded, saved)
+					end)
+				end
+			end
+			-- (fix round 1, owner decisions 22 / 24 / 31: the O2 rule beside the watch card; red on 877787a7, where a resting
+			-- toast stood 3 px under the tile at 667x375 in a watched duel) toasts during a watch, a raid and a duel at the five
+			-- gate sizes: a short toast, then a tall level-up 0.3 s after, read every frame until the column has been empty
+			-- for 1 s: no toast within 4 px of the drawn guide (sliding or at rest) and nothing of it within 8 px of the card;
+			-- the tile out of sight only while a toast stands over its place, drawn or where its card rests (0.7 s either side:
+			-- the slide in and out); none lost; the column empty, the tile back in its place
+			for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 }, { 800, 360 }, { 844, 390 } }) do
+				for _, raid in ipairs({ true, false }) do
+					at(sz[1], sz[2], true, "I16 toasts during a watch" .. (raid and ", a raid" or ", a duel"), function(tag)
+						local place, folded, saved, kind0 = stripUp()
+						local b = place and (raid and battle("Raid", { Watch = true }) or battle("Spectate", { Seconds = 1.5 })) or nil
+						if T.check(place ~= nil and b ~= nil, tag .. ": (setup) the folded strip shows and the watch starts", kind0) then
+							frames(b, 1)
+							local g0 = guideNow()
+							if T.check(g0.Kind == "tile" and g0.Ink ~= nil, tag .. ": (setup) Nimbus' lone tile shows beside the card", g0.Kind .. " " .. show(g0.Ink)) then
+								local tile, log, t, quiet = g0.Ink, {}, 0, 0
+								local SHORT_T, TALL_T = "+25 cloud tokens", "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30"
+								local seen, raised2 = {}, false
+								local onVitals = {} -- (a toast card at rest within 4 px of the shown vitals)
+								KC.toClient("Notify", SHORT_T, "token", 3)
+								for _ = 1, math.floor(14 / FRAME) do
+									frames(b, FRAME)
+									t = t + FRAME
+									if not raised2 and t >= 0.3 - 1e-6 then
+										KC.toClient("Notify", TALL_T, "good", 3)
+										raised2 = true
+									end
+									local s = readAll(t, tile, log)
+									s.Over = s.Meet
+									for _, r in ipairs(restBoxes()) do
+										s.Over = s.Over or apart(tile, r) < 4
+									end
+									for _, c in ipairs(s.Toasts) do
+										seen[c.Text:find("+25", 1, true) and "short" or "tall"] = true
+									end
+									local hud = pg():FindFirstChild("NimbusHud")
+									local v = hud and hud:FindFirstChild("Vitals", true)
+									if v and shown(v) and v.AbsoluteSize.X > 4 then
+										local vb = inkOf(v)
+										for i, r in ipairs(restBoxes()) do
+											local c = s.Toasts[i]
+											if c and sameBox(c.Box, r) and apart(r, vb) < 4 - 0.05 and #onVitals < 3 then
+												onVitals[#onVitals + 1] = fmt("t %.2f '%s' %s on the vitals %s (%.1f)", t, c.Text:sub(1, 20), show(r), show(vb), apart(r, vb))
+											end
+										end
+									end
+									quiet = (#s.Toasts == 0) and (quiet + FRAME) or 0
+									if raised2 and seen.tall and quiet >= 1 - 1e-6 then
+										break
+									end
+								end
+								timeline(tag, log)
+								local n, how = badReads(log)
+								T.check(n == 0, tag .. ": on every frame no toast within 4 px of the drawn guide (sliding or at rest) and nothing of it within 8 px of the card",
+									fmt("%d frame(s): %s", n, how))
+								local stray = {}
+								for _, s in ipairs(log) do
+									if s.Kind == "hidden" then
+										local near = false
+										for _, o in ipairs(log) do
+											near = near or (o.Over and math.abs(o.T - s.T) <= 0.7 + 1e-6)
+										end
+										if not near and #stray < 3 then
+											stray[#stray + 1] = fmt("t %.3f", s.T)
+										end
+									end
+								end
+								T.check(#stray == 0, tag .. ": (owner decisions 22 / 31) the tile is out of sight only while a toast stands over its place (0.7 s either side)",
+									"hidden with no toast over its place at " .. table.concat(stray, ", "))
+								-- (fix round 1: the column beside the watch card took the room under the menu tiles, whose soft floor is under
+								-- the vitals' name tab at 640x360: a toast stood on it, 0 px)
+								T.check(#onVitals == 0, tag .. ": no toast at rest within 4 px of the shown vitals", table.concat(onVitals, " | "))
+								T.check(seen.short == true and seen.tall == true, tag .. ": none lost: both toasts were read", fmt("short %s, tall %s", tostring(seen.short == true), tostring(seen.tall == true)))
+								local last = log[#log]
+								T.check(last.Kind == "tile" and sameBox(last.Ink, tile) and #last.Toasts == 0, tag .. ": the column empty, the tile is back in its place",
+									fmt("%s %s (was %s), %d toast(s)", last.Kind, show(last.Ink), show(tile), #last.Toasts))
+							end
+							endWatch(b, raid)
+							KC.advance(1.5)
+						end
+						putBack(folded, saved)
+					end)
+				end
+			end
 		end
 		KC.flushErrors("hc_i16_watching_strip")
 	end)
