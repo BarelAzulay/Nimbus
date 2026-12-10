@@ -35,10 +35,15 @@
 --                        none is lost, and where it rests it keeps off the guide and the window too. The playtest's long
 --                        Index toast beside the guide keeps off the window wherever it does with the tutorial off.
 --                        (Opus stand-in gate 2, round 1) Beside the narrowed strip every toast keeps MIN_GAP of ink off the
---                        menu's drawn tiles and fold tab. The Food Machine's own feed toasts (the ate-berries and level-up
---                        lines, 84 - 140 px of ink) at the four sizes, as built (owner decision 22): one the room beside the
---                        guide holds keeps MIN_GAP off it; one it cannot hold stands where it does with the tutorial off
---                        (over the tile), whole and off the window at the gate sizes (568x320: no worse than the tutorial off)
+--                        menu's drawn tiles and fold tab. (Owner decision 31: the tile steps aside) The Food Machine's own
+--                        feed toasts (the ate-berries, level-up and evolve lines) and the long Index toast at 568x320,
+--                        640x360, 667x375, 844x390, 736x414, 780x360 and 800x360: one the room above Nimbus' lone tile
+--                        holds keeps MIN_GAP off the shown tile (decision 22); while one too tall for that room shows, the
+--                        tile is out of sight and the toast stands where it does with the tutorial off, whole and off the
+--                        window (568x320: no worse than the tutorial off); the toast gone, the tile is back in its place.
+--                        Through a toast's life (expiry, the window closed, the tutorial's next step, a second toast raised
+--                        before or after it) the drawn tile never has a toast within MIN_GAP of it, it is out of sight only
+--                        while a toast stands over its place, and it never stays hidden once the toast has gone
 --   hc_o2_close          (Opus stand-in gate 2, round 1) beside the Pet Index, the Food Machine, the Dungeon and the Ring
 --                        window at 640x360, 667x375 and 844x390, the guide judged on every frame of 1/30 s while the window
 --                        opens (30 frames) and closes (75): never off the screen, on a touch key, a menu tile or the shown
@@ -837,17 +842,42 @@ local function clientScenarios()
 					T.check(#toasts() == 0, tag .. ": (teardown) the column is empty before the next case", tostring(#toasts()))
 				end)
 			end
+			-- (owner decision 31) the rule's sizes: the four, then 736x414, 780x360 and 800x360
+			local RULE_SIZES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 844, 390 }, { 736, 414 }, { 780, 360 }, { 800, 360 } }
+			local function sameBox(a, b)
+				return a ~= nil and b ~= nil and math.abs(a.X - b.X) <= 0.5 and math.abs(a.Y - b.Y) <= 0.5 and math.abs(a.R - b.R) <= 0.5
+					and math.abs(a.B - b.B) <= 0.5
+			end
+			-- (owner decision 31: the tile steps aside) the guide while a toast `box` shows beside the lone tile, whose place
+			-- (its ink before the toast) is `place`: the tile shows and the toast keeps MIN_GAP off it (a toast the room above the
+			-- tile holds), or the tile is out of sight while the toast stands over its place, where it stands with the tutorial off
+			-- (`same`); then, the toast gone, the tile back in its place (`after`, read 0.2 s after its card has left)
+			local function tileRule(t, what, box, gNow, place, same, after)
+				if gNow.Kind == "tile" then
+					local a = gNow.Ink and air(gNow.Ink, box) or -math.huge
+					T.check(a >= MIN_GAP, t .. ": (owner decision 31) the tile shows, so " .. what .. " keeps " .. MIN_GAP .. " px off it (one too tall for the room above the tile has the tile step aside)",
+						fmt("toast %s, the tile %s, air %.1f", show(box), show(gNow.Ink), a))
+				else
+					T.check(gNow.Kind == "hidden" and air(place, box) < MIN_GAP and same, t .. ": (owner decision 31) the tile steps aside only for a toast over its place: out of sight while "
+						.. what .. " stands where it does with the tutorial off", fmt("the guide %s, toast %s over the tile's place %s by %.1f, as with the tutorial off %s",
+						gNow.Kind, show(box), show(place), -air(place, box), tostring(same)))
+				end
+				T.check(after ~= nil and after.Kind == "tile" and sameBox(after.Ink, place), t .. ": (owner decision 31) the toast gone, the tile is back in its place",
+					after and fmt("%s %s (was %s)", after.Kind, show(after.Ink), show(place)) or "nil")
+			end
 			-- (round 1) a toast too long for the room beside the guide (the playtest's long Index toast, three lines or more in
 			-- the column beside the window) is never sent onto the docked window by the guide: where no room beside the guide
-			-- holds it, the column takes its room as with no guide (NotifyController's fallback; the toast may stand over the
-			-- guide then: the window comes first). Measured against the same toast beside the same window with the tutorial off
-			-- (O1's own place for it): where that keeps off the window, so does the toast beside the guide
+			-- holds it, the column takes its room as with no guide (NotifyController's fallback). Measured against the same
+			-- toast beside the same window with the tutorial off (O1's own place for it): where that keeps off the window, so
+			-- does the toast beside the guide. (Owner decision 31) beside the lone tile, at the rule's sizes: the tile steps
+			-- aside while it shows (tileRule)
 			local LONG = "Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index."
 			local function longToast(tag, size, docks)
 				KC.toClient("Notify", LONG, "token", 6)
 				KC.advance(1.2)
 				local shownToasts = toasts()
 				local c = shownToasts[1]
+				local gNow = guideNow()
 				if not T.check(#shownToasts == 1, tag .. ": (setup) the long toast shows", tostring(#shownToasts)) then
 					KC.advance(8)
 					return nil
@@ -865,12 +895,28 @@ local function clientScenarios()
 					wholeT = wholeT and hT <= (lr.B - lr.Y) + 0.5 and not tostring(c.Label.Text):find("%.%.%.$")
 				end
 				T.check(wholeT, tag .. ": the long toast is whole (on the screen, every line of its text)", "card " .. show(c.Box))
-				KC.advance(8)
-				return { Box = c.Box, OnWindow = table.concat(on, "; ") }
+				-- (owner decision 31) its card gone (read every 0.1 s), the guide 0.2 s later
+				for _ = 1, 100 do
+					if #toasts() == 0 then
+						break
+					end
+					KC.advance(0.1)
+				end
+				KC.advance(0.2)
+				local after = guideNow()
+				KC.advance(1)
+				return { Box = c.Box, OnWindow = table.concat(on, "; "), Guide = gNow, After = after }
 			end
-			for _, case in ipairs(cases) do
+			-- the long toast beside the lone tile at the rule's sizes (the Pet Index), and beside the narrowed strip (the Pet
+			-- Garden at 844x390)
+			local longCases = {}
+			for _, size in ipairs(RULE_SIZES) do
+				longCases[#longCases + 1] = { size, list[1], "tile" }
+			end
+			longCases[#longCases + 1] = { { 844, 390 }, list[2], "strip" }
+			for _, case in ipairs(longCases) do
 				local size, win, want = case[1], case[2], case[3]
-				if win.Id == "index" or win.Id == "garden" then
+				do
 					at(size[1], size[2], "hc o2 long toast beside " .. win.Id, function(tag)
 						tutorialOff()
 						win.Open()
@@ -891,21 +937,25 @@ local function clientScenarios()
 								withGuide.OnWindow ~= "" and (" (on the window: " .. withGuide.OnWindow .. ")") or ""))
 							T.check(plain.OnWindow ~= "" or withGuide.OnWindow == "", tag .. ": the guide never sends the long toast onto the docked window (it keeps off it with the tutorial off, so it does beside the guide)",
 								fmt("tutorial off %s; beside the guide %s %s", show(plain.Box), show(withGuide.Box), withGuide.OnWindow))
+							if want == "tile" then
+								T.info(fmt("%s: the guide while the long toast shows: %s %s", tag, withGuide.Guide.Kind, show(withGuide.Guide.Ink)))
+								tileRule(tag, "the long toast", withGuide.Box, withGuide.Guide, guide, sameBox(withGuide.Box, plain.Box), withGuide.After)
+							end
 						end
 					end)
 				end
 			end
 			-- (stand-in round 1, gate 2 major 1) the Food Machine's own feed toasts, through NotifyController's Notify path:
 			-- PetCareService sends ONE toast per feed (the ate-berries line, else the level-up line; the evolve one, with "(max)",
-			-- the longest), and the tutorial's step 14 'Snack Time!' completes on that feed, beside the docked Food Machine. The
-			-- rule as built (owner decision 22 "as built"; owner question 1 of the stand-in gate 2 asks whether it stands): a toast
-			-- the room beside the guide holds keeps MIN_GAP off the guide; one it cannot hold (beside the tile at 568x320, 640x360
-			-- and 667x375 every one of these: 96 - 140 px of ink in 58 - 85 px of room over the tile) is placed as with no guide,
-			-- its box the same as with the tutorial off, so it stands over the tile; at the gate sizes it is whole and keeps
-			-- MIN_GAP off the window (at 568x320, not a gate size - owner decision 25 - the guide makes it no worse than the
-			-- tutorial off does: O1's own place there runs off the screen or onto the window for the two longest). Beside the
-			-- narrowed strip at 844x390 every feed toast keeps off the strip, and MIN_GAP of ink off the menu's drawn tiles and
-			-- fold tab
+			-- the longest), and the tutorial's step 14 'Snack Time!' completes on that feed, beside the docked Food Machine. Owner
+			-- decision 31 (the tile steps aside), at the rule's sizes: a toast the room above the lone tile holds keeps MIN_GAP off
+			-- the shown tile; while one that room cannot hold shows (beside the tile at 568x320, 640x360 and 667x375 every one of
+			-- these: 96 - 140 px of ink in 58 - 85 px of room), the tile is out of sight and the toast is placed as with no guide,
+			-- its box the same as with the tutorial off; the toast gone, the tile is back in its place (tileRule). At the gate sizes
+			-- the toast is whole and keeps MIN_GAP off the window (at 568x320, not a gate size - owner decision 25 - the guide makes
+			-- it no worse than the tutorial off does: O1's own place there runs off the screen or onto the window for the two
+			-- longest). Beside the narrowed strip at 844x390 every feed toast keeps off the strip, and MIN_GAP of ink off the
+			-- menu's drawn tiles and fold tab
 			local FEED = {
 				"Biscuit Bear ate 2130 berries: +320 XP (620/1065 to Lv 13)",
 				"Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30",
@@ -928,6 +978,7 @@ local function clientScenarios()
 				KC.advance(1.2)
 				local list = toasts()
 				local c = list[1]
+				local gNow = guideNow() -- (owner decision 31) the guide while the toast shows
 				if not T.check(#list == 1 and c.Label ~= nil, tag .. ": (setup) the feed toast shows, alone", tostring(#list)) then
 					drained()
 					return nil
@@ -945,13 +996,24 @@ local function clientScenarios()
 						near[#near + 1] = fmt("the menu's %s %s air %.1f", t.Name, show(t.Box), air(t.Box, c.Box))
 					end
 				end
-				local out = { Box = c.Box, OnWindow = table.concat(on, "; "), NearTiles = table.concat(near, "; "),
+				local out = { Box = c.Box, OnWindow = table.concat(on, "; "), NearTiles = table.concat(near, "; "), Guide = gNow,
 					Whole = onScreen(c.Box, size[1], size[2]) and hT <= (lr.B - lr.Y) + 0.5 and not tostring(c.Label.Text):find("%.%.%.$") }
-				T.check(drained(), tag .. ": (teardown) the feed toast goes before the next", tostring(#toasts()))
+				-- (owner decision 31) its card gone (read every 0.1 s), the guide 0.2 s later
+				local gone = false
+				for _ = 1, 100 do
+					gone = #toasts() == 0
+					if gone then
+						break
+					end
+					KC.advance(0.1)
+				end
+				KC.advance(0.2)
+				out.After = guideNow()
+				T.check(gone and drained(), tag .. ": (teardown) the feed toast goes before the next", tostring(#toasts()))
 				return out
 			end
 			local feedWin = list[3]
-			for _, size in ipairs(SIZES) do
+			for _, size in ipairs(RULE_SIZES) do
 				local want = STRIP_CASES[fmt("%dx%d feed", size[1], size[2])] and "strip" or "tile"
 				at(size[1], size[2], "hc o2 feed toasts beside feed", function(tag)
 					tutorialOff()
@@ -976,25 +1038,182 @@ local function clientScenarios()
 							local a = air(g.Ink, c.Box)
 							local same = math.abs(c.Box.X - plain[n].Box.X) <= 0.5 and math.abs(c.Box.Y - plain[n].Box.Y) <= 0.5
 								and math.abs(c.Box.R - plain[n].Box.R) <= 0.5 and math.abs(c.Box.B - plain[n].Box.B) <= 0.5
-							T.info(fmt("%s: '%s' %s (%.0f px tall) beside the %s %s: air %.1f%s; %s with the tutorial off", t, text:sub(1, 24), show(c.Box), c.Box.B - c.Box.Y,
-								want, show(g.Ink), a, a < 0 and fmt(" (over the %s by %.1f px)", want, -a) or "", show(plain[n].Box)))
-							if size[1] == 568 then
+							T.info(fmt("%s: '%s' %s (%.0f px tall) beside the %s %s: air %.1f%s; %s with the tutorial off; the guide while it shows: %s", t, text:sub(1, 24), show(c.Box), c.Box.B - c.Box.Y,
+								want, show(g.Ink), a, a < 0 and fmt(" (over the %s's place by %.1f px)", want, -a) or "", show(plain[n].Box), c.Guide.Kind))
+							if size[1] == 568 or size[1] == 736 then
+								-- (owner decision 31's 736x414 is not one of O1's sizes: where a toast stands there with the tutorial off
+								-- is O1's rule, untouched here; the guide may make it no worse)
 								T.check((c.Whole or not plain[n].Whole) and (c.OnWindow == "" or plain[n].OnWindow ~= ""),
-									t .. ": (568x320, not a gate size: owner decision 25) the guide makes the feed toast no less whole and puts it on the window no more than the tutorial off does",
+									t .. (size[1] == 568 and ": (568x320, not a gate size: owner decision 25)" or ": (736x414, not an O1 size)")
+									.. " the guide makes the feed toast no less whole and puts it on the window no more than the tutorial off does",
 									fmt("%s %s | tutorial off %s %s", show(c.Box), c.OnWindow, show(plain[n].Box), plain[n].OnWindow))
 							else
 								T.check(c.Whole and c.OnWindow == "", t .. ": the feed toast is whole (on the screen, every line of its text) and keeps " .. MIN_GAP .. " px off the docked window",
 									fmt("%s | %s", show(c.Box), c.OnWindow))
 							end
-							T.check(a >= MIN_GAP or (want == "tile" and same), t .. ": the feed toast keeps " .. MIN_GAP .. " px off the " .. want
-								.. ", or (as built, beside the tile) one the room above the tile cannot hold stands where it does with the tutorial off",
-								fmt("'%s' %s; the %s %s, air %.1f; tutorial off %s", text, show(c.Box), want, show(g.Ink), a, show(plain[n].Box)))
+							if want == "tile" then
+								tileRule(t, "the feed toast", c.Box, c.Guide, g.Ink, same, c.After)
+							else
+								T.check(a >= MIN_GAP, t .. ": the feed toast keeps " .. MIN_GAP .. " px off the strip",
+									fmt("'%s' %s; the strip %s, air %.1f", text, show(c.Box), show(g.Ink), a))
+							end
 							if want == "strip" then
 								T.check(c.NearTiles == "", t .. ": the feed toast keeps " .. MIN_GAP .. " px of ink off the menu's drawn tiles and fold tab", show(c.Box) .. " | " .. c.NearTiles)
 							end
 						end
 					end
 				end)
+			end
+			-- (owner decision 31) the tile never stays hidden after the toast leaves. Beside the docked Food Machine (step 14) at
+			-- 640x360 and 780x360 with the tallest feed toast (the evolve "(max)" line), read every 0.1 s until the column has been
+			-- empty for 1 s:
+			--   expiry       the toast shows its time and goes;
+			--   step         the tutorial moves on to step 15 while it shows (the feed completes 'Snack Time!');
+			--   tall, short  a short toast raised 0.3 s after it (the newest shows, the other waits its turn);
+			--   short, tall  the short one first, the tall one 0.3 s after;
+			-- in each the drawn tile never has a toast, sliding or at rest, within MIN_GAP of its ink; it is out of sight only
+			-- while a toast stands over its place (GRACE s either side: the slide in and out, the column's half-second follow);
+			-- none is lost; the column empty, the tile is back in its place.
+			--   close        the Food Machine closes while the toast shows: the guide is back within 1.5 s (the tutorial's
+			--                DOCK_WAIT of 1 s for the closing window's dock, and its relayout) and stays while the toast goes
+			local TALL, SHORT = FEED[4], "+25 cloud tokens"
+			local GRACE = 0.7
+			local function watchTile(maxS)
+				local out, t, empty = {}, 0, 0
+				while t <= maxS + 1e-6 do
+					local g2 = guideNow()
+					local s = { T = t, Kind = g2.Kind, Ink = g2.Ink, Cards = toasts() }
+					out[#out + 1] = s
+					empty = (#s.Cards == 0) and (empty + 1) or 0
+					if empty > 10 then
+						break
+					end
+					KC.advance(0.1)
+					t = t + 0.1
+				end
+				return out
+			end
+			local function judgeTile(tag, samples, place, texts, closedAt)
+				local hit, stray, seen = {}, {}, {}
+				for _, s in ipairs(samples) do
+					s.Over = false
+					for _, c in ipairs(s.Cards) do
+						local text = c.Label and tostring(c.Label.Text) or ""
+						for _, want in ipairs(texts) do
+							seen[want] = seen[want] or text:find(want:sub(1, 20), 1, true) ~= nil
+						end
+						s.Over = s.Over or air(place, c.Box) < MIN_GAP
+						if s.Kind == "tile" and s.Ink and air(s.Ink, c.Box) < MIN_GAP and #hit < 3 then
+							hit[#hit + 1] = fmt("t %.1f '%s' %s on the tile %s (%.1f)", s.T, text:sub(1, 24), show(c.Box), show(s.Ink), air(s.Ink, c.Box))
+						end
+					end
+				end
+				local lost = {}
+				for _, want in ipairs(texts) do
+					if not seen[want] then
+						lost[#lost + 1] = "'" .. want:sub(1, 24) .. "'"
+					end
+				end
+				T.check(#lost == 0, tag .. ": none lost: every toast raised was read before the column emptied", table.concat(lost, ", "))
+				local last = samples[#samples]
+				if closedAt then
+					-- the window closed at `closedAt`: the guide out of sight at most until 1.5 s after (the tutorial's DOCK_WAIT
+					-- hides the lone tile while the closing window is still listed as docked: hc_o2_close), then shown to the end
+					local lastHidden = nil
+					for _, s in ipairs(samples) do
+						if s.T >= closedAt - 1e-6 and s.Kind == "hidden" then
+							lastHidden = s.T
+						end
+					end
+					T.check((lastHidden == nil or lastHidden - closedAt < 1.5 - 1e-6) and last.Kind ~= "hidden", tag .. ": (owner decision 31) the window closed while the toast showed: the guide is back within 1.5 s and stays",
+						fmt("last out of sight at %s (closed at %.1f); at the end %s, %d toast(s)", lastHidden and fmt("%.1f", lastHidden) or "never", closedAt, last.Kind, #last.Cards))
+					return
+				end
+				T.check(#hit == 0, tag .. ": (owner decision 31) the drawn tile never has a toast (sliding or at rest) within " .. MIN_GAP .. " px of its ink", table.concat(hit, "; "))
+				for _, s in ipairs(samples) do
+					if s.Kind == "hidden" then
+						local near = false
+						for _, o in ipairs(samples) do
+							near = near or (o.Over and math.abs(o.T - s.T) <= GRACE + 1e-6)
+						end
+						if not near and #stray < 3 then
+							stray[#stray + 1] = fmt("t %.1f", s.T)
+						end
+					end
+				end
+				T.check(#stray == 0, tag .. ": (owner decision 31) the tile is out of sight only while a toast stands over its place (" .. GRACE .. " s either side)",
+					fmt("hidden with no toast over its place at %s", table.concat(stray, ", ")))
+				T.check(last.Kind == "tile" and sameBox(last.Ink, place) and #last.Cards == 0, tag .. ": (owner decision 31) the column empty, the tile is back in its place (it never stays hidden)",
+					fmt("%s %s at t %.1f (was %s), %d toast(s)", last.Kind, show(last.Ink), last.T, show(place), #last.Cards))
+				local hidden, from = 0, nil
+				for _, s in ipairs(samples) do
+					if s.Kind == "hidden" then
+						hidden = hidden + 1
+						from = from or s.T
+					end
+				end
+				T.info(fmt("%s: %d samples, the tile out of sight in %d (from t %s)", tag, #samples, hidden, from and fmt("%.1f", from) or "-"))
+			end
+			for _, size in ipairs({ { 640, 360 }, { 780, 360 } }) do
+				for _, case in ipairs({ "expiry", "step", "tall, short", "short, tall", "close" }) do
+					at(size[1], size[2], "hc o2 tile life (" .. case .. ")", function(tag)
+						tutorialFolded(feedWin.Step)
+						feedWin.Open()
+						local g = guideNow()
+						if not T.check(g.Kind == "tile" and #openDocks() >= 1, tag .. ": (setup) the lone tile shows beside the docked Food Machine", g.Kind) then
+							return
+						end
+						local texts = { TALL }
+						if case == "short, tall" then
+							KC.toClient("Notify", SHORT, "token", 5)
+							KC.advance(0.3)
+						end
+						KC.toClient("Notify", TALL, "good", 5)
+						local samples
+						if case == "step" then
+							local head = watchTile(0.6)
+							KC.toClient("TutorialState", tutorialPayload(feedWin.Step + 1))
+							samples = watchTile(30)
+							for i, s in ipairs(head) do
+								table.insert(samples, i, s)
+							end
+							for i, s in ipairs(samples) do
+								s.T = (i - 1) * 0.1
+							end
+						elseif case == "close" then
+							local head = watchTile(1.2)
+							local CC = client("Controllers/CareController")
+							pcall(CC.Close)
+							samples = watchTile(30)
+							for i, s in ipairs(head) do
+								table.insert(samples, i, s)
+							end
+							for i, s in ipairs(samples) do
+								s.T = (i - 1) * 0.1
+							end
+							judgeTile(tag, samples, g.Ink, texts, head[#head].T + 0.1)
+							return
+						else
+							if case == "tall, short" then
+								local head = watchTile(0.3)
+								KC.toClient("Notify", SHORT, "token", 5)
+								samples = watchTile(40)
+								for i, s in ipairs(head) do
+									table.insert(samples, i, s)
+								end
+								for i, s in ipairs(samples) do
+									s.T = (i - 1) * 0.1
+								end
+							else
+								samples = watchTile(40)
+							end
+						end
+						if case == "tall, short" or case == "short, tall" then
+							texts[#texts + 1] = SHORT
+						end
+						judgeTile(tag, samples, g.Ink, texts)
+					end)
+				end
 			end
 		end)
 		T.check(ok, "hc o2 toast: the cases ran", tostring(err))

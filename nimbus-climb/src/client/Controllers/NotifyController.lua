@@ -220,8 +220,10 @@ local TOAST_OBSTACLES = {
 	-- (held calls O2 meets O1, the Fable gate's round 1) the tutorial's folded guide beside a docked window: the narrowed
 	-- strip or Nimbus' lone tile (TutorialController, the owner's DOCK-B A). spec[4]: only while a window is docked (with
 	-- none, O1's cases and every other screen are as before), kept KEEP_CLEAR_GAP off rather than TOAST_GAP (toastObstacles'
-	-- Gap): at 568 x 320 the room under the menu tiles holds one two-line toast over the tile at the room's foot only so.
-	-- Where the room holds one toast beside the guide, the next waits (WAIT) and none is lost
+	-- Gap): at 568 x 320 the room under the menu tiles holds one two-line toast above the tile at the room's foot only so.
+	-- Where the room holds one toast beside the guide, the next waits (WAIT) and none is lost. (Owner decision 31) A tile
+	-- that stepped aside for a toast standing over it (TutorialController's R.toastYield) still counts here (its Slide's
+	-- ToastYield attribute), so the column keeps the same place and a toast that fits keeps off it as before
 	{ "NimbusTutorial", "QuestStrip", false, true },
 	{ "NimbusTutorial", "Portrait", false, true },
 }
@@ -638,11 +640,12 @@ local function toastObstacles(noGuide)
 		local ok, list = pcall(neonKit.OpenDocks)
 		docks = (ok and type(list) == "table") and list or {}
 	end
-	-- obj and every GuiObject above it up to `top` show
-	local function shownUpTo(obj, top)
+	-- obj and every GuiObject above it up to `top` show. (held calls O2, owner decision 31) yielded: a part hidden only
+	-- because the tutorial's tile stepped aside for a toast (its ToastYield attribute) counts as shown
+	local function shownUpTo(obj, top, yielded)
 		local cur = obj
 		while cur and cur ~= top do
-			if cur:IsA("GuiObject") and not cur.Visible then
+			if cur:IsA("GuiObject") and not cur.Visible and not (yielded and cur:GetAttribute("ToastYield") == true) then
 				return false
 			end
 			cur = cur.Parent
@@ -650,9 +653,9 @@ local function toastObstacles(noGuide)
 		return cur == top
 	end
 	-- the shown panel `name` of the shown ScreenGui `guiName` in `gui`, and its gui's y shift into gui px
-	local function panelIn(gui, guiName, name)
+	local function panelIn(gui, guiName, name, yielded)
 		local obj = gui.Name == guiName and gui:IsA("ScreenGui") and gui.Enabled and gui:FindFirstChild(name, true)
-		if obj and obj:IsA("GuiObject") and shownUpTo(obj, gui) then
+		if obj and obj:IsA("GuiObject") and shownUpTo(obj, gui, yielded) then
 			return obj, gui.IgnoreGuiInset and -inset or 0
 		end
 		return nil, 0
@@ -664,7 +667,7 @@ local function toastObstacles(noGuide)
 	for _, spec in ipairs(TOAST_OBSTACLES) do
 		-- spec[4]: the tutorial's guide, an obstacle only beside a docked window (Guide; its Gap is KEEP_CLEAR_GAP's)
 		for _, gui in ipairs((not spec[4] or (docks[1] ~= nil and not noGuide)) and playerGui:GetChildren() or {}) do
-			local obj, dy = panelIn(gui, spec[1], spec[2])
+			local obj, dy = panelIn(gui, spec[1], spec[2], spec[4])
 			if obj then
 				-- spec[3]: a holder whose shown children are the panels (the battle keys round Commands' corner, the fighter
 				-- and helper cards of the Team)
@@ -1098,7 +1101,8 @@ local function toastPlacement(noGuide)
 			-- its rule took Nimbus' lone tile under it (114, 308 at 780 x 360 / 800 x 360) for a panel at its side: the column
 			-- 104 px wide, no spot, and the pass without the guide put two toasts in this column, the older one over the tile's
 			-- top. Tried once more with the guide as its floor (the column ends the guide's Gap above it), so the newest short
-			-- toast stands under the tiles above the tile and a second waits; a toast that room cannot hold falls back as built
+			-- toast stands under the tiles above the tile and a second waits; a toast that room cannot hold falls back below (the
+			-- tile steps aside: owner decision 31)
 			if not best and footFree() then
 				if not bandRight then
 					bandRight = math.floor(vp.X * (0.5 - CENTRE_BAND))
@@ -1112,9 +1116,9 @@ local function toastPlacement(noGuide)
 			right, top, width = best.Right, best.Top, best.Width
 		elseif not noGuide then
 			-- (held calls O2, the Fable gate's round 1) no spot holds the newest toast with the tutorial's guide kept clear (a
-			-- toast of three lines or more beside a window at 568 x 320 / 640 x 360): the column as without the guide, so the
-			-- toast stands over the guide (which does nothing while the window is open) rather than going back to the corner,
-			-- over the window
+			-- toast of three lines or more beside a window at 568 x 320 / 640 x 360): the column as without the guide rather
+			-- than back in the corner, over the window. (Owner decision 31) Where it then stands over Nimbus' lone tile, the
+			-- tile steps aside while it shows and comes back when it goes (TutorialController's R.toastYield)
 			for _, p in ipairs(panels) do
 				if p.Guide then
 					return toastPlacement(true)

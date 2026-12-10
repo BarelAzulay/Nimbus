@@ -5019,9 +5019,10 @@ end
 --                              tokens"), or with :two two of them sent together ("Not enough cloud tokens", then "+25 cloud
 --                              tokens"), as hc_o2_tile_vs_toast raises them. Where the room holds one, the second waits. :long:
 --                              the playtest's long Index toast alone (no room beside the guide holds it: the column as with
---                              no guide, the toast over the guide rather than on the window). (Opus stand-in gate 2, round 1)
---                              :ate / :lv / :evo: the Food Machine's own feed toast alone (PetCareService's ate-berries line,
---                              a level-up line, the evolve one), as hc_o2_tile_vs_toast raises them
+--                              no guide, off the window; owner decision 31: Nimbus' lone tile steps aside while it shows).
+--                              (Opus stand-in gate 2, round 1) :ate / :lv / :evo: the Food Machine's own feed toast alone
+--                              (PetCareService's ate-berries line, a level-up line, the evolve one), as hc_o2_tile_vs_toast
+--                              raises them (one too tall for the room above the tile: the tile steps aside, decision 31)
 do
 	local toastsScene = SCENARIOS.toasts
 	local FEED = {
