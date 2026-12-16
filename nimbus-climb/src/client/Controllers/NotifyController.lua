@@ -1169,10 +1169,13 @@ local function toastPlacement(noGuide)
 			-- toast of three lines or more beside a window at 568 x 320 / 640 x 360): the column as without the guide rather
 			-- than back in the corner, over the window. (Owner decision 31) Where it then stands over Nimbus' lone tile, the
 			-- tile steps aside while it shows and comes back when it goes (TutorialController's R.toastYield)
-			for _, p in ipairs(panels) do
-				if p.Guide then
-					return toastPlacement(true)
-				end
+			-- (pitch4 hc-fold fix round 2 of the Opus stand-in gate) with the guide's boxes (Guides, not Guide: no decision 35
+			-- hand-over here), so a toast resting clear of the tile does not slide across it (slidesOverGuide; a watched raid at
+			-- 640 x 360 / 667 x 375, the column held over the card's right part, the tile 12 px right of it)
+			if guides then
+				local fallback = toastPlacement(true)
+				fallback.Guides = guides
+				return fallback
 			end
 		end
 	end
@@ -1488,25 +1491,31 @@ local function applyMargins()
 end
 
 -- (pitch4 hc-fold fix round 2 of the Opus stand-in gate, owner decisions 22 / 35) true when a toast card in the rows y0 .. y1
--- (gui px, its wood edge included) of the column as placed would pass within KEEP_CLEAR_GAP of the tutorial's guide that
--- column keeps clear of as it slides in from or out to the screen's right edge. Beside a phone spectator's card Nimbus'
--- lone tile stands right of the column (at 640 x 360 the toast rests 12 px left of it): the slide crossed it, so the tile
--- stepped aside about 0.45 s at each arrival and each going of a toast that fits (the blink decision 35 removed beside a
--- docked window). Such a card shows and goes in its place, with its fade
+-- (gui px, its wood edge included) of the column as placed rests clear of the tutorial's guide (the column's boxes of it,
+-- Guides) but would pass within KEEP_CLEAR_GAP (at least TutorialController's 4 screen px) of it as it slides in from or out
+-- to the screen's right edge. Beside a phone spectator's card Nimbus' lone tile stands right of the column (at 640 x 360 the
+-- toast rests 12 px left of it): the slide crossed it, so the tile stepped aside about 0.45 s at each arrival and each going
+-- of a toast that fits (the blink decision 35 removed beside a docked window). Such a card shows and goes in its place,
+-- with its fade. A card resting over the guide (owner decision 31: the tile steps aside while it shows) slides as before
 local function slidesOverGuide(y0, y1)
 	local place = columnPlace
 	if not (place and place.Guides and not place.Strip) then
 		return false
 	end
 	local k = currentScale()
-	local left = viewportSize().X - place.Right - place.Width * k
-	local a = KEEP_CLEAR_GAP * k
+	local right = viewportSize().X - place.Right
+	local left = right - place.Width * k
+	local a = math.max(KEEP_CLEAR_GAP, KEEP_CLEAR_GAP * k)
+	local crosses = false
 	for _, g in ipairs(place.Guides) do
-		if g.X1 + a > left and g.Y0 - a < y1 and g.Y1 + a > y0 then
-			return true
+		if g.Y0 - a < y1 and g.Y1 + a > y0 and g.X1 + a > left then
+			if g.X0 - a < right then
+				return false -- (it rests over the guide)
+			end
+			crosses = true
 		end
 	end
-	return false
+	return crosses
 end
 
 local flushWaiting -- defined after addToast
@@ -2070,6 +2079,18 @@ local function addToast(text, kind, duration, seq)
 	-- (U9-9 review) the column where trimToasts measures it: the touch RUN / DASH may have come or gone since the last
 	-- relayout (MovementController shows them on a spawn), and nothing on the HUD moved to tell us
 	applyMargins()
+	-- (pitch4 hc-fold fix round 2 of the Opus stand-in gate) the newest card rests at the column's top: where its slide in
+	-- from the right would cross the guide the column keeps clear of while it rests clear of it (Nimbus' tile beside a watched
+	-- raid's card), it shows in its place with its fade, so the tile never steps aside for a toast that fits (owner decisions
+	-- 22 / 35). Decided before trimToasts: its ColumnSeq stamp has TutorialController read the tile's yield at once, and the
+	-- card was still where buildToast put it (the slide's start, right of the column: over the tile at 640 x 360)
+	local k = currentScale()
+	local top = columnPlace and columnPlace.Top or 0
+	local inPlace = slidesOverGuide(top - TOAST_EDGE * k, top + liveToastHeight(toast) * k)
+	if inPlace then
+		toast.Card:SetAttribute("InPlace", true)
+		toast.Card.Position = UDim2.new(0, 0, 0, 0)
+	end
 	trimToasts()
 	if toast.Dead then
 		-- (C7 review) a TOAST_KEEP_CLEAR button left it no room: it waits (followPanels brings it back), never slides in
@@ -2078,15 +2099,7 @@ local function addToast(text, kind, duration, seq)
 	end
 
 	toast.Shown = true
-	-- (pitch4 hc-fold fix round 2 of the Opus stand-in gate) the newest card rests at the column's top: where its slide in
-	-- from the right would cross the guide the column keeps clear of (Nimbus' tile beside a watched raid's card), it shows
-	-- in its place with its fade, so the tile never steps aside for a toast that fits (owner decisions 22 / 35)
-	local k = currentScale()
-	local top = columnPlace and columnPlace.Top or 0
-	if slidesOverGuide(top - TOAST_EDGE * k, top + liveToastHeight(toast) * k) then
-		toast.Card:SetAttribute("InPlace", true)
-		toast.Card.Position = UDim2.new(0, 0, 0, 0)
-	else
+	if not inPlace then
 		toast.Card.Position = UDim2.new(0, TOAST_W + 40, 0, 0)
 		tween(toast.Card, 0.38, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	end
