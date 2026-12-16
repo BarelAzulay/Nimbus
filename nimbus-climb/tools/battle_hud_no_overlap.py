@@ -140,8 +140,10 @@ GROUPS = [
     # keeps its own rule (pta_toast_clear)
     ("STRIP", r"^NimbusNotify\.ToastHolder\.ToastStack\.ToastSlot\.Toast$"),
     # (held calls Fable gate round 1, I16) the tutorial's folded quest strip (TutorialController): its title, its count and
-    # its "+" block that opens the guide
-    ("QUEST", r"^NimbusTutorial\.\w+\.Slide\.QuestStrip$"),
+    # its "+" block that opens the guide. (pitch4 hc-fold fix round 1: with raidfold the strip folds to Nimbus' lone tile
+    # beside a watched fight's card, and the group measured nothing there; the base's two red views turned green by
+    # omission) Nimbus' portrait too: the lone tile, or the strip's own portrait
+    ("QUEST", r"^NimbusTutorial\.\w+\.Slide\.(QuestStrip|Portrait)$"),
 ]
 GROUPS = [(g, re.compile(p)) for g, p in GROUPS]
 # labels that must be whole (not cut, not broken mid-word): path regex
