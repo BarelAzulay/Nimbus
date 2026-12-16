@@ -225,6 +225,10 @@ local K = {
 	-- HEAD_WORD_W design px wide (H_fitHead: the header's room by measure). (hc-indexrail, decision 38) a short window's
 	-- rule only: a window that is not short has the word wherever the plank fits beside the title, by measure
 	HEAD_WORD_W = 640,
+	-- (hc-indexrail fix round 1) the X as CloudUI's Signboard builds it (SIGN_CLOSE, 44 design px): H_fitHead puts it back
+	-- to this size whenever it is larger than the window's scale needs, so NeonKit.CloseBlock grows it for the scale the
+	-- window has now (the kit only grows it, H_fitHead)
+	CLOSE = 44,
 	-- (hc-index) a short window's reward row beside the rail: a centre under CLAIM_SLIM_UNDER design px wide (568x320: 257)
 	-- gets the narrow Claim, CLAIM_W_SLIM wide, and the amount at 24 in place of 30 (H_fitClaimRow)
 	CLAIM_W_SLIM = 112,
@@ -1585,6 +1589,16 @@ local function H_fitHead(w)
 	if not (E and X and title) then
 		return
 	end
+	local scale = math.max((U.Fit and U.Fit.Scale) or 1, 0.01)
+	-- (hc-indexrail fix round 1, the merge gate's STOP: the 1280x720 pin red after pets_rarity_on_lip) the X as a fresh
+	-- window has it at this scale. NeonKit.CloseBlock grows the X to CloseMin screen px under the smallest scale it has seen
+	-- and never shrinks it, so after a phone's 0.8 it stayed 55 design px at a PC window's 0.85 (a fresh open: 51.8) and the
+	-- block and the title below were laid from that history (Elements 1.6 px left, the title 1.7 px narrower). Where it is
+	-- larger than this scale needs, it goes back to the Signboard's size and the kit grows it for the scale it has now
+	-- (its owner sizing it: the kit's own path, as the Pets window sizes its X each layout)
+	if X.Size.X.Offset > math.max(K.CLOSE, SignKit.Sizes.CloseMin / scale) + 0.01 then
+		X.Size = UDim2.fromOffset(K.CLOSE, K.CLOSE)
+	end
 	local plate = title.Parent
 	local rimNow = (plate and plate:IsA("GuiObject")) and plate.Position.X.Offset or 0
 	if not S.TitleBox then
@@ -1598,10 +1612,9 @@ local function H_fitHead(w)
 		return
 	end
 	local titleX = title.Position.X.Offset
-	local scale = math.max((U.Fit and U.Fit.Scale) or 1, 0.01)
 	local touch = UserInputService.TouchEnabled
 	-- the X: its middle (CloudUI's Signboard close, anchored at its centre) and its box once NeonKit.CloseBlock grew it to
-	-- the kit's 44 screen px (it only grows)
+	-- the kit's 44 screen px for this scale (above: never a larger box left from an earlier scale)
 	local xs = math.max(X.Size.X.Offset, SignKit.Sizes.CloseMin / scale)
 	local cx, cy = -X.Position.X.Offset, X.Position.Y.Offset
 	local clear = math.max(10, math.ceil(8 / scale)) -- (8 screen px or more: a slip closes the window)

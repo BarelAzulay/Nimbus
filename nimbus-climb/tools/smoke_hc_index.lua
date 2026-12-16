@@ -59,7 +59,8 @@
 -- row's short words: hc_idx_rail (1024x768, 1080x810, 1133x744 touch, and 1133x744 with Roblox's Body measure: the rail, its
 -- rows, Elements' word; every pet's card at 1024x768 with its tags and name whole, the card's share kept; 1180x820 same as
 -- today), hc_idx_claim_row (the short words exactly, whole by real widths and 4% wider, Claim 120 x 44.8 px), hc_idx_pc
--- (1100x700 and 1200x700 the rail, 1000x700 the strip, 1280x720 same as today), hc_idx_turn (1180x820 -> 1024x768 -> back
+-- (1100x700 and 1200x700 the rail, 1000x700 the strip, 1280x720 same as today, and again after a phone opened the Index
+-- first: fix round 1, the X's history no longer moves Elements or the title), hc_idx_turn (1180x820 -> 1024x768 -> back
 -- with the window open: the fresh-open trees)
 -- The base records (PLAN 5b.5): tools/fixtures/hc_index_base/{portrait_390x844, portrait_360x640, pc_1920x1080, claim_send}.txt,
 -- taken on the lane's cut by record mode (NC_HC_INDEX_RECORD=1 for one command): each "same as base" check then writes the
@@ -2621,6 +2622,25 @@ local function clientScenarios()
 				elementsWord(tag, P)
 			end
 		end)
+		-- (hc-indexrail fix round 1, the merge gate's STOP) the same pin after a phone opened the Index first: the window's
+		-- rects at 1280x720 do not depend on what opened it before. NeonKit.CloseBlock grows the X to CloseMin screen px under
+		-- the smallest scale it has seen and never shrinks it: after the phone's 0.8 it stayed 55 design px at 1280x720's
+		-- 0.85 (a fresh open: 51.8), and H_fitHead placed Elements and sized the title from it (pets_rarity_on_lip, then
+		-- hc_idx_pc: Elements 1.6 px left, the title 1.7 px narrower). Compared only: record mode takes the record from the
+		-- case above, never from this one
+		if not recordMode() then
+			at(844, 390, true, "idx pc phone first", function(tag)
+				feed(REWARDS)
+				open("Rare")
+				local P = parts()
+				local grown = P.Close and P.Close.Size.X.Offset
+				T.check(P.Close ~= nil and shown(P.Close) and P.Groups ~= nil and P.Groups:GetAttribute("Rail") == true,
+					tag .. ": (setup) the Index stands on the phone's rail with its X", fmt("X %s design px", tostring(grown)))
+			end)
+			atGame(1280, 720, false, "idx pc same 1280 after a phone", function(tag)
+				asBase(tag, "rail_1280x720", threeTrees())
+			end)
+		end
 		-- 1920x1080: the three-column window as on the base
 		at(1920, 1080, false, "idx pc wide", function(tag)
 			feed(REWARDS)
