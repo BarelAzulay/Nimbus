@@ -154,7 +154,8 @@
 --                         "Recommended power 9,400 · party of 8", muted under N and the good ink from N up; one row at
 --                         1280x720, 844x390 and 640x360; every word whole, inside the tile; the number and the party read
 --                         from the catalog's row; the ink just under, at and above N; written in the pass that writes the chip
---   hc_c16_tab_line_phone (the phone world) the same row on a 1024x768 tablet, 667x375, 568x320 and 390x844: one row where
+--   hc_c16_tab_line_phone (the phone world) the same row on a 1024x768 tablet, 667x375, the gate phones 780x360 and
+--                         800x360 (fix round 1: every gate size is named by one of the two checks), 568x320 and 390x844: one row where
 --                         its box fits the tile, else the number line's two rows ("Recommended power 9,400" over "party of
 --                         8"), never wrapped, cut or shrunk; the no-number line one row everywhere
 -- Plain Lua 5.1 syntax only. Deterministic: seeded fights only, an in-memory file table (no disk writes but the dare record mode's scratch file); the client
@@ -3951,10 +3952,11 @@ local function clientScenarios()
 		end)
 	end)
 
-	-- hc_c16_tab_line_phone (the phone world): the row on a 1024x768 tablet, a 667x375 phone, the smallest landscape phone
+	-- hc_c16_tab_line_phone (the phone world): the row on a 1024x768 tablet, a 667x375 phone, the gate phones 780x360 and
+	-- 800x360 (fix round 1: with 844x390 and 640x360 in hc_c16_tab_line, every gate size is measured), the smallest landscape phone
 	-- (568x320) and a portrait phone (390x844): every word whole, one row where it fits and two where it does not
 	S.hc_c16_tab_line_phone = guarded("hc_c16_tab_line_phone", function()
-		R16.run("c16 tab line phone", { { 1024, 768, true, true }, { 667, 375, true, false }, { 568, 320, true, false }, { 390, 844, true, false } })
+		R16.run("c16 tab line phone", { { 1024, 768, true, true }, { 667, 375, true, false }, { 780, 360, true, false }, { 800, 360, true, false }, { 568, 320, true, false }, { 390, 844, true, false } })
 	end)
 
 	return S
