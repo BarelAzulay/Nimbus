@@ -371,7 +371,7 @@ the end. Players who finished the phase 1 tutorial start right at this chapter.
 A third chapter teaches pet battles in four steps: follow the arrow to the Arena gate and visit the Battle Arena, open
 **Pets** and put 3 pets in your team (a fighter and two helpers: tap a slot and pick a pet, or tap **Auto-fill best**), press **E** at the Dungeon gate and clear the first
 room of floor 1, the Mossy Cellar (while this step is open that room is easy enough for any level 1 pet on a solo run; players
-who already cleared the floor, or Trial 1 before phase 5, skip this step), then walk through the boss gate by the colosseum's main entrance (or press Next). Nimbus pays **500 Cloud Tokens** at the end. Players who finished the first two chapters start right at this
+who already cleared the floor, or Trial 1 before phase 5, skip this step), and last Nimbus shows you the iron boss gate by the colosseum's main entrance: coming close to it, or pressing **Got it!**, ends the chapter, and nobody has to fight (a boss is too strong for a new team; the card says to come back with other players). Nimbus pays **500 Cloud Tokens** at the end. Players who finished the first two chapters start right at this
 one.
 
 A fourth chapter teaches the phase 4 pet care in three steps: *Training Time* (start a training at your Training
@@ -1361,6 +1361,14 @@ gate's pillar lets you **dare** a higher tier; you can never drop lower. Winning
 The dare panel and the Raid page's **Your tier** tile name the tier chips' icons in one line: crown **Boss level**, sword
 **Boss hits**, coin **Rewards**. Only where that line does not fit (the **Your tier** tile on a portrait phone and on the
 smallest landscape phones, 568x320) it reads **Level**, **Hits**, **Rewards**.
+
+Under its chips the **Your tier** tile says what your tier's boss asks for, led by a sword. **Mid** reads
+*Recommended power 570 · party of 8* and **High** *Recommended power 9,400 · party of 8*: the line is muted while your
+team's power is under the number and turns green from it up. **Starter** and **Max** name a party only,
+*Recommended: a party of 8*: a Starter team's power alone does not decide its fight (the boss grows with the party,
+and the pets' elements count for more), and for Max the tested number is higher than any team of the game's own
+reaches, so the tile promises none. Where the long line does not fit the tile (a portrait phone, the smallest landscape
+phones) it takes two rows of the same words, *Recommended power 570* over *party of 8*.
 
 It is brutal on purpose. With a team near the top of a tier a solo win is rare (about 1 in 20), three teams win about 40 % of
 their fights, eight teams about 85 %, and group fights, won or lost, take 2 to 4 minutes. Everyone leaving or getting knocked out ends the
