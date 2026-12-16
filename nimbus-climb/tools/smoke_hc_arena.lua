@@ -1464,6 +1464,24 @@ local function serverScenarios()
 		end
 		return module, release
 	end
+	-- the Util.Signal handlers of the game's own loaded modules (K.M), by identity: a second TutorialService copy listens
+	-- on the SHARED services' signals (BattleEnded, RaidJoined, Claimed...); what its Init added is found by comparing
+	-- two of these sets and is switched off when the copy goes, so no later scenario meets a second listener
+	function C16.signalHandlers()
+		local seen = {}
+		for _, module in pairs(K.M or {}) do
+			if type(module) == "table" then
+				for _, field in pairs(module) do
+					if type(field) == "table" and type(rawget(field, "_handlers")) == "table" then
+						for _, h in ipairs(field._handlers) do
+							seen[h] = true
+						end
+					end
+				end
+			end
+		end
+		return seen
+	end
 	function C16.fixture()
 		local text = readTool("fixtures/c16_recommended.lua")
 		if not text then
@@ -1951,10 +1969,13 @@ local function serverScenarios()
 			end, 3)
 			T.check((landed == "raid" or landed == nextId) and id(n) == nextId, L .. ": (R) an old save at Step 18 with no raid, 15 studs from the gate, finishes (by Next: the case above)", tostring(landed) .. " -> " .. tostring(id(n)))
 
-			-- 8. the obby-match guard stays on the position half
-			C16.onStep(E, n, E.RAID)
+			-- 8. the obby-match guard stays on the position half (the player leaves the gate BEFORE the step is set again:
+			-- case 7 left it 15 studs away, where the step would complete at once, before InMatch is set)
 			Mock.Teleport(n, E.lobby)
 			advance(0.6)
+			C16.onStep(E, n, E.RAID)
+			advance(0.6)
+			T.eq(id(n), "raid", L .. ": (setup) on 'raid' in the lobby before InMatch is set")
 			local attr = E.Config.Attr.InMatch
 			local savedAttr = n:GetAttribute(attr)
 			n:SetAttribute(attr, true)
@@ -2221,6 +2242,7 @@ local function serverScenarios()
 			T.check(stored0.Step == E.RAID and stored0.Tokens == t0 and whole(midStep, midTokens) and stored1.Step == E.NEXT and stored1.Tokens == t0 + 500,
 				L .. ": (S) what a second server can load is (Step 18, the Tokens as before) or (Step 19, +500), never a mix: before, between and after server A's save",
 				fmt("before %s/%s, between %s/%s, after %s/%s (tokens before %s)", tostring(stored0.Step), tostring(stored0.Tokens), tostring(midStep), tostring(midTokens), tostring(stored1.Step), tostring(stored1.Tokens), tostring(t0)))
+			local addedByB = {}
 			local B, releaseB = C16.secondCopy("server/Services/DataService", "DataServiceHcGateB")
 			local TB, releaseTB = C16.secondCopy("server/Services/TutorialService", "TutorialServiceHcGateB")
 			if T.check(B ~= nil and TB ~= nil and type(TB.Init) == "function" and type(B.Load) == "function", L .. ": (setup) server B's DataService and TutorialService copies load", tostring(releaseB) .. " / " .. tostring(releaseTB)) then
@@ -2232,7 +2254,16 @@ local function serverScenarios()
 					local bTut = B.GetTutorial(p) or {}
 					local bTokens = B.GetTokens(p)
 					T.check(bTut.Step == E.NEXT and bTokens == t0 + 500, L .. ": (S) server B loads Step 19 with the prize in it", fmt("Step %s, tokens %s (A had %s before)", tostring(bTut.Step), tostring(bTokens), tostring(t0)))
+					-- (one player only: server B's copy would otherwise start a tutorial for every player of this world)
+					T.eq(#game:GetService("Players"):GetPlayers(), 1, L .. ": (setup) the player is alone in the server when server B's tutorial starts")
+					local before = C16.signalHandlers()
 					TB.Init(K.W.lobbyInfo, { DataService = B, BattleService = BS, ArenaInfo = E.info })
+					for h in pairs(C16.signalHandlers()) do
+						if not before[h] then
+							addedByB[#addedByB + 1] = h
+						end
+					end
+					T.check(#addedByB >= 2, L .. ": (setup) server B's tutorial listens on the shared services (its handlers are found, to be switched off after)", tostring(#addedByB))
 					advance(1)
 					local stB = TB.GetState(p)
 					T.check(stB ~= nil and stB.Step == E.NEXT, L .. ": (setup) server B's tutorial runs for the player, on step 19", stB and tostring(stB.Step) or "no state")
@@ -2253,6 +2284,9 @@ local function serverScenarios()
 			C16.leave(p) -- (both copies drop the player's hooks on PlayerRemoving, before the copies' own hooks go)
 			if TB and type(TB.Stop) == "function" then
 				TB.Stop()
+			end
+			for _, h in ipairs(addedByB) do
+				h.connected = false
 			end
 			advance(1)
 			if releaseTB then

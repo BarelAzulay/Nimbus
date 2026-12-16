@@ -87,7 +87,8 @@
 --       Count, Boss (flag), Name, Power }, Pets = { { PetId, Key, Level, Tier, Evo, Slot, Crowned, MeterStart }... } }
 --   BattleCatalog.Bosses / BossOrder / NextBoss / BossHp(bossId, teams, tierId) / WeightedTeams / GroupFactor / BossRules
 --   BattleCatalog.RaidTiers / RaidTierOrder                       the fight tiers Starter / Mid / High / Max (spec 2026-11-01): { Id, Level = { lo, hi },
---                                                                  BossLevel, Hit, Reward, EventScale, Scale, HpSeconds, Baseline, Crown }
+--                                                                  BossLevel, Hit, Reward, EventScale, Scale, HpSeconds, Baseline, Crown,
+--                                                                  RecommendedParty, Recommended (display only: the Raid tab's tier tile) }
 --   BattleCatalog.RaidTierOf(level) -> tier                       clamped (< 1 Starter, > 100 Max, junk Starter)
 --   BattleCatalog.RaidTierOfTeam(pets) -> tier, highestLevel      by the highest pet (empty / junk: Starter, 1)
 --   BattleCatalog.RaidTierById(id) -> tier | nil;  RaidTierIndex(id) -> 1..4 | nil;  RaidCanDare(fromId, toId) -> bool (a strictly higher known tier)
@@ -1985,11 +1986,20 @@ BattleCatalog.BossOrder = { "storm_titan", "lava_golem", "frost_wyrm", "shadow_h
 -- MinionDamage 0.06 (it bites a lone team too) solos read 1.2% at 48 seeds (Starter 0.5%, Mid 0.5%, High 0%; 163a2f4: 4.8%);
 -- these read 4.0% at 96 seeds a cell (worst frost_wyrm Mid 10%, storm_titan Max 7%; the official 12 seeds 8 of 192 = 4.2%).
 -- Max stays: at 1.02 storm_titan Max solo already read 19% (48 seeds)
+-- (held-calls C16, the owner's answer Q4 = C with both fixes, 2026-11-30) RecommendedParty and Recommended are DISPLAY ONLY:
+-- the Raid tab's "Your tier" tile reads them ("Recommended power 570 . party of 8"); no payout, gate or fight reads them.
+-- RecommendedParty = Raid.MaxRaiders, a full fight: the ladder's goal A (eight teams win at least 70% on every boss).
+-- Recommended = the ladder's N for that goal (tools/fixtures/c16_recommended.lua Tiers.<tier>.A.N, written by
+-- SIM_BATTLE="ladder" of tools/sim_battle.lua; the table: .superpowers/held-calls/c16_ladder.md), and ONLY where
+-- SIM.ladderNHolds says the game's own teams at or above N win too: Mid 570 and High 9,400 (the owner: "keep them").
+-- Starter has none: its N = 55 does not hold (eight Early+ teams, power 73, win 43% against the Frost Wyrm). Max has
+-- none: no team of the game's own reaches its N = 160,000, so it was never tried. Those two tiles name a party only.
+-- tools/smoke_hc_arena.lua hc_c16_recommended pins all of this; a new ladder run that changes it is the owner's call.
 BattleCatalog.RaidTiers = {
-	{ Id = "Starter", Level = { 1, 19 }, BossLevel = 15, Hit = 0.6, Reward = 0.4, EventScale = 0.5, Scale = 0.85, HpSeconds = 120, SoloHit = 1.33, Baseline = { PetId = "ember_phoenix", Level = 15, Evo = 0, Tier = "Normal" } },
-	{ Id = "Mid", Level = { 20, 49 }, BossLevel = 40, Hit = 0.8, Reward = 0.7, EventScale = 0.5, Scale = 1, HpSeconds = 95, SoloHit = 1.05, Baseline = { PetId = "ember_phoenix", Level = 40, Evo = 1, Tier = "Normal" } },
-	{ Id = "High", Level = { 50, 79 }, BossLevel = 70, Hit = 1, Reward = 1, EventScale = 1, Scale = 1.15, HpSeconds = 112, SoloHit = 0.96, Baseline = { PetId = "ember_phoenix", Level = 70, Evo = 2, Tier = "Normal" } },
-	{ Id = "Max", Level = { 80, 100 }, BossLevel = 95, Hit = 1.3, Reward = 1.3, EventScale = 1, Scale = 1.3, HpSeconds = 127, GroupMin = 1.35, SoloHit = 1.08, Crown = true, Baseline = { PetId = "ember_phoenix", Level = 95, Evo = 2, Tier = "Rainbow" } },
+	{ Id = "Starter", Level = { 1, 19 }, BossLevel = 15, Hit = 0.6, Reward = 0.4, EventScale = 0.5, Scale = 0.85, HpSeconds = 120, SoloHit = 1.33, Baseline = { PetId = "ember_phoenix", Level = 15, Evo = 0, Tier = "Normal" }, RecommendedParty = 8 },
+	{ Id = "Mid", Level = { 20, 49 }, BossLevel = 40, Hit = 0.8, Reward = 0.7, EventScale = 0.5, Scale = 1, HpSeconds = 95, SoloHit = 1.05, Baseline = { PetId = "ember_phoenix", Level = 40, Evo = 1, Tier = "Normal" }, RecommendedParty = 8, Recommended = 570 },
+	{ Id = "High", Level = { 50, 79 }, BossLevel = 70, Hit = 1, Reward = 1, EventScale = 1, Scale = 1.15, HpSeconds = 112, SoloHit = 0.96, Baseline = { PetId = "ember_phoenix", Level = 70, Evo = 2, Tier = "Normal" }, RecommendedParty = 8, Recommended = 9400 },
+	{ Id = "Max", Level = { 80, 100 }, BossLevel = 95, Hit = 1.3, Reward = 1.3, EventScale = 1, Scale = 1.3, HpSeconds = 127, GroupMin = 1.35, SoloHit = 1.08, Crown = true, Baseline = { PetId = "ember_phoenix", Level = 95, Evo = 2, Tier = "Rainbow" }, RecommendedParty = 8 },
 }
 BattleCatalog.RaidTierOrder = { "Starter", "Mid", "High", "Max" }
 
@@ -2857,7 +2867,24 @@ function BattleCatalog.Validate()
 	end
 	-- the fight tiers: contiguous levels 1..MaxPetLevel, positive numbers, a real Baseline pet
 	local nextLevel = 1
+	local lastRecommended = 0
 	for _, tier in ipairs(BattleCatalog.RaidTiers) do
+		-- (held-calls C16) the Raid tab's row: every tier names a party (a whole number, a fight holds it); a tier may name
+		-- a power (a positive whole number), and those rise with the tiers
+		local party = tier.RecommendedParty
+		if not finite(party) or party ~= math.floor(party) or party < 1 or party > BattleCatalog.Raid.MaxRaiders then
+			bad("raid tier " .. tostring(tier.Id) .. ": RecommendedParty must be a whole number from 1 to Raid.MaxRaiders")
+		end
+		local recommended = tier.Recommended
+		if recommended ~= nil then
+			if not finite(recommended) or recommended ~= math.floor(recommended) or recommended <= 0 then
+				bad("raid tier " .. tostring(tier.Id) .. ": Recommended must be a positive whole number when set")
+			elseif recommended <= lastRecommended then
+				bad("raid tier " .. tostring(tier.Id) .. ": Recommended must rise with the tiers")
+			else
+				lastRecommended = recommended
+			end
+		end
 		if type(tier.Level) ~= "table" or tier.Level[1] ~= nextLevel or tier.Level[2] < tier.Level[1] then
 			bad("raid tier " .. tostring(tier.Id) .. ": Level must start at " .. nextLevel)
 		else

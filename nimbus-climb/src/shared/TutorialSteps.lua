@@ -71,6 +71,9 @@
 --               "DungeonRoom"  (Phase 5, replaces TrialWon; team balance: the first room) a room of Dungeon floor 1 is cleared (DungeonService.FloorCleared, or the
 --                              saved Dungeon.Best >= 1, or a legacy Battle.TrialCleared[1]: veterans skip it)
 --               "RaidGate"     the player fought a Boss Raid, or stands in the boss gate (ArenaInfo.Gate, server poll)
+--                              (no step uses it since held-calls C16; kept for old data)
+--               "RaidGateSeen" (held-calls C16) the player stands within 20 studs of the boss gate (ArenaInfo.Gate,
+--                              server poll), or anything that completes "RaidSeen": the raid step only shows the gate
 --               "RaidSeen"     the player fought a Boss Raid (no step uses it since bug batch 2 #24; kept for old data)
 --               "RaidFloor"    the player stands on the Boss Raid floor (ArenaInfo.Floor, server poll), or anything
 --                              that completes "RaidSeen" (no step uses it since the boss gate; kept for old data)
@@ -302,18 +305,21 @@ TutorialSteps.Steps = {
 		Hint = "Clear the first room of Dungeon floor 1",
 	},
 	{
-		-- (bug batch 2 #24: informational, nobody waits for a raid. Boss raids: the boss is always there, so walking through
-		-- its gate or pressing Next completes it. The index stays 18, so a saved Step 18 lands here and can finish at once.)
+		-- (bug batch 2 #24: informational, nobody waits for a raid. The index stays 18, so a saved Step 18 lands here and can
+		-- finish at once. held-calls C16, the owner's answer Q4 = C with both fixes: the step only SHOWS the boss gate. A
+		-- new team loses that fight, so the card no longer sends it in: coming within 20 studs of the gate (the server
+		-- looks: "RaidGateSeen") or "Got it!" completes it, and so does a raid joined anyway. No power is named here: the
+		-- Raid tab's tier tile names the recommended party, BattleCatalog.RaidTiers.)
 		Id = "raid",
 		Chapter = 3,
 		ChapterEnd = true,
 		Title = "Boss Raids!",
-		Text = "A boss always waits by the colosseum's main entrance. Walk through its iron gate to fight it at your level, or press Next.",
+		Text = "A boss always waits behind this iron gate. It is too strong for a new team. Come back with other players!",
 		Target = { Kind = "Arena", Place = "BossGate", Label = "Boss gate" },
-		CompleteOn = "RaidGate",
+		CompleteOn = "RaidGateSeen",
 		AlsoNext = true,
 		Button = "Got it!",
-		Hint = "Walk through the boss gate",
+		Hint = "Find the boss gate",
 	},
 	---------------------------------------------------------------------- chapter 4: pets make the money (Phase 4)
 	{
