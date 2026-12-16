@@ -184,6 +184,9 @@ local K = {
 	HEADER_TITLE_SIZES = { 24, 22, 20, 18 },
 	HEADER_BLOCK = 18, -- (fix round B) the group meter's square boxes, design px ...
 	HEADER_BLOCK_MIN = 10, -- ... never under this (the Bar weight's 2 px edge leaves a 6 px face: still a box, not a pip)
+	-- (hc-indexrail fix round 1 after the Fable gate) ... and never where the kit would draw them as pips: SignKit.FitBlocks
+	-- drops a box's edge where its face is under this many screen px (the kit's MIN_FACE; H_boxesHold)
+	HEADER_FACE_MIN = 4,
 	HEADER_COUNT_W = 58, -- the "2/6" count's box at the meter's right end
 	ELEMENTS_STRIP_W = 132,
 	ELEMENTS_BTN_H = 52,
@@ -1022,10 +1025,48 @@ local function fitWindow()
 	return math.floor(r.designW + 0.5), math.floor(r.designH + 0.5)
 end
 
+-- (hc-indexrail fix round 1 after the Fable gate, major: at 1080x810 on touch the Uncommon meter drew six 7 px pips, the
+-- look turned down in Pitch 2 fix round B, T1 look leftover 7) whether a meter of `n` boxes `side` design px wide, `gap`
+-- apart, keeps its boxes outlined at the layout scale `s`, read as SignKit.FitBlocks lays it: in whole screen px (the gap
+-- rounded, the row and each box floored, the edge rounded but never under the row's MinEdge), a box's edge dropped where
+-- its face is under K.HEADER_FACE_MIN. A row of K.HEADER_BLOCK_MIN boxes 2 apart is 7 px pips at the touch window's 0.8
+-- (its gap rounds up to 2 px); at 0.85 and up it holds as before, so the PC windows and 1080p lay as built
+local function H_boxesHold(n, side, gap, s)
+	if side < K.HEADER_BLOCK_MIN then
+		return false
+	end
+	s = (s and s > 0) and s or 1
+	local row = U.HeaderBlocks
+	local edge = (row and row:GetAttribute("EdgePx")) or SignKit.Sizes.Bar.Edge
+	local minEdge = (row and row:GetAttribute("MinEdge")) or SignKit.Sizes.Bar.MinEdge
+	local e = math.max(minEdge, math.max(1, math.floor(edge * s + 0.5)))
+	local g = math.max(1, math.floor(gap * s + 0.5))
+	local w = math.floor((math.floor((n * side + (n - 1) * gap) * s + 1e-6) - (n - 1) * g) / n)
+	return w - 2 * e >= K.HEADER_FACE_MIN
+end
+
+-- the meter's least row, design px, for `n` boxes at the layout scale `s`: the narrower of its two gaps' rows (the kit's
+-- 3 and its least, 2, as fitHeader lays it) with the least box from K.HEADER_BLOCK_MIN that keeps its edge (H_boxesHold).
+-- Where no box up to K.HEADER_BLOCK holds, the build's least row (fitHeader then falls back to the old fill)
+local function H_meterRow(n, s)
+	local best
+	for _, gap in ipairs({ 2, 3 }) do
+		for side = K.HEADER_BLOCK_MIN, K.HEADER_BLOCK do
+			if H_boxesHold(n, side, gap, s) then
+				best = math.min(best or math.huge, n * side + (n - 1) * gap)
+				break
+			end
+		end
+	end
+	return best or (n * K.HEADER_BLOCK_MIN + (n - 1) * 2)
+end
+
 -- (Pitch 2 F0 A: "one-line titles"; look review of finish pass A, major 5: COMMON PETS wrapped onto two lines at 1920) the
 -- group's name on ONE line beside its progress: the biggest of K.HEADER_TITLE_SIZES that leaves the progress
 -- K.HEADER_PROGRESS_MIN px of the header (S.HeaderW, design px), or the square meter's least room and its count when
--- that is more (fix round B); the progress takes the rest
+-- that is more (fix round B); the progress takes the rest. (hc-indexrail fix round 1 after the Fable gate) The meter's
+-- least room is the least row whose boxes keep their edge at the window's scale (H_meterRow), so the title steps down (or
+-- its box narrows) before the boxes turn to pips; the boxes are laid with the kit's gap of 3, else 2, where they hold
 local function fitHeader()
 	local title = U.GroupTitle
 	local track = U.Header and U.Header:FindFirstChild("Progress")
@@ -1050,7 +1091,8 @@ local function fitHeader()
 		local textW = math.max(okC and mc and mc.X or 0, okB and cb or 0)
 		countW = math.max(28, math.min(K.HEADER_COUNT_W, math.ceil(textW > 0 and textW or K.HEADER_COUNT_W - 10) + 10))
 	end
-	local meterMin = n * K.HEADER_BLOCK_MIN + (n - 1) * 2 + countW
+	local rest = PixelIcon.RestScale(blocks or title) -- (the scale the kit splits the meter at)
+	local meterMin = H_meterRow(n, rest) + countW
 	local room = w - 16 - 12 - 14 - math.max(K.HEADER_PROGRESS_MIN, meterMin)
 	local size, tw = K.HEADER_TITLE_SIZES[#K.HEADER_TITLE_SIZES], 0
 	for _, s in ipairs(K.HEADER_TITLE_SIZES) do
@@ -1075,15 +1117,15 @@ local function fitHeader()
 	-- K.HEADER_BLOCK_MIN when the track is short, from the track's left; the count stays at its right end
 	if blocks then
 		local avail = (w - (16 + boxW + 12 + 14)) - countW
-		-- the kit's Bar gap, 3 px, or its least, 2, when that makes room for the boxes
+		-- the kit's Bar gap, 3 px, or its least, 2, when that makes room for the boxes (hc-indexrail fix round 1 after the
+		-- Fable gate: boxes that keep their edge at this scale, H_boxesHold; the title's room leaves the meter that much)
 		local gap = 3
-		local side = math.floor((avail - (n - 1) * gap) / n)
-		if side < K.HEADER_BLOCK_MIN then
+		local side = math.min(K.HEADER_BLOCK, math.floor((avail - (n - 1) * gap) / n))
+		if not H_boxesHold(n, side, gap, rest) then
 			gap = 2
-			side = math.floor((avail - (n - 1) * gap) / n)
+			side = math.min(K.HEADER_BLOCK, math.floor((avail - (n - 1) * gap) / n))
 		end
-		if side >= K.HEADER_BLOCK_MIN then
-			side = math.min(K.HEADER_BLOCK, side)
+		if H_boxesHold(n, side, gap, rest) then
 			blocks:SetAttribute("Gap", gap)
 			blocks.Size = UDim2.fromOffset(n * side + (n - 1) * gap, side)
 		else
@@ -1437,6 +1479,12 @@ local function H_railHolds(w, short, brief)
 	local inkX = (withLabel and (16 + K.REWARD_LABEL_W) or 16) + (apad and apad.PaddingLeft.Offset or 0)
 	local claimX = centreW - 14 - buttonW - math.ceil(K.CLAIM_CLEAR / scale) -- (Claim stands 14 in from the row's right)
 	local caption = textW < K.REWARD_SUB_MIN_W -- (renderRewards: the caption where the line under the amount has no room)
+	-- (hc-indexrail fix round 1 after the Fable gate) the short words stand only with their line: never the rail on them
+	-- with the caption 'at 6 / 6' in the line's place (the look of the pitch's option A, not picked). Roblox's measure never
+	-- reached it; the renderer's Body, about 2% narrower, stood PC 1040..1066x700 on the short words with the caption
+	if brief and caption then
+		return false
+	end
 	local capSize = H_captionSize(true)
 	if caption and capSize * scale < 14 - 0.01 then
 		return false
@@ -1450,9 +1498,10 @@ local function H_railHolds(w, short, brief)
 	end
 	local title, count = U.GroupTitle, U.HeaderCount
 	local titleSize = K.HEADER_TITLE_SIZES[#K.HEADER_TITLE_SIZES]
-	-- (fitHeader) the title's room beside a meter of `n` boxes and its count `countW` wide
+	-- (fitHeader) the title's room beside a meter of `n` boxes and its count `countW` wide (hc-indexrail fix round 1 after
+	-- the Fable gate: the meter's least row whose boxes keep their edge at this scale, H_meterRow, as fitHeader reads it)
 	local function titleRoom(n, countW)
-		return centreW - 16 - 12 - 14 - math.max(K.HEADER_PROGRESS_MIN, n * K.HEADER_BLOCK_MIN + (n - 1) * 2 + countW)
+		return centreW - 16 - 12 - 14 - math.max(K.HEADER_PROGRESS_MIN, H_meterRow(n, scale) + countW)
 	end
 	if H_measure(title, FUSIONS, titleSize, true) + 30 > titleRoom(1, K.HEADER_COUNT_W) then -- (the sparkle mark: 30)
 		return false
@@ -2110,12 +2159,18 @@ local function relayout()
 	-- open: the line's place beside the rail (the row or the empty card) is renderRewards' call, and the rules above hid it
 	-- on a same-layout run until the next data refresh
 	-- (hc-indexrail) and when the row's words change form (a PC window dragged across the floor, a turn): the line's text
-	-- is renderRewards'
-	if renderRewards and ((S.LaidShort ~= nil and S.LaidShort ~= short) or (S.LaidBrief ~= nil and S.LaidBrief ~= brief) or S.GroupId == FUSIONS) then
+	-- is renderRewards'. (fix round 1 after the Fable gate: the base's own, red in hc_idx_pc / hc_idx_turn's resize lines)
+	-- and when the row's layout or its line's room changes (S.RewardTextW, "Rewards:" beside the amount): the line's box,
+	-- whether it or the caption shows and the caption's place are renderRewards' too. 1920x1080 -> 1280x720 left the caption
+	-- 'at 6 / 6' over the long line, 1200x700 -> 1080x700 the line one line long, 2.1 px from Claim, until the next refresh
+	local rowNow = string.format("%s|%s|%s", layout, tostring(S.RewardTextW), tostring(S.RewardLabelOk))
+	if renderRewards and ((S.LaidShort ~= nil and S.LaidShort ~= short) or (S.LaidBrief ~= nil and S.LaidBrief ~= brief)
+		or (S.LaidRow ~= nil and S.LaidRow ~= rowNow) or S.GroupId == FUSIONS) then
 		safe("rewards", renderRewards)
 	end
 	S.LaidShort = short
 	S.LaidBrief = brief
+	S.LaidRow = rowNow
 	-- (hc-index, 5b.2) the tabs' canvas on a layout change: the lane sets it, the engine is not relied on (the mock clamps
 	-- nothing, and a strip's X left in the list would draw the rail's tabs shifted, a rail's Y lift the strip's). On a
 	-- switch (0, 0) and then the open tab shown whole; on a same-layout run the rail keeps its place, Y clamped
@@ -3381,6 +3436,18 @@ local function buildCentre(centre)
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Visible = false,
 	})
+	-- (hc-indexrail fix round 1 after the Fable gate) the caption stands under the amount's first digit, past the coin's
+	-- inset (the amount's UIPadding, renderRewards). PixelIcon sizes that inset in whole screen px and sizes it again after
+	-- the window's scale changes, in a deferred pass that runs after relayout's render: 1100x700 -> 1920x1080 with the Index
+	-- open left the caption 5.8 px right of a fresh open's. The row is laid again when the inset changes under the caption
+	local amountPad = U.RewardAmount:FindFirstChildOfClass("UIPadding")
+	if amountPad then
+		amountPad:GetPropertyChangedSignal("PaddingLeft"):Connect(function()
+			if S.Open and U.AmountCaption.Visible and renderRewards then
+				safe("rewards", renderRewards)
+			end
+		end)
+	end
 	U.RewardSub = makeText(rewards, "Sub", "", "Body", 18, MUTED, {
 		Position = UDim2.fromOffset(16, 44),
 		Size = UDim2.new(1, -230, 0, 44),
