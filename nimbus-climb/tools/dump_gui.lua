@@ -4194,13 +4194,91 @@ end
 -- icons and the chips) is in view: on a short landscape phone (844x390, 640x360) the tile sits under the page's fold, so
 -- arena:raid never showed it there. The page's scroller (Page_Raid.Scroll) gets the CanvasPosition that brings the tile's
 -- top 8 px under its top edge, never past the canvas' end; a note says where it scrolled
+-- (held-calls C16, lane hc-gate) arena:raid:tier:<variant>: the same view with a team of another fight tier, for the
+-- tile's "Recommended" row: starter (the default team), mid-under / mid-over, high-under / high-over (the team's power
+-- under, or at or over, the tier's Recommended power: BattleCatalog.RaidTiers) and max. The team's three pets get the
+-- tier's levels (and an evolution stage where the power asks for it); the first try that gives the wanted side of N is
+-- kept, and a note says the team's power, the N and the tier the chip then shows. Where the default team's species
+-- cannot reach N inside the tier (High: 2,317 at 79/79/79, fully evolved, against 9,400) the last try fields the
+-- ladder's own reference species (tools/sim_battle.lua SIM.RaidTeams.High, here without the Golden one).
+-- arena:raid:tier:<variant>:foot scrolls the tile's FOOT to 8 px over the view's bottom instead (a view shorter than the
+-- tile, 568x320: its last row, the "Recommended" one, is then in the picture)
 do
 	local arenaBefore = SCENARIOS.arena
-	scenario("arena", function(view, arg, ...)
+	local VARIANTS = {
+		["mid-under"] = { "Mid", false }, ["mid-over"] = { "Mid", true },
+		["high-under"] = { "High", false }, ["high-over"] = { "High", true },
+		["max"] = { "Max", nil }, ["starter"] = { "Starter", nil },
+	}
+	local function tierTeam(variant)
+		local want = VARIANTS[variant]
+		local BCat = req("shared/BattleCatalog", true)
+		local St = req("client/State", true)
+		local TF = req("client/UI/TeamFaces", true)
+		local row = want and BCat and BCat.RaidTierById(want[1])
+		if not (row and St and TF and type(St.Get) == "function") then
+			note("arena:raid:tier:" .. tostring(variant) .. ": no such variant, or the catalog / State / TeamFaces did not load")
+			return
+		end
+		if want[1] == "Starter" then
+			note(fmt("arena:raid:tier:starter: the default team, power %d", TF.Power()))
+			return
+		end
+		local snap = St.Get()
+		local team = snap.Teams and snap.Teams.Presets and snap.Teams.Presets[snap.Teams.Active or 1] or {}
+		local lo, hi = row.Level[1], row.Level[2]
+		local n = tonumber(row.Recommended)
+		local tries = {}
+		if want[2] == false then
+			tries = { { { lo, 1, 1 }, 0 }, { { lo, lo, lo }, 0 } }
+		elseif want[2] == true then
+			tries = { { { hi, hi, hi }, 0 }, { { hi, hi, hi }, 1 }, { { hi, hi, hi }, 2 },
+				{ { hi, hi, hi }, 2, { "cloudy_dragon", "stormfang", "eclipse_dragon" } } }
+		else
+			tries = { { { hi, hi, hi }, 2 } }
+		end
+		local power, used = 0, nil
+		for _, try1 in ipairs(tries) do
+			snap.PetLevels = snap.PetLevels or {}
+			snap.PetGrowth = snap.PetGrowth or {}
+			if try1[3] then
+				team = try1[3]
+				snap.Pets = snap.Pets or {}
+				snap.Discovered = snap.Discovered or {}
+				for _, key in ipairs(team) do
+					snap.Pets[key] = math.max(1, tonumber(snap.Pets[key]) or 0)
+					snap.Discovered[key] = true
+				end
+				snap.Teams.Presets[snap.Teams.Active or 1] = team
+				snap.Equipped = team
+			end
+			for i, key in ipairs(team) do
+				snap.PetLevels[key] = { Level = try1[1][i] or 1, Xp = 0 }
+				snap.PetGrowth[key] = { Evo = try1[2] }
+			end
+			toClient("ProfileSync", snap)
+			advance(1.5)
+			power, used = TF.Power(), try1
+			if want[2] == nil or n == nil or (want[2] and power >= n) or (want[2] == false and power < n) then
+				break
+			end
+		end
+		local RG = req("client/Controllers/RaidGateController", true)
+		local okTier, shown = pcall(function()
+			return RG.Tier().Id
+		end)
+		note(fmt("arena:raid:tier:%s: %s at levels %d/%d/%d, evolution %d: team power %d, the tier's Recommended %s, the tier shown %s%s",
+			variant, table.concat(team, ", "), used[1][1], used[1][2], used[1][3], used[2], power, tostring(n), okTier and tostring(shown) or "?",
+			(n and want[2] ~= nil and ((want[2] and power < n) or (want[2] == false and power >= n))) and " (THE WANTED SIDE OF N WAS NOT REACHED)" or ""))
+	end
+	scenario("arena", function(view, arg, variant, align, ...)
 		if tostring(view or ""):lower() ~= "raid" or tostring(arg or ""):lower() ~= "tier" then
-			return arenaBefore(view, arg, ...)
+			return arenaBefore(view, arg, variant, align, ...)
 		end
 		arenaBefore("raid")
+		if variant ~= nil and tostring(variant) ~= "" then
+			tierTeam(tostring(variant):lower())
+		end
 		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 		local page = pg and pg:FindFirstChild("Page_Raid", true)
 		local scroll = page and page:FindFirstChild("Scroll")
@@ -4222,6 +4300,10 @@ do
 		foot = foot + (padding and padding.PaddingBottom.Offset or 0)
 		local want = tile.AbsolutePosition.Y - top + cp.Y - 8
 		local y = math.max(0, math.min(want, foot - scroll.AbsoluteSize.Y))
+		if tostring(align or ""):lower() == "foot" then
+			-- (held-calls C16) the tile's foot 8 px over the view's bottom (further down than its top's place), never past the end
+			y = math.max(y, math.min(want + 8 + tile.AbsoluteSize.Y + 8 - scroll.AbsoluteSize.Y, foot - scroll.AbsoluteSize.Y))
+		end
 		scroll.CanvasPosition = Vector2.new(cp.X, y)
 		advance(0.4)
 		note(fmt("arena:raid:tier: the Raid page scrolled to y %.0f (the tile at %.0f in the canvas, the content's foot %.0f, the view %.0f tall)",

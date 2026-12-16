@@ -1801,6 +1801,126 @@ function ArenaController.FitLegend(row)
 	end
 end
 
+-- (held-calls C16, the owner's answer Q4 = C with both fixes) the "Your tier" tile's last row, under the chips: what the
+-- tier's boss asks for, read from the catalog's row (BattleCatalog.RaidTiers: RecommendedParty, Recommended; display
+-- only). A tier with a tested power: sword "Recommended power 570 . party of 8", muted while the team's power is under it
+-- and in the good ink from it up. A tier without one (Starter, Max): sword "Recommended: a party of 8" in the normal ink.
+-- Heading 18 as the legend (14.4 px on a phone), left-aligned, never wrapped, cut or shrunk: the row "Recommended" holds
+-- the label "Line" and, only where the long line's box does not fit the tile (a portrait phone), a second label "More"
+-- under it: "Recommended power 570" over "party of 8", the second on the first's text edge. As the legend (C52), each
+-- box is exactly its text's fitW, never an automatic width, so Roblox, the smoke mock and the renderer lay out one thing
+ArenaController.REC_H = 26
+function ArenaController.TierRecommended(parent, order)
+	local row = makeFrame(parent, "Recommended", { Size = UDim2.new(1, 0, 0, ArenaController.REC_H), LayoutOrder = order or 0 })
+	local line = makeText(row, "Line", "", "Heading", 18, INK, { Size = UDim2.fromOffset(0, ArenaController.REC_H) })
+	line.TextXAlignment = Enum.TextXAlignment.Left -- (before its icon: PixelIcon.Lead reads the alignment once)
+	lead(line, "sword")
+	local more = makeText(row, "More", "", "Heading", 18, INK, { Size = UDim2.fromOffset(0, ArenaController.REC_H), Visible = false })
+	more.TextXAlignment = Enum.TextXAlignment.Left
+	-- the icon's inset follows the window's rest scale (24 design px at 1, 30 on a phone's 0.8): the boxes and the form with it
+	local inset = line:FindFirstChildOfClass("UIPadding")
+	if inset then
+		inset:GetPropertyChangedSignal("PaddingLeft"):Connect(function()
+			ArenaController.FitRecommended(row)
+		end)
+	end
+	row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		ArenaController.FitRecommended(row)
+	end)
+	return row
+end
+
+-- what `tier`'s row says for a team of `power`: kept on the row (the one-row text, the two rows' texts, the ink), then laid
+-- out. A tier that names neither a party nor a power shows no row
+function ArenaController.SetRecommended(row, tier, power)
+	if not row then
+		return
+	end
+	local party = tier and tonumber(tier.RecommendedParty) or nil
+	local n = tier and tonumber(tier.Recommended) or nil
+	local one, first, second, ink = "", "", "", INK
+	if n then
+		first = "Recommended power " .. commas(n)
+		second = party and ("party of " .. tostring(party)) or ""
+		one = second ~= "" and (first .. " " .. G.Bullet .. " " .. second) or first
+		ink = (tonumber(power) or 0) >= n and C.GoodText or MUTED
+	elseif party then
+		one = "Recommended: a party of " .. tostring(party)
+	end
+	if row:GetAttribute("One") ~= one then
+		row:SetAttribute("One", one)
+	end
+	if row:GetAttribute("First") ~= first then
+		row:SetAttribute("First", first)
+	end
+	if row:GetAttribute("Second") ~= second then
+		row:SetAttribute("Second", second)
+	end
+	for _, name in ipairs({ "Line", "More" }) do
+		local label = row:FindFirstChild(name)
+		if label and label.TextColor3 ~= ink then
+			label.TextColor3 = ink
+		end
+	end
+	if row.Visible ~= (one ~= "") then
+		row.Visible = one ~= ""
+	end
+	ArenaController.FitRecommended(row)
+end
+
+-- one row wherever the whole line's box (fitW: the measured width, the rough floor, the icon's inset, 4 px) fits the
+-- row's width in design px; two rows only where it does not and the line has two halves. Called when the row is written,
+-- on its size and on its icon's inset; everything is written only when it changes
+function ArenaController.FitRecommended(row)
+	local line = row and row:FindFirstChild("Line")
+	local more = row and row:FindFirstChild("More")
+	if not (line and more) then
+		return
+	end
+	local one = tostring(row:GetAttribute("One") or "")
+	local first = tostring(row:GetAttribute("First") or "")
+	local second = tostring(row:GetAttribute("Second") or "")
+	local two = row:GetAttribute("Rows") == 2
+	if line.AbsoluteSize.Y > 0 and row.AbsoluteSize.X > 0 then
+		local k = line.AbsoluteSize.Y / line.Size.Y.Offset
+		two = second ~= "" and fitW(line, one) > row.AbsoluteSize.X / k
+	end
+	two = two and second ~= ""
+	local rows = two and 2 or 1
+	if row:GetAttribute("Rows") ~= rows then
+		row:SetAttribute("Rows", rows)
+	end
+	local h = ArenaController.REC_H
+	local text = two and first or one
+	if line.Text ~= text then
+		line.Text = text
+	end
+	local w = fitW(line)
+	if line.Size.X.Scale ~= 0 or line.Size.X.Offset ~= w or line.Size.Y.Offset ~= h then
+		line.Size = UDim2.fromOffset(w, h)
+	end
+	if more.Visible ~= two then
+		more.Visible = two
+	end
+	if two then
+		if more.Text ~= second then
+			more.Text = second
+		end
+		local inset = line:FindFirstChildOfClass("UIPadding")
+		local x = inset and inset.PaddingLeft.Offset or 0
+		local mw = fitW(more)
+		if more.Size.X.Offset ~= mw or more.Size.Y.Offset ~= h then
+			more.Size = UDim2.fromOffset(mw, h)
+		end
+		if more.Position.X.Offset ~= x or more.Position.Y.Offset ~= h then
+			more.Position = UDim2.fromOffset(x, h)
+		end
+	end
+	if row.Size.Y.Offset ~= rows * h then
+		row.Size = UDim2.new(1, 0, 0, rows * h)
+	end
+end
+
 -- (U9-7 look) one live raid fight on the Raid page: a stone tile, its tier chip, the fighters and the floor tag on top, the
 -- boss's health under them as a block bar (10 red blocks on a 3 px lip) with the percent. The fight was one sentence
 function ArenaController.FightRow(parent, id, order)
@@ -1973,6 +2093,8 @@ local function buildArena()
 	ui.TierLegend = ArenaController.TierLegend(ui.TierLine, 2)
 	ui.TierFacts = makeFrame(ui.TierLine, "Facts", { Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
 	listLayout(ui.TierFacts, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	-- (held-calls C16) under the chips: the party, and the power where one was tested, the tier's boss asks for
+	ui.TierRec = ArenaController.TierRecommended(ui.TierLine, 4)
 	ui.RewardLine = wrapText(ui.BossCard, "RewardLine", "", "Heading", 20, C.Power, 5)
 	ui.BossLine = wrapText(ui.BossCard, "Line", "", "Body", 19, INK, 6)
 	ui.FightList = makeFrame(ui.BossCard, "Fights", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 7 })
@@ -2404,6 +2526,8 @@ local function buildArena()
 				ArenaController.TierFacts(ui.TierFacts, tier, ui.TierHead)
 			end
 		end
+		-- (held-calls C16) the row under the chips, in the pass that writes the chip: the catalog's row and the team's power now
+		ArenaController.SetRecommended(ui.TierRec, tier, TeamFaces.Power())
 		ui.RewardLine.Text = raidRewardLine()
 		-- the fights running now, one row per tier
 		local anyFight = false
