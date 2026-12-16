@@ -61,7 +61,12 @@
 -- today), hc_idx_claim_row (the short words exactly, whole by real widths and 4% wider, Claim 120 x 44.8 px), hc_idx_pc
 -- (1100x700 and 1200x700 the rail, 1000x700 the strip, 1280x720 same as today, and again after a phone opened the Index
 -- first: fix round 1, the X's history no longer moves Elements or the title), hc_idx_turn (1180x820 -> 1024x768 -> back
--- with the window open: the fresh-open trees)
+-- with the window open: the fresh-open trees). Fix round 1 after the Fable gate: hc_idx_rail's meter line (1080x810 and
+-- 1024x768, FredokaOne's real widths: every group's boxes 8 screen px or more with their edge) and fused pets on the card
+-- line (a Rainbow copy, a Golden hybrid); hc_idx_pc's short-words line (PC 1040..1100x700, Body 10% narrower: the rail on
+-- its short words always with its line, never the caption), the X's own size after a phone (and K.CLOSE = CloudUI's
+-- SIGN_CLOSE) and five PC resizes with the window open; hc_idx_turn's two iPad turns (resizedLikeFresh: the fresh-open
+-- trees, every FitBlocks block's split folded)
 -- The base records (PLAN 5b.5): tools/fixtures/hc_index_base/{portrait_390x844, portrait_360x640, pc_1920x1080, claim_send}.txt,
 -- taken on the lane's cut by record mode (NC_HC_INDEX_RECORD=1 for one command): each "same as base" check then writes the
 -- scratch file <name>.txt.new and FAILS; the builder moves the scratch onto the record by hand. No check ever writes a record.
