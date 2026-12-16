@@ -166,6 +166,9 @@ local K = {
 	COVER_EVERY = 0.15, -- (C17 review) seconds between two reads of a covering window's ink over the guide (Cover.underWindow)
 	DOCK_WAIT = 1, -- (held-calls O2, stand-in gate 2) at most this long out of sight while a closed window's dock is still listed
 	TOAST_AIR = 4, -- (held-calls O2, owner decision 31) screen px of ink a toast card keeps off the lone tile, else it steps aside
+	-- (pitch4 hc-fold fix round 2) s the tile stays aside after the last card over it has gone while a toast waits to come back
+	-- (NotifyController brings it ~0.1 s after the slot goes): no one-frame flash of the tile between two toasts over it
+	YIELD_HOLD = 0.2,
 	WATCH_GAP = 8, -- (pitch4 raidfold) screen px of ink the lone tile beside a phone spectator's card keeps off a piece over it
 	UNFOLD_HOLD = 1.5, -- (pitch4 stripfold, owner decision 33 B; Gemini's 1.5 s, kept) s the strip folded for a toast stays the
 	-- lone tile after the last toast card has left its place, so a burst of toasts does not fold and unfold it each time
@@ -5229,28 +5232,26 @@ end
 -- fits above the tile, the next step; the window's close ends the lone tile itself). The Slide's ToastYield attribute
 -- tells NotifyController the tile is only aside, so its place still counts for the column (the same place, the next waits)
 function R.toastYield()
-	local pg = playerGui()
-	local notify = pg and pg:FindFirstChild("NimbusNotify")
-	local stack = notify and notify:IsA("ScreenGui") and notify.Enabled and notify:FindFirstChild("ToastStack", true)
-	local place = stack and Cover.guideInk()
-	if not place then
+	local stack = R.toastStack()
+	if not stack then
 		return false
 	end
-	local cur = stack
-	while cur and cur ~= notify do
-		if cur:IsA("GuiObject") and not cur.Visible then
-			return false
-		end
-		cur = cur.Parent
-	end
+	-- (pitch4 hc-fold fix round 2 of the Opus stand-in gate: this runs every frame beside a dock or a watch card) the shown
+	-- cards first, the tile's place (a walk of the guide's Slide) only while one shows
+	local place = nil
 	local a = K.TOAST_AIR
 	for _, slot in ipairs(stack:GetChildren()) do
 		local card = slot:IsA("GuiObject") and slot.Visible and slot:FindFirstChild("Toast")
 		if card and card:IsA("GuiObject") and card.Visible and card.AbsoluteSize.X > 1 and card.AbsoluteSize.Y > 1 then
+			place = place or Cover.guideInk()
+			if not place then
+				return false
+			end
 			local r = inkRect(card)
 			-- (fix round 1 of the Opus stand-in gate) a card sliding out (NotifyController's Leaving) sweeps to the screen's right
-			-- edge: the tile right of it (beside the watch card) steps aside as it starts, not a frame after it is over it
-			local x1 = card:GetAttribute("Leaving") == true and math.huge or r.x1
+			-- edge: the tile right of it (beside the watch card) steps aside as it starts, not a frame after it is over it.
+			-- (Fix round 2) not a card that goes in its place (InPlace: its slide would have crossed the tile)
+			local x1 = (card:GetAttribute("Leaving") == true and card:GetAttribute("InPlace") ~= true) and math.huge or r.x1
 			for _, dx in ipairs({ 0, card.AbsolutePosition.X - slot.AbsolutePosition.X }) do
 				if r.x0 - dx < place.x1 + a and place.x0 - a < x1 - dx and r.y0 < place.y1 + a and place.y0 - a < r.y1 then
 					return true
@@ -5259,6 +5260,29 @@ function R.toastYield()
 		end
 	end
 	return false
+end
+
+-- (pitch4 hc-fold fix round 2 of the Opus stand-in gate) NimbusNotify's ToastStack while it shows (found once, as the
+-- spectator's TopCard is, not searched for on each frame's read); nil while the gui or a holder over it is off
+function R.toastStack()
+	local pg = playerGui()
+	local notify = pg and pg:FindFirstChild("NimbusNotify")
+	if not (notify and notify:IsA("ScreenGui") and notify.Enabled) then
+		return nil
+	end
+	local stack = S.toastStack
+	if not (stack and stack.Parent and stack:IsDescendantOf(notify)) then
+		stack = notify:FindFirstChild("ToastStack", true)
+		S.toastStack = stack
+	end
+	local cur = stack
+	while cur and cur ~= notify do
+		if cur:IsA("GuiObject") and not cur.Visible then
+			return nil
+		end
+		cur = cur.Parent
+	end
+	return stack
 end
 
 -- (pitch4 stripfold, owner decision 33 B) true while a shown toast card's ink meets the folded strip's place, K.TOAST_AIR of
@@ -5307,18 +5331,20 @@ function R.toastOverStrip()
 end
 
 -- (pitch4, the decision 31 minors) NotifyController's column as it stands: the stamp of its last placement (NimbusNotify's
--- ColumnSeq, moved each time the column is placed while toasts show) and whether a toast card shows
+-- ColumnSeq, moved each time the column is placed while toasts show) and whether a toast card shows.
+-- (Fix round 2 of the Opus stand-in gate) a card that is leaving (Leaving) does not count: NotifyController has no toast to
+-- place for it, so a window opened while the last one slid out held the tile aside until its slot had gone (~0.4 s)
 function R.toastColumn()
 	local pg = playerGui()
 	local notify = pg and pg:FindFirstChild("NimbusNotify")
 	if not (notify and notify:IsA("ScreenGui") and notify.Enabled) then
 		return 0, false
 	end
-	local stack = notify:FindFirstChild("ToastStack", true)
+	local stack = R.toastStack()
 	local card = false
 	for _, slot in ipairs(stack and stack:GetChildren() or {}) do
 		local c = slot:IsA("GuiObject") and slot.Visible and slot:FindFirstChild("Toast")
-		card = card or (c and c:IsA("GuiObject") and c.Visible and c.AbsoluteSize.X > 1) == true
+		card = card or (c and c:IsA("GuiObject") and c.Visible and c.AbsoluteSize.X > 1 and c:GetAttribute("Leaving") ~= true) == true
 	end
 	return tonumber(notify:GetAttribute("ColumnSeq")) or 0, card
 end
@@ -5342,7 +5368,31 @@ end
 -- stands over its place (R.toastYield). covered: a window covers the guide (Step's read)
 function R.yieldWanted(covered)
 	local beside = (covered and #Cover.docks() > 0) or S.watchAt ~= nil
-	return beside and S.stripChip == true and (S.columnWait ~= nil or R.toastYield() == true)
+	if not (beside and S.stripChip == true) then
+		S.yieldCardAt = nil
+		return false
+	end
+	if S.columnWait ~= nil then
+		return true
+	end
+	if R.toastYield() == true then
+		S.yieldCardAt = S.clock
+		return true
+	end
+	-- (fix round 2 of the Opus stand-in gate, its minor: the tile showed one frame between two toasts that stand over it, the
+	-- first one's slot gone and the next back from NotifyController's queue ~0.1 s later) a card stood over the tile's place
+	-- within K.YIELD_HOLD s and a toast waits to come back: the tile stays aside meanwhile
+	if S.yieldCardAt and S.clock - S.yieldCardAt < K.YIELD_HOLD - 1e-6 then
+		local nc = mod("NotifyController")
+		local ok, n = false, 0
+		if nc and type(nc.Waiting) == "function" then
+			ok, n = pcall(nc.Waiting)
+		end
+		if ok and (tonumber(n) or 0) > 0 then
+			return true
+		end
+	end
+	return false
 end
 
 -- (fix round 1 of the Opus stand-in gate) NotifyController placed its column (its ColumnSeq moved: a toast added, one back

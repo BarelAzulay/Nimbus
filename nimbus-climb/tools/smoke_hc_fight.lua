@@ -3181,7 +3181,11 @@ end
 --                         (pitch4 hc-fold fix round 1) read on every frame: RF2 at 640x360, 667x375, 780x360, 844x390
 --                         (no slide while a block shows), RF1 a turn during the watch, RF5's neighbours V2 - V4, toasts
 --                         during a watched raid and duel at the five gate sizes (none on the tile, none at rest on the
---                         vitals)
+--                         vitals).
+--                         (fix round 2) in those cases each toast's resting place unchanged while it shows (but on a frame
+--                         a toast arrives), the newest never replaced, no flash of the tile under 3 frames between two hides,
+--                         and where every toast rests clear of the tile the tile out of sight on no frame; one toast that
+--                         fits at 640x360 / 667x375 (a raid); the toast order at 844x390 (tutorial on) and 896x414 (off)
 ----------------------------------------------------------------------------------------------------------------------
 local function clientScenarios()
 	local S = {}
@@ -6084,6 +6088,79 @@ local function clientScenarios()
 				end
 				return out
 			end
+			-- (pitch4 hc-fold, fix round 2 of the Opus stand-in gate, owner decision 19) a toast sequence read on every frame:
+			-- the frames the guide is out of sight, the frames a card's slot rests within 4 px of the tile, each toast's resting
+			-- column while it shows (its slot's left and right edge, frame to frame), and the runs of the newest toast (sent last)
+			local function newTrack()
+				return { Hidden = 0, RestOver = 0, MoveN = 0, Moves = {}, Prev = {}, Runs = 0, WasNewest = false, Kinds = {} }
+			end
+			-- s: read()'s frame (its Toasts in toasts() order, as restBoxes()); tile: the tile's ink (nil: no tile, the tutorial
+			-- off); newest: the text sent last (nil before it is sent)
+			local function trackFrame(tr, s, tile, newest)
+				local hidden = s.Kind == "hidden"
+				tr.Hidden = tr.Hidden + ((tile and hidden) and 1 or 0)
+				tr.Kinds[#tr.Kinds + 1] = { T = s.T, Hidden = hidden }
+				local now, over, arrived = {}, false, false
+				for _, c in ipairs(s.Toasts) do
+					arrived = arrived or tr.Prev[c.Text:sub(1, 20)] == nil
+				end
+				for i, r in ipairs(restBoxes()) do
+					over = over or (tile ~= nil and apart(tile, r) < 4)
+					local c = s.Toasts[i]
+					if c then
+						local key = c.Text:sub(1, 20)
+						now[key] = r
+						local p = tr.Prev[key]
+						-- (a frame a toast arrives, new or back from waiting, places the column for it: the ones showing go with it)
+						if p and not arrived and (math.abs(p.X - r.X) > 0.5 or math.abs(p.R - r.R) > 0.5) then
+							tr.MoveN = tr.MoveN + 1
+							if #tr.Moves < 3 then
+								tr.Moves[#tr.Moves + 1] = fmt("t %.2f '%s' %.1f..%.1f -> %.1f..%.1f", s.T, key, p.X, p.R, r.X, r.R)
+							end
+						end
+					end
+				end
+				tr.Prev = now
+				tr.RestOver = tr.RestOver + (over and 1 or 0)
+				if newest then
+					local on = now[newest:sub(1, 20)] ~= nil
+					if on and not tr.WasNewest then
+						tr.Runs = tr.Runs + 1
+					end
+					tr.WasNewest = on
+				end
+			end
+			-- the round's lines on a track. mustFit: every toast of this case rests clear of the tile (the no-grace line may not
+			-- pass on a case where none fits); noTile: the tutorial off (the order lines only)
+			local function judgeTrack(tag, tr, mustFit, noTile)
+				T.check(tr.MoveN == 0, tag .. ": (fix round 2) a toast's resting place (its slot's left and right edge) does not change while it shows (but on a frame a toast arrives)",
+					fmt("%d frame(s): %s", tr.MoveN, table.concat(tr.Moves, " | ")))
+				T.check(tr.Runs == 1, tag .. ": (fix round 2) the newest toast (sent last) is never replaced by an older one: it shows in one unbroken run", fmt("%d run(s)", tr.Runs))
+				if noTile then
+					return
+				end
+				local flashes, run, sawHidden = {}, 0, false
+				for _, k in ipairs(tr.Kinds) do
+					if k.Hidden then
+						if sawHidden and run > 0 and run < 3 and #flashes < 3 then
+							flashes[#flashes + 1] = fmt("t %.2f (%d frame(s))", k.T - run * FRAME, run)
+						end
+						sawHidden, run = true, 0
+					else
+						run = run + 1
+					end
+				end
+				T.check(#flashes == 0, tag .. ": (fix round 2) between two hides the tile never shows for fewer than 3 frames (no flash between two toasts)", table.concat(flashes, ", "))
+				if mustFit then
+					T.check(tr.RestOver == 0, tag .. ": (fix round 2, setup) every toast of this case rests clear of the tile (4 px)", fmt("%d frame(s) with a card's slot within 4 px of it", tr.RestOver))
+				end
+				if tr.RestOver == 0 then
+					T.check(tr.Hidden == 0, tag .. ": (fix round 2, owner decisions 22 / 35) with only toasts that rest clear of the tile, the tile is out of sight on no frame (no grace)",
+						fmt("hidden in %d frame(s)", tr.Hidden))
+				else
+					T.info(fmt("%s: (fix round 2) a toast rests over the tile here in %d frame(s): the tile steps aside for it (owner decision 31), hidden in %d frame(s)", tag, tr.RestOver, tr.Hidden))
+				end
+			end
 			at(640, 360, true, "I16 RF5: a watch that ends while a toast folds the strip", function(tag)
 				local place, folded, saved, kind0 = stripUp()
 				if T.check(place ~= nil, tag .. ": (setup) the folded strip shows", kind0) then
@@ -6381,6 +6458,7 @@ local function clientScenarios()
 								local SHORT_T, TALL_T = "+25 cloud tokens", "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30"
 								local seen, raised2 = {}, false
 								local onVitals = {} -- (a toast card at rest within 4 px of the shown vitals)
+								local track = newTrack()
 								KC.toClient("Notify", SHORT_T, "token", 3)
 								for _ = 1, math.floor(14 / FRAME) do
 									frames(b, FRAME)
@@ -6394,6 +6472,7 @@ local function clientScenarios()
 									for _, r in ipairs(restBoxes()) do
 										s.Over = s.Over or apart(tile, r) < 4
 									end
+									trackFrame(track, s, tile, raised2 and TALL_T or nil)
 									for _, c in ipairs(s.Toasts) do
 										seen[c.Text:find("+25", 1, true) and "short" or "tall"] = true
 									end
@@ -6438,6 +6517,9 @@ local function clientScenarios()
 								local last = log[#log]
 								T.check(last.Kind == "tile" and sameBox(last.Ink, tile) and #last.Toasts == 0, tag .. ": the column empty, the tile is back in its place",
 									fmt("%s %s (was %s), %d toast(s)", last.Kind, show(last.Ink), show(tile), #last.Toasts))
+								-- (fix round 2) at 640x360 and 667x375 the raid's toasts rest clear of the tile (the column held over the card's
+								-- right part, the tile 12 px right of it)
+								judgeTrack(tag, track, raid and (sz[1] == 640 or sz[1] == 667))
 							end
 							endWatch(b, raid)
 							KC.advance(1.5)
@@ -6445,6 +6527,74 @@ local function clientScenarios()
 						putBack(folded, saved)
 					end)
 				end
+			end
+			-- (pitch4 hc-fold, fix round 2 of the Opus stand-in gate, owner decision 19; red on the lane head 4b1e7435)
+			--   one toast   at 640x360 and 667x375 a watched raid and ONE toast that fits ('+25 cloud tokens', resting 12 px
+			--               left of the tile): the tile is out of sight on no frame, its arrival and its going included (owner
+			--               decisions 22 / 35: on the head its slide in and out crossed the tile, hidden 0.40 s and 0.47 s)
+			--   order       at 844x390 a watched duel, the level-up first and '+25 cloud tokens' 0.3 s after (tutorial on), and
+			--               at 896x414 a watched duel, '+25' then the level-up with the tutorial off (NotifyController's older
+			--               case): each toast's resting place does not change while it shows, the newest is never replaced by an
+			--               older one (on the head the column jumped between two places every ~0.53 s)
+			for _, c in ipairs({
+				{ 640, 360, "raid", true, { "+25 cloud tokens" } },
+				{ 667, 375, "raid", true, { "+25 cloud tokens" } },
+				{ 844, 390, "duel", true, { "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "+25 cloud tokens" } },
+				{ 896, 414, "duel", false, { "+25 cloud tokens", "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30" } },
+			}) do
+				local label = #c[5] == 1 and "I16 one toast that fits during a watch" or "I16 the toast order during a watch"
+				at(c[1], c[2], true, fmt("%s, a %s, tutorial %s", label, c[3], c[4] and "on" or "off"), function(tag)
+					local place, folded, saved, kind0 = nil, false, nil, nil
+					if c[4] then
+						place, folded, saved, kind0 = stripUp()
+					else
+						saved = (TC and type(TC.GetState) == "function") and TC.GetState() or nil
+						KC.toClient("TutorialState", tutorialOffState())
+						KC.advance(1.2)
+					end
+					local raid = c[3] == "raid"
+					local b = (place ~= nil or not c[4]) and (raid and battle("Raid", { Watch = true }) or battle("Spectate", { Seconds = 1.5 })) or nil
+					if T.check(b ~= nil, tag .. ": (setup) the watch starts" .. (c[4] and " with the folded strip up" or ""), tostring(kind0)) then
+						frames(b, 1)
+						local g0 = guideNow()
+						local tile = c[4] and g0.Kind == "tile" and g0.Ink or nil
+						if T.check(tile ~= nil or not c[4], tag .. ": (setup) Nimbus' lone tile shows beside the card", g0.Kind .. " " .. show(g0.Ink)) then
+							local log, t, quiet, track, sent = {}, 0, 0, newTrack(), 0
+							for _ = 1, math.floor(14 / FRAME) do
+								if sent < #c[5] and t >= 0.3 * sent - 1e-6 then
+									sent = sent + 1
+									local text = c[5][sent]
+									KC.toClient("Notify", text, text:find("+25", 1, true) and "token" or "good", 3)
+								end
+								frames(b, FRAME)
+								t = t + FRAME
+								local s = read(t, tile or { X = -100, Y = -100, R = -90, B = -90 }, log)
+								trackFrame(track, s, tile, sent == #c[5] and c[5][#c[5]] or nil)
+								quiet = (#s.Toasts == 0) and (quiet + FRAME) or 0
+								if sent == #c[5] and quiet >= 1 - 1e-6 then
+									break
+								end
+							end
+							timeline(tag, log)
+							judgeTrack(tag, track, tile ~= nil, tile == nil)
+							if tile then
+								local n, how = badReads(log)
+								T.check(n == 0, tag .. ": on every frame no toast within 4 px of the drawn guide and nothing of it within 8 px of the card", fmt("%d frame(s): %s", n, how))
+								local last = log[#log]
+								T.check(last.Kind == "tile" and sameBox(last.Ink, tile) and #last.Toasts == 0, tag .. ": the column empty, the tile is back in its place",
+									fmt("%s %s (was %s), %d toast(s)", last.Kind, show(last.Ink), show(tile), #last.Toasts))
+							end
+						end
+						endWatch(b, raid)
+						KC.advance(1.5)
+					end
+					if c[4] then
+						putBack(folded, saved)
+					else
+						KC.toClient("TutorialState", saved or tutorialOffState())
+						KC.advance(1.2)
+					end
+				end)
 			end
 		end
 		KC.flushErrors("hc_i16_watching_strip")

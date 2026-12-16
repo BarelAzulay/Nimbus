@@ -1603,7 +1603,8 @@ local function clientScenarios()
 	--                         draws a toast within MIN_GAP of the drawn guide (the tile beside the window, the strip or its
 	--                         tile with the window closed: decision 33 B)
 	-- and in every case: none lost, on every frame no toast within MIN_GAP of the drawn guide, the column empty and the
-	-- tile back in its place. Red on the lane after Task 4 (evidence\hc-fold\t5_red_*.log)
+	-- tile back in its place. Red on the lane after Task 4 (evidence\hc-fold\t5_red_*.log). Fix rounds 1 and 2 of the Opus
+	-- stand-in gate add the window opened while a toast shows, opened as the last toast leaves, and closed (below)
 	------------------------------------------------------------------------------------------------------------------
 	S.hc_o2_toast_frames = guarded("hc_o2_toast_frames", function()
 		local TC = client("Controllers/TutorialController")
@@ -1832,6 +1833,59 @@ local function clientScenarios()
 					end
 					T.check(#hits == 0, tag .. ": on every frame no toast within " .. MIN_GAP .. " px of the drawn guide", table.concat(hits, "; "))
 					T.check(n <= 1, tag .. ": (decision 22) from the first frame the dock is listed the tile is out of sight on at most one frame where no toast meets its place",
+						fmt("%d frame(s): %s", n, table.concat(how, ", ")))
+				end)
+			end
+			-- (pitch4 hc-fold, fix round 2 of the Opus stand-in gate, owner decision 19; red on the lane head 4b1e7435, where the
+			-- open's column hold counted the card sliding out while NotifyController had no live toast to place, so the hold, and
+			-- the tile aside, lasted until that card's slot had gone) the Food Machine opened 0.1 s after the last toast started
+			-- to leave, at 640x360, 667x375 and 780x360: from the first frame its dock is listed the lone tile is out of sight on
+			-- at most one frame where no toast card meets its place
+			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 } }) do
+				at(size[1], size[2], "hc o2 toast frames (the window opened as the last toast leaves)", function(tag)
+					tutorialFolded(feedWin.Step)
+					feedWin.Open()
+					local g = guideNow()
+					if not T.check(g.Kind == "tile" and #openDocks() >= 1, tag .. ": (setup) the lone tile shows beside the docked Food Machine", g.Kind) then
+						return
+					end
+					local place = g.Ink
+					closeFeed()
+					KC.advance(1.5)
+					KC.toClient("Notify", SHORT, "token", 2)
+					local leaving = false
+					for _ = 1, math.floor(4 / FRAME) do
+						KC.advance(FRAME)
+						local notify = pg():FindFirstChild("NimbusNotify")
+						for _, d in ipairs(notify and notify:GetDescendants() or {}) do
+							leaving = leaving or (d.Name == "Toast" and d:GetAttribute("Leaving") == true)
+						end
+						if leaving then
+							break
+						end
+					end
+					if not T.check(leaving, tag .. ": (setup) the toast starts to leave") then
+						return
+					end
+					KC.advance(0.1)
+					openFeed()
+					local t, n, how, hits = 0, 0, {}, {}
+					for _ = 1, math.floor(2 / FRAME) do
+						KC.advance(FRAME)
+						t = t + FRAME
+						local s = sample(t, place)
+						if s.Kind == "hidden" and s.Docks > 0 and not s.Over then
+							n = n + 1
+							if #how < 3 then
+								how[#how + 1] = fmt("t %.3f [%s]", t, table.concat(s.Texts, " | "))
+							end
+						end
+						if s.Hit and #hits < 3 then
+							hits[#hits + 1] = fmt("t %.3f %s", s.T, s.Hit)
+						end
+					end
+					T.check(#hits == 0, tag .. ": on every frame no toast within " .. MIN_GAP .. " px of the drawn guide", table.concat(hits, "; "))
+					T.check(n <= 1, tag .. ": (fix round 2, decision 22) opened as the last toast leaves: from the first frame the dock is listed the tile is out of sight on at most one frame where no toast meets its place",
 						fmt("%d frame(s): %s", n, table.concat(how, ", ")))
 				end)
 			end
