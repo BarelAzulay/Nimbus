@@ -122,7 +122,8 @@
 --                         (Starter's N does not hold; Max's N was tried on no game team: RED = ask the owner, never add a
 --                         number); step 18's words (105 bytes, no digit), hint and kind, its index 18 and every step's
 --                         place (the ids recorded on the base); drift pin 1 (the fixture's three Starter fights) and
---                         drift pin 2 (an eight-party fight a boss at Mid's and High's N rung, recorded on the base);
+--                         drift pin 2 (an eight-party fight a boss at Mid's and High's N rung, recorded on the base; the
+--                         note line's seconds are real ones, Mock.RealClock: gate 2, minor 3);
 --                         BattleCatalog.Validate() refuses a missing, too large or broken RecommendedParty and a
 --                         Recommended that is 0, negative, not whole or out of order
 --   hc_c16_prize_kept     (pure) THE ROUTE'S TRIP-WIRE: the payer path keeps the base's bytes (EVENT_COMPLETES, persist and
@@ -138,7 +139,10 @@
 --                         (their distance printed, above 20) and 40 studs above the gate wait; inside the gate still
 --                         completes; "Got it!" by HandleEvent and by the remote; the RaidJoined and BattleEnded listeners
 --                         complete it with no mock time passed (a step-17 player: nothing); old saves; the obby-match
---                         guard; an arena with no Gate falls back to the floor; a watcher at the forum; the five places of
+--                         guard; an arena with no Gate falls back to the floor; a watcher at the forum; (gate 2, minor 1) a
+--                         player on 'team' with no team set and a player on 'dungeon' with no room cleared each stay on
+--                         their OWN step 15 studs from the gate for 3 s (the circle is step 18's alone), each with its
+--                         control: the step completes on that spot by its own rule; the five places of
 --                         TutorialService that name the kind (source text) and its own radius constant
 --   hc_c16_prize_once     (server) THE MONEY CHECK. C16.PRIZE_RECORD is what one completion of step 18 paid and left on
 --                         the base (recorded before the first src edit): +500 Tokens, the toast once, Step 19 stored,
@@ -157,9 +161,13 @@
 --   hc_c16_tab_line_phone (the phone world) the same row on a 1024x768 tablet, 667x375, the gate phones 780x360 and
 --                         800x360 (fix round 1: every gate size is named by one of the two checks), 568x320 and 390x844: one row where
 --                         its box fits the tile, else the number line's two rows ("Recommended power 9,400" over "party of
---                         8"), never wrapped, cut or shrunk; the no-number line one row everywhere
+--                         8"), never wrapped, cut or shrunk; the no-number line one row everywhere; (gate 2, minor 2) a
+--                         turn with the Raid tab left open, 390x844 -> 844x390 -> 390x844 and 640x360 -> 360x640 ->
+--                         640x360, for a Starter, a Mid and a High team: every pin of the row after each turn, and the
+--                         row laid out as a fresh open at that size lays it out
 -- Plain Lua 5.1 syntax only. Deterministic: seeded fights only, an in-memory file table (no disk writes but the dare record mode's scratch file); the client
 -- world on the mock clock, the viewport, the input, the tutorial state and the profile put back.
+-- (One note line is not the same run to run: hc_c16_recommended's cost of its drift pins, in real seconds; no check reads it.)
 
 local T = SmokeCommon.T
 local guarded = SmokeCommon.guarded
@@ -1634,7 +1642,10 @@ local function serverScenarios()
 		local function same(rec, won, seconds)
 			return won == rec.Won and type(seconds) == "number" and math.abs(seconds - rec.Seconds) <= 0.05
 		end
-		local t0 = os.clock()
+		-- (gate 2, minor 3) the mock's os.clock is the stepped game clock (it read 0.0 s here whatever the fights cost): the
+		-- real one, so the line says what the pins cost. It is a note, never a check
+		local realClock = Mock.RealClock
+		local t0 = realClock()
 		local drift, moved = {}, 0
 		for i, rec in ipairs(type(fx.Fights) == "table" and fx.Fights or {}) do
 			local won, seconds = refight(rec)
@@ -1651,7 +1662,7 @@ local function serverScenarios()
 			table.concat(drift, "; "))
 		T.eq(moved, 1, L .. ": (S, control) a record with its Seconds moved by 1 fails the same comparison")
 		-- drift pin 2: the tiers that show a number
-		local t1 = os.clock()
+		local t1 = realClock()
 		local now = {}
 		for _, id in ipairs({ "Mid", "High" }) do
 			for _, boss in ipairs(fx.Bosses) do
@@ -1660,7 +1671,7 @@ local function serverScenarios()
 				now[#now + 1] = rec
 			end
 		end
-		T.info(fmt("*c16 recommended: the drift pins took %.1f s (three Starter fights) + %.1f s (eight eight-party fights)", t1 - t0, os.clock() - t1))
+		T.info(fmt("*c16 recommended: the drift pins took %.1f s (three Starter fights) + %.1f s (eight eight-party fights), real seconds (Mock.RealClock)", t1 - t0, realClock() - t1))
 		if #C16.TIER_FIGHTS == 0 then
 			for _, rec in ipairs(now) do
 				T.info(fmt("*C16.TIER_FIGHTS { Tier = \"%s\", Top = %d, Players = %d, Boss = \"%s\", Seed = %d, Won = %s, Seconds = %.1f },", rec.Tier, rec.Top, rec.Players, rec.Boss, rec.Seed, tostring(rec.Won), rec.Seconds))
@@ -2024,6 +2035,58 @@ local function serverScenarios()
 			T.eq(id(w), "raid", L .. ": (S) ...nor does its end")
 			C16.leave(f)
 			C16.leave(w)
+
+			-- 11. (gate 2, minor 1) the circle is step 18's alone: chapter 3's earlier steps wait beside the gate.
+			-- hc_c16_prize_once only asks that steps 16 and 17 never reach step 18's END from there, so a 'team' that completed
+			-- 15 studs from the gate and stopped on 'dungeon' passed it. Here each player stays on its OWN step for 3 s; the
+			-- control beside each line completes that step on the same spot by the step's own rule (the poll is live there)
+			local spot = C16.near(E, 15)
+			local tm = C16.join("C16OnTeam")
+			Mock.Teleport(tm, E.lobby)
+			C16.onStep(E, tm, Steps.IndexOf.team)
+			local teamSize = #(DataS.ActiveTeamKeys(tm) or {})
+			T.check(id(tm) == "team" and teamSize == 0, L .. ": (setup) a player on 'team' (step 16) in the lobby, no team set", fmt("%s, %d in the team", tostring(id(tm)), teamSize))
+			Mock.Teleport(tm, spot)
+			advance(3)
+			T.check(id(tm) == "team" and C16.flat(E, spot) < C16.RADIUS, L .. ": (S) a player on 'team' with no team set, 15 studs from the boss gate for 3 s, stays on 'team' (the circle is step 18's alone)",
+				fmt("%s, %.1f studs", tostring(id(tm)), C16.flat(E, spot)))
+			C16.giveTeam(E, tm)
+			waitFor(function()
+				return id(tm) ~= "team"
+			end, 3)
+			local afterTeam = id(tm)
+			advance(3)
+			T.check(afterTeam == "dungeon" and id(tm) == "dungeon" and tm:GetAttribute("InBattle") == nil,
+				L .. ": (S, control) the team set on that spot completes 'team' within 3 s, and 'dungeon' (no room cleared) then waits there 3 s more, no fight",
+				fmt("%s -> %s", tostring(afterTeam), tostring(id(tm))))
+			C16.leave(tm)
+			local dg = C16.join("C16OnDgn")
+			C16.giveTeam(E, dg)
+			Mock.Teleport(dg, E.lobby)
+			C16.onStep(E, dg, Steps.IndexOf.dungeon, true)
+			local dgRecord = DataS.GetDungeon(dg) or {}
+			T.check(id(dg) == "dungeon" and (tonumber(dgRecord.Best) or 0) == 0 and next(type(dgRecord.Cleared) == "table" and dgRecord.Cleared or {}) == nil,
+				L .. ": (setup) a player with a team on 'dungeon' (step 17) in the lobby, no room cleared", fmt("%s, Best %s", tostring(id(dg)), tostring(dgRecord.Best)))
+			Mock.Teleport(dg, spot)
+			advance(3)
+			T.check(id(dg) == "dungeon" and dg:GetAttribute("InBattle") == nil, L .. ": (S) a player on 'dungeon' with no room cleared, 15 studs from the boss gate for 3 s, stays on 'dungeon' (the circle is step 18's alone)",
+				tostring(id(dg)))
+			local okClear, whyClear = DataS.MutateDungeon(dg, function(d)
+				d.Cleared = type(d.Cleared) == "table" and d.Cleared or {}
+				d.Cleared[1] = true
+				d.Best = 1
+			end)
+			waitFor(function()
+				return id(dg) ~= "dungeon"
+			end, 3)
+			local leftFor = id(dg)
+			T.check(okClear == true and (leftFor == "raid" or leftFor == nextId), L .. ": (S, control) floor 1 cleared in that player's record completes 'dungeon' on that spot within 3 s",
+				fmt("MutateDungeon %s (%s), %s", tostring(okClear), tostring(whyClear), tostring(leftFor)))
+			waitFor(function()
+				return id(dg) ~= "raid"
+			end, 3)
+			T.eq(id(dg), nextId, L .. ": (R) ...and 'raid' after it, with no fight (15 studs is inside step 18's circle)")
+			C16.leave(dg)
 		end)
 		BS.EndRaids("Ended")
 		advance(0.3)
@@ -3768,6 +3831,26 @@ local function clientScenarios()
 		KC.advance(1.5)
 		return R16.read()
 	end
+	-- the screen turned to w x h with whatever is open left open (no close, no new open): the layout poll, then the tile
+	function R16.turn(w, h)
+		Mock.SetViewport(w, h)
+		KC.advance(1.2)
+		return R16.read()
+	end
+	-- the row as laid out, in words: its form, each label's text and box (from the tile's corner) and the tile's own size;
+	-- nil without a row. Two reads with the same words are the same layout
+	function R16.form(r)
+		if not (r and r.tile and r.row and r.line) then
+			return nil
+		end
+		local t = rect(r.tile)
+		local function box(o)
+			local b = rect(o)
+			return fmt("%.1f,%.1f %.1fx%.1f", b.X - t.X, b.Y - t.Y, b.R - b.X, b.B - b.Y)
+		end
+		return fmt("%d row(s) | '%s' %s, box %.1f design px%s | row %s | tile %.1fx%.1f", r.more and 2 or 1, r.line.Text, box(r.line), r.line.Size.X.Offset,
+			r.more and fmt(" | '%s' %s, box %.1f design px", r.more.Text, box(r.more), r.more.Size.X.Offset) or "", box(r.row), t.R - t.X, t.B - t.Y)
+	end
 	-- every pin of one tile: `tierId`'s row, its words, its ink, whole inside the tile. oneRow: the size the owner was shown
 	-- one row at (1280x720, 844x390, 640x360); elsewhere the measured form decides
 	function R16.check(tag, r, tierId, C, oneRow, power)
@@ -3955,8 +4038,46 @@ local function clientScenarios()
 	-- hc_c16_tab_line_phone (the phone world): the row on a 1024x768 tablet, a 667x375 phone, the gate phones 780x360 and
 	-- 800x360 (fix round 1: with 844x390 and 640x360 in hc_c16_tab_line, every gate size is measured), the smallest landscape phone
 	-- (568x320) and a portrait phone (390x844): every word whole, one row where it fits and two where it does not
+	-- (gate 2, minor 2) the turn: a phone turned with the Raid tab LEFT OPEN (no close, no new open), 390x844 -> 844x390 ->
+	-- 390x844 and 640x360 -> 360x640 -> 640x360, for a Starter, a Mid and a High team. Every pin of the row (R16.check) after
+	-- each turn, and the row laid out as a fresh open at that size lays it out. A row fitted only when it is written would
+	-- keep its two rows on the wide screen and its one long row on the narrow one
 	S.hc_c16_tab_line_phone = guarded("hc_c16_tab_line_phone", function()
-		R16.run("c16 tab line phone", { { 1024, 768, true, true }, { 667, 375, true, false }, { 780, 360, true, false }, { 800, 360, true, false }, { 568, 320, true, false }, { 390, 844, true, false } })
+		local L = "c16 tab line phone"
+		R16.run(L, { { 1024, 768, true, true }, { 667, 375, true, false }, { 780, 360, true, false }, { 800, 360, true, false }, { 568, 320, true, false }, { 390, 844, true, false } }, function(AC, TF, _, C)
+			-- { w, h, oneRow (the size the owner was shown one row at) }
+			for _, turn in ipairs({ { { 390, 844, false }, { 844, 390, true } }, { { 640, 360, true }, { 360, 640, false } } }) do
+				local a, b = turn[1], turn[2]
+				for i = 1, 3 do
+					local team = R16.TEAMS[i]
+					at(a[1], a[2], true, function(tagA)
+						local tagB = fmt("%dx%d", b[1], b[2])
+						local tag = L .. " turn " .. tagA .. " -> " .. tagB .. " -> " .. tagA
+						local r = R16.open(AC, team[2])
+						local power = TF.Power()
+						R16.check(tag .. ": opened at " .. tagA, r, team[1], C, a[3], power)
+						local freshA = R16.form(r)
+						r = R16.turn(b[1], b[2])
+						R16.check(tag .. ": turned to " .. tagB .. ", the tab left open", r, team[1], C, b[3], power)
+						local turnedB = R16.form(r)
+						r = R16.turn(a[1], a[2])
+						R16.check(tag .. ": turned back to " .. tagA .. ", the tab left open", r, team[1], C, a[3], power)
+						local backA = R16.form(r)
+						T.check(freshA ~= nil and backA == freshA, tag .. " " .. team[1] .. ": (R) turned back to " .. tagA .. " with the tab left open, the row is laid out as the open at " .. tagA .. " laid it out",
+							fmt("opened: %s; turned back: %s", tostring(freshA), tostring(backA)))
+						-- a fresh open on the turned screen, to compare the turned row with
+						Mock.SetViewport(b[1], b[2])
+						pcall(AC.Close)
+						KC.advance(1.2)
+						local freshB = R16.form(R16.open(AC, team[2]))
+						T.check(freshB ~= nil and turnedB == freshB, tag .. " " .. team[1] .. ": (R) turned to " .. tagB .. " with the tab left open, the row is laid out as a fresh open at " .. tagB .. " lays it out",
+							fmt("fresh: %s; turned: %s", tostring(freshB), tostring(turnedB)))
+						pcall(AC.Close)
+						KC.advance(0.6)
+					end)
+				end
+			end
+		end)
 	end)
 
 	return S
