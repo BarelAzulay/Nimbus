@@ -3534,7 +3534,8 @@ return {
 --       Count, Boss (flag), Name, Power }, Pets = { { PetId, Key, Level, Tier, Evo, Slot, Crowned, MeterStart }... } }
 --   BattleCatalog.Bosses / BossOrder / NextBoss / BossHp(bossId, teams, tierId) / WeightedTeams / GroupFactor / BossRules
 --   BattleCatalog.RaidTiers / RaidTierOrder                       the fight tiers Starter / Mid / High / Max (spec 2026-11-01): { Id, Level = { lo, hi },
---                                                                  BossLevel, Hit, Reward, EventScale, Scale, HpSeconds, Baseline, Crown }
+--                                                                  BossLevel, Hit, Reward, EventScale, Scale, HpSeconds, Baseline, Crown,
+--                                                                  RecommendedParty, Recommended (display only: the Raid tab's tier tile) }
 --   BattleCatalog.RaidTierOf(level) -> tier                       clamped (< 1 Starter, > 100 Max, junk Starter)
 --   BattleCatalog.RaidTierOfTeam(pets) -> tier, highestLevel      by the highest pet (empty / junk: Starter, 1)
 --   BattleCatalog.RaidTierById(id) -> tier | nil;  RaidTierIndex(id) -> 1..4 | nil;  RaidCanDare(fromId, toId) -> bool (a strictly higher known tier)
@@ -5432,11 +5433,20 @@ BattleCatalog.BossOrder = { "storm_titan", "lava_golem", "frost_wyrm", "shadow_h
 -- MinionDamage 0.06 (it bites a lone team too) solos read 1.2% at 48 seeds (Starter 0.5%, Mid 0.5%, High 0%; 163a2f4: 4.8%);
 -- these read 4.0% at 96 seeds a cell (worst frost_wyrm Mid 10%, storm_titan Max 7%; the official 12 seeds 8 of 192 = 4.2%).
 -- Max stays: at 1.02 storm_titan Max solo already read 19% (48 seeds)
+-- (held-calls C16, the owner's answer Q4 = C with both fixes, 2026-11-30) RecommendedParty and Recommended are DISPLAY ONLY:
+-- the Raid tab's "Your tier" tile reads them ("Recommended power 570 . party of 8"); no payout, gate or fight reads them.
+-- RecommendedParty = Raid.MaxRaiders, a full fight: the ladder's goal A (eight teams win at least 70% on every boss).
+-- Recommended = the ladder's N for that goal (tools/fixtures/c16_recommended.lua Tiers.<tier>.A.N, written by
+-- SIM_BATTLE="ladder" of tools/sim_battle.lua; the table: .superpowers/held-calls/c16_ladder.md), and ONLY where
+-- SIM.ladderNHolds says the game's own teams at or above N win too: Mid 570 and High 9,400 (the owner: "keep them").
+-- Starter has none: its N = 55 does not hold (eight Early+ teams, power 73, win 43% against the Frost Wyrm). Max has
+-- none: no team of the game's own reaches its N = 160,000, so it was never tried. Those two tiles name a party only.
+-- tools/smoke_hc_arena.lua hc_c16_recommended pins all of this; a new ladder run that changes it is the owner's call.
 BattleCatalog.RaidTiers = {
-	{ Id = "Starter", Level = { 1, 19 }, BossLevel = 15, Hit = 0.6, Reward = 0.4, EventScale = 0.5, Scale = 0.85, HpSeconds = 120, SoloHit = 1.33, Baseline = { PetId = "ember_phoenix", Level = 15, Evo = 0, Tier = "Normal" } },
-	{ Id = "Mid", Level = { 20, 49 }, BossLevel = 40, Hit = 0.8, Reward = 0.7, EventScale = 0.5, Scale = 1, HpSeconds = 95, SoloHit = 1.05, Baseline = { PetId = "ember_phoenix", Level = 40, Evo = 1, Tier = "Normal" } },
-	{ Id = "High", Level = { 50, 79 }, BossLevel = 70, Hit = 1, Reward = 1, EventScale = 1, Scale = 1.15, HpSeconds = 112, SoloHit = 0.96, Baseline = { PetId = "ember_phoenix", Level = 70, Evo = 2, Tier = "Normal" } },
-	{ Id = "Max", Level = { 80, 100 }, BossLevel = 95, Hit = 1.3, Reward = 1.3, EventScale = 1, Scale = 1.3, HpSeconds = 127, GroupMin = 1.35, SoloHit = 1.08, Crown = true, Baseline = { PetId = "ember_phoenix", Level = 95, Evo = 2, Tier = "Rainbow" } },
+	{ Id = "Starter", Level = { 1, 19 }, BossLevel = 15, Hit = 0.6, Reward = 0.4, EventScale = 0.5, Scale = 0.85, HpSeconds = 120, SoloHit = 1.33, Baseline = { PetId = "ember_phoenix", Level = 15, Evo = 0, Tier = "Normal" }, RecommendedParty = 8 },
+	{ Id = "Mid", Level = { 20, 49 }, BossLevel = 40, Hit = 0.8, Reward = 0.7, EventScale = 0.5, Scale = 1, HpSeconds = 95, SoloHit = 1.05, Baseline = { PetId = "ember_phoenix", Level = 40, Evo = 1, Tier = "Normal" }, RecommendedParty = 8, Recommended = 570 },
+	{ Id = "High", Level = { 50, 79 }, BossLevel = 70, Hit = 1, Reward = 1, EventScale = 1, Scale = 1.15, HpSeconds = 112, SoloHit = 0.96, Baseline = { PetId = "ember_phoenix", Level = 70, Evo = 2, Tier = "Normal" }, RecommendedParty = 8, Recommended = 9400 },
+	{ Id = "Max", Level = { 80, 100 }, BossLevel = 95, Hit = 1.3, Reward = 1.3, EventScale = 1, Scale = 1.3, HpSeconds = 127, GroupMin = 1.35, SoloHit = 1.08, Crown = true, Baseline = { PetId = "ember_phoenix", Level = 95, Evo = 2, Tier = "Rainbow" }, RecommendedParty = 8 },
 }
 BattleCatalog.RaidTierOrder = { "Starter", "Mid", "High", "Max" }
 
@@ -6304,7 +6314,24 @@ function BattleCatalog.Validate()
 	end
 	-- the fight tiers: contiguous levels 1..MaxPetLevel, positive numbers, a real Baseline pet
 	local nextLevel = 1
+	local lastRecommended = 0
 	for _, tier in ipairs(BattleCatalog.RaidTiers) do
+		-- (held-calls C16) the Raid tab's row: every tier names a party (a whole number, a fight holds it); a tier may name
+		-- a power (a positive whole number), and those rise with the tiers
+		local party = tier.RecommendedParty
+		if not finite(party) or party ~= math.floor(party) or party < 1 or party > BattleCatalog.Raid.MaxRaiders then
+			bad("raid tier " .. tostring(tier.Id) .. ": RecommendedParty must be a whole number from 1 to Raid.MaxRaiders")
+		end
+		local recommended = tier.Recommended
+		if recommended ~= nil then
+			if not finite(recommended) or recommended ~= math.floor(recommended) or recommended <= 0 then
+				bad("raid tier " .. tostring(tier.Id) .. ": Recommended must be a positive whole number when set")
+			elseif recommended <= lastRecommended then
+				bad("raid tier " .. tostring(tier.Id) .. ": Recommended must rise with the tiers")
+			else
+				lastRecommended = recommended
+			end
+		end
 		if type(tier.Level) ~= "table" or tier.Level[1] ~= nextLevel or tier.Level[2] < tier.Level[1] then
 			bad("raid tier " .. tostring(tier.Id) .. ": Level must start at " .. nextLevel)
 		else
@@ -172537,6 +172564,9 @@ return TokenLook
 --               "DungeonRoom"  (Phase 5, replaces TrialWon; team balance: the first room) a room of Dungeon floor 1 is cleared (DungeonService.FloorCleared, or the
 --                              saved Dungeon.Best >= 1, or a legacy Battle.TrialCleared[1]: veterans skip it)
 --               "RaidGate"     the player fought a Boss Raid, or stands in the boss gate (ArenaInfo.Gate, server poll)
+--                              (no step uses it since held-calls C16; kept for old data)
+--               "RaidGateSeen" (held-calls C16) the player stands within 20 studs of the boss gate (ArenaInfo.Gate,
+--                              server poll), or anything that completes "RaidSeen": the raid step only shows the gate
 --               "RaidSeen"     the player fought a Boss Raid (no step uses it since bug batch 2 #24; kept for old data)
 --               "RaidFloor"    the player stands on the Boss Raid floor (ArenaInfo.Floor, server poll), or anything
 --                              that completes "RaidSeen" (no step uses it since the boss gate; kept for old data)
@@ -172768,18 +172798,21 @@ TutorialSteps.Steps = {
 		Hint = "Clear the first room of Dungeon floor 1",
 	},
 	{
-		-- (bug batch 2 #24: informational, nobody waits for a raid. Boss raids: the boss is always there, so walking through
-		-- its gate or pressing Next completes it. The index stays 18, so a saved Step 18 lands here and can finish at once.)
+		-- (bug batch 2 #24: informational, nobody waits for a raid. The index stays 18, so a saved Step 18 lands here and can
+		-- finish at once. held-calls C16, the owner's answer Q4 = C with both fixes: the step only SHOWS the boss gate. A
+		-- new team loses that fight, so the card no longer sends it in: coming within 20 studs of the gate (the server
+		-- looks: "RaidGateSeen") or "Got it!" completes it, and so does a raid joined anyway. No power is named here: the
+		-- Raid tab's tier tile names the recommended party, BattleCatalog.RaidTiers.)
 		Id = "raid",
 		Chapter = 3,
 		ChapterEnd = true,
 		Title = "Boss Raids!",
-		Text = "A boss always waits by the colosseum's main entrance. Walk through its iron gate to fight it at your level, or press Next.",
+		Text = "A boss always waits behind this iron gate. It is too strong for a new team. Come back with other players!",
 		Target = { Kind = "Arena", Place = "BossGate", Label = "Boss gate" },
-		CompleteOn = "RaidGate",
+		CompleteOn = "RaidGateSeen",
 		AlsoNext = true,
 		Button = "Got it!",
-		Hint = "Walk through the boss gate",
+		Hint = "Find the boss gate",
 	},
 	---------------------------------------------------------------------- chapter 4: pets make the money (Phase 4)
 	{
@@ -244555,9 +244588,13 @@ return TroveService
 --                 or FloorCleared(player, floor), or the saved Dungeon.Best >= 1 / Cleared[1] (DataService.GetDungeon), or a legacy
 --                 Battle.TrialCleared[1] / TrialBest >= 1 (DataService.GetBattle): a veteran does not redo the step. While the
 --                 step is open DungeonService eases room 1 for a solo run (IsOnStep)
---   RaidGate      (boss raids, the raid step) the character stands in the boss gate (ArenaInfo.Gate footprint, 2 Hz poll; no Gate:
---                 the floor), or anything that completes RaidSeen; the step also has AlsoNext, so "Next" completes it. Somebody
---                 else's fight on the floor completes nothing: the boss is always there, nobody has to catch it
+--   RaidGateSeen  (held-calls C16, the raid step) the character stands within RAID_GATE_SEEN_RADIUS (20) studs of the boss gate's
+--                 centre (ArenaInfo.Gate; horizontal distance, the footprint's vertical window; 2 Hz poll; no Gate: the floor),
+--                 or anything that completes RaidSeen; the step also has AlsoNext, so "Next" ("Got it!") completes it. The
+--                 step only shows the gate: nobody has to walk through it or fight. The server looks; no client event
+--                 reports it (it is not in EVENT_COMPLETES). Somebody else's fight on the floor completes nothing
+--   RaidGate      (boss raids) the character stands in the boss gate (ArenaInfo.Gate footprint, 2 Hz poll; no Gate: the floor),
+--                 or anything that completes RaidSeen. No step uses it since held-calls C16; kept for old data
 --   RaidSeen      the player fought a Boss Raid (BattleService.RaidJoined / a Raid BattleEnded naming them) or has a raid in the
 --                 record (Battle.Raids). No step uses it; kept for old data
 --   RaidFloor     the character stands on the Boss Raid floor (ArenaInfo.Floor footprint, 2 Hz poll), or anything that completes
@@ -244625,6 +244662,7 @@ local DUNGEON_PAD_RADIUS = 12 -- studs (horizontal) around DungeonInfo.Pad: stan
 local ARENA_RADIUS = 160 -- studs around ArenaInfo.Center that count as the arena when ArenaBuilder.InArena is missing
 local RAID_FLOOR_MARGIN = 4 -- studs around the boss gate's / the Boss Raid floor's footprint that still count as on it (the raid step)
 local RAID_FLOOR_RADIUS = 48 -- studs around a Floor given only as a position (half of BattleCatalog.Zones.Raid)
+local RAID_GATE_SEEN_RADIUS = 20 -- studs (horizontal) around the boss gate's centre: this close the raid step has shown the gate (held-calls C16)
 local ATTR_IN_BATTLE = "InBattle" -- BattleService's attribute (the battle id while the player fights)
 local STATION_FRONT_GAP = 2.5 -- studs in front of a station's footprint where its guide arrow stands
 
@@ -244653,7 +244691,8 @@ local KNOWN_COMPLETE_ON = {
 	-- Phase 3 (the pet-battle chapter)
 	ArenaReached = true,
 	TeamSet = true,
-	RaidGate = true, -- boss raids (the raid step)
+	RaidGate = true, -- boss raids (kept for old data since held-calls C16)
+	RaidGateSeen = true, -- held-calls C16 (the raid step: beside the boss gate)
 	RaidSeen = true,
 	RaidFloor = true, -- bug batch 2 #24 (kept for old data)
 	-- Phase 4 (chapter 2 rewritten + chapter 4)
@@ -245611,6 +245650,25 @@ local function onRaidGate(player)
 	return root ~= nil and onFootprint(root, gate.CFrame, gate.Size)
 end
 
+-- (held-calls C16, the owner's answer Q4) true while the character stands within RAID_GATE_SEEN_RADIUS studs of the boss
+-- gate's centre (horizontal distance; the footprint's own vertical window, so the sky above it does not count): the raid
+-- step only shows the gate, nobody has to walk through it. The gate's footprint with its margin lies inside this circle.
+-- An arena without a Gate has the floor instead, as onRaidGate
+local function nearRaidGate(player)
+	local info = getArenaInfo()
+	local gate = info and info.Gate
+	if type(gate) ~= "table" or typeof(gate.CFrame) ~= "CFrame" or typeof(gate.Size) ~= "Vector3" then
+		return onRaidFloor(player)
+	end
+	local root = rootOf(player)
+	if not root then
+		return false
+	end
+	local rel = gate.CFrame:PointToObjectSpace(root.Position)
+	return rel.X * rel.X + rel.Z * rel.Z <= RAID_GATE_SEEN_RADIUS * RAID_GATE_SEEN_RADIUS
+		and rel.Y >= -RAID_FLOOR_MARGIN and rel.Y <= NEAR_SPOT_HEIGHT
+end
+
 local function activeTeamSize(player)
 	if not hasFunction(DataService, "ActiveTeamKeys") then
 		return 0
@@ -246059,7 +246117,7 @@ local function impossible(player, track, step)
 		return not hasFunction(DungeonService, "StartSolo")
 	elseif kind == "RaidSeen" then
 		return BattleService == nil or not (hasFunction(BattleService, "GetRaidStatus") or hasSignal(BattleService, "BattleEnded"))
-	elseif kind == "RaidGate" or kind == "RaidFloor" then
+	elseif kind == "RaidGate" or kind == "RaidGateSeen" or kind == "RaidFloor" then
 		return not arenaKnown()
 	end
 	return false
@@ -246263,8 +246321,11 @@ local function satisfied(player, track, step)
 		return track.DungeonRoom == true or dungeonOneCleared(player)
 	elseif kind == "RaidSeen" then
 		return raidSeen(player, track)
+	elseif kind == "RaidGateSeen" then
+		-- (held-calls C16) beside the gate (or "Got it!": Next, HandleEvent) is enough; nobody has to fight
+		return (not inMatch(player) and nearRaidGate(player)) or raidSeen(player, track)
 	elseif kind == "RaidGate" then
-		-- at the gate (or Next, HandleEvent) is enough; a team the gate refuses still gets past the step
+		-- at the gate is enough; a team the gate refuses still gets past the step
 		return (not inMatch(player) and onRaidGate(player)) or raidSeen(player, track)
 	elseif kind == "RaidFloor" then
 		return (not inMatch(player) and onRaidFloor(player)) or raidSeen(player, track)
@@ -246820,7 +246881,7 @@ function TutorialService.Init(lobbyInfo, deps)
 				local player = type(userId) == "number" and Players:GetPlayerByUserId(userId) or nil
 				local track = player and tracks[player]
 				local step = currentStep(track)
-				if step and (step.CompleteOn == mark or (mark == "RaidSeen" and (step.CompleteOn == "RaidGate" or step.CompleteOn == "RaidFloor"))) then
+				if step and (step.CompleteOn == mark or (mark == "RaidSeen" and (step.CompleteOn == "RaidGateSeen" or step.CompleteOn == "RaidGate" or step.CompleteOn == "RaidFloor"))) then
 					track[mark] = true
 					nudge(player)
 				end
@@ -246855,7 +246916,7 @@ function TutorialService.Init(lobbyInfo, deps)
 		BattleService.RaidJoined:Connect(function(player)
 			local track = typeof(player) == "Instance" and tracks[player] or nil
 			local step = currentStep(track)
-			if step and (step.CompleteOn == "RaidGate" or step.CompleteOn == "RaidSeen" or step.CompleteOn == "RaidFloor") then
+			if step and (step.CompleteOn == "RaidGateSeen" or step.CompleteOn == "RaidGate" or step.CompleteOn == "RaidSeen" or step.CompleteOn == "RaidFloor") then
 				track.RaidSeen = true
 				nudge(player)
 			end
@@ -252186,6 +252247,126 @@ function ArenaController.FitLegend(row)
 	end
 end
 
+-- (held-calls C16, the owner's answer Q4 = C with both fixes) the "Your tier" tile's last row, under the chips: what the
+-- tier's boss asks for, read from the catalog's row (BattleCatalog.RaidTiers: RecommendedParty, Recommended; display
+-- only). A tier with a tested power: sword "Recommended power 570 . party of 8", muted while the team's power is under it
+-- and in the good ink from it up. A tier without one (Starter, Max): sword "Recommended: a party of 8" in the normal ink.
+-- Heading 18 as the legend (14.4 px on a phone), left-aligned, never wrapped, cut or shrunk: the row "Recommended" holds
+-- the label "Line" and, only where the long line's box does not fit the tile (a portrait phone), a second label "More"
+-- under it: "Recommended power 570" over "party of 8", the second on the first's text edge. As the legend (C52), each
+-- box is exactly its text's fitW, never an automatic width, so Roblox, the smoke mock and the renderer lay out one thing
+ArenaController.REC_H = 26
+function ArenaController.TierRecommended(parent, order)
+	local row = makeFrame(parent, "Recommended", { Size = UDim2.new(1, 0, 0, ArenaController.REC_H), LayoutOrder = order or 0 })
+	local line = makeText(row, "Line", "", "Heading", 18, INK, { Size = UDim2.fromOffset(0, ArenaController.REC_H) })
+	line.TextXAlignment = Enum.TextXAlignment.Left -- (before its icon: PixelIcon.Lead reads the alignment once)
+	lead(line, "sword")
+	local more = makeText(row, "More", "", "Heading", 18, INK, { Size = UDim2.fromOffset(0, ArenaController.REC_H), Visible = false })
+	more.TextXAlignment = Enum.TextXAlignment.Left
+	-- the icon's inset follows the window's rest scale (24 design px at 1, 30 on a phone's 0.8): the boxes and the form with it
+	local inset = line:FindFirstChildOfClass("UIPadding")
+	if inset then
+		inset:GetPropertyChangedSignal("PaddingLeft"):Connect(function()
+			ArenaController.FitRecommended(row)
+		end)
+	end
+	row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		ArenaController.FitRecommended(row)
+	end)
+	return row
+end
+
+-- what `tier`'s row says for a team of `power`: kept on the row (the one-row text, the two rows' texts, the ink), then laid
+-- out. A tier that names neither a party nor a power shows no row
+function ArenaController.SetRecommended(row, tier, power)
+	if not row then
+		return
+	end
+	local party = tier and tonumber(tier.RecommendedParty) or nil
+	local n = tier and tonumber(tier.Recommended) or nil
+	local one, first, second, ink = "", "", "", INK
+	if n then
+		first = "Recommended power " .. commas(n)
+		second = party and ("party of " .. tostring(party)) or ""
+		one = second ~= "" and (first .. " " .. G.Bullet .. " " .. second) or first
+		ink = (tonumber(power) or 0) >= n and C.GoodText or MUTED
+	elseif party then
+		one = "Recommended: a party of " .. tostring(party)
+	end
+	if row:GetAttribute("One") ~= one then
+		row:SetAttribute("One", one)
+	end
+	if row:GetAttribute("First") ~= first then
+		row:SetAttribute("First", first)
+	end
+	if row:GetAttribute("Second") ~= second then
+		row:SetAttribute("Second", second)
+	end
+	for _, name in ipairs({ "Line", "More" }) do
+		local label = row:FindFirstChild(name)
+		if label and label.TextColor3 ~= ink then
+			label.TextColor3 = ink
+		end
+	end
+	if row.Visible ~= (one ~= "") then
+		row.Visible = one ~= ""
+	end
+	ArenaController.FitRecommended(row)
+end
+
+-- one row wherever the whole line's box (fitW: the measured width, the rough floor, the icon's inset, 4 px) fits the
+-- row's width in design px; two rows only where it does not and the line has two halves. Called when the row is written,
+-- on its size and on its icon's inset; everything is written only when it changes
+function ArenaController.FitRecommended(row)
+	local line = row and row:FindFirstChild("Line")
+	local more = row and row:FindFirstChild("More")
+	if not (line and more) then
+		return
+	end
+	local one = tostring(row:GetAttribute("One") or "")
+	local first = tostring(row:GetAttribute("First") or "")
+	local second = tostring(row:GetAttribute("Second") or "")
+	local two = row:GetAttribute("Rows") == 2
+	if line.AbsoluteSize.Y > 0 and row.AbsoluteSize.X > 0 then
+		local k = line.AbsoluteSize.Y / line.Size.Y.Offset
+		two = second ~= "" and fitW(line, one) > row.AbsoluteSize.X / k
+	end
+	two = two and second ~= ""
+	local rows = two and 2 or 1
+	if row:GetAttribute("Rows") ~= rows then
+		row:SetAttribute("Rows", rows)
+	end
+	local h = ArenaController.REC_H
+	local text = two and first or one
+	if line.Text ~= text then
+		line.Text = text
+	end
+	local w = fitW(line)
+	if line.Size.X.Scale ~= 0 or line.Size.X.Offset ~= w or line.Size.Y.Offset ~= h then
+		line.Size = UDim2.fromOffset(w, h)
+	end
+	if more.Visible ~= two then
+		more.Visible = two
+	end
+	if two then
+		if more.Text ~= second then
+			more.Text = second
+		end
+		local inset = line:FindFirstChildOfClass("UIPadding")
+		local x = inset and inset.PaddingLeft.Offset or 0
+		local mw = fitW(more)
+		if more.Size.X.Offset ~= mw or more.Size.Y.Offset ~= h then
+			more.Size = UDim2.fromOffset(mw, h)
+		end
+		if more.Position.X.Offset ~= x or more.Position.Y.Offset ~= h then
+			more.Position = UDim2.fromOffset(x, h)
+		end
+	end
+	if row.Size.Y.Offset ~= rows * h then
+		row.Size = UDim2.new(1, 0, 0, rows * h)
+	end
+end
+
 -- (U9-7 look) one live raid fight on the Raid page: a stone tile, its tier chip, the fighters and the floor tag on top, the
 -- boss's health under them as a block bar (10 red blocks on a 3 px lip) with the percent. The fight was one sentence
 function ArenaController.FightRow(parent, id, order)
@@ -252358,6 +252539,8 @@ local function buildArena()
 	ui.TierLegend = ArenaController.TierLegend(ui.TierLine, 2)
 	ui.TierFacts = makeFrame(ui.TierLine, "Facts", { Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 3 })
 	listLayout(ui.TierFacts, Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center)
+	-- (held-calls C16) under the chips: the party, and the power where one was tested, the tier's boss asks for
+	ui.TierRec = ArenaController.TierRecommended(ui.TierLine, 4)
 	ui.RewardLine = wrapText(ui.BossCard, "RewardLine", "", "Heading", 20, C.Power, 5)
 	ui.BossLine = wrapText(ui.BossCard, "Line", "", "Body", 19, INK, 6)
 	ui.FightList = makeFrame(ui.BossCard, "Fights", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 7 })
@@ -252789,6 +252972,8 @@ local function buildArena()
 				ArenaController.TierFacts(ui.TierFacts, tier, ui.TierHead)
 			end
 		end
+		-- (held-calls C16) the row under the chips, in the pass that writes the chip: the catalog's row and the team's power now
+		ArenaController.SetRecommended(ui.TierRec, tier, TeamFaces.Power())
 		ui.RewardLine.Text = raidRewardLine()
 		-- the fights running now, one row per tier
 		local anyFight = false
