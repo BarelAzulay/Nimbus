@@ -4321,10 +4321,28 @@ end)
 -- older party views do not show: i6:leader = the Obby leader on the pad with 3 of 4 (party:leader's long names, one
 -- removed: two rows of chips, the squeezed title row with Change), i6:party:three = an Obby member with 3 of 4, and
 -- i6:dungeon:full = the Dungeon window as a member of a full party (4 members, Max 4: no block, the title row as today).
--- The block shows wherever SocialService's answer is true (the mock's default) and the party has a free seat
+-- The block shows wherever SocialService's answer is true (the mock's default) and the party has a free seat.
+-- i6:party = party's own state (a member, 2 of 4). The Obby views measure as Roblox does (homeRealMeasure: Theme.Measure
+-- takes the renderer's font metrics), so the panel fits its title beside the block by the real words; the older party
+-- views keep the mock's flat 0.5 em measure (on a phone they then draw a title the game sized too large)
 scenario("i6", function(view, sub)
 	view = tostring(view or "leader"):lower()
 	sub = tostring(sub or ""):lower()
+	if view == "leader" or view == "party" then
+		local okMetrics, why = installMetrics()
+		if not okMetrics then
+			note("text metrics: " .. tostring(why))
+		end
+		homeRealMeasure(req("shared/Theme"))
+	end
+	if view == "party" and sub == "" then
+		local medium = difficulty("Medium")
+		toClient("PartyState", { PortalId = "Obby", Level = medium.Id, DifficultyName = medium.DisplayName, Color = medium.Color,
+			Players = { { UserId = LocalPlayer.UserId, Name = LocalPlayer.Name }, { UserId = 77, Name = "Buddy" } }, Max = 4,
+			Countdown = 12 })
+		advance(1.2)
+		return
+	end
 	if view == "leader" or (view == "party" and sub == "three") then
 		local members = longMembers(false)
 		members[4] = nil
@@ -4351,7 +4369,7 @@ scenario("i6", function(view, sub)
 		advance(1.2)
 		return
 	end
-	note("i6: unknown view '" .. view .. (sub ~= "" and (":" .. sub) or "") .. "' (i6:leader, i6:party:three, i6:dungeon:full)")
+	note("i6: unknown view '" .. view .. (sub ~= "" and (":" .. sub) or "") .. "' (i6:leader, i6:party, i6:party:three, i6:dungeon:full)")
 end)
 -- [held-calls hc-cards] end
 
