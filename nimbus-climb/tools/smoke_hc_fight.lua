@@ -6643,6 +6643,248 @@ local function clientScenarios()
 		KC.flushErrors("hc_i16_watching_strip")
 	end)
 
+	----------------------------------------------------------------------------------------------------------------
+	-- hc-small item 5 (hc-fold #8; PLAN_hc-small.md 6.3): hc_i16_watch_wide
+	----------------------------------------------------------------------------------------------------------------
+	-- At 844x390 watching a raid or a duel from the stands with the tutorial on (step 18, its folded strip -> Nimbus' lone tile
+	-- beside the card), a long toast takes the wide place it takes with the tutorial off and the tile steps aside while it
+	-- shows; a short toast keeps its narrow place beside the tile. Text wraps as Roblox wraps it here (Mock.ClampWrappedLines),
+	-- read on every frame of 1/30 s. R = red on the base 61fd9f2d, S = as on the base:
+	--   w1 (R) the level-up rests at the rect the same toast takes with the tutorial off (0.5 px; both measured in the run)
+	--   w2 (R) while it rests there the tile is out of sight, and back in its place within 1 s after the column empties
+	--   w3 (R) on no frame of a watch with the tutorial on does a toast rest wrapped to more lines than at the wide column, in
+	--          a column narrower than it
+	--   w4 both orders (+25 then the level-up 0.3 s later, and the reverse): judgeTrack's lines and badReads
+	--   w5 (S) "+25 cloud tokens" alone keeps its narrow place clear of the tile, and the tile is never hidden
+	--   w6 (S) the hold ends: the level-up, the column empty for 1 s, then "+25": the narrow place again, the tile stays
+	S.hc_i16_watch_wide = guarded("hc_i16_watch_wide", function()
+		local I = i16Kit()
+		local FRAME, guideNow, stripUp, putBack, frames, read, badReads, timeline = I.FRAME, I.guideNow, I.stripUp, I.putBack, I.frames, I.read, I.badReads, I.timeline
+		local newTrack, trackFrame, judgeTrack, endWatch, restBoxes, sameBox, edgeBox = I.newTrack, I.trackFrame, I.judgeTrack, I.endWatch, I.restBoxes, I.sameBox, I.edgeBox
+		local TC, tutorialOffState = I.TC, I.tutorialOffState
+		local SHORT_T, TALL_T = "+25 cloud tokens", "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30"
+		local FAR = { X = -100, Y = -100, R = -90, B = -90 }
+		-- the lines a toast's text takes in its label as Roblox wraps it (the renderer's metrics at the label's own width)
+		local function linesOf(x)
+			local l = x.Label
+			if not l then
+				return 0
+			end
+			local k = scaleOf(l)
+			local _, h = Mock.TextExtent(l, l.AbsoluteSize.X / math.max(k, 1e-6))
+			local lineH = l.TextSize * (l.LineHeight or 1)
+			return math.max(1, math.floor(h / lineH + 0.5))
+		end
+		-- one watch at 844x390: `tutorial` on (the folded strip up first) or off; `seq` the toasts { text, at (s after the tile
+		-- shows) }, each 3 s; read on every frame until the column has been empty for 1.5 s after the last one. -> the run:
+		-- Tile (its ink; nil with the tutorial off), Log (read()'s frames), Track, Rest[text] (each toast's last resting box,
+		-- edge included, with its card's width and lines there), Frames (per frame: T, Kind, Ink, the resting toasts)
+		local function watchRun(tag, raid, tutorial, seq)
+			local out = nil
+			local place, folded, saved, kind0 = nil, false, nil, nil
+			Mock.ClampWrappedLines = true
+			local okRun, errRun = pcall(function()
+				if tutorial then
+					place, folded, saved, kind0 = stripUp()
+				else
+					saved = (TC and type(TC.GetState) == "function") and TC.GetState() or nil
+					KC.toClient("TutorialState", tutorialOffState())
+					KC.advance(1.2)
+				end
+				local b = (place ~= nil or not tutorial) and (raid and battle("Raid", { Watch = true }) or battle("Spectate", { Seconds = 1.5 })) or nil
+				if not T.check(b ~= nil, tag .. ": (setup) the watch starts" .. (tutorial and " with the folded strip up" or ""), tostring(kind0)) then
+					return
+				end
+				frames(b, 1)
+				local g0 = guideNow()
+				local tile = tutorial and g0.Kind == "tile" and g0.Ink or nil
+				if T.check(tile ~= nil or not tutorial, tag .. ": (setup) Nimbus' lone tile shows beside the card", g0.Kind .. " " .. show(g0.Ink)) then
+					local run = { Tile = tile, Log = {}, Track = newTrack(), Rest = {}, Frames = {} }
+					local t, quiet, sent = 0, 0, 0
+					for _ = 1, math.floor(20 / FRAME) do
+						while seq[sent + 1] and t >= seq[sent + 1][2] - 1e-6 do
+							sent = sent + 1
+							local text = seq[sent][1]
+							KC.toClient("Notify", text, text:find("+25", 1, true) and "token" or "good", 3)
+						end
+						frames(b, FRAME)
+						t = t + FRAME
+						local s = read(t, tile or FAR, run.Log)
+						trackFrame(run.Track, s, tile, sent == #seq and seq[#seq][1] or nil)
+						local f = { T = t, Kind = s.Kind, Ink = s.Ink, Resting = {}, N = #s.Toasts }
+						local rb = restBoxes()
+						for i, x in ipairs(toasts()) do
+							local r = rb[i]
+							if r and sameBox(edgeBox(x.Card), r) then
+								local one = { Text = x.Text, Box = r, W = x.Card.AbsoluteSize.X, Lines = linesOf(x) }
+								f.Resting[#f.Resting + 1] = one
+								run.Rest[x.Text] = one
+							end
+						end
+						run.Frames[#run.Frames + 1] = f
+						quiet = (#s.Toasts == 0) and (quiet + FRAME) or 0
+						if sent == #seq and quiet >= 1.5 - 1e-6 then
+							break
+						end
+					end
+					timeline(tag, run.Log)
+					out = run
+				end
+				endWatch(b, raid)
+				KC.advance(1.5)
+			end)
+			Mock.ClampWrappedLines = false
+			if tutorial then
+				putBack(folded, saved)
+			else
+				KC.toClient("TutorialState", saved or tutorialOffState())
+				KC.advance(1.2)
+			end
+			T.check(okRun, tag .. ": the watch ran", tostring(errRun))
+			return out
+		end
+		local function boxText(r)
+			return r and fmt("%.1f,%.1f..%.1f,%.1f", r.X, r.Y, r.R, r.B) or "-"
+		end
+		-- the wide place of each toast alone (the tutorial off), per mode
+		local REF = { raid = {}, duel = {} }
+		for _, mode in ipairs({ "raid", "duel" }) do
+			for _, text in ipairs({ TALL_T, SHORT_T }) do
+				at(844, 390, true, fmt("I16 watch wide: the wide place, a %s, tutorial off, '%s'", mode, text:sub(1, 16)), function(tag)
+					local run = watchRun(tag, mode == "raid", false, { { text, 0 } })
+					local r = run and run.Rest[text]
+					if T.check(r ~= nil, tag .. ": (setup) the toast came to rest", run and "" or "no run") then
+						REF[mode][text] = r
+						T.info(fmt("%s: rests at %s, %.1f px wide, %d line(s)", tag, boxText(r.Box), r.W, r.Lines))
+					end
+				end)
+			end
+		end
+		-- w3 over a run with the tutorial on: no toast at rest narrower than its wide place and wrapped to more lines there
+		local function w3(tag, run, mode)
+			local bad = {}
+			for _, f in ipairs(run.Frames) do
+				for _, one in ipairs(f.Resting) do
+					local ref = REF[mode][one.Text]
+					if ref and one.W < ref.W - 0.5 and one.Lines > ref.Lines and #bad < 3 then
+						bad[#bad + 1] = fmt("t %.2f '%s' %d line(s) in %.1f px (wide: %d in %.1f)", f.T, one.Text:sub(1, 20), one.Lines, one.W, ref.Lines, ref.W)
+					end
+				end
+			end
+			T.check(#bad == 0, tag .. ": (R, hc-small w3) on no frame does a toast rest wrapped to more lines than at the wide column, in a column narrower than it",
+				table.concat(bad, " | "))
+		end
+		for _, mode in ipairs({ "raid", "duel" }) do
+			-- w1 / w2 / w3: the level-up alone
+			at(844, 390, true, fmt("I16 watch wide: the level-up alone, a %s, tutorial on", mode), function(tag)
+				local ref = REF[mode][TALL_T]
+				if not T.check(ref ~= nil, tag .. ": (setup) the tutorial-off run gave the wide place") then
+					return
+				end
+				local run = watchRun(tag, mode == "raid", true, { { TALL_T, 0 } })
+				if not run then
+					return
+				end
+				local r = run.Rest[TALL_T]
+				T.check(r ~= nil and math.abs(r.Box.X - ref.Box.X) <= 0.5 and math.abs(r.Box.Y - ref.Box.Y) <= 0.5 and math.abs(r.Box.R - ref.Box.R) <= 0.5
+					and math.abs(r.Box.B - ref.Box.B) <= 0.5,
+					tag .. ": (R, hc-small w1) the level-up rests at the rect it takes with the tutorial off (0.5 px)",
+					fmt("rests at %s (%s line(s), %s px wide); tutorial off %s (%d line(s), %.1f px wide)", r and boxText(r.Box) or "never", r and tostring(r.Lines) or "-",
+						r and fmt("%.1f", r.W) or "-", boxText(ref.Box), ref.Lines, ref.W))
+				-- w2: hidden on every frame it rests at the wide place; back within 1 s of the column emptying
+				local shownOn, restN, emptyAt, backAt = {}, 0, nil, nil
+				for _, f in ipairs(run.Frames) do
+					for _, one in ipairs(f.Resting) do
+						if one.Text == TALL_T and sameBox(one.Box, ref.Box) then
+							restN = restN + 1
+							if f.Kind ~= "hidden" and #shownOn < 3 then
+								shownOn[#shownOn + 1] = fmt("t %.2f %s %s", f.T, f.Kind, boxText(f.Ink))
+							end
+						end
+					end
+					if restN > 0 and f.N == 0 and not emptyAt then
+						emptyAt = f.T
+					end
+					if emptyAt and not backAt and f.Kind == "tile" and sameBox(f.Ink, run.Tile) then
+						backAt = f.T
+					end
+				end
+				T.check(restN > 0 and #shownOn == 0, tag .. ": (R, hc-small w2) while the level-up rests at its wide place the tile is out of sight",
+					fmt("%d frame(s) at rest there; shown on %s", restN, table.concat(shownOn, ", ")))
+				T.check(emptyAt ~= nil and backAt ~= nil and backAt - emptyAt <= 1 + FRAME + 1e-6,
+					tag .. ": (R, hc-small w2) the tile is back in its place within 1 s after the column empties",
+					fmt("empty at t %s, back at t %s", emptyAt and fmt("%.2f", emptyAt) or "-", backAt and fmt("%.2f", backAt) or "never"))
+				w3(tag, run, mode)
+				local n, how = badReads(run.Log)
+				T.check(n == 0, tag .. ": on every frame no toast within 4 px of the drawn guide and nothing of it within 8 px of the card", fmt("%d frame(s): %s", n, how))
+			end)
+			-- w4: both orders
+			for _, order in ipairs({ { SHORT_T, TALL_T }, { TALL_T, SHORT_T } }) do
+				at(844, 390, true, fmt("I16 watch wide: '%s' then '%s', a %s, tutorial on", order[1]:sub(1, 12), order[2]:sub(1, 12), mode), function(tag)
+					local run = watchRun(tag, mode == "raid", true, { { order[1], 0 }, { order[2], 0.3 } })
+					if not run then
+						return
+					end
+					judgeTrack(tag .. " (hc-small w4)", run.Track, false, false)
+					local n, how = badReads(run.Log)
+					T.check(n == 0, tag .. ": (hc-small w4) on every frame no toast within 4 px of the drawn guide (sliding or at rest) and nothing of it within 8 px of the card",
+						fmt("%d frame(s): %s", n, how))
+					w3(tag, run, mode)
+					local last = run.Log[#run.Log]
+					T.check(last.Kind == "tile" and sameBox(last.Ink, run.Tile) and #last.Toasts == 0, tag .. ": (hc-small w4) the column empty, the tile is back in its place",
+						fmt("%s %s (was %s), %d toast(s)", last.Kind, show(last.Ink), show(run.Tile), #last.Toasts))
+				end)
+			end
+			-- w5: "+25" alone; w6: the level-up, the column empty for 1 s, then "+25"
+			for _, c in ipairs({ { "w5", { { SHORT_T, 0 } } }, { "w6", { { TALL_T, 0 }, { SHORT_T, 0 } } } }) do
+				at(844, 390, true, fmt("I16 watch wide: %s, a %s, tutorial on", c[1] == "w5" and "'+25' alone" or "the level-up, 1 s empty, then '+25'", mode), function(tag)
+					local seq = c[2]
+					local run
+					if c[1] == "w6" then
+						-- the second toast sent once the column has been empty for 1 s (its time found by a first run's frames is not
+						-- stable, so the run sends it itself: watchRun's seq times are from the tile's showing; 3 s + the slide out +
+						-- the collapse + 1 s)
+						seq = { { TALL_T, 0 }, { SHORT_T, 6.5 } }
+					end
+					run = watchRun(tag, mode == "raid", true, seq)
+					if not run then
+						return
+					end
+					-- the "+25" phase: from the frame it is sent
+					local from = seq[#seq][2]
+					local over, hidden, emptyBefore = {}, {}, nil
+					local lastTall = nil
+					for _, f in ipairs(run.Frames) do
+						if f.T < from - 1e-6 and f.N > 0 then
+							lastTall = f.T
+						end
+						if f.T >= from - 1e-6 then
+							for _, one in ipairs(f.Resting) do
+								if one.Text == SHORT_T and apart(one.Box, run.Tile) < 4 and #over < 3 then
+									over[#over + 1] = fmt("t %.2f %s", f.T, boxText(one.Box))
+								end
+							end
+							if f.Kind == "hidden" and #hidden < 3 then
+								hidden[#hidden + 1] = fmt("t %.2f", f.T)
+							end
+						end
+					end
+					if c[1] == "w6" then
+						T.check(lastTall ~= nil and from - lastTall >= 1 - 1e-6, tag .. ": (setup) the column was empty for 1 s before '+25'",
+							fmt("the level-up last shown at t %s, '+25' at t %.2f", lastTall and fmt("%.2f", lastTall) or "never", from))
+					end
+					local r = run.Rest[SHORT_T]
+					T.check(r ~= nil and #over == 0, tag .. ": (S, hc-small " .. c[1] .. ") '+25 cloud tokens' rests in its narrow place, 4 px or more clear of the tile",
+						fmt("rests at %s; on the tile at %s", r and boxText(r.Box) or "never", table.concat(over, ", ")))
+					T.check(#hidden == 0, tag .. ": (S, hc-small " .. c[1] .. ") the tile stays in sight while '+25' shows", table.concat(hidden, ", "))
+					local n, how = badReads(run.Log)
+					T.check(n == 0, tag .. ": on every frame no toast within 4 px of the drawn guide and nothing of it within 8 px of the card", fmt("%d frame(s): %s", n, how))
+				end)
+			end
+		end
+		KC.flushErrors("hc_i16_watch_wide")
+	end)
+
 	return S
 end
 
