@@ -86,7 +86,7 @@ local fmt = string.format
 local RECORD_DIR = "tools/fixtures/hc_index_base/"
 local RECORD_VAR = "NC_HC_INDEX_RECORD"
 -- (hc-indexrail) the built rail at 1180x820 and 1280x720 in the pitch's three states: same as today (PLAN_pitch4 Task 2)
-local RECORD_NAMES = { "portrait_390x844", "portrait_360x640", "pc_1920x1080", "claim_send", "rail_1180x820", "rail_1280x720" }
+local RECORD_NAMES = { "portrait_390x844", "portrait_360x640", "pc_1920x1080", "claim_send", "rail_1180x820", "rail_1280x720", "cards_pc", "header_pc" } -- (hc-small: cards_pc, header_pc)
 local SELF_PATH = "tools/smoke_hc_index.lua"
 
 local function recordMode()
@@ -2854,6 +2854,371 @@ local function clientScenarios()
 		KC.flushErrors("hc_idx_pc")
 	end)
 
+	------------------------------------------------------------------------------------------------------------------
+	-- (lane hc-small, PLAN_hc-small.md 4.3 and 5.3; owner answers Index 1 and Index 6 of 2026-12-17)
+	------------------------------------------------------------------------------------------------------------------
+	local SMALL = {}
+	-- every catalog pet found, the fused copies and hybrids of the FV probe, the Fusion Machine built
+	function SMALL.feedFused()
+		local snap = profile({ all = true, home = { Level = 1, Prestige = 1, Stations = { FusionMachine = 1 } },
+			tiers = { starlight_unicorn = { Golden = 1 }, frostling_penguin = { Rainbow = 1 }, pebble_pup = { Golden = 2 } },
+			hybrids = {
+				fvh1 = { Body = "hydralotl", Style = "stormfang", Tier = "Normal", Seed = 7 },
+				fvh2 = { Body = "frostling_penguin", Style = "obsidian_phoenix", Tier = "Golden", Seed = 11 },
+				fvh3 = { Body = "starlight_unicorn", Style = "frostling_penguin", Tier = "Rainbow", Seed = 3 },
+			} })
+		snap.PetLevels = { ["starlight_unicorn@Golden"] = { Level = 90, Xp = 0 }, ["frostling_penguin@Rainbow"] = { Level = 95, Xp = 0 },
+			["hyb:fvh1"] = { Level = 85, Xp = 0 }, ["hyb:fvh2@Golden"] = { Level = 80, Xp = 0 }, ["hyb:fvh3@Rainbow"] = { Level = 80, Xp = 0 } }
+		lp:SetAttribute("CloudTokens", 1250)
+		KC.toClient("ProfileSync", snap)
+		KC.advance(0.5)
+	end
+	-- the shown card, read: -> { id, whole, how, view (design px), banner (design px or "-"), art, lines, slack (design px from the
+	-- last tag's foot to the body's foot), body (rect text), k }
+	function SMALL.card(P, id)
+		local body = P.Detail and P.Detail:FindFirstChild("DetailBody")
+		local meta = body and body:FindFirstChild("Meta")
+		local view = body and body:FindFirstChild("View")
+		local banner = body and body:FindFirstChild("ArtBanner")
+		local ok, how = cardWhole(P)
+		local c = { id = id, whole = ok, how = how, k = body and scaleOf(body) or 1 }
+		c.view = view and view.Size.Y.Offset or -1
+		c.viewShown = view ~= nil and shown(view)
+		c.art = banner ~= nil and shown(banner)
+		c.banner = banner and banner.Size.Y.Offset or -1
+		local rows, foot = {}, nil
+		for _, ch in ipairs(meta and meta:GetChildren() or {}) do
+			if ch:IsA("GuiObject") and shown(ch) then
+				local r = rect(ch)
+				rows[fmt("%.0f", r.Y)] = true
+				foot = math.max(foot or r.B, r.B)
+			end
+		end
+		c.lines = 0
+		for _ in pairs(rows) do
+			c.lines = c.lines + 1
+		end
+		local br = body and rect(body)
+		c.slack = (br and foot) and (br.B - foot) / c.k or 0
+		c.body = br and fmt("%.1f,%.1f %.1fx%.1f", br.X, br.Y, br.R - br.X, br.B - br.Y) or "-"
+		return c
+	end
+	-- every card of every group and the Fusions tab, selected in turn -> list of cards (in a fixed order)
+	function SMALL.cards(P)
+		local PC = shared("PetCatalog")
+		local out = {}
+		local function one(tile)
+			Mock.Click(tile)
+			KC.advance(0.4)
+			out[#out + 1] = SMALL.card(P, (tile.Name:gsub("^IndexPet_", "")))
+		end
+		for _, g in ipairs(PC.IndexGroups()) do
+			IC().Open(g.Id)
+			KC.advance(0.8)
+			for _, def in ipairs(g.Pets) do
+				local tile = P.Holder:FindFirstChild("IndexPet_" .. def.Id, true)
+				if tile then
+					one(tile)
+				end
+			end
+		end
+		IC().Open("Fusions")
+		KC.advance(0.8)
+		local fused = {}
+		for _, d in ipairs(P.Holder:GetDescendants()) do
+			if d:IsA("GuiButton") and d.Name:match("^IndexPet_") and shown(d) then
+				fused[#fused + 1] = d
+			end
+		end
+		table.sort(fused, function(a, b)
+			return a.Name < b.Name
+		end)
+		for _, tile in ipairs(fused) do
+			one(tile)
+			out[#out].id = "fused:" .. out[#out].id
+		end
+		return out
+	end
+	function SMALL.cardLine(pre, c)
+		return fmt("%s %s view %.1f banner %.1f%s lines %d %s body %s", pre, c.id, c.view, c.banner, c.art and " art" or "", c.lines, c.whole and "whole" or "cut", c.body)
+	end
+	-- a record line -> { pre, id, view, banner, art, lines, whole, body }
+	function SMALL.parseCard(line)
+		local pre, id, view, banner, rest = line:match("^(%S+ %S+) (%S+) view (%-?[%d%.]+) banner (%-?[%d%.]+)(.*)$")
+		if not pre then
+			return nil
+		end
+		local art = rest:match("^ art") ~= nil
+		local lines, wc, body = rest:match("lines (%d+) (%a+) body (.*)$")
+		return { pre = pre, id = id, view = tonumber(view), banner = tonumber(banner), art = art, lines = tonumber(lines), whole = wc == "whole", body = body }
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_idx_cards_pc (client world; hc-small item 3, owner answer Index 1): on small PC windows the short-words rail's
+	-- detail card gives the pet's picture up only on the cards whose last tag was cut at its foot (the old 72 design px
+	-- floor), down to K.VIEW_H_CARD_TIGHT, so every tag shows; every other card keeps its exact picture. Every card (the
+	-- 33 catalog pets, the fused copies and hybrids) at 1066..1220 x 700, 1100x720, 1200x720 and 1100x740, with the mock's
+	-- and the game's measure. c1 (R) every card's tags and name whole inside its body; c2 a card the base record marks whole
+	-- keeps its View and banner heights exactly; c3 a card it marks cut: a View under 72 and at least TIGHT, the picture
+	-- still shown, and no more picture given up than the tags need (its last tag ends as near the body's foot as a card whose
+	-- View the rule sizes from its tags, within 1 design px, unless it is at TIGHT); c4 the body's rect as the record's
+	-- (the 0.34 share). Base record tools/fixtures/hc_index_base/cards_pc.txt (record mode on the lane's C3, src = 61fd9f2d)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_idx_cards_pc = guarded("hc_idx_cards_pc", function()
+		local SIZES = { { 1066, 700 }, { 1072, 700 }, { 1100, 700 }, { 1150, 700 }, { 1200, 700 }, { 1216, 700 }, { 1220, 700 }, { 1100, 720 }, { 1200, 720 }, { 1100, 740 } }
+		local K = IC().Metrics
+		local TIGHT = K.VIEW_H_CARD_TIGHT or 44 -- (the plan's value; the base has no such constant)
+		local MIN = K.VIEW_H_CARD_MIN
+		local lines, runs = {}, {}
+		for _, measure in ipairs({ "mock", "game" }) do
+			for _, s in ipairs(SIZES) do
+				local run = measure == "game" and atGame or at
+				run(s[1], s[2], false, "idx cards pc " .. measure, function(tag)
+					SMALL.feedFused()
+					open("Common")
+					local P = parts()
+					local short = P.Groups and P.Groups:GetAttribute("Rail") == true and P.Rewards and P.Rewards:GetAttribute("ShortWords") == true
+					if not (short and P.Detail and shown(P.Detail)) then
+						T.info(fmt("%s: the short-words rail does not stand here (no judged card)", tag))
+						return
+					end
+					local cs = SMALL.cards(P)
+					runs[#runs + 1] = { tag = tag, measure = measure, size = s, cards = cs }
+					for _, c in ipairs(cs) do
+						lines[#lines + 1] = SMALL.cardLine(fmt("%s %dx%d", measure, s[1], s[2]), c)
+					end
+				end)
+			end
+		end
+		T.check(#runs >= 16, "idx cards pc: (setup) the short-words rail stood with its card at 16 or more of the 20 (measure, size) cases", tostring(#runs))
+		-- c1: every tag whole
+		local cut = {}
+		for _, r in ipairs(runs) do
+			local n = 0
+			for _, c in ipairs(r.cards) do
+				if not c.whole then
+					n = n + 1
+					if #cut < 6 then
+						cut[#cut + 1] = fmt("%s %s view %.1f: %s", r.tag, c.id, c.view, c.how)
+					end
+				end
+			end
+			T.check(n == 0 and #r.cards >= 38, r.tag .. fmt(": (R) every card (%d) shows its name and every tag whole inside the card's body, unscrolled (hc-small c1)", #r.cards), fmt("%d cut: %s", n, table.concat(cut, " ;; ")))
+			cut = {}
+		end
+		-- the record
+		if recordMode() then
+			asBase("idx cards pc", "cards_pc", lines)
+			return
+		end
+		local want = readLines(RECORD_DIR .. "cards_pc.txt")
+		if not T.check(want ~= nil and #want > 0, "idx cards pc: (same as base) the base record cards_pc.txt exists") then
+			return
+		end
+		local base = {}
+		for _, line in ipairs(want) do
+			local b = SMALL.parseCard(line)
+			if b then
+				base[b.pre .. " " .. b.id] = b
+			end
+		end
+		local missing, c2bad, c3bad, c4bad, c2n, c3n = {}, {}, {}, {}, 0, 0
+		for _, r in ipairs(runs) do
+			local pre = fmt("%s %dx%d", r.measure, r.size[1], r.size[2])
+			-- the slack of the cards whose View the rule sizes from their tags (strictly between the floor and the build's)
+			local ref = {}
+			for _, c in ipairs(r.cards) do
+				local b = base[pre .. " " .. c.id]
+				if b and b.whole and b.view > MIN + 0.5 and b.view < (K.VIEW_H_SHORT or 140) - 0.5 and c.whole and not c.art then
+					ref[#ref + 1] = c.slack
+				end
+			end
+			table.sort(ref)
+			local refSlack = ref[math.max(1, math.floor((#ref + 1) / 2))]
+			for _, c in ipairs(r.cards) do
+				local b = base[pre .. " " .. c.id]
+				if not b then
+					missing[#missing + 1] = pre .. " " .. c.id
+				elseif b.whole then
+					c2n = c2n + 1
+					if math.abs(b.view - c.view) > 0.05 or math.abs(b.banner - c.banner) > 0.05 or b.art ~= c.art then
+						c2bad[#c2bad + 1] = fmt("%s %s view %.1f -> %.1f, banner %.1f -> %.1f", pre, c.id, b.view, c.view, b.banner, c.banner)
+					end
+				else
+					c3n = c3n + 1
+					local h = c.art and c.banner or c.view
+					T.info(fmt("idx cards pc %s %s: cut on the base, now picture %.1f design px (%.1f screen px), %d distinct tag tops, last tag %.2f design px off the foot (a tag-sized card's %s)%s",
+						pre, c.id, h, h * c.k, c.lines, c.slack, refSlack and fmt("%.2f", refSlack) or "none", c.whole and "" or ", NOT whole"))
+					local shownPic = (c.art and c.banner > 0) or (c.viewShown and c.view > 0)
+					local nearFoot = (h <= TIGHT + 0.05) or (refSlack ~= nil and math.abs(c.slack - refSlack) <= 1.0)
+					if not (h < MIN - 0.05 and h >= TIGHT - 0.05 and shownPic and nearFoot) then
+						c3bad[#c3bad + 1] = fmt("%s %s picture %.1f design px (floor %s, tight %s), shown %s, last tag %.2f design px off the foot (a tag-sized card's %s)", pre, c.id, h, tostring(MIN), tostring(TIGHT),
+							tostring(shownPic), c.slack, refSlack and fmt("%.2f", refSlack) or "none")
+					end
+				end
+				if b and b.body ~= c.body then
+					c4bad[#c4bad + 1] = fmt("%s %s body %s -> %s", pre, c.id, b.body, c.body)
+				end
+			end
+		end
+		T.check(#missing == 0, "idx cards pc: (setup) every card read now is in the base record", table.concat(missing, ", ", 1, math.min(#missing, 6)))
+		T.check(c2n > 100 and #c2bad == 0, fmt("idx cards pc: (S) every card the base record marks whole (%d) keeps its picture's height (View and banner) exactly (hc-small c2)", c2n),
+			table.concat(c2bad, " ;; ", 1, math.min(#c2bad, 6)))
+		T.check(c3n > 0 and #c3bad == 0, fmt("idx cards pc: (R) every card the base record marks cut (%d) gets a picture under %s design px and at least %s, still shown, giving up no more than its tags need (hc-small c3)", c3n, tostring(MIN), tostring(TIGHT)),
+			table.concat(c3bad, " ;; ", 1, math.min(#c3bad, 6)))
+		T.check(#c4bad == 0, "idx cards pc: (S) every card keeps the base's body rect (the detail's 0.34 share of the window) (hc-small c4)", table.concat(c4bad, " ;; ", 1, math.min(#c4bad, 4)))
+		-- the pin can fail: the record with one whole card's View changed reads as different
+		local planted = false
+		for _, line in ipairs(want) do
+			local b = SMALL.parseCard(line)
+			if b and b.whole then
+				local hit
+				for _, r in ipairs(runs) do
+					for _, c in ipairs(r.cards) do
+						if fmt("%s %dx%d", r.measure, r.size[1], r.size[2]) == b.pre and c.id == b.id then
+							hit = c
+						end
+					end
+				end
+				if hit then
+					planted = math.abs((b.view + 3) - hit.view) > 0.05
+					break
+				end
+			end
+		end
+		T.check(planted, "idx cards pc: (the pin can fail) a whole card's View 3 design px off its record reads as different")
+		KC.flushErrors("hc_idx_cards_pc")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_idx_header_pc (client world; hc-small item 4, owner answer Index 6): the group header where the title does not fit
+	-- beside the little progress boxes: the boxes hide, the count ("2/6") stays. Every group at PC 1280x800 .. 2560x1440 and
+	-- touch 1024x768 .. 1366x1024, the title and the count at the game's real widths (measureLabelReal, the meter split by the
+	-- kit at its size). h1 (R) where boxes show the title's ink ends 4 screen px or more before them; h2 (R) the count's ink
+	-- whole and 4 px or more clear of them; h3 boxes hidden: the count whole at the track's right end and the title 4 px or
+	-- more clear of it; h4 never the old fill or pips; h5 (S) every (size, group) the base record marks "ok" keeps its
+	-- title size, title box, boxes and count exactly (tools/fixtures/hc_index_base/header_pc.txt); h6 1536x864 -> 1920x1080
+	-- -> 1536x864 with the Index open lands on a fresh open's tree each step
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_idx_header_pc = guarded("hc_idx_header_pc", function()
+		local SIZES = { { 1280, 800, false }, { 1366, 768, false }, { 1440, 900, false }, { 1536, 864, false }, { 1600, 900, false }, { 1680, 1050, false },
+			{ 1920, 1080, false }, { 1920, 1200, false }, { 2560, 1440, false }, { 1024, 768, true }, { 1080, 810, true }, { 1180, 820, true }, { 1366, 1024, true } }
+		local rec, judged = {}, {}
+		for _, s in ipairs(SIZES) do
+			atGame(s[1], s[2], s[3], "idx header " .. (s[3] and "touch" or "pc"), function(tag)
+				local undo = measureLabelReal()
+				local ok, err = pcall(function()
+					feed({})
+					open("Uncommon")
+					local P = parts()
+					local gt = P.Header and P.Header:FindFirstChild("GroupTitle")
+					local track = P.Header and P.Header:FindFirstChild("Progress")
+					local row = track and track:FindFirstChild("BlockRow")
+					local count = track and track:FindFirstChild("Count")
+					if not (P.Header and shown(P.Header) and gt and row and count) then
+						T.info(tag .. ": the group header does not show here (no judged line)")
+						return
+					end
+					local ids = {}
+					for _, g in ipairs(shared("PetCatalog").IndexGroups()) do
+						ids[#ids + 1] = g.Id
+					end
+					ids[#ids + 1] = "Fusions"
+					for _, id in ipairs(ids) do
+						IC().Open(id)
+						KC.advance(0.5)
+						relayMeter(row)
+						local boxes = shown(row)
+						local ink = inkBox(gt)
+						local cink = (shown(count) and count.Text ~= "") and inkBox(count) or nil
+						local tr = rect(track)
+						local rr = boxes and rect(row) or nil
+						local flags = {}
+						local fill = row.Size.X.Scale ~= 0
+						local edgeless = 0
+						for i = 1, (row:GetAttribute("Count") or 0) do
+							local b = row:FindFirstChild("Block" .. i)
+							if b and b.BackgroundTransparency >= 1 then
+								edgeless = edgeless + 1
+							end
+						end
+						local g = rect(gt)
+						-- h1: the title whole in its own box, always (its text overran the box at 1536x864: Mythic, Secret)
+						if ink.R > g.R + 0.5 then
+							flags[#flags + 1] = fmt("h1 title ink %.1f past its box %.1f", ink.R, g.R)
+						end
+						if boxes then
+							if ink.R > rr.X - 4 + 0.01 then
+								flags[#flags + 1] = fmt("h1 title ink %.1f within 4 px of the boxes %.1f", ink.R, rr.X)
+							end
+							if not cink or rr.R > cink.X - 4 + 0.01 then
+								flags[#flags + 1] = fmt("h2 boxes end %.1f within 4 px of the count's ink %s", rr.R, cink and fmt("%.1f", cink.X) or "none")
+							end
+							if fill or row:GetAttribute("Pips") == true or edgeless > 0 then
+								flags[#flags + 1] = "h4 the old fill or pips"
+							end
+						else
+							if not cink or cink.R > tr.R + 0.5 or cink.X < tr.X - 0.5 then
+								flags[#flags + 1] = fmt("h3 the count %s not whole in the track %s", cink and show(cink) or "none", show(tr))
+							elseif ink.R > cink.X - 4 + 0.01 then
+								flags[#flags + 1] = fmt("h3 title ink %.1f within 4 px of the count's ink %.1f", ink.R, cink.X)
+							end
+						end
+						if cink and (cink.X < tr.X - 0.5 or cink.R > tr.R + 0.5) then
+							flags[#flags + 1] = fmt("h2 the count's ink %s outside its track %s", show(cink), show(tr))
+						end
+						local key = fmt("%s %dx%d %s", s[3] and "touch" or "pc", s[1], s[2], id)
+						local line = fmt("%s size %s title %.1f,%.1f %.1fx%.1f boxes %s count %s %q", key, tostring(gt.TextSize), g.X, g.Y, g.R - g.X, g.B - g.Y,
+							rr and fmt("%.1f,%.1f %.1fx%.1f", rr.X, rr.Y, rr.R - rr.X, rr.B - rr.Y) or "hidden", show(rect(count)), count.Text)
+						-- the record's line carries the verdict ("ok" or "!!"): h5 compares only the base's ok lines
+						rec[#rec + 1] = line .. " | " .. (#flags == 0 and "ok" or "!!")
+						judged[#judged + 1] = { key = key, line = line, flags = flags }
+					end
+				end)
+				undo()
+				if not ok then
+					error(err, 0)
+				end
+			end)
+		end
+		T.check(#judged >= 13 * 8 - 16, "idx header pc: (setup) the header showed at most sizes (every group read there)", tostring(#judged))
+		for _, j in ipairs(judged) do
+			T.check(#j.flags == 0, "idx header pc " .. j.key .. ": (R) the title, the boxes and the count apart and whole: the title's ink inside its box and 4 px or more before the boxes, the boxes 4 px or more before the count's ink, or the boxes hidden and the count whole at the right end 4 px or more from the title (hc-small h1-h4)",
+				table.concat(j.flags, "; "))
+		end
+		if recordMode() then
+			asBase("idx header pc", "header_pc", rec)
+		else
+			local want = readLines(RECORD_DIR .. "header_pc.txt")
+			if T.check(want ~= nil and #want > 0, "idx header pc: (same as base) the base record header_pc.txt exists") then
+				-- the record's lines carry the base's verdict: "<line> | ok" or "<line> | !!"
+				local base = {}
+				for _, line in ipairs(want) do
+					local l, v = line:match("^(.-) | (%S+)$")
+					if l then
+						base[l:match("^(%S+ %S+ %S+)")] = { line = l, ok = v == "ok" }
+					end
+				end
+				local diffs, n = {}, 0
+				for _, j in ipairs(judged) do
+					local b = base[j.key]
+					if b and b.ok then
+						n = n + 1
+						if b.line ~= j.line then
+							diffs[#diffs + 1] = fmt("record %s | now %s", b.line, j.line)
+						end
+					end
+				end
+				T.check(n >= 80 and #diffs == 0, fmt("idx header pc: (S) every (size, group) the base record marks ok (%d) keeps its title size, title box, boxes and count exactly (hc-small h5)", n),
+					table.concat(diffs, " ;; ", 1, math.min(#diffs, 4)))
+				local planted = want[1] and (want[1]:gsub("size (%d+)", "size 99", 1)) or nil
+				T.check(planted ~= nil and planted ~= want[1], "idx header pc: (the pin can fail) a record line with the title's size changed reads as different")
+			end
+		end
+		-- h6: resized with the Index open (Uncommon: its boxes hide at 1536x864 and show at 1920x1080; Common)
+		resizedLikeFresh({ { { 1536, 864 }, { 1920, 1080 } }, { { 1920, 1080 }, { 1536, 864 } } }, false, "idx header resized")
+		KC.flushErrors("hc_idx_header_pc")
+	end)
 	return S
 end
 
