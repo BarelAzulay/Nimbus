@@ -80,7 +80,8 @@ local function clientScenarios()
 	local UIS = game:GetService("UserInputService")
 	local lp = game:GetService("Players").LocalPlayer
 
-	local SIZES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 844, 390 } }
+	-- (hc-pins T7b, minor 57) 780x360 and 800x360 too (owner decision 21's sizes, where the O1 follow-up moves the toasts)
+	local SIZES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 844, 390 }, { 780, 360 }, { 800, 360 } }
 	-- TutorialController's K (design px unless said): STRIP_W, STRIP_MIN_W, STRIP_CHIP; STRIP_DOCK_GAP is screen px
 	local STRIP_W, STRIP_MIN_W, STRIP_CHIP, DOCK_GAP = 440, 300, 56, 10
 	local MIN_GAP = 4 -- (look_pins' MIN_GAP: the kit's ink gap between two HUD pieces, screen px)
@@ -780,6 +781,12 @@ local function clientScenarios()
 			for _, win in ipairs({ list[2], list[3] }) do
 				cases[#cases + 1] = { { 844, 390 }, win, "strip" }
 			end
+			-- (hc-pins T7c, minor 60) off phones too: a 1024x768 touch screen (a tablet), the strip beside the Pet Garden and the
+			-- Food Machine with one and two toasts, each 4 px or more off the strip, the menu tiles and the window (clearance only:
+			-- where the column starts there is owner question 1 of hc-dock-o2)
+			for _, win in ipairs({ list[2], list[3] }) do
+				cases[#cases + 1] = { { 1024, 768 }, win, "strip" }
+			end
 			for _, case in ipairs(cases) do
 				local size, win, want = case[1], case[2], case[3]
 				local what = (want == "strip") and "the strip" or "the tile"
@@ -1326,7 +1333,8 @@ local function clientScenarios()
 				end
 				return nil
 			end
-			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+			-- (hc-pins T7a, minor 15) 780x360 and 800x360 too: the strip folds for a toast there as well (under 844)
+			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 }, { 780, 360 }, { 800, 360 } }) do
 				local folds = size[1] < 844
 				for _, two in ipairs({ false, true }) do
 					at(size[1], size[2], "hc o2 strip vs toast, no window" .. (two and ", two toasts 0.3 s apart" or ", one toast"), function(tag)
