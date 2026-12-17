@@ -2918,7 +2918,18 @@ local function serverScenarios()
 		local name, uid = M1.Name, M1.UserId
 		Mock.RemovePlayer(M1)
 		advance(1.5)
+		local joined = H.mark()
 		local back = add(H.playerId(name, uid, 0))
+		-- the join's own welcome toast (SpotService, WELCOME_DELAY = 4 s after the profile: "Welcome back! ..." / "Pick a
+		-- free home ..." / "Every home is taken ...") is the join's, not the record's: it comes before the mark, so the
+		-- "no toast" below still counts every toast after the mark
+		local waited = 0
+		while #H.toasts(back, joined) == 0 and waited < 6 do
+			advance(0.25)
+			waited = waited + 0.25
+		end
+		local welcome = H.toasted(back, "Welcome back! Press E at your gate", joined) + H.toasted(back, "Pick a free home: press E at its gate!", joined) + H.toasted(back, "Every home is taken right now.", joined)
+		T.check(welcome == 1 and #H.toasts(back, joined) == 1, "(setup) ack X31: the rejoined player's one toast before the mark is the join's welcome", table.concat(H.toasts(back, joined), " | "))
 		advance(0.5)
 		local mark = H.mark()
 		local a = H.now()
