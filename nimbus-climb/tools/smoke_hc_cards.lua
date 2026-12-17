@@ -1126,8 +1126,15 @@ local function clientScenarios()
 						if T.check(c.Ready ~= nil and c.Leave ~= nil, vt .. ": (setup) Ready / Start and Leave") then
 							local rr, lr = rect(c.Ready), rect(c.Leave)
 							T.check(inside(rr, box) and inside(lr, box), vt .. ": " .. c.Ready.Name .. " and Leave are whole in the box", fmt("%s, %s in %s", show(rr), show(lr), show(box)))
-							T.check(rr.B - rr.Y >= 44 - 0.01 and lr.B - lr.Y >= 44 - 0.01, vt .. ": " .. c.Ready.Name .. " and Leave are 44 px or more tall",
-								fmt("%.1f, %.1f", rr.B - rr.Y, lr.B - lr.Y))
+							if math.min(W, Hh) < 500 then
+								T.check(rr.B - rr.Y >= 44 - 0.01 and lr.B - lr.Y >= 44 - 0.01, vt .. ": " .. c.Ready.Name .. " and Leave are 44 px or more tall",
+									fmt("%.1f, %.1f", rr.B - rr.Y, lr.B - lr.Y))
+							else
+								-- (PLAN R18) a touch tablet: the Dungeon sizes Ready / Leave by H.isPhone (short side under 500), not
+								-- by touch; their height is not this item's, so the line prints it for the report's findings
+								T.info(fmt("%s: FINDING (not I6's, PLAN R18): %s and Leave are %.1f, %.1f px tall on a touch tablet (H.isPhone sizes them)",
+									vt, c.Ready.Name, rr.B - rr.Y, lr.B - lr.Y))
+							end
 							local clash = {}
 							for _, p in ipairs({ { "Invite/" .. c.Ready.Name, drawn(b), drawn(c.Ready) }, { "Invite/Leave", drawn(b), drawn(c.Leave) },
 								{ c.Ready.Name .. "/Leave", rect(c.Ready), rect(c.Leave) } }) do

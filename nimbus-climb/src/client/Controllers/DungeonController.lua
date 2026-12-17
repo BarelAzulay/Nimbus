@@ -21,6 +21,10 @@
 --     - 2/4 - JOIN", "in room 2 - JOIN"), or the own party (members with READY ticks, team power, the leader's crown
 --     and KICK (x), READY / START / LEAVE, the countdown "Dungeon in 5..." / "Starting in 30 - press READY").
 --     READY flips at once (optimistic) and the next Lobby payload says what the server decided.
+--     (held-calls I6, the owner's pick A) the own party's title row ends in a green + Invite block (Roblox's own invite
+--     window, HudController.PromptInvite) while Roblox lets the player invite (HudController.CanInvite: one question a
+--     session) and the party has a free seat: W.invitePlan (PC on today's 26 px row; touch a 56 px row, none where Ready /
+--     Leave would leave the box); the title then reads its short form where the full one does not fit beside it.
 --     Team balance: the party box starts with UI/TeamFaces (the three faces, Edit team; back here on the same floor); SOLO /
 --     PARTY / JOIN / READY / START with an empty team open the Pets window in pick mode and send nothing (TeamFaces.Ensure).
 --   * The run card (ScreenGui NimbusDungeonRun): on desktops a side card at the right edge between the enemy list and
@@ -127,6 +131,10 @@ local K = {
 	SHORT = 560, -- a docked window lower than this uses the compact rows (landscape phones)
 	FACES_NARROW = 560, -- a docked window narrower than this (phones) shows the team's faces in the Compact row
 	TOUCH_H = 56, -- design px of the party box's buttons on a phone: >= 44 px under the 0.8 touch scale
+	-- (held-calls I6) the + Invite block at the right end of the own party's title row: the row's height (PC: today's 26,
+	-- the block on it; touch: TOUCH_H), the block's text (PC / touch), its pad either side of the plus and the word, and the
+	-- gap between the title's words and the block
+	TITLE_H = 26, INVITE_TEXT = 18, INVITE_TEXT_TOUCH = 20, INVITE_PAD = 12, INVITE_GAP = 8,
 	JUMP_INSET = 110, -- design px a landscape phone's button row keeps free on its right
 	LIST_MIN_SHORT = 66, -- design px of the floor list on a landscape phone: (U9-7 look) one whole row (the 8 px pad, a 52 px
 	-- row, the 6 px gap: the next row starts at the edge), the team and SOLO / PARTY under it
@@ -1111,11 +1119,28 @@ function W.partyMine(box, short, mine)
 	local leader = mine.Leader == me
 	local f = math.floor(tonumber(mine.Floor) or 1)
 	local info = H.floorInfo(f)
-	H.text(box, "Title", (leader and "Your party" or "Party") .. " " .. G.Dot .. " Floor " .. f .. " " .. G.Dot .. " " .. tostring(info.Name), "Heading", 20, INK, {
-		Size = UDim2.new(1, 0, 0, 26),
+	-- (held-calls I6) with the + Invite block (W.invitePlan: S.Invite) the title gives up the block's width and the gap, takes
+	-- the ladder's form that fits, and the row is the block's height; the block is the title's child, its right edge the row's
+	local inv = S.Invite or {}
+	local title = H.text(box, "Title", inv.On and inv.Title or W.partyTitles(mine)[1], "Heading", 20, INK, {
+		Size = UDim2.new(1, inv.On and -(inv.W + K.INVITE_GAP) or 0, 0, W.titleH()),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		LayoutOrder = 1,
 	})
+	if inv.On then
+		local b = W.button(title, "InviteButton", "Invite", "Green", UDim2.fromOffset(inv.W, inv.RowH), 0, function()
+			local hud = H.controller("HudController")
+			if hud and type(hud.PromptInvite) == "function" then
+				hud.PromptInvite()
+			end
+		end)
+		b.TextSize = inv.Text
+		b:SetAttribute("EdgePx", 2) -- the HUD's small blocks' weight (a 26 px PC row holds no 5 / 8 kit plank)
+		b:SetAttribute("LipPx", 4)
+		b.AnchorPoint = Vector2.new(0, 0.5)
+		b.Position = UDim2.new(1, K.INVITE_GAP, 0.5, 0)
+		PixelIcon.Mark(b, "plus")
+	end
 	W.faces(box)
 	local cd = W.countdownText(mine)
 	U.Countdown = H.text(box, "Countdown", cd or (leader and "Press START when everyone is READY" or "Press READY, the leader starts"), "Body", 18, cd and C.Warn or MUTED, {
@@ -1262,11 +1287,121 @@ function W.maxParties(short)
 	return H.isPhone() and 2 or 3
 end
 
-function W.partyHeight(short, mine)
+-- (held-calls I6) the own party's title row: the + Invite block's height where it shows on touch, else 26
+function W.titleH(plan)
+	plan = plan or S.Invite
+	return (plan and plan.On and plan.RowH) or K.TITLE_H
+end
+
+-- (held-calls I6) the own party's title, longest first: today's words, then without the floor's name (the picked floor's
+-- row with its name is right above the box)
+function W.partyTitles(mine)
+	local me = LocalPlayer and LocalPlayer.UserId
+	local f = math.floor(tonumber(mine.Floor) or 1)
+	local head = (mine.Leader == me and "Your party" or "Party") .. " " .. G.Dot .. " Floor " .. f
+	return { head .. " " .. G.Dot .. " " .. tostring(H.floorInfo(f).Name), head }
+end
+
+-- (held-calls I6) a text's design width in a role at a size: the wider of the file's own measure (R.measure: the renders'
+-- MEASURE hook, else TextService) and Theme.Measure (the role's capitals and spare), so a box sized from it never cuts it
+function W.textW(text, role, size)
+	local probe = U.InviteProbe
+	if not probe then
+		probe = H.text(nil, "InviteProbe", "", role, size, INK)
+		U.InviteProbe = probe
+	end
+	Theme.Style(probe, role, { Size = size, Color = INK })
+	local m = R.measure(probe, text)
+	local w = m and m.X or 0
+	local ok, t = pcall(Theme.Measure, text, role, size)
+	if ok and typeof(t) == "Vector2" then
+		w = math.max(w, t.X)
+	end
+	return w > 0 and w or #tostring(text) * size * 0.6
+end
+
+-- (held-calls I6) the floor list's height for a party box of partyH design px, and what is left to the box (W.refresh's
+-- rule: whole rows, a landscape phone's one-row floor)
+function W.listAndAvail(contentH, short, partyH, footerH)
+	local listH = math.max(short and K.LIST_MIN_SHORT or 150, contentH - 36 - partyH - footerH - 12)
+	if short then
+		listH = K.LIST_MIN_SHORT
+	end
+	local rowStep = (short and K.ROW_H_SHORT or K.ROW_H) + 6
+	listH = 8 + math.max(1, math.floor((listH - 8) / rowStep)) * rowStep
+	return listH, math.max(60, contentH - 36 - listH - 6 - footerH - 6)
+end
+
+-- (held-calls I6, the owner's pick A) the + Invite block on the own party's title row, decided once per refresh into
+-- S.Invite = { On, RowH, W, Text, Title }: SocialService said yes (HudController.CanInvite: one question a session), a free
+-- seat (H.partyMax), and the title's words fit beside it (the ladder). PC: the row stays 26 (8 px more cost the floor list a
+-- whole row at 1280x720). Touch: the block is TOUCH_H tall and so is the row; where Ready / Leave would then not be whole in
+-- the box (568x320), no block and the row is today's. The box's own whole-row rule decides what else shows
+function W.invitePlan(mine, short, contentH, footerH)
+	local off = { On = false, RowH = K.TITLE_H }
+	if not mine then
+		return off
+	end
+	local hud = H.controller("HudController")
+	local okC, can = pcall(function()
+		return hud and type(hud.CanInvite) == "function" and hud.CanInvite() == true
+	end)
+	local n = #(type(mine.Members) == "table" and mine.Members or {})
+	if not (okC and can) or n >= H.partyMax() then
+		return off
+	end
+	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	local plan = { On = true, RowH = touch and K.TOUCH_H or K.TITLE_H, Text = touch and K.INVITE_TEXT_TOUCH or K.INVITE_TEXT }
+	-- the block's width: its pad, the plus as PixelIcon.Lead draws it (9 whole screen px cells and a 6 px gap at the dock's
+	-- scale), the word, its pad
+	local k = (U.Dock and U.Dock.Rect and tonumber(U.Dock.Rect.scale)) or 1
+	k = k > 0 and k or 1
+	local cell = math.floor(math.max(9, math.floor(plan.Text * 0.9 / 9 + 0.5) * 9) / 9)
+	local sc = math.max(1, math.min(cell, 2), math.floor(cell * k + 0.5))
+	plan.W = math.ceil(K.INVITE_PAD + 9 * sc / k + 6 / k + W.textW("Invite", "Button", plan.Text) + K.INVITE_PAD)
+	-- the title's room: the box's width inside its 10 px pads (design px), less the block and the gap. The box is the
+	-- window's width less the panel's frame (12 px a side) and the page pads; once laid out, the narrower of that and its
+	-- drawn width (the first refresh after opening has no drawn width yet)
+	local boxW = (U.Holder and U.Holder.Size.X.Offset or 0) - 24 - 2 * CloudUI.Metrics.SignPagePad
+	local drawnW = (U.Party and U.Party.AbsoluteSize.X or 0) / k
+	if drawnW > 40 then
+		boxW = math.min(boxW, drawnW)
+	end
+	if boxW <= 40 then
+		return off
+	end
+	local room = boxW - 20 - plan.W - K.INVITE_GAP
+	for _, t in ipairs(W.partyTitles(mine)) do
+		if W.textW(t, "Heading", 20) + 2 <= room then
+			plan.Title = t
+			break
+		end
+	end
+	if not plan.Title then
+		return off
+	end
+	if touch then
+		-- Ready / Leave (or Start / Leave) stay whole in the box with the taller row
+		local _, avail = W.listAndAvail(contentH, short, W.partyHeight(short, mine, plan), footerH)
+		local hs, buttonsAt = W.partyRows(short, mine, plan)
+		local y = 8
+		for i = 1, buttonsAt do
+			if hs[i] > 0 then
+				y = y + hs[i] + 6
+			end
+		end
+		if y > avail then
+			return off
+		end
+	end
+	return plan
+end
+
+function W.partyHeight(short, mine, plan)
 	local h = 16 + W.facesHeight()
 	if mine then
 		local n = #(type(mine.Members) == "table" and mine.Members or {})
-		h = h + 26 + 24 + n * ((short and K.MEMBER_H_SHORT or K.MEMBER_H) + 6) + W.buttonH(short) + 18
+		h = h + W.titleH(plan) + 24 + n * ((short and K.MEMBER_H_SHORT or K.MEMBER_H) + 6) + W.buttonH(short) + 18
 	else
 		local parties = S.Lobby and type(S.Lobby.Parties) == "table" and #S.Lobby.Parties or 0
 		local rows = math.min(parties, W.maxParties(short))
@@ -1278,18 +1413,28 @@ end
 -- (U9-7 look) the party box ends on a whole row: as tall as the rows that fit in `avail` (the next one starts at the box's
 -- edge; the fold cut a Join, a Kick or Ready / Leave through their labels), `avail` when every row fits. The rows as
 -- partyNone / partyMine lay them out: the 8 px pad, 6 px gaps
+-- (held-calls I6) the own party's rows as partyMine lays them out (the title row W.titleH(plan)), and the index of the
+-- buttons' row among them
+function W.partyRows(short, mine, plan)
+	local faces = math.max(0, W.facesHeight() - 6)
+	local buttons = W.buttonH(short)
+	local hs = { W.titleH(plan) }
+	local rest = short and { buttons, faces, 24 } or { faces, 24, buttons }
+	for _, h in ipairs(rest) do
+		hs[#hs + 1] = h
+	end
+	for _ = 1, #(type(mine.Members) == "table" and mine.Members or {}) do
+		hs[#hs + 1] = short and K.MEMBER_H_SHORT or K.MEMBER_H
+	end
+	return hs, short and 2 or 4
+end
+
 function W.partyBoxH(avail, short, mine)
 	local faces = math.max(0, W.facesHeight() - 6)
 	local buttons = W.buttonH(short)
 	local hs = { 26 }
 	if mine then
-		local rest = short and { buttons, faces, 24 } or { faces, 24, buttons }
-		for _, h in ipairs(rest) do
-			hs[#hs + 1] = h
-		end
-		for _ = 1, #(type(mine.Members) == "table" and mine.Members or {}) do
-			hs[#hs + 1] = short and K.MEMBER_H_SHORT or K.MEMBER_H
-		end
+		hs = W.partyRows(short, mine)
 	else
 		for _, h in ipairs({ faces, buttons, 24 }) do
 			hs[#hs + 1] = h
@@ -1360,6 +1505,8 @@ function W.refresh()
 	W.refreshFloors(rec, short)
 	-- the party box (rebuilt: a handful of frames, only on a payload / a tap)
 	local mine = S.Lobby and type(S.Lobby.Mine) == "table" and S.Lobby.Mine or nil
+	-- (held-calls I6) the + Invite block's plan for this refresh (in the signature: a new answer rebuilds the box)
+	S.Invite = W.invitePlan(mine, short, U.Holder.Size.Y.Offset - 82, H.isPhone() and 0 or 26)
 	local sig = W.partySig(mine, short)
 	if sig ~= S.PartySig then
 		S.PartySig = sig
@@ -1386,18 +1533,13 @@ function W.refresh()
 	-- phones: no footer line (the bottom edge of the sheet sits under Roblox's thumbstick / jump buttons)
 	local footerH = H.isPhone() and 0 or 26
 	U.Footer.Visible = footerH > 0
-	local listH = math.max(short and K.LIST_MIN_SHORT or 150, contentH - 36 - partyH - footerH - 12)
-	if short then
-		listH = K.LIST_MIN_SHORT
-	end
 	-- (U9-7 look) whole rows only: the list's top pad and n rows with their gaps (238 px at 1080p showed half a row at
-	-- each end); what is left goes to the party box under it
-	local rowStep = (short and K.ROW_H_SHORT or K.ROW_H) + 6
-	listH = 8 + math.max(1, math.floor((listH - 8) / rowStep)) * rowStep
+	-- each end); what is left goes to the party box under it (held-calls I6: W.listAndAvail, the rule as it was)
+	local listH, avail = W.listAndAvail(contentH, short, partyH, footerH)
 	local pad = CloudUI.Metrics.SignPagePad
 	U.Floors.Size = UDim2.new(1, -2 * pad, 0, listH)
 	U.Party.Position = UDim2.fromOffset(pad, 36 + listH + 6)
-	U.Party.Size = UDim2.new(1, -2 * pad, 0, W.partyBoxH(math.max(60, contentH - 36 - listH - 6 - footerH - 6), short, mine))
+	U.Party.Size = UDim2.new(1, -2 * pad, 0, W.partyBoxH(avail, short, mine))
 	W.footer()
 	if S.ScrollTo then
 		-- bring the selected floor into view once after opening
@@ -1422,6 +1564,8 @@ function W.partySig(mine, short)
 	if mine then
 		parts[#parts + 1] = "m" .. tostring(mine.Leader) .. ":" .. tostring(mine.Floor) .. ":" .. tostring(mine.Countdown ~= nil) .. ":" .. tostring(S.ReadyWant)
 			.. ":" .. tostring(S.LobbyAt)
+		local inv = S.Invite -- (held-calls I6) the + Invite block: shown, its row, its width, the title's form
+		parts[#parts + 1] = (inv and inv.On) and ("i" .. tostring(inv.RowH) .. ":" .. tostring(inv.W) .. ":" .. tostring(inv.Title)) or "i-"
 		for _, m in ipairs(type(mine.Members) == "table" and mine.Members or {}) do
 			if type(m) == "table" then
 				parts[#parts + 1] = tostring(m.UserId) .. tostring(m.Ready) .. tostring(m.Power)
@@ -4655,6 +4799,18 @@ function DungeonController.Init()
 	end)
 	task.defer(function()
 		H.safe("hooks", H.connectOthers)
+	end)
+	-- (held-calls I6) a new invite answer rebuilds an open party box at once (the + Invite block comes or goes)
+	task.defer(function()
+		H.safe("invite hook", function()
+			local hud = H.controller("HudController")
+			if hud and type(hud.OnInviteChanged) == "function" then
+				hud.OnInviteChanged(function()
+					S.PartySig = nil
+					W.refresh()
+				end)
+			end
+		end)
 	end)
 	-- one light loop: countdowns, phase clocks, the toasts, walk-away (4 times a second)
 	local nextTick = 0
