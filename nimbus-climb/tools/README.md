@@ -66,7 +66,7 @@ py -3.12 tools/hc_run.py --self-test         # = py -3.12 tools/test_hc_run.py (
   through git's common dir, or by reading the worktree's `.git` file when git cannot answer, so every worktree shares
   one set; if neither finds the main checkout it **refuses with exit 2**, never a private lock set). One lock per lane
   name: a lane's builder, reviewers and gate agents share it. Lane names are fixed (`integrator`, `hc-hud` ...
-  `hc-tasks`, `hc-gate`; wave 0c added `hc-dock-o1`, `hc-dock-o2`, `hc-index`; pitch4 added `hc-dare`, `hc-indexrail`, `hc-fold`); a typo exits 2.
+  `hc-tasks`, `hc-gate`; wave 0c added `hc-dock-o1`, `hc-dock-o2`, `hc-index`; pitch4 added `hc-dare`, `hc-indexrail`, `hc-fold`; `hc-cards-srv` is hc-cards' I2 server stage on its sister branch); a typo exits 2.
 - **A lane slot starts** only when, under one short mutex (an OS lock on `slots/_gate.lck`, freed by the system if
   its holder dies, so it never goes stale): there is no `suite.lock`; fewer than 3 lane locks; the lane's own lock is
   free; at least **2.0 GB** of physical memory is available; no other slot started in the last 60 s. Otherwise it
