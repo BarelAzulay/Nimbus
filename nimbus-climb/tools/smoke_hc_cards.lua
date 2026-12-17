@@ -25,7 +25,10 @@
 --                             dock's 1.25), 1920x1009 and 1512x982 (0.909 to 0.999) and 1742x980 (0.907): the plus by the
 --                             dock's scale band (plusBand: 9 px under 0.909; Lead's 18 px from 0.909 to 0.999, which may
 --                             overlap the shine's lower row; from 1 the window's kit icons' cell with the shine whole) and,
---                             where the title row grows for it (1.25), the floor rows and the box's rows kept
+--                             where the title row grows for it (1.25), the floor rows and the box's rows kept;
+--                             (stand-in fix round 5) Floors, Party and the Footer the answer-false boxes at every size, the
+--                             grown row's too; the block's kit drop shadow exactly where Finish.SmallBlock says (the owner
+--                             keeps it at 1.25); plusBand also prints the face under the plus over the drawn lip
 --   hc_i6_invite_plank_phone  (phone world, a touch-built HUD; 844x390, 896x414, 640x360, 667x375, 568x320, 390x844,
 --                             360x640, a 1024x768 touch tablet, a 700x800 touch window, a 768x1024 portrait tablet and
 --                             (stand-in fix round 3) a 1024x600 touch tablet; the Dungeon block's plus inside its face) the
@@ -42,7 +45,11 @@
 --                             1366x1024 and the touch windows 700x800 / 500x600 too) the block on the Ready / Leave row's free
 --                             end: the title row is the answer-false row, the box shows the same rows (500x600 printed: its
 --                             46 px Ready / Leave row grows 9 design px for the 44 px block), the floor rows kept, the own
---                             member row in view wherever it is without the block
+--                             member row in view wherever it is without the block;
+--                             (stand-in fix round 5, the owner's answers of 2026-12-17) + touch screens with no keyboard at
+--                             the dock's 1.0 / 1.25 (1920x1080, 2560x1440): there the block is Ready / Leave's height; on the
+--                             tablets the 44 px block; its text Ready / Leave's size (16 px at 0.8); Roblox's touch
+--                             controls (the jump button over the row's free end) hidden while it shows; the kit shadow rule
 --   hc_i6_hidden_same         (client world) and
 --   hc_i6_hidden_same_phone   (phone world): "same as base" (green on e0e040b0 by design): with the answer false, with an
 --                             error, and with a full party under true, both cards' boxes and texts at the scenario's sizes
@@ -583,9 +590,16 @@ local function clientScenarios()
 		end
 	end
 	-- (stand-in fix round 3) the Dungeon block's plus lies inside the block's face (its frame less the lip pad, the
-	-- block's UIPadding bottom) with 1 screen px or more of face above and below its cells: the wood edge (drawn outside
-	-- the frame) and the face's shine line stay whole. At the dock's 0.8 an 18 px plus in the PC row's 17.6 px face
-	-- started 1 px above the face (gate 3, so_g3look_measure_pcplus.txt)
+	-- block's UIPadding bottom: the design lip times the scale) with 1 screen px or more of face above and below its cells,
+	-- so the wood edge (drawn outside the frame) stays whole. At the dock's 0.8 an 18 px plus in the PC row's 17.6 px face
+	-- started 1 px above the face (gate 3, so_g3look_measure_pcplus.txt).
+	-- (stand-in fix round 5, honest wording, the owner's answers of 2026-12-17) what this does NOT promise: the face's
+	-- shine line whole, or 1 px over the lip as the kit draws it. The face counted here starts at the frame's top, and the
+	-- 2 px shine is part of it: from the dock's 0.909 to 0.999 the 18 px plus starts 1.0 px under the frame's top, so it
+	-- covers the shine's lower row (owner Q7: kept). The kit draws the lip as round(4 x scale) whole px, which can be
+	-- taller than the pad: at 1512x982 (0.909) the drawn lip is 4 px (the pad 3.64), so the plus sits 0.6 px over the
+	-- drawn lip; at 1920x1009 (0.934), 1.3 px (render measures, WAVE fix round 5). plusBand prints both numbers at
+	-- every PC size; at the dock's 1 or more plusBand checks the shine whole above the plus
 	local function plusInFace(vt, b)
 		local icon = b and b:FindFirstChild("LeadIcon")
 		local y0, y1 = math.huge, -math.huge
@@ -604,6 +618,20 @@ local function clientScenarios()
 		local top, bottom = y0 - fr.Y, (fr.B - lip) - y1
 		T.check(top >= 1 - 0.01 and bottom >= 1 - 0.01, vt .. ": the plus lies inside the block's face with 1 px or more above and below it",
 			fmt("face %.1f..%.1f (lip %.1f), plus %.1f..%.1f (%.1f px): top %.1f, bottom %.1f", fr.Y, fr.B - lip, lip, y0, y1, y1 - y0, top, bottom))
+	end
+	-- (stand-in fix round 5, the owner's answer of 2026-12-17: KEEP the kit drop shadow) the Dungeon block casts the kit's
+	-- shadow exactly where the kit's rule says (SignKit: a block Theme.Finish.SmallBlock (30) design px tall or more): the
+	-- 31 px title-row block at the dock's 1.25 and the 44 px touch blocks do, the 26 px PC block does not. No NoShadow on it
+	local function shadowRule(vt, b)
+		local Theme = shared("Theme")
+		local small = Theme and Theme.Finish and tonumber(Theme.Finish.SmallBlock) or 30
+		local tall = b.Size.Y.Scale == 0 and b.Size.Y.Offset or (b.AbsoluteSize.Y / scaleOf(b))
+		local sh = b:FindFirstChild("FinishShadow")
+		local casts = sh ~= nil and sh.Visible and b:GetAttribute("NoShadow") ~= true
+		local want = tall >= small - 1e-6
+		T.check(casts == want, vt .. ": the block casts the kit's drop shadow exactly when it is Finish.SmallBlock design px tall or more (owner 2026-12-17: keep it at 1.25)",
+			fmt("block %.1f design px (SmallBlock %d), FinishShadow %s, NoShadow %s", tall, small, sh and (sh.Visible and "shown" or "hidden") or "none",
+				tostring(b:GetAttribute("NoShadow"))))
 	end
 	-- (stand-in fix round 4, the owner's answers of 2026-12-17, Q7) the Dungeon block's plus by the dock's scale band. Its
 	-- screen cell (the icon's CellPx), its drawn height, the face's shine (FinishShine) above it and the window's kit icons'
@@ -652,8 +680,13 @@ local function clientScenarios()
 		local shine = b:FindFirstChild("FinishShine")
 		local sh = shine and rect(shine)
 		local overlap = sh and math.max(0, sh.B - y0) or -1
-		T.info(fmt("%s: dock scale %.3f, block %.1f px tall, the plus %.1f px (cell %d px), the shine %s (the plus over it %.1f px); the member rows' READY ticks' cell %s px; the window's icons: %s",
-			vt, k, b.AbsoluteSize.Y, y1 - y0, cell, sh and fmt("%.1f px", sh.B - sh.Y) or "none", overlap, tostring(ref), table.concat(all, " ")))
+		-- (stand-in fix round 5, honest wording) the face under the plus as the kit draws the lip: round(LipPx x scale)
+		-- whole screen px (PixelIcon.Px), not the pad's LipPx x scale that plusInFace counts
+		local fr = rect(b)
+		local lipD = tonumber(b:GetAttribute("LipPx")) or 4
+		local lipPx = math.max(1, math.floor(lipD * k + 0.5))
+		T.info(fmt("%s: dock scale %.3f, block %.1f px tall, the plus %.1f px (cell %d px), the shine %s (the plus over it %.1f px); under the plus %.1f px of face over the drawn %d px lip; the member rows' READY ticks' cell %s px; the window's icons: %s",
+			vt, k, b.AbsoluteSize.Y, y1 - y0, cell, sh and fmt("%.1f px", sh.B - sh.Y) or "none", overlap, (fr.B - lipPx) - y1, lipPx, tostring(ref), table.concat(all, " ")))
 		if k < 0.909 then
 			T.check(cell == 1 and math.abs((y1 - y0) - 9) < 0.6, vt .. ": (dock scale under 0.909, a laptop) the plus is the one-cell 9 px plus (owner Q7 2026-12-17, as built in round 3)",
 				fmt("%.1f px, cell %d", y1 - y0, cell))
@@ -1023,6 +1056,7 @@ local function clientScenarios()
 						T.check(okW, vt .. ": its word is whole at real widths", howW)
 						plusInFace(vt, b)
 						plusBand(vt, b, c) -- (stand-in fix round 4)
+						shadowRule(vt, b) -- (stand-in fix round 5)
 						local br = rect(b)
 						local rowR = c.Countdown and rect(c.Countdown).R or nil
 						T.check(rowR ~= nil and math.abs(br.R - rowR) <= 1, vt .. ": its right edge is the title row's right edge", fmt("block %s, row right %s", show(br), tostring(rowR)))
@@ -1055,9 +1089,12 @@ local function clientScenarios()
 						local function shifted(r)
 							return r and { X = r.X, Y = r.Y + shift, R = r.R, B = r.B + shift } or nil
 						end
+						-- (stand-in fix round 5) Floors, the Party box and the Footer are the answer-false boxes at every size, the
+						-- grown title row's too: only the rows inside the box move, by the growth (round 4 skipped these three
+						-- where the row grows, so a party box grown by the growth passed: gate 1's mutant mP)
 						local moved = {}
 						for _, pair in ipairs({ { "Floors", c.Floors }, { "Party", c.Party }, { "Footer", c.Footer } }) do
-							if pair[2] and shift == 0 and not sameBox(offBoxes[pair[1]], rect(pair[2])) then
+							if pair[2] and not sameBox(offBoxes[pair[1]], rect(pair[2])) then
 								moved[#moved + 1] = pair[1] .. " " .. show(offBoxes[pair[1]]) .. " -> " .. show(rect(pair[2]))
 							end
 						end
@@ -1073,7 +1110,7 @@ local function clientScenarios()
 							end
 						end
 						T.check(#moved == 0, vt .. (shift == 0 and ": PC does not grow: Floors, Party, every row of the box and the Footer as with the answer false; only the title is narrower"
-							or ": every row under the taller title row is the answer-false row moved down by the growth, its size kept"), table.concat(moved, "; "))
+							or ": Floors, Party and the Footer as with the answer false; every row under the taller title row is the answer-false row moved down by the growth, its size kept"), table.concat(moved, "; "))
 						-- a click prompts once (the lock)
 						local n0 = prompts()
 						Mock.Click(b)
@@ -1346,8 +1383,15 @@ local function clientScenarios()
 	local PHONE_SIZES = { { 844, 390 }, { 896, 414 }, { 640, 360 }, { 667, 375 }, { 568, 320 }, { 390, 844 }, { 360, 640 }, { 1024, 768, "tablet" },
 		{ 700, 800, "touch window" }, { 768, 1024, "portrait tablet" }, { 1024, 600, "small tablet" },
 		-- (stand-in fix round 4, Q6 (c)) + a narrow touch window (500x600: not a phone by H.isPhone, short) and a large tablet
-		-- (1366x1024: the dock's 0.948, Ready / Leave already 44 px or more, so the block takes their height)
-		{ 500, 600, "narrow touch window" }, { 1366, 1024, "large tablet" } }
+		-- (1366x1024: (stand-in fix round 5, corrected) the dock's touch minimum 0.8 there, as on every tablet: its 640 px
+		-- window is wider than 0.44 of the screen, so NeonKit.SideRect gives 0.8; Ready / Leave are 41.6 px (R18) and the
+		-- block is the 55 design px (44.0 px) one, not their height)
+		{ 500, 600, "narrow touch window" }, { 1366, 1024, "large tablet" },
+		-- (stand-in fix round 5, gate 1 code minor 3 / look minor 11) touch screens with no keyboard whose dock is 0.846 or
+		-- more (a touch monitor, a Windows tablet: 1920x1080 at the dock's 1.0, 2560x1440 at 1.25): Ready / Leave are 52
+		-- design px, 44 screen px or more, so the block takes their height (DungeonController's `bh` branch; no size above
+		-- reached it, gate 1's mutant mT passed)
+		{ 1920, 1080, "touch monitor" }, { 2560, 1440, "large touch monitor" } }
 	S.hc_i6_invite_plank_phone = guarded("hc_i6_invite_plank_phone", function()
 		local H = hud()
 		local DC = client("Controllers/DungeonController")
@@ -1451,6 +1495,7 @@ local function clientScenarios()
 						T.check(br.B - br.Y >= 44 - 0.01, vt .. ": the block is 44 px or more tall", show(br))
 						T.check(b.Text == "Invite" and plusLead(b) and isGreen(faceOf(b)), vt .. ": it reads \"Invite\" with the plus, green")
 						T.check(b.TextSize * scaleOf(b) >= 14.4 - 0.01, vt .. ": its text is 14.4 px or more", fmt("%.1f", b.TextSize * scaleOf(b)))
+						shadowRule(vt, b) -- (stand-in fix round 5)
 						local okW, howW = whole(b)
 						T.check(okW, vt .. ": its word is whole at real widths", howW)
 						plusInFace(vt, b) -- (stand-in fix round 3)
@@ -1466,6 +1511,28 @@ local function clientScenarios()
 								fmt("block %s, row %s", show(br), show(row)))
 							T.check(cr ~= nil and math.abs(br.R - cr.R) <= 1 and rect(c.Leave).R < br.X, vt .. ": (Q6 c) ... at its free end: right of Leave, its right edge the box's rows' right edge",
 								fmt("block %s, leave %s, rows' right %s", show(br), show(rect(c.Leave)), tostring(cr and cr.R)))
+							-- (stand-in fix round 5, the owner's answer of 2026-12-17) its text is Ready / Leave's size (16 px at the
+							-- dock's 0.8): the pad narrows first, the text only where no pad fits (none of the measured sizes)
+							local rl = c.Ready or c.Leave
+							local bt, rt = b.TextSize * scaleOf(b), rl and rl.TextSize * scaleOf(rl) or -1
+							T.check(math.abs(bt - rt) < 0.05, vt .. ": (Q6 c) the block's text is Ready / Leave's size (owner 2026-12-17: 16 px like them at 0.8)",
+								fmt("block %.1f px, %s %.1f px", bt, rl and rl.Name or "none", rt))
+							-- (stand-in fix round 5, gate 1 code minor 3) the thumb target: Ready / Leave's height where that is
+							-- already 44 px or more, else the least 44 px block
+							local lr0 = c.Leave and rect(c.Leave)
+							local lh = lr0 and (lr0.B - lr0.Y) or 0
+							if lh >= 44 - 0.01 then
+								T.check(math.abs((br.B - br.Y) - lh) <= 0.5, vt .. ": (Q6 c) when Ready / Leave are 44 px or more, the block is their height",
+									fmt("block %.1f px, Leave %.1f px", br.B - br.Y, lh))
+							else
+								T.check(br.B - br.Y >= 44 - 0.01 and br.B - br.Y < 45, vt .. ": (Q6 c) Ready / Leave are under 44 px (R18): the block is the least 44 px block",
+									fmt("block %.1f px, Leave %.1f px", br.B - br.Y, lh))
+							end
+							-- (stand-in fix round 5, gate 1 code minor 5) the block sits where Roblox's jump button would be (the row's
+							-- free end): Roblox's touch controls are off while the window shows it (W.syncTouch -> MenuController)
+							local GS = game:GetService("GuiService")
+							T.check(GS.TouchControlsEnabled == false, vt .. ": (Q6 c) Roblox's touch controls (the jump button over the row's free end) are hidden while the window shows the block",
+								fmt("TouchControlsEnabled %s", tostring(GS.TouchControlsEnabled)))
 							T.check(offTitle ~= nil and sameBox(offTitle, rect(c.Title)) and c.Title.Text == offTitleText, vt .. ": (Q6 c) the title row is the answer-false row (it does not grow; today's words)",
 								fmt("false %s '%s' / true %s '%s'", show(offTitle), tostring(offTitleText), show(rect(c.Title)), tostring(c.Title.Text)))
 							-- the 500x600 touch window (short, not a phone) is the one measured size where it cannot hold: its Ready /
@@ -1502,7 +1569,8 @@ local function clientScenarios()
 						if T.check(c.Ready ~= nil and c.Leave ~= nil, vt .. ": (setup) Ready / Start and Leave") then
 							local rr, lr = rect(c.Ready), rect(c.Leave)
 							T.check(inside(rr, box) and inside(lr, box), vt .. ": " .. c.Ready.Name .. " and Leave are whole in the box", fmt("%s, %s in %s", show(rr), show(lr), show(box)))
-							if math.min(W, Hh) < 500 then
+							if math.min(W, Hh) < 500 or (rr.B - rr.Y >= 44 - 0.01 and lr.B - lr.Y >= 44 - 0.01) then
+								-- (stand-in fix round 5) a phone, or a touch screen whose dock makes them 44 px (1920x1080, 2560x1440)
 								T.check(rr.B - rr.Y >= 44 - 0.01 and lr.B - lr.Y >= 44 - 0.01, vt .. ": " .. c.Ready.Name .. " and Leave are 44 px or more tall",
 									fmt("%.1f, %.1f", rr.B - rr.Y, lr.B - lr.Y))
 							else

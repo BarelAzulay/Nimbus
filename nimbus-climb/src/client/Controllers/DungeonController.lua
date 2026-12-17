@@ -142,6 +142,9 @@ local K = {
 	INVITE_EDGE = 2, INVITE_AIR = 4, INVITE_PADS_SHORT = { 12, 10, 8, 6 },
 	-- (stand-in fix round 3) the block's lip (design px, its LipPx) and the screen px of face its plus keeps above and below
 	INVITE_LIP = 4, INVITE_ICON_AIR = 1,
+	-- (stand-in fix round 5, the owner's answer of 2026-12-17) on the Ready / Leave row (Q6 (c)) the block's text is Ready /
+	-- Leave's own size (W.button's 20: 16 px at the dock's 0.8); the pad narrows first, down to these, before the text does
+	INVITE_PADS_ROW = { 12, 10, 8, 6, 5, 4, 3 }, INVITE_TEXTS_ROW = { 20, 19, 18 },
 	JUMP_INSET = 110, -- design px a landscape phone's button row keeps free on its right
 	LIST_MIN_SHORT = 66, -- design px of the floor list on a landscape phone: (U9-7 look) one whole row (the 8 px pad, a 52 px
 	-- row, the 6 px gap: the next row starts at the edge), the team and SOLO / PARTY under it
@@ -1469,12 +1472,21 @@ function W.invitePlan(mine, short, contentH, footerH)
 	-- wherever the window is short, and W.buttonRow keeps the same end free while the block shows. Both edges as the kit
 	-- draws them, snapped to whole screen px (PixelIcon.Px: the block's 2 draws 2 px at 0.8, 2.5 design px).
 	-- (stand-in fix round 4, Q6 (c)) the same cap where the block sits in that free end itself (a tablet, a touch window)
+	-- (stand-in fix round 5, the owner's answer of 2026-12-17) on that row the text stays Ready / Leave's size (20 design px,
+	-- 16 px at 0.8) and the pad narrows first (INVITE_PADS_ROW). With the game's real widths ("Invite" at 20 is 56.1 design
+	-- px) the 16 px text fits the 0.8 cap (97.5) with a 5 design px pad (4 screen px), the dock's 1 and 1.25 with 8; the
+	-- pads go down to 3 so a wider measure (the smoke mock's 0.5 em a glyph: 60) still keeps the 16 px text. A smaller
+	-- text only where no pad fits (no measured size)
 	if short or inRow then
 		local capW = K.JUMP_INSET - PixelIcon.Px(CloudUI.SignMetrics.Edge, k) - PixelIcon.Px(K.INVITE_EDGE, k) - K.INVITE_AIR / k
 		if plan.W > capW then
 			plan.W = nil
-			for _, text in ipairs({ plan.Text, K.INVITE_TEXT }) do
-				for _, pad in ipairs(K.INVITE_PADS_SHORT) do
+			local texts, pads = { plan.Text, K.INVITE_TEXT }, K.INVITE_PADS_SHORT
+			if inRow then
+				texts, pads = K.INVITE_TEXTS_ROW, K.INVITE_PADS_ROW
+			end
+			for _, text in ipairs(texts) do
+				for _, pad in ipairs(pads) do
 					local w = widthAt(text, pad)
 					if w <= capW then
 						plan.W, plan.Text = w, text
