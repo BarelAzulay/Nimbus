@@ -5391,6 +5391,406 @@ local function clientScenarios()
 		KC.flushErrors("hc_i3_share_row")
 	end)
 
+	-- (lane hc-small C5a, PLAN_hc-small 6.4) the I16 helpers, moved here with their bodies unchanged from
+	-- hc_i16_watching_strip (which calls this once) so hc_i16_watch_wide shares them: the guide read (Steps .. takersAt), then the
+	-- frame-by-frame toast reads (FRAME .. judgeTrack). Returns them in one table
+	local function i16Kit()
+		local Cfg = shared("Config")
+		local Steps = shared("TutorialSteps")
+		local TC = client("Controllers/TutorialController")
+		local tut = (Cfg and Cfg.Tutorial) or {}
+		local function tutorialAt(index)
+			local step = Steps.Steps[index]
+			local text = tostring(step.Text or ""):gsub("{GiftTokens}", tostring(tut.GiftTokens or 0))
+			text = text:gsub("{FinishTokens}", tostring((tut.FinishReward or {}).Tokens or 0)):gsub("{RaidMinutes}", "20")
+			return { Step = index, Total = #Steps.Steps, Id = step.Id, Title = step.Title, Text = text, Target = step.Target, Chapter = step.Chapter or 1,
+				CompleteOn = step.CompleteOn, Hint = step.Hint, Button = step.Button, Gift = step.Gift == true, Done = false, Completed = false, Skipped = false, Reward = 0 }
+		end
+		local function tutorialOffState()
+			return { Done = true, Step = #Steps.Steps, Total = #Steps.Steps }
+		end
+		-- (the full list's client world: an earlier scenario, client_p3fixcli_tutorial, opens the guide's card and leaves it
+		-- open, and an opened card stays open across steps) the state under test is the folded strip, a phone's default:
+		-- where the card is open, its portrait (Toggle) folds it, as the player's tap does; opened again after. -> folded?
+		local function foldCard()
+			local tg = pg():FindFirstChild("NimbusTutorial")
+			local main = tg and tg:FindFirstChild("Main", true)
+			local st = tg and tg:FindFirstChild("QuestStrip", true)
+			if main and shown(main) and main.AbsoluteSize.X > 0 and not (st and shown(st)) then
+				local t = tg:FindFirstChild("Toggle", true)
+				if t then
+					Mock.Click(t)
+					T.info("I16 quest strip: (setup) the guide's card was open (an earlier scenario's): folded by its portrait")
+					return true
+				end
+			end
+			return false
+		end
+		-- what a part draws (TutorialController's Cover.drawn) and its box grown by its wood edge (a Border UIStroke)
+		local function draws(o)
+			if o.BackgroundTransparency < 0.99 or o:FindFirstChildOfClass("UIStroke") then
+				return true
+			end
+			if (o:IsA("ImageLabel") or o:IsA("ImageButton")) and o.Image ~= "" and o.ImageTransparency < 0.99 then
+				return true
+			end
+			return (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text ~= "" and o.TextTransparency < 0.99
+		end
+		local function edgeBox(o)
+			local r = rect(o)
+			local st = o:FindFirstChildOfClass("UIStroke")
+			if st and st.Enabled ~= false and st.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+				local e = st.Thickness * scaleOf(o)
+				r = { X = r.X - e, Y = r.Y - e, R = r.R + e, B = r.B + e }
+			end
+			return r
+		end
+		-- the guide as it stands: Kind "strip" (the quest strip), "tile" (Nimbus' portrait alone), "card" (open) or "hidden";
+		-- Ink: its Slide's drawn parts (screen px)
+		local function guideNow()
+			local tg = pg():FindFirstChild("NimbusTutorial")
+			local root = tg and tg:FindFirstChild("TutorialPanel")
+			local slide = root and root:FindFirstChild("Slide")
+			local out = { Kind = "hidden", Gui = tg }
+			if not (slide and shown(slide)) then
+				return out
+			end
+			local main, strip, portrait = slide:FindFirstChild("Main", true), slide:FindFirstChild("QuestStrip", true), slide:FindFirstChild("Portrait", true)
+			out.Toggle, out.Strip = slide:FindFirstChild("Toggle", true), strip
+			if main and shown(main) then
+				out.Kind = "card"
+			elseif strip and shown(strip) then
+				out.Kind = "strip"
+			elseif portrait and shown(portrait) then
+				out.Kind = "tile"
+			end
+			local box = nil
+			local function walk(o)
+				for _, c in ipairs(o:GetChildren()) do
+					if c:IsA("GuiObject") and c.Visible then
+						if c.AbsoluteSize.X > 1 and c.AbsoluteSize.Y > 1 and draws(c) then
+							local r = edgeBox(c)
+							box = box and { X = math.min(box.X, r.X), Y = math.min(box.Y, r.Y), R = math.max(box.R, r.R), B = math.max(box.B, r.B) } or r
+						end
+						walk(c)
+					end
+				end
+			end
+			walk(slide)
+			out.Ink = box
+			return out
+		end
+		local function sameBox(a, b)
+			return a ~= nil and b ~= nil and math.abs(a.X - b.X) <= 0.5 and math.abs(a.Y - b.Y) <= 0.5 and math.abs(a.R - b.R) <= 0.5 and math.abs(a.B - b.B) <= 0.5
+		end
+		-- the top-right pieces round the tile's spot: the wallet's strips (the coin pill first) and the Gift tile, their ink
+		local function topRightPieces()
+			local out = {}
+			local hud = pg():FindFirstChild("NimbusHud")
+			for _, d in ipairs(hud and hud:GetDescendants() or {}) do
+				if d:IsA("GuiObject") and d.Name:match("^Currency_") and shown(d) and d.AbsoluteSize.X > 4 then
+					out[#out + 1] = { Name = d.Name, Box = inkOf(d) }
+				end
+			end
+			local daily = pg():FindFirstChild("NimbusDaily")
+			local gift = daily and daily:FindFirstChild("GiftsButton", true)
+			if gift and shown(gift) and gift.AbsoluteSize.X > 4 then
+				out[#out + 1] = { Name = "GiftsButton", Box = inkOf(gift) }
+			end
+			return out
+		end
+		-- the shown parts of the tutorial's gui that take a tap at (x, y): a shown button (Interactable; a GuiButton takes the
+		-- tap whatever its Active) or a shown Active part (smoke_hc_dock_o2's takersAt)
+		local function takersAt(gui, x, y)
+			local out = {}
+			for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+				if d:IsA("GuiObject") and shown(d) and d.AbsoluteSize.X > 0 and d.AbsoluteSize.Y > 0 then
+					local r = rect(d)
+					if x >= r.X and x <= r.R and y >= r.Y and y <= r.B then
+						local takes
+						if d:IsA("GuiButton") then
+							takes = d.Interactable ~= false
+						else
+							takes = d.Active == true
+						end
+						if takes then
+							out[#out + 1] = d.Name
+						end
+					end
+				end
+			end
+			return out
+		end
+		local FRAME = 1 / 30
+		local function toastBoxes()
+			local out = {}
+			for _, x in ipairs(toasts()) do
+				out[#out + 1] = { Box = edgeBox(x.Card), Text = tostring(x.Text) }
+			end
+			return out
+		end
+		local function dockBoxes()
+			local NK = client("UI/NeonKit")
+			local okD, list = pcall(function()
+				return NK.OpenDocks()
+			end)
+			local out = {}
+			for _, d in ipairs((okD and type(list) == "table") and list or {}) do
+				out[#out + 1] = { X = d.x0, Y = d.y0, R = d.x1, B = d.y1 }
+			end
+			return out
+		end
+		local function closeWindows()
+			for _, name in ipairs({ "Controllers/CareController", "Controllers/IndexController", "Controllers/MenuController" }) do
+				local m = client(name)
+				if m and type(m.Close) == "function" then
+					pcall(m.Close, true)
+				end
+			end
+			local MMC = client("Controllers/MainMenuController")
+			if MMC and type(MMC.CloseWindows) == "function" then
+				pcall(MMC.CloseWindows)
+			end
+		end
+		-- one read: the guide, the card's ink while it shows, the docks, the toasts; Meet: a toast within 4 px of `place`
+		-- (the strip's ink before); Bad: a toast within 4 px of the drawn guide, the guide within 8 px of the card's ink or
+		-- 4 px of a docked window
+		local function read(t, place, log)
+			local g = guideNow()
+			local top = part("TopCard")
+			local s = { T = t, Kind = g.Kind, Ink = g.Ink, Card = (top and shown(top)) and inkOf(top) or nil, Docks = dockBoxes(), Toasts = toastBoxes(), Bad = {}, Meet = false }
+			local drawn = g.Ink ~= nil and g.Kind ~= "hidden"
+			for _, c in ipairs(s.Toasts) do
+				if apart(place, c.Box) < 4 then
+					s.Meet = true
+				end
+				if drawn and apart(g.Ink, c.Box) < 4 then
+					s.Bad[#s.Bad + 1] = fmt("'%s' %s on the %s %s", c.Text:sub(1, 20), show(c.Box), g.Kind, show(g.Ink))
+				end
+			end
+			if drawn and s.Card and apart(g.Ink, s.Card) < 8 - 0.05 then
+				s.Bad[#s.Bad + 1] = fmt("the %s %s within 8 px of the card %s (%.1f)", g.Kind, show(g.Ink), show(s.Card), apart(g.Ink, s.Card))
+			end
+			for _, d in ipairs(s.Docks) do
+				if drawn and apart(g.Ink, d) < 4 then
+					s.Bad[#s.Bad + 1] = fmt("the %s %s on the window %s", g.Kind, show(g.Ink), show(d))
+				end
+			end
+			log[#log + 1] = s
+			return s
+		end
+		local function timeline(tag, log)
+			local line, prev = {}, nil
+			for _, s in ipairs(log) do
+				local texts = {}
+				for _, c in ipairs(s.Toasts) do
+					texts[#texts + 1] = c.Text:sub(1, 16)
+				end
+				local k = fmt("%s %s%s%s [%s]", s.Kind, show(s.Ink), s.Card and " +card" or "", #s.Docks > 0 and " +dock" or "", table.concat(texts, " | "))
+				if k ~= prev then
+					line[#line + 1] = fmt("t %.2f %s", s.T, k)
+					prev = k
+				end
+			end
+			T.info(tag .. ": " .. table.concat(line, ", "))
+		end
+		local function badReads(log)
+			local n, out = 0, {}
+			for _, s in ipairs(log) do
+				if #s.Bad > 0 then
+					n = n + 1
+					if #out < 3 then
+						out[#out + 1] = fmt("t %.2f %s", s.T, table.concat(s.Bad, "; "))
+					end
+				end
+			end
+			return n, table.concat(out, " | ")
+		end
+		local function stopRaid(b)
+			b.End({ Mode = "Raid", Outcome = "Win", Won = true, Spectator = true, Reason = "BossDown", Rewards = {} })
+		end
+		-- the tutorial at step 18, folded -> its strip's ink (nil when the strip does not show), the folded flag, the state
+		local function stripUp()
+			local saved = (TC and type(TC.GetState) == "function") and TC.GetState() or nil
+			KC.toClient("TutorialState", tutorialAt(18))
+			KC.advance(5)
+			local folded = foldCard()
+			if folded then
+				KC.advance(1)
+			end
+			local g0 = guideNow()
+			return g0.Kind == "strip" and g0.Ink or nil, folded, saved, g0.Kind
+		end
+		local function putBack(folded, saved)
+			if folded then
+				local tutGui = pg():FindFirstChild("NimbusTutorial")
+				local t = tutGui and tutGui:FindFirstChild("Toggle", true)
+				if t then
+					Mock.Click(t)
+					KC.advance(0.6)
+				end
+			end
+			KC.toClient("TutorialState", saved or tutorialOffState())
+			KC.advance(1.2)
+		end
+		-- (pitch4 hc-fold, the Opus stand-in gate's fix round 1, owner decision 19) the watch read on EVERY frame of 1/30 s,
+		-- the sim stepped with it: `each(i)` after each frame
+		local function frames(b, seconds, each)
+			for i = 1, math.floor(seconds / FRAME + 0.5) do
+				if b and not b.Sim:IsFinished() then
+					local evs = b.Sim:Step(FRAME)
+					if #evs > 0 then
+						b.Send("Events", evs)
+					end
+					local snap = b.Sim:Snapshot()
+					snap.BattleId = b.Id
+					b.Send("Snapshot", snap)
+				end
+				KC.advance(FRAME)
+				if each then
+					each(i)
+				end
+			end
+		end
+		-- a watch's End sent with no clock move (b.End moves it 0.1 s unread)
+		local function endWatch(b, raid)
+			b.Send("End", { Mode = raid and "Raid" or "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = raid and "BossDown" or "Wipe", Rewards = {}, BattleId = b.Id })
+		end
+		-- read(), and the drawn guide MIN 4 px off the shown vitals and touch keys (a slide across them shows here)
+		local function readAll(t, place, log)
+			local s = read(t, place, log)
+			if s.Ink and s.Kind ~= "hidden" then
+				local hud = pg():FindFirstChild("NimbusHud")
+				local v = hud and hud:FindFirstChild("Vitals", true)
+				if v and shown(v) and v.AbsoluteSize.X > 4 and apart(s.Ink, inkOf(v)) < 4 - 0.05 then
+					s.Bad[#s.Bad + 1] = fmt("the %s %s on the vitals %s (%.1f)", s.Kind, show(s.Ink), show(inkOf(v)), apart(s.Ink, inkOf(v)))
+				end
+				local mobile = pg():FindFirstChild("MobileControls")
+				for _, d in ipairs(mobile and mobile:GetDescendants() or {}) do
+					if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 0 and apart(s.Ink, inkOf(d)) < 4 - 0.05 then
+						s.Bad[#s.Bad + 1] = fmt("the %s %s on the key %s %s (%.1f)", s.Kind, show(s.Ink), d.Name, show(inkOf(d)), apart(s.Ink, inkOf(d)))
+					end
+				end
+			end
+			return s
+		end
+		-- where each shown toast card comes to rest (its slot; a card sliding in or out is offset from it), with its edge
+		local function restBoxes()
+			local out = {}
+			for _, x in ipairs(toasts()) do
+				local slot = x.Card.Parent
+				local dx = (slot and slot:IsA("GuiObject")) and (x.Card.AbsolutePosition.X - slot.AbsolutePosition.X) or 0
+				local r = edgeBox(x.Card)
+				out[#out + 1] = { X = r.X - dx, Y = r.Y, R = r.R - dx, B = r.B }
+			end
+			return out
+		end
+		-- (pitch4 hc-fold, fix round 2 of the Opus stand-in gate, owner decision 19) a toast sequence read on every frame:
+		-- the frames the guide is out of sight, the frames a card's slot rests within 4 px of the tile, each toast's resting
+		-- column while it shows (its slot's left and right edge, frame to frame), and the runs of the newest toast (sent last)
+		local function newTrack()
+			return { Hidden = 0, RestOver = 0, MoveN = 0, Moves = {}, Prev = {}, Runs = 0, WasNewest = false, Kinds = {} }
+		end
+		-- s: read()'s frame (its Toasts in toasts() order, as restBoxes()); tile: the tile's ink (nil: no tile, the tutorial
+		-- off); newest: the text sent last (nil before it is sent)
+		local function trackFrame(tr, s, tile, newest)
+			local hidden = s.Kind == "hidden"
+			tr.Hidden = tr.Hidden + ((tile and hidden) and 1 or 0)
+			tr.Kinds[#tr.Kinds + 1] = { T = s.T, Hidden = hidden }
+			local now, over, arrived = {}, false, false
+			for _, c in ipairs(s.Toasts) do
+				arrived = arrived or tr.Prev[c.Text:sub(1, 20)] == nil
+			end
+			for i, r in ipairs(restBoxes()) do
+				over = over or (tile ~= nil and apart(tile, r) < 4)
+				local c = s.Toasts[i]
+				if c then
+					local key = c.Text:sub(1, 20)
+					now[key] = r
+					local p = tr.Prev[key]
+					-- (a frame a toast arrives, new or back from waiting, places the column for it: the ones showing go with it)
+					if p and not arrived and (math.abs(p.X - r.X) > 0.5 or math.abs(p.R - r.R) > 0.5) then
+						tr.MoveN = tr.MoveN + 1
+						if #tr.Moves < 3 then
+							tr.Moves[#tr.Moves + 1] = fmt("t %.2f '%s' %.1f..%.1f -> %.1f..%.1f", s.T, key, p.X, p.R, r.X, r.R)
+						end
+					end
+				end
+			end
+			tr.Prev = now
+			tr.RestOver = tr.RestOver + (over and 1 or 0)
+			if newest then
+				local on = now[newest:sub(1, 20)] ~= nil
+				if on and not tr.WasNewest then
+					tr.Runs = tr.Runs + 1
+				end
+				tr.WasNewest = on
+			end
+		end
+		-- the round's lines on a track. mustFit: every toast of this case rests clear of the tile (the no-grace line may not
+		-- pass on a case where none fits); noTile: the tutorial off (the order lines only)
+		local function judgeTrack(tag, tr, mustFit, noTile)
+			T.check(tr.MoveN == 0, tag .. ": (fix round 2) a toast's resting place (its slot's left and right edge) does not change while it shows (but on a frame a toast arrives)",
+				fmt("%d frame(s): %s", tr.MoveN, table.concat(tr.Moves, " | ")))
+			T.check(tr.Runs == 1, tag .. ": (fix round 2) the newest toast (sent last) is never replaced by an older one: it shows in one unbroken run", fmt("%d run(s)", tr.Runs))
+			if noTile then
+				return
+			end
+			local flashes, run, sawHidden = {}, 0, false
+			for _, k in ipairs(tr.Kinds) do
+				if k.Hidden then
+					if sawHidden and run > 0 and run < 3 and #flashes < 3 then
+						flashes[#flashes + 1] = fmt("t %.2f (%d frame(s))", k.T - run * FRAME, run)
+					end
+					sawHidden, run = true, 0
+				else
+					run = run + 1
+				end
+			end
+			T.check(#flashes == 0, tag .. ": (fix round 2) between two hides the tile never shows for fewer than 3 frames (no flash between two toasts)", table.concat(flashes, ", "))
+			if mustFit then
+				T.check(tr.RestOver == 0, tag .. ": (fix round 2, setup) every toast of this case rests clear of the tile (4 px)", fmt("%d frame(s) with a card's slot within 4 px of it", tr.RestOver))
+			end
+			if tr.RestOver == 0 then
+				T.check(tr.Hidden == 0, tag .. ": (fix round 2, owner decisions 22 / 35) with only toasts that rest clear of the tile, the tile is out of sight on no frame (no grace)",
+					fmt("hidden in %d frame(s)", tr.Hidden))
+			else
+				T.info(fmt("%s: (fix round 2) a toast rests over the tile here in %d frame(s): the tile steps aside for it (owner decision 31), hidden in %d frame(s)", tag, tr.RestOver, tr.Hidden))
+			end
+		end
+		return {
+			Steps = Steps,
+			TC = TC,
+			tut = tut,
+			tutorialAt = tutorialAt,
+			tutorialOffState = tutorialOffState,
+			foldCard = foldCard,
+			draws = draws,
+			edgeBox = edgeBox,
+			guideNow = guideNow,
+			sameBox = sameBox,
+			topRightPieces = topRightPieces,
+			takersAt = takersAt,
+			FRAME = FRAME,
+			toastBoxes = toastBoxes,
+			dockBoxes = dockBoxes,
+			closeWindows = closeWindows,
+			read = read,
+			timeline = timeline,
+			badReads = badReads,
+			stopRaid = stopRaid,
+			stripUp = stripUp,
+			putBack = putBack,
+			frames = frames,
+			endWatch = endWatch,
+			readAll = readAll,
+			restBoxes = restBoxes,
+			newTrack = newTrack,
+			trackFrame = trackFrame,
+			judgeTrack = judgeTrack,
+		}
+	end
+
 	----------------------------------------------------------------------------------------------------------------
 	-- I16 hc_i16_watching_strip
 	----------------------------------------------------------------------------------------------------------------
@@ -5626,131 +6026,9 @@ local function clientScenarios()
 		-- strip up before the watch (the real order) and arriving during it. (Round 1's pins - the card under the strip at
 		-- 844x390, its ink 4 px off the strip's - are replaced by these lines, red first on held-calls 59e0ab36:
 		-- evidence\hc-fold\t3_red_*.log)
-		local Steps = shared("TutorialSteps")
-		local TC = client("Controllers/TutorialController")
-		local tut = (Cfg and Cfg.Tutorial) or {}
-		local function tutorialAt(index)
-			local step = Steps.Steps[index]
-			local text = tostring(step.Text or ""):gsub("{GiftTokens}", tostring(tut.GiftTokens or 0))
-			text = text:gsub("{FinishTokens}", tostring((tut.FinishReward or {}).Tokens or 0)):gsub("{RaidMinutes}", "20")
-			return { Step = index, Total = #Steps.Steps, Id = step.Id, Title = step.Title, Text = text, Target = step.Target, Chapter = step.Chapter or 1,
-				CompleteOn = step.CompleteOn, Hint = step.Hint, Button = step.Button, Gift = step.Gift == true, Done = false, Completed = false, Skipped = false, Reward = 0 }
-		end
-		local function tutorialOffState()
-			return { Done = true, Step = #Steps.Steps, Total = #Steps.Steps }
-		end
-		-- (the full list's client world: an earlier scenario, client_p3fixcli_tutorial, opens the guide's card and leaves it
-		-- open, and an opened card stays open across steps) the state under test is the folded strip, a phone's default:
-		-- where the card is open, its portrait (Toggle) folds it, as the player's tap does; opened again after. -> folded?
-		local function foldCard()
-			local tg = pg():FindFirstChild("NimbusTutorial")
-			local main = tg and tg:FindFirstChild("Main", true)
-			local st = tg and tg:FindFirstChild("QuestStrip", true)
-			if main and shown(main) and main.AbsoluteSize.X > 0 and not (st and shown(st)) then
-				local t = tg:FindFirstChild("Toggle", true)
-				if t then
-					Mock.Click(t)
-					T.info("I16 quest strip: (setup) the guide's card was open (an earlier scenario's): folded by its portrait")
-					return true
-				end
-			end
-			return false
-		end
-		-- what a part draws (TutorialController's Cover.drawn) and its box grown by its wood edge (a Border UIStroke)
-		local function draws(o)
-			if o.BackgroundTransparency < 0.99 or o:FindFirstChildOfClass("UIStroke") then
-				return true
-			end
-			if (o:IsA("ImageLabel") or o:IsA("ImageButton")) and o.Image ~= "" and o.ImageTransparency < 0.99 then
-				return true
-			end
-			return (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text ~= "" and o.TextTransparency < 0.99
-		end
-		local function edgeBox(o)
-			local r = rect(o)
-			local st = o:FindFirstChildOfClass("UIStroke")
-			if st and st.Enabled ~= false and st.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
-				local e = st.Thickness * scaleOf(o)
-				r = { X = r.X - e, Y = r.Y - e, R = r.R + e, B = r.B + e }
-			end
-			return r
-		end
-		-- the guide as it stands: Kind "strip" (the quest strip), "tile" (Nimbus' portrait alone), "card" (open) or "hidden";
-		-- Ink: its Slide's drawn parts (screen px)
-		local function guideNow()
-			local tg = pg():FindFirstChild("NimbusTutorial")
-			local root = tg and tg:FindFirstChild("TutorialPanel")
-			local slide = root and root:FindFirstChild("Slide")
-			local out = { Kind = "hidden", Gui = tg }
-			if not (slide and shown(slide)) then
-				return out
-			end
-			local main, strip, portrait = slide:FindFirstChild("Main", true), slide:FindFirstChild("QuestStrip", true), slide:FindFirstChild("Portrait", true)
-			out.Toggle, out.Strip = slide:FindFirstChild("Toggle", true), strip
-			if main and shown(main) then
-				out.Kind = "card"
-			elseif strip and shown(strip) then
-				out.Kind = "strip"
-			elseif portrait and shown(portrait) then
-				out.Kind = "tile"
-			end
-			local box = nil
-			local function walk(o)
-				for _, c in ipairs(o:GetChildren()) do
-					if c:IsA("GuiObject") and c.Visible then
-						if c.AbsoluteSize.X > 1 and c.AbsoluteSize.Y > 1 and draws(c) then
-							local r = edgeBox(c)
-							box = box and { X = math.min(box.X, r.X), Y = math.min(box.Y, r.Y), R = math.max(box.R, r.R), B = math.max(box.B, r.B) } or r
-						end
-						walk(c)
-					end
-				end
-			end
-			walk(slide)
-			out.Ink = box
-			return out
-		end
-		local function sameBox(a, b)
-			return a ~= nil and b ~= nil and math.abs(a.X - b.X) <= 0.5 and math.abs(a.Y - b.Y) <= 0.5 and math.abs(a.R - b.R) <= 0.5 and math.abs(a.B - b.B) <= 0.5
-		end
-		-- the top-right pieces round the tile's spot: the wallet's strips (the coin pill first) and the Gift tile, their ink
-		local function topRightPieces()
-			local out = {}
-			local hud = pg():FindFirstChild("NimbusHud")
-			for _, d in ipairs(hud and hud:GetDescendants() or {}) do
-				if d:IsA("GuiObject") and d.Name:match("^Currency_") and shown(d) and d.AbsoluteSize.X > 4 then
-					out[#out + 1] = { Name = d.Name, Box = inkOf(d) }
-				end
-			end
-			local daily = pg():FindFirstChild("NimbusDaily")
-			local gift = daily and daily:FindFirstChild("GiftsButton", true)
-			if gift and shown(gift) and gift.AbsoluteSize.X > 4 then
-				out[#out + 1] = { Name = "GiftsButton", Box = inkOf(gift) }
-			end
-			return out
-		end
-		-- the shown parts of the tutorial's gui that take a tap at (x, y): a shown button (Interactable; a GuiButton takes the
-		-- tap whatever its Active) or a shown Active part (smoke_hc_dock_o2's takersAt)
-		local function takersAt(gui, x, y)
-			local out = {}
-			for _, d in ipairs(gui and gui:GetDescendants() or {}) do
-				if d:IsA("GuiObject") and shown(d) and d.AbsoluteSize.X > 0 and d.AbsoluteSize.Y > 0 then
-					local r = rect(d)
-					if x >= r.X and x <= r.R and y >= r.Y and y <= r.B then
-						local takes
-						if d:IsA("GuiButton") then
-							takes = d.Interactable ~= false
-						else
-							takes = d.Active == true
-						end
-						if takes then
-							out[#out + 1] = d.Name
-						end
-					end
-				end
-			end
-			return out
-		end
+		local I16 = i16Kit() -- (hc-small C5a) the helpers that stood here: i16Kit, bodies unchanged
+		local Steps, TC, tut, tutorialAt, tutorialOffState, foldCard, draws, edgeBox, guideNow, sameBox, topRightPieces, takersAt =
+			I16.Steps, I16.TC, I16.tut, I16.tutorialAt, I16.tutorialOffState, I16.foldCard, I16.draws, I16.edgeBox, I16.guideNow, I16.sameBox, I16.topRightPieces, I16.takersAt
 		local baseCard, stripBefore = {}, {}
 		local WATCH_CASES = { { 640, 360, true }, { 667, 375, true }, { 844, 390, true }, { 640, 360, false }, { 667, 375, false }, { 844, 390, false } }
 		for _, s in ipairs(WATCH_CASES) do
@@ -5924,243 +6202,8 @@ local function clientScenarios()
 		--        card and 4 px off the window and has no toast within 4 px of it; all gone (the toast, the window, the watch),
 		--        the strip is back whole within 2.5 s and stays
 		do
-			local FRAME = 1 / 30
-			local function toastBoxes()
-				local out = {}
-				for _, x in ipairs(toasts()) do
-					out[#out + 1] = { Box = edgeBox(x.Card), Text = tostring(x.Text) }
-				end
-				return out
-			end
-			local function dockBoxes()
-				local NK = client("UI/NeonKit")
-				local okD, list = pcall(function()
-					return NK.OpenDocks()
-				end)
-				local out = {}
-				for _, d in ipairs((okD and type(list) == "table") and list or {}) do
-					out[#out + 1] = { X = d.x0, Y = d.y0, R = d.x1, B = d.y1 }
-				end
-				return out
-			end
-			local function closeWindows()
-				for _, name in ipairs({ "Controllers/CareController", "Controllers/IndexController", "Controllers/MenuController" }) do
-					local m = client(name)
-					if m and type(m.Close) == "function" then
-						pcall(m.Close, true)
-					end
-				end
-				local MMC = client("Controllers/MainMenuController")
-				if MMC and type(MMC.CloseWindows) == "function" then
-					pcall(MMC.CloseWindows)
-				end
-			end
-			-- one read: the guide, the card's ink while it shows, the docks, the toasts; Meet: a toast within 4 px of `place`
-			-- (the strip's ink before); Bad: a toast within 4 px of the drawn guide, the guide within 8 px of the card's ink or
-			-- 4 px of a docked window
-			local function read(t, place, log)
-				local g = guideNow()
-				local top = part("TopCard")
-				local s = { T = t, Kind = g.Kind, Ink = g.Ink, Card = (top and shown(top)) and inkOf(top) or nil, Docks = dockBoxes(), Toasts = toastBoxes(), Bad = {}, Meet = false }
-				local drawn = g.Ink ~= nil and g.Kind ~= "hidden"
-				for _, c in ipairs(s.Toasts) do
-					if apart(place, c.Box) < 4 then
-						s.Meet = true
-					end
-					if drawn and apart(g.Ink, c.Box) < 4 then
-						s.Bad[#s.Bad + 1] = fmt("'%s' %s on the %s %s", c.Text:sub(1, 20), show(c.Box), g.Kind, show(g.Ink))
-					end
-				end
-				if drawn and s.Card and apart(g.Ink, s.Card) < 8 - 0.05 then
-					s.Bad[#s.Bad + 1] = fmt("the %s %s within 8 px of the card %s (%.1f)", g.Kind, show(g.Ink), show(s.Card), apart(g.Ink, s.Card))
-				end
-				for _, d in ipairs(s.Docks) do
-					if drawn and apart(g.Ink, d) < 4 then
-						s.Bad[#s.Bad + 1] = fmt("the %s %s on the window %s", g.Kind, show(g.Ink), show(d))
-					end
-				end
-				log[#log + 1] = s
-				return s
-			end
-			local function timeline(tag, log)
-				local line, prev = {}, nil
-				for _, s in ipairs(log) do
-					local texts = {}
-					for _, c in ipairs(s.Toasts) do
-						texts[#texts + 1] = c.Text:sub(1, 16)
-					end
-					local k = fmt("%s %s%s%s [%s]", s.Kind, show(s.Ink), s.Card and " +card" or "", #s.Docks > 0 and " +dock" or "", table.concat(texts, " | "))
-					if k ~= prev then
-						line[#line + 1] = fmt("t %.2f %s", s.T, k)
-						prev = k
-					end
-				end
-				T.info(tag .. ": " .. table.concat(line, ", "))
-			end
-			local function badReads(log)
-				local n, out = 0, {}
-				for _, s in ipairs(log) do
-					if #s.Bad > 0 then
-						n = n + 1
-						if #out < 3 then
-							out[#out + 1] = fmt("t %.2f %s", s.T, table.concat(s.Bad, "; "))
-						end
-					end
-				end
-				return n, table.concat(out, " | ")
-			end
-			local function stopRaid(b)
-				b.End({ Mode = "Raid", Outcome = "Win", Won = true, Spectator = true, Reason = "BossDown", Rewards = {} })
-			end
-			-- the tutorial at step 18, folded -> its strip's ink (nil when the strip does not show), the folded flag, the state
-			local function stripUp()
-				local saved = (TC and type(TC.GetState) == "function") and TC.GetState() or nil
-				KC.toClient("TutorialState", tutorialAt(18))
-				KC.advance(5)
-				local folded = foldCard()
-				if folded then
-					KC.advance(1)
-				end
-				local g0 = guideNow()
-				return g0.Kind == "strip" and g0.Ink or nil, folded, saved, g0.Kind
-			end
-			local function putBack(folded, saved)
-				if folded then
-					local tutGui = pg():FindFirstChild("NimbusTutorial")
-					local t = tutGui and tutGui:FindFirstChild("Toggle", true)
-					if t then
-						Mock.Click(t)
-						KC.advance(0.6)
-					end
-				end
-				KC.toClient("TutorialState", saved or tutorialOffState())
-				KC.advance(1.2)
-			end
-			-- (pitch4 hc-fold, the Opus stand-in gate's fix round 1, owner decision 19) the watch read on EVERY frame of 1/30 s,
-			-- the sim stepped with it: `each(i)` after each frame
-			local function frames(b, seconds, each)
-				for i = 1, math.floor(seconds / FRAME + 0.5) do
-					if b and not b.Sim:IsFinished() then
-						local evs = b.Sim:Step(FRAME)
-						if #evs > 0 then
-							b.Send("Events", evs)
-						end
-						local snap = b.Sim:Snapshot()
-						snap.BattleId = b.Id
-						b.Send("Snapshot", snap)
-					end
-					KC.advance(FRAME)
-					if each then
-						each(i)
-					end
-				end
-			end
-			-- a watch's End sent with no clock move (b.End moves it 0.1 s unread)
-			local function endWatch(b, raid)
-				b.Send("End", { Mode = raid and "Raid" or "Duel", Outcome = "Win", Won = true, Spectator = true, Reason = raid and "BossDown" or "Wipe", Rewards = {}, BattleId = b.Id })
-			end
-			-- read(), and the drawn guide MIN 4 px off the shown vitals and touch keys (a slide across them shows here)
-			local function readAll(t, place, log)
-				local s = read(t, place, log)
-				if s.Ink and s.Kind ~= "hidden" then
-					local hud = pg():FindFirstChild("NimbusHud")
-					local v = hud and hud:FindFirstChild("Vitals", true)
-					if v and shown(v) and v.AbsoluteSize.X > 4 and apart(s.Ink, inkOf(v)) < 4 - 0.05 then
-						s.Bad[#s.Bad + 1] = fmt("the %s %s on the vitals %s (%.1f)", s.Kind, show(s.Ink), show(inkOf(v)), apart(s.Ink, inkOf(v)))
-					end
-					local mobile = pg():FindFirstChild("MobileControls")
-					for _, d in ipairs(mobile and mobile:GetDescendants() or {}) do
-						if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 0 and apart(s.Ink, inkOf(d)) < 4 - 0.05 then
-							s.Bad[#s.Bad + 1] = fmt("the %s %s on the key %s %s (%.1f)", s.Kind, show(s.Ink), d.Name, show(inkOf(d)), apart(s.Ink, inkOf(d)))
-						end
-					end
-				end
-				return s
-			end
-			-- where each shown toast card comes to rest (its slot; a card sliding in or out is offset from it), with its edge
-			local function restBoxes()
-				local out = {}
-				for _, x in ipairs(toasts()) do
-					local slot = x.Card.Parent
-					local dx = (slot and slot:IsA("GuiObject")) and (x.Card.AbsolutePosition.X - slot.AbsolutePosition.X) or 0
-					local r = edgeBox(x.Card)
-					out[#out + 1] = { X = r.X - dx, Y = r.Y, R = r.R - dx, B = r.B }
-				end
-				return out
-			end
-			-- (pitch4 hc-fold, fix round 2 of the Opus stand-in gate, owner decision 19) a toast sequence read on every frame:
-			-- the frames the guide is out of sight, the frames a card's slot rests within 4 px of the tile, each toast's resting
-			-- column while it shows (its slot's left and right edge, frame to frame), and the runs of the newest toast (sent last)
-			local function newTrack()
-				return { Hidden = 0, RestOver = 0, MoveN = 0, Moves = {}, Prev = {}, Runs = 0, WasNewest = false, Kinds = {} }
-			end
-			-- s: read()'s frame (its Toasts in toasts() order, as restBoxes()); tile: the tile's ink (nil: no tile, the tutorial
-			-- off); newest: the text sent last (nil before it is sent)
-			local function trackFrame(tr, s, tile, newest)
-				local hidden = s.Kind == "hidden"
-				tr.Hidden = tr.Hidden + ((tile and hidden) and 1 or 0)
-				tr.Kinds[#tr.Kinds + 1] = { T = s.T, Hidden = hidden }
-				local now, over, arrived = {}, false, false
-				for _, c in ipairs(s.Toasts) do
-					arrived = arrived or tr.Prev[c.Text:sub(1, 20)] == nil
-				end
-				for i, r in ipairs(restBoxes()) do
-					over = over or (tile ~= nil and apart(tile, r) < 4)
-					local c = s.Toasts[i]
-					if c then
-						local key = c.Text:sub(1, 20)
-						now[key] = r
-						local p = tr.Prev[key]
-						-- (a frame a toast arrives, new or back from waiting, places the column for it: the ones showing go with it)
-						if p and not arrived and (math.abs(p.X - r.X) > 0.5 or math.abs(p.R - r.R) > 0.5) then
-							tr.MoveN = tr.MoveN + 1
-							if #tr.Moves < 3 then
-								tr.Moves[#tr.Moves + 1] = fmt("t %.2f '%s' %.1f..%.1f -> %.1f..%.1f", s.T, key, p.X, p.R, r.X, r.R)
-							end
-						end
-					end
-				end
-				tr.Prev = now
-				tr.RestOver = tr.RestOver + (over and 1 or 0)
-				if newest then
-					local on = now[newest:sub(1, 20)] ~= nil
-					if on and not tr.WasNewest then
-						tr.Runs = tr.Runs + 1
-					end
-					tr.WasNewest = on
-				end
-			end
-			-- the round's lines on a track. mustFit: every toast of this case rests clear of the tile (the no-grace line may not
-			-- pass on a case where none fits); noTile: the tutorial off (the order lines only)
-			local function judgeTrack(tag, tr, mustFit, noTile)
-				T.check(tr.MoveN == 0, tag .. ": (fix round 2) a toast's resting place (its slot's left and right edge) does not change while it shows (but on a frame a toast arrives)",
-					fmt("%d frame(s): %s", tr.MoveN, table.concat(tr.Moves, " | ")))
-				T.check(tr.Runs == 1, tag .. ": (fix round 2) the newest toast (sent last) is never replaced by an older one: it shows in one unbroken run", fmt("%d run(s)", tr.Runs))
-				if noTile then
-					return
-				end
-				local flashes, run, sawHidden = {}, 0, false
-				for _, k in ipairs(tr.Kinds) do
-					if k.Hidden then
-						if sawHidden and run > 0 and run < 3 and #flashes < 3 then
-							flashes[#flashes + 1] = fmt("t %.2f (%d frame(s))", k.T - run * FRAME, run)
-						end
-						sawHidden, run = true, 0
-					else
-						run = run + 1
-					end
-				end
-				T.check(#flashes == 0, tag .. ": (fix round 2) between two hides the tile never shows for fewer than 3 frames (no flash between two toasts)", table.concat(flashes, ", "))
-				if mustFit then
-					T.check(tr.RestOver == 0, tag .. ": (fix round 2, setup) every toast of this case rests clear of the tile (4 px)", fmt("%d frame(s) with a card's slot within 4 px of it", tr.RestOver))
-				end
-				if tr.RestOver == 0 then
-					T.check(tr.Hidden == 0, tag .. ": (fix round 2, owner decisions 22 / 35) with only toasts that rest clear of the tile, the tile is out of sight on no frame (no grace)",
-						fmt("hidden in %d frame(s)", tr.Hidden))
-				else
-					T.info(fmt("%s: (fix round 2) a toast rests over the tile here in %d frame(s): the tile steps aside for it (owner decision 31), hidden in %d frame(s)", tag, tr.RestOver, tr.Hidden))
-				end
-			end
+			local FRAME, toastBoxes, dockBoxes, closeWindows, read, timeline, badReads, stopRaid, stripUp, putBack, frames, endWatch, readAll, restBoxes, newTrack, trackFrame, judgeTrack =
+				I16.FRAME, I16.toastBoxes, I16.dockBoxes, I16.closeWindows, I16.read, I16.timeline, I16.badReads, I16.stopRaid, I16.stripUp, I16.putBack, I16.frames, I16.endWatch, I16.readAll, I16.restBoxes, I16.newTrack, I16.trackFrame, I16.judgeTrack
 			at(640, 360, true, "I16 RF5: a watch that ends while a toast folds the strip", function(tag)
 				local place, folded, saved, kind0 = stripUp()
 				if T.check(place ~= nil, tag .. ": (setup) the folded strip shows", kind0) then
