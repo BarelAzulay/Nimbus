@@ -2845,11 +2845,34 @@ local function clientScenarios()
 			{ { 1200, 700 }, { 1080, 700 } }, { { 1100, 700 }, { 1920, 1080 } } }, false, "idx pc resized")
 		-- 1920x1080: the three-column window as on the base
 		at(1920, 1080, false, "idx pc wide", function(tag)
-			feed(REWARDS)
-			openFresh("Rare")
-			local P = parts()
-			T.check(P.Groups ~= nil and P.Groups:GetAttribute("Rail") ~= true, tag .. ": (setup) the three columns: Rail is not true")
-			asBase(tag, "pc_1920x1080", tree(P.Holder))
+			-- (hc-small, PLAN_hc-small 3.3) the record was taken in a wallet this scenario never pinned; with the 1080p floor
+			-- under three strips (R3) the docked window depends on it. Pinned: the Tokens strip alone (Cash nil, Gems nil),
+			-- under which the floor never bites, so the record stays byte for byte; the wallet is put back after
+			local Attr = shared("Config").Attr
+			local was = { lp:GetAttribute(Attr.Cash), lp:GetAttribute(Attr.Gems) }
+			lp:SetAttribute(Attr.Cash, nil)
+			lp:SetAttribute(Attr.Gems, nil)
+			KC.advance(1.2)
+			local okW, errW = pcall(function()
+				local hud = pg():FindFirstChild("NimbusHud")
+				local rows = {}
+				for _, d in ipairs(hud and hud:GetDescendants() or {}) do
+					if d.Name:match("^Currency_") and d:IsA("GuiObject") and shown(d) then
+						rows[#rows + 1] = d.Name
+					end
+				end
+				table.sort(rows)
+				T.check(table.concat(rows, ", ") == "Currency_Tokens", tag .. ": (setup) the HUD shows the Tokens strip alone (Cash and Gems unset: the record's wallet)", table.concat(rows, ", "))
+				feed(REWARDS)
+				openFresh("Rare")
+				local P = parts()
+				T.check(P.Groups ~= nil and P.Groups:GetAttribute("Rail") ~= true, tag .. ": (setup) the three columns: Rail is not true")
+				asBase(tag, "pc_1920x1080", tree(P.Holder))
+			end)
+			lp:SetAttribute(Attr.Cash, was[1])
+			lp:SetAttribute(Attr.Gems, was[2])
+			KC.advance(1.2)
+			T.check(okW, tag .. ": the pinned-wallet case ran", tostring(errW))
 		end)
 		KC.flushErrors("hc_idx_pc")
 	end)
