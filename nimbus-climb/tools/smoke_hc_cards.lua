@@ -136,6 +136,46 @@ local function serverScenarios()
 	return S
 end
 
+-- (held-calls I2 cards stage, PLAN_hc-cards_I2cards.md section 5) the stage's own checks, in a function of their own (the
+-- client half's locals stay under the limit); E = the client half's helpers (rect, shown, at, the Dungeon window's
+-- openers and readers, ...)
+local function c3Scenarios(S, E)
+	local KC = _G.KC
+	local C3 = { E = E }
+	------------------------------------------------------------------------------------------------------------------
+	-- the I6 seam (the owner's answer of 2026-12-18, PLAN_hc-cards_I2cards.md 5.3): on the Ready / Leave row the + Invite
+	-- block is drawn after Leave (Invite.ZIndex > Leave.ZIndex), so Leave's drop shadow goes under the block's edge. Red on
+	-- 510a6542 (z 1 = z 1: the block made first, Leave painted over its edge). Mutant M-I6: the ZIndex line removed
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i6_seam_on_top = guarded("hc_i6_seam_on_top", function()
+		local sizes = { { 1024, 600 }, { 1024, 768 }, { 768, 1024 }, { 1366, 1024 }, { 500, 600 }, { 700, 800 }, { 1920, 1080 }, { 2560, 1440 } }
+		local cases = 0
+		for _, sz in ipairs(sizes) do
+			for _, view in ipairs({ "party", "leader" }) do
+				E.at(sz[1], sz[2], true, "hc_i6_seam_on_top dungeon:" .. view, function(tag)
+					E.openDungeon(view)
+					local c = E.dungeonCard()
+					local inv = c and c.Invite
+					if T.check(inv ~= nil and inv.Parent ~= nil and inv.Parent.Name == "Buttons" and c.Leave ~= nil,
+						tag .. ": the + Invite block is on the Ready / Leave row (Buttons), beside Leave", inv and inv.Parent and inv.Parent.Name or "no block") then
+						cases = cases + 1
+						T.check(inv.ZIndex > c.Leave.ZIndex, tag .. ": the block is drawn after Leave (Invite.ZIndex > Leave.ZIndex): Leave's drop shadow goes under the block's edge",
+							fmt("Invite z %d, Leave z %d", inv.ZIndex, c.Leave.ZIndex))
+						local li, lv = E.rect(inv), E.rect(c.Leave)
+						T.check(li.X >= lv.R and math.abs((li.Y + li.B) / 2 - (lv.Y + lv.B) / 2) < 0.6,
+							tag .. ": the boxes as placed by hand: the block right of Leave, on Leave's centre line", E.show(li) .. " / " .. E.show(lv))
+					end
+					E.closeDungeon()
+				end)
+			end
+		end
+		T.check(cases == #sizes * 2, "hc_i6_seam_on_top: the block is on the Ready / Leave row in all 16 cases (the check never passes empty)", fmt("%d of %d", cases, #sizes * 2))
+		KC.flushErrors("hc_i6_seam_on_top")
+		KC.flushWarnings("hc_i6_seam_on_top")
+	end)
+	return C3
+end
+
 local function clientScenarios()
 	local S = {}
 	local KC = _G.KC
@@ -1793,6 +1833,10 @@ local function clientScenarios()
 		hiddenSame("hc_i6_hidden_same_phone", RECORD_PHONE, { { 844, 390 }, { 896, 414 }, { 640, 360 }, { 568, 320 }, { 390, 844 }, { 360, 640 } }, true)
 	end)
 
+	c3Scenarios(S, { at = at, rect = rect, show = show, shown = shown, overlap = overlap, inside = inside, grow = grow, scaleOf = scaleOf,
+		whole = whole, realW = realW, inkBox = inkBox, drawn = drawn, faceOf = faceOf, isGreen = isGreen, greens = greens, client = client,
+		shared = shared, pg = pg, closeAll = closeAll, measureReal = measureReal, openDungeon = openDungeon, closeDungeon = closeDungeon,
+		dungeonCard = dungeonCard, capsOf = capsOf })
 	return S
 end
 

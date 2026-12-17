@@ -1212,13 +1212,14 @@ function W.partyMine(box, short, mine)
 	end
 	local inRow = inv.On and inv.Where == "Buttons"
 	local bw = UDim2.new(0.5, -5, 1, 0)
+	local rowInvite = nil
 	if inRow then
 		-- (stand-in fix round 4, Q6 (c)) Ready / Start and Leave keep their height (W.buttonH), centred in the row, placed
 		-- where the list puts them (10 apart); the block's right edge is the row's free end's (the box's rows' right edge)
 		bw = UDim2.new(0.5, -5, 0, W.buttonH(short))
-		local b = W.inviteButton(row, inv)
-		b.AnchorPoint = Vector2.new(1, 0.5)
-		b.Position = UDim2.new(1, K.JUMP_INSET, 0.5, 0)
+		rowInvite = W.inviteButton(row, inv)
+		rowInvite.AnchorPoint = Vector2.new(1, 0.5)
+		rowInvite.Position = UDim2.new(1, K.JUMP_INSET, 0.5, 0)
 	else
 		H.list(row, Enum.FillDirection.Horizontal, 10)
 	end
@@ -1259,6 +1260,10 @@ function W.partyMine(box, short, mine)
 		local first = leader and U.Start or U.Ready
 		first.AnchorPoint, first.Position = Vector2.new(0, 0.5), UDim2.new(0, 0, 0.5, 0)
 		U.LeaveParty.AnchorPoint, U.LeaveParty.Position = Vector2.new(0, 0.5), UDim2.new(0.5, 5, 0.5, 0)
+		-- (held-calls I2 cards stage, the I6 seam: owner's answer of 2026-12-18) the block is drawn after Leave, so Leave's drop
+		-- shadow (FinishShadow.FarR) goes under the block's edge, never over it. ZIndex, not the order the two were made in:
+		-- Roblox promises no order for equal ZIndex siblings. Positions are set by hand above, so nothing moves
+		rowInvite.ZIndex = U.LeaveParty.ZIndex + 1
 	end
 end
 
@@ -1494,7 +1499,7 @@ function W.invitePlan(mine, short, contentH, footerH)
 	-- draws the kit's 5 px edge (edgeD), so the cap is 110 - 5 - 5 - 5 = 95 design px at 0.8 (round 5's slim edge: 97.5),
 	-- 96 at 1, 97.2 at 1.25. With the game's real widths ("Invite" at 20 is 55.6 design px: the renders measure 44.45 px at
 	-- 0.8) the 16 px text fits with a 4 design px pad at 0.8 (3.2 screen px; a 94 design block), 8 at 1 (96), 6 at 1.25
-	-- (94). The pads go down to 2 so a wider measure (the smoke mock's 0.5 em a glyph: 60) still keeps the 16 px text (pad
+	-- (95). The pads go down to 2 so a wider measure (the smoke mock's 0.5 em a glyph: 60) still keeps the 16 px text (pad
 	-- 2 at 0.8 in the mock only). A smaller text only where no pad fits (no measured size)
 	if short or inRow then
 		local capW = K.JUMP_INSET - PixelIcon.Px(CloudUI.SignMetrics.Edge, k) - PixelIcon.Px(edgeD, k) - K.INVITE_AIR / k
