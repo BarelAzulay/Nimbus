@@ -19,8 +19,8 @@
 --            FloorCleared(player, floor);
 --            RoomCleared(player, floor, room) for every live member of a cleared room, before FloorCleared on room 4 (team balance)
 --   Remotes: DungeonRequest(action, a, b) c->s (Open / Create / Join / Leave / Ready / SetFloor / Start / Solo / Quit /
---            Chest / Kick; held calls I2: Again / Next with a = the restart record's id, Stay with a = true and b = the
---            id (a member's ack) or a = false (a decline)), DungeonState(kind, payload) s->c (Lobby <= 1/s, Run, Loot,
+--            Chest / Kick; held calls I2: Again / Next with a = the restart record's id, Stay with b = the id, a = true
+--            (a member's ack) or a = false (a decline)), DungeonState(kind, payload) s->c (Lobby <= 1/s, Run, Loot,
 --            Chest, End, Fade { Out, Hold, In, Room }, Enter { Cover, Reveal, Element, Floor, Name }, Restart (held
 --            calls I2: { Id, Open, Role, Floor, Next }, the same with For = 30 when the window opens, { Id, Go, Floor,
 --            In }, { Id, Off }; "The restart of a cleared run" below SetClosing)), the gate's attribute DungeonBoard,
@@ -2456,8 +2456,8 @@ end
 -- A record is a table of ids: Members (userId -> the Player object, D14), Order, Out (declined or left), Stay (userId ->
 -- the time the ack was taken), Asked (sent the Go), OffSent. It holds no pocket and no party and pays nothing: the start
 -- makes a party and calls Dg.begin in its restart mode (the range test off, one toast, the counter step of D11).
--- DungeonRequest: "Again" / "Next" (a = the record id; the floor comes from the record), "Stay" (a = true: a member's
--- ack, b = the id; a = false: a decline, taken before the bucket, D12). DungeonState "Restart" (4.3): { Id, Open, Role,
+-- DungeonRequest: "Again" / "Next" (a = the record id; the floor comes from the record), "Stay" (b = the id; a = true:
+-- a member's ack, a = false: a decline, taken before the bucket, D12). DungeonState "Restart" (4.3): { Id, Open, Role,
 -- Floor, Next } at the birth, the same with For = 30 when the window opens, { Id, Go, Floor, In } at the accept,
 -- { Id, Off } once to a member who is not coming. Every hook in a base path is one pcall'd call of a Dg. function.
 -- RestartParty = false (D17): a record only for a run that had one member from start to end.
