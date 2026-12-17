@@ -5310,7 +5310,9 @@ local function serverScenarios()
 	------------------------------------------------------------------------------------------------
 	-- What a FRESH run pays, read from the payers' own calls on the lane's base (held-calls e0e040b0): made record-first
 	-- (an empty table prints the lines below and fails "no record yet"; the lines were pasted in unchanged; [r3] taken
-	-- again with r3's setup: evidence\cards\srv\o_I2_pay_record_empty_e0e040b0.log). The second
+	-- again with r3's setup: evidence\cards\srv\o_I2_pay_record_empty_e0e040b0.log; [fix round 1] taken again with the
+	-- two "Next" runs' total and saved: o_I2_pay_record_empty_fr1_e0e040b0.log, its 240 earlier lines unchanged, 26 new,
+	-- the table emptied and every printed line pasted back, nothing typed). The second
 	-- run of every case went through the pad there; after the build it goes through the restart and must pay these same
 	-- numbers. Never edited by hand: its red proof is the switch NC_HC_I2_TAMPER=<case.key>.
 	local PAY_RECORD = {
@@ -5446,7 +5448,20 @@ local function serverScenarios()
 		["dg.solo.f4.next.end.xp"] = 650,
 		["dg.solo.f4.next.gems"] = 6,
 		["dg.solo.f4.next.runs"] = 1,
+		["dg.solo.f4.next.saved.best"] = 4,
+		["dg.solo.f4.next.saved.clears"] = 3,
+		["dg.solo.f4.next.saved.gems"] = 11,
+		["dg.solo.f4.next.saved.matches"] = 0,
+		["dg.solo.f4.next.saved.runs"] = 3,
+		["dg.solo.f4.next.saved.tokens"] = 2390,
+		["dg.solo.f4.next.saved.wins"] = 0,
 		["dg.solo.f4.next.tokens"] = 1310,
+		["dg.solo.f4.next.total.clears"] = 3,
+		["dg.solo.f4.next.total.gems"] = 11,
+		["dg.solo.f4.next.total.matches"] = 0,
+		["dg.solo.f4.next.total.runs"] = 3,
+		["dg.solo.f4.next.total.tokens"] = 2390,
+		["dg.solo.f4.next.total.wins"] = 0,
 		["dg.solo.f4.next.xp"] = 1950,
 		["ob.party2.easy.again.leader.between"] = 0,
 		["ob.party2.easy.again.leader.cash"] = 0,
@@ -5551,8 +5566,21 @@ local function serverScenarios()
 		["ob.solo.medium.next.res.bonus"] = 20,
 		["ob.solo.medium.next.res.tokens"] = 7,
 		["ob.solo.medium.next.res.total"] = 71,
+		["ob.solo.medium.next.saved.best"] = 0,
+		["ob.solo.medium.next.saved.clears"] = 0,
+		["ob.solo.medium.next.saved.gems"] = 0,
+		["ob.solo.medium.next.saved.matches"] = 3,
+		["ob.solo.medium.next.saved.runs"] = 0,
+		["ob.solo.medium.next.saved.tokens"] = 59,
+		["ob.solo.medium.next.saved.wins"] = 3,
 		["ob.solo.medium.next.stats"] = 1,
 		["ob.solo.medium.next.tokens"] = 27,
+		["ob.solo.medium.next.total.clears"] = 0,
+		["ob.solo.medium.next.total.gems"] = 0,
+		["ob.solo.medium.next.total.matches"] = 3,
+		["ob.solo.medium.next.total.runs"] = 0,
+		["ob.solo.medium.next.total.tokens"] = 59,
+		["ob.solo.medium.next.total.wins"] = 3,
 		["ob.solo.medium.next.wins"] = 1,
 	}
 
