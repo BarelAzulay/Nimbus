@@ -458,6 +458,8 @@ Stand on the Obby pad to join its party (1-4 players). The first player on the p
 join, whatever the level. A 15 s countdown starts (4 s once the party is full), then everyone is flown to the start
 platform of a new course. While the countdown runs you are **locked in**: soft walls keep you on the pad, and the only
 way out is the big red **Leave** button in the party panel (top-left). Everyone else walks through those walls freely.
+A green **+ Invite** block in the party panel, left of **Leave**, opens Roblox's own invite window, so you can call a
+friend onto the pad. It shows while the party has a free seat, and only when Roblox lets you send invites.
 The gate's name tag shows its party and its level, and friends standing next to it see a big countdown on the
 gate.
 
@@ -1646,8 +1648,8 @@ never drops below 14 px on a phone.
   opens **Settings**.
 - **Gems** are drawn as a cut gem with a shine everywhere (the HUD strip, the Shop, the Fusion Machine, the Dungeon and
   Arena cards), not as a text symbol.
-- **Top-left:** party panel in the lobby (the obby level with its stars, the countdown, members, the **Leave** button
-  and, for the leader, **CHANGE**), match panel (difficulty, timer, checkpoints, team) in a climb. The tutorial card
+- **Top-left:** party panel in the lobby (the obby level with its stars, the countdown, members, the **Leave** button,
+  the green **+ Invite** block and, for the leader, **CHANGE**), match panel (difficulty, timer, checkpoints, team) in a climb. The tutorial card
   sits below it.
 - **Top-right:** your **Cloud Tokens**, **Cash** and **Gems** as thin strips (coin + number with K / M), right under
   Roblox's top bar; in a climb only the token strip shows, with the "+n" you picked up. On a portrait phone they

@@ -12,13 +12,18 @@
 --   HudController.SetCurrencyHidden(who, on)   (kit-b U9-2) a window that shows the balances itself steps the currency
 --                                  strips aside while open (the Shop, `who` = "Shop": its header has Gems and Tokens, and
 --                                  its X sat over the strips at 1280x720); back when the last one lets go
+--   HudController.CanInvite() -> bool / OnInviteChanged(fn) / PromptInvite() -> bool   (held-calls I6) SocialService's
+--                                  invite answer (asked once a session, from Init), who follows it, Roblox's invite window
+--                                  (the Obby panel's and the Dungeon party box's + Invite)
 --
 -- One ScreenGui "NimbusHud" (display order 10, IgnoreGuiInset = false, built by CloudUI.NewScreenGui).
 -- Nothing the game announces is ever drawn in the middle of the screen. The layout map:
 --
 --   top-left      Match panel (difficulty, timer, checkpoint bar, team chips, Leave button) with the
 --                 pre-match countdown numerals shown INSIDE it; the lobby Party panel takes the same
---                 slot (portal name + a big red Leave button, the only way out of a locked portal; the
+--                 slot (portal name + a big red Leave button, the only way out of a locked portal; (held-calls I6)
+--                 the green + Invite block left of Leave while Roblox lets the player invite and the obby party
+--                 has a free seat: Roblox's own invite window; the
 --                 countdown; the members; "Locked until launch" + the head count); the small title card
 --                 slides in there at join and leaves after four seconds
 --   top-right     (bug batch 2 #1, option A "Split & shift") the currencies as thin strips stacked under
@@ -374,6 +379,10 @@ local Mt = { -- match panel bookkeeping
 local Pt = { -- party panel bookkeeping (Fit*: what the text sizes were last fitted for)
 	Base = nil, At = 0, Rows = 1, Chips = {}, Count = 0, LastText = nil, LeaveLockUntil = 0,
 	HintLong = "Locked until launch", HintShort = "Locked in", FitW = nil, FitTitle = nil, FitStatus = nil, FitHint = nil,
+	-- (held-calls I6) the + Invite block: SocialService's answer (asked once a session: PK.InviteAsk; Serial drops a stale
+	-- answer), the prompt's 0.8 s lock, who follows the answer (HudController.OnInviteChanged); the block as laid out
+	-- (InviteOn shown, InviteW its design width) and the want it was fitted for (FitInvite)
+	Invite = { Serial = 0, Can = false, LockUntil = 0, Listeners = {} }, InviteOn = false, InviteW = 0, FitInvite = nil,
 }
 local LM = { ArmedUntil = 0, LockedUntil = 0 } -- leave-match confirmation
 local TC = { Serial = 0, Shown = false } -- title card
@@ -1398,13 +1407,18 @@ local function panelMetrics(touch)
 		PartyLeaveW = 84, PartyLeaveH = 34, PartyLeaveText = 18, -- (the match card's Leave)
 		StatusH = 26, StatusText = 20, CountW = 80, PartyChipH = 36,
 		LevelRowH = 34, HintText = 18, ChangeW = 96, ChangeH = 34, ChangeText = 18,
+		-- (held-calls I6) the green + Invite block left of Leave: its text steps (largest first; PC: Leave's 18) and the
+		-- pad either side of the plus and the word; as tall as Leave (InviteH below), so row A keeps its height
+		InviteSteps = { 18 }, InvitePad = 12,
 	}
 	if touch then
 		-- a thumb target (44.8 px tall on screen at the 0.8 phone scale), one plank for both cards
 		m.LeaveW, m.LeaveH, m.LeaveText = 100, 56, 24
 		m.PartyLeaveW, m.PartyLeaveH, m.PartyLeaveText = m.LeaveW, m.LeaveH, m.LeaveText
 		m.ChangeW, m.ChangeH, m.ChangeText = 100, 56, 22 -- the leader's Change (34 was 27 px on a phone)
+		m.InviteSteps, m.InvitePad = { 22, 20, 18 }, 10 -- (held-calls I6) 18 design px is the 14.4 px floor on a phone
 	end
+	m.InviteH = m.PartyLeaveH
 	-- (a CloudUI plank's size is its frame, the frame the tests measure; its wood edge draws outside it)
 	m.Inset = m.Edge + m.Pad -- the rows' frame inside the card ...
 	m.Bottom = m.Below + m.Lip + m.Edge -- ... and what the card keeps under them
@@ -2997,6 +3011,14 @@ local function buildParty(holder)
 			fireRemote("LeaveParty")
 		end
 	end)
+	-- (held-calls I6, the owner's pick A) the green + Invite block left of Leave: Roblox's own invite window. It shows only
+	-- while SocialService says this player may invite, on the obby's party with a free seat, and where the title still fits
+	-- whole beside it (fitPartyTexts decides); hidden, the row is laid out as without it
+	UI.PartyInvite = PK.Plank(inner, "InviteParty", "Invite", "Green", 100, M.InviteH, M.InviteSteps[1], function()
+		HudController.PromptInvite()
+	end)
+	PixelIcon.Mark(UI.PartyInvite, "plus")
+	UI.PartyInvite.Visible = false
 	-- row B: the countdown after the clock (so "Full! Starting in 3s" fits on a phone too), the head count after the people
 	UI.PartyStatus = newText(inner, "Status", "Waiting for players...", "Display", M.StatusText, SIGN.Text, {
 		TextTruncate = Enum.TextTruncate.AtEnd,
@@ -3043,8 +3065,15 @@ function PK.LayoutParty()
 	UI.PartyIconArt.Position = Vitals.IconAt(UI.PartyIconArt, Vitals.Px(face, k), Vitals.Px(face - M.BlockLip, k), k)
 	local titleX = M.Badge + 10
 	UI.PartyTitle.Position = UDim2.fromOffset(titleX, 0)
-	UI.PartyTitle.Size = UDim2.new(1, -(titleX + M.PartyLeaveW + 2 * e + 8), 0, M.PartyRowA)
+	-- (held-calls I6) the + Invite block, when shown, 8 px left of Leave's wood: the title gives up its footprint
+	local inviteRoom = (Pt.InviteOn and UI.PartyInvite) and (Pt.InviteW + 2 * e + 8) or 0
+	UI.PartyTitle.Size = UDim2.new(1, -(titleX + M.PartyLeaveW + 2 * e + 8 + inviteRoom), 0, M.PartyRowA)
 	UI.PartyLeave.Position = UDim2.new(1, -e, 0, M.PartyRowA / 2)
+	if UI.PartyInvite then
+		UI.PartyInvite.Size = UDim2.fromOffset(Pt.InviteW > 0 and Pt.InviteW or PK.InviteW(M.InviteSteps[1]), M.InviteH)
+		UI.PartyInvite.Position = UDim2.new(1, -(e + M.PartyLeaveW + 2 * e + 8), 0, M.PartyRowA / 2)
+		UI.PartyInvite.Visible = Pt.InviteOn == true
+	end
 	-- row B
 	UI.PartyStatus.Position = UDim2.fromOffset(0, M.StatusY)
 	UI.PartyStatus.Size = UDim2.fromOffset(PK.StatusW(), M.StatusH)
@@ -3066,6 +3095,24 @@ function PK.LayoutParty()
 	UI.PartyHint.Position = UDim2.fromOffset(0, y)
 	UI.PartyHint.Size = UDim2.new(1, 0, 0, M.LevelRowH)
 	UI.Party.Root.Size = UDim2.fromOffset(S.panelW, M.Inset + y + M.LevelRowH + M.Bottom)
+end
+
+-- (held-calls I6) does `text` fit `width` design px as one line (5 px spare, textFits' rule)? Measured unbounded (no wrap
+-- width: in Roblox the same TextService call as textFits' 4000; the smokes' real-width measure answers it)
+function PK.FitsLine(text, font, size, width)
+	local ok, bounds = pcall(Theme.Measure, text, font, size)
+	return not ok or typeof(bounds) ~= "Vector2" or bounds.X + 5 <= width
+end
+
+-- (held-calls I6) the + Invite block's design width at text size `size`: its pad, the plus PixelIcon.Lead draws (9 whole
+-- screen px cells, the cells and its 6 px gap whole at the card's scale), the word (a fixed Offset, no AutomaticSize), its pad
+function PK.InviteW(size)
+	local k = currentScale()
+	k = k > 0 and k or 1
+	local cell = math.floor(math.max(9, math.floor(size * 0.9 / 9 + 0.5) * 9) / 9)
+	local sc = math.max(1, math.min(cell, 2), math.floor(cell * k + 0.5))
+	local icon = 9 * sc / k + 6 / k
+	return math.ceil(M.InvitePad + icon + PK.TextW("Invite", "Button", size) + M.InvitePad)
 end
 
 ----------------------------------------------------------------------
@@ -3987,24 +4034,56 @@ end
 -- the hint instead of cutting "Medium" down to "Medi...". Runs only when a text or the panel width changed.
 local function fitPartyTexts()
 	local title, status = UI.PartyTitle.Text, UI.PartyStatus.Text
+	local want = PK.InviteWanted() -- (held-calls I6) in the key: a late answer refits the title under the block
 	if Pt.FitW == S.panelW and Pt.FitTitle == title and Pt.FitStatus == status and Pt.FitHint == Pt.HintLong
-		and Pt.FitLevel == Pt.LevelPlain and Pt.FitLeader == Pt.Leader then
+		and Pt.FitLevel == Pt.LevelPlain and Pt.FitLeader == Pt.Leader and Pt.FitInvite == want and Pt.FitK == currentScale() then
 		return
 	end
 	Pt.FitW, Pt.FitTitle, Pt.FitStatus, Pt.FitHint, Pt.FitLevel, Pt.FitLeader = S.panelW, title, status, Pt.HintLong, Pt.LevelPlain, Pt.Leader
+	Pt.FitInvite, Pt.FitK = want, currentScale() -- (the block's plus is drawn on whole screen px: its width follows the scale)
 	local inner = innerWidth()
 	local e = PK.EdgeW()
 	local titleRoom = inner - (M.Badge + 10) - (M.PartyLeaveW + 2 * e + 8)
+	-- (held-calls I6) the + Invite block's ladder: its text steps, largest first; the first at which the title still fits
+	-- whole beside it ("Sky Obby" or "Obby" at 20 or more: the rule below) wins. None: no block, the row as without it
+	local on, invW, invSize = false, 0, nil
+	if want and UI.PartyInvite then
+		local font = Theme.FontOf(UI.PartyTitle)
+		for _, size in ipairs(M.InviteSteps) do
+			local w = PK.InviteW(size)
+			local room = titleRoom - (w + 2 * e + 8)
+			if PK.FitsLine("SKY OBBY", font, M.TitleText - 4, room) or PK.FitsLine("OBBY", font, M.TitleText - 4, room) then
+				on, invW, invSize, titleRoom = true, w, size, room
+				break
+			end
+		end
+	end
+	if invSize then
+		UI.PartyInvite.TextSize = invSize
+	end
+	if on ~= Pt.InviteOn or invW ~= Pt.InviteW then
+		Pt.InviteOn, Pt.InviteW = on, invW
+		PK.LayoutParty() -- row A only changes (the block is as tall as Leave): the card keeps its height
+	end
 	-- v5: the one obby portal is "Sky Obby", or just "Obby" where that does not fit beside Leave (the Title role reads the
 	-- text in capitals)
+	-- (held-calls I6) beside the + Invite block the title is measured as one unbounded line (PK.FitsLine), the ladder's rule
+	local fits = on and PK.FitsLine or textFits
 	local upper = string.upper(title)
 	if (upper == "SKY OBBY" or upper == "OBBY") and Pt.LevelPlain then
-		local wide = textFits("SKY OBBY", Theme.FontOf(UI.PartyTitle), M.TitleText - 4, titleRoom)
+		local wide = fits("SKY OBBY", Theme.FontOf(UI.PartyTitle), M.TitleText - 4, titleRoom)
 		title = wide and "Sky Obby" or "Obby"
 		UI.PartyTitle.Text = title
 		Pt.FitTitle = UI.PartyTitle.Text
 	end
-	UI.PartyTitle.TextSize = fittingSize(UI.PartyTitle.Text, Theme.FontOf(UI.PartyTitle), { M.TitleText, 22, 20 }, titleRoom)
+	local titleSize = M.TitleText - 4
+	for _, size in ipairs({ M.TitleText, 22, 20 }) do
+		if fits(UI.PartyTitle.Text, Theme.FontOf(UI.PartyTitle), size, titleRoom) then
+			titleSize = size
+			break
+		end
+	end
+	UI.PartyTitle.TextSize = on and titleSize or fittingSize(UI.PartyTitle.Text, Theme.FontOf(UI.PartyTitle), { M.TitleText, 22, 20 }, titleRoom)
 	if Pt.LevelPlain then
 		PK.FitName(UI.PartyLevel, PK.LevelRoom())
 	end
@@ -4106,8 +4185,53 @@ local function applyPartyState(state)
 	end
 	UI.PartyCount.Text = string.format("%d / %d", #list, tonumber(state.Max) or Config.Match.MaxPlayers)
 	Pt.LastText = nil
+	Pt.FitInvite = nil -- (held-calls I6) the block is decided again on every payload (the head count changes it)
 	updatePartyClock(now)
 	refreshVisibility()
+end
+
+-- (held-calls I6) the + Invite block wanted on the Obby panel now: SocialService said yes, the obby's payload (an older
+-- one-portal-per-level payload gets none) and a free seat
+function PK.InviteWanted()
+	local party = S.party
+	if not (Pt.Invite.Can and type(party) == "table" and party.Level ~= nil) then
+		return false
+	end
+	local count = type(party.Players) == "table" and #party.Players or 0
+	return count < (tonumber(party.Max) or Config.Match.MaxPlayers)
+end
+
+-- (held-calls I6) a new answer: the open Obby panel refits at once, then whoever follows it (the Dungeon's party box)
+function PK.InviteSet(can)
+	can = can == true
+	if Pt.Invite.Can == can then
+		return
+	end
+	Pt.Invite.Can = can
+	if S.party and UI.PartyTitle then
+		guard("invite layout", fitPartyTexts)
+	end
+	for _, fn in ipairs(Pt.Invite.Listeners) do
+		guard("invite listener", fn)
+	end
+end
+
+-- (held-calls I6) SocialService:CanSendGameInviteAsync, in its own thread under pcall (it yields: a web call): false
+-- until it answers, and on false or an error (no retry). An answer to an older question is dropped. The game asks once,
+-- from HudController.Init
+function PK.InviteAsk()
+	local inv = Pt.Invite
+	inv.Serial = inv.Serial + 1
+	local serial = inv.Serial
+	PK.InviteSet(false)
+	task.spawn(function()
+		local ok, can = pcall(function()
+			return game:GetService("SocialService"):CanSendGameInviteAsync(player)
+		end)
+		if serial == inv.Serial and ok and can == true then
+			PK.InviteSet(true)
+		end
+	end)
 end
 
 -- NotifyController publishes the left edge of its open result card; where it would cover the match panel
@@ -4155,6 +4279,45 @@ end
 -- (held-calls C10, hc-hud fix round) the fight's own hold ("Battle") also picks the card's form on a short landscape phone
 -- (the slim bar outside a fight, the card while a fight holds it): when it flips the layout re-runs at once, so
 -- GetLayout().VitalsSlot is the card's slot before BattleController's CheerUp.Place reads it on the next line
+-- (held-calls I6) the + Invite block: may this player send game invites (SocialService answered true)? The Dungeon's
+-- party box asks here too, so the question is asked once a session for both cards
+function HudController.CanInvite()
+	return Pt.Invite.Can == true
+end
+
+-- (held-calls I6) fn() is called (under guard) each time the answer changes (the Dungeon's party box rebuilds)
+function HudController.OnInviteChanged(fn)
+	if type(fn) == "function" then
+		table.insert(Pt.Invite.Listeners, fn)
+	end
+end
+
+-- (held-calls I6) a tap on either card's + Invite: Roblox's own invite window, one per press (a 0.8 s lock, as Leave has).
+-- Returns true when it called the prompt. A failed call warns once and changes nothing else
+function HudController.PromptInvite()
+	if not Pt.Invite.Can or not player then
+		return false
+	end
+	local now = os.clock()
+	if now < Pt.Invite.LockUntil then
+		return false
+	end
+	Pt.Invite.LockUntil = now + 0.8
+	local ok, err = pcall(function()
+		game:GetService("SocialService"):PromptGameInvite(player)
+	end)
+	if not ok then
+		warnOnce("invite prompt", err)
+	end
+	return true
+end
+
+-- TESTS AND RENDERS ONLY (tools/smoke_hc_cards.lua): forget the answer and ask SocialService again (the game asks once,
+-- from Init; a smoke world boots the client once and must see false, an error and a late answer)
+function HudController._inviteAsk()
+	PK.InviteAsk()
+end
+
 function HudController.SetVitalsHidden(who, on)
 	who = type(who) == "string" and who or "?"
 	local was = S.vitalsOwners[who] == true
@@ -4366,6 +4529,7 @@ function HudController.Init()
 
 	disableDefaultHealth()
 	buildGui()
+	PK.InviteAsk() -- (held-calls I6) the one invite question of the session, in its own thread
 	hookCamera()
 
 	-- player attributes
