@@ -18784,6 +18784,31 @@ local function clientScenarios()
 				U99.clearToasts()
 				-- the tutorial folded (step 3): its quest strip, its + and the portrait chip clear of the gift
 				local _, root = U99.tutorial(3, false)
+				-- (hc-pins T6, minor 14) the quest strip folds while a toast card lies over it (TutorialController
+				-- R.toastOverStrip): its lines below are read only once no toast card shows and it is back. The four side toasts
+				-- U99.toasts raised (5 s each) wait their turn beside the gift and still pass over the strip 6 s on (a 200 px card
+				-- at y 12 .. 64 at 640x360): a bounded wait, 40 s of mock time, past the queue and the strip's 1.5 s hold. 568 x 320
+				-- shows the portrait chip only
+				if s[1] ~= 568 then
+					local strip = root and root:FindFirstChild("QuestStrip", true)
+					local function cardUp()
+						local gui = U99.gui("NimbusNotify")
+						for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+							if d.Name == "Toast" and d:IsA("GuiObject") and U8.shown(d) then
+								return true
+							end
+						end
+						return false
+					end
+					for _ = 1, 160 do
+						if strip and U8.shown(strip) and strip.AbsoluteSize.X > 0 and not cardUp() then
+							break
+						end
+						LKC.advance(0.25)
+					end
+					T.check(strip ~= nil and U8.shown(strip) and strip.AbsoluteSize.X > 0, tag .. ": (setup) the tutorial's quest strip is back before its lines are read",
+						strip and (U8.shown(strip) and "shown" or "folded") or "no QuestStrip")
+				end
 				local parts = 0
 				for _, name in ipairs({ "QuestStrip", "QuestOpen", "Portrait" }) do
 					local p = root and root:FindFirstChild(name, true)
