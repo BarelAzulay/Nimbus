@@ -238,9 +238,13 @@ local function clientScenarios()
 		end
 		return { X = x, Y = r.Y, R = x + w, B = r.B }
 	end
-	-- a kit B block's drawn box: its frame and its wood edge drawn outside it (attribute EdgePx, design px)
+	-- a kit B block's drawn box: its frame and its wood edge drawn outside it (attribute EdgePx, design px; (stand-in fix
+	-- round 1) a block without the attribute draws the kit's own edge, CloudUI.SignMetrics.Edge, as CloudUI.Button does:
+	-- the Dungeon's Ready / Start / Leave carry none, and 0 let a drawn overlap with them pass)
 	local function drawn(button)
-		local e = (tonumber(button:GetAttribute("EdgePx")) or 0) * scaleOf(button)
+		local CUI = client("UI/CloudUI")
+		local kitEdge = (CUI and CUI.SignMetrics and tonumber(CUI.SignMetrics.Edge)) or 5
+		local e = (tonumber(button:GetAttribute("EdgePx")) or kitEdge) * scaleOf(button)
 		return grow(rect(button), e)
 	end
 	-- the kit's green (smoke_kitb_ui.lua U8.green / U8.faceOf)
@@ -1039,7 +1043,9 @@ local function clientScenarios()
 			local small = W == 568 and Hh == 320
 			at(W, Hh, true, "i6 phone" .. (s[3] and (" " .. s[3]) or ""), function(tag)
 				-- 1. the Obby panel: 2 of 4 (member, leader), 3 of 4 (leader, two rows of names)
-				for _, case in ipairs({ { 2, false, false, "2 of 4 member" }, { 2, true, false, "2 of 4 leader" }, { 3, true, true, "3 of 4 leader" } }) do
+				-- (stand-in fix round 1) and 3 of 4 member: at 640x360 a member's 3-player pad is the narrow, tall pad too
+				for _, case in ipairs({ { 2, false, false, "2 of 4 member" }, { 2, true, false, "2 of 4 leader" }, { 3, true, true, "3 of 4 leader" },
+					{ 3, false, true, "3 of 4 member" } }) do
 					local ct = tag .. " obby " .. case[4]
 					answer({ Can = false })
 					sendObby(case[1], 4, case[2], case[3])
@@ -1061,9 +1067,14 @@ local function clientScenarios()
 							KC.advance(1)
 						end
 					else
-						local mayHide = small or (case[4] == "3 of 4 leader" and W == 640 and Hh == 360)
+						local mayHide = small or (case[1] == 3 and W == 640 and Hh == 360)
 						local room = (c and c.Title) and fmt("title box %.1f px", c.Title.AbsoluteSize.X) or "no title"
-						T.check(mayHide, ct .. ": the block shows (" .. (case[1] == 2 and "the spec's must-show sizes" or "the ladder fits here") .. ")", room)
+						-- (stand-in fix round 1) the same assertion; the line says what it proves: hidden where hiding is allowed
+						if mayHide then
+							T.info(fmt("%s: the block hides here (PLAN Q2), %s", ct, room))
+						end
+						T.check(mayHide, ct .. (mayHide and ": hiding is allowed at this size (PLAN Q2: 568x320, a 3 of 4 pad at 640x360)"
+							or (": the block shows (" .. (case[1] == 2 and "the spec's must-show sizes" or "the ladder fits here") .. ")")), room)
 						T.check(off ~= nil and on ~= nil and sameBox(off.Title, on.Title) and off.TitleText == on.TitleText and sameBox(off.Root, on.Root),
 							ct .. ": no block: the row is the answer-false row (" .. room .. ")")
 					end
@@ -1143,6 +1154,14 @@ local function clientScenarios()
 								end
 							end
 							T.check(#clash == 0, vt .. ": Invite, " .. c.Ready.Name .. " and Leave: no two overlap", table.concat(clash, "; "))
+							-- (stand-in fix round 1) the block's drawn box keeps 4 px of air from the drawn Ready / Start and Leave (the
+							-- Obby panel's planks' rule): two wood edges never join into one
+							for _, o in ipairs({ c.Ready, c.Leave }) do
+								local bd, od = drawn(b), drawn(o)
+								local air = math.max(od.X - bd.R, bd.X - od.R, od.Y - bd.B, bd.Y - od.B)
+								T.check(air >= 4 - 0.01, vt .. ": the block's drawn box keeps 4 px or more from " .. o.Name .. "'s",
+									fmt("block %s, %s %s, air %.1f", show(bd), o.Name, show(od), air))
+							end
 						end
 						T.check(inside(box, rect(c.Content)), vt .. ": the box is inside the window's Content", fmt("%s in %s", show(box), show(rect(c.Content))))
 						local n0 = prompts()

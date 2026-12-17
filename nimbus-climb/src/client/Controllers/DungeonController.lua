@@ -135,6 +135,9 @@ local K = {
 	-- the block on it; touch: TOUCH_H), the block's text (PC / touch), its pad either side of the plus and the word, and the
 	-- gap between the title's words and the block
 	TITLE_H = 26, INVITE_TEXT = 18, INVITE_TEXT_TOUCH = 20, INVITE_PAD = 12, INVITE_GAP = 8,
+	-- (stand-in fix round 1) the block's edge (design px, its EdgePx), the screen px of air its drawn edge keeps off Leave's
+	-- on a short phone, and the pads it may narrow to there (the Obby block's touch pad is 10)
+	INVITE_EDGE = 2, INVITE_AIR = 4, INVITE_PADS_SHORT = { 12, 10, 8, 6 },
 	JUMP_INSET = 110, -- design px a landscape phone's button row keeps free on its right
 	LIST_MIN_SHORT = 66, -- design px of the floor list on a landscape phone: (U9-7 look) one whole row (the 8 px pad, a 52 px
 	-- row, the 6 px gap: the next row starts at the edge), the team and SOLO / PARTY under it
@@ -1135,7 +1138,7 @@ function W.partyMine(box, short, mine)
 			end
 		end)
 		b.TextSize = inv.Text
-		b:SetAttribute("EdgePx", 2) -- the HUD's small blocks' weight (a 26 px PC row holds no 5 / 8 kit plank)
+		b:SetAttribute("EdgePx", K.INVITE_EDGE) -- the HUD's small blocks' weight (a 26 px PC row holds no 5 / 8 kit plank)
 		b:SetAttribute("LipPx", 4)
 		b.AnchorPoint = Vector2.new(0, 0.5)
 		b.Position = UDim2.new(1, K.INVITE_GAP, 0.5, 0)
@@ -1356,9 +1359,37 @@ function W.invitePlan(mine, short, contentH, footerH)
 	-- scale), the word, its pad
 	local k = (U.Dock and U.Dock.Rect and tonumber(U.Dock.Rect.scale)) or 1
 	k = k > 0 and k or 1
-	local cell = math.floor(math.max(9, math.floor(plan.Text * 0.9 / 9 + 0.5) * 9) / 9)
-	local sc = math.max(1, math.min(cell, 2), math.floor(cell * k + 0.5))
-	plan.W = math.ceil(K.INVITE_PAD + 9 * sc / k + 6 / k + W.textW("Invite", "Button", plan.Text) + K.INVITE_PAD)
+	local function widthAt(text, pad)
+		local cell = math.floor(math.max(9, math.floor(text * 0.9 / 9 + 0.5) * 9) / 9)
+		local sc = math.max(1, math.min(cell, 2), math.floor(cell * k + 0.5))
+		return math.ceil(pad + 9 * sc / k + 6 / k + W.textW("Invite", "Button", text) + pad)
+	end
+	plan.W = widthAt(plan.Text, K.INVITE_PAD)
+	-- (stand-in fix round 1) on a short phone the Ready / Leave (Start / Leave) row right under the title row stops
+	-- K.JUMP_INSET short of the row's right end (W.buttonRow), and the block sits right above that gap: its drawn edge keeps
+	-- INVITE_AIR (4 screen px) off Leave's drawn edge (the kit's SignMetrics.Edge), else the two wood edges join at the
+	-- corner. The block narrows to fit (the text's touch floor 18, then smaller pads); nothing fits: no block
+	if short and H.isPhone() then
+		local capW = K.JUMP_INSET - CloudUI.SignMetrics.Edge - K.INVITE_EDGE - K.INVITE_AIR / k
+		if plan.W > capW then
+			plan.W = nil
+			for _, text in ipairs({ plan.Text, K.INVITE_TEXT }) do
+				for _, pad in ipairs(K.INVITE_PADS_SHORT) do
+					local w = widthAt(text, pad)
+					if w <= capW then
+						plan.W, plan.Text = w, text
+						break
+					end
+				end
+				if plan.W then
+					break
+				end
+			end
+			if not plan.W then
+				return off
+			end
+		end
+	end
 	-- the title's room: the box's width inside its 10 px pads (design px), less the block and the gap. The box is the
 	-- window's width less the panel's frame (12 px a side) and the page pads; once laid out, the narrower of that and its
 	-- drawn width (the first refresh after opening has no drawn width yet)

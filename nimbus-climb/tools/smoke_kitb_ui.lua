@@ -10747,7 +10747,7 @@ local function clientScenarios()
 		-- (Pitch 2 item 02 B, look review round 1) the dungeon's End card is the battle's result template: its OK, the full-width
 		-- green plank with the 5-part timer lip, is the card's one green action (it was a grey OK)
 		-- (held-calls I6, design 17) the green + Invite beside the view's green action is the owner's approved exception: a
-		-- view's want may be a list, its green buttons exactly those, in reading order
+		-- view's want may be a list, its green buttons exactly those, sorted by name (U8.greenActions sorts them)
 		local WANT = { ["arena:duels"] = "Queue", ring = "Start", ["dungeon:lobby"] = "SoloButton",
 			["dungeon:party"] = { "InviteButton", "ReadyButton" }, ["dungeon:leader"] = { "InviteButton", "StartButton" },
 			["arena:side"] = "Accept", ["dungeon:end"] = "OkButton" }
