@@ -6977,6 +6977,55 @@ service("UserService", {
 		end,
 	},
 })
+-- [held-calls hc-cards, I6] SocialService doubles: the invite question and the invite prompt. Mock.Invite:
+--   Can = true         CanSendGameInviteAsync's answer (Roblox's usual one)
+--   Fail = false       true: CanSendGameInviteAsync raises
+--   Latency = 0        fake seconds CanSendGameInviteAsync yields (task.wait) before it answers or raises
+--   CanCalls = 0       calls so far, failed ones too
+--   PromptFail = false true: PromptGameInvite raises
+--   Prompts = {}       one entry per PromptGameInvite call that did not raise: { Player = <Player>, Options = <any> }
+-- Mock.InviteReset() puts all six back. The doubles prove the wiring only (PLAN 3957): the real prompt is the
+-- owner's Studio check, step 17. The generic loop below skips the class now that it exists.
+function Mock.InviteReset()
+	local I = rawtype(Mock.Invite) == "table" and Mock.Invite or {}
+	for k in pairs(I) do
+		I[k] = nil
+	end
+	I.Can, I.Fail, I.Latency, I.CanCalls, I.PromptFail, I.Prompts = true, false, 0, 0, false, {}
+	Mock.Invite = I
+end
+Mock.InviteReset()
+local function invitePlayer(player, method)
+	if not isInstance(player) or not player[STATE].class.isA.Player then
+		error("SocialService:" .. method .. ": argument 1 must be a Player, got " .. typeof(player), 3)
+	end
+end
+service("SocialService", {
+	events = { "GameInvitePromptClosed" },
+	methods = {
+		CanSendGameInviteAsync = function(self, player, recipientId)
+			local I = Mock.Invite
+			I.CanCalls = (tonumber(I.CanCalls) or 0) + 1
+			invitePlayer(player, "CanSendGameInviteAsync")
+			local latency = tonumber(I.Latency) or 0
+			if latency > 0 then
+				task.wait(latency)
+			end
+			if Mock.Invite.Fail then
+				error("SocialService:CanSendGameInviteAsync() failed: HTTP 500 (mock)", 2)
+			end
+			return Mock.Invite.Can == true
+		end,
+		PromptGameInvite = function(self, player, options)
+			invitePlayer(player, "PromptGameInvite")
+			if Mock.Invite.PromptFail then
+				error("SocialService:PromptGameInvite() failed (mock)", 2)
+			end
+			local list = Mock.Invite.Prompts
+			list[#list + 1] = { Player = player, Options = options }
+		end,
+	},
+})
 for _, n in ipairs({ "TeleportService", "PhysicsService", "PathfindingService", "ContentProvider", "Stats", "SocialService", "BadgeService", "MessagingService", "MemoryStoreService", "AssetService", "InsertService", "LocalizationService", "VRService", "HapticService", "TestService", "VoiceChatService", "AvatarEditorService", "UserService", "PolicyService", "NotificationService", "AnalyticsService", "GamepadService", "MaterialService", "LogService", "CoreGui", "Selection", "StudioService", "ScriptContext", "NetworkClient", "UGCValidationService", "RbxAnalyticsService", "ChangeHistoryService", "CaptureService", "DraggerService", "AvatarChatService", "AdService" }) do
 	if not Classes[n] then
 		service(n, { generic = true })
