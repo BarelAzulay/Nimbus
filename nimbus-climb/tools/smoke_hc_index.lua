@@ -55,6 +55,18 @@
 --                        round 1) the rail's floor: a width sweep at 600 px tall (800 to 1366, through 800x600 and 900x600):
 --                        the rail does not stand, or its centre holds its rows (rowsHold); it stands at 1280x600 and
 --                        1366x600, and once it stands at a width it stands at every wider one
+-- (hc-indexrail, PLAN_pitch4 Task 2: owner decisions 26 C and 38) the rail on small tablets and PC windows with the reward
+-- row's short words: hc_idx_rail (1024x768, 1080x810, 1133x744 touch, and 1133x744 with Roblox's Body measure: the rail, its
+-- rows, Elements' word; every pet's card at 1024x768 with its tags and name whole, the card's share kept; 1180x820 same as
+-- today), hc_idx_claim_row (the short words exactly, whole by real widths and 4% wider, Claim 120 x 44.8 px), hc_idx_pc
+-- (1100x700 and 1200x700 the rail, 1000x700 the strip, 1280x720 same as today, and again after a phone opened the Index
+-- first: fix round 1, the X's history no longer moves Elements or the title), hc_idx_turn (1180x820 -> 1024x768 -> back
+-- with the window open: the fresh-open trees). Fix round 1 after the Fable gate: hc_idx_rail's meter line (1080x810 and
+-- 1024x768, FredokaOne's real widths: every group's boxes 8 screen px or more with their edge) and fused pets on the card
+-- line (a Rainbow copy, a Golden hybrid); hc_idx_pc's short-words line (PC 1040..1100x700, Body 10% narrower: the rail on
+-- its short words always with its line, never the caption), the X's own size after a phone (and K.CLOSE = CloudUI's
+-- SIGN_CLOSE) and five PC resizes with the window open; hc_idx_turn's two iPad turns (resizedLikeFresh: the fresh-open
+-- trees, every FitBlocks block's split folded)
 -- The base records (PLAN 5b.5): tools/fixtures/hc_index_base/{portrait_390x844, portrait_360x640, pc_1920x1080, claim_send}.txt,
 -- taken on the lane's cut by record mode (NC_HC_INDEX_RECORD=1 for one command): each "same as base" check then writes the
 -- scratch file <name>.txt.new and FAILS; the builder moves the scratch onto the record by hand. No check ever writes a record.
@@ -73,7 +85,8 @@ local fmt = string.format
 ----------------------------------------------------------------------------------------------------------------------
 local RECORD_DIR = "tools/fixtures/hc_index_base/"
 local RECORD_VAR = "NC_HC_INDEX_RECORD"
-local RECORD_NAMES = { "portrait_390x844", "portrait_360x640", "pc_1920x1080", "claim_send" }
+-- (hc-indexrail) the built rail at 1180x820 and 1280x720 in the pitch's three states: same as today (PLAN_pitch4 Task 2)
+local RECORD_NAMES = { "portrait_390x844", "portrait_360x640", "pc_1920x1080", "claim_send", "rail_1180x820", "rail_1280x720" }
 local SELF_PATH = "tools/smoke_hc_index.lua"
 
 local function recordMode()
@@ -287,7 +300,7 @@ local function serverScenarios()
 				moved[#moved + 1] = name .. ".txt"
 			end
 		end
-		T.check(#moved == 0, "idx record safe: (b) with record mode on, the four records are byte for byte what they were", table.concat(moved, ", "))
+		T.check(#moved == 0, fmt("idx record safe: (b) with record mode on, the %d records are byte for byte what they were", #RECORD_NAMES), table.concat(moved, ", "))
 		-- the byte comparison can say "different": the planted text against a record
 		local some = before[RECORD_NAMES[1]]
 		T.check(some == nil or some ~= table.concat(plantedText, "\n") .. "\n", "idx record safe: (b) the byte comparison tells the planted text from a record")
@@ -411,7 +424,19 @@ local function clientScenarios()
 		end
 		return s
 	end
+	-- (hc-indexrail) gameFaces: a label in a face role (Body, Label: Nunito ExtraBold) reads Enum.Font.Unknown, which
+	-- SmokeCommon.RealWidth measures as Gotham (Montserrat Black widths, far wider than the game's measure). Inside atGame
+	-- (the lines this lane adds) such a text measures as Roblox measures it, Theme.Measure's way: TextService's Builder Sans
+	-- Bold and the role's spare (Theme.MeasureSpare.Body). The older lines keep the Gotham stand-in
+	local gameFaces = false
+	-- (fix round 1 after the Fable gate, minor 3) a face role's text times faceFactor under atGame: 1 but where a line
+	-- measures the window's rules with a narrower Body (the offline renderer's Nunito reads about 2% narrower than Roblox)
+	local faceFactor = 1
 	local function realW(text, size, font)
+		if gameFaces and font == Enum.Font.Unknown then
+			local spare = (shared("Theme").MeasureSpare or {}).Body or 1.06
+			return (SmokeCommon.RealWidth(tostring(text or ""), tonumber(size) or 14, Enum.Font.BuilderSansBold) or 0) * spare * faceFactor
+		end
 		return SmokeCommon.RealWidth(tostring(text or ""), tonumber(size) or 14, font) or 0
 	end
 	-- Theme.Measure at real widths for one-line texts (smoke_hc_hud.lua's measureReal): returns the function that puts it back
@@ -518,6 +543,9 @@ local function clientScenarios()
 		if opts.tiers then
 			snap.Tiers = opts.tiers
 		end
+		if opts.hybrids then
+			snap.Hybrids = opts.hybrids -- (fix round 1 after the Fable gate) mixed pets, dump_gui's pets:names records
+		end
 		if opts.home then
 			snap.Home = opts.home -- (fix round) a home with stations: the Fusions tab's "Fuse pets"
 		end
@@ -573,6 +601,14 @@ local function clientScenarios()
 		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
 		Mock.SetViewport(old[1], old[2])
 		KC.advance(0.6)
+	end
+	-- (hc-indexrail) `at` with the game's measure of a face role's text (gameFaces): the decisions (the Index's MEASURE hook)
+	-- and this lane's checks read it as Roblox does
+	local function atGame(w, h, touch, label, fn)
+		gameFaces = true
+		local ok, err = pcall(at, w, h, touch, label, fn)
+		gameFaces = false
+		T.check(ok, label .. fmt(" %dx%d: the game-measure run ran", w, h), tostring(err))
 	end
 
 	-- the window's parts (nil where missing)
@@ -759,6 +795,28 @@ local function clientScenarios()
 		end
 		if holder then
 			walk(holder, holder.Name)
+		end
+		return out
+	end
+	-- (fix round 1 after the Fable gate) the group header's meter, a SignKit.FitBlocks row, split again at the size it has
+	-- now, as Roblox does on the row's AbsoluteSize signal (the kit's own layFit, through SetBlockCount with the row's own
+	-- count, its lit blocks put back): the mock fires that signal for no Frame, and the window renders the meter (and the
+	-- kit splits it) before fitHeader sizes it. It leaves no trace: every group render splits the meter again. The tabs'
+	-- rows are never touched (the base records hold them in the kit's first shares)
+	local function relayMeter(row)
+		local SK = shared("SignKit")
+		local lit = row:GetAttribute("Filled") or 0
+		SK.SetBlockCount(row, row:GetAttribute("Count"))
+		SK.FillBlocks(row, lit)
+	end
+	-- a window's tree with every FitBlocks block's rect folded (its name path, class and text kept; each row's own line as it
+	-- is), as hc_idx_turn folds the meter's and the records the footer's: after a resize the mock keeps each row's split of
+	-- the size before, where Roblox splits it again
+	local function blocksFolded(lines)
+		local out = {}
+		for i, line in ipairs(lines) do
+			local a, _, _, _, _, b = line:match(RECT)
+			out[i] = (a and a:find("/Block%d+")) and (a .. " (a FitBlocks row's split)" .. b) or line
 		end
 		return out
 	end
@@ -952,6 +1010,155 @@ local function clientScenarios()
 		T.check(#bad.small == 0, tag .. ": (the rail stands) every text of the window at 14 px or more", why(bad.small))
 		T.check(#bad.out == 0, tag .. ": (the rail stands) no text of the window outside it", why(bad.out))
 		return true
+	end
+
+	-- (hc-indexrail, PLAN_pitch4 Task 2, owner decisions 26 C and 38) the rail on small tablets and PC windows with the row's
+	-- short words, every line under atGame (Roblox's measure of a face role's text). ROBLOX_BODY: the pitch read every Body
+	-- text 4% wider than its renderer (whose Nunito measures about 2% narrower than Roblox: Fable gate 2 round 1 put Roblox's
+	-- floor at a centre of 420 design px, the renderer's 411); these lines take a further 4% on Roblox's measure where they say so
+	local ROBLOX_BODY = 1.04
+	-- the Index's own measure with face-role texts ROBLOX_BODY wider still; `at` puts the measure back afterwards. Reopens
+	-- the window so the layout is decided again
+	local function robloxBody(group)
+		IC().Metrics.MEASURE = function(text, size, font)
+			local w = realW(text, size, font)
+			if font == Enum.Font.Unknown then
+				w = w * ROBLOX_BODY
+			end
+			return w
+		end
+		closeAll()
+		KC.advance(0.6)
+		open(group)
+	end
+	-- a wrapped label's lines at real widths times `factor` in its padded box: lines, every word fits
+	local function linesAt(label, factor)
+		local k = scaleOf(label)
+		local pad = label:FindFirstChildOfClass("UIPadding")
+		local room = label.AbsoluteSize.X - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * k or 0)
+		local size = label.TextSize * k
+		local lines, line, ok = 1, "", true
+		for word in tostring(label.Text):gmatch("%S+") do
+			if realW(word, size, label.Font) * factor > room + 0.01 then
+				ok = false
+			end
+			local try = (line == "") and word or (line .. " " .. word)
+			if line ~= "" and realW(try, size, label.Font) * factor > room + 0.01 then
+				lines, line = lines + 1, word
+			else
+				line = try
+			end
+		end
+		return lines, ok
+	end
+	-- (decision 38) Elements on a window that is not short with the rail: the word whole on its block where the full plank
+	-- (K.HEAD_PLANK_W) leaves the title "Pet Index" whole and 8 px or more clear of it, the icon alone only where it does
+	-- not (measured: the title's real width beside a plank of that width at the block's right end). -> the word shown
+	local function elementsWord(tag, P)
+		local K = IC().Metrics
+		local E, t = P.Elements, P.Title
+		if not T.check(E ~= nil and shown(E) and t ~= nil and E.Parent == P.Panel, tag .. ": (setup) Elements stands in the header beside the X, the title shows") then
+			return false
+		end
+		local Theme = shared("Theme")
+		local k = scaleOf(t)
+		local tr, er = rect(t), rect(E)
+		local titleR = tr.X + realW(Theme.Caps(t.Text), t.TextSize * k, t.Font)
+		if E.Text == "Elements" then
+			local ink = inkBox(E)
+			T.check(ink.X >= er.X - 0.5 and ink.R <= er.R + 0.5 and titleR + 8 <= er.X + 0.01 and titleR <= tr.R + 0.5,
+				tag .. ": Elements shows its word whole on its block (icon and word inside it), the title whole and 8 px or more clear of it",
+				fmt("word %s in %s; the title %q to %.1f in %s", show(ink), show(er), t.Text, titleR, show(tr)))
+			return true
+		end
+		local plankX = er.R - K.HEAD_PLANK_W * scaleOf(E)
+		T.check(E.Text == "" and titleR + 8 > plankX - 0.01,
+			tag .. ": Elements shows the icon alone only where the full plank would not leave the title whole and 8 px clear (measured)",
+			fmt("text %q; the title to %.1f, a full plank from %.1f", E.Text, titleR, plankX))
+		return false
+	end
+	-- (decision 38) the selected pet's card: its tags (the Meta row's children) whole inside the card's body with the body
+	-- scrolled to its top, the name whole at its smallest size. -> ok, how, the tags' names
+	local function cardWhole(P)
+		local body = P.Detail and P.Detail:FindFirstChild("DetailBody")
+		local meta = body and body:FindFirstChild("Meta")
+		local name = body and body:FindFirstChild("Name")
+		if not (body and meta and name and shown(body)) then
+			return false, "no card body", {}
+		end
+		local br = rect(body)
+		local tags, bad = {}, {}
+		for _, c in ipairs(meta:GetChildren()) do
+			if c:IsA("GuiObject") and shown(c) then
+				local label = c:IsA("TextLabel") and c or c:FindFirstChild("Label")
+				local txt = label and label.Text or c.Name
+				tags[#tags + 1] = txt
+				local r = rect(c)
+				if not inside(r, br) then
+					bad[#bad + 1] = fmt("%q %s", txt, show(r))
+				end
+				if label then
+					local ink = inkBox(label)
+					if ink.X < rect(label).X - 0.5 or ink.R > rect(label).R + 0.5 then
+						bad[#bad + 1] = fmt("%q ink %s in %s", txt, show(ink), show(rect(label)))
+					end
+				end
+			end
+		end
+		local k = scaleOf(name)
+		local nameW = realW(shared("Theme").Caps(name.Text), 18 * k, name.Font)
+		if not inside(rect(name), br) or nameW > name.AbsoluteSize.X + 0.5 then
+			bad[#bad + 1] = fmt("the name %q %.1f px at 18 in %s", name.Text, nameW, show(rect(name)))
+		end
+		if math.abs(body.CanvasPosition.Y) > 0.01 then
+			bad[#bad + 1] = "scrolled to " .. tostring(body.CanvasPosition.Y)
+		end
+		return #bad == 0, table.concat(bad, "; ") .. " | body " .. show(br), tags
+	end
+	-- the window's trees in the pitch's three states (a set not done: Uncommon 2/6; a set to claim: Common; the Fusions tab
+	-- with the Fusion Machine built), one record (a heading line before each)
+	local function threeTrees()
+		local out = {}
+		for _, st in ipairs({ { "Uncommon", {} }, { "Common", { complete = { Common = true } } }, { "Fusions", { home = { Level = 1, Prestige = 1, Stations = { FusionMachine = 1 } } } } }) do
+			feed(st[2])
+			openFresh(st[1])
+			out[#out + 1] = "== " .. st[1]
+			for _, line in ipairs(tree(parts().Holder)) do
+				out[#out + 1] = line
+			end
+		end
+		return out
+	end
+	-- (fix round 1 after the Fable gate, minors 4 and 6: the base's own) the window resized or turned with the Index open
+	-- lands on the tree of a fresh open at the new size: relayout lays the reward row again whenever its layout or its
+	-- line's room changes, not only when the words change form (before: 1920x1080 -> 1280x720 left the caption 'at 6 / 6'
+	-- over the long line; 1200x700 -> 1080x700 'All found. Claim it!' on one line 2.1 px from Claim; 1000x700 -> 1280x720
+	-- the line 241.4 px wide, a fresh open's 221.8). Each pair { from, to } in two states, a set not done (Uncommon: the
+	-- caption's case) and a set to claim (Common); the kit's block rows' splits folded (blocksFolded)
+	local function resizedLikeFresh(sizePairs, touch, label)
+		local STATES = { { "Uncommon", {} }, { "Common", { complete = { Common = true } } } }
+		for _, pair in ipairs(sizePairs) do
+			local from, to = pair[1], pair[2]
+			atGame(to[1], to[2], touch, fmt("%s from %dx%d to", label, from[1], from[2]), function(tag)
+				local fresh = {}
+				for i, st in ipairs(STATES) do
+					feed(st[2])
+					openFresh(st[1])
+					fresh[i] = blocksFolded(tree(parts().Holder))
+				end
+				for i, st in ipairs(STATES) do
+					closeAll()
+					Mock.SetViewport(from[1], from[2])
+					KC.advance(1.5)
+					feed(st[2])
+					openFresh(st[1])
+					Mock.SetViewport(to[1], to[2])
+					KC.advance(1.5)
+					local ok, how = sameLines(fresh[i], blocksFolded(tree(parts().Holder)))
+					T.check(#fresh[i] > 0 and ok, tag .. ": " .. st[1] .. " open, resized: the window's tree equals a fresh open at this size", how)
+				end
+			end)
+		end
 	end
 
 	------------------------------------------------------------------------------------------------------------------
@@ -1151,6 +1358,189 @@ local function clientScenarios()
 				end
 			end
 			T.check(n > 0 and #bad == 0, tag .. fmt(": every found pet's name on a tile reads whole at 14 px or more (%d names, all seven groups)", n), table.concat(bad, "; ", 1, math.min(#bad, 6)))
+		end)
+		-- (hc-indexrail, decision 26 C) the rail on the touch tablets under the old floor: an iPad at 1024x768 and 1080x810, the
+		-- iPad mini at 1133x744 (here by real widths; with Roblox's Body measure below). Where it stands the centre holds its
+		-- rows in every state (rowsHold: the titles beside their meters, the amount 6 px clear of Claim, the lines whole in the
+		-- row, every text 14 px or more, none outside the window), and Elements has its word where it fits (decision 38)
+		for _, s in ipairs({ { 1024, 768 }, { 1080, 810 }, { 1133, 744 } }) do
+			atGame(s[1], s[2], true, "idx rail tablet", function(tag)
+				feed(REWARDS)
+				open("Rare")
+				local P = parts()
+				if not railStands(tag, P) then
+					return
+				end
+				local word = elementsWord(tag, P)
+				if s[1] == 1024 then
+					T.check(word, tag .. ": Elements shows its word 'Elements' at 1024x768 (decision 38)")
+				end
+				rowsHold(tag)
+			end)
+		end
+		-- (fix round 1 after the Fable gate, major 1) the group meter keeps outlined boxes on the touch tablets: at 1080x810 the
+		-- Uncommon meter drew six 7 px pips (the look turned down in Pitch 2 fix round B, T1 look leftover 7). fitHeader counted
+		-- the meter's least room in design px (K.HEADER_BLOCK_MIN), and at the window's 0.8 the kit's whole-px split (its gap
+		-- rounded up to 2 px) left each box 7 px, a 3 px face under the kit's 4: no edge. Here the title and its count measure
+		-- as Roblox measures them (measureLabelReal: FredokaOne's real widths; the mock's flat 0.5 em read "UNCOMMON PETS" at 24
+		-- as 156 px against the font's 215.3, so the meter's room was never tight in this world), the kit's split is laid at
+		-- the row's size (relayMeter), and on every group's tab each box is 8 screen px or more with its edge (no pips), and
+		-- the title reads whole in its box, clear of the meter. 1024x768: 8 px edged on the base of this round (a control)
+		for _, s in ipairs({ { 1080, 810 }, { 1024, 768 } }) do
+			atGame(s[1], s[2], true, "idx rail meter", function(tag)
+				local undo = measureLabelReal()
+				local ok, err = pcall(function()
+					feed({})
+					openFresh("Uncommon")
+					local P = parts()
+					if not railStands(tag, P) then
+						return
+					end
+					local bad, seen, uncommon = {}, {}, "-"
+					for _, g in ipairs(shared("PetCatalog").IndexGroups()) do
+						IC().Open(g.Id)
+						KC.advance(0.5)
+						local gt = P.Header and P.Header:FindFirstChild("GroupTitle")
+						local track = P.Header and P.Header:FindFirstChild("Progress")
+						local row = track and track:FindFirstChild("BlockRow")
+						if row then
+							relayMeter(row)
+						end
+						if not (gt and row and shown(gt) and shown(row)) then
+							bad[#bad + 1] = g.Id .. ": no title or meter shown"
+						else
+							local n = row:GetAttribute("Count") or 0
+							local small = {}
+							for i = 1, n do
+								local b = row:FindFirstChild("Block" .. i)
+								if not b or b.AbsoluteSize.X < 8 - 0.01 or b.BackgroundTransparency >= 1 then
+									small[#small + 1] = b and fmt("Block%d %.1f px%s", i, b.AbsoluteSize.X, b.BackgroundTransparency >= 1 and " without its edge" or "") or ("Block" .. i .. " missing")
+								end
+							end
+							local ink = inkBox(gt)
+							seen[#seen + 1] = fmt("%s %q at %s, %d boxes of %s px", g.Id, gt.Text, tostring(gt.TextSize), n, tostring(row:GetAttribute("BlockPx")))
+							if g.Id == "Uncommon" then
+								uncommon = seen[#seen]
+							end
+							if row:GetAttribute("Pips") == true or #small > 0 or n < 1 then
+								bad[#bad + 1] = fmt("%s: %s%s", g.Id, row:GetAttribute("Pips") == true and "pips: " or "", table.concat(small, ", "))
+							end
+							if ink.R > rect(gt).R + 0.5 or ink.R > rect(row).X + 0.5 then
+								bad[#bad + 1] = fmt("%s: the title %q ink to %.1f, its box to %.1f, the meter from %.1f", g.Id, gt.Text, ink.R, rect(gt).R, rect(row).X)
+							end
+						end
+					end
+					T.check(#bad == 0, tag .. ": on every group's tab the meter's boxes are 8 screen px or more with their edge (no pips), the title whole in its box and clear of them (" .. uncommon .. ")",
+						table.concat(bad, " ;; ") .. " | " .. table.concat(seen, "; "))
+				end)
+				undo()
+				if not ok then
+					error(err, 0)
+				end
+			end)
+		end
+		-- the iPad mini with Roblox's Body measure (the pitch's 4%): the built row does not hold there in Roblox, the short words do
+		atGame(1133, 744, true, "idx rail roblox body", function(tag)
+			feed(REWARDS)
+			robloxBody("Rare")
+			local P = parts()
+			if railStands(tag, P) then
+				T.check(P.Rewards:GetAttribute("ShortWords") == true, tag .. ": with Body texts measured 4% wider (Roblox) the row has its short words (ShortWords)",
+					tostring(P.Rewards:GetAttribute("ShortWords")))
+				rowsHold(tag)
+			end
+		end)
+		-- (decision 38) the pet card at 1024x768 beside the rail: every pet found, each one's card shows its rarity, element and
+		-- role tags and its name whole inside the card without scrolling (the catalog's longest name among them); the card
+		-- keeps its share of the window, so the grid's well keeps its height (its own line above)
+		atGame(1024, 768, true, "idx rail card", function(tag)
+			-- (fix round 1 after the Fable gate, minor 8) with fused pets too: a Rainbow copy (the longest card name, "Rainbow
+			-- Frostling Penguin") and a Golden hybrid, the cards with the most tags (4 to 6, on two lines)
+			feed({ all = true, tiers = { frostling_penguin = { Rainbow = 1 } },
+				hybrids = { hcidxfused = { Body = "frostling_penguin", Style = "obsidian_phoenix", Tier = "Golden", Seed = 11 } } })
+			open("Common")
+			local P = parts()
+			if not railStands(tag, P) then
+				return
+			end
+			local PC = shared("PetCatalog")
+			local longest, n, bad, few, arts = "", 0, {}, {}, 0
+			for _, g in ipairs(PC.IndexGroups()) do
+				IC().Open(g.Id)
+				KC.advance(0.8)
+				for _, def in ipairs(g.Pets) do
+					local shownName = def.DisplayName or def.Name or def.Id
+					if #shownName > #longest then
+						longest = shownName
+					end
+					local tile = P.Holder:FindFirstChild("IndexPet_" .. def.Id, true)
+					if tile then
+						Mock.Click(tile)
+						KC.advance(0.4)
+						n = n + 1
+						local ok, how, tags = cardWhole(P)
+						if not ok then
+							bad[#bad + 1] = fmt("%s: %s", def.Id, how)
+						end
+						if def.Role and #tags < 3 then
+							few[#few + 1] = fmt("%s: %s", def.Id, table.concat(tags, ", "))
+						end
+						-- (Stormfang's art: the card's one picture there, whole inside the card's body)
+						local art = P.Holder:FindFirstChild("ArtBanner", true)
+						if art and shown(art) then
+							arts = arts + 1
+							local body = P.Holder:FindFirstChild("DetailBody", true)
+							local view = P.Holder:FindFirstChild("View", true)
+							if not (body and inside(rect(art), rect(body)) and not (view and shown(view))) then
+								bad[#bad + 1] = fmt("%s: its art %s, the View shown %s, the body %s", def.Id, show(rect(art)), tostring(view and shown(view)), body and show(rect(body)) or "none")
+							end
+						end
+					end
+				end
+			end
+			T.check(n >= 30 and #bad == 0, tag .. fmt(": every pet's card (%d found, the longest name %q among them) shows its tags whole inside the card with the body at its top, and its name whole at 18", n, longest),
+				table.concat(bad, " ;; ", 1, math.min(#bad, 4)) .. fmt(" (%d)", #bad))
+			T.check(#few == 0, tag .. ": a pet with a role shows three tags or more (rarity, element, role)", table.concat(few, " ;; ", 1, math.min(#few, 4)))
+			T.check(arts >= 1, tag .. fmt(": (setup) a card with Stormfang's art was among them (%d): it shows the art in the picture's place, whole inside the card", arts))
+			-- (fix round 1 after the Fable gate, minor 8) the Fusions tab's cards: every fused pet's card whole as above, its
+			-- tags 4 or more; the picture's height on each is read out (two tag lines: about 71 screen px)
+			IC().Open("Fusions")
+			KC.advance(0.8)
+			local fused, fbad, fnames, views = 0, {}, {}, {}
+			for _, d in ipairs(P.Well:GetDescendants()) do
+				if d:IsA("GuiButton") and d.Name:match("^IndexPet_") and shown(d) then
+					Mock.Click(d)
+					KC.advance(0.4)
+					fused = fused + 1
+					local ok, how, tags = cardWhole(P)
+					local dbody = P.Detail:FindFirstChild("DetailBody")
+					local name = dbody and dbody:FindFirstChild("Name")
+					fnames[#fnames + 1] = name and name.Text or d.Name
+					local view = P.Holder:FindFirstChild("View", true)
+					views[#views + 1] = fmt("%s %s tags, picture %s", fnames[#fnames], tostring(#tags), view and shown(view) and fmt("%.1f px", view.AbsoluteSize.Y) or "hidden")
+					if not ok then
+						fbad[#fbad + 1] = fmt("%s: %s", d.Name, how)
+					elseif #tags < 4 then
+						fbad[#fbad + 1] = fmt("%s: %d tags (%s)", d.Name, #tags, table.concat(tags, ", "))
+					end
+				end
+			end
+			T.check(fused >= 2 and #fbad == 0, tag .. fmt(": every fused pet's card (%d: %s) shows its 4 or more tags and its name whole inside the card, the body at its top (%s)", fused, table.concat(fnames, ", "), table.concat(views, "; ")),
+				table.concat(fbad, " ;; ", 1, math.min(#fbad, 4)) .. " | " .. table.concat(views, "; "))
+			-- (relayout's share: 0.34 of Main less 8 design px, as without the fit)
+			local main = rect(P.Main)
+			local k = scaleOf(P.Detail)
+			local want = ((main.B - main.Y) / k * 0.34 - 8) * k
+			T.check(math.abs((rect(P.Detail).B - rect(P.Detail).Y) - want) <= 1, tag .. ": the card keeps its share of the window (0.34 of Main less 8: the grid's well keeps its height)",
+				fmt("card %s, want %.1f tall", show(rect(P.Detail)), want))
+		end)
+		-- same as today: the built rail at 1180x820 (iPad Air), the pitch's three states
+		atGame(1180, 820, true, "idx rail same 1180", function(tag)
+			asBase(tag, "rail_1180x820", threeTrees())
+			local P = parts()
+			if P.Groups and P.Groups:GetAttribute("Rail") == true then
+				elementsWord(tag, P)
+			end
 		end)
 		KC.flushErrors("hc_idx_rail")
 	end)
@@ -1667,6 +2057,89 @@ local function clientScenarios()
 			end)
 		end
 		T.check(touchStood[1366] == true, "idx claim floor: (control) the rail stands at 1366x1024 on touch")
+		-- (hc-indexrail, decision 26 C) the short words where the narrow form is used (the row's ShortWords): at 1024x768 and
+		-- 1080x810 by real widths, at 1133x744 with Roblox's Body measure. The line reads exactly the short words in each state
+		-- (nothing to claim: "<n> more to find!"; a reward waiting; claimed; a claim waiting for its answer; the Fusions tab's
+		-- three how-to lines), whole in its box by real widths and with Body texts 4% wider (the pitch's margin); Claim on touch
+		-- 150 x 56 design px or more (120 x 44.8 screen px at the window's 0.8: the plan's "120x45" rounded; 44 the touch floor)
+		local SHORT_FUSION = {
+			Prestige = "Reach Prestige 1 at home to unlock fusing!",
+			Build = "Build the Fusion Machine at home!",
+			Machine = "Fuse 3 copies for Golden, 3 Golden for Rainbow, or mix two pets!",
+		}
+		for _, s in ipairs({ { 1024, 768, false }, { 1080, 810, false }, { 1133, 744, true } }) do
+			atGame(s[1], s[2], true, "idx claim short", function(tag)
+				feed({})
+				if s[3] then
+					robloxBody("Rare")
+					tag = tag .. " (Roblox's Body measure)"
+				else
+					open("Rare")
+				end
+				local P = parts()
+				if not railStands(tag, P) then
+					return
+				end
+				if not T.check(P.Rewards:GetAttribute("ShortWords") == true, tag .. ": (setup) the row has its short words here (ShortWords)", tostring(P.Rewards:GetAttribute("ShortWords"))) then
+					return
+				end
+				local wrong, cut, claim = {}, {}, {}
+				local function look(where, want)
+					if P.Sub.Text ~= want or not shown(P.Sub) then
+						wrong[#wrong + 1] = fmt("%s: %q (shown %s), want %q", where, P.Sub.Text, tostring(shown(P.Sub)), want)
+					end
+					local k = scaleOf(P.Sub)
+					local fit = math.max(1, math.floor(P.Sub.AbsoluteSize.Y / (P.Sub.TextSize * k) + 1e-6))
+					local l1, ok1 = linesAt(P.Sub, 1)
+					local l2, ok2 = linesAt(P.Sub, ROBLOX_BODY)
+					if not (ok1 and ok2 and l1 <= fit and l2 <= fit and inside(rect(P.Sub), rect(P.Rewards))) then
+						cut[#cut + 1] = fmt("%s: %q %d / %d lines (real / 4%% wider) in %d", where, P.Sub.Text, l1, l2, fit)
+					end
+					local cr = rect(P.Claim)
+					if (cr.R - cr.X) < 120 - 0.01 or (cr.B - cr.Y) < 44.8 - 0.01 then
+						claim[#claim + 1] = fmt("%s: Claim %s", where, show(cr))
+					end
+				end
+				local groups = shared("PetCatalog").IndexGroups()
+				local all = {}
+				for _, g in ipairs(groups) do
+					all[g.Id] = true
+				end
+				local State = client("State")
+				for _, st in ipairs({ { "nothing to claim", {} }, { "a reward waiting", { complete = all } }, { "claimed", { claimed = all } } }) do
+					feed(st[2])
+					for _, g in ipairs(groups) do
+						IC().Open(g.Id)
+						KC.advance(0.5)
+						local found = 0
+						for _, def in ipairs(g.Pets) do
+							if State.IsDiscovered(def.Id) then
+								found = found + 1
+							end
+						end
+						local want = (st[1] == "claimed" and "Reward claimed!") or (found >= #g.Pets and "All found. Claim it!") or fmt("%d more to find!", #g.Pets - found)
+						look(st[1] .. " / " .. g.Id, want)
+					end
+				end
+				feed({ complete = all })
+				IC().Open("Common")
+				KC.advance(0.5)
+				Mock.Click(P.Claim)
+				KC.advance(0.1)
+				look("a claim waiting for its answer / Common", "Claiming...")
+				KC.advance(5.5)
+				for _, st in ipairs({ { "Prestige", {} }, { "Build", { home = { Level = 1, Prestige = 1, Stations = {} } } }, { "Machine", { home = { Level = 1, Prestige = 1, Stations = { FusionMachine = 1 } } } } }) do
+					feed(st[2])
+					IC().Open("Fusions")
+					KC.advance(0.5)
+					look("Fusions / " .. st[1], SHORT_FUSION[st[1]])
+				end
+				T.check(#wrong == 0, tag .. ": the line reads exactly the short words in every state ('<n> more to find!', 'All found. Claim it!', 'Reward claimed!', 'Claiming...', the three Fusions lines)",
+					table.concat(wrong, " ;; ", 1, math.min(#wrong, 4)) .. fmt(" (%d)", #wrong))
+				T.check(#cut == 0, tag .. ": the line reads whole in its box, by real widths and with Body texts 4% wider", table.concat(cut, " ;; ", 1, math.min(#cut, 4)) .. fmt(" (%d)", #cut))
+				T.check(#claim == 0, tag .. ": Claim is 120 x 44.8 screen px or more in every state", table.concat(claim, " ;; ", 1, math.min(#claim, 4)))
+			end)
+		end
 		-- same as base: a tap on the green Claim sends IndexClaim once with the group's id (recorded on the base, whatever the
 		-- setup line says)
 		at(844, 390, true, "idx claim send", function(tag)
@@ -2094,6 +2567,45 @@ local function clientScenarios()
 			turn(844, 390)
 			check("turned back to 844x390 from the strip's end", "Y")
 		end)
+		-- (hc-indexrail, Review Focus 1) a resize with the window open, 1180x820 -> 1024x768 -> 1180x820 (the built rail, the
+		-- short-words rail, back): the layout re-decides and lands on the trees of a fresh open at each size (the row's words,
+		-- the card's tags and picture, Elements' word). The group meter is a SignKit.FitBlocks row like the footer's (the
+		-- file's head): the window sizes the row, and the kit splits it into blocks on the row's AbsoluteSize signal, which
+		-- the mock never fires for a Frame. So here the meter's blocks and their parts are read by name, class and text, as
+		-- the footer's are; the row's own line (the size the window gives it) is read as it is
+		local METER = "/GroupHeader/Progress/BlockRow/Block%d"
+		local function meterFolded(lines)
+			local out = {}
+			for i, line in ipairs(lines) do
+				local a, _, _, _, _, b = line:match(RECT)
+				out[i] = (a and line:find(METER)) and (a .. " (the FitBlocks row's split)" .. b) or line
+			end
+			return out
+		end
+		atGame(1024, 768, true, "idx turn tablet", function(tag)
+			feed({})
+			openFresh("Uncommon")
+			local P = parts()
+			local fresh1024 = tree(P.Holder)
+			local stood = P.Groups:GetAttribute("Rail") == true and P.Rewards:GetAttribute("ShortWords") == true
+			local how0 = fmt("1024: rail %s, short words %s", tostring(P.Groups:GetAttribute("Rail")), tostring(P.Rewards:GetAttribute("ShortWords")))
+			closeAll()
+			turn(1180, 820)
+			openFresh("Uncommon")
+			P = parts()
+			local fresh1180 = tree(P.Holder)
+			T.check(stood and P.Groups:GetAttribute("Rail") == true and P.Rewards:GetAttribute("ShortWords") ~= true,
+				tag .. ": (setup) the short-words rail at 1024x768, the built rail at 1180x820", how0)
+			turn(1024, 768)
+			local ok1, how1 = sameLines(meterFolded(fresh1024), meterFolded(tree(P.Holder)))
+			T.check(ok1, tag .. ": resized 1180x820 -> 1024x768 with the window open, the tree equals a fresh open at 1024x768", how1)
+			turn(1180, 820)
+			local ok2, how2 = sameLines(meterFolded(fresh1180), meterFolded(tree(P.Holder)))
+			T.check(ok2, tag .. ": resized back to 1180x820, the tree equals a fresh open at 1180x820", how2)
+		end)
+		-- (fix round 1 after the Fable gate, minors 4 and 6) an iPad Air turned to landscape (the strip to the built rail) and
+		-- the built rail resized to an iPad's portrait: the fresh-open trees
+		resizedLikeFresh({ { { 820, 1180 }, { 1180, 820 } }, { { 1180, 820 }, { 768, 1024 } } }, true, "idx turn ipad")
 		KC.flushErrors("hc_idx_turn")
 	end)
 
@@ -2237,6 +2749,100 @@ local function clientScenarios()
 		end
 		T.check(stood[1280] == true and stood[1366] == true, "idx pc floor: (control) the rail stands at 1280x600 and 1366x600", table.concat(seen, ", "))
 		T.check(#flips == 0, "idx pc floor: once the rail stands at a width of the sweep it stands at every wider one", table.concat(flips, "; "))
+		-- (hc-indexrail, decision 26 C) PC windows under the old floor: the rail at 1100x700 and 1200x700, its rows holding
+		-- (rowsHold) and Elements' word where it fits (decision 38); 1000x700 keeps the strip (the group titles beside their
+		-- meters are then the limit, by measure)
+		for _, wd in ipairs({ 1100, 1200 }) do
+			atGame(wd, 700, false, "idx pc rail", function(tag)
+				feed(REWARDS)
+				open("Rare")
+				local P = parts()
+				if railStands(tag, P) then
+					elementsWord(tag, P)
+					rowsHold(tag)
+				end
+			end)
+		end
+		atGame(1000, 700, false, "idx pc strip", function(tag)
+			feed(REWARDS)
+			open("Rare")
+			local P = parts()
+			T.check(P.Groups ~= nil and P.Groups:GetAttribute("Rail") ~= true and P.List.ScrollingDirection == Enum.ScrollingDirection.X,
+				tag .. ": the strip stands (the rail does not)", P.Groups and tostring(P.Groups:GetAttribute("Rail")) or "no Groups")
+		end)
+		-- same as today: the built rail at 1280x720, the pitch's three states; Elements' word there
+		atGame(1280, 720, false, "idx pc same 1280", function(tag)
+			asBase(tag, "rail_1280x720", threeTrees())
+			local P = parts()
+			if P.Groups and P.Groups:GetAttribute("Rail") == true then
+				elementsWord(tag, P)
+			end
+		end)
+		-- (hc-indexrail fix round 1, the merge gate's STOP) the same pin after a phone opened the Index first: the window's
+		-- rects at 1280x720 do not depend on what opened it before. NeonKit.CloseBlock grows the X to CloseMin screen px under
+		-- the smallest scale it has seen and never shrinks it: after the phone's 0.8 it stayed 55 design px at 1280x720's
+		-- 0.85 (a fresh open: 51.8), and H_fitHead placed Elements and sized the title from it (pets_rarity_on_lip, then
+		-- hc_idx_pc: Elements 1.6 px left, the title 1.7 px narrower). Compared only: record mode takes the record from the
+		-- case above, never from this one
+		if not recordMode() then
+			at(844, 390, true, "idx pc phone first", function(tag)
+				feed(REWARDS)
+				open("Rare")
+				local P = parts()
+				local grown = P.Close and P.Close.Size.X.Offset
+				T.check(P.Close ~= nil and shown(P.Close) and P.Groups ~= nil and P.Groups:GetAttribute("Rail") == true,
+					tag .. ": (setup) the Index stands on the phone's rail with its X", fmt("X %s design px", tostring(grown)))
+			end)
+			atGame(1280, 720, false, "idx pc same 1280 after a phone", function(tag)
+				asBase(tag, "rail_1280x720", threeTrees())
+				-- (fix round 1 after the Fable gate, minor 9) the X's own size, which the record reads by its centre only:
+				-- after the phone's 0.8 it is the Signboard's K.CLOSE design px or CloseMin screen px, whichever is larger,
+				-- as a fresh window's (e1be2b62: 55 design px, the phone's); and K.CLOSE is CloudUI's SIGN_CLOSE (a local
+				-- there: read from its source, so a change in CloudUI turns this red)
+				local P = parts()
+				local K = IC().Metrics
+				local s = P.Close and scaleOf(P.Close) or 1
+				local want = math.max(K.CLOSE, shared("SignKit").Sizes.CloseMin / s)
+				T.check(P.Close ~= nil and math.abs(P.Close.Size.X.Offset - want) < 0.01 and math.abs(P.Close.Size.Y.Offset - want) < 0.01
+					and math.abs(P.Close.AbsoluteSize.X - want * s) < 0.05,
+					tag .. ": the X is max(K.CLOSE, CloseMin / scale) design px square, as a fresh window's",
+					P.Close and fmt("X %s design px, %.2f screen px; want %.3f at scale %.3f", tostring(P.Close.Size), P.Close.AbsoluteSize.X, want, s) or "no X")
+				local src = readBytes("src/client/UI/CloudUI.lua") or ""
+				local signClose = tonumber(src:match("\nlocal SIGN_CLOSE = (%d+)"))
+				T.check(signClose ~= nil and signClose == K.CLOSE, tag .. ": K.CLOSE is CloudUI's SIGN_CLOSE (read from its source)",
+					fmt("K.CLOSE %s, SIGN_CLOSE %s", tostring(K.CLOSE), tostring(signClose)))
+			end)
+		end
+		-- (fix round 1 after the Fable gate, minor 3) the short words stand only with their line under the amount: never the
+		-- rail with the caption 'at 6 / 6' in the line's place (the look of the pitch's option A, not picked). The game's
+		-- measure never reaches that case (the line shows wherever the short words do), the renderer's Body, about 2%
+		-- narrower, did: PC 1040..1066x700 stood on the short words with the line's box under K.REWARD_SUB_MIN_W, so the
+		-- caption showed. Here every Body text measures 10% narrower than the game's, so the floor's word rules hold from
+		-- narrower windows: across PC widths at 700 tall, wherever the rail stands on its short words the line shows, its box
+		-- K.REWARD_SUB_MIN_W design px or more, and the caption does not. (setup) it stands on them somewhere in the sweep
+		local stoodShort = {}
+		for _, wd in ipairs({ 1040, 1050, 1060, 1066, 1072, 1100 }) do
+			faceFactor = 0.9
+			atGame(wd, 700, false, "idx pc short words line", function(tag)
+				feed({})
+				open("Uncommon")
+				local P = parts()
+				local K = IC().Metrics
+				if P.Groups and P.Groups:GetAttribute("Rail") == true and P.Rewards and P.Rewards:GetAttribute("ShortWords") == true then
+					stoodShort[#stoodShort + 1] = tostring(wd)
+					local cap = P.Rewards:FindFirstChild("AmountCaption")
+					local subW = P.Sub and P.Sub.AbsoluteSize.X / scaleOf(P.Sub) or 0
+					T.check(P.Sub ~= nil and shown(P.Sub) and P.Sub.Text ~= "" and subW >= K.REWARD_SUB_MIN_W - 0.01 and not (cap and shown(cap)),
+						tag .. ": the rail on its short words shows the line under the amount (its box K.REWARD_SUB_MIN_W design px or more), never the caption",
+						fmt("line %s %q %.1f design px; caption %s %q", tostring(P.Sub and shown(P.Sub)), P.Sub and P.Sub.Text or "", subW, tostring(cap and shown(cap)), cap and cap.Text or ""))
+				end
+			end)
+			faceFactor = 1
+		end
+		T.check(#stoodShort >= 1, "idx pc short words line: (setup) the rail stood on its short words at a width of the sweep", table.concat(stoodShort, ", "))
+		-- (fix round 1 after the Fable gate, minors 4 and 6) PC windows resized with the Index open: the fresh-open trees
+		resizedLikeFresh({ { { 1920, 1080 }, { 1280, 720 } }, { { 1920, 1080 }, { 1000, 700 } }, { { 1000, 700 }, { 1280, 720 } },
+			{ { 1200, 700 }, { 1080, 700 } }, { { 1100, 700 }, { 1920, 1080 } } }, false, "idx pc resized")
 		-- 1920x1080: the three-column window as on the base
 		at(1920, 1080, false, "idx pc wide", function(tag)
 			feed(REWARDS)
