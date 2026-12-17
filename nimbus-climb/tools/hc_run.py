@@ -53,7 +53,8 @@ HEARTBEAT_POLLS = 15       # repeat an unchanged wait reason every 15 polls (5 m
 KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-windows", "hc-arena", "hc-hatch",
                "hc-cards", "hc-trove", "hc-gate", "hc-saves", "hc-clock", "hc-luck", "hc-obby", "hc-tasks",
                "hc-dock-o1", "hc-dock-o2", "hc-index",  # wave 0c (PLAN.md 2.2 step 2b): the micro-lanes
-               "hc-dare", "hc-indexrail", "hc-fold")  # pitch4 (PLAN_pitch4.md): the three follow-up lanes
+               "hc-dare", "hc-indexrail", "hc-fold",  # pitch4 (PLAN_pitch4.md): the three follow-up lanes
+               "hc-pins")  # PLAN_hc-pins.md: the left minors' pins and the known reds (test-only)
 SUITE = "suite"
 GB = 1024.0 ** 3
 
