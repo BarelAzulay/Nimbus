@@ -1,34 +1,46 @@
 -- smoke_hc_cards_srv.lua: the held-calls lane `hc-cards`, item I2, SERVER stage (the win cards' "Leave / Again / Next
 -- floor" and "Play again / Try <next>"; built on the sister branch hc-cards-srv; the lane note:
--- .superpowers/held-calls/evidence/cards/lane_note_I2.md, revision 2, sections 4 to 11). Both worlds load this file
--- (ARGS.context picks the half; the client half is empty: the cards stage owns the client checks, in smoke_hc_cards.lua);
--- registered on its own hc(...) line in tools/smoke.py.
+-- .superpowers/held-calls/evidence/cards/lane_note_I2.md, revision 3, sections 4 to 11). Both worlds load this file
+-- (ARGS.context picks the half); registered on its own hc(...) line in tools/smoke.py.
 --
--- The nineteen server checks of the note's section 11. On the base (held-calls e0e040b0) sixteen are red and three
--- are green by design, each of the three with a logged red proof:
---   hc_i2_dungeon_next     "Next" / "Again" on DungeonRequest: the Open, Go and Off messages, the run that starts
+-- The twenty-two server checks of the note's section 11 [r3] and its one client check. On the base (held-calls
+-- e0e040b0) nineteen server checks and the client check are red and three server checks are green by design, each of
+-- the three with a logged red proof:
+--   hc_i2_dungeon_next     "Next" / "Again" on DungeonRequest: the birth Open, the For Open, Go, Off, the run that
+--                          starts; a party through the wait (the treasure entry, the exits, then the tap), V4's leavers
 --   hc_i2_exploits         X5 to X12, X23, X31 to X33: every refusal beside its positive control
---   hc_i2_restart_timing   X4, X26, X30, X32: when a run may start, and never two runs
+--   hc_i2_restart_timing   X4, X26 (with the wait's bound), X30, X32, W13: when a run may start, and never two runs
 --   hc_i2_unlucky          X10, X11, X15, X17, X18, X22: who is left out, with which one toast
 --   hc_i2_pay_same         GREEN ON THE BASE: a second run pays what a fresh run pays, exactly once (PAY_RECORD, made on
---                          e0e040b0 record-first; its red proof: NC_HC_I2_TAMPER=<case.key>)
+--                          e0e040b0 record-first with r3's setup; its red proof: NC_HC_I2_TAMPER=<case.key>)
 --   hc_i2_pay_path         the second run of hc_i2_pay_same went through the restart, not the pad
 --   hc_i2_seed_fresh       a restarted run shares no chest roll with the run it restarts (D11)
---   hc_i2_staggered        X1 to X3: who leads when the members walk out one by one
---   hc_i2_ack              X13 to X16, X24, X27 to X29, X31: the ack, the decline, their windows
+--   hc_i2_staggered        X1 to X3 [r3]: the leader at the clear keeps the lead (D4); the window opens at the last exit
+--   hc_i2_ack              X13 to X16, X24, X27 to X29, X31: the ack, the decline, their windows (OPEN and PENDING)
 --   hc_i2_begin_fail       X19 to X21: a start that fails leaves no party behind
---   hc_i2_messages         X34, O18: the three Restart payloads, `In`, and the obby's new fields
+--   hc_i2_messages         X34, O18, W8: the four Restart payloads (the birth Open, the For Open, Go, Off), `In`, the
+--                          obby's new fields, `Lead` per player (D23)
 --   hc_i2_obby_again       ObbyPick(level, "Restart"): play again, try the next level, the finish guard (O12)
 --   hc_i2_obby_exploits    O1 to O5, O13, O14, O17
---   hc_i2_obby_unlucky     O6 to O9, O16
---   hc_i2_obby_step        O6, O10, O11, O15: one real frame between the cleanup and the new match
+--   hc_i2_obby_unlucky     O6 to O9, O16, W17's obby hooks
+--   hc_i2_obby_step        O6, O10, O15: one real frame between the cleanup and the new match (O11 is T5 now)
 --   hc_i2_handoff          match.LeaderUserId: the pad's first player, a solo player, nil without the argument
 --   hc_i2_solo_only        X35, O19: the RestartParty switches, both settings
 --   hc_i2_pad_kept         GREEN ON THE BASE: the pad keeps its 30 stud range test (X25; red proof: a mutation run)
---   hc_i2_kept_bytes       GREEN ON THE BASE: the payers the stage must not edit keep their bytes (KEPT_BYTES; red proof:
---                          NC_HC_I2_TAMPER=kept.<n>)
--- White-box reads (tests only): DungeonService.St / .Dg, the record tables St.restarts / St.restartOf (fields Run, Leader,
--- Used, StartAt), match.LeaderUserId / match.Restart.
+--   hc_i2_kept_bytes       GREEN ON THE BASE: the payers the stage must not edit keep their bytes (KEPT_BYTES), and
+--                          Dg.onRoomEnd / Dg.enterTreasure are the base's with their one line out (red proof:
+--                          NC_HC_I2_TAMPER=kept.<n> / kept.onRoomEnd / kept.enterTreasure)
+--   hc_i2_wait             W1 to W17 [r3]: the "waiting for your party" state (D20), W17's dungeon hooks
+--   hc_i2_tutorial         T0 to T5 [r3]: no restart for a player whose tutorial is not done (D21)
+--   hc_i2_leader_rule      L1, L2 [r3]: the leader rule in one place (D4, D23)
+--   hc_i2_today_client     (client world, in the same smoke.py call) A1: today's client meets every new message and
+--                          field of the server run and acts as today
+-- Every player the factory makes has the tutorial done (the note, section 9 step 1: SetTutorial Step 99 + Reload,
+-- asserted); `fresh` opts out. White-box reads (tests only): DungeonService.St / .Dg, the record tables
+-- St.restarts / St.restartOf (fields Run, Phase, Leader, Members, Used, EndedAt, StartAt), match.LeaderUserId /
+-- match.Restart, the hooks Dg.restartBirth / restartRunEnd / restartLeave / restartBind / restartTick /
+-- restartShutdown, Dg.restartLeader / tutorialDone, MatchService.RestartLeader / TutorialDone / TutorialOverride /
+-- RestartEnded / RestartTick / RestartDetach, PortalService.LaunchLeader (the obby's hooks, W17).
 -- Plain Lua 5.1 syntax only.
 
 local TAMPER_VAR = "NC_HC_I2_TAMPER"
@@ -114,8 +126,33 @@ local function serverScenarios()
 		end)
 	end
 
-	-- a player with three level 5 pets on team 1; `best` = the dungeon floors already cleared
-	function H.playerId(name, userId, best)
+	-- (the note, section 9 step 1 [r3]) the tutorial done, the tools' own way (smoke_bug2_tutset.lua 92-94; Step 99 is
+	-- past every step, so the track resumes no chapter), asserted: without it D21 refuses every restart for the wrong
+	-- reason. One-way (F26): a player who had it is set back only by H.tutorialBack
+	function H.tutorialDone(p)
+		H.DS().SetTutorial(p, { Step = 99, Done = true, Gifted = true })
+		H.TSv().Reload(p)
+		advance(0.3)
+		local st = H.TSv().GetState(p)
+		return T.check(type(st) == "table" and st.Done == true, "(setup) " .. p.Name .. ": the tutorial is done (SetTutorial Step 99 + Reload)", type(st) == "table" and ("Done " .. tostring(st.Done) .. ", step " .. tostring(st.Id)) or "no state")
+	end
+	-- (T1's written set-back, F26) a done player back on the tutorial: step 20 "ring" (RingWon, which a test player with
+	-- Ring Best 0 does not meet); asserted: not done, on "ring", no chapter reward slipped in. Never step 17 "dungeon"
+	-- (it eases a solo run's room 1)
+	function H.tutorialBack(p)
+		local tokens0 = H.DS().GetTokens(p)
+		H.DS().SetTutorial(p, { Step = 20, Done = true, Gifted = true })
+		H.TSv().Reload(p)
+		advance(0.3)
+		local st = H.TSv().GetState(p)
+		return T.check(type(st) == "table" and st.Done == false and st.Id == "ring" and H.DS().GetTokens(p) == tokens0,
+			"(setup) " .. p.Name .. ": set back on the tutorial (step \"ring\", not done, Tokens unchanged)",
+			type(st) == "table" and ("Done " .. tostring(st.Done) .. ", step " .. tostring(st.Id) .. ", tokens " .. tostring(tokens0) .. " -> " .. tostring(H.DS().GetTokens(p))) or "no state")
+	end
+
+	-- a player with three level 5 pets on team 1; `best` = the dungeon floors already cleared; the tutorial done unless
+	-- `fresh` (a player who never had Done = true: T5's newcomer)
+	function H.playerId(name, userId, best, fresh)
 		local p = Mock.AddPlayer(name, userId)
 		advance(1.0)
 		local prof = H.DS().GetProfile(p)
@@ -131,11 +168,17 @@ local function serverScenarios()
 		if best and best > 0 then
 			H.best(p, best)
 		end
+		if fresh then
+			local st = H.TSv().GetState(p)
+			T.check(type(st) == "table" and st.Done == false, "(setup) " .. name .. ": a fresh player, the tutorial not done", type(st) == "table" and tostring(st.Done) or "no state")
+		else
+			H.tutorialDone(p)
+		end
 		return p
 	end
-	function H.player(name, best)
+	function H.player(name, best, fresh)
 		H.seq = H.seq + 1
-		return H.playerId(name .. H.seq, 993000 + H.seq, best)
+		return H.playerId(name .. H.seq, 993000 + H.seq, best, fresh)
 	end
 	-- `n` players, the first one may start floor 3 (Best 2)
 	function H.team(add, n, tag, best)
@@ -453,13 +496,15 @@ local function serverScenarios()
 	end
 	-- a cleared floor behind `players` (the leader first). how = "timer": the End for everybody, the run lets go 4 s later
 	-- (what the loop does at TreasureSeconds); "exit": everybody walks out through the Exit prompt, the leader last, in one
-	-- step (the run is finished at once). Returns the ended run, the log mark before its End, the End's time.
+	-- step (the run is finished at once). Returns the ended run, the log mark before its End, the End's time, and [r3]
+	-- the log mark before the treasure entry (the record's birth Open comes there, D20)
 	function H.cleared(players, floorIndex, how)
 		local run, why = H.floorRun(players, floorIndex)
 		if not run then
 			T.fail("(setup) no run on floor " .. tostring(floorIndex), tostring(why))
 			return nil
 		end
+		local markT = H.mark()
 		H.toTreasure(run)
 		local mark = H.mark()
 		if how == "exit" then
@@ -469,7 +514,39 @@ local function serverScenarios()
 		else
 			H.DGS().Dg.endRun(run, true, "Cleared")
 		end
-		return run, mark, H.now()
+		return run, mark, H.now(), markT
+	end
+	-- the record's phase ("Wait" / "Open" / "Pending"), or nil when there is none
+	function H.phase(id)
+		local rec = H.record(id)
+		return type(rec) == "table" and rec.Phase or nil
+	end
+	-- `p` walks out of the treasure room through the Exit prompt
+	function H.out(p)
+		return H.DGS().Quit(p)
+	end
+	-- the "Restart" messages of every kind `p` got for record `id` after `mark`, as one line ("Open", "For", "Go", "Off")
+	function H.kinds(p, mark, id)
+		local out = {}
+		for _, e in ipairs(H.restart(p, nil, mark, id)) do
+			local pl = e.payload
+			out[#out + 1] = (pl.Open == true and (pl.For ~= nil and "For" or "Open")) or (pl.Go == true and "Go") or (pl.Off == true and "Off") or "?"
+		end
+		return table.concat(out, ",")
+	end
+	-- a hook of the restart, swapped for one that raises (W17); returns the function that puts it back (the scenario's
+	-- undo list puts it back too, whatever fails), or nil when the hook is not there (asserted: red on the base)
+	function H.raising(tbl, key, label)
+		if not T.check(type(tbl) == "table" and type(tbl[key]) == "function", label .. ": the hook " .. key .. " exists") then
+			return nil
+		end
+		local real = tbl[key]
+		H.swap(tbl, key, function()
+			error("hc_i2 W17: " .. key .. " raises on purpose")
+		end)
+		return function()
+			tbl[key] = real
+		end
 	end
 	-- every run ended without a record (an "Error" end opens none), the ones already ending let go
 	function H.settle()
@@ -690,15 +767,21 @@ local function serverScenarios()
 	S.hc_i2_dungeon_next = H.scenario("hc_i2_dungeon_next", function(add)
 		local L = add(H.player("NextSolo", 2))
 		-- 1. solo, the timer path: the Open, "Next" 1.5 s after the End, the run when the ended one lets go
-		local run, mark, e = H.cleared({ L }, 3, "timer")
+		local run, mark, e, markT = H.cleared({ L }, 3, "timer")
 		if not run then
 			return
 		end
 		local id = run.Id
 		advance(0.1)
+		-- [r3] the birth at the treasure entry (an Open without For), then the For Open in the End's own step, after it
+		local born = H.restart(L, "Open", markT, id)
+		local birth = born[1] and born[1].payload or {}
+		T.check(#born >= 1 and born[1].time < e - 1e-6 and birth.Role == "Solo" and birth.Floor == 3 and birth.Next == 4 and birth.For == nil,
+			"dungeon next: the treasure entry births the record: an Open without For ({ Id, Open, Role = Solo, Floor = 3, Next = 4 }) before the End", H.show(birth))
 		local open = H.lastRestart(L, "Open", mark) or {}
 		T.check(open.Id == id and open.Open == true and open.Role == "Solo" and open.Floor == 3 and open.Next == 4 and open.For == WINDOW,
-			"dungeon next: a cleared solo floor 3 opens the record: { Id, Open, Role = Solo, Floor = 3, Next = 4, For = 30 }", H.show(open))
+			"dungeon next: the run's end opens the window: { Id, Open, Role = Solo, Floor = 3, Next = 4, For = 30 }", H.show(open))
+		T.eq(H.kinds(L, markT, id), "Open,For", "dungeon next: the solo player's Restart messages so far: the birth Open, then the For Open")
 		T.eq(#H.dstates(L, "End", mark), 1, "dungeon next: the End card is sent once, as today")
 		H.at(e + 1.5)
 		local markA = H.mark()
@@ -732,14 +815,17 @@ local function serverScenarios()
 		H.settle()
 		-- 3. a party of two: the roles, the member's ack, the 3.5 s
 		local M = add(H.player("NextMate", 0))
-		local runP, markP, eP = H.cleared({ L, M }, 3, "timer")
+		local runP, markP, eP, markPT = H.cleared({ L, M }, 3, "timer")
 		if not runP then
 			return
 		end
 		advance(0.1)
+		local bL, bM = (H.restart(L, "Open", markPT, runP.Id)[1] or {}).payload or {}, (H.restart(M, "Open", markPT, runP.Id)[1] or {}).payload or {}
+		T.check(bL.Role == "Leader" and bL.For == nil and bL.Next == 4 and bM.Role == "Member" and bM.For == nil and bM.Next == nil,
+			"dungeon next: a party's birth Opens at the treasure entry: Leader with Next, Member without, neither with For", H.show(bL) .. " / " .. H.show(bM))
 		local oL, oM = H.lastRestart(L, "Open", markP) or {}, H.lastRestart(M, "Open", markP) or {}
-		T.check(oL.Role == "Leader" and oL.Next == 4 and oM.Role == "Member" and oM.Next == nil and oM.Floor == 3 and oM.Id == runP.Id,
-			"dungeon next: a party's record: the leader's Open says Leader and Next, the member's says Member and no Next", H.show(oL) .. " / " .. H.show(oM))
+		T.check(oL.Role == "Leader" and oL.Next == 4 and oL.For == WINDOW and oM.Role == "Member" and oM.Next == nil and oM.Floor == 3 and oM.Id == runP.Id and oM.For == WINDOW,
+			"dungeon next: a party's window (the timer path): the leader's For Open says Leader and Next, the member's says Member and no Next", H.show(oL) .. " / " .. H.show(oM))
 		H.at(eP + 1.5)
 		local markG = H.mark()
 		local okN, whyN = H.ask(L, "Next", runP.Id)
@@ -756,6 +842,61 @@ local function serverScenarios()
 		T.check(#H.restart(M, "Off", markG) == 0 and #H.toasts(M, markG) == 0 and #H.toasts(L, markG) == 0, "dungeon next: ... no Off and no toast for anybody who came")
 		local okAll, whyAll = H.oneActivity({ L, M })
 		T.check(okAll, "dungeon next: one activity a player", whyAll)
+		H.settle()
+		-- 4. [r3] a party through the wait: the treasure entry, the exits (the leader at the clear first), then the tap.
+		-- V4's leavers in r3's form: O left before the treasure room (out, never told); M walked out of the treasure room
+		-- and acked (in); N walked out last and never acked (out, one Off)
+		local N = add(H.player("NextThird", 0))
+		local O = add(H.player("NextGone", 0))
+		advance(1.6)
+		local runW = H.floorRun({ L, M, N, O }, 3)
+		if not runW then
+			T.fail("(setup) dungeon next: no party run of four")
+			return
+		end
+		local markW = H.mark()
+		for room = 1, 3 do
+			H.roomEnds(runW, room)
+		end
+		H.out(O) -- before the clear
+		advance(0.2)
+		H.roomEnds(runW, 4)
+		H.DGS().Dg.enterTreasure(runW)
+		advance(0.1)
+		local wL, wM, wN = H.lastRestart(L, "Open", markW, runW.Id) or {}, H.lastRestart(M, "Open", markW, runW.Id) or {}, H.lastRestart(N, "Open", markW, runW.Id) or {}
+		T.check(wL.Role == "Leader" and wL.For == nil and wL.Next == 4 and wM.Role == "Member" and wM.For == nil and wN.Role == "Member" and wN.For == nil and H.phase(runW.Id) == "Wait",
+			"dungeon next: the treasure entry births the record in WAIT: an Open without For to the leader at the clear and to each member inside", H.show(wL) .. " / " .. H.show(wM) .. " / " .. H.show(wN))
+		T.eq(#H.restart(O, nil, markW), 0, "dungeon next V4: the member who left before the treasure room gets no Restart message")
+		H.out(L) -- the leader at the clear walks out first
+		advance(0.2)
+		local snapW = H.snapshot({ L, M, N })
+		local okW, whyW = H.ask(L, "Next", runW.Id)
+		T.check(okW == false and whyW == "Waiting for the party" and H.phase(runW.Id) == "Wait", "dungeon next: the leader's tap while the party is still inside is refused \"Waiting for the party\"; the record still waits", tostring(whyW))
+		H.untouched("dungeon next (the tap in the wait)", { L, M, N }, snapW)
+		H.out(M)
+		advance(1.0)
+		local markF = H.mark()
+		H.out(N) -- the last one inside: the run ends, the window opens
+		local eW = H.now()
+		local fL, fM, fN = H.lastRestart(L, "Open", markF, runW.Id) or {}, H.lastRestart(M, "Open", markF, runW.Id) or {}, H.lastRestart(N, "Open", markF, runW.Id) or {}
+		T.check(fL.For == WINDOW and fM.For == WINDOW and fN.For == WINDOW and fL.Role == "Leader" and H.phase(runW.Id) == "Open", "dungeon next: the last exit opens the window: the For Open (For = 30) to all three, in that step",
+			H.show(fL) .. " / " .. H.show(fM) .. " / " .. H.show(fN))
+		H.at(eW + 1)
+		local markG2 = H.mark()
+		local a = H.now()
+		local okG, whyG = H.ask(L, "Next", runW.Id)
+		local gM2, gN2 = H.lastRestart(M, "Go", markG2, runW.Id) or {}, H.lastRestart(N, "Go", markG2, runW.Id) or {}
+		T.check(okG == true and gM2.In == NOTE and gN2.In == NOTE and gM2.Floor == 4 and gN2.Floor == 4, "dungeon next: after the last exit the leader's tap is accepted; the Go reaches both members who walked out (floor 4, In = 3)",
+			tostring(whyG) .. " " .. H.show(gM2) .. " / " .. H.show(gN2))
+		advance(0.2)
+		local ackW = H.now()
+		H.ask(M, "Stay", true, runW.Id) -- N never acks
+		local rW = H.started(L, a, ackW)
+		T.check(rW ~= nil and rW.Floor == 4 and H.St().runOf[M] == rW and #rW.Order == 2, "dungeon next V4: the member who walked out of the treasure room and acked is in the new run on floor 4")
+		T.check(rW ~= nil and H.St().runOf[N] == nil and not H.bound(N) and #H.restart(N, "Off", markG2, runW.Id) == 1 and #H.toasts(N, markG2) == 0, "dungeon next V4: the member who walked out and never acked is out: one Off, no toast")
+		T.check(rW ~= nil and H.St().runOf[O] == nil and #H.restart(O, nil, markW) == 0, "dungeon next V4: the member who left before the treasure room is not in it and was never told")
+		local okW2, whyW2 = H.oneActivity({ L, M, N, O })
+		T.check(okW2, "dungeon next: one activity a player (the four)", whyW2)
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -969,6 +1110,68 @@ local function serverScenarios()
 		T.check(okC == true and H.St().runOf[L] == nil and H.runCount() == 0, "exploits X12: a shutdown while a restart is pending: nothing starts", tostring(whyC))
 	end
 
+	-- X12 [r3, critic 11]: SetClosing (no Shutdown) while the record waits, then the last member walks out: the run's
+	-- end opens nothing; the control (closing off) gets the For. Then a Shutdown while the record waits
+	function X.closingWait(add, L)
+		local M = add(H.player("NextCloseMate", 0))
+		for pass = 1, 2 do
+			advance(1.6)
+			local run = H.floorRun({ L, M }, 3)
+			if not run then
+				T.fail("(setup) X12: no run")
+				return
+			end
+			local markT = H.mark()
+			H.toTreasure(run)
+			H.out(L)
+			advance(0.2)
+			local waiting = H.phase(run.Id) == "Wait"
+			if pass == 2 then
+				H.DGS().SetClosing(true)
+			end
+			local markE = H.mark()
+			H.out(M) -- the last one inside
+			advance(0.2)
+			if pass == 1 then
+				local f = H.lastRestart(L, "Open", markE, run.Id) or {}
+				T.check(waiting and f.For == WINDOW and (H.lastRestart(M, "Open", markE, run.Id) or {}).For == WINDOW and H.phase(run.Id) == "Open",
+					"exploits X12 (control): closing off, the last exit opens the window (the For arrives)", H.kinds(L, markT, run.Id))
+			else
+				H.DGS().SetClosing(false)
+				T.check(waiting and H.record(run.Id) == nil and #H.restart(L, "Open", markE, run.Id) == 0 and #H.restart(M, "Open", markE, run.Id) == 0
+					and #H.restart(L, "Off", markE, run.Id) == 1 and #H.restart(M, "Off", markE, run.Id) == 1,
+					"exploits X12: SetClosing while the record waits, then the last exit: the run's end opens nothing (no For), one Off each", H.kinds(L, markT, run.Id) .. " / " .. H.kinds(M, markT, run.Id))
+				advance(1.6)
+				local snap = H.snapshot({ L, M })
+				local ok, why = H.ask(L, "Again", run.Id)
+				T.check(ok == false and why == OVER, "exploits X12: ... and the leader's tap afterwards: \"The run is over\"", tostring(why))
+				H.untouched("exploits X12 (closing in the wait)", { L, M }, snap)
+			end
+			H.settle()
+		end
+		-- a Shutdown while the record waits: dead, one Off each, nothing starts
+		advance(1.6)
+		local runS = H.floorRun({ L, M }, 3)
+		if not runS then
+			T.fail("(setup) X12: no run for the shutdown")
+			return
+		end
+		local markS = H.mark()
+		H.toTreasure(runS)
+		local waitingS = H.phase(runS.Id) == "Wait"
+		local markD = H.mark()
+		H.DGS().Shutdown()
+		H.DGS().SetClosing(false)
+		advance(0.5)
+		T.check(waitingS and H.record(runS.Id) == nil and #H.restart(L, "Off", markD, runS.Id) == 1 and #H.restart(M, "Off", markD, runS.Id) == 1 and #H.restart(L, "Open", markD, runS.Id) == 0,
+			"exploits X12: a Shutdown while the record waits: dead, one Off each, never a For", H.kinds(L, markS, runS.Id))
+		advance(1.6)
+		local snapS = H.snapshot({ L, M })
+		local okS, whyS = H.ask(L, "Again", runS.Id)
+		T.check(okS == false and whyS == OVER and H.runCount() == 0, "exploits X12: ... nothing starts afterwards (\"The run is over\")", tostring(whyS))
+		H.untouched("exploits X12 (a shutdown in the wait)", { L, M }, snapS)
+	end
+
 	function X.flood(L)
 		local run = H.cleared({ L }, 3, "exit")
 		if not run then
@@ -1018,21 +1221,50 @@ local function serverScenarios()
 		H.settle()
 	end
 
-	function X.errorEnd(L)
-		local run = H.floorRun({ L }, 3)
+	-- X5 [r3]: a run that ends "Error" after the clear: once in the walk to the boss room's door (no record was ever
+	-- born), once in the treasure room (the WAIT record dies: one Off to each member, never a For)
+	function X.errorEnd(add, L)
+		local M = add(H.player("NextErrMate", 0))
+		advance(1.6)
+		local run = H.floorRun({ L, M }, 3)
 		if not run then
+			T.fail("(setup) X5: no run")
 			return
 		end
-		H.toTreasure(run)
 		local mark = H.mark()
-		H.DGS().Dg.endRun(run, false, "Error") -- the watchdog's end, after the clear
+		for room = 1, 4 do
+			H.roomEnds(run, room)
+		end
+		H.DGS().Dg.endRun(run, false, "Error") -- the watchdog's end, in the walk to the treasure room's door
 		advance(RETURN + 0.5)
-		T.check(run.Cleared == true and run.EndReason == "Error", "(setup) X5: the floor was cleared before the Error end")
-		T.eq(#H.restart(L, nil, mark), 0, "exploits X5: a run that ends \"Error\" after the clear opens no record (no Restart message)")
-		local snap = H.snapshot({ L })
+		T.check(run.Cleared == true and run.EndReason == "Error" and run.State == "Ending", "(setup) X5: the floor was cleared, then the run ended \"Error\" before the treasure room")
+		T.check(#H.restart(L, nil, mark) == 0 and #H.restart(M, nil, mark) == 0 and H.record(run.Id) == nil, "exploits X5: before the treasure room no record was born: no Restart message to anybody")
+		local snap = H.snapshot({ L, M })
 		local ok, why = H.ask(L, "Again", run.Id)
 		T.check(ok == false and why == OVER, "exploits X5: ... and \"Again\" for it is refused \"The run is over\"", tostring(why))
-		H.untouched("exploits X5", { L }, snap)
+		H.untouched("exploits X5 (before the treasure)", { L, M }, snap)
+		-- in the treasure room: the control first (the record is born), then the Error end
+		advance(1.6)
+		local run2 = H.floorRun({ L, M }, 3)
+		if not run2 then
+			T.fail("(setup) X5: no second run")
+			return
+		end
+		local markT = H.mark()
+		H.toTreasure(run2)
+		local born = H.phase(run2.Id) == "Wait" and #H.restart(L, "Open", markT, run2.Id) == 1 and #H.restart(M, "Open", markT, run2.Id) == 1
+		T.check(born, "exploits X5 (control): the treasure entry births the record (a birth Open to each member)")
+		local markE = H.mark()
+		H.DGS().Dg.endRun(run2, false, "Error")
+		advance(RETURN + 0.5)
+		T.check(run2.EndReason == "Error", "(setup) X5: the run ended \"Error\" in the treasure room", tostring(run2.EndReason))
+		T.check(H.record(run2.Id) == nil and #H.restart(L, "Off", markE, run2.Id) == 1 and #H.restart(M, "Off", markE, run2.Id) == 1 and #H.restart(L, "Open", markE, run2.Id) == 0 and #H.restart(M, "Open", markE, run2.Id) == 0,
+			"exploits X5: in the treasure room the WAIT record dies with the Error end: one Off to each member, never a For", H.kinds(L, markT, run2.Id) .. " / " .. H.kinds(M, markT, run2.Id))
+		T.check(#H.toasts(L, markE) == 0 and #H.toasts(M, markE) == 0, "exploits X5: ... and no toast to anybody (4.5: a record that dies in the wait)", table.concat(H.toasts(L, markE), " | "))
+		local snap2 = H.snapshot({ L, M })
+		local ok2, why2 = H.ask(L, "Again", run2.Id)
+		T.check(ok2 == false and why2 == OVER, "exploits X5: ... and \"Again\" for it is refused \"The run is over\"", tostring(why2))
+		H.untouched("exploits X5 (in the treasure)", { L, M }, snap2)
 	end
 
 	function X.rejoinLeader(add)
@@ -1067,9 +1299,10 @@ local function serverScenarios()
 		X.provisional(L)
 		X.otherParty(L)
 		X.closing(L)
+		X.closingWait(add, L)
 		X.flood(L)
 		X.boundElsewhere(L)
-		X.errorEnd(L)
+		X.errorEnd(add, L)
 		X.rejoinLeader(add)
 	end)
 
@@ -1185,7 +1418,70 @@ local function serverScenarios()
 				"restart timing X32: 1 s after the ended run's watchdog (End + 7 s) the start is given up: the leader's one toast, an Off, the record dead")
 		end
 		H.settle()
-		-- 7. X26: after the leader leaves the game the record is gone
+		-- 7. [r3] W13: the window's edge (D22), in three runs of the case
+		advance(1.6)
+		local runW1, _, eW1 = H.cleared({ L }, 3, "exit")
+		if not runW1 then
+			return
+		end
+		H.at(eW1 + WINDOW + 0.4)
+		local okW1, whyW1 = H.ask(L, "Again", runW1.Id)
+		local rW1 = H.St().runOf[L]
+		T.check(okW1 == true and rW1 ~= nil and rW1 ~= runW1, "restart timing W13: a tap at EndedAt + 30.4 s is accepted (and starts the run)", tostring(whyW1))
+		H.settle()
+		advance(1.6)
+		local runW2, _, eW2 = H.cleared({ L }, 3, "exit")
+		if not runW2 then
+			return
+		end
+		-- the tick's own cleanup held back: the refusal must come from the accept's own test of the time
+		local dg = H.DGS().Dg
+		if T.check(type(dg.restartTick) == "function", "restart timing W13: the restart's tick hook (Dg.restartTick) exists") then
+			H.at(eW2 + WINDOW + 0.3)
+			local realTick = H.swap(dg, "restartTick", function() end)
+			H.at(eW2 + WINDOW + 0.6)
+			local snapW2 = H.snapshot({ L })
+			local okW2, whyW2 = H.ask(L, "Again", runW2.Id)
+			dg.restartTick = realTick
+			T.check(okW2 == false and whyW2 == OVER, "restart timing W13: a tap at EndedAt + 30.6 s is refused \"The run is over\" by the accept itself (the tick's cleanup held back)", tostring(whyW2))
+			H.untouched("restart timing W13 (30.6 s)", { L }, snapW2)
+		end
+		H.settle()
+		advance(1.6)
+		local runW3, markW3, eW3 = H.cleared({ L, M }, 3, "exit")
+		if not runW3 then
+			return
+		end
+		H.at(eW3 + WINDOW + 0.4)
+		local liveAt = H.record(runW3.Id) ~= nil
+		H.at(eW3 + WINDOW + 1.0)
+		T.check(liveAt and H.record(runW3.Id) == nil and not H.holds(L) and not H.holds(M), "restart timing W13: the record lives to EndedAt + 30.5 s and is gone by + 31 s")
+		T.check(#H.restart(L, "Off", markW3, runW3.Id) == 1 and #H.restart(M, "Off", markW3, runW3.Id) == 1 and #H.toasts(L, markW3) == 0 and #H.toasts(M, markW3) == 0,
+			"restart timing W13: ... and every member had one Off by then, no toast", H.kinds(L, markW3, runW3.Id) .. " / " .. H.kinds(M, markW3, runW3.Id))
+		-- 8. [r3] X26: a WAIT record never outlives its run (the treasure timer ends it), and the For comes in that step
+		advance(1.6)
+		local runX = H.floorRun({ L, M }, 3)
+		if not runX then
+			T.fail("(setup) restart timing: no run for the wait's bound")
+			return
+		end
+		for room = 1, 4 do
+			H.roomEnds(runX, room)
+		end
+		local tEntry = H.now()
+		local markX = H.mark()
+		H.DGS().Dg.enterTreasure(runX)
+		local bc = H.req("shared/BattleCatalog")
+		local ts = (bc and type(bc.Dungeon) == "table" and tonumber(bc.Dungeon.TreasureSeconds)) or 45
+		H.at(tEntry + ts - 0.5)
+		local waiting = H.phase(runX.Id) == "Wait" and runX.State == "Treasure" and #H.restart(M, "Open", markX, runX.Id) == 1
+		H.at(tEntry + ts + LOOP + 0.1)
+		local ph = H.phase(runX.Id)
+		T.check(waiting, "restart timing X26 (control): half a second before the treasure timer the record still waits (one birth Open, no For)")
+		T.check(runX.State == "Ending" and runX.EndReason == "Cleared" and (ph == "Open" or ph == nil), "restart timing X26: 45 s after the treasure entry plus one loop the WAIT record is OPEN or dead", tostring(ph) .. ", run " .. tostring(runX.State))
+		T.check(#H.restart(L, "Open", markX, runX.Id) == 2 and (H.lastRestart(M, "Open", markX, runX.Id) or {}).For == WINDOW, "restart timing X26: ... the timer's End brought the For Open to everybody still inside")
+		H.settle()
+		-- 9. X26: after the leader leaves the game the record is gone
 		advance(1.6)
 		local runG, markG = H.cleared({ L, M }, 3, "exit")
 		if not runG then
@@ -1253,9 +1549,9 @@ local function serverScenarios()
 		H.settle()
 	end
 
-	function X.queued(add, L, M)
+	function X.queued(add, L, M, M2)
 		local O = add(H.player("UnluckyHost", 0))
-		local run = H.cleared({ L, M }, 3, "exit")
+		local run = H.cleared({ L, M, M2 }, 3, "exit")
 		if not run then
 			return
 		end
@@ -1271,13 +1567,20 @@ local function serverScenarios()
 		local okJ, whyJ = H.DGS().JoinParty(M, O.UserId)
 		T.check(okJ == true and H.St().joinQueue[M] ~= nil, "(setup) X18: the member waits in another party's join queue", tostring(whyJ))
 		local markA = H.mark()
+		local a = H.now()
 		local ok, why = H.ask(L, "Again", run.Id)
 		advance(0.1)
+		-- [r3, critic 8] busy at the accept: no Go, so no note; an ack sent anyway is not taken. M2 (free) is asked
+		local goNow, offNow, go2 = #H.restart(M, "Go", markA), #H.restart(M, "Off", markA), #H.restart(M2, "Go", markA)
+		local ackAt = H.now()
+		H.ask(M2, "Stay", true, run.Id)
 		H.ask(M, "Stay", true, run.Id)
-		advance(NOTE + GRACE + LOOP + 0.2)
-		local r = H.St().runOf[L]
-		T.check(ok == true and r ~= nil and r ~= host and r.Members[M.UserId] == nil and H.St().runOf[M] == nil, "unlucky X18: a member waiting in another party's join queue is skipped", tostring(why))
-		T.check(#H.toasts(M, markA) == 0 and #H.restart(M, "Off", markA) == 1, "unlucky X18: ... with no toast, and one Off", table.concat(H.toasts(M, markA), " | "))
+		local r = H.started(L, a, ackAt)
+		T.check(ok == true and goNow == 0 and offNow == 0 and go2 == 1, "unlucky X18: a member waiting in another party's join queue at the accept gets no Go (busy) and no Off yet; the free member gets the Go", tostring(why))
+		T.check(ok == true and r ~= nil and r ~= host and r.Members[M.UserId] == nil and H.St().runOf[M] == nil and H.St().runOf[M2] == r, "unlucky X18: ... is skipped at the start; the run starts with the rest", tostring(why))
+		local offs = H.restart(M, "Off", markA)
+		T.check(r ~= nil and #H.toasts(M, markA) == 0 and #offs == 1 and offs[1].time >= r.Started - 1e-6 and #H.restart(M, "Go", markA) == 0, "unlucky X18: ... with no toast, and exactly one Off, at the start",
+			table.concat(H.toasts(M, markA), " | ") .. " / " .. H.kinds(M, markA, run.Id))
 		T.check(H.St().joinQueue[M] ~= nil, "unlucky X18: ... and their place in that queue is kept")
 		H.St().joinQueue[M] = nil
 		H.settle()
@@ -1365,7 +1668,7 @@ local function serverScenarios()
 		local L, M1, M2 = t[1], t[2], t[3]
 		X.farAndSilent(L, M1, M2)
 		X.noCharacter(L, M1)
-		X.queued(add, L, M1)
+		X.queued(add, L, M1, M2)
 		X.allOut(L, M1)
 		X.leaderBusy(L, M1)
 	end)
@@ -1376,75 +1679,100 @@ local function serverScenarios()
 	S.hc_i2_staggered = H.scenario("hc_i2_staggered", function(add)
 		local t = H.team(add, 3, "Stagger")
 		local A, B, C = t[1], t[2], t[3]
-		-- X1: the first leader walks out first, the heir last (12 s later)
+		-- X1 [r3]: the leader at the clear (A) walks out first; the heir (B, the base's re-key) walks out last
 		local run = H.floorRun({ A, B, C }, 3)
 		if not run then
 			T.fail("(setup) staggered: no run")
 			return
 		end
+		local markT = H.mark()
 		H.toTreasure(run)
-		local mark = H.mark()
-		H.DGS().Quit(A)
+		local bA, bB = H.lastRestart(A, "Open", markT, run.Id) or {}, H.lastRestart(B, "Open", markT, run.Id) or {}
+		T.check(bA.Role == "Leader" and bA.Next == 4 and bB.Role == "Member" and bB.Next == nil, "staggered X1: at the treasure entry the leader at the clear is the record's leader", H.show(bA) .. " / " .. H.show(bB))
+		H.out(A)
 		advance(0.5)
-		T.eq(#H.restart(A, nil, mark), 0, "staggered: the first one out has no record yet (their End is today's card)")
-		advance(11.5)
-		H.DGS().Quit(C)
+		local party = H.St().partyOf[B]
+		T.check(party ~= nil and party.Leader == B, "(setup) staggered X1: the base re-keyed the party to the heir B")
+		local snap = H.snapshot({ A, B, C })
+		local okA1, whyA1 = H.ask(A, "Next", run.Id)
+		local okB1, whyB1 = H.ask(B, "Next", run.Id)
+		T.check(okA1 == false and whyA1 == "Waiting for the party", "staggered X1: the leader at the clear taps while the heir is inside: \"Waiting for the party\"", tostring(whyA1))
+		T.check(okB1 == false and whyB1 == "Only the leader starts the run", "staggered X1: the heir's \"Next\" while inside: \"Only the leader starts the run\" (no heir leads a restart)", tostring(whyB1))
+		H.untouched("staggered X1 (the wait)", { A, B, C }, snap)
+		H.out(C)
 		advance(0.5)
-		H.DGS().Quit(B)
+		H.out(B)
 		local e = H.now()
 		advance(0.1)
-		local oA, oB, oC = H.lastRestart(A, "Open", mark) or {}, H.lastRestart(B, "Open", mark) or {}, H.lastRestart(C, "Open", mark) or {}
-		T.check(oB.Role == "Leader" and oA.Role == "Member" and oC.Role == "Member" and oA.Id == run.Id and oB.Next == 4 and oA.Next == nil,
-			"staggered X1: the heir who walked out last leads the record; the first leader is a member of it", H.show(oA) .. " / " .. H.show(oB))
-		advance(1.6)
-		local snap = H.snapshot({ A, B, C })
-		local okA, whyA = H.ask(A, "Next", run.Id)
-		T.check(okA == false and whyA == "Only the leader starts the run", "staggered X1: the first leader's \"Next\" is refused \"Only the leader starts the run\"", tostring(whyA))
-		H.untouched("staggered X1", { A, B, C }, snap)
-		H.at(e + 20)
-		local okB, whyB = H.ask(B, "Next", run.Id)
-		T.check(okB == true, "staggered X2: the heir's \"Next\" 20 s after the last exit (32 s after the first End) is accepted: the 30 s count from the last one out", tostring(whyB))
+		local oA, oB, oC = H.lastRestart(A, "Open", markT, run.Id) or {}, H.lastRestart(B, "Open", markT, run.Id) or {}, H.lastRestart(C, "Open", markT, run.Id) or {}
+		T.check(oA.Role == "Leader" and oA.For == WINDOW and oB.Role == "Member" and oB.For == WINDOW and oC.Role == "Member" and oC.For == WINDOW and oA.Next == 4 and oB.Next == nil,
+			"staggered X1: the heir's exit opens the window, still led by the leader at the clear", H.show(oA) .. " / " .. H.show(oB))
+		H.at(e + 1.6)
+		local snapB = H.snapshot({ A, B, C })
+		local okB2, whyB2 = H.ask(B, "Next", run.Id)
+		T.check(okB2 == false and whyB2 == "Only the leader starts the run", "staggered X1: the heir's \"Next\" after their exit: \"Only the leader starts the run\"", tostring(whyB2))
+		H.untouched("staggered X1 (the heir)", { A, B, C }, snapB)
+		local markG = H.mark()
+		local a = H.now()
+		local okA2, whyA2 = H.ask(A, "Next", run.Id)
 		advance(0.1)
-		H.ask(C, "Stay", true, run.Id)
-		advance(NOTE + GRACE + LOOP + 0.2)
-		local r = H.St().runOf[B]
-		T.check(r ~= nil and r.Floor == 4 and H.St().runOf[C] == r and H.St().runOf[A] == nil, "staggered X1: the heir's run starts (floor 4) with the member who acked")
+		local ackAt = H.now()
+		H.ask(B, "Stay", true, run.Id)
+		local r = H.started(A, a, ackAt)
+		T.check(okA2 == true and r ~= nil and r.Floor == 4 and H.St().runOf[B] == r and H.St().runOf[C] == nil, "staggered X1: the leader at the clear's tap after the last exit starts floor 4, the heir in it (acked)", tostring(whyA2))
+		T.check(#H.restart(C, "Off", markG, run.Id) == 1 and #H.toasts(C, markG) == 0, "staggered X1: ... the member who did not ack gets one Off, no toast")
 		H.settle()
-		-- X2: real times. A walks out, B 6 s later, C (last) 15 s after A; C taps 1 s later; B acks, A's card is gone
-		advance(1.6)
-		local run2 = H.floorRun({ A, B, C }, 3)
-		if not run2 then
-			T.fail("(setup) staggered X2: no run")
-			return
+		-- X2 [r3]: real times. A walks out, B 6 s later, C (last) 15 s after A; A taps 1 s after C's exit; B and C ack
+		for pass = 1, 2 do
+			advance(1.6)
+			local run2 = H.floorRun({ A, B, C }, 3)
+			if not run2 then
+				T.fail("(setup) staggered X2: no run")
+				return
+			end
+			H.toTreasure(run2)
+			local mark2 = H.mark()
+			local t0 = H.now()
+			H.out(A)
+			H.at(t0 + 6)
+			H.out(B)
+			H.at(t0 + 15)
+			H.out(C)
+			local e2 = H.now()
+			local fA, evA = H.lastRestart(A, "Open", mark2, run2.Id)
+			local fB, evB = H.lastRestart(B, "Open", mark2, run2.Id)
+			local fC, evC = H.lastRestart(C, "Open", mark2, run2.Id)
+			local rec = H.record(run2.Id)
+			local inStep = evA and evB and evC and math.abs(evA.time - e2) < 1e-6 and math.abs(evB.time - e2) < 1e-6 and math.abs(evC.time - e2) < 1e-6
+			T.check(fA ~= nil and fA.For == WINDOW and fB ~= nil and fB.For == WINDOW and fC ~= nil and fC.For == WINDOW and inStep,
+				"staggered X2 (run " .. pass .. "): the For reaches A, B and C in C's exit step", H.show(fA) .. " / " .. H.show(fC))
+			T.check(type(rec) == "table" and type(rec.EndedAt) == "number" and math.abs(rec.EndedAt - e2) < 0.05, "staggered X2 (run " .. pass .. "): EndedAt is the last exit (15 s after A's End), the 30 s count from there",
+				type(rec) == "table" and tostring(rec.EndedAt and (rec.EndedAt - t0)) or "no record")
+			H.at(e2 + 1)
+			local markT2 = H.mark()
+			local a2 = H.now()
+			local okT, whyT = H.ask(A, "Again", run2.Id)
+			local gB, gC = H.lastRestart(B, "Go", markT2), H.lastRestart(C, "Go", markT2)
+			T.check(okT == true and gB ~= nil and gC ~= nil and gB.In == NOTE and gC.In == NOTE, "staggered X2 (run " .. pass .. "): A's tap 1 s after the last exit: the Go to B and C, In = 3", tostring(whyT))
+			advance(0.2)
+			local ack2 = H.now()
+			if pass == 1 then
+				H.ask(B, "Stay", true, run2.Id)
+			end
+			H.ask(C, "Stay", true, run2.Id)
+			local r2 = H.started(A, a2, ack2)
+			if pass == 1 then
+				T.check(r2 ~= nil and r2 ~= run2 and H.St().runOf[B] == r2 and H.St().runOf[C] == r2 and #r2.Order == 3, "staggered X2: all three in the run (B's and C's cards were up: both acked)")
+			else
+				T.check(r2 ~= nil and H.St().runOf[C] == r2 and H.St().runOf[B] == nil and not H.bound(B) and #r2.Order == 2, "staggered X2 (B's note covered): A and C in the run, B not")
+				T.check(#H.restart(B, "Off", markT2, run2.Id) == 1 and #H.toasts(B, markT2) == 0, "staggered X2 (B's note covered): B gets one Off and no toast")
+				local own = H.floorRun({ B }, 1)
+				T.check(r2 ~= nil and own ~= nil, "staggered X2 (B's note covered): ... and B is free at once")
+			end
+			H.settle()
 		end
-		H.toTreasure(run2)
-		local mark2 = H.mark()
-		local t0 = H.now()
-		H.DGS().Quit(A)
-		H.at(t0 + 6)
-		H.DGS().Quit(B)
-		H.at(t0 + 15)
-		H.DGS().Quit(C)
-		local e2 = H.now()
-		advance(FRAME)
-		local oC2, eOpen = H.lastRestart(C, "Open", mark2)
-		T.check(oC2 ~= nil and oC2.Role == "Leader" and oC2.For == WINDOW and math.abs(eOpen.time - e2) < 0.05 and #H.restart(A, "Open", mark2) == 1,
-			"staggered X2: the record opens at the last one's exit, for 30 s from there, led by the last one out; the first one out is told then", H.show(oC2))
-		H.at(e2 + 1)
-		local markT = H.mark()
-		local okC, whyC = H.ask(C, "Again", run2.Id)
-		local gA, gB = H.lastRestart(A, "Go", markT), H.lastRestart(B, "Go", markT)
-		T.check(okC == true and gA ~= nil and gB ~= nil and gB.In == 3, "staggered X2: the Go goes to every member who can still come, In = 3", tostring(whyC))
-		advance(0.2)
-		H.ask(B, "Stay", true, run2.Id) -- B's card is 10 s old and still up; A's is 16 s old and gone: no ack
-		advance(NOTE + GRACE + LOOP + 0.2)
-		local r2 = H.St().runOf[C]
-		T.check(r2 ~= nil and H.St().runOf[B] == r2 and H.St().runOf[A] == nil and not H.bound(A), "staggered X2: B and C are in the run, A is not")
-		T.check(#H.restart(A, "Off", markT) == 1 and #H.toasts(A, markT) == 0, "staggered X2: A gets Off and no toast")
-		local own = H.floorRun({ A }, 1)
-		T.check(r2 ~= nil and own ~= nil, "staggered X2: ... and A is free at once")
-		H.settle()
-		-- X3: the last one out disconnects
+		-- X3 [r3] (W10): the last one inside is a member who leaves the game: out of the record first, the window opens for
+		-- the leader, whose tap starts a run (solo, the "nobody else" In)
 		advance(1.6)
 		local D = add(H.player("StaggerGone", 0))
 		local run3 = H.floorRun({ A, D }, 3)
@@ -1453,17 +1781,916 @@ local function serverScenarios()
 			return
 		end
 		H.toTreasure(run3)
+		H.out(A)
+		advance(0.5)
 		local mark3 = H.mark()
-		H.DGS().Quit(A)
-		advance(0.5)
 		Mock.RemovePlayer(D)
-		advance(0.5)
-		T.check(run3.EndReason == "Disconnect" and run3.Cleared == true, "(setup) X3: the cleared run ended \"Disconnect\"", tostring(run3.EndReason))
-		T.eq(#H.restart(A, nil, mark3), 0, "staggered X3: the last one out disconnected: no record, no message")
-		local snap3 = H.snapshot({ A })
+		local e3 = H.now()
+		advance(0.1)
+		T.check(run3.EndReason == "Disconnect" and run3.Cleared == true, "(setup) staggered X3: the cleared run ended \"Disconnect\"", tostring(run3.EndReason))
+		local f3, ev3 = H.lastRestart(A, "Open", mark3, run3.Id)
+		T.check(f3 ~= nil and f3.For == WINDOW and f3.Role == "Solo" and ev3 and math.abs(ev3.time - e3) < 1e-6, "staggered X3 (W10): the member who was last inside left the game: the For goes to the leader in that step (Role Solo: the only one left)", H.show(f3))
+		advance(1.6)
+		local markA3 = H.mark()
 		local ok3, why3 = H.ask(A, "Next", run3.Id)
-		T.check(ok3 == false and why3 == OVER, "staggered X3: ... and nobody restarts (\"The run is over\")", tostring(why3))
-		H.untouched("staggered X3", { A }, snap3)
+		local r3 = H.St().runOf[A]
+		local go3 = H.lastRestart(A, "Go", markA3, run3.Id) or {}
+		T.check(ok3 == true and r3 ~= nil and r3.Floor == 4 and #r3.Order == 1 and go3.In == 0, "staggered X3 (W10): ... and the leader's tap starts the run at once (In = 0)", tostring(why3) .. " " .. H.show(go3))
+		H.settle()
+		-- X3 [r3]: the last one inside is the leader at the clear, who leaves the game: the record dies first (one Off to
+		-- each member, never a For), nobody restarts, no heir
+		advance(1.6)
+		local E = add(H.player("StaggerLeadGone", 2))
+		local run4 = H.floorRun({ E, B }, 3)
+		if not run4 then
+			T.fail("(setup) staggered X3: no second run")
+			return
+		end
+		local mark4T = H.mark()
+		H.toTreasure(run4)
+		local bornB = #H.restart(B, "Open", mark4T, run4.Id)
+		H.out(B)
+		advance(0.5)
+		local mark4 = H.mark()
+		Mock.RemovePlayer(E)
+		advance(0.1)
+		T.check(bornB == 1 and run4.EndReason == "Disconnect", "(setup) staggered X3: a record was born; the leader at the clear was last inside and left the game", tostring(run4.EndReason))
+		T.check(#H.restart(B, "Off", mark4, run4.Id) == 1 and #H.restart(B, "Open", mark4, run4.Id) == 0 and H.record(run4.Id) == nil, "staggered X3: the leader's leaving killed the record first: one Off to the member, never a For", H.kinds(B, mark4T, run4.Id))
+		advance(1.6)
+		local snap4 = H.snapshot({ B })
+		local ok4, why4 = H.ask(B, "Next", run4.Id)
+		T.check(ok4 == false and why4 == OVER, "staggered X3: ... nobody restarts, no heir (the member's tap: \"The run is over\")", tostring(why4))
+		H.untouched("staggered X3", { B }, snap4)
+	end)
+
+	------------------------------------------------------------------------------------------------
+	-- hc_i2_wait [r3] (D20: the "waiting for your party" state; W1 to W17, W13 in hc_i2_restart_timing, W17's obby
+	-- hooks in hc_i2_obby_unlucky)
+	------------------------------------------------------------------------------------------------
+	-- a run of `players` (the leader first) on `floorIndex`, in its treasure room: the run and the mark before the entry
+	function H.waitRun(players, floorIndex)
+		local run, why = H.floorRun(players, floorIndex or 3)
+		if not run then
+			T.fail("(setup) wait: no run", tostring(why))
+			return nil
+		end
+		local markT = H.mark()
+		H.toTreasure(run)
+		return run, markT
+	end
+	-- how many For Opens of record `id` `p` got after `mark`, and the time of the last one
+	function H.fors(p, mark, id)
+		local n, at = 0, nil
+		for _, e in ipairs(H.restart(p, "Open", mark, id)) do
+			if e.payload.For ~= nil then
+				n = n + 1
+				at = e.time
+			end
+		end
+		return n, at
+	end
+	-- drains `p`'s request bucket in one step the way X28 does it (twelve "Open" requests; K.BUCKET_BURST is 6): true when
+	-- one of them came back "rate"
+	function H.drain(p)
+		local rate = false
+		for _ = 1, 12 do
+			local _, why = H.ask(p, "Open")
+			if why == "rate" then
+				rate = true
+			end
+		end
+		return rate
+	end
+	-- the treasure timer of the catalog (BattleCatalog.Dungeon.TreasureSeconds; 45 when it has none)
+	function H.treasureSeconds()
+		local bc = H.req("shared/BattleCatalog")
+		return (bc and type(bc.Dungeon) == "table" and tonumber(bc.Dungeon.TreasureSeconds)) or 45
+	end
+
+	-- W1: the early taps, the For at the last exit, the control
+	function X.w1(A, B)
+		local run, markT = H.waitRun({ A, B })
+		if not run then
+			return
+		end
+		H.out(A)
+		local m1 = H.mark()
+		local ok1, why1 = H.ask(A, "Again", run.Id)
+		advance(2)
+		local ok2, why2 = H.ask(A, "Again", run.Id)
+		local rec = H.record(run.Id)
+		T.check(ok1 == false and why1 == "Waiting for the party" and ok2 == false and why2 == "Waiting for the party", "wait W1: the leader at the clear walked out first: both early taps (2 s apart) are refused \"Waiting for the party\"",
+			tostring(why1) .. " / " .. tostring(why2))
+		T.check(H.phase(run.Id) == "Wait" and type(rec) == "table" and rec.Used ~= true and #H.restart(A, "Go", m1) == 0 and #H.restart(B, "Go", m1) == 0 and H.St().runOf[B] == run and H.runCount() == 1,
+			"wait W1: ... the record stays WAIT: no Go, not Used, no run")
+		T.eq(H.toasted(A, "Waiting for the party", m1), 1, "wait W1: ... one toast for the two taps (notify drops the same text to one player within 3 s)")
+		local markE = H.mark()
+		H.out(B)
+		local e = H.now()
+		local nA, atA = H.fors(A, markE, run.Id)
+		local nB, atB = H.fors(B, markE, run.Id)
+		T.check(nA == 1 and nB == 1 and atA ~= nil and atB ~= nil and math.abs(atA - e) < 1e-6 and math.abs(atB - e) < 1e-6, "wait W1: B's exit sends the For (30) to both in that step",
+			H.kinds(A, markT, run.Id) .. " / " .. H.kinds(B, markT, run.Id))
+		H.at(e + 2)
+		local a = H.now()
+		local ok3, why3 = H.ask(A, "Again", run.Id)
+		advance(0.1)
+		local ackAt = H.now()
+		H.ask(B, "Stay", true, run.Id)
+		local r = H.started(A, a, ackAt)
+		T.check(ok3 == true and r ~= nil and r ~= run and H.St().runOf[B] == r, "wait W1 (control): the tap 2 s after the last exit is accepted and starts the run with B (acked)", tostring(why3))
+		X.shape("wait W8 (the leader)", A, run.Id, markT)
+		X.shape("wait W8 (the member)", B, run.Id, markT)
+		H.settle()
+	end
+
+	-- W2: the leader at the clear leaves the game in the wait (the control first: the leader stays)
+	function X.w2(add, B)
+		local A0 = add(H.player("WaitLeadStays", 2))
+		local run0, mark0 = H.waitRun({ A0, B })
+		if not run0 then
+			return
+		end
+		H.out(B)
+		local n0 = H.fors(A0, mark0, run0.Id)
+		T.check(n0 == 0 and H.phase(run0.Id) == "Wait", "(setup) wait W2: B walked out first, the leader still inside: no For yet")
+		H.out(A0)
+		advance(0.1)
+		T.check(H.fors(B, mark0, run0.Id) == 1 and H.phase(run0.Id) == "Open", "wait W2 (control): the leader stays: the last exit opens the window (the For to B)", H.kinds(B, mark0, run0.Id))
+		H.settle()
+		advance(1.6)
+		local A = add(H.player("WaitLeadGone", 2))
+		local run, markT = H.waitRun({ A, B })
+		if not run then
+			return
+		end
+		H.out(A)
+		advance(0.2)
+		local markL = H.mark()
+		Mock.RemovePlayer(A)
+		local offs = H.restart(B, "Off", markL, run.Id)
+		T.check(#offs == 1 and math.abs(offs[1].time - H.now()) < 1e-6 and H.St().runOf[B] == run and H.record(run.Id) == nil,
+			"wait W2: the leader at the clear leaves the game in the wait: the record dies at once, one Off to B while B is still in the run", H.kinds(B, markT, run.Id))
+		advance(0.5)
+		local markE = H.mark()
+		H.out(B)
+		advance(0.2)
+		T.check(#H.restart(B, nil, markE) == 0 and H.fors(B, markT, run.Id) == 0, "wait W2: ... never a For: B's later exit sends nothing", H.kinds(B, markT, run.Id))
+		advance(1.6)
+		local snap = H.snapshot({ B })
+		local ok, why = H.ask(B, "Again", run.Id)
+		T.check(ok == false and why == OVER, "wait W2: nobody leads (no heir): B's \"Again\" is refused \"The run is over\"", tostring(why))
+		H.untouched("wait W2", { B }, snap)
+		H.settle()
+	end
+
+	-- W3: the leader's decline in the wait (their bucket drained first): dead, one Off each; a second one sends nothing
+	function X.w3(A, B)
+		local run, markT = H.waitRun({ A, B })
+		if not run then
+			return
+		end
+		H.out(A)
+		advance(0.2)
+		local drained = H.drain(A)
+		local markD = H.mark()
+		local okD = H.ask(A, "Stay", false, run.Id)
+		local offA, offB = #H.restart(A, "Off", markD, run.Id), #H.restart(B, "Off", markD, run.Id)
+		H.ask(A, "Stay", false, run.Id)
+		T.check(drained, "(setup) wait W3: the leader's request bucket is empty")
+		T.check(okD == true and offA == 1 and offB == 1 and H.record(run.Id) == nil, "wait W3: the leader's decline in the wait (the bucket drained) is taken: the record dies, one Off each, in that step",
+			H.kinds(A, markT, run.Id) .. " / " .. H.kinds(B, markT, run.Id))
+		T.check(#H.restart(A, nil, markD, run.Id) == 1 and #H.restart(B, nil, markD, run.Id) == 1, "wait W3: ... a second decline sends nothing")
+		local markE = H.mark()
+		H.out(B)
+		advance(0.2)
+		T.check(#H.restart(B, nil, markE) == 0 and #H.restart(A, nil, markE) == 0 and #H.toasts(B, markD) == 0, "wait W3: ... no For at the last exit, no toast")
+		H.settle()
+	end
+
+	-- W4: the leader at the clear quits in the walk to the boss room's door (the control first: no quit)
+	function X.w4(A, B)
+		for pass = 1, 2 do
+			advance(1.6)
+			local run = H.floorRun({ A, B }, 3)
+			if not run then
+				T.fail("(setup) wait W4: no run")
+				return
+			end
+			local mark = H.mark()
+			for room = 1, 4 do
+				H.roomEnds(run, room)
+			end
+			if pass == 2 then
+				H.out(A) -- between the clear and the treasure room
+				advance(0.2)
+			end
+			H.DGS().Dg.enterTreasure(run)
+			advance(0.1)
+			if pass == 1 then
+				T.check(H.phase(run.Id) == "Wait" and #H.restart(B, "Open", mark, run.Id) == 1, "wait W4 (control): without the quit the record is born at the treasure entry")
+				H.out(B)
+				H.out(A)
+			else
+				T.check(H.record(run.Id) == nil and #H.restart(B, nil, mark) == 0 and #H.restart(A, nil, mark) == 0, "wait W4: the leader at the clear quit before the treasure room: no record is born, B gets no Restart message")
+				local party = H.St().partyOf[B]
+				T.check(party ~= nil and party.Leader == B, "(setup) wait W4: B is the party's leader now (the base's re-key)")
+				H.out(B)
+				advance(1.6)
+				local snap = H.snapshot({ A, B })
+				local ok, why = H.ask(B, "Again", run.Id)
+				T.check(ok == false and why == OVER, "wait W4: ... and B (the party's leader now) is refused \"The run is over\"", tostring(why))
+				H.untouched("wait W4", { A, B }, snap)
+			end
+			H.settle()
+		end
+	end
+
+	-- W5: the leader at the clear qualified in no room (the control first: rooms 1 and 4, the least that clears the
+	-- floor); W8's non-qualifier: a member who fought room 1 only (a chest, no ClearedFloor) is not in the record
+	function X.w5(A, B, N)
+		for pass = 1, 3 do
+			advance(1.6)
+			local players = pass == 3 and { A, B, N } or { A, B }
+			local run = H.floorRun(players, 3)
+			if not run then
+				T.fail("(setup) wait W5: no run")
+				return
+			end
+			local mark = H.mark()
+			for room = 1, 4 do
+				local fighters = { B.UserId }
+				if pass ~= 2 then
+					fighters[#fighters + 1] = A.UserId
+				end
+				if pass == 3 and room == 1 then
+					fighters[#fighters + 1] = N.UserId
+				end
+				if pass == 1 and room ~= 1 and room ~= 4 then
+					fighters = { B.UserId }
+				end
+				run.Room = room
+				run.State = "Fight"
+				run.Battle = nil
+				H.DGS().Dg.onRoomEnd(run, { Reason = "Cleared", Duration = 30, Fighters = fighters, Damage = {}, Hp = { [2] = 0 } }, nil)
+				advance(0.1)
+			end
+			H.DGS().Dg.enterTreasure(run)
+			advance(0.1)
+			local mA = run.Members[A.UserId]
+			if pass == 1 then
+				T.check(mA ~= nil and mA.ClearedFloor == true and H.phase(run.Id) == "Wait" and #H.restart(A, "Open", mark, run.Id) == 1, "wait W5 (control): the leader qualifying (rooms 1 and 4): the record is born")
+			elseif pass == 2 then
+				T.check(mA ~= nil and mA.ClearedFloor ~= true and H.record(run.Id) == nil and #H.restart(A, nil, mark) == 0 and #H.restart(B, nil, mark) == 0,
+					"wait W5: the leader at the clear qualified in no room (ClearedFloor not true): no record, no Restart message to anyone")
+			else
+				local mN = run.Members[N.UserId]
+				T.check(mN ~= nil and mN.ClearedFloor ~= true and run.Chests[N.UserId] == "Closed", "(setup) wait W8: N fought room 1 only: a chest, no ClearedFloor")
+				T.check(#H.restart(A, "Open", mark, run.Id) == 1 and #H.restart(B, "Open", mark, run.Id) == 1 and #H.restart(N, nil, mark) == 0,
+					"wait W8: A and B are the record; N (no ClearedFloor) gets no Restart message")
+			end
+			for i = #players, 1, -1 do
+				H.out(players[i])
+			end
+			advance(0.2)
+			if pass == 3 then
+				advance(1.4)
+				local a = H.now()
+				local ok, why = H.ask(A, "Again", run.Id)
+				advance(0.1)
+				local stray = H.ask(N, "Stay", true, run.Id)
+				local ackAt = H.now()
+				H.ask(B, "Stay", true, run.Id)
+				local r = H.started(A, a, ackAt)
+				T.check(ok == true and r ~= nil and H.St().runOf[B] == r and stray ~= true and H.St().runOf[N] == nil and not H.bound(N), "wait W8: ... the restart starts with A and B; N's \"Stay\" is a stranger's (not taken, not bound)", tostring(why))
+				T.eq(#H.restart(N, nil, mark), 0, "wait W8: N gets no Restart message for this run, ever")
+			end
+			H.settle()
+		end
+	end
+
+	-- W6: member C quits in the walk to the boss room's door; A and B are the record
+	function X.w6(A, B, C)
+		advance(1.6)
+		local run = H.floorRun({ A, B, C }, 3)
+		if not run then
+			T.fail("(setup) wait W6: no run")
+			return
+		end
+		local mark = H.mark()
+		for room = 1, 4 do
+			H.roomEnds(run, room)
+		end
+		H.out(C)
+		advance(0.2)
+		H.DGS().Dg.enterTreasure(run)
+		advance(0.1)
+		T.check(#H.restart(A, "Open", mark, run.Id) == 1 and #H.restart(B, "Open", mark, run.Id) == 1 and #H.restart(C, nil, mark) == 0, "wait W6: A and B get the birth Open; C, who quit before the treasure room, gets nothing")
+		H.out(B)
+		H.out(A)
+		advance(1.6)
+		local a = H.now()
+		local ok, why = H.ask(A, "Again", run.Id)
+		advance(0.1)
+		local stay = H.ask(C, "Stay", true, run.Id)
+		local ackAt = H.now()
+		H.ask(B, "Stay", true, run.Id)
+		local r = H.started(A, a, ackAt)
+		T.check(ok == true and r ~= nil and H.St().runOf[B] == r and stay ~= true and H.St().runOf[C] == nil and not H.bound(C), "wait W6: the restart starts with A and B; C's \"Stay\" is a stranger's (not taken, not bound)", tostring(why))
+		T.eq(#H.restart(C, nil, mark), 0, "wait W6 (W8): C gets no Restart message for this run, ever")
+		H.settle()
+	end
+
+	-- W7: record member B walks out first and starts a pad Solo run in the wait: left out at the start, no toast
+	function X.w7(A, B, C)
+		local run, markT = H.waitRun({ A, B, C })
+		if not run then
+			return
+		end
+		H.out(B)
+		advance(0.3)
+		local own = H.floorRun({ B }, 1)
+		T.check(own ~= nil and H.phase(run.Id) == "Wait", "wait W7: a member's bind (B's pad Solo) kills nothing: the record still waits")
+		H.out(C)
+		H.out(A)
+		advance(1.6)
+		local markA = H.mark()
+		local a = H.now()
+		local ok, why = H.ask(A, "Again", run.Id)
+		advance(0.1)
+		local goB, goC = #H.restart(B, "Go", markA, run.Id), #H.restart(C, "Go", markA, run.Id)
+		local ackAt = H.now()
+		H.ask(C, "Stay", true, run.Id)
+		H.ask(B, "Stay", true, run.Id)
+		local r = H.started(A, a, ackAt)
+		T.check(ok == true and goB == 0 and goC == 1, "wait W7: the leader's tap after the last exit is accepted; B, busy in a run at the accept, gets no Go", tostring(why))
+		T.check(r ~= nil and H.St().runOf[C] == r and own ~= nil and H.St().runOf[B] == own and r.Members[B.UserId] == nil, "wait W7: B is not in the restarted run (still in their own)")
+		local offs = H.restart(B, "Off", markA, run.Id)
+		T.check(r ~= nil and #offs == 1 and offs[1].time >= r.Started - 1e-6 and #H.toasts(B, markA) == 0, "wait W7: ... one Off at the start, no toast", H.kinds(B, markT, run.Id))
+		H.settle()
+	end
+
+	-- W9: the leader at the clear is bound to another run: a pad Solo, a late join at once, a queued late join (all in
+	-- WAIT), a late join in OPEN. The control: a member's late join kills nothing
+	function X.w9(add, A, B)
+		local O = add(H.player("WaitHost", 0))
+		local labels = { "a pad Solo", "a late join at once", "a queued late join (tickQueue)", "a late join in OPEN" }
+		for variant = 1, 4 do
+			local label = labels[variant]
+			local run, markT = H.waitRun({ A, B })
+			if not run then
+				return
+			end
+			H.out(A)
+			advance(0.3)
+			if variant == 4 then
+				H.out(B) -- the window opens first
+				advance(0.2)
+			end
+			local phase = H.phase(run.Id)
+			local host, bindAt, markB
+			if variant == 1 then
+				H.toPad(A)
+				advance(0.05)
+				markB = H.mark()
+				bindAt = H.now()
+				local okS, idS = H.DGS().StartSolo(A, 1)
+				host = okS and H.St().runs[idS] or nil
+			else
+				host = H.floorRun({ O }, 1)
+				if host then
+					H.toPad(A)
+					advance(0.05)
+					if variant == 3 then
+						host.Transit = true
+					end
+					markB = H.mark()
+					bindAt = H.now()
+					local okJ, whyJ = H.DGS().JoinParty(A, O.UserId)
+					if variant == 3 then
+						T.check(okJ == true and H.St().joinQueue[A] ~= nil and H.phase(run.Id) == "Wait", "(setup) wait W9: the leader waits in the host's join queue; the record still waits", tostring(whyJ))
+						host.Transit = nil
+						local stop = H.now() + 2
+						while H.St().runOf[A] ~= host and H.now() < stop do
+							advance(FRAME)
+						end
+						bindAt = H.now()
+					else
+						T.check(okJ == true, "(setup) wait W9 (" .. label .. "): the join is taken", tostring(whyJ))
+					end
+				end
+			end
+			T.check(host ~= nil and H.St().runOf[A] == host and phase == (variant == 4 and "Open" or "Wait"), "(setup) wait W9 (" .. label .. "): the leader at the clear is bound to another run", tostring(phase))
+			local offs = markB and H.restart(B, "Off", markB, run.Id) or {}
+			local inStep = #offs == 1 and offs[1].time > bindAt - FRAME - 1e-6 and offs[1].time <= bindAt + 1e-6
+			T.check(H.record(run.Id) == nil and inStep and markB ~= nil and #H.restart(A, "Off", markB, run.Id) == 1,
+				"wait W9 (" .. label .. "): the record dies at that bind: one Off to each member, in the bind's step", H.kinds(B, markT, run.Id) .. " / " .. H.kinds(A, markT, run.Id))
+			if variant ~= 4 then
+				local markE = H.mark()
+				H.out(B)
+				advance(0.2)
+				T.eq(#H.restart(B, nil, markE) + #H.restart(A, nil, markE), 0, "wait W9 (" .. label .. "): no For later")
+			end
+			H.settle()
+			advance(1.6)
+			local snap = H.snapshot({ A, B })
+			local ok, why = H.ask(A, "Again", run.Id)
+			T.check(ok == false and why == OVER, "wait W9 (" .. label .. "): no tap is taken later (\"The run is over\"); nothing starts for them", tostring(why))
+			H.untouched("wait W9 (" .. label .. ")", { A, B }, snap)
+		end
+		-- the control: a member's late join in the wait kills nothing
+		local run, markT = H.waitRun({ A, B })
+		if not run then
+			return
+		end
+		H.out(B)
+		advance(0.3)
+		local host = H.floorRun({ O }, 1)
+		H.toPad(B)
+		advance(0.05)
+		local okJ = host ~= nil and H.DGS().JoinParty(B, O.UserId)
+		T.check(okJ == true and H.St().runOf[B] == host and H.phase(run.Id) == "Wait", "wait W9 (control): a member's late join in the wait kills nothing")
+		H.out(A)
+		advance(1.6)
+		local ok, why = H.ask(A, "Again", run.Id)
+		T.check(ok == true, "wait W9 (control): ... the leader's tap after the last exit is accepted", tostring(why) .. " / " .. H.kinds(A, markT, run.Id))
+		advance(NOTE + GRACE + LOOP + 0.2)
+		H.settle()
+	end
+
+	-- W10: member B is the last one inside and leaves the game (also hc_i2_staggered X3)
+	function X.w10(add, A)
+		local B = add(H.player("WaitLastGone", 0))
+		local run, markT = H.waitRun({ A, B })
+		if not run then
+			return
+		end
+		H.out(A)
+		advance(0.3)
+		local markE = H.mark()
+		Mock.RemovePlayer(B)
+		local e = H.now()
+		local n, at = H.fors(A, markE, run.Id)
+		T.check(run.EndReason == "Disconnect" and n == 1 and at ~= nil and math.abs(at - e) < 1e-6, "wait W10: the last one inside leaves the game: EndReason \"Disconnect\", the For to A in that step",
+			tostring(run.EndReason) .. " / " .. H.kinds(A, markT, run.Id))
+		advance(1.6)
+		local markA = H.mark()
+		local ok, why = H.ask(A, "Again", run.Id)
+		local r = H.St().runOf[A]
+		local go = H.lastRestart(A, "Go", markA, run.Id) or {}
+		T.check(ok == true and r ~= nil and r ~= run and #r.Order == 1 and go.In == 0, "wait W10: A's tap starts A's run (solo, the \"nobody else\" In = 0)", tostring(why) .. " " .. H.show(go))
+		H.settle()
+	end
+
+	-- W11 (and W16's timer variant): everybody waits out the treasure timer
+	function X.w11(A, B, C)
+		local run, markT = H.waitRun({ A, B, C })
+		if not run then
+			return
+		end
+		local tEntry = run.StateAt or H.now()
+		local ts = H.treasureSeconds()
+		local early = false
+		while run.State == "Treasure" and H.now() < tEntry + ts + 2 do
+			advance(LOOP / 2)
+			if run.State == "Treasure" and (H.fors(A, markT, run.Id) > 0 or H.phase(run.Id) ~= "Wait") then
+				early = true
+			end
+		end
+		local e = run.EndedAt
+		T.check(run.EndReason == "Cleared" and not early and type(e) == "number" and e >= tEntry + ts - 1e-6, "wait W11: the record was WAIT for the whole treasure time (no For before the timer's End)", tostring(run.EndReason))
+		local okOrder, why = true, nil
+		for _, p in ipairs({ A, B, C }) do
+			local ends, fors, endAt, forAt = 0, 0, nil, nil
+			for i, ev in ipairs(K.remotesFor("DungeonState", p.UserId, markT)) do
+				if ev.args[1] == "End" then
+					ends = ends + 1
+					endAt = i
+				elseif ev.args[1] == "Restart" and type(ev.args[2]) == "table" and ev.args[2].For ~= nil then
+					fors = fors + 1
+					forAt = i
+					if type(e) ~= "number" or math.abs(ev.time - e) > 1e-6 then
+						okOrder, why = false, p.Name .. ": the For is not in the End's step"
+					end
+				end
+			end
+			if not (ends == 1 and fors == 1 and forAt > endAt) then
+				okOrder, why = false, p.Name .. fmt(": %d End, %d For", ends, fors)
+			end
+		end
+		T.check(okOrder, "wait W11: one End each and, in the same step after them, one For to each", why)
+		if type(e) ~= "number" then
+			H.settle()
+			return
+		end
+		-- the leader's tap in the first 4 s: r2's timer path (FreeAt = End + 4); every member still bound to the ended run gets the Go
+		H.at(e + 1)
+		local markA = H.mark()
+		local a = H.now()
+		local ok, whyA = H.ask(A, "Again", run.Id)
+		local gB, gC = H.lastRestart(B, "Go", markA, run.Id) or {}, H.lastRestart(C, "Go", markA, run.Id) or {}
+		T.check(ok == true and H.St().runOf[B] == run and gB.In == NOTE and gC.In == NOTE, "wait W16 (the timer variant): the tap 1 s after the timer's End: every member still bound to the ended run gets the Go (D19's tolerance), In = 3",
+			tostring(whyA) .. " " .. H.show(gB))
+		advance(0.1)
+		local ackAt = H.now()
+		H.ask(B, "Stay", true, run.Id)
+		H.ask(C, "Stay", true, run.Id)
+		local r = H.started(A, a, ackAt)
+		T.check(r ~= nil and r ~= run and H.St().runOf[B] == r and H.St().runOf[C] == r and r.Started >= e + RETURN - 1e-6, "wait W11: ... the run starts with all three, never before the ended run let go (End + 4 s)",
+			r and fmt("%.2f s after the End", r.Started - e) or "no run")
+		H.settle()
+	end
+
+	-- W12: the leader walks out first; B stays inside until the treasure timer
+	function X.w12(A, B)
+		local run, markT = H.waitRun({ A, B })
+		if not run then
+			return
+		end
+		local tEntry = run.StateAt or H.now()
+		advance(1.0)
+		H.out(A)
+		local refused, other, tries = 0, nil, 0
+		while run.State == "Treasure" and tries < 40 do
+			advance(2)
+			tries = tries + 1
+			if run.State == "Treasure" then
+				local ok, why = H.ask(A, "Again", run.Id)
+				if ok == false and why == "Waiting for the party" then
+					refused = refused + 1
+				else
+					other = other or (tostring(ok) .. " " .. tostring(why))
+				end
+			end
+		end
+		local ts = H.treasureSeconds()
+		T.check(refused >= 15 and other == nil and run.EndReason == "Cleared" and type(run.EndedAt) == "number" and run.EndedAt <= tEntry + ts + LOOP + 1e-6,
+			"wait W12: every tap (one each 2 s) is refused \"Waiting for the party\" until the timer's End, 45 s after the entry (plus at most one loop)",
+			refused .. " refusals, other " .. tostring(other) .. ", end " .. tostring(run.EndedAt and (run.EndedAt - tEntry)))
+		T.check(H.fors(A, markT, run.Id) == 1 and H.fors(B, markT, run.Id) == 1, "wait W12: ... then the For to both")
+		if type(run.EndedAt) == "number" then
+			H.at(run.EndedAt + 1.6)
+		end
+		local ok, why = H.ask(A, "Again", run.Id)
+		T.check(ok == true, "wait W12: ... and the leader's next tap is accepted", tostring(why))
+		advance(RETURN + 1)
+		H.settle()
+	end
+
+	-- W14: a member's own rules in the wait: (a) the decline, with and without the bucket drained, (c) a decline sent while
+	-- still inside, (b) the ack in the wait is not stored; the controls
+	function X.w14(A, B)
+		-- the control: the same run without B's decline puts B (acked after the Go) in the run
+		local run0 = H.waitRun({ A, B })
+		if not run0 then
+			return
+		end
+		H.out(B)
+		H.out(A)
+		advance(1.6)
+		local a0 = H.now()
+		H.ask(A, "Again", run0.Id)
+		advance(0.1)
+		local ack0 = H.now()
+		H.ask(B, "Stay", true, run0.Id)
+		local r0 = H.started(A, a0, ack0)
+		T.check(r0 ~= nil and H.St().runOf[B] == r0, "wait W14 (control): without B's decline, B (acked after the Go) is in the run")
+		H.settle()
+		-- (a) twice, and (c)
+		for _, case in ipairs({ { "a, the bucket drained", true, false }, { "a", false, false }, { "c, still inside", false, true } }) do
+			advance(1.6)
+			local run, markT = H.waitRun({ A, B })
+			if not run then
+				return
+			end
+			if not case[3] then
+				H.out(B)
+				advance(0.2)
+			end
+			local drained = case[2] and H.drain(B) or nil
+			local markD = H.mark()
+			local okD = H.ask(B, "Stay", false, run.Id)
+			local offNow = #H.restart(B, "Off", markD, run.Id)
+			H.ask(B, "Stay", false, run.Id)
+			if case[2] then
+				T.check(drained == true, "(setup) wait W14 (" .. case[1] .. "): B's request bucket is empty")
+			end
+			T.check(okD == true and offNow == 1 and #H.toasts(B, markD) == 0 and H.phase(run.Id) == "Wait", "wait W14 (" .. case[1] .. "): B's decline in the wait is taken: one Off in its step, no toast, the record still waits")
+			T.check(#H.restart(B, nil, markD, run.Id) == 1, "wait W14 (" .. case[1] .. "): a second decline sends nothing")
+			if case[3] then
+				local markIn = H.mark()
+				H.out(B)
+				advance(0.1)
+				T.eq(#H.dstates(B, "End", markIn), 1, "wait W14 (c): B's End still arrives after the Off")
+			end
+			local markE = H.mark()
+			H.out(A) -- the leader at the clear, last inside
+			advance(0.1)
+			T.check(H.fors(A, markE, run.Id) == 1 and H.fors(B, markE, run.Id) == 0, "wait W14 (" .. case[1] .. "): the last exit's For goes to the leader and not to B")
+			advance(1.6)
+			local markA = H.mark()
+			local a = H.now()
+			local ok, why = H.ask(A, "Again", run.Id)
+			advance(0.1)
+			local late = H.ask(B, "Stay", true, run.Id)
+			local r = H.started(A, a, nil)
+			T.check(ok == true and #H.restart(B, "Go", markA, run.Id) == 0 and late ~= true and r ~= nil and H.St().runOf[B] == nil and not H.bound(B) and #r.Order == 1,
+				"wait W14 (" .. case[1] .. "): the leader's tap sends no Go to B; B's later \"Stay\", true is not taken; B is not bound, not in the run", tostring(why))
+			T.eq(#H.restart(B, "Off", markT, run.Id), 1, "wait W14 (" .. case[1] .. "): one Off for B in all")
+			H.settle()
+		end
+		-- (b) B's ack in the wait is not stored; the control: B acking after the Go is in
+		for pass = 1, 2 do
+			advance(1.6)
+			local run, markT = H.waitRun({ A, B })
+			if not run then
+				return
+			end
+			H.out(B)
+			advance(0.2)
+			local markW = H.mark()
+			local okW = H.ask(B, "Stay", true, run.Id)
+			T.check(okW ~= true and #H.restart(B, nil, markW) == 0 and #H.toasts(B, markW) == 0, "wait W14 (b): B's ack in the wait is not taken: no Off, no toast")
+			H.out(A)
+			advance(1.6)
+			local a = H.now()
+			H.ask(A, "Again", run.Id)
+			local ackAt = nil
+			if pass == 2 then
+				advance(0.1)
+				ackAt = H.now()
+				H.ask(B, "Stay", true, run.Id)
+			end
+			local r = H.started(A, a, ackAt)
+			if pass == 1 then
+				local offs = H.restart(B, "Off", markT, run.Id)
+				T.check(r ~= nil and H.St().runOf[B] == nil and #offs == 1 and offs[1].time >= r.Started - 1e-6, "wait W14 (b): B's wait ack was not stored: B is not in the run, one Off for the record, at the start",
+					H.kinds(B, markT, run.Id))
+			else
+				T.check(r ~= nil and H.St().runOf[B] == r, "wait W14 (b, control): B acking after the Go is in")
+			end
+			H.settle()
+		end
+	end
+
+	-- W15: the Deferred order. The leader's Player loses its Parent before DungeonService's PlayerRemoving handler runs
+	-- (by hand: Parent = nil, PlayerRemoving fired later by Mock.RemovePlayer). The base's tick cannot take such a
+	-- player out (Dg.removeMember finds no user id for a Player without a Parent), so the run's end that meets the gone
+	-- leader is the treasure timer's, forced here; with a future tick that does take them out it is that one's
+	function X.w15(add, B, C)
+		for pass = 0, 2 do
+			advance(1.6)
+			local A = add(H.player("WaitDeferred", 2))
+			H.undo[#H.undo + 1] = function()
+				Mock.RemovePlayer(A) -- the late handler, whatever fails (a destroyed player is skipped)
+			end
+			local run, markT = H.waitRun({ A, B, C })
+			if not run then
+				return
+			end
+			H.out(B)
+			if pass ~= 2 then
+				H.out(C)
+			end
+			advance(0.2)
+			local markG = H.mark()
+			if pass == 0 then
+				-- the control: the Parent kept; the run's end (the timer, forced) opens the window
+				run.StateAt = H.now() - 60
+				advance(LOOP + 0.2)
+				T.check(run.State == "Ending" and H.fors(B, markG, run.Id) == 1 and H.fors(C, markG, run.Id) == 1 and H.phase(run.Id) == "Open",
+					"wait W15 (control): the leader's Parent kept: the run's end opens the window (the For to B and C)", H.kinds(B, markT, run.Id))
+				H.settle()
+			else
+				A.Parent = nil -- gone; DungeonService's PlayerRemoving handler has not run yet
+				advance(LOOP + 0.1)
+				if pass == 1 then
+					if run.State ~= "Ending" then
+						run.StateAt = H.now() - 60 -- the treasure timer, due now
+						advance(LOOP + 0.1)
+					end
+					T.check(run.State == "Ending", "(setup) wait W15: the run ended with the gone leader not handled yet", tostring(run.EndReason))
+					T.check(H.record(run.Id) == nil and #H.restart(B, "Off", markG, run.Id) == 1 and #H.restart(C, "Off", markG, run.Id) == 1 and H.fors(B, markT, run.Id) == 0 and H.fors(C, markT, run.Id) == 0,
+						"wait W15: the run's end found the leader gone (not the same Player in the game): DEAD in that step, one Off each, never a For", H.kinds(B, markT, run.Id) .. " / " .. H.kinds(C, markT, run.Id))
+				end
+				local markH = H.mark()
+				Mock.RemovePlayer(A) -- the late handler
+				advance(0.1)
+				if pass == 2 then
+					H.out(C)
+					advance(0.3)
+					T.check(H.record(run.Id) == nil and #H.restart(B, "Off", markG, run.Id) == 1 and #H.restart(C, "Off", markG, run.Id) == 1 and H.fors(B, markT, run.Id) == 0 and H.fors(C, markT, run.Id) == 0,
+						"wait W15 (C still inside): dead at the late handler (or at C's exit): one Off each, never a For", H.kinds(B, markT, run.Id) .. " / " .. H.kinds(C, markT, run.Id))
+				else
+					T.check(#H.restart(B, nil, markH) == 0 and #H.restart(C, nil, markH) == 0, "wait W15: the late handler sends nothing more")
+				end
+				advance(1.6)
+				local snap = H.snapshot({ B, C })
+				local ok, why = H.ask(B, "Again", run.Id)
+				T.check(ok == false and why == OVER, "wait W15: B's \"Again\" is refused \"The run is over\"", tostring(why))
+				H.untouched("wait W15", { B, C }, snap)
+				H.settle()
+			end
+		end
+	end
+
+	-- W16: busy at the accept: B in another pad party, C in another party's join queue, D free (the control: both freed
+	-- before the tap)
+	function X.w16(add, A, B, C, D)
+		local O = add(H.player("WaitBusyHost", 0))
+		for pass = 1, 2 do
+			advance(1.6)
+			local run = H.waitRun({ A, B, C, D })
+			if not run then
+				return
+			end
+			H.out(B)
+			H.out(C)
+			H.out(D)
+			advance(0.2)
+			H.toPad(B)
+			local okP = H.DGS().CreateParty(B, 1)
+			local host = H.floorRun({ O }, 1)
+			if host then
+				host.Transit = true
+			end
+			H.toPad(C)
+			advance(0.05)
+			local okJ = host ~= nil and H.DGS().JoinParty(C, O.UserId)
+			T.check(okP == true and okJ == true and H.St().joinQueue[C] ~= nil, "(setup) wait W16: B sits in another pad party, C in another party's join queue")
+			H.out(A)
+			advance(1.6)
+			if pass == 2 then
+				H.DGS().LeaveParty(B)
+				H.DGS().LeaveParty(C)
+				advance(0.1)
+				T.check(H.St().partyOf[B] == nil and H.St().joinQueue[C] == nil, "(setup) wait W16 (control): B left that party, C's queue entry ended")
+			end
+			local markA = H.mark()
+			local a = H.now()
+			local ok, why = H.ask(A, "Again", run.Id)
+			advance(0.1)
+			local gB, gC, gD = #H.restart(B, "Go", markA, run.Id), #H.restart(C, "Go", markA, run.Id), #H.restart(D, "Go", markA, run.Id)
+			local ackAt = H.now()
+			for _, p in ipairs({ B, C, D }) do
+				H.ask(p, "Stay", true, run.Id)
+			end
+			local r = H.started(A, a, ackAt)
+			if pass == 1 then
+				T.check(ok == true and gB == 0 and gC == 0 and gD == 1, "wait W16: B and C, busy at the accept, get no Go; D gets it", tostring(why))
+				T.check(r ~= nil and H.St().runOf[D] == r and r.Members[B.UserId] == nil and r.Members[C.UserId] == nil, "wait W16: D (acked) is in; B and C are not")
+				T.check(r ~= nil and #H.restart(B, "Off", markA, run.Id) == 1 and #H.restart(C, "Off", markA, run.Id) == 1 and #H.toasts(B, markA) == 0 and #H.toasts(C, markA) == 0,
+					"wait W16: ... B and C get one Off each at the start, no toast")
+				H.DGS().LeaveParty(B)
+				H.DGS().LeaveParty(C)
+			else
+				T.check(ok == true and gB == 1 and gC == 1 and gD == 1 and r ~= nil and H.St().runOf[B] == r and H.St().runOf[C] == r and H.St().runOf[D] == r, "wait W16 (control): B and C freed before the tap: both get the Go, ack and are in", tostring(why))
+			end
+			H.settle()
+		end
+	end
+
+	-- W17 (the dungeon's hooks): each swapped for one that raises, the base path whole; the controls are the cases above
+	-- (W1: the birth and the run's end; W2: the leave; W9: the bind; W13 in hc_i2_restart_timing: the tick; X12 in
+	-- hc_i2_exploits: the shutdown)
+	function X.w17(add, A, B)
+		local dg = H.DGS().Dg
+		local St = H.St()
+		-- the birth raising: the treasure as on the base, no record, no Restart message
+		local back = H.raising(dg, "restartBirth", "wait W17 (the birth)")
+		if back then
+			local run, markT = H.waitRun({ A, B })
+			if run then
+				local closed = run.Chests[A.UserId] == "Closed" and run.Chests[B.UserId] == "Closed"
+				run.StateAt = H.now() - 60 -- the treasure timer, due at the next loop
+				advance(LOOP + 0.2)
+				T.check(closed and run.EndReason == "Cleared" and #H.dstates(A, "End", markT) == 1 and #H.dstates(B, "End", markT) == 1,
+					"wait W17 (the birth raises): the treasure works as on the base (a Closed chest each, the timer ends it \"Cleared\", every End sent)")
+				T.check(H.record(run.Id) == nil and #H.restart(A, nil, markT) == 0 and #H.restart(B, nil, markT) == 0, "wait W17 (the birth raises): ... no record, no Restart message")
+			end
+			back()
+			H.settle()
+		end
+		-- the run's end raising: endRun returns true, every End sent, Finished by EndedAt + RETURN_DELAY + a loop, RunEnded once
+		back = H.raising(dg, "restartRunEnd", "wait W17 (the run's end)")
+		if back then
+			local run, markT = H.waitRun({ A, B })
+			if run then
+				local fired = 0
+				local conn = H.DGS().RunEnded:Connect(function(id)
+					if id == run.Id then
+						fired = fired + 1
+					end
+				end)
+				local okE = H.DGS().Dg.endRun(run, true, "Cleared")
+				local e = H.now()
+				H.at(e + RETURN + LOOP + 0.1)
+				conn:Disconnect()
+				T.check(okE == true and #H.dstates(A, "End", markT) == 1 and #H.dstates(B, "End", markT) == 1 and run.Finished == true and fired == 1,
+					"wait W17 (the run's end raises): endRun returns true, every End sent, the run Finished in time, RunEnded fired once", tostring(okE) .. ", fired " .. fired)
+			end
+			back()
+			H.settle()
+		end
+		-- the leave raising: the leaver is out of their pad party and of every St table (a member of a party, then a leader)
+		back = H.raising(dg, "restartLeave", "wait W17 (the leave)")
+		if back then
+			for _, leads in ipairs({ false, true }) do
+				local P = add(H.player("WaitLeaveRaise", 0))
+				local Q = add(H.player("WaitLeaveMate", 0))
+				H.toPad(P)
+				H.toPad(Q, 3, 0)
+				advance(0.05)
+				local host, guest = Q, P
+				if leads then
+					host, guest = P, Q
+				end
+				local okC, party = H.DGS().CreateParty(host, 1)
+				local okJ = H.DGS().JoinParty(guest, host.UserId)
+				H.ask(P, "Open")
+				local uid = P.UserId
+				Mock.RemovePlayer(P)
+				advance(0.2)
+				local left = nil
+				for _, name in ipairs({ "joinQueue", "buckets", "cooldowns", "toasts", "lobbyDirty", "lobbySent", "strikes", "runOf", "partyOf" }) do
+					if type(St[name]) == "table" and St[name][P] ~= nil then
+						left = left or name
+					end
+				end
+				local inParty = type(party) == "table" and party.Members[uid] ~= nil
+				for _, id in ipairs(type(party) == "table" and party.Order or {}) do
+					inParty = inParty or id == uid
+				end
+				local out
+				if leads then
+					out = St.parties[uid] == nil and St.partyOf[Q] == nil
+				else
+					out = not inParty and St.partyOf[Q] == party
+				end
+				T.check(okC == true and okJ == true and out and left == nil, "wait W17 (the leave raises, the leaver " .. (leads and "leads" or "is a member") .. "): out of the pad party (" .. (leads and "removed" or "not in its Members / Order") .. "), nothing of them left in St",
+					tostring(left))
+				H.DGS().LeaveParty(Q)
+			end
+			back()
+		end
+		-- the bind raising: Dg.begin and a late join bind and start as on the base
+		back = H.raising(dg, "restartBind", "wait W17 (the bind)")
+		if back then
+			local run = H.floorRun({ A, B }, 1)
+			local R = add(H.player("WaitBindJoin", 0))
+			H.toPad(R)
+			advance(0.05)
+			local okJ = run ~= nil and H.DGS().JoinParty(R, A.UserId)
+			T.check(run ~= nil and St.runOf[A] == run and St.runOf[B] == run and okJ == true and St.runOf[R] == run, "wait W17 (the bind raises): Dg.begin and a late join bind and start as on the base")
+			back()
+			H.settle()
+		end
+		-- the tick raising: another run's treasure timer still ends it
+		back = H.raising(dg, "restartTick", "wait W17 (the tick)")
+		if back then
+			local run = H.waitRun({ A, B })
+			if run then
+				run.StateAt = H.now() - 60
+				advance(LOOP + 0.2)
+				T.check(run.State == "Ending" and run.EndReason == "Cleared", "wait W17 (the tick raises): the treasure timer still ends the run", tostring(run.EndReason))
+			end
+			back()
+			H.settle()
+		end
+		-- the shutdown raising: every run ends "Shutdown", every party is removed
+		back = H.raising(dg, "restartShutdown", "wait W17 (the shutdown)")
+		if back then
+			local run = H.floorRun({ A }, 1)
+			local Z = add(H.player("WaitShutParty", 0))
+			H.toPad(Z)
+			local okZ = H.DGS().CreateParty(Z, 1)
+			H.DGS().Shutdown()
+			H.DGS().SetClosing(false)
+			advance(0.3)
+			T.check(run ~= nil and run.EndReason == "Shutdown" and okZ == true and St.partyOf[Z] == nil and next(St.parties) == nil, "wait W17 (the shutdown raises): every run ends \"Shutdown\", every party is removed")
+			back()
+			H.settle()
+		end
+	end
+
+	S.hc_i2_wait = H.scenario("hc_i2_wait", function(add)
+		local t = H.team(add, 4, "Wait")
+		local A, B, C, D = t[1], t[2], t[3], t[4]
+		X.w1(A, B)
+		X.w2(add, B)
+		X.w3(A, B)
+		X.w4(A, B)
+		X.w5(A, B, C)
+		X.w6(A, B, C)
+		X.w7(A, B, C)
+		X.w9(add, A, B)
+		X.w10(add, A)
+		X.w14(A, B)
+		X.w15(add, B, C)
+		X.w16(add, A, B, C, D)
+		X.w11(A, B, C)
+		X.w12(A, B)
+		X.w17(add, A, B)
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -1839,36 +3066,61 @@ local function serverScenarios()
 	------------------------------------------------------------------------------------------------
 	-- hc_i2_messages
 	------------------------------------------------------------------------------------------------
-	-- every Restart message `p` got for record `id`: the contract's keys only, under 100 bytes, at most three
+	-- [r3] every Restart message `p` got for record `id` after `mark` (a mark before the treasure entry): the four shapes
+	-- of 4.3 (the birth Open without For, the For Open with For = 30, Go, Off), the contract's keys only, under 100
+	-- bytes, at most one of each and four in all; W8's order on the one remote: the birth Open before any End of that
+	-- run, the For Open after the last one
 	function X.shape(label, p, id, mark)
-		local list = H.restart(p, nil, mark, id)
-		local bad = nil
-		for _, e in ipairs(list) do
-			local pl = e.payload
-			local good
-			if pl.Open == true then
-				good = H.only(pl, { "Id", "Open", "Role", "Floor", "Next", "For" }) and (pl.Role == "Solo" or pl.Role == "Leader" or pl.Role == "Member")
-					and type(pl.Floor) == "number" and type(pl.For) == "number" and (pl.Next == nil or pl.Next == pl.Floor + 1)
-			elseif pl.Go == true then
-				good = H.only(pl, { "Id", "Go", "Floor", "In" }) and type(pl.Floor) == "number" and type(pl.In) == "number" and pl.In == math.floor(pl.In) and pl.In >= 0
-			elseif pl.Off == true then
-				good = H.only(pl, { "Id", "Off" })
-			else
-				good = false
-			end
-			if not good or type(pl.Id) ~= "string" or H.bytes(pl) >= 100 then
-				bad = bad or H.show(pl)
+		local bad, n, count = nil, 0, { Open = 0, For = 0, Go = 0, Off = 0 }
+		local birthAt, forAt, firstEnd, lastEnd, goAt = nil, nil, nil, nil, nil
+		-- (the End payload carries no run id: the Ends of this run are the ones after the mark and before its Go)
+		for i, e in ipairs(K.remotesFor("DungeonState", p.UserId, mark or 0)) do
+			local kind, pl = e.args[1], e.args[2]
+			if kind == "End" and type(pl) == "table" and goAt == nil then
+				firstEnd = firstEnd or i
+				lastEnd = i
+			elseif kind == "Restart" and type(pl) == "table" and pl.Id == id then
+				n = n + 1
+				local good, which
+				if pl.Open == true and pl.For == nil then
+					which = "Open"
+					good = H.only(pl, { "Id", "Open", "Role", "Floor", "Next" })
+					birthAt = birthAt or i
+				elseif pl.Open == true then
+					which = "For"
+					good = H.only(pl, { "Id", "Open", "Role", "Floor", "Next", "For" }) and pl.For == WINDOW
+					forAt = forAt or i
+				elseif pl.Go == true then
+					which = "Go"
+					goAt = goAt or i
+					good = H.only(pl, { "Id", "Go", "Floor", "In" }) and type(pl.Floor) == "number" and type(pl.In) == "number" and pl.In == math.floor(pl.In) and pl.In >= 0
+				elseif pl.Off == true then
+					which = "Off"
+					good = H.only(pl, { "Id", "Off" })
+				end
+				if which == "Open" or which == "For" then
+					good = good and (pl.Role == "Solo" or pl.Role == "Leader" or pl.Role == "Member") and type(pl.Floor) == "number" and (pl.Next == nil or pl.Next == pl.Floor + 1)
+				end
+				if which then
+					count[which] = count[which] + 1
+				end
+				if not good or type(pl.Id) ~= "string" or H.bytes(pl) >= 100 then
+					bad = bad or H.show(pl)
+				end
 			end
 		end
-		T.check(#list >= 1 and bad == nil, label .. ": every Restart payload has the contract's keys only and is under 100 bytes", bad or (#list .. " messages"))
-		T.check(#list <= 3, label .. ": at most three Restart messages for one player and one record", #list .. " messages")
+		T.check(n >= 1 and bad == nil, label .. ": every Restart payload is one of the four shapes, the contract's keys only, under 100 bytes", bad or (n .. " messages"))
+		T.check(n <= 4 and count.Open <= 1 and count.For <= 1 and count.Go <= 1 and count.Off <= 1, label .. ": at most one of each and four Restart messages for one player and one record",
+			fmt("%d messages: %d birth Open, %d For, %d Go, %d Off", n, count.Open, count.For, count.Go, count.Off))
+		T.check(birthAt ~= nil and (firstEnd == nil or birthAt < firstEnd), label .. ": (W8) the birth Open came before any End of the run", tostring(birthAt) .. " / first End " .. tostring(firstEnd))
+		T.check(forAt == nil or (birthAt ~= nil and forAt > birthAt and (lastEnd == nil or forAt > lastEnd)), label .. ": (W8) the For Open came after the birth Open and after the last End", tostring(forAt) .. " / last End " .. tostring(lastEnd))
 	end
 
 	function X.dungeonMessages(add)
 		local L = add(H.player("MsgLead", 2))
 		local M = add(H.player("MsgMate", 0))
 		-- solo, the Exit path: Go, In = 0
-		local run, mark = H.cleared({ L }, 3, "exit")
+		local run, mark, _, markT = H.cleared({ L }, 3, "exit")
 		if not run then
 			return
 		end
@@ -1877,10 +3129,10 @@ local function serverScenarios()
 		local go = H.lastRestart(L, "Go", mark, run.Id) or {}
 		T.check(ok == true and go.In == 0 and go.Floor == 4, "messages X34: solo on the Exit path: Go, In = 0", tostring(why) .. " " .. H.show(go))
 		advance(0.2)
-		X.shape("messages (solo, the Exit path)", L, run.Id, mark)
+		X.shape("messages (solo, the Exit path)", L, run.Id, markT)
 		H.settle()
 		-- solo, 1 s after a timer-path End: Go, In = 3, the run at End + 4 s
-		local runB, markB, eB = H.cleared({ L }, 3, "timer")
+		local runB, markB, eB, markBT = H.cleared({ L }, 3, "timer")
 		if not runB then
 			return
 		end
@@ -1893,10 +3145,10 @@ local function serverScenarios()
 		local rB = H.St().runOf[L]
 		T.check(okB == true and goB.In == 3 and goB.Floor == 3, "messages X34: solo 1 s after a timer-path End: Go, In = 3", H.show(goB))
 		T.check(notYet and rB ~= nil and rB ~= runB, "messages X34: ... and the run at End + 4 s")
-		X.shape("messages (solo, the timer path)", L, runB.Id, markB)
+		X.shape("messages (solo, the timer path)", L, runB.Id, markBT)
 		H.settle()
 		-- a party whose members all declined: Go to the leader with the solo In, the start with no grace
-		local runC, markC = H.cleared({ L, M }, 3, "exit")
+		local runC, markC, _, markCT = H.cleared({ L, M }, 3, "exit")
 		if not runC then
 			return
 		end
@@ -1910,12 +3162,12 @@ local function serverScenarios()
 		T.check(okC == true and goC.In == 0 and rC ~= nil and #rC.Order == 1, "messages X34: a party whose members all declined: Go to the leader with the solo In (0), the start with no grace", H.show(goC))
 		T.check(#H.restart(M, "Go", markGo) == 0 and #H.restart(M, "Off", markC, runC.Id) == 1, "messages X34: ... the member who declined gets no Go (one Off, at the decline)")
 		advance(0.2)
-		X.shape("messages (the leader of a declined party)", L, runC.Id, markC)
-		X.shape("messages (a member who declined)", M, runC.Id, markC)
+		X.shape("messages (the leader of a declined party)", L, runC.Id, markCT)
+		X.shape("messages (a member who declined)", M, runC.Id, markCT)
 		H.settle()
 		-- a party: In is 4 in the timer path's first second, 3 after it
 		for _, case in ipairs({ { 0.5, 4 }, { 1.5, 3 } }) do
-			local runD, markD, eD = H.cleared({ L, M }, 3, "timer")
+			local runD, markD, eD, markDT = H.cleared({ L, M }, 3, "timer")
 			if not runD then
 				return
 			end
@@ -1931,8 +3183,8 @@ local function serverScenarios()
 			local rD = H.St().runOf[L]
 			T.check(rD ~= nil and rD ~= runD and H.St().runOf[M] == rD, "messages X34: ... and the run starts with both")
 			T.check(#H.restart(L, "Go", markD, runD.Id) == 1 and #H.restart(M, "Go", markD, runD.Id) == 1, "messages: a later ack sends no second Go")
-			X.shape("messages (a party's leader)", L, runD.Id, markD)
-			X.shape("messages (a party's member)", M, runD.Id, markD)
+			X.shape("messages (a party's leader)", L, runD.Id, markDT)
+			X.shape("messages (a party's member)", M, runD.Id, markDT)
 			H.settle()
 		end
 	end
@@ -2041,12 +3293,12 @@ local function serverScenarios()
 		H.settle()
 		-- switched off: a party run opens nothing
 		dgs.RestartParty = false
-		local runB, markB = H.cleared({ L, M }, 3, "exit")
+		local runB, _, _, markB = H.cleared({ L, M }, 3, "exit")
 		if not runB then
 			return
 		end
 		advance(1.6)
-		T.check(#H.restart(L, nil, markB) == 0 and #H.restart(M, nil, markB) == 0, "solo only X35: RestartParty off: a party run's end sends nobody a Restart message")
+		T.check(#H.restart(L, nil, markB) == 0 and #H.restart(M, nil, markB) == 0, "solo only X35: RestartParty off: a party run's treasure entry and end send nobody a Restart message")
 		local snap = H.snapshot({ L, M })
 		local okB, whyB = H.ask(L, "Next", runB.Id)
 		T.check(okB == false and whyB == OVER, "solo only X35: ... and the leader's \"Next\" is refused \"The run is over\"", tostring(whyB))
@@ -2060,8 +3312,8 @@ local function serverScenarios()
 		end
 		H.DGS().Quit(M)
 		advance(0.2)
-		H.toTreasure(runC)
 		local markC = H.mark()
+		H.toTreasure(runC)
 		H.DGS().Quit(L)
 		advance(0.2)
 		local okC, whyC = H.ask(L, "Again", runC.Id)
@@ -2877,6 +4129,73 @@ local function serverScenarios()
 		T.check(m10 ~= nil and H.matchOf(M2) == nil and H.inLobby(M2), "obby unlucky O16: the late member goes to the lobby at the start")
 		local okAll, whyAll = H.oneActivity({ L, M1, M2 })
 		T.check(okAll, "obby unlucky: one activity a player", whyAll)
+		K.endAllMatches({ L, M1, M2 })
+		-- W17 [r3, critic 5] (the obby's hooks): each swapped for one that raises, the base path whole. The controls are
+		-- the cases above (the result names the leader, the restart starts, the leave is a decline) and hc_i2_handoff (a
+		-- pad launch records its leader). On the base the hooks are not there: each is asserted present first
+		local ms, ps = H.MSv(), H.PS()
+		local back = H.raising(ms, "RestartEnded", "obby unlucky W17 (the end)")
+		if back then
+			local mE, markE = H.won({ L, M1 }, "Easy", L)
+			if mE then
+				local rL, rM = H.result(L, markE), H.result(M1, markE)
+				T.check(type(rL) == "table" and type(rM) == "table" and rL.Won == true and rM.Won == true and rL.Lead == nil and rM.Lead == nil and rL.Next == nil,
+					"obby unlucky W17 (the end's part raises): MatchResult reaches every player, without the new fields")
+				T.check(type(mE.EndDeadline) == "number" and math.abs(mE.EndDeadline - (mE.EndedAt + H.endScreen())) < 1e-6, "obby unlucky W17 (the end's part raises): ... EndDeadline is set (the end screen lasts its seconds)")
+				H.at(mE.EndedAt + H.endScreen() - 0.3)
+				local still = H.matchOf(L) == mE and H.matchOf(M1) == mE
+				H.at(mE.EndedAt + H.endScreen() + 0.4)
+				T.check(still and mE.CleanedUp == true and H.inLobby(L) and H.inLobby(M1), "obby unlucky W17 (the end's part raises): ... the match is cleaned up at its deadline")
+			end
+			back()
+			K.endAllMatches({ L, M1, M2 })
+		end
+		back = H.raising(ms, "RestartTick", "obby unlucky W17 (the tick)")
+		if back then
+			local mT, _, aT = H.tapped({ L, M1 }, "Easy", L)
+			if mT then
+				advance(0.2)
+				H.pick(M1, "Easy", "Stay")
+				H.at(mT.EndedAt + H.endScreen() + 0.4)
+				T.check(mT.CleanedUp == true and H.inLobby(L) and H.inLobby(M1) and H.matchOf(L) == nil, "obby unlucky W17 (the tick's part raises): the ended match is still cleaned up by its deadline, everybody in the lobby",
+					fmt("tapped %.2f s after the end", aT - mT.EndedAt))
+			end
+			back()
+			K.endAllMatches({ L, M1, M2 })
+		end
+		back = H.raising(ms, "RestartDetach", "obby unlucky W17 (the leave)")
+		if back then
+			local mD, _, aD = H.tapped({ L, M1, M2 }, "Easy", L)
+			if mD then
+				advance(0.2)
+				H.pick(M1, "Easy", "Stay")
+				local markD = H.mark()
+				Mock.FromClient(H.remote("LeaveMatch"), M2)
+				advance(0.1)
+				local gotNil = false
+				for _, st in ipairs(H.mstates(M2, markD)) do
+					if st.state == false then
+						gotNil = true
+					end
+				end
+				T.check(H.matchOf(M2) == nil and H.inLobby(M2) and gotNil, "obby unlucky W17 (the leave's part raises): a leaver leaves as today (out of the match, InMatch false, MatchState nil)", fmt("%.2f s after the tap", H.now() - aD))
+			end
+			back()
+			K.endAllMatches({ L, M1, M2 })
+		end
+		back = H.raising(ps, "LaunchLeader", "obby unlucky W17 (the pad launch)")
+		if back then
+			K.enterPortal(M2)
+			local okLaunch = K.waitFor(function()
+				return H.matchOf(M2) ~= nil
+			end, K.config().Match.PartyCountdown + 6)
+			local mL = H.matchOf(M2)
+			T.check(okLaunch and mL ~= nil and mL.LeaderUserId == nil, "obby unlucky W17 (the launch's part raises): a pad launch starts its match, with no leader", tostring(mL and mL.LeaderUserId))
+			back()
+			K.endAllMatches({ L, M1, M2 })
+			K.leavePortalArea(M2)
+			advance(1)
+		end
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -2978,24 +4297,7 @@ local function serverScenarios()
 		T.check(#seen5.calls == 1 and m6 ~= nil and m6 ~= m5 and #m6.Players == 1 and H.matchOf(M) == nil, "obby step: a member who is in a battle one frame after the cleanup is left out; the leader's match starts without them")
 		T.check(markB ~= nil and H.bad(M, markB) == 0, "obby step: ... with no toast for that member")
 		K.endAllMatches({ L, M })
-		-- O11: a first-timer on the tutorial's "finish" step taps "Play again"
-		local N = add(H.player("StepNewbie", 0))
-		H.DS().SetTutorial(N, { Step = 7, Done = false, Gifted = true })
-		H.TSv().Reload(N)
-		advance(0.4)
-		local onPortal = H.TSv().IsOnStep(N, "portal")
-		local m7, _, e7 = H.won({ N }, "Easy", N)
-		if not m7 then
-			return
-		end
-		H.at(e7 + 1)
-		local onFinish = H.TSv().IsOnStep(N, "finish")
-		T.check(onPortal and onFinish, "(setup) O11: a first-timer on the tutorial's \"finish\" step, on the results card")
-		H.pick(N, "Easy", "Restart")
-		local m8 = H.newMatch(N, m7, 1)
-		advance(0.3)
-		T.check(m8 ~= nil and not H.TSv().IsOnStep(N, "finish"), "obby step O11: \"Play again\" on the tutorial's \"finish\" step: the step completes (the frame with InMatch false is seen)")
-		K.endAllMatches({ N })
+		-- (O11 moved to T5 in hc_i2_tutorial [r3]: a player on the tutorial is never restarted, D21)
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -3057,10 +4359,405 @@ local function serverScenarios()
 	end)
 
 	------------------------------------------------------------------------------------------------
+	-- hc_i2_tutorial [r3] (D21: no restart for a player whose tutorial is not done; T0 to T5)
+	------------------------------------------------------------------------------------------------
+	-- T0: the two helpers through their seams (St.deps.TutorialService; MatchService.TutorialOverride), restored after a
+	-- pcall of the body; the control on the real module; MatchService's lookup does not cache a miss
+	function X.t0(add)
+		local dg, ms, St = H.DGS().Dg, H.MSv(), H.St()
+		local okD = T.check(type(dg.tutorialDone) == "function", "tutorial T0: Dg.tutorialDone exists")
+		local okM = T.check(type(ms.TutorialDone) == "function", "tutorial T0: MatchService.TutorialDone exists (the obby's helper, exported for the smoke)")
+		local P = add(H.player("TutSeam", 0))
+		local R = add(H.player("TutSeamBack", 0))
+		H.tutorialBack(R)
+		if not (okD and okM) then
+			H.tutorialDone(R)
+			return
+		end
+		local rows = {
+			{ "GetState gives nil", { GetState = function() return nil end }, false },
+			{ "GetState gives Done = false", { GetState = function() return { Done = false } end }, false },
+			{ "GetState gives Done = true", { GetState = function() return { Done = true } end }, true },
+			{ "GetState raises", { GetState = function() error("hc_i2 T0: GetState raises on purpose") end }, false },
+			{ "no service", nil, true },
+		}
+		local realDep, realOverride = St.deps.TutorialService, ms.TutorialOverride
+		local okBody, err = pcall(function()
+			for i = 1, 5 do
+				local row = rows[i]
+				St.deps.TutorialService = row[2]
+				local okA, d = pcall(dg.tutorialDone, P)
+				St.deps.TutorialService = realDep
+				if row[2] == nil then
+					ms.TutorialOverride = false
+				else
+					ms.TutorialOverride = row[2]
+				end
+				local okB, m = pcall(ms.TutorialDone, P)
+				ms.TutorialOverride = realOverride
+				T.check(okA and okB and d == row[3] and m == row[3], "tutorial T0: " .. row[1] .. ": " .. tostring(row[3]) .. " from both helpers (no error)", "Dg " .. tostring(d) .. ", MatchService " .. tostring(m))
+			end
+		end)
+		St.deps.TutorialService = realDep
+		ms.TutorialOverride = realOverride
+		T.check(okBody, "tutorial T0: the seams' table ran", tostring(err))
+		-- the control on the real module: the set-back player reads not done, the done one done, through both helpers
+		T.check(dg.tutorialDone(R) == false and ms.TutorialDone(R) == false and dg.tutorialDone(P) == true and ms.TutorialDone(P) == true,
+			"tutorial T0 (control): the real module answers again: set back reads not done, done reads done (both helpers)")
+		-- MatchService's lookup does not cache a miss: the module hidden for one call (whatever it answers), then visible
+		local inst = K.moduleInstance("server/Services/TutorialService")
+		local parent = inst and inst.Parent
+		local okHide = inst ~= nil and pcall(function()
+			ms.TutorialOverride = nil
+			inst.Parent = nil
+			ms.TutorialDone(R)
+		end)
+		if inst then
+			inst.Parent = parent
+		end
+		ms.TutorialOverride = realOverride
+		T.check(okHide and ms.TutorialDone(R) == false and ms.TutorialDone(P) == true, "tutorial T0: MatchService's lookup does not cache a miss: hidden for one call, then visible, the next call finds the module (set back reads not done)")
+		H.tutorialDone(R)
+	end
+
+	-- T1: the dungeon's leader at the clear on the tutorial (set back before the run; then after the birth)
+	function X.t1(add)
+		local L = add(H.player("TutLead", 2))
+		local M = add(H.player("TutLeadMate", 0))
+		-- the control: the tutorial done, the record and the restart work
+		local run0, markT0 = H.waitRun({ L, M })
+		if not run0 then
+			return
+		end
+		H.out(M)
+		H.out(L)
+		advance(1.6)
+		local a0 = H.now()
+		local ok0, why0 = H.ask(L, "Again", run0.Id)
+		advance(0.1)
+		local ack0 = H.now()
+		H.ask(M, "Stay", true, run0.Id)
+		local r0 = H.started(L, a0, ack0)
+		T.check(#H.restart(L, "Open", markT0, run0.Id) >= 1 and ok0 == true and r0 ~= nil and H.St().runOf[M] == r0, "tutorial T1 (control): the leader's tutorial done: the record and the restart work", tostring(why0))
+		H.settle()
+		-- set back before the run
+		advance(1.6)
+		H.tutorialBack(L)
+		local run, markT = H.waitRun({ L, M })
+		if run then
+			H.out(M)
+			H.out(L)
+			advance(1.6)
+			local snap = H.snapshot({ L, M })
+			local ok, why = H.ask(L, "Again", run.Id)
+			T.check(H.record(run.Id) == nil and #H.restart(L, nil, markT) == 0 and #H.restart(M, nil, markT) == 0, "tutorial T1: the leader at the clear on the tutorial: no record, no Restart message to anyone")
+			T.check(ok == false and why == OVER, "tutorial T1: ... the leader's \"Again\" is refused \"The run is over\"", tostring(why))
+			H.untouched("tutorial T1", { L, M }, snap)
+			H.settle()
+		end
+		-- done again; set back after the birth: the tap refused, no toast, no Go (4.2 row 3a)
+		advance(1.6)
+		H.tutorialDone(L)
+		local run2 = H.waitRun({ L, M })
+		if run2 then
+			local born = H.phase(run2.Id) == "Wait"
+			H.out(M)
+			H.out(L)
+			H.tutorialBack(L)
+			advance(1.3)
+			local markA = H.mark()
+			local snap = H.snapshot({ L, M })
+			local ok, why = H.ask(L, "Again", run2.Id)
+			advance(0.2)
+			T.check(born and ok == false and #H.toasts(L, markA) == 0 and #H.restart(L, "Go", markA) == 0 and #H.restart(M, "Go", markA) == 0,
+				"tutorial T1: set back after the birth: the leader's tap is refused with no toast and no Go (row 3a)", tostring(ok) .. " " .. tostring(why))
+			H.untouched("tutorial T1 (after the birth)", { L, M }, snap)
+			H.tutorialDone(L)
+			H.settle()
+		end
+	end
+
+	-- T2: a dungeon member on the tutorial (the control first: the member done)
+	function X.t2(add)
+		local L = add(H.player("TutMemberLead", 2))
+		local M = add(H.player("TutMember", 0))
+		for pass = 1, 2 do
+			advance(1.6)
+			if pass == 2 then
+				H.tutorialBack(M)
+			end
+			local run, markT = H.waitRun({ L, M })
+			if not run then
+				return
+			end
+			H.out(M)
+			H.out(L)
+			advance(1.6)
+			local markA = H.mark()
+			local a = H.now()
+			local ok, why = H.ask(L, "Again", run.Id)
+			advance(0.1)
+			local ackAt = H.now()
+			local stay = H.ask(M, "Stay", true, run.Id)
+			local r = H.started(L, a, ackAt)
+			if pass == 1 then
+				T.check(ok == true and r ~= nil and H.St().runOf[M] == r, "tutorial T2 (control): the member's tutorial done: the member is in", tostring(why))
+			else
+				T.check(#H.restart(M, nil, markT) == 0, "tutorial T2: the member on the tutorial gets no Restart message", H.kinds(M, markT, run.Id))
+				T.check(ok == true and stay ~= true and r ~= nil and H.St().runOf[M] == nil and not H.bound(M) and #H.toasts(M, markA) == 0,
+					"tutorial T2: ... their \"Stay\" is not taken, not bound; the restart starts without them, no toast", tostring(why))
+			end
+			H.settle()
+		end
+		H.tutorialDone(M)
+	end
+
+	-- T3: the obby's leader on the tutorial (the control first: done)
+	function X.t3(add)
+		local L = add(H.player("TutObbyLead", 0))
+		local M = add(H.player("TutObbyMate", 0))
+		local m0, mark0, e0 = H.won({ L, M }, "Easy", L)
+		if not m0 then
+			return
+		end
+		local r0 = H.result(L, mark0) or {}
+		H.at(e0 + 1)
+		H.pick(L, "Easy", "Restart")
+		advance(0.2)
+		H.pick(M, "Easy", "Stay")
+		local m1 = H.newMatch(L, m0)
+		T.check(r0.Lead == L.UserId and m1 ~= nil and H.matchOf(M) == m1, "tutorial T3 (control): the leader's tutorial done: Lead present, the restart works", "Lead " .. tostring(r0.Lead))
+		K.endAllMatches({ L, M })
+		H.tutorialBack(L)
+		local m, mark, e = H.won({ L, M }, "Easy", L)
+		if m then
+			local rL, rM = H.result(L, mark) or {}, H.result(M, mark) or {}
+			local anyLead = rL.Lead ~= nil or rM.Lead ~= nil
+			for _, p in ipairs({ L, M }) do
+				for _, st in ipairs(H.mstates(p, mark)) do
+					if type(st.state) == "table" and st.state.Lead ~= nil then
+						anyLead = true
+					end
+				end
+			end
+			local level = H.level(L)
+			H.at(e + 1)
+			H.pick(L, "Easy", "Restart")
+			advance(0.5)
+			T.check(rL.Won == true and not anyLead, "tutorial T3: the leader on the tutorial: no Lead in any MatchResult or MatchState")
+			T.check(not H.pending2(m) and H.matchOf(L) == m and H.level(L) == level, "tutorial T3: ... \"Restart\" does nothing; the ObbyLevel attribute is unchanged", tostring(level) .. " -> " .. tostring(H.level(L)))
+			K.endAllMatches({ L, M })
+		end
+		H.tutorialDone(L)
+	end
+
+	-- T4: an obby member on the tutorial (the control first: done)
+	function X.t4(add)
+		local L = add(H.player("TutObbyLead2", 0))
+		local M = add(H.player("TutObbyMember", 0))
+		for pass = 1, 2 do
+			if pass == 2 then
+				H.tutorialBack(M)
+			end
+			local m, mark, e = H.won({ L, M }, "Easy", L)
+			if not m then
+				return
+			end
+			local rL, rM = H.result(L, mark) or {}, H.result(M, mark) or {}
+			H.at(e + 1)
+			local markA = H.mark()
+			H.pick(L, "Easy", "Restart")
+			advance(0.2)
+			H.pick(M, "Easy", "Stay")
+			advance(0.2)
+			local st = H.lastState(L, markA)
+			local entry = H.memberOf(st, M)
+			local m2 = H.newMatch(L, m)
+			if pass == 1 then
+				T.check(rM.Lead == L.UserId and entry ~= nil and entry.Stay == true and m2 ~= nil and H.matchOf(M) == m2, "tutorial T4 (control): the member's tutorial done: Lead in their result, their Stay taken, in the new match")
+			else
+				T.check(rL.Lead == L.UserId and rM.Won == true and rM.Lead == nil, "tutorial T4: the member on the tutorial: no Lead in their MatchResult (the leader's has it)", "Lead " .. tostring(rL.Lead) .. " / " .. tostring(rM.Lead))
+				T.check(st.Phase == "Ended" and entry ~= nil and entry.Stay == nil and m2 ~= nil and H.matchOf(M) == nil and H.inLobby(M),
+					"tutorial T4: ... their \"Stay\" is not taken (no Stay on their entry); they go to the lobby at the start, not in the new match")
+			end
+			K.endAllMatches({ L, M })
+		end
+		H.tutorialDone(M)
+	end
+
+	-- T5 (r2's O11 in D21's form): B, a fresh player on the tutorial's obby "finish" step, in a two-player match
+	function X.t5(add)
+		local L = add(H.player("TutFinishLead", 0))
+		local B = add(H.player("TutFinishNew", 0, true)) -- never had Done = true (asserted by the factory)
+		H.DS().SetTutorial(B, { Step = 7, Done = false, Gifted = true })
+		H.TSv().Reload(B)
+		advance(0.4)
+		local onPortal = H.TSv().IsOnStep(B, "portal")
+		local m, _, e = H.won({ L, B }, "Easy", L)
+		if not m then
+			return
+		end
+		H.at(e + 1)
+		local onFinish = H.TSv().IsOnStep(B, "finish")
+		T.check(onPortal and onFinish, "(setup) tutorial T5: B, a first-timer, is on the tutorial's \"finish\" step, on the results card")
+		H.pick(L, "Easy", "Restart")
+		advance(0.2)
+		H.pick(B, "Easy", "Stay")
+		local m2 = H.newMatch(L, m, NOTE + GRACE + 1.5)
+		advance(0.3)
+		T.check(m2 ~= nil and H.matchOf(B) == nil and H.inLobby(B) and #m2.Players == 1, "tutorial T5: the leader's \"Play again\": B is not in the roster and is in the lobby from the start moment")
+		T.check(m2 ~= nil and not H.TSv().IsOnStep(B, "finish"), "tutorial T5: ... and B's tutorial step \"finish\" completes (the frame with InMatch false is seen)")
+		K.endAllMatches({ L, B })
+	end
+
+	S.hc_i2_tutorial = H.scenario("hc_i2_tutorial", function(add)
+		X.t0(add)
+		X.t1(add)
+		X.t2(add)
+		X.t3(add)
+		X.t4(add)
+		X.t5(add)
+	end)
+
+	------------------------------------------------------------------------------------------------
+	-- hc_i2_leader_rule [r3] (D4, D23: the leader rule in one place; L1 the table, L2 the source)
+	------------------------------------------------------------------------------------------------
+	-- the byte range of a function: from the line that starts with `header` (there once) to its closing line "end"
+	function H.fnRange(src, header)
+		local from = src:find("\n" .. header, 1, true)
+		if not from or src:find("\n" .. header, from + 1, true) then
+			return nil
+		end
+		from = from + 1
+		local close = src:find("\nend\n", from, true)
+		if not close then
+			return nil
+		end
+		return from, close + 3
+	end
+	-- the positions of a Lua pattern's first capture `()` in `src`
+	function H.places(src, pattern)
+		local out = {}
+		for at in src:gmatch(pattern) do
+			out[#out + 1] = at
+		end
+		return out
+	end
+	function H.inside(at, from, to)
+		return from ~= nil and at >= from and at <= to
+	end
+
+	S.hc_i2_leader_rule = H.scenario("hc_i2_leader_rule", function(add)
+		local dg = H.DGS().Dg
+		local P = add(H.player("RuleLead", 0))
+		local Q = add(H.player("RuleOther", 0))
+		local R = add(H.player("RuleBack", 0))
+		local G = add(H.player("RuleGone", 0))
+		H.tutorialBack(R)
+		Mock.RemovePlayer(G)
+		advance(0.3)
+		-- L1: Dg.restartLeader's table
+		if T.check(type(dg.restartLeader) == "function", "leader rule L1: Dg.restartLeader exists") then
+			local function runOf(leader, member)
+				local uid = typeof(leader) == "Instance" and leader.UserId or 0
+				return { Id = "D0", Floor = 3, LeaderAtClear = leader, Members = { [uid] = member }, Order = { uid } }
+			end
+			local rows = {
+				{ "LeaderAtClear nil", runOf(nil, nil), nil },
+				{ "not a Player in the game", runOf(G, { Player = G, ClearedFloor = true }), nil },
+				{ "its member row holds another Player object (as after a rejoin)", runOf(P, { Player = Q, ClearedFloor = true }), nil },
+				{ "Left", runOf(P, { Player = P, ClearedFloor = true, Left = true }), nil },
+				{ "not ClearedFloor", runOf(P, { Player = P, ClearedFloor = false }), nil },
+				{ "on the tutorial", runOf(R, { Player = R, ClearedFloor = true }), nil },
+				{ "all well", runOf(P, { Player = P, ClearedFloor = true }), P },
+			}
+			for _, row in ipairs(rows) do
+				local ok, got = pcall(dg.restartLeader, row[2])
+				T.check(ok and got == row[3], "leader rule L1: " .. row[1] .. ": " .. (row[3] and "the leader" or "nil"), tostring(got))
+			end
+		end
+		H.tutorialDone(R)
+		-- L2: the source. LeaderAtClear: one writer (that line, in Dg.onRoomEnd right after Dg.clearFloor(run)), read only in
+		-- Dg.restartLeader. A record's Leader: set only in Dg.restartBirth (the base's own five Leader writes, all party
+		-- tables, by reading e0e040b0: 522, 544, 1690, 2035, 2370, stay where they are). match.LeaderUserId: written only in
+		-- StartMatch, read only in MatchService's restartLeader
+		local src = H.sourceOf("server/Services/DungeonService") or ""
+		local WRITE = "\t\t\tDg.clearFloor(run)\n\t\t\trun.LeaderAtClear = run.Party and run.Party.Leader\n"
+		local rFrom, rTo = H.fnRange(src, "function Dg.onRoomEnd(")
+		local lFrom, lTo = H.fnRange(src, "function Dg.restartLeader(")
+		local bFrom, bTo = H.fnRange(src, "function Dg.restartBirth(")
+		local writes = H.places(src, "()LeaderAtClear%s*=[^=]")
+		local all = H.places(src, "()LeaderAtClear")
+		local wAt = src:find(WRITE, 1, true)
+		local writeOk = #writes == 1 and wAt ~= nil and src:find(WRITE, wAt + 1, true) == nil and H.inside(wAt, rFrom, rTo) and writes[1] == wAt + #"\t\t\tDg.clearFloor(run)\n\t\t\trun."
+		local reads, stray = 0, 0
+		for _, at in ipairs(all) do
+			if at ~= writes[1] then
+				if H.inside(at, lFrom, lTo) then
+					reads = reads + 1
+				else
+					stray = stray + 1
+				end
+			end
+		end
+		T.check(writeOk, "leader rule L2: run.LeaderAtClear is written on one line, in Dg.onRoomEnd right after Dg.clearFloor(run)", #writes .. " writes")
+		T.check(lFrom ~= nil and reads >= 1 and stray == 0, "leader rule L2: ... and read only inside function Dg.restartLeader", fmt("%d reads there, %d elsewhere", reads, stray))
+		local inBirth, outside = 0, 0
+		for _, at in ipairs(H.places(src, "[^%w_]()Leader%s*=[^=]")) do
+			if H.inside(at, bFrom, bTo) then
+				inBirth = inBirth + 1
+			else
+				outside = outside + 1
+			end
+		end
+		T.check(bFrom ~= nil and inBirth >= 1 and outside == 5, "leader rule L2: a record's Leader is set only in Dg.restartBirth (the base's five party Leader writes unchanged)", fmt("%d in Dg.restartBirth, %d elsewhere (the base has 5)", inBirth, outside))
+		local calls, callsIn = 0, 0
+		for _, at in ipairs(H.places(src, "()Dg%.restartLeader%(")) do
+			if not (lFrom and at == lFrom + #"function ") then
+				calls = calls + 1
+				if H.inside(at, bFrom, bTo) then
+					callsIn = callsIn + 1
+				end
+			end
+		end
+		T.check(calls >= 1 and calls == callsIn, "leader rule L2: Dg.restartLeader is called only by Dg.restartBirth (the record's Leader comes from it)", fmt("%d calls, %d in Dg.restartBirth", calls, callsIn))
+		local msrc = H.sourceOf("server/Services/MatchService") or ""
+		local sFrom, sTo = H.fnRange(msrc, "function MatchService.StartMatch(")
+		local mFrom, mTo = H.fnRange(msrc, "local function restartLeader(")
+		local mWrites = H.places(msrc, "()LeaderUserId%s*=[^=]")
+		local wIn, wOut = 0, 0
+		local isWrite = {}
+		for _, at in ipairs(mWrites) do
+			isWrite[at] = true
+			if H.inside(at, sFrom, sTo) then
+				wIn = wIn + 1
+			else
+				wOut = wOut + 1
+			end
+		end
+		local rIn, rOut = 0, 0
+		for _, at in ipairs(H.places(msrc, "()LeaderUserId")) do
+			if not isWrite[at] then
+				if H.inside(at, mFrom, mTo) then
+					rIn = rIn + 1
+				else
+					rOut = rOut + 1
+				end
+			end
+		end
+		T.check(sFrom ~= nil and wIn >= 1 and wOut == 0, "leader rule L2: match.LeaderUserId is written only in StartMatch", fmt("%d writes there, %d elsewhere", wIn, wOut))
+		T.check(mFrom ~= nil and rIn >= 1 and rOut == 0, "leader rule L2: ... and read only inside MatchService's restartLeader", fmt("%d reads there, %d elsewhere", rIn, rOut))
+		-- the counts can fail: a second writer in a copy of the source is counted
+		local copy = src:gsub("function Dg%.restartLeader%(", "run.LeaderAtClear = nil\nfunction Dg.restartLeader(", 1)
+		T.check(#H.places(copy, "()LeaderAtClear%s*=[^=]") == #writes + 1, "leader rule L2: (the count can fail) a second writer in a copy of the source is counted")
+	end)
+
+	------------------------------------------------------------------------------------------------
 	-- hc_i2_pay_same / hc_i2_pay_path / hc_i2_kept_bytes (the note, sections 8 and 9)
 	------------------------------------------------------------------------------------------------
 	-- What a FRESH run pays, read from the payers' own calls on the lane's base (held-calls e0e040b0): made record-first
-	-- (an empty table prints the lines below and fails "no record yet"; the lines were pasted in unchanged). The second
+	-- (an empty table prints the lines below and fails "no record yet"; the lines were pasted in unchanged; [r3] taken
+	-- again with r3's setup: evidence\cards\srv\o_I2_pay_record_empty_e0e040b0.log). The second
 	-- run of every case went through the pad there; after the build it goes through the restart and must pay these same
 	-- numbers. Never edited by hand: its red proof is the switch NC_HC_I2_TAMPER=<case.key>.
 	local PAY_RECORD = {
@@ -3092,6 +4789,32 @@ local function serverScenarios()
 		["dg.party2.f3.again.member.runs"] = 1,
 		["dg.party2.f3.again.member.tokens"] = 90,
 		["dg.party2.f3.again.member.xp"] = 1650,
+		["dg.party2.f3.first.leader.best"] = 3,
+		["dg.party2.f3.first.leader.calls"] = 23,
+		["dg.party2.f3.first.leader.cash"] = 250,
+		["dg.party2.f3.first.leader.clears"] = 1,
+		["dg.party2.f3.first.leader.end.cash"] = 250,
+		["dg.party2.f3.first.leader.end.count"] = 1,
+		["dg.party2.f3.first.leader.end.gems"] = 5,
+		["dg.party2.f3.first.leader.end.tokens"] = 990,
+		["dg.party2.f3.first.leader.end.xp"] = 550,
+		["dg.party2.f3.first.leader.gems"] = 5,
+		["dg.party2.f3.first.leader.runs"] = 1,
+		["dg.party2.f3.first.leader.tokens"] = 990,
+		["dg.party2.f3.first.leader.xp"] = 1650,
+		["dg.party2.f3.first.member.best"] = 3,
+		["dg.party2.f3.first.member.calls"] = 23,
+		["dg.party2.f3.first.member.cash"] = 250,
+		["dg.party2.f3.first.member.clears"] = 1,
+		["dg.party2.f3.first.member.end.cash"] = 250,
+		["dg.party2.f3.first.member.end.count"] = 1,
+		["dg.party2.f3.first.member.end.gems"] = 5,
+		["dg.party2.f3.first.member.end.tokens"] = 990,
+		["dg.party2.f3.first.member.end.xp"] = 550,
+		["dg.party2.f3.first.member.gems"] = 5,
+		["dg.party2.f3.first.member.runs"] = 1,
+		["dg.party2.f3.first.member.tokens"] = 990,
+		["dg.party2.f3.first.member.xp"] = 1650,
 		["dg.party2.f3.leader.saved.best"] = 3,
 		["dg.party2.f3.leader.saved.clears"] = 2,
 		["dg.party2.f3.leader.saved.gems"] = 5,
@@ -3192,6 +4915,24 @@ local function serverScenarios()
 		["ob.party2.easy.again.member.stats"] = 1,
 		["ob.party2.easy.again.member.tokens"] = 10,
 		["ob.party2.easy.again.member.wins"] = 1,
+		["ob.party2.easy.first.leader.cash"] = 0,
+		["ob.party2.easy.first.leader.gems"] = 0,
+		["ob.party2.easy.first.leader.matches"] = 1,
+		["ob.party2.easy.first.leader.res.bonus"] = 10,
+		["ob.party2.easy.first.leader.res.tokens"] = 6,
+		["ob.party2.easy.first.leader.res.total"] = 42,
+		["ob.party2.easy.first.leader.stats"] = 1,
+		["ob.party2.easy.first.leader.tokens"] = 16,
+		["ob.party2.easy.first.leader.wins"] = 1,
+		["ob.party2.easy.first.member.cash"] = 0,
+		["ob.party2.easy.first.member.gems"] = 0,
+		["ob.party2.easy.first.member.matches"] = 1,
+		["ob.party2.easy.first.member.res.bonus"] = 10,
+		["ob.party2.easy.first.member.res.tokens"] = 0,
+		["ob.party2.easy.first.member.res.total"] = 42,
+		["ob.party2.easy.first.member.stats"] = 1,
+		["ob.party2.easy.first.member.tokens"] = 10,
+		["ob.party2.easy.first.member.wins"] = 1,
 		["ob.party2.easy.leader.saved.best"] = 0,
 		["ob.party2.easy.leader.saved.clears"] = 0,
 		["ob.party2.easy.leader.saved.gems"] = 0,
@@ -3319,6 +5060,19 @@ local function serverScenarios()
 		{ "shared/Config", "Config.Remotes = {", "\n}", true },
 	}
 
+	-- [r3, section 8] the two paying functions that get one restart line each, pinned WHOLE: { path, the function's first
+	-- words, the line before the restart's line, the restart's line (exact bytes), its tamper key, the line must be the
+	-- last one before the closing end }. KEPT_FUNC_BYTES is recorded from the base like KEPT_BYTES (the whole function
+	-- there, which has no restart line); red proof: NC_HC_I2_TAMPER=kept.onRoomEnd / kept.enterTreasure
+	local KEPT_FUNCS = {
+		{ "server/Services/DungeonService", "function Dg.onRoomEnd(", "\t\t\tDg.clearFloor(run)\n", "\t\t\trun.LeaderAtClear = run.Party and run.Party.Leader\n", "kept.onRoomEnd", false },
+		{ "server/Services/DungeonService", "function Dg.enterTreasure(", "\tmarkLobbyDirty()\n", "\tpcall(Dg.restartBirth, run)\n", "kept.enterTreasure", true },
+	}
+	local KEPT_FUNC_BYTES = {
+		{ 1484, 2075646256 }, -- server/Services/DungeonService: function Dg.onRoomEnd(
+		{ 892, 3911196399 }, -- server/Services/DungeonService: function Dg.enterTreasure(
+	}
+
 	function H.adler32(text)
 		local a, b = 1, 0
 		for i = 1, #text do
@@ -3359,6 +5113,43 @@ local function serverScenarios()
 			text = text:gsub("%-%-[^\n]*", ""):gsub("%s+", "")
 		end
 		return text
+	end
+	-- a function's text, from its first line to its closing line "end" (H.fnRange), or nil and why
+	function H.funcOf(path, header)
+		local src = H.sourceOf(path)
+		if not src then
+			return nil, "no source for " .. path
+		end
+		local from, to = H.fnRange(src, header)
+		if not from then
+			return nil, "the function is not there once in " .. path .. ": " .. header
+		end
+		return src:sub(from, to)
+	end
+	function H.count(text, needle)
+		local n, i = 0, 1
+		while true do
+			local at = text:find(needle, i, true)
+			if not at then
+				return n
+			end
+			n = n + 1
+			i = at + 1
+		end
+	end
+	-- the restart's line of KEPT_FUNCS row `row`, found as written at its place in `text` and taken out: the rest, or nil
+	-- and why. "As written" = the exact bytes, directly after the exact line before it (both whole lines), there once
+	-- (and, for row[6], the last line before the closing end)
+	function H.takeLine(text, row)
+		local pair = "\n" .. row[3] .. row[4]
+		local at = text:find(pair, 1, true)
+		if not at or H.count(text, pair) ~= 1 or H.count(text, "\n" .. row[4]) ~= 1 then
+			return nil, "the restart line is not there as written: " .. row[4]:gsub("[\t\n]", "")
+		end
+		if row[6] and text:sub(at + #pair) ~= "end" then
+			return nil, "the restart line is not there as written (not the last line before the closing end)"
+		end
+		return text:sub(1, at + #row[3]) .. text:sub(at + #pair)
 	end
 	-- the keys of `want` and `got` that differ, as text
 	function H.recordDiff(want, got)
@@ -3457,10 +5248,19 @@ local function serverScenarios()
 			chests = (H.DGS().OpenChest(p, i) == true) and chests
 		end
 		advance(0.1)
-		for i = #players, 1, -1 do
+		-- [r3] the leader walks out first, the member last (the usual path, F1): with the restart there the record waits
+		-- in between (D20). The same steps on the base, so the record is taken with this order. No payer in the wait
+		local waitQuiet = true
+		for i = 1, #players do
 			H.DGS().Quit(players[i])
+			if i < #players then
+				local spyW = #H.spy.list
+				advance(1.0)
+				waitQuiet = waitQuiet and #H.spy.list == spyW
+			end
 		end
 		advance(0.1)
+		T.check(waitQuiet, "pay same: " .. labels[1] .. ": no payer is called while the party walks out of the treasure room (the wait)")
 		T.check(run.Eased == nil and chests and run.Finished == true and run.Cleared == true, "(setup) pay same: " .. labels[1] .. ": a normal run (not eased), every chest opened by hand, everybody out")
 		local profiles = {}
 		for i, p in ipairs(players) do
@@ -3610,8 +5410,8 @@ local function serverScenarios()
 			return false
 		end
 		local spyA = #H.spy.list
-		local scratch = {}
-		local quietP = H.payRun(runA, { L, M }, { "dg.party2.f3.first.leader", "dg.party2.f3.first.member" }, scratch)
+		-- [r3] the party's first run is in the record too: on the branch it passes the record's birth and the wait
+		local quietP = H.payRun(runA, { L, M }, { "dg.party2.f3.first.leader", "dg.party2.f3.first.member" }, got)
 		advance(1.6)
 		local runB
 		if byRestart then
@@ -3705,8 +5505,8 @@ local function serverScenarios()
 			return false
 		end
 		local spyA = #H.spy.list
-		local scratch = {}
-		local quietP = H.payMatch(mA, { L, M }, { "ob.party2.easy.first.leader", "ob.party2.easy.first.member" }, scratch)
+		-- [r3] the party's first match is in the record too: on the branch its result carries the new fields
+		local quietP = H.payMatch(mA, { L, M }, { "ob.party2.easy.first.leader", "ob.party2.easy.first.member" }, got)
 		advance(0.7)
 		local mB
 		if byRestart then
@@ -3805,45 +5605,335 @@ local function serverScenarios()
 	end)
 
 	S.hc_i2_kept_bytes = H.scenario("hc_i2_kept_bytes", function()
+		local tamper = H.tamper()
+		local n = tamper and tonumber(tamper:match("^kept%.(%d+)$")) or nil
+		local funcKey = false
+		for _, row in ipairs(KEPT_FUNCS) do
+			funcKey = funcKey or tamper == row[5]
+		end
+		if tamper and tamper:find("^kept%.") and not (n and KEPT_BYTES[n]) and not funcKey then
+			T.fail("kept bytes: " .. TAMPER_VAR .. " names no row of the record", tamper)
+		end
+		-- the blocks
 		if next(KEPT_BYTES) == nil then
 			for i, row in ipairs(KEPT_BLOCKS) do
 				local text, why = H.blockOf(row)
 				T.info("*I2.KEPT_BYTES [" .. i .. "] = { " .. (text and (#text .. ", " .. H.adler32(text)) or ("nil --[[ " .. tostring(why) .. " ]]")) .. " }, -- " .. row[1] .. ": " .. row[2])
 			end
 			T.fail("kept bytes: no byte record yet for the " .. #KEPT_BLOCKS .. " blocks that must keep their bytes")
-			return
+		else
+			if n and KEPT_BYTES[n] then
+				T.info("*I2.TAMPER: row " .. n .. " of the byte record is read with its length + 1 for this run (" .. TAMPER_VAR .. ")")
+			end
+			T.eq(#KEPT_BYTES, #KEPT_BLOCKS, "kept bytes: one recorded row a block")
+			for i, row in ipairs(KEPT_BLOCKS) do
+				local text, why = H.blockOf(row)
+				local want = KEPT_BYTES[i] or {}
+				local length = (want[1] or -1) + ((n == i) and 1 or 0)
+				T.check(text ~= nil and #text == length and H.adler32(text) == want[2], "kept bytes: [" .. i .. "] " .. row[1] .. " '" .. row[2] .. "' is the base's text",
+					text and fmt("%d B, sum %d (the record: %s B, sum %s)", #text, H.adler32(text), tostring(length), tostring(want[2])) or tostring(why))
+			end
+			-- the pin can fail (every run): one more byte in a pinned block changes its length and its sum
+			local text = H.blockOf(KEPT_BLOCKS[2])
+			T.check(text ~= nil and #(text .. " ") ~= KEPT_BYTES[2][1] and H.adler32(text .. " ") ~= KEPT_BYTES[2][2], "kept bytes: (the pin can fail) one more byte in Dg.payRoom fails its pin")
+			-- and the remote list is the base's list (a comment may change, a value never)
+			local remotes = H.blockOf(KEPT_BLOCKS[#KEPT_BLOCKS])
+			T.check(remotes ~= nil and remotes:find("\"DungeonRequest\",", 1, true) ~= nil and remotes:find("\"ObbyPick\",", 1, true) ~= nil and remotes:find("--", 1, true) == nil,
+				"kept bytes: the Config.Remotes row is read without its comments and holds the two remotes the stage speaks on")
 		end
-		local tamper = H.tamper()
-		local n = tamper and tonumber(tamper:match("^kept%.(%d+)$")) or nil
-		if tamper and tamper:find("^kept%.") and not (n and KEPT_BYTES[n]) then
-			T.fail("kept bytes: " .. TAMPER_VAR .. " names no row of the record", tamper)
+		-- [r3] the two whole functions: with the restart there, each one line at its exact place, taken out, the rest the
+		-- base's function; without it (the base), the whole function the base's
+		local dg = H.DGS().Dg
+		local restartThere = type(dg.restartBirth) == "function" or type(dg.restartLeader) == "function"
+		if next(KEPT_FUNC_BYTES) == nil then
+			for i, row in ipairs(KEPT_FUNCS) do
+				local text, why = H.funcOf(row[1], row[2])
+				if text and restartThere then
+					text, why = H.takeLine(text, row)
+				end
+				T.info("*I2.KEPT_FUNCS [" .. i .. "] = { " .. (text and (#text .. ", " .. H.adler32(text)) or ("nil --[[ " .. tostring(why) .. " ]]")) .. " }, -- " .. row[1] .. ": " .. row[2])
+			end
+			T.fail("kept bytes: no byte record yet for the two whole functions (Dg.onRoomEnd, Dg.enterTreasure)")
+		else
+			for i, row in ipairs(KEPT_FUNCS) do
+				local text, why = H.funcOf(row[1], row[2])
+				if text and restartThere then
+					text, why = H.takeLine(text, row)
+				end
+				if text and tamper == row[5] then
+					text = text:sub(1, -2)
+					T.info("*I2.TAMPER: " .. row[2] .. " is read with one more character taken out for this run (" .. TAMPER_VAR .. ")")
+				end
+				local want = KEPT_FUNC_BYTES[i] or {}
+				T.check(text ~= nil and #text == want[1] and H.adler32(text) == want[2],
+					"kept bytes: " .. row[2] .. " is the base's function" .. (restartThere and ", with exactly its one restart line taken out (that text at that place)" or " (no restart in this build: the whole function)"),
+					text and fmt("%d B, sum %d (the record: %s B, sum %s)", #text, H.adler32(text), tostring(want[1]), tostring(want[2])) or tostring(why))
+			end
 		end
-		if n and KEPT_BYTES[n] then
-			T.info("*I2.TAMPER: row " .. n .. " of the byte record is read with its length + 1 for this run (" .. TAMPER_VAR .. ")")
+		-- the finder can fail (every run): in a copy of Dg.enterTreasure with the birth line written without its pcall the
+		-- line is reported missing; with the line as written it is found and taken out to the base's shape
+		local row = KEPT_FUNCS[2]
+		local text = H.funcOf(row[1], row[2])
+		local bare = text and (H.takeLine(text, row) or text)
+		local tail = row[3] .. "end"
+		local okShape = bare ~= nil and bare:sub(-#tail) == tail
+		local missing, found = nil, nil
+		if okShape then
+			local head = bare:sub(1, -#tail - 1)
+			local _, whyBare = H.takeLine(head .. row[3] .. "\tDg.restartBirth(run)\nend", row)
+			missing = whyBare
+			found = H.takeLine(head .. row[3] .. row[4] .. "end", row)
 		end
-		T.eq(#KEPT_BYTES, #KEPT_BLOCKS, "kept bytes: one recorded row a block")
-		for i, row in ipairs(KEPT_BLOCKS) do
-			local text, why = H.blockOf(row)
-			local want = KEPT_BYTES[i] or {}
-			local length = (want[1] or -1) + ((n == i) and 1 or 0)
-			T.check(text ~= nil and #text == length and H.adler32(text) == want[2], "kept bytes: [" .. i .. "] " .. row[1] .. " '" .. row[2] .. "' is the base's text",
-				text and fmt("%d B, sum %d (the record: %s B, sum %s)", #text, H.adler32(text), tostring(length), tostring(want[2])) or tostring(why))
-		end
-		-- the pin can fail (every run): one more byte in a pinned block changes its length and its sum
-		local text = H.blockOf(KEPT_BLOCKS[2])
-		T.check(text ~= nil and #(text .. " ") ~= KEPT_BYTES[2][1] and H.adler32(text .. " ") ~= KEPT_BYTES[2][2], "kept bytes: (the pin can fail) one more byte in Dg.payRoom fails its pin")
-		-- and the remote list is the base's list (a comment may change, a value never)
-		local remotes = H.blockOf(KEPT_BLOCKS[#KEPT_BLOCKS])
-		T.check(remotes ~= nil and remotes:find("\"DungeonRequest\",", 1, true) ~= nil and remotes:find("\"ObbyPick\",", 1, true) ~= nil and remotes:find("--", 1, true) == nil,
-			"kept bytes: the Config.Remotes row is read without its comments and holds the two remotes the stage speaks on")
+		T.check(okShape and missing ~= nil and found == bare, "kept bytes: (the finder can fail) a bare Dg.restartBirth(run) is reported missing; the line as written is found and taken out", tostring(missing))
 	end)
 
 	return S
 end
 
--- the cards stage owns the client checks (tools/smoke_hc_cards.lua); this file has none
+-- [r3, critic 4] the client half: today's client meets the new traffic (A1). It pins TODAY's client: the cards stage,
+-- which changes the cards on purpose, replaces it with its own checks of the same messages (CL1 to CL12,
+-- hc_i2_cards*) in its own reviewed commit, never by deleting it silently (the note, risk 23)
 local function clientScenarios()
-	return {}
+	local S = {}
+	local T = SmokeCommon.T
+	local guarded = SmokeCommon.guarded
+	local KC = _G.KC
+	local fmt = string.format
+	local LocalPlayer = game:GetService("Players").LocalPlayer
+
+	local KINDS = {
+		{ "birthOpen", "a birth Open (DungeonState \"Restart\", Open without For)" },
+		{ "forOpen", "a For Open (DungeonState \"Restart\", Open with For)" },
+		{ "go", "a Go (DungeonState \"Restart\")" },
+		{ "off", "an Off (DungeonState \"Restart\")" },
+		{ "resultLead", "a MatchResult with Lead" },
+		{ "resultNext", "a MatchResult with Next" },
+		{ "stateLead", "an \"Ended\" MatchState with Lead" },
+		{ "stateRestart", "an \"Ended\" MatchState with Restart" },
+		{ "stateStay", "an \"Ended\" MatchState whose Members carry Stay" },
+	}
+	-- which of the nine kinds one replication entry is (a list of keys)
+	local function kindsOf(remote, args)
+		local out = {}
+		local a1, a2 = args[1], args[2]
+		if remote == "DungeonState" and a1 == "Restart" and type(a2) == "table" then
+			if a2.Open == true and a2.For == nil then
+				out[#out + 1] = "birthOpen"
+			elseif a2.Open == true then
+				out[#out + 1] = "forOpen"
+			elseif a2.Go == true then
+				out[#out + 1] = "go"
+			elseif a2.Off == true then
+				out[#out + 1] = "off"
+			end
+		elseif remote == "MatchResult" and type(a1) == "table" then
+			if a1.Lead ~= nil then
+				out[#out + 1] = "resultLead"
+			end
+			if a1.Next ~= nil then
+				out[#out + 1] = "resultNext"
+			end
+		elseif remote == "MatchState" and type(a1) == "table" and a1.Phase == "Ended" then
+			if a1.Lead ~= nil then
+				out[#out + 1] = "stateLead"
+			end
+			if a1.Restart ~= nil then
+				out[#out + 1] = "stateRestart"
+			end
+			for _, m in ipairs(type(a1.Members) == "table" and a1.Members or {}) do
+				if type(m) == "table" and m.Stay ~= nil then
+					out[#out + 1] = "stateStay"
+					break
+				end
+			end
+		end
+		return out
+	end
+	-- the args of an entry with every new field taken out (the control copy); nil = drop the message (a Restart)
+	local function stripped(remote, args)
+		if remote == "DungeonState" and args[1] == "Restart" then
+			return nil
+		end
+		if (remote == "MatchResult" or remote == "MatchState") and type(args[1]) == "table" then
+			local t = {}
+			for k, v in pairs(args[1]) do
+				if k ~= "Lead" and k ~= "Next" and k ~= "Restart" then
+					t[k] = v
+				end
+			end
+			if type(t.Members) == "table" then
+				local members = {}
+				for i, m in ipairs(t.Members) do
+					local c = {}
+					for k, v in pairs(type(m) == "table" and m or {}) do
+						if k ~= "Stay" then
+							c[k] = v
+						end
+					end
+					members[i] = c
+				end
+				t.Members = members
+			end
+			local copy = { n = args.n }
+			for i = 1, args.n do
+				copy[i] = args[i]
+			end
+			copy[1] = t
+			return copy
+		end
+		return args
+	end
+	local function packArgs(args)
+		local parts = {}
+		for i = 1, args.n do
+			parts[i] = "[" .. i .. "]=" .. Mock.Serialize(args[i])
+		end
+		return "{n=" .. args.n .. (args.n > 0 and ("," .. table.concat(parts, ",")) or "") .. "}"
+	end
+
+	S.hc_i2_today_client = guarded("hc_i2_today_client", function()
+		if REPLICATION == nil then
+			T.fail("hc_i2_today_client: no replication log: run it in one call with the lane's server checks")
+			return
+		end
+		if KC.gui() == nil or KC.gui():FindFirstChild("NimbusHud") == nil then
+			T.fail("hc_i2_today_client: there is no NimbusHud (HudController failed to start, see client_load)")
+			return
+		end
+		-- 1. pick the players by content: the first one who got each of the nine kinds
+		local first = {}
+		for i = 1, #REPLICATION do
+			local e = REPLICATION[i]
+			if e.kind == "remote" and e.target == "client" and e.userId and (e.remote == "DungeonState" or e.remote == "MatchResult" or e.remote == "MatchState") then
+				local ok, args = pcall(Mock.Deserialize, e.args)
+				if ok and type(args) == "table" then
+					for _, k in ipairs(kindsOf(e.remote, args)) do
+						first[k] = first[k] or e.userId
+					end
+				end
+			end
+		end
+		local users, seen, missing = {}, {}, 0
+		for _, k in ipairs(KINDS) do
+			local uid = first[k[1]]
+			if not T.check(uid ~= nil, "today's client: the lane's server run sent " .. k[2]) then
+				missing = missing + 1
+			elseif not seen[uid] then
+				seen[uid] = true
+				users[#users + 1] = uid
+			end
+		end
+		if missing > 0 then
+			return
+		end
+		-- 2. each picked player replayed into today's client: a warm-up (the control's traffic, so the two compared replays
+		-- start from the same client state: a best time, a card built once), the control (no Restart message, no new
+		-- field), then the real traffic. The same span (their own first to last entry), the same times (a dropped message
+		-- keeps its time as a pause), the same reset before each
+		local me = LocalPlayer.UserId
+		local function entriesFor(uid, control)
+			local from, to = math.huge, -math.huge
+			for i = 1, #REPLICATION do
+				local e = REPLICATION[i]
+				if e.userId == uid and (e.kind == "remote" or e.kind == "attr") then
+					from, to = math.min(from, e.time), math.max(to, e.time)
+				end
+			end
+			local out = {}
+			for i = 1, #REPLICATION do
+				local e = REPLICATION[i]
+				if e.time >= from and e.time <= to then
+					local copy = nil
+					if e.kind == "remote" and (e.userId == uid or (e.target == "all" and e.remote ~= "ArenaState")) then
+						copy = { time = e.time, kind = "remote", remote = e.remote, target = e.target, userId = (e.userId == uid) and me or e.userId, args = e.args }
+						if control and e.userId == uid then
+							local args = Mock.Deserialize(e.args)
+							local s = stripped(e.remote, args)
+							if s == nil then
+								copy = { time = e.time, kind = "pause" }
+							elseif s ~= args then
+								copy.args = packArgs(s)
+							end
+						end
+					elseif (e.kind == "attr" or e.kind == "health") and e.userId == uid then
+						copy = {}
+						for k, v in pairs(e) do
+							copy[k] = v
+						end
+						copy.userId = me
+					end
+					if copy then
+						out[#out + 1] = copy
+					end
+				end
+			end
+			return out
+		end
+		local function reset()
+			LocalPlayer:SetAttribute("InMatch", false)
+			KC.toClient("MatchState", nil)
+			KC.toClient("PartyState", nil)
+			KC.advance(1.0)
+		end
+		local function replay(uid, control, label)
+			local entries = entriesFor(uid, control)
+			reset()
+			local shots = {}
+			local logFrom = #Mock.RemoteLog
+			Mock.RunReplay(entries, nil, function(e)
+				if e.kind == "remote" and e.userId == me then
+					local isEnd = false
+					if e.remote == "DungeonState" then
+						local ok, args = pcall(Mock.Deserialize, e.args)
+						isEnd = ok and type(args) == "table" and args[1] == "End"
+					end
+					if isEnd or e.remote == "MatchResult" then
+						KC.advance(1.0)
+						shots[#shots + 1] = e.remote .. ": " .. KC.allShownText()
+					end
+				end
+			end, 4)
+			KC.advance(16)
+			KC.flushWarnings("hc_i2_today_client (" .. label .. ")")
+			KC.flushErrors("hc_i2_today_client (" .. label .. ")")
+			local sent = nil
+			for i = logFrom + 1, #Mock.RemoteLog do
+				local r = Mock.RemoteLog[i]
+				if r.kind == "server" and type(r.args) == "table" then
+					local a1, a2 = r.args[1], r.args[2]
+					if r.remote == "DungeonRequest" and (a1 == "Again" or a1 == "Next" or a1 == "Stay") then
+						sent = sent or ("DungeonRequest " .. tostring(a1))
+					elseif r.remote == "ObbyPick" and (r.args.n or 0) >= 2 and a2 ~= nil then
+						sent = sent or ("ObbyPick " .. tostring(a1) .. ", " .. tostring(a2))
+					end
+				end
+			end
+			reset()
+			return shots, sent, #entries
+		end
+		local total = 0
+		for _, uid in ipairs(users) do
+			local label = "player " .. tostring(uid)
+			local _, sentW = replay(uid, true, label .. ", the warm-up")
+			local shotsC, sentC, nC = replay(uid, true, label .. ", the control")
+			local shotsR, sentR, nR = replay(uid, false, label .. ", the real traffic")
+			total = total + nC + nR
+			local same, why = #shotsC == #shotsR and #shotsR > 0, fmt("%d / %d End and result cards", #shotsC, #shotsR)
+			if same then
+				for i = 1, #shotsR do
+					if shotsC[i] ~= shotsR[i] then
+						same, why = false, "card " .. i .. ": control \"" .. shotsC[i]:sub(1, 300) .. "\" / real \"" .. shotsR[i]:sub(1, 300) .. "\""
+						break
+					end
+				end
+			end
+			T.check(same, "today's client (" .. label .. "): after every End and every MatchResult the screen's texts are the control's (the new messages and fields change nothing)", why)
+			T.check(sentW == nil and sentC == nil and sentR == nil, "today's client (" .. label .. "): it sends nothing new (no \"Again\", \"Next\" or \"Stay\", no ObbyPick with a mode)", tostring(sentW or sentC or sentR))
+		end
+		T.info(fmt("*hc_i2_today_client: %d players replayed (a warm-up, the control, the real traffic; %d entries compared)", #users, total))
+	end)
+
+	return S
 end
 
 if (ARGS and ARGS.context or "server") == "server" then
