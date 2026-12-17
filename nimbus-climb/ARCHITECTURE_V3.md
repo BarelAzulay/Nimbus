@@ -2416,7 +2416,8 @@ returns at once), runs each of its steps in its own pcall, and ALWAYS releases I
 once, even when an earlier step errored. Every `Dg.on*` callback is pcall-ed by BattleService (4.6) and starts with `if run.State ~= "Fight" then
 return end`. Rate
 limits: `DungeonRequest` burst 6 refill 2 + per-action cooldowns (Create 2, Join 1, Ready 0.3, SetFloor 0.5, Start 1.5, Quit 1, Chest 0.5,
-Open 0.5, Kick 1); ladder type -> range (floor 1..12 whole, userId whole) -> permission (leader-only actions; a member of THAT party; not in a run
+Open 0.5, Kick 1; held calls I2: Again 1.5, Next 1.5, Stay none, and a "Stay" decline of the sender's own live restart record is taken
+before the bucket); ladder type -> range (floor 1..12 whole, userId whole) -> permission (leader-only actions; a member of THAT party; not in a run
 for Create / Join) -> plausibility (30 / 40 studs, `canBattle`, floor unlocked, pocket free). Refusals: side toasts, throttled.
 
 #### 5.5 DungeonBuilder (`src/server/Services/DungeonBuilder.lua`, new; art per image 22, rules of 6.4)
@@ -2453,7 +2454,9 @@ brightness -20% saturation, Neon eyes in the element colour); enemies Low, <= 5 
 #### 5.7 Remotes (Config, lead W0)
 * `DungeonRequest(action, a, b)` c->s: "Open", "Create" (floor), "Join" (leaderUserId), "Leave", "Ready" (bool), "SetFloor" (floor), "Start",
   "Solo" (floor), "Quit", "Chest" (slot; bug batch 2 #14: sent by the chest's E prompt path, a request without a valid slot opens
-  nothing and toasts "Pick a chest: walk to one and press E"), "Kick" (userId; leader only, party state only).
+  nothing and toasts "Pick a chest: walk to one and press E"), "Kick" (userId; leader only, party state only). Held calls I2 (the End
+  card's restart): "Again" / "Next" (a = the restart record's id, the ended run's "D<n>"; the floor always comes from the record, Next =
+  floor + 1), "Stay" (a = true: a member's ack that the note is on screen; a = false: a decline, final; b = the record's id).
 * `DungeonState(kind, payload)` s->c: "Lobby" `{ Parties = { {Leader, LeaderName, Floor, Count, Max = 4, Open, InRun, Room} }, Mine = { Leader,
   Floor, Members = { {UserId, Name, Ready, Power} }, Countdown } | nil, Record = { Best, Cleared, Runs, Clears } }` (<= 1/s per client);
   "Run" `{ RunId, Floor, Name, Element, Room, RoomCount = 4, Wave, Waves, State, Members = { {UserId, Name, Downed, Left} }, Joinable,
@@ -2463,7 +2466,32 @@ brightness -20% saturation, Neon eyes in the element colour); enemies Low, <= 5 
   FirstClear | nil, Unlocked | nil, NewBest, Pets | nil, Ups | nil }` (`Pets`: a lost floor's loss rows `{ Key, PetId, Before, After, XpFrac,
   XpBefore, Ready }`, team balance 2026-10-31; held calls C21, 2026-11-29: `Ready = true` on a pet that levelled in the run and can
   evolve now, and on every other end `Ups = { { Name, Level, Ready }... }`, the pets that levelled in the member's run; one list an
-  End, never both; DungeonService's header is the contract). `OpenPanel("Dungeon", { Floor })` from the server (tutorial, prompt).
+  End, never both; DungeonService's header is the contract); held calls I2: "Restart" (< 100 bytes, at most four per player per record:
+  one each) `{ Id, Open = true, Role = "Solo" | "Leader" | "Member", Floor, Next | nil }` when the record is born, the same with
+  `For = 30` when its window opens, `{ Id, Go = true, Floor, In }` at the leader's accept, `{ Id, Off = true }` to a member who is not
+  coming. `OpenPanel("Dungeon", { Floor })` from the server (tutorial, prompt).
+* The restart of a cleared run (held calls I2, `.superpowers/held-calls/evidence/cards/lane_note_I2.md` rev 3; DungeonService, the
+  section "The restart of a cleared run"): one record per cleared run, born in phase WAIT as the party enters the treasure room (the
+  last line of `Dg.enterTreasure`, `pcall(Dg.restartBirth, run)`). Its leader is the party's leader at the clear (written once, right
+  after `Dg.clearFloor(run)` in `Dg.onRoomEnd`, as `run.LeaderAtClear`) when `Dg.restartLeader` (the one rule) still names them: the
+  same Player in the game, in the run, cleared the floor, tutorial done; nobody else ever leads it (no heir). Its members: the live
+  members at the treasure entry who cleared the floor and whose tutorial is done (`TutorialService.GetState(p).Done == true`, finished
+  or skipped); a player on the tutorial gets no Restart message, and a leader on the tutorial makes no record. In WAIT a tap is
+  refused "Waiting for the party"; the run's end ("Cleared" by the treasure timer, "Abandoned", "Disconnect", the leader still in
+  the game, not closing) opens the 30 s window (OPEN, the `For`); any other end, the leader leaving the game, the leader's decline,
+  the leader bound to another run (`bindMember`'s hook), a shutdown or the window's end (EndedAt + 30 + a 0.5 s grace for the tap's
+  trip) kills it with one `Off` to each member. A WAIT record whose run is `Finished` while it still waits (only when the
+  `pcall`'d run-end hook raised) is killed the same way by the 0.5 s loop (`Dg.restartTick`), never opened (lane note r4, 6.1).
+  The leader's tap passes the ladder of 4.2 of the lane note (D19: the ended run's own binding is tolerated at the accept; r4: a
+  leader waiting in another party's join queue is refused "Leave your party first" like a leader in another party, at the accept
+  and again at the start), then the Go goes to the leader and every member who can come; a member's ack is taken in
+  1.0 s, the start waits 3 s + 0.5 s from the accept and from each ack (alone: at once), never before the ended run let go
+  (`Finished`), at most one loop late. The start makes a new party (`CreateParty` + the members who acked) and calls
+  `Dg.begin(party, false, record)`: the range test off (the root test stays), a player it drops gets the record's Off instead of
+  "You were dropped from the party", the run counter moved past the ended run's chest slots (`St.seq = max(St.seq, endedSeq +
+  K.CHEST_SLOTS - 1) + 1`). The members' rows and that call run in one `pcall`: if `Dg.begin` fails or raises, the new party is
+  removed and the record dies (r4). The restart pays nothing itself: the new run is an ordinary run.
+  `DungeonService.RestartParty = false` limits it to runs with one member.
 
 ### 6. World, gates, obby, art, sky, GUI (world design; worldstyle W1, worldlobby W2, neonkit W2, ui owners W3-W4)
 
@@ -2530,12 +2558,27 @@ levelId)`: string <= 16 chars, `Config.GetDifficulty`, 4/s burst 4, profile load
 copy) -> `player:SetAttribute(Config.Attr.ObbyLevel, levelId)`; a LEADER's pick before launch sets `party.Diff`, `party.Deadline = max(Deadline,
 now + 8)`, toast "Level: Hard" to the members; refusal "Beat Medium to unlock Hard"; junk dropped silently. Party creation: level = the
 `ObbyLevel` attribute if still unlocked, else the player's highest; anyone may JOIN whatever the level; launch `MatchService.StartMatch(party.
-Diff.Id, players)` unchanged. `ObbyPrompt` on `PortalInfo.PromptPart` ("Pick level" / "Sky Obby", attribute `OpenPanel = "Obby"`) created by
+Diff.Id, players, leaderUserId)` (held calls I2: the party's leader at the launch, the first player on the pad, leads the match;
+`PortalService.LaunchLeader`). `ObbyPrompt` on `PortalInfo.PromptPart` ("Pick level" / "Sky Obby", attribute `OpenPanel = "Obby"`) created by
 PortalService. `PartyState` + `Level`, `Stars`, `LeaderUserId`, `PortalId = "Obby"`; model attribute `PartyLevel`. `ObbyController` (side
 panel 560x640 Blue): 5 level cards (stars, name, blurb, "Best 3:42", "+N tokens on a win", LOCKED "Beat Medium to unlock" / UNLOCKED /
 PICKED), footer "Step on the pad to start" or "Party on the pad: Hard 2/4 - step on to join"; opens on the prompt, `OpenPanel("Obby")`, the
 party panel's CHANGE chip (leader); closes > 40 studs away or on the pad; unlock toast "Extreme unlocked! Pick it at the Obby portal."
 after a `MatchResult` that raised `HighestUnlocked`. HudController party panel: a "Hard ★★★" row + CHANGE chip (leader).
+Held calls I2 (the restart of a won match, `.superpowers/held-calls/evidence/cards/lane_note_I2.md` rev 3, section 5; MatchService, the
+section "The restart of a won match"): `ObbyPick(levelId, mode)`: mode nil = the pick above, unchanged; "Restart" (the match's leader:
+the same level again, or the next one when the leader's server copy of `BestTimes` unlocks it; a locked one answers "Beat Easy to unlock
+Medium") and "Stay" (a member's ack) pass the same ladder and bucket, then `MatchService.Restart` / `MatchService.Stay` hold every rule;
+any other mode is dropped, and neither mode touches the `ObbyLevel` attribute or a pad party. The leader: `StartMatch`'s third argument
+(recorded only when that player is in the match; nil from every other caller = nobody can restart). `restartLeader(match)` is the one
+rule: that player still in the match, a victory, their tutorial done (`TutorialService.GetState(p).Done == true`), and
+`MatchService.RestartParty` or a match that started with one player. `MatchResult` + `Lead` (the leader's user id, in the payload of
+each player who may take part: tutorial done) and, in the leader's own, `Next` (the level this win unlocked); `MatchState` in the Ended
+phase + `Lead`, `Restart = { Level, In }` while a restart is pending and `Stay = true` on the leader's entry and on each member
+entry whose ack was taken. An accept (once a match, before the end screen's original deadline) starts it 3 s + 0.5 s later (alone:
+the next frame); a member's ack within 1 s moves it to 3.5 s after that ack; the end screen's deadline follows the start. At the start the match is cleaned up
+(everybody home), one frame later the leader and the members who acked are checked again and `StartMatch` makes an ordinary match of
+them ("All sky arenas are busy, try again soon" when it cannot). `LeaveMatch` in the 3 s = no; the leader's leaving cancels it.
 
 #### 6.4 Art rules (every builder; `p5world_style` checks them), lighting, `LightingStack`
 1. Materials from `WorldStyle.Materials` only (Slate, Cobblestone, Brick, Marble, WoodPlanks, Wood, Grass, LeafyGrass, Sand, ClayRoofTiles /
@@ -2802,7 +2845,9 @@ Fixture tests: the lead freezes `tools/fixtures/DataService_phase4.lua` and `too
 ### 10. Config, remotes, attributes, Main wiring, budgets, exploits, deletions (lead W0 unless an owner is named)
 
 #### 10.1 Lead edits in wave 0 (the shared files only the lead touches)
-* `Config.Remotes` + `"DungeonRequest"`, `"DungeonState"`, `"ObbyPick"`, `"SettingsSet"`, `"MenuPlay"` (5.7, 6.3, 7.2); comments: `BattleCommand` "Attack /
+* `Config.Remotes` + `"DungeonRequest"`, `"DungeonState"`, `"ObbyPick"`, `"SettingsSet"`, `"MenuPlay"` (5.7, 6.3, 7.2; held calls I2 changed only
+  the comments of those three: `DungeonRequest` + "Again / Next / Stay", `DungeonState` + "Enter / Fade / Restart", `ObbyPick` + its mode nil /
+  "Restart" / "Stay"); comments: `BattleCommand` "Attack /
   Element / Special / Dash / Target / Buff / Swap / Forfeit", `BattleRequest` loses "Trial", `PetCare` "Feed (key)". `Config.Attr` + `InBattle =
   "InBattle"` (C11), `Berries = "Berries"`, `ObbyLevel = "ObbyLevel"`. `Config.Physics` (3.9). `Config.Lobby` (6.1). `Config.Sky`, `Config.Audio`,
   `Config.Icons = {}`, `Config.Loading = { SkipAfter = 6, MaxSeconds = 25 }`, `Config.MainMenu = { Enabled, OrbitRadius, OrbitHeight, OrbitPeriod, FallbackSeconds = 90 }` (7). A `Config.Movement` note: a battle dash costs no
@@ -2873,7 +2918,7 @@ Fixture tests: the lead freezes `tools/fixtures/DataService_phase4.lua` and `too
 |---|---|---|
 | Y1 | Forge damage / hit from the client | the client sends only actions; reach, cooldowns, meter, lives and damage are decided by `BattleSim` on the server fighter position |
 | Y2 | Teleport / speed-hack the character in a battle | the server fighter walks toward the character at <= legal run x 1.25 (4.3); reach, hits and the drawn pet use the SERVER fighter, so running faster gains nothing; a gap > `Leash 10` for 3 s (a run-off / teleport) = out |
-| Y3 | Spam commands | bucket 12 / 8 per s; `DungeonRequest` 6 / 2 + per-action cooldowns; `ObbyPick` 4/s; `SettingsSet` 6/s; junk types dropped |
+| Y3 | Spam commands | bucket 12 / 8 per s; `DungeonRequest` 6 / 2 + per-action cooldowns (held calls I2: "Again" / "Next" 1.5 s, one accept a record; a "Stay" decline of one's own live record is taken before the bucket; a repeat changes nothing and sends nothing); `ObbyPick` 4/s (the pick, "Restart" and "Stay" share it; one accept a match); `SettingsSet` 6/s; junk types dropped |
 | Y4 | Farm dungeon loot (replayed OnEnd, late join, two servers) | `run.Paid[room][uid]` marked BEFORE paying; rooms before a join pay nothing; first clear decided inside `MutateDungeon` (Cleared union); chest once per userId per run; only qualifying fighters (>= 5% of the room's party damage) are paid; the first clear needs the boss room + one earlier room; late join closes at room 3; an AFK alt earns nothing |
 | Y5 | Enter a locked floor | the LEADER's `Dungeon.Best` is checked server-side; members are carried on purpose |
 | Y6 | Quit-farm the loss XP | `RealLoss` gate; Quit / leave / disconnect / shutdown pay nothing |

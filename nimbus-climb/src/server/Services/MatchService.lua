@@ -24,6 +24,13 @@
 --     a player who lands more than FALL_DROP studs below the last place they stood is treated exactly
 --     like a void fall (VoidDamage + back to the team checkpoint). See landedOnLowerLap().
 --
+-- Held calls I2 (lane note rev 3): the restart of a won match ("Play again" / "Try <next>" on the results card).
+-- StartMatch(difficultyId, players, leaderId) takes the launching leader's user id (PortalService.LaunchLeader);
+-- MatchService.Restart(player, levelId) (the leader) and MatchService.Stay(player, levelId) (a member's ack) are
+-- reached through PortalService's ObbyPick(levelId, "Restart" | "Stay"). The new match is an ordinary match: nothing
+-- in the restart pays. The new fields (MatchResult's Lead / Next; MatchState's Lead, Restart { Level, In } and the
+-- members' Stay) and every rule: "The restart of a won match" below.
+--
 -- Plain Lua 5.1-compatible syntax only.
 
 local Players = game:GetService("Players")
@@ -122,6 +129,10 @@ local FLOOR_PACE = HONEST_PACE * FLOOR_PACE_MARGIN
 -- right at the floor, a stand-in at the honest pace on the straight chain at 1.39 x or more (200 seeds a difficulty)
 local FAST_FINISH_LOG = 1.25
 local REFUSAL_TOAST_EVERY = 4 -- seconds between two refusal toasts while a player keeps standing on the finish
+-- (held calls I2) the restart of a won match, one table (risk 11: no new main-chunk locals beside it and
+-- restartLeader): the twins of DungeonService's K.RESTART_* (the note's 3 s, the grace after it, the ack window), the
+-- two modules it finds lazily, its small helpers (the section "The restart of a won match")
+local RESTART = { NOTE = 3, GRACE = 0.5, ACK = 1.0 }
 
 ----------------------------------------------------------------------
 -- Module state
@@ -443,10 +454,325 @@ local function tokenMultiplier(player)
 end
 
 ----------------------------------------------------------------------
+-- The restart of a won match (held calls I2, lane note rev 3: "Play again" / "Try <next>" on the results card)
+----------------------------------------------------------------------
+-- ObbyPick(levelId, "Restart") from the match's leader and ObbyPick(levelId, "Stay") from a member reach
+-- MatchService.Restart / MatchService.Stay through PortalService's ladder (type, length, a known level, the one
+-- ObbyPick bucket); every rule about the match is here. An accept fixes the level and the start moment
+-- (match.Restart); at that moment the match is cleaned up (everybody home), and one real frame later the players who
+-- were still in it with their ack taken are checked again and StartMatch makes an ordinary match of them. Nothing
+-- here pays. Each part inside a base path (the end, the end screen's tick, a player's leaving) is one pcall'd call of
+-- a MatchService field, so a raise costs the restart only.
+MatchService.RestartParty = true -- D17: false = only a match that started with one player can be restarted
+MatchService.TutorialOverride = nil -- D21, the smoke's seam: nil = the lookup below, false = no service, a table = that service
+
+-- D21: the player's tutorial is done (TutorialService.GetState(p).Done == true: finished or skipped). The sibling
+-- module is found the way PortalService finds DataService, except that only a module found and required is kept (a
+-- miss is looked up again on the next call). No service = done; no state yet (the save still loading) or an error =
+-- not done
+function MatchService.TutorialDone(p)
+	local service = MatchService.TutorialOverride
+	if service == nil then
+		service = RESTART.tutorial
+		if service == nil then
+			local inst = script.Parent and script.Parent:FindFirstChild("TutorialService")
+			if inst then
+				local ok, mod = pcall(require, inst)
+				if ok and type(mod) == "table" then
+					RESTART.tutorial = mod
+					service = mod
+				end
+			end
+		end
+	end
+	if not service then
+		return true
+	end
+	local ok, state = pcall(function()
+		return service.GetState(p)
+	end)
+	return ok and type(state) == "table" and state.Done == true
+end
+
+-- shared/ObbyLevels (which level comes next, what a player's best times unlock), found once; nil while missing
+function RESTART.levels()
+	if RESTART.levelsModule == nil then
+		local inst = Shared:FindFirstChild("ObbyLevels")
+		if inst then
+			local ok, mod = pcall(require, inst)
+			if ok and type(mod) == "table" then
+				RESTART.levelsModule = mod
+			end
+		end
+	end
+	return RESTART.levelsModule
+end
+
+-- the server copy of the player's Stats.BestTimes ({} when it has none; nil while the profile is not loaded)
+function RESTART.bestTimes(player)
+	local ok, profile = callDep("DataService", "GetProfile", player)
+	if not ok or type(profile) ~= "table" then
+		return nil
+	end
+	local stats = profile.Stats
+	if type(stats) == "table" and type(stats.BestTimes) == "table" then
+		return stats.BestTimes
+	end
+	return {}
+end
+
+-- D2 / D4 / D23, the obby's whole leader rule and the one reader of the leader StartMatch recorded: the player in
+-- match.Players with that user id, still in this match and in the game, when the match ended in a victory, their
+-- tutorial is done and RestartParty is on or the match started with one player; else nil (nobody, no heir)
+local function restartLeader(match)
+	if type(match) ~= "table" or match.State ~= "Ended" or match.Won ~= true or match.Reason ~= "victory" then
+		return nil
+	end
+	if MatchService.RestartParty ~= true and match.StartCount ~= 1 then
+		return nil
+	end
+	local uid = match.LeaderUserId
+	if type(uid) ~= "number" then
+		return nil
+	end
+	for _, p in ipairs(match.Players) do
+		if p.UserId == uid then
+			if playerMatch[p] == match and p.Parent ~= nil and MatchService.TutorialDone(p) then
+				return p
+			end
+			return nil
+		end
+	end
+	return nil
+end
+MatchService.RestartLeader = restartLeader
+
+-- the end's first part (pcall'd in endMatch, above the win bonus): the leader's highest unlocked level BEFORE
+-- recordStats (the obby's Next, 5.3); nil when the rule names nobody
+function MatchService.RestartBefore(match)
+	local leader = restartLeader(match)
+	local levels = RESTART.levels()
+	local times = leader and RESTART.bestTimes(leader)
+	if not (levels and times) then
+		return nil
+	end
+	return levels.HighestUnlocked(times)
+end
+
+-- the end's second part (pcall'd in endMatch once recordStats ran): each player's own MatchResult fields, Player ->
+-- { Lead, Next } (5.3, D23). Lead when the rule names a leader and that player may take part (their tutorial is done;
+-- the leader's is); Next in the leader's own payload when this win unlocked the level after this one. The restart
+-- opens only once this part ran
+function MatchService.RestartEnded(match, before)
+	local fields = {}
+	local leader = restartLeader(match)
+	if not leader then
+		return fields
+	end
+	for _, p in ipairs(match.Players) do
+		if p == leader or MatchService.TutorialDone(p) then
+			fields[p] = { Lead = leader.UserId }
+		end
+	end
+	local levels = RESTART.levels()
+	local times = levels and RESTART.bestTimes(leader)
+	local nextId = levels and levels.NextAfter(match.DifficultyId)
+	if type(before) == "number" and times and nextId and levels.HighestUnlocked(times) > before and levels.IsUnlocked(times, nextId) then
+		fields[leader].Next = nextId
+	end
+	match.RestartOpen = true
+	return fields
+end
+
+-- ObbyPick(levelId, "Restart") (5.2): accepted only when all of 1 to 5 hold; 1 to 4 refuse silently (an honest client
+-- shows no plank then), a locked next level gets PickLevel's own toast. Never touches the ObbyLevel attribute or a pad
+-- party. Accepted: Used, the level, the start moment (5.4), broadcast in this step. Returns ok, reason
+function MatchService.Restart(player, levelId)
+	local match = playerMatch[player]
+	-- 1. a match that ended in a victory, still standing, its end's restart part done
+	if not match or match.CleanedUp or match.State ~= "Ended" or match.Won ~= true or match.Reason ~= "victory" or match.RestartOpen ~= true then
+		return false, "match"
+	end
+	-- 2, 2b. its leader: the rule names this same Player (their tutorial done)
+	if restartLeader(match) ~= player then
+		return false, "leader"
+	end
+	-- 3. one accepted restart a match
+	if match.RestartUsed then
+		return false, "used"
+	end
+	-- 4. inside the original end screen
+	local t = clock()
+	if not (t < (match.EndDeadline or t)) then
+		return false, "late"
+	end
+	-- 5. this level again, or the next one when the leader's server copy of BestTimes unlocks it; nothing else
+	if levelId ~= match.DifficultyId then
+		local levels = RESTART.levels()
+		local nextId = levels and levels.NextAfter(match.DifficultyId)
+		if not nextId or levelId ~= nextId then
+			return false, "level"
+		end
+		local times = RESTART.bestTimes(player)
+		if not times then
+			return false, "profile"
+		end
+		if not levels.IsUnlocked(times, levelId) then
+			local diff = Config.GetDifficulty(levelId)
+			local prev = Config.Difficulties[math.max(1, (levels.IndexOf(levelId) or 1) - 1)] or diff
+			notify(player, string.format("Beat %s to unlock %s", tostring(prev.DisplayName or prev.Id), tostring(diff.DisplayName or diff.Id)), "bad", 3)
+			return false, "locked"
+		end
+	end
+	match.RestartUsed = true
+	local alone = #match.Players <= 1
+	match.Restart = {
+		Level = levelId,
+		Leader = player,
+		AcceptAt = t,
+		-- with another player: the note's 3 s and the grace, moved by every ack taken; alone: at once (no grace)
+		StartAt = alone and t or (t + RESTART.NOTE + RESTART.GRACE),
+		Deadline = match.EndDeadline, -- the original end of the end screen, back after a cancel
+		Stay = { [player] = true }, -- the acks taken (the leader's is the tap)
+	}
+	match.EndDeadline = match.Restart.StartAt
+	broadcastState(match)
+	if alone then
+		-- the next server frame, not the next match tick
+		task.delay(0, function()
+			pcall(MatchService.RestartTick, match, clock())
+		end)
+	end
+	return true
+end
+
+-- ObbyPick(levelId, "Stay") (5.1, D13): a member's ack that the note is on their screen. Taken only while a restart is
+-- pending, for its level, from a player in the match (not its leader) whose tutorial is done, within RESTART.ACK of the
+-- accept; the start then waits RESTART.NOTE + RESTART.GRACE from it, broadcast in this step. A second ack changes
+-- nothing. Returns ok, reason
+function MatchService.Stay(player, levelId)
+	local match = playerMatch[player]
+	local pending = match and match.Restart
+	if type(pending) ~= "table" or match.CleanedUp or pending.Started or levelId ~= pending.Level or player == pending.Leader then
+		return false, "junk"
+	end
+	if pending.Stay[player] then
+		return true
+	end
+	local t = clock()
+	if t > pending.AcceptAt + RESTART.ACK or not MatchService.TutorialDone(player) then
+		return false, "late"
+	end
+	pending.Stay[player] = true
+	pending.StartAt = math.max(pending.StartAt, t + RESTART.NOTE + RESTART.GRACE)
+	match.EndDeadline = pending.StartAt
+	broadcastState(match)
+	return true
+end
+
+-- a pending restart is cancelled: the original end screen again (never shorter than now), told in this step
+function RESTART.cancel(match)
+	local pending = match.Restart
+	if type(pending) ~= "table" then
+		return
+	end
+	match.Restart = nil
+	match.EndDeadline = math.max(clock(), pending.Deadline or 0)
+	broadcastState(match)
+end
+
+-- a player out of the match (pcall'd in detachPlayer, D14): their ack goes with them; the leader's leaving cancels a
+-- pending restart (nobody leads then)
+function MatchService.RestartDetach(match, player)
+	local pending = match.Restart
+	if type(pending) ~= "table" or match.CleanedUp or pending.Started then
+		return
+	end
+	pending.Stay[player] = nil
+	if pending.Leader == player then
+		RESTART.cancel(match)
+	end
+end
+
+-- the end screen's tick (pcall'd in tickEnded, before its deadline test): a pending restart is cancelled once the rule
+-- no longer names its leader (D23), and started at its moment (5.4): the players still in the match whose ack was
+-- taken, the match cleaned up here (everybody home), then one real frame (D8) before the new match. true = cleaned up
+function MatchService.RestartTick(match, t)
+	local pending = match.Restart
+	if type(pending) ~= "table" or match.CleanedUp or pending.Started then
+		return false
+	end
+	if restartLeader(match) ~= pending.Leader then
+		RESTART.cancel(match)
+		return false
+	end
+	if t < pending.StartAt then
+		return false
+	end
+	pending.Started = true
+	local roster = {}
+	for _, p in ipairs(match.Players) do
+		if pending.Stay[p] then
+			roster[#roster + 1] = p
+		end
+	end
+	cleanupMatch(match)
+	task.spawn(function()
+		task.wait()
+		local ok, err = pcall(RESTART.launch, pending.Level, roster, pending.Leader)
+		if not ok then
+			warn("[MatchService] the restart failed: " .. tostring(err))
+		end
+	end)
+	return true
+end
+
+-- one real frame after the cleanup (5.4): each roster player checked again (the same Player in the game, in no match,
+-- no battle or dungeon run, no portal party, the tutorial done). A leader who fails starts nothing for anyone; a
+-- member who fails is left out; neither gets a toast. StartMatch's nil (no slot, the build failed): the busy toast,
+-- once each. Returns the new match or nil
+function RESTART.launch(levelId, roster, leader)
+	local function free(p)
+		if p.Parent == nil or playerMatch[p] ~= nil or p:GetAttribute(Config.Attr.InMatch) == true then
+			return false
+		end
+		local inBattle = p:GetAttribute(Config.Attr.InBattle)
+		if inBattle ~= nil and inBattle ~= false and inBattle ~= "" then
+			return false
+		end
+		local locked = p:GetAttribute("PortalLocked")
+		if locked ~= nil and locked ~= false and locked ~= "" then
+			return false
+		end
+		return MatchService.TutorialDone(p)
+	end
+	if not free(leader) then
+		return nil
+	end
+	local ready = {}
+	for _, p in ipairs(roster) do
+		if p == leader or free(p) then
+			ready[#ready + 1] = p
+		end
+	end
+	local newMatch = MatchService.StartMatch(levelId, ready, leader.UserId)
+	if not newMatch then
+		for _, p in ipairs(ready) do
+			if p.Parent ~= nil then
+				notify(p, "All sky arenas are busy, try again soon", "bad", 4)
+			end
+		end
+	end
+	return newMatch
+end
+
+----------------------------------------------------------------------
 -- MatchState broadcast
 ----------------------------------------------------------------------
 local function buildState(match, phase)
 	local diff = match.Difficulty
+	-- (held calls I2, 5.3) a pending restart: Stay on the entries whose ack was taken (the leader's from the tap)
+	local pending = (phase == "Ended" and type(match.Restart) == "table") and match.Restart or nil
 	local members = {}
 	for _, p in ipairs(match.Players) do
 		local fraction = 0
@@ -461,9 +787,10 @@ local function buildState(match, phase)
 			Downed = isDowned(p),
 			Finished = match.Finished[p] == true,
 			Tokens = match.Tokens[p] or 0,
+			Stay = (pending and pending.Stay[p]) or nil,
 		}
 	end
-	return {
+	local state = {
 		Phase = phase,
 		DifficultyId = diff.Id,
 		DifficultyName = diff.DisplayName,
@@ -475,6 +802,16 @@ local function buildState(match, phase)
 		TotalTokens = (match.Course and match.Course.TotalTokens) or 0,
 		Members = members,
 	}
+	-- (held calls I2, 5.3) the Ended phase: Lead while the rule names the leader (the restart is open: its end part
+	-- ran), Restart = { Level, In } while one is pending (In: whole seconds to the start, less the grace; 0 alone)
+	if phase == "Ended" then
+		local leader = match.RestartOpen and restartLeader(match) or nil
+		state.Lead = leader and leader.UserId or nil
+		if pending then
+			state.Restart = { Level = pending.Level, In = math.max(0, math.ceil(pending.StartAt - RESTART.GRACE - clock() - 1e-3)) }
+		end
+	end
+	return state
 end
 
 broadcastState = function(match)
@@ -1083,6 +1420,8 @@ detachPlayer = function(match, player, toLobby)
 	playerMatch[player] = nil
 	removeValue(match.Players, player)
 	match.Alive[player] = nil
+	-- (held calls I2, D14) the restart's bookkeeping: the leaver's ack goes; the leader's leaving cancels a pending one
+	pcall(MatchService.RestartDetach, match, player)
 	local rec = match.Recs[player]
 	match.Recs[player] = nil
 	if rec then
@@ -1218,6 +1557,11 @@ endMatch = function(match, won, reason)
 		return
 	end
 
+	-- (held calls I2) the restart's first part, above the bonus: the leader's highest unlocked level before recordStats
+	-- (the obby's Next). It and the second part below are pcall'd: a raise costs the restart only, never the bonus, the
+	-- stats, the results or the end screen
+	local okBefore, restartBefore = pcall(MatchService.RestartBefore, match)
+
 	-- victory bonus goes to everybody who made it to the finish
 	local bonusValue = 0
 	if won then
@@ -1233,6 +1577,12 @@ endMatch = function(match, won, reason)
 
 	recordStats(match, copyList(match.Players), won, Util.Round(playSeconds, 1))
 
+	-- (held calls I2) the restart's second part: each player's own MatchResult fields (Lead; the leader's Next)
+	local okFields, restartFields = pcall(MatchService.RestartEnded, match, okBefore and restartBefore or nil)
+	if not okFields or type(restartFields) ~= "table" then
+		restartFields = {}
+	end
+
 	local members = {}
 	for _, p in ipairs(match.Players) do
 		members[#members + 1] = {
@@ -1244,6 +1594,7 @@ endMatch = function(match, won, reason)
 	end
 	local diff = match.Difficulty
 	for _, p in ipairs(match.Players) do
+		local extra = restartFields[p] or {}
 		fireClient("MatchResult", p, {
 			Won = won,
 			Reason = reason,
@@ -1255,6 +1606,8 @@ endMatch = function(match, won, reason)
 			Stars = diff.Stars,
 			TotalTokens = (match.Course and match.Course.TotalTokens) or 0,
 			Members = members,
+			Lead = extra.Lead, -- (held calls I2) the leader's user id, when this player may take part in a restart
+			Next = extra.Next, -- (held calls I2) the leader's own: the level this win unlocked
 		})
 		callDep("DamageService", "GrantInvulnerability", p, 2)
 	end
@@ -1405,6 +1758,12 @@ local function tickEnded(match, t)
 				end
 			end
 		end
+	end
+	-- (held calls I2) the restart's part (pcall'd: a raise costs the restart only): a cancel, or the start at its
+	-- moment, which cleans this match up
+	local okRestart, restarted = pcall(MatchService.RestartTick, match, t)
+	if okRestart and restarted then
+		return
 	end
 	if t >= (match.EndDeadline or t) then
 		cleanupMatch(match)
@@ -1674,7 +2033,9 @@ end
 
 -- Start a match for `players` on the lowest free slot. Returns the match, or nil when no arena
 -- slot is free / the course could not be built.
-function MatchService.StartMatch(difficultyId, players)
+-- (held calls I2, D2) leaderId: the user id of the player who leads the match (the pad's first player, a restart's
+-- leader); recorded only when that player is in the match; nil = nobody leads it (nobody can restart it)
+function MatchService.StartMatch(difficultyId, players, leaderId)
 	if not initialized then
 		warn("[MatchService] StartMatch before Init")
 		return nil
@@ -1764,6 +2125,13 @@ function MatchService.StartMatch(difficultyId, players)
 	end
 
 	match.Players = present
+	-- (held calls I2, D2 / D17) the match's leader, and how many players it started with
+	for _, p in ipairs(present) do
+		if leaderId ~= nil and p.UserId == leaderId then
+			match.LeaderUserId = leaderId
+		end
+	end
+	match.StartCount = #present
 	for i, p in ipairs(present) do
 		local ok, err = pcall(enrollPlayer, match, p, i, #present)
 		if not ok then

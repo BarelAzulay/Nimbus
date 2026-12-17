@@ -13,15 +13,19 @@
 --   API: CreateParty(player, floor), JoinParty(player, leaderUserId), LeaveParty(player), SetReady(player, bool),
 --        SetFloor(player, floor), KickMember(leader, userId), StartRun(party) -> ok, runId | reason,
 --        StartSolo(player, floor), Quit(player), OpenChest(player, slot), GetRun(player) -> { RunId, Floor, Room, State, Wave }
---        | nil, KeysInRun(player) -> {[key] = true}, ListParties(), Shutdown()
+--        | nil, KeysInRun(player) -> {[key] = true}, ListParties(), Shutdown(); RestartParty (held calls I2, D17:
+--        false = a restart only for a run that had one member)
 --   Signals: RunEnded(runId, result = { Floor, Cleared, Members, Winners, Loot, Reason }) after the payments;
 --            FloorCleared(player, floor);
 --            RoomCleared(player, floor, room) for every live member of a cleared room, before FloorCleared on room 4 (team balance)
 --   Remotes: DungeonRequest(action, a, b) c->s (Open / Create / Join / Leave / Ready / SetFloor / Start / Solo / Quit /
---            Chest / Kick), DungeonState(kind, payload) s->c (Lobby <= 1/s, Run, Loot, Chest, End, Fade { Out, Hold,
---            In, Room }, Enter { Cover, Reveal, Element, Floor, Name }), the gate's attribute DungeonBoard, the room
---            models' DoorOpen / EntranceOpen attributes; the doors' EnterPrompt (DungeonAction "Enter") arrives through
---            ProximityPromptService.PromptTriggered
+--            Chest / Kick; held calls I2: Again / Next with a = the restart record's id, Stay with b = the id, a = true
+--            (a member's ack) or a = false (a decline)), DungeonState(kind, payload) s->c (Lobby <= 1/s, Run, Loot,
+--            Chest, End, Fade { Out, Hold, In, Room }, Enter { Cover, Reveal, Element, Floor, Name }, Restart (held
+--            calls I2: { Id, Open, Role, Floor, Next }, the same with For = 30 when the window opens, { Id, Go, Floor,
+--            In }, { Id, Off }; "The restart of a cleared run" below SetClosing)), the gate's attribute DungeonBoard,
+--            the room models' DoorOpen / EntranceOpen attributes; the doors' EnterPrompt (DungeonAction "Enter")
+--            arrives through ProximityPromptService.PromptTriggered
 -- The treasure (bug batch 2, #14): every member owed a chest picks ONE of the alcove's chests with its E prompt (no GUI
 -- button). The prompt's ChestSlot goes to Dg.openChest(run, m, slot): a real slot, free, the member within CHEST_RANGE,
 -- the member's own chest still closed. The drop is rolled from run.Seed + slot * 7919 (every chest its own roll), the
@@ -115,6 +119,12 @@ local K = {
 	WAIT_ALLOWANCE = 180, -- watchdog seconds per door wait (hall + 3 corridors + the boss exit = 5 waits, pooled)
 	DOOR_WAITS = 5,
 	CHEST_RANGE = 9, -- studs from the chest (its prompt shows within 7)
+	-- held calls I2 (the End card's restart, lane note D13 / D22): the note's 3 s, the grace after it, the ack window,
+	-- a record's window after its run's end
+	RESTART_NOTE = 3,
+	RESTART_GRACE = 0.5,
+	RESTART_ACK = 1.0,
+	RESTART_WINDOW = 30,
 }
 -- bug batch 2 #14: one pickable chest slot per possible member; Init asserts DungeonBuilder.CHEST_COUNT (the chests
 -- Treasure_1 builds) >= this, so a full party never runs out of chests (the builder comes in through deps, no require)
@@ -130,8 +140,8 @@ local FADE = { Out = 0.45, Hold = 0.35, In = 0.45 }
 local ENTER = { Cover = 0.55, Reveal = 0.9 }
 DungeonService.ENTER = ENTER
 
-local COOLDOWN = { Create = 2, Join = 1, Ready = 0.3, SetFloor = 0.5, Start = 1.5, Quit = 1, Chest = 0.5, Open = 0.5, Kick = 1, Leave = 0.5, Solo = 1.5, Enter = 0.25 }
-local ACTIONS = { Open = true, Create = true, Join = true, Leave = true, Ready = true, SetFloor = true, Start = true, Solo = true, Quit = true, Chest = true, Kick = true }
+local COOLDOWN = { Create = 2, Join = 1, Ready = 0.3, SetFloor = 0.5, Start = 1.5, Quit = 1, Chest = 0.5, Open = 0.5, Kick = 1, Leave = 0.5, Solo = 1.5, Enter = 0.25, Again = 1.5, Next = 1.5 }
+local ACTIONS = { Open = true, Create = true, Join = true, Leave = true, Ready = true, SetFloor = true, Start = true, Solo = true, Quit = true, Chest = true, Kick = true, Again = true, Next = true, Stay = true }
 
 local St = {
 	deps = {},
@@ -151,6 +161,8 @@ local St = {
 	joinQueue = {}, -- Player -> { Party, Deadline }
 	strikes = {}, -- Player -> leash strikes
 	board = {}, -- name -> best floor cleared on this server
+	restarts = {}, -- held calls I2: ended run id -> its restart record (Dg.restartBirth)
+	restartOf = {}, -- held calls I2: Player -> the restart record they are in (one at most)
 	conns = {},
 	remotes = {},
 	seq = 0,
@@ -432,8 +444,10 @@ local function ownsPet(player)
 	return false
 end
 
--- ok, reason: the entry checks of 5.3 in order (pet, team, battle-free, distance, loaded, floor for the leader)
-local function canEnter(player, floorIndex, isLeader, checkDistance)
+-- ok, reason: the entry checks of 5.3 in order (pet, team, battle-free, distance, loaded, floor for the leader).
+-- checkDistance: true = the pad's range test and the root test; "root" = the root test only (held calls I2: a restart
+-- starts wherever its players are, D3). tolerated: the one run id the InBattle test lets pass (the restart's accept, D19)
+local function canEnter(player, floorIndex, isLeader, checkDistance, tolerated)
 	if not isPlayer(player) then
 		return false, "That player is not here"
 	end
@@ -455,8 +469,8 @@ local function canEnter(player, floorIndex, isLeader, checkDistance)
 		return false, "Leave the portal party first"
 	end
 	local inBattle = player:GetAttribute(ATTR_IN_BATTLE)
-	if (inBattle ~= nil and inBattle ~= false and inBattle ~= "") or try(St.deps.BattleService, "IsInBattle", player) == true then
-		if St.runOf[player] then
+	if (inBattle ~= nil and inBattle ~= false and inBattle ~= "" and inBattle ~= tolerated) or try(St.deps.BattleService, "IsInBattle", player) == true then
+		if St.runOf[player] and St.runOf[player].Id ~= tolerated then
 			return false, "Finish your dungeon run first"
 		end
 		return false, "Finish your battle first"
@@ -465,7 +479,7 @@ local function canEnter(player, floorIndex, isLeader, checkDistance)
 		local info = St.deps.DungeonInfo
 		local pad = type(info) == "table" and (info.Pad or info.PromptPart) or nil
 		local root = rootOf(player)
-		if pad and root and (root.Position - pad.Position).Magnitude > K.START_RANGE then
+		if checkDistance ~= "root" and pad and root and (root.Position - pad.Position).Magnitude > K.START_RANGE then
 			return false, "Walk to the Dungeon gate first"
 		end
 		if not root then
@@ -752,6 +766,7 @@ end
 local function bindMember(run, player)
 	setInBattle(player, run.Id)
 	St.runOf[player] = run
+	pcall(Dg.restartBind, run, player)
 end
 
 local function unbindMember(run, player)
@@ -793,8 +808,10 @@ local function newMember(run, player, spec, joinedRoom)
 	return member
 end
 
--- Dg.begin(party) -> ok, runId | reason: reserves the pocket BEFORE any yield, builds the run, binds + teleports the members
-function Dg.begin(party, readyOnly)
+-- Dg.begin(party, readyOnly, restart) -> ok, runId | reason: reserves the pocket BEFORE any yield, builds the run, binds +
+-- teleports the members. restart (held calls I2): the record being started: the range test off (the root test stays),
+-- a refused member's one toast is the reason, the run counter moved past the ended run's chest slots (D11)
+function Dg.begin(party, readyOnly, restart)
 	local leader = party.Leader
 	local floorIndex = party.Floor
 	party.StartAt = nil
@@ -813,7 +830,11 @@ function Dg.begin(party, readyOnly)
 		return false, "The dungeon is full, try again in a minute"
 	end
 	St.pocketBusy[index] = true
-	St.seq = St.seq + 1
+	if restart then
+		St.seq = max(St.seq, (tonumber(restart.Seq) or 0) + K.CHEST_SLOTS - 1) + 1
+	else
+		St.seq = St.seq + 1
+	end
 	local run = {
 		Id = "D" .. tostring(St.seq),
 		Floor = floorIndex,
@@ -852,7 +873,7 @@ function Dg.begin(party, readyOnly)
 			if readyOnly and not isReady then
 				dropped[#dropped + 1] = pm.Player
 			else
-				local ok, specOrWhy = canEnter(pm.Player, floorIndex, uid == leader.UserId, true)
+				local ok, specOrWhy = canEnter(pm.Player, floorIndex, uid == leader.UserId, restart and "root" or true)
 				if ok then
 					newMember(run, pm.Player, specOrWhy, 1)
 				else
@@ -867,7 +888,9 @@ function Dg.begin(party, readyOnly)
 		if uid ~= leader.UserId then
 			dropPartyMember(party, uid)
 			St.partyOf[p] = nil
-			notify(p, "You were dropped from the party", "bad", 4)
+			if not restart then
+				notify(p, "You were dropped from the party", "bad", 4)
+			end
 		end
 	end
 	if #run.Order == 0 or not run.Members[leader.UserId] then
@@ -1056,6 +1079,7 @@ function Dg.enterTreasure(run)
 	end
 	sendRun(run)
 	markLobbyDirty()
+	pcall(Dg.restartBirth, run)
 end
 
 ----------------------------------------------------------------------
@@ -1617,6 +1641,7 @@ function Dg.onRoomEnd(run, result, battleId)
 		end
 		if room == 4 then
 			Dg.clearFloor(run)
+			run.LeaderAtClear = run.Party and run.Party.Leader
 		end
 		run.State = "Corridor"
 		run.Phase = "Walk"
@@ -1972,6 +1997,8 @@ function Dg.endRun(run, cleared, reason, immediate)
 			pcall(finishRun, run)
 		end)
 	end
+	-- 4. held calls I2: this run's restart record opens its window or dies (D20)
+	pcall(Dg.restartRunEnd, run)
 	return true
 end
 
@@ -2394,6 +2421,7 @@ end
 
 function DungeonService.Shutdown()
 	St.closing = true
+	pcall(Dg.restartShutdown)
 	for _, id in ipairs(copyList(St.runOrder)) do
 		local run = St.runs[id]
 		if run then
@@ -2414,6 +2442,568 @@ end
 
 function DungeonService.SetClosing(flag)
 	St.closing = flag == true
+end
+
+----------------------------------------------------------------------
+-- The restart of a cleared run (held calls I2, lane note rev 3: "Again" / "Next" on the End card)
+----------------------------------------------------------------------
+-- One record per cleared run, born when the party enters the treasure room (Dg.restartBirth, the last line of
+-- Dg.enterTreasure) and led by the party's leader at the clear as Dg.restartLeader names them: the one rule (D4), and
+-- no heir, ever. Phases: "Wait" (the party is still inside: a tap is refused "Waiting for the party", D20), "Open" (the
+-- run is over: the 30 s window and its 0.5 s grace, D22), "Pending" (the leader's tap passed the checks of 4.2: Used,
+-- the floor and the start moment fixed), then dead: the new run exists, or the start failed, or the leader left the
+-- game, declined or was bound to another run, or the run ended any other way, or a shutdown, or the window ended.
+-- A record is a table of ids: Members (userId -> the Player object, D14), Order, Out (declined or left), Stay (userId ->
+-- the time the ack was taken), Asked (sent the Go), OffSent. It holds no pocket and no party and pays nothing: the start
+-- makes a party and calls Dg.begin in its restart mode (the range test off, one toast, the counter step of D11).
+-- DungeonRequest: "Again" / "Next" (a = the record id; the floor comes from the record), "Stay" (b = the id; a = true:
+-- a member's ack, a = false: a decline, taken before the bucket, D12). DungeonState "Restart" (4.3): { Id, Open, Role,
+-- Floor, Next } at the birth, the same with For = 30 when the window opens, { Id, Go, Floor, In } at the accept,
+-- { Id, Off } once to a member who is not coming. Every hook in a base path is one pcall'd call of a Dg. function.
+-- RestartParty = false (D17): a record only for a run that had one member from start to end.
+DungeonService.RestartParty = true
+
+-- D21: the player's tutorial is done (TutorialService.GetState(p).Done == true; finished or skipped). No TutorialService
+-- on this server = done (nobody is on it); no state yet (the save still loading) or an error = not done
+function Dg.tutorialDone(p)
+	local TS = St.deps.TutorialService
+	if not TS then
+		return true
+	end
+	local ok, state = pcall(function()
+		return TS.GetState(p)
+	end)
+	return ok and type(state) == "table" and state.Done == true
+end
+
+-- D4, the whole leader rule: the leader at the clear, if they are still the same Player in the game, still in the run
+-- (not Left), cleared the floor and are done with the tutorial; else nil (no record: every card is today's card)
+function Dg.restartLeader(run)
+	local p = run.LeaderAtClear
+	if not isPlayer(p) then
+		return nil
+	end
+	local m = type(run.Members) == "table" and run.Members[p.UserId] or nil
+	if type(m) ~= "table" or m.Player ~= p or m.Left or m.ClearedFloor ~= true then
+		return nil
+	end
+	if not Dg.tutorialDone(p) then
+		return nil
+	end
+	return p
+end
+
+-- the birth (D20), called once in a pcall as the last line of Dg.enterTreasure: a record in phase "Wait" when the rule
+-- names a leader, the server is not closing and RestartParty is on or the run had one member (D17). Its members: the
+-- live members at the treasure entry who cleared the floor and are done with the tutorial; each gets the Open (no For)
+function Dg.restartBirth(run)
+	if St.restarts[run.Id] or St.closing then
+		return nil
+	end
+	if DungeonService.RestartParty ~= true and #run.Order ~= 1 then
+		return nil
+	end
+	local leader = Dg.restartLeader(run)
+	if not leader then
+		return nil
+	end
+	local rec = {
+		Id = run.Id,
+		Seq = tonumber(string.match(tostring(run.Id), "^D(%d+)$")) or St.seq,
+		Run = run,
+		Phase = "Wait",
+		BornAt = now(),
+		Leader = leader,
+		Floor = run.Floor,
+		Members = {},
+		Order = {},
+		Out = {},
+		Stay = {},
+		Asked = {},
+		OffSent = {},
+	}
+	for _, uid in ipairs(run.Order) do
+		local m = run.Members[uid]
+		if m and not m.Left and isPlayer(m.Player) and m.ClearedFloor == true and (m.Player == leader or Dg.tutorialDone(m.Player)) then
+			rec.Members[uid] = m.Player
+			rec.Order[#rec.Order + 1] = uid
+		end
+	end
+	St.restarts[rec.Id] = rec
+	for _, uid in ipairs(rec.Order) do
+		local p = rec.Members[uid]
+		local old = St.restartOf[p]
+		if old and old ~= rec then
+			-- a player holds one record: the newer one takes the link; the older one dies if they led it
+			if old.Leader == p then
+				Dg.restartKill(old)
+			else
+				Dg.restartDrop(old, p)
+			end
+		end
+		St.restartOf[p] = rec
+	end
+	for _, uid in ipairs(rec.Order) do
+		Dg.restartOpen(rec, rec.Members[uid], nil)
+	end
+	return rec
+end
+
+-- the members still in the record: the same Player in the game, not declined, not gone
+function Dg.restartCount(rec)
+	local n = 0
+	for _, uid in ipairs(rec.Order) do
+		local p = rec.Members[uid]
+		if p and not rec.Out[uid] and isPlayer(p) then
+			n = n + 1
+		end
+	end
+	return n
+end
+
+-- the Open (4.3) to one member: forSeconds nil at the birth (the party is still inside), K.RESTART_WINDOW when the
+-- window opens. Role "Solo" while one member is left; Next only for the leader, when floor + 1 exists and Best allows it
+function Dg.restartOpen(rec, p, forSeconds)
+	local role = (Dg.restartCount(rec) == 1 and "Solo") or (p == rec.Leader and "Leader") or "Member"
+	local nextFloor = nil
+	if p == rec.Leader and rec.Floor + 1 <= 12 and (tonumber(record(p).Best) or 0) >= rec.Floor then
+		nextFloor = rec.Floor + 1
+	end
+	sendState(p, "Restart", { Id = rec.Id, Open = true, Role = role, Floor = rec.Floor, Next = nextFloor, For = forSeconds })
+end
+
+-- this member is not coming (4.3): one Off per member per record
+function Dg.restartOff(rec, uid)
+	if rec.OffSent[uid] then
+		return
+	end
+	rec.OffSent[uid] = true
+	local p = rec.Members[uid]
+	if p and isPlayer(p) then
+		sendState(p, "Restart", { Id = rec.Id, Off = true })
+	end
+end
+
+-- a member out of a record that lives on (a newer record took them): out for good, their Off
+function Dg.restartDrop(rec, p)
+	local uid = p.UserId
+	if rec.Members[uid] ~= p then
+		return
+	end
+	rec.Out[uid] = true
+	rec.Stay[uid] = nil
+	Dg.restartOff(rec, uid)
+end
+
+-- the record dies (DEAD is final): an Off to every member who has not had one, except `kept` (userId -> Player: the new
+-- run's members after a start), the links gone
+function Dg.restartKill(rec, kept)
+	if rec.Dead then
+		return
+	end
+	rec.Dead = true
+	rec.Phase = nil
+	for _, uid in ipairs(rec.Order) do
+		local p = rec.Members[uid]
+		if not (kept and p and kept[uid] == p) then
+			Dg.restartOff(rec, uid)
+		end
+	end
+	if St.restarts[rec.Id] == rec then
+		St.restarts[rec.Id] = nil
+	end
+	for _, uid in ipairs(rec.Order) do
+		local p = rec.Members[uid]
+		if p and St.restartOf[p] == rec then
+			St.restartOf[p] = nil
+		end
+	end
+end
+
+-- the live records, oldest first
+function Dg.restartList()
+	local list = {}
+	for _, rec in pairs(St.restarts) do
+		list[#list + 1] = rec
+	end
+	table.sort(list, function(a, b)
+		return a.Seq < b.Seq
+	end)
+	return list
+end
+
+-- the run's end (the hook after step 3 of Dg.endRun): a WAIT record opens its window when the run ended "Cleared",
+-- "Abandoned" or "Disconnect", its leader still the same Player in the game and the server not closing; any other end
+-- kills it (D20). The For goes to every member still in the record in this step, after the End cards
+function Dg.restartRunEnd(run)
+	local rec = St.restarts[run.Id]
+	if not rec or rec.Run ~= run or rec.Phase ~= "Wait" then
+		return
+	end
+	local why = run.EndReason
+	local leader = rec.Leader
+	if (why ~= "Cleared" and why ~= "Abandoned" and why ~= "Disconnect") or St.closing or not isPlayer(leader) or rec.Members[leader.UserId] ~= leader then
+		Dg.restartKill(rec)
+		return
+	end
+	rec.Phase = "Open"
+	rec.EndedAt = run.EndedAt or now()
+	for _, uid in ipairs(rec.Order) do
+		local p = rec.Members[uid]
+		if p and not rec.Out[uid] and isPlayer(p) then
+			Dg.restartOpen(rec, p, K.RESTART_WINDOW)
+		end
+	end
+	-- the window's end (the loop is the second net); on the timer path, a start that waits for this run's delayed
+	-- finishRun is tried right after it (the same delay, scheduled after it)
+	task.delay(max(0, rec.EndedAt + K.RESTART_WINDOW + K.RESTART_GRACE - now()), function()
+		pcall(Dg.restartExpire, rec)
+	end)
+	if not run.Finished then
+		task.delay(K.RETURN_DELAY, function()
+			pcall(Dg.restartPoke, rec)
+		end)
+	end
+end
+
+-- the window ended (D22: EndedAt + 30 s + the grace): an OPEN record dies, an Off to everybody
+function Dg.restartExpire(rec)
+	if rec.Phase == "Open" and now() >= rec.EndedAt + K.RESTART_WINDOW + K.RESTART_GRACE - 1e-6 then
+		Dg.restartKill(rec)
+	end
+end
+
+-- 4.3: a member who cannot come now gets no Go: bound to a run, in a party or a join queue other than the record's own
+-- ended run and its party (D19), in an obby match, a portal party or a ring battle
+function Dg.restartBusy(rec, p)
+	local run = St.runOf[p]
+	if run and run ~= rec.Run then
+		return true
+	end
+	local party = St.partyOf[p]
+	if party and party ~= rec.Run.Party then
+		return true
+	end
+	if St.joinQueue[p] or p:GetAttribute(ATTR_IN_MATCH) == true then
+		return true
+	end
+	local locked = p:GetAttribute(ATTR_PORTAL_LOCKED)
+	if locked ~= nil and locked ~= false and locked ~= "" then
+		return true
+	end
+	local inBattle = p:GetAttribute(ATTR_IN_BATTLE)
+	if inBattle ~= nil and inBattle ~= false and inBattle ~= "" and inBattle ~= rec.Id then
+		return true
+	end
+	return try(St.deps.BattleService, "IsInBattle", p) == true
+end
+
+-- "Again" / "Next" (4.2): the checks in order, the first failure wins -> ok, why, silent (row 3a: no toast). Accepted:
+-- Used, the Go to the leader and to every member who can come (4.3), the start moment (4.4)
+function Dg.restartAccept(player, action, id)
+	local t = now()
+	local rec = St.restartOf[player]
+	-- 2. a live record of this player, by its id (D16): waiting, pending, or open and inside the window with its grace
+	if not rec or rec.Dead or type(id) ~= "string" or rec.Id ~= id or (rec.Phase == "Open" and t > rec.EndedAt + K.RESTART_WINDOW + K.RESTART_GRACE) then
+		return false, "The run is over"
+	end
+	-- 3. that record's leader, the same Player object (D4)
+	if rec.Leader ~= player then
+		return false, "Only the leader starts the run"
+	end
+	-- 3a. the leader's tutorial is done (D21): silent, an honest client shows no plank
+	if not Dg.tutorialDone(player) then
+		return false, "tutorial", true
+	end
+	-- 3b. the party is out of the run (D20)
+	if rec.Phase == "Wait" then
+		return false, "Waiting for the party"
+	end
+	-- 4. one accepted request a record (D9)
+	if rec.Used then
+		return false, "Starting"
+	end
+	-- 5.
+	if St.closing then
+		return false, "The server is restarting: the dungeon will be back in a moment"
+	end
+	-- 6. no other run and no other party: the ended run's own binding is tolerated here, nothing else (D19); [r4] a
+	-- place in another party's join queue is another party (LeaveParty takes it back)
+	local bound = St.runOf[player]
+	if bound and not (bound == rec.Run and bound.State == "Ending") then
+		return false, "Finish your dungeon run first"
+	end
+	local party = St.partyOf[player]
+	if (party and party ~= rec.Run.Party) or St.joinQueue[player] then
+		return false, "Leave your party first"
+	end
+	-- 7. the floor comes from the record (a floor sent by the client is ignored)
+	local target = rec.Floor + ((action == "Next") and 1 or 0)
+	if not whole(target, 1, 12) then
+		return false, "Pick a floor"
+	end
+	-- 8 to 10: pet, team, no match, no portal party, no battle (InBattle may be this record's id), the root (the range
+	-- test off, D3), the save loaded, Best >= target - 1
+	local ok, why = canEnter(player, target, true, "root", rec.Id)
+	if not ok then
+		return false, why
+	end
+	rec.Used = true
+	rec.Phase = "Pending"
+	rec.Target = target
+	rec.AcceptAt = t
+	-- FreeAt: the accept once the ended run let go, else the end of its RETURN_DELAY (the timer path's first 4 s)
+	local freeAt = rec.Run.Finished and t or ((rec.Run.EndedAt or rec.EndedAt) + K.RETURN_DELAY)
+	local others = {}
+	for _, uid in ipairs(rec.Order) do
+		local p = rec.Members[uid]
+		if p and p ~= player and not rec.Out[uid] and isPlayer(p) and not Dg.restartBusy(rec, p) then
+			rec.Asked[uid] = true
+			others[#others + 1] = p
+		end
+	end
+	-- In: whole seconds to the start (less the grace), counted from FreeAt (a hair of clock noise adds no second)
+	local count = (freeAt - t > 1e-3) and math.ceil(freeAt - t - 1e-3) or 0
+	if #others > 0 then
+		count = max(K.RESTART_NOTE, count)
+		rec.StartAt = max(t + K.RESTART_NOTE, freeAt) + K.RESTART_GRACE
+	else
+		rec.StartAt = max(t, freeAt)
+	end
+	sendState(player, "Restart", { Id = rec.Id, Go = true, Floor = target, In = count })
+	for _, p in ipairs(others) do
+		sendState(p, "Restart", { Id = rec.Id, Go = true, Floor = target, In = count })
+	end
+	Dg.restartArm(rec)
+	return true
+end
+
+-- "Stay", false, id (the decline, D12): taken before the bucket when id is the sender's own live record; nil = it is
+-- not (the request goes on through the bucket and is junk). A member's decline is final for them (one Off); the leader's
+-- kills the record (one Off each); a second one changes nothing and sends nothing
+function Dg.restartDecline(player, id)
+	local rec = St.restartOf[player]
+	if not rec or rec.Dead or type(id) ~= "string" or rec.Id ~= id then
+		return nil
+	end
+	local uid = player.UserId
+	if rec.Members[uid] ~= player then
+		return nil
+	end
+	if rec.Leader == player then
+		Dg.restartKill(rec)
+		return true
+	end
+	if not rec.Out[uid] then
+		rec.Out[uid] = true
+		rec.Stay[uid] = nil
+		Dg.restartOff(rec, uid)
+	end
+	return true
+end
+
+-- "Stay", true, id (the ack, D5 / D13): taken only while PENDING, from a member who was sent the Go (not the leader, not
+-- declined), within K.RESTART_ACK of the accept; the start then waits 3.5 s from it. Too late: an Off at once, not in.
+-- Anything else is junk, with no toast
+function Dg.restartAck(player, id)
+	local rec = St.restartOf[player]
+	if not rec or rec.Dead or rec.Phase ~= "Pending" or type(id) ~= "string" or rec.Id ~= id then
+		return false, "junk"
+	end
+	local uid = player.UserId
+	if rec.Members[uid] ~= player or rec.Leader == player or rec.Out[uid] or not rec.Asked[uid] then
+		return false, "junk"
+	end
+	if rec.Stay[uid] then
+		return true
+	end
+	local t = now()
+	if t > rec.AcceptAt + K.RESTART_ACK then
+		Dg.restartOff(rec, uid)
+		return false, "late"
+	end
+	rec.Stay[uid] = t
+	if t + K.RESTART_NOTE + K.RESTART_GRACE > rec.StartAt then
+		rec.StartAt = t + K.RESTART_NOTE + K.RESTART_GRACE
+		Dg.restartArm(rec)
+	end
+	return true
+end
+
+-- the start is tried at its moment (a timer), by the 0.5 s loop, and in this very step when the moment is now
+function Dg.restartArm(rec)
+	local wait = rec.StartAt - now()
+	if wait <= 0 then
+		Dg.restartPoke(rec)
+	else
+		task.delay(wait, function()
+			pcall(Dg.restartPoke, rec)
+		end)
+	end
+end
+
+-- the start moment (4.4): never before StartAt, never before the ended run let go (Finished); given up 1 s after the
+-- ended run's watchdog (EndedAt + RETURN_DELAY + 3): the leader's "could not open" toast, an Off to everybody
+function Dg.restartPoke(rec)
+	if rec.Dead or rec.Phase ~= "Pending" then
+		return false
+	end
+	local t = now()
+	if not rec.Run.Finished then
+		if t > (rec.Run.EndedAt or rec.EndedAt or t) + K.RETURN_DELAY + 3 then
+			notify(rec.Leader, "The dungeon could not open, try again", "bad", 4)
+			Dg.restartKill(rec)
+		end
+		return false
+	end
+	if t < rec.StartAt - 1e-6 then
+		return false
+	end
+	-- one attempt: whatever happens in it, the record dies in it (a raise too: nothing tries again)
+	rec.Phase = "Starting"
+	local ok, started = pcall(Dg.restartStart, rec)
+	if not ok then
+		warn("[DungeonService] the restart of " .. tostring(rec.Id) .. " failed: " .. tostring(started))
+		Dg.restartKill(rec)
+		return false
+	end
+	return started == true
+end
+
+-- the leader at the start moment: the tutorial (3a, silent), then 5 to 10 of 4.2 with nothing tolerated (D19)
+function Dg.restartReady(rec)
+	local p = rec.Leader
+	if not isPlayer(p) or not Dg.tutorialDone(p) then
+		return false, nil
+	end
+	if St.closing then
+		return false, "The server is restarting: the dungeon will be back in a moment"
+	end
+	if St.runOf[p] then
+		return false, "Finish your dungeon run first"
+	end
+	if St.partyOf[p] or St.joinQueue[p] then
+		return false, "Leave your party first"
+	end
+	if not whole(rec.Target, 1, 12) then
+		return false, "Pick a floor"
+	end
+	return canEnter(p, rec.Target, true, "root")
+end
+
+-- forming the run (4.4): a member comes only with their ack taken, not declined, the same Player in the game, free (no
+-- party, run or join queue), done with the tutorial and let in by canEnter (range off, root on). At most one toast a
+-- player (4.5); the record dies in this step either way, with an Off to every member who is not in the new run
+function Dg.restartStart(rec)
+	local leader = rec.Leader
+	local okL, whyL = Dg.restartReady(rec)
+	if not okL then
+		if whyL then
+			notify(leader, tostring(whyL), "bad", 4)
+		end
+		Dg.restartKill(rec)
+		return false
+	end
+	local members = {}
+	for _, uid in ipairs(rec.Order) do
+		local p = rec.Members[uid]
+		if p and p ~= leader and rec.Stay[uid] and not rec.Out[uid] and isPlayer(p) and not (St.runOf[p] or St.partyOf[p] or St.joinQueue[p]) and Dg.tutorialDone(p) then
+			local okE, whyE = canEnter(p, rec.Target, false, "root")
+			if okE then
+				members[#members + 1] = p
+			else
+				notify(p, tostring(whyE), "bad", 4)
+			end
+		end
+	end
+	local okC, party = DungeonService.CreateParty(leader, rec.Target)
+	if not okC then
+		notify(leader, tostring(party), "bad", 4)
+		Dg.restartKill(rec)
+		return false
+	end
+	-- [fix round 1] the members' rows and Dg.begin in one pcall: a raise in them must not leave this new party behind
+	-- (4.4: "if Dg.begin fails for any reason, the new party is removed"); a run it registered before raising is the run
+	local okCall, okB, idOrWhy = pcall(function()
+		for _, p in ipairs(members) do
+			local spec = try(St.deps.BattleService, "TeamSpec", p)
+			party.Members[p.UserId] = { Player = p, Ready = true, Keys = keysOf(spec), Power = powerOf(spec) }
+			party.Order[#party.Order + 1] = p.UserId
+			St.partyOf[p] = party
+		end
+		return Dg.begin(party, false, rec)
+	end)
+	local run = (okCall and okB and St.runs[idOrWhy]) or nil
+	if not run and party.Run and St.runs[party.Run.Id] == party.Run then
+		run = party.Run
+	end
+	if not run then
+		if not okCall then
+			warn("[DungeonService] the restart of " .. tostring(rec.Id) .. ": Dg.begin failed: " .. tostring(okB))
+		end
+		-- Dg.begin toasted its reason (a raise: none); nobody stays in a party with no run (as StartSolo)
+		removeParty(party)
+		Dg.restartKill(rec)
+		return false
+	end
+	local kept = {}
+	for uid, m in pairs(run.Members) do
+		kept[uid] = m.Player
+	end
+	Dg.restartKill(rec, kept)
+	return true
+end
+
+-- a player leaves the game (the first line of onPlayerRemoving, D14): out of their record before anything else; the
+-- leader's leaving kills it (no heir). A player who joins again is a stranger to it
+function Dg.restartLeave(player)
+	local rec = St.restartOf[player]
+	if not rec then
+		return
+	end
+	St.restartOf[player] = nil
+	local uid = player.UserId
+	if rec.Members[uid] ~= player then
+		return
+	end
+	rec.OffSent[uid] = true -- (nothing to tell a player who is leaving)
+	if rec.Leader == player then
+		Dg.restartKill(rec)
+		return
+	end
+	rec.Out[uid] = true
+	rec.Stay[uid] = nil
+	rec.Members[uid] = nil
+end
+
+-- every bind of a player to a run (the line in bindMember): the leader of a WAIT or OPEN record bound to another run
+-- kills it (D20, 6.1). A member's bind kills nothing; the restart's own start binds a PENDING record's leader
+function Dg.restartBind(run, player)
+	local rec = St.restartOf[player]
+	if rec and rec.Leader == player and (rec.Phase == "Wait" or rec.Phase == "Open") and rec.Run ~= run then
+		Dg.restartKill(rec)
+	end
+end
+
+-- the loop's part (the hook beside tickParties / tickQueue): a window that ended, a start whose moment came; a WAIT
+-- record whose run let go without its run-end step (that hook raised) dies
+function Dg.restartTick(t)
+	for _, rec in ipairs(Dg.restartList()) do
+		if rec.Phase == "Open" and t > rec.EndedAt + K.RESTART_WINDOW + K.RESTART_GRACE then
+			Dg.restartKill(rec)
+		elseif rec.Phase == "Pending" then
+			Dg.restartPoke(rec)
+		elseif rec.Phase == "Wait" and rec.Run.Finished then
+			Dg.restartKill(rec)
+		end
+	end
+end
+
+-- a shutdown kills every record (the hook right after St.closing = true)
+function Dg.restartShutdown()
+	for _, rec in ipairs(Dg.restartList()) do
+		Dg.restartKill(rec)
+	end
 end
 
 ----------------------------------------------------------------------
@@ -2463,6 +3053,10 @@ end
 function DungeonService.Request(player, action, a, b)
 	if not isPlayer(player) or type(action) ~= "string" or not ACTIONS[action] then
 		return false, "junk"
+	end
+	-- held calls I2 (D12): a decline of the sender's own live restart record always lands, before the bucket
+	if action == "Stay" and a == false and Dg.restartDecline(player, b) then
+		return true
 	end
 	if not allow(player) then
 		return false, "rate"
@@ -2541,6 +3135,22 @@ function DungeonService.Request(player, action, a, b)
 			return refuse(player, why)
 		end
 		return true
+	elseif action == "Again" or action == "Next" then
+		-- held calls I2: a = the restart record's id (lane note 4.2); the floor comes from the record
+		local ok, why, silent = Dg.restartAccept(player, action, a)
+		if not ok then
+			if silent then
+				return false, why
+			end
+			return refuse(player, why)
+		end
+		return true
+	elseif action == "Stay" then
+		-- held calls I2: a = true is a member's ack of record b; anything else that reaches here is junk
+		if a == true then
+			return Dg.restartAck(player, b)
+		end
+		return false, "junk"
 	end
 	return false, "junk"
 end
@@ -2727,6 +3337,7 @@ local function tick()
 	end
 	pcall(tickParties, t)
 	pcall(tickQueue, t)
+	pcall(Dg.restartTick, t)
 	for _, p in ipairs(Players:GetPlayers()) do
 		if St.lobbyDirty[p] then
 			pushLobby(p, false)
@@ -2738,6 +3349,7 @@ end
 -- Init
 ----------------------------------------------------------------------
 local function onPlayerRemoving(player)
+	pcall(Dg.restartLeave, player)
 	local run = St.runOf[player]
 	if run then
 		pcall(Dg.removeMember, run, player, "Disconnect")
