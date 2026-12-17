@@ -745,6 +745,26 @@ local function clientScenarios()
 			return
 		end
 		local before = TC.GetState and TC.GetState() or nil
+		-- (hc-pins T5, known red R4) the toast column's place follows the HUD's top-right block, which follows the wallet: with
+		-- Cash and Gems (three strips, as after client_p2ui_mobile) decision 36's evolve toast stood at 370,68 .. 574,180, with
+		-- the Tokens strip alone at 514,154 .. 718,266 (the box evidence\hc-fold\base_reds.txt records; both red). The
+		-- scenario builds its own start, the wallet as base_reds.txt was written (no Cash or Gems), put back as found at the end
+		local Attr = shared("Config").Attr
+		local walletWas = { Cash = lp:GetAttribute(Attr.Cash), Gems = lp:GetAttribute(Attr.Gems) }
+		lp:SetAttribute(Attr.Cash, nil)
+		lp:SetAttribute(Attr.Gems, nil)
+		KC.advance(1.2)
+		do
+			local hud0 = pg():FindFirstChild("NimbusHud")
+			local rows = {}
+			for _, d in ipairs(hud0 and hud0:GetDescendants() or {}) do
+				if d.Name:match("^Currency_") and d:IsA("GuiObject") and shown(d) then
+					rows[#rows + 1] = d.Name
+				end
+			end
+			table.sort(rows)
+			T.check(#rows == 1, "hc o2 toast: (setup) the wallet as base_reds.txt was written: one strip (no Cash or Gems)", table.concat(rows, ", "))
+		end
 		local restoreMeasure = realMetrics(TC)
 		local ok, err = pcall(function()
 			local list = windows()
@@ -1262,6 +1282,9 @@ local function clientScenarios()
 		else
 			tutorialOff()
 		end
+		lp:SetAttribute(Attr.Cash, walletWas.Cash) -- (hc-pins T5) the wallet put back as found
+		lp:SetAttribute(Attr.Gems, walletWas.Gems)
+		KC.advance(1.2)
 		KC.flushErrors("hc_o2_tile_vs_toast")
 	end)
 
