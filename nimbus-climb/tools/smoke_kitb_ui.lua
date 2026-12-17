@@ -15077,16 +15077,19 @@ local function clientScenarios()
 		if not T.check(Menu ~= nil, "windows clear of hud: MenuController loads") then
 			return
 		end
-		-- (hc-pins T4, known red R3) "the strips stay" below was written with ONE strip: the wallet without Cash or Gems (the
-		-- Tokens strip always shows). After client_p2ui the player has Cash and Gems: three strips with the gift's dock under
-		-- them reach y 184 and a 1080p docked window lies over that box, so they step aside (MenuController P5.currencyFor);
-		-- that state is an owner question (WAVE_hc-pins.md: srcNeeded, ownerQuestions). The scenario builds its own start:
-		-- the wallet as the line was written, Cash and Gems put back as found at the end
+		-- (hc-pins T4, known red R3; stand-in fix round 1) the scenario builds its own start: the wallet every loaded player
+		-- has. DataService.Load runs pushAll -> pushCurrencies before ProfileLoaded, and it always writes Cash and Gems as
+		-- numbers (sanitize / sanitizeCash turn nil into 0), so the HUD shows three strips (Cash, Gems, Tokens). Cash 0 and
+		-- Gems 0 are a brand-new profile's. With them the gift's dock under the strips reaches y 184, a 1080p docked window
+		-- lies over that box and the strips step aside (MenuController P5.currencyFor), so the three "the strips stay" lines
+		-- below are RED on purpose: carried in evidence\pins\base_reds.txt until the owner answers (WAVE_hc-pins.md
+		-- ownerQuestion 1) and src moves the 1080p dock top. Only a provisional (load-failed) profile has no Cash or Gems;
+		-- that state is not built here. The wallet is put back as found at the end, also after a Lua error
 		local Attr = LoadingH.shared("Config").Attr
 		local lp = game:GetService("Players").LocalPlayer
 		local walletWas = { Cash = lp:GetAttribute(Attr.Cash), Gems = lp:GetAttribute(Attr.Gems) }
-		lp:SetAttribute(Attr.Cash, nil)
-		lp:SetAttribute(Attr.Gems, nil)
+		lp:SetAttribute(Attr.Cash, 0)
+		lp:SetAttribute(Attr.Gems, 0)
 		LKC.advance(1.2)
 		do
 			local hud0 = U8.pg():FindFirstChild("NimbusHud")
@@ -15097,8 +15100,10 @@ local function clientScenarios()
 				end
 			end
 			table.sort(rows)
-			T.check(#rows == 1, "windows clear of hud: (setup) the wallet as the strips line was written: one strip (no Cash or Gems)", table.concat(rows, ", "))
+			T.check(table.concat(rows, ", ") == "Currency_Cash, Currency_Gems, Currency_Tokens",
+				"windows clear of hud: (setup) a loaded player's wallet (Cash 0, Gems 0, as DataService.pushCurrencies writes a new profile): the three strips show", table.concat(rows, ", "))
 		end
+		local bodyOk, bodyErr = pcall(function()
 		local function over4(a, b)
 			return math.min(a.R, b.R) - math.max(a.X, b.X) > 4 and math.min(a.B, b.B) - math.max(a.Y, b.Y) > 4
 		end
@@ -15203,9 +15208,13 @@ local function clientScenarios()
 				end)
 			end
 		end
+		end) -- (stand-in fix round 1) the body runs under a pcall, so the wallet below is put back even after a Lua error
 		lp:SetAttribute(Attr.Cash, walletWas.Cash) -- (hc-pins T4) the wallet put back as found
 		lp:SetAttribute(Attr.Gems, walletWas.Gems)
 		LKC.advance(1.2)
+		if not bodyOk then
+			error(bodyErr, 0) -- guarded() reports it as before
+		end
 		LKC.flushErrors("kitb_windows_clear_of_hud")
 	end)
 

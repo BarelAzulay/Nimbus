@@ -51,7 +51,7 @@
 --                        second waits its turn), unfolded K.UNFOLD_HOLD (1.5 s, +- a frame) after, not before; the toasts
 --                        rest where they do with the tutorial off; 844x390 unchanged
 --   hc_o2_close          (Opus stand-in gate 2, round 1) beside the Pet Index, the Food Machine, the Dungeon and the Ring
---                        window at 640x360, 667x375 and 844x390, the guide judged on every frame of 1/30 s while the window
+--                        window at 640x360, 667x375, 844x390, 780x360 and 800x360, the guide judged on every frame of 1/30 s while the window
 --                        opens (30 frames) and closes (75): never off the screen, on a touch key, a menu tile or the shown
 --                        vitals; 2.5 s after the close it is as before the window opened
 --   hc_o2_toast_frames   (pitch4 Task 5, lane hc-fold) beside the docked Food Machine, every frame: the hand-over (decision
@@ -553,6 +553,14 @@ local function clientScenarios()
 		end
 		local before = TC.GetState and TC.GetState() or nil
 		local restoreMeasure = realMetrics(TC)
+		-- (hc-pins stand-in fix round 1, minor 57) the lone tile's ink beside each window at 780x360 and 800x360, as built on
+		-- hc-pins (screen px X, Y, R, B; read from evidence\pins\so_fx1_t7_probe_uncommitted.log: the same place beside all five)
+		local TILE_AT = {
+			["780x360 index"] = { 114, 308, 159, 353 }, ["780x360 garden"] = { 114, 308, 159, 353 }, ["780x360 feed"] = { 114, 308, 159, 353 },
+			["780x360 dungeon"] = { 114, 308, 159, 353 }, ["780x360 ring"] = { 114, 308, 159, 353 },
+			["800x360 index"] = { 114, 308, 159, 353 }, ["800x360 garden"] = { 114, 308, 159, 353 }, ["800x360 feed"] = { 114, 308, 159, 353 },
+			["800x360 dungeon"] = { 114, 308, 159, 353 }, ["800x360 ring"] = { 114, 308, 159, 353 },
+		}
 		local ok, err = pcall(function()
 			for _, size in ipairs(SIZES) do
 				for _, win in ipairs(windows()) do
@@ -587,6 +595,15 @@ local function clientScenarios()
 								local side = now.Ink.R - now.Ink.X
 								T.check(math.abs(now.W - STRIP_CHIP) < 0.5 and side >= 44 - 0.5, tag .. ": the tile is the portrait chip (" .. STRIP_CHIP .. " design px, 44 px or more)",
 									fmt("%d design px, %.1f px of ink", now.W, side))
+								-- (hc-pins stand-in fix round 1, minor 57) at owner decision 21's sizes the lone tile's place, as built (a
+								-- record, 0.5 px): TutorialController's spot search moves a tile it finds on a window or a key to the next
+								-- clear spot, so the lines above stay green when the tile is drawn off its spot; this line does not
+								local rec = TILE_AT[key]
+								if rec then
+									local i = now.Ink
+									T.check(math.abs(i.X - rec[1]) <= 0.5 and math.abs(i.Y - rec[2]) <= 0.5 and math.abs(i.R - rec[3]) <= 0.5 and math.abs(i.B - rec[4]) <= 0.5,
+										tag .. fmt(": (record, as built) beside %s the lone tile's ink stands at %.1f,%.1f..%.1f,%.1f (0.5 px)", win.Name, rec[1], rec[2], rec[3], rec[4]), show(i))
+								end
 							end
 							clearOfHud(tag, now, docks, size[2], want)
 						end
@@ -748,12 +765,15 @@ local function clientScenarios()
 		local before = TC.GetState and TC.GetState() or nil
 		-- (hc-pins T5, known red R4) the toast column's place follows the HUD's top-right block, which follows the wallet: with
 		-- Cash and Gems (three strips, as after client_p2ui_mobile) decision 36's evolve toast stood at 370,68 .. 574,180, with
-		-- the Tokens strip alone at 514,154 .. 718,266 (the box evidence\hc-fold\base_reds.txt records; both red). The
-		-- scenario builds its own start, the wallet as base_reds.txt was written (no Cash or Gems), put back as found at the end
+		-- the Tokens strip alone at 514,154 .. 718,266 (the box evidence\hc-fold\base_reds.txt records; both red). (stand-in
+		-- fix round 1) The scenario builds its own start: the wallet every loaded player has. DataService.Load's pushAll ->
+		-- pushCurrencies always writes Cash and Gems as numbers (nil -> 0), so a player sees three strips; Cash 0 and Gems 0
+		-- are a brand-new profile's. Only a provisional (load-failed) profile shows the Tokens strip alone, so decision 36's
+		-- box a player sees is the 370,68 one (evidence\pins\base_reds.txt names both). Put back as found at the end
 		local Attr = shared("Config").Attr
 		local walletWas = { Cash = lp:GetAttribute(Attr.Cash), Gems = lp:GetAttribute(Attr.Gems) }
-		lp:SetAttribute(Attr.Cash, nil)
-		lp:SetAttribute(Attr.Gems, nil)
+		lp:SetAttribute(Attr.Cash, 0)
+		lp:SetAttribute(Attr.Gems, 0)
 		KC.advance(1.2)
 		do
 			local hud0 = pg():FindFirstChild("NimbusHud")
@@ -764,7 +784,8 @@ local function clientScenarios()
 				end
 			end
 			table.sort(rows)
-			T.check(#rows == 1, "hc o2 toast: (setup) the wallet as base_reds.txt was written: one strip (no Cash or Gems)", table.concat(rows, ", "))
+			T.check(table.concat(rows, ", ") == "Currency_Cash, Currency_Gems, Currency_Tokens",
+				"hc o2 toast: (setup) a loaded player's wallet (Cash 0, Gems 0, as DataService.pushCurrencies writes a new profile): the three strips show", table.concat(rows, ", "))
 		end
 		local restoreMeasure = realMetrics(TC)
 		local ok, err = pcall(function()
@@ -787,10 +808,38 @@ local function clientScenarios()
 			for _, win in ipairs({ list[2], list[3] }) do
 				cases[#cases + 1] = { { 1024, 768 }, win, "strip" }
 			end
+			-- (hc-pins stand-in fix round 1, minor 60's PC half: plan T7c) and one PC window, 900x600 with mouse and keyboard (no
+			-- touch), the same cases and lines. The phone world stands in for a PC the way hc_o2_toast_frames' atPC does
+			-- (UserInputService's touch off, keyboard and mouse on); an info line in each PC case says so
+			for _, win in ipairs({ list[2], list[3] }) do
+				cases[#cases + 1] = { { 900, 600 }, win, "strip", true }
+			end
+			-- a PC at w x h (mouse and keyboard, no touch), in the lobby, every window closed, fn(tag)
+			local function atPC(w, h, label, fn)
+				local Config = shared("Config")
+				local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
+				UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = false, true, true
+				Mock.SetViewport(w, h)
+				lp:SetAttribute(Config.Attr.InMatch, false)
+				lp:SetAttribute(Config.Attr.InBattle or "InBattle", nil)
+				KC.toClient("MatchState", nil)
+				KC.toClient("PartyState", nil)
+				closeAll()
+				KC.advance(1.2)
+				local tag = fmt("%s %dx%d PC", label, w, h)
+				T.info(tag .. ": a PC window: UserInputService touch off, keyboard and mouse on (the phone world standing in for a PC, as atPC in hc_o2_toast_frames)")
+				local okPC, errPC = pcall(fn, tag)
+				T.check(okPC, tag .. ": the check ran", tostring(errPC))
+				closeAll()
+				UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
+				Mock.SetViewport(old[1], old[2])
+				KC.advance(0.6)
+			end
 			for _, case in ipairs(cases) do
 				local size, win, want = case[1], case[2], case[3]
 				local what = (want == "strip") and "the strip" or "the tile"
-				at(size[1], size[2], "hc o2 toast beside " .. win.Id, function(tag)
+				local runner = case[4] and atPC or at
+				runner(size[1], size[2], "hc o2 toast beside " .. win.Id, function(tag)
 					tutorialFolded(win.Step)
 					win.Open()
 					local now = guideNow()
@@ -1568,7 +1617,8 @@ local function clientScenarios()
 			pcall(MMC.CloseWindows)
 		end
 	end
-	-- Beside the Pet Index, the Food Machine, the Dungeon and the Ring window at 640x360, 667x375 and 844x390: the window
+	-- Beside the Pet Index, the Food Machine, the Dungeon and the Ring window at 640x360, 667x375, 844x390, 780x360 and
+	-- 800x360 (the last two: hc-pins stand-in fix round 1): the window
 	-- opens (its first 30 frames) and closes (75 frames, 2.5 s), the guide judged on every frame of 1/30 s: never drawn off
 	-- the screen, on a touch key, a menu tile or the vitals (the lone tile lay on the vitals card while the closing window
 	-- was still listed as docked, then the strip swept up from the screen's foot: its 0.25 s tween); after the close the
@@ -1582,7 +1632,8 @@ local function clientScenarios()
 		local restoreMeasure = realMetrics(TC)
 		local ok, err = pcall(function()
 			local list = windows()
-			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+			-- (hc-pins stand-in fix round 1, minor 57: plan T7b) 780x360 and 800x360 too, owner decision 21's sizes
+			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 }, { 780, 360 }, { 800, 360 } }) do
 				local w, h = size[1], size[2]
 				for _, win in ipairs({ list[1], list[3], list[4], list[5] }) do
 					at(w, h, "hc o2 close " .. win.Id, function(tag)
