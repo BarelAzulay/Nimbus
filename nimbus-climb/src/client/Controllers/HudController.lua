@@ -4287,13 +4287,6 @@ end
 ----------------------------------------------------------------------
 -- Public API
 ----------------------------------------------------------------------
--- gui-redo review fix: a window that reaches over the vitals card without covering all of it (the Gifts window on PC: its
--- bottom edge cut the card in half at 1080p) hides the card while it is open. `who` names the window, `on` = true while
--- it wants the card gone; the card comes back when the last window lets go. The layout and its published edges stay as
--- they are (nothing else moves).
--- (held-calls C10, hc-hud fix round) the fight's own hold ("Battle") also picks the card's form on a short landscape phone
--- (the slim bar outside a fight, the card while a fight holds it): when it flips the layout re-runs at once, so
--- GetLayout().VitalsSlot is the card's slot before BattleController's CheerUp.Place reads it on the next line
 -- (held-calls I6) the + Invite block: may this player send game invites (SocialService answered true)? The Dungeon's
 -- party box asks here too, so the question is asked once a session for both cards
 function HudController.CanInvite()
@@ -4333,6 +4326,13 @@ function HudController._inviteAsk()
 	PK.InviteAsk()
 end
 
+-- gui-redo review fix: a window that reaches over the vitals card without covering all of it (the Gifts window on PC: its
+-- bottom edge cut the card in half at 1080p) hides the card while it is open. `who` names the window, `on` = true while
+-- it wants the card gone; the card comes back when the last window lets go. The layout and its published edges stay as
+-- they are (nothing else moves).
+-- (held-calls C10, hc-hud fix round) the fight's own hold ("Battle") also picks the card's form on a short landscape phone
+-- (the slim bar outside a fight, the card while a fight holds it): when it flips the layout re-runs at once, so
+-- GetLayout().VitalsSlot is the card's slot before BattleController's CheerUp.Place reads it on the next line
 function HudController.SetVitalsHidden(who, on)
 	who = type(who) == "string" and who or "?"
 	local was = S.vitalsOwners[who] == true

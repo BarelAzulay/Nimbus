@@ -13,7 +13,13 @@ screen's short side under 500), not by touch. A 1024x768 tablet is touch but not
 **Not I6's:** the same 41.6 px on pure `e0e040b0` and on the I6 head without the block
 (`.superpowers/held-calls/evidence/cards/so_code_probe_r18_base_e0e040b0.log`, `so_code_probe_r18_headsrc_basemock.log`,
 lines 157-158). The I6 + Invite block itself follows touch (44.8 px on the tablet), so on the tablet the secondary
-Invite is now taller than Ready / Leave right under it.
+Invite is now taller than Ready / Leave in the same box (on the tablet the team faces and the countdown line sit
+between the title row and Ready / Leave).
+
+**Also (stand-in fix round 2):** a touch window that is short but not a phone (700x800, touch) draws Ready / Start and
+Leave 36.8 px tall (46 design px, the short PC height, at 0.8), on the base too
+(`so_g2code_before_touch_dungeon_party_700x800.json`, `_leader_`, e0e040b0); the lane check prints it with the
+tablets' (`so_fix2_*` logs, "FINDING ... PLAN R18").
 
 **Suggested fix (a separate item):** size the box's buttons by touch (`TouchEnabled and not KeyboardEnabled`, the
 test `W.invitePlan` uses) rather than `H.isPhone()`, then re-check the tablet's box rows (the taller rows may push a

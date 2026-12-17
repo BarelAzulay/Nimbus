@@ -14,16 +14,20 @@
 --                             Dungeon card's InviteButton (the title row's right end, the full title whole beside it, the
 --                             window's greens exactly Invite + Ready / Start, a click prompts once, a full party hides it,
 --                             no party no block, nothing else in the window moves on PC); no Invite in a third place (the
---                             run card, the obby picker, the match panel)
+--                             run card, the obby picker, the match panel); (stand-in fix round 2) at 683x700 and 1280x520
+--                             (short windows that are not phones: Ready / Leave right under the title row) the Dungeon
+--                             block shows, keeps 4 px of drawn air from Ready / Start and Leave, the floor list unchanged
 --   hc_i6_invite_plank_phone  (phone world, a touch-built HUD; 844x390, 896x414, 640x360, 667x375, 568x320, 390x844,
---                             360x640 and a 1024x768 touch tablet) the Obby block >= 44 px with its text >= 14.4 px, no two
+--                             360x640, a 1024x768 touch tablet, a 700x800 touch window and a 768x1024 portrait tablet) the
+--                             Obby block >= 44 px with its text >= 14.4 px, no two
 --                             of Icon / Title / Invite / Leave / Change overlapping, the title "SKY OBBY" or "OBBY" whole,
 --                             the panel's box unchanged; it must show for a party of 2 of 4 at every size but 568x320; the
 --                             slim bar keeps off the pad's panel at 844x390 and 896x414 (PLAN 4223); the Dungeon block on a
 --                             56 px title row, the title one of the ladder's forms, Ready / Leave whole in the box and >= 44
 --                             px, every row whose top is in the box whole; it must show at every size but 568x320 (there
 --                             the box is today's); a tap prompts once; full parties hide both; one info line per size with
---                             the rows the box shows (T B F C M) with and without the block
+--                             the rows the box shows (T B F C M) and the floor list's whole rows with and without the block;
+--                             the Dungeon block's drawn box keeps 4 px from Ready / Start's and Leave's (edges as drawn)
 --   hc_i6_hidden_same         (client world) and
 --   hc_i6_hidden_same_phone   (phone world): "same as base" (green on e0e040b0 by design): with the answer false, with an
 --                             error, and with a full party under true, both cards' boxes and texts at the scenario's sizes
@@ -241,10 +245,22 @@ local function clientScenarios()
 	-- a kit B block's drawn box: its frame and its wood edge drawn outside it (attribute EdgePx, design px; (stand-in fix
 	-- round 1) a block without the attribute draws the kit's own edge, CloudUI.SignMetrics.Edge, as CloudUI.Button does:
 	-- the Dungeon's Ready / Start / Leave carry none, and 0 let a drawn overlap with them pass)
+	-- (stand-in fix round 2) the edge as the kit draws it: CloudUI.SignBlock snaps it to whole screen px
+	-- (PixelIcon.WholeStroke: an EdgePx 2 at scale 0.8 draws 2 px, not 1.6), so the SignEdge stroke's own thickness, else
+	-- PixelIcon.Px of the design edge
 	local function drawn(button)
-		local CUI = client("UI/CloudUI")
-		local kitEdge = (CUI and CUI.SignMetrics and tonumber(CUI.SignMetrics.Edge)) or 5
-		local e = (tonumber(button:GetAttribute("EdgePx")) or kitEdge) * scaleOf(button)
+		local s = scaleOf(button)
+		local stroke = button:FindFirstChild("SignEdge")
+		local e
+		if stroke and stroke:IsA("UIStroke") and stroke.Thickness > 0 then
+			e = stroke.Thickness * s
+		else
+			local CUI = client("UI/CloudUI")
+			local PI = shared("PixelIcon")
+			local kitEdge = (CUI and CUI.SignMetrics and tonumber(CUI.SignMetrics.Edge)) or 5
+			local n = tonumber(button:GetAttribute("EdgePx")) or kitEdge
+			e = ((PI and type(PI.Px) == "function") and PI.Px(n, s) or n) * s
+		end
 		return grow(rect(button), e)
 	end
 	-- the kit's green (smoke_kitb_ui.lua U8.green / U8.faceOf)
@@ -511,6 +527,45 @@ local function clientScenarios()
 			end
 		end
 		return #cut == 0, table.concat(cut, "; ") .. " | box " .. show(box)
+	end
+	-- the floor list's whole rows (its 8 px top pad, rows of ROW_H / ROW_H_SHORT and a 6 px gap: W.listAndAvail's rule)
+	local function floorRows(c)
+		local f = c and c.Floors
+		if not f then
+			return -1
+		end
+		local s = scaleOf(f)
+		local rowH
+		for _, d in ipairs(f:GetChildren()) do
+			if d:IsA("GuiObject") and d.Visible and d.AbsoluteSize.Y > 0 then
+				rowH = d.AbsoluteSize.Y / s
+				break
+			end
+		end
+		if not rowH then
+			return 0
+		end
+		return math.max(0, math.floor((f.AbsoluteSize.Y / s - 8 + 0.5) / (rowH + 6)))
+	end
+	-- (stand-in fix round 2) Invite, Ready / Start and Leave: no two overlap, and the block's drawn box keeps 4 px of air
+	-- from the drawn Ready / Start and Leave (the Obby panel's planks' rule: two wood edges never join into one). Every
+	-- size where the block shows runs it: a short layout (designH < 560) puts Ready / Leave right under the title row on
+	-- a phone and off one (a half-snapped laptop window, a short desktop or touch window) alike
+	local function blockAir(vt, b, c)
+		local clash = {}
+		for _, p in ipairs({ { "Invite/" .. c.Ready.Name, drawn(b), drawn(c.Ready) }, { "Invite/Leave", drawn(b), drawn(c.Leave) },
+			{ c.Ready.Name .. "/Leave", rect(c.Ready), rect(c.Leave) } }) do
+			if overlap(p[2], p[3]) then
+				clash[#clash + 1] = p[1]
+			end
+		end
+		T.check(#clash == 0, vt .. ": Invite, " .. c.Ready.Name .. " and Leave: no two overlap", table.concat(clash, "; "))
+		for _, o in ipairs({ c.Ready, c.Leave }) do
+			local bd, od = drawn(b), drawn(o)
+			local air = math.max(od.X - bd.R, bd.X - od.R, od.Y - bd.B, bd.Y - od.B)
+			T.check(air >= 4 - 0.01, vt .. ": the block's drawn box keeps 4 px or more from " .. o.Name .. "'s",
+				fmt("block %s, %s %s, air %.1f", show(bd), o.Name, show(od), air))
+		end
 	end
 
 	------------------------------------------------------------------------------------------------------------------
@@ -923,6 +978,53 @@ local function clientScenarios()
 			end)
 		end
 
+		-- (stand-in fix round 2) short desktop windows that are not phones (a half-snapped laptop window 683x700, a short
+		-- landscape window 1280x520): the docked window is short (designH < 560), so Ready / Leave (Start / Leave) is the row
+		-- right under the title row, as on a landscape phone. The block shows there too and keeps its 4 px of drawn air
+		-- from both; the floor list keeps its rows; Ready / Start and Leave stay whole in the box
+		for _, s in ipairs({ { 683, 700 }, { 1280, 520 } }) do
+			at(s[1], s[2], false, "i6 plank short pc", function(tag)
+				for _, view in ipairs({ "party", "leader" }) do
+					local vt = tag .. " dungeon:" .. view
+					answer({ Can = false })
+					openDungeon(view)
+					local off = dungeonCard()
+					local offFloors = off and off.Floors and rect(off.Floors)
+					local offRows = off and rowsShown(off) or "-"
+					answer({ Can = true })
+					KC.advance(0.6)
+					local c = dungeonCard()
+					T.info(fmt("%s: rows in the box: without the block %s; with it %s; floor rows %d -> %d", vt, offRows, c and rowsShown(c) or "-",
+						floorRows(off), floorRows(c)))
+					if T.check(c ~= nil and inviteShown(c.Invite), vt .. ": InviteButton shows in the party box") then
+						local b = c.Invite
+						local okW, howW = whole(b)
+						T.check(okW, vt .. ": its word is whole at real widths", howW)
+						if T.check(c.Title ~= nil, vt .. ": (setup) the title") then
+							local forms = view == "party" and { "Party \194\183 Floor 3 \194\183 Flooded Vaults", "Party \194\183 Floor 3" }
+								or { "Your party \194\183 Floor 4 \194\183 Frozen Crypt", "Your party \194\183 Floor 4" }
+							local okT, howT = whole(c.Title)
+							T.check((c.Title.Text == forms[1] or c.Title.Text == forms[2]) and okT, vt .. ": the title is one of the ladder's forms, whole", howT)
+							T.check(math.abs((rect(c.Title).B - rect(c.Title).Y) - 26 * scaleOf(c.Title)) <= 0.5, vt .. ": the title row stays 26 design px (PC)")
+						end
+						local box = rect(c.Party)
+						if T.check(c.Ready ~= nil and c.Leave ~= nil, vt .. ": (setup) Ready / Start and Leave") then
+							T.check(c.Buttons ~= nil and rect(c.Buttons).Y < rect(c.Title).B + 12, vt .. ": (setup) Ready / Leave is the row right under the title (a short layout)",
+								fmt("title %s, buttons %s", show(rect(c.Title)), show(c.Buttons and rect(c.Buttons))))
+							T.check(inside(rect(c.Ready), box) and inside(rect(c.Leave), box), vt .. ": " .. c.Ready.Name .. " and Leave are whole in the box",
+								fmt("%s, %s in %s", show(rect(c.Ready)), show(rect(c.Leave)), show(box)))
+							blockAir(vt, b, c)
+						end
+						T.check(offFloors ~= nil and c.Floors ~= nil and sameBox(offFloors, rect(c.Floors)), vt .. ": the floor list is the answer-false one",
+							fmt("%s -> %s", show(offFloors), show(c.Floors and rect(c.Floors))))
+						local okR, howR = rowsWhole(c)
+						T.check(okR, vt .. ": every row whose top is in the box is whole in it", howR)
+					end
+					closeDungeon()
+				end
+			end)
+		end
+
 		-- 6. false, error, late: both cards follow the answer with no new PartyState or DungeonState sent
 		at(1920, 1080, false, "i6 plank answer", function(tag)
 			sendObby(2, 4, false)
@@ -1030,7 +1132,10 @@ local function clientScenarios()
 	------------------------------------------------------------------------------------------------------------------
 	-- hc_i6_invite_plank_phone (phone world, a touch-built HUD)
 	------------------------------------------------------------------------------------------------------------------
-	local PHONE_SIZES = { { 844, 390 }, { 896, 414 }, { 640, 360 }, { 667, 375 }, { 568, 320 }, { 390, 844 }, { 360, 640 }, { 1024, 768, "tablet" } }
+	-- (stand-in fix round 2) + a touch window that is short but not a phone (700x800: Ready / Leave right under the title row,
+	-- full width before the fix) and the portrait tablet (768x1024)
+	local PHONE_SIZES = { { 844, 390 }, { 896, 414 }, { 640, 360 }, { 667, 375 }, { 568, 320 }, { 390, 844 }, { 360, 640 }, { 1024, 768, "tablet" },
+		{ 700, 800, "touch window" }, { 768, 1024, "portrait tablet" } }
 	S.hc_i6_invite_plank_phone = guarded("hc_i6_invite_plank_phone", function()
 		local H = hud()
 		local DC = client("Controllers/DungeonController")
@@ -1108,11 +1213,14 @@ local function clientScenarios()
 					local offRows = off and rowsShown(off) or "-"
 					local offParty = off and rect(off.Party)
 					local offTitle = off and off.Title and rect(off.Title)
+					local offFloors = floorRows(off)
 					answer({ Can = true })
 					KC.advance(0.6)
 					local c = dungeonCard()
 					local onRows = c and rowsShown(c) or "-"
-					T.info(fmt("%s: rows in the box: without the block %s; with it %s", vt, offRows, onRows))
+					-- (stand-in fix round 2) and the floor list's whole rows: the touch title row (56) can cost a tablet a floor
+					-- row or a member row (PLAN section 2, Q6); printed for the record, the owner's call
+					T.info(fmt("%s: rows in the box: without the block %s; with it %s; floor rows %d -> %d", vt, offRows, onRows, offFloors, floorRows(c)))
 					if c and inviteShown(c.Invite) then
 						local b = c.Invite
 						local br = rect(b)
@@ -1143,25 +1251,11 @@ local function clientScenarios()
 							else
 								-- (PLAN R18) a touch tablet: the Dungeon sizes Ready / Leave by H.isPhone (short side under 500), not
 								-- by touch; their height is not this item's, so the line prints it for the report's findings
-								T.info(fmt("%s: FINDING (not I6's, PLAN R18): %s and Leave are %.1f, %.1f px tall on a touch tablet (H.isPhone sizes them)",
+								T.info(fmt("%s: FINDING (not I6's, PLAN R18): %s and Leave are %.1f, %.1f px tall on a touch screen that is not a phone (H.isPhone sizes them)",
 									vt, c.Ready.Name, rr.B - rr.Y, lr.B - lr.Y))
 							end
-							local clash = {}
-							for _, p in ipairs({ { "Invite/" .. c.Ready.Name, drawn(b), drawn(c.Ready) }, { "Invite/Leave", drawn(b), drawn(c.Leave) },
-								{ c.Ready.Name .. "/Leave", rect(c.Ready), rect(c.Leave) } }) do
-								if overlap(p[2], p[3]) then
-									clash[#clash + 1] = p[1]
-								end
-							end
-							T.check(#clash == 0, vt .. ": Invite, " .. c.Ready.Name .. " and Leave: no two overlap", table.concat(clash, "; "))
-							-- (stand-in fix round 1) the block's drawn box keeps 4 px of air from the drawn Ready / Start and Leave (the
-							-- Obby panel's planks' rule): two wood edges never join into one
-							for _, o in ipairs({ c.Ready, c.Leave }) do
-								local bd, od = drawn(b), drawn(o)
-								local air = math.max(od.X - bd.R, bd.X - od.R, od.Y - bd.B, bd.Y - od.B)
-								T.check(air >= 4 - 0.01, vt .. ": the block's drawn box keeps 4 px or more from " .. o.Name .. "'s",
-									fmt("block %s, %s %s, air %.1f", show(bd), o.Name, show(od), air))
-							end
+							-- (stand-in fix round 1) no overlap, 4 px of drawn air (round 2: one helper, blockAir)
+							blockAir(vt, b, c)
 						end
 						T.check(inside(box, rect(c.Content)), vt .. ": the box is inside the window's Content", fmt("%s in %s", show(box), show(rect(c.Content))))
 						local n0 = prompts()

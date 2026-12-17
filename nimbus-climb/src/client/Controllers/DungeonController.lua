@@ -136,7 +136,7 @@ local K = {
 	-- gap between the title's words and the block
 	TITLE_H = 26, INVITE_TEXT = 18, INVITE_TEXT_TOUCH = 20, INVITE_PAD = 12, INVITE_GAP = 8,
 	-- (stand-in fix round 1) the block's edge (design px, its EdgePx), the screen px of air its drawn edge keeps off Leave's
-	-- on a short phone, and the pads it may narrow to there (the Obby block's touch pad is 10)
+	-- on a short layout, and the pads it may narrow to there (the Obby block's touch pad is 10)
 	INVITE_EDGE = 2, INVITE_AIR = 4, INVITE_PADS_SHORT = { 12, 10, 8, 6 },
 	JUMP_INSET = 110, -- design px a landscape phone's button row keeps free on its right
 	LIST_MIN_SHORT = 66, -- design px of the floor list on a landscape phone: (U9-7 look) one whole row (the 8 px pad, a 52 px
@@ -1199,7 +1199,7 @@ function W.partyMine(box, short, mine)
 	end
 	-- the buttons come before the member list (a phone's sheet bottom sits under the thumbstick / jump buttons); (U9-7 look) a
 	-- landscape phone puts them right under the title, before the faces (the box's fold cut them through their labels)
-	local row = H.frame(box, "Buttons", { Size = W.buttonRow(short), LayoutOrder = short and 2 or 4 })
+	local row = H.frame(box, "Buttons", { Size = W.buttonRow(short, inv), LayoutOrder = short and 2 or 4 })
 	if short then
 		if U.Faces then
 			U.Faces.Root.LayoutOrder = 3
@@ -1270,9 +1270,13 @@ function W.buttonH(short)
 	return short and 46 or 52
 end
 
--- the row of SOLO / PARTY or READY / LEAVE: on a landscape phone it stops short of Roblox's jump button
-function W.buttonRow(short)
-	return UDim2.new(1, (short and H.isPhone()) and -K.JUMP_INSET or 0, 0, W.buttonH(short))
+-- the row of SOLO / PARTY or READY / LEAVE: on a landscape phone it stops short of Roblox's jump button.
+-- (stand-in fix round 2) also on any other short layout while the + Invite block shows (`inv`: S.Invite): Ready / Leave
+-- is then the row right under the title row (a half-snapped laptop window, a short desktop or touch window), and the
+-- block sits over the free end as on a phone (W.invitePlan caps its width), not on Leave's wood edge
+function W.buttonRow(short, inv)
+	local free = short and (H.isPhone() or (inv ~= nil and inv.On == true))
+	return UDim2.new(1, free and -K.JUMP_INSET or 0, 0, W.buttonH(short))
 end
 
 function W.openRowH(short)
@@ -1368,9 +1372,12 @@ function W.invitePlan(mine, short, contentH, footerH)
 	-- (stand-in fix round 1) on a short phone the Ready / Leave (Start / Leave) row right under the title row stops
 	-- K.JUMP_INSET short of the row's right end (W.buttonRow), and the block sits right above that gap: its drawn edge keeps
 	-- INVITE_AIR (4 screen px) off Leave's drawn edge (the kit's SignMetrics.Edge), else the two wood edges join at the
-	-- corner. The block narrows to fit (the text's touch floor 18, then smaller pads); nothing fits: no block
-	if short and H.isPhone() then
-		local capW = K.JUMP_INSET - CloudUI.SignMetrics.Edge - K.INVITE_EDGE - K.INVITE_AIR / k
+	-- corner. The block narrows to fit (the text's touch floor 18, then smaller pads); nothing fits: no block.
+	-- (stand-in fix round 2) on every short layout, phone or not: Ready / Leave is the row right under the title row
+	-- wherever the window is short, and W.buttonRow keeps the same end free while the block shows. Both edges as the kit
+	-- draws them, snapped to whole screen px (PixelIcon.Px: the block's 2 draws 2 px at 0.8, 2.5 design px)
+	if short then
+		local capW = K.JUMP_INSET - PixelIcon.Px(CloudUI.SignMetrics.Edge, k) - PixelIcon.Px(K.INVITE_EDGE, k) - K.INVITE_AIR / k
 		if plan.W > capW then
 			plan.W = nil
 			for _, text in ipairs({ plan.Text, K.INVITE_TEXT }) do
@@ -1426,6 +1433,35 @@ function W.invitePlan(mine, short, contentH, footerH)
 		end
 	end
 	return plan
+end
+
+-- (stand-in fix round 2) everything W.invitePlan reads, as one string: Roblox's answer, the seats, the input and the
+-- screen (phone, short, the dock's scale), the window's and the box's widths, the box's height and footer, the faces
+-- row, the title's forms. W.refresh keeps the last plan while the key is the same; opening the window clears it
+function W.inviteKey(mine, short, contentH, footerH)
+	if not mine then
+		return "none"
+	end
+	local hud = H.controller("HudController")
+	local okC, can = pcall(function()
+		return hud and type(hud.CanInvite) == "function" and hud.CanInvite() == true
+	end)
+	local rect = U.Dock and U.Dock.Rect
+	return table.concat({
+		tostring(okC and can),
+		tostring(#(type(mine.Members) == "table" and mine.Members or {})),
+		tostring(H.partyMax()),
+		tostring(UserInputService.TouchEnabled) .. tostring(UserInputService.KeyboardEnabled),
+		tostring(H.isPhone()),
+		tostring(short),
+		tostring(rect and rect.scale),
+		tostring(U.Holder and U.Holder.Size.X.Offset),
+		tostring(U.Party and U.Party.AbsoluteSize.X),
+		tostring(contentH),
+		tostring(footerH),
+		tostring(W.facesHeight()),
+		table.concat(W.partyTitles(mine), "|"),
+	}, ";")
 end
 
 function W.partyHeight(short, mine, plan)
@@ -1536,8 +1572,14 @@ function W.refresh()
 	W.refreshFloors(rec, short)
 	-- the party box (rebuilt: a handful of frames, only on a payload / a tap)
 	local mine = S.Lobby and type(S.Lobby.Mine) == "table" and S.Lobby.Mine or nil
-	-- (held-calls I6) the + Invite block's plan for this refresh (in the signature: a new answer rebuilds the box)
-	S.Invite = W.invitePlan(mine, short, U.Holder.Size.Y.Offset - 82, H.isPhone() and 0 or 26)
+	-- (held-calls I6) the + Invite block's plan for this refresh (in the signature: a new answer rebuilds the box);
+	-- (stand-in fix round 2) worked out again only when one of its inputs changed (W.inviteKey): the tick runs this every
+	-- K.TICK while the window is open, and a plan measures 3 to 11 texts
+	local invKey = W.inviteKey(mine, short, U.Holder.Size.Y.Offset - 82, H.isPhone() and 0 or 26)
+	if invKey ~= S.InviteKey or not S.Invite then
+		S.InviteKey = invKey
+		S.Invite = W.invitePlan(mine, short, U.Holder.Size.Y.Offset - 82, H.isPhone() and 0 or 26)
+	end
 	local sig = W.partySig(mine, short)
 	if sig ~= S.PartySig then
 		S.PartySig = sig
@@ -1689,6 +1731,7 @@ function DungeonController.Open(floorIndex, portal)
 	S.Open = true
 	S.Token = S.Token + 1
 	S.PartySig = nil
+	S.InviteKey = nil -- (stand-in fix round 2) the + Invite plan is worked out afresh on opening
 	if not was then
 		S.ScrollTo = W.selected()
 	end
