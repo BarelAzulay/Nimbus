@@ -8,9 +8,13 @@
 -- the three with a logged red proof:
 --   hc_i2_dungeon_next     "Next" / "Again" on DungeonRequest: the birth Open, the For Open, Go, Off, the run that
 --                          starts; a party through the wait (the treasure entry, the exits, then the tap), V4's leavers
---   hc_i2_exploits         X5 to X12, X23, X31 to X33: every refusal beside its positive control
---   hc_i2_restart_timing   X4, X26 (with the wait's bound), X30, X32, W13: when a run may start, and never two runs
---   hc_i2_unlucky          X10, X11, X15, X17, X18, X22: who is left out, with which one toast
+--   hc_i2_exploits         X5 to X12, X23, X31 to X33: every refusal beside its positive control; [fix round 1] a lost
+--                          run ("Wipe", "Timeout": no record) and a stranger's tap
+--   hc_i2_restart_timing   X4, X26 (with the wait's bound), X30, X32, W13: when a run may start, and never two runs;
+--                          [fix round 1] 6.1's decline edges (OPEN and PENDING -> DEAD on the leader's "Stay" false)
+--   hc_i2_unlucky          X10, X11, X15, X17, X18, X22: who is left out, with which one toast; [fix round 1] R4.1 /
+--                          R4.3 (a leader in a join queue: [r4] row 6), (a) the leader leaves in the 3 s (6.1 PENDING),
+--                          (b) to (e): a member who acked and then left, made plans of their own, or is refused
 --   hc_i2_pay_same         GREEN ON THE BASE: a second run pays what a fresh run pays, exactly once (PAY_RECORD, made on
 --                          e0e040b0 record-first with r3's setup; its red proof: NC_HC_I2_TAMPER=<case.key>)
 --   hc_i2_pay_path         the second run of hc_i2_pay_same went through the restart, not the pad
@@ -393,7 +397,8 @@ local function serverScenarios()
 		end
 		return snap
 	end
-	function H.untouched(label, players, snap)
+	-- [fix round 1] the test of H.untouched without its check: nil, or what moved (W12 sums it over a loop of taps)
+	function H.untouchedWhy(players, snap)
 		local bad = nil
 		if #H.spy.list ~= snap.spies then
 			bad = "a payer was called: " .. tostring(H.spy.list[#H.spy.list].fn)
@@ -415,7 +420,46 @@ local function serverScenarios()
 				bad = why
 			end
 		end
+		return bad
+	end
+	function H.untouched(label, players, snap)
+		local bad = H.untouchedWhy(players, snap)
 		return T.check(bad == nil, label .. ": nothing starts, no reward moves, one activity a player", bad)
+	end
+	-- [fix round 1, review F6 (e)] nobody is stuck in a pocket: every busy pocket belongs to a run that exists
+	function H.pocketsOwned()
+		for i in pairs(H.St().pocketBusy) do
+			local owned = false
+			for _, run in pairs(H.St().runs) do
+				if run.PocketIndex == i then
+					owned = true
+				end
+			end
+			if not owned then
+				return false, "pocket " .. tostring(i) .. " is busy with no run"
+			end
+		end
+		return true
+	end
+	-- [fix round 1, review F6 (b)] the messages sent to user `uid` alone after `mark`, on every remote (a FireAllClients
+	-- is not counted)
+	function H.sentTo(uid, mark)
+		local n = 0
+		for i = (mark or 0) + 1, #Mock.RemoteLog do
+			local e = Mock.RemoteLog[i]
+			if e.kind ~= "server" and e.kind ~= "all" and e.userId == uid then
+				n = n + 1
+			end
+		end
+		return n
+	end
+	-- [fix round 1, review F6 (e)] a member the restart `r` left out: not in it, keeps the ended run's rewards and nothing
+	-- more (the untouched triple from `snap`, taken after the ended run's last payout), no pocket held by nobody
+	function H.leftOut(label, p, r, snap)
+		T.check(r ~= nil and r.Members[p.UserId] == nil and H.St().runOf[p] ~= r, label .. ": not in the restarted run")
+		H.untouched(label .. " (the member left out)", { p }, snap)
+		local okP, whyP = H.pocketsOwned()
+		T.check(okP, label .. ": every busy pocket belongs to a run (nobody stuck in a pocket)", whyP)
 	end
 
 	------------------------------------------------------------------------------------------------
@@ -953,8 +997,10 @@ local function serverScenarios()
 		end
 		H.at(e + 1)
 		local ok1, why1 = H.ask(L, "Again", run.Id)
+		local snap0 = H.snapshot({ L }) -- [fix round 1, review F10] what the second request alone may move: nothing
 		local ok2, why2 = H.ask(L, "Next", run.Id)
 		T.check(ok1 == true and ok2 == false and why2 == "Starting", "exploits X6: \"Again\" and \"Next\" in one frame: the first is accepted, the second refused \"Starting\"", tostring(why1) .. " / " .. tostring(why2))
+		H.untouched("exploits X6 (the second request, \"Starting\")", { L }, snap0)
 		H.at(e + RETURN + 0.3)
 		local r = H.St().runOf[L]
 		T.check(r ~= nil and r ~= run and r.Floor == 3 and H.runCount() == 1, "exploits X6: ... one run, of the first request's floor (3)", tostring(r and r.Floor))
@@ -1106,8 +1152,11 @@ local function serverScenarios()
 		H.at(eC + 2)
 		H.DGS().Shutdown()
 		H.DGS().SetClosing(false)
+		-- [fix round 1, review F10] the shutdown let the ended run go (its rewards were paid at its End): from here nothing moves
+		local snapC = H.snapshot({ L })
 		H.at(eC + RETURN + 1.5)
 		T.check(okC == true and H.St().runOf[L] == nil and H.runCount() == 0, "exploits X12: a shutdown while a restart is pending: nothing starts", tostring(whyC))
+		H.untouched("exploits X12 (a shutdown while pending)", { L }, snapC)
 	end
 
 	-- X12 [r3, critic 11]: SetClosing (no Shutdown) while the record waits, then the last member walks out: the run's
@@ -1267,6 +1316,79 @@ local function serverScenarios()
 		H.untouched("exploits X5 (in the treasure)", { L, M }, snap2)
 	end
 
+	-- [fix round 1, review F8, PLAN "Next after a lost run"; lane note 6.1 "no record ever after Wipe or Timeout"] a run
+	-- lost in room 4 ("Wipe") and a run out of time in room 2 ("Timeout") never reach the treasure room: no record, no
+	-- Restart message to anybody; the leader's "Next" and "Again" with that run's id are refused "The run is over" and
+	-- move nothing. The control first: the same party clears the floor, and the leader's tap is accepted
+	function X.lostRun(add, L)
+		local St = H.St()
+		local M = add(H.player("NextLostMate", 0))
+		advance(1.6)
+		local run0 = H.cleared({ L, M }, 3, "exit")
+		if not run0 then
+			return
+		end
+		advance(1.6)
+		local a0 = H.now()
+		local ok0, why0 = H.ask(L, "Again", run0.Id)
+		T.check(ok0 == true, "exploits (lost run) (control): after a cleared floor the leader's \"Again\" is accepted", tostring(why0))
+		H.at(a0 + NOTE + GRACE + LOOP + 0.2)
+		H.settle()
+		for _, case in ipairs({ { "Wipe", 4 }, { "Timeout", 2 } }) do
+			local reason, room = case[1], case[2]
+			local label = "exploits (lost run, \"" .. reason .. "\" in room " .. room .. ")"
+			advance(1.6)
+			local run = H.floorRun({ L, M }, 3)
+			if not run then
+				T.fail("(setup) " .. label .. ": no run")
+				return
+			end
+			local mark = H.mark()
+			for r = 1, room - 1 do
+				H.roomEnds(run, r)
+			end
+			run.Room = room
+			run.State = "Fight"
+			run.Battle = nil
+			H.DGS().Dg.onRoomEnd(run, { Reason = reason, Duration = 30, Fighters = H.live(run), Damage = {}, Hp = { [2] = 0.5 } }, nil)
+			advance(RETURN + 0.5)
+			T.check(run.EndReason == reason and run.Finished == true and run.Cleared ~= true and St.runOf[L] == nil and St.runOf[M] == nil, "(setup) " .. label .. ": the run was lost and let go", tostring(run.EndReason))
+			T.check(#H.restart(L, nil, mark) == 0 and #H.restart(M, nil, mark) == 0 and H.record(run.Id) == nil and not H.holds(L) and not H.holds(M),
+				label .. ": no record, no Restart message to anybody", H.kinds(L, mark) .. " / " .. H.kinds(M, mark))
+			for _, action in ipairs({ "Next", "Again" }) do
+				local snap = H.snapshot({ L, M })
+				local ok, why = H.ask(L, action, run.Id)
+				T.check(ok == false and why == OVER, label .. ": the leader's \"" .. action .. "\" with that run's id is refused \"The run is over\"", tostring(why))
+				H.untouched(label .. " (" .. action .. ")", { L, M }, snap)
+				advance(1.6)
+			end
+		end
+	end
+
+	-- [fix round 1, review F8, PLAN "Next from a stranger"] a player who was never in the run sends "Again" and "Next"
+	-- with a live OPEN record's id: refused "The run is over", the record still OPEN and unused, no Go to anybody; the
+	-- control: the leader's own "Next" afterwards is accepted
+	function X.stranger(add, L)
+		local Z = add(H.player("NextStranger", 2))
+		local run, mark = H.cleared({ L }, 3, "exit")
+		if not run then
+			return
+		end
+		advance(1.6)
+		for _, action in ipairs({ "Again", "Next" }) do
+			local snap = H.snapshot({ L, Z })
+			local ok, why = H.ask(Z, action, run.Id)
+			T.check(ok == false and why == OVER and H.phase(run.Id) == "Open" and (H.record(run.Id) or {}).Used ~= true,
+				"exploits (a stranger): \"" .. action .. "\" with a live OPEN record's id from a player who was never in the run is refused \"The run is over\"; the record stays OPEN, unused", tostring(why))
+			H.untouched("exploits (a stranger, " .. action .. ")", { L, Z }, snap)
+			advance(1.6)
+		end
+		T.check(#H.restart(Z, nil, mark) == 0 and #H.restart(L, "Go", mark) == 0, "exploits (a stranger): ... no Restart message to the stranger, no Go to anybody")
+		local ok2, why2 = H.ask(L, "Next", run.Id)
+		T.check(ok2 == true and H.St().runOf[L] ~= nil and H.St().runOf[L].Floor == 4 and H.St().runOf[Z] == nil, "exploits (a stranger) (control): the leader's \"Next\" after it is accepted", tostring(why2))
+		H.settle()
+	end
+
 	function X.rejoinLeader(add)
 		local P = add(H.player("NextBack", 2))
 		local run = H.cleared({ P }, 3, "exit")
@@ -1303,12 +1425,82 @@ local function serverScenarios()
 		X.flood(L)
 		X.boundElsewhere(L)
 		X.errorEnd(add, L)
+		X.lostRun(add, L)
+		X.stranger(add, L)
 		X.rejoinLeader(add)
 	end)
 
 	------------------------------------------------------------------------------------------------
 	-- hc_i2_restart_timing
 	------------------------------------------------------------------------------------------------
+	-- [fix round 1, review F7, lane note 6.1] the leader's decline kills the record in OPEN (with the bucket full and with
+	-- it drained, D12) and in PENDING (after a member's ack): one Off each in that step, nothing starts, no toast, a later
+	-- tap "The run is over", everybody free. (6.1's third edge, PENDING -> DEAD when the leader leaves the game, is
+	-- hc_i2_unlucky's (a).) The control first: no decline, the tap is taken and the run starts with the member
+	function X.leaderDeclines(add, M)
+		local St = H.St()
+		local L = add(H.player("NextDecline", 2))
+		local run0, _, a0 = H.pending({ L, M })
+		if not run0 then
+			return
+		end
+		advance(0.1)
+		local ack0 = H.now()
+		H.ask(M, "Stay", true, run0.Id)
+		local r0 = H.started(L, a0, ack0)
+		T.check(r0 ~= nil and St.runOf[M] == r0, "restart timing 6.1 (control): with no decline the leader's tap in OPEN is accepted and the run starts with the member")
+		H.settle()
+		for _, drain in ipairs({ false, true }) do
+			local label = "restart timing 6.1 OPEN, the leader's decline (" .. (drain and "the bucket drained" or "the bucket full") .. ")"
+			advance(1.6)
+			local run = H.cleared({ L, M }, 3, "exit")
+			if not run then
+				return
+			end
+			advance(1.6)
+			local open = H.phase(run.Id) == "Open"
+			local drained = (not drain) or H.drain(L)
+			local snap = H.snapshot({ L, M })
+			local markD = H.mark()
+			local okD = H.ask(L, "Stay", false, run.Id)
+			local offL, offM = #H.restart(L, "Off", markD, run.Id), #H.restart(M, "Off", markD, run.Id)
+			T.check(open and drained, "(setup) " .. label .. ": the record is OPEN" .. (drain and ", the leader's request bucket empty" or ""))
+			T.check(okD == true and H.record(run.Id) == nil and not H.holds(L) and not H.holds(M) and offL == 1 and offM == 1, label .. ": taken: the record dies, one Off each, in that step",
+				H.kinds(L, markD, run.Id) .. " / " .. H.kinds(M, markD, run.Id))
+			advance(1.6)
+			local okA, whyA = H.ask(L, "Again", run.Id)
+			T.check(okA == false and whyA == OVER, label .. ": ... a later \"Again\" is refused \"The run is over\"", tostring(whyA))
+			T.check(#H.toasts(M, markD) == 0 and #H.restart(M, nil, markD, run.Id) == 1 and #H.restart(L, nil, markD, run.Id) == 1, label .. ": ... no toast for the member, nothing more for either",
+				H.kinds(L, markD, run.Id) .. " / " .. H.kinds(M, markD, run.Id))
+			H.untouched(label, { L, M }, snap)
+			H.settle()
+		end
+		-- PENDING: the leader's decline after the member's ack
+		advance(1.6)
+		local run2, mark2, a2 = H.pending({ L, M })
+		if not run2 then
+			return
+		end
+		advance(0.1)
+		local ack2 = H.now()
+		H.ask(M, "Stay", true, run2.Id)
+		advance(0.5)
+		local snap2 = H.snapshot({ L, M })
+		local markD2 = H.mark()
+		local okD2 = H.ask(L, "Stay", false, run2.Id)
+		local offNow = #H.restart(L, "Off", markD2, run2.Id) + #H.restart(M, "Off", markD2, run2.Id)
+		H.at(math.max(a2, ack2) + NOTE + GRACE + LOOP + 0.3)
+		T.check(okD2 == true and offNow == 2 and H.record(run2.Id) == nil and not H.holds(L) and not H.holds(M), "restart timing 6.1 PENDING, the leader's decline after the member's ack: taken, the record dies, one Off each in that step")
+		T.check(H.runCount() == 0 and St.runOf[L] == nil and St.runOf[M] == nil and not H.bound(L) and not H.bound(M), "restart timing 6.1 PENDING decline: ... nothing starts by the start moment + one loop")
+		T.check(#H.restart(L, "Off", mark2, run2.Id) == 1 and #H.restart(M, "Off", mark2, run2.Id) == 1 and #H.toasts(L, mark2) == 0 and #H.toasts(M, mark2) == 0,
+			"restart timing 6.1 PENDING decline: ... one Off each in all, no toast", H.kinds(L, mark2, run2.Id) .. " / " .. H.kinds(M, mark2, run2.Id))
+		H.untouched("restart timing 6.1 PENDING decline", { L, M }, snap2)
+		T.check(St.partyOf[L] == nil and St.partyOf[M] == nil and St.parties[L.UserId] == nil and H.busyPockets() == 0, "restart timing 6.1 PENDING decline: ... nobody in a party, no pocket held")
+		local own = H.floorRun({ L, M }, 3)
+		T.check(own ~= nil and #own.Order == 2, "restart timing 6.1 PENDING decline: ... everybody free: the two start a run at the pad at once")
+		H.settle()
+	end
+
 	S.hc_i2_restart_timing = H.scenario("hc_i2_restart_timing", function(add)
 		local L = add(H.player("NextTime", 2))
 		-- 1. the accept 2 s after a timer-path End (X32: the leader is still bound to the ended run)
@@ -1409,6 +1601,9 @@ local function serverScenarios()
 		local rec = H.record(runF.Id)
 		if T.check(okF == true and type(rec) == "table" and rec.Run == runF, "(setup) X32: a pending record that holds its ended run") then
 			rec.Run = { Id = runF.Id, State = "Ending", Finished = false, EndedAt = eF, Party = runF.Party } -- a stand-in that never finishes
+			-- [fix round 1, review F10] the real ended run let go at End + 4 s (its rewards paid at its End)
+			H.at(eF + RETURN + 0.3)
+			local snapF = H.snapshot({ L })
 			H.at(eF + RETURN + 1.5)
 			T.check(H.St().runOf[L] == nil and H.runCount() == 0, "restart timing X32: with the ended run kept from finishing nothing starts at the start moment")
 			H.at(eF + RETURN + 2.4)
@@ -1416,6 +1611,7 @@ local function serverScenarios()
 			H.at(eF + RETURN + 3 + LOOP + 0.2)
 			T.check(H.runCount() == 0 and H.toasted(L, "The dungeon could not open, try again", markF) == 1 and #H.restart(L, "Off", markF) == 1 and H.record(runF.Id) == nil,
 				"restart timing X32: 1 s after the ended run's watchdog (End + 7 s) the start is given up: the leader's one toast, an Off, the record dead")
+			H.untouched("restart timing X32 (the start given up)", { L }, snapF)
 		end
 		H.settle()
 		-- 7. [r3] W13: the window's edge (D22), in three runs of the case
@@ -1492,6 +1688,8 @@ local function serverScenarios()
 		Mock.RemovePlayer(L)
 		advance(0.5)
 		T.check(there and H.record(runG.Id) == nil and not H.holds(M) and #H.restart(M, "Off", markG) == 1, "restart timing X26: after the leader leaves the game the record is gone and the member's card is told (one Off)")
+		-- 10. [fix round 1, review F7] the leader's decline in OPEN and in PENDING
+		X.leaderDeclines(add, M)
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -1652,13 +1850,282 @@ local function serverScenarios()
 			H.ask(M, "Stay", true, run.Id)
 			advance(1.0)
 			local set = case[3]()
+			local snap = H.snapshot({ L, M }) -- [fix round 1, review F10] after the leader's own step, before the start moment
 			H.at(a + 0.1 + NOTE + GRACE + LOOP + 0.3)
 			T.check(ok == true and set and H.St().runOf[L] == nil and H.St().runOf[M] == nil and H.runCount() == 0, "unlucky " .. case[1] .. ": nothing starts", tostring(why))
 			T.check(H.toasted(L, case[2], markA) == 1 and H.bad(L, markA) == 1, "unlucky " .. case[1] .. ": the leader gets the one reason toast (" .. case[2] .. ")", table.concat(H.toasts(L, markA), " | "))
 			T.check(#H.restart(M, "Off", markA) == 1 and #H.toasts(M, markA) == 0, "unlucky " .. case[1] .. ": the member gets Off and no toast")
 			T.check(ok == true and H.record(run.Id) == nil and H.St().partyOf[M] == nil, "unlucky " .. case[1] .. ": the record is dead, the member in no party")
+			H.untouched("unlucky " .. case[1], { L, M }, snap)
 			case[4]()
 			advance(0.5)
+			H.settle()
+		end
+	end
+
+	-- [fix round 1, review F1 / F4, lane note 4.2 row 6 [r4]] a leader waiting in another party's join queue is in another
+	-- party: refused "Leave your party first" at the accept (R4.1) and at the start moment (R4.3); the queue place is
+	-- kept; the control: out of the queue (LeaveParty), the same tap is accepted
+	function X.leaderQueued(add, L, M)
+		local St = H.St()
+		local O = add(H.player("UnluckyQueueHost", 0))
+		local run = H.cleared({ L, M }, 3, "exit")
+		if not run then
+			return
+		end
+		advance(1.6)
+		local host = H.floorRun({ O }, 1)
+		if not host then
+			T.fail("(setup) R4.1: no host run")
+			return
+		end
+		host.Transit = true
+		H.toPad(L)
+		advance(0.05)
+		local okJ, whyJ = H.DGS().JoinParty(L, O.UserId)
+		T.check(okJ == true and St.joinQueue[L] ~= nil, "(setup) unlucky R4.1: the leader waits in another party's join queue", tostring(whyJ))
+		local mark = H.mark()
+		local snap = H.snapshot({ L, M })
+		local ok, why = H.ask(L, "Again", run.Id)
+		T.check(ok == false and why == "Leave your party first" and H.phase(run.Id) == "Open" and #H.restart(L, "Go", mark) == 0 and #H.restart(M, "Go", mark) == 0,
+			"unlucky R4.1: a leader waiting in another party's join queue is refused \"Leave your party first\"; the record stays OPEN, no Go", tostring(why))
+		H.untouched("unlucky R4.1", { L, M }, snap)
+		T.check(St.joinQueue[L] ~= nil, "unlucky R4.1: ... and the leader's place in that queue is kept")
+		H.DGS().LeaveParty(L)
+		advance(1.6)
+		local a = H.now()
+		local ok2, why2 = H.ask(L, "Again", run.Id)
+		advance(0.1)
+		local ackAt = H.now()
+		H.ask(M, "Stay", true, run.Id)
+		local r = H.started(L, a, ackAt)
+		T.check(St.joinQueue[L] == nil and ok2 == true and r ~= nil and r ~= host and St.runOf[M] == r, "unlucky R4.1 (control): out of the queue, the same tap is accepted and the run starts with both", tostring(why2))
+		H.settle()
+		-- R4.3: the tap, the member's ack, then the leader joins another party's queue in the 3 s
+		local runB = H.cleared({ L, M }, 3, "exit")
+		if not runB then
+			return
+		end
+		advance(1.6)
+		local hostB = H.floorRun({ O }, 1)
+		if not hostB then
+			T.fail("(setup) R4.3: no host run")
+			return
+		end
+		hostB.Transit = true
+		local markA = H.mark()
+		local aB = H.now()
+		local okA, whyA = H.ask(L, "Again", runB.Id)
+		advance(0.1)
+		local ackB = H.now()
+		H.ask(M, "Stay", true, runB.Id)
+		advance(1.0)
+		H.toPad(L)
+		advance(0.05)
+		local okQ, whyQ = H.DGS().JoinParty(L, O.UserId)
+		local markQ = H.mark()
+		local snapB = H.snapshot({ L, M })
+		H.at(math.max(aB, ackB) + NOTE + GRACE + LOOP + 0.3)
+		T.check(okA == true and okQ == true and St.runOf[L] == nil and St.runOf[M] == nil and St.joinQueue[L] ~= nil, "unlucky R4.3: the leader joined another party's join queue in the 3 s: nothing starts; the queue place is kept",
+			tostring(whyA) .. " / " .. tostring(whyQ))
+		T.check(H.toasted(L, "Leave your party first", markQ) == 1 and H.bad(L, markQ) == 1, "unlucky R4.3: ... the leader gets the one reason toast (\"Leave your party first\")", table.concat(H.toasts(L, markQ), " | "))
+		T.check(#H.restart(M, "Off", markA) == 1 and #H.toasts(M, markA) == 0, "unlucky R4.3: ... the member gets one Off and no toast", H.kinds(M, markA, runB.Id))
+		T.check(H.record(runB.Id) == nil and St.partyOf[L] == nil and St.partyOf[M] == nil and St.parties[L.UserId] == nil, "unlucky R4.3: ... the record dead, no party left behind")
+		H.untouched("unlucky R4.3", { L, M }, snapB)
+		H.DGS().LeaveParty(L)
+		H.settle()
+	end
+
+	-- [fix round 1, review F6 (a) and F7 (3), lane note 6.1: PENDING -> DEAD, the leader leaves the game] the leader leaves
+	-- the game in the 3 s after the members' acks: nothing starts for anybody, one Off a member in that step, no toast, the
+	-- record dead, every member free (no party, no pocket, a run of their own at once). The control first: the leader stays
+	function X.leaderGone(add, M1, M2)
+		local St = H.St()
+		for pass = 1, 2 do
+			local L = add(H.player("UnluckyLeadGone", 2))
+			local uid = L.UserId
+			local run, mark, a = H.pending({ L, M1, M2 })
+			if not run then
+				return
+			end
+			advance(0.1)
+			local ackAt = H.now()
+			H.ask(M1, "Stay", true, run.Id)
+			H.ask(M2, "Stay", true, run.Id)
+			advance(1.0)
+			if pass == 1 then
+				local r = H.started(L, a, ackAt)
+				T.check(r ~= nil and St.runOf[M1] == r and St.runOf[M2] == r, "unlucky (a) (control): the leader stays in the game: the run starts with both members who acked")
+				H.settle()
+			else
+				local snap = H.snapshot({ M1, M2 })
+				local markR = H.mark()
+				Mock.RemovePlayer(L)
+				local off1, off2 = #H.restart(M1, "Off", markR, run.Id), #H.restart(M2, "Off", markR, run.Id)
+				H.at(ackAt + NOTE + GRACE + LOOP + 0.3)
+				T.check(off1 == 1 and off2 == 1 and H.record(run.Id) == nil and not H.holds(M1) and not H.holds(M2),
+					"unlucky (a) / 6.1 PENDING: the leader leaves the game after the members' acks: the record dies at once, one Off each in that step")
+				T.check(H.runCount() == 0 and St.runOf[M1] == nil and St.runOf[M2] == nil and not H.bound(M1) and not H.bound(M2), "unlucky (a): ... nothing starts for anybody by the start moment + one loop")
+				T.check(#H.restart(M1, "Off", mark, run.Id) == 1 and #H.restart(M2, "Off", mark, run.Id) == 1 and #H.toasts(M1, mark) == 0 and #H.toasts(M2, mark) == 0,
+					"unlucky (a): ... one Off a member in all, no toast", H.kinds(M1, mark, run.Id) .. " / " .. H.kinds(M2, mark, run.Id))
+				T.check(St.partyOf[M1] == nil and St.partyOf[M2] == nil and St.parties[uid] == nil and H.busyPockets() == 0, "unlucky (a): ... nobody in a party, no pocket held")
+				H.untouched("unlucky (a) (the members keep the ended run's rewards and nothing more)", { M1, M2 }, snap)
+				local own = H.floorRun({ M1, M2 }, 1)
+				T.check(own ~= nil and St.runOf[M1] == own and St.runOf[M2] == own, "unlucky (a): ... and the two members start a run of their own at once")
+				H.settle()
+			end
+		end
+	end
+
+	-- [fix round 1, review F6 (b)] a member acks, then leaves the game in the 3 s: the run starts with the rest, no error,
+	-- nothing is sent to the gone player. The control first: the member stays (in the run)
+	function X.memberGone(add, L, M)
+		local St = H.St()
+		for pass = 1, 2 do
+			local G = add(H.player("UnluckyMateGone", 0))
+			local uid = G.UserId
+			local run, _, a = H.pending({ L, M, G })
+			if not run then
+				return
+			end
+			advance(0.1)
+			local ackAt = H.now()
+			H.ask(M, "Stay", true, run.Id)
+			H.ask(G, "Stay", true, run.Id)
+			advance(1.0)
+			if pass == 1 then
+				local r = H.started(L, a, ackAt)
+				T.check(r ~= nil and St.runOf[M] == r and St.runOf[G] == r and #r.Order == 3, "unlucky (b) (control): the member who acked and stayed in the game is in the run")
+				H.settle()
+			else
+				local errors0 = #Mock.Errors
+				Mock.RemovePlayer(G)
+				local markR = H.mark()
+				local r = H.started(L, a, ackAt)
+				T.check(r ~= nil and St.runOf[M] == r and #r.Order == 2 and r.Members[uid] == nil, "unlucky (b): a member acks, then leaves the game in the 3 s: the run starts with the rest")
+				T.check(#Mock.Errors == errors0 and H.sentTo(uid, markR) == 0, "unlucky (b): ... no error, nothing sent to the gone player", fmt("%d errors, %d messages", #Mock.Errors - errors0, H.sentTo(uid, markR)))
+				H.settle()
+			end
+		end
+	end
+
+	-- [fix round 1, review F6 (c) and (e), lane note 4.4 / 4.5] a member acks, then makes plans of their own in the 3 s: a
+	-- lobby party (c1), another party's join queue (c2), a pad Solo (c3). Each is skipped at the start with no toast and
+	-- one Off, never bound to the restarted run, their party / queue place / run kept; the run starts with the rest (the
+	-- control is X.ackControl's: an acked member with no plans of their own is in the run)
+	function X.memberBusy(add, L, M)
+		local St = H.St()
+		local O = add(H.player("UnluckyBusyHost", 0))
+		local cases = {
+			{ "c1 (a lobby party of their own)", function()
+				H.toPad(M)
+				advance(0.05)
+				local ok, party = H.DGS().CreateParty(M, 1)
+				return ok == true and St.partyOf[M] == party, party
+			end, function(kept)
+				return St.partyOf[M] == kept and St.parties[M.UserId] == kept and kept.Run == nil
+			end, function(kept)
+				local okB, idB = H.DGS().Dg.begin(kept)
+				return okB == true and St.runOf[M] == St.runs[idB]
+			end },
+			{ "c2 (another party's join queue)", function()
+				local host = H.floorRun({ O }, 1)
+				if not host then
+					return false
+				end
+				host.Transit = true
+				H.toPad(M)
+				advance(0.05)
+				local ok = H.DGS().JoinParty(M, O.UserId)
+				return ok == true and St.joinQueue[M] ~= nil, St.joinQueue[M]
+			end, function(kept)
+				return kept ~= nil and St.joinQueue[M] == kept
+			end, function(kept)
+				local host = kept.Party.Run
+				host.Transit = nil
+				advance(LOOP + 0.1)
+				return St.runOf[M] == host
+			end },
+			{ "c3 (a pad Solo)", function()
+				H.toPad(M)
+				advance(0.05)
+				local ok, id = H.DGS().StartSolo(M, 1)
+				local own = ok and St.runs[id] or nil
+				return own ~= nil and St.runOf[M] == own, own
+			end, function(kept)
+				return kept ~= nil and St.runOf[M] == kept and St.runs[kept.Id] == kept
+			end, function(kept)
+				return St.runOf[M] == kept
+			end },
+		}
+		for _, case in ipairs(cases) do
+			local label = "unlucky (c) " .. case[1]
+			local run, mark, a = H.pending({ L, M })
+			if not run then
+				return
+			end
+			advance(0.1)
+			local ackAt = H.now()
+			local okS = H.ask(M, "Stay", true, run.Id)
+			advance(1.0)
+			local set, kept = case[2]()
+			local markB = H.mark()
+			local snap = H.snapshot({ M })
+			local r = H.started(L, a, ackAt)
+			T.check(okS == true and set and r ~= nil and r.Members[M.UserId] == nil and #r.Order == 1, label .. ": the member who acked and then did this is skipped; the run starts with the rest")
+			local offs = H.restart(M, "Off", mark, run.Id)
+			T.check(r ~= nil and #offs == 1 and offs[1].time >= r.Started - 1e-6 and #H.toasts(M, markB) == 0, label .. ": ... with no toast and exactly one Off, at the start",
+				H.kinds(M, mark, run.Id) .. " / " .. table.concat(H.toasts(M, markB), " | "))
+			T.check(set and case[3](kept), label .. ": ... and what they chose is kept")
+			H.leftOut(label, M, r, snap)
+			T.check(set and case[4](kept), label .. ": ... and it goes on as their own at once (their own run)")
+			H.settle()
+		end
+	end
+
+	-- [fix round 1, review F6 (d) and (e), PLAN "a member refused by canEnter for a real reason (no team any more, in an
+	-- obby match) is dropped with that reason as one toast"] a member acks, then canEnter refuses them at the start: the
+	-- run starts with the rest, that reason is the member's one toast (not "You were dropped from the party"), one Off
+	function X.memberRefused(L, M)
+		local St = H.St()
+		local cases = {
+			-- no team any more: the team emptied through DataService.SetTeam; canEnter's reason is TeamSpec's
+			{ "no team any more", H.BS().TEAM_REFUSALS.Empty, function()
+				local ok, why = H.DS().SetTeam(M, 1, {})
+				return ok == true and select(1, H.BS().TeamSpec(M)) == nil, why
+			end, function()
+				H.DS().SetTeam(M, 1, PETS)
+			end },
+			{ "in an obby match", "Finish your obby match first", function()
+				local m = H.obby({ M }, "Easy", M)
+				return m ~= nil and M:GetAttribute("InMatch") == true
+			end, function()
+				K.endAllMatches({ M })
+				advance(0.5)
+			end },
+		}
+		for _, case in ipairs(cases) do
+			local label = "unlucky (d) " .. case[1]
+			local run, mark, a = H.pending({ L, M })
+			if not run then
+				return
+			end
+			advance(0.1)
+			local ackAt = H.now()
+			local okS = H.ask(M, "Stay", true, run.Id)
+			advance(1.0)
+			local set, whySet = case[3]()
+			local markB = H.mark()
+			local snap = H.snapshot({ M })
+			local r = H.started(L, a, ackAt)
+			T.check(okS == true and set and r ~= nil and r.Members[M.UserId] == nil and #r.Order == 1 and not H.bound(M), label .. ": the member canEnter refuses at the start is left out; the run starts with the rest", tostring(whySet))
+			T.check(type(case[2]) == "string" and H.toasted(M, case[2], markB) == 1 and H.bad(M, markB) == 1 and H.toasted(M, "You were dropped from the party", mark) == 0,
+				label .. ": ... with that reason as the one toast (" .. tostring(case[2]) .. ")", table.concat(H.toasts(M, markB), " | "))
+			T.eq(#H.restart(M, "Off", mark, run.Id), 1, label .. ": ... and one Off")
+			H.leftOut(label, M, r, snap)
+			case[4]()
+			local own = H.floorRun({ M }, 1)
+			T.check(own ~= nil and St.runOf[M] == own, label .. ": ... and, that fixed, a run of their own at once")
 			H.settle()
 		end
 	end
@@ -1671,6 +2138,12 @@ local function serverScenarios()
 		X.queued(add, L, M1, M2)
 		X.allOut(L, M1)
 		X.leaderBusy(L, M1)
+		-- [fix round 1]
+		X.leaderQueued(add, L, M1)
+		X.memberGone(add, L, M1)
+		X.memberBusy(add, L, M1)
+		X.memberRefused(L, M1)
+		X.leaderGone(add, M1, M2)
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -1875,12 +2348,14 @@ local function serverScenarios()
 		end
 		H.out(A)
 		local m1 = H.mark()
+		local snap1 = H.snapshot({ A, B }) -- [fix round 1, review F10] (B waits in the treasure room: no chest opened, no timer)
 		local ok1, why1 = H.ask(A, "Again", run.Id)
 		advance(2)
 		local ok2, why2 = H.ask(A, "Again", run.Id)
 		local rec = H.record(run.Id)
 		T.check(ok1 == false and why1 == "Waiting for the party" and ok2 == false and why2 == "Waiting for the party", "wait W1: the leader at the clear walked out first: both early taps (2 s apart) are refused \"Waiting for the party\"",
 			tostring(why1) .. " / " .. tostring(why2))
+		H.untouched("wait W1 (the two taps in the wait)", { A, B }, snap1)
 		T.check(H.phase(run.Id) == "Wait" and type(rec) == "table" and rec.Used ~= true and #H.restart(A, "Go", m1) == 0 and #H.restart(B, "Go", m1) == 0 and H.St().runOf[B] == run and H.runCount() == 1,
 			"wait W1: ... the record stays WAIT: no Go, not Used, no run")
 		T.eq(H.toasted(A, "Waiting for the party", m1), 1, "wait W1: ... one toast for the two taps (notify drops the same text to one player within 3 s)")
@@ -2310,23 +2785,28 @@ local function serverScenarios()
 		local tEntry = run.StateAt or H.now()
 		advance(1.0)
 		H.out(A)
-		local refused, other, tries = 0, nil, 0
+		local refused, other, tries, moved = 0, nil, 0, nil
 		while run.State == "Treasure" and tries < 40 do
 			advance(2)
 			tries = tries + 1
 			if run.State == "Treasure" then
+				-- [fix round 1, review F10] each refused tap moves nothing (the snapshot of its own step: the treasure
+				-- timer's End pays the chests later, which is the run's, not the tap's)
+				local snapT = H.snapshot({ A, B })
 				local ok, why = H.ask(A, "Again", run.Id)
 				if ok == false and why == "Waiting for the party" then
 					refused = refused + 1
 				else
 					other = other or (tostring(ok) .. " " .. tostring(why))
 				end
+				moved = moved or H.untouchedWhy({ A, B }, snapT)
 			end
 		end
 		local ts = H.treasureSeconds()
 		T.check(refused >= 15 and other == nil and run.EndReason == "Cleared" and type(run.EndedAt) == "number" and run.EndedAt <= tEntry + ts + LOOP + 1e-6,
 			"wait W12: every tap (one each 2 s) is refused \"Waiting for the party\" until the timer's End, 45 s after the entry (plus at most one loop)",
 			refused .. " refusals, other " .. tostring(other) .. ", end " .. tostring(run.EndedAt and (run.EndedAt - tEntry)))
+		T.check(refused >= 15 and moved == nil, "wait W12: ... every refused tap: nothing starts, no reward moves, one activity a player", moved)
 		T.check(H.fors(A, markT, run.Id) == 1 and H.fors(B, markT, run.Id) == 1, "wait W12: ... then the For to both")
 		if type(run.EndedAt) == "number" then
 			H.at(run.EndedAt + 1.6)
@@ -2582,12 +3062,21 @@ local function serverScenarios()
 						fired = fired + 1
 					end
 				end)
+				local markE = H.mark()
 				local okE = H.DGS().Dg.endRun(run, true, "Cleared")
 				local e = H.now()
+				-- [fix round 1, review F14] the hook raised: nothing opened the window, the record still waits
+				local stillWait = H.phase(run.Id) == "Wait"
 				H.at(e + RETURN + LOOP + 0.1)
 				conn:Disconnect()
 				T.check(okE == true and #H.dstates(A, "End", markT) == 1 and #H.dstates(B, "End", markT) == 1 and run.Finished == true and fired == 1,
 					"wait W17 (the run's end raises): endRun returns true, every End sent, the run Finished in time, RunEnded fired once", tostring(okE) .. ", fired " .. fired)
+				-- [fix round 1, review F14, lane note 6.1 [r4]] which path ends that record: the loop's safety net (Dg.restartTick:
+				-- a WAIT record whose run let go), at most one loop after Finished; never a For, one Off each, no toast
+				T.check(stillWait and H.record(run.Id) == nil and not H.holds(A) and not H.holds(B) and #H.restart(A, "Off", markT, run.Id) == 1 and #H.restart(B, "Off", markT, run.Id) == 1
+					and H.fors(A, markT, run.Id) == 0 and H.fors(B, markT, run.Id) == 0 and #H.toasts(A, markE) == 0 and #H.toasts(B, markE) == 0,
+					"wait W17 (the run's end raises): the record stays WAIT (no For); once its run let go the loop's net kills it: one Off each, no toast",
+					tostring(stillWait) .. " / " .. H.kinds(A, markT, run.Id) .. " / " .. H.kinds(B, markT, run.Id))
 			end
 			back()
 			H.settle()
@@ -2890,10 +3379,12 @@ local function serverScenarios()
 		local ackAt = H.now()
 		local ok1 = H.ask(M1, "Stay", true, run.Id)
 		H.at(a + 1.1)
+		local snap2 = H.snapshot({ M2 }) -- [fix round 1, review F10]
 		local ok2 = H.ask(M2, "Stay", true, run.Id)
 		local offNow = #H.restart(M2, "Off", mark)
 		T.check(ok1 == true, "ack X29: an ack 0.9 s after the accept is taken")
 		T.check(ok2 ~= true and offNow == 1, "ack X29: an ack 1.1 s after the accept is refused, with Off at once")
+		H.untouched("ack X29 (the late ack)", { M2 }, snap2)
 		local early = false
 		while H.now() < ackAt + NOTE + GRACE - FRAME do
 			advance(FRAME)
@@ -2962,7 +3453,8 @@ local function serverScenarios()
 	-- hc_i2_begin_fail
 	------------------------------------------------------------------------------------------------
 	-- a pending party restart whose start is broken by `breakIt` (installed 1 s after the accept, mended by its return
-	-- value right after the start moment): the ended run, the mark, the leader's run afterwards
+	-- value right after the start moment): the ended run, the mark, the leader's run afterwards, and [fix round 1] the
+	-- snapshot of both players taken just before `breakIt` (the ended run's rewards all paid: it ended on the Exit path)
 	function H.broken(L, M, breakIt)
 		local run, mark, a = H.pending({ L, M })
 		if not run then
@@ -2972,12 +3464,13 @@ local function serverScenarios()
 		local ackAt = H.now()
 		H.ask(M, "Stay", true, run.Id)
 		advance(1.0)
+		local snap = H.snapshot({ L, M })
 		local mend = breakIt and breakIt() or nil
 		local r = H.started(L, a, ackAt)
 		if mend then
 			mend()
 		end
-		return run, mark, r
+		return run, mark, r, snap
 	end
 
 	S.hc_i2_begin_fail = H.scenario("hc_i2_begin_fail", function(add)
@@ -2993,7 +3486,7 @@ local function serverScenarios()
 		H.settle()
 		-- X19: no free pocket at the start moment
 		local FULL = "The dungeon is full, try again in a minute"
-		local run1, mark1, r1 = H.broken(L, M, function()
+		local run1, mark1, r1, snap1 = H.broken(L, M, function()
 			local set = {}
 			for i = 1, H.DGS().MAX_DUNGEONS do
 				if not St.pocketBusy[i] then
@@ -3019,11 +3512,12 @@ local function serverScenarios()
 		T.check(St.partyOf[L] == nil and St.partyOf[M] == nil and St.parties[L.UserId] == nil and H.record(run1.Id) == nil and not H.bound(L) and not H.bound(M),
 			"begin fail X19: ... no party left behind, nobody bound, the record dead")
 		T.eq(#H.restart(M, "Off", mark1), 1, "begin fail X19: ... the member's note goes away (one Off)")
+		H.untouched("begin fail X19", { L, M }, snap1) -- [fix round 1, review F10]
 		H.settle()
 		-- X20: the build fails at the start moment
 		local OPEN = "The dungeon could not open, try again"
 		local builder = St.deps.DungeonBuilder
-		local run2, mark2, r2 = H.broken(L, M, function()
+		local run2, mark2, r2, snap2 = H.broken(L, M, function()
 			local real = builder.BuildRun
 			builder.BuildRun = function()
 				error("hc_i2_begin_fail: an injected build failure")
@@ -3042,6 +3536,38 @@ local function serverScenarios()
 		T.check(#H.restart(M, "Off", mark2) == 1 and #H.toasts(M, mark2) == 0, "begin fail X20: ... the member gets Off and no toast", table.concat(H.toasts(M, mark2), " | "))
 		T.check(St.partyOf[L] == nil and St.partyOf[M] == nil and St.parties[L.UserId] == nil and H.busyPockets() == 0 and H.record(run2.Id) == nil and not H.bound(L) and not H.bound(M),
 			"begin fail X20: ... no party left behind, the pocket flag released, the record dead")
+		H.untouched("begin fail X20", { L, M }, snap2) -- [fix round 1, review F10]
+		H.settle()
+		-- X20b [fix round 1, review F3 (R5)]: Dg.begin itself raises inside the restart's start. Lane note 4.4: "If Dg.begin
+		-- fails for any reason, the new party is removed, nobody stays in a party without a run, the record is dead"; the
+		-- member whose card says Off is free at once (a Solo of their own)
+		local dgb = H.DGS().Dg
+		local run2b, mark2b, r2b, snap2b = H.broken(L, M, function()
+			local real = dgb.begin
+			dgb.begin = function(party, readyOnly, restart, ...)
+				if restart ~= nil then
+					error("hc_i2_begin_fail X20b: Dg.begin raises on purpose")
+				end
+				return real(party, readyOnly, restart, ...)
+			end
+			local function mend()
+				dgb.begin = real
+			end
+			H.undo[#H.undo + 1] = mend
+			return mend
+		end)
+		if not run2b then
+			return
+		end
+		local okP, whyP = H.pocketsOwned()
+		T.check(r2b == nil and St.runOf[L] == nil and St.runOf[M] == nil and H.runCount() == 0 and not H.bound(L) and not H.bound(M), "begin fail X20b: Dg.begin raises at the start moment: nothing starts, nobody bound")
+		T.check(St.partyOf[L] == nil and St.partyOf[M] == nil and St.parties[L.UserId] == nil and H.busyPockets() == 0 and okP,
+			"begin fail X20b: ... the new party is removed (no partyOf, no party under the leader), no pocket held", tostring(whyP) .. fmt(", partyOf[L] %s, partyOf[M] %s, parties[L] %s", tostring(St.partyOf[L] ~= nil), tostring(St.partyOf[M] ~= nil), tostring(St.parties[L.UserId] ~= nil)))
+		T.check(#H.restart(M, "Off", mark2b) == 1 and #H.toasts(M, mark2b) == 0 and #H.toasts(L, mark2b) <= 1 and H.record(run2b.Id) == nil, "begin fail X20b: ... the member gets one Off and no toast, the record dead",
+			table.concat(H.toasts(M, mark2b), " | "))
+		H.untouched("begin fail X20b", { L, M }, snap2b)
+		local solo = H.floorRun({ M }, 1)
+		T.check(solo ~= nil and St.runOf[M] == solo, "begin fail X20b: ... and the member starts a Solo of their own at once")
 		H.settle()
 		-- X21: Dg.begin's refused-leader path (the leader loses the team between the party and the entry check)
 		local battle = St.deps.BattleService
@@ -3070,7 +3596,7 @@ local function serverScenarios()
 		T.check(okAll, "begin fail: one activity a player, nobody in a party without a run", whyAll)
 		-- and the pad works again for both
 		local own = H.floorRun({ L, M }, 3)
-		T.check(own ~= nil and #own.Order == 2, "begin fail (control): after three failed starts the same two start a run at the pad")
+		T.check(own ~= nil and #own.Order == 2, "begin fail (control): after four failed starts the same two start a run at the pad")
 		H.settle()
 	end)
 
@@ -3446,8 +3972,10 @@ local function serverScenarios()
 		H.settle()
 		advance(1.6)
 		local at31 = stand(P, 31)
+		local snapS = H.snapshot({ P }) -- [fix round 1, review F10]
 		local okS2, whyS2 = H.ask(P, "Solo", 1)
 		T.check(at31 and okS2 == false and whyS2 == WALK and H.St().runOf[P] == nil, "pad kept X25: Solo from 31 studs is refused \"Walk to the Dungeon gate first\"", tostring(whyS2))
+		H.untouched("pad kept X25 (Solo from 31 studs)", { P }, snapS)
 		H.settle()
 		-- Start (the party leader)
 		advance(1.6)
@@ -3459,8 +3987,10 @@ local function serverScenarios()
 		advance(1.6)
 		stand(P, 31)
 		local okC2 = dgs.CreateParty(P, 1)
+		local snapT = H.snapshot({ P })
 		local okT2, whyT2 = H.ask(P, "Start")
 		T.check(okC2 == true and okT2 == false and whyT2 == WALK, "pad kept X25: Start from 31 studs is refused \"Walk to the Dungeon gate first\"", tostring(whyT2))
+		H.untouched("pad kept X25 (Start from 31 studs)", { P }, snapT)
 		dgs.LeaveParty(P)
 		-- the countdown's end: a READY member's own distance
 		advance(0.5)
@@ -3503,8 +4033,10 @@ local function serverScenarios()
 			return
 		end
 		stand(Q, 31)
+		local snapJ = H.snapshot({ P, Q })
 		local okJ2, whyJ2 = H.ask(Q, "Join", P.UserId)
 		T.check(okJ2 == false and whyJ2 == WALK and H.St().runOf[Q] == nil, "pad kept X25: a late join from 31 studs is refused \"Walk to the Dungeon gate first\"", tostring(whyJ2))
+		H.untouched("pad kept X25 (a late join from 31 studs)", { P, Q }, snapJ)
 		H.settle()
 	end)
 
@@ -3729,14 +4261,18 @@ local function serverScenarios()
 		local res = H.result(L, markT) or {}
 		T.check(m.State == "Ended" and m.Won ~= true and m.Reason == "timeout", "(setup) O1: the match timed out", tostring(m.Reason))
 		T.check(res.Won == false and res.Lead == nil and H.lastState(L, markT).Lead == nil, "obby exploits O1: a lost match names no leader (no Lead in its result or its state)")
+		local snapT = H.snapshot({ L, M }) -- [fix round 1, review F10] after the lost match's own end
 		H.pick(L, "Medium", "Restart")
 		advance(0.5)
 		T.check(H.matchOf(L) == m and not H.pending2(m) and H.level(L) == lv, "obby exploits O1: \"Restart\" after a timeout: nothing, the attribute unchanged", tostring(lv) .. " -> " .. tostring(H.level(L)))
+		H.untouched("obby exploits O1 (after a timeout)", { L, M }, snapT)
 		advance(H.endScreen() + 0.5)
 		T.check(H.matchOf(L) == nil and H.inLobby(L), "(setup) O1: the lost match was cleaned up at its deadline")
+		local snapC = H.snapshot({ L, M })
 		H.pick(L, "Medium", "Restart")
 		advance(0.5)
 		T.check(H.matchOf(L) == nil and H.level(L) == lv, "obby exploits O1: \"Restart\" after the cleanup: no match, the attribute unchanged", tostring(lv) .. " -> " .. tostring(H.level(L)))
+		H.untouched("obby exploits O1 (after the cleanup)", { L, M }, snapC)
 		-- a defeat
 		local m2 = H.obby({ L, M }, "Easy", L)
 		if not m2 then
@@ -3750,9 +4286,11 @@ local function serverScenarios()
 		K.DS().Damage(M, 999, "Other", { IgnoreIFrames = true })
 		advance(0.6)
 		T.check(m2.State == "Ended" and m2.Won ~= true, "(setup) O1: the match was lost", tostring(m2.Reason))
+		local snapD = H.snapshot({ L, M }) -- [fix round 1, review F10]
 		H.pick(L, "Medium", "Restart")
 		advance(0.5)
 		T.check(H.matchOf(L) == m2 and not H.pending2(m2) and H.level(L) == lv, "obby exploits O1: \"Restart\" after a defeat: nothing, the attribute unchanged", tostring(lv) .. " -> " .. tostring(H.level(L)))
+		H.untouched("obby exploits O1 (after a defeat)", { L, M }, snapD)
 		K.endAllMatches({ L, M })
 	end
 
@@ -4279,14 +4817,18 @@ local function serverScenarios()
 		advance(0.2)
 		local ack3 = H.now()
 		H.pick(M, "Easy", "Stay")
-		local markC = nil
+		local markC, snapC = nil, nil
 		local seen3 = H.stepThrough(m3, { T2, M }, ack3 + NOTE + GRACE + 1.0, function()
 			markC = H.mark()
+			snapC = H.snapshot({ M }) -- [fix round 1, review F10] the won match is paid and cleaned up by now
 			Mock.RemovePlayer(T2)
 		end)
 		T.check(seen3.cleanupAt ~= nil and #seen3.calls == 0 and H.matchOf(M) == nil and H.inLobby(M) and #K.courseFolders() == 0, "obby step O6: the leader leaves in the one frame between the cleanup and the build: nothing starts, the member is in the lobby",
 			#seen3.calls .. " StartMatch calls")
 		T.check(markC ~= nil and H.bad(M, markC) == 0, "obby step O6: ... with no toast")
+		if T.check(snapC ~= nil, "(setup) obby step O6: the cleanup's step was seen") then
+			H.untouched("obby step O6", { M }, snapC)
+		end
 		local own = H.obby({ M }, "Easy", M)
 		T.check(own ~= nil and H.matchOf(M) == own, "obby step O6: ... and free at once (starts a match of their own)")
 		K.endAllMatches({ M })
@@ -5410,6 +5952,9 @@ local function serverScenarios()
 			return false
 		end
 		H.payRun(run3, { P }, { "dg.solo.f4.next" }, got, quiet)
+		-- [fix round 1, review F9] the "Next" run's total and saved: the three runs' numbers in the profile and in the
+		-- stored blob exactly once (from before the first run)
+		H.payTotals("dg.solo.f4.next", P, profile0, stored0, H.payOf(P, spy0), got)
 		H.settle()
 		-- a party of two: floor 3, then floor 3 again
 		local L = add(H.playerId("PayLeadDungeon", 995102, 2))
@@ -5505,6 +6050,8 @@ local function serverScenarios()
 			return false
 		end
 		H.payMatch(m3, { P }, { "ob.solo.medium.next" }, got, quiet)
+		-- [fix round 1, review F9] the "Next" match's total and saved, as for the dungeon
+		H.payTotals("ob.solo.medium.next", P, profile0, stored0, H.payOf(P, spy0), got)
 		K.endAllMatches({ P })
 		-- a party of two
 		local L = add(H.playerId("PayLeadObby", 995112, 0))
@@ -5593,7 +6140,9 @@ local function serverScenarios()
 	end)
 
 	S.hc_i2_pay_path = H.scenario("hc_i2_pay_path", function(add)
-		T.check(H.payPath == nil or H.payPath == "restart", "pay path: hc_i2_pay_same's second runs went through the restart, not the pad", tostring(H.payPath))
+		-- [fix round 1, review F12] no pass by default: hc_i2_pay_same must have run first in the same smoke.py call (the
+		-- suite's order puts it first); alone, this check is red ("nil")
+		T.check(H.payPath == "restart", "pay path: hc_i2_pay_same (run first, in the same call) took its second runs through the restart, not the pad", tostring(H.payPath))
 		-- the restart is there, and it is what starts the second run: one solo run, one solo match
 		local P = add(H.player("PayPath", 2))
 		local run = H.cleared({ P }, 3, "exit")
