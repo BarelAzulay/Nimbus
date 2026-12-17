@@ -5501,7 +5501,10 @@ local function clientScenarios()
 				end
 			end
 		end
-		walk() -- what the boot built (the Care confirm, the dungeon's end card, the HUD panels, the menu windows' bars)
+		-- what the boot built (the Care confirm, the HUD panels, the menu windows' bars). (hc-pins T3, known red R2) not the
+		-- dungeon's end card's Title: the boot builds the empty card, its body (Title included) comes from DungeonController's
+		-- R.fillEnd when an end shows, so the walk opens "dungeon:end" below with the dock family
+		walk()
 		local Menu = client("Controllers/MenuController")
 		try("the Home window", function()
 			Menu.Open("Home")
@@ -5569,10 +5572,30 @@ local function clientScenarios()
 		walk()
 		pcall(client("UI/PetBits").closeRecall)
 		-- (U9-7) the dock family's windows (they build on their first open)
-		for _, f in ipairs({ { "arena:duels" }, { "ring" }, { "dungeon:lobby" }, { "dare" } }) do
+		for _, f in ipairs({ { "arena:duels" }, { "ring" }, { "dungeon:lobby" }, { "dare" }, { "dungeon:end" } }) do
 			try("the dock window " .. f[1], function()
 				U97.open(f[1])
 			end)
+			if f[1] == "dungeon:end" then
+				-- (hc-pins T3) the end card's body is built by the end that shows (R.fillEnd): up, with its Title, before the walk
+				local runGui = pg:FindFirstChild("NimbusDungeonRun")
+				local card = runGui and runGui:FindFirstChild("EndCard")
+				local title, up, cur = nil, card ~= nil, card
+				while up and cur and cur ~= game do
+					if (cur:IsA("LayerCollector") and cur.Enabled == false) or (cur:IsA("GuiObject") and cur.Visible == false) then
+						up = false
+					end
+					cur = cur.Parent
+				end
+				for _, d in ipairs(card and card:GetDescendants() or {}) do
+					if d:IsA("TextLabel") and d.Name == "Title" then
+						title = d
+						break
+					end
+				end
+				T.check(up and title ~= nil, "kitb titles walk: (setup) the dungeon's end card is up with its Title",
+					card and string.format("card %s, Title %s", up and "shown" or "hidden", title and title:GetFullName() or "none") or "no NimbusDungeonRun.EndCard")
+			end
 			walk()
 			U97.close()
 		end
@@ -5615,24 +5638,34 @@ local function clientScenarios()
 			{ "the garden recall dialog", "%.GardenRecall%.Box%.Title$" },
 			{ "the party panel", "^NimbusHud%..-%.PartyPanel%..-%.Title$" },
 		}
+		-- -> the entries not seen as `want`, and the same entries each with "not built" or "built as <look>" (hc-pins T3)
 		local function seenAs(list, want)
-			local out = {}
+			local out, how = {}, {}
 			for _, e in ipairs(list) do
-				local hit = false
+				local hit, other = false, nil
 				for path, look in pairs(found) do
-					if look == want and path:find(e[2]) then
-						hit = true
-						break
+					if path:find(e[2]) then
+						if look == want then
+							hit = true
+							break
+						end
+						other = other or tostring(look)
+					end
+				end
+				for path, look in pairs(bad) do
+					if not hit and not other and path:find(e[2]) then
+						other = look -- a Title-role title with no TitleLook (found[] keeps no nil): "built as nil"
 					end
 				end
 				if not hit then
 					out[#out + 1] = e[1]
+					how[#how + 1] = e[1] .. " (" .. (other and ("built as " .. other) or "not built") .. ")"
 				end
 			end
-			return out
+			return out, how
 		end
 		local missing = seenAs(expected, "Ribbon")
-		local notPlain = seenAs(expectedSection, "Section")
+		local notPlain, notPlainHow = seenAs(expectedSection, "Section")
 		-- a ribbon is a window's NAME: a CloudUI title bar, a header (SignKit's plate, the Training / Fusion / picker
 		-- header), the loading board's plate, the Sky Trove's title bar, (merge: U9-4) the Gifts window's title in its tabbed
 		-- band (TitleBar.WindowTitle); anything else wearing it is a stray
@@ -5662,7 +5695,7 @@ local function clientScenarios()
 		table.sort(badList)
 		table.sort(seen)
 		T.check(#missing == 0, "kitb titles walk: every expected window title is built and stamped Ribbon", table.concat(missing, ", ") .. " | seen: " .. table.concat(seen, "; "))
-		T.check(#notPlain == 0, "kitb titles walk: every dialog / pop-up / card title is built and stamped the plain Section title", table.concat(notPlain, ", ") .. " | seen: " .. table.concat(seen, "; "))
+		T.check(#notPlain == 0, "kitb titles walk: every dialog / pop-up / card title is built and stamped the plain Section title", table.concat(notPlainHow, ", ") .. " | seen: " .. table.concat(seen, "; "))
 		T.check(#strays == 0, "kitb titles walk: the ribbon appears only on window titles", table.concat(strays, "; "))
 		-- (U9-1; the owner's ruling 2026-11-14) a card heading and a dialog's title inside a window are plain Section headings;
 		-- (U9-2b review) so is the hatch stage's floating title (a cutscene over the game, not a window)
