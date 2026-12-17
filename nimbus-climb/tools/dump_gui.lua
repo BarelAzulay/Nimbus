@@ -4316,6 +4316,45 @@ scenario("dungeon", function(view)
 	DGC.dungeon(view)
 end)
 
+-- [held-calls hc-cards] begin
+-- (held-calls I6, lane hc-cards: the + Invite block on the party cards; PLAN_hc-cards_I6.md section 8) the views the
+-- older party views do not show: i6:leader = the Obby leader on the pad with 3 of 4 (party:leader's long names, one
+-- removed: two rows of chips, the squeezed title row with Change), i6:party:three = an Obby member with 3 of 4, and
+-- i6:dungeon:full = the Dungeon window as a member of a full party (4 members, Max 4: no block, the title row as today).
+-- The block shows wherever SocialService's answer is true (the mock's default) and the party has a free seat
+scenario("i6", function(view, sub)
+	view = tostring(view or "leader"):lower()
+	sub = tostring(sub or ""):lower()
+	if view == "leader" or (view == "party" and sub == "three") then
+		local members = longMembers(false)
+		members[4] = nil
+		local leader = view == "leader"
+		if not leader then
+			members[1], members[2] = members[2], members[1] -- the leader is the first of the others; I am a member
+		end
+		local medium = difficulty("Medium")
+		toClient("PartyState", { PortalId = "Obby", Level = medium.Id, Stars = medium.Stars, DifficultyName = medium.DisplayName,
+			Color = medium.Color, LeaderUserId = leader and LocalPlayer.UserId or members[1].UserId, Players = members, Max = 4,
+			Countdown = 12, Locked = true })
+		advance(1.2)
+		return
+	end
+	if view == "dungeon" and sub == "full" then
+		DGC.dungeon("lobby") -- the window open, the renderer's measure in place
+		local me, myName = DGC.me()
+		toClient("DungeonState", "Lobby", { Parties = DGC.parties(), Record = DGC.record(), Max = 4, Mine = { Leader = 501, Floor = 3, Members = {
+			{ UserId = 501, Name = "StormChaser", Ready = true, Power = 420 },
+			{ UserId = me, Name = myName, Ready = false, Power = 310 },
+			{ UserId = 502, Name = "CloudyKnight", Ready = false, Power = 188 },
+			{ UserId = 503, Name = "PuddleFan", Ready = true, Power = 260 },
+		} } })
+		advance(1.2)
+		return
+	end
+	note("i6: unknown view '" .. view .. (sub ~= "" and (":" .. sub) or "") .. "' (i6:leader, i6:party:three, i6:dungeon:full)")
+end)
+-- [held-calls hc-cards] end
+
 scenario("obby", function(view)
 	view = tostring(view or "picker"):lower()
 	DGC.profile()
