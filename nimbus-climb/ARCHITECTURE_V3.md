@@ -2554,12 +2554,27 @@ levelId)`: string <= 16 chars, `Config.GetDifficulty`, 4/s burst 4, profile load
 copy) -> `player:SetAttribute(Config.Attr.ObbyLevel, levelId)`; a LEADER's pick before launch sets `party.Diff`, `party.Deadline = max(Deadline,
 now + 8)`, toast "Level: Hard" to the members; refusal "Beat Medium to unlock Hard"; junk dropped silently. Party creation: level = the
 `ObbyLevel` attribute if still unlocked, else the player's highest; anyone may JOIN whatever the level; launch `MatchService.StartMatch(party.
-Diff.Id, players)` unchanged. `ObbyPrompt` on `PortalInfo.PromptPart` ("Pick level" / "Sky Obby", attribute `OpenPanel = "Obby"`) created by
+Diff.Id, players, leaderUserId)` (held calls I2: the party's leader at the launch, the first player on the pad, leads the match;
+`PortalService.LaunchLeader`). `ObbyPrompt` on `PortalInfo.PromptPart` ("Pick level" / "Sky Obby", attribute `OpenPanel = "Obby"`) created by
 PortalService. `PartyState` + `Level`, `Stars`, `LeaderUserId`, `PortalId = "Obby"`; model attribute `PartyLevel`. `ObbyController` (side
 panel 560x640 Blue): 5 level cards (stars, name, blurb, "Best 3:42", "+N tokens on a win", LOCKED "Beat Medium to unlock" / UNLOCKED /
 PICKED), footer "Step on the pad to start" or "Party on the pad: Hard 2/4 - step on to join"; opens on the prompt, `OpenPanel("Obby")`, the
 party panel's CHANGE chip (leader); closes > 40 studs away or on the pad; unlock toast "Extreme unlocked! Pick it at the Obby portal."
 after a `MatchResult` that raised `HighestUnlocked`. HudController party panel: a "Hard ★★★" row + CHANGE chip (leader).
+Held calls I2 (the restart of a won match, `.superpowers/held-calls/evidence/cards/lane_note_I2.md` rev 3, section 5; MatchService, the
+section "The restart of a won match"): `ObbyPick(levelId, mode)`: mode nil = the pick above, unchanged; "Restart" (the match's leader:
+the same level again, or the next one when the leader's server copy of `BestTimes` unlocks it; a locked one answers "Beat Easy to unlock
+Medium") and "Stay" (a member's ack) pass the same ladder and bucket, then `MatchService.Restart` / `MatchService.Stay` hold every rule;
+any other mode is dropped, and neither mode touches the `ObbyLevel` attribute or a pad party. The leader: `StartMatch`'s third argument
+(recorded only when that player is in the match; nil from every other caller = nobody can restart). `restartLeader(match)` is the one
+rule: that player still in the match, a victory, their tutorial done (`TutorialService.GetState(p).Done == true`), and
+`MatchService.RestartParty` or a match that started with one player. `MatchResult` + `Lead` (the leader's user id, in the payload of
+each player who may take part: tutorial done) and, in the leader's own, `Next` (the level this win unlocked); `MatchState` in the Ended
+phase + `Lead`, `Restart = { Level, In }` while a restart is pending and `Stay = true` on the leader's entry and on each member
+entry whose ack was taken. An accept (once a match, before the end screen's original deadline) starts it 3 s + 0.5 s later (alone:
+the next frame); a member's ack within 1 s moves it to 3.5 s after that ack; the end screen's deadline follows the start. At the start the match is cleaned up
+(everybody home), one frame later the leader and the members who acked are checked again and `StartMatch` makes an ordinary match of
+them ("All sky arenas are busy, try again soon" when it cannot). `LeaveMatch` in the 3 s = no; the leader's leaving cancels it.
 
 #### 6.4 Art rules (every builder; `p5world_style` checks them), lighting, `LightingStack`
 1. Materials from `WorldStyle.Materials` only (Slate, Cobblestone, Brick, Marble, WoodPlanks, Wood, Grass, LeafyGrass, Sand, ClayRoofTiles /
@@ -2897,7 +2912,7 @@ Fixture tests: the lead freezes `tools/fixtures/DataService_phase4.lua` and `too
 |---|---|---|
 | Y1 | Forge damage / hit from the client | the client sends only actions; reach, cooldowns, meter, lives and damage are decided by `BattleSim` on the server fighter position |
 | Y2 | Teleport / speed-hack the character in a battle | the server fighter walks toward the character at <= legal run x 1.25 (4.3); reach, hits and the drawn pet use the SERVER fighter, so running faster gains nothing; a gap > `Leash 10` for 3 s (a run-off / teleport) = out |
-| Y3 | Spam commands | bucket 12 / 8 per s; `DungeonRequest` 6 / 2 + per-action cooldowns (held calls I2: "Again" / "Next" 1.5 s, one accept a record; a "Stay" decline of one's own live record is taken before the bucket, once); `ObbyPick` 4/s; `SettingsSet` 6/s; junk types dropped |
+| Y3 | Spam commands | bucket 12 / 8 per s; `DungeonRequest` 6 / 2 + per-action cooldowns (held calls I2: "Again" / "Next" 1.5 s, one accept a record; a "Stay" decline of one's own live record is taken before the bucket, once); `ObbyPick` 4/s (the pick, "Restart" and "Stay" share it; one accept a match); `SettingsSet` 6/s; junk types dropped |
 | Y4 | Farm dungeon loot (replayed OnEnd, late join, two servers) | `run.Paid[room][uid]` marked BEFORE paying; rooms before a join pay nothing; first clear decided inside `MutateDungeon` (Cleared union); chest once per userId per run; only qualifying fighters (>= 5% of the room's party damage) are paid; the first clear needs the boss room + one earlier room; late join closes at room 3; an AFK alt earns nothing |
 | Y5 | Enter a locked floor | the LEADER's `Dungeon.Best` is checked server-side; members are carried on purpose |
 | Y6 | Quit-farm the loss XP | `RealLoss` gate; Quit / leave / disconnect / shutdown pay nothing |
