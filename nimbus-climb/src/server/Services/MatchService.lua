@@ -24,6 +24,13 @@
 --     a player who lands more than FALL_DROP studs below the last place they stood is treated exactly
 --     like a void fall (VoidDamage + back to the team checkpoint). See landedOnLowerLap().
 --
+-- Held calls I2 (lane note rev 3): the restart of a won match ("Play again" / "Try <next>" on the results card).
+-- StartMatch(difficultyId, players, leaderId) takes the launching leader's user id (PortalService.LaunchLeader);
+-- MatchService.Restart(player, levelId) (the leader) and MatchService.Stay(player, levelId) (a member's ack) are
+-- reached through PortalService's ObbyPick(levelId, "Restart" | "Stay"). The new match is an ordinary match: nothing
+-- in the restart pays. The new fields (MatchResult's Lead / Next; MatchState's Lead, Restart { Level, In } and the
+-- members' Stay) and every rule: "The restart of a won match" below.
+--
 -- Plain Lua 5.1-compatible syntax only.
 
 local Players = game:GetService("Players")

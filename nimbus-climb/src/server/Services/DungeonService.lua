@@ -13,15 +13,19 @@
 --   API: CreateParty(player, floor), JoinParty(player, leaderUserId), LeaveParty(player), SetReady(player, bool),
 --        SetFloor(player, floor), KickMember(leader, userId), StartRun(party) -> ok, runId | reason,
 --        StartSolo(player, floor), Quit(player), OpenChest(player, slot), GetRun(player) -> { RunId, Floor, Room, State, Wave }
---        | nil, KeysInRun(player) -> {[key] = true}, ListParties(), Shutdown()
+--        | nil, KeysInRun(player) -> {[key] = true}, ListParties(), Shutdown(); RestartParty (held calls I2, D17:
+--        false = a restart only for a run that had one member)
 --   Signals: RunEnded(runId, result = { Floor, Cleared, Members, Winners, Loot, Reason }) after the payments;
 --            FloorCleared(player, floor);
 --            RoomCleared(player, floor, room) for every live member of a cleared room, before FloorCleared on room 4 (team balance)
 --   Remotes: DungeonRequest(action, a, b) c->s (Open / Create / Join / Leave / Ready / SetFloor / Start / Solo / Quit /
---            Chest / Kick), DungeonState(kind, payload) s->c (Lobby <= 1/s, Run, Loot, Chest, End, Fade { Out, Hold,
---            In, Room }, Enter { Cover, Reveal, Element, Floor, Name }), the gate's attribute DungeonBoard, the room
---            models' DoorOpen / EntranceOpen attributes; the doors' EnterPrompt (DungeonAction "Enter") arrives through
---            ProximityPromptService.PromptTriggered
+--            Chest / Kick; held calls I2: Again / Next with a = the restart record's id, Stay with a = true and b = the
+--            id (a member's ack) or a = false (a decline)), DungeonState(kind, payload) s->c (Lobby <= 1/s, Run, Loot,
+--            Chest, End, Fade { Out, Hold, In, Room }, Enter { Cover, Reveal, Element, Floor, Name }, Restart (held
+--            calls I2: { Id, Open, Role, Floor, Next }, the same with For = 30 when the window opens, { Id, Go, Floor,
+--            In }, { Id, Off }; "The restart of a cleared run" below SetClosing)), the gate's attribute DungeonBoard,
+--            the room models' DoorOpen / EntranceOpen attributes; the doors' EnterPrompt (DungeonAction "Enter")
+--            arrives through ProximityPromptService.PromptTriggered
 -- The treasure (bug batch 2, #14): every member owed a chest picks ONE of the alcove's chests with its E prompt (no GUI
 -- button). The prompt's ChestSlot goes to Dg.openChest(run, m, slot): a real slot, free, the member within CHEST_RANGE,
 -- the member's own chest still closed. The drop is rolled from run.Seed + slot * 7919 (every chest its own roll), the

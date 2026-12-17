@@ -3,14 +3,19 @@
 --
 -- Standing inside the portal Zone (the "ready pad") puts a player in the party. The first player starts a
 -- countdown; a full party shortens it. When it reaches zero the party is handed to MatchService.StartMatch(level,
--- players). MatchService is passed in through Init (no require) so the two services never form a circular
--- dependency. ONE party slot keyed "Obby" (lobbyInfo.Portals.Obby); its level (party.Diff, a Config.Difficulties
--- entry) is mutable:
+-- players, leaderId) (held calls I2, D2: leaderId = PortalService.LaunchLeader(party), the first player on the pad,
+-- who leads the match's restart; nil = nobody). MatchService is passed in through Init (no require) so the two
+-- services never form a circular dependency. ONE party slot keyed "Obby" (lobbyInfo.Portals.Obby); its level
+-- (party.Diff, a Config.Difficulties entry) is mutable:
 --   * the level picker (ObbyController, W4) fires Remotes.ObbyPick(levelId) -> PortalService.PickLevel(player,
 --     levelId): a string <= 16 chars, a Config difficulty, 4/s burst 4, a loaded profile and ObbyLevels.IsUnlocked on
 --     the SERVER copy of Stats.BestTimes -> the player's ObbyLevel attribute; refused: "Beat Medium to unlock Hard";
 --     junk is dropped silently. The LEADER's pick before launch also changes the party's level (the countdown gets
 --     at least 8 more seconds, the members get "Level: Hard").
+--   * (held calls I2, lane note 5.1) ObbyPick(levelId, mode): mode nil is the pick above. "Restart" (the leader's
+--     "Play again" / "Try <next>") and "Stay" (a member's ack) pass the same ladder (a player, a known level of
+--     <= 16 chars, the one ObbyPick bucket) and go to MatchService.Restart / MatchService.Stay, which hold every rule
+--     about the match; the ObbyLevel attribute is not touched. Any other mode is dropped.
 --   * the first player on the empty pad picks the level: their ObbyLevel attribute if still unlocked, else their
 --     highest unlocked level; anyone may JOIN whatever the level (friends carry friends).
 --   * the gate's prompt "ObbyPrompt" (Pick level / Sky Obby, attribute OpenPanel = "Obby") opens the picker.
