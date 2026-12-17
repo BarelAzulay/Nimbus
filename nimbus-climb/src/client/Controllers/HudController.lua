@@ -3097,11 +3097,26 @@ function PK.LayoutParty()
 	UI.Party.Root.Size = UDim2.fromOffset(S.panelW, M.Inset + y + M.LevelRowH + M.Bottom)
 end
 
--- (held-calls I6) does `text` fit `width` design px as one line (5 px spare, textFits' rule)? Measured unbounded (no wrap
--- width: in Roblox the same TextService call as textFits' 4000; the smokes' real-width measure answers it)
+-- (held-calls I6) does `text` fit `width` design px as one line (5 px spare, textFits' rule)? The wider of Theme.Measure
+-- unbounded (in Roblox the same TextService call as textFits' 4000) and what the engine lays out for it (an unparented
+-- probe's TextBounds), PK.LabelW's rule, so the title never draws cut beside the block whichever answers
 function PK.FitsLine(text, font, size, width)
+	local w = 0
 	local ok, bounds = pcall(Theme.Measure, text, font, size)
-	return not ok or typeof(bounds) ~= "Vector2" or bounds.X + 5 <= width
+	if ok and typeof(bounds) == "Vector2" then
+		w = bounds.X
+	end
+	local okB, tb = pcall(function()
+		local probe = Pt.FitProbe or Instance.new("TextLabel")
+		Pt.FitProbe = probe
+		Theme.SetRole(probe, "Title") -- the party title's role (its face as drawn)
+		probe.TextSize, probe.Text = size, text
+		return probe.TextBounds
+	end)
+	if okB and typeof(tb) == "Vector2" then
+		w = math.max(w, tb.X)
+	end
+	return w + 5 <= width
 end
 
 -- (held-calls I6) the + Invite block's design width at text size `size`: its pad, the plus PixelIcon.Lead draws (9 whole
@@ -4078,7 +4093,7 @@ local function fitPartyTexts()
 	end
 	local titleSize = M.TitleText - 4
 	for _, size in ipairs({ M.TitleText, 22, 20 }) do
-		if fits(UI.PartyTitle.Text, Theme.FontOf(UI.PartyTitle), size, titleRoom) then
+		if fits(string.upper(UI.PartyTitle.Text), Theme.FontOf(UI.PartyTitle), size, titleRoom) then -- the Title role's capitals
 			titleSize = size
 			break
 		end
