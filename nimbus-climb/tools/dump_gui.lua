@@ -5131,6 +5131,92 @@ do
 	end
 end
 -- [hc-dock-o2] end
+-- [hc-small] begin
+-- (lane hc-small, PLAN_hc-small.md section 8: the lane's own render views; Opus 5.5 standing in for Fable 5.2)
+-- wallet:<scenario>[:<a>[:<b>[:<c>]]]   a real player's wallet (Cash 48,200, Gems 320 beside the Tokens: three HUD strips,
+--                                        as toasts:burst and battle:spectate:wallet set it), 0.3 s, then <scenario>(a, b, c):
+--                                        wallet:menu:Index, wallet:menu:Home, wallet:menu:Stats (R3: the 1080p dock under the strips)
+-- toastset:<set>@<scenario>[:<a>[:<b>[:<c>]]]   <scenario>(a, b, c), then the set's toasts 0.27 s apart (8 s each), then
+--                                        0.9 s (hc-fold's fv3 texts): short "+25 cloud tokens"; tall the Biscuit Bear level-up;
+--                                        shorttall / tallshort both in that order; long the Frostling Penguin max-level line.
+--                                        A "+" text is a "token" toast, else "good". (The set and the scenario share one field,
+--                                        '@' apart: the dispatcher passes a scenario four fields, and battle:spectate:raid:tutorial
+--                                        needs all four of its own)
+-- menu:Index:<Tab>:pick:<petId>[@<Golden|Rainbow>]   every catalog pet found plus the FV probe's fused copies and hybrids
+--                                        (fvh1, fvh2@Golden, fvh3@Rainbow), the Fusion Machine built, the Index on <Tab> and
+--                                        the card IndexPet_<petId> selected in the detail (Index rail #1: a cut card)
+do
+	local TOASTSETS = {
+		short = { "+25 cloud tokens" },
+		tall = { "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30" },
+		long = { "Frostling Penguin reached Lv 20 (max): Ready to evolve! Power 3.12K, Health 12.5K, Speed 980" },
+	}
+	TOASTSETS.shorttall = { TOASTSETS.short[1], TOASTSETS.tall[1] }
+	TOASTSETS.tallshort = { TOASTSETS.tall[1], TOASTSETS.short[1] }
+	scenario("wallet", function(name, a, b, c)
+		local Cfg = req("shared/Config", true)
+		LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Cash) or "Cash", 48200)
+		LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Gems) or "Gems", 320)
+		advance(0.3)
+		local fn = SCENARIOS[tostring(name or ""):lower()]
+		if not fn then
+			fail("wallet:<scenario>: unknown scenario '" .. tostring(name) .. "'")
+		end
+		note("wallet: Cash 48,200, Gems 320 and the Tokens (three strips), then " .. tostring(name))
+		fn(a, b, c)
+	end)
+	scenario("toastset", function(spec, a, b, c)
+		local set, name = tostring(spec or ""):match("^([%w]+)@(.+)$")
+		local texts = set and TOASTSETS[set:lower()]
+		local fn = name and SCENARIOS[name:lower()]
+		if not (texts and fn) then
+			fail("usage: toastset:<short|tall|shorttall|tallshort|long>@<scenario>[:<a>[:<b>[:<c>]]]")
+		end
+		fn(a, b, c)
+		for _, text in ipairs(texts) do
+			toClient("Notify", text, (text:sub(1, 1) == "+") and "token" or "good", 8)
+			advance(0.27)
+		end
+		advance(0.9)
+		note("toastset:" .. set .. ": " .. table.concat(texts, " | "))
+	end)
+	local menuScene = SCENARIOS.menu
+	SCENARIOS.menu = function(window, tab, action, key)
+		if tostring(window or ""):lower() ~= "index" or tostring(action or ""):lower() ~= "pick" then
+			return menuScene(window, tab, action, key)
+		end
+		local snap = snapshot()
+		local PetCatalog = req("shared/PetCatalog", true)
+		for _, def in ipairs(PetCatalog and PetCatalog.Pets or {}) do
+			snap.Discovered[def.Id] = true
+			snap.Pets[def.Id] = snap.Pets[def.Id] or 1
+		end
+		snap.Home = { Level = 1, Prestige = 1, Stations = { FusionMachine = 1 }, Garden = {}, Gym = {} }
+		snap.Tiers = { starlight_unicorn = { Golden = 1 }, frostling_penguin = { Rainbow = 1 }, pebble_pup = { Golden = 2 } }
+		snap.Hybrids = {
+			fvh1 = { Body = "hydralotl", Style = "stormfang", Tier = "Normal", Seed = 7 },
+			fvh2 = { Body = "frostling_penguin", Style = "obsidian_phoenix", Tier = "Golden", Seed = 11 },
+			fvh3 = { Body = "starlight_unicorn", Style = "frostling_penguin", Tier = "Rainbow", Seed = 3 },
+		}
+		snap.PetLevels = { ["starlight_unicorn@Golden"] = { Level = 90, Xp = 0 }, ["frostling_penguin@Rainbow"] = { Level = 95, Xp = 0 },
+			["hyb:fvh1"] = { Level = 85, Xp = 0 }, ["hyb:fvh2@Golden"] = { Level = 80, Xp = 0 }, ["hyb:fvh3@Rainbow"] = { Level = 80, Xp = 0 } }
+		toClient("ProfileSync", snap)
+		advance(0.5)
+		menuScene(window, tab)
+		advance(0.5)
+		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		local id = tostring(key or "")
+		local tile = pg and pg:FindFirstChild("IndexPet_" .. id, true)
+		if not tile then
+			note("menu:Index:" .. tostring(tab) .. ":pick: no card IndexPet_" .. id .. " on that tab")
+			return
+		end
+		Mock.Click(tile)
+		advance(0.6)
+		note("menu:Index:" .. tostring(tab) .. ":pick: IndexPet_" .. id .. " selected")
+	end
+end
+-- [hc-small] end
 
 -- [lobby-shop] begin
 -- gems                  lobby-shop Task 15 (spec 5.7, pitch gemlook A): the drawn cut gem (client/UI/GemIcon) over the lobby

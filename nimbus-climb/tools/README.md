@@ -483,6 +483,10 @@ reports.
   every window at 1920x1080, 1280x720, 390x844 and 844x390 (`--grid`): `client_p5gui_cover` fails any window that
   covers more than 60 % of the screen. Scenarios the lead has not added to `render_gui.py --list` yet still render
   by name.
+* (held-calls lane `hc-small`, its `-- [hc-small]` block) `wallet:<scenario>[:<a>...]` (Cash 48,200 and Gems 320 beside the
+  Tokens, three HUD strips, then the scenario: `wallet:menu:Index`), `toastset:<short|tall|shorttall|tallshort|long>@<scenario>[:<a>...]`
+  (the scenario, then hc-fold's fv3 toasts 0.27 s apart; the set and the scenario share one field because a scenario gets four
+  fields), `menu:Index:<Tab>:pick:<petId>` (every pet found plus fused copies and hybrids, that card selected).
 * `arenaboards[:<countdown|raid|idle>]` (Phase 3, ArenaBuilder) draws the Battle Arena's world GUIs instead of the HUD,
   like `portal`: the real LobbyBuilder + ArenaBuilder build the arena (as the server), a sample ArenaState goes through
   `ApplyArenaState` (`countdown`: Double Rewards in 1:35 and the boss waiting, `raid`: a floor fight with its HP bar and a
