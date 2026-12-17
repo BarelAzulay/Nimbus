@@ -4036,9 +4036,12 @@ local function clientScenarios()
 			if trail then
 				cells, ink = R16.cells(trail)
 			end
+			-- (the kit's whole-pixel rule, as kitb_whole_pixels: every cell a whole number of screen px wide and tall and a whole
+			-- number of px from the icon's other cells; the tile itself may sit on a fractional px under the window's scale)
 			local frac = {}
+			local o = cells[1] and cells[1].AbsolutePosition or Vector2.new(0, 0)
 			for _, c in ipairs(cells) do
-				local p, s = c.AbsolutePosition, c.AbsoluteSize
+				local p, s = c.AbsolutePosition - o, c.AbsoluteSize
 				for _, v in ipairs({ p.X, p.Y, s.X, s.Y }) do
 					if math.abs(v - math.floor(v + 0.5)) > 0.01 then
 						frac[#frac + 1] = fmt("%s %.2f,%.2f %.2fx%.2f", c.Name, p.X, p.Y, s.X, s.Y)
@@ -4131,7 +4134,12 @@ local function clientScenarios()
 		T.check(#cut == 0, label .. ": (R) every word of the row is whole at its size (14 screen px or more), inside the tile, never wrapped, cut or shrunk", table.concat(cut, "; "))
 		if two then
 			local a, b = rect(r.line), rect(r.more)
-			T.check(a.B <= b.Y + 0.5 and math.abs((b.X + R16.inset(r.more) * k) - (a.X + R16.inset(r.line) * k)) < 1, label .. ": (R) the second row lies under the first, its words on the first row's left edge", show(a) .. " / " .. show(b))
+			-- (hc-small: the text's left edge is the PaddingLeft inset alone; a met Line's PaddingRight holds the check's room)
+			local function left(l)
+				local pad = l:FindFirstChildOfClass("UIPadding")
+				return pad and pad.PaddingLeft.Offset or 0
+			end
+			T.check(a.B <= b.Y + 0.5 and math.abs((b.X + left(r.more) * k) - (a.X + left(r.line) * k)) < 1, label .. ": (R) the second row lies under the first, its words on the first row's left edge", show(a) .. " / " .. show(b))
 		end
 		-- the form: one row wherever its box fits the row, two rows only where it does not
 		if number and not met then
