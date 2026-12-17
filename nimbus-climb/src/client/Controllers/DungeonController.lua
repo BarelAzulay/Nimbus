@@ -138,6 +138,8 @@ local K = {
 	-- (stand-in fix round 1) the block's edge (design px, its EdgePx), the screen px of air its drawn edge keeps off Leave's
 	-- on a short layout, and the pads it may narrow to there (the Obby block's touch pad is 10)
 	INVITE_EDGE = 2, INVITE_AIR = 4, INVITE_PADS_SHORT = { 12, 10, 8, 6 },
+	-- (stand-in fix round 3) the block's lip (design px, its LipPx) and the screen px of face its plus keeps above and below
+	INVITE_LIP = 4, INVITE_ICON_AIR = 1,
 	JUMP_INSET = 110, -- design px a landscape phone's button row keeps free on its right
 	LIST_MIN_SHORT = 66, -- design px of the floor list on a landscape phone: (U9-7 look) one whole row (the 8 px pad, a 52 px
 	-- row, the 6 px gap: the next row starts at the edge), the team and SOLO / PARTY under it
@@ -1139,10 +1141,11 @@ function W.partyMine(box, short, mine)
 		end)
 		b.TextSize = inv.Text
 		b:SetAttribute("EdgePx", K.INVITE_EDGE) -- the HUD's small blocks' weight (a 26 px PC row holds no 5 / 8 kit plank)
-		b:SetAttribute("LipPx", 4)
+		b:SetAttribute("LipPx", K.INVITE_LIP)
 		b.AnchorPoint = Vector2.new(0, 0.5)
 		b.Position = UDim2.new(1, K.INVITE_GAP, 0.5, 0)
-		PixelIcon.Mark(b, "plus")
+		-- (stand-in fix round 3) the plus at the plan's size (W.inviteIconPx: inside the block's face)
+		PixelIcon.Mark(b, "plus", { Px = inv.Icon })
 	end
 	W.faces(box)
 	local cd = W.countdownText(mine)
@@ -1339,8 +1342,22 @@ function W.listAndAvail(contentH, short, partyH, footerH)
 	return listH, math.max(60, contentH - 36 - listH - 6 - footerH - 6)
 end
 
+-- (stand-in fix round 3) the + Invite block's plus, design px: PixelIcon.Lead's own size for the block's text (0.9 of it,
+-- snapped to 9s), one cell smaller at a time (down to one) while its whole screen px cells would leave under
+-- INVITE_ICON_AIR screen px of the block's face (the row less the lip) above or below it. A PC row of 26 at the dock's 0.8
+-- (1280x720 to 1536x864) has a 17.6 px face: Lead's 18 px plus ran 1 px over the wood edge; it gets the one-cell 9 px plus
+-- (4 px of face either side). 1080p (22 px face) keeps the 18 px plus, and touch (TOUCH_H) always does
+function W.inviteIconPx(text, rowH, k)
+	local cell = math.floor(PixelIcon.Snap(text * 0.9) / 9)
+	local face = (rowH - K.INVITE_LIP) * k
+	while cell > 1 and 9 * math.max(1, math.min(cell, 2), math.floor(cell * k + 0.5)) + 2 * K.INVITE_ICON_AIR > face do
+		cell = cell - 1
+	end
+	return cell * 9
+end
+
 -- (held-calls I6, the owner's pick A) the + Invite block on the own party's title row, decided once per refresh into
--- S.Invite = { On, RowH, W, Text, Title }: SocialService said yes (HudController.CanInvite: one question a session), a free
+-- S.Invite = { On, RowH, W, Text, Title, Icon }: SocialService said yes (HudController.CanInvite: one question a session), a free
 -- seat (H.partyMax), and the title's words fit beside it (the ladder). PC: the row stays 26 (8 px more cost the floor list a
 -- whole row at 1280x720). Touch: the block is TOUCH_H tall and so is the row; where Ready / Leave would then not be whole in
 -- the box (568x320), no block and the row is today's. The box's own whole-row rule decides what else shows
@@ -1360,11 +1377,11 @@ function W.invitePlan(mine, short, contentH, footerH)
 	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	local plan = { On = true, RowH = touch and K.TOUCH_H or K.TITLE_H, Text = touch and K.INVITE_TEXT_TOUCH or K.INVITE_TEXT }
 	-- the block's width: its pad, the plus as PixelIcon.Lead draws it (9 whole screen px cells and a 6 px gap at the dock's
-	-- scale), the word, its pad
+	-- scale), the word, its pad. (stand-in fix round 3) The plus at W.inviteIconPx's size (inside the block's face)
 	local k = (U.Dock and U.Dock.Rect and tonumber(U.Dock.Rect.scale)) or 1
 	k = k > 0 and k or 1
 	local function widthAt(text, pad)
-		local cell = math.floor(math.max(9, math.floor(text * 0.9 / 9 + 0.5) * 9) / 9)
+		local cell = math.floor(W.inviteIconPx(text, plan.RowH, k) / 9)
 		local sc = math.max(1, math.min(cell, 2), math.floor(cell * k + 0.5))
 		return math.ceil(pad + 9 * sc / k + 6 / k + W.textW("Invite", "Button", text) + pad)
 	end
@@ -1418,6 +1435,7 @@ function W.invitePlan(mine, short, contentH, footerH)
 	if not plan.Title then
 		return off
 	end
+	plan.Icon = W.inviteIconPx(plan.Text, plan.RowH, k)
 	if touch then
 		-- Ready / Leave (or Start / Leave) stay whole in the box with the taller row
 		local _, avail = W.listAndAvail(contentH, short, W.partyHeight(short, mine, plan), footerH)
@@ -1638,7 +1656,7 @@ function W.partySig(mine, short)
 		parts[#parts + 1] = "m" .. tostring(mine.Leader) .. ":" .. tostring(mine.Floor) .. ":" .. tostring(mine.Countdown ~= nil) .. ":" .. tostring(S.ReadyWant)
 			.. ":" .. tostring(S.LobbyAt)
 		local inv = S.Invite -- (held-calls I6) the + Invite block: shown, its row, its width, the title's form
-		parts[#parts + 1] = (inv and inv.On) and ("i" .. tostring(inv.RowH) .. ":" .. tostring(inv.W) .. ":" .. tostring(inv.Title)) or "i-"
+		parts[#parts + 1] = (inv and inv.On) and ("i" .. tostring(inv.RowH) .. ":" .. tostring(inv.W) .. ":" .. tostring(inv.Title) .. ":" .. tostring(inv.Icon)) or "i-"
 		for _, m in ipairs(type(mine.Members) == "table" and mine.Members or {}) do
 			if type(m) == "table" then
 				parts[#parts + 1] = tostring(m.UserId) .. tostring(m.Ready) .. tostring(m.Power)

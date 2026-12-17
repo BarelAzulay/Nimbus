@@ -16,9 +16,14 @@
 --                             no party no block, nothing else in the window moves on PC); no Invite in a third place (the
 --                             run card, the obby picker, the match panel); (stand-in fix round 2) at 683x700 and 1280x520
 --                             (short windows that are not phones: Ready / Leave right under the title row) the Dungeon
---                             block shows, keeps 4 px of drawn air from Ready / Start and Leave, the floor list unchanged
+--                             block shows, keeps 4 px of drawn air from Ready / Start and Leave, the floor list unchanged;
+--                             (stand-in fix round 3) also at 640x650 and on the laptop screens 1366x768, 1536x864 and
+--                             1600x900; at every PC size the Dungeon block's plus lies inside its face (1 px or more above
+--                             and below); with the window left open (the W.inviteKey cache): a full party hides the block,
+--                             a freed seat brings it back, a new floor moves the title, a resize to 683x700 keeps the air
 --   hc_i6_invite_plank_phone  (phone world, a touch-built HUD; 844x390, 896x414, 640x360, 667x375, 568x320, 390x844,
---                             360x640, a 1024x768 touch tablet, a 700x800 touch window and a 768x1024 portrait tablet) the
+--                             360x640, a 1024x768 touch tablet, a 700x800 touch window, a 768x1024 portrait tablet and
+--                             (stand-in fix round 3) a 1024x600 touch tablet; the Dungeon block's plus inside its face) the
 --                             Obby block >= 44 px with its text >= 14.4 px, no two
 --                             of Icon / Title / Invite / Leave / Change overlapping, the title "SKY OBBY" or "OBBY" whole,
 --                             the panel's box unchanged; it must show for a party of 2 of 4 at every size but 568x320; the
@@ -567,6 +572,29 @@ local function clientScenarios()
 				fmt("block %s, %s %s, air %.1f", show(bd), o.Name, show(od), air))
 		end
 	end
+	-- (stand-in fix round 3) the Dungeon block's plus lies inside the block's face (its frame less the lip pad, the
+	-- block's UIPadding bottom) with 1 screen px or more of face above and below its cells: the wood edge (drawn outside
+	-- the frame) and the face's shine line stay whole. At the dock's 0.8 an 18 px plus in the PC row's 17.6 px face
+	-- started 1 px above the face (gate 3, so_g3look_measure_pcplus.txt)
+	local function plusInFace(vt, b)
+		local icon = b and b:FindFirstChild("LeadIcon")
+		local y0, y1 = math.huge, -math.huge
+		for _, d in ipairs(icon and icon:GetDescendants() or {}) do
+			if d:IsA("Frame") and d.BackgroundTransparency < 1 and d.AbsoluteSize.Y > 0 and d.AbsoluteSize.X > 0 then
+				local r = rect(d)
+				y0, y1 = math.min(y0, r.Y), math.max(y1, r.B)
+			end
+		end
+		if not T.check(y1 > y0, vt .. ": (setup) the plus's cells are drawn") then
+			return
+		end
+		local fr = rect(b)
+		local pad = b:FindFirstChildOfClass("UIPadding")
+		local lip = pad and pad.PaddingBottom.Offset * scaleOf(b) or 0
+		local top, bottom = y0 - fr.Y, (fr.B - lip) - y1
+		T.check(top >= 1 - 0.01 and bottom >= 1 - 0.01, vt .. ": the plus lies inside the block's face with 1 px or more above and below it",
+			fmt("face %.1f..%.1f (lip %.1f), plus %.1f..%.1f (%.1f px): top %.1f, bottom %.1f", fr.Y, fr.B - lip, lip, y0, y1, y1 - y0, top, bottom))
+	end
 
 	------------------------------------------------------------------------------------------------------------------
 	-- hc_i6_mock_doubles
@@ -918,6 +946,7 @@ local function clientScenarios()
 						T.check(b.Text == "Invite" and plusLead(b) and isGreen(faceOf(b)), vt .. ": it reads \"Invite\" with the plus, green", fmt("'%s'", tostring(b.Text)))
 						local okW, howW = whole(b)
 						T.check(okW, vt .. ": its word is whole at real widths", howW)
+						plusInFace(vt, b)
 						local br = rect(b)
 						local rowR = c.Countdown and rect(c.Countdown).R or nil
 						T.check(rowR ~= nil and math.abs(br.R - rowR) <= 1, vt .. ": its right edge is the title row's right edge", fmt("block %s, row right %s", show(br), tostring(rowR)))
@@ -982,7 +1011,8 @@ local function clientScenarios()
 		-- landscape window 1280x520): the docked window is short (designH < 560), so Ready / Leave (Start / Leave) is the row
 		-- right under the title row, as on a landscape phone. The block shows there too and keeps its 4 px of drawn air
 		-- from both; the floor list keeps its rows; Ready / Start and Leave stay whole in the box
-		for _, s in ipairs({ { 683, 700 }, { 1280, 520 } }) do
+		-- (stand-in fix round 3) + 640x650 (a short laptop window), and the plus inside the block's face (plusInFace)
+		for _, s in ipairs({ { 683, 700 }, { 640, 650 }, { 1280, 520 } }) do
 			at(s[1], s[2], false, "i6 plank short pc", function(tag)
 				for _, view in ipairs({ "party", "leader" }) do
 					local vt = tag .. " dungeon:" .. view
@@ -1000,6 +1030,7 @@ local function clientScenarios()
 						local b = c.Invite
 						local okW, howW = whole(b)
 						T.check(okW, vt .. ": its word is whole at real widths", howW)
+						plusInFace(vt, b)
 						if T.check(c.Title ~= nil, vt .. ": (setup) the title") then
 							local forms = view == "party" and { "Party \194\183 Floor 3 \194\183 Flooded Vaults", "Party \194\183 Floor 3" }
 								or { "Your party \194\183 Floor 4 \194\183 Frozen Crypt", "Your party \194\183 Floor 4" }
@@ -1024,6 +1055,91 @@ local function clientScenarios()
 				end
 			end)
 		end
+
+		-- (stand-in fix round 3) the common laptop screens (the dock's 0.8 at 1366x768 and 1536x864, 0.833 at 1600x900): the
+		-- Dungeon block shows on the 26 px row with its plus inside its face, the title whole 6 px or more left of it
+		for _, s in ipairs({ { 1366, 768 }, { 1536, 864 }, { 1600, 900 } }) do
+			at(s[1], s[2], false, "i6 plank laptop", function(tag)
+				for _, view in ipairs({ "party", "leader" }) do
+					local vt = tag .. " dungeon:" .. view
+					answer({ Can = true })
+					openDungeon(view)
+					local c = dungeonCard()
+					if T.check(c ~= nil and inviteShown(c.Invite), vt .. ": InviteButton shows in the party box") then
+						local b = c.Invite
+						local okW, howW = whole(b)
+						T.check(okW, vt .. ": its word is whole at real widths", howW)
+						plusInFace(vt, b)
+						if T.check(c.Title ~= nil, vt .. ": (setup) the title") then
+							local forms = view == "party" and { "Party \194\183 Floor 3 \194\183 Flooded Vaults", "Party \194\183 Floor 3" }
+								or { "Your party \194\183 Floor 4 \194\183 Frozen Crypt", "Your party \194\183 Floor 4" }
+							local okT, howT = whole(c.Title)
+							T.check((c.Title.Text == forms[1] or c.Title.Text == forms[2]) and okT, vt .. ": the title is one of the ladder's forms, whole", howT)
+							T.check(math.abs((rect(c.Title).B - rect(c.Title).Y) - 26 * scaleOf(c.Title)) <= 0.5, vt .. ": the title row stays 26 design px (PC)")
+							local ink = inkBox(c.Title)
+							T.check(ink.R <= drawn(b).X - 6 + 0.5, vt .. ": the title's words end 6 px or more left of the block", fmt("ink %s, block %s", show(ink), show(drawn(b))))
+						end
+					end
+					closeDungeon()
+				end
+			end)
+		end
+
+		-- (stand-in fix round 3) the plan cache (W.inviteKey) with the Dungeon window LEFT OPEN (gate 3's probe, now a lane
+		-- check): (a) the party fills up (2 -> 4 of 4) and frees a seat: the block hides, the row is today's, then the block
+		-- comes back; (b) the party moves to floor 4: the title follows; (c) a resize 1280x720 -> 683x700: the block keeps its
+		-- drawn air and the Ready / Leave row frees its end under it
+		at(1280, 720, false, "i6 plank open window", function(tag)
+			-- the full party's title row with the answer false (today's row), for (a)
+			answer({ Can = false })
+			openDungeon("full")
+			local offC = dungeonCard()
+			local offTitle = offC and offC.Title and rect(offC.Title)
+			local offText = offC and offC.Title and offC.Title.Text
+			closeDungeon()
+			answer({ Can = true })
+			openDungeon("party")
+			local c = dungeonCard()
+			T.check(c ~= nil and inviteShown(c.Invite), tag .. ": (setup) 2 of 4: the block shows")
+			openDungeon("full") -- the window stays open (openDungeon only sends the Lobby payload while it is open)
+			local DC = client("Controllers/DungeonController")
+			T.check(DC ~= nil and type(DC.IsOpen) == "function" and DC.IsOpen(), tag .. ": (setup) the window stayed open")
+			c = dungeonCard()
+			T.check(c ~= nil and not inviteShown(c.Invite), tag .. ": (a) the party fills up (4 of 4) with the window open: the block hides")
+			T.check(c ~= nil and c.Title ~= nil and offTitle ~= nil and sameBox(offTitle, rect(c.Title)) and c.Title.Text == offText,
+				tag .. ": (a) ... and the title row is the answer-false row (today's)",
+				fmt("false %s '%s' / open %s '%s'", show(offTitle), tostring(offText), show(c and c.Title and rect(c.Title)), tostring(c and c.Title and c.Title.Text)))
+			openDungeon("party")
+			c = dungeonCard()
+			T.check(c ~= nil and inviteShown(c.Invite), tag .. ": (a) a seat frees up with the window open: the block is back")
+			local lobby = dungeonLobby("party")
+			lobby.Mine.Floor = 4
+			KC.toClient("DungeonState", "Lobby", lobby)
+			KC.advance(0.9)
+			c = dungeonCard()
+			local t = c and c.Title and c.Title.Text or "-"
+			local okT = c ~= nil and c.Title ~= nil and (t == "Party \194\183 Floor 4 \194\183 Frozen Crypt" or t == "Party \194\183 Floor 4") and (whole(c.Title))
+			T.check(c ~= nil and inviteShown(c.Invite) and okT, tag .. ": (b) the party moves to floor 4 with the window open: the title follows, whole", t)
+			if c and c.Title and c.Invite and inviteShown(c.Invite) then
+				local ink = inkBox(c.Title)
+				T.check(ink.R <= drawn(c.Invite).X - 6 + 0.5, tag .. ": (b) ... its words end 6 px or more left of the block", fmt("ink %s, block %s", show(ink), show(drawn(c.Invite))))
+			end
+			-- (c) the resize, the window still open (back on floor 3)
+			openDungeon("party")
+			Mock.SetViewport(683, 700)
+			KC.advance(1.2)
+			c = dungeonCard()
+			local vt = tag .. " (c) -> 683x700"
+			if T.check(c ~= nil and inviteShown(c.Invite) and c.Ready ~= nil and c.Leave ~= nil, vt .. ": (setup) after the resize the block, Ready and Leave are there") then
+				blockAir(vt, c.Invite, c)
+				T.check(c.Buttons ~= nil and rect(c.Leave).R < rect(c.Invite).X, vt .. ": the Ready / Leave row frees its end under the block",
+					fmt("leave %s, block %s", show(rect(c.Leave)), show(rect(c.Invite))))
+				plusInFace(vt, c.Invite)
+				local okR, howR = rowsWhole(c)
+				T.check(okR, vt .. ": every row whose top is in the box is whole in it", howR)
+			end
+			closeDungeon()
+		end)
 
 		-- 6. false, error, late: both cards follow the answer with no new PartyState or DungeonState sent
 		at(1920, 1080, false, "i6 plank answer", function(tag)
@@ -1134,8 +1250,9 @@ local function clientScenarios()
 	------------------------------------------------------------------------------------------------------------------
 	-- (stand-in fix round 2) + a touch window that is short but not a phone (700x800: Ready / Leave right under the title row,
 	-- full width before the fix) and the portrait tablet (768x1024)
+	-- (stand-in fix round 3) + the 7-inch touch tablet (1024x600: not short, the floor list at its one-row floor; PLAN Q6)
 	local PHONE_SIZES = { { 844, 390 }, { 896, 414 }, { 640, 360 }, { 667, 375 }, { 568, 320 }, { 390, 844 }, { 360, 640 }, { 1024, 768, "tablet" },
-		{ 700, 800, "touch window" }, { 768, 1024, "portrait tablet" } }
+		{ 700, 800, "touch window" }, { 768, 1024, "portrait tablet" }, { 1024, 600, "small tablet" } }
 	S.hc_i6_invite_plank_phone = guarded("hc_i6_invite_plank_phone", function()
 		local H = hud()
 		local DC = client("Controllers/DungeonController")
@@ -1229,6 +1346,7 @@ local function clientScenarios()
 						T.check(b.TextSize * scaleOf(b) >= 14.4 - 0.01, vt .. ": its text is 14.4 px or more", fmt("%.1f", b.TextSize * scaleOf(b)))
 						local okW, howW = whole(b)
 						T.check(okW, vt .. ": its word is whole at real widths", howW)
+						plusInFace(vt, b) -- (stand-in fix round 3)
 						if T.check(c.Title ~= nil, vt .. ": (setup) the title") then
 							local tr = rect(c.Title)
 							T.check(math.abs((tr.B - tr.Y) - (br.B - br.Y)) <= 1, vt .. ": the title row is as tall as the block", fmt("title %s, block %s", show(tr), show(br)))
