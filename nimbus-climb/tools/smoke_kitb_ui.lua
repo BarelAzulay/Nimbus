@@ -5779,6 +5779,24 @@ local function clientScenarios()
 			LKC.advance(8)
 		end)
 		look()
+		-- (hc-pins T2, known red R1: the third polluter) the walk put away what it left up, through the game's own paths: the
+		-- match result card (MatchState nil: NotifyController closes it) and the hatch stage (EggStage.Close). Both stayed up
+		-- with their MouseLock holds (auto:ResultCard, auto:NimbusHatch) and failed client_dgfix_mouse's plain lobby after it
+		LKC.toClient("MatchState", nil)
+		pcall(U7.client("UI/EggStage").Close)
+		LKC.advance(1)
+		local ML = U7.client("MouseLock")
+		local left = {}
+		for key, n in pairs((ML and type(ML.Holds) == "function") and ML.Holds() or {}) do
+			if key == "auto:ResultCard" or key == "auto:NimbusHatch" then
+				left[#left + 1] = key .. "=" .. tostring(n)
+			end
+		end
+		table.sort(left)
+		local hatch = U7.client("UI/EggStage")
+		T.check(ML ~= nil and #left == 0 and not (hatch and type(hatch.IsShowing) == "function" and hatch.IsShowing()),
+			"u7 walk: (left as found) the match result card and the hatch stage are put away, no mouse-lock hold of theirs left",
+			table.concat(left, ", "))
 	end
 	-- (U7b) the windows of U7b's glyph tables, opened the way the server opens them (OpenPanel): the Arena on each tab, the
 	-- Champion Ring, the Dungeon, the Training Place, the Home window, the Food Machine and the garden picker, the Obby

@@ -515,6 +515,29 @@ local function clientScenarios()
 		end
 		advance(0.5)
 		T.check(gear ~= nil and #Mock.Errors == errors0, "p5tiles: the Settings gear opens the settings (or says they are getting ready) without errors")
+		-- (hc-pins T2, known red R1) the window the gear opens is MainMenuController's, which closeAll() never closed: it stayed
+		-- shown with its MouseLock hold (Dock:Window_Settings, a right hold while a window shows) and failed client_dgfix_mouse's
+		-- plain lobby when that ran next. Closed here through the game's own path (MainMenuController.CloseWindows), then read
+		local MMC = moduleAt("client", "Controllers/MainMenuController")
+		local ML = moduleAt("client", "MouseLock")
+		local okW, holder, winName = false, nil, nil
+		if MMC and type(MMC.Window) == "function" then
+			okW, holder, winName = pcall(MMC.Window)
+		end
+		if MMC and type(MMC.CloseWindows) == "function" then
+			pcall(MMC.CloseWindows)
+		end
+		advance(0.5)
+		local held = {}
+		for key, n in pairs((ML and type(ML.Holds) == "function") and ML.Holds() or {}) do
+			if tostring(key):find("^Dock:Window_Settings") then
+				held[#held + 1] = tostring(key) .. "=" .. tostring(n)
+			end
+		end
+		local gone = okW and holder ~= nil and (holder.Parent == nil or not shown(holder))
+		T.check(ML ~= nil and gone and #held == 0, "p5tiles: the Settings window the gear opened is closed again and holds no mouse lock",
+			string.format("window %s %s; Settings holds: %s", tostring(winName), holder == nil and "(none opened)" or (gone and "closed" or "still shown"),
+				#held > 0 and table.concat(held, ", ") or "none"))
 		closeAll()
 		local _ = holders
 		KC.flushErrors("client_p5menu_tiles")

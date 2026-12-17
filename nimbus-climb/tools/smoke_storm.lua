@@ -1201,6 +1201,32 @@ local function clientScenarios()
 			Index.Close()
 			advance(0.4)
 		end
+		-- (hc-pins T2, known red R1: the second polluter) the Pets window lives in PetsController's own gui (NimbusPets), which
+		-- visibleWindows() never looks at: the one petsPanelChecks opens stayed up with its MouseLock hold (Dock:Window_Pets)
+		-- and failed client_dgfix_mouse's plain lobby when that ran after this scenario. Closed through PetsController.Close
+		local petsGui = gui():FindFirstChild("NimbusPets")
+		if shown(petsGui and petsGui:FindFirstChild("Window_Pets")) then
+			local Pets = controller("PetsController")
+			if Pets and type(Pets.Close) == "function" then
+				pcall(Pets.Close)
+				advance(0.4)
+			end
+		end
+	end
+	-- (hc-pins T2) the window holds of MouseLock now ("Dock:<window>#n" keys): -> { key = true }
+	local function dockHolds()
+		local out = {}
+		local inst = Mock.GetPath(ROOTS["client"] .. "/MouseLock")
+		local ok, ML = false, nil
+		if inst then
+			ok, ML = pcall(require, inst)
+		end
+		for key in pairs((ok and type(ML) == "table" and type(ML.Holds) == "function") and ML.Holds() or {}) do
+			if tostring(key):find("^Dock:") then
+				out[tostring(key)] = true
+			end
+		end
+		return out
 	end
 	local function pickButton(tile)
 		if not tile then
@@ -1555,6 +1581,7 @@ local function clientScenarios()
 			return
 		end
 		closeAll(Index)
+		local holdsAtStart = dockHolds()
 		if T.check(type(Index) == "table" and type(Index.Open) == "function" and type(Index.Close) == "function", "storm client: IndexController loads with Open / Close") then
 			indexChecks(Config, PC, Index)
 		end
@@ -1597,6 +1624,21 @@ local function clientScenarios()
 		showcaseChecks(PC)
 		-- leave the profile as the later scenarios expect it
 		feed({ Pets = { cloudy_dragon = 2, pebble_pup = 1, biscuit_bear = 3 }, Equipped = { "cloudy_dragon", "biscuit_bear" } })
+		-- (hc-pins T2) left as found: the windows this scenario opened are closed again (the game's own close paths) and no
+		-- window's MouseLock hold is left that was not there when it began
+		closeAll(Index)
+		local petsGui = gui():FindFirstChild("NimbusPets")
+		local leftHolds = {}
+		for key in pairs(dockHolds()) do
+			if not holdsAtStart[key] then
+				leftHolds[#leftHolds + 1] = key
+			end
+		end
+		table.sort(leftHolds)
+		T.check(not shown(petsGui and petsGui:FindFirstChild("Window_Pets")) and #visibleWindows() == 0 and #leftHolds == 0,
+			"storm client: (left as found) the Pets window and the menu's windows are closed again, no window's mouse-lock hold left behind",
+			string.format("Pets %s, menu windows %s, new holds %s", shown(petsGui and petsGui:FindFirstChild("Window_Pets")) and "shown" or "closed",
+				table.concat(visibleWindows(), ","), table.concat(leftHolds, ", ")))
 		KC.flushErrors("client_storm")
 		KC.flushWarnings("client_storm")
 	end)
