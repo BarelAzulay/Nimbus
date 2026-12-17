@@ -1,9 +1,101 @@
--- smoke_hc_cards.lua: the held-calls lane `hc-cards` (I2, I6; wave 1c, .superpowers/held-calls/PLAN.md section 5).
--- Wave 0 scaffold: no scenarios yet. Both worlds (ARGS.context picks the half; the phone world loads the client half);
--- registered on its own hc(...) line in tools/smoke.py, which loads this file in both worlds even while its name lists
--- are empty (an unwired smoke_*.lua fails the run). The lane adds a scenario here and its name to the matching list on
--- that line (pure / server / client / mobile), and edits only this file, that line and its tools/README.md row.
--- Plain Lua 5.1 syntax only.
+-- smoke_hc_cards.lua: the held-calls lane `hc-cards` (I2, I6; wave 1c, .superpowers/held-calls/PLAN.md section 5; I6's own
+-- plan: .superpowers/held-calls/PLAN_hc-cards_I6.md section 5). Both worlds (ARGS.context picks the half; the phone world
+-- loads the client half); registered on its own hc(...) line in tools/smoke.py.
+-- I6 (the owner's pick A: a green "+ Invite" block on the Obby party panel's title row, left of Leave, and at the right end
+-- of the Dungeon party card's title row; SocialService's invite question asked once a session, the prompt on a tap):
+--   hc_i6_mock_doubles        (client world) the mock's SocialService doubles (Mock.Invite: Can, Fail, Latency, CanCalls,
+--                             PromptFail, Prompts; Mock.InviteReset): the default answer true, false, an error, a late
+--                             answer, a bad argument, the prompt's record; Mock.Invite put back as it was found
+--   hc_i6_invite_plank        (client world, a PC-built HUD; 1920x1080 and 1280x720) the question asked once a session; the
+--                             Obby panel's InviteParty (green, the plus, left of Leave, Leave's height and centre, the title
+--                             whole beside it, the panel's box unchanged); a click prompts once (a 0.8 s lock, no remote,
+--                             a failed prompt raises nothing); hidden when full, when Max is reached and for the older
+--                             payload; false / an error / a late answer (both cards follow it with no new state sent); the
+--                             Dungeon card's InviteButton (the title row's right end, the full title whole beside it, the
+--                             window's greens exactly Invite + Ready / Start, a click prompts once, a full party hides it,
+--                             no party no block, nothing else in the window moves on PC); no Invite in a third place (the
+--                             run card, the obby picker, the match panel)
+--   hc_i6_invite_plank_phone  (phone world, a touch-built HUD; 844x390, 896x414, 640x360, 667x375, 568x320, 390x844,
+--                             360x640 and a 1024x768 touch tablet) the Obby block >= 44 px with its text >= 14.4 px, no two
+--                             of Icon / Title / Invite / Leave / Change overlapping, the title "SKY OBBY" or "OBBY" whole,
+--                             the panel's box unchanged; it must show for a party of 2 of 4 at every size but 568x320; the
+--                             slim bar keeps off the pad's panel at 844x390 and 896x414 (PLAN 4223); the Dungeon block on a
+--                             56 px title row, the title one of the ladder's forms, Ready / Leave whole in the box and >= 44
+--                             px, every row whose top is in the box whole; it must show at every size but 568x320 (there
+--                             the box is today's); a tap prompts once; full parties hide both; one info line per size with
+--                             the rows the box shows (T B F C M) with and without the block
+--   hc_i6_hidden_same         (client world) and
+--   hc_i6_hidden_same_phone   (phone world): "same as base" (green on e0e040b0 by design): with the answer false, with an
+--                             error, and with a full party under true, both cards' boxes and texts at the scenario's sizes
+--                             equal the record taken on e0e040b0 (tools/fixtures/hc_cards_i6_base_pc.txt /
+--                             hc_cards_i6_base_phone.txt), and a copy of the record with one number moved 3 px reads as
+--                             different. Boxes are recorded relative to their card (the panel's Root, the Dungeon window's
+--                             holder), so the card's place on the screen (the menu column, the dock) is not in the record.
+-- The records: record mode (NC_HC_CARDS_I6_RECORD=1 for one command) makes the two hidden_same scenarios write the
+-- scratch files <record>.new and FAIL; the builder moves each scratch file onto its record by hand, on the base only. No
+-- check ever writes a record. hc_i6_mock_doubles, hc_i6_invite_plank and hc_i6_invite_plank_phone fail on e0e040b0
+-- (evidence\cards\I6_red_on_base.log). Every line is guarded: a missing double, hook or block is a FAIL line, never a Lua
+-- error. Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the input, the windows, the warn function
+-- and Mock.Invite are put back.
+
+local T = SmokeCommon.T
+local guarded = SmokeCommon.guarded
+
+local fmt = string.format
+
+local RECORD_VAR = "NC_HC_CARDS_I6_RECORD"
+local RECORD_PC = "tools/fixtures/hc_cards_i6_base_pc.txt"
+local RECORD_PHONE = "tools/fixtures/hc_cards_i6_base_phone.txt"
+
+local function recordMode()
+	return type(os) == "table" and type(os.getenv) == "function" and os.getenv(RECORD_VAR) == "1"
+end
+
+-- a record as lines (CRLF read as LF), or nil (read only)
+local function readLines(path)
+	local fh = io.open(path, "rb")
+	if not fh then
+		return nil
+	end
+	local text = (fh:read("*a") or ""):gsub("\r\n", "\n")
+	fh:close()
+	if text ~= "" and text:sub(-1) ~= "\n" then
+		text = text .. "\n"
+	end
+	local out = {}
+	for line in text:gmatch("([^\n]*)\n") do
+		out[#out + 1] = line
+	end
+	return out
+end
+
+-- the file's one writing open: record mode writes the scratch file beside the record, never the record
+local function writeScratch(record, lines)
+	if not recordMode() then
+		return false, "record mode is off"
+	end
+	local path = record .. ".new"
+	local fh = io.open(path, "wb")
+	if not fh then
+		return false, "could not write " .. path
+	end
+	fh:write(table.concat(lines, "\n") .. "\n")
+	fh:close()
+	return true, path
+end
+
+local function sameLines(want, got)
+	local diffs = {}
+	for i = 1, math.max(#want, #got) do
+		if want[i] ~= got[i] then
+			diffs[#diffs + 1] = fmt("line %d: record %s | now %s", i, tostring(want[i]), tostring(got[i]))
+			if #diffs >= 4 then
+				break
+			end
+		end
+	end
+	return #diffs == 0, table.concat(diffs, " ;; ")
+end
 
 local function serverScenarios()
 	local S = {}
@@ -12,6 +104,1177 @@ end
 
 local function clientScenarios()
 	local S = {}
+	local KC = _G.KC
+	local UIS = game:GetService("UserInputService")
+	local lp = game:GetService("Players").LocalPlayer
+
+	local function req(path)
+		local inst = Mock.GetPath(path)
+		local ok, mod = false, nil
+		if inst then
+			ok, mod = pcall(require, inst)
+		end
+		return (ok and type(mod) == "table") and mod or nil
+	end
+	local function shared(name)
+		return req(ROOTS.shared .. "/" .. name)
+	end
+	local function client(path)
+		return req(ROOTS.client .. "/" .. path)
+	end
+	local function pg()
+		return lp:FindFirstChildOfClass("PlayerGui")
+	end
+	-- an object's box in screen px (Roblox's top bar included)
+	local function rect(obj)
+		local gui = obj:FindFirstAncestorWhichIsA("LayerCollector")
+		local dy = (gui and gui:IsA("ScreenGui") and not gui.IgnoreGuiInset) and (Mock.TopInset or 0) or 0
+		local p, s = obj.AbsolutePosition, obj.AbsoluteSize
+		return { X = p.X, Y = p.Y + dy, R = p.X + s.X, B = p.Y + s.Y + dy }
+	end
+	local function show(r)
+		return r and fmt("%.1f,%.1f..%.1f,%.1f", r.X, r.Y, r.R, r.B) or "nil"
+	end
+	local function overlap(a, b)
+		return a.X < b.R - 0.5 and b.X < a.R - 0.5 and a.Y < b.B - 0.5 and b.Y < a.B - 0.5
+	end
+	local function inside(a, b, tol)
+		tol = tol or 0.5
+		return a.X >= b.X - tol and a.R <= b.R + tol and a.Y >= b.Y - tol and a.B <= b.B + tol
+	end
+	local function grow(r, d)
+		return { X = r.X - d, Y = r.Y - d, R = r.R + d, B = r.B + d }
+	end
+	local function shown(obj)
+		local cur = obj
+		while cur and not cur:IsA("LayerCollector") do
+			if cur:IsA("GuiObject") and not cur.Visible then
+				return false
+			end
+			cur = cur.Parent
+		end
+		return cur ~= nil and (not cur:IsA("ScreenGui") or cur.Enabled)
+	end
+	-- the product of the UIScales on an object and every GuiObject above it (screen px per design px)
+	local function scaleOf(o)
+		local s, cur = 1, o
+		while cur and not cur:IsA("LayerCollector") do
+			if cur:IsA("GuiObject") then
+				for _, c in ipairs(cur:GetChildren()) do
+					if c:IsA("UIScale") and c.Scale > 0 then
+						s = s * c.Scale
+					end
+				end
+			end
+			cur = cur.Parent
+		end
+		return s
+	end
+	local function capsOf(label)
+		local Theme = shared("Theme")
+		local role = label:GetAttribute("FontRole")
+		local text = tostring(label.Text)
+		if Theme and role and Theme.CapsRoles and Theme.CapsRoles[role] then
+			text = Theme.Caps(text)
+		end
+		return text
+	end
+	-- Theme.Measure at real widths for one-line texts (the mock's is a flat 0.5 em): the cards then fit their words as in
+	-- Roblox. Returns the function that puts the mock's back (smoke_kitb_ui.lua U8.measureReal's rule)
+	local function measureReal()
+		local Theme = shared("Theme")
+		local mockMeasure = Theme.Measure
+		Theme.Measure = function(text, role, size, width)
+			if (tonumber(width) == nil or tonumber(width) >= 4096) and not tostring(text):find("\n") then
+				local font, spare = role, 1
+				text = tostring(text or "")
+				if type(role) == "string" and Theme.Fonts[role] then
+					font, spare = Theme.Fonts[role], Theme.MeasureSpare[role] or 1
+					if Theme.CapsRoles[role] then
+						text = Theme.Caps(text)
+					end
+				end
+				local w = typeof(font) == "EnumItem" and SmokeCommon.RealWidth(text, tonumber(size) or 14, font, true) or nil
+				if w then
+					return Vector2.new(math.ceil(w * spare), tonumber(size) or 14)
+				end
+			end
+			return mockMeasure(text, role, size, width)
+		end
+		return function()
+			Theme.Measure = mockMeasure
+		end
+	end
+	-- a label's text width at its real width, screen px
+	local function realW(label)
+		local Theme = shared("Theme")
+		local font = Theme and Theme.FontOf(label) or label.Font
+		return SmokeCommon.RealWidth(capsOf(label), label.TextSize * scaleOf(label), font, true) or label.TextBounds.X
+	end
+	-- a one-line text reads whole at its real width in its padded box (and is not cut to "...")
+	local function whole(label)
+		local k = scaleOf(label)
+		local pad = label:FindFirstChildOfClass("UIPadding")
+		local inner = label.AbsoluteSize.X - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * k or 0)
+		local w = realW(label)
+		local text = tostring(label.Text)
+		return w <= inner + 0.5 and not text:find("%.%.%.$"), fmt("'%s' %.1f px in %.1f", capsOf(label), w, inner)
+	end
+	-- a one-line label's ink at its real width (screen px), placed by its padding and its TextXAlignment
+	local function inkBox(label)
+		local k = scaleOf(label)
+		local r = rect(label)
+		local pad = label:FindFirstChildOfClass("UIPadding")
+		local l = r.X + (pad and pad.PaddingLeft.Offset * k or 0)
+		local rr = r.R - (pad and pad.PaddingRight.Offset * k or 0)
+		local w = realW(label)
+		local x
+		if label.TextXAlignment == Enum.TextXAlignment.Left then
+			x = l
+		elseif label.TextXAlignment == Enum.TextXAlignment.Right then
+			x = rr - w
+		else
+			x = (l + rr) / 2 - w / 2
+		end
+		return { X = x, Y = r.Y, R = x + w, B = r.B }
+	end
+	-- a kit B block's drawn box: its frame and its wood edge drawn outside it (attribute EdgePx, design px)
+	local function drawn(button)
+		local e = (tonumber(button:GetAttribute("EdgePx")) or 0) * scaleOf(button)
+		return grow(rect(button), e)
+	end
+	-- the kit's green (smoke_kitb_ui.lua U8.green / U8.faceOf)
+	local function faceOf(button)
+		if button.BackgroundTransparency < 0.5 then
+			return button.BackgroundColor3
+		end
+		local face = button:FindFirstChild("Face", true)
+		if face and face:IsA("GuiObject") and face.BackgroundTransparency < 0.5 then
+			return face.BackgroundColor3
+		end
+		return nil
+	end
+	local function sameColor(a, b)
+		return typeof(a) == "Color3" and typeof(b) == "Color3" and math.abs(a.R - b.R) < 0.004 and math.abs(a.G - b.G) < 0.004
+			and math.abs(a.B - b.B) < 0.004
+	end
+	local function isGreen(c)
+		local Sign = shared("Theme").Sign
+		return c ~= nil and (sameColor(c, Sign.Grass) or sameColor(c, Sign.GrassLip) or (c.G > c.R + 0.2 and c.G > c.B + 0.2))
+	end
+	local function greens(root)
+		local out = {}
+		for _, d in ipairs(root and root:GetDescendants() or {}) do
+			if d:IsA("GuiButton") and shown(d) and isGreen(faceOf(d)) then
+				out[#out + 1] = d.Name
+			end
+		end
+		table.sort(out)
+		return out
+	end
+	local function plusLead(button)
+		local icon = button and button:FindFirstChild("LeadIcon")
+		return icon ~= nil and icon:GetAttribute("PixelIcon") == "plus" and shown(icon)
+	end
+
+	local function closeAll()
+		for _, name in ipairs({ "Controllers/PetsController", "Controllers/IndexController", "Controllers/MenuController",
+			"Controllers/DailyController", "Controllers/ShopController", "Controllers/ArenaController", "Controllers/CareController",
+			"Controllers/DungeonController", "Controllers/ObbyController" }) do
+			local m = client(name)
+			if m and type(m.Close) == "function" then
+				pcall(m.Close, true)
+			end
+		end
+		local MMC = client("Controllers/MainMenuController")
+		if MMC and type(MMC.CloseWindows) == "function" then
+			pcall(MMC.CloseWindows)
+		end
+		KC.advance(0.4)
+	end
+	local DGN_EMPTY = { Parties = {}, Record = { Best = 4, Cleared = { true, true, true, true }, Runs = 12, Clears = 7 } }
+	-- runs fn(tag) at a screen size and input in the lobby (no match, no battle, no party, every window closed), with
+	-- Theme.Measure at real widths from before the screen changes, so the HUD and the windows lay out as in Roblox
+	local function at(w, h, touch, label, fn)
+		local Config = shared("Config")
+		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
+		local restore = measureReal()
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = touch, not touch, not touch
+		Mock.SetViewport(w, h)
+		lp:SetAttribute(Config.Attr.InMatch, false)
+		lp:SetAttribute(Config.Attr.InBattle or "InBattle", nil)
+		KC.toClient("MatchState", nil)
+		KC.toClient("PartyState", nil)
+		KC.toClient("DungeonState", "Lobby", DGN_EMPTY)
+		lp:SetAttribute("PortalLocked", nil)
+		closeAll()
+		KC.advance(1.2)
+		local tag = fmt("%s %dx%d", label, w, h)
+		local ok, err = pcall(fn, tag)
+		T.check(ok, tag .. ": the check ran", tostring(err))
+		lp:SetAttribute(Config.Attr.InMatch, false)
+		lp:SetAttribute(Config.Attr.InBattle or "InBattle", nil)
+		KC.toClient("MatchState", nil)
+		KC.toClient("PartyState", nil)
+		KC.toClient("DungeonState", "Lobby", DGN_EMPTY)
+		lp:SetAttribute("PortalLocked", nil)
+		closeAll()
+		restore()
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
+		Mock.SetViewport(old[1], old[2])
+		KC.advance(0.6)
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the invite answer (the mock's doubles, the HUD's hook): nil-safe on a base that has neither
+	------------------------------------------------------------------------------------------------------------------
+	local function hud()
+		return client("Controllers/HudController")
+	end
+	local function inv()
+		return rawget(Mock, "Invite")
+	end
+	local function hasHook()
+		local H = hud()
+		return H ~= nil and type(H._inviteAsk) == "function"
+	end
+	-- the answer to give from now on (knobs: Can, Fail, Latency), then the HUD asks again (no hook: nothing happens)
+	local function answer(knobs)
+		local I = inv()
+		if type(I) == "table" then
+			for k, v in pairs(knobs or {}) do
+				I[k] = v
+			end
+		end
+		local H = hud()
+		if H and type(H._inviteAsk) == "function" then
+			pcall(H._inviteAsk)
+		end
+		KC.advance(0.4)
+	end
+	-- the world goes on with the default answer (true), asked again
+	local function settle(name)
+		if type(rawget(Mock, "InviteReset")) == "function" then
+			pcall(Mock.InviteReset)
+		end
+		local H = hud()
+		if H and type(H._inviteAsk) == "function" then
+			pcall(H._inviteAsk)
+		end
+		KC.advance(0.4)
+		KC.flushErrors(name)
+		KC.flushWarnings(name)
+	end
+	local function prompts()
+		local I = inv()
+		return (type(I) == "table" and type(I.Prompts) == "table") and #I.Prompts or -1
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the two cards
+	------------------------------------------------------------------------------------------------------------------
+	local LONG = { "BuddyBuilderMaster77", "MegaWolfWarrior_2009", "QuietFallenFriend_01" }
+	-- the obby's party payload (the server's PortalService.buildPartyState shape): n of max players, me first, the leader
+	-- me or Buddy (77); long: the others' 20-character names (two rows of chips); old: the older payload (no Level)
+	local function obbyState(n, max, leader, long, old)
+		local players = { { UserId = lp.UserId, Name = lp.Name } }
+		for i = 2, n do
+			players[i] = { UserId = 75 + i, Name = long and LONG[i - 1] or (i == 2 and "Buddy" or ("Pal" .. i)) }
+		end
+		local s = { PortalId = "Obby", Level = "Medium", Stars = 2, DifficultyName = "Medium", LeaderUserId = leader and lp.UserId or 77,
+			Players = players, Max = max, Locked = true }
+		if old then
+			s.Level = nil
+			s.PortalId = "Medium"
+			s.LeaderUserId = nil
+		end
+		return s
+	end
+	local function sendObby(n, max, leader, long, old)
+		KC.toClient("PartyState", obbyState(n, max, leader, long, old))
+		lp:SetAttribute("PortalLocked", "Obby")
+		KC.advance(1.2)
+	end
+	local function obbyCard()
+		local g = pg():FindFirstChild("NimbusHud")
+		local panel = g and g:FindFirstChild("PartyPanel", true)
+		if not panel then
+			return nil
+		end
+		local inner = panel:FindFirstChild("Inner", true)
+		local c = { Root = panel, Inner = inner }
+		for _, n in ipairs({ "Icon", "Title", "LeaveParty", "InviteParty", "Status", "Count", "Players", "Level", "ChangeLevel" }) do
+			c[n] = inner and inner:FindFirstChild(n) or nil
+		end
+		return c
+	end
+	local function inviteShown(btn)
+		return btn ~= nil and btn:IsA("GuiButton") and shown(btn) and btn.AbsoluteSize.X > 0
+	end
+
+	-- the Dungeon window with a party: party (a member of 2, floor 3), leader (3 members, floor 4), full (a member of 4,
+	-- Max 4), none (no party); the payloads of tools/dump_gui.lua's DGC.dungeon
+	local function dungeonLobby(view)
+		local me = lp.UserId
+		local lobby = { Parties = { { Leader = 501, LeaderName = "StormChaser", Floor = 3, Count = 2, Max = 4, Open = true, InRun = false } },
+			Record = { Best = 4, Cleared = { true, true, true, true }, Runs = 12, Clears = 7 }, Max = 4 }
+		if view == "party" then
+			lobby.Mine = { Leader = 501, Floor = 3, Members = { { UserId = 501, Name = "StormChaser", Ready = true, Power = 420 },
+				{ UserId = me, Name = lp.Name, Ready = false, Power = 310 } } }
+		elseif view == "leader" then
+			lobby.Mine = { Leader = me, Floor = 4, Countdown = 24, Members = { { UserId = me, Name = lp.Name, Ready = true, Power = 310 },
+				{ UserId = 501, Name = "StormChaser", Ready = true, Power = 420 }, { UserId = 502, Name = "CloudyKnight", Ready = false, Power = 188 } } }
+		elseif view == "full" then
+			lobby.Mine = { Leader = 501, Floor = 3, Members = { { UserId = 501, Name = "StormChaser", Ready = true, Power = 420 },
+				{ UserId = me, Name = lp.Name, Ready = false, Power = 310 }, { UserId = 502, Name = "CloudyKnight", Ready = false, Power = 188 },
+				{ UserId = 503, Name = "PuddleFan", Ready = true, Power = 260 } } }
+		end
+		return lobby
+	end
+	local function openDungeon(view)
+		KC.toClient("DungeonState", "Lobby", dungeonLobby(view))
+		KC.advance(0.3)
+		local DC = client("Controllers/DungeonController")
+		if DC and type(DC.IsOpen) == "function" and DC.IsOpen() then
+			KC.advance(0.6) -- the window's tick rebuilds the box
+			return
+		end
+		KC.toClient("OpenPanel", "Dungeon", { Floor = 3 })
+		KC.advance(1.5)
+	end
+	local function closeDungeon()
+		local DC = client("Controllers/DungeonController")
+		if DC and type(DC.Close) == "function" then
+			pcall(DC.Close)
+		end
+		KC.toClient("DungeonState", "Lobby", DGN_EMPTY)
+		KC.advance(0.6)
+	end
+	local ROW_LETTER = { Title = "T", Buttons = "B", Countdown = "C", TeamFaces = "F" }
+	local function dungeonCard()
+		local g = pg():FindFirstChild("NimbusDungeon")
+		local holder = g and g:FindFirstChild("Window_Dungeon", true)
+		local party = holder and holder:FindFirstChild("Party", true)
+		if not (holder and party and party:IsA("ScrollingFrame")) then
+			return nil
+		end
+		local c = { Gui = g, Holder = holder, Party = party, Floors = holder:FindFirstChild("Floors", true), Footer = holder:FindFirstChild("Footer", true) }
+		c.Content = party.Parent
+		c.Title = party:FindFirstChild("Title")
+		c.Invite = party:FindFirstChild("InviteButton", true)
+		c.Buttons = party:FindFirstChild("Buttons")
+		c.Ready = c.Buttons and (c.Buttons:FindFirstChild("ReadyButton") or c.Buttons:FindFirstChild("StartButton"))
+		c.Leave = c.Buttons and c.Buttons:FindFirstChild("LeaveButton")
+		c.Countdown = party:FindFirstChild("Countdown")
+		local rows = {}
+		for _, d in ipairs(party:GetChildren()) do
+			if d:IsA("GuiObject") and d.Visible and d.LayoutOrder > 0 then
+				rows[#rows + 1] = d
+			end
+		end
+		table.sort(rows, function(a, b)
+			if a.LayoutOrder ~= b.LayoutOrder then
+				return a.LayoutOrder < b.LayoutOrder
+			end
+			return a.Name < b.Name
+		end)
+		c.Rows = rows
+		return c
+	end
+	local function rowLetter(d)
+		return ROW_LETTER[d.Name] or (d.Name:match("^Member") and "M") or (d.Name:match("^Open") and "O") or (d.LayoutOrder == 2 and "F") or "?"
+	end
+	-- the rows the box shows whole (their top inside the box): "T B F C M ..."
+	local function rowsShown(c)
+		local box = rect(c.Party)
+		local out = {}
+		for _, d in ipairs(c.Rows) do
+			local r = rect(d)
+			if r.Y < box.B - 0.5 then
+				out[#out + 1] = rowLetter(d)
+			end
+		end
+		return table.concat(out, " ")
+	end
+	-- every row whose top is in the box is whole in it -> ok, what was cut
+	local function rowsWhole(c)
+		local box = rect(c.Party)
+		local cut = {}
+		for _, d in ipairs(c.Rows) do
+			local r = rect(d)
+			if r.Y < box.B - 0.5 and r.B > box.B + 0.5 then
+				cut[#cut + 1] = d.Name .. " " .. show(r)
+			end
+		end
+		return #cut == 0, table.concat(cut, "; ") .. " | box " .. show(box)
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_i6_mock_doubles
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i6_mock_doubles = guarded("hc_i6_mock_doubles", function()
+		local I = inv()
+		if not T.check(type(I) == "table", "i6 doubles: Mock.Invite exists (the SocialService doubles' knobs)", type(I)) then
+			return
+		end
+		T.check(type(rawget(Mock, "InviteReset")) == "function", "i6 doubles: Mock.InviteReset exists")
+		local saved = {}
+		for k, v in pairs(I) do
+			saved[k] = v
+		end
+		local savedPrompts = {}
+		for i, p in ipairs(type(I.Prompts) == "table" and I.Prompts or {}) do
+			savedPrompts[i] = p
+		end
+		local okS, Social = pcall(function()
+			return game:GetService("SocialService")
+		end)
+		if not T.check(okS and Social ~= nil, "i6 doubles: (setup) SocialService answers GetService") then
+			return
+		end
+		local function has(name)
+			local ok, f = pcall(function()
+				return Social[name]
+			end)
+			return ok and type(f) == "function"
+		end
+		local okM = T.check(has("CanSendGameInviteAsync") and has("PromptGameInvite"), "i6 doubles: SocialService has CanSendGameInviteAsync and PromptGameInvite")
+		if okM then
+			local calls = tonumber(I.CanCalls) or 0
+			local ok1, a1 = pcall(function()
+				return Social:CanSendGameInviteAsync(lp)
+			end)
+			T.check(ok1 and a1 == true, "i6 doubles: the default answer is true (Roblox's usual one)", tostring(a1))
+			I.Can = false
+			local ok2, a2 = pcall(function()
+				return Social:CanSendGameInviteAsync(lp)
+			end)
+			T.check(ok2 and a2 == false, "i6 doubles: Can = false answers false", tostring(a2))
+			I.Can, I.Fail = true, true
+			local ok3, e3 = pcall(function()
+				return Social:CanSendGameInviteAsync(lp)
+			end)
+			T.check(not ok3, "i6 doubles: Fail = true raises (caught by pcall)", tostring(e3))
+			T.check(I.CanCalls == calls + 3, "i6 doubles: every call is counted, the failed one too", fmt("%s -> %s", tostring(calls), tostring(I.CanCalls)))
+			I.Fail = false
+			local ok4 = pcall(function()
+				return Social:CanSendGameInviteAsync("me")
+			end)
+			T.check(not ok4, "i6 doubles: a non-Player argument raises")
+			-- a late answer: Latency fake seconds, in a spawned thread
+			I.Latency = 2
+			local got, done = nil, false
+			task.spawn(function()
+				local ok, a = pcall(function()
+					return Social:CanSendGameInviteAsync(lp)
+				end)
+				got, done = ok and a, true
+			end)
+			T.check(not done, "i6 doubles: Latency = 2 does not answer at once")
+			Mock.Advance(1.9)
+			T.check(not done, "i6 doubles: Latency = 2 has not answered at 1.9 fake seconds")
+			Mock.Advance(0.3)
+			T.check(done and got == true, "i6 doubles: Latency = 2 answers after 2 fake seconds", tostring(got))
+			I.Latency = 0
+			-- the prompt
+			local before = type(I.Prompts) == "table" and #I.Prompts or -1
+			local ok5 = pcall(function()
+				Social:PromptGameInvite(lp)
+			end)
+			local last = type(I.Prompts) == "table" and I.Prompts[#I.Prompts] or nil
+			T.check(ok5 and before >= 0 and #I.Prompts == before + 1 and type(last) == "table" and last.Player == lp,
+				"i6 doubles: PromptGameInvite appends one entry with the player", fmt("%d -> %d", before, type(I.Prompts) == "table" and #I.Prompts or -1))
+			I.PromptFail = true
+			local ok6 = pcall(function()
+				Social:PromptGameInvite(lp)
+			end)
+			T.check(not ok6 and #I.Prompts == before + 1, "i6 doubles: PromptFail = true raises and appends nothing")
+			I.PromptFail = false
+			local ok7 = pcall(function()
+				Social:PromptGameInvite(nil)
+			end)
+			T.check(not ok7 and #I.Prompts == before + 1, "i6 doubles: PromptGameInvite with a non-Player argument raises and appends nothing")
+		end
+		-- InviteReset puts the knobs back to their defaults
+		if type(rawget(Mock, "InviteReset")) == "function" then
+			I.Can, I.Fail, I.Latency, I.PromptFail = false, true, 9, true
+			pcall(Mock.InviteReset)
+			local J = inv()
+			T.check(J.Can == true and J.Fail == false and J.Latency == 0 and J.PromptFail == false and J.CanCalls == 0
+				and type(J.Prompts) == "table" and #J.Prompts == 0, "i6 doubles: Mock.InviteReset puts all six knobs back to their defaults")
+		end
+		-- put Mock.Invite back exactly as it was found (the counts included)
+		local J = inv()
+		for k in pairs(J) do
+			J[k] = nil
+		end
+		for k, v in pairs(saved) do
+			J[k] = v
+		end
+		J.Prompts = savedPrompts
+		local same = true
+		for k, v in pairs(saved) do
+			if k ~= "Prompts" and J[k] ~= v then
+				same = false
+			end
+		end
+		T.check(same and #J.Prompts == #savedPrompts, "i6 doubles: Mock.Invite is back as the scenario found it (the counts included)")
+		KC.flushErrors("hc_i6_mock_doubles")
+		KC.flushWarnings("hc_i6_mock_doubles")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the Obby panel's block at one size: shown with its look and its place, the panel's box the same as with false
+	------------------------------------------------------------------------------------------------------------------
+	-- -> the card read with the answer true (nil when the panel does not show)
+	local function obbyShownChecks(tag, phone)
+		local c = obbyCard()
+		if not T.check(c ~= nil and shown(c.Root), tag .. ": (setup) the party panel shows") then
+			return nil
+		end
+		local b = c.InviteParty
+		if not T.check(inviteShown(b), tag .. ": InviteParty shows on the panel's title row") then
+			return c
+		end
+		local k = scaleOf(b)
+		T.check(b:IsA("TextButton") and b.Parent == c.Inner, tag .. ": InviteParty is a TextButton in the panel's Inner (a sibling of Title and LeaveParty)")
+		T.check(b.Text == "Invite" and plusLead(b), tag .. ": it reads \"Invite\" with the kit's plus as its lead icon", fmt("'%s'", tostring(b.Text)))
+		T.check(isGreen(faceOf(b)), tag .. ": its face is the kit's green", tostring(faceOf(b)))
+		local ok, how = whole(b)
+		T.check(ok, tag .. ": its word is whole at real widths", how)
+		local leave = c.LeaveParty
+		if T.check(leave ~= nil and shown(leave), tag .. ": (setup) LeaveParty shows") then
+			local bd, ld = drawn(b), drawn(leave)
+			local gap = ld.X - bd.R
+			if phone then
+				T.check(gap >= 4 - 0.5, tag .. ": Invite is left of Leave, their drawn boxes 4 px or more apart", fmt("gap %.1f", gap))
+			else
+				T.check(gap >= 6 - 0.5 and gap <= 12 + 0.5, tag .. ": Invite is left of Leave with 6 to 12 px between their drawn boxes", fmt("gap %.1f", gap))
+			end
+			local br, lr = rect(b), rect(leave)
+			T.check(math.abs((br.B - br.Y) - (lr.B - lr.Y)) <= 0.5 and math.abs((br.Y + br.B) / 2 - (lr.Y + lr.B) / 2) <= 0.5,
+				tag .. ": Invite is as tall as Leave, on the same centre", fmt("invite %s, leave %s", show(br), show(lr)))
+		end
+		T.check(inside(drawn(b), rect(c.Root)), tag .. ": the block is inside the panel", fmt("%s in %s", show(drawn(b)), show(rect(c.Root))))
+		if T.check(c.Title ~= nil and shown(c.Title), tag .. ": (setup) the title shows") then
+			local okT, howT = whole(c.Title)
+			local up = capsOf(c.Title)
+			T.check(okT and (up == "SKY OBBY" or up == "OBBY"), tag .. ": the title reads SKY OBBY or OBBY, whole at real widths", howT)
+			local ink = inkBox(c.Title)
+			T.check(ink.R <= drawn(b).X - 4 + 0.5, tag .. ": the title's words end 4 px or more left of the block", fmt("ink %s, block %s", show(ink), show(drawn(b))))
+			T.check(c.Title.TextSize * scaleOf(c.Title) >= 14.4 - 0.01, tag .. ": the title is 14.4 px or more", fmt("%.1f", c.Title.TextSize * scaleOf(c.Title)))
+		end
+		T.check(b.TextSize * k >= 14.4 - 0.01, tag .. ": the block's text is 14.4 px or more on the screen", fmt("%.1f", b.TextSize * k))
+		-- no two of Icon, Title (its words), Invite, Leave, Change overlap
+		local parts = {}
+		if c.Icon and shown(c.Icon) then
+			parts[#parts + 1] = { "Icon", rect(c.Icon) }
+		end
+		if c.Title and shown(c.Title) then
+			parts[#parts + 1] = { "Title", inkBox(c.Title) }
+		end
+		parts[#parts + 1] = { "Invite", drawn(b) }
+		if leave and shown(leave) then
+			parts[#parts + 1] = { "Leave", drawn(leave) }
+		end
+		if c.ChangeLevel and shown(c.ChangeLevel) then
+			parts[#parts + 1] = { "Change", drawn(c.ChangeLevel) }
+		end
+		local clash = {}
+		for i = 1, #parts do
+			for j = i + 1, #parts do
+				if overlap(parts[i][2], parts[j][2]) then
+					clash[#clash + 1] = parts[i][1] .. " / " .. parts[j][1]
+				end
+			end
+		end
+		T.check(#clash == 0, tag .. ": Icon, Title, Invite, Leave and Change: no two overlap", table.concat(clash, "; "))
+		if phone then
+			local br = rect(b)
+			T.check(br.B - br.Y >= 44 - 0.01 and br.R - br.X >= 44 - 0.01, tag .. ": the block is 44 px or more tall and wide on the screen (a thumb target)", show(br))
+		end
+		return c
+	end
+	-- the panel's box and its title row read with the answer as it is now: { Root = rect, Title = rect, TitleText }
+	local function obbyBoxes()
+		local c = obbyCard()
+		if not c then
+			return nil
+		end
+		local out = { Root = rect(c.Root), Leave = c.LeaveParty and rect(c.LeaveParty) or nil }
+		if c.Title then
+			out.Title, out.TitleText = rect(c.Title), c.Title.Text
+		end
+		return out
+	end
+	local function sameBox(a, b, tol)
+		tol = tol or 0.5
+		return a ~= nil and b ~= nil and math.abs(a.X - b.X) <= tol and math.abs(a.Y - b.Y) <= tol and math.abs(a.R - b.R) <= tol and math.abs(a.B - b.B) <= tol
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_i6_invite_plank (client world, a PC-built HUD)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i6_invite_plank = guarded("hc_i6_invite_plank", function()
+		local H = hud()
+		local DC = client("Controllers/DungeonController")
+		if not T.check(H ~= nil and DC ~= nil and KC ~= nil, "i6 plank: (setup) HudController, DungeonController and the client helpers load") then
+			return
+		end
+		local I = inv()
+		-- 1. setup: the doubles and the hooks
+		T.check(type(I) == "table", "i6 plank: (setup) the mock's SocialService doubles exist (Mock.Invite)")
+		for _, n in ipairs({ "CanInvite", "PromptInvite", "OnInviteChanged", "_inviteAsk" }) do
+			T.check(type(H[n]) == "function", "i6 plank: (setup) HudController." .. n .. " exists")
+		end
+		-- 2. once a session: the boot's question and nothing else, with no hook call
+		T.check(type(I) == "table" and I.CanCalls == 1, "i6 plank: once a session: one CanSendGameInviteAsync call so far (the boot's)",
+			type(I) == "table" and tostring(I.CanCalls) or "no doubles")
+		at(1280, 720, false, "i6 plank once", function(tag)
+			for _ = 1, 3 do
+				sendObby(2, 4, false)
+				KC.toClient("PartyState", nil)
+				KC.advance(0.6)
+			end
+			for _ = 1, 3 do
+				openDungeon("party")
+				closeDungeon()
+			end
+			Mock.SetViewport(1920, 1080)
+			KC.advance(1)
+			local Config = shared("Config")
+			lp:SetAttribute(Config.Attr.InMatch, true)
+			KC.toClient("MatchState", KC.matchState({}))
+			KC.advance(1.5)
+			KC.toClient("MatchState", nil)
+			lp:SetAttribute(Config.Attr.InMatch, false)
+			KC.advance(1)
+			T.check(type(I) == "table" and I.CanCalls == 1, tag .. ": once a session: still one call after the pad three times, the Dungeon party three times, a new size and a match",
+				type(I) == "table" and tostring(I.CanCalls) or "no doubles")
+		end)
+
+		for _, s in ipairs({ { 1920, 1080 }, { 1280, 720 } }) do
+			at(s[1], s[2], false, "i6 plank pc", function(tag)
+				-- 3. shown, the Obby panel: a member and the leader, 2 of 4; the panel's box against the answer false
+				for _, leader in ipairs({ false, true }) do
+					local who = tag .. (leader and " leader" or " member")
+					answer({ Can = false })
+					sendObby(2, 4, leader)
+					local off = obbyBoxes()
+					local cOff = obbyCard()
+					T.check(cOff ~= nil and not inviteShown(cOff.InviteParty), who .. ": with the answer false no block shows")
+					answer({ Can = true })
+					KC.advance(0.4)
+					local c = obbyShownChecks(who, false)
+					local on = obbyBoxes()
+					T.check(off ~= nil and on ~= nil and sameBox(off.Root, on.Root), who .. ": the panel's box is the same with the block and with the answer false",
+						fmt("false %s, true %s", show(off and off.Root), show(on and on.Root)))
+					T.check(off ~= nil and on ~= nil and sameBox(off.Leave, on.Leave), who .. ": Leave does not move", fmt("false %s, true %s", show(off and off.Leave), show(on and on.Leave)))
+					-- 4. a click prompts once (a 0.8 s lock), no remote; a failed prompt raises nothing
+					if c and inviteShown(c.InviteParty) and not leader then
+						local n0 = prompts()
+						local leaves = #KC.serverCalls("LeaveParty")
+						Mock.Click(c.InviteParty)
+						KC.advance(0.1)
+						local last = type(I) == "table" and I.Prompts[#I.Prompts] or nil
+						T.check(n0 >= 0 and prompts() == n0 + 1 and type(last) == "table" and last.Player == lp, who .. ": a click calls PromptGameInvite once, with the local player",
+							fmt("%d -> %d", n0, prompts()))
+						Mock.Click(c.InviteParty)
+						KC.advance(0.1)
+						T.check(prompts() == n0 + 1, who .. ": a second click inside 0.8 s adds nothing", fmt("%d", prompts()))
+						KC.advance(1)
+						Mock.Click(c.InviteParty)
+						KC.advance(0.1)
+						T.check(prompts() == n0 + 2, who .. ": a click a second later prompts again", fmt("%d", prompts()))
+						T.check(#KC.serverCalls("LeaveParty") == leaves, who .. ": no remote is fired by the block (LeaveParty unchanged)")
+						-- a failed prompt: no script error, one warning, the block stays
+						KC.flushErrors("hc_i6_invite_plank")
+						KC.flushWarnings("hc_i6_invite_plank")
+						local errs = #Mock.Errors
+						local warned = {}
+						local realWarn = rawget(_G, "warn")
+						rawset(_G, "warn", function(...)
+							local parts = {}
+							for i = 1, select("#", ...) do
+								parts[#parts + 1] = tostring((select(i, ...)))
+							end
+							warned[#warned + 1] = table.concat(parts, " ")
+						end)
+						I.PromptFail = true
+						KC.advance(1)
+						local okClick = pcall(Mock.Click, c.InviteParty)
+						KC.advance(0.2)
+						I.PromptFail = false
+						rawset(_G, "warn", realWarn)
+						T.check(okClick and #Mock.Errors == errs, who .. ": with PromptFail a click raises nothing (no script error)", fmt("%d new errors", #Mock.Errors - errs))
+						T.check(#warned <= 1, who .. ": a failed prompt warns at most once", table.concat(warned, " | "))
+						T.check(inviteShown(c.InviteParty) and prompts() == n0 + 2, who .. ": after a failed prompt the block stays and nothing was recorded")
+					end
+				end
+				-- 5. full / not the obby
+				answer({ Can = false })
+				sendObby(4, 4, true)
+				local fullOff = obbyBoxes()
+				answer({ Can = true })
+				KC.advance(0.4)
+				local cf = obbyCard()
+				local fullOn = obbyBoxes()
+				T.check(cf ~= nil and not inviteShown(cf.InviteParty), tag .. ": a full party (4 of 4): no block")
+				T.check(fullOff ~= nil and fullOn ~= nil and sameBox(fullOff.Title, fullOn.Title) and fullOff.TitleText == fullOn.TitleText,
+					tag .. ": a full party's title row is the answer-false row", fmt("%s '%s' / %s '%s'", show(fullOff and fullOff.Title), tostring(fullOff and fullOff.TitleText),
+						show(fullOn and fullOn.Title), tostring(fullOn and fullOn.TitleText)))
+				sendObby(3, 4, true)
+				local c3 = obbyCard()
+				T.check(c3 ~= nil and inviteShown(c3.InviteParty), tag .. ": 3 of 4: the block shows again")
+				sendObby(2, 2, false)
+				local c2 = obbyCard()
+				T.check(c2 ~= nil and not inviteShown(c2.InviteParty), tag .. ": Max = 2 with 2 players: no block")
+				sendObby(2, 4, false, false, true)
+				local co = obbyCard()
+				T.check(co ~= nil and shown(co.Root) and not inviteShown(co.InviteParty), tag .. ": the older payload (no Level): no block")
+				KC.toClient("PartyState", nil)
+				KC.advance(0.6)
+
+				-- 7. the Dungeon card, the member's view and the leader's
+				for _, view in ipairs({ "party", "leader" }) do
+					local vt = tag .. " dungeon:" .. view
+					answer({ Can = false })
+					openDungeon(view)
+					local off = dungeonCard()
+					local offBoxes = {}
+					if off then
+						offBoxes.Floors = off.Floors and rect(off.Floors)
+						offBoxes.Party = rect(off.Party)
+						offBoxes.Footer = off.Footer and rect(off.Footer)
+						for _, d in ipairs(off.Rows) do
+							offBoxes[d.Name] = rect(d)
+						end
+					end
+					T.check(off ~= nil and not inviteShown(off.Invite), vt .. ": with the answer false no block in the party box")
+					answer({ Can = true })
+					KC.advance(0.6)
+					local c = dungeonCard()
+					if T.check(c ~= nil and inviteShown(c.Invite), vt .. ": InviteButton shows in the party box") then
+						local b = c.Invite
+						T.check(b.Text == "Invite" and plusLead(b) and isGreen(faceOf(b)), vt .. ": it reads \"Invite\" with the plus, green", fmt("'%s'", tostring(b.Text)))
+						local okW, howW = whole(b)
+						T.check(okW, vt .. ": its word is whole at real widths", howW)
+						local br = rect(b)
+						local rowR = c.Countdown and rect(c.Countdown).R or nil
+						T.check(rowR ~= nil and math.abs(br.R - rowR) <= 1, vt .. ": its right edge is the title row's right edge", fmt("block %s, row right %s", show(br), tostring(rowR)))
+						if T.check(c.Title ~= nil, vt .. ": (setup) the title") then
+							local tr = rect(c.Title)
+							T.check(math.abs((br.Y + br.B) / 2 - (tr.Y + tr.B) / 2) <= 1, vt .. ": the block is on the title's centre", fmt("block %s, title %s", show(br), show(tr)))
+							local want = view == "party" and "Party \194\183 Floor 3 \194\183 Flooded Vaults" or "Your party \194\183 Floor 4 \194\183 Frozen Crypt"
+							local okT, howT = whole(c.Title)
+							T.check(c.Title.Text == want and okT, vt .. ": the title reads the full '" .. want .. "', whole", howT .. " '" .. tostring(c.Title.Text) .. "'")
+							local ink = inkBox(c.Title)
+							T.check(ink.R <= drawn(b).X - 6 + 0.5, vt .. ": the title's words end 6 px or more left of the block", fmt("ink %s, block %s", show(ink), show(drawn(b))))
+						end
+						local g = greens(c.Gui)
+						local wantG = view == "party" and "InviteButton, ReadyButton" or "InviteButton, StartButton"
+						T.check(table.concat(g, ", ") == wantG, vt .. ": the window's green buttons are exactly " .. wantG .. " (design 17's exception)", table.concat(g, ", "))
+						-- PC does not grow: every other box equal with the block and with false
+						local moved = {}
+						for _, pair in ipairs({ { "Floors", c.Floors }, { "Party", c.Party }, { "Footer", c.Footer } }) do
+							if pair[2] and not sameBox(offBoxes[pair[1]], rect(pair[2])) then
+								moved[#moved + 1] = pair[1] .. " " .. show(offBoxes[pair[1]]) .. " -> " .. show(rect(pair[2]))
+							end
+						end
+						for _, d in ipairs(c.Rows) do
+							local before = offBoxes[d.Name]
+							local now = rect(d)
+							if d.Name == "Title" then
+								if not before or math.abs(before.Y - now.Y) > 0.5 or math.abs(before.B - now.B) > 0.5 or math.abs(before.X - now.X) > 0.5 then
+									moved[#moved + 1] = "Title (other than its width) " .. show(before) .. " -> " .. show(now)
+								end
+							elseif not sameBox(before, now) then
+								moved[#moved + 1] = d.Name .. " " .. show(before) .. " -> " .. show(now)
+							end
+						end
+						T.check(#moved == 0, vt .. ": PC does not grow: Floors, Party, every row of the box and the Footer as with the answer false; only the title is narrower",
+							table.concat(moved, "; "))
+						-- a click prompts once (the lock)
+						local n0 = prompts()
+						Mock.Click(b)
+						KC.advance(0.1)
+						Mock.Click(b)
+						KC.advance(0.1)
+						T.check(n0 >= 0 and prompts() == n0 + 1, vt .. ": a click prompts once; a second inside 0.8 s adds nothing", fmt("%d -> %d", n0, prompts()))
+						KC.advance(1)
+					end
+					closeDungeon()
+				end
+				-- a full party (4 of Max 4) and no party
+				openDungeon("full")
+				local cfull = dungeonCard()
+				T.check(cfull ~= nil and not inviteShown(cfull.Invite), tag .. " dungeon:full: 4 members of Max 4: no block")
+				T.check(cfull ~= nil and cfull.Title ~= nil and math.abs((rect(cfull.Title).B - rect(cfull.Title).Y) - 26 * scaleOf(cfull.Title)) <= 0.5,
+					tag .. " dungeon:full: the title row stays 26 design px")
+				closeDungeon()
+				openDungeon("none")
+				local cn = dungeonCard()
+				T.check(cn ~= nil and cn.Party:FindFirstChild("InviteButton", true) == nil, tag .. " dungeon:none: no party, no InviteButton (SOLO / PARTY as today)")
+				closeDungeon()
+			end)
+		end
+
+		-- 6. false, error, late: both cards follow the answer with no new PartyState or DungeonState sent
+		at(1920, 1080, false, "i6 plank answer", function(tag)
+			sendObby(2, 4, false)
+			openDungeon("party")
+			local function both()
+				local o, d = obbyCard(), dungeonCard()
+				return o ~= nil and inviteShown(o.InviteParty), d ~= nil and inviteShown(d.Invite)
+			end
+			local o0, d0 = both()
+			T.check(o0 and d0, tag .. ": (setup) with the default answer both blocks show", fmt("obby %s, dungeon %s", tostring(o0), tostring(d0)))
+			answer({ Can = false })
+			local o1, d1 = both()
+			T.check(not o1 and not d1, tag .. ": Can = false then a new question: hidden on both cards", fmt("obby %s, dungeon %s", tostring(o1), tostring(d1)))
+			T.check(hasHook() and H.CanInvite() == false, tag .. ": CanInvite() is false")
+			answer({ Can = true })
+			KC.advance(0.6)
+			local errs = #Mock.Errors
+			answer({ Fail = true })
+			KC.advance(0.6)
+			local o2, d2 = both()
+			T.check(not o2 and not d2 and #Mock.Errors == errs, tag .. ": the question raises: hidden on both cards, no script error",
+				fmt("obby %s, dungeon %s, %d new errors", tostring(o2), tostring(d2), #Mock.Errors - errs))
+			if type(I) == "table" then
+				I.Fail = false
+				I.Latency = 5
+				I.Can = true
+			end
+			local now0 = Mock.Clock.now
+			if hasHook() then
+				pcall(H._inviteAsk)
+			end
+			T.check(hasHook() and Mock.Clock.now == now0 and H.CanInvite() == false, tag .. ": a late answer: _inviteAsk() returns at once (the mock clock unchanged), CanInvite() false meanwhile")
+			local sent = #Mock.RemoteLog
+			KC.advance(4.9)
+			local o3, d3 = both()
+			T.check(not o3 and not d3, tag .. ": a late answer: still hidden at 4.9 s", fmt("obby %s, dungeon %s", tostring(o3), tostring(d3)))
+			KC.advance(0.3)
+			local o4, d4 = both()
+			T.check(o4 and d4, tag .. ": at 5.1 s the block shows on the open Obby panel and in the open Dungeon box", fmt("obby %s, dungeon %s", tostring(o4), tostring(d4)))
+			local states = 0
+			for i = sent + 1, #Mock.RemoteLog do
+				local e = Mock.RemoteLog[i]
+				if e.kind ~= "server" and (e.remote == "PartyState" or e.remote == "DungeonState") then
+					states = states + 1
+				end
+			end
+			T.check(states == 0, tag .. ": ... with no new PartyState or DungeonState sent", tostring(states))
+			if type(I) == "table" then
+				I.Latency = 0
+			end
+			closeDungeon()
+		end)
+
+		-- 8. no third place: the run card, the obby picker, the match panel
+		at(1920, 1080, false, "i6 plank third place", function(tag)
+			local Config = shared("Config")
+			local function noInvite(root, what)
+				local bad = {}
+				for _, d in ipairs(root and root:GetDescendants() or {}) do
+					if d:IsA("GuiButton") and d.Name:match("^Invite") then
+						bad[#bad + 1] = d:GetFullName()
+					elseif (d:IsA("TextLabel") or d:IsA("TextButton")) and tostring(d.Text):find("Invite", 1, true) then
+						bad[#bad + 1] = d.Name .. " '" .. d.Text .. "'"
+					end
+				end
+				T.check(root ~= nil and #bad == 0, tag .. ": " .. what .. " holds no Invite button and no text \"Invite\"", root and table.concat(bad, "; ") or "not found")
+			end
+			-- the run card (the dungeon:run payload)
+			KC.toClient("DungeonState", "Lobby", dungeonLobby("party"))
+			lp:SetAttribute(Config.Attr.InBattle or "InBattle", "D96")
+			KC.toClient("DungeonState", "Run", { RunId = "D96", Floor = 3, Name = "Flooded Vaults", Element = "Water", Room = 2, RoomCount = 4, Wave = 2, Waves = 2,
+				State = "Fight", Members = { { UserId = lp.UserId, Name = lp.Name, Downed = false, Left = false }, { UserId = 501, Name = "StormChaser", Downed = true, Left = false } },
+				Joinable = true })
+			KC.advance(1)
+			noInvite(pg():FindFirstChild("NimbusDungeonRun"), "the run card (NimbusDungeonRun)")
+			KC.toClient("DungeonState", "End", { Floor = 3, Name = "Flooded Vaults", Cleared = false, Reason = "Quit", Room = 2, Totals = { Cash = 0, Tokens = 0, Xp = 0, Gems = 0 } })
+			lp:SetAttribute(Config.Attr.InBattle or "InBattle", nil)
+			KC.advance(0.6)
+			local runGui = pg():FindFirstChild("NimbusDungeonRun")
+			local ok = runGui and runGui:FindFirstChild("OkButton", true)
+			if ok and shown(ok) then
+				pcall(Mock.Click, ok)
+			end
+			KC.advance(0.6)
+			-- the obby picker the leader's Change opens
+			sendObby(2, 4, true)
+			if type(H._onChangeLevel) == "function" then
+				pcall(H._onChangeLevel)
+			end
+			KC.advance(1.2)
+			noInvite(pg():FindFirstChild("NimbusObby"), "the obby picker (NimbusObby)")
+			closeAll()
+			KC.toClient("PartyState", nil)
+			KC.advance(0.6)
+			-- the match panel
+			lp:SetAttribute(Config.Attr.InMatch, true)
+			KC.toClient("MatchState", KC.matchState({}))
+			KC.advance(1.5)
+			local hudGui = pg():FindFirstChild("NimbusHud")
+			noInvite(hudGui and hudGui:FindFirstChild("MatchPanel", true), "the match panel")
+		end)
+		settle("hc_i6_invite_plank")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_i6_invite_plank_phone (phone world, a touch-built HUD)
+	------------------------------------------------------------------------------------------------------------------
+	local PHONE_SIZES = { { 844, 390 }, { 896, 414 }, { 640, 360 }, { 667, 375 }, { 568, 320 }, { 390, 844 }, { 360, 640 }, { 1024, 768, "tablet" } }
+	S.hc_i6_invite_plank_phone = guarded("hc_i6_invite_plank_phone", function()
+		local H = hud()
+		local DC = client("Controllers/DungeonController")
+		if not T.check(H ~= nil and DC ~= nil and KC ~= nil, "i6 phone: (setup) HudController, DungeonController and the client helpers load") then
+			return
+		end
+		T.check(type(inv()) == "table" and hasHook(), "i6 phone: (setup) the doubles and HudController._inviteAsk exist")
+		for _, s in ipairs(PHONE_SIZES) do
+			local W, Hh = s[1], s[2]
+			local small = W == 568 and Hh == 320
+			at(W, Hh, true, "i6 phone" .. (s[3] and (" " .. s[3]) or ""), function(tag)
+				-- 1. the Obby panel: 2 of 4 (member, leader), 3 of 4 (leader, two rows of names)
+				for _, case in ipairs({ { 2, false, false, "2 of 4 member" }, { 2, true, false, "2 of 4 leader" }, { 3, true, true, "3 of 4 leader" } }) do
+					local ct = tag .. " obby " .. case[4]
+					answer({ Can = false })
+					sendObby(case[1], 4, case[2], case[3])
+					local off = obbyBoxes()
+					answer({ Can = true })
+					KC.advance(0.4)
+					local c = obbyCard()
+					local on = obbyBoxes()
+					if c and inviteShown(c.InviteParty) then
+						obbyShownChecks(ct, true)
+						T.check(off ~= nil and on ~= nil and sameBox(off.Root, on.Root), ct .. ": the panel's box is the same with the block and with the answer false",
+							fmt("false %s, true %s", show(off and off.Root), show(on and on.Root)))
+						-- 4. a tap prompts once
+						if case[4] == "2 of 4 member" then
+							local n0 = prompts()
+							Mock.Click(c.InviteParty)
+							KC.advance(0.1)
+							T.check(n0 >= 0 and prompts() == n0 + 1, ct .. ": a tap prompts once", fmt("%d -> %d", n0, prompts()))
+							KC.advance(1)
+						end
+					else
+						local mayHide = small or (case[4] == "3 of 4 leader" and W == 640 and Hh == 360)
+						local room = (c and c.Title) and fmt("title box %.1f px", c.Title.AbsoluteSize.X) or "no title"
+						T.check(mayHide, ct .. ": the block shows (" .. (case[1] == 2 and "the spec's must-show sizes" or "the ladder fits here") .. ")", room)
+						T.check(off ~= nil and on ~= nil and sameBox(off.Title, on.Title) and off.TitleText == on.TitleText and sameBox(off.Root, on.Root),
+							ct .. ": no block: the row is the answer-false row (" .. room .. ")")
+					end
+				end
+				-- 2. the slim bar keeps off the pad's panel with the block showing (PLAN 4223)
+				if (W == 844 and Hh == 390) or (W == 896 and Hh == 414) then
+					sendObby(2, 4, false)
+					KC.advance(1.2)
+					local c = obbyCard()
+					local g = pg():FindFirstChild("NimbusHud")
+					local v = g and g:FindFirstChild("Vitals", true)
+					T.check(c ~= nil and inviteShown(c.InviteParty), tag .. ": (setup) on the pad the block shows")
+					if v and shown(v) and c then
+						local slim = math.abs(v.Size.Y.Offset - 76) < 1 or math.abs(v.Size.Y.Offset - 50) < 1
+						T.check(slim, tag .. ": on the pad the vitals are the slim bar", fmt("%.1f", v.Size.Y.Offset))
+						local pr, vr = rect(c.Root), rect(v)
+						local air = math.max(pr.X - vr.R, vr.X - pr.R, pr.Y - vr.B, vr.Y - pr.B)
+						T.check(air >= 4, tag .. ": the bar keeps 4 px off the pad's panel with the block showing", fmt("bar %s, panel %s, air %.1f", show(vr), show(pr), air))
+					else
+						T.check(true, tag .. ": (no row under the pad's panel: the vitals step aside, the pad rule)")
+					end
+				end
+				KC.toClient("PartyState", nil)
+				KC.advance(0.6)
+				-- 3. the Dungeon card, member and leader
+				for _, view in ipairs({ "party", "leader" }) do
+					local vt = tag .. " dungeon:" .. view
+					answer({ Can = false })
+					openDungeon(view)
+					local off = dungeonCard()
+					local offRows = off and rowsShown(off) or "-"
+					local offParty = off and rect(off.Party)
+					local offTitle = off and off.Title and rect(off.Title)
+					answer({ Can = true })
+					KC.advance(0.6)
+					local c = dungeonCard()
+					local onRows = c and rowsShown(c) or "-"
+					T.info(fmt("%s: rows in the box: without the block %s; with it %s", vt, offRows, onRows))
+					if c and inviteShown(c.Invite) then
+						local b = c.Invite
+						local br = rect(b)
+						T.check(br.B - br.Y >= 44 - 0.01, vt .. ": the block is 44 px or more tall", show(br))
+						T.check(b.Text == "Invite" and plusLead(b) and isGreen(faceOf(b)), vt .. ": it reads \"Invite\" with the plus, green")
+						T.check(b.TextSize * scaleOf(b) >= 14.4 - 0.01, vt .. ": its text is 14.4 px or more", fmt("%.1f", b.TextSize * scaleOf(b)))
+						local okW, howW = whole(b)
+						T.check(okW, vt .. ": its word is whole at real widths", howW)
+						if T.check(c.Title ~= nil, vt .. ": (setup) the title") then
+							local tr = rect(c.Title)
+							T.check(math.abs((tr.B - tr.Y) - (br.B - br.Y)) <= 1, vt .. ": the title row is as tall as the block", fmt("title %s, block %s", show(tr), show(br)))
+							local forms = view == "party" and { "Party \194\183 Floor 3 \194\183 Flooded Vaults", "Party \194\183 Floor 3" }
+								or { "Your party \194\183 Floor 4 \194\183 Frozen Crypt", "Your party \194\183 Floor 4" }
+							local okT, howT = whole(c.Title)
+							T.check((c.Title.Text == forms[1] or c.Title.Text == forms[2]) and okT, vt .. ": the title is one of the ladder's forms, whole", howT)
+							local ink = inkBox(c.Title)
+							T.check(ink.R <= drawn(b).X - 6 + 0.5, vt .. ": the title's words end 6 px or more left of the block", fmt("ink %s, block %s", show(ink), show(drawn(b))))
+						end
+						local okR, howR = rowsWhole(c)
+						T.check(okR, vt .. ": every row whose top is in the box is whole in it (the box ends on a whole row)", howR)
+						local box = rect(c.Party)
+						if T.check(c.Ready ~= nil and c.Leave ~= nil, vt .. ": (setup) Ready / Start and Leave") then
+							local rr, lr = rect(c.Ready), rect(c.Leave)
+							T.check(inside(rr, box) and inside(lr, box), vt .. ": " .. c.Ready.Name .. " and Leave are whole in the box", fmt("%s, %s in %s", show(rr), show(lr), show(box)))
+							T.check(rr.B - rr.Y >= 44 - 0.01 and lr.B - lr.Y >= 44 - 0.01, vt .. ": " .. c.Ready.Name .. " and Leave are 44 px or more tall",
+								fmt("%.1f, %.1f", rr.B - rr.Y, lr.B - lr.Y))
+							local clash = {}
+							for _, p in ipairs({ { "Invite/" .. c.Ready.Name, drawn(b), drawn(c.Ready) }, { "Invite/Leave", drawn(b), drawn(c.Leave) },
+								{ c.Ready.Name .. "/Leave", rect(c.Ready), rect(c.Leave) } }) do
+								if overlap(p[2], p[3]) then
+									clash[#clash + 1] = p[1]
+								end
+							end
+							T.check(#clash == 0, vt .. ": Invite, " .. c.Ready.Name .. " and Leave: no two overlap", table.concat(clash, "; "))
+						end
+						T.check(inside(box, rect(c.Content)), vt .. ": the box is inside the window's Content", fmt("%s in %s", show(box), show(rect(c.Content))))
+						local n0 = prompts()
+						Mock.Click(b)
+						KC.advance(0.1)
+						T.check(n0 >= 0 and prompts() == n0 + 1, vt .. ": a tap prompts once", fmt("%d -> %d", n0, prompts()))
+						KC.advance(1)
+					else
+						T.check(small, vt .. ": the block shows (the spec's 640x360 / 844x390 line; every size but 568x320)",
+							c and fmt("box %s", show(rect(c.Party))) or "no card")
+						T.check(c ~= nil and sameBox(offParty, rect(c.Party)) and offTitle ~= nil and c.Title ~= nil and sameBox(offTitle, rect(c.Title)),
+							vt .. ": no block: the box and its title row are the answer-false ones", c and fmt("room: box %s, rows %s", show(rect(c.Party)), onRows) or "")
+					end
+					closeDungeon()
+				end
+				-- full parties hide both
+				sendObby(4, 4, true, true)
+				local cf = obbyCard()
+				T.check(cf ~= nil and not inviteShown(cf.InviteParty), tag .. ": a full Obby party: no block")
+				KC.toClient("PartyState", nil)
+				openDungeon("full")
+				local df = dungeonCard()
+				T.check(df ~= nil and not inviteShown(df.Invite), tag .. ": a full Dungeon party: no block")
+				closeDungeon()
+			end)
+		end
+		settle("hc_i6_invite_plank_phone")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_i6_hidden_same / hc_i6_hidden_same_phone ("same as base")
+	------------------------------------------------------------------------------------------------------------------
+	-- one line per box: view, size, name, x, y, w, h (0.1 px, relative to the card), text, text size
+	local function boxLine(lines, prefix, name, obj, origin)
+		if not obj then
+			lines[#lines + 1] = fmt("%s %s missing", prefix, name)
+			return
+		end
+		local p, s = obj.AbsolutePosition, obj.AbsoluteSize
+		local text = (obj:IsA("TextLabel") or obj:IsA("TextButton")) and fmt(" %q %d", tostring(obj.Text), obj.TextSize) or ""
+		lines[#lines + 1] = fmt("%s %s %s %.1f,%.1f,%.1f,%.1f%s", prefix, name, shown(obj) and "on" or "off", p.X - origin.X, p.Y - origin.Y, s.X, s.Y, text)
+	end
+	local function obbyLines(lines, prefix)
+		local c = obbyCard()
+		if not c then
+			lines[#lines + 1] = prefix .. " no panel"
+			return
+		end
+		local o = c.Root.AbsolutePosition
+		boxLine(lines, prefix, "Panel", c.Root, o)
+		for _, n in ipairs({ "Icon", "Title", "LeaveParty", "Status", "Count", "Players", "Level", "ChangeLevel" }) do
+			boxLine(lines, prefix, n, c[n], o)
+		end
+		lines[#lines + 1] = fmt("%s InviteParty %s", prefix, inviteShown(c.InviteParty) and "shown" or "none")
+	end
+	local function dungeonLines(lines, prefix)
+		local c = dungeonCard()
+		if not c then
+			lines[#lines + 1] = prefix .. " no window"
+			return
+		end
+		local o = c.Holder.AbsolutePosition
+		boxLine(lines, prefix, "Holder", c.Holder, o)
+		boxLine(lines, prefix, "Content", c.Content, o)
+		boxLine(lines, prefix, "Floors", c.Floors, o)
+		boxLine(lines, prefix, "Party", c.Party, o)
+		for _, d in ipairs(c.Rows) do
+			boxLine(lines, prefix, "row:" .. rowLetter(d) .. ":" .. d.Name, d, o)
+		end
+		lines[#lines + 1] = fmt("%s InviteButton %s", prefix, inviteShown(c.Invite) and "shown" or "none")
+	end
+	local function hiddenSame(name, record, sizes, touch)
+		local lines = {}
+		local hook = hasHook()
+		T.info(fmt("%s: %s", name, hook and "the HUD's hook exists: each state is asked for" or "no hook (the base): the cards are read as they are"))
+		for _, s in ipairs(sizes) do
+			at(s[1], s[2], touch, name, function(tag)
+				local size = fmt("%dx%d", s[1], s[2])
+				for _, st in ipairs({ { "false", { Can = false } }, { "error", { Fail = true } }, { "full", { Can = true } } }) do
+					answer(st[2])
+					if st[1] == "full" then
+						sendObby(4, 4, true, true)
+						obbyLines(lines, st[1] .. " obby:full " .. size)
+					else
+						sendObby(2, 4, false)
+						obbyLines(lines, st[1] .. " obby:member " .. size)
+						if st[1] == "false" then
+							sendObby(2, 4, true)
+							obbyLines(lines, st[1] .. " obby:leader " .. size)
+						end
+					end
+					KC.toClient("PartyState", nil)
+					KC.advance(0.4)
+					local views = st[1] == "full" and { "full" } or (st[1] == "false" and { "party", "leader" } or { "party" })
+					for _, v in ipairs(views) do
+						openDungeon(v)
+						dungeonLines(lines, st[1] .. " dungeon:" .. v .. " " .. size)
+						closeDungeon()
+					end
+					local I = inv()
+					if type(I) == "table" then
+						I.Fail = false
+					end
+				end
+			end)
+		end
+		T.check(#lines >= #sizes * 8, name .. ": (setup) every case wrote its lines", tostring(#lines))
+		if recordMode() then
+			local ok, how = writeScratch(record, lines)
+			T.check(false, name .. ": " .. (ok and ("recorded to " .. how .. ", not compared") or how), fmt("%d lines", #lines))
+			settle(name)
+			return
+		end
+		local want = readLines(record)
+		if T.check(want ~= nil and #want > 0, name .. ": (same as base) the base record " .. record .. " exists", "taken on e0e040b0 by record mode, never by a check") then
+			local ok, how = sameLines(want, lines)
+			T.check(ok, name .. ": same as base: with the answer false, an error and a full party, both cards' boxes and texts equal the e0e040b0 record (green there by design)", how)
+			-- (the pin can fail) a copy of the record with one number moved 3 px
+			local copy, moved = {}, false
+			for i, line in ipairs(want) do
+				local a, x, b = line:match("^(.- on )(%-?%d+%.%d)(,.*)$")
+				if a and not moved then
+					copy[i] = a .. fmt("%.1f", tonumber(x) + 3) .. b
+					moved = true
+				else
+					copy[i] = line
+				end
+			end
+			T.check(moved and not (sameLines(copy, want)), name .. ": (the pin can fail) a copy of the record with one box moved 3 px reads as different")
+		end
+		settle(name)
+	end
+	S.hc_i6_hidden_same = guarded("hc_i6_hidden_same", function()
+		hiddenSame("hc_i6_hidden_same", RECORD_PC, { { 1920, 1080 }, { 1280, 720 } }, false)
+	end)
+	S.hc_i6_hidden_same_phone = guarded("hc_i6_hidden_same_phone", function()
+		hiddenSame("hc_i6_hidden_same_phone", RECORD_PHONE, { { 844, 390 }, { 896, 414 }, { 640, 360 }, { 568, 320 }, { 390, 844 }, { 360, 640 } }, true)
+	end)
+
 	return S
 end
 

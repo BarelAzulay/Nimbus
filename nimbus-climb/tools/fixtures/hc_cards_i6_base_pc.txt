@@ -1,0 +1,174 @@
+false obby:member 1920x1080 Panel on 0.0,0.0,540.0,185.0
+false obby:member 1920x1080 Icon on 15.0,17.0,30.0,30.0
+false obby:member 1920x1080 Title on 57.0,13.0,374.0,38.0 "SKY OBBY" 24
+false obby:member 1920x1080 LeaveParty on 441.0,15.0,84.0,34.0 "Leave" 18
+false obby:member 1920x1080 Status on 13.0,57.0,380.0,26.0 "Waiting for players..." 20
+false obby:member 1920x1080 Count on 447.0,57.0,80.0,26.0 "2 / 4" 20
+false obby:member 1920x1080 Players on 13.0,89.0,514.0,36.0
+false obby:member 1920x1080 Level on 55.0,131.0,472.0,38.0 "Medium" 22
+false obby:member 1920x1080 ChangeLevel off 429.0,133.0,96.0,34.0 "Change" 18
+false obby:member 1920x1080 InviteParty none
+false obby:leader 1920x1080 Panel on 0.0,0.0,540.0,185.0
+false obby:leader 1920x1080 Icon on 15.0,17.0,30.0,30.0
+false obby:leader 1920x1080 Title on 57.0,13.0,374.0,38.0 "SKY OBBY" 24
+false obby:leader 1920x1080 LeaveParty on 441.0,15.0,84.0,34.0 "Leave" 18
+false obby:leader 1920x1080 Status on 13.0,57.0,380.0,26.0 "Waiting for players..." 20
+false obby:leader 1920x1080 Count on 447.0,57.0,80.0,26.0 "2 / 4" 20
+false obby:leader 1920x1080 Players on 13.0,89.0,514.0,36.0
+false obby:leader 1920x1080 Level on 55.0,131.0,364.0,38.0 "Medium" 22
+false obby:leader 1920x1080 ChangeLevel on 429.0,133.0,96.0,34.0 "Change" 18
+false obby:leader 1920x1080 InviteParty none
+false dungeon:party 1920x1080 Holder on 0.0,0.0,640.0,860.0
+false dungeon:party 1920x1080 Content on 12.0,70.0,616.0,778.0
+false dungeon:party 1920x1080 Floors on 26.0,106.0,588.0,224.0
+false dungeon:party 1920x1080 Party on 26.0,336.0,588.0,480.0
+false dungeon:party 1920x1080 row:T:Title on 36.0,344.0,568.0,26.0 "Party · Floor 3 · Flooded Vaults" 20
+false dungeon:party 1920x1080 row:F:TeamFaces on 36.0,376.0,568.0,174.0
+false dungeon:party 1920x1080 row:C:Countdown on 36.0,556.0,568.0,24.0 "Press READY, the leader starts" 18
+false dungeon:party 1920x1080 row:B:Buttons on 36.0,586.0,568.0,52.0
+false dungeon:party 1920x1080 row:M:Member1 on 36.0,644.0,568.0,46.0
+false dungeon:party 1920x1080 row:M:Member2 on 36.0,696.0,568.0,46.0
+false dungeon:party 1920x1080 InviteButton none
+false dungeon:leader 1920x1080 Holder on 0.0,0.0,640.0,860.0
+false dungeon:leader 1920x1080 Content on 12.0,70.0,616.0,778.0
+false dungeon:leader 1920x1080 Floors on 26.0,106.0,588.0,224.0
+false dungeon:leader 1920x1080 Party on 26.0,336.0,588.0,480.0
+false dungeon:leader 1920x1080 row:T:Title on 36.0,344.0,568.0,26.0 "Your party · Floor 4 · Frozen Crypt" 20
+false dungeon:leader 1920x1080 row:F:TeamFaces on 36.0,376.0,568.0,174.0
+false dungeon:leader 1920x1080 row:C:Countdown on 36.0,556.0,568.0,24.0 "Starting in 23 - press READY" 18
+false dungeon:leader 1920x1080 row:B:Buttons on 36.0,586.0,568.0,52.0
+false dungeon:leader 1920x1080 row:M:Member1 on 36.0,644.0,568.0,46.0
+false dungeon:leader 1920x1080 row:M:Member2 on 36.0,696.0,568.0,46.0
+false dungeon:leader 1920x1080 row:M:Member3 on 36.0,748.0,568.0,46.0
+false dungeon:leader 1920x1080 InviteButton none
+error obby:member 1920x1080 Panel on 0.0,0.0,540.0,185.0
+error obby:member 1920x1080 Icon on 15.0,17.0,30.0,30.0
+error obby:member 1920x1080 Title on 57.0,13.0,374.0,38.0 "SKY OBBY" 24
+error obby:member 1920x1080 LeaveParty on 441.0,15.0,84.0,34.0 "Leave" 18
+error obby:member 1920x1080 Status on 13.0,57.0,380.0,26.0 "Waiting for players..." 20
+error obby:member 1920x1080 Count on 447.0,57.0,80.0,26.0 "2 / 4" 20
+error obby:member 1920x1080 Players on 13.0,89.0,514.0,36.0
+error obby:member 1920x1080 Level on 55.0,131.0,472.0,38.0 "Medium" 22
+error obby:member 1920x1080 ChangeLevel off 429.0,133.0,96.0,34.0 "Change" 18
+error obby:member 1920x1080 InviteParty none
+error dungeon:party 1920x1080 Holder on 0.0,0.0,640.0,860.0
+error dungeon:party 1920x1080 Content on 12.0,70.0,616.0,778.0
+error dungeon:party 1920x1080 Floors on 26.0,106.0,588.0,224.0
+error dungeon:party 1920x1080 Party on 26.0,336.0,588.0,480.0
+error dungeon:party 1920x1080 row:T:Title on 36.0,344.0,568.0,26.0 "Party · Floor 3 · Flooded Vaults" 20
+error dungeon:party 1920x1080 row:F:TeamFaces on 36.0,376.0,568.0,174.0
+error dungeon:party 1920x1080 row:C:Countdown on 36.0,556.0,568.0,24.0 "Press READY, the leader starts" 18
+error dungeon:party 1920x1080 row:B:Buttons on 36.0,586.0,568.0,52.0
+error dungeon:party 1920x1080 row:M:Member1 on 36.0,644.0,568.0,46.0
+error dungeon:party 1920x1080 row:M:Member2 on 36.0,696.0,568.0,46.0
+error dungeon:party 1920x1080 InviteButton none
+full obby:full 1920x1080 Panel on 0.0,0.0,540.0,227.0
+full obby:full 1920x1080 Icon on 15.0,17.0,30.0,30.0
+full obby:full 1920x1080 Title on 57.0,13.0,374.0,38.0 "SKY OBBY" 24
+full obby:full 1920x1080 LeaveParty on 441.0,15.0,84.0,34.0 "Leave" 18
+full obby:full 1920x1080 Status on 13.0,57.0,380.0,26.0 "Party full!" 20
+full obby:full 1920x1080 Count on 447.0,57.0,80.0,26.0 "4 / 4" 20
+full obby:full 1920x1080 Players on 13.0,89.0,514.0,78.0
+full obby:full 1920x1080 Level on 55.0,173.0,364.0,38.0 "Medium" 22
+full obby:full 1920x1080 ChangeLevel on 429.0,175.0,96.0,34.0 "Change" 18
+full obby:full 1920x1080 InviteParty none
+full dungeon:full 1920x1080 Holder on 0.0,0.0,640.0,860.0
+full dungeon:full 1920x1080 Content on 12.0,70.0,616.0,778.0
+full dungeon:full 1920x1080 Floors on 26.0,106.0,588.0,152.0
+full dungeon:full 1920x1080 Party on 26.0,264.0,588.0,552.0
+full dungeon:full 1920x1080 row:T:Title on 36.0,272.0,568.0,26.0 "Party · Floor 3 · Flooded Vaults" 20
+full dungeon:full 1920x1080 row:F:TeamFaces on 36.0,304.0,568.0,174.0
+full dungeon:full 1920x1080 row:C:Countdown on 36.0,484.0,568.0,24.0 "Press READY, the leader starts" 18
+full dungeon:full 1920x1080 row:B:Buttons on 36.0,514.0,568.0,52.0
+full dungeon:full 1920x1080 row:M:Member1 on 36.0,572.0,568.0,46.0
+full dungeon:full 1920x1080 row:M:Member2 on 36.0,624.0,568.0,46.0
+full dungeon:full 1920x1080 row:M:Member3 on 36.0,676.0,568.0,46.0
+full dungeon:full 1920x1080 row:M:Member4 on 36.0,728.0,568.0,46.0
+full dungeon:full 1920x1080 InviteButton none
+false obby:member 1280x720 Panel on 0.0,0.0,432.0,148.0
+false obby:member 1280x720 Icon on 12.4,14.0,23.2,23.2
+false obby:member 1280x720 Title on 45.6,10.4,298.4,30.4 "SKY OBBY" 24
+false obby:member 1280x720 LeaveParty on 352.4,12.0,67.2,27.2 "Leave" 18
+false obby:member 1280x720 Status on 10.4,45.6,304.0,20.8 "Waiting for players..." 20
+false obby:member 1280x720 Count on 357.6,45.6,64.0,20.8 "2 / 4" 20
+false obby:member 1280x720 Players on 10.4,71.2,411.2,28.8
+false obby:member 1280x720 Level on 44.0,104.8,377.6,30.4 "Medium" 22
+false obby:member 1280x720 ChangeLevel off 342.8,106.4,76.8,27.2 "Change" 18
+false obby:member 1280x720 InviteParty none
+false obby:leader 1280x720 Panel on 0.0,0.0,432.0,148.0
+false obby:leader 1280x720 Icon on 12.4,14.0,23.2,23.2
+false obby:leader 1280x720 Title on 45.6,10.4,298.4,30.4 "SKY OBBY" 24
+false obby:leader 1280x720 LeaveParty on 352.4,12.0,67.2,27.2 "Leave" 18
+false obby:leader 1280x720 Status on 10.4,45.6,304.0,20.8 "Waiting for players..." 20
+false obby:leader 1280x720 Count on 357.6,45.6,64.0,20.8 "2 / 4" 20
+false obby:leader 1280x720 Players on 10.4,71.2,411.2,28.8
+false obby:leader 1280x720 Level on 44.0,104.8,290.4,30.4 "Medium" 22
+false obby:leader 1280x720 ChangeLevel on 342.8,106.4,76.8,27.2 "Change" 18
+false obby:leader 1280x720 InviteParty none
+false dungeon:party 1280x720 Holder on 0.0,0.0,512.0,642.4
+false dungeon:party 1280x720 Content on 9.6,56.0,492.8,576.8
+false dungeon:party 1280x720 Floors on 20.8,84.8,470.4,179.2
+false dungeon:party 1280x720 Party on 20.8,268.8,470.4,338.4
+false dungeon:party 1280x720 row:T:Title on 28.8,275.2,454.4,20.8 "Party · Floor 3 · Flooded Vaults" 20
+false dungeon:party 1280x720 row:F:TeamFaces on 28.8,300.8,454.4,139.2
+false dungeon:party 1280x720 row:C:Countdown on 28.8,444.8,454.4,19.2 "Press READY, the leader starts" 18
+false dungeon:party 1280x720 row:B:Buttons on 28.8,468.8,454.4,41.6
+false dungeon:party 1280x720 row:M:Member1 on 28.8,515.2,454.4,36.8
+false dungeon:party 1280x720 row:M:Member2 on 28.8,556.8,454.4,36.8
+false dungeon:party 1280x720 InviteButton none
+false dungeon:leader 1280x720 Holder on 0.0,0.0,512.0,642.4
+false dungeon:leader 1280x720 Content on 9.6,56.0,492.8,576.8
+false dungeon:leader 1280x720 Floors on 20.8,84.8,470.4,121.6
+false dungeon:leader 1280x720 Party on 20.8,211.2,470.4,396.0
+false dungeon:leader 1280x720 row:T:Title on 28.8,217.6,454.4,20.8 "Your party · Floor 4 · Frozen Crypt" 20
+false dungeon:leader 1280x720 row:F:TeamFaces on 28.8,243.2,454.4,139.2
+false dungeon:leader 1280x720 row:C:Countdown on 28.8,387.2,454.4,19.2 "Starting in 23 - press READY" 18
+false dungeon:leader 1280x720 row:B:Buttons on 28.8,411.2,454.4,41.6
+false dungeon:leader 1280x720 row:M:Member1 on 28.8,457.6,454.4,36.8
+false dungeon:leader 1280x720 row:M:Member2 on 28.8,499.2,454.4,36.8
+false dungeon:leader 1280x720 row:M:Member3 on 28.8,540.8,454.4,36.8
+false dungeon:leader 1280x720 InviteButton none
+error obby:member 1280x720 Panel on 0.0,0.0,432.0,148.0
+error obby:member 1280x720 Icon on 12.4,14.0,23.2,23.2
+error obby:member 1280x720 Title on 45.6,10.4,298.4,30.4 "SKY OBBY" 24
+error obby:member 1280x720 LeaveParty on 352.4,12.0,67.2,27.2 "Leave" 18
+error obby:member 1280x720 Status on 10.4,45.6,304.0,20.8 "Waiting for players..." 20
+error obby:member 1280x720 Count on 357.6,45.6,64.0,20.8 "2 / 4" 20
+error obby:member 1280x720 Players on 10.4,71.2,411.2,28.8
+error obby:member 1280x720 Level on 44.0,104.8,377.6,30.4 "Medium" 22
+error obby:member 1280x720 ChangeLevel off 342.8,106.4,76.8,27.2 "Change" 18
+error obby:member 1280x720 InviteParty none
+error dungeon:party 1280x720 Holder on 0.0,0.0,512.0,642.4
+error dungeon:party 1280x720 Content on 9.6,56.0,492.8,576.8
+error dungeon:party 1280x720 Floors on 20.8,84.8,470.4,179.2
+error dungeon:party 1280x720 Party on 20.8,268.8,470.4,338.4
+error dungeon:party 1280x720 row:T:Title on 28.8,275.2,454.4,20.8 "Party · Floor 3 · Flooded Vaults" 20
+error dungeon:party 1280x720 row:F:TeamFaces on 28.8,300.8,454.4,139.2
+error dungeon:party 1280x720 row:C:Countdown on 28.8,444.8,454.4,19.2 "Press READY, the leader starts" 18
+error dungeon:party 1280x720 row:B:Buttons on 28.8,468.8,454.4,41.6
+error dungeon:party 1280x720 row:M:Member1 on 28.8,515.2,454.4,36.8
+error dungeon:party 1280x720 row:M:Member2 on 28.8,556.8,454.4,36.8
+error dungeon:party 1280x720 InviteButton none
+full obby:full 1280x720 Panel on 0.0,0.0,432.0,181.6
+full obby:full 1280x720 Icon on 12.4,14.0,23.2,23.2
+full obby:full 1280x720 Title on 45.6,10.4,298.4,30.4 "SKY OBBY" 24
+full obby:full 1280x720 LeaveParty on 352.4,12.0,67.2,27.2 "Leave" 18
+full obby:full 1280x720 Status on 10.4,45.6,304.0,20.8 "Party full!" 20
+full obby:full 1280x720 Count on 357.6,45.6,64.0,20.8 "4 / 4" 20
+full obby:full 1280x720 Players on 10.4,71.2,411.2,62.4
+full obby:full 1280x720 Level on 44.0,138.4,290.4,30.4 "Medium" 22
+full obby:full 1280x720 ChangeLevel on 342.8,140.0,76.8,27.2 "Change" 18
+full obby:full 1280x720 InviteParty none
+full dungeon:full 1280x720 Holder on 0.0,0.0,512.0,642.4
+full dungeon:full 1280x720 Content on 9.6,56.0,492.8,576.8
+full dungeon:full 1280x720 Floors on 20.8,84.8,470.4,64.0
+full dungeon:full 1280x720 Party on 20.8,153.6,470.4,453.6
+full dungeon:full 1280x720 row:T:Title on 28.8,160.0,454.4,20.8 "Party · Floor 3 · Flooded Vaults" 20
+full dungeon:full 1280x720 row:F:TeamFaces on 28.8,185.6,454.4,139.2
+full dungeon:full 1280x720 row:C:Countdown on 28.8,329.6,454.4,19.2 "Press READY, the leader starts" 18
+full dungeon:full 1280x720 row:B:Buttons on 28.8,353.6,454.4,41.6
+full dungeon:full 1280x720 row:M:Member1 on 28.8,400.0,454.4,36.8
+full dungeon:full 1280x720 row:M:Member2 on 28.8,441.6,454.4,36.8
+full dungeon:full 1280x720 row:M:Member3 on 28.8,483.2,454.4,36.8
+full dungeon:full 1280x720 row:M:Member4 on 28.8,524.8,454.4,36.8
+full dungeon:full 1280x720 InviteButton none
