@@ -158,6 +158,28 @@ local function clientScenarios()
 		H.advance(0.8)
 	end
 
+	-- (hc-pins T2, known red R1) the scenario builds its own plain lobby: every window an earlier scenario may have left open
+	-- (client_p5menu_tiles' Settings gear did) is closed through the game's own public close functions, never by releasing a
+	-- hold; what was held before is written to the log, so a polluter stays visible. A window that does not close through
+	-- its own Close still fails "no hold in the plain lobby" below
+	function H.plainLobby(ML)
+		local found = H.holdText(ML)
+		local closers = {
+			{ "MenuController", "Close" }, { "MainMenuController", "CloseWindows" }, { "CareController", "Close" },
+			{ "IndexController", "Close" }, { "FusionController", "Close" }, { "PetsController", "Close" },
+			{ "TrainController", "Close" }, { "DailyController", "Close" }, { "ShopController", "Close" },
+		}
+		for _, c in ipairs(closers) do
+			local okM, m = pcall(H.mod, c[1])
+			if okM and type(m) == "table" and type(m[c[2]]) == "function" then
+				pcall(m[c[2]])
+			end
+		end
+		H.advance(0.6)
+		local left = H.holdText(ML)
+		T.info("dgfix mouse: (start) holds before the public closes: " .. (found ~= "" and found or "none") .. "; after: " .. (left ~= "" and left or "none"))
+	end
+
 	S.client_dgfix_mouse = guarded("client_dgfix_mouse", function()
 		local ML = H.client("MouseLock")
 		local CS = H.client("ClientSettings")
@@ -174,6 +196,7 @@ local function clientScenarios()
 			ML.Start()
 			ML.Start() -- idempotent
 			T.eq(ML._St.Started, true, "dgfix mouse: started (MainMenuController.Init starts it; Start twice is fine)")
+			H.plainLobby(ML)
 			H.profile({ Music = 6, Sfx = 8, Gfx = "Auto", Shake = true, SeenNotes = 0 })
 			H.advance(0.6)
 			if next(ML.Holds()) ~= nil then

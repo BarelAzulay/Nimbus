@@ -616,6 +616,16 @@ local function clientScenarios()
 	------------------------------------------------------------------------------------------------------------------
 	-- hc_o1_toast_foot
 	------------------------------------------------------------------------------------------------------------------
+	-- (hc-pins T8b, minor 53; owner decision 32, as built) the toasts' boxes beside the Pet Garden and the Food Machine where the
+	-- column stands at the centre band's edge: { X, Y, R, B } of the newest (one toast) and of the older one under it (two)
+	local DECISION32 = {
+		["780x360"] = { { 73, 228, 273, 268 }, { 73, 276, 273, 328 } },
+		["800x360"] = { { 80, 228, 280, 268 }, { 80, 276, 280, 328 } },
+	}
+	for _, w in pairs(DECISION32) do
+		w.R1 = { X = w[1][1], Y = w[1][2], R = w[1][3], B = w[1][4] }
+		w.R2 = { X = w[2][1], Y = w[2][2], R = w[2][3], B = w[2][4] }
+	end
 	S.hc_o1_toast_foot = guarded("hc_o1_toast_foot", function()
 		if not T.check(CC ~= nil and type(CC.Open) == "function", "o1 foot: (setup) CareController loads") then
 			return
@@ -630,6 +640,10 @@ local function clientScenarios()
 					send(ONE)
 					local list, tiles = allClear(tag, "one toast")
 					checkWhole(tag, "one toast")
+					local rec32 = { One = {}, Two = {} } -- (hc-pins T8b) the toasts' rects, read for owner decision 32's record line
+					for _, t in ipairs(list) do
+						rec32.One[#rec32.One + 1] = t.Rect
+					end
 					local newest = nil
 					for _, t in ipairs(list) do
 						if t.Text == ONE[1][1] then
@@ -659,6 +673,41 @@ local function clientScenarios()
 							end
 						end
 						T.check(#list == 2 and #notUnder == 0, tag .. ": two toasts are on screen, each under the tiles", toastTexts() .. " | " .. table.concat(notUnder, "; "))
+					end
+					-- (hc-pins T8b, minor 53) owner decision 32 (as built): beside the Pet Garden and the Food Machine at 780x360 and
+					-- 800x360 the column stands at the band's edge, the one toast and the two at these boxes (0.5 px). The older
+					-- underTiles lines only ask "under the tiles", so a column a few px off its place passed them
+					local want32 = DECISION32[fmt("%dx%d", s[1], s[2])]
+					if want32 and (win == WINDOWS[2] or win == WINDOWS[3]) then
+						for _, t in ipairs(list) do
+							rec32.Two[#rec32.Two + 1] = t.Rect
+						end
+						local function boxes(rs)
+							table.sort(rs, function(a, b)
+								return a.Y < b.Y
+							end)
+							local out = {}
+							for _, r in ipairs(rs) do
+								out[#out + 1] = show(r)
+							end
+							return out
+						end
+						local function near(rs, want)
+							if #rs ~= #want then
+								return false
+							end
+							for i, r in ipairs(rs) do
+								local w = want[i]
+								if math.abs(r.X - w[1]) > 0.5 or math.abs(r.Y - w[2]) > 0.5 or math.abs(r.R - w[3]) > 0.5 or math.abs(r.B - w[4]) > 0.5 then
+									return false
+								end
+							end
+							return true
+						end
+						local one, two = boxes(rec32.One), boxes(rec32.Two)
+						T.check(near(rec32.One, { want32[1] }) and near(rec32.Two, { want32[1], want32[2] }),
+							tag .. fmt(": (owner decision 32, as built) the one toast at %s; the two at %s and %s (0.5 px)", show(want32.R1), show(want32.R1), show(want32.R2)),
+							fmt("one toast: %s | two toasts: %s", table.concat(one, "; "), table.concat(two, "; ")))
 					end
 				end)
 			end
@@ -783,7 +832,8 @@ local function clientScenarios()
 	------------------------------------------------------------------------------------------------------------------
 	-- fn() beside a docked window that leaves the thumbstick up: a bare frame docked by NeonKit.Dock (as pta_toast_clear's
 	-- PC case docks one); nothing calls MenuController.SetTouchHidden for it
-	local function withBareDock(tag, fn)
+	-- (hc-pins T8a) w, h: the frame's preferred design size (560 x 560 unless given; the Care window's is 600 x 820)
+	local function withBareDock(tag, fn, w, h)
 		local NeonKit = client("UI/NeonKit")
 		if not T.check(NeonKit ~= nil and type(NeonKit.Dock) == "function", tag .. ": (setup) NeonKit.Dock") then
 			return
@@ -795,7 +845,7 @@ local function clientScenarios()
 		local holder = Instance.new("Frame")
 		holder.Name = "Holder"
 		holder.Parent = gui
-		local dock = NeonKit.Dock(holder, nil, 560, 560)
+		local dock = NeonKit.Dock(holder, nil, w or 560, h or 560)
 		KC.advance(0.2)
 		local ok, err = pcall(function()
 			T.check(#dockHolders() >= 1 and GuiService.TouchControlsEnabled == true, tag .. ": (setup) the frame is docked and the thumbstick still shows",
@@ -901,6 +951,27 @@ local function clientScenarios()
 					send(DUMP_FOUR)
 					keysClear(tag, "a dock that keeps the thumbstick", true)
 				end)
+			end)
+		end
+		-- (hc-pins T8a, minor 52) the same dock at 780x360 and 800x360, where the O1 follow-up (owner decision 21) stands the
+		-- column under the menu tiles: only while the foot is free (NotifyController: `not best and footFree()`). Beside a
+		-- bare frame the size of the Care window's (600 x 820) the thumbstick stays up, so the foot is not free and no toast
+		-- stands in the column under the tiles
+		for _, s in ipairs({ { 780, 360 }, { 800, 360 } }) do
+			at(s[1], s[2], true, "o1 floor, a dock that keeps the thumbstick", function(tag)
+				withBareDock(tag, function()
+					send(DUMP_FOUR)
+					local tiles = menuTiles()
+					local under = {}
+					for _, t in ipairs(toasts()) do
+						if underTiles(t, tiles) then
+							under[#under + 1] = fmt("'%s' %s", t.Text, show(t.Rect))
+						end
+					end
+					T.check(#tiles >= 2 and #under == 0, tag .. ": no toast in the column under the tiles (the foot is not free)",
+						fmt("%d tiles; %s", #tiles, table.concat(under, "; ")))
+					keysClear(tag, "a dock that keeps the thumbstick", true)
+				end, 600, 820)
 			end)
 		end
 		KC.flushErrors("hc_o1_floor_back")

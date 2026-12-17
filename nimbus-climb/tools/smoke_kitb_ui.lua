@@ -5501,7 +5501,10 @@ local function clientScenarios()
 				end
 			end
 		end
-		walk() -- what the boot built (the Care confirm, the dungeon's end card, the HUD panels, the menu windows' bars)
+		-- what the boot built (the Care confirm, the HUD panels, the menu windows' bars). (hc-pins T3, known red R2) not the
+		-- dungeon's end card's Title: the boot builds the empty card, its body (Title included) comes from DungeonController's
+		-- R.fillEnd when an end shows, so the walk opens "dungeon:end" below with the dock family
+		walk()
 		local Menu = client("Controllers/MenuController")
 		try("the Home window", function()
 			Menu.Open("Home")
@@ -5569,10 +5572,30 @@ local function clientScenarios()
 		walk()
 		pcall(client("UI/PetBits").closeRecall)
 		-- (U9-7) the dock family's windows (they build on their first open)
-		for _, f in ipairs({ { "arena:duels" }, { "ring" }, { "dungeon:lobby" }, { "dare" } }) do
+		for _, f in ipairs({ { "arena:duels" }, { "ring" }, { "dungeon:lobby" }, { "dare" }, { "dungeon:end" } }) do
 			try("the dock window " .. f[1], function()
 				U97.open(f[1])
 			end)
+			if f[1] == "dungeon:end" then
+				-- (hc-pins T3) the end card's body is built by the end that shows (R.fillEnd): up, with its Title, before the walk
+				local runGui = pg:FindFirstChild("NimbusDungeonRun")
+				local card = runGui and runGui:FindFirstChild("EndCard")
+				local title, up, cur = nil, card ~= nil, card
+				while up and cur and cur ~= game do
+					if (cur:IsA("LayerCollector") and cur.Enabled == false) or (cur:IsA("GuiObject") and cur.Visible == false) then
+						up = false
+					end
+					cur = cur.Parent
+				end
+				for _, d in ipairs(card and card:GetDescendants() or {}) do
+					if d:IsA("TextLabel") and d.Name == "Title" then
+						title = d
+						break
+					end
+				end
+				T.check(up and title ~= nil, "kitb titles walk: (setup) the dungeon's end card is up with its Title",
+					card and string.format("card %s, Title %s", up and "shown" or "hidden", title and title:GetFullName() or "none") or "no NimbusDungeonRun.EndCard")
+			end
 			walk()
 			U97.close()
 		end
@@ -5615,24 +5638,34 @@ local function clientScenarios()
 			{ "the garden recall dialog", "%.GardenRecall%.Box%.Title$" },
 			{ "the party panel", "^NimbusHud%..-%.PartyPanel%..-%.Title$" },
 		}
+		-- -> the entries not seen as `want`, and the same entries each with "not built" or "built as <look>" (hc-pins T3)
 		local function seenAs(list, want)
-			local out = {}
+			local out, how = {}, {}
 			for _, e in ipairs(list) do
-				local hit = false
+				local hit, other = false, nil
 				for path, look in pairs(found) do
-					if look == want and path:find(e[2]) then
-						hit = true
-						break
+					if path:find(e[2]) then
+						if look == want then
+							hit = true
+							break
+						end
+						other = other or tostring(look)
+					end
+				end
+				for path, look in pairs(bad) do
+					if not hit and not other and path:find(e[2]) then
+						other = look -- a Title-role title with no TitleLook (found[] keeps no nil): "built as nil"
 					end
 				end
 				if not hit then
 					out[#out + 1] = e[1]
+					how[#how + 1] = e[1] .. " (" .. (other and ("built as " .. other) or "not built") .. ")"
 				end
 			end
-			return out
+			return out, how
 		end
 		local missing = seenAs(expected, "Ribbon")
-		local notPlain = seenAs(expectedSection, "Section")
+		local notPlain, notPlainHow = seenAs(expectedSection, "Section")
 		-- a ribbon is a window's NAME: a CloudUI title bar, a header (SignKit's plate, the Training / Fusion / picker
 		-- header), the loading board's plate, the Sky Trove's title bar, (merge: U9-4) the Gifts window's title in its tabbed
 		-- band (TitleBar.WindowTitle); anything else wearing it is a stray
@@ -5662,7 +5695,7 @@ local function clientScenarios()
 		table.sort(badList)
 		table.sort(seen)
 		T.check(#missing == 0, "kitb titles walk: every expected window title is built and stamped Ribbon", table.concat(missing, ", ") .. " | seen: " .. table.concat(seen, "; "))
-		T.check(#notPlain == 0, "kitb titles walk: every dialog / pop-up / card title is built and stamped the plain Section title", table.concat(notPlain, ", ") .. " | seen: " .. table.concat(seen, "; "))
+		T.check(#notPlain == 0, "kitb titles walk: every dialog / pop-up / card title is built and stamped the plain Section title", table.concat(notPlainHow, ", ") .. " | seen: " .. table.concat(seen, "; "))
 		T.check(#strays == 0, "kitb titles walk: the ribbon appears only on window titles", table.concat(strays, "; "))
 		-- (U9-1; the owner's ruling 2026-11-14) a card heading and a dialog's title inside a window are plain Section headings;
 		-- (U9-2b review) so is the hatch stage's floating title (a cutscene over the game, not a window)
@@ -5779,6 +5812,24 @@ local function clientScenarios()
 			LKC.advance(8)
 		end)
 		look()
+		-- (hc-pins T2, known red R1: the third polluter) the walk put away what it left up, through the game's own paths: the
+		-- match result card (MatchState nil: NotifyController closes it) and the hatch stage (EggStage.Close). Both stayed up
+		-- with their MouseLock holds (auto:ResultCard, auto:NimbusHatch) and failed client_dgfix_mouse's plain lobby after it
+		LKC.toClient("MatchState", nil)
+		pcall(U7.client("UI/EggStage").Close)
+		LKC.advance(1)
+		local ML = U7.client("MouseLock")
+		local left = {}
+		for key, n in pairs((ML and type(ML.Holds) == "function") and ML.Holds() or {}) do
+			if key == "auto:ResultCard" or key == "auto:NimbusHatch" then
+				left[#left + 1] = key .. "=" .. tostring(n)
+			end
+		end
+		table.sort(left)
+		local hatch = U7.client("UI/EggStage")
+		T.check(ML ~= nil and #left == 0 and not (hatch and type(hatch.IsShowing) == "function" and hatch.IsShowing()),
+			"u7 walk: (left as found) the match result card and the hatch stage are put away, no mouse-lock hold of theirs left",
+			table.concat(left, ", "))
 	end
 	-- (U7b) the windows of U7b's glyph tables, opened the way the server opens them (OpenPanel): the Arena on each tab, the
 	-- Champion Ring, the Dungeon, the Training Place, the Home window, the Food Machine and the garden picker, the Obby
@@ -15026,6 +15077,33 @@ local function clientScenarios()
 		if not T.check(Menu ~= nil, "windows clear of hud: MenuController loads") then
 			return
 		end
+		-- (hc-pins T4, known red R3; stand-in fix round 1) the scenario builds its own start: the wallet every loaded player
+		-- has. DataService.Load runs pushAll -> pushCurrencies before ProfileLoaded, and it always writes Cash and Gems as
+		-- numbers (sanitize / sanitizeCash turn nil into 0), so the HUD shows three strips (Cash, Gems, Tokens). Cash 0 and
+		-- Gems 0 are a brand-new profile's. With them the gift's dock under the strips reaches y 184, a 1080p docked window
+		-- lies over that box and the strips step aside (MenuController P5.currencyFor), so the three "the strips stay" lines
+		-- below are RED on purpose, carried by design in evidence\pins\base_reds.txt A1. Owner answer 1 (2026-12-17): the
+		-- window starts below the strips; A1 ends when a later src lane moves the 1080p docked Index / Home / Stats top below them. Only a provisional (load-failed) profile has no Cash or Gems;
+		-- that state is not built here. The wallet is put back as found at the end, also after a Lua error
+		local Attr = LoadingH.shared("Config").Attr
+		local lp = game:GetService("Players").LocalPlayer
+		local walletWas = { Cash = lp:GetAttribute(Attr.Cash), Gems = lp:GetAttribute(Attr.Gems) }
+		lp:SetAttribute(Attr.Cash, 0)
+		lp:SetAttribute(Attr.Gems, 0)
+		LKC.advance(1.2)
+		do
+			local hud0 = U8.pg():FindFirstChild("NimbusHud")
+			local rows = {}
+			for _, d in ipairs(hud0 and hud0:GetDescendants() or {}) do
+				if d.Name:match("^Currency_") and d:IsA("GuiObject") and U8.shown(d) then
+					rows[#rows + 1] = d.Name
+				end
+			end
+			table.sort(rows)
+			T.check(table.concat(rows, ", ") == "Currency_Cash, Currency_Gems, Currency_Tokens",
+				"windows clear of hud: (setup) a loaded player's wallet (Cash 0, Gems 0, as DataService.pushCurrencies writes a new profile): the three strips show", table.concat(rows, ", "))
+		end
+		local bodyOk, bodyErr = pcall(function()
 		local function over4(a, b)
 			return math.min(a.R, b.R) - math.max(a.X, b.X) > 4 and math.min(a.B, b.B) - math.max(a.Y, b.Y) > 4
 		end
@@ -15129,6 +15207,13 @@ local function clientScenarios()
 					LKC.advance(0.6)
 				end)
 			end
+		end
+		end) -- (stand-in fix round 1) the body runs under a pcall, so the wallet below is put back even after a Lua error
+		lp:SetAttribute(Attr.Cash, walletWas.Cash) -- (hc-pins T4) the wallet put back as found
+		lp:SetAttribute(Attr.Gems, walletWas.Gems)
+		LKC.advance(1.2)
+		if not bodyOk then
+			error(bodyErr, 0) -- guarded() reports it as before
 		end
 		LKC.flushErrors("kitb_windows_clear_of_hud")
 	end)
@@ -18708,6 +18793,31 @@ local function clientScenarios()
 				U99.clearToasts()
 				-- the tutorial folded (step 3): its quest strip, its + and the portrait chip clear of the gift
 				local _, root = U99.tutorial(3, false)
+				-- (hc-pins T6, minor 14) the quest strip folds while a toast card lies over it (TutorialController
+				-- R.toastOverStrip): its lines below are read only once no toast card shows and it is back. The four side toasts
+				-- U99.toasts raised (5 s each) wait their turn beside the gift and still pass over the strip 6 s on (a 200 px card
+				-- at y 12 .. 64 at 640x360): a bounded wait, 40 s of mock time, past the queue and the strip's 1.5 s hold. 568 x 320
+				-- shows the portrait chip only
+				if s[1] ~= 568 then
+					local strip = root and root:FindFirstChild("QuestStrip", true)
+					local function cardUp()
+						local gui = U99.gui("NimbusNotify")
+						for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+							if d.Name == "Toast" and d:IsA("GuiObject") and U8.shown(d) then
+								return true
+							end
+						end
+						return false
+					end
+					for _ = 1, 160 do
+						if strip and U8.shown(strip) and strip.AbsoluteSize.X > 0 and not cardUp() then
+							break
+						end
+						LKC.advance(0.25)
+					end
+					T.check(strip ~= nil and U8.shown(strip) and strip.AbsoluteSize.X > 0, tag .. ": (setup) the tutorial's quest strip is back before its lines are read",
+						strip and (U8.shown(strip) and "shown" or "folded") or "no QuestStrip")
+				end
 				local parts = 0
 				for _, name in ipairs({ "QuestStrip", "QuestOpen", "Portrait" }) do
 					local p = root and root:FindFirstChild(name, true)
