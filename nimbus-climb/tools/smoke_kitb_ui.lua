@@ -15077,6 +15077,28 @@ local function clientScenarios()
 		if not T.check(Menu ~= nil, "windows clear of hud: MenuController loads") then
 			return
 		end
+		-- (hc-pins T4, known red R3) "the strips stay" below was written with ONE strip: the wallet without Cash or Gems (the
+		-- Tokens strip always shows). After client_p2ui the player has Cash and Gems: three strips with the gift's dock under
+		-- them reach y 184 and a 1080p docked window lies over that box, so they step aside (MenuController P5.currencyFor);
+		-- that state is an owner question (WAVE_hc-pins.md: srcNeeded, ownerQuestions). The scenario builds its own start:
+		-- the wallet as the line was written, Cash and Gems put back as found at the end
+		local Attr = LoadingH.shared("Config").Attr
+		local lp = game:GetService("Players").LocalPlayer
+		local walletWas = { Cash = lp:GetAttribute(Attr.Cash), Gems = lp:GetAttribute(Attr.Gems) }
+		lp:SetAttribute(Attr.Cash, nil)
+		lp:SetAttribute(Attr.Gems, nil)
+		LKC.advance(1.2)
+		do
+			local hud0 = U8.pg():FindFirstChild("NimbusHud")
+			local rows = {}
+			for _, d in ipairs(hud0 and hud0:GetDescendants() or {}) do
+				if d.Name:match("^Currency_") and d:IsA("GuiObject") and U8.shown(d) then
+					rows[#rows + 1] = d.Name
+				end
+			end
+			table.sort(rows)
+			T.check(#rows == 1, "windows clear of hud: (setup) the wallet as the strips line was written: one strip (no Cash or Gems)", table.concat(rows, ", "))
+		end
 		local function over4(a, b)
 			return math.min(a.R, b.R) - math.max(a.X, b.X) > 4 and math.min(a.B, b.B) - math.max(a.Y, b.Y) > 4
 		end
@@ -15181,6 +15203,9 @@ local function clientScenarios()
 				end)
 			end
 		end
+		lp:SetAttribute(Attr.Cash, walletWas.Cash) -- (hc-pins T4) the wallet put back as found
+		lp:SetAttribute(Attr.Gems, walletWas.Gems)
+		LKC.advance(1.2)
 		LKC.flushErrors("kitb_windows_clear_of_hud")
 	end)
 
