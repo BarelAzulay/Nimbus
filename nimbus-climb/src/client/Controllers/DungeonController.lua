@@ -1388,8 +1388,10 @@ end
 -- INVITE_ICON_AIR screen px of the block's face (the row less the lip) above or below it. A PC row of 26 at the dock's 0.8
 -- to 0.9 (1280x720 to 1742x980, laptops) has a 17.6 to 20.0 px face: Lead's 18 px plus ran 1 px over the wood edge at 0.8;
 -- it gets the one-cell 9 px plus there (the owner's approved picture, 2026-12-17). From 0.909 (1512x982, 1920x1009,
--- 1680x1050) the 18 px plus keeps 1 px or more of face above and below, but the face's top shine (Theme.Finish.Shine, 2 px)
--- is part of that face: under 1 the plus may overlap the shine's lower row by 1 px (the owner keeps it, Q7 2026-12-17).
+-- 1680x1050) the 18 px plus keeps 1 px or more of face above and below as this rule counts it (the lip as LipPx x scale),
+-- but the face's top shine (Theme.Finish.Shine, 2 px) is part of that face and the kit draws the lip as round(4 x scale)
+-- whole px: under 1 the plus starts 1.0 px under the frame's top, covering the shine's lower row, and ends 0.6 px over
+-- the drawn 4 px lip at 1512x982, 1.3 px at 1920x1009 (measured, stand-in fix round 5; the owner keeps it, Q7 2026-12-17).
 -- (stand-in fix round 4, Q7) `grow` (PC at the dock's 1 or more): the plus never drops a cell; the row grows instead, one
 -- design px at a time, until the plus keeps the shine whole above it and INVITE_ICON_AIR of face under it, as at 1080p (22
 -- px face, the 18 px plus 2 px down). Only the dock's 1.25 (every PC screen 1350 px tall or more) needs it: Lead's 27 px plus
