@@ -15082,8 +15082,8 @@ local function clientScenarios()
 		-- numbers (sanitize / sanitizeCash turn nil into 0), so the HUD shows three strips (Cash, Gems, Tokens). Cash 0 and
 		-- Gems 0 are a brand-new profile's. With them the gift's dock under the strips reaches y 184, a 1080p docked window
 		-- lies over that box and the strips step aside (MenuController P5.currencyFor), so the three "the strips stay" lines
-		-- below are RED on purpose: carried in evidence\pins\base_reds.txt until the owner answers (WAVE_hc-pins.md
-		-- ownerQuestion 1) and src moves the 1080p dock top. Only a provisional (load-failed) profile has no Cash or Gems;
+		-- below are RED on purpose, carried by design in evidence\pins\base_reds.txt A1. Owner answer 1 (2026-12-17): the
+		-- window starts below the strips; A1 ends when a later src lane moves the 1080p docked Index / Home / Stats top below them. Only a provisional (load-failed) profile has no Cash or Gems;
 		-- that state is not built here. The wallet is put back as found at the end, also after a Lua error
 		local Attr = LoadingH.shared("Config").Attr
 		local lp = game:GetService("Players").LocalPlayer
