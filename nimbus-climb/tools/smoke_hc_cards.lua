@@ -18,8 +18,12 @@
 --                             (short windows that are not phones: Ready / Leave right under the title row) the Dungeon
 --                             block shows, keeps 4 px of drawn air from Ready / Start and Leave, the floor list unchanged;
 --                             (stand-in fix round 3) also at 640x650 and on the laptop screens 1366x768, 1536x864 and
---                             1600x900; at every PC size the Dungeon block's plus lies inside its face (1 px or more above
---                             and below); with the window left open (the W.inviteKey cache): a full party hides the block,
+--                             1600x900; at every PC size the Dungeon block's plus lies inside its face as the layout
+--                             counts it (1 px or more above and below; the face from the frame's top to the lip pad,
+--                             LipPx x scale; (stand-in fix round 6) as drawn, from the dock's 0.909 to 0.999 the plus
+--                             starts 1.0 px under the frame's top, over the shine's lower row, and ends 0.6 px over the
+--                             drawn 4 px lip at 1512x982, 1.3 px at 1920x1009: plusBand prints it); with the window left
+--                             open (the W.inviteKey cache): a full party hides the block,
 --                             a freed seat brings it back, a new floor moves the title, a resize to 683x700 keeps the air;
 --                             (stand-in fix round 4, the owner's answers of 2026-12-17) also at 2560x1440 and 3840x2160 (the
 --                             dock's 1.25), 1920x1009 and 1512x982 (0.909 to 0.999) and 1742x980 (0.907): the plus by the
@@ -49,7 +53,11 @@
 --                             (stand-in fix round 5, the owner's answers of 2026-12-17) + touch screens with no keyboard at
 --                             the dock's 1.0 / 1.25 (1920x1080, 2560x1440): there the block is Ready / Leave's height; on the
 --                             tablets the 44 px block; its text Ready / Leave's size (16 px at 0.8); Roblox's touch
---                             controls (the jump button over the row's free end) hidden while it shows; the kit shadow rule
+--                             controls (the jump button over the row's free end) hidden while it shows; the kit shadow rule;
+--                             (stand-in fix round 6, the owner's Q5 of 2026-12-17) on the Ready / Leave row the block has
+--                             the kit's full frame and lip as Ready / Start and Leave draw them, its word on their line
+--                             (0.5 px); every title-row block (PC, phones) slim, edge 2 / lip 4 (both names); at 1920x1080 /
+--                             2560x1440 touch the 44 px lines chosen by the screen, so Ready / Leave under 44 px fails there
 --   hc_i6_hidden_same         (client world) and
 --   hc_i6_hidden_same_phone   (phone world): "same as base" (green on e0e040b0 by design): with the answer false, with an
 --                             error, and with a full party under true, both cards' boxes and texts at the scenario's sizes
@@ -637,9 +645,14 @@ local function clientScenarios()
 	-- screen cell (the icon's CellPx), its drawn height, the face's shine (FinishShine) above it and the window's kit icons'
 	-- cells (the member rows' READY ticks, 18 px icons as the plus is) are printed at every PC size. Bands:
 	--   under 0.909 (laptops, 0.8 to 0.9: 1280x720 .. 1742x980)  the one-cell 9 px plus inside the 26 px row's face
-	--   0.909 to 0.999 (1512x982, 1920x1009, 1680x1050)             PixelIcon.Lead's 18 px plus, 1 px or more of face above
-	--                                                              and below; it may overlap the shine's lower row by 1 px
-	--                                                              (the owner keeps that): printed, not a failure
+	--   0.909 to 0.999 (1512x982, 1920x1009, 1680x1050)             PixelIcon.Lead's 18 px plus, 1 px or more of the layout's
+	--                                                              face above and below (the face counts from the frame's
+	--                                                              top, with the lip pad, LipPx x scale, below). As drawn
+	--                                                              (stand-in fix round 6, the round-5 renders) it starts
+	--                                                              1.0 px under the frame's top, over the 2 px shine's lower
+	--                                                              row (owner Q7: kept), and ends 0.6 px over the drawn 4 px
+	--                                                              lip at 1512x982 and 1.3 px at 1920x1009. Printed, not a
+	--                                                              failure
 	--   1 and up (1920x1080; 1.25 at 1440p and 4K)                 the full-size plus: the cell of the window's other kit
 	--                                                              icons (2 px at 1, 3 px = 27 px at 1.25) with the shine
 	--                                                              whole above it; the row grows where the face is too short
@@ -699,6 +712,53 @@ local function clientScenarios()
 			T.check(sh ~= nil and y0 >= sh.B - 0.01, vt .. ": (dock scale 1 or more) the face's shine is whole above the plus",
 				fmt("shine %s, plus top %.1f", show(sh), y0))
 		end
+	end
+	-- (stand-in fix round 6, the owner's answer Q5 of 2026-12-17) a kit block's weight as drawn: its wood edge (the SignEdge
+	-- stroke, screen px), its lip (the Lip frame's height, screen px), the design lip its label sits over (the LipPad's
+	-- PaddingBottom) and the vertical centre of its label's text area (the frame less its UIPadding top and bottom: the
+	-- line the word is centred on)
+	local function weightOf(o)
+		local k = scaleOf(o)
+		local r = rect(o)
+		local st = o:FindFirstChild("SignEdge")
+		local lip = o:FindFirstChild("Lip")
+		local pad = o:FindFirstChildOfClass("UIPadding")
+		local top, bot = pad and pad.PaddingTop.Offset or 0, pad and pad.PaddingBottom.Offset or 0
+		return {
+			Edge = (st and st:IsA("UIStroke")) and st.Thickness * k or 0,
+			Lip = (lip and lip:IsA("GuiObject") and lip.Visible) and lip.AbsoluteSize.Y or 0,
+			LipPad = bot,
+			Mid = ((r.Y + top * k) + (r.B - bot * k)) / 2,
+		}
+	end
+	-- (stand-in fix round 6, owner Q5) on the Ready / Leave row (touch screens that are not phones, Q6 (c)) the block has the
+	-- kit's FULL frame and lip, as Ready / Start and Leave draw them (the kit's edge 5 / lip 8 design px; the finish and the
+	-- shadow are shadowRule's): the same drawn edge, the same drawn lip, so its word sits on the same line as "Ready" /
+	-- "Leave" (the text area's centre within 0.5 px) and the row reads as one row of buttons
+	local function fullFrame(vt, b, c)
+		local wb = weightOf(b)
+		for _, o in ipairs({ c.Ready, c.Leave }) do
+			local wo = weightOf(o)
+			T.check(wo.Edge > 0 and math.abs(wb.Edge - wo.Edge) < 0.05 and math.abs(wb.Lip - wo.Lip) < 0.05 and wb.LipPad == wo.LipPad,
+				vt .. ": (Q5) the block has the kit's full frame and lip, as " .. o.Name .. " draws them (owner 2026-12-17)",
+				fmt("edge %.1f / %.1f px, lip %.1f / %.1f px, lip pad %s / %s design", wb.Edge, wo.Edge, wb.Lip, wo.Lip, tostring(wb.LipPad), tostring(wo.LipPad)))
+			T.check(math.abs(wb.Mid - wo.Mid) <= 0.5, vt .. ": (Q5) the block's word lines up with " .. o.Name .. "'s (the text's centre line, 0.5 px)",
+				fmt("block %.2f, %s %.2f: step %+.2f px", wb.Mid, o.Name, wo.Mid, wb.Mid - wo.Mid))
+		end
+	end
+	-- (stand-in fix round 6, owner Q5: "the PC title-row Invite stays slim as built") a block on the title row (PC; phones,
+	-- Q1's scope, keep the title row too) draws the HUD's small-block weight, edge 2 / lip 4 design px (DungeonController's
+	-- K.INVITE_EDGE / K.INVITE_LIP), as whole screen px (PixelIcon.Px), not the kit's 5 / 8
+	local function slimRule(vt, b)
+		local k = scaleOf(b)
+		local PI = shared("PixelIcon")
+		local function px(n)
+			return ((PI and type(PI.Px) == "function") and PI.Px(n, k) or n) * k
+		end
+		local w = weightOf(b)
+		T.check(b:GetAttribute("EdgePx") == 2 and b:GetAttribute("LipPx") == 4 and math.abs(w.Edge - px(2)) < 0.05 and math.abs(w.Lip - px(4)) < 0.05,
+			vt .. ": (Q5) the title-row block keeps the slim weight, edge 2 / lip 4 (owner 2026-12-17: the PC title-row Invite as built)",
+			fmt("EdgePx %s, LipPx %s; drawn edge %.1f px, lip %.1f px", tostring(b:GetAttribute("EdgePx")), tostring(b:GetAttribute("LipPx")), w.Edge, w.Lip))
 	end
 
 	------------------------------------------------------------------------------------------------------------------
@@ -1057,6 +1117,7 @@ local function clientScenarios()
 						plusInFace(vt, b)
 						plusBand(vt, b, c) -- (stand-in fix round 4)
 						shadowRule(vt, b) -- (stand-in fix round 5)
+						slimRule(vt, b) -- (stand-in fix round 6)
 						local br = rect(b)
 						local rowR = c.Countdown and rect(c.Countdown).R or nil
 						T.check(rowR ~= nil and math.abs(br.R - rowR) <= 1, vt .. ": its right edge is the title row's right edge", fmt("block %s, row right %s", show(br), tostring(rowR)))
@@ -1160,6 +1221,7 @@ local function clientScenarios()
 						local okW, howW = whole(b)
 						T.check(okW, vt .. ": its word is whole at real widths", howW)
 						plusInFace(vt, b)
+						slimRule(vt, b) -- (stand-in fix round 6)
 						if T.check(c.Title ~= nil, vt .. ": (setup) the title") then
 							local forms = view == "party" and { "Party \194\183 Floor 3 \194\183 Flooded Vaults", "Party \194\183 Floor 3" }
 								or { "Your party \194\183 Floor 4 \194\183 Frozen Crypt", "Your party \194\183 Floor 4" }
@@ -1199,6 +1261,7 @@ local function clientScenarios()
 						local okW, howW = whole(b)
 						T.check(okW, vt .. ": its word is whole at real widths", howW)
 						plusInFace(vt, b)
+						slimRule(vt, b) -- (stand-in fix round 6)
 						if T.check(c.Title ~= nil, vt .. ": (setup) the title") then
 							local forms = view == "party" and { "Party \194\183 Floor 3 \194\183 Flooded Vaults", "Party \194\183 Floor 3" }
 								or { "Your party \194\183 Floor 4 \194\183 Frozen Crypt", "Your party \194\183 Floor 4" }
@@ -1391,7 +1454,9 @@ local function clientScenarios()
 		-- more (a touch monitor, a Windows tablet: 1920x1080 at the dock's 1.0, 2560x1440 at 1.25): Ready / Leave are 52
 		-- design px, 44 screen px or more, so the block takes their height (DungeonController's `bh` branch; no size above
 		-- reached it, gate 1's mutant mT passed)
-		{ 1920, 1080, "touch monitor" }, { 2560, 1440, "large touch monitor" } }
+		-- (stand-in fix round 6, gate so6 code minor 6) the 4th field `true` marks them: there the 44 px lines are chosen by
+		-- the screen, not by the measured height (a Ready / Leave dropped under 44 px there must fail, not print)
+		{ 1920, 1080, "touch monitor", true }, { 2560, 1440, "large touch monitor", true } }
 	S.hc_i6_invite_plank_phone = guarded("hc_i6_invite_plank_phone", function()
 		local H = hud()
 		local DC = client("Controllers/DungeonController")
@@ -1402,6 +1467,7 @@ local function clientScenarios()
 		for _, s in ipairs(PHONE_SIZES) do
 			local W, Hh = s[1], s[2]
 			local small = W == 568 and Hh == 320
+			local big = s[4] == true -- (stand-in fix round 6) a touch screen at the dock's 1 or more: Ready / Leave must be 44 px
 			at(W, Hh, true, "i6 phone" .. (s[3] and (" " .. s[3]) or ""), function(tag)
 				-- 1. the Obby panel: 2 of 4 (member, leader), 3 of 4 (leader, two rows of names)
 				-- (stand-in fix round 1) and 3 of 4 member: at 640x360 a member's 3-player pad is the narrow, tall pad too
@@ -1517,12 +1583,17 @@ local function clientScenarios()
 							local bt, rt = b.TextSize * scaleOf(b), rl and rl.TextSize * scaleOf(rl) or -1
 							T.check(math.abs(bt - rt) < 0.05, vt .. ": (Q6 c) the block's text is Ready / Leave's size (owner 2026-12-17: 16 px like them at 0.8)",
 								fmt("block %.1f px, %s %.1f px", bt, rl and rl.Name or "none", rt))
+							if T.check(c.Ready ~= nil and c.Leave ~= nil, vt .. ": (setup) Ready / Start and Leave for the Q5 lines") then
+								fullFrame(vt, b, c) -- (stand-in fix round 6, owner Q5)
+							end
 							-- (stand-in fix round 5, gate 1 code minor 3) the thumb target: Ready / Leave's height where that is
 							-- already 44 px or more, else the least 44 px block
 							local lr0 = c.Leave and rect(c.Leave)
 							local lh = lr0 and (lr0.B - lr0.Y) or 0
-							if lh >= 44 - 0.01 then
-								T.check(math.abs((br.B - br.Y) - lh) <= 0.5, vt .. ": (Q6 c) when Ready / Leave are 44 px or more, the block is their height",
+							-- (stand-in fix round 6, gate so6 code minor 6) the branch by the screen at the big touch sizes (`big`):
+							-- there Ready / Leave must be 44 px or more and the block their height, whatever they measure
+							if big or lh >= 44 - 0.01 then
+								T.check(lh >= 44 - 0.01 and math.abs((br.B - br.Y) - lh) <= 0.5, vt .. ": (Q6 c) when Ready / Leave are 44 px or more, the block is their height",
 									fmt("block %.1f px, Leave %.1f px", br.B - br.Y, lh))
 							else
 								T.check(br.B - br.Y >= 44 - 0.01 and br.B - br.Y < 45, vt .. ": (Q6 c) Ready / Leave are under 44 px (R18): the block is the least 44 px block",
@@ -1554,6 +1625,7 @@ local function clientScenarios()
 								T.info(fmt("%s: the player's own member row is under the box's fold without the block too (%s)", vt, offRows))
 							end
 						elseif T.check(c.Title ~= nil, vt .. ": (setup) the title") then
+							slimRule(vt, b) -- (stand-in fix round 6, owner Q5: the title-row block stays slim)
 							local tr = rect(c.Title)
 							T.check(math.abs((tr.B - tr.Y) - (br.B - br.Y)) <= 1, vt .. ": the title row is as tall as the block", fmt("title %s, block %s", show(tr), show(br)))
 							local forms = view == "party" and { "Party \194\183 Floor 3 \194\183 Flooded Vaults", "Party \194\183 Floor 3" }
@@ -1569,8 +1641,9 @@ local function clientScenarios()
 						if T.check(c.Ready ~= nil and c.Leave ~= nil, vt .. ": (setup) Ready / Start and Leave") then
 							local rr, lr = rect(c.Ready), rect(c.Leave)
 							T.check(inside(rr, box) and inside(lr, box), vt .. ": " .. c.Ready.Name .. " and Leave are whole in the box", fmt("%s, %s in %s", show(rr), show(lr), show(box)))
-							if math.min(W, Hh) < 500 or (rr.B - rr.Y >= 44 - 0.01 and lr.B - lr.Y >= 44 - 0.01) then
-								-- (stand-in fix round 5) a phone, or a touch screen whose dock makes them 44 px (1920x1080, 2560x1440)
+							if math.min(W, Hh) < 500 or big or (rr.B - rr.Y >= 44 - 0.01 and lr.B - lr.Y >= 44 - 0.01) then
+								-- (stand-in fix round 5) a phone, or a touch screen whose dock makes them 44 px (1920x1080, 2560x1440);
+								-- (stand-in fix round 6) at those two chosen by the screen (`big`), so the line can fail there
 								T.check(rr.B - rr.Y >= 44 - 0.01 and lr.B - lr.Y >= 44 - 0.01, vt .. ": " .. c.Ready.Name .. " and Leave are 44 px or more tall",
 									fmt("%.1f, %.1f", rr.B - rr.Y, lr.B - lr.Y))
 							else

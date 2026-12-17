@@ -25,7 +25,8 @@
 --     window, HudController.PromptInvite) while Roblox lets the player invite (HudController.CanInvite: one question a
 --     session) and the party has a free seat: W.invitePlan (PC on today's 26 px row, 31 at the dock's 1.25 for the full-size
 --     plus; phones a 56 px row, none where Ready / Leave would leave the box; tablets and other touch screens that are not
---     phones on the free end of the Ready / Leave row instead, the owner's Q6 (c)); the title then reads its short form where
+--     phones on the free end of the Ready / Leave row instead, the owner's Q6 (c), in the kit's full frame and lip like Ready /
+--     Leave, the owner's Q5; the title-row blocks keep the slim edge 2 / lip 4); the title then reads its short form where
 --     the full one does not fit beside it.
 --     Team balance: the party box starts with UI/TeamFaces (the three faces, Edit team; back here on the same floor); SOLO /
 --     PARTY / JOIN / READY / START with an empty team open the Pets window in pick mode and send nothing (TeamFaces.Ensure).
@@ -141,10 +142,14 @@ local K = {
 	-- on a short layout, and the pads it may narrow to there (the Obby block's touch pad is 10)
 	INVITE_EDGE = 2, INVITE_AIR = 4, INVITE_PADS_SHORT = { 12, 10, 8, 6 },
 	-- (stand-in fix round 3) the block's lip (design px, its LipPx) and the screen px of face its plus keeps above and below
+	-- (stand-in fix round 6, the owner's answer Q5 of 2026-12-17) INVITE_EDGE / INVITE_LIP are the title row's block only (PC,
+	-- phones: slim as built); on the Ready / Leave row the block takes the kit's full frame (CloudUI.SignMetrics: edge 5 /
+	-- lip 8, the finish, the shadow) like Ready / Leave, so its word sits on their line
 	INVITE_LIP = 4, INVITE_ICON_AIR = 1,
 	-- (stand-in fix round 5, the owner's answer of 2026-12-17) on the Ready / Leave row (Q6 (c)) the block's text is Ready /
 	-- Leave's own size (W.button's 20: 16 px at the dock's 0.8); the pad narrows first, down to these, before the text does
-	INVITE_PADS_ROW = { 12, 10, 8, 6, 5, 4, 3 }, INVITE_TEXTS_ROW = { 20, 19, 18 },
+	-- (stand-in fix round 6: down to 2, as the kit's 5 px edge on the row costs the cap 2.5 design px at 0.8; see invitePlan)
+	INVITE_PADS_ROW = { 12, 10, 8, 6, 5, 4, 3, 2 }, INVITE_TEXTS_ROW = { 20, 19, 18 },
 	JUMP_INSET = 110, -- design px a landscape phone's button row keeps free on its right
 	LIST_MIN_SHORT = 66, -- design px of the floor list on a landscape phone: (U9-7 look) one whole row (the 8 px pad, a 52 px
 	-- row, the 6 px gap: the next row starts at the edge), the team and SOLO / PARTY under it
@@ -1267,8 +1272,13 @@ function W.inviteButton(parent, inv)
 		end
 	end)
 	b.TextSize = inv.Text
-	b:SetAttribute("EdgePx", K.INVITE_EDGE) -- the HUD's small blocks' weight (a 26 px PC row holds no 5 / 8 kit plank)
-	b:SetAttribute("LipPx", K.INVITE_LIP)
+	if inv.Where ~= "Buttons" then
+		b:SetAttribute("EdgePx", K.INVITE_EDGE) -- the HUD's small blocks' weight (a 26 px PC row holds no 5 / 8 kit plank)
+		b:SetAttribute("LipPx", K.INVITE_LIP)
+	end
+	-- (stand-in fix round 6, the owner's answer Q5 of 2026-12-17) on the Ready / Leave row (Q6 (c)) no EdgePx / LipPx: the
+	-- kit's own 5 / 8 (CloudUI.SignMetrics), as Ready / Leave draw them; the row centres the block on theirs, so the same
+	-- lip puts its word on their line (it sat half the lip step, 1.6 px at 0.8, lower with the slim 4)
 	-- (stand-in fix round 3) the plus at the plan's size (W.inviteIconPx: inside the block's face)
 	PixelIcon.Mark(b, "plus", { Px = inv.Icon })
 	return b
@@ -1395,11 +1405,13 @@ end
 -- (stand-in fix round 4, Q7) `grow` (PC at the dock's 1 or more): the plus never drops a cell; the row grows instead, one
 -- design px at a time, until the plus keeps the shine whole above it and INVITE_ICON_AIR of face under it, as at 1080p (22
 -- px face, the 18 px plus 2 px down). Only the dock's 1.25 (every PC screen 1350 px tall or more) needs it: Lead's 27 px plus
--- (3 px cells, the window's other kit icons' cell) in a 31 px row (33.75 px face). Returns the plus (design px) and the row
-function W.inviteIconPx(text, rowH, k, grow)
+-- (3 px cells, the window's other kit icons' cell) in a 31 px row (33.75 px face). Returns the plus (design px) and the row.
+-- (stand-in fix round 6) `lipPx`: the block's design lip (default INVITE_LIP; the Ready / Leave row's block: the kit's 8)
+function W.inviteIconPx(text, rowH, k, grow, lipPx)
 	local cell = math.floor(PixelIcon.Snap(text * 0.9) / 9)
+	local lip = lipPx or K.INVITE_LIP -- (stand-in fix round 6, Q5) the Ready / Leave row's block: the kit's lip
 	local function room(h, c) -- screen px of face above (and below) the centred plus
-		return ((h - K.INVITE_LIP) * k - 9 * math.max(1, math.min(c, 2), math.floor(c * k + 0.5))) / 2
+		return ((h - lip) * k - 9 * math.max(1, math.min(c, 2), math.floor(c * k + 0.5))) / 2
 	end
 	if grow then
 		local need = math.max(K.INVITE_ICON_AIR, PixelIcon.Px(Theme.Finish.Shine, k) * k)
@@ -1456,12 +1468,15 @@ function W.invitePlan(mine, short, contentH, footerH)
 		plan.RowH = rowH
 	end
 	plan.BlockH = plan.RowH
+	-- (stand-in fix round 6, owner Q5) the block's own edge and lip: the kit's 5 / 8 on the Ready / Leave row, else slim
+	local edgeD = inRow and CloudUI.SignMetrics.Edge or K.INVITE_EDGE
+	local lipD = inRow and CloudUI.SignMetrics.Lip or K.INVITE_LIP
 	if inRow then
 		local bh = W.buttonH(short)
 		plan.BlockH = (bh * k >= 44 - 1e-6) and bh or math.ceil(44 / k - 1e-6)
 	end
 	local function widthAt(text, pad)
-		local cell = math.floor(W.inviteIconPx(text, plan.BlockH, k, grow) / 9)
+		local cell = math.floor(W.inviteIconPx(text, plan.BlockH, k, grow, lipD) / 9)
 		local sc = math.max(1, math.min(cell, 2), math.floor(cell * k + 0.5))
 		return math.ceil(pad + 9 * sc / k + 6 / k + W.textW("Invite", "Button", text) + pad)
 	end
@@ -1475,12 +1490,14 @@ function W.invitePlan(mine, short, contentH, footerH)
 	-- draws them, snapped to whole screen px (PixelIcon.Px: the block's 2 draws 2 px at 0.8, 2.5 design px).
 	-- (stand-in fix round 4, Q6 (c)) the same cap where the block sits in that free end itself (a tablet, a touch window)
 	-- (stand-in fix round 5, the owner's answer of 2026-12-17) on that row the text stays Ready / Leave's size (20 design px,
-	-- 16 px at 0.8) and the pad narrows first (INVITE_PADS_ROW). With the game's real widths ("Invite" at 20 is 56.1 design
-	-- px) the 16 px text fits the 0.8 cap (97.5) with a 5 design px pad (4 screen px), the dock's 1 and 1.25 with 8; the
-	-- pads go down to 3 so a wider measure (the smoke mock's 0.5 em a glyph: 60) still keeps the 16 px text. A smaller
-	-- text only where no pad fits (no measured size)
+	-- 16 px at 0.8) and the pad narrows first (INVITE_PADS_ROW). (stand-in fix round 6, owner Q5) the block on that row
+	-- draws the kit's 5 px edge (edgeD), so the cap is 110 - 5 - 5 - 5 = 95 design px at 0.8 (round 5's slim edge: 97.5),
+	-- 96 at 1, 97.2 at 1.25. With the game's real widths ("Invite" at 20 is 55.6 design px: the renders measure 44.45 px at
+	-- 0.8) the 16 px text fits with a 4 design px pad at 0.8 (3.2 screen px; a 94 design block), 8 at 1 (96), 6 at 1.25
+	-- (94). The pads go down to 2 so a wider measure (the smoke mock's 0.5 em a glyph: 60) still keeps the 16 px text (pad
+	-- 2 at 0.8 in the mock only). A smaller text only where no pad fits (no measured size)
 	if short or inRow then
-		local capW = K.JUMP_INSET - PixelIcon.Px(CloudUI.SignMetrics.Edge, k) - PixelIcon.Px(K.INVITE_EDGE, k) - K.INVITE_AIR / k
+		local capW = K.JUMP_INSET - PixelIcon.Px(CloudUI.SignMetrics.Edge, k) - PixelIcon.Px(edgeD, k) - K.INVITE_AIR / k
 		if plan.W > capW then
 			plan.W = nil
 			local texts, pads = { plan.Text, K.INVITE_TEXT }, K.INVITE_PADS_SHORT
@@ -1527,7 +1544,7 @@ function W.invitePlan(mine, short, contentH, footerH)
 	elseif not plan.Title then
 		return off
 	end
-	plan.Icon = W.inviteIconPx(plan.Text, plan.BlockH, k, grow)
+	plan.Icon = W.inviteIconPx(plan.Text, plan.BlockH, k, grow, lipD)
 	if touch then
 		-- Ready / Leave (or Start / Leave) stay whole in the box with the taller row
 		local _, avail = W.listAndAvail(contentH, short, W.partyHeight(short, mine, plan), footerH)
