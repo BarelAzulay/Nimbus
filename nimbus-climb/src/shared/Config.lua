@@ -153,9 +153,9 @@ Config.Remotes = {
 	"BattleRequest", -- (action:string, a:any, b:any)  TeamSet / TeamSelect / Challenge / ChallengeReply / Queue / Unqueue / RaidDare (tierId) / LeaveRaid / Ring (Phase 4: startRound); Phase 5: Trial is gone
 	"ArenaState", -- server -> client (state:table)  next event, countdown, raid status, leaderboard
 	-- Phase 5 (ARCHITECTURE_V3.md "Phase 5 build contract" 5.7, 6.3, 7.2)
-	"DungeonRequest", -- (action:string, a:any, b:any)  Open / Create (floor) / Join (leaderUserId) / Leave / Ready (bool) / SetFloor (floor) / Start / Solo (floor) / Quit / Chest / Kick (userId)
-	"DungeonState", -- server -> client (kind:string, payload:table)  Lobby / Run / Loot / Chest / End (<= 1 KB, <= 1/s per client)
-	"ObbyPick", -- (levelId:string)  pick an obby level at the Obby gate (PortalService.PickLevel; unlocked levels only)
+	"DungeonRequest", -- (action:string, a:any, b:any)  Open / Create (floor) / Join (leaderUserId) / Leave / Ready (bool) / SetFloor (floor) / Start / Solo (floor) / Quit / Chest / Kick (userId) / Again / Next (restart record id) / Stay (bool, restart record id)
+	"DungeonState", -- server -> client (kind:string, payload:table)  Lobby / Run / Loot / Chest / End / Enter / Fade / Restart (<= 1 KB, <= 1/s per client)
+	"ObbyPick", -- (levelId:string, mode:nil|"Restart"|"Stay")  nil: pick an obby level at the Obby gate (PortalService.PickLevel; unlocked levels only); "Restart" / "Stay": a won match's restart (MatchService.Restart / Stay)
 	"SettingsSet", -- (key:string, value:any)  Music / Sfx 0..10, Gfx "Auto"|"Low"|"High", Shake / MouseLock / FastHatch bool, SeenNotes int (DataService)
 	"MenuPlay", -- ()  the main menu's PLAY: the server spawns the character (PlayerService.SpawnPlayer; first per session, 1/s)
 	"QuickTravel", -- (dest:string) "Plaza" | "Altar"  "Plaza": the pill's Travel button, opens the home portal to the lobby; "Altar" (shop-area 16.17.3): the Shop's Secret card TRAVEL, straight to the Storm Altar's landing (GateService.Travel)

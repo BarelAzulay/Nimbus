@@ -2841,7 +2841,9 @@ Fixture tests: the lead freezes `tools/fixtures/DataService_phase4.lua` and `too
 ### 10. Config, remotes, attributes, Main wiring, budgets, exploits, deletions (lead W0 unless an owner is named)
 
 #### 10.1 Lead edits in wave 0 (the shared files only the lead touches)
-* `Config.Remotes` + `"DungeonRequest"`, `"DungeonState"`, `"ObbyPick"`, `"SettingsSet"`, `"MenuPlay"` (5.7, 6.3, 7.2); comments: `BattleCommand` "Attack /
+* `Config.Remotes` + `"DungeonRequest"`, `"DungeonState"`, `"ObbyPick"`, `"SettingsSet"`, `"MenuPlay"` (5.7, 6.3, 7.2; held calls I2 changed only
+  the comments of those three: `DungeonRequest` + "Again / Next / Stay", `DungeonState` + "Enter / Fade / Restart", `ObbyPick` + its mode nil /
+  "Restart" / "Stay"); comments: `BattleCommand` "Attack /
   Element / Special / Dash / Target / Buff / Swap / Forfeit", `BattleRequest` loses "Trial", `PetCare` "Feed (key)". `Config.Attr` + `InBattle =
   "InBattle"` (C11), `Berries = "Berries"`, `ObbyLevel = "ObbyLevel"`. `Config.Physics` (3.9). `Config.Lobby` (6.1). `Config.Sky`, `Config.Audio`,
   `Config.Icons = {}`, `Config.Loading = { SkipAfter = 6, MaxSeconds = 25 }`, `Config.MainMenu = { Enabled, OrbitRadius, OrbitHeight, OrbitPeriod, FallbackSeconds = 90 }` (7). A `Config.Movement` note: a battle dash costs no
