@@ -1,6 +1,6 @@
 -- smoke_hc_cards_srv.lua: the held-calls lane `hc-cards`, item I2, SERVER stage (the win cards' "Leave / Again / Next
 -- floor" and "Play again / Try <next>"; built on the sister branch hc-cards-srv; the lane note:
--- .superpowers/held-calls/evidence/cards/lane_note_I2.md, revision 3, sections 4 to 11). Both worlds load this file
+-- .superpowers/held-calls/evidence/cards/lane_note_I2.md, revision 4, sections 4 to 11). Both worlds load this file
 -- (ARGS.context picks the half); registered on its own hc(...) line in tools/smoke.py.
 --
 -- The twenty-two server checks of the note's section 11 [r3] and its one client check. On the base (held-calls
@@ -14,7 +14,9 @@
 --                          [fix round 1] 6.1's decline edges (OPEN and PENDING -> DEAD on the leader's "Stay" false)
 --   hc_i2_unlucky          X10, X11, X15, X17, X18, X22: who is left out, with which one toast; [fix round 1] R4.1 /
 --                          R4.3 (a leader in a join queue: [r4] row 6), (a) the leader leaves in the 3 s (6.1 PENDING),
---                          (b) to (e): a member who acked and then left, made plans of their own, or is refused
+--                          (b) to (e): a member who acked and then left, made plans of their own, or is refused;
+--                          [fix round 2] (e) in every case: each member left out keeps the ended run's rewards and
+--                          nothing more (from its end), holds no pocket and has a run (or their own plan) at once
 --   hc_i2_pay_same         GREEN ON THE BASE: a second run pays what a fresh run pays, exactly once (PAY_RECORD, made on
 --                          e0e040b0 record-first with r3's setup; its red proof: NC_HC_I2_TAMPER=<case.key>)
 --   hc_i2_pay_path         the second run of hc_i2_pay_same went through the restart, not the pad
@@ -453,13 +455,57 @@ local function serverScenarios()
 		end
 		return n
 	end
+	-- [fix round 2] the money half of H.untouched, player by player: no payer call for them and no profile number moved
+	-- since `snap` (for a player whose run or match changed by their own choice, or by design: H.untouched would count
+	-- that change). nil, or what moved
+	function H.unpaidWhy(players, snap)
+		for _, p in ipairs(players) do
+			local row = snap.rows[p]
+			local calls, last = 0, nil
+			for i = snap.spies + 1, #H.spy.list do
+				if H.spy.list[i].uid == p.UserId then
+					calls = calls + 1
+					last = H.spy.list[i].fn
+				end
+			end
+			if not row then
+				return p.Name .. ": not in the snapshot"
+			elseif calls ~= 0 then
+				return p.Name .. fmt(": %d payer calls (the last: %s)", calls, tostring(last))
+			elseif p.Parent and H.numbers(p) ~= row.text then
+				return p.Name .. ": " .. row.text .. " -> " .. H.numbers(p)
+			end
+		end
+		return nil
+	end
+	function H.unpaid(label, players, snap)
+		local bad = H.unpaidWhy(players, snap)
+		return T.check(bad == nil, label .. ": no payer call for them, no profile number moves", bad)
+	end
 	-- [fix round 1, review F6 (e)] a member the restart `r` left out: not in it, keeps the ended run's rewards and nothing
-	-- more (the untouched triple from `snap`, taken after the ended run's last payout), no pocket held by nobody
-	function H.leftOut(label, p, r, snap)
+	-- more (the untouched triple from `snap`, taken after the ended run's last payout), no pocket held by nobody.
+	-- [fix round 2] `fromEnd` (optional): a snapshot taken at the ended run's end, for a case whose `snap` comes after the
+	-- member's own step (their own party, queue, run or match): the money half from the ended run's end too
+	function H.leftOut(label, p, r, snap, fromEnd)
 		T.check(r ~= nil and r.Members[p.UserId] == nil and H.St().runOf[p] ~= r, label .. ": not in the restarted run")
 		H.untouched(label .. " (the member left out)", { p }, snap)
+		if fromEnd then
+			H.unpaid(label .. " (the member left out, from the ended run's end)", { p }, fromEnd)
+		end
 		local okP, whyP = H.pocketsOwned()
 		T.check(okP, label .. ": every busy pocket belongs to a run (nobody stuck in a pocket)", whyP)
+	end
+	-- [fix round 2, review F6 (e)] a member left out by a restart that started nothing (the leader refused or gone):
+	-- the money half from the ended run's end (`fromEnd`), not bound, no pocket held by nobody, and a run of their own
+	-- at once (a solo floor 1 from the pad). `accepted`: the leader's tap was taken (a record lived; false on the base,
+	-- where the last line is then red on its own). Returns that run
+	function H.freeAfter(label, p, fromEnd, accepted)
+		H.unpaid(label .. " (the member left out, from the ended run's end)", { p }, fromEnd)
+		local okP, whyP = H.pocketsOwned()
+		T.check(not H.bound(p) and okP, label .. ": the member left out is not bound; every busy pocket belongs to a run", whyP)
+		local own, why = H.floorRun({ p }, 1)
+		T.check(accepted == true and own ~= nil and H.St().runOf[p] == own, label .. ": ... and the member left out starts a run of their own at once", tostring(why))
+		return own
 	end
 
 	------------------------------------------------------------------------------------------------
@@ -1701,6 +1747,7 @@ local function serverScenarios()
 			return
 		end
 		H.at(e + RETURN + 1)
+		local snap = H.snapshot({ M2 }) -- [fix round 2, review F6 (e)] the ended run let go: its rewards all paid
 		Mock.Teleport(M1, CFrame.new(H.pad().Position + Vector3.new(80, 3.5, 0)))
 		advance(0.1)
 		local markA = H.mark()
@@ -1713,8 +1760,9 @@ local function serverScenarios()
 		T.check(r ~= nil and H.St().runOf[M2] == nil and not H.bound(M2) and r.Members[M2.UserId] == nil, "unlucky X15: the member who never acked is not in the run, never bound")
 		T.check(#H.restart(M2, "Off", markA) == 1 and #H.toasts(M2, markA) == 0, "unlucky X15: ... gets one Off and no toast")
 		T.check(r ~= nil and #H.restart(M1, "Off", markA) == 0, "unlucky: the member who came gets no Off")
+		H.leftOut("unlucky X15", M2, r, snap)
 		local own = H.floorRun({ M2 }, 1)
-		T.check(r ~= nil and own ~= nil and own ~= r, "unlucky X15: ... and can start a run of their own at once")
+		T.check(r ~= nil and own ~= nil and own ~= r and H.St().runOf[M2] == own, "unlucky X15: ... and can start a run of their own at once")
 		H.settle()
 	end
 
@@ -1724,6 +1772,7 @@ local function serverScenarios()
 			return
 		end
 		advance(1.6)
+		local snap = H.snapshot({ M }) -- [fix round 2, review F6 (e)] the ended run let go: its rewards all paid
 		local markA = H.mark()
 		local ok, why = H.ask(L, "Again", run.Id)
 		advance(0.1)
@@ -1744,6 +1793,10 @@ local function serverScenarios()
 		T.check(H.St().runOf[M] == nil and not H.bound(M) and H.St().partyOf[M] == nil, "unlucky X17: ... that member is not bound, in no party")
 		T.check(H.toasted(M, "Respawn first", markA) == 1 and #H.toasts(M, markA) == 1, "unlucky X17: ... with \"Respawn first\" as the one toast (not \"You were dropped from the party\")", table.concat(H.toasts(M, markA), " | "))
 		T.eq(#H.restart(M, "Off", markA), 1, "unlucky X17: ... and one Off")
+		H.leftOut("unlucky X17", M, r, snap)
+		-- the root is back (put back above, after the start moment)
+		local own = H.floorRun({ M }, 1)
+		T.check(r ~= nil and own ~= nil and own ~= r and H.St().runOf[M] == own, "unlucky X17: ... and, respawned, a run of their own at once")
 		H.settle()
 	end
 
@@ -1754,6 +1807,7 @@ local function serverScenarios()
 			return
 		end
 		advance(1.6)
+		local snap = H.snapshot({ M }) -- [fix round 2, review F6 (e)] the ended run let go: its rewards all paid
 		-- another party's run, in a room change: M's join waits in its queue
 		local host = H.floorRun({ O }, 1)
 		if not host then
@@ -1780,6 +1834,12 @@ local function serverScenarios()
 		T.check(r ~= nil and #H.toasts(M, markA) == 0 and #offs == 1 and offs[1].time >= r.Started - 1e-6 and #H.restart(M, "Go", markA) == 0, "unlucky X18: ... with no toast, and exactly one Off, at the start",
 			table.concat(H.toasts(M, markA), " | ") .. " / " .. H.kinds(M, markA, run.Id))
 		T.check(H.St().joinQueue[M] ~= nil, "unlucky X18: ... and their place in that queue is kept")
+		-- [fix round 2, review F6 (e)] left out: untouched from the ended run's end (a queue place binds nothing), no
+		-- pocket held by nobody; the kept queue place is the member's own plan, and it goes on at once
+		H.leftOut("unlucky X18", M, r, snap)
+		host.Transit = nil
+		advance(LOOP + 0.1)
+		T.check(r ~= nil and H.St().runOf[M] == host and H.St().joinQueue[M] == nil, "unlucky X18: ... and the kept queue place goes on as their own plan at once (they join that party's run)")
 		H.St().joinQueue[M] = nil
 		H.settle()
 	end
@@ -1791,11 +1851,16 @@ local function serverScenarios()
 			return
 		end
 		advance(1.6)
+		local snap = H.snapshot({ M }) -- [fix round 2, review F6 (e)] the ended run let go: its rewards all paid
 		H.ask(M, "Stay", false, run.Id)
 		advance(0.2)
 		local ok, why = H.ask(L, "Again", run.Id)
 		local r = H.St().runOf[L]
 		T.check(ok == true and r ~= nil and #r.Order == 1 and H.St().runOf[M] == nil, "unlucky X22: every other member out: the leader's \"Again\" starts a solo run at once", tostring(why))
+		-- [fix round 2, review F6 (e)] the member who declined: left out, untouched, a run of their own at once
+		H.leftOut("unlucky X22 (the member who declined)", M, r, snap)
+		local own = H.floorRun({ M }, 1)
+		T.check(r ~= nil and own ~= nil and own ~= r and H.St().runOf[M] == own, "unlucky X22: ... and the member who declined starts a run of their own at once")
 		H.settle()
 		-- the member is asked and never answers: the run starts with the rest at its time
 		local runB = H.cleared({ L, M }, 3, "exit")
@@ -1803,6 +1868,7 @@ local function serverScenarios()
 			return
 		end
 		advance(1.6)
+		local snapB = H.snapshot({ M }) -- [fix round 2, review F6 (e)]
 		local a = H.now()
 		local okB = H.ask(L, "Again", runB.Id)
 		H.at(a + NOTE + GRACE - 0.1)
@@ -1810,6 +1876,10 @@ local function serverScenarios()
 		H.at(a + NOTE + GRACE + LOOP + 0.1)
 		local rB = H.St().runOf[L]
 		T.check(okB == true and none and rB ~= nil and #rB.Order == 1 and not H.bound(M), "unlucky X22: nobody acked: after the 3.5 s the run starts with the rest (the leader alone)")
+		-- [fix round 2, review F6 (e)] the member who never answered: left out, untouched, a run of their own at once
+		H.leftOut("unlucky X22 (the member who never answered)", M, rB, snapB)
+		local ownB = H.floorRun({ M }, 1)
+		T.check(rB ~= nil and ownB ~= nil and ownB ~= rB and H.St().runOf[M] == ownB, "unlucky X22: ... and the member who never answered starts a run of their own at once")
 		H.settle()
 	end
 
@@ -1843,6 +1913,7 @@ local function serverScenarios()
 				return
 			end
 			advance(1.6)
+			local fromEnd = H.snapshot({ M }) -- [fix round 2, review F6 (e)] the ended run let go: its rewards all paid
 			local markA = H.mark()
 			local a = H.now()
 			local ok, why = H.ask(L, "Again", run.Id)
@@ -1859,6 +1930,10 @@ local function serverScenarios()
 			H.untouched("unlucky " .. case[1], { L, M }, snap)
 			case[4]()
 			advance(0.5)
+			-- [fix round 2, review F6 (e)] the member the dead record left out: unpaid since the ended run's end, not bound,
+			-- no pocket held by nobody, a run of their own at once (after the leader's own step is undone: the obby pad's
+			-- countdown must not run on into a match)
+			H.freeAfter("unlucky " .. case[1], M, fromEnd, ok == true)
 			H.settle()
 		end
 	end
@@ -1907,6 +1982,7 @@ local function serverScenarios()
 			return
 		end
 		advance(1.6)
+		local fromEnd = H.snapshot({ M }) -- [fix round 2, review F6 (e)] the ended run let go: its rewards all paid
 		local hostB = H.floorRun({ O }, 1)
 		if not hostB then
 			T.fail("(setup) R4.3: no host run")
@@ -1932,6 +2008,8 @@ local function serverScenarios()
 		T.check(#H.restart(M, "Off", markA) == 1 and #H.toasts(M, markA) == 0, "unlucky R4.3: ... the member gets one Off and no toast", H.kinds(M, markA, runB.Id))
 		T.check(H.record(runB.Id) == nil and St.partyOf[L] == nil and St.partyOf[M] == nil and St.parties[L.UserId] == nil, "unlucky R4.3: ... the record dead, no party left behind")
 		H.untouched("unlucky R4.3", { L, M }, snapB)
+		-- [fix round 2, review F6 (e)] the member the dead record left out: no pocket held by nobody, a run of their own
+		H.freeAfter("unlucky R4.3", M, fromEnd, okA == true)
 		H.DGS().LeaveParty(L)
 		H.settle()
 	end
@@ -1944,7 +2022,7 @@ local function serverScenarios()
 		for pass = 1, 2 do
 			local L = add(H.player("UnluckyLeadGone", 2))
 			local uid = L.UserId
-			local run, mark, a = H.pending({ L, M1, M2 })
+			local run, mark, a, fromEnd = H.pending({ L, M1, M2 })
 			if not run then
 				return
 			end
@@ -1970,6 +2048,7 @@ local function serverScenarios()
 					"unlucky (a): ... one Off a member in all, no toast", H.kinds(M1, mark, run.Id) .. " / " .. H.kinds(M2, mark, run.Id))
 				T.check(St.partyOf[M1] == nil and St.partyOf[M2] == nil and St.parties[uid] == nil and H.busyPockets() == 0, "unlucky (a): ... nobody in a party, no pocket held")
 				H.untouched("unlucky (a) (the members keep the ended run's rewards and nothing more)", { M1, M2 }, snap)
+				H.unpaid("unlucky (a) (the members left out, from the ended run's end)", { M1, M2 }, fromEnd) -- [fix round 2]
 				local own = H.floorRun({ M1, M2 }, 1)
 				T.check(own ~= nil and St.runOf[M1] == own and St.runOf[M2] == own, "unlucky (a): ... and the two members start a run of their own at once")
 				H.settle()
@@ -1984,7 +2063,7 @@ local function serverScenarios()
 		for pass = 1, 2 do
 			local G = add(H.player("UnluckyMateGone", 0))
 			local uid = G.UserId
-			local run, _, a = H.pending({ L, M, G })
+			local run, _, a, fromEnd = H.pending({ L, M, G })
 			if not run then
 				return
 			end
@@ -1999,11 +2078,23 @@ local function serverScenarios()
 				H.settle()
 			else
 				local errors0 = #Mock.Errors
+				local name = G.Name
 				Mock.RemovePlayer(G)
 				local markR = H.mark()
 				local r = H.started(L, a, ackAt)
 				T.check(r ~= nil and St.runOf[M] == r and #r.Order == 2 and r.Members[uid] == nil, "unlucky (b): a member acks, then leaves the game in the 3 s: the run starts with the rest")
 				T.check(#Mock.Errors == errors0 and H.sentTo(uid, markR) == 0, "unlucky (b): ... no error, nothing sent to the gone player", fmt("%d errors, %d messages", #Mock.Errors - errors0, H.sentTo(uid, markR)))
+				-- [fix round 2, review F6 (e)] the gone member: no payer call for them after the ended run's end, no pocket
+				-- held by nobody; back in the game (the same UserId), the save holds the ended run's rewards and nothing
+				-- more, and a run of their own starts at once
+				local okP, whyP = H.pocketsOwned()
+				T.check(r ~= nil and H.spyCalls(uid, fromEnd.spies) == 0 and okP, "unlucky (b): ... no payer call for the gone member after the ended run's end; every busy pocket belongs to a run", whyP)
+				local back = add(H.playerId(name, uid, 0))
+				local had = fromEnd.rows[G] and fromEnd.rows[G].text or "?"
+				T.check(r ~= nil and back.Parent ~= nil and H.numbers(back) == had and H.spyCalls(uid, fromEnd.spies) == 0, "unlucky (b): ... back in the game (the same UserId): the ended run's rewards kept, nothing more",
+					had .. " -> " .. H.numbers(back))
+				local own = H.floorRun({ back }, 1)
+				T.check(r ~= nil and own ~= nil and own ~= r and St.runOf[back] == own, "unlucky (b): ... and a run of their own at once")
 				H.settle()
 			end
 		end
@@ -2060,7 +2151,7 @@ local function serverScenarios()
 		}
 		for _, case in ipairs(cases) do
 			local label = "unlucky (c) " .. case[1]
-			local run, mark, a = H.pending({ L, M })
+			local run, mark, a, fromEnd = H.pending({ L, M })
 			if not run then
 				return
 			end
@@ -2077,7 +2168,7 @@ local function serverScenarios()
 			T.check(r ~= nil and #offs == 1 and offs[1].time >= r.Started - 1e-6 and #H.toasts(M, markB) == 0, label .. ": ... with no toast and exactly one Off, at the start",
 				H.kinds(M, mark, run.Id) .. " / " .. table.concat(H.toasts(M, markB), " | "))
 			T.check(set and case[3](kept), label .. ": ... and what they chose is kept")
-			H.leftOut(label, M, r, snap)
+			H.leftOut(label, M, r, snap, fromEnd) -- [fix round 2] the money half from the ended run's end too
 			T.check(set and case[4](kept), label .. ": ... and it goes on as their own at once (their own run)")
 			H.settle()
 		end
@@ -2106,7 +2197,7 @@ local function serverScenarios()
 		}
 		for _, case in ipairs(cases) do
 			local label = "unlucky (d) " .. case[1]
-			local run, mark, a = H.pending({ L, M })
+			local run, mark, a, fromEnd = H.pending({ L, M })
 			if not run then
 				return
 			end
@@ -2122,7 +2213,7 @@ local function serverScenarios()
 			T.check(type(case[2]) == "string" and H.toasted(M, case[2], markB) == 1 and H.bad(M, markB) == 1 and H.toasted(M, "You were dropped from the party", mark) == 0,
 				label .. ": ... with that reason as the one toast (" .. tostring(case[2]) .. ")", table.concat(H.toasts(M, markB), " | "))
 			T.eq(#H.restart(M, "Off", mark, run.Id), 1, label .. ": ... and one Off")
-			H.leftOut(label, M, r, snap)
+			H.leftOut(label, M, r, snap, fromEnd) -- [fix round 2] the money half from the ended run's end too
 			case[4]()
 			local own = H.floorRun({ M }, 1)
 			T.check(own ~= nil and St.runOf[M] == own, label .. ": ... and, that fixed, a run of their own at once")
@@ -2533,11 +2624,13 @@ local function serverScenarios()
 				local a = H.now()
 				local ok, why = H.ask(A, "Again", run.Id)
 				advance(0.1)
+				local snapN = H.snapshot({ N }) -- [fix round 2, review minor 4] the refused request's untouched triple
 				local stray = H.ask(N, "Stay", true, run.Id)
 				local ackAt = H.now()
 				H.ask(B, "Stay", true, run.Id)
 				local r = H.started(A, a, ackAt)
 				T.check(ok == true and r ~= nil and H.St().runOf[B] == r and stray ~= true and H.St().runOf[N] == nil and not H.bound(N), "wait W8: ... the restart starts with A and B; N's \"Stay\" is a stranger's (not taken, not bound)", tostring(why))
+				H.untouched("wait W8 (N's \"Stay\")", { N }, snapN)
 				T.eq(#H.restart(N, nil, mark), 0, "wait W8: N gets no Restart message for this run, ever")
 			end
 			H.settle()
@@ -2567,11 +2660,13 @@ local function serverScenarios()
 		local a = H.now()
 		local ok, why = H.ask(A, "Again", run.Id)
 		advance(0.1)
+		local snapC = H.snapshot({ C }) -- [fix round 2, review minor 4] the refused request's untouched triple
 		local stay = H.ask(C, "Stay", true, run.Id)
 		local ackAt = H.now()
 		H.ask(B, "Stay", true, run.Id)
 		local r = H.started(A, a, ackAt)
 		T.check(ok == true and r ~= nil and H.St().runOf[B] == r and stay ~= true and H.St().runOf[C] == nil and not H.bound(C), "wait W6: the restart starts with A and B; C's \"Stay\" is a stranger's (not taken, not bound)", tostring(why))
+		H.untouched("wait W6 (C's \"Stay\")", { C }, snapC)
 		T.eq(#H.restart(C, nil, mark), 0, "wait W6 (W8): C gets no Restart message for this run, ever")
 		H.settle()
 	end
@@ -2872,10 +2967,12 @@ local function serverScenarios()
 			local a = H.now()
 			local ok, why = H.ask(A, "Again", run.Id)
 			advance(0.1)
+			local snapB = H.snapshot({ B }) -- [fix round 2, review minor 4] the refused request's untouched triple
 			local late = H.ask(B, "Stay", true, run.Id)
 			local r = H.started(A, a, nil)
 			T.check(ok == true and #H.restart(B, "Go", markA, run.Id) == 0 and late ~= true and r ~= nil and H.St().runOf[B] == nil and not H.bound(B) and #r.Order == 1,
 				"wait W14 (" .. case[1] .. "): the leader's tap sends no Go to B; B's later \"Stay\", true is not taken; B is not bound, not in the run", tostring(why))
+			H.untouched("wait W14 (" .. case[1] .. ", B's later \"Stay\")", { B }, snapB)
 			T.eq(#H.restart(B, "Off", markT, run.Id), 1, "wait W14 (" .. case[1] .. "): one Off for B in all")
 			H.settle()
 		end
@@ -2889,8 +2986,10 @@ local function serverScenarios()
 			H.out(B)
 			advance(0.2)
 			local markW = H.mark()
+			local snapW = H.snapshot({ A, B }) -- [fix round 2, review minor 4] the refused request's untouched triple
 			local okW = H.ask(B, "Stay", true, run.Id)
 			T.check(okW ~= true and #H.restart(B, nil, markW) == 0 and #H.toasts(B, markW) == 0, "wait W14 (b): B's ack in the wait is not taken: no Off, no toast")
+			H.untouched("wait W14 (b) (B's ack in the wait)", { A, B }, snapW)
 			H.out(A)
 			advance(1.6)
 			local a = H.now()
@@ -3186,13 +3285,15 @@ local function serverScenarios()
 	-- hc_i2_ack
 	------------------------------------------------------------------------------------------------
 	-- a party record of `players` (the leader first), out through the Exit prompt, the leader's "Again" accepted:
-	-- the ended run, the mark before the accept, the accept's time
+	-- the ended run, the mark before the accept, the accept's time, and [fix round 2] a snapshot of `players` at the ended
+	-- run's end (it let go, its rewards all paid; before the accept)
 	function H.pending(players, action)
 		local run = H.cleared(players, 3, "exit")
 		if not run then
 			return nil
 		end
 		advance(1.6)
+		local fromEnd = H.snapshot(players)
 		local mark = H.mark()
 		local a = H.now()
 		local ok, why = H.ask(players[1], action or "Again", run.Id)
@@ -3200,7 +3301,7 @@ local function serverScenarios()
 			H.settle()
 			return nil
 		end
-		return run, mark, a
+		return run, mark, a, fromEnd
 	end
 	-- the run the leader is in after the start moment of a restart whose last ack was taken at `ackAt` (nil: none)
 	function H.started(L, a, ackAt)
@@ -3229,6 +3330,7 @@ local function serverScenarios()
 		end
 		advance(1.6)
 		local markB = H.mark()
+		local snapX = H.snapshot({ M, Z }) -- [fix round 2] the refused requests' untouched triple (the scan beside minor 4)
 		local early = H.ask(M, "Stay", true, runB.Id) -- before the accept
 		advance(0.2)
 		local aB = H.now()
@@ -3243,6 +3345,7 @@ local function serverScenarios()
 			"ack X13: an ack before the accept, from a stranger, with a wrong id, with a non-boolean, from the leader: none is taken", tostring(whyB))
 		local rB = H.started(L, aB, nil)
 		T.check(rB ~= nil and #rB.Order == 1 and H.St().runOf[M] == nil and not H.bound(M) and not H.bound(Z), "ack X13: ... the run starts with the leader alone, nobody else bound")
+		H.untouched("ack X13 (the member's and the stranger's refused acks)", { M, Z }, snapX)
 		T.check(#H.toasts(M, markB) == 0 and #H.toasts(Z, markB) == 0 and #H.restart(Z, nil, markB) == 0, "ack X13: ... no toast for the member, no toast and no message for the stranger",
 			table.concat(H.toasts(M, markB), " | "))
 		T.eq(#H.restart(M, "Off", markB), 1, "ack X13: ... the member who was not in gets one Off")
@@ -3427,12 +3530,14 @@ local function serverScenarios()
 		local ok, why = H.ask(L, "Again", run.Id)
 		advance(0.1)
 		local ackAt = H.now()
+		local snapB = H.snapshot({ back }) -- [fix round 2, review minor 4] the refused request's untouched triple
 		local forged = H.ask(back, "Stay", true, run.Id)
 		H.ask(M2, "Stay", true, run.Id)
 		local r = H.started(L, a, ackAt)
 		T.check(ok == true and r ~= nil and H.St().runOf[M2] == r, "ack X31 (control): the member who stayed in the game and acked is in the run", tostring(why))
 		T.check(forged ~= true and H.St().runOf[back] == nil and not H.bound(back) and #H.toasts(back, mark) == 0 and #H.restart(back, "Go", mark) == 0,
 			"ack X31: a member who left the game and joined again (the same UserId) is not a member: no Go, the ack ignored, not bound, no toast")
+		H.untouched("ack X31 (the rejoined member's \"Stay\")", { back }, snapB)
 		H.settle()
 		return back
 	end
@@ -4388,9 +4493,11 @@ local function serverScenarios()
 		end
 		advance(0.3)
 		local startAt = H.pending2(m) and m.Restart.StartAt or nil
+		local snap2 = H.snapshot({ L, M }) -- [fix round 2, review minor 4] the refused request's untouched triple
 		H.pick(L, "Medium", "Restart")
 		advance(0.3)
 		T.check(startAt ~= nil and H.pending2(m) and m.Restart.Level == "Easy" and m.Restart.StartAt == startAt, "obby exploits O5: a second \"Restart\" changes nothing: the first one's level and start moment stand")
+		H.untouched("obby exploits O5 (a second \"Restart\")", { L, M }, snap2)
 		H.pick(M, "Easy", "Stay")
 		local m2 = H.newMatch(L, m)
 		advance(0.5)
@@ -4407,10 +4514,12 @@ local function serverScenarios()
 		Mock.FromClient(H.remote("LeaveMatch"), L)
 		advance(0.3)
 		local lvM = H.level(M)
+		local snapM = H.snapshot({ L, M }) -- [fix round 2, review minor 4] the refused request's untouched triple
 		H.pick(M, "Easy", "Restart")
 		advance(0.5)
 		local st = H.lastState(M, markC)
 		T.check(was and not H.pending2(m3) and H.matchOf(M) == m3 and H.level(M) == lvM, "obby exploits O5: after the leader cancels by leaving nobody can restart: the member's \"Restart\" does nothing")
+		H.untouched("obby exploits O5 (the member's \"Restart\" after the cancel)", { L, M }, snapM)
 		T.check(st.Phase == "Ended" and st.Restart == nil and st.Lead == nil, "obby exploits O5: ... the member's card is today's card again (no Restart, no Lead)")
 		H.at(m3.EndedAt + H.endScreen() + 0.4)
 		T.check(H.matchOf(M) == nil and H.inLobby(M) and H.matchOf(L) == nil and #K.courseFolders() == 0, "obby exploits O5: ... the member goes home at the match's own deadline; no new match")
@@ -4479,12 +4588,14 @@ local function serverScenarios()
 		local lvB = H.level(B2)
 		H.pick(A, "Easy", "Restart")
 		advance(0.2)
+		local snapB = H.snapshot({ B2 }) -- [fix round 2, review minor 4] the refused request's untouched triple
 		H.pick(B2, "Easy", "Stay")
 		H.pick(C, "Easy", "Stay")
 		local m2 = H.newMatch(A, m)
 		T.check(m2 ~= nil and H.matchOf(C) == m2, "obby exploits O17 (control): the member who stayed in the game and acked is in the new match")
 		T.check(m2 ~= nil and H.matchOf(B2) == nil and H.inLobby(B2) and H.level(B2) == lvB, "obby exploits O17: a member who left the game and joined again is not in the match: the \"Stay\" does nothing, the attribute unchanged",
 			tostring(lvB) .. " -> " .. tostring(H.level(B2)))
+		H.untouched("obby exploits O17 (the rejoined member's \"Stay\")", { B2 }, snapB)
 		K.endAllMatches({ A, B2, C })
 		-- the leader does the same and sends "Restart"
 		local m3, _, e3 = H.won({ A, C }, "Easy", A)
@@ -4499,12 +4610,14 @@ local function serverScenarios()
 		local A2 = add(H.playerId(nameA, uidA, 0))
 		local lvA = H.level(A2)
 		local lvC = H.level(C)
+		local snapA = H.snapshot({ A2, C }) -- [fix round 2, review minor 4] the refused request's untouched triple
 		H.pick(A2, "Medium", "Restart")
 		advance(0.3)
 		H.pick(C, "Medium", "Stay")
 		advance(0.5)
 		T.check(not H.pending2(m3) and H.matchOf(A2) == nil and H.matchOf(C) == m3 and H.level(A2) == lvA and H.level(C) == lvC,
 			"obby exploits O17: a leader who left the game in the end screen and joined again: \"Restart\" does nothing, the attributes unchanged", tostring(lvA) .. " -> " .. tostring(H.level(A2)))
+		H.untouched("obby exploits O17 (the rejoined leader's \"Restart\")", { A2, C }, snapA)
 		T.eq(H.lastState(C, markR).Lead, nil, "obby exploits O17: ... and the member's card names no leader any more")
 		K.endAllMatches({ A2, C })
 	end
@@ -5051,6 +5164,7 @@ local function serverScenarios()
 			local ok, why = H.ask(L, "Again", run.Id)
 			advance(0.1)
 			local ackAt = H.now()
+			local snapM = H.snapshot({ M }) -- [fix round 2, review minor 4] the refused request's untouched triple (pass 2)
 			local stay = H.ask(M, "Stay", true, run.Id)
 			local r = H.started(L, a, ackAt)
 			if pass == 1 then
@@ -5059,6 +5173,7 @@ local function serverScenarios()
 				T.check(#H.restart(M, nil, markT) == 0, "tutorial T2: the member on the tutorial gets no Restart message", H.kinds(M, markT, run.Id))
 				T.check(ok == true and stay ~= true and r ~= nil and H.St().runOf[M] == nil and not H.bound(M) and #H.toasts(M, markA) == 0,
 					"tutorial T2: ... their \"Stay\" is not taken, not bound; the restart starts without them, no toast", tostring(why))
+				H.untouched("tutorial T2 (the member's \"Stay\")", { M }, snapM)
 			end
 			H.settle()
 		end
@@ -5095,10 +5210,12 @@ local function serverScenarios()
 			end
 			local level = H.level(L)
 			H.at(e + 1)
+			local snap = H.snapshot({ L, M }) -- [fix round 2, review minor 4] the refused request's untouched triple
 			H.pick(L, "Easy", "Restart")
 			advance(0.5)
 			T.check(rL.Won == true and not anyLead, "tutorial T3: the leader on the tutorial: no Lead in any MatchResult or MatchState")
 			T.check(not H.pending2(m) and H.matchOf(L) == m and H.level(L) == level, "tutorial T3: ... \"Restart\" does nothing; the ObbyLevel attribute is unchanged", tostring(level) .. " -> " .. tostring(H.level(L)))
+			H.untouched("tutorial T3 (the leader's \"Restart\")", { L, M }, snap)
 			K.endAllMatches({ L, M })
 		end
 		H.tutorialDone(L)
@@ -5121,8 +5238,13 @@ local function serverScenarios()
 			local markA = H.mark()
 			H.pick(L, "Easy", "Restart")
 			advance(0.2)
+			local snapM = H.snapshot({ M }) -- [fix round 2, review minor 4] the refused request's untouched triple (pass 2)
 			H.pick(M, "Easy", "Stay")
 			advance(0.2)
+			if pass == 2 then
+				-- right after the request: at the start moment the member goes to the lobby (a change by design)
+				H.untouched("tutorial T4 (the member's \"Stay\")", { M }, snapM)
+			end
 			local st = H.lastState(L, markA)
 			local entry = H.memberOf(st, M)
 			local m2 = H.newMatch(L, m)
