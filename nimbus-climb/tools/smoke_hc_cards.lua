@@ -20,7 +20,12 @@
 --                             (stand-in fix round 3) also at 640x650 and on the laptop screens 1366x768, 1536x864 and
 --                             1600x900; at every PC size the Dungeon block's plus lies inside its face (1 px or more above
 --                             and below); with the window left open (the W.inviteKey cache): a full party hides the block,
---                             a freed seat brings it back, a new floor moves the title, a resize to 683x700 keeps the air
+--                             a freed seat brings it back, a new floor moves the title, a resize to 683x700 keeps the air;
+--                             (stand-in fix round 4, the owner's answers of 2026-12-17) also at 2560x1440 and 3840x2160 (the
+--                             dock's 1.25), 1920x1009 and 1512x982 (0.909 to 0.999) and 1742x980 (0.907): the plus by the
+--                             dock's scale band (plusBand: 9 px under 0.909; Lead's 18 px from 0.909 to 0.999, which may
+--                             overlap the shine's lower row; from 1 the window's kit icons' cell with the shine whole) and,
+--                             where the title row grows for it (1.25), the floor rows and the box's rows kept
 --   hc_i6_invite_plank_phone  (phone world, a touch-built HUD; 844x390, 896x414, 640x360, 667x375, 568x320, 390x844,
 --                             360x640, a 1024x768 touch tablet, a 700x800 touch window, a 768x1024 portrait tablet and
 --                             (stand-in fix round 3) a 1024x600 touch tablet; the Dungeon block's plus inside its face) the
@@ -32,7 +37,12 @@
 --                             px, every row whose top is in the box whole; it must show at every size but 568x320 (there
 --                             the box is today's); a tap prompts once; full parties hide both; one info line per size with
 --                             the rows the box shows (T B F C M) and the floor list's whole rows with and without the block;
---                             the Dungeon block's drawn box keeps 4 px from Ready / Start's and Leave's (edges as drawn)
+--                             the Dungeon block's drawn box keeps 4 px from Ready / Start's and Leave's (edges as drawn);
+--                             (stand-in fix round 4, the owner's Q6 = (c)) on a touch screen that is not a phone (the tablets,
+--                             1366x1024 and the touch windows 700x800 / 500x600 too) the block on the Ready / Leave row's free
+--                             end: the title row is the answer-false row, the box shows the same rows (500x600 printed: its
+--                             46 px Ready / Leave row grows 9 design px for the 44 px block), the floor rows kept, the own
+--                             member row in view wherever it is without the block
 --   hc_i6_hidden_same         (client world) and
 --   hc_i6_hidden_same_phone   (phone world): "same as base" (green on e0e040b0 by design): with the answer false, with an
 --                             error, and with a full party under true, both cards' boxes and texts at the scenario's sizes
@@ -595,6 +605,68 @@ local function clientScenarios()
 		T.check(top >= 1 - 0.01 and bottom >= 1 - 0.01, vt .. ": the plus lies inside the block's face with 1 px or more above and below it",
 			fmt("face %.1f..%.1f (lip %.1f), plus %.1f..%.1f (%.1f px): top %.1f, bottom %.1f", fr.Y, fr.B - lip, lip, y0, y1, y1 - y0, top, bottom))
 	end
+	-- (stand-in fix round 4, the owner's answers of 2026-12-17, Q7) the Dungeon block's plus by the dock's scale band. Its
+	-- screen cell (the icon's CellPx), its drawn height, the face's shine (FinishShine) above it and the window's kit icons'
+	-- cells (the member rows' READY ticks, 18 px icons as the plus is) are printed at every PC size. Bands:
+	--   under 0.909 (laptops, 0.8 to 0.9: 1280x720 .. 1742x980)  the one-cell 9 px plus inside the 26 px row's face
+	--   0.909 to 0.999 (1512x982, 1920x1009, 1680x1050)             PixelIcon.Lead's 18 px plus, 1 px or more of face above
+	--                                                              and below; it may overlap the shine's lower row by 1 px
+	--                                                              (the owner keeps that): printed, not a failure
+	--   1 and up (1920x1080; 1.25 at 1440p and 4K)                 the full-size plus: the cell of the window's other kit
+	--                                                              icons (2 px at 1, 3 px = 27 px at 1.25) with the shine
+	--                                                              whole above it; the row grows where the face is too short
+	local function plusBand(vt, b, c)
+		local k = scaleOf(b)
+		local icon = b and b:FindFirstChild("LeadIcon")
+		local cell, y0, y1 = nil, math.huge, -math.huge
+		for _, d in ipairs(icon and icon:GetDescendants() or {}) do
+			if tonumber(d:GetAttribute("CellPx")) and d:GetAttribute("PixelIcon") == "plus" then
+				cell = tonumber(d:GetAttribute("CellPx"))
+			end
+			if d:IsA("Frame") and d.BackgroundTransparency < 1 and d.AbsoluteSize.Y > 0 and d.AbsoluteSize.X > 0 then
+				local r = rect(d)
+				y0, y1 = math.min(y0, r.Y), math.max(y1, r.B)
+			end
+		end
+		if not T.check(cell ~= nil and y1 > y0, vt .. ": (setup) the plus's cells are drawn (CellPx)") then
+			return
+		end
+		local ref, all = nil, {}
+		for _, d in ipairs(c.Gui:GetDescendants()) do
+			local cp, name = tonumber(d:GetAttribute("CellPx")), d:GetAttribute("PixelIcon")
+			if cp and name and not d:IsDescendantOf(b) and shown(d) then
+				all[#all + 1] = tostring(name) .. "=" .. cp
+				local inRow, cur = false, d.Parent
+				for _ = 1, 3 do
+					if cur and tostring(cur.Name):match("^Member") then
+						inRow = true
+					end
+					cur = cur and cur.Parent
+				end
+				if (name == "check" or name == "hourglass") and inRow then
+					ref = ref or cp
+				end
+			end
+		end
+		table.sort(all)
+		local shine = b:FindFirstChild("FinishShine")
+		local sh = shine and rect(shine)
+		local overlap = sh and math.max(0, sh.B - y0) or -1
+		T.info(fmt("%s: dock scale %.3f, block %.1f px tall, the plus %.1f px (cell %d px), the shine %s (the plus over it %.1f px); the member rows' READY ticks' cell %s px; the window's icons: %s",
+			vt, k, b.AbsoluteSize.Y, y1 - y0, cell, sh and fmt("%.1f px", sh.B - sh.Y) or "none", overlap, tostring(ref), table.concat(all, " ")))
+		if k < 0.909 then
+			T.check(cell == 1 and math.abs((y1 - y0) - 9) < 0.6, vt .. ": (dock scale under 0.909, a laptop) the plus is the one-cell 9 px plus (owner Q7 2026-12-17, as built in round 3)",
+				fmt("%.1f px, cell %d", y1 - y0, cell))
+		elseif k < 1 - 1e-4 then
+			T.check(cell == 2 and math.abs((y1 - y0) - 18) < 0.6, vt .. ": (dock scale 0.909 to 0.999) the plus is PixelIcon.Lead's 18 px plus (owner Q7 2026-12-17: kept; it may overlap the shine's lower row)",
+				fmt("%.1f px, cell %d", y1 - y0, cell))
+		else
+			T.check(ref ~= nil and cell == ref, vt .. ": (dock scale 1 or more) the plus's cell is the window's kit icons' cell (the member rows' READY ticks)",
+				fmt("plus cell %d, READY ticks' cell %s", cell, tostring(ref)))
+			T.check(sh ~= nil and y0 >= sh.B - 0.01, vt .. ": (dock scale 1 or more) the face's shine is whole above the plus",
+				fmt("shine %s, plus top %.1f", show(sh), y0))
+		end
+	end
 
 	------------------------------------------------------------------------------------------------------------------
 	-- hc_i6_mock_doubles
@@ -840,7 +912,10 @@ local function clientScenarios()
 				type(I) == "table" and tostring(I.CanCalls) or "no doubles")
 		end)
 
-		for _, s in ipairs({ { 1920, 1080 }, { 1280, 720 } }) do
+		-- (stand-in fix round 4, the owner's answers of 2026-12-17, Q7) + the dock's 1.25 (2560x1440, 3840x2160: every
+		-- landscape PC screen 1350 px tall or more), its 0.909 to 0.999 band (1920x1009, a maximized window on a 1080p
+		-- monitor; 1512x982, a MacBook 14") and 1742x980 (0.907, just under it): plusBand at every size
+		for _, s in ipairs({ { 1920, 1080 }, { 1280, 720 }, { 2560, 1440 }, { 3840, 2160 }, { 1920, 1009 }, { 1512, 982 }, { 1742, 980 } }) do
 			at(s[1], s[2], false, "i6 plank pc", function(tag)
 				-- 3. shown, the Obby panel: a member and the leader, 2 of 4; the panel's box against the answer false
 				for _, leader in ipairs({ false, true }) do
@@ -947,6 +1022,7 @@ local function clientScenarios()
 						local okW, howW = whole(b)
 						T.check(okW, vt .. ": its word is whole at real widths", howW)
 						plusInFace(vt, b)
+						plusBand(vt, b, c) -- (stand-in fix round 4)
 						local br = rect(b)
 						local rowR = c.Countdown and rect(c.Countdown).R or nil
 						T.check(rowR ~= nil and math.abs(br.R - rowR) <= 1, vt .. ": its right edge is the title row's right edge", fmt("block %s, row right %s", show(br), tostring(rowR)))
@@ -962,10 +1038,26 @@ local function clientScenarios()
 						local g = greens(c.Gui)
 						local wantG = view == "party" and "InviteButton, ReadyButton" or "InviteButton, StartButton"
 						T.check(table.concat(g, ", ") == wantG, vt .. ": the window's green buttons are exactly " .. wantG .. " (design 17's exception)", table.concat(g, ", "))
-						-- PC does not grow: every other box equal with the block and with false
+						-- PC does not grow: every other box equal with the block and with false.
+						-- (stand-in fix round 4, owner Q7 2026-12-17) except where the face is too short for the full-size plus at
+						-- the dock's 1 or more (1.25): there the title row grows by `grow` design px and every row under it moves
+						-- down by exactly that, keeping its size; the floor list keeps its whole rows and the box shows the same rows
+						local kk = scaleOf(c.Title)
+						local grow = (rect(c.Title).B - rect(c.Title).Y) / kk - 26
+						local shift = 0
+						if grow > 0.5 then
+							T.check(kk >= 1 - 1e-4 and grow <= 6 + 0.01, vt .. ": the title row grows only at the dock's 1 or more, by a few design px",
+								fmt("scale %.3f, +%.1f design px", kk, grow))
+							T.check(floorRows(off) == floorRows(c), vt .. ": the taller title row keeps the floor list's whole rows", fmt("%d -> %d", floorRows(off), floorRows(c)))
+							T.check(off ~= nil and rowsShown(off) == rowsShown(c), vt .. ": the taller title row: the box shows the same rows", fmt("%s -> %s", off and rowsShown(off) or "-", rowsShown(c)))
+							shift = grow * kk
+						end
+						local function shifted(r)
+							return r and { X = r.X, Y = r.Y + shift, R = r.R, B = r.B + shift } or nil
+						end
 						local moved = {}
 						for _, pair in ipairs({ { "Floors", c.Floors }, { "Party", c.Party }, { "Footer", c.Footer } }) do
-							if pair[2] and not sameBox(offBoxes[pair[1]], rect(pair[2])) then
+							if pair[2] and shift == 0 and not sameBox(offBoxes[pair[1]], rect(pair[2])) then
 								moved[#moved + 1] = pair[1] .. " " .. show(offBoxes[pair[1]]) .. " -> " .. show(rect(pair[2]))
 							end
 						end
@@ -973,15 +1065,15 @@ local function clientScenarios()
 							local before = offBoxes[d.Name]
 							local now = rect(d)
 							if d.Name == "Title" then
-								if not before or math.abs(before.Y - now.Y) > 0.5 or math.abs(before.B - now.B) > 0.5 or math.abs(before.X - now.X) > 0.5 then
+								if not before or math.abs(before.Y - now.Y) > 0.5 or math.abs(before.B + shift - now.B) > 0.5 or math.abs(before.X - now.X) > 0.5 then
 									moved[#moved + 1] = "Title (other than its width) " .. show(before) .. " -> " .. show(now)
 								end
-							elseif not sameBox(before, now) then
+							elseif not sameBox(shifted(before), now) then
 								moved[#moved + 1] = d.Name .. " " .. show(before) .. " -> " .. show(now)
 							end
 						end
-						T.check(#moved == 0, vt .. ": PC does not grow: Floors, Party, every row of the box and the Footer as with the answer false; only the title is narrower",
-							table.concat(moved, "; "))
+						T.check(#moved == 0, vt .. (shift == 0 and ": PC does not grow: Floors, Party, every row of the box and the Footer as with the answer false; only the title is narrower"
+							or ": every row under the taller title row is the answer-false row moved down by the growth, its size kept"), table.concat(moved, "; "))
 						-- a click prompts once (the lock)
 						local n0 = prompts()
 						Mock.Click(b)
@@ -1252,7 +1344,10 @@ local function clientScenarios()
 	-- full width before the fix) and the portrait tablet (768x1024)
 	-- (stand-in fix round 3) + the 7-inch touch tablet (1024x600: not short, the floor list at its one-row floor; PLAN Q6)
 	local PHONE_SIZES = { { 844, 390 }, { 896, 414 }, { 640, 360 }, { 667, 375 }, { 568, 320 }, { 390, 844 }, { 360, 640 }, { 1024, 768, "tablet" },
-		{ 700, 800, "touch window" }, { 768, 1024, "portrait tablet" }, { 1024, 600, "small tablet" } }
+		{ 700, 800, "touch window" }, { 768, 1024, "portrait tablet" }, { 1024, 600, "small tablet" },
+		-- (stand-in fix round 4, Q6 (c)) + a narrow touch window (500x600: not a phone by H.isPhone, short) and a large tablet
+		-- (1366x1024: the dock's 0.948, Ready / Leave already 44 px or more, so the block takes their height)
+		{ 500, 600, "narrow touch window" }, { 1366, 1024, "large tablet" } }
 	S.hc_i6_invite_plank_phone = guarded("hc_i6_invite_plank_phone", function()
 		local H = hud()
 		local DC = client("Controllers/DungeonController")
@@ -1330,6 +1425,18 @@ local function clientScenarios()
 					local offRows = off and rowsShown(off) or "-"
 					local offParty = off and rect(off.Party)
 					local offTitle = off and off.Title and rect(off.Title)
+					local offTitleText = off and off.Title and off.Title.Text
+					-- (stand-in fix round 4) the player's own member row: whole in the box without the block?
+					local function ownRow(card)
+						for _, d in ipairs(card and card.Rows or {}) do
+							if tostring(d.Name):match("^Member") and d:GetAttribute("UserId") == lp.UserId then
+								return d
+							end
+						end
+						return nil
+					end
+					local offOwn = ownRow(off)
+					local offOwnIn = off ~= nil and offOwn ~= nil and inside(rect(offOwn), rect(off.Party))
 					local offFloors = floorRows(off)
 					answer({ Can = true })
 					KC.advance(0.6)
@@ -1347,7 +1454,39 @@ local function clientScenarios()
 						local okW, howW = whole(b)
 						T.check(okW, vt .. ": its word is whole at real widths", howW)
 						plusInFace(vt, b) -- (stand-in fix round 3)
-						if T.check(c.Title ~= nil, vt .. ": (setup) the title") then
+						-- (stand-in fix round 4, the owner's answer Q6 = (c), 2026-12-17) on a touch screen that is not a phone (a
+						-- tablet, a touch window: H.isPhone false) the block sits on the free end of the Ready / Leave row, so the
+						-- title row does not grow and the box keeps every row it shows without the block (the 7-inch 1024x600: the
+						-- player's own member row stays in view). Phones keep the title row (PLAN Q6's scope: tablets and tall
+						-- touch windows; Q1, the phones, not moved)
+						local tablet = math.min(W, Hh) >= 500
+						if tablet and T.check(c.Buttons ~= nil and c.Title ~= nil, vt .. ": (setup) the title and the Ready / Leave row") then
+							local row, cr = rect(c.Buttons), c.Countdown and rect(c.Countdown)
+							T.check(math.abs((br.Y + br.B) / 2 - (row.Y + row.B) / 2) <= 1, vt .. ": (Q6 c) the block is on the Ready / Leave row (its centre on the row's)",
+								fmt("block %s, row %s", show(br), show(row)))
+							T.check(cr ~= nil and math.abs(br.R - cr.R) <= 1 and rect(c.Leave).R < br.X, vt .. ": (Q6 c) ... at its free end: right of Leave, its right edge the box's rows' right edge",
+								fmt("block %s, leave %s, rows' right %s", show(br), show(rect(c.Leave)), tostring(cr and cr.R)))
+							T.check(offTitle ~= nil and sameBox(offTitle, rect(c.Title)) and c.Title.Text == offTitleText, vt .. ": (Q6 c) the title row is the answer-false row (it does not grow; today's words)",
+								fmt("false %s '%s' / true %s '%s'", show(offTitle), tostring(offTitleText), show(rect(c.Title)), tostring(c.Title.Text)))
+							-- the 500x600 touch window (short, not a phone) is the one measured size where it cannot hold: its Ready /
+							-- Leave row is 46 design px (36.8 px, PLAN R18), so a 44 px block makes it 9 design px taller and the team
+							-- faces row goes under the fold (the title-row block of round 3 cost the same row); the player's own row is
+							-- under the fold there with or without the block. Printed as a finding for the owner (WAVE fix round 4)
+							if W == 500 and Hh == 600 then
+								T.info(fmt("%s: FINDING (owner Q6, the 500x600 touch window): the box shows %s without the block and %s with it (the 44 px block makes Ready / Leave's 46 px row 9 design px taller)",
+									vt, offRows, onRows))
+							else
+								T.check(onRows == offRows, vt .. ": (Q6 c) the box shows the same rows with the block as without it (none goes under the fold)", fmt("%s -> %s", offRows, onRows))
+							end
+							T.check(floorRows(c) == offFloors, vt .. ": (Q6 c) the floor list keeps its whole rows", fmt("%d -> %d", offFloors, floorRows(c)))
+							local mine = ownRow(c)
+							if offOwnIn then
+								T.check(mine ~= nil and inside(rect(mine), rect(c.Party)), vt .. ": (Q6 c) the player's own member row is whole in the box, as without the block",
+									fmt("%s in %s", show(mine and rect(mine)), show(rect(c.Party))))
+							else
+								T.info(fmt("%s: the player's own member row is under the box's fold without the block too (%s)", vt, offRows))
+							end
+						elseif T.check(c.Title ~= nil, vt .. ": (setup) the title") then
 							local tr = rect(c.Title)
 							T.check(math.abs((tr.B - tr.Y) - (br.B - br.Y)) <= 1, vt .. ": the title row is as tall as the block", fmt("title %s, block %s", show(tr), show(br)))
 							local forms = view == "party" and { "Party \194\183 Floor 3 \194\183 Flooded Vaults", "Party \194\183 Floor 3" }

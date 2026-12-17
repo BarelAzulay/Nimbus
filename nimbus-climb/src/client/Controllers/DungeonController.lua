@@ -23,8 +23,10 @@
 --     READY flips at once (optimistic) and the next Lobby payload says what the server decided.
 --     (held-calls I6, the owner's pick A) the own party's title row ends in a green + Invite block (Roblox's own invite
 --     window, HudController.PromptInvite) while Roblox lets the player invite (HudController.CanInvite: one question a
---     session) and the party has a free seat: W.invitePlan (PC on today's 26 px row; touch a 56 px row, none where Ready /
---     Leave would leave the box); the title then reads its short form where the full one does not fit beside it.
+--     session) and the party has a free seat: W.invitePlan (PC on today's 26 px row, 31 at the dock's 1.25 for the full-size
+--     plus; phones a 56 px row, none where Ready / Leave would leave the box; tablets and other touch screens that are not
+--     phones on the free end of the Ready / Leave row instead, the owner's Q6 (c)); the title then reads its short form where
+--     the full one does not fit beside it.
 --     Team balance: the party box starts with UI/TeamFaces (the three faces, Edit team; back here on the same floor); SOLO /
 --     PARTY / JOIN / READY / START with an empty team open the Pets window in pick mode and send nothing (TeamFaces.Ensure).
 --   * The run card (ScreenGui NimbusDungeonRun): on desktops a side card at the right edge between the enemy list and
@@ -1127,25 +1129,16 @@ function W.partyMine(box, short, mine)
 	-- (held-calls I6) with the + Invite block (W.invitePlan: S.Invite) the title gives up the block's width and the gap, takes
 	-- the ladder's form that fits, and the row is the block's height; the block is the title's child, its right edge the row's
 	local inv = S.Invite or {}
-	local title = H.text(box, "Title", inv.On and inv.Title or W.partyTitles(mine)[1], "Heading", 20, INK, {
-		Size = UDim2.new(1, inv.On and -(inv.W + K.INVITE_GAP) or 0, 0, W.titleH()),
+	local onTitle = inv.On and inv.Where ~= "Buttons" -- (stand-in fix round 4, Q6 (c)) a tablet's block is on the Ready / Leave row
+	local title = H.text(box, "Title", onTitle and inv.Title or W.partyTitles(mine)[1], "Heading", 20, INK, {
+		Size = UDim2.new(1, onTitle and -(inv.W + K.INVITE_GAP) or 0, 0, W.titleH()),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		LayoutOrder = 1,
 	})
-	if inv.On then
-		local b = W.button(title, "InviteButton", "Invite", "Green", UDim2.fromOffset(inv.W, inv.RowH), 0, function()
-			local hud = H.controller("HudController")
-			if hud and type(hud.PromptInvite) == "function" then
-				hud.PromptInvite()
-			end
-		end)
-		b.TextSize = inv.Text
-		b:SetAttribute("EdgePx", K.INVITE_EDGE) -- the HUD's small blocks' weight (a 26 px PC row holds no 5 / 8 kit plank)
-		b:SetAttribute("LipPx", K.INVITE_LIP)
+	if onTitle then
+		local b = W.inviteButton(title, inv)
 		b.AnchorPoint = Vector2.new(0, 0.5)
 		b.Position = UDim2.new(1, K.INVITE_GAP, 0.5, 0)
-		-- (stand-in fix round 3) the plus at the plan's size (W.inviteIconPx: inside the block's face)
-		PixelIcon.Mark(b, "plus", { Px = inv.Icon })
 	end
 	W.faces(box)
 	local cd = W.countdownText(mine)
@@ -1209,8 +1202,18 @@ function W.partyMine(box, short, mine)
 		end
 		U.Countdown.LayoutOrder = 4
 	end
-	H.list(row, Enum.FillDirection.Horizontal, 10)
+	local inRow = inv.On and inv.Where == "Buttons"
 	local bw = UDim2.new(0.5, -5, 1, 0)
+	if inRow then
+		-- (stand-in fix round 4, Q6 (c)) Ready / Start and Leave keep their height (W.buttonH), centred in the row, placed
+		-- where the list puts them (10 apart); the block's right edge is the row's free end's (the box's rows' right edge)
+		bw = UDim2.new(0.5, -5, 0, W.buttonH(short))
+		local b = W.inviteButton(row, inv)
+		b.AnchorPoint = Vector2.new(1, 0.5)
+		b.Position = UDim2.new(1, K.JUMP_INSET, 0.5, 0)
+	else
+		H.list(row, Enum.FillDirection.Horizontal, 10)
+	end
 	if leader then
 		-- (START needs only the leader's own team: the server checks every member's)
 		U.Start = W.button(row, "StartButton", "Start", "Green", bw, 1, function()
@@ -1244,6 +1247,28 @@ function W.partyMine(box, short, mine)
 			H.hint("You left the party", 3)
 		end
 	end)
+	if inRow then
+		local first = leader and U.Start or U.Ready
+		first.AnchorPoint, first.Position = Vector2.new(0, 0.5), UDim2.new(0, 0, 0.5, 0)
+		U.LeaveParty.AnchorPoint, U.LeaveParty.Position = Vector2.new(0, 0.5), UDim2.new(0.5, 5, 0.5, 0)
+	end
+end
+
+-- (held-calls I6) the green + Invite block (W.invitePlan's S.Invite: width, height, text, plus): Roblox's invite window on a
+-- tap (HudController.PromptInvite). (stand-in fix round 4) one maker for both places: the title row, the Ready / Leave row
+function W.inviteButton(parent, inv)
+	local b = W.button(parent, "InviteButton", "Invite", "Green", UDim2.fromOffset(inv.W, inv.BlockH or inv.RowH), 0, function()
+		local hud = H.controller("HudController")
+		if hud and type(hud.PromptInvite) == "function" then
+			hud.PromptInvite()
+		end
+	end)
+	b.TextSize = inv.Text
+	b:SetAttribute("EdgePx", K.INVITE_EDGE) -- the HUD's small blocks' weight (a 26 px PC row holds no 5 / 8 kit plank)
+	b:SetAttribute("LipPx", K.INVITE_LIP)
+	-- (stand-in fix round 3) the plus at the plan's size (W.inviteIconPx: inside the block's face)
+	PixelIcon.Mark(b, "plus", { Px = inv.Icon })
+	return b
 end
 
 -- the team's faces at the top of the party box (LayoutOrder 2; the Compact row on a phone: its window is narrow and low)
@@ -1277,9 +1302,22 @@ end
 -- (stand-in fix round 2) also on any other short layout while the + Invite block shows (`inv`: S.Invite): Ready / Leave
 -- is then the row right under the title row (a half-snapped laptop window, a short desktop or touch window), and the
 -- block sits over the free end as on a phone (W.invitePlan caps its width), not on Leave's wood edge
+-- (stand-in fix round 4, Q6 (c)) and wherever the block sits on that row itself (a tablet, a touch window: inv.Where)
 function W.buttonRow(short, inv)
-	local free = short and (H.isPhone() or (inv ~= nil and inv.On == true))
-	return UDim2.new(1, free and -K.JUMP_INSET or 0, 0, W.buttonH(short))
+	local on = inv ~= nil and inv.On == true
+	local free = (short and (H.isPhone() or on)) or (on and inv.Where == "Buttons")
+	return UDim2.new(1, free and -K.JUMP_INSET or 0, 0, W.buttonsH(short, inv))
+end
+
+-- (stand-in fix round 4, Q6 (c)) the Ready / Leave row's height: W.buttonH, or the + Invite block's where it sits on that
+-- row and is taller (TOUCH_H on a touch screen whose Ready / Leave are under 44 px: PLAN R18)
+function W.buttonsH(short, plan)
+	plan = plan or S.Invite
+	local h = W.buttonH(short)
+	if plan and plan.On and plan.Where == "Buttons" then
+		return math.max(h, tonumber(plan.BlockH) or h)
+	end
+	return h
 end
 
 function W.openRowH(short)
@@ -1345,22 +1383,47 @@ end
 -- (stand-in fix round 3) the + Invite block's plus, design px: PixelIcon.Lead's own size for the block's text (0.9 of it,
 -- snapped to 9s), one cell smaller at a time (down to one) while its whole screen px cells would leave under
 -- INVITE_ICON_AIR screen px of the block's face (the row less the lip) above or below it. A PC row of 26 at the dock's 0.8
--- (1280x720 to 1536x864) has a 17.6 px face: Lead's 18 px plus ran 1 px over the wood edge; it gets the one-cell 9 px plus
--- (4 px of face either side). 1080p (22 px face) keeps the 18 px plus, and touch (TOUCH_H) always does
-function W.inviteIconPx(text, rowH, k)
+-- to 0.9 (1280x720 to 1742x980, laptops) has a 17.6 to 20.0 px face: Lead's 18 px plus ran 1 px over the wood edge at 0.8;
+-- it gets the one-cell 9 px plus there (the owner's approved picture, 2026-12-17). From 0.909 (1512x982, 1920x1009,
+-- 1680x1050) the 18 px plus keeps 1 px or more of face above and below, but the face's top shine (Theme.Finish.Shine, 2 px)
+-- is part of that face: under 1 the plus may overlap the shine's lower row by 1 px (the owner keeps it, Q7 2026-12-17).
+-- (stand-in fix round 4, Q7) `grow` (PC at the dock's 1 or more): the plus never drops a cell; the row grows instead, one
+-- design px at a time, until the plus keeps the shine whole above it and INVITE_ICON_AIR of face under it, as at 1080p (22
+-- px face, the 18 px plus 2 px down). Only the dock's 1.25 (every PC screen 1350 px tall or more) needs it: Lead's 27 px plus
+-- (3 px cells, the window's other kit icons' cell) in a 31 px row (33.75 px face). Returns the plus (design px) and the row
+function W.inviteIconPx(text, rowH, k, grow)
 	local cell = math.floor(PixelIcon.Snap(text * 0.9) / 9)
-	local face = (rowH - K.INVITE_LIP) * k
-	while cell > 1 and 9 * math.max(1, math.min(cell, 2), math.floor(cell * k + 0.5)) + 2 * K.INVITE_ICON_AIR > face do
+	local function room(h, c) -- screen px of face above (and below) the centred plus
+		return ((h - K.INVITE_LIP) * k - 9 * math.max(1, math.min(c, 2), math.floor(c * k + 0.5))) / 2
+	end
+	if grow then
+		local need = math.max(K.INVITE_ICON_AIR, PixelIcon.Px(Theme.Finish.Shine, k) * k)
+		while math.floor(room(rowH, cell) + 1e-6) < need and rowH < 2 * K.TITLE_H do
+			rowH = rowH + 1
+		end
+		return cell * 9, rowH
+	end
+	while cell > 1 and room(rowH, cell) < K.INVITE_ICON_AIR do
 		cell = cell - 1
 	end
-	return cell * 9
+	return cell * 9, rowH
 end
 
 -- (held-calls I6, the owner's pick A) the + Invite block on the own party's title row, decided once per refresh into
--- S.Invite = { On, RowH, W, Text, Title, Icon }: SocialService said yes (HudController.CanInvite: one question a session), a free
--- seat (H.partyMax), and the title's words fit beside it (the ladder). PC: the row stays 26 (8 px more cost the floor list a
--- whole row at 1280x720). Touch: the block is TOUCH_H tall and so is the row; where Ready / Leave would then not be whole in
--- the box (568x320), no block and the row is today's. The box's own whole-row rule decides what else shows
+-- S.Invite = { On, Where, RowH, BlockH, W, Text, Title, Icon }: SocialService said yes (HudController.CanInvite: one question
+-- a session), a free seat (H.partyMax), and the title's words fit beside it (the ladder). PC: the row stays 26 (8 px more
+-- cost the floor list a whole row at 1280x720); (stand-in fix round 4, owner Q7 2026-12-17) at the dock's 1.25 it grows to
+-- the row W.inviteIconPx asks for the full-size plus (31). Phones: the block is TOUCH_H tall and so is the row; where Ready /
+-- Leave would then not be whole in the box (568x320), no block and the row is today's. The box's own whole-row rule decides
+-- what else shows.
+-- (stand-in fix round 4, the owner's answer Q6 = (c), 2026-12-17; PLAN Q6's scope: tablets and tall touch windows, touch
+-- screens that are not phones) Where = "Buttons": the block sits on the free end of the Ready / Leave (Start / Leave) row,
+-- which keeps K.JUMP_INSET free on its right while the block shows (Roblox's jump button is hidden while the window is open,
+-- W.syncTouch); the title row stays today's 26 px row with today's words. The block is Ready / Leave's height where that is
+-- a thumb's 44 screen px, else the least design height that is (55 at 0.8: 44.0 px); the row grows to it (3 design px on a
+-- tablet, 9 on a short touch window), Ready / Leave keep their height, centred (their 41.6 px is PLAN R18's bug). With
+-- TOUCH_H (56) the 768x1024 leader card lost its third member under the fold; with 55 every measured tablet and touch
+-- window keeps every row it shows without the block. Where = "Title" everywhere else (PC, phones)
 function W.invitePlan(mine, short, contentH, footerH)
 	local off = { On = false, RowH = K.TITLE_H }
 	if not mine then
@@ -1375,13 +1438,25 @@ function W.invitePlan(mine, short, contentH, footerH)
 		return off
 	end
 	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-	local plan = { On = true, RowH = touch and K.TOUCH_H or K.TITLE_H, Text = touch and K.INVITE_TEXT_TOUCH or K.INVITE_TEXT }
+	local inRow = touch and not H.isPhone() -- (stand-in fix round 4, Q6 (c))
+	local plan = { On = true, Where = inRow and "Buttons" or "Title", RowH = (touch and not inRow) and K.TOUCH_H or K.TITLE_H,
+		Text = touch and K.INVITE_TEXT_TOUCH or K.INVITE_TEXT }
 	-- the block's width: its pad, the plus as PixelIcon.Lead draws it (9 whole screen px cells and a 6 px gap at the dock's
 	-- scale), the word, its pad. (stand-in fix round 3) The plus at W.inviteIconPx's size (inside the block's face)
 	local k = (U.Dock and U.Dock.Rect and tonumber(U.Dock.Rect.scale)) or 1
 	k = k > 0 and k or 1
+	local grow = not touch and k >= 1 - 1e-6 -- (stand-in fix round 4, Q7) PC at the dock's 1 or more: the row grows, not the plus shrinks
+	if grow then
+		local _, rowH = W.inviteIconPx(plan.Text, plan.RowH, k, true)
+		plan.RowH = rowH
+	end
+	plan.BlockH = plan.RowH
+	if inRow then
+		local bh = W.buttonH(short)
+		plan.BlockH = (bh * k >= 44 - 1e-6) and bh or math.ceil(44 / k - 1e-6)
+	end
 	local function widthAt(text, pad)
-		local cell = math.floor(W.inviteIconPx(text, plan.RowH, k) / 9)
+		local cell = math.floor(W.inviteIconPx(text, plan.BlockH, k, grow) / 9)
 		local sc = math.max(1, math.min(cell, 2), math.floor(cell * k + 0.5))
 		return math.ceil(pad + 9 * sc / k + 6 / k + W.textW("Invite", "Button", text) + pad)
 	end
@@ -1392,8 +1467,9 @@ function W.invitePlan(mine, short, contentH, footerH)
 	-- corner. The block narrows to fit (the text's touch floor 18, then smaller pads); nothing fits: no block.
 	-- (stand-in fix round 2) on every short layout, phone or not: Ready / Leave is the row right under the title row
 	-- wherever the window is short, and W.buttonRow keeps the same end free while the block shows. Both edges as the kit
-	-- draws them, snapped to whole screen px (PixelIcon.Px: the block's 2 draws 2 px at 0.8, 2.5 design px)
-	if short then
+	-- draws them, snapped to whole screen px (PixelIcon.Px: the block's 2 draws 2 px at 0.8, 2.5 design px).
+	-- (stand-in fix round 4, Q6 (c)) the same cap where the block sits in that free end itself (a tablet, a touch window)
+	if short or inRow then
 		local capW = K.JUMP_INSET - PixelIcon.Px(CloudUI.SignMetrics.Edge, k) - PixelIcon.Px(K.INVITE_EDGE, k) - K.INVITE_AIR / k
 		if plan.W > capW then
 			plan.W = nil
@@ -1432,10 +1508,12 @@ function W.invitePlan(mine, short, contentH, footerH)
 			break
 		end
 	end
-	if not plan.Title then
+	if inRow then
+		plan.Title = nil -- (Q6 (c)) the title row is today's: the full title, the whole row
+	elseif not plan.Title then
 		return off
 	end
-	plan.Icon = W.inviteIconPx(plan.Text, plan.RowH, k)
+	plan.Icon = W.inviteIconPx(plan.Text, plan.BlockH, k, grow)
 	if touch then
 		-- Ready / Leave (or Start / Leave) stay whole in the box with the taller row
 		local _, avail = W.listAndAvail(contentH, short, W.partyHeight(short, mine, plan), footerH)
@@ -1486,7 +1564,7 @@ function W.partyHeight(short, mine, plan)
 	local h = 16 + W.facesHeight()
 	if mine then
 		local n = #(type(mine.Members) == "table" and mine.Members or {})
-		h = h + W.titleH(plan) + 24 + n * ((short and K.MEMBER_H_SHORT or K.MEMBER_H) + 6) + W.buttonH(short) + 18
+		h = h + W.titleH(plan) + 24 + n * ((short and K.MEMBER_H_SHORT or K.MEMBER_H) + 6) + W.buttonsH(short, plan) + 18
 	else
 		local parties = S.Lobby and type(S.Lobby.Parties) == "table" and #S.Lobby.Parties or 0
 		local rows = math.min(parties, W.maxParties(short))
@@ -1502,7 +1580,7 @@ end
 -- buttons' row among them
 function W.partyRows(short, mine, plan)
 	local faces = math.max(0, W.facesHeight() - 6)
-	local buttons = W.buttonH(short)
+	local buttons = W.buttonsH(short, plan)
 	local hs = { W.titleH(plan) }
 	local rest = short and { buttons, faces, 24 } or { faces, 24, buttons }
 	for _, h in ipairs(rest) do
@@ -1656,7 +1734,8 @@ function W.partySig(mine, short)
 		parts[#parts + 1] = "m" .. tostring(mine.Leader) .. ":" .. tostring(mine.Floor) .. ":" .. tostring(mine.Countdown ~= nil) .. ":" .. tostring(S.ReadyWant)
 			.. ":" .. tostring(S.LobbyAt)
 		local inv = S.Invite -- (held-calls I6) the + Invite block: shown, its row, its width, the title's form
-		parts[#parts + 1] = (inv and inv.On) and ("i" .. tostring(inv.RowH) .. ":" .. tostring(inv.W) .. ":" .. tostring(inv.Title) .. ":" .. tostring(inv.Icon)) or "i-"
+		parts[#parts + 1] = (inv and inv.On) and ("i" .. tostring(inv.Where) .. ":" .. tostring(inv.RowH) .. ":" .. tostring(inv.BlockH) .. ":" .. tostring(inv.W)
+			.. ":" .. tostring(inv.Title) .. ":" .. tostring(inv.Icon)) or "i-"
 		for _, m in ipairs(type(mine.Members) == "table" and mine.Members or {}) do
 			if type(m) == "table" then
 				parts[#parts + 1] = tostring(m.UserId) .. tostring(m.Ready) .. tostring(m.Power)
