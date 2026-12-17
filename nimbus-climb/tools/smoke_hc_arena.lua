@@ -96,7 +96,7 @@
 --                         back (1280x400 -> 1280x720, 844x390 -> 390x844) with the intro line asked again
 --                         (pitch4 dare A, owner decision 23; Opus stand-in for Fable, owner decision 19; red on held-calls
 --                         59e0ab36) A Starter team's three rows and their Dare blocks inside the panel's body at 640x360,
---                         667x375, 780x360 and 800x360 (tight rows there), each Dare block 77x45 screen px; where the rows
+--                         667x375, 780x360 and 800x360 (tight rows there), each Dare block 76.8 x 44.8 screen px or more; where the rows
 --                         fit as built every shown part's box and words equal the base record tools/fixtures/hc_dare_base.txt
 --                         (1280x720, 844x390, 390x844 Starter; a Mid team at 640x360, 667x375, 780x360, 800x360, 844x390;
 --                         a Max team's empty panel at 640x360, 667x375, 844x390;
@@ -3417,8 +3417,8 @@ local function clientScenarios()
 			end
 			-- (pitch4 dare, owner decision 23 A: tight rows only where the rows do not fit; Opus stand-in for Fable, owner decision
 			-- 19) A Starter team's three rows on the 360-375 px tall gate phones (640x360, 667x375, 780x360, 800x360): every row
-			-- and its Dare block inside the panel's body (the base ran the Max row past it), each Dare block still 77x45 screen
-			-- px (whole px; 76.8x44.8 as built). Where the rows fit as built the panel is pixel-for-pixel today's: every shown
+			-- and its Dare block inside the panel's body (the base ran the Max row past it), each Dare block still
+			-- 76.8 x 44.8 screen px or more (96 x 56 design px at the phone's 0.8, the base's block; never under 44 px tall on touch). Where the rows fit as built the panel is pixel-for-pixel today's: every shown
 			-- part's box and words equal the base record (PC 1280x720, 844x390 and portrait 390x844 with a Starter team; a Mid
 			-- team's two rows at 640x360, 667x375, 780x360, 800x360 and 844x390; a Max team's empty panel, Review Focus 3, at
 			-- 640x360, 667x375 and 844x390). 568x320 (not a gate size, decision 25): the
@@ -3447,6 +3447,14 @@ local function clientScenarios()
 				local win = gui and gui:FindFirstChild("Dare")
 				return (win and shown(win) and RG.IsOpen()) and win or nil
 			end
+			-- (hc-pins T9 (c), minor 4) the panel lies inside the screen (its holder's box, the whole dock), at every size this
+			-- scenario opens it
+			local function panelOnScreen(dtag, win)
+				local vp = Mock.Viewport
+				local r = rect(win)
+				T.check(r.X >= -0.5 and r.Y >= -0.5 and r.R <= vp.X + 0.5 and r.B <= vp.Y + 0.5, dtag .. ": the dare panel lies inside the screen",
+					fmt("panel %s, screen %dx%d", show(r), vp.X, vp.Y))
+			end
 			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 }, { 800, 360 } }) do
 				at(size[1], size[2], true, function(sz)
 					local dtag = "hc c52 dare A " .. sz .. " (Starter team)"
@@ -3454,8 +3462,11 @@ local function clientScenarios()
 					if T.check(win ~= nil, dtag .. ": (setup) the dare panel opens") then
 						local okRows, how = rowsInside(win, THREE)
 						T.check(okRows, dtag .. ": all three tier rows (Mid, High, Max) and their Dare blocks inside the panel's body (the Max row's foot on or above the body's)", how)
-						local okDare, dhow = dareBlocks(win, THREE, 76.5, 44.5)
-						T.check(okDare, dtag .. ": each Dare block is at least 77x45 screen px (whole px)", dhow)
+						-- (hc-pins T9 (a), minor 8) the floor is the base's block, 96 x 56 design px at the phone's 0.8 = 76.8 x 44.8
+						-- screen px (0.05 px for float error; never under 44 px tall on touch); was 76.5 x 44.5 under a 77x45 name
+						local okDare, dhow = dareBlocks(win, THREE, 76.75, 44.75)
+						T.check(okDare, dtag .. ": each Dare block is 76.8 x 44.8 screen px or more", dhow)
+						panelOnScreen(dtag, win)
 					end
 					pcall(RG.Close)
 					KC.advance(0.6)
@@ -3472,6 +3483,7 @@ local function clientScenarios()
 						local lines = dareRects(name, win)
 						T.check(#lines >= 20, "hc c52 dare A " .. name .. " team: (setup) the panel's parts are read", tostring(#lines))
 						same[#same + 1] = { name = name, lines = lines }
+						panelOnScreen("hc c52 dare A " .. name .. " team", win)
 					end
 					pcall(RG.Close)
 					KC.advance(0.6)
@@ -3540,12 +3552,78 @@ local function clientScenarios()
 						T.check(#whole >= 1 and #cut == 0 and last ~= nil and vr.B - last.B <= 4 * k + 0.5,
 							dtag .. ": at rest the view shows whole rows only and ends after the last whole one (its 4 px lip room)",
 							fmt("view %s; whole %s; cut %s; last row's foot %s", show(vr), table.concat(whole, ","), table.concat(cut, "; "), last and fmt("%.1f", last.B) or "-"))
-						local okDare, dhow = dareBlocks(win, whole, 76.5, 44.5)
-						T.check(#whole >= 1 and okDare, dtag .. ": each Dare block in view is at least 77x45 screen px", dhow)
+						local okDare, dhow = dareBlocks(win, whole, 76.75, 44.75)
+						T.check(#whole >= 1 and okDare, dtag .. ": each Dare block in view is 76.8 x 44.8 screen px or more", dhow)
+						panelOnScreen(dtag, win)
 						local mr = rect(find(view, "Row_Max"))
 						T.check(mr.B - mr.Y <= vr.B - vr.Y + 0.5, dtag .. ": the Max row, scrolled to, fits the view whole", fmt("row %s, view %s", show(mr), show(vr)))
 					end
 				end
+				pcall(RG.Close)
+				KC.advance(0.6)
+			end)
+			-- (hc-pins T9 (a), minor 4; the Fable audit's probe, section F) a tight row's two lines: at 640x360, 667x375, 780x360,
+			-- 800x360 and 812x375 every shown part of its Head (steps, chip) and Facts (the fact tags) lies inside the row, above
+			-- its 4 px lip and left of its Dare block, and the Dare block above the lip
+			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 }, { 800, 360 }, { 812, 375 } }) do
+				at(size[1], size[2], true, function(sz)
+					local dtag = "hc c52 dare A tight rows " .. sz .. " (Starter team)"
+					local win = openDare(P4_STARTER)
+					if T.check(win ~= nil, dtag .. ": (setup) the dare panel opens") then
+						local bad, notes = {}, {}
+						for _, id in ipairs(THREE) do
+							local row, dare = find(win, "Row_" .. id), find(win, "Dare_" .. id)
+							if row and dare then
+								local rr, dr, k = rect(row), rect(dare), scaleOf(row)
+								local top, foot, right = math.huge, -math.huge, -math.huge
+								for _, lineName in ipairs({ "Head", "Facts" }) do
+									local line = row:FindFirstChild(lineName)
+									for _, c in ipairs(line and line:GetDescendants() or {}) do
+										if c:IsA("GuiObject") and shown(c) and c.AbsoluteSize.X > 1 and c.AbsoluteSize.Y > 1 then
+											local cr = rect(c)
+											top, foot, right = math.min(top, cr.Y), math.max(foot, cr.B), math.max(right, cr.R)
+										end
+									end
+								end
+								local lip = rr.B - 4 * k
+								notes[#notes + 1] = fmt("%s row %.1f..%.1f lip %.1f: parts %.1f..%.1f right %.1f; Dare x %.1f y %.1f..%.1f", id, rr.Y, rr.B, lip, top, foot, right, dr.X, dr.Y, dr.B)
+								if top == math.huge or top < rr.Y - 0.05 or foot > lip + 0.05 or right > dr.X + 0.05 or dr.Y < rr.Y - 0.05 or dr.B > lip + 0.05 then
+									bad[#bad + 1] = id
+								end
+							else
+								bad[#bad + 1] = id .. " missing"
+							end
+						end
+						T.check(#bad == 0, dtag .. ": every part of a row's two lines (steps, chip, fact tags) lies inside the row, above its lip and left of its Dare block; the Dare block above the lip",
+							(#bad > 0 and ("bad " .. table.concat(bad, ",") .. " | ") or "") .. table.concat(notes, " | "))
+					end
+					pcall(RG.Close)
+					KC.advance(0.6)
+				end)
+			end
+			-- (hc-pins T9 (b), minor 4) the turn into and out of the last resort: 640x360 -> 568x320 (the rows in the scrolling
+			-- view) -> 640x360, the panel left open: back at 640x360 every part lands where a fresh open there put it (no scrolling
+			-- view or row of the 568x320 form kept)
+			at(640, 360, true, function(tagA)
+				local ttag = "hc c52 dare A turn " .. tagA .. " -> 568x320 -> " .. tagA .. " (Starter team)"
+				local win = openDare(P4_STARTER)
+				local freshA = win and dareRects("turn568", win) or {}
+				at(568, 320, true, function()
+					local w = openWin()
+					T.check(w ~= nil and find(w, "RowScroll") ~= nil, ttag .. ": (setup) the panel is still open at 568x320, its rows in the scrolling view")
+				end)
+				local MC = client("Controllers/MovementController")
+				if MC and type(MC._TouchButtons) == "function" then
+					MC._TouchButtons(true)
+				end
+				KC.advance(1)
+				local w3 = openWin()
+				local backA = {}
+				if T.check(w3 ~= nil, ttag .. ": (setup) the panel is still open after the turn back") then
+					backA = dareRects("turn568", w3)
+				end
+				local okA, howA = sameRects(freshA, backA)
+				T.check(#freshA >= 20 and okA, ttag .. ": turned back to " .. tagA .. " with the panel open, every part lands where the fresh open at " .. tagA .. " put it", howA)
 				pcall(RG.Close)
 				KC.advance(0.6)
 			end)
