@@ -2480,14 +2480,18 @@ brightness -20% saturation, Neon eyes in the element colour); enemies Low, <= 5 
   refused "Waiting for the party"; the run's end ("Cleared" by the treasure timer, "Abandoned", "Disconnect", the leader still in
   the game, not closing) opens the 30 s window (OPEN, the `For`); any other end, the leader leaving the game, the leader's decline,
   the leader bound to another run (`bindMember`'s hook), a shutdown or the window's end (EndedAt + 30 + a 0.5 s grace for the tap's
-  trip) kills it with one `Off` to each member. The leader's tap passes the ladder of 4.2 of the lane note (D19: the ended run's own
-  binding is tolerated at the accept), then the Go goes to the leader and every member who can come; a member's ack is taken in
+  trip) kills it with one `Off` to each member. A WAIT record whose run is `Finished` while it still waits (only when the
+  `pcall`'d run-end hook raised) is killed the same way by the 0.5 s loop (`Dg.restartTick`), never opened (lane note r4, 6.1).
+  The leader's tap passes the ladder of 4.2 of the lane note (D19: the ended run's own binding is tolerated at the accept; r4: a
+  leader waiting in another party's join queue is refused "Leave your party first" like a leader in another party, at the accept
+  and again at the start), then the Go goes to the leader and every member who can come; a member's ack is taken in
   1.0 s, the start waits 3 s + 0.5 s from the accept and from each ack (alone: at once), never before the ended run let go
   (`Finished`), at most one loop late. The start makes a new party (`CreateParty` + the members who acked) and calls
   `Dg.begin(party, false, record)`: the range test off (the root test stays), a player it drops gets the record's Off instead of
   "You were dropped from the party", the run counter moved past the ended run's chest slots (`St.seq = max(St.seq, endedSeq +
-  K.CHEST_SLOTS - 1) + 1`). The restart pays nothing itself: the new run is an ordinary run. `DungeonService.RestartParty = false`
-  limits it to runs with one member.
+  K.CHEST_SLOTS - 1) + 1`). The members' rows and that call run in one `pcall`: if `Dg.begin` fails or raises, the new party is
+  removed and the record dies (r4). The restart pays nothing itself: the new run is an ordinary run.
+  `DungeonService.RestartParty = false` limits it to runs with one member.
 
 ### 6. World, gates, obby, art, sky, GUI (world design; worldstyle W1, worldlobby W2, neonkit W2, ui owners W3-W4)
 
