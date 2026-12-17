@@ -515,6 +515,8 @@ reports.
 `smoke.py` loads every `tools/smoke_*.lua` file it lists (it fails when a `smoke_*.lua` file is not wired in) and runs
 their scenarios in the server, client or phone world; `python3 tools/smoke.py --list` prints every scenario and
 `--only a,b` runs a few (handy while you work; a full `--quick` run takes about 15-30 minutes).
+(hc-pins) It also fails when a scenario is listed twice inside one list ("smoke.py: scenario '<name>' is listed twice in the
+<group> list"): `smoke_bug2_battle.lua`'s line stood twice and its two scenarios ran twice in every run.
 
 `py -3.12 tools/smoke_parallel.py --quick` runs the same scenarios in six processes while you build: measured at b0ee78e,
 369 s against 879 and 1,019 s for two runs of `smoke.py --quick` on the same PC (16 threads), peak about 1.7 GB, all 17,082
