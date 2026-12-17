@@ -2723,13 +2723,14 @@ function Dg.restartAccept(player, action, id)
 	if St.closing then
 		return false, "The server is restarting: the dungeon will be back in a moment"
 	end
-	-- 6. no other run and no other party: the ended run's own binding is tolerated here, nothing else (D19)
+	-- 6. no other run and no other party: the ended run's own binding is tolerated here, nothing else (D19); [r4] a
+	-- place in another party's join queue is another party (LeaveParty takes it back)
 	local bound = St.runOf[player]
 	if bound and not (bound == rec.Run and bound.State == "Ending") then
 		return false, "Finish your dungeon run first"
 	end
 	local party = St.partyOf[player]
-	if party and party ~= rec.Run.Party then
+	if (party and party ~= rec.Run.Party) or St.joinQueue[player] then
 		return false, "Leave your party first"
 	end
 	-- 7. the floor comes from the record (a floor sent by the client is ignored)
@@ -2877,7 +2878,7 @@ function Dg.restartReady(rec)
 	if St.runOf[p] then
 		return false, "Finish your dungeon run first"
 	end
-	if St.partyOf[p] then
+	if St.partyOf[p] or St.joinQueue[p] then
 		return false, "Leave your party first"
 	end
 	if not whole(rec.Target, 1, 12) then
@@ -2917,16 +2918,26 @@ function Dg.restartStart(rec)
 		Dg.restartKill(rec)
 		return false
 	end
-	for _, p in ipairs(members) do
-		local spec = try(St.deps.BattleService, "TeamSpec", p)
-		party.Members[p.UserId] = { Player = p, Ready = true, Keys = keysOf(spec), Power = powerOf(spec) }
-		party.Order[#party.Order + 1] = p.UserId
-		St.partyOf[p] = party
+	-- [fix round 1] the members' rows and Dg.begin in one pcall: a raise in them must not leave this new party behind
+	-- (4.4: "if Dg.begin fails for any reason, the new party is removed"); a run it registered before raising is the run
+	local okCall, okB, idOrWhy = pcall(function()
+		for _, p in ipairs(members) do
+			local spec = try(St.deps.BattleService, "TeamSpec", p)
+			party.Members[p.UserId] = { Player = p, Ready = true, Keys = keysOf(spec), Power = powerOf(spec) }
+			party.Order[#party.Order + 1] = p.UserId
+			St.partyOf[p] = party
+		end
+		return Dg.begin(party, false, rec)
+	end)
+	local run = (okCall and okB and St.runs[idOrWhy]) or nil
+	if not run and party.Run and St.runs[party.Run.Id] == party.Run then
+		run = party.Run
 	end
-	local okB, idOrWhy = Dg.begin(party, false, rec)
-	local run = okB and St.runs[idOrWhy] or nil
 	if not run then
-		-- Dg.begin toasted its reason; nobody stays in a party with no run (as StartSolo)
+		if not okCall then
+			warn("[DungeonService] the restart of " .. tostring(rec.Id) .. ": Dg.begin failed: " .. tostring(okB))
+		end
+		-- Dg.begin toasted its reason (a raise: none); nobody stays in a party with no run (as StartSolo)
 		removeParty(party)
 		Dg.restartKill(rec)
 		return false
