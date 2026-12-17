@@ -21,6 +21,25 @@ Leave 36.8 px tall (46 design px, the short PC height, at 0.8), on the base too
 (`so_g2code_before_touch_dungeon_party_700x800.json`, `_leader_`, e0e040b0); the lane check prints it with the
 tablets' (`so_fix2_*` logs, "FINDING ... PLAN R18").
 
+**Every touch size measured (stand-in fix round 4, 2026-12-17).** All are touch screens that are not phones by
+`H.isPhone()`; the base heights are from `e0e040b0` renders (no I6 code), the lane check prints the same heights on the
+I6 head (`FINDING ... PLAN R18` lines in `.superpowers/held-calls/evidence/cards/so5_targeted_c7501b1b.log`, the
+`hc_i6_invite_plank_phone` section):
+
+| Size | Kind | Ready / Start and Leave | Base proof (`evidence/cards/`) |
+|---|---|---|---|
+| 1024x768 | landscape tablet | 41.6 px (52 design at 0.8) | `so_g4code_before_touch_dungeon_party_1024x768.json`, `so_code_probe_r18_base_e0e040b0.log` |
+| 768x1024 | portrait tablet | 41.6 px | `so_g4look_before_touch_dungeon_party_768x1024.json`, `_leader_` |
+| 1024x600 | 7-inch tablet | 41.6 px | `so_g4code_before_touch_dungeon_party_1024x600.json`, `_leader_` |
+| 700x800 | touch window (short) | 36.8 px (46 design, the short PC height) | `so_g2code_before_touch_dungeon_party_700x800.json`, `_leader_` |
+| 500x600 | touch window (short; added round 4) | 36.8 px | `so_g3code_before_dungeon_party_500x600.json`, `_leader_` |
+| 1366x1024 | large tablet (added round 4; the dock is still 0.8 there) | 41.6 px | `so_g2look_tbefore_dungeon_party_1366x1024.json`, `_leader_` |
+
+Since stand-in fix round 4 (the owner's Q6 = (c)) the I6 + Invite block on these screens sits on the same row as
+Ready / Leave, at its free end, 44.0 px tall (the least design height that reaches 44 px at 0.8: 55); Ready / Leave
+keep their 41.6 / 36.8 px, centred in the row, so the block is 1.2 px taller than them above and below (3.6 px on the
+short touch windows). Fixing this bug (Ready / Leave at 44 px or more) makes the row one height again.
+
 **Suggested fix (a separate item):** size the box's buttons by touch (`TouchEnabled and not KeyboardEnabled`, the
 test `W.invitePlan` uses) rather than `H.isPhone()`, then re-check the tablet's box rows (the taller rows may push a
 row under the fold) and the lane checks' tablet line, which today prints this as a FINDING instead of checking it.
