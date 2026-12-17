@@ -111,8 +111,8 @@ local function serverScenarios()
 		onStep(p, RAID)
 		T.eq(stepId(p), "raid", "bug2 raid step: (setup) a player on 'raid', at the arena forum")
 		local st = TSv.GetState(p)
-		T.check(st and st.AlsoNext == true and st.Button == "Got it!" and st.CompleteOn == "RaidGate",
-			"bug2 raid step: the payload has AlsoNext + a 'Got it!' button (CompleteOn RaidGate)", st and (tostring(st.CompleteOn) .. " / " .. tostring(st.AlsoNext)))
+		T.check(st and st.AlsoNext == true and st.Button == "Got it!" and st.CompleteOn == "RaidGateSeen",
+			"bug2 raid step: the payload has AlsoNext + a 'Got it!' button (CompleteOn RaidGateSeen, held-calls C16)", st and (tostring(st.CompleteOn) .. " / " .. tostring(st.AlsoNext)))
 		T.check(st and type(st.Hint) == "string" and not st.Hint:find("min", 1, true) and not st.Hint:find("Next Boss Raid", 1, true),
 			"bug2 raid step: the hint has no raid countdown", st and tostring(st.Hint))
 		T.check(st and tostring(st.Text):find("always waits", 1, true) ~= nil, "bug2 raid step: the text says the boss always waits", st and tostring(st.Text))

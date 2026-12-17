@@ -127,10 +127,11 @@ local function serverScenarios()
 		T.check(byId.trial == nil and byId.dungeon and byId.dungeon.CompleteOn == "DungeonRoom" and byId.dungeon.Target
 			and byId.dungeon.Target.Place == "Dungeon" and Steps.IndexOf.dungeon == 17,
 			"p3ui: step 17 'trial' became 'dungeon': the Dungeon portal, completes on DungeonRoom")
-		-- (bug batch 2 #24: informational; boss raids: the gate or Next completes it, the boss is always there)
-		T.check(byId.raid and byId.raid.CompleteOn == "RaidGate" and byId.raid.AlsoNext == true and byId.raid.ChapterEnd == true and byId.raid.Target and byId.raid.Target.Place == "BossGate"
-			and tostring(byId.raid.Text):find("always waits by the colosseum's main entrance", 1, true) ~= nil and not tostring(byId.raid.Text):find("back gate", 1, true) and not tostring(byId.raid.Text):find("{", 1, true),
-			"p3ui: 'raid' ends the chapter (ChapterEnd), points at the boss gate, completes on the gate or Next and says the boss always waits")
+		-- (bug batch 2 #24: informational; boss raids: the boss is always there. held-calls C16, the owner's answer Q4: the
+		-- step only shows the gate: beside it (RaidGateSeen) or "Got it!" completes it, and the card no longer sends a new team in)
+		T.check(byId.raid and byId.raid.CompleteOn == "RaidGateSeen" and byId.raid.AlsoNext == true and byId.raid.ChapterEnd == true and byId.raid.Target and byId.raid.Target.Place == "BossGate"
+			and tostring(byId.raid.Text):find("always waits behind this iron gate", 1, true) ~= nil and not tostring(byId.raid.Text):find("back gate", 1, true) and not tostring(byId.raid.Text):find("{", 1, true),
+			"p3ui: 'raid' ends the chapter (ChapterEnd), points at the boss gate, completes beside the gate or on Next and says the boss always waits")
 		T.check(#tostring(byId.raid.Text) >= 97 and #tostring(byId.raid.Text) <= 125, "p3ui: the raid step's text is 97-125 bytes", tostring(#tostring(byId.raid.Text)))
 		local ends = 0
 		for i = start, last do
@@ -141,7 +142,7 @@ local function serverScenarios()
 		T.eq(ends, 1, "p3ui: chapter 3 has exactly one ChapterEnd step")
 		local src = sourceOf("server/Services/TutorialService")
 		if type(src) == "string" then
-			for _, kind in ipairs({ "ArenaReached", "TeamSet", "DungeonRoom", "RaidGate", "RaidSeen", "RaidFloor" }) do
+			for _, kind in ipairs({ "ArenaReached", "TeamSet", "DungeonRoom", "RaidGate", "RaidGateSeen", "RaidSeen", "RaidFloor" }) do
 				T.check(src:find(kind .. " = true", 1, true) ~= nil, "p3ui: TutorialService knows CompleteOn " .. kind)
 			end
 		end

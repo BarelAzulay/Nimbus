@@ -66,9 +66,13 @@
 --                 or FloorCleared(player, floor), or the saved Dungeon.Best >= 1 / Cleared[1] (DataService.GetDungeon), or a legacy
 --                 Battle.TrialCleared[1] / TrialBest >= 1 (DataService.GetBattle): a veteran does not redo the step. While the
 --                 step is open DungeonService eases room 1 for a solo run (IsOnStep)
---   RaidGate      (boss raids, the raid step) the character stands in the boss gate (ArenaInfo.Gate footprint, 2 Hz poll; no Gate:
---                 the floor), or anything that completes RaidSeen; the step also has AlsoNext, so "Next" completes it. Somebody
---                 else's fight on the floor completes nothing: the boss is always there, nobody has to catch it
+--   RaidGateSeen  (held-calls C16, the raid step) the character stands within RAID_GATE_SEEN_RADIUS (20) studs of the boss gate's
+--                 centre (ArenaInfo.Gate; horizontal distance, the footprint's vertical window; 2 Hz poll; no Gate: the floor),
+--                 or anything that completes RaidSeen; the step also has AlsoNext, so "Next" ("Got it!") completes it. The
+--                 step only shows the gate: nobody has to walk through it or fight. The server looks; no client event
+--                 reports it (it is not in EVENT_COMPLETES). Somebody else's fight on the floor completes nothing
+--   RaidGate      (boss raids) the character stands in the boss gate (ArenaInfo.Gate footprint, 2 Hz poll; no Gate: the floor),
+--                 or anything that completes RaidSeen. No step uses it since held-calls C16; kept for old data
 --   RaidSeen      the player fought a Boss Raid (BattleService.RaidJoined / a Raid BattleEnded naming them) or has a raid in the
 --                 record (Battle.Raids). No step uses it; kept for old data
 --   RaidFloor     the character stands on the Boss Raid floor (ArenaInfo.Floor footprint, 2 Hz poll), or anything that completes
@@ -136,6 +140,7 @@ local DUNGEON_PAD_RADIUS = 12 -- studs (horizontal) around DungeonInfo.Pad: stan
 local ARENA_RADIUS = 160 -- studs around ArenaInfo.Center that count as the arena when ArenaBuilder.InArena is missing
 local RAID_FLOOR_MARGIN = 4 -- studs around the boss gate's / the Boss Raid floor's footprint that still count as on it (the raid step)
 local RAID_FLOOR_RADIUS = 48 -- studs around a Floor given only as a position (half of BattleCatalog.Zones.Raid)
+local RAID_GATE_SEEN_RADIUS = 20 -- studs (horizontal) around the boss gate's centre: this close the raid step has shown the gate (held-calls C16)
 local ATTR_IN_BATTLE = "InBattle" -- BattleService's attribute (the battle id while the player fights)
 local STATION_FRONT_GAP = 2.5 -- studs in front of a station's footprint where its guide arrow stands
 
@@ -164,7 +169,8 @@ local KNOWN_COMPLETE_ON = {
 	-- Phase 3 (the pet-battle chapter)
 	ArenaReached = true,
 	TeamSet = true,
-	RaidGate = true, -- boss raids (the raid step)
+	RaidGate = true, -- boss raids (kept for old data since held-calls C16)
+	RaidGateSeen = true, -- held-calls C16 (the raid step: beside the boss gate)
 	RaidSeen = true,
 	RaidFloor = true, -- bug batch 2 #24 (kept for old data)
 	-- Phase 4 (chapter 2 rewritten + chapter 4)
@@ -1122,6 +1128,25 @@ local function onRaidGate(player)
 	return root ~= nil and onFootprint(root, gate.CFrame, gate.Size)
 end
 
+-- (held-calls C16, the owner's answer Q4) true while the character stands within RAID_GATE_SEEN_RADIUS studs of the boss
+-- gate's centre (horizontal distance; the footprint's own vertical window, so the sky above it does not count): the raid
+-- step only shows the gate, nobody has to walk through it. The gate's footprint with its margin lies inside this circle.
+-- An arena without a Gate has the floor instead, as onRaidGate
+local function nearRaidGate(player)
+	local info = getArenaInfo()
+	local gate = info and info.Gate
+	if type(gate) ~= "table" or typeof(gate.CFrame) ~= "CFrame" or typeof(gate.Size) ~= "Vector3" then
+		return onRaidFloor(player)
+	end
+	local root = rootOf(player)
+	if not root then
+		return false
+	end
+	local rel = gate.CFrame:PointToObjectSpace(root.Position)
+	return rel.X * rel.X + rel.Z * rel.Z <= RAID_GATE_SEEN_RADIUS * RAID_GATE_SEEN_RADIUS
+		and rel.Y >= -RAID_FLOOR_MARGIN and rel.Y <= NEAR_SPOT_HEIGHT
+end
+
 local function activeTeamSize(player)
 	if not hasFunction(DataService, "ActiveTeamKeys") then
 		return 0
@@ -1570,7 +1595,7 @@ local function impossible(player, track, step)
 		return not hasFunction(DungeonService, "StartSolo")
 	elseif kind == "RaidSeen" then
 		return BattleService == nil or not (hasFunction(BattleService, "GetRaidStatus") or hasSignal(BattleService, "BattleEnded"))
-	elseif kind == "RaidGate" or kind == "RaidFloor" then
+	elseif kind == "RaidGate" or kind == "RaidGateSeen" or kind == "RaidFloor" then
 		return not arenaKnown()
 	end
 	return false
@@ -1774,8 +1799,11 @@ local function satisfied(player, track, step)
 		return track.DungeonRoom == true or dungeonOneCleared(player)
 	elseif kind == "RaidSeen" then
 		return raidSeen(player, track)
+	elseif kind == "RaidGateSeen" then
+		-- (held-calls C16) beside the gate (or "Got it!": Next, HandleEvent) is enough; nobody has to fight
+		return (not inMatch(player) and nearRaidGate(player)) or raidSeen(player, track)
 	elseif kind == "RaidGate" then
-		-- at the gate (or Next, HandleEvent) is enough; a team the gate refuses still gets past the step
+		-- at the gate is enough; a team the gate refuses still gets past the step
 		return (not inMatch(player) and onRaidGate(player)) or raidSeen(player, track)
 	elseif kind == "RaidFloor" then
 		return (not inMatch(player) and onRaidFloor(player)) or raidSeen(player, track)
@@ -2331,7 +2359,7 @@ function TutorialService.Init(lobbyInfo, deps)
 				local player = type(userId) == "number" and Players:GetPlayerByUserId(userId) or nil
 				local track = player and tracks[player]
 				local step = currentStep(track)
-				if step and (step.CompleteOn == mark or (mark == "RaidSeen" and (step.CompleteOn == "RaidGate" or step.CompleteOn == "RaidFloor"))) then
+				if step and (step.CompleteOn == mark or (mark == "RaidSeen" and (step.CompleteOn == "RaidGateSeen" or step.CompleteOn == "RaidGate" or step.CompleteOn == "RaidFloor"))) then
 					track[mark] = true
 					nudge(player)
 				end
@@ -2366,7 +2394,7 @@ function TutorialService.Init(lobbyInfo, deps)
 		BattleService.RaidJoined:Connect(function(player)
 			local track = typeof(player) == "Instance" and tracks[player] or nil
 			local step = currentStep(track)
-			if step and (step.CompleteOn == "RaidGate" or step.CompleteOn == "RaidSeen" or step.CompleteOn == "RaidFloor") then
+			if step and (step.CompleteOn == "RaidGateSeen" or step.CompleteOn == "RaidGate" or step.CompleteOn == "RaidSeen" or step.CompleteOn == "RaidFloor") then
 				track.RaidSeen = true
 				nudge(player)
 			end

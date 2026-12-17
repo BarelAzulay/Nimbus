@@ -109,8 +109,65 @@
 --                         prompt's action, as the touch prompt card names it under its TAP cap; was the bare "tap"), at
 --                         844x390, 640x360, 390x844, 360x640 and a 1024x768 tablet; "press E" on a keyboard and "press X"
 --                         on a gamepad unchanged; both lines whole, the touch line no wider than "You're here"
+--
+-- Lane hc-gate (C16's server half and its tab line; the owner's answer Q4 = C with both fixes, OWNER_DECISIONS.md item 17;
+-- .superpowers/held-calls/PLAN_hc-gate.md section 4). Committed first and run red on the lane's base, held-calls 4b7f38a8.
+-- Every line of these seven carries its label: (R) = RED on the base (the approved change), (S) = SAME as the base (a
+-- must-not-change part or a record of the base); each (S) part has a control beside it that proves the line can fail:
+--   hc_c16_recommended    (pure) the catalog's two display fields: RecommendedParty = 8 on all four fight tiers (a full
+--                         fight, Raid.MaxRaiders), Recommended = 570 on Mid and 9,400 on High, none on Starter and Max; the
+--                         two numbers are the fixture's goal-A N, the ladder's N holds there, a game team at or above it
+--                         was tried and the rung's power worked out live still rounds up to it; the rule both ways (no
+--                         tier names a power the ladder does not back) and the two premises of the owner's answer
+--                         (Starter's N does not hold; Max's N was tried on no game team: RED = ask the owner, never add a
+--                         number); step 18's words (105 bytes, no digit), hint and kind, its index 18 and every step's
+--                         place (the ids recorded on the base); drift pin 1 (the fixture's three Starter fights) and
+--                         drift pin 2 (an eight-party fight a boss at Mid's and High's N rung, recorded on the base; the
+--                         note line's seconds are real ones, Mock.RealClock: gate 2, minor 3);
+--                         BattleCatalog.Validate() refuses a missing, too large or broken RecommendedParty and a
+--                         Recommended that is 0, negative, not whole or out of order
+--   hc_c16_prize_kept     (pure) THE ROUTE'S TRIP-WIRE: the payer path keeps the base's bytes (EVENT_COMPLETES, persist and
+--                         addTokens, payChapter, enterStep, finish, advance, HandleEvent, onTutorialEvent, DataService's
+--                         GetTutorial / SetTutorial and AddTokens, the whole of shared/Remotes), the prize's literal is
+--                         500, no raid kind is in EVENT_COMPLETES. Red after a src edit = stop and report (ULTRACODE)
+--   hc_c16_docs           (pure) README "First steps" (the last step shows the boss gate; coming close or Got it! ends the
+--                         chapter; nobody has to fight; the phrases p2final_docs reads stay) and "Boss Raids" (the tile's
+--                         row with BattleCatalog's numbers; Starter and Max name a party only)
+--   hc_c16_gate_look_only (server) the step's payload (RaidGateSeen, "Find the boss gate", the owner's text; AlsoNext,
+--                         "Got it!", step 18, the arrow on the gate); 15 and 19 studs from the gate complete with no fight;
+--                         21.5 and 60 studs, the forum, the floor's centre, both inner corners of the main gate's passage
+--                         (their distance printed, above 20) and 40 studs above the gate wait; inside the gate still
+--                         completes; "Got it!" by HandleEvent and by the remote; the RaidJoined and BattleEnded listeners
+--                         complete it with no mock time passed (a step-17 player: nothing); old saves; the obby-match
+--                         guard; an arena with no Gate falls back to the floor; a watcher at the forum; (gate 2, minor 1) a
+--                         player on 'team' with no team set and a player on 'dungeon' with no room cleared each stay on
+--                         their OWN step 15 studs from the gate for 3 s (the circle is step 18's alone), each with its
+--                         control: the step completes on that spot by its own rule; the five places of
+--                         TutorialService that name the kind (source text) and its own radius constant
+--   hc_c16_prize_once     (server) THE MONEY CHECK. C16.PRIZE_RECORD is what one completion of step 18 paid and left on
+--                         the base (recorded before the first src edit): +500 Tokens, the toast once, Step 19 stored,
+--                         StepCompleted once. Each way of completing equals it (in the gate, "Got it!", a raid joined, an
+--                         old save that fought a raid, and 15 studs from the gate); the record with one number changed
+--                         fails. Paid once: three causes in one frame, Next at 30 calls a second, junk through the remote,
+--                         a rejoin, a second server (its own DataService and TutorialService copies; the stored record is
+--                         never a mix), a provisional save (nothing until it settles, then once), Replay and Skip nothing;
+--                         on steps 15, 16, 17, 19 and with the tutorial done the gate gives nothing; Next cannot skip
+--                         chapter 3's earlier steps
+--   hc_c16_tab_line       (client) the "Your tier" tile's row under the chips, the sword mark first: Starter and Max
+--                         "Recommended: a party of 8" in the normal ink; Mid "Recommended power 570 · party of 8", High
+--                         "Recommended power 9,400 · party of 8", muted under N and the good ink from N up; one row at
+--                         1280x720, 844x390 and 640x360; every word whole, inside the tile; the number and the party read
+--                         from the catalog's row; the ink just under, at and above N; written in the pass that writes the chip
+--   hc_c16_tab_line_phone (the phone world) the same row on a 1024x768 tablet, 667x375, the gate phones 780x360 and
+--                         800x360 (fix round 1: every gate size is named by one of the two checks), 568x320 and 390x844: one row where
+--                         its box fits the tile, else the number line's two rows ("Recommended power 9,400" over "party of
+--                         8"), never wrapped, cut or shrunk; the no-number line one row everywhere; (gate 2, minor 2) a
+--                         turn with the Raid tab left open, 390x844 -> 844x390 -> 390x844 and 640x360 -> 360x640 ->
+--                         640x360, for a Starter, a Mid and a High team: every pin of the row after each turn, and the
+--                         row laid out as a fresh open at that size lays it out
 -- Plain Lua 5.1 syntax only. Deterministic: seeded fights only, an in-memory file table (no disk writes but the dare record mode's scratch file); the client
 -- world on the mock clock, the viewport, the input, the tutorial state and the profile put back.
+-- (One note line is not the same run to run: hc_c16_recommended's cost of its drift pins, in real seconds; no check reads it.)
 
 local T = SmokeCommon.T
 local guarded = SmokeCommon.guarded
@@ -1081,6 +1138,1369 @@ local function serverScenarios()
 			flagOk:report()
 			T.check(type(committed.Cells) == "table" and type(committed.Cells.Fought) == "number" and type(committed.Cells.FromLog) == "number", "ladder gameteams: the committed fixture says how many of its cells were fought and how many were read from the cells log")
 		end
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- lane hc-gate: C16's server half (the owner's answer Q4 = C with both fixes, OWNER_DECISIONS.md item 17;
+	-- PLAN_hc-gate.md section 4). Step 18 only SHOWS the boss gate: it completes on the server within 20 studs of
+	-- ArenaInfo.Gate (RaidGateSeen), on "Got it!" (as before) or on a raid joined / in the record (as before), and pays
+	-- the chapter's prize exactly as the base 4b7f38a8 paid it. Every check line carries its label: (R) = RED on the base
+	-- 4b7f38a8 (the approved change), (S) = SAME as the base (a must-not-change part or a record of the base), and every
+	-- (S) part has a control beside it that proves the line can fail.
+	------------------------------------------------------------------------------------------------------------------
+	local C16 = {
+		TEXT = "A boss always waits behind this iron gate. It is too strong for a new team. Come back with other players!",
+		HINT = "Find the boss gate",
+		KIND = "RaidGateSeen",
+		RADIUS = 20,
+		PARTY = 8,
+		REC = { Mid = 570, High = 9400 }, -- the owner's numbers ("keep them"); Starter and Max name a party only
+		userSeq = 0,
+	}
+	-- the tutorial's step ids in order, recorded on the base 4b7f38a8 (saved progress is the step's INDEX)
+	C16.STEP_IDS = "welcome,home,shop,spin,equip,index,portal,finish,done,claim,garden,coins,machine,feed,arena,team,dungeon,raid,train,ring,portal"
+	-- drift pin 2 (PLAN_hc-gate.md finding 3), recorded on the base 4b7f38a8: an eight-party fight against each boss at the
+	-- N rung of the two tiers that show a number (SIM.ladderFight(boss, tier, 8, 1, SIM.ladderTeam(tier, A.Top)))
+	C16.TIER_FIGHTS = {
+		{ Tier = "Mid", Top = 20, Players = 8, Boss = "storm_titan", Seed = 1, Won = true, Seconds = 191.0 },
+		{ Tier = "Mid", Top = 20, Players = 8, Boss = "lava_golem", Seed = 1, Won = true, Seconds = 150.2 },
+		{ Tier = "Mid", Top = 20, Players = 8, Boss = "frost_wyrm", Seed = 1, Won = true, Seconds = 179.8 },
+		{ Tier = "Mid", Top = 20, Players = 8, Boss = "shadow_hydra", Seed = 1, Won = true, Seconds = 192.9 },
+		{ Tier = "High", Top = 50, Players = 8, Boss = "storm_titan", Seed = 1, Won = true, Seconds = 156.4 },
+		{ Tier = "High", Top = 50, Players = 8, Boss = "lava_golem", Seed = 1, Won = true, Seconds = 139.6 },
+		{ Tier = "High", Top = 50, Players = 8, Boss = "frost_wyrm", Seed = 1, Won = true, Seconds = 122.9 },
+		{ Tier = "High", Top = 50, Players = 8, Boss = "shadow_hydra", Seed = 1, Won = true, Seconds = 153.9 },
+	}
+	-- what ONE completion of step 18 pays and leaves behind, recorded on the base 4b7f38a8 before the first src edit
+	-- (py -3.12 tools/hc_run.py --lane hc-gate --log-name record_base_4b7f38a8.log -- py -3.12 tools/smoke.py --quick -v --only
+	-- hc_c16_prize_once,hc_c16_prize_kept,hc_c16_recommended with these tables empty: the scenarios then print the base)
+	C16.PRIZE_RECORD = {
+		Cash = 0,
+		Gems = 0,
+		NextChapter = 4,
+		NextDone = "false",
+		NextId = "train",
+		NextStep = 19,
+		NotifyKind = "good",
+		NotifySeconds = 6,
+		NotifyText = "Battle tutorial complete! +500 Tokens from Nimbus",
+		PrizeNotifies = 1,
+		StepCompleted = "raid/18",
+		StoredDone = "true",
+		StoredGifted = "true",
+		StoredStep = 19,
+		Tokens = 500,
+		TokensEarned = 500,
+	}
+	-- the payer path's bytes on the base 4b7f38a8: { length, Adler-32 } per block of C16.KEPT_BLOCKS
+	C16.KEPT_BYTES = {
+		{ 129, 4159252302 }, -- 1. server/Services/TutorialService: local EVENT_COMPLETES = {
+		{ 610, 3881814849 }, -- 2. server/Services/TutorialService: local function persist(player, track)
+		{ 1352, 3414069358 }, -- 3. server/Services/TutorialService: local function payChapter(player, track, chapter)
+		{ 968, 943931286 }, -- 4. server/Services/TutorialService: local function enterStep(player, track)
+		{ 794, 3887991797 }, -- 5. server/Services/TutorialService: local function finish(player, track, skipped)
+		{ 715, 246804889 }, -- 6. server/Services/TutorialService: local function advance(player, track)
+		{ 1302, 2306323329 }, -- 7. server/Services/TutorialService: function TutorialService.HandleEvent(player, eventName)
+		{ 773, 350806994 }, -- 8. server/Services/TutorialService: local function onTutorialEvent(player, eventName)
+		{ 1179, 2807863531 }, -- 9. server/Services/DataService: function DataService.GetTutorial(player)
+		{ 618, 3470381374 }, -- 10. server/Services/DataService: function DataService.AddTokens(player, n)
+		{ 1363, 931383372 }, -- 11. shared/Remotes: (the whole file)
+	}
+	-- a block runs from its first words to the first words after it (tools/smoke_hc_fight.lua's KEPT_BLOCKS shape);
+	-- row[3] == nil: the whole file
+	C16.KEPT_BLOCKS = {
+		{ "server/Services/TutorialService", "local EVENT_COMPLETES = {", "local KNOWN_COMPLETE_ON = {" },
+		{ "server/Services/TutorialService", "local function persist(player, track)", "local function addCash(player, amount)" },
+		{ "server/Services/TutorialService", "local function payChapter(player, track, chapter)", "local function enterStep(player, track)" },
+		{ "server/Services/TutorialService", "local function enterStep(player, track)", "local function finish(player, track, skipped)" },
+		{ "server/Services/TutorialService", "local function finish(player, track, skipped)", "local function advance(player, track)" },
+		{ "server/Services/TutorialService", "local function advance(player, track)", "local function homeReady()" },
+		{ "server/Services/TutorialService", "function TutorialService.HandleEvent(player, eventName)", "local function onTutorialEvent(player, eventName)" },
+		{ "server/Services/TutorialService", "local function onTutorialEvent(player, eventName)", "function TutorialService.Reload(player, opts)" },
+		{ "server/Services/DataService", "function DataService.GetTutorial(player)", "-- Extra (developer tools only)" },
+		{ "server/Services/DataService", "function DataService.AddTokens(player, n)", "-- true if the tokens were taken. Never goes negative." },
+		{ "shared/Remotes" },
+	}
+
+	function C16.req(key)
+		local inst = K.moduleInstance(key)
+		if not inst then
+			return nil
+		end
+		local ok, result = pcall(require, inst)
+		return (ok and type(result) == "table") and result or nil
+	end
+	function C16.source(path)
+		local inst = K.moduleInstance(path)
+		local ok, src = pcall(function()
+			return inst.Source
+		end)
+		if ok and type(src) == "string" and #src > 0 then
+			return (src:gsub("\r", ""))
+		end
+		return nil
+	end
+	function C16.adler32(text)
+		local a, b = 1, 0
+		for i = 1, #text do
+			a = (a + text:byte(i)) % 65521
+			b = (b + a) % 65521
+		end
+		return b * 65536 + a
+	end
+	function C16.blockOf(row)
+		local src = C16.source(row[1])
+		if not src then
+			return nil, "no source for " .. row[1]
+		end
+		if row[2] == nil then
+			return src
+		end
+		local from = src:find(row[2], 1, true)
+		local to = from and src:find(row[3], from + #row[2], true)
+		if not from or not to then
+			return nil, "block not found in " .. row[1] .. ": " .. row[2]
+		end
+		return src:sub(from, to - 1)
+	end
+	-- the text of `path` between two of its lines (plain finds); nil when either is missing
+	function C16.between(path, from, to)
+		return (C16.blockOf({ path, from, to }))
+	end
+	function C16.newUserId()
+		C16.userSeq = C16.userSeq + 1
+		return 987400 + C16.userSeq
+	end
+	function C16.join(prefix, uid)
+		uid = uid or C16.newUserId()
+		local p = Mock.AddPlayer(prefix .. tostring(uid % 1000), uid)
+		K.advance(1.0)
+		return p, uid
+	end
+	function C16.leave(p)
+		if p and p.Parent then
+			K.removePlayers({ p })
+		end
+		K.advance(1.0)
+	end
+	-- the modules and the places of a booted scenario; nil after one failing line
+	function C16.env(label)
+		local E = {
+			TSv = K.mod("TutorialService"), DataS = K.mod("DataService"), BS = C16.req("server/Services/BattleService"),
+			AB = C16.req("server/Services/ArenaBuilder"), Steps = C16.req("shared/TutorialSteps"), Config = K.config(),
+		}
+		E.info = E.AB and E.AB.GetInfo and E.AB.GetInfo() or nil
+		local okInfo = type(E.info) == "table" and type(E.info.Gate) == "table" and typeof(E.info.Gate.CFrame) == "CFrame" and typeof(E.info.Gate.Size) == "Vector3"
+			and type(E.info.Floor) == "table" and typeof(E.info.Floor.CFrame) == "CFrame" and typeof(E.info.Spawn) == "CFrame" and typeof(E.info.Center) == "CFrame"
+		if not T.check(E.TSv ~= nil and E.DataS ~= nil and E.BS ~= nil and E.Steps ~= nil and okInfo and K.remoteFolder():FindFirstChild("TutorialEvent") ~= nil,
+			label .. ": (setup) TutorialService, DataService, BattleService, TutorialSteps, ArenaInfo (Gate, Floor, Spawn, Center) and the TutorialEvent remote are there") then
+			return nil
+		end
+		E.label = label
+		E.RAID = E.Steps.IndexOf.raid
+		E.NEXT = E.Steps.ChapterStart[4]
+		E.gate = E.info.Gate.CFrame
+		E.forum = E.info.Spawn * CFrame.new(0, 3, 0)
+		E.inGate = E.gate * CFrame.new(0, 3, 0)
+		E.lobby = CFrame.new(E.Config.Lobby.Origin + Vector3.new(12, 4, 12))
+		E.remote = K.remoteFolder():FindFirstChild("TutorialEvent")
+		return E
+	end
+	-- `studs` in front of the gate, towards the floor's centre (the gate's -Z looks at it)
+	function C16.near(E, studs)
+		return E.gate * CFrame.new(0, 3, -studs)
+	end
+	-- horizontal distance of a place from the gate's centre
+	function C16.flat(E, cf)
+		local d = cf.Position - E.gate.Position
+		return math.sqrt(d.X * d.X + d.Z * d.Z)
+	end
+	function C16.stepId(E, p)
+		local st = E.TSv.GetState(p)
+		return st and not st.Done and st.Id or (st and st.Done and "done!") or nil
+	end
+	function C16.stepNo(E, p)
+		local st = E.TSv.GetState(p)
+		return st and st.Step or nil
+	end
+	-- the stored tutorial at `index` (a veteran of chapters 1 and 2), an empty team unless `keepTeam`, the track rebuilt
+	function C16.onStep(E, p, index, keepTeam, opts)
+		if not keepTeam then
+			E.DataS.SetTeam(p, 1, {})
+		end
+		E.DataS.SetTutorial(p, { Step = index, Done = true, Gifted = true })
+		E.TSv.Reload(p, opts)
+		K.advance(0.6)
+	end
+	-- one pet that can fight, as the active team
+	function C16.giveTeam(E, p)
+		local profile = E.DataS.GetProfile(p)
+		profile.Pets.pebble_pup = (profile.Pets.pebble_pup or 0) + 1
+		E.DataS.MarkDirty(p)
+		E.DataS.SetTeam(p, 1, { "pebble_pup" })
+		K.advance(0.1)
+	end
+	function C16.raidsJoined(E, p)
+		local hit = { n = 0 }
+		hit.conn = E.BS.RaidJoined:Connect(function(who)
+			if who == p then
+				hit.n = hit.n + 1
+			end
+		end)
+		return hit
+	end
+	function C16.next30(E, p, seconds)
+		for _ = 1, math.floor(seconds * 30 + 0.5) do
+			Mock.FromClient(E.remote, p, "Next")
+			K.advance(1 / 30)
+		end
+	end
+	-- the TutorialService errors a scenario raised since `errors0`
+	function C16.noErrors(E, errors0, name)
+		local mine = 0
+		for i = errors0 + 1, #Mock.Errors do
+			if tostring(Mock.Errors[i].msg):find("Tutorial", 1, true) then
+				mine = mine + 1
+			end
+		end
+		T.eq(mine, 0, E.label .. ": (S) no script error from TutorialService")
+		K.flushErrors(name)
+	end
+	-- what `cause()` pays the player and leaves behind, read `wait` mock seconds after it (keys as C16.PRIZE_RECORD's)
+	function C16.completion(E, p, cause, wait)
+		local DataS = E.DataS
+		local profile = DataS.GetProfile(p)
+		local tokens0, cash0, gems0 = DataS.GetTokens(p), DataS.GetCash(p), DataS.GetGems(p)
+		local earned0 = profile and profile.Stats and profile.Stats.TokensEarned or 0
+		local mark = K.logSize()
+		local fired = {}
+		local conn = E.TSv.StepCompleted:Connect(function(who, id, index)
+			if who == p then
+				fired[#fired + 1] = tostring(id) .. "/" .. tostring(index)
+			end
+		end)
+		cause()
+		K.advance(wait or 1.5)
+		conn:Disconnect()
+		local got = {}
+		profile = DataS.GetProfile(p)
+		got.Tokens = DataS.GetTokens(p) - tokens0
+		got.Cash = DataS.GetCash(p) - cash0
+		got.Gems = DataS.GetGems(p) - gems0
+		got.TokensEarned = (profile and profile.Stats and profile.Stats.TokensEarned or 0) - earned0
+		local n = 0
+		for _, e in ipairs(K.remotesFor("Notify", p.UserId, mark)) do
+			local text = tostring(e.args[1])
+			if text:find("complete!", 1, true) or text:find("Tokens from Nimbus", 1, true) then
+				n = n + 1
+				got.NotifyText, got.NotifyKind, got.NotifySeconds = text, tostring(e.args[2]), tonumber(e.args[3]) or -1
+			end
+		end
+		got.PrizeNotifies = n
+		local stored = DataS.GetTutorial(p) or {}
+		got.StoredStep, got.StoredDone, got.StoredGifted = stored.Step or -1, tostring(stored.Done), tostring(stored.Gifted)
+		got.StepCompleted = table.concat(fired, " ")
+		local st = E.TSv.GetState(p) or {}
+		got.NextStep, got.NextId, got.NextChapter, got.NextDone = st.Step or -1, tostring(st.Id), st.Chapter or -1, tostring(st.Done == true)
+		return got
+	end
+	-- the keys of `want` and `got` that differ, as text
+	function C16.diff(want, got)
+		local bad = {}
+		for k, v in pairs(want) do
+			if got[k] ~= v then
+				bad[#bad + 1] = k .. ": recorded " .. tostring(v) .. ", now " .. tostring(got[k])
+			end
+		end
+		for k, v in pairs(got) do
+			if want[k] == nil then
+				bad[#bad + 1] = k .. ": not in the record (now " .. tostring(v) .. ")"
+			end
+		end
+		table.sort(bad)
+		return bad
+	end
+	function C16.copy(v)
+		if type(v) ~= "table" then
+			return v
+		end
+		local out = {}
+		for k, x in pairs(v) do
+			out[k] = C16.copy(x)
+		end
+		return out
+	end
+	-- a second, independent copy of a server module (its own state; tools/smoke_hc_trove.lua's secondCopy shape):
+	-- release() destroys the clone and drops the Players / remote hooks it added
+	function C16.secondCopy(path, name)
+		local inst = K.moduleInstance(path)
+		if not inst then
+			return nil
+		end
+		local players = game:GetService("Players")
+		local sigs = { players.PlayerRemoving, players.PlayerAdded }
+		for _, rn in ipairs({ "RequestProfile", "SettingsSet", "TutorialEvent" }) do
+			local r = K.remoteFolder():FindFirstChild(rn)
+			if r then
+				sigs[#sigs + 1] = r.OnServerEvent
+			end
+		end
+		local marks = {}
+		for i, sig in ipairs(sigs) do
+			local conns = type(sig) == "table" and rawget(sig, "_conns") or nil
+			marks[i] = { conns = conns, n = conns and #conns or 0 }
+		end
+		local clone = inst:Clone()
+		clone.Name = name
+		clone.Parent = inst.Parent
+		local ok, module = pcall(require, clone)
+		local function release()
+			clone:Destroy()
+			for _, m in ipairs(marks) do
+				if m.conns then
+					for i = #m.conns, m.n + 1, -1 do
+						local c = m.conns[i]
+						if type(c) == "table" and c.Disconnect then
+							c:Disconnect()
+						end
+					end
+				end
+			end
+		end
+		if not ok or type(module) ~= "table" then
+			release()
+			return nil, tostring(module)
+		end
+		return module, release
+	end
+	-- the Util.Signal handlers of the game's own loaded modules (K.M), by identity: a second TutorialService copy listens
+	-- on the SHARED services' signals (BattleEnded, RaidJoined, Claimed...); what its Init added is found by comparing
+	-- two of these sets and is switched off when the copy goes, so no later scenario meets a second listener
+	function C16.signalHandlers()
+		local seen = {}
+		for _, module in pairs(K.M or {}) do
+			if type(module) == "table" then
+				for _, field in pairs(module) do
+					if type(field) == "table" and type(rawget(field, "_handlers")) == "table" then
+						for _, h in ipairs(field._handlers) do
+							seen[h] = true
+						end
+					end
+				end
+			end
+		end
+		return seen
+	end
+	function C16.fixture()
+		local text = readTool("fixtures/c16_recommended.lua")
+		if not text then
+			return nil, "tools/fixtures/c16_recommended.lua not found from the working directory"
+		end
+		local chunk, err = (loadstring or load)(text, "=tools/fixtures/c16_recommended.lua")
+		if not chunk then
+			return nil, tostring(err)
+		end
+		local ok, fx = pcall(chunk)
+		if not ok or type(fx) ~= "table" then
+			return nil, tostring(fx)
+		end
+		return fx
+	end
+	-- the owner's rule for the catalog's numbers (PLAN_hc-gate.md finding 4): a tier may name a power only where the
+	-- ladder's goal A holds AND a game team at or above N was tried, and then it is the ladder's N. -> problems
+	function C16.numberProblems(SIM, fx, recOf)
+		local bad = {}
+		for _, tierId in ipairs({ "Starter", "Mid", "High", "Max" }) do
+			local n = recOf[tierId]
+			if n ~= nil then
+				local t = type(fx.Tiers) == "table" and fx.Tiers[tierId] or nil
+				local a = type(t) == "table" and type(t.A) == "table" and t.A or nil
+				local holds, note = SIM.ladderNHolds(fx, tierId, "A")
+				if holds ~= true then
+					bad[#bad + 1] = tierId .. " names " .. tostring(n) .. " but the ladder's N does not hold (" .. tostring(note) .. ")"
+				elseif not a or (tonumber(a.GameTeamsAtOrAbove) or 0) < 1 then
+					bad[#bad + 1] = tierId .. " names " .. tostring(n) .. " but no game team at or above N was tried"
+				elseif a.N ~= n then
+					bad[#bad + 1] = tierId .. " names " .. tostring(n) .. ", the ladder's N is " .. tostring(a.N)
+				end
+			end
+		end
+		return bad
+	end
+	-- the two premises of the owner's answer (Starter's N does not hold; Max's N was tried on no game team). -> problems
+	function C16.premiseProblems(SIM, fx)
+		local bad = {}
+		if SIM.ladderNHolds(fx, "Starter", "A") ~= false then
+			bad[#bad + 1] = "the ladder now says Starter's N holds"
+		end
+		local max = type(fx.Tiers) == "table" and type(fx.Tiers.Max) == "table" and fx.Tiers.Max.A or nil
+		local holds, note = SIM.ladderNHolds(fx, "Max", "A")
+		if type(max) ~= "table" or max.GameTeamsAtOrAbove ~= 0 or holds ~= true or not tostring(note):find("no game team at or above N was tried", 1, true) then
+			bad[#bad + 1] = "the ladder now tried Max's N on a game team (GameTeamsAtOrAbove " .. tostring(type(max) == "table" and max.GameTeamsAtOrAbove) .. ")"
+		end
+		return bad
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_c16_recommended (pure): the catalog's two display fields against the owner's table and the ladder's fixture,
+	-- the step's words and index, the two drift pins, BattleCatalog.Validate()
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_c16_recommended = guarded("hc_c16_recommended", function()
+		local L = "c16 recommended"
+		local BC = loadModule("BattleCatalog")
+		local Steps = loadModule("TutorialSteps")
+		local SIM = ladderSim(L)
+		local fx, whyFx = C16.fixture()
+		if not T.check(BC ~= nil and Steps ~= nil and SIM ~= nil and fx ~= nil and type(SIM.ladderNHolds) == "function" and type(BC.RaidTierById) == "function",
+			L .. ": (setup) BattleCatalog, TutorialSteps, the sim's ladder mode and the committed fixture load", tostring(whyFx)) then
+			return
+		end
+		local function tier(id)
+			return BC.RaidTierById(id) or {}
+		end
+		-- the approved table
+		T.check(tier("Starter").Recommended == nil and tier("Max").Recommended == nil, L .. ": (S) Starter and Max carry no Recommended power (the owner's answer: a party only)",
+			fmt("Starter %s, Max %s", tostring(tier("Starter").Recommended), tostring(tier("Max").Recommended)))
+		T.eq(tier("Mid").Recommended, C16.REC.Mid, L .. ": (R) Mid's Recommended power is 570")
+		T.eq(tier("High").Recommended, C16.REC.High, L .. ": (R) High's Recommended power is 9,400")
+		for _, id in ipairs(BC.RaidTierOrder) do
+			T.check(tier(id).RecommendedParty == C16.PARTY and C16.PARTY == BC.Raid.MaxRaiders, L .. ": (R) " .. id .. "'s RecommendedParty is 8, a full fight (BattleCatalog.Raid.MaxRaiders)",
+				fmt("RecommendedParty %s, MaxRaiders %s", tostring(tier(id).RecommendedParty), tostring(BC.Raid.MaxRaiders)))
+		end
+		-- against the fixture: the tiers that show a number
+		for _, id in ipairs({ "Mid", "High" }) do
+			local a = fx.Tiers[id].A
+			T.check(tier(id).Recommended == a.N and tier(id).RecommendedParty == a.Players and a.Players == fx.Goals.A.Players,
+				L .. ": (R) " .. id .. "'s Recommended and RecommendedParty are the fixture's goal-A N and party (Tiers." .. id .. ".A.N, .Players = Goals.A.Players)",
+				fmt("catalog %s / %s, fixture %s / %s", tostring(tier(id).Recommended), tostring(tier(id).RecommendedParty), tostring(a.N), tostring(a.Players)))
+			local holds, note = SIM.ladderNHolds(fx, id, "A")
+			T.check(holds == true and not tostring(note):find("no game team", 1, true) and (tonumber(a.GameTeamsAtOrAbove) or 0) >= 1,
+				L .. ": (S) the ladder's N holds for " .. id .. " and was tried on a game team at or above it", fmt("%s / %s / tried %s", tostring(holds), tostring(note), tostring(a.GameTeamsAtOrAbove)))
+			local pets = SIM.ladderTeam(id, a.Top)
+			local live = pets and SIM.ladderRoundUp(BC.TeamPower(pets)) or nil
+			T.check(live == a.N and a.N == C16.REC[id], L .. ": (S) " .. id .. "'s rung worked out live still rounds up to the owner's number " .. tostring(C16.REC[id]),
+				fmt("live power %s -> %s, the fixture's N %s", tostring(pets and BC.TeamPower(pets)), tostring(live), tostring(a.N)))
+		end
+		-- the rule both ways, and the premises of the owner's answer
+		local recOf = {}
+		for _, id in ipairs(BC.RaidTierOrder) do
+			recOf[id] = tier(id).Recommended
+		end
+		local bad = C16.numberProblems(SIM, fx, recOf)
+		T.check(#bad == 0, L .. ": (S) no tier names a power the ladder does not back (N holds, a game team at or above N was tried, the number is N)", table.concat(bad, "; "))
+		T.check(#C16.numberProblems(SIM, fx, { Mid = 570, High = 9400 }) == 0 and #C16.numberProblems(SIM, fx, { Starter = 55 }) == 1
+			and #C16.numberProblems(SIM, fx, { Max = 160000 }) == 1 and #C16.numberProblems(SIM, fx, { Mid = 580 }) == 1,
+			L .. ": (S, control) the rule passes the owner's table and fails a Starter 55, a Max 160,000 and a Mid 580")
+		local premises = C16.premiseProblems(SIM, fx)
+		T.check(#premises == 0, L .. ": (S) the premises of the owner's answer stand (Starter's N does not hold; Max's N was tried on no game team). RED = the ladder now says otherwise; the owner's answer names no power for this tier: ASK THE OWNER, do not add a number",
+			table.concat(premises, "; "))
+		do
+			local flipped = C16.copy(fx)
+			for _, row in ipairs(flipped.Tiers.Starter.GameTeams) do
+				local a = row.A
+				a.Meets = true
+				for _, boss in ipairs(flipped.Bosses) do
+					a.Wins[boss] = a.Seeds
+				end
+			end
+			flipped.Tiers.Starter.A.GameTeamsHold = true
+			local one = C16.premiseProblems(SIM, flipped)
+			local flipped2 = C16.copy(fx)
+			flipped2.Tiers.Max.A.GameTeamsAtOrAbove = 1
+			flipped2.Tiers.Max.GameTeams[1].Power = flipped2.Tiers.Max.A.N
+			local two = C16.premiseProblems(SIM, flipped2)
+			T.check(#one == 1 and #two == 1, L .. ": (S, control) a copy of the fixture with a premise flipped (Starter holds; Max tried) turns that case red", fmt("%d / %d problems", #one, #two))
+		end
+		-- the step: its words, and everything about it that must not move
+		local step = Steps.Steps[18] or {}
+		T.check(#C16.TEXT == 105 and #C16.TEXT >= 97 and #C16.TEXT <= 125 and not C16.TEXT:find("%d") and not C16.TEXT:find("[{}]"),
+			L .. ": (S) the approved text is 105 bytes (the card's 97-125 rule), no digit, no placeholder", tostring(#C16.TEXT))
+		T.eq(step.Text, C16.TEXT, L .. ": (R) step 18's text is the owner's (fix 1)")
+		T.eq(step.Hint, C16.HINT, L .. ": (R) step 18's hint is 'Find the boss gate'")
+		T.eq(step.CompleteOn, C16.KIND, L .. ": (R) step 18 completes on RaidGateSeen")
+		T.check(Steps.IndexOf.raid == 18 and step.Id == "raid" and Steps.ChapterStart[4] == 19 and step.ChapterEnd == true and step.Chapter == 3 and step.AlsoNext == true
+			and step.Button == "Got it!" and step.Title == "Boss Raids!" and type(step.Target) == "table" and step.Target.Kind == "Arena" and step.Target.Place == "BossGate" and step.Target.Label == "Boss gate",
+			L .. ": (S) the step keeps index 18, chapter 3, ChapterEnd, AlsoNext, 'Got it!', 'Boss Raids!' and its target (the boss gate); chapter 4 starts at 19")
+		local ids = {}
+		for i, s in ipairs(Steps.Steps) do
+			ids[i] = tostring(s.Id)
+		end
+		if C16.STEP_IDS == "" then
+			T.info("*C16.STEP_IDS = \"" .. table.concat(ids, ",") .. "\"")
+			T.fail(L .. ": no record of the step ids yet")
+		else
+			T.eq(table.concat(ids, ","), C16.STEP_IDS, L .. ": (S) every step keeps its place (the ids in order, recorded on the base: saved progress is the index)")
+			local swapped = C16.copy(ids)
+			swapped[17], swapped[18] = swapped[18], swapped[17]
+			T.check(table.concat(swapped, ",") ~= C16.STEP_IDS, L .. ": (S, control) the list with two ids swapped fails the same comparison")
+		end
+		-- drift pin 1 (the ladder's own three recorded fights)
+		local function refight(rec)
+			local won, seconds = SIM.ladderFight(rec.Boss, rec.Tier, rec.Players, rec.Seed, SIM.ladderTeam(rec.Tier, rec.Top))
+			return won, seconds
+		end
+		local function same(rec, won, seconds)
+			return won == rec.Won and type(seconds) == "number" and math.abs(seconds - rec.Seconds) <= 0.05
+		end
+		-- (gate 2, minor 3) the mock's os.clock is the stepped game clock (it read 0.0 s here whatever the fights cost): the
+		-- real one, so the line says what the pins cost. It is a note, never a check
+		local realClock = Mock.RealClock
+		local t0 = realClock()
+		local drift, moved = {}, 0
+		for i, rec in ipairs(type(fx.Fights) == "table" and fx.Fights or {}) do
+			local won, seconds = refight(rec)
+			if not same(rec, won, seconds) then
+				drift[#drift + 1] = fmt("%s x%d %s seed %d: recorded %s %.1f s, now %s %.1f s", rec.Tier, rec.Players, rec.Boss, rec.Seed, tostring(rec.Won), rec.Seconds, tostring(won), seconds or -1)
+			end
+			if i == 1 then
+				local tampered = C16.copy(rec)
+				tampered.Seconds = tampered.Seconds + 1
+				moved = same(tampered, won, seconds) and 0 or 1
+			end
+		end
+		T.check(type(fx.Fights) == "table" and #fx.Fights == 3 and #drift == 0, L .. ": (S) drift pin 1: the fixture's three recorded Starter fights run again to the same result (within 0.05 s). RED = the raid balance moved: the ladder is stale (PLAN_hc-gate.md section 10)",
+			table.concat(drift, "; "))
+		T.eq(moved, 1, L .. ": (S, control) a record with its Seconds moved by 1 fails the same comparison")
+		-- drift pin 2: the tiers that show a number
+		local t1 = realClock()
+		local now = {}
+		for _, id in ipairs({ "Mid", "High" }) do
+			for _, boss in ipairs(fx.Bosses) do
+				local rec = { Tier = id, Top = fx.Tiers[id].A.Top, Players = fx.Tiers[id].A.Players, Boss = boss, Seed = 1 }
+				rec.Won, rec.Seconds = refight(rec)
+				now[#now + 1] = rec
+			end
+		end
+		T.info(fmt("*c16 recommended: the drift pins took %.1f s (three Starter fights) + %.1f s (eight eight-party fights), real seconds (Mock.RealClock)", t1 - t0, realClock() - t1))
+		if #C16.TIER_FIGHTS == 0 then
+			for _, rec in ipairs(now) do
+				T.info(fmt("*C16.TIER_FIGHTS { Tier = \"%s\", Top = %d, Players = %d, Boss = \"%s\", Seed = %d, Won = %s, Seconds = %.1f },", rec.Tier, rec.Top, rec.Players, rec.Boss, rec.Seed, tostring(rec.Won), rec.Seconds))
+			end
+			T.fail(L .. ": no record of the Mid and High fights yet (drift pin 2)")
+		else
+			local drift2 = {}
+			for i, rec in ipairs(C16.TIER_FIGHTS) do
+				local got = now[i] or {}
+				if not (got.Tier == rec.Tier and got.Top == rec.Top and got.Players == rec.Players and got.Boss == rec.Boss and got.Seed == rec.Seed and same(rec, got.Won, got.Seconds)) then
+					drift2[#drift2 + 1] = fmt("%s L%s x%s %s: recorded %s %.1f s, now %s %.1f s", rec.Tier, tostring(rec.Top), tostring(rec.Players), rec.Boss, tostring(rec.Won), rec.Seconds, tostring(got.Won), got.Seconds or -1)
+				end
+			end
+			T.check(#C16.TIER_FIGHTS == #now and #now == 8 and #drift2 == 0, L .. ": (S) drift pin 2: an eight-party fight against each boss at Mid's and High's N rung runs again to the base's result. RED = the raid balance moved under 570 / 9,400: the ladder is stale (PLAN_hc-gate.md section 10)",
+				table.concat(drift2, "; "))
+			local tampered = C16.copy(C16.TIER_FIGHTS[1])
+			tampered.Seconds = tampered.Seconds + 1
+			T.check(not same(tampered, now[1].Won, now[1].Seconds), L .. ": (S, control) a Mid record with its Seconds moved by 1 fails the same comparison")
+		end
+		-- BattleCatalog.Validate(): true as shipped, false for each junk value (put back after each)
+		local okShipped, problems = BC.Validate()
+		T.check(okShipped == true, L .. ": (S) BattleCatalog.Validate() passes as shipped", okShipped and "" or table.concat(problems or {}, "; "))
+		local mid, high = BC.RaidTierById("Mid"), BC.RaidTierById("High")
+		local function refuses(what, t, field, value)
+			local saved = t[field]
+			t[field] = value
+			local ok = BC.Validate()
+			t[field] = saved
+			T.check(ok == false, L .. ": (R) Validate refuses " .. what)
+		end
+		local NONE = {}
+		local function refusesParty(what, value)
+			local saved = mid.RecommendedParty
+			if value == NONE then
+				mid.RecommendedParty = nil
+			else
+				mid.RecommendedParty = value
+			end
+			local ok = BC.Validate()
+			mid.RecommendedParty = saved
+			T.check(ok == false, L .. ": (R) Validate refuses " .. what)
+		end
+		refusesParty("a tier without RecommendedParty", NONE)
+		refusesParty("a RecommendedParty of 9 (above Raid.MaxRaiders)", 9)
+		refusesParty("a RecommendedParty of 2.5", 2.5)
+		refuses("a Recommended of 0", mid, "Recommended", 0)
+		refuses("a negative Recommended", mid, "Recommended", -570)
+		refuses("a Recommended that is not a whole number", mid, "Recommended", 570.5)
+		refuses("Mid's Recommended above High's", mid, "Recommended", (tonumber(high.Recommended) or 9400) + 1)
+		local okAfter = BC.Validate()
+		T.check(okAfter == true and mid.Recommended == tier("Mid").Recommended, L .. ": (S) ...and the catalog is as shipped again after the junk values")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_c16_prize_kept (pure): the route's trip-wire. The payer path keeps the base's bytes; a red here after a src edit
+	-- means the lane touched the prize's payer, DataService or a remote: STOP, the route goes up to ULTRACODE
+	-- (PLAN.md 233-238, PLAN_hc-gate.md section 10)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_c16_prize_kept = guarded("hc_c16_prize_kept", function()
+		local L = "c16 prize kept"
+		if next(C16.KEPT_BYTES) == nil then
+			for i, row in ipairs(C16.KEPT_BLOCKS) do
+				local text, why = C16.blockOf(row)
+				T.info("*C16.KEPT_BYTES [" .. i .. "] = { " .. (text and (#text .. ", " .. C16.adler32(text)) or ("nil --[[ " .. tostring(why) .. " ]]")) .. " }, -- " .. row[1] .. ": " .. tostring(row[2] or "(the whole file)"))
+			end
+			T.fail(L .. ": no byte record yet for the " .. #C16.KEPT_BLOCKS .. " blocks that must keep their bytes")
+			return
+		end
+		for i, row in ipairs(C16.KEPT_BLOCKS) do
+			local text, why = C16.blockOf(row)
+			local want = C16.KEPT_BYTES[i] or {}
+			T.check(text ~= nil and #text == want[1] and C16.adler32(text) == want[2],
+				L .. ": (S) " .. row[1] .. " '" .. tostring(row[2] or "(the whole file)") .. "' is the base's text. RED after a src edit = the trip-wire: STOP and report",
+				text and fmt("%d B, sum %d (the base: %s B, sum %s)", #text, C16.adler32(text), tostring(want[1]), tostring(want[2])) or tostring(why))
+		end
+		local payer = C16.blockOf(C16.KEPT_BLOCKS[3])
+		T.check(payer ~= nil and C16.adler32(payer .. " ") ~= C16.KEPT_BYTES[3][2] and #(payer .. " ") ~= C16.KEPT_BYTES[3][1]
+			and C16.adler32((payer:gsub("ARENA_FINISH_TOKENS", "ARENA_FINISH_TOKENZ", 1))) ~= C16.KEPT_BYTES[3][2],
+			L .. ": (S, control) one more byte, or one changed byte, in the chapter payer fails its pin")
+		local src = C16.source("server/Services/TutorialService") or ""
+		local _, count = src:gsub("local ARENA_FINISH_TOKENS = 500\n", "")
+		T.eq(count, 1, L .. ": (S) the battle chapter's prize is the literal 'local ARENA_FINISH_TOKENS = 500'")
+		local events = C16.blockOf(C16.KEPT_BLOCKS[1]) or ""
+		T.check(not events:find("Raid", 1, true), L .. ": (S) no raid kind is in EVENT_COMPLETES: the client cannot report the gate (no new client-fired path)")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_c16_docs (pure): the README says what the game does (the numbers read from BattleCatalog, so the docs cannot drift)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_c16_docs = guarded("hc_c16_docs", function()
+		local L = "c16 docs"
+		local BC = loadModule("BattleCatalog")
+		local text = nil
+		for _, candidate in ipairs({ "README.md", "../README.md" }) do
+			local fh = io.open(candidate, "r")
+			if fh then
+				text = fh:read("*a")
+				fh:close()
+				break
+			end
+		end
+		if not T.check(BC ~= nil and type(text) == "string" and #text > 0, L .. ": (setup) BattleCatalog loads and README.md is readable from the working directory") then
+			return
+		end
+		text = text:gsub("\r", "")
+		local function section(heading, level)
+			local from = text:find("\n" .. heading .. "\n", 1, true)
+			if not from then
+				return nil
+			end
+			local start = from + #heading + 2
+			local stop = #text + 1
+			for _, mark in ipairs(level == 2 and { "\n## " } or { "\n## ", "\n### " }) do
+				local at = text:find(mark, start, true)
+				if at and at < stop then
+					stop = at
+				end
+			end
+			return (text:sub(start, stop - 1):gsub("%s+", " "))
+		end
+		local first = section("## First steps: the tutorial", 2)
+		local raids = section("### Boss Raids", 3)
+		if not T.check(first ~= nil and raids ~= nil, L .. ": (setup) README.md has '## First steps: the tutorial' and '### Boss Raids'") then
+			return
+		end
+		local function has(body, needle)
+			return body:find(needle, 1, true) ~= nil
+		end
+		T.check(not has(first, "walk through the boss gate by the colosseum's main entrance (or press Next)"), L .. ": (R) 'First steps' no longer sends the player through the boss gate")
+		T.check(has(first, "boss gate by the colosseum's main entrance") and has(first, "**Got it!**") and has(first, "nobody has to fight"),
+			L .. ": (R) 'First steps' says the last step shows the boss gate by the main entrance, that coming close or **Got it!** ends the chapter, and that nobody has to fight")
+		for _, phrase in ipairs({ "third chapter teaches pet battles in four steps", "press **E** at the Dungeon gate and clear the first room of floor 1", "**500 Cloud Tokens** at the end. Players who finished the first two chapters" }) do
+			T.check(has(first, phrase), L .. ": (S) 'First steps' keeps '" .. phrase .. "' (p2final_docs reads it)")
+		end
+		local function commas(n)
+			local s = tostring(math.floor(n))
+			local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+			return (out:gsub("^,", ""))
+		end
+		local mid, high = BC.RaidTierById("Mid") or {}, BC.RaidTierById("High") or {}
+		local party = mid.RecommendedParty
+		if T.check(type(mid.Recommended) == "number" and type(high.Recommended) == "number" and type(party) == "number",
+			L .. ": (R) (setup) BattleCatalog names Mid's and High's Recommended power and the party", fmt("Mid %s, High %s, party %s", tostring(mid.Recommended), tostring(high.Recommended), tostring(party))) then
+			local DOT = "\194\183"
+			T.check(has(raids, "Recommended power " .. commas(mid.Recommended) .. " " .. DOT .. " party of " .. party) and has(raids, "Recommended power " .. commas(high.Recommended) .. " " .. DOT .. " party of " .. party),
+				L .. ": (R) 'Boss Raids' names the tile's row with BattleCatalog's numbers ('Recommended power 570 · party of 8', 'Recommended power 9,400 · party of 8')")
+			T.check(has(raids, "Recommended: a party of " .. party) and has(raids, "Starter") and has(raids, "name a party only"),
+				L .. ": (R) 'Boss Raids' says Starter and Max name a party only ('Recommended: a party of 8')")
+		end
+		T.check(has(raids, "crown **Boss level**, sword **Boss hits**, coin **Rewards**"), L .. ": (S) 'Boss Raids' keeps the legend's paragraph")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_c16_gate_look_only (server): the step completes within 20 studs of the boss gate, with no fight
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_c16_gate_look_only = guarded("hc_c16_gate_look_only", function()
+		if not K.needBoot() then
+			return
+		end
+		local E = C16.env("c16 gate")
+		if not E then
+			return
+		end
+		local L, TSv, DataS, BS, Steps = E.label, E.TSv, E.DataS, E.BS, E.Steps
+		local advance, waitFor = K.advance, K.waitFor
+		local errors0 = #Mock.Errors
+		local function id(p)
+			return C16.stepId(E, p)
+		end
+		local nextId = Steps.Steps[E.NEXT].Id
+		local okRun, errRun = pcall(function()
+			-- 1. the payload
+			local p = C16.join("C16Look")
+			Mock.Teleport(p, E.forum)
+			C16.onStep(E, p, E.RAID)
+			T.eq(id(p), "raid", L .. ": (setup) a player on 'raid' at the arena forum, an empty team")
+			local st = TSv.GetState(p) or {}
+			T.eq(st.CompleteOn, C16.KIND, L .. ": (R) the payload's CompleteOn is RaidGateSeen (a misspelt kind would arrive as 'Next')")
+			T.eq(st.Hint, C16.HINT, L .. ": (R) the payload's hint is 'Find the boss gate'")
+			T.eq(st.Text, C16.TEXT, L .. ": (R) the payload's text is the owner's")
+			T.check(st.AlsoNext == true and st.Button == "Got it!" and st.Title == "Boss Raids!" and st.Step == 18 and st.Chapter == 3
+				and type(st.Target) == "table" and typeof(st.Target.Position) == "Vector3" and (st.Target.Position - E.gate.Position).Magnitude < 1,
+				L .. ": (S) the payload keeps AlsoNext, 'Got it!', 'Boss Raids!', step 18, chapter 3 and the arrow on the boss gate")
+			-- 2. the places that wait (control: the 15 studs below)
+			local waits = {
+				{ "21.5 studs from the gate", C16.near(E, 21.5) },
+				{ "60 studs from the gate", C16.near(E, 60) },
+				{ "the forum's arrival point", E.forum },
+				{ "the floor's centre", E.info.Floor.CFrame * CFrame.new(0, 3, 0) },
+				{ "the main gate's passage, inner corner (+6.5)", E.info.Center * CFrame.new(6.5, 3, -71) },
+				{ "the main gate's passage, inner corner (-6.5)", E.info.Center * CFrame.new(-6.5, 3, -71) },
+			}
+			for i, w in ipairs(waits) do
+				Mock.Teleport(p, w[2])
+				advance(3)
+				local d = C16.flat(E, w[2])
+				T.check(id(p) == "raid" and d > C16.RADIUS, L .. ": (S) " .. w[1] .. " waits (3 s), " .. fmt("%.1f", d) .. " studs from the gate's centre", fmt("%s, %.2f studs", tostring(id(p)), d))
+				if i >= 5 then
+					T.info(fmt("*c16 gate: %s is %.2f studs from the boss gate's centre (walking in through the main entrance does not end the step)", w[1], d))
+				end
+			end
+			-- 3. beside the gate: 15 studs, no fight
+			local joined = C16.raidsJoined(E, p)
+			Mock.Teleport(p, C16.near(E, 15))
+			waitFor(function()
+				return id(p) ~= "raid"
+			end, 3)
+			st = TSv.GetState(p) or {}
+			T.check(st.Step == E.NEXT and st.Id == nextId and st.Chapter == 4, L .. ": (R) 15 studs from the gate completes 'raid' within 3 s (on to step 19)", tostring(id(p)))
+			advance(1)
+			joined.conn:Disconnect()
+			T.check(joined.n == 0 and p:GetAttribute("InBattle") == nil and BS.GetBattle(p) == nil, L .. ": (S) ...and looking starts no fight (RaidJoined did not fire, InBattle is nil)", tostring(joined.n))
+			-- the edge
+			C16.onStep(E, p, E.RAID)
+			Mock.Teleport(p, C16.near(E, 19))
+			waitFor(function()
+				return id(p) ~= "raid"
+			end, 3)
+			T.eq(id(p), nextId, L .. ": (R) the edge: 19 studs completes")
+			-- high above the gate is not at the gate (the footprint's vertical window: up to 24 studs above its floor)
+			Mock.Teleport(p, E.lobby)
+			C16.onStep(E, p, E.RAID)
+			Mock.Teleport(p, E.gate * CFrame.new(0, 40, -10))
+			advance(3)
+			T.eq(id(p), "raid", L .. ": (S) 40 studs above the gate's floor waits (the footprint's vertical window)")
+			-- 4. inside the gate's footprint (the old rule lies inside the new one)
+			Mock.Teleport(p, E.inGate)
+			waitFor(function()
+				return id(p) ~= "raid"
+			end, 3)
+			T.eq(id(p), nextId, L .. ": (S) inside the boss gate still completes (an empty team: no fight)")
+			T.check(p:GetAttribute("InBattle") == nil, L .. ": (S) ...and the empty team stays out of the fight")
+			C16.leave(p)
+
+			-- 5. "Got it!" (the owner keeps it): Next from the lobby, through HandleEvent and through the remote as a client fires it
+			local q = C16.join("C16Next")
+			Mock.Teleport(q, E.lobby)
+			C16.onStep(E, q, E.RAID)
+			T.eq(id(q), "raid", L .. ": (setup) a second player on 'raid' in the lobby")
+			local okNext = TSv.HandleEvent(q, "Next")
+			advance(0.4)
+			T.check(okNext == true and id(q) == nextId, L .. ": (S) 'Got it!' (TutorialService.HandleEvent 'Next') completes 'raid' from the lobby", tostring(id(q)))
+			C16.onStep(E, q, E.RAID)
+			advance(0.4)
+			Mock.FromClient(E.remote, q, "Next")
+			advance(0.4)
+			T.eq(id(q), nextId, L .. ": (S) 'Got it!' through the TutorialEvent remote completes 'raid' from the lobby")
+			C16.onStep(E, q, Steps.IndexOf.team)
+			local okTeam = TSv.HandleEvent(q, "Next")
+			advance(0.4)
+			T.check(okTeam == false and id(q) == "team", L .. ": (S, control) 'Next' is still refused on 'team' (step 16, no AlsoNext)")
+			C16.leave(q)
+
+			-- 6. the listener sites, with NO mock time passed after the call (one 2 Hz poll later the record or the position
+			-- would complete the step anyway and hide a missed site)
+			local a = C16.join("C16SiteB")
+			C16.giveTeam(E, a)
+			Mock.Teleport(a, E.forum)
+			C16.onStep(E, a, E.RAID, true)
+			T.eq(id(a), "raid", L .. ": (setup) a player with a team on 'raid' at the forum")
+			local c = C16.join("C16Ctl17")
+			C16.giveTeam(E, c)
+			Mock.Teleport(c, E.forum)
+			C16.onStep(E, c, Steps.IndexOf.dungeon, true)
+			T.eq(id(c), "dungeon", L .. ": (setup) the control player on 'dungeon' (step 17) at the forum")
+			local okRaid, whyRaid = BS.EnterRaid(a)
+			local atOnce = id(a)
+			T.check(okRaid == true and atOnce == nextId, L .. ": (S) site RaidJoined: a raid joined from the forum completes 'raid' at once (no mock time passed)", tostring(whyRaid) .. " / " .. tostring(atOnce))
+			local okCtl = BS.EnterRaid(c)
+			T.check(okCtl == true and id(c) == "dungeon", L .. ": (S, control) the same RaidJoined for a player on step 17 completes nothing")
+			-- site BattleEnded: the track is rebuilt on step 18 during the fight, away from the gate
+			Mock.Teleport(a, E.info.Floor.CFrame * CFrame.new(0, 3, 0))
+			DataS.SetTutorial(a, { Step = E.RAID, Done = true, Gifted = true })
+			TSv.Reload(a)
+			local before = id(a)
+			local record = DataS.GetBattle(a) or {}
+			T.check(before == "raid" and (tonumber(record.Raids) or 0) == 0 and BS.GetBattle(a) ~= nil,
+				L .. ": (setup) the fighter's track rebuilt on 'raid' during the fight (no raid in the record yet, away from the gate)", fmt("%s, Raids %s", tostring(before), tostring(record.Raids)))
+			BS.EndRaids("Ended")
+			local after, afterCtl = id(a), id(c)
+			T.eq(after, nextId, L .. ": (S) site BattleEnded: the raid's end completes 'raid' at once (no mock time passed)")
+			T.eq(afterCtl, "dungeon", L .. ": (S, control) the same BattleEnded for a player on step 17 completes nothing")
+			advance(0.5)
+			C16.leave(a)
+			C16.leave(c)
+
+			-- 7. old saves
+			local o = C16.join("C16Old")
+			Mock.Teleport(o, E.lobby)
+			local prof = DataS.GetProfile(o)
+			prof.Battle = prof.Battle or {}
+			prof.Battle.Raids = 1
+			DataS.MarkDirty(o)
+			DataS.SetTeam(o, 1, {})
+			DataS.SetTutorial(o, { Step = E.RAID, Done = true, Gifted = true })
+			TSv.Reload(o)
+			T.eq(id(o), nextId, L .. ": (S) an old save at Step 18 that already fought a raid completes on load")
+			C16.leave(o)
+			local n = C16.join("C16OldNew")
+			Mock.Teleport(n, C16.near(E, 15))
+			DataS.SetTeam(n, 1, {})
+			DataS.SetTutorial(n, { Step = E.RAID, Done = true, Gifted = true })
+			TSv.Reload(n)
+			local landed = id(n)
+			waitFor(function()
+				return id(n) ~= "raid"
+			end, 3)
+			T.check((landed == "raid" or landed == nextId) and id(n) == nextId, L .. ": (R) an old save at Step 18 with no raid, 15 studs from the gate, finishes (by Next: the case above)", tostring(landed) .. " -> " .. tostring(id(n)))
+
+			-- 8. the obby-match guard stays on the position half (the player leaves the gate BEFORE the step is set again:
+			-- case 7 left it 15 studs away, where the step would complete at once, before InMatch is set)
+			Mock.Teleport(n, E.lobby)
+			advance(0.6)
+			C16.onStep(E, n, E.RAID)
+			advance(0.6)
+			T.eq(id(n), "raid", L .. ": (setup) on 'raid' in the lobby before InMatch is set")
+			local attr = E.Config.Attr.InMatch
+			local savedAttr = n:GetAttribute(attr)
+			n:SetAttribute(attr, true)
+			Mock.Teleport(n, C16.near(E, 15))
+			advance(3)
+			local held = id(n)
+			n:SetAttribute(attr, savedAttr)
+			waitFor(function()
+				return id(n) ~= "raid"
+			end, 3)
+			T.eq(held, "raid", L .. ": (S) inside an obby match (InMatch) 15 studs from the gate completes nothing")
+			T.eq(id(n), nextId, L .. ": (R) ...and completes once InMatch is cleared (the control)")
+
+			-- 9. an arena with no Gate falls back to the floor rule, as onRaidGate does
+			Mock.Teleport(n, E.forum)
+			C16.onStep(E, n, E.RAID)
+			local savedGate = E.info.Gate
+			E.info.Gate = nil
+			local okNoGate, errNoGate = pcall(function()
+				advance(2)
+				T.eq(id(n), "raid", L .. ": (S) no Gate in ArenaInfo: at the forum it waits")
+				Mock.Teleport(n, E.info.Floor.CFrame * CFrame.new(12, 3, -10))
+				waitFor(function()
+					return id(n) ~= "raid"
+				end, 3)
+				T.eq(id(n), nextId, L .. ": (S) no Gate in ArenaInfo: the floor completes it (the fall-back of onRaidGate)")
+			end)
+			E.info.Gate = savedGate
+			T.check(okNoGate, L .. ": the no-Gate case ran", tostring(errNoGate))
+			C16.leave(n)
+
+			-- 10. somebody else's fight on the floor completes nothing for a watcher at the forum
+			local w = C16.join("C16Watch")
+			Mock.Teleport(w, E.forum)
+			C16.onStep(E, w, E.RAID)
+			local f = C16.join("C16Fight")
+			C16.giveTeam(E, f)
+			Mock.Teleport(f, E.forum)
+			advance(0.1)
+			T.check(BS.EnterRaid(f) == true, L .. ": (setup) another player fights the boss")
+			advance(2.5)
+			T.eq(id(w), "raid", L .. ": (S) somebody else's fight on the floor completes nothing for a watcher at the forum")
+			BS.EndRaids("Ended")
+			advance(0.3)
+			T.eq(id(w), "raid", L .. ": (S) ...nor does its end")
+			C16.leave(f)
+			C16.leave(w)
+
+			-- 11. (gate 2, minor 1) the circle is step 18's alone: chapter 3's earlier steps wait beside the gate.
+			-- hc_c16_prize_once only asks that steps 16 and 17 never reach step 18's END from there, so a 'team' that completed
+			-- 15 studs from the gate and stopped on 'dungeon' passed it. Here each player stays on its OWN step for 3 s; the
+			-- control beside each line completes that step on the same spot by the step's own rule (the poll is live there)
+			local spot = C16.near(E, 15)
+			local tm = C16.join("C16OnTeam")
+			Mock.Teleport(tm, E.lobby)
+			C16.onStep(E, tm, Steps.IndexOf.team)
+			local teamSize = #(DataS.ActiveTeamKeys(tm) or {})
+			T.check(id(tm) == "team" and teamSize == 0, L .. ": (setup) a player on 'team' (step 16) in the lobby, no team set", fmt("%s, %d in the team", tostring(id(tm)), teamSize))
+			Mock.Teleport(tm, spot)
+			advance(3)
+			T.check(id(tm) == "team" and C16.flat(E, spot) < C16.RADIUS, L .. ": (S) a player on 'team' with no team set, 15 studs from the boss gate for 3 s, stays on 'team' (the circle is step 18's alone)",
+				fmt("%s, %.1f studs", tostring(id(tm)), C16.flat(E, spot)))
+			C16.giveTeam(E, tm)
+			waitFor(function()
+				return id(tm) ~= "team"
+			end, 3)
+			local afterTeam = id(tm)
+			advance(3)
+			T.check(afterTeam == "dungeon" and id(tm) == "dungeon" and tm:GetAttribute("InBattle") == nil,
+				L .. ": (S, control) the team set on that spot completes 'team' within 3 s, and 'dungeon' (no room cleared) then waits there 3 s more, no fight",
+				fmt("%s -> %s", tostring(afterTeam), tostring(id(tm))))
+			C16.leave(tm)
+			local dg = C16.join("C16OnDgn")
+			C16.giveTeam(E, dg)
+			Mock.Teleport(dg, E.lobby)
+			C16.onStep(E, dg, Steps.IndexOf.dungeon, true)
+			local dgRecord = DataS.GetDungeon(dg) or {}
+			T.check(id(dg) == "dungeon" and (tonumber(dgRecord.Best) or 0) == 0 and next(type(dgRecord.Cleared) == "table" and dgRecord.Cleared or {}) == nil,
+				L .. ": (setup) a player with a team on 'dungeon' (step 17) in the lobby, no room cleared", fmt("%s, Best %s", tostring(id(dg)), tostring(dgRecord.Best)))
+			Mock.Teleport(dg, spot)
+			advance(3)
+			T.check(id(dg) == "dungeon" and dg:GetAttribute("InBattle") == nil, L .. ": (S) a player on 'dungeon' with no room cleared, 15 studs from the boss gate for 3 s, stays on 'dungeon' (the circle is step 18's alone)",
+				tostring(id(dg)))
+			local okClear, whyClear = DataS.MutateDungeon(dg, function(d)
+				d.Cleared = type(d.Cleared) == "table" and d.Cleared or {}
+				d.Cleared[1] = true
+				d.Best = 1
+			end)
+			waitFor(function()
+				return id(dg) ~= "dungeon"
+			end, 3)
+			local leftFor = id(dg)
+			T.check(okClear == true and (leftFor == "raid" or leftFor == nextId), L .. ": (S, control) floor 1 cleared in that player's record completes 'dungeon' on that spot within 3 s",
+				fmt("MutateDungeon %s (%s), %s", tostring(okClear), tostring(whyClear), tostring(leftFor)))
+			waitFor(function()
+				return id(dg) ~= "raid"
+			end, 3)
+			T.eq(id(dg), nextId, L .. ": (R) ...and 'raid' after it, with no fight (15 studs is inside step 18's circle)")
+			C16.leave(dg)
+		end)
+		BS.EndRaids("Ended")
+		advance(0.3)
+		T.check(okRun, L .. ": the scenario body ran", tostring(errRun))
+
+		-- the five places that name the kind, by source text (an unknown kind silently becomes "Next": buildSteps)
+		local TS_PATH = "server/Services/TutorialService"
+		local sites = {
+			{ "the kinds table", C16.between(TS_PATH, "local KNOWN_COMPLETE_ON = {", "-- Copies TutorialSteps.Steps into a clean local list"), "RaidGateSeen = true", "RaidGate = true" },
+			{ "impossible()", C16.between(TS_PATH, "local function impossible(player, track, step)", "local function raidSeen(player, track)"), "kind == \"RaidGateSeen\"", "kind == \"RaidGate\"" },
+			{ "satisfied()", C16.between(TS_PATH, "local function satisfied(player, track, step)", "local function settle(player, track)"), "kind == \"RaidGateSeen\"", "kind == \"RaidGate\"" },
+			{ "the BattleEnded listener", C16.between(TS_PATH, "BattleService.BattleEnded:Connect(function", "local function dungeonRoomDone(player)"), "step.CompleteOn == \"RaidGateSeen\"", "step.CompleteOn == \"RaidGate\"" },
+			{ "the RaidJoined listener", C16.between(TS_PATH, "BattleService.RaidJoined:Connect(function", "Players.PlayerAdded:Connect(onPlayerAdded)"), "step.CompleteOn == \"RaidGateSeen\"", "step.CompleteOn == \"RaidGate\"" },
+		}
+		for _, site in ipairs(sites) do
+			T.check(site[2] ~= nil and site[2]:find(site[3], 1, true) ~= nil, L .. ": (R) " .. site[1] .. " names RaidGateSeen")
+			T.check(site[2] ~= nil and site[2]:find(site[4], 1, true) ~= nil, L .. ": (S) " .. site[1] .. " still names RaidGate (kept for old data)")
+		end
+		local src = C16.source(TS_PATH) or ""
+		T.check(src:find("local RAID_GATE_SEEN_RADIUS = 20 ", 1, true) ~= nil or src:find("local RAID_GATE_SEEN_RADIUS = 20\n", 1, true) ~= nil,
+			L .. ": (R) the radius is TutorialService's own constant RAID_GATE_SEEN_RADIUS = 20 (BattleService's C.RAID_DARE_RANGE is also 20, a 3D distance: two constants on purpose, no new dependency between the services)")
+		T.check(not src:find("RAID_DARE_RANGE", 1, true), L .. ": (S) TutorialService does not read BattleService's dare range")
+		local okSteps = TSv.GetState ~= nil
+		T.check(okSteps, L .. ": (S) TutorialService is still running")
+		C16.noErrors(E, errors0, "hc_c16_gate_look_only")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_c16_prize_once (server): THE MONEY CHECK. One completion of step 18 pays what the base 4b7f38a8 paid
+	-- (C16.PRIZE_RECORD, recorded before the first src edit), whichever way the step completes, and pays it once
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_c16_prize_once = guarded("hc_c16_prize_once", function()
+		if not K.needBoot() then
+			return
+		end
+		local E = C16.env("c16 prize")
+		if not E then
+			return
+		end
+		local L, TSv, DataS, BS, Steps = E.label, E.TSv, E.DataS, E.BS, E.Steps
+		local advance, waitFor = K.advance, K.waitFor
+		local errors0 = #Mock.Errors
+		local DSt = Mock.DataStore
+		local savedFail = DSt.Fail
+		local RECORD = C16.PRIZE_RECORD
+		local recording = next(RECORD) == nil
+		local function id(p)
+			return C16.stepId(E, p)
+		end
+		local function tokens(p)
+			return DataS.GetTokens(p)
+		end
+		-- a fresh player on 'raid' at `place`, `team`: one pet that can fight
+		local function fresh(prefix, place, team)
+			local p, uid = C16.join(prefix)
+			Mock.Teleport(p, place)
+			if team then
+				C16.giveTeam(E, p)
+			end
+			C16.onStep(E, p, E.RAID, team)
+			return p, uid
+		end
+		local function compare(what, label, got)
+			if recording then
+				return
+			end
+			local bad = C16.diff(RECORD, got)
+			T.check(#bad == 0, L .. ": (" .. label .. ") " .. what .. " pays and leaves exactly what the base's completion did (Tokens, Cash, Gems, TokensEarned, the toast once, the stored step, StepCompleted once, step 19)", table.concat(bad, "; "))
+		end
+		local okRun, errRun = pcall(function()
+			-- A. inside the gate (the base's own way): the record
+			local p = fresh("C16PayGate", E.forum)
+			T.eq(id(p), "raid", L .. ": (setup) a player on 'raid' at the forum")
+			local got = C16.completion(E, p, function()
+				Mock.Teleport(p, E.inGate)
+			end)
+			if recording then
+				local keys = {}
+				for k in pairs(got) do
+					keys[#keys + 1] = k
+				end
+				table.sort(keys)
+				for _, k in ipairs(keys) do
+					local v = got[k]
+					T.info("*C16.PRIZE_RECORD " .. k .. " = " .. (type(v) == "number" and tostring(v) or fmt("%q", tostring(v))) .. ",")
+				end
+				T.fail(L .. ": no record yet of what the base pays for step 18 (C16.PRIZE_RECORD is empty)")
+			end
+			compare("standing inside the boss gate", "S", got)
+			if not recording then
+				-- the control: the same record with one number changed must fail the same comparison
+				local tampered = C16.copy(RECORD)
+				tampered.Tokens = RECORD.Tokens + 1
+				T.check(#C16.diff(tampered, got) == #C16.diff(RECORD, got) + 1, L .. ": (S, control) the record with Tokens changed by 1 (501) fails the comparison")
+				T.check(RECORD.Tokens == 500 and RECORD.TokensEarned == 500 and RECORD.Cash == 0 and RECORD.Gems == 0 and RECORD.PrizeNotifies == 1 and RECORD.StoredStep == 19 and RECORD.StepCompleted == "raid/18",
+					L .. ": (S) the record is the battle chapter's prize: +500 Tokens, no Cash, no Gems, one toast, Step 19 stored, StepCompleted('raid', 18) once")
+			end
+			C16.leave(p)
+			-- B. "Got it!" through the remote
+			p = fresh("C16PayNext", E.lobby)
+			advance(0.4)
+			compare("'Got it!' (the TutorialEvent remote)", "S", C16.completion(E, p, function()
+				Mock.FromClient(E.remote, p, "Next")
+			end))
+			C16.leave(p)
+			-- C. a raid joined during the step
+			p = fresh("C16PayRaid", E.forum, true)
+			compare("a raid joined during the step", "S", C16.completion(E, p, function()
+				BS.EnterRaid(p)
+			end, 0.6))
+			BS.EndRaids("Ended")
+			advance(0.5)
+			C16.leave(p)
+			-- D. an old save that already fought a raid
+			p = C16.join("C16PayOld")
+			Mock.Teleport(p, E.lobby)
+			local prof = DataS.GetProfile(p)
+			prof.Battle = prof.Battle or {}
+			prof.Battle.Raids = 1
+			DataS.MarkDirty(p)
+			DataS.SetTeam(p, 1, {})
+			DataS.SetTutorial(p, { Step = E.RAID - 1, Done = true, Gifted = true })
+			TSv.Reload(p)
+			advance(0.4)
+			compare("an old save that already fought a raid (Step 18 on load)", "S", C16.completion(E, p, function()
+				DataS.SetTutorial(p, { Step = E.RAID, Done = true, Gifted = true })
+				TSv.Reload(p)
+			end))
+			C16.leave(p)
+			-- E. beside the gate (the approved change)
+			p = fresh("C16PayNear", E.forum)
+			compare("standing 15 studs from the boss gate", "R", C16.completion(E, p, function()
+				Mock.Teleport(p, C16.near(E, 15))
+			end))
+			if recording then
+				T.check(id(p) ~= "raid", L .. ": (R) standing 15 studs from the boss gate completes 'raid'")
+			end
+			C16.leave(p)
+
+			-- paid once: one frame, three causes (the position, a raid joined, Next), no mock time between them
+			p = fresh("C16Once3", E.forum, true)
+			local t0 = tokens(p)
+			got = C16.completion(E, p, function()
+				Mock.Teleport(p, C16.near(E, 15))
+				BS.EnterRaid(p)
+				Mock.FromClient(E.remote, p, "Next")
+			end, 3)
+			T.check(tokens(p) - t0 == 500 and got.PrizeNotifies == 1 and got.StepCompleted == "raid/18" and got.NextStep == E.NEXT,
+				L .. ": (S) three causes in one frame (15 studs, a raid joined, Next): +500 exactly, one toast, one StepCompleted, on step 19",
+				fmt("%+d tokens, %d toasts, completed '%s', step %s", tokens(p) - t0, got.PrizeNotifies, got.StepCompleted, tostring(got.NextStep)))
+			BS.EndRaids("Ended")
+			advance(0.5)
+			C16.leave(p)
+			-- paid once: Next through the remote, 30 calls a second for 3 s
+			p = fresh("C16Spam", E.lobby)
+			advance(0.4)
+			t0 = tokens(p)
+			got = C16.completion(E, p, function()
+				C16.next30(E, p, 3)
+			end, 0.5)
+			T.check(tokens(p) - t0 == 500 and got.PrizeNotifies == 1 and got.StepCompleted == "raid/18" and got.NextStep == E.NEXT,
+				L .. ": (S) Next through the remote at 30 calls a second for 3 s: +500 once, one toast, still on step 19",
+				fmt("%+d tokens, %d toasts, completed '%s', step %s", tokens(p) - t0, got.PrizeNotifies, got.StepCompleted, tostring(got.NextStep)))
+			-- junk through the remote: refused as before
+			C16.onStep(E, p, E.RAID, false, { Replay = true })
+			t0 = tokens(p)
+			for _, junk in ipairs({ 123, {}, string.rep("x", 10000), "Bogus", "RaidGateSeen", "RaidGate", true }) do
+				Mock.FromClient(E.remote, p, junk)
+				advance(0.3)
+			end
+			T.check(id(p) == "raid" and tokens(p) == t0, L .. ": (S) junk through the remote (a number, a table, 10,000 bytes, an unknown name, the kind's own name) completes nothing and pays nothing", tostring(id(p)))
+			C16.leave(p)
+
+			-- paid once: a rejoin
+			local uid
+			p, uid = fresh("C16Rejoin", E.forum)
+			t0 = tokens(p)
+			Mock.Teleport(p, E.inGate)
+			waitFor(function()
+				return id(p) ~= "raid"
+			end, 3)
+			T.eq(tokens(p) - t0, 500, L .. ": (setup) the first visit pays the prize")
+			T.eq(DataS.Save(p), true, L .. ": (setup) the first visit's save succeeds")
+			C16.leave(p)
+			p = C16.join("C16Rejoin", uid)
+			T.check(K.waitFor(function()
+				return DataS.GetProfile(p) ~= nil and not DataS.IsProvisional(p) and TSv.GetState(p) ~= nil
+			end, 10), L .. ": (setup) the rejoin loads")
+			local t1 = tokens(p)
+			Mock.Teleport(p, E.inGate)
+			advance(3)
+			Mock.Teleport(p, C16.near(E, 15))
+			advance(3)
+			T.check(t1 == t0 + 500 and tokens(p) == t1 and C16.stepNo(E, p) == E.NEXT, L .. ": (S) a rejoin is on step 19 with the prize saved, and 3 s in the gate and 3 s beside it pay nothing more",
+				fmt("saved %+d, now %+d, step %s", t1 - t0, tokens(p) - t1, tostring(C16.stepNo(E, p))))
+			C16.leave(p)
+
+			-- paid once over two servers: the step and the Tokens are in ONE saved record and cannot part
+			p, uid = fresh("C16Two", E.forum)
+			local key = E.Config.Tokens.DataStoreName .. "/u_" .. uid
+			T.eq(DataS.Save(p), true, L .. ": (setup) server A saves the record at Step 18")
+			local rec0 = DSt.Data[key] or {}
+			local stored0 = { Step = type(rec0.Tutorial) == "table" and rec0.Tutorial.Step or nil, Tokens = rec0.Tokens }
+			t0 = tokens(p)
+			Mock.Teleport(p, E.inGate)
+			waitFor(function()
+				return id(p) ~= "raid"
+			end, 3)
+			local recMid = DSt.Data[key] or {}
+			local midStep, midTokens = type(recMid.Tutorial) == "table" and recMid.Tutorial.Step or nil, recMid.Tokens
+			T.eq(DataS.Save(p), true, L .. ": (setup) server A saves the record after the prize")
+			local rec1 = DSt.Data[key] or {}
+			local stored1 = { Step = type(rec1.Tutorial) == "table" and rec1.Tutorial.Step or nil, Tokens = rec1.Tokens }
+			local function whole(step, tok)
+				return (step == E.RAID and tok == stored0.Tokens) or (step == E.NEXT and tok == stored0.Tokens + 500)
+			end
+			T.check(stored0.Step == E.RAID and stored0.Tokens == t0 and whole(midStep, midTokens) and stored1.Step == E.NEXT and stored1.Tokens == t0 + 500,
+				L .. ": (S) what a second server can load is (Step 18, the Tokens as before) or (Step 19, +500), never a mix: before, between and after server A's save",
+				fmt("before %s/%s, between %s/%s, after %s/%s (tokens before %s)", tostring(stored0.Step), tostring(stored0.Tokens), tostring(midStep), tostring(midTokens), tostring(stored1.Step), tostring(stored1.Tokens), tostring(t0)))
+			local addedByB = {}
+			local B, releaseB = C16.secondCopy("server/Services/DataService", "DataServiceHcGateB")
+			local TB, releaseTB = C16.secondCopy("server/Services/TutorialService", "TutorialServiceHcGateB")
+			if T.check(B ~= nil and TB ~= nil and type(TB.Init) == "function" and type(B.Load) == "function", L .. ": (setup) server B's DataService and TutorialService copies load", tostring(releaseB) .. " / " .. tostring(releaseTB)) then
+				local okB, errB = pcall(function()
+					B.Load(p)
+					T.check(K.waitFor(function()
+						return B.GetProfile(p) ~= nil and not B.IsProvisional(p)
+					end, 10), L .. ": (setup) server B loads the saved record")
+					local bTut = B.GetTutorial(p) or {}
+					local bTokens = B.GetTokens(p)
+					T.check(bTut.Step == E.NEXT and bTokens == t0 + 500, L .. ": (S) server B loads Step 19 with the prize in it", fmt("Step %s, tokens %s (A had %s before)", tostring(bTut.Step), tostring(bTokens), tostring(t0)))
+					-- (one player only: server B's copy would otherwise start a tutorial for every player of this world)
+					T.eq(#game:GetService("Players"):GetPlayers(), 1, L .. ": (setup) the player is alone in the server when server B's tutorial starts")
+					local before = C16.signalHandlers()
+					TB.Init(K.W.lobbyInfo, { DataService = B, BattleService = BS, ArenaInfo = E.info })
+					for h in pairs(C16.signalHandlers()) do
+						if not before[h] then
+							addedByB[#addedByB + 1] = h
+						end
+					end
+					T.check(#addedByB >= 2, L .. ": (setup) server B's tutorial listens on the shared services (its handlers are found, to be switched off after)", tostring(#addedByB))
+					advance(1)
+					local stB = TB.GetState(p)
+					T.check(stB ~= nil and stB.Step == E.NEXT, L .. ": (setup) server B's tutorial runs for the player, on step 19", stB and tostring(stB.Step) or "no state")
+					Mock.Teleport(p, E.forum)
+					advance(1)
+					Mock.Teleport(p, E.inGate)
+					advance(3)
+					Mock.Teleport(p, C16.near(E, 15))
+					advance(3)
+					Mock.FromClient(E.remote, p, "Next")
+					advance(0.5)
+					T.check(B.GetTokens(p) == bTokens and tokens(p) == t0 + 500 and (TB.GetState(p) or {}).Step == E.NEXT and C16.stepNo(E, p) == E.NEXT,
+						L .. ": (S) on server B the gate, the 15 studs and Next pay nothing more: over both servers the prize is paid once",
+						fmt("B %+d, A %+d", B.GetTokens(p) - bTokens, tokens(p) - t0 - 500))
+				end)
+				T.check(okB, L .. ": server B ran", tostring(errB))
+			end
+			C16.leave(p) -- (both copies drop the player's hooks on PlayerRemoving, before the copies' own hooks go)
+			if TB and type(TB.Stop) == "function" then
+				TB.Stop()
+			end
+			for _, h in ipairs(addedByB) do
+				h.connected = false
+			end
+			advance(1)
+			if releaseTB then
+				releaseTB()
+			end
+			if releaseB then
+				releaseB()
+			end
+
+			-- a provisional save: no track, nothing completes and nothing is paid until the real save is read; then once
+			local pv = {}
+			for i, place in ipairs({ E.inGate, C16.near(E, 15) }) do
+				local u = C16.newUserId()
+				DSt.Data[E.Config.Tokens.DataStoreName .. "/u_" .. u] = {
+					Version = 2, Tokens = 3, Pets = {}, Equipped = {}, Items = {}, Stats = { Matches = 0, Wins = 0, TokensEarned = 0, Spins = 0, BestTimes = {} },
+					Tutorial = { Step = E.RAID, Done = true, Gifted = true },
+				}
+				pv[i] = { uid = u, place = place }
+			end
+			DSt.Fail = true
+			for i, v in ipairs(pv) do
+				v.p = Mock.AddPlayer("C16Prov" .. i, v.uid)
+			end
+			advance(4)
+			local provisional = DataS.GetProfile(pv[1].p) ~= nil and DataS.IsProvisional(pv[1].p) == true and DataS.IsProvisional(pv[2].p) == true
+			if T.check(provisional, L .. ": (setup) a load during an outage leaves both players provisional") then
+				for _, v in ipairs(pv) do
+					Mock.Teleport(v.p, v.place)
+					v.t0 = tokens(v.p)
+					v.mark = K.logSize()
+				end
+				advance(3)
+				for _, v in ipairs(pv) do
+					Mock.FromClient(E.remote, v.p, "Next")
+				end
+				advance(1)
+				local quiet = true
+				for _, v in ipairs(pv) do
+					quiet = quiet and TSv.GetState(v.p) == nil and tokens(v.p) == v.t0 and not K.notified(v.p, "complete!", nil, v.mark) and DataS.IsProvisional(v.p) == true
+				end
+				T.check(quiet, L .. ": (S) while the save is provisional there is no track: the gate, the 15 studs and Next complete nothing and pay nothing")
+				DSt.Fail = savedFail
+				T.check(K.waitFor(function()
+					return DataS.IsProvisional(pv[1].p) ~= true and DataS.IsProvisional(pv[2].p) ~= true
+				end, 400), L .. ": (setup) the recovery reads the real saves")
+				advance(3)
+				local labels = { "S", "R" }
+				local names = { "inside the gate", "15 studs from the gate" }
+				for i, v in ipairs(pv) do
+					local prizes = 0
+					for _, e in ipairs(K.remotesFor("Notify", v.p.UserId, v.mark)) do
+						if tostring(e.args[1]):find("complete!", 1, true) then
+							prizes = prizes + 1
+						end
+					end
+					T.check(C16.stepNo(E, v.p) == E.NEXT and tokens(v.p) == 3 + 500 and prizes == 1,
+						L .. ": (" .. labels[i] .. ") when the save settles the step completes " .. names[i] .. " and pays once (the saved 3 Tokens + 500)",
+						fmt("step %s, tokens %s, %d toasts", tostring(C16.stepNo(E, v.p)), tostring(tokens(v.p)), prizes))
+				end
+			end
+			DSt.Fail = savedFail
+			for _, v in ipairs(pv) do
+				C16.leave(v.p)
+			end
+
+			-- Replay and Skip pay nothing
+			p = C16.join("C16Replay")
+			Mock.Teleport(p, E.forum)
+			C16.onStep(E, p, E.RAID, false, { Replay = true })
+			t0 = tokens(p)
+			got = C16.completion(E, p, function()
+				Mock.Teleport(p, E.inGate)
+			end, 2)
+			local replayIn = { tokens(p) - t0, got.PrizeNotifies, got.NextStep }
+			-- (away from the gate first: TutorialService.Reload marks the replay only after it has read the track, so a
+			-- replay reloaded on a spot that already completes its step is paid like a first play. Seen on the base; the
+			-- developer tools' own path, not this lane's: reported, not changed)
+			Mock.Teleport(p, E.forum)
+			C16.onStep(E, p, E.RAID, false, { Replay = true })
+			got = C16.completion(E, p, function()
+				Mock.Teleport(p, C16.near(E, 15))
+			end, 2)
+			T.check(replayIn[1] == 0 and replayIn[2] == 0 and replayIn[3] == E.NEXT, L .. ": (S) a replayed tutorial completes 'raid' in the gate and pays nothing", fmt("%+d tokens, %d toasts, step %s", replayIn[1], replayIn[2], tostring(replayIn[3])))
+			T.check(tokens(p) - t0 == 0 and got.PrizeNotifies == 0 and got.NextStep == E.NEXT, L .. ": (R) a replayed tutorial completes 'raid' 15 studs from the gate and pays nothing", fmt("%+d tokens, %d toasts, step %s", tokens(p) - t0, got.PrizeNotifies, tostring(got.NextStep)))
+			Mock.Teleport(p, E.lobby)
+			C16.onStep(E, p, E.RAID)
+			advance(0.4)
+			t0 = tokens(p)
+			local okSkip = TSv.HandleEvent(p, "Skip")
+			advance(0.5)
+			Mock.Teleport(p, C16.near(E, 15))
+			advance(3)
+			T.check(okSkip == true and id(p) == "done!" and tokens(p) == t0, L .. ": (S) Skip on 'raid' ends the tutorial and pays nothing, also beside the gate afterwards", fmt("%s, %+d", tostring(id(p)), tokens(p) - t0))
+			C16.leave(p)
+
+			-- not on step 18: the gate gives nothing (control: the same spots on step 18 complete, above)
+			p = C16.join("C16Other")
+			local bad = {}
+			for _, case in ipairs({ { 15, "arena" }, { 16, "team" }, { 17, "dungeon" }, { 19, "train" } }) do
+				Mock.Teleport(p, E.lobby)
+				C16.onStep(E, p, case[1])
+				t0 = tokens(p)
+				Mock.Teleport(p, E.inGate)
+				advance(3)
+				Mock.Teleport(p, C16.near(E, 15))
+				advance(3)
+				local step = C16.stepNo(E, p)
+				local okStep = (case[1] == 19 and step == 19) or (case[1] < 18 and type(step) == "number" and step >= case[1] and step < 18)
+				if not okStep or tokens(p) ~= t0 then
+					bad[#bad + 1] = fmt("from step %d ('%s'): step %s, %+d tokens", case[1], case[2], tostring(step), tokens(p) - t0)
+				end
+			end
+			T.check(#bad == 0, L .. ": (S) on steps 15, 16, 17 and 19 the gate and the 15 studs give no prize and never reach or pass step 18's end", table.concat(bad, "; "))
+			-- the tutorial done
+			Mock.Teleport(p, E.lobby)
+			DataS.SetTutorial(p, { Step = #Steps.Steps + 1, Done = true, Gifted = true })
+			TSv.Reload(p)
+			advance(0.6)
+			t0 = tokens(p)
+			Mock.Teleport(p, E.inGate)
+			advance(3)
+			Mock.Teleport(p, C16.near(E, 15))
+			advance(3)
+			T.check(id(p) == "done!" and tokens(p) == t0, L .. ": (S) with the tutorial done the gate and the 15 studs give nothing", fmt("%s, %+d", tostring(id(p)), tokens(p) - t0))
+
+			-- the chapter cannot be skipped to the prize: Next at 30 calls a second on steps 15, 16 and 17 is refused
+			local prof2 = DataS.GetProfile(p)
+			prof2.Pets.pebble_pup = (prof2.Pets.pebble_pup or 0) + 1 -- one pet, NOT in the team: 'team' really waits
+			DataS.MarkDirty(p)
+			bad = {}
+			for _, case in ipairs({ { 15, "arena" }, { 16, "team" }, { 17, "dungeon" } }) do
+				Mock.Teleport(p, E.lobby)
+				C16.onStep(E, p, case[1])
+				t0 = tokens(p)
+				local before = id(p)
+				C16.next30(E, p, 2)
+				local okDirect = TSv.HandleEvent(p, "Next")
+				advance(0.3)
+				if before ~= case[2] or id(p) ~= case[2] or tokens(p) ~= t0 or okDirect ~= false then
+					bad[#bad + 1] = fmt("step %d: '%s' -> '%s', %+d tokens, HandleEvent %s", case[1], tostring(before), tostring(id(p)), tokens(p) - t0, tostring(okDirect))
+				end
+			end
+			T.check(#bad == 0, L .. ": (S) Next at 30 calls a second on steps 15, 16 and 17 is refused each time and pays nothing: the prize cannot be reached without chapter 3's earlier steps", table.concat(bad, "; "))
+			C16.leave(p)
+		end)
+		DSt.Fail = savedFail
+		BS.EndRaids("Ended")
+		advance(0.3)
+		T.check(okRun, L .. ": the scenario body ran", tostring(errRun))
+		C16.noErrors(E, errors0, "hc_c16_prize_once")
 	end)
 
 	return S
@@ -2351,6 +3771,313 @@ local function clientScenarios()
 		Mock.Teleport(lp, rootWas)
 		KC.advance(0.5)
 		KC.flushErrors("hc_guide_here_words")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- lane hc-gate, C16's tab line (the owner's answer Q4 = C with both fixes): the Raid page's "Your tier" tile names the
+	-- recommended party. (R) = RED on the base 4b7f38a8 (no such row there), (S) = same as the base.
+	------------------------------------------------------------------------------------------------------------------
+	local R16 = {
+		NO_NUMBER = "Recommended: a party of 8",
+		ONE = { Mid = "Recommended power 570 " .. DOT .. " party of 8", High = "Recommended power 9,400 " .. DOT .. " party of 8" },
+		TWO = { Mid = { "Recommended power 570", "party of 8" }, High = { "Recommended power 9,400", "party of 8" } },
+		TEAMS = {
+			{ "Starter", { ember_phoenix = 5, biscuit_bear = 3, sunbeam_bear = 1 } },
+			{ "Mid", { ember_phoenix = 30, biscuit_bear = 20, sunbeam_bear = 10 } },
+			{ "High", { ember_phoenix = 60, biscuit_bear = 55, sunbeam_bear = 50 } },
+			{ "Max", { ember_phoenix = 90, biscuit_bear = 85, sunbeam_bear = 80 } },
+		},
+		boxes = {}, -- a one-row text's box without its icon's inset, read where the row shows it (design px)
+	}
+	-- the tile's parts as shown: -> { tile, head, facts, row, line, more, chip }
+	function R16.read()
+		local arena = find(pg(), "Window_Arena")
+		local tile = find(find(arena, "Page_Raid"), "TierLine")
+		local r = { tile = tile }
+		if not (tile and shown(tile)) then
+			return r
+		end
+		r.head, r.facts = tile:FindFirstChild("Head"), tile:FindFirstChild("Facts")
+		r.chip = r.head and r.head:FindFirstChild("Tier") or nil
+		local rows = {}
+		for _, c in ipairs(tile:GetChildren()) do
+			if c.Name == "Recommended" and c:IsA("GuiObject") then
+				rows[#rows + 1] = c
+			end
+		end
+		r.count = #rows
+		r.row = rows[1]
+		if r.row then
+			r.line = r.row:FindFirstChild("Line")
+			r.more = r.row:FindFirstChild("More")
+			if r.more and not shown(r.more) then
+				r.more = nil
+			end
+		end
+		return r
+	end
+	function R16.inset(label)
+		local pad = label:FindFirstChildOfClass("UIPadding")
+		return pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) or 0
+	end
+	-- the Raid page open on `team` (a snapshot's pets) -> the tile's parts
+	function R16.open(AC, team)
+		lp:SetAttribute("InBattle", nil)
+		KC.toClient("ArenaState", { Raid = { BossId = "frost_wyrm", Name = "Frost Wyrm", Active = false, FloorHiddenIn = 0, Fights = {}, Closed = {}, NextBossIn = 300 },
+			Double = { Active = false }, Leaderboard = {} })
+		KC.toClient("ProfileSync", snapshot(team))
+		KC.advance(0.4)
+		AC.OpenArena("Raid")
+		KC.advance(1.5)
+		return R16.read()
+	end
+	-- the screen turned to w x h with whatever is open left open (no close, no new open): the layout poll, then the tile
+	function R16.turn(w, h)
+		Mock.SetViewport(w, h)
+		KC.advance(1.2)
+		return R16.read()
+	end
+	-- the row as laid out, in words: its form, each label's text and box (from the tile's corner) and the tile's own size;
+	-- nil without a row. Two reads with the same words are the same layout
+	function R16.form(r)
+		if not (r and r.tile and r.row and r.line) then
+			return nil
+		end
+		local t = rect(r.tile)
+		local function box(o)
+			local b = rect(o)
+			return fmt("%.1f,%.1f %.1fx%.1f", b.X - t.X, b.Y - t.Y, b.R - b.X, b.B - b.Y)
+		end
+		return fmt("%d row(s) | '%s' %s, box %.1f design px%s | row %s | tile %.1fx%.1f", r.more and 2 or 1, r.line.Text, box(r.line), r.line.Size.X.Offset,
+			r.more and fmt(" | '%s' %s, box %.1f design px", r.more.Text, box(r.more), r.more.Size.X.Offset) or "", box(r.row), t.R - t.X, t.B - t.Y)
+	end
+	-- every pin of one tile: `tierId`'s row, its words, its ink, whole inside the tile. oneRow: the size the owner was shown
+	-- one row at (1280x720, 844x390, 640x360); elsewhere the measured form decides
+	function R16.check(tag, r, tierId, C, oneRow, power)
+		local label = tag .. " " .. tierId
+		if not T.check(r.tile ~= nil and r.chip ~= nil and r.chip.Text == tierId, label .. ": (setup) the Raid page shows the 'Your tier' tile with the " .. tierId .. " chip", r.chip and tostring(r.chip.Text) or "no tile") then
+			return
+		end
+		if not T.check(r.count == 1 and r.row ~= nil and shown(r.row) and r.line ~= nil and shown(r.line) and r.line:IsA("TextLabel"),
+			label .. ": (R) the tile has one row 'Recommended' (its line shown)", tostring(r.count) .. " rows") then
+			return
+		end
+		local icon = r.line:FindFirstChild("LeadIcon")
+		T.check(r.row.LayoutOrder == 4 and r.facts ~= nil and rect(r.facts).B <= rect(r.row).Y + 0.5 and icon ~= nil and icon:GetAttribute("PixelIcon") == "sword",
+			label .. ": (R) the row lies under the chips (LayoutOrder 4) and starts with the sword mark",
+			fmt("order %s, chips %s, row %s, icon %s", tostring(r.row.LayoutOrder), r.facts and show(rect(r.facts)) or "-", show(rect(r.row)), tostring(icon and icon:GetAttribute("PixelIcon"))))
+		-- the words
+		local number = R16.ONE[tierId]
+		local two = r.more ~= nil
+		local said = r.line.Text .. (two and (" | " .. r.more.Text) or "")
+		if not number then
+			T.check(not two and r.line.Text == R16.NO_NUMBER, label .. ": (R) the row reads 'Recommended: a party of 8' (no power), on one row", said)
+			T.check(sameColor(r.line.TextColor3, C.INK), label .. ": (R) the no-number row is in the normal ink, whatever the team's power")
+		else
+			local okOne = not two and r.line.Text == number
+			local okTwo = two and r.line.Text == R16.TWO[tierId][1] and r.more.Text == R16.TWO[tierId][2]
+			if oneRow then
+				T.check(okOne, label .. ": (R) the row reads '" .. number .. "' on one row (the size the owner was shown)", said)
+			else
+				T.check(okOne or okTwo, label .. ": (R) the row reads '" .. number .. "', on one row or, where that does not fit, '" .. R16.TWO[tierId][1] .. "' over '" .. R16.TWO[tierId][2] .. "' (the same words)", said)
+			end
+			local n = tierId == "Mid" and 570 or 9400
+			local want = power >= n and C.GOOD or C.MUTED
+			T.check(sameColor(r.line.TextColor3, want) and (not two or sameColor(r.more.TextColor3, want)),
+				label .. ": (R) the number row is " .. (power >= n and "in the good ink (the team's power " .. power .. " is " .. n .. " or more)" or "muted (the team's power " .. power .. " is under " .. n .. ")"))
+		end
+		-- it never cuts: every word whole at its size, inside the tile, clear of the chips above and of the tile's edge
+		local box = rect(r.tile)
+		local k = scaleOf(r.line)
+		local room = r.row.AbsoluteSize.X / k
+		local cut = {}
+		for _, l in ipairs({ r.line, r.more }) do
+			local okW, how = whole(l)
+			if not okW then
+				cut[#cut + 1] = how
+			end
+			local lr = rect(l)
+			if not (lr.X >= box.X - 0.5 and lr.R <= box.R - 2 * k + 0.5 and lr.Y >= box.Y - 0.5 and lr.B <= box.B - 2 * k + 0.5) then
+				cut[#cut + 1] = fmt("'%s' %s outside the tile %s", l.Text, show(lr), show(box))
+			end
+			if l.TextSize * k < 14 - 0.05 then
+				cut[#cut + 1] = fmt("'%s' %.1f px", l.Text, l.TextSize * k)
+			end
+			if l.TextWrapped or l.TextTruncate ~= Enum.TextTruncate.None or l.TextScaled then
+				cut[#cut + 1] = fmt("'%s' may wrap, cut or shrink", l.Text)
+			end
+			if l.Size.X.Offset > room + 0.5 then
+				cut[#cut + 1] = fmt("'%s' box %.1f in a row of %.1f design px", l.Text, l.Size.X.Offset, room)
+			end
+		end
+		T.check(#cut == 0, label .. ": (R) every word of the row is whole at its size (14 screen px or more), inside the tile, never wrapped, cut or shrunk", table.concat(cut, "; "))
+		if r.more then
+			local a, b = rect(r.line), rect(r.more)
+			T.check(a.B <= b.Y + 0.5 and math.abs((b.X + R16.inset(r.more) * k) - (a.X + R16.inset(r.line) * k)) < 1, label .. ": (R) the second row lies under the first, its words on the first row's left edge", show(a) .. " / " .. show(b))
+		end
+		-- the form: one row wherever its box fits the row, two rows only where it does not
+		if number then
+			if not two then
+				R16.boxes[number] = r.line.Size.X.Offset - R16.inset(r.line)
+			else
+				local known = R16.boxes[number]
+				if T.check(known ~= nil, label .. ": (setup) the one-row box of '" .. number .. "' was read at a size that shows it") then
+					T.check(known + R16.inset(r.line) > room + 0.5, label .. ": (R) two rows only where the one row does not fit the tile as laid out",
+						fmt("one row needs %.1f design px, the row has %.1f", known + R16.inset(r.line), room))
+				end
+			end
+		end
+		-- the tile's older parts keep their place
+		local legend = r.tile:FindFirstChild("Legend")
+		T.check(legend ~= nil and r.head ~= nil and rect(r.head).B <= rect(legend).Y + 0.5 and rect(legend).B <= rect(r.facts).Y + 0.5,
+			label .. ": (S) the caption, the legend and the chips keep their order above the row")
+	end
+	-- the scenario of both worlds: SIZES = { { w, h, touch, oneRow } }
+	function R16.run(L, SIZES, extra)
+		local AC = client("Controllers/ArenaController")
+		local RG = client("Controllers/RaidGateController")
+		local TF = client("UI/TeamFaces")
+		local St = client("State")
+		local Theme = shared("Theme")
+		local BC = shared("BattleCatalog")
+		if not T.check(AC ~= nil and RG ~= nil and TF ~= nil and type(TF.Power) == "function" and type(AC.OpenArena) == "function" and Theme ~= nil and BC ~= nil and KC ~= nil,
+			L .. ": (setup) ArenaController, RaidGateController, TeamFaces, Theme, BattleCatalog and the client helpers load") then
+			return
+		end
+		local C = { INK = Theme.Sign.Text, MUTED = Theme.Sign.TextMuted, GOOD = Color3.fromRGB(37, 107, 41) }
+		local saved = St and type(St.Get) == "function" and St.Get() or nil
+		local restoreMetrics, why = realMetrics()
+		if not T.check(restoreMetrics ~= nil, L .. ": (setup) the mock lays text out at the renderer's font metrics", tostring(why)) then
+			return
+		end
+		pcall(RG.Init)
+		pcall(AC.Init)
+		local ok, err = pcall(function()
+			for _, size in ipairs(SIZES) do
+				at(size[1], size[2], size[3], function(sz)
+					for _, team in ipairs(R16.TEAMS) do
+						local r = R16.open(AC, team[2])
+						R16.check(L .. " " .. sz, r, team[1], C, size[4], TF.Power())
+						pcall(AC.Close)
+						KC.advance(0.6)
+					end
+				end)
+			end
+			if extra then
+				extra(AC, TF, BC, C)
+			end
+		end)
+		pcall(AC.Close)
+		KC.advance(0.6)
+		restoreMetrics()
+		if saved then
+			KC.toClient("ProfileSync", saved)
+			KC.advance(0.5)
+		end
+		T.check(ok, L .. ": the scenario body ran", tostring(err))
+	end
+
+	-- hc_c16_tab_line (client): the row at 1280x720, 844x390 and 640x360 (one row: what the owner was shown); the number
+	-- and the party read from the catalog's row; the ink just under N, at N and above; the row written with the chip
+	S.hc_c16_tab_line = guarded("hc_c16_tab_line", function()
+		local L = "c16 tab line"
+		R16.run(L, { { 1280, 720, false, true }, { 844, 390, true, true }, { 640, 360, true, true } }, function(AC, TF, BC, C)
+			at(1280, 720, false, function(sz)
+				local tag = L .. " " .. sz
+				local mid = BC.RaidTierById("Mid")
+				local savedN, savedParty = mid.Recommended, mid.RecommendedParty
+				local okCase, errCase = pcall(function()
+					local r = R16.open(AC, R16.TEAMS[2][2])
+					local power = TF.Power()
+					T.check(power > 0, tag .. ": (setup) the Mid team has a power", tostring(power))
+					local function refreshed()
+						KC.toClient("ProfileSync", snapshot(R16.TEAMS[2][2]))
+						KC.advance(1.5)
+						return R16.read()
+					end
+					-- the catalog's numbers, not a table in the client
+					mid.Recommended, mid.RecommendedParty = 1234, 6
+					r = refreshed()
+					T.check(r.line ~= nil and r.line.Text == "Recommended power 1,234 " .. DOT .. " party of 6",
+						tag .. ": (R) the number and the party are read from the catalog's row (Recommended 1234, RecommendedParty 6 for one case)", r.line and r.line.Text or "no row")
+					mid.Recommended, mid.RecommendedParty = nil, 6
+					r = refreshed()
+					T.check(r.line ~= nil and r.line.Text == "Recommended: a party of 6" and sameColor(r.line.TextColor3, C.INK),
+						tag .. ": (R) a tier without a Recommended power names its party only, in the normal ink", r.line and r.line.Text or "no row")
+					-- the ink around N
+					for _, case in ipairs({ { power + 1, C.MUTED, "just under N: muted" }, { power, C.GOOD, "at N exactly: the good ink" }, { math.max(1, power - 1), C.GOOD, "above N: the good ink" } }) do
+						mid.Recommended, mid.RecommendedParty = case[1], 8
+						r = refreshed()
+						T.check(r.line ~= nil and sameColor(r.line.TextColor3, case[2]) and r.line.Text == "Recommended power " .. shared("Util").Commas(case[1]) .. " " .. DOT .. " party of 8",
+							tag .. ": (R) the team's power " .. power .. " against N " .. case[1] .. ", " .. case[3], r.line and r.line.Text or "no row")
+					end
+					mid.Recommended, mid.RecommendedParty = savedN, savedParty
+					-- the row is written in the pass that writes the chip: the team moves a tier with the tab open
+					r = refreshed()
+					KC.toClient("ProfileSync", snapshot(R16.TEAMS[3][2]))
+					local seen = nil
+					for _ = 1, 40 do
+						KC.advance(0.1)
+						r = R16.read()
+						if r.chip and r.chip.Text == "High" then
+							seen = r
+							break
+						end
+					end
+					T.check(seen ~= nil and seen.line ~= nil and seen.line.Text == R16.ONE.High,
+						tag .. ": (R) a team change that moves the tier with the Raid tab open shows on the row when it shows on the chip", seen and seen.line and seen.line.Text or "the chip never read High / no row")
+				end)
+				mid.Recommended, mid.RecommendedParty = savedN, savedParty
+				pcall(AC.Close)
+				KC.advance(0.6)
+				T.check(okCase, tag .. ": the catalog case ran", tostring(errCase))
+			end)
+		end)
+	end)
+
+	-- hc_c16_tab_line_phone (the phone world): the row on a 1024x768 tablet, a 667x375 phone, the gate phones 780x360 and
+	-- 800x360 (fix round 1: with 844x390 and 640x360 in hc_c16_tab_line, every gate size is measured), the smallest landscape phone
+	-- (568x320) and a portrait phone (390x844): every word whole, one row where it fits and two where it does not
+	-- (gate 2, minor 2) the turn: a phone turned with the Raid tab LEFT OPEN (no close, no new open), 390x844 -> 844x390 ->
+	-- 390x844 and 640x360 -> 360x640 -> 640x360, for a Starter, a Mid and a High team. Every pin of the row (R16.check) after
+	-- each turn, and the row laid out as a fresh open at that size lays it out. A row fitted only when it is written would
+	-- keep its two rows on the wide screen and its one long row on the narrow one
+	S.hc_c16_tab_line_phone = guarded("hc_c16_tab_line_phone", function()
+		local L = "c16 tab line phone"
+		R16.run(L, { { 1024, 768, true, true }, { 667, 375, true, false }, { 780, 360, true, false }, { 800, 360, true, false }, { 568, 320, true, false }, { 390, 844, true, false } }, function(AC, TF, _, C)
+			-- { w, h, oneRow (the size the owner was shown one row at) }
+			for _, turn in ipairs({ { { 390, 844, false }, { 844, 390, true } }, { { 640, 360, true }, { 360, 640, false } } }) do
+				local a, b = turn[1], turn[2]
+				for i = 1, 3 do
+					local team = R16.TEAMS[i]
+					at(a[1], a[2], true, function(tagA)
+						local tagB = fmt("%dx%d", b[1], b[2])
+						local tag = L .. " turn " .. tagA .. " -> " .. tagB .. " -> " .. tagA
+						local r = R16.open(AC, team[2])
+						local power = TF.Power()
+						R16.check(tag .. ": opened at " .. tagA, r, team[1], C, a[3], power)
+						local freshA = R16.form(r)
+						r = R16.turn(b[1], b[2])
+						R16.check(tag .. ": turned to " .. tagB .. ", the tab left open", r, team[1], C, b[3], power)
+						local turnedB = R16.form(r)
+						r = R16.turn(a[1], a[2])
+						R16.check(tag .. ": turned back to " .. tagA .. ", the tab left open", r, team[1], C, a[3], power)
+						local backA = R16.form(r)
+						T.check(freshA ~= nil and backA == freshA, tag .. " " .. team[1] .. ": (R) turned back to " .. tagA .. " with the tab left open, the row is laid out as the open at " .. tagA .. " laid it out",
+							fmt("opened: %s; turned back: %s", tostring(freshA), tostring(backA)))
+						-- a fresh open on the turned screen, to compare the turned row with
+						Mock.SetViewport(b[1], b[2])
+						pcall(AC.Close)
+						KC.advance(1.2)
+						local freshB = R16.form(R16.open(AC, team[2]))
+						T.check(freshB ~= nil and turnedB == freshB, tag .. " " .. team[1] .. ": (R) turned to " .. tagB .. " with the tab left open, the row is laid out as a fresh open at " .. tagB .. " lays it out",
+							fmt("fresh: %s; turned: %s", tostring(freshB), tostring(turnedB)))
+						pcall(AC.Close)
+						KC.advance(0.6)
+					end)
+				end
+			end
+		end)
 	end)
 
 	return S
