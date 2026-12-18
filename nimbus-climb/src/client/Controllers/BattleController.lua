@@ -10580,7 +10580,10 @@ end
 -- (BattleController.ResultTemplate). opts: W (design px), F (the card's scale on the screen: the readability floor and the
 -- 44 px touch pad), Compact (a phone), Landscape, Cols (stat columns; default: two on a phone card 440 wide inside),
 -- NoReason (no reason line: a landscape phone's End card where it has no room), OnOk.
--- -> { H = the content's height (the caller adds its lip), Ok, Segs = OK's five lip parts, ReasonRow = the reason line + gap }
+-- (held-calls I2 cards) opts.Actions: the restart row in OK's place and height instead of OK (Hud.BuildActions; no
+-- opts.Actions: today's OK, unchanged)
+-- -> { H = the content's height (the caller adds its lip), Ok, Segs = OK's five lip parts, ReasonRow = the reason line + gap,
+--    Actions = the row's handle (opts.Actions only; Ok nil then) }
 function Hud.BuildResult(body, M, opts)
 	for _, c in ipairs(body:GetChildren()) do
 		if c:GetAttribute("ResultPart") then
@@ -10740,6 +10743,16 @@ function Hud.BuildResult(body, M, opts)
 	end
 	-- OK: the card's one green action across its whole inside width; its lip in five parts is the auto-close timer
 	local okH = compact and (landscape and 40 or 44) or 50
+	if type(opts.Actions) == "table" then
+		-- (held-calls I2 cards) the restart row in OK's box, at OK's height (Hud.BuildActions); the card keeps its height
+		local row = Hud.BuildActions(body, opts.Actions, { X = P, Y = y, W = inner, H = okH, F = opts.F or 1 })
+		y = y + okH + P
+		if y % 2 == 1 then
+			y = y + 1
+		end
+		Hud.FixText(body, opts.F or 1)
+		return { H = y, Ok = nil, Segs = row.segs, ReasonRow = reasonRow, Actions = row }
+	end
 	local ok = make("TextButton", { Name = "OkButton", Text = "OK", Position = UDim2.fromOffset(P, y), Size = UDim2.fromOffset(inner, okH), AutoButtonColor = false }, body)
 	Theme.Style(ok, "Button", { Size = 22 })
 	make("UIPadding", { Name = "LipPad", PaddingBottom = UDim.new(0, K.PLANK_LIP) }, ok)
@@ -10791,7 +10804,178 @@ function Hud.PaintTimer(t, frac)
 	end
 	t.lit = k
 	for i, s in ipairs(t.segs) do
-		s.BackgroundColor3 = (i <= k) and SIGN.GrassLip or SIGN.Grass
+		-- (held-calls I2 cards) a restart row's timer (Hud.BuildActions): a piece knows its part and its plank's colours
+		local part, c = t.part and t.part[s] or i, t.colors and t.colors[s]
+		s.BackgroundColor3 = (part <= k) and (c and c[1] or SIGN.GrassLip) or (c and c[2] or SIGN.Grass)
+	end
+end
+
+-- (held-calls I2 cards, PLAN_hc-cards_I2cards.md D-C1 to D-C4, D-C8) the kit's plank looks by kind: { face, lip, ink }
+Hud.PLANK_LOOK = {
+	stone = function()
+		return KB.Face, SIGN.StoneLip, KB.Ink
+	end,
+	green = function()
+		return SIGN.Grass, SIGN.GrassLip, SIGN.OnGrass
+	end,
+	locked = function()
+		return KB.Well, SIGN.WellEdge, KB.Muted
+	end,
+}
+
+-- (held-calls I2 cards) one item's words by the ladder (D-C8): 1 the full words on one line at 22 / 20 / 18; 2 the full
+-- words on two lines at 18 (a row 40 design tall or more); 3 the short form on one line at 18; 4 the short form on two
+-- lines. Never cut, never under 18 design (the floor above it). -> text, size, lines, rung (5: nothing fits)
+function Hud.FitWords(it, room, h, fpx)
+	local function px(n)
+		return max(n, fpx)
+	end
+	local role = it.Line and "Heading" or "Button"
+	for _, s in ipairs({ 22, 20, 18 }) do
+		if measureW(it.Text, role, px(s)) <= room then
+			return it.Text, px(s), 1, 1
+		end
+	end
+	local two = h >= 40
+	if two and Hud.WrapLines(it.Text, role, px(18), room) <= 2 and measureW((it.Text:match("^(%S+)")) or "", role, px(18)) <= room then
+		return it.Text, px(18), 2, 2
+	end
+	local short = it.Short or it.Text
+	if measureW(short, role, px(18)) <= room then
+		return short, px(18), 1, 3
+	end
+	if two and Hud.WrapLines(short, role, px(18), room) <= 2 then
+		return short, px(18), 2, 4
+	end
+	return short, px(18), 2, 5
+end
+
+-- (held-calls I2 cards) paints one plank of a restart row in its kind's look (and its timer pieces' colours)
+function Hud.PaintPlank(handle, name, kind)
+	local b = handle.Items[name]
+	if not b or handle.Kinds[name] == kind then
+		return
+	end
+	handle.Kinds[name] = kind
+	local face, lip, ink = Hud.PLANK_LOOK[kind]()
+	signBlock(b, face, handle.Timer and face or lip, ink, K.PLANK_LIP, K.PLANK_EDGE)
+	b:SetAttribute("Kind", kind)
+	b:SetAttribute("Disabled", kind == "locked")
+	for _, s in ipairs(handle.segs) do
+		if s.Parent and s.Parent.Parent == b then
+			handle.colors[s] = { lip, face }
+		end
+	end
+	handle.lit = -1
+end
+
+-- (held-calls I2 cards, PLAN_hc-cards_I2cards.md 3.1) the restart row in OK's box (g = { X, Y, W, H, F }): A.Items, left
+-- to right, each { Name, Text, Short, Kind = "stone" | "green" | "locked", Fixed (as wide as its words, 100 at least), Line
+-- (a TextLabel, Muted: the muted ink), OnPress }; the last item fills the rest. The kit's planks (K.PLANK_EDGE / K.PLANK_LIP),
+-- edge to edge as the kit's Ready | Leave; each under 44 screen px gets its clear <Name>Hit pad (HitFor). A.Timer: one
+-- 5-part timer across the row's lips (D-C4: part i covers the i-th fifth of the row, each plank's Lip holds its pieces,
+-- Seg<i>). -> the handle: { Frame, Items, Kinds, Lines, Rung, segs, count, lit, part, colors, Timer } (PaintResultTimer /
+-- PaintResultActions take it)
+function Hud.BuildActions(body, A, g)
+	local f = max(0.05, g.F or 1)
+	local fpx = math.ceil(Hud.FloorPx() / f - 1e-6)
+	local frame = make("Frame", { Name = "Actions", BackgroundTransparency = 1, Position = UDim2.fromOffset(g.X, g.Y), Size = UDim2.fromOffset(g.W, g.H) }, body)
+	frame:SetAttribute("ResultPart", true)
+	local handle = { Frame = frame, Items = {}, Kinds = {}, Lines = {}, Rung = 1, segs = {}, count = 5, lit = -1, part = {}, colors = {}, Timer = A.Timer == true }
+	local edge = K.PLANK_EDGE
+	local gap = 2 * edge
+	local items = type(A.Items) == "table" and A.Items or {}
+	local widths, used = {}, 0
+	for i, it in ipairs(items) do
+		if it.Fixed and i < #items then
+			widths[i] = max(100, measureW(it.Text, "Button", max(22, fpx)) + 32)
+			used = used + widths[i] + gap
+		end
+	end
+	widths[#items] = max(1, g.W - 2 * edge - used)
+	local hit = math.ceil(44 / f - 1e-6)
+	local x = edge
+	for i, it in ipairs(items) do
+		local w = widths[i] or 1
+		local room = w - (it.Line and 8 or 16)
+		local text, size, lines, rung = Hud.FitWords(it, room, it.Line and g.H or (g.H - K.PLANK_LIP), fpx) -- (a plank's words sit on its face)
+		handle.Rung = max(handle.Rung, rung)
+		if it.Line then
+			local l = label(frame, text, "Heading", size, { Name = it.Name, Position = UDim2.fromOffset(x, 0), Size = UDim2.fromOffset(w, g.H - K.PLANK_LIP),
+				TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = lines > 1, TextColor3 = it.Muted and KB.Muted or KB.Ink })
+			l:SetAttribute("FitRung", rung)
+			handle.Lines[it.Name] = l
+		else
+			local b = make("TextButton", { Name = it.Name, Text = text, Position = UDim2.fromOffset(x, 0), Size = UDim2.fromOffset(w, g.H), AutoButtonColor = false,
+				TextWrapped = lines > 1 }, frame)
+			Theme.Style(b, "Button", { Size = size })
+			b.TextSize = size
+			b.TextWrapped = lines > 1
+			make("UIPadding", { Name = "LipPad", PaddingBottom = UDim.new(0, K.PLANK_LIP) }, b)
+			b:SetAttribute("FitRung", rung)
+			handle.Items[it.Name] = b
+			local function press()
+				if b:GetAttribute("Disabled") ~= true and type(it.OnPress) == "function" then
+					it.OnPress()
+				end
+			end
+			b.Activated:Connect(press)
+			if g.H < hit then
+				local pad = make("TextButton", { Name = it.Name .. "Hit", Text = "", BackgroundTransparency = 1, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = b.ZIndex + 1,
+					AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, floor(K.PLANK_LIP / 2)), Size = UDim2.new(1, 0, 0, hit) }, b)
+				pad:SetAttribute("HitFor", it.Name)
+				pad.Activated:Connect(press)
+			end
+			local face, lip, ink = Hud.PLANK_LOOK[it.Kind or "stone"]()
+			signBlock(b, face, handle.Timer and face or lip, ink, K.PLANK_LIP, K.PLANK_EDGE)
+			b:SetAttribute("Kind", it.Kind or "stone")
+			b:SetAttribute("Disabled", it.Kind == "locked")
+			handle.Kinds[it.Name] = it.Kind or "stone"
+			local lipF = b:FindFirstChild("Lip")
+			if lipF and handle.Timer then
+				-- the row's five parts (2 px apart over the row's inside width, OK's rule) cut at this plank's ends
+				local R = g.W
+				local segW = floor((R - 4 * 2) / 5)
+				for k = 1, 5 do
+					local a = (k - 1) * (segW + 2)
+					local e = (k == 5) and R or (a + segW)
+					local s0, s1 = max(a, x), min(e, x + w)
+					if s1 - s0 > 0 then
+						local seg = make("Frame", { Name = "Seg" .. k, BackgroundColor3 = lip, BorderSizePixel = 0, Position = UDim2.fromOffset(s0 - x, 0), Size = UDim2.new(0, s1 - s0, 1, 0),
+							ZIndex = lipF.ZIndex }, lipF)
+						handle.segs[#handle.segs + 1] = seg
+						handle.part[seg] = k
+						handle.colors[seg] = { lip, face }
+					end
+				end
+			end
+		end
+		x = x + w + gap
+	end
+	frame:SetAttribute("FitRung", handle.Rung)
+	return handle
+end
+
+-- (held-calls I2 cards) a restart row's state in place (no rebuild): state.Locked = { [name] = true } paints those
+-- planks in the locked look (the rest in their built kind), state.Line = { [name] = text } sets a line's words
+function Hud.PaintActions(handle, state)
+	if type(handle) ~= "table" or type(handle.Items) ~= "table" then
+		return
+	end
+	state = state or {}
+	handle.Base = handle.Base or {}
+	for name, kind in pairs(handle.Kinds) do
+		handle.Base[name] = handle.Base[name] or kind
+	end
+	for name in pairs(handle.Items) do
+		local want = (type(state.Locked) == "table" and state.Locked[name]) and "locked" or handle.Base[name]
+		Hud.PaintPlank(handle, name, want)
+	end
+	for name, text in pairs(type(state.Line) == "table" and state.Line or {}) do
+		local l = handle.Lines[name]
+		if l and l.Text ~= text then
+			setText(l, text)
+		end
 	end
 end
 
@@ -15558,7 +15742,8 @@ end
 
 -- (Pitch 2 item 02 B, look review round 1) the one result template for another end card (DungeonController's End card):
 -- builds model M (Hud.ResultModel's shape: title, color, icon, sub, stats, chips, notes) into `body`; opts as
--- Hud.BuildResult. -> { H, Ok, Segs, ReasonRow }. PaintResultTimer(t, frac) lights OK's lip parts, t = { segs, count, lit }
+-- Hud.BuildResult (held-calls I2 cards: opts.Actions = { Items, Timer } puts a row of kit planks in OK's place, the
+-- -> .Actions handle; PaintResultActions repaints it). -> { H, Ok, Segs, ReasonRow, Actions }. PaintResultTimer(t, frac) lights OK's lip parts, t = { segs, count, lit }
 function BattleController.ResultTemplate(body, M, opts)
 	return Hud.BuildResult(body, M, opts or {})
 end
@@ -15571,6 +15756,12 @@ end
 
 function BattleController.PaintResultTimer(t, frac)
 	Hud.PaintTimer(t, frac)
+end
+
+-- (held-calls I2 cards) a restart row built by ResultTemplate (opts.Actions; the template's return .Actions) repainted in
+-- place: state.Locked = { [plank name] = true } (the locked look, no taps), state.Line = { [line name] = text }
+function BattleController.PaintResultActions(handle, state)
+	Hud.PaintActions(handle, state)
 end
 
 -- (keys look r3) a card that hangs under the enemy list (DungeonController's run chip, dropped there on a phone) asks for px
