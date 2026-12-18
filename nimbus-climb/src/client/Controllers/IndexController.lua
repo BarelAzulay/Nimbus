@@ -1086,6 +1086,7 @@ local function fitHeader()
 	local blocks, count = U.HeaderBlocks, U.HeaderCount
 	local n = blocks and blocks:GetAttribute("Count") or 1
 	local countW = K.HEADER_COUNT_W
+	local countNeed = nil -- (hc-small) the count's real room, uncapped ("0 fused pets" is wider than HEADER_COUNT_W)
 	if count then
 		local okC, mc = pcall(Theme.MeasureLabel, count, count.Text, count.TextSize)
 		local okB, cb = pcall(function()
@@ -1093,6 +1094,7 @@ local function fitHeader()
 		end)
 		local textW = math.max(okC and mc and mc.X or 0, okB and cb or 0)
 		countW = math.max(28, math.min(K.HEADER_COUNT_W, math.ceil(textW > 0 and textW or K.HEADER_COUNT_W - 10) + 10))
+		countNeed = math.ceil(textW > 0 and textW or K.HEADER_COUNT_W - 10) + 10
 	end
 	local rest = PixelIcon.RestScale(blocks or title) -- (the scale the kit splits the meter at)
 	local meterMin = H_meterRow(n, rest) + countW
@@ -1113,13 +1115,49 @@ local function fitHeader()
 	end
 	title.TextSize = size
 	local boxW = math.max(0, math.min(room, math.ceil(tw) + 4))
+	-- (lane hc-small, owner answer Index 6 of 2026-12-17) where the title does not fit beside the boxes even at its smallest
+	-- size, or the boxes at their least row would meet the count's real ink, the boxes hide and the count ("2/6") stays at
+	-- the right end; the title keeps the size the loop reached and takes the room the boxes left (4 px of air before the
+	-- count). Wherever the three fit, exactly as before; a resize that makes room shows the boxes again
+	local need = math.max(countW, countNeed or countW)
+	local hide = blocks ~= nil and (tw > room or (w - (16 + boxW + 12 + 14)) < H_meterRow(n, rest) + need)
+	local trackGap = 12 -- (the title's box to the track: the boxes' air)
+	if hide then
+		-- the boxes gone, the track only holds the count: it starts at the title's box (no 12 px of the boxes' air) and the
+		-- title's box may end 4 screen px before the count's text
+		trackGap = 0
+		local room2 = w - 16 - 14 - (need - 10) - 4 / ((sc and sc > 0) and sc or 1)
+		-- the title keeps its size where it fits beside the count; only where the count's real width leaves it less room
+		-- than that (Fusions' "0 fused pets" at 1536x864 / 1600x900) does it step down further, as the loop above does
+		if tw > room2 then
+			for _, s in ipairs(K.HEADER_TITLE_SIZES) do
+				if s < size then
+					title.TextSize = s
+					local ok, m = pcall(Theme.MeasureLabel, title, title.Text, s)
+					local okB, tb = pcall(function()
+						return title.TextBounds.X / ((sc and sc > 0) and sc or 1)
+					end)
+					tw = math.max(ok and m and m.X or 0, okB and tb or 0) + extra
+					size = s
+					if tw <= room2 then
+						break
+					end
+				end
+			end
+			title.TextSize = size
+		end
+		boxW = math.max(0, math.min(room2, math.ceil(tw) + 4))
+	end
+	if blocks and blocks.Visible == hide then
+		blocks.Visible = not hide
+	end
 	title.Size = UDim2.new(0, boxW, 1, 0)
-	track.Size = UDim2.new(1, -(16 + boxW + 12 + 14), 0, 30)
+	track.Size = UDim2.new(1, -(16 + boxW + trackGap + 14), 0, 30)
 	-- (Pitch 2 fix round B, T1 look leftover 7: on PC the blocks filled the track's width as thin pale pips, on a phone as
 	-- flat bars) the meter is outlined SQUARE boxes (the F0 A mock): K.HEADER_BLOCK design px, smaller down to
 	-- K.HEADER_BLOCK_MIN when the track is short, from the track's left; the count stays at its right end
-	if blocks then
-		local avail = (w - (16 + boxW + 12 + 14)) - countW
+	if blocks and not hide then
+		local avail = (w - (16 + boxW + 12 + 14)) - need
 		-- the kit's Bar gap, 3 px, or its least, 2, when that makes room for the boxes (hc-indexrail fix round 1 after the
 		-- Fable gate: boxes that keep their edge at this scale, H_boxesHold; the title's room leaves the meter that much)
 		local gap = 3
