@@ -4771,6 +4771,100 @@ do
 end
 -- [owner: hc-fight] end
 
+-- [held-calls hc-cards I2] begin
+-- (held-calls I2 cards stage, PLAN_hc-cards_I2cards.md section 8) the restart rows on the two end cards, sent on top of
+-- today's views as the server sends them after the I2 server stage (the dungeon view's own run "D7", floor 3; the obby
+-- win on Easy). Nothing above is edited: this block wraps SCENARIOS.dungeon (hc-fight's wrapper, "five" stays its own)
+-- and SCENARIOS.results.
+--   dungeon:end:solo      the birth Open (Solo, Next 4) before the End, the For (30 s) after it: [Leave][Again][Next floor]
+--   dungeon:end:leader    the same as the party's leader
+--   dungeon:end:nonext    the leader, no next floor (Next nil): [Leave][Again] (Again green)
+--   dungeon:end:wait      the leader before the For: [Leave][Waiting for your party]
+--   dungeon:end:member    a member after the For: [Leave][The leader picks what's next]
+--   dungeon:end:note      a member after the leader's tap (Go: floor 4, In 3): [Leave][Floor 4 starts in 3]
+--   dungeon:end:solocount the solo player's own Go (floor 4, In 3)
+--   dungeon:end:locked    the leader after a tap on Next floor (no Go yet): the planks locked
+--   dungeon:end:off       the leader's record dies (Off): today's card with OK
+--   results:win:leader    the own MatchResult's Lead = me, no Next: [Play again] (green)
+--   results:win:unlock    Lead = me, Next = Medium: [Play again][Try Medium]
+--   results:win:longnext  Lead = me, Next = Extreme (the longest level name)
+--   results:win:member    Lead = Buddy (77): [Leave][The leader picks what's next]
+--   results:win:note      a member after the leader's tap: MatchState "Ended" with Restart { Easy, In 3 } and my Stay
+--   results:win:nolead    no Lead in the own MatchResult, MatchState's Lead = 77 (CL11): today's card
+do
+	local DUNGEON_STATES = { solo = true, leader = true, nonext = true, wait = true, member = true, note = true, solocount = true, locked = true, off = true }
+	local innerDungeonI2 = SCENARIOS.dungeon
+	SCENARIOS.dungeon = function(view, extra, ...)
+		local v, x = tostring(view or ""):lower(), tostring(extra or ""):lower()
+		if v ~= "end" or not DUNGEON_STATES[x] then
+			return innerDungeonI2(view, extra, ...)
+		end
+		local role = (x == "member" or x == "note") and "Member" or ((x == "solo" or x == "solocount") and "Solo" or "Leader")
+		local nextF = (x ~= "nonext") and 4 or nil
+		local ok, err = pcall(HCF.filtered, function(name, args, send, remote)
+			if name == "DungeonState" and args[1] == "End" and type(args[2]) == "table" and args[2].Cleared then
+				send(remote, "Restart", { Id = "D7", Open = true, Role = role, Floor = 3, Next = nextF })
+			end
+		end, innerDungeonI2, "end")
+		if not ok then
+			error(err, 0)
+		end
+		if x ~= "wait" then
+			toClient("DungeonState", "Restart", { Id = "D7", Open = true, Role = role, Floor = 3, Next = nextF, For = 30 })
+			advance(0.5)
+		end
+		if x == "note" or x == "solocount" then
+			toClient("DungeonState", "Restart", { Id = "D7", Go = true, Floor = 4, In = 3 })
+			advance(0.3)
+		elseif x == "locked" then
+			local pg = LocalPlayer:FindFirstChild("PlayerGui")
+			local b = pg and pg:FindFirstChild("EndNextButton", true)
+			if b then
+				Mock.Click(b)
+			else
+				note("dungeon:end:locked: no EndNextButton on the End card")
+			end
+			advance(0.3)
+		elseif x == "off" then
+			toClient("DungeonState", "Restart", { Id = "D7", Off = true })
+			advance(0.3)
+		end
+	end
+
+	local RESULT_STATES = { leader = true, unlock = true, longnext = true, member = true, note = true, nolead = true }
+	local innerResultsI2 = SCENARIOS.results
+	SCENARIOS.results = function(outcome, sub, ...)
+		local o, x = tostring(outcome or ""):lower(), tostring(sub or ""):lower()
+		if o ~= "win" or not RESULT_STATES[x] then
+			return innerResultsI2(outcome, sub, ...)
+		end
+		local me = LocalPlayer.UserId
+		local lead = (x == "member" or x == "note" or x == "nolead") and 77 or me
+		local nextId = (x == "unlock") and "Medium" or ((x == "longnext") and "Extreme" or nil)
+		local ok, err = pcall(HCF.filtered, function(name, args)
+			if name == "MatchResult" and type(args[1]) == "table" and x ~= "nolead" then
+				args[1].Lead = lead
+				args[1].Next = nextId
+			end
+		end, innerResultsI2, "win")
+		if not ok then
+			error(err, 0)
+		end
+		local members = matchState().Members
+		for _, m in ipairs(members) do
+			m.Finished, m.Downed = true, false
+		end
+		local over = { Phase = "Ended", Lead = lead, Members = members }
+		if x == "note" then
+			over.Restart = { Level = "Easy", In = 3 }
+			members[1].Stay = true
+		end
+		toClient("MatchState", matchState(over))
+		advance(0.4)
+	end
+end
+-- [held-calls hc-cards I2] end
+
 -- [gui-redo] begin
 -- picker[:train|:upgrade|:mix]  gui-redo Task 6: the shared pet picker sheet (client/UI/PetPicker) over the lobby with a
 --                       24-pet collection (the mock's pets and more, a hybrid, a Golden and a Rainbow copy, copies 5 / 4 /
