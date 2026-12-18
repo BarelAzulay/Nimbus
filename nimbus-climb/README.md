@@ -482,6 +482,15 @@ finish pad, it wins (and a side toast tells you when a new level unlocks: "Extre
 portal."). Falling into the void, or missing a jump onto a lower lap of a spiral, costs health and puts you back at
 the team checkpoint. Golden tokens (worth 5) sit on the riskiest steps.
 
+**After a win: play on.** The party's leader gets **Play again** on the result card and, when the win opened the next
+level, a green **Try Medium** (or Hard, Extreme, Saint). Everyone else sees "The leader picks what's next" and a
+**Leave** button. When the leader picks, every card counts down ("Easy starts in 3") and the same party is flown to a
+new course. A member's **Leave** (or the card's X) takes them back to the lobby instead; the leader's **Leave** calls
+the pick off. A player whose card is closed or covered
+by a window when the leader picks stays in the lobby. The tutorial comes first: until you have finished it the result
+card is the plain one. Replaying the level you just beat never needs an unlock. Where the buttons would sit over the
+phone's RUN / DASH keys, the keys step aside while the buttons are up.
+
 ## Tycoon homes
 
 The 16 home plots on the village's outer ring are classic Roblox tycoons: claim one at its gate, then build it
@@ -1288,6 +1297,13 @@ You need a pet; you do not need a home.
   next room). Your pets heal fully between rooms. You have **2 minutes** per room (**3 minutes** on floor 1); a member whose
   three pets are down watches from the edge until the next room. If everybody is down, the run ends ("Floor 3: the
   Frozen Crypt got you in room 3. Train your team and try again!"); the loot you already got stays yours.
+- **Play on.** The end card stays up for 30 seconds with **Leave**, **Again** and, after a clear that opened the next
+  floor, a green **Next floor**. Alone you pick; in a party the leader picks (the card says "Waiting for your party"
+  until every member's card is up) and members see "The leader picks what's next". After the pick every card counts
+  down ("Floor 4 starts in 3"), alone too. **Leave** takes you out (for the leader it calls the pick off). A member
+  whose card was closed sees the count come back when the leader picks; a member who has a window open over it, or
+  is in a run or an obby, stays in the lobby. The tutorial comes first: until it is done the end card keeps its **OK**.
+  Where the buttons would sit over the RUN / DASH keys (a tablet), the keys step aside while the buttons are up.
 - **Loot for every room**, paid to everyone who really fought in it (at least 5 % of the party's damage; standing
   still pays nothing):
 
