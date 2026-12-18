@@ -173,6 +173,947 @@ local function c3Scenarios(S, E)
 		KC.flushErrors("hc_i6_seam_on_top")
 		KC.flushWarnings("hc_i6_seam_on_top")
 	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- (held-calls I2 cards stage, PLAN_hc-cards_I2cards.md 5.1) the restart rows on the two end cards. The C3 helpers build
+	-- the server's messages as the I2 server stage sends them (DungeonState "Restart" Open / Go / Off by run id; the own
+	-- MatchResult's Lead / Next; MatchState "Ended" with Restart and Members[i].Stay) and read the sends from Mock.RemoteLog
+	------------------------------------------------------------------------------------------------------------------
+	local lp = game:GetService("Players").LocalPlayer
+	local me = lp.UserId
+	local DGN_EMPTY = { Parties = {}, Record = { Best = 4, Cleared = { true, true, true, true }, Runs = 12, Clears = 7 } }
+	C3.END = { Floor = 3, Name = "Flooded Vaults", Cleared = true, Reason = "Cleared", Room = 4,
+		Totals = { Cash = 1630, Tokens = 170, Xp = 360, Gems = 0 }, FirstClear = { Tokens = 900, Gems = 5 }, Unlocked = 4, NewBest = 3 }
+	C3.RUNS = 0
+	function C3.pg()
+		return lp:FindFirstChildOfClass("PlayerGui")
+	end
+	function C3.mark()
+		return #Mock.RemoteLog
+	end
+	-- the client's sends after a RemoteLog index: { remote, args... }
+	function C3.sent(from)
+		local out = {}
+		for i = from + 1, #Mock.RemoteLog do
+			local r = Mock.RemoteLog[i]
+			if r.kind == "server" and type(r.args) == "table" then
+				out[#out + 1] = { remote = r.remote, r.args[1], r.args[2], r.args[3], n = r.args.n or 0 }
+			end
+		end
+		return out
+	end
+	-- how many sends match remote and the given leading args (false counts; args not given are any)
+	function C3.count(list, remote, ...)
+		local want = { n = select("#", ...), ... }
+		local c = 0
+		for _, s in ipairs(list) do
+			if s.remote == remote then
+				local ok = true
+				for i = 1, want.n do
+					if want[i] ~= s[i] then
+						ok = false
+					end
+				end
+				c = c + (ok and 1 or 0)
+			end
+		end
+		return c
+	end
+	-- the sends that matter here (DungeonRequest, ObbyPick, LeaveMatch), as text
+	function C3.says(list)
+		local out = {}
+		for _, s in ipairs(list) do
+			if s.remote == "DungeonRequest" or s.remote == "ObbyPick" or s.remote == "LeaveMatch" then
+				out[#out + 1] = s.remote .. "(" .. tostring(s[1]) .. "," .. tostring(s[2]) .. "," .. tostring(s[3]) .. ")"
+			end
+		end
+		return #out > 0 and table.concat(out, " ") or "nothing"
+	end
+	function C3.restart(t)
+		KC.toClient("DungeonState", "Restart", t)
+	end
+	-- a dungeon run to its End: o.role (Leader / Solo / Member), o.next (4; false: none), o.open (the birth Open, default
+	-- true), o.offBefore (an Off between the birth Open and the End), o.For (30; false: no For yet), o.hold (no advance
+	-- after the End: its first frame) -> the run id
+	function C3.dungeon(o)
+		o = o or {}
+		C3.RUNS = C3.RUNS + 1
+		local id = o.id or ("D" .. (700 + C3.RUNS))
+		local nextF = o.next
+		if nextF == nil then
+			nextF = 4
+		elseif nextF == false then
+			nextF = nil
+		end
+		local role = o.role or "Leader"
+		lp:SetAttribute("InBattle", id)
+		KC.toClient("DungeonState", "Run", { RunId = id, Floor = 3, Name = "Flooded Vaults", Element = "Water", Room = 4, RoomCount = 4, Wave = 2, Waves = 2,
+			State = "Treasure", Members = { { UserId = me, Name = lp.Name, Downed = false, Left = false }, { UserId = 501, Name = "StormChaser", Downed = false, Left = false } },
+			Joinable = false })
+		KC.advance(0.3)
+		if o.open ~= false then
+			C3.restart({ Id = id, Open = true, Role = role, Floor = 3, Next = nextF })
+		end
+		if o.offBefore then
+			C3.restart({ Id = id, Off = true })
+		end
+		KC.toClient("DungeonState", "End", C3.END)
+		lp:SetAttribute("InBattle", nil)
+		if o.hold then
+			return id, role, nextF
+		end
+		KC.advance(0.3)
+		if o.open ~= false and o.For ~= false and not o.offBefore then
+			C3.restart({ Id = id, Open = true, Role = role, Floor = 3, Next = nextF, For = o.For or 30 })
+			KC.advance(0.3)
+		end
+		return id, role, nextF
+	end
+	-- the End card and its row's parts (shown ones only)
+	function C3.dCard()
+		local g = C3.pg():FindFirstChild("NimbusDungeonRun")
+		local card = g and g:FindFirstChild("EndCard")
+		if not (card and E.shown(card)) then
+			return nil
+		end
+		local c = { Root = card, Row = card:GetAttribute("RestartRow") }
+		for _, n in ipairs({ "OkButton", "EndLeaveButton", "EndAgainButton", "EndNextButton", "EndWaitBlock", "EndLine", "Actions" }) do
+			local o = card:FindFirstChild(n, true)
+			c[n] = (o and E.shown(o)) and o or nil
+		end
+		return c
+	end
+	function C3.dClean(id)
+		if id then
+			C3.restart({ Id = id, Off = true })
+		end
+		KC.advance(0.3)
+		local c = C3.dCard()
+		if c and c.OkButton then
+			Mock.Click(c.OkButton)
+		end
+		lp:SetAttribute("InBattle", nil)
+		lp:SetAttribute("InMatch", false)
+		KC.toClient("DungeonState", "Lobby", DGN_EMPTY)
+		KC.advance(60) -- (every End card's window, the hold and the repeats run out)
+	end
+	-- the obby: MatchState (Playing / Ended) and the own MatchResult
+	function C3.ms(over)
+		local s = { Phase = "Playing", DifficultyId = "Easy", DifficultyName = "Easy", Seconds = 545, Checkpoint = 4, TotalCheckpoints = 4,
+			TokensCollected = 11, TotalTokens = 24,
+			Members = { { UserId = me, Name = lp.Name, Health = 1, Downed = false, Finished = false, Tokens = 11 },
+				{ UserId = 77, Name = "Buddy", Health = 1, Downed = false, Finished = false, Tokens = 6 } } }
+		for k, v in pairs(over or {}) do
+			s[k] = v
+		end
+		return s
+	end
+	-- o.lead (me; false: no Lead; a number: that player), o.next, o.won (true), o.after (the seconds after the result)
+	function C3.obby(o)
+		o = o or {}
+		lp:SetAttribute("InMatch", true)
+		KC.toClient("MatchState", C3.ms())
+		KC.advance(0.5)
+		local r = { Won = o.won ~= false, Reason = "victory", Seconds = 187, MatchTokens = 11, Bonus = 10, DifficultyId = "Easy", DifficultyName = "Easy",
+			Stars = 1, TotalTokens = 24, Members = { { Name = lp.Name, MatchTokens = 11, Finished = true, Downed = false },
+				{ Name = "Buddy", MatchTokens = 6, Finished = true, Downed = false } } }
+		if o.lead ~= false then
+			r.Lead = (type(o.lead) == "number") and o.lead or me
+		end
+		r.Next = o.next
+		KC.toClient("MatchResult", r)
+		KC.advance(o.after or 1.2)
+	end
+	-- MatchState "Ended": o.lead, o.restart ({ Level, In }), o.stay (my Members entry's Stay)
+	function C3.ended(o)
+		o = o or {}
+		local s = C3.ms({ Phase = "Ended", Lead = o.lead, Restart = o.restart })
+		for _, m in ipairs(s.Members) do
+			m.Finished = true
+		end
+		s.Members[1].Stay = (o.stay == true) or nil
+		KC.toClient("MatchState", s)
+	end
+	function C3.oCard()
+		local g = C3.pg():FindFirstChild("NimbusNotify")
+		local card = g and g:FindFirstChild("ResultCard", true)
+		if not (card and E.shown(card)) then
+			return nil
+		end
+		local c = { Root = card, Row = card:GetAttribute("RestartRow"), Tier = card:GetAttribute("Tier") }
+		for _, n in ipairs({ "ResultLeaveButton", "ResultAgainButton", "ResultNextButton", "ResultLine", "Actions", "Footer" }) do
+			local x = card:FindFirstChild(n, true)
+			c[n] = (x and E.shown(x)) and x or nil
+		end
+		return c
+	end
+	function C3.oX(c)
+		local x = c and (c.Root:FindFirstChild("CloseButton", true) or c.Root:FindFirstChild("Close", true))
+		return (x and x:IsA("GuiButton")) and x or nil
+	end
+	function C3.oClean()
+		KC.toClient("MatchState", nil)
+		lp:SetAttribute("InMatch", false)
+		KC.advance(16)
+	end
+	-- the toasts drawn since the call (ToastSlot frames, sampled at each poll)
+	function C3.toasts()
+		local seen, n = {}, 0
+		local function poll()
+			local g = C3.pg():FindFirstChild("NimbusNotify")
+			for _, d in ipairs(g and g:GetDescendants() or {}) do
+				if d.Name == "ToastSlot" and not seen[d] then
+					seen[d] = true
+					n = n + 1
+				end
+			end
+			return n
+		end
+		poll()
+		n = 0
+		return poll
+	end
+	function C3.step(seconds, poll)
+		local t = 0
+		while t < seconds - 1e-6 do
+			KC.advance(math.min(0.1, seconds - t))
+			t = t + 0.1
+			if poll then
+				poll()
+			end
+		end
+	end
+	-- a window over the card (CL3): the Index, opened as the menu opens it -> whether a CL3 window is open
+	function C3.openWindow()
+		for _, path in ipairs({ "Controllers/IndexController", "Controllers/MenuController" }) do
+			local m = E.client(path)
+			if m and type(m.Open) == "function" then
+				pcall(m.Open, "Index")
+				KC.advance(0.2)
+				if type(m.IsOpen) == "function" then
+					local ok, v = pcall(m.IsOpen)
+					if ok and v == true then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+	function C3.textOf(o)
+		return o and tostring(o.Text) or "nil"
+	end
+	-- a text reads whole (one line at its real width, or wrapped on purpose) at 18 design px or more
+	function C3.readable(o, tag)
+		T.check(o.TextSize >= 18 - 1e-6, tag .. ": " .. o.Name .. "'s words at 18 design px or more", fmt("%s %d", C3.textOf(o), o.TextSize))
+		if not o.TextWrapped then
+			local ok, why = E.whole(o)
+			T.check(ok, tag .. ": " .. o.Name .. "'s words read whole (not cut, no ...)", why)
+		else
+			T.check(o.TextFits ~= false and not tostring(o.Text):find("%.%.%.$"), tag .. ": " .. o.Name .. "'s two lines fit", C3.textOf(o))
+		end
+	end
+	-- a plank is 44 screen px tall, or a clear pad on it is
+	function C3.tall(b, tag)
+		local h = b.AbsoluteSize.Y
+		local pad = b:FindFirstChild(b.Name .. "Hit", true)
+		local ph = pad and pad.AbsoluteSize.Y or 0
+		T.check(h >= 44 - 0.5 or ph >= 44 - 0.5, tag .. ": " .. b.Name .. " is 44 screen px tall or has a pad that is", fmt("plank %.1f, pad %.1f", h, ph))
+	end
+	function C3.kind(b)
+		return b and b:GetAttribute("Kind") or "none"
+	end
+	local function oneOf(text, list)
+		for w in (list .. "|"):gmatch("([^|]*)|") do
+			if text == w then
+				return true
+			end
+		end
+		return false
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the rows' look, as each state calls for it (hc_i2_cards: PC sizes; hc_i2_cards_phone: phones and touch tablets)
+	------------------------------------------------------------------------------------------------------------------
+	local PLANKS3 = { EndLeaveButton = "Leave", EndAgainButton = "Again", EndNextButton = "Next floor" }
+	local DSTATES = {
+		{ "solo", { role = "Solo" }, { "EndLeaveButton", "EndAgainButton", "EndNextButton" }, 1, PLANKS3 },
+		{ "leader", { role = "Leader" }, { "EndLeaveButton", "EndAgainButton", "EndNextButton" }, 1, PLANKS3 },
+		{ "nonext", { role = "Leader", next = false }, { "EndLeaveButton", "EndAgainButton" }, 1, PLANKS3 },
+		{ "wait", { role = "Leader", For = false }, { "EndLeaveButton", "EndWaitBlock" }, 0, { EndLeaveButton = "Leave", EndWaitBlock = "Waiting for your party|Waiting for party" } },
+		{ "member", { role = "Member" }, { "EndLeaveButton", "EndLine" }, 0, { EndLeaveButton = "Leave", EndLine = "The leader picks what's next|Leader picks next" } },
+		{ "note", { role = "Member", go = true }, { "EndLeaveButton", "EndLine" }, 0, { EndLeaveButton = "Leave", EndLine = "Floor 4 starts in 3|Starts in 3|Floor 4 starts in 2|Starts in 2" } },
+	}
+	local OSTATES = {
+		{ "leader", { lead = true }, { "ResultAgainButton" }, 1, { ResultAgainButton = "Play again|Again" } },
+		{ "unlock", { lead = true, next = "Medium" }, { "ResultAgainButton", "ResultNextButton" }, 1, { ResultAgainButton = "Play again|Again", ResultNextButton = "Try Medium" } },
+		{ "longnext", { lead = true, next = "Extreme" }, { "ResultAgainButton", "ResultNextButton" }, 1, { ResultAgainButton = "Play again|Again", ResultNextButton = "Try Extreme" } },
+		{ "member", { lead = 77 }, { "ResultLeaveButton", "ResultLine" }, 0, { ResultLeaveButton = "Leave", ResultLine = "The leader picks what's next|Leader picks next" } },
+		{ "note", { lead = 77, note = true }, { "ResultLeaveButton", "ResultLine" }, 0, { ResultLeaveButton = "Leave", ResultLine = "Easy starts in 3|Starts in 3|Easy starts in 2|Starts in 2" } },
+	}
+	-- the HUD's touch keys as boxes (a phone keeps the rows off them)
+	local function keyBoxes()
+		local out = {}
+		local mobile = C3.pg():FindFirstChild("MobileControls")
+		for _, name in ipairs({ "RunButton", "DashButton" }) do
+			local b = mobile and mobile:FindFirstChild(name, true)
+			if b and E.shown(b) and b.AbsoluteSize.X > 4 then
+				out[#out + 1] = { name = name, r = E.rect(b) }
+			end
+		end
+		return out
+	end
+	-- one card's row against its state: the names, the words, readable, the greens, 44 px, whole px, inside the card, and
+	-- clear of the boxes in `clear`
+	local function rowLook(tag, c, names, wantGreens, words, clear)
+		local green = 0
+		for _, n in ipairs(names) do
+			local o = c[n]
+			if T.check(o ~= nil, tag .. ": " .. n .. " shows", tostring(c.Row)) then
+				T.check(oneOf(tostring(o.Text), words[n]), tag .. ": " .. n .. " reads \"" .. words[n] .. "\"", C3.textOf(o))
+				C3.readable(o, tag)
+				T.check(E.inside(E.rect(o), E.rect(c.Root), 0.6), tag .. ": " .. n .. " inside the card", E.show(E.rect(o)) .. " in " .. E.show(E.rect(c.Root)))
+				if o:IsA("GuiButton") then
+					C3.tall(o, tag)
+					green = green + (C3.kind(o) == "green" and 1 or 0)
+					local x0, y0 = o.AbsolutePosition.X, o.AbsolutePosition.Y
+					T.check(math.abs(x0 - math.floor(x0 + 0.5)) < 0.02 and math.abs(y0 - math.floor(y0 + 0.5)) < 0.02, tag .. ": " .. n .. " on whole screen px", fmt("%.2f,%.2f", x0, y0))
+				end
+				for _, key in ipairs(clear) do
+					T.check(not E.overlap(E.grow(E.rect(o), key.gap or 0), key.r), tag .. ": " .. n .. " clear of " .. key.name, E.show(E.rect(o)) .. " / " .. E.show(key.r))
+				end
+			end
+		end
+		T.check(green == wantGreens, tag .. ": " .. wantGreens .. " green plank(s) (one on a planks row, none on a line row)", tostring(green))
+		local painted = c.Actions and E.greens(c.Actions) or {}
+		T.check(#painted == wantGreens, tag .. ": the faces painted green match (" .. wantGreens .. ")", table.concat(painted, ","))
+		T.check(c.OkButton == nil, tag .. ": the row takes OK's place (no OK)", c.OkButton and "OK shows" or "")
+	end
+	local function looks(label, sizes, touch)
+		local cases = 0
+		for _, sz in ipairs(sizes) do
+			E.at(sz[1], sz[2], touch, label .. " dungeon", function(tag)
+				local MC = E.client("Controllers/MovementController")
+				if touch and MC and type(MC._TouchButtons) == "function" then
+					MC._TouchButtons(true)
+				end
+				KC.advance(0.4)
+				for _, st in ipairs(DSTATES) do
+					local id = C3.dungeon(st[2])
+					if st[2].go then
+						C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+						KC.advance(0.3)
+					end
+					local c = C3.dCard()
+					if T.check(c ~= nil and c.Row ~= nil and c.Row ~= "none", tag .. " " .. st[1] .. ": the End card shows its restart row", c and tostring(c.Row) or "no card") then
+						cases = cases + 1
+						rowLook(tag .. " " .. st[1], c, st[3], st[4], st[5], keyBoxes())
+					end
+					C3.dClean(id)
+				end
+				C3.dungeon({ open = false })
+				local c = C3.dCard()
+				T.check(c ~= nil and c.OkButton ~= nil and c.EndLeaveButton == nil and c.Actions == nil, tag .. " today: no record, today's card with OK and no row", c and tostring(c.Row) or "no card")
+				C3.dClean(nil)
+			end)
+			E.at(sz[1], sz[2], touch, label .. " obby", function(tag)
+				local MC = E.client("Controllers/MovementController")
+				if touch and MC and type(MC._TouchButtons) == "function" then
+					MC._TouchButtons(true)
+				end
+				KC.advance(0.4)
+				for _, st in ipairs(OSTATES) do
+					C3.obby({ lead = st[2].lead, next = st[2].next })
+					if st[2].note then
+						C3.ended({ lead = 77, restart = { Level = "Easy", In = 3 }, stay = true })
+						KC.advance(0.4)
+					end
+					local c = C3.oCard()
+					if T.check(c ~= nil and c.Row ~= nil and c.Row ~= "none", tag .. " " .. st[1] .. ": the result card shows its restart row", c and tostring(c.Row) or "no card") then
+						cases = cases + 1
+						local room, ph = c.Root:GetAttribute("Room"), c.Root:GetAttribute("PanelH")
+						T.check(type(room) == "number" and type(ph) == "number" and ph <= room + 0.5, tag .. " " .. st[1] .. ": the card fits its room (" .. tostring(c.Tier) .. ")", fmt("%s / %s", tostring(ph), tostring(room)))
+						local clear = keyBoxes()
+						local x = C3.oX(c)
+						if x and E.shown(x) then
+							clear[#clear + 1] = { name = "the X", r = E.rect(x) }
+						end
+						rowLook(tag .. " " .. st[1], c, st[3], st[4], st[5], clear)
+						if st[1] == "note" then
+							T.check(c.Footer == nil, tag .. " note: the footer is hidden while the note shows", c.Footer and c.Footer.Text or "")
+						end
+					end
+					C3.oClean()
+				end
+				C3.obby({ lead = false })
+				local c = C3.oCard()
+				T.check(c ~= nil and c.Actions == nil and c.Footer ~= nil and tostring(c.Footer.Text):find("Back to lobby in") ~= nil,
+					tag .. " today: no Lead, today's card and footer", c and (c.Footer and c.Footer.Text or "no footer") or "no card")
+				C3.oClean()
+			end)
+		end
+		return cases
+	end
+
+	S.hc_i2_cards = guarded("hc_i2_cards", function()
+		local sizes = { { 1280, 720 }, { 1366, 768 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 } }
+		local cases = looks("hc_i2_cards", sizes, false)
+		T.check(cases == #sizes * (#DSTATES + #OSTATES), "hc_i2_cards: every state shows its row at every PC size", fmt("%d of %d", cases, #sizes * (#DSTATES + #OSTATES)))
+		KC.flushErrors("hc_i2_cards")
+		KC.flushWarnings("hc_i2_cards")
+	end)
+
+	S.hc_i2_cards_phone = guarded("hc_i2_cards_phone", function()
+		local sizes = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 740, 360 }, { 812, 375 }, { 844, 390 }, { 896, 414 }, { 926, 428 },
+			{ 360, 640 }, { 375, 667 }, { 390, 844 }, { 414, 896 }, { 428, 926 },
+			{ 1024, 600 }, { 1024, 768 }, { 768, 1024 }, { 1366, 1024 }, { 1180, 820 } }
+		local cases = looks("hc_i2_cards_phone", sizes, true)
+		T.check(cases == #sizes * (#DSTATES + #OSTATES), "hc_i2_cards_phone: every state shows its row at every phone and touch tablet size", fmt("%d of %d", cases, #sizes * (#DSTATES + #OSTATES)))
+		KC.flushErrors("hc_i2_cards_phone")
+		KC.flushWarnings("hc_i2_cards_phone")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the ack (CL4): once per record, with the right id, only with the note on screen within 0.7 s
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i2_cards_ack = guarded("hc_i2_cards_ack", function()
+		E.at(1280, 720, false, "hc_i2_cards_ack", function(tag)
+			local id = C3.dungeon({ role = "Member" })
+			local from = C3.mark()
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			KC.advance(0.7)
+			local s = C3.sent(from)
+			T.check(C3.count(s, "DungeonRequest", "Stay", true, id) == 1, tag .. ": a member's note on screen: one ack (\"Stay\", true, id) within 0.7 s", C3.says(s))
+			C3.restart({ Id = "D999", Go = true, Floor = 4, In = 3 })
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			KC.advance(2)
+			s = C3.sent(from)
+			T.check(C3.count(s, "DungeonRequest", "Stay", true) == 1 and C3.count(s, "DungeonRequest", "Stay", false) == 0, tag .. ": a second Go and a Go for another id send nothing more", C3.says(s))
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Leader" })
+			from = C3.mark()
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			KC.advance(1)
+			T.check(C3.count(C3.sent(from), "DungeonRequest", "Stay") == 0, tag .. ": the leader's Go: no ack", C3.says(C3.sent(from)))
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Member" })
+			local open = C3.openWindow()
+			from = C3.mark()
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			KC.advance(1.0)
+			s = C3.sent(from)
+			T.check(open and C3.count(s, "DungeonRequest", "Stay", true) == 0, tag .. ": the Index window over the card: no ack", (open and "" or "the window did not open; ") .. C3.says(s))
+			E.closeAll()
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Member" })
+			lp:SetAttribute("InMatch", true)
+			KC.advance(0.2)
+			from = C3.mark()
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			KC.advance(1.0)
+			T.check(C3.count(C3.sent(from), "DungeonRequest", "Stay", true) == 0, tag .. ": in an obby match: no ack", C3.says(C3.sent(from)))
+			lp:SetAttribute("InMatch", false)
+			C3.dClean(id)
+			C3.obby({ lead = 77 })
+			from = C3.mark()
+			C3.ended({ lead = 77, restart = { Level = "Easy", In = 3 } })
+			KC.advance(0.5)
+			C3.ended({ lead = 77, restart = { Level = "Easy", In = 3 }, stay = true })
+			KC.advance(1.5)
+			s = C3.sent(from)
+			T.check(C3.count(s, "ObbyPick", "Easy", "Stay") == 1, tag .. ": obby: a member's note on screen: one ObbyPick(\"Easy\", \"Stay\")", C3.says(s))
+			local c = C3.oCard()
+			T.check(c ~= nil and c.Row == "note", tag .. ": obby: the note stays with the server's Stay", c and tostring(c.Row) or "no card")
+			C3.oClean()
+		end)
+		KC.flushErrors("hc_i2_cards_ack")
+		KC.flushWarnings("hc_i2_cards_ack")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the decline (CL6, D-C5): Leave, the obby X, a window over the note
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i2_cards_decline = guarded("hc_i2_cards_decline", function()
+		E.at(1280, 720, false, "hc_i2_cards_decline", function(tag)
+			local id = C3.dungeon({ role = "Member" })
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			KC.advance(0.3)
+			local c = C3.dCard()
+			local from = C3.mark()
+			if T.check(c and c.EndLeaveButton, tag .. ": the member's note has Leave", c and tostring(c.Row) or "no card") then
+				Mock.Click(c.EndLeaveButton)
+				KC.advance(0.05)
+				T.check(C3.count(C3.sent(from), "DungeonRequest", "Stay", false, id) == 1, tag .. ": Leave sends the decline at once", C3.says(C3.sent(from)))
+				T.check(C3.dCard() == nil, tag .. ": Leave closes the card (D-C5)", "")
+				C3.step(1.2)
+				local n = C3.count(C3.sent(from), "DungeonRequest", "Stay", false, id)
+				T.check(n == 3, tag .. ": repeated every 0.5 s until the Off", tostring(n))
+				C3.restart({ Id = id, Off = true })
+				C3.step(2)
+				n = C3.count(C3.sent(from), "DungeonRequest", "Stay", false, id)
+				T.check(n == 3, tag .. ": the Off stops the repeats", tostring(n))
+				T.check(C3.count(C3.sent(from), "DungeonRequest", "Stay", true) == 0, tag .. ": no ack after a decline", C3.says(C3.sent(from)))
+			end
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Leader" })
+			c = C3.dCard()
+			from = C3.mark()
+			if c and c.EndLeaveButton then
+				Mock.Click(c.EndLeaveButton)
+			end
+			C3.step(5)
+			local n = C3.count(C3.sent(from), "DungeonRequest", "Stay", false, id)
+			T.check(n == 4, tag .. ": the leader's Leave (the cancel): 4 declines at most without an Off", tostring(n))
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Member" })
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			KC.advance(0.3)
+			from = C3.mark()
+			local open = C3.openWindow()
+			KC.advance(0.4)
+			T.check(open and C3.count(C3.sent(from), "DungeonRequest", "Stay", false, id) >= 1, tag .. ": a window over the note declines", (open and "" or "the window did not open; ") .. C3.says(C3.sent(from)))
+			E.closeAll()
+			C3.dClean(id)
+			C3.obby({ lead = 77 })
+			C3.ended({ lead = 77, restart = { Level = "Easy", In = 3 }, stay = true })
+			KC.advance(0.4)
+			c = C3.oCard()
+			from = C3.mark()
+			if T.check(c and c.ResultLeaveButton, tag .. ": obby: the note has Leave", c and tostring(c.Row) or "no card") then
+				Mock.Click(c.ResultLeaveButton)
+				KC.advance(1.0)
+				T.check(C3.count(C3.sent(from), "LeaveMatch") == 1, tag .. ": obby Leave: LeaveMatch once", C3.says(C3.sent(from)))
+				T.check(C3.oCard() == nil, tag .. ": obby Leave closes the card", "")
+			end
+			C3.oClean()
+			C3.obby({ lead = 77 })
+			C3.ended({ lead = 77, restart = { Level = "Easy", In = 3 }, stay = true })
+			KC.advance(0.4)
+			c = C3.oCard()
+			from = C3.mark()
+			local x = C3.oX(c)
+			if T.check(x ~= nil, tag .. ": obby: the card has its X", "") then
+				Mock.Click(x)
+				KC.advance(1.0)
+				T.check(C3.count(C3.sent(from), "LeaveMatch") == 1, tag .. ": obby X on the note: LeaveMatch once", C3.says(C3.sent(from)))
+			end
+			C3.oClean()
+		end)
+		KC.flushErrors("hc_i2_cards_decline")
+		KC.flushWarnings("hc_i2_cards_decline")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the hold (CL5): the card stays through the wait and the window; the planks lock at For - 0.5
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i2_cards_hold = guarded("hc_i2_cards_hold", function()
+		E.at(1280, 720, false, "hc_i2_cards_hold", function(tag)
+			local id = C3.dungeon({ role = "Leader" })
+			C3.step(20)
+			local c = C3.dCard()
+			T.check(c ~= nil and c.EndNextButton ~= nil, tag .. ": 20 s after the End the leader's card is up (the window from the For)", c and tostring(c.Row) or "gone")
+			C3.step(9.1) -- (For - 0.6 s)
+			c = C3.dCard()
+			local from = C3.mark()
+			if c and c.EndNextButton then
+				Mock.Click(c.EndNextButton)
+			end
+			KC.advance(0.05)
+			T.check(C3.count(C3.sent(from), "DungeonRequest", "Next", id) == 1, tag .. ": a tap at For - 0.6 s is sent", C3.says(C3.sent(from)))
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Leader" })
+			C3.step(29.3) -- (For - 0.4 s)
+			c = C3.dCard()
+			from = C3.mark()
+			if c and c.EndNextButton then
+				Mock.Click(c.EndNextButton)
+			end
+			KC.advance(0.05)
+			T.check(c ~= nil and C3.count(C3.sent(from), "DungeonRequest") == 0, tag .. ": a tap at For - 0.4 s sends nothing (locked)", (c and "" or "no card; ") .. C3.says(C3.sent(from)))
+			C3.step(1.5)
+			T.check(C3.dCard() == nil, tag .. ": the card goes after the window", "")
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Leader", For = false })
+			C3.step(40)
+			T.check(C3.dCard() ~= nil, tag .. ": the wait holds the card past 14 s (40 s)", "")
+			C3.step(11)
+			T.check(C3.dCard() == nil, tag .. ": the wait cap is 50 s", "")
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Member", For = 2 })
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			C3.step(5.5)
+			T.check(C3.dCard() ~= nil, tag .. ": after a Go the card holds to its start + 3 s", "")
+			C3.step(1.0)
+			T.check(C3.dCard() == nil, tag .. ": then goes", "")
+			C3.dClean(id)
+			C3.dungeon({ open = false })
+			C3.step(14.5)
+			T.check(C3.dCard() == nil, tag .. ": without a record the card hides at 14 s (today)", "")
+			C3.dClean(nil)
+			id = C3.dungeon({ role = "Leader" })
+			C3.step(16)
+			C3.restart({ Id = id, Off = true })
+			KC.advance(0.3)
+			T.check(C3.dCard() == nil, tag .. ": an Off past 14 s hides the card at once", "")
+			C3.dClean(id)
+			C3.obby({ lead = 77 })
+			C3.step(9)
+			C3.ended({ lead = 77, restart = { Level = "Easy", In = 6 }, stay = true })
+			C3.step(8)
+			T.check(C3.oCard() ~= nil, tag .. ": obby: the pending card stays past the footer's end and the safety net", "")
+			C3.oClean()
+			C3.obby({ lead = true, after = 0.5 })
+			C3.step(8.6) -- (1.0 s left at most)
+			local oc = C3.oCard()
+			from = C3.mark()
+			if oc and oc.ResultAgainButton then
+				Mock.Click(oc.ResultAgainButton)
+			end
+			KC.advance(0.05)
+			T.check(oc ~= nil and oc.ResultAgainButton ~= nil and C3.count(C3.sent(from), "ObbyPick") == 0, tag .. ": obby: a tap at 1.0 s left sends nothing", (oc and tostring(oc.Row) or "no card") .. "; " .. C3.says(C3.sent(from)))
+			C3.oClean()
+		end)
+		KC.flushErrors("hc_i2_cards_hold")
+		KC.flushWarnings("hc_i2_cards_hold")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the first frame (CL2)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i2_cards_early = guarded("hc_i2_cards_early", function()
+		E.at(1280, 720, false, "hc_i2_cards_early", function(tag)
+			local id = C3.dungeon({ role = "Leader", hold = true })
+			local c = C3.dCard()
+			T.check(c ~= nil and c.EndLeaveButton ~= nil and C3.kind(c.EndNextButton) == "locked" and C3.kind(c.EndAgainButton) == "locked" and c.OkButton == nil,
+				tag .. ": the End's first frame: the leader's row, the planks locked, no OK", c and tostring(c.Row) or "no card")
+			local first = c and E.rect(c.Root)
+			KC.advance(0.3)
+			C3.restart({ Id = id, Open = true, Role = "Leader", Floor = 3, Next = 4, For = 30 })
+			KC.advance(0.3)
+			c = C3.dCard()
+			T.check(c ~= nil and C3.kind(c.EndNextButton) == "green", tag .. ": the For unlocks the planks", c and C3.kind(c.EndNextButton) or "")
+			local now = c and E.rect(c.Root)
+			T.check(first ~= nil and now ~= nil and math.abs(now.B - first.B) < 0.6 and math.abs(now.X - first.X) < 0.6 and math.abs(now.Y - first.Y) < 0.6,
+				tag .. ": the card does not move when the For comes", (first and now) and (E.show(first) .. " / " .. E.show(now)) or "")
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Solo", hold = true })
+			c = C3.dCard()
+			T.check(c ~= nil and c.EndAgainButton ~= nil and C3.kind(c.EndAgainButton) == "locked" and c.OkButton == nil, tag .. ": solo: locked until its For", c and tostring(c.Row) or "no card")
+			C3.dClean(id)
+			C3.dungeon({ open = false, hold = true })
+			c = C3.dCard()
+			T.check(c ~= nil and c.OkButton ~= nil and c.EndLeaveButton == nil, tag .. ": no Open: today's card", c and tostring(c.Row) or "no card")
+			C3.dClean(nil)
+			id = C3.dungeon({ role = "Leader", offBefore = true })
+			c = C3.dCard()
+			T.check(c ~= nil and c.OkButton ~= nil and c.EndLeaveButton == nil, tag .. ": an Off between the birth Open and the End: today's card", c and tostring(c.Row) or "no card")
+			C3.dClean(id)
+			-- the contrast that makes the base red: a row on the first frame
+			id = C3.dungeon({ role = "Member", hold = true })
+			c = C3.dCard()
+			T.check(c ~= nil and c.EndLine ~= nil, tag .. ": a member's first frame: the member line", c and tostring(c.Row) or "no card")
+			C3.dClean(id)
+		end)
+		KC.flushErrors("hc_i2_cards_early")
+		KC.flushWarnings("hc_i2_cards_early")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the tap (CL7, CL8)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i2_cards_tap = guarded("hc_i2_cards_tap", function()
+		E.at(1280, 720, false, "hc_i2_cards_tap", function(tag)
+			local id = C3.dungeon({ role = "Leader" })
+			local c = C3.dCard()
+			local from = C3.mark()
+			if T.check(c and c.EndNextButton, tag .. ": the leader's planks", c and tostring(c.Row) or "no card") then
+				Mock.Click(c.EndNextButton)
+				KC.advance(0.3)
+				c = C3.dCard()
+				T.check(C3.count(C3.sent(from), "DungeonRequest", "Next", id) == 1, tag .. ": the tap sends \"Next\", id", C3.says(C3.sent(from)))
+				T.check(c and C3.kind(c.EndNextButton) == "locked" and C3.kind(c.EndAgainButton) == "locked", tag .. ": the tap locks the planks", c and C3.kind(c.EndNextButton) or "")
+				if c and c.EndAgainButton then
+					Mock.Click(c.EndAgainButton)
+				end
+				KC.advance(0.3)
+				T.check(C3.count(C3.sent(from), "DungeonRequest") == 1, tag .. ": a second tap inside the lock sends nothing", C3.says(C3.sent(from)))
+				C3.step(1.2)
+				c = C3.dCard()
+				T.check(c and C3.kind(c.EndNextButton) == "green", tag .. ": no answer in 1.5 s: unlocked", c and C3.kind(c.EndNextButton) or "")
+				if c and c.EndNextButton then
+					Mock.Click(c.EndNextButton)
+				end
+				KC.advance(0.2)
+				C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+				KC.advance(0.3)
+				c = C3.dCard()
+				T.check(c and c.EndLine and C3.textOf(c.EndLine):find("starts in") ~= nil and c.EndNextButton == nil, tag .. ": the Go shows the note", c and C3.textOf(c.EndLine) or "")
+				T.check(C3.count(C3.sent(from), "DungeonRequest", "Stay") == 0, tag .. ": the leader's taps: no ack, no decline", C3.says(C3.sent(from)))
+			end
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Leader" })
+			from = C3.mark()
+			C3.openWindow()
+			KC.advance(1)
+			E.closeAll()
+			T.check(C3.count(C3.sent(from), "DungeonRequest", "Stay", false) == 0, tag .. ": a window over the leader's card is not a cancel", C3.says(C3.sent(from)))
+			C3.dClean(id)
+			C3.obby({ lead = true, next = "Medium" })
+			local oc = C3.oCard()
+			from = C3.mark()
+			if T.check(oc and oc.ResultNextButton, tag .. ": obby: the leader's planks", oc and tostring(oc.Row) or "no card") then
+				Mock.Click(oc.ResultNextButton)
+				KC.advance(0.3)
+				oc = C3.oCard()
+				if oc and oc.ResultNextButton then
+					Mock.Click(oc.ResultNextButton)
+				end
+				KC.advance(0.3)
+				T.check(C3.count(C3.sent(from), "ObbyPick", "Medium", "Restart") == 1 and C3.count(C3.sent(from), "ObbyPick") == 1, tag .. ": obby: the tap sends ObbyPick(\"Medium\", \"Restart\") once", C3.says(C3.sent(from)))
+				C3.ended({ lead = me, restart = { Level = "Medium", In = 3 } })
+				KC.advance(0.4)
+				oc = C3.oCard()
+				T.check(oc and oc.ResultLine and C3.textOf(oc.ResultLine):find("Medium starts in") ~= nil, tag .. ": obby: the Restart shows the note", oc and C3.textOf(oc.ResultLine) or "")
+				local x = C3.oX(oc)
+				from = C3.mark()
+				if x then
+					Mock.Click(x)
+				end
+				KC.advance(0.5)
+				T.check(C3.count(C3.sent(from), "LeaveMatch") == 0, tag .. ": obby: the leader's X is not a cancel", C3.says(C3.sent(from)))
+			end
+			C3.oClean()
+		end)
+		KC.flushErrors("hc_i2_cards_tap")
+		KC.flushWarnings("hc_i2_cards_tap")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the wait (CL12)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i2_cards_wait = guarded("hc_i2_cards_wait", function()
+		E.at(1280, 720, false, "hc_i2_cards_wait", function(tag)
+			local id = C3.dungeon({ role = "Leader", For = false })
+			local c = C3.dCard()
+			local from = C3.mark()
+			if T.check(c and c.EndWaitBlock, tag .. ": the leader before the For: the wait block", c and tostring(c.Row) or "no card") then
+				T.check(oneOf(C3.textOf(c.EndWaitBlock), "Waiting for your party|Waiting for party") and C3.kind(c.EndWaitBlock) == "locked", tag .. ": \"Waiting for your party\", locked", C3.textOf(c.EndWaitBlock))
+				Mock.Click(c.EndWaitBlock)
+				KC.advance(0.3)
+				T.check(C3.count(C3.sent(from), "DungeonRequest") == 0, tag .. ": a tap on the wait block sends nothing", C3.says(C3.sent(from)))
+				C3.restart({ Id = id, Open = true, Role = "Leader", Floor = 3, Next = 4, For = 30 })
+				KC.advance(0.05)
+				c = C3.dCard()
+				T.check(c and C3.kind(c.EndNextButton) == "green", tag .. ": the For unlocks in its frame", c and tostring(c.Row) or "")
+			end
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Leader", For = false })
+			C3.restart({ Id = id, Off = true })
+			KC.advance(0.3)
+			c = C3.dCard()
+			T.check(c and c.OkButton and c.EndLeaveButton == nil, tag .. ": an Off in the wait: today's card", c and tostring(c.Row) or "no card")
+			C3.dClean(id)
+			for _, role in ipairs({ "Leader", "Member" }) do
+				id = C3.dungeon({ role = role, For = false })
+				c = C3.dCard()
+				from = C3.mark()
+				if c and c.EndLeaveButton then
+					Mock.Click(c.EndLeaveButton)
+				end
+				KC.advance(0.1)
+				T.check(C3.count(C3.sent(from), "DungeonRequest", "Stay", false, id) == 1, tag .. ": " .. role .. ": Leave is live in the wait (one decline)", C3.says(C3.sent(from)))
+				C3.dClean(id)
+			end
+		end)
+		KC.flushErrors("hc_i2_cards_wait")
+		KC.flushWarnings("hc_i2_cards_wait")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the note comes back (CL4, owner Q2)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i2_cards_note_back = guarded("hc_i2_cards_note_back", function()
+		E.at(1280, 720, false, "hc_i2_cards_note_back", function(tag)
+			local id = C3.dungeon({ role = "Member", For = 2 })
+			C3.step(2.5)
+			T.check(C3.dCard() == nil, tag .. ": the member's card goes with the window", "")
+			local from = C3.mark()
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			KC.advance(0.3)
+			local c = C3.dCard()
+			T.check(c and c.EndLine and c.EndLeaveButton and C3.textOf(c.EndLine):find("starts in") ~= nil, tag .. ": a Go for the stored record raises the note with Leave", c and tostring(c.Row) or "no card")
+			T.check(C3.count(C3.sent(from), "DungeonRequest", "Stay", true, id) == 1, tag .. ": and acks it (on screen within 0.7 s)", C3.says(C3.sent(from)))
+			local open = C3.openWindow()
+			KC.advance(0.4)
+			T.check(open and C3.count(C3.sent(from), "DungeonRequest", "Stay", false, id) >= 1, tag .. ": taken away: the decline", C3.says(C3.sent(from)))
+			E.closeAll()
+			C3.dClean(id)
+			for _, guard in ipairs({ "InBattle", "InMatch" }) do
+				id = C3.dungeon({ role = "Member", For = 2 })
+				C3.step(2.5)
+				lp:SetAttribute(guard, (guard == "InBattle") and "D999" or true)
+				KC.advance(0.2)
+				from = C3.mark()
+				C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+				KC.advance(0.8)
+				c = C3.dCard()
+				T.check(c == nil and C3.count(C3.sent(from), "DungeonRequest", "Stay") == 0, tag .. ": " .. guard .. ": no note, nothing sent", c and tostring(c.Row) or C3.says(C3.sent(from)))
+				if guard == "InBattle" then
+					lp:SetAttribute(guard, nil)
+				else
+					lp:SetAttribute(guard, false)
+				end
+				C3.dClean(id)
+			end
+		end)
+		KC.flushErrors("hc_i2_cards_note_back")
+		KC.flushWarnings("hc_i2_cards_note_back")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the solo count (CL10, D-C7)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i2_cards_solo_count = guarded("hc_i2_cards_solo_count", function()
+		E.at(1280, 720, false, "hc_i2_cards_solo_count", function(tag)
+			local id = C3.dungeon({ role = "Solo" })
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			KC.advance(0.05)
+			local seen, zero = {}, false
+			for _ = 1, 40 do
+				local c = C3.dCard()
+				local t = (c and c.EndLine) and C3.textOf(c.EndLine) or nil
+				if t and seen[#seen] ~= t then
+					seen[#seen + 1] = t
+				end
+				zero = zero or (t ~= nil and t:find("in 0$") ~= nil)
+				KC.advance(0.1)
+			end
+			T.check(table.concat(seen, "|") == "Floor 4 starts in 3|Floor 4 starts in 2|Floor 4 starts in 1" and not zero, tag .. ": solo: \"Floor 4 starts in 3\", 2, 1, never 0", table.concat(seen, "|"))
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Solo" })
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 0 })
+			KC.advance(0.1)
+			local c = C3.dCard()
+			T.check(c and c.EndLine == nil and c.EndAgainButton ~= nil and C3.kind(c.EndNextButton) == "locked" and C3.kind(c.EndAgainButton) == "locked",
+				tag .. ": In = 0: no count, the planks locked", c and (tostring(c.Row) .. " " .. C3.textOf(c.EndLine)) or "no card")
+			C3.dClean(id)
+		end)
+		KC.flushErrors("hc_i2_cards_solo_count")
+		KC.flushWarnings("hc_i2_cards_solo_count")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the obby member (CL9, CL11)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i2_cards_obby_member = guarded("hc_i2_cards_obby_member", function()
+		E.at(1280, 720, false, "hc_i2_cards_obby_member", function(tag)
+			C3.obby({ lead = 77 })
+			local c = C3.oCard()
+			if T.check(c and c.ResultLine and c.ResultLeaveButton, tag .. ": the own MatchResult's Lead is another's: the member row", c and tostring(c.Row) or "no card") then
+				T.check(oneOf(C3.textOf(c.ResultLine), "The leader picks what's next|Leader picks next"), tag .. ": \"The leader picks what's next\"", C3.textOf(c.ResultLine))
+				local from = C3.mark()
+				Mock.Click(c.ResultLeaveButton)
+				KC.advance(1)
+				T.check(C3.count(C3.sent(from), "LeaveMatch") == 1, tag .. ": Leave sends LeaveMatch", C3.says(C3.sent(from)))
+			end
+			C3.oClean()
+			C3.obby({ lead = false })
+			C3.ended({ lead = 77 })
+			KC.advance(0.5)
+			c = C3.oCard()
+			T.check(c and c.Actions == nil and c.Footer ~= nil, tag .. ": no Lead in the own MatchResult, MatchState's Lead: today's card (CL11)", c and tostring(c.Row) or "no card")
+			C3.oClean()
+		end)
+		KC.flushErrors("hc_i2_cards_obby_member")
+		KC.flushWarnings("hc_i2_cards_obby_member")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the tutorial (CL11): no Open, no own Lead: today's cards, nothing sent
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i2_cards_tutorial = guarded("hc_i2_cards_tutorial", function()
+		E.at(1280, 720, false, "hc_i2_cards_tutorial", function(tag)
+			local id = C3.dungeon({ role = "Leader" })
+			local c = C3.dCard()
+			T.check(c and c.EndLeaveButton and c.OkButton == nil, tag .. ": the contrast: with an Open, the role row", c and tostring(c.Row) or "no card")
+			C3.dClean(id)
+			C3.obby({ lead = true })
+			c = C3.oCard()
+			T.check(c and c.Actions ~= nil, tag .. ": the contrast: with an own Lead, the row", c and tostring(c.Row) or "no card")
+			C3.oClean()
+			local from = C3.mark()
+			id = C3.dungeon({ open = false })
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			C3.restart({ Id = "D998", Go = true, Floor = 4, In = 3 })
+			KC.advance(1)
+			c = C3.dCard()
+			T.check(c and c.OkButton and c.Actions == nil, tag .. ": a tutorial player's End (no Open, Gos for ids it holds no record of): today's card", c and tostring(c.Row) or "no card")
+			C3.dClean(nil)
+			C3.obby({ lead = false })
+			C3.ended({ lead = 77, restart = { Level = "Easy", In = 3 } })
+			KC.advance(1)
+			c = C3.oCard()
+			T.check(c and c.Actions == nil, tag .. ": a tutorial player's result (MatchState Lead and Restart, no own Lead): today's card", c and tostring(c.Row) or "no card")
+			C3.oClean()
+			T.check(C3.says(C3.sent(from)) == "nothing", tag .. ": nothing sent", C3.says(C3.sent(from)))
+		end)
+		KC.flushErrors("hc_i2_cards_tutorial")
+		KC.flushWarnings("hc_i2_cards_tutorial")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- the one toast (Q10): the client adds none of its own
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i2_cards_toast = guarded("hc_i2_cards_toast", function()
+		E.at(1280, 720, false, "hc_i2_cards_toast", function(tag)
+			local id = C3.dungeon({ role = "Member" })
+			local c = C3.dCard()
+			if T.check(c and c.EndLeaveButton, tag .. ": the row shows first", c and tostring(c.Row) or "no card") then
+				local poll = C3.toasts()
+				C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+				C3.step(0.5, poll)
+				C3.restart({ Id = id, Off = true })
+				C3.step(2, poll)
+				T.check(poll() == 0, tag .. ": an Off after a Go: no client toast", tostring(poll()))
+			end
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Leader" })
+			c = C3.dCard()
+			local poll = C3.toasts()
+			if c and c.EndNextButton then
+				Mock.Click(c.EndNextButton)
+			end
+			C3.step(2, poll)
+			T.check(poll() == 0, tag .. ": a tap's 1.5 s unlock: no client toast", tostring(poll()))
+			c = C3.dCard()
+			if c and c.EndLeaveButton then
+				Mock.Click(c.EndLeaveButton)
+			end
+			C3.step(2.5, poll)
+			T.check(poll() == 0, tag .. ": a decline: no client toast", tostring(poll()))
+			C3.dClean(id)
+			id = C3.dungeon({ role = "Member" })
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			KC.advance(0.3)
+			poll = C3.toasts()
+			lp:SetAttribute("InMatch", true)
+			C3.step(1, poll)
+			T.check(poll() == 0, tag .. ": InMatch while the note is up: no client toast", tostring(poll()))
+			lp:SetAttribute("InMatch", false)
+			C3.dClean(id)
+			C3.obby({ lead = 77 })
+			poll = C3.toasts()
+			C3.ended({ lead = 77, restart = { Level = "Easy", In = 3 } })
+			C3.step(2.5, poll)
+			T.check(poll() == 0, tag .. ": a dropped obby note (no Stay at 1.5 s): no client toast", tostring(poll()))
+			KC.toClient("Notify", "Finish your obby match first", "bad")
+			C3.step(1, poll)
+			T.check(poll() == 1, tag .. ": the server's reason: exactly one toast", tostring(poll()))
+			C3.oClean()
+		end)
+		KC.flushErrors("hc_i2_cards_toast")
+		KC.flushWarnings("hc_i2_cards_toast")
+	end)
 	return C3
 end
 

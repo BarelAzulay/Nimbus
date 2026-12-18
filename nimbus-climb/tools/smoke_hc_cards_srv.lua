@@ -6501,6 +6501,206 @@ local function clientScenarios()
 		return "{n=" .. args.n .. (args.n > 0 and ("," .. table.concat(parts, ",")) or "") .. "}"
 	end
 
+	-- (held-calls I2 cards stage, PLAN_hc-cards_I2cards.md 5.2) the lane's real server traffic replayed into the client
+	-- with the cards: the same players, warm-up and control as hc_i2_today_client (which it replaces in task 8). Now the
+	-- rows come: outside the row (the Actions frame, OK, the footer) the texts are the control's; each player's row is
+	-- the one their messages call for; the only sends are the CL4 acks, once per record
+	local function outsideTexts(kind)
+		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		local out = {}
+		for _, d in ipairs(pg and pg:GetDescendants() or {}) do
+			if (d:IsA("TextLabel") or d:IsA("TextButton")) and tostring(d.Text) ~= "" then
+				local ok, cur = true, d
+				while cur and not cur:IsA("LayerCollector") do
+					if (cur:IsA("GuiObject") and not cur.Visible) or cur.Name == "Actions" or cur.Name == "OkButton" or cur.Name == "Footer" then
+						ok = false
+						break
+					end
+					cur = cur.Parent
+				end
+				if ok and cur and (not cur:IsA("ScreenGui") or cur.Enabled) then
+					out[#out + 1] = tostring(d.Text)
+				end
+			end
+		end
+		table.sort(out)
+		return kind .. ": " .. table.concat(out, " | ")
+	end
+	local function rowNow(kind)
+		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		local name = (kind == "MatchResult") and "ResultCard" or "EndCard"
+		local card = pg and pg:FindFirstChild(name, true)
+		local ok = card and card:FindFirstChild("OkButton", true)
+		return card and card:GetAttribute("RestartRow") or "none", ok ~= nil and ok.Visible
+	end
+
+	S.hc_i2_cards_replay = guarded("hc_i2_cards_replay", function()
+		if REPLICATION == nil then
+			T.fail("hc_i2_cards_replay: no replication log: run it in one call with the lane's server checks")
+			return
+		end
+		if KC.gui() == nil or KC.gui():FindFirstChild("NimbusHud") == nil then
+			T.fail("hc_i2_cards_replay: there is no NimbusHud (HudController failed to start, see client_load)")
+			return
+		end
+		local first, ownRow = {}, {}
+		for i = 1, #REPLICATION do
+			local e = REPLICATION[i]
+			if e.kind == "remote" and e.target == "client" and e.userId and (e.remote == "DungeonState" or e.remote == "MatchResult" or e.remote == "MatchState") then
+				local ok, args = pcall(Mock.Deserialize, e.args)
+				if ok and type(args) == "table" then
+					for _, k in ipairs(kindsOf(e.remote, args)) do
+						first[k] = first[k] or e.userId
+						if k == "birthOpen" or k == "resultLead" then
+							ownRow[e.userId] = true
+						end
+					end
+				end
+			end
+		end
+		local users, seen, missing = {}, {}, 0
+		for _, k in ipairs(KINDS) do
+			local uid = first[k[1]]
+			if not T.check(uid ~= nil, "the cards' replay: the lane's server run sent " .. k[2]) then
+				missing = missing + 1
+			elseif not seen[uid] then
+				seen[uid] = true
+				users[#users + 1] = uid
+			end
+		end
+		if missing > 0 then
+			return
+		end
+		local me = LocalPlayer.UserId
+		local function entriesFor(uid, control)
+			local from, to = math.huge, -math.huge
+			for i = 1, #REPLICATION do
+				local e = REPLICATION[i]
+				if e.userId == uid and (e.kind == "remote" or e.kind == "attr") then
+					from, to = math.min(from, e.time), math.max(to, e.time)
+				end
+			end
+			local out = {}
+			for i = 1, #REPLICATION do
+				local e = REPLICATION[i]
+				if e.time >= from and e.time <= to then
+					local copy = nil
+					if e.kind == "remote" and (e.userId == uid or (e.target == "all" and e.remote ~= "ArenaState")) then
+						copy = { time = e.time, kind = "remote", remote = e.remote, target = e.target, userId = (e.userId == uid) and me or e.userId, args = e.args }
+						if control and e.userId == uid then
+							local args = Mock.Deserialize(e.args)
+							local s = stripped(e.remote, args)
+							if s == nil then
+								copy = { time = e.time, kind = "pause" }
+							elseif s ~= args then
+								copy.args = packArgs(s)
+							end
+						end
+					elseif (e.kind == "attr" or e.kind == "health") and e.userId == uid then
+						copy = {}
+						for k, v in pairs(e) do
+							copy[k] = v
+						end
+						copy.userId = me
+					end
+					if copy then
+						out[#out + 1] = copy
+					end
+				end
+			end
+			return out
+		end
+		local function reset()
+			LocalPlayer:SetAttribute("InMatch", false)
+			KC.toClient("MatchState", nil)
+			KC.toClient("PartyState", nil)
+			KC.advance(60) -- (a held End card, its hold and its repeats run out)
+		end
+		local function replay(uid, control, label)
+			local entries = entriesFor(uid, control)
+			reset()
+			local shots, rows, oks = {}, {}, {}
+			local logFrom = #Mock.RemoteLog
+			Mock.RunReplay(entries, nil, function(e)
+				if e.kind == "remote" and e.userId == me then
+					local isEnd = false
+					if e.remote == "DungeonState" then
+						local ok, args = pcall(Mock.Deserialize, e.args)
+						isEnd = ok and type(args) == "table" and args[1] == "End"
+					end
+					if isEnd or e.remote == "MatchResult" then
+						KC.advance(1.0)
+						shots[#shots + 1] = outsideTexts(e.remote)
+						local row, ok = rowNow(e.remote)
+						rows[#rows + 1] = e.remote .. " " .. tostring(row)
+						oks[#oks + 1] = (e.remote == "MatchResult") or ok == true
+					end
+				end
+			end, 4)
+			KC.advance(16)
+			KC.flushWarnings("hc_i2_cards_replay (" .. label .. ")")
+			KC.flushErrors("hc_i2_cards_replay (" .. label .. ")")
+			local sends, other = {}, nil
+			for i = logFrom + 1, #Mock.RemoteLog do
+				local r = Mock.RemoteLog[i]
+				if r.kind == "server" and type(r.args) == "table" then
+					local a1, a2, a3 = r.args[1], r.args[2], r.args[3]
+					if r.remote == "DungeonRequest" and a1 == "Stay" and a2 == true then
+						local key = "D" .. tostring(a3)
+						sends[key] = (sends[key] or 0) + 1
+					elseif r.remote == "ObbyPick" and (r.args.n or 0) >= 2 and a2 == "Stay" then
+						local key = "O" .. tostring(a1)
+						sends[key] = (sends[key] or 0) + 1
+					elseif (r.remote == "DungeonRequest" and (a1 == "Again" or a1 == "Next" or a1 == "Stay")) or (r.remote == "ObbyPick" and (r.args.n or 0) >= 2 and a2 ~= nil) or r.remote == "LeaveMatch" then
+						other = other or (r.remote .. " " .. tostring(a1) .. ", " .. tostring(a2))
+					end
+				end
+			end
+			reset()
+			return shots, rows, oks, sends, other, #entries
+		end
+		local total = 0
+		for _, uid in ipairs(users) do
+			local label = "player " .. tostring(uid)
+			replay(uid, true, label .. ", the warm-up")
+			local shotsC, rowsC, oksC, sendsC, otherC, nC = replay(uid, true, label .. ", the control")
+			local shotsR, rowsR, _, sendsR, otherR, nR = replay(uid, false, label .. ", the real traffic")
+			total = total + nC + nR
+			local same, why = #shotsC == #shotsR and #shotsR > 0, fmt("%d / %d End and result cards", #shotsC, #shotsR)
+			if same then
+				for i = 1, #shotsR do
+					if shotsC[i] ~= shotsR[i] then
+						same, why = false, "card " .. i .. ": control \"" .. shotsC[i]:sub(1, 300) .. "\" / real \"" .. shotsR[i]:sub(1, 300) .. "\""
+						break
+					end
+				end
+			end
+			T.check(same, "the cards' replay (" .. label .. "): outside the row (Actions, OK, the footer) the texts after every End and MatchResult are the control's", why)
+			local allOk, rowsCtl = true, table.concat(rowsC, ", ")
+			for _, v in ipairs(oksC) do
+				allOk = allOk and v
+			end
+			T.check(allOk and not rowsCtl:find("leader") and not rowsCtl:find("member") and not rowsCtl:find("planks"), "the cards' replay (" .. label .. "): the control is today's cards (OK on every End, no row)", rowsCtl)
+			local anyRow = false
+			for _, r in ipairs(rowsR) do
+				anyRow = anyRow or not r:find(" none$")
+			end
+			if ownRow[uid] then
+				T.check(anyRow, "the cards' replay (" .. label .. "): the row their messages call for shows (a birth Open or an own Lead)", table.concat(rowsR, ", "))
+			end
+			local twice = nil
+			for key, n in pairs(sendsR) do
+				if n > 1 then
+					twice = key .. " x" .. n
+				end
+			end
+			T.check(otherC == nil and next(sendsC) == nil, "the cards' replay (" .. label .. "): the control sends nothing", tostring(otherC))
+			T.check(otherR == nil and twice == nil, "the cards' replay (" .. label .. "): the only sends are the CL4 acks, once per record (no Again, Next, Restart, decline)", tostring(otherR or twice))
+			T.info(fmt("*hc_i2_cards_replay %s: rows %s", label, table.concat(rowsR, ", ")))
+		end
+		T.info(fmt("*hc_i2_cards_replay: %d players replayed (a warm-up, the control, the real traffic; %d entries compared)", #users, total))
+	end)
+
 	S.hc_i2_today_client = guarded("hc_i2_today_client", function()
 		if REPLICATION == nil then
 			T.fail("hc_i2_today_client: no replication log: run it in one call with the lane's server checks")
