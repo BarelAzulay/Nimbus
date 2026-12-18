@@ -147,6 +147,9 @@ local K = {
 	CARD_FRAC = 0.34,
 	CARD_GAP = 6,
 	VIEW_H_CARD_MIN = 72,
+	-- (lane hc-small, owner answer Index 1 of 2026-12-17) the least picture a card whose last tag was cut at the old floor
+	-- gets on the short-words rail (about 37 screen px at a PC window's 0.85): only those cards go under VIEW_H_CARD_MIN
+	VIEW_H_CARD_TIGHT = 44,
 	BANNER_H = 128, -- Stormfang's art on its card (the build's height; on the short-words rail no taller than the View's room)
 	GROUP_TILE_H = 60, -- 7 rarity groups + the Fusions tile fit a 1080p window without scrolling
 	GROUP_TILE_H_SHORT = 56,
@@ -1613,7 +1616,14 @@ local function H_fitCard()
 		local bodyH = S.RailViewH * K.CARD_FRAC - 8 - 8 - 8
 		local lineH = math.max(28, 28 / scale)
 		local under = K.CARD_GAP + U.Name.Size.Y.Offset + K.CARD_GAP + lines * lineH + (lines - 1) * K.CARD_GAP + K.CARD_GAP
-		viewH = math.max(K.VIEW_H_CARD_MIN, math.min(base, math.floor(bodyH - under)))
+		local need = math.floor(bodyH - under)
+		if need + K.CARD_GAP >= K.VIEW_H_CARD_MIN then
+			-- the last tag ends inside the body at the old floor (only the trailing air under it is used): as before
+			viewH = math.max(K.VIEW_H_CARD_MIN, math.min(base, need))
+		else
+			-- (hc-small) cut at the old floor: the picture gives up what the tags need, down to VIEW_H_CARD_TIGHT
+			viewH = math.max(K.VIEW_H_CARD_TIGHT, need)
+		end
 	end
 	local art = fit and U.Banner.Visible
 	U.View.Visible = not art
