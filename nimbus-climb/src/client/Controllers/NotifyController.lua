@@ -688,6 +688,7 @@ local function toastObstacles(noGuide)
 						local b = box(out, part, dy)
 						if b and spec[4] then
 							b.Guide, b.Gap = true, KEEP_CLEAR_GAP * currentScale()
+							b.Watch = watch and true or nil -- (lane hc-small, hc-fold #8) kept clear of for the watch card, no dock
 							watch = watch and 2 or false -- (the guide shows beside the watch card)
 						end
 					end
@@ -1039,6 +1040,16 @@ local function toastPlacement(noGuide)
 			guides[#guides + 1] = p
 		end
 	end
+	-- (lane hc-small, hc-fold #8, owner answer 2026-12-17) the wide-place hold (UI.WatchWide, below) ends where its watch does:
+	-- no guide box kept clear of for the watch card alone (the watch over, the tutorial off, a window docked), or another
+	-- screen size. (The column emptying ends it too: dismissToast.) The pass without the guide leaves it be
+	local watchOnly = guides ~= nil and not noGuide
+	for _, g in ipairs(guides or {}) do
+		watchOnly = watchOnly and g.Watch == true
+	end
+	if UI.WatchWide and not noGuide and not (watchOnly and UI.WatchWide.W == vp.X and UI.WatchWide.H == vp.Y) then
+		UI.WatchWide = nil
+	end
 	local base = { Right = right, Top = top, Width = width }
 	local room = columnRoom(base, panels)
 	if #panels > 0 and room < (2 * MIN_TOAST_H + TOAST_GAP) * k then
@@ -1160,6 +1171,41 @@ local function toastPlacement(noGuide)
 				else
 					search({ bandRight }, true)
 				end
+			end
+		end
+		-- (lane hc-small, hc-fold #8, owner answer 2026-12-17) beside the watch card (no window docked) a spot narrower than the
+		-- column without the guide, where a live toast (the newest four, or the one leaving) wraps to more lines than there
+		-- (newestNeed's measure): the column takes that wide place, as the fallback below does (Guides: a toast resting clear
+		-- of the tile does not slide across it; owner decision 31: the tile steps aside while one rests over it). Held while
+		-- the column has toasts (UI.WatchWide), so a short toast joining or left behind keeps the place
+		if best and watchOnly then
+			local wide = toastPlacement(true)
+			local hold = UI.WatchWide ~= nil
+			local squeezed = false
+			if not hold and best.Width < wide.Width * k - 0.5 then
+				local function rows(text, w)
+					local okM, m = pcall(Theme.Measure, text, "Toast", TOAST_TEXT_SIZE, w - 2 * TOAST_PAD - (TOAST_ICON + 10))
+					return (okM and typeof(m) == "Vector2") and math.ceil(m.Y - 0.01) or 0
+				end
+				local list = {}
+				for i = #toasts, math.max(1, #toasts - 3), -1 do
+					list[#list + 1] = toasts[i]
+				end
+				if #list == 0 and lastDismissed and os.clock() - lastDismissAt < COLLAPSE_SECONDS then
+					list[1] = lastDismissed
+				end
+				local narrowW = math.floor(best.Width / math.max(0.01, k) + 1e-6)
+				for _, t in ipairs(list) do
+					local text = t.Label and t.Label.Text
+					if type(text) == "string" and rows(text, narrowW) > rows(text, wide.Width) then
+						squeezed = true
+					end
+				end
+			end
+			if hold or squeezed then
+				UI.WatchWide = { W = vp.X, H = vp.Y }
+				wide.Guides = guides
+				return wide
 			end
 		end
 		if best then
@@ -1813,12 +1859,18 @@ function dismissToast(toast)
 		if toast.Slot then
 			toast.Slot:Destroy()
 		end
+		if #toasts == 0 and not lastDismissed then
+			UI.WatchWide = nil -- (lane hc-small, hc-fold #8) the column empty: the wide-place hold ends
+		end
 		return
 	end
 	lastDismissAt, lastDismissed = os.clock(), toast
 	task.delay(COLLAPSE_SECONDS, function()
 		if lastDismissed == toast then
 			lastDismissed = nil -- its slot has gone: not held on to
+			if #toasts == 0 then
+				UI.WatchWide = nil -- (lane hc-small, hc-fold #8) the column empty, its last slot gone: the wide-place hold ends
+			end
 		end
 	end)
 	-- (fix round 1 of the Opus stand-in gate) the card slides out to the right: TutorialController's lone tile right of it
