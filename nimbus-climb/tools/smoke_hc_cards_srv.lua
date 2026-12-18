@@ -39,8 +39,10 @@
 --   hc_i2_wait             W1 to W17 [r3]: the "waiting for your party" state (D20), W17's dungeon hooks
 --   hc_i2_tutorial         T0 to T5 [r3]: no restart for a player whose tutorial is not done (D21)
 --   hc_i2_leader_rule      L1, L2 [r3]: the leader rule in one place (D4, D23)
---   hc_i2_today_client     (client world, in the same smoke.py call) A1: today's client meets every new message and
---                          field of the server run and acts as today
+--   hc_i2_cards_replay     (client world, in the same smoke.py call; the I2 cards stage, replacing hc_i2_today_client)
+--                          the server run's traffic replayed into the client with the cards: the same players, warm-up
+--                          and control; outside the row the texts are the control's, each player's row is the one their
+--                          messages call for, the only sends are the CL4 acks (once per record)
 -- Every player the factory makes has the tutorial done (the note, section 9 step 1: SetTutorial Step 99 + Reload,
 -- asserted); `fresh` opts out. White-box reads (tests only): DungeonService.St / .Dg, the record tables
 -- St.restarts / St.restartOf (fields Run, Phase, Leader, Members, Used, EndedAt, StartAt), match.LeaderUserId /
@@ -6502,7 +6504,7 @@ local function clientScenarios()
 	end
 
 	-- (held-calls I2 cards stage, PLAN_hc-cards_I2cards.md 5.2) the lane's real server traffic replayed into the client
-	-- with the cards: the same players, warm-up and control as hc_i2_today_client (which it replaces in task 8). Now the
+	-- with the cards: the same players, warm-up and control as hc_i2_today_client (which it replaced in task 8). Now the
 	-- rows come: outside the row (the Actions frame, OK, the footer) the texts are the control's; each player's row is
 	-- the one their messages call for; the only sends are the CL4 acks, once per record
 	local function outsideTexts(kind)
@@ -6531,7 +6533,8 @@ local function clientScenarios()
 		local name = (kind == "MatchResult") and "ResultCard" or "EndCard"
 		local card = pg and pg:FindFirstChild(name, true)
 		local ok = card and card:FindFirstChild("OkButton", true)
-		return card and card:GetAttribute("RestartRow") or "none", ok ~= nil and ok.Visible
+		local shown = card ~= nil and card.Visible
+		return card and card:GetAttribute("RestartRow") or "none", ok ~= nil and ok.Visible, shown
 	end
 
 	S.hc_i2_cards_replay = guarded("hc_i2_cards_replay", function()
@@ -6619,21 +6622,40 @@ local function clientScenarios()
 		local function replay(uid, control, label)
 			local entries = entriesFor(uid, control)
 			reset()
-			local shots, rows, oks = {}, {}, {}
+			local shots, rows, oks, marks, wants = {}, {}, {}, {}, {}
+			local runId, opens, offs = nil, {}, {}
 			local logFrom = #Mock.RemoteLog
 			Mock.RunReplay(entries, nil, function(e)
+				if e.kind == "remote" and e.userId == me and e.remote == "MatchResult" then
+					marks[#marks + 1] = #Mock.RemoteLog -- (an obby record is one MatchResult: its ack is keyed by it)
+				end
 				if e.kind == "remote" and e.userId == me then
-					local isEnd = false
+					local isEnd, want = false, false
+					local ok, args = pcall(Mock.Deserialize, e.args)
+					args = (ok and type(args) == "table") and args or {}
 					if e.remote == "DungeonState" then
-						local ok, args = pcall(Mock.Deserialize, e.args)
-						isEnd = ok and type(args) == "table" and args[1] == "End"
+						local p = type(args[2]) == "table" and args[2] or {}
+						if args[1] == "Run" and type(p.RunId) == "string" then
+							runId = p.RunId
+						elseif args[1] == "Restart" and type(p.Id) == "string" then
+							opens[p.Id] = opens[p.Id] or (p.Open == true)
+							offs[p.Id] = offs[p.Id] or (p.Off == true)
+						end
+						isEnd = args[1] == "End"
+						-- (the row this End calls for: its run's birth Open came and no Off before it, and the card is a
+						-- clear's card, not the loss screen)
+						want = isEnd and runId ~= nil and opens[runId] == true and not offs[runId] and p.Cleared == true
+					elseif e.remote == "MatchResult" then
+						local r = type(args[1]) == "table" and args[1] or {}
+						want = r.Won == true and r.Lead ~= nil
 					end
 					if isEnd or e.remote == "MatchResult" then
 						KC.advance(1.0)
 						shots[#shots + 1] = outsideTexts(e.remote)
-						local row, ok = rowNow(e.remote)
-						rows[#rows + 1] = e.remote .. " " .. tostring(row)
-						oks[#oks + 1] = (e.remote == "MatchResult") or ok == true
+						local row, okShown, shown = rowNow(e.remote)
+						rows[#rows + 1] = e.remote .. " " .. tostring(row) .. (shown and "" or " (hidden)") .. (want and " (a row due)" or "")
+						oks[#oks + 1] = (e.remote == "MatchResult") or okShown == true
+						wants[#wants + 1] = want and (row == nil or row == "none") and (e.remote .. " " .. #shots) or nil
 					end
 				end
 			end, 4)
@@ -6649,7 +6671,11 @@ local function clientScenarios()
 						local key = "D" .. tostring(a3)
 						sends[key] = (sends[key] or 0) + 1
 					elseif r.remote == "ObbyPick" and (r.args.n or 0) >= 2 and a2 == "Stay" then
-						local key = "O" .. tostring(a1)
+						local rec = 0
+						for _, m in ipairs(marks) do
+							rec = rec + ((m < i) and 1 or 0)
+						end
+						local key = "O" .. tostring(a1) .. "#" .. rec
 						sends[key] = (sends[key] or 0) + 1
 					elseif (r.remote == "DungeonRequest" and (a1 == "Again" or a1 == "Next" or a1 == "Stay")) or (r.remote == "ObbyPick" and (r.args.n or 0) >= 2 and a2 ~= nil) or r.remote == "LeaveMatch" then
 						other = other or (r.remote .. " " .. tostring(a1) .. ", " .. tostring(a2))
@@ -6657,14 +6683,22 @@ local function clientScenarios()
 				end
 			end
 			reset()
-			return shots, rows, oks, sends, other, #entries
+			local missed, due = {}, 0
+			for _, r in ipairs(rows) do
+				due = due + (r:find("a row due") and 1 or 0)
+			end
+			for _, w in pairs(wants) do
+				missed[#missed + 1] = w
+			end
+			return shots, rows, oks, sends, other, #entries, due, missed
 		end
-		local total = 0
+		local total, dueAll = 0, 0
 		for _, uid in ipairs(users) do
 			local label = "player " .. tostring(uid)
 			replay(uid, true, label .. ", the warm-up")
 			local shotsC, rowsC, oksC, sendsC, otherC, nC = replay(uid, true, label .. ", the control")
-			local shotsR, rowsR, _, sendsR, otherR, nR = replay(uid, false, label .. ", the real traffic")
+			local shotsR, rowsR, _, sendsR, otherR, nR, due, missed = replay(uid, false, label .. ", the real traffic")
+			dueAll = dueAll + due
 			total = total + nC + nR
 			local same, why = #shotsC == #shotsR and #shotsR > 0, fmt("%d / %d End and result cards", #shotsC, #shotsR)
 			if same then
@@ -6681,13 +6715,7 @@ local function clientScenarios()
 				allOk = allOk and v
 			end
 			T.check(allOk and not rowsCtl:find("leader") and not rowsCtl:find("member") and not rowsCtl:find("planks"), "the cards' replay (" .. label .. "): the control is today's cards (OK on every End, no row)", rowsCtl)
-			local anyRow = false
-			for _, r in ipairs(rowsR) do
-				anyRow = anyRow or not r:find(" none$")
-			end
-			if ownRow[uid] then
-				T.check(anyRow, "the cards' replay (" .. label .. "): the row their messages call for shows (a birth Open or an own Lead)", table.concat(rowsR, ", "))
-			end
+			T.check(#missed == 0, "the cards' replay (" .. label .. "): every card that calls for a row shows one (a clear whose run's birth Open came with no Off before it; a won result with an own Lead)", table.concat(missed, ", ") .. " | " .. table.concat(rowsR, ", "))
 			local twice = nil
 			for key, n in pairs(sendsR) do
 				if n > 1 then
@@ -6696,151 +6724,10 @@ local function clientScenarios()
 			end
 			T.check(otherC == nil and next(sendsC) == nil, "the cards' replay (" .. label .. "): the control sends nothing", tostring(otherC))
 			T.check(otherR == nil and twice == nil, "the cards' replay (" .. label .. "): the only sends are the CL4 acks, once per record (no Again, Next, Restart, decline)", tostring(otherR or twice))
-			T.info(fmt("*hc_i2_cards_replay %s: rows %s", label, table.concat(rowsR, ", ")))
+			T.info(fmt("*hc_i2_cards_replay %s: rows %s; the control's %s", label, table.concat(rowsR, ", "), rowsCtl))
 		end
-		T.info(fmt("*hc_i2_cards_replay: %d players replayed (a warm-up, the control, the real traffic; %d entries compared)", #users, total))
-	end)
-
-	S.hc_i2_today_client = guarded("hc_i2_today_client", function()
-		if REPLICATION == nil then
-			T.fail("hc_i2_today_client: no replication log: run it in one call with the lane's server checks")
-			return
-		end
-		if KC.gui() == nil or KC.gui():FindFirstChild("NimbusHud") == nil then
-			T.fail("hc_i2_today_client: there is no NimbusHud (HudController failed to start, see client_load)")
-			return
-		end
-		-- 1. pick the players by content: the first one who got each of the nine kinds
-		local first = {}
-		for i = 1, #REPLICATION do
-			local e = REPLICATION[i]
-			if e.kind == "remote" and e.target == "client" and e.userId and (e.remote == "DungeonState" or e.remote == "MatchResult" or e.remote == "MatchState") then
-				local ok, args = pcall(Mock.Deserialize, e.args)
-				if ok and type(args) == "table" then
-					for _, k in ipairs(kindsOf(e.remote, args)) do
-						first[k] = first[k] or e.userId
-					end
-				end
-			end
-		end
-		local users, seen, missing = {}, {}, 0
-		for _, k in ipairs(KINDS) do
-			local uid = first[k[1]]
-			if not T.check(uid ~= nil, "today's client: the lane's server run sent " .. k[2]) then
-				missing = missing + 1
-			elseif not seen[uid] then
-				seen[uid] = true
-				users[#users + 1] = uid
-			end
-		end
-		if missing > 0 then
-			return
-		end
-		-- 2. each picked player replayed into today's client: a warm-up (the control's traffic, so the two compared replays
-		-- start from the same client state: a best time, a card built once), the control (no Restart message, no new
-		-- field), then the real traffic. The same span (their own first to last entry), the same times (a dropped message
-		-- keeps its time as a pause), the same reset before each
-		local me = LocalPlayer.UserId
-		local function entriesFor(uid, control)
-			local from, to = math.huge, -math.huge
-			for i = 1, #REPLICATION do
-				local e = REPLICATION[i]
-				if e.userId == uid and (e.kind == "remote" or e.kind == "attr") then
-					from, to = math.min(from, e.time), math.max(to, e.time)
-				end
-			end
-			local out = {}
-			for i = 1, #REPLICATION do
-				local e = REPLICATION[i]
-				if e.time >= from and e.time <= to then
-					local copy = nil
-					if e.kind == "remote" and (e.userId == uid or (e.target == "all" and e.remote ~= "ArenaState")) then
-						copy = { time = e.time, kind = "remote", remote = e.remote, target = e.target, userId = (e.userId == uid) and me or e.userId, args = e.args }
-						if control and e.userId == uid then
-							local args = Mock.Deserialize(e.args)
-							local s = stripped(e.remote, args)
-							if s == nil then
-								copy = { time = e.time, kind = "pause" }
-							elseif s ~= args then
-								copy.args = packArgs(s)
-							end
-						end
-					elseif (e.kind == "attr" or e.kind == "health") and e.userId == uid then
-						copy = {}
-						for k, v in pairs(e) do
-							copy[k] = v
-						end
-						copy.userId = me
-					end
-					if copy then
-						out[#out + 1] = copy
-					end
-				end
-			end
-			return out
-		end
-		local function reset()
-			LocalPlayer:SetAttribute("InMatch", false)
-			KC.toClient("MatchState", nil)
-			KC.toClient("PartyState", nil)
-			KC.advance(1.0)
-		end
-		local function replay(uid, control, label)
-			local entries = entriesFor(uid, control)
-			reset()
-			local shots = {}
-			local logFrom = #Mock.RemoteLog
-			Mock.RunReplay(entries, nil, function(e)
-				if e.kind == "remote" and e.userId == me then
-					local isEnd = false
-					if e.remote == "DungeonState" then
-						local ok, args = pcall(Mock.Deserialize, e.args)
-						isEnd = ok and type(args) == "table" and args[1] == "End"
-					end
-					if isEnd or e.remote == "MatchResult" then
-						KC.advance(1.0)
-						shots[#shots + 1] = e.remote .. ": " .. KC.allShownText()
-					end
-				end
-			end, 4)
-			KC.advance(16)
-			KC.flushWarnings("hc_i2_today_client (" .. label .. ")")
-			KC.flushErrors("hc_i2_today_client (" .. label .. ")")
-			local sent = nil
-			for i = logFrom + 1, #Mock.RemoteLog do
-				local r = Mock.RemoteLog[i]
-				if r.kind == "server" and type(r.args) == "table" then
-					local a1, a2 = r.args[1], r.args[2]
-					if r.remote == "DungeonRequest" and (a1 == "Again" or a1 == "Next" or a1 == "Stay") then
-						sent = sent or ("DungeonRequest " .. tostring(a1))
-					elseif r.remote == "ObbyPick" and (r.args.n or 0) >= 2 and a2 ~= nil then
-						sent = sent or ("ObbyPick " .. tostring(a1) .. ", " .. tostring(a2))
-					end
-				end
-			end
-			reset()
-			return shots, sent, #entries
-		end
-		local total = 0
-		for _, uid in ipairs(users) do
-			local label = "player " .. tostring(uid)
-			local _, sentW = replay(uid, true, label .. ", the warm-up")
-			local shotsC, sentC, nC = replay(uid, true, label .. ", the control")
-			local shotsR, sentR, nR = replay(uid, false, label .. ", the real traffic")
-			total = total + nC + nR
-			local same, why = #shotsC == #shotsR and #shotsR > 0, fmt("%d / %d End and result cards", #shotsC, #shotsR)
-			if same then
-				for i = 1, #shotsR do
-					if shotsC[i] ~= shotsR[i] then
-						same, why = false, "card " .. i .. ": control \"" .. shotsC[i]:sub(1, 300) .. "\" / real \"" .. shotsR[i]:sub(1, 300) .. "\""
-						break
-					end
-				end
-			end
-			T.check(same, "today's client (" .. label .. "): after every End and every MatchResult the screen's texts are the control's (the new messages and fields change nothing)", why)
-			T.check(sentW == nil and sentC == nil and sentR == nil, "today's client (" .. label .. "): it sends nothing new (no \"Again\", \"Next\" or \"Stay\", no ObbyPick with a mode)", tostring(sentW or sentC or sentR))
-		end
-		T.info(fmt("*hc_i2_today_client: %d players replayed (a warm-up, the control, the real traffic; %d entries compared)", #users, total))
+		T.check(dueAll > 0, "the cards' replay: the server run's traffic calls for rows (the check never passes empty)", tostring(dueAll))
+		T.info(fmt("*hc_i2_cards_replay: %d players replayed (a warm-up, the control, the real traffic; %d entries compared; %d cards called for a row)", #users, total, dueAll))
 	end)
 
 	return S
