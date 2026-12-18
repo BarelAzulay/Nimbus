@@ -1018,7 +1018,24 @@ local syncHud -- (LOOK-ui, kitb-look1) declared before fitWindow, which calls it
 -- and returns its design size.
 local function fitWindow()
 	if not U.Dock then
-		U.Dock = U.Kit.Dock(U.Holder, U.Fit, K.PREF_W, K.PREF_H)
+		-- (lane hc-small, R3, owner answer 2026-12-17) at 1080p the docked window's roof stays under the HUD's strips (their
+		-- box foot, StripsFloor, gui px -> screen px), as MenuController's Home and Stats: the three dock in one box
+		U.Dock = U.Kit.Dock(U.Holder, U.Fit, K.PREF_W, K.PREF_H, nil, nil, {
+			Roof = -SignKit.RoofSeat(), -- (the awning: the Signboard roof's seat over the window's top, 20 design px)
+			TopFloor = function()
+				local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+				local hud = pg and pg:FindFirstChild("NimbusHud")
+				if not (hud and hud:IsA("ScreenGui") and hud.Enabled) then
+					return 0
+				end
+				local v = tonumber(hud:GetAttribute("StripsFloor")) or 0
+				local inset = 58
+				pcall(function()
+					inset = game:GetService("GuiService"):GetGuiInset().Y
+				end)
+				return v > 0 and v + inset or 0
+			end,
+		})
 	end
 	U.Dock.Refresh()
 	local r = U.Dock.Rect
@@ -1901,6 +1918,20 @@ local function relayout()
 	if not S.Built then
 		return
 	end
+	-- (lane hc-small, R3) one watcher on the HUD's StripsFloor, connected once the HUD is there: the open window follows the
+	-- wallet's strips (fitWindow's floor)
+	if not S.FloorHud then
+		local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		local hud = pg and pg:FindFirstChild("NimbusHud")
+		if hud and hud:IsA("ScreenGui") then
+			S.FloorHud = hud
+			hud:GetAttributeChangedSignal("StripsFloor"):Connect(function()
+				if S.Open and S.Built then
+					safe("strips floor", relayout)
+				end
+			end)
+		end
+	end
 	local w, h = fitWindow()
 	-- (hc-index) the build's text sizes of Claim and the amount (the rail's short row steps them, H_fitClaimRow)
 	S.ClaimTextSize = S.ClaimTextSize or U.ClaimButton.TextSize
@@ -2051,7 +2082,12 @@ local function relayout()
 	U.GridWell.Position = UDim2.fromOffset(0, headerRow)
 	U.GridWell.Size = UDim2.new(1, 0, 1, -(headerRow + rewardH + 8))
 	U.Rewards.Size = UDim2.new(1, 0, 0, rewardH)
-	U.RewardSub.Visible = not short
+	-- (lane hc-small, R3) a short window hides the line under the amount; off it, whether the line shows is renderRewards'
+	-- call (REWARD_SUB_MIN_W), run below whenever the row's layout changes. Setting it shown here left a 148 px line up after
+	-- 1100x700 -> 1920x1080 once the docked window kept the same row under the strips (hc_idx_pc's resize line)
+	if short then
+		U.RewardSub.Visible = false
+	end
 	U.RewardLabel.Visible = not (short and narrow)
 	-- (a landscape phone's grid well only has room for the empty Fusions card's title: no sparkle, no explanation)
 	for _, part in ipairs({ "Glyph", "Body" }) do

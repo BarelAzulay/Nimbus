@@ -1231,6 +1231,11 @@ end
 -- opts (optional): { Width, Height, Touch } override the screen (tests); SheetFull (held-calls C26) the full-height sheet;
 -- SideMaxW (held-calls C11, hc-hud fix round 2) the landscape share for this window whatever the screen's height (the main
 -- menu's Credits keeps Metrics.SideMaxW: it is not one of C11's nine windows and its look is an approved fixture).
+-- TopFloor + Roof (lane hc-small, R3, owner answer 2026-12-17: at 1920x1080 the docked Index / Home / Stats start BELOW the
+-- HUD's currency strips): TopFloor() returns the SCREEN y (top bar included) the window's roof may not rise above (the
+-- strips' box foot), Roof the design px of awning over the window's top. Only in "Side" mode on a screen 1080 px tall or more
+-- (ScreenFactor >= 1), only where the floor is above 0: the window gives up just the height that puts its roof on the
+-- floor (never under minH: then the old rule); x, width, scale and the bottom margin stay. Without them, as before.
 function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 	opts = opts or {}
 	local vp = viewport()
@@ -1270,6 +1275,16 @@ function NeonKit.SideRect(prefW, prefH, minW, minH, opts)
 		if minH and h < minH then
 			h = minH
 			scale = math.min(scale, maxH / minH)
+		end
+		if opts.TopFloor and opts.Roof and f >= 1 then
+			local okF, floorY = pcall(opts.TopFloor)
+			floorY = okF and tonumber(floorY) or nil
+			if floorY and floorY > 0 then
+				local hFloor = (H - m - floorY - (tonumber(opts.Roof) or 0) * scale) / scale
+				if hFloor < h and not (minH and hFloor < minH) then
+					h = hFloor
+				end
+			end
 		end
 		rect = {
 			x = W - m - w * scale,
