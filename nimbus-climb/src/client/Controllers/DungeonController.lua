@@ -42,6 +42,14 @@
 --     toasts flash inside it ("Room 2 cleared! +$340 +24 tokens +70 XP"). The End card (totals, first clear, unlock,
 --     new best) sits at the right (desktop / landscape) or under the top bar (portrait), never in the centre.
 --     A lost floor (Wipe / Timeout) shows client/Controllers/LossScreen instead (R.showLoss; team balance).
+--     (held-calls I2 cards) Play on: where the server sends DungeonState "Restart" for this run (a birth Open while the
+--     party is inside, its For when the window opens, a Go, an Off), OK's place holds the restart row (R.restartItems,
+--     BattleController's opts.Actions): the leader's / solo's [Leave][Again][Next floor] (locked until the For; the leader
+--     waits for the party, owner Q-I2-1 (b)), a member's [Leave][The leader picks what's next], after a Go
+--     [Leave][Floor N starts in N] for everyone (solo too, Q-I2-5). The card stays up for the whole window (Q-I2-2) and the
+--     note comes back on a member's screen (CL4: one ack "Stay" within 0.7 s on screen; Leave and a window over it send
+--     the decline, CL6). No record, an Off before the End, a loss: today's card with OK, byte for byte. A row over the
+--     touch RUN / DASH keys steps them aside while it shows (as a phone's End card's do).
 --   * Lighting: LightingStack.Push("Dungeon", preset, 1.5) when a run starts (darker ambient, ColorCorrection Brightness
 --     -0.12 / Contrast 0.1 / a warm grey tint, Atmosphere density +0.15; a tier mood read late is re-pushed over 2.5 s);
 --     Pop("Dungeon", 2) on End or when the player is no longer in the pocket (InBattle released); 0 s on an End under
@@ -196,6 +204,21 @@ local K = {
 	LEAVE_CONFIRM = 3, -- seconds the first LEAVE press stays armed
 	TOAST_SECONDS = 4,
 	END_SECONDS = 14, -- the End card hides by itself after this
+	-- (held-calls I2 cards, PLAN_hc-cards_I2cards.md 3.2) the restart row on the End card: a card whose Open came but whose
+	-- For never did holds at most RESTART_WAIT_MAX s after its End (the lane note's worst wait 45 + 5); the member's ack only
+	-- when the note is on screen within RESTART_ACK s of the Go (CL4); the planks stop RESTART_LOCK s before the window ends
+	-- (CL5); a tap unlocks after RESTART_UNLOCK s without a Go (CL7); the decline repeats every RESTART_REPEAT s until the Off,
+	-- RESTART_SENDS in all (CL6); the hold ends RESTART_HOLD s after the start (CL5); records older than RESTART_KEEP s go
+	RESTART_WAIT_MAX = 50,
+	RESTART_ACK = 0.7,
+	RESTART_LOCK = 0.5,
+	RESTART_UNLOCK = 1.5,
+	RESTART_REPEAT = 0.5,
+	RESTART_SENDS = 4,
+	RESTART_HOLD = 3,
+	RESTART_KEEP = 120,
+	-- (held-calls I2 cards, CL3) the windows that take the note off the screen (with MenuController.IsOpen and this window)
+	RESTART_WINDOWS = { "IndexController", "FusionController", "CareController", "ArenaController", "ObbyController" },
 	TREASURE = 45,
 	FADE_ORDER = 25, -- the room change fade: above the HUD (10), the run card (12) and the windows (20-23), below Notify (30)
 	FADE_SAFETY = 6, -- a fade never stays on longer than this (seconds; wave 6: 3 -> 6, it waits for a late room payload)
@@ -325,6 +348,13 @@ local S = {
 	Enter = nil, -- wave 5: the voxel-shatter entrance (R.enter)
 	Gate = nil, -- the Dungeon gate model (GateId "Dungeon"), cached
 	ShoulderHum = nil, -- the Humanoid whose CameraOffset is the dungeon shoulder
+	-- (held-calls I2 cards) the restart records by run id (DungeonState "Restart": Open / Go / Off; R.onRestart) and the run
+	-- id of the run the End card belongs to (CL1: kept before S.Run goes)
+	Restarts = {},
+	EndRunId = nil,
+	EndRowKeys = nil, -- (held-calls I2 cards) the EndSerial whose restart row met the touch keys (R.refresh)
+	EndSerial = 0, -- (held-calls I2 cards) the Ends counted (R.refresh's EndHidden: the one whose card ran out of time)
+	EndHidden = nil,
 }
 
 local H = {} -- helpers
@@ -3031,6 +3061,27 @@ end
 
 -- (P2 fix A, look review r1) the RUN / DASH keys step aside while the End card has no room clear of them (a modal card's
 -- hold: MovementController.SetMobileHidden "DungeonEnd")
+-- (held-calls I2 cards) does the restart row meet a shown touch key of MovementController's (6 px apart)?
+function H.rowOverKeys(frame)
+	local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local mobile = pg and pg:FindFirstChild("MobileControls")
+	if not (frame and frame.Parent and mobile and mobile:IsA("ScreenGui") and mobile.Enabled) then
+		return false
+	end
+	local x0, y0 = frame.AbsolutePosition.X, frame.AbsolutePosition.Y
+	local x1, y1 = x0 + frame.AbsoluteSize.X, y0 + frame.AbsoluteSize.Y
+	local dy = mobile.IgnoreGuiInset and -R.inset() or 0 -- (to the End gui's area: it keeps the inset)
+	for _, d in ipairs(mobile:GetDescendants()) do
+		if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.Visible and d.AbsoluteSize.X > 4 then
+			local kx, ky = d.AbsolutePosition.X, d.AbsolutePosition.Y + dy
+			if kx < x1 + 6 and kx + d.AbsoluteSize.X > x0 - 6 and ky < y1 + 6 and ky + d.AbsoluteSize.Y > y0 - 6 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 function R.endKeys(off)
 	off = off == true
 	if (S.EndKeysHid == true) == off then
@@ -3089,6 +3140,7 @@ function R.refresh()
 	end
 	local view = R.view()
 	local now = os.clock()
+	H.restartTick(now) -- (held-calls I2 cards) the decline's repeats run on after the card has gone
 	if view == nil and S.End == nil then
 		-- nothing to show (the common case in the lobby): no layout work on the 4 Hz tick
 		U.Card.Root.Visible = false
@@ -3112,15 +3164,32 @@ function R.refresh()
 	U.Card.Root:SetAttribute("View", view)
 	U.Chip.Root:SetAttribute("View", view)
 	-- the End card
-	local endShown = S.End ~= nil and now - S.EndAt < K.END_SECONDS and not H.inMatch()
+	-- (held-calls I2 cards, CL5) a restart card holds through the wait and the window (R.endDeadline); else today's 14 s
+	local endLive = S.End ~= nil and now < R.endDeadline(now)
+	if U.End.Root.Visible and S.End ~= nil and not endLive then
+		S.EndHidden = S.EndSerial -- (held-calls I2 cards) a card whose time ran out stays gone: a record that dies later (an
+		-- Off, a dropped note) never brings it back as today's card; only the note-back shows it again (R.onRestart). Keyed
+		-- by the End's own count, not its table or its time (a replay may hand the same table, at the same clock)
+	end
+	local endShown = endLive and S.EndSerial ~= S.EndHidden and not H.inMatch()
 	U.End.Root.Visible = endShown
 	R.endVitals(endShown and S.EndVitalsOff == true)
 	R.endMenu(endShown and S.EndMenuLeft or nil)
-	R.endKeys(endShown and S.EndKeysOff == true)
+	-- (held-calls I2 cards) a restart row over the touch RUN / DASH keys (a tablet keeps them beside its card): they step
+	-- aside while the row shows, as a phone's End card's do (held until the row goes: hidden, they can not be measured)
+	local rowKeys = S.EndRowKeys == S.EndSerial and U.EndActions ~= nil
+	R.endKeys(endShown and (S.EndKeysOff == true or rowKeys))
 	R.endTouch(endShown and S.EndTouchOff == true)
 	if endShown then
 		R.fillEnd()
+		if U.EndActions == nil then
+			R.endKeys(S.EndKeysOff == true)
+		elseif not rowKeys and H.rowOverKeys(U.EndActions.Frame) then
+			S.EndRowKeys = S.EndSerial
+			R.endKeys(true)
+		end
 	end
+	H.safe("restart note", R.restartNote, now)
 	if not view then
 		return
 	end
@@ -3409,6 +3478,15 @@ function R.fillEnd()
 			parts[#parts + 1] = tostring(item[1]) .. "/" .. tostring(item[3]) .. "/" .. tostring(item[4])
 		end
 	end
+	-- (held-calls I2 cards) the restart row in OK's place: its set of planks and words (a lock, the timer and the note's count
+	-- are painted in place, R.paintRow)
+	local now = os.clock()
+	local rec = R.endRecord(now)
+	local kind = rec and R.restartKind(rec, now) or nil
+	local actions = rec and R.restartItems(rec, kind) or nil
+	if actions then
+		parts[#parts + 1] = actions.Key
+	end
 	local sig = table.concat(parts, "|")
 	if U.EndSig ~= sig or not U.EndBuilt then
 		local inner = width - 20
@@ -3424,6 +3502,7 @@ function R.fillEnd()
 				S.End = nil
 				R.refresh()
 			end,
+			Actions = actions,
 		})
 		if not okB or type(built) ~= "table" then
 			H.warnOnce("result template", built)
@@ -3432,17 +3511,303 @@ function R.fillEnd()
 		U.EndSig = sig
 		U.EndBuilt = built
 		S.EndBuiltSig = tostring(landscape) .. "/" .. tostring(width) -- (R.placeEndLandscape: which card its heights are)
-		U.EndTimer = { segs = built.Segs, count = 5, lit = -1 }
+		U.EndTimer = built.Actions or { segs = built.Segs, count = 5, lit = -1 }
+		U.EndActions = built.Actions
 		if not S.EndCompact then
 			S.EndReasonRow = built.ReasonRow
 		end
 	end
 	U.EndOk = U.EndBuilt.Ok
 	S.EndBuiltAt = S.EndAt -- (R.placeEndLandscape: the card now holds this End's model, built now or unchanged)
-	if type(BC.PaintResultTimer) == "function" then
+	U.End.Root:SetAttribute("RestartRow", kind or "none")
+	U.End.Root:SetAttribute("FitRung", U.EndActions and U.EndActions.Rung or nil)
+	if U.EndActions then
+		R.paintRow(BC, rec, kind, now)
+	elseif type(BC.PaintResultTimer) == "function" then
 		BC.PaintResultTimer(U.EndTimer, 1 - (os.clock() - S.EndAt) / K.END_SECONDS)
 	end
 	U.End.Root.Size = UDim2.fromOffset(width, U.EndBuilt.H + K.CARD_LIP)
+end
+
+----------------------------------------------------------------------
+-- (held-calls I2 cards) the restart row on the End card (PLAN_hc-cards_I2cards.md 3.2, the lane note's CL1 to CL12):
+-- DungeonState "Restart" (Open / Go / Off) is stored by run id; an End whose run has a stored Open draws the role's row in
+-- OK's place from its first frame: the leader / solo [Leave][Again][Next floor] (locked until the For, at For - 0.5 s and
+-- 1.5 s after a tap), the leader's wait [Leave][Waiting for your party], a member [Leave][The leader picks what's next],
+-- after a Go [Leave][Floor N starts in N] (solo too; In = 0: the planks stay locked). Leave closes the card and sends the
+-- decline (every 0.5 s until the Off, 4 at most); a member acks the Go once, only when the note is on screen within 0.7 s
+-- (CL3: this card, no window over it, not in an obby match), and declines when the note leaves the screen before the start.
+-- The client trusts nothing: a malformed message is ignored whole, a Restart for an id it does not hold changes nothing,
+-- and every tap is the server's to take or refuse. No toast of its own (the server's reason is the one toast)
+----------------------------------------------------------------------
+function H.restartPayload(p)
+	if type(p) ~= "table" or type(p.Id) ~= "string" or #p.Id < 1 or #p.Id > 40 then
+		return nil
+	end
+	local function int(v, lo, hi)
+		return type(v) == "number" and v == v and v == math.floor(v) and v >= lo and v <= hi
+	end
+	local n = (p.Open == true and 1 or 0) + (p.Go == true and 1 or 0) + (p.Off == true and 1 or 0)
+	if n ~= 1 then
+		return nil
+	end
+	if p.Open == true then
+		if (p.Role ~= "Solo" and p.Role ~= "Leader" and p.Role ~= "Member") or not int(p.Floor, 1, K.FLOORS) then
+			return nil
+		end
+		if p.Next ~= nil and not (int(p.Next, 1, K.FLOORS) and p.Next == p.Floor + 1) then
+			return nil
+		end
+		if p.For ~= nil and not (type(p.For) == "number" and p.For == p.For and p.For > 0 and p.For <= 60) then
+			return nil
+		end
+	elseif p.Go == true and not (int(p.Floor, 1, K.FLOORS) and int(p.In, 0, 10)) then
+		return nil
+	end
+	return p
+end
+
+function R.onRestart(payload)
+	local p = H.restartPayload(payload)
+	if not p then
+		return -- (roblox-security) ignored whole, silently: no error, no state change
+	end
+	local now = os.clock()
+	for id, old in pairs(S.Restarts) do
+		if id ~= S.EndRunId and id ~= p.Id and id ~= (S.Run and S.Run.RunId) and now - (old.BornAt or now) > K.RESTART_KEEP then
+			S.Restarts[id] = nil
+		end
+	end
+	local rec = S.Restarts[p.Id]
+	if p.Open == true then
+		if rec and p.For == nil and (rec.Off or rec.EndAt) then
+			-- a birth Open (no For: the party is still inside) for an id that already had its End or its Off: an
+			-- earlier run's record under the same id (a server's run count starts again), never this run's
+			S.Restarts[p.Id], rec = nil, nil
+		end
+		if rec and rec.Off then
+			return
+		end
+		if not rec then
+			rec = { Id = p.Id, BornAt = now, Sends = 0 }
+			S.Restarts[p.Id] = rec
+		end
+		rec.Role, rec.Floor, rec.Next = p.Role, p.Floor, p.Next
+		if p.For and not rec.ForAt then
+			rec.ForAt, rec.For = now, p.For
+		end
+	elseif not rec then
+		return -- (CL1) not a record of this client's
+	elseif p.Off == true then
+		rec.Off = true
+		if not rec.End then
+			S.Restarts[p.Id] = nil -- (CL2) the record died before this player's End: the End is today's card
+		end
+	elseif p.Go == true then
+		if rec.Off or rec.Declined or rec.Go then
+			return
+		end
+		rec.Go = { Floor = p.Floor, In = p.In, At = now }
+		local shown = S.End ~= nil and S.EndRunId == p.Id and U.End and U.End.Root.Visible
+		if not shown then
+			-- (CL4, owner Q2) the note comes back on its own: not while the player is in a run or an obby match
+			if rec.End and not H.runAttr() and not H.inMatch() then
+				S.End, S.EndAt, S.EndRunId, S.EndCompact, S.EndHidden = rec.End, rec.EndAt, p.Id, false, nil
+			else
+				rec.NoteDead = true
+			end
+		end
+	end
+	R.refresh()
+end
+
+-- the End card's live record (its run's, the row still owed), else nil: today's card
+function R.endRecord(now)
+	local rec = S.End and S.EndRunId and S.Restarts[S.EndRunId] or nil
+	if not rec or rec.End ~= S.End or rec.Off or rec.Declined or rec.NoteDead or not rec.Role then
+		return nil
+	end
+	if not rec.ForAt and not rec.Go and now - (rec.EndAt or now) >= K.RESTART_WAIT_MAX then
+		return nil -- (D-C13) a For that never came: today's rule
+	end
+	return rec
+end
+
+-- when the End card hides by itself: today's 14 s; a restart card: the wait (50 s at most), the window from the For, and
+-- after a Go its start plus 3 s (CL5)
+function R.endDeadline(now)
+	local rec = R.endRecord(now)
+	if not rec then
+		return S.EndAt + K.END_SECONDS
+	end
+	local d = rec.ForAt and (rec.ForAt + rec.For) or (S.EndAt + K.RESTART_WAIT_MAX)
+	if rec.Go then
+		d = math.max(d, rec.Go.At + rec.Go.In + K.RESTART_HOLD)
+	end
+	return d
+end
+
+-- the row's state: "note" (a Go with a count), "member", "wait" (the leader before the For), "planks", "locked"
+function R.restartKind(rec, now)
+	if rec.Go then
+		return rec.Go.In >= 1 and "note" or "locked"
+	end
+	if rec.Role == "Member" then
+		return "member"
+	end
+	if not rec.ForAt then
+		return rec.Role == "Leader" and "wait" or "locked"
+	end
+	if now >= rec.ForAt + rec.For - K.RESTART_LOCK or (rec.TapAt and now - rec.TapAt < K.RESTART_UNLOCK) then
+		return "locked"
+	end
+	return "planks"
+end
+
+-- the note's words: "Floor N starts in N", never 0 (D-C7)
+function R.noteWords(rec, now)
+	local left = math.max(1, math.ceil(rec.Go.In - (now - rec.Go.At) - 1e-6))
+	return "Floor " .. rec.Go.Floor .. " starts in " .. left, "Starts in " .. left
+end
+
+-- the row's items for BattleController.ResultTemplate's opts.Actions (Key: what a rebuild follows)
+function R.restartItems(rec, kind)
+	local leave = { Name = "EndLeaveButton", Text = "Leave", Kind = "stone", Fixed = true, OnPress = function()
+		R.restartLeave(rec)
+	end }
+	if kind == "note" then
+		local full, short = R.noteWords(rec, os.clock())
+		return { Key = "N" .. rec.Id .. "/" .. rec.Go.Floor, Timer = false, Items = { leave, { Name = "EndLine", Line = true, Text = full, Short = short } } }
+	end
+	if kind == "member" then
+		return { Key = "M" .. rec.Id, Timer = true, Items = { leave, { Name = "EndLine", Line = true, Muted = true, Text = "The leader picks what's next", Short = "Leader picks next" } } }
+	end
+	if kind == "wait" then
+		return { Key = "W" .. rec.Id, Timer = true, Items = { leave, { Name = "EndWaitBlock", Kind = "locked", Text = "Waiting for your party", Short = "Waiting for party" } } }
+	end
+	local nextF = rec.Next
+	local items = { leave, { Name = "EndAgainButton", Text = "Again", Kind = nextF and "stone" or "green", Fixed = nextF ~= nil, OnPress = function()
+		R.restartTap(rec, "Again")
+	end } }
+	if nextF then
+		items[3] = { Name = "EndNextButton", Text = "Next floor", Kind = "green", OnPress = function()
+			R.restartTap(rec, "Next")
+		end }
+	end
+	return { Key = "P" .. rec.Id .. "/" .. tostring(nextF), Timer = true, Items = items }
+end
+
+-- the row's paint in place: the locks, the note's count, the timer (full in the wait, then the window from the For)
+function R.paintRow(BC, rec, kind, now)
+	local locked = {}
+	if kind == "locked" then
+		locked.EndAgainButton, locked.EndNextButton = true, true
+	end
+	locked.EndWaitBlock = true
+	local line = nil
+	if kind == "note" and U.EndActions.Lines.EndLine then
+		local full, short = R.noteWords(rec, now)
+		line = { EndLine = (U.EndActions.Rung >= 3) and short or full }
+	end
+	if type(BC.PaintResultActions) == "function" then
+		BC.PaintResultActions(U.EndActions, { Locked = locked, Line = line })
+	end
+	if U.EndActions.Timer and type(BC.PaintResultTimer) == "function" then
+		BC.PaintResultTimer(U.EndActions, rec.ForAt and (1 - (now - rec.ForAt) / rec.For) or 1)
+	end
+end
+
+-- the leader's or solo player's tap: sent once, the planks locked until the Go or 1.5 s (CL7)
+function R.restartTap(rec, action)
+	local now = os.clock()
+	if R.endRecord(now) ~= rec or R.restartKind(rec, now) ~= "planks" then
+		return
+	end
+	rec.TapAt = now
+	H.request(action, rec.Id)
+	R.refresh()
+end
+
+-- one decline (CL6): "Stay", false, id; repeated by H.restartTick until the Off, RESTART_SENDS in all
+function H.restartSend(rec)
+	if rec.Off or (rec.Sends or 0) >= K.RESTART_SENDS then
+		return
+	end
+	rec.Sends = (rec.Sends or 0) + 1
+	rec.NextSendAt = os.clock() + K.RESTART_REPEAT
+	H.request("Stay", false, rec.Id)
+end
+
+-- Leave (D-C5): the decline at once, the card closes; for the leader it is the cancel (CL8)
+function R.restartDecline(rec)
+	if rec.Declined then
+		return
+	end
+	rec.Declined = true
+	H.restartSend(rec)
+	if S.EndRunId == rec.Id then
+		S.End = nil
+	end
+end
+
+function R.restartLeave(rec)
+	R.restartDecline(rec)
+	R.refresh()
+end
+
+-- the decline's repeats (also after the card has gone)
+function H.restartTick(now)
+	for _, rec in pairs(S.Restarts) do
+		if rec.Declined and not rec.Off and (rec.Sends or 0) < K.RESTART_SENDS and now >= (rec.NextSendAt or 0) then
+			H.restartSend(rec)
+		end
+	end
+end
+
+-- (CL3) the note is on screen: the End card drawn, its gui on, no CL3 window over it, not in an obby match
+function H.onScreen()
+	if not (U.End and U.End.Root.Visible and U.RunGui and U.RunGui.Enabled) or H.inMatch() or S.Open then
+		return false
+	end
+	local menu = H.controller("MenuController")
+	local okMenu, menuOpen = pcall(function()
+		return menu and type(menu.IsOpen) == "function" and menu.IsOpen()
+	end)
+	if okMenu and menuOpen then
+		return false
+	end
+	for _, name in ipairs(K.RESTART_WINDOWS) do
+		local m = H.controller(name)
+		local okOpen, open = pcall(function()
+			return m and type(m.IsOpen) == "function" and m.IsOpen()
+		end)
+		if okOpen and open then
+			return false
+		end
+	end
+	return true
+end
+
+-- a member's note after a Go (CL4, CL6): the ack once, on screen within 0.7 s; not on screen by then: no note, nothing
+-- sent; the note taken off the screen before the start: the decline. The leader never acks (their tap was it)
+function R.restartNote(now)
+	local rec = R.endRecord(now)
+	if not (rec and rec.Go and rec.Role == "Member") then
+		return
+	end
+	local on = H.onScreen()
+	if not rec.Acked then
+		if on and now - rec.Go.At <= K.RESTART_ACK then
+			rec.Acked = true
+			H.request("Stay", true, rec.Id)
+		elseif now - rec.Go.At > K.RESTART_ACK then
+			rec.NoteDead = true
+			R.refresh()
+		end
+	elseif not on and now < rec.Go.At + rec.Go.In then
+		R.restartDecline(rec)
+		R.refresh()
+	end
 end
 
 ----------------------------------------------------------------------
@@ -4823,6 +5188,8 @@ function R.onState(kind, payload)
 		R.refresh()
 	elseif kind == "Enter" then
 		H.safe("enter", R.enter, payload)
+	elseif kind == "Restart" then
+		R.onRestart(payload)
 	elseif kind == "Loot" then
 		S.Loot = payload
 		local t = S.Totals
@@ -4874,9 +5241,18 @@ function R.onState(kind, payload)
 			R.fade(payload)
 		end
 	elseif kind == "End" then
+		S.EndRunId = S.Run and S.Run.RunId or nil -- (held-calls I2 cards, CL1: End payloads carry no RunId; S.Run goes below)
 		S.EndRooms = S.Run and tonumber(S.Run.RoomCount) or S.EndRooms -- (the End card's "Rooms cleared 2 / 4")
 		S.End = (not R.showLoss(payload)) and payload or nil
 		S.EndAt = os.clock()
+		S.EndSerial = S.EndSerial + 1
+		local rec = S.EndRunId and S.Restarts[S.EndRunId] or nil
+		if rec and rec.EndAt then
+			S.Restarts[S.EndRunId], rec = nil, nil -- (one End per record: one that had its End is an earlier run's)
+		end
+		if rec then
+			rec.End, rec.EndAt = S.End, S.EndAt -- (CL2: the role's row from the End's first frame; CL4: the note comes back from it)
+		end
 		S.EndCompact = false -- (U9-7 look) a new result shows its reason line again until it must drop it (R.place)
 		S.Run = nil
 		S.PhaseKey = nil
