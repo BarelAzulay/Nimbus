@@ -476,8 +476,11 @@ local function c3Scenarios(S, E)
 				if o:IsA("GuiButton") then
 					C3.tall(o, tag)
 					green = green + (C3.kind(o) == "green" and 1 or 0)
-					local x0, y0 = o.AbsolutePosition.X, o.AbsolutePosition.Y
-					T.check(math.abs(x0 - math.floor(x0 + 0.5)) < 0.02 and math.abs(y0 - math.floor(y0 + 0.5)) < 0.02, tag .. ": " .. n .. " on whole screen px", fmt("%.2f,%.2f", x0, y0))
+					-- (on whole design px inside the card: the card itself sits where today's card sits, which the mock puts on
+					-- a fractional screen px at a fractional scale, OK included)
+					local k = math.max(1e-6, E.scaleOf(o))
+					local dx, dy = (o.AbsolutePosition.X - c.Root.AbsolutePosition.X) / k, (o.AbsolutePosition.Y - c.Root.AbsolutePosition.Y) / k
+					T.check(math.abs(dx - math.floor(dx + 0.5)) < 0.02 and math.abs(dy - math.floor(dy + 0.5)) < 0.02, tag .. ": " .. n .. " on whole design px inside the card", fmt("%.2f,%.2f", dx, dy))
 				end
 				for _, key in ipairs(clear) do
 					T.check(not E.overlap(E.grow(E.rect(o), key.gap or 0), key.r), tag .. ": " .. n .. " clear of " .. key.name, E.show(E.rect(o)) .. " / " .. E.show(key.r))
@@ -498,6 +501,7 @@ local function c3Scenarios(S, E)
 					MC._TouchButtons(true)
 				end
 				KC.advance(0.4)
+				local keys = #keyBoxes()
 				for _, st in ipairs(DSTATES) do
 					local id = C3.dungeon(st[2])
 					if st[2].go then
@@ -510,6 +514,8 @@ local function c3Scenarios(S, E)
 						rowLook(tag .. " " .. st[1], c, st[3], st[4], st[5], keyBoxes())
 					end
 					C3.dClean(id)
+					-- (a row over RUN / DASH: the keys step aside while it shows, as a phone's End card's do) back once it goes
+					T.check(#keyBoxes() == keys, tag .. " " .. st[1] .. ": the RUN / DASH keys show again once the card goes", fmt("%d of %d", #keyBoxes(), keys))
 				end
 				C3.dungeon({ open = false })
 				local c = C3.dCard()
@@ -522,6 +528,13 @@ local function c3Scenarios(S, E)
 					MC._TouchButtons(true)
 				end
 				KC.advance(0.4)
+				local keys = #keyBoxes()
+				-- today's card's height here (no Lead: today's ladder): where even it does not fit its room, the row's card
+				-- is the ladder's last rung (Micro-B) and no taller than today's (D-C9: Micro-B fits wherever today's Micro does)
+				C3.obby({ lead = false })
+				local today = C3.oCard()
+				local todayH = today and today.Root:GetAttribute("PanelH")
+				C3.oClean()
 				for _, st in ipairs(OSTATES) do
 					C3.obby({ lead = st[2].lead, next = st[2].next })
 					if st[2].note then
@@ -532,7 +545,10 @@ local function c3Scenarios(S, E)
 					if T.check(c ~= nil and c.Row ~= nil and c.Row ~= "none", tag .. " " .. st[1] .. ": the result card shows its restart row", c and tostring(c.Row) or "no card") then
 						cases = cases + 1
 						local room, ph = c.Root:GetAttribute("Room"), c.Root:GetAttribute("PanelH")
-						T.check(type(room) == "number" and type(ph) == "number" and ph <= room + 0.5, tag .. " " .. st[1] .. ": the card fits its room (" .. tostring(c.Tier) .. ")", fmt("%s / %s", tostring(ph), tostring(room)))
+						local short = type(todayH) == "number" and type(room) == "number" and todayH > room + 0.5
+						T.check(type(room) == "number" and type(ph) == "number" and (ph <= room + 0.5 or (short and c.Tier == "Micro-B" and ph <= todayH + 0.5)),
+							tag .. " " .. st[1] .. ": the card fits its room, or (where today's card does not either) is Micro-B and no taller than today's (" .. tostring(c.Tier) .. ")",
+							fmt("%s / room %s / today's %s", tostring(ph), tostring(room), tostring(todayH)))
 						local clear = keyBoxes()
 						local x = C3.oX(c)
 						if x and E.shown(x) then
@@ -544,6 +560,7 @@ local function c3Scenarios(S, E)
 						end
 					end
 					C3.oClean()
+					T.check(#keyBoxes() == keys, tag .. " " .. st[1] .. ": the RUN / DASH keys show again once the card goes", fmt("%d of %d", #keyBoxes(), keys))
 				end
 				C3.obby({ lead = false })
 				local c = C3.oCard()
@@ -604,6 +621,18 @@ local function c3Scenarios(S, E)
 			s = C3.sent(from)
 			T.check(open and C3.count(s, "DungeonRequest", "Stay", true) == 0, tag .. ": the Index window over the card: no ack", (open and "" or "the window did not open; ") .. C3.says(s))
 			E.closeAll()
+			C3.dClean(id)
+			-- the window closed 1.0 s after the Go: too late (0.7 s), no ack, the note dropped
+			id = C3.dungeon({ role = "Member" })
+			open = C3.openWindow()
+			from = C3.mark()
+			C3.restart({ Id = id, Go = true, Floor = 4, In = 3 })
+			KC.advance(1.0)
+			E.closeAll()
+			KC.advance(0.6)
+			s = C3.sent(from)
+			local c = C3.dCard()
+			T.check(open and C3.count(s, "DungeonRequest", "Stay", true) == 0 and (c == nil or c.EndLine == nil), tag .. ": on screen only 1.0 s after the Go: no ack, no note (the 0.7 s window)", (open and "" or "the window did not open; ") .. C3.says(s) .. (c and (" row " .. tostring(c.Row)) or ""))
 			C3.dClean(id)
 			id = C3.dungeon({ role = "Member" })
 			lp:SetAttribute("InMatch", true)
@@ -782,10 +811,12 @@ local function c3Scenarios(S, E)
 	------------------------------------------------------------------------------------------------------------------
 	S.hc_i2_cards_early = guarded("hc_i2_cards_early", function()
 		E.at(1280, 720, false, "hc_i2_cards_early", function(tag)
+			-- (the leader's first frame is the wait, CL12 and the owner's Q-I2-1 (b): the plan's "the leader's locked planks"
+			-- is read as the locked wait block; solo has no wait, its planks are locked until its For)
 			local id = C3.dungeon({ role = "Leader", hold = true })
 			local c = C3.dCard()
-			T.check(c ~= nil and c.EndLeaveButton ~= nil and C3.kind(c.EndNextButton) == "locked" and C3.kind(c.EndAgainButton) == "locked" and c.OkButton == nil,
-				tag .. ": the End's first frame: the leader's row, the planks locked, no OK", c and tostring(c.Row) or "no card")
+			T.check(c ~= nil and c.EndLeaveButton ~= nil and C3.kind(c.EndWaitBlock) == "locked" and c.EndNextButton == nil and c.OkButton == nil,
+				tag .. ": the End's first frame: the leader's row (Leave and the locked wait block), no OK", c and tostring(c.Row) or "no card")
 			local first = c and E.rect(c.Root)
 			KC.advance(0.3)
 			C3.restart({ Id = id, Open = true, Role = "Leader", Floor = 3, Next = 4, For = 30 })
@@ -813,6 +844,20 @@ local function c3Scenarios(S, E)
 			c = C3.dCard()
 			T.check(c ~= nil and c.EndLine ~= nil, tag .. ": a member's first frame: the member line", c and tostring(c.Row) or "no card")
 			C3.dClean(id)
+			-- an id seen again (a server's run count starts again): the earlier run's record never takes the new run's End.
+			-- A new birth Open after an Off is a new record; an End with no birth Open after a record that had its End is today's
+			id = C3.dungeon({ role = "Member", id = "D790" })
+			C3.dClean(id)
+			C3.dungeon({ role = "Leader", id = "D790", hold = true })
+			c = C3.dCard()
+			T.check(c ~= nil and c.EndLeaveButton ~= nil and c.OkButton == nil, tag .. ": the same id after an Off, with its birth Open: the new run's row", c and tostring(c.Row) or "no card")
+			KC.advance(0.3)
+			lp:SetAttribute("InBattle", nil)
+			KC.advance(1)
+			C3.dungeon({ id = "D790", open = false })
+			c = C3.dCard()
+			T.check(c ~= nil and c.OkButton ~= nil and c.EndLeaveButton == nil, tag .. ": the same id again with no birth Open: today's card, not the earlier run's row", c and tostring(c.Row) or "no card")
+			C3.dClean("D790")
 		end)
 		KC.flushErrors("hc_i2_cards_early")
 		KC.flushWarnings("hc_i2_cards_early")
@@ -873,7 +918,7 @@ local function c3Scenarios(S, E)
 				C3.ended({ lead = me, restart = { Level = "Medium", In = 3 } })
 				KC.advance(0.4)
 				oc = C3.oCard()
-				T.check(oc and oc.ResultLine and C3.textOf(oc.ResultLine):find("Medium starts in") ~= nil, tag .. ": obby: the Restart shows the note", oc and C3.textOf(oc.ResultLine) or "")
+				T.check(oc and oc.ResultLine and oneOf(C3.textOf(oc.ResultLine), "Medium starts in 3|Starts in 3|Medium starts in 2|Starts in 2"), tag .. ": obby: the Restart shows the note (or its short form)", oc and C3.textOf(oc.ResultLine) or "")
 				local x = C3.oX(oc)
 				from = C3.mark()
 				if x then
