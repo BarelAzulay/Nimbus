@@ -10580,7 +10580,7 @@ end
 -- (BattleController.ResultTemplate). opts: W (design px), F (the card's scale on the screen: the readability floor and the
 -- 44 px touch pad), Compact (a phone), Landscape, Cols (stat columns; default: two on a phone card 440 wide inside),
 -- NoReason (no reason line: a landscape phone's End card where it has no room), OnOk.
--- (held-calls I2 cards) opts.Actions: the restart row in OK's place and height instead of OK (Hud.BuildActions; no
+-- (held-calls I2 cards) opts.Actions: the restart row in OK's place and height instead of OK (Hud.BuildResultRow; no
 -- opts.Actions: today's OK, unchanged)
 -- -> { H = the content's height (the caller adds its lip), Ok, Segs = OK's five lip parts, ReasonRow = the reason line + gap,
 --    Actions = the row's handle (opts.Actions only; Ok nil then) }
@@ -10744,8 +10744,8 @@ function Hud.BuildResult(body, M, opts)
 	-- OK: the card's one green action across its whole inside width; its lip in five parts is the auto-close timer
 	local okH = compact and (landscape and 40 or 44) or 50
 	if type(opts.Actions) == "table" then
-		-- (held-calls I2 cards) the restart row in OK's box, at OK's height (Hud.BuildActions); the card keeps its height
-		local row = Hud.BuildActions(body, opts.Actions, { X = P, Y = y, W = inner, H = okH, F = opts.F or 1 })
+		-- (held-calls I2 cards) the restart row in OK's box, at OK's height (Hud.BuildResultRow); the card keeps its height
+		local row = Hud.BuildResultRow(body, opts.Actions, { X = P, Y = y, W = inner, H = okH, F = opts.F or 1 })
 		y = y + okH + P
 		if y % 2 == 1 then
 			y = y + 1
@@ -10804,7 +10804,7 @@ function Hud.PaintTimer(t, frac)
 	end
 	t.lit = k
 	for i, s in ipairs(t.segs) do
-		-- (held-calls I2 cards) a restart row's timer (Hud.BuildActions): a piece knows its part and its plank's colours
+		-- (held-calls I2 cards) a restart row's timer (Hud.BuildResultRow): a piece knows its part and its plank's colours
 		local part, c = t.part and t.part[s] or i, t.colors and t.colors[s]
 		s.BackgroundColor3 = (part <= k) and (c and c[1] or SIGN.GrassLip) or (c and c[2] or SIGN.Grass)
 	end
@@ -10876,7 +10876,7 @@ end
 -- 5-part timer across the row's lips (D-C4: part i covers the i-th fifth of the row, each plank's Lip holds its pieces,
 -- Seg<i>). -> the handle: { Frame, Items, Kinds, Lines, Rung, segs, count, lit, part, colors, Timer } (PaintResultTimer /
 -- PaintResultActions take it)
-function Hud.BuildActions(body, A, g)
+function Hud.BuildResultRow(body, A, g)
 	local f = max(0.05, g.F or 1)
 	local fpx = math.ceil(Hud.FloorPx() / f - 1e-6)
 	local frame = make("Frame", { Name = "Actions", BackgroundTransparency = 1, Position = UDim2.fromOffset(g.X, g.Y), Size = UDim2.fromOffset(g.W, g.H) }, body)
@@ -10958,7 +10958,7 @@ end
 
 -- (held-calls I2 cards) a restart row's state in place (no rebuild): state.Locked = { [name] = true } paints those
 -- planks in the locked look (the rest in their built kind), state.Line = { [name] = text } sets a line's words
-function Hud.PaintActions(handle, state)
+function Hud.PaintResultRow(handle, state)
 	if type(handle) ~= "table" or type(handle.Items) ~= "table" then
 		return
 	end
@@ -15761,7 +15761,7 @@ end
 -- (held-calls I2 cards) a restart row built by ResultTemplate (opts.Actions; the template's return .Actions) repainted in
 -- place: state.Locked = { [plank name] = true } (the locked look, no taps), state.Line = { [line name] = text }
 function BattleController.PaintResultActions(handle, state)
-	Hud.PaintActions(handle, state)
+	Hud.PaintResultRow(handle, state)
 end
 
 -- (keys look r3) a card that hangs under the enemy list (DungeonController's run chip, dropped there on a phone) asks for px
