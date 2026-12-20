@@ -403,7 +403,32 @@ local function c3Scenarios(S, E)
 	function C3.textOf(o)
 		return o and tostring(o.Text) or "nil"
 	end
-	-- a text reads whole (one line at its real width, or wrapped on purpose) at 18 design px or more
+	-- (c4, the renderer's "overflow their box": "Leader picks next" on two lines in a 30 design px line box) a text's lines at
+	-- real widths: every line inside the box's width and the lines (TextSize each) inside its height, padding taken off
+	function C3.linesFit(o)
+		local k = math.max(1e-6, E.scaleOf(o))
+		local Theme = E.shared("Theme")
+		local font = (Theme and type(Theme.FontOf) == "function" and Theme.FontOf(o)) or o.Font
+		local size = o.TextSize * k
+		local pad = o:FindFirstChildOfClass("UIPadding")
+		local w = o.AbsoluteSize.X - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * k or 0)
+		local h = o.AbsoluteSize.Y - (pad and (pad.PaddingTop.Offset + pad.PaddingBottom.Offset) * k or 0)
+		local function width(s)
+			return SmokeCommon.RealWidth(s, size, font, true) or 0
+		end
+		local n, line, widest = 1, "", 0
+		for word in tostring(E.capsOf(o)):gmatch("%S+") do
+			local try = (line == "") and word or (line .. " " .. word)
+			if o.TextWrapped and line ~= "" and width(try) > w + 0.5 then
+				n, line = n + 1, word
+			else
+				line = try
+			end
+			widest = math.max(widest, width(line))
+		end
+		return widest <= w + 0.5 and n * size <= h + 0.5, fmt("'%s' %d line(s) of %.1f px, widest %.1f, in %.1f x %.1f", C3.textOf(o), n, size, widest, w, h)
+	end
+	-- a text reads whole (one line at its real width, or wrapped on purpose) at 18 design px or more, its lines inside its box
 	function C3.readable(o, tag)
 		T.check(o.TextSize >= 18 - 1e-6, tag .. ": " .. o.Name .. "'s words at 18 design px or more", fmt("%s %d", C3.textOf(o), o.TextSize))
 		if not o.TextWrapped then
@@ -412,6 +437,8 @@ local function c3Scenarios(S, E)
 		else
 			T.check(o.TextFits ~= false and not tostring(o.Text):find("%.%.%.$"), tag .. ": " .. o.Name .. "'s two lines fit", C3.textOf(o))
 		end
+		local okL, whyL = C3.linesFit(o)
+		T.check(okL, tag .. ": " .. o.Name .. "'s lines fit its box (width and height) at real widths", whyL)
 	end
 	-- a plank is 44 screen px tall, or a clear pad on it is
 	function C3.tall(b, tag)
@@ -653,6 +680,20 @@ local function c3Scenarios(S, E)
 			T.check(C3.count(s, "ObbyPick", "Easy", "Stay") == 1, tag .. ": obby: a member's note on screen: one ObbyPick(\"Easy\", \"Stay\")", C3.says(s))
 			local c = C3.oCard()
 			T.check(c ~= nil and c.Row == "note", tag .. ": obby: the note stays with the server's Stay", c and tostring(c.Row) or "no card")
+			C3.oClean()
+			-- (c4: the obby half had no negative case; mutants M-A1o / M-A2o went green) a window over the obby note blocks the
+			-- ack (CL3), and a note on screen only 1.0 s after the Restart is too late (the 0.7 s window): no ack either way
+			C3.obby({ lead = 77 })
+			local openO = C3.openWindow()
+			from = C3.mark()
+			C3.ended({ lead = 77, restart = { Level = "Easy", In = 3 } })
+			KC.advance(1.0)
+			s = C3.sent(from)
+			T.check(openO and C3.count(s, "ObbyPick", "Easy", "Stay") == 0, tag .. ": obby: the Index window over the note: no ack", (openO and "" or "the window did not open; ") .. C3.says(s))
+			E.closeAll()
+			KC.advance(0.6)
+			s = C3.sent(from)
+			T.check(openO and C3.count(s, "ObbyPick", "Easy", "Stay") == 0, tag .. ": obby: on screen only 1.0 s after the Restart: no ack (the 0.7 s window)", (openO and "" or "the window did not open; ") .. C3.says(s))
 			C3.oClean()
 		end)
 		KC.flushErrors("hc_i2_cards_ack")
@@ -926,6 +967,26 @@ local function c3Scenarios(S, E)
 				end
 				KC.advance(0.5)
 				T.check(C3.count(C3.sent(from), "LeaveMatch") == 0, tag .. ": obby: the leader's X is not a cancel", C3.says(C3.sent(from)))
+			end
+			C3.oClean()
+			-- (c4: the obby half had no unlock case; mutant M-T1o went green) no Restart in 1.5 s after the tap: the planks unlock
+			-- and a tap sends again (CL7)
+			C3.obby({ lead = true, next = "Medium" })
+			oc = C3.oCard()
+			from = C3.mark()
+			if T.check(oc and oc.ResultNextButton, tag .. ": obby: the leader's planks (unlock case)", oc and tostring(oc.Row) or "no card") then
+				Mock.Click(oc.ResultNextButton)
+				KC.advance(0.3)
+				oc = C3.oCard()
+				T.check(oc and C3.kind(oc.ResultNextButton) == "locked", tag .. ": obby: the tap locks the planks", oc and C3.kind(oc.ResultNextButton) or "no card")
+				C3.step(1.4)
+				oc = C3.oCard()
+				T.check(oc and C3.kind(oc.ResultNextButton) == "green", tag .. ": obby: no Restart in 1.5 s: unlocked", oc and C3.kind(oc.ResultNextButton) or "no card")
+				if oc and oc.ResultNextButton then
+					Mock.Click(oc.ResultNextButton)
+				end
+				KC.advance(0.3)
+				T.check(C3.count(C3.sent(from), "ObbyPick", "Medium", "Restart") == 2, tag .. ": obby: a tap after the unlock sends again", C3.says(C3.sent(from)))
 			end
 			C3.oClean()
 		end)
