@@ -10901,7 +10901,10 @@ function Hud.BuildResultRow(body, A, g)
 		local text, size, lines, rung = Hud.FitWords(it, room, it.Line and g.H or (g.H - K.PLANK_LIP), fpx) -- (a plank's words sit on its face)
 		handle.Rung = max(handle.Rung, rung)
 		if it.Line then
-			local l = label(frame, text, "Heading", size, { Name = it.Name, Position = UDim2.fromOffset(x, 0), Size = UDim2.fromOffset(w, g.H - K.PLANK_LIP),
+			-- (c4) two lines get a box as tall as they are, about the face's centre (inside the row's g.H)
+			local faceH = g.H - K.PLANK_LIP
+			local lineH = (lines > 1) and min(g.H, max(faceH, math.ceil(lines * size) + 2)) or faceH
+			local l = label(frame, text, "Heading", size, { Name = it.Name, Position = UDim2.fromOffset(x, floor((faceH - lineH) / 2)), Size = UDim2.fromOffset(w, lineH),
 				TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = lines > 1, TextColor3 = it.Muted and KB.Muted or KB.Ink })
 			l:SetAttribute("FitRung", rung)
 			handle.Lines[it.Name] = l

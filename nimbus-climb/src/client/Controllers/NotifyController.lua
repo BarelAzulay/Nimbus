@@ -2577,12 +2577,15 @@ function RS.fillRow(kind, now)
 	local x = edge
 	for i, it in ipairs(items) do
 		local w = widths[i]
-		local text, size, lines, rung = RS.fit(it, w - (it.Line and 8 or 16), it.Line and H or (H - lip))
+		-- (c4) a line may take two lines in the row's slot (rows.Row, 40 design: D-C8's "a row 40 tall"); its box grows to
+		-- its lines about the row's centre (two lines at 18 overflowed the 30 design row before), still inside the slot
+		local text, size, lines, rung = RS.fit(it, w - (it.Line and 8 or 16), it.Line and (RS.Slot or H) or (H - lip))
 		RS.Rung = math.max(RS.Rung, rung)
 		if it.Line then
+			local lineH = (lines > 1) and math.max(H, math.ceil(lines * size) + 2) or H
 			local l = newText(frame, it.Name, text, "Heading", size, it.Muted and SIGN.TextMuted or SIGN.Text, {
-				Position = UDim2.fromOffset(x, 0),
-				Size = UDim2.fromOffset(w, H),
+				Position = UDim2.fromOffset(x, math.floor((H - lineH) / 2)),
+				Size = UDim2.fromOffset(w, lineH),
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextWrapped = lines > 1,
 			})
@@ -2654,6 +2657,7 @@ end
 function RS.mount(inner, L, rows, kind)
 	-- (the stat rows' box: 2 px in from each side, a row's height less its gap)
 	RS.H = rows.Row - rows.RowGap
+	RS.Slot = rows.Row -- (c4) the row's slot: a line's two lines may use it (RS.fillRow)
 	RS.W = (rows.W or RESULT_W) - 12
 	RS.Frame = newFrame(inner, "Actions", {
 		Position = UDim2.fromOffset(2, L.ActionsY + 2),
