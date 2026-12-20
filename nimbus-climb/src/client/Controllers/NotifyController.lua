@@ -2787,14 +2787,17 @@ end
 
 -- the card's Actions frame (buildResults: the layout gave it its rows)
 function RS.mount(inner, L, rows, kind)
-	-- (the stat rows' box: 2 px in from each side.) (fix round 1) The planks 40 design tall (36 in Micro-B, the Tokens row's
-	-- 40 slot): at a row's height less its gap (30) their words' ink touched the lip at 0.8; 40 leaves 4 screen px. The slot
-	-- "A" gives the row is its Row + 5 (45 / 50), "B" its Row (40)
-	RS.H = (L.Act == "B") and (rows.Row - 4) or 40
+	-- (the stat rows' box: 2 px in from each side.) (fix round 1) The planks 40 design tall: at a row's height less its gap
+	-- (30) their words' ink touched the lip at 0.8; 40 leaves 4 screen px. The slot "A" gives the row is its Row + 5
+	-- (45 / 50). Micro-B (the row in the Tokens row's 40 slot, right under the banner): 35 tall, 5 down, so the plank's
+	-- 5 px wood starts where a stat row's wood would (at 36 from 2 down it met the banner) and its lip ends on the slot's foot
+	local microB = L.Act == "B"
+	local edge = CloudUI.SignMetrics.Edge
+	RS.H = microB and (rows.Row - edge) or 40
 	RS.Slot = rows.Row -- (c4) the row's slot: a line's two lines may use it (RS.fillRow)
 	RS.W = (rows.W or RESULT_W) - 12
 	RS.Frame = newFrame(inner, "Actions", {
-		Position = UDim2.fromOffset(2, L.ActionsY + 2),
+		Position = UDim2.fromOffset(2, L.ActionsY + (microB and (edge - 1) or 2)),
 		Size = UDim2.new(1, -4, 0, RS.H),
 	})
 	PixelCrisp.Box(RS.Frame) -- (fix round 1) on whole screen px of the card, as the stat rows
@@ -3344,8 +3347,9 @@ local function buildResults(data)
 	end
 
 	-- footer: countdown to the lobby
+	-- (fix round 1) Micro-B: 3 px of the card's slack under the footer go above it, clear of the row's planks and shadow
 	local footer = newText(inner, "Footer", "", "Toast", 19, SIGN.TextMuted, {
-		Position = UDim2.fromOffset(0, footY),
+		Position = UDim2.fromOffset(0, footY + ((L.Act == "B") and 3 or 0)),
 		Size = UDim2.new(1, 0, 0, FOOT_H),
 		TextXAlignment = Enum.TextXAlignment.Center,
 	})
