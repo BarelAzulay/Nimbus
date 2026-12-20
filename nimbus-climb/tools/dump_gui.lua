@@ -4799,6 +4799,7 @@ do
 		if v ~= "end" or not DUNGEON_STATES[x] then
 			return innerDungeonI2(view, extra, ...)
 		end
+		homeRealMeasure(req("shared/Theme")) -- (fix round 1) the rows' words at the renderer's real widths
 		local role = (x == "member" or x == "note") and "Member" or ((x == "solo" or x == "solocount") and "Solo" or "Leader")
 		local nextF = (x ~= "nonext") and 4 or nil
 		local ok, err = pcall(HCF.filtered, function(name, args, send, remote)
@@ -4838,6 +4839,8 @@ do
 		if o ~= "win" or not RESULT_STATES[x] then
 			return innerResultsI2(outcome, sub, ...)
 		end
+		-- (fix round 1) the rows weigh their words by Theme.Measure: the renderer's real widths, as the game's GetTextSize
+		homeRealMeasure(req("shared/Theme"))
 		local me = LocalPlayer.UserId
 		local lead = (x == "member" or x == "note" or x == "nolead") and 77 or me
 		local nextId = (x == "unlock") and "Medium" or ((x == "longnext") and "Extreme" or nil)

@@ -2544,6 +2544,21 @@ function R.place(view)
 		if strips > 0 then
 			y = math.max(y, strips + 2)
 		end
+		-- (held-calls I2 cards, fix round 1) a touch screen's restart card (a tablet, 1024 x 600 to 1366 x 1024; the level-ups
+		-- card is taller) never reaches Roblox's jump button (a thumb for a plank lands on the jump): up to end 8 px over the
+		-- button where it stays under the strips, else left of it
+		local jb = (S.End ~= nil and R.endRecord(os.clock()) ~= nil) and H.jumpBox(w, h) or nil
+		if jb then
+			local bottom = top + y + endH * f
+			if x < jb.x1 + 8 and jb.x0 < x + K.END_W * f + 8 and top + y < jb.y1 + 8 and jb.y0 < bottom + 8 then
+				local up = math.floor(jb.y0 - 8 - endH * f) - top
+				if up >= (strips > 0 and (strips + 2) or 0) then
+					y = up
+				else
+					x = math.floor(jb.x0 - 8 - K.END_W * f)
+				end
+			end
+		end
 		U.End.Root.Position = UDim2.fromOffset(x, y)
 		local vitals = R.vitalsSlot(top)
 		local x1, y0, y1 = x + K.END_W * f, top + y, top + y + endH * f
@@ -2566,6 +2581,22 @@ function R.place(view)
 		U.Card.Root.Position = UDim2.fromOffset(x0, y - top)
 		S.CardMode = "Card"
 	end
+end
+
+-- (held-calls I2 cards, fix round 1) Roblox's jump button in screen px while its touch controls show, else nil:
+-- MovementController's numbers (70 px on a screen whose short side is 500 or less, 20 px off the foot; else 120 px, 90 px
+-- off it; 10 px in from the right past half a button)
+function H.jumpBox(w, h)
+	local okG, shown = pcall(function()
+		return game:GetService("GuiService").TouchControlsEnabled
+	end)
+	if not (UserInputService.TouchEnabled and okG and shown == true) then
+		return nil
+	end
+	local small = math.min(w, h) <= 500
+	local J = small and 70 or 120
+	local bottom = h - (small and 20 or 0.75 * J)
+	return { x0 = w - (1.5 * J + 10), x1 = w - (0.5 * J + 10), y0 = bottom - J, y1 = bottom }
 end
 
 -- (U9-7 look) the End card on a landscape phone, always at the kit's 0.8 (it shrank to 0.7 under the strips: a pixel size of
@@ -3165,11 +3196,16 @@ function R.refresh()
 	U.Chip.Root:SetAttribute("View", view)
 	-- the End card
 	-- (held-calls I2 cards, CL5) a restart card holds through the wait and the window (R.endDeadline); else today's 14 s
-	local endLive = S.End ~= nil and now < R.endDeadline(now)
+	local deadline, capped = nil, false
+	if S.End ~= nil then
+		deadline, capped = R.endDeadline(now)
+	end
+	local endLive = S.End ~= nil and now < deadline
 	if U.End.Root.Visible and S.End ~= nil and not endLive then
 		S.EndHidden = S.EndSerial -- (held-calls I2 cards) a card whose time ran out stays gone: a record that dies later (an
 		-- Off, a dropped note) never brings it back as today's card; only the note-back shows it again (R.onRestart). Keyed
 		-- by the End's own count, not its table or its time (a replay may hand the same table, at the same clock)
+		S.EndCapped = capped and S.EndSerial or nil -- (fix round 1) hidden at today's 14 s in a wait on a short phone
 	end
 	local endShown = endLive and S.EndSerial ~= S.EndHidden and not H.inMatch()
 	U.End.Root.Visible = endShown
@@ -3595,6 +3631,13 @@ function R.onRestart(payload)
 		rec.Role, rec.Floor, rec.Next = p.Role, p.Floor, p.Next
 		if p.For and not rec.ForAt then
 			rec.ForAt, rec.For = now, p.For
+			-- (fix round 1) a card a short phone hid at today's 14 s while the party was still inside
+			-- (R.endDeadline: it had taken the stick, the jump and RUN / DASH) comes back at the For for the owner's window (the
+			-- leader's planks, a member's line), as a member's note comes back at the Go
+			if rec.End and S.End == rec.End and S.EndRunId == p.Id and S.EndCapped == S.EndSerial
+				and S.EndHidden == S.EndSerial and not H.runAttr() and not H.inMatch() then
+				S.EndHidden, S.EndCapped = nil, nil
+			end
 		end
 	elseif not rec then
 		return -- (CL1) not a record of this client's
@@ -3641,10 +3684,16 @@ function R.endDeadline(now)
 		return S.EndAt + K.END_SECONDS
 	end
 	local d = rec.ForAt and (rec.ForAt + rec.For) or (S.EndAt + K.RESTART_WAIT_MAX)
+	-- (fix round 1) a card that takes a short phone's controls (the stick and the jump, RUN / DASH: R.endTouch, R.endKeys)
+	-- holds through the wait no longer than today's 14 s: the planks come back at the For, a member's note at the Go
+	-- (R.onRestart); -> the deadline, and whether this cap set it
+	if not rec.ForAt and not rec.Go and (S.EndTouchOff == true or S.EndKeysOff == true) then
+		return S.EndAt + K.END_SECONDS, true
+	end
 	if rec.Go then
 		d = math.max(d, rec.Go.At + rec.Go.In + K.RESTART_HOLD)
 	end
-	return d
+	return d, false
 end
 
 -- the row's state: "note" (a Go with a count), "member", "wait" (the leader before the For), "planks", "locked"

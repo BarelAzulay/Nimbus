@@ -2289,6 +2289,10 @@ end
 
 -- Count a label up from 0 to `target`. The serial stops it if the card closed meanwhile.
 local function countUp(label, target, delay, seconds, format, serial)
+	if RS.Again then
+		label.Text = format(target) -- (fix round 1) a card built again (its row came or went): the sums at once, no count from 0
+		return
+	end
 	task.spawn(function()
 		task.wait(delay)
 		local started = os.clock()
@@ -2414,6 +2418,10 @@ function RS.kind(now)
 		return "none"
 	end
 	if RS.Pending then
+		-- (fix round 1) the leader's own Restart at In = 0 (the start is the next frame): the planks stay locked, no count
+		if RS.isLeader() and RS.Pending.In < 1 then
+			return "locked"
+		end
 		return "note"
 	end
 	if RS.isLeader() then
@@ -2468,10 +2476,15 @@ function RS.onScreen()
 	return true
 end
 
--- a text's width (design px) in the planks' font, never under the face's 0.56 em, 4% to spare
-function RS.measure(text, role, size)
+-- a text's width (design px) in the planks' font, 4% to spare. (fix round 1) Theme.Measure's own width (TextService's
+-- GetTextSize in game, exact for FredokaOne): the 0.56 em floor read "Play again" 112 px wide for its 91, so every row fell
+-- to its short words ("Again", "Leader picks next") on PC too. Only an unmeasurable text takes the 0.56 em
+function RS.raw(text, role, size)
 	local ok, m = pcall(Theme.Measure, text, role, size)
-	return math.ceil(math.max((ok and typeof(m) == "Vector2") and m.X or 0, #tostring(text) * size * 0.56) * 1.04)
+	return (ok and typeof(m) == "Vector2" and m.X > 0) and m.X or (#tostring(text) * size * 0.56)
+end
+function RS.measure(text, role, size)
+	return math.ceil(RS.raw(text, role, size) * 1.04)
 end
 
 -- (D-C8) the words ladder: the full words on one line at 20 / 18; on two lines at 18 (a face 40 tall or more); the short
@@ -2516,8 +2529,9 @@ function RS.items(kind, now)
 		RS.leave()
 	end }
 	if kind == "note" then
-		local full, short = RS.noteWords(now)
-		return { leave, { Name = "ResultLine", Line = true, Text = full, Short = short } }
+		-- (fix round 1) the note keeps the level's name at every size ("Easy starts in 3", on two lines on a phone)
+		local full = RS.noteWords(now)
+		return { leave, { Name = "ResultLine", Line = true, Text = full } }
 	end
 	if kind == "member" then
 		return { leave, { Name = "ResultLine", Line = true, Muted = true, Text = "The leader picks what's next", Short = "Leader picks next" } }
@@ -2535,6 +2549,10 @@ function RS.items(kind, now)
 end
 
 -- the row's planks and line in the card's Actions frame (built again when the set changes: leader / member / note)
+-- (fix round 1) one text size for the whole row (the D-C8 ladder weighed for the row, not plank by plank: "Again" at 18
+-- beside "Try Medium" at 20 read as two kits); the owner's words wherever they fit beside their neighbour; the planks' wood
+-- on the stat rows' wood (their outer edges line up), two planks sharing the room evenly (even side air), a 44 px pad kept
+-- off the X's pad; every part on whole screen px of the card (PixelCrisp.Box, as the stat rows)
 function RS.fillRow(kind, now)
 	local frame = RS.Frame
 	if not (frame and frame.Parent) then
@@ -2546,60 +2564,148 @@ function RS.fillRow(kind, now)
 	RS.Items, RS.Lines, RS.Rung = {}, {}, 1
 	RS.Set = RS.setKey(kind)
 	local items = RS.items(kind, now)
-	local edge = CloudUI.SignMetrics.Edge
-	local gap = 2 * edge
+	local k = math.max(0.05, currentScale())
+	local edge, lip = CloudUI.SignMetrics.Edge, CloudUI.SignMetrics.Lip
 	local H = RS.H
-	local avail = RS.W - 2 * edge - gap * (#items - 1)
-	local widths = {}
-	if #items == 1 then
-		widths[1] = avail
-	elseif items[1].Fixed then
-		widths[1] = RS.measure(items[1].Text, "Button", 20) + 16
-		widths[2] = avail - widths[1]
-	else
-		local half = math.floor(avail / 2)
-		local fits = RS.measure(items[1].Text, "Button", 18) <= half - 16 and RS.measure(items[2].Text, "Button", 18) <= (avail - half) - 16
-		if fits or not items[2].Need then
-			widths[1], widths[2] = half, avail - half
-		else
-			-- (D-C2) "Try <level>" never shortens: it takes its words' width, the other plank the rest (its ladder)
-			local need = RS.measure(items[2].Text, "Button", 20) + 16
-			if need > avail - 68 then
-				need = RS.measure(items[2].Text, "Button", 18) + 16
+	-- laid out in whole screen px of the frame (FW), placed by Scale (a UDim's Offset is whole design px, which lands on
+	-- 0.4 px at 0.8): the planks' edge drawn on the stat rows' (theirs 2 design px), each end plank insetS in from the
+	-- frame's sides; two planks' wood edge to edge (gapS)
+	local FW = math.max(1, math.floor(frame.AbsoluteSize.X + 0.5))
+	local insetS = PixelCrisp.Px(edge, k) - PixelCrisp.Px(2, k)
+	local gapS = 2 * PixelCrisp.Px(edge, k)
+	local availS = FW - 2 * insetS - gapS * (#items - 1)
+	local avail = availS / k
+	-- a size whose line keeps 2 screen px of air over the lip (FredokaOne's ink reaches 0.1 em under its line box)
+	local face = H - PixelCrisp.Px(lip, k) / k
+	local function airy(size)
+		return face / 2 - 0.6 * size >= 2 / k - 1e-6
+	end
+	local function lines(text, role, room)
+		local n, line = 1, ""
+		for word in tostring(text):gmatch("%S+") do
+			if RS.measure(word, role, 18) > room then
+				return 9
 			end
-			widths[2] = math.min(need, avail - 68)
-			widths[1] = avail - widths[2]
+			local try = (line == "") and word or (line .. " " .. word)
+			if line ~= "" and RS.measure(try, role, 18) > room then
+				n, line = n + 1, word
+			else
+				line = try
+			end
+		end
+		return n
+	end
+	-- the ladder for the row: { size, short words, a line's lines, rung }
+	local ladder = { { 20, false, 1, 1 }, { 18, false, 1, 1 }, { 18, false, 2, 2 }, { 18, true, 1, 3 }, { 18, true, 2, 4 } }
+	local pick
+	for _, step in ipairs(ladder) do
+		local size, short, most = step[1], step[2], step[3]
+		if airy(size) or size == 18 then
+			local texts, widths, used, lineAt, ok = {}, {}, 0, nil, true
+			for i, it in ipairs(items) do
+				texts[i] = (short and it.Short) or it.Text
+				if it.Line then
+					lineAt = i
+				else
+					widths[i] = RS.measure(texts[i], "Button", size) + 12
+					used = used + widths[i]
+				end
+			end
+			local n = 1
+			if lineAt then
+				widths[lineAt] = avail - used
+				n = lines(texts[lineAt], "Heading", widths[lineAt] - 8)
+				ok = n <= most and (n == 1 or (RS.Slot or H) >= math.ceil(n * size) + 2)
+				if n == 1 and RS.measure(texts[lineAt], "Heading", size) > widths[lineAt] - 8 then
+					ok = false
+				end
+			else
+				ok = used <= avail
+			end
+			if ok then
+				pick = { size = size, texts = texts, widths = widths, lines = n, rung = step[4], lineAt = lineAt, used = used }
+				break
+			end
 		end
 	end
-	local k = currentScale()
-	local hit = math.ceil(44 / math.max(0.05, k) - 1e-6)
-	local lip = CloudUI.SignMetrics.Lip
-	local x = edge
+	if not pick then
+		-- (rung 5: nothing fits) the short words on two lines at 18, as the ladder's last rung did
+		local texts, widths, used = {}, {}, 0
+		local lineAt
+		for i, it in ipairs(items) do
+			texts[i] = it.Short or it.Text
+			if it.Line then
+				lineAt = i
+			else
+				widths[i] = RS.measure(texts[i], "Button", 18) + 12
+				used = used + widths[i]
+			end
+		end
+		if lineAt then
+			widths[lineAt] = math.max(0, avail - used)
+		end
+		pick = { size = 18, texts = texts, widths = widths, lines = 2, rung = 5, lineAt = lineAt, used = used }
+	end
+	-- the widths in screen px: a plank its words' need, a line the rest; planks alone share the row's room evenly round
+	-- their words (a lone plank takes it all)
+	local ws, usedS = {}, 0
 	for i, it in ipairs(items) do
-		local w = widths[i]
-		-- (c4) a line may take two lines in the row's slot (rows.Row, 40 design: D-C8's "a row 40 tall"); its box grows to
-		-- its lines about the row's centre (two lines at 18 overflowed the 30 design row before), still inside the slot
-		local text, size, lines, rung = RS.fit(it, w - (it.Line and 8 or 16), it.Line and (RS.Slot or H) or (H - lip))
-		RS.Rung = math.max(RS.Rung, rung)
+		if not it.Line then
+			ws[i] = math.ceil(pick.widths[i] * k - 1e-6)
+			usedS = usedS + ws[i]
+		end
+	end
+	if pick.lineAt then
+		ws[pick.lineAt] = math.max(0, availS - usedS)
+	else
+		-- the same air each side of every plank's words (their own widths); where that leaves a plank under its need (a
+		-- tight row), each plank its need and an even share of what is left. The last plank takes the rounding
+		local raws, sumRaw, total, short = {}, 0, 0, false
+		for i = 1, #items do
+			raws[i] = RS.raw(pick.texts[i], "Button", pick.size) * k
+			sumRaw = sumRaw + raws[i]
+		end
+		local air = (availS - sumRaw) / #items
+		for i = 1, #items do
+			short = short or math.floor(raws[i] + air + 0.5) < ws[i]
+		end
+		local each = math.floor(math.max(0, availS - usedS) / #items)
+		for i = 1, #items do
+			ws[i] = short and (ws[i] + each) or math.floor(raws[i] + air + 0.5)
+			total = total + ws[i]
+		end
+		ws[#items] = ws[#items] + (availS - total)
+	end
+	RS.Rung = pick.rung
+	local size = pick.size
+	local hit = math.ceil(44 / k - 1e-6)
+	local xs = insetS
+	for i, it in ipairs(items) do
+		local w = ws[i] / k
+		local at, wide = UDim.new(xs / FW, 0), UDim.new(ws[i] / FW, 0)
+		local text = pick.texts[i]
 		if it.Line then
-			local lineH = (lines > 1) and math.max(H, math.ceil(lines * size) + 2) or H
+			local n = pick.lines
+			local lineH = (n > 1) and math.max(H, math.ceil(n * size) + 2) or H
 			local l = newText(frame, it.Name, text, "Heading", size, it.Muted and SIGN.TextMuted or SIGN.Text, {
-				Position = UDim2.fromOffset(x, math.floor((H - lineH) / 2)),
-				Size = UDim2.fromOffset(w, lineH),
+				Position = UDim2.new(at, UDim.new(0, math.floor((H - lineH) / 2))),
+				Size = UDim2.new(wide, UDim.new(0, lineH)),
 				TextXAlignment = Enum.TextXAlignment.Center,
-				TextWrapped = lines > 1,
+				TextWrapped = n > 1,
 			})
-			l:SetAttribute("FitRung", rung)
+			l:SetAttribute("FitRung", pick.rung)
+			l:SetAttribute("DesignW", w)
 			RS.Lines[it.Name] = l
 		else
-			local b = CloudUI.Button({ Skin = "Sign", Name = it.Name, Text = text, Style = it.Style, TextSize = size, Size = UDim2.fromOffset(w, H),
-				Position = UDim2.fromOffset(x, 0), Parent = frame, Callback = function()
+			local b = CloudUI.Button({ Skin = "Sign", Name = it.Name, Text = text, Style = it.Style, TextSize = size, Size = UDim2.new(wide, UDim.new(0, H)),
+				Position = UDim2.new(at, UDim.new(0, 0)), Parent = frame, Callback = function()
 					it.OnPress()
 				end })
-			b.TextWrapped = lines > 1
-			b:SetAttribute("FitRung", rung)
+			b.TextWrapped = false
+			b:SetAttribute("FitRung", pick.rung)
 			b:SetAttribute("BaseKind", it.Style == "Green" and "green" or "stone")
 			b:SetAttribute("Kind", b:GetAttribute("BaseKind"))
+			PixelCrisp.Box(b)
 			RS.Items[it.Name] = b
 			if H * k < 44 then
 				local pad = Instance.new("TextButton")
@@ -2609,8 +2715,8 @@ function RS.fillRow(kind, now)
 				pad.AutoButtonColor = false
 				pad.BorderSizePixel = 0
 				pad.AnchorPoint = Vector2.new(0.5, 0.5)
-				pad.Position = UDim2.fromScale(0.5, 0.5)
 				pad.Size = UDim2.new(1, 0, 0, hit)
+				pad.Position = UDim2.fromScale(0.5, 0.5)
 				pad.ZIndex = b.ZIndex + 3
 				pad:SetAttribute("HitFor", it.Name)
 				pad.Parent = b
@@ -2621,13 +2727,39 @@ function RS.fillRow(kind, now)
 				end)
 			end
 		end
-		x = x + w + gap
+		xs = xs + ws[i] + gapS
 	end
 	local panel = result.Panel
 	if panel and panel.Root then
 		panel.Root:SetAttribute("FitRung", RS.Rung)
 	end
 	PixelCrisp.Refresh(frame)
+	RS.padsClear()
+end
+
+-- (fix round 1, gate F1) a plank's 44 px pad never over the X's own pad (Micro-B: the row right under the banner): the
+-- pad's top moves down to the X pad's foot, still 44 px tall. Weighed from the laid-out boxes (the card's scale as drawn),
+-- at the build and on every step (the card may still be sizing)
+function RS.padsClear()
+	local hit = UI.ResultCloseHit
+	if not (hit and hit.Parent and hit.AbsoluteSize.X > 0) then
+		return
+	end
+	local cx0, cy1 = hit.AbsolutePosition.X, hit.AbsolutePosition.Y + hit.AbsoluteSize.Y
+	local cx1 = cx0 + hit.AbsoluteSize.X
+	for name, b in pairs(RS.Items) do
+		local pad = b.Parent and b:FindFirstChild(name .. "Hit")
+		local kk = b.AbsoluteSize.Y / math.max(1, RS.H)
+		if pad and kk > 0 then
+			local top = b.AbsolutePosition.Y + b.AbsoluteSize.Y / 2 - pad.AbsoluteSize.Y / 2
+			local x0 = b.AbsolutePosition.X
+			local over = x0 < cx1 and cx0 < x0 + b.AbsoluteSize.X and top < cy1
+			local down = over and math.ceil((cy1 - top) / kk - 1e-6) or 0
+			if pad.Position.Y.Offset ~= down then
+				pad.Position = UDim2.new(0.5, 0, 0.5, down)
+			end
+		end
+	end
 end
 
 -- the row's state in place: the leader's locks, the note's count, the attribute
@@ -2641,8 +2773,7 @@ function RS.paint(kind, now)
 	end
 	local line = RS.Lines.ResultLine
 	if kind == "note" and line then
-		local full, short = RS.noteWords(now)
-		local want = (RS.Rung >= 3) and short or full
+		local want = RS.noteWords(now)
 		if line.Text ~= want then
 			line.Text = want
 		end
@@ -2655,14 +2786,17 @@ end
 
 -- the card's Actions frame (buildResults: the layout gave it its rows)
 function RS.mount(inner, L, rows, kind)
-	-- (the stat rows' box: 2 px in from each side, a row's height less its gap)
-	RS.H = rows.Row - rows.RowGap
+	-- (the stat rows' box: 2 px in from each side.) (fix round 1) The planks 40 design tall (36 in Micro-B, the Tokens row's
+	-- 40 slot): at a row's height less its gap (30) their words' ink touched the lip at 0.8; 40 leaves 4 screen px. The slot
+	-- "A" gives the row is its Row + 5 (45 / 50), "B" its Row (40)
+	RS.H = (L.Act == "B") and (rows.Row - 4) or 40
 	RS.Slot = rows.Row -- (c4) the row's slot: a line's two lines may use it (RS.fillRow)
 	RS.W = (rows.W or RESULT_W) - 12
 	RS.Frame = newFrame(inner, "Actions", {
 		Position = UDim2.fromOffset(2, L.ActionsY + 2),
 		Size = UDim2.new(1, -4, 0, RS.H),
 	})
+	PixelCrisp.Box(RS.Frame) -- (fix round 1) on whole screen px of the card, as the stat rows
 	local k = math.max(0.01, PixelCrisp.ScaleAbove(RS.Frame))
 	if RS.Frame.AbsoluteSize.X > 0 then
 		RS.W = math.floor(RS.Frame.AbsoluteSize.X / k + 0.5)
@@ -3205,6 +3339,7 @@ local function buildResults(data)
 		panel.Root:SetAttribute("FitRung", RS.Rung)
 	else
 		RS.Set, RS.Frame = "0", nil
+		RS.Items, RS.Lines = {}, {} -- (fix round 1) no row: nothing left for RS.paint to walk
 	end
 
 	-- footer: countdown to the lobby
@@ -3229,7 +3364,9 @@ local function showResults(data, again)
 	if not again then
 		RS.Deadline = os.clock() + (Config.Match.EndScreenSeconds or 10)
 	end
+	RS.Again = again == true
 	local ok, panel, footer, serial = pcall(buildResults, data)
+	RS.Again = false
 	if not ok then
 		warn("[NotifyController] result card failed: " .. tostring(panel))
 		return
@@ -3267,10 +3404,16 @@ local function showResults(data, again)
 			footer.Text = "Back to lobby in " .. tostring(math.max(1, left)) .. "s"
 			task.wait(0.2)
 		end
-		-- safety net: the server normally clears MatchState (which closes the card) right about now
-		task.wait(5)
+		-- safety net: the server normally clears MatchState (which closes the card) right about now. (fix round 1) The row
+		-- keeps its 0.2 s steps meanwhile: a Restart that comes after the footer's count ended still counts down (lag)
+		local netAt = os.clock() + 5
+		while result.Serial == serial and os.clock() < netAt do
+			RS.step(os.clock())
+			task.wait(0.2)
+		end
 		-- (held-calls I2 cards, CL5) not while a restart is pending: until its start plus 3 s
 		while result.Serial == serial and RS.Hold and os.clock() < RS.Hold do
+			RS.step(os.clock())
 			task.wait(0.2)
 		end
 		if result.Serial == serial then
@@ -3324,6 +3467,7 @@ function RS.step(now)
 		RS.fillRow(kind, now)
 	end
 	RS.paint(kind, now)
+	RS.padsClear()
 	-- (held over keys until the row goes: once hidden they can no longer be measured)
 	RS.keys(kind ~= "none" and (RS.KeysHid == true or RS.overKeys()))
 end
@@ -3354,6 +3498,15 @@ function RS.onState(state)
 		return -- (CL11) no Lead in the own MatchResult: today's card, whatever MatchState says
 	end
 	local r = state.Restart
+	-- (fix round 1) the Ended phase naming no leader and no restart: the leader left before picking (the server's rule
+	-- names nobody); nobody can pick, so today's card (its footer), not "The leader picks what's next"
+	if state.Lead == nil and r == nil and not RS.Pending and not RS.Used then
+		RS.Used = true
+	end
+	-- (fix round 1) a Stay later than 1.5 s after the ack while the Restart is still pending (lag): the note comes back
+	if stay and RS.Dropped and RS.Pending and RS.Note and RS.Note.Acked and not RS.Note.Declined then
+		RS.Dropped = false
+	end
 	if type(r) == "table" and RS.known(r.Level) and RS.int(r.In, 0, 10) then
 		if not RS.Used then
 			local first = RS.Pending and RS.Pending.First or now
