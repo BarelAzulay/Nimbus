@@ -2751,7 +2751,8 @@ function RS.padsClear()
 		local pad = b.Parent and b:FindFirstChild(name .. "Hit")
 		local kk = b.AbsoluteSize.Y / math.max(1, RS.H)
 		if pad and kk > 0 then
-			local top = b.AbsolutePosition.Y + b.AbsoluteSize.Y / 2 - pad.AbsoluteSize.Y / 2
+			-- (from the pad as drawn, less its own shift: the plank's LipPad puts its centre above the plank's)
+			local top = pad.AbsolutePosition.Y - pad.Position.Y.Offset * kk
 			local x0 = b.AbsolutePosition.X
 			local over = x0 < cx1 and cx0 < x0 + b.AbsoluteSize.X and top < cy1
 			local down = over and math.ceil((cy1 - top) / kk - 1e-6) or 0
