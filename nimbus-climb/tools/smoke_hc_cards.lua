@@ -656,9 +656,12 @@ local function c3Scenarios(S, E)
 		return out
 	end
 	C3.UPS = 0
-	local function looks(label, sizes, touch)
+	-- (fix round 1) part: "dungeon" or "obby", one scenario each (the 600 s scenario deadline: in the targeted run's crowded
+	-- client world the PC looks of both cards took longer than it under load, c4_fr1_targeted_head_87a6ef21.log)
+	local function looks(label, sizes, touch, part)
 		local cases = 0
 		for _, sz in ipairs(sizes) do
+			if part == "dungeon" then
 			E.at(sz[1], sz[2], touch, label .. " dungeon", function(tag)
 				local MC = E.client("Controllers/MovementController")
 				if touch and MC and type(MC._TouchButtons) == "function" then
@@ -700,6 +703,8 @@ local function c3Scenarios(S, E)
 				T.check(c ~= nil and c.OkButton ~= nil and c.EndLeaveButton == nil and c.Actions == nil, tag .. " today: no record, today's card with OK and no row", c and tostring(c.Row) or "no card")
 				C3.dClean(nil)
 			end)
+			end
+			if part == "obby" then
 			E.at(sz[1], sz[2], touch, label .. " obby", function(tag)
 				local MC = E.client("Controllers/MovementController")
 				if touch and MC and type(MC._TouchButtons) == "function" then
@@ -752,26 +757,47 @@ local function c3Scenarios(S, E)
 					tag .. " today: no Lead, today's card and footer", c and (c.Footer and c.Footer.Text or "no footer") or "no card")
 				C3.oClean()
 			end)
+			end
 		end
 		return cases
 	end
+	-- the plan's 3.7 lists. (fix round 1) PC: 1536x864 added, 1600x900 kept. Touch: 932x430, 430x932, 820x1180 added (926x428,
+	-- 428x926 and 1024x600 kept)
+	C3.PC = { { 1280, 720 }, { 1366, 768 }, { 1536, 864 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 } }
+	C3.TOUCH = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 740, 360 }, { 812, 375 }, { 844, 390 }, { 896, 414 }, { 926, 428 }, { 932, 430 },
+		{ 360, 640 }, { 375, 667 }, { 390, 844 }, { 414, 896 }, { 428, 926 }, { 430, 932 },
+		{ 1024, 600 }, { 1024, 768 }, { 768, 1024 }, { 1366, 1024 }, { 1180, 820 }, { 820, 1180 } }
 
 	S.hc_i2_cards = guarded("hc_i2_cards", function()
-		-- (fix round 1) the plan's 3.7 PC list (1536x864 added; 1600x900 kept)
-		local sizes = { { 1280, 720 }, { 1366, 768 }, { 1536, 864 }, { 1600, 900 }, { 1920, 1080 }, { 2560, 1440 } }
-		local cases = looks("hc_i2_cards", sizes, false)
-		T.check(cases == #sizes * (#DSTATES + #OSTATES), "hc_i2_cards: every state shows its row at every PC size", fmt("%d of %d", cases, #sizes * (#DSTATES + #OSTATES)))
+		local sizes = C3.PC
+		local cases = looks("hc_i2_cards", sizes, false, "dungeon")
+		T.check(cases == #sizes * #DSTATES, "hc_i2_cards: every dungeon state shows its row at every PC size", fmt("%d of %d", cases, #sizes * #DSTATES))
 		KC.flushErrors("hc_i2_cards")
 		KC.flushWarnings("hc_i2_cards")
 	end)
 
+	-- (fix round 1) the obby card's looks at the PC sizes, out of hc_i2_cards (the scenario deadline)
+	S.hc_i2_cards_obby = guarded("hc_i2_cards_obby", function()
+		local sizes = C3.PC
+		local cases = looks("hc_i2_cards_obby", sizes, false, "obby")
+		T.check(cases == #sizes * #OSTATES, "hc_i2_cards_obby: every obby state shows its row at every PC size", fmt("%d of %d", cases, #sizes * #OSTATES))
+		KC.flushErrors("hc_i2_cards_obby")
+		KC.flushWarnings("hc_i2_cards_obby")
+	end)
+
+	-- (fix round 1) the obby card's looks at the touch sizes, out of hc_i2_cards_phone (the scenario deadline)
+	S.hc_i2_cards_phone_obby = guarded("hc_i2_cards_phone_obby", function()
+		local sizes = C3.TOUCH
+		local cases = looks("hc_i2_cards_phone_obby", sizes, true, "obby")
+		T.check(cases == #sizes * #OSTATES, "hc_i2_cards_phone_obby: every obby state shows its row at every phone and touch tablet size", fmt("%d of %d", cases, #sizes * #OSTATES))
+		KC.flushErrors("hc_i2_cards_phone_obby")
+		KC.flushWarnings("hc_i2_cards_phone_obby")
+	end)
+
 	S.hc_i2_cards_phone = guarded("hc_i2_cards_phone", function()
-		-- (fix round 1) the plan's 3.7 sizes added: 932x430, 430x932, 820x1180 (926x428, 428x926 and 1024x600 kept)
-		local sizes = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 740, 360 }, { 812, 375 }, { 844, 390 }, { 896, 414 }, { 926, 428 }, { 932, 430 },
-			{ 360, 640 }, { 375, 667 }, { 390, 844 }, { 414, 896 }, { 428, 926 }, { 430, 932 },
-			{ 1024, 600 }, { 1024, 768 }, { 768, 1024 }, { 1366, 1024 }, { 1180, 820 }, { 820, 1180 } }
+		local sizes = C3.TOUCH
 		C3.UPS = 0
-		local cases = looks("hc_i2_cards_phone", sizes, true)
+		local cases = looks("hc_i2_cards_phone", sizes, true, "dungeon")
 		T.check(C3.UPS == #sizes * 3, "hc_i2_cards_phone: the level-ups End shows its row for solo / leader / nonext at every touch size", fmt("%d of %d", C3.UPS, #sizes * 3))
 		-- (fix round 1) a short landscape phone's End card takes Roblox's stick and jump, RUN / DASH and the vitals card (the
 		-- tight corner); a play-on card gives them back at today's 14 s while its record still waits: the member's note comes
@@ -815,7 +841,7 @@ local function c3Scenarios(S, E)
 			end)
 		end
 		T.check(took == 4, "hc_i2_cards_phone: the controls cases ran where the card takes the controls (never passes empty)", fmt("%d of 4", took))
-		T.check(cases == #sizes * (#DSTATES + #OSTATES), "hc_i2_cards_phone: every state shows its row at every phone and touch tablet size", fmt("%d of %d", cases, #sizes * (#DSTATES + #OSTATES)))
+		T.check(cases == #sizes * #DSTATES, "hc_i2_cards_phone: every dungeon state shows its row at every phone and touch tablet size", fmt("%d of %d", cases, #sizes * #DSTATES))
 		KC.flushErrors("hc_i2_cards_phone")
 		KC.flushWarnings("hc_i2_cards_phone")
 	end)
