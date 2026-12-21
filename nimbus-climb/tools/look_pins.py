@@ -84,6 +84,14 @@ Pins (the review, its major; RED until fixed, then GREEN for good):
                     off every other HUD piece and Roblox's stick ring (its hard shadow was 1-2 px from the vitals card's
                     name tab at 720 x 405 .. 1024 x 768). (carried from kitb-bl-hud ab3b782 / ca611b3) (kitb-matchhud look0
                     N3) and the speech whole: every row it wraps to inside its line (640 x 360 cut 'rarer!', 'there!')
+  F8  hc-small g1look (owner answer 2026-12-21: hc-fold #8 limited to 844 x 390) 896 x 414, a watched raid / duel with
+                    the tutorial's lone tile beside the card: the level-up took its wide place (the column without the
+                    guide, under the Gift tile), which does not meet the tile, and the 5-line "ready to evolve" toast lay
+                    on DASH for its 3 s. Rule: at 896 x 414 (toastset long / shorttall on battle:spectate[:raid]:tutorial)
+                    a level-up never stands at the rect the same view takes with the tutorial off while the tile shows (the
+                    wide place is taken only where the tile steps aside for it), its ink MIN_GAP off DASH and RUN, the tile
+                    shown; at 844 x 390 (where the tile does step aside) the long level-up keeps that wide place, the tile
+                    out of sight (hc-small's rule kept)
   (K1 also walks every raid boss since look0 #1: 'Shadow H...' at 640 x 360 while the pin read Storm Titan alone)
 Exit 0 when every pin passes. --list prints the pins and what they check.
 """
@@ -106,7 +114,7 @@ I1_EXTRA = [(800, 360), (812, 375), (932, 430)]
 I2_EXTRA = [(1024, 768, True), (1180, 820, None), (1366, 1024, None)]
 
 PINS = ["K1", "K2", "I1", "I2", "H1", "C1", "C2", "C5", "Q1", "E1", "D1", "O1", "O2", "O3", "T1", "U1", "U2", "U3", "B0", "B1", "B2", "B3",
-        "N1"]
+        "N1", "F8"]
 NEW = {"K1", "K2", "I1", "I2"}  # (the 6 open majors at kit-b 1a55f73; W1 / W2 are guide_pins' in the smoke)
 
 SHOP = "NimbusShop.ShopWindow.Body.Page_Eggs.Scroll."
@@ -1392,9 +1400,86 @@ def pin_N1(c, sizes):
         c.cache.clear()
 
 
+# ---------------------------------------------------------------------------------------------------------------- F8
+# (lane hc-small2, PLAN_hc-small2.md item 1; owner answer 2026-12-21 "fold #8 LIMIT to 844x390") hc-small's squeeze
+# (NotifyController.toastPlacement: beside the watch card a toast that wraps to more lines in the spot clear of the guide
+# takes the column without the guide) fired at 896 x 414 too, where that column is the one under the Gift tile: clear of
+# Nimbus' lone tile (it stays in sight), and the 5-line level-up lay on DASH for 3 s
+# (evidence/small/renders_k2/g1look/k2_g1look_sheet_896x414_before_after.png). The scene is this dump world's: the menu
+# column at the top keeps the folded strip's own corner, so the tile stands right of the card (the smoke's client world
+# puts the menu column lower and the tile at its corner, where the squeeze never fires: PLAN_hc-small2.md / WAVE)
+F8_SETS = ["long", "shorttall"]
+F8_SCENES = ["battle:spectate:raid:tutorial", "battle:spectate:tutorial"]
+F8_LEVELUP = "reached Lv"
+
+
+def f8_toasts(d):
+    """every shown toast card of the dump: [(its text, its box, its node)] (the slots share one path: walked, not nodes_of)"""
+    out = []
+
+    def walk(n):
+        if n.get("path", "").startswith("NimbusNotify.") and n.get("name") == "Toast" and float(n.get("w", 0)) > 1:
+            text = ""
+            for ch in n.get("children", []):
+                if ch.get("name") == "Text" and isinstance(ch.get("text"), dict):
+                    text = str(ch["text"].get("text", ""))
+            out.append((text, rect(n), n))
+        for ch in n.get("children", []):
+            walk(ch)
+
+    for g in d.get("guis", []):
+        if g.get("enabled", True):
+            for n in g.get("nodes", []):
+                walk(n)
+    return out
+
+
+def f8_tile(nodes):
+    n = nodes.get("NimbusTutorial.TutorialPanel.Slide.Portrait")
+    return rect(n) if n and float(n["w"]) > 1 and float(n["h"]) > 1 else None
+
+
+def pin_F8(c, sizes):
+    near = lambda a, b: max(abs(x - y) for x, y in zip(a, b)) <= 0.5
+    for scene in F8_SCENES:
+        off = scene[: -len(":tutorial")]
+        for sett in F8_SETS:
+            view = "toastset:%s@%s" % (sett, scene)
+            for (w, h) in ((896, 414), (844, 390)):
+                d = c.dump(view, w, h)
+                nodes = c.nodes(d)
+                ups = [(t, r, n) for t, r, n in f8_toasts(d) if F8_LEVELUP in t]
+                tile = f8_tile(nodes)
+                ref = {t: r for t, r, _ in f8_toasts(c.dump("toastset:%s@%s" % (sett, off), w, h))}
+                if not c.check("F8", bool(ups) and all(t in ref for t, _, _ in ups),
+                               "F8 %s %dx%d: (setup) the level-up shows, and with the tutorial off too" % (view, w, h),
+                               "level-ups %s; tutorial off: %s" % ([t[:20] for t, _, _ in ups], [t[:20] for t in ref])):
+                    continue
+                if (w, h) == (896, 414):
+                    for t, r, n in ups:
+                        wide = near(r, ref[t])
+                        c.check("F8", not (wide and tile), "F8 %s %dx%d: the level-up does not stand at its tutorial-off (wide) rect while the tile shows" % (view, w, h),
+                                "'%s...' at %s (tutorial off %s), the tile %s" % (t[:20], fmt(r), fmt(ref[t]), fmt(tile) if tile else "out of sight"))
+                        ink = c.BH.ink_of(n, c.RG, c.fonts)
+                        for key in ("DashButton", "RunButton"):
+                            kn = nodes.get("MobileControls." + key)
+                            kink = c.BH.ink_of(kn, c.RG, c.fonts) if kn and float(kn["w"]) > 1 else None
+                            if c.check("F8", bool(kink), "F8 %s %dx%d: (setup) %s shows" % (view, w, h, key)):
+                                g = min(c.BH.gap(a, b) for a in ink for b in kink)
+                                c.check("F8", g >= c.BH.MIN_GAP - 0.05, "F8 %s %dx%d: the level-up's ink keeps %g px off %s" % (view, w, h, c.BH.MIN_GAP, key),
+                                        "'%s...' ink %s, %s %s: %.1f px" % (t[:20], fmt(c.BH.union(ink)), key, fmt(c.BH.union(kink)), g))
+                    c.check("F8", tile is not None, "F8 %s %dx%d: Nimbus' lone tile shows (it never steps aside here)" % (view, w, h))
+                elif sett == "long":
+                    for t, r, n in ups:
+                        c.check("F8", near(r, ref[t]) and tile is None,
+                                "F8 %s %dx%d: (hc-small's rule kept) the long level-up stands at its tutorial-off (wide) rect, the tile out of sight" % (view, w, h),
+                                "'%s...' at %s (tutorial off %s), the tile %s" % (t[:20], fmt(r), fmt(ref[t]), fmt(tile) if tile else "out of sight"))
+            c.cache.clear()
+
+
 RUN = {"K1": pin_K1, "K2": pin_K2, "I1": pin_I1, "I2": pin_I2, "H1": pin_H1, "C1": pin_C1, "C2": pin_C2, "C5": pin_C5,
        "Q1": pin_Q1, "E1": pin_E1, "D1": pin_D1, "O1": pin_O1, "O2": pin_O2, "O3": pin_O3, "T1": pin_T1, "U1": pin_U1, "U2": pin_U2, "U3": pin_U3,
-       "B0": pin_B, "B1": pin_B, "B2": pin_B, "B3": pin_B, "N1": pin_N1}
+       "B0": pin_B, "B1": pin_B, "B2": pin_B, "B3": pin_B, "N1": pin_N1, "F8": pin_F8}
 
 
 def parse_sizes(text):
