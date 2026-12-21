@@ -500,6 +500,9 @@ local function serverScenarios()
 			advance(0.6) -- the entrance cover, then the hall
 			run.Waves = 2
 			run.Seed = 4242
+			-- (lane hc-chest) the chests rolled from the base formula's inputs of that seed, so the pay record stays the
+			-- base's (the chest input is a server-only secret now: Dg.chestInput)
+			run.ChestIn = { 4242 + 7919, 4242 + 2 * 7919, 4242 + 3 * 7919, 4242 + 4 * 7919 }
 		end
 		return run
 	end

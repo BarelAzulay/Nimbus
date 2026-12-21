@@ -601,6 +601,7 @@ local function serverScenarios()
 			end
 			T.check(chi < CHI[3], "secret (d): with every public value held fixed, 2000 fresh servers roll the catalog's odds (chi-square df 3 < " .. CHI[3] .. ")",
 				fmt("chi %.2f: Cash %d Tokens %d Gems2 %d Gems5 %d", chi, counts.Cash, counts.Tokens, counts.Gems2, counts.Gems5))
+			T.info(fmt("*hc_chest_secret (d): chi %.2f: Cash %d Tokens %d Gems2 %d Gems5 %d of %d", chi, counts.Cash, counts.Tokens, counts.Gems2, counts.Gems5, N))
 		end
 	end)
 
@@ -708,6 +709,7 @@ local function serverScenarios()
 		for r = 1, 100 do
 			chiR = chiR + (rolls[r] - e) ^ 2 / e
 		end
+		T.info("*hc_chest_odds (a): " .. table.concat(lines, " | ") .. fmt(" | roll chi %.1f over %d", chiR, rollN))
 		T.check(chiR < CHI[99], "odds (a): the roll 1..100 of the new inputs is uniform (chi-square df 99 < " .. CHI[99] .. ")", fmt("chi %.1f over %d rolls", chiR, rollN))
 		local onlyNew, onlyOld = {}, {}
 		for k in pairs(amounts) do

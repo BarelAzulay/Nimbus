@@ -5717,7 +5717,7 @@ local function serverScenarios()
 		{ 1839, 1819950628 }, -- server/Services/DungeonService: function Dg.clearFloor(
 		{ 2446, 4245949781 }, -- server/Services/DungeonService: function Dg.removeMember(
 		{ 278, 3461045077 }, -- server/Services/DungeonService: function Dg.freeChest(
-		{ 2175, 3426335132 }, -- server/Services/DungeonService: function Dg.openChest(
+		{ 2177, 3533290459 }, -- server/Services/DungeonService: function Dg.openChest( [lane hc-chest: re-recorded from a run with the table empty (evidence/chest/h1_kept_record_run.log); its one roll line reads Dg.chestInput(run, slot); the other 23 rows came out the same]
 		{ 1768, 412431328 }, -- server/Services/DungeonService: local function finishRun(run)
 		{ 1580, 1347354712 }, -- server/Services/DungeonService: local function endPayload(
 		{ 130, 1345136575 }, -- server/Services/DungeonService: local function runSeed(
@@ -5924,6 +5924,12 @@ local function serverScenarios()
 	-- hand (member i opens slot i), everybody out through the Exit prompt. got[labels[i] .. ".<number>"] per player.
 	function H.payRun(run, players, labels, got, quiet)
 		run.Seed = 7001 + run.Floor
+		-- (lane hc-chest) the chests rolled from the base formula's inputs of that seed, so PAY_RECORD stays the base's
+		-- record (the chest input is a server-only secret now: Dg.chestInput)
+		run.ChestIn = {}
+		for slot = 1, 4 do
+			run.ChestIn[slot] = run.Seed + slot * 7919
+		end
 		local from = #H.spy.list
 		local before = {}
 		for i, p in ipairs(players) do
