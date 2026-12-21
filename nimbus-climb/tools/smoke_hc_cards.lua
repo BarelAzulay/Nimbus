@@ -57,7 +57,14 @@
 --                             (stand-in fix round 6, the owner's Q5 of 2026-12-17) on the Ready / Leave row the block has
 --                             the kit's full frame and lip as Ready / Start and Leave draw them, its word on their line
 --                             (0.5 px); every title-row block (PC, phones) slim, edge 2 / lip 4 (both names); at 1920x1080 /
---                             2560x1440 touch the 44 px lines chosen by the screen, so Ready / Leave under 44 px fails there
+--                             2560x1440 touch the 44 px lines chosen by the screen, so Ready / Leave under 44 px fails there;
+--                             (I6 follow-up, 2026-12-21) the phones too: the Dungeon block on the Ready / Leave row at every
+--                             size, 568x320 included (the "every size but 568x320" and the title-row lines above no longer
+--                             apply to touch), the same rows in the box as without it, 44 px wide too; the Obby touch block's
+--                             text Leave's size wherever it shows
+--   hc_i6_invite_retry        (client world, I6 follow-up) an error asks once more about 30 s later, never a third time; a
+--                             false never; a newer question drops the pending retry
+--   (I6 follow-up) hc_i6_invite_plank also: at the dock's 1.25 the grown title row and its block are whole screen px tall
 --   hc_i6_hidden_same         (client world) and
 --   hc_i6_hidden_same_phone   (phone world): "same as base" (green on e0e040b0 by design): with the answer false, with an
 --                             error, and with a full party under true, both cards' boxes and texts at the scenario's sizes
@@ -788,6 +795,14 @@ local function c3Scenarios(S, E)
 							if c.ResultLine then
 								local _, whyN, nl, last = C3.linesFit(c.ResultLine)
 								T.check(nl == 1 or not tostring(last):find("^%d+$"), tag .. " note (" .. tostring(c.Tier) .. "): on two lines the count keeps its words (never a lone \"3\")", whyN .. " last line '" .. tostring(last) .. "'")
+								-- (I6 follow-up, gate 3 G3-M5: the 1.15 pitch had no check of its own) the note broken before "starts": its lines 1.15
+								-- apart (at 1.0 "Easy"'s y touched the i's dot under it) and its box as tall as those two lines
+								if tostring(c.ResultLine.Text):find("\n") then
+									local L = c.ResultLine
+									T.check(L.LineHeight >= 1.15 - 1e-3 and L.Size.Y.Offset >= 2 * L.TextSize * 1.15 - 1e-3,
+										tag .. " note (" .. tostring(c.Tier) .. "): the broken note's lines are 1.15 apart, its box as tall as the two lines (G3-M5)",
+										fmt("LineHeight %.2f, box %.1f design px for %d px text", L.LineHeight, L.Size.Y.Offset, L.TextSize))
+								end
 							end
 						else
 							-- (fix round 2) or, only on a Micro-B card where today's card is short of its room too (D-C9 keeps it no
@@ -828,12 +843,29 @@ local function c3Scenarios(S, E)
 		{ 360, 640 }, { 375, 667 }, { 390, 844 }, { 414, 896 }, { 428, 926 }, { 430, 932 },
 		{ 1024, 600 }, { 1024, 768 }, { 768, 1024 }, { 1366, 1024 }, { 1180, 820 }, { 820, 1180 } }
 
+	-- (I6 follow-up, gate 3: hc_i2_cards took 368 s of the 600 s scenario deadline in the crowded targeted list) the dungeon
+	-- card's PC looks split by size, as hc_i2_cards_phone / _tablet: the three smaller PC sizes here, the three larger in
+	-- hc_i2_cards_big. Every assertion kept; the count checks per scenario over its own sizes, plus a size-count check each
+	C3.PC_SMALL, C3.PC_BIG = {}, {}
+	for _, sz in ipairs(C3.PC) do
+		local list = (sz[1] < 1600) and C3.PC_SMALL or C3.PC_BIG
+		list[#list + 1] = sz
+	end
 	S.hc_i2_cards = guarded("hc_i2_cards", function()
-		local sizes = C3.PC
+		local sizes = C3.PC_SMALL
 		local cases = looks("hc_i2_cards", sizes, false, "dungeon")
+		T.check(#sizes == 3, "hc_i2_cards: the three smaller PC sizes of C3.PC (1280x720, 1366x768, 1536x864; the rest in hc_i2_cards_big)", fmt("%d", #sizes))
 		T.check(cases == #sizes * #DSTATES, "hc_i2_cards: every dungeon state shows its row at every PC size", fmt("%d of %d", cases, #sizes * #DSTATES))
 		KC.flushErrors("hc_i2_cards")
 		KC.flushWarnings("hc_i2_cards")
+	end)
+	S.hc_i2_cards_big = guarded("hc_i2_cards_big", function()
+		local sizes = C3.PC_BIG
+		local cases = looks("hc_i2_cards_big", sizes, false, "dungeon")
+		T.check(#sizes == 3, "hc_i2_cards_big: the three larger PC sizes of C3.PC (1600x900, 1920x1080, 2560x1440)", fmt("%d", #sizes))
+		T.check(cases == #sizes * #DSTATES, "hc_i2_cards_big: every dungeon state shows its row at every PC size", fmt("%d of %d", cases, #sizes * #DSTATES))
+		KC.flushErrors("hc_i2_cards_big")
+		KC.flushWarnings("hc_i2_cards_big")
 	end)
 
 	-- (fix round 1) the obby card's looks at the PC sizes, out of hc_i2_cards (the scenario deadline)
@@ -1272,6 +1304,22 @@ local function c3Scenarios(S, E)
 			local t2 = oc and oc.ResultLine and C3.textOf(oc.ResultLine) or "none"
 			T.check(t1 ~= "none" and t2 ~= "none" and t1 ~= t2, tag .. ": obby: a Restart after the footer's end still counts down", t1 .. " -> " .. t2)
 			C3.oClean()
+			-- (I6 follow-up, gate 3) a cancelled (or failed) restart drops its hold: the footer counts on to today's deadline, it
+			-- does not read "Going back to the lobby..." at the dead restart's start + 3 s
+			C3.obby({ lead = 77 })
+			C3.ended({ lead = 77, restart = { Level = "Easy", In = 3 } })
+			KC.advance(0.3)
+			C3.ended({ lead = 77 })
+			KC.advance(0.3)
+			oc = C3.oCard()
+			local f0 = (oc and oc.Footer) and tostring(oc.Footer.Text) or "hidden"
+			C3.step(5.8) -- (7.6 s after the result: past the dead restart's start + 3 s, 1.2 + 3 + 3 = 7.2; today's deadline about 10 s)
+			oc = C3.oCard()
+			local f1 = (oc and oc.Footer) and tostring(oc.Footer.Text) or (oc and "hidden" or "no card")
+			T.check(f0:find("^Back to lobby in") ~= nil and f1:find("^Back to lobby in %d+s$") ~= nil,
+				tag .. ": obby: a cancelled restart: the footer counts on to today's deadline (not \"Going back to the lobby...\" at the dead restart's start + 3 s)",
+				f0 .. " -> " .. f1)
+			C3.oClean()
 		end)
 		KC.flushErrors("hc_i2_cards_hold")
 		KC.flushWarnings("hc_i2_cards_hold")
@@ -1549,6 +1597,14 @@ local function c3Scenarios(S, E)
 			-- (fix round 2, the gate's probe B) the match starts the next frame: no "Back to lobby in 1s" under the locked planks
 			T.check(oc and (oc.Footer == nil or not tostring(oc.Footer.Text):find("Back to lobby")),
 				tag .. ": obby: the leader's Restart with In = 0: no \"Back to lobby\" footer while the restart is pending", oc and (oc.Footer and oc.Footer.Text or "hidden") or "no card")
+			-- (I6 follow-up, gate 3 G3-M1: the Zero was not pinned across broadcasts) the server's next 0.5 s MatchState carries
+			-- In = 0 again: the solo leader's planks stay locked, no count, no footer
+			C3.ended({ lead = me, restart = { Level = "Easy", In = 0 } })
+			KC.advance(0.1)
+			oc = C3.oCard()
+			T.check(oc and oc.Row == "locked" and oc.ResultLine == nil and (oc.Footer == nil or not tostring(oc.Footer.Text):find("Back to lobby")),
+				tag .. ": obby: a second In = 0 broadcast: the solo leader's planks stay locked, no count, no footer (G3-M1)",
+				oc and (tostring(oc.Row) .. " '" .. C3.textOf(oc.ResultLine) .. "' " .. (oc.Footer and oc.Footer.Text or "hidden")) or "no card")
 			C3.oClean()
 			-- (fix round 2, the gate's probe A3: the server's 0.5 s MatchState carries In = 0 in the last half second before a
 			-- party restart) the party leader's note goes through In = 3, 2, 1, 0 and stays the note ("starts in 1"), the footer
@@ -1629,6 +1685,18 @@ local function c3Scenarios(S, E)
 				end
 			end
 			T.check(#seen > 0 and seen[1] == "11", tag .. ": the card built again after a dropped note shows the tokens (11) on its first frame", table.concat(seen, ","))
+			C3.oClean()
+			-- (I6 follow-up, gate 3 G3-M3) a member whose FIRST Restart comes at In = 0 (the leader's tap landed in the server's
+			-- last half second): the In = 0 lock is the leader's alone, so the member gets the note and acks once
+			C3.obby({ lead = 77 })
+			local fromZ = C3.mark()
+			C3.ended({ lead = 77, restart = { Level = "Easy", In = 0 } })
+			KC.advance(0.3)
+			c = C3.oCard()
+			T.check(c ~= nil and c.Row == "note" and c.ResultLine ~= nil, tag .. ": a member's first Restart at In = 0: the note, not locked planks (G3-M3)",
+				c and (tostring(c.Row) .. " '" .. C3.textOf(c.ResultLine) .. "'") or "no card")
+			KC.advance(1.0)
+			T.check(C3.count(C3.sent(fromZ), "ObbyPick", "Easy", "Stay") == 1, tag .. ": ... and acks once: one ObbyPick(\"Easy\", \"Stay\") (G3-M3)", C3.says(C3.sent(fromZ)))
 			C3.oClean()
 		end)
 		KC.flushErrors("hc_i2_cards_obby_member")
@@ -2625,6 +2693,12 @@ local function clientScenarios()
 		end
 		T.check(#clash == 0, tag .. ": Icon, Title, Invite, Leave and Change: no two overlap", table.concat(clash, "; "))
 		if phone then
+			-- (I6 follow-up, the owner's answer of 2026-12-21: the touch block's text matches Leave's where the width allows;
+			-- measured with a narrower pad first: every touch case where the block shows) the block's word is Leave's size
+			if leave and shown(leave) then
+				local bt, lt = b.TextSize * k, leave.TextSize * scaleOf(leave)
+				T.check(math.abs(bt - lt) < 0.05, tag .. ": the block's text is Leave's size on the screen (owner 2026-12-21)", fmt("Invite %.1f px, Leave %.1f px", bt, lt))
+			end
 			local br = rect(b)
 			T.check(br.B - br.Y >= 44 - 0.01 and br.R - br.X >= 44 - 0.01, tag .. ": the block is 44 px or more tall and wide on the screen (a thumb target)", show(br))
 		end
@@ -2650,6 +2724,62 @@ local function clientScenarios()
 	------------------------------------------------------------------------------------------------------------------
 	-- hc_i6_invite_plank (client world, a PC-built HUD)
 	------------------------------------------------------------------------------------------------------------------
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_i6_invite_retry (client world; I6 follow-up, the owner's answer of 2026-12-21): when Roblox's "can invite?"
+	-- question errors, the HUD asks once more about 30 s later (an error only: a false is final), never a third time, and a
+	-- newer question drops the pending one
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_i6_invite_retry = guarded("hc_i6_invite_retry", function()
+		local H = hud()
+		local I = inv()
+		if not T.check(H ~= nil and type(H.CanInvite) == "function" and type(I) == "table" and hasHook(), "i6 retry: (setup) HudController.CanInvite, the doubles and the hook") then
+			return
+		end
+		local function calls()
+			return tonumber(I.CanCalls) or 0
+		end
+		at(1920, 1080, false, "i6 retry", function(tag)
+			-- a: an error, then Roblox would say yes: one more question about 30 s later, its yes shows the Obby block
+			answer({ Can = true, Fail = true })
+			local c0 = calls()
+			T.check(H.CanInvite() == false, tag .. ": an error: no Invite for now")
+			I.Fail = false
+			KC.advance(25)
+			T.check(calls() == c0 and H.CanInvite() == false, tag .. ": no second question before about 30 s", fmt("%d -> %d calls", c0, calls()))
+			KC.advance(10)
+			T.check(calls() == c0 + 1 and H.CanInvite() == true, tag .. ": one more question about 30 s after the error; its yes brings Invite back",
+				fmt("%d -> %d calls, CanInvite %s", c0, calls(), tostring(H.CanInvite())))
+			sendObby(2, 4, false)
+			local c = obbyCard()
+			T.check(c ~= nil and inviteShown(c.InviteParty), tag .. ": ... the Obby panel shows its block after the retry's yes")
+			KC.toClient("PartyState", nil)
+			KC.advance(0.4)
+			-- b: two errors: the second question is the last
+			answer({ Fail = true })
+			local c1 = calls()
+			KC.advance(35)
+			T.check(calls() == c1 + 1, tag .. ": an error: asked once more", fmt("%d -> %d calls", c1, calls()))
+			KC.advance(120)
+			T.check(calls() == c1 + 1 and H.CanInvite() == false, tag .. ": a second error: no third question, no Invite", fmt("%d -> %d calls", c1, calls()))
+			-- c: a false is final
+			answer({ Fail = false, Can = false })
+			local c2 = calls()
+			KC.advance(120)
+			T.check(calls() == c2 and H.CanInvite() == false, tag .. ": a false: never asked again", fmt("%d -> %d calls", c2, calls()))
+			-- d: a newer question drops the error's pending retry
+			answer({ Fail = true })
+			local c3 = calls()
+			KC.advance(5)
+			answer({ Fail = false, Can = true })
+			local c4 = calls()
+			KC.advance(60)
+			T.check(c4 == c3 + 1 and calls() == c4 and H.CanInvite() == true, tag .. ": a newer question drops the pending retry (no extra question)",
+				fmt("%d, %d, %d calls", c3, c4, calls()))
+			I.Fail = false
+		end)
+		settle("hc_i6_invite_retry")
+	end)
+
 	S.hc_i6_invite_plank = guarded("hc_i6_invite_plank", function()
 		local H = hud()
 		local DC = client("Controllers/DungeonController")
@@ -2828,6 +2958,11 @@ local function clientScenarios()
 								fmt("scale %.3f, +%.1f design px", kk, grow))
 							T.check(floorRows(off) == floorRows(c), vt .. ": the taller title row keeps the floor list's whole rows", fmt("%d -> %d", floorRows(off), floorRows(c)))
 							T.check(off ~= nil and rowsShown(off) == rowsShown(c), vt .. ": the taller title row: the box shows the same rows", fmt("%s -> %s", off and rowsShown(off) or "-", rowsShown(c)))
+							-- (I6 follow-up, the owner's answer of 2026-12-21) the grown row and its block end on whole screen px
+							-- (31 design px drew 38.75 px at the dock's 1.25)
+							local th, bh = rect(c.Title).B - rect(c.Title).Y, br.B - br.Y
+							T.check(math.abs(th - math.floor(th + 0.5)) < 0.02 and math.abs(bh - math.floor(bh + 0.5)) < 0.02,
+								vt .. ": the grown title row and its block are a whole number of screen px tall", fmt("row %.2f px, block %.2f px", th, bh))
 							shift = grow * kk
 						end
 						local function shifted(r)
@@ -3242,6 +3377,8 @@ local function clientScenarios()
 						local b = c.Invite
 						local br = rect(b)
 						T.check(br.B - br.Y >= 44 - 0.01, vt .. ": the block is 44 px or more tall", show(br))
+						-- (I6 follow-up) and wide: a thumb target both ways
+						T.check(br.R - br.X >= 44 - 0.01, vt .. ": the block is 44 px or more wide (a thumb target, I6 phone fix)", show(br))
 						T.check(b.Text == "Invite" and plusLead(b) and isGreen(faceOf(b)), vt .. ": it reads \"Invite\" with the plus, green")
 						T.check(b.TextSize * scaleOf(b) >= 14.4 - 0.01, vt .. ": its text is 14.4 px or more", fmt("%.1f", b.TextSize * scaleOf(b)))
 						shadowRule(vt, b) -- (stand-in fix round 5)
@@ -3253,7 +3390,11 @@ local function clientScenarios()
 						-- title row does not grow and the box keeps every row it shows without the block (the 7-inch 1024x600: the
 						-- player's own member row stays in view). Phones keep the title row (PLAN Q6's scope: tablets and tall
 						-- touch windows; Q1, the phones, not moved)
-						local tablet = math.min(W, Hh) >= 500
+						-- (I6 phone fix, the owner's sleep-mode decision of 2026-12-21, Fable look major: on phones the title-row block
+						-- pushed the team row (844x390) and the countdown (896x414, 360x640) under the fold and 568x320 got none) every
+						-- touch screen, phones too, puts the block on the Ready / Leave row's free end, so these lines run at every
+						-- size of this scenario (all touch)
+						local tablet = UIS.TouchEnabled == true
 						if tablet and T.check(c.Buttons ~= nil and c.Title ~= nil, vt .. ": (setup) the title and the Ready / Leave row") then
 							local row, cr = rect(c.Buttons), c.Countdown and rect(c.Countdown)
 							T.check(math.abs((br.Y + br.B) / 2 - (row.Y + row.B) / 2) <= 1, vt .. ": (Q6 c) the block is on the Ready / Leave row (its centre on the row's)",
@@ -3345,7 +3486,8 @@ local function clientScenarios()
 						T.check(n0 >= 0 and prompts() == n0 + 1, vt .. ": a tap prompts once", fmt("%d -> %d", n0, prompts()))
 						KC.advance(1)
 					else
-						T.check(small, vt .. ": the block shows (the spec's 640x360 / 844x390 line; every size but 568x320)",
+						-- (I6 phone fix) every touch size shows it now, 568x320 too (the title row no longer grows)
+						T.check(false, vt .. ": the block shows (every touch size, 568x320 too: the I6 phone fix)",
 							c and fmt("box %s", show(rect(c.Party))) or "no card")
 						T.check(c ~= nil and sameBox(offParty, rect(c.Party)) and offTitle ~= nil and c.Title ~= nil and sameBox(offTitle, rect(c.Title)),
 							vt .. ": no block: the box and its title row are the answer-false ones", c and fmt("room: box %s, rows %s", show(rect(c.Party)), onRows) or "")
