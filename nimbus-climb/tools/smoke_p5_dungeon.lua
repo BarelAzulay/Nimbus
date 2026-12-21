@@ -1687,7 +1687,7 @@ local function serverScenarios()
 		T.check(each[a.UserId] == 1 and each[b.UserId] == 1 and each[c.UserId] == 1 and each[z.UserId] == 1, "bug2 chest: every member took exactly ONE chest")
 		advance(5)
 		cleanup(ps)
-		-- each chest is its own roll: deterministic per run seed + slot, and the four chests of a run differ in rolls
+		-- each chest is its own roll: DungeonChest is deterministic per input, and four inputs of a run differ in rolls (the catalog only; a run's inputs come from Dg.chestInput since lane hc-chest)
 		local mixed, same = 0, true
 		for seed = 1, 60 do
 			local kinds = {}

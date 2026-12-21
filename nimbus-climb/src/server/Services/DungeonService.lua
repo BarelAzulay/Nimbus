@@ -835,9 +835,11 @@ function Chest.perm(u)
 	return l * half + r
 end
 
--- a new server's chest secret: six 31-bit round keys from engine entropy, mixed with a GUID's hash; the counter at 0
+-- a new server's chest secret: a NEW generator from engine entropy (Util.NewRng() with no seed: never the clock, a
+-- constant or a public value; never seed it, not even to steady a test), six 31-bit round keys from it mixed with a
+-- GUID's hash; the counter at 0
 function Dg.chestServerStart()
-	Chest.rng = Chest.rng or Util.NewRng()
+	Chest.rng = Util.NewRng()
 	local mix = 0
 	local okG, guid = pcall(function()
 		return game:GetService("HttpService"):GenerateGUID(false)
