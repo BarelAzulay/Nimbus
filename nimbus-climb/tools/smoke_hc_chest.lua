@@ -5,17 +5,33 @@
 --   hc_chest_never_replays  F15: the same leader on the same floor, any order of pad (Solo / a party's Start) and
 --                           restart ("Again" / "Next") starts, a quiet server, a server restart in between: no chest
 --                           ever starts its roll from a stream state an earlier chest used (identical state = identical
---                           roll). The comparison can fail (a made-up pair one counter step apart, every run).
+--                           roll), and no chest INPUT is used twice either (a "Next" that kept the ended run's inputs
+--                           rolls a known neighbour: fix round 1); no chest of the ten runs (party and "Next" included)
+--                           is the public formula run.Seed + slot * 7919. Each comparison can fail (made-up pairs).
 --   hc_chest_secret         the chest roll cannot be computed from what a client sees: (a) two fresh servers with the
 --                           same public values (leader, run counter, floor, pad and "Again") roll different inputs in
 --                           every slot; (b) no opened chest's input is the public formula run.Seed + slot * 7919;
 --                           (c) no attribute / Value outside ServerStorage + ServerScriptService and no remote payload
---                           holds a chest input (the scan can fail: a planted attribute is found, every run); (d) the
---                           public values held fixed, 2000 fresh secrets give the catalog's odds (chi-square)
---   hc_chest_odds           odds and amounts unchanged: (a) floors 1..7, the new inputs against the base formula's
---                           inputs and the catalog's odds (kinds, chi-square), the roll 1..100 uniform, the same amounts
---                           per (floor, kind); (b) the payer pays exactly the catalog's drop of the input it used (the
---                           comparison can fail: NC_HC_CHEST_TAMPER=pay reads the expected amount + 1)
+--                           holds a chest input, scanned WHILE each run lives (in the hall, in the alcove before a pick,
+--                           after a pick) and after it; the four closed chests look alike to a client (no per-slot
+--                           attribute, Value or text); both can fail (an input planted on a live chest part is found
+--                           and makes it look different, every run); (d) the public values held fixed, 2000 fresh
+--                           secrets give the catalog's odds (chi-square); (e) where the secret comes from: one server
+--                           start makes a NEW engine-seeded generator (Random.new with no argument, never a seed: not
+--                           the clock, not a constant) and draws a GUID; (f) its strength: 2000 servers started in the
+--                           same mock second have >= 1990 distinct first inputs, and on one server 20 000 consecutive
+--                           inputs have no constant step and independent neighbour kinds (lag 1 and lag 4, chi-square)
+--   hc_chest_odds           odds and amounts unchanged: (a) floors 1..7, 20 000 new inputs a floor from five fresh
+--                           secrets against 20 000 base-formula inputs and the catalog's odds (kinds, chi-square), the
+--                           roll 1..100 uniform, the same amounts per (floor, kind); (b) the payer pays exactly the
+--                           catalog's drop of the input it used, the run's four inputs pinned to one Cash, one Tokens,
+--                           one 2 Gems and one 5 Gems chest so every payout branch is paid (the comparison can fail:
+--                           NC_HC_CHEST_TAMPER=pay reads the expected amount + 1)
+-- The statistical legs (chi-square at p = 1e-4) read the mock's deterministic streams (Random.new() auto-seeds from a
+-- counter and the mock clock; the mock GUID reads math.random), so their numbers depend on which scenarios ran before
+-- and in what order; each list is repeatable. A red on a new suite order is about 1 in 10 000 a test: re-check it with
+-- another order before reading it as a fault. NEVER seed Chest.rng (or Random.new) "to make this stable": a seeded
+-- chest generator is the exact hole leg (e) exists to catch.
 -- White-box reads (tests only): DungeonService.St / .Dg (St.seq, St.runOf, St.runs, Dg.begin, Dg.openChest,
 -- Dg.onRoomEnd, Dg.enterTreasure), the lane's Dg.chestServerStart() (what a server restart does to the chest secret)
 -- and Dg.chestInput(run, slot). BattleCatalog.DungeonChest is wrapped call-through to read each roll's input.
@@ -39,7 +55,7 @@ local function serverScenarios()
 	local SLOTS = 4
 	local WINDOW = 30 -- the I2 restart record's window (a rewound counter must not meet a live record)
 	-- chi-square at p = 1e-4 (df 1, 3, 99): a fair input fails one run in ten thousand
-	local CHI = { [1] = 15.14, [3] = 21.11, [99] = 161.0 }
+	local CHI = { [1] = 15.14, [3] = 21.11, [8] = 31.83, [99] = 161.0 }
 
 	function H.req(path)
 		local inst = K.moduleInstance(path)
@@ -237,7 +253,8 @@ local function serverScenarios()
 
 	-- all four slots of `run` read through the real payer: `p` opens the first free chest four times (the auto pick, the
 	-- way the 45 s exit opens one), its own chest set back to "Closed" between. Returns { [slot] = { input, state } }
-	function H.harvest(run, p, label)
+	-- afterFirst (optional): called once, right after the first chest is opened
+	function H.harvest(run, p, label, afterFirst)
 		local dg = H.Dg()
 		local uid = p.UserId
 		local m = run.Members[uid]
@@ -245,7 +262,10 @@ local function serverScenarios()
 		if not T.check(m ~= nil and run.State == "Treasure", "(setup) " .. label .. ": the run is in the treasure alcove with " .. p.Name) then
 			return out
 		end
-		for _ = 1, SLOTS do
+		for pick = 1, SLOTS do
+			if pick == 2 and afterFirst then
+				afterFirst()
+			end
 			run.Chests[uid] = "Closed"
 			local from = #H.spy.list
 			local ok, got = dg.openChest(run, m, nil, true)
@@ -298,14 +318,16 @@ local function serverScenarios()
 		advance(WINDOW + 2)
 	end
 
-	-- the pairs of chests (across `runs`, a list of { label, slots }) that start from one stream state
-	function X.replays(runs)
+	-- the pairs of chests (across `runs`, a list of { label, slots }) that start from one stream state (field "state",
+	-- the default) or share one chest input (field "input")
+	function X.replays(runs, field)
+		field = field or "state"
 		local seen, hits = {}, {}
 		for _, r in ipairs(runs) do
 			for slot = 1, SLOTS do
 				local c = r.slots[slot]
-				if c then
-					local key = tostring(c.state)
+				if c and c[field] ~= nil then
+					local key = tostring(c[field])
 					if seen[key] then
 						hits[#hits + 1] = seen[key] .. " = " .. r.label .. " slot " .. slot
 					else
@@ -358,6 +380,16 @@ local function serverScenarios()
 			made[2].slots[s] = { state = b }
 		end
 		T.eq(#X.replays(made), 3, "never replays: (the comparison can fail) a made-up pair one counter step apart replays three chests")
+		-- the input comparison can fail too: a "Next" that kept the ended run's inputs (other floor, so other states)
+		local kept = { { label = "made-up floor 3", slots = {} }, { label = "made-up floor 4", slots = {} } }
+		for s = 1, SLOTS do
+			local _, a = X.roll(3, base + s * 7919)
+			local _, b = X.roll(4, base + s * 7919)
+			kept[1].slots[s] = { state = a, input = base + s * 7919 }
+			kept[2].slots[s] = { state = b, input = base + s * 7919 }
+		end
+		T.check(#X.replays(kept) == 0 and #X.replays(kept, "input") == 4,
+			"never replays: (the input comparison can fail) a made-up \"Next\" that keeps the ended run's four inputs shares no stream state but four inputs")
 
 		local L = add(H.player("ChestLead", 2))
 		local Q = add(H.player("ChestMate", 0))
@@ -368,8 +400,9 @@ local function serverScenarios()
 				T.fail("(setup) never replays: " .. label .. ": no run")
 				return nil
 			end
+			local seed = run.Seed
 			local slots = H.clearRun(run, players, label)
-			runs[#runs + 1] = { label = label, slots = slots, id = run.Id, floor = run.Floor }
+			runs[#runs + 1] = { label = label, slots = slots, id = run.Id, floor = run.Floor, seed = seed }
 			return run
 		end
 		-- the pad twice in a row on a quiet server (F15's case), then the pad and the restarts mixed
@@ -400,16 +433,39 @@ local function serverScenarios()
 		H.quietServer()
 		local seqMax = H.St().seq
 		H.St().seq = seq0
-		H.serverStart("never replays")
-		keep("pad Solo #1 again after a server restart", H.padRun({ L }, 3), { L })
-		keep("pad Solo #2 again after a server restart", H.padRun({ L }, 3), { L })
-		H.quietServer()
+		-- the rewound counter is put back even when a run below raises (later scenarios must not reuse run ids)
+		local okR, errR = pcall(function()
+			H.serverStart("never replays")
+			keep("pad Solo #1 again after a server restart", H.padRun({ L }, 3), { L })
+			keep("pad Solo #2 again after a server restart", H.padRun({ L }, 3), { L })
+			H.quietServer()
+		end)
 		H.St().seq = math.max(seqMax, H.St().seq)
+		if not okR then
+			error(errR, 0)
+		end
 
 		local hits = X.replays(runs)
 		T.check(#runs == 10, "(setup) never replays: ten runs read (pad, Again, Next, a party, a server restart)", tostring(#runs))
 		T.check(#hits == 0, "never replays: no chest of the ten runs starts its roll from a stream state an earlier chest used (same leader, floor 3 and 4, pad / Again / Next in every order, a server restart)",
 			#hits .. " replayed: " .. table.concat(hits, "; ", 1, math.min(#hits, 6)))
+		local inHits = X.replays(runs, "input")
+		T.check(#inHits == 0, "never replays: no chest input appears twice across the ten runs (floors 3 and 4 together: a \"Next\" never rolls a known neighbour of the ended run's chest)",
+			#inHits .. " shared: " .. table.concat(inHits, "; ", 1, math.min(#inHits, 6)))
+		local public, nChests = {}, 0
+		for _, r in ipairs(runs) do
+			for slot = 1, SLOTS do
+				local c = r.slots[slot]
+				if c then
+					nChests = nChests + 1
+					if c.input == r.seed + slot * 7919 then
+						public[#public + 1] = r.label .. " slot " .. slot
+					end
+				end
+			end
+		end
+		T.check(nChests == 40 and #public == 0, "never replays: none of the " .. nChests .. " chests (Solo, a party's Start, \"Again\", \"Next\", after a server restart) is the public formula run.Seed + slot x 7919",
+			#public .. " are: " .. table.concat(public, "; ", 1, math.min(#public, 4)))
 		-- F15's own pair, named: the second pad run against the first
 		local pair = X.replays({ runs[1], runs[2] })
 		T.eq(#pair, 0, "never replays: F15: the same leader's second pad run of floor 3 on a quiet server replays none of the first run's chests")
@@ -499,10 +555,153 @@ local function serverScenarios()
 		return hits
 	end
 
+	-- what a client sees of each of the run's four chests (the chest's ChestBox and everything in it): every attribute
+	-- but ChestSlot, every Value, the prompts' and labels' texts; one sorted line a slot
+	function X.chestLooks(run)
+		local room = run.Pocket and run.Pocket.Rooms and run.Pocket.Rooms[5]
+		local chests = room and room.Chests
+		local out = {}
+		for slot = 1, SLOTS do
+			local part = type(chests) == "table" and chests[slot] or nil
+			if part and part.Parent then
+				local box = part.Parent
+				local list = { box }
+				for _, d in ipairs(box:GetDescendants()) do
+					list[#list + 1] = d
+				end
+				local lines = {}
+				for _, inst in ipairs(list) do
+					local path = inst == box and "<box>" or inst.Name
+					local okA, attrs = pcall(function()
+						return inst:GetAttributes()
+					end)
+					if okA and type(attrs) == "table" then
+						for k, v in pairs(attrs) do
+							if k ~= "ChestSlot" then
+								lines[#lines + 1] = path .. "@" .. tostring(k) .. "=" .. tostring(v)
+							end
+						end
+					end
+					if inst:IsA("ValueBase") then
+						lines[#lines + 1] = path .. ".Value=" .. tostring(inst.Value)
+					end
+					if inst:IsA("ProximityPrompt") then
+						lines[#lines + 1] = path .. ".Prompt=" .. tostring(inst.ActionText) .. "/" .. tostring(inst.ObjectText) .. "/" .. tostring(inst.Enabled)
+					end
+					if inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
+						lines[#lines + 1] = path .. ".Text=" .. tostring(inst.Text)
+					end
+				end
+				table.sort(lines)
+				out[slot] = table.concat(lines, "|")
+			end
+		end
+		return out
+	end
+	function X.alike(looks)
+		local n = 0
+		for slot = 1, SLOTS do
+			if looks[slot] ~= nil then
+				n = n + 1
+			end
+		end
+		if n ~= SLOTS then
+			return false, n .. " chests found"
+		end
+		for slot = 2, SLOTS do
+			if looks[slot] ~= looks[1] then
+				return false, "slot 1 [" .. looks[1] .. "] vs slot " .. slot .. " [" .. looks[slot] .. "]"
+			end
+		end
+		return true, looks[1]
+	end
+	-- a run read while it lives: `live` collects { n scans, hits, planted proofs, looks }. The run's own four inputs
+	-- (Dg.chestInput) are looked for in the hall, in the alcove before a pick, after one pick and after the run, in
+	-- attributes, Values and the remote payloads since `mark` (the run's start)
+	function H.liveRun(run, players, label, mark, live)
+		local dg = H.Dg()
+		local want, wantN = {}, 0
+		for slot = 1, SLOTS do
+			local v = type(dg.chestInput) == "function" and dg.chestInput(run, slot) or nil
+			if v ~= nil then
+				want[v] = true
+				wantN = wantN + 1
+			end
+		end
+		live.inputs = live.inputs + wantN
+		local function at(where)
+			live.n = live.n + 1
+			if wantN == 0 then
+				return
+			end
+			local hits = X.scan(want, mark)
+			if #hits > 0 then
+				live.hits[#live.hits + 1] = label .. " " .. where .. ": " .. table.concat(hits, "; ", 1, math.min(#hits, 3))
+			end
+		end
+		at("in the hall")
+		H.toTreasure(run)
+		at("in the alcove, every chest closed")
+		local okLook, why = X.alike(X.chestLooks(run))
+		live.looks[#live.looks + 1] = { label = label, ok = okLook, why = why }
+		-- the proofs, on a chest part of this live room: a planted input is found, and the chest then looks different
+		local room = run.Pocket and run.Pocket.Rooms and run.Pocket.Rooms[5]
+		local part = room and type(room.Chests) == "table" and room.Chests[1] or nil
+		local probe = next(want)
+		if part and probe then
+			part:SetAttribute("HcChestProbe", probe)
+			local planted = X.scan(want, K.logSize())
+			local okP = false
+			for _, w in ipairs(planted) do
+				okP = okP or w:find("HcChestProbe", 1, true) ~= nil
+			end
+			local differs = not X.alike(X.chestLooks(run))
+			part:SetAttribute("HcChestProbe", nil)
+			live.planted[#live.planted + 1] = okP and differs
+		else
+			live.planted[#live.planted + 1] = false
+		end
+		local got = H.harvest(run, players[1], label, function()
+			at("after one pick")
+		end)
+		for i = #players, 1, -1 do
+			H.DGS().Quit(players[i])
+		end
+		advance(0.1)
+		at("after the run")
+		return got
+	end
+	-- calls fn with Random.new and HttpService:GenerateGUID watched: the argument count of every Random.new call, the
+	-- GUID count, whether the GUID method could be watched
+	function H.watchSource(fn)
+		local origNew = Random.new
+		local calls = {}
+		Random.new = function(...)
+			calls[#calls + 1] = select("#", ...)
+			return origNew(...)
+		end
+		local methods = Mock.Classes and Mock.Classes.HttpService and Mock.Classes.HttpService.methods
+		local origG = methods and methods.GenerateGUID
+		local guids = 0
+		if origG then
+			methods.GenerateGUID = function(...)
+				guids = guids + 1
+				return origG(...)
+			end
+		end
+		local ok, err = pcall(fn)
+		Random.new = origNew
+		if origG then
+			methods.GenerateGUID = origG
+		end
+		return ok, err, calls, guids, origG ~= nil
+	end
+
 	S.hc_chest_secret = H.scenario("hc_chest_secret", function(add)
 		local L = add(H.player("SecretLead", 2))
 		local mark = K.logSize()
 		local wanted, opened = {}, {}
+		local live = { n = 0, inputs = 0, hits = {}, planted = {}, looks = {} }
 		local function note(slots, run)
 			for slot = 1, SLOTS do
 				local c = slots[slot]
@@ -518,28 +717,39 @@ local function serverScenarios()
 		local seqMax = H.St().seq
 		local S0 = seqMax + 1000
 		local servers = {}
-		for i = 1, 2 do
-			H.St().seq = S0
-			H.serverStart("secret (a) server " .. i)
-			local pad = H.padRun({ L }, 3)
-			if not pad then
-				T.fail("(setup) secret: no pad run on server " .. i)
-				return
+		local okS, errS = pcall(function()
+			for i = 1, 2 do
+				H.St().seq = S0
+				H.serverStart("secret (a) server " .. i)
+				local markPad = K.logSize()
+				local pad = H.padRun({ L }, 3)
+				if not pad then
+					T.fail("(setup) secret: no pad run on server " .. i)
+					return
+				end
+				local padId, padSeed = pad.Id, pad.Seed
+				local padSlots = H.liveRun(pad, { L }, "server " .. i .. " pad", markPad, live)
+				note(padSlots, pad)
+				local markAgain = K.logSize()
+				local again = H.restart(L, "Again", pad)
+				if not again then
+					return
+				end
+				local againId, againSeed = again.Id, again.Seed
+				local againSlots = H.liveRun(again, { L }, "server " .. i .. " Again", markAgain, live)
+				note(againSlots, again)
+				servers[i] = { padId = padId, padSeed = padSeed, pad = padSlots, againId = againId, againSeed = againSeed, again = againSlots }
+				H.quietServer()
 			end
-			local padId, padSeed = pad.Id, pad.Seed
-			local padSlots = H.clearRun(pad, { L }, "secret server " .. i .. " pad")
-			note(padSlots, pad)
-			local again = H.restart(L, "Again", pad)
-			if not again then
-				return
-			end
-			local againId, againSeed = again.Id, again.Seed
-			local againSlots = H.clearRun(again, { L }, "secret server " .. i .. " Again")
-			note(againSlots, again)
-			servers[i] = { padId = padId, padSeed = padSeed, pad = padSlots, againId = againId, againSeed = againSeed, again = againSlots }
-			H.quietServer()
-		end
+		end)
+		-- the counter put back past every id used here, even when a run above raised
 		H.St().seq = math.max(H.St().seq, S0 + 100)
+		if not okS then
+			error(errS, 0)
+		end
+		if not (servers[1] and servers[2]) then
+			return
+		end
 		local s1, s2 = servers[1], servers[2]
 		T.check(s1.padId == s2.padId and s1.padSeed == s2.padSeed and s1.againId == s2.againId and s1.againSeed == s2.againSeed,
 			"(setup) secret (a): both servers show a client the same public values (run ids, the public run seed)",
@@ -567,16 +777,29 @@ local function serverScenarios()
 		end
 		T.check(#opened == 16 and #public == 0, "secret (b): no opened chest's input is the public formula run.Seed + slot x 7919 (" .. #opened .. " chests)", #public .. " are: " .. table.concat(public, ",", 1, math.min(#public, 4)))
 
-		-- (c) nothing a client can read holds an input; the scan can fail (a planted attribute is found)
-		local probe = next(wanted)
-		workspace:SetAttribute("HcChestProbe", probe)
-		local planted = X.scan(wanted, K.logSize())
-		workspace:SetAttribute("HcChestProbe", nil)
-		local found = false
-		for _, w in ipairs(planted) do
-			found = found or w:find("HcChestProbe", 1, true) ~= nil
+		-- (c) nothing a client can read holds an input, while each run lives and after; the four closed chests look
+		-- alike. Both can fail: an input planted on a live chest part is found, and that chest then looks different
+		local plantedOk = #live.planted == 4
+		for _, okP in ipairs(live.planted) do
+			plantedOk = plantedOk and okP
 		end
-		T.check(probe ~= nil and found, "secret (c): (the scan can fail) a chest input planted as a Workspace attribute is found")
+		T.check(plantedOk, "secret (c): (the scan can fail) in each of the four live alcoves a chest input planted as an attribute on chest 1 is found, and chest 1 then looks different from the others",
+			#live.planted .. " proofs")
+		T.check(live.n == 16 and live.inputs == 16 and #live.hits == 0,
+			"secret (c): while each run lives (in the hall, in the alcove before a pick, after one pick) and after it, no attribute, Value or remote payload a client can read holds that run's chest inputs (pad and \"Again\", two servers: "
+				.. live.n .. " scans)",
+			table.concat(live.hits, " | ", 1, math.min(#live.hits, 4)))
+		local badLooks = {}
+		for _, l in ipairs(live.looks) do
+			if not l.ok then
+				badLooks[#badLooks + 1] = l.label .. ": " .. tostring(l.why)
+			end
+		end
+		T.check(#live.looks == 4 and #badLooks == 0, "secret (c): in the alcove before any pick the four closed chests look alike to a client (attributes but ChestSlot, Values, prompt and label texts)",
+			table.concat(badLooks, " | ", 1, math.min(#badLooks, 2)))
+		if live.looks[1] then
+			T.info("*hc_chest_secret (c): a closed chest as a client sees it: " .. tostring(live.looks[1].why):sub(1, 300))
+		end
 		local hits = X.scan(wanted, mark)
 		T.check(#hits == 0, "secret (c): no attribute, Value or remote payload a client can read holds any of the " .. #opened .. " chest inputs", table.concat(hits, "; ", 1, math.min(#hits, 6)))
 
@@ -585,14 +808,24 @@ local function serverScenarios()
 		if T.check(type(dg.chestServerStart) == "function" and type(dg.chestInput) == "function", "secret (d): the lane's Dg.chestServerStart / Dg.chestInput are there") then
 			local counts = { Cash = 0, Tokens = 0, Gems2 = 0, Gems5 = 0 }
 			local N = 2000
+			local firsts, distinct = {}, 0
 			for _ = 1, N do
 				dg.chestServerStart()
 				local fake = { Id = "D" .. S0, Floor = 3, Seed = s1.padSeed }
-				local c = H.spy.real(3, dg.chestInput(fake, 1))
+				local input = dg.chestInput(fake, 1)
+				if not firsts[input] then
+					firsts[input] = true
+					distinct = distinct + 1
+				end
+				local c = H.spy.real(3, input)
 				local key = c.Kind == "Gems" and ("Gems" .. tostring(c.Amount)) or c.Kind
 				counts[key] = (counts[key] or 0) + 1
 			end
 			dg.chestServerStart()
+			-- (f) strength, across servers: the 2000 servers above started in one mock second (the clock held still)
+			T.check(distinct >= 1990, "secret (f): 2000 servers started in the same second roll at least 1990 distinct first chest inputs (a weak or clock-made secret repeats)",
+				distinct .. " distinct")
+			T.info(fmt("*hc_chest_secret (f): %d of %d first inputs distinct", distinct, N))
 			local p = { Cash = 0.60, Tokens = 0.30, Gems2 = 0.08, Gems5 = 0.02 }
 			local chi = 0
 			for k, q in pairs(p) do
@@ -602,7 +835,85 @@ local function serverScenarios()
 			T.check(chi < CHI[3], "secret (d): with every public value held fixed, 2000 fresh servers roll the catalog's odds (chi-square df 3 < " .. CHI[3] .. ")",
 				fmt("chi %.2f: Cash %d Tokens %d Gems2 %d Gems5 %d", chi, counts.Cash, counts.Tokens, counts.Gems2, counts.Gems5))
 			T.info(fmt("*hc_chest_secret (d): chi %.2f: Cash %d Tokens %d Gems2 %d Gems5 %d of %d", chi, counts.Cash, counts.Tokens, counts.Gems2, counts.Gems5, N))
+
+			-- (f) strength, on one server: 20 000 consecutive inputs (5000 runs x 4 slots). No constant step (an additive
+			-- "permutation" pins every chest from one seen), and the kinds of neighbours are independent: lag 1 and lag 4
+			-- (the same slot of the next run), 10 000 disjoint pairs each, Cash / Tokens / Gems (2 + 5 merged), 9 cells
+			-- against the catalog's odds squared (chi-square df 8)
+			dg.chestServerStart()
+			local seq = {}
+			for r = 1, 5000 do
+				local fake = { Id = "F" .. r, Floor = 3, Seed = 0 }
+				for slot = 1, SLOTS do
+					seq[#seq + 1] = dg.chestInput(fake, slot)
+				end
+			end
+			dg.chestServerStart()
+			local steps, stepN = {}, 0
+			for i = 1, #seq - 1 do
+				local d = (seq[i + 1] - seq[i]) % 1073741824
+				if not steps[d] then
+					steps[d] = true
+					stepN = stepN + 1
+				end
+			end
+			T.check(#seq == 20000 and stepN >= 19900, "secret (f): on one server 20 000 consecutive chest inputs have no constant step (at least 19 900 distinct steps of 19 999)", stepN .. " distinct steps")
+			local P3 = { Cash = 0.60, Tokens = 0.30, Gems = 0.10 }
+			local function kind3(x)
+				local c = H.spy.real(3, x)
+				return c.Kind == "Gems" and "Gems" or c.Kind
+			end
+			local kinds = {}
+			for i = 1, #seq do
+				kinds[i] = kind3(seq[i])
+			end
+			local function pairChi(pairs_)
+				local cells = {}
+				for _, pr in ipairs(pairs_) do
+					local k = kinds[pr[1]] .. "/" .. kinds[pr[2]]
+					cells[k] = (cells[k] or 0) + 1
+				end
+				local n, chiP = #pairs_, 0
+				for a, pa in pairs(P3) do
+					for b, pb in pairs(P3) do
+						local e = n * pa * pb
+						chiP = chiP + ((cells[a .. "/" .. b] or 0) - e) ^ 2 / e
+					end
+				end
+				return chiP
+			end
+			local lag1, lag4 = {}, {}
+			for i = 1, #seq - 1, 2 do
+				lag1[#lag1 + 1] = { i, i + 1 }
+			end
+			for b = 0, #seq / 8 - 1 do
+				for j = 1, 4 do
+					lag4[#lag4 + 1] = { 8 * b + j, 8 * b + j + 4 }
+				end
+			end
+			local chi1, chi4 = pairChi(lag1), pairChi(lag4)
+			T.check(#lag1 == 10000 and #lag4 == 10000 and chi1 < CHI[8] and chi4 < CHI[8],
+				"secret (f): ... and the kinds of neighbouring chests are independent (lag 1 and lag 4, 10 000 pairs each, chi-square df 8 < " .. CHI[8] .. ")",
+				fmt("lag 1 chi %.2f, lag 4 chi %.2f", chi1, chi4))
+			T.info(fmt("*hc_chest_secret (f): %d distinct steps; lag 1 chi %.2f, lag 4 chi %.2f", stepN, chi1, chi4))
 		end
+
+		-- (e) where the secret comes from: one server start makes a NEW generator from Random.new() with no argument
+		-- (engine entropy: never the clock, a constant or a public value) and draws a GUID
+		local okW, errW, calls, guids, watched = H.watchSource(function()
+			H.Dg().chestServerStart()
+		end)
+		local seeded = 0
+		for _, argc in ipairs(calls) do
+			if argc ~= 0 then
+				seeded = seeded + 1
+			end
+		end
+		T.check(watched, "(setup) secret (e): HttpService:GenerateGUID can be watched (Mock.Classes)")
+		T.check(okW and #calls >= 1 and seeded == 0,
+			"secret (e): a server start (Dg.chestServerStart) makes a new chest generator from Random.new() with no argument, never a seed (not the clock, not a constant)",
+			fmt("%s; %d Random.new calls, %d with a seed", tostring(errW or "ran"), #calls, seeded))
+		T.check(okW and guids >= 1, "secret (e): ... and mixes in a GUID (HttpService:GenerateGUID)", guids .. " GUIDs")
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -637,10 +948,9 @@ local function serverScenarios()
 		if not T.check(type(dg.chestServerStart) == "function" and type(dg.chestInput) == "function", "odds (a): the lane's Dg.chestServerStart / Dg.chestInput are there") then
 			return
 		end
-		-- (a) floors 1..7: the new inputs (one fresh server, a fake run per chest, the four slots) against the base
-		-- formula's inputs (runSeed of a pseudo-random leader / counter + slot x 7919) and against the catalog
-		dg.chestServerStart()
-		local N = 6000
+		-- (a) floors 1..7: the new inputs (five fresh servers a floor, 1000 fake runs each, the four slots) against the
+		-- base formula's inputs (runSeed of a pseudo-random leader / counter + slot x 7919) and against the catalog
+		local N, SECRETS = 20000, 5
 		local rolls, rollN = {}, 0
 		for r = 1, 100 do
 			rolls[r] = 0
@@ -657,6 +967,9 @@ local function serverScenarios()
 		for f = 1, 7 do
 			local new, old = {}, {}
 			for i = 1, N / SLOTS do
+				if (i - 1) % (N / SLOTS / SECRETS) == 0 then
+					dg.chestServerStart()
+				end
 				local fake = { Id = "D" .. i, Floor = f, Seed = 0 }
 				for slot = 1, SLOTS do
 					local input = dg.chestInput(fake, slot)
@@ -702,8 +1015,8 @@ local function serverScenarios()
 				new.Gems2 or 0, old.Gems2 or 0, new.Gems5 or 0, old.Gems5 or 0)
 		end
 		dg.chestServerStart()
-		T.check(allOk, "odds (a): floors 1..7, 6000 new chest inputs a floor roll the catalog's odds (chi-square p > 1e-4; no other kind)", table.concat(lines, " | "))
-		T.check(twoOk, "odds (a): ... and the same odds as 6000 inputs of the base formula a floor (two-sample chi-square p > 1e-4)", table.concat(lines, " | "))
+		T.check(allOk, "odds (a): floors 1..7, 20 000 new chest inputs a floor (five fresh secrets x 4000) roll the catalog's odds (chi-square p > 1e-4; no other kind)", table.concat(lines, " | "))
+		T.check(twoOk, "odds (a): ... and the same odds as 20 000 inputs of the base formula a floor (two-sample chi-square p > 1e-4)", table.concat(lines, " | "))
 		local chiR = 0
 		local e = rollN / 100
 		for r = 1, 100 do
@@ -731,6 +1044,20 @@ local function serverScenarios()
 		if not T.check(run ~= nil, "(setup) odds (b): a solo run on floor 3") then
 			return
 		end
+		-- the run's four inputs pinned (server-only run table) to the first inputs that roll Cash, Tokens, 2 Gems and 5
+		-- Gems on floor 3, so the auto pick (slots 1..4 in order) pays every branch of the payer
+		local order = { "Cash", "Tokens", "Gems2", "Gems5" }
+		local pick = {}
+		local x = 0
+		while x < 100000 and not (pick.Cash and pick.Tokens and pick.Gems2 and pick.Gems5) do
+			x = x + 1
+			local key = X.kindKey(real(3, x))
+			pick[key] = pick[key] or x
+		end
+		if not T.check(pick.Cash and pick.Tokens and pick.Gems2 and pick.Gems5, "(setup) odds (b): an input of every kind found on floor 3") then
+			return
+		end
+		run.ChestIn = { pick.Cash, pick.Tokens, pick.Gems2, pick.Gems5 }
 		H.toTreasure(run)
 		local tamper = H.tamper() == "pay" and 1 or 0
 		if tamper == 1 then
@@ -740,6 +1067,7 @@ local function serverScenarios()
 		local uid = P.UserId
 		local m = run.Members[uid]
 		local paidOk, viaChestIn, shown = true, true, {}
+		local paidKinds = {}
 		for _ = 1, SLOTS do
 			run.Chests[uid] = "Closed"
 			local w0 = { Cash = ds.GetCash(P) or 0, Tokens = ds.GetTokens(P) or 0, Gems = ds.GetGems(P) or 0 }
@@ -763,12 +1091,18 @@ local function serverScenarios()
 					okAmount = msg.Amount == wantAmount and delta == wantAmount
 				end
 				paidOk = paidOk and msg.Kind == want.Kind and got.Kind == want.Kind and okAmount
+				paidKinds[X.kindKey(want)] = (paidKinds[X.kindKey(want)] or 0) + 1
 				viaChestIn = viaChestIn and call.input == dg.chestInput(run, got.Slot)
 				shown[#shown + 1] = fmt("slot %d %s %s (paid %s)", got.Slot, tostring(msg.Kind), tostring(msg.Amount), tostring(delta))
 			end
 		end
 		T.check(paidOk, "odds (b): each of the four chests pays exactly the catalog's drop of the input the payer rolled (kind, amount, wallet, the Chest message)", table.concat(shown, "; "))
 		T.check(viaChestIn, "odds (b): the payer rolled the run's own chest input in every slot (Dg.chestInput)")
+		local every = true
+		for _, k in ipairs(order) do
+			every = every and paidKinds[k] == 1
+		end
+		T.check(every, "odds (b): the four paid chests were one Cash, one Tokens, one 2 Gems and one 5 Gems (every payout branch paid and compared)", table.concat(shown, "; "))
 		H.DGS().Quit(P)
 		advance(0.1)
 	end)
