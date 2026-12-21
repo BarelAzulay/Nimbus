@@ -54,7 +54,8 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-cards", "hc-trove", "hc-gate", "hc-saves", "hc-clock", "hc-luck", "hc-obby", "hc-tasks",
                "hc-dock-o1", "hc-dock-o2", "hc-index",  # wave 0c (PLAN.md 2.2 step 2b): the micro-lanes
                "hc-dare", "hc-indexrail", "hc-fold",  # pitch4 (PLAN_pitch4.md): the three follow-up lanes
-               "hc-cards-srv")  # hc-cards' I2 server stage, built on a sister branch (its own slot beside hc-cards' I6)
+               "hc-cards-srv",  # hc-cards' I2 server stage, built on a sister branch (its own slot beside hc-cards' I6)
+               "hc-chest")  # the chest money lane (PLAN_hc-chest.md: F15 + the server-only chest secret)
 SUITE = "suite"
 GB = 1024.0 ** 3
 
