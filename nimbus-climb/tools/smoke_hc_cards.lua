@@ -872,10 +872,30 @@ local function c3Scenarios(S, E)
 		KC.flushWarnings("hc_i2_cards_phone_obby")
 	end)
 
+	-- (fix round 2, the gate's run-time point: 203-249 s alone against the 600 s scenario deadline) the dungeon card's
+	-- touch looks split in two: the 15 phones here (with the controls cases), the 6 touch tablets in hc_i2_cards_tablet.
+	-- Every assertion kept; the two count checks counted per scenario over its own sizes
+	C3.PHONES, C3.TABLETS = {}, {}
+	for _, sz in ipairs(C3.TOUCH) do
+		local list = (math.min(sz[1], sz[2]) >= 600) and C3.TABLETS or C3.PHONES
+		list[#list + 1] = sz
+	end
+	S.hc_i2_cards_tablet = guarded("hc_i2_cards_tablet", function()
+		local sizes = C3.TABLETS
+		C3.UPS = 0
+		local cases = looks("hc_i2_cards_tablet", sizes, true, "dungeon")
+		T.check(#sizes == 6, "hc_i2_cards_tablet: the six touch tablets of C3.TOUCH", fmt("%d", #sizes))
+		T.check(C3.UPS == #sizes * 3, "hc_i2_cards_tablet: the level-ups End shows its row for solo / leader / nonext at every touch tablet size", fmt("%d of %d", C3.UPS, #sizes * 3))
+		T.check(cases == #sizes * #DSTATES, "hc_i2_cards_tablet: every dungeon state shows its row at every touch tablet size", fmt("%d of %d", cases, #sizes * #DSTATES))
+		KC.flushErrors("hc_i2_cards_tablet")
+		KC.flushWarnings("hc_i2_cards_tablet")
+	end)
+
 	S.hc_i2_cards_phone = guarded("hc_i2_cards_phone", function()
-		local sizes = C3.TOUCH
+		local sizes = C3.PHONES
 		C3.UPS = 0
 		local cases = looks("hc_i2_cards_phone", sizes, true, "dungeon")
+		T.check(#sizes == 15, "hc_i2_cards_phone: the fifteen phones of C3.TOUCH (the tablets in hc_i2_cards_tablet)", fmt("%d", #sizes))
 		T.check(C3.UPS == #sizes * 3, "hc_i2_cards_phone: the level-ups End shows its row for solo / leader / nonext at every touch size", fmt("%d of %d", C3.UPS, #sizes * 3))
 		-- (fix round 1) a short landscape phone's End card takes Roblox's stick and jump, RUN / DASH and the vitals card (the
 		-- tight corner); a play-on card gives them back at today's 14 s while its record still waits: the member's note comes

@@ -2712,12 +2712,16 @@ function RS.fillRow(kind, now)
 		local text = pick.texts[i]
 		if it.Line then
 			local n = pick.lines
-			local lineH = (n > 1) and math.max(H, math.ceil(n * size) + 2) or H
+			-- (fix round 2) the note broken before "starts": its lines 1.15 apart, so "Easy"'s y clears the i's dot under it
+			-- (at 1.0 they touched: c4_fr2_z_note.png); its box as tall as those lines, about the row's centre
+			local pitch = (n > 1 and RS.NoteBreak and it.Name == "ResultLine") and 1.15 or 1
+			local lineH = (n > 1) and math.max(H, math.ceil(n * size * pitch) + 2) or H
 			local l = newText(frame, it.Name, text, "Heading", size, it.Muted and SIGN.TextMuted or SIGN.Text, {
 				Position = UDim2.new(at, UDim.new(0, math.floor((H - lineH) / 2))),
 				Size = UDim2.new(wide, UDim.new(0, lineH)),
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextWrapped = n > 1,
+				LineHeight = pitch,
 			})
 			l:SetAttribute("FitRung", pick.rung)
 			l:SetAttribute("DesignW", w)

@@ -490,7 +490,8 @@ the lobby instead; the leader's **Leave** calls the pick off. If the leader leav
 one again. A player whose card is closed or covered
 by a window when the leader picks stays in the lobby. The tutorial comes first: until you have finished it the result
 card is the plain one. Replaying the level you just beat never needs an unlock. Where the buttons would sit over the
-phone's RUN / DASH keys, the keys step aside while the buttons are up.
+phone's RUN / DASH keys, the keys step aside while the buttons are up. On the smallest phones, where even the plain
+card is short of room, the "Back to lobby" countdown steps aside while the buttons are up.
 
 ## Tycoon homes
 
