@@ -459,7 +459,8 @@ join, whatever the level. A 15 s countdown starts (4 s once the party is full), 
 platform of a new course. While the countdown runs you are **locked in**: soft walls keep you on the pad, and the only
 way out is the big red **Leave** button in the party panel (top-left). Everyone else walks through those walls freely.
 A green **+ Invite** block in the party panel, left of **Leave**, opens Roblox's own invite window, so you can call a
-friend onto the pad. It shows while the party has a free seat, and only when Roblox lets you send invites.
+friend onto the pad. It shows while the party has a free seat, and only when Roblox lets you send invites (if Roblox
+cannot answer that, the game asks once more about 30 seconds later).
 The gate's name tag shows its party and its level, and friends standing next to it see a big countdown on the
 gate.
 
@@ -1286,8 +1287,8 @@ You need a pet; you do not need a home.
   **START** (and can remove a member with the X). Unready members get 30 seconds ("Starting in 30 - press READY"),
   then the run starts without them. The leader picks the floor; friends are carried along and get the floor too. A
   party can also take a new member while it is still in room 1 or 2. Inside your party's box, **+ Invite** at the
-  right end of the title (on a tablet: at the right end of the READY / LEAVE row) opens the same invite window (while
-  the party has a free seat).
+  right end of the title (on a phone or a tablet: at the right end of the READY / LEAVE row) opens the same invite
+  window (while the party has a free seat).
 - **Inside:** stepping through the Dungeon gate, the camera rushes into the vortex and the screen breaks into glowing
   blocks that fall away to reveal the Entrance Hall (any key, click or tap skips). After each door you walk into the
   room together (the camera in front of you, any key skips) and the fight starts when the first of you crosses the line
