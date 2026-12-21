@@ -1178,11 +1178,22 @@ local function toastPlacement(noGuide)
 		-- (newestNeed's measure): the column takes that wide place, as the fallback below does (Guides: a toast resting clear
 		-- of the tile does not slide across it; owner decision 31: the tile steps aside while one rests over it). Held while
 		-- the column has toasts (UI.WatchWide), so a short toast joining or left behind keeps the place
+		-- (lane hc-small2, owner answer 2026-12-21: hc-fold #8 limited to 844 x 390) only where that wide place meets a guide
+		-- box (its Gap round it), so the tile steps aside for the toast. At 896 x 414 the wide place is the column under the
+		-- Gift tile, below the tile: the tile stayed in sight beside it and the 5-line level-up lay on DASH for its 3 s
 		if best and watchOnly then
 			local wide = toastPlacement(true)
 			local hold = UI.WatchWide ~= nil
 			local squeezed = false
-			if not hold and best.Width < wide.Width * k - 0.5 then
+			local meets = false
+			local wideRight = vp.X - wide.Right
+			for _, g in ipairs(guides) do
+				local a = g.Gap or 0
+				if g.X0 - a < wideRight and g.X1 + a > wideRight - wide.Width * k and g.Y1 + a > wide.Top and g.Y0 - a < vp.Y then
+					meets = true
+				end
+			end
+			if not hold and meets and best.Width < wide.Width * k - 0.5 then
 				local function rows(text, w)
 					local okM, m = pcall(Theme.Measure, text, "Toast", TOAST_TEXT_SIZE, w - 2 * TOAST_PAD - (TOAST_ICON + 10))
 					return (okM and typeof(m) == "Vector2") and math.ceil(m.Y - 0.01) or 0
