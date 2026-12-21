@@ -384,7 +384,8 @@ local result = { Panel = nil, Serial = 0, Height = 0, Width = RESULT_W } -- the 
 -- (held-calls I2 cards, PLAN_hc-cards_I2cards.md 3.3) the obby restart row on the result card: the own MatchResult's Lead /
 -- Next, the pending restart from MatchState "Ended" (Restart, Members[i].Stay), the note, the leader's tap (RS.* below)
 local RS = { Set = nil, Lead = nil, Next = nil, Level = nil, Won = false, Pending = nil, Note = nil, TapAt = nil, Used = false,
-	Dropped = false, Stay = false, Hold = nil, Deadline = nil, Data = nil, Frame = nil, Items = {}, Lines = {}, Rung = 1, H = 0 }
+	Dropped = false, Stay = false, Hold = nil, Deadline = nil, Data = nil, Frame = nil, Items = {}, Lines = {}, Rung = 1, H = 0,
+	FOOT_TEXT = 19 } -- (fix round 2) the footer's "Back to lobby in Ns" text size (RS.footGap centres it)
 local lastDashFx = {}
 local hud = { Gui = nil, Conn = nil } -- the NimbusHud gui whose layout attributes we follow
 
@@ -2418,8 +2419,10 @@ function RS.kind(now)
 		return "none"
 	end
 	if RS.Pending then
-		-- (fix round 1) the leader's own Restart at In = 0 (the start is the next frame): the planks stay locked, no count
-		if RS.isLeader() and RS.Pending.In < 1 then
+		-- (fix round 1) the leader's own Restart at In = 0 (the start is the next frame): the planks stay locked, no count.
+		-- (fix round 2, the gate's probe A3) only when the FIRST Restart came at In = 0 (alone, or nobody to wait for): the
+		-- server's 0.5 s MatchState carries In = 0 in a party's last half second too, and a note once shown stays the note
+		if RS.isLeader() and RS.Pending.Zero then
 			return "locked"
 		end
 		return "note"
@@ -2440,7 +2443,14 @@ end
 function RS.noteWords(now)
 	local p = RS.Pending
 	local left = math.max(1, math.ceil(p.In - (now - p.At) - 1e-6))
-	return RS.levelName(p.Level) .. " starts in " .. left, "Starts in " .. left
+	local name = RS.levelName(p.Level)
+	return name .. " starts in " .. left, "Starts in " .. left, name, "starts in " .. left
+end
+
+-- (fix round 2) the note's words as drawn: on two lines (RS.NoteBreak, RS.fillRow) the break goes before "starts"
+function RS.noteText(now)
+	local full, _, name, rest = RS.noteWords(now)
+	return RS.NoteBreak and (name .. "\n" .. rest) or full
 end
 
 -- a remote fired in its own thread (Remotes.Get yields until the folder replicates, as hook)
@@ -2570,11 +2580,16 @@ function RS.fillRow(kind, now)
 	-- laid out in whole screen px of the frame (FW), placed by Scale (a UDim's Offset is whole design px, which lands on
 	-- 0.4 px at 0.8): the planks' edge drawn on the stat rows' (theirs 2 design px), each end plank insetS in from the
 	-- frame's sides; two planks' wood edge to edge (gapS)
-	local FW = math.max(1, math.floor(frame.AbsoluteSize.X + 0.5))
+	-- (fix round 2) a frame not laid out yet (AbsoluteSize 0 on its first frame) takes its design width at the card's scale
+	local FW = math.max(1, math.floor(((frame.AbsoluteSize.X > 0) and frame.AbsoluteSize.X or (RS.W or 0) * k) + 0.5))
 	local insetS = PixelCrisp.Px(edge, k) - PixelCrisp.Px(2, k)
 	local gapS = 2 * PixelCrisp.Px(edge, k)
 	local availS = FW - 2 * insetS - gapS * (#items - 1)
-	local avail = availS / k
+	-- (fix round 2, the gate's "one rung" finding: the note at 18 on 1920x1080 and 1366x1024t, 20 on the other Full cards)
+	-- the ladder weighs the words in design px of the frame as laid out (RS.W), the same room at every scale, less 1 design
+	-- px for the screen px rounding of the inset and the gaps (0.9 at most at the checked scales); the planks are then
+	-- laid out on the real screen room (availS), which the 4 % spare of RS.measure covers
+	local avail = (RS.W or availS / k) - 2 * (edge - 2) - 2 * edge * (#items - 1) - 1
 	-- a size whose line keeps 2 screen px of air over the lip (FredokaOne's ink reaches 0.1 em under its line box)
 	local face = H - PixelCrisp.Px(lip, k) / k
 	local function airy(size)
@@ -2676,6 +2691,17 @@ function RS.fillRow(kind, now)
 		end
 		ws[#items] = ws[#items] + (availS - total)
 	end
+	-- (fix round 2, the gate's look finding "Easy starts in" / "3") the note on two lines breaks before "starts": the count
+	-- keeps its words ("Easy" / "starts in 3"), where both lines fit the line's room
+	RS.NoteBreak = false
+	if kind == "note" and pick.lineAt and pick.lines == 2 then
+		local _, _, name, rest = RS.noteWords(now)
+		local room = pick.widths[pick.lineAt] - 8
+		if RS.measure(name, "Heading", pick.size) <= room and RS.measure(rest, "Heading", pick.size) <= room then
+			RS.NoteBreak = true
+			pick.texts[pick.lineAt] = RS.noteText(now)
+		end
+	end
 	RS.Rung = pick.rung
 	local size = pick.size
 	local hit = math.ceil(44 / k - 1e-6)
@@ -2774,7 +2800,7 @@ function RS.paint(kind, now)
 	end
 	local line = RS.Lines.ResultLine
 	if kind == "note" and line then
-		local want = RS.noteWords(now)
+		local want = RS.noteText(now)
 		if line.Text ~= want then
 			line.Text = want
 		end
@@ -2785,19 +2811,39 @@ function RS.paint(kind, now)
 	end
 end
 
+-- (fix round 2) the planks' box in the row's slot: its top under the slot's top and its height. "A" (under the members): 2
+-- down, 40 tall; Micro-B (the Tokens row's slot, right under the banner): Edge - 1 down, the slot less the Edge
+function RS.rowBox(rows, act)
+	local edge = CloudUI.SignMetrics.Edge
+	if act == "B" then
+		return edge - 1, rows.Row - edge
+	end
+	return 2, 40
+end
+
+-- (fix round 2, the gate's footer finding: on Mini / Micro / Micro-B "Back to lobby" stood on the planks' wood and shadow)
+-- the footer's top under the slot's top: the planks' wood (Edge) and hard shadow (Theme.Finish.Card) end at top + H + Edge
+-- + Card; the footer's line box starts 3.5 design px under that (the Full tier's own spacing: 4 to 6 screen px of paper to
+-- the ink), its words centred in the footer's slot (rows.Foot)
+function RS.footGap(rows, act)
+	local top, h = RS.rowBox(rows, act)
+	local fin = Theme.Finish
+	local reach = top + h + CloudUI.SignMetrics.Edge + ((type(fin) == "table" and tonumber(fin.Card)) or 5)
+	return math.ceil(reach + 3.5 - (rows.Foot - RS.FOOT_TEXT) / 2 - 1e-6)
+end
+
 -- the card's Actions frame (buildResults: the layout gave it its rows)
 function RS.mount(inner, L, rows, kind)
 	-- (the stat rows' box: 2 px in from each side.) (fix round 1) The planks 40 design tall: at a row's height less its gap
 	-- (30) their words' ink touched the lip at 0.8; 40 leaves 4 screen px. The slot "A" gives the row is its Row + 5
 	-- (45 / 50). Micro-B (the row in the Tokens row's 40 slot, right under the banner): 35 tall, 5 down, so the plank's
 	-- 5 px wood starts where a stat row's wood would (at 36 from 2 down it met the banner) and its lip ends on the slot's foot
-	local microB = L.Act == "B"
-	local edge = CloudUI.SignMetrics.Edge
-	RS.H = microB and (rows.Row - edge) or 40
+	local top, h = RS.rowBox(rows, L.Act)
+	RS.H = h
 	RS.Slot = rows.Row -- (c4) the row's slot: a line's two lines may use it (RS.fillRow)
 	RS.W = (rows.W or RESULT_W) - 12
 	RS.Frame = newFrame(inner, "Actions", {
-		Position = UDim2.fromOffset(2, L.ActionsY + (microB and (edge - 1) or 2)),
+		Position = UDim2.fromOffset(2, L.ActionsY + top),
 		Size = UDim2.new(1, -4, 0, RS.H),
 	})
 	PixelCrisp.Box(RS.Frame) -- (fix round 1) on whole screen px of the card, as the stat rows
@@ -2896,7 +2942,7 @@ local function buildResults(data)
 	-- when the full card is taller than the screen's room for it, the mini card when the compact one is too (RESULT_ROWS)
 	local insetTop, _, insetBottom = CloudUI.ContentInset(false, true)
 	local hasBonus = (tonumber(data.Bonus) or 0) >= 1
-	local function layoutWith(rows, act)
+	local function layoutWith(rows, act, tight)
 		local out = { Rows = rows, Act = act }
 		out.Stats = (rows.MergeBonus or (rows.SkipZeroBonus and not hasBonus)) and 2 or 3
 		if rows.NoTime then
@@ -2928,9 +2974,21 @@ local function buildResults(data)
 			y = y + math.ceil(#members / out.Cols) * rows.Member + 5
 		end
 		if act == "A" then
-			-- (held-calls I2 cards, D-C9) the restart row between the members and the footer (the approved picture)
+			-- (held-calls I2 cards, D-C9) the restart row between the members and the footer (the approved picture). (fix
+			-- round 2) the slot as tall as the planks' wood and shadow and the footer's air need (RS.footGap): Full keeps its
+			-- Row + 5, Compact +8, Mini / Micro +10 (their 40 px planks' shadow reached "Back to lobby")
 			out.ActionsY = y
-			y = y + rows.Row + 5
+			y = y + math.max(rows.Row + 5, RS.footGap(rows, act))
+		elseif act == "B" then
+			-- (fix round 1) 3 px of the card's slack go above the footer (FootNudge). (fix round 2) the footer under the planks'
+			-- shadow too (10 design px taller than today's Micro); tight (the taller card does not fit its room, nor does
+			-- today's card: D-C9 keeps Micro-B no taller than today's): today's height, the footer steps aside under the row
+			out.FootNudge = 3
+			if tight then
+				out.NoFoot = true
+			else
+				y = math.max(y, out.ActionsY + RS.footGap(rows, act) - out.FootNudge)
+			end
 		end
 		out.FootY = y
 		y = y + rows.Foot
@@ -2959,6 +3017,10 @@ local function buildResults(data)
 		if act and name == "Micro" then
 			-- (D-C9) not even Micro with the row below fits: Micro-B, the row in the Tokens row's slot (Micro's height)
 			L, tier = layoutWith(RESULT_ROWS.Micro, "B"), "Micro-B"
+			local okB, roomB = pcall(resultRoom, L.Rows.W)
+			if okB and type(roomB) == "number" and L.PanelH > roomB then
+				L = layoutWith(RESULT_ROWS.Micro, "B", true) -- (fix round 2) today's height, the footer steps aside (Q-C14)
+			end
 		end
 	end
 	local R = L.Rows
@@ -2998,6 +3060,7 @@ local function buildResults(data)
 	panel.Root:SetAttribute("Tier", tier)
 	panel.Root:SetAttribute("PanelH", panelH)
 	panel.Root:SetAttribute("ActionsH", L.ActionsY and R.Row or 0)
+	panel.Root:SetAttribute("FootAside", L.NoFoot == true) -- (fix round 2) a tight Micro-B: the footer steps aside under the row
 	panel.Root:SetAttribute("RestartRow", rowKind)
 	local okRoomNow, roomNow = pcall(resultRoom, panelW)
 	panel.Root:SetAttribute("Room", (okRoomNow and type(roomNow) == "number") and math.floor(roomNow * 10 + 0.5) / 10 or nil)
@@ -3347,9 +3410,11 @@ local function buildResults(data)
 	end
 
 	-- footer: countdown to the lobby
-	-- (fix round 1) Micro-B: 3 px of the card's slack under the footer go above it, clear of the row's planks and shadow
-	local footer = newText(inner, "Footer", "", "Toast", 19, SIGN.TextMuted, {
-		Position = UDim2.fromOffset(0, footY + ((L.Act == "B") and 3 or 0)),
+	RS.NoFoot = L.NoFoot == true -- (fix round 2) a tight Micro-B: no footer while the row shows (the countdown loop)
+	-- (fix round 1) Micro-B: 3 px of the card's slack under the footer go above it, clear of the row's planks and shadow.
+	-- (fix round 2) the layout says how much (L.FootNudge), with the footer's place under the planks (RS.footGap)
+	local footer = newText(inner, "Footer", "", "Toast", RS.FOOT_TEXT, SIGN.TextMuted, {
+		Position = UDim2.fromOffset(0, footY + (L.FootNudge or 0)),
 		Size = UDim2.new(1, 0, 0, FOOT_H),
 		TextXAlignment = Enum.TextXAlignment.Center,
 	})
@@ -3396,10 +3461,12 @@ local function showResults(data, again)
 			if result.Serial ~= serial then
 				return -- (built again: that build runs its own countdown)
 			end
-			-- (held-calls I2 cards) hidden while the note shows; a member left out counts to the pending start (Q7)
-			local note = RS.kind(now) == "note"
-			if footer.Visible == note then
-				footer.Visible = not note
+			-- (held-calls I2 cards) hidden while the note shows; a member left out counts to the pending start (Q7). (fix round 2)
+			-- and under the leader's locked planks while a restart is pending: the match starts, nobody goes "back to lobby"
+			local kindNow = RS.kind(now)
+			local hide = kindNow == "note" or (kindNow == "locked" and RS.Pending ~= nil) or (RS.NoFoot and kindNow ~= "none")
+			if footer.Visible == hide then
+				footer.Visible = not hide
 			end
 			local left = math.ceil(RS.footerAt() - now)
 			if (left <= 0 and not RS.Pending) or (RS.Hold and now >= RS.Hold) then
@@ -3515,7 +3582,8 @@ function RS.onState(state)
 	if type(r) == "table" and RS.known(r.Level) and RS.int(r.In, 0, 10) then
 		if not RS.Used then
 			local first = RS.Pending and RS.Pending.First or now
-			RS.Pending = { Level = r.Level, In = r.In, At = now, First = first }
+			local zero = (RS.Pending == nil) and r.In < 1 or (RS.Pending ~= nil and RS.Pending.Zero == true)
+			RS.Pending = { Level = r.Level, In = r.In, At = now, First = first, Zero = zero }
 			RS.Note = RS.Note or {}
 			RS.Hold = RS.Hold or (first + r.In + 3)
 		end
