@@ -1041,7 +1041,8 @@ end
 local function layoutWindow(win)
 	if not win.Dock then
 		local size = K.WIN[win.Id] or { 820, 900 }
-		win.Dock = P5.Kit.Dock(win.Holder, win.Fit, size[1], size[2])
+		-- (lane hc-small, R3) Home and Stats (HideCurrency "Over") dock with their roof under the HUD's strips at 1080p
+		win.Dock = P5.Kit.Dock(win.Holder, win.Fit, size[1], size[2], nil, nil, win.Spec.HideCurrency == "Over" and P5.STRIPS_FLOOR or nil)
 	end
 	win.Dock.Refresh()
 	local rect = win.Dock.Rect
@@ -1131,6 +1132,23 @@ end
 -- a 1280x720 window reaches them, a 1080p one starts under them), checked again on every layout
 P5.BAND_ROOM = 24 -- (LOOK-ui) screen px a Signboard window keeps to both screen edges for its band's tails
 P5.AWNING = 10 -- design px of awning over a Signboard window's top (CloudUI.Panel's roof at Y -10)
+-- (lane hc-small, R3, owner answer 2026-12-17) NeonKit.SideRect's floor for Home and Stats: the HUD's strips' box foot
+-- (StripsFloor, gui px) in screen px, 0 while the HUD is not shown; the awning's design px over the window's top
+P5.STRIPS_FLOOR = {
+	Roof = -SignKit.RoofSeat(), -- the Signboard roof's seat over the window's top (20 design px; P5.AWNING is Overlaps' 10)
+	TopFloor = function()
+		local hud = P5.Hud
+		if not (hud and hud.Parent) then
+			local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+			hud = pg and pg:FindFirstChild("NimbusHud")
+		end
+		if not (hud and hud:IsA("ScreenGui") and hud.Enabled) then
+			return 0
+		end
+		local v = tonumber(hud:GetAttribute("StripsFloor")) or 0
+		return v > 0 and v + P5.inset() or 0
+	end,
+}
 function P5.currencyFor(win, on)
 	if not win.Spec.HideCurrency then
 		return
@@ -1993,6 +2011,10 @@ function P5.watchHud()
 		P5.Hud = hud
 		hud:GetAttributeChangedSignal("TopLeftBottom"):Connect(function()
 			safe("hud panels", relayoutMenu)
+		end)
+		-- (lane hc-small, R3) the strips' foot moved (the wallet changed): the docked Home / Stats follow it
+		hud:GetAttributeChangedSignal("StripsFloor"):Connect(function()
+			safe("hud strips", relayoutMenu)
 		end)
 		hud:GetPropertyChangedSignal("Enabled"):Connect(function()
 			safe("hud panels", relayoutMenu)

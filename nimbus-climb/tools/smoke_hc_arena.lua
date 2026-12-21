@@ -3882,7 +3882,15 @@ local function clientScenarios()
 			{ "High", { ember_phoenix = 60, biscuit_bear = 55, sunbeam_bear = 50 } },
 			{ "Max", { ember_phoenix = 90, biscuit_bear = 85, sunbeam_bear = 80 } },
 		},
+		-- (lane hc-small, owner answer G2 of 2026-12-17: a check mark beside the met number) a Mid and a High team whose power
+		-- is N or more inside their tier: { tier, { key = level }, evolution stage } (the teams dump_gui's
+		-- arena:raid:tier:mid-over / high-over settle on: the High one is the ladder's reference species)
+		TEAMS_MET = {
+			{ "Mid", { ember_phoenix = 49, biscuit_bear = 49, sunbeam_bear = 49 }, 2 },
+			{ "High", { cloudy_dragon = 79, stormfang = 79, eclipse_dragon = 79 }, 2 },
+		},
 		boxes = {}, -- a one-row text's box without its icon's inset, read where the row shows it (design px)
+		boxesMet = {}, -- (hc-small m6) a met one-row need (Line, the gap, More) without Line's insets, where it shows (design px)
 	}
 	-- the tile's parts as shown: -> { tile, head, facts, row, line, more, chip }
 	function R16.read()
@@ -3908,19 +3916,45 @@ local function clientScenarios()
 			if r.more and not shown(r.more) then
 				r.more = nil
 			end
+			-- (hc-small) the trailing check mark (PixelIcon.Lead After) and More on Line's own row (the met one-row form)
+			local trail = r.line and r.line:FindFirstChild("TrailIcon")
+			r.trail = (trail and trail:IsA("GuiObject") and shown(trail)) and trail or nil
+			r.sameRow = r.more ~= nil and r.line ~= nil and math.abs(rect(r.more).Y - rect(r.line).Y) <= 0.5
 		end
 		return r
+	end
+	-- (hc-small) the lit cells of a PixelIcon box (the leaf Frames it draws): -> cells, their union { X, Y, R, B } or nil
+	function R16.cells(box)
+		local cells, u = {}, nil
+		for _, d in ipairs(box:GetDescendants()) do
+			if d:IsA("Frame") and #d:GetChildren() == 0 and d.BackgroundTransparency < 1 then
+				cells[#cells + 1] = d
+				local c = rect(d)
+				u = u and { X = math.min(u.X, c.X), Y = math.min(u.Y, c.Y), R = math.max(u.R, c.R), B = math.max(u.B, c.B) } or c
+			end
+		end
+		return cells, u
 	end
 	function R16.inset(label)
 		local pad = label:FindFirstChildOfClass("UIPadding")
 		return pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) or 0
 	end
 	-- the Raid page open on `team` (a snapshot's pets) -> the tile's parts
-	function R16.open(AC, team)
+	-- (hc-small) `evo`: every pet of the team at that evolution stage (a met team)
+	function R16.snap(team, evo)
+		local snap = snapshot(team)
+		if evo then
+			for key in pairs(team) do
+				snap.PetGrowth[key] = { Evo = evo }
+			end
+		end
+		return snap
+	end
+	function R16.open(AC, team, evo)
 		lp:SetAttribute("InBattle", nil)
 		KC.toClient("ArenaState", { Raid = { BossId = "frost_wyrm", Name = "Frost Wyrm", Active = false, FloorHiddenIn = 0, Fights = {}, Closed = {}, NextBossIn = 300 },
 			Double = { Active = false }, Leaderboard = {} })
-		KC.toClient("ProfileSync", snapshot(team))
+		KC.toClient("ProfileSync", R16.snap(team, evo))
 		KC.advance(0.4)
 		AC.OpenArena("Raid")
 		KC.advance(1.5)
@@ -3943,7 +3977,9 @@ local function clientScenarios()
 			local b = rect(o)
 			return fmt("%.1f,%.1f %.1fx%.1f", b.X - t.X, b.Y - t.Y, b.R - b.X, b.B - b.Y)
 		end
-		return fmt("%d row(s) | '%s' %s, box %.1f design px%s | row %s | tile %.1fx%.1f", r.more and 2 or 1, r.line.Text, box(r.line), r.line.Size.X.Offset,
+		-- (hc-small m8) the real row count (More beside Line is one row) and the check mark, present or not, with its box
+		return fmt("%d row(s) | '%s' %s, box %.1f design px%s%s | row %s | tile %.1fx%.1f", (r.more and not r.sameRow) and 2 or 1, r.line.Text, box(r.line), r.line.Size.X.Offset,
+			r.trail and fmt(" | check %s", box(r.trail)) or " | no check",
 			r.more and fmt(" | '%s' %s, box %.1f design px", r.more.Text, box(r.more), r.more.Size.X.Offset) or "", box(r.row), t.R - t.X, t.B - t.Y)
 	end
 	-- every pin of one tile: `tierId`'s row, its words, its ink, whole inside the tile. oneRow: the size the owner was shown
@@ -3963,23 +3999,100 @@ local function clientScenarios()
 			fmt("order %s, chips %s, row %s, icon %s", tostring(r.row.LayoutOrder), r.facts and show(rect(r.facts)) or "-", show(rect(r.row)), tostring(icon and icon:GetAttribute("PixelIcon"))))
 		-- the words
 		local number = R16.ONE[tierId]
-		local two = r.more ~= nil
-		local said = r.line.Text .. (two and (" | " .. r.more.Text) or "")
+		-- (hc-small) More beside Line (the met one-row form) is one row; two rows = More under Line
+		local two = r.more ~= nil and not r.sameRow
+		local said = r.line.Text .. (r.more and ((r.sameRow and " " or " | ") .. r.more.Text) or "")
+		local n = tierId == "Mid" and 570 or 9400
+		local met = number ~= nil and power >= n
 		if not number then
 			T.check(not two and r.line.Text == R16.NO_NUMBER, label .. ": (R) the row reads 'Recommended: a party of 8' (no power), on one row", said)
 			T.check(sameColor(r.line.TextColor3, C.INK), label .. ": (R) the no-number row is in the normal ink, whatever the team's power")
-		else
-			local okOne = not two and r.line.Text == number
+			-- (hc-small m1) never a check mark where there is no number to meet
+			T.check(r.trail == nil and r.line:FindFirstChild("TrailIcon") == nil, label .. ": (S) the no-number row shows no check mark (hc-small m1)")
+		elseif not met then
+			-- (hc-gate's lines, unchanged in meaning: under N one row is Line ALONE with More hidden)
+			local okOne = r.more == nil and r.line.Text == number
 			local okTwo = two and r.line.Text == R16.TWO[tierId][1] and r.more.Text == R16.TWO[tierId][2]
 			if oneRow then
 				T.check(okOne, label .. ": (R) the row reads '" .. number .. "' on one row (the size the owner was shown)", said)
 			else
 				T.check(okOne or okTwo, label .. ": (R) the row reads '" .. number .. "', on one row or, where that does not fit, '" .. R16.TWO[tierId][1] .. "' over '" .. R16.TWO[tierId][2] .. "' (the same words)", said)
 			end
-			local n = tierId == "Mid" and 570 or 9400
-			local want = power >= n and C.GOOD or C.MUTED
-			T.check(sameColor(r.line.TextColor3, want) and (not two or sameColor(r.more.TextColor3, want)),
-				label .. ": (R) the number row is " .. (power >= n and "in the good ink (the team's power " .. power .. " is " .. n .. " or more)" or "muted (the team's power " .. power .. " is under " .. n .. ")"))
+			T.check(r.trail == nil and r.line:FindFirstChild("TrailIcon") == nil, label .. ": (S) under N the row shows no check mark (hc-small m1)")
+		else
+			-- (hc-small, restated for a met team) "Recommended power N" with the check after it, then "· party of 8" beside it on
+			-- the same row (the joined words are the one-row line) or, where that does not fit, under it as today's two rows
+			local joined = r.line.Text .. (r.sameRow and (" " .. r.more.Text) or "")
+			local okOneMet = r.sameRow and r.line.Text == R16.TWO[tierId][1] and r.more.Text == DOT .. " " .. R16.TWO[tierId][2] and joined == number
+			local okTwo = two and r.line.Text == R16.TWO[tierId][1] and r.more.Text == R16.TWO[tierId][2]
+			if oneRow then
+				T.check(okOneMet, label .. ": (R) met: the row reads '" .. number .. "' on one row (the check after the number, '" .. DOT .. " party of 8' beside it)", said)
+			else
+				T.check(okOneMet or okTwo, label .. ": (R) met: the row reads '" .. number .. "' on one row (the check after the number) or, where that does not fit, '" .. R16.TWO[tierId][1] .. "' + check over '" .. R16.TWO[tierId][2] .. "'", said)
+			end
+			-- m1: the kit's check, on whole screen px
+			local trail = r.trail
+			local cells, ink = {}, nil
+			if trail then
+				cells, ink = R16.cells(trail)
+			end
+			-- (the kit's whole-pixel rule, as kitb_whole_pixels: every cell a whole number of screen px wide and tall and a whole
+			-- number of px from the icon's other cells; the tile itself may sit on a fractional px under the window's scale)
+			local frac = {}
+			local o = cells[1] and cells[1].AbsolutePosition or Vector2.new(0, 0)
+			for _, c in ipairs(cells) do
+				local p, s = c.AbsolutePosition - o, c.AbsoluteSize
+				for _, v in ipairs({ p.X, p.Y, s.X, s.Y }) do
+					if math.abs(v - math.floor(v + 0.5)) > 0.01 then
+						frac[#frac + 1] = fmt("%s %.2f,%.2f %.2fx%.2f", c.Name, p.X, p.Y, s.X, s.Y)
+						break
+					end
+				end
+			end
+			if T.check(trail ~= nil and trail:GetAttribute("PixelIcon") == "check" and #cells > 0 and #frac == 0,
+				label .. ": (R) met: the kit's check mark shows after the number, its cells on whole screen px (hc-small m1)",
+				fmt("trail %s, %d cells, off whole px: %s", trail and tostring(trail:GetAttribute("PixelIcon")) or "none", #cells, table.concat(frac, "; ", 1, math.min(#frac, 3)))) then
+				-- m2: right after the number: its ink the kit's 6 px gap after the measured end of "Recommended power N" in Line
+				local k = scaleOf(r.line)
+				local pad = r.line:FindFirstChildOfClass("UIPadding")
+				local lr = rect(r.line)
+				local textW = SmokeCommon.RealWidth(r.line.Text, r.line.TextSize * k, r.line.Font, true) or r.line.TextBounds.X
+				local textEnd = lr.X + (pad and pad.PaddingLeft.Offset or 0) * k + textW
+				local gapPx = ink.X - textEnd
+				local inner = { Y = lr.Y + (pad and pad.PaddingTop.Offset or 0) * k, B = lr.B - (pad and pad.PaddingBottom.Offset or 0) * k }
+				local dy = math.abs((ink.Y + ink.B) / 2 - (inner.Y + inner.B) / 2)
+				T.check(gapPx >= 6 - 1 and gapPx <= 6 + k + 1 and dy <= 1,
+					label .. ": (R) met: the check sits right after the number, its ink 6 px (the kit's gap, +-1 px and the text's whole-px end) after the measured end of '" .. r.line.Text .. "', on the text's line (hc-small m2)",
+					fmt("gap %.2f px (scale %.3f), centres %.2f px apart; text ends %.1f, check ink %s", gapPx, k, dy, textEnd, show(ink)))
+				-- m3: the number's own ink (one-ink glyph: the label's TextColor3, the good green)
+				local off = {}
+				for _, c in ipairs(cells) do
+					if not sameColor(c.BackgroundColor3, r.line.TextColor3) then
+						off[#off + 1] = c.Name
+					end
+				end
+				T.check(#off == 0 and sameColor(r.line.TextColor3, C.GOOD),
+					label .. ": (R) met: the check is drawn in the number's ink, the good green (37, 107, 41) (hc-small m3)", fmt("%d cells in another ink", #off))
+				-- m4: the one-row met form: '· party of 8' beside the check, one space of air
+				if r.sameRow then
+					local mpad = r.more:FindFirstChildOfClass("UIPadding")
+					local start = rect(r.more).X + (mpad and mpad.PaddingLeft.Offset or 0) * scaleOf(r.more)
+					local air = start - ink.R
+					T.check(r.more.Text == DOT .. " party of 8" and joined == number and air >= 4 and air <= gapPx + 4,
+						label .. ": (R) met on one row: '" .. DOT .. " party of 8' on the check's row, its text 4 px or more right of the check's ink and no farther than the check is from the number + 4 px; the joined words read '" .. number .. "' (hc-small m4)",
+						fmt("'%s', air %.2f px (the check's gap %.2f px), joined '%s'", r.more.Text, air, gapPx, joined))
+				end
+				-- m5: the two-row met form: Line = the number + check, More = 'party of 8' under it (the first-edge line below)
+				if two then
+					T.check(r.line.Text == R16.TWO[tierId][1] and r.more.Text == R16.TWO[tierId][2] and rect(r.line).B <= rect(r.more).Y + 0.5,
+						label .. ": (R) met on two rows: '" .. R16.TWO[tierId][1] .. "' with the check over '" .. R16.TWO[tierId][2] .. "' (hc-small m5)", said)
+				end
+			end
+		end
+		if number then
+			local want = met and C.GOOD or C.MUTED
+			T.check(sameColor(r.line.TextColor3, want) and (r.more == nil or sameColor(r.more.TextColor3, want)),
+				label .. ": (R) the number row is " .. (met and "in the good ink (the team's power " .. power .. " is " .. n .. " or more)" or "muted (the team's power " .. power .. " is under " .. n .. ")"))
 		end
 		-- it never cuts: every word whole at its size, inside the tile, clear of the chips above and of the tile's edge
 		local box = rect(r.tile)
@@ -4005,13 +4118,31 @@ local function clientScenarios()
 				cut[#cut + 1] = fmt("'%s' box %.1f in a row of %.1f design px", l.Text, l.Size.X.Offset, room)
 			end
 		end
+		-- (hc-small m7) the check's box too, and More beside Line ends inside the row
+		if r.trail then
+			local tr = rect(r.trail)
+			if not (tr.X >= box.X - 0.5 and tr.R <= box.R - 2 * k + 0.5 and tr.Y >= box.Y - 0.5 and tr.B <= box.B - 2 * k + 0.5) then
+				cut[#cut + 1] = fmt("the check %s outside the tile %s", show(tr), show(box))
+			end
+			if tr.R > rect(r.line).R + 0.5 then
+				cut[#cut + 1] = fmt("the check %s past Line's box %s", show(tr), show(rect(r.line)))
+			end
+		end
+		if r.sameRow and (r.more.Position.X.Offset + r.more.Size.X.Offset) > room + 0.5 then
+			cut[#cut + 1] = fmt("the met one row ends at %.1f in a row of %.1f design px", r.more.Position.X.Offset + r.more.Size.X.Offset, room)
+		end
 		T.check(#cut == 0, label .. ": (R) every word of the row is whole at its size (14 screen px or more), inside the tile, never wrapped, cut or shrunk", table.concat(cut, "; "))
-		if r.more then
+		if two then
 			local a, b = rect(r.line), rect(r.more)
-			T.check(a.B <= b.Y + 0.5 and math.abs((b.X + R16.inset(r.more) * k) - (a.X + R16.inset(r.line) * k)) < 1, label .. ": (R) the second row lies under the first, its words on the first row's left edge", show(a) .. " / " .. show(b))
+			-- (hc-small: the text's left edge is the PaddingLeft inset alone; a met Line's PaddingRight holds the check's room)
+			local function left(l)
+				local pad = l:FindFirstChildOfClass("UIPadding")
+				return pad and pad.PaddingLeft.Offset or 0
+			end
+			T.check(a.B <= b.Y + 0.5 and math.abs((b.X + left(r.more) * k) - (a.X + left(r.line) * k)) < 1, label .. ": (R) the second row lies under the first, its words on the first row's left edge", show(a) .. " / " .. show(b))
 		end
 		-- the form: one row wherever its box fits the row, two rows only where it does not
-		if number then
+		if number and not met then
 			if not two then
 				R16.boxes[number] = r.line.Size.X.Offset - R16.inset(r.line)
 			else
@@ -4019,6 +4150,18 @@ local function clientScenarios()
 				if T.check(known ~= nil, label .. ": (setup) the one-row box of '" .. number .. "' was read at a size that shows it") then
 					T.check(known + R16.inset(r.line) > room + 0.5, label .. ": (R) two rows only where the one row does not fit the tile as laid out",
 						fmt("one row needs %.1f design px, the row has %.1f", known + R16.inset(r.line), room))
+				end
+			end
+		elseif met then
+			-- (hc-small m6) the met one row's need (Line with its check, the gap, More) recorded where it shows; two rows only
+			-- where that need is over the row's room
+			if r.sameRow then
+				R16.boxesMet[number] = r.more.Position.X.Offset + r.more.Size.X.Offset - R16.inset(r.line)
+			elseif two then
+				local known = R16.boxesMet[number]
+				if T.check(known ~= nil, label .. ": (setup) the met one-row need of '" .. number .. "' was read at a size that shows it (hc-small m6)") then
+					T.check(known + R16.inset(r.line) > room + 0.5, label .. ": (R) met: two rows only where the one row with the check does not fit the tile as laid out (hc-small m6)",
+						fmt("one row with the check needs %.1f design px, the row has %.1f", known + R16.inset(r.line), room))
 				end
 			end
 		end
@@ -4056,6 +4199,17 @@ local function clientScenarios()
 						pcall(AC.Close)
 						KC.advance(0.6)
 					end
+					-- (hc-small, G2) the met teams at the same size: size[5] = one row expected for them (else the measure decides)
+					for _, team in ipairs(R16.TEAMS_MET) do
+						local r = R16.open(AC, team[2], team[3])
+						local power = TF.Power()
+						local n = BC.RaidTierById(team[1]).Recommended
+						T.check(r.chip ~= nil and r.chip.Text == team[1] and power >= n, L .. " " .. sz .. " " .. team[1] .. " met: (setup) the chip shows " .. team[1] .. " and the team's power is " .. tostring(n) .. " or more",
+							fmt("chip %s, power %s", r.chip and r.chip.Text or "none", tostring(power)))
+						R16.check(L .. " " .. sz .. " met", r, team[1], C, size[5], power)
+						pcall(AC.Close)
+						KC.advance(0.6)
+					end
 				end)
 			end
 			if extra then
@@ -4076,7 +4230,8 @@ local function clientScenarios()
 	-- and the party read from the catalog's row; the ink just under N, at N and above; the row written with the chip
 	S.hc_c16_tab_line = guarded("hc_c16_tab_line", function()
 		local L = "c16 tab line"
-		R16.run(L, { { 1280, 720, false, true }, { 844, 390, true, true }, { 640, 360, true, true } }, function(AC, TF, BC, C)
+		-- (hc-small) a 5th field: the met teams' one row expected there (G2); 1920x1080 added (PLAN_hc-small 2.3)
+		R16.run(L, { { 1280, 720, false, true, true }, { 844, 390, true, true, true }, { 640, 360, true, true }, { 1920, 1080, false, true, true } }, function(AC, TF, BC, C)
 			at(1280, 720, false, function(sz)
 				local tag = L .. " " .. sz
 				local mid = BC.RaidTierById("Mid")
@@ -4103,8 +4258,21 @@ local function clientScenarios()
 					for _, case in ipairs({ { power + 1, C.MUTED, "just under N: muted" }, { power, C.GOOD, "at N exactly: the good ink" }, { math.max(1, power - 1), C.GOOD, "above N: the good ink" } }) do
 						mid.Recommended, mid.RecommendedParty = case[1], 8
 						r = refreshed()
-						T.check(r.line ~= nil and sameColor(r.line.TextColor3, case[2]) and r.line.Text == "Recommended power " .. shared("Util").Commas(case[1]) .. " " .. DOT .. " party of 8",
-							tag .. ": (R) the team's power " .. power .. " against N " .. case[1] .. ", " .. case[3], r.line and r.line.Text or "no row")
+						local want = "Recommended power " .. shared("Util").Commas(case[1]) .. " " .. DOT .. " party of 8"
+						if case[2] == C.MUTED then
+							-- under N: hc-gate's line word for word (Line alone holds the whole text), and no check mark
+							T.check(r.line ~= nil and sameColor(r.line.TextColor3, case[2]) and r.line.Text == want,
+								tag .. ": (R) the team's power " .. power .. " against N " .. case[1] .. ", " .. case[3], r.line and r.line.Text or "no row")
+							T.check(r.line ~= nil and r.trail == nil, tag .. ": (S) the team's power " .. power .. " against N " .. case[1] .. ": no check mark under N (hc-small m1)")
+						else
+							-- (hc-small, restated: met, Line holds "Recommended power N" + the check and More "· party of 8" beside it) the
+							-- joined words are hc-gate's one line, and the check shows: at N exactly and above
+							local joined = r.line and (r.line.Text .. (r.sameRow and (" " .. r.more.Text) or "")) or "no row"
+							T.check(r.line ~= nil and sameColor(r.line.TextColor3, case[2]) and joined == want,
+								tag .. ": (R) the team's power " .. power .. " against N " .. case[1] .. ", " .. case[3] .. " (the row's words joined)", joined)
+							T.check(r.trail ~= nil and r.trail:GetAttribute("PixelIcon") == "check",
+								tag .. ": (R) the team's power " .. power .. " against N " .. case[1] .. ", " .. case[3] .. ": the check mark shows (hc-small m1)")
+						end
 					end
 					mid.Recommended, mid.RecommendedParty = savedN, savedParty
 					-- the row is written in the pass that writes the chip: the team moves a tier with the tab open
@@ -4139,24 +4307,31 @@ local function clientScenarios()
 	-- keep its two rows on the wide screen and its one long row on the narrow one
 	S.hc_c16_tab_line_phone = guarded("hc_c16_tab_line_phone", function()
 		local L = "c16 tab line phone"
-		R16.run(L, { { 1024, 768, true, true }, { 667, 375, true, false }, { 780, 360, true, false }, { 800, 360, true, false }, { 568, 320, true, false }, { 390, 844, true, false } }, function(AC, TF, _, C)
+		R16.run(L, { { 1024, 768, true, true, true }, { 667, 375, true, false }, { 780, 360, true, false }, { 800, 360, true, false }, { 568, 320, true, false }, { 390, 844, true, false } }, function(AC, TF, _, C)
 			-- { w, h, oneRow (the size the owner was shown one row at) }
-			for _, turn in ipairs({ { { 390, 844, false }, { 844, 390, true } }, { { 640, 360, true }, { 360, 640, false } } }) do
+			-- (hc-small) a 4th field: the met teams' one row expected there; the met teams turn too (G2: the check re-laid)
+			local turnTeams = { R16.TEAMS[1], R16.TEAMS[2], R16.TEAMS[3], R16.TEAMS_MET[1], R16.TEAMS_MET[2] }
+			for _, turn in ipairs({ { { 390, 844, false, false }, { 844, 390, true, true } }, { { 640, 360, true }, { 360, 640, false, false } } }) do
 				local a, b = turn[1], turn[2]
-				for i = 1, 3 do
-					local team = R16.TEAMS[i]
+				for i = 1, #turnTeams do
+					local team = turnTeams[i]
+					local metTeam = i > 3
 					at(a[1], a[2], true, function(tagA)
 						local tagB = fmt("%dx%d", b[1], b[2])
-						local tag = L .. " turn " .. tagA .. " -> " .. tagB .. " -> " .. tagA
-						local r = R16.open(AC, team[2])
+						local tag = L .. " turn " .. tagA .. " -> " .. tagB .. " -> " .. tagA .. (metTeam and " met" or "")
+						local oneA, oneB = a[3], b[3]
+						if metTeam then
+							oneA, oneB = a[4], b[4]
+						end
+						local r = R16.open(AC, team[2], team[3])
 						local power = TF.Power()
-						R16.check(tag .. ": opened at " .. tagA, r, team[1], C, a[3], power)
+						R16.check(tag .. ": opened at " .. tagA, r, team[1], C, oneA, power)
 						local freshA = R16.form(r)
 						r = R16.turn(b[1], b[2])
-						R16.check(tag .. ": turned to " .. tagB .. ", the tab left open", r, team[1], C, b[3], power)
+						R16.check(tag .. ": turned to " .. tagB .. ", the tab left open", r, team[1], C, oneB, power)
 						local turnedB = R16.form(r)
 						r = R16.turn(a[1], a[2])
-						R16.check(tag .. ": turned back to " .. tagA .. ", the tab left open", r, team[1], C, a[3], power)
+						R16.check(tag .. ": turned back to " .. tagA .. ", the tab left open", r, team[1], C, oneA, power)
 						local backA = R16.form(r)
 						T.check(freshA ~= nil and backA == freshA, tag .. " " .. team[1] .. ": (R) turned back to " .. tagA .. " with the tab left open, the row is laid out as the open at " .. tagA .. " laid it out",
 							fmt("opened: %s; turned back: %s", tostring(freshA), tostring(backA)))
@@ -4164,7 +4339,7 @@ local function clientScenarios()
 						Mock.SetViewport(b[1], b[2])
 						pcall(AC.Close)
 						KC.advance(1.2)
-						local freshB = R16.form(R16.open(AC, team[2]))
+						local freshB = R16.form(R16.open(AC, team[2], team[3]))
 						T.check(freshB ~= nil and turnedB == freshB, tag .. " " .. team[1] .. ": (R) turned to " .. tagB .. " with the tab left open, the row is laid out as a fresh open at " .. tagB .. " lays it out",
 							fmt("fresh: %s; turned: %s", tostring(freshB), tostring(turnedB)))
 						pcall(AC.Close)

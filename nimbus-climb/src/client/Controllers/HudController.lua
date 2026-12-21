@@ -1339,6 +1339,10 @@ local function applyMargins(animate, force)
 	publish("TopLeftBottom", topH > 0 and (K.EDGE + topH * k) or 0)
 	publish("TopRightBottom", topRightBottom)
 	publish("TopRightLeft", topRightLeft)
+	-- (lane hc-small, R3) the strips' box foot (the box Overlaps reads: the gift's top under the strips, else their own foot),
+	-- 0 with no strips: the docked Index / Home / Stats keep their roof under it at 1080p (NeonKit.SideRect's TopFloor). It
+	-- does not change when the strips hide for a window (Visible only), so a window that docks under it never loops
+	publish("StripsFloor", stripsBox and stripsBox.Bottom or 0)
 	publish("GiftLeft", giftLeft)
 	publish("GiftTop", giftTop)
 	publish("GiftSize", giftSize)

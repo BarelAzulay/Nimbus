@@ -1810,6 +1810,12 @@ end
 -- under it: "Recommended power 570" over "party of 8", the second on the first's text edge. As the legend (C52), each
 -- box is exactly its text's fitW, never an automatic width, so Roblox, the smoke mock and the renderer lay out one thing
 ArenaController.REC_H = 26
+-- (lane hc-small, owner answer G2 of 2026-12-17) a met number gets the kit's check after it, so the met state does not
+-- rest on the green alone: "Recommended power 570" + check, then "· party of 8" beside it on the same row, its text REC_GAP
+-- design px after the check's drawn box (4.8 screen px at a phone's 0.8, 6 at 1: about a word space, the bullet's own side
+-- bearing on top); where that row does not fit, today's two rows with the check after the first. Under N, Starter and Max:
+-- exactly as before (no mark, no attribute)
+ArenaController.REC_GAP = 6
 function ArenaController.TierRecommended(parent, order)
 	local row = makeFrame(parent, "Recommended", { Size = UDim2.new(1, 0, 0, ArenaController.REC_H), LayoutOrder = order or 0 })
 	local line = makeText(row, "Line", "", "Heading", 18, INK, { Size = UDim2.fromOffset(0, ArenaController.REC_H) })
@@ -1821,6 +1827,10 @@ function ArenaController.TierRecommended(parent, order)
 	local inset = line:FindFirstChildOfClass("UIPadding")
 	if inset then
 		inset:GetPropertyChangedSignal("PaddingLeft"):Connect(function()
+			ArenaController.FitRecommended(row)
+		end)
+		-- (hc-small) the met check's room (PaddingRight) follows the rest scale as the sword's inset does
+		inset:GetPropertyChangedSignal("PaddingRight"):Connect(function()
 			ArenaController.FitRecommended(row)
 		end)
 	end
@@ -1838,12 +1848,13 @@ function ArenaController.SetRecommended(row, tier, power)
 	end
 	local party = tier and tonumber(tier.RecommendedParty) or nil
 	local n = tier and tonumber(tier.Recommended) or nil
-	local one, first, second, ink = "", "", "", INK
+	local one, first, second, ink, met = "", "", "", INK, nil
 	if n then
 		first = "Recommended power " .. commas(n)
 		second = party and ("party of " .. tostring(party)) or ""
 		one = second ~= "" and (first .. " " .. G.Bullet .. " " .. second) or first
 		ink = (tonumber(power) or 0) >= n and C.GoodText or MUTED
+		met = (tonumber(power) or 0) >= n or nil -- (hc-small G2) true or no attribute at all
 	elseif party then
 		one = "Recommended: a party of " .. tostring(party)
 	end
@@ -1855,6 +1866,9 @@ function ArenaController.SetRecommended(row, tier, power)
 	end
 	if row:GetAttribute("Second") ~= second then
 		row:SetAttribute("Second", second)
+	end
+	if row:GetAttribute("Met") ~= met then
+		row:SetAttribute("Met", met)
 	end
 	for _, name in ipairs({ "Line", "More" }) do
 		local label = row:FindFirstChild(name)
@@ -1880,10 +1894,37 @@ function ArenaController.FitRecommended(row)
 	local one = tostring(row:GetAttribute("One") or "")
 	local first = tostring(row:GetAttribute("First") or "")
 	local second = tostring(row:GetAttribute("Second") or "")
+	local met = row:GetAttribute("Met") == true and first ~= ""
+	-- (hc-small G2) the check after the met number (one-ink: the line's green); cleared only where it was ever set, so a
+	-- row never met has today's tree
+	if met then
+		PixelIcon.Mark(line, "check", { After = true, Room = true })
+	elseif (line:GetAttribute("Mark_TrailIcon") or "") ~= "" then
+		PixelIcon.Mark(line, nil, { After = true })
+	end
+	local after = met and second ~= "" and (G.Bullet .. " " .. second) or "" -- More beside a met Line
+	-- where More starts beside a met Line: REC_GAP after the check as Lead placed it (from the text's laid-out end), never
+	-- inside Line's box; the check moves when the text's bounds do, so its place re-lays the row
+	local trail = met and line:FindFirstChild("TrailIcon") or nil
+	if trail and not trail:GetAttribute("RecHooked") then
+		trail:SetAttribute("RecHooked", true)
+		trail:GetPropertyChangedSignal("Position"):Connect(function()
+			ArenaController.FitRecommended(row)
+		end)
+	end
+	local function besideX(w)
+		local inset = line:FindFirstChildOfClass("UIPadding")
+		local right = trail and ((inset and inset.PaddingLeft.Offset or 0) + trail.Position.X.Offset + trail.Size.X.Offset) or w
+		return math.ceil(math.max(right, w - 4) + ArenaController.REC_GAP)
+	end
 	local two = row:GetAttribute("Rows") == 2
 	if line.AbsoluteSize.Y > 0 and row.AbsoluteSize.X > 0 then
 		local k = line.AbsoluteSize.Y / line.Size.Y.Offset
-		two = second ~= "" and fitW(line, one) > row.AbsoluteSize.X / k
+		if met then
+			two = second ~= "" and besideX(fitW(line, first)) + fitW(more, after) > row.AbsoluteSize.X / k
+		else
+			two = second ~= "" and fitW(line, one) > row.AbsoluteSize.X / k
+		end
 	end
 	two = two and second ~= ""
 	local rows = two and 2 or 1
@@ -1891,7 +1932,7 @@ function ArenaController.FitRecommended(row)
 		row:SetAttribute("Rows", rows)
 	end
 	local h = ArenaController.REC_H
-	local text = two and first or one
+	local text = (two or met) and first or one
 	if line.Text ~= text then
 		line.Text = text
 	end
@@ -1899,8 +1940,22 @@ function ArenaController.FitRecommended(row)
 	if line.Size.X.Scale ~= 0 or line.Size.X.Offset ~= w or line.Size.Y.Offset ~= h then
 		line.Size = UDim2.fromOffset(w, h)
 	end
-	if more.Visible ~= two then
-		more.Visible = two
+	local beside = met and not two and after ~= ""
+	if more.Visible ~= (two or beside) then
+		more.Visible = two or beside
+	end
+	if beside then
+		if more.Text ~= after then
+			more.Text = after
+		end
+		local mw = fitW(more)
+		if more.Size.X.Offset ~= mw or more.Size.Y.Offset ~= h then
+			more.Size = UDim2.fromOffset(mw, h)
+		end
+		local x = besideX(w)
+		if more.Position.X.Offset ~= x or more.Position.Y.Offset ~= 0 then
+			more.Position = UDim2.fromOffset(x, 0)
+		end
 	end
 	if two then
 		if more.Text ~= second then

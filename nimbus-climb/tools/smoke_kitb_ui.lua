@@ -15082,8 +15082,10 @@ local function clientScenarios()
 		-- numbers (sanitize / sanitizeCash turn nil into 0), so the HUD shows three strips (Cash, Gems, Tokens). Cash 0 and
 		-- Gems 0 are a brand-new profile's. With them the gift's dock under the strips reaches y 184, a 1080p docked window
 		-- lies over that box and the strips step aside (MenuController P5.currencyFor), so the three "the strips stay" lines
-		-- below are RED on purpose, carried by design in evidence\pins\base_reds.txt A1. Owner answer 1 (2026-12-17): the
-		-- window starts below the strips; A1 ends when a later src lane moves the 1080p docked Index / Home / Stats top below them. Only a provisional (load-failed) profile has no Cash or Gems;
+		-- below were RED on purpose, carried in evidence\pins\base_reds.txt A1. Owner answer 1 (2026-12-17): the window
+		-- starts below the strips; branch hc-small (item 2, R3, 3a5dcd23) moves the 1080p docked Index / Home / Stats top below
+		-- them, so there the three lines are green (A1 marked CURED; still red on held-calls until hc-small merges). The lines
+		-- below are unchanged. Only a provisional (load-failed) profile has no Cash or Gems;
 		-- that state is not built here. The wallet is put back as found at the end, also after a Lua error
 		local Attr = LoadingH.shared("Config").Attr
 		local lp = game:GetService("Players").LocalPlayer
@@ -15205,6 +15207,257 @@ local function clientScenarios()
 					end
 					pcall(Menu.Close)
 					LKC.advance(0.6)
+				end)
+			end
+		end
+		-- (lane hc-small, item 2 R3, owner answer of 2026-12-17: at 1920x1080 with the real wallet the docked Index / Home /
+		-- Stats window STARTS BELOW the strips; PLAN_hc-small.md 3.3) R = red on the base 61fd9f2d, S = same as the base
+		-- (every box here is in gui-area px, as U8.rect reads them: the HUD, the menu and the Index keep Roblox's top bar)
+		local R3 = {}
+		-- the HUD's strips' box foot as the HUD publishes it (gui px); nil when not published
+		function R3.floor()
+			local hud = U8.pg():FindFirstChild("NimbusHud")
+			return hud and tonumber(hud:GetAttribute("StripsFloor")) or nil
+		end
+		-- the lowest shown Currency_* strip's foot and the shown strips' names
+		function R3.strips()
+			local hud = U8.pg():FindFirstChild("NimbusHud")
+			local foot, names = nil, {}
+			for _, d in ipairs(hud and hud:GetDescendants() or {}) do
+				if d.Name:match("^Currency_") and d:IsA("GuiObject") and U8.shown(d) then
+					foot = math.max(foot or 0, U8.rect(d).B)
+					names[#names + 1] = d.Name
+				end
+			end
+			table.sort(names)
+			return foot, table.concat(names, ", ")
+		end
+		function R3.win(name)
+			local pg = U8.pg()
+			local menu = pg:FindFirstChild("NimbusMenu")
+			local idx = pg:FindFirstChild("NimbusIndex")
+			return name == "Index" and idx and idx:FindFirstChild("Window_Index") or (menu and menu:FindFirstChild("Window_" .. name))
+		end
+		-- the open window's box and its awning's top: the Roof's top where it shows, else the holder's top less
+		-- the 10 design px roof at the holder's scale
+		function R3.box(name)
+			local win = R3.win(name)
+			if not (win and U8.shown(win)) then
+				return nil
+			end
+			local r = U8.rect(win)
+			local roof = win:FindFirstChild("Roof", true)
+			local s = 1
+			for _, c in ipairs(win:GetChildren()) do
+				if c:IsA("UIScale") then
+					s = s * c.Scale
+				end
+			end
+			local top = r.Y - 10 * s
+			if roof and U8.shown(roof) then
+				top = math.min(top, U8.rect(roof).Y)
+			end
+			return { X = r.X, Y = r.Y, R = r.R, B = r.B, top = top, s = s }
+		end
+		function R3.same(a, b)
+			return a and b and math.abs(a.X - b.X) < 0.51 and math.abs(a.Y - b.Y) < 0.51 and math.abs(a.R - b.R) < 0.51 and math.abs(a.B - b.B) < 0.51
+		end
+		function R3.wallet(cash, gems)
+			lp:SetAttribute(Attr.Cash, cash)
+			lp:SetAttribute(Attr.Gems, gems)
+		end
+		function R3.gifts()
+			local daily = U8.pg():FindFirstChild("NimbusDaily")
+			local btn = daily and daily:FindFirstChild("GiftsButton", true)
+			return btn ~= nil and U8.shown(btn)
+		end
+		-- r1, r2, r6, r7 at the 1080p sizes; r3 and r5 at 1920x1080
+		for _, s in ipairs({ { 1920, 1080 }, { 1920, 1200 } }) do
+			for _, name in ipairs({ "Index", "Home", "Stats" }) do
+				-- the box with two strips (Gems nil: Cash and Tokens): the base's rect, the floor never under the awning there
+				local two = nil
+				U8.at(s[1], s[2], false, "r3 two strips " .. name, function()
+					R3.wallet(0, nil)
+					LKC.advance(1.2)
+					Menu.Open(name)
+					LKC.advance(1)
+					two = R3.box(name)
+					pcall(Menu.Close)
+					LKC.advance(0.6)
+					R3.wallet(0, 0)
+					LKC.advance(1.2)
+				end)
+				U8.at(s[1], s[2], false, "r3 clear of hud " .. name, function(tag)
+					-- the real wallet's three strips, read before the open (a window over them makes them step aside)
+					local foot, names = R3.strips()
+					Menu.Open(name)
+					LKC.advance(1)
+					local b = R3.box(name)
+					local floor = R3.floor()
+					if not T.check(b ~= nil and two ~= nil and names == "Currency_Cash, Currency_Gems, Currency_Tokens", tag .. ": (setup) the window opens in the real wallet (three strips before the open; opened with two before)", names) then
+						return
+					end
+					-- r1 (R): the awning starts at or under the strips' box foot, and under the lowest strip's own foot + the gift gap (8)
+					local k = s[2] / 1080
+					T.check(floor ~= nil and b.top >= floor - 0.5 and b.top >= foot + 8 * k - 0.5,
+						tag .. ": (R) the window's awning starts under the strips: at or below the HUD's StripsFloor and 8 px or more under the lowest strip (hc-small r1)",
+						fmt("awning top %.1f, StripsFloor %s, lowest strip foot %s", b.top, floor and fmt("%.1f", floor) or "nil", foot and fmt("%.1f", foot) or "nil"))
+					-- r2: only what the strips need: no more than 2 px under the floor, the foot, x and width as the base's rect
+					T.check(b.top <= math.max(floor or two.top, two.top) + 2 and math.abs(b.B - two.B) < 0.51 and math.abs(b.X - two.X) < 0.51 and math.abs(b.R - two.R) < 0.51,
+						tag .. ": (S) the window gives up only the height the strips need: its awning 2 px or less under the floor, its foot, x and width those of the two-strip (base) rect (hc-small r2)",
+						fmt("now %s top %.1f, two strips %s top %.1f, floor %s", U8.show(b), b.top, U8.show(two), two.top, floor and fmt("%.1f", floor) or "nil"))
+					-- r7: the Gifts button does not show while it is open
+					T.check(not R3.gifts(), tag .. ": (S) the Gifts button does not show while the window is open (hc-small r7)")
+					-- r5: stable over 3 s (no HUD <-> dock loop)
+					local moved = nil
+					for i = 1, 12 do
+						LKC.advance(0.25)
+						if not R3.same(R3.box(name), b) then
+							moved = fmt("after %.2f s: %s (was %s)", i * 0.25, U8.show(R3.box(name) or {}), U8.show(b))
+							break
+						end
+					end
+					T.check(moved == nil, tag .. ": (S) the window's box holds still for 3 s after the open (hc-small r5)", tostring(moved))
+					-- r3 (1920x1080): the wallet changes while it is open: two strips -> three -> two
+					if s[2] == 1080 then
+						R3.wallet(0, nil)
+						LKC.advance(1.5)
+						local b2 = R3.box(name)
+						local _, names2 = R3.strips()
+						R3.wallet(0, 0)
+						LKC.advance(1.5)
+						local b3 = R3.box(name)
+						local floor3 = R3.floor()
+						local _, names3 = R3.strips()
+						T.check(R3.same(b2, two) and names2 == "Currency_Cash, Currency_Tokens" and b3 ~= nil and floor3 ~= nil and b3.top >= floor3 - 0.5 and R3.same(b3, b)
+							and names3 == "Currency_Cash, Currency_Gems, Currency_Tokens",
+							tag .. ": (R) the wallet changing while it is open re-docks it within 1.5 s: Gems gone, the two-strip rect; Gems back, under the three strips, which show (hc-small r3)",
+							fmt("two: %s (%s), want %s; three: %s top %s floor %s (%s), want %s", U8.show(b2 or {}), names2, U8.show(two), U8.show(b3 or {}), b3 and fmt("%.1f", b3.top) or "-",
+								tostring(floor3), names3, U8.show(b)))
+						local still = nil
+						for i = 1, 12 do
+							LKC.advance(0.25)
+							if not R3.same(R3.box(name), b3) then
+								still = fmt("after %.2f s", i * 0.25)
+								break
+							end
+						end
+						T.check(still == nil, tag .. ": (S) after the wallet change the box holds still for 3 s (hc-small r5)", tostring(still))
+					end
+					pcall(Menu.Close)
+					LKC.advance(0.6)
+				end)
+			end
+		end
+		-- r6 (guard) at 1920x1080 in the real wallet: the (floored) window's content is whole. The windows fit their texts
+		-- with Theme.Measure and Theme.MeasureLabel, so the faces' real widths go in for the open (U8.measureReal, as
+		-- care_family_fits_phone; MeasureLabel as smoke_hc_index's measureLabelReal: the Index header fits its title with it):
+		-- every shown one-line text outside a scroller fits its padded box at its real width and lies inside the window;
+		-- the Index's eight group tabs whole in the list's view without scrolling
+		do
+			local Theme = LoadingH.shared("Theme")
+			local restoreMeasure = U8.measureReal()
+			local mockLabel = Theme.MeasureLabel
+			Theme.MeasureLabel = function(obj, text, size, width)
+				local f = obj and obj.Font
+				if f and f ~= Enum.Font.Unknown and (tonumber(width) == nil or tonumber(width) >= 4096) then
+					local t = tostring(text == nil and obj.Text or text)
+					if not t:find("\n") then
+						local okR, role = pcall(function()
+							return obj:GetAttribute("FontRole")
+						end)
+						if okR and Theme.CapsRoles[role] then
+							t = Theme.Caps(t)
+						end
+						local sz = tonumber(size) or obj.TextSize
+						local w = SmokeCommon.RealWidth(t, sz, f, true)
+						if w then
+							return Vector2.new(math.ceil(w), sz)
+						end
+					end
+				end
+				return mockLabel(obj, text, size, width)
+			end
+			local okR6, errR6 = pcall(function()
+				for _, name in ipairs({ "Index", "Home", "Stats" }) do
+					U8.at(1920, 1080, false, "r6 whole " .. name, function(tag)
+						Menu.Open(name)
+						LKC.advance(1)
+						local win = R3.win(name)
+						if not T.check(win ~= nil and U8.shown(win), tag .. ": (setup) the window opens") then
+							return
+						end
+						local wr = U8.rect(win)
+						local bad = {}
+						for _, d in ipairs(win:GetDescendants()) do
+							if (d:IsA("TextLabel") or d:IsA("TextButton")) and U8.shown(d) and d.Text ~= "" and d.AbsoluteSize.X > 1
+								and d:FindFirstAncestorWhichIsA("ScrollingFrame") == nil then
+								local r = U8.rect(d)
+								if r.X < wr.X - 1 or r.R > wr.R + 1 or r.Y < wr.Y - 1 or r.B > wr.B + 1 then
+									bad[#bad + 1] = fmt("'%s' %s outside the window %s", d.Text, U8.show(r), U8.show(wr))
+								end
+								if not d.TextWrapped and not d.TextScaled and not d.RichText and not d.Text:find("\n") then
+									local k = U8.scaleOf(d)
+									local text = d.Text
+									local role = d:GetAttribute("FontRole")
+									if role and Theme.CapsRoles[role] then
+										text = Theme.Caps(text)
+									end
+									local w = SmokeCommon.RealWidth(text, d.TextSize, Theme.FontOf(d), true)
+									w = (w or Theme.MeasureLabel(d).X) * k
+									local pad = d:FindFirstChildOfClass("UIPadding")
+									local inner = d.AbsoluteSize.X - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * k or 0)
+									if w > inner + 1 then
+										bad[#bad + 1] = fmt("'%s' %.1f px in %.1f", d.Text, w, inner)
+									end
+								end
+							end
+						end
+						if name == "Index" then
+							local list = win:FindFirstChild("GroupList", true)
+							local seen = 0
+							for _, t in ipairs(list and list:GetChildren() or {}) do
+								if t.Name:match("^Group_") and t:IsA("GuiObject") and U8.shown(t) then
+									local r, lr = U8.rect(t), U8.rect(list)
+									if r.Y >= lr.Y - 0.5 and r.B <= lr.B + 0.5 and r.X >= lr.X - 0.5 and r.R <= lr.R + 0.5 then
+										seen = seen + 1
+									end
+								end
+							end
+							if seen ~= 8 then
+								bad[#bad + 1] = fmt("%d of the 8 group tabs whole in view", seen)
+							end
+						end
+						T.check(#bad == 0, tag .. ": (S) the window's content is whole at its height: every one-line text fits its box at its real width and lies inside the window; the Index's eight tabs in view (hc-small r6)",
+							table.concat(bad, "; ", 1, math.min(#bad, 6)))
+						pcall(Menu.Close)
+						LKC.advance(0.6)
+					end)
+				end
+			end)
+			Theme.MeasureLabel = mockLabel
+			restoreMeasure()
+			T.check(okR6, "r6 whole: the case ran", tostring(errR6))
+		end
+		-- r4 (scope): elsewhere the wallet moves no window: three strips and two give one rect
+		for _, s in ipairs({ { 2560, 1440, false }, { 1680, 1050, false }, { 1600, 900, false }, { 1536, 864, false }, { 1440, 900, false }, { 1366, 768, false },
+			{ 1280, 720, false }, { 844, 390, true }, { 390, 844, true } }) do
+			for _, name in ipairs({ "Index", "Home", "Stats" }) do
+				U8.at(s[1], s[2], s[3], "r4 scope " .. name, function(tag)
+					local boxes = {}
+					for i, gems in ipairs({ 0, false }) do
+						R3.wallet(0, gems ~= false and gems or nil)
+						LKC.advance(1.2)
+						Menu.Open(name)
+						LKC.advance(1)
+						boxes[i] = R3.box(name)
+						pcall(Menu.Close)
+						LKC.advance(0.6)
+					end
+					R3.wallet(0, 0)
+					LKC.advance(1.2)
+					T.check(boxes[1] ~= nil and R3.same(boxes[1], boxes[2]), tag .. ": (S) the docked window's rect is the same with three strips as with two (the floor is 1080p-only) (hc-small r4)",
+						fmt("three %s, two %s", U8.show(boxes[1] or {}), U8.show(boxes[2] or {})))
 				end)
 			end
 		end
