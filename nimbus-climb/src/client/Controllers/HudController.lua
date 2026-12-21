@@ -13,7 +13,8 @@
 --                                  strips aside while open (the Shop, `who` = "Shop": its header has Gems and Tokens, and
 --                                  its X sat over the strips at 1280x720); back when the last one lets go
 --   HudController.CanInvite() -> bool / OnInviteChanged(fn) / PromptInvite() -> bool   (held-calls I6) SocialService's
---                                  invite answer (asked once a session, from Init), who follows it, Roblox's invite window
+--                                  invite answer (asked once a session, from Init; once more about 30 s after an error),
+--                                  who follows it, Roblox's invite window
 --                                  (the Obby panel's and the Dungeon party box's + Invite)
 --
 -- One ScreenGui "NimbusHud" (display order 10, IgnoreGuiInset = false, built by CloudUI.NewScreenGui).
@@ -382,7 +383,7 @@ local Pt = { -- party panel bookkeeping (Fit*: what the text sizes were last fit
 	-- (held-calls I6) the + Invite block: SocialService's answer (asked once a session: PK.InviteAsk; Serial drops a stale
 	-- answer), the prompt's 0.8 s lock, who follows the answer (HudController.OnInviteChanged); the block as laid out
 	-- (InviteOn shown, InviteW its design width) and the want it was fitted for (FitInvite)
-	Invite = { Serial = 0, Can = false, LockUntil = 0, Listeners = {} }, InviteOn = false, InviteW = 0, FitInvite = nil,
+	Invite = { Serial = 0, Can = false, LockUntil = 0, Listeners = {}, RetryS = 30 }, InviteOn = false, InviteW = 0, FitInvite = nil,
 }
 local LM = { ArmedUntil = 0, LockedUntil = 0 } -- leave-match confirmation
 local TC = { Serial = 0, Shown = false } -- title card
@@ -1409,14 +1410,18 @@ local function panelMetrics(touch)
 		LevelRowH = 34, HintText = 18, ChangeW = 96, ChangeH = 34, ChangeText = 18,
 		-- (held-calls I6) the green + Invite block left of Leave: its text steps (largest first; PC: Leave's 18) and the
 		-- pad either side of the plus and the word; as tall as Leave (InviteH below), so row A keeps its height
-		InviteSteps = { 18 }, InvitePad = 12,
+		-- (I6 follow-up, owner 2026-12-21) InvitePads: the pads tried at each text step, widest first (PC: one)
+		InviteSteps = { 18 }, InvitePad = 12, InvitePads = { 12 },
 	}
 	if touch then
 		-- a thumb target (44.8 px tall on screen at the 0.8 phone scale), one plank for both cards
 		m.LeaveW, m.LeaveH, m.LeaveText = 100, 56, 24
 		m.PartyLeaveW, m.PartyLeaveH, m.PartyLeaveText = m.LeaveW, m.LeaveH, m.LeaveText
 		m.ChangeW, m.ChangeH, m.ChangeText = 100, 56, 22 -- the leader's Change (34 was 27 px on a phone)
-		m.InviteSteps, m.InvitePad = { 22, 20, 18 }, 10 -- (held-calls I6) 18 design px is the 14.4 px floor on a phone
+		m.InviteSteps, m.InvitePad = { 24, 22, 20, 18 }, 10 -- (held-calls I6) 18 design px is the 14.4 px floor on a phone
+		-- (I6 follow-up, the owner's answer of 2026-12-21: the touch block's text matches Leave's 24 where the width allows)
+		-- Leave's size first; at each text the pad narrows before the text does (as the Dungeon's Ready / Leave-row block)
+		m.InvitePads = { 10, 8, 6, 5, 4 }
 	end
 	m.InviteH = m.PartyLeaveH
 	-- (a CloudUI plank's size is its frame, the frame the tests measure; its wood edge draws outside it)
@@ -3121,13 +3126,15 @@ end
 
 -- (held-calls I6) the + Invite block's design width at text size `size`: its pad, the plus PixelIcon.Lead draws (9 whole
 -- screen px cells, the cells and its 6 px gap whole at the card's scale), the word (a fixed Offset, no AutomaticSize), its pad
-function PK.InviteW(size)
+-- (I6 follow-up) `pad`: the pad either side (default M.InvitePad)
+function PK.InviteW(size, pad)
 	local k = currentScale()
 	k = k > 0 and k or 1
+	pad = pad or M.InvitePad
 	local cell = math.floor(math.max(9, math.floor(size * 0.9 / 9 + 0.5) * 9) / 9)
 	local sc = math.max(1, math.min(cell, 2), math.floor(cell * k + 0.5))
 	local icon = 9 * sc / k + 6 / k
-	return math.ceil(M.InvitePad + icon + PK.TextW("Invite", "Button", size) + M.InvitePad)
+	return math.ceil(pad + icon + PK.TextW("Invite", "Button", size) + pad)
 end
 
 ----------------------------------------------------------------------
@@ -4064,11 +4071,19 @@ local function fitPartyTexts()
 	local on, invW, invSize = false, 0, nil
 	if want and UI.PartyInvite then
 		local font = Theme.FontOf(UI.PartyTitle)
-		for _, size in ipairs(M.InviteSteps) do
-			local w = PK.InviteW(size)
-			local room = titleRoom - (w + 2 * e + 8)
-			if PK.FitsLine("SKY OBBY", font, M.TitleText - 4, room) or PK.FitsLine("OBBY", font, M.TitleText - 4, room) then
-				on, invW, invSize, titleRoom = true, w, size, room
+		-- (I6 follow-up, owner 2026-12-21) at the first step (Leave's size on touch) the pads narrow first (M.InvitePads), so
+		-- the touch block keeps Leave's 24 wherever a tighter pad makes room for it; the smaller steps keep today's pad, so
+		-- where no step fitted before (568x320, a 3 of 4 pad at 640x360) the block still hides
+		for i, size in ipairs(M.InviteSteps) do
+			for _, pad in ipairs(i == 1 and M.InvitePads or { M.InvitePad }) do
+				local w = PK.InviteW(size, pad)
+				local room = titleRoom - (w + 2 * e + 8)
+				if PK.FitsLine("SKY OBBY", font, M.TitleText - 4, room) or PK.FitsLine("OBBY", font, M.TitleText - 4, room) then
+					on, invW, invSize, titleRoom = true, w, size, room
+					break
+				end
+			end
+			if on then
 				break
 			end
 		end
@@ -4232,9 +4247,10 @@ function PK.InviteSet(can)
 end
 
 -- (held-calls I6) SocialService:CanSendGameInviteAsync, in its own thread under pcall (it yields: a web call): false
--- until it answers, and on false or an error (no retry). An answer to an older question is dropped. The game asks once,
--- from HudController.Init
-function PK.InviteAsk()
+-- until it answers, and on false or an error. An answer to an older question is dropped. The game asks once, from
+-- HudController.Init. (I6 follow-up, the owner's answer of 2026-12-21) an error (not a false) asks once more after
+-- Pt.Invite.RetryS seconds (`again`: that second question, which never asks a third time); a newer question drops it
+function PK.InviteAsk(again)
 	local inv = Pt.Invite
 	inv.Serial = inv.Serial + 1
 	local serial = inv.Serial
@@ -4243,8 +4259,17 @@ function PK.InviteAsk()
 		local ok, can = pcall(function()
 			return game:GetService("SocialService"):CanSendGameInviteAsync(player)
 		end)
-		if serial == inv.Serial and ok and can == true then
+		if serial ~= inv.Serial then
+			return
+		end
+		if ok and can == true then
 			PK.InviteSet(true)
+		elseif not ok and not again then
+			task.delay(inv.RetryS, function()
+				if serial == inv.Serial then
+					PK.InviteAsk(true)
+				end
+			end)
 		end
 	end)
 end

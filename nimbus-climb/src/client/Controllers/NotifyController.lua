@@ -3592,7 +3592,9 @@ function RS.onState(state)
 			RS.Hold = RS.Hold or (first + r.In + 3)
 		end
 	elseif r == nil and RS.Pending then
-		RS.Pending, RS.Used = nil, true -- the cancel: today's card, no planks come back
+		-- the cancel: today's card, no planks come back. (I6 follow-up, gate 3) and no hold: the cancelled / failed restart's
+		-- start + 3 s no longer stands, so the footer counts on to today's deadline (it read "Going back to the lobby..." early)
+		RS.Pending, RS.Used, RS.Hold = nil, true, nil
 	end
 	RS.step(now)
 end

@@ -23,10 +23,11 @@
 --     READY flips at once (optimistic) and the next Lobby payload says what the server decided.
 --     (held-calls I6, the owner's pick A) the own party's title row ends in a green + Invite block (Roblox's own invite
 --     window, HudController.PromptInvite) while Roblox lets the player invite (HudController.CanInvite: one question a
---     session) and the party has a free seat: W.invitePlan (PC on today's 26 px row, 31 at the dock's 1.25 for the full-size
---     plus; phones a 56 px row, none where Ready / Leave would leave the box; tablets and other touch screens that are not
---     phones on the free end of the Ready / Leave row instead, the owner's Q6 (c), in the kit's full frame and lip like Ready /
---     Leave, the owner's Q5; the title-row blocks keep the slim edge 2 / lip 4); the title then reads its short form where
+--     session; once more about 30 s after an error) and the party has a free seat: W.invitePlan (PC on today's 26 px row, 32
+--     at the dock's 1.25 for the full-size plus (whole px); every touch screen, phones too (the I6 follow-up of 2026-12-21:
+--     the phones' 56 px title row pushed rows under the fold), on the free end of the Ready / Leave row instead, the owner's
+--     Q6 (c), in the kit's full frame and lip like Ready / Leave, the owner's Q5; the PC title-row block keeps the slim edge
+--     2 / lip 4); the title then reads its short form where
 --     the full one does not fit beside it.
 --     Team balance: the party box starts with UI/TeamFaces (the three faces, Edit team; back here on the same floor); SOLO /
 --     PARTY / JOIN / READY / START with an empty team open the Pets window in pick mode and send nothing (TeamFaces.Ensure).
@@ -1453,6 +1454,13 @@ function W.inviteIconPx(text, rowH, k, grow, lipPx)
 		while math.floor(room(rowH, cell) + 1e-6) < need and rowH < 2 * K.TITLE_H do
 			rowH = rowH + 1
 		end
+		-- (I6 follow-up, the owner's answer of 2026-12-21) a grown row ends on a whole screen px (1.25: 31 -> 32, 40 px; 31
+		-- drew 38.75 px). Only where it grew: today's 26 rows are left as they are
+		if rowH > K.TITLE_H then
+			while math.abs(rowH * k - math.floor(rowH * k + 0.5)) > 1e-6 and rowH < 2 * K.TITLE_H do
+				rowH = rowH + 1
+			end
+		end
 		return cell * 9, rowH
 	end
 	while cell > 1 and room(rowH, cell) < K.INVITE_ICON_AIR do
@@ -1465,9 +1473,9 @@ end
 -- S.Invite = { On, Where, RowH, BlockH, W, Text, Title, Icon }: SocialService said yes (HudController.CanInvite: one question
 -- a session), a free seat (H.partyMax), and the title's words fit beside it (the ladder). PC: the row stays 26 (8 px more
 -- cost the floor list a whole row at 1280x720); (stand-in fix round 4, owner Q7 2026-12-17) at the dock's 1.25 it grows to
--- the row W.inviteIconPx asks for the full-size plus (31). Phones: the block is TOUCH_H tall and so is the row; where Ready /
--- Leave would then not be whole in the box (568x320), no block and the row is today's. The box's own whole-row rule decides
--- what else shows.
+-- the row W.inviteIconPx asks for the full-size plus (32: whole px). (I6 follow-up, 2026-12-21) phones no longer use the title
+-- row (its 56 px pushed the team row / countdown under the fold at 844x390, 896x414, 360x640; 568x320 had no block): they
+-- take Where = "Buttons" like every touch screen below.
 -- (stand-in fix round 4, the owner's answer Q6 = (c), 2026-12-17; PLAN Q6's scope: tablets and tall touch windows, touch
 -- screens that are not phones) Where = "Buttons": the block sits on the free end of the Ready / Leave (Start / Leave) row,
 -- which keeps K.JUMP_INSET free on its right while the block shows (Roblox's jump button is hidden while the window is open,
@@ -1475,7 +1483,8 @@ end
 -- a thumb's 44 screen px, else the least design height that is (55 at 0.8: 44.0 px); the row grows to it (3 design px on a
 -- tablet, 9 on a short touch window), Ready / Leave keep their height, centred (their 41.6 px is PLAN R18's bug). With
 -- TOUCH_H (56) the 768x1024 leader card lost its third member under the fold; with 55 every measured tablet and touch
--- window keeps every row it shows without the block. Where = "Title" everywhere else (PC, phones)
+-- window keeps every row it shows without the block. (I6 follow-up) phones too: Ready / Leave are TOUCH_H (44.8 px) there, so
+-- the block is their height and the row does not grow. Where = "Title" on PC (no touch) only
 function W.invitePlan(mine, short, contentH, footerH)
 	local off = { On = false, RowH = K.TITLE_H }
 	if not mine then
@@ -1490,7 +1499,7 @@ function W.invitePlan(mine, short, contentH, footerH)
 		return off
 	end
 	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-	local inRow = touch and not H.isPhone() -- (stand-in fix round 4, Q6 (c))
+	local inRow = touch -- (stand-in fix round 4, Q6 (c); I6 phone fix: phones too)
 	local plan = { On = true, Where = inRow and "Buttons" or "Title", RowH = (touch and not inRow) and K.TOUCH_H or K.TITLE_H,
 		Text = touch and K.INVITE_TEXT_TOUCH or K.INVITE_TEXT }
 	-- the block's width: its pad, the plus as PixelIcon.Lead draws it (9 whole screen px cells and a 6 px gap at the dock's
