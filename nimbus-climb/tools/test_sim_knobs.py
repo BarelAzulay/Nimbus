@@ -21,6 +21,13 @@ purpose: a number changed in the sim alone turns this red.
   --tasks       a sim day credits 65 to 80 tokens (three of the five tasks 20 / 30 / 25 / 25 / 20), never a fourth
                 task; the weekly adds 5 gems a week to --gems.
   --double      --double H --battle-tokens R adds exactly H x R tokens a sim day, and nothing with either at 0.
+  --obby-chain [hc-small2, PLAN_hc-small2.md item 2; report-only, no target] the obby loop input reads
+                src/shared/Config.lua (Match.PartyCountdown / IntroCountdown / EndScreenSeconds / TokenBonusOnWin, typed
+                here a second time) and moves with it (a copy with PartyCountdown 30 moves only the pad case, by 15 s);
+                instant < note < pad between two wins, instant earns faster at every level and pace; the chain's wins x
+                the haul go into the knob wallet and buy floor(Tokens / 50) Cloud spins, the kid away from the yard
+                meanwhile; --obby-chain / --obby-rates through the command line print simulate()'s / obby_loop()'s
+                numbers, --obby-rates exits 0 (report only).
   wallet        every 50 knob tokens are a Cloud spin at any rate (worked out again in fractions), bought at the minute
                 the 50th token is in; what is left stays under one spin. Five rates are compared purchase for purchase
                 with grants of 50 tokens at the exact minutes, so a plain float wallet (a spin a minute or a day late,
@@ -85,6 +92,11 @@ TASK_PRIZES = [20, 30, 25, 25, 20]
 WEEKLY_GEMS = 5
 PULLS = 200000
 PULL_SEED = 1128  # the numbers page's Monte Carlo seed (pitch2/numbers/econ_model.py)
+
+# [hc-small2] the obby loop input: the Config values it must read, typed from src/shared/Config.lua (held-calls f5dfc4cc)
+OBBY_MATCH = {"PartyCountdown": 15, "IntroCountdown": 5, "EndScreenSeconds": 10}
+OBBY_WIN_BONUS = {"Easy": 10, "Medium": 20, "Hard": 35, "Extreme": 60, "Saint": 100}
+CONFIG_LUA = os.path.join(ROOT, "src", "shared", "Config.lua")
 
 # the rows whose output must not move while every knob is off: (saved name, flags)
 ROWS = [
@@ -996,6 +1008,126 @@ class HeldSetsFloor(unittest.TestCase):
         code, text = run_sim(QUICK + ["--index"] + lucky)
         self.assertGreaterEqual(this_player(text)["claimed"], 3, text)
         self.assertEqual(bands(text), self.band(lucky))
+
+
+class ObbyChain(unittest.TestCase):
+    """[hc-small2] the obby loop input (wins/hour -> Tokens -> Cloud spins): the Fable money audit (2026-12-21) found solo
+    "Play again" starts at once where the pad makes solo wait 15 s; the owner keeps it instant for now and decides before
+    live once the sim can measure it. Report-only: nothing here judges a target."""
+
+    def test_off_by_default(self):
+        self.assertIsNone(S.OBBY_CHAIN)
+        r = S.simulate(seed=3, runs=1, max_minutes=60)
+        self.assertEqual((r.chain_wins, r.chain_tokens, r.knob_spins), (0, 0, 0))
+
+    def test_it_reads_the_real_config(self):
+        c = S.obby_config()
+        self.assertEqual({k: c[k] for k in OBBY_MATCH}, OBBY_MATCH)
+        self.assertEqual(dict(c["TokenBonusOnWin"]), OBBY_WIN_BONUS)
+        self.assertEqual(list(S.OBBY_CASES), ["pad", "note", "instant"])
+        for level in OBBY_LEVELS:
+            for pace in S.OBBY_PACES:
+                pad, inst = S.obby_loop(level, "pad", pace), S.obby_loop(level, "instant", pace)
+                self.assertEqual(pad["wait_s"], OBBY_MATCH["EndScreenSeconds"] + S.OBBY_WALK_S + OBBY_MATCH["PartyCountdown"] + OBBY_MATCH["IntroCountdown"])
+                self.assertEqual(inst["wait_s"], S.OBBY_TAP_S + OBBY_MATCH["IntroCountdown"])
+                i = OBBY_LEVELS.index(level)
+                self.assertAlmostEqual(pad["tokens_win"], S.OBBY_COLLECT * S.OBBY_COURSE_TOKENS[i] + OBBY_WIN_BONUS[level])
+
+    def test_a_moved_config_moves_the_loop(self):
+        with open(CONFIG_LUA, encoding="utf-8") as fh:
+            text = fh.read()
+        self.assertEqual(text.count("PartyCountdown = 15,"), 1)
+        self.assertEqual(text.count("Easy = 10, Medium = 20"), 1)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "Config.lua")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(text.replace("PartyCountdown = 15,", "PartyCountdown = 30,").replace("Easy = 10, Medium = 20", "Easy = 11, Medium = 20"))
+            moved = S.obby_config(path)
+        self.assertEqual(moved["PartyCountdown"], 30)
+        self.assertEqual(moved["TokenBonusOnWin"]["Easy"], 11)
+        for level in OBBY_LEVELS:
+            for pace in S.OBBY_PACES:
+                for case in S.OBBY_CASES:
+                    a, b = S.obby_loop(level, case, pace), S.obby_loop(level, case, pace, config=moved)
+                    self.assertAlmostEqual(b["loop_s"] - a["loop_s"], 15 if case == "pad" else 0, msg=(level, case, pace))
+                    self.assertAlmostEqual(b["tokens_win"] - a["tokens_win"], 1 if level == "Easy" else 0, msg=(level, case, pace))
+
+    def test_the_cases(self):
+        for i, level in enumerate(OBBY_LEVELS):
+            for pace in S.OBBY_PACES:
+                pad, note, inst = (S.obby_loop(level, c, pace) for c in ("pad", "note", "instant"))
+                self.assertLess(inst["loop_s"], note["loop_s"])
+                self.assertLess(note["loop_s"], pad["loop_s"])
+                self.assertAlmostEqual(note["wait_s"], S.OBBY_TAP_S + S.OBBY_NOTE_S + OBBY_MATCH["IntroCountdown"])
+                self.assertAlmostEqual(pad["loop_s"] - inst["loop_s"],
+                                       OBBY_MATCH["EndScreenSeconds"] + S.OBBY_WALK_S + OBBY_MATCH["PartyCountdown"] - S.OBBY_TAP_S)
+                for x in (pad, note, inst):
+                    self.assertEqual(x["run_s"], S.OBBY_RUN_S[pace][i])
+                    self.assertAlmostEqual(x["loop_s"], x["run_s"] + x["wait_s"])
+                    self.assertAlmostEqual(x["wins_h"], 3600.0 / x["loop_s"])
+                    self.assertAlmostEqual(x["tokens_h"], x["wins_h"] * x["tokens_win"])
+                    self.assertAlmostEqual(x["spins_h"], x["tokens_h"] / S.KNOB_SPIN_TOKENS)
+                self.assertGreater(inst["tokens_h"], note["tokens_h"])
+                self.assertGreater(note["tokens_h"], pad["tokens_h"])
+
+    def test_the_input_is_used(self):
+        """the chain's Tokens go into the knob wallet and buy Cloud spins; the kid is away from the yard meanwhile"""
+        got = {}
+        for case in S.OBBY_CASES:
+            r = S.simulate(seed=3, runs=1, max_minutes=120, obby_chain=("Easy", case), obby_minutes=10, day_minutes=30)
+            loop = S.obby_loop("Easy", case)
+            per = int(600 // loop["loop_s"])  # wins a 10-minute session finishes
+            self.assertEqual(r.chain_wins, 4 * per, case)  # four 30-minute play days in 120 minutes, a session at each one's end
+            tokens = Fraction(str(S.OBBY_COLLECT)) * Fraction(str(S.OBBY_COURSE_TOKENS[0])) + OBBY_WIN_BONUS["Easy"]
+            self.assertEqual(Fraction(r.chain_tokens).limit_denominator(1000), tokens * r.chain_wins, case)
+            self.assertEqual(r.knob_spins, int(tokens * r.chain_wins // 50), case)
+            for start in (20, 50, 80, 110):  # nothing bought while away (the scoops wait for the session's end)
+                inside = [e for e in r.log if start * 60 + 10 < e[0] < (start + 10) * 60]
+                self.assertEqual(inside, [], (case, start))
+            got[case] = r.knob_spins
+        self.assertGreater(got["instant"], got["pad"])
+        self.assertGreaterEqual(got["note"], got["pad"])
+        off = S.simulate(seed=3, runs=1, max_minutes=120)
+        self.assertEqual((off.chain_wins, off.knob_spins), (0, 0))
+
+    def test_command_line_chain(self):
+        code, text = run_sim(["--quiet", "--mc", "3", "--obby-chain", "Easy:instant"])
+        self.assertIn(code, (0, 1), text)  # report-only: the targets' verdict is not this check's business
+        self.assertIn("obby chain Easy (instant restart), 10 min of each 30-minute play day", text)
+        r = S.simulate(seed=3, runs=3, obby_chain=("Easy", "instant"), obby_minutes=10, day_minutes=30)
+        self.assertGreater(r.chain_wins, 0)
+        self.assertIn("this player: %d obby wins, %s Tokens, %d Cloud spins from the knob Tokens" % (
+            r.chain_wins, S.money(r.chain_tokens), r.knob_spins), text)
+        code2, text2 = run_sim(["--quiet", "--mc", "3", "--obby-chain", "Saint:pad", "--obby-minutes", "20", "--day-minutes", "90"])
+        self.assertIn(code2, (0, 1), text2)
+        self.assertIn("obby chain Saint (pad), 20 min of each 90-minute play day", text2)
+        r2 = S.simulate(seed=3, runs=3, obby_chain=("Saint", "pad"), obby_minutes=20, day_minutes=90)
+        self.assertIn("this player: %d obby wins, %s Tokens" % (r2.chain_wins, S.money(r2.chain_tokens)), text2)
+        for bad in (["--obby-chain", "Easy"], ["--obby-chain", "Easy:fast"], ["--obby-chain", "Hardest:pad"],
+                    ["--obby-chain", "Easy:pad", "--obby-minutes", "30"]):
+            code3, text3 = run_sim(["--quiet", "--mc", "3"] + bad)
+            self.assertEqual(code3, 2, (bad, text3[-300:]))
+
+    def test_command_line_rates(self):
+        code, text = run_sim(["--obby-rates"])
+        self.assertEqual(code, 0, text)
+        self.assertIn("report only", text)
+        self.assertIn("PartyCountdown 15 s, IntroCountdown 5 s, EndScreenSeconds 10 s", text)
+        for level in OBBY_LEVELS:
+            for pace in S.OBBY_PACES:
+                pad, note, inst = (S.obby_loop(level, c, pace) for c in ("pad", "note", "instant"))
+                line = [l for l in text.split("\n") if l.split()[:2] == [level, pace]]
+                self.assertEqual(len(line), 1, (level, pace, text[-2000:]))
+                for x in (pad, note, inst):
+                    self.assertIn("%.1f" % x["wins_h"], line[0])
+                    self.assertIn("%.0f" % x["tokens_h"], line[0])
+                self.assertIn("%.2fx" % (inst["tokens_h"] / pad["tokens_h"]), line[0])
+
+    def test_help_names_the_flags(self):
+        code, text = run_sim(["--help"])
+        self.assertEqual(code, 0)
+        for flag in ("--obby-chain", "--obby-minutes", "--obby-rates"):
+            self.assertIn(flag, text)
 
 
 class OffIsIdentical(unittest.TestCase):
