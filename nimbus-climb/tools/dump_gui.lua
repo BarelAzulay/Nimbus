@@ -4791,8 +4791,11 @@ end
 --   results:win:member    Lead = Buddy (77): [Leave][The leader picks what's next]
 --   results:win:note      a member after the leader's tap: MatchState "Ended" with Restart { Easy, In 3 } and my Stay
 --   results:win:nolead    no Lead in the own MatchResult, MatchState's Lead = 77 (CL11): today's card
+--   results:win:today     (fix round 2) today's card, no Lead and no Ended MatchState, real widths, :nolead's clock;
+--   dungeon:end:today     likewise today's End card with no record, real widths, :off's clock (the hidden cases' pixel pairs)
 do
-	local DUNGEON_STATES = { solo = true, leader = true, nonext = true, wait = true, member = true, note = true, solocount = true, locked = true, off = true }
+	local DUNGEON_STATES = { solo = true, leader = true, nonext = true, wait = true, member = true, note = true, solocount = true, locked = true, off = true,
+		today = true }
 	local innerDungeonI2 = SCENARIOS.dungeon
 	SCENARIOS.dungeon = function(view, extra, ...)
 		local v, x = tostring(view or ""):lower(), tostring(extra or ""):lower()
@@ -4800,6 +4803,16 @@ do
 			return innerDungeonI2(view, extra, ...)
 		end
 		homeRealMeasure(req("shared/Theme")) -- (fix round 1) the rows' words at the renderer's real widths
+		if x == "today" then
+			-- (fix round 2) today's End card (no record at all) under the same real measure and the same clock as :off, so
+			-- the hidden case compares with it pixel for pixel (c4_fr2_hidden.py)
+			local okT, errT = pcall(HCF.filtered, function() end, innerDungeonI2, "end")
+			if not okT then
+				error(errT, 0)
+			end
+			advance(0.8)
+			return
+		end
 		local role = (x == "member" or x == "note") and "Member" or ((x == "solo" or x == "solocount") and "Solo" or "Leader")
 		local nextF = (x ~= "nonext") and 4 or nil
 		local ok, err = pcall(HCF.filtered, function(name, args, send, remote)
@@ -4832,7 +4845,7 @@ do
 		end
 	end
 
-	local RESULT_STATES = { leader = true, unlock = true, longnext = true, member = true, note = true, nolead = true }
+	local RESULT_STATES = { leader = true, unlock = true, longnext = true, member = true, note = true, nolead = true, today = true }
 	local innerResultsI2 = SCENARIOS.results
 	SCENARIOS.results = function(outcome, sub, ...)
 		local o, x = tostring(outcome or ""):lower(), tostring(sub or ""):lower()
@@ -4841,6 +4854,15 @@ do
 		end
 		-- (fix round 1) the rows weigh their words by Theme.Measure: the renderer's real widths, as the game's GetTextSize
 		homeRealMeasure(req("shared/Theme"))
+		if x == "today" then
+			-- (fix round 2) today's card (no Lead, no Ended MatchState) under the same real measure and clock as :nolead
+			local okT, errT = pcall(HCF.filtered, function() end, innerResultsI2, "win")
+			if not okT then
+				error(errT, 0)
+			end
+			advance(0.4)
+			return
+		end
 		local me = LocalPlayer.UserId
 		local lead = (x == "member" or x == "note" or x == "nolead") and 77 or me
 		local nextId = (x == "unlock") and "Medium" or ((x == "longnext") and "Extreme" or nil)

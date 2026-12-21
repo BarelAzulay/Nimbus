@@ -465,17 +465,23 @@ local function c3Scenarios(S, E)
 		local function width(s)
 			return SmokeCommon.RealWidth(s, size, font, true) or 0
 		end
-		local n, line, widest = 1, "", 0
-		for word in tostring(E.capsOf(o)):gmatch("%S+") do
-			local try = (line == "") and word or (line .. " " .. word)
-			if o.TextWrapped and line ~= "" and width(try) > w + 0.5 then
-				n, line = n + 1, word
-			else
-				line = try
+		-- (fix round 2) a "\n" in the text breaks the line there (the obby note's "Easy\nstarts in 3"); -> ok, why, lines, the
+		-- last line's words
+		local n, line, widest = 0, "", 0
+		for para in (tostring(E.capsOf(o)) .. "\n"):gmatch("([^\n]*)\n") do
+			n, line = n + 1, ""
+			for word in para:gmatch("%S+") do
+				local try = (line == "") and word or (line .. " " .. word)
+				if o.TextWrapped and line ~= "" and width(try) > w + 0.5 then
+					n, line = n + 1, word
+				else
+					line = try
+				end
+				widest = math.max(widest, width(line))
 			end
-			widest = math.max(widest, width(line))
 		end
-		return widest <= w + 0.5 and n * size <= h + 0.5, fmt("'%s' %d line(s) of %.1f px, widest %.1f, in %.1f x %.1f", C3.textOf(o), n, size, widest, w, h), n
+		n = math.max(1, n)
+		return widest <= w + 0.5 and n * size <= h + 0.5, fmt("'%s' %d line(s) of %.1f px, widest %.1f, in %.1f x %.1f", (C3.textOf(o):gsub("\n", "\\n")), n, size, widest, w, h), n, line
 	end
 	-- a text reads whole (one line at its real width, or wrapped on purpose) at 18 design px or more, its lines inside its box
 	function C3.readable(o, tag)
@@ -495,6 +501,36 @@ local function c3Scenarios(S, E)
 		local pad = b:FindFirstChild(b.Name .. "Hit", true)
 		local ph = pad and pad.AbsoluteSize.Y or 0
 		T.check(h >= 44 - 0.5 or ph >= 44 - 0.5, tag .. ": " .. b.Name .. " is 44 screen px tall or has a pad that is", fmt("plank %.1f, pad %.1f", h, ph))
+	end
+	-- (fix round 2, the gate's footer finding: c4_g2look_footer_gap.txt, 64 views with "Back to lobby" on the planks' wood
+	-- and shadow) the footer's line box starts 2 screen px or more under the lowest thing a row's planks draw: their wood
+	-- (the SignEdge stroke past the box) and their hard shadow (FinishShadow's FarB / NearB). The line box, not the ink: the
+	-- ink starts lower still, so this is the stricter rule -> ok, why
+	function C3.footerClear(c, names)
+		local foot = c.Footer
+		local low, what = -math.huge, "nothing"
+		for _, n in ipairs(names) do
+			local o = c[n]
+			if o and o:IsA("GuiButton") then
+				local e = o:FindFirstChild("SignEdge")
+				local t = (e and e:IsA("UIStroke")) and e.Thickness * E.scaleOf(o) or 0
+				if E.rect(o).B + t > low then
+					low, what = E.rect(o).B + t, n .. "'s wood"
+				end
+				local sh = o:FindFirstChild("FinishShadow")
+				for _, part in ipairs(sh and sh:GetChildren() or {}) do
+					if part:IsA("GuiObject") and E.shown(part) and E.rect(part).B > low then
+						low, what = E.rect(part).B, n .. "'s shadow " .. part.Name
+					end
+				end
+			end
+		end
+		if not (foot and low > -math.huge) then
+			return false, "no footer or no plank"
+		end
+		local r, k = E.rect(foot), E.scaleOf(foot)
+		local lineTop = r.Y + (r.B - r.Y - foot.TextSize * k) / 2
+		return lineTop - low >= 2 - 1e-6, fmt("the footer's line box at %.1f, %s ends at %.1f: %.1f px of paper", lineTop, what, low, lineTop - low)
 	end
 	function C3.kind(b)
 		return b and b:GetAttribute("Kind") or "none"
@@ -516,10 +552,12 @@ local function c3Scenarios(S, E)
 		{ "solo", { role = "Solo" }, { "EndLeaveButton", "EndAgainButton", "EndNextButton" }, 1, PLANKS3 },
 		{ "leader", { role = "Leader" }, { "EndLeaveButton", "EndAgainButton", "EndNextButton" }, 1, PLANKS3 },
 		{ "nonext", { role = "Leader", next = false }, { "EndLeaveButton", "EndAgainButton" }, 1, PLANKS3 },
-		{ "wait", { role = "Leader", For = false }, { "EndLeaveButton", "EndWaitBlock" }, 0, { EndLeaveButton = "Leave", EndWaitBlock = "Waiting for your party|Waiting for party" } },
-		{ "member", { role = "Member" }, { "EndLeaveButton", "EndLine" }, 0, { EndLeaveButton = "Leave", EndLine = "The leader picks what's next|Leader picks next" } },
+		{ "wait", { role = "Leader", For = false }, { "EndLeaveButton", "EndWaitBlock" }, 0, { EndLeaveButton = "Leave", EndWaitBlock = "Waiting for your party" } },
+		{ "member", { role = "Member" }, { "EndLeaveButton", "EndLine" }, 0, { EndLeaveButton = "Leave", EndLine = "The leader picks what's next" } },
 		{ "note", { role = "Member", go = true }, { "EndLeaveButton", "EndLine" }, 0, { EndLeaveButton = "Leave", EndLine = "Floor 4 starts in 3|Starts in 3|Floor 4 starts in 2|Starts in 2" } },
 	}
+	-- (fix round 2, the gate's N-D1 / N-D2 mutants) the dungeon card shows the owner's words, "Waiting for your party" and
+	-- "The leader picks what's next", at every checked size (they fit everywhere today): the short forms no longer pass
 	-- (fix round 1) [6]: the words on a Full or Compact card (PC, the big tablets), where the owner's words fit beside their
 	-- neighbour (the real widths): "Play again" beside "Try <level>", "The leader picks what's next" on two lines beside Leave.
 	-- A Mini / Micro card (the phones) may fall to the short form only where the full one truly does not fit (FitRung, the
@@ -532,7 +570,7 @@ local function c3Scenarios(S, E)
 			{ ResultAgainButton = "Play again", ResultNextButton = "Try Extreme" } },
 		{ "member", { lead = 77 }, { "ResultLeaveButton", "ResultLine" }, 0, { ResultLeaveButton = "Leave", ResultLine = "The leader picks what's next|Leader picks next" },
 			{ ResultLeaveButton = "Leave", ResultLine = "The leader picks what's next" } },
-		{ "note", { lead = 77, note = true }, { "ResultLeaveButton", "ResultLine" }, 0, { ResultLeaveButton = "Leave", ResultLine = "Easy starts in 3|Easy starts in 2" } },
+		{ "note", { lead = 77, note = true }, { "ResultLeaveButton", "ResultLine" }, 0, { ResultLeaveButton = "Leave", ResultLine = "Easy starts in 3|Easy starts in 2|Easy\nstarts in 3|Easy\nstarts in 2" } },
 	}
 	-- the HUD's touch keys as boxes (a phone keeps the rows off them)
 	local function keyBoxes()
@@ -564,7 +602,7 @@ local function c3Scenarios(S, E)
 		for _, n in ipairs(names) do
 			local o = c[n]
 			if T.check(o ~= nil, tag .. ": " .. n .. " shows", tostring(c.Row)) then
-				T.check(oneOf(tostring(o.Text), words[n]), tag .. ": " .. n .. " reads \"" .. words[n] .. "\"", C3.textOf(o))
+				T.check(oneOf(tostring(o.Text), words[n]), tag .. ": " .. n .. " reads \"" .. words[n]:gsub("\n", "\\n") .. "\"", (C3.textOf(o):gsub("\n", "\\n")))
 				C3.readable(o, tag)
 				T.check(E.inside(E.rect(o), E.rect(c.Root), 0.6), tag .. ": " .. n .. " inside the card", E.show(E.rect(o)) .. " in " .. E.show(E.rect(c.Root)))
 				local rung = o:GetAttribute("FitRung")
@@ -746,6 +784,28 @@ local function c3Scenarios(S, E)
 						rowLook(tag .. " " .. st[1] .. " (" .. tostring(c.Tier) .. ")", c, st[3], st[4], (full and st[6]) or st[5], clear, true)
 						if st[1] == "note" then
 							T.check(c.Footer == nil, tag .. " note: the footer is hidden while the note shows", c.Footer and c.Footer.Text or "")
+							-- (fix round 2, the gate's look finding: "Easy starts in" / "3") on two lines the count never stands alone
+							if c.ResultLine then
+								local _, whyN, nl, last = C3.linesFit(c.ResultLine)
+								T.check(nl == 1 or not tostring(last):find("^%d+$"), tag .. " note (" .. tostring(c.Tier) .. "): on two lines the count keeps its words (never a lone \"3\")", whyN .. " last line '" .. tostring(last) .. "'")
+							end
+						else
+							-- (fix round 2) or, only on a Micro-B card where today's card is short of its room too (D-C9 keeps it no
+							-- taller than today's), the footer steps aside while the row shows (FootAside; owner question Q-C14)
+							if c.Footer then
+								local okF, whyF = C3.footerClear(c, st[3])
+								T.check(okF, tag .. " " .. st[1] .. " (" .. tostring(c.Tier) .. "): \"Back to lobby\" starts 2 screen px or more under the planks' wood and shadow (fix round 2)", whyF)
+							else
+								T.check(c.Tier == "Micro-B" and short and c.Root:GetAttribute("FootAside") == true,
+									tag .. " " .. st[1] .. " (" .. tostring(c.Tier) .. "): no footer only where Micro-B keeps today's height (today's card short of room too) (fix round 2)",
+									fmt("%s / room %s / today's %s", tostring(ph), tostring(room), tostring(todayH)))
+							end
+						end
+						-- (fix round 2, the gate's "one rung" finding) the Full tier picks one text size for a state at every PC size
+						if c.Tier == "Full" and c[st[3][#st[3]]] then
+							C3.FULLSIZE[st[1]] = C3.FULLSIZE[st[1]] or {}
+							local seen = C3.FULLSIZE[st[1]]
+							seen[c[st[3][#st[3]]].TextSize] = (seen[c[st[3][#st[3]]].TextSize] or "") .. tag .. " "
 						end
 					end
 					C3.oClean()
@@ -779,7 +839,16 @@ local function c3Scenarios(S, E)
 	-- (fix round 1) the obby card's looks at the PC sizes, out of hc_i2_cards (the scenario deadline)
 	S.hc_i2_cards_obby = guarded("hc_i2_cards_obby", function()
 		local sizes = C3.PC
+		C3.FULLSIZE = {}
 		local cases = looks("hc_i2_cards_obby", sizes, false, "obby")
+		for state, seen in pairs(C3.FULLSIZE) do
+			local got, n = {}, 0
+			for size, where in pairs(seen) do
+				n = n + 1
+				got[#got + 1] = size .. ": " .. where
+			end
+			T.check(n == 1, "hc_i2_cards_obby: " .. state .. ": the Full tier's row picks one text size at every size (fix round 2)", table.concat(got, " / "))
+		end
 		T.check(cases == #sizes * #OSTATES, "hc_i2_cards_obby: every obby state shows its row at every PC size", fmt("%d of %d", cases, #sizes * #OSTATES))
 		KC.flushErrors("hc_i2_cards_obby")
 		KC.flushWarnings("hc_i2_cards_obby")
@@ -788,7 +857,16 @@ local function c3Scenarios(S, E)
 	-- (fix round 1) the obby card's looks at the touch sizes, out of hc_i2_cards_phone (the scenario deadline)
 	S.hc_i2_cards_phone_obby = guarded("hc_i2_cards_phone_obby", function()
 		local sizes = C3.TOUCH
+		C3.FULLSIZE = {}
 		local cases = looks("hc_i2_cards_phone_obby", sizes, true, "obby")
+		for state, seen in pairs(C3.FULLSIZE) do
+			local got, n = {}, 0
+			for size, where in pairs(seen) do
+				n = n + 1
+				got[#got + 1] = size .. ": " .. where
+			end
+			T.check(n == 1, "hc_i2_cards_phone_obby: " .. state .. ": the Full tier's row picks one text size at every size (fix round 2)", table.concat(got, " / "))
+		end
 		T.check(cases == #sizes * #OSTATES, "hc_i2_cards_phone_obby: every obby state shows its row at every phone and touch tablet size", fmt("%d of %d", cases, #sizes * #OSTATES))
 		KC.flushErrors("hc_i2_cards_phone_obby")
 		KC.flushWarnings("hc_i2_cards_phone_obby")
@@ -1291,7 +1369,7 @@ local function c3Scenarios(S, E)
 				C3.ended({ lead = me, restart = { Level = "Medium", In = 3 } })
 				KC.advance(0.4)
 				oc = C3.oCard()
-				T.check(oc and oc.ResultLine and oneOf(C3.textOf(oc.ResultLine), "Medium starts in 3|Medium starts in 2"), tag .. ": obby: the Restart shows the note, the level's name kept (fix round 1)", oc and C3.textOf(oc.ResultLine) or "")
+				T.check(oc and oc.ResultLine and oneOf(C3.textOf(oc.ResultLine), "Medium starts in 3|Medium starts in 2|Medium\nstarts in 3|Medium\nstarts in 2"), tag .. ": obby: the Restart shows the note, the level's name kept (fix round 1; fix round 2: or broken before \"starts\")", oc and (C3.textOf(oc.ResultLine):gsub("\n", "\\n")) or "")
 				local x = C3.oX(oc)
 				from = C3.mark()
 				if x then
@@ -1448,6 +1526,36 @@ local function c3Scenarios(S, E)
 			oc = C3.oCard()
 			T.check(oc and oc.Row == "locked" and oc.ResultLine == nil and C3.kind(oc.ResultAgainButton) == "locked",
 				tag .. ": obby: the leader's Restart with In = 0: the planks locked, no count", oc and (tostring(oc.Row) .. " " .. C3.textOf(oc.ResultLine)) or "no card")
+			-- (fix round 2, the gate's probe B) the match starts the next frame: no "Back to lobby in 1s" under the locked planks
+			T.check(oc and (oc.Footer == nil or not tostring(oc.Footer.Text):find("Back to lobby")),
+				tag .. ": obby: the leader's Restart with In = 0: no \"Back to lobby\" footer while the restart is pending", oc and (oc.Footer and oc.Footer.Text or "hidden") or "no card")
+			C3.oClean()
+			-- (fix round 2, the gate's probe A3: the server's 0.5 s MatchState carries In = 0 in the last half second before a
+			-- party restart) the party leader's note goes through In = 3, 2, 1, 0 and stays the note ("starts in 1"), the footer
+			-- hidden: never the locked planks with "Back to lobby" right before the new match
+			C3.obby({ lead = true, next = "Medium" })
+			oc = C3.oCard()
+			if oc and oc.ResultNextButton then
+				Mock.Click(oc.ResultNextButton)
+			end
+			KC.advance(0.1)
+			local rows, bad = {}, {}
+			for _, n in ipairs({ 3, 2, 1, 0 }) do
+				C3.ended({ lead = me, restart = { Level = "Medium", In = n } })
+				for _ = 1, (n > 0) and 2 or 1 do
+					KC.advance(0.1)
+					oc = C3.oCard()
+					local row = oc and tostring(oc.Row) or "no card"
+					local foot = oc and oc.Footer and tostring(oc.Footer.Text) or "hidden"
+					rows[#rows + 1] = n .. ":" .. row .. "/" .. (oc and C3.textOf(oc.ResultLine):gsub("\n", "\\n") or "") .. "/" .. foot
+					if row ~= "note" or foot ~= "hidden" then
+						bad[#bad + 1] = rows[#rows]
+					end
+					KC.advance(0.3)
+				end
+			end
+			T.check(#bad == 0 and oc and oneOf(C3.textOf(oc.ResultLine), "Medium starts in 1|Medium\nstarts in 1"), tag .. ": obby: the party leader's note stays the note through In = 3, 2, 1, 0 (\"Medium starts in 1\"), the footer hidden",
+				table.concat(rows, " | "))
 			C3.oClean()
 		end)
 		KC.flushErrors("hc_i2_cards_solo_count")
