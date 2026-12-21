@@ -6643,26 +6643,12 @@ local function clientScenarios()
 		KC.flushErrors("hc_i16_watching_strip")
 	end)
 
-	----------------------------------------------------------------------------------------------------------------
-	-- hc-small item 5 (hc-fold #8; PLAN_hc-small.md 6.3): hc_i16_watch_wide
-	----------------------------------------------------------------------------------------------------------------
-	-- At 844x390 watching a raid or a duel from the stands with the tutorial on (step 18, its folded strip -> Nimbus' lone tile
-	-- beside the card), a long toast takes the wide place it takes with the tutorial off and the tile steps aside while it
-	-- shows; a short toast keeps its narrow place beside the tile. Text wraps as Roblox wraps it here (Mock.ClampWrappedLines),
-	-- read on every frame of 1/30 s. R = red on the base 61fd9f2d, S = as on the base:
-	--   w1 (R) the level-up rests at the rect the same toast takes with the tutorial off (0.5 px; both measured in the run)
-	--   w2 (R) while it rests there the tile is out of sight, and back in its place within 1 s after the column empties
-	--   w3 (R) on no frame of a watch with the tutorial on does a toast rest wrapped to more lines than at the wide column, in
-	--          a column narrower than it
-	--   w4 both orders (+25 then the level-up 0.3 s later, and the reverse): judgeTrack's lines and badReads
-	--   w5 (S) "+25 cloud tokens" alone keeps its narrow place clear of the tile, and the tile is never hidden
-	--   w6 (S) the hold ends: the level-up, the column empty for 1 s, then "+25": the narrow place again, the tile stays
-	S.hc_i16_watch_wide = guarded("hc_i16_watch_wide", function()
-		local I = i16Kit()
-		local FRAME, guideNow, stripUp, putBack, frames, read, badReads, timeline = I.FRAME, I.guideNow, I.stripUp, I.putBack, I.frames, I.read, I.badReads, I.timeline
-		local newTrack, trackFrame, judgeTrack, endWatch, restBoxes, sameBox, edgeBox = I.newTrack, I.trackFrame, I.judgeTrack, I.endWatch, I.restBoxes, I.sameBox, I.edgeBox
+	-- (lane hc-small2, PLAN_hc-small2.md item 1) hc_i16_watch_wide's watch helpers (linesOf, watchRun, boxText), moved out of
+	-- it with their bodies unchanged but for watchRun's optional `onFrame`, so hc_i16_watch_wide_896 shares them. I: i16Kit()
+	local function watchKit(I)
+		local FRAME, guideNow, stripUp, putBack, frames, read, timeline = I.FRAME, I.guideNow, I.stripUp, I.putBack, I.frames, I.read, I.timeline
+		local newTrack, trackFrame, endWatch, restBoxes, sameBox, edgeBox = I.newTrack, I.trackFrame, I.endWatch, I.restBoxes, I.sameBox, I.edgeBox
 		local TC, tutorialOffState = I.TC, I.tutorialOffState
-		local SHORT_T, TALL_T = "+25 cloud tokens", "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30"
 		local FAR = { X = -100, Y = -100, R = -90, B = -90 }
 		-- the lines a toast's text takes in its label as Roblox wraps it (the renderer's metrics at the label's own width)
 		local function linesOf(x)
@@ -6678,8 +6664,9 @@ local function clientScenarios()
 		-- one watch at 844x390: `tutorial` on (the folded strip up first) or off; `seq` the toasts { text, at (s after the tile
 		-- shows) }, each 3 s; read on every frame until the column has been empty for 1.5 s after the last one. -> the run:
 		-- Tile (its ink; nil with the tutorial off), Log (read()'s frames), Track, Rest[text] (each toast's last resting box,
-		-- edge included, with its card's width and lines there), Frames (per frame: T, Kind, Ink, the resting toasts)
-		local function watchRun(tag, raid, tutorial, seq)
+		-- edge included, with its card's width and lines there), Frames (per frame: T, Kind, Ink, the resting toasts). (lane
+		-- hc-small2) onFrame(f), optional: each frame's record as it is taken
+		local function watchRun(tag, raid, tutorial, seq, onFrame)
 			local out = nil
 			local place, folded, saved, kind0 = nil, false, nil, nil
 			Mock.ClampWrappedLines = true
@@ -6722,6 +6709,9 @@ local function clientScenarios()
 							end
 						end
 						run.Frames[#run.Frames + 1] = f
+						if onFrame then
+							onFrame(f)
+						end
 						quiet = (#s.Toasts == 0) and (quiet + FRAME) or 0
 						if sent == #seq and quiet >= 1.5 - 1e-6 then
 							break
@@ -6746,6 +6736,29 @@ local function clientScenarios()
 		local function boxText(r)
 			return r and fmt("%.1f,%.1f..%.1f,%.1f", r.X, r.Y, r.R, r.B) or "-"
 		end
+		return { linesOf = linesOf, watchRun = watchRun, boxText = boxText }
+	end
+
+	----------------------------------------------------------------------------------------------------------------
+	-- hc-small item 5 (hc-fold #8; PLAN_hc-small.md 6.3): hc_i16_watch_wide
+	----------------------------------------------------------------------------------------------------------------
+	-- At 844x390 watching a raid or a duel from the stands with the tutorial on (step 18, its folded strip -> Nimbus' lone tile
+	-- beside the card), a long toast takes the wide place it takes with the tutorial off and the tile steps aside while it
+	-- shows; a short toast keeps its narrow place beside the tile. Text wraps as Roblox wraps it here (Mock.ClampWrappedLines),
+	-- read on every frame of 1/30 s. R = red on the base 61fd9f2d, S = as on the base:
+	--   w1 (R) the level-up rests at the rect the same toast takes with the tutorial off (0.5 px; both measured in the run)
+	--   w2 (R) while it rests there the tile is out of sight, and back in its place within 1 s after the column empties
+	--   w3 (R) on no frame of a watch with the tutorial on does a toast rest wrapped to more lines than at the wide column, in
+	--          a column narrower than it
+	--   w4 both orders (+25 then the level-up 0.3 s later, and the reverse): judgeTrack's lines and badReads
+	--   w5 (S) "+25 cloud tokens" alone keeps its narrow place clear of the tile, and the tile is never hidden
+	--   w6 (S) the hold ends: the level-up, the column empty for 1 s, then "+25": the narrow place again, the tile stays
+	S.hc_i16_watch_wide = guarded("hc_i16_watch_wide", function()
+		local I = i16Kit()
+		local FRAME, badReads, judgeTrack, sameBox = I.FRAME, I.badReads, I.judgeTrack, I.sameBox
+		local W = watchKit(I)
+		local watchRun, boxText = W.watchRun, W.boxText
+		local SHORT_T, TALL_T = "+25 cloud tokens", "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30"
 		-- the wide place of each toast alone (the tutorial off), per mode
 		local REF = { raid = {}, duel = {} }
 		for _, mode in ipairs({ "raid", "duel" }) do
@@ -6883,6 +6896,108 @@ local function clientScenarios()
 			end
 		end
 		KC.flushErrors("hc_i16_watch_wide")
+	end)
+
+	----------------------------------------------------------------------------------------------------------------
+	-- hc-small2 item 1 (hc-fold #8 limited, owner answer 2026-12-21; PLAN_hc-small2.md): hc_i16_watch_wide_896
+	----------------------------------------------------------------------------------------------------------------
+	-- The squeeze rule takes the wide place only where it meets Nimbus' lone tile, so the tile steps aside (844x390,
+	-- hc_i16_watch_wide). At 896x414 the wide place is the right column under the Gift tile, clear of the tile: the long
+	-- toast stays where held-calls put it before hc-small (beside the card), not on the touch DASH. A watched raid and duel at
+	-- 896x414, the tutorial on (step 18, the lone tile beside the card), the level-up and the 5-line "ready to evolve" toast
+	-- alone, text wrapped as Roblox wraps it, read on every frame of 1/30 s. R = red on held-calls f5dfc4cc, S = as there:
+	--   w7 (R) on no frame does a toast rest at the rect it takes with the tutorial off (its wide place, measured in the run)
+	--          while the tile is in sight
+	--   w8 (R for the 5-line toast) while a toast rests, its ink keeps 4 px off the touch DASH and RUN keys
+	--   w9 (S) the tile is in sight on every frame (it never steps aside here)
+	--   and badReads (S): no toast within 4 px of the drawn guide, nothing of the guide within 8 px of the card
+	S.hc_i16_watch_wide_896 = guarded("hc_i16_watch_wide_896", function()
+		local I = i16Kit()
+		local badReads, sameBox = I.badReads, I.sameBox
+		local W = watchKit(I)
+		local watchRun, boxText = W.watchRun, W.boxText
+		local TALL_T = "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30"
+		local LONG_T = "Frostling Penguin reached Lv 20 (max): Ready to evolve! Power 3.12K, Health 12.5K, Speed 980"
+		-- the touch keys' ink (shown), read on the frame
+		local function keys()
+			local out = {}
+			local mobile = pg():FindFirstChild("MobileControls")
+			for _, name in ipairs({ "DashButton", "RunButton" }) do
+				local k = mobile and mobile:FindFirstChild(name, true)
+				if k and shown(k) and k.AbsoluteSize.X > 0 then
+					out[#out + 1] = { Name = name, Ink = inkOf(k) }
+				end
+			end
+			return out
+		end
+		local REF = { raid = {}, duel = {} }
+		for _, mode in ipairs({ "raid", "duel" }) do
+			for _, text in ipairs({ TALL_T, LONG_T }) do
+				at(896, 414, true, fmt("I16 watch wide 896: the wide place, a %s, tutorial off, '%s'", mode, text:sub(1, 16)), function(tag)
+					local run = watchRun(tag, mode == "raid", false, { { text, 0 } })
+					local r = run and run.Rest[text]
+					if T.check(r ~= nil, tag .. ": (setup) the toast came to rest", run and "" or "no run") then
+						REF[mode][text] = r
+						T.info(fmt("%s: rests at %s, %.1f px wide, %d line(s)", tag, boxText(r.Box), r.W, r.Lines))
+					end
+				end)
+			end
+		end
+		for _, mode in ipairs({ "raid", "duel" }) do
+			for _, text in ipairs({ TALL_T, LONG_T }) do
+				at(896, 414, true, fmt("I16 watch wide 896: '%s' alone, a %s, tutorial on", text:sub(1, 16), mode), function(tag)
+					local ref = REF[mode][text]
+					if not T.check(ref ~= nil, tag .. ": (setup) the tutorial-off run gave the wide place") then
+						return
+					end
+					local onKey, keysSeen = {}, 0
+					local run = watchRun(tag, mode == "raid", true, { { text, 0 } }, function(f)
+						if #f.Resting == 0 then
+							return
+						end
+						local ks = keys()
+						keysSeen = math.max(keysSeen, #ks)
+						for _, one in ipairs(f.Resting) do
+							for _, k in ipairs(ks) do
+								if apart(one.Box, k.Ink) < 4 - 0.05 and #onKey < 3 then
+									onKey[#onKey + 1] = fmt("t %.2f %s on %s %s (%.1f)", f.T, boxText(one.Box), k.Name, show(k.Ink), apart(one.Box, k.Ink))
+								end
+							end
+						end
+					end)
+					if not run then
+						return
+					end
+					local r = run.Rest[text]
+					T.check(r ~= nil and keysSeen == 2, tag .. ": (setup) the toast came to rest, the touch DASH and RUN showing",
+						fmt("rests at %s (%s line(s)); keys seen %d", r and boxText(r.Box) or "never", r and tostring(r.Lines) or "-", keysSeen))
+					-- w7: at the wide rect only while the tile is out of sight
+					local wideShown, wideN = {}, 0
+					local hidden = {}
+					for _, f in ipairs(run.Frames) do
+						for _, one in ipairs(f.Resting) do
+							if one.Text == text and sameBox(one.Box, ref.Box) then
+								wideN = wideN + 1
+								if f.Kind ~= "hidden" and #wideShown < 3 then
+									wideShown[#wideShown + 1] = fmt("t %.2f %s %s", f.T, f.Kind, boxText(one.Box))
+								end
+							end
+						end
+						if f.Kind ~= "tile" and #hidden < 3 then
+							hidden[#hidden + 1] = fmt("t %.2f %s", f.T, f.Kind)
+						end
+					end
+					T.check(#wideShown == 0, tag .. ": (R, hc-small2 w7) the toast never rests at its tutorial-off (wide) rect while the tile is in sight",
+						fmt("%d frame(s) at the wide rect %s (%s line(s), %.1f px wide); with the tile in sight at %s", wideN, boxText(ref.Box), tostring(ref.Lines), ref.W,
+							table.concat(wideShown, ", ")))
+					T.check(#onKey == 0, tag .. ": (hc-small2 w8) while the toast rests its ink keeps 4 px off the touch DASH and RUN keys", table.concat(onKey, " | "))
+					T.check(#hidden == 0, tag .. ": (S, hc-small2 w9) the tile is in sight on every frame (it never steps aside at 896x414)", table.concat(hidden, ", "))
+					local n, how = badReads(run.Log)
+					T.check(n == 0, tag .. ": on every frame no toast within 4 px of the drawn guide and nothing of it within 8 px of the card", fmt("%d frame(s): %s", n, how))
+				end)
+			end
+		end
+		KC.flushErrors("hc_i16_watch_wide_896")
 	end)
 
 	return S
