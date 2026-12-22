@@ -2168,6 +2168,8 @@ local function serverScenarios()
 	-- hc_chest_view_edge's hook (run where the three servers' loop starts): the next Double Rewards START placed
 	-- X.EDGE_AHEAD s ahead, between server 1's last snapshot (about +40 s) and server 2's first (about +73 s)
 	X.EDGE_AHEAD = 55
+	-- the view runs past a Double Rewards edge due within this many seconds (the comparison takes about 120 s)
+	X.DR_CLEAR = 400
 	function X.edgeAhead()
 		local e = X.drEdge()
 		if not T.check(e ~= nil, "(setup) view edge: EventService's Double Rewards schedule can be read (SecondsUntil / GetDouble)") then
@@ -2239,6 +2241,23 @@ local function serverScenarios()
 		local proofTag, proofPose, proofLeft = nil, nil, nil
 		if pre then
 			pre()
+		end
+		-- (hc-small3) the three servers take about two minutes of the mock clock: a Double Rewards edge (a start, or the
+		-- end of a running hour) closer than X.DR_CLEAR is run past first, so all twelve snapshots see one Double Rewards
+		-- state (an edge between two servers doubles one End message's Tokens and flips a Workspace attribute: the
+		-- clock, not a chest)
+		X.drDodged = nil
+		for _ = 1, 3 do
+			local e = X.drEdge()
+			if not (e and e < X.DR_CLEAR) then
+				break
+			end
+			Mock.Advance(math.max(0, e) + 2, 1)
+			advance(0.05)
+			X.drDodged = (X.drDodged or 0) + 1
+		end
+		if X.drDodged then
+			T.info(fmt("*hc_chest_view: a Double Rewards edge was due inside the comparison: run past it %d time(s) (Double Rewards now %s, next edge in %s s)", X.drDodged, tostring(X.drOn()), tostring(X.drEdge())))
 		end
 		-- (hc-small3) the Double Rewards state at every snapshot (an edge inside the comparison flips the Workspace attribute
 		-- and doubles the End message's Tokens on one server and not the next: not a chest leak)
@@ -2458,6 +2477,7 @@ local function serverScenarios()
 	-- starts is ended after, so later scenarios find the clock's Double Rewards as the list left it
 	S.hc_chest_view_edge = H.scenario("hc_chest_view_edge", function(add)
 		local okV, errV = pcall(X.viewRun, add, X.edgeAhead)
+		T.check(okV and (X.drDodged or 0) >= 1, "view edge: the comparison saw the Double Rewards start due inside it and ran past it first", tostring(X.drDodged))
 		local ev = H.req("server/Services/EventService")
 		if ev and X.drOn() then
 			pcall(ev.EndNow, "DoubleRewards")
