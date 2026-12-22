@@ -76,6 +76,9 @@
 --   hc_s3_party_keys_phone    (phone world, lane hc-small3 fix round 1) a phone-size screen with a keyboard (Studio's device
 --                             emulator, a small PC window): + Invite on the title row stays whole in the box, Ready / Leave
 --                             never move; a narrow PC window's Ready / Leave keep the whole row
+--   hc_s3_party_scroll_phone  (phone world, lane hc-small3 fix round 2) the real way in: the party box scrolled by hand to JOIN /
+--                             PARTY, the tap, the server's answer: the new box starts at its top (Ready / Leave, the READY line
+--                             and the floor in view); also another leader, leaving, opening again; the same box keeps its scroll
 --   hc_i6_hidden_same         (client world) and
 --   hc_i6_hidden_same_phone   (phone world): "same as base" (green on e0e040b0 by design): with the answer false, with an
 --                             error, and with a full party under true, both cards' boxes and texts at the scenario's sizes
@@ -3769,6 +3772,155 @@ local function clientScenarios()
 		run("PC window", false, { { 640, 360 }, { 844, 390 } }, false)
 		run("narrow PC window", false, NARROW, true)
 		settle("hc_s3_party_keys_phone")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_s3_party_scroll_phone (phone world; hc-small3 fix round 2): the only way into a party is a button in the party box,
+	-- and on a low phone it sits under the box's fold: the player scrolls the box to it first. The box is then rebuilt as the
+	-- party's box, and it must start at its top: Ready / Leave and the READY line whole in it, the party's floor named. Every
+	-- step here scrolls as a player does (just far enough to show the button) and clamps the scroll to the new canvas as
+	-- Roblox does (the mock does not). The other half: a payload that keeps the same box leaves the player's own scroll alone
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_s3_party_scroll_phone = guarded("hc_s3_party_scroll_phone", function()
+		local function scrollY(c)
+			return c.Party.CanvasPosition.Y
+		end
+		local function maxScroll(c)
+			local box, low = rect(c.Party), 0
+			for _, d in ipairs(c.Rows) do
+				low = math.max(low, rect(d).B + scrollY(c) - box.Y)
+			end
+			return math.max(0, low + 8 * scaleOf(c.Party) - (box.B - box.Y))
+		end
+		local function scrollTo(c, y)
+			c.Party.CanvasPosition = Vector2.new(0, math.max(0, math.min(maxScroll(c), y)))
+			KC.advance(0.2)
+		end
+		-- the lobby: role "member" (StormChaser's floor 3 party) / "leader" (the player's own, floor 5) / nil (no party)
+		local function lobby(role, cd, leader)
+			local l = dungeonLobby("none")
+			if role then
+				local other = { UserId = leader or 501, Name = "StormChaser", Ready = true, Power = 420 }
+				local own = { UserId = lp.UserId, Name = lp.Name, Ready = role == "leader", Power = 310 }
+				l.Mine = { Leader = role == "leader" and lp.UserId or other.UserId, Floor = role == "leader" and 5 or 3, Countdown = cd,
+					Members = role == "leader" and { own } or { other, own } }
+			end
+			return l
+		end
+		local function push(l)
+			KC.toClient("DungeonState", "Lobby", l)
+			KC.advance(0.9)
+			local c = dungeonCard()
+			if c then
+				scrollTo(c, scrollY(c))
+			end
+			return c
+		end
+		local function open()
+			KC.toClient("OpenPanel", "Dungeon", { Floor = 5 })
+			KC.advance(1.5)
+			return dungeonCard()
+		end
+		-- the own party's box as the player first sees it
+		local function atTop(vt, c, floor)
+			if not T.check(c ~= nil and c.Ready ~= nil and c.Leave ~= nil and c.Countdown ~= nil and c.Floors ~= nil, vt .. ": (setup) the own party's box") then
+				return
+			end
+			local box = rect(c.Party)
+			local what = fmt("scrolled %.1f px; Ready %s, line '%s' %s, title %s, box %s", scrollY(c), show(rect(c.Ready)), tostring(c.Countdown.Text),
+				show(rect(c.Countdown)), show(c.Title and rect(c.Title)), show(box))
+			T.check(math.abs(scrollY(c)) <= 0.5, vt .. ": the box starts at its top", what)
+			T.check(inside(rect(c.Ready), box) and inside(rect(c.Leave), box), vt .. ": Ready / Start and Leave are whole in the box", what)
+			T.check(inside(rect(c.Countdown), box), vt .. ": the READY / countdown line is whole in the box", what)
+			local row = c.Floors:FindFirstChild("Floor" .. floor)
+			local named = c.Title ~= nil and inside(rect(c.Title), box) and tostring(c.Title.Text):find("Floor " .. floor .. " ", 1, true) ~= nil
+			T.check(named or (row ~= nil and row:GetAttribute("Selected") == true and inside(rect(row), rect(c.Floors))),
+				vt .. ": the party's floor " .. floor .. " is named in view (the title, or its own picked floor row)", what .. ", floor row " .. show(row and rect(row)))
+		end
+		-- (390x844 shows the whole box: nothing to scroll there) JOIN is under the fold at every one of these on the base (76 to 194 px), PARTY at the low ones
+		local SIZES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 780, 360 }, { 844, 390 }, { 852, 393 }, { 874, 402 }, { 896, 414 }, { 360, 640 }, { 390, 844 } }
+		local UNDER = { member = { ["568x320"] = true, ["640x360"] = true, ["667x375"] = true, ["780x360"] = true, ["844x390"] = true, ["852x393"] = true, ["896x414"] = true, ["360x640"] = true },
+			leader = { ["568x320"] = true, ["640x360"] = true, ["667x375"] = true, ["780x360"] = true } }
+		for _, s in ipairs(SIZES) do
+			local size = fmt("%dx%d", s[1], s[2])
+			at(s[1], s[2], true, "s3 scroll", function(tag)
+				for _, role in ipairs({ "member", "leader" }) do
+					local vt = tag .. " " .. role
+					local floor = role == "leader" and 5 or 3
+					answer({ Can = true })
+					push(lobby(nil))
+					local c = open()
+					if c then
+						c.Party.CanvasPosition = Vector2.new(0, 0) -- (fixture) a first visit: nothing kept from the case before
+						KC.advance(0.2)
+					end
+					local b = c and c.Party:FindFirstChild(role == "member" and "JoinButton" or "PartyButton", true)
+					if T.check(b ~= nil, vt .. ": (setup) the window with no party and its " .. (role == "member" and "JOIN" or "PARTY")) then
+						local need = rect(b).B + 6 - rect(c.Party).B
+						if UNDER[role][size] then
+							T.check(need > 2, vt .. ": (setup) the button is under the box's fold: the player scrolls to it", fmt("%.1f px", need))
+						end
+						scrollTo(c, need)
+						local y0 = scrollY(c)
+						-- another party's news with no party of my own: the same box, the player's scroll stays
+						local l = lobby(nil)
+						l.Parties[1].Count = 3
+						c = push(l)
+						T.check(c ~= nil and math.abs(scrollY(c) - y0) <= 0.5, vt .. ": the open parties' news leaves the player's scroll alone", fmt("%.1f -> %.1f", y0, c and scrollY(c) or -1))
+						b = c and c.Party:FindFirstChild(role == "member" and "JoinButton" or "PartyButton", true)
+						local mark, asked = #Mock.RemoteLog, nil
+						if b then
+							Mock.Click(b)
+							KC.advance(0.4)
+							for _, e in ipairs(KC.serverCalls("DungeonRequest", mark)) do
+								asked = asked or e.args[1]
+							end
+						end
+						T.check(asked == (role == "member" and "Join" or "Create"), vt .. ": (setup) the tap asks the server", tostring(asked))
+						T.info(fmt("%s: scrolled %.1f px to the button", vt, y0))
+						atTop(vt .. ": after the tap and the server's answer", push(lobby(role)), floor)
+						c = push(lobby(role, 22))
+						atTop(vt .. ": ... the clock runs", c, floor)
+						if c and c.Countdown then
+							T.check(tostring(c.Countdown.Text):find("in 2%d") ~= nil,
+								vt .. ": ... and the line says so", tostring(c.Countdown.Text))
+						end
+						-- the same party: the player's own scroll stays
+						if c then
+							scrollTo(c, 4000)
+							local y1 = scrollY(c)
+							T.check(y1 > 2 or size == "390x844", vt .. ": (setup) the party's box scrolls by hand", fmt("%.1f px", y1))
+							c = push(lobby(role, 15))
+							T.check(c ~= nil and math.abs(scrollY(c) - y1) <= 0.5, vt .. ": the same party's news leaves the player's scroll alone", fmt("%.1f -> %.1f", y1, c and scrollY(c) or -1))
+						end
+						-- another leader's party
+						if role == "member" then
+							atTop(vt .. ": another leader's party", push(lobby(role, nil, 502)), floor)
+							c = dungeonCard()
+							if c then
+								scrollTo(c, 4000)
+							end
+						end
+						-- no party again
+						c = push(lobby(nil))
+						T.check(c ~= nil and c.Party:FindFirstChild("SoloButton", true) ~= nil and math.abs(scrollY(c)) <= 0.5, vt .. ": the party left: the box starts at its top",
+							fmt("%.1f px", c and scrollY(c) or -1))
+						-- closed on a scrolled box, opened again
+						if c then
+							scrollTo(c, 4000)
+							T.check(scrollY(c) > 2 or size == "390x844", vt .. ": (setup) the box scrolls by hand before the window closes", fmt("%.1f px", scrollY(c)))
+							local DC = client("Controllers/DungeonController")
+							DC.Close()
+							KC.advance(0.6)
+							c = open()
+							T.check(c ~= nil and math.abs(scrollY(c)) <= 0.5, vt .. ": the window opened again: the box starts at its top", fmt("%.1f px", c and scrollY(c) or -1))
+						end
+					end
+					closeDungeon()
+				end
+			end)
+		end
+		settle("hc_s3_party_scroll_phone")
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
