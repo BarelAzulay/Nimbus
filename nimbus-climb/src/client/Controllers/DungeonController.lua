@@ -1849,6 +1849,13 @@ function W.refresh()
 		S.LineUp = lineUp()
 		sig = W.partySig(mine, short)
 	end
+	-- (hc-small3 fix round 2) another box starts at its top: JOIN and PARTY sit under the box's fold on a phone, and the
+	-- scroll that reached them hid Ready / Leave and the READY line of the party it opened. The same box keeps its scroll
+	local boxOf = mine and "m" .. tostring(mine.Leader) or "none"
+	if boxOf ~= S.BoxOf then
+		S.BoxOf = boxOf
+		U.Party.CanvasPosition = Vector2.new(0, 0)
+	end
 	if built then
 		S.PartySig = sig
 	elseif mine and U.Countdown then
@@ -1999,6 +2006,7 @@ function DungeonController.Open(floorIndex, portal)
 	S.InviteKey = nil -- (stand-in fix round 2) the + Invite plan is worked out afresh on opening
 	if not was then
 		S.ScrollTo = W.selected()
+		S.BoxOf = nil -- (hc-small3 fix round 2) the party box opens at its top (W.refresh)
 	end
 	W.syncBack()
 	W.syncTouch()
