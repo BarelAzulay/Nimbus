@@ -93,9 +93,12 @@ py -3.12 tools/hc_run.py --self-test         # = py -3.12 tools/test_hc_run.py (
   (If `PYTHONIOENCODING` is set, its encoding is kept and only the error handling changes.)
 - **Stamps**: the log starts with `HC_RUN lane=... avail=...GB start=... id=... slot=... pid=... cmd=...` (a CR or LF
   inside an argument is written `\r` / `\n`, so the stamp stays one line) and ends with `HC_RUN_END lane=... exit=N
-  status=ok|failed|killed|interrupted end=... secs=... id=...`; both are also written to `slots/runs.log`. **A gate
+  status=ok|failed|killed|interrupted|fail_lines end=... secs=... id=...`; both are also written to `slots/runs.log`. **A gate
   log without both stamps is not evidence**; `--check-log` checks them against the ledger and prints the command's
-  exit code. `status=killed` (a memory exit code or a MemoryError) means run it again, alone. The wrapper returns the
+  exit code. `status=killed` (a memory exit code or a MemoryError) means run it again, alone. `status=fail_lines`
+  (hc-small3): the command exited 0 but printed FAIL lines (a line starting `FAIL` / `FAILED` after spaces, or smoke's
+  `smoke test: N passed, M failed` with M > 0; a watchdog or a shell loop over a list exits 0): read them; the ledger's
+  end entry counts them (`fail_lines`). The wrapper returns the
   command's own exit code, Windows crash codes above 2^31 (`0xC0000005`, `0xC0000017`) included; the end stamp is
   the source of truth.
 - **Stale locks**: a lock whose wrapper and command PIDs are both gone (or reused: the recorded start time differs),
