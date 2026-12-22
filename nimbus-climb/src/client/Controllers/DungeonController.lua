@@ -1234,8 +1234,17 @@ function W.partyMine(box, short, mine)
 	end
 	-- the buttons come before the member list (a phone's sheet bottom sits under the thumbstick / jump buttons); (U9-7 look) a
 	-- landscape phone puts them right under the title, before the faces (the box's fold cut them through their labels)
-	local row = H.frame(box, "Buttons", { Size = W.buttonRow(short, inv), LayoutOrder = short and 2 or 4 })
-	if short then
+	-- (hc-small3 T2) a short phone whose box would leave the READY line under the fold (S.LineUp, W.lineUp): Ready / Leave
+	-- first, the line right under them, then the faces, the title last (the floor row above the box names the floor)
+	local up = S.LineUp == true
+	local row = H.frame(box, "Buttons", { Size = W.buttonRow(short, inv, true), LayoutOrder = up and 1 or short and 2 or 4 })
+	if up then
+		U.Countdown.LayoutOrder = 2
+		if U.Faces then
+			U.Faces.Root.LayoutOrder = 3
+		end
+		title.LayoutOrder = 4
+	elseif short then
 		if U.Faces then
 			U.Faces.Root.LayoutOrder = 3
 		end
@@ -1352,9 +1361,12 @@ end
 -- is then the row right under the title row (a half-snapped laptop window, a short desktop or touch window), and the
 -- block sits over the free end as on a phone (W.invitePlan caps its width), not on Leave's wood edge
 -- (stand-in fix round 4, Q6 (c)) and wherever the block sits on that row itself (a tablet, a touch window: inv.Where)
-function W.buttonRow(short, inv)
+-- (hc-small3 T1) `own` (the own party's Ready / Leave): the free end on EVERY phone, portrait too, so Ready / Leave keep
+-- their width whether the + Invite block comes or goes (a portrait phone's row was full width without the block and
+-- gave up the end to it: 152.8 then 108.8 px at 390x844); SOLO / PARTY (partyNone) as before
+function W.buttonRow(short, inv, own)
 	local on = inv ~= nil and inv.On == true
-	local free = (short and (H.isPhone() or on)) or (on and inv.Where == "Buttons")
+	local free = (short and (H.isPhone() or on)) or (on and inv.Where == "Buttons") or (own == true and H.isPhone())
 	return UDim2.new(1, free and -K.JUMP_INSET or 0, 0, W.buttonsH(short, inv))
 end
 
@@ -1592,7 +1604,7 @@ function W.invitePlan(mine, short, contentH, footerH)
 	if touch then
 		-- Ready / Leave (or Start / Leave) stay whole in the box with the taller row
 		local _, avail = W.listAndAvail(contentH, short, W.partyHeight(short, mine, plan), footerH)
-		local hs, buttonsAt = W.partyRows(short, mine, plan)
+		local hs, buttonsAt = W.partyRows(short, mine, plan, false)
 		local y = 8
 		for i = 1, buttonsAt do
 			if hs[i] > 0 then
@@ -1653,18 +1665,56 @@ end
 -- partyNone / partyMine lay them out: the 8 px pad, 6 px gaps
 -- (held-calls I6) the own party's rows as partyMine lays them out (the title row W.titleH(plan)), and the index of the
 -- buttons' row among them
-function W.partyRows(short, mine, plan)
+-- (hc-small3 T2) `up` (default S.LineUp): Ready / Leave, the READY line, the faces, the title (W.lineUp)
+function W.partyRows(short, mine, plan, up)
+	if up == nil then
+		up = S.LineUp == true
+	end
 	local faces = math.max(0, W.facesHeight() - 6)
 	local buttons = W.buttonsH(short, plan)
-	local hs = { W.titleH(plan) }
-	local rest = short and { buttons, faces, 24 } or { faces, 24, buttons }
-	for _, h in ipairs(rest) do
-		hs[#hs + 1] = h
+	local hs
+	if up then
+		hs = { buttons, 24, faces, W.titleH(plan) }
+	else
+		hs = { W.titleH(plan) }
+		local rest = short and { buttons, faces, 24 } or { faces, 24, buttons }
+		for _, h in ipairs(rest) do
+			hs[#hs + 1] = h
+		end
 	end
 	for _ = 1, #(type(mine.Members) == "table" and mine.Members or {}) do
 		hs[#hs + 1] = short and K.MEMBER_H_SHORT or K.MEMBER_H
 	end
-	return hs, short and 2 or 4
+	return hs, up and 1 or short and 2 or 4
+end
+
+-- (hc-small3 T2) row k of `hs` is whole in a box of `avail` design px (W.partyBoxH's rule: the 8 px pad, 6 px gaps; a 0
+-- row is not laid out)
+function W.rowFits(hs, avail, k)
+	local y = 8
+	for i, h in ipairs(hs) do
+		if h > 0 then
+			if y + h + 6 > avail then
+				return false
+			end
+			y = y + h + 6
+		end
+		if i == k then
+			return true
+		end
+	end
+	return true
+end
+
+-- (hc-small3 T2) the READY line goes up under Ready / Leave on a short phone (a landscape phone) when today's order (title,
+-- Ready / Leave, faces, line) leaves it under the box's fold and the new order shows it: 568x320 to 667x375 showed the
+-- title and Ready / Leave only, 844x390 the faces too; 896x414 and every PC, tablet and portrait layout keep today's order
+function W.lineUp(mine, short, contentH, footerH)
+	if not (mine and short and H.isPhone()) then
+		return false
+	end
+	local _, avail = W.listAndAvail(contentH, short, W.partyHeight(short, mine), footerH)
+	return not W.rowFits(W.partyRows(short, mine, nil, false), avail, 4) and W.rowFits(W.partyRows(short, mine, nil, true), avail, 2)
 end
 
 function W.partyBoxH(avail, short, mine)
@@ -1751,8 +1801,19 @@ function W.refresh()
 		S.InviteKey = invKey
 		S.Invite = W.invitePlan(mine, short, U.Holder.Size.Y.Offset - 82, H.isPhone() and 0 or 26)
 	end
+	-- (hc-small3 T2) the READY line's place (in the signature); worked out again after a build: the faces row's height
+	-- (W.facesHeight) is known once the row exists, so a first build without it is redone at once, not a tick later
+	local function lineUp()
+		return W.lineUp(mine, short, U.Holder.Size.Y.Offset - 82, H.isPhone() and 0 or 26)
+	end
+	S.LineUp = lineUp()
 	local sig = W.partySig(mine, short)
-	if sig ~= S.PartySig then
+	local built = false
+	for _ = 1, 2 do
+		if sig == S.PartySig then
+			break
+		end
+		built = true
 		S.PartySig = sig
 		if U.Faces then
 			U.Faces.Destroy()
@@ -1765,6 +1826,11 @@ function W.refresh()
 		else
 			W.partyNone(U.Party, short, W.selected())
 		end
+		S.LineUp = lineUp()
+		sig = W.partySig(mine, short)
+	end
+	if built then
+		S.PartySig = sig
 	elseif mine and U.Countdown then
 		local cd = W.countdownText(mine)
 		if cd then
@@ -1804,7 +1870,7 @@ function W.refresh()
 end
 
 function W.partySig(mine, short)
-	local parts = { tostring(short) }
+	local parts = { tostring(short), "u" .. tostring(S.LineUp == true) }
 	if mine then
 		parts[#parts + 1] = "m" .. tostring(mine.Leader) .. ":" .. tostring(mine.Floor) .. ":" .. tostring(mine.Countdown ~= nil) .. ":" .. tostring(S.ReadyWant)
 			.. ":" .. tostring(S.LobbyAt)

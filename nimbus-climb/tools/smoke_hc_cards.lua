@@ -76,6 +76,11 @@
 --                             hc_cards_i6_base_phone.txt), and a copy of the record with one number moved 3 px reads as
 --                             different. Boxes are recorded relative to their card (the panel's Root, the Dungeon window's
 --                             holder), so the card's place on the screen (the menu column, the dock) is not in the record.
+--                             (hc-small3) hc_cards_i6_base_phone.txt re-taken on the lane's head (record mode, moved by
+--                             hand): the owner-approved T1 / T2 changes move exactly the Dungeon window's own-party lines
+--                             at 568x320, 640x360, 844x390 (the order Ready / Leave, line, faces, title) and 390x844
+--                             (Ready / Leave 225.6 wide: the row end kept free), 64 lines; every other line is
+--                             e0e040b0's (evidence\small3\s3_t12_record_phone_diff.txt)
 -- The records: record mode (NC_HC_CARDS_I6_RECORD=1 for one command) makes the two hidden_same scenarios write the
 -- scratch files <record>.new and FAIL; the builder moves each scratch file onto its record by hand, on the base only. No
 -- check ever writes a record. hc_i6_mock_doubles, hc_i6_invite_plank and hc_i6_invite_plank_phone fail on e0e040b0
