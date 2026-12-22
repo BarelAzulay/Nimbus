@@ -89,6 +89,20 @@
 --                           fix round 3: (a) floors 3..7 pooled (100 000 inputs, chi-square df 3) so a one-in-eight cut
 --                           of the best chest shows; (b) the same four pinned chests also PICKED BY HAND (standing at each,
 --                           the remote): each pays exactly the catalog's drop, once, into the right wallet only
+--   (hc-small3, the gate 4 minors; checks only, DungeonService untouched)
+--   hc_chest_view_edge      hc_chest_view with a Double Rewards START placed inside the three servers' comparison (the
+--                           gate 4 critic's clock phase 10703, red on the correct product): hc_chest_view runs any Double
+--                           Rewards edge closer than X.DR_CLEAR past before it compares, and both check that Double
+--                           Rewards is in one state at all twelve snapshots
+--   hc_chest_member_floors  a MEMBER's chest (by hand, a second pick refused, the auto pick when leaving) and floors 1, 2
+--                           and 5 (all chests before were floors 3 / 4 or made-up inputs): each roll is its run's own
+--                           input of that chest, once, on its floor, paid to the picker only; the 12 inputs all differ,
+--                           none the public formula
+--   hc_chest_props          the chests' own pieces read with a DERIVED property list (X.derived: the mock's class tables
+--                           and the values written; X.PROPS stays the world view's list elsewhere, why: at X.derived);
+--                           can fail: a property outside X.PROPS on chest 2 alone is seen by chestLooks and the view
+--   hc_chest_pin also counts every form that reaches Dg.chestServerStart / Dg.chestInput (pcall(f), task.spawn(f), an
+--                           alias, a method, a string key), with a can-fail line
 -- The statistical legs (chi-square at p = 1e-4) read the mock's deterministic streams (Random.new() auto-seeds from a
 -- counter and the mock clock; the mock GUID reads math.random), so their numbers depend on which scenarios ran before
 -- and in what order; each list is repeatable. A red of one of those statistical legs on a new suite order is about 1 in
@@ -855,9 +869,67 @@ local function serverScenarios()
 		end
 	end
 
+	-- (hc-small3, gate 4 minor "a fixed 25-property list") the chests' OWN pieces read every property the mock models for
+	-- their class (its property table, its read-write properties) and every value written on them, X.PROPS included: a
+	-- kind shown through a property outside the fixed list (a label's TextColor3, a part's CastShadow) is a difference.
+	-- The pose is X.pose's (InBody / .CFrame), Parent and Name are the path. WHY X.PROPS stays the list outside the
+	-- chests: the whole-world view reads about 19 000 instances; with every modelled property it would compare the clocked
+	-- state of everything else (NPC poses, particles, tweens) and grow each snapshot several times, while the chest secret
+	-- can only reach a client through the chests' own instances (read whole here), an attribute or Value (read whole
+	-- everywhere) or a remote payload (read whole); hc_chest_pin keeps the secret's text inside its block
+	X.POSE = { CFrame = true, Position = true, Orientation = true, Rotation = true, WorldPivot = true, Parent = true, Name = true,
+		AssemblyLinearVelocity = true, AssemblyAngularVelocity = true, Velocity = true, RotVelocity = true }
+	function X.derived(inst)
+		local I = rawget(Mock, "Internals") or rawget(Mock, "_internals")
+		local names = {}
+		-- (the mock's type() reads an instance as "userdata"; its state sits raw under Internals.STATE)
+		if type(I) == "table" and I.STATE ~= nil then
+			local okR, st = pcall(rawget, inst, I.STATE)
+			if okR and type(st) == "table" and type(st.class) == "table" then
+				local cls = st.class
+				for k in pairs(cls.propspec or {}) do
+					names[k] = true
+				end
+				for k in pairs(cls.getters or {}) do
+					if (cls.setters or {})[k] then
+						names[k] = true
+					end
+				end
+				for k in pairs(st.props or {}) do
+					names[k] = true
+				end
+			end
+		end
+		for _, prop in ipairs(X.PROPS) do
+			names[prop] = true
+		end
+		local list = {}
+		for k in pairs(names) do
+			if type(k) == "string" and not X.POSE[k] then
+				list[#list + 1] = k
+			end
+		end
+		table.sort(list)
+		return list
+	end
+	function X.propsAll(inst, put)
+		for _, prop in ipairs(X.derived(inst)) do
+			local okP, v = pcall(function()
+				return inst[prop]
+			end)
+			if okP and v ~= nil then
+				local okT, ty = pcall(typeof, v)
+				if not (okT and (ty == "Instance" or ty == "RBXScriptSignal" or ty == "function")) then
+					put(prop, X.ser(v))
+				end
+			end
+		end
+	end
+
 	-- what a client sees of each of the run's four chests (the chest's ChestBox and everything in it): every attribute
 	-- but ChestSlot, every Value, the prompts' and labels' texts; fix round 2: every instance's class and name and the
 	-- properties of X.PROPS (a part's colour, material, transparency, size; a light's settings); one sorted line a slot
+	-- (hc-small3) every property X.derived finds, not only X.PROPS
 	function X.chestLooks(run)
 		local room = run.Pocket and run.Pocket.Rooms and run.Pocket.Rooms[5]
 		local chests = room and room.Chests
@@ -877,7 +949,7 @@ local function serverScenarios()
 				for _, inst in ipairs(list) do
 					local path = inst == box and "<box>" or inst.Name
 					lines[#lines + 1] = path .. "<is>"
-					X.props(inst, function(prop, text)
+					X.propsAll(inst, function(prop, text)
 						lines[#lines + 1] = path .. "." .. prop .. "=" .. text
 					end)
 					-- fix round 3: its tags, and where it stands in the chest body's own frame (a body lifted or turned
@@ -1852,7 +1924,9 @@ local function serverScenarios()
 							put(path .. " @" .. tostring(k), X.ser(v))
 						end
 					end
-					X.props(inst, function(prop, text)
+					-- (hc-small3) under a chest's ChestBox every property X.derived finds; elsewhere X.PROPS (see X.derived)
+					local under = path:find("ChestBox", 1, true) ~= nil
+					;(under and X.propsAll or X.props)(inst, function(prop, text)
 						put(path .. " ." .. prop, text)
 					end)
 					-- fix round 3: the CollectionService tags of every instance (they replicate; the dungeon drives client
@@ -2070,7 +2144,56 @@ local function serverScenarios()
 		return { world = world, one = one, all = all, left = left, nInst = nInst, nKeys = nKeys }
 	end
 
-	S.hc_chest_view = H.scenario("hc_chest_view", function(add)
+	-- (hc-small3, gate 4 critic: hc_chest_view red on the correct product at clock phase 10703) the Double Rewards hour
+	-- as EventService keeps it: seconds to its next edge (a start, or the end of a running hour); nil when unreadable
+	function X.drEdge()
+		local ev = H.req("server/Services/EventService")
+		if not ev then
+			return nil
+		end
+		local e = nil
+		local okS, untilS = pcall(ev.SecondsUntil, "DoubleRewards")
+		if okS and type(untilS) == "number" then
+			e = untilS
+		end
+		local okD, d = pcall(ev.GetDouble)
+		if okD and type(d) == "table" and type(d.EndsIn) == "number" then
+			e = e and math.min(e, d.EndsIn) or d.EndsIn
+		end
+		return e
+	end
+	function X.drOn()
+		return workspace:GetAttribute("DoubleRewards") == true
+	end
+	-- hc_chest_view_edge's hook (run where the three servers' loop starts): the next Double Rewards START placed
+	-- X.EDGE_AHEAD s ahead, between server 1's last snapshot (about +40 s) and server 2's first (about +73 s)
+	X.EDGE_AHEAD = 55
+	function X.edgeAhead()
+		local e = X.drEdge()
+		if not T.check(e ~= nil, "(setup) view edge: EventService's Double Rewards schedule can be read (SecondsUntil / GetDouble)") then
+			return
+		end
+		-- a running hour first ends (its end is an edge too), so the next edge is a start
+		local guard = 0
+		while e and X.drOn() and guard < 3 do
+			Mock.Advance(e + 2, 1)
+			e = X.drEdge()
+			guard = guard + 1
+		end
+		if e and e > X.EDGE_AHEAD + 10 then
+			Mock.Advance(e - X.EDGE_AHEAD - 10, 5)
+			e = X.drEdge()
+		end
+		if e and e > X.EDGE_AHEAD then
+			Mock.Advance(e - X.EDGE_AHEAD, 0.5)
+		end
+		advance(0.05)
+		local e2 = X.drEdge()
+		X.edgeAt = e2
+		T.check(e2 ~= nil and not X.drOn() and math.abs(e2 - X.EDGE_AHEAD) <= 2,
+			"(setup) view edge: as the three servers start, Double Rewards is off and its next start is " .. X.EDGE_AHEAD .. " s ahead (inside the comparison)", fmt("%s s, on %s", tostring(e2), tostring(X.drOn())))
+	end
+	function X.viewRun(add, pre)
 		local dgs, dg = H.DGS(), H.Dg()
 		local real = H.spy.real
 		local L = add(H.player("ViewLead", 3))
@@ -2114,6 +2237,13 @@ local function serverScenarios()
 		local views = {}
 		local proofAlcove, proofAfter = nil, nil
 		local proofTag, proofPose, proofLeft = nil, nil, nil
+		if pre then
+			pre()
+		end
+		-- (hc-small3) the Double Rewards state at every snapshot (an edge inside the comparison flips the Workspace attribute
+		-- and doubles the End message's Tokens on one server and not the next: not a chest leak)
+		local dr = {}
+		local t0 = Mock.Clock.now
 		X.attributeOn()
 		local okS, errS = pcall(function()
 			for i = 1, 3 do
@@ -2140,6 +2270,7 @@ local function serverScenarios()
 					v.own[s] = dg.chestInput(run, s)
 				end
 				v.hall = X.snap(mark)
+				dr[#dr + 1] = fmt("server %d hall +%.0fs %s", i, Mock.Clock.now - t0, tostring(X.drOn()))
 				run.ChestIn = { unpack(PIN[i]) }
 				H.toTreasure(run)
 				-- the Lobby list goes to a client at most once a second (K.LOBBY_GAP) and an owed one on the next heartbeat:
@@ -2147,6 +2278,7 @@ local function serverScenarios()
 				advance(1.6)
 				v.state = run.State
 				v.alcove = X.snap(mark)
+				dr[#dr + 1] = fmt("server %d alcove +%.0fs %s", i, Mock.Clock.now - t0, tostring(X.drOn()))
 				local kinds = {}
 				for s = 1, SLOTS do
 					kinds[s] = X.kindKey(real(3, run.ChestIn[s]))
@@ -2180,6 +2312,7 @@ local function serverScenarios()
 				v.chestMsgs = H.dstates(L, "Chest", markPick)
 				advance(1.6)
 				v.after = X.snap(mark)
+				dr[#dr + 1] = fmt("server %d after +%.0fs %s", i, Mock.Clock.now - t0, tostring(X.drOn()))
 				if i == 3 then
 					-- the comparison can fail after the pick too: an attribute on a chest still closed
 					local part = H.chestPart(run, 3)
@@ -2196,6 +2329,7 @@ local function serverScenarios()
 				advance(1.6)
 				v.qStill = run.Chests[Q.UserId]
 				v.left = X.snap(mark)
+				dr[#dr + 1] = fmt("server %d left +%.0fs %s", i, Mock.Clock.now - t0, tostring(X.drOn()))
 				if i == 3 then
 					-- the comparison can fail here too: an attribute on a chest still closed
 					local part = H.chestPart(run, 2)
@@ -2217,6 +2351,13 @@ local function serverScenarios()
 		if not okS then
 			error(errS, 0)
 		end
+		local drSeen = {}
+		for _, l in ipairs(dr) do
+			drSeen[l:match("(%S+)$")] = true
+		end
+		T.check(#dr == 12 and X.count(drSeen) == 1,
+			"(setup) view: Double Rewards is in one state at all twelve snapshots (no Double Rewards edge inside the comparison; a red here is the test's clock, not a chest)",
+			table.concat(dr, ", "))
 		local v1, v2, v3 = views[1], views[2], views[3]
 		T.check(v1.id == v2.id and v2.id == v3.id and v1.seed == v2.seed and v2.seed == v3.seed and v1.state == "Treasure" and v2.state == "Treasure" and v3.state == "Treasure",
 			"(setup) view: three servers, the same run id and public seed, each in the alcove", fmt("%s %s %s", tostring(v1.id), tostring(v2.id), tostring(v3.id)))
@@ -2309,6 +2450,230 @@ local function serverScenarios()
 		T.check(#l12 + #l23 == 0,
 			"view: after the leader leaves the alcove while the mate still owes a chest, the servers show both the same world and payloads (the leader's End message included) although the chests still closed hold other KINDS",
 			(#l12 + #l23) .. " differences")
+	end
+	S.hc_chest_view = H.scenario("hc_chest_view", function(add)
+		X.viewRun(add)
+	end)
+	-- (hc-small3) the same comparison with a Double Rewards start placed inside it (gate 4 critic's phase); the hour it
+	-- starts is ended after, so later scenarios find the clock's Double Rewards as the list left it
+	S.hc_chest_view_edge = H.scenario("hc_chest_view_edge", function(add)
+		local okV, errV = pcall(X.viewRun, add, X.edgeAhead)
+		local ev = H.req("server/Services/EventService")
+		if ev and X.drOn() then
+			pcall(ev.EndNow, "DoubleRewards")
+			advance(0.1)
+		end
+		if not okV then
+			error(errV, 0)
+		end
+	end)
+
+	------------------------------------------------------------------------------------------------
+	-- hc_chest_member_floors (hc-small3, gate 4 minor): a MEMBER's chest and floors 1, 2 and 5
+	------------------------------------------------------------------------------------------------
+	S.hc_chest_member_floors = H.scenario("hc_chest_member_floors", function(add)
+		local real = H.spy.real
+		local ds = H.DS()
+		local L = add(H.player("FloorLead", 6))
+		local Q = add(H.player("FloorMate", 0))
+		local function wallet(p)
+			return { Cash = ds.GetCash(p) or 0, Tokens = ds.GetTokens(p) or 0, Gems = ds.GetGems(p) or 0 }
+		end
+		-- one chest: `p` picks chest `slot` by hand (the remote), or ("auto") leaves the run with a chest owed; returns
+		-- rolled-right, paid-right, the line
+		local function chestOf(run, p, other, slot, how)
+			local w0, o0 = wallet(p), wallet(other)
+			local from = #H.spy.list
+			local markC = K.logSize()
+			local msg
+			if how == "auto" then
+				H.DGS().Quit(p)
+				advance(0.1)
+				msg = H.dstates(p, "Chest", markC)[1]
+			else
+				msg = H.pickAt(run, p, slot)
+				advance(0.05)
+			end
+			local call = H.spy.list[from + 1]
+			local n = #H.spy.list - from
+			local w1, o1 = wallet(p), wallet(other)
+			local at = type(msg) == "table" and msg.Slot or nil
+			local own = at and type(run.ChestIn) == "table" and run.ChestIn[at] or nil
+			local okRoll = call ~= nil and n == 1 and own ~= nil and call.input == own and call.floor == run.Floor and (how == "auto" or at == slot)
+			local okPay = false
+			local line = fmt("floor %d %s chest %s (%s): %d rolls, rolled %s, its own %s", run.Floor, p.Name, tostring(at or slot), how or "hand", n, tostring(call and call.input), tostring(own))
+			if okRoll then
+				local want = real(call.floor, call.input)
+				okPay = msg.Kind == want.Kind and #H.dstates(other, "Chest", markC) == 0
+				for _, kind in ipairs({ "Cash", "Tokens", "Gems" }) do
+					local d = w1[kind] - w0[kind]
+					if kind == want.Kind then
+						if kind == "Cash" then
+							okPay = okPay and msg.Amount >= want.Amount and d == msg.Amount
+						else
+							okPay = okPay and msg.Amount == want.Amount and d == want.Amount
+						end
+					else
+						okPay = okPay and d == 0
+					end
+					okPay = okPay and o1[kind] == o0[kind]
+				end
+				local keys = {}
+				for k in pairs(msg) do
+					keys[#keys + 1] = tostring(k)
+				end
+				table.sort(keys)
+				okPay = okPay and table.concat(keys, ",") == "Amount,Kind,Slot"
+				line = line .. fmt(", %s %s (%s +%d, the other's wallet %s)", tostring(msg.Kind), tostring(msg.Amount), want.Kind, w1[want.Kind] - w0[want.Kind],
+					(o1.Cash == o0.Cash and o1.Tokens == o0.Tokens and o1.Gems == o0.Gems) and "the same" or "CHANGED")
+			end
+			return okRoll, okPay, line
+		end
+		local plan = {
+			{ floor = 1, steps = { { "Q", 3 }, { "L", 1 } } },
+			{ floor = 2, steps = { { "L", 2 }, { "Q", 4 }, { "Q2", 1 } } },
+			{ floor = 5, steps = { { "L", 4 }, { "Qauto" } } },
+		}
+		local rolls, pays, lines, runs = true, true, {}, {}
+		local memberHand, memberAuto, second = 0, 0, nil
+		for _, step in ipairs(plan) do
+			local run = H.padRun({ L, Q }, step.floor)
+			if not T.check(run ~= nil and run.Floor == step.floor and run.Members[Q.UserId] ~= nil, "(setup) member floors: a party of two (leader + member) on floor " .. step.floor) then
+				return
+			end
+			runs[#runs + 1] = { floor = step.floor, seed = run.Seed, inputs = { unpack(run.ChestIn or {}) } }
+			H.toTreasure(run)
+			for _, st in ipairs(step.steps) do
+				if st[1] == "L" then
+					local r, pOk, line = chestOf(run, L, Q, st[2])
+					rolls, pays = rolls and r, pays and pOk
+					lines[#lines + 1] = line
+				elseif st[1] == "Q" then
+					local r, pOk, line = chestOf(run, Q, L, st[2])
+					rolls, pays = rolls and r, pays and pOk
+					lines[#lines + 1] = line
+					memberHand = memberHand + ((r and pOk) and 1 or 0)
+					T.check(run.Chests[L.UserId] == "Closed" or step.floor ~= 1, "member floors: a member's pick leaves the leader's own chest closed (floor 1)", tostring(run.Chests[L.UserId]))
+				elseif st[1] == "Q2" then
+					-- a second chest for the member who already picked: refused, nothing rolled, nothing paid
+					local w0 = wallet(Q)
+					local from = #H.spy.list
+					local msg = H.pickAt(run, Q, st[2])
+					advance(0.05)
+					local w1 = wallet(Q)
+					second = msg == nil and #H.spy.list == from and w1.Cash == w0.Cash and w1.Tokens == w0.Tokens and w1.Gems == w0.Gems
+				elseif st[1] == "Qauto" then
+					local r, pOk, line = chestOf(run, Q, L, nil, "auto")
+					rolls, pays = rolls and r, pays and pOk
+					lines[#lines + 1] = line
+					memberAuto = memberAuto + ((r and pOk) and 1 or 0)
+				end
+			end
+			for _, p in ipairs({ Q, L }) do
+				if run.Members[p.UserId] and not run.Members[p.UserId].Left then
+					if run.Chests[p.UserId] == "Closed" then
+						run.Chests[p.UserId] = "Opened"
+					end
+					H.DGS().Quit(p)
+				end
+			end
+			advance(0.1)
+		end
+		T.info("*hc_chest_member_floors: " .. table.concat(lines, " | "))
+		T.check(rolls, "member floors: every chest picked on floors 1, 2 and 5, by the leader and by the MEMBER (by hand, and the member's auto pick when leaving), rolls exactly its run's own input of that chest (run.ChestIn), once, on its own floor",
+			table.concat(lines, " | "))
+		T.check(pays, "member floors: ... and pays exactly the catalog's drop of that input to the player who picked it, the other player's wallet untouched, one Chest message (Kind, Amount, Slot) to the picker only",
+			table.concat(lines, " | "))
+		T.check(memberHand == 2 and memberAuto == 1, "member floors: (setup) the member picked by hand on floors 1 and 2 and was paid by the auto pick on floor 5", fmt("hand %d, auto %d", memberHand, memberAuto))
+		T.check(second == true, "member floors: a member who already picked gets no second chest (nothing rolled, nothing paid)", tostring(second))
+		local seen, dup, public, n = {}, {}, {}, 0
+		for _, r in ipairs(runs) do
+			for slot = 1, SLOTS do
+				local v = r.inputs[slot]
+				if v ~= nil then
+					n = n + 1
+					if seen[v] then
+						dup[#dup + 1] = fmt("floor %d slot %d = %s", r.floor, slot, seen[v])
+					end
+					seen[v] = fmt("floor %d slot %d", r.floor, slot)
+					if v == r.seed + slot * 7919 then
+						public[#public + 1] = fmt("floor %d slot %d", r.floor, slot)
+					end
+				end
+			end
+		end
+		T.check(n == 12 and #dup == 0 and #public == 0, "member floors: the 12 chest inputs of floors 1, 2 and 5 are all different and none is the public formula run.Seed + slot x 7919",
+			fmt("%d inputs; shared %s; public %s", n, table.concat(dup, "; "), table.concat(public, "; ")))
+	end)
+
+	------------------------------------------------------------------------------------------------
+	-- hc_chest_props (hc-small3, gate 4 minor): the chests' pieces are read with a DERIVED property list
+	------------------------------------------------------------------------------------------------
+	S.hc_chest_props = H.scenario("hc_chest_props", function(add)
+		local P = add(H.player("PropsLead", 3))
+		local run = H.padRun({ P }, 3)
+		if not T.check(run ~= nil, "(setup) props: a solo run on floor 3") then
+			return
+		end
+		H.toTreasure(run)
+		local part = H.chestPart(run, 2)
+		if not T.check(part ~= nil and part.Parent ~= nil, "(setup) props: chest 2 stands in the alcove") then
+			return
+		end
+		local fixed = {}
+		for _, prop in ipairs(X.PROPS) do
+			fixed[prop] = true
+		end
+		local extra, pieces = {}, 0
+		local list = { part.Parent }
+		for _, d in ipairs(part.Parent:GetDescendants()) do
+			list[#list + 1] = d
+		end
+		for _, inst in ipairs(list) do
+			pieces = pieces + 1
+			for _, name in ipairs(X.derived(inst)) do
+				if not fixed[name] then
+					extra[name] = true
+				end
+			end
+		end
+		local names = {}
+		for k in pairs(extra) do
+			names[#names + 1] = k
+		end
+		table.sort(names)
+		T.info(fmt("*hc_chest_props: %d pieces in chest 2's box; %d properties read past X.PROPS' %d: %s", pieces, #names, #X.PROPS, table.concat(names, ",")))
+		T.check(#names >= 10, "props: the chests' pieces are read with every property the mock models for their classes (derived from its class tables), not only the fixed list X.PROPS",
+			#names .. " more")
+		local looks0 = X.chestLooks(run)
+		local same0 = X.alike(looks0)
+		-- the comparison can fail: a property OUTSIDE X.PROPS set on chest 2 alone
+		local target, old, new = nil, nil, nil
+		for _, name in ipairs({ "CastShadow", "Locked", "Massless", "CanTouch", "CanQuery" }) do
+			if extra[name] then
+				local okR, v = pcall(function()
+					return part[name]
+				end)
+				if okR and type(v) == "boolean" then
+					target, old, new = name, v, not v
+					break
+				end
+			end
+		end
+		if not T.check(target ~= nil, "(setup) props: a boolean property outside X.PROPS on the chest body to set") then
+			return
+		end
+		local mark = K.logSize()
+		local view0 = X.snap(mark)
+		part[target] = new
+		local looks1 = X.chestLooks(run)
+		local view1 = X.snap(mark)
+		part[target] = old
+		T.check(same0 and looks1[2] ~= looks1[1] and looks1[1] == looks0[1], "props: (the comparison can fail) " .. target .. " (outside X.PROPS) set on chest 2 alone makes chest 2 look different from chest 1",
+			fmt("alike before %s", tostring(same0)))
+		T.check(#X.differences(view0, view1) >= 1, "props: (the comparison can fail) ... and the whole-world view (hc_chest_view's snapshot) sees it under the ChestBox", #X.differences(view0, view1) .. " differences")
+		H.DGS().Quit(P)
+		advance(0.1)
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -2445,6 +2810,20 @@ local function serverScenarios()
 				at = b + 1
 			end
 		end
+		-- (hc-small3, gate 4 minor "the pin counts the literal call text only") every way to reach a function: its name as a
+		-- whole word in the code (a call, pcall(Dg.chestServerStart), task.spawn(...), a local alias, Dg:name) and a string key
+		-- holding the bare name (Dg["chestServerStart"])
+		local function refs(codeLine, rawLine, name)
+			local c = 0
+			for _ in codeLine:gmatch("%f[%w_]" .. name .. "%f[^%w_]") do
+				c = c + 1
+			end
+			for _ in rawLine:gmatch("[\"']" .. name .. "[\"']") do
+				c = c + 1
+			end
+			return c
+		end
+		local startRefs, inputRefs = 0, 0
 		local outside, inside, startCalls, inputCalls, fireClient, fireAll = {}, 0, 0, 0, 0, 0
 		local remoteNames = {}
 		for i = 1, n do
@@ -2458,6 +2837,8 @@ local function serverScenarios()
 			if not c:find("^function ") then
 				startCalls = startCalls + count(c, "Dg.chestServerStart(")
 				inputCalls = inputCalls + count(c, "Dg.chestInput(")
+				startRefs = startRefs + refs(c, raw[i], "chestServerStart")
+				inputRefs = inputRefs + refs(c, raw[i], "chestInput")
 			end
 			fireClient = fireClient + count(c, "FireClient") + count(c, "InvokeClient")
 			fireAll = fireAll + count(c, "FireAllClients")
@@ -2495,6 +2876,18 @@ local function serverScenarios()
 		T.check(#(block .. " ") ~= PIN.bytes and adler(block .. " ") ~= PIN.sum, "pin: (the pin can fail) one more byte in the block fails it")
 		T.eq(startCalls, PIN.startCalls, "pin: Dg.chestServerStart is called at exactly two places (the lazy branch of Dg.chestInput, the module's load line)")
 		T.eq(inputCalls, PIN.inputCalls, "pin: Dg.chestInput is called at exactly two places (Dg.begin's draw, the payer's roll)")
+		T.eq(startRefs, PIN.startCalls, "pin: Dg.chestServerStart is reached at exactly those two places in ANY form (no pcall(Dg.chestServerStart), task.spawn, alias, method or string key elsewhere)")
+		T.eq(inputRefs, PIN.inputCalls, "pin: Dg.chestInput is reached at exactly those two places in ANY form")
+		local forms = { "pcall(Dg.chestServerStart)", "task.spawn(Dg.chestServerStart)", "local f = Dg.chestServerStart", "Dg:chestServerStart()", "Dg[\"chestServerStart\"]()" }
+		local seenForms = 0
+		for _, f in ipairs(forms) do
+			local codeF = (f:gsub('"[^"]*"', '""'))
+			if refs(codeF, f, "chestServerStart") == 1 and refs(codeF, f, "chestInput") == 0 then
+				seenForms = seenForms + 1
+			end
+		end
+		T.check(seenForms == #forms and refs("Dg.chestServerStarted()", "Dg.chestServerStarted()", "chestServerStart") == 0,
+			"pin: (the count can fail) each of pcall(Dg.chestServerStart), task.spawn(...), an alias, Dg:chestServerStart(), Dg[\"chestServerStart\"] counts once; a longer name does not", seenForms .. " of " .. #forms)
 		T.check(fireClient == PIN.fireClient and fireAll == PIN.fireAll and table.concat(names, ",") == PIN.remotes,
 			"pin: DungeonService sends to clients at exactly its two FireClient sites (DungeonState, Notify: what hc_chest_view compares), never FireAllClients, and gets no remote but DungeonRequest, DungeonState and Notify",
 			fmt("FireClient %d, FireAllClients %d, remotes %s", fireClient, fireAll, table.concat(names, ",")))
