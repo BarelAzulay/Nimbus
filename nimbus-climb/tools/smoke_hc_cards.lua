@@ -65,6 +65,10 @@
 --   hc_i6_invite_retry        (client world, I6 follow-up) an error asks once more about 30 s later, never a third time; a
 --                             false never; a newer question drops the pending retry
 --   (I6 follow-up) hc_i6_invite_plank also: at the dock's 1.25 the grown title row and its block are whole screen px tall
+--   hc_s3_party_row_phone     (phone world, lane hc-small3, owner 2026-12-22) T1: on every phone the Dungeon party box's
+--                             Ready / Start and Leave keep one box with and without + Invite (the row's end kept free;
+--                             390x844: 108.8 px); T2: the READY / countdown line whole in the box at every phone size, right
+--                             under Ready / Leave at 568x320, 640x360, 667x375, 844x390, the team row kept where it showed
 --   hc_i6_hidden_same         (client world) and
 --   hc_i6_hidden_same_phone   (phone world): "same as base" (green on e0e040b0 by design): with the answer false, with an
 --                             error, and with a full party under true, both cards' boxes and texts at the scenario's sizes
@@ -3506,6 +3510,91 @@ local function clientScenarios()
 			end)
 		end
 		settle("hc_i6_invite_plank_phone")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_s3_party_row_phone (phone world; lane hc-small3, the owner's answers of 2026-12-22): on every phone (portrait too)
+	-- the Dungeon party box's Ready / Start and Leave keep one box whether + Invite shows or not (the row's end kept free as
+	-- landscape phones already do; 390x844 portrait keeps the 108.8 px the owner approved), and the READY / countdown line is
+	-- whole in the box at every phone size; where the box ended above it (568x320, 640x360, 667x375, 844x390) it sits right
+	-- under Ready / Leave, and the team row stays whole wherever it was (844x390, 896x414, 360x640, the portraits)
+	------------------------------------------------------------------------------------------------------------------
+	local S3_PHONES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 844, 390 }, { 896, 414 }, { 360, 640 }, { 390, 844 },
+		{ 375, 667 }, { 414, 896 }, { 430, 932 } }
+	-- the box's line moved under Ready / Leave (the base box ends above it there)
+	local S3_MOVED = { ["568x320"] = true, ["640x360"] = true, ["667x375"] = true, ["844x390"] = true }
+	-- the team row is whole in the box at these sizes on the base: it must stay so
+	local S3_TEAM = { ["844x390"] = true, ["896x414"] = true, ["360x640"] = true, ["390x844"] = true, ["414x896"] = true, ["430x932"] = true }
+	S.hc_s3_party_row_phone = guarded("hc_s3_party_row_phone", function()
+		local DC = client("Controllers/DungeonController")
+		if not T.check(DC ~= nil, "s3 row: (setup) DungeonController loads") then
+			return
+		end
+		local function faces(c)
+			for _, d in ipairs(c.Rows) do
+				if rowLetter(d) == "F" then
+					return d
+				end
+			end
+			return nil
+		end
+		for _, s in ipairs(S3_PHONES) do
+			local W, Hh = s[1], s[2]
+			local size = fmt("%dx%d", W, Hh)
+			at(W, Hh, true, "s3 row", function(tag)
+				local boxes = {}
+				for _, view in ipairs({ "party", "leader", "full" }) do
+					for _, st in ipairs(view == "full" and { "full" } or { "false", "true" }) do
+						local vt = tag .. " dungeon:" .. view .. (view == "full" and "" or (" answer " .. st))
+						answer({ Can = st ~= "false" })
+						openDungeon(view)
+						local c = dungeonCard()
+						if T.check(c ~= nil and c.Ready ~= nil and c.Leave ~= nil and c.Buttons ~= nil and c.Countdown ~= nil,
+							vt .. ": (setup) the party box with Ready / Start, Leave, their row and the READY line") then
+							local block = inviteShown(c.Invite)
+							T.check(block == (st == "true"), vt .. ": (setup) + Invite " .. (st == "true" and "shows" or "hidden"), tostring(block))
+							local rr, lr, box, row, cd = rect(c.Ready), rect(c.Leave), rect(c.Party), rect(c.Buttons), rect(c.Countdown)
+							boxes[#boxes + 1] = { vt = vt, view = view, rr = rr, lr = lr }
+							T.info(fmt("%s: rows in the box %s; Ready %s, Leave %s", vt, rowsShown(c), show(rr), show(lr)))
+							-- T2: the line whole in the box (never under its fold) at every phone size
+							T.check(inside(cd, box), vt .. ": (T2) the READY / countdown line '" .. tostring(c.Countdown.Text) .. "' is whole in the party box",
+								fmt("line %s, box %s, rows %s", show(cd), show(box), rowsShown(c)))
+							if S3_MOVED[size] then
+								local gap = cd.Y - row.B
+								T.check(gap >= -0.5 and gap <= 6 * scaleOf(c.Party) + 0.5, vt .. ": (T2) ... right under the Ready / Leave row (the box's gap)",
+									fmt("row %s, line %s, gap %.1f", show(row), show(cd), gap))
+							end
+							if S3_TEAM[size] then
+								local f = faces(c)
+								T.check(f ~= nil and inside(rect(f), box), vt .. ": (T2) the team row stays whole in the box",
+									fmt("%s in %s", show(f and rect(f)), show(box)))
+							end
+							T.check(inside(rr, box) and inside(lr, box), vt .. ": Ready / Start and Leave whole in the box", fmt("%s, %s in %s", show(rr), show(lr), show(box)))
+						end
+						closeDungeon()
+					end
+				end
+				-- T1: one box for Ready / Start and for Leave whatever the block does (x and width; the row's end kept free)
+				local first = {}
+				for _, b in ipairs(boxes) do
+					local key = b.view == "leader" and "leader" or "member"
+					local f = first[key]
+					if not f then
+						first[key] = b
+					else
+						T.check(math.abs(f.rr.X - b.rr.X) <= 0.5 and math.abs(f.rr.R - b.rr.R) <= 0.5 and math.abs(f.lr.X - b.lr.X) <= 0.5 and math.abs(f.lr.R - b.lr.R) <= 0.5,
+							b.vt .. ": (T1) Ready / Start and Leave keep the box they have in '" .. f.vt .. "' (the row's end kept free with or without + Invite)",
+							fmt("Ready %s vs %s, Leave %s vs %s", show(b.rr), show(f.rr), show(b.lr), show(f.lr)))
+					end
+					if size == "390x844" then
+						T.check(math.abs((b.rr.R - b.rr.X) - 108.8) <= 0.5 and math.abs((b.lr.R - b.lr.X) - 108.8) <= 0.5,
+							b.vt .. ": (T1) portrait Ready / Leave keep 108.8 px (the owner's 2026-12-22 answer)",
+							fmt("%.1f, %.1f", b.rr.R - b.rr.X, b.lr.R - b.lr.X))
+					end
+				end
+			end)
+		end
+		settle("hc_s3_party_row_phone")
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
