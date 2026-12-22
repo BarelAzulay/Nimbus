@@ -1900,10 +1900,9 @@ function SL.sizeText(toast, label, card)
 	local most = TOAST_TEXT_MIN + (TOAST_MAX_LINES - 1) * line
 	-- (lane hc-toast33, S15 #51) a card of 2+ lines does not end on one lone word: its label narrows by up to SL.Narrow design
 	-- px where that gives the last line two words with the same line count (read by one-line widths: SL.loneNarrow)
-	-- (its unnarrowed width, from the card's: a narrowing never feeds back into it)
-	local holder = label.Parent
-	local roomW = (holder and holder:IsA("GuiObject") and holder.AbsoluteSize.X > 0) and (holder.AbsoluteSize.X / math.max(k, 1e-3) * label.Size.X.Scale - (TOAST_ICON + 10))
-		or (toastWidth - 2 * TOAST_PAD - (TOAST_ICON + 10))
+	-- (its unnarrowed width: the label's with the narrowing it has given back, so a narrowing never feeds back into it)
+	local given = math.max(0, -label.Size.X.Offset - (TOAST_ICON + 10))
+	local roomW = label.AbsoluteSize.X > 0 and (label.AbsoluteSize.X / math.max(k, 1e-3) + given) or (toastWidth - 2 * TOAST_PAD - (TOAST_ICON + 10))
 	local narrow = toast.NarrowFor == label.Text .. "|" .. roomW and toast.Narrow or SL.loneNarrow(label.Text, roomW, SL.Narrow)
 	toast.NarrowFor, toast.Narrow = label.Text .. "|" .. roomW, narrow
 	card:SetAttribute("Narrow", narrow > 0 and narrow or nil) -- (the tests read it)
@@ -2550,8 +2549,10 @@ function SL.pop(toast)
 		pop.Name = "FxScale"
 		pop.Parent = card
 	end
-	local w = toastWidth
-	local h = card.Size.Y.Scale == 0 and card.Size.Y.Offset or STRIP.H
+	-- (the card's own size in its parent's units, whatever its home: a column card in a narrowed column is not toastWidth)
+	local below = math.max(PixelCrisp.ScaleAbove(card) * pop.Scale, 1e-3)
+	local w = card.AbsoluteSize.X > 0 and card.AbsoluteSize.X / below or toastWidth
+	local h = card.AbsoluteSize.Y > 0 and card.AbsoluteSize.Y / below or (card.Size.Y.Scale == 0 and card.Size.Y.Offset or STRIP.H)
 	local function at(sc)
 		return UDim2.new(0, math.floor((1 - sc) * w / 2 * 1000 + 0.5) / 1000, 0, math.floor((1 - sc) * h / 2 * 1000 + 0.5) / 1000)
 	end

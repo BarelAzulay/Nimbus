@@ -754,7 +754,8 @@ local function clientScenarios()
 				end
 				-- (lane hc-toast33) a B+ slim line shows a form of its text (owner decision 39 part 1); StripOf is the whole text
 				out[#out + 1] = { Box = ink(d), Label = label, Obj = d, Slot = (d.Parent and d.Parent.Name == "ToastSlot" and d.Parent:IsA("GuiObject")) and d.Parent or nil,
-					Whole = d:GetAttribute("StripOf"), Slim = d:GetAttribute("SlimHome") ~= nil }
+					Whole = d:GetAttribute("StripOf"), Slim = d:GetAttribute("SlimHome") ~= nil,
+					Tall = (tonumber(d:GetAttribute("SlimLines")) or 1) >= 2 }
 			end
 		end
 		return out
@@ -1732,6 +1733,7 @@ local function clientScenarios()
 					-- (lane hc-toast33) a slim line's whole text (StripOf) is what it reads as
 					s.Texts[#s.Texts + 1] = c.Whole and (tostring(c.Whole) .. " | " .. text) or text
 					s.Slim = s.Slim or c.Slim
+					s.Tall = s.Tall or c.Tall
 					local box = c.Box
 					local rest = box
 					if c.Slot then
@@ -1839,16 +1841,17 @@ local function clientScenarios()
 					-- 2.5 s cap a toast only while others wait behind it"; one line at a time) a slim line is not pushed out: it gives
 					-- way by its cap (2.5 s a level-up / evolve, 2.0 s any other) from when it showed, plus one hand-over (0.85 s)
 					local from = p[1]
-					local slim, shownAt = false, nil
+					local slim, shownAt, tall = false, nil, false
 					for _, s in ipairs(samples) do
 						for _, text in ipairs(s.Texts) do
 							if not shownAt and text:find(p[2]:sub(1, 20), 1, true) then
-								shownAt, slim = s.T, s.Slim
+								shownAt, slim, tall = s.T, s.Slim, s.Tall == true and #s.Texts == 1
 							end
 						end
 					end
 					if slim and shownAt then
-						local cap = (p[2]:find(" reached Lv ", 1, true) or p[2]:find("evolve", 1, true)) and 2.5 or 2.0
+						-- (SL.CapTall 2.5 s a tier or 2-line slim line, SL.CapPlain 2.0 s any other)
+						local cap = (tall or p[2]:find(" reached Lv ", 1, true) or p[2]:find("evolve", 1, true)) and 2.5 or 2.0
 						from = math.max(p[1], shownAt + cap) + 0.85
 					end
 					for _, s in ipairs(samples) do

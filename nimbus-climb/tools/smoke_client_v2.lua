@@ -2352,17 +2352,21 @@ local function layoutRule(label)
 		end
 	end
 	T.check(#toasts >= 1 and #toasts <= 4, label .. ": at most 4 toasts are stacked", #toasts .. " shown")
+	-- (lane hc-toast33, owner decision 39 #51) a label narrowed by up to 24 design px (its card's Narrow) so its last line is
+	-- not one lone word: read at its slot's centre (the narrowing given back), where it sat before
+	local function slotX(d)
+		local card = d:FindFirstAncestor("Toast")
+		local cut = (card and tonumber(card:GetAttribute("Narrow")) or 0) * scaleOf(d)
+		return (d.AbsolutePosition.X + (d.AbsoluteSize.X + cut) / 2) / vp.X
+	end
 	local allRight, smallText, narrow = true, true, true
 	for _, d in ipairs(toasts) do
-		-- (lane hc-toast33, owner decision 39 #51) the toast card's centre: a label narrowed by up to 24 design px so its last
-		-- line is not one lone word moved the label's own centre left of 0.6 at 390x844 (0.59), the card stays where it was
-		local card = d.Parent and d.Parent:IsA("GuiObject") and d.Parent.Name == "Toast" and d.Parent or d
-		local x = zoneOf(card)
+		local x = slotX(d)
 		allRight = allRight and x > 0.6
 		smallText = smallText and d.TextSize >= 13 and d.TextSize <= 18
 		narrow = narrow and d.AbsoluteSize.X / scaleOf(d) <= 252
 	end
-	T.check(allRight, label .. ": toasts stack along the right edge", #toasts > 0 and string.format("first at x %.2f", zoneOf(toasts[1].Parent and toasts[1].Parent:IsA("GuiObject") and toasts[1].Parent.Name == "Toast" and toasts[1].Parent or toasts[1])) or "none")
+	T.check(allRight, label .. ": toasts stack along the right edge", #toasts > 0 and string.format("first at x %.2f", slotX(toasts[1])) or "none")
 	T.check(smallText, label .. ": toast text is small (14-17 px)", #toasts > 0 and tostring(toasts[1].TextSize) or "none")
 	T.check(narrow, label .. ": toasts are at most 250 design px wide", #toasts > 0 and tostring(toasts[1].AbsoluteSize.X) or "none")
 	advance(10)

@@ -4494,7 +4494,9 @@ local function clientScenarios()
 		T.check(s.Card:GetAttribute("FightStrip") == true, tag .. ": it is the fight strip (FightStrip)", tostring(s.Card:GetAttribute("FightStrip")))
 		T.check(plain(s.Text) == want, tag .. ": it reads '" .. want .. "'", "'" .. plain(s.Text) .. "'")
 		local ok, how = whole(s.Label)
-		T.check(ok and s.Label.TextWrapped ~= true, tag .. ": one line, whole", how)
+		-- (lane hc-toast33, owner decision 39 part 1) the slim label wraps (TextWrapped) where its home allows 2 lines; the
+		-- fighter's strip stays one line (SlimLines 1, plan rule 8)
+		T.check(ok and (s.Label.TextWrapped ~= true or s.Card:GetAttribute("SlimLines") == 1), tag .. ": one line, whole", how .. " SlimLines " .. tostring(s.Card:GetAttribute("SlimLines")))
 		T.check(math.abs(sr.X - tr.X) <= 2 and math.abs(sr.R - tr.R) <= 2, tag .. ": as wide as the top card (within 2 px)", show(sr) .. " vs top card " .. show(tr))
 		-- (review C: the strip's width taken from its unrounded right edge put its left edge 0.2 px left of the card's, its ink
 		-- 3.8 px from the fighter card's at 640 x 360) never left of the card, never past its right edge
@@ -4592,8 +4594,21 @@ local function clientScenarios()
 						local list = toasts()
 						if T.check(#list >= 1, tag .. ": (setup) the toast shows", toastTexts()) then
 							local t = list[#list]
-							T.check(t.Card:GetAttribute("FightStrip") ~= true, tag .. ": no fight strip (a spectator / a docked window keeps the column)",
-								"'" .. plain(t.Text) .. "' FightStrip " .. tostring(t.Card:GetAttribute("FightStrip")))
+							-- (lane hc-toast33, owner decision 39 part 1 and plan rule 9) a spectator's toast is the watch home's slim line
+							-- under the watch card (S2); a window docked during the watch caps its right end 8 px left of the window,
+							-- else (no room) the column
+							local home = t.Card:GetAttribute("SlimHome")
+							local r = rect(t.Card)
+							local okHome = home == "watch"
+							if docked then
+								local x0 = nil
+								for _, d in ipairs((NK and NK.OpenDocks and NK.OpenDocks()) or {}) do
+									x0 = math.min(x0 or math.huge, d.x0)
+								end
+								okHome = (home == "watch" and x0 ~= nil and r.R <= x0 - 8 + 0.5) or t.Card:GetAttribute("FightStrip") ~= true
+							end
+							T.check(okHome, tag .. ": (decision 39) a spectator's toast is the watch home's line (docked: capped 8 px left of the window, else the column)",
+								"'" .. plain(t.Text) .. "' home " .. tostring(home) .. " " .. show(r))
 							-- (the column itself, where no spot beside the window holds a toast on a phone in a fight, keeps its corner:
 							-- the C7 rule held for the owner, playtest 1128 group A; this lane's part is the strip, off over a window)
 						end
@@ -5684,7 +5699,9 @@ local function clientScenarios()
 				local slot = x.Card.Parent
 				local dx = (slot and slot:IsA("GuiObject")) and (x.Card.AbsolutePosition.X - slot.AbsolutePosition.X) or 0
 				local r = edgeBox(x.Card)
-				out[#out + 1] = { X = r.X - dx, Y = r.Y, R = r.R - dx, B = r.B }
+				-- (lane hc-toast33, owner decision 39 part 2) a tier line's pop scales its card for 0.27 s round its centre: no move
+				local fx = x.Card:FindFirstChild("FxScale")
+				out[#out + 1] = { X = r.X - dx, Y = r.Y, R = r.R - dx, B = r.B, Pop = fx ~= nil and math.abs(fx.Scale - 1) > 1e-3 }
 			end
 			return out
 		end
@@ -5712,7 +5729,7 @@ local function clientScenarios()
 					now[key] = r
 					local p = tr.Prev[key]
 					-- (a frame a toast arrives, new or back from waiting, places the column for it: the ones showing go with it)
-					if p and not arrived and (math.abs(p.X - r.X) > 0.5 or math.abs(p.R - r.R) > 0.5) then
+					if p and not arrived and not r.Pop and not p.Pop and (math.abs(p.X - r.X) > 0.5 or math.abs(p.R - r.R) > 0.5) then
 						tr.MoveN = tr.MoveN + 1
 						if #tr.Moves < 3 then
 							tr.Moves[#tr.Moves + 1] = fmt("t %.2f '%s' %.1f..%.1f -> %.1f..%.1f", s.T, key, p.X, p.R, r.X, r.R)
@@ -6718,10 +6735,12 @@ local function clientScenarios()
 						local rb = restBoxes()
 						for i, x in ipairs(toasts()) do
 							local r = rb[i]
-							if r and sameBox(edgeBox(x.Card), r) then
-								local one = { Text = x.Text, Box = r, W = x.Card.AbsoluteSize.X, Lines = linesOf(x) }
+							if r and not r.Pop and sameBox(edgeBox(x.Card), r) then
+								-- (lane hc-toast33) a B+ slim line is read by its whole text (StripOf): it shows a form of it
+								local whole = x.Card:GetAttribute("StripOf") or x.Text
+								local one = { Text = whole, Box = r, W = x.Card.AbsoluteSize.X, Lines = linesOf(x), Slim = x.Card:GetAttribute("SlimHome") }
 								f.Resting[#f.Resting + 1] = one
-								run.Rest[x.Text] = one
+								run.Rest[whole] = one
 							end
 						end
 						run.Frames[#run.Frames + 1] = f
@@ -6800,7 +6819,11 @@ local function clientScenarios()
 					for _, one in ipairs(f.Resting) do
 						if one.Text == TALL_T and sameBox(one.Box, ref.Box) then
 							restN = restN + 1
-							if f.Kind ~= "hidden" and #shownOn < 3 then
+							-- (lane hc-toast33, owner decision 39 part 1: a spectator's toast is the B+ slim line "under the watch card")
+							-- a slim line resting 4 px or more clear of the tile's ink leaves the tile in its place (the badReads check
+							-- below holds it clear of the drawn guide on every frame)
+							local clear = one.Slim ~= nil and f.Ink ~= nil and apart(one.Box, f.Ink) >= 4
+							if f.Kind ~= "hidden" and not clear and #shownOn < 3 then
 								shownOn[#shownOn + 1] = fmt("t %.2f %s %s", f.T, f.Kind, boxText(f.Ink))
 							end
 						end
@@ -6813,7 +6836,7 @@ local function clientScenarios()
 					end
 				end
 				T.check(restN > 0 and #shownOn == 0, tag .. ": (R, hc-small w2) while the level-up rests at its wide place the tile is out of sight",
-					fmt("%d frame(s) at rest there; shown on %s", restN, table.concat(shownOn, ", ")))
+					fmt("%d frame(s) at rest there (%s); shown on %s", restN, r and boxText(r.Box) .. " " .. tostring(r.Slim) or "-", table.concat(shownOn, ", ")))
 				T.check(emptyAt ~= nil and backAt ~= nil and backAt - emptyAt <= 1 + FRAME + 1e-6,
 					tag .. ": (R, hc-small w2) the tile is back in its place within 1 s after the column empties",
 					fmt("empty at t %s, back at t %s", emptyAt and fmt("%.2f", emptyAt) or "-", backAt and fmt("%.2f", backAt) or "never"))

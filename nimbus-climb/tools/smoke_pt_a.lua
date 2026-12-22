@@ -292,14 +292,22 @@ local function clientScenarios()
 		end
 		KC.advance(1)
 	end
+	-- (lane hc-toast33) a B+ slim line (owner decision 39 part 1) shows a form of its text: its card's StripOf is the whole
 	local function toastWith(text)
 		local found = nil
 		for _, t in ipairs(toasts()) do
-			if t.Label and t.Label.Text == text then
+			if t.Label and (t.Label.Text == text or (t.Card and t.Card:GetAttribute("StripOf") == text)) then
 				found = t
 			end
 		end
 		return found
+	end
+	-- a slim line read as B+ reads it ("the slim line: a whole form, at most 2 lines, no '...'", PLAN_hc-toast33 Flips) -> ok, how
+	local function slimWhole(t)
+		local lines = tonumber(t.Card:GetAttribute("SlimLines")) or 0
+		local text = tostring(t.Label.Text)
+		local ok = t.Label.TextFits ~= false and lines >= 1 and lines <= 2 and not text:find("...", 1, true) and not text:find("\226\128\166", 1, true)
+		return ok, fmt("slim '%s' %s line(s), TextFits %s", text, tostring(lines), tostring(t.Label.TextFits))
 	end
 	local FOUR = { { "Magma Cub reached Lv 2!", "good" }, { "Obsidian Phoenix reached Lv 3!", "good" },
 		{ "Room 1 cleared! +$155 +5 tokens", "token" }, { "Stormfang reached Lv 2!", "good" } }
@@ -472,6 +480,11 @@ local function clientScenarios()
 					if not T.check(found ~= nil, tag .. ": the long toast shows") then
 						return
 					end
+					if found.Card:GetAttribute("SlimHome") ~= nil then
+						local okS, how = slimWhole(found)
+						T.check(okS, tag .. ": (decision 39) the long toast is a slim line: a whole form, at most 2 lines, no '...'", how)
+						return
+					end
 					local _, _, k = checkLines(tag .. " long toast", found)
 					T.check(found.Card.AbsoluteSize.Y >= (50 + 0.6 * found.Label.TextSize) * k, tag .. ": the long toast's card is taller than a one-line toast's (its lines kept)",
 						fmt("long %.0f, one line %.0f", found.Card.AbsoluteSize.Y, 50 * k))
@@ -525,7 +538,12 @@ local function clientScenarios()
 							end
 							misses[#misses + 1] = fmt("#%d '%s' not shown whole (shown: %s)", i, want, table.concat(texts, " | "))
 						else
-							local good, why = checkLines(tag, found, true)
+							local good, why
+							if found.Card:GetAttribute("SlimHome") ~= nil then
+								good, why = slimWhole(found) -- (decision 39: the slim line's whole form)
+							else
+								good, why = checkLines(tag, found, true)
+							end
 							if good then
 								held = held + 1
 							else
@@ -916,10 +934,19 @@ local function clientScenarios()
 					end
 				end
 				KC.advance(0.8)
-				T.check(r0 ~= nil and #moved == 0, tag .. ": the reward toast keeps its place while the tall toast is sent to wait",
-					"at first " .. show(r0) .. ", then " .. table.concat(moved, "; "))
-				T.check(toastWith(REWARD) ~= nil, tag .. ": the reward toast that fits stays when a taller toast has no room above the Leave",
-					"shown: " .. #toasts() .. ", the level-up: " .. tostring(toastWith(LEVEL_UP) ~= nil))
+				local slim0 = toastWith(LEVEL_UP) ~= nil and toastWith(LEVEL_UP).Card:GetAttribute("SlimHome") ~= nil
+				if slim0 then
+					-- (lane hc-toast33, owner decision 39 parts 1 and 4: "2.0 s / 2.5 s cap a toast only while others wait behind it",
+					-- one line at a time) the reward line, shown 2.3 s, is past its 2.0 s cap once the level-up waits: it goes, and the
+					-- level-up shows next at the fight home (clear of the card and its Leave: checkClear below)
+					T.check(toastWith(REWARD) == nil and #toasts() == 1, tag .. ": (decision 39) the reward line goes by its cap, the level-up line shows next",
+						"shown: " .. #toasts() .. ", the reward: " .. tostring(toastWith(REWARD) ~= nil))
+				else
+					T.check(r0 ~= nil and #moved == 0, tag .. ": the reward toast keeps its place while the tall toast is sent to wait",
+						"at first " .. show(r0) .. ", then " .. table.concat(moved, "; "))
+					T.check(toastWith(REWARD) ~= nil, tag .. ": the reward toast that fits stays when a taller toast has no room above the Leave",
+						"shown: " .. #toasts() .. ", the level-up: " .. tostring(toastWith(LEVEL_UP) ~= nil))
+				end
 				checkClear(tag, "between-round card's Leave (a tall toast)", rect(leave))
 				d.finish(ringFinal(8))
 				local waited = 0
@@ -970,7 +997,7 @@ local function clientScenarios()
 			for _, t in ipairs(toasts()) do
 				local r = rect(t.Card)
 				if t.Label and t.Label.TextTransparency < 0.5 and r.X >= -0.5 and r.R <= Mock.Viewport.X + 0.5 and r.Y >= -0.5 and r.B <= Mock.Viewport.Y + 0.5 then
-					out[t.Card:GetAttribute("StripOf") or t.Label.Text] = true
+					out[t.Card:GetAttribute("StripOf") or t.Label.Text] = t.Card:GetAttribute("SlimHome") ~= nil and "slim" or true
 				end
 			end
 			return out
@@ -1008,9 +1035,19 @@ local function clientScenarios()
 					-- (it looks twice a second: a toast shown in the fight before the card came slides off within the first second,
 					-- as "ring toasts then card" allows)
 					local onLeave, waited = {}, 0.1
+					-- (lane hc-toast33, owner decision 39 parts 1 and 4) a B+ slim line at the fight home stands clear of the card and
+					-- its Leave (the line above), so it is read through the intermission too: one line at a time, each its 2.5 s / 2.0 s
+					-- cap while others wait. Its time read there counts (only a slim line's: the column's toasts wait, as before)
+					local slimRead, slimFirst = {}, {}
 					while waited < GAP - 0.3 - 1e-6 do
 						KC.advance(0.2)
 						waited = waited + 0.2
+						for text, how in pairs(readable()) do
+							if how == "slim" then
+								slimRead[text] = (slimRead[text] or 0) + 0.2
+								slimFirst[text] = slimFirst[text] or (waited - GAP)
+							end
+						end
 						for _, t in ipairs(waited >= 1.1 - 1e-6 and toasts() or {}) do
 							if leave and shown(leave) and overlap(rect(t.Card), rect(leave)) and t.Label and t.Label.TextTransparency < 0.5 then
 								onLeave[#onLeave + 1] = fmt("%.1f s %s", waited, show(rect(t.Card)))
@@ -1025,7 +1062,7 @@ local function clientScenarios()
 					end
 					d2.start()
 					T.check(not (card and shown(card)), tag .. ": (setup) the card has gone with the next round's start")
-					local read, first = {}, {}
+					local read, first = slimRead, slimFirst
 					-- (C7 review 3b) frame by frame through the hand-overs: a dismissed toast (sliding out, its slot collapsing)
 					-- never moves down. 2398361b brought a waiting toast back on top while the leaving toast's slot was still
 					-- there (the 0.3 s flush, or the half-second follow), so the leaving one went a slot down as it faded (at
@@ -1068,7 +1105,11 @@ local function clientScenarios()
 										handovers = handovers + 1
 									end
 								end
-								if st.seen and r.Y > st.y + 0.5 then
+								-- (lane hc-toast33, owner decision 39 part 2) a tier line's pop scales its card round its centre for 0.27 s:
+								-- no move (its rest box is read once FxScale is back at 1)
+								local fx = c:FindFirstChild("FxScale")
+								local popping = fx ~= nil and math.abs(fx.Scale - 1) > 1e-3
+								if st.seen and st.y ~= nil and not popping and not st.popped and r.Y > st.y + 0.5 then
 									down[#down + 1] = fmt("%.2f s '%s...' y %.0f -> %.0f%s", frame / 30, st.text:sub(1, 18), st.y, r.Y, st.gone and " (leaving)" or "")
 								end
 								if shown(c) and c.AbsoluteSize.Y > 0 then
@@ -1084,9 +1125,10 @@ local function clientScenarios()
 									st.gone = true
 									lastGone = frame
 								end
-								if st.seen then
+								if st.seen and not popping then
 									st.y = r.Y
 								end
+								st.popped = popping
 							end
 						end
 					end
@@ -1107,7 +1149,7 @@ local function clientScenarios()
 						end
 						all[#all + 1] = fmt("'%s...' %.1f s (from %.1f s)", t[1]:sub(1, 22), read[t[1]] or 0, first[t[1]] or -1)
 					end
-					T.check(short == 0, tag .. ": after the card has gone each of the round's four toasts is read 1.5 s or more",
+					T.check(short == 0, tag .. ": after the card has gone each of the round's four toasts is read 1.5 s or more (a B+ slim line: from its first show, the intermission included)",
 						table.concat(all, "; "))
 					T.check(handovers >= 1, tag .. ": (setup) a waiting toast came back while a shown one was leaving", tostring(handovers))
 					T.check(#down == 0, tag .. ": frame by frame through the hand-overs no leaving toast moves down",
