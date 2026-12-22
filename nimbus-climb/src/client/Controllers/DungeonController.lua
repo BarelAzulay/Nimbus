@@ -1234,16 +1234,18 @@ function W.partyMine(box, short, mine)
 	end
 	-- the buttons come before the member list (a phone's sheet bottom sits under the thumbstick / jump buttons); (U9-7 look) a
 	-- landscape phone puts them right under the title, before the faces (the box's fold cut them through their labels)
-	-- (hc-small3 T2) a short phone whose box would leave the READY line under the fold (S.LineUp, W.lineUp): Ready / Leave
-	-- first, the line right under them, then the faces, the title last (the floor row above the box names the floor)
-	local up = S.LineUp == true
-	local row = H.frame(box, "Buttons", { Size = W.buttonRow(short, inv, true), LayoutOrder = up and 1 or short and 2 or 4 })
+	-- (hc-small3 T2) a short phone whose box would leave the READY line under the fold (S.LineUp, W.lineUp): the line right
+	-- under Ready / Leave, the faces after it; the title above them ("title") or, where it does not fit, last ("first":
+	-- the floor list then follows the party's floor, W.refresh)
+	local up = S.LineUp
+	local first = up == "first"
+	local row = H.frame(box, "Buttons", { Size = W.buttonRow(short, inv, true), LayoutOrder = first and 1 or short and 2 or 4 })
 	if up then
-		U.Countdown.LayoutOrder = 2
+		U.Countdown.LayoutOrder = first and 2 or 3
 		if U.Faces then
-			U.Faces.Root.LayoutOrder = 3
+			U.Faces.Root.LayoutOrder = first and 3 or 4
 		end
-		title.LayoutOrder = 4
+		title.LayoutOrder = first and 4 or 1
 	elseif short then
 		if U.Faces then
 			U.Faces.Root.LayoutOrder = 3
@@ -1297,8 +1299,8 @@ function W.partyMine(box, short, mine)
 		end
 	end)
 	if inRow then
-		local first = leader and U.Start or U.Ready
-		first.AnchorPoint, first.Position = Vector2.new(0, 0.5), UDim2.new(0, 0, 0.5, 0)
+		local lead = leader and U.Start or U.Ready
+		lead.AnchorPoint, lead.Position = Vector2.new(0, 0.5), UDim2.new(0, 0, 0.5, 0)
 		U.LeaveParty.AnchorPoint, U.LeaveParty.Position = Vector2.new(0, 0.5), UDim2.new(0.5, 5, 0.5, 0)
 		-- (held-calls I2 cards stage, the I6 seam: owner's answer of 2026-12-18) the block is drawn after Leave, so Leave's drop
 		-- shadow (FinishShadow.FarR) goes under the block's edge, never over it. ZIndex, not the order the two were made in:
@@ -1363,10 +1365,11 @@ end
 -- (stand-in fix round 4, Q6 (c)) and wherever the block sits on that row itself (a tablet, a touch window: inv.Where)
 -- (hc-small3 T1) `own` (the own party's Ready / Leave): the free end on EVERY phone, portrait too, so Ready / Leave keep
 -- their width whether the + Invite block comes or goes (a portrait phone's row was full width without the block and
--- gave up the end to it: 152.8 then 108.8 px at 390x844); SOLO / PARTY (partyNone) as before
+-- gave up the end to it: 152.8 then 108.8 px at 390x844); SOLO / PARTY (partyNone) as before. (fix round 1) a phone is a
+-- touch screen here: a narrow PC window (H.isPhone is the viewport's size only) has nothing to keep the end for
 function W.buttonRow(short, inv, own)
 	local on = inv ~= nil and inv.On == true
-	local free = (short and (H.isPhone() or on)) or (on and inv.Where == "Buttons") or (own == true and H.isPhone())
+	local free = (short and (H.isPhone() or on)) or (on and inv.Where == "Buttons") or (own == true and H.isPhone() and UserInputService.TouchEnabled)
 	return UDim2.new(1, free and -K.JUMP_INSET or 0, 0, W.buttonsH(short, inv))
 end
 
@@ -1665,16 +1668,19 @@ end
 -- partyNone / partyMine lay them out: the 8 px pad, 6 px gaps
 -- (held-calls I6) the own party's rows as partyMine lays them out (the title row W.titleH(plan)), and the index of the
 -- buttons' row among them
--- (hc-small3 T2) `up` (default S.LineUp): Ready / Leave, the READY line, the faces, the title (W.lineUp)
+-- (hc-small3 T2) `up` (default S.LineUp, W.lineUp): "title" = the title, Ready / Leave, the READY line, the faces; "first" =
+-- Ready / Leave, the line, the faces, the title; false = today's order
 function W.partyRows(short, mine, plan, up)
 	if up == nil then
-		up = S.LineUp == true
+		up = S.LineUp
 	end
 	local faces = math.max(0, W.facesHeight() - 6)
 	local buttons = W.buttonsH(short, plan)
 	local hs
-	if up then
+	if up == "first" then
 		hs = { buttons, 24, faces, W.titleH(plan) }
+	elseif up then
+		hs = { W.titleH(plan), buttons, 24, faces }
 	else
 		hs = { W.titleH(plan) }
 		local rest = short and { buttons, faces, 24 } or { faces, 24, buttons }
@@ -1685,7 +1691,7 @@ function W.partyRows(short, mine, plan, up)
 	for _ = 1, #(type(mine.Members) == "table" and mine.Members or {}) do
 		hs[#hs + 1] = short and K.MEMBER_H_SHORT or K.MEMBER_H
 	end
-	return hs, up and 1 or short and 2 or 4
+	return hs, up == "first" and 1 or short and 2 or 4
 end
 
 -- (hc-small3 T2) row k of `hs` is whole in a box of `avail` design px (W.partyBoxH's rule: the 8 px pad, 6 px gaps; a 0
@@ -1706,15 +1712,29 @@ function W.rowFits(hs, avail, k)
 	return true
 end
 
--- (hc-small3 T2) the READY line goes up under Ready / Leave on a short phone (a landscape phone) when today's order (title,
--- Ready / Leave, faces, line) leaves it under the box's fold and the new order shows it: 568x320 to 667x375 showed the
--- title and Ready / Leave only, 844x390 the faces too; 896x414 and every PC, tablet and portrait layout keep today's order
+-- (hc-small3 T2) the READY line goes up under Ready / Leave on a short touch phone when today's order (title, Ready / Leave,
+-- faces, line) leaves it under the box's fold. (fix round 1) Two orders, so nothing the box showed is lost where it can
+-- stay: "title" (title, Ready / Leave, line, faces) where those three fit and today's order hid the faces too (the 360 and
+-- 375 px tall phones: the box grows into the empty band under it); else "first" (Ready / Leave, line, faces, title: 568x320
+-- by its height, 844x390 to 874x402 to keep the team row), where the floor list names the party's floor (W.refresh).
+-- "first" only on a touch-only screen: with a keyboard (a tablet case, Studio's device emulator) + Invite is on the title
+-- row (W.invitePlan), which must not go under the fold. 896x414 and every PC, tablet and tall layout keep today's order
 function W.lineUp(mine, short, contentH, footerH)
-	if not (mine and short and H.isPhone()) then
+	if not (mine and short and H.isPhone() and UserInputService.TouchEnabled) then
 		return false
 	end
 	local _, avail = W.listAndAvail(contentH, short, W.partyHeight(short, mine), footerH)
-	return not W.rowFits(W.partyRows(short, mine, nil, false), avail, 4) and W.rowFits(W.partyRows(short, mine, nil, true), avail, 2)
+	local today = W.partyRows(short, mine, nil, false)
+	if W.rowFits(today, avail, 4) then
+		return false
+	end
+	if not W.rowFits(today, avail, 3) and W.rowFits(W.partyRows(short, mine, nil, "title"), avail, 3) then
+		return "title"
+	end
+	if not UserInputService.KeyboardEnabled and W.rowFits(W.partyRows(short, mine, nil, "first"), avail, 2) then
+		return "first"
+	end
+	return false
 end
 
 function W.partyBoxH(avail, short, mine)
@@ -1838,6 +1858,13 @@ function W.refresh()
 			U.Countdown.TextColor3 = C.Warn
 		end
 	end
+	-- (hc-small3 fix round 1) the title under the fold: the list's one row is what names the party's floor, so it goes to that
+	-- floor when the party is joined, its floor changes or the screen turns (once each: a list scrolled by hand stays)
+	local lineFloor = S.LineUp == "first" and W.selected() or nil
+	if lineFloor and lineFloor ~= S.LineFloor then
+		S.ScrollTo = lineFloor
+	end
+	S.LineFloor = lineFloor
 	local contentH = U.Holder.Size.Y.Offset - 82
 	local partyH = W.partyHeight(short, mine)
 	-- phones: no footer line (the bottom edge of the sheet sits under Roblox's thumbstick / jump buttons)
@@ -1870,7 +1897,7 @@ function W.refresh()
 end
 
 function W.partySig(mine, short)
-	local parts = { tostring(short), "u" .. tostring(S.LineUp == true) }
+	local parts = { tostring(short), "u" .. tostring(S.LineUp) }
 	if mine then
 		parts[#parts + 1] = "m" .. tostring(mine.Leader) .. ":" .. tostring(mine.Floor) .. ":" .. tostring(mine.Countdown ~= nil) .. ":" .. tostring(S.ReadyWant)
 			.. ":" .. tostring(S.LobbyAt)
