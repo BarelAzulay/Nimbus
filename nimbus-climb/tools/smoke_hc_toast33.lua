@@ -395,6 +395,25 @@ local function clientScenarios()
 	local function words(s)
 		return select(2, tostring(s):gsub("%S+", ""))
 	end
+	-- (render check head2 R1) `text` wrapped as the label wraps it: the strict widths less Theme.MeasureSpare (the real width;
+	-- the strict measure widens it, so a label can wrap looser: "Biscuit Bear reached Lv / 4!")
+	local function wrapOwn(text, room)
+		local spare = math.max(1, shared("Theme").MeasureSpare.Toast or 1)
+		local lines, cur = {}, ""
+		for word in tostring(text):gmatch("%S+") do
+			local try = (cur == "") and word or (cur .. " " .. word)
+			if cur == "" or strictW(try) / spare <= room then
+				cur = try
+			else
+				lines[#lines + 1] = cur
+				cur = word
+			end
+		end
+		if cur ~= "" then
+			lines[#lines + 1] = cur
+		end
+		return lines
+	end
 	-- the lines a label's text takes at its own width (the label's own wrap: Mock.TextExtent, real widths when realText is on)
 	local function labelLines(l)
 		if not l then
@@ -637,6 +656,28 @@ local function clientScenarios()
 			local lines = wrapStrict(text, designW(x.Label))
 			if #lines == 2 and words(lines[2]) == 1 and words(lines[1]) >= 3 then
 				bad[#bad + 1] = "ends on the lone word '" .. lines[2] .. "'"
+			end
+			-- (a lone word no narrowing mends, the line count kept, is let be: "1/5 +25 Cloud / Tokens", where "Cloud Tokens" is
+			-- as wide as "1/5 +25 Cloud")
+			local own = wrapOwn(text, designW(x.Label))
+			if #own == 2 and words(own[2]) == 1 and words(own[1]) >= 3 then
+				local full = designW(x.Label) + (tonumber(x.Card:GetAttribute("Narrow")) or 0)
+				local mend = false
+				for cut = 1, math.floor(full / 2) do
+					local again = wrapOwn(text, full - cut)
+					if #again ~= 2 then
+						break
+					end
+					if words(again[2]) >= 2 then
+						mend = true
+						break
+					end
+				end
+				if mend then
+					bad[#bad + 1] = fmt("ends on the lone word '%s' by the label's own wrap (label %.1f design px, narrowed %s)", own[2], designW(x.Label), tostring(x.Card:GetAttribute("Narrow")))
+				else
+					T.info(fmt("'%s': ends on '%s' by the label's own wrap; no narrowing mends it (2 lines kept)", text, own[2]))
+				end
 			end
 		end
 		return bad

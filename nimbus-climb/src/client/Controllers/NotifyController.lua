@@ -1231,11 +1231,11 @@ end
 
 -- (lane hc-toast33) `text` wrapped on spaces at `room` design px by one-line widths (a word wider than the room on its own
 -- line) -> its lines
-function SL.wrap(text, room)
+function SL.wrap(text, room, f)
 	local lines, cur = {}, ""
 	for word in tostring(text):gmatch("%S+") do
 		local try = (cur == "") and word or (cur .. " " .. word)
-		if cur == "" or SL.width(try) <= room then
+		if cur == "" or SL.width(try) * (f or 1) <= room then
 			cur = try
 		else
 			lines[#lines + 1] = cur
@@ -1251,23 +1251,41 @@ end
 -- (lane hc-toast33, S15 #51) the design px (0 .. limit) a label of `room` narrows so its last line is not one lone word under
 -- a line of 3 or more words, the line count kept; 0 when there is none or no narrowing gives one
 function SL.loneNarrow(text, room, limit)
-	local lines = SL.wrap(text, room)
-	local n = #lines
-	if n < 2 or select(2, lines[n]:gsub("%S+", "")) ~= 1 or select(2, lines[n - 1]:gsub("%S+", "")) < 3 then
+	-- read by the measure's widths and by the label's own (the measure is the real width widened by Theme.MeasureSpare, so a
+	-- label wraps looser than it: "Biscuit Bear reached Lv / 4!", render check head2 R1); the smallest whole narrowing that
+	-- leaves neither ending on a lone word, both line counts kept (a narrowing can reflow the lines above: each px is tried)
+	local f = 1 / math.max(1, (Theme.MeasureSpare or {}).Toast or 1)
+	local function lone(lines)
+		local n = #lines
+		return n >= 2 and select(2, lines[n]:gsub("%S+", "")) == 1 and select(2, lines[n - 1]:gsub("%S+", "")) >= 3
+	end
+	local strict, own = SL.wrap(text, room), SL.wrap(text, room, f)
+	local ls, lo = lone(strict), lone(own)
+	if not (ls or lo) then
 		return 0
 	end
-	-- (bplus_mock.two_lines) the smallest whole narrowing that leaves the last line two words with the same line count (a
-	-- narrowing can reflow the lines above too: each whole px is tried, up to the line count changing or `limit`)
-	for cut = 1, math.floor(limit) do
-		local again = SL.wrap(text, room - cut)
-		if #again ~= n then
-			return 0
+	-- both mended where one cut does it; else the label's own (what shows), else the measure's
+	local function search(useS, useO)
+		for cut = 1, math.floor(limit) do
+			local s2 = useS and SL.wrap(text, room - cut) or nil
+			local o2 = useO and SL.wrap(text, room - cut, f) or nil
+			if (s2 and #s2 ~= #strict) or (o2 and #o2 ~= #own) then
+				return 0
+			end
+			if not ((s2 and lone(s2)) or (o2 and lone(o2))) then
+				return cut
+			end
 		end
-		if select(2, again[n]:gsub("%S+", "")) >= 2 then
-			return cut
-		end
+		return 0
 	end
-	return 0
+	local cut = search(true, true)
+	if cut == 0 and lo then
+		cut = search(false, true)
+	end
+	if cut == 0 and ls then
+		cut = search(true, false)
+	end
+	return cut
 end
 
 -- (lane hc-toast33) whether the slim line's 2-line box at `place` meets nothing its 1-line box does not (owner decision 39:
