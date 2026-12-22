@@ -681,6 +681,15 @@ local function clientScenarios()
 						local xs = one("tok25")
 						T.info(tag .. ": " .. (xs[1] and describe(xs[1]) or "no line"))
 						checkTop(tag, sz[1], sz[2], xs, TOP_PINS[sz[1] .. "x" .. sz[2]])
+						-- (lane hc-toast33 render check, head2 R1: the coin's sparkle touched the "+" of "+25") a reward slim line's
+						-- sparkle keeps off its text, as a toast of several lines does (C1 review)
+						local x = xs[1]
+						local icon = x and x.Card:FindFirstChild("Icon")
+						local sp = icon and icon:FindFirstChild("Sparkle")
+						if T.check(x ~= nil and x.Slim and sp ~= nil and x.Label ~= nil, tag .. ": (setup) the token slim line and its sparkle") then
+							local sr, lr = rect(sp), rect(x.Label)
+							T.check(sr.R <= lr.X + 0.01, tag .. ": the slim line's sparkle keeps off its text", "sparkle " .. show(sr) .. ", text " .. show(lr))
+						end
 						clear()
 						-- one at a time: the second waits and shows after the first has gone
 						send("tok25", 3)

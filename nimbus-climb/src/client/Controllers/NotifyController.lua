@@ -2050,6 +2050,14 @@ local function styleToast(toast, strip, place)
 		local c = strip and STRIP.Chip or TOAST_ICON
 		icon.Size = UDim2.fromOffset(c, c)
 	end
+	-- (lane hc-toast33, render check head2 R1) a slim line's 22 px chip and 6 px gap: the reward sparkle (18 px at the phone's
+	-- crisp size) sits 8 design px further in, on the chip's corner, or its tip lay on the text's first glyph ("+25"); the
+	-- column's card sets its own again when sized (sizeToastText)
+	local sh = toast.SparkleHolder
+	if sh and strip and toast.SparkleX ~= SPARKLE_X - 8 then
+		toast.SparkleX = SPARKLE_X - 8
+		sh.Position = UDim2.new(1, SPARKLE_X - 8, 0, 2)
+	end
 	label.Position = UDim2.new(0, strip and (STRIP.Chip + STRIP.ChipGap) or (TOAST_ICON + 10), 0, 0)
 	-- (lane hc-toast33) a slim line wraps itself (up to 2 lines, SL.apply) and is never cut by the label: its form is whole
 	label.TextWrapped = true
