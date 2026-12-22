@@ -1560,7 +1560,7 @@ local function serverScenarios()
 	-- chest to open (each chest = different drop)"): a full party of 4 in the treasure alcove (white-box: qualified,
 	-- Dg.enterTreasure). As many chests as members; a Chest request without a slot opens nothing; junk / far / taken
 	-- slots are refused; E at a chest opens THAT chest (Opened / OpenedBy, its prompt off for everyone, a glow) with the
-	-- roll of run.Seed + slot * 7919; one chest per member; nobody can take a taken chest; spam is rate limited; the 45 s
+	-- slot's own roll (Dg.chestInput(run, slot): lane hc-chest; it was run.Seed + slot * 7919); one chest per member; nobody can take a taken chest; spam is rate limited; the 45 s
 	-- exit gives the member who did not pick the first free chest.
 	------------------------------------------------------------------------------------------------
 	S.bug2chest_pick = scenario("bug2chest_pick", function()
@@ -1637,9 +1637,9 @@ local function serverScenarios()
 		local cashA, tokA = cash(a), tokens(a)
 		local part2 = pickChest(a, run, 2)
 		local msgA = lastState(a, "Chest", mark)
-		local want2 = bc.DungeonChest(run.Floor, run.Seed + 2 * 7919)
+		local want2 = bc.DungeonChest(run.Floor, dgs.Dg.chestInput(run, 2))
 		T.check(run.Chests[a.UserId] == "Opened" and run.ChestTaken[2] == a.UserId and msgA and msgA.Slot == 2 and msgA.Kind == want2.Kind,
-			"bug2 chest: E at chest 2 opens chest 2 for A with the roll of seed + 2 x 7919 (" .. tostring(msgA and msgA.Kind) .. ")")
+			"bug2 chest: E at chest 2 opens chest 2 for A with chest 2's own roll (Dg.chestInput(run, 2)) (" .. tostring(msgA and msgA.Kind) .. ")")
 		T.check((msgA and msgA.Kind == "Tokens" and tokens(a) - tokA == msgA.Amount) or (msgA and msgA.Kind == "Cash" and cash(a) - cashA == msgA.Amount), "bug2 chest: ...and pays that drop once")
 		local pr2 = part2 and part2:FindFirstChild("ChestPrompt")
 		T.check(part2 and part2:GetAttribute("Opened") == true and part2:GetAttribute("OpenedBy") == a.UserId and pr2 and pr2.Enabled == false and part2:FindFirstChild("OpenGlow") ~= nil,
@@ -1667,9 +1667,9 @@ local function serverScenarios()
 		pickChest(b, run, 3)
 		pickChest(c, run, 1, "remote")
 		local msgB, msgC = lastState(b, "Chest", mark), lastState(c, "Chest", mark)
-		T.check(msgB and msgB.Slot == 3 and msgB.Kind == bc.DungeonChest(run.Floor, run.Seed + 3 * 7919).Kind and run.ChestTaken[3] == b.UserId,
+		T.check(msgB and msgB.Slot == 3 and msgB.Kind == bc.DungeonChest(run.Floor, dgs.Dg.chestInput(run, 3)).Kind and run.ChestTaken[3] == b.UserId,
 			"bug2 chest: B picks chest 3 (its own roll)")
-		T.check(msgC and msgC.Slot == 1 and msgC.Kind == bc.DungeonChest(run.Floor, run.Seed + 1 * 7919).Kind and run.ChestTaken[1] == c.UserId,
+		T.check(msgC and msgC.Slot == 1 and msgC.Kind == bc.DungeonChest(run.Floor, dgs.Dg.chestInput(run, 1)).Kind and run.ChestTaken[1] == c.UserId,
 			"bug2 chest: C picks chest 1 by the remote while standing at it")
 		-- Z never picks: the 45 s exit gives Z the first free chest (4)
 		local tokZ, cashZ = tokens(z), cash(z)
@@ -1687,7 +1687,7 @@ local function serverScenarios()
 		T.check(each[a.UserId] == 1 and each[b.UserId] == 1 and each[c.UserId] == 1 and each[z.UserId] == 1, "bug2 chest: every member took exactly ONE chest")
 		advance(5)
 		cleanup(ps)
-		-- each chest is its own roll: deterministic per run seed + slot, and the four chests of a run differ in rolls
+		-- each chest is its own roll: DungeonChest is deterministic per input, and four inputs of a run differ in rolls (the catalog only; a run's inputs come from Dg.chestInput since lane hc-chest)
 		local mixed, same = 0, true
 		for seed = 1, 60 do
 			local kinds = {}

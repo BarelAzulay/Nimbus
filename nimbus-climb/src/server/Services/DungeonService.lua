@@ -28,9 +28,16 @@
 --            arrives through ProximityPromptService.PromptTriggered
 -- The treasure (bug batch 2, #14): every member owed a chest picks ONE of the alcove's chests with its E prompt (no GUI
 -- button). The prompt's ChestSlot goes to Dg.openChest(run, m, slot): a real slot, free, the member within CHEST_RANGE,
--- the member's own chest still closed. The drop is rolled from run.Seed + slot * 7919 (every chest its own roll), the
+-- the member's own chest still closed. The drop is rolled from Dg.chestInput(run, slot) (every chest its own roll), the
 -- chest part is marked Opened / OpenedBy, its prompt disabled for everyone, a glow lit. A "Chest" request without a
 -- slot opens nothing. The 45 s exit (and a member leaving in the alcove) gives the first free slot.
+-- The chest secret (held calls, lane hc-chest: F15 + "the chest seed is computable"): a chest's input is a keyed
+-- permutation of a server-only counter, the keys drawn per server from engine entropy (Util.NewRng) mixed with a GUID.
+-- The keys and the counter live in the module-local Chest table: never on St / Dg, never an attribute, a Value or a
+-- remote. So no two chests of one server's life share an input (any order of pad and restart starts), a server
+-- restart draws new keys, and nothing a client sees (user ids, run ids, floors, time) computes a roll. run.Seed keeps
+-- the base rule (pocket, waves, battle) and no longer reaches money. Dg.chestServerStart() draws a new secret (module
+-- load; the checks use it to stand for a fresh server).
 -- Wave 5 (bugs #15 / #26): a run starts with DungeonState("Enter") to every member; the members are teleported into
 -- the hall ENTER.Cover seconds later (Dg.finishEnter, under the client's voxel cover; run.Transit holds the lock
 -- meanwhile). A room's fight starts on the first Threshold crossing or WALK_IN_TIMEOUT (3 s) after enterRoom (the
@@ -808,6 +815,63 @@ local function newMember(run, player, spec, joinedRoom)
 	return member
 end
 
+----------------------------------------------------------------------
+-- The chest secret (lane hc-chest; the header's "The chest secret"): server-only, never sent
+----------------------------------------------------------------------
+local Chest = { keys = nil, n = 0, rng = nil, ROUNDS = 6, HALF = 32768 }
+
+-- a keyed Feistel permutation of [0, 2^30) (two 15-bit halves, a squaring round function, addition mod 2^15): a
+-- bijection, so distinct counters give distinct inputs; every step stays an exact integer in a double
+function Chest.perm(u)
+	local half = Chest.HALF
+	local l, r = floor(u / half) % half, u % half
+	for i = 1, Chest.ROUNDS do
+		local k = Chest.keys[i]
+		local a = (r + k) % 65521
+		local b = (a * a + floor(k / 65536)) % 65521
+		local f = (b * 40503 + k % half) % half
+		l, r = r, (l + f) % half
+	end
+	return l * half + r
+end
+
+-- a new server's chest secret: a NEW generator from engine entropy (Util.NewRng() with no seed: never the clock, a
+-- constant or a public value; never seed it, not even to steady a test), six 31-bit round keys from it mixed with a
+-- GUID's hash; the counter at 0
+function Dg.chestServerStart()
+	Chest.rng = Util.NewRng()
+	local mix = 0
+	local okG, guid = pcall(function()
+		return game:GetService("HttpService"):GenerateGUID(false)
+	end)
+	if okG and type(guid) == "string" then
+		for i = 1, #guid do
+			mix = (mix * 131 + string.byte(guid, i)) % 2147483647
+		end
+	end
+	local keys = {}
+	for i = 1, Chest.ROUNDS do
+		keys[i] = (Chest.rng:Int(0, 2147483646) + mix * (2 * i + 1)) % 2147483647
+	end
+	Chest.keys, Chest.n = keys, 0
+end
+
+-- the chest input of a run's slot: drawn once (Dg.begin draws the four slots at the start), kept in the server-only
+-- run table; a slot past CHEST_SLOTS (unreachable with MAX_PARTY <= CHEST_SLOTS) draws its own on first use
+function Dg.chestInput(run, slot)
+	run.ChestIn = run.ChestIn or {}
+	local v = run.ChestIn[slot]
+	if v == nil then
+		if not Chest.keys then
+			Dg.chestServerStart()
+		end
+		Chest.n = Chest.n + 1
+		v = Chest.perm(Chest.n)
+		run.ChestIn[slot] = v
+	end
+	return v
+end
+
 -- Dg.begin(party, readyOnly, restart) -> ok, runId | reason: reserves the pocket BEFORE any yield, builds the run, binds +
 -- teleports the members. restart (held calls I2): the record being started: the range test off (the root test stays),
 -- a refused member's one toast is the reason, the run counter moved past the ended run's chest slots (D11)
@@ -864,6 +928,10 @@ function Dg.begin(party, readyOnly, restart)
 		Transit = nil, -- true from the last press to the next room (the lock: later presses are ignored)
 		TransitSeq = 0,
 	}
+	-- the four chests' inputs, drawn from the server-only secret at the start (lane hc-chest)
+	for slot = 1, K.CHEST_SLOTS do
+		Dg.chestInput(run, slot)
+	end
 	-- members in party order: the entry checks, the team spec fixed now
 	local dropped = {}
 	for _, uid in ipairs(party.Order) do
@@ -1806,7 +1874,7 @@ function Dg.markChest(run, slot, m)
 end
 
 -- a member's boss chest (bug batch 2, #14): the member picks ONE of the alcove's chests; each chest is its own roll
--- (run seed + slot), paid once (the marks are written first). auto = the 45 s exit / a member leaving: the first free
+-- (Dg.chestInput: the server-only secret, lane hc-chest), paid once (the marks are written first). auto = the 45 s exit / a member leaving: the first free
 -- chest, no range check.
 function Dg.openChest(run, m, slot, auto)
 	local uid = m.Player.UserId
@@ -1842,7 +1910,7 @@ function Dg.openChest(run, m, slot, auto)
 	if not BC then
 		return false
 	end
-	local okC, chest = pcall(BC.DungeonChest, run.Floor, run.Seed + slot * 7919)
+	local okC, chest = pcall(BC.DungeonChest, run.Floor, Dg.chestInput(run, slot))
 	if not okC or type(chest) ~= "table" then
 		return false
 	end
@@ -3394,6 +3462,8 @@ local function onPromptTriggered(prompt, player)
 		DungeonService.Request(player, "Quit")
 	end
 end
+
+Dg.chestServerStart() -- this server's chest secret (lane hc-chest), drawn once at load
 
 function DungeonService.Init(deps)
 	if St.initialized then

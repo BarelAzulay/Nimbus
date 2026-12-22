@@ -20,7 +20,8 @@
 --   hc_i2_pay_same         GREEN ON THE BASE: a second run pays what a fresh run pays, exactly once (PAY_RECORD, made on
 --                          e0e040b0 record-first with r3's setup; its red proof: NC_HC_I2_TAMPER=<case.key>)
 --   hc_i2_pay_path         the second run of hc_i2_pay_same went through the restart, not the pad
---   hc_i2_seed_fresh       a restarted run shares no chest roll with the run it restarts (D11)
+--   hc_i2_seed_fresh       a restarted run shares no chest roll with the run it restarts (D11): its real chest inputs
+--                          (run.ChestIn, lane hc-chest) and the public seeds' spacing
 --   hc_i2_staggered        X1 to X3 [r3]: the leader at the clear keeps the lead (D4); the window opens at the last exit
 --   hc_i2_ack              X13 to X16, X24, X27 to X29, X31: the ack, the decline, their windows (OPEN and PENDING)
 --   hc_i2_begin_fail       X19 to X21: a start that fails leaves no party behind
@@ -4150,7 +4151,8 @@ local function serverScenarios()
 	------------------------------------------------------------------------------------------------
 	-- hc_i2_seed_fresh (D11: a restarted run shares no chest roll with the run it restarts)
 	------------------------------------------------------------------------------------------------
-	-- the chest inputs two runs share: a chest is rolled from (floor, seed + slot * 7919), slot 1..CHEST_SLOTS
+	-- the base formula's chest inputs two runs share, (floor, seed + slot * 7919), slot 1..CHEST_SLOTS. Since lane hc-chest
+	-- no chest reads run.Seed (the roll reads the server-only Dg.chestInput); this pins D11's spacing of the public seeds
 	function X.sharedChests(floorA, seedA, floorB, seedB)
 		local n = 0
 		if floorA == floorB then
@@ -4164,13 +4166,36 @@ local function serverScenarios()
 		end
 		return n
 	end
+	-- the real chest inputs two runs share (run.ChestIn, copied at the start; any floor: a kept input on the next floor
+	-- rolls a known neighbour)
+	function X.sharedInputs(a, b)
+		local n = 0
+		for s = 1, 4 do
+			for t = 1, 4 do
+				if a[s] ~= nil and a[s] == b[t] then
+					n = n + 1
+				end
+			end
+		end
+		return n
+	end
+	function X.chestIn(run)
+		local out = {}
+		for s = 1, 4 do
+			out[s] = type(run.ChestIn) == "table" and run.ChestIn[s] or nil
+		end
+		return out
+	end
 	function X.counter(run)
 		return tonumber(tostring(run.Id):match("^D(%d+)$"))
 	end
 	-- the restarted run against the run it came from
 	function X.seedPair(label, old, new, leader)
 		local nOld, nNew = X.counter(old), X.counter(new)
-		T.eq(X.sharedChests(old.Floor, old.Seed, new.Floor, new.Seed), 0, "seed fresh: " .. label .. ": no chest input is shared with the run it restarts")
+		T.eq(X.sharedChests(old.Floor, old.Seed, new.Floor, new.Seed), 0, "seed fresh: " .. label .. ": the public seeds share no base-formula chest input (D11's spacing; run.Seed no longer feeds a chest)")
+		local inA, inB = old.In or {}, new.In or {}
+		T.check(inA[4] ~= nil and inB[4] ~= nil and X.sharedInputs(inA, inB) == 0, "seed fresh: " .. label .. ": the run's four real chest inputs (run.ChestIn) share none with the run it restarts",
+			tostring(X.sharedInputs(inA, inB)) .. " shared")
 		T.check(nOld ~= nil and nNew ~= nil and nNew - nOld >= 4, "seed fresh: " .. label .. ": the run counter moved by at least CHEST_SLOTS", tostring(nOld) .. " -> " .. tostring(nNew))
 		T.eq(new.Seed, (leader.UserId * 31 + (nNew or 0) * 7919 + new.Floor * 131) % 2147483647, "seed fresh: " .. label .. ": the seed still follows the base rule (runSeed at the new counter)")
 	end
@@ -4179,12 +4204,14 @@ local function serverScenarios()
 		-- the comparison can fail: two runs one counter step apart share three of four chests (what the pad does today)
 		T.eq(X.sharedChests(3, 1000, 3, 1000 + 7919), 3, "seed fresh: (the comparison can fail) a made-up pair one step apart shares three chest inputs")
 		T.eq(X.sharedChests(3, 1000, 3, 1000 + 4 * 7919), 0, "seed fresh: (the comparison can pass) a made-up pair four steps apart shares none")
+		T.eq(X.sharedInputs({ 11, 12, 13, 14 }, { 21, 22, 23, 11 }), 1, "seed fresh: (the input comparison can fail) a made-up pair sharing one real input is seen")
 		local L = add(H.player("SeedLead", 2))
 		local runs = {}
 		runs[1] = H.cleared({ L }, 3, "exit")
 		if not runs[1] then
 			return
 		end
+		runs[1] = { Id = runs[1].Id, Floor = runs[1].Floor, Seed = runs[1].Seed, In = X.chestIn(runs[1]) }
 		-- "Again", "Again" (a chain of two), then "Next"
 		for i, action in ipairs({ "Again", "Again", "Next" }) do
 			advance(1.6)
@@ -4193,14 +4220,16 @@ local function serverScenarios()
 			if not T.check(ok == true and new ~= nil and new ~= runs[i], "seed fresh: \"" .. action .. "\" starts a restarted run to read", tostring(why)) then
 				return
 			end
-			runs[i + 1] = { Id = new.Id, Floor = new.Floor, Seed = new.Seed }
+			runs[i + 1] = { Id = new.Id, Floor = new.Floor, Seed = new.Seed, In = X.chestIn(new) }
 			X.seedPair("\"" .. action .. "\" #" .. i, runs[i], runs[i + 1], L)
 			H.prep(new)
 			H.toTreasure(new)
 			H.DGS().Quit(L)
 			advance(0.1)
 		end
-		T.eq(X.sharedChests(runs[1].Floor, runs[1].Seed, runs[3].Floor, runs[3].Seed), 0, "seed fresh: a chain of two \"Again\": the third run shares no chest input with the first")
+		T.eq(X.sharedChests(runs[1].Floor, runs[1].Seed, runs[3].Floor, runs[3].Seed), 0, "seed fresh: a chain of two \"Again\": the third run's public seed shares no base-formula chest input with the first's")
+		T.eq(X.sharedInputs(runs[1].In, runs[3].In), 0, "seed fresh: a chain of two \"Again\": the third run's real chest inputs share none with the first's")
+		T.eq(X.sharedInputs(runs[1].In, runs[4].In), 0, "seed fresh: the \"Next\" run's real chest inputs share none with the first run's")
 		T.check(runs[4].Floor == 4 and runs[3].Floor == 3, "seed fresh: (setup) the last restart was a \"Next\" to floor 4")
 	end)
 
@@ -5717,7 +5746,7 @@ local function serverScenarios()
 		{ 1839, 1819950628 }, -- server/Services/DungeonService: function Dg.clearFloor(
 		{ 2446, 4245949781 }, -- server/Services/DungeonService: function Dg.removeMember(
 		{ 278, 3461045077 }, -- server/Services/DungeonService: function Dg.freeChest(
-		{ 2175, 3426335132 }, -- server/Services/DungeonService: function Dg.openChest(
+		{ 2177, 3533290459 }, -- server/Services/DungeonService: function Dg.openChest( [lane hc-chest: re-recorded from a run with the table empty (evidence/chest/h1_kept_record_run.log); its one roll line reads Dg.chestInput(run, slot); the other 23 rows came out the same]
 		{ 1768, 412431328 }, -- server/Services/DungeonService: local function finishRun(run)
 		{ 1580, 1347354712 }, -- server/Services/DungeonService: local function endPayload(
 		{ 130, 1345136575 }, -- server/Services/DungeonService: local function runSeed(
@@ -5924,6 +5953,12 @@ local function serverScenarios()
 	-- hand (member i opens slot i), everybody out through the Exit prompt. got[labels[i] .. ".<number>"] per player.
 	function H.payRun(run, players, labels, got, quiet)
 		run.Seed = 7001 + run.Floor
+		-- (lane hc-chest) the chests rolled from the base formula's inputs of that seed, so PAY_RECORD stays the base's
+		-- record (the chest input is a server-only secret now: Dg.chestInput)
+		run.ChestIn = {}
+		for slot = 1, 4 do
+			run.ChestIn[slot] = run.Seed + slot * 7919
+		end
 		local from = #H.spy.list
 		local before = {}
 		for i, p in ipairs(players) do
