@@ -1697,7 +1697,18 @@ never drops below 14 px on a phone.
   you watch from the stands, and not while a window is docked) a toast is one slim line hanging under the fight's top
   card, as wide as the card and stopping short of a key beside it: its icon and a short form of its words ("Round 1:
   Obsidian Phoenix!", "Stormfang reached Lv 5!", "Storm Titan defeated!", "DASH out of glowing circles!"; a long one
-  keeps its first sentence, a repeat adds "x2"). One line at a time: a newer toast waits until the shown one has gone. Held upright, on a tablet and on a PC the column
+  keeps its first sentence, a repeat adds "x2"). One line at a time: a newer toast waits until the shown one has gone.
+  The slim line is every toast on a short phone held sideways, at one of four homes: under the fight's top card (one
+  line); under the card you watch from the stands, as wide as it (one line, stopping 8 px short of a window docked
+  meanwhile); under the menu tiles beside a docked window that hides the thumbstick (up to 2 lines, 8 px off the
+  window); else left of the currency strips at the top (up to 2 lines). It takes 2 lines only where the taller box meets
+  nothing the one-line box does not, never ends on one lone word, and shows a whole short form, never "...". While
+  others wait the shown line steps down sooner (2 s, 2.5 s for a level-up or a 2-line line, 1.5 s when 4 or more wait),
+  and up to 8 wait, none lost. Nimbus' folded tutorial tile steps aside only while a line stands over its place (also
+  when a line comes within 6 px of it). Everywhere, a level-up or evolve toast has a pale-gold body, a gold edge and a
+  green inner line and pops in place, and badges the Pets tile (the Index-found one the Index tile) with a red "!" and
+  one gold pulse; toasts are never buttons. Cloud Token gains add up into one line ("+25" then "+50": "+75 Cloud
+  Tokens"); other repeats still add "x2". Held upright, on a tablet and on a PC the column
   keeps its place, inside the screen, never on the between-round card's Leave (a toast with no room above it waits and
   shows once the card has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).
 - **In a fight the cards say it.** The Champion Ring's between-round card names the round's pay and how many pets

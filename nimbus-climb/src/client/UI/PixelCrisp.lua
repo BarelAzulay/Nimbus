@@ -72,6 +72,9 @@ function PixelCrisp.Len(px, k)
 	return n
 end
 
+-- the names of a UIScale that tweens and rests at 1 (SignKit's TWEEN_SCALES): snapEdge leaves it out
+local TWEEN_SCALES = { Pop = true, PopScale = true, FxScale = true, Punch = true, Pulse = true, Swell = true, Bounce = true }
+
 local function ownScale(obj)
 	for _, c in ipairs(obj:GetChildren()) do
 		if c:IsA("UIScale") then
@@ -270,7 +273,20 @@ local function snapEdge(stroke)
 	if type(px) ~= "number" or not host then
 		return
 	end
-	local k = PixelCrisp.ScaleAbove(host) * (ownScale(host) and ownScale(host).Scale or 1)
+	-- (lane hc-toast33) the rest scale: a tween's UIScale (TWEEN_SCALES, as SignKit's and PixelIcon's whole-px fits leave it
+	-- out) is not counted. Counted, a SignKit edge on a card mid-pop was snapped here at the pop's scale and back by
+	-- PixelIcon.WholeStroke at rest, each write firing the other's watcher without end
+	local k = 1
+	local cur = host
+	while cur and not cur:IsA("LayerCollector") do
+		if cur:IsA("GuiObject") then
+			local sc = ownScale(cur)
+			if sc and sc.Scale > 0 and not TWEEN_SCALES[sc.Name] then
+				k = k * sc.Scale
+			end
+		end
+		cur = cur.Parent
+	end
 	if k <= 0 then
 		return
 	end

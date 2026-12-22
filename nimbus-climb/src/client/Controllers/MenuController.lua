@@ -1597,6 +1597,17 @@ P5.BADGE_LIP = 3 -- the block's lip (design px)
 P5.MAX_COLS = 3 -- the tiles wrap into at most this many columns (the shortest landscape phones)
 P5.CENTRE_TOL = 0.145 -- the column never reaches into the screen middle (|dx| < 14.5% of the width: HudController's rule)
 P5.SLIDE = 0.25 -- seconds of the collapse / expand slide
+-- (lane hc-toast33, owner decision 39 part 3) a tile's attention badge: the pitch's 14 screen px block on the tile's top-right
+-- corner, [x1 - 10, y0 - 4, x1 + 4, y0 + 10] (its ink: a 12 px Sign.Red face in a 1 px wood edge), the kit's pixel bang in
+-- brown (4.8:1 on the red; the mock's white read 3.3:1); a flag (FlagTile) pulses a 2 px Sign.Gold ring 2 .. 4 px outside the
+-- tile on frames 1, 3, 5 of six PULSE_STEP s frames, once, never on a hidden tile
+P5.BADGE_INK = 14 -- screen px
+P5.BADGE_OUT_X = 4 -- screen px past the tile's right edge
+P5.BADGE_OUT_Y = 4 -- ... over its top edge
+P5.RING_IN = 2 -- screen px between the tile's box and the ring
+P5.RING_PX = 2
+P5.PULSE_STEP = 0.35
+P5.PULSE_STEPS = 6
 
 -- active (its window is open): the gold glow ring + a gold label; disabled (in a match): grey. (kit-b U8) The tiles are kit B
 -- stone tiles (NeonKit.Tile Skin "Sign"): active = the gold face, disabled = the sunk well; the skin paints its own label
@@ -1661,7 +1672,123 @@ end
 function P5.tileVisibility(entry)
 	if entry and entry.Root then
 		entry.Root.Visible = not U.ColumnHidden and not U.TilesFolded and not U.Covered
+		-- (lane hc-toast33) a flag raised while the tile was hidden pulses once it shows
+		if entry.Root.Visible and entry.PulseOwed and P5.pulse then
+			entry.PulseOwed = nil
+			task.defer(function()
+				P5.pulse(entry)
+			end)
+		end
 	end
+end
+
+-- (lane hc-toast33, owner decision 39 part 3) the tile's badge at the pitch's place and size, in whole screen px under the
+-- column's scale `s`: its 12 px face and 1 px wood edge (the ink [x1 - 10, y0 - 4, x1 + 4, y0 + 10]), the kit's 9 px pixel bang
+-- (one px a cell) in brown on the face. Again whenever the column's scale changes (relayoutMenu)
+function P5.fitBadge(entry, s)
+	local badge = entry and entry.Tile and entry.Tile.Badge
+	if not badge then
+		return
+	end
+	s = (s and s > 0) and s or 1
+	local edgePx = 1
+	local face = P5.BADGE_INK - 2 * edgePx
+	badge.AnchorPoint = Vector2.new(0, 0)
+	badge.Position = UDim2.new(1, (P5.BADGE_OUT_X - P5.BADGE_INK + edgePx) / s, 0, (edgePx - P5.BADGE_OUT_Y) / s)
+	badge.Size = UDim2.fromOffset(face / s, face / s)
+	badge.BackgroundColor3 = Theme.Sign.Red
+	local edge = badge:FindFirstChild("SignEdge")
+	if edge and edge:IsA("UIStroke") then
+		PixelIcon.WholeStroke(edge, edgePx / s)
+		edge.Color = Theme.Sign.Wood
+	end
+	local mark = badge:FindFirstChild("Mark")
+	if not (mark and mark:GetAttribute("BangPx") == 9) then
+		if mark then
+			mark:Destroy()
+		end
+		mark = PixelIcon.New(badge, "bang", 9, Theme.Sign.Text)
+		if not mark then
+			return
+		end
+		mark.Name = "Mark"
+		mark:SetAttribute("BangPx", 9)
+		mark.AnchorPoint = Vector2.new(0.5, 0)
+		mark.ZIndex = math.max(badge.ZIndex + 1, 3)
+		for _, cell in ipairs(mark:GetChildren()) do
+			if cell:IsA("GuiObject") then
+				cell.ZIndex = mark.ZIndex
+			end
+		end
+	end
+	mark.Position = UDim2.new(0.5, 0, 0, math.floor((face - 9) / 2) / s)
+end
+
+-- (lane hc-toast33) the tile shows (its gui, the column and every frame above it)
+function P5.tileShown(entry)
+	local root = entry and entry.Root
+	local gui = root and root:FindFirstAncestorWhichIsA("ScreenGui")
+	if not (gui and gui.Enabled) then
+		return false
+	end
+	local cur = root
+	while cur and cur ~= gui do
+		if cur:IsA("GuiObject") and not cur.Visible then
+			return false
+		end
+		cur = cur.Parent
+	end
+	return cur == gui
+end
+
+-- (lane hc-toast33) the tile's attention ring: four Sign.Gold strips P5.RING_PX wide, P5.RING_IN px outside the tile's box (whole
+-- screen px under the column's scale), never Active
+function P5.attnRing(entry)
+	local ring = entry.Root:FindFirstChild("AttnRing")
+	if not ring then
+		ring = makeFrame(entry.Root, "AttnRing", { Visible = false, Active = false, ZIndex = 1 })
+		for _, n in ipairs({ "T", "B", "L", "R" }) do
+			makeFrame(ring, n, { BackgroundTransparency = 0, BackgroundColor3 = Theme.Sign.Gold, Active = false, ZIndex = 1 })
+		end
+	end
+	local s = U.ColumnScale and U.ColumnScale.Scale or 1
+	s = s > 0 and s or 1
+	local o, t = (P5.RING_IN + P5.RING_PX) / s, P5.RING_PX / s
+	ring.Position = UDim2.new(0, -o, 0, -o)
+	ring.Size = UDim2.new(1, 2 * o, 1, 2 * o)
+	ring.T.Position, ring.T.Size = UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, t)
+	ring.B.Position, ring.B.Size = UDim2.new(0, 0, 1, -t), UDim2.new(1, 0, 0, t)
+	ring.L.Position, ring.L.Size = UDim2.new(0, 0, 0, 0), UDim2.new(0, t, 1, 0)
+	ring.R.Position, ring.R.Size = UDim2.new(1, -t, 0, 0), UDim2.new(0, t, 1, 0)
+	return ring
+end
+
+-- (lane hc-toast33) one pulse run: the ring on frames 1, 3, 5 of P5.PULSE_STEPS frames P5.PULSE_STEP s apart (one task.delay
+-- chain), hidden after; never while one runs, never on a hidden tile (then it is owed until the tile shows: tileVisibility)
+function P5.pulse(entry)
+	if not (entry and entry.Root) or entry.Pulsing then
+		return
+	end
+	if not P5.tileShown(entry) then
+		entry.PulseOwed = true
+		return
+	end
+	local ring = P5.attnRing(entry)
+	entry.Pulsing = true
+	entry.Root:SetAttribute("Pulsing", true)
+	local i = 0
+	local function step()
+		i = i + 1
+		if i > P5.PULSE_STEPS or not P5.tileShown(entry) or not ring.Parent or not (entry.Tile and entry.Tile.Badge and entry.Tile.Badge.Visible) then
+			ring.Visible = false
+			entry.Pulsing = nil
+			entry.Root:SetAttribute("Pulsing", nil)
+			return
+		end
+		ring.Visible = i % 2 == 1
+		task.delay(P5.PULSE_STEP, step)
+	end
+	step()
 end
 
 -- Roblox's touch thumbstick is (or will be) on screen: a touch-only device, or a screen where PlayerModule's TouchGui
@@ -2113,19 +2240,13 @@ function relayoutMenu()
 	P5.fitTabBang()
 	-- a squeezed column (short screens) grows its labels so they stay >= 14 screen px
 	local labelPx = math.min(26, math.max(18, math.ceil(14.5 / math.max(scale, 0.3))))
-	-- ... and so does the "!" of a tile's red badge (its dot grows around it)
-	local markPx = math.max(14, math.ceil(14.5 / math.max(scale, 0.3)))
+	-- (lane hc-toast33) a tile's red badge is the pitch's 14 px block with a pixel bang now (P5.fitBadge), not a grown "!"
 	for _, entry in pairs(Entries) do
 		if entry.Label then
 			entry.Label.TextSize = labelPx
 			entry.Label.Size = UDim2.new(1, 12, 0, labelPx + 2)
 		end
-		local badge = entry.Tile and entry.Tile.Badge
-		local mark = badge and badge:FindFirstChild("Mark")
-		if mark and mark:IsA("TextLabel") then
-			mark.TextSize = markPx
-			badge.Size = UDim2.fromOffset(math.max(22, markPx + 4), math.max(22, markPx + 4))
-		end
+		P5.fitBadge(entry, scale) -- (lane hc-toast33) the 14 px block on the corner, its pixel bang
 	end
 	local left = margin
 	if U.Collapsed then
@@ -4252,6 +4373,30 @@ function MenuController.SetPointed(id, on)
 		entry.Pointed = on == true
 		paintTile(entry)
 	end
+end
+
+-- (lane hc-toast33, owner decision 39 part 3: toasts are never tappable; the tile points to the window) a shown level-up /
+-- evolve toast flags "Pets", the Index-found toast "Index" (NotifyController): the tile's badge shows and the ring pulses once.
+-- Idempotent: a badge already up gives no second pulse (a ring round's three level-ups: one run). -> false while not
+-- initialized, for a missing tile and while that tile's window is open (no badge, no pulse); the Pets badge goes when Pets
+-- opens (updateMenuActive), the Index one when the reward is claimed (refreshIndexBadge: the game's rule)
+function MenuController.FlagTile(id)
+	if not initialized then
+		return false
+	end
+	local entry = Entries[id]
+	if not (entry and entry.Tile and entry.Tile.Badge) then
+		return false
+	end
+	if (id == "Pets" and P5.petsOpen()) or (id == "Index" and indexOpen()) then
+		return false
+	end
+	local was = entry.Tile.Badge.Visible == true
+	entry.SetBadge(true)
+	if not was then
+		P5.pulse(entry)
+	end
+	return true
 end
 
 -- Opens the Food Machine list (CareController) with that pet copy first (key; nil = the garden pets first).

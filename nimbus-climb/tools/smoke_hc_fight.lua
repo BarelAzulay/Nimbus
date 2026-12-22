@@ -6888,6 +6888,118 @@ local function clientScenarios()
 		KC.flushErrors("hc_i16_watch_wide")
 	end)
 
+
+	----------------------------------------------------------------------------------------------------------------
+	-- (lane hc-toast33, owner decision 39 part 1; S2, S6-S9) hc_t33_home_watch: a watched raid or duel on a short landscape
+	-- touch phone: the toast is the slim line under the watch card, as wide as its body, its box 8 px under the card's ink
+	-- (6 px of air and the line's 2 px edge), one line, the tile never stepping aside for it; a Pet Index docked meanwhile caps
+	-- its right end 8 px off the window. The pitch's boxes (bplus_measures.json, screen px), +-0.5
+	----------------------------------------------------------------------------------------------------------------
+	S.hc_t33_home_watch = guarded("hc_t33_home_watch", function()
+		local I = i16Kit()
+		local FRAME_W = 1 / 30
+		local PINS = {
+			["640x360 raid"] = { 167.2, 213.6, 473.6 }, ["640x360 duel"] = { 167.2, 165.6, 473.6 }, ["667x375 raid"] = { 167.2, 213.6, 500 },
+			["896x414 duel"] = { 249.6, 165.6, 588 }, ["896x414 raid"] = { 218.8, 192.8, 618.8 }, ["720x360 raid"] = { 167.2, 192.8, 553.6 },
+			["740x360 raid"] = { 170.4, 192.8, 570.4 }, ["700x394 raid"] = { 118, 192.8, 518 }, ["720x405 raid"] = { 130, 192.8, 530 },
+			["732x412 raid"] = { 136.8, 192.8, 536.8 }, ["736x414 raid"] = { 138.8, 192.8, 538.8 }, ["824x412 raid"] = { 182.8, 192.8, 582.8 },
+			["926x428 raid"] = { 233.6, 192.8, 633.6 }, ["932x430 raid"] = { 236.8, 192.8, 636.8 }, ["844x390 raid"] = { 189.2, 192.8, 589.2 },
+			["851x393 raid"] = { 193.2, 192.8, 593.2 },
+		}
+		-- (the line's box is on whole screen px: the stack's PixelCrisp snap; the card's body need not be)
+		local function near(a, b)
+			return math.abs(a - b) <= 1 + 1e-6
+		end
+		local CASES = {
+			{ 640, 360, "raid", true }, { 640, 360, "duel", true }, { 640, 360, "raid", false }, { 667, 375, "raid", true }, { 667, 375, "raid", false },
+			{ 896, 414, "duel", true }, { 896, 414, "raid", true }, { 720, 360, "raid", true }, { 740, 360, "raid", true }, { 780, 360, "raid", true },
+			{ 800, 360, "raid", true }, { 700, 394, "raid", true }, { 720, 405, "raid", true }, { 732, 412, "raid", true }, { 736, 414, "raid", true },
+			{ 824, 412, "raid", true }, { 926, 428, "raid", true }, { 932, 430, "raid", true }, { 844, 390, "raid", true }, { 851, 393, "raid", true },
+		}
+		for _, c in ipairs(CASES) do
+			local w, h, mode, tutorial = c[1], c[2], c[3], c[4]
+			at(w, h, true, "t33 watch " .. mode .. (tutorial and " (tutorial)" or ""), function(tag)
+				local folded, saved = false, nil
+				if tutorial then
+					local _
+					_, folded, saved = I.stripUp()
+				else
+					saved = (I.TC and type(I.TC.GetState) == "function") and I.TC.GetState() or nil
+					KC.toClient("TutorialState", I.tutorialOffState())
+					KC.advance(1.2)
+				end
+				local raid = mode == "raid"
+				local b = raid and battle("Raid", { Watch = true }) or battle("Spectate", { Seconds = 1.5 })
+				if T.check(b ~= nil and part("TopCard") ~= nil and shown(part("TopCard")), tag .. ": (setup) the watch card shows") then
+					I.frames(b, 0.5)
+					local top = part("TopCard")
+					local body, cardInk = rect(top), inkOf(top)
+					for _, key in ipairs({ { "+25 Cloud Tokens", "token" }, { "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "good" } }) do
+						KC.toClient("Notify", key[1], key[2], 4)
+						local aside = 0
+						I.frames(b, 0.9, function()
+							local g = I.guideNow()
+							if tutorial and g.Kind == "hidden" then
+								aside = aside + 1
+							end
+						end)
+						local xs = toasts()
+						local x = xs[1]
+						if T.check(#xs == 1, tag .. " '" .. key[1] .. "': one line shows", tostring(#xs)) then
+							local card = x.Card
+							local r = rect(card)
+							T.info(fmt("%s '%s': line %s '%s' home %s lines %s; card body %s ink %s", tag, key[1], show(r), x.Text, tostring(card:GetAttribute("SlimHome")),
+								tostring(card:GetAttribute("SlimLines")), show(body), show(cardInk)))
+							T.check(card:GetAttribute("FightStrip") == true and card:GetAttribute("SlimHome") == "watch" and card:GetAttribute("SlimLines") == 1,
+								tag .. " '" .. key[1] .. "': (part 1) the watch home's slim line, one line", tostring(card:GetAttribute("SlimHome")))
+							T.check(near(r.X, body.X) and near(r.R, body.R) and near(r.Y, cardInk.B + 8) and near(r.B - r.Y, 32),
+								tag .. " '" .. key[1] .. "': as wide as the card's body, 8 px under its ink, 32 px tall", show(r) .. " want " .. fmt("%.1f,%.1f..%.1f", body.X, cardInk.B + 8, body.R))
+							local pin = PINS[w .. "x" .. h .. " " .. mode]
+							if pin then
+								-- (the pitch's boxes come from the dump world's watch card; the smoke world's card is laid out wider:
+								-- the rule above is the pin here, the pitch's boxes are compared in the renders, WAVE 5)
+								T.info(fmt("%s '%s': the pitch's box %g,%g..%g; here %s", tag, key[1], pin[1], pin[2], pin[3], show(r)))
+							end
+							local hud = pg():FindFirstChild("NimbusHud")
+							local v = hud and hud:FindFirstChild("Vitals", true)
+							T.check(not (v and shown(v) and v.AbsoluteSize.X > 4 and apart(inkOf(card), inkOf(v)) < 4 - 0.05), tag .. " '" .. key[1] .. "': 4 px off the vitals")
+							T.check(aside == 0, tag .. " '" .. key[1] .. "': the tile never steps aside for the line", tostring(aside))
+						end
+						I.frames(b, 4.5)
+					end
+					-- a Pet Index docked during the watch caps the line's right end
+					KC.toClient("OpenPanel", "Index", nil)
+					I.frames(b, 1.2)
+					local docks = I.dockBoxes and I.dockBoxes() or {}
+					KC.toClient("Notify", "+25 Cloud Tokens", "token", 4)
+					I.frames(b, 0.9)
+					local x = toasts()[1]
+					local winX0 = nil
+					for _, d in ipairs(docks) do
+						winX0 = math.min(winX0 or math.huge, d.X or d.x0 or math.huge)
+					end
+					local topNow = part("TopCard")
+					if x and winX0 and winX0 < math.huge and topNow and shown(topNow) then
+						local r = rect(x.Card)
+						T.check(r.R <= winX0 - 8 + 0.5, tag .. ": with the Pet Index docked the line ends 8 px left of the window", show(r) .. fmt(" window x0 %.1f", winX0) .. " home " .. tostring(x.Card:GetAttribute("SlimHome")) .. " card " .. show(rect(topNow))
+							.. " battle " .. tostring(game:GetService("Players").LocalPlayer:GetAttribute("InBattle")))
+					else
+						T.info(tag .. ": the docked-window case was not read (" .. tostring(x ~= nil) .. ", " .. tostring(winX0) .. ")")
+					end
+					pcall(I.closeWindows)
+					I.endWatch(b, raid)
+					KC.advance(1.5)
+				end
+				if tutorial then
+					I.putBack(folded, saved)
+				else
+					KC.toClient("TutorialState", saved or I.tutorialOffState())
+					KC.advance(1.2)
+				end
+			end)
+		end
+		KC.flushErrors("hc_t33_home_watch")
+	end)
 	return S
 end
 

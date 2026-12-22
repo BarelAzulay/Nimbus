@@ -1,0 +1,2014 @@
+-- smoke_hc_toast33.lua: the held-calls lane `hc-toast33` (owner decision 39: "B+ everywhere, all five parts; S9 B+, S10 Keep,
+-- S11 B+"; .superpowers/held-calls/PLAN_hc-toast33.md). The pitch: pitch5/page/index.html, its measures
+-- pitch5/bplus/bplus_measures.json (screen px, Roblox's top bar included) and the mock's rule (bplus_mock.option_BP).
+-- Registered on its own hc(...) line in tools/smoke.py: the client world (PC, tablet, portrait) and the phone world.
+--   hc_t33_home_top   (part 1) nothing docked, no battle, a short landscape touch phone: the slim line at the column's first
+--                     slot (640x360 276,70..476; 667x375 303,70..503; 844x390 480,70..680), FightStrip / SlimHome "top", one line
+--                     at a time (a second one waits), clear of the keys and the menu tiles; plain play at 568x320 .. 932x430
+--                     inside the screen and clear; a phone turned to portrait and back shows every line in send order
+--   hc_t33_home_dock  (part 1; S3, S4, S5, S15) beside a docked window that hides the thumbstick (footFree): from the menu
+--                     box's left edge, 8 px under the menu tiles' ink, at most 320 px wide and 8 px off the window (568x320
+--                     20,214.1..176; 640x360 20,234.1..200; 667x375 20,242.1..209; 736x414 20,320.3..238; 780x360
+--                     20,234.1..282); a bare dock that keeps the thumbstick keeps the column; a line re-homes when the window
+--                     opens and closes, never over the window
+--   hc_t33_home_keep  (S10 Keep) PC, tablet and portrait: the column as built, its rects equal the base record
+--                     (tools/fixtures/hc_t33_keep_base.txt, taken on held-calls 279393d1 by record mode NC_HC_T33_RECORD=1)
+--   hc_t33_lines      (part 1, ifPicked 1-2) the real words at their homes: the pitch's line counts and forms (the strict
+--                     measure: one-line widths of the Toast face with its spare), never "Power" / "Health" / "Speed", never a
+--                     "...", never 3 lines, a 2-line line never ending on one word; a device-words change and a resize re-fit
+--   hc_t33_live57     the 57 live toasts of smoke_pt_a.lua's LIVE (the copy guarded against the file) at the top and the dock
+--                     home, 640x360 and 667x375: whole, TextFits, at most 2 lines, no "..."
+--   hc_t33_lone_word  (#51, client world) the column's cards never end on one lone word where narrowing the label by up to
+--                     24 design px gives the last line two words; never narrowed more
+--   hc_t33_tier       (part 2) a level-up / evolve line: the face Sign.Selected, edge Sign.Gold, bevel GoldLight / GoldLip,
+--                     the TierFrame (2 px Sign.GrassLip), Tier; the pop 0.9 -> 1.1 -> 1.0 in place about the centre; a repeat
+--                     flashes back to Sign.Selected; plain lines keep the stone look
+--   hc_t33_fade       (#55) the finish parts fade with the face: none shows while the face is clear
+--   hc_t33_badge      (part 3) a shown level-up badges Pets (the 14 px block, the gold ring on frames 1, 3, 5), the Index-found
+--                     line badges Index; not while Pets is open; one pulse run for a burst; the folded tab; a hidden tile
+--   hc_t33_no_tap     (part 3) no toast takes a tap: no button and no Active part in NimbusNotify, none under the line
+--   hc_t33_queue      (part 4) S14's burst: all five in order with the page's dwells; eight waiting: none dropped, the caps;
+--                     lone times; never longer; the cap 8
+--   hc_t33_addup      (part 5) Cloud Token gains add up (a shown line, a waiting entry), "x2" for the rest; no attribute moves
+--   hc_t33_leftovers  (#17, #48) TutorialController's source pins; S11 (the dare panel, step 5) whole and clear
+--   hc_t33_pc         (parts 2, 4, 5 on the column, 1280x720) the tier look on the column card, the column's times as built,
+--                     the add-up on the column
+-- Red on held-calls 279393d1 (evidence/toast33/t_*_red_on_base.log). Plain Lua 5.1 syntax only. Deterministic: mock clock
+-- only; the viewport, the input, the windows and the tutorial are put back.
+
+local T = SmokeCommon.T
+local guarded = SmokeCommon.guarded
+
+local fmt = string.format
+
+local RECORD = "tools/fixtures/hc_t33_keep_base.txt"
+local RECORD_VAR = "NC_HC_T33_RECORD"
+
+local function recordMode()
+	return type(os) == "table" and type(os.getenv) == "function" and os.getenv(RECORD_VAR) == "1"
+end
+
+local function readLines(path)
+	local fh = io.open(path, "rb")
+	if not fh then
+		return nil
+	end
+	local text = (fh:read("*a") or ""):gsub("\r\n", "\n")
+	fh:close()
+	if text ~= "" and text:sub(-1) ~= "\n" then
+		text = text .. "\n"
+	end
+	local out = {}
+	for line in text:gmatch("([^\n]*)\n") do
+		out[#out + 1] = line
+	end
+	return out
+end
+
+local function readFile(path)
+	local fh = io.open(path, "rb")
+	if not fh then
+		return nil
+	end
+	local text = fh:read("*a")
+	fh:close()
+	return text
+end
+
+-- smoke_pt_a.lua's LIVE, copied in its order (hc_t33_live57 checks the copy against the file)
+local LIVE = {
+	"You're in the Easy climb! Press Leave to step out.", "Easy: Serpent course", "Go! Climb together.", "Checkpoint 1/4 reached!",
+	"Checkpoint 2/4 reached!", "Checkpoint 3/4 reached!", "Checkpoint 4/4 reached!", "You made it! Wait for your team.",
+	"Basics complete! +100 Tokens from Nimbus", "Built Pet Garden!", "Put pets in your Pet Garden: they eat and pop out rainbow coins!",
+	"Not enough Cash: need $15K", "Mallow Kitten is working in your Garden! It left your side: one job at a time.", "Built Berry Farm! (-$15)",
+	"Not enough Cash: need $120", "DEV: tokens needs a whole number, like /tokens 50000", "DEV: berries needs a whole number, like /berries 50000",
+	"DEV: +50,000 Cloud Tokens", "DEV: +5,000 Berries", "Basket full! Feed your pets",
+	"Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index.", "Pet Index: every Mythic pet found! Claim 5,000 tokens in the Index.",
+	"Pet Index: every Secret pet found! Claim 10,000 tokens in the Index.", "DEV: you got 34 new pets: all 35 are yours!",
+	"Phantom Kitsune is working in your Garden!", "Built Food Machine! (-$120)", "Home tutorial complete! +$1,000 Cash from Nimbus",
+	"Mallow Kitten ate 40 berries: +5 XP (5/20 to Lv 2)", "Welcome to the Battle Arena!", "Team 1 saved.",
+	"Stormfang reached Lv 2! Power 73, Health 416, Speed 215", "Obsidian Phoenix reached Lv 2! Power 67, Health 371, Speed 200",
+	"Magma Cub reached Lv 2! Power 67, Health 405, Speed 129", "Battle tutorial complete! +500 Tokens from Nimbus",
+	"You fight Frost Wyrm (Starter tier)! DASH out of glowing circles and lines.", "The boss won this time. +10 tokens",
+	"+$6,213 Cash! Day 1 of 7", "+$3,106 Cash! 10 min played", "You're the trainer: cheer your pet on from the podium!",
+	"Champion Ring, round 1: Pebble Pup! F = target, E = element, Q = special, Shift = dash", "Round 1 won! +$246, +33 XP (new record: x3 Cash!)",
+	"Stormfang reached Lv 3! Power 82, Health 465, Speed 234", "Obsidian Phoenix reached Lv 3! Power 75, Health 414, Speed 218",
+	"Magma Cub reached Lv 3! Power 75, Health 452, Speed 140", "Round 2 won! +$264, +56 XP (new record: x3 Cash!)",
+	"Stormfang reached Lv 4! Power 91, Health 517, Speed 254", "Obsidian Phoenix reached Lv 4! Power 84, Health 461, Speed 237",
+	"Magma Cub reached Lv 4! Power 84, Health 503, Speed 152", "Round 3 won! +$279, +79 XP (new record: x3 Cash!)",
+	"Round 4 won! +$294, +102 XP (new record: x3 Cash!)", "Stormfang reached Lv 5! Power 101, Health 573, Speed 273",
+	"Obsidian Phoenix reached Lv 5! Power 93, Health 511, Speed 255", "Magma Cub reached Lv 5! Power 93, Health 558, Speed 164",
+	"Round 5 won! +$309, +125 XP (new record: x3 Cash!)", "Round 6 won! +$324, +148 XP (new record: x3 Cash!)", "You left the Champion Ring.",
+	"Run over after round 7: 6 wins, +$1,716, +543 XP. New record: round 6!",
+}
+
+-- the dump_gui t33say keys (PLAN Task 0)
+local SAY = {
+	tok25 = { "+25 Cloud Tokens", "token" },
+	tok30p = { "+30 Cloud Tokens (pets +5)", "token" },
+	poor = { "Not enough Cloud Tokens", "bad" },
+	cp = { "Checkpoint 2/4 reached!", "good" },
+	lv = { "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "good" },
+	evo = { "Pebble Pup reached Lv 20: Ready to evolve! Power 312, Health 1.2K, Speed 98", "good" },
+	max = { "Frostling Penguin reached Lv 20 (max): Ready to evolve! Power 3.12K, Health 12.5K, Speed 980", "good" },
+	index = { "Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index.", "good" },
+}
+
+local function serverScenarios()
+	return {}
+end
+
+local function clientScenarios()
+	local S = {}
+	local KC = _G.KC
+	local UIS = game:GetService("UserInputService")
+	local lp = game:GetService("Players").LocalPlayer
+	local MIN_GAP = 4 -- (look_pins' MIN_GAP: the kit's ink gap, screen px)
+	local FRAME = 1 / 30
+
+	local function req(path)
+		local inst = Mock.GetPath(path)
+		local ok, mod = false, nil
+		if inst then
+			ok, mod = pcall(require, inst)
+		end
+		return (ok and type(mod) == "table") and mod or nil
+	end
+	local function shared(name)
+		return req(ROOTS.shared .. "/" .. name)
+	end
+	local function client(path)
+		return (KC and KC.M and KC.M[path:match("[^/]+$")]) or req(ROOTS.client .. "/" .. path)
+	end
+	local function pg()
+		return lp:FindFirstChildOfClass("PlayerGui")
+	end
+	local function find(root, name)
+		for _, d in ipairs(root and root:GetDescendants() or {}) do
+			if d.Name == name then
+				return d
+			end
+		end
+		return nil
+	end
+	local function shown(obj)
+		local cur = obj
+		while cur and not cur:IsA("LayerCollector") do
+			if cur:IsA("GuiObject") and not cur.Visible then
+				return false
+			end
+			cur = cur.Parent
+		end
+		return cur ~= nil and (not cur:IsA("ScreenGui") or cur.Enabled)
+	end
+	local function scaleOf(o)
+		local s, cur = 1, o
+		while cur and not cur:IsA("LayerCollector") do
+			if cur:IsA("GuiObject") then
+				for _, c in ipairs(cur:GetChildren()) do
+					if c:IsA("UIScale") and c.Scale > 0 then
+						s = s * c.Scale
+					end
+				end
+			end
+			cur = cur.Parent
+		end
+		return s
+	end
+	-- an object's box in screen px (Roblox's top bar included)
+	local function rect(obj)
+		local gui = obj:FindFirstAncestorWhichIsA("LayerCollector")
+		local dy = (gui and gui:IsA("ScreenGui") and not gui.IgnoreGuiInset) and (Mock.TopInset or 0) or 0
+		local p, s = obj.AbsolutePosition, obj.AbsoluteSize
+		return { X = p.X, Y = p.Y + dy, R = p.X + s.X, B = p.Y + s.Y + dy }
+	end
+	local function ink(obj)
+		local r = rect(obj)
+		local st = obj:FindFirstChildOfClass("UIStroke")
+		if st and st.Enabled and st.ApplyStrokeMode == Enum.ApplyStrokeMode.Border and st.Transparency < 0.99 then
+			local e = st.Thickness * scaleOf(obj)
+			r = { X = r.X - e, Y = r.Y - e, R = r.R + e, B = r.B + e }
+		end
+		return r
+	end
+	local function show(r)
+		return r and fmt("%.1f,%.1f..%.1f,%.1f", r.X, r.Y, r.R, r.B) or "nil"
+	end
+	local function air(a, b)
+		return math.max(b.X - a.R, a.X - b.R, b.Y - a.B, a.Y - b.B)
+	end
+	local function onScreen(r, w, h)
+		return r.X >= -0.5 and r.Y >= -0.5 and r.R <= w + 0.5 and r.B <= h + 0.5
+	end
+	local function near(a, b, tol)
+		return math.abs(a - b) <= (tol or 0.5) + 1e-6
+	end
+	local function draws(o)
+		if o.BackgroundTransparency < 0.99 then
+			return true
+		end
+		local st = o:FindFirstChildOfClass("UIStroke")
+		if st and st.Enabled and st.Transparency < 0.99 then
+			return true
+		end
+		if (o:IsA("ImageLabel") or o:IsA("ImageButton")) and o.Image ~= "" and o.ImageTransparency < 0.99 then
+			return true
+		end
+		return (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text ~= "" and o.TextTransparency < 0.99
+	end
+	local function NC()
+		return client("Controllers/NotifyController")
+	end
+	local function waiting()
+		local nc = NC()
+		local ok, n = pcall(function()
+			return nc.Waiting()
+		end)
+		return (ok and tonumber(n)) or 0
+	end
+
+	-- the shown toast cards -> { { Card, Label, Text, Of (the whole text a slim line shortens), Box, Ink, Slim, Home, Lines,
+	-- Tier } } (top to bottom)
+	local function toasts()
+		local out = {}
+		local gui = pg():FindFirstChild("NimbusNotify")
+		for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+			if d.Name == "Toast" and d:IsA("GuiObject") and shown(d) and d.AbsoluteSize.Y > 0 then
+				local l = d:FindFirstChild("Text")
+				out[#out + 1] = {
+					Card = d, Label = l, Text = l and tostring(l.Text) or "", Of = d:GetAttribute("StripOf") or (l and tostring(l.Text)) or "",
+					Box = rect(d), Ink = ink(d), Slim = d:GetAttribute("FightStrip") == true, Home = d:GetAttribute("SlimHome"),
+					Lines = d:GetAttribute("SlimLines"), Tier = d:GetAttribute("Tier") == true,
+				}
+			end
+		end
+		table.sort(out, function(a, b)
+			return a.Box.Y < b.Box.Y
+		end)
+		return out
+	end
+	local function send(key, dur)
+		local s = SAY[key]
+		if s then
+			KC.toClient("Notify", s[1], s[2], dur or 8)
+		else
+			KC.toClient("Notify", key, "good", dur or 8)
+		end
+	end
+	-- every toast gone (shown or waiting)
+	local function clear()
+		for _ = 1, 80 do
+			if #toasts() == 0 and waiting() == 0 then
+				break
+			end
+			KC.advance(0.5)
+		end
+		KC.advance(0.6)
+	end
+
+	-- the real text widths: Theme.Measure at the faces' advance widths (with each role's spare: the strict measure the
+	-- pitch's mock used), and the labels wrap at the real widths (TextBounds / TextFits) -> restore()
+	local function up(fn, name)
+		if type(fn) ~= "function" or not debug or not debug.getupvalue then
+			return nil
+		end
+		local i = 1
+		while true do
+			local n, v = debug.getupvalue(fn, i)
+			if n == nil then
+				return nil
+			end
+			if n == name then
+				return v, i
+			end
+			i = i + 1
+		end
+	end
+	local function flush()
+		local j = rawget(_G, "jit")
+		if type(j) == "table" and type(j.flush) == "function" then
+			pcall(j.flush)
+		end
+	end
+	local function realText()
+		local Theme = shared("Theme")
+		local mockMeasure = Theme.Measure
+		Theme.Measure = function(text, role, size, width)
+			if (tonumber(width) == nil or tonumber(width) >= 4096) and not tostring(text):find("\n") then
+				local font, spare = role, 1
+				text = tostring(text or "")
+				if type(role) == "string" and Theme.Fonts[role] then
+					font, spare = Theme.Fonts[role], Theme.MeasureSpare[role] or 1
+					if Theme.CapsRoles[role] then
+						text = Theme.Caps(text)
+					end
+				end
+				local w = typeof(font) == "EnumItem" and SmokeCommon.RealWidth(text, tonumber(size) or 14, font, true) or nil
+				if w then
+					return Vector2.new(math.ceil(w * spare), tonumber(size) or 14)
+				end
+			end
+			return mockMeasure(text, role, size, width)
+		end
+		local function realExtent(inst, limit)
+			local text = tostring(inst.Text or "")
+			if inst.RichText then
+				text = text:gsub("<[^>]*>", "")
+			end
+			local size = tonumber(inst.TextSize) or 14
+			local font = (type(Theme.FontOf) == "function" and Theme.FontOf(inst)) or inst.Font
+			local function width(s)
+				return SmokeCommon.RealWidth(s, size, font) or (#s * size * 0.5)
+			end
+			local space = width(" ")
+			local maxW, lines = 0, 0
+			for raw in (text .. "\n"):gmatch("([^\n]*)\n") do
+				local full = width(raw)
+				if limit and limit > 0 and full > limit + 0.01 then
+					local cur, rows = 0, 1
+					for word in raw:gmatch("%S+") do
+						local wl = width(word)
+						if cur > 0 and cur + space + wl > limit then
+							rows = rows + 1
+							maxW = math.max(maxW, cur)
+							cur = 0
+						end
+						cur = (cur > 0) and (cur + space + wl) or wl
+					end
+					maxW = math.max(maxW, cur)
+					lines = lines + rows
+				else
+					maxW = math.max(maxW, full)
+					lines = lines + 1
+				end
+			end
+			return maxW, lines * size * (tonumber(inst.LineHeight) or 1)
+		end
+		local computeBox = up(Mock.GuiBox, "computeBox")
+		local placeIn = up(computeBox, "placeIn")
+		local resolveSize = up(placeIn, "resolveSize")
+		local measureContent = up(resolveSize, "measureContent")
+		local original, index = up(measureContent, "textExtent")
+		local originalPublic = Mock.TextExtent
+		local oldClamp = Mock.ClampWrappedLines
+		Mock.ClampWrappedLines = true
+		if index then
+			debug.setupvalue(measureContent, index, realExtent)
+		end
+		Mock.TextExtent = realExtent
+		Mock.GuiEpoch = (Mock.GuiEpoch or 0) + 1
+		flush()
+		return function()
+			if index then
+				debug.setupvalue(measureContent, index, original)
+			end
+			Mock.TextExtent = originalPublic
+			Mock.ClampWrappedLines = oldClamp
+			Theme.Measure = mockMeasure
+			Mock.GuiEpoch = (Mock.GuiEpoch or 0) + 1
+			flush()
+		end
+	end
+	-- a text's one-line width at the toast's 18 px in design px (the strict measure: Theme.Measure, the face's spare)
+	local function strictW(text)
+		local Theme = shared("Theme")
+		local ok, m = pcall(Theme.Measure, text, "Toast", 18)
+		return (ok and typeof(m) == "Vector2") and m.X or (#text * 9)
+	end
+	-- `text` wrapped greedily at `room` design px by the strict one-line widths -> its lines
+	local function wrapStrict(text, room)
+		local lines, cur = {}, ""
+		for word in tostring(text):gmatch("%S+") do
+			local try = (cur == "") and word or (cur .. " " .. word)
+			if cur == "" or strictW(try) <= room then
+				cur = try
+			else
+				lines[#lines + 1] = cur
+				cur = word
+			end
+		end
+		if cur ~= "" then
+			lines[#lines + 1] = cur
+		end
+		return lines
+	end
+	local function words(s)
+		return select(2, tostring(s):gsub("%S+", ""))
+	end
+	-- the lines a label's text takes at its own width (the label's own wrap: Mock.TextExtent, real widths when realText is on)
+	local function labelLines(l)
+		if not l then
+			return 0
+		end
+		local k = scaleOf(l)
+		local _, h = Mock.TextExtent(l, l.AbsoluteSize.X / math.max(k, 1e-6))
+		local lineH = l.TextSize * (l.LineHeight or 1)
+		return math.max(1, math.floor(h / lineH + 0.5))
+	end
+	-- a label's design width (its AbsoluteSize over its scale)
+	local function designW(l)
+		return l.AbsoluteSize.X / math.max(scaleOf(l), 1e-6)
+	end
+
+	local function closeAll()
+		for _, name in ipairs({ "Controllers/PetsController", "Controllers/IndexController", "Controllers/MenuController",
+			"Controllers/DailyController", "Controllers/ShopController", "Controllers/ArenaController", "Controllers/CareController",
+			"Controllers/DungeonController", "Controllers/RaidGateController" }) do
+			local m = client(name)
+			if m and type(m.Close) == "function" then
+				pcall(m.Close, true)
+			end
+		end
+		local MMC = client("Controllers/MainMenuController")
+		if MMC and type(MMC.CloseWindows) == "function" then
+			pcall(MMC.CloseWindows)
+		end
+		KC.advance(0.6)
+	end
+	local function openDocks()
+		local NK = client("UI/NeonKit")
+		local ok, docks = pcall(function()
+			return NK.OpenDocks()
+		end)
+		local out = {}
+		for _, d in ipairs((ok and type(docks) == "table") and docks or {}) do
+			out[#out + 1] = { X = d.x0, Y = d.y0, R = d.x1, B = d.y1 }
+		end
+		return out
+	end
+	local WINDOWS = {
+		feed = function()
+			client("Controllers/CareController").Open("Feed", { Slot = 4 })
+		end,
+		garden = function()
+			client("Controllers/CareController").Open("Garden", { Slot = 4 })
+		end,
+		index = function()
+			KC.toClient("OpenPanel", "Index", nil)
+		end,
+		dungeon = function()
+			KC.toClient("OpenPanel", "Dungeon", { Floor = 3 })
+		end,
+	}
+
+	-- the tutorial
+	local function tutorialPayload(index)
+		local Steps = shared("TutorialSteps")
+		local Config = shared("Config")
+		local list = Steps.Steps
+		index = math.max(1, math.min(#list, index))
+		local step = list[index]
+		local cfg = Config.Tutorial or {}
+		local text = tostring(step.Text or "")
+		text = (text:gsub("{GiftTokens}", tostring(cfg.GiftTokens or 0)))
+		text = (text:gsub("{FinishTokens}", tostring((cfg.FinishReward or {}).Tokens or 0)))
+		text = (text:gsub("{RaidMinutes}", "20"))
+		return { Step = index, Total = #list, Id = step.Id, Title = step.Title, Text = text, Target = step.Target, Chapter = step.Chapter or 1,
+			CompleteOn = step.CompleteOn, Hint = step.Hint, Button = step.Button, AlsoNext = step.AlsoNext == true, Gift = step.Gift == true,
+			Done = false, Completed = false, Skipped = false, Reward = 0 }
+	end
+	local function tutorialOff()
+		local n = #shared("TutorialSteps").Steps
+		KC.toClient("TutorialState", { Step = n, Total = n, Id = "done", Text = "", Done = true, Completed = false, Skipped = true, Reward = 0 })
+		KC.advance(1)
+	end
+	local function guideParts()
+		local gui = pg():FindFirstChild("NimbusTutorial")
+		local root = gui and gui:FindFirstChild("TutorialPanel")
+		return { Gui = gui, Root = root, Main = find(root, "Main"), Fold = find(root, "Fold"), Portrait = find(root, "Portrait") }
+	end
+	local function tutorialFolded(index)
+		local g0 = guideParts()
+		if g0.Fold and g0.Main and shown(g0.Main) then
+			Mock.Click(g0.Fold)
+			KC.advance(0.5)
+		end
+		tutorialOff()
+		KC.toClient("TutorialState", tutorialPayload(index))
+		KC.advance(3)
+		local g = guideParts()
+		if g.Fold and g.Main and shown(g.Main) then
+			Mock.Click(g.Fold)
+			KC.advance(1)
+		end
+	end
+	local function tutorialState()
+		local TC = client("Controllers/TutorialController")
+		return (TC and type(TC.GetState) == "function") and TC.GetState() or nil
+	end
+	-- fn() with the tutorial off ("off") or folded on a step (a number), put back after
+	local function withTutorial(mode, fn)
+		local saved = tutorialState()
+		if mode == "off" then
+			tutorialOff()
+		else
+			tutorialFolded(mode)
+		end
+		local ok, err = pcall(fn)
+		if saved then
+			KC.toClient("TutorialState", saved)
+			KC.advance(1)
+		else
+			tutorialOff()
+		end
+		if not ok then
+			error(err, 0)
+		end
+	end
+
+	-- a touch phone at w x h in the lobby (no match, no battle, every window closed), RUN and DASH up, the real text widths
+	local function at(w, h, label, fn)
+		local Config = shared("Config")
+		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = true, false, false
+		Mock.SetViewport(w, h)
+		lp:SetAttribute(Config.Attr.InMatch, false)
+		lp:SetAttribute(Config.Attr.InBattle or "InBattle", nil)
+		KC.toClient("MatchState", nil)
+		KC.toClient("PartyState", nil)
+		closeAll()
+		local MC = client("Controllers/MovementController")
+		local mobile = pg():FindFirstChild("MobileControls")
+		local keys = nil
+		if not (mobile and mobile.Enabled) and MC and type(MC._TouchButtons) == "function" then
+			keys = MC._TouchButtons(true)
+		end
+		local restore = realText()
+		KC.advance(1.2)
+		clear()
+		local tag = fmt("%s %dx%d", label, w, h)
+		local ok, err = pcall(fn, tag)
+		T.check(ok, tag .. ": the check ran", tostring(err))
+		clear()
+		restore()
+		closeAll()
+		if keys ~= nil then
+			MC._TouchButtons(false)
+		end
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
+		Mock.SetViewport(old[1], old[2])
+		KC.advance(0.6)
+	end
+	-- a screen of the client world (PC, tablet, portrait phone)
+	local function atClient(w, h, touch, label, fn)
+		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = touch, not touch, not touch
+		Mock.SetViewport(w, h)
+		closeAll()
+		local restore = realText()
+		KC.advance(1.2)
+		clear()
+		local tag = fmt("%s %dx%d", label, w, h)
+		local ok, err = pcall(fn, tag)
+		T.check(ok, tag .. ": the check ran", tostring(err))
+		clear()
+		restore()
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
+		Mock.SetViewport(old[1], old[2])
+		KC.advance(0.6)
+	end
+
+	-- the things a line keeps MIN_GAP of ink off: the touch keys, the menu tiles (their roots' ink), the shown vitals -> problems
+	local function menuTiles()
+		local out = {}
+		local gui = pg():FindFirstChild("NimbusMenu")
+		for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+			if d:IsA("GuiObject") and (d.Name:sub(1, 6) == "Entry_" or d.Name:sub(1, 5) == "Gear_") and shown(d) and d.AbsoluteSize.X > 4 then
+				out[#out + 1] = { Name = d.Name, Obj = d, Ink = ink(d) }
+			end
+		end
+		return out
+	end
+	local function clearOf(x)
+		local bad = {}
+		local mobile = pg():FindFirstChild("MobileControls")
+		for _, d in ipairs(mobile and mobile:GetDescendants() or {}) do
+			if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 0 and air(x.Ink, ink(d)) < MIN_GAP - 0.05 then
+				bad[#bad + 1] = fmt("key %s %s (%.1f)", d.Name, show(ink(d)), air(x.Ink, ink(d)))
+			end
+		end
+		for _, t in ipairs(menuTiles()) do
+			if air(x.Ink, t.Ink) < MIN_GAP - 0.05 then
+				bad[#bad + 1] = fmt("tile %s %s (%.1f)", t.Name, show(t.Ink), air(x.Ink, t.Ink))
+			end
+		end
+		local hud = pg():FindFirstChild("NimbusHud")
+		local v = hud and hud:FindFirstChild("Vitals", true)
+		if v and shown(v) and v.AbsoluteSize.X > 4 and air(x.Ink, ink(v)) < MIN_GAP - 0.05 then
+			bad[#bad + 1] = fmt("vitals %s (%.1f)", show(ink(v)), air(x.Ink, ink(v)))
+		end
+		return bad
+	end
+	-- the menu box's left edge and the bottom of the menu tiles' drawn ink (their painted parts, edges included)
+	local function menuRoom()
+		local gui = pg():FindFirstChild("NimbusMenu")
+		local column = gui and gui:FindFirstChild("MenuColumn", true)
+		local x0, inkB = nil, nil
+		for _, d in ipairs(column and column:GetDescendants() or {}) do
+			if d:IsA("GuiObject") and shown(d) and d.AbsoluteSize.X > 0.5 and d.AbsoluteSize.Y > 0.5 then
+				if d.Name:sub(1, 6) == "Entry_" or d.Name:sub(1, 5) == "Gear_" then
+					x0 = math.min(x0 or math.huge, rect(d).X)
+				end
+				if draws(d) then
+					inkB = math.max(inkB or -math.huge, ink(d).B)
+				end
+			end
+		end
+		return x0, inkB
+	end
+	-- the whole-text checks of one line -> problems
+	local function wholeLine(x)
+		local bad = {}
+		local text = x.Text
+		if text:find("%.%.%.") then
+			bad[#bad + 1] = "a '...'"
+		end
+		if text:find("Power") or text:find("Health") or text:find("Speed") then
+			bad[#bad + 1] = "the stats"
+		end
+		if x.Label and x.Label.TextFits == false then
+			bad[#bad + 1] = "TextFits false"
+		end
+		local n = labelLines(x.Label)
+		if n > 2 and x.Slim then
+			bad[#bad + 1] = n .. " lines"
+		end
+		if x.Slim and x.Label then
+			local lines = wrapStrict(text, designW(x.Label))
+			if #lines == 2 and words(lines[2]) == 1 and words(lines[1]) >= 3 then
+				bad[#bad + 1] = "ends on the lone word '" .. lines[2] .. "'"
+			end
+		end
+		return bad
+	end
+	local function describe(x)
+		return fmt("'%s' %s slim %s home %s lines %s/%d tier %s", x.Text, show(x.Box), tostring(x.Slim), tostring(x.Home), tostring(x.Lines),
+			labelLines(x.Label), tostring(x.Tier))
+	end
+	-- one line at a home: send `key`, 0.9 s, the shown lines
+	local function one(key, dur)
+		send(key, dur or 8)
+		KC.advance(0.9)
+		return toasts()
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_home_top
+	------------------------------------------------------------------------------------------------------------------
+	local TOP_PINS = { ["640x360"] = { 276, 70, 476 }, ["667x375"] = { 303, 70, 503 }, ["844x390"] = { 480, 70, 680 } }
+	local function checkTop(tag, w, h, xs, pin)
+		if not T.check(#xs == 1, tag .. ": one line shows", tostring(#xs)) then
+			return
+		end
+		local x = xs[1]
+		T.check(x.Slim and x.Home == "top", tag .. ": (part 1) the slim line at the top home (FightStrip, SlimHome 'top')", describe(x))
+		T.check(onScreen(x.Box, w, h), tag .. ": the line is inside the screen", show(x.Box))
+		local bad = clearOf(x)
+		T.check(#bad == 0, tag .. ": the line keeps 4 px of ink off the keys, the menu tiles and the vitals", table.concat(bad, "; "))
+		if pin then
+			T.check(near(x.Box.X, pin[1]) and near(x.Box.Y, pin[2]) and near(x.Box.R, pin[3]) and near(x.Box.B - x.Box.Y, 32),
+				tag .. fmt(": the pitch's box %d,%d..%d,%d (32 tall: one line), +-0.5", pin[1], pin[2], pin[3], pin[2] + 32), show(x.Box))
+		else
+			T.check(near(x.Box.R - x.Box.X, 200) and near(x.Box.Y, 70) and near(x.Box.B - x.Box.Y, 32), tag .. ": the top home's rule: the column's width (250 design px at 0.8: 200 px) at the top edge (y 70), one line (32 px)",
+				show(x.Box))
+		end
+	end
+	S.hc_t33_home_top = guarded("hc_t33_home_top", function()
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+			for _, mode in ipairs({ "off", 14 }) do
+				at(sz[1], sz[2], "t33 top (tutorial " .. tostring(mode) .. ")", function(tag)
+					withTutorial(mode, function()
+						local xs = one("tok25")
+						T.info(tag .. ": " .. (xs[1] and describe(xs[1]) or "no line"))
+						checkTop(tag, sz[1], sz[2], xs, TOP_PINS[sz[1] .. "x" .. sz[2]])
+						clear()
+						-- one at a time: the second waits and shows after the first has gone
+						send("tok25", 3)
+						KC.advance(0.3)
+						send("poor", 3)
+						KC.advance(0.6)
+						T.check(#toasts() == 1 and waiting() == 1, tag .. ": a second line 0.3 s later waits (one line at a time)",
+							fmt("%d shown, %d waiting", #toasts(), waiting()))
+						local both, seen = 0, {}
+						for _ = 1, math.floor(8 / FRAME) do
+							KC.advance(FRAME)
+							local list = toasts()
+							local a, b = false, false
+							for _, x in ipairs(list) do
+								a = a or x.Of:find("+25", 1, true) ~= nil
+								b = b or x.Of:find("Not enough", 1, true) ~= nil
+							end
+							both = both + ((a and b) and 1 or 0)
+							seen.b = seen.b or b
+						end
+						T.check(both == 0 and seen.b, tag .. ": the second line shows only after the first has gone", fmt("frames with both %d, second seen %s", both, tostring(seen.b)))
+					end)
+				end)
+			end
+		end
+		-- plain play: inside the screen and clear
+		for _, sz in ipairs({ { 568, 320 }, { 720, 360 }, { 780, 360 }, { 800, 360 }, { 896, 414 }, { 932, 430 } }) do
+			at(sz[1], sz[2], "t33 top plain", function(tag)
+				withTutorial("off", function()
+					local xs = one("tok25")
+					T.info(tag .. ": " .. (xs[1] and describe(xs[1]) or "no line"))
+					checkTop(tag, sz[1], sz[2], xs, nil)
+				end)
+			end)
+		end
+		-- (Review Focus 1) turned to portrait and back: every line shows, in send order
+		at(640, 360, "t33 top turn", function(tag)
+			withTutorial("off", function()
+				send("tok25", 4)
+				KC.advance(0.27)
+				send("cp", 4)
+				KC.advance(0.27)
+				send("poor", 4)
+				KC.advance(0.6)
+				local order, last = {}, nil
+				local function note()
+					for _, x in ipairs(toasts()) do
+						local key = x.Of:find("+25", 1, true) and "tok25" or x.Of:find("Checkpoint", 1, true) and "cp" or x.Of:find("Not enough", 1, true) and "poor" or nil
+						if key and not order[key] then
+							order[key] = #order + 1
+							order[#order + 1] = key
+						end
+					end
+				end
+				note()
+				Mock.SetViewport(360, 640)
+				KC.advance(1)
+				local xs = toasts()
+				local slim = false
+				for _, x in ipairs(xs) do
+					slim = slim or x.Slim
+				end
+				T.check(#xs >= 1 and not slim, tag .. ": in portrait the column shows (no slim line)", fmt("%d shown, slim %s", #xs, tostring(slim)))
+				note()
+				Mock.SetViewport(640, 360)
+				KC.advance(1)
+				xs = toasts()
+				local allSlim = #xs >= 1
+				for _, x in ipairs(xs) do
+					allSlim = allSlim and x.Slim
+				end
+				note()
+				T.check(allSlim or #xs == 0, tag .. ": back in landscape the slim line shows again", fmt("%d shown", #xs))
+				for _ = 1, 60 do
+					KC.advance(0.25)
+					note()
+					if #toasts() == 0 and waiting() == 0 then
+						break
+					end
+				end
+				T.check(order[1] == "tok25" and order[2] == "cp" and order[3] == "poor", tag .. ": all three lines show, in send order",
+					table.concat(order, ", "))
+			end)
+		end)
+		KC.flushErrors("hc_t33_home_top")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_home_dock
+	------------------------------------------------------------------------------------------------------------------
+	local DOCK_PINS = {
+		["568x320"] = { 20, 214.1, 176 }, ["640x360"] = { 20, 234.1, 200 }, ["667x375"] = { 20, 242.1, 209 },
+		["736x414"] = { 20, 320.3, 238 }, ["780x360"] = { 20, 234.1, 282 },
+	}
+	-- the dock home's rule against the room the screen shows -> the box it wants { X, Y, R }
+	local function dockRule()
+		local x0, inkB = menuRoom()
+		local winX0 = nil
+		for _, d in ipairs(openDocks()) do
+			winX0 = math.min(winX0 or math.huge, d.X)
+		end
+		if not (x0 and inkB and winX0) then
+			return nil
+		end
+		return { X = x0, Y = inkB + 8, R = math.min(x0 + 320, winX0 - 8) }, winX0
+	end
+	local function checkDock(tag, w, h, x, pin)
+		local rule0 = dockRule()
+		local hud = pg():FindFirstChild("NimbusHud")
+		local v = hud and hud:FindFirstChild("Vitals", true)
+		if rule0 and v and shown(v) and v.AbsoluteSize.X > 4 and rule0.Y + 32 + 2 + MIN_GAP > ink(v).Y then
+			T.info(fmt("%s: the dock home's line would reach the vitals (%s): the column as built: %s", tag, show(ink(v)), describe(x)))
+			T.check(not x.Slim or x.Home ~= "dock", tag .. ": where the dock home's line would meet the vitals the column stays as built", describe(x))
+			return
+		end
+		T.check(x.Slim and x.Home == "dock", tag .. ": (part 1) the slim line at the dock home (FightStrip, SlimHome 'dock')", describe(x))
+		local rule, winX0 = dockRule()
+		if rule then
+			T.check(near(x.Box.X, rule.X) and near(x.Box.Y, rule.Y) and near(x.Box.R, rule.R), tag .. ": the dock home's rule: x0 the menu box's, y0 8 px under the menu tiles' ink, x1 min(x0 + 320, window x0 - 8)",
+				show(x.Box) .. " want " .. show({ X = rule.X, Y = rule.Y, R = rule.R, B = rule.Y + 32 }))
+			T.check(winX0 - x.Box.R >= 8 - 0.5, tag .. ": the line's box 8 px off the window", fmt("x1 %.1f, window x0 %.1f", x.Box.R, winX0))
+		else
+			T.check(false, tag .. ": (setup) the menu tiles and the docked window are read")
+		end
+		if pin then
+			T.check(near(x.Box.X, pin[1]) and near(x.Box.Y, pin[2]) and near(x.Box.R, pin[3]), tag .. fmt(": the pitch's box %g,%g..%g (+-0.5)", pin[1], pin[2], pin[3]), show(x.Box))
+		end
+		local bad = clearOf(x)
+		for _, d in ipairs(openDocks()) do
+			if air(x.Ink, d) < MIN_GAP - 0.05 then
+				bad[#bad + 1] = fmt("window %s (%.1f)", show(d), air(x.Ink, d))
+			end
+		end
+		T.check(onScreen(x.Box, w, h) and #bad == 0, tag .. ": inside the screen, 4 px of ink off the window, the keys and the menu tiles", table.concat(bad, "; "))
+	end
+	S.hc_t33_home_dock = guarded("hc_t33_home_dock", function()
+		for _, sz in ipairs({ { 568, 320 }, { 640, 360 }, { 667, 375 }, { 736, 414 }, { 780, 360 }, { 720, 360 }, { 740, 360 }, { 800, 360 }, { 844, 390 } }) do
+			for _, win in ipairs({ "feed", "garden", "index", "dungeon" }) do
+				at(sz[1], sz[2], "t33 dock " .. win, function(tag)
+					withTutorial("off", function()
+						WINDOWS[win]()
+						KC.advance(1.5)
+						if not T.check(#openDocks() >= 1, tag .. ": (setup) the window is docked", tostring(#openDocks())) then
+							return
+						end
+						local xs = one("tok25")
+						T.info(tag .. ": " .. (xs[1] and describe(xs[1]) or "no line"))
+						if T.check(#xs == 1, tag .. ": one line shows", tostring(#xs)) then
+							checkDock(tag, sz[1], sz[2], xs[1], win == "feed" and DOCK_PINS[sz[1] .. "x" .. sz[2]] or nil)
+						end
+					end)
+				end)
+			end
+		end
+		-- a bare dock that keeps the thumbstick keeps the column
+		at(640, 360, "t33 dock bare", function(tag)
+			withTutorial("off", function()
+				local NeonKit = client("UI/NeonKit")
+				local gui = Instance.new("ScreenGui")
+				gui.Name = "HcT33DockTest"
+				gui.Parent = pg()
+				local holder = Instance.new("Frame")
+				holder.Name = "Holder"
+				holder.Parent = gui
+				local dock = NeonKit.Dock(holder, nil, 560, 560)
+				KC.advance(0.3)
+				local xs = one("tok25")
+				local slim = false
+				for _, x in ipairs(xs) do
+					slim = slim or x.Slim
+				end
+				T.check(#xs >= 1 and not slim, tag .. ": a bare dock that keeps the thumbstick keeps the column (no slim line)", xs[1] and describe(xs[1]) or "none")
+				clear()
+				if dock and dock.Disconnect then
+					pcall(dock.Disconnect)
+				end
+				gui:Destroy()
+				KC.advance(0.2)
+			end)
+		end)
+		-- (Review Focus 2) a line at the top home, then the Food Machine opens and closes
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 } }) do
+			at(sz[1], sz[2], "t33 dock move", function(tag)
+				withTutorial("off", function()
+					local xs = one("tok25", 9)
+					T.check(xs[1] ~= nil and xs[1].Home == "top", tag .. ": (setup) the line at the top home", xs[1] and describe(xs[1]) or "none")
+					WINDOWS.feed()
+					local listed, homed, over = nil, nil, 0
+					for i = 1, 60 do
+						KC.advance(FRAME)
+						local docks = openDocks()
+						if #docks >= 1 and not listed then
+							listed = i
+						end
+						local x = toasts()[1]
+						if x and listed and not homed and x.Home == "dock" then
+							homed = i
+						end
+						for _, d in ipairs(docks) do
+							if x and air(x.Ink, d) < 0 then
+								over = over + 1
+							end
+						end
+					end
+					T.check(listed ~= nil and homed ~= nil and homed - listed <= 1, tag .. ": the line is at the dock home within one frame of the dock being listed",
+						fmt("listed on frame %s, at the dock home on frame %s", tostring(listed), tostring(homed)))
+					T.check(over == 0, tag .. ": the line is over the window on no frame", tostring(over))
+					closeAll()
+					KC.advance(0.6)
+					local x = toasts()[1]
+					T.check(x ~= nil and x.Home == "top", tag .. ": the window closed, the line is back at the top home", x and describe(x) or "none")
+				end)
+			end)
+		end
+		KC.flushErrors("hc_t33_home_dock")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_home_keep (client world): the column as built
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_home_keep = guarded("hc_t33_home_keep", function()
+		local lines = {}
+		for _, c in ipairs({ { 900, 600, false }, { 1024, 768, true }, { 1280, 720, false }, { 1920, 1080, false }, { 390, 844, true }, { 360, 640, true } }) do
+			atClient(c[1], c[2], c[3], "t33 keep" .. (c[3] and " touch" or ""), function(tag)
+				withTutorial("off", function()
+					send("tok25", 8)
+					KC.advance(0.3)
+					send("poor", 8)
+					KC.advance(0.9)
+					local xs = toasts()
+					local slim = false
+					for _, x in ipairs(xs) do
+						slim = slim or x.Slim
+					end
+					T.check(#xs == 2 and not slim, tag .. ": the column as built: two toasts at once, no slim line", fmt("%d shown, slim %s", #xs, tostring(slim)))
+					lines[#lines + 1] = fmt("%s | %d toasts", tag, #xs)
+					for i, x in ipairs(xs) do
+						lines[#lines + 1] = fmt("%s | toast %d %.1f,%.1f %.1fx%.1f '%s'", tag, i, x.Box.X, x.Box.Y, x.Box.R - x.Box.X, x.Box.B - x.Box.Y, x.Of)
+					end
+				end)
+			end)
+		end
+		if recordMode() then
+			local fh = io.open(RECORD .. ".new", "wb")
+			if fh then
+				fh:write(table.concat(lines, "\n") .. "\n")
+				fh:close()
+			end
+			T.check(false, "t33 keep: record mode wrote " .. RECORD .. ".new (move it onto the record by hand, on the base only)")
+			return
+		end
+		local want = readLines(RECORD)
+		if T.check(want ~= nil and #want > 0, "t33 keep: (same as base) the base record hc_t33_keep_base.txt exists") then
+			local diff = {}
+			for i = 1, math.max(#want, #lines) do
+				if want[i] ~= lines[i] then
+					diff[#diff + 1] = fmt("line %d: base '%s' head '%s'", i, tostring(want[i]), tostring(lines[i]))
+				end
+			end
+			T.check(#diff == 0, "t33 keep: (S10 Keep) PC, tablet and portrait toast rects equal the base record (green on 279393d1 by design; red on mutant K1)",
+				table.concat(diff, " | "))
+		end
+		KC.flushErrors("hc_t33_home_keep")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_lines
+	------------------------------------------------------------------------------------------------------------------
+	-- the pitch's forms and line counts (the strict measure): { size, home ("top" | window), key, text (whole form), lines }
+	local LINES = {
+		{ "640x360", "top", "tok25", "+25 Cloud Tokens", 1 }, { "667x375", "top", "tok25", "+25 Cloud Tokens", 1 }, { "844x390", "top", "tok25", "+25 Cloud Tokens", 1 },
+		{ "640x360", "top", "tok30p", "+30 Cloud Tokens (pets +5)", 2 }, { "667x375", "top", "tok30p", "+30 Cloud Tokens (pets +5)", 2 },
+		{ "844x390", "top", "tok30p", "+30 Cloud Tokens (pets +5)", 2 },
+		{ "640x360", "top", "poor", "Not enough Cloud Tokens", 2 }, { "667x375", "top", "poor", "Not enough Cloud Tokens", 2 },
+		{ "640x360", "top", "lv", "Biscuit Bear reached Lv 4!", 2 }, { "667x375", "top", "lv", "Biscuit Bear reached Lv 4!", 2 },
+		{ "844x390", "top", "lv", "Biscuit Bear reached Lv 4!", 2 },
+		{ "640x360", "top", "index", "Every Legendary pet found!", 2 }, { "667x375", "top", "index", "Every Legendary pet found!", 2 },
+		{ "640x360", "feed", "tok25", "+25 Cloud Tokens", 2 }, { "640x360", "feed", "tok30p", "+30 Cloud Tokens (pets +5)", 2 },
+		{ "568x320", "feed", "poor", "Not enough Cloud Tokens", 2 }, { "640x360", "feed", "poor", "Not enough Cloud Tokens", 2 },
+		{ "667x375", "feed", "poor", "Not enough Cloud Tokens", 2 }, { "736x414", "feed", "poor", "Not enough Cloud Tokens", 2 },
+		{ "780x360", "feed", "poor", "Not enough Cloud Tokens", 1 },
+		{ "640x360", "feed", "lv", "Biscuit Bear reached Lv 4!", 2 }, { "667x375", "feed", "lv", "Biscuit Bear reached Lv 4!", 2 },
+		{ "568x320", "feed", "evo", "Pebble Pup can evolve!", 2 }, { "736x414", "feed", "evo", "Pebble Pup can evolve!", 2 },
+		{ "780x360", "feed", "evo", "Pebble Pup can evolve!", 1 },
+		{ "640x360", "feed", "1/5 +25 Cloud Tokens", "1/5 +25 Cloud Tokens", 2 }, { "667x375", "feed", "1/5 +25 Cloud Tokens", "1/5 +25 Cloud Tokens", 2 },
+	}
+	S.hc_t33_lines = guarded("hc_t33_lines", function()
+		local bySize = {}
+		local order = {}
+		for _, row in ipairs(LINES) do
+			local k = row[1] .. "|" .. row[2]
+			if not bySize[k] then
+				bySize[k] = {}
+				order[#order + 1] = k
+			end
+			table.insert(bySize[k], row)
+		end
+		for _, k in ipairs(order) do
+			local sz, home = k:match("^(%d+x%d+)|(%a+)$")
+			local w, h = sz:match("(%d+)x(%d+)")
+			w, h = tonumber(w), tonumber(h)
+			at(w, h, "t33 lines " .. home, function(tag)
+				withTutorial("off", function()
+					if home ~= "top" then
+						WINDOWS[home]()
+						KC.advance(1.5)
+					end
+					for _, row in ipairs(bySize[k]) do
+						local xs = one(row[3])
+						local x = xs[1]
+						local t2 = tag .. " '" .. row[4] .. "'"
+						if T.check(x ~= nil, t2 .. ": the line shows") then
+							T.info(t2 .. ": " .. describe(x))
+							-- (WAVE deviation D6) the pitch's card measure (toast33_mock ADV_WRAP 1.33, screen box less 34.6) is wider than
+							-- the game's strict measure (Theme.Measure: real widths x MeasureSpare 1.06, in the label's design px): where
+							-- the words fit the 1-line label by the game's measure the line is 1 line; every other row is the pitch's count
+							local room = designW(x.Card) - 2 * 6 - (22 + 6)
+							local want = row[5]
+							if want == 2 and strictW(row[4]) <= room then
+								want = 1
+								T.info(fmt("%s: restated 2 -> 1 line: strict %.1f <= room %.1f design px (the pitch's card measure drew 2)", t2, strictW(row[4]), room))
+							end
+							T.check(x.Slim and x.Text == row[4] and x.Lines == want, t2 .. fmt(": the slim line reads '%s' on %d line(s) (the pitch's count; the game's strict measure)", row[4], want), describe(x))
+							local bad = wholeLine(x)
+							T.check(#bad == 0, t2 .. ": whole (TextFits), no '...', no stats, at most 2 lines, no lone last word", table.concat(bad, "; "))
+							if x.Lines == 2 then
+								T.check(near(x.Box.B - x.Box.Y, 52), t2 .. ": a 2-line card is 52 px tall (65 design px at 0.8)", show(x.Box))
+							end
+						end
+						clear()
+					end
+				end)
+			end)
+		end
+		-- (Review Focus 4) a 2-line line through a device-words change and a resize
+		at(640, 360, "t33 lines reword", function(tag)
+			withTutorial("off", function()
+				local xs = one("tok30p", 12)
+				T.check(xs[1] ~= nil and xs[1].Lines == 2, tag .. ": (setup) a 2-line line", xs[1] and describe(xs[1]) or "none")
+				local steps = {
+					{ "keyboard", function()
+						UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = false, true, true
+					end },
+					{ "touch", function()
+						UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = true, false, false
+					end },
+					{ "844x390", function()
+						Mock.SetViewport(844, 390)
+					end },
+				}
+				for _, st in ipairs(steps) do
+					st[2]()
+					KC.advance(0.7)
+					local x = toasts()[1]
+					if T.check(x ~= nil, tag .. " after " .. st[1] .. ": the line still shows") then
+						local bad = wholeLine(x)
+						T.check(#bad == 0, tag .. " after " .. st[1] .. ": the form is chosen again and stays whole", describe(x) .. " " .. table.concat(bad, "; "))
+					end
+				end
+				Mock.SetViewport(640, 360)
+			end)
+		end)
+		KC.flushErrors("hc_t33_lines")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_live57
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_live57 = guarded("hc_t33_live57", function()
+		local src = readFile("tools/smoke_pt_a.lua") or ""
+		local pos, missing = 1, {}
+		for i, s in ipairs(LIVE) do
+			local a, b = src:find('"' .. s .. '"', pos, true)
+			if a then
+				pos = b + 1
+			else
+				missing[#missing + 1] = i .. " '" .. s .. "'"
+			end
+		end
+		T.check(#LIVE == 57 and #missing == 0, "t33 live57: the copy is smoke_pt_a.lua's LIVE, in its order", table.concat(missing, "; "))
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 } }) do
+			for _, home in ipairs({ "top", "feed" }) do
+				at(sz[1], sz[2], "t33 live57 " .. home, function(tag)
+					withTutorial("off", function()
+						if home ~= "top" then
+							WINDOWS[home]()
+							KC.advance(1.5)
+						end
+						local misses = {}
+						for i, text in ipairs(LIVE) do
+							KC.toClient("Notify", text, "good", 2)
+							KC.advance(0.9)
+							local x = toasts()[1]
+							if not x then
+								misses[#misses + 1] = i .. " not shown"
+							else
+								local bad = wholeLine(x)
+								if not x.Slim then
+									bad[#bad + 1] = "not slim"
+								end
+								if #bad > 0 then
+									misses[#misses + 1] = fmt("%d '%s' -> '%s' (%s)", i, text, x.Text, table.concat(bad, ", "))
+								end
+							end
+							clear()
+						end
+						T.check(#misses == 0, tag .. ": every live toast is a whole slim line: TextFits, at most 2 lines, no '...'", table.concat(misses, " | "))
+					end)
+				end)
+			end
+		end
+		KC.flushErrors("hc_t33_live57")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_lone_word (client world, the column)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_lone_word = guarded("hc_t33_lone_word", function()
+		local corpus = { SAY.evo[1], SAY.max[1] }
+		for _, s in ipairs(LIVE) do
+			corpus[#corpus + 1] = s
+		end
+		local found = 0
+		for _, c in ipairs({ { 1280, 720, false }, { 1920, 1080, false }, { 1024, 768, true }, { 390, 844, true }, { 360, 640, true } }) do
+			atClient(c[1], c[2], c[3], "t33 lone word", function(tag)
+				withTutorial("off", function()
+					local misses = {}
+					for i, text in ipairs(corpus) do
+						KC.toClient("Notify", text, "good", 2)
+						KC.advance(0.9)
+						local x = toasts()[1]
+						if x and x.Label then
+							local narrow = tonumber(x.Card:GetAttribute("Narrow")) or 0
+							local wNow = designW(x.Label)
+							local wFull = wNow + narrow
+							local full = wrapStrict(x.Text, wFull)
+							local n = #full
+							local lone = n >= 2 and words(full[n]) == 1 and words(full[n - 1]) >= 3
+							local fixable = false
+							if lone then
+								for cut = 1, 24 do
+									local again = wrapStrict(x.Text, wFull - cut)
+									if #again ~= n then
+										break
+									end
+									if words(again[n]) >= 2 then
+										fixable = true
+										break
+									end
+								end
+							end
+							if fixable then
+								found = found + 1
+							end
+							local nowLines = wrapStrict(x.Text, wNow)
+							local endsLone = #nowLines >= 2 and words(nowLines[#nowLines]) == 1 and words(nowLines[#nowLines - 1]) >= 3
+							if narrow > 24 + 1e-6 then
+								misses[#misses + 1] = fmt("%d narrowed %.1f > 24", i, narrow)
+							elseif fixable and (endsLone or #nowLines ~= n) then
+								misses[#misses + 1] = fmt("%d '%s' ends on '%s' (narrow %.1f; label %.1f design px, offset %g, abs %.1f, %d line(s))", i, x.Text,
+									nowLines[#nowLines], narrow, wNow, x.Label.Size.X.Offset, x.Label.AbsoluteSize.X, n)
+							end
+						end
+						clear()
+					end
+					T.check(#misses == 0, tag .. ": (#51) no card ends on one lone word where narrowing its label by up to 24 design px gives two; never narrowed more",
+						table.concat(misses, " | "))
+				end)
+			end)
+		end
+		T.info(fmt("t33 lone word: %d card(s) of the corpus end on a lone word that a narrowing of up to 24 px mends", found))
+		T.check(found > 0, "t33 lone word: (the pin can fail) the corpus has a card that ends on a fixable lone word at these widths", tostring(found))
+		KC.flushErrors("hc_t33_lone_word")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_tier (and the column part in hc_t33_pc)
+	------------------------------------------------------------------------------------------------------------------
+	local function same(a, b)
+		return a and b and math.abs(a.R - b.R) < 0.004 and math.abs(a.G - b.G) < 0.004 and math.abs(a.B - b.B) < 0.004
+	end
+	local function c3(c)
+		return c and fmt("%d,%d,%d", math.floor(c.R * 255 + 0.5), math.floor(c.G * 255 + 0.5), math.floor(c.B * 255 + 0.5)) or "nil"
+	end
+	-- the tier look of a shown card -> problems
+	local function tierLook(card)
+		local Sign = shared("Theme").Sign
+		local bad = {}
+		if card:GetAttribute("Tier") ~= true then
+			bad[#bad + 1] = "no Tier"
+		end
+		if not same(card.BackgroundColor3, Sign.Selected) then
+			bad[#bad + 1] = "face " .. c3(card.BackgroundColor3)
+		end
+		local st = card:FindFirstChildOfClass("UIStroke")
+		if not (st and same(st.Color, Sign.Gold)) then
+			bad[#bad + 1] = "edge " .. c3(st and st.Color)
+		end
+		local bevel = card:FindFirstChild("FinishBevel")
+		for _, n in ipairs({ { "LitT", Sign.GoldLight }, { "LitL", Sign.GoldLight }, { "DarkB", Sign.GoldLip }, { "DarkR", Sign.GoldLip } }) do
+			local p = bevel and bevel:FindFirstChild(n[1])
+			if not (p and same(p.BackgroundColor3, n[2]) and shown(p)) then
+				bad[#bad + 1] = n[1] .. " " .. c3(p and p.BackgroundColor3)
+			end
+		end
+		local lip = card:FindFirstChild("Lip")
+		if lip and not same(lip.BackgroundColor3, Sign.StoneLip) then
+			bad[#bad + 1] = "lip " .. c3(lip.BackgroundColor3)
+		end
+		local frame = card:FindFirstChild("TierFrame")
+		if not (frame and shown(frame)) then
+			bad[#bad + 1] = "no TierFrame"
+		else
+			local cr = rect(card)
+			for _, n in ipairs({ "T", "L", "R", "B" }) do
+				local p = frame:FindFirstChild(n)
+				local r = p and rect(p)
+				if not (p and same(p.BackgroundColor3, Sign.GrassLip) and p.BackgroundTransparency < 0.01) then
+					bad[#bad + 1] = "TierFrame." .. n .. " colour"
+				elseif r then
+					local thick = (n == "T" or n == "B") and (r.B - r.Y) or (r.R - r.X)
+					if not near(thick, 2, 0.05) then
+						bad[#bad + 1] = fmt("TierFrame.%s %.2f px", n, thick)
+					end
+					if r.X < cr.X - 0.05 or r.R > cr.R + 0.05 or r.Y < cr.Y - 0.05 or r.B > cr.B + 0.05 then
+						bad[#bad + 1] = "TierFrame." .. n .. " outside the box " .. show(r)
+					end
+				end
+			end
+		end
+		return bad
+	end
+	-- a plain toast's look -> problems
+	local function plainLook(card)
+		local Sign = shared("Theme").Sign
+		local bad = {}
+		if card:GetAttribute("Tier") then
+			bad[#bad + 1] = "Tier set"
+		end
+		if not same(card.BackgroundColor3, Sign.Tile) then
+			bad[#bad + 1] = "face " .. c3(card.BackgroundColor3)
+		end
+		local st = card:FindFirstChildOfClass("UIStroke")
+		if not (st and same(st.Color, Sign.Wood)) then
+			bad[#bad + 1] = "edge " .. c3(st and st.Color)
+		end
+		local frame = card:FindFirstChild("TierFrame")
+		if frame and shown(frame) then
+			bad[#bad + 1] = "a TierFrame"
+		end
+		return bad
+	end
+	-- the pop of a tier line sent now: per frame for 0.4 s -> { { T, Scale, PosX, Centre } }
+	local function popFrames(key)
+		send(key, 8)
+		local out, t = {}, 0
+		for i = 0, 12 do
+			if i > 0 then -- (i = 0: the frame it shows on, the pop's start)
+				KC.advance(FRAME)
+				t = t + FRAME
+			end
+			if type(Mock.SnapTweens) == "function" then
+				Mock.SnapTweens() -- (the mock's tweens land at their end: read them where they are this frame)
+			end
+			local x = toasts()[1]
+			if x then
+				local pop = x.Card:FindFirstChild("FxScale")
+				out[#out + 1] = { T = t, Scale = pop and pop.Scale or 1, PosX = x.Card.Position.X.Offset, Card = x.Card,
+					Cx = (x.Box.X + x.Box.R) / 2, Cy = (x.Box.Y + x.Box.B) / 2 }
+			end
+		end
+		return out
+	end
+	local function checkPop(tag, fr)
+		if not T.check(#fr >= 8, tag .. ": (setup) the line shows through the pop", tostring(#fr)) then
+			return
+		end
+		local slide, peak, rest, drift = 0, false, true, 0
+		for _, f in ipairs(fr) do
+			if math.abs(f.PosX) > 0.5 and (f.PosX > 20) then
+				slide = slide + 1
+			end
+			if f.T <= 0.12 + 1e-6 and f.Scale >= 1.09 then
+				peak = true
+			end
+			if f.T >= 0.26 and math.abs(f.Scale - 1) > 0.005 then
+				rest = false
+			end
+			drift = math.max(drift, math.abs(f.Cx - fr[#fr].Cx), math.abs(f.Cy - fr[#fr].Cy))
+		end
+		T.check(math.abs(fr[1].Scale - 0.9) <= 0.035 and peak and rest, tag .. ": (part 2) the pop: 0.9 on the first frame, at least 1.09 by 0.12 s, 1.0 from 0.25 s",
+			fmt("first %.3f, peak by 0.12 s %s, rest %s; scales %s", fr[1].Scale, tostring(peak), tostring(rest), (function()
+				local o = {}
+				for _, f in ipairs(fr) do
+					o[#o + 1] = fmt("%.3f", f.Scale)
+				end
+				return table.concat(o, " ")
+			end)()))
+		T.check(slide == 0, tag .. ": the tier line enters in place (no slide)", tostring(slide))
+		T.check(drift <= 0.5 + 1e-6, tag .. ": the card's centre stays within 0.5 px through the pop", fmt("%.2f px", drift))
+	end
+	S.hc_t33_tier = guarded("hc_t33_tier", function()
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+			for _, home in ipairs({ "top", "feed" }) do
+				at(sz[1], sz[2], "t33 tier " .. home, function(tag)
+					withTutorial("off", function()
+						if home ~= "top" then
+							WINDOWS[home]()
+							KC.advance(1.5)
+						end
+						for _, key in ipairs({ "lv", "evo" }) do
+							local fr = popFrames(key)
+							checkPop(tag .. " " .. key, fr)
+							KC.advance(0.5)
+							local x = toasts()[1]
+							if T.check(x ~= nil, tag .. " " .. key .. ": the line shows") then
+								local bad = tierLook(x.Card)
+								T.check(#bad == 0, tag .. " " .. key .. ": (part 2) the tier look: face Selected, edge Gold, bevel GoldLight / GoldLip, lip stone, TierFrame 2 px GrassLip inside the box",
+									table.concat(bad, "; "))
+								if x.Slim or not (home == "feed" and sz[1] == 844) then
+									T.check(near(x.Box.B - x.Box.Y, (x.Lines == 2) and 52 or 32), tag .. " " .. key .. ": the card's size as every slim line's (32 / 52 px)", describe(x))
+								else
+									-- (844 x 390 beside the Food Machine the dock home's box meets the vitals: the column as built, hc_t33_home_dock)
+									T.info(tag .. " " .. key .. ": the column card (no dock home here): " .. describe(x))
+								end
+							end
+							-- a repeat flashes back to the tier face
+							send(key, 8)
+							KC.advance(0.6)
+							x = toasts()[1]
+							local Sign = shared("Theme").Sign
+							T.check(x ~= nil and same(x.Card.BackgroundColor3, Sign.Selected), tag .. " " .. key .. ": a repeat flashes and comes back to Sign.Selected",
+								x and c3(x.Card.BackgroundColor3) or "none")
+							clear()
+						end
+						for _, key in ipairs({ "tok25", "cp", "poor" }) do
+							local xs = one(key)
+							local x = xs[1]
+							if T.check(x ~= nil, tag .. " " .. key .. ": the line shows") then
+								local bad = plainLook(x.Card)
+								T.check(#bad == 0, tag .. " " .. key .. ": a plain line keeps the stone face and the wood edge, no Tier", table.concat(bad, "; "))
+							end
+							clear()
+						end
+					end)
+				end)
+			end
+		end
+		KC.flushErrors("hc_t33_tier")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_fade (#55)
+	------------------------------------------------------------------------------------------------------------------
+	local function finishParts(card)
+		local out = {}
+		for _, n in ipairs({ "FinishBevel", "FinishShadow", "FinishShine", "TierFrame" }) do
+			local h = card:FindFirstChild(n)
+			if h then
+				for _, d in ipairs(h:GetDescendants()) do
+					if d:IsA("GuiObject") then
+						out[#out + 1] = d
+					end
+				end
+			end
+		end
+		return out
+	end
+	local function fadeRun(tag, key)
+		-- the first frame a card shows and the last frames before it goes: no finish part opaque while the face is clear
+		send(key, 2)
+		local ghosts, framesSeen, restBad = 0, 0, {}
+		local card = nil
+		for _ = 1, math.floor(4 / FRAME) do
+			KC.advance(FRAME)
+			local x = toasts()[1]
+			if x then
+				card = x.Card
+				framesSeen = framesSeen + 1
+				if card.BackgroundTransparency >= 0.99 then
+					for _, p in ipairs(finishParts(card)) do
+						if p.BackgroundTransparency < 0.99 and shown(p) then
+							ghosts = ghosts + 1
+							break
+						end
+					end
+				end
+				if framesSeen == 30 then
+					for _, p in ipairs(finishParts(card)) do
+						if p.BackgroundTransparency > 0.99 and p.Parent and p.Parent.Name ~= "TierFrame" and p.Name ~= "TierFrame" and shown(p) and p:GetAttribute("Finish") == nil then
+							-- (a part hidden at rest by its kit is fine: recorded, not judged)
+							restBad[#restBad + 1] = p.Name
+						end
+					end
+				end
+			end
+		end
+		T.check(framesSeen > 0, tag .. ": (setup) the toast showed", tostring(framesSeen))
+		T.check(ghosts == 0, tag .. ": (#55) no finish part shows while the card's face is clear (the first and last frames)", fmt("%d ghost frame(s)", ghosts))
+		T.info(tag .. ": parts clear at rest: " .. table.concat(restBad, ", "))
+		clear()
+	end
+	S.hc_t33_fade = guarded("hc_t33_fade", function()
+		at(640, 360, "t33 fade dock", function(tag)
+			withTutorial("off", function()
+				WINDOWS.feed()
+				KC.advance(1.5)
+				fadeRun(tag .. " tok25", "tok25")
+				fadeRun(tag .. " lv", "lv")
+			end)
+		end)
+		at(640, 360, "t33 fade top", function(tag)
+			withTutorial("off", function()
+				fadeRun(tag .. " poor", "poor")
+			end)
+		end)
+		atClient(1280, 720, false, "t33 fade column", function(tag)
+			withTutorial("off", function()
+				fadeRun(tag .. " cp", "cp")
+				fadeRun(tag .. " lv", "lv")
+			end)
+		end)
+		KC.flushErrors("hc_t33_fade")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_badge
+	------------------------------------------------------------------------------------------------------------------
+	local function entryRoot(id)
+		local gui = pg():FindFirstChild("NimbusMenu")
+		return gui and gui:FindFirstChild("Entry_" .. id, true)
+	end
+	local function badgeOf(root)
+		local b = root and root:FindFirstChild("Badge", true)
+		return b
+	end
+	local function ringOf(root)
+		return root and root:FindFirstChild("AttnRing")
+	end
+	-- the ring's frames: shown on which of the next n reads, PULSE s apart (read mid-step)
+	local function ringFrames(root, n)
+		local out = {}
+		KC.advance(0.175)
+		for i = 1, n do
+			local r = ringOf(root)
+			out[i] = (r ~= nil and shown(r)) and 1 or 0
+			KC.advance(0.35)
+		end
+		return out
+	end
+	local BADGE_PINS = {
+		["640x360"] = { 60, 107, 74, 121 }, ["667x375"] = { 60, 115, 74, 129 }, ["736x414"] = { 60, 75, 74, 89 }, ["568x320"] = { 60, 87, 74, 101 },
+		["844x390"] = { 55.3, 74, 69.3, 88 },
+	}
+	S.hc_t33_badge = guarded("hc_t33_badge", function()
+		local MC = client("Controllers/MenuController")
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 }, { 844, 390 }, { 736, 414 }, { 568, 320 } }) do
+			at(sz[1], sz[2], "t33 badge", function(tag)
+				withTutorial("off", function()
+					local pets = entryRoot("Pets")
+					local b0 = badgeOf(pets)
+					if b0 then
+						b0.Visible = false
+					end
+					KC.advance(0.2)
+					send("lv", 6)
+					local shownAt = nil
+					for i = 1, 12 do
+						KC.advance(FRAME)
+						if b0 and shown(b0) and not shownAt then
+							shownAt = i
+						end
+					end
+					T.check(shownAt ~= nil, tag .. ": (part 3) a shown level-up badges the Pets tile within 0.4 s", tostring(shownAt))
+					local b = badgeOf(pets)
+					if b and pets then
+						local tr = rect(pets)
+						local bi = ink(b)
+						local want = { X = tr.R - 10, Y = tr.Y - 4, R = tr.R + 4, B = tr.Y + 10 }
+						T.info(fmt("%s: the Pets tile %s, its badge's ink %s", tag, show(tr), show(bi)))
+						T.check(near(bi.X, want.X, 1) and near(bi.Y, want.Y, 1) and near(bi.R, want.R, 1) and near(bi.B, want.B, 1),
+							tag .. ": the badge's ink is [x1 - 10, y0 - 4, x1 + 4, y0 + 10] of the tile (+-1)", show(bi) .. " want " .. show(want))
+						local pin = BADGE_PINS[sz[1] .. "x" .. sz[2]]
+						if pin then
+							T.check(near(bi.X, pin[1], 1) and near(bi.Y, pin[2], 1) and near(bi.R, pin[3], 1) and near(bi.B, pin[4], 1),
+								tag .. fmt(": the pitch's badge %g,%g..%g,%g (+-1)", pin[1], pin[2], pin[3], pin[4]), show(bi))
+						end
+						local Sign = shared("Theme").Sign
+						local mark = b:FindFirstChild("Mark")
+						T.check(same(b.BackgroundColor3, Sign.Red) and mark ~= nil and not mark:IsA("TextLabel"), tag .. ": the badge: Sign.Red face, the kit's pixel bang (not a text '!')",
+							c3(b.BackgroundColor3) .. " " .. tostring(mark and mark.ClassName))
+						local idx = entryRoot("Index")
+						if idx and shown(idx) then
+							T.check(air(bi, ink(idx)) >= 2 - 0.05, tag .. ": the badge's ink 2 px off the Index tile's ink", fmt("%.1f", air(bi, ink(idx))))
+						end
+					end
+					-- the pulse (a fresh flag: the badge cleared, a new level-up; the ring read every frame against its first shown one)
+					clear()
+					if b then
+						b.Visible = false
+					end
+					send("lv", 3)
+					local t0, line, tt = nil, {}, 0
+					for _ = 1, math.floor(3.2 / FRAME) do
+						KC.advance(FRAME)
+						tt = tt + FRAME
+						local r = ringOf(pets)
+						local on = r ~= nil and shown(r)
+						if on and not t0 then
+							t0 = tt
+						end
+						if t0 then
+							line[#line + 1] = { tt - t0, on }
+						end
+					end
+					local fr = { 0, 0, 0, 0, 0, 0, 0 }
+					for _, e in ipairs(line) do
+						local step = math.floor((e[1] + 1e-6) / 0.35) + 1
+						local mid = math.abs(((e[1] + 1e-6) % 0.35) - 0.175) < 0.1
+						if step <= 7 and mid and e[2] then
+							fr[step] = 1
+						end
+					end
+					T.check(fr[1] == 1 and fr[2] == 0 and fr[3] == 1 and fr[4] == 0 and fr[5] == 1 and fr[6] == 0 and fr[7] == 0,
+						tag .. ": the ring shows on frames 1, 3, 5 of six 0.35 s frames, then stays hidden", table.concat(fr, ""))
+					local ring = ringOf(pets)
+					if ring then
+						local rr = rect(ring)
+						local tr = rect(pets)
+						T.check(near(tr.X - rr.X, 4, 0.5) and near(rr.R - tr.R, 4, 0.5), tag .. ": the ring 2 px wide, 2..4 px outside the tile", show(rr) .. " tile " .. show(tr))
+						for _, t in ipairs(menuTiles()) do
+							if t.Obj ~= pets and not t.Obj:IsDescendantOf(pets) and not pets:IsDescendantOf(t.Obj) then
+								local a = air(rr, t.Ink)
+								if a < 1 then
+									T.check(false, tag .. ": the ring keeps 1 px of air off " .. t.Name, fmt("%.1f", a))
+								end
+							end
+						end
+					end
+					-- three level-ups 0.1 s apart: one pulse run
+					clear()
+					if MC and MC.SetBadge then
+						pcall(MC.SetBadge, "Pets", false)
+					end
+					if b then
+						b.Visible = false
+					end
+					local runs, was = 0, false
+					send("lv", 3)
+					KC.advance(0.1)
+					send("evo", 3)
+					KC.advance(0.1)
+					send("max", 3)
+					for _ = 1, math.floor(9 / FRAME) do
+						KC.advance(FRAME)
+						local on = pets and pets:GetAttribute("Pulsing") == true
+						if on and not was then
+							runs = runs + 1
+						end
+						was = on
+					end
+					T.check(runs == 1, tag .. ": three level-ups 0.1 s apart give one pulse run", tostring(runs))
+				end)
+			end)
+		end
+		-- not while Pets is open; the badge goes when Pets opens
+		at(640, 360, "t33 badge pets open", function(tag)
+			withTutorial("off", function()
+				local pets = entryRoot("Pets")
+				local b = badgeOf(pets)
+				if b then
+					b.Visible = false
+				end
+				KC.toClient("OpenPanel", "Pets", nil)
+				KC.advance(1)
+				send("lv", 3)
+				KC.advance(1)
+				T.check(not (b and b.Visible) and not (pets and pets:GetAttribute("Pulsing")), tag .. ": a level-up while Pets is open gives no badge and no pulse")
+				closeAll()
+				clear()
+				send("lv", 3)
+				KC.advance(1)
+				T.check(b ~= nil and b.Visible, tag .. ": (setup) the badge is up")
+				KC.toClient("OpenPanel", "Pets", nil)
+				KC.advance(1)
+				closeAll()
+				T.check(not (b and b.Visible), tag .. ": the badge stays until Pets opens; hidden after Pets opens and closes")
+			end)
+		end)
+		-- the column folded: the tab's badge shows, no ring runs
+		at(640, 360, "t33 badge folded", function(tag)
+			withTutorial("off", function()
+				local pets = entryRoot("Pets")
+				local b = badgeOf(pets)
+				if b then
+					b.Visible = false
+				end
+				if MC and type(MC.SetColumnCollapsed) == "function" then
+					MC.SetColumnCollapsed(true)
+					KC.advance(1)
+					send("lv", 3)
+					local ringSeen = false
+					for _ = 1, math.floor(3 / FRAME) do
+						KC.advance(FRAME)
+						local r = ringOf(pets)
+						ringSeen = ringSeen or (r ~= nil and shown(r))
+					end
+					local gui = pg():FindFirstChild("NimbusMenu")
+					local tabBadge = gui and find(gui, "TabBadge")
+					T.check(not ringSeen and (tabBadge == nil or shown(tabBadge)), tag .. ": with the column folded the tab's badge shows and no ring runs",
+						fmt("ring %s, tab badge %s", tostring(ringSeen), tostring(tabBadge and shown(tabBadge))))
+					MC.SetColumnCollapsed(false)
+					KC.advance(1)
+				else
+					T.check(false, tag .. ": (setup) MenuController.SetColumnCollapsed")
+				end
+			end)
+		end)
+		-- the Index line badges the Index tile
+		at(640, 360, "t33 badge index", function(tag)
+			withTutorial("off", function()
+				local idx = entryRoot("Index")
+				local b = badgeOf(idx)
+				if b then
+					b.Visible = false
+				end
+				send("index", 5)
+				local pulsed = false
+				for _ = 1, math.floor(1 / FRAME) do
+					KC.advance(FRAME)
+					pulsed = pulsed or (idx and idx:GetAttribute("Pulsing") == true)
+				end
+				T.check(b ~= nil and b.Visible and pulsed, tag .. ": the Index line gives the Index tile the badge and the pulse", fmt("badge %s, pulse %s", tostring(b and b.Visible), tostring(pulsed)))
+				if b then
+					local bi = ink(b)
+					T.check(near(bi.X, 119.1, 1) and near(bi.Y, 107, 1), tag .. ": the Index badge at 119.1,107 (+-1)", show(bi))
+				end
+			end)
+		end)
+		KC.flushErrors("hc_t33_badge")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_no_tap
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_no_tap = guarded("hc_t33_no_tap", function()
+		for _, sz in ipairs({ { 640, 360 }, { 844, 390 } }) do
+			for _, home in ipairs({ "top", "feed" }) do
+				at(sz[1], sz[2], "t33 no tap " .. home, function(tag)
+					withTutorial("off", function()
+						if home ~= "top" then
+							WINDOWS[home]()
+							KC.advance(1.5)
+						end
+						local xs = one("lv")
+						local notify = pg():FindFirstChild("NimbusNotify")
+						local active = {}
+						for _, d in ipairs(notify and notify:GetDescendants() or {}) do
+							if d:IsA("GuiButton") or (d:IsA("GuiObject") and d.Active) then
+								active[#active + 1] = d.Name .. " (" .. d.ClassName .. ")"
+							end
+						end
+						T.check(#active == 0, tag .. ": (part 3) no button and no Active part in NimbusNotify", table.concat(active, ", "))
+						local x = xs[1]
+						if T.check(x ~= nil, tag .. ": the line shows") then
+							local cx, cy = (x.Box.X + x.Box.R) / 2, (x.Box.Y + x.Box.B) / 2
+							local hits = {}
+							for _, gui in ipairs(pg():GetChildren()) do
+								if gui:IsA("ScreenGui") and gui.Enabled and gui.Name ~= "NimbusNotify" then
+									for _, d in ipairs(gui:GetDescendants()) do
+										if d:IsA("GuiObject") and (d:IsA("GuiButton") or d.Active) and shown(d) then
+											local r = rect(d)
+											if cx >= r.X and cx <= r.R and cy >= r.Y and cy <= r.B then
+												hits[#hits + 1] = gui.Name .. "/" .. d.Name
+											end
+										end
+									end
+								end
+							end
+							T.check(#hits == 0, tag .. ": no shown button or Active part of any gui under the line's centre", table.concat(hits, ", "))
+						end
+					end)
+				end)
+			end
+		end
+		KC.flushErrors("hc_t33_no_tap")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_queue
+	------------------------------------------------------------------------------------------------------------------
+	-- every line's shown time (from its first shown frame to its last), keyed by a part of its text, read per frame
+	local function dwellRun(seconds, keyOf)
+		local rows, order, prev = {}, {}, nil
+		local t = 0
+		for _ = 1, math.floor(seconds / FRAME) do
+			KC.advance(FRAME)
+			t = t + FRAME
+			local x = nil
+			for _, c in ipairs(toasts()) do
+				if c.Card.BackgroundTransparency < 0.5 then
+					x = c
+					break
+				end
+			end
+			local key = x and keyOf(x.Of) or nil
+			if key then
+				local r = rows[key]
+				if not r then
+					r = { First = t, Last = t, Key = key }
+					rows[key] = r
+					order[#order + 1] = key
+				end
+				r.Last = t
+			end
+			if key ~= prev and prev and rows[prev] and key and rows[key].First == t then
+				rows[key].Gap = t - rows[prev].Last
+			end
+			prev = key or prev
+			if t > 1 and #toasts() == 0 and waiting() == 0 then
+				break
+			end
+		end
+		return rows, order
+	end
+	S.hc_t33_queue = guarded("hc_t33_queue", function()
+		-- S14: the Food Machine's burst
+		local BURST = { { "1/5 +25 Cloud Tokens", "token" }, { "2/5 Checkpoint 2/4 reached!", "good" }, { "3/5 Biscuit Bear reached Lv 4!", "good" },
+			{ "4/5 Not enough Cloud Tokens", "bad" }, { "5/5 Pebble Pup reached Lv 5!", "good" } }
+		local WANT = { 1.5, 2.5, 2.5, 2.5, 5.0 }
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 } }) do
+			at(sz[1], sz[2], "t33 queue S14", function(tag)
+				withTutorial("off", function()
+					WINDOWS.feed()
+					KC.advance(1.5)
+					for _, b in ipairs(BURST) do
+						KC.toClient("Notify", b[1], b[2], 5)
+						KC.advance(0.05)
+					end
+					local rows, order = dwellRun(30, function(of)
+						return of:match("^(%d)/5")
+					end)
+					local got, dw = {}, {}
+					for i, k in ipairs(order) do
+						got[i] = k
+						dw[i] = fmt("%s %.2f s", k, rows[k].Last - rows[k].First + FRAME)
+					end
+					T.check(table.concat(got, ",") == "1,2,3,4,5", tag .. ": (S14) all five show, in order, none lost", table.concat(got, ","))
+					local off = {}
+					for i = 1, 5 do
+						local r = rows[tostring(i)]
+						local d = r and (r.Last - r.First + FRAME) or -1
+						-- (a hand-over's fade counts on the shown frames: the dwell is read from its first to its last shown frame,
+						-- the 0.3 s flush and the fade-out about it)
+						if not r or math.abs(d - WANT[i]) > 0.2 then
+							off[#off + 1] = fmt("%d: %.2f s (want %.1f)", i, d, WANT[i])
+						end
+					end
+					T.info(tag .. ": dwells " .. table.concat(dw, ", "))
+					T.check(#off == 0, tag .. ": (part 4) the dwells 1.5, 2.5, 2.5, 2.5, 5.0 s (the page's B+ row; +- the fade)", table.concat(off, "; "))
+				end)
+			end)
+		end
+		-- eight waiting
+		at(640, 360, "t33 queue eight", function(tag)
+			withTutorial("off", function()
+				WINDOWS.feed()
+				KC.advance(1.5)
+				local texts = {}
+				for i = 1, 9 do
+					local t = (i >= 6 and i <= 8) and fmt("Pet %d reached Lv %d!", i, i + 1) or fmt("+%d Cloud Gems tally %d", i, i)
+					texts[i] = t
+					KC.toClient("Notify", t, "good", 20)
+				end
+				KC.advance(0.05)
+				T.check(waiting() == 8, tag .. ": one shown and eight waiting (the cap 8)", tostring(waiting()))
+				local rows, order = dwellRun(40, function(of)
+					for i, t in ipairs(texts) do
+						if of == t or of:find(t, 1, true) then
+							return tostring(i)
+						end
+					end
+					local n = of:match("tally (%d)") or of:match("^Pet (%d)")
+					return n
+				end)
+				T.check(table.concat(order, ",") == "1,2,3,4,5,6,7,8,9", tag .. ": none dropped: all nine show in order", table.concat(order, ","))
+				local nine = rows["9"]
+				-- (as built, a hand-over is the 0.3 s flush and the slot's 0.5 s collapse; the page counted 0.32 s: WAVE 4)
+				T.info(fmt("%s: the ninth first shown at %s s (the page's worst case 17.6 s)", tag, nine and fmt("%.2f", nine.First) or "never"))
+				T.check(nine ~= nil, tag .. ": the ninth shows before its wait ends (none dropped)", nine and fmt("first shown at %.2f s", nine.First) or "never")
+				local first = rows["1"]
+				T.check(first ~= nil and math.abs((first.Last - first.First + FRAME) - 1.5) <= 0.2, tag .. ": with 4 or more waiting a line shows 1.5 s",
+					first and fmt("%.2f s", first.Last - first.First + FRAME) or "never")
+			end)
+		end)
+		-- lone times and never longer
+		at(640, 360, "t33 queue lone", function(tag)
+			withTutorial("off", function()
+				for _, c in ipairs({ { "lv", 5 }, { "tok25", 2 }, { "cp", 3.5 } }) do
+					send(c[1], c[2])
+					local rows = dwellRun(c[2] + 3, function()
+						return "x"
+					end)
+					local d = rows.x and (rows.x.Last - rows.x.First + FRAME) or -1
+					T.check(math.abs(d - c[2]) <= 0.2, tag .. " " .. c[1] .. fmt(": alone it keeps its sender's time (%.1f s)", c[2]), fmt("%.2f s", d))
+					clear()
+				end
+				-- a level-up shown 3.0 s goes within a frame or so when a toast arrives (its cap 2.5 s from when it showed)
+				send("lv", 5)
+				KC.advance(3.0)
+				send("tok25", 2)
+				local gone = nil
+				for i = 1, 10 do
+					KC.advance(FRAME)
+					local x = toasts()[1]
+					if not (x and x.Of:find("Biscuit", 1, true)) or x.Card:GetAttribute("Leaving") == true then
+						gone = gone or i
+					end
+				end
+				T.check(gone ~= nil and gone <= 2, tag .. ": a level-up shown 3.0 s starts to go within a frame when a toast arrives (its 2.5 s cap passed)", tostring(gone))
+			end)
+		end)
+		KC.flushErrors("hc_t33_queue")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_addup
+	------------------------------------------------------------------------------------------------------------------
+	local function wallet()
+		return { lp:GetAttribute("Tokens"), lp:GetAttribute("Cash"), lp:GetAttribute("Gems") }
+	end
+	local function addupCases(tag)
+		local cases = {
+			{ "three", { { "+25 Cloud Tokens", "token" }, { "+25 Cloud Tokens", "token" }, { "+25 Cloud Tokens", "token" } }, { "+75 Cloud Tokens" } },
+			{ "two amounts", { { "+25 Cloud Tokens", "token" }, { "+50 Cloud Tokens", "token" } }, { "+75 Cloud Tokens" } },
+			{ "pets", { { "+30 Cloud Tokens (pets +5)", "token" }, { "+30 Cloud Tokens (pets +5)", "token" } }, { "+60 Cloud Tokens (pets +10)" } },
+			{ "one token", { { "+1 Cloud Token", "token" }, { "+1 Cloud Token", "token" } }, { "+2 Cloud Tokens" } },
+			{ "scoop", { { "+25 Cloud Tokens", "token" }, { "+$120 scooped!", "good" } }, { "+25 Cloud Tokens", "+$120 scooped!" } },
+			{ "poor", { { "Not enough Cloud Tokens", "bad" }, { "Not enough Cloud Tokens", "bad" } }, { "Not enough Cloud Tokens  x2" } },
+		}
+		for _, c in ipairs(cases) do
+			local before = wallet()
+			for _, s in ipairs(c[2]) do
+				KC.toClient("Notify", s[1], s[2], 6)
+				KC.advance(0.3)
+			end
+			local seen = {}
+			for _ = 1, math.floor(14 / 0.1) do
+				KC.advance(0.1)
+				for _, x in ipairs(toasts()) do
+					local t = x.Slim and x.Of or x.Text
+					if x.Slim and (x.Card:GetAttribute("StripOf") or "") ~= "" then
+						t = x.Text:find("  x%d+$") and (x.Of .. x.Text:match("(  x%d+)$")) or x.Of
+					end
+					if not seen[t] then
+						seen[t] = true
+						seen[#seen + 1] = t
+					end
+				end
+				if #toasts() == 0 and waiting() == 0 then
+					break
+				end
+			end
+			local want = table.concat(c[3], " | ")
+			table.sort(seen)
+			local w2 = {}
+			for _, s in ipairs(c[3]) do
+				w2[#w2 + 1] = s
+			end
+			table.sort(w2)
+			-- every shown text was the final sum or a running part of it: the final must show and no "x" count on token lines
+			local ok = true
+			for _, s in ipairs(w2) do
+				ok = ok and seen[s] == true
+			end
+			for _, s in ipairs(seen) do
+				if s:find("^%+%d+ Cloud Token") and s:find("  x%d") then
+					ok = false
+				end
+			end
+			T.check(ok, tag .. " " .. c[1] .. ": shows " .. want, table.concat(seen, " | "))
+			local after = wallet()
+			T.check(after[1] == before[1] and after[2] == before[2] and after[3] == before[3], tag .. " " .. c[1] .. ": (display only) the Tokens, Cash and Gems attributes do not move",
+				fmt("%s/%s/%s -> %s/%s/%s", tostring(before[1]), tostring(before[2]), tostring(before[3]), tostring(after[1]), tostring(after[2]), tostring(after[3])))
+			clear()
+		end
+	end
+	S.hc_t33_addup = guarded("hc_t33_addup", function()
+		at(640, 360, "t33 addup top", function(tag)
+			withTutorial("off", function()
+				addupCases(tag)
+				-- a token line waiting behind a level-up, then "+50": one waiting entry
+				send("lv", 5)
+				KC.advance(0.3)
+				KC.toClient("Notify", "+25 Cloud Tokens", "token", 2)
+				KC.advance(0.1)
+				KC.toClient("Notify", "+50 Cloud Tokens", "token", 2)
+				KC.advance(0.1)
+				T.check(waiting() == 1, tag .. ": a token line waiting behind a level-up and '+50': one waiting entry", tostring(waiting()))
+				local sum = false
+				for _ = 1, 120 do
+					KC.advance(0.1)
+					for _, x in ipairs(toasts()) do
+						sum = sum or x.Of == "+75 Cloud Tokens"
+					end
+				end
+				T.check(sum, tag .. ": the waiting entry shows '+75 Cloud Tokens'")
+				-- the 2-line sum at the top home
+				clear()
+				KC.toClient("Notify", "+30 Cloud Tokens (pets +5)", "token", 4)
+				KC.advance(0.3)
+				KC.toClient("Notify", "+30 Cloud Tokens (pets +5)", "token", 4)
+				KC.advance(0.6)
+				local x = toasts()[1]
+				T.check(x ~= nil and x.Of == "+60 Cloud Tokens (pets +10)" and x.Lines == 2, tag .. ": '+60 Cloud Tokens (pets +10)' on 2 lines at the top home",
+					x and describe(x) or "none")
+			end)
+		end)
+		KC.flushErrors("hc_t33_addup")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_leftovers
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_leftovers = guarded("hc_t33_leftovers", function()
+		local src = readFile("src/client/Controllers/TutorialController.lua") or ""
+		src = src:gsub("\r\n", "\n")
+		local body = src:match("\nfunction R%.toastOverStrip%(%)(.-)\nend\n")
+		T.check(body ~= nil and not body:find('FindFirstChild("ToastStack", true)', 1, true), "t33 leftovers: (#17) R.toastOverStrip reads the stack through R.toastStack(), no recursive search each frame",
+			body and "found" or "R.toastOverStrip not found")
+		local step = src:match("\nfunction TutorialController%.Step%((.-)\nend\n")
+		local bareWatch, bareYield = 0, 0
+		for line in tostring(step or ""):gmatch("[^\n]+") do
+			if line:find("R.watchColumn", 1, true) and not line:find("safe(", 1, true) then
+				bareWatch = bareWatch + 1
+			end
+			if line:find("R.yieldWanted", 1, true) then
+				bareYield = bareYield + 1
+			end
+		end
+		T.check(step ~= nil and bareWatch == 0 and bareYield == 0 and step:find("R.yieldSafe(", 1, true) ~= nil,
+			"t33 leftovers: (#48) TutorialController.Step calls R.watchColumn only inside safe( and R.yieldWanted only through R.yieldSafe",
+			fmt("step %s, bare watchColumn %d, bare yieldWanted %d", tostring(step ~= nil), bareWatch, bareYield))
+		-- S11: the dare panel on step 5
+		for _, sz in ipairs({ { 568, 320 }, { 640, 360 }, { 667, 375 } }) do
+			at(sz[1], sz[2], "t33 S11", function(tag)
+				withTutorial(5, function()
+					local xs = one("lv")
+					local x = xs[1]
+					if T.check(x ~= nil, tag .. ": the level-up line shows") then
+						T.info(tag .. ": " .. describe(x))
+						local bad = wholeLine(x)
+						for _, b in ipairs(clearOf(x)) do
+							bad[#bad + 1] = b
+						end
+						local tut = pg():FindFirstChild("NimbusTutorial")
+						for _, d in ipairs(tut and tut:GetDescendants() or {}) do
+							if d:IsA("GuiObject") and shown(d) and draws(d) and d.AbsoluteSize.X > 2 and air(x.Ink, ink(d)) < MIN_GAP - 0.05 then
+								bad[#bad + 1] = fmt("guide %s %s (%.1f)", d.Name, show(ink(d)), air(x.Ink, ink(d)))
+								break
+							end
+						end
+						T.check(#bad == 0, tag .. ": (S11) the line is whole and keeps 4 px of ink off the dare panel, the guide, the menu tiles and the keys", table.concat(bad, "; "))
+					end
+				end)
+			end)
+		end
+		KC.flushErrors("hc_t33_leftovers")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_pc (client world, 1280x720 column)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_pc = guarded("hc_t33_pc", function()
+		atClient(1280, 720, false, "t33 pc", function(tag)
+			withTutorial("off", function()
+				-- the tier look on the column
+				local xs = one("lv")
+				local x = xs[1]
+				if T.check(x ~= nil, tag .. ": the level-up card shows") then
+					local bad = tierLook(x.Card)
+					T.check(#bad == 0 and not x.Slim, tag .. ": (part 2 everywhere) the column card takes the tier look", table.concat(bad, "; "))
+				end
+				clear()
+				-- the column's times as built: two toasts sent together keep their own times
+				send("tok25", 2)
+				send("cp", 3.5)
+				local rows = {}
+				local tt = 0
+				for _ = 1, math.floor(8 / FRAME) do
+					KC.advance(FRAME)
+					tt = tt + FRAME
+					for _, c in ipairs(toasts()) do
+						if c.Card.BackgroundTransparency < 0.5 then
+							local k = c.Of:find("+25", 1, true) and "tok" or c.Of:find("Checkpoint", 1, true) and "cp" or nil
+							if k then
+								rows[k] = rows[k] or { First = tt }
+								rows[k].Last = tt
+							end
+						end
+					end
+				end
+				local function d(k)
+					return rows[k] and (rows[k].Last - rows[k].First + FRAME) or -1
+				end
+				-- (the column shows both at once; dwellRun reads only the top card, so read each from its own rows)
+				T.info(fmt("%s: tok %.2f s, cp %.2f s", tag, d("tok"), d("cp")))
+				T.check(math.abs(d("tok") - 2) <= 0.2 and math.abs(d("cp") - 3.5) <= 0.2, tag .. ": (part 4 is phone-only) the column keeps its senders' times (2 s, 3.5 s; both at once)",
+					fmt("tok %.2f s, cp %.2f s", d("tok"), d("cp")))
+				clear()
+				-- the add-up on the column
+				for _ = 1, 3 do
+					KC.toClient("Notify", "+25 Cloud Tokens", "token", 4)
+					KC.advance(0.3)
+				end
+				KC.advance(0.3)
+				xs = toasts()
+				T.check(#xs == 1 and xs[1].Text == "+75 Cloud Tokens", tag .. ": (part 5 everywhere) three '+25' add up to one '+75 Cloud Tokens' card",
+					#xs .. " " .. (xs[1] and xs[1].Text or ""))
+			end)
+		end)
+		KC.flushErrors("hc_t33_pc")
+	end)
+
+	return S
+end
+
+if (ARGS and ARGS.context or "server") == "server" then
+	return serverScenarios()
+end
+return clientScenarios()

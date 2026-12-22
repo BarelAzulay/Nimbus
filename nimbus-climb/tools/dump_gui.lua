@@ -5393,6 +5393,63 @@ do
 	end
 end
 -- [hc-small] end
+-- [hc-toast33] begin
+-- (lane hc-toast33, PLAN_hc-toast33.md Task 0: owner decision 39's renders, in real words)
+-- t33say:<key>[+<key>...][~<s>]@<scenario>[:<a>[:<b>[:<c>]]]   <scenario>(a, b, c), then the keyed toasts 0.27 s apart (8 s
+--                                        each), then 0.9 s (or <s>). Keys: tok25, tok30p, poor, cp, lv, evo, max, index, b1..b5
+--                                        (S14's burst words, 0.05 s apart, 5 s each), none (no toast). Mock.ClampWrappedLines on
+-- t33wal:...                             t33say with the real wallet first (Cash 48,200, Gems 320; decision 36)
+do
+	local SAY = {
+		tok25 = { "+25 Cloud Tokens", "token" }, tok30p = { "+30 Cloud Tokens (pets +5)", "token" }, poor = { "Not enough Cloud Tokens", "bad" },
+		cp = { "Checkpoint 2/4 reached!", "good" }, lv = { "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "good" },
+		evo = { "Pebble Pup reached Lv 20: Ready to evolve! Power 312, Health 1.2K, Speed 98", "good" },
+		max = { "Frostling Penguin reached Lv 20 (max): Ready to evolve! Power 3.12K, Health 12.5K, Speed 980", "good" },
+		index = { "Pet Index: every Legendary pet found! Claim 2,000 tokens in the Index.", "good" },
+		b1 = { "1/5 +25 Cloud Tokens", "token", 5, 0.05 }, b2 = { "2/5 Checkpoint 2/4 reached!", "good", 5, 0.05 },
+		b3 = { "3/5 Biscuit Bear reached Lv 4!", "good", 5, 0.05 }, b4 = { "4/5 Not enough Cloud Tokens", "bad", 5, 0.05 },
+		b5 = { "5/5 Pebble Pup reached Lv 5!", "good", 5, 0.05 },
+	}
+	local function say(spec, a, b, c, wallet)
+		local keys, name = tostring(spec or ""):match("^([^@]+)@(.+)$")
+		local fn = name and SCENARIOS[name:lower()]
+		if not (keys and fn) then
+			fail("usage: t33say:<key>[+<key>...][~<s>]@<scenario>[:<a>[:<b>[:<c>]]]")
+		end
+		local list, wait = keys:match("^([^~]+)~([%d%.]+)$")
+		list = list or keys
+		wait = tonumber(wait) or 0.9
+		if wallet then
+			local Cfg = req("shared/Config", true)
+			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Cash) or "Cash", 48200)
+			LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Gems) or "Gems", 320)
+			advance(0.3)
+		end
+		Mock.ClampWrappedLines = true
+		fn(a, b, c)
+		local sent = {}
+		for key in list:gmatch("[^+]+") do
+			local t = SAY[key:lower()]
+			if key:lower() ~= "none" then
+				if not t then
+					fail("t33say: unknown key '" .. key .. "'")
+				end
+				toClient("Notify", t[1], t[2], t[3] or 8)
+				sent[#sent + 1] = t[1]
+				advance(t[4] or 0.27)
+			end
+		end
+		advance(wait)
+		note("t33say" .. (wallet and " (wallet)" or "") .. ": " .. table.concat(sent, " | ") .. string.format(" (then %.2f s)", wait))
+	end
+	scenario("t33say", function(spec, a, b, c)
+		say(spec, a, b, c, false)
+	end)
+	scenario("t33wal", function(spec, a, b, c)
+		say(spec, a, b, c, true)
+	end)
+end
+-- [hc-toast33] end
 
 -- [lobby-shop] begin
 -- gems                  lobby-shop Task 15 (spec 5.7, pitch gemlook A): the drawn cut gem (client/UI/GemIcon) over the lobby

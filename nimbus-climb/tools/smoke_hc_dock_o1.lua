@@ -660,7 +660,31 @@ local function clientScenarios()
 					send(TWO)
 					list, tiles = allClear(tag, "two toasts")
 					checkWhole(tag, "two toasts")
-					if s[1] == 640 then
+					-- (lane hc-toast33, owner decision 39 part 1: B+ on a short landscape phone, "one line at a time, the next one
+					-- waits"; the dock home "x0 the menu box's", the approved S15 780x360 picture at x 20) the two toasts are one
+					-- slim line at the dock home plus one waiting: it shows once the first has gone
+					local slim = list[1] ~= nil and list[1].Card:GetAttribute("SlimHome") ~= nil
+					if slim then
+						local first = list[1]
+						T.check(#list == 1 and first.Card:GetAttribute("SlimHome") == "dock" and math.abs(first.Rect.X - 20) <= 0.5,
+							tag .. ": (decision 39) one slim line at the dock home (x 20), the other waits", toastTexts())
+						local firstText = first.Card:GetAttribute("StripOf") or first.Text
+						local other = nil
+						for _ = 1, 30 do
+							KC.advance(0.25)
+							for _, t in ipairs(toasts()) do
+								local whole = t.Card:GetAttribute("StripOf") or t.Text
+								if whole ~= firstText then
+									other = t
+								end
+							end
+							if other then
+								break
+							end
+						end
+						T.check(other ~= nil and other.Card:GetAttribute("SlimHome") == "dock", tag .. ": (decision 39) the waiting toast shows at the dock home once the first has gone",
+							other and ("'" .. other.Text .. "' " .. show(other.Rect)) or "never")
+					elseif s[1] == 640 then
 						T.check(#list == 2, tag .. ": two toasts are on screen (one fitted)", toastTexts())
 					elseif underTilesSize(s) and s[1] ~= 568 then
 						-- (decision 21) 780x360 / 800x360: the room under the tiles holds both (as beside the Pet Index there).
@@ -678,7 +702,7 @@ local function clientScenarios()
 					-- 800x360 the column stands at the band's edge, the one toast and the two at these boxes (0.5 px). The older
 					-- underTiles lines only ask "under the tiles", so a column a few px off its place passed them
 					local want32 = DECISION32[fmt("%dx%d", s[1], s[2])]
-					if want32 and (win == WINDOWS[2] or win == WINDOWS[3]) then
+					if want32 and (win == WINDOWS[2] or win == WINDOWS[3]) and not slim then
 						for _, t in ipairs(list) do
 							rec32.Two[#rec32.Two + 1] = t.Rect
 						end
@@ -923,8 +947,15 @@ local function clientScenarios()
 			-- toast stands there (the newest alone could run past it before: it is kept whole, the soft floor's rule)
 			local floor, list = oldFloor(), toasts()
 			local lowest = list[#list]
-			T.check(#list >= 2 and lowest ~= nil and lowest.Rect.B > floor + 0.5,
-				tag .. fmt(": with the thumbstick hidden the column uses the room under the old floor (y %.0f): two toasts, the lower one past it", floor), toastTexts())
+			if lowest ~= nil and lowest.Card:GetAttribute("SlimHome") ~= nil then
+				-- (lane hc-toast33, owner decision 39 part 1) on a short landscape phone the two are the dock-home line plus one
+				-- waiting (one line at a time): the line under the menu tiles, in the room the hidden thumbstick leaves
+				T.check(#list == 1 and lowest.Card:GetAttribute("SlimHome") == "dock",
+					tag .. fmt(": (decision 39) with the thumbstick hidden the dock-home line shows (one line, the other waits; the old floor y %.0f)", floor), toastTexts())
+			else
+				T.check(#list >= 2 and lowest ~= nil and lowest.Rect.B > floor + 0.5,
+					tag .. fmt(": with the thumbstick hidden the column uses the room under the old floor (y %.0f): two toasts, the lower one past it", floor), toastTexts())
+			end
 			closeAll()
 			T.check(GuiService.TouchControlsEnabled == true, tag .. ": the window closed, the thumbstick and jump button are back", tostring(GuiService.TouchControlsEnabled))
 			drain()

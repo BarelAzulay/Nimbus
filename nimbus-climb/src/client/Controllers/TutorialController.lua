@@ -5289,11 +5289,10 @@ end
 -- air: its place as it stood before it folded to the tile for the toast (S.stripPlace, so the tile it folds to never unfolds
 -- it). A card sliding in counts at its slot too (where it comes to rest: the strip has gone before the card reaches it,
 -- whatever runs first in a frame); one that has rested counts as drawn (sliding out, it leaves the place as it goes)
+-- (lane hc-toast33, S16 #17) the stack read through R.toastStack (found once, cached), not a recursive search each frame
 function R.toastOverStrip()
-	local pg = playerGui()
-	local notify = pg and pg:FindFirstChild("NimbusNotify")
-	local stack = notify and notify:IsA("ScreenGui") and notify.Enabled and notify:FindFirstChild("ToastStack", true)
-	if not (stack and shownIn(stack, notify)) then
+	local stack = R.toastStack()
+	if not stack then
 		return false
 	end
 	-- (pitch4 hc-fold fix round 1: this runs every frame the strip is folded) the shown cards first, the strip's place (a
@@ -5366,6 +5365,17 @@ end
 -- spectator's card too, whose tile NotifyController's column keeps clear of as beside a docked window) whether the lone
 -- tile steps aside now: beside a docked window or the watch card, while the column holds (S.columnWait) or a toast card
 -- stands over its place (R.toastYield). covered: a window covers the guide (Step's read)
+-- (lane hc-toast33, S16 #48) R.yieldWanted read under pcall for Step: on an error it warns once and answers false (the tile
+-- stays in its place)
+function R.yieldSafe(covered)
+	local ok, yield = pcall(R.yieldWanted, covered)
+	if not ok then
+		warnOnce("toast yield", "toast yield failed: " .. tostring(yield))
+		return false
+	end
+	return yield == true
+end
+
 function R.yieldWanted(covered)
 	local beside = (covered and #Cover.docks() > 0) or S.watchAt ~= nil
 	if not (beside and S.stripChip == true) then
@@ -5580,8 +5590,9 @@ function TutorialController.Step(dt)
 		-- (pitch4 hc-fold fix round 1, owner decisions 22 / 24 / 31: the O2 rule beside a phone spectator's card too, whose
 		-- tile NotifyController's column keeps clear of as beside a docked window; a resting toast stood 3 px under the tile
 		-- at 667 x 375)
-		R.watchColumn()
-		local yield = R.yieldWanted(covered)
+		-- (lane hc-toast33, S16 #48) guarded: an error in either read warns once and leaves the tile where it is (it stays)
+		safe("toast column", R.watchColumn)
+		local yield = R.yieldSafe(covered)
 		if yield ~= (S.toastYield == true) then
 			S.toastYield = yield
 			S.coverRead = 0

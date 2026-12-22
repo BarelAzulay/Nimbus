@@ -752,7 +752,9 @@ local function clientScenarios()
 						label = c
 					end
 				end
-				out[#out + 1] = { Box = ink(d), Label = label, Obj = d, Slot = (d.Parent and d.Parent.Name == "ToastSlot" and d.Parent:IsA("GuiObject")) and d.Parent or nil }
+				-- (lane hc-toast33) a B+ slim line shows a form of its text (owner decision 39 part 1); StripOf is the whole text
+				out[#out + 1] = { Box = ink(d), Label = label, Obj = d, Slot = (d.Parent and d.Parent.Name == "ToastSlot" and d.Parent:IsA("GuiObject")) and d.Parent or nil,
+					Whole = d:GetAttribute("StripOf"), Slim = d:GetAttribute("SlimHome") ~= nil }
 			end
 		end
 		return out
@@ -1210,7 +1212,7 @@ local function clientScenarios()
 					for _, c in ipairs(s.Cards) do
 						local text = c.Label and tostring(c.Label.Text) or ""
 						for _, want in ipairs(texts) do
-							seen[want] = seen[want] or text:find(want:sub(1, 20), 1, true) ~= nil
+							seen[want] = seen[want] or text:find(want:sub(1, 20), 1, true) ~= nil or tostring(c.Whole or ""):find(want:sub(1, 20), 1, true) ~= nil
 						end
 						-- (pitch4 Task 5, lane hc-fold: the gate31s probe's measure) over the place where the card is or where its slot
 						-- rests: a card sliding in, as R.toastYield reads it (the tile steps aside as the toast is placed there). The mock
@@ -1724,10 +1726,12 @@ local function clientScenarios()
 			local function sample(t, place)
 				local g = guideNow()
 				local cards = toasts()
-				local s = { T = t, Kind = g.Kind, Ink = g.Ink, N = #cards, Over = false, Hit = nil, FitOver = nil, Texts = {}, Docks = #openDocks() }
+				local s = { T = t, Kind = g.Kind, Ink = g.Ink, N = #cards, Over = false, Hit = nil, FitOver = nil, Texts = {}, Docks = #openDocks(), Slim = false }
 				for _, c in ipairs(cards) do
 					local text = c.Label and tostring(c.Label.Text) or ""
-					s.Texts[#s.Texts + 1] = text
+					-- (lane hc-toast33) a slim line's whole text (StripOf) is what it reads as
+					s.Texts[#s.Texts + 1] = c.Whole and (tostring(c.Whole) .. " | " .. text) or text
+					s.Slim = s.Slim or c.Slim
 					local box = c.Box
 					local rest = box
 					if c.Slot then
@@ -1831,8 +1835,24 @@ local function clientScenarios()
 				-- is raised until it has shown its time, the pushed-out one's card never shows (it waits, and comes back later)
 				for _, p in ipairs(case.Push or {}) do
 					local n, first = 0, nil
+					-- (lane hc-toast33, owner decision 39 part 4, which replaces decision 35 at the B+ slim line's homes: "2.0 s /
+					-- 2.5 s cap a toast only while others wait behind it"; one line at a time) a slim line is not pushed out: it gives
+					-- way by its cap (2.5 s a level-up / evolve, 2.0 s any other) from when it showed, plus one hand-over (0.85 s)
+					local from = p[1]
+					local slim, shownAt = false, nil
 					for _, s in ipairs(samples) do
-						if s.T > p[1] + 1e-6 and s.T < p[3] - 1e-6 then
+						for _, text in ipairs(s.Texts) do
+							if not shownAt and text:find(p[2]:sub(1, 20), 1, true) then
+								shownAt, slim = s.T, s.Slim
+							end
+						end
+					end
+					if slim and shownAt then
+						local cap = (p[2]:find(" reached Lv ", 1, true) or p[2]:find("evolve", 1, true)) and 2.5 or 2.0
+						from = math.max(p[1], shownAt + cap) + 0.85
+					end
+					for _, s in ipairs(samples) do
+						if s.T > from + 1e-6 and s.T < p[3] - 1e-6 then
 							for _, text in ipairs(s.Texts) do
 								if text:find(p[2]:sub(1, 20), 1, true) then
 									n = n + 1
@@ -1841,7 +1861,8 @@ local function clientScenarios()
 							end
 						end
 					end
-					T.check(n == 0, tag .. fmt(": (decision 35) '%s' pushed out at t %.1f vanishes at once (its card never shows again before t %.1f)", p[2]:sub(1, 24), p[1], p[3]),
+					T.check(n == 0, tag .. fmt(slim and ": (decision 39 part 4) the slim line '%s' (a newer one raised at t %.1f) gives way by its cap and never shows again before t %.1f"
+						or ": (decision 35) '%s' pushed out at t %.1f vanishes at once (its card never shows again before t %.1f)", p[2]:sub(1, 24), p[1], p[3]),
 						fmt("%d frame(s), the first at t %s", n, first and fmt("%.2f", first) or "-"))
 				end
 				T.check(last.Kind == "tile" and sameBox(last.Ink, place) and last.N == 0, tag .. ": the column empty, the tile is back in its place",
