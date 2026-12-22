@@ -3,14 +3,19 @@
 --
 -- Standing inside the portal Zone (the "ready pad") puts a player in the party. The first player starts a
 -- countdown; a full party shortens it. When it reaches zero the party is handed to MatchService.StartMatch(level,
--- players). MatchService is passed in through Init (no require) so the two services never form a circular
--- dependency. ONE party slot keyed "Obby" (lobbyInfo.Portals.Obby); its level (party.Diff, a Config.Difficulties
--- entry) is mutable:
+-- players, leaderId) (held calls I2, D2: leaderId = PortalService.LaunchLeader(party), the first player on the pad,
+-- who leads the match's restart; nil = nobody). MatchService is passed in through Init (no require) so the two
+-- services never form a circular dependency. ONE party slot keyed "Obby" (lobbyInfo.Portals.Obby); its level
+-- (party.Diff, a Config.Difficulties entry) is mutable:
 --   * the level picker (ObbyController, W4) fires Remotes.ObbyPick(levelId) -> PortalService.PickLevel(player,
 --     levelId): a string <= 16 chars, a Config difficulty, 4/s burst 4, a loaded profile and ObbyLevels.IsUnlocked on
 --     the SERVER copy of Stats.BestTimes -> the player's ObbyLevel attribute; refused: "Beat Medium to unlock Hard";
 --     junk is dropped silently. The LEADER's pick before launch also changes the party's level (the countdown gets
 --     at least 8 more seconds, the members get "Level: Hard").
+--   * (held calls I2, lane note 5.1) ObbyPick(levelId, mode): mode nil is the pick above. "Restart" (the leader's
+--     "Play again" / "Try <next>") and "Stay" (a member's ack) pass the same ladder (a player, a known level of
+--     <= 16 chars, the one ObbyPick bucket) and go to MatchService.Restart / MatchService.Stay, which hold every rule
+--     about the match; the ObbyLevel attribute is not touched. Any other mode is dropped.
 --   * the first player on the empty pad picks the level: their ObbyLevel attribute if still unlocked, else their
 --     highest unlocked level; anyone may JOIN whatever the level (friends carry friends).
 --   * the gate's prompt "ObbyPrompt" (Pick level / Sky Obby, attribute OpenPanel = "Obby") opens the picker.
@@ -1213,8 +1218,23 @@ end
 ----------------------------------------------------------------------
 -- Launching a match
 ----------------------------------------------------------------------
+-- (held calls I2, D2) the user id of the party's leader at its launch (the first player on the pad): the leader of
+-- the match it starts; nil = nobody
+function PortalService.LaunchLeader(party)
+	local leader = party.Leader
+	if isPlayer(leader) then
+		return leader.UserId
+	end
+	return nil
+end
+
 local function launch(party)
 	local members = copyList(party.Players)
+	-- (held calls I2, D2) read before the party is cleared below; pcall'd (a raise launches the match with no leader)
+	local okLead, leaderId = pcall(PortalService.LaunchLeader, party)
+	if not okLead then
+		leaderId = nil
+	end
 
 	-- clear the party first: from here on these players belong to MatchService
 	for _, p in ipairs(members) do
@@ -1232,7 +1252,7 @@ local function launch(party)
 	task.spawn(function()
 		local match = nil
 		if matchService and type(matchService.StartMatch) == "function" then
-			local ok, result = pcall(matchService.StartMatch, levelId, members)
+			local ok, result = pcall(matchService.StartMatch, levelId, members, leaderId)
 			if ok then
 				match = result
 			else
@@ -1498,8 +1518,21 @@ function PortalService.Init(lobbyInfo, matchServiceArg)
 
 	local okPick, pickRemote = pcall(Remotes.Get, "ObbyPick")
 	if okPick and pickRemote then
-		pickRemote.OnServerEvent:Connect(function(player, levelId)
-			local ok, err = pcall(PortalService.PickLevel, player, levelId)
+		pickRemote.OnServerEvent:Connect(function(player, levelId, mode)
+			-- (held calls I2, lane note 5.1) mode nil: today's pick. "Restart" (the leader: play again / the next level)
+			-- and "Stay" (a member's ack): the same ladder (a player, a string <= PICK_MAX_LEN, a known level, the one
+			-- ObbyPick bucket), then MatchService holds every rule about the match; the ObbyLevel attribute is not touched.
+			-- Any other mode is dropped
+			local ok, err = true, nil
+			if mode == nil then
+				ok, err = pcall(PortalService.PickLevel, player, levelId)
+			elseif (mode == "Restart" or mode == "Stay") and isPlayer(player) and type(levelId) == "string" and #levelId > 0
+				and #levelId <= PICK_MAX_LEN and Config.GetDifficulty(levelId) ~= nil and allowPick(player) then
+				local fn = matchService and matchService[mode]
+				if type(fn) == "function" then
+					ok, err = pcall(fn, player, levelId)
+				end
+			end
 			if not ok then
 				warn("[PortalService] ObbyPick: " .. tostring(err))
 			end

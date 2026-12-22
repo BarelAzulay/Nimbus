@@ -4316,6 +4316,63 @@ scenario("dungeon", function(view)
 	DGC.dungeon(view)
 end)
 
+-- [held-calls hc-cards] begin
+-- (held-calls I6, lane hc-cards: the + Invite block on the party cards; PLAN_hc-cards_I6.md section 8) the views the
+-- older party views do not show: i6:leader = the Obby leader on the pad with 3 of 4 (party:leader's long names, one
+-- removed: two rows of chips, the squeezed title row with Change), i6:party:three = an Obby member with 3 of 4, and
+-- i6:dungeon:full = the Dungeon window as a member of a full party (4 members, Max 4: no block, the title row as today).
+-- The block shows wherever SocialService's answer is true (the mock's default) and the party has a free seat.
+-- i6:party = party's own state (a member, 2 of 4). The Obby views measure as Roblox does (homeRealMeasure: Theme.Measure
+-- takes the renderer's font metrics), so the panel fits its title beside the block by the real words; the older party
+-- views keep the mock's flat 0.5 em measure (on a phone they then draw a title the game sized too large)
+scenario("i6", function(view, sub)
+	view = tostring(view or "leader"):lower()
+	sub = tostring(sub or ""):lower()
+	if view == "leader" or view == "party" then
+		local okMetrics, why = installMetrics()
+		if not okMetrics then
+			note("text metrics: " .. tostring(why))
+		end
+		homeRealMeasure(req("shared/Theme"))
+	end
+	if view == "party" and sub == "" then
+		local medium = difficulty("Medium")
+		toClient("PartyState", { PortalId = "Obby", Level = medium.Id, DifficultyName = medium.DisplayName, Color = medium.Color,
+			Players = { { UserId = LocalPlayer.UserId, Name = LocalPlayer.Name }, { UserId = 77, Name = "Buddy" } }, Max = 4,
+			Countdown = 12 })
+		advance(1.2)
+		return
+	end
+	if view == "leader" or (view == "party" and sub == "three") then
+		local members = longMembers(false)
+		members[4] = nil
+		local leader = view == "leader"
+		if not leader then
+			members[1], members[2] = members[2], members[1] -- the leader is the first of the others; I am a member
+		end
+		local medium = difficulty("Medium")
+		toClient("PartyState", { PortalId = "Obby", Level = medium.Id, Stars = medium.Stars, DifficultyName = medium.DisplayName,
+			Color = medium.Color, LeaderUserId = leader and LocalPlayer.UserId or members[1].UserId, Players = members, Max = 4,
+			Countdown = 12, Locked = true })
+		advance(1.2)
+		return
+	end
+	if view == "dungeon" and sub == "full" then
+		DGC.dungeon("lobby") -- the window open, the renderer's measure in place
+		local me, myName = DGC.me()
+		toClient("DungeonState", "Lobby", { Parties = DGC.parties(), Record = DGC.record(), Max = 4, Mine = { Leader = 501, Floor = 3, Members = {
+			{ UserId = 501, Name = "StormChaser", Ready = true, Power = 420 },
+			{ UserId = me, Name = myName, Ready = false, Power = 310 },
+			{ UserId = 502, Name = "CloudyKnight", Ready = false, Power = 188 },
+			{ UserId = 503, Name = "PuddleFan", Ready = true, Power = 260 },
+		} } })
+		advance(1.2)
+		return
+	end
+	note("i6: unknown view '" .. view .. (sub ~= "" and (":" .. sub) or "") .. "' (i6:leader, i6:party, i6:party:three, i6:dungeon:full)")
+end)
+-- [held-calls hc-cards] end
+
 scenario("obby", function(view)
 	view = tostring(view or "picker"):lower()
 	DGC.profile()
@@ -4713,6 +4770,125 @@ do
 	end
 end
 -- [owner: hc-fight] end
+
+-- [held-calls hc-cards I2] begin
+-- (held-calls I2 cards stage, PLAN_hc-cards_I2cards.md section 8) the restart rows on the two end cards, sent on top of
+-- today's views as the server sends them after the I2 server stage (the dungeon view's own run "D7", floor 3; the obby
+-- win on Easy). Nothing above is edited: this block wraps SCENARIOS.dungeon (hc-fight's wrapper, "five" stays its own)
+-- and SCENARIOS.results.
+--   dungeon:end:solo      the birth Open (Solo, Next 4) before the End, the For (30 s) after it: [Leave][Again][Next floor]
+--   dungeon:end:leader    the same as the party's leader
+--   dungeon:end:nonext    the leader, no next floor (Next nil): [Leave][Again] (Again green)
+--   dungeon:end:wait      the leader before the For: [Leave][Waiting for your party]
+--   dungeon:end:member    a member after the For: [Leave][The leader picks what's next]
+--   dungeon:end:note      a member after the leader's tap (Go: floor 4, In 3): [Leave][Floor 4 starts in 3]
+--   dungeon:end:solocount the solo player's own Go (floor 4, In 3)
+--   dungeon:end:locked    the leader after a tap on Next floor (no Go yet): the planks locked
+--   dungeon:end:off       the leader's record dies (Off): today's card with OK
+--   results:win:leader    the own MatchResult's Lead = me, no Next: [Play again] (green)
+--   results:win:unlock    Lead = me, Next = Medium: [Play again][Try Medium]
+--   results:win:longnext  Lead = me, Next = Extreme (the longest level name)
+--   results:win:member    Lead = Buddy (77): [Leave][The leader picks what's next]
+--   results:win:note      a member after the leader's tap: MatchState "Ended" with Restart { Easy, In 3 } and my Stay
+--   results:win:nolead    no Lead in the own MatchResult, MatchState's Lead = 77 (CL11): today's card
+--   results:win:today     (fix round 2) today's card, no Lead and no Ended MatchState, real widths, :nolead's clock;
+--   dungeon:end:today     likewise today's End card with no record, real widths, :off's clock (the hidden cases' pixel pairs)
+do
+	local DUNGEON_STATES = { solo = true, leader = true, nonext = true, wait = true, member = true, note = true, solocount = true, locked = true, off = true,
+		today = true }
+	local innerDungeonI2 = SCENARIOS.dungeon
+	SCENARIOS.dungeon = function(view, extra, ...)
+		local v, x = tostring(view or ""):lower(), tostring(extra or ""):lower()
+		if v ~= "end" or not DUNGEON_STATES[x] then
+			return innerDungeonI2(view, extra, ...)
+		end
+		homeRealMeasure(req("shared/Theme")) -- (fix round 1) the rows' words at the renderer's real widths
+		if x == "today" then
+			-- (fix round 2) today's End card (no record at all) under the same real measure and the same clock as :off, so
+			-- the hidden case compares with it pixel for pixel (c4_fr2_hidden.py)
+			local okT, errT = pcall(HCF.filtered, function() end, innerDungeonI2, "end")
+			if not okT then
+				error(errT, 0)
+			end
+			advance(0.8)
+			return
+		end
+		local role = (x == "member" or x == "note") and "Member" or ((x == "solo" or x == "solocount") and "Solo" or "Leader")
+		local nextF = (x ~= "nonext") and 4 or nil
+		local ok, err = pcall(HCF.filtered, function(name, args, send, remote)
+			if name == "DungeonState" and args[1] == "End" and type(args[2]) == "table" and args[2].Cleared then
+				send(remote, "Restart", { Id = "D7", Open = true, Role = role, Floor = 3, Next = nextF })
+			end
+		end, innerDungeonI2, "end")
+		if not ok then
+			error(err, 0)
+		end
+		if x ~= "wait" then
+			toClient("DungeonState", "Restart", { Id = "D7", Open = true, Role = role, Floor = 3, Next = nextF, For = 30 })
+			advance(0.5)
+		end
+		if x == "note" or x == "solocount" then
+			toClient("DungeonState", "Restart", { Id = "D7", Go = true, Floor = 4, In = 3 })
+			advance(0.3)
+		elseif x == "locked" then
+			local pg = LocalPlayer:FindFirstChild("PlayerGui")
+			local b = pg and pg:FindFirstChild("EndNextButton", true)
+			if b then
+				Mock.Click(b)
+			else
+				note("dungeon:end:locked: no EndNextButton on the End card")
+			end
+			advance(0.3)
+		elseif x == "off" then
+			toClient("DungeonState", "Restart", { Id = "D7", Off = true })
+			advance(0.3)
+		end
+	end
+
+	local RESULT_STATES = { leader = true, unlock = true, longnext = true, member = true, note = true, nolead = true, today = true }
+	local innerResultsI2 = SCENARIOS.results
+	SCENARIOS.results = function(outcome, sub, ...)
+		local o, x = tostring(outcome or ""):lower(), tostring(sub or ""):lower()
+		if o ~= "win" or not RESULT_STATES[x] then
+			return innerResultsI2(outcome, sub, ...)
+		end
+		-- (fix round 1) the rows weigh their words by Theme.Measure: the renderer's real widths, as the game's GetTextSize
+		homeRealMeasure(req("shared/Theme"))
+		if x == "today" then
+			-- (fix round 2) today's card (no Lead, no Ended MatchState) under the same real measure and clock as :nolead
+			local okT, errT = pcall(HCF.filtered, function() end, innerResultsI2, "win")
+			if not okT then
+				error(errT, 0)
+			end
+			advance(0.4)
+			return
+		end
+		local me = LocalPlayer.UserId
+		local lead = (x == "member" or x == "note" or x == "nolead") and 77 or me
+		local nextId = (x == "unlock") and "Medium" or ((x == "longnext") and "Extreme" or nil)
+		local ok, err = pcall(HCF.filtered, function(name, args)
+			if name == "MatchResult" and type(args[1]) == "table" and x ~= "nolead" then
+				args[1].Lead = lead
+				args[1].Next = nextId
+			end
+		end, innerResultsI2, "win")
+		if not ok then
+			error(err, 0)
+		end
+		local members = matchState().Members
+		for _, m in ipairs(members) do
+			m.Finished, m.Downed = true, false
+		end
+		local over = { Phase = "Ended", Lead = lead, Members = members }
+		if x == "note" then
+			over.Restart = { Level = "Easy", In = 3 }
+			members[1].Stay = true
+		end
+		toClient("MatchState", matchState(over))
+		advance(0.4)
+	end
+end
+-- [held-calls hc-cards I2] end
 
 -- [gui-redo] begin
 -- picker[:train|:upgrade|:mix]  gui-redo Task 6: the shared pet picker sheet (client/UI/PetPicker) over the lobby with a

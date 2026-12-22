@@ -458,6 +458,9 @@ Stand on the Obby pad to join its party (1-4 players). The first player on the p
 join, whatever the level. A 15 s countdown starts (4 s once the party is full), then everyone is flown to the start
 platform of a new course. While the countdown runs you are **locked in**: soft walls keep you on the pad, and the only
 way out is the big red **Leave** button in the party panel (top-left). Everyone else walks through those walls freely.
+A green **+ Invite** block in the party panel, left of **Leave**, opens Roblox's own invite window, so you can call a
+friend onto the pad. It shows while the party has a free seat, and only when Roblox lets you send invites (if Roblox
+cannot answer that, the game asks once more about 30 seconds later).
 The gate's name tag shows its party and its level, and friends standing next to it see a big countdown on the
 gate.
 
@@ -479,6 +482,17 @@ the next checkpoint. If everybody is downed, or time runs out, the team loses; i
 finish pad, it wins (and a side toast tells you when a new level unlocks: "Extreme unlocked! Pick it at the Obby
 portal."). Falling into the void, or missing a jump onto a lower lap of a spiral, costs health and puts you back at
 the team checkpoint. Golden tokens (worth 5) sit on the riskiest steps.
+
+**After a win: play on.** The party's leader gets **Play again** on the result card and, when the win opened the next
+level, a green **Try Medium** (or Hard, Extreme, Saint). Everyone else sees "The leader picks what's next" and a
+**Leave** button. When the leader picks, every member's card counts down ("Easy starts in 3") and the same party is
+flown to a new course (alone, the new course starts at once). A member's **Leave** (or the card's X) takes them back to
+the lobby instead; the leader's **Leave** calls the pick off. If the leader leaves before picking, the card is the plain
+one again. A player whose card is closed or covered
+by a window when the leader picks stays in the lobby. The tutorial comes first: until you have finished it the result
+card is the plain one. Replaying the level you just beat never needs an unlock. Where the buttons would sit over the
+phone's RUN / DASH keys, the keys step aside while the buttons are up. On the smallest phones, where even the plain
+card is short of room, the "Back to lobby" countdown steps aside while the buttons are up.
 
 ## Tycoon homes
 
@@ -1272,7 +1286,9 @@ You need a pet; you do not need a home.
   **4** players (each with their own fighter and helpers). Friends press **JOIN**, then **READY**; the leader presses
   **START** (and can remove a member with the X). Unready members get 30 seconds ("Starting in 30 - press READY"),
   then the run starts without them. The leader picks the floor; friends are carried along and get the floor too. A
-  party can also take a new member while it is still in room 1 or 2.
+  party can also take a new member while it is still in room 1 or 2. Inside your party's box, **+ Invite** at the
+  right end of the title (on a phone or a tablet: at the right end of the READY / LEAVE row) opens the same invite
+  window (while the party has a free seat).
 - **Inside:** stepping through the Dungeon gate, the camera rushes into the vortex and the screen breaks into glowing
   blocks that fall away to reveal the Entrance Hall (any key, click or tap skips). After each door you walk into the
   room together (the camera in front of you, any key skips) and the fight starts when the first of you crosses the line
@@ -1284,6 +1300,15 @@ You need a pet; you do not need a home.
   next room). Your pets heal fully between rooms. You have **2 minutes** per room (**3 minutes** on floor 1); a member whose
   three pets are down watches from the edge until the next room. If everybody is down, the run ends ("Floor 3: the
   Frozen Crypt got you in room 3. Train your team and try again!"); the loot you already got stays yours.
+- **Play on.** The end card stays up for 30 seconds with **Leave**, **Again** and, after a clear that opened the next
+  floor, a green **Next floor**. Alone you pick; in a party the leader picks (the card says "Waiting for your party"
+  until every member's card is up) and members see "The leader picks what's next". After the leader's pick every
+  member's card counts down ("Floor 4 starts in 3"); alone, the next floor usually starts at once. **Leave** takes you out (for
+  the leader it calls the pick off). A member whose card ran out of time sees it come back with the count when the
+  leader picks; a member who has a window open over it, or is in a run or an obby, stays in the lobby. On a phone too
+  short for the card beside its controls, the card gives the controls back after 14 seconds while the party is still
+  on its way out, and comes back when everyone is out. The tutorial comes first: until it is done the end card keeps its **OK**.
+  Where the buttons would sit over the RUN / DASH keys (a tablet), the keys step aside while the buttons are up.
 - **Loot for every room**, paid to everyone who really fought in it (at least 5 % of the party's damage; standing
   still pays nothing):
 
@@ -1646,8 +1671,8 @@ never drops below 14 px on a phone.
   opens **Settings**.
 - **Gems** are drawn as a cut gem with a shine everywhere (the HUD strip, the Shop, the Fusion Machine, the Dungeon and
   Arena cards), not as a text symbol.
-- **Top-left:** party panel in the lobby (the obby level with its stars, the countdown, members, the **Leave** button
-  and, for the leader, **CHANGE**), match panel (difficulty, timer, checkpoints, team) in a climb. The tutorial card
+- **Top-left:** party panel in the lobby (the obby level with its stars, the countdown, members, the **Leave** button,
+  the green **+ Invite** block and, for the leader, **CHANGE**), match panel (difficulty, timer, checkpoints, team) in a climb. The tutorial card
   sits below it.
 - **Top-right:** your **Cloud Tokens**, **Cash** and **Gems** as thin strips (coin + number with K / M), right under
   Roblox's top bar; in a climb only the token strip shows, with the "+n" you picked up. On a portrait phone they

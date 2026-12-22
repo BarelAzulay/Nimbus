@@ -56,7 +56,8 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-dare", "hc-indexrail", "hc-fold",  # pitch4 (PLAN_pitch4.md): the three follow-up lanes
                "hc-pins",  # PLAN_hc-pins.md: the left minors' pins and the known reds (test-only)
                "hc-small",  # PLAN_hc-small.md: five small held calls (G2, R3, Index rail #1 / #6, hc-fold #8)
-               "hc-small2")  # PLAN_hc-small2.md: hc-fold #8 limited to 844x390, sim_tycoon's obby input
+               "hc-small2",  # PLAN_hc-small2.md: hc-fold #8 limited to 844x390, sim_tycoon's obby input
+               "hc-cards-srv")  # hc-cards' I2 server stage, built on a sister branch (its own slot beside hc-cards' I6)
 SUITE = "suite"
 GB = 1024.0 ** 3
 

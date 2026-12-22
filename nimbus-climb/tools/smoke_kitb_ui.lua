@@ -10797,8 +10797,11 @@ local function clientScenarios()
 	S.arena_family_one_green = guarded("arena_family_one_green", function()
 		-- (Pitch 2 item 02 B, look review round 1) the dungeon's End card is the battle's result template: its OK, the full-width
 		-- green plank with the 5-part timer lip, is the card's one green action (it was a grey OK)
-		local WANT = { ["arena:duels"] = "Queue", ring = "Start", ["dungeon:lobby"] = "SoloButton", ["dungeon:party"] = "ReadyButton",
-			["dungeon:leader"] = "StartButton", ["arena:side"] = "Accept", ["dungeon:end"] = "OkButton" }
+		-- (held-calls I6, design 17) the green + Invite beside the view's green action is the owner's approved exception: a
+		-- view's want may be a list, its green buttons exactly those, sorted by name (U8.greenActions sorts them)
+		local WANT = { ["arena:duels"] = "Queue", ring = "Start", ["dungeon:lobby"] = "SoloButton",
+			["dungeon:party"] = { "InviteButton", "ReadyButton" }, ["dungeon:leader"] = { "InviteButton", "StartButton" },
+			["arena:side"] = "Accept", ["dungeon:end"] = "OkButton" }
 		local Sign = LoadingH.shared("Theme").Sign
 		U8.at(1920, 1080, false, "dock family one green", function(tag)
 			for _, f in ipairs(U97.FAMILY) do
@@ -10806,8 +10809,13 @@ local function clientScenarios()
 				local gui = U8.pg():FindFirstChild(f[2])
 				local greens = U8.greenActions(gui)
 				local want = WANT[f[1]]
-				T.check((want == nil and #greens == 0) or (want ~= nil and #greens == 1 and greens[1] == want),
-					fmt("%s: %s has %s", tag, f[1], want and ("its one green action " .. want) or "no green action"), table.concat(greens, ", "))
+				if type(want) == "table" then
+					T.check(table.concat(greens, ", ") == table.concat(want, ", "),
+						fmt("%s: %s has exactly the green actions %s", tag, f[1], table.concat(want, ", ")), table.concat(greens, ", "))
+				else
+					T.check((want == nil and #greens == 0) or (want ~= nil and #greens == 1 and greens[1] == want),
+						fmt("%s: %s has %s", tag, f[1], want and ("its one green action " .. want) or "no green action"), table.concat(greens, ", "))
+				end
 				if f[1]:match("^arena:") and f[1] ~= "arena:side" then
 					local tabs, gold = 0, 0
 					for _, d in ipairs(gui:GetDescendants()) do

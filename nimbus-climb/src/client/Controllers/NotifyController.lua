@@ -42,6 +42,15 @@
 --                                    it is the mini card (no team, no difficulty line, 250 wide); the HUD's vitals
 --                                    card steps aside under it.
 --   MatchState(nil)               -> closes the result card.
+--                                    (held-calls I2 cards) Play on: a won MatchResult with Lead puts a row in the card
+--                                    (RS): the leader's [Play again][Try <next>] (the tap sends ObbyPick(level,
+--                                    "Restart"); a same-level restart needs no unlock), a member's "The leader picks
+--                                    what's next" (Q-I2-3), then MatchState Ended's Restart { Level, In } shows
+--                                    [Leave][<Level> starts in N] for everyone (a member acks ObbyPick(level, "Stay")
+--                                    once, within 0.7 s on screen; the X and Leave send LeaveMatch). The height ladder
+--                                    takes the row (Full+A .. Micro+A, then Micro-B: the row in the Tokens row's slot).
+--                                    No Lead: today's card byte for byte. A row over the touch RUN / DASH keys steps them
+--                                    aside while it shows (MovementController.SetMobileHidden "ObbyResultRow").
 --   DashFx(userId)                -> a cheap puff + trail on that player's character (own dashes are ignored,
 --                                    MovementController already shows those).
 --
@@ -372,6 +381,11 @@ local released = {} -- held toasts let go and not shown yet (the drain), oldest 
 local drainArmed = false -- a drain step is scheduled
 local toastSerial = 0
 local result = { Panel = nil, Serial = 0, Height = 0, Width = RESULT_W } -- the open result card (Height, Width: design px)
+-- (held-calls I2 cards, PLAN_hc-cards_I2cards.md 3.3) the obby restart row on the result card: the own MatchResult's Lead /
+-- Next, the pending restart from MatchState "Ended" (Restart, Members[i].Stay), the note, the leader's tap (RS.* below)
+local RS = { Set = nil, Lead = nil, Next = nil, Level = nil, Won = false, Pending = nil, Note = nil, TapAt = nil, Used = false,
+	Dropped = false, Stay = false, Hold = nil, Deadline = nil, Data = nil, Frame = nil, Items = {}, Lines = {}, Rung = 1, H = 0,
+	FOOT_TEXT = 19 } -- (fix round 2) the footer's "Back to lobby in Ns" text size (RS.footGap centres it)
 local lastDashFx = {}
 local hud = { Gui = nil, Conn = nil } -- the NimbusHud gui whose layout attributes we follow
 
@@ -2318,6 +2332,7 @@ end
 ----------------------------------------------------------------------
 local function closeResults(immediate)
 	local panel = result.Panel
+	RS.keys(false) -- (held-calls I2 cards) the touch keys come back with the card's going
 	result.Serial = result.Serial + 1
 	result.Panel = nil
 	publishResultCard()
@@ -2338,6 +2353,10 @@ end
 
 -- Count a label up from 0 to `target`. The serial stops it if the card closed meanwhile.
 local function countUp(label, target, delay, seconds, format, serial)
+	if RS.Again then
+		label.Text = format(target) -- (fix round 1) a card built again (its row came or went): the sums at once, no count from 0
+		return
+	end
 	task.spawn(function()
 		task.wait(delay)
 		local started = os.clock()
@@ -2420,6 +2439,564 @@ local function isLocalName(name)
 	return name == LocalPlayer.Name or name == LocalPlayer.DisplayName
 end
 
+----------------------------------------------------------------------
+-- (held-calls I2 cards, PLAN_hc-cards_I2cards.md 3.3, the lane note's CL3 to CL11) the obby restart row. Only on the
+-- server's word: the player's OWN MatchResult carries Lead (tutorial done, a won match); MatchState's Lead alone never
+-- draws planks (CL11). The leader: [Play again][Try <next>] (one green); a member: [Leave][The leader picks what's next];
+-- after the leader's tap (MatchState "Ended" with Restart) everyone: [Leave][<Level> starts in N], the footer hidden. A
+-- member acks once (ObbyPick(level, "Stay")) only when the note is on screen within 0.7 s; the X, Leave or a window over
+-- the note send LeaveMatch. The client trusts nothing: every payload field is checked, every tap is the server's to take
+----------------------------------------------------------------------
+function RS.known(id)
+	return type(id) == "string" and type(Config.GetDifficulty) == "function" and Config.GetDifficulty(id) ~= nil
+end
+
+function RS.int(v, lo, hi)
+	return type(v) == "number" and v == v and v == math.floor(v) and v >= lo and v <= hi
+end
+
+function RS.levelName(id)
+	local d = Config.GetDifficulty(id)
+	return tostring(d and d.DisplayName or id)
+end
+
+-- a new MatchResult: the row's facts from the player's own result (validated; anything else: no row)
+function RS.reset(data)
+	RS.Lead = RS.int(data.Lead, 1, 2 ^ 53) and data.Lead or nil
+	RS.Next = RS.known(data.Next) and data.Next or nil
+	RS.Level = RS.known(data.DifficultyId) and data.DifficultyId or nil
+	RS.Won = data.Won == true
+	RS.Data = data
+	RS.Pending, RS.Note, RS.TapAt, RS.Hold, RS.Set = nil, nil, nil, nil, nil
+	RS.Used, RS.Dropped, RS.Stay = false, false, false
+end
+
+function RS.isLeader()
+	return RS.Lead ~= nil and RS.Lead == LocalPlayer.UserId
+end
+
+-- the row: "none" (today's card), "leader", "locked" (the leader's planks after a tap, or 1.0 s before the end, D-C11),
+-- "member", "note"
+function RS.kind(now)
+	if not (RS.Lead and RS.Won and RS.Level) or RS.Used or RS.Dropped then
+		return "none"
+	end
+	if RS.Pending then
+		-- (fix round 1) the leader's own Restart at In = 0 (the start is the next frame): the planks stay locked, no count.
+		-- (fix round 2, the gate's probe A3) only when the FIRST Restart came at In = 0 (alone, or nobody to wait for): the
+		-- server's 0.5 s MatchState carries In = 0 in a party's last half second too, and a note once shown stays the note
+		if RS.isLeader() and RS.Pending.Zero then
+			return "locked"
+		end
+		return "note"
+	end
+	if RS.isLeader() then
+		if (RS.TapAt and now - RS.TapAt < 1.5) or (RS.Deadline and RS.Deadline - now <= 1.0) then
+			return "locked"
+		end
+		return "leader"
+	end
+	return "member"
+end
+
+function RS.setKey(kind)
+	return (kind == "leader" or kind == "locked") and "L" or (kind == "member" and "M") or (kind == "note" and "N") or "0"
+end
+
+function RS.noteWords(now)
+	local p = RS.Pending
+	local left = math.max(1, math.ceil(p.In - (now - p.At) - 1e-6))
+	local name = RS.levelName(p.Level)
+	return name .. " starts in " .. left, "Starts in " .. left, name, "starts in " .. left
+end
+
+-- (fix round 2) the note's words as drawn: on two lines (RS.NoteBreak, RS.fillRow) the break goes before "starts"
+function RS.noteText(now)
+	local full, _, name, rest = RS.noteWords(now)
+	return RS.NoteBreak and (name .. "\n" .. rest) or full
+end
+
+-- a remote fired in its own thread (Remotes.Get yields until the folder replicates, as hook)
+function RS.fire(name, ...)
+	local args = { n = select("#", ...), ... }
+	task.spawn(function()
+		local ok, remote = pcall(Remotes.Get, name)
+		if ok and remote then
+			pcall(function()
+				remote:FireServer((table.unpack or unpack)(args, 1, args.n))
+			end)
+		end
+	end)
+end
+
+-- (CL3) the note is on screen: the card drawn, its gui on, no menu window and none of the Index, Fusion, Care, Arena,
+-- obby picker or Dungeon windows over it
+function RS.onScreen()
+	local panel = result.Panel
+	if not (panel and panel.Root and panel.Root.Parent and panel.Root.Visible and UI.Gui and UI.Gui.Enabled) then
+		return false
+	end
+	for _, name in ipairs({ "MenuController", "IndexController", "FusionController", "CareController", "ArenaController", "ObbyController", "DungeonController" }) do
+		local inst = script.Parent:FindFirstChild(name)
+		local ok, open = pcall(function()
+			local m = inst and require(inst)
+			return type(m) == "table" and type(m.IsOpen) == "function" and m.IsOpen()
+		end)
+		if ok and open then
+			return false
+		end
+	end
+	return true
+end
+
+-- a text's width (design px) in the planks' font, 4% to spare. (fix round 1) Theme.Measure's own width (TextService's
+-- GetTextSize in game, exact for FredokaOne): the 0.56 em floor read "Play again" 112 px wide for its 91, so every row fell
+-- to its short words ("Again", "Leader picks next") on PC too. Only an unmeasurable text takes the 0.56 em
+function RS.raw(text, role, size)
+	local ok, m = pcall(Theme.Measure, text, role, size)
+	return (ok and typeof(m) == "Vector2" and m.X > 0) and m.X or (#tostring(text) * size * 0.56)
+end
+function RS.measure(text, role, size)
+	return math.ceil(RS.raw(text, role, size) * 1.04)
+end
+
+-- (D-C8) the words ladder: the full words on one line at 20 / 18; on two lines at 18 (a face 40 tall or more); the short
+-- form on one line, then on two. Never cut, never under 18 design px. -> text, size, lines, rung (5: nothing fits)
+function RS.fit(it, room, faceH)
+	local role = it.Line and "Heading" or "Button"
+	local function lines(text)
+		local n, line = 1, ""
+		for word in tostring(text):gmatch("%S+") do
+			local try = (line == "") and word or (line .. " " .. word)
+			if line ~= "" and RS.measure(try, role, 18) > room then
+				n, line = n + 1, word
+			else
+				line = try
+			end
+			if RS.measure(word, role, 18) > room then
+				return 9
+			end
+		end
+		return n
+	end
+	for _, size in ipairs({ 20, 18 }) do
+		if RS.measure(it.Text, role, size) <= room then
+			return it.Text, size, 1, 1
+		end
+	end
+	if faceH >= 40 and lines(it.Text) <= 2 then
+		return it.Text, 18, 2, 2
+	end
+	local short = it.Short or it.Text
+	if RS.measure(short, role, 18) <= room then
+		return short, 18, 1, 3
+	end
+	if faceH >= 40 and lines(short) <= 2 then
+		return short, 18, 2, 4
+	end
+	return short, 18, 2, 5
+end
+
+function RS.items(kind, now)
+	local leave = { Name = "ResultLeaveButton", Text = "Leave", Style = "Gray", Fixed = true, OnPress = function()
+		RS.leave()
+	end }
+	if kind == "note" then
+		-- (fix round 1) the note keeps the level's name at every size ("Easy starts in 3", on two lines on a phone)
+		local full = RS.noteWords(now)
+		return { leave, { Name = "ResultLine", Line = true, Text = full } }
+	end
+	if kind == "member" then
+		return { leave, { Name = "ResultLine", Line = true, Muted = true, Text = "The leader picks what's next", Short = "Leader picks next" } }
+	end
+	local level, nextId = RS.Level, RS.Next
+	local items = { { Name = "ResultAgainButton", Text = "Play again", Short = "Again", Style = nextId and "Gray" or "Green", OnPress = function()
+		RS.tap(level)
+	end } }
+	if nextId then
+		items[2] = { Name = "ResultNextButton", Text = "Try " .. RS.levelName(nextId), Style = "Green", Need = true, OnPress = function()
+			RS.tap(nextId)
+		end }
+	end
+	return items
+end
+
+-- the row's planks and line in the card's Actions frame (built again when the set changes: leader / member / note)
+-- (fix round 1) one text size for the whole row (the D-C8 ladder weighed for the row, not plank by plank: "Again" at 18
+-- beside "Try Medium" at 20 read as two kits); the owner's words wherever they fit beside their neighbour; the planks' wood
+-- on the stat rows' wood (their outer edges line up), two planks sharing the room evenly (even side air), a 44 px pad kept
+-- off the X's pad; every part on whole screen px of the card (PixelCrisp.Box, as the stat rows)
+function RS.fillRow(kind, now)
+	local frame = RS.Frame
+	if not (frame and frame.Parent) then
+		return
+	end
+	for _, c in ipairs(frame:GetChildren()) do
+		c:Destroy()
+	end
+	RS.Items, RS.Lines, RS.Rung = {}, {}, 1
+	RS.Set = RS.setKey(kind)
+	local items = RS.items(kind, now)
+	local k = math.max(0.05, currentScale())
+	local edge, lip = CloudUI.SignMetrics.Edge, CloudUI.SignMetrics.Lip
+	local H = RS.H
+	-- laid out in whole screen px of the frame (FW), placed by Scale (a UDim's Offset is whole design px, which lands on
+	-- 0.4 px at 0.8): the planks' edge drawn on the stat rows' (theirs 2 design px), each end plank insetS in from the
+	-- frame's sides; two planks' wood edge to edge (gapS)
+	-- (fix round 2) a frame not laid out yet (AbsoluteSize 0 on its first frame) takes its design width at the card's scale
+	local FW = math.max(1, math.floor(((frame.AbsoluteSize.X > 0) and frame.AbsoluteSize.X or (RS.W or 0) * k) + 0.5))
+	local insetS = PixelCrisp.Px(edge, k) - PixelCrisp.Px(2, k)
+	local gapS = 2 * PixelCrisp.Px(edge, k)
+	local availS = FW - 2 * insetS - gapS * (#items - 1)
+	-- (fix round 2, the gate's "one rung" finding: the note at 18 on 1920x1080 and 1366x1024t, 20 on the other Full cards)
+	-- the ladder weighs the words in design px of the frame as laid out (RS.W), the same room at every scale, less 1 design
+	-- px for the screen px rounding of the inset and the gaps (0.9 at most at the checked scales); the planks are then
+	-- laid out on the real screen room (availS), which the 4 % spare of RS.measure covers
+	local avail = (RS.W or availS / k) - 2 * (edge - 2) - 2 * edge * (#items - 1) - 1
+	-- a size whose line keeps 2 screen px of air over the lip (FredokaOne's ink reaches 0.1 em under its line box)
+	local face = H - PixelCrisp.Px(lip, k) / k
+	local function airy(size)
+		return face / 2 - 0.6 * size >= 2 / k - 1e-6
+	end
+	local function lines(text, role, room)
+		local n, line = 1, ""
+		for word in tostring(text):gmatch("%S+") do
+			if RS.measure(word, role, 18) > room then
+				return 9
+			end
+			local try = (line == "") and word or (line .. " " .. word)
+			if line ~= "" and RS.measure(try, role, 18) > room then
+				n, line = n + 1, word
+			else
+				line = try
+			end
+		end
+		return n
+	end
+	-- the ladder for the row: { size, short words, a line's lines, rung }
+	local ladder = { { 20, false, 1, 1 }, { 18, false, 1, 1 }, { 18, false, 2, 2 }, { 18, true, 1, 3 }, { 18, true, 2, 4 } }
+	local pick
+	for _, step in ipairs(ladder) do
+		local size, short, most = step[1], step[2], step[3]
+		if airy(size) or size == 18 then
+			local texts, widths, used, lineAt, ok = {}, {}, 0, nil, true
+			for i, it in ipairs(items) do
+				texts[i] = (short and it.Short) or it.Text
+				if it.Line then
+					lineAt = i
+				else
+					widths[i] = RS.measure(texts[i], "Button", size) + 12
+					used = used + widths[i]
+				end
+			end
+			local n = 1
+			if lineAt then
+				widths[lineAt] = avail - used
+				n = lines(texts[lineAt], "Heading", widths[lineAt] - 8)
+				ok = n <= most and (n == 1 or (RS.Slot or H) >= math.ceil(n * size) + 2)
+				if n == 1 and RS.measure(texts[lineAt], "Heading", size) > widths[lineAt] - 8 then
+					ok = false
+				end
+			else
+				ok = used <= avail
+			end
+			if ok then
+				pick = { size = size, texts = texts, widths = widths, lines = n, rung = step[4], lineAt = lineAt, used = used }
+				break
+			end
+		end
+	end
+	if not pick then
+		-- (rung 5: nothing fits) the short words on two lines at 18, as the ladder's last rung did
+		local texts, widths, used = {}, {}, 0
+		local lineAt
+		for i, it in ipairs(items) do
+			texts[i] = it.Short or it.Text
+			if it.Line then
+				lineAt = i
+			else
+				widths[i] = RS.measure(texts[i], "Button", 18) + 12
+				used = used + widths[i]
+			end
+		end
+		if lineAt then
+			widths[lineAt] = math.max(0, avail - used)
+		end
+		pick = { size = 18, texts = texts, widths = widths, lines = 2, rung = 5, lineAt = lineAt, used = used }
+	end
+	-- the widths in screen px: a plank its words' need, a line the rest; planks alone share the row's room evenly round
+	-- their words (a lone plank takes it all)
+	local ws, usedS = {}, 0
+	for i, it in ipairs(items) do
+		if not it.Line then
+			ws[i] = math.ceil(pick.widths[i] * k - 1e-6)
+			usedS = usedS + ws[i]
+		end
+	end
+	if pick.lineAt then
+		ws[pick.lineAt] = math.max(0, availS - usedS)
+	else
+		-- the same air each side of every plank's words (their own widths); where that leaves a plank under its need (a
+		-- tight row), each plank its need and an even share of what is left. The last plank takes the rounding
+		local raws, sumRaw, total, short = {}, 0, 0, false
+		for i = 1, #items do
+			raws[i] = RS.raw(pick.texts[i], "Button", pick.size) * k
+			sumRaw = sumRaw + raws[i]
+		end
+		local air = (availS - sumRaw) / #items
+		for i = 1, #items do
+			short = short or math.floor(raws[i] + air + 0.5) < ws[i]
+		end
+		local each = math.floor(math.max(0, availS - usedS) / #items)
+		for i = 1, #items do
+			ws[i] = short and (ws[i] + each) or math.floor(raws[i] + air + 0.5)
+			total = total + ws[i]
+		end
+		ws[#items] = ws[#items] + (availS - total)
+	end
+	-- (fix round 2, the gate's look finding "Easy starts in" / "3") the note on two lines breaks before "starts": the count
+	-- keeps its words ("Easy" / "starts in 3"), where both lines fit the line's room
+	RS.NoteBreak = false
+	if kind == "note" and pick.lineAt and pick.lines == 2 then
+		local _, _, name, rest = RS.noteWords(now)
+		local room = pick.widths[pick.lineAt] - 8
+		if RS.measure(name, "Heading", pick.size) <= room and RS.measure(rest, "Heading", pick.size) <= room then
+			RS.NoteBreak = true
+			pick.texts[pick.lineAt] = RS.noteText(now)
+		end
+	end
+	RS.Rung = pick.rung
+	local size = pick.size
+	local hit = math.ceil(44 / k - 1e-6)
+	local xs = insetS
+	for i, it in ipairs(items) do
+		local w = ws[i] / k
+		local at, wide = UDim.new(xs / FW, 0), UDim.new(ws[i] / FW, 0)
+		local text = pick.texts[i]
+		if it.Line then
+			local n = pick.lines
+			-- (fix round 2) the note broken before "starts": its lines 1.15 apart, so "Easy"'s y clears the i's dot under it
+			-- (at 1.0 they touched: c4_fr2_z_note.png); its box as tall as those lines, about the row's centre
+			local pitch = (n > 1 and RS.NoteBreak and it.Name == "ResultLine") and 1.15 or 1
+			local lineH = (n > 1) and math.max(H, math.ceil(n * size * pitch) + 2) or H
+			local l = newText(frame, it.Name, text, "Heading", size, it.Muted and SIGN.TextMuted or SIGN.Text, {
+				Position = UDim2.new(at, UDim.new(0, math.floor((H - lineH) / 2))),
+				Size = UDim2.new(wide, UDim.new(0, lineH)),
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextWrapped = n > 1,
+				LineHeight = pitch,
+			})
+			l:SetAttribute("FitRung", pick.rung)
+			l:SetAttribute("DesignW", w)
+			RS.Lines[it.Name] = l
+		else
+			local b = CloudUI.Button({ Skin = "Sign", Name = it.Name, Text = text, Style = it.Style, TextSize = size, Size = UDim2.new(wide, UDim.new(0, H)),
+				Position = UDim2.new(at, UDim.new(0, 0)), Parent = frame, Callback = function()
+					it.OnPress()
+				end })
+			b.TextWrapped = false
+			b:SetAttribute("FitRung", pick.rung)
+			b:SetAttribute("BaseKind", it.Style == "Green" and "green" or "stone")
+			b:SetAttribute("Kind", b:GetAttribute("BaseKind"))
+			PixelCrisp.Box(b)
+			RS.Items[it.Name] = b
+			if H * k < 44 then
+				local pad = Instance.new("TextButton")
+				pad.Name = it.Name .. "Hit"
+				pad.Text = ""
+				pad.BackgroundTransparency = 1
+				pad.AutoButtonColor = false
+				pad.BorderSizePixel = 0
+				pad.AnchorPoint = Vector2.new(0.5, 0.5)
+				pad.Size = UDim2.new(1, 0, 0, hit)
+				pad.Position = UDim2.fromScale(0.5, 0.5)
+				pad.ZIndex = b.ZIndex + 3
+				pad:SetAttribute("HitFor", it.Name)
+				pad.Parent = b
+				pad.Activated:Connect(function()
+					if b:GetAttribute("Disabled") ~= true then
+						it.OnPress()
+					end
+				end)
+			end
+		end
+		xs = xs + ws[i] + gapS
+	end
+	local panel = result.Panel
+	if panel and panel.Root then
+		panel.Root:SetAttribute("FitRung", RS.Rung)
+	end
+	PixelCrisp.Refresh(frame)
+	RS.padsClear()
+end
+
+-- (fix round 1, gate F1) a plank's 44 px pad never over the X's own pad (Micro-B: the row right under the banner): the
+-- pad's top moves down to the X pad's foot, still 44 px tall. Weighed from the laid-out boxes (the card's scale as drawn),
+-- at the build and on every step (the card may still be sizing)
+function RS.padsClear()
+	local hit = UI.ResultCloseHit
+	if not (hit and hit.Parent and hit.AbsoluteSize.X > 0) then
+		return
+	end
+	local cx0, cy1 = hit.AbsolutePosition.X, hit.AbsolutePosition.Y + hit.AbsoluteSize.Y
+	local cx1 = cx0 + hit.AbsoluteSize.X
+	for name, b in pairs(RS.Items) do
+		local pad = b.Parent and b:FindFirstChild(name .. "Hit")
+		local kk = b.AbsoluteSize.Y / math.max(1, RS.H)
+		if pad and kk > 0 then
+			-- (from the pad as drawn, less its own shift: the plank's LipPad puts its centre above the plank's)
+			local top = pad.AbsolutePosition.Y - pad.Position.Y.Offset * kk
+			local x0 = b.AbsolutePosition.X
+			local over = x0 < cx1 and cx0 < x0 + b.AbsoluteSize.X and top < cy1
+			local down = over and math.ceil((cy1 - top) / kk - 1e-6) or 0
+			if pad.Position.Y.Offset ~= down then
+				pad.Position = UDim2.new(0.5, 0, 0.5, down)
+			end
+		end
+	end
+end
+
+-- the row's state in place: the leader's locks, the note's count, the attribute
+function RS.paint(kind, now)
+	local locked = kind == "locked"
+	for name, b in pairs(RS.Items) do
+		if name ~= "ResultLeaveButton" and (b:GetAttribute("Kind") == "locked") ~= locked then
+			CloudUI.SetDisabled(b, locked)
+			b:SetAttribute("Kind", locked and "locked" or b:GetAttribute("BaseKind"))
+		end
+	end
+	local line = RS.Lines.ResultLine
+	if kind == "note" and line then
+		local want = RS.noteText(now)
+		if line.Text ~= want then
+			line.Text = want
+		end
+	end
+	local panel = result.Panel
+	if panel and panel.Root and panel.Root:GetAttribute("RestartRow") ~= kind then
+		panel.Root:SetAttribute("RestartRow", kind)
+	end
+end
+
+-- (fix round 2) the planks' box in the row's slot: its top under the slot's top and its height. "A" (under the members): 2
+-- down, 40 tall; Micro-B (the Tokens row's slot, right under the banner): Edge - 1 down, the slot less the Edge
+function RS.rowBox(rows, act)
+	local edge = CloudUI.SignMetrics.Edge
+	if act == "B" then
+		return edge - 1, rows.Row - edge
+	end
+	return 2, 40
+end
+
+-- (fix round 2, the gate's footer finding: on Mini / Micro / Micro-B "Back to lobby" stood on the planks' wood and shadow)
+-- the footer's top under the slot's top: the planks' wood (Edge) and hard shadow (Theme.Finish.Card) end at top + H + Edge
+-- + Card; the footer's line box starts 3.5 design px under that (the Full tier's own spacing: 4 to 6 screen px of paper to
+-- the ink), its words centred in the footer's slot (rows.Foot)
+function RS.footGap(rows, act)
+	local top, h = RS.rowBox(rows, act)
+	local fin = Theme.Finish
+	local reach = top + h + CloudUI.SignMetrics.Edge + ((type(fin) == "table" and tonumber(fin.Card)) or 5)
+	return math.ceil(reach + 3.5 - (rows.Foot - RS.FOOT_TEXT) / 2 - 1e-6)
+end
+
+-- the card's Actions frame (buildResults: the layout gave it its rows)
+function RS.mount(inner, L, rows, kind)
+	-- (the stat rows' box: 2 px in from each side.) (fix round 1) The planks 40 design tall: at a row's height less its gap
+	-- (30) their words' ink touched the lip at 0.8; 40 leaves 4 screen px. The slot "A" gives the row is its Row + 5
+	-- (45 / 50). Micro-B (the row in the Tokens row's 40 slot, right under the banner): 35 tall, 5 down, so the plank's
+	-- 5 px wood starts where a stat row's wood would (at 36 from 2 down it met the banner) and its lip ends on the slot's foot
+	local top, h = RS.rowBox(rows, L.Act)
+	RS.H = h
+	RS.Slot = rows.Row -- (c4) the row's slot: a line's two lines may use it (RS.fillRow)
+	RS.W = (rows.W or RESULT_W) - 12
+	RS.Frame = newFrame(inner, "Actions", {
+		Position = UDim2.fromOffset(2, L.ActionsY + top),
+		Size = UDim2.new(1, -4, 0, RS.H),
+	})
+	PixelCrisp.Box(RS.Frame) -- (fix round 1) on whole screen px of the card, as the stat rows
+	local k = math.max(0.01, PixelCrisp.ScaleAbove(RS.Frame))
+	if RS.Frame.AbsoluteSize.X > 0 then
+		RS.W = math.floor(RS.Frame.AbsoluteSize.X / k + 0.5)
+	end
+	RS.fillRow(kind, os.clock())
+end
+
+-- the leader's tap (D-C11: not in the last 1.0 s; CL7: locked until the Restart or 1.5 s)
+function RS.tap(levelId)
+	local now = os.clock()
+	if RS.kind(now) ~= "leader" or not RS.known(levelId) then
+		return
+	end
+	RS.TapAt = now
+	RS.fire("ObbyPick", levelId, "Restart")
+	RS.step(now)
+end
+
+-- Leave (a member: the decline; the leader on the note row: the cancel, CL8): LeaveMatch once, the card goes
+function RS.leave()
+	if RS.Note then
+		RS.Note.Declined = true
+	end
+	RS.Used = true
+	RS.fire("LeaveMatch")
+	closeResults(false)
+end
+
+-- the card's X (and its touch pad): a member with the note up declines (CL6); before any Go, and for the leader, today's
+-- close and nothing sent (D-C12, CL8)
+-- (held-calls I2 cards) a row over the touch RUN / DASH keys (a short landscape phone or a tablet, where the card lies over
+-- them as today's does): the keys step aside while the row shows, as the dungeon End card's do on a phone
+-- (MovementController.SetMobileHidden), so a thumb meant for DASH never lands on a plank; back when the row or card goes
+function RS.keys(on)
+	on = on == true
+	if (RS.KeysHid == true) == on then
+		return
+	end
+	RS.KeysHid = on
+	local inst = script.Parent:FindFirstChild("MovementController")
+	pcall(function()
+		local m = inst and require(inst)
+		if type(m) == "table" and type(m.SetMobileHidden) == "function" then
+			m.SetMobileHidden("ObbyResultRow", on)
+		end
+	end)
+end
+
+-- does the row, at the card's resting place (the card may still slide in), meet a shown touch key (6 px apart)?
+function RS.overKeys()
+	local panel, frame, holder = result.Panel, RS.Frame, UI.ResultHolder
+	if not (panel and panel.Root and frame and frame.Parent and holder) then
+		return false
+	end
+	local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local mobile = pg and pg:FindFirstChild("MobileControls")
+	if not (mobile and mobile:IsA("ScreenGui") and mobile.Enabled) then
+		return false
+	end
+	local shift = (holder.AbsolutePosition.X + holder.AbsoluteSize.X) - (panel.Root.AbsolutePosition.X + panel.Root.AbsoluteSize.X)
+	local x0, y0 = frame.AbsolutePosition.X + shift, frame.AbsolutePosition.Y
+	local x1, y1 = x0 + frame.AbsoluteSize.X, y0 + frame.AbsoluteSize.Y
+	local inset = topInset()
+	local dy = (mobile.IgnoreGuiInset and -inset or 0) + ((UI.Gui and UI.Gui.IgnoreGuiInset) and inset or 0)
+	for _, d in ipairs(mobile:GetDescendants()) do
+		if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.Visible and d.AbsoluteSize.X > 4 then
+			local kx, ky = d.AbsolutePosition.X, d.AbsolutePosition.Y + dy
+			if kx < x1 + 6 and kx + d.AbsoluteSize.X > x0 - 6 and ky < y1 + 6 and ky + d.AbsoluteSize.Y > y0 - 6 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+function RS.close()
+	if RS.kind(os.clock()) == "note" and not RS.isLeader() and RS.Note and not RS.Note.Declined then
+		RS.Note.Declined = true
+		RS.fire("LeaveMatch")
+	end
+	closeResults(false)
+end
+
 local function buildResults(data)
 	local won = data.Won == true
 	local diff = Config.GetDifficulty and Config.GetDifficulty(data.DifficultyId) or nil
@@ -2432,11 +3009,14 @@ local function buildResults(data)
 	-- when the full card is taller than the screen's room for it, the mini card when the compact one is too (RESULT_ROWS)
 	local insetTop, _, insetBottom = CloudUI.ContentInset(false, true)
 	local hasBonus = (tonumber(data.Bonus) or 0) >= 1
-	local function layoutWith(rows)
-		local out = { Rows = rows }
+	local function layoutWith(rows, act, tight)
+		local out = { Rows = rows, Act = act }
 		out.Stats = (rows.MergeBonus or (rows.SkipZeroBonus and not hasBonus)) and 2 or 3
 		if rows.NoTime then
 			out.Stats = out.Stats - 1 -- (P2 fix A) the micro card: no Time row
+		end
+		if act == "B" then
+			out.Stats = out.Stats - 1 -- (held-calls I2 cards, D-C9 Micro-B) the restart row takes the Tokens row's slot
 		end
 		out.Cols = (rows.Columns and #members > 2) and rows.Columns or 1
 		out.Members = #members > 1 and not rows.NoTeam
@@ -2451,10 +3031,31 @@ local function buildResults(data)
 		end
 		y = y + rows.Gap
 		out.StatsY = y
+		if act == "B" then
+			out.ActionsY = y
+			y = y + rows.Row
+		end
 		y = y + rows.Row * out.Stats -- (U9-9 look) each row ends in its RowGap of stone
 		out.MembersY = y
 		if out.Members then
 			y = y + math.ceil(#members / out.Cols) * rows.Member + 5
+		end
+		if act == "A" then
+			-- (held-calls I2 cards, D-C9) the restart row between the members and the footer (the approved picture). (fix
+			-- round 2) the slot as tall as the planks' wood and shadow and the footer's air need (RS.footGap): Full keeps its
+			-- Row + 5, Compact +8, Mini / Micro +10 (their 40 px planks' shadow reached "Back to lobby")
+			out.ActionsY = y
+			y = y + math.max(rows.Row + 5, RS.footGap(rows, act))
+		elseif act == "B" then
+			-- (fix round 1) 3 px of the card's slack go above the footer (FootNudge). (fix round 2) the footer under the planks'
+			-- shadow too (10 design px taller than today's Micro); tight (the taller card does not fit its room, nor does
+			-- today's card: D-C9 keeps Micro-B no taller than today's): today's height, the footer steps aside under the row
+			out.FootNudge = 3
+			if tight then
+				out.NoFoot = true
+			else
+				y = math.max(y, out.ActionsY + RS.footGap(rows, act) - out.FootNudge)
+			end
 		end
 		out.FootY = y
 		y = y + rows.Foot
@@ -2472,11 +3073,21 @@ local function buildResults(data)
 		return out
 	end
 	local L, tier = nil, nil
+	local rowKind = RS.kind(os.clock()) -- (held-calls I2 cards) "none": today's ladder, byte for byte
+	local act = rowKind ~= "none" and "A" or nil
 	for _, name in ipairs(RESULT_TIERS) do
-		L, tier = layoutWith(RESULT_ROWS[name]), name
+		L, tier = layoutWith(RESULT_ROWS[name], act), name
 		local okRoom, room = pcall(resultRoom, L.Rows.W)
 		if not okRoom or type(room) ~= "number" or L.PanelH <= room then
 			break
+		end
+		if act and name == "Micro" then
+			-- (D-C9) not even Micro with the row below fits: Micro-B, the row in the Tokens row's slot (Micro's height)
+			L, tier = layoutWith(RESULT_ROWS.Micro, "B"), "Micro-B"
+			local okB, roomB = pcall(resultRoom, L.Rows.W)
+			if okB and type(roomB) == "number" and L.PanelH > roomB then
+				L = layoutWith(RESULT_ROWS.Micro, "B", true) -- (fix round 2) today's height, the footer steps aside (Q-C14)
+			end
 		end
 	end
 	local R = L.Rows
@@ -2497,7 +3108,7 @@ local function buildResults(data)
 		Closable = true,
 		CloseBlock = false, -- (merge U9-9 x kitb-look1) the close sits in the banner's face, sized and drawn below
 		OnClose = function()
-			closeResults(false)
+			RS.close() -- (held-calls I2 cards) today's close; a member's note declines first
 		end,
 		Parent = UI.ResultHolder,
 	})
@@ -2511,7 +3122,15 @@ local function buildResults(data)
 		Size = UDim2.new(1, -8, 1, -4 + R.Trim),
 	})
 	panel.Root:SetAttribute("Compact", R ~= RESULT_ROWS.Full)
-	panel.Root:SetAttribute("Rows", tier) -- (U9-9 review) Full / Compact / Mini, (P2 fix A) Micro
+	panel.Root:SetAttribute("Rows", tier == "Micro-B" and "Micro" or tier) -- (U9-9 review) Full / Compact / Mini, (P2 fix A) Micro
+	-- (held-calls I2 cards) the ladder's facts for the checks: the tier (Micro-B too), the room, the card's and the row's height
+	panel.Root:SetAttribute("Tier", tier)
+	panel.Root:SetAttribute("PanelH", panelH)
+	panel.Root:SetAttribute("ActionsH", L.ActionsY and R.Row or 0)
+	panel.Root:SetAttribute("FootAside", L.NoFoot == true) -- (fix round 2) a tight Micro-B: the footer steps aside under the row
+	panel.Root:SetAttribute("RestartRow", rowKind)
+	local okRoomNow, roomNow = pcall(resultRoom, panelW)
+	panel.Root:SetAttribute("Room", (okRoomNow and type(roomNow) == "number") and math.floor(roomNow * 10 + 0.5) / 10 or nil)
 	-- (U9-9 look) the card is a crisp root: it slides in, and its blocks and icons sit on whole px of it at rest
 	PixelCrisp.Root(panel.Root)
 
@@ -2609,7 +3228,7 @@ local function buildResults(data)
 			pad:SetAttribute("HitFor", "Close")
 			pad.Parent = close
 			pad.Activated:Connect(function()
-				closeResults(false)
+				RS.close() -- (held-calls I2 cards) as the X
 			end)
 			UI.ResultCloseHit = pad
 			UI.ResultCloseSize = R.Close
@@ -2730,16 +3349,21 @@ local function buildResults(data)
 		tokenIndex = 2
 	end
 	-- (kit-b U7a) the amounts end in the Cloud Token coin (a PixelIcon after the number)
-	local tokenValue = statRow(tokenIndex, "Tokens", "0", SIGN.Text)
-	PixelCrisp.Adopt(PixelIcon.Lead(tokenValue, Theme.Currency.Tokens.Icon, coinOpts))
+	-- (held-calls I2 cards, D-C9) Micro-B: the restart row in the Tokens row's slot
+	local tokenValue = (L.Act ~= "B") and statRow(tokenIndex, "Tokens", "0", SIGN.Text) or nil
+	if tokenValue then
+		PixelCrisp.Adopt(PixelIcon.Lead(tokenValue, Theme.Currency.Tokens.Icon, coinOpts))
+	end
 	-- (kit B U9-9) the compact card leaves a missing bonus out (L.Stats 2); (U9-9 look) the mini card shows it in the
 	-- Tokens row. (U9-9 look 2) On a gold chip (the kit's Selected face and its lip, the HUD's run chip) left of the total,
 	-- so the "+10" reads as the win bonus (plain "11  +10" said nothing)
-	local merged = R.MergeBonus and bonus > 0
+	local merged = R.MergeBonus and bonus > 0 and tokenValue ~= nil
 	local bonusValue = L.Stats >= 3 and statRow(3, "Win bonus", bonus > 0 and "+0" or "-", bonus > 0 and SIGN.Text or SIGN.TextMuted) or nil
-	countUp(tokenValue, ownTokens, 0.45, 0.8, function(n)
-		return tostring(n)
-	end, serial)
+	if tokenValue then
+		countUp(tokenValue, ownTokens, 0.45, 0.8, function(n)
+			return tostring(n)
+		end, serial)
+	end
 	if merged then
 		local row = tokenValue.Parent
 		local text = "+" .. tostring(bonus)
@@ -2843,9 +3467,21 @@ local function buildResults(data)
 		end
 	end
 
+	-- (held-calls I2 cards) the restart row (the layout gave it its place)
+	if L.ActionsY then
+		RS.mount(inner, L, R, rowKind)
+		panel.Root:SetAttribute("FitRung", RS.Rung)
+	else
+		RS.Set, RS.Frame = "0", nil
+		RS.Items, RS.Lines = {}, {} -- (fix round 1) no row: nothing left for RS.paint to walk
+	end
+
 	-- footer: countdown to the lobby
-	local footer = newText(inner, "Footer", "", "Toast", 19, SIGN.TextMuted, {
-		Position = UDim2.fromOffset(0, footY),
+	RS.NoFoot = L.NoFoot == true -- (fix round 2) a tight Micro-B: no footer while the row shows (the countdown loop)
+	-- (fix round 1) Micro-B: 3 px of the card's slack under the footer go above it, clear of the row's planks and shadow.
+	-- (fix round 2) the layout says how much (L.FootNudge), with the footer's place under the planks (RS.footGap)
+	local footer = newText(inner, "Footer", "", "Toast", RS.FOOT_TEXT, SIGN.TextMuted, {
+		Position = UDim2.fromOffset(0, footY + (L.FootNudge or 0)),
 		Size = UDim2.new(1, 0, 0, FOOT_H),
 		TextXAlignment = Enum.TextXAlignment.Center,
 	})
@@ -2854,13 +3490,20 @@ local function buildResults(data)
 	return panel, footer, serial
 end
 
-local function showResults(data)
+-- again: (held-calls I2 cards) the same result built again in place (the restart row came or went): no slide, no
+-- confetti, the same countdown
+local function showResults(data, again)
 	if type(data) ~= "table" or not UI.ResultHolder then
 		return
 	end
 	closeResults(true)
 	result.Serial = result.Serial + 1
+	if not again then
+		RS.Deadline = os.clock() + (Config.Match.EndScreenSeconds or 10)
+	end
+	RS.Again = again == true
 	local ok, panel, footer, serial = pcall(buildResults, data)
+	RS.Again = false
 	if not ok then
 		warn("[NotifyController] result card failed: " .. tostring(panel))
 		return
@@ -2868,29 +3511,155 @@ local function showResults(data)
 	result.Panel = panel
 	publishResultCard()
 
-	tween(panel.Root, 0.5, { Position = resultPosition(1) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-	if data.Won == true then
-		burstConfetti(panel.Root, serial)
+	if again then
+		panel.Root.Position = resultPosition(1)
+	else
+		tween(panel.Root, 0.5, { Position = resultPosition(1) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		if data.Won == true then
+			burstConfetti(panel.Root, serial)
+		end
 	end
 
 	-- "Back to lobby in Ns"
 	task.spawn(function()
-		local deadline = os.clock() + (Config.Match.EndScreenSeconds or 10)
 		while result.Serial == serial and footer.Parent do
-			local left = math.ceil(deadline - os.clock())
-			if left <= 0 then
+			local now = os.clock()
+			RS.step(now) -- (held-calls I2 cards) the row's state, the ack, the drop
+			if result.Serial ~= serial then
+				return -- (built again: that build runs its own countdown)
+			end
+			-- (held-calls I2 cards) hidden while the note shows; a member left out counts to the pending start (Q7). (fix round 2)
+			-- and under the leader's locked planks while a restart is pending: the match starts, nobody goes "back to lobby"
+			local kindNow = RS.kind(now)
+			local hide = kindNow == "note" or (kindNow == "locked" and RS.Pending ~= nil) or (RS.NoFoot and kindNow ~= "none")
+			if footer.Visible == hide then
+				footer.Visible = not hide
+			end
+			local left = math.ceil(RS.footerAt() - now)
+			if (left <= 0 and not RS.Pending) or (RS.Hold and now >= RS.Hold) then
 				footer.Text = "Going back to the lobby..."
 				break
 			end
-			footer.Text = "Back to lobby in " .. tostring(left) .. "s"
+			footer.Text = "Back to lobby in " .. tostring(math.max(1, left)) .. "s"
 			task.wait(0.2)
 		end
-		-- safety net: the server normally clears MatchState (which closes the card) right about now
-		task.wait(5)
+		-- safety net: the server normally clears MatchState (which closes the card) right about now. (fix round 1) The row
+		-- keeps its 0.2 s steps meanwhile: a Restart that comes after the footer's count ended still counts down (lag)
+		local netAt = os.clock() + 5
+		while result.Serial == serial and os.clock() < netAt do
+			RS.step(os.clock())
+			task.wait(0.2)
+		end
+		-- (held-calls I2 cards, CL5) not while a restart is pending: until its start plus 3 s
+		while result.Serial == serial and RS.Hold and os.clock() < RS.Hold do
+			RS.step(os.clock())
+			task.wait(0.2)
+		end
 		if result.Serial == serial then
 			closeResults(false)
 		end
 	end)
+end
+
+-- (held-calls I2 cards) when the footer's count ends: today's deadline; a member left out of a pending restart: its start
+function RS.footerAt()
+	local p = RS.Pending
+	if p and RS.kind(os.clock()) ~= "note" then
+		return p.At + p.In
+	end
+	return RS.Deadline or os.clock()
+end
+
+-- (held-calls I2 cards) the row follows its state: built again when its set changes, painted in place otherwise; a member's
+-- note acks once on screen within 0.7 s of the Restart's arrival (CL4), is dropped when not on screen by then or when the
+-- server shows no Stay 1.5 s after the ack, and declines (LeaveMatch) when a window takes it off the screen (CL6)
+function RS.step(now)
+	local panel = result.Panel
+	if not (panel and panel.Root and panel.Root.Parent and RS.Data) then
+		return
+	end
+	local kind = RS.kind(now)
+	if kind == "note" and not RS.isLeader() then
+		local n, p = RS.Note, RS.Pending
+		local on = RS.onScreen()
+		if not n.Acked then
+			if on and now - p.First <= 0.7 then
+				n.Acked, n.At = true, now
+				RS.fire("ObbyPick", p.Level, "Stay")
+			elseif now - p.First > 0.7 then
+				RS.Dropped = true
+			end
+		elseif not RS.Stay and now - n.At >= 1.5 then
+			RS.Dropped = true
+		elseif not on and not n.Declined and now < p.At + p.In then
+			n.Declined = true
+			RS.fire("LeaveMatch")
+		end
+		kind = RS.kind(now)
+	end
+	local key = RS.setKey(kind)
+	if key ~= RS.Set then
+		if key == "0" or RS.Set == "0" or RS.Set == nil then
+			showResults(RS.Data, true) -- the card's form changes (the row comes or goes)
+			return
+		end
+		RS.fillRow(kind, now)
+	end
+	RS.paint(kind, now)
+	RS.padsClear()
+	-- (held over keys until the row goes: once hidden they can no longer be measured)
+	RS.keys(kind ~= "none" and (RS.KeysHid == true or RS.overKeys()))
+end
+
+-- (held-calls I2 cards) MatchState: the pending restart (validated), the own Stay, a cancel; a new phase after a pending
+-- restart (the new match) closes the card
+function RS.onState(state)
+	if type(state) ~= "table" then
+		return
+	end
+	local now = os.clock()
+	if state.Phase ~= "Ended" then
+		if RS.Pending and result.Panel then
+			closeResults(false)
+		end
+		RS.Pending = nil
+		return
+	end
+	local me = LocalPlayer.UserId
+	local stay = false
+	for _, m in ipairs(type(state.Members) == "table" and state.Members or {}) do
+		if type(m) == "table" and m.UserId == me and m.Stay == true then
+			stay = true
+		end
+	end
+	RS.Stay = stay
+	if not (RS.Lead and RS.Won and RS.Level) or not result.Panel then
+		return -- (CL11) no Lead in the own MatchResult: today's card, whatever MatchState says
+	end
+	local r = state.Restart
+	-- (fix round 1) the Ended phase naming no leader and no restart: the leader left before picking (the server's rule
+	-- names nobody); nobody can pick, so today's card (its footer), not "The leader picks what's next"
+	if state.Lead == nil and r == nil and not RS.Pending and not RS.Used then
+		RS.Used = true
+	end
+	-- (fix round 1) a Stay later than 1.5 s after the ack while the Restart is still pending (lag): the note comes back
+	if stay and RS.Dropped and RS.Pending and RS.Note and RS.Note.Acked and not RS.Note.Declined then
+		RS.Dropped = false
+	end
+	if type(r) == "table" and RS.known(r.Level) and RS.int(r.In, 0, 10) then
+		if not RS.Used then
+			local first = RS.Pending and RS.Pending.First or now
+			local zero = (RS.Pending == nil) and r.In < 1 or (RS.Pending ~= nil and RS.Pending.Zero == true)
+			RS.Pending = { Level = r.Level, In = r.In, At = now, First = first, Zero = zero }
+			RS.Note = RS.Note or {}
+			RS.Hold = RS.Hold or (first + r.In + 3)
+		end
+	elseif r == nil and RS.Pending then
+		-- the cancel: today's card, no planks come back. (I6 follow-up, gate 3) and no hold: the cancelled / failed restart's
+		-- start + 3 s no longer stands, so the footer counts on to today's deadline (it read "Going back to the lobby..." early)
+		RS.Pending, RS.Used, RS.Hold = nil, true, nil
+	end
+	RS.step(now)
 end
 
 local function buildResultHolder()
@@ -3141,6 +3910,9 @@ local function onNotify(text, kind, duration, opts)
 end
 
 local function onMatchResult(data)
+	if type(data) == "table" then
+		RS.reset(data) -- (held-calls I2 cards) the row's facts from the player's own result
+	end
 	showResults(data)
 end
 
@@ -3148,7 +3920,9 @@ local function onMatchState(state)
 	-- the server clears MatchState when it sends the player back to the lobby
 	if state == nil then
 		closeResults(false)
+		return
 	end
+	RS.onState(state) -- (held-calls I2 cards) the obby restart's MatchState fields
 end
 
 -- Remotes.Get yields until the folder replicates, so every hook runs in its own thread.

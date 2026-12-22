@@ -21,6 +21,14 @@
 --     - 2/4 - JOIN", "in room 2 - JOIN"), or the own party (members with READY ticks, team power, the leader's crown
 --     and KICK (x), READY / START / LEAVE, the countdown "Dungeon in 5..." / "Starting in 30 - press READY").
 --     READY flips at once (optimistic) and the next Lobby payload says what the server decided.
+--     (held-calls I6, the owner's pick A) the own party's title row ends in a green + Invite block (Roblox's own invite
+--     window, HudController.PromptInvite) while Roblox lets the player invite (HudController.CanInvite: one question a
+--     session; once more about 30 s after an error) and the party has a free seat: W.invitePlan (PC on today's 26 px row, 32
+--     at the dock's 1.25 for the full-size plus (whole px); every touch screen, phones too (the I6 follow-up of 2026-12-21:
+--     the phones' 56 px title row pushed rows under the fold), on the free end of the Ready / Leave row instead, the owner's
+--     Q6 (c), in the kit's full frame and lip like Ready / Leave, the owner's Q5; the PC title-row block keeps the slim edge
+--     2 / lip 4); the title then reads its short form where
+--     the full one does not fit beside it.
 --     Team balance: the party box starts with UI/TeamFaces (the three faces, Edit team; back here on the same floor); SOLO /
 --     PARTY / JOIN / READY / START with an empty team open the Pets window in pick mode and send nothing (TeamFaces.Ensure).
 --   * The run card (ScreenGui NimbusDungeonRun): on desktops a side card at the right edge between the enemy list and
@@ -35,6 +43,14 @@
 --     toasts flash inside it ("Room 2 cleared! +$340 +24 tokens +70 XP"). The End card (totals, first clear, unlock,
 --     new best) sits at the right (desktop / landscape) or under the top bar (portrait), never in the centre.
 --     A lost floor (Wipe / Timeout) shows client/Controllers/LossScreen instead (R.showLoss; team balance).
+--     (held-calls I2 cards) Play on: where the server sends DungeonState "Restart" for this run (a birth Open while the
+--     party is inside, its For when the window opens, a Go, an Off), OK's place holds the restart row (R.restartItems,
+--     BattleController's opts.Actions): the leader's / solo's [Leave][Again][Next floor] (locked until the For; the leader
+--     waits for the party, owner Q-I2-1 (b)), a member's [Leave][The leader picks what's next], after a Go
+--     [Leave][Floor N starts in N] for everyone (solo too, Q-I2-5). The card stays up for the whole window (Q-I2-2) and the
+--     note comes back on a member's screen (CL4: one ack "Stay" within 0.7 s on screen; Leave and a window over it send
+--     the decline, CL6). No record, an Off before the End, a loss: today's card with OK, byte for byte. A row over the
+--     touch RUN / DASH keys steps them aside while it shows (as a phone's End card's do).
 --   * Lighting: LightingStack.Push("Dungeon", preset, 1.5) when a run starts (darker ambient, ColorCorrection Brightness
 --     -0.12 / Contrast 0.1 / a warm grey tint, Atmosphere density +0.15; a tier mood read late is re-pushed over 2.5 s);
 --     Pop("Dungeon", 2) on End or when the player is no longer in the pocket (InBattle released); 0 s on an End under
@@ -127,6 +143,22 @@ local K = {
 	SHORT = 560, -- a docked window lower than this uses the compact rows (landscape phones)
 	FACES_NARROW = 560, -- a docked window narrower than this (phones) shows the team's faces in the Compact row
 	TOUCH_H = 56, -- design px of the party box's buttons on a phone: >= 44 px under the 0.8 touch scale
+	-- (held-calls I6) the + Invite block at the right end of the own party's title row: the row's height (PC: today's 26,
+	-- the block on it; touch: TOUCH_H), the block's text (PC / touch), its pad either side of the plus and the word, and the
+	-- gap between the title's words and the block
+	TITLE_H = 26, INVITE_TEXT = 18, INVITE_TEXT_TOUCH = 20, INVITE_PAD = 12, INVITE_GAP = 8,
+	-- (stand-in fix round 1) the block's edge (design px, its EdgePx), the screen px of air its drawn edge keeps off Leave's
+	-- on a short layout, and the pads it may narrow to there (the Obby block's touch pad is 10)
+	INVITE_EDGE = 2, INVITE_AIR = 4, INVITE_PADS_SHORT = { 12, 10, 8, 6 },
+	-- (stand-in fix round 3) the block's lip (design px, its LipPx) and the screen px of face its plus keeps above and below
+	-- (stand-in fix round 6, the owner's answer Q5 of 2026-12-17) INVITE_EDGE / INVITE_LIP are the title row's block only (PC,
+	-- phones: slim as built); on the Ready / Leave row the block takes the kit's full frame (CloudUI.SignMetrics: edge 5 /
+	-- lip 8, the finish, the shadow) like Ready / Leave, so its word sits on their line
+	INVITE_LIP = 4, INVITE_ICON_AIR = 1,
+	-- (stand-in fix round 5, the owner's answer of 2026-12-17) on the Ready / Leave row (Q6 (c)) the block's text is Ready /
+	-- Leave's own size (W.button's 20: 16 px at the dock's 0.8); the pad narrows first, down to these, before the text does
+	-- (stand-in fix round 6: down to 2, as the kit's 5 px edge on the row costs the cap 2.5 design px at 0.8; see invitePlan)
+	INVITE_PADS_ROW = { 12, 10, 8, 6, 5, 4, 3, 2 }, INVITE_TEXTS_ROW = { 20, 19, 18 },
 	JUMP_INSET = 110, -- design px a landscape phone's button row keeps free on its right
 	LIST_MIN_SHORT = 66, -- design px of the floor list on a landscape phone: (U9-7 look) one whole row (the 8 px pad, a 52 px
 	-- row, the 6 px gap: the next row starts at the edge), the team and SOLO / PARTY under it
@@ -173,6 +205,21 @@ local K = {
 	LEAVE_CONFIRM = 3, -- seconds the first LEAVE press stays armed
 	TOAST_SECONDS = 4,
 	END_SECONDS = 14, -- the End card hides by itself after this
+	-- (held-calls I2 cards, PLAN_hc-cards_I2cards.md 3.2) the restart row on the End card: a card whose Open came but whose
+	-- For never did holds at most RESTART_WAIT_MAX s after its End (the lane note's worst wait 45 + 5); the member's ack only
+	-- when the note is on screen within RESTART_ACK s of the Go (CL4); the planks stop RESTART_LOCK s before the window ends
+	-- (CL5); a tap unlocks after RESTART_UNLOCK s without a Go (CL7); the decline repeats every RESTART_REPEAT s until the Off,
+	-- RESTART_SENDS in all (CL6); the hold ends RESTART_HOLD s after the start (CL5); records older than RESTART_KEEP s go
+	RESTART_WAIT_MAX = 50,
+	RESTART_ACK = 0.7,
+	RESTART_LOCK = 0.5,
+	RESTART_UNLOCK = 1.5,
+	RESTART_REPEAT = 0.5,
+	RESTART_SENDS = 4,
+	RESTART_HOLD = 3,
+	RESTART_KEEP = 120,
+	-- (held-calls I2 cards, CL3) the windows that take the note off the screen (with MenuController.IsOpen and this window)
+	RESTART_WINDOWS = { "IndexController", "FusionController", "CareController", "ArenaController", "ObbyController" },
 	TREASURE = 45,
 	FADE_ORDER = 25, -- the room change fade: above the HUD (10), the run card (12) and the windows (20-23), below Notify (30)
 	FADE_SAFETY = 6, -- a fade never stays on longer than this (seconds; wave 6: 3 -> 6, it waits for a late room payload)
@@ -302,6 +349,13 @@ local S = {
 	Enter = nil, -- wave 5: the voxel-shatter entrance (R.enter)
 	Gate = nil, -- the Dungeon gate model (GateId "Dungeon"), cached
 	ShoulderHum = nil, -- the Humanoid whose CameraOffset is the dungeon shoulder
+	-- (held-calls I2 cards) the restart records by run id (DungeonState "Restart": Open / Go / Off; R.onRestart) and the run
+	-- id of the run the End card belongs to (CL1: kept before S.Run goes)
+	Restarts = {},
+	EndRunId = nil,
+	EndRowKeys = nil, -- (held-calls I2 cards) the EndSerial whose restart row met the touch keys (R.refresh)
+	EndSerial = 0, -- (held-calls I2 cards) the Ends counted (R.refresh's EndHidden: the one whose card ran out of time)
+	EndHidden = nil,
 }
 
 local H = {} -- helpers
@@ -1111,11 +1165,20 @@ function W.partyMine(box, short, mine)
 	local leader = mine.Leader == me
 	local f = math.floor(tonumber(mine.Floor) or 1)
 	local info = H.floorInfo(f)
-	H.text(box, "Title", (leader and "Your party" or "Party") .. " " .. G.Dot .. " Floor " .. f .. " " .. G.Dot .. " " .. tostring(info.Name), "Heading", 20, INK, {
-		Size = UDim2.new(1, 0, 0, 26),
+	-- (held-calls I6) with the + Invite block (W.invitePlan: S.Invite) the title gives up the block's width and the gap, takes
+	-- the ladder's form that fits, and the row is the block's height; the block is the title's child, its right edge the row's
+	local inv = S.Invite or {}
+	local onTitle = inv.On and inv.Where ~= "Buttons" -- (stand-in fix round 4, Q6 (c)) a tablet's block is on the Ready / Leave row
+	local title = H.text(box, "Title", onTitle and inv.Title or W.partyTitles(mine)[1], "Heading", 20, INK, {
+		Size = UDim2.new(1, onTitle and -(inv.W + K.INVITE_GAP) or 0, 0, W.titleH()),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		LayoutOrder = 1,
 	})
+	if onTitle then
+		local b = W.inviteButton(title, inv)
+		b.AnchorPoint = Vector2.new(0, 0.5)
+		b.Position = UDim2.new(1, K.INVITE_GAP, 0.5, 0)
+	end
 	W.faces(box)
 	local cd = W.countdownText(mine)
 	U.Countdown = H.text(box, "Countdown", cd or (leader and "Press START when everyone is READY" or "Press READY, the leader starts"), "Body", 18, cd and C.Warn or MUTED, {
@@ -1171,15 +1234,26 @@ function W.partyMine(box, short, mine)
 	end
 	-- the buttons come before the member list (a phone's sheet bottom sits under the thumbstick / jump buttons); (U9-7 look) a
 	-- landscape phone puts them right under the title, before the faces (the box's fold cut them through their labels)
-	local row = H.frame(box, "Buttons", { Size = W.buttonRow(short), LayoutOrder = short and 2 or 4 })
+	local row = H.frame(box, "Buttons", { Size = W.buttonRow(short, inv), LayoutOrder = short and 2 or 4 })
 	if short then
 		if U.Faces then
 			U.Faces.Root.LayoutOrder = 3
 		end
 		U.Countdown.LayoutOrder = 4
 	end
-	H.list(row, Enum.FillDirection.Horizontal, 10)
+	local inRow = inv.On and inv.Where == "Buttons"
 	local bw = UDim2.new(0.5, -5, 1, 0)
+	local rowInvite = nil
+	if inRow then
+		-- (stand-in fix round 4, Q6 (c)) Ready / Start and Leave keep their height (W.buttonH), centred in the row, placed
+		-- where the list puts them (10 apart); the block's right edge is the row's free end's (the box's rows' right edge)
+		bw = UDim2.new(0.5, -5, 0, W.buttonH(short))
+		rowInvite = W.inviteButton(row, inv)
+		rowInvite.AnchorPoint = Vector2.new(1, 0.5)
+		rowInvite.Position = UDim2.new(1, K.JUMP_INSET, 0.5, 0)
+	else
+		H.list(row, Enum.FillDirection.Horizontal, 10)
+	end
 	if leader then
 		-- (START needs only the leader's own team: the server checks every member's)
 		U.Start = W.button(row, "StartButton", "Start", "Green", bw, 1, function()
@@ -1213,6 +1287,37 @@ function W.partyMine(box, short, mine)
 			H.hint("You left the party", 3)
 		end
 	end)
+	if inRow then
+		local first = leader and U.Start or U.Ready
+		first.AnchorPoint, first.Position = Vector2.new(0, 0.5), UDim2.new(0, 0, 0.5, 0)
+		U.LeaveParty.AnchorPoint, U.LeaveParty.Position = Vector2.new(0, 0.5), UDim2.new(0.5, 5, 0.5, 0)
+		-- (held-calls I2 cards stage, the I6 seam: owner's answer of 2026-12-18) the block is drawn after Leave, so Leave's drop
+		-- shadow (FinishShadow.FarR) goes under the block's edge, never over it. ZIndex, not the order the two were made in:
+		-- Roblox promises no order for equal ZIndex siblings. Positions are set by hand above, so nothing moves
+		rowInvite.ZIndex = U.LeaveParty.ZIndex + 1
+	end
+end
+
+-- (held-calls I6) the green + Invite block (W.invitePlan's S.Invite: width, height, text, plus): Roblox's invite window on a
+-- tap (HudController.PromptInvite). (stand-in fix round 4) one maker for both places: the title row, the Ready / Leave row
+function W.inviteButton(parent, inv)
+	local b = W.button(parent, "InviteButton", "Invite", "Green", UDim2.fromOffset(inv.W, inv.BlockH or inv.RowH), 0, function()
+		local hud = H.controller("HudController")
+		if hud and type(hud.PromptInvite) == "function" then
+			hud.PromptInvite()
+		end
+	end)
+	b.TextSize = inv.Text
+	if inv.Where ~= "Buttons" then
+		b:SetAttribute("EdgePx", K.INVITE_EDGE) -- the HUD's small blocks' weight (a 26 px PC row holds no 5 / 8 kit plank)
+		b:SetAttribute("LipPx", K.INVITE_LIP)
+	end
+	-- (stand-in fix round 6, the owner's answer Q5 of 2026-12-17) on the Ready / Leave row (Q6 (c)) no EdgePx / LipPx: the
+	-- kit's own 5 / 8 (CloudUI.SignMetrics), as Ready / Leave draw them; the row centres the block on theirs, so the same
+	-- lip puts its word on their line (it sat half the lip step, 1.6 px at 0.8, lower with the slim 4)
+	-- (stand-in fix round 3) the plus at the plan's size (W.inviteIconPx: inside the block's face)
+	PixelIcon.Mark(b, "plus", { Px = inv.Icon })
+	return b
 end
 
 -- the team's faces at the top of the party box (LayoutOrder 2; the Compact row on a phone: its window is narrow and low)
@@ -1242,9 +1347,26 @@ function W.buttonH(short)
 	return short and 46 or 52
 end
 
--- the row of SOLO / PARTY or READY / LEAVE: on a landscape phone it stops short of Roblox's jump button
-function W.buttonRow(short)
-	return UDim2.new(1, (short and H.isPhone()) and -K.JUMP_INSET or 0, 0, W.buttonH(short))
+-- the row of SOLO / PARTY or READY / LEAVE: on a landscape phone it stops short of Roblox's jump button.
+-- (stand-in fix round 2) also on any other short layout while the + Invite block shows (`inv`: S.Invite): Ready / Leave
+-- is then the row right under the title row (a half-snapped laptop window, a short desktop or touch window), and the
+-- block sits over the free end as on a phone (W.invitePlan caps its width), not on Leave's wood edge
+-- (stand-in fix round 4, Q6 (c)) and wherever the block sits on that row itself (a tablet, a touch window: inv.Where)
+function W.buttonRow(short, inv)
+	local on = inv ~= nil and inv.On == true
+	local free = (short and (H.isPhone() or on)) or (on and inv.Where == "Buttons")
+	return UDim2.new(1, free and -K.JUMP_INSET or 0, 0, W.buttonsH(short, inv))
+end
+
+-- (stand-in fix round 4, Q6 (c)) the Ready / Leave row's height: W.buttonH, or the + Invite block's where it sits on that
+-- row and is taller (TOUCH_H on a touch screen whose Ready / Leave are under 44 px: PLAN R18)
+function W.buttonsH(short, plan)
+	plan = plan or S.Invite
+	local h = W.buttonH(short)
+	if plan and plan.On and plan.Where == "Buttons" then
+		return math.max(h, tonumber(plan.BlockH) or h)
+	end
+	return h
 end
 
 function W.openRowH(short)
@@ -1262,11 +1384,262 @@ function W.maxParties(short)
 	return H.isPhone() and 2 or 3
 end
 
-function W.partyHeight(short, mine)
+-- (held-calls I6) the own party's title row: the + Invite block's height where it shows on touch, else 26
+function W.titleH(plan)
+	plan = plan or S.Invite
+	return (plan and plan.On and plan.RowH) or K.TITLE_H
+end
+
+-- (held-calls I6) the own party's title, longest first: today's words, then without the floor's name (the picked floor's
+-- row with its name is right above the box)
+function W.partyTitles(mine)
+	local me = LocalPlayer and LocalPlayer.UserId
+	local f = math.floor(tonumber(mine.Floor) or 1)
+	local head = (mine.Leader == me and "Your party" or "Party") .. " " .. G.Dot .. " Floor " .. f
+	return { head .. " " .. G.Dot .. " " .. tostring(H.floorInfo(f).Name), head }
+end
+
+-- (held-calls I6) a text's design width in a role at a size: the wider of the file's own measure (R.measure: the renders'
+-- MEASURE hook, else TextService) and Theme.Measure (the role's capitals and spare), so a box sized from it never cuts it
+function W.textW(text, role, size)
+	local probe = U.InviteProbe
+	if not probe then
+		probe = H.text(nil, "InviteProbe", "", role, size, INK)
+		U.InviteProbe = probe
+	end
+	Theme.Style(probe, role, { Size = size, Color = INK })
+	local m = R.measure(probe, text)
+	local w = m and m.X or 0
+	local ok, t = pcall(Theme.Measure, text, role, size)
+	if ok and typeof(t) == "Vector2" then
+		w = math.max(w, t.X)
+	end
+	return w > 0 and w or #tostring(text) * size * 0.6
+end
+
+-- (held-calls I6) the floor list's height for a party box of partyH design px, and what is left to the box (W.refresh's
+-- rule: whole rows, a landscape phone's one-row floor)
+function W.listAndAvail(contentH, short, partyH, footerH)
+	local listH = math.max(short and K.LIST_MIN_SHORT or 150, contentH - 36 - partyH - footerH - 12)
+	if short then
+		listH = K.LIST_MIN_SHORT
+	end
+	local rowStep = (short and K.ROW_H_SHORT or K.ROW_H) + 6
+	listH = 8 + math.max(1, math.floor((listH - 8) / rowStep)) * rowStep
+	return listH, math.max(60, contentH - 36 - listH - 6 - footerH - 6)
+end
+
+-- (stand-in fix round 3) the + Invite block's plus, design px: PixelIcon.Lead's own size for the block's text (0.9 of it,
+-- snapped to 9s), one cell smaller at a time (down to one) while its whole screen px cells would leave under
+-- INVITE_ICON_AIR screen px of the block's face (the row less the lip) above or below it. A PC row of 26 at the dock's 0.8
+-- to 0.9 (1280x720 to 1742x980, laptops) has a 17.6 to 20.0 px face: Lead's 18 px plus ran 1 px over the wood edge at 0.8;
+-- it gets the one-cell 9 px plus there (the owner's approved picture, 2026-12-17). From 0.909 (1512x982, 1920x1009,
+-- 1680x1050) the 18 px plus keeps 1 px or more of face above and below as this rule counts it (the lip as LipPx x scale),
+-- but the face's top shine (Theme.Finish.Shine, 2 px) is part of that face and the kit draws the lip as round(4 x scale)
+-- whole px: under 1 the plus starts 1.0 px under the frame's top, covering the shine's lower row, and ends 0.6 px over
+-- the drawn 4 px lip at 1512x982, 1.3 px at 1920x1009 (measured, stand-in fix round 5; the owner keeps it, Q7 2026-12-17).
+-- (stand-in fix round 4, Q7) `grow` (PC at the dock's 1 or more): the plus never drops a cell; the row grows instead, one
+-- design px at a time, until the plus keeps the shine whole above it and INVITE_ICON_AIR of face under it, as at 1080p (22
+-- px face, the 18 px plus 2 px down). Only the dock's 1.25 (every PC screen 1350 px tall or more) needs it: Lead's 27 px plus
+-- (3 px cells, the window's other kit icons' cell) in a 31 px row (33.75 px face). Returns the plus (design px) and the row.
+-- (stand-in fix round 6) `lipPx`: the block's design lip (default INVITE_LIP; the Ready / Leave row's block: the kit's 8)
+function W.inviteIconPx(text, rowH, k, grow, lipPx)
+	local cell = math.floor(PixelIcon.Snap(text * 0.9) / 9)
+	local lip = lipPx or K.INVITE_LIP -- (stand-in fix round 6, Q5) the Ready / Leave row's block: the kit's lip
+	local function room(h, c) -- screen px of face above (and below) the centred plus
+		return ((h - lip) * k - 9 * math.max(1, math.min(c, 2), math.floor(c * k + 0.5))) / 2
+	end
+	if grow then
+		local need = math.max(K.INVITE_ICON_AIR, PixelIcon.Px(Theme.Finish.Shine, k) * k)
+		while math.floor(room(rowH, cell) + 1e-6) < need and rowH < 2 * K.TITLE_H do
+			rowH = rowH + 1
+		end
+		-- (I6 follow-up, the owner's answer of 2026-12-21) a grown row ends on a whole screen px (1.25: 31 -> 32, 40 px; 31
+		-- drew 38.75 px). Only where it grew: today's 26 rows are left as they are
+		if rowH > K.TITLE_H then
+			while math.abs(rowH * k - math.floor(rowH * k + 0.5)) > 1e-6 and rowH < 2 * K.TITLE_H do
+				rowH = rowH + 1
+			end
+		end
+		return cell * 9, rowH
+	end
+	while cell > 1 and room(rowH, cell) < K.INVITE_ICON_AIR do
+		cell = cell - 1
+	end
+	return cell * 9, rowH
+end
+
+-- (held-calls I6, the owner's pick A) the + Invite block on the own party's title row, decided once per refresh into
+-- S.Invite = { On, Where, RowH, BlockH, W, Text, Title, Icon }: SocialService said yes (HudController.CanInvite: one question
+-- a session), a free seat (H.partyMax), and the title's words fit beside it (the ladder). PC: the row stays 26 (8 px more
+-- cost the floor list a whole row at 1280x720); (stand-in fix round 4, owner Q7 2026-12-17) at the dock's 1.25 it grows to
+-- the row W.inviteIconPx asks for the full-size plus (32: whole px). (I6 follow-up, 2026-12-21) phones no longer use the title
+-- row (its 56 px pushed the team row / countdown under the fold at 844x390, 896x414, 360x640; 568x320 had no block): they
+-- take Where = "Buttons" like every touch screen below.
+-- (stand-in fix round 4, the owner's answer Q6 = (c), 2026-12-17; PLAN Q6's scope: tablets and tall touch windows, touch
+-- screens that are not phones) Where = "Buttons": the block sits on the free end of the Ready / Leave (Start / Leave) row,
+-- which keeps K.JUMP_INSET free on its right while the block shows (Roblox's jump button is hidden while the window is open,
+-- W.syncTouch); the title row stays today's 26 px row with today's words. The block is Ready / Leave's height where that is
+-- a thumb's 44 screen px, else the least design height that is (55 at 0.8: 44.0 px); the row grows to it (3 design px on a
+-- tablet, 9 on a short touch window), Ready / Leave keep their height, centred (their 41.6 px is PLAN R18's bug). With
+-- TOUCH_H (56) the 768x1024 leader card lost its third member under the fold; with 55 every measured tablet and touch
+-- window keeps every row it shows without the block. (I6 follow-up) phones too: Ready / Leave are TOUCH_H (44.8 px) there, so
+-- the block is their height and the row does not grow. Where = "Title" on PC (no touch) only
+function W.invitePlan(mine, short, contentH, footerH)
+	local off = { On = false, RowH = K.TITLE_H }
+	if not mine then
+		return off
+	end
+	local hud = H.controller("HudController")
+	local okC, can = pcall(function()
+		return hud and type(hud.CanInvite) == "function" and hud.CanInvite() == true
+	end)
+	local n = #(type(mine.Members) == "table" and mine.Members or {})
+	if not (okC and can) or n >= H.partyMax() then
+		return off
+	end
+	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+	local inRow = touch -- (stand-in fix round 4, Q6 (c); I6 phone fix: phones too)
+	local plan = { On = true, Where = inRow and "Buttons" or "Title", RowH = (touch and not inRow) and K.TOUCH_H or K.TITLE_H,
+		Text = touch and K.INVITE_TEXT_TOUCH or K.INVITE_TEXT }
+	-- the block's width: its pad, the plus as PixelIcon.Lead draws it (9 whole screen px cells and a 6 px gap at the dock's
+	-- scale), the word, its pad. (stand-in fix round 3) The plus at W.inviteIconPx's size (inside the block's face)
+	local k = (U.Dock and U.Dock.Rect and tonumber(U.Dock.Rect.scale)) or 1
+	k = k > 0 and k or 1
+	local grow = not touch and k >= 1 - 1e-6 -- (stand-in fix round 4, Q7) PC at the dock's 1 or more: the row grows, not the plus shrinks
+	if grow then
+		local _, rowH = W.inviteIconPx(plan.Text, plan.RowH, k, true)
+		plan.RowH = rowH
+	end
+	plan.BlockH = plan.RowH
+	-- (stand-in fix round 6, owner Q5) the block's own edge and lip: the kit's 5 / 8 on the Ready / Leave row, else slim
+	local edgeD = inRow and CloudUI.SignMetrics.Edge or K.INVITE_EDGE
+	local lipD = inRow and CloudUI.SignMetrics.Lip or K.INVITE_LIP
+	if inRow then
+		local bh = W.buttonH(short)
+		plan.BlockH = (bh * k >= 44 - 1e-6) and bh or math.ceil(44 / k - 1e-6)
+	end
+	local function widthAt(text, pad)
+		local cell = math.floor(W.inviteIconPx(text, plan.BlockH, k, grow, lipD) / 9)
+		local sc = math.max(1, math.min(cell, 2), math.floor(cell * k + 0.5))
+		return math.ceil(pad + 9 * sc / k + 6 / k + W.textW("Invite", "Button", text) + pad)
+	end
+	plan.W = widthAt(plan.Text, K.INVITE_PAD)
+	-- (stand-in fix round 1) on a short phone the Ready / Leave (Start / Leave) row right under the title row stops
+	-- K.JUMP_INSET short of the row's right end (W.buttonRow), and the block sits right above that gap: its drawn edge keeps
+	-- INVITE_AIR (4 screen px) off Leave's drawn edge (the kit's SignMetrics.Edge), else the two wood edges join at the
+	-- corner. The block narrows to fit (the text's touch floor 18, then smaller pads); nothing fits: no block.
+	-- (stand-in fix round 2) on every short layout, phone or not: Ready / Leave is the row right under the title row
+	-- wherever the window is short, and W.buttonRow keeps the same end free while the block shows. Both edges as the kit
+	-- draws them, snapped to whole screen px (PixelIcon.Px: the block's 2 draws 2 px at 0.8, 2.5 design px).
+	-- (stand-in fix round 4, Q6 (c)) the same cap where the block sits in that free end itself (a tablet, a touch window)
+	-- (stand-in fix round 5, the owner's answer of 2026-12-17) on that row the text stays Ready / Leave's size (20 design px,
+	-- 16 px at 0.8) and the pad narrows first (INVITE_PADS_ROW). (stand-in fix round 6, owner Q5) the block on that row
+	-- draws the kit's 5 px edge (edgeD), so the cap is 110 - 5 - 5 - 5 = 95 design px at 0.8 (round 5's slim edge: 97.5),
+	-- 96 at 1, 97.2 at 1.25. With the game's real widths ("Invite" at 20 is 55.6 design px: the renders measure 44.45 px at
+	-- 0.8) the 16 px text fits with a 4 design px pad at 0.8 (3.2 screen px; a 94 design block), 8 at 1 (96), 6 at 1.25
+	-- (95). The pads go down to 2 so a wider measure (the smoke mock's 0.5 em a glyph: 60) still keeps the 16 px text (pad
+	-- 2 at 0.8 in the mock only). A smaller text only where no pad fits (no measured size)
+	if short or inRow then
+		local capW = K.JUMP_INSET - PixelIcon.Px(CloudUI.SignMetrics.Edge, k) - PixelIcon.Px(edgeD, k) - K.INVITE_AIR / k
+		if plan.W > capW then
+			plan.W = nil
+			local texts, pads = { plan.Text, K.INVITE_TEXT }, K.INVITE_PADS_SHORT
+			if inRow then
+				texts, pads = K.INVITE_TEXTS_ROW, K.INVITE_PADS_ROW
+			end
+			for _, text in ipairs(texts) do
+				for _, pad in ipairs(pads) do
+					local w = widthAt(text, pad)
+					if w <= capW then
+						plan.W, plan.Text = w, text
+						break
+					end
+				end
+				if plan.W then
+					break
+				end
+			end
+			if not plan.W then
+				return off
+			end
+		end
+	end
+	-- the title's room: the box's width inside its 10 px pads (design px), less the block and the gap. The box is the
+	-- window's width less the panel's frame (12 px a side) and the page pads; once laid out, the narrower of that and its
+	-- drawn width (the first refresh after opening has no drawn width yet)
+	local boxW = (U.Holder and U.Holder.Size.X.Offset or 0) - 24 - 2 * CloudUI.Metrics.SignPagePad
+	local drawnW = (U.Party and U.Party.AbsoluteSize.X or 0) / k
+	if drawnW > 40 then
+		boxW = math.min(boxW, drawnW)
+	end
+	if boxW <= 40 then
+		return off
+	end
+	local room = boxW - 20 - plan.W - K.INVITE_GAP
+	for _, t in ipairs(W.partyTitles(mine)) do
+		if W.textW(t, "Heading", 20) + 2 <= room then
+			plan.Title = t
+			break
+		end
+	end
+	if inRow then
+		plan.Title = nil -- (Q6 (c)) the title row is today's: the full title, the whole row
+	elseif not plan.Title then
+		return off
+	end
+	plan.Icon = W.inviteIconPx(plan.Text, plan.BlockH, k, grow, lipD)
+	if touch then
+		-- Ready / Leave (or Start / Leave) stay whole in the box with the taller row
+		local _, avail = W.listAndAvail(contentH, short, W.partyHeight(short, mine, plan), footerH)
+		local hs, buttonsAt = W.partyRows(short, mine, plan)
+		local y = 8
+		for i = 1, buttonsAt do
+			if hs[i] > 0 then
+				y = y + hs[i] + 6
+			end
+		end
+		if y > avail then
+			return off
+		end
+	end
+	return plan
+end
+
+-- (stand-in fix round 2) everything W.invitePlan reads, as one string: Roblox's answer, the seats, the input and the
+-- screen (phone, short, the dock's scale), the window's and the box's widths, the box's height and footer, the faces
+-- row, the title's forms. W.refresh keeps the last plan while the key is the same; opening the window clears it
+function W.inviteKey(mine, short, contentH, footerH)
+	if not mine then
+		return "none"
+	end
+	local hud = H.controller("HudController")
+	local okC, can = pcall(function()
+		return hud and type(hud.CanInvite) == "function" and hud.CanInvite() == true
+	end)
+	local rect = U.Dock and U.Dock.Rect
+	return table.concat({
+		tostring(okC and can),
+		tostring(#(type(mine.Members) == "table" and mine.Members or {})),
+		tostring(H.partyMax()),
+		tostring(UserInputService.TouchEnabled) .. tostring(UserInputService.KeyboardEnabled),
+		tostring(H.isPhone()),
+		tostring(short),
+		tostring(rect and rect.scale),
+		tostring(U.Holder and U.Holder.Size.X.Offset),
+		tostring(U.Party and U.Party.AbsoluteSize.X),
+		tostring(contentH),
+		tostring(footerH),
+		tostring(W.facesHeight()),
+		table.concat(W.partyTitles(mine), "|"),
+	}, ";")
+end
+
+function W.partyHeight(short, mine, plan)
 	local h = 16 + W.facesHeight()
 	if mine then
 		local n = #(type(mine.Members) == "table" and mine.Members or {})
-		h = h + 26 + 24 + n * ((short and K.MEMBER_H_SHORT or K.MEMBER_H) + 6) + W.buttonH(short) + 18
+		h = h + W.titleH(plan) + 24 + n * ((short and K.MEMBER_H_SHORT or K.MEMBER_H) + 6) + W.buttonsH(short, plan) + 18
 	else
 		local parties = S.Lobby and type(S.Lobby.Parties) == "table" and #S.Lobby.Parties or 0
 		local rows = math.min(parties, W.maxParties(short))
@@ -1278,18 +1651,28 @@ end
 -- (U9-7 look) the party box ends on a whole row: as tall as the rows that fit in `avail` (the next one starts at the box's
 -- edge; the fold cut a Join, a Kick or Ready / Leave through their labels), `avail` when every row fits. The rows as
 -- partyNone / partyMine lay them out: the 8 px pad, 6 px gaps
+-- (held-calls I6) the own party's rows as partyMine lays them out (the title row W.titleH(plan)), and the index of the
+-- buttons' row among them
+function W.partyRows(short, mine, plan)
+	local faces = math.max(0, W.facesHeight() - 6)
+	local buttons = W.buttonsH(short, plan)
+	local hs = { W.titleH(plan) }
+	local rest = short and { buttons, faces, 24 } or { faces, 24, buttons }
+	for _, h in ipairs(rest) do
+		hs[#hs + 1] = h
+	end
+	for _ = 1, #(type(mine.Members) == "table" and mine.Members or {}) do
+		hs[#hs + 1] = short and K.MEMBER_H_SHORT or K.MEMBER_H
+	end
+	return hs, short and 2 or 4
+end
+
 function W.partyBoxH(avail, short, mine)
 	local faces = math.max(0, W.facesHeight() - 6)
 	local buttons = W.buttonH(short)
 	local hs = { 26 }
 	if mine then
-		local rest = short and { buttons, faces, 24 } or { faces, 24, buttons }
-		for _, h in ipairs(rest) do
-			hs[#hs + 1] = h
-		end
-		for _ = 1, #(type(mine.Members) == "table" and mine.Members or {}) do
-			hs[#hs + 1] = short and K.MEMBER_H_SHORT or K.MEMBER_H
-		end
+		hs = W.partyRows(short, mine)
 	else
 		for _, h in ipairs({ faces, buttons, 24 }) do
 			hs[#hs + 1] = h
@@ -1360,6 +1743,14 @@ function W.refresh()
 	W.refreshFloors(rec, short)
 	-- the party box (rebuilt: a handful of frames, only on a payload / a tap)
 	local mine = S.Lobby and type(S.Lobby.Mine) == "table" and S.Lobby.Mine or nil
+	-- (held-calls I6) the + Invite block's plan for this refresh (in the signature: a new answer rebuilds the box);
+	-- (stand-in fix round 2) worked out again only when one of its inputs changed (W.inviteKey): the tick runs this every
+	-- K.TICK while the window is open, and a plan measures 3 to 11 texts
+	local invKey = W.inviteKey(mine, short, U.Holder.Size.Y.Offset - 82, H.isPhone() and 0 or 26)
+	if invKey ~= S.InviteKey or not S.Invite then
+		S.InviteKey = invKey
+		S.Invite = W.invitePlan(mine, short, U.Holder.Size.Y.Offset - 82, H.isPhone() and 0 or 26)
+	end
 	local sig = W.partySig(mine, short)
 	if sig ~= S.PartySig then
 		S.PartySig = sig
@@ -1386,18 +1777,13 @@ function W.refresh()
 	-- phones: no footer line (the bottom edge of the sheet sits under Roblox's thumbstick / jump buttons)
 	local footerH = H.isPhone() and 0 or 26
 	U.Footer.Visible = footerH > 0
-	local listH = math.max(short and K.LIST_MIN_SHORT or 150, contentH - 36 - partyH - footerH - 12)
-	if short then
-		listH = K.LIST_MIN_SHORT
-	end
 	-- (U9-7 look) whole rows only: the list's top pad and n rows with their gaps (238 px at 1080p showed half a row at
-	-- each end); what is left goes to the party box under it
-	local rowStep = (short and K.ROW_H_SHORT or K.ROW_H) + 6
-	listH = 8 + math.max(1, math.floor((listH - 8) / rowStep)) * rowStep
+	-- each end); what is left goes to the party box under it (held-calls I6: W.listAndAvail, the rule as it was)
+	local listH, avail = W.listAndAvail(contentH, short, partyH, footerH)
 	local pad = CloudUI.Metrics.SignPagePad
 	U.Floors.Size = UDim2.new(1, -2 * pad, 0, listH)
 	U.Party.Position = UDim2.fromOffset(pad, 36 + listH + 6)
-	U.Party.Size = UDim2.new(1, -2 * pad, 0, W.partyBoxH(math.max(60, contentH - 36 - listH - 6 - footerH - 6), short, mine))
+	U.Party.Size = UDim2.new(1, -2 * pad, 0, W.partyBoxH(avail, short, mine))
 	W.footer()
 	if S.ScrollTo then
 		-- bring the selected floor into view once after opening
@@ -1422,6 +1808,9 @@ function W.partySig(mine, short)
 	if mine then
 		parts[#parts + 1] = "m" .. tostring(mine.Leader) .. ":" .. tostring(mine.Floor) .. ":" .. tostring(mine.Countdown ~= nil) .. ":" .. tostring(S.ReadyWant)
 			.. ":" .. tostring(S.LobbyAt)
+		local inv = S.Invite -- (held-calls I6) the + Invite block: shown, its row, its width, the title's form
+		parts[#parts + 1] = (inv and inv.On) and ("i" .. tostring(inv.Where) .. ":" .. tostring(inv.RowH) .. ":" .. tostring(inv.BlockH) .. ":" .. tostring(inv.W)
+			.. ":" .. tostring(inv.Title) .. ":" .. tostring(inv.Icon)) or "i-"
 		for _, m in ipairs(type(mine.Members) == "table" and mine.Members or {}) do
 			if type(m) == "table" then
 				parts[#parts + 1] = tostring(m.UserId) .. tostring(m.Ready) .. tostring(m.Power)
@@ -1514,6 +1903,7 @@ function DungeonController.Open(floorIndex, portal)
 	S.Open = true
 	S.Token = S.Token + 1
 	S.PartySig = nil
+	S.InviteKey = nil -- (stand-in fix round 2) the + Invite plan is worked out afresh on opening
 	if not was then
 		S.ScrollTo = W.selected()
 	end
@@ -2163,6 +2553,21 @@ function R.place(view)
 		if strips > 0 then
 			y = math.max(y, strips + 2)
 		end
+		-- (held-calls I2 cards, fix round 1) a touch screen's restart card (a tablet, 1024 x 600 to 1366 x 1024; the level-ups
+		-- card is taller) never reaches Roblox's jump button (a thumb for a plank lands on the jump): up to end 8 px over the
+		-- button where it stays under the strips, else left of it
+		local jb = (S.End ~= nil and R.endRecord(os.clock()) ~= nil) and H.jumpBox(w, h) or nil
+		if jb then
+			local bottom = top + y + endH * f
+			if x < jb.x1 + 8 and jb.x0 < x + K.END_W * f + 8 and top + y < jb.y1 + 8 and jb.y0 < bottom + 8 then
+				local up = math.floor(jb.y0 - 8 - endH * f) - top
+				if up >= (strips > 0 and (strips + 2) or 0) then
+					y = up
+				else
+					x = math.floor(jb.x0 - 8 - K.END_W * f)
+				end
+			end
+		end
 		U.End.Root.Position = UDim2.fromOffset(x, y)
 		local vitals = R.vitalsSlot(top)
 		local x1, y0, y1 = x + K.END_W * f, top + y, top + y + endH * f
@@ -2185,6 +2590,22 @@ function R.place(view)
 		U.Card.Root.Position = UDim2.fromOffset(x0, y - top)
 		S.CardMode = "Card"
 	end
+end
+
+-- (held-calls I2 cards, fix round 1) Roblox's jump button in screen px while its touch controls show, else nil:
+-- MovementController's numbers (70 px on a screen whose short side is 500 or less, 20 px off the foot; else 120 px, 90 px
+-- off it; 10 px in from the right past half a button)
+function H.jumpBox(w, h)
+	local okG, shown = pcall(function()
+		return game:GetService("GuiService").TouchControlsEnabled
+	end)
+	if not (UserInputService.TouchEnabled and okG and shown == true) then
+		return nil
+	end
+	local small = math.min(w, h) <= 500
+	local J = small and 70 or 120
+	local bottom = h - (small and 20 or 0.75 * J)
+	return { x0 = w - (1.5 * J + 10), x1 = w - (0.5 * J + 10), y0 = bottom - J, y1 = bottom }
 end
 
 -- (U9-7 look) the End card on a landscape phone, always at the kit's 0.8 (it shrank to 0.7 under the strips: a pixel size of
@@ -2680,6 +3101,27 @@ end
 
 -- (P2 fix A, look review r1) the RUN / DASH keys step aside while the End card has no room clear of them (a modal card's
 -- hold: MovementController.SetMobileHidden "DungeonEnd")
+-- (held-calls I2 cards) does the restart row meet a shown touch key of MovementController's (6 px apart)?
+function H.rowOverKeys(frame)
+	local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local mobile = pg and pg:FindFirstChild("MobileControls")
+	if not (frame and frame.Parent and mobile and mobile:IsA("ScreenGui") and mobile.Enabled) then
+		return false
+	end
+	local x0, y0 = frame.AbsolutePosition.X, frame.AbsolutePosition.Y
+	local x1, y1 = x0 + frame.AbsoluteSize.X, y0 + frame.AbsoluteSize.Y
+	local dy = mobile.IgnoreGuiInset and -R.inset() or 0 -- (to the End gui's area: it keeps the inset)
+	for _, d in ipairs(mobile:GetDescendants()) do
+		if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.Visible and d.AbsoluteSize.X > 4 then
+			local kx, ky = d.AbsolutePosition.X, d.AbsolutePosition.Y + dy
+			if kx < x1 + 6 and kx + d.AbsoluteSize.X > x0 - 6 and ky < y1 + 6 and ky + d.AbsoluteSize.Y > y0 - 6 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 function R.endKeys(off)
 	off = off == true
 	if (S.EndKeysHid == true) == off then
@@ -2738,6 +3180,7 @@ function R.refresh()
 	end
 	local view = R.view()
 	local now = os.clock()
+	H.restartTick(now) -- (held-calls I2 cards) the decline's repeats run on after the card has gone
 	if view == nil and S.End == nil then
 		-- nothing to show (the common case in the lobby): no layout work on the 4 Hz tick
 		U.Card.Root.Visible = false
@@ -2761,15 +3204,37 @@ function R.refresh()
 	U.Card.Root:SetAttribute("View", view)
 	U.Chip.Root:SetAttribute("View", view)
 	-- the End card
-	local endShown = S.End ~= nil and now - S.EndAt < K.END_SECONDS and not H.inMatch()
+	-- (held-calls I2 cards, CL5) a restart card holds through the wait and the window (R.endDeadline); else today's 14 s
+	local deadline, capped = nil, false
+	if S.End ~= nil then
+		deadline, capped = R.endDeadline(now)
+	end
+	local endLive = S.End ~= nil and now < deadline
+	if U.End.Root.Visible and S.End ~= nil and not endLive then
+		S.EndHidden = S.EndSerial -- (held-calls I2 cards) a card whose time ran out stays gone: a record that dies later (an
+		-- Off, a dropped note) never brings it back as today's card; only the note-back shows it again (R.onRestart). Keyed
+		-- by the End's own count, not its table or its time (a replay may hand the same table, at the same clock)
+		S.EndCapped = capped and S.EndSerial or nil -- (fix round 1) hidden at today's 14 s in a wait on a short phone
+	end
+	local endShown = endLive and S.EndSerial ~= S.EndHidden and not H.inMatch()
 	U.End.Root.Visible = endShown
 	R.endVitals(endShown and S.EndVitalsOff == true)
 	R.endMenu(endShown and S.EndMenuLeft or nil)
-	R.endKeys(endShown and S.EndKeysOff == true)
+	-- (held-calls I2 cards) a restart row over the touch RUN / DASH keys (a tablet keeps them beside its card): they step
+	-- aside while the row shows, as a phone's End card's do (held until the row goes: hidden, they can not be measured)
+	local rowKeys = S.EndRowKeys == S.EndSerial and U.EndActions ~= nil
+	R.endKeys(endShown and (S.EndKeysOff == true or rowKeys))
 	R.endTouch(endShown and S.EndTouchOff == true)
 	if endShown then
 		R.fillEnd()
+		if U.EndActions == nil then
+			R.endKeys(S.EndKeysOff == true)
+		elseif not rowKeys and H.rowOverKeys(U.EndActions.Frame) then
+			S.EndRowKeys = S.EndSerial
+			R.endKeys(true)
+		end
 	end
+	H.safe("restart note", R.restartNote, now)
 	if not view then
 		return
 	end
@@ -3058,6 +3523,15 @@ function R.fillEnd()
 			parts[#parts + 1] = tostring(item[1]) .. "/" .. tostring(item[3]) .. "/" .. tostring(item[4])
 		end
 	end
+	-- (held-calls I2 cards) the restart row in OK's place: its set of planks and words (a lock, the timer and the note's count
+	-- are painted in place, R.paintRow)
+	local now = os.clock()
+	local rec = R.endRecord(now)
+	local kind = rec and R.restartKind(rec, now) or nil
+	local actions = rec and R.restartItems(rec, kind) or nil
+	if actions then
+		parts[#parts + 1] = actions.Key
+	end
 	local sig = table.concat(parts, "|")
 	if U.EndSig ~= sig or not U.EndBuilt then
 		local inner = width - 20
@@ -3073,6 +3547,7 @@ function R.fillEnd()
 				S.End = nil
 				R.refresh()
 			end,
+			Actions = actions,
 		})
 		if not okB or type(built) ~= "table" then
 			H.warnOnce("result template", built)
@@ -3081,17 +3556,316 @@ function R.fillEnd()
 		U.EndSig = sig
 		U.EndBuilt = built
 		S.EndBuiltSig = tostring(landscape) .. "/" .. tostring(width) -- (R.placeEndLandscape: which card its heights are)
-		U.EndTimer = { segs = built.Segs, count = 5, lit = -1 }
+		U.EndTimer = built.Actions or { segs = built.Segs, count = 5, lit = -1 }
+		U.EndActions = built.Actions
 		if not S.EndCompact then
 			S.EndReasonRow = built.ReasonRow
 		end
 	end
 	U.EndOk = U.EndBuilt.Ok
 	S.EndBuiltAt = S.EndAt -- (R.placeEndLandscape: the card now holds this End's model, built now or unchanged)
-	if type(BC.PaintResultTimer) == "function" then
+	U.End.Root:SetAttribute("RestartRow", kind or "none")
+	U.End.Root:SetAttribute("FitRung", U.EndActions and U.EndActions.Rung or nil)
+	if U.EndActions then
+		R.paintRow(BC, rec, kind, now)
+	elseif type(BC.PaintResultTimer) == "function" then
 		BC.PaintResultTimer(U.EndTimer, 1 - (os.clock() - S.EndAt) / K.END_SECONDS)
 	end
 	U.End.Root.Size = UDim2.fromOffset(width, U.EndBuilt.H + K.CARD_LIP)
+end
+
+----------------------------------------------------------------------
+-- (held-calls I2 cards) the restart row on the End card (PLAN_hc-cards_I2cards.md 3.2, the lane note's CL1 to CL12):
+-- DungeonState "Restart" (Open / Go / Off) is stored by run id; an End whose run has a stored Open draws the role's row in
+-- OK's place from its first frame: the leader / solo [Leave][Again][Next floor] (locked until the For, at For - 0.5 s and
+-- 1.5 s after a tap), the leader's wait [Leave][Waiting for your party], a member [Leave][The leader picks what's next],
+-- after a Go [Leave][Floor N starts in N] (solo too; In = 0: the planks stay locked). Leave closes the card and sends the
+-- decline (every 0.5 s until the Off, 4 at most); a member acks the Go once, only when the note is on screen within 0.7 s
+-- (CL3: this card, no window over it, not in an obby match), and declines when the note leaves the screen before the start.
+-- The client trusts nothing: a malformed message is ignored whole, a Restart for an id it does not hold changes nothing,
+-- and every tap is the server's to take or refuse. No toast of its own (the server's reason is the one toast)
+----------------------------------------------------------------------
+function H.restartPayload(p)
+	if type(p) ~= "table" or type(p.Id) ~= "string" or #p.Id < 1 or #p.Id > 40 then
+		return nil
+	end
+	local function int(v, lo, hi)
+		return type(v) == "number" and v == v and v == math.floor(v) and v >= lo and v <= hi
+	end
+	local n = (p.Open == true and 1 or 0) + (p.Go == true and 1 or 0) + (p.Off == true and 1 or 0)
+	if n ~= 1 then
+		return nil
+	end
+	if p.Open == true then
+		if (p.Role ~= "Solo" and p.Role ~= "Leader" and p.Role ~= "Member") or not int(p.Floor, 1, K.FLOORS) then
+			return nil
+		end
+		if p.Next ~= nil and not (int(p.Next, 1, K.FLOORS) and p.Next == p.Floor + 1) then
+			return nil
+		end
+		if p.For ~= nil and not (type(p.For) == "number" and p.For == p.For and p.For > 0 and p.For <= 60) then
+			return nil
+		end
+	elseif p.Go == true and not (int(p.Floor, 1, K.FLOORS) and int(p.In, 0, 10)) then
+		return nil
+	end
+	return p
+end
+
+function R.onRestart(payload)
+	local p = H.restartPayload(payload)
+	if not p then
+		return -- (roblox-security) ignored whole, silently: no error, no state change
+	end
+	local now = os.clock()
+	for id, old in pairs(S.Restarts) do
+		if id ~= S.EndRunId and id ~= p.Id and id ~= (S.Run and S.Run.RunId) and now - (old.BornAt or now) > K.RESTART_KEEP then
+			S.Restarts[id] = nil
+		end
+	end
+	local rec = S.Restarts[p.Id]
+	if p.Open == true then
+		if rec and p.For == nil and (rec.Off or rec.EndAt) then
+			-- a birth Open (no For: the party is still inside) for an id that already had its End or its Off: an
+			-- earlier run's record under the same id (a server's run count starts again), never this run's
+			S.Restarts[p.Id], rec = nil, nil
+		end
+		if rec and rec.Off then
+			return
+		end
+		if not rec then
+			rec = { Id = p.Id, BornAt = now, Sends = 0 }
+			S.Restarts[p.Id] = rec
+		end
+		rec.Role, rec.Floor, rec.Next = p.Role, p.Floor, p.Next
+		if p.For and not rec.ForAt then
+			rec.ForAt, rec.For = now, p.For
+			-- (fix round 1) a card a short phone hid at today's 14 s while the party was still inside
+			-- (R.endDeadline: it had taken the stick, the jump and RUN / DASH) comes back at the For for the owner's window (the
+			-- leader's planks, a member's line), as a member's note comes back at the Go
+			if rec.End and S.End == rec.End and S.EndRunId == p.Id and S.EndCapped == S.EndSerial
+				and S.EndHidden == S.EndSerial and not H.runAttr() and not H.inMatch() then
+				S.EndHidden, S.EndCapped = nil, nil
+			end
+		end
+	elseif not rec then
+		return -- (CL1) not a record of this client's
+	elseif p.Off == true then
+		rec.Off = true
+		if not rec.End then
+			S.Restarts[p.Id] = nil -- (CL2) the record died before this player's End: the End is today's card
+		end
+	elseif p.Go == true then
+		if rec.Off or rec.Declined or rec.Go then
+			return
+		end
+		rec.Go = { Floor = p.Floor, In = p.In, At = now }
+		local shown = S.End ~= nil and S.EndRunId == p.Id and U.End and U.End.Root.Visible
+		if not shown then
+			-- (CL4, owner Q2) the note comes back on its own: not while the player is in a run or an obby match
+			if rec.End and not H.runAttr() and not H.inMatch() then
+				S.End, S.EndAt, S.EndRunId, S.EndCompact, S.EndHidden = rec.End, rec.EndAt, p.Id, false, nil
+			else
+				rec.NoteDead = true
+			end
+		end
+	end
+	R.refresh()
+end
+
+-- the End card's live record (its run's, the row still owed), else nil: today's card
+function R.endRecord(now)
+	local rec = S.End and S.EndRunId and S.Restarts[S.EndRunId] or nil
+	if not rec or rec.End ~= S.End or rec.Off or rec.Declined or rec.NoteDead or not rec.Role then
+		return nil
+	end
+	if not rec.ForAt and not rec.Go and now - (rec.EndAt or now) >= K.RESTART_WAIT_MAX then
+		return nil -- (D-C13) a For that never came: today's rule
+	end
+	return rec
+end
+
+-- when the End card hides by itself: today's 14 s; a restart card: the wait (50 s at most), the window from the For, and
+-- after a Go its start plus 3 s (CL5)
+function R.endDeadline(now)
+	local rec = R.endRecord(now)
+	if not rec then
+		return S.EndAt + K.END_SECONDS
+	end
+	local d = rec.ForAt and (rec.ForAt + rec.For) or (S.EndAt + K.RESTART_WAIT_MAX)
+	-- (fix round 1) a card that takes a short phone's controls (the stick and the jump, RUN / DASH: R.endTouch, R.endKeys)
+	-- holds through the wait no longer than today's 14 s: the planks come back at the For, a member's note at the Go
+	-- (R.onRestart); -> the deadline, and whether this cap set it
+	if not rec.ForAt and not rec.Go and (S.EndTouchOff == true or S.EndKeysOff == true) then
+		return S.EndAt + K.END_SECONDS, true
+	end
+	if rec.Go then
+		d = math.max(d, rec.Go.At + rec.Go.In + K.RESTART_HOLD)
+	end
+	return d, false
+end
+
+-- the row's state: "note" (a Go with a count), "member", "wait" (the leader before the For), "planks", "locked"
+function R.restartKind(rec, now)
+	if rec.Go then
+		return rec.Go.In >= 1 and "note" or "locked"
+	end
+	if rec.Role == "Member" then
+		return "member"
+	end
+	if not rec.ForAt then
+		return rec.Role == "Leader" and "wait" or "locked"
+	end
+	if now >= rec.ForAt + rec.For - K.RESTART_LOCK or (rec.TapAt and now - rec.TapAt < K.RESTART_UNLOCK) then
+		return "locked"
+	end
+	return "planks"
+end
+
+-- the note's words: "Floor N starts in N", never 0 (D-C7)
+function R.noteWords(rec, now)
+	local left = math.max(1, math.ceil(rec.Go.In - (now - rec.Go.At) - 1e-6))
+	return "Floor " .. rec.Go.Floor .. " starts in " .. left, "Starts in " .. left
+end
+
+-- the row's items for BattleController.ResultTemplate's opts.Actions (Key: what a rebuild follows)
+function R.restartItems(rec, kind)
+	local leave = { Name = "EndLeaveButton", Text = "Leave", Kind = "stone", Fixed = true, OnPress = function()
+		R.restartLeave(rec)
+	end }
+	if kind == "note" then
+		local full, short = R.noteWords(rec, os.clock())
+		return { Key = "N" .. rec.Id .. "/" .. rec.Go.Floor, Timer = false, Items = { leave, { Name = "EndLine", Line = true, Text = full, Short = short } } }
+	end
+	if kind == "member" then
+		return { Key = "M" .. rec.Id, Timer = true, Items = { leave, { Name = "EndLine", Line = true, Muted = true, Text = "The leader picks what's next", Short = "Leader picks next" } } }
+	end
+	if kind == "wait" then
+		return { Key = "W" .. rec.Id, Timer = true, Items = { leave, { Name = "EndWaitBlock", Kind = "locked", Text = "Waiting for your party", Short = "Waiting for party" } } }
+	end
+	local nextF = rec.Next
+	local items = { leave, { Name = "EndAgainButton", Text = "Again", Kind = nextF and "stone" or "green", Fixed = nextF ~= nil, OnPress = function()
+		R.restartTap(rec, "Again")
+	end } }
+	if nextF then
+		items[3] = { Name = "EndNextButton", Text = "Next floor", Kind = "green", OnPress = function()
+			R.restartTap(rec, "Next")
+		end }
+	end
+	return { Key = "P" .. rec.Id .. "/" .. tostring(nextF), Timer = true, Items = items }
+end
+
+-- the row's paint in place: the locks, the note's count, the timer (full in the wait, then the window from the For)
+function R.paintRow(BC, rec, kind, now)
+	local locked = {}
+	if kind == "locked" then
+		locked.EndAgainButton, locked.EndNextButton = true, true
+	end
+	locked.EndWaitBlock = true
+	local line = nil
+	if kind == "note" and U.EndActions.Lines.EndLine then
+		local full, short = R.noteWords(rec, now)
+		line = { EndLine = (U.EndActions.Rung >= 3) and short or full }
+	end
+	if type(BC.PaintResultActions) == "function" then
+		BC.PaintResultActions(U.EndActions, { Locked = locked, Line = line })
+	end
+	if U.EndActions.Timer and type(BC.PaintResultTimer) == "function" then
+		BC.PaintResultTimer(U.EndActions, rec.ForAt and (1 - (now - rec.ForAt) / rec.For) or 1)
+	end
+end
+
+-- the leader's or solo player's tap: sent once, the planks locked until the Go or 1.5 s (CL7)
+function R.restartTap(rec, action)
+	local now = os.clock()
+	if R.endRecord(now) ~= rec or R.restartKind(rec, now) ~= "planks" then
+		return
+	end
+	rec.TapAt = now
+	H.request(action, rec.Id)
+	R.refresh()
+end
+
+-- one decline (CL6): "Stay", false, id; repeated by H.restartTick until the Off, RESTART_SENDS in all
+function H.restartSend(rec)
+	if rec.Off or (rec.Sends or 0) >= K.RESTART_SENDS then
+		return
+	end
+	rec.Sends = (rec.Sends or 0) + 1
+	rec.NextSendAt = os.clock() + K.RESTART_REPEAT
+	H.request("Stay", false, rec.Id)
+end
+
+-- Leave (D-C5): the decline at once, the card closes; for the leader it is the cancel (CL8)
+function R.restartDecline(rec)
+	if rec.Declined then
+		return
+	end
+	rec.Declined = true
+	H.restartSend(rec)
+	if S.EndRunId == rec.Id then
+		S.End = nil
+	end
+end
+
+function R.restartLeave(rec)
+	R.restartDecline(rec)
+	R.refresh()
+end
+
+-- the decline's repeats (also after the card has gone)
+function H.restartTick(now)
+	for _, rec in pairs(S.Restarts) do
+		if rec.Declined and not rec.Off and (rec.Sends or 0) < K.RESTART_SENDS and now >= (rec.NextSendAt or 0) then
+			H.restartSend(rec)
+		end
+	end
+end
+
+-- (CL3) the note is on screen: the End card drawn, its gui on, no CL3 window over it, not in an obby match
+function H.onScreen()
+	if not (U.End and U.End.Root.Visible and U.RunGui and U.RunGui.Enabled) or H.inMatch() or S.Open then
+		return false
+	end
+	local menu = H.controller("MenuController")
+	local okMenu, menuOpen = pcall(function()
+		return menu and type(menu.IsOpen) == "function" and menu.IsOpen()
+	end)
+	if okMenu and menuOpen then
+		return false
+	end
+	for _, name in ipairs(K.RESTART_WINDOWS) do
+		local m = H.controller(name)
+		local okOpen, open = pcall(function()
+			return m and type(m.IsOpen) == "function" and m.IsOpen()
+		end)
+		if okOpen and open then
+			return false
+		end
+	end
+	return true
+end
+
+-- a member's note after a Go (CL4, CL6): the ack once, on screen within 0.7 s; not on screen by then: no note, nothing
+-- sent; the note taken off the screen before the start: the decline. The leader never acks (their tap was it)
+function R.restartNote(now)
+	local rec = R.endRecord(now)
+	if not (rec and rec.Go and rec.Role == "Member") then
+		return
+	end
+	local on = H.onScreen()
+	if not rec.Acked then
+		if on and now - rec.Go.At <= K.RESTART_ACK then
+			rec.Acked = true
+			H.request("Stay", true, rec.Id)
+		elseif now - rec.Go.At > K.RESTART_ACK then
+			rec.NoteDead = true
+			R.refresh()
+		end
+	elseif not on and now < rec.Go.At + rec.Go.In then
+		R.restartDecline(rec)
+		R.refresh()
+	end
 end
 
 ----------------------------------------------------------------------
@@ -4472,6 +5246,8 @@ function R.onState(kind, payload)
 		R.refresh()
 	elseif kind == "Enter" then
 		H.safe("enter", R.enter, payload)
+	elseif kind == "Restart" then
+		R.onRestart(payload)
 	elseif kind == "Loot" then
 		S.Loot = payload
 		local t = S.Totals
@@ -4523,9 +5299,18 @@ function R.onState(kind, payload)
 			R.fade(payload)
 		end
 	elseif kind == "End" then
+		S.EndRunId = S.Run and S.Run.RunId or nil -- (held-calls I2 cards, CL1: End payloads carry no RunId; S.Run goes below)
 		S.EndRooms = S.Run and tonumber(S.Run.RoomCount) or S.EndRooms -- (the End card's "Rooms cleared 2 / 4")
 		S.End = (not R.showLoss(payload)) and payload or nil
 		S.EndAt = os.clock()
+		S.EndSerial = S.EndSerial + 1
+		local rec = S.EndRunId and S.Restarts[S.EndRunId] or nil
+		if rec and rec.EndAt then
+			S.Restarts[S.EndRunId], rec = nil, nil -- (one End per record: one that had its End is an earlier run's)
+		end
+		if rec then
+			rec.End, rec.EndAt = S.End, S.EndAt -- (CL2: the role's row from the End's first frame; CL4: the note comes back from it)
+		end
 		S.EndCompact = false -- (U9-7 look) a new result shows its reason line again until it must drop it (R.place)
 		S.Run = nil
 		S.PhaseKey = nil
@@ -4655,6 +5440,18 @@ function DungeonController.Init()
 	end)
 	task.defer(function()
 		H.safe("hooks", H.connectOthers)
+	end)
+	-- (held-calls I6) a new invite answer rebuilds an open party box at once (the + Invite block comes or goes)
+	task.defer(function()
+		H.safe("invite hook", function()
+			local hud = H.controller("HudController")
+			if hud and type(hud.OnInviteChanged) == "function" then
+				hud.OnInviteChanged(function()
+					S.PartySig = nil
+					W.refresh()
+				end)
+			end
+		end)
 	end)
 	-- one light loop: countdowns, phase clocks, the toasts, walk-away (4 times a second)
 	local nextTick = 0
