@@ -59,7 +59,8 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-small2",  # PLAN_hc-small2.md: hc-fold #8 limited to 844x390, sim_tycoon's obby input
                "hc-cards-srv",  # hc-cards' I2 server stage, built on a sister branch (its own slot beside hc-cards' I6)
                "hc-chest",  # the chest money lane (PLAN_hc-chest.md: F15 + the server-only chest secret)
-               "hc-merge-cards")  # the integrator's merge of hc-cards + hc-chest into held-calls (WAVE_merge_cards.md)
+               "hc-merge-cards",  # the integrator's merge of hc-cards + hc-chest into held-calls (WAVE_merge_cards.md)
+               "hc-toast33")  # PLAN_hc-toast33.md: owner decision 39, toast B+
 SUITE = "suite"
 GB = 1024.0 ** 3
 
