@@ -12,6 +12,13 @@
 --                           at chest N, the DungeonRequest remote "Chest", N; N = 2, 3, 4 in turn), the rest through
 --                           the auto pick; the picked roll is exactly that chest's own input, once, and is in every
 --                           comparison above.
+--                           Fix round 3: every one of the 40 chests (the auto pick too) rolls exactly run.ChestIn[slot],
+--                           once; the PLUMBING of every real start: Chest.perm and Dg.begin wrapped call-through, each of
+--                           the ten starts draws exactly four counter values in its own Dg.begin, its run's inputs are
+--                           Chest.perm(counter before + slot) in order, and the permutation is called nowhere else (what
+--                           real runs get, not only Dg.chestInput on made-up runs: a start that draws again or takes a
+--                           formula is red). The other members' chests count as opened after the harvest (a fifth slot
+--                           past CHEST_SLOTS is unreachable in a real party).
 --   hc_chest_secret         the chest roll cannot be computed from what a client sees: (a) two fresh servers with the
 --                           same public values (leader, run counter, floor, pad and "Again") roll different inputs in
 --                           every slot; (b) no opened chest's input is the public formula run.Seed + slot * 7919;
@@ -36,6 +43,10 @@
 --                           input (nothing else, not the clock, is in the secret); a start makes one generator and
 --                           draws >= 6 integers from it; (f) 40 000 consecutive inputs of one server (past the
 --                           counter's low-half wrap at 32 768) are all distinct integers in [0, 2^30)
+--                           Fix round 3: (c) a player who JOINS after a server start is sent nothing with a key; (e) all
+--                           six draws reach the inputs (the GUID held, the generator scripted: changing draw i alone,
+--                           i = 1..6, changes the first four inputs) and all six keys are used (changing key i alone
+--                           changes >= 900 of the inputs of counters 1..1000)
 --   hc_chest_view           (fix round 2) non-interference: three fresh servers with the same public values (leader,
 --                           run id, run seed, floor) and other chest secrets, the run's inputs pinned to other KINDS on
 --                           server 1 than on servers 2 and 3 (slot 1 Cash on all three). Everything a client can read
@@ -47,26 +58,52 @@
 --                           run counters, MeshLibrary status, the event board's clocks, the ArenaState broadcasts and
 --                           the DailyState pushes. The comparison can fail (a light under one chest, an attribute on
 --                           a closed chest after the pick). The Chest message holds exactly Kind, Amount, Slot.
+--                           Fix round 3: a PARTY of two on every server; a fourth comparison after the leader leaves the
+--                           alcove (its End message) while the mate still owes a chest; the world view adds every
+--                           instance's CollectionService tags and, under a ChestBox, its CFrame; the remote traffic is
+--                           ATTRIBUTED by the call stack (a hook on the mock's remote log): only what DungeonService's own
+--                           code sends is compared (DungeonState as sent but four run counters, Notify toasts as sent,
+--                           digits kept; any other remote it makes send at once with numbers masked); every other
+--                           service's traffic runs on its own clock (the leaderboard's 240 s push made fix round 2 red or
+--                           green by where the mock clock stood) and is left out, counted. hc_chest_pin pins the
+--                           dungeon's two FireClient sites. The pets' levels are set back before each server.
 --   hc_chest_load           (fix round 2) what a REAL server holds: the DungeonService ModuleScript cloned and required
 --                           fresh (the mock's require caches by instance), Random.new and GenerateGUID watched: the
 --                           LOAD itself makes a generator from Random.new() with no argument and draws a GUID, and three
---                           fresh loads roll three different first inputs
+--                           fresh loads roll three different first inputs; fix round 3: right after each load nothing a
+--                           client reads holds one of the keys THAT load drew (its own Chest table)
+--   hc_chest_pin            (fix round 3) the secret's TEXT (a real server draws its secret once, at the load line, before
+--                           Init and before any player; no dynamic check sees what happens to it there): the module-local
+--                           Chest table and run.ChestIn are named only inside "local Chest = {" .. the end of
+--                           Dg.chestInput; that block keeps its recorded bytes (1835 B, adler32 96876654); Dg.chestServerStart
+--                           is called at two places (the lazy branch, the load line), Dg.chestInput at two (Dg.begin, the
+--                           payer); DungeonService sends at exactly two FireClient sites (DungeonState, Notify), never
+--                           FireAllClients. A legitimate edit of the block updates the record in the same, reviewed commit
 --   hc_chest_odds          odds and amounts unchanged: (a) floors 1..7, 20 000 new inputs a floor from five fresh
 --                           secrets against 20 000 base-formula inputs and the catalog's odds (kinds, chi-square), the
 --                           roll 1..100 uniform, the same amounts per (floor, kind); (b) the payer pays exactly the
 --                           catalog's drop of the input it used, the run's four inputs pinned to one Cash, one Tokens,
 --                           one 2 Gems and one 5 Gems chest so every payout branch is paid (the comparison can fail:
 --                           NC_HC_CHEST_TAMPER=pay reads the expected amount + 1); fix round 2: each Chest message
---                           holds exactly the keys Kind, Amount, Slot (the opened chest only: no peek at the others)
+--                           holds exactly the keys Kind, Amount, Slot (the opened chest only: no peek at the others);
+--                           fix round 3: (a) floors 3..7 pooled (100 000 inputs, chi-square df 3) so a one-in-eight cut
+--                           of the best chest shows; (b) the same four pinned chests also PICKED BY HAND (standing at each,
+--                           the remote): each pays exactly the catalog's drop, once, into the right wallet only
 -- The statistical legs (chi-square at p = 1e-4) read the mock's deterministic streams (Random.new() auto-seeds from a
 -- counter and the mock clock; the mock GUID reads math.random), so their numbers depend on which scenarios ran before
--- and in what order; each list is repeatable. A red on a new suite order is about 1 in 10 000 a test: re-check it with
--- another order before reading it as a fault. NEVER seed Chest.rng (or Random.new) "to make this stable": a seeded
+-- and in what order; each list is repeatable. A red of one of those statistical legs on a new suite order is about 1 in
+-- 10 000 a test: re-check it with another order before reading it as a fault. That figure is for the chi-square legs
+-- only: hc_chest_view is not statistical. In fix round 2 it compared other services' clocked pushes too and was red on
+-- the correct product behind some lists (the leaderboard's push landing in one server's window); since fix round 3 it
+-- compares only what the dungeon's own code sends, so a red there is a real difference. NEVER seed Chest.rng (or Random.new) "to make this stable": a seeded
 -- chest generator is the exact hole leg (e) exists to catch.
 -- White-box reads (tests only): DungeonService.St / .Dg (St.seq, St.runOf, St.runs, Dg.begin, Dg.openChest,
 -- Dg.onRoomEnd, Dg.enterTreasure), the lane's Dg.chestServerStart() (what a server restart does to the chest secret)
 -- and Dg.chestInput(run, slot); debug.getupvalue(Dg.chestInput) for the module-local Chest table (its round keys, to
 -- look for the secret itself). BattleCatalog.DungeonChest is wrapped call-through to read each roll's input.
+-- Fix round 3: Chest.perm, Chest.keys (set and put back), Dg.begin (wrapped call-through in hc_chest_never_replays),
+-- Mock._onRemote (chained: hc_chest_view's attribution), debug.getinfo (the call stack of a remote message) and the
+-- DungeonService ModuleScript's Source (hc_chest_pin).
 -- Plain Lua 5.1 syntax only.
 
 local TAMPER_VAR = "NC_HC_CHEST_TAMPER"
@@ -268,6 +305,8 @@ local function serverScenarios()
 	end
 	H.spy = { list = {} }
 	H.picks = {}
+	-- fix round 3: every chest H.harvest rolls (auto and picked): did the payer roll the run's own input of that slot, once
+	H.rolled = { n = 0, bad = {} }
 	function H.spyOn()
 		local bc = H.BC()
 		local real = bc.DungeonChest
@@ -340,6 +379,15 @@ local function serverScenarios()
 				local _, state = X.roll(call.floor, call.input)
 				out[slot] = { input = call.input, state = state, floor = call.floor }
 			end
+			-- fix round 3: the payer rolled exactly this run's own input of the slot it opened, once (the auto pick too,
+			-- not only the chest picked by hand); read from the server-only run table, so nothing is drawn here
+			local nRolls = #H.spy.list - from
+			local own = (slot and type(run.ChestIn) == "table") and run.ChestIn[slot] or nil
+			H.rolled.n = H.rolled.n + 1
+			if not (ok and call and slot and own ~= nil and nRolls == 1 and call.input == own and call.floor == run.Floor) then
+				H.rolled.bad[#H.rolled.bad + 1] = fmt("%s chest %s (%s): rolled %s, its own %s, %d rolls", label, tostring(slot), (pick == 1 and pickSlot) and "picked" or "auto", tostring(call and call.input),
+					tostring(own), nRolls)
+			end
 		end
 		local n = 0
 		for _ in pairs(out) do
@@ -352,6 +400,14 @@ local function serverScenarios()
 	function H.clearRun(run, players, label, pickSlot)
 		H.toTreasure(run)
 		local got = H.harvest(run, players[1], label, nil, pickSlot)
+		-- (fix round 3) the harvest took all four chests through the leader, so the other members' chests count as
+		-- opened: a member quitting with a chest still owed would otherwise auto-open a fifth slot past CHEST_SLOTS,
+		-- which no real party reaches (MAX_PARTY <= CHEST_SLOTS) and which draws an input outside Dg.begin
+		for i = 2, #players do
+			if run.Chests[players[i].UserId] == "Closed" then
+				run.Chests[players[i].UserId] = "Opened"
+			end
+		end
 		for i = #players, 1, -1 do
 			H.DGS().Quit(players[i])
 		end
@@ -416,6 +472,7 @@ local function serverScenarios()
 			end
 			H.spyOn()
 			H.picks = {}
+			H.rolled = { n = 0, bad = {} }
 			local ok, err = pcall(fn, add)
 			H.spyOff()
 			pcall(H.settle)
@@ -436,121 +493,215 @@ local function serverScenarios()
 	-- hc_chest_never_replays (F15)
 	------------------------------------------------------------------------------------------------
 	S.hc_chest_never_replays = H.scenario("hc_chest_never_replays", function(add)
-		-- the comparison can fail: the base's two runs one counter step apart share three stream states
-		local base = 1000
-		local made = { { label = "made-up A", slots = {} }, { label = "made-up B", slots = {} } }
-		for s = 1, SLOTS do
-			local _, a = X.roll(3, base + s * 7919)
-			local _, b = X.roll(3, base + 7919 + s * 7919)
-			made[1].slots[s] = { state = a }
-			made[2].slots[s] = { state = b }
+		-- fix round 3: the plumbing of every real start. Chest.perm (the module-local Chest table, read through
+		-- debug.getupvalue(Dg.chestInput)) and Dg.begin are wrapped call-through for the whole scenario: each of the ten
+		-- starts (pad Solo, a party's Start, "Again", "Next", after a server restart) must draw exactly CHEST_SLOTS counter
+		-- values inside its own Dg.begin, its run's four inputs must be Chest.perm(counter before + slot) in order, and the
+		-- permutation must be called nowhere else (a start that draws some inputs again, or takes them from any formula,
+		-- is red here: the odds and the secret of what real runs get, not only of Dg.chestInput on made-up runs)
+		local Chest = X.chestTable()
+		if not T.check(Chest ~= nil and type(Chest.perm) == "function", "(setup) never replays: the module-local Chest table (debug.getupvalue(Dg.chestInput)) and its permutation can be read") then
+			return
 		end
-		T.eq(#X.replays(made), 3, "never replays: (the comparison can fail) a made-up pair one counter step apart replays three chests")
-		-- the input comparison can fail too: a "Next" that kept the ended run's inputs (other floor, so other states)
-		local kept = { { label = "made-up floor 3", slots = {} }, { label = "made-up floor 4", slots = {} } }
-		for s = 1, SLOTS do
-			local _, a = X.roll(3, base + s * 7919)
-			local _, b = X.roll(4, base + s * 7919)
-			kept[1].slots[s] = { state = a, input = base + s * 7919 }
-			kept[2].slots[s] = { state = b, input = base + s * 7919 }
-		end
-		T.check(#X.replays(kept) == 0 and #X.replays(kept, "input") == 4,
-			"never replays: (the input comparison can fail) a made-up \"Next\" that keeps the ended run's four inputs shares no stream state but four inputs")
-
-		local L = add(H.player("ChestLead", 2))
-		local Q = add(H.player("ChestMate", 0))
-		local seq0 = H.St().seq
-		local runs = {}
-		local function keep(label, run, players)
-			if not run then
-				T.fail("(setup) never replays: " .. label .. ": no run")
-				return nil
+		local dg = H.Dg()
+		local plumb = { perms = {}, begins = {}, depth = 0, bad = {}, checked = 0 }
+		local origPerm, origBegin = Chest.perm, dg.begin
+		Chest.perm = function(u)
+			local v = origPerm(u)
+			plumb.perms[#plumb.perms + 1] = { u = u, v = v, inBegin = plumb.depth > 0 }
+			if plumb.depth == 0 and not plumb.firstOutside then
+				plumb.firstOutside = debug.traceback("counter " .. tostring(u), 2):gsub("\n%s*", " <- "):sub(1, 600)
 			end
-			local seed = run.Seed
-			-- one chest a run picked the way a player does: chest 2, 3, 4 in turn (never chest 1, so a picked chest that
-			-- rolled chest 1's input would meet chest 1's own roll)
-			local slots = H.clearRun(run, players, label, 2 + (#runs % 3))
-			runs[#runs + 1] = { label = label, slots = slots, id = run.Id, floor = run.Floor, seed = seed }
-			return run
+			return v
 		end
-		-- the pad twice in a row on a quiet server (F15's case), then the pad and the restarts mixed
-		local r1 = keep("pad Solo #1 (floor 3)", H.padRun({ L }, 3), { L })
-		if not r1 then
-			return
+		dg.begin = function(...)
+			plumb.depth = plumb.depth + 1
+			local from, n0 = #plumb.perms, Chest.n
+			local okP, a, b = pcall(origBegin, ...)
+			plumb.depth = plumb.depth - 1
+			plumb.begins[#plumb.begins + 1] = { from = from, to = #plumb.perms, n0 = n0, n1 = Chest.n, ok = okP and a == true, id = (okP and a == true) and b or nil }
+			if not okP then
+				error(a, 0)
+			end
+			return a, b
 		end
-		local r2 = keep("pad Solo #2 (floor 3)", H.padRun({ L }, 3), { L })
-		if not r2 then
-			return
+		-- a begin record against the run it started: nil when it is right, else what is wrong
+		local function beginWrong(bg, run, perms)
+			if not (bg and bg.ok and run and bg.id == run.Id) then
+				return "no successful Dg.begin of this run (" .. tostring(bg and bg.id) .. ")"
+			end
+			if bg.to - bg.from ~= SLOTS or bg.n1 - bg.n0 ~= SLOTS then
+				return fmt("the begin of %s made %d permutation calls and moved the counter %s -> %s (want %d)", tostring(run.Id), bg.to - bg.from, tostring(bg.n0), tostring(bg.n1), SLOTS)
+			end
+			for s = 1, SLOTS do
+				local e = perms[bg.from + s]
+				local held = type(run.ChestIn) == "table" and run.ChestIn[s] or nil
+				if not (e and e.u == bg.n0 + s and held == e.v and held == origPerm(bg.n0 + s)) then
+					return fmt("slot %d: the run holds %s, the begin's call %d read counter %s and gave %s, Chest.perm(%s + %d) = %s", s, tostring(held), s, tostring(e and e.u), tostring(e and e.v), tostring(bg.n0), s,
+						tostring(origPerm(bg.n0 + s)))
+				end
+			end
+			return nil
 		end
-		local r3 = keep("\"Again\" after pad #2", H.restart(L, "Again", r2), { L })
-		if not r3 then
-			return
-		end
-		local r4 = keep("pad Solo after \"Again\"", H.padRun({ L }, 3), { L })
-		if not r4 then
-			return
-		end
-		local r5 = keep("\"Again\" after the pad", H.restart(L, "Again", r4), { L })
-		if not r5 then
-			return
-		end
-		keep("\"Next\" (floor 4)", H.restart(L, "Next", r5), { L })
-		keep("pad Solo back on floor 3", H.padRun({ L }, 3), { L })
-		keep("a party's pad Start (floor 3)", H.padRun({ L, Q }, 3), { L, Q })
-		-- a server restart: the run counter starts where it started, the chest secret is drawn again, the same first run
-		H.quietServer()
-		local seqMax = H.St().seq
-		H.St().seq = seq0
-		-- the rewound counter is put back even when a run below raises (later scenarios must not reuse run ids)
-		local okR, errR = pcall(function()
-			H.serverStart("never replays")
-			keep("pad Solo #1 again after a server restart", H.padRun({ L }, 3), { L })
-			keep("pad Solo #2 again after a server restart", H.padRun({ L }, 3), { L })
-			H.quietServer()
-		end)
-		H.St().seq = math.max(seqMax, H.St().seq)
-		if not okR then
-			error(errR, 0)
-		end
+		local function body()
+			-- the comparison can fail: the base's two runs one counter step apart share three stream states
+			local base = 1000
+			local made = { { label = "made-up A", slots = {} }, { label = "made-up B", slots = {} } }
+			for s = 1, SLOTS do
+				local _, a = X.roll(3, base + s * 7919)
+				local _, b = X.roll(3, base + 7919 + s * 7919)
+				made[1].slots[s] = { state = a }
+				made[2].slots[s] = { state = b }
+			end
+			T.eq(#X.replays(made), 3, "never replays: (the comparison can fail) a made-up pair one counter step apart replays three chests")
+			-- the input comparison can fail too: a "Next" that kept the ended run's inputs (other floor, so other states)
+			local kept = { { label = "made-up floor 3", slots = {} }, { label = "made-up floor 4", slots = {} } }
+			for s = 1, SLOTS do
+				local _, a = X.roll(3, base + s * 7919)
+				local _, b = X.roll(4, base + s * 7919)
+				kept[1].slots[s] = { state = a, input = base + s * 7919 }
+				kept[2].slots[s] = { state = b, input = base + s * 7919 }
+			end
+			T.check(#X.replays(kept) == 0 and #X.replays(kept, "input") == 4,
+				"never replays: (the input comparison can fail) a made-up \"Next\" that keeps the ended run's four inputs shares no stream state but four inputs")
 
-		local hits = X.replays(runs)
-		T.check(#runs == 10, "(setup) never replays: ten runs read (pad, Again, Next, a party, a server restart)", tostring(#runs))
-		T.check(#hits == 0, "never replays: no chest of the ten runs starts its roll from a stream state an earlier chest used (same leader, floor 3 and 4, pad / Again / Next in every order, a server restart)",
-			#hits .. " replayed: " .. table.concat(hits, "; ", 1, math.min(#hits, 6)))
-		local inHits = X.replays(runs, "input")
-		T.check(#inHits == 0, "never replays: no chest input appears twice across the ten runs (floors 3 and 4 together: a \"Next\" never rolls a known neighbour of the ended run's chest)",
-			#inHits .. " shared: " .. table.concat(inHits, "; ", 1, math.min(#inHits, 6)))
-		local public, nChests = {}, 0
-		for _, r in ipairs(runs) do
-			for slot = 1, SLOTS do
-				local c = r.slots[slot]
-				if c then
-					nChests = nChests + 1
-					if c.input == r.seed + slot * 7919 then
-						public[#public + 1] = r.label .. " slot " .. slot
+			local L = add(H.player("ChestLead", 2))
+			local Q = add(H.player("ChestMate", 0))
+			local seq0 = H.St().seq
+			local runs = {}
+			local function keep(label, run, players)
+				if not run then
+					T.fail("(setup) never replays: " .. label .. ": no run")
+					return nil
+				end
+				local seed = run.Seed
+				-- fix round 3: this start's own Dg.begin, read before anything else touches the run
+				plumb.checked = plumb.checked + 1
+				local wrong = beginWrong(plumb.begins[#plumb.begins], run, plumb.perms)
+				if wrong then
+					plumb.bad[#plumb.bad + 1] = label .. ": " .. wrong
+				end
+				-- one chest a run picked the way a player does: chest 2, 3, 4 in turn (never chest 1, so a picked chest that
+				-- rolled chest 1's input would meet chest 1's own roll)
+				local slots = H.clearRun(run, players, label, 2 + (#runs % 3))
+				runs[#runs + 1] = { label = label, slots = slots, id = run.Id, floor = run.Floor, seed = seed }
+				return run
+			end
+			-- the pad twice in a row on a quiet server (F15's case), then the pad and the restarts mixed
+			local r1 = keep("pad Solo #1 (floor 3)", H.padRun({ L }, 3), { L })
+			if not r1 then
+				return
+			end
+			local r2 = keep("pad Solo #2 (floor 3)", H.padRun({ L }, 3), { L })
+			if not r2 then
+				return
+			end
+			local r3 = keep("\"Again\" after pad #2", H.restart(L, "Again", r2), { L })
+			if not r3 then
+				return
+			end
+			local r4 = keep("pad Solo after \"Again\"", H.padRun({ L }, 3), { L })
+			if not r4 then
+				return
+			end
+			local r5 = keep("\"Again\" after the pad", H.restart(L, "Again", r4), { L })
+			if not r5 then
+				return
+			end
+			keep("\"Next\" (floor 4)", H.restart(L, "Next", r5), { L })
+			keep("pad Solo back on floor 3", H.padRun({ L }, 3), { L })
+			keep("a party's pad Start (floor 3)", H.padRun({ L, Q }, 3), { L, Q })
+			-- a server restart: the run counter starts where it started, the chest secret is drawn again, the same first run
+			H.quietServer()
+			local seqMax = H.St().seq
+			H.St().seq = seq0
+			-- the rewound counter is put back even when a run below raises (later scenarios must not reuse run ids)
+			local okR, errR = pcall(function()
+				H.serverStart("never replays")
+				keep("pad Solo #1 again after a server restart", H.padRun({ L }, 3), { L })
+				keep("pad Solo #2 again after a server restart", H.padRun({ L }, 3), { L })
+				H.quietServer()
+			end)
+			H.St().seq = math.max(seqMax, H.St().seq)
+			if not okR then
+				error(errR, 0)
+			end
+
+			local hits = X.replays(runs)
+			T.check(#runs == 10, "(setup) never replays: ten runs read (pad, Again, Next, a party, a server restart)", tostring(#runs))
+			T.check(#hits == 0, "never replays: no chest of the ten runs starts its roll from a stream state an earlier chest used (same leader, floor 3 and 4, pad / Again / Next in every order, a server restart)",
+				#hits .. " replayed: " .. table.concat(hits, "; ", 1, math.min(#hits, 6)))
+			local inHits = X.replays(runs, "input")
+			T.check(#inHits == 0, "never replays: no chest input appears twice across the ten runs (floors 3 and 4 together: a \"Next\" never rolls a known neighbour of the ended run's chest)",
+				#inHits .. " shared: " .. table.concat(inHits, "; ", 1, math.min(#inHits, 6)))
+			local public, nChests = {}, 0
+			for _, r in ipairs(runs) do
+				for slot = 1, SLOTS do
+					local c = r.slots[slot]
+					if c then
+						nChests = nChests + 1
+						if c.input == r.seed + slot * 7919 then
+							public[#public + 1] = r.label .. " slot " .. slot
+						end
 					end
 				end
 			end
+			T.check(nChests == 40 and #public == 0, "never replays: none of the " .. nChests .. " chests (Solo, a party's Start, \"Again\", \"Next\", after a server restart) is the public formula run.Seed + slot x 7919",
+				#public .. " are: " .. table.concat(public, "; ", 1, math.min(#public, 4)))
+			-- the path a player really takes: one chest a run opened standing at it through the remote (in every comparison
+			-- above too: the harvest keeps its roll under its slot)
+			local badPick = {}
+			for _, pk in ipairs(H.picks) do
+				if not (pk.input ~= nil and pk.input == pk.own and pk.msgSlot == pk.slot and pk.rolls == 1) then
+					badPick[#badPick + 1] = fmt("%s chest %d: rolled %s (its own %s), %d rolls, the message says chest %s", pk.label, pk.slot, tostring(pk.input), tostring(pk.own), pk.rolls, tostring(pk.msgSlot))
+				end
+			end
+			T.check(#H.picks == 10 and #badPick == 0,
+				"never replays: in each of the ten runs the leader opens one chest the way a player does (standing at chest 2, 3 or 4, the DungeonRequest remote \"Chest\"), and it rolls exactly that chest's own input, once",
+				#H.picks .. " picks; " .. table.concat(badPick, "; ", 1, math.min(#badPick, 3)))
+			-- fix round 3: every chest of the ten runs, the 30 opened by the auto pick (the 45 s exit / a leaver) as well as the
+			-- ten picked by hand, rolled exactly its run's own input of its slot, once
+			T.check(H.rolled.n == 40 and #H.rolled.bad == 0,
+				"never replays: every one of the 40 chests, the auto pick (the 45 s exit, a leaver) as well as the one picked by hand, rolls exactly its run's own input of its slot (run.ChestIn), once",
+				H.rolled.n .. " chests; " .. table.concat(H.rolled.bad, "; ", 1, math.min(#H.rolled.bad, 3)))
+			-- F15's own pair, named: the second pad run against the first
+			local pair = X.replays({ runs[1], runs[2] })
+			T.eq(#pair, 0, "never replays: F15: the same leader's second pad run of floor 3 on a quiet server replays none of the first run's chests")
+			local after = X.replays({ runs[1], runs[9] })
+			T.eq(#after, 0, "never replays: after a server restart the leader's first run of the floor replays none of the chests of the first server's first run")
+			T.info(fmt("*hc_chest_never_replays: %d runs, %d chests, %d replayed", #runs, #runs * SLOTS, #hits))
 		end
-		T.check(nChests == 40 and #public == 0, "never replays: none of the " .. nChests .. " chests (Solo, a party's Start, \"Again\", \"Next\", after a server restart) is the public formula run.Seed + slot x 7919",
-			#public .. " are: " .. table.concat(public, "; ", 1, math.min(#public, 4)))
-		-- the path a player really takes: one chest a run opened standing at it through the remote (in every comparison
-		-- above too: the harvest keeps its roll under its slot)
-		local badPick = {}
-		for _, pk in ipairs(H.picks) do
-			if not (pk.input ~= nil and pk.input == pk.own and pk.msgSlot == pk.slot and pk.rolls == 1) then
-				badPick[#badPick + 1] = fmt("%s chest %d: rolled %s (its own %s), %d rolls, the message says chest %s", pk.label, pk.slot, tostring(pk.input), tostring(pk.own), pk.rolls, tostring(pk.msgSlot))
+		local okB, errB = pcall(body)
+		Chest.perm, dg.begin = origPerm, origBegin
+		if not okB then
+			error(errB, 0)
+		end
+		local outside = 0
+		for _, e in ipairs(plumb.perms) do
+			if not e.inBegin then
+				outside = outside + 1
 			end
 		end
-		T.check(#H.picks == 10 and #badPick == 0,
-			"never replays: in each of the ten runs the leader opens one chest the way a player does (standing at chest 2, 3 or 4, the DungeonRequest remote \"Chest\"), and it rolls exactly that chest's own input, once",
-			#H.picks .. " picks; " .. table.concat(badPick, "; ", 1, math.min(#badPick, 3)))
-		-- F15's own pair, named: the second pad run against the first
-		local pair = X.replays({ runs[1], runs[2] })
-		T.eq(#pair, 0, "never replays: F15: the same leader's second pad run of floor 3 on a quiet server replays none of the first run's chests")
-		local after = X.replays({ runs[1], runs[9] })
-		T.eq(#after, 0, "never replays: after a server restart the leader's first run of the floor replays none of the chests of the first server's first run")
-		T.info(fmt("*hc_chest_never_replays: %d runs, %d chests, %d replayed", #runs, #runs * SLOTS, #hits))
+		-- the plumbing comparison can fail: a made-up begin that drew five inputs (one drawn again), and one whose run
+		-- holds inputs that are not the permutation's outputs
+		local fakeRun = { Id = "fake", ChestIn = {} }
+		local fakePerms = {}
+		for s = 1, SLOTS + 1 do
+			fakePerms[s] = { u = s, v = origPerm(s) }
+		end
+		for s = 1, SLOTS do
+			fakeRun.ChestIn[s] = fakePerms[s].v
+		end
+		local five = beginWrong({ ok = true, id = "fake", from = 0, to = SLOTS + 1, n0 = 0, n1 = SLOTS + 1 }, fakeRun, fakePerms)
+		fakeRun.ChestIn[3] = fakeRun.ChestIn[3] + 1
+		local other = beginWrong({ ok = true, id = "fake", from = 0, to = SLOTS, n0 = 0, n1 = SLOTS }, fakeRun, fakePerms)
+		T.check(five ~= nil and other ~= nil, "never replays: (the plumbing comparison can fail) a made-up start that draws five inputs, and one whose run holds an input the permutation did not give, are both wrong")
+		T.check(plumb.checked == 10 and #plumb.bad == 0,
+			"never replays: each of the ten real starts (pad Solo, a party's Start, \"Again\", \"Next\", after a server restart) draws exactly four counter values in its own Dg.begin, and its run's four inputs are Chest.perm(counter before + slot), in order",
+			plumb.checked .. " starts read; " .. table.concat(plumb.bad, " | ", 1, math.min(#plumb.bad, 3)))
+		T.check(#plumb.perms == 40 and outside == 0, "never replays: the permutation is called only inside Dg.begin (40 calls for ten runs: no pick, auto pick, exit, restart or server restart draws an input anywhere else)",
+			fmt("%d calls, %d outside Dg.begin; the first outside: %s", #plumb.perms, outside, tostring(plumb.firstOutside)))
+		T.info(fmt("*hc_chest_never_replays (plumbing): %d begins, %d permutation calls, %d outside Dg.begin", #plumb.begins, #plumb.perms, outside))
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -720,12 +871,28 @@ local function serverScenarios()
 					list[#list + 1] = d
 				end
 				local lines = {}
+				local okB, bodyCf = pcall(function()
+					return part.CFrame
+				end)
 				for _, inst in ipairs(list) do
 					local path = inst == box and "<box>" or inst.Name
 					lines[#lines + 1] = path .. "<is>"
 					X.props(inst, function(prop, text)
 						lines[#lines + 1] = path .. "." .. prop .. "=" .. text
 					end)
+					-- fix round 3: its tags, and where it stands in the chest body's own frame (a body lifted or turned
+					-- on its own moves every other piece of its box in that frame)
+					local tags = X.tags(inst)
+					if tags ~= "" then
+						lines[#lines + 1] = path .. "<tags>=" .. tags
+					end
+					local okC, cf = pcall(function()
+						return inst.CFrame
+					end)
+					local okTy, ty = pcall(typeof, okC and cf or nil)
+					if okB and bodyCf and okC and okTy and ty == "CFrame" and inst ~= part then
+						lines[#lines + 1] = path .. ".InBody=" .. X.pose(nil, bodyCf:ToObjectSpace(cf))
+					end
 					local okA, attrs = pcall(function()
 						return inst:GetAttributes()
 					end)
@@ -788,9 +955,10 @@ local function serverScenarios()
 	end
 	-- the server's six round keys as a set (the SECRET itself; tests only): the module-local Chest table is an upvalue
 	-- of Dg.chestInput. found = false when it cannot be read (no debug library, the table renamed)
-	function X.secretNow()
-		local fn = H.Dg().chestInput
-		local out, found = {}, false
+	-- (fix round 3) the module-local Chest table of a Dg.chestInput (the loaded module's by default): its keys, counter
+	-- n, generator and permutation; nil when it cannot be read (no debug library, the table renamed)
+	function X.chestTable(fn)
+		fn = fn or H.Dg().chestInput
 		if type(debug) == "table" and type(debug.getupvalue) == "function" and type(fn) == "function" then
 			local i = 1
 			while true do
@@ -798,13 +966,21 @@ local function serverScenarios()
 				if not name then
 					break
 				end
-				if name == "Chest" and type(v) == "table" and type(v.keys) == "table" then
-					found = true
-					for _, k in ipairs(v.keys) do
-						out[k] = true
-					end
+				if name == "Chest" and type(v) == "table" then
+					return v
 				end
 				i = i + 1
+			end
+		end
+		return nil
+	end
+	function X.secretNow(fn)
+		local chest = X.chestTable(fn)
+		local out, found = {}, false
+		if chest and type(chest.keys) == "table" then
+			found = true
+			for _, k in ipairs(chest.keys) do
+				out[k] = true
 			end
 		end
 		return out, found
@@ -1056,6 +1232,17 @@ local function serverScenarios()
 				foundK = foundK or w:find("HcChestKeyProbe", 1, true) ~= nil
 			end
 			T.check(foundK, "secret (c): (the key scan can fail) a round key planted as an attribute on ReplicatedStorage is found", #plantedK .. " hits")
+			-- fix round 3: a player who JOINS after a server start (what every real server sees: its secret is drawn at
+			-- load, the players come later) is sent nothing, and finds nothing in the world, that holds one of the keys
+			local markJ = K.logSize()
+			local J = add(H.player("SecretJoin", 0))
+			advance(1.0)
+			local keysJ, okJ = X.secretNow()
+			local joinHits = X.scan(keysJ, markJ)
+			local toJ = #K.remotesFor("DungeonState", J.UserId, markJ) + #K.remotesFor("Notify", J.UserId, markJ)
+			T.info(fmt("*hc_chest_secret (c): a player joined after a server start: %d dungeon payloads to it", toJ))
+			T.check(okJ and X.count(keysJ) == 6 and #joinHits == 0, "secret (c): a player who joins after a server start is sent nothing (and the world holds nothing) with one of the server's six round keys",
+				table.concat(joinHits, "; ", 1, math.min(#joinHits, 3)))
 		end
 
 		-- (d) the public values held fixed (one run table, slot 1, a fresh server each time): the catalog's odds
@@ -1257,6 +1444,90 @@ local function serverScenarios()
 			T.check(d2 >= 199, "secret (e): with the generator held to one seed, the GUID alone gives 200 server starts >= 199 distinct first inputs (the GUID reaches the keys)", d2 .. " of 200")
 			T.check(news0 == 200 and draws0 >= 200 * 6, "secret (e): a server start makes one generator and draws at least one integer a round key (6) from it",
 				fmt("%d generators, %d draws in 200 starts", news0, draws0))
+			-- fix round 3: ALL six draws reach the keys. The GUID held and the generator scripted (its integers a fixed
+			-- list): a start with the same list twice rolls the same four first inputs, and changing only draw i
+			-- (i = 1..6) changes them. Six integers drawn but one used (a 31-bit secret) is red here
+			local function scripted(changeAt)
+				local okS2, res = pcall(function()
+					methods.GenerateGUID = function()
+						return "0f8fad5b-d9cb-469f-a165-70867728950e"
+					end
+					Random.new = function()
+						local j = 0
+						local fake = {}
+						function fake.NextInteger(_, lo, hi)
+							j = j + 1
+							local v = (j * 7919 * 104729 + 12345) % 2147483647
+							if j == changeAt then
+								v = (v + 987654321) % 2147483647
+							end
+							lo, hi = lo or 0, hi or 2147483646
+							return lo + v % (hi - lo + 1)
+						end
+						function fake.NextNumber(_, a, b)
+							a, b = a or 0, b or 1
+							return a + (b - a) * 0.5
+						end
+						return fake
+					end
+					H.Dg().chestServerStart()
+					local fakeRun = { Id = "D1", Floor = 3, Seed = 0 }
+					local t = {}
+					for s = 1, SLOTS do
+						t[s] = tostring(H.Dg().chestInput(fakeRun, s))
+					end
+					return table.concat(t, ",")
+				end)
+				Random.new = origNew
+				methods.GenerateGUID = origG
+				return okS2 and res or ("error " .. tostring(res))
+			end
+			local base1, base2 = scripted(0), scripted(0)
+			local sameDraw = {}
+			for i = 1, 6 do
+				if scripted(i) == base1 then
+					sameDraw[#sameDraw + 1] = i
+				end
+			end
+			H.Dg().chestServerStart()
+			T.check(base1 == base2 and not base1:find("error", 1, true), "(setup) secret (e): the GUID held and the generator scripted, two starts roll the same first inputs", base1 .. " / " .. base2)
+			T.check(#sameDraw == 0, "secret (e): every one of the six integers a start draws reaches the chest inputs (changing draw i alone, i = 1..6, changes the first four inputs)",
+				"no change for draw " .. table.concat(sameDraw, ","))
+		end
+		-- fix round 3: ALL six round keys are used. Through the Chest table: change key i alone (i = 1..6) and at least
+		-- 900 of the inputs of counters 1..1000 change (a round that reads another round's key leaves them all)
+		local chestT = X.chestTable()
+		if T.check(chestT ~= nil and type(chestT.perm) == "function" and type(chestT.keys) == "table" and #chestT.keys == 6, "(setup) secret (e): the six round keys and the permutation can be read") then
+			local origKeys = chestT.keys
+			local baseOut = {}
+			for u = 1, 1000 do
+				baseOut[u] = chestT.perm(u)
+			end
+			local moved = {}
+			local okK, errK = pcall(function()
+				for i = 1, 6 do
+					local ks = { unpack(origKeys) }
+					ks[i] = (ks[i] + 1234567891) % 2147483647
+					chestT.keys = ks
+					local n = 0
+					for u = 1, 1000 do
+						if chestT.perm(u) ~= baseOut[u] then
+							n = n + 1
+						end
+					end
+					moved[i] = n
+				end
+			end)
+			chestT.keys = origKeys
+			local weak = {}
+			for i = 1, 6 do
+				if not (moved[i] and moved[i] >= 900) then
+					weak[#weak + 1] = fmt("key %d moves %s", i, tostring(moved[i]))
+				end
+			end
+			T.info("*hc_chest_secret (e): inputs of 1000 counters changed by each key alone: " .. table.concat(moved, ", "))
+			T.check(okK and #weak == 0, "secret (e): every one of the six round keys is used (changing key i alone, i = 1..6, changes at least 900 of the inputs of counters 1..1000)",
+				tostring(errK or "") .. table.concat(weak, "; "))
 		end
 	end)
 
@@ -1307,6 +1578,9 @@ local function serverScenarios()
 		end
 		local worst = { chi = 0 }
 		local allOk, twoOk = true, true
+		-- fix round 3: floors 3..7 pooled (one odds table: 100 000 inputs), so a skew too small for one floor's 20 000
+		-- (one best chest in eight kept back) still shows
+		local pooled, pooledN = {}, 0
 		local lines = {}
 		for f = 1, 7 do
 			local new, old = {}, {}
@@ -1320,6 +1594,10 @@ local function serverScenarios()
 					local c = real(f, input)
 					local key = X.kindKey(c)
 					new[key] = (new[key] or 0) + 1
+					if f >= 3 then
+						pooled[key] = (pooled[key] or 0) + 1
+						pooledN = pooledN + 1
+					end
 					amounts["new " .. f .. " " .. key .. " " .. tostring(c.Amount) .. " " .. tostring(c.Seconds)] = true
 					local roll = X.roll(f, input)
 					rolls[roll] = rolls[roll] + 1
@@ -1361,6 +1639,22 @@ local function serverScenarios()
 		dg.chestServerStart()
 		T.check(allOk, "odds (a): floors 1..7, 20 000 new chest inputs a floor (five fresh secrets x 4000) roll the catalog's odds (chi-square p > 1e-4; no other kind)", table.concat(lines, " | "))
 		T.check(twoOk, "odds (a): ... and the same odds as 20 000 inputs of the base formula a floor (two-sample chi-square p > 1e-4)", table.concat(lines, " | "))
+		do
+			local p3 = X.odds(3)
+			local chiP, extraP = 0, 0
+			for k, q in pairs(p3) do
+				local ex = q * pooledN
+				chiP = chiP + ((pooled[k] or 0) - ex) ^ 2 / ex
+			end
+			for k, n in pairs(pooled) do
+				if not p3[k] then
+					extraP = extraP + n
+				end
+			end
+			local line = fmt("chi %.2f over %d: Cash %d Tokens %d Gems2 %d Gems5 %d", chiP, pooledN, pooled.Cash or 0, pooled.Tokens or 0, pooled.Gems2 or 0, pooled.Gems5 or 0)
+			T.info("*hc_chest_odds (a) floors 3..7 pooled: " .. line)
+			T.check(pooledN == 100000 and extraP == 0 and chiP < CHI[3], "odds (a): floors 3..7 pooled (100 000 new inputs, one odds table) roll the catalog's odds (chi-square df 3 < " .. CHI[3] .. ")", line)
+		end
 		local chiR = 0
 		local e = rollN / 100
 		for r = 1, 100 do
@@ -1464,6 +1758,58 @@ local function serverScenarios()
 		T.check(every, "odds (b): the four paid chests were one Cash, one Tokens, one 2 Gems and one 5 Gems (every payout branch paid and compared)", table.concat(shown, "; "))
 		H.DGS().Quit(P)
 		advance(0.1)
+
+		-- (b), fix round 3: the same four chests PICKED BY HAND, the way a player does (standing at chest N, the
+		-- DungeonRequest remote "Chest", N): each pays exactly the catalog's drop of its input, once, and nothing else
+		local run2 = H.padRun({ P }, 3)
+		if not T.check(run2 ~= nil, "(setup) odds (b): a second solo run on floor 3 (the chests picked by hand)") then
+			return
+		end
+		run2.ChestIn = { pick.Cash, pick.Tokens, pick.Gems2, pick.Gems5 }
+		H.toTreasure(run2)
+		local m2 = run2.Members[uid]
+		local handOk, handShown, handKinds = m2 ~= nil, {}, {}
+		for slot = 1, SLOTS do
+			run2.Chests[uid] = "Closed"
+			local w0 = { Cash = ds.GetCash(P) or 0, Tokens = ds.GetTokens(P) or 0, Gems = ds.GetGems(P) or 0 }
+			local from = #H.spy.list
+			local msg = H.pickAt(run2, P, slot)
+			advance(0.05)
+			local call = H.spy.list[from + 1]
+			local w1 = { Cash = ds.GetCash(P) or 0, Tokens = ds.GetTokens(P) or 0, Gems = ds.GetGems(P) or 0 }
+			if not (call and type(msg) == "table" and #H.spy.list - from == 1 and call.input == run2.ChestIn[slot]) then
+				handOk = false
+				handShown[#handShown + 1] = fmt("chest %d: %d rolls, input %s (its own %s), message %s", slot, #H.spy.list - from, tostring(call and call.input), tostring(run2.ChestIn[slot]), X.ser(msg))
+			else
+				local want = real(call.floor, call.input)
+				local wantAmount = want.Amount + tamper
+				local okAmount = true
+				for _, kind in ipairs({ "Cash", "Tokens", "Gems" }) do
+					local delta = w1[kind] - w0[kind]
+					if kind == want.Kind then
+						if kind == "Cash" then
+							okAmount = okAmount and msg.Amount >= wantAmount and delta == msg.Amount
+						else
+							okAmount = okAmount and msg.Amount == wantAmount and delta == wantAmount
+						end
+					else
+						okAmount = okAmount and delta == 0
+					end
+				end
+				handOk = handOk and okAmount and msg.Kind == want.Kind and msg.Slot == slot
+				handKinds[X.kindKey(want)] = (handKinds[X.kindKey(want)] or 0) + 1
+				handShown[#handShown + 1] = fmt("chest %d %s %s (Cash +%d Tokens +%d Gems +%d)", slot, tostring(msg.Kind), tostring(msg.Amount), w1.Cash - w0.Cash, w1.Tokens - w0.Tokens, w1.Gems - w0.Gems)
+			end
+		end
+		local everyHand = true
+		for _, k in ipairs(order) do
+			everyHand = everyHand and handKinds[k] == 1
+		end
+		T.check(handOk and everyHand,
+			"odds (b): the four chests PICKED BY HAND (Cash, Tokens, 2 Gems, 5 Gems; standing at each, the remote) each pay exactly the catalog's drop of the input rolled, once, into the right wallet and no other",
+			table.concat(handShown, "; "))
+		H.DGS().Quit(P)
+		advance(0.1)
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -1509,43 +1855,133 @@ local function serverScenarios()
 					X.props(inst, function(prop, text)
 						put(path .. " ." .. prop, text)
 					end)
+					-- fix round 3: the CollectionService tags of every instance (they replicate; the dungeon drives client
+					-- effects through them) and, under a chest's ChestBox, where it stands and how it is turned
+					local tags = X.tags(inst)
+					if tags ~= "" then
+						put(path .. " <tags>", tags)
+					end
+					if path:find("ChestBox", 1, true) then
+						local pose = X.pose(inst)
+						if pose then
+							put(path .. " .CFrame", pose)
+						end
+					end
 				end
 			end
 		end
 		return out, nInst, nKeys
 	end
-	-- the remote payloads since `mark`: to one player (in order) and to all (in order). Masked: every number of the
-	-- other services' payloads (ProfileSync: the wallet), and Power / LevelUps / Clears / Runs of DungeonState (the
-	-- pets' levels and the player's run counters grow from run to run here); every other DungeonState value is compared
-	-- as sent. Left out, counted: the ArenaState broadcasts and the DailyState pushes (other services, on their clocks)
-	X.leftOut = { arena = 0, daily = 0 }
+	-- (fix round 3) an instance's tags as one sorted text ("" for none)
+	function X.tags(inst)
+		local okT, tags = pcall(function()
+			return inst:GetTags()
+		end)
+		if not (okT and type(tags) == "table") or #tags == 0 then
+			return ""
+		end
+		local c = {}
+		for i, t in ipairs(tags) do
+			c[i] = tostring(t)
+		end
+		table.sort(c)
+		return table.concat(c, ",")
+	end
+	-- (fix round 3) a number to 0.01 (no "-0.00"), and a CFrame (of the instance, or `cf`) as its 12 components
+	function X.r2(x)
+		return string.format("%.2f", math.floor(x * 100 + 0.5) / 100)
+	end
+	function X.pose(inst, cf)
+		if cf == nil then
+			local okC, v = pcall(function()
+				return inst.CFrame
+			end)
+			if not okC or v == nil then
+				return nil
+			end
+			local okTy, ty = pcall(typeof, v)
+			if not (okTy and ty == "CFrame") then
+				return nil
+			end
+			cf = v
+		end
+		local parts = { cf:GetComponents() }
+		for i, x in ipairs(parts) do
+			parts[i] = X.r2(x)
+		end
+		return table.concat(parts, " ")
+	end
+	-- fix round 3: the remote traffic is attributed to the code that sent it. While hc_chest_view runs, a hook on the
+	-- mock's remote log marks every message sent with DungeonService's code on the call stack (its own FireClient
+	-- sites, a task it spawned or delayed, a service it called that sends at once). Only those are compared; every
+	-- other service's traffic runs on its own clock (the leaderboard's 240 s push, the arena broadcasts, the daily
+	-- push: fix round 2 compared them and was red or green by where the mock clock stood) and is left out, counted by
+	-- remote. hc_chest_pin pins DungeonService's own remote sites (FireClient twice: DungeonState and Notify).
+	function X.attributeOn()
+		local prev = Mock._onRemote
+		X.prevOnRemote = prev
+		X.attributing = true
+		Mock._onRemote = function(entry)
+			local from = false
+			if type(debug) == "table" and type(debug.getinfo) == "function" then
+				for level = 2, 80 do
+					local info = debug.getinfo(level, "S")
+					if not info then
+						break
+					end
+					if tostring(info.source):find("DungeonService", 1, true) then
+						from = true
+						break
+					end
+				end
+			end
+			entry.hcFromDungeon = from
+			if prev then
+				return prev(entry)
+			end
+		end
+	end
+	function X.attributeOff()
+		if X.attributing then
+			Mock._onRemote = X.prevOnRemote
+			X.attributing = false
+		end
+	end
+	-- one message as a comparable line, or nil (left out: another service's message). DungeonState as sent but Power /
+	-- LevelUps / Clears / Runs (the pets' levels and the player's run counters grow from run to run here); Notify (the
+	-- dungeon's toasts) as sent, digits kept; any other remote the dungeon's code makes send at once (ProfileSync: the
+	-- wallet) with its numbers masked
+	function X.lineOf(e)
+		if e.kind == "server" or not e.hcFromDungeon then
+			return nil
+		end
+		local text = X.ser(e.args)
+		if e.remote == "DungeonState" then
+			text = text:gsub("Power=%d+", "Power=#"):gsub("LevelUps=%d+", "LevelUps=#"):gsub("Clears=%d+", "Clears=#"):gsub("Runs=%d+", "Runs=#")
+		elseif e.remote ~= "Notify" then
+			text = text:gsub("[%d%.]+", "#")
+		end
+		return tostring(e.remote) .. " to " .. tostring(e.userId or e.kind) .. " " .. text
+	end
+	-- the dungeon's payloads since `mark`: to one player (in order) and to all (in order); `left` counts the rest by remote
 	function X.remoteView(mark)
-		local one, all = {}, {}
+		local one, all, left = {}, {}, {}
 		local log = Mock.RemoteLog
 		for i = (mark or 0) + 1, #log do
 			local e = log[i]
 			if e.kind ~= "server" then
-				local text = X.ser(e.args)
-				if e.remote == "DungeonState" then
-					text = text:gsub("Power=%d+", "Power=#"):gsub("LevelUps=%d+", "LevelUps=#"):gsub("Clears=%d+", "Clears=#"):gsub("Runs=%d+", "Runs=#")
-				else
-					text = text:gsub("[%d%.]+", "#")
-				end
-				local line = tostring(e.remote) .. " to " .. tostring(e.userId or e.kind) .. " " .. text
-				if e.kind == "all" then
-					if e.remote == "ArenaState" then
-						X.leftOut.arena = X.leftOut.arena + 1
-					else
-						all[#all + 1] = line
-					end
-				elseif e.remote == "DailyState" then
-					X.leftOut.daily = X.leftOut.daily + 1
+				local line = X.lineOf(e)
+				if line == nil then
+					local key = tostring(e.remote) .. (e.kind == "all" and " (to all)" or "")
+					left[key] = (left[key] or 0) + 1
+				elseif e.kind == "all" then
+					all[#all + 1] = line
 				else
 					one[#one + 1] = line
 				end
 			end
 		end
-		return one, all
+		return one, all, left
 	end
 	-- keys of the world view that move with the clock or the wallet here (never with a chest)
 	function X.viewNoise(k)
@@ -1630,14 +2066,16 @@ local function serverScenarios()
 	end
 	function X.snap(mark)
 		local world, nInst, nKeys = X.view()
-		local one, all = X.remoteView(mark)
-		return { world = world, one = one, all = all, nInst = nInst, nKeys = nKeys }
+		local one, all, left = X.remoteView(mark)
+		return { world = world, one = one, all = all, left = left, nInst = nInst, nKeys = nKeys }
 	end
 
 	S.hc_chest_view = H.scenario("hc_chest_view", function(add)
 		local dgs, dg = H.DGS(), H.Dg()
 		local real = H.spy.real
 		local L = add(H.player("ViewLead", 3))
+		-- fix round 3: a party of two (Q still owes a chest while L picks and while L leaves: a peek only a party sees)
+		local Q = add(H.player("ViewMate", 3))
 		-- two inputs of every kind on floor 3 (A and B)
 		local function kindsOf(start)
 			local pick, x = {}, start
@@ -1661,25 +2099,39 @@ local function serverScenarios()
 			{ pickA.Cash, pickB.Gems5, pickB.Gems2, pickB.Tokens },
 		}
 		-- a warm-up run, so the first clear / the board / the best floor are the same for the three servers
-		local warm = H.padRun({ L }, 3)
-		if not T.check(warm ~= nil, "(setup) view: the warm-up run") then
+		local warm = H.padRun({ L, Q }, 3)
+		if not T.check(warm ~= nil, "(setup) view: the warm-up run (the same party)") then
 			return
 		end
 		H.toTreasure(warm)
 		warm.Chests[L.UserId] = "Opened"
+		warm.Chests[Q.UserId] = "Opened"
+		dgs.Quit(Q)
 		dgs.Quit(L)
 		advance(0.1)
 		H.quietServer()
 		local S0 = H.St().seq + 1000
 		local views = {}
 		local proofAlcove, proofAfter = nil, nil
+		local proofTag, proofPose, proofLeft = nil, nil, nil
+		X.attributeOn()
 		local okS, errS = pcall(function()
 			for i = 1, 3 do
 				H.quietServer()
+				-- (fix round 3) the same public state on every server: the pets' levels set back (the End message lists
+				-- the level-ups of the run)
+				for _, p in ipairs({ L, Q }) do
+					local prof = H.DS().GetProfile(p)
+					for _, id in ipairs(PETS) do
+						prof.PetLevels[id] = { Level = 5, Xp = 0 }
+					end
+					H.DS().MarkDirty(p)
+				end
+				advance(0.3)
 				H.St().seq = S0
 				dg.chestServerStart()
 				local mark = K.logSize()
-				local run = H.padRun({ L }, 3)
+				local run = H.padRun({ L, Q }, 3)
 				if not run then
 					error("view: no run on server " .. i, 0)
 				end
@@ -1709,6 +2161,17 @@ local function serverScenarios()
 						shine.Parent = part
 						proofAlcove = #X.differences(v.alcove, X.snap(mark))
 						shine:Destroy()
+						-- fix round 3: a tag on chest 2, and chest 4 lifted 0.1 stud (no attribute, child, colour or size)
+						part:AddTag("HcChestProbeTag")
+						proofTag = #X.differences(v.alcove, X.snap(mark))
+						part:RemoveTag("HcChestProbeTag")
+					end
+					local part4 = H.chestPart(run, 4)
+					if part4 then
+						local cf0 = part4.CFrame
+						part4.CFrame = cf0 + Vector3.new(0, 0.1, 0)
+						proofPose = #X.differences(v.alcove, X.snap(mark))
+						part4.CFrame = cf0
 					end
 				end
 				-- the player walks to chest 1 and presses E
@@ -1726,11 +2189,30 @@ local function serverScenarios()
 						part:SetAttribute("HcChestProbe", nil)
 					end
 				end
-				views[i] = v
+				-- fix round 3: the leader leaves the alcove (its End message) while the mate still owes a chest; what
+				-- both are sent and the world are compared again
+				v.qOwes = run.Chests[Q.UserId]
 				dgs.Quit(L)
+				advance(1.6)
+				v.qStill = run.Chests[Q.UserId]
+				v.left = X.snap(mark)
+				if i == 3 then
+					-- the comparison can fail here too: an attribute on a chest still closed
+					local part = H.chestPart(run, 2)
+					if part then
+						part:SetAttribute("HcChestProbe", true)
+						proofLeft = #X.differences(v.left, X.snap(mark))
+						part:SetAttribute("HcChestProbe", nil)
+					end
+				end
+				views[i] = v
+				-- the mate's chest counted as opened (no auto payout: the wallets stay the same for the next server)
+				run.Chests[Q.UserId] = "Opened"
+				dgs.Quit(Q)
 				advance(0.1)
 			end
 		end)
+		X.attributeOff()
 		H.St().seq = math.max(H.St().seq, S0 + 100)
 		if not okS then
 			error(errS, 0)
@@ -1756,6 +2238,41 @@ local function serverScenarios()
 		T.check(chestKeys >= 16 and (proofAlcove or 0) >= 1 and (proofAfter or 0) >= 1,
 			"view: (the comparison can fail) the snapshot holds the alcove's chests and sees a light added under chest 2 before the pick and an attribute on closed chest 3 after it",
 			fmt("%d chest keys, %s / %s differences", chestKeys, tostring(proofAlcove), tostring(proofAfter)))
+		-- fix round 3: the new parts of the comparison can fail as well: a tag, a chest lifted 0.1 stud, an attribute
+		-- after the leader left; a dungeon toast is compared with its digits (two toasts that differ in one digit differ),
+		-- another service's message is left out
+		local function entry(text, fromDungeon)
+			return { kind = "client", remote = "Notify", userId = 1, args = { n = 3, text, "info", 3 }, hcFromDungeon = fromDungeon }
+		end
+		local digitsKept = X.lineOf(entry("Chest 3 glitters", true)) ~= X.lineOf(entry("Chest 4 glitters", true))
+		local otherOut = X.lineOf(entry("Chest 3 glitters", false)) == nil
+		T.check((proofTag or 0) >= 1 and (proofPose or 0) >= 1 and (proofLeft or 0) >= 1 and digitsKept and otherOut,
+			"view: (the comparison can fail) it sees a tag on chest 2, chest 4 lifted 0.1 stud, an attribute on a closed chest after the leader left, and a digit in a dungeon toast; another service's message is left out",
+			fmt("tag %s, lift %s, after leaving %s, digits %s, other left out %s", tostring(proofTag), tostring(proofPose), tostring(proofLeft), tostring(digitsKept), tostring(otherOut)))
+		-- the attribution reads the dungeon's own messages (a broken stack read would compare nothing)
+		local dungeonLines, toasts = 0, 0
+		for _, l in ipairs(v1.left.one) do
+			if l:find("^DungeonState to ") then
+				dungeonLines = dungeonLines + 1
+			elseif l:find("^Notify to ") then
+				toasts = toasts + 1
+			end
+		end
+		local leftOut = {}
+		for i, v in ipairs(views) do
+			local l = {}
+			for k, n in pairs(v.left.left) do
+				l[#l + 1] = k .. " " .. n
+			end
+			table.sort(l)
+			leftOut[i] = "server " .. i .. ": " .. (#l > 0 and table.concat(l, ", ") or "none")
+		end
+		T.info(fmt("*hc_chest_view: compared up to the leader's leaving on server 1: %d DungeonState and %d Notify payloads from the dungeon's code, %d other lines, %d broadcasts; left out (other services' clocks): %s",
+			dungeonLines, toasts, #v1.left.one - dungeonLines - toasts, #v1.left.all, table.concat(leftOut, "; ")))
+		T.check(dungeonLines >= 10, "(setup) view: the attribution finds the dungeon's own DungeonState payloads (the stack read works)", dungeonLines .. " lines")
+		T.check(v1.qOwes == "Closed" and v2.qOwes == "Closed" and v3.qOwes == "Closed" and v1.qStill == "Closed" and v2.qStill == "Closed" and v3.qStill == "Closed",
+			"(setup) view: the mate still owes a chest when the leader picks and after the leader has left (a party's peek is in reach)",
+			fmt("%s/%s %s/%s %s/%s", tostring(v1.qOwes), tostring(v1.qStill), tostring(v2.qOwes), tostring(v2.qStill), tostring(v3.qOwes), tostring(v3.qStill)))
 		local okMsg = true
 		for _, v in ipairs(views) do
 			local keys = {}
@@ -1787,8 +2304,11 @@ local function serverScenarios()
 		local p23 = compare("after the pick of chest 1, server 2 vs 3", v2.after, v3.after)
 		T.check(#p12 + #p23 == 0, "view: after the player picks chest 1 (Cash on all three) the servers still show the same world and payloads although the chests still closed hold other KINDS",
 			(#p12 + #p23) .. " differences")
-		T.info(fmt("*hc_chest_view: %d payloads to the player and %d broadcasts a run up to the pick; left out: %d ArenaState broadcasts, %d DailyState pushes", #v1.after.one, #v1.after.all, X.leftOut.arena,
-			X.leftOut.daily))
+		local l12 = compare("after the leader left the alcove, the mate still owing, server 1 vs 2 (other KINDS)", v1.left, v2.left)
+		local l23 = compare("after the leader left the alcove, server 2 vs 3", v2.left, v3.left)
+		T.check(#l12 + #l23 == 0,
+			"view: after the leader leaves the alcove while the mate still owes a chest, the servers show both the same world and payloads (the leader's End message included) although the chests still closed hold other KINDS",
+			(#l12 + #l23) .. " differences")
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -1801,13 +2321,26 @@ local function serverScenarios()
 		end
 		local firsts, lines = {}, {}
 		local allOk = true
+		local loadHits, keyReads = {}, 0
 		for i = 1, 3 do
 			-- a clone loads fresh (the mock's require caches by instance)
 			local copy = inst:Clone()
 			local mod = nil
+			local markL = K.logSize()
 			local okW, errW, calls, guids, watched = H.watchSource(function()
 				mod = require(copy)
 			end)
+			-- fix round 3: the keys THIS load drew (the clone's own module-local Chest table) are nowhere a client reads,
+			-- right after the load (what a real server holds before Init and before any player)
+			if okW and type(mod) == "table" and type(mod.Dg) == "table" then
+				local keys, okK = X.secretNow(mod.Dg.chestInput)
+				if okK and X.count(keys) == 6 then
+					keyReads = keyReads + 1
+					for _, w in ipairs(X.scan(keys, markL)) do
+						loadHits[#loadHits + 1] = "load " .. i .. ": " .. w
+					end
+				end
+			end
 			local seeded = 0
 			for _, argc in ipairs(calls) do
 				if argc ~= 0 then
@@ -1827,6 +2360,144 @@ local function serverScenarios()
 		T.check(allOk, "load: LOADING the module (a real server's start, not the test hook) makes a chest generator from Random.new() with no argument and draws a GUID", table.concat(lines, " | "))
 		T.check(firsts[1] ~= nil and firsts[1] ~= firsts[2] and firsts[2] ~= firsts[3] and firsts[1] ~= firsts[3], "load: three fresh loads of the module roll three different first chest inputs",
 			table.concat(lines, " | "))
+		T.check(keyReads == 3 and #loadHits == 0, "load: right after each load no attribute, Value or remote payload a client can read holds one of the six round keys that load drew",
+			keyReads .. " key reads; " .. table.concat(loadHits, "; ", 1, math.min(#loadHits, 3)))
+	end)
+
+	------------------------------------------------------------------------------------------------
+	-- hc_chest_pin (fix round 3): the secret's TEXT. The dynamic checks make their own secret through the hook after
+	-- the world is up; what a real server does with its own secret between the load line and the first run (Init, a
+	-- player's join, a message) is pinned here without running it: the module-local Chest table and run.ChestIn are
+	-- named only inside the secret's own block ("local Chest = {" .. the end of Dg.chestInput); that block keeps its
+	-- recorded bytes; the secret has exactly its known doors (Dg.chestServerStart called at two places: the lazy branch
+	-- and the load line; Dg.chestInput at two: Dg.begin's draw and the payer's roll); and DungeonService sends through
+	-- exactly its two remote sites (FireClient: DungeonState and Notify; no FireAllClients), the ones hc_chest_view
+	-- compares. A legitimate change of the block updates PIN (bytes, sum) in the same commit, reviewed.
+	-- Adopted from the gate-3 exploiter lens's probe (evidence/chest/h1_g3x_probe_scenarios.lua, hc_chest_g3x_pin).
+	------------------------------------------------------------------------------------------------
+	S.hc_chest_pin = H.scenario("hc_chest_pin", function()
+		local PIN = { from = "local Chest = {", bytes = 1835, sum = 96876654, startCalls = 2, inputCalls = 2, fireClient = 2, fireAll = 0, remotes = "DungeonRequest,DungeonState,Notify" }
+		local inst = K.moduleInstance("server/Services/DungeonService")
+		local okS, src = pcall(function()
+			return inst.Source
+		end)
+		if not T.check(okS and type(src) == "string" and #src > 1000, "(setup) pin: the DungeonService source can be read") then
+			return
+		end
+		src = (src:gsub("\r", ""))
+		local raw, code, n = {}, {}, 0
+		for line in (src .. "\n"):gmatch("([^\n]*)\n") do
+			n = n + 1
+			raw[n] = line
+			-- code only: the strings emptied, then the comment cut
+			local c = line:gsub('"[^"]*"', '""')
+			code[n] = (c:gsub("%-%-.*$", ""))
+		end
+		local from, to, heads = nil, nil, 0
+		for i = 1, n do
+			if raw[i]:sub(1, #PIN.from) == PIN.from then
+				from = i
+				heads = heads + 1
+			end
+			if raw[i]:find("^function Dg%.chestInput%(") then
+				heads = heads + 1
+				for j = i + 1, n do
+					if raw[j] == "end" then
+						to = j
+						break
+					end
+				end
+			end
+		end
+		if not T.check(heads == 2 and from ~= nil and to ~= nil and to > from, "(setup) pin: the secret's block is there once (local Chest = { .. the end of Dg.chestInput)",
+			tostring(from) .. " .. " .. tostring(to) .. ", " .. heads .. " heads") then
+			return
+		end
+		local function count(text, needle)
+			local c, i = 0, 1
+			while true do
+				local at = text:find(needle, i, true)
+				if not at then
+					return c
+				end
+				c = c + 1
+				i = at + 1
+			end
+		end
+		-- the module-local table by its name: a whole word, not a field (m.Chest), not a key of a table constructor
+		local function namesSecret(c)
+			local at = 1
+			while true do
+				local a, b = c:find("Chest", at, true)
+				if not a then
+					return false
+				end
+				local before, after = c:sub(a - 1, a - 1), c:sub(b + 1, b + 1)
+				if a == 1 then
+					before = " "
+				end
+				if not before:find("[%w_%.:]") and not after:find("[%w_]") then
+					local key = c:sub(b + 1):find("^%s*=[^=]") ~= nil and c:sub(1, a - 1):find("[{,]%s*$") ~= nil
+					if not key then
+						return true
+					end
+				end
+				at = b + 1
+			end
+		end
+		local outside, inside, startCalls, inputCalls, fireClient, fireAll = {}, 0, 0, 0, 0, 0
+		local remoteNames = {}
+		for i = 1, n do
+			local c = code[i]
+			local hit = namesSecret(c) or c:find("ChestIn", 1, true) ~= nil
+			if hit and (i < from or i > to) then
+				outside[#outside + 1] = i .. ": " .. (raw[i]:gsub("^%s+", "")):sub(1, 90)
+			elseif hit then
+				inside = inside + 1
+			end
+			if not c:find("^function ") then
+				startCalls = startCalls + count(c, "Dg.chestServerStart(")
+				inputCalls = inputCalls + count(c, "Dg.chestInput(")
+			end
+			fireClient = fireClient + count(c, "FireClient") + count(c, "InvokeClient")
+			fireAll = fireAll + count(c, "FireAllClients")
+			if c:find("getRemote(", 1, true) or c:find("Remotes.Get", 1, true) then
+				local name = raw[i]:match('getRemote%(%s*"([^"]*)"')
+				if name then
+					remoteNames[name] = true
+				elseif not raw[i]:find("^local function getRemote%(") and not raw[i]:find("pcall%(Remotes%.Get, name%)") then
+					remoteNames["<" .. (raw[i]:gsub("^%s+", "")):sub(1, 60) .. ">"] = true
+				end
+			end
+		end
+		local block = table.concat(raw, "\n", from, to)
+		local function adler(text)
+			local a, b = 1, 0
+			for i = 1, #text do
+				a = (a + text:byte(i)) % 65521
+				b = (b + a) % 65521
+			end
+			return b * 65536 + a
+		end
+		local names = {}
+		for k in pairs(remoteNames) do
+			names[#names + 1] = k
+		end
+		table.sort(names)
+		T.info(fmt("*hc_chest_pin: the block is lines %d .. %d, %d B, sum %d; %d lines inside name the secret; %d + %d call sites; FireClient %d, FireAllClients %d; remotes %s", from, to, #block, adler(block), inside,
+			startCalls, inputCalls, fireClient, fireAll, table.concat(names, ",")))
+		T.check(inside >= 10, "(setup) pin: the reader finds the secret's own lines inside its block (the comparison can see a line)", inside .. " lines")
+		T.check(#outside == 0,
+			"pin: the secret (the module-local Chest table: keys, counter, generator, permutation) and run.ChestIn are named nowhere outside the secret's own block (not in Init, not at the load line, not at a join, not in a message)",
+			#outside .. " lines: " .. table.concat(outside, " | "):sub(1, 500))
+		T.check(#block == PIN.bytes and adler(block) == PIN.sum, "pin: the secret's block (the permutation, Dg.chestServerStart, Dg.chestInput) keeps its recorded bytes",
+			fmt("%d B, sum %d (the record: %d B, sum %d)", #block, adler(block), PIN.bytes, PIN.sum))
+		T.check(#(block .. " ") ~= PIN.bytes and adler(block .. " ") ~= PIN.sum, "pin: (the pin can fail) one more byte in the block fails it")
+		T.eq(startCalls, PIN.startCalls, "pin: Dg.chestServerStart is called at exactly two places (the lazy branch of Dg.chestInput, the module's load line)")
+		T.eq(inputCalls, PIN.inputCalls, "pin: Dg.chestInput is called at exactly two places (Dg.begin's draw, the payer's roll)")
+		T.check(fireClient == PIN.fireClient and fireAll == PIN.fireAll and table.concat(names, ",") == PIN.remotes,
+			"pin: DungeonService sends to clients at exactly its two FireClient sites (DungeonState, Notify: what hc_chest_view compares), never FireAllClients, and gets no remote but DungeonRequest, DungeonState and Notify",
+			fmt("FireClient %d, FireAllClients %d, remotes %s", fireClient, fireAll, table.concat(names, ",")))
 	end)
 
 	return S
