@@ -282,12 +282,14 @@ local function clientScenarios()
 		end
 		local notify = pg():FindFirstChild("NimbusNotify")
 		for _, d in ipairs(notify and notify:GetDescendants() or {}) do
-			if d:IsA("TextLabel") and shown(d) and tostring(d.Text):find(text, 1, true) then
-				local card = d
-				while card and card.Name ~= "Toast" and not card:IsA("LayerCollector") do
-					card = card.Parent
-				end
-				if card and card.Name == "Toast" then
+			-- (lane hc-toast33 fix round 2, owner decision 39) a phone's slim line shows a short form where the whole text does not
+			-- fit: read by the whole text it stands for (StripOf); the form itself is whole (`whole`), never a "..." cut
+			local card = (d:IsA("TextLabel") and d.Name == "Text" and shown(d)) and d or nil
+			while card and card.Name ~= "Toast" and not card:IsA("LayerCollector") do
+				card = card.Parent
+			end
+			if card and card.Name == "Toast" and not tostring(d.Text):find("...", 1, true) then
+				if tostring(card:GetAttribute("StripOf") or d.Text):find(text, 1, true) then
 					return { Box = rect(card), Label = d, Gui = notify, Kind = "toast" }
 				end
 			end

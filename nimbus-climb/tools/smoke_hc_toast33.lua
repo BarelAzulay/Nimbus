@@ -849,30 +849,139 @@ local function clientScenarios()
 				end)
 			end
 		end
-		-- the portal pad (the party panel up): no toast on RUN or the vitals where the screen has another place
-		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 720, 360 }, { 740, 360 }, { 780, 360 }, { 800, 360 }, { 844, 390 } }) do
-			at(sz[1], sz[2], "t33 pad", function(tag)
-				withTutorial("off", function()
-					inClimb("party", function()
-						local x = one("tok25")[1]
-						if T.check(x ~= nil, tag .. ": the line shows") then
-							local h = pg():FindFirstChild("NimbusHud")
-							T.info(fmt("%s: %s; top-left card to %s,%s; coins from %s to %s (gui px)", tag, describe(x), tostring(h and h:GetAttribute("TopLeftRight")), tostring(h and h:GetAttribute("TopLeftBottom")),
-								tostring(h and h:GetAttribute("TopRightLeft")), tostring(h and h:GetAttribute("TopRightBottom"))))
-							local bad = wholeLine(x)
-							for _, b in ipairs(clearOf(x)) do
-								bad[#bad + 1] = b
+		-- (the portal pad, the party card up: hc_t33_pad)
+		KC.flushErrors("hc_t33_match")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- (fix round 2) the portal pad: hc_t33_pad. A party of `n` (the player its leader or not), with the real wallet or the test
+	-- world's Tokens only, with or without the level picker open: { w, h, n, leader, wallet, picker }
+	------------------------------------------------------------------------------------------------------------------
+	local function onPad(o, fn)
+		local Config = shared("Config")
+		local cashA, gemsA, levelA = Config.Attr.Cash or "Cash", Config.Attr.Gems or "Gems", Config.Attr.ObbyLevel or "ObbyLevel"
+		local old = { lp:GetAttribute(cashA), lp:GetAttribute(gemsA), lp:GetAttribute(levelA), lp:GetAttribute("PortalLocked") }
+		if o.wallet then
+			lp:SetAttribute(cashA, 48200)
+			lp:SetAttribute(gemsA, 320)
+		end
+		if o.picker then
+			lp:SetAttribute(levelA, "Hard")
+		end
+		local names, players = { lp.Name, "Buddy", "Cloudy", "Pip" }, {}
+		for i = 1, o.n do
+			players[i] = { UserId = i == 1 and lp.UserId or 76 + i, Name = names[i] }
+		end
+		KC.toClient("PartyState", { PortalId = "Obby", Level = o.picker and "Hard" or "Easy", Stars = o.picker and 3 or 1, LeaderUserId = o.leader and lp.UserId or nil, DifficultyName = o.picker and "Hard" or "Easy",
+			Players = players, Max = 4, Countdown = 25, Locked = o.picker == true })
+		KC.advance(1.2)
+		if o.picker then
+			lp:SetAttribute("PortalLocked", "Obby")
+			KC.advance(0.6)
+			KC.toClient("OpenPanel", "Obby", {})
+			KC.advance(1.4)
+		end
+		local ok, err = pcall(fn)
+		clear()
+		if o.picker then
+			local OC = client("Controllers/ObbyController")
+			if OC and type(OC.Close) == "function" then
+				pcall(OC.Close, true)
+			end
+			closeAll()
+		end
+		KC.toClient("PartyState", nil)
+		lp:SetAttribute(cashA, old[1])
+		lp:SetAttribute(gemsA, old[2])
+		lp:SetAttribute(levelA, old[3])
+		lp:SetAttribute("PortalLocked", old[4])
+		KC.advance(0.8)
+		if not ok then
+			error(err, 0)
+		end
+	end
+	-- the pad's parts as boxes in screen px: { name, box, the ink gap a line keeps }
+	local function padParts(w, h)
+		local out = {}
+		local hud = pg():FindFirstChild("NimbusHud")
+		local party = hud and hud:FindFirstChild("PartyPanel", true)
+		if party and shown(party) and party.AbsoluteSize.X > 4 then
+			out[#out + 1] = { "the party card", rect(party) }
+		end
+		local v = hud and hud:FindFirstChild("Vitals", true)
+		if v and shown(v) and v.AbsoluteSize.X > 4 then
+			out[#out + 1] = { "the vitals", ink(v) }
+		end
+		local dy = (hud and not hud.IgnoreGuiInset) and (Mock.TopInset or 0) or 0
+		local L, B = hud:GetAttribute("TopRightLeft") or 0, hud:GetAttribute("TopRightBottom") or 0
+		if L > 0 then
+			out[#out + 1] = { "the coins", { X = L, Y = dy, R = w, B = B + dy } }
+		end
+		local mobile = pg():FindFirstChild("MobileControls")
+		for _, d in ipairs(mobile and mobile:GetDescendants() or {}) do
+			if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 0 then
+				out[#out + 1] = { d.Name, ink(d) }
+			end
+		end
+		for _, t in ipairs(menuTiles()) do
+			out[#out + 1] = { t.Name, t.Ink }
+		end
+		for _, d in ipairs(openDocks()) do
+			out[#out + 1] = { "the window", d }
+		end
+		if game:GetService("GuiService").TouchControlsEnabled ~= false then
+			out[#out + 1] = { "the jump button", { X = w - 115, Y = h - 90, R = w - 45, B = h - 20 } }
+			out[#out + 1] = { "the thumbstick", { X = 25, Y = h - 90, R = 95, B = h - 20 } }
+		end
+		return out
+	end
+	-- one line on the pad against every part -> problems. A thin line (28 px: the gap under the party card is a hair too low for
+	-- a whole one) may stand closer over and under, never on anything
+	local function padBad(x, w, h)
+		local bad = wholeLine(x)
+		local thin = near(x.Box.B - x.Box.Y, 28)
+		for _, p in ipairs(padParts(w, h)) do
+			local a = air(x.Ink, p[2])
+			-- (the card's box ends on a part of a px: 0.3 of slack there)
+			local card = p[1] == "the party card"
+			if a < ((thin and (card or p[1] == "the vitals")) and 0.15 or card and MIN_GAP - 0.3 or MIN_GAP) - 0.05 then
+				bad[#bad + 1] = fmt("%s %s (%.1f)", p[1], show(p[2]), a)
+			end
+		end
+		if not onScreen(x.Ink, w, h) then
+			bad[#bad + 1] = "off the screen"
+		end
+		return bad
+	end
+	S.hc_t33_pad = guarded("hc_t33_pad", function()
+		local LOCKED, BEAT = "You're locked in the portal. Press Leave to step out.", "Beat Cloudy Climb to unlock Stormy Climb"
+		local MORE = "Frostling Penguin and 1 more are ready to evolve!"
+		for _, sz in ipairs({ { 568, 320 }, { 640, 360 }, { 667, 375 }, { 720, 360 }, { 736, 414 }, { 740, 360 }, { 780, 360 }, { 800, 360 }, { 844, 390 }, { 851, 393 }, { 896, 414 }, { 932, 430 } }) do
+			for _, o in ipairs({ { n = 1 }, { n = 2, wallet = true }, { n = 2, leader = true }, { n = 2, leader = true, wallet = true }, { n = 3, leader = true }, { n = 4, leader = true }, { n = 4, leader = true, wallet = true },
+				{ n = 2, leader = true, picker = true }, { n = 2, leader = true, picker = true, wallet = true }, { n = 4, leader = true, picker = true } }) do
+				at(sz[1], sz[2], fmt("t33 pad, a party of %d%s%s%s", o.n, o.leader and ", its leader" or "", o.wallet and ", the real wallet" or "", o.picker and ", the level picker open" or ""), function(tag)
+					withTutorial("off", function()
+						onPad(o, function()
+							local place = nil
+							for _, t in ipairs({ { "tok25", SAY.tok25[1] }, { LOCKED, LOCKED }, { BEAT, BEAT }, { MORE, MORE } }) do
+								local x = one(t[1], 2)[1]
+								local short = t[2]:sub(1, 12)
+								if T.check(x ~= nil, tag .. " '" .. short .. "': the line shows") then
+									T.info(tag .. " '" .. short .. "': " .. describe(x))
+									local bad = padBad(x, sz[1], sz[2])
+									T.check(x.Slim and #bad == 0, tag .. " '" .. short .. "': the slim line is whole, on the screen and on nothing (the party card, the picker, the vitals, the coins, the keys, the thumbstick)",
+										describe(x) .. ": " .. table.concat(bad, "; "))
+									place = place or x.Box
+									T.check(near(place.X, x.Box.X) and near(place.Y, x.Box.Y) and near(place.R, x.Box.R), tag .. " '" .. short .. "': every toast at the same place", show(x.Box) .. " / " .. show(place))
+								end
+								clear()
 							end
-							for _, b in ipairs(hudOver(x)) do
-								bad[#bad + 1] = b
-							end
-							T.check(x.Slim and #bad == 0, tag .. ": the slim line is whole and clear of the keys, the vitals and the HUD's cards", describe(x) .. ": " .. table.concat(bad, "; "))
-						end
+						end)
 					end)
 				end)
-			end)
+			end
 		end
-		KC.flushErrors("hc_t33_match")
+		KC.flushErrors("hc_t33_pad")
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
@@ -2092,7 +2201,8 @@ local function clientScenarios()
 	-- hc_t33_queue
 	------------------------------------------------------------------------------------------------------------------
 	-- every line's shown time (from its first shown frame to its last), keyed by a part of its text, read per frame
-	local function dwellRun(seconds, keyOf)
+	-- (atLeast: s read whatever shows: the title screen's held toasts are in no count while they come one by one)
+	local function dwellRun(seconds, keyOf, atLeast)
 		local rows, order, prev = {}, {}, nil
 		local t = 0
 		for _ = 1, math.floor(seconds / FRAME) do
@@ -2119,7 +2229,7 @@ local function clientScenarios()
 				rows[key].Gap = t - rows[prev].Last
 			end
 			prev = key or prev
-			if t > 1 and #toasts() == 0 and waiting() == 0 then
+			if t > (atLeast or 1) and #toasts() == 0 and waiting() == 0 then
 				break
 			end
 		end
@@ -2382,6 +2492,301 @@ local function clientScenarios()
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_held (fix round 2, part 4): the toasts the title screen held, let go at PLAY, are a queue too
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_held = guarded("hc_t33_held", function()
+		local FIVE = { { "1/5 Welcome to Nimbus!", "info", 6 }, { "2/5 Checkpoint 2/4 reached!", "good", 6 }, { "3/5 Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "good", 6 },
+			{ "4/5 Built Pet Garden!", "good", 5 }, { "5/5 +$120 scooped!", "good", 3 } }
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 }, { 844, 390 } }) do
+			at(sz[1], sz[2], "t33 held", function(tag)
+				withTutorial("off", function()
+					local nc = NC()
+					nc.SetHeld("HcT33", true)
+					for _, t in ipairs(FIVE) do
+						KC.toClient("Notify", t[1], t[2], t[3])
+						KC.advance(0.05)
+					end
+					T.check(#toasts() == 0, tag .. ": (setup) the title screen holds them", tostring(#toasts()))
+					nc.SetHeld("HcT33", false)
+					local rows, order = dwellRun(40, function(of)
+						return of:match("^(%d)/5")
+					end, 17)
+					T.check(table.concat(order, ",") == "1,2,3,4,5", tag .. ": all five show, in the order sent", table.concat(order, ","))
+					local off, dw = {}, {}
+					for i = 1, 5 do
+						local r = rows[tostring(i)]
+						local d = r and (r.Last - r.First + FRAME) or -1
+						local want = i == 1 and 1.5 or i == 5 and 3 or (r and (r.Tier or r.Lines == 2)) and 2.5 or 2.0
+						dw[i] = fmt("%.2f", d)
+						if not r or math.abs(d - want) > 0.2 then
+							off[#off + 1] = fmt("%d: %.2f s (want %.1f)", i, d, want)
+						end
+					end
+					T.info(tag .. ": dwells " .. table.concat(dw, ", "))
+					T.check(#off == 0, tag .. ": (part 4) 1.5 s with four behind it, then 2.0 s a plain line / 2.5 s a level-up or 2-line one, the last its own 3 s", table.concat(off, "; "))
+					local last = rows["5"]
+					T.check(last ~= nil and last.Last <= 16, tag .. ": the last one is gone within 16 s (it was 28.7 s)", last and fmt("%.1f s", last.Last) or "never")
+				end)
+			end)
+		end
+		-- held again while the drain runs (the /menu reopen): no one is behind the shown line then, it keeps its time
+		at(640, 360, "t33 held again", function(tag)
+			withTutorial("off", function()
+				local nc = NC()
+				nc.SetHeld("HcT33", true)
+				for _, t in ipairs(FIVE) do
+					KC.toClient("Notify", t[1], t[2], t[3])
+				end
+				nc.SetHeld("HcT33", false)
+				KC.advance(0.3)
+				nc.SetHeld("HcT33", true)
+				KC.advance(1.6)
+				clear()
+				KC.toClient("Notify", "Not enough Gems", "bad", 3)
+				local rows = dwellRun(8, function()
+					return "x"
+				end)
+				local d = rows.x and (rows.x.Last - rows.x.First + FRAME) or -1
+				T.check(math.abs(d - 3) <= 0.2, tag .. ": a refusal on the title screen keeps its own 3 s", fmt("%.2f s", d))
+				nc.SetHeld("HcT33", false)
+				local rest = dwellRun(40, function(of)
+					return of:match("^(%d)/5")
+				end, 17)
+				T.check(rest["2"] ~= nil and rest["5"] ~= nil, tag .. ": the rest show when it lets go")
+			end)
+		end)
+		KC.flushErrors("hc_t33_held")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_feed (fix round 2, part 5): one pet fed again and again at the docked Food Machine is one line that counts, its
+	-- level-up the newest one, and the refused tap at the end is answered at once
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_feed = guarded("hc_t33_feed", function()
+		local BAD = "Not enough berries: a feed needs 120 (you have 40). Your garden pets grow more!"
+		local function berries(of)
+			local pet, n = of:match("^(.-) ate (%d+) berries: ")
+			return pet, tonumber(n)
+		end
+		for _, sz in ipairs({ { 640, 360 }, { 736, 414 }, { 780, 360 }, { 844, 390 } }) do
+			for _, pace in ipairs({ 0.35, 0.7, 1.2 }) do
+				at(sz[1], sz[2], fmt("t33 feed every %.2f s", pace), function(tag)
+					withTutorial("off", function()
+						WINDOWS.feed()
+						KC.advance(1.5)
+						-- 12 feeds, every third a level-up (the server sends one toast a feed), then a tap the empty basket refuses
+						local ev, fed, lv, xp = {}, 0, 4, 0
+						for i = 1, 12 do
+							if i % 3 == 0 then
+								lv, xp = lv + 1, 0
+								ev[i] = { (i - 1) * pace, fmt("Pebble Pup reached Lv %d! Power %d, Health %d, Speed %d", lv, 40 + 7 * lv, 200 + 20 * lv, 30 + lv), "good", 5 }
+							else
+								xp = xp + 36
+								fed = fed + 20 * lv
+								ev[i] = { (i - 1) * pace, fmt("Pebble Pup ate %d berries: +36 XP (%d/100 to Lv %d)", 20 * lv, xp, lv + 1), "good", 3 }
+							end
+						end
+						local lastTap, badAt = 11 * pace, 12 * pace
+						local t, i, two, ends = 0, 1, 0, 0
+						local badSeen, lvSeen, ate, lines, after = nil, nil, {}, 0, 0
+						local was = {}
+						for _ = 1, math.floor((badAt + 25) / FRAME) do
+							while ev[i] and t >= ev[i][1] - 1e-6 do
+								KC.toClient("Notify", ev[i][2], ev[i][3], ev[i][4])
+								i = i + 1
+							end
+							if badAt and t >= badAt - 1e-6 and not badSeen and not was.Bad then
+								was.Bad = true
+								NC().Toast(BAD, "bad", 3)
+							end
+							KC.advance(FRAME)
+							t = t + FRAME
+							local drawn = 0
+							for _, x in ipairs(cards()) do
+								if x.A < 0.5 then
+									drawn = drawn + 1
+									if not was[x.Card] then
+										was[x.Card] = true
+										lines = lines + 1
+										after = after + (t > badAt + 0.05 and 1 or 0)
+									end
+									local pet, n = berries(x.Of)
+									if pet then
+										ate[x.Card] = n
+									end
+									if x.Of:find("reached Lv " .. lv, 1, true) then
+										lvSeen = lvSeen or t
+									end
+									if x.Of == BAD then
+										badSeen = badSeen or t
+									end
+									ends = t
+								end
+							end
+							two = two + (drawn >= 2 and 1 or 0)
+							if was.Bad and #toasts() == 0 and waiting() == 0 then
+								break
+							end
+						end
+						local sum = 0
+						for _, n in pairs(ate) do
+							sum = sum + n
+						end
+						T.info(fmt("%s: %d lines; the last level-up %s s after its tap; the refusal %s s after its tap; %d lines after it; the last gone %.1f s after it; berries shown %d of %d", tag, lines,
+							lvSeen and fmt("%.2f", lvSeen - lastTap) or "never", badSeen and fmt("%.2f", badSeen - badAt) or "never", after, ends - badAt, sum, fed))
+						T.check(sum == fed, tag .. ": the feeds add up: every berry is on a line, none lost", fmt("%d of %d", sum, fed))
+						T.check(lvSeen ~= nil and lvSeen - lastTap <= 3.5, tag .. ": the last level-up shows within 3.5 s of its tap", lvSeen and fmt("%.2f s", lvSeen - lastTap) or "never")
+						T.check(badSeen ~= nil and badSeen - badAt <= 5, tag .. ": the refused tap is answered within 5 s (a line or two still have their turn)", badSeen and fmt("%.2f s", badSeen - badAt) or "never")
+						T.check(after <= 3 and ends - badAt <= 10, tag .. ": at most three lines come after the last tap, all gone within 10 s", fmt("%d lines, %.1f s", after, ends - badAt))
+						T.check(two == 0, tag .. ": one line at a time", tostring(two))
+					end)
+				end)
+			end
+		end
+		at(640, 360, "t33 feed kinds", function(tag)
+			withTutorial("off", function()
+				WINDOWS.feed()
+				KC.advance(1.5)
+				-- the shown line counts, its text the newest
+				KC.toClient("Notify", "Pebble Pup ate 120 berries: +36 XP (36/100 to Lv 5)", "good", 3)
+				KC.advance(0.6)
+				local a = toasts()[1]
+				KC.toClient("Notify", "Pebble Pup ate 120 berries: +36 XP (72/100 to Lv 5)", "good", 3)
+				KC.advance(0.1)
+				local b = toasts()[1]
+				T.check(a ~= nil and b ~= nil and a.Card == b.Card and b.Of == "Pebble Pup ate 240 berries: +72 XP (72/100 to Lv 5)" and waiting() == 0,
+					tag .. ": a second feed adds to the shown line at once", (b and b.Of or "none") .. ", waiting " .. waiting())
+				-- another pet is another line; its own feeds add up while it waits
+				KC.toClient("Notify", "Magma Cub ate 80 berries: +20 XP (20/60 to Lv 3)", "good", 3)
+				KC.toClient("Notify", "Magma Cub ate 80 berries: +20 XP (40/60 to Lv 3)", "good", 3)
+				T.check(waiting() == 1, tag .. ": another pet's two feeds wait as one line", tostring(waiting()))
+				local seen = nil
+				for _ = 1, 120 do
+					KC.advance(FRAME)
+					local x = toasts()[1]
+					if x and x.Of:find("Magma", 1, true) then
+						seen = x.Of
+						break
+					end
+				end
+				T.check(seen == "Magma Cub ate 160 berries: +40 XP (40/60 to Lv 3)", tag .. ": ...and never join the first pet's", tostring(seen))
+				clear()
+				-- a level-up that says the pet can evolve is never replaced by one that does not; another pet's never
+				KC.toClient("Notify", "Checkpoint 2/4 reached!", "good", 3)
+				for _, l in ipairs({ "Pebble Pup reached Lv 20: Ready to evolve! Power 312, Health 1.2K, Speed 98", "Pebble Pup reached Lv 21! Power 320, Health 1.2K, Speed 99", "Magma Cub reached Lv 5! Power 93, Health 558, Speed 164",
+					"Pebble Pup reached Lv 22! Power 330, Health 1.2K, Speed 99" }) do
+					KC.toClient("Notify", l, "good", 5)
+				end
+				local rows, order = dwellRun(25, function(of)
+					return of:match("reached (Lv %d+)")
+				end)
+				T.check(table.concat(order, ", ") == "Lv 20, Lv 22, Lv 5", tag .. ": 'can evolve' stays, the newer level-up takes the waiting one's place, another pet keeps its own", table.concat(order, ", "))
+				-- a level-up shown when the next one comes: the same line, its time again
+				KC.toClient("Notify", "Pebble Pup reached Lv 5! Power 52, Health 240, Speed 33", "good", 3)
+				KC.advance(1)
+				local c1 = toasts()[1]
+				KC.toClient("Notify", "Pebble Pup reached Lv 6! Power 60, Health 260, Speed 34", "good", 3)
+				KC.advance(0.1)
+				local c2 = toasts()[1]
+				T.check(c1 ~= nil and c2 ~= nil and c1.Card == c2.Card and c2.Text:find("Lv 6", 1, true) ~= nil and waiting() == 0, tag .. ": the next level-up takes the shown one's line at once", c2 and c2.Text or "none")
+				clear()
+				-- a full queue: nine level-ups of nine pets, then feed lines of three more: no level-up goes for a feed line
+				local want = {}
+				for i = 1, 9 do
+					want[i] = tostring(i + 1)
+					KC.toClient("Notify", fmt("Pet %d reached Lv %d! Power 45, Health 210, Speed 30", i, i + 1), "good", 5)
+				end
+				for i = 1, 3 do
+					KC.toClient("Notify", fmt("Cub %d ate 80 berries: +20 XP (20/60 to Lv 3)", i), "good", 3)
+				end
+				local _, got = dwellRun(40, function(of)
+					return of:match("reached Lv (%d+)")
+				end)
+				T.check(table.concat(got, ",") == table.concat(want, ","), tag .. ": a full queue never drops a level-up for a feed line", table.concat(got, ","))
+			end)
+		end)
+		-- the column (portrait) as built: a card a feed
+		at(390, 844, "t33 feed portrait", function(tag)
+			withTutorial("off", function()
+				KC.toClient("Notify", "Pebble Pup ate 120 berries: +36 XP (36/100 to Lv 5)", "good", 3)
+				KC.toClient("Notify", "Pebble Pup ate 120 berries: +36 XP (72/100 to Lv 5)", "good", 3)
+				KC.advance(0.6)
+				local xs = toasts()
+				T.check(#xs >= 1 and xs[1].Of:find("ate 120 berries", 1, true) ~= nil and not xs[1].Slim, tag .. ": the column's feed cards as built", xs[1] and xs[1].Of or "none")
+			end)
+		end)
+		KC.flushErrors("hc_t33_feed")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_close (fix round 2): a docked window closed by its own X while a line shows (and as a new one comes): every frame of
+	-- the close shows the slim line. The window gives the thumbstick back at once but stays listed about 0.13 s
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_close = guarded("hc_t33_close", function()
+		local function theX()
+			for _, g in ipairs(pg():GetChildren()) do
+				if g:IsA("ScreenGui") and g.Enabled then
+					for _, d in ipairs(g:GetDescendants()) do
+						if d:IsA("GuiButton") and (d.Name == "Close" or d.Name == "CloseButton" or d.Name == "X") and shown(d) then
+							return d
+						end
+					end
+				end
+			end
+			return nil
+		end
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 736, 414 }, { 780, 360 }, { 800, 360 }, { 844, 390 } }) do
+			for _, win in ipairs({ "feed", "garden", "index" }) do
+				for _, late in ipairs({ false, true }) do
+					at(sz[1], sz[2], "t33 close " .. win .. (late and ", a toast in the close" or ""), function(tag)
+						withTutorial("off", function()
+							WINDOWS[win]()
+							KC.advance(1.5)
+							if not late then
+								send("lv", 5)
+								KC.advance(1)
+							end
+							local x0 = toasts()[1]
+							local b = theX()
+							if not T.check(b ~= nil and (late or x0 ~= nil), tag .. ": (setup) the window's X shows" .. (late and "" or ", and the line")) then
+								return
+							end
+							local place = x0 and x0.Box
+							Mock.Click(b)
+							local old, moves, closing, last, still = 0, 0, 0, place, nil
+							for i = 1, 45 do
+								if late and i == 2 then
+									send("lv", 5)
+								end
+								KC.advance(1 / 60)
+								local x = toasts()[1]
+								local docked = #openDocks() > 0
+								closing = closing + (docked and 1 or 0)
+								if x then
+									old = old + (x.Slim and 0 or 1)
+									if last and not (near(x.Box.X, last.X, 1) and near(x.Box.Y, last.Y, 1)) and not late then
+										moves = moves + 1
+									end
+									last = x.Box
+									if docked and place and not (near(x.Box.X, place.X, 1) and near(x.Box.Y, place.Y, 1)) then
+										still = show(x.Box)
+									end
+								end
+							end
+							local x = toasts()[1]
+							T.check(closing >= 2, tag .. ": (setup) the window is still listed a few frames after its X", tostring(closing))
+							T.check(old == 0, tag .. ": the slim line on every frame of the close, never the tall card", fmt("%d frames of the old card", old))
+							T.check(still == nil and moves <= 1, tag .. ": it stays where it is while the window goes, and moves once", fmt("%d moves, %s", moves, still or "still"))
+							T.check(x ~= nil and x.Slim and x.Home == "top", tag .. ": then it is at the top home", x and describe(x) or "none")
+						end)
+					end)
+				end
+			end
+		end
+		KC.flushErrors("hc_t33_close")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
 	-- hc_t33_families (fix round 1; PLAN Task 2 step 3): the senders' families. Each: { the file, the string as it stands in
 	-- it (nil: a family whose text is made of parts), the toast, what must stay on the line }. No line is a "..." stub at the
 	-- top home, beside a window or in a climb; a text without a STRIP_FORMS row shows whole where the label holds it in 2 lines
@@ -2566,7 +2971,8 @@ local function clientScenarios()
 			end)
 			PROBE = 1
 		end
-		at(640, 360, "t33 guard two lines", function(tag)
+		-- (fix round 2: at 667x375; at 640x360 the pad's line is under the party card now)
+		at(667, 375, "t33 guard two lines", function(tag)
 			withTutorial("off", function()
 				inClimb("party", function()
 					local x = one("Your party is waiting for one more climber")[1]

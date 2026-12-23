@@ -601,6 +601,9 @@ local SL = {
 	MinW = 80, -- screen px: the narrowest a capped watch line goes (SL.place)
 	Settle = 0.6, -- s of per-frame placement after the slim line's home changed (SL.watchHomes)
 	ObAir = 4, -- screen px of air the 2-line box keeps from what it meets (the kit's air between two inks)
+	Thin = 5, -- (fix round 2) a thin one-line line is this much lower (35 design px, 28 px at the phones' 0.8): SL.find
+	ThinAir = 0, -- ... screen px it keeps at least over and under it (568 x 320 has 1 px in all)
+	FreeW = 130, -- (fix round 2) screen px: the narrowest line SL.find takes
 	Narrow = 24, -- the most a label narrows so its last line is not one lone word (S15 / #51)
 	PopFrom = 0.9, -- the tier line's pop: from 0.9 ...
 	PopPeak = 1.1, -- ... to 1.1 by PopOut s ...
@@ -875,11 +878,7 @@ local function toastObstacles(noGuide)
 		end
 		return nil
 	end
-	local docks = {}
-	if neonKitOf() then
-		local ok, list = pcall(neonKit.OpenDocks)
-		docks = (ok and type(list) == "table") and list or {}
-	end
+	local docks = SL.docks() -- (hc-toast33 fix round 2: a phone's closing window is no obstacle any more)
 	-- obj and every GuiObject above it up to `top` show. (held calls O2, owner decision 31) yielded: a part hidden only
 	-- because the tutorial's tile stepped aside for a toast (its ToastYield attribute) counts as shown
 	local function shownUpTo(obj, top, yielded)
@@ -960,7 +959,10 @@ local function toastObstacles(noGuide)
 		end
 	end
 	for _, d in ipairs(docks) do
-		add(out, d.x0, d.y0 - inset, d.x1, d.y1 - inset) -- (OpenDocks: screen px, the top bar included)
+		local b = add(out, d.x0, d.y0 - inset, d.x1, d.y1 - inset) -- (OpenDocks: screen px, the top bar included)
+		if b then
+			b.Win = true -- (SL.find keeps SL.WinAir off it)
+		end
 	end
 	return out, keep
 end
@@ -1079,6 +1081,30 @@ function SL.phone()
 	return vp.X >= vp.Y and vp.Y <= 500
 end
 
+-- (lane hc-toast33) the docked windows (NeonKit.OpenDocks), {} with none. (fix round 2) Not one that is closing: a window gives
+-- the thumbstick back at once but stays listed while it slides out (about 0.13 s), and SL.home read it as a bare dock that keeps
+-- the thumbstick, so the old tall card flashed for 4 frames at every close
+function SL.docks()
+	local kit = neonKitOf()
+	if not kit or SL.closing() then
+		return {}
+	end
+	local ok, list = pcall(kit.OpenDocks)
+	return (ok and type(list) == "table") and list or {}
+end
+
+-- (lane hc-toast33 fix round 2) a docked window is on its way out: Roblox's touch controls came back (MenuController.
+-- SetTouchHidden) less than SL.Settle s ago and a window is still listed. Never in a fight, never for a bare dock (it does not
+-- touch the controls)
+function SL.closing()
+	if not SL.thumbBack or os.clock() - SL.thumbBack > SL.Settle or not SL.phone() then
+		return false
+	end
+	local kit = neonKitOf()
+	local ok, list = pcall(kit and kit.OpenDocks or nil)
+	return ok and type(list) == "table" and list[1] ~= nil
+end
+
 -- (lane hc-toast33) the battle HUD's shown top card, gui px { X0, Y0, X1, Y1 }, else nil
 function SL.topCard()
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -1179,12 +1205,7 @@ function SL.home(noGuide)
 	if not SL.phone() then
 		return nil, true
 	end
-	local kit = neonKitOf()
-	local docks = {}
-	if kit then
-		local ok, list = pcall(kit.OpenDocks)
-		docks = (ok and type(list) == "table") and list or {}
-	end
+	local docks = SL.docks()
 	local winX0 = nil
 	for _, d in ipairs(docks) do
 		if type(d.x0) == "number" then
@@ -1229,7 +1250,9 @@ function SL.home(noGuide)
 		local k = currentScale()
 		local y1 = y0 + (STRIP.H + 2 * TOAST_EDGE) * k + SL.ObAir
 		local vitals = SL.vitalsBox(docks)
-		if (vitals and y1 > vitals.Y0) or y1 > bottomLimitFor(menu.X0, x1, nil, true) or (card and not SL.clear(SL.things(true), menu.X0, x1, y0, 1)) then
+		-- (fix round 2) with or without a watch card: on the portal pad the level picker docks beside the party card, and the line
+		-- lay over the card's foot
+		if (vitals and y1 > vitals.Y0) or y1 > bottomLimitFor(menu.X0, x1, nil, true) or not SL.clear(SL.things(true, docks), menu.X0, x1, y0, 1) then
 			return nil, false, last
 		end
 		return { Kind = "dock", X0 = menu.X0, X1 = x1, Y0 = y0, MaxLines = 2 }
@@ -1258,8 +1281,8 @@ end
 
 -- (lane hc-toast33 fix round 1) everything a slim line keeps off, boxes in gui px { X0, Y0, X1, Y1 }: the live panels, the
 -- menu tiles and the docked windows (toastObstacles; its TOAST_KEEP_CLEAR buttons too), the battle and touch keys, the HUD's
--- two top corners and the shown vitals bar
-function SL.things(noGuide)
+-- two top corners and the shown vitals bar (docks: not one of them covers, SL.vitalsBox)
+function SL.things(noGuide, docks)
 	local list, keep = toastObstacles(noGuide)
 	for _, more in ipairs({ keep, stripKeys() }) do
 		for _, b in ipairs(more) do
@@ -1270,9 +1293,13 @@ function SL.things(noGuide)
 		list[#list + 1] = { X0 = hudValue("TopRightLeft"), Y0 = -1, X1 = viewportSize().X, Y1 = hudValue("TopRightBottom") }
 	end
 	if hudValue("TopLeftRight") > 0 and hudValue("TopLeftBottom") > 0 then
-		list[#list + 1] = { X0 = 0, Y0 = -1, X1 = hudValue("TopLeftRight"), Y1 = hudValue("TopLeftBottom") }
+		-- (fix round 2) from the card's own left edge (the HUD's TopLeft holder), not the screen's: under the menu tiles beside the
+		-- portal pad's party card there is room
+		local holder = hud.Gui and hud.Gui:FindFirstChild("TopLeft")
+		local pad = holder and holder:FindFirstChildOfClass("UIPadding")
+		list[#list + 1] = { X0 = pad and pad.PaddingLeft.Offset or 0, Y0 = -1, X1 = hudValue("TopLeftRight"), Y1 = hudValue("TopLeftBottom") }
 	end
-	local vitals = SL.vitalsBox()
+	local vitals = SL.vitalsBox(docks)
 	if vitals then
 		list[#list + 1] = vitals
 	end
@@ -1280,13 +1307,12 @@ function SL.things(noGuide)
 end
 
 -- (lane hc-toast33 fix round 1) whether a slim line of `lines` rows with its box at x0 .. x1 from y0 (gui px) keeps SL.ObAir of
--- air off everything in `list` and stands over the keys' floor; soft: over the centre band's and the lower quarter's too;
--- tight: the keys by that air alone (they are in `list`), not by the floor's wider gap
-function SL.clear(list, x0, x1, y0, lines, soft, tight)
+-- air off everything in `list` and stands over the keys' floor; soft: over the centre band's and the lower quarter's too
+function SL.clear(list, x0, x1, y0, lines, soft)
 	local k = currentScale()
 	local e, a = TOAST_EDGE * k, SL.ObAir
 	local y1 = y0 + (STRIP.H + (lines - 1) * SL.Row) * k + e
-	if (not tight and y1 + a > bottomLimitFor(x0, x1, nil, true)) or (soft and y1 > bottomLimitFor(x0, x1)) then
+	if y1 + a > bottomLimitFor(x0, x1, nil, true) or (soft and y1 > bottomLimitFor(x0, x1)) then
 		return false
 	end
 	for _, b in ipairs(list) do
@@ -1297,28 +1323,92 @@ function SL.clear(list, x0, x1, y0, lines, soft, tight)
 	return true
 end
 
--- (lane hc-toast33 fix round 1) one more place for a slim line where the column has none that is clear (the portal pad's party
--- panel at 640, 720 and 740 x 360: the column fell onto RUN and the vitals): under the coins at the right edge, from the
--- top-left card's right side, one kit's air off both and off the DASH under it. -> { Top, Right, Width (design px) } or nil
-function SL.corner()
+-- (lane hc-toast33 fix round 2; it was SL.corner: under the coins only) one more place for a slim line where the column has
+-- none that is clear (the portal pad: the party card in the middle, the vitals and the keys under it, the wallet's three strips
+-- on the right): the best free room between everything a line keeps off (SL.things), Roblox's own two controls while they show
+-- and the middle of the view. Tried: under each thing and at the top edge, up to each thing's left side and to the screen's
+-- right edge, from the nearest thing on the left. Best: the widest (up to TOAST_W, at least SL.FreeW), 2 lines before 1. Where
+-- the room under the party card is a hair too low for a line (35.8 px at 640 x 360, 33.2 px at 568 x 320 with 3 or 4 in the
+-- party) a thin one-line line stands in its middle, whole and on nothing.
+-- `docks`: the docked windows. -> { Top, Right, Width (design px), Lines, Thin } or nil
+function SL.find(docks)
 	local k, vp = currentScale(), viewportSize()
-	local under = hudValue("TopRightBottom")
-	if under <= 0 then
-		return nil
+	local inset = topInset()
+	local foot, e = vp.Y - inset, math.ceil(TOAST_EDGE * k - 1e-6) -- (the wood edge is drawn in whole px)
+	local list = SL.things(true, docks)
+	local okT, on = pcall(function()
+		return GuiService.TouchControlsEnabled
+	end)
+	local jx0, jx1, jy0 = jumpButton()
+	if jx0 and not (okT and on == false) then
+		list[#list + 1] = { X0 = jx0, Y0 = jy0, X1 = jx1, Y1 = foot }
+		list[#list + 1] = { X0 = 25, Y0 = jy0, X1 = 95, Y1 = foot } -- (the thumbstick: the jump button's size and rows, at the left)
 	end
-	local air = SL.ObAir + TOAST_EDGE * k
-	local x1 = vp.X - TOUCH_EDGE
-	local y0 = math.ceil(under + air)
-	local room = x1 - math.max(TOUCH_EDGE, hudValue("TopLeftRight") > 0 and hudValue("TopLeftBottom") > y0 and hudValue("TopLeftRight") + air or 0)
-	for w = math.min(TOAST_W, math.floor(room / math.max(0.01, k) + 1e-6)), MIN_TOAST_W, -1 do
-		if math.abs(w * k - math.floor(w * k + 0.5)) < 1e-3 then -- (whole screen px, as SL.column's narrowed widths)
-			if SL.clear(SL.things(true), x1 - w * k, x1, y0, 1, false, true) then
-				return { Top = y0, Right = TOUCH_EDGE, Width = w }
+	for _, b in ipairs(stripKeys()) do -- (the keys by their wood edges)
+		list[#list + 1] = { X0 = b.X0 - STRIP.KeyInk, Y0 = b.Y0 - STRIP.KeyInk, X1 = b.X1 + STRIP.KeyInk, Y1 = b.Y1 + STRIP.KeyInk }
+	end
+	-- (the same things in the same places: the last answer; the column is placed each frame for SL.Settle s after a change)
+	local sig = { string.format("%d,%d,%d", vp.X, vp.Y, inset) }
+	for i, b in ipairs(list) do
+		sig[i + 1] = string.format("%.1f,%.1f,%.1f,%.1f", b.X0, b.Y0, b.X1, b.Y1)
+	end
+	local key = table.concat(sig, "|")
+	if SL.foundKey == key then
+		return SL.found
+	end
+	local rights = { vp.X - TOUCH_EDGE }
+	for _, b in ipairs(list) do
+		rights[#rights + 1] = math.min(vp.X - TOUCH_EDGE, b.X0 - (b.Win and SL.WinAir or SL.ObAir + e))
+	end
+	local mid = { X0 = vp.X * (0.5 - CENTRE_BAND), Y0 = vp.Y * (0.5 - CENTRE_BAND) - inset, X1 = vp.X * (0.5 + CENTRE_BAND), Y1 = vp.Y * (0.5 + CENTRE_BAND) - inset }
+	local best = nil
+	-- a line `h` screen px high (its box) with its top at y, `air` over and under its ink
+	local function try(y, h, air, lines, thin, worth)
+		if y - e < 0 or y + h + e + air > foot + 0.05 then
+			return
+		end
+		for _, r in ipairs(rights) do
+			local x0 = TOUCH_EDGE
+			local function past(b, sideAir, over)
+				if b.X0 < r and b.Y0 - over < y + h + e and b.Y1 + over > y - e then
+					x0 = math.max(x0, b.X1 + sideAir)
+				end
 			end
-			return nil
+			for _, b in ipairs(list) do
+				past(b, SL.ObAir + e, air - 0.05)
+			end
+			past(mid, 0, 0)
+			for w = math.min(TOAST_W, math.floor((r - x0) / math.max(0.01, k) + 1e-6)), math.ceil(SL.FreeW / math.max(0.01, k)), -1 do
+				if math.abs(w * k - math.floor(w * k + 0.5)) < 1e-3 then -- (whole screen px, as SL.column's narrowed widths)
+					local score = w * worth
+					if not best or score > best.Score + 0.5 then
+						best = { Top = y, Right = math.ceil(vp.X - r - 1e-6), Width = w, Lines = lines, Thin = thin, Score = score }
+					end
+					break
+				end
+			end
 		end
 	end
-	return nil
+	local tops = { 0 }
+	for _, b in ipairs(list) do
+		tops[#tops + 1] = b.Y1
+	end
+	for i, y in ipairs(tops) do
+		local top = math.max(EDGE, math.ceil(y + (i == 1 and 0 or SL.ObAir + e) - 1e-6))
+		try(top, STRIP.H * k, SL.ObAir, 1, nil, 1)
+		try(top, (STRIP.H + SL.Row) * k, SL.ObAir, 2, nil, 1.6)
+	end
+	if not best or best.Lines < 2 then
+		for i = 2, #tops do
+			-- (in the middle of its gap, at most the full air under the thing above)
+			local h, y = (STRIP.H - SL.Thin) * k, tops[i]
+			for t = math.ceil(y + SL.ObAir + e), math.ceil(y + e + SL.ThinAir), -1 do
+				try(t, h, math.min(SL.ObAir, math.max(SL.ThinAir, t - e - y - 0.7)), 1, true, 0.95)
+			end
+		end
+	end
+	SL.foundKey, SL.found = key, best
+	return best
 end
 
 -- (lane hc-toast33 fix round 1) the slim line in the column's own slot: where none of SL.home's homes is clear. The column's
@@ -1348,14 +1438,10 @@ function SL.slot(noGuide)
 			end
 		end
 	end
-	best = best or SL.corner()
+	local docks = SL.docks()
+	best = best or SL.find(docks)
 	local clear = best ~= nil
 	best = best or spots[1]
-	local docked = false
-	if neonKitOf() then
-		local ok, docks = pcall(neonKit.OpenDocks)
-		docked = ok and type(docks) == "table" and docks[1] ~= nil
-	end
 	return {
 		Top = best.Top,
 		Right = best.Right,
@@ -1365,8 +1451,10 @@ function SL.slot(noGuide)
 		Guides = best.Guides,
 		Strip = true,
 		Home = "slot",
-		MaxLines = 2,
-		InPlace = docked or nil, -- (a slide in or out would cross the docked window)
+		-- (fix round 2: over a bar or a key after all, never the taller box)
+		MaxLines = clear and (best.Lines or 2) or 1,
+		Thin = best.Thin,
+		InPlace = docks[1] ~= nil or nil, -- (a slide in or out would cross the docked window)
 		Clear = clear, -- (it meets nothing a line keeps off)
 	}
 end
@@ -1695,13 +1783,14 @@ end
 function SL.size(toast, o)
 	local label, card = toast.Label, toast.Card
 	local lines = o.Lines or 1
-	local row = STRIP.H - 2 * STRIP.Pad - TOAST_LIP + (lines - 1) * SL.Row
+	local high = STRIP.H - ((toast.SlimPlace and toast.SlimPlace.Thin) and SL.Thin or 0) -- (fix round 2: SL.find's thin line)
+	local row = high - 2 * STRIP.Pad - TOAST_LIP + (lines - 1) * SL.Row
 	local want = UDim2.new(1, -(STRIP.Chip + STRIP.ChipGap) - (o.Narrow or 0), 0, row)
 	card:SetAttribute("Narrow", (o.Narrow or 0) > 0 and o.Narrow or nil)
 	if label.Size ~= want then
 		label.Size = want
 	end
-	local cardH = UDim2.new(1, 0, 0, STRIP.H + (lines - 1) * SL.Row)
+	local cardH = UDim2.new(1, 0, 0, high + (lines - 1) * SL.Row)
 	if card.Size ~= cardH then
 		card.Size = cardH
 	end
@@ -2193,6 +2282,14 @@ end
 -- Where the toast column goes: { Top, Right, Bottom, Width } (SL.column), or on a short landscape touch phone the slim line's
 -- place (SL.home, SL.place, else SL.slot: Strip = true)
 local function toastPlacement(noGuide)
+	-- (fix round 2) while a window closes a shown slim line stays where it is; it moves once, when the window has gone
+	if columnPlace and columnPlace.Strip and SL.closing() then
+		for _, toast in ipairs(toasts) do
+			if toast.Strip and not toast.Dead then
+				return columnPlace
+			end
+		end
+	end
 	local home, column, last = SL.home(noGuide)
 	local place = home and SL.place(home)
 	if place then
@@ -2489,7 +2586,7 @@ local function applyMargins()
 		-- card's new width (its form fitted again)
 		local restyled = false
 		for _, toast in ipairs(toasts) do
-			local slimMoved = strip and toast.SlimPlace ~= nil and (toast.SlimPlace.Home ~= place.Home or toast.SlimPlace.MaxLines ~= place.MaxLines
+			local slimMoved = strip and toast.SlimPlace ~= nil and (toast.SlimPlace.Home ~= place.Home or toast.SlimPlace.MaxLines ~= place.MaxLines or toast.SlimPlace.Thin ~= place.Thin
 				or SL.wrapOk(toast.SlimPlace) ~= SL.wrapOk(place))
 			if not toast.Dead and ((toast.Strip == true) ~= strip or (strip and (widthChanged or slimMoved))) then
 				styleToast(toast, strip, place)
@@ -2891,12 +2988,15 @@ end
 
 -- (lane hc-toast33, owner decision 39 part 4) the slim line's time while others wait: nil (its sender's time) when it is not
 -- a slim line or nothing waits; SL.CapMany s while SL.ManyWait or more wait; else SL.CapTall for a 2-line or tier line,
--- SL.CapPlain for any other. Never longer than its own time (SL.recap takes the smaller)
+-- SL.CapPlain for any other. Never longer than its own time (SL.recap takes the smaller). (fix round 2) The title screen's
+-- toasts let go at PLAY wait too while the drain shows them one by one (`released`; not while they are held again): each kept
+-- its sender's time with four behind it (28.7 s for five, now as the same five sent in play)
 function SL.cap(toast)
-	if not toast.Strip or #waiting == 0 then
+	local behind = #waiting + (next(holders) == nil and #released or 0)
+	if not toast.Strip or behind == 0 then
 		return nil
 	end
-	if #waiting >= SL.ManyWait then
+	if behind >= SL.ManyWait then
 		return SL.CapMany
 	end
 	if toast.Tier or (toast.SlimLines or 1) >= 2 then
@@ -3035,6 +3135,105 @@ function SL.addUp(source, kindName, duration)
 		end
 	end
 	return false
+end
+
+-- (playtest 2026-11-28 C4) a toast's text (the server's "Press E at the gate...") in this device's words
+local function toastWords(text)
+	if type(text) == "string" and type(CloudUI.DeviceText) == "function" then
+		local okWords, words = pcall(CloudUI.DeviceText, text)
+		return (okWords and type(words) == "string") and words or text
+	end
+	return text
+end
+
+-- (lane hc-toast33 fix round 2) the Food Machine's two lines about one pet (PetCareService sends one toast a feed, a tap every
+-- 0.3 s): "Pebble Pup ate 120 berries: +36 XP (72/100 to Lv 5)" -> name, berries, XP, the rest; else nil
+function SL.feedOf(text)
+	local name, n, xp, rest = string.match(tostring(text or ""), "^(.-) ate ([%d,]+) berries: %+([%d,]+) XP(.*)$")
+	n = n and tonumber((n:gsub(",", "")))
+	xp = xp and tonumber((xp:gsub(",", "")))
+	if n and xp then
+		return name, n, xp, rest
+	end
+	return nil
+end
+
+-- "Pebble Pup reached Lv 5! ..." -> name, level, whether it says the pet can evolve; else nil
+function SL.levelOf(text)
+	text = tostring(text or "")
+	local name, level = string.match(text, "^(.-) reached Lv (%d+)")
+	if name then
+		return name, tonumber(level), text:find("evolve", 1, true) ~= nil
+	end
+	return nil
+end
+
+-- (lane hc-toast33 fix round 2, owner decision 39 part 5: "rewards of the same kind add up") a pet fed again and again is one
+-- line that counts, not a line a tap: the shown line answers the tap at once ("ate 240 berries: +72 XP"), a waiting one adds up
+-- too. A newer level-up of the pet takes the older one's place, waiting or (while nothing but the pet's own lines waits)
+-- shown, with its time again and a pop; never one that says it can evolve for one that does not. Phones' slim line only: in
+-- the column every tap has its own card. One line a tap ran 20 s behind the taps, dropped level-ups and answered the refused
+-- last tap 14 to 18 s late. -> true when it was taken in
+function SL.petLine(source, duration)
+	local fed, n, xp, rest = SL.feedOf(source)
+	local pet, level, evolve = SL.levelOf(source)
+	if not (fed or pet) or not SL.phone() then
+		return false
+	end
+	-- the line `old` becomes with this one, else nil
+	local function merged(old)
+		if fed then
+			local who, n0, xp0 = SL.feedOf(old)
+			return who == fed and string.format("%s ate %d berries: +%d XP%s", fed, n0 + n, xp0 + xp, rest) or nil
+		end
+		local who, level0, evolve0 = SL.levelOf(old)
+		return who == pet and level > level0 and (evolve or not evolve0) and source or nil
+	end
+	local others = false
+	for _, entry in ipairs(waiting) do
+		others = others or not (SL.feedOf(entry.Source) == (fed or pet) or SL.levelOf(entry.Source) == (fed or pet))
+	end
+	for _, live in ipairs(toasts) do
+		local text = not live.Dead and live.Strip and live.Shown and merged(live.Source or live.Text)
+		if text and (fed or not others) then
+			live.Source = text
+			live.Text = truncateText(toastWords(text), MAX_TOAST_CHARS)
+			live.Card:SetAttribute("StripOf", live.Text)
+			refreshToastText(live)
+			live.Card.BackgroundColor3 = SIGN.Selected -- (the repeat's flash)
+			tween(live.Card, 0.35, { BackgroundColor3 = live.Face or SIGN.Tile }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+			if pet then
+				live.Born = os.clock()
+				if not live.Popping then
+					SL.pop(live)
+				end
+			end
+			scheduleExpiry(live, duration)
+			SL.recap()
+			return true
+		end
+	end
+	for _, entry in ipairs(waiting) do
+		local text = merged(entry.Source)
+		if text then
+			entry.Source = text
+			entry.Duration = math.max(tonumber(entry.Duration) or 0, duration)
+			entry.Until = os.clock() + WAIT_SECONDS
+			return true
+		end
+	end
+	return false
+end
+
+-- (fix round 2) the queue is full: a feed line goes first, never a level-up for one; else the oldest
+function SL.dropOne()
+	for i, entry in ipairs(waiting) do
+		if SL.feedOf(entry.Source) then
+			table.remove(waiting, i)
+			return
+		end
+	end
+	table.remove(waiting, 1)
 end
 
 -- (kit B U9-9) brown on the stone tile, whatever the kind (the chip carries the kind's colour)
@@ -3177,15 +3376,6 @@ local function playSfx(name)
 	end
 end
 
--- (playtest 2026-11-28 C4) a toast's text (the server's "Press E at the gate...") in this device's words
-local function toastWords(text)
-	if type(text) == "string" and type(CloudUI.DeviceText) == "function" then
-		local okWords, words = pcall(CloudUI.DeviceText, text)
-		return (okWords and type(words) == "string") and words or text
-	end
-	return text
-end
-
 -- count (lane hc-toast33 fix round 1): the repeats a waiting entry gathered ("x5")
 local function addToast(text, kind, duration, seq, count)
 	if not UI.Stack then
@@ -3201,6 +3391,11 @@ local function addToast(text, kind, duration, seq, count)
 	local _, kindName = kindColor(kind)
 	-- (lane hc-toast33, owner decision 39 part 5) Cloud Token gains add up (before the identical-text merge)
 	if SL.addUp(source, kindName, duration) then
+		followPanels()
+		return
+	end
+	-- (fix round 2) a pet's feed lines and level-ups are one line each (not one the queue brings back itself: seq)
+	if seq == nil and SL.petLine(source, duration) then
 		followPanels()
 		return
 	end
@@ -3251,9 +3446,14 @@ local function addToast(text, kind, duration, seq, count)
 			if seq == nil then
 				toastSerial = toastSerial + 1
 			end
+			-- (fix round 2) a refusal answers a tap: it shows before the feed lines that still wait (never before anything else)
+			while kindName == "bad" and at > 1 and SL.feedOf(waiting[at - 1].Source) do
+				at = at - 1
+				entry.Seq = waiting[at].Seq
+			end
 			table.insert(waiting, at, entry)
 			while #waiting > MAX_TOASTS + WAIT_MAX + (#toasts == 0 and 1 or 0) do -- (between two lines the next one waits too)
-				table.remove(waiting, 1)
+				SL.dropOne()
 			end
 			SL.recap() -- (lane hc-toast33) the shown line's time to its cap now that more wait
 			if #toasts == 0 then
@@ -5281,6 +5481,7 @@ function NotifyController.SetHeld(who, on)
 	if not drainArmed then
 		drainReleased()
 	end
+	SL.recap() -- (hc-toast33 fix round 2: a line that already shows has them behind it now)
 end
 
 function NotifyController.IsHeld()
@@ -5312,6 +5513,12 @@ function NotifyController.Init()
 	if not ok then
 		warn("[NotifyController] GUI setup failed: " .. tostring(err))
 	end
+	-- (lane hc-toast33 fix round 2) when Roblox's touch controls came back: a docked window is closing (SL.closing)
+	pcall(function()
+		GuiService:GetPropertyChangedSignal("TouchControlsEnabled"):Connect(function()
+			SL.thumbBack = GuiService.TouchControlsEnabled and os.clock() or nil
+		end)
+	end)
 	-- (lane hc-toast33) the slim line re-homes on the frame its home changes (SL.watchHomes: idle with no toast)
 	game:GetService("RunService").Heartbeat:Connect(function()
 		local okW, errW = pcall(SL.watchHomes)

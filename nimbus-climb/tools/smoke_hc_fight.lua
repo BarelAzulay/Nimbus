@@ -7030,6 +7030,31 @@ local function clientScenarios()
 						else
 							T.info(tag .. ": the docked-window case was not read with " .. win .. " (" .. tostring(x ~= nil) .. ", " .. tostring(winX0) .. ")")
 						end
+						-- (fix round 2) the window closed by its own X under the line: every frame is the slim line, never on the watch
+						-- card (the tall card flashed on the boss's card for 4 frames)
+						local closeX = nil
+						for _, g in ipairs(x and pg():GetChildren() or {}) do
+							for _, d in ipairs((g:IsA("ScreenGui") and g.Enabled and g.Name ~= "NimbusBattle") and g:GetDescendants() or {}) do
+								if d:IsA("GuiButton") and (d.Name == "Close" or d.Name == "CloseButton" or d.Name == "X") and shown(d) then
+									closeX = closeX or d
+								end
+							end
+						end
+						if closeX then
+							Mock.Click(closeX)
+							local old, onCard, seen = 0, 0, 0
+							I.frames(b, 0.6, function()
+								local y = toasts()[1]
+								if y then
+									seen = seen + 1
+									old = old + (y.Card:GetAttribute("FightStrip") == true and 0 or 1)
+									local tc = part("TopCard")
+									onCard = onCard + ((tc and shown(tc) and apart(rect(y.Card), rect(tc)) < 0) and 1 or 0)
+								end
+							end)
+							T.check(seen > 0 and old == 0 and onCard == 0, tag .. ": " .. win .. " closed by its X: the slim line on every frame, never on the watch card",
+								fmt("%d frames read, %d of the old card, %d on the watch card", seen, old, onCard))
+						end
 						I.frames(b, 4.5)
 						pcall(I.closeWindows)
 						I.frames(b, 0.6)

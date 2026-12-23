@@ -599,6 +599,19 @@ local function clientScenarios()
 	local function checkHelpToasts(label, floorPx, bothFit)
 		local texts, fromSource = helpTexts()
 		T.check(fromSource, label .. ": the /devhelp texts are read from DevService (cmdHelp)")
+		-- (lane hc-toast33 fix round 2) the last size's toasts gone first: one that still waited came up here, took the same text
+		-- as its repeat ("x2") and left before it was read
+		local gui0 = playerGui():FindFirstChild("NimbusNotify")
+		for _ = 1, 40 do
+			local up = false
+			for _, d in ipairs(gui0 and gui0:GetDescendants() or {}) do
+				up = up or (d.Name == "Toast" and d:IsA("GuiObject") and shown(d))
+			end
+			if not up then
+				break
+			end
+			advance(0.6)
+		end
 		for _, t in ipairs(texts) do
 			KC.toClient("Notify", t, "info", 8)
 		end
@@ -607,16 +620,36 @@ local function clientScenarios()
 		local vp = Mock.Viewport
 		for i, t in ipairs(texts) do
 			local labelObj = nil
-			for _, d in ipairs(notify and notify:GetDescendants() or {}) do
-				if d:IsA("TextLabel") and d.Name == "Text" and d.Text == t and shown(d) then
-					labelObj = d
+			-- (lane hc-toast33 fix round 2, owner decision 39) on a short landscape phone the toasts are one slim line at a time: the
+			-- second help toast waits its turn and none is pushed out, each line stands for its whole text (the card's StripOf). A
+			-- help list is the one text (testers only) with no short form: it may end in "..." there (WAVE_hc-toast33 11.3, 12)
+			local slim = false
+			for _ = 1, 60 do
+				for _, d in ipairs(notify and notify:GetDescendants() or {}) do
+					if d:IsA("TextLabel") and d.Name == "Text" and shown(d) then
+						local card = d.Parent
+						local isSlim = card ~= nil and card:GetAttribute("FightStrip") == true
+						slim = slim or isSlim
+						if d.Text == t or (isSlim and card:GetAttribute("StripOf") == t) then
+							labelObj = d
+						end
+					end
 				end
+				if labelObj or not slim then
+					break
+				end
+				advance(0.25)
 			end
 			local present = labelObj ~= nil
+			T.check(not slim or present, label .. ": /devhelp toast " .. i .. " has its turn on the slim line (one at a time, none lost)", t)
 			if not present and i < #texts and not bothFit then
 				T.info("*" .. label .. ": the screen is too short for both /devhelp toasts: toast " .. i .. " (" .. string.sub(t, 1, 30) .. "...) is pushed out by the newer one at once")
 			elseif T.check(present, label .. ": /devhelp toast " .. i .. " shows its whole text (not truncated)", t) then
+				-- (hc-toast33 fix round 2: a slim line wrapped as Roblox wraps it, at the label's own px)
+				local clamp0 = Mock.ClampWrappedLines
+				Mock.ClampWrappedLines = slim or clamp0
 				local bounds = labelObj.TextBounds
+				Mock.ClampWrappedLines = clamp0
 				local size = labelObj.AbsoluteSize
 				T.check(labelObj.TextWrapped and bounds.X <= size.X + 1 and bounds.Y <= size.Y + 1, label .. ": ...wrapped inside its card", string.format("text %dx%d in %dx%d", bounds.X, bounds.Y, size.X, size.Y))
 				T.check(textPx(labelObj) >= floorPx - 0.01, label .. ": ...readable (>= " .. floorPx .. " px)", string.format("%.1f px", textPx(labelObj)))
