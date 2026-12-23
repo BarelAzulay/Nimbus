@@ -3158,12 +3158,17 @@ function SL.feedOf(text)
 	return nil
 end
 
--- "Pebble Pup reached Lv 5! ..." -> name, level, whether it says the pet can evolve; else nil
+-- "Pebble Pup reached Lv 5! ..." -> name, level, whether it says the pet can evolve; (fix round 3) a home station's upgrade,
+-- TycoonService's "Berry Farm is now Lv 5! (-$520)" -> "Berry Farm is now" (never a pet's line of that name), level, false; else nil
 function SL.levelOf(text)
 	text = tostring(text or "")
 	local name, level = string.match(text, "^(.-) reached Lv (%d+)")
 	if name then
 		return name, tonumber(level), text:find("evolve", 1, true) ~= nil
+	end
+	name, level = string.match(text, "^(.- is now) Lv (%d+)!")
+	if name then
+		return name, tonumber(level), false
 	end
 	return nil
 end
@@ -3173,7 +3178,9 @@ end
 -- too. A newer level-up of the pet takes the older one's place, waiting or (while nothing but the pet's own lines waits)
 -- shown, with its time again and a pop; never one that says it can evolve for one that does not. Phones' slim line only: in
 -- the column every tap has its own card. One line a tap ran 20 s behind the taps, dropped level-ups and answered the refused
--- last tap 14 to 18 s late. -> true when it was taken in
+-- last tap 14 to 18 s late. (fix round 3) A home station's upgrades the same (one toast an upgrade, a tap every 0.3 s: the last
+-- level showed 9 to 17 s after its tap): the newest level in the older one's line, a plain line, so no pop.
+-- -> true when it was taken in
 function SL.petLine(source, duration)
 	local fed, n, xp, rest = SL.feedOf(source)
 	local pet, level, evolve = SL.levelOf(source)
@@ -3204,7 +3211,7 @@ function SL.petLine(source, duration)
 			tween(live.Card, 0.35, { BackgroundColor3 = live.Face or SIGN.Tile }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 			if pet then
 				live.Born = os.clock()
-				if not live.Popping then
+				if live.Tier and not live.Popping then
 					SL.pop(live)
 				end
 			end

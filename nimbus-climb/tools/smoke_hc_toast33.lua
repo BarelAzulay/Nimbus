@@ -2723,6 +2723,140 @@ local function clientScenarios()
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_upgrade (fix round 3): one home station upgraded again and again (TycoonService sends "<Station> is now Lv N!
+	-- (-$X)" an upgrade, the Home window lets a tap through every 0.3 s) is one line that names the newest level, never a line a
+	-- tap behind the taps; every later toast has its turn
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_upgrade = guarded("hc_t33_upgrade", function()
+		local PRICE = { "$15", "$70", "$160", "$450", "$520", "$1.4K", "$1.5K", "$3.1K", "$4.4K", "$7.5K", "$11K" }
+		local BAD = "Not enough Cloud Tokens"
+		local function up(level, station)
+			return fmt("%s is now Lv %d! (-%s)", station or "Berry Farm", level, PRICE[level] or "$1")
+		end
+		-- the Home window open, `n` upgrades `pace` s apart, a tap the server refuses `after` s after the last; `extra` { at the
+		-- upgrade i, text }. -> what showed
+		local function spree(n, pace, after, extra)
+			KC.toClient("OpenPanel", "Home", {})
+			KC.advance(1.5)
+			local docks = #openDocks()
+			local lastTap = (n - 1) * pace
+			local r = { Docks = docks, Stale = 0, After = 0, Two = 0, Popped = 0, Column = 0, Order = {} }
+			local t, i, badSent, was = 0, 1, false, {}
+			for _ = 1, math.floor((lastTap + after + 40) / FRAME) do
+				while i <= n and t >= (i - 1) * pace - 1e-6 do
+					KC.toClient("Notify", up(i + 1), "good", 3)
+					if extra and extra[1] == i then
+						KC.toClient("Notify", extra[2], "good", 5)
+					end
+					i = i + 1
+				end
+				if not badSent and t >= lastTap + after - 1e-6 then
+					badSent = true
+					KC.toClient("Notify", BAD, "bad", 3)
+				end
+				KC.advance(FRAME)
+				t = t + FRAME
+				local drawn = 0
+				for _, x in ipairs(toasts()) do
+					if x.Card.BackgroundTransparency < 0.5 then
+						drawn = drawn + 1
+						local lv = tonumber(x.Of:match("^Berry Farm is now Lv (%d+)!"))
+						if not was[x.Card] then
+							was[x.Card] = true
+							r.Order[#r.Order + 1] = x.Of
+							r.After = r.After + ((lv and t > lastTap + 0.1) and 1 or 0)
+						end
+						r.Column = r.Column + (x.Slim and 0 or 1)
+						if lv then
+							r.Stale = r.Stale + (lv < i and FRAME or 0) -- the farm's level now is i
+							r.Popped = r.Popped + ((x.Tier or x.Card:FindFirstChild("FxScale")) and 1 or 0)
+							if lv == n + 1 then
+								r.Top = r.Top or t - lastTap
+								r.TopText = x.Text
+								r.TopLast = t - lastTap
+							end
+						elseif x.Of == BAD then
+							r.Bad = r.Bad or t - (lastTap + after)
+						end
+					end
+				end
+				r.Two = r.Two + (drawn >= 2 and 1 or 0)
+				if badSent and r.Bad and #toasts() == 0 and waiting() == 0 then
+					break
+				end
+			end
+			closeAll()
+			clear()
+			return r
+		end
+		local function s2(v)
+			return v and fmt("%.2f s", v) or "never"
+		end
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 736, 414 }, { 780, 360 }, { 800, 360 }, { 844, 390 } }) do
+			at(sz[1], sz[2], "t33 upgrade", function(size)
+				withTutorial("off", function()
+					-- a new player's first cash: Lv 1 to 8, then a refused tap 3 s later; ten in a row; a slow hand on the pad
+					for _, m in ipairs({ { 7, 0.45, 3 }, { 10, 0.45, 3 }, { 7, 0.7, 3 }, { 5, 1.2, 0.5 } }) do
+						local tag = fmt("%s x%d every %.2f s", size, m[1], m[2])
+						local r = spree(m[1], m[2], m[3])
+						T.info(fmt("%s: %d lines; the last level %s after its tap (%s); an older level than the farm's on screen %.1f s; %d upgrade line(s) begin after the last tap; the refusal %s after its tap", tag, #r.Order, s2(r.Top), tostring(r.TopText), r.Stale, r.After, s2(r.Bad)))
+						T.check(r.Docks >= 1 and r.Column == 0, tag .. ": (setup) beside the docked Home window, every line slim", fmt("%d docked, %d column frames", r.Docks, r.Column))
+						T.check(r.Top ~= nil and r.Top <= 0.3, tag .. ": the last upgrade's level is on screen at once", s2(r.Top))
+						T.check(r.TopText ~= nil and r.TopText:find("Lv " .. (m[1] + 1) .. "!", 1, true) ~= nil and r.TopLast - r.Top >= math.min(2, m[3]) - 0.1, tag .. ": ...in words, and long enough to read (2 s, or till the next toast's turn)", tostring(r.TopText) .. ", " .. s2(r.TopLast and r.TopLast - r.Top))
+						T.check(r.Stale <= 0.1 * m[1], tag .. ": no line names an older level than the station has", fmt("%.2f s", r.Stale))
+						T.check(r.After == 0, tag .. ": no upgrade line begins after the last tap", tostring(r.After))
+						-- (part 4: the shown line has its cap, 2.5 s for two lines, 3 s when nothing waits; then one hand-over, 0.85 s)
+						local most = math.max(2.5 - m[3], 0) + 0.9
+						T.check(r.Bad ~= nil and r.Bad <= most, tag .. fmt(": the refused tap waits for the one shown line only (%.1f s at most)", most), s2(r.Bad))
+						T.check(r.Two == 0 and r.Popped == 0, tag .. ": one line at a time, a plain line (no tier look, no pop)", fmt("%d, %d", r.Two, r.Popped))
+					end
+					-- the house's milestone in the middle of a spree keeps its turn; the levels wait behind it as one line
+					local MILE = "Home Level 10: the Villa can be built!"
+					local r = spree(10, 0.45, 3, { 4, MILE })
+					T.check(#r.Order == 4 and r.Order[1]:find("is now Lv", 1, true) ~= nil and r.Order[2] == MILE and r.Order[3] == up(11) and r.Order[4] == BAD, size .. ": a milestone in a spree has its turn, then the newest level, then the refusal", table.concat(r.Order, " > "))
+					T.check(r.Top ~= nil and r.Top <= 4 and r.Bad ~= nil and r.Bad <= 4, size .. ": ...the newest level within 4 s of the last tap (one line and the milestone before it), the refusal within 4 s of its own", s2(r.Top) .. ", " .. s2(r.Bad))
+				end)
+			end)
+		end
+		at(640, 360, "t33 upgrade kinds", function(tag)
+			withTutorial("off", function()
+				KC.toClient("OpenPanel", "Home", {})
+				KC.advance(1.5)
+				-- two stations in turn: one line each, both at their newest; a pet of a like name is another line; after a
+				-- prestige the station starts low again: that is news, not an old level
+				KC.toClient("Notify", "Checkpoint 2/4 reached!", "good", 3)
+				for _, l in ipairs({ up(2), up(2, "Cloud Mill"), up(3), up(3, "Cloud Mill"), "Berry Farm reached Lv 9! Power 45, Health 210, Speed 30", up(4) }) do
+					KC.toClient("Notify", l, "good", 3)
+				end
+				T.check(waiting() == 3, tag .. ": two stations and a pet named like one wait as three lines", tostring(waiting()))
+				local _, order = dwellRun(30, function(of)
+					return of:match("^(.- Lv %d+)")
+				end, 3)
+				T.check(table.concat(order, ", ") == "Berry Farm is now Lv 4, Cloud Mill is now Lv 3, Berry Farm reached Lv 9", tag .. ": ...each its own newest level, in the order they came", table.concat(order, ", "))
+				clear()
+				KC.toClient("Notify", up(8), "good", 3)
+				KC.advance(0.5)
+				KC.toClient("Notify", up(2), "good", 3)
+				local _, again = dwellRun(20, function(of)
+					return of:match("(Lv %d+)")
+				end, 3)
+				T.check(table.concat(again, ", ") == "Lv 8, Lv 2", tag .. ": a lower level (after a prestige) is a new line, never lost", table.concat(again, ", "))
+			end)
+		end)
+		-- the column (portrait) as built: a card an upgrade
+		at(390, 844, "t33 upgrade portrait", function(tag)
+			withTutorial("off", function()
+				KC.toClient("Notify", up(2), "good", 3)
+				KC.toClient("Notify", up(3), "good", 3)
+				KC.advance(0.6)
+				local xs = toasts()
+				T.check(#xs == 2 and not xs[1].Slim and not xs[2].Slim, tag .. ": the column's cards as built, one an upgrade", tostring(#xs))
+			end)
+		end)
+		KC.flushErrors("hc_t33_upgrade")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
 	-- hc_t33_close (fix round 2): a docked window closed by its own X while a line shows (and as a new one comes): every frame of
 	-- the close shows the slim line. The window gives the thumbstick back at once but stays listed about 0.13 s
 	------------------------------------------------------------------------------------------------------------------
@@ -2861,6 +2995,7 @@ local function clientScenarios()
 		{ SV .. "DailyService.lua", "Streak repaired! Day %d of 7", "Streak repaired! Day 4 of 7", "Day 4" },
 		{ SV .. "DailyService.lua", "Play %d more min to unlock today's gift!", "Play 6 more min to unlock today's gift!", "6 more min" },
 		{ SV .. "PetCareService.lua", " evolved! ", "Pebble Pup evolved! x1.5 power!", "evolved!" },
+		{ SV .. "TycoonService.lua", " is now Lv ", "Training Place is now Lv 12! (-$1.25M)", "is now Lv 12!" },
 		{ SV .. "TycoonService.lua", " built! Stations can level higher.", "Cloud Cottage built! Stations can level higher.", "Cloud Cottage built!" },
 		{ SV .. "EventService.lua", "Double Rewards for ", "Double Rewards for 60 minutes! Battles pay x2 tokens.", "Double Rewards" },
 		{ SV .. "MatchService.lua", "You made it! Wait for your team.", "You made it! Wait for your team.", "You made it!" },

@@ -5396,7 +5396,7 @@ end
 -- [hc-toast33] begin
 -- (lane hc-toast33, PLAN_hc-toast33.md Task 0: owner decision 39's renders, in real words)
 -- t33say:<key>[+<key>...][~<s>]@<scenario>[:<a>[:<b>[:<c>]]]   <scenario>(a, b, c), then the keyed toasts 0.27 s apart (8 s
---                                        each), then 0.9 s (or <s>). Keys: tok25, tok30p, poor, cp, lv, evo, max, index, b1..b5
+--                                        each), then 0.9 s (or <s>). Keys: tok25, tok30p, poor, cp, lv, evo, max, index, up5..up8, b1..b5
 --                                        (S14's burst words, 0.05 s apart, 5 s each), none (no toast). Mock.ClampWrappedLines on
 -- t33wal:...                             t33say with the real wallet first (Cash 48,200, Gems 320; decision 36)
 do
@@ -5416,6 +5416,9 @@ do
 		-- (fix round 2) the portal pad's words
 		beat = { "Beat Cloudy Climb to unlock Stormy Climb", "bad" }, locked = { "You're locked in the portal. Press Leave to step out.", "info" },
 		cash15 = { "Not enough Cash: need $15K", "bad" }, trove = { "The Sky Trove paid you $1,200 and 50 Cloud Tokens!", "good" },
+		-- (fix round 3) a home station upgraded again and again (up5+up6+up7+up8@home)
+		up5 = { "Berry Farm is now Lv 5! (-$520)", "good" }, up6 = { "Berry Farm is now Lv 6! (-$1.4K)", "good" },
+		up7 = { "Berry Farm is now Lv 7! (-$1.5K)", "good" }, up8 = { "Berry Farm is now Lv 8! (-$3.1K)", "good" },
 	}
 	local function say(spec, a, b, c, wallet)
 		local keys, name = tostring(spec or ""):match("^([^@]+)@(.+)$")
