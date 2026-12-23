@@ -3818,18 +3818,23 @@ local function clientScenarios()
 		local PC = shared("PetCatalog")
 		local before = State and State.Get and State.Get() or nil
 		local id = PC and PC.Pets and PC.Pets[1] and PC.Pets[1].Id or "cloud_kitty"
+		local function team()
+			local ok, t = pcall(function()
+				return State.ActiveTeam()
+			end)
+			return ok and type(t) == "table" and #t or -1
+		end
+		local found = team()
 		KC.toClient("ProfileSync", { Tokens = 0, Pets = { [id] = 1 }, Equipped = { id }, Items = {}, PetLevels = { [id] = { Level = 5, Xp = 0 } },
 			Teams = { Presets = { { id }, {}, {} }, Active = 1, Slots = 3 } })
 		KC.advance(0.3)
-		local ok, team = pcall(function()
-			return State.ActiveTeam()
-		end)
-		T.check(ok and type(team) == "table" and #team > 0, label .. ": (setup) the player has a battle team, whatever ran before", tostring(ok and #team or team))
+		T.check(team() == 1, label .. ": (setup) the player has a battle team, whatever ran before", fmt("%d pets (found %d)", team(), found))
 		return function()
 			if before then
 				KC.toClient("ProfileSync", before)
 				KC.advance(0.3)
 			end
+			T.check(before ~= nil and team() == found, label .. ": (setup) the profile found is put back", fmt("%d pets in the team, found %d", team(), found))
 		end
 	end
 
