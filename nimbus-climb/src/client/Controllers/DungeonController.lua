@@ -164,7 +164,8 @@ local K = {
 	-- row, the 6 px gap: the next row starts at the edge), the team and SOLO / PARTY under it
 	FIRE_GAP = 0.3, -- seconds between two sends of the same request
 	-- (hc-small3 fix round 3) seconds the party box ignores taps after it became another box (W.boxWait), and after an ignored tap
-	BOX_WAIT = 0.7, BOX_QUIET = 0.5,
+	-- (fix round 4) BOX_MAX: the wait is over for good this long after the change, however fast the player keeps tapping
+	BOX_WAIT = 0.7, BOX_QUIET = 0.5, BOX_MAX = 1.5,
 	-- ... but these act at once: they stand left of LEAVE (KICK: beside another member), where no tap on JOIN / PARTY / LEAVE lands
 	BOX_NOW = { ReadyButton = true, StartButton = true, KickButton = true },
 	WALK_AWAY = 40, -- studs from the gate that close a window opened there
@@ -1024,13 +1025,14 @@ end
 
 -- (hc-small3 fix round 3) true (the tap is dropped) while the party box has just become another box: JOIN, PARTY and LEAVE are
 -- answered up to a second later, a phone shows nothing until then, and the answer put LEAVE, + Invite or Edit team under a
--- second tap on PARTY / JOIN (the leader's LEAVE ends the party at once). Every dropped tap starts K.BOX_QUIET again
+-- second tap on PARTY / JOIN (the leader's LEAVE ends the party at once). Every dropped tap starts K.BOX_QUIET again,
+-- (fix round 4) K.BOX_MAX after the change at the latest: a player who keeps tapping LEAVE gets out
 function W.boxWait()
 	local now = os.clock()
 	if now >= (S.BoxFree or 0) then
 		return false
 	end
-	S.BoxFree = math.max(S.BoxFree, now + K.BOX_QUIET)
+	S.BoxFree = math.min(math.max(S.BoxFree, now + K.BOX_QUIET), S.BoxEnd)
 	return true
 end
 
@@ -1876,6 +1878,10 @@ function W.refresh()
 	if boxOf ~= S.BoxOf then
 		if S.BoxOf ~= nil then
 			S.BoxFree = os.clock() + K.BOX_WAIT -- (fix round 3) the buttons under the finger are other ones now (W.boxWait)
+			S.BoxEnd = os.clock() + K.BOX_MAX
+			if not mine then
+				S.ScrollTo = W.selected() -- (fix round 4) the party's floor may be locked for this player: the list shows SOLO / PARTY's
+			end
 		end
 		S.BoxOf = boxOf
 		U.Party.CanvasPosition = Vector2.new(0, 0)
