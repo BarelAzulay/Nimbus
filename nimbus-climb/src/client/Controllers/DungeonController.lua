@@ -165,6 +165,8 @@ local K = {
 	FIRE_GAP = 0.3, -- seconds between two sends of the same request
 	-- (hc-small3 fix round 3) seconds the party box ignores taps after it became another box (W.boxWait), and after an ignored tap
 	BOX_WAIT = 0.7, BOX_QUIET = 0.5,
+	-- ... but these act at once: they stand left of LEAVE (KICK: beside another member), where no tap on JOIN / PARTY / LEAVE lands
+	BOX_NOW = { ReadyButton = true, StartButton = true, KickButton = true },
 	WALK_AWAY = 40, -- studs from the gate that close a window opened there
 	FLOORS = 12,
 	ROW_H = 66,
@@ -1046,7 +1048,7 @@ function W.button(parent, name, text, style, size, order, callback)
 		LayoutOrder = order,
 		Parent = parent,
 		Callback = function()
-			if U.Party and parent:IsDescendantOf(U.Party) and W.boxWait() then
+			if not K.BOX_NOW[name] and U.Party and parent:IsDescendantOf(U.Party) and W.boxWait() then
 				return
 			end
 			H.safe(name, callback)

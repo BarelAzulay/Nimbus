@@ -3931,7 +3931,8 @@ local function clientScenarios()
 	-- after the tap and a phone shows nothing until then, so a second tap is likely; the answer swaps the box under the finger
 	-- (LEAVE, + Invite or Edit team lie where PARTY / JOIN was, SOLO / PARTY where LEAVE was). Whatever lies there, the second
 	-- tap does nothing: no request, no invite window, the Dungeon window stays. K.BOX_WAIT s after the swap (and K.BOX_QUIET s
-	-- after the last ignored tap) the buttons work, and news of the same box never starts a wait
+	-- after the last ignored tap) the buttons work, and news of the same box never starts a wait. READY / START never wait: no
+	-- such tap lands on them
 	------------------------------------------------------------------------------------------------------------------
 	S.hc_s3_party_second_tap_phone = guarded("hc_s3_party_second_tap_phone", function()
 		local DC = client("Controllers/DungeonController")
@@ -3987,8 +3988,8 @@ local function clientScenarios()
 			left = { From = "member", To = nil, Button = "LeaveButton", Asks = "Leave" },
 		}
 		-- opens the box, scrolls it just far enough to show the button whole, taps it; the answer 0.1 s later -> the spot (`frac`
-		-- of the button's height, its middle without one)
-		local function go(vt, way, frac)
+		-- of the button's height and `side` of its width, its middle without them)
+		local function go(vt, way, frac, side)
 			local w = WAY[way]
 			answer({ Can = true })
 			push(w.From)
@@ -4016,7 +4017,7 @@ local function clientScenarios()
 			local d = did(mark, prompts())
 			T.check(d == "sent " .. w.Asks, vt .. ": (setup) the first tap asks the server", d)
 			push(w.To)
-			return (r.X + r.R) / 2, r.Y + (r.B - r.Y) * (frac or 0.5)
+			return r.X + (r.R - r.X) * (side or 0.5), r.Y + (r.B - r.Y) * (frac or 0.5)
 		end
 		-- (setup) what lay under the second tap in f2824a27's box: the case is about these, so they must still be there
 		local OVER = { ["640x360 leader"] = "LeaveButton", ["667x375 leader"] = "LeaveButton", ["800x360 leader"] = "LeaveButton", ["812x375 leader"] = "LeaveButton",
@@ -4030,10 +4031,11 @@ local function clientScenarios()
 				for _, way in ipairs({ "leader", "member", "left" }) do
 					local vt = tag .. " " .. way
 					local seen = {}
-					-- one more tap, tap[1] s after the answer, at tap[2] of the button's height
-					for _, tap in ipairs({ { 0.05, 0.5 }, { 0.3, 0.5 }, { 0.6, 0.5 }, { 0.3, 0.15 }, { 0.3, 0.85 } }) do
+					-- one more tap, tap[1] s after the answer, at tap[2] of the button's height, tap[3] of its width
+					for _, tap in ipairs({ { 0.05, 0.5 }, { 0.3, 0.5 }, { 0.6, 0.5 }, { 0.3, 0.15 }, { 0.3, 0.85 }, { 0.3, 0.5, 0.08 }, { 0.3, 0.5, 0.92 },
+						{ 0.3, 0.15, 0.08 }, { 0.3, 0.85, 0.08 } }) do
 						local wait = tap[1]
-						local px, py = go(vt, way, tap[2])
+						local px, py = go(vt, way, tap[2], tap[3])
 						if px then
 							KC.advance(wait)
 							local mark, asks, h = #Mock.RemoteLog, prompts(), under(px, py)
@@ -4091,18 +4093,33 @@ local function clientScenarios()
 					end
 					closeAll()
 					closeDungeon()
+					-- READY / START do not wait: no second tap lands on them (the taps above), and a quick READY after JOIN is meant
+					if way ~= "left" and go(vt, way) then
+						KC.advance(0.1)
+						local c = dungeonCard()
+						local mark, asks = #Mock.RemoteLog, prompts()
+						T.check(c ~= nil and c.Ready ~= nil, vt .. ": (setup) the box's READY / START")
+						if c and c.Ready then
+							Mock.Click(c.Ready)
+						end
+						KC.advance(0.1)
+						local d = did(mark, asks)
+						T.check(d == (way == "leader" and "sent Start" or "sent Ready"), vt .. ": READY / START work 0.1 s after the answer", d)
+					end
+					closeAll()
+					closeDungeon()
 					-- a tap at an easy pace (0.8 s after the answer) is not ignored
 					if go(vt, way) then
 						KC.advance(0.8)
 						local c = dungeonCard()
-						local b = c and c.Party:FindFirstChild(way == "leader" and "LeaveButton" or way == "member" and "ReadyButton" or "PartyButton", true)
+						local b = c and c.Party:FindFirstChild(way == "leader" and "LeaveButton" or way == "member" and "InviteButton" or "PartyButton", true)
 						local mark, asks = #Mock.RemoteLog, prompts()
 						if b then
 							Mock.Click(b)
 						end
 						KC.advance(0.1)
 						local d = did(mark, asks)
-						T.check(d == (way == "leader" and "sent Leave" or way == "member" and "sent Ready" or "sent Create"), vt .. ": 0.8 s after the answer the box's buttons work", d)
+						T.check(d == (way == "leader" and "sent Leave" or way == "member" and "the invite window" or "sent Create"), vt .. ": 0.8 s after the answer the box's buttons work", d)
 					end
 					closeAll()
 					closeDungeon()
