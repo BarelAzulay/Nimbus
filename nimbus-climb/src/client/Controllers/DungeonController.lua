@@ -163,6 +163,8 @@ local K = {
 	LIST_MIN_SHORT = 66, -- design px of the floor list on a landscape phone: (U9-7 look) one whole row (the 8 px pad, a 52 px
 	-- row, the 6 px gap: the next row starts at the edge), the team and SOLO / PARTY under it
 	FIRE_GAP = 0.3, -- seconds between two sends of the same request
+	-- (hc-small3 fix round 3) seconds the party box ignores taps after it became another box (W.boxWait), and after an ignored tap
+	BOX_WAIT = 0.7, BOX_QUIET = 0.5,
 	WALK_AWAY = 40, -- studs from the gate that close a window opened there
 	FLOORS = 12,
 	ROW_H = 66,
@@ -926,7 +928,9 @@ function W.floorRow(f)
 		Position = UDim2.new(1, -10, 0.5, -2),
 	})
 	row.Activated:Connect(function()
-		H.safe("pick floor", W.pick, f)
+		if not W.boxWait() then
+			H.safe("pick floor", W.pick, f)
+		end
 	end)
 	return { Root = row, Orb = badge, Num = num, Name = name, Sub = sub, Chip = chip, ChipText = chip:FindFirstChild("Text"), Color = color }
 end
@@ -1016,6 +1020,18 @@ function W.refreshFloors(rec, short)
 	end
 end
 
+-- (hc-small3 fix round 3) true (the tap is dropped) while the party box has just become another box: JOIN, PARTY and LEAVE are
+-- answered up to a second later, a phone shows nothing until then, and the answer put LEAVE, + Invite or Edit team under a
+-- second tap on PARTY / JOIN (the leader's LEAVE ends the party at once). Every dropped tap starts K.BOX_QUIET again
+function W.boxWait()
+	local now = os.clock()
+	if now >= (S.BoxFree or 0) then
+		return false
+	end
+	S.BoxFree = math.max(S.BoxFree, now + K.BOX_QUIET)
+	return true
+end
+
 -- a button inside the party box and on the cards; returns the TextButton. (kit-b U9-7) a kit B block (CloudUI's Sign
 -- skin; was a NeonKit neon button): style is a CloudUI style, Green THE main action of the view, Red leave / remove,
 -- Gray a stone block
@@ -1030,6 +1046,9 @@ function W.button(parent, name, text, style, size, order, callback)
 		LayoutOrder = order,
 		Parent = parent,
 		Callback = function()
+			if U.Party and parent:IsDescendantOf(U.Party) and W.boxWait() then
+				return
+			end
 			H.safe(name, callback)
 		end,
 	})
@@ -1333,7 +1352,7 @@ end
 
 -- the team's faces at the top of the party box (LayoutOrder 2; the Compact row on a phone: its window is narrow and low)
 function W.faces(box)
-	U.Faces = TeamFaces.New(box, { LayoutOrder = 2, Compact = S.Short or W.narrow(), ReturnTo = H.panelReturn })
+	U.Faces = TeamFaces.New(box, { LayoutOrder = 2, Compact = S.Short or W.narrow(), ReturnTo = H.panelReturn, Busy = W.boxWait })
 end
 
 function W.narrow()
@@ -1853,6 +1872,9 @@ function W.refresh()
 	-- scroll that reached them hid Ready / Leave and the READY line of the party it opened. The same box keeps its scroll
 	local boxOf = mine and "m" .. tostring(mine.Leader) or "none"
 	if boxOf ~= S.BoxOf then
+		if S.BoxOf ~= nil then
+			S.BoxFree = os.clock() + K.BOX_WAIT -- (fix round 3) the buttons under the finger are other ones now (W.boxWait)
+		end
 		S.BoxOf = boxOf
 		U.Party.CanvasPosition = Vector2.new(0, 0)
 	end
