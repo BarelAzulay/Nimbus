@@ -5464,7 +5464,7 @@ do
 	end)
 	-- t33pulse[:<key>]   (fix round 1) the lobby, the toast, then 0.5 s: the tile's badge with its ring's first frame
 	scenario("t33pulse", function(key)
-		say((key or "lv") .. "~0.1@lobby", nil, nil, nil, false)
+		say((key or "lv") .. "~0.02@lobby", nil, nil, nil, false)
 	end)
 	scenario("t33none", function() end)
 	scenario("t33wal", function(spec, a, b, c)
