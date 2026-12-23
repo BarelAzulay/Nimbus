@@ -1790,7 +1790,7 @@ local function clientScenarios()
 		return b
 	end
 	local function ringOf(root)
-		return root and root:FindFirstChild("AttnRing")
+		return root and root:FindFirstChild("AttnRing", true)
 	end
 	-- the ring's frames: shown on which of the next n reads, PULSE s apart (read mid-step)
 	local function ringFrames(root, n)
@@ -1892,11 +1892,25 @@ local function clientScenarios()
 						tag .. ": the ring shows on frames 1, 3, 5 of six 0.35 s frames, then stays hidden", table.concat(fr, ""))
 					local ring = ringOf(pets)
 					if ring then
-						-- (fix round 1) the badge paints over the ring: the ring under the branch of the tile that holds the badge
+						-- (fix round 1) the badge paints over the ring: the ring under the branch of the tile that holds the badge,
+						-- and over the tile's drop shadow (else its right and bottom sides go dark)
 						local branch = b
-						while branch and branch.Parent ~= pets do
+						while branch and branch.Parent ~= ring.Parent do
 							branch = branch.Parent
 						end
+						local dark = {}
+						for _, p in ipairs(pets:GetDescendants()) do
+							if p.Name == "FinishShadow" and p:IsA("GuiObject") then
+								local a = p
+								while a and a.Parent ~= ring.Parent and a ~= pets do
+									a = a.Parent
+								end
+								if a and a.Parent == ring.Parent and a.ZIndex >= ring.ZIndex then
+									dark[#dark + 1] = a.Name .. " " .. a.ZIndex
+								end
+							end
+						end
+						T.check(#dark == 0, tag .. ": the ring is painted over the tile's shadow", table.concat(dark, ", "))
 						local over = branch ~= nil and branch.ZIndex > ring.ZIndex
 						for _, p in ipairs(ring:GetChildren()) do
 							over = over and (not p:IsA("GuiObject") or p.ZIndex <= ring.ZIndex)

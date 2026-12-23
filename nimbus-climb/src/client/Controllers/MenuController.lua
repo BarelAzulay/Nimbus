@@ -1752,14 +1752,23 @@ function P5.tileShown(entry)
 end
 
 -- (lane hc-toast33) the tile's attention ring: four Sign.Gold strips P5.RING_PX wide, P5.RING_IN px outside the tile's box (whole
--- screen px under the column's scale), never Active, painted under the tile and its badge (fix round 1: ZIndex 0; it cut the
--- badge's top and right 2 px and the "!" at each pulse)
+-- screen px under the column's scale), never Active. (fix round 1) Inside the tile's button, over its drop shadow (the finish:
+-- ZIndex 0) and under the part that holds the badge (one ZIndex up): it cut the badge's top and right 2 px and the "!" at each
+-- pulse, and under the shadow its right and bottom sides went dark
 function P5.attnRing(entry)
-	local ring = entry.Root:FindFirstChild("AttnRing")
+	local host = entry.Tile.Root
+	local ring = host:FindFirstChild("AttnRing")
 	if not ring then
-		ring = makeFrame(entry.Root, "AttnRing", { Visible = false, Active = false, ZIndex = 0 })
+		ring = makeFrame(host, "AttnRing", { Visible = false, Active = false, ZIndex = 1 })
+		local part = entry.Tile.Badge
+		while part and part.Parent ~= host do
+			part = part.Parent
+		end
+		if part then
+			part.ZIndex = 2
+		end
 		for _, n in ipairs({ "T", "B", "L", "R" }) do
-			makeFrame(ring, n, { BackgroundTransparency = 0, BackgroundColor3 = Theme.Sign.Gold, Active = false, ZIndex = 0 })
+			makeFrame(ring, n, { BackgroundTransparency = 0, BackgroundColor3 = Theme.Sign.Gold, Active = false, ZIndex = 1 })
 		end
 	end
 	local s = U.ColumnScale and U.ColumnScale.Scale or 1

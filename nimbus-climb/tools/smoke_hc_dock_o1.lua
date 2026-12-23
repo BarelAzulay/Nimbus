@@ -666,8 +666,13 @@ local function clientScenarios()
 					local slim = list[1] ~= nil and list[1].Card:GetAttribute("SlimHome") ~= nil
 					if slim then
 						local first = list[1]
-						T.check(#list == 1 and first.Card:GetAttribute("SlimHome") == "dock" and math.abs(first.Rect.X - 20) <= 0.5,
-							tag .. ": (decision 39) one slim line at the dock home (x 20), the other waits", toastTexts())
+						-- (lane hc-toast33 fix round 1, "B+ everywhere") at 844x390 beside the Pet Garden and the Food Machine the dock
+						-- home would meet the vitals: the slim line stands in the column's slot (allClear above: off the window, the
+						-- tiles and the keys), where the old column card stood before
+						local slotOk = s[1] == 844 and (win == WINDOWS[2] or win == WINDOWS[3])
+						local want = slotOk and "slot" or "dock"
+						T.check(#list == 1 and first.Card:GetAttribute("SlimHome") == want and (slotOk or math.abs(first.Rect.X - 20) <= 0.5),
+							tag .. ": (decision 39) one slim line at the " .. want .. " home" .. (slotOk and "" or " (x 20)") .. ", the other waits", toastTexts())
 						local firstText = first.Card:GetAttribute("StripOf") or first.Text
 						local other = nil
 						for _ = 1, 30 do
@@ -682,7 +687,7 @@ local function clientScenarios()
 								break
 							end
 						end
-						T.check(other ~= nil and other.Card:GetAttribute("SlimHome") == "dock", tag .. ": (decision 39) the waiting toast shows at the dock home once the first has gone",
+						T.check(other ~= nil and other.Card:GetAttribute("SlimHome") == want, tag .. ": (decision 39) the waiting toast shows at the " .. want .. " home once the first has gone",
 							other and ("'" .. other.Text .. "' " .. show(other.Rect)) or "never")
 					elseif s[1] == 640 then
 						T.check(#list == 2, tag .. ": two toasts are on screen (one fitted)", toastTexts())
