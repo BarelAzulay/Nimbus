@@ -93,16 +93,17 @@
 --   hc_chest_view_edge      hc_chest_view with a Double Rewards START placed inside the three servers' comparison (the
 --                           gate 4 critic's clock phase 10703, red on the correct product): hc_chest_view runs any Double
 --                           Rewards edge closer than X.DR_CLEAR past before it compares, and both check that Double
---                           Rewards is in one state at all twelve snapshots
+--                           Rewards is in one state at all twelve snapshots; (fix round 4) also entered less than 55 s before
+--                           a Double Rewards start
 --   hc_chest_member_floors  a MEMBER's chest (by hand, a second pick refused, the auto pick when leaving) and floors 1, 2
 --                           and 5 (all chests before were floors 3 / 4 or made-up inputs): each roll is its run's own
 --                           input of that chest, once, on its floor, paid to the picker only; the 12 inputs all differ,
---                           none the public formula
+--                           none the public formula; (fix round 4) Cash to the coin, with and without an income
 --   hc_chest_props          the chests' own pieces read with a DERIVED property list (X.derived: the mock's class tables
 --                           and the values written; X.PROPS stays the world view's list elsewhere, why: at X.derived);
 --                           can fail: a property outside X.PROPS on chest 2 alone is seen by chestLooks and the view
 --   hc_chest_pin also counts every form that reaches Dg.chestServerStart / Dg.chestInput (pcall(f), task.spawn(f), an
---                           alias, a method, a string key), with a can-fail line
+--                           alias, a method, a string key), with a can-fail line; (fix round 4) one-line functions too
 -- The statistical legs (chi-square at p = 1e-4) read the mock's deterministic streams (Random.new() auto-seeds from a
 -- counter and the mock clock; the mock GUID reads math.random), so their numbers depend on which scenarios ran before
 -- and in what order; each list is repeatable. A red of one of those statistical legs on a new suite order is about 1 in
@@ -2175,9 +2176,10 @@ local function serverScenarios()
 		if not T.check(e ~= nil, "(setup) view edge: EventService's Double Rewards schedule can be read (SecondsUntil / GetDouble)") then
 			return
 		end
-		-- a running hour first ends (its end is an edge too), so the next edge is a start
+		-- a running hour first ends (its end is an edge too), so the next edge is a start; (fix round 4) a start closer than
+		-- X.EDGE_AHEAD is run past too, with its hour (the scenario entered less than 55 s before one was red on the setup line)
 		local guard = 0
-		while e and X.drOn() and guard < 3 do
+		while e and (X.drOn() or e < X.EDGE_AHEAD) and guard < 4 do
 			Mock.Advance(e + 2, 1)
 			e = X.drEdge()
 			guard = guard + 1
@@ -2476,7 +2478,14 @@ local function serverScenarios()
 	-- (hc-small3) the same comparison with a Double Rewards start placed inside it (gate 4 critic's phase); the hour it
 	-- starts is ended after, so later scenarios find the clock's Double Rewards as the list left it
 	S.hc_chest_view_edge = H.scenario("hc_chest_view_edge", function(add)
-		local okV, errV = pcall(X.viewRun, add, X.edgeAhead)
+		local okV, errV = pcall(X.viewRun, add, function()
+			X.edgeAhead()
+			-- (fix round 4) from wherever the list left the clock: once more with that start only 20 s ahead
+			Mock.Advance(math.max(0, (X.drEdge() or 20) - 20), 0.5)
+			local e = X.drEdge()
+			T.check(e ~= nil and e < X.EDGE_AHEAD and not X.drOn(), "(setup) view edge: a Double Rewards start less than " .. X.EDGE_AHEAD .. " s ahead", tostring(e))
+			X.edgeAhead()
+		end)
 		T.check(okV and (X.drDodged or 0) >= 1, "view edge: the comparison saw the Double Rewards start due inside it and ran past it first", tostring(X.drDodged))
 		local ev = H.req("server/Services/EventService")
 		if ev and X.drOn() then
@@ -2498,6 +2507,15 @@ local function serverScenarios()
 		local Q = add(H.player("FloorMate", 0))
 		local function wallet(p)
 			return { Cash = ds.GetCash(p) or 0, Tokens = ds.GetTokens(p) or 0, Gems = ds.GetGems(p) or 0 }
+		end
+		-- (fix round 4) a Cash chest's amount to the coin: Seconds of the picker's income, at least the catalog's Amount, then the
+		-- store's multiplier (none for these players). `income` = the income a leg below gives everybody (nil: the real one)
+		local TS = H.St().deps.TycoonService
+		local mult = H.St().deps.Multipliers
+		local realIncome = TS.IncomePerSecond
+		local function cashOf(p, drop)
+			local a = math.max(drop.Amount, math.floor((TS.IncomePerSecond(p) or 0) * (drop.Seconds or 30)))
+			return mult and mult.Cash(p, a, "Chest") or a
 		end
 		-- one chest: `p` picks chest `slot` by hand (the remote), or ("auto") leaves the run with a chest owed; returns
 		-- rolled-right, paid-right, the line
@@ -2529,7 +2547,9 @@ local function serverScenarios()
 					local d = w1[kind] - w0[kind]
 					if kind == want.Kind then
 						if kind == "Cash" then
-							okPay = okPay and msg.Amount >= want.Amount and d == msg.Amount
+							local exact = cashOf(p, want)
+							okPay = okPay and msg.Amount == exact and d == exact
+							line = line .. fmt(", Cash due %s", tostring(exact))
 						else
 							okPay = okPay and msg.Amount == want.Amount and d == want.Amount
 						end
@@ -2599,6 +2619,44 @@ local function serverScenarios()
 			end
 			advance(0.1)
 		end
+		-- (fix round 4) one more run, floor 2, its four inputs pinned to Cash (server-only run table, as hc_chest_odds pins them): the
+		-- member and the leader each pick by hand with no income (the catalog's Amount) and with an income that pays more
+		local cashRun = H.padRun({ L, Q }, 2)
+		if not T.check(cashRun ~= nil, "(setup) member floors: a party of two on floor 2, its chests pinned to Cash") then
+			return
+		end
+		local pinned, x = {}, 0
+		while x < 100000 and #pinned < SLOTS do
+			x = x + 1
+			if real(2, x).Kind == "Cash" then
+				pinned[#pinned + 1] = x
+			end
+		end
+		cashRun.ChestIn = pinned
+		H.toTreasure(cashRun)
+		local cash, cashLines, over = #pinned == SLOTS, {}, 0
+		local okC, errC = pcall(function()
+			for slot, st in ipairs({ { Q, L, 0 }, { L, Q, 0 }, { Q, L, 123.37 }, { L, Q, 77.7 } }) do
+				local p, other, income = st[1], st[2], st[3]
+				TS.IncomePerSecond = function()
+					return income
+				end
+				cashRun.Chests[p.UserId] = "Closed"
+				local r, pOk, line = chestOf(cashRun, p, other, slot)
+				cash = cash and r and pOk
+				over = over + (cashOf(p, real(2, pinned[slot])) > real(2, pinned[slot]).Amount and 1 or 0)
+				cashLines[#cashLines + 1] = fmt("income %s: %s", tostring(income), line)
+			end
+		end)
+		TS.IncomePerSecond = realIncome
+		for _, p in ipairs({ Q, L }) do
+			H.DGS().Quit(p)
+		end
+		advance(0.1)
+		T.info("*hc_chest_member_floors, Cash: " .. table.concat(cashLines, " | "))
+		T.check(okC and cash and #cashLines == SLOTS, "member floors: a Cash chest pays the member and the leader exactly Seconds of the picker's income, at least the catalog's Amount, to the coin (the message and the wallet)",
+			tostring(errC) .. " " .. table.concat(cashLines, " | "))
+		T.check(over == 2, "member floors: (setup) two of the four Cash chests paid by income, two by the catalog's Amount", tostring(over))
 		T.info("*hc_chest_member_floors: " .. table.concat(lines, " | "))
 		T.check(rolls, "member floors: every chest picked on floors 1, 2 and 5, by the leader and by the MEMBER (by hand, and the member's auto pick when leaving), rolls exactly its run's own input of that chest (run.ChestIn), once, on its own floor",
 			table.concat(lines, " | "))
@@ -2843,6 +2901,12 @@ local function serverScenarios()
 			end
 			return c
 		end
+		-- (fix round 4) what a line of code reaches: its literal calls and its references in any form. A definition's own line counts
+		-- too, without the name it defines (a one-line `function Dg.x() Dg.chestServerStart() end` hid its call)
+		local function reaches(codeLine, rawLine, name)
+			local c = codeLine:gsub("^(%s*function )Dg[%.:]" .. name .. "(%s*%()", "%1%2")
+			return count(c, "Dg." .. name .. "("), refs(c, rawLine, name)
+		end
 		local startRefs, inputRefs = 0, 0
 		local outside, inside, startCalls, inputCalls, fireClient, fireAll = {}, 0, 0, 0, 0, 0
 		local remoteNames = {}
@@ -2854,12 +2918,9 @@ local function serverScenarios()
 			elseif hit then
 				inside = inside + 1
 			end
-			if not c:find("^function ") then
-				startCalls = startCalls + count(c, "Dg.chestServerStart(")
-				inputCalls = inputCalls + count(c, "Dg.chestInput(")
-				startRefs = startRefs + refs(c, raw[i], "chestServerStart")
-				inputRefs = inputRefs + refs(c, raw[i], "chestInput")
-			end
+			local sc, sr = reaches(c, raw[i], "chestServerStart")
+			local ic, ir = reaches(c, raw[i], "chestInput")
+			startCalls, startRefs, inputCalls, inputRefs = startCalls + sc, startRefs + sr, inputCalls + ic, inputRefs + ir
 			fireClient = fireClient + count(c, "FireClient") + count(c, "InvokeClient")
 			fireAll = fireAll + count(c, "FireAllClients")
 			if c:find("getRemote(", 1, true) or c:find("Remotes.Get", 1, true) then
@@ -2908,6 +2969,12 @@ local function serverScenarios()
 		end
 		T.check(seenForms == #forms and refs("Dg.chestServerStarted()", "Dg.chestServerStarted()", "chestServerStart") == 0,
 			"pin: (the count can fail) each of pcall(Dg.chestServerStart), task.spawn(...), an alias, Dg:chestServerStart(), Dg[\"chestServerStart\"] counts once; a longer name does not", seenForms .. " of " .. #forms)
+		local oneC, oneR = reaches("function Dg.again() Dg.chestServerStart() end", "function Dg.again() Dg.chestServerStart() end", "chestServerStart")
+		local twoC, twoR = reaches("function Dg.again() pcall(Dg.chestServerStart) end", "function Dg.again() pcall(Dg.chestServerStart) end", "chestServerStart")
+		local defC, defR = reaches("function Dg.chestServerStart()", "function Dg.chestServerStart()", "chestServerStart")
+		T.check(oneC == 1 and oneR == 1 and twoC == 0 and twoR == 1 and defC == 0 and defR == 0,
+			"pin: (the count can fail) a one-line function that calls Dg.chestServerStart (or passes it to pcall) counts once, the function's own definition line does not",
+			fmt("%d/%d, %d/%d, %d/%d", oneC, oneR, twoC, twoR, defC, defR))
 		T.check(fireClient == PIN.fireClient and fireAll == PIN.fireAll and table.concat(names, ",") == PIN.remotes,
 			"pin: DungeonService sends to clients at exactly its two FireClient sites (DungeonState, Notify: what hc_chest_view compares), never FireAllClients, and gets no remote but DungeonRequest, DungeonState and Notify",
 			fmt("FireClient %d, FireAllClients %d, remotes %s", fireClient, fireAll, table.concat(names, ",")))
