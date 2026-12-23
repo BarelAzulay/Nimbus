@@ -266,6 +266,31 @@ local function clientScenarios()
 		KC.advance(0.6)
 	end
 
+	-- (fix round 1) the widths Roblox draws: a face's em is TextSize / (its ascender + descender). The toast label is Nunito
+	-- ExtraBold (/ 1.364; the advances below), Theme.Measure asks TextService for Builder Sans Bold (/ 1.26) and widens it x 1.06,
+	-- so a label draws 0.86 to 0.92 of the measure. Checked on the 57 live TextBounds of
+	-- .superpowers/slop-audit/playtest-1128/studio/toast_log_1274x580.txt (rms 1.07 px: evidence/toast33/
+	-- o1look_text_scale_calibration.txt). WIDE = true: the older smoke scale (both at 1 em: a label the size of the measure
+	-- less its spare, about 1.25 of what Roblox draws), which takes 2 lines far more often
+	local NUNITO_EB = { 279, 260, 481, 600, 600, 954, 745, 256, 382, 382, 454, 600, 260, 440, 260, 331, 600, 600, 600, 600, 600, 600, 600, 600, 600, 600, 260, 260, 600, 600, 600, 468,
+		952, 753, 695, 684, 774, 605, 570, 742, 780, 297, 372, 688, 573, 876, 753, 796, 664, 796, 696, 641, 632, 743, 727, 1120, 685, 631, 615, 377, 331, 377, 600, 500, 500, 557, 610, 478,
+		610, 549, 382, 615, 595, 268, 273, 558, 333, 889, 595, 589, 610, 610, 412, 492, 404, 590, 534, 861, 559, 533, 480, 414, 302, 414, 600 }
+	local WIDE = false
+	local function drawnW(text, size)
+		local em = 0
+		for ch in tostring(text):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+			local b = ch:byte()
+			em = em + ((#ch == 1 and b >= 32 and b <= 126) and NUNITO_EB[b - 31] / 1000 or 0.6)
+		end
+		return em * (tonumber(size) or 14) / 1.364
+	end
+	local function faceName(font)
+		return (typeof(font) == "EnumItem" and font.Name) or tostring(font)
+	end
+	local function faceScale(font)
+		local n = faceName(font)
+		return (WIDE and 1) or (n:find("^BuilderSans") and 1 / 1.26) or (n == "FredokaOne" and 1 / 1.21) or 1
+	end
 	-- the real text widths: Theme.Measure at the faces' advance widths (with each role's spare: the strict measure the
 	-- pitch's mock used), and the labels wrap at the real widths (TextBounds / TextFits) -> restore()
 	local function up(fn, name)
@@ -304,6 +329,7 @@ local function clientScenarios()
 					end
 				end
 				local w = typeof(font) == "EnumItem" and SmokeCommon.RealWidth(text, tonumber(size) or 14, font, true) or nil
+				w = w and w * faceScale(font)
 				if w then
 					return Vector2.new(math.ceil(w * spare), tonumber(size) or 14)
 				end
@@ -318,7 +344,10 @@ local function clientScenarios()
 			local size = tonumber(inst.TextSize) or 14
 			local font = (type(Theme.FontOf) == "function" and Theme.FontOf(inst)) or inst.Font
 			local function width(s)
-				return SmokeCommon.RealWidth(s, size, font) or (#s * size * 0.5)
+				if not WIDE and faceName(font):find("^BuilderSans") then
+					return drawnW(s, size) -- (a reading label: its face is Nunito ExtraBold, FontOf gives the Enum fallback)
+				end
+				return (SmokeCommon.RealWidth(s, size, font) or (#s * size * 0.5)) * faceScale(font)
 			end
 			local space = width(" ")
 			local maxW, lines = 0, 0
@@ -358,7 +387,17 @@ local function clientScenarios()
 		Mock.TextExtent = realExtent
 		Mock.GuiEpoch = (Mock.GuiEpoch or 0) + 1
 		flush()
+		-- (the controller keeps the widths it read: another scale here is another font there)
+		local function forget()
+			local nc = client("Controllers/NotifyController")
+			local SLt = nc and nc.StripText and up(nc.StripText, "SL")
+			if SLt and SLt.wMemo then
+				SLt.wMemo, SLt.wN = {}, 0
+			end
+		end
+		forget()
 		return function()
+			forget()
 			if index then
 				debug.setupvalue(measureContent, index, original)
 			end
@@ -375,34 +414,22 @@ local function clientScenarios()
 		local ok, m = pcall(Theme.Measure, text, "Toast", 18)
 		return (ok and typeof(m) == "Vector2") and m.X or (#text * 9)
 	end
-	-- `text` wrapped greedily at `room` design px by the strict one-line widths -> its lines
-	local function wrapStrict(text, room)
-		local lines, cur = {}, ""
-		for word in tostring(text):gmatch("%S+") do
-			local try = (cur == "") and word or (cur .. " " .. word)
-			if cur == "" or strictW(try) <= room then
-				cur = try
-			else
-				lines[#lines + 1] = cur
-				cur = word
-			end
+	-- (fix round 1) a text's one-line width as the toast label draws it (design px), in the scale in use
+	local function ownW(text)
+		if WIDE then
+			return strictW(text) / math.max(1, shared("Theme").MeasureSpare.Toast or 1)
 		end
-		if cur ~= "" then
-			lines[#lines + 1] = cur
-		end
-		return lines
+		return drawnW(text, 18)
 	end
 	local function words(s)
 		return select(2, tostring(s):gsub("%S+", ""))
 	end
-	-- (render check head2 R1) `text` wrapped as the label wraps it: the strict widths less Theme.MeasureSpare (the real width;
-	-- the strict measure widens it, so a label can wrap looser: "Biscuit Bear reached Lv / 4!")
+	-- `text` wrapped as the label wraps it (greedy, by its own one-line widths) -> its lines
 	local function wrapOwn(text, room)
-		local spare = math.max(1, shared("Theme").MeasureSpare.Toast or 1)
 		local lines, cur = {}, ""
 		for word in tostring(text):gmatch("%S+") do
 			local try = (cur == "") and word or (cur .. " " .. word)
-			if cur == "" or strictW(try) / spare <= room then
+			if cur == "" or ownW(try) <= room + 0.01 then
 				cur = try
 			else
 				lines[#lines + 1] = cur
@@ -413,6 +440,32 @@ local function clientScenarios()
 			lines[#lines + 1] = cur
 		end
 		return lines
+	end
+	local function loneEnd(lines)
+		local n = #lines
+		return n >= 2 and words(lines[n]) == 1 and words(lines[n - 1]) >= 3
+	end
+	-- a label `full` design px wide whose text ends on a lone word that a narrowing of up to `most` px mends with room to
+	-- spare (1.5 px each way), its line count kept
+	local function mendable(text, full, most)
+		local n = #wrapOwn(text, full)
+		if not loneEnd(wrapOwn(text, full)) then
+			return false
+		end
+		for cut = 1, math.floor(most) do
+			local good = true
+			for _, off in ipairs({ -1.5, 0, 1.5 }) do
+				local again = wrapOwn(text, full - cut + off)
+				if #again > n then
+					return false
+				end
+				good = good and #again == n and not loneEnd(again)
+			end
+			if good then
+				return true
+			end
+		end
+		return false
 	end
 	-- the lines a label's text takes at its own width (the label's own wrap: Mock.TextExtent, real widths when realText is on)
 	local function labelLines(l)
@@ -467,6 +520,9 @@ local function clientScenarios()
 		end,
 		dungeon = function()
 			KC.toClient("OpenPanel", "Dungeon", { Floor = 3 })
+		end,
+		settings = function()
+			KC.toClient("OpenPanel", "Settings", nil)
 		end,
 	}
 
@@ -652,32 +708,17 @@ local function clientScenarios()
 		if n > 2 and x.Slim then
 			bad[#bad + 1] = n .. " lines"
 		end
-		if x.Slim and x.Label then
-			local lines = wrapStrict(text, designW(x.Label))
-			if #lines == 2 and words(lines[2]) == 1 and words(lines[1]) >= 3 then
-				bad[#bad + 1] = "ends on the lone word '" .. lines[2] .. "'"
-			end
-			-- (a lone word no narrowing mends, the line count kept, is let be: "1/5 +25 Cloud / Tokens", where "Cloud Tokens" is
-			-- as wide as "1/5 +25 Cloud")
+		if x.Slim and x.Label and n <= 2 then
+			-- (fix round 1) by the label's own wrap, in the face it draws: no lone last word a narrowing mends, none a narrowing
+			-- made, and a 2-line box only for words that do not fit one line
+			local narrow = tonumber(x.Card:GetAttribute("Narrow")) or 0
+			local full = designW(x.Label) + narrow
 			local own = wrapOwn(text, designW(x.Label))
-			if #own == 2 and words(own[2]) == 1 and words(own[1]) >= 3 then
-				local full = designW(x.Label) + (tonumber(x.Card:GetAttribute("Narrow")) or 0)
-				local mend = false
-				for cut = 1, math.floor(full / 2) do
-					local again = wrapOwn(text, full - cut)
-					if #again ~= 2 then
-						break
-					end
-					if words(again[2]) >= 2 then
-						mend = true
-						break
-					end
-				end
-				if mend then
-					bad[#bad + 1] = fmt("ends on the lone word '%s' by the label's own wrap (label %.1f design px, narrowed %s)", own[2], designW(x.Label), tostring(x.Card:GetAttribute("Narrow")))
-				else
-					T.info(fmt("'%s': ends on '%s' by the label's own wrap; no narrowing mends it (2 lines kept)", text, own[2]))
-				end
+			if loneEnd(own) and (narrow > 0 or mendable(text, full, full / 2)) then
+				bad[#bad + 1] = fmt("ends on the lone word '%s' by the label's own wrap (label %.1f design px, narrowed %g)", own[#own], designW(x.Label), narrow)
+			end
+			if x.Lines == 2 and ownW(text) <= full - 2 then
+				bad[#bad + 1] = fmt("a 2-line box for words that fit one line (%.1f in %.1f design px)", ownW(text), full)
 			end
 		end
 		return bad
@@ -693,6 +734,146 @@ local function clientScenarios()
 		return toasts()
 	end
 
+	-- every card in the notify gui, the leaving ones too -> { { Of, Text, Box, A (its face's transparency), Leaving, Card } }
+	local function cards()
+		local out = {}
+		local gui = pg():FindFirstChild("NimbusNotify")
+		for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+			if d.Name == "Toast" and d:IsA("GuiObject") and shown(d) then
+				local l = d:FindFirstChild("Text")
+				out[#out + 1] = { Card = d, Text = l and tostring(l.Text) or "", Of = d:GetAttribute("StripOf") or (l and tostring(l.Text)) or "",
+					Box = rect(d), A = d.BackgroundTransparency, Leaving = d:GetAttribute("Leaving") == true }
+			end
+		end
+		return out
+	end
+	-- fn() in a climb of n climbers (MatchState), or on the portal pad (n = "party"), put back after
+	local function inClimb(n, fn)
+		local Config = shared("Config")
+		local ALL = { { UserId = lp.UserId, Name = lp.Name, Health = 0.45, Downed = false, Finished = false, Tokens = 3 },
+			{ UserId = 77, Name = "Buddy", Health = 0.8, Downed = false, Finished = false, Tokens = 4 },
+			{ UserId = 78, Name = "Cloudy", Health = 0.6, Downed = false, Finished = false, Tokens = 1 },
+			{ UserId = 79, Name = "Mia", Health = 0.6, Downed = false, Finished = false, Tokens = 1 } }
+		if n == "party" then
+			KC.toClient("PartyState", { PortalId = "Obby", Level = "Medium", Stars = 2, LeaderUserId = lp.UserId, DifficultyName = "Medium",
+				Players = { { UserId = lp.UserId, Name = lp.Name }, { UserId = 77, Name = "Buddy" } }, Max = 4, Countdown = 25, Locked = false })
+		else
+			lp:SetAttribute(Config.Attr.InMatch, true)
+			local st = KC.matchState({})
+			st.Members = {}
+			for i = 1, n do
+				st.Members[i] = ALL[i]
+			end
+			KC.toClient("MatchState", st)
+		end
+		KC.advance(2.5)
+		local ok, err = pcall(fn)
+		if n == "party" then
+			KC.toClient("PartyState", nil)
+		else
+			KC.toClient("MatchState", nil)
+			lp:SetAttribute(Config.Attr.InMatch, false)
+		end
+		KC.advance(0.6)
+		if not ok then
+			error(err, 0)
+		end
+	end
+	-- the HUD parts a line may not lie on in a climb -> problems (the vitals bar, the match and party panels, the coins)
+	local function hudOver(x)
+		local out = {}
+		local hud = pg():FindFirstChild("NimbusHud")
+		for _, n in ipairs({ "Vitals", "MatchPanel", "PartyPanel", "TopRight", "CurrencyStack" }) do
+			local o = hud and hud:FindFirstChild(n, true)
+			if o and o:IsA("GuiObject") and shown(o) and o.AbsoluteSize.X > 4 and o.AbsoluteSize.Y > 4 and draws(o) and air(x.Ink, rect(o)) < 0 then
+				out[#out + 1] = fmt("%s %s", n, show(rect(o)))
+			end
+		end
+		local gui = hud
+		local function at2(name)
+			local v = gui and gui:GetAttribute(name)
+			return type(v) == "number" and v or 0
+		end
+		-- (the corners HudController publishes, gui px)
+		local dy = (gui and not gui.IgnoreGuiInset) and (Mock.TopInset or 0) or 0
+		if at2("TopLeftRight") > 0 and x.Box.X < at2("TopLeftRight") and x.Box.Y - dy < at2("TopLeftBottom") then
+			out[#out + 1] = fmt("the top-left card (to %.0f,%.0f)", at2("TopLeftRight"), at2("TopLeftBottom") + dy)
+		end
+		if at2("TopRightLeft") > 0 and x.Box.R > at2("TopRightLeft") and x.Box.Y - dy < at2("TopRightBottom") then
+			out[#out + 1] = fmt("the coins (from %.0f, to %.0f)", at2("TopRightLeft"), at2("TopRightBottom") + dy)
+		end
+		return out
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_match (fix round 1): a climb. Under the top-left match card the top home stood on the climber's vitals (3 or 4
+	-- climbers) or in the middle of the view (1 or 2) on phones 640 to 812 wide
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_match = guarded("hc_t33_match", function()
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 720, 360 }, { 736, 414 }, { 740, 360 }, { 780, 360 }, { 800, 360 }, { 812, 375 }, { 844, 390 }, { 851, 393 }, { 896, 414 },
+			{ 932, 430 } }) do
+			local gate = sz[1] == 640 or sz[1] == 667 or sz[1] == 780 or sz[1] == 800 or sz[1] == 844
+			for _, n in ipairs(gate and { 1, 2, 3, 4 } or { 1, 4 }) do
+				at(sz[1], sz[2], "t33 climb of " .. n, function(tag)
+					withTutorial("off", function()
+						inClimb(n, function()
+							local place = nil
+							for _, key in ipairs({ "tok25", "tok30p", "cp", "lv" }) do
+								local x = one(key)[1]
+								if T.check(x ~= nil, tag .. " " .. key .. ": the line shows") then
+									T.info(tag .. " " .. key .. ": " .. describe(x))
+									local bad = wholeLine(x)
+									for _, b in ipairs(clearOf(x)) do
+										bad[#bad + 1] = b
+									end
+									for _, b in ipairs(hudOver(x)) do
+										bad[#bad + 1] = b
+									end
+									if not onScreen(x.Box, sz[1], sz[2]) then
+										bad[#bad + 1] = "off the screen"
+									end
+									-- the middle of the view, where the climber stands: 35 % to 65 % of the width, 35 % to 72 % of the height
+									if x.Box.X < sz[1] * 0.65 - 1 and x.Box.R > sz[1] * 0.35 + 1 and x.Box.B > sz[2] * 0.35 and x.Box.Y < sz[2] * 0.72 then
+										bad[#bad + 1] = "in the middle of the view"
+									end
+									T.check(x.Slim and #bad == 0, tag .. " " .. key .. ": the slim line is whole, clear of the vitals, the keys, the HUD's cards and the middle of the view",
+										describe(x) .. ": " .. table.concat(bad, "; "))
+									place = place or x.Box
+									T.check(near(place.X, x.Box.X) and near(place.Y, x.Box.Y) and near(place.R, x.Box.R), tag .. " " .. key .. ": every toast at the same place", show(x.Box) .. " / " .. show(place))
+								end
+								clear()
+							end
+						end)
+					end)
+				end)
+			end
+		end
+		-- the portal pad (the party panel up): no toast on RUN or the vitals where the screen has another place
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 720, 360 }, { 740, 360 }, { 780, 360 }, { 800, 360 }, { 844, 390 } }) do
+			at(sz[1], sz[2], "t33 pad", function(tag)
+				withTutorial("off", function()
+					inClimb("party", function()
+						local x = one("tok25")[1]
+						if T.check(x ~= nil, tag .. ": the line shows") then
+							local h = pg():FindFirstChild("NimbusHud")
+							T.info(fmt("%s: %s; top-left card to %s,%s; coins from %s to %s (gui px)", tag, describe(x), tostring(h and h:GetAttribute("TopLeftRight")), tostring(h and h:GetAttribute("TopLeftBottom")),
+								tostring(h and h:GetAttribute("TopRightLeft")), tostring(h and h:GetAttribute("TopRightBottom"))))
+							local bad = wholeLine(x)
+							for _, b in ipairs(clearOf(x)) do
+								bad[#bad + 1] = b
+							end
+							for _, b in ipairs(hudOver(x)) do
+								bad[#bad + 1] = b
+							end
+							T.check(x.Slim and #bad == 0, tag .. ": the slim line is whole and clear of the keys, the vitals and the HUD's cards", describe(x) .. ": " .. table.concat(bad, "; "))
+						end
+					end)
+				end)
+			end)
+		end
+		KC.flushErrors("hc_t33_match")
+	end)
+
 	------------------------------------------------------------------------------------------------------------------
 	-- hc_t33_home_top
 	------------------------------------------------------------------------------------------------------------------
@@ -702,7 +883,9 @@ local function clientScenarios()
 			return
 		end
 		local x = xs[1]
-		T.check(x.Slim and x.Home == "top", tag .. ": (part 1) the slim line at the top home (FightStrip, SlimHome 'top')", describe(x))
+		-- (fix round 1: at 568x320 the 200 px line stood 2.4 px from the menu column's fold tab: the column's slot, 190 px, same row)
+		local slot = w == 568 and x.Home == "slot"
+		T.check(x.Slim and (x.Home == "top" or slot), tag .. ": (part 1) the slim line at the top home (FightStrip, SlimHome 'top')", describe(x))
 		T.check(onScreen(x.Box, w, h), tag .. ": the line is inside the screen", show(x.Box))
 		local bad = clearOf(x)
 		T.check(#bad == 0, tag .. ": the line keeps 4 px of ink off the keys, the menu tiles and the vitals", table.concat(bad, "; "))
@@ -710,7 +893,7 @@ local function clientScenarios()
 			T.check(near(x.Box.X, pin[1]) and near(x.Box.Y, pin[2]) and near(x.Box.R, pin[3]) and near(x.Box.B - x.Box.Y, 32),
 				tag .. fmt(": the pitch's box %d,%d..%d,%d (32 tall: one line), +-0.5", pin[1], pin[2], pin[3], pin[2] + 32), show(x.Box))
 		else
-			T.check(near(x.Box.R - x.Box.X, 200) and near(x.Box.Y, 70) and near(x.Box.B - x.Box.Y, 32), tag .. ": the top home's rule: the column's width (250 design px at 0.8: 200 px) at the top edge (y 70), one line (32 px)",
+			T.check(near(x.Box.R - x.Box.X, slot and 190 or 200) and near(x.Box.Y, 70) and near(x.Box.B - x.Box.Y, 32), tag .. ": the top home's rule: the column's width (250 design px at 0.8: 200 px) at the top edge (y 70), one line (32 px)",
 				show(x.Box))
 		end
 	end
@@ -842,8 +1025,19 @@ local function clientScenarios()
 		local hud = pg():FindFirstChild("NimbusHud")
 		local v = hud and hud:FindFirstChild("Vitals", true)
 		if rule0 and v and shown(v) and v.AbsoluteSize.X > 4 and rule0.Y + 32 + 2 + MIN_GAP > ink(v).Y then
-			T.info(fmt("%s: the dock home's line would reach the vitals (%s): the column as built: %s", tag, show(ink(v)), describe(x)))
-			T.check(not x.Slim or x.Home ~= "dock", tag .. ": where the dock home's line would meet the vitals the column stays as built", describe(x))
+			-- (fix round 1, "B+ everywhere": it was the old card with the stats) the slim line in the column's own slot
+			local bad = wholeLine(x)
+			for _, b in ipairs(clearOf(x)) do
+				bad[#bad + 1] = b
+			end
+			for _, d in ipairs(openDocks()) do
+				if air(x.Ink, d) < MIN_GAP - 0.05 then
+					bad[#bad + 1] = fmt("window %s (%.1f)", show(d), air(x.Ink, d))
+				end
+			end
+			T.info(fmt("%s: the dock home's line would reach the vitals (%s): %s", tag, show(ink(v)), describe(x)))
+			T.check(x.Slim and x.Home == "slot" and onScreen(x.Box, w, h) and #bad == 0, tag .. ": where the dock home's line would meet the vitals, the slim line in the column's slot, whole and clear",
+				describe(x) .. ": " .. table.concat(bad, "; "))
 			return
 		end
 		T.check(x.Slim and x.Home == "dock", tag .. ": (part 1) the slim line at the dock home (FightStrip, SlimHome 'dock')", describe(x))
@@ -867,8 +1061,9 @@ local function clientScenarios()
 		T.check(onScreen(x.Box, w, h) and #bad == 0, tag .. ": inside the screen, 4 px of ink off the window, the keys and the menu tiles", table.concat(bad, "; "))
 	end
 	S.hc_t33_home_dock = guarded("hc_t33_home_dock", function()
-		for _, sz in ipairs({ { 568, 320 }, { 640, 360 }, { 667, 375 }, { 736, 414 }, { 780, 360 }, { 720, 360 }, { 740, 360 }, { 800, 360 }, { 844, 390 } }) do
-			for _, win in ipairs({ "feed", "garden", "index", "dungeon" }) do
+		for _, sz in ipairs({ { 568, 320 }, { 640, 360 }, { 667, 375 }, { 736, 414 }, { 780, 360 }, { 720, 360 }, { 740, 360 }, { 800, 360 }, { 844, 390 },
+			{ 851, 393 }, { 896, 414 }, { 926, 428 }, { 932, 430 } }) do
+			for _, win in ipairs({ "feed", "garden", "index", "dungeon", "settings" }) do
 				at(sz[1], sz[2], "t33 dock " .. win, function(tag)
 					withTutorial("off", function()
 						WINDOWS[win]()
@@ -880,10 +1075,92 @@ local function clientScenarios()
 						T.info(tag .. ": " .. (xs[1] and describe(xs[1]) or "no line"))
 						if T.check(#xs == 1, tag .. ": one line shows", tostring(#xs)) then
 							checkDock(tag, sz[1], sz[2], xs[1], win == "feed" and DOCK_PINS[sz[1] .. "x" .. sz[2]] or nil)
+							-- (fix round 1) it shows and goes in its place: a slide would cross the window
+							T.check(xs[1].Card:GetAttribute("InPlace") == true, tag .. ": the line shows in its place beside the window (no slide)")
 						end
+						clear()
+						local lv = one("lv")[1]
+						local bad = lv and wholeLine(lv) or { "no line" }
+						T.check(lv ~= nil and lv.Slim and #bad == 0, tag .. ": a level-up is the slim line too, no stats", (lv and describe(lv) or "") .. ": " .. table.concat(bad, "; "))
 					end)
 				end)
 			end
+		end
+		-- (fix round 1) the menu column folded away beside a window: no menu tiles to stand under, still the slim line, one at a time
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 }, { 844, 390 }, { 896, 414 } }) do
+			for _, win in ipairs({ "feed", "index" }) do
+				at(sz[1], sz[2], "t33 dock folded menu " .. win, function(tag)
+					withTutorial("off", function()
+						local MC = client("Controllers/MenuController")
+						MC.SetColumnCollapsed(true)
+						KC.advance(1)
+						WINDOWS[win]()
+						KC.advance(1.5)
+						send("lv", 6)
+						KC.advance(0.3)
+						send("poor", 6)
+						KC.advance(0.9)
+						local xs = toasts()
+						local x = xs[1]
+						local bad = x and wholeLine(x) or { "no line" }
+						for _, b in ipairs(x and clearOf(x) or {}) do
+							bad[#bad + 1] = b
+						end
+						for _, d in ipairs(x and openDocks() or {}) do
+							if air(x.Ink, d) < MIN_GAP - 0.05 then
+								bad[#bad + 1] = fmt("window %s (%.1f)", show(d), air(x.Ink, d))
+							end
+						end
+						T.info(tag .. ": " .. (x and describe(x) or "none"))
+						T.check(#xs == 1 and waiting() == 1 and x.Slim and #bad == 0, tag .. ": one slim line, whole and clear, the next one waiting",
+							fmt("%d shown, %d waiting; %s: %s", #xs, waiting(), x and describe(x) or "none", table.concat(bad, "; ")))
+						clear()
+						closeAll()
+						MC.SetColumnCollapsed(false)
+						KC.advance(1)
+					end)
+				end)
+			end
+		end
+		-- (fix round 1; owner decision 31's yielded path, mutant M2) the tutorial's lone tile beside a window, on every size: a line
+		-- that fits rests 4 px or more off the tile's place, also while the tile is aside (a window that opens under a line)
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 }, { 844, 390 }, { 896, 414 }, { 932, 430 } }) do
+			at(sz[1], sz[2], "t33 dock tile", function(tag)
+				withTutorial(14, function()
+					WINDOWS.feed()
+					KC.advance(1.6)
+					local g = guideParts()
+					local place = nil
+					for _, o in ipairs({ g.Main, g.Portrait, find(g.Root, "QuestStrip") }) do
+						if o and shown(o) and o.AbsoluteSize.X > 4 then
+							place = ink(o)
+							break
+						end
+					end
+					if not T.check(place ~= nil, tag .. ": (setup) the tutorial's guide shows beside the window") then
+						return
+					end
+					closeAll()
+					send("tok25", 8)
+					KC.advance(0.6)
+					WINDOWS.feed()
+					local near4, rests = 0, 0
+					local last = nil
+					for i = 1, 60 do
+						KC.advance(FRAME)
+						local x = toasts()[1]
+						if x and i > 25 then
+							rests = rests + 1
+							last = x
+							if air(x.Ink, place) < MIN_GAP - 0.05 then
+								near4 = near4 + 1
+							end
+						end
+					end
+					T.info(fmt("%s: the guide's place %s; the line %s", tag, show(place), last and describe(last) or "none"))
+					T.check(rests > 0 and near4 == 0, tag .. ": the line rests 4 px off the guide's place, also while the guide is aside", fmt("%d of %d frames within 4 px; %s", near4, rests, last and describe(last) or "none"))
+				end)
+			end)
 		end
 		-- a bare dock that keeps the thumbstick keeps the column
 		at(640, 360, "t33 dock bare", function(tag)
@@ -953,8 +1230,11 @@ local function clientScenarios()
 	------------------------------------------------------------------------------------------------------------------
 	S.hc_t33_home_keep = guarded("hc_t33_home_keep", function()
 		local lines = {}
+		-- (fix round 1) at the older smoke scale (the base record's) and at Roblox's widths, where "need $15K" is whole on one line
+		for _, wide in ipairs({ true, false }) do
+		WIDE = wide
 		for _, c in ipairs({ { 900, 600, false }, { 1024, 768, true }, { 1280, 720, false }, { 1920, 1080, false }, { 390, 844, true }, { 360, 640, true } }) do
-			atClient(c[1], c[2], c[3], "t33 keep" .. (c[3] and " touch" or ""), function(tag)
+			atClient(c[1], c[2], c[3], (wide and "t33 keep" or "t33 keep, real widths") .. (c[3] and " touch" or ""), function(tag)
 				withTutorial("off", function()
 					send("tok25", 8)
 					KC.advance(0.3)
@@ -970,9 +1250,22 @@ local function clientScenarios()
 					for i, x in ipairs(xs) do
 						lines[#lines + 1] = fmt("%s | toast %d %.1f,%.1f %.1fx%.1f '%s'", tag, i, x.Box.X, x.Box.Y, x.Box.R - x.Box.X, x.Box.B - x.Box.Y, x.Of)
 					end
+					if not wide then
+						for _, t in ipairs({ "Not enough Cash: need $15K", "Pebble Pup reached Lv 20: Ready to evolve! Power 312, Health 1.2K, Speed 98" }) do
+							clear()
+							KC.toClient("Notify", t, "bad", 8)
+							KC.advance(0.9)
+							for _, x in ipairs(toasts()) do
+								lines[#lines + 1] = fmt("%s | alone %.1f,%.1f %.1fx%.1f '%s'", tag, x.Box.X, x.Box.Y, x.Box.R - x.Box.X, x.Box.B - x.Box.Y, x.Of)
+								T.check(x.Label.TextFits ~= false, tag .. ": '" .. t .. "' is whole in its card", describe(x))
+							end
+						end
+					end
 				end)
 			end)
 		end
+		end
+		WIDE = false
 		if recordMode() then
 			local fh = io.open(RECORD .. ".new", "wb")
 			if fh then
@@ -1028,47 +1321,50 @@ local function clientScenarios()
 			end
 			table.insert(bySize[k], row)
 		end
-		for _, k in ipairs(order) do
-			local sz, home = k:match("^(%d+x%d+)|(%a+)$")
-			local w, h = sz:match("(%d+)x(%d+)")
-			w, h = tonumber(w), tonumber(h)
-			at(w, h, "t33 lines " .. home, function(tag)
-				withTutorial("off", function()
-					if home ~= "top" then
-						WINDOWS[home]()
-						KC.advance(1.5)
-					end
-					for _, row in ipairs(bySize[k]) do
-						local xs = one(row[3])
-						local x = xs[1]
-						local t2 = tag .. " '" .. row[4] .. "'"
-						if T.check(x ~= nil, t2 .. ": the line shows") then
-							T.info(t2 .. ": " .. describe(x))
-							-- (WAVE deviation D6) the pitch's card measure (toast33_mock ADV_WRAP 1.33, screen box less 34.6) is wider than
-							-- the game's strict measure (Theme.Measure: real widths x MeasureSpare 1.06, in the label's design px): where
-							-- the words fit the 1-line label by the game's measure the line is 1 line; every other row is the pitch's count
-							local room = designW(x.Card) - 2 * 6 - (22 + 6)
-							local want = row[5]
-							if want == 2 and strictW(row[4]) <= room then
-								want = 1
-								T.info(fmt("%s: restated 2 -> 1 line: strict %.1f <= room %.1f design px (the pitch's card measure drew 2)", t2, strictW(row[4]), room))
-							end
-							T.check(x.Slim and x.Text == row[4] and x.Lines == want, t2 .. fmt(": the slim line reads '%s' on %d line(s) (the pitch's count; the game's strict measure)", row[4], want), describe(x))
-							local bad = wholeLine(x)
-							T.check(#bad == 0, t2 .. ": whole (TextFits), no '...', no stats, at most 2 lines, no lone last word", table.concat(bad, "; "))
-							if x.Lines == 2 then
-								T.check(near(x.Box.B - x.Box.Y, 52), t2 .. ": a 2-line card is 52 px tall (65 design px at 0.8)", show(x.Box))
-							end
+		-- (fix round 1) at Roblox's widths and at the wider smoke scale: the page's "the build takes the line's height from the
+		-- real text size", so the pitch's 2-line rows (its strict card measure) are 1 line where the label holds the words
+		local two = { [true] = 0, [false] = 0 }
+		for _, wide in ipairs({ false, true }) do
+			WIDE = wide
+			for _, k in ipairs(order) do
+				local sz, home = k:match("^(%d+x%d+)|(%a+)$")
+				local w, h = sz:match("(%d+)x(%d+)")
+				w, h = tonumber(w), tonumber(h)
+				at(w, h, "t33 lines " .. home .. (wide and " (wide face)" or ""), function(tag)
+					withTutorial("off", function()
+						if home ~= "top" then
+							WINDOWS[home]()
+							KC.advance(1.5)
 						end
-						clear()
-					end
+						for _, row in ipairs(bySize[k]) do
+							local xs = one(row[3])
+							local x = xs[1]
+							local t2 = tag .. " '" .. row[4] .. "'"
+							if T.check(x ~= nil, t2 .. ": the line shows") then
+								T.info(t2 .. ": " .. describe(x))
+								local room = designW(x.Card) - 2 * 6 - (22 + 6)
+								local want = ownW(row[4]) <= room and 1 or 2
+								if want ~= row[5] then
+									T.info(fmt("%s: %d line(s), the pitch's card measure drew %d: the label draws %.1f of %.1f design px", t2, want, row[5], ownW(row[4]), room))
+								end
+								two[wide] = two[wide] + (want == 2 and 1 or 0)
+								T.check(x.Slim and x.Text == row[4] and x.Lines == want, t2 .. fmt(": the slim line reads '%s' on %d line(s): as many as the label draws", row[4], want), describe(x))
+								local bad = wholeLine(x)
+								T.check(#bad == 0, t2 .. ": whole (TextFits), no '...', no stats, at most 2 lines, no lone last word", table.concat(bad, "; "))
+								T.check(near(x.Box.B - x.Box.Y, x.Lines == 2 and 52 or 32), t2 .. ": 32 px tall on 1 line, 52 on 2 (65 design px at 0.8)", show(x.Box))
+							end
+							clear()
+						end
+					end)
 				end)
-			end)
+			end
 		end
+		WIDE = false
+		T.check(two[true] >= 5, "t33 lines: (the check can fail) the wider face takes 2 lines for at least 5 rows", tostring(two[true]))
 		-- (Review Focus 4) a 2-line line through a device-words change and a resize
 		at(640, 360, "t33 lines reword", function(tag)
 			withTutorial("off", function()
-				local xs = one("tok30p", 12)
+				local xs = one("Obsidian Phoenix left the garden and joined Team 2!", 12)
 				T.check(xs[1] ~= nil and xs[1].Lines == 2, tag .. ": (setup) a 2-line line", xs[1] and describe(xs[1]) or "none")
 				local steps = {
 					{ "keyboard", function()
@@ -1149,7 +1445,8 @@ local function clientScenarios()
 	-- hc_t33_lone_word (client world, the column)
 	------------------------------------------------------------------------------------------------------------------
 	S.hc_t33_lone_word = guarded("hc_t33_lone_word", function()
-		local corpus = { SAY.evo[1], SAY.max[1] }
+		local corpus = { SAY.evo[1], SAY.max[1], "Pet Index: Legendary complete! +2,000 Cloud Tokens", "Blossom Bunny reached Lv 10! Power 145, Health 710, Speed 130",
+			"Not enough Cloud Tokens: this fusion costs 1,500 Cloud Tokens" }
 		for _, s in ipairs(LIVE) do
 			corpus[#corpus + 1] = s
 		end
@@ -1163,35 +1460,24 @@ local function clientScenarios()
 						KC.advance(0.9)
 						local x = toasts()[1]
 						if x and x.Label then
+							-- (fix round 1) read from what the label draws: never cut, never a line more or a lone word made by the
+							-- narrowing, a lone word that a narrowing mends (1.5 px to spare) mended
 							local narrow = tonumber(x.Card:GetAttribute("Narrow")) or 0
 							local wNow = designW(x.Label)
 							local wFull = wNow + narrow
-							local full = wrapStrict(x.Text, wFull)
-							local n = #full
-							local lone = n >= 2 and words(full[n]) == 1 and words(full[n - 1]) >= 3
-							local fixable = false
-							if lone then
-								for cut = 1, 24 do
-									local again = wrapStrict(x.Text, wFull - cut)
-									if #again ~= n then
-										break
-									end
-									if words(again[n]) >= 2 then
-										fixable = true
-										break
-									end
-								end
-							end
+							local full, now = wrapOwn(x.Text, wFull), wrapOwn(x.Text, wNow)
+							local fixable = mendable(x.Text, wFull, 24)
 							if fixable then
 								found = found + 1
 							end
-							local nowLines = wrapStrict(x.Text, wNow)
-							local endsLone = #nowLines >= 2 and words(nowLines[#nowLines]) == 1 and words(nowLines[#nowLines - 1]) >= 3
 							if narrow > 24 + 1e-6 then
 								misses[#misses + 1] = fmt("%d narrowed %.1f > 24", i, narrow)
-							elseif fixable and (endsLone or #nowLines ~= n) then
-								misses[#misses + 1] = fmt("%d '%s' ends on '%s' (narrow %.1f; label %.1f design px, offset %g, abs %.1f, %d line(s))", i, x.Text,
-									nowLines[#nowLines], narrow, wNow, x.Label.Size.X.Offset, x.Label.AbsoluteSize.X, n)
+							elseif x.Label.TextFits == false or labelLines(x.Label) * 18 > x.Label.AbsoluteSize.Y / scaleOf(x.Label) + 0.5 then
+								misses[#misses + 1] = fmt("%d '%s' is cut: '%s' in a %.0f px row (narrow %g)", i, x.Text, table.concat(now, " / "), x.Label.AbsoluteSize.Y, narrow)
+							elseif #now > #full then
+								misses[#misses + 1] = fmt("%d the narrowing (%g) takes a line more: '%s' of '%s'", i, narrow, table.concat(now, " / "), table.concat(full, " / "))
+							elseif loneEnd(now) and (fixable or narrow > 0) then
+								misses[#misses + 1] = fmt("%d '%s' ends on '%s' (narrow %.1f; label %.1f design px)", i, x.Text, now[#now], narrow, wNow)
 							end
 						end
 						clear()
@@ -1740,7 +2026,7 @@ local function clientScenarios()
 			if key then
 				local r = rows[key]
 				if not r then
-					r = { First = t, Last = t, Key = key }
+					r = { First = t, Last = t, Key = key, Lines = x.Lines, Tier = x.Tier }
 					rows[key] = r
 					order[#order + 1] = key
 				end
@@ -1760,7 +2046,6 @@ local function clientScenarios()
 		-- S14: the Food Machine's burst
 		local BURST = { { "1/5 +25 Cloud Tokens", "token" }, { "2/5 Checkpoint 2/4 reached!", "good" }, { "3/5 Biscuit Bear reached Lv 4!", "good" },
 			{ "4/5 Not enough Cloud Tokens", "bad" }, { "5/5 Pebble Pup reached Lv 5!", "good" } }
-		local WANT = { 1.5, 2.5, 2.5, 2.5, 5.0 }
 		for _, sz in ipairs({ { 640, 360 }, { 667, 375 } }) do
 			at(sz[1], sz[2], "t33 queue S14", function(tag)
 				withTutorial("off", function()
@@ -1780,6 +2065,13 @@ local function clientScenarios()
 					end
 					T.check(table.concat(got, ",") == "1,2,3,4,5", tag .. ": (S14) all five show, in order, none lost", table.concat(got, ","))
 					local off = {}
+					-- (fix round 1: "2.0 s for one line, 2.5 s for 2 lines or a level-up": by the lines the label takes)
+					local WANT = { 1.5, 0, 0, 0, 5.0 }
+					for i = 2, 4 do
+						local r = rows[tostring(i)]
+						WANT[i] = (r and (r.Tier or r.Lines == 2)) and 2.5 or 2.0
+					end
+					T.check(WANT[2] == 2.0 and WANT[3] == 2.5, tag .. ": (setup) the burst has a one-line plain toast (2.0 s) and a level-up (2.5 s)", fmt("%g, %g", WANT[2], WANT[3]))
 					for i = 1, 5 do
 						local r = rows[tostring(i)]
 						local d = r and (r.Last - r.First + FRAME) or -1
@@ -1790,7 +2082,7 @@ local function clientScenarios()
 						end
 					end
 					T.info(tag .. ": dwells " .. table.concat(dw, ", "))
-					T.check(#off == 0, tag .. ": (part 4) the dwells 1.5, 2.5, 2.5, 2.5, 5.0 s (the page's B+ row; +- the fade)", table.concat(off, "; "))
+					T.check(#off == 0, tag .. ": (part 4) the dwells 1.5 s with four behind, then 2.0 s a plain line / 2.5 s a level-up or 2-line one, the last its own 5.0 s (+- the fade)", table.concat(off, "; "))
 				end)
 			end)
 		end
@@ -1945,7 +2237,7 @@ local function clientScenarios()
 				KC.toClient("Notify", "+30 Cloud Tokens (pets +5)", "token", 4)
 				KC.advance(0.6)
 				local x = toasts()[1]
-				T.check(x ~= nil and x.Of == "+60 Cloud Tokens (pets +10)" and x.Lines == 2, tag .. ": '+60 Cloud Tokens (pets +10)' on 2 lines at the top home",
+				T.check(x ~= nil and x.Text == "+60 Cloud Tokens (pets +10)" and #wholeLine(x) == 0, tag .. ": '+60 Cloud Tokens (pets +10)' whole at the top home",
 					x and describe(x) or "none")
 			end)
 		end)

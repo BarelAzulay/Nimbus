@@ -242,6 +242,145 @@ local STRIP_FORMS = {
 	{ "^Pet Index: (.-) complete! (.+)$", function(group, reward)
 		return { group .. " complete! " .. reward, reward }
 	end },
+	-- (lane hc-toast33 fix round 1) the rest of the sender families whose whole text does not fit 2 lines at every phone's home
+	-- (the inventory: WAVE_hc-toast33.md section 10; hc_t33_families pins each row to its sender's string): what matters of
+	-- each stays, never a stub. A text without a row shows whole where it fits (SL.options)
+	-- NotifyController C21: "Stormfang is ready to evolve!", "Frostling Penguin and 1 more are ready to evolve!"
+	{ "^(.-) and (%d+) more are ready to evolve!", function(name, more)
+		return { name .. " and " .. more .. " more are ready to evolve!", name .. " and " .. more .. " more can evolve!",
+			tostring((tonumber(more) or 0) + 1) .. " pets can evolve!" }
+	end },
+	{ "^(.-) is ready to evolve!", function(name)
+		return { name .. " is ready to evolve!", name .. " can evolve!" }
+	end },
+	-- PetCareService's refusal: "Biscuit Bear evolves at level 20 (Lv 4 now)"
+	{ "^(.-) evolves at level (%d+) %((.-)%)$", function(name, level, now)
+		return { name .. " evolves at level " .. level .. " (" .. now .. ")", "Evolves at level " .. level .. " (" .. now .. ")", "Evolves at level " .. level }
+	end },
+	-- BattleService's duel challenges
+	{ "^(.-) challenges you to a practice duel", function(who)
+		return { who .. " challenges you to a practice duel!", who .. " wants a practice duel!", "Practice duel challenge!" }
+	end },
+	{ "^(.-) challenges you to a duel!", function(who)
+		return { who .. " challenges you to a duel!", who .. " wants to duel!", "Duel challenge!" }
+	end },
+	{ "^You two dueled a lot lately: no trophies or rewards this time%.", function()
+		return { "No trophies or rewards: you two dueled a lot.", "No duel rewards this time." }
+	end },
+	{ "^Practice duel: (.-)'s team is far stronger%. No trophies or rewards%.", function(who)
+		return { "Practice duel, no rewards: " .. who .. " is far stronger.", "Practice duel: no rewards." }
+	end },
+	{ "^Your opponent (.-): the win counts, no rewards%.", function(what)
+		return { "Your opponent " .. what .. ": a win, no rewards.", "You win! No rewards." }
+	end },
+	{ "^Victory! Low%-trophy opponent: smaller trophy prize%. (.+)$", function(prize)
+		return { "Victory! " .. prize, prize }
+	end },
+	{ "^Victory! You two dueled a lot lately: no rewards this time%.", function()
+		return { "Victory! No rewards: you two dueled a lot.", "Victory! No rewards." }
+	end },
+	-- BattleService / EventService: the raid's lines
+	{ "^Boss defeated! (%a+) tier: (.+)$", function(tier, prize)
+		return { "Boss defeated! " .. tier .. " tier: " .. prize, "Boss defeated! " .. prize, prize }
+	end },
+	{ "^You sat out more than half the fight: no Boss Raid pet this time%.", function()
+		return { "You sat out half the fight: no raid pet.", "You sat out: no raid pet." }
+	end },
+	{ "^No raid reward this time: your pets never hit the boss%.", function()
+		return { "No raid reward: your pets never hit it.", "No raid reward this time." }
+	end },
+	{ "^The server is restarting: this (.-) does not count%.", function(what)
+		return { "Server restart: this " .. what .. " does not count.", "This " .. what .. " does not count." }
+	end },
+	{ "^(.-) won the event pet (.-)!$", function(who, pet)
+		return { who .. " won the event pet " .. pet .. "!", who .. " won " .. pet .. "!", who .. " won the event pet!" }
+	end },
+	-- DungeonService: "Floor 12: the Obsidian Phoenix got you in room 4. Train your team and try again!"
+	{ "^Floor (%d+): the (.-) got you in room (%d+)%.", function(floor, who, room)
+		return { "Floor " .. floor .. ": the " .. who .. " got you in room " .. room .. ".", "Floor " .. floor .. ": the " .. who .. " got you.",
+			"Floor " .. floor .. ": you fell in room " .. room .. "." }
+	end },
+	-- IndexService's reminder
+	{ "^You have an unclaimed Pet Index reward!", function()
+		return { "You have an unclaimed Pet Index reward!", "You have a Pet Index reward!", "Claim your Index reward!" }
+	end },
+	{ "^You have (%d+) unclaimed Pet Index rewards!", function(n)
+		return { "You have " .. n .. " unclaimed Pet Index rewards!", "You have " .. n .. " Pet Index rewards!", "Claim " .. n .. " Index rewards!" }
+	end },
+	-- TroveService
+	{ "^The Sky Trove paid you (%$%S+) and (%S+) Cloud Tokens!", function(cash, tokens)
+		return { "The Sky Trove paid you " .. cash .. " and " .. tokens .. " Cloud Tokens!", "Sky Trove: +" .. cash .. ", +" .. tokens .. " Cloud Tokens!",
+			"+" .. cash .. ", +" .. tokens .. " Cloud Tokens!" }
+	end },
+	{ "^Roblox says you're not in the group yet%.", function()
+		return { "You're not in the group yet. Joined? Rejoin the game!", "Not in the group yet. Joined? Rejoin!", "You're not in the group yet." }
+	end },
+	-- PetCareService's training
+	{ "^(.-) started (.-) training (%(.-%))$", function(name, skill, clock)
+		return { name .. " started " .. skill .. " training " .. clock, name .. " trains " .. skill .. " " .. clock, skill .. " training started " .. clock,
+			"Training started " .. clock }
+	end },
+	{ "^(.-) finished (.-) training: Rank (%S+)!$", function(name, skill, rank)
+		return { name .. " finished " .. skill .. " training: Rank " .. rank .. "!", name .. ": " .. skill .. " Rank " .. rank .. "!", skill .. " Rank " .. rank .. "!" }
+	end },
+	{ "^(.-) stopped training: (%S+) back$", function(name, cash)
+		return { name .. " stopped training: " .. cash .. " back", "Training stopped: " .. cash .. " back" }
+	end },
+	-- TycoonService
+	{ "^Welcome back! Your pets made (.-) while you were away", function(made)
+		return { "Welcome back! Your pets made " .. made .. "!", "Your pets made " .. made .. "!", "Pets made " .. made .. "!" }
+	end },
+	{ "^(.-) left the garden and (follows you) now!", function(name, what)
+		return { name .. " left the garden and " .. what .. " now!", name .. " " .. what .. " now!", name .. " " .. what .. "!" }
+	end },
+	{ "^(.-) left the garden and (joined Team %S+)!", function(name, what)
+		return { name .. " left the garden and " .. what .. "!", name .. " " .. what .. "!" }
+	end },
+	{ "^Prestige (%d+)! Cash (x%S+) forever(.-)%.$", function(stars, mult, gems)
+		return { "Prestige " .. stars .. "! Cash " .. mult .. " forever" .. gems .. ".", "Prestige " .. stars .. "! Cash " .. mult .. gems .. ".", "Prestige " .. stars .. "! Cash " .. mult .. "." }
+	end },
+	-- FusionService's result, its garden tail dropped: "New hybrid: Emberpup (Legendary)! It follows you, ..."
+	{ "^New hybrid: (.-) (%(.-%))!", function(name, rarity)
+		return { "New hybrid: " .. name .. " " .. rarity .. "!", "New hybrid: " .. name .. "!" }
+	end },
+	-- TutorialService
+	{ "^Nimbus hatched a (.-) just for you", function(pet)
+		return { "Nimbus hatched a " .. pet .. " just for you!", "Nimbus hatched a " .. pet .. "!", "You got a " .. pet .. "!" }
+	end },
+	{ "^Nimbus filled your Berry Basket: (%S+) berries", function(n)
+		return { "Nimbus filled your Berry Basket: " .. n .. " berries!", "Nimbus gave you " .. n .. " berries!", "+" .. n .. " berries!" }
+	end },
+	{ "^(%a+ tutorial complete!) (%+%S+ %a+)", function(head, prize)
+		return { head .. " " .. prize, prize .. "!" }
+	end },
+	{ "^(Basics complete!) (%+%S+ %a+)", function(head, prize)
+		return { head .. " " .. prize, prize .. "!" }
+	end },
+	-- the save's lines (Main.server, TutorialService's item refund, the shutdown lines)
+	{ "^Your progress is still being saved by another server%.", function()
+		return { "Still saving your progress. Your pets and gems will show up soon.", "Still saving: your pets will show up soon.", "Still saving your progress." }
+	end },
+	{ "^Items are gone from Nimbus: your old ones were refunded, (.+)$", function(prize)
+		return { "Your old items were refunded: " .. prize, "Items refunded: " .. prize, prize }
+	end },
+	-- MatchService / PortalService: "Beat Cloudy Climb to unlock Stormy Climb"
+	{ "^Beat (.-) to unlock (.+)$", function(first, after)
+		return { "Beat " .. first .. " to unlock " .. after, "Beat " .. first .. " first!" }
+	end },
+	-- PortalService: the pad's lines (a 152 px line under the coins at 640x360)
+	{ "^You're in the (.-) climb! (.+)$", function(level, tail)
+		return { "You're in the " .. level .. " climb! " .. tail, "You're in the " .. level .. " climb!", "In the " .. level .. " climb!" }
+	end },
+	{ "^You're locked in the portal%. (.+)$", function(tail)
+		return { "You're locked in the portal. " .. tail, "You're locked in the portal.", "You're locked in." }
+	end },
+	-- MatchService, DungeonService: refusals with a "try again" tail
+	{ "^All sky arenas are busy, try again soon", function()
+		return { "All sky arenas are busy, try again soon", "All sky arenas are busy" }
+	end },
+	{ "^The dungeon is full, try again in a minute", function()
+		return { "The dungeon is full, try again in a minute", "The dungeon is full, try again soon", "The dungeon is full" }
+	end },
 }
 -- (playtest 2026-11-28 C7) the live game panels the toast column keeps off: { ScreenGui, panel } (the dungeon's run card
 -- and its phone chip with Leave, the ring's between-round card, the battle HUD's top card, enemy list and keys, the menu
@@ -420,15 +559,17 @@ local RS = { Set = nil, Lead = nil, Next = nil, Level = nil, Won = false, Pendin
 local lastDashFx = {}
 local hud = { Gui = nil, Conn = nil } -- the NimbusHud gui whose layout attributes we follow
 -- (lane hc-toast33, owner decision 39 "B+ everywhere, all five parts") the slim line. On a short landscape touch phone
--- (NeonKit.ShortLandscape: landscape, 500 px tall or less) every toast is ONE slim line in one of four homes (SL.home), one at
+-- (NeonKit.ShortLandscape: landscape, 500 px tall or less) every toast is ONE slim line in one of five homes (SL.home), one at
 -- a time (the waiting queue), in TOASTFIGHT's strip look: the fight strip under a fighter's top card (as built, one line);
 -- under a spectator's watch card (one line: a 2-line box there would touch the health bar); under the menu tiles beside a
--- docked window (footFree; up to 2 lines); else the top home, the column's first slot (up to 2 lines). A line takes 2 lines
--- (same width) only where the 2-line box meets nothing the 1-line box does not (SL.fit), else a short form (STRIP_FORMS), else
--- a word-end cut. The PC, tablet and portrait column is as built (S10 Keep). On every device: a level-up / evolve toast gets
--- the tier look (the pale-gold face, the gold edge, a green inner frame) and a pop; no toast is ever tappable (the Pets /
--- Index tile badge points to the window: MenuController.FlagTile); Cloud Token gains add up (SL.addUp). The phone's queue
--- moves faster (SL.cap). Every value below is design px unless it says screen px
+-- docked window (footFree; up to 2 lines); else the top home, left of the coins at the top edge (up to 2 lines); and where one
+-- of those would meet the vitals, a key, a window or the middle of the view (a climb's top-left card, a wide phone beside the
+-- Food Machine), the column's own slot (SL.slot: "slot", up to 2 lines). A line takes 2 lines (same width) only where its words
+-- do not fit one, read from the toast's own face (SL.width), and the 2-line box meets nothing the 1-line box does not
+-- (SL.wrapOk), else a short form (STRIP_FORMS), else a word-end cut. The PC, tablet and portrait column is as built (S10 Keep).
+-- On every device: a level-up / evolve toast gets the tier look (the pale-gold face, the gold edge, a green inner frame) and a
+-- pop; no toast is ever tappable (the Pets / Index tile badge points to the window: MenuController.FlagTile); Cloud Token gains
+-- add up (SL.addUp). The phone's queue moves faster (SL.cap). Every value below is design px unless it says screen px
 local SL = {
 	Row = 25, -- a second text row: a 2-line line is STRIP.H + Row = 65 (52 px at the phones' 0.8)
 	Air = 8, -- screen px from the ink above (the watch card's drawn shadow, the menu tiles') to the line's box: 6 + its 2 px edge
@@ -437,6 +578,8 @@ local SL = {
 	WMax = 2048, -- one-line widths SL.width keeps
 	wN = 0,
 	wMemo = {},
+	FitTol = 2, -- a text this close to its room is tried on 1 line and on 2: the label itself says (TextFits)
+	LoneTol = 1.5, -- a narrowing for a lone last word holds this far each way (the measure's rounding against the label's)
 	MinW = 80, -- screen px: the narrowest a capped watch line goes (SL.place)
 	Settle = 0.6, -- s of per-frame placement after the slim line's home changed (SL.watchHomes)
 	ObAir = 4, -- screen px of air the 2-line box keeps from what it meets (the kit's air between two inks)
@@ -826,6 +969,9 @@ end
 -- its card as sized at the column's width now, else its text measured at `w` (a toast re-wrapped in a narrower column is
 -- taller); a one-line toast's MIN_TOAST_H when no toast shows
 local function newestNeed(w)
+	if SL.need then
+		return SL.need -- (lane hc-toast33 fix round 1) a slim line's height, whatever its text (SL.slot): one place for every toast
+	end
 	local newest = toasts[#toasts]
 	-- (C7 review 3b) the last toast leaving: the column keeps its place for it until its slot has gone (COLLAPSE_SECONDS).
 	-- 2398361b went back to the corner under the strips at once, so the leaving toast slid 38 px (667 x 375) to 75 px
@@ -999,18 +1145,20 @@ function SL.menuBox()
 end
 
 -- (lane hc-toast33, owner decision 39) where a toast's slim line goes now: { Kind = "fight" | "watch" | "dock" | "top", X0, X1,
--- Y0 (gui px of the line's box: its wood edge 2 px outside), MaxLines = 1 | 2 }, or nil: the column as built (not a short
--- landscape touch phone; a window docked that keeps the thumbstick; a fighter beside a docked window).
+-- Y0 (gui px of the line's box: its wood edge 2 px outside), MaxLines = 1 | 2 }, or nil, true: the column as built (not a
+-- short landscape touch phone; a bare dock that keeps the thumbstick, which no game window does; a fighter beside a dock).
 --   fight: a fighter's top card shown and no window docked: TOASTFIGHT's strip as built (toastPlacement), one line
 --   watch: a spectator's card (no InBattle): as wide as the card, under its drawn shadow; a window docked meanwhile caps its
 --          right end SL.WinAir px left of the window; one line
 --   dock:  a docked window with the thumbstick hidden (footFree): from the menu tiles' left edge, SL.Air under their ink, up to
 --          SL.DockW px wide and SL.WinAir px off the window; up to 2 lines
 --   top:   none of those: the column's first slot (SL.column's place), up to 2 lines
+-- (fix round 1) A home that meets the shown vitals, a key, a HUD corner or a window gives nil too, and toastPlacement puts the
+-- line in the column's own slot (SL.slot). `second` true: no slim line at all here (the column as built)
 -- Read only inside toastPlacement (the 0.5 s follow and each toast): no per-frame work
 function SL.home(noGuide)
 	if not SL.phone() then
-		return nil
+		return nil, true
 	end
 	local kit = neonKitOf()
 	local docks = {}
@@ -1027,7 +1175,7 @@ function SL.home(noGuide)
 	local fighter = LocalPlayer:GetAttribute((Config.Attr and Config.Attr.InBattle) or "InBattle") ~= nil
 	local card = SL.topCard()
 	if fighter and docks[1] ~= nil then
-		return nil
+		return nil, true
 	end
 	if card then
 		local x1 = card.X1
@@ -1039,7 +1187,7 @@ function SL.home(noGuide)
 	end
 	if docks[1] ~= nil then
 		if not footFree() then
-			return nil
+			return nil, true
 		end
 		local menu = SL.menuBox()
 		if not menu then
@@ -1048,53 +1196,153 @@ function SL.home(noGuide)
 		local x1 = math.min(menu.X0 + SL.DockW, (winX0 or math.huge) - SL.WinAir)
 		local y0 = menu.InkY1 + SL.Air
 		-- (lane hc-toast33) its one-line box clear of the vitals and over the floor of the keys and the screen's foot, else the
-		-- column as built (844x390 beside the Food Machine: the menu tiles end low, the vitals under them)
+		-- column's slot (844x390 beside the Food Machine: the menu tiles end low, the vitals under them)
 		local k = currentScale()
 		local y1 = y0 + (STRIP.H + 2 * TOAST_EDGE) * k + SL.ObAir
-		local vitals = SL.vitalsTop(docks)
-		if (vitals and y1 > vitals) or y1 > bottomLimitFor(menu.X0, x1, nil, true) then
+		local vitals = SL.vitalsBox(docks)
+		if (vitals and y1 > vitals.Y0) or y1 > bottomLimitFor(menu.X0, x1, nil, true) then
 			return nil
 		end
 		return { Kind = "dock", X0 = menu.X0, X1 = x1, Y0 = y0, MaxLines = 2 }
 	end
-	local c = SL.column(noGuide)
-	local vp = viewportSize()
-	local k = currentScale()
 	-- (lane hc-toast33, the pitch's top home: bplus_mock.option_BP) left of the coins at the top edge, the column's own width,
-	-- as the column's place left of the stack (SL.column's alt); where that is off the screen or meets a live panel, the
-	-- column's first slot
+	-- as the column's place left of the stack (SL.column's alt); where that is off the screen or meets anything, the column's
+	-- slot. (fix round 1: under a climb's top-left card it stood on the climber's vitals or in the middle of the view) Its
+	-- one-line box is asked against everything a line keeps off (SL.things) and the centre band's soft floor (bottomLimitFor)
+	local k = currentScale()
 	local stackLeft = hudValue("TopRightLeft")
-	local w = TOAST_W * k
-	if stackLeft > 0 then
-		local x1 = stackLeft - HUD_GAP
-		local x0 = x1 - w
-		local y0 = EDGE
-		local leftRight = hudValue("TopLeftRight")
-		if leftRight > 0 and leftRight > x0 - 4 then
-			y0 = math.max(y0, hudValue("TopLeftBottom") + HUD_GAP)
+	if stackLeft <= 0 then
+		return nil
+	end
+	local x1 = stackLeft - HUD_GAP
+	local x0 = x1 - TOAST_W * k
+	local y0 = EDGE
+	local leftRight = hudValue("TopLeftRight")
+	if leftRight > 0 and leftRight > x0 - 4 then
+		y0 = math.max(y0, hudValue("TopLeftBottom") + HUD_GAP)
+	end
+	if x0 < TOUCH_EDGE - 0.5 or not SL.clear(SL.things(noGuide), x0, x1, y0, 1, true) then
+		return nil
+	end
+	return { Kind = "top", X0 = x0, X1 = x1, Y0 = y0, MaxLines = 2 }
+end
+
+-- (lane hc-toast33 fix round 1) everything a slim line keeps off, boxes in gui px { X0, Y0, X1, Y1 }: the live panels, the
+-- menu tiles and the docked windows (toastObstacles; its TOAST_KEEP_CLEAR buttons too), the battle and touch keys, the HUD's
+-- two top corners and the shown vitals bar
+function SL.things(noGuide)
+	local list, keep = toastObstacles(noGuide)
+	for _, more in ipairs({ keep, stripKeys() }) do
+		for _, b in ipairs(more) do
+			list[#list + 1] = b
 		end
-		if x0 >= TOUCH_EDGE - 0.5 then
-			local e = TOAST_EDGE * k
-			local y1 = y0 + (STRIP.H * k) + e
-			local clear = y1 + SL.ObAir <= bottomLimitFor(x0, x1, nil, true)
-			for _, b in ipairs(toastObstacles(noGuide)) do
-				if clear and b.X0 - SL.ObAir < x1 + e and b.X1 + SL.ObAir > x0 - e and b.Y0 - SL.ObAir < y1 and b.Y1 + SL.ObAir > y0 - e then
-					clear = false
-				end
+	end
+	if hudValue("TopRightLeft") > 0 and hudValue("TopRightBottom") > 0 then
+		list[#list + 1] = { X0 = hudValue("TopRightLeft"), Y0 = -1, X1 = viewportSize().X, Y1 = hudValue("TopRightBottom") }
+	end
+	if hudValue("TopLeftRight") > 0 and hudValue("TopLeftBottom") > 0 then
+		list[#list + 1] = { X0 = 0, Y0 = -1, X1 = hudValue("TopLeftRight"), Y1 = hudValue("TopLeftBottom") }
+	end
+	local vitals = SL.vitalsBox()
+	if vitals then
+		list[#list + 1] = vitals
+	end
+	return list
+end
+
+-- (lane hc-toast33 fix round 1) whether a slim line of `lines` rows with its box at x0 .. x1 from y0 (gui px) keeps SL.ObAir of
+-- air off everything in `list` and stands over the keys' floor; soft: over the centre band's and the lower quarter's too;
+-- tight: the keys by that air alone (they are in `list`), not by the floor's wider gap
+function SL.clear(list, x0, x1, y0, lines, soft, tight)
+	local k = currentScale()
+	local e, a = TOAST_EDGE * k, SL.ObAir
+	local y1 = y0 + (STRIP.H + (lines - 1) * SL.Row) * k + e
+	if (not tight and y1 + a > bottomLimitFor(x0, x1, nil, true)) or (soft and y1 > bottomLimitFor(x0, x1)) then
+		return false
+	end
+	for _, b in ipairs(list) do
+		if b.X0 - a < x1 + e and b.X1 + a > x0 - e and b.Y0 - a < y1 and b.Y1 + a > y0 - e then
+			return false
+		end
+	end
+	return true
+end
+
+-- (lane hc-toast33 fix round 1) one more place for a slim line where the column has none that is clear (the portal pad's party
+-- panel at 640, 720 and 740 x 360: the column fell onto RUN and the vitals): under the coins at the right edge, from the
+-- top-left card's right side, one kit's air off both and off the DASH under it. -> { Top, Right, Width (design px) } or nil
+function SL.corner()
+	local k, vp = currentScale(), viewportSize()
+	local under = hudValue("TopRightBottom")
+	if under <= 0 then
+		return nil
+	end
+	local air = SL.ObAir + TOAST_EDGE * k
+	local x1 = vp.X - TOUCH_EDGE
+	local y0 = math.ceil(under + air)
+	local room = x1 - math.max(TOUCH_EDGE, hudValue("TopLeftRight") > 0 and hudValue("TopLeftBottom") > y0 and hudValue("TopLeftRight") + air or 0)
+	for w = math.min(TOAST_W, math.floor(room / math.max(0.01, k) + 1e-6)), MIN_TOAST_W, -1 do
+		if math.abs(w * k - math.floor(w * k + 0.5)) < 1e-3 then -- (whole screen px, as SL.column's narrowed widths)
+			if SL.clear(SL.things(true), x1 - w * k, x1, y0, 1, false, true) then
+				return { Top = y0, Right = TOUCH_EDGE, Width = w }
 			end
-			if clear then
-				return { Kind = "top", X0 = x0, X1 = x1, Y0 = y0, MaxLines = 2 }
+			return nil
+		end
+	end
+	return nil
+end
+
+-- (lane hc-toast33 fix round 1) the slim line in the column's own slot: where none of SL.home's homes is clear. The column's
+-- place (SL.column) found for a slim line's height, not the toast's text, so every toast stands in the same place: for the
+-- 2-line box first, else for the 1-line one; the first whose line meets nothing, else the column's own choice.
+-- -> toastPlacement's table, Home "slot"
+function SL.slot(noGuide)
+	local k, vp = currentScale(), viewportSize()
+	local spots = {}
+	for lines = 2, 1, -1 do
+		SL.need = STRIP.H + (lines - 1) * SL.Row + 2 * TOAST_EDGE
+		local ok, c = pcall(SL.column, noGuide)
+		SL.need = nil
+		if not ok then
+			error(c, 0)
+		end
+		spots[#spots + 1] = c
+	end
+	-- clear of everything, else of everything but the tutorial's guide (its tile steps aside: owner decision 31)
+	local best = nil
+	for _, bare in ipairs({ noGuide == true, true }) do
+		local things = SL.things(bare)
+		for _, c in ipairs(spots) do
+			local x1 = vp.X - c.Right
+			if not best and SL.clear(things, x1 - c.Width * k, x1, c.Top, 1) then
+				best = c
 			end
 		end
 	end
-	local x1 = vp.X - c.Right
-	return { Kind = "top", X0 = x1 - c.Width * k, X1 = x1, Y0 = c.Top, MaxLines = 2, Column = c }
+	best = best or SL.corner() or spots[1]
+	local docked = false
+	if neonKitOf() then
+		local ok, docks = pcall(neonKit.OpenDocks)
+		docked = ok and type(docks) == "table" and docks[1] ~= nil
+	end
+	return {
+		Top = best.Top,
+		Right = best.Right,
+		Width = best.Width,
+		Bottom = best.Top + (STRIP.H + SL.Row + 2 * TOAST_EDGE) * k + 1,
+		Keep = best.Keep,
+		Guides = best.Guides,
+		Strip = true,
+		Home = "slot",
+		MaxLines = 2,
+		InPlace = docked or nil, -- (a slide in or out would cross the docked window)
+	}
 end
 
--- (lane hc-toast33) the top of the HUD's vitals bar in gui px while it shows (the bar is found once and kept), else nil.
+-- (lane hc-toast33) the box of the HUD's vitals bar in gui px while it shows (the bar is found once and kept), else nil.
 -- nil too where one of `docks` (NeonKit.OpenDocks) covers it: the window is drawn over it and the HUD moves it clear on its
 -- next layout poll (HudController LAYOUT_POLL, up to 0.5 s; U9-7 look), so the dock home does not wait for it
-function SL.vitalsTop(docks)
+function SL.vitalsBox(docks)
 	local gui = hud.Gui
 	if not (gui and gui.Parent and gui:IsA("ScreenGui") and gui.Enabled) then
 		return nil
@@ -1121,7 +1369,12 @@ function SL.vitalsTop(docks)
 			return nil
 		end
 	end
-	return p.Y + dy
+	-- (fix round 1: the whole bar, its name tab too where the HUD counts it: BottomCentreTop)
+	local top = p.Y + dy
+	if hudValue("BottomCentreTop") > 0 then
+		top = math.min(top, hudValue("BottomCentreTop"))
+	end
+	return { X0 = p.X, Y0 = top, X1 = p.X + s.X, Y1 = p.Y + s.Y + dy }
 end
 
 -- (lane hc-toast33) the slim line re-homes on the frame a window docks or goes, or the watch card comes or goes (the column's
@@ -1167,9 +1420,9 @@ end
 -- (held calls TOASTFIGHT) what the strip shows of `text` in `room` design px at the toast's 18 px: the first of its
 -- STRIP_FORMS forms that fits, else its first sentence (up to the first . ! ? followed by a space or the end) when that
 -- fits, else that sentence cut at a word end with "..."
-local function stripText(text, room)
+local function stripText(text, room, width)
 	text = tostring(text or "")
-	local function width(s)
+	width = width or function(s)
 		local ok, m = pcall(Theme.Measure, s, "Toast", TOAST_TEXT_SIZE)
 		return (ok and typeof(m) == "Vector2") and m.X or (#s * TOAST_TEXT_SIZE * 0.6) -- (Theme.Measure has the face's spare)
 	end
@@ -1214,16 +1467,44 @@ local function stripText(text, room)
 	return out .. "..."
 end
 
--- (lane hc-toast33) a text's one-line width at the toast's 18 px (design px; Theme.Measure has the face's spare)
--- (kept per text, at most SL.WMax of them, while the measure is the same function: SL.loneNarrow wraps a text once a px)
+-- (lane hc-toast33 fix round 1) a text's one-line width in the toast's own face at its 18 px (design px), read from a hidden
+-- label with the toast label's font under the toast column's scale: what the label draws. Theme.Measure asks TextService for
+-- the Enum fallback (Builder Sans Bold) and widens it; Roblox draws the face (Nunito ExtraBold) 0.86 to 0.92 of that, so words
+-- that fit one line took two and a narrowing made the lone last word it was for. (the measure only while the label reads 0:
+-- the face not loaded). Kept per text, at most SL.WMax of them, at one scale; SL.refit forgets them when the face lands
 function SL.width(text)
-	if SL.wFn ~= Theme.Measure or SL.wN >= SL.WMax then
-		SL.wFn, SL.wN, SL.wMemo = Theme.Measure, 0, {}
+	local p = SL.probe
+	if not (p and p.Parent) then
+		if not UI.Stack then
+			local ok, m = pcall(Theme.Measure, text, "Toast", TOAST_TEXT_SIZE)
+			return (ok and typeof(m) == "Vector2") and m.X or (#text * TOAST_TEXT_SIZE * 0.6)
+		end
+		-- (above the screen, see-through and empty at rest; under its own scale, the stack's)
+		local box = newFrame(UI.Gui, "ToastMeasure", { Position = UDim2.fromOffset(0, -2000), Size = UDim2.fromOffset(2000, 60) })
+		SL.probeScale = Instance.new("UIScale")
+		SL.probeScale.Name = "ViewportScale"
+		SL.probeScale.Parent = box
+		p = newText(box, "Measure", "", "Toast", TOAST_TEXT_SIZE, SIGN.Text, { TextTransparency = 1 })
+		p.TextWrapped = false
+		p.TextTruncate = Enum.TextTruncate.None
+		SL.probe = p
+	end
+	local k = UI.StackScale and UI.StackScale.Scale or currentScale()
+	if math.abs(SL.probeScale.Scale - k) > 1e-6 then
+		SL.probeScale.Scale = k
+	end
+	if SL.wK ~= k or SL.wN >= SL.WMax then
+		SL.wK, SL.wN, SL.wMemo = k, 0, {}
 	end
 	local w = SL.wMemo[text]
 	if w == nil then
-		local ok, m = pcall(Theme.Measure, text, "Toast", TOAST_TEXT_SIZE)
-		w = (ok and typeof(m) == "Vector2") and m.X or (#text * TOAST_TEXT_SIZE * 0.6)
+		p.Text = text
+		w = p.TextBounds.X / math.max(0.01, k)
+		p.Text = ""
+		if w <= 0 then
+			local ok, m = pcall(Theme.Measure, text, "Toast", TOAST_TEXT_SIZE)
+			return (ok and typeof(m) == "Vector2") and m.X or (#text * TOAST_TEXT_SIZE * 0.6)
+		end
 		SL.wMemo[text], SL.wN = w, SL.wN + 1
 	end
 	return w
@@ -1231,11 +1512,11 @@ end
 
 -- (lane hc-toast33) `text` wrapped on spaces at `room` design px by one-line widths (a word wider than the room on its own
 -- line) -> its lines
-function SL.wrap(text, room, f)
+function SL.wrap(text, room)
 	local lines, cur = {}, ""
 	for word in tostring(text):gmatch("%S+") do
 		local try = (cur == "") and word or (cur .. " " .. word)
-		if cur == "" or SL.width(try) * (f or 1) <= room then
+		if cur == "" or SL.width(try) <= room then
 			cur = try
 		else
 			lines[#lines + 1] = cur
@@ -1248,44 +1529,36 @@ function SL.wrap(text, room, f)
 	return lines
 end
 
+-- (lane hc-toast33) `lines` end on one lone word under a line of 3 or more words
+function SL.lone(lines)
+	local n = #lines
+	return n >= 2 and select(2, lines[n]:gsub("%S+", "")) == 1 and select(2, lines[n - 1]:gsub("%S+", "")) >= 3
+end
+
 -- (lane hc-toast33, S15 #51) the design px (0 .. limit) a label of `room` narrows so its last line is not one lone word under
--- a line of 3 or more words, the line count kept; 0 when there is none or no narrowing gives one
-function SL.loneNarrow(text, room, limit)
-	-- read by the measure's widths and by the label's own (the measure is the real width widened by Theme.MeasureSpare, so a
-	-- label wraps looser than it: "Biscuit Bear reached Lv / 4!", render check head2 R1); the smallest whole narrowing that
-	-- leaves neither ending on a lone word, both line counts kept (a narrowing can reflow the lines above: each px is tried)
-	local f = 1 / math.max(1, (Theme.MeasureSpare or {}).Toast or 1)
-	local function lone(lines)
-		local n = #lines
-		return n >= 2 and select(2, lines[n]:gsub("%S+", "")) == 1 and select(2, lines[n - 1]:gsub("%S+", "")) >= 3
-	end
-	local strict, own = SL.wrap(text, room), SL.wrap(text, room, f)
-	local ls, lo = lone(strict), lone(own)
-	if not (ls or lo) then
+-- a line of 3 or more words, its `count` lines kept; 0 when there is none or no narrowing gives one. (fix round 1) By the
+-- toast's own face (SL.width), and only where the wrap so read has the `count` lines the label has; the smallest narrowing that
+-- holds SL.LoneTol px each way, so the label's own rounding cannot turn it into the lone word it is for
+function SL.loneNarrow(text, room, limit, count)
+	local lines = SL.wrap(text, room)
+	count = count or #lines
+	if #lines ~= count or not SL.lone(lines) then
 		return 0
 	end
-	-- both mended where one cut does it; else the label's own (what shows), else the measure's
-	local function search(useS, useO)
-		for cut = 1, math.floor(limit) do
-			local s2 = useS and SL.wrap(text, room - cut) or nil
-			local o2 = useO and SL.wrap(text, room - cut, f) or nil
-			if (s2 and #s2 ~= #strict) or (o2 and #o2 ~= #own) then
-				return 0
+	for cut = 1, math.floor(limit) do
+		local good = true
+		for _, off in ipairs({ 0, -SL.LoneTol, SL.LoneTol }) do
+			local again = SL.wrap(text, room - cut + off)
+			if #again > count then
+				return 0 -- (narrower only takes more lines)
 			end
-			if not ((s2 and lone(s2)) or (o2 and lone(o2))) then
-				return cut
-			end
+			good = good and #again == count and not SL.lone(again)
 		end
-		return 0
+		if good then
+			return cut
+		end
 	end
-	local cut = search(true, true)
-	if cut == 0 and lo then
-		cut = search(false, true)
-	end
-	if cut == 0 and ls then
-		cut = search(true, false)
-	end
-	return cut
+	return 0
 end
 
 -- (lane hc-toast33) whether the slim line's 2-line box at `place` meets nothing its 1-line box does not (owner decision 39:
@@ -1305,23 +1578,7 @@ function SL.wrapOk(place)
 	local y1a = place.Top + STRIP.H * k + e
 	local y1b = place.Top + (STRIP.H + SL.Row) * k + e
 	local a = SL.ObAir
-	local list = toastObstacles(true)
-	for _, key in ipairs(stripKeys()) do
-		list[#list + 1] = key
-	end
-	if hudValue("TopRightLeft") > 0 and hudValue("TopRightBottom") > 0 then
-		list[#list + 1] = { X0 = hudValue("TopRightLeft"), Y0 = -1, X1 = vp.X, Y1 = hudValue("TopRightBottom") }
-	end
-	if hudValue("TopLeftRight") > 0 and hudValue("TopLeftBottom") > 0 then
-		list[#list + 1] = { X0 = 0, Y0 = -1, X1 = hudValue("TopLeftRight"), Y1 = hudValue("TopLeftBottom") }
-	end
-	if hudValue("BottomCentreTop") > 0 then
-		list[#list + 1] = { X0 = hudValue("BottomCentreLeft"), Y0 = hudValue("BottomCentreTop"), X1 = hudValue("BottomCentreRight"), Y1 = vp.Y }
-	end
-	local vitals = SL.vitalsTop()
-	if vitals then
-		list[#list + 1] = { X0 = 0, Y0 = vitals, X1 = vp.X * 0.5, Y1 = vp.Y } -- (the shown vitals' corner)
-	end
+	local list = SL.things(true)
 	local function meets(b, yb)
 		return b.X0 - a < x1 + e and b.X1 + a > x0 - e and b.Y0 - a < yb and b.Y1 + a > y0
 	end
@@ -1335,11 +1592,18 @@ function SL.wrapOk(place)
 end
 
 -- (lane hc-toast33, owner decision 39) the slim line's options for `text` (+ its repeat count) in its place, in order: each form
--- (the STRIP_FORMS row's, longest first; else the first sentence) on 1 line, then on 2 lines where the place takes 2 and the
--- 2-line box meets nothing new (SL.wrapOk); last today's word-end cut, 1 line. -> { { Text, Lines, Narrow, Cut } ... }
+-- (the STRIP_FORMS row's, longest first; else, (fix round 1) the whole text, its first sentence, its first clause) on 1 line,
+-- then on 2 lines where the place takes 2 and the 2-line box meets nothing new (SL.wrapOk); last the word-end cut, 1 line.
+-- The widths are the toast's own face's (SL.width). -> { { Text, Lines, Narrow, Cut } ... }
+-- The fight strip keeps TOASTFIGHT's one line as built (stripText by Theme.Measure).
 -- `wrap`: nil = SL.wrapOk(place); true / false to force
 function SL.options(text, suffix, place, wrap)
 	local room = (place and place.Width or toastWidth) - 2 * STRIP.Side - (STRIP.Chip + STRIP.ChipGap)
+	if place and place.Home == "fight" then
+		local ok, m = pcall(Theme.Measure, suffix, "Toast", TOAST_TEXT_SIZE)
+		local sw = suffix ~= "" and ((ok and typeof(m) == "Vector2") and m.X or (#suffix * TOAST_TEXT_SIZE * 0.6)) or 0
+		return { { Text = stripText(text, room - sw) .. suffix, Lines = 1, Narrow = 0, Cut = true } }
+	end
 	if wrap == nil then
 		wrap = SL.wrapOk(place)
 	end
@@ -1350,32 +1614,41 @@ function SL.options(text, suffix, place, wrap)
 		if stop then
 			sentence = string.sub(text, 1, stop)
 		end
-		forms = { sentence }
+		forms = { text }
+		if sentence ~= text then
+			forms[2] = sentence
+		end
 		-- (lane hc-toast33) its first clause, where it has two words or more: "You're the trainer!"
 		local clause = string.match(sentence, "^(.-): ")
 		if clause and select(2, clause:gsub("%S+", "")) >= 2 then
-			forms[2] = clause .. "!"
+			forms[#forms + 1] = clause .. "!"
 		end
 	end
 	local out = {}
 	for _, f in ipairs(forms) do
 		local t = f .. suffix
-		if SL.width(t) <= room then
+		local w = SL.width(t)
+		if w <= room + SL.FitTol then
 			out[#out + 1] = { Text = t, Lines = 1, Narrow = 0 }
 		end
-		if wrap then
-			local lines = SL.wrap(t, room)
-			local fits = #lines <= 2
+		if wrap and w > room - SL.FitTol then
+			local at = math.min(room, w - 0.5)
+			local lines = SL.wrap(t, at)
+			local fits = #lines == 2
 			for _, l in ipairs(lines) do
 				fits = fits and SL.width(l) <= room
 			end
-			if fits and #lines == 2 then
-				out[#out + 1] = { Text = t, Lines = 2, Narrow = SL.loneNarrow(t, room, room / 2) }
+			if fits then
+				local narrow = SL.loneNarrow(t, room, room / 2, 2)
+				out[#out + 1] = { Text = t, Lines = 2, Narrow = narrow }
+				if narrow > 0 then
+					out[#out + 1] = { Text = t, Lines = 2, Narrow = 0 } -- (the label did not hold it narrowed)
+				end
 			end
 		end
 	end
 	local sw = suffix ~= "" and SL.width(suffix) or 0
-	out[#out + 1] = { Text = stripText(text, room - sw) .. suffix, Lines = 1, Narrow = 0, Cut = true }
+	out[#out + 1] = { Text = stripText(text, room - sw, SL.width) .. suffix, Lines = 1, Narrow = 0, Cut = true }
 	return out
 end
 
@@ -1417,10 +1690,27 @@ function SL.apply(toast, place)
 	end
 	label.Text = pick.Text
 	SL.size(toast, pick)
+	toast.SlimBounds = label.TextBounds.X -- (SL.refit)
 	toast.StripText = pick.Text
 	toast.SlimLines = pick.Lines
 	card:SetAttribute("SlimLines", pick.Lines)
 	SL.fitTier(toast)
+end
+
+-- (lane hc-toast33 fix round 1) a slim line whose drawn text changed its width by itself (its face landed after it was fitted):
+-- the kept widths are forgotten and its form is chosen again, once for each new width
+function SL.refit(toast)
+	local x = toast.Label.TextBounds.X
+	if toast.Refitting or toast.Label.Text ~= toast.StripText or math.abs(x - (toast.SlimBounds or x)) <= 0.5 then
+		return
+	end
+	toast.Refitting = true
+	SL.wMemo, SL.wN = {}, 0
+	local ok, err = pcall(SL.apply, toast, toast.SlimPlace)
+	toast.Refitting = nil
+	if not ok then
+		warn("[NotifyController] slim line refit: " .. tostring(err))
+	end
 end
 
 -- (lane hc-toast33, owner decision 39 part 2) a level-up / evolve line: the mock's is_tier
@@ -1589,7 +1879,7 @@ function SL.column(noGuide)
 			-- phone's column began at x = -4), and taken only while it keeps MIN_TOAST_W
 			local altWidth = math.min(width, vp.X - altRight - side)
 			local altRoom = (bottomLimitFor(vp.X - altRight - altWidth, vp.X - altRight) - EDGE) / math.max(0.01, k)
-			if altWidth >= MIN_TOAST_W * k - 0.5 and (room < MIN_TOAST_H or altRoom > room) then
+			if altWidth >= MIN_TOAST_W * k - 0.5 and (room < (SL.need or MIN_TOAST_H) or altRoom > room) then
 				right = altRight
 				width = altWidth
 				top = EDGE
@@ -1621,7 +1911,7 @@ function SL.column(noGuide)
 	end
 	local base = { Right = right, Top = top, Width = width }
 	local room = columnRoom(base, panels)
-	if #panels > 0 and room < (2 * MIN_TOAST_H + TOAST_GAP) * k then
+	if #panels > 0 and room < (SL.need or (2 * MIN_TOAST_H + TOAST_GAP)) * k then -- (fix round 1: one slim line, SL.slot)
 		-- (C7 review 2) a spot is taken only where the newest toast, whole at the spot's width, stays above every panel and
 		-- button under it: a spot was taken for its room for a one-line toast (MIN_TOAST_H), and as trimToasts keeps the
 		-- newest toast whatever its height, a ring fight's three-line toasts (80 px) ran from a spot under the top card with
@@ -1630,7 +1920,7 @@ function SL.column(noGuide)
 		-- 360 x 640 menu tiles reaches past them.) Where no spot holds it, the corner as before (held)
 		local needs = {} -- design width -> newestNeed
 		local function holds(c, r, list)
-			if r < MIN_TOAST_H * k then
+			if r < (SL.need or MIN_TOAST_H) * k then
 				return false
 			end
 			local w = math.min(TOAST_W, math.floor(c.Width / math.max(0.01, k) + 1e-6))
@@ -1852,14 +2142,17 @@ function SL.place(home)
 end
 
 -- Where the toast column goes: { Top, Right, Bottom, Width } (SL.column), or on a short landscape touch phone the slim line's
--- place (SL.home, SL.place: Strip = true)
+-- place (SL.home, SL.place, else SL.slot: Strip = true)
 local function toastPlacement(noGuide)
-	local home = SL.home(noGuide)
+	local home, column = SL.home(noGuide)
 	local place = home and SL.place(home)
 	if place then
 		return place
 	end
-	return SL.column(noGuide)
+	if column then
+		return SL.column(noGuide)
+	end
+	return SL.slot(noGuide) -- (fix round 1) a phone where no home is clear: the slim line in the column's own slot
 end
 
 -- Conservative height of a toast in design px (wide glyphs, word wrap slack).
@@ -1917,24 +2210,44 @@ function SL.sizeText(toast, label, card)
 	local line = math.ceil(TOAST_TEXT_SIZE * 1.15)
 	local most = TOAST_TEXT_MIN + (TOAST_MAX_LINES - 1) * line
 	-- (lane hc-toast33, S15 #51) a card of 2+ lines does not end on one lone word: its label narrows by up to SL.Narrow design
-	-- px where that gives the last line two words with the same line count (read by one-line widths: SL.loneNarrow)
-	-- (its unnarrowed width: the label's with the narrowing it has given back, so a narrowing never feeds back into it)
+	-- px where that gives the last line two words with the same line count. (fix round 1) The label says: its row is sized with
+	-- no narrowing, its own line count read (TextBounds: Nunito's line is its TextSize), a card of one line is never narrowed,
+	-- the narrowing found in the toast's own face (SL.loneNarrow) and given back where the label then drops a line. Found once a
+	-- text and width (NarrowFor), so a TextBounds change of its own never starts it again
 	local given = math.max(0, -label.Size.X.Offset - (TOAST_ICON + 10))
 	local roomW = label.AbsoluteSize.X > 0 and (label.AbsoluteSize.X / math.max(k, 1e-3) + given) or (toastWidth - 2 * TOAST_PAD - (TOAST_ICON + 10))
-	local narrow = toast.NarrowFor == label.Text .. "|" .. roomW and toast.Narrow or SL.loneNarrow(label.Text, roomW, SL.Narrow)
-	toast.NarrowFor, toast.Narrow = label.Text .. "|" .. roomW, narrow
-	card:SetAttribute("Narrow", narrow > 0 and narrow or nil) -- (the tests read it)
-	for _ = 1, TOAST_MAX_LINES do
-		h = PixelCrisp.Len(math.max(TOAST_TEXT_MIN, math.ceil(h - 0.01)), k)
-		local want = UDim2.new(1, -(TOAST_ICON + 10) - narrow, 0, h)
+	local key = string.format("%s|%.2f", label.Text, roomW)
+	local known = toast.NarrowFor == key
+	local narrow = known and toast.Narrow or 0
+	local function row(n)
+		local want = UDim2.new(1, -(TOAST_ICON + 10) - n, 0, h)
 		if label.Size ~= want then
 			label.Size = want
 		end
+	end
+	for _ = 1, TOAST_MAX_LINES do
+		h = PixelCrisp.Len(math.max(TOAST_TEXT_MIN, math.ceil(h - 0.01)), k)
+		row(narrow)
 		if fits or label.TextFits ~= false or h >= most then
 			break
 		end
 		h = math.min(h + line, most)
 	end
+	if not known then
+		local count = math.floor(label.TextBounds.Y / math.max(0.01, k) / TOAST_TEXT_SIZE + 0.5)
+		if count >= 2 and label.TextFits ~= false then
+			narrow = SL.loneNarrow(label.Text, roomW, SL.Narrow, count)
+			if narrow > 0 then
+				row(narrow)
+				if label.TextFits == false then
+					narrow = 0
+					row(0)
+				end
+			end
+		end
+		toast.NarrowFor, toast.Narrow = key, narrow
+	end
+	card:SetAttribute("Narrow", narrow > 0 and narrow or nil) -- (the tests read it)
 	local cardH = UDim2.new(1, 0, 0, 2 * TOAST_PAD + TOAST_LIP + h)
 	if card.Size ~= cardH then
 		card.Size = cardH
@@ -2019,7 +2332,8 @@ local function trimToasts()
 			-- "Tap SWITCH TARGET, ELEMENT, SPECIAL or DASH. ...", DeviceWords' TOUCH pair; held calls TOASTFIGHT: the quote was
 			-- the pre-TOUCHWORDS "Tap the battle buttons")
 			local source = type(toast.Source) == "string" and toast.Source or toast.Text
-			local entry = { Source = source, Kind = toast.Kind, Duration = left, Until = now + WAIT_SECONDS, Seq = toast.Seq or 0, Keep = toast.KeepDrop == true }
+			local entry = { Source = source, Kind = toast.Kind, Duration = left, Until = now + WAIT_SECONDS, Seq = toast.Seq or 0, Keep = toast.KeepDrop == true,
+				Count = toast.Strip and toast.Count or nil }
 			local at = #waiting + 1
 			for i, other in ipairs(waiting) do
 				if (other.Seq or 0) > entry.Seq then
@@ -2154,7 +2468,7 @@ end
 -- with its fade. A card resting over the guide (owner decision 31: the tile steps aside while it shows) slides as before
 local function slidesOverGuide(y0, y1)
 	local place = columnPlace
-	if not (place and place.Guides and not place.Strip) then
+	if not (place and place.Guides and (not place.Strip or place.Home == "slot")) then
 		return false
 	end
 	local k = currentScale()
@@ -2540,6 +2854,13 @@ function SL.cap(toast)
 	return SL.CapPlain
 end
 
+-- (lane hc-toast33 fix round 1) a slim line is still owed its turn: others wait, or the last line is still going (its slide and
+-- its slot's collapse). A NEW toast then waits behind them too: shown in that half second it passed every waiting one, again
+-- and again in a steady stream until they were dropped, and pushed the leaving line a row down
+function SL.busy()
+	return #waiting > 0 or os.clock() - lastDismissAt < COLLAPSE_SECONDS
+end
+
 -- (lane hc-toast33) the shown slim line's end brought to its cap (from when it showed), when it shows and whenever the queue
 -- grows; one already past its new cap goes now (it has had at least its cap)
 function SL.recap()
@@ -2777,6 +3098,9 @@ local function buildToast(text, kind)
 		-- (lane hc-toast33) not while the tier pop scales the card: its whole-px snap at each pop scale moved the text row,
 		-- which moved TextBounds, without end (SL.pop sizes it once the pop is over)
 		if not toast.Dead and not toast.Popping then
+			if toast.Strip then
+				SL.refit(toast)
+			end
 			sizeToastText(toast)
 			PixelCrisp.Refresh(card)
 		end
@@ -2811,7 +3135,8 @@ local function toastWords(text)
 	return text
 end
 
-local function addToast(text, kind, duration, seq)
+-- count (lane hc-toast33 fix round 1): the repeats a waiting entry gathered ("x5")
+local function addToast(text, kind, duration, seq, count)
 	if not UI.Stack then
 		return
 	end
@@ -2831,7 +3156,7 @@ local function addToast(text, kind, duration, seq)
 	-- merge an identical toast that is still showing
 	for _, live in ipairs(toasts) do
 		if not live.Dead and live.Text == text and live.Kind == kindName then
-			live.Count = live.Count + 1
+			live.Count = live.Count + math.max(1, tonumber(count) or 1)
 			refreshToastText(live)
 			-- (kit B U9-9) the repeat flashes the stone face pale gold (the text stays brown and readable); (lane hc-toast33) back
 			-- to its own face (a tier line's pale gold, not the stone tile)
@@ -2848,31 +3173,51 @@ local function addToast(text, kind, duration, seq)
 	local place0 = toastPlacement()
 	local strip = place0.Strip == true
 	if strip then
+		local wait = seq == nil and SL.busy() -- (fix round 1) a toast from the queue itself (seq) has its turn now
 		for _, live in ipairs(toasts) do
-			if not live.Dead then
-				local entry = { Source = source, Kind = kind, Duration = duration, Until = os.clock() + WAIT_SECONDS, Seq = seq or (toastSerial + 1), Keep = true }
-				local at = #waiting + 1
-				for i, other in ipairs(waiting) do
-					if (other.Seq or 0) > entry.Seq then
-						at = i
-						break
-					end
+			wait = wait or not live.Dead
+		end
+		if wait then
+			-- (fix round 1) the same toast already waiting: one line with its count, as a repeat of the shown one
+			for _, entry in ipairs(waiting) do
+				local _, waitKind = kindColor(entry.Kind)
+				if seq == nil and entry.Source == source and waitKind == kindName then
+					entry.Count = (entry.Count or 1) + 1
+					entry.Duration = math.max(tonumber(entry.Duration) or 0, duration)
+					followPanels()
+					return
 				end
-				if seq == nil then
-					toastSerial = toastSerial + 1
-				end
-				table.insert(waiting, at, entry)
-				while #waiting > MAX_TOASTS + WAIT_MAX do
-					table.remove(waiting, 1)
-				end
-				SL.recap() -- (lane hc-toast33) the shown line's time to its cap now that more wait
-				followPanels()
-				return
 			end
+			local entry = { Source = source, Kind = kind, Duration = duration, Until = os.clock() + WAIT_SECONDS, Seq = seq or (toastSerial + 1), Keep = true,
+				Count = count }
+			local at = #waiting + 1
+			for i, other in ipairs(waiting) do
+				if (other.Seq or 0) > entry.Seq then
+					at = i
+					break
+				end
+			end
+			if seq == nil then
+				toastSerial = toastSerial + 1
+			end
+			table.insert(waiting, at, entry)
+			while #waiting > MAX_TOASTS + WAIT_MAX do
+				table.remove(waiting, 1)
+			end
+			SL.recap() -- (lane hc-toast33) the shown line's time to its cap now that more wait
+			if #toasts == 0 then
+				flushWaiting() -- (fix round 1) no line to leave: it shows when the last one's slot has gone
+			end
+			followPanels()
+			return
 		end
 	end
 	local toast = buildToast(text, kind)
 	toast.Source = source -- (C4) re-worded on a change of device (rewordToasts); (hc-toast33) the add-up reads it
+	toast.Count = math.max(1, tonumber(count) or 1)
+	if toast.Count > 1 and not strip then
+		refreshToastText(toast)
+	end
 	if strip then
 		styleToast(toast, true, place0)
 	end
@@ -2984,7 +3329,8 @@ function flushWaiting()
 	end
 	-- (C7 review) ... except where a TOAST_KEEP_CLEAR button leaves it no room (the ring's between-round Leave): it waits on
 	-- for the button to go (followPanels tries again)
-	if place.Keep and estimateToastHeight(words) > (place.Keep - place.Top) / math.max(0.01, currentScale()) then
+	local tall = place.Strip and STRIP.H + 2 * TOAST_EDGE or estimateToastHeight(words) -- (hc-toast33 fix round 1: a slim line's)
+	if place.Keep and tall > (place.Keep - place.Top) / math.max(0.01, currentScale()) then
 		return
 	end
 	-- (C7 review 3b) not while a dismissed toast's slot is still collapsing: the new toast goes on top and pushed the leaving
@@ -3009,7 +3355,7 @@ function flushWaiting()
 		return
 	end
 	table.remove(waiting, 1)
-	addToast(entry.Source, entry.Kind, entry.Duration, entry.Seq)
+	addToast(entry.Source, entry.Kind, entry.Duration, entry.Seq, entry.Count)
 end
 
 -- (quick wins, review round 1) the drain of the released held toasts: one every HELD_PACE seconds while the column has
@@ -3037,7 +3383,8 @@ function drainStep()
 		return
 	end
 	local live = #toasts
-	if live == 0 or (live < MAX_TOASTS and columnFits(tostring(entry.Text))) then
+	local turn = not SL.busy() or toastPlacement().Strip ~= true -- (hc-toast33 fix round 1) behind the slim line's own queue
+	if turn and (live == 0 or (live < MAX_TOASTS and columnFits(tostring(entry.Text)))) then
 		table.remove(released, 1)
 		for _ = 1, math.max(1, entry.Count or 1) do
 			addToast(entry.Text, entry.Kind, entry.Duration) -- repeats merge into "text x2"
@@ -4765,10 +5112,10 @@ function NotifyController.StripText(text, room, maxLines)
 	return stripText(text, room), 1
 end
 
--- (lane hc-toast33) the slim line's home now (tests and the renders read it): "fight" | "watch" | "dock" | "top" | nil
+-- (lane hc-toast33) the slim line's home now (tests and the renders read it): "fight" | "watch" | "dock" | "top" | "slot" | nil
 function NotifyController.SlimHome()
-	local home = SL.home()
-	return home and home.Kind or nil
+	local place = toastPlacement()
+	return place.Strip and place.Home or nil
 end
 
 -- (held calls C21) "ready to evolve" without the level-up toast: the Ring's and the Dungeon's end cards name a pet that
