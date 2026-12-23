@@ -1160,6 +1160,41 @@ local function clientScenarios()
 					end
 					T.info(fmt("%s: the guide's place %s; the line %s", tag, show(place), last and describe(last) or "none"))
 					T.check(rests > 0 and near4 == 0, tag .. ": the line rests 4 px off the guide's place, also while the guide is aside", fmt("%d of %d frames within 4 px; %s", near4, rests, last and describe(last) or "none"))
+					-- the yielded path itself (NotifyController's panelIn: a guide aside for a toast, ToastYield, still counts): where the
+					-- line stands in the column's slot, kept off the guide, the guide stepping aside does not move it
+					local x = toasts()[1]
+					if x and x.Home == "slot" then
+						local hidden = {}
+						local tut = pg():FindFirstChild("NimbusTutorial")
+						for _, n in ipairs({ "Slide" }) do -- (the holder TutorialController hides and stamps)
+							local o = tut and tut:FindFirstChild(n, true)
+							if o and shown(o) then
+								hidden[#hidden + 1] = { o, o:GetAttribute("ToastYield") }
+							end
+						end
+						local function place2()
+							local nc = NC()
+							nc.PlaceColumn()
+							return rect(x.Card)
+						end
+						local before = place2()
+						for _, h in ipairs(hidden) do
+							h[1].Visible = false
+						end
+						local gone = place2()
+						for _, h in ipairs(hidden) do
+							h[1]:SetAttribute("ToastYield", true)
+						end
+						local aside = place2()
+						for _, h in ipairs(hidden) do
+							h[1].Visible = true
+							h[1]:SetAttribute("ToastYield", h[2])
+						end
+						place2()
+						T.check(#hidden > 0 and not (near(gone.X, before.X) and near(gone.Y, before.Y)), tag .. ": (setup) without the guide the line would stand elsewhere", show(gone) .. " / " .. show(before))
+						T.check(near(aside.X, before.X) and near(aside.Y, before.Y) and near(aside.R, before.R), tag .. ": (decision 31, the yielded path) the guide aside for a toast still counts: the line stays where it is",
+							show(aside) .. " / " .. show(before))
+					end
 				end)
 			end)
 		end
