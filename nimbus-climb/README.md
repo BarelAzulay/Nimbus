@@ -1703,11 +1703,16 @@ never drops below 14 px on a phone.
   meanwhile); under the menu tiles beside a docked window that hides the thumbstick (up to 2 lines, 8 px off the
   window); left of the currency strips at the top (up to 2 lines); and where one of those would meet the vitals, a key,
   a window or the middle of the view (a climb on the smaller phones, the wide phones beside the Food Machine), in the
-  toast column's own slot. It takes 2 lines only where the words, as the toast's own font draws them, do not fit one and
+  toast column's own slot. Where that slot is not clear either (the party card on the portal pad, with or without the
+  level picker) it takes the best free room on the screen: beside the card, under it (a slightly lower line where the gap
+  is a hair too small) or under the menu tiles, never on the card, the health bar or a key. It takes 2 lines only where the words, as the toast's own font draws them, do not fit one and
   the taller box meets nothing the one-line box does not. It shows the whole text where that fits, else a short form that
   keeps what matters ("+4 trophies, +30 tokens", "2 pets can evolve!"); a "..." is the last resort for a text no form was
   written for (the DEV replies). A lone last word is mended where a narrower label can. While
-  others wait the shown line steps down sooner (2 s, 2.5 s for a level-up or a 2-line line, 1.5 s when 4 or more wait).
+  others wait the shown line steps down sooner (2 s, 2.5 s for a level-up or a 2-line line, 1.5 s when 4 or more wait);
+  the ones the title screen kept for PLAY count as waiting too. A pet fed again and again at the Food Machine is one line
+  that counts ("Pebble Pup ate 240 berries: +72 XP"), its newer level-up takes the older one's place, and a refused tap is
+  answered before the feed lines that still wait.
   A new toast always waits behind the ones already waiting, also in the half second between two lines; the same toast
   sent again while it waits adds to its count ("x5"); up to 8 wait (one more pushes out the oldest). Nimbus' folded tutorial tile steps aside only while a line stands over its place (also
   when a line comes within 6 px of it). Everywhere, a level-up or evolve toast has a pale-gold body, a gold edge and a

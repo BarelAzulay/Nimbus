@@ -5413,6 +5413,8 @@ do
 		more = { "Frostling Penguin and 1 more are ready to evolve!", "good" }, duel = { "SkyClimber challenges you to a duel! Answer in the Arena panel.", "info" },
 		claim = { "You have an unclaimed Pet Index reward! Open the Index to claim it.", "good" }, blossom = { "Blossom Bunny reached Lv 10! Power 145, Health 710, Speed 130", "good" },
 		evoone = { "Biscuit Bear reached Lv 20: Ready to evolve! Power 312, Health 1.2K, Speed 98", "good" }, thanks = { "Thank you! 500 Gems", "good" },
+		-- (fix round 2) the portal pad's words
+		beat = { "Beat Cloudy Climb to unlock Stormy Climb", "bad" }, locked = { "You're locked in the portal. Press Leave to step out.", "info" },
 		cash15 = { "Not enough Cash: need $15K", "bad" }, trove = { "The Sky Trove paid you $1,200 and 50 Cloud Tokens!", "good" },
 	}
 	local function say(spec, a, b, c, wallet)
@@ -5465,6 +5467,28 @@ do
 	-- t33pulse[:<key>]   (fix round 1) the lobby, the toast, then 0.5 s: the tile's badge with its ring's first frame
 	scenario("t33pulse", function(key)
 		say((key or "lv") .. "~0.02@lobby", nil, nil, nil, false)
+	end)
+	-- t33pad:<n>[:leader]   (fix round 2) on the portal pad in a party of n (the leader's card has the Change row)
+	scenario("t33pad", function(n, leader)
+		local names, players = { LocalPlayer.Name, "Buddy", "Cloudy", "Pip" }, {}
+		for i = 1, math.max(1, math.min(4, tonumber(n) or 1)) do
+			players[i] = { UserId = i == 1 and LocalPlayer.UserId or 76 + i, Name = names[i] }
+		end
+		toClient("PartyState", { PortalId = "Obby", Level = "Easy", Stars = 1, LeaderUserId = leader == "leader" and LocalPlayer.UserId or nil, DifficultyName = "Easy", Color = difficulty("Easy").Color,
+			Players = players, Max = 4, Countdown = 25 })
+		advance(1.2)
+	end)
+	-- t33close:<feed|index>[:<s>]   (fix round 2) a level-up beside the window, the window closed, <s> (0.07) seconds later
+	scenario("t33close", function(win, s)
+		if win == "index" then
+			toClient("OpenPanel", "Index", nil)
+		else
+			req("client/Controllers/CareController").Open("Feed", { Slot = 4 })
+		end
+		advance(1.5)
+		say("lv@t33none", nil, nil, nil, false)
+		req("client/Controllers/" .. (win == "index" and "IndexController" or "CareController")).Close()
+		advance(tonumber(s) or 0.07)
 	end)
 	scenario("t33none", function() end)
 	scenario("t33wal", function(spec, a, b, c)

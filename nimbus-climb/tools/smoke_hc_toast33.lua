@@ -971,6 +971,10 @@ local function clientScenarios()
 									local bad = padBad(x, sz[1], sz[2])
 									T.check(x.Slim and #bad == 0, tag .. " '" .. short .. "': the slim line is whole, on the screen and on nothing (the party card, the picker, the vitals, the coins, the keys, the thumbstick)",
 										describe(x) .. ": " .. table.concat(bad, "; "))
+									-- (the party card counts from its own left edge: beside it, under the menu tiles, there is room for a whole line)
+									if o.picker and (sz[1] == 800 and o.n == 2 or sz[1] == 568 and o.n == 4) then
+										T.check(x.Box.B - x.Box.Y >= 31.5, tag .. " '" .. short .. "': a whole line under the menu tiles, not the thin one", describe(x))
+									end
 									place = place or x.Box
 									T.check(near(place.X, x.Box.X) and near(place.Y, x.Box.Y) and near(place.R, x.Box.R), tag .. " '" .. short .. "': every toast at the same place", show(x.Box) .. " / " .. show(place))
 								end
