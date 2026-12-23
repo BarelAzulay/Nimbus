@@ -79,6 +79,9 @@
 --   hc_s3_party_scroll_phone  (phone world, lane hc-small3 fix round 2) the real way in: the party box scrolled by hand to JOIN /
 --                             PARTY, the tap, the server's answer: the new box starts at its top (Ready / Leave, the READY line
 --                             and the floor in view); also another leader, leaving, opening again; the same box keeps its scroll
+--   hc_s3_party_second_tap_phone  (phone world, lane hc-small3 fix round 3) a second tap (or five) on the spot of JOIN / PARTY / LEAVE,
+--                             after the server's answer put another box there: nothing is sent, no window or invite opens; the
+--                             box's buttons work again after the wait, and the same box's news never starts it
 --   hc_i6_hidden_same         (client world) and
 --   hc_i6_hidden_same_phone   (phone world): "same as base" (green on e0e040b0 by design): with the answer false, with an
 --                             error, and with a full party under true, both cards' boxes and texts at the scenario's sizes
@@ -3921,6 +3924,193 @@ local function clientScenarios()
 			end)
 		end
 		settle("hc_s3_party_scroll_phone")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_s3_party_second_tap_phone (phone world; hc-small3 fix round 3): the server answers JOIN / PARTY / LEAVE up to a second
+	-- after the tap and a phone shows nothing until then, so a second tap is likely; the answer swaps the box under the finger
+	-- (LEAVE, + Invite or Edit team lie where PARTY / JOIN was, SOLO / PARTY where LEAVE was). Whatever lies there, the second
+	-- tap does nothing: no request, no invite window, the Dungeon window stays. K.BOX_WAIT s after the swap (and K.BOX_QUIET s
+	-- after the last ignored tap) the buttons work, and news of the same box never starts a wait
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_s3_party_second_tap_phone = guarded("hc_s3_party_second_tap_phone", function()
+		local DC = client("Controllers/DungeonController")
+		local function lobby(role)
+			local l = dungeonLobby("none")
+			if role then
+				local own = { UserId = lp.UserId, Name = lp.Name, Ready = role == "leader", Power = 310 }
+				l.Mine = { Leader = role == "leader" and lp.UserId or 501, Floor = role == "leader" and 5 or 3,
+					Members = role == "leader" and { own } or { { UserId = 501, Name = "StormChaser", Ready = true, Power = 420 }, own } }
+			end
+			return l
+		end
+		local function push(role)
+			KC.toClient("DungeonState", "Lobby", lobby(role))
+		end
+		-- the button a finger at px, py presses now (a row scrolled out of its list is not there)
+		local function under(px, py)
+			local c, hit = dungeonCard(), nil
+			for _, d in ipairs(c and c.Holder:GetDescendants() or {}) do
+				if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 0 then
+					local r = rect(d)
+					local there = px >= r.X and px <= r.R and py >= r.Y and py <= r.B
+					local clip = d:FindFirstAncestorWhichIsA("ScrollingFrame")
+					while there and clip do
+						local b = rect(clip)
+						there = py >= b.Y and py <= b.B
+						clip = clip:FindFirstAncestorWhichIsA("ScrollingFrame")
+					end
+					hit = there and d or hit
+				end
+			end
+			return hit
+		end
+		-- what the taps since `mark` did: the requests sent, the invite windows opened, the Dungeon window gone
+		local function did(mark, asks)
+			local out = {}
+			for _, e in ipairs(KC.serverCalls("DungeonRequest", mark)) do
+				if e.args[1] ~= "Open" then
+					out[#out + 1] = "sent " .. tostring(e.args[1])
+				end
+			end
+			if prompts() ~= asks then
+				out[#out + 1] = "the invite window"
+			end
+			if not DC.IsOpen() then
+				out[#out + 1] = "the Dungeon window shut"
+			end
+			return table.concat(out, ", ")
+		end
+		local WAY = {
+			leader = { From = nil, To = "leader", Button = "PartyButton", Asks = "Create" },
+			member = { From = nil, To = "member", Button = "JoinButton", Asks = "Join" },
+			left = { From = "member", To = nil, Button = "LeaveButton", Asks = "Leave" },
+		}
+		-- opens the box, scrolls it just far enough to show the button whole, taps it; the answer 0.1 s later -> the spot (`frac`
+		-- of the button's height, its middle without one)
+		local function go(vt, way, frac)
+			local w = WAY[way]
+			answer({ Can = true })
+			push(w.From)
+			KC.advance(0.5)
+			KC.toClient("OpenPanel", "Dungeon", { Floor = 5 })
+			KC.advance(1.5)
+			local c = dungeonCard()
+			local b = c and c.Party:FindFirstChild(w.Button, true)
+			if not T.check(b ~= nil, vt .. ": (setup) the box with its " .. w.Button) then
+				return nil
+			end
+			c.Party.CanvasPosition = Vector2.new(0, 0)
+			KC.advance(0.2)
+			local box, low = rect(c.Party), 0
+			for _, d in ipairs(c.Rows) do
+				low = math.max(low, rect(d).B - box.Y)
+			end
+			local far = math.max(0, low + 8 * scaleOf(c.Party) - (box.B - box.Y))
+			c.Party.CanvasPosition = Vector2.new(0, math.max(0, math.min(far, rect(b).B + 6 - box.B)))
+			KC.advance(0.2)
+			local r = rect(b)
+			local mark = #Mock.RemoteLog
+			Mock.Click(b)
+			KC.advance(0.1)
+			local d = did(mark, prompts())
+			T.check(d == "sent " .. w.Asks, vt .. ": (setup) the first tap asks the server", d)
+			push(w.To)
+			return (r.X + r.R) / 2, r.Y + (r.B - r.Y) * (frac or 0.5)
+		end
+		-- (setup) what lay under the second tap in f2824a27's box: the case is about these, so they must still be there
+		local OVER = { ["640x360 leader"] = "LeaveButton", ["667x375 leader"] = "LeaveButton", ["800x360 leader"] = "LeaveButton", ["812x375 leader"] = "LeaveButton",
+			["640x360 member"] = "InviteButton", ["800x360 member"] = "InviteButton", ["844x390 member"] = "EditTeam", ["568x320 leader"] = "LeaveButton", ["568x320 member"] = "InviteButton",
+			["874x402 member"] = "EditTeam", ["390x844 left"] = "PartyButton", ["1280x720 PC leader"] = "LeaveButton" }
+		local SIZES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 740, 360 }, { 780, 360 }, { 800, 360 }, { 812, 375 }, { 844, 390 }, { 874, 402 }, { 896, 414 },
+			{ 360, 640 }, { 390, 844 }, { 414, 896 }, { 1280, 720, true } }
+		for _, s in ipairs(SIZES) do
+			local size = fmt("%dx%d", s[1], s[2]) .. (s[3] and " PC" or "")
+			at(s[1], s[2], not s[3], "s3 second tap", function(tag)
+				for _, way in ipairs({ "leader", "member", "left" }) do
+					local vt = tag .. " " .. way
+					local seen = {}
+					-- one more tap, tap[1] s after the answer, at tap[2] of the button's height
+					for _, tap in ipairs({ { 0.05, 0.5 }, { 0.3, 0.5 }, { 0.6, 0.5 }, { 0.3, 0.15 }, { 0.3, 0.85 } }) do
+						local wait = tap[1]
+						local px, py = go(vt, way, tap[2])
+						if px then
+							KC.advance(wait)
+							local mark, asks, h = #Mock.RemoteLog, prompts(), under(px, py)
+							seen[#seen + 1] = h and h.Name or "nothing"
+							if h then
+								Mock.Click(h)
+							end
+							KC.advance(0.2)
+							local d = did(mark, asks)
+							T.check(d == "", fmt("%s: a second tap %.2f s after the answer (on %s) does nothing", vt, wait, seen[#seen]), d)
+						end
+						closeAll()
+						closeDungeon()
+					end
+					if OVER[size .. " " .. way] then
+						T.check(table.concat(seen, " "):find(OVER[size .. " " .. way], 1, true) ~= nil, vt .. ": (setup) the new box has " .. OVER[size .. " " .. way] .. " under the finger", table.concat(seen, " / "))
+					end
+					-- a finger that keeps tapping, one every 0.25 s: every ignored tap starts the wait again
+					local px, py = go(vt, way)
+					if px then
+						local mark, asks = #Mock.RemoteLog, prompts()
+						for _ = 1, 5 do
+							KC.advance(0.25)
+							local h = under(px, py)
+							if h then
+								Mock.Click(h)
+							end
+						end
+						KC.advance(0.1)
+						local d = did(mark, asks)
+						T.check(d == "", vt .. ": five more taps, one every 0.25 s, do nothing", d)
+						-- the finger stops (0.55 s after the last tap), the same box's news arrives, and the buttons work at once
+						if d == "" then
+							KC.advance(0.42)
+							push(WAY[way].To)
+							KC.advance(0.03)
+							local c = dungeonCard()
+							local want = way == "leader" and "LeaveButton" or way == "member" and "InviteButton" or "PartyButton"
+							local b = c and c.Party:FindFirstChild(want, true)
+							mark, asks = #Mock.RemoteLog, prompts()
+							if T.check(b ~= nil, vt .. ": (setup) the box's " .. want) then
+								Mock.Click(b)
+								KC.advance(0.1)
+								d = did(mark, asks)
+								T.check(d == (way == "leader" and "sent Leave" or way == "member" and "the invite window" or "sent Create"), vt .. ": ... then a tap on " .. want .. " works", d)
+							end
+							c = dungeonCard()
+							b = c and c.Party:FindFirstChild("EditTeam", true)
+							if T.check(b ~= nil, vt .. ": (setup) the box's Edit team") then
+								Mock.Click(b)
+								KC.advance(0.3)
+								T.check(not DC.IsOpen(), vt .. ": ... and so does Edit team (the Pets window opens)")
+							end
+						end
+					end
+					closeAll()
+					closeDungeon()
+					-- a tap at an easy pace (0.8 s after the answer) is not ignored
+					if go(vt, way) then
+						KC.advance(0.8)
+						local c = dungeonCard()
+						local b = c and c.Party:FindFirstChild(way == "leader" and "LeaveButton" or way == "member" and "ReadyButton" or "PartyButton", true)
+						local mark, asks = #Mock.RemoteLog, prompts()
+						if b then
+							Mock.Click(b)
+						end
+						KC.advance(0.1)
+						local d = did(mark, asks)
+						T.check(d == (way == "leader" and "sent Leave" or way == "member" and "sent Ready" or "sent Create"), vt .. ": 0.8 s after the answer the box's buttons work", d)
+					end
+					closeAll()
+					closeDungeon()
+					T.info(fmt("*%s%s: under the second tap: %s", vt, s[3] and " PC" or "", table.concat(seen, " / ")))
+				end
+			end)
+		end
+		settle("hc_s3_party_second_tap_phone")
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
