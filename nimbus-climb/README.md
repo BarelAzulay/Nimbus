@@ -1698,13 +1698,18 @@ never drops below 14 px on a phone.
   card, as wide as the card and stopping short of a key beside it: its icon and a short form of its words ("Round 1:
   Obsidian Phoenix!", "Stormfang reached Lv 5!", "Storm Titan defeated!", "DASH out of glowing circles!"; a long one
   keeps its first sentence, a repeat adds "x2"). One line at a time: a newer toast waits until the shown one has gone.
-  The slim line is every toast on a short phone held sideways, at one of four homes: under the fight's top card (one
+  The slim line is every toast on a short phone held sideways, at one of five homes: under the fight's top card (one
   line); under the card you watch from the stands, as wide as it (one line, stopping 8 px short of a window docked
   meanwhile); under the menu tiles beside a docked window that hides the thumbstick (up to 2 lines, 8 px off the
-  window); else left of the currency strips at the top (up to 2 lines). It takes 2 lines only where the taller box meets
-  nothing the one-line box does not, never ends on one lone word, and shows a whole short form, never "...". While
-  others wait the shown line steps down sooner (2 s, 2.5 s for a level-up or a 2-line line, 1.5 s when 4 or more wait),
-  and up to 8 wait, none lost. Nimbus' folded tutorial tile steps aside only while a line stands over its place (also
+  window); left of the currency strips at the top (up to 2 lines); and where one of those would meet the vitals, a key,
+  a window or the middle of the view (a climb on the smaller phones, the wide phones beside the Food Machine), in the
+  toast column's own slot. It takes 2 lines only where the words, as the toast's own font draws them, do not fit one and
+  the taller box meets nothing the one-line box does not. It shows the whole text where that fits, else a short form that
+  keeps what matters ("+4 trophies, +30 tokens", "2 pets can evolve!"); a "..." is the last resort for a text no form was
+  written for (the DEV replies). A lone last word is mended where a narrower label can. While
+  others wait the shown line steps down sooner (2 s, 2.5 s for a level-up or a 2-line line, 1.5 s when 4 or more wait).
+  A new toast always waits behind the ones already waiting, also in the half second between two lines; the same toast
+  sent again while it waits adds to its count ("x5"); up to 8 wait (one more pushes out the oldest). Nimbus' folded tutorial tile steps aside only while a line stands over its place (also
   when a line comes within 6 px of it). Everywhere, a level-up or evolve toast has a pale-gold body, a gold edge and a
   green inner line and pops in place, and badges the Pets tile (the Index-found one the Index tile) with a red "!" and
   one gold pulse; toasts are never buttons. Cloud Token gains add up into one line ("+25" then "+50": "+75 Cloud

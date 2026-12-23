@@ -190,6 +190,10 @@ local STRIP_FORMS = {
 			end
 			out[#out + 1] = n .. " reached Lv " .. level .. "!"
 		end
+		-- (hc-toast33 fix round 1) before a "Bear..." stub in a line about 100 px wide: "Bear Lv 4!"
+		if #words > 0 then
+			out[#out + 1] = words[#words] .. " Lv " .. level .. "!"
+		end
 		return out
 	end },
 	-- EventService's raid win: "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%"
@@ -235,7 +239,7 @@ local STRIP_FORMS = {
 		return { whole, gain }
 	end },
 	-- (lane hc-toast33) PetCareService's feed line: "Pebble Pup ate 120 berries: +360 XP (Lv 4, 120/400)"
-	{ "^(.-) ate (%d+) berries: (%+%S+ XP)", function(name, n, xp)
+	{ "^(.-) ate (%S+) berries: (%+%S+ XP)", function(name, n, xp)
 		return { name .. " ate " .. n .. " berries: " .. xp, name .. ": " .. xp }
 	end },
 	-- (lane hc-toast33) IndexService's claim: "Pet Index: Legendary complete! +2,000 Cloud Tokens"
@@ -366,6 +370,20 @@ local STRIP_FORMS = {
 	-- MatchService / PortalService: "Beat Cloudy Climb to unlock Stormy Climb"
 	{ "^Beat (.-) to unlock (.+)$", function(first, after)
 		return { "Beat " .. first .. " to unlock " .. after, "Beat " .. first .. " first!" }
+	end },
+	-- StoreService, GemService, StormAltar: what an account cannot buy
+	{ "^(.-) are not available on your account", function(what)
+		return { what .. " are not available on your account", "No " .. what .. " on your account" }
+	end },
+	{ "Secret Roulette is not available on your account", function()
+		return { "No Secret Roulette on your account" }
+	end },
+	-- FusionService's two long refusals
+	{ "^Build the Fusion Machine at your home first", function()
+		return { "Build the Fusion Machine at your home first", "Build the Fusion Machine first" }
+	end },
+	{ "^You already have the most copies of that finish", function()
+		return { "You already have the most copies of that finish", "You have the most copies of that" }
 	end },
 	-- PortalService: the pad's lines (a 152 px line under the coins at 640x360)
 	{ "^You're in the (.-) climb! (.+)$", function(level, tail)
@@ -1149,12 +1167,13 @@ end
 -- short landscape touch phone; a bare dock that keeps the thumbstick, which no game window does; a fighter beside a dock).
 --   fight: a fighter's top card shown and no window docked: TOASTFIGHT's strip as built (toastPlacement), one line
 --   watch: a spectator's card (no InBattle): as wide as the card, under its drawn shadow; a window docked meanwhile caps its
---          right end SL.WinAir px left of the window; one line
+--          right end SL.WinAir px left of the window; one line (under the column's width so: the dock home, else the slot)
 --   dock:  a docked window with the thumbstick hidden (footFree): from the menu tiles' left edge, SL.Air under their ink, up to
 --          SL.DockW px wide and SL.WinAir px off the window; up to 2 lines
 --   top:   none of those: the column's first slot (SL.column's place), up to 2 lines
 -- (fix round 1) A home that meets the shown vitals, a key, a HUD corner or a window gives nil too, and toastPlacement puts the
--- line in the column's own slot (SL.slot). `second` true: no slim line at all here (the column as built)
+-- line in the column's own slot (SL.slot). Second result true: no slim line at all here (the column as built); third: a home
+-- to take where that slot is not clear
 -- Read only inside toastPlacement (the 0.5 s follow and each toast): no per-frame work
 function SL.home(noGuide)
 	if not SL.phone() then
@@ -1174,6 +1193,7 @@ function SL.home(noGuide)
 	end
 	local fighter = LocalPlayer:GetAttribute((Config.Attr and Config.Attr.InBattle) or "InBattle") ~= nil
 	local card = SL.topCard()
+	local last = nil
 	if fighter and docks[1] ~= nil then
 		return nil, true
 	end
@@ -1182,8 +1202,17 @@ function SL.home(noGuide)
 		if not fighter and winX0 then
 			x1 = math.min(x1, winX0 - SL.WinAir)
 		end
-		return { Kind = fighter and "fight" or "watch", X0 = card.X0, X1 = x1, Y0 = card.Y1 + STRIP.Shadow + STRIP.Air + STRIP.Edge,
-			MaxLines = 1, Card = card, Capped = x1 < card.X1 - 0.5 }
+		local capped = x1 < card.X1 - 0.5
+		local home = { Kind = fighter and "fight" or "watch", X0 = card.X0, X1 = x1, Y0 = card.Y1 + STRIP.Shadow + STRIP.Air + STRIP.Edge,
+			MaxLines = 1, Card = card, Capped = capped }
+		-- (fix round 1) capped narrower than the column the one line held a stub ("Bear..." in 100 px at 640 x 360): it stands
+		-- under the menu tiles beside that window (below), else in the column's slot, else (no slot clear of the window) under
+		-- the card after all, on up to 2 lines (`last`: toastPlacement)
+		if not (capped and x1 - card.X0 < TOAST_W * currentScale() - 0.5) then
+			return home
+		end
+		home.MaxLines = 2
+		last = home
 	end
 	if docks[1] ~= nil then
 		if not footFree() then
@@ -1191,7 +1220,7 @@ function SL.home(noGuide)
 		end
 		local menu = SL.menuBox()
 		if not menu then
-			return nil
+			return nil, false, last
 		end
 		local x1 = math.min(menu.X0 + SL.DockW, (winX0 or math.huge) - SL.WinAir)
 		local y0 = menu.InkY1 + SL.Air
@@ -1200,8 +1229,8 @@ function SL.home(noGuide)
 		local k = currentScale()
 		local y1 = y0 + (STRIP.H + 2 * TOAST_EDGE) * k + SL.ObAir
 		local vitals = SL.vitalsBox(docks)
-		if (vitals and y1 > vitals.Y0) or y1 > bottomLimitFor(menu.X0, x1, nil, true) then
-			return nil
+		if (vitals and y1 > vitals.Y0) or y1 > bottomLimitFor(menu.X0, x1, nil, true) or (card and not SL.clear(SL.things(true), menu.X0, x1, y0, 1)) then
+			return nil, false, last
 		end
 		return { Kind = "dock", X0 = menu.X0, X1 = x1, Y0 = y0, MaxLines = 2 }
 	end
@@ -1319,7 +1348,9 @@ function SL.slot(noGuide)
 			end
 		end
 	end
-	best = best or SL.corner() or spots[1]
+	best = best or SL.corner()
+	local clear = best ~= nil
+	best = best or spots[1]
 	local docked = false
 	if neonKitOf() then
 		local ok, docks = pcall(neonKit.OpenDocks)
@@ -1336,6 +1367,7 @@ function SL.slot(noGuide)
 		Home = "slot",
 		MaxLines = 2,
 		InPlace = docked or nil, -- (a slide in or out would cross the docked window)
+		Clear = clear, -- (it meets nothing a line keeps off)
 	}
 end
 
@@ -1623,6 +1655,11 @@ function SL.options(text, suffix, place, wrap)
 		if clause and select(2, clause:gsub("%S+", "")) >= 2 then
 			forms[#forms + 1] = clause .. "!"
 		end
+		-- (fix round 1) a refusal without its advice: "Your save is still loading", "Prestige from the Home window"
+		local bare = string.match(sentence, "^(.-), try again") or string.match(sentence, "^(.-) %b()$")
+		if bare and select(2, bare:gsub("%S+", "")) >= 3 then
+			forms[#forms + 1] = bare
+		end
 	end
 	local out = {}
 	for _, f in ipairs(forms) do
@@ -1631,7 +1668,8 @@ function SL.options(text, suffix, place, wrap)
 		if w <= room + SL.FitTol then
 			out[#out + 1] = { Text = t, Lines = 1, Narrow = 0 }
 		end
-		if wrap and w > room - SL.FitTol then
+		-- (its 2-line option after its 1-line one always: where the label itself wraps what the measure put on one line)
+		if wrap then
 			local at = math.min(room, w - 0.5)
 			local lines = SL.wrap(t, at)
 			local fits = #lines == 2
@@ -1680,11 +1718,22 @@ function SL.apply(toast, place)
 	local suffix = (toast.Count or 1) > 1 and ("  x" .. tostring(toast.Count)) or ""
 	local opts = SL.options(toast.Text, suffix, place)
 	local pick = opts[#opts]
+	local held = false
 	for _, o in ipairs(opts) do
 		label.Text = o.Text
 		SL.size(toast, o)
 		if label.TextFits ~= false then
-			pick = o
+			pick, held = o, true
+			break
+		end
+	end
+	-- (fix round 1) not even the word-end cut held (the label draws wider than its face was read): cut shorter
+	local room = (place and place.Width or toastWidth) - 2 * STRIP.Side - (STRIP.Chip + STRIP.ChipGap)
+	for step = 1, (held or (place and place.Home == "fight")) and 0 or 4 do
+		pick = { Text = stripText(toast.Text, room * (1 - 0.1 * step), SL.width) .. suffix, Lines = 1, Narrow = 0, Cut = true }
+		label.Text = pick.Text
+		SL.size(toast, pick)
+		if label.TextFits ~= false then
 			break
 		end
 	end
@@ -2144,7 +2193,7 @@ end
 -- Where the toast column goes: { Top, Right, Bottom, Width } (SL.column), or on a short landscape touch phone the slim line's
 -- place (SL.home, SL.place, else SL.slot: Strip = true)
 local function toastPlacement(noGuide)
-	local home, column = SL.home(noGuide)
+	local home, column, last = SL.home(noGuide)
 	local place = home and SL.place(home)
 	if place then
 		return place
@@ -2152,7 +2201,9 @@ local function toastPlacement(noGuide)
 	if column then
 		return SL.column(noGuide)
 	end
-	return SL.slot(noGuide) -- (fix round 1) a phone where no home is clear: the slim line in the column's own slot
+	-- (fix round 1) a phone where no home is clear: the slim line in the column's own slot
+	local slot = SL.slot(noGuide)
+	return (not slot.Clear and last and SL.place(last)) or slot
 end
 
 -- Conservative height of a toast in design px (wide glyphs, word wrap slack).
@@ -3201,7 +3252,7 @@ local function addToast(text, kind, duration, seq, count)
 				toastSerial = toastSerial + 1
 			end
 			table.insert(waiting, at, entry)
-			while #waiting > MAX_TOASTS + WAIT_MAX do
+			while #waiting > MAX_TOASTS + WAIT_MAX + (#toasts == 0 and 1 or 0) do -- (between two lines the next one waits too)
 				table.remove(waiting, 1)
 			end
 			SL.recap() -- (lane hc-toast33) the shown line's time to its cap now that more wait

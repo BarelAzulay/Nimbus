@@ -5409,6 +5409,11 @@ do
 		b1 = { "1/5 +25 Cloud Tokens", "token", 5, 0.05 }, b2 = { "2/5 Checkpoint 2/4 reached!", "good", 5, 0.05 },
 		b3 = { "3/5 Biscuit Bear reached Lv 4!", "good", 5, 0.05 }, b4 = { "4/5 Not enough Cloud Tokens", "bad", 5, 0.05 },
 		b5 = { "5/5 Pebble Pup reached Lv 5!", "good", 5, 0.05 },
+		-- (fix round 1) the reviewers' words
+		more = { "Frostling Penguin and 1 more are ready to evolve!", "good" }, duel = { "SkyClimber challenges you to a duel! Answer in the Arena panel.", "info" },
+		claim = { "You have an unclaimed Pet Index reward! Open the Index to claim it.", "good" }, blossom = { "Blossom Bunny reached Lv 10! Power 145, Health 710, Speed 130", "good" },
+		evoone = { "Biscuit Bear reached Lv 20: Ready to evolve! Power 312, Health 1.2K, Speed 98", "good" }, thanks = { "Thank you! 500 Gems", "good" },
+		cash15 = { "Not enough Cash: need $15K", "bad" }, trove = { "The Sky Trove paid you $1,200 and 50 Cloud Tokens!", "good" },
 	}
 	local function say(spec, a, b, c, wallet)
 		local keys, name = tostring(spec or ""):match("^([^@]+)@(.+)$")
@@ -5445,6 +5450,23 @@ do
 	scenario("t33say", function(spec, a, b, c)
 		say(spec, a, b, c, false)
 	end)
+	-- t33watch:<feed|index|garden>[:<key>]   (fix round 1) a watched raid with the tutorial, a window docked over it, then the toast
+	scenario("t33watch", function(win, key)
+		SCENARIOS.battle("spectate", "raid", "tutorial")
+		advance(1)
+		if win == "index" then
+			toClient("OpenPanel", "Index", nil)
+		else
+			req("client/Controllers/CareController").Open(win == "garden" and "Garden" or "Feed", { Slot = 4 })
+		end
+		advance(1.5)
+		say((key or "lv") .. "@t33none", nil, nil, nil, false)
+	end)
+	-- t33pulse[:<key>]   (fix round 1) the lobby, the toast, then 0.5 s: the tile's badge with its ring's first frame
+	scenario("t33pulse", function(key)
+		say((key or "lv") .. "~0.1@lobby", nil, nil, nil, false)
+	end)
+	scenario("t33none", function() end)
 	scenario("t33wal", function(spec, a, b, c)
 		say(spec, a, b, c, true)
 	end)

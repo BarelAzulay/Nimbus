@@ -276,6 +276,7 @@ local function clientScenarios()
 		952, 753, 695, 684, 774, 605, 570, 742, 780, 297, 372, 688, 573, 876, 753, 796, 664, 796, 696, 641, 632, 743, 727, 1120, 685, 631, 615, 377, 331, 377, 600, 500, 500, 557, 610, 478,
 		610, 549, 382, 615, 595, 268, 273, 558, 333, 889, 595, 589, 610, 610, 412, 492, 404, 590, 534, 861, 559, 533, 480, 414, 302, 414, 600 }
 	local WIDE = false
+	local PROBE = 1 -- (hc_t33_guard) the controller's hidden measuring label reads this much of the real width
 	local function drawnW(text, size)
 		local em = 0
 		for ch in tostring(text):gmatch("[%z\1-\127\194-\244][\128-\191]*") do
@@ -345,7 +346,7 @@ local function clientScenarios()
 			local font = (type(Theme.FontOf) == "function" and Theme.FontOf(inst)) or inst.Font
 			local function width(s)
 				if not WIDE and faceName(font):find("^BuilderSans") then
-					return drawnW(s, size) -- (a reading label: its face is Nunito ExtraBold, FontOf gives the Enum fallback)
+					return drawnW(s, size) * (inst.Name == "Measure" and PROBE or 1) -- (a reading label: its face is Nunito ExtraBold, FontOf gives the Enum fallback)
 				end
 				return (SmokeCommon.RealWidth(s, size, font) or (#s * size * 0.5)) * faceScale(font)
 			end
@@ -698,7 +699,7 @@ local function clientScenarios()
 		if text:find("%.%.%.") then
 			bad[#bad + 1] = "a '...'"
 		end
-		if text:find("Power") or text:find("Health") or text:find("Speed") then
+		if text:find("Power %d") or text:find("Health %d") or text:find("Speed %d") then
 			bad[#bad + 1] = "the stats"
 		end
 		if x.Label and x.Label.TextFits == false then
@@ -1773,7 +1774,7 @@ local function clientScenarios()
 	}
 	S.hc_t33_badge = guarded("hc_t33_badge", function()
 		local MC = client("Controllers/MenuController")
-		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 }, { 844, 390 }, { 736, 414 }, { 568, 320 } }) do
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 780, 360 }, { 844, 390 }, { 736, 414 }, { 568, 320 }, { 932, 430 } }) do
 			at(sz[1], sz[2], "t33 badge", function(tag)
 				withTutorial("off", function()
 					local pets = entryRoot("Pets")
@@ -1808,6 +1809,18 @@ local function clientScenarios()
 						local mark = b:FindFirstChild("Mark")
 						T.check(same(b.BackgroundColor3, Sign.Red) and mark ~= nil and not mark:IsA("TextLabel"), tag .. ": the badge: Sign.Red face, the kit's pixel bang (not a text '!')",
 							c3(b.BackgroundColor3) .. " " .. tostring(mark and mark.ClassName))
+						-- (fix round 1) the "!" in the middle of the face (an odd px: within 0.5), on the badge's own px
+						local mr = nil
+						for _, c in ipairs(mark and mark:GetChildren() or {}) do
+							if c:IsA("GuiObject") and shown(c) and c.BackgroundTransparency < 0.99 then
+								local r = rect(c)
+								mr = mr and { X = math.min(mr.X, r.X), Y = math.min(mr.Y, r.Y), R = math.max(mr.R, r.R), B = math.max(mr.B, r.B) } or r
+							end
+						end
+						local fr = rect(b)
+						T.check(mr ~= nil and near((mr.X + mr.R) / 2, (fr.X + fr.R) / 2, 0.55) and near((mr.Y + mr.B) / 2, (fr.Y + fr.B) / 2, 0.55) and mr.Y >= fr.Y + 1 - 0.05
+							and mr.B <= fr.B - 1 + 0.05 and near(mr.R - mr.X, 3, 0.05) and near(mr.B - mr.Y, 9, 0.05), tag .. ": the '!' (3 x 9 px) stands in the middle of the badge's face, 1 px or more inside it",
+							"mark " .. show(mr) .. " face " .. show(fr))
 						local idx = entryRoot("Index")
 						if idx and shown(idx) then
 							T.check(air(bi, ink(idx)) >= 2 - 0.05, tag .. ": the badge's ink 2 px off the Index tile's ink", fmt("%.1f", air(bi, ink(idx))))
@@ -1844,6 +1857,16 @@ local function clientScenarios()
 						tag .. ": the ring shows on frames 1, 3, 5 of six 0.35 s frames, then stays hidden", table.concat(fr, ""))
 					local ring = ringOf(pets)
 					if ring then
+						-- (fix round 1) the badge paints over the ring: the ring under the branch of the tile that holds the badge
+						local branch = b
+						while branch and branch.Parent ~= pets do
+							branch = branch.Parent
+						end
+						local over = branch ~= nil and branch.ZIndex > ring.ZIndex
+						for _, p in ipairs(ring:GetChildren()) do
+							over = over and (not p:IsA("GuiObject") or p.ZIndex <= ring.ZIndex)
+						end
+						T.check(over, tag .. ": the ring is painted under the tile's badge", fmt("ring ZIndex %s, the badge's %s %s", tostring(ring.ZIndex), tostring(branch and branch.Name), tostring(branch and branch.ZIndex)))
 						local rr = rect(ring)
 						local tr = rect(pets)
 						T.check(near(tr.X - rr.X, 4, 0.5) and near(rr.R - tr.R, 4, 0.5), tag .. ": the ring 2 px wide, 2..4 px outside the tile", show(rr) .. " tile " .. show(tr))
@@ -1929,7 +1952,18 @@ local function clientScenarios()
 					T.check(not ringSeen and (tabBadge == nil or shown(tabBadge)), tag .. ": with the column folded the tab's badge shows and no ring runs",
 						fmt("ring %s, tab badge %s", tostring(ringSeen), tostring(tabBadge and shown(tabBadge))))
 					MC.SetColumnCollapsed(false)
-					KC.advance(1)
+					-- (fix round 1) the pulse owed while the tile was folded away runs once it shows
+					local pulsed = 0
+					local was = false
+					for _ = 1, math.floor(4 / FRAME) do
+						KC.advance(FRAME)
+						local on = pets and pets:GetAttribute("Pulsing") == true
+						if on and not was then
+							pulsed = pulsed + 1
+						end
+						was = on
+					end
+					T.check(b ~= nil and b.Visible and pulsed == 1, tag .. ": the menu back, the badge is up and the owed pulse runs once", fmt("badge %s, runs %d", tostring(b and b.Visible), pulsed))
 				else
 					T.check(false, tag .. ": (setup) MenuController.SetColumnCollapsed")
 				end
@@ -2149,6 +2183,358 @@ local function clientScenarios()
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_order (fix round 1, part 4 / S14: "one line shows, the rest come one by one, none lost"): a toast that comes in
+	-- the hand-over between two lines, or while others wait, waits its turn
+	------------------------------------------------------------------------------------------------------------------
+	-- runs `events` ({ { at (s), text, kind, duration } ... }) for `seconds`; -> { First = { [text] = s first drawn }, Order = {
+	-- texts in the order first drawn }, Two = frames with two lines drawn, Pushed = px a leaving line moved down }
+	local function play(events, seconds)
+		local out = { First = {}, Order = {}, Two = 0, Pushed = 0 }
+		local t, i, y0 = 0, 1, {}
+		for _ = 1, math.floor(seconds / FRAME) do
+			while events[i] and t >= events[i][1] - 1e-6 do
+				KC.toClient("Notify", events[i][2], events[i][3], events[i][4])
+				i = i + 1
+			end
+			KC.advance(FRAME)
+			t = t + FRAME
+			local drawn = 0
+			for _, c in ipairs(cards()) do
+				if c.A < 0.5 then
+					drawn = drawn + 1
+					if not out.First[c.Of] then
+						out.First[c.Of] = t
+						out.Order[#out.Order + 1] = c.Of
+					end
+				end
+				if c.Leaving and c.A < 0.95 then
+					y0[c.Card] = y0[c.Card] or c.Box.Y
+					out.Pushed = math.max(out.Pushed, c.Box.Y - y0[c.Card])
+				end
+			end
+			out.Two = out.Two + (drawn >= 2 and 1 or 0)
+			if not events[i] and #toasts() == 0 and waiting() == 0 then
+				break
+			end
+		end
+		out.T = t
+		return out
+	end
+	local function texts(events)
+		local o = {}
+		for _, e in ipairs(events) do
+			o[#o + 1] = e[2]
+		end
+		return o
+	end
+	S.hc_t33_order = guarded("hc_t33_order", function()
+		local A, B, B2, C = "Checkpoint 2/4 reached!", "Not enough Cloud Tokens", "Built Pet Garden!", "+$120 scooped!"
+		for _, home in ipairs({ "top", "feed" }) do
+			at(640, 360, "t33 order gap " .. home, function(tag)
+				withTutorial("off", function()
+					if home ~= "top" then
+						WINDOWS[home]()
+						KC.advance(1.5)
+					end
+					-- A shows (its 2.0 s cap: two wait), and C comes 0.02 .. 0.45 s after A starts to go
+					for _, late in ipairs({ 0.02, 0.1, 0.2, 0.3, 0.45 }) do
+						local ev = { { 0, A, "good", 3.5 }, { 0.1, B, "bad", 3 }, { 0.2, B2, "good", 3 }, { 2.05 + late, C, "good", 3 } }
+						local r = play(ev, 20)
+						T.check(table.concat(r.Order, " > ") == table.concat(texts(ev), " > "), tag .. fmt(" +%.2f: a toast in the hand-over waits behind the two waiting ones", late), table.concat(r.Order, " > "))
+						T.check(r.Two == 0 and r.Pushed <= 0.5, tag .. fmt(" +%.2f: one line at a time, the leaving line stays in its row", late), fmt("%d frames with two, pushed %.1f px", r.Two, r.Pushed))
+						clear()
+					end
+					-- nothing waits: the toast that comes as the only line leaves waits for its slot, about half a second
+					local r = play({ { 0, A, "good", 2 }, { 2.1, C, "good", 3 } }, 12)
+					T.check(r.First[C] ~= nil and r.First[C] - 2.1 <= 0.75 and r.Two == 0 and r.Pushed <= 0.5, tag .. ": a toast as the only line leaves shows within 0.75 s, one line at a time",
+						fmt("%.2f s late, %d frames with two, pushed %.1f px", (r.First[C] or 99) - 2.1, r.Two, r.Pushed))
+					clear()
+				end)
+			end)
+		end
+		at(640, 360, "t33 order stream", function(tag)
+			withTutorial("off", function()
+				for _, gap in ipairs({ 0.9, 1.3, 1.7 }) do
+					local ev = {}
+					for i = 1, 14 do
+						ev[i] = { (i - 1) * gap, fmt("Prize %d is ready now!", i), "good", 3 }
+					end
+					local r = play(ev, 70)
+					T.check(table.concat(r.Order, "|") == table.concat(texts(ev), "|"), tag .. fmt(": 14 toasts %.1f s apart all show, in the order sent", gap), table.concat(r.Order, " > "))
+					clear()
+				end
+				-- token gains without end behind which one checkpoint waits
+				for _, gap in ipairs({ 0.65, 0.75, 1.0, 1.25 }) do
+					local ev = { { 0, "+25 Cloud Tokens", "token", 2 }, { 0.3, A, "good", 3.5 } }
+					for i = 1, math.floor(12 / gap) do
+						ev[#ev + 1] = { math.max(0.31, i * gap), "+25 Cloud Tokens", "token", 2 }
+					end
+					local r = play(ev, 30)
+					T.check(r.First[A] ~= nil and r.First[A] <= 3.5, tag .. fmt(": '+25' every %.2f s: the checkpoint line behind it shows next (within 3.5 s)", gap), tostring(r.First[A]))
+					clear()
+				end
+				-- two level-ups and the Index toast wait while a small toast comes every 1.7 s / 2.3 s
+				for _, gap in ipairs({ 1.7, 2.3 }) do
+					local lv1, lv2, idx = "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "Magma Cub reached Lv 5! Power 93, Health 558, Speed 164", SAY.index[1]
+					local ev = { { 0, A, "good", 3.5 }, { 0.1, lv1, "good", 5 }, { 0.2, lv2, "good", 5 }, { 0.3, idx, "good", 5 } }
+					for i = 1, 8 do
+						ev[#ev + 1] = { 0.3 + i * gap, fmt("Gift %d is ready!", i), "good", 3 }
+					end
+					local r = play(ev, 60)
+					T.check(table.concat(r.Order, "|") == table.concat(texts(ev), "|"), tag .. fmt(": a small toast every %.1f s never passes the waiting level-ups and the Index toast", gap), table.concat(r.Order, " > "))
+					clear()
+				end
+			end)
+		end)
+		-- nine at once, then two small ones in the hand-overs: the ninth still shows
+		at(640, 360, "t33 order nine", function(tag)
+			withTutorial("off", function()
+				local ev = {}
+				for i = 1, 9 do
+					ev[i] = { 0, (i % 3 == 0) and fmt("Pet %d reached Lv %d!", i, i + 1) or fmt("Prize %d is ready now!", i), "good", 5 }
+				end
+				ev[10] = { 2.0, "Gift 1 is ready!", "good", 3 }
+				ev[11] = { 6.0, "Gift 2 is ready!", "good", 3 }
+				local r = play(ev, 60)
+				T.check(table.concat(r.Order, "|") == table.concat(texts(ev), "|"), tag .. ": nine at once and two small ones later: all eleven show, in order", table.concat(r.Order, " > "))
+			end)
+		end)
+		-- the same refusal tapped again and again while another toast shows: one waiting line with its count
+		for _, sz in ipairs({ { 736, 414 }, { 780, 360 } }) do
+			at(sz[1], sz[2], "t33 order repeat", function(tag)
+				withTutorial("off", function()
+					WINDOWS.feed()
+					KC.advance(1.5)
+					local bad = "Not enough berries: a feed needs 120 (you have 40). Your garden pets grow more!"
+					send("lv", 5)
+					for _ = 1, 5 do
+						KC.advance(0.3)
+						KC.toClient("Notify", bad, "bad", 3)
+					end
+					T.check(waiting() == 1, tag .. ": five taps' refusal waits once", tostring(waiting()))
+					local shows, was, five = 0, nil, false
+					for _ = 1, math.floor(14 / FRAME) do
+						KC.advance(FRAME)
+						for _, c in ipairs(cards()) do
+							if c.Of == bad and c.A < 0.5 then
+								if c.Card ~= was then
+									was = c.Card
+									shows = shows + 1
+								end
+								five = five or c.Text:find("  x5$") ~= nil
+							end
+						end
+					end
+					T.check(shows == 1 and five, tag .. ": it shows once, counting x5", fmt("%d line(s), x5 %s", shows, tostring(five)))
+				end)
+			end)
+		end
+		KC.flushErrors("hc_t33_order")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_families (fix round 1; PLAN Task 2 step 3): the senders' families. Each: { the file, the string as it stands in
+	-- it (nil: a family whose text is made of parts), the toast, what must stay on the line }. No line is a "..." stub at the
+	-- top home, beside a window or in a climb; a text without a STRIP_FORMS row shows whole where the label holds it in 2 lines
+	------------------------------------------------------------------------------------------------------------------
+	local SV = "src/server/Services/"
+	local FAMILIES = {
+		{ "src/client/Controllers/NotifyController.lua", " more are ready to evolve!", "Frostling Penguin and 1 more are ready to evolve!", "evolve!" },
+		{ "src/client/Controllers/NotifyController.lua", " is ready to evolve!", "Obsidian Phoenix is ready to evolve!", "evolve!" },
+		{ SV .. "PetCareService.lua", " evolves at level ", "Biscuit Bear evolves at level 20 (Lv 4 now)", "level 20" },
+		{ SV .. "BattleService.lua", " challenges you to a practice duel (no trophies)! Answer in the Arena panel.", "SkyClimber challenges you to a practice duel (no trophies)! Answer in the Arena panel.", "ractice duel" },
+		{ SV .. "BattleService.lua", " challenges you to a duel! Answer in the Arena panel.", "SkyClimber challenges you to a duel! Answer in the Arena panel.", "SkyClimber" },
+		{ SV .. "BattleService.lua", "You two dueled a lot lately: no trophies or rewards this time.", "You two dueled a lot lately: no trophies or rewards this time.", "rewards" },
+		{ SV .. "BattleService.lua", "'s team is far stronger. No trophies or rewards.", "Practice duel: SkyClimber's team is far stronger. No trophies or rewards.", "o rewards" },
+		{ SV .. "BattleService.lua", "Your opponent left early: the win counts, no rewards.", "Your opponent left early: the win counts, no rewards.", "rewards" },
+		{ SV .. "BattleService.lua", "Your opponent never fought back: the win counts, no rewards.", "Your opponent never fought back: the win counts, no rewards.", "rewards" },
+		{ SV .. "BattleService.lua", "Victory! Low-trophy opponent: smaller trophy prize. +", "Victory! Low-trophy opponent: smaller trophy prize. +4 trophies, +30 tokens", "+4 trophies, +30 tokens" },
+		{ SV .. "BattleService.lua", "Victory! You two dueled a lot lately: no rewards this time.", "Victory! You two dueled a lot lately: no rewards this time.", "rewards" },
+		{ SV .. "BattleService.lua", "Boss defeated! ", "Boss defeated! Starter tier: +120 tokens, +5 gems", "+120 tokens, +5 gems" },
+		{ SV .. "EventService.lua", " tier: +", "Boss defeated! Legendary tier: +1200 tokens, +15 gems", "+1200 tokens, +15 gems" },
+		{ SV .. "BattleService.lua", "You sat out more than half the fight: no Boss Raid pet this time.", "You sat out more than half the fight: no Boss Raid pet this time.", "no raid pet" },
+		{ SV .. "BattleService.lua", "No raid reward this time: your pets never hit the boss.", "No raid reward this time: your pets never hit the boss.", "o raid reward" },
+		{ SV .. "BattleService.lua", "The server is restarting: this ", "The server is restarting: this ring run does not count.", "does not count" },
+		{ SV .. "EventService.lua", " won the event pet ", "SkyClimber won the event pet Storm Titan Whelp!", "SkyClimber won" },
+		{ SV .. "DungeonService.lua", " got you in room ", "Floor 12: the Obsidian Phoenix got you in room 4. Train your team and try again!", "Floor 12" },
+		{ SV .. "DungeonService.lua", "The dungeon is full, try again in a minute", "The dungeon is full, try again in a minute", "dungeon is full" },
+		{ SV .. "DungeonService.lua", "The dungeon could not open, try again", "The dungeon could not open, try again", "could not open" },
+		{ SV .. "IndexService.lua", "You have an unclaimed Pet Index reward! Open the Index to claim it.", "You have an unclaimed Pet Index reward! Open the Index to claim it.", "Index reward" },
+		{ SV .. "IndexService.lua", " unclaimed Pet Index rewards! Open the Index to claim them.", "You have 3 unclaimed Pet Index rewards! Open the Index to claim them.", "3 " },
+		{ SV .. "IndexService.lua", " complete! +", "Pet Index: Legendary complete! +2,000 Cloud Tokens", "+2,000 Cloud Tokens" },
+		{ SV .. "TroveService.lua", "The Sky Trove paid you $%s and %s Cloud Tokens!", "The Sky Trove paid you $1,200 and 50 Cloud Tokens!", "$1,200" },
+		{ SV .. "TroveService.lua", "Roblox says you're not in the group yet.", "Roblox says you're not in the group yet. Joined for real? Rejoin the game and open the Trove again!", "in the group yet" },
+		{ SV .. "PetCareService.lua", " started ", "Biscuit Bear started Power training (1:30:00)", "(1:30:00)" },
+		{ SV .. "PetCareService.lua", " training: Rank ", "Obsidian Phoenix finished Attack Speed training: Rank 3!", "Rank 3!" },
+		{ SV .. "PetCareService.lua", " stopped training: ", "Biscuit Bear stopped training: $1,200 back", "$1,200 back" },
+		{ SV .. "PetCareService.lua", " ate ", "Biscuit Bear ate 12,000 berries: +360 XP (4/400 to Lv 5)", "+360 XP" },
+		{ SV .. "TycoonService.lua", "Welcome back! Your pets made ", "Welcome back! Your pets made $12.4K while you were away: scoop it in your garden!", "$12.4K" },
+		{ SV .. "TycoonService.lua", " while you were away: scoop it in your garden!", "Welcome back! Your pets made $12.4K and 340 berries while you were away: scoop it in your garden!", "$12.4K and 340 berries" },
+		{ SV .. "TycoonService.lua", " left the garden and follows you now!", "Obsidian Phoenix left the garden and follows you now!", "follows you" },
+		{ SV .. "TycoonService.lua", " left the garden and joined Team ", "Mallow Kitten left the garden and joined Team 2!", "joined Team 2!" },
+		{ SV .. "TycoonService.lua", " is working in your Garden!", "Phantom Kitsune is working in your Garden! It left Team 1: one job at a time.", "in your Garden!" },
+		{ SV .. "TycoonService.lua", " forever", "Prestige 2! Cash x1.5 forever, +20 Gems.", "Cash x1.5" },
+		{ SV .. "FusionService.lua", "New hybrid: ", "New hybrid: Magma Phoenix (Legendary)! It follows you, so its garden place is free.", "Magma Phoenix" },
+		{ SV .. "TutorialService.lua", " just for you: your very first pet buddy!", "Nimbus hatched a Pebble Pup just for you: your very first pet buddy!", "Pebble Pup" },
+		{ SV .. "TutorialService.lua", " berries for your first feed!", "Nimbus filled your Berry Basket: 1,200 berries for your first feed!", "1,200 berries" },
+		{ SV .. "TutorialService.lua", "Basics complete! +", "Basics complete! +100 Tokens from Nimbus", "+100 Tokens" },
+		{ SV .. "TutorialService.lua", "Home tutorial complete! +", "Home tutorial complete! +$1,000 Cash from Nimbus", "+$1,000 Cash" },
+		{ SV .. "TutorialService.lua", "Pets tutorial complete! +", "Pets tutorial complete! +500 Tokens", "+500 Tokens" },
+		{ "src/server/Main.server.lua", "Your progress is still being saved by another server. Your pets and gems will show up in a moment.", "Your progress is still being saved by another server. Your pets and gems will show up in a moment.", "Still saving" },
+		{ nil, nil, "Items are gone from Nimbus: your old ones were refunded, +1,200 Tokens!", "+1,200 Tokens!" },
+		{ SV .. "MatchService.lua", "Beat %s to unlock %s", "Beat Cloudy Climb to unlock Stormy Climb", "Beat Cloudy Climb" },
+		{ SV .. "MatchService.lua", "All sky arenas are busy, try again soon", "All sky arenas are busy, try again soon", "arenas are busy" },
+		{ SV .. "PortalService.lua", " climb! Press Leave to step out.", "You're in the Medium climb! Press Leave to step out.", "Medium climb!" },
+		{ SV .. "PortalService.lua", "You're locked in the portal. Press Leave to step out.", "You're locked in the portal. Press Leave to step out.", "locked in" },
+		-- no row: whole where the label holds it, else the first sentence, the first clause
+		{ SV .. "StoreService.lua", "Thank you! ", "Thank you! 500 Gems", "500 Gems" },
+		{ SV .. "StoreService.lua", "Thank you! ", "Thank you! 30 min x2 Pet XP", "30 min x2 Pet XP" },
+		{ SV .. "StoreService.lua", "Stack full: +%s Tokens instead", "Stack full: +500 Tokens instead", "+500 Tokens" },
+		{ SV .. "StoreService.lua", "Token packs are not available on your account", "Token packs are not available on your account", "Token packs" },
+		{ SV .. "StormAltar.lua", "The Storm Altar's Secret Roulette is not available on your account.", "The Storm Altar's Secret Roulette is not available on your account.", "Secret Roulette" },
+		{ SV .. "PetCareService.lua", "Your save is still loading, try again in a moment", "Your save is still loading, try again in a moment", "Your save is still loading" },
+		{ SV .. "FusionService.lua", "Build the Fusion Machine at your home first", "Build the Fusion Machine at your home first", "Fusion Machine" },
+		{ SV .. "TycoonService.lua", "Prestige from the Home window (it shows what resets first)", "Prestige from the Home window (it shows what resets first)", "Prestige from the Home window" },
+		{ SV .. "GemService.lua", " Gems! Thank you for your support!", "+1,200 Gems! Thank you for your support!", "+1,200 Gems!" },
+		{ SV .. "BattleService.lua", "Event pet! ", "Event pet! Storm Cub joined your pets!", "Storm Cub" },
+		{ SV .. "BattleService.lua", "Boss defeated! Rewards again in %d:%02d", "Boss defeated! Rewards again in 4:32", "4:32" },
+		{ SV .. "BattleService.lua", "The boss won this time. +", "The boss won this time. +10 tokens", "+10 tokens" },
+		{ SV .. "DailyService.lua", "WEEK DONE! %s is yours!", "WEEK DONE! Storm Cub is yours!", "Storm Cub" },
+		{ SV .. "DailyService.lua", "Streak repaired! Day %d of 7", "Streak repaired! Day 4 of 7", "Day 4" },
+		{ SV .. "DailyService.lua", "Play %d more min to unlock today's gift!", "Play 6 more min to unlock today's gift!", "6 more min" },
+		{ SV .. "PetCareService.lua", " evolved! ", "Pebble Pup evolved! x1.5 power!", "evolved!" },
+		{ SV .. "TycoonService.lua", " built! Stations can level higher.", "Cloud Cottage built! Stations can level higher.", "Cloud Cottage built!" },
+		{ SV .. "EventService.lua", "Double Rewards for ", "Double Rewards for 60 minutes! Battles pay x2 tokens.", "Double Rewards" },
+		{ SV .. "MatchService.lua", "You made it! Wait for your team.", "You made it! Wait for your team.", "You made it!" },
+		{ SV .. "MatchService.lua", " is down! Next flag revives.", "SkyClimber is down! Next flag revives.", "is down!" },
+		{ SV .. "SpotService.lua", "Every home is taken right now.", "Every home is taken right now.", nil },
+		{ SV .. "TutorialService.lua", "Tutorial skipped. Nimbus is cheering for you!", "Tutorial skipped. Nimbus is cheering for you!", "Tutorial skipped." },
+		{ SV .. "StormAltar.lua", "The Storm Altar awakens soon: summon Secret pets with Gems!", "The Storm Altar awakens soon: summon Secret pets with Gems!", "Storm Altar" },
+		{ SV .. "BattleService.lua", " expired.", "Your challenge to SkyClimber expired.", "expired" },
+		{ SV .. "DungeonService.lua", "You were removed from the party", "You were removed from the party", nil },
+		{ SV .. "TycoonService.lua", "Not enough ", "Not enough Cash: need $15K", "$15K" },
+	}
+	S.hc_t33_families = guarded("hc_t33_families", function()
+		local nc = NC()
+		-- (a) each family's string stands in its sender's file
+		local srcs, gone = {}, {}
+		for _, f in ipairs(FAMILIES) do
+			if f[1] then
+				srcs[f[1]] = srcs[f[1]] or readFile(f[1]) or ""
+				if not srcs[f[1]]:find(f[2], 1, true) then
+					gone[#gone + 1] = f[1] .. " '" .. f[2] .. "'"
+				end
+			end
+		end
+		T.check(#gone == 0, "t33 families: each family's string stands in its sender's file (a reworded sender needs its STRIP_FORMS row looked at)", table.concat(gone, " | "))
+		local CU = client("UI/CloudUI")
+		local function run(tag, home)
+			local misses, whole = {}, 0
+			for i, f in ipairs(FAMILIES) do
+				KC.toClient("Notify", f[3], "good", 2)
+				KC.advance(0.7)
+				local x = toasts()[1]
+				if not x then
+					misses[#misses + 1] = i .. " not shown"
+				else
+					local bad = wholeLine(x)
+					if not x.Slim then
+						bad[#bad + 1] = "not slim"
+					end
+					if f[4] and not x.Text:find(f[4], 1, true) then
+						bad[#bad + 1] = "without '" .. f[4] .. "'"
+					end
+					local okW, dev = pcall(CU.DeviceText, f[3])
+					local text = (okW and type(dev) == "string") and dev or f[3]
+					local room = designW(x.Card) - 2 * 6 - (22 + 6)
+					if nc.StripRow(text) == nil and #wrapOwn(text, room - 2) <= 2 then
+						whole = whole + 1
+						if x.Text ~= text then
+							bad[#bad + 1] = "cut though the whole text fits"
+						end
+					end
+					if #bad > 0 then
+						misses[#misses + 1] = fmt("'%s' -> '%s' (%s)", text, x.Text, table.concat(bad, ", "))
+					end
+				end
+				clear()
+			end
+			T.info(fmt("%s: %d of %d families shown whole for having no row", tag, whole, #FAMILIES))
+			T.check(#misses == 0, tag .. ": every family's line is whole, keeps what matters and is no '...' stub (" .. #FAMILIES .. " families, " .. home .. ")", table.concat(misses, " | "))
+		end
+		for _, c in ipairs({ { 640, 360, "top" }, { 640, 360, "feed" }, { 667, 375, "feed" }, { 568, 320, "feed" }, { 640, 360, "climb" } }) do
+			at(c[1], c[2], "t33 families " .. c[3], function(tag)
+				withTutorial("off", function()
+					if c[3] == "climb" then
+						inClimb(4, function()
+							run(tag, c[3])
+						end)
+					else
+						if c[3] ~= "top" then
+							WINDOWS[c[3]]()
+							KC.advance(1.5)
+						end
+						run(tag, c[3])
+					end
+				end)
+			end)
+		end
+		KC.flushErrors("hc_t33_families")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_guard (fix round 1): the label decides. Where the hidden measuring label reads less than the toast's label draws
+	-- (a rounding, a face that landed late), the line takes the next option rather than a cut one (TextFits); a 2-line box
+	-- that would meet what the 1-line box clears is not taken (SL.wrapOk)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_guard = guarded("hc_t33_guard", function()
+		for _, home in ipairs({ "top", "feed" }) do
+			PROBE = 0.8
+			at(640, 360, "t33 guard " .. home, function(tag)
+				withTutorial("off", function()
+					if home ~= "top" then
+						WINDOWS[home]()
+						KC.advance(1.5)
+					end
+					local cutN, tight = {}, 0
+					for _, text in ipairs({ "Obsidian Phoenix reached Lv 12! Power 1.2K, Health 4.5K, Speed 210", "Not enough Cloud Tokens today", "Every home is taken right now.", "Boss defeated! Rewards again in 4:32", "Obsidian Phoenix evolves at level 20!",
+						"Nimbus hatched a Pebble Pup just for you: your very first pet buddy!", "Not enough Cash: need $15.25K" }) do
+						local x = one(text)[1]
+						if x then
+							local room = designW(x.Card) - 2 * 6 - (22 + 6)
+							if ownW(x.Text) > room and ownW(x.Text) * PROBE <= room then
+								tight = tight + 1
+							end
+							if x.Label.TextFits == false or labelLines(x.Label) > (x.Lines or 1) then
+								cutN[#cutN + 1] = describe(x)
+							end
+						end
+						clear()
+					end
+					T.check(tight >= 1, tag .. ": (setup) a text the measuring label puts on one line and the label on two", tostring(tight))
+					T.check(#cutN == 0, tag .. ": the label's own TextFits decides: no line is cut by its box", table.concat(cutN, " | "))
+				end)
+			end)
+			PROBE = 1
+		end
+		at(640, 360, "t33 guard two lines", function(tag)
+			withTutorial("off", function()
+				inClimb("party", function()
+					local x = one("Your party is waiting for one more climber")[1]
+					local mobile = pg():FindFirstChild("MobileControls")
+					local dash = mobile and mobile:FindFirstChild("DashButton", true)
+					if T.check(x ~= nil and dash ~= nil and shown(dash), tag .. ": (setup) a long toast on the portal pad, DASH up") then
+						local tall = { X = x.Ink.X, Y = x.Ink.Y, R = x.Ink.R, B = x.Ink.B + (x.Lines == 2 and 0 or 20) }
+						T.check(air(tall, ink(dash)) < MIN_GAP and air(x.Ink, ink(dash)) >= MIN_GAP - 0.05 and x.Lines == 1, tag .. ": (part 1) 2 lines only where the taller box meets nothing new: over DASH the line keeps 1",
+							fmt("%s; DASH %s; a 2-line box %.1f px off it, the line %.1f", describe(x), show(ink(dash)), air(tall, ink(dash)), air(x.Ink, ink(dash))))
+					end
+				end)
+			end)
+		end)
+		KC.flushErrors("hc_t33_guard")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
 	-- hc_t33_addup
 	------------------------------------------------------------------------------------------------------------------
 	local function wallet()
@@ -2266,10 +2652,16 @@ local function clientScenarios()
 		T.check(step ~= nil and bareWatch == 0 and bareYield == 0 and step:find("R.yieldSafe(", 1, true) ~= nil,
 			"t33 leftovers: (#48) TutorialController.Step calls R.watchColumn only inside safe( and R.yieldWanted only through R.yieldSafe",
 			fmt("step %s, bare watchColumn %d, bare yieldWanted %d", tostring(step ~= nil), bareWatch, bareYield))
-		-- S11: the dare panel on step 5
-		for _, sz in ipairs({ { 568, 320 }, { 640, 360 }, { 667, 375 } }) do
-			at(sz[1], sz[2], "t33 S11", function(tag)
-				withTutorial(5, function()
+		-- S11: the dare panel, open, on step 5 and with the tutorial off (fix round 1: it was never opened)
+		for _, sz in ipairs({ { 568, 320 }, { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
+		for _, mode in ipairs({ 5, "off" }) do
+			at(sz[1], sz[2], "t33 S11 (tutorial " .. tostring(mode) .. ")", function(tag)
+				withTutorial(mode, function()
+					local RG = client("Controllers/RaidGateController")
+					pcall(RG.OpenDare)
+					KC.advance(1.5)
+					local docks = openDocks()
+					T.check(#docks >= 1, tag .. ": (setup) the dare panel is open and docked", tostring(#docks))
 					local xs = one("lv")
 					local x = xs[1]
 					if T.check(x ~= nil, tag .. ": the level-up line shows") then
@@ -2285,10 +2677,18 @@ local function clientScenarios()
 								break
 							end
 						end
-						T.check(#bad == 0, tag .. ": (S11) the line is whole and keeps 4 px of ink off the dare panel, the guide, the menu tiles and the keys", table.concat(bad, "; "))
+						for _, d in ipairs(docks) do
+							if air(x.Ink, d) < MIN_GAP - 0.05 then
+								bad[#bad + 1] = fmt("the dare panel %s (%.1f)", show(d), air(x.Ink, d))
+							end
+						end
+						T.check(x.Slim and #bad == 0, tag .. ": (S11) the line is whole and keeps 4 px of ink off the dare panel, the guide, the menu tiles and the keys", table.concat(bad, "; "))
 					end
+					pcall(RG.Close)
+					KC.advance(0.5)
 				end)
 			end)
+		end
 		end
 		KC.flushErrors("hc_t33_leftovers")
 	end)
@@ -2342,6 +2742,38 @@ local function clientScenarios()
 				xs = toasts()
 				T.check(#xs == 1 and xs[1].Text == "+75 Cloud Tokens", tag .. ": (part 5 everywhere) three '+25' add up to one '+75 Cloud Tokens' card",
 					#xs .. " " .. (xs[1] and xs[1].Text or ""))
+			end)
+		end)
+		-- (fix round 1) part 4 is phone-only also while others wait: at 900x600 beside the Food Machine the column has room for a
+		-- few, one more waits, and the shown ones keep their own times
+		atClient(900, 600, false, "t33 pc waiting", function(tag)
+			withTutorial("off", function()
+				WINDOWS.feed()
+				KC.advance(1.5)
+				local first, last, most, tq = {}, {}, 0, 0
+				local function watch(seconds)
+					for _ = 1, math.floor(seconds / FRAME) do
+						KC.advance(FRAME)
+						tq = tq + FRAME
+						most = math.max(most, waiting())
+						for _, c in ipairs(toasts()) do
+							local k = c.Of:match("^Prize (%d)")
+							if k and c.Card.BackgroundTransparency < 0.5 then
+								first[k] = first[k] or tq
+								last[k] = tq
+							end
+						end
+					end
+				end
+				for i = 1, 4 do
+					KC.toClient("Notify", fmt("Prize %d: your pets found a very long and rather heavy chest of gifts near the big old gate today!", i), "good", 5)
+					watch(0.2)
+				end
+				watch(9)
+				-- (the last sent stays up; the ones it pushed out before they could be read wait)
+				local d = first["4"] and last["4"] - first["4"] or -1
+				T.check(most >= 1, tag .. ": (setup) toasts wait behind the shown column", tostring(most))
+				T.check(d >= 4.6, tag .. ": (part 4 is phone-only) with toasts waiting the shown card keeps its own 5 s", fmt("%.1f s", d))
 			end)
 		end)
 		KC.flushErrors("hc_t33_pc")

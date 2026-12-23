@@ -1684,36 +1684,45 @@ end
 
 -- (lane hc-toast33, owner decision 39 part 3) the tile's badge at the pitch's place and size, in whole screen px under the
 -- column's scale `s`: its 12 px face and 1 px wood edge (the ink [x1 - 10, y0 - 4, x1 + 4, y0 + 10]), the kit's 9 px pixel bang
--- (one px a cell) in brown on the face. Again whenever the column's scale changes (relayoutMenu)
+-- (one px a cell) in brown in the middle of the face. Again whenever the column's scale changes (relayoutMenu)
+-- (fix round 1) the badge carries the column's scale back (its UIScale "Crisp", 1 / s, as PixelCrisp's icons), so its size, its
+-- edge and the mark's place are whole screen px: in the column's px the 9 px mark's box was 6.8 px and PixelIcon, centring its
+-- drawing on it, put the "!" 2 px up and left, on the badge's top edge
 function P5.fitBadge(entry, s)
 	local badge = entry and entry.Tile and entry.Tile.Badge
 	if not badge then
 		return
 	end
 	s = (s and s > 0) and s or 1
-	local edgePx = 1
+	local edgePx, markPx = 1, 9
 	local face = P5.BADGE_INK - 2 * edgePx
+	local crisp = badge:FindFirstChild("Crisp")
+	if not crisp then
+		crisp = Instance.new("UIScale")
+		crisp.Name = "Crisp"
+		crisp.Parent = badge
+	end
+	crisp.Scale = 1 / s
 	badge.AnchorPoint = Vector2.new(0, 0)
 	badge.Position = UDim2.new(1, (P5.BADGE_OUT_X - P5.BADGE_INK + edgePx) / s, 0, (edgePx - P5.BADGE_OUT_Y) / s)
-	badge.Size = UDim2.fromOffset(face / s, face / s)
+	badge.Size = UDim2.fromOffset(face, face)
 	badge.BackgroundColor3 = Theme.Sign.Red
 	local edge = badge:FindFirstChild("SignEdge")
 	if edge and edge:IsA("UIStroke") then
-		PixelIcon.WholeStroke(edge, edgePx / s)
+		PixelIcon.WholeStroke(edge, edgePx)
 		edge.Color = Theme.Sign.Wood
 	end
 	local mark = badge:FindFirstChild("Mark")
-	if not (mark and mark:GetAttribute("BangPx") == 9) then
+	if not (mark and mark:GetAttribute("BangPx") == markPx) then
 		if mark then
 			mark:Destroy()
 		end
-		mark = PixelIcon.New(badge, "bang", 9, Theme.Sign.Text)
+		mark = PixelIcon.New(badge, "bang", markPx, Theme.Sign.Text)
 		if not mark then
 			return
 		end
 		mark.Name = "Mark"
-		mark:SetAttribute("BangPx", 9)
-		mark.AnchorPoint = Vector2.new(0.5, 0)
+		mark:SetAttribute("BangPx", markPx)
 		mark.ZIndex = math.max(badge.ZIndex + 1, 3)
 		for _, cell in ipairs(mark:GetChildren()) do
 			if cell:IsA("GuiObject") then
@@ -1721,7 +1730,8 @@ function P5.fitBadge(entry, s)
 			end
 		end
 	end
-	mark.Position = UDim2.new(0.5, 0, 0, math.floor((face - 9) / 2) / s)
+	mark.AnchorPoint = Vector2.new(0, 0)
+	mark.Position = UDim2.fromOffset(math.floor((face - markPx) / 2), math.floor((face - markPx) / 2))
 end
 
 -- (lane hc-toast33) the tile shows (its gui, the column and every frame above it)
@@ -1742,13 +1752,14 @@ function P5.tileShown(entry)
 end
 
 -- (lane hc-toast33) the tile's attention ring: four Sign.Gold strips P5.RING_PX wide, P5.RING_IN px outside the tile's box (whole
--- screen px under the column's scale), never Active
+-- screen px under the column's scale), never Active, painted under the tile and its badge (fix round 1: ZIndex 0; it cut the
+-- badge's top and right 2 px and the "!" at each pulse)
 function P5.attnRing(entry)
 	local ring = entry.Root:FindFirstChild("AttnRing")
 	if not ring then
-		ring = makeFrame(entry.Root, "AttnRing", { Visible = false, Active = false, ZIndex = 1 })
+		ring = makeFrame(entry.Root, "AttnRing", { Visible = false, Active = false, ZIndex = 0 })
 		for _, n in ipairs({ "T", "B", "L", "R" }) do
-			makeFrame(ring, n, { BackgroundTransparency = 0, BackgroundColor3 = Theme.Sign.Gold, Active = false, ZIndex = 1 })
+			makeFrame(ring, n, { BackgroundTransparency = 0, BackgroundColor3 = Theme.Sign.Gold, Active = false, ZIndex = 0 })
 		end
 	end
 	local s = U.ColumnScale and U.ColumnScale.Scale or 1

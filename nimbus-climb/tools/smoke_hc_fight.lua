@@ -4166,9 +4166,12 @@ local function clientScenarios()
 			local got = {}
 			for _ = 1, 12 do
 				KC.advance(0.5)
+				-- (lane hc-toast33 fix round 1) a slim line shows a short form: read by the whole text it stands for (StripOf); what it
+				-- shows still says "evolve" and is no "..." stub ("Frostling Penguin..." was)
 				for _, x in ipairs(toasts()) do
-					if x.Text:find("ready to evolve", 1, true) then
-						got[x.Text] = true
+					local of = x.Card and x.Card:GetAttribute("StripOf") or x.Text
+					if of:find("ready to evolve", 1, true) and x.Text:find("evolve", 1, true) and not x.Text:find("...", 1, true) then
+						got[of] = true
 					end
 				end
 			end
@@ -6990,26 +6993,47 @@ local function clientScenarios()
 						end
 						I.frames(b, 4.5)
 					end
-					-- a Pet Index docked during the watch caps the line's right end
-					KC.toClient("OpenPanel", "Index", nil)
-					I.frames(b, 1.2)
-					local docks = I.dockBoxes and I.dockBoxes() or {}
-					KC.toClient("Notify", "+25 Cloud Tokens", "token", 4)
-					I.frames(b, 0.9)
-					local x = toasts()[1]
-					local winX0 = nil
-					for _, d in ipairs(docks) do
-						winX0 = math.min(winX0 or math.huge, d.X or d.x0 or math.huge)
+					-- a Pet Index, then the Food Machine, docked during the watch: under the card, capped 8 px left of the window, else
+					-- (fix round 1: it was the old card with the stats) the slim line in the column's own slot; never over the window
+					for _, win in ipairs({ "Index", "Feed" }) do
+						if win == "Index" then
+							KC.toClient("OpenPanel", "Index", nil)
+						else
+							client("Controllers/CareController").Open("Feed", { Slot = 4 })
+						end
+						I.frames(b, 1.2)
+						local docks = I.dockBoxes and I.dockBoxes() or {}
+						KC.toClient("Notify", "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "good", 4)
+						I.frames(b, 0.9)
+						local x = toasts()[1]
+						local winX0 = nil
+						for _, d in ipairs(docks) do
+							winX0 = math.min(winX0 or math.huge, d.X or d.x0 or math.huge)
+						end
+						local topNow = part("TopCard")
+						if x and winX0 and winX0 < math.huge and topNow and shown(topNow) then
+							local r = rect(x.Card)
+							local home = tostring(x.Card:GetAttribute("SlimHome"))
+							T.info(fmt("%s: with %s docked: %s '%s' home %s, window x0 %.1f, card %s", tag, win, show(r), x.Text, home, winX0, show(rect(topNow))))
+							T.check(x.Card:GetAttribute("FightStrip") == true and (home == "watch" or home == "dock" or home == "slot") and not x.Text:find("Power", 1, true)
+								and not x.Text:find("...", 1, true),
+								tag .. ": with " .. win .. " docked during the watch the toast is still the slim line, no '...' stub", home .. " '" .. x.Text .. "'")
+							local over = {}
+							for _, d in ipairs(docks) do
+								local dr = d.X and d or { X = d.x0, Y = d.y0, R = d.x1, B = d.y1 }
+								if apart(rect(x.Card), dr) < 8 - 0.5 then
+									over[#over + 1] = show(dr)
+								end
+							end
+							T.check(home ~= "watch" or r.R <= winX0 - 8 + 0.5, tag .. ": with " .. win .. " docked the watch line ends 8 px left of the window", show(r) .. fmt(" window x0 %.1f", winX0))
+							T.check(#over == 0, tag .. ": with " .. win .. " docked the line's box keeps 8 px off the window", show(r) .. " home " .. home .. ", window " .. table.concat(over, "; "))
+						else
+							T.info(tag .. ": the docked-window case was not read with " .. win .. " (" .. tostring(x ~= nil) .. ", " .. tostring(winX0) .. ")")
+						end
+						I.frames(b, 4.5)
+						pcall(I.closeWindows)
+						I.frames(b, 0.6)
 					end
-					local topNow = part("TopCard")
-					if x and winX0 and winX0 < math.huge and topNow and shown(topNow) then
-						local r = rect(x.Card)
-						T.check(r.R <= winX0 - 8 + 0.5, tag .. ": with the Pet Index docked the line ends 8 px left of the window", show(r) .. fmt(" window x0 %.1f", winX0) .. " home " .. tostring(x.Card:GetAttribute("SlimHome")) .. " card " .. show(rect(topNow))
-							.. " battle " .. tostring(game:GetService("Players").LocalPlayer:GetAttribute("InBattle")))
-					else
-						T.info(tag .. ": the docked-window case was not read (" .. tostring(x ~= nil) .. ", " .. tostring(winX0) .. ")")
-					end
-					pcall(I.closeWindows)
 					I.endWatch(b, raid)
 					KC.advance(1.5)
 				end
