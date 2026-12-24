@@ -1878,7 +1878,7 @@ function SL.spark(toast, strip)
 	if not toast.SparkleHolder or toast.SparklePx == px then
 		return
 	end
-	local a = toast.Sparkle.TextTransparency
+	local a = toast.Shown and 0 or toast.Sparkle.TextTransparency -- (a fade-in still running would end on the old one)
 	toast.SparkleHolder:Destroy()
 	toast.SparkleX = strip and STRIP.SparkDX or SPARKLE_X
 	toast.SparklePx = px
