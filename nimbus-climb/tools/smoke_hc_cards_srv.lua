@@ -4367,11 +4367,13 @@ local function serverScenarios()
 		local P = add(H.player("SoloNote", 0))
 		local Q = add(H.player("SoloNoteMate", 0))
 		-- 1. the start is the server's, whatever the client sends in the note
-		local m, mark, a = H.tapped({ P }, "Easy", P)
+		local m, _, e = H.won({ P }, "Easy", P)
 		if not m then
 			return
 		end
-		local spies = #H.spy.list
+		H.at(e + 1)
+		local mark, spies, a = H.mark(), #H.spy.list, H.now()
+		H.pick(P, "Easy", "Restart")
 		local startAt = a + NOTE + GRACE
 		local at = H.pending2(m) and m.Restart.StartAt or nil
 		T.check(at ~= nil and math.abs(at - startAt) < 1e-6, "solo note: alone, \"Restart\" sets the start 3.5 s after the tap", at and fmt("%.2f s", at - a) or "nothing is pending")
