@@ -2220,12 +2220,13 @@ local function clientScenarios()
 					end
 					local gui = pg():FindFirstChild("NimbusMenu")
 					-- (fix round 4: it looked for a part "TabBadge", which there is not, and passed with none) the tab's own Badge: the one
-					-- in no tile
+					-- in the menu column that is in no tile (the windows in this gui have parts of that name too)
 					local tabBadge = nil
-					for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+					local column = gui and gui:FindFirstChild("MenuColumn", true)
+					for _, d in ipairs(column and column:GetDescendants() or {}) do
 						if d.Name == "Badge" and d:IsA("GuiObject") then
 							local inTile, cur = false, d
-							while cur and cur ~= gui do
+							while cur and cur ~= column do
 								inTile = inTile or cur.Name:sub(1, 6) == "Entry_" or cur.Name:sub(1, 5) == "Gear_"
 								cur = cur.Parent
 							end
