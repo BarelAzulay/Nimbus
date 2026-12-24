@@ -1566,9 +1566,10 @@ local function clientScenarios()
 	end
 	-- hc_t33_lv (fix round 4): "Lv" and its number stay on one line on every slim line, and a price in brackets may stand alone:
 	-- "Berry Farm is now Lv 8! / (-$3.1K)", as the column's card broke it
+	-- (568x320, no gate size: the one where most of them would break there by their own width, 155 design px of text)
 	S.hc_t33_lv = guarded("hc_t33_lv", function()
 		local two = 0
-		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 736, 414 }, { 780, 360 }, { 800, 360 }, { 844, 390 } }) do
+		for _, sz in ipairs({ { 568, 320 }, { 640, 360 }, { 667, 375 }, { 736, 414 }, { 780, 360 }, { 800, 360 }, { 844, 390 } }) do
 			for _, home in ipairs({ "home", "feed", "top" }) do
 				at(sz[1], sz[2], "t33 lv " .. home, function(tag)
 					withTutorial("off", function()
