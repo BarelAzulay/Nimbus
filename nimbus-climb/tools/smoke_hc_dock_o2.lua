@@ -754,11 +754,17 @@ local function clientScenarios()
 				end
 				-- (lane hc-toast33) a B+ slim line shows a form of its text (owner decision 39 part 1); StripOf is the whole text
 				out[#out + 1] = { Box = ink(d), Label = label, Obj = d, Slot = (d.Parent and d.Parent.Name == "ToastSlot" and d.Parent:IsA("GuiObject")) and d.Parent or nil,
-					Whole = d:GetAttribute("StripOf"), Slim = d:GetAttribute("SlimHome") ~= nil,
+					Whole = d:GetAttribute("StripOf"), Slim = d:GetAttribute("SlimHome") ~= nil, Dock = d:GetAttribute("SlimHome") == "dock",
 					Tall = (tonumber(d:GetAttribute("SlimLines")) or 1) >= 2 }
 			end
 		end
 		return out
+	end
+	-- (lane hc-toast33 fix round 4, owner decision 39; the pitch's room table: "1 line: its shadow ends 3.7 px above the tile (under the
+	-- 6 px air, so it steps aside for 1 line too)") the air (px of ink) from which the tile stays: 6 px off a B+ line's drawn shadow, 4 px
+	-- past its ink, where it hangs under the menu tiles beside the window (SlimHome "dock"); every other toast MIN_GAP, as before
+	local function stays(c)
+		return c.Dock and 10 or MIN_GAP
 	end
 	S.hc_o2_tile_vs_toast = guarded("hc_o2_tile_vs_toast", function()
 		local TC = client("Controllers/TutorialController")
@@ -855,7 +861,13 @@ local function clientScenarios()
 						KC.advance(1.2)
 						local tile = guideNow()
 						local shownToasts = toasts()
-						T.check(tile.Kind == want and onScreen(tile.Ink, size[1], size[2]), tag .. fmt(": with %d toast(s) raised %s shows whole on the screen", i, what), tile.Kind .. " " .. show(tile.Ink))
+						local top = shownToasts[1]
+						if want == "tile" and top and top.Dock and air(now.Ink, top.Box) < stays(top) then
+							T.check(tile.Kind == "hidden", tag .. fmt(": (decision 39) with %d toast(s) raised the line's shadow ends under 6 px over the tile, so the tile steps aside", i),
+								fmt("%s, line %s, the tile's place %s, air %.1f", tile.Kind, show(top.Box), show(now.Ink), air(now.Ink, top.Box)))
+						else
+							T.check(tile.Kind == want and onScreen(tile.Ink, size[1], size[2]), tag .. fmt(": with %d toast(s) raised %s shows whole on the screen", i, what), tile.Kind .. " " .. show(tile.Ink))
+						end
 						if want == "strip" and tile.Kind == "strip" then
 							stripWhole(tag .. fmt(" (%d toast(s) raised)", i), tile, true)
 						end
@@ -930,6 +942,9 @@ local function clientScenarios()
 					T.check(judged > 0 and #late == 0, tag .. ": every toast shown after the two were raised (the one that waited included) keeps " .. MIN_GAP .. " px off the guide and the window where it rests",
 						fmt("%d resting samples; %s", judged, table.concat(late, "; ")))
 					T.check(#toasts() == 0, tag .. ": (teardown) the column is empty before the next case", tostring(#toasts()))
+					KC.advance(0.3)
+					local back = guideNow()
+					T.check(back.Kind == want and (want ~= "tile" or air(back.Ink, now.Ink) < 0), tag .. ": the toasts gone, " .. what .. " shows in its place", back.Kind .. " " .. show(back.Ink))
 				end)
 			end
 			-- (owner decision 31) the rule's sizes: the four, then 736x414, 780x360 and 800x360
@@ -942,13 +957,15 @@ local function clientScenarios()
 			-- (its ink before the toast) is `place`: the tile shows and the toast keeps MIN_GAP off it (a toast the room above the
 			-- tile holds), or the tile is out of sight while the toast stands over its place, where it stands with the tutorial off
 			-- (`same`); then, the toast gone, the tile back in its place (`after`, read 0.2 s after its card has left)
-			local function tileRule(t, what, box, gNow, place, same, after)
+			-- (lane hc-toast33 fix round 4) gap: `stays` of the toast
+			local function tileRule(t, what, box, gNow, place, same, after, gap)
+				gap = gap or MIN_GAP
 				if gNow.Kind == "tile" then
 					local a = gNow.Ink and air(gNow.Ink, box) or -math.huge
-					T.check(a >= MIN_GAP, t .. ": (owner decision 31) the tile shows, so " .. what .. " keeps " .. MIN_GAP .. " px off it (one too tall for the room above the tile has the tile step aside)",
+					T.check(a >= gap, t .. ": (owner decision 31) the tile shows, so " .. what .. " keeps " .. gap .. " px off it (one too tall for the room above the tile has the tile step aside)",
 						fmt("toast %s, the tile %s, air %.1f", show(box), show(gNow.Ink), a))
 				else
-					T.check(gNow.Kind == "hidden" and air(place, box) < MIN_GAP and same, t .. ": (owner decision 31) the tile steps aside only for a toast over its place: out of sight while "
+					T.check(gNow.Kind == "hidden" and air(place, box) < gap and same, t .. ": (owner decision 31) the tile steps aside only for a toast over its place: out of sight while "
 						.. what .. " stands where it does with the tutorial off", fmt("the guide %s, toast %s over the tile's place %s by %.1f, as with the tutorial off %s",
 						gNow.Kind, show(box), show(place), -air(place, box), tostring(same)))
 				end
@@ -995,7 +1012,7 @@ local function clientScenarios()
 				KC.advance(0.2)
 				local after = guideNow()
 				KC.advance(1)
-				return { Box = c.Box, OnWindow = table.concat(on, "; "), Guide = gNow, After = after }
+				return { Box = c.Box, OnWindow = table.concat(on, "; "), Guide = gNow, After = after, Gap = stays(c) }
 			end
 			-- the long toast beside the lone tile at the rule's sizes (the Pet Index), and beside the narrowed strip (the Pet
 			-- Garden at 844x390)
@@ -1029,7 +1046,7 @@ local function clientScenarios()
 								fmt("tutorial off %s; beside the guide %s %s", show(plain.Box), show(withGuide.Box), withGuide.OnWindow))
 							if want == "tile" then
 								T.info(fmt("%s: the guide while the long toast shows: %s %s", tag, withGuide.Guide.Kind, show(withGuide.Guide.Ink)))
-								tileRule(tag, "the long toast", withGuide.Box, withGuide.Guide, guide, sameBox(withGuide.Box, plain.Box), withGuide.After)
+								tileRule(tag, "the long toast", withGuide.Box, withGuide.Guide, guide, sameBox(withGuide.Box, plain.Box), withGuide.After, withGuide.Gap)
 							end
 						end
 					end)
@@ -1086,7 +1103,7 @@ local function clientScenarios()
 						near[#near + 1] = fmt("the menu's %s %s air %.1f", t.Name, show(t.Box), air(t.Box, c.Box))
 					end
 				end
-				local out = { Box = c.Box, OnWindow = table.concat(on, "; "), NearTiles = table.concat(near, "; "), Guide = gNow,
+				local out = { Box = c.Box, OnWindow = table.concat(on, "; "), NearTiles = table.concat(near, "; "), Guide = gNow, Gap = stays(c),
 					Whole = onScreen(c.Box, size[1], size[2]) and hT <= (lr.B - lr.Y) + 0.5 and not tostring(c.Label.Text):find("%.%.%.$") }
 				-- (owner decision 31) its card gone (read every 0.1 s), the guide 0.2 s later
 				local gone = false
@@ -1160,7 +1177,7 @@ local function clientScenarios()
 								end
 							end
 							if want == "tile" then
-								tileRule(t, "the feed toast", c.Box, c.Guide, g.Ink, same, c.After)
+								tileRule(t, "the feed toast", c.Box, c.Guide, g.Ink, same, c.After, c.Gap)
 							else
 								T.check(a >= MIN_GAP, t .. ": the feed toast keeps " .. MIN_GAP .. " px off the strip",
 									fmt("'%s' %s; the strip %s, air %.1f", text, show(c.Box), show(g.Ink), a))

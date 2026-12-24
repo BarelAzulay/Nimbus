@@ -1718,7 +1718,7 @@ never drops below 14 px on a phone.
   wait (its sound plays at the tap, wherever its line stands in the queue).
   A new toast always waits behind the ones already waiting, also in the half second between two lines; the same toast
   sent again while it waits adds to its count ("x5"); up to 8 wait (one more pushes out the oldest). Nimbus' folded tutorial tile steps aside only while a line stands over its place, or
-  hangs under the menu tiles with its shadow less than 6 px over it (736x414: for a one-line line too). Everywhere, a
+  hangs under the menu tiles with its shadow less than 6 px over it (736x414 and 844x390: for a one-line line too). Everywhere, a
   level-up or evolve toast has a pale-gold body, a gold edge and a green inner line and pops in place, and badges the Pets
   tile (the Index-found one the Index tile) with a red "!" and one gold pulse, also when the "!" is already up (one pulse
   for a burst); a refusal never does; toasts are never buttons. Cloud Token gains add up into one line ("+25" then "+50": "+75 Cloud
