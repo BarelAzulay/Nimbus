@@ -5419,6 +5419,9 @@ do
 		-- (fix round 3) a home station upgraded again and again (up5+up6+up7+up8@home)
 		up5 = { "Berry Farm is now Lv 5! (-$520)", "good" }, up6 = { "Berry Farm is now Lv 6! (-$1.4K)", "good" },
 		up7 = { "Berry Farm is now Lv 7! (-$1.5K)", "good" }, up8 = { "Berry Farm is now Lv 8! (-$3.1K)", "good" },
+		-- (fix round 4) beside the card a fight ends with (win@battle:raid:result, vic@battle:duel:result), a refusal that names an evolve
+		win = { "Boss defeated! Gold tier: +420 tokens, +5 gems", "good" }, vic = { "Victory! +25 trophies, +60 tokens", "good" },
+		evobad = { "Biscuit Bear evolves at level 20 (Lv 4 now)", "bad" },
 	}
 	local function say(spec, a, b, c, wallet)
 		local keys, name = tostring(spec or ""):match("^([^@]+)@(.+)$")
