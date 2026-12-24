@@ -351,15 +351,19 @@ local function c3Scenarios(S, E)
 		end
 		return s
 	end
-	-- o.lead (me; false: no Lead; a number: that player), o.next, o.won (true), o.after (the seconds after the result)
+	-- o.lead (me; false: no Lead; a number: that player), o.next, o.won (true), o.after (the seconds after the result),
+	-- o.alone (lane hc-obbypay: a match of one)
 	function C3.obby(o)
 		o = o or {}
 		lp:SetAttribute("InMatch", true)
-		KC.toClient("MatchState", C3.ms())
+		KC.toClient("MatchState", C3.ms(o.alone and { Members = { C3.ms().Members[1] } } or nil))
 		KC.advance(0.5)
 		local r = { Won = o.won ~= false, Reason = "victory", Seconds = 187, MatchTokens = 11, Bonus = 10, DifficultyId = "Easy", DifficultyName = "Easy",
 			Stars = 1, TotalTokens = 24, Members = { { Name = lp.Name, MatchTokens = 11, Finished = true, Downed = false },
 				{ Name = "Buddy", MatchTokens = 6, Finished = true, Downed = false } } }
+		if o.alone then
+			r.Members[2] = nil
+		end
 		if o.lead ~= false then
 			r.Lead = (type(o.lead) == "number") and o.lead or me
 		end
@@ -367,10 +371,13 @@ local function c3Scenarios(S, E)
 		KC.toClient("MatchResult", r)
 		KC.advance(o.after or 1.2)
 	end
-	-- MatchState "Ended": o.lead, o.restart ({ Level, In }), o.stay (my Members entry's Stay)
+	-- MatchState "Ended": o.lead, o.restart ({ Level, In }), o.stay (my Members entry's Stay), o.alone (a match of one)
 	function C3.ended(o)
 		o = o or {}
 		local s = C3.ms({ Phase = "Ended", Lead = o.lead, Restart = o.restart })
+		if o.alone then
+			s.Members[2] = nil
+		end
 		for _, m in ipairs(s.Members) do
 			m.Finished = true
 		end
@@ -1606,8 +1613,34 @@ local function c3Scenarios(S, E)
 			T.check(c and c.EndLine == nil and c.EndAgainButton ~= nil and C3.kind(c.EndNextButton) == "locked" and C3.kind(c.EndAgainButton) == "locked",
 				tag .. ": In = 0: no count, the planks locked", c and (tostring(c.Row) .. " " .. C3.textOf(c.EndLine)) or "no card")
 			C3.dClean(id)
-			-- (fix round 1) the obby's solo restart: the leader's own Restart with In = 0 (the match starts the next frame) keeps
-			-- the planks locked, no "starts in 1" note row
+			-- (lane hc-obbypay, the owner 2026-12-22) what the server sends a player alone in an obby match: the party's count,
+			-- from the tap's own step (In = 3) through its 0.5 s broadcasts (hc_i2_obby_solo_note)
+			C3.obby({ lead = true, alone = true })
+			local solo = C3.oCard()
+			if solo and solo.ResultAgainButton then
+				Mock.Click(solo.ResultAgainButton)
+			end
+			local said, bad = {}, nil
+			for i = 0, 34 do
+				if i % 5 == 0 then
+					C3.ended({ lead = me, stay = true, alone = true, restart = { Level = "Easy", In = math.max(0, math.ceil(3 - i / 10 - 1e-6)) } })
+				end
+				KC.advance(0.1)
+				solo = C3.oCard()
+				local t = solo and C3.textOf(solo.ResultLine):gsub("\n", " ") or "no card"
+				if said[#said] ~= t then
+					said[#said + 1] = t
+				end
+				-- (the footer goes at the countdown loop's next 0.2 s step, as in a party)
+				if not (solo and solo.Row == "note" and solo.ResultLeaveButton and (solo.Footer == nil or i < 2)) then
+					bad = bad or fmt("%.1f s after the tap: %s", i / 10, solo and tostring(solo.Row) or "no card")
+				end
+			end
+			T.check(bad == nil and table.concat(said, "|") == "Easy starts in 3|Easy starts in 2|Easy starts in 1",
+				tag .. ": obby: alone, after the tap: [Leave] and \"Easy starts in 3\", 2, 1, never 0, no footer, until the start", tostring(bad) .. " / " .. table.concat(said, "|"))
+			C3.oClean()
+			-- (fix round 1) the leader's own FIRST Restart with In = 0 (a start with no wait: the server sent a solo player this
+			-- until lane hc-obbypay; kept as a guard) keeps the planks locked, no "starts in 1" note row
 			C3.obby({ lead = true })
 			local oc = C3.oCard()
 			if oc and oc.ResultAgainButton then
