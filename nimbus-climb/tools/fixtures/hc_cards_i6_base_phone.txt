@@ -21,22 +21,22 @@ false obby:leader 844x390 InviteParty none
 false dungeon:party 844x390 Holder on 0.0,0.0,512.0,312.8
 false dungeon:party 844x390 Content on 9.6,56.0,492.8,247.2
 false dungeon:party 844x390 Floors on 20.8,84.8,470.4,52.8
-false dungeon:party 844x390 Party on 20.8,142.4,470.4,150.4
-false dungeon:party 844x390 row:T:Title on 28.8,148.8,454.4,20.8 "Party · Floor 3 · Flooded Vaults" 20
-false dungeon:party 844x390 row:B:Buttons on 28.8,174.4,366.4,44.8
-false dungeon:party 844x390 row:F:TeamFaces on 28.8,224.0,454.4,64.0
-false dungeon:party 844x390 row:C:Countdown on 28.8,292.8,454.4,19.2 "Press READY, the leader starts" 18
+false dungeon:party 844x390 Party on 20.8,142.4,470.4,148.8
+false dungeon:party 844x390 row:B:Buttons on 28.8,148.8,366.4,44.8
+false dungeon:party 844x390 row:C:Countdown on 28.8,198.4,454.4,19.2 "Press READY, the leader starts" 18
+false dungeon:party 844x390 row:F:TeamFaces on 28.8,222.4,454.4,64.0
+false dungeon:party 844x390 row:T:Title on 28.8,291.2,454.4,20.8 "Party · Floor 3 · Flooded Vaults" 20
 false dungeon:party 844x390 row:M:Member1 on 28.8,316.8,454.4,32.0
 false dungeon:party 844x390 row:M:Member2 on 28.8,353.6,454.4,32.0
 false dungeon:party 844x390 InviteButton none
 false dungeon:leader 844x390 Holder on 0.0,0.0,512.0,312.8
 false dungeon:leader 844x390 Content on 9.6,56.0,492.8,247.2
 false dungeon:leader 844x390 Floors on 20.8,84.8,470.4,52.8
-false dungeon:leader 844x390 Party on 20.8,142.4,470.4,150.4
-false dungeon:leader 844x390 row:T:Title on 28.8,148.8,454.4,20.8 "Your party · Floor 4 · Frozen Crypt" 20
-false dungeon:leader 844x390 row:B:Buttons on 28.8,174.4,366.4,44.8
-false dungeon:leader 844x390 row:F:TeamFaces on 28.8,224.0,454.4,64.0
-false dungeon:leader 844x390 row:C:Countdown on 28.8,292.8,454.4,19.2 "Starting in 23 - press READY" 18
+false dungeon:leader 844x390 Party on 20.8,142.4,470.4,148.8
+false dungeon:leader 844x390 row:B:Buttons on 28.8,148.8,366.4,44.8
+false dungeon:leader 844x390 row:C:Countdown on 28.8,198.4,454.4,19.2 "Starting in 23 - press READY" 18
+false dungeon:leader 844x390 row:F:TeamFaces on 28.8,222.4,454.4,64.0
+false dungeon:leader 844x390 row:T:Title on 28.8,291.2,454.4,20.8 "Your party · Floor 4 · Frozen Crypt" 20
 false dungeon:leader 844x390 row:M:Member1 on 28.8,316.8,454.4,32.0
 false dungeon:leader 844x390 row:M:Member2 on 28.8,353.6,454.4,32.0
 false dungeon:leader 844x390 row:M:Member3 on 28.8,390.4,454.4,32.0
@@ -54,11 +54,11 @@ error obby:member 844x390 InviteParty none
 error dungeon:party 844x390 Holder on 0.0,0.0,512.0,312.8
 error dungeon:party 844x390 Content on 9.6,56.0,492.8,247.2
 error dungeon:party 844x390 Floors on 20.8,84.8,470.4,52.8
-error dungeon:party 844x390 Party on 20.8,142.4,470.4,150.4
-error dungeon:party 844x390 row:T:Title on 28.8,148.8,454.4,20.8 "Party · Floor 3 · Flooded Vaults" 20
-error dungeon:party 844x390 row:B:Buttons on 28.8,174.4,366.4,44.8
-error dungeon:party 844x390 row:F:TeamFaces on 28.8,224.0,454.4,64.0
-error dungeon:party 844x390 row:C:Countdown on 28.8,292.8,454.4,19.2 "Press READY, the leader starts" 18
+error dungeon:party 844x390 Party on 20.8,142.4,470.4,148.8
+error dungeon:party 844x390 row:B:Buttons on 28.8,148.8,366.4,44.8
+error dungeon:party 844x390 row:C:Countdown on 28.8,198.4,454.4,19.2 "Press READY, the leader starts" 18
+error dungeon:party 844x390 row:F:TeamFaces on 28.8,222.4,454.4,64.0
+error dungeon:party 844x390 row:T:Title on 28.8,291.2,454.4,20.8 "Party · Floor 3 · Flooded Vaults" 20
 error dungeon:party 844x390 row:M:Member1 on 28.8,316.8,454.4,32.0
 error dungeon:party 844x390 row:M:Member2 on 28.8,353.6,454.4,32.0
 error dungeon:party 844x390 InviteButton none
@@ -75,11 +75,11 @@ full obby:full 844x390 InviteParty none
 full dungeon:full 844x390 Holder on 0.0,0.0,512.0,312.8
 full dungeon:full 844x390 Content on 9.6,56.0,492.8,247.2
 full dungeon:full 844x390 Floors on 20.8,84.8,470.4,52.8
-full dungeon:full 844x390 Party on 20.8,142.4,470.4,150.4
-full dungeon:full 844x390 row:T:Title on 28.8,148.8,454.4,20.8 "Party · Floor 3 · Flooded Vaults" 20
-full dungeon:full 844x390 row:B:Buttons on 28.8,174.4,366.4,44.8
-full dungeon:full 844x390 row:F:TeamFaces on 28.8,224.0,454.4,64.0
-full dungeon:full 844x390 row:C:Countdown on 28.8,292.8,454.4,19.2 "Press READY, the leader starts" 18
+full dungeon:full 844x390 Party on 20.8,142.4,470.4,148.8
+full dungeon:full 844x390 row:B:Buttons on 28.8,148.8,366.4,44.8
+full dungeon:full 844x390 row:C:Countdown on 28.8,198.4,454.4,19.2 "Press READY, the leader starts" 18
+full dungeon:full 844x390 row:F:TeamFaces on 28.8,222.4,454.4,64.0
+full dungeon:full 844x390 row:T:Title on 28.8,291.2,454.4,20.8 "Party · Floor 3 · Flooded Vaults" 20
 full dungeon:full 844x390 row:M:Member1 on 28.8,316.8,454.4,32.0
 full dungeon:full 844x390 row:M:Member2 on 28.8,353.6,454.4,32.0
 full dungeon:full 844x390 row:M:Member3 on 28.8,390.4,454.4,32.0
@@ -195,22 +195,22 @@ false obby:leader 640x360 InviteParty none
 false dungeon:party 640x360 Holder on 0.0,0.0,422.4,283.2
 false dungeon:party 640x360 Content on 9.6,56.0,403.2,217.6
 false dungeon:party 640x360 Floors on 20.8,84.8,380.8,52.8
-false dungeon:party 640x360 Party on 20.8,142.4,380.8,81.6
+false dungeon:party 640x360 Party on 20.8,142.4,380.8,105.6
 false dungeon:party 640x360 row:T:Title on 28.8,148.8,364.8,20.8 "Party · Floor 3 · Flooded Vaults" 20
 false dungeon:party 640x360 row:B:Buttons on 28.8,174.4,276.8,44.8
-false dungeon:party 640x360 row:F:TeamFaces on 28.8,224.0,364.8,64.0
-false dungeon:party 640x360 row:C:Countdown on 28.8,292.8,364.8,19.2 "Press READY, the leader starts" 18
+false dungeon:party 640x360 row:C:Countdown on 28.8,224.0,364.8,19.2 "Press READY, the leader starts" 18
+false dungeon:party 640x360 row:F:TeamFaces on 28.8,248.0,364.8,64.0
 false dungeon:party 640x360 row:M:Member1 on 28.8,316.8,364.8,32.0
 false dungeon:party 640x360 row:M:Member2 on 28.8,353.6,364.8,32.0
 false dungeon:party 640x360 InviteButton none
 false dungeon:leader 640x360 Holder on 0.0,0.0,422.4,283.2
 false dungeon:leader 640x360 Content on 9.6,56.0,403.2,217.6
 false dungeon:leader 640x360 Floors on 20.8,84.8,380.8,52.8
-false dungeon:leader 640x360 Party on 20.8,142.4,380.8,81.6
+false dungeon:leader 640x360 Party on 20.8,142.4,380.8,105.6
 false dungeon:leader 640x360 row:T:Title on 28.8,148.8,364.8,20.8 "Your party · Floor 4 · Frozen Crypt" 20
 false dungeon:leader 640x360 row:B:Buttons on 28.8,174.4,276.8,44.8
-false dungeon:leader 640x360 row:F:TeamFaces on 28.8,224.0,364.8,64.0
-false dungeon:leader 640x360 row:C:Countdown on 28.8,292.8,364.8,19.2 "Starting in 23 - press READY" 18
+false dungeon:leader 640x360 row:C:Countdown on 28.8,224.0,364.8,19.2 "Starting in 23 - press READY" 18
+false dungeon:leader 640x360 row:F:TeamFaces on 28.8,248.0,364.8,64.0
 false dungeon:leader 640x360 row:M:Member1 on 28.8,316.8,364.8,32.0
 false dungeon:leader 640x360 row:M:Member2 on 28.8,353.6,364.8,32.0
 false dungeon:leader 640x360 row:M:Member3 on 28.8,390.4,364.8,32.0
@@ -228,11 +228,11 @@ error obby:member 640x360 InviteParty none
 error dungeon:party 640x360 Holder on 0.0,0.0,422.4,283.2
 error dungeon:party 640x360 Content on 9.6,56.0,403.2,217.6
 error dungeon:party 640x360 Floors on 20.8,84.8,380.8,52.8
-error dungeon:party 640x360 Party on 20.8,142.4,380.8,81.6
+error dungeon:party 640x360 Party on 20.8,142.4,380.8,105.6
 error dungeon:party 640x360 row:T:Title on 28.8,148.8,364.8,20.8 "Party · Floor 3 · Flooded Vaults" 20
 error dungeon:party 640x360 row:B:Buttons on 28.8,174.4,276.8,44.8
-error dungeon:party 640x360 row:F:TeamFaces on 28.8,224.0,364.8,64.0
-error dungeon:party 640x360 row:C:Countdown on 28.8,292.8,364.8,19.2 "Press READY, the leader starts" 18
+error dungeon:party 640x360 row:C:Countdown on 28.8,224.0,364.8,19.2 "Press READY, the leader starts" 18
+error dungeon:party 640x360 row:F:TeamFaces on 28.8,248.0,364.8,64.0
 error dungeon:party 640x360 row:M:Member1 on 28.8,316.8,364.8,32.0
 error dungeon:party 640x360 row:M:Member2 on 28.8,353.6,364.8,32.0
 error dungeon:party 640x360 InviteButton none
@@ -249,11 +249,11 @@ full obby:full 640x360 InviteParty none
 full dungeon:full 640x360 Holder on 0.0,0.0,422.4,283.2
 full dungeon:full 640x360 Content on 9.6,56.0,403.2,217.6
 full dungeon:full 640x360 Floors on 20.8,84.8,380.8,52.8
-full dungeon:full 640x360 Party on 20.8,142.4,380.8,81.6
+full dungeon:full 640x360 Party on 20.8,142.4,380.8,105.6
 full dungeon:full 640x360 row:T:Title on 28.8,148.8,364.8,20.8 "Party · Floor 3 · Flooded Vaults" 20
 full dungeon:full 640x360 row:B:Buttons on 28.8,174.4,276.8,44.8
-full dungeon:full 640x360 row:F:TeamFaces on 28.8,224.0,364.8,64.0
-full dungeon:full 640x360 row:C:Countdown on 28.8,292.8,364.8,19.2 "Press READY, the leader starts" 18
+full dungeon:full 640x360 row:C:Countdown on 28.8,224.0,364.8,19.2 "Press READY, the leader starts" 18
+full dungeon:full 640x360 row:F:TeamFaces on 28.8,248.0,364.8,64.0
 full dungeon:full 640x360 row:M:Member1 on 28.8,316.8,364.8,32.0
 full dungeon:full 640x360 row:M:Member2 on 28.8,353.6,364.8,32.0
 full dungeon:full 640x360 row:M:Member3 on 28.8,390.4,364.8,32.0
@@ -282,22 +282,22 @@ false obby:leader 568x320 InviteParty none
 false dungeon:party 568x320 Holder on 0.0,0.0,375.2,243.2
 false dungeon:party 568x320 Content on 9.6,56.0,356.0,177.6
 false dungeon:party 568x320 Floors on 20.8,84.8,333.6,52.8
-false dungeon:party 568x320 Party on 20.8,142.4,333.6,81.6
-false dungeon:party 568x320 row:T:Title on 28.8,148.8,317.6,20.8 "Party · Floor 3 · Flooded Vaults" 20
-false dungeon:party 568x320 row:B:Buttons on 28.8,174.4,229.6,44.8
-false dungeon:party 568x320 row:F:TeamFaces on 28.8,224.0,317.6,64.0
-false dungeon:party 568x320 row:C:Countdown on 28.8,292.8,317.6,19.2 "Press READY, the leader starts" 18
+false dungeon:party 568x320 Party on 20.8,142.4,333.6,80.0
+false dungeon:party 568x320 row:B:Buttons on 28.8,148.8,229.6,44.8
+false dungeon:party 568x320 row:C:Countdown on 28.8,198.4,317.6,19.2 "Press READY, the leader starts" 18
+false dungeon:party 568x320 row:F:TeamFaces on 28.8,222.4,317.6,64.0
+false dungeon:party 568x320 row:T:Title on 28.8,291.2,317.6,20.8 "Party · Floor 3 · Flooded Vaults" 20
 false dungeon:party 568x320 row:M:Member1 on 28.8,316.8,317.6,32.0
 false dungeon:party 568x320 row:M:Member2 on 28.8,353.6,317.6,32.0
 false dungeon:party 568x320 InviteButton none
 false dungeon:leader 568x320 Holder on 0.0,0.0,375.2,243.2
 false dungeon:leader 568x320 Content on 9.6,56.0,356.0,177.6
 false dungeon:leader 568x320 Floors on 20.8,84.8,333.6,52.8
-false dungeon:leader 568x320 Party on 20.8,142.4,333.6,81.6
-false dungeon:leader 568x320 row:T:Title on 28.8,148.8,317.6,20.8 "Your party · Floor 4 · Frozen Crypt" 20
-false dungeon:leader 568x320 row:B:Buttons on 28.8,174.4,229.6,44.8
-false dungeon:leader 568x320 row:F:TeamFaces on 28.8,224.0,317.6,64.0
-false dungeon:leader 568x320 row:C:Countdown on 28.8,292.8,317.6,19.2 "Starting in 23 - press READY" 18
+false dungeon:leader 568x320 Party on 20.8,142.4,333.6,80.0
+false dungeon:leader 568x320 row:B:Buttons on 28.8,148.8,229.6,44.8
+false dungeon:leader 568x320 row:C:Countdown on 28.8,198.4,317.6,19.2 "Starting in 23 - press READY" 18
+false dungeon:leader 568x320 row:F:TeamFaces on 28.8,222.4,317.6,64.0
+false dungeon:leader 568x320 row:T:Title on 28.8,291.2,317.6,20.8 "Your party · Floor 4 · Frozen Crypt" 20
 false dungeon:leader 568x320 row:M:Member1 on 28.8,316.8,317.6,32.0
 false dungeon:leader 568x320 row:M:Member2 on 28.8,353.6,317.6,32.0
 false dungeon:leader 568x320 row:M:Member3 on 28.8,390.4,317.6,32.0
@@ -315,11 +315,11 @@ error obby:member 568x320 InviteParty none
 error dungeon:party 568x320 Holder on 0.0,0.0,375.2,243.2
 error dungeon:party 568x320 Content on 9.6,56.0,356.0,177.6
 error dungeon:party 568x320 Floors on 20.8,84.8,333.6,52.8
-error dungeon:party 568x320 Party on 20.8,142.4,333.6,81.6
-error dungeon:party 568x320 row:T:Title on 28.8,148.8,317.6,20.8 "Party · Floor 3 · Flooded Vaults" 20
-error dungeon:party 568x320 row:B:Buttons on 28.8,174.4,229.6,44.8
-error dungeon:party 568x320 row:F:TeamFaces on 28.8,224.0,317.6,64.0
-error dungeon:party 568x320 row:C:Countdown on 28.8,292.8,317.6,19.2 "Press READY, the leader starts" 18
+error dungeon:party 568x320 Party on 20.8,142.4,333.6,80.0
+error dungeon:party 568x320 row:B:Buttons on 28.8,148.8,229.6,44.8
+error dungeon:party 568x320 row:C:Countdown on 28.8,198.4,317.6,19.2 "Press READY, the leader starts" 18
+error dungeon:party 568x320 row:F:TeamFaces on 28.8,222.4,317.6,64.0
+error dungeon:party 568x320 row:T:Title on 28.8,291.2,317.6,20.8 "Party · Floor 3 · Flooded Vaults" 20
 error dungeon:party 568x320 row:M:Member1 on 28.8,316.8,317.6,32.0
 error dungeon:party 568x320 row:M:Member2 on 28.8,353.6,317.6,32.0
 error dungeon:party 568x320 InviteButton none
@@ -336,11 +336,11 @@ full obby:full 568x320 InviteParty none
 full dungeon:full 568x320 Holder on 0.0,0.0,375.2,243.2
 full dungeon:full 568x320 Content on 9.6,56.0,356.0,177.6
 full dungeon:full 568x320 Floors on 20.8,84.8,333.6,52.8
-full dungeon:full 568x320 Party on 20.8,142.4,333.6,81.6
-full dungeon:full 568x320 row:T:Title on 28.8,148.8,317.6,20.8 "Party · Floor 3 · Flooded Vaults" 20
-full dungeon:full 568x320 row:B:Buttons on 28.8,174.4,229.6,44.8
-full dungeon:full 568x320 row:F:TeamFaces on 28.8,224.0,317.6,64.0
-full dungeon:full 568x320 row:C:Countdown on 28.8,292.8,317.6,19.2 "Press READY, the leader starts" 18
+full dungeon:full 568x320 Party on 20.8,142.4,333.6,80.0
+full dungeon:full 568x320 row:B:Buttons on 28.8,148.8,229.6,44.8
+full dungeon:full 568x320 row:C:Countdown on 28.8,198.4,317.6,19.2 "Press READY, the leader starts" 18
+full dungeon:full 568x320 row:F:TeamFaces on 28.8,222.4,317.6,64.0
+full dungeon:full 568x320 row:T:Title on 28.8,291.2,317.6,20.8 "Party · Floor 3 · Flooded Vaults" 20
 full dungeon:full 568x320 row:M:Member1 on 28.8,316.8,317.6,32.0
 full dungeon:full 568x320 row:M:Member2 on 28.8,353.6,317.6,32.0
 full dungeon:full 568x320 row:M:Member3 on 28.8,390.4,317.6,32.0
@@ -373,7 +373,7 @@ false dungeon:party 390x844 Party on 20.8,153.6,329.6,295.2
 false dungeon:party 390x844 row:T:Title on 28.8,160.0,313.6,20.8 "Party · Floor 3 · Flooded Vaults" 20
 false dungeon:party 390x844 row:F:TeamFaces on 28.8,185.6,313.6,64.0
 false dungeon:party 390x844 row:C:Countdown on 28.8,254.4,313.6,19.2 "Press READY, the leader starts" 18
-false dungeon:party 390x844 row:B:Buttons on 28.8,278.4,313.6,44.8
+false dungeon:party 390x844 row:B:Buttons on 28.8,278.4,225.6,44.8
 false dungeon:party 390x844 row:M:Member1 on 28.8,328.0,313.6,36.8
 false dungeon:party 390x844 row:M:Member2 on 28.8,369.6,313.6,36.8
 false dungeon:party 390x844 InviteButton none
@@ -384,7 +384,7 @@ false dungeon:leader 390x844 Party on 20.8,153.6,329.6,257.6
 false dungeon:leader 390x844 row:T:Title on 28.8,160.0,313.6,20.8 "Your party · Floor 4 · Frozen Crypt" 20
 false dungeon:leader 390x844 row:F:TeamFaces on 28.8,185.6,313.6,64.0
 false dungeon:leader 390x844 row:C:Countdown on 28.8,254.4,313.6,19.2 "Starting in 23 - press READY" 18
-false dungeon:leader 390x844 row:B:Buttons on 28.8,278.4,313.6,44.8
+false dungeon:leader 390x844 row:B:Buttons on 28.8,278.4,225.6,44.8
 false dungeon:leader 390x844 row:M:Member1 on 28.8,328.0,313.6,36.8
 false dungeon:leader 390x844 row:M:Member2 on 28.8,369.6,313.6,36.8
 false dungeon:leader 390x844 row:M:Member3 on 28.8,411.2,313.6,36.8
@@ -406,7 +406,7 @@ error dungeon:party 390x844 Party on 20.8,153.6,329.6,295.2
 error dungeon:party 390x844 row:T:Title on 28.8,160.0,313.6,20.8 "Party · Floor 3 · Flooded Vaults" 20
 error dungeon:party 390x844 row:F:TeamFaces on 28.8,185.6,313.6,64.0
 error dungeon:party 390x844 row:C:Countdown on 28.8,254.4,313.6,19.2 "Press READY, the leader starts" 18
-error dungeon:party 390x844 row:B:Buttons on 28.8,278.4,313.6,44.8
+error dungeon:party 390x844 row:B:Buttons on 28.8,278.4,225.6,44.8
 error dungeon:party 390x844 row:M:Member1 on 28.8,328.0,313.6,36.8
 error dungeon:party 390x844 row:M:Member2 on 28.8,369.6,313.6,36.8
 error dungeon:party 390x844 InviteButton none
@@ -427,7 +427,7 @@ full dungeon:full 390x844 Party on 20.8,153.6,329.6,257.6
 full dungeon:full 390x844 row:T:Title on 28.8,160.0,313.6,20.8 "Party · Floor 3 · Flooded Vaults" 20
 full dungeon:full 390x844 row:F:TeamFaces on 28.8,185.6,313.6,64.0
 full dungeon:full 390x844 row:C:Countdown on 28.8,254.4,313.6,19.2 "Press READY, the leader starts" 18
-full dungeon:full 390x844 row:B:Buttons on 28.8,278.4,313.6,44.8
+full dungeon:full 390x844 row:B:Buttons on 28.8,278.4,225.6,44.8
 full dungeon:full 390x844 row:M:Member1 on 28.8,328.0,313.6,36.8
 full dungeon:full 390x844 row:M:Member2 on 28.8,369.6,313.6,36.8
 full dungeon:full 390x844 row:M:Member3 on 28.8,411.2,313.6,36.8

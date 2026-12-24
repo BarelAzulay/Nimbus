@@ -65,6 +65,26 @@
 --   hc_i6_invite_retry        (client world, I6 follow-up) an error asks once more about 30 s later, never a third time; a
 --                             false never; a newer question drops the pending retry
 --   (I6 follow-up) hc_i6_invite_plank also: at the dock's 1.25 the grown title row and its block are whole screen px tall
+--   hc_s3_party_row_phone     (phone world, lane hc-small3, owner 2026-12-22) T1: on every phone the Dungeon party box's
+--                             Ready / Start and Leave keep one box with and without + Invite (the row's end kept free;
+--                             390x844: 108.8 px); T2: the READY / countdown line whole in the box at every phone size, right
+--                             under Ready / Leave at 568x320, 640x360, 667x375, 844x390, the team row kept where it showed;
+--                             (fix round 1) the party's title whole in the box too at 640x360 and 667x375
+--   hc_s3_party_floor_phone   (phone world, lane hc-small3 fix round 1) the party's floor is named beside Ready / Leave whatever
+--                             happens with the window open: Join on a party of another floor, the leader moving the floor,
+--                             the phone turned; the title whole in the box, or the one floor row in view is the party's;
+--                             (fix round 4) the party left: the list shows the floor SOLO and PARTY start
+--   hc_s3_party_keys_phone    (phone world, lane hc-small3 fix round 1) a phone-size screen with a keyboard (Studio's device
+--                             emulator, a small PC window): + Invite on the title row stays whole in the box, Ready / Leave
+--                             never move; a narrow PC window's Ready / Leave keep the whole row
+--   hc_s3_party_scroll_phone  (phone world, lane hc-small3 fix round 2) the real way in: the party box scrolled by hand to JOIN /
+--                             PARTY, the tap, the server's answer: the new box starts at its top (Ready / Leave, the READY line
+--                             and the floor in view); also another leader, leaving, opening again; the same box keeps its scroll
+--   hc_s3_party_second_tap_phone  (phone world, lane hc-small3 fix round 3) a second tap (or five) on the spot of JOIN / PARTY / LEAVE,
+--                             after the server's answer put another box there: nothing is sent, no window or invite opens; the
+--                             box's buttons work again after the wait, and the same box's news never starts it; (fix round 4)
+--                             the wait ends for good 1.5 s after the change; real news (a friend, the floor, the clock); JOIN
+--                             (fix round 4) hc_s3_party_scroll_phone and this one feed a battle team and put the found profile back
 --   hc_i6_hidden_same         (client world) and
 --   hc_i6_hidden_same_phone   (phone world): "same as base" (green on e0e040b0 by design): with the answer false, with an
 --                             error, and with a full party under true, both cards' boxes and texts at the scenario's sizes
@@ -72,6 +92,11 @@
 --                             hc_cards_i6_base_phone.txt), and a copy of the record with one number moved 3 px reads as
 --                             different. Boxes are recorded relative to their card (the panel's Root, the Dungeon window's
 --                             holder), so the card's place on the screen (the menu column, the dock) is not in the record.
+--                             (hc-small3) hc_cards_i6_base_phone.txt re-taken on the lane's head (record mode, moved by
+--                             hand): the owner-approved T1 / T2 changes move exactly the Dungeon window's own-party lines
+--                             at 568x320, 844x390 (the order Ready / Leave, line, faces, title), 640x360 (title, Ready /
+--                             Leave, line, faces: fix round 1) and 390x844 (Ready / Leave 225.6 wide: the row end kept
+--                             free), 56 lines; every other line is e0e040b0's (evidence\small3\s3_r1_record_phone_diff_vs_base.txt)
 -- The records: record mode (NC_HC_CARDS_I6_RECORD=1 for one command) makes the two hidden_same scenarios write the
 -- scratch files <record>.new and FAIL; the builder moves each scratch file onto its record by hand, on the base only. No
 -- check ever writes a record. hc_i6_mock_doubles, hc_i6_invite_plank and hc_i6_invite_plank_phone fail on e0e040b0
@@ -3509,6 +3534,745 @@ local function clientScenarios()
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
+	-- hc_s3_party_row_phone (phone world; lane hc-small3, the owner's answers of 2026-12-22): on every phone (portrait too)
+	-- the Dungeon party box's Ready / Start and Leave keep one box whether + Invite shows or not (the row's end kept free as
+	-- landscape phones already do; 390x844 portrait keeps the 108.8 px the owner approved), and the READY / countdown line is
+	-- whole in the box at every phone size; where the box ended above it (568x320, 640x360, 667x375, 844x390) it sits right
+	-- under Ready / Leave, and the team row stays whole wherever it was (844x390, 896x414, 360x640, the portraits)
+	------------------------------------------------------------------------------------------------------------------
+	local S3_PHONES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 844, 390 }, { 896, 414 }, { 360, 640 }, { 390, 844 },
+		{ 375, 667 }, { 414, 896 }, { 430, 932 } }
+	-- the box's line moved under Ready / Leave (the base box ends above it there)
+	local S3_MOVED = { ["568x320"] = true, ["640x360"] = true, ["667x375"] = true, ["844x390"] = true }
+	-- the team row is whole in the box at these sizes on the base: it must stay so
+	local S3_TEAM = { ["844x390"] = true, ["896x414"] = true, ["360x640"] = true, ["390x844"] = true, ["414x896"] = true, ["430x932"] = true }
+	-- (fix round 1) the title, Ready / Leave and the line fit the box together at these sizes: the title stays (as on the base)
+	local S3_TITLE = { ["640x360"] = true, ["667x375"] = true, ["896x414"] = true, ["360x640"] = true, ["375x667"] = true, ["390x844"] = true,
+		["414x896"] = true, ["430x932"] = true }
+	S.hc_s3_party_row_phone = guarded("hc_s3_party_row_phone", function()
+		local DC = client("Controllers/DungeonController")
+		if not T.check(DC ~= nil, "s3 row: (setup) DungeonController loads") then
+			return
+		end
+		local function faces(c)
+			for _, d in ipairs(c.Rows) do
+				if rowLetter(d) == "F" then
+					return d
+				end
+			end
+			return nil
+		end
+		for _, s in ipairs(S3_PHONES) do
+			local W, Hh = s[1], s[2]
+			local size = fmt("%dx%d", W, Hh)
+			at(W, Hh, true, "s3 row", function(tag)
+				local boxes = {}
+				for _, view in ipairs({ "party", "leader", "full" }) do
+					for _, st in ipairs(view == "full" and { "full" } or { "false", "true" }) do
+						local vt = tag .. " dungeon:" .. view .. (view == "full" and "" or (" answer " .. st))
+						answer({ Can = st ~= "false" })
+						openDungeon(view)
+						local c = dungeonCard()
+						if T.check(c ~= nil and c.Ready ~= nil and c.Leave ~= nil and c.Buttons ~= nil and c.Countdown ~= nil,
+							vt .. ": (setup) the party box with Ready / Start, Leave, their row and the READY line") then
+							local block = inviteShown(c.Invite)
+							T.check(block == (st == "true"), vt .. ": (setup) + Invite " .. (st == "true" and "shows" or "hidden"), tostring(block))
+							local rr, lr, box, row, cd = rect(c.Ready), rect(c.Leave), rect(c.Party), rect(c.Buttons), rect(c.Countdown)
+							boxes[#boxes + 1] = { vt = vt, view = view, rr = rr, lr = lr }
+							T.info(fmt("%s: rows in the box %s; Ready %s, Leave %s", vt, rowsShown(c), show(rr), show(lr)))
+							-- T2: the line whole in the box (never under its fold) at every phone size
+							T.check(inside(cd, box), vt .. ": (T2) the READY / countdown line '" .. tostring(c.Countdown.Text) .. "' is whole in the party box",
+								fmt("line %s, box %s, rows %s", show(cd), show(box), rowsShown(c)))
+							if S3_MOVED[size] then
+								local gap = cd.Y - row.B
+								T.check(gap >= -0.5 and gap <= 6 * scaleOf(c.Party) + 0.5, vt .. ": (T2) ... right under the Ready / Leave row (the box's gap)",
+									fmt("row %s, line %s, gap %.1f", show(row), show(cd), gap))
+							end
+							if S3_TITLE[size] then
+								T.check(c.Title ~= nil and inside(rect(c.Title), box), vt .. ": (T2) the party's title is whole in the box too (there is room for it)",
+									fmt("%s in %s, rows %s", show(c.Title and rect(c.Title)), show(box), rowsShown(c)))
+							end
+							if S3_TEAM[size] then
+								local f = faces(c)
+								T.check(f ~= nil and inside(rect(f), box), vt .. ": (T2) the team row stays whole in the box",
+									fmt("%s in %s", show(f and rect(f)), show(box)))
+							end
+							T.check(inside(rr, box) and inside(lr, box), vt .. ": Ready / Start and Leave whole in the box", fmt("%s, %s in %s", show(rr), show(lr), show(box)))
+						end
+						closeDungeon()
+					end
+				end
+				-- T1: one box for Ready / Start and for Leave whatever the block does (x and width; the row's end kept free)
+				local first = {}
+				for _, b in ipairs(boxes) do
+					local key = b.view == "leader" and "leader" or "member"
+					local f = first[key]
+					if not f then
+						first[key] = b
+					else
+						T.check(math.abs(f.rr.X - b.rr.X) <= 0.5 and math.abs(f.rr.R - b.rr.R) <= 0.5 and math.abs(f.lr.X - b.lr.X) <= 0.5 and math.abs(f.lr.R - b.lr.R) <= 0.5,
+							b.vt .. ": (T1) Ready / Start and Leave keep the box they have in '" .. f.vt .. "' (the row's end kept free with or without + Invite)",
+							fmt("Ready %s vs %s, Leave %s vs %s", show(b.rr), show(f.rr), show(b.lr), show(f.lr)))
+					end
+					if size == "390x844" then
+						T.check(math.abs((b.rr.R - b.rr.X) - 108.8) <= 0.5 and math.abs((b.lr.R - b.lr.X) - 108.8) <= 0.5,
+							b.vt .. ": (T1) portrait Ready / Leave keep 108.8 px (the owner's 2026-12-22 answer)",
+							fmt("%.1f, %.1f", b.rr.R - b.rr.X, b.lr.R - b.lr.X))
+					end
+				end
+			end)
+		end
+		settle("hc_s3_party_row_phone")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_s3_party_floor_phone (phone world; hc-small3 fix round 1): a player who reads Ready / Leave can read which floor the
+	-- party is on. The window is opened with NO party, as a player does it, on another floor than the party's; then the
+	-- party is joined, the leader moves the floor, the phone is turned. After each step: the title with the party's floor is
+	-- whole in the box, or the floor rows in view hold the party's own row, whole and picked. (hc_s3_party_row_phone opens
+	-- the window when the party exists already, where the list scrolls to its floor, so it cannot see this)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_s3_party_floor_phone = guarded("hc_s3_party_floor_phone", function()
+		-- how the window names floor `f`: "title", "row", or nil; what is in view
+		local function named(c, f)
+			local box, win = rect(c.Party), rect(c.Floors)
+			local how
+			if c.Title and inside(rect(c.Title), box) and tostring(c.Title.Text):find("Floor " .. f .. " ", 1, true) then
+				how = "title"
+			end
+			local seen = {}
+			for _, d in ipairs(c.Floors:GetChildren()) do
+				local n = d:IsA("GuiObject") and d.Name:match("^Floor(%d+)$")
+				if n then
+					local r = rect(d)
+					if r.Y < win.B - 0.5 and r.B > win.Y + 0.5 then
+						seen[#seen + 1] = n .. (d:GetAttribute("Selected") and " picked" or "")
+						if not how and tonumber(n) == f and d:GetAttribute("Selected") == true and inside(r, win) then
+							how = "row"
+						end
+					end
+				end
+			end
+			return how, fmt("floor rows in view: %s; title '%s' %s, box %s, rows %s", table.concat(seen, ", "), tostring(c.Title and c.Title.Text),
+				show(c.Title and rect(c.Title)), show(box), rowsShown(c))
+		end
+		local function step(vt, f)
+			local c = dungeonCard()
+			if T.check(c ~= nil and c.Ready ~= nil and c.Countdown ~= nil and c.Floors ~= nil, vt .. ": (setup) the own party's box") then
+				local how, seen = named(c, f)
+				T.check(how ~= nil, vt .. ": the party's floor " .. f .. " is named in view (the title, or its own picked floor row)", seen)
+				T.check(inside(rect(c.Ready), rect(c.Party)) and inside(rect(c.Countdown), rect(c.Party)), vt .. ": Ready / Leave and the READY line whole in the box", seen)
+				T.info(fmt("%s: named by the %s; %s", vt, tostring(how), seen))
+			end
+			return c
+		end
+		-- (fix round 4) the party ended (LEAVE, a KICK, the leader left): the list shows the floor SOLO and PARTY start now, `f`
+		-- (the party's floor when it is open for this player, else the player's own next one), its row whole and picked. Then
+		-- the list is the player's own: the open parties' news leaves a scroll by hand alone
+		local function left(vt, f, news)
+			local c = dungeonCard()
+			if not T.check(c ~= nil and c.Party:FindFirstChild("SoloButton", true) ~= nil and c.Floors ~= nil, vt .. ": (setup) the box with no party") then
+				return
+			end
+			T.check(tostring(c.Title and c.Title.Text):find("Floor " .. f .. " ", 1, true) ~= nil, vt .. ": (setup) SOLO and PARTY start floor " .. f, tostring(c.Title and c.Title.Text))
+			local row, win = c.Floors:FindFirstChild("Floor" .. f), rect(c.Floors)
+			local _, seen = named(c, f)
+			T.check(row ~= nil and row:GetAttribute("Selected") == true and inside(rect(row), win), vt .. ": the floor list shows floor " .. f .. ", the one SOLO and PARTY start", seen)
+			c.Floors.CanvasPosition = Vector2.new(0, 12)
+			news.Parties[1].Count = 3
+			KC.toClient("DungeonState", "Lobby", news)
+			KC.advance(0.9)
+			c = dungeonCard()
+			T.check(c ~= nil and math.abs(c.Floors.CanvasPosition.Y - 12) <= 0.5, vt .. ": ... and the open parties' news leaves a list scrolled by hand there",
+				tostring(c and c.Floors.CanvasPosition.Y))
+		end
+		local function lobbyAt(floor, best)
+			local l = dungeonLobby(floor and "party" or "none")
+			if floor then
+				l.Mine.Floor = floor
+			end
+			local cleared = {}
+			for i = 1, best do
+				cleared[i] = true
+			end
+			l.Record = { Best = best, Cleared = cleared, Runs = best * 3, Clears = best }
+			return l
+		end
+		for _, s in ipairs({ { 568, 320 }, { 640, 360 }, { 667, 375 }, { 780, 360 }, { 812, 375 }, { 844, 390 }, { 874, 402 }, { 896, 414 }, { 320, 568 }, { 390, 844 } }) do
+			at(s[1], s[2], true, "s3 floor", function(tag)
+				for _, best in ipairs({ 4, 0 }) do -- the player's own next floor: 5, or a new player's 1
+					local vt = tag .. (best == 0 and " new player" or " best 4")
+					answer({ Can = true })
+					KC.toClient("DungeonState", "Lobby", lobbyAt(nil, best))
+					KC.advance(0.3)
+					KC.toClient("OpenPanel", "Dungeon", {})
+					KC.advance(1.5)
+					KC.toClient("DungeonState", "Lobby", lobbyAt(3, best))
+					KC.advance(0.9)
+					step(vt .. ": joined a floor 3 party", 3)
+					KC.toClient("DungeonState", "Lobby", lobbyAt(6, best))
+					KC.advance(0.9)
+					local c = step(vt .. ": the leader moved the party to floor 6", 6)
+					-- the list is the player's own again after that: a payload of the same floor never pulls it back
+					if c and best == 4 then
+						local y0 = 12
+						c.Floors.CanvasPosition = Vector2.new(0, y0)
+						KC.toClient("DungeonState", "Lobby", lobbyAt(6, best))
+						KC.advance(0.9)
+						c = dungeonCard()
+						T.check(c ~= nil and math.abs(c.Floors.CanvasPosition.Y - y0) <= 0.5, vt .. ": a list scrolled by hand stays there while the floor is the same",
+							tostring(c and c.Floors.CanvasPosition.Y))
+					end
+					-- (fix round 4) out of a party on a floor locked for this player, then out of one on floor 3 (open with best 4)
+					KC.toClient("DungeonState", "Lobby", lobbyAt(nil, best))
+					KC.advance(0.9)
+					left(vt .. ": the floor 6 party left", best + 1, lobbyAt(nil, best))
+					KC.toClient("DungeonState", "Lobby", lobbyAt(3, best))
+					KC.advance(0.9)
+					KC.toClient("DungeonState", "Lobby", lobbyAt(nil, best))
+					KC.advance(0.9)
+					left(vt .. ": a floor 3 party left", best >= 3 and 3 or best + 1, lobbyAt(nil, best))
+					closeDungeon()
+				end
+			end)
+		end
+		-- the phone turned with the window open: from an order with the title in the box to one without it
+		at(640, 360, true, "s3 floor turned", function(tag)
+			answer({ Can = true })
+			KC.toClient("DungeonState", "Lobby", lobbyAt(nil, 4))
+			KC.advance(0.3)
+			KC.toClient("OpenPanel", "Dungeon", {})
+			KC.advance(1.5)
+			KC.toClient("DungeonState", "Lobby", lobbyAt(3, 4))
+			KC.advance(0.9)
+			for _, s in ipairs({ { 844, 390 }, { 390, 844 }, { 568, 320 }, { 896, 414 }, { 640, 360 } }) do
+				Mock.SetViewport(s[1], s[2])
+				KC.advance(1.2)
+				step(fmt("%s to %dx%d", tag, s[1], s[2]), 3)
+			end
+			closeDungeon()
+		end)
+		settle("hc_s3_party_floor_phone")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_s3_party_keys_phone (phone world; hc-small3 fix round 1): a phone-size screen that is not touch-only. Studio's device
+	-- emulator reports touch AND a keyboard (MenuController's note), a small PC window a mouse and a keyboard; + Invite is on
+	-- the title row there, so the title never goes under the fold, and Ready / Leave keep one box whatever the block does. A
+	-- narrow PC window has no jump button and no block on the row: Ready / Leave fill it, as on the base
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_s3_party_keys_phone = guarded("hc_s3_party_keys_phone", function()
+		local SIZES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 749, 388 }, { 800, 360 }, { 844, 390 }, { 896, 414 }, { 390, 844 } }
+		local NARROW = { { 480, 900 }, { 490, 1000 } }
+		local function run(kind, touch, sizes, fullRow)
+			for _, s in ipairs(sizes) do
+				at(s[1], s[2], touch, "s3 keys " .. kind, function(tag)
+					UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = touch, true, true
+					KC.advance(0.6)
+					for _, view in ipairs({ "party", "leader" }) do
+						local off
+						for _, can in ipairs({ false, true }) do
+							local vt = fmt("%s dungeon:%s answer %s", tag, view, tostring(can))
+							answer({ Can = can })
+							openDungeon(view)
+							local c = dungeonCard()
+							if T.check(c ~= nil and c.Ready ~= nil and c.Leave ~= nil and c.Title ~= nil and c.Countdown ~= nil, vt .. ": (setup) the own party's box") then
+								local box = rect(c.Party)
+								local rr, lr = rect(c.Ready), rect(c.Leave)
+								local on = inviteShown(c.Invite)
+								T.check(on == can, vt .. ": (setup) + Invite " .. (can and "shows" or "hidden"), tostring(on))
+								T.check(inside(rect(c.Title), box), vt .. ": the title is whole in the box", fmt("%s in %s, rows %s", show(rect(c.Title)), show(box), rowsShown(c)))
+								if can and on then
+									T.check(inside(rect(c.Invite), box), vt .. ": + Invite is whole in the box", fmt("%s (in %s) in %s, rows %s", show(rect(c.Invite)), c.Invite.Parent.Name, show(box), rowsShown(c)))
+								end
+								if fullRow then
+									T.check(math.abs(lr.R - rect(c.Countdown).R) <= 0.5, vt .. ": Ready / Leave fill the row (nothing ever takes its end here)",
+										fmt("Leave ends %.1f, the rows end %.1f, Ready %.1f wide", lr.R, rect(c.Countdown).R, rr.R - rr.X))
+								end
+								if off then
+									T.check(sameBox(off.rr, rr) and sameBox(off.lr, lr), vt .. ": Ready / Leave keep the box they have without + Invite",
+										fmt("Ready %s vs %s, Leave %s vs %s", show(rr), show(off.rr), show(lr), show(off.lr)))
+								else
+									off = { rr = rr, lr = lr }
+								end
+								T.info(fmt("%s: rows %s; Ready %s, Leave %s, line in the box %s", vt, rowsShown(c), show(rr), show(lr), tostring(inside(rect(c.Countdown), box))))
+							end
+							closeDungeon()
+						end
+					end
+				end)
+			end
+		end
+		run("touch + keyboard", true, SIZES, false)
+		run("PC window", false, { { 640, 360 }, { 844, 390 } }, false)
+		run("narrow PC window", false, NARROW, true)
+		settle("hc_s3_party_keys_phone")
+	end)
+
+	-- (hc-small3 fix round 4) JOIN / PARTY / READY / START ask the server only with a battle team (TeamFaces.Ensure opens the Pets
+	-- window or says so without one), and a scenario before may have left none (client_tb_loss_phone ends with no pets on purpose:
+	-- 412 false reds). So the scenarios that press them feed a team of their own and put the profile they found back (as
+	-- hc_c14_fuse_confirm and hc_c52_tier_legend do) -> the function that puts it back
+	local function s3Team(label)
+		local State = client("State")
+		local PC = shared("PetCatalog")
+		local before = State and State.Get and State.Get() or nil
+		local id = PC and PC.Pets and PC.Pets[1] and PC.Pets[1].Id or "cloud_kitty"
+		local function team()
+			local ok, t = pcall(function()
+				return State.ActiveTeam()
+			end)
+			return ok and type(t) == "table" and #t or -1
+		end
+		local found = team()
+		KC.toClient("ProfileSync", { Tokens = 0, Pets = { [id] = 1 }, Equipped = { id }, Items = {}, PetLevels = { [id] = { Level = 5, Xp = 0 } },
+			Teams = { Presets = { { id }, {}, {} }, Active = 1, Slots = 3 } })
+		KC.advance(0.3)
+		T.check(team() == 1, label .. ": (setup) the player has a battle team, whatever ran before", fmt("%d pets (found %d)", team(), found))
+		return function()
+			if before then
+				KC.toClient("ProfileSync", before)
+				KC.advance(0.3)
+			end
+			T.check(before ~= nil and team() == found, label .. ": (setup) the profile found is put back", fmt("%d pets in the team, found %d", team(), found))
+		end
+	end
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_s3_party_scroll_phone (phone world; hc-small3 fix round 2): the only way into a party is a button in the party box,
+	-- and on a low phone it sits under the box's fold: the player scrolls the box to it first. The box is then rebuilt as the
+	-- party's box, and it must start at its top: Ready / Leave and the READY line whole in it, the party's floor named. Every
+	-- step here scrolls as a player does (just far enough to show the button) and clamps the scroll to the new canvas as
+	-- Roblox does (the mock does not). The other half: a payload that keeps the same box leaves the player's own scroll alone
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_s3_party_scroll_phone = guarded("hc_s3_party_scroll_phone", function()
+		local putBack = s3Team("s3 scroll")
+		local function scrollY(c)
+			return c.Party.CanvasPosition.Y
+		end
+		local function maxScroll(c)
+			local box, low = rect(c.Party), 0
+			for _, d in ipairs(c.Rows) do
+				low = math.max(low, rect(d).B + scrollY(c) - box.Y)
+			end
+			return math.max(0, low + 8 * scaleOf(c.Party) - (box.B - box.Y))
+		end
+		local function scrollTo(c, y)
+			c.Party.CanvasPosition = Vector2.new(0, math.max(0, math.min(maxScroll(c), y)))
+			KC.advance(0.2)
+		end
+		-- the lobby: role "member" (StormChaser's floor 3 party) / "leader" (the player's own, floor 5) / nil (no party)
+		local function lobby(role, cd, leader)
+			local l = dungeonLobby("none")
+			if role then
+				local other = { UserId = leader or 501, Name = "StormChaser", Ready = true, Power = 420 }
+				local own = { UserId = lp.UserId, Name = lp.Name, Ready = role == "leader", Power = 310 }
+				l.Mine = { Leader = role == "leader" and lp.UserId or other.UserId, Floor = role == "leader" and 5 or 3, Countdown = cd,
+					Members = role == "leader" and { own } or { other, own } }
+			end
+			return l
+		end
+		local function push(l)
+			KC.toClient("DungeonState", "Lobby", l)
+			KC.advance(0.9)
+			local c = dungeonCard()
+			if c then
+				scrollTo(c, scrollY(c))
+			end
+			return c
+		end
+		local function open()
+			KC.toClient("OpenPanel", "Dungeon", { Floor = 5 })
+			KC.advance(1.5)
+			return dungeonCard()
+		end
+		-- the own party's box as the player first sees it
+		local function atTop(vt, c, floor)
+			if not T.check(c ~= nil and c.Ready ~= nil and c.Leave ~= nil and c.Countdown ~= nil and c.Floors ~= nil, vt .. ": (setup) the own party's box") then
+				return
+			end
+			local box = rect(c.Party)
+			local what = fmt("scrolled %.1f px; Ready %s, line '%s' %s, title %s, box %s", scrollY(c), show(rect(c.Ready)), tostring(c.Countdown.Text),
+				show(rect(c.Countdown)), show(c.Title and rect(c.Title)), show(box))
+			T.check(math.abs(scrollY(c)) <= 0.5, vt .. ": the box starts at its top", what)
+			T.check(inside(rect(c.Ready), box) and inside(rect(c.Leave), box), vt .. ": Ready / Start and Leave are whole in the box", what)
+			T.check(inside(rect(c.Countdown), box), vt .. ": the READY / countdown line is whole in the box", what)
+			local row = c.Floors:FindFirstChild("Floor" .. floor)
+			local named = c.Title ~= nil and inside(rect(c.Title), box) and tostring(c.Title.Text):find("Floor " .. floor .. " ", 1, true) ~= nil
+			T.check(named or (row ~= nil and row:GetAttribute("Selected") == true and inside(rect(row), rect(c.Floors))),
+				vt .. ": the party's floor " .. floor .. " is named in view (the title, or its own picked floor row)", what .. ", floor row " .. show(row and rect(row)))
+		end
+		-- (390x844 shows the whole box: nothing to scroll there) JOIN is under the fold at every one of these on the base (76 to 194 px), PARTY at the low ones
+		local SIZES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 780, 360 }, { 844, 390 }, { 852, 393 }, { 874, 402 }, { 896, 414 }, { 360, 640 }, { 390, 844 } }
+		local UNDER = { member = { ["568x320"] = true, ["640x360"] = true, ["667x375"] = true, ["780x360"] = true, ["844x390"] = true, ["852x393"] = true, ["896x414"] = true, ["360x640"] = true },
+			leader = { ["568x320"] = true, ["640x360"] = true, ["667x375"] = true, ["780x360"] = true } }
+		for _, s in ipairs(SIZES) do
+			local size = fmt("%dx%d", s[1], s[2])
+			at(s[1], s[2], true, "s3 scroll", function(tag)
+				for _, role in ipairs({ "member", "leader" }) do
+					local vt = tag .. " " .. role
+					local floor = role == "leader" and 5 or 3
+					answer({ Can = true })
+					push(lobby(nil))
+					local c = open()
+					if c then
+						c.Party.CanvasPosition = Vector2.new(0, 0) -- (fixture) a first visit: nothing kept from the case before
+						KC.advance(0.2)
+					end
+					local b = c and c.Party:FindFirstChild(role == "member" and "JoinButton" or "PartyButton", true)
+					if T.check(b ~= nil, vt .. ": (setup) the window with no party and its " .. (role == "member" and "JOIN" or "PARTY")) then
+						local need = rect(b).B + 6 - rect(c.Party).B
+						if UNDER[role][size] then
+							T.check(need > 2, vt .. ": (setup) the button is under the box's fold: the player scrolls to it", fmt("%.1f px", need))
+						end
+						scrollTo(c, need)
+						local y0 = scrollY(c)
+						-- another party's news with no party of my own: the same box, the player's scroll stays
+						local l = lobby(nil)
+						l.Parties[1].Count = 3
+						c = push(l)
+						T.check(c ~= nil and math.abs(scrollY(c) - y0) <= 0.5, vt .. ": the open parties' news leaves the player's scroll alone", fmt("%.1f -> %.1f", y0, c and scrollY(c) or -1))
+						b = c and c.Party:FindFirstChild(role == "member" and "JoinButton" or "PartyButton", true)
+						local mark, asked = #Mock.RemoteLog, nil
+						if b then
+							Mock.Click(b)
+							KC.advance(0.4)
+							for _, e in ipairs(KC.serverCalls("DungeonRequest", mark)) do
+								asked = asked or e.args[1]
+							end
+						end
+						T.check(asked == (role == "member" and "Join" or "Create"), vt .. ": (setup) the tap asks the server", tostring(asked))
+						T.info(fmt("%s: scrolled %.1f px to the button", vt, y0))
+						atTop(vt .. ": after the tap and the server's answer", push(lobby(role)), floor)
+						c = push(lobby(role, 22))
+						atTop(vt .. ": ... the clock runs", c, floor)
+						if c and c.Countdown then
+							T.check(tostring(c.Countdown.Text):find("in 2%d") ~= nil,
+								vt .. ": ... and the line says so", tostring(c.Countdown.Text))
+						end
+						-- the same party: the player's own scroll stays
+						if c then
+							scrollTo(c, 4000)
+							local y1 = scrollY(c)
+							T.check(y1 > 2 or size == "390x844", vt .. ": (setup) the party's box scrolls by hand", fmt("%.1f px", y1))
+							c = push(lobby(role, 15))
+							T.check(c ~= nil and math.abs(scrollY(c) - y1) <= 0.5, vt .. ": the same party's news leaves the player's scroll alone", fmt("%.1f -> %.1f", y1, c and scrollY(c) or -1))
+						end
+						-- another leader's party
+						if role == "member" then
+							atTop(vt .. ": another leader's party", push(lobby(role, nil, 502)), floor)
+							c = dungeonCard()
+							if c then
+								scrollTo(c, 4000)
+							end
+						end
+						-- no party again
+						c = push(lobby(nil))
+						T.check(c ~= nil and c.Party:FindFirstChild("SoloButton", true) ~= nil and math.abs(scrollY(c)) <= 0.5, vt .. ": the party left: the box starts at its top",
+							fmt("%.1f px", c and scrollY(c) or -1))
+						-- closed on a scrolled box, opened again
+						if c then
+							scrollTo(c, 4000)
+							T.check(scrollY(c) > 2 or size == "390x844", vt .. ": (setup) the box scrolls by hand before the window closes", fmt("%.1f px", scrollY(c)))
+							local DC = client("Controllers/DungeonController")
+							DC.Close()
+							KC.advance(0.6)
+							c = open()
+							T.check(c ~= nil and math.abs(scrollY(c)) <= 0.5, vt .. ": the window opened again: the box starts at its top", fmt("%.1f px", c and scrollY(c) or -1))
+						end
+					end
+					closeDungeon()
+				end
+			end)
+		end
+		putBack()
+		settle("hc_s3_party_scroll_phone")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_s3_party_second_tap_phone (phone world; hc-small3 fix round 3): the server answers JOIN / PARTY / LEAVE up to a second
+	-- after the tap and a phone shows nothing until then, so a second tap is likely; the answer swaps the box under the finger
+	-- (LEAVE, + Invite or Edit team lie where PARTY / JOIN was, SOLO / PARTY where LEAVE was). Whatever lies there, the second
+	-- tap does nothing: no request, no invite window, the Dungeon window stays. K.BOX_WAIT s after the swap (and K.BOX_QUIET s
+	-- after the last ignored tap) the buttons work, and news of the same box never starts a wait. READY / START never wait: no
+	-- such tap lands on them
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_s3_party_second_tap_phone = guarded("hc_s3_party_second_tap_phone", function()
+		local putBack = s3Team("s3 second tap")
+		local DC = client("Controllers/DungeonController")
+		-- (fix round 4) news: Friend (one more member), Floor, Clock, Ready (the player's own), Count (the open party's players)
+		local function lobby(role, news)
+			local l = dungeonLobby("none")
+			news = news or {}
+			l.Parties[1].Count = news.Count or l.Parties[1].Count
+			if role then
+				local own = { UserId = lp.UserId, Name = lp.Name, Ready = role == "leader" or news.Ready == true, Power = 310 }
+				l.Mine = { Leader = role == "leader" and lp.UserId or 501, Floor = news.Floor or (role == "leader" and 5 or 3), Countdown = news.Clock,
+					Members = role == "leader" and { own } or { { UserId = 501, Name = "StormChaser", Ready = true, Power = 420 }, own } }
+				if news.Friend then
+					table.insert(l.Mine.Members, { UserId = 502, Name = "CloudyKnight", Ready = false, Power = 188 })
+				end
+			end
+			return l
+		end
+		local function push(role, news)
+			KC.toClient("DungeonState", "Lobby", lobby(role, news))
+		end
+		-- the button a finger at px, py presses now (a row scrolled out of its list is not there)
+		local function under(px, py)
+			local c, hit = dungeonCard(), nil
+			for _, d in ipairs(c and c.Holder:GetDescendants() or {}) do
+				if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 0 then
+					local r = rect(d)
+					local there = px >= r.X and px <= r.R and py >= r.Y and py <= r.B
+					local clip = d:FindFirstAncestorWhichIsA("ScrollingFrame")
+					while there and clip do
+						local b = rect(clip)
+						there = py >= b.Y and py <= b.B
+						clip = clip:FindFirstAncestorWhichIsA("ScrollingFrame")
+					end
+					hit = there and d or hit
+				end
+			end
+			return hit
+		end
+		-- what the taps since `mark` did: the requests sent, the invite windows opened, the Dungeon window gone
+		local function did(mark, asks)
+			local out = {}
+			for _, e in ipairs(KC.serverCalls("DungeonRequest", mark)) do
+				if e.args[1] ~= "Open" then
+					out[#out + 1] = "sent " .. tostring(e.args[1])
+				end
+			end
+			if prompts() ~= asks then
+				out[#out + 1] = "the invite window"
+			end
+			if not DC.IsOpen() then
+				out[#out + 1] = "the Dungeon window shut"
+			end
+			return table.concat(out, ", ")
+		end
+		local WAY = {
+			leader = { From = nil, To = "leader", Button = "PartyButton", Asks = "Create" },
+			member = { From = nil, To = "member", Button = "JoinButton", Asks = "Join" },
+			left = { From = "member", To = nil, Button = "LeaveButton", Asks = "Leave" },
+		}
+		-- opens the box, scrolls it just far enough to show the button whole, taps it; the answer 0.1 s later -> the spot (`frac`
+		-- of the button's height and `side` of its width, its middle without them)
+		local function go(vt, way, frac, side)
+			local w = WAY[way]
+			answer({ Can = true })
+			push(w.From)
+			KC.advance(0.5)
+			KC.toClient("OpenPanel", "Dungeon", { Floor = 5 })
+			KC.advance(1.5)
+			local c = dungeonCard()
+			local b = c and c.Party:FindFirstChild(w.Button, true)
+			if not T.check(b ~= nil, vt .. ": (setup) the box with its " .. w.Button) then
+				return nil
+			end
+			c.Party.CanvasPosition = Vector2.new(0, 0)
+			KC.advance(0.2)
+			local box, low = rect(c.Party), 0
+			for _, d in ipairs(c.Rows) do
+				low = math.max(low, rect(d).B - box.Y)
+			end
+			local far = math.max(0, low + 8 * scaleOf(c.Party) - (box.B - box.Y))
+			c.Party.CanvasPosition = Vector2.new(0, math.max(0, math.min(far, rect(b).B + 6 - box.B)))
+			KC.advance(0.2)
+			local r = rect(b)
+			local mark = #Mock.RemoteLog
+			Mock.Click(b)
+			KC.advance(0.1)
+			local d = did(mark, prompts())
+			T.check(d == "sent " .. w.Asks, vt .. ": (setup) the first tap asks the server", d)
+			push(w.To)
+			return r.X + (r.R - r.X) * (side or 0.5), r.Y + (r.B - r.Y) * (frac or 0.5)
+		end
+		-- (setup) what lay under the second tap in f2824a27's box: the case is about these, so they must still be there
+		local OVER = { ["640x360 leader"] = "LeaveButton", ["667x375 leader"] = "LeaveButton", ["800x360 leader"] = "LeaveButton", ["812x375 leader"] = "LeaveButton",
+			["640x360 member"] = "InviteButton", ["800x360 member"] = "InviteButton", ["844x390 member"] = "EditTeam", ["568x320 leader"] = "LeaveButton", ["568x320 member"] = "InviteButton",
+			["874x402 member"] = "EditTeam", ["390x844 left"] = "PartyButton", ["1280x720 PC leader"] = "LeaveButton" }
+		local SIZES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 740, 360 }, { 780, 360 }, { 800, 360 }, { 812, 375 }, { 844, 390 }, { 874, 402 }, { 896, 414 },
+			{ 360, 640 }, { 390, 844 }, { 414, 896 }, { 1280, 720, true } }
+		-- (fix round 4) taps the player MEANS, on the new box's own buttons wherever they lie (JOIN lies under no second tap at these
+		-- sizes); one phone of each layout and the PC
+		local MEANT = { ["640x360"] = true, ["844x390"] = true, ["390x844"] = true, ["1280x720 PC"] = true }
+		local ASK = { LeaveButton = "sent Leave", InviteButton = "the invite window", SoloButton = "sent Solo", PartyButton = "sent Create", JoinButton = "sent Join" }
+		local function press(name)
+			local c = dungeonCard()
+			local b = c and (c.Party:FindFirstChild(name, true) or c.Floors:FindFirstChild(name))
+			local mark, asks = #Mock.RemoteLog, prompts()
+			if not b then
+				return "no " .. name
+			end
+			Mock.Click(b)
+			KC.advance(0.02)
+			return did(mark, asks)
+		end
+		local function meant(vt, way)
+			local names = way == "leader" and { "LeaveButton", "InviteButton", "EditTeam", "Floor4" } or way == "member" and { "LeaveButton", "InviteButton", "EditTeam" }
+				or { "SoloButton", "PartyButton", "JoinButton", "EditTeam" }
+			local main = way == "left" and "JoinButton" or "LeaveButton"
+			-- 1. each button that waits, pressed 0.3 s after the box changed, does nothing; 0.55 s after the last press it works
+			if go(vt, way) then
+				KC.advance(0.3)
+				for _, name in ipairs(names) do
+					local d = press(name)
+					T.check(d == "", vt .. ": " .. name .. " itself pressed 0.3 s after the answer does nothing", d)
+				end
+				KC.advance(0.55)
+				local d = press(main)
+				T.check(d == ASK[main], vt .. ": ... and 0.55 s after the last press " .. main .. " works", d)
+			end
+			closeAll()
+			closeDungeon()
+			-- 2. the wait ends for good 1.5 s after the box changed: a player who keeps pressing gets through (before: never)
+			for _, gap in ipairs({ 0.25, 0.45 }) do
+				if go(vt, way) then
+					local t0, n, at0, d = Mock.Clock.now, 0, nil, ""
+					KC.advance(0.2)
+					while d == "" and Mock.Clock.now - t0 < 4 do
+						n = n + 1
+						at0 = Mock.Clock.now - t0
+						d = press(main)
+						KC.advance(gap - 0.02)
+					end
+					local how = fmt("press %d, %.2f s after the answer: '%s'", n, at0 or -1, d)
+					T.check(d == ASK[main] and at0 <= 1.5 + gap + 0.03, fmt("%s: %s pressed every %.2f s works at the first press later than 1.5 s after the answer", vt, main, gap), how)
+					T.check(at0 >= 1.5 - 0.02, fmt("%s: ... and every press before that is ignored", vt), how)
+					T.info(fmt("*%s: %s pressed every %.2f s: %s", vt, main, gap, how))
+				end
+				closeAll()
+				closeDungeon()
+			end
+			-- 3. news of the same box starts no wait: a friend joins, the floor moves, the clock starts ..., and a press 0.05 s later works
+			if go(vt, way) then
+				local w = WAY[way]
+				KC.advance(1.6)
+				for _, news in ipairs(way == "left" and { { "a friend's party fills up", { Count = 3 } }, { "a player leaves it", { Count = 1 } } }
+					or { { "a friend joins", { Friend = true } }, { "the floor moves", { Friend = true, Floor = 4 } }, { "the clock starts", { Friend = true, Floor = 4, Clock = 24 } },
+						{ "the player's READY", { Friend = true, Floor = 4, Clock = 24, Ready = true } }, { "the friend leaves and the clock stops", { Floor = 4 } } }) do
+					push(w.To, news[2])
+					KC.advance(0.05)
+					local d = press(main)
+					T.check(d == ASK[main], vt .. ": " .. news[1] .. ": " .. main .. " 0.05 s later acts at once", d)
+					KC.advance(1)
+				end
+			end
+			closeAll()
+			closeDungeon()
+		end
+		for _, s in ipairs(SIZES) do
+			local size = fmt("%dx%d", s[1], s[2]) .. (s[3] and " PC" or "")
+			at(s[1], s[2], not s[3], "s3 second tap", function(tag)
+				for _, way in ipairs({ "leader", "member", "left" }) do
+					local vt = tag .. " " .. way
+					local seen = {}
+					-- one more tap, tap[1] s after the answer, at tap[2] of the button's height, tap[3] of its width
+					for _, tap in ipairs({ { 0.05, 0.5 }, { 0.3, 0.5 }, { 0.6, 0.5 }, { 0.3, 0.15 }, { 0.3, 0.85 }, { 0.3, 0.5, 0.08 }, { 0.3, 0.5, 0.92 },
+						{ 0.3, 0.15, 0.08 }, { 0.3, 0.85, 0.08 } }) do
+						local wait = tap[1]
+						local px, py = go(vt, way, tap[2], tap[3])
+						if px then
+							KC.advance(wait)
+							local mark, asks, h = #Mock.RemoteLog, prompts(), under(px, py)
+							seen[#seen + 1] = h and h.Name or "nothing"
+							if h then
+								Mock.Click(h)
+							end
+							KC.advance(0.2)
+							local d = did(mark, asks)
+							T.check(d == "", fmt("%s: a second tap %.2f s after the answer (on %s) does nothing", vt, wait, seen[#seen]), d)
+						end
+						closeAll()
+						closeDungeon()
+					end
+					if OVER[size .. " " .. way] then
+						T.check(table.concat(seen, " "):find(OVER[size .. " " .. way], 1, true) ~= nil, vt .. ": (setup) the new box has " .. OVER[size .. " " .. way] .. " under the finger", table.concat(seen, " / "))
+					end
+					-- a finger that keeps tapping, one every 0.25 s: every ignored tap starts the wait again
+					local px, py = go(vt, way)
+					if px then
+						local mark, asks = #Mock.RemoteLog, prompts()
+						for _ = 1, 5 do
+							KC.advance(0.25)
+							local h = under(px, py)
+							if h then
+								Mock.Click(h)
+							end
+						end
+						KC.advance(0.1)
+						local d = did(mark, asks)
+						T.check(d == "", vt .. ": five more taps, one every 0.25 s, do nothing", d)
+						-- the finger stops (0.55 s after the last tap), the same box's news arrives, and the buttons work at once
+						if d == "" then
+							KC.advance(0.42)
+							push(WAY[way].To)
+							KC.advance(0.03)
+							local c = dungeonCard()
+							local want = way == "leader" and "LeaveButton" or way == "member" and "InviteButton" or "PartyButton"
+							local b = c and c.Party:FindFirstChild(want, true)
+							mark, asks = #Mock.RemoteLog, prompts()
+							if T.check(b ~= nil, vt .. ": (setup) the box's " .. want) then
+								Mock.Click(b)
+								KC.advance(0.1)
+								d = did(mark, asks)
+								T.check(d == (way == "leader" and "sent Leave" or way == "member" and "the invite window" or "sent Create"), vt .. ": ... then a tap on " .. want .. " works", d)
+							end
+							c = dungeonCard()
+							b = c and c.Party:FindFirstChild("EditTeam", true)
+							if T.check(b ~= nil, vt .. ": (setup) the box's Edit team") then
+								Mock.Click(b)
+								KC.advance(0.3)
+								T.check(not DC.IsOpen(), vt .. ": ... and so does Edit team (the Pets window opens)")
+							end
+						end
+					end
+					closeAll()
+					closeDungeon()
+					-- READY / START do not wait: no second tap lands on them (the taps above), and a quick READY after JOIN is meant
+					if way ~= "left" and go(vt, way) then
+						KC.advance(0.1)
+						local c = dungeonCard()
+						local mark, asks = #Mock.RemoteLog, prompts()
+						T.check(c ~= nil and c.Ready ~= nil, vt .. ": (setup) the box's READY / START")
+						if c and c.Ready then
+							Mock.Click(c.Ready)
+						end
+						KC.advance(0.1)
+						local d = did(mark, asks)
+						T.check(d == (way == "leader" and "sent Start" or "sent Ready"), vt .. ": READY / START work 0.1 s after the answer", d)
+					end
+					closeAll()
+					closeDungeon()
+					-- a tap at an easy pace (0.8 s after the answer) is not ignored
+					if go(vt, way) then
+						KC.advance(0.8)
+						local c = dungeonCard()
+						local b = c and c.Party:FindFirstChild(way == "leader" and "LeaveButton" or way == "member" and "InviteButton" or "PartyButton", true)
+						local mark, asks = #Mock.RemoteLog, prompts()
+						if b then
+							Mock.Click(b)
+						end
+						KC.advance(0.1)
+						local d = did(mark, asks)
+						T.check(d == (way == "leader" and "sent Leave" or way == "member" and "the invite window" or "sent Create"), vt .. ": 0.8 s after the answer the box's buttons work", d)
+					end
+					closeAll()
+					closeDungeon()
+					T.info(fmt("*%s%s: under the second tap: %s", vt, s[3] and " PC" or "", table.concat(seen, " / ")))
+					if MEANT[size] then
+						meant(vt, way)
+					end
+				end
+			end)
+		end
+		putBack()
+		settle("hc_s3_party_second_tap_phone")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
 	-- hc_i6_hidden_same / hc_i6_hidden_same_phone ("same as base")
 	------------------------------------------------------------------------------------------------------------------
 	-- one line per box: view, size, name, x, y, w, h (0.1 px, relative to the card), text, text size
@@ -3593,9 +4357,12 @@ local function clientScenarios()
 			return
 		end
 		local want = readLines(record)
-		if T.check(want ~= nil and #want > 0, name .. ": (same as base) the base record " .. record .. " exists", "taken on e0e040b0 by record mode, never by a check") then
+		if T.check(want ~= nil and #want > 0, name .. ": (same as base) the base record " .. record .. " exists", "taken by record mode (the header says on which head), never by a check") then
 			local ok, how = sameLines(want, lines)
-			T.check(ok, name .. ": same as base: with the answer false, an error and a full party, both cards' boxes and texts equal the e0e040b0 record (green there by design)", how)
+			-- (hc-small3) which record lines are not the base's: 56 own-party lines of the Dungeon window in the phone record (T1 / T2)
+			local whose = record == RECORD_PHONE and "the record: e0e040b0's lines, but the Dungeon own-party lines lane hc-small3 moved at 568x320, 640x360, 844x390 (row order) and 390x844 (Ready / Leave width): 56 lines, red on e0e040b0"
+				or "the e0e040b0 record (green there by design)"
+			T.check(ok, name .. ": same as base: with the answer false, an error and a full party, both cards' boxes and texts equal " .. whose, how)
 			-- (the pin can fail) a copy of the record with one number moved 3 px
 			local copy, moved = {}, false
 			for i, line in ipairs(want) do

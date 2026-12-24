@@ -3,7 +3,8 @@
 --
 --   TeamFaces.New(parent, props) -> { Root, Refresh = fn, SetMode = fn(mode), Height = fn() -> design px, Destroy = fn }
 --       props = { LayoutOrder, Compact = bool, Column = bool, ReturnTo = table | fn() -> table (what Edit team hands to the Pets window),
---         SlotH = { Compact = h, Column = h } };
+--         SlotH = { Compact = h, Column = h },
+--         Busy = fn() -> bool (hc-small3: Edit team ignores a tap while it says true; the Dungeon's party box just changed) };
 --       SetMode("Card" | "Compact" | "Column") when the window's layout changes.
 --       (U9-7 look) props.SlotH: row.Slot, an empty frame "Slot" the window fills, takes the power line's place (TeamPower stays
 --       hidden): beside Edit team in a Card row, a line of SlotH.Compact px under the faces in a Compact row, a line of
@@ -415,6 +416,9 @@ function TeamFaces.New(parent, props)
 		TextSize = 20,
 		Parent = root,
 		Callback = function()
+			if type(props.Busy) == "function" and props.Busy() then
+				return
+			end
 			local back = props.ReturnTo
 			if type(back) == "function" then
 				back = back()

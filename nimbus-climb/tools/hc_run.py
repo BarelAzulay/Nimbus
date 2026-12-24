@@ -60,6 +60,7 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-cards-srv",  # hc-cards' I2 server stage, built on a sister branch (its own slot beside hc-cards' I6)
                "hc-chest",  # the chest money lane (PLAN_hc-chest.md: F15 + the server-only chest secret)
                "hc-merge-cards",  # the integrator's merge of hc-cards + hc-chest into held-calls (WAVE_merge_cards.md)
+               "hc-small3",  # WAVE_hc-small3.md: the small-fixes lane (row-end reserve, READY line, chest check gaps, end stamp)
                "hc-toast33")  # PLAN_hc-toast33.md: owner decision 39, toast B+
 SUITE = "suite"
 GB = 1024.0 ** 3
@@ -68,6 +69,11 @@ GB = 1024.0 ** 3
 # Lua process prints when it does. A run with one of these is "killed", not "failed": run it again, alone (2.4.7).
 OOM_EXIT_CODES = (0xC0000017, 0xC000012D)  # STATUS_NO_MEMORY, STATUS_COMMITMENT_LIMIT
 OOM_TEXT = (b"MemoryError", b"not enough memory", b"out of memory", b"Out of memory")
+# (hc-small3) a FAIL line as the tools print one (smoke / save_roundtrip / battle_hud "  FAIL  ", look_pins "    FAIL  ",
+# "FAIL x", "FAILED: x"), or smoke's summary with failures. A command that exits 0 after printing one ends
+# "status=fail_lines" (a list run through a watchdog or a shell loop exits 0 with failures inside), never "status=ok"
+FAIL_LINE_RE = re.compile(rb"^[ \t]*FAIL(?:ED)?(?:[ \t:\r]|$)")
+FAIL_SUM_RE = re.compile(rb"^[ \t]*smoke test: \d+ passed, ([1-9]\d*) failed")
 
 HELP_EPILOG = """\
 the slot rule (PLAN.md 2.4):
@@ -112,10 +118,13 @@ the logs:
 
 the stamps (a gate log without both is not evidence):
   first line   HC_RUN lane=<lane> avail=<x.xx>GB start=<iso time> id=<12 hex> slot=<lock> pid=<n> cmd=<command>
-  last line    HC_RUN_END lane=<lane> exit=<code> status=ok|failed|killed|interrupted end=<iso> secs=<n> id=<hex>
+  last line    HC_RUN_END lane=<lane> exit=<code> status=ok|failed|killed|interrupted|fail_lines end=<iso> secs=<n>
+               id=<hex>
   Each run is also written to slots/runs.log (start and end, JSON lines). --check-log FILE checks that both stamps
   are there, agree with each other and match the ledger entry of that id (exit 0 = valid stamps, 1 = not
   evidence); it prints the command's exit code. status=killed means the run died for memory: run it again, alone.
+  status=fail_lines: the command exited 0 but printed FAIL lines (a line starting "FAIL" / "FAILED", after spaces, or
+  smoke's "smoke test: N passed, M failed" with M > 0): the exit code is still the command's own; read the FAIL lines.
 
 exit codes: the command's own exit code (Windows crash codes such as 0xC0000005 too); 75 = waited --wait minutes
 and did not run; 2 = usage (unknown lane, no command, a whole-suite command under --lane, the log file already
@@ -785,11 +794,11 @@ def bad_log_name(name):
     return any(c in name for c in "/\\:") or name != name.strip()
 
 
-def classify(code, interrupted, tail):
+def classify(code, interrupted, tail, fail_lines=0):
     if interrupted:
         return "interrupted"
     if code == 0:
-        return "ok"
+        return "fail_lines" if fail_lines > 0 else "ok"
     if (code & 0xFFFFFFFF) in OOM_EXIT_CODES or code in (-9,) or any(t in tail for t in OOM_TEXT):
         return "killed"
     return "failed"
@@ -841,7 +850,20 @@ def run_command(cfg, slot, lane, cmd, log_path, avail, run_id, nested_parent, en
     env.setdefault("PYTHONIOENCODING", "utf-8")
     env.setdefault("PYTHONUNBUFFERED", "1")  # stderr is merged into stdout: keep a Python command's order
     env["HC_RUN_ID"], env["HC_RUN_SLOT"], env["HC_RUN_LANE"] = env_id, env_slot, lane
-    st = {"tail": b"", "last": b"\n", "log_ok": True}
+    st = {"tail": b"", "last": b"\n", "log_ok": True, "part": b"", "fails": 0, "sum_fails": 0}
+
+    def count_fails(chunk, final=False):
+        """(hc-small3) count the command's FAIL lines across reads (a line can be cut between two chunks); smoke's
+        "N failed" summary counts only where no FAIL line was printed (st["fails"] then reads it)."""
+        lines = (st["part"] + chunk).split(b"\n")
+        st["part"] = b"" if final else lines.pop()
+        for l in lines:
+            if FAIL_LINE_RE.match(l):
+                st["lines"] = st.get("lines", 0) + 1
+            m = FAIL_SUM_RE.match(l)
+            if m:
+                st["sum_fails"] = max(st["sum_fails"], int(m.group(1)))
+        st["fails"] = st.get("lines", 0) or st["sum_fails"]
 
     def keep(chunk, echo):
         if st["log_ok"]:
@@ -882,9 +904,11 @@ def run_command(cfg, slot, lane, cmd, log_path, avail, run_id, nested_parent, en
                 if not chunk:
                     break
                 keep(chunk, True)
+                count_fails(chunk)
             code, intr = wait_proc(proc)
             waited = True
-            status = classify(code, interrupted or intr, st["tail"])
+            count_fails(b"", final=True)
+            status = classify(code, interrupted or intr, st["tail"], st["fails"])
     except KeyboardInterrupt:
         interrupted = True
     except Exception as e:  # a fault of the wrapper itself: the command still holds the slot, see below
@@ -904,8 +928,10 @@ def run_command(cfg, slot, lane, cmd, log_path, avail, run_id, nested_parent, en
                 if not chunk:
                     break
                 keep(chunk, False)
+                count_fails(chunk)
             code, intr = wait_proc(proc)
-            status = classify(code, interrupted or intr, st["tail"])
+            count_fails(b"", final=True)
+            status = classify(code, interrupted or intr, st["tail"], st["fails"])
         secs = time.time() - t0
         end = "HC_RUN_END lane=%s exit=%d status=%s end=%s secs=%.1f id=%s" % (lane, code, status, now_iso(), secs,
                                                                               run_id)
@@ -915,9 +941,11 @@ def run_command(cfg, slot, lane, cmd, log_path, avail, run_id, nested_parent, en
         except OSError:
             pass
         ledger(cfg, {"event": "end", "id": run_id, "lane": lane, "exit": code, "status": status, "end": now_iso(),
-                     "secs": round(secs, 1)})
+                     "secs": round(secs, 1), "fail_lines": st["fails"]})
     if status == "killed":
         say("status killed: the run died for memory; it is not a failure: run it again, alone")
+    if status == "fail_lines":
+        say("status fail_lines: the command exited 0 but printed %d FAIL line(s): read them in the log" % st["fails"])
     say("done: exit %d (%s) after %.1f s; log %s" % (code, status, secs, os.path.abspath(log_path)))
     return code
 

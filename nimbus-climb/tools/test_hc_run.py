@@ -18,6 +18,9 @@ Review round 2 added: no PYTHONIOENCODING with the slots, the log and an argumen
 --status and --check-log all work), and emit() not mistaking a UnicodeEncodeError for a reader that left. The crowd
 tests send each wrapper's output to its own file, so no wrapper blocks on a full pipe while holding a lock.
 Wave 0c added: the three micro-lane names (hc-dock-o1, hc-dock-o2, hc-index) are in KNOWN_LANES and each runs.
+hc-small3 added: a command that exits 0 but printed FAIL lines (smoke / look_pins / battle_hud / save_roundtrip form, or
+smoke's "N failed" summary) ends "exit=0 status=fail_lines", never "status=ok", also with the line cut across two reads;
+a FAIL inside a line or "0 failed" keeps ok; a non-zero exit keeps "failed"; --check-log takes the new stamp.
 """
 import json
 import os
@@ -142,6 +145,52 @@ class HcRunTest(unittest.TestCase):
         chk = self.run_hc(["--check-log", log])
         self.assertEqual(chk.returncode, 0, chk.out)
         self.assertIn("exit=0", chk.out)
+
+    # ---- hc-small3: a list with FAIL lines never ends "status=ok" ----------------------------------------------
+    def test_fail_lines_with_exit_0_are_not_ok(self):
+        log = self.path("faillines.log")
+        code = ("print('  ok    a scenario line')\nprint('  FAIL  another line  -- 1 differences')\n"
+                "print('smoke test: 1 passed, 1 failed, 0 warnings  (0.1s)')\n")
+        res = self.run_hc(["--lane", "hc-pets", "--log", log, "--", PY, "-c", code])
+        self.assertEqual(res.returncode, 0, "the command's own exit code is kept: " + res.out)
+        last = read(log).splitlines()[-1]
+        self.assertTrue(last.startswith("HC_RUN_END lane=hc-pets exit=0 status=fail_lines "), last)
+        self.assertNotIn("status=ok", last)
+        self.assertIn("fail_lines", res.out)
+        chk = self.run_hc(["--check-log", log])
+        self.assertEqual(chk.returncode, 0, "the stamps are valid evidence: " + chk.out)
+        self.assertIn("exit=0 status=fail_lines", chk.out)
+        ends = [json.loads(l) for l in read(os.path.join(self.slots, "runs.log")).splitlines() if '"end"' in l]
+        self.assertEqual(ends[-1].get("status"), "fail_lines", ends[-1])
+        self.assertEqual(ends[-1].get("fail_lines"), 1, ends[-1])
+
+    def test_fail_line_forms_and_a_cut_line(self):
+        cases = [
+            ("look_pins", "print('    FAIL  F8 896x414 the level-up')", "fail_lines"),
+            ("upload", "print('  FAILED: a thing')", "fail_lines"),
+            ("plain", "print('FAIL x')", "fail_lines"),
+            ("summary", "print('smoke test: 4719 passed, 45 failed, 8 warnings  (438.8s)')", "fail_lines"),
+            ("cut", "import sys,time\nsys.stdout.write('  ok    x\\n  FA'); sys.stdout.flush(); time.sleep(0.4)\n"
+                    "sys.stdout.write('IL  y\\n'); sys.stdout.flush()", "fail_lines"),
+            ("last_no_newline", "import sys\nsys.stdout.write('  ok    x\\n  FAIL  z')", "fail_lines"),
+            ("inside", "print('  ok    no FAIL here, 0 FAIL lines')\nprint('smoke test: 12 passed, 0 failed')", "ok"),
+            ("word", "print('FAILSAFE armed')\nprint('  ..    FAIL lines: none')", "ok"),
+        ]
+        for tag, code, want in cases:
+            log = self.path("form_%s.log" % tag)
+            res = self.run_hc(["--lane", "hc-pets", "--log", log, "--", PY, "-c", code])
+            self.assertEqual(res.returncode, 0, tag + ": " + res.out)
+            last = read(log).splitlines()[-1]
+            self.assertTrue(last.startswith("HC_RUN_END lane=hc-pets exit=0 status=%s " % want), "%s: %s" % (tag, last))
+            self.assertEqual(self.run_hc(["--check-log", log]).returncode, 0, tag)
+
+    def test_fail_lines_with_a_failing_exit_stay_failed(self):
+        log = self.path("failexit.log")
+        res = self.run_hc(["--lane", "hc-pets", "--log", log, "--", PY, "-c",
+                           "import sys\nprint('  FAIL  a line')\nsys.exit(1)"])
+        self.assertEqual(res.returncode, 1, res.out)
+        last = read(log).splitlines()[-1]
+        self.assertTrue(last.startswith("HC_RUN_END lane=hc-pets exit=1 status=failed "), last)
 
     def test_exit_code_passes_through(self):
         log = self.path("fail.log")
