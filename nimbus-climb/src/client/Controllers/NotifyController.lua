@@ -2599,6 +2599,12 @@ end
 
 function RS.items(kind, now)
 	local leave = { Name = "ResultLeaveButton", Text = "Leave", Style = "Gray", Fixed = true, OnPress = function()
+		-- (lane hc-obbypay) alone in the match, the note's Leave comes up where "Play again" was tapped: a second tap in its
+		-- first 0.7 s (the party box's wait) is no answer. A party's leader: at once, as before
+		local all = RS.Data and RS.Data.Members
+		if RS.Pending and RS.isLeader() and type(all) == "table" and #all == 1 and os.clock() - RS.Pending.First < 0.7 then
+			return
+		end
 		RS.leave()
 	end }
 	if kind == "note" then
