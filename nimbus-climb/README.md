@@ -486,7 +486,7 @@ the team checkpoint. Golden tokens (worth 5) sit on the riskiest steps.
 **After a win: play on.** The party's leader gets **Play again** on the result card and, when the win opened the next
 level, a green **Try Medium** (or Hard, Extreme, Saint). Everyone else sees "The leader picks what's next" and a
 **Leave** button. When the leader picks, every member's card counts down ("Easy starts in 3") and the same party is
-flown to a new course (alone, the new course starts at once). A member's **Leave** (or the card's X) takes them back to
+flown to a new course (alone you get the same count). A member's **Leave** (or the card's X) takes them back to
 the lobby instead; the leader's **Leave** calls the pick off. If the leader leaves before picking, the card is the plain
 one again. A player whose card is closed or covered
 by a window when the leader picks stays in the lobby. The tutorial comes first: until you have finished it the result
