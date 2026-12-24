@@ -6318,7 +6318,7 @@ end
 -- smoke tests assert at rest points). A render of a moment mid-tween would show that held value, a frame Roblox never
 -- draws; Mock.SnapTweens() (tools/dump_gui.lua calls it before it dumps a timed scene) writes every playing tween's
 -- eased in-between value instead: TweenService's curves (Elastic and Bounce approximated), Reverses and repeats, for
--- number, Color3, UDim2, UDim, Vector2 and Vector3 goals. It is never called by the smoke tests.
+-- number, Color3, UDim2, UDim, Vector2 and Vector3 goals. Of the smoke tests only hc_t33_* call it, to read the frames in between.
 local EASE = {
 	Linear = function(t) return t end,
 	Sine = function(t) return 1 - math.cos(t * math.pi / 2) end,

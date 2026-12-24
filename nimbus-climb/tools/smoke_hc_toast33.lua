@@ -4076,6 +4076,9 @@ local function clientScenarios()
 	-- run end on the loss screen (NimbusLoss / LossCard), which opens in the same step as the server's "Floor N: ... got you in room R"
 	-- line, InBattle let go 4 s later (DungeonService K.RETURN_DELAY). No line lies on its shown buttons at any time; where the screen
 	-- has room beside the card none lies on the card; on the phones with none (360 px tall, 568x320) it stands off the card's words too
+	-- (fix round 6) and the search for that place stays small: its time grows with the cube of the boxes it is given, and it is done
+	-- again when one of them moves. No pet levels up (each XP block was two boxes: 93 to 95, over half a second on a phone) and a ring run
+	-- with five reward tags; the tweens drawn in between (Mock.SnapTweens), so the level numbers' pop moves what it moves in Roblox
 	------------------------------------------------------------------------------------------------------------------
 	S.hc_t33_loss_card = guarded("hc_t33_loss_card", function()
 		local Config = shared("Config")
@@ -4086,9 +4089,10 @@ local function clientScenarios()
 				ROWS[#ROWS + 1] = { Key = def.Id, PetId = def.Id, Before = 4 + #ROWS, After = 5 + #ROWS, XpFrac = 0.4, XpBefore = 0.7 }
 			end
 		end
-		local READY = {}
+		local READY, SAME = {}, {}
 		for i, r in ipairs(ROWS) do
 			READY[i] = { Key = r.Key, PetId = r.PetId, Before = 18 + i, After = 19 + i, XpFrac = 0.4, XpBefore = 0.7, Ready = i == 2 }
+			SAME[i] = { Key = r.Key, PetId = r.PetId, Before = 23 + i, After = 23 + i, XpFrac = 0.6, XpBefore = 0.2 }
 		end
 		local function floorEnd(name, reason, room, rows)
 			return { Text = fmt("Floor 5: the %s got you in room %d. Train your team and try again!", name, room), Name = name,
@@ -4097,8 +4101,12 @@ local function clientScenarios()
 		local CASES = {
 			floor = floorEnd("Ember Forge", "Wipe", 3, ROWS),
 			["floor, out of time"] = floorEnd("Flooded Vaults", "Timeout", 4, READY), -- (its line under the title is the longest)
-			ring = {},
+			["floor, no level-up"] = floorEnd("Ember Forge", "Wipe", 3, SAME),
+			ring = { Pets = ROWS, Run = { Wins = 2, Cash = 540, Xp = 120, Tokens = 0, Round = 3, Start = 1, Best = 12 } },
+			["ring, no level-up, five tags"] = { Pets = SAME, Tags = 5, Run = { Wins = 11, Cash = 5400, Xp = 1200, Tokens = 12, Round = 12, Start = 1, Best = 14 } },
 		}
+		local MOST_BOXES, MOST_SEARCHES = 24, 4 -- (measured: 16 to 20 boxes, 1 to 3 searches where the line lies on the card; before: up to 97 and 12)
+		local SLt = up((NC() or {}).StripText, "SL")
 		local SIZES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 720, 360 }, { 736, 414 }, { 780, 360 }, { 800, 360 }, { 844, 390 }, { 851, 393 }, { 896, 414 }, { 932, 430 } }
 		-- the card's words as drawn (the title, the line under it) and its painted tiles (the pets' rows, the reward tags)
 		local function wordsOf(card)
@@ -4114,7 +4122,7 @@ local function clientScenarios()
 			return out
 		end
 		for _, sz in ipairs(SIZES) do
-			for _, name in ipairs({ "floor", "floor, out of time", "ring" }) do
+			for _, name in ipairs({ "floor", "floor, no level-up", "floor, out of time", "ring", "ring, no level-up, five tags" }) do
 				for _, wallet in ipairs(name == "floor" and { true, false } or { true }) do
 					local c = CASES[name]
 					at(sz[1], sz[2], "t33 lost " .. name .. (wallet and "" or ", Tokens only"), function(tag)
@@ -4124,6 +4132,18 @@ local function clientScenarios()
 								lp:SetAttribute(cashA, 48200)
 								lp:SetAttribute(gemsA, 320)
 								KC.advance(1)
+							end
+							local find, searches, boxes = SLt and SLt.find, 0, 0
+							if find and SLt.onCard then
+								SLt.onCard.Key = nil -- (each loss is worked out anew: not the answer kept from the last case)
+								SLt.find = function(docks, parts)
+									local k0, b0 = SLt.onCard.Key, SLt.onCard.Best
+									local a = find(docks, parts)
+									if parts and SLt.onCard.Key and (SLt.onCard.Key ~= k0 or SLt.onCard.Best ~= b0) then -- (worked out again)
+										searches, boxes = searches + 1, math.max(boxes, select(2, SLt.onCard.Key:gsub("|", "")))
+									end
+									return a
+								end
 							end
 							local b = nil
 							if c.End then
@@ -4136,12 +4156,14 @@ local function clientScenarios()
 								KC.toClient("DungeonState", "End", c.End)
 							else
 								b = fightOf("Ring", false)
-								KC.toClient("BattleState", "End", { BattleId = b and b.Id, Mode = "Ring", Outcome = "Loss", Won = false, Spectator = false, Reason = "Wipe", Round = 3,
-									Rewards = { Won = false, Final = true, Round = 3, Cash = 0, Xp = 40, LevelUps = 1, Start = 1, Pets = ROWS, Run = { Wins = 2, Cash = 540, Xp = 120, Tokens = 0, Round = 3, Start = 1, Best = 12 } } }, b and b.Id)
+								KC.toClient("BattleState", "End", { BattleId = b and b.Id, Mode = "Ring", Outcome = "Loss", Won = false, Spectator = false, Reason = "Wipe", Round = c.Run.Round,
+									Rewards = { Won = false, Final = true, Round = c.Run.Round, Cash = 0, Xp = 40, LevelUps = c.Pets == ROWS and 1 or 0, Start = 1, Pets = c.Pets, Run = c.Run } }, b and b.Id)
 								KC.toClient("Notify", "+25 Cloud Tokens", "token", 6)
 							end
 							local t, up2, lines, onKey, onCard, worst, worstCard, bad, rests, xUp, room = 0, 0, 0, 0, 0, "", "", {}, {}, 0, false
+							local tags, bars = 0, 0
 							for i = 1, math.floor(9 / FRAME) do
+								Mock.SnapTweens()
 								KC.advance(FRAME)
 								t = t + FRAME
 								if t >= 4 then
@@ -4156,6 +4178,12 @@ local function clientScenarios()
 									local cr = ink(card)
 									up2 = up2 + 1
 									room = sz[2] - cr.B >= 40 -- (under it: its shadow, a slim line and its edges)
+									if i == math.floor(2 / FRAME) then
+										for _, d in ipairs(card:GetDescendants()) do
+											tags = tags + ((d.Name:find("^Line%d") and shown(d)) and 1 or 0)
+											bars = bars + ((d.Name == "XpBar" and shown(d)) and 1 or 0)
+										end
+									end
 									local close = card:FindFirstChild("CloseButton", true)
 									xUp = xUp + ((close and shown(close)) and 1 or 0)
 									for _, x in ipairs(toasts()) do
@@ -4200,10 +4228,18 @@ local function clientScenarios()
 									end
 								end
 							end
+							if find then
+								SLt.find = find
+							end
 							local bads = {}
 							for k in pairs(bad) do
 								bads[#bads + 1] = k
 							end
+							local rows = c.Pets or c.End.Pets
+							T.check(bars == (rows == SAME and #SAME or 0) and (not c.Tags or tags == c.Tags), tag .. ": (setup) the pets' XP bars and the reward tags are this card's", fmt("%d bars, %d tags", bars, tags))
+							T.info(fmt("%s: %d tags, %d XP bars; %d searches for a place on the card, at most %d boxes", tag, tags, bars, searches, boxes))
+							T.check(boxes <= MOST_BOXES, tag .. ": the search for a place on the card has few boxes to try", fmt("%d boxes, at most %d", boxes, MOST_BOXES))
+							T.check(searches <= MOST_SEARCHES, tag .. ": the place on the card is not searched again while the card's parts move", fmt("%d searches, at most %d", searches, MOST_SEARCHES))
 							T.info(fmt("%s: the card up %.1f s, room beside it %s; a line drawn %.1f s, on a button %.2f s, on the card %.2f s: %s", tag, up2 * FRAME, tostring(room), lines * FRAME, onKey * FRAME, onCard * FRAME, table.concat(rests, " | ")))
 							T.check(up2 * FRAME >= 8 and xUp == up2 and lines * FRAME >= 4, tag .. ": (setup) the loss screen is up with its Close and lines show meanwhile", fmt("%.1f s, a line %.1f s", up2 * FRAME, lines * FRAME))
 							T.check(onKey * FRAME <= 0.1 + 1e-6, tag .. ": no line covers the loss screen's Close, Fight again or Edit team", fmt("%.2f s, %s", onKey * FRAME, worst))
