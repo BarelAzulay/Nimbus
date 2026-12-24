@@ -1213,34 +1213,37 @@ end
 -- height: not its own face), its words as wide as they are drawn, and the screen round it (the HUD under it is covered, so the
 -- coins that come back 4 s later do not move the line). The loss screen is as wide as the screen and leaves 31 px under it on a
 -- 360 px tall phone, so a line there has to lie on it: in its title row, between the words and the Close
+-- (fix round 6) a tile or a button is one box, nothing inside it is looked at: a pet's ten XP blocks made 93 boxes, and SL.find,
+-- cubic in them, held the frame of the loss for about half a second on a phone; its level numbers' pop had it search again each frame
 function SL.cardParts(card, dy, out)
 	local c, size, vp = card.AbsolutePosition, card.AbsoluteSize, viewportSize()
 	for _, b in ipairs({ { -1, -vp.Y, c.X, vp.Y }, { c.X + size.X, -vp.Y, vp.X + 1, vp.Y }, { -1, -vp.Y, vp.X + 1, c.Y + dy }, { -1, c.Y + size.Y + dy, vp.X + 1, vp.Y } }) do
 		out[#out + 1] = { X0 = b[1], Y0 = b[2], X1 = b[3], Y1 = b[4] }
 	end
-	for _, d in ipairs(card:GetDescendants()) do
-		if d:IsA("GuiObject") and d.AbsoluteSize.X > 4 and d.AbsoluteSize.Y > 4 then
-			local p, s = d.AbsolutePosition, d.AbsoluteSize
-			local key = d:IsA("GuiButton")
-			local x1 = nil
-			if key or (d.BackgroundTransparency < 0.99 and s.Y < 0.6 * size.Y) then
-				x1 = p.X + s.X
-			elseif d:IsA("TextLabel") and d.Text ~= "" and d.TextXAlignment == Enum.TextXAlignment.Left then
-				x1 = p.X + math.min(s.X, d.TextBounds.X)
-			end
-			local cur = x1 and d or nil
-			while cur and cur ~= card do
-				if cur:IsA("GuiObject") and not cur.Visible then
-					x1 = nil
+	local function walk(parent)
+		for _, d in ipairs(parent:GetChildren()) do
+			if not d:IsA("GuiObject") or d.Visible then
+				local tile = false
+				if d:IsA("GuiObject") and d.AbsoluteSize.X > 4 and d.AbsoluteSize.Y > 4 then
+					local p, s = d.AbsolutePosition, d.AbsoluteSize
+					local key = d:IsA("GuiButton")
+					tile = key or (d.BackgroundTransparency < 0.99 and s.Y < 0.6 * size.Y)
+					local x1 = tile and p.X + s.X or nil
+					if not tile and d:IsA("TextLabel") and d.Text ~= "" and d.TextXAlignment == Enum.TextXAlignment.Left then
+						x1 = p.X + math.min(s.X, d.TextBounds.X)
+					end
+					if x1 then
+						local e = key and STRIP.KeyInk or 0
+						out[#out + 1] = { X0 = p.X - e, Y0 = p.Y + dy - e, X1 = x1 + e, Y1 = p.Y + s.Y + dy + e }
+					end
 				end
-				cur = cur.Parent
-			end
-			if x1 then
-				local e = key and STRIP.KeyInk or 0
-				out[#out + 1] = { X0 = p.X - e, Y0 = p.Y + dy - e, X1 = x1 + e, Y1 = p.Y + s.Y + dy + e }
+				if not tile then
+					walk(d)
+				end
 			end
 		end
 	end
+	walk(card)
 end
 
 -- (lane hc-toast33) the menu tiles' box and the bottom of their ink (their wood edges, lips and drawn shadows), gui px:
