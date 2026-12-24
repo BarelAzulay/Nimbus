@@ -101,6 +101,7 @@ py -3.12 tools/hc_run.py --self-test         # = py -3.12 tools/test_hc_run.py (
   end entry counts them (`fail_lines`). The wrapper returns the
   command's own exit code, Windows crash codes above 2^31 (`0xC0000005`, `0xC0000017`) included; the end stamp is
   the source of truth.
+- Also a lane name: `hc-obbypay` (the obby money lane after `hc-small3`, `WAVE_hc-obbypay.md`).
 - **Stale locks**: a lock whose wrapper and command PIDs are both gone (or reused: the recorded start time differs),
   or a folder with no `owner.json` for 2 minutes, is removed at the next poll or `--status` and noted in
   `slots/stale.log`, so a killed agent cannot block a lane for ever. An `owner.json` that exists but cannot be read

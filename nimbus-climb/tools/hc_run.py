@@ -59,6 +59,7 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-small2",  # PLAN_hc-small2.md: hc-fold #8 limited to 844x390, sim_tycoon's obby input
                "hc-cards-srv",  # hc-cards' I2 server stage, built on a sister branch (its own slot beside hc-cards' I6)
                "hc-chest",  # the chest money lane (PLAN_hc-chest.md: F15 + the server-only chest secret)
+               "hc-obbypay",  # the obby money lane (WAVE_hc-obbypay.md: solo Play again takes the party's note, Token pay measured)
                "hc-merge-cards",  # the integrator's merge of hc-cards + hc-chest into held-calls (WAVE_merge_cards.md)
                "hc-small3")  # WAVE_hc-small3.md: the small-fixes lane (row-end reserve, READY line, chest check gaps, end stamp)
 SUITE = "suite"
