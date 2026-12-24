@@ -2824,6 +2824,132 @@ local function clientScenarios()
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_refusal (fix round 5, owner decision 45): a refused tap's line goes next in line, ahead of the lines that wait, never
+	-- cutting the shown line short of its cap; refusals keep their own order; the lines it passed keep theirs, none lost but a full queue's
+	-- oldest
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_refusal = guarded("hc_t33_refusal", function()
+		local BAD, BAD2 = "Not enough Cloud Tokens", "Every home is taken right now."
+		local function news(i)
+			return fmt("Prize %d is ready now!", i)
+		end
+		-- the shown line, `behind` more, then the refusals 0.5 s in; -> the order shown, how long the first line showed, s from tap to answer
+		local function run(behind, refusals, hold)
+			for i = 1, behind + 1 do
+				KC.toClient("Notify", news(i), "good", 5)
+			end
+			local t, order, first, last, was, sent = 0, {}, nil, 0, {}, 0
+			local answered = {}
+			for _ = 1, math.floor(45 / FRAME) do
+				while refusals[sent + 1] and t >= 0.5 + 0.2 * sent - 1e-6 do
+					sent = sent + 1
+					KC.toClient("Notify", refusals[sent], "bad", 3)
+				end
+				if hold then
+					hold()
+				end
+				KC.advance(FRAME)
+				t = t + FRAME
+				for _, x in ipairs(cards()) do
+					if x.A < 0.5 and not x.Leaving then
+						if not was[x.Of] then
+							was[x.Of] = true
+							order[#order + 1] = x.Of
+							answered[x.Of] = t - 0.5
+						end
+						if x.Of == news(1) then
+							first, last = first or t, t
+						end
+					end
+				end
+				if sent == #refusals and #toasts() == 0 and waiting() == 0 then
+					break
+				end
+			end
+			return order, first and last - first + FRAME or -1, answered
+		end
+		local function want(behind, refusals, lost)
+			local o = { news(1) }
+			for _, r in ipairs(refusals) do
+				o[#o + 1] = r
+			end
+			for i = 2 + (lost or 0), behind + 1 do
+				o[#o + 1] = news(i)
+			end
+			return table.concat(o, " > ")
+		end
+		local function cases(tag, hold)
+			for _, c in ipairs({ { 1, { BAD }, 0, 2.0 }, { 4, { BAD }, 0, 1.5 }, { 8, { BAD }, 1, 1.5 }, { 3, { BAD, BAD2 }, 0, 1.5 } }) do
+				local order, dwell, answered = run(c[1], c[2], hold)
+				local name = tag .. fmt(": %d waiting, %d refused tap(s)", c[1], #c[2])
+				T.check(table.concat(order, " > ") == want(c[1], c[2], c[3]), name .. ": the refusal next, in its own order, then the others in theirs", table.concat(order, " > "))
+				T.check(math.abs(dwell - c[4]) <= 0.2, name .. fmt(": the shown line keeps its cap (%.1f s)", c[4]), fmt("%.2f s", dwell))
+				T.check((answered[BAD] or 99) <= 2.6, name .. ": answered within 2.6 s (the shown line's cap and one hand-over)", answered[BAD] and fmt("%.2f s", answered[BAD]) or "never")
+				clear()
+			end
+		end
+		for _, sz in ipairs({ { 640, 360 }, { 844, 390 } }) do
+			at(sz[1], sz[2], "t33 refusal top", function(tag)
+				withTutorial("off", function()
+					cases(tag)
+				end)
+			end)
+		end
+		at(667, 375, "t33 refusal feed", function(tag)
+			withTutorial("off", function()
+				WINDOWS.feed()
+				KC.advance(1.5)
+				cases(tag)
+				-- a tap refused in the hand-over between two lines is still the next line; the same one again adds to it
+				KC.toClient("Notify", news(1), "good", 2)
+				KC.toClient("Notify", news(2), "good", 5)
+				KC.toClient("Notify", news(3), "good", 5)
+				local t, order, was, sent = 0, {}, {}, 0
+				for _ = 1, math.floor(20 / FRAME) do
+					KC.advance(FRAME)
+					t = t + FRAME
+					for _, x in ipairs(cards()) do
+						if x.Leaving and x.Of == news(1) and sent == 0 then
+							sent = 2
+							KC.toClient("Notify", BAD, "bad", 3)
+							KC.toClient("Notify", BAD, "bad", 3)
+						end
+						if x.A < 0.5 and not x.Leaving and not was[x.Text] then
+							was[x.Text] = true
+							order[#order + 1] = x.Text
+						end
+					end
+				end
+				T.check(sent == 2 and table.concat(order, " > ") == news(1) .. " > " .. BAD .. "  x2 > " .. news(2) .. " > " .. news(3), tag .. ": refused twice in a hand-over: the next line, once, x2", table.concat(order, " > "))
+			end)
+		end)
+		at(844, 390, "t33 refusal watched raid", function(tag)
+			withTutorial("off", function()
+				local b = fightOf("Raid", true)
+				if T.check(b ~= nil, tag .. ": (setup) the fight runs") then
+					cases(tag, b.Hold)
+					b.Stop()
+				end
+			end)
+		end)
+		-- the column (portrait) shows it at once, as built
+		at(390, 844, "t33 refusal portrait", function(tag)
+			withTutorial("off", function()
+				KC.toClient("Notify", news(1), "good", 5)
+				KC.advance(0.5)
+				KC.toClient("Notify", BAD, "bad", 3)
+				KC.advance(0.5)
+				local seen = false
+				for _, x in ipairs(toasts()) do
+					seen = seen or x.Of == BAD
+				end
+				T.check(seen, tag .. ": the column shows it at once, as built")
+			end)
+		end)
+		KC.flushErrors("hc_t33_refusal")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
 	-- hc_t33_held (fix round 2, part 4): the toasts the title screen held, let go at PLAY, are a queue too
 	------------------------------------------------------------------------------------------------------------------
 	S.hc_t33_held = guarded("hc_t33_held", function()
@@ -3937,6 +4063,164 @@ local function clientScenarios()
 			end
 		end
 		KC.flushErrors("hc_t33_end_card")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_loss_card (fix round 5, the page: the line "never touches a control, card or window"): a lost Dungeon floor and a lost ring
+	-- run end on the loss screen (NimbusLoss / LossCard), which opens in the same step as the server's "Floor N: ... got you in room R"
+	-- line, InBattle let go 4 s later (DungeonService K.RETURN_DELAY). No line lies on its shown buttons at any time; where the screen
+	-- has room beside the card none lies on the card; on the phones with none (360 px tall, 568x320) it stands off the card's words too
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_loss_card = guarded("hc_t33_loss_card", function()
+		local Config = shared("Config")
+		local cashA, gemsA = Config.Attr.Cash or "Cash", Config.Attr.Gems or "Gems"
+		local ROWS = {}
+		for _, def in ipairs((shared("PetCatalog").Pets or {})) do
+			if #ROWS < 3 and def.Role == "Combat" then
+				ROWS[#ROWS + 1] = { Key = def.Id, PetId = def.Id, Before = 4 + #ROWS, After = 5 + #ROWS, XpFrac = 0.4, XpBefore = 0.7 }
+			end
+		end
+		local READY = {}
+		for i, r in ipairs(ROWS) do
+			READY[i] = { Key = r.Key, PetId = r.PetId, Before = 18 + i, After = 19 + i, XpFrac = 0.4, XpBefore = 0.7, Ready = i == 2 }
+		end
+		local function floorEnd(name, reason, room, rows)
+			return { Text = fmt("Floor 5: the %s got you in room %d. Train your team and try again!", name, room), Name = name,
+				End = { Floor = 5, Name = name, Cleared = false, Reason = reason, Room = room, Solo = true, Totals = { Cash = 520, Tokens = 52, Xp = 160, Gems = 0 }, Pets = rows } }
+		end
+		local CASES = {
+			floor = floorEnd("Ember Forge", "Wipe", 3, ROWS),
+			["floor, out of time"] = floorEnd("Flooded Vaults", "Timeout", 4, READY), -- (its line under the title is the longest)
+			ring = {},
+		}
+		local SIZES = { { 568, 320 }, { 640, 360 }, { 667, 375 }, { 720, 360 }, { 736, 414 }, { 780, 360 }, { 800, 360 }, { 844, 390 }, { 851, 393 }, { 896, 414 }, { 932, 430 } }
+		-- the card's words as drawn (the title, the line under it) and its painted tiles (the pets' rows, the reward tags)
+		local function wordsOf(card)
+			local out = {}
+			for _, d in ipairs(card:GetDescendants()) do
+				if d:IsA("TextLabel") and (d.Name == "Title" or d.Name == "Sub") and shown(d) and d.Text ~= "" then
+					local r = rect(d)
+					out[#out + 1] = { d.Name, { X = r.X, Y = r.Y, R = math.min(r.R, r.X + d.TextBounds.X), B = r.B } }
+				elseif (d.Name:find("^PetRow%d") or d.Name:find("^Line%d")) and shown(d) then
+					out[#out + 1] = { d.Name, ink(d) }
+				end
+			end
+			return out
+		end
+		for _, sz in ipairs(SIZES) do
+			for _, name in ipairs({ "floor", "floor, out of time", "ring" }) do
+				for _, wallet in ipairs(name == "floor" and { true, false } or { true }) do
+					local c = CASES[name]
+					at(sz[1], sz[2], "t33 lost " .. name .. (wallet and "" or ", Tokens only"), function(tag)
+						withTutorial("off", function()
+							local old = { lp:GetAttribute(cashA), lp:GetAttribute(gemsA) }
+							if wallet then
+								lp:SetAttribute(cashA, 48200)
+								lp:SetAttribute(gemsA, 320)
+								KC.advance(1)
+							end
+							local b = nil
+							if c.End then
+								KC.toClient("DungeonState", "Lobby", { Parties = {}, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
+								lp:SetAttribute("InBattle", "Hct33L")
+								KC.toClient("DungeonState", "Run", { RunId = "Hct33L", Floor = 5, Name = c.Name, Element = "Fire", Room = c.End.Room, RoomCount = 4, Wave = 1, Waves = 2, State = "Fight",
+									Members = { { UserId = lp.UserId, Name = lp.Name, Downed = false, Left = false } }, Joinable = false })
+								KC.advance(0.4)
+								KC.toClient("Notify", c.Text, "bad", 6)
+								KC.toClient("DungeonState", "End", c.End)
+							else
+								b = fightOf("Ring", false)
+								KC.toClient("BattleState", "End", { BattleId = b and b.Id, Mode = "Ring", Outcome = "Loss", Won = false, Spectator = false, Reason = "Wipe", Round = 3,
+									Rewards = { Won = false, Final = true, Round = 3, Cash = 0, Xp = 40, LevelUps = 1, Start = 1, Pets = ROWS, Run = { Wins = 2, Cash = 540, Xp = 120, Tokens = 0, Round = 3, Start = 1, Best = 12 } } }, b and b.Id)
+								KC.toClient("Notify", "+25 Cloud Tokens", "token", 6)
+							end
+							local t, up2, lines, onKey, onCard, worst, worstCard, bad, rests, xUp, room = 0, 0, 0, 0, 0, "", "", {}, {}, 0, false
+							for i = 1, math.floor(9 / FRAME) do
+								KC.advance(FRAME)
+								t = t + FRAME
+								if t >= 4 then
+									lp:SetAttribute("InBattle", nil)
+								end
+								if i == math.floor(2.5 / FRAME) then
+									KC.toClient("Notify", "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%", "good", 5) -- (everyone's line)
+								end
+								local gui = pg():FindFirstChild("NimbusLoss")
+								local card = gui and gui:FindFirstChild("LossCard", true)
+								if card and shown(card) then
+									local cr = ink(card)
+									up2 = up2 + 1
+									room = sz[2] - cr.B >= 40 -- (under it: its shadow, a slim line and its edges)
+									local close = card:FindFirstChild("CloseButton", true)
+									xUp = xUp + ((close and shown(close)) and 1 or 0)
+									for _, x in ipairs(toasts()) do
+										if x.Card.BackgroundTransparency < 0.5 then
+											lines = lines + 1
+											local hit = nil
+											for _, d in ipairs(card:GetDescendants()) do
+												if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 4 and air(x.Ink, ink(d)) < 0 then
+													hit = d.Name .. " " .. show(ink(d))
+												end
+											end
+											onKey = onKey + (hit and 1 or 0)
+											worst = hit and (fmt("%.2f s ", t) .. describe(x) .. " on " .. hit) or worst
+											if air(x.Ink, cr) < 0 then
+												onCard = onCard + 1
+												worstCard = describe(x) .. ", card " .. show(cr)
+											end
+											if x.Card.Position.X.Offset == 0 and x.Card:GetAttribute("Leaving") ~= true and t > 0.5 and x.Card.BackgroundTransparency < 0.05 then
+												local key = fmt("'%s' %s %s", x.Text, tostring(x.Home), show(x.Box))
+												if not rests[key] then
+													rests[key] = true
+													rests[#rests + 1] = fmt("%.1f s ", t) .. key
+												end
+												for _, w in ipairs(wholeLine(x)) do
+													bad[w .. " '" .. x.Text .. "'"] = true
+												end
+												for _, w in ipairs(clearOf(x)) do
+													bad["on the " .. w .. " " .. show(x.Box)] = true
+												end
+												if not room then
+													for _, w in ipairs(wordsOf(card)) do
+														if air(x.Ink, w[2]) < 0 then
+															bad[fmt("on the card's %s %s, the line %s", w[1], show(w[2]), show(x.Ink))] = true
+														end
+													end
+												end
+												if not onScreen(x.Ink, sz[1], sz[2]) then
+													bad["off the screen " .. show(x.Ink)] = true
+												end
+											end
+										end
+									end
+								end
+							end
+							local bads = {}
+							for k in pairs(bad) do
+								bads[#bads + 1] = k
+							end
+							T.info(fmt("%s: the card up %.1f s, room beside it %s; a line drawn %.1f s, on a button %.2f s, on the card %.2f s: %s", tag, up2 * FRAME, tostring(room), lines * FRAME, onKey * FRAME, onCard * FRAME, table.concat(rests, " | ")))
+							T.check(up2 * FRAME >= 8 and xUp == up2 and lines * FRAME >= 4, tag .. ": (setup) the loss screen is up with its Close and lines show meanwhile", fmt("%.1f s, a line %.1f s", up2 * FRAME, lines * FRAME))
+							T.check(onKey * FRAME <= 0.1 + 1e-6, tag .. ": no line covers the loss screen's Close, Fight again or Edit team", fmt("%.2f s, %s", onKey * FRAME, worst))
+							if room then
+								T.check(onCard * FRAME <= 0.1 + 1e-6, tag .. ": no line lies on the loss screen's card", fmt("%.2f s, %s", onCard * FRAME, worstCard))
+							end
+							T.check(#bads == 0, tag .. ": the lines are whole, off the keys and, on the card, off its words", table.concat(bads, "; "))
+							pcall(client("Controllers/LossScreen").Hide)
+							lp:SetAttribute("InBattle", nil)
+							if b then
+								b.Stop()
+							end
+							KC.toClient("DungeonState", "Lobby", { Parties = {}, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
+							clear()
+							lp:SetAttribute(cashA, old[1])
+							lp:SetAttribute(gemsA, old[2])
+							KC.advance(0.6)
+						end)
+					end)
+				end
+			end
+		end
+		KC.flushErrors("hc_t33_loss_card")
 	end)
 
 	------------------------------------------------------------------------------------------------------------------

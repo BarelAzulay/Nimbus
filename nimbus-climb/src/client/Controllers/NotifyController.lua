@@ -623,7 +623,11 @@ local SL = {
 	CapPlain = 2.0, -- ... any other
 	ManyWait = 4,
 	Menu = nil, -- MenuController (lazy, pcall'd; false = unavailable): SL.flag
-	EndCards = { { "NimbusBattle", "ResultCard" }, { "NimbusDungeonRun", "EndCard" } }, -- { ScreenGui, card }: SL.endCards
+	-- { ScreenGui, card, (fix round 5) true: it leaves no room beside it on the smallest phones (SL.cardParts) }: SL.endCards. The
+	-- last one ends a lost Dungeon floor and a lost ring run (LossScreen)
+	EndCards = { { "NimbusBattle", "ResultCard" }, { "NimbusDungeonRun", "EndCard" }, { "NimbusLoss", "LossCard", true } },
+	free = {}, -- SL.find's last answer: { Key, Best } ...
+	onCard = {}, -- ... and its last one on the loss screen's card
 	parts = {}, -- [ScreenGui] = { Found = { [name] = part }, Miss = { [name] = s until it is looked for again } }: SL.part
 	Kit = require(Shared:WaitForChild("SignKit")), -- the tier look's bevel and the whole-px fits
 }
@@ -1174,9 +1178,10 @@ function SL.topCard()
 end
 
 -- (lane hc-toast33 fix round 4) the shown cards a fight ends with (SL.EndCards: the raid's, the duel's and the ring run's result
--- card, the Dungeon's end card), gui px, with the hard shadow they draw to the right and under them. For the slim line only:
--- the column's cards stand where they stood (toastObstacles does not name them)
-function SL.endCards()
+-- card, the Dungeon's end card, (fix round 5) the loss screen's), gui px, with the hard shadow they draw to the right and under
+-- them. For the slim line only: the column's cards stand where they stood (toastObstacles does not name them)
+-- parts (fix round 5): only a card named so in SL.EndCards, as what it shows and the screen round it (SL.cardParts)
+function SL.endCards(parts)
 	local out = {}
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	for _, spec in ipairs(playerGui and SL.EndCards or {}) do
@@ -1191,11 +1196,51 @@ function SL.endCards()
 		end
 		if card and card:IsA("GuiObject") and card.AbsoluteSize.X > 4 and card.AbsoluteSize.Y > 4 then
 			local dy = gui.IgnoreGuiInset and -topInset() or 0
-			local p, s = card.AbsolutePosition, card.AbsoluteSize
-			out[#out + 1] = { X0 = p.X - STRIP.Edge, Y0 = p.Y + dy - STRIP.Edge, X1 = p.X + s.X + STRIP.Shadow, Y1 = p.Y + s.Y + dy + STRIP.Shadow }
+			if parts then
+				if spec[3] then
+					SL.cardParts(card, dy, out)
+				end
+			else
+				local p, s = card.AbsolutePosition, card.AbsoluteSize
+				out[#out + 1] = { X0 = p.X - STRIP.Edge, Y0 = p.Y + dy - STRIP.Edge, X1 = p.X + s.X + STRIP.Shadow, Y1 = p.Y + s.Y + dy + STRIP.Shadow }
+			end
 		end
 	end
 	return out
+end
+
+-- (lane hc-toast33 fix round 5) for a line ON `card`, boxes into `out`: its buttons, its painted tiles (each under 0.6 of its
+-- height: not its own face), its words as wide as they are drawn, and the screen round it (the HUD under it is covered, so the
+-- coins that come back 4 s later do not move the line). The loss screen is as wide as the screen and leaves 31 px under it on a
+-- 360 px tall phone, so a line there has to lie on it: in its title row, between the words and the Close
+function SL.cardParts(card, dy, out)
+	local c, size, vp = card.AbsolutePosition, card.AbsoluteSize, viewportSize()
+	for _, b in ipairs({ { -1, -vp.Y, c.X, vp.Y }, { c.X + size.X, -vp.Y, vp.X + 1, vp.Y }, { -1, -vp.Y, vp.X + 1, c.Y + dy }, { -1, c.Y + size.Y + dy, vp.X + 1, vp.Y } }) do
+		out[#out + 1] = { X0 = b[1], Y0 = b[2], X1 = b[3], Y1 = b[4] }
+	end
+	for _, d in ipairs(card:GetDescendants()) do
+		if d:IsA("GuiObject") and d.AbsoluteSize.X > 4 and d.AbsoluteSize.Y > 4 then
+			local p, s = d.AbsolutePosition, d.AbsoluteSize
+			local key = d:IsA("GuiButton")
+			local x1 = nil
+			if key or (d.BackgroundTransparency < 0.99 and s.Y < 0.6 * size.Y) then
+				x1 = p.X + s.X
+			elseif d:IsA("TextLabel") and d.Text ~= "" and d.TextXAlignment == Enum.TextXAlignment.Left then
+				x1 = p.X + math.min(s.X, d.TextBounds.X)
+			end
+			local cur = x1 and d or nil
+			while cur and cur ~= card do
+				if cur:IsA("GuiObject") and not cur.Visible then
+					x1 = nil
+				end
+				cur = cur.Parent
+			end
+			if x1 then
+				local e = key and STRIP.KeyInk or 0
+				out[#out + 1] = { X0 = p.X - e, Y0 = p.Y + dy - e, X1 = x1 + e, Y1 = p.Y + s.Y + dy + e }
+			end
+		end
+	end
 end
 
 -- (lane hc-toast33) the menu tiles' box and the bottom of their ink (their wood edges, lips and drawn shadows), gui px:
@@ -1397,12 +1442,16 @@ end
 -- right edge, from the nearest thing on the left. Best: the widest (up to TOAST_W, at least SL.FreeW), 2 lines before 1. Where
 -- the room under the party card is a hair too low for a line (35.8 px at 640 x 360, 33.2 px at 568 x 320 with 3 or 4 in the
 -- party) a thin one-line line stands in its middle, whole and on nothing.
--- `docks`: the docked windows. -> { Top, Right, Width (design px), Lines, Thin } or nil
-function SL.find(docks)
+-- `docks`: the docked windows; parts (fix round 5): on the loss screen's card, off what it shows (SL.endCards; nil with none).
+-- -> { Top, Right, Width (design px), Lines, Thin } or nil
+function SL.find(docks, parts)
 	local k, vp = currentScale(), viewportSize()
 	local inset = topInset()
 	local foot, e = vp.Y - inset, math.ceil(TOAST_EDGE * k - 1e-6) -- (the wood edge is drawn in whole px)
-	local list = SL.things(true, docks)
+	local list = parts and SL.endCards(true) or SL.things(true, docks)
+	if parts and not list[1] then
+		return nil
+	end
 	local okT, on = pcall(function()
 		return GuiService.TouchControlsEnabled
 	end)
@@ -1420,8 +1469,9 @@ function SL.find(docks)
 		sig[i + 1] = string.format("%.1f,%.1f,%.1f,%.1f", b.X0, b.Y0, b.X1, b.Y1)
 	end
 	local key = table.concat(sig, "|")
-	if SL.foundKey == key then
-		return SL.found
+	local memo = parts and SL.onCard or SL.free
+	if memo.Key == key then
+		return memo.Best
 	end
 	local rights = { vp.X - TOUCH_EDGE }
 	for _, b in ipairs(list) do
@@ -1474,7 +1524,7 @@ function SL.find(docks)
 			end
 		end
 	end
-	SL.foundKey, SL.found = key, best
+	memo.Key, memo.Best = key, best
 	return best
 end
 
@@ -1506,7 +1556,7 @@ function SL.slot(noGuide)
 		end
 	end
 	local docks = SL.docks()
-	best = best or SL.find(docks)
+	best = best or SL.find(docks) or SL.find(docks, true) -- (fix round 5: beside the loss screen's card, else on it)
 	local clear = best ~= nil
 	best = best or spots[1]
 	-- (fix round 4) beside the card a fight ends with: a line left of it would slide in over it from the screen's right edge
@@ -1585,16 +1635,27 @@ function SL.watchHomes()
 	end
 	local key = n .. (SL.topCard() and "c" or "") .. (footFree() and "f" or "")
 	-- (fix round 4) the card a fight ends with: come, gone or moved (the Dungeon's moves when the wallet comes back)
-	for _, b in ipairs(SL.endCards()) do
+	local ended = SL.endCards()
+	for _, b in ipairs(ended) do
 		key = key .. string.format("e%d,%d,%d,%d", b.X0, b.Y0, b.X1, b.Y1)
 	end
 	local now = os.clock()
-	if SL.lastHomeKey ~= nil and key ~= SL.lastHomeKey then
+	-- (fix round 5) also on a line's first frame while such a card shows: a lost floor's line and the End that opens the loss
+	-- screen come in one step, the line first, so it was placed before the card was there and lay on its Close for 0.5 s
+	if key ~= SL.lastHomeKey and (SL.lastHomeKey ~= nil or ended[1] ~= nil) then
 		SL.settleUntil = now + SL.Settle -- (the menu tiles step aside, the window slides in: placed each frame meanwhile)
 	end
 	SL.lastHomeKey = key
 	if SL.settleUntil and now <= SL.settleUntil then
 		NotifyController.PlaceColumn()
+	end
+	-- (fix round 5) a line still sliding in as such a card comes, its place now on or left of it: there at once, not over the card
+	for _, toast in ipairs((ended[1] and columnPlace and columnPlace.InPlace) and toasts or {}) do
+		if toast.SlideIn and not toast.Dead and toast.Card.Position.X.Offset ~= 0 then
+			toast.SlideIn:Cancel()
+			toast.Card:SetAttribute("InPlace", true)
+			toast.Card.Position = UDim2.new(0, 0, 0, 0)
+		end
 	end
 end
 
@@ -3647,7 +3708,7 @@ local function addToast(text, kind, duration, seq, count)
 	toast.Shown = true
 	if not inPlace then
 		toast.Card.Position = UDim2.new(0, TOAST_W + 40, 0, 0)
-		tween(toast.Card, 0.38, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		toast.SlideIn = tween(toast.Card, 0.38, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	end
 	setToastAlpha(toast, 0, 0.2)
 	if toast.Tier then
