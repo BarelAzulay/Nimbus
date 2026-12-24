@@ -2483,6 +2483,7 @@ function RS.kind(now)
 	end
 	if RS.Pending then
 		-- (fix round 1) the leader's own Restart at In = 0 (the start is the next frame): the planks stay locked, no count.
+		-- (lane hc-obbypay: a guard only; alone the server sends the party's note now, never a first In = 0)
 		-- (fix round 2, the gate's probe A3) only when the FIRST Restart came at In = 0 (alone, or nobody to wait for): the
 		-- server's 0.5 s MatchState carries In = 0 in a party's last half second too, and a note once shown stays the note
 		if RS.isLeader() and RS.Pending.Zero then
