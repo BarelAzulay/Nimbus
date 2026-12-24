@@ -4078,7 +4078,8 @@ local function clientScenarios()
 	-- has room beside the card none lies on the card; on the phones with none (360 px tall, 568x320) it stands off the card's words too
 	-- (fix round 6) and the search for that place stays small: its time grows with the cube of the boxes it is given, and it is done
 	-- again when one of them moves. No pet levels up (each XP block was two boxes: 93 to 95, over half a second on a phone) and a ring run
-	-- with five reward tags; the tweens drawn in between (Mock.SnapTweens), so the level numbers' pop moves what it moves in Roblox
+	-- with five reward tags. "drawn": the tweens drawn in between (Mock.SnapTweens), so the level numbers' pop moves what it moves in
+	-- Roblox; the cases of round 5 stay without (a line held at the start of its slide lies on the Close: that read needs it)
 	------------------------------------------------------------------------------------------------------------------
 	S.hc_t33_loss_card = guarded("hc_t33_loss_card", function()
 		local Config = shared("Config")
@@ -4101,9 +4102,10 @@ local function clientScenarios()
 		local CASES = {
 			floor = floorEnd("Ember Forge", "Wipe", 3, ROWS),
 			["floor, out of time"] = floorEnd("Flooded Vaults", "Timeout", 4, READY), -- (its line under the title is the longest)
-			["floor, no level-up"] = floorEnd("Ember Forge", "Wipe", 3, SAME),
+			["floor, drawn"] = floorEnd("Ember Forge", "Wipe", 3, ROWS),
+			["floor, no level-up, drawn"] = floorEnd("Ember Forge", "Wipe", 3, SAME),
 			ring = { Pets = ROWS, Run = { Wins = 2, Cash = 540, Xp = 120, Tokens = 0, Round = 3, Start = 1, Best = 12 } },
-			["ring, no level-up, five tags"] = { Pets = SAME, Tags = 5, Run = { Wins = 11, Cash = 5400, Xp = 1200, Tokens = 12, Round = 12, Start = 1, Best = 14 } },
+			["ring, no level-up, five tags, drawn"] = { Pets = SAME, Tags = 5, Run = { Wins = 11, Cash = 5400, Xp = 1200, Tokens = 12, Round = 12, Start = 1, Best = 14 } },
 		}
 		local MOST_BOXES, MOST_SEARCHES = 24, 4 -- (measured: 16 to 20 boxes, 1 to 3 searches where the line lies on the card; before: up to 97 and 12)
 		local SLt = up((NC() or {}).StripText, "SL")
@@ -4122,7 +4124,7 @@ local function clientScenarios()
 			return out
 		end
 		for _, sz in ipairs(SIZES) do
-			for _, name in ipairs({ "floor", "floor, no level-up", "floor, out of time", "ring", "ring, no level-up, five tags" }) do
+			for _, name in ipairs({ "floor", "floor, out of time", "ring", "floor, drawn", "floor, no level-up, drawn", "ring, no level-up, five tags, drawn" }) do
 				for _, wallet in ipairs(name == "floor" and { true, false } or { true }) do
 					local c = CASES[name]
 					at(sz[1], sz[2], "t33 lost " .. name .. (wallet and "" or ", Tokens only"), function(tag)
@@ -4163,7 +4165,9 @@ local function clientScenarios()
 							local t, up2, lines, onKey, onCard, worst, worstCard, bad, rests, xUp, room = 0, 0, 0, 0, 0, "", "", {}, {}, 0, false
 							local tags, bars = 0, 0
 							for i = 1, math.floor(9 / FRAME) do
-								Mock.SnapTweens()
+								if name:find("drawn", 1, true) then
+									Mock.SnapTweens()
+								end
 								KC.advance(FRAME)
 								t = t + FRAME
 								if t >= 4 then
