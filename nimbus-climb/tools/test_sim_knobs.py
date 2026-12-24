@@ -1012,8 +1012,8 @@ class HeldSetsFloor(unittest.TestCase):
 
 class ObbyChain(unittest.TestCase):
     """[hc-small2] the obby loop input (wins/hour -> Tokens -> Cloud spins): the Fable money audit (2026-12-21) found solo
-    "Play again" starts at once where the pad makes solo wait 15 s; the owner keeps it instant for now and decides before
-    live once the sim can measure it. Report-only: nothing here judges a target."""
+    "Play again" started at once where the pad makes solo wait 15 s; since lane hc-obbypay (the owner, 2026-12-22) it takes
+    the party's note: "note" is the game's rule, "instant" the old one. Report-only: nothing here judges a target."""
 
     def test_off_by_default(self):
         self.assertIsNone(S.OBBY_CHAIN)
@@ -1089,6 +1089,24 @@ class ObbyChain(unittest.TestCase):
         self.assertGreaterEqual(got["note"], got["pad"])
         off = S.simulate(seed=3, runs=1, max_minutes=120)
         self.assertEqual((off.chain_wins, off.knob_spins), (0, 0))
+
+    def test_the_chain_takes_a_pace(self):
+        """[hc-obbypay] LEVEL:CASE:PACE: the runs of that pace (more wins in the same minutes); no pace = typical, as before"""
+        wins = {}
+        for pace in S.OBBY_PACES:
+            r = S.simulate(seed=3, runs=1, max_minutes=60, obby_chain=("Easy", "note", pace), obby_minutes=10, day_minutes=30)
+            wins[pace] = r.chain_wins
+            self.assertEqual(r.chain_wins, 2 * int(600 // S.obby_loop("Easy", "note", pace)["loop_s"]), pace)
+        self.assertLess(wins["typical"], wins["good"])
+        self.assertLess(wins["good"], wins["clean"])
+        plain = S.simulate(seed=3, runs=1, max_minutes=60, obby_chain=("Easy", "note"), obby_minutes=10, day_minutes=30)
+        self.assertEqual(plain.chain_wins, wins["typical"])
+        code, text = run_sim(["--quiet", "--mc", "3", "--obby-chain", "Hard:note:clean"])
+        self.assertIn(code, (0, 1), text)
+        self.assertIn("obby chain Hard (Play again after the note, clean pace), 10 min of each 30-minute play day (a win every %.1f s" % (
+            S.obby_loop("Hard", "note", "clean")["loop_s"]), text)
+        code2, text2 = run_sim(["--quiet", "--mc", "3", "--obby-chain", "Hard:note:sprint"])
+        self.assertEqual(code2, 2, text2[-300:])
 
     def test_command_line_chain(self):
         code, text = run_sim(["--quiet", "--mc", "3", "--obby-chain", "Easy:instant"])
