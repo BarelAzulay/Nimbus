@@ -2530,7 +2530,9 @@ local function clientScenarios()
 						got[i] = k
 						dw[i] = fmt("%s %.2f s", k, rows[k].Last - rows[k].First + FRAME)
 					end
-					T.check(table.concat(got, ",") == "1,2,3,4,5", tag .. ": (S14) all five show, in order, none lost", table.concat(got, ","))
+					-- (fix round 5, owner decision 45, was "1,2,3,4,5": "a refused tap's toast goes next in line, ahead of the waiting toasts,
+					-- never cutting the one that shows short of its cap") 4 is the refusal, sent while 1 shows
+					T.check(table.concat(got, ",") == "1,4,2,3,5", tag .. ": (S14, decision 45) all five show, the refused tap's next in line, the others in order, none lost", table.concat(got, ","))
 					local off = {}
 					-- (fix round 1: "2.0 s for one line, 2.5 s for 2 lines or a level-up": by the lines the label takes)
 					local WANT = { 1.5, 0, 0, 0, 5.0 }
@@ -3093,7 +3095,10 @@ local function clientScenarios()
 						T.info(fmt("%s: %d lines; the last level-up %s s after its tap; the refusal %s s after its tap; %d lines after it; the last gone %.1f s after it; berries shown %d of %d", tag, lines,
 							lvSeen and fmt("%.2f", lvSeen - lastTap) or "never", badSeen and fmt("%.2f", badSeen - badAt) or "never", after, ends - badAt, sum, fed))
 						T.check(sum == fed, tag .. ": the feeds add up: every berry is on a line, none lost", fmt("%d of %d", sum, fed))
-						T.check(lvSeen ~= nil and lvSeen - lastTap <= 3.5, tag .. ": the last level-up shows within 3.5 s of its tap", lvSeen and fmt("%.2f s", lvSeen - lastTap) or "never")
+						-- (fix round 5, owner decision 45: a refusal goes ahead of the lines that wait: a level-up it passed comes one line later)
+						local passed = lvSeen ~= nil and badSeen ~= nil and badSeen < lvSeen
+						local most = passed and 6.1 or 3.5
+						T.check(lvSeen ~= nil and lvSeen - lastTap <= most, tag .. fmt(": the last level-up shows within %.1f s of its tap%s", most, passed and " (the refusal answered before it)" or ""), lvSeen and fmt("%.2f s", lvSeen - lastTap) or "never")
 						T.check(badSeen ~= nil and badSeen - badAt <= 5, tag .. ": the refused tap is answered within 5 s (a line or two still have their turn)", badSeen and fmt("%.2f s", badSeen - badAt) or "never")
 						T.check(after <= 3 and ends - badAt <= 10, tag .. ": at most three lines come after the last tap, all gone within 10 s", fmt("%d lines, %.1f s", after, ends - badAt))
 						T.check(two == 0, tag .. ": one line at a time", tostring(two))
@@ -3267,8 +3272,8 @@ local function clientScenarios()
 					-- the house's milestone in the middle of a spree keeps its turn; the levels wait behind it as one line
 					local MILE = "Home Level 10: the Villa can be built!"
 					local r = spree(10, 0.45, 3, { 4, MILE })
-					T.check(#r.Order == 4 and r.Order[1]:find("is now Lv", 1, true) ~= nil and r.Order[2] == MILE and r.Order[3] == up(11) and r.Order[4] == BAD, size .. ": a milestone in a spree has its turn, then the newest level, then the refusal", table.concat(r.Order, " > "))
-					T.check(r.Top ~= nil and r.Top <= 4 and r.Bad ~= nil and r.Bad <= 4, size .. ": ...the newest level within 4 s of the last tap (one line and the milestone before it), the refusal within 4 s of its own", s2(r.Top) .. ", " .. s2(r.Bad))
+					T.check(#r.Order == 4 and r.Order[1]:find("is now Lv", 1, true) ~= nil and r.Order[2] == MILE and ((r.Order[3] == BAD and r.Order[4] == up(11)) or (r.Order[3] == up(11) and r.Order[4] == BAD)), size .. ": a milestone in a spree has its turn, then the refusal and the newest level (decision 45: the refusal first where the level still waits)", table.concat(r.Order, " > "))
+					T.check(r.Top ~= nil and r.Top <= (r.Order[3] == BAD and 6.6 or 4) and r.Bad ~= nil and r.Bad <= 3.4, size .. ": ...the refusal within 3.4 s of its tap (the shown line's cap, one hand-over), the newest level within 4 s of the last one, 6.6 s where the refusal goes first", s2(r.Top) .. ", " .. s2(r.Bad))
 				end)
 			end)
 		end

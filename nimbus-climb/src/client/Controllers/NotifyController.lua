@@ -3415,10 +3415,17 @@ function SL.petLine(source, duration)
 	return false
 end
 
--- (fix round 2) the queue is full: a feed line goes first, never a level-up for one; else the oldest
+-- (fix round 2) the queue is full: a feed line goes first, never a level-up for one; else the oldest, (fix round 5) a refusal
+-- only where nothing else waits
 function SL.dropOne()
 	for i, entry in ipairs(waiting) do
 		if SL.feedOf(entry.Source) then
+			table.remove(waiting, i)
+			return
+		end
+	end
+	for i, entry in ipairs(waiting) do
+		if not entry.Refusal then
 			table.remove(waiting, i)
 			return
 		end
@@ -3638,10 +3645,15 @@ local function addToast(text, kind, duration, seq, count)
 			if seq == nil then
 				toastSerial = toastSerial + 1
 			end
-			-- (fix round 2) a refusal answers a tap: it shows before the feed lines that still wait (never before anything else)
-			while kindName == "bad" and at > 1 and SL.feedOf(waiting[at - 1].Source) do
-				at = at - 1
-				entry.Seq = waiting[at].Seq
+			-- (fix round 5, owner decision 45) a refusal answers a tap: it goes next in line, ahead of every line that waits but the
+			-- refusals before it. The shown line keeps its cap (SL.recap)
+			if kindName == "bad" and seq == nil then
+				at = 1
+				while waiting[at] and waiting[at].Refusal do
+					at = at + 1
+				end
+				entry.Refusal = true
+				entry.Seq = waiting[at] and waiting[at].Seq or entry.Seq
 			end
 			table.insert(waiting, at, entry)
 			if kindName == "bad" and seq == nil then

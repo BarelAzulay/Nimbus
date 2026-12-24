@@ -5496,6 +5496,37 @@ do
 		req("client/Controllers/" .. (win == "index" and "IndexController" or "CareController")).Close()
 		advance(tonumber(s) or 0.07)
 	end)
+	-- t33loss[:<s>[:time]]   (fix round 5) a lost Dungeon floor as the server sends it, the real wallet: the "Floor 5: ..." line and the End
+	-- that opens the loss screen in one step, then <s> (2) seconds; InBattle let go 4 s after the End. time: out of time (the longest line
+	-- under the title, a pet ready to evolve)
+	scenario("t33loss", function(s, time)
+		local Cfg = req("shared/Config", true)
+		LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Cash) or "Cash", 48200)
+		LocalPlayer:SetAttribute((Cfg and Cfg.Attr.Gems) or "Gems", 320)
+		advance(0.3)
+		Mock.ClampWrappedLines = true
+		time = time == "time"
+		local rows, attr = {}, (Cfg and Cfg.Attr.InBattle) or "InBattle"
+		for _, def in ipairs(req("shared/PetCatalog").Pets) do
+			if #rows < 3 and def.Role == "Combat" then
+				rows[#rows + 1] = { Key = def.Id, PetId = def.Id, Before = 4 + #rows, After = 5 + #rows, XpFrac = 0.4, XpBefore = 0.7, Ready = (time and #rows == 1) or nil }
+			end
+		end
+		local name, room = time and "Flooded Vaults" or "Ember Forge", time and 4 or 3
+		toClient("DungeonState", "Lobby", { Parties = {}, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
+		LocalPlayer:SetAttribute(attr, "Dt33L")
+		toClient("DungeonState", "Run", { RunId = "Dt33L", Floor = 5, Name = name, Element = "Fire", Room = room, RoomCount = 4, Wave = 1, Waves = 2, State = "Fight",
+			Members = { { UserId = LocalPlayer.UserId, Name = LocalPlayer.Name, Downed = false, Left = false } }, Joinable = false })
+		advance(0.4)
+		toClient("Notify", "Floor 5: the " .. name .. " got you in room " .. room .. ". Train your team and try again!", "bad", 6)
+		toClient("DungeonState", "End", { Floor = 5, Name = name, Cleared = false, Reason = time and "Timeout" or "Wipe", Room = room, Solo = true, Totals = { Cash = 520, Tokens = 52, Xp = 160, Gems = 0 }, Pets = rows })
+		s = tonumber(s) or 2
+		advance(math.min(s, 4))
+		if s > 4 then
+			LocalPlayer:SetAttribute(attr, nil)
+			advance(s - 4)
+		end
+	end)
 	scenario("t33none", function() end)
 	scenario("t33wal", function(spec, a, b, c)
 		say(spec, a, b, c, true)
