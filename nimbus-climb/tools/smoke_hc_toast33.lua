@@ -1122,7 +1122,8 @@ local function clientScenarios()
 						break
 					end
 				end
-				T.check(order[1] == "tok25" and order[2] == "cp" and order[3] == "poor", tag .. ": all three lines show, in send order",
+				-- (fix round 5, owner decision 45: a refused tap goes next in line; was tok25, cp, poor)
+				T.check(order[1] == "tok25" and order[2] == "poor" and order[3] == "cp", tag .. ": all three lines show, the refused tap's next in line",
 					table.concat(order, ", "))
 			end)
 		end)
