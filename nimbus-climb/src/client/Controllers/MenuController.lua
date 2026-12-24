@@ -1608,6 +1608,7 @@ P5.RING_IN = 2 -- screen px between the tile's box and the ring
 P5.RING_PX = 2
 P5.PULSE_STEP = 0.35
 P5.PULSE_STEPS = 6
+P5.FLAG_BURST = 6 -- s: a flag this soon after the last one is the same burst (queued level-up lines come at most 3.4 s apart)
 
 -- active (its window is open): the gold glow ring + a gold label; disabled (in a match): grey. (kit-b U8) The tiles are kit B
 -- stone tiles (NeonKit.Tile Skin "Sign"): active = the gold face, disabled = the sunk well; the skin paints its own label
@@ -4397,7 +4398,8 @@ end
 
 -- (lane hc-toast33, owner decision 39 part 3: toasts are never tappable; the tile points to the window) a shown level-up /
 -- evolve toast flags "Pets", the Index-found toast "Index" (NotifyController): the tile's badge shows and the ring pulses once.
--- Idempotent: a badge already up gives no second pulse (a ring round's three level-ups: one run). -> false while not
+-- A badge already up pulses too (fix round 4: the server's sync puts the Index badge up just before its toast; a new pet's badge on
+-- Pets), but the lines of one burst give one run (a ring round's three level-ups: P5.FLAG_BURST s from flag to flag). -> false while not
 -- initialized, for a missing tile and while that tile's window is open (no badge, no pulse); the Pets badge goes when Pets
 -- opens (updateMenuActive), the Index one when the reward is claimed (refreshIndexBadge: the game's rule)
 function MenuController.FlagTile(id)
@@ -4412,8 +4414,11 @@ function MenuController.FlagTile(id)
 		return false
 	end
 	local was = entry.Tile.Badge.Visible == true
+	local now = os.clock()
+	local burst = was and entry.FlagAt ~= nil and now - entry.FlagAt < P5.FLAG_BURST
+	entry.FlagAt = now
 	entry.SetBadge(true)
-	if not was then
+	if not burst then
 		P5.pulse(entry)
 	end
 	return true

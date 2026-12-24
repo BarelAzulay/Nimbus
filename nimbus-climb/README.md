@@ -1705,19 +1705,23 @@ never drops below 14 px on a phone.
   a window or the middle of the view (a climb on the smaller phones, the wide phones beside the Food Machine), in the
   toast column's own slot. Where that slot is not clear either (the party card on the portal pad, with or without the
   level picker) it takes the best free room on the screen: beside the card, under it (a slightly lower line where the gap
-  is a hair too small) or under the menu tiles, never on the card, the health bar or a key. It takes 2 lines only where the words, as the toast's own font draws them, do not fit one and
+  is a hair too small) or under the menu tiles, never on the card, the health bar or a key. While the card a raid, a duel, a
+  ring run or a Dungeon ends with is up, the line keeps off that card too. It takes 2 lines only where the words, as the toast's own font draws them, do not fit one and
   the taller box meets nothing the one-line box does not. It shows the whole text where that fits, else a short form that
   keeps what matters ("+4 trophies, +30 tokens", "2 pets can evolve!"); a "..." is the last resort for a text no form was
-  written for (the DEV replies). A lone last word is mended where a narrower label can. While
+  written for (the DEV replies). A lone last word is mended where a narrower label can, and "Lv" stays with its number
+  ("Berry Farm is now Lv 8! / (-$3.1K)"). While
   others wait the shown line steps down sooner (2 s, 2.5 s for a level-up or a 2-line line, 1.5 s when 4 or more wait);
   the ones the title screen kept for PLAY count as waiting too. A pet fed again and again at the Food Machine is one line
-  that counts ("Pebble Pup ate 240 berries: +72 XP"), its newer level-up takes the older one's place, and a refused tap is
-  answered before the feed lines that still wait.
+  that counts ("Pebble Pup ate 240 berries: +72 XP"), its newer level-up takes the older one's place, a home station
+  upgraded again and again is one line at its newest level, and a refused tap is answered before the feed lines that still
+  wait (its sound plays at the tap, wherever its line stands in the queue).
   A new toast always waits behind the ones already waiting, also in the half second between two lines; the same toast
-  sent again while it waits adds to its count ("x5"); up to 8 wait (one more pushes out the oldest). Nimbus' folded tutorial tile steps aside only while a line stands over its place (also
-  when a line comes within 6 px of it). Everywhere, a level-up or evolve toast has a pale-gold body, a gold edge and a
-  green inner line and pops in place, and badges the Pets tile (the Index-found one the Index tile) with a red "!" and
-  one gold pulse; toasts are never buttons. Cloud Token gains add up into one line ("+25" then "+50": "+75 Cloud
+  sent again while it waits adds to its count ("x5"); up to 8 wait (one more pushes out the oldest). Nimbus' folded tutorial tile steps aside only while a line stands over its place, or
+  hangs under the menu tiles with its shadow less than 6 px over it (736x414: for a one-line line too). Everywhere, a
+  level-up or evolve toast has a pale-gold body, a gold edge and a green inner line and pops in place, and badges the Pets
+  tile (the Index-found one the Index tile) with a red "!" and one gold pulse, also when the "!" is already up (one pulse
+  for a burst); a refusal never does; toasts are never buttons. Cloud Token gains add up into one line ("+25" then "+50": "+75 Cloud
   Tokens"); other repeats still add "x2". Held upright, on a tablet and on a PC the column
   keeps its place, inside the screen, never on the between-round card's Leave (a toast with no room above it waits and
   shows once the card has gone, every one of a round's toasts in the order they came; the toasts that do fit stay).

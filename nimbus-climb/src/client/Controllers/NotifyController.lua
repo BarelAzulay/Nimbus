@@ -134,9 +134,18 @@ local STRIP = {
 	Air = 6,
 	Edge = 2,
 	Pad = 5, -- over and under the text row (the lip under the bottom one)
-	Side = 6, -- left and right (the approved mock-up: the chip 7 px in, the text 6 px after it, at 0.8)
-	Chip = 22,
-	ChipGap = 6,
+	Side = 5, -- left and right
+	-- (lane hc-toast33 fix round 4) the approved picture's chip: 20 screen px with a 1 px wood edge (its ink 3 px in, the text 3 px
+	-- after it), so an 18 px pixel icon stands whole inside it: on a 22 px chip (17.6 on screen) the coin, the tick and the bulb
+	-- ran over the wood edge
+	Chip = 25,
+	ChipEdge = 1,
+	ChipGap = 5,
+	-- a reward's sparkle: 9 px (one screen px a cell) on the chip's top-right corner, its centre `SparkDX`, `SparkDY` design px
+	-- from it: clear of the coin's round corner, of the text and inside the line
+	Spark = 9,
+	SparkDX = -1,
+	SparkDY = 2,
 	-- (review C) screen px: the strip's ink past its box (its 2 px edge and its drawn hard shadow), a key's wood edge past its
 	-- box, the kit's air between two inks (stripKeys / toastPlacement)
 	Ink = 6,
@@ -614,6 +623,8 @@ local SL = {
 	CapPlain = 2.0, -- ... any other
 	ManyWait = 4,
 	Menu = nil, -- MenuController (lazy, pcall'd; false = unavailable): SL.flag
+	EndCards = { { "NimbusBattle", "ResultCard" }, { "NimbusDungeonRun", "EndCard" } }, -- { ScreenGui, card }: SL.endCards
+	parts = {}, -- [ScreenGui] = { Found = { [name] = part }, Miss = { [name] = s until it is looked for again } }: SL.part
 	Kit = require(Shared:WaitForChild("SignKit")), -- the tier look's bevel and the whole-px fits
 }
 
@@ -864,6 +875,37 @@ end
 -- TOAST_OBSTACLES and every docked window (NeonKit.OpenDocks: the Care, Arena, Dungeon, Obby and raid gate windows).
 -- (C7 review) second: the shown buttons of the TOAST_KEEP_CLEAR panels, as boxes too (NeonKit: neonKitOf, above
 -- bottomLimitFor). (held calls O2) noGuide: without the tutorial's guide (toastPlacement's fallback)
+-- (lane hc-toast33 fix round 4) the part `name` anywhere in the ScreenGui `gui`, found once and kept while it is in there (the
+-- battle HUD is about 900 parts and SL.watchHomes asks for its top card every frame a line shows). One that is not there is
+-- looked for again when a part of that name comes into the gui, and at most every half second (one named after it was put in)
+function SL.part(gui, name)
+	local rec = SL.parts[gui]
+	if not rec then
+		for old in pairs(SL.parts) do
+			if not old.Parent then
+				SL.parts[old] = nil
+			end
+		end
+		rec = { Found = {}, Miss = {} }
+		SL.parts[gui] = rec
+		gui.DescendantAdded:Connect(function(d)
+			rec.Miss[d.Name] = nil
+		end)
+	end
+	local obj = rec.Found[name]
+	if obj and obj.Name == name and obj:IsDescendantOf(gui) then
+		return obj
+	end
+	local now = os.clock()
+	if rec.Miss[name] and now < rec.Miss[name] then
+		return nil
+	end
+	obj = gui:FindFirstChild(name, true)
+	rec.Found[name] = obj
+	rec.Miss[name] = (not obj) and now + 0.5 or nil
+	return obj
+end
+
 local function toastObstacles(noGuide)
 	local out, keep = {}, {}
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -893,7 +935,7 @@ local function toastObstacles(noGuide)
 	end
 	-- the shown panel `name` of the shown ScreenGui `guiName` in `gui`, and its gui's y shift into gui px
 	local function panelIn(gui, guiName, name, yielded)
-		local obj = gui.Name == guiName and gui:IsA("ScreenGui") and gui.Enabled and gui:FindFirstChild(name, true)
+		local obj = gui.Name == guiName and gui:IsA("ScreenGui") and gui.Enabled and SL.part(gui, name)
 		if obj and obj:IsA("GuiObject") and shownUpTo(obj, gui, yielded) then
 			return obj, gui.IgnoreGuiInset and -inset or 0
 		end
@@ -909,7 +951,7 @@ local function toastObstacles(noGuide)
 	local beside, watch = docks[1] ~= nil, false
 	if not beside and not noGuide then
 		local battle = playerGui:FindFirstChild("NimbusBattle")
-		local top = battle and battle:IsA("ScreenGui") and battle.Enabled and battle:FindFirstChild("TopCard", true)
+		local top = battle and battle:IsA("ScreenGui") and battle.Enabled and SL.part(battle, "TopCard")
 		watch = (top and top:IsA("GuiObject") and top:GetAttribute("WatchDock") == true and shownUpTo(top, battle)) == true
 		beside = watch
 	end
@@ -1062,7 +1104,7 @@ local function stripKeys()
 		end
 	end
 	local battle = playerGui:FindFirstChild("NimbusBattle")
-	add(battle, battle and battle:FindFirstChild("Commands", true))
+	add(battle, battle and SL.part(battle, "Commands"))
 	local mobile = playerGui:FindFirstChild("MobileControls")
 	add(mobile, mobile)
 	return out
@@ -1112,7 +1154,7 @@ function SL.topCard()
 	if not (gui and gui:IsA("ScreenGui") and gui.Enabled) then
 		return nil
 	end
-	local top = gui:FindFirstChild("TopCard", true)
+	local top = SL.part(gui, "TopCard")
 	if not (top and top:IsA("GuiObject")) then
 		return nil
 	end
@@ -1131,6 +1173,31 @@ function SL.topCard()
 	return { X0 = p.X, Y0 = p.Y + dy, X1 = p.X + s.X, Y1 = p.Y + s.Y + dy }
 end
 
+-- (lane hc-toast33 fix round 4) the shown cards a fight ends with (SL.EndCards: the raid's, the duel's and the ring run's result
+-- card, the Dungeon's end card), gui px, with the hard shadow they draw to the right and under them. For the slim line only:
+-- the column's cards stand where they stood (toastObstacles does not name them)
+function SL.endCards()
+	local out = {}
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	for _, spec in ipairs(playerGui and SL.EndCards or {}) do
+		local gui = playerGui:FindFirstChild(spec[1])
+		local card = gui and gui:IsA("ScreenGui") and gui.Enabled and SL.part(gui, spec[2]) or nil
+		local cur = card
+		while cur and cur ~= gui do
+			if cur:IsA("GuiObject") and not cur.Visible then
+				card = nil
+			end
+			cur = cur.Parent
+		end
+		if card and card:IsA("GuiObject") and card.AbsoluteSize.X > 4 and card.AbsoluteSize.Y > 4 then
+			local dy = gui.IgnoreGuiInset and -topInset() or 0
+			local p, s = card.AbsolutePosition, card.AbsoluteSize
+			out[#out + 1] = { X0 = p.X - STRIP.Edge, Y0 = p.Y + dy - STRIP.Edge, X1 = p.X + s.X + STRIP.Shadow, Y1 = p.Y + s.Y + dy + STRIP.Shadow }
+		end
+	end
+	return out
+end
+
 -- (lane hc-toast33) the menu tiles' box and the bottom of their ink (their wood edges, lips and drawn shadows), gui px:
 -- { X0, Y0, X1, Y1, InkY1 }, else nil (the column hidden or folded away)
 function SL.menuBox()
@@ -1139,7 +1206,7 @@ function SL.menuBox()
 	if not (gui and gui:IsA("ScreenGui") and gui.Enabled) then
 		return nil
 	end
-	local column = gui:FindFirstChild("MenuColumn", true)
+	local column = SL.part(gui, "MenuColumn")
 	if not (column and column:IsA("GuiObject")) then
 		return nil
 	end
@@ -1281,10 +1348,10 @@ end
 
 -- (lane hc-toast33 fix round 1) everything a slim line keeps off, boxes in gui px { X0, Y0, X1, Y1 }: the live panels, the
 -- menu tiles and the docked windows (toastObstacles; its TOAST_KEEP_CLEAR buttons too), the battle and touch keys, the HUD's
--- two top corners and the shown vitals bar (docks: not one of them covers, SL.vitalsBox)
+-- two top corners, the shown vitals bar (docks: not one of them covers, SL.vitalsBox) and the card a fight ends with
 function SL.things(noGuide, docks)
 	local list, keep = toastObstacles(noGuide)
-	for _, more in ipairs({ keep, stripKeys() }) do
+	for _, more in ipairs({ keep, stripKeys(), SL.endCards() }) do
 		for _, b in ipairs(more) do
 			list[#list + 1] = b
 		end
@@ -1442,6 +1509,11 @@ function SL.slot(noGuide)
 	best = best or SL.find(docks)
 	local clear = best ~= nil
 	best = best or spots[1]
+	-- (fix round 4) beside the card a fight ends with: a line left of it would slide in over it from the screen's right edge
+	local past = false
+	for _, b in ipairs(SL.endCards()) do
+		past = past or (b.X1 > vp.X - best.Right - best.Width * k and b.Y1 > best.Top and b.Y0 < best.Top + (STRIP.H + SL.Row) * k)
+	end
 	return {
 		Top = best.Top,
 		Right = best.Right,
@@ -1454,7 +1526,7 @@ function SL.slot(noGuide)
 		-- (fix round 2: over a bar or a key after all, never the taller box)
 		MaxLines = clear and (best.Lines or 2) or 1,
 		Thin = best.Thin,
-		InPlace = docks[1] ~= nil or nil, -- (a slide in or out would cross the docked window)
+		InPlace = docks[1] ~= nil or past or nil, -- (a slide in or out would cross the docked window, the end card)
 		Clear = clear, -- (it meets nothing a line keeps off)
 	}
 end
@@ -1499,7 +1571,7 @@ end
 
 -- (lane hc-toast33) the slim line re-homes on the frame a window docks or goes, or the watch card comes or goes (the column's
 -- 0.5 s follow came up to 4 frames late: the line stood over a docking Food Machine). Only while a toast shows on a phone; a
--- count and a flag compared, no search
+-- count, a flag and a box compared, no search (SL.part)
 function SL.watchHomes()
 	if #toasts == 0 or not SL.phone() then
 		SL.lastHomeKey = nil
@@ -1512,6 +1584,10 @@ function SL.watchHomes()
 		n = (ok and type(list) == "table") and #list or 0
 	end
 	local key = n .. (SL.topCard() and "c" or "") .. (footFree() and "f" or "")
+	-- (fix round 4) the card a fight ends with: come, gone or moved (the Dungeon's moves when the wallet comes back)
+	for _, b in ipairs(SL.endCards()) do
+		key = key .. string.format("e%d,%d,%d,%d", b.X0, b.Y0, b.X1, b.Y1)
+	end
 	local now = os.clock()
 	if SL.lastHomeKey ~= nil and key ~= SL.lastHomeKey then
 		SL.settleUntil = now + SL.Settle -- (the menu tiles step aside, the window slides in: placed each frame meanwhile)
@@ -1649,36 +1725,52 @@ function SL.wrap(text, room)
 	return lines
 end
 
--- (lane hc-toast33) `lines` end on one lone word under a line of 3 or more words
+-- (lane hc-toast33) `lines` end on one lone word under a line of 3 or more words. (fix round 4) A last word in brackets is no
+-- lone word: "Berry Farm is now Lv 8! / (-$3.1K)" is two whole parts
 function SL.lone(lines)
 	local n = #lines
-	return n >= 2 and select(2, lines[n]:gsub("%S+", "")) == 1 and select(2, lines[n - 1]:gsub("%S+", "")) >= 3
+	return n >= 2 and select(2, lines[n]:gsub("%S+", "")) == 1 and not string.find(lines[n], "^%b()$") and select(2, lines[n - 1]:gsub("%S+", "")) >= 3
+end
+
+-- (lane hc-toast33 fix round 4) a line ends on "Lv" and its number starts the next one
+function SL.lvSplit(lines)
+	for i = 1, #lines - 1 do
+		if string.find(" " .. lines[i], "%sLv$") and string.find(lines[i + 1], "^%d") then
+			return true
+		end
+	end
+	return false
 end
 
 -- (lane hc-toast33, S15 #51) the design px (0 .. limit) a label of `room` narrows so its last line is not one lone word under
--- a line of 3 or more words, its `count` lines kept; 0 when there is none or no narrowing gives one. (fix round 1) By the
--- toast's own face (SL.width), and only where the wrap so read has the `count` lines the label has; the smallest narrowing that
--- holds SL.LoneTol px each way, so the label's own rounding cannot turn it into the lone word it is for
+-- a line of 3 or more words (and, fix round 4, no "Lv" stands apart from its number), its `count` lines kept; 0 when there is
+-- none or no narrowing gives one. (fix round 1) By the toast's own face (SL.width), and only where the wrap so read has the
+-- `count` lines the label has; the smallest narrowing that holds SL.LoneTol px each way, so the label's own rounding cannot
+-- turn it into the lone word it is for
 function SL.loneNarrow(text, room, limit, count)
 	local lines = SL.wrap(text, room)
 	count = count or #lines
-	if #lines ~= count or not SL.lone(lines) then
+	local split = SL.lvSplit(lines)
+	if #lines ~= count or not (split or SL.lone(lines)) then
 		return 0
 	end
+	local mended = nil -- (the smallest one that brings "Lv" to its number and leaves a lone word: only where none mends both)
 	for cut = 1, math.floor(limit) do
-		local good = true
+		local good, whole = true, true
 		for _, off in ipairs({ 0, -SL.LoneTol, SL.LoneTol }) do
 			local again = SL.wrap(text, room - cut + off)
 			if #again > count then
-				return 0 -- (narrower only takes more lines)
+				return mended or 0 -- (narrower only takes more lines)
 			end
-			good = good and #again == count and not SL.lone(again)
+			whole = whole and #again == count and not SL.lvSplit(again)
+			good = good and whole and not SL.lone(again)
 		end
 		if good then
 			return cut
 		end
+		mended = mended or (split and whole and cut) or nil
 	end
-	return 0
+	return mended or 0
 end
 
 -- (lane hc-toast33) whether the slim line's 2-line box at `place` meets nothing its 1-line box does not (owner decision 39:
@@ -1778,6 +1870,27 @@ function SL.options(text, suffix, place, wrap)
 	return out
 end
 
+-- (lane hc-toast33 fix round 4) a reward's sparkle on the chip's top-right corner: the column's own (18 px, SPARKLE_X; its card
+-- moves it when it is sized, SL.sizeText), or the slim line's small one (STRIP.Spark). The 18 px one lay on the coin and its tip
+-- poked through the line's edge. Made again at its size when the look changes, as see-through as the one it takes over from
+function SL.spark(toast, strip)
+	local px = strip and STRIP.Spark or TOAST_GLYPH
+	if not toast.SparkleHolder or toast.SparklePx == px then
+		return
+	end
+	local a = toast.Sparkle.TextTransparency
+	toast.SparkleHolder:Destroy()
+	toast.SparkleX = strip and STRIP.SparkDX or SPARKLE_X
+	toast.SparklePx = px
+	toast.SparkleHolder, toast.Sparkle = PixelCrisp.Icon(toast.Icon, "sparkle", px, SIGN.GoldDeep, {
+		Name = "Sparkle",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, toast.SparkleX, 0, strip and STRIP.SparkDY or 2),
+		ZIndex = 3,
+	})
+	toast.Sparkle.TextTransparency = a
+end
+
 -- (lane hc-toast33) the slim line's label and card for option `o`: its rows (STRIP.H + (lines - 1) * SL.Row), its label
 -- narrowed for a lone last word, wrapped by the label itself (no inserted line break)
 function SL.size(toast, o)
@@ -1798,7 +1911,17 @@ end
 
 -- (lane hc-toast33) the slim line's text and rows: the first option whose label holds it whole (TextFits; the guard when the
 -- real wrap is looser or stricter than the measure), else the last (the word-end cut). Sets SlimLines
+-- (fix round 4) toast.Applying meanwhile: the toast's own TextBounds handler (buildToast) leaves it alone, whenever the signal fires
 function SL.apply(toast, place)
+	toast.Applying = true
+	local ok, err = pcall(SL.pick, toast, place)
+	toast.Applying = nil
+	if not ok then
+		error(err, 0)
+	end
+end
+
+function SL.pick(toast, place)
 	local label, card = toast.Label, toast.Card
 	if not (label and card) then
 		return
@@ -2529,15 +2652,12 @@ local function styleToast(toast, strip, place)
 	if icon then
 		local c = strip and STRIP.Chip or TOAST_ICON
 		icon.Size = UDim2.fromOffset(c, c)
+		local e = strip and STRIP.ChipEdge or TOAST_EDGE
+		if toast.IconStroke and toast.IconStroke:GetAttribute("CrispEdge") ~= e then
+			PixelCrisp.Edge(toast.IconStroke, e)
+		end
 	end
-	-- (lane hc-toast33, render check head2 R1) a slim line's 22 px chip and 6 px gap: the reward sparkle (18 px at the phone's
-	-- crisp size) sits 8 design px further in, on the chip's corner, or its tip lay on the text's first glyph ("+25"); the
-	-- column's card sets its own again when sized (sizeToastText)
-	local sh = toast.SparkleHolder
-	if sh and strip and toast.SparkleX ~= SPARKLE_X - 8 then
-		toast.SparkleX = SPARKLE_X - 8
-		sh.Position = UDim2.new(1, SPARKLE_X - 8, 0, 2)
-	end
+	SL.spark(toast, strip)
 	label.Position = UDim2.new(0, strip and (STRIP.Chip + STRIP.ChipGap) or (TOAST_ICON + 10), 0, 0)
 	-- (lane hc-toast33) a slim line wraps itself (up to 2 lines, SL.apply) and is never cut by the label: its form is whole
 	label.TextWrapped = true
@@ -3205,6 +3325,7 @@ function SL.petLine(source, duration)
 		if text and (fed or not others) then
 			live.Source = text
 			live.Text = truncateText(toastWords(text), MAX_TOAST_CHARS)
+			live.Count = 1 -- (fix round 4) the older level's "x2" (two pets of one name) is not the newer one's
 			live.Card:SetAttribute("StripOf", live.Text)
 			refreshToastText(live)
 			live.Card.BackgroundColor3 = SIGN.Selected -- (the repeat's flash)
@@ -3224,6 +3345,7 @@ function SL.petLine(source, duration)
 		local text = merged(entry.Source)
 		if text then
 			entry.Source = text
+			entry.Count = nil -- (fix round 4)
 			entry.Duration = math.max(tonumber(entry.Duration) or 0, duration)
 			entry.Until = os.clock() + WAIT_SECONDS
 			return true
@@ -3332,13 +3454,14 @@ local function buildToast(text, kind)
 
 	local toast = {
 		Slot = slot, Card = card, Stroke = stroke, Lip = lip, Icon = icon, IconStroke = iconStroke, IconLip = iconLip,
-		IconGlyph = glyph, IconHolder = holder, Sparkle = sparkle, SparkleHolder = sparkleHolder, SparkleX = SPARKLE_X, Label = label,
+		IconGlyph = glyph, IconHolder = holder, Sparkle = sparkle, SparkleHolder = sparkleHolder, SparkleX = SPARKLE_X, SparklePx = TOAST_GLYPH, Label = label,
 		Text = text, Kind = kindName, Count = 1,
 		Dead = false, Expiry = 0, Color = color, Truncate = label.TextTruncate,
 		Face = SIGN.Tile, -- (lane hc-toast33) the face a repeat's flash comes back to
 	}
 	-- (lane hc-toast33, owner decision 39 part 2) a level-up / evolve toast: the tier look (SL.paintTier)
-	if SL.tier(text) then
+	-- (fix round 4) never a refusal ("Biscuit Bear evolves at level 20"): no gold, no pop, no badge on Pets (SL.flag)
+	if kindName ~= "bad" and SL.tier(text) then
 		toast.Tier = true
 		toast.Face = SIGN.Selected
 		SL.paintTier(toast)
@@ -3354,7 +3477,8 @@ local function buildToast(text, kind)
 	label:GetPropertyChangedSignal("TextBounds"):Connect(function()
 		-- (lane hc-toast33) not while the tier pop scales the card: its whole-px snap at each pop scale moved the text row,
 		-- which moved TextBounds, without end (SL.pop sizes it once the pop is over)
-		if not toast.Dead and not toast.Popping then
+		-- (fix round 4) nor while SL.apply tries its options on the label: a resize here put the last option's rows back under the next
+		if not toast.Dead and not toast.Popping and not toast.Applying then
 			if toast.Strip then
 				SL.refit(toast)
 			end
@@ -3459,6 +3583,9 @@ local function addToast(text, kind, duration, seq, count)
 				entry.Seq = waiting[at].Seq
 			end
 			table.insert(waiting, at, entry)
+			if kindName == "bad" and seq == nil then
+				playSfx("Error") -- (fix round 4) it answers the tap: now, not when the line has its turn (then it is silent)
+			end
 			while #waiting > MAX_TOASTS + WAIT_MAX + (#toasts == 0 and 1 or 0) do -- (between two lines the next one waits too)
 				SL.dropOne()
 			end
@@ -3483,8 +3610,9 @@ local function addToast(text, kind, duration, seq, count)
 	toast.Expiry = toast.Born + duration -- (C7 review) its time to wait with, should trimToasts send it to wait at once
 	toast.Source = source -- (C4) re-worded on a change of device (rewordToasts)
 	toast.Seq = seq or toastSerial -- (C7 review 3) its place in the waiting queue: a toast that waited keeps the one it came with
-	if kindName == "bad" then
-		playSfx("Error") -- a refused action (a NEW "bad" toast; its merged repeats stay silent; Config MinGap 1 s)
+	if kindName == "bad" and seq == nil then
+		playSfx("Error") -- a refused action (a NEW "bad" toast; its merged repeats stay silent; Config MinGap 1 s); not one back
+		-- from the queue: it sounded when it was sent
 	end
 	table.insert(toasts, toast)
 	-- never more than MAX_TOASTS (and never further down than the screen allows): the oldest leave first

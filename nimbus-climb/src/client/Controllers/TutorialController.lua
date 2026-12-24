@@ -166,6 +166,11 @@ local K = {
 	COVER_EVERY = 0.15, -- (C17 review) seconds between two reads of a covering window's ink over the guide (Cover.underWindow)
 	DOCK_WAIT = 1, -- (held-calls O2, stand-in gate 2) at most this long out of sight while a closed window's dock is still listed
 	TOAST_AIR = 4, -- (held-calls O2, owner decision 31) screen px of ink a toast card keeps off the lone tile, else it steps aside
+	-- (lane hc-toast33 fix round 4, the pitch's room table: at 736 x 414 a one-line line's drawn shadow ends 3.7 px over the tile,
+	-- "under the 6 px air, so it steps aside for 1 line too") for NotifyController's slim line under the menu tiles beside a docked
+	-- window (SlimHome "dock"): the air from its hard shadow, and that shadow past its wood edge
+	SLIM_AIR = 6,
+	SLIM_SHADOW = 4,
 	-- (pitch4 hc-fold fix round 2) s the tile stays aside after the last card over it has gone while a toast waits to come back
 	-- (NotifyController brings it ~0.1 s after the slot goes): no one-frame flash of the tile between two toasts over it
 	YIELD_HOLD = 0.2,
@@ -5248,12 +5253,13 @@ function R.toastYield()
 				return false
 			end
 			local r = inkRect(card)
+			local over = card:GetAttribute("SlimHome") == "dock" and K.SLIM_AIR + K.SLIM_SHADOW or a -- (the air the tile keeps under it)
 			-- (fix round 1 of the Opus stand-in gate) a card sliding out (NotifyController's Leaving) sweeps to the screen's right
 			-- edge: the tile right of it (beside the watch card) steps aside as it starts, not a frame after it is over it.
 			-- (Fix round 2) not a card that goes in its place (InPlace: its slide would have crossed the tile)
 			local x1 = (card:GetAttribute("Leaving") == true and card:GetAttribute("InPlace") ~= true) and math.huge or r.x1
 			for _, dx in ipairs({ 0, card.AbsolutePosition.X - slot.AbsolutePosition.X }) do
-				if r.x0 - dx < place.x1 + a and place.x0 - a < x1 - dx and r.y0 < place.y1 + a and place.y0 - a < r.y1 then
+				if r.x0 - dx < place.x1 + a and place.x0 - a < x1 - dx and r.y0 < place.y1 + a and place.y0 - over < r.y1 then
 					return true
 				end
 			end

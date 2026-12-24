@@ -923,6 +923,9 @@ local function clientScenarios()
 				-- toast's empty slot at the top of the list for 0.4 s, so the reward toast went 88 px down (over the Leave's
 				-- rows) and back. As send() would, 1.15 s in all, looked at 0.05, 0.2 and 0.35 s after the level-up arrives
 				local r0 = toastWith(REWARD) and rect(toastWith(REWARD).Card)
+				-- (hc-toast33 fix round 4: read from the reward's own card, before the level-up is sent; read from whether the level-up
+				-- already showed, a build with no caps at all fell into the column's branch and passed)
+				local slim0 = toastWith(REWARD) ~= nil and toastWith(REWARD).Card:GetAttribute("SlimHome") ~= nil
 				KC.toClient("Notify", LEVEL_UP, "good", 8)
 				local moved = {}
 				for _, step in ipairs({ 0.05, 0.15, 0.15 }) do
@@ -934,7 +937,6 @@ local function clientScenarios()
 					end
 				end
 				KC.advance(0.8)
-				local slim0 = toastWith(LEVEL_UP) ~= nil and toastWith(LEVEL_UP).Card:GetAttribute("SlimHome") ~= nil
 				if slim0 then
 					-- (lane hc-toast33, owner decision 39 parts 1 and 4: "2.0 s / 2.5 s cap a toast only while others wait behind it",
 					-- one line at a time) the reward line, shown 2.3 s, is past its 2.0 s cap once the level-up waits: it goes, and the

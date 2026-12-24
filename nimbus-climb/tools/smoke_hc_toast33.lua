@@ -442,15 +442,26 @@ local function clientScenarios()
 		end
 		return lines
 	end
+	-- (fix round 4) a last word in brackets, "(-$3.1K)", is a whole part, no lone word
 	local function loneEnd(lines)
 		local n = #lines
-		return n >= 2 and words(lines[n]) == 1 and words(lines[n - 1]) >= 3
+		return n >= 2 and words(lines[n]) == 1 and not lines[n]:find("^%b()$") and words(lines[n - 1]) >= 3
 	end
-	-- a label `full` design px wide whose text ends on a lone word that a narrowing of up to `most` px mends with room to
-	-- spare (1.5 px each way), its line count kept
+	-- (fix round 4) "Lv" at a line's end, its number on the next line
+	local function lvEnd(lines)
+		for i = 1, #lines - 1 do
+			if (" " .. lines[i]):find("%sLv$") and lines[i + 1]:find("^%d") then
+				return true
+			end
+		end
+		return false
+	end
+	-- a label `full` design px wide whose text ends on a lone word (or, fix round 4, parts "Lv" from its number) that a
+	-- narrowing of up to `most` px mends with room to spare (1.5 px each way), its line count kept
 	local function mendable(text, full, most)
-		local n = #wrapOwn(text, full)
-		if not loneEnd(wrapOwn(text, full)) then
+		local first = wrapOwn(text, full)
+		local n = #first
+		if not (loneEnd(first) or lvEnd(first)) then
 			return false
 		end
 		for cut = 1, math.floor(most) do
@@ -460,7 +471,7 @@ local function clientScenarios()
 				if #again > n then
 					return false
 				end
-				good = good and #again == n and not loneEnd(again)
+				good = good and #again == n and not loneEnd(again) and not lvEnd(again)
 			end
 			if good then
 				return true
@@ -717,6 +728,9 @@ local function clientScenarios()
 			local own = wrapOwn(text, designW(x.Label))
 			if loneEnd(own) and (narrow > 0 or mendable(text, full, full / 2)) then
 				bad[#bad + 1] = fmt("ends on the lone word '%s' by the label's own wrap (label %.1f design px, narrowed %g)", own[#own], designW(x.Label), narrow)
+			end
+			if lvEnd(own) then
+				bad[#bad + 1] = fmt("'Lv' parted from its number: '%s'", table.concat(own, " / "))
 			end
 			if x.Lines == 2 and ownW(text) <= full - 2 then
 				bad[#bad + 1] = fmt("a 2-line box for words that fit one line (%.1f in %.1f design px)", ownW(text), full)
@@ -1544,6 +1558,53 @@ local function clientScenarios()
 	------------------------------------------------------------------------------------------------------------------
 	-- hc_t33_live57
 	------------------------------------------------------------------------------------------------------------------
+	-- (fix round 4) TycoonService's upgrade line at every station's name length and price length
+	local UPGRADES = {}
+	for _, u in ipairs({ { "Vault", 2, "$110K" }, { "Berry Farm", 8, "$3.1K" }, { "Berry Farm", 2, "$70" }, { "Food Machine", 2, "$22K" }, { "Pet Garden", 4, "$1.4K" }, { "Training Place", 2, "$140K" },
+		{ "Training Place", 10, "$1.25M" }, { "Fusion Machine", 2, "$420K" } }) do
+		UPGRADES[#UPGRADES + 1] = fmt("%s is now Lv %d! (-%s)", u[1], u[2], u[3])
+	end
+	-- hc_t33_lv (fix round 4): "Lv" and its number stay on one line on every slim line, and a price in brackets may stand alone:
+	-- "Berry Farm is now Lv 8! / (-$3.1K)", as the column's card broke it
+	S.hc_t33_lv = guarded("hc_t33_lv", function()
+		local two = 0
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 736, 414 }, { 780, 360 }, { 800, 360 }, { 844, 390 } }) do
+			for _, home in ipairs({ "home", "feed", "top" }) do
+				at(sz[1], sz[2], "t33 lv " .. home, function(tag)
+					withTutorial("off", function()
+						if home == "home" then
+							KC.toClient("OpenPanel", "Home", {})
+						elseif home ~= "top" then
+							WINDOWS[home]()
+						end
+						KC.advance(1.5)
+						local bad = {}
+						for i, text in ipairs(UPGRADES) do
+							for _, n in ipairs({ 1, 2 }) do -- (with its "x2" too)
+								for _ = 1, n do
+									KC.toClient("Notify", text, "good", 6)
+								end
+								KC.advance(0.9)
+								local x = toasts()[1]
+								local rows = x and x.Label and wrapOwn(x.Text, designW(x.Label)) or {}
+								two = two + (#rows == 2 and 1 or 0)
+								if not x or not x.Slim or lvEnd(rows) or not x.Text:find("Lv %d+!") or (n == 1 and x.Text ~= text) then
+									bad[#bad + 1] = "'" .. table.concat(rows, " / ") .. "'"
+								elseif i == 2 and #rows == 2 and n == 1 and rows[2] ~= "(-$3.1K)" then
+									bad[#bad + 1] = "'" .. table.concat(rows, " / ") .. "', want 'Berry Farm is now Lv 8! / (-$3.1K)'"
+								end
+								clear()
+							end
+						end
+						T.check(#bad == 0, tag .. ": every station's upgrade line is whole, its 'Lv' beside its number", table.concat(bad, ", "))
+					end)
+				end)
+			end
+		end
+		T.check(two >= 20, "t33 lv: (the check can fail) at least 20 of those lines take 2 lines", tostring(two))
+		KC.flushErrors("hc_t33_lv")
+	end)
+
 	S.hc_t33_live57 = guarded("hc_t33_live57", function()
 		local src = readFile("tools/smoke_pt_a.lua") or ""
 		local pos, missing = 1, {}
@@ -1599,6 +1660,10 @@ local function clientScenarios()
 		for _, s in ipairs(LIVE) do
 			corpus[#corpus + 1] = s
 		end
+		-- (fix round 4) the home stations' upgrades: "Lv" stays with its number on a card too
+		for _, u in ipairs(UPGRADES) do
+			corpus[#corpus + 1] = u
+		end
 		local found = 0
 		for _, c in ipairs({ { 1280, 720, false }, { 1920, 1080, false }, { 1024, 768, true }, { 390, 844, true }, { 360, 640, true } }) do
 			atClient(c[1], c[2], c[3], "t33 lone word", function(tag)
@@ -1625,6 +1690,8 @@ local function clientScenarios()
 								misses[#misses + 1] = fmt("%d '%s' is cut: '%s' in a %.0f px row (narrow %g)", i, x.Text, table.concat(now, " / "), x.Label.AbsoluteSize.Y, narrow)
 							elseif #now > #full then
 								misses[#misses + 1] = fmt("%d the narrowing (%g) takes a line more: '%s' of '%s'", i, narrow, table.concat(now, " / "), table.concat(full, " / "))
+							elseif lvEnd(now) and (fixable or not lvEnd(full)) then
+								misses[#misses + 1] = fmt("%d 'Lv' parted from its number: '%s'", i, table.concat(now, " / "))
 							elseif loneEnd(now) and (fixable or narrow > 0) then
 								misses[#misses + 1] = fmt("%d '%s' ends on '%s' (narrow %.1f; label %.1f design px)", i, x.Text, now[#now], narrow, wNow)
 							end
@@ -1813,6 +1880,37 @@ local function clientScenarios()
 					end)
 				end)
 			end
+		end
+		-- (fix round 4) a refusal is never a celebration, whatever its words say: the stone face, no pop, no badge on Pets
+		for _, w in ipairs({ { 640, 360 }, { 1280, 720 } }) do
+			local run = w[1] == 640 and at or function(a, b, l, f)
+				atClient(a, b, false, l, f)
+			end
+			run(w[1], w[2], "t33 tier refusal", function(tag)
+				withTutorial("off", function()
+					local menu = pg():FindFirstChild("NimbusMenu")
+					local pets = menu and menu:FindFirstChild("Entry_Pets", true)
+					local b = pets and pets:FindFirstChild("Badge", true)
+					for _, text in ipairs({ "Biscuit Bear evolves at level 20 (Lv 4 now)", "Biscuit Bear is fully evolved", "Could not evolve right now, try again" }) do
+						if b then
+							b.Visible = false
+						end
+						KC.toClient("Notify", text, "bad", 3)
+						local popped = false
+						for _ = 1, 12 do
+							KC.advance(FRAME)
+							local x = toasts()[1]
+							popped = popped or (x ~= nil and x.Card:FindFirstChild("FxScale") ~= nil)
+						end
+						KC.advance(0.5)
+						local x = toasts()[1]
+						local bad = x and plainLook(x.Card) or { "no line" }
+						T.check(#bad == 0 and not popped and b ~= nil and not b.Visible, tag .. " '" .. text .. "': a plain red-X line: no gold, no pop, no badge on Pets",
+							table.concat(bad, "; ") .. fmt(" pop %s, badge %s", tostring(popped), tostring(b and b.Visible)))
+						clear()
+					end
+				end)
+			end)
 		end
 		KC.flushErrors("hc_t33_tier")
 	end)
@@ -2031,7 +2129,17 @@ local function clientScenarios()
 						T.check(over, tag .. ": the ring is painted under the tile's badge", fmt("ring ZIndex %s, the badge's %s %s", tostring(ring.ZIndex), tostring(branch and branch.Name), tostring(branch and branch.ZIndex)))
 						local rr = rect(ring)
 						local tr = rect(pets)
-						T.check(near(tr.X - rr.X, 4, 0.5) and near(rr.R - tr.R, 4, 0.5), tag .. ": the ring 2 px wide, 2..4 px outside the tile", show(rr) .. " tile " .. show(tr))
+						T.check(near(tr.X - rr.X, 4, 0.5) and near(rr.R - tr.R, 4, 0.5), tag .. ": the ring 2..4 px outside the tile", show(rr) .. " tile " .. show(tr))
+						local thin = {}
+						for _, n in ipairs({ "T", "B", "L", "R" }) do -- (fix round 4: its strips' own width was never read)
+							local p = ring:FindFirstChild(n)
+							local q = p and rect(p)
+							local wide = q and ((n == "T" or n == "B") and q.B - q.Y or q.R - q.X) or 0
+							if not near(wide, 2, 0.05) then
+								thin[#thin + 1] = fmt("%s %.2f px", n, wide)
+							end
+						end
+						T.check(#thin == 0, tag .. ": the ring's four strips are 2 px wide", table.concat(thin, ", "))
 						for _, t in ipairs(menuTiles()) do
 							if t.Obj ~= pets and not t.Obj:IsDescendantOf(pets) and not pets:IsDescendantOf(t.Obj) then
 								local a = air(rr, t.Ink)
@@ -2110,8 +2218,22 @@ local function clientScenarios()
 						ringSeen = ringSeen or (r ~= nil and shown(r))
 					end
 					local gui = pg():FindFirstChild("NimbusMenu")
-					local tabBadge = gui and find(gui, "TabBadge")
-					T.check(not ringSeen and (tabBadge == nil or shown(tabBadge)), tag .. ": with the column folded the tab's badge shows and no ring runs",
+					-- (fix round 4: it looked for a part "TabBadge", which there is not, and passed with none) the tab's own Badge: the one
+					-- in no tile
+					local tabBadge = nil
+					for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+						if d.Name == "Badge" and d:IsA("GuiObject") then
+							local inTile, cur = false, d
+							while cur and cur ~= gui do
+								inTile = inTile or cur.Name:sub(1, 6) == "Entry_" or cur.Name:sub(1, 5) == "Gear_"
+								cur = cur.Parent
+							end
+							if not inTile then
+								tabBadge = d
+							end
+						end
+					end
+					T.check(not ringSeen and tabBadge ~= nil and shown(tabBadge), tag .. ": with the column folded the tab's badge shows and no ring runs",
 						fmt("ring %s, tab badge %s", tostring(ringSeen), tostring(tabBadge and shown(tabBadge))))
 					MC.SetColumnCollapsed(false)
 					-- (fix round 1) the pulse owed while the tile was folded away runs once it shows
@@ -2150,6 +2272,61 @@ local function clientScenarios()
 					local bi = ink(b)
 					T.check(near(bi.X, 119.1, 1) and near(bi.Y, 107, 1), tag .. ": the Index badge at 119.1,107 (+-1)", show(bi))
 				end
+			end)
+		end)
+		-- (fix round 4) the order the server sends them: the profile sync puts the Index badge up, then the toast comes: it pulses all
+		-- the same. A level-up pulses Pets with its badge already up (page part 3: "After a level-up or evolve, the Pets tile gets a small
+		-- red '!' badge and pulses a few times"), and a level-up that waits badges nothing before it shows
+		at(640, 360, "t33 badge order", function(tag)
+			withTutorial("off", function()
+				local IC, St = client("Controllers/IndexController"), client("State")
+				local idx, pets = entryRoot("Index"), entryRoot("Pets")
+				local bi, bp = badgeOf(idx), badgeOf(pets)
+				local function pulses(root, seconds)
+					local n, was = 0, false
+					for _ = 1, math.floor(seconds / FRAME) do
+						KC.advance(FRAME)
+						local on = root:GetAttribute("Pulsing") == true
+						n = n + ((on and not was) and 1 or 0)
+						was = on
+					end
+					return n
+				end
+				local real = IC and IC.ClaimableCount
+				if T.check(type(real) == "function" and St ~= nil and St.Changed ~= nil and bi ~= nil and bp ~= nil, tag .. ": (setup) the Index's count, the profile's signal, the two tiles") then
+					local count = 0
+					IC.ClaimableCount = function()
+						return count
+					end
+					St.Changed:Fire()
+					KC.advance(8)
+					local before = bi.Visible
+					count = 1
+					St.Changed:Fire()
+					KC.advance(0.1)
+					T.check(before == false and bi.Visible, tag .. ": (setup) the sync alone puts the Index badge up")
+					send("index", 5)
+					local n = pulses(idx, 4)
+					T.check(n == 1 and bi.Visible, tag .. ": the Index line after the sync still gives the pulse", fmt("%d pulse run(s)", n))
+					IC.ClaimableCount = real
+					St.Changed:Fire()
+				end
+				clear()
+				KC.advance(8)
+				bp.Visible = true -- (a new pet's badge)
+				send("lv", 3)
+				local n = pulses(pets, 6)
+				T.check(n == 1 and bp.Visible, tag .. ": a level-up pulses Pets with its badge already up", fmt("%d pulse run(s)", n))
+				clear()
+				KC.advance(8)
+				bp.Visible = false
+				send("cp", 3)
+				KC.advance(0.3)
+				send("lv", 3)
+				KC.advance(0.5)
+				local early = bp.Visible
+				KC.advance(3)
+				T.check(not early and bp.Visible, tag .. ": a level-up that waits badges Pets when it shows, not before", fmt("early %s, then %s", tostring(early), tostring(bp.Visible)))
 			end)
 		end)
 		KC.flushErrors("hc_t33_badge")
@@ -2201,15 +2378,106 @@ local function clientScenarios()
 		KC.flushErrors("hc_t33_no_tap")
 	end)
 
+	-- (fix round 4) a fight as BattleService sends it (smoke_hc_fight.lua's battle, short): mode "Raid" | "Ring" | "Duel"; watch: seen
+	-- from the stands. -> { Id, Hold() (its card stays: the same snapshot again), End(payload), Stop() }, or nil
+	local fightNo = 0
+	local function fightOf(mode, watch)
+		local Sim, BCat, PetCatalog = shared("BattleSim"), shared("BattleCatalog"), shared("PetCatalog")
+		if not (Sim and BCat and PetCatalog) then
+			return nil
+		end
+		local function team(skip, level)
+			local out = {}
+			for _, def in ipairs(PetCatalog.Pets or {}) do
+				if type(def.Special) == "table" and def.Role == "Combat" and def.Rarity ~= "Secret" and not def.EventOnly then
+					if skip > 0 then
+						skip = skip - 1
+					elseif #out < 3 then
+						out[#out + 1] = { Key = def.Id, PetId = def.Id, Level = level + 2 * #out, Tier = "Normal", Slot = #out + 1, Xp = 100, XpNext = 6000 }
+					end
+				end
+			end
+			return out
+		end
+		fightNo = fightNo + 1
+		local id, me = fmt("hct33_%s_%d", mode, fightNo), lp.UserId
+		local first = { Owner = watch and 79 or me, Side = 1, Pets = team(0, 30), Auto = true }
+		local setup, extra = { Seed = 11, Id = id, Mode = mode, Teams = { first } }, {}
+		if mode == "Raid" then
+			setup.Boss = "storm_titan"
+			setup.Teams[2] = { Owner = 77, Side = 1, Pets = team(2, 26), Auto = true }
+			setup.Teams[3] = { Owner = 78, Side = 1, Pets = team(4, 28), Auto = true }
+			extra.Raid = { Tier = "Starter", BossId = "storm_titan" }
+		elseif mode == "Duel" then
+			setup.Teams[2] = { Owner = 78, Side = 2, Pets = team(3, 30), Auto = true }
+		else
+			setup.Round, setup.Zone, setup.TimeLimit = 3, { X = 44, Z = 44 }, 90
+			setup.Teams[2] = BCat.ChampionTeam(3, 7)
+			local ch = setup.Teams[2].Champion or {}
+			extra.Ring = { Round = 3, Best = 12, Start = 1, Champion = { PetId = ch.PetId, Level = ch.Level, Tier = ch.Tier, Boss = ch.Boss == true, Name = ch.Name } }
+		end
+		local sim = Sim.new(setup)
+		if not sim then
+			return nil
+		end
+		local d = sim:Describe()
+		d.BattleId, d.T, d.Side, d.Spectator = id, sim:Time(), watch and 0 or 1, watch == true
+		d.Zone = { CFrame = CFrame.new(0, 300, 0), Size = Vector3.new(d.Zone.X, 30, d.Zone.Z), X = d.Zone.X, Z = d.Zone.Z }
+		d.Names = { [tostring(me)] = lp.Name, ["77"] = "Buddy", ["78"] = "Rival", ["79"] = "Mia" }
+		for k, v in pairs(extra) do
+			d[k] = v
+		end
+		if not watch then
+			local mine = sim:TeamOf(me)
+			d.Team = { Fighter = mine.Fighter, Bench = mine.Bench, Lives = mine.Lives, Speed = mine.Speed,
+				Cooldowns = { Element = mine.Cooldowns.Element, Dash = mine.Cooldowns.Dash, Swap = mine.Cooldowns.Swap, Buff = {} } }
+			lp:SetAttribute("InBattle", id)
+		end
+		KC.toClient("BattleState", "Start", d, id)
+		local b, n = { Id = id }, 0
+		function b.Hold()
+			n = n + 1
+			if n % 3 == 1 then
+				local snap = sim:Snapshot()
+				snap.BattleId = id
+				KC.toClient("BattleState", "Snapshot", snap, id)
+			end
+		end
+		function b.End(payload)
+			lp:SetAttribute("InBattle", nil)
+			payload.BattleId, payload.Mode, payload.Spectator = id, mode, false
+			KC.toClient("BattleState", "End", payload, id)
+		end
+		function b.Stop()
+			lp:SetAttribute("InBattle", nil)
+			KC.toClient("BattleState", "End", { BattleId = id, Mode = mode, Outcome = "Left", Won = false, Spectator = watch == true, Reason = "Forfeit", Rewards = { Won = false } }, id)
+			KC.advance(0.3)
+			local BC = client("Controllers/BattleController")
+			if BC and type(BC.HideResult) == "function" then
+				pcall(BC.HideResult)
+			end
+			KC.advance(1)
+		end
+		for _ = 1, 15 do
+			b.Hold()
+			KC.advance(0.1)
+		end
+		return b
+	end
+
 	------------------------------------------------------------------------------------------------------------------
 	-- hc_t33_queue
 	------------------------------------------------------------------------------------------------------------------
 	-- every line's shown time (from its first shown frame to its last), keyed by a part of its text, read per frame
 	-- (atLeast: s read whatever shows: the title screen's held toasts are in no count while they come one by one)
-	local function dwellRun(seconds, keyOf, atLeast)
+	-- (each: called before every frame)
+	local function dwellRun(seconds, keyOf, atLeast, each)
 		local rows, order, prev = {}, {}, nil
 		local t = 0
 		for _ = 1, math.floor(seconds / FRAME) do
+			if each then
+				each()
+			end
 			KC.advance(FRAME)
 			t = t + FRAME
 			local x = nil
@@ -2340,6 +2608,64 @@ local function clientScenarios()
 					end
 				end
 				T.check(gone ~= nil and gone <= 2, tag .. ": a level-up shown 3.0 s starts to go within a frame when a toast arrives (its 2.5 s cap passed)", tostring(gone))
+			end)
+		end)
+		-- (fix round 4) the same caps under a fight's card and under the card watched from the stands
+		for _, c in ipairs({ { "Raid", false, "fight" }, { "Ring", false, "fight" }, { "Raid", true, "watch" }, { "Duel", true, "watch" } }) do
+			at(844, 390, "t33 queue " .. c[1] .. (c[2] and " watched" or ""), function(tag)
+				withTutorial("off", function()
+					local b = fightOf(c[1], c[2])
+					if not T.check(b ~= nil, tag .. ": (setup) the fight runs") then
+						return
+					end
+					local homes = {}
+					for _, t in ipairs({ "+$1 scooped!", "+$2 scooped!", "+$3 scooped!", "Pet 4 reached Lv 4!", "+$5 scooped!", "Pet 6 reached Lv 6!" }) do
+						KC.toClient("Notify", t, "good", 5)
+						KC.advance(0.02)
+					end
+					local rows, order = dwellRun(30, function(of)
+						local x = toasts()[1]
+						homes[tostring(x and x.Home)] = true
+						return of:match("^%+$(%d)") or of:match("^Pet (%d)")
+					end, 1, b.Hold)
+					local WANT, off, got = { 1.5, 1.5, 2.0, 2.5, 2.0, 5.0 }, {}, {}
+					for i = 1, 6 do
+						local q = rows[tostring(i)]
+						local d = q and (q.Last - q.First + FRAME) or -1
+						got[i] = fmt("%.2f", d)
+						if math.abs(d - WANT[i]) > 0.2 then
+							off[#off + 1] = fmt("%d: %.2f s (want %.1f)", i, d, WANT[i])
+						end
+					end
+					T.info(tag .. ": dwells " .. table.concat(got, ", "))
+					local other = {}
+					for k in pairs(homes) do
+						if k ~= c[3] then
+							other[#other + 1] = k
+						end
+					end
+					T.check(#other == 0, tag .. ": (setup) every line at the " .. c[3] .. " home", table.concat(other, ", "))
+					T.check(table.concat(order, ",") == "1,2,3,4,5,6" and #off == 0, tag .. ": (part 4) all six in order, 1.5 s with four behind, then 2.0 s / 2.5 s a level-up, the last its own 5 s", table.concat(order, ",") .. "; " .. table.concat(off, "; "))
+					b.Stop()
+				end)
+			end)
+		end
+		-- (fix round 4) a toast leaves no connection behind
+		at(640, 360, "t33 queue leak", function(tag)
+			withTutorial("off", function()
+				local function round()
+					for i = 1, 4 do
+						KC.toClient("Notify", fmt("+$%d scooped!", i), "good", 2)
+						KC.advance(0.1)
+					end
+					clear()
+					KC.advance(6)
+				end
+				round()
+				local n0 = Mock.LiveConnections()
+				round()
+				round()
+				T.check(Mock.LiveConnections() <= n0, tag .. ": twice four toasts later no connection more is live", fmt("%d -> %d", n0, Mock.LiveConnections()))
 			end)
 		end)
 		KC.flushErrors("hc_t33_queue")
@@ -2841,6 +3167,39 @@ local function clientScenarios()
 					return of:match("(Lv %d+)")
 				end, 3)
 				T.check(table.concat(again, ", ") == "Lv 8, Lv 2", tag .. ": a lower level (after a prestige) is a new line, never lost", table.concat(again, ", "))
+				-- (fix round 4) two stations of one first word are two lines
+				clear()
+				KC.toClient("Notify", "Checkpoint 2/4 reached!", "good", 3)
+				KC.toClient("Notify", up(2, "Cloud Mill"), "good", 3)
+				KC.toClient("Notify", up(3, "Cloud Vault"), "good", 3)
+				T.check(waiting() == 2, tag .. ": 'Cloud Mill' and 'Cloud Vault' wait as two lines", tostring(waiting()))
+				clear()
+				-- (fix round 4) two pets of one name reach Lv 5 ("x2"), one goes on to Lv 6: its line says no "x2", shown or waiting
+				local l5, l6 = "Pebble Pup reached Lv 5! Power 52, Health 240, Speed 33", "Pebble Pup reached Lv 6! Power 60, Health 260, Speed 34"
+				for _, behind in ipairs({ false, true }) do
+					if behind then
+						KC.toClient("Notify", "Checkpoint 2/4 reached!", "good", 3.5)
+						KC.advance(0.1)
+					end
+					KC.toClient("Notify", l5, "good", 5)
+					KC.advance(0.1)
+					KC.toClient("Notify", l5, "good", 5)
+					KC.advance(0.3)
+					local x2 = behind or (toasts()[1] and toasts()[1].Text:find("x2", 1, true) ~= nil)
+					KC.toClient("Notify", l6, "good", 5)
+					local seen = {}
+					for _ = 1, 100 do
+						KC.advance(0.1)
+						for _, x in ipairs(toasts()) do
+							if x.Of:find("Lv 6", 1, true) and not seen[x.Text] then
+								seen[x.Text] = true
+								seen[#seen + 1] = x.Text
+							end
+						end
+					end
+					T.check(x2 and #seen == 1 and seen[1] == "Pebble Pup reached Lv 6!", tag .. (behind and " waiting" or " shown") .. ": the newer level's line drops the older one's 'x2'", table.concat(seen, " | "))
+					clear()
+				end
 			end)
 		end)
 		-- the column (portrait) as built: a card an upgrade
@@ -3125,6 +3484,61 @@ local function clientScenarios()
 				end)
 			end)
 		end)
+		-- (fix round 4) the toast's own TextBounds handler while SL.apply tries its options: whenever the engine fires the signal (here:
+		-- as the label's TextFits is read, before the answer), the same words on the same rows as with no signal at all
+		local STATE = up(Mock.IsDestroyed, "STATE")
+		local probe = Instance.new("TextLabel")
+		local cls = STATE and probe[STATE] and probe[STATE].class
+		probe:Destroy()
+		if T.check(cls ~= nil and type(cls.getters) == "table" and type(cls.getters.TextFits) == "function", "t33 guard: (setup) the mock's TextLabel getters") then
+			local gb, gf = cls.getters.TextBounds, cls.getters.TextFits
+			for _, home in ipairs({ "top", "feed" }) do
+				local want = {}
+				for _, how in ipairs({ "quiet", "early" }) do
+					at(640, 360, "t33 guard signal " .. home .. " " .. how, function(tag)
+						withTutorial("off", function()
+							if home ~= "top" then
+								WINDOWS[home]()
+								KC.advance(1.5)
+							end
+							local last, depth, fired = setmetatable({}, { __mode = "k" }), 0, 0
+							cls.getters.TextFits = function(self, st)
+								if how == "early" and self.Name == "Text" and self.Parent and self.Parent.Name == "Toast" and depth < 40 then
+									local now = gb(self, st)
+									if last[self] == nil or math.abs(now.X - last[self].X) > 0.01 or math.abs(now.Y - last[self].Y) > 0.01 then
+										last[self] = now
+										depth, fired = depth + 1, fired + 1
+										self:GetPropertyChangedSignal("TextBounds"):Fire()
+										depth = depth - 1
+									end
+								end
+								return gf(self, st)
+							end
+							local differ = {}
+							for i, f in ipairs(FAMILIES) do
+								if i % 3 == 1 then
+									KC.toClient("Notify", f[3], "good", 2)
+									KC.advance(0.6)
+									local x = toasts()[1]
+									local k = x and fmt("%s [%s]", x.Text, tostring(x.Lines)) or "none"
+									if how == "quiet" then
+										want[i] = k
+									elseif want[i] ~= k then
+										differ[#differ + 1] = want[i] .. " -> " .. k
+									end
+									clear()
+								end
+							end
+							cls.getters.TextFits = gf
+							if how == "early" then
+								T.check(#differ == 0 and fired > 20, tag .. ": the same words on the same rows, whenever the signal fires", fmt("%d signals; ", fired) .. table.concat(differ, " | "))
+							end
+						end)
+					end)
+					cls.getters.TextFits = gf
+				end
+			end
+		end
 		KC.flushErrors("hc_t33_guard")
 	end)
 
@@ -3219,6 +3633,29 @@ local function clientScenarios()
 				local x = toasts()[1]
 				T.check(x ~= nil and x.Text == "+60 Cloud Tokens (pets +10)" and #wholeLine(x) == 0, tag .. ": '+60 Cloud Tokens (pets +10)' whole at the top home",
 					x and describe(x) or "none")
+				-- (fix round 4) the pets part sums on a waiting line too, and an added-up line has its time again
+				clear()
+				send("lv", 5)
+				KC.advance(0.3)
+				for _ = 1, 2 do
+					KC.toClient("Notify", "+30 Cloud Tokens (pets +5)", "token", 2)
+					KC.advance(0.1)
+				end
+				local both = nil
+				for _ = 1, 80 do
+					KC.advance(0.1)
+					for _, y in ipairs(toasts()) do
+						both = y.Of:find("Cloud Tokens", 1, true) and y.Of or both
+					end
+				end
+				T.check(both == "+60 Cloud Tokens (pets +10)", tag .. ": a waiting token line sums the pets part too", tostring(both))
+				clear()
+				KC.toClient("Notify", "+25 Cloud Tokens", "token", 2)
+				KC.advance(1.5)
+				KC.toClient("Notify", "+50 Cloud Tokens", "token", 2)
+				KC.advance(1.6)
+				local again = toasts()[1]
+				T.check(again ~= nil and again.Of == "+75 Cloud Tokens" and again.Card:GetAttribute("Leaving") ~= true, tag .. ": an added-up line has its 2 s again", again and again.Of or "gone")
 			end)
 		end)
 		KC.flushErrors("hc_t33_addup")
@@ -3246,6 +3683,18 @@ local function clientScenarios()
 		T.check(step ~= nil and bareWatch == 0 and bareYield == 0 and step:find("R.yieldSafe(", 1, true) ~= nil,
 			"t33 leftovers: (#48) TutorialController.Step calls R.watchColumn only inside safe( and R.yieldWanted only through R.yieldSafe",
 			fmt("step %s, bare watchColumn %d, bare yieldWanted %d", tostring(step ~= nil), bareWatch, bareYield))
+		-- (fix round 4: only its call was read) R.yieldSafe on an error: warns, answers false, the tile stays
+		local TC = client("Controllers/TutorialController")
+		local Rt = TC and up(TC.Step, "R")
+		if T.check(type(Rt) == "table" and type(Rt.yieldSafe) == "function", "t33 leftovers: (setup) TutorialController's R is found") then
+			local real = Rt.yieldWanted
+			Rt.yieldWanted = function()
+				error("t33 test", 0)
+			end
+			local ok, v = pcall(Rt.yieldSafe, true)
+			Rt.yieldWanted = real
+			T.check(ok and v == false, "t33 leftovers: (#48) a yield read that fails leaves the tile where it is", tostring(ok) .. " " .. tostring(v))
+		end
 		-- S11: the dare panel, open, on step 5 and with the tutorial off (fix round 1: it was never opened)
 		for _, sz in ipairs({ { 568, 320 }, { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
 		for _, mode in ipairs({ 5, "off" }) do
@@ -3371,6 +3820,406 @@ local function clientScenarios()
 			end)
 		end)
 		KC.flushErrors("hc_t33_pc")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_end_card (fix round 4, the page: the line "never touches a control, card or window"): a raid, a duel and a ring run end
+	-- as the server ends them (the level-ups and the reward line in the frame of "End", the raid's event line right after): no line
+	-- lies on the result card, nor on the Dungeon's end card
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_end_card = guarded("hc_t33_end_card", function()
+		local UP1, UP2 = "Stormfang reached Lv 5! Power 101, Health 420, Speed 60", "Biscuit Bear reached Lv 9! Power 88, Health 510, Speed 41"
+		local CASES = {
+			raid = { Mode = "Raid", Card = { "NimbusBattle", "ResultCard" }, Before = { UP1, UP2, "Boss defeated! Gold tier: +420 tokens, +5 gems" },
+				After = { "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%" },
+				End = { Outcome = "Win", Won = true, Reason = "BossDown", Rewards = { Tokens = 420, Gems = 5, Xp = 180, Trophies = 0, LevelUps = 2, Tier = "Gold", Share = 0.34, Damage = 5120 } } },
+			["raid lost"] = { Mode = "Raid", Card = { "NimbusBattle", "ResultCard" }, Before = { UP1, "The boss won this time. +10 tokens" }, After = {},
+				End = { Outcome = "Loss", Won = false, Reason = "Timeout", Rewards = { Tokens = 10, Gems = 0, Xp = 40, Trophies = 0, LevelUps = 1, Tier = "Bronze", Share = 0.34, Damage = 5120 } } },
+			duel = { Mode = "Duel", Card = { "NimbusBattle", "ResultCard" }, Before = { UP1, UP2, "Victory! +25 trophies, +60 tokens" }, After = {},
+				End = { Outcome = "Win", Won = true, Reason = "Wipe", Rewards = { Tokens = 60, Gems = 0, Xp = 50, Trophies = 25, LevelUps = 0 } } },
+			ring = { Mode = "Ring", Card = { "NimbusBattle", "ResultCard" }, Before = { UP1, "Run over after round 7: 6 wins, +$1,716, +543 XP. New record: round 6!" }, After = {},
+				End = { Outcome = "Left", Won = false, Reason = "Forfeit", Round = 7, Rewards = { Won = false, Final = true, Round = 7, Cash = 0, Xp = 0, LevelUps = 0,
+					Run = { Wins = 6, Cash = 1716, Xp = 543, Tokens = 0, Round = 7, Start = 1, Best = 6 } } } },
+			dungeon = { Card = { "NimbusDungeonRun", "EndCard" }, Before = { UP1 }, After = { "+170 Cloud Tokens" } },
+		}
+		local SIZES = { { 640, 360 }, { 667, 375 }, { 736, 414 }, { 780, 360 }, { 800, 360 }, { 844, 390 }, { 851, 393 }, { 896, 414 }, { 932, 430 } }
+		for _, sz in ipairs(SIZES) do
+			for _, name in ipairs({ "raid", "duel", "raid lost", "ring", "dungeon" }) do
+				local c = CASES[name]
+				at(sz[1], sz[2], "t33 end " .. name, function(tag)
+					withTutorial("off", function()
+						local function sendAll(list)
+							for _, t in ipairs(list) do
+								KC.toClient("Notify", t, t:find("Cloud Tokens", 1, true) and "token" or "good", 5)
+							end
+						end
+						local b = nil
+						if c.Mode then
+							b = fightOf(c.Mode, false)
+							if not T.check(b ~= nil, tag .. ": (setup) the fight runs") then
+								return
+							end
+							sendAll(c.Before)
+							local p = {}
+							for k, v in pairs(c.End) do
+								p[k] = v
+							end
+							b.End(p)
+						else
+							KC.toClient("DungeonState", "Lobby", { Parties = {}, Mine = nil, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
+							lp:SetAttribute("InBattle", "Hct33D")
+							KC.toClient("DungeonState", "Run", { RunId = "Hct33D", Floor = 3, Name = "Flooded Vaults", Element = "Water", Room = 4, RoomCount = 4, Wave = 2, Waves = 2,
+								State = "Treasure", Members = { { UserId = lp.UserId, Name = lp.Name, Downed = false, Left = false } }, Joinable = false })
+							KC.advance(0.4)
+							sendAll(c.Before)
+							KC.toClient("DungeonState", "End", { Floor = 3, Name = "Flooded Vaults", Cleared = true, Reason = "Cleared", Room = 4, Totals = { Cash = 1630, Tokens = 170, Xp = 360, Gems = 0 } })
+							lp:SetAttribute("InBattle", nil)
+						end
+						sendAll(c.After)
+						local up2, on, seen, worst, order, cut, lastAt = 0, 0, {}, "", {}, {}, nil
+						for _ = 1, math.floor(11 / FRAME) do
+							KC.advance(FRAME)
+							local gui = pg():FindFirstChild(c.Card[1])
+							local card = gui and gui:FindFirstChild(c.Card[2], true)
+							local cr = card and shown(card) and ink(card) or nil
+							up2 = up2 + (cr and 1 or 0)
+							for _, x in ipairs(toasts()) do
+								if x.Card.BackgroundTransparency < 0.5 then
+									if not seen[x.Of] then
+										seen[x.Of] = true
+										order[#order + 1] = x.Of
+									end
+									if cr and air(x.Ink, cr) < -2 then -- (2 px: a level-up's pop swells 8 px each way)
+										on = on + 1
+										worst = describe(x) .. ", card " .. show(cr)
+									end
+									if cr and x.Card.Position.X.Offset == 0 then
+										for _, w in ipairs(wholeLine(x)) do
+											cut[w .. " '" .. x.Text .. "'"] = true
+										end
+										if x.Card:GetAttribute("Leaving") ~= true and up2 > 30 then
+											for _, w in ipairs(clearOf(x)) do
+												cut["on the " .. w .. " " .. show(x.Box)] = true
+											end
+										end
+										lastAt = describe(x)
+									end
+								end
+							end
+						end
+						local cuts = {}
+						for k in pairs(cut) do
+							cuts[#cuts + 1] = k
+						end
+						T.info(fmt("%s: the card up %.1f s, a line on it %.2f s; %d lines, the last %s", tag, up2 * FRAME, on * FRAME, #order, tostring(lastAt)))
+						T.check(up2 * FRAME >= 4 and #order >= 2, tag .. ": (setup) the card is up and lines show beside it", fmt("%.1f s, %d lines", up2 * FRAME, #order))
+						-- (the frames until the line has moved off the card that has just come: 0.1 s at most)
+						T.check(on * FRAME <= 0.1 + 1e-6, tag .. ": no line lies on the card the fight ends with", fmt("%.2f s, %s", on * FRAME, worst))
+						T.check(#cuts == 0, tag .. ": the lines beside it are whole and off the keys, the menu tiles and the vitals", table.concat(cuts, "; "))
+						if b then
+							local BC = client("Controllers/BattleController")
+							if BC and type(BC.HideResult) == "function" then
+								pcall(BC.HideResult)
+							end
+						else
+							local run = pg():FindFirstChild("NimbusDungeonRun")
+							local card = run and run:FindFirstChild("EndCard", true)
+							local okB = card and shown(card) and card:FindFirstChild("OkButton", true)
+							if okB then
+								Mock.Click(okB)
+							end
+						end
+						KC.advance(1)
+					end)
+				end)
+			end
+		end
+		KC.flushErrors("hc_t33_end_card")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_chip (fix round 4, the approved picture): the slim line's chip holds its whole icon: no drawn px of the coin, the tick, the
+	-- x or the bulb over the chip's wood edge; the coin's sparkle on no px of the coin, inside the line and off the text
+	------------------------------------------------------------------------------------------------------------------
+	-- the painted parts of a pixel icon (its shadow's see-through cells left out) -> boxes
+	local function cells(host)
+		local out = {}
+		for _, d in ipairs(host and host:GetDescendants() or {}) do
+			if d:IsA("ImageLabel") and shown(d) then
+				local q = rect(d)
+				out[#out + 1] = { X = q.X, Y = q.Y, R = q.R - 1, B = q.B - 1, Image = true } -- (the sheet's 19th row and column: the shadow)
+			elseif d:IsA("Frame") and d.Name:find("^R%d") and shown(d) and (tonumber(d:GetAttribute("BaseT")) or 0) <= 0.3 then
+				out[#out + 1] = rect(d)
+			end
+		end
+		return out
+	end
+	S.hc_t33_chip = guarded("hc_t33_chip", function()
+		local KINDS = { { "token", SAY.tok25[1] }, { "good", SAY.cp[1] }, { "good", SAY.lv[1] }, { "bad", SAY.poor[1] }, { "info", "SkyClimber challenges you to a duel! Answer in the Arena panel." },
+			{ "token", SAY.tok30p[1] } }
+		for _, sz in ipairs({ { 640, 360 }, { 667, 375 }, { 736, 414 }, { 780, 360 }, { 844, 390 }, { 932, 430 } }) do
+			for _, home in ipairs({ "top", "feed" }) do
+				at(sz[1], sz[2], "t33 chip " .. home, function(tag)
+					withTutorial("off", function()
+						if home ~= "top" then
+							WINDOWS[home]()
+							KC.advance(1.5)
+						end
+						for _, k in ipairs(KINDS) do
+							KC.toClient("Notify", k[2], k[1], 6)
+							KC.advance(0.9)
+							local x = toasts()[1]
+							local chip = x and x.Card:FindFirstChild("Icon")
+							local t2 = tag .. " " .. k[1] .. " '" .. k[2]:sub(1, 18) .. "'"
+							if T.check(x ~= nil and x.Slim and chip ~= nil, t2 .. ": (setup) a slim line with its chip") then
+								local face, edge = rect(chip), ink(chip)
+								local spark = chip:FindFirstChild("Sparkle")
+								local glyph = nil
+								for _, h in ipairs(chip:GetChildren()) do
+									if h:GetAttribute("CrispCell") and h ~= spark then
+										glyph = h
+									end
+								end
+								local coin, star, bad = cells(glyph), cells(spark), {}
+								for _, q in ipairs(coin) do
+									if q.X < face.X - 0.05 or q.Y < face.Y - 0.05 or q.R > face.R + 0.05 or q.B > face.B + 0.05 then
+										bad[#bad + 1] = "icon " .. show(q) .. " over the chip " .. show(face)
+										break
+									end
+								end
+								-- (the chip's own edge inside the line's face, 1 px or more off its wood edge / green frame and its lip)
+								local tier = x.Tier and 2 or 0
+								if edge.Y < x.Box.Y + tier + 0.95 or edge.X < x.Box.X + tier + 0.95 or edge.B > x.Box.B - 4 - tier - 0.95 then
+									bad[#bad + 1] = "the chip " .. show(edge) .. " on the line's frame " .. show(x.Box)
+								end
+								local tx = rect(x.Label).X
+								if edge.R > tx - 2 + 0.05 then
+									bad[#bad + 1] = fmt("the chip %s under 2 px off the text (%.1f)", show(edge), tx)
+								end
+								for _, q in ipairs(star) do
+									if q.X < x.Box.X or q.Y < x.Box.Y - 0.05 or q.R > tx + 0.05 then
+										bad[#bad + 1] = "sparkle " .. show(q) .. " out of the line " .. show(x.Box) .. " or on its text"
+										break
+									end
+								end
+								local hits = 0
+								for _, q in ipairs(star) do
+									for _, p in ipairs(coin) do
+										if not p.Image and q.X < p.R - 0.05 and q.R > p.X + 0.05 and q.Y < p.B - 0.05 and q.B > p.Y + 0.05 then
+											hits = hits + 1
+										end
+									end
+								end
+								if hits > 0 then
+									bad[#bad + 1] = hits .. " sparkle cell(s) on the coin"
+								end
+								T.info(fmt("%s: chip %s edge %s, %d icon parts, %d sparkle parts, text from %.1f", t2, show(face), show(edge), #coin, #star, tx))
+								T.check(#coin >= 1 and (k[1] ~= "token" or #star >= 1), t2 .. ": (setup) the icon (and the coin's sparkle) is drawn", fmt("%d, %d", #coin, #star))
+								T.check(#bad == 0, t2 .. ": the icon is whole inside its chip, the sparkle beside the coin and inside the line", table.concat(bad, "; "))
+							end
+							clear()
+						end
+					end)
+				end)
+			end
+		end
+		-- the column's card has its own chip back when the phone turns, and the slim line's on the way back
+		at(640, 360, "t33 chip turn", function(tag)
+			withTutorial("off", function()
+				send("tok25", 8)
+				KC.advance(0.9)
+				Mock.SetViewport(360, 640)
+				KC.advance(1.2)
+				local x = toasts()[1]
+				local chip = x and x.Card:FindFirstChild("Icon")
+				local sp = chip and chip:FindFirstChild("Sparkle")
+				T.check(x ~= nil and not x.Slim and chip.Size.X.Offset == 30 and sp ~= nil and near(rect(sp).R - rect(sp).X, 18, 0.05) and near(rect(chip).X - ink(chip).X, 2, 0.05),
+					tag .. ": upright the card's own chip (30 design px, a 2 px edge, the 18 px sparkle)", sp and show(rect(sp)) or "none")
+				Mock.SetViewport(640, 360)
+				KC.advance(1.2)
+				x = toasts()[1]
+				chip = x and x.Card:FindFirstChild("Icon")
+				sp = chip and chip:FindFirstChild("Sparkle")
+				T.check(x ~= nil and x.Slim and sp ~= nil and near(rect(sp).R - rect(sp).X, 9, 0.05) and near(rect(chip).X - ink(chip).X, 1, 0.05), tag .. ": back sideways the slim line's again", sp and show(rect(sp)) or "none")
+			end)
+		end)
+		KC.flushErrors("hc_t33_chip")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_sound (fix round 4): a refused tap's Error sound plays at the tap, once, also when its line has to wait its turn
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_sound = guarded("hc_t33_sound", function()
+		local FX = client("SoundFx")
+		if not T.check(FX ~= nil and type(FX.Play) == "function", "t33 sound: (setup) SoundFx.Play") then
+			return
+		end
+		local real = FX.Play
+		for _, sz in ipairs({ { 640, 360 }, { 390, 844 } }) do
+			at(sz[1], sz[2], "t33 sound", function(tag)
+				withTutorial("off", function()
+					for _, behind in ipairs({ 0, 1, 4 }) do
+						for i = 1, behind do
+							KC.toClient("Notify", fmt("Prize %d is ready now!", i), "good", 3)
+						end
+						KC.advance(0.5)
+						local t, played = 0, {}
+						FX.Play = function(name, ...)
+							if name == "Error" then
+								played[#played + 1] = t
+							end
+							return real(name, ...)
+						end
+						KC.toClient("Notify", "Not enough Gems", "bad", 3)
+						local seen = nil
+						for _ = 1, math.floor(20 / FRAME) do
+							KC.advance(FRAME)
+							t = t + FRAME
+							for _, x in ipairs(toasts()) do
+								seen = seen or (x.Of == "Not enough Gems" and t or nil)
+							end
+						end
+						FX.Play = real
+						local at2 = {}
+						for i, p in ipairs(played) do
+							at2[i] = fmt("%.2f s", p)
+						end
+						T.check(#played == 1 and played[1] <= FRAME + 1e-6 and seen ~= nil, tag .. fmt(": with %d line(s) before it a refused tap sounds at the tap, once", behind), "sound at " .. table.concat(at2, ", ") .. fmt("; its line at %.2f s", seen or -1))
+						clear()
+					end
+				end)
+			end)
+		end
+		FX.Play = real
+		KC.flushErrors("hc_t33_sound")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_tile (fix round 4; the page's room table, 736x414: "1 line: its shadow ends 3.7 px above the tile (under the 6 px air, so
+	-- it steps aside for 1 line too)"): Nimbus' lone tile beside the Food Machine goes once for a burst and comes back once
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_tile = guarded("hc_t33_tile", function()
+		local function tileUp()
+			local gui = pg():FindFirstChild("NimbusTutorial")
+			local slide = gui and gui:FindFirstChild("Slide", true)
+			return slide ~= nil and shown(slide)
+		end
+		local BURST = { "+25 Cloud Tokens", "Pebble Pup reached Lv 20: Ready to evolve! Power 312, Health 1.2K, Speed 98", "Checkpoint 2/4 reached!",
+			"Obsidian Phoenix left the garden and joined Team 2!", "Not enough Cloud Tokens" }
+		for _, c in ipairs({ { 736, 414, true }, { 780, 360, false }, { 640, 360, false } }) do
+			at(c[1], c[2], "t33 tile", function(tag)
+				withTutorial(14, function()
+					WINDOWS.feed()
+					KC.advance(1.6)
+					T.check(tileUp(), tag .. ": (setup) Nimbus' lone tile stands beside the window")
+					send("tok25", 3)
+					local gone, shownN = 0, 0
+					for _ = 1, 75 do
+						KC.advance(FRAME)
+						local x = toasts()[1]
+						if x and x.Card.BackgroundTransparency < 0.5 and x.Card:GetAttribute("Leaving") ~= true then
+							shownN = shownN + 1
+							gone = gone + (tileUp() and 0 or 1)
+						end
+					end
+					if c[3] then
+						T.check(shownN > 30 and gone == shownN, tag .. ": the tile steps aside for a one-line line too, all the while it shows", fmt("aside %d of %d frames", gone, shownN))
+					else
+						T.check(shownN > 30 and gone == 0, tag .. ": the tile stays for a one-line line with room over it", fmt("aside %d of %d frames", gone, shownN))
+					end
+					clear()
+					T.check(tileUp(), tag .. ": and is back once the line has gone")
+					if c[3] then
+						local two = 0
+						for i, t in ipairs(BURST) do
+							KC.toClient("Notify", t, i == 1 and "token" or "good", 5)
+							KC.advance(0.02)
+						end
+						local flips, was, t, log = 0, true, 0, {}
+						local counted = nil
+						for _ = 1, math.floor(25 / FRAME) do
+							KC.advance(FRAME)
+							t = t + FRAME
+							local x = toasts()[1]
+							if x and x.Lines == 2 and x.Of ~= counted then
+								counted = x.Of
+								two = two + 1
+							end
+							local now = tileUp()
+							if now ~= was then
+								flips = flips + 1
+								log[#log + 1] = fmt("%s at %.2f s", now and "back" or "aside", t)
+							end
+							was = now
+							if #toasts() == 0 and waiting() == 0 then
+								break
+							end
+						end
+						KC.advance(1)
+						T.info(tag .. ": burst: " .. table.concat(log, ", ") .. fmt("; %d two-line line(s)", two))
+						T.check(two >= 1, tag .. ": (setup) the burst mixes one-line and two-line lines", tostring(two))
+						T.check(flips <= 2 and tileUp(), tag .. ": in a mixed burst the tile goes once and comes back once", table.concat(log, ", "))
+					end
+				end)
+			end)
+		end
+		KC.flushErrors("hc_t33_tile")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_perf (fix round 4): while a line shows in a fight NotifyController does not search the battle HUD (about 900 parts) by name
+	-- on every frame
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_perf = guarded("hc_t33_perf", function()
+		local STATE = up(Mock.IsDestroyed, "STATE")
+		local function mine()
+			for level = 3, 9 do
+				local info = debug.getinfo(level, "S")
+				if not info then
+					return false
+				end
+				if tostring(info.source):find("NotifyController", 1, true) then
+					return true
+				end
+			end
+			return false
+		end
+		for _, c in ipairs({ { "Raid", false }, { "Raid", true } }) do
+			at(640, 360, "t33 perf " .. (c[2] and "watch" or "fight"), function(tag)
+				withTutorial("off", function()
+					local b = fightOf(c[1], c[2])
+					local gui = pg():FindFirstChild("NimbusBattle")
+					local cls = gui and STATE and gui[STATE] and gui[STATE].class
+					if not T.check(b ~= nil and cls ~= nil and type(cls.methods.FindFirstChild) == "function", tag .. ": (setup) the fight and the mock's instance methods") then
+						return
+					end
+					send("tok25", 8)
+					for _ = 1, 45 do
+						b.Hold()
+						KC.advance(FRAME)
+					end
+					local ff, n, names, on = cls.methods.FindFirstChild, 0, {}, true
+					cls.methods.FindFirstChild = function(self, name, rec)
+						if on and rec and mine() then
+							n = n + 1
+							names[#names + 1] = self.Name .. "/" .. tostring(name)
+						end
+						return ff(self, name, rec)
+					end
+					KC.advance(FRAME) -- (warm: whatever is found once)
+					n, names = 0, {}
+					for _ = 1, 30 do
+						KC.advance(FRAME)
+					end
+					on = false
+					cls.methods.FindFirstChild = ff
+					T.check(#toasts() == 1 and #pg():FindFirstChild("NimbusBattle"):GetDescendants() > 200, tag .. ": (setup) a line shows over a built battle HUD")
+					T.check(n <= 3, tag .. ": at most 3 recursive searches in 30 frames (it was one a frame)", fmt("%d: %s", n, table.concat(names, ", "):sub(1, 200)))
+					b.Stop()
+				end)
+			end)
+		end
+		KC.flushErrors("hc_t33_perf")
 	end)
 
 	return S
