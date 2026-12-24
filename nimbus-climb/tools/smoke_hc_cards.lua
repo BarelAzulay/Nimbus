@@ -1639,6 +1639,38 @@ local function c3Scenarios(S, E)
 			T.check(bad == nil and table.concat(said, "|") == "Easy starts in 3|Easy starts in 2|Easy starts in 1",
 				tag .. ": obby: alone, after the tap: [Leave] and \"Easy starts in 3\", 2, 1, never 0, no footer, until the start", tostring(bad) .. " / " .. table.concat(said, "|"))
 			C3.oClean()
+			-- (lane hc-obbypay) the note's Leave comes up where "Play again" was (it covers that plank on a phone after an unlock),
+			-- so alone a second tap there in the note's first 0.7 s is no answer; then Leave is Leave. A party's leader: at once
+			for _, alone in ipairs({ true, false }) do
+				C3.obby({ lead = true, alone = alone, next = "Medium" })
+				solo = C3.oCard()
+				if solo and solo.ResultAgainButton then
+					Mock.Click(solo.ResultAgainButton)
+				end
+				KC.advance(0.1)
+				C3.ended({ lead = me, stay = true, alone = alone, restart = { Level = "Easy", In = 3 } })
+				local from = C3.mark()
+				for _ = 1, alone and 3 or 1 do -- 0.2, 0.4, 0.6 s after the note came up
+					KC.advance(0.2)
+					solo = C3.oCard()
+					if solo and solo.ResultLeaveButton then
+						Mock.Click(solo.ResultLeaveButton)
+					end
+				end
+				solo = C3.oCard()
+				if alone then
+					T.check(solo and solo.Row == "note" and C3.count(C3.sent(from), "LeaveMatch") == 0, tag .. ": obby: alone, a second tap on the spot of \"Play again\" in the note's first 0.7 s: nothing is sent, the note stays",
+						(solo and tostring(solo.Row) or "no card") .. " / " .. C3.says(C3.sent(from)))
+					KC.advance(0.2)
+					if solo and solo.ResultLeaveButton then
+						Mock.Click(solo.ResultLeaveButton)
+					end
+				end
+				KC.advance(1)
+				T.check(C3.count(C3.sent(from), "LeaveMatch") == 1 and C3.oCard() == nil, tag .. (alone and ": obby: ... 0.8 s after it Leave leaves, once" or ": obby: a party's leader: Leave on the note leaves at once, as before"),
+					C3.says(C3.sent(from)))
+				C3.oClean()
+			end
 			-- (fix round 1) the leader's own FIRST Restart with In = 0 (a start with no wait: the server sent a solo player this
 			-- until lane hc-obbypay; kept as a guard) keeps the planks locked, no "starts in 1" note row
 			C3.obby({ lead = true })
