@@ -4499,6 +4499,131 @@ local function clientScenarios()
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_watch_tile (fix round 7; PLAN line 348 "on every frame the tile never steps aside for the line", owner decisions 22 / 35):
+	-- a watched raid and duel with the tutorial on, Nimbus' lone tile beside the watch card, every slide and pop drawn in between
+	-- (Mock.SnapTweens: hc_t33_home_watch reads the mock's held start, so it stayed green): the tile is out of sight on no frame,
+	-- for one line and for a queue, and no line is drawn within 4 px of it. With a full wallet (three strips: the tile stands level
+	-- with the line) and with Tokens only (one strip: over it)
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_watch_tile = guarded("hc_t33_watch_tile", function()
+		local LV = "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30"
+		local function tileNow()
+			local gui = pg():FindFirstChild("NimbusTutorial")
+			local slide = gui and gui:FindFirstChild("Slide", true)
+			local por, strip = slide and slide:FindFirstChild("Portrait", true), slide and slide:FindFirstChild("QuestStrip", true)
+			if por and shown(por) and not (strip and shown(strip)) then
+				return ink(por)
+			end
+			return nil
+		end
+		-- lines: { { s, text, kind, seconds } }; every frame until the last has gone -> what was seen
+		local function watchRun(b, lines, tile)
+			local r = { Gone = 0, Flips = 0, Near = 0, Slid = 0, Peak = 0, Rest = nil, Seen = {}, N = 0, Log = {} }
+			local t, nextN, was = 0, 1, true
+			for _ = 1, math.floor(30 / FRAME) do
+				while lines[nextN] and lines[nextN][1] <= t + 1e-9 do
+					KC.toClient("Notify", lines[nextN][2], lines[nextN][3], lines[nextN][4])
+					nextN = nextN + 1
+				end
+				b.Hold()
+				KC.advance(FRAME)
+				Mock.SnapTweens()
+				t = t + FRAME
+				local now = tileNow()
+				if tile and not now then
+					r.Gone = r.Gone + 1
+				end
+				if tile and (now ~= nil) ~= was then
+					r.Flips = r.Flips + 1
+					r.Log[#r.Log + 1] = fmt("%.2f %s", t, now and "back" or "gone")
+				end
+				was = now ~= nil
+				for _, x in ipairs(toasts()) do
+					if x.Card.BackgroundTransparency < 0.99 then
+						if not r.Seen[x.Of] then
+							r.Seen[x.Of] = true
+							r.N = r.N + 1
+						end
+						local fx = x.Card:FindFirstChild("FxScale")
+						if fx then
+							r.Peak, r.Rest = math.max(r.Peak, fx.Scale), fx.Scale
+						end
+						if x.Card.Position.X.Offset > 20 then
+							r.Slid = r.Slid + 1
+						end
+						if tile and air(x.Ink, tile) < MIN_GAP - 0.05 then
+							r.Near = r.Near + 1
+							r.Worst = r.Worst or fmt("t %.2f %s", t, show(x.Ink))
+						end
+					end
+				end
+				if not lines[nextN] and t > 1 and #toasts() == 0 and waiting() == 0 then
+					break
+				end
+			end
+			KC.advance(1)
+			return r
+		end
+		local RUNS = {
+			{ "a level-up", { { 0, LV, "good", 5 } } },
+			{ "a plain line", { { 0, "+25 Cloud Tokens", "token", 2 } } },
+			{ "a queue of four", { { 0, LV, "good", 5 }, { 0.2, "+25 Cloud Tokens", "token", 2 }, { 0.5, "Mia won the event pet Storm Cub!", "good", 6 },
+				{ 0.9, "Not enough Cloud Tokens", "bad", 3 } } },
+		}
+		local Config = shared("Config")
+		local cashA, gemsA = Config.Attr.Cash or "Cash", Config.Attr.Gems or "Gems"
+		for _, sz in ipairs({ { 640, 360, true }, { 640, 360 }, { 667, 375, true }, { 720, 360, true }, { 736, 414, true }, { 780, 360, true }, { 800, 360, true }, { 844, 390, true } }) do
+			at(sz[1], sz[2], "t33 watch tile" .. (sz[3] and "" or ", Tokens only"), function(tag)
+				local old = { lp:GetAttribute(cashA), lp:GetAttribute(gemsA) }
+				if sz[3] then
+					lp:SetAttribute(cashA, 48200)
+					lp:SetAttribute(gemsA, 320)
+				end
+				withTutorial(14, function()
+					for _, mode in ipairs({ "Raid", "Duel" }) do
+						local b = fightOf(mode, true)
+						KC.advance(0.5)
+						local tile = b and tileNow()
+						if T.check(tile ~= nil, tag .. " " .. mode .. ": (setup) Nimbus' lone tile stands beside the watch card") then
+							for _, run in ipairs(RUNS) do
+								local r = watchRun(b, run[2], tile)
+								local t2 = tag .. " " .. mode .. " " .. run[1]
+								T.info(fmt("%s: tile %s; %d line(s), the pop to %.3f, drawn right of its place on %d frame(s)", t2, show(tile), r.N, r.Peak, r.Slid))
+								T.check(r.N == #run[2], t2 .. ": (setup) every line shows", tostring(r.N))
+								T.check(r.Gone == 0 and r.Flips == 0, t2 .. ": the tile is out of sight on no frame", fmt("%d frames, %d changes: %s", r.Gone, r.Flips, table.concat(r.Log, ", ")))
+								T.check(r.Near == 0, t2 .. ": no line is drawn within 4 px of the tile", fmt("%d frames, first %s", r.Near, tostring(r.Worst)))
+								if run[2][1][2] == LV then
+									T.check(r.Peak >= 1.02 and r.Rest == 1, t2 .. ": the level-up still pops, and rests at 1", fmt("%.3f, %s", r.Peak, tostring(r.Rest)))
+								end
+								clear()
+							end
+						end
+						if b then
+							b.Stop()
+						end
+					end
+				end)
+				-- (the tutorial off: no tile, a plain line slides in and the pop is whole, as built)
+				if sz[1] == 640 and sz[3] then
+					withTutorial("off", function()
+						local b = fightOf("Raid", true)
+						KC.advance(0.5)
+						local r = watchRun(b, RUNS[2][2], nil)
+						T.check(r.Slid > 0, tag .. ": with no tile there a plain line still slides in", tostring(r.Slid))
+						clear()
+						r = watchRun(b, RUNS[1][2], nil)
+						T.check(r.Peak >= 1.09, tag .. ": with no tile there the pop is whole (1.1)", fmt("%.3f", r.Peak))
+						b.Stop()
+					end)
+				end
+				lp:SetAttribute(cashA, old[1])
+				lp:SetAttribute(gemsA, old[2])
+			end)
+		end
+		KC.flushErrors("hc_t33_watch_tile")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
 	-- hc_t33_perf (fix round 4): while a line shows in a fight NotifyController does not search the battle HUD (about 900 parts) by name
 	-- on every frame
 	------------------------------------------------------------------------------------------------------------------
