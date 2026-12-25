@@ -280,6 +280,8 @@ Config.Match = {
 	SlotSpacing = 800, -- studs between concurrent matches along +X
 	MaxConcurrent = 6,
 	TokenBonusOnWin = { Easy = 10, Medium = 20, Hard = 35, Extreme = 60, Saint = 100 },
+	-- (owner decision 53) instead of it on a win of a "Play again" match (the same level again): the portal's pay a minute
+	TokenBonusOnAgain = { Easy = 0, Medium = 5, Hard = 20, Extreme = 45, Saint = 85 },
 }
 
 -- Overall shape of a course, and the stage themes a course is assembled from.

@@ -30,6 +30,8 @@
 -- reached through PortalService's ObbyPick(levelId, "Restart" | "Stay"). The new match is an ordinary match: nothing
 -- in the restart pays. The new fields (MatchResult's Lead / Next; MatchState's Lead, Restart { Level, In } and the
 -- members' Stay) and every rule: "The restart of a won match" below.
+-- (lane hc-obbypay2, owner decision 53) one difference: the same level again ("Play again") is recorded on the new match
+-- (match.Again), and its win pays Config.Match.TokenBonusOnAgain instead of TokenBonusOnWin; "Try <next>" pays in full.
 --
 -- Plain Lua 5.1-compatible syntax only.
 
@@ -713,7 +715,7 @@ function MatchService.RestartTick(match, t)
 	cleanupMatch(match)
 	task.spawn(function()
 		task.wait()
-		local ok, err = pcall(RESTART.launch, pending.Level, roster, pending.Leader)
+		local ok, err = pcall(RESTART.launch, pending.Level, roster, pending.Leader, pending.Level == match.DifficultyId)
 		if not ok then
 			warn("[MatchService] the restart failed: " .. tostring(err))
 		end
@@ -724,8 +726,8 @@ end
 -- one real frame after the cleanup (5.4): each roster player checked again (the same Player in the game, in no match,
 -- no battle or dungeon run, no portal party, the tutorial done). A leader who fails starts nothing for anyone; a
 -- member who fails is left out; neither gets a toast. StartMatch's nil (no slot, the build failed): the busy toast,
--- once each. Returns the new match or nil
-function RESTART.launch(levelId, roster, leader)
+-- once each. again: the level just won ("Play again"). Returns the new match or nil
+function RESTART.launch(levelId, roster, leader, again)
 	local function free(p)
 		if p.Parent == nil or playerMatch[p] ~= nil or p:GetAttribute(Config.Attr.InMatch) == true then
 			return false
@@ -749,7 +751,7 @@ function RESTART.launch(levelId, roster, leader)
 			ready[#ready + 1] = p
 		end
 	end
-	local newMatch = MatchService.StartMatch(levelId, ready, leader.UserId)
+	local newMatch = MatchService.StartMatch(levelId, ready, leader.UserId, again)
 	if not newMatch then
 		for _, p in ipairs(ready) do
 			if p.Parent ~= nil then
@@ -1559,7 +1561,9 @@ endMatch = function(match, won, reason)
 	-- victory bonus goes to everybody who made it to the finish
 	local bonusValue = 0
 	if won then
-		bonusValue = Config.Match.TokenBonusOnWin[match.DifficultyId] or 0
+		-- (owner decision 53) the smaller one when this match was started by "Play again"
+		local bonusOf = match.Again and Config.Match.TokenBonusOnAgain or Config.Match.TokenBonusOnWin
+		bonusValue = bonusOf[match.DifficultyId] or 0
 	end
 	local bonuses = {}
 	for _, p in ipairs(match.Players) do
@@ -2029,7 +2033,8 @@ end
 -- slot is free / the course could not be built.
 -- (held calls I2, D2) leaderId: the user id of the player who leads the match (the pad's first player, a restart's
 -- leader); recorded only when that player is in the match; nil = nobody leads it (nobody can restart it)
-function MatchService.StartMatch(difficultyId, players, leaderId)
+-- (owner decision 53) again: true only from RESTART.launch, the same level again; its win pays TokenBonusOnAgain
+function MatchService.StartMatch(difficultyId, players, leaderId, again)
 	if not initialized then
 		warn("[MatchService] StartMatch before Init")
 		return nil
@@ -2080,6 +2085,7 @@ function MatchService.StartMatch(difficultyId, players, leaderId)
 		Finished = {}, -- Player -> true
 		Recs = {}, -- Player -> { Conns, DiedConn, Checkpoint (C22: the player's own trail), FinishRefused, RefusalToastAt }
 		MinSeconds = 0, -- (C22) the course's shortest honest time, set by setupCourse
+		Again = again == true, -- (owner decision 53) started by "Play again": the smaller win bonus
 		Connections = {}, -- match-level connections (checkpoint / finish Touched)
 		Stopped = false,
 		CleanedUp = false,

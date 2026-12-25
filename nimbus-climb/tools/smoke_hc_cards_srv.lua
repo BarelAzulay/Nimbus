@@ -6020,7 +6020,7 @@ local function serverScenarios()
 		{ 579, 4188977831 }, -- server/Services/MatchService: local function creditTokens(
 		{ 881, 12130876 }, -- server/Services/MatchService: local function addTokens(
 		{ 425, 3472722015 }, -- server/Services/MatchService: local function recordStats(
-		{ 354, 3929241144 }, -- server/Services/MatchService: -- victory bonus goes to everybody who made it to the finish
+		{ 515, 3477712112 }, -- server/Services/MatchService: -- victory bonus goes to everybody who made it to the finish [lane hc-obbypay2, owner decision 53: re-recorded from a run with the table empty (evidence/obbypay2/p2_kept_record_run.log); it reads TokenBonusOnAgain for a "Play again" match; the other 23 rows came out the same]
 		{ 950, 407321031 }, -- server/Services/MatchService: local function finishRefusal(
 		{ 2044, 1996400640 }, -- server/Services/MatchService: markFinished = function(match, player)
 		{ 582, 3022701154 }, -- server/Services/MatchService: local function onFinishTouched(match, hit)
