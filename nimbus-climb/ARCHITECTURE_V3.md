@@ -2561,7 +2561,7 @@ now + 8)`, toast "Level: Hard" to the members; refusal "Beat Medium to unlock Ha
 Diff.Id, players, leaderUserId)` (held calls I2: the party's leader at the launch, the first player on the pad, leads the match;
 `PortalService.LaunchLeader`). `ObbyPrompt` on `PortalInfo.PromptPart` ("Pick level" / "Sky Obby", attribute `OpenPanel = "Obby"`) created by
 PortalService. `PartyState` + `Level`, `Stars`, `LeaderUserId`, `PortalId = "Obby"`; model attribute `PartyLevel`. `ObbyController` (side
-panel 560x640 Blue): 5 level cards (stars, name, blurb, "Best 3:42", "Portal win +N tokens", LOCKED "Beat Medium to unlock" / UNLOCKED /
+panel 560x640 Blue): 5 level cards (stars, name, blurb, "Best 3:42", "Win +N tokens", LOCKED "Beat Medium to unlock" / UNLOCKED /
 PICKED), footer "Step on the pad to start" or "Party on the pad: Hard 2/4 - step on to join"; opens on the prompt, `OpenPanel("Obby")`, the
 party panel's CHANGE chip (leader); closes > 40 studs away or on the pad; unlock toast "Extreme unlocked! Pick it at the Obby portal."
 after a `MatchResult` that raised `HighestUnlocked`. HudController party panel: a "Hard ★★★" row + CHANGE chip (leader).

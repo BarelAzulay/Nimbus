@@ -449,8 +449,7 @@ ends it (it asks first). Your step is saved, so the tutorial continues where you
 ## The Obby portal: five levels
 
 Since phase 5 the climb has ONE portal, the **Obby** gate in the Gate Court, with a **level picker**. Press **E** at
-the gate (*Pick level*) to open it: one card per level with its stars, your best time and the win bonus of a match
-started here ("Portal win +35 tokens"). Beat a level
+the gate (*Pick level*) to open it: one card per level with its stars, your best time and the win bonus. Beat a level
 to unlock the next one ("Beat Medium to unlock Hard"); every win you ever had counts, so a player who beat Medium
 before phase 5 has Hard open right away. A new player starts with Easy.
 
