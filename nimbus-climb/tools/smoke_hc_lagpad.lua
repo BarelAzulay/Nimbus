@@ -2,7 +2,7 @@
 -- obby checkpoint pad crossed while the server sees nothing of the player (a short stall of the connection) still counts
 -- on the player's own trail. Before it the finish answered "Checkpoint 2 first!" to an honest player. Server world,
 -- booted; courses with fixed seeds (never os.time) and every other phase of the 4 Hz look, so no run is red by chance.
--- The first, third and fourth scenario call MatchService's own look at a player (processPlayerPlaying, found through the
+-- The first, third, fourth and sixth scenario call MatchService's own look at a player (processPlayerPlaying, found through the
 -- upvalues of StartMatch) on courses built by CourseBuilder, the clock set by hand: thousands of cases in seconds. The
 -- second and fifth play real matches in the worker loop.
 --
