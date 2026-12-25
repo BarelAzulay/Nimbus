@@ -298,10 +298,13 @@ KNOB_SPIN_TOKENS = 50  # ...at Config.Roulettes Cloud price; what is left stays 
 # reads it). The Fable money audit (2026-12-21) found solo "Play again" started the next run at once, where the pad makes a
 # solo player wait the party countdown; since lane hc-obbypay (the owner, 2026-12-22) it takes the party's 3.5 s note: the
 # "note" case for everybody ("instant" is the old rule, kept to compare). One win = one
-# run of the course + the wait before the next run starts; each win pays the haul (the pickups taken + Config.Match.
-# TokenBonusOnWin), into the knob wallet (Cloud spins at 50). Each play day the chain is its LAST OBBY_CHAIN_MINUTES, and the
+# run of the course + the wait before the next run starts; each win pays the haul (the pickups taken + a win bonus), into the
+# knob wallet (Cloud spins at 50). The bonus: Config.Match.TokenBonusOnWin; since lane hc-obbypay2 (owner decision 53) a win
+# of a "Play again" match pays TokenBonusOnAgain instead, so in the "note" case a day's first win (it came from the pad)
+# pays in full and each later one the smaller bonus. Each play day the chain is its LAST OBBY_CHAIN_MINUTES, and the
 # kid is away from the yard meanwhile (no scoops, so no purchases: the lawn fills to its pile and the pets nap).
-# Read from src/shared/Config.lua (obby_config): Match.PartyCountdown, IntroCountdown, EndScreenSeconds, TokenBonusOnWin.
+# Read from src/shared/Config.lua (obby_config): Match.PartyCountdown, IntroCountdown, EndScreenSeconds, TokenBonusOnWin,
+# TokenBonusOnAgain.
 # ASSUMPTIONS (printed by --obby-rates): the run times and course Tokens are the numbers page's medians of 300 seeded runs
 # (pitch2/numbers/obby_300.txt, econ_model.py); the share of the course's Tokens a run takes; the walk from the lobby back to
 # the portal; when the kid taps "Play again" on the end screen; the restart's note (measured on hc-cards: party tap ->
@@ -328,8 +331,9 @@ _OBBY_CONFIG = {}
 
 
 def obby_config(path=None):
-    """Config.Match's obby timings and win bonus, read from the Lua source (no lupa needed): {PartyCountdown,
-    IntroCountdown, EndScreenSeconds: seconds; TokenBonusOnWin: {level: Tokens}}. Exit 2 when a field is missing."""
+    """Config.Match's obby timings and win bonuses, read from the Lua source (no lupa needed): {PartyCountdown,
+    IntroCountdown, EndScreenSeconds: seconds; TokenBonusOnWin, TokenBonusOnAgain: {level: Tokens}}. Exit 2 when a field
+    is missing."""
     path = path or OBBY_CONFIG
     if path in _OBBY_CONFIG:
         return _OBBY_CONFIG[path]
@@ -342,12 +346,13 @@ def obby_config(path=None):
         f = re.search(r"^\s*%s\s*=\s*([0-9.]+)\s*," % key, body, re.M) if body else None
         if f:
             out[key] = float(f.group(1)) if "." in f.group(1) else int(f.group(1))
-    b = re.search(r"^\s*TokenBonusOnWin\s*=\s*\{([^}]*)\}", body, re.M) if body else None
-    if b:
-        out["TokenBonusOnWin"] = {k: int(v) for k, v in re.findall(r"(\w+)\s*=\s*(\d+)", b.group(1))}
     missing = [k for k in ("PartyCountdown", "IntroCountdown", "EndScreenSeconds") if k not in out]
-    if "TokenBonusOnWin" not in out or any(lv not in out["TokenBonusOnWin"] for lv in OBBY_LEVELS):
-        missing.append("TokenBonusOnWin")
+    for key in ("TokenBonusOnWin", "TokenBonusOnAgain"):
+        b = re.search(r"^\s*%s\s*=\s*\{([^}]*)\}" % key, body, re.M) if body else None
+        if b:
+            out[key] = {k: int(v) for k, v in re.findall(r"(\w+)\s*=\s*(\d+)", b.group(1))}
+        if key not in out or any(lv not in out[key] for lv in OBBY_LEVELS):
+            missing.append(key)
     if missing:
         print("obby_config: Config.Match in %s has no %s" % (path, ", ".join(missing)), file=sys.stderr)
         sys.exit(2)
@@ -357,8 +362,9 @@ def obby_config(path=None):
 
 def obby_loop(level, case, pace="typical", config=None):
     """One obby win of `level` at `pace` with the `case` wait before the next run: {run_s, wait_s, loop_s, wins_h,
-    tokens_win (the haul, a float; tokens_win_q the exact fraction for the wallet), tokens_h, spins_h (Cloud spins at
-    KNOB_SPIN_TOKENS)}."""
+    tokens_win_q (the haul of a win that came from the pad, exact, for the wallet; tokens_win the float), tokens_again_q (of
+    each later win of the chain: note = "Play again", the smaller bonus), tokens_h, spins_h (of the later wins; Cloud spins
+    at KNOB_SPIN_TOKENS)}."""
     c = config or obby_config()
     i = OBBY_LEVELS.index(level)
     intro = c["IntroCountdown"]
@@ -372,11 +378,13 @@ def obby_loop(level, case, pace="typical", config=None):
         raise ValueError("obby case %r (one of %s)" % (case, ", ".join(OBBY_CASES)))
     run_s = OBBY_RUN_S[pace][i]
     loop = run_s + wait
-    q = Fraction(str(OBBY_COLLECT)) * Fraction(str(OBBY_COURSE_TOKENS[i])) + c["TokenBonusOnWin"][level]
+    coins = Fraction(str(OBBY_COLLECT)) * Fraction(str(OBBY_COURSE_TOKENS[i]))
+    q = coins + c["TokenBonusOnWin"][level]
+    again = coins + c["TokenBonusOnAgain"][level] if case == "note" else q
     wins_h = 3600.0 / loop
-    tokens_h = wins_h * float(q)
+    tokens_h = wins_h * float(again)
     return {"run_s": run_s, "wait_s": wait, "loop_s": loop, "wins_h": wins_h, "tokens_win": float(q), "tokens_win_q": q,
-            "tokens_h": tokens_h, "spins_h": tokens_h / KNOB_SPIN_TOKENS}
+            "tokens_again_q": again, "tokens_h": tokens_h, "spins_h": tokens_h / KNOB_SPIN_TOKENS}
 
 # [lobby-shop] --gems: the free-gem player model (assumptions, not catalog data; spec 2026-11-07 5.3). Generous on purpose for a
 # player who never prestiges, so a missed balance rule is not the model's fault:
@@ -820,9 +828,10 @@ class Knobs:
         return days * per + int(min(max(0, into - (day_s - self.chain_s)), self.chain_s) // self.chain["loop_s"])
 
     def chain_pay(self, done, due):
-        """[hc-obbypay] the Tokens (exact) of the chain's wins done + 1 .. due: each one's haul. The pay options of
-        evidence/obbypay/ob_options.py put their rule here"""
-        return self.chain["tokens_win_q"] * (due - done)
+        """[hc-obbypay] the Tokens (exact) of the chain's wins done + 1 .. due: [hc-obbypay2] each day's first win came
+        from the pad, each later one by the case (note: "Play again")"""
+        per = int(self.chain_s // self.chain["loop_s"])
+        return sum((self.chain["tokens_again_q" if k % per else "tokens_win_q"] for k in range(done, due)), Fraction(0))
 
     def chain_away(self, t):
         """[hc-small2] the second the kid is back in the yard when t is inside a chain, else None"""
@@ -1326,9 +1335,10 @@ def knob_settings():
             DOUBLE_HOURS, DAY_MINUTES, BATTLE_TOKENS, DOUBLE_HOURS * BATTLE_TOKENS))
     if OBBY_CHAIN:
         loop = obby_loop(*OBBY_CHAIN)
-        parts.append("obby chain %s (%s%s), %g min of each %d-minute play day (a win every %.1f s: %.1f run + %.1f wait, %.2f Tokens)" % (
+        parts.append("obby chain %s (%s%s), %g min of each %d-minute play day (a win every %.1f s: %.1f run + %.1f wait, %.2f Tokens%s)" % (
             OBBY_CHAIN[0], OBBY_CASE_NAMES[OBBY_CHAIN[1]], (", %s pace" % OBBY_CHAIN[2]) if len(OBBY_CHAIN) > 2 else "",
-            OBBY_CHAIN_MINUTES, DAY_MINUTES, loop["loop_s"], loop["run_s"], loop["wait_s"], loop["tokens_win"]))
+            OBBY_CHAIN_MINUTES, DAY_MINUTES, loop["loop_s"], loop["run_s"], loop["wait_s"], loop["tokens_win"],
+            ", %.2f after Play again" % loop["tokens_again_q"] if OBBY_CHAIN[1] == "note" else ""))
     return "; ".join(parts)
 
 
@@ -2326,27 +2336,27 @@ def parse_obby(text):
 
 def run_obby_rates():
     """[hc-small2] --obby-rates: wins, Tokens and Cloud spins an hour of chained obby wins, each level and pace, for the
-    three restart cases. Report only: no target, exit 0."""
+    three restart cases ([hc-obbypay2] note: the pay of a "Play again" win). Report only: no target, exit 0."""
     c = obby_config()
     print("Obby earn rates (report only, no target): chained wins of one level, Tokens into Cloud spins at %d" % KNOB_SPIN_TOKENS)
-    print("  Config.Match (src/shared/Config.lua): PartyCountdown %s s, IntroCountdown %s s, EndScreenSeconds %s s, TokenBonusOnWin %s" % (
-        c["PartyCountdown"], c["IntroCountdown"], c["EndScreenSeconds"],
-        " / ".join("%s %d" % (lv, c["TokenBonusOnWin"][lv]) for lv in OBBY_LEVELS)))
+    print("  Config.Match (src/shared/Config.lua): PartyCountdown %s s, IntroCountdown %s s, EndScreenSeconds %s s, TokenBonusOnWin %s, "
+          "TokenBonusOnAgain %s" % ((c["PartyCountdown"], c["IntroCountdown"], c["EndScreenSeconds"]) + tuple(
+              " / ".join("%s %d" % (lv, c[key][lv]) for lv in OBBY_LEVELS) for key in ("TokenBonusOnWin", "TokenBonusOnAgain"))))
     print("  ASSUMPTIONS: run times and course Tokens = the numbers page's medians (obby_300); a run takes %g of the course's Tokens; "
           "walk back to the portal %g s; Play again tapped %g s into the end screen; the note %g s" % (
               OBBY_COLLECT, OBBY_WALK_S, OBBY_TAP_S, OBBY_NOTE_S))
     print("  wait between two wins: pad %s s (end screen + walk + party countdown + intro), note %s s (tap + note + intro), "
           "instant %s s (tap + intro)" % tuple("%g" % obby_loop("Easy", case)["wait_s"] for case in OBBY_CASES))
-    print("  %-8s %-8s %6s %7s | %-27s | %-27s | %-27s | %s" % ("level", "pace", "run s", "Tokens", "pad: wins/h Tokens/h spins/h",
-                                                              "note: wins/h Tokens/h spins/h", "instant: wins/h Tokens/h spins/h",
-                                                              "instant / pad"))
+    print("  %-8s %-8s %6s %7s %7s | %-27s | %-27s | %-27s | %-10s | %s" % (
+        "level", "pace", "run s", "Tokens", "(again)", "pad: wins/h Tokens/h spins/h", "note: wins/h Tokens/h spins/h",
+        "instant: wins/h Tokens/h spins/h", "note / pad", "instant / pad"))
     for level in OBBY_LEVELS:
         for pace in OBBY_PACES:
             rows = [obby_loop(level, case, pace) for case in OBBY_CASES]
-            print("  %-8s %-8s %6.1f %7.2f | %s | %.2fx" % (
-                level, pace, rows[0]["run_s"], rows[0]["tokens_win"],
+            print("  %-8s %-8s %6.1f %7.2f %7.2f | %s | %9.2fx | %.2fx" % (
+                level, pace, rows[0]["run_s"], rows[0]["tokens_win"], rows[1]["tokens_again_q"],
                 " | ".join("%7.1f %9.0f %9.1f" % (x["wins_h"], x["tokens_h"], x["spins_h"]) for x in rows),
-                rows[2]["tokens_h"] / rows[0]["tokens_h"]))
+                rows[1]["tokens_h"] / rows[0]["tokens_h"], rows[2]["tokens_h"] / rows[0]["tokens_h"]))
     return 0
 
 
@@ -2400,7 +2410,7 @@ def main():
     ap.add_argument("--obby-chain", default=None, metavar="LEVEL:CASE[:PACE]",
                     help="[hc-small2] report only: chained obby wins of LEVEL (%s) the last --obby-minutes of each play day, the "
                          "kid away from the yard; CASE = the wait between two wins: pad (end screen, walk, the party countdown), note "
-                         "(Play again after the 3.5 s note, solo too since hc-obbypay), instant (solo Play again before it); PACE = the "
+                         "(Play again after the 3.5 s note, the game's rule: its wins pay Config's TokenBonusOnAgain), instant (the old solo rule: at once, the full bonus); PACE = the "
                          "runs: %s (default typical); the haul buys Cloud spins at 50" % (" ".join(OBBY_LEVELS), " ".join(OBBY_PACES)))
     ap.add_argument("--obby-minutes", type=float, default=OBBY_CHAIN_MINUTES, metavar="MIN",
                     help="[hc-small2] the minutes of each play day in the --obby-chain (default %g)" % OBBY_CHAIN_MINUTES)
