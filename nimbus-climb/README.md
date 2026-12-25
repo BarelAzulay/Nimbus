@@ -1705,7 +1705,8 @@ never drops below 14 px on a phone.
   a window or the middle of the view (a climb on the smaller phones, the wide phones beside the Food Machine), in the
   toast column's own slot. Where that slot is not clear either (the party card on the portal pad, with or without the
   level picker) it takes the best free room on the screen: beside the card, under it (a slightly lower line where the gap
-  is a hair too small) or under the menu tiles, never on the card, the health bar or a key. While the card a raid, a duel, a
+  is a hair too small) or under the menu tiles, never on the card, the health bar or a key (and off a running boost's "x2" chips under the coins
+  where a place as wide is free). While the card a raid, a duel, a
   ring run or a Dungeon ends with is up, the line keeps off that card too; the loss screen as well, except where a small
   phone leaves no room under it (360 px tall, 568x320): there the line stands in the card's title row, between its words and
   its X, on no button. It takes 2 lines only where the words, as the toast's own font draws them, do not fit one and
@@ -1720,7 +1721,8 @@ never drops below 14 px on a phone.
   ones that wait (behind an earlier refusal; the shown line keeps its time) and its sound plays at the tap.
   Any other new toast waits behind the ones already waiting, also in the half second between two lines; the same toast
   sent again while it waits adds to its count ("x5"); up to 8 wait (one more pushes out the oldest, a refusal last). Nimbus' folded tutorial tile steps aside only while a line stands over its place, or
-  hangs under the menu tiles with its shadow less than 6 px over it (736x414 and 844x390: for a one-line line too). Everywhere, a
+  hangs under the menu tiles with its shadow less than 6 px over it (736x414 and 844x390: for a one-line line too). Beside the tile (under the card you
+  watch) a line fades in and out in its place, and a level-up pops a little less, so the tile stays. Everywhere, a
   level-up or evolve toast has a pale-gold body, a gold edge and a green inner line and pops in place, and badges the Pets
   tile (the Index-found one the Index tile) with a red "!" and one gold pulse, also when the "!" is already up (one pulse
   for a burst); a refusal never does; toasts are never buttons. Cloud Token gains add up into one line ("+25" then "+50": "+75 Cloud

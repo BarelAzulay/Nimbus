@@ -4548,6 +4548,7 @@ local function clientScenarios()
 						local fx = x.Card:FindFirstChild("FxScale")
 						if fx then
 							r.Peak, r.Rest = math.max(r.Peak, fx.Scale), fx.Scale
+							r.At = fx.Scale == 1 and x.Box or r.At
 						end
 						if x.Card.Position.X.Offset > 20 then
 							r.Slid = r.Slid + 1
@@ -4594,7 +4595,10 @@ local function clientScenarios()
 								T.check(r.Gone == 0 and r.Flips == 0, t2 .. ": the tile is out of sight on no frame", fmt("%d frames, %d changes: %s", r.Gone, r.Flips, table.concat(r.Log, ", ")))
 								T.check(r.Near == 0, t2 .. ": no line is drawn within 4 px of the tile", fmt("%d frames, first %s", r.Near, tostring(r.Worst)))
 								if run[2][1][2] == LV then
-									T.check(r.Peak >= 1.02 and r.Rest == 1, t2 .. ": the level-up still pops, and rests at 1", fmt("%.3f, %s", r.Peak, tostring(r.Rest)))
+									-- (whole, 1.1, where the tile stands over the line's rows, not beside them)
+									local beside = r.At ~= nil and r.At.Y - 8 < tile.B and r.At.B + 8 > tile.Y
+									T.check(r.At ~= nil and r.Peak >= (beside and 1.02 or 1.09) and r.Rest == 1, t2 .. ": the level-up still pops" .. (beside and "" or ", whole (1.1)") .. ", and rests at 1",
+										fmt("%.3f, %s", r.Peak, tostring(r.Rest)))
 								end
 								clear()
 							end
