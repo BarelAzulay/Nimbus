@@ -4490,6 +4490,7 @@ local function serverScenarios()
 		local from, mark, before = #H.spy.list, H.mark(), {}
 		for i, p in ipairs(players) do
 			before[i] = H.DS().GetTokens(p)
+			K.DS().GrantInvulnerability(p, 120) -- the hazards on the way are not what this checks
 		end
 		local won = H.win(m, players, { tokens = 2, finish = finish })
 		advance(0.3)
