@@ -352,17 +352,21 @@ local function c3Scenarios(S, E)
 		return s
 	end
 	-- o.lead (me; false: no Lead; a number: that player), o.next, o.won (true), o.after (the seconds after the result),
-	-- o.alone (lane hc-obbypay: a match of one), o.bonus (10; lane hc-obbypay2: a "Play again" win's)
+	-- o.alone (lane hc-obbypay: a match of one), o.bonus (10; lane hc-obbypay2: a "Play again" win's), o.down (the player was
+	-- down at the finish), o.reason
 	function C3.obby(o)
 		o = o or {}
 		lp:SetAttribute("InMatch", true)
 		KC.toClient("MatchState", C3.ms(o.alone and { Members = { C3.ms().Members[1] } } or nil))
 		KC.advance(0.5)
-		local r = { Won = o.won ~= false, Reason = "victory", Seconds = 187, MatchTokens = 11, Bonus = o.bonus or 10, DifficultyId = "Easy", DifficultyName = "Easy",
+		local r = { Won = o.won ~= false, Reason = o.reason or "victory", Seconds = 187, MatchTokens = 11, Bonus = o.bonus or 10, DifficultyId = "Easy", DifficultyName = "Easy",
 			Stars = 1, TotalTokens = 24, Members = { { Name = lp.Name, MatchTokens = 11, Finished = true, Downed = false },
 				{ Name = "Buddy", MatchTokens = 6, Finished = true, Downed = false } } }
 		if o.alone then
 			r.Members[2] = nil
+		end
+		if o.down then
+			r.Members[1].Finished, r.Members[1].Downed = false, true
 		end
 		if o.lead ~= false then
 			r.Lead = (type(o.lead) == "number") and o.lead or me
@@ -1742,17 +1746,19 @@ local function c3Scenarios(S, E)
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
-	-- (lane hc-obbypay2, owner decision 53) the obby card shows the win bonus that was paid: "+5" on its row (Full, Compact)
-	-- or its chip (Mini, Micro); a win without one ("Play again" on Easy) has neither, and what follows closes up
+	-- (lane hc-obbypay2, owner decisions 53 and 57) the obby card shows the win bonus that was paid: "+5" on its row (Full,
+	-- Compact) or its chip (Mini, Micro); a win without one ("Play again" on Easy, a player who was down) says 0 in the same
+	-- place, on the same card. A lost match keeps its "-" on Full and nothing on the smaller cards
 	------------------------------------------------------------------------------------------------------------------
 	function C3.bonusCards(label, sizes, touch, tiers)
 		local met = {}
 		for _, sz in ipairs(sizes) do
 			E.at(sz[1], sz[2], touch, label, function(tag)
-				for _, st in ipairs({ { "a leader of two", lead = true }, { "alone", lead = true, alone = true }, { "alone, no planks", lead = false, alone = true } }) do
-					local gap = {}
+				for _, st in ipairs({ { "a leader of two", lead = true }, { "alone", lead = true, alone = true }, { "alone, no planks", lead = false, alone = true },
+					{ "down at the finish", lead = false, down = true } }) do
+					local paid = nil -- the paid win's card: { Tier, H, Row (its bonus row or chip), Color }
 					for _, bonus in ipairs({ 5, 0 }) do
-						C3.obby({ lead = st.lead, alone = st.alone, bonus = bonus, after = 2.5 }) -- (the count-up done)
+						C3.obby({ lead = st.lead, alone = st.alone, down = bonus == 0 and st.down, bonus = bonus, after = 2.5 }) -- (the count-up done)
 						local c = C3.oCard()
 						local function part(name)
 							local o = c and c.Root:FindFirstChild(name, true)
@@ -1761,22 +1767,41 @@ local function c3Scenarios(S, E)
 						local tier = c and tostring(c.Tier) or "no card"
 						local what = fmt("%s %s, a win bonus of %d (%s)", tag, st[1], bonus, tier)
 						local row, chip, tokens = part("RowWin bonus"), part("BonusChip"), part("RowTokens")
-						local said = row and tostring(row.Value.Text) or chip and tostring(chip.Bonus.Text) or "nothing"
+						local text = row and row.Value or chip and chip.Bonus
+						local said = text and tostring(text.Text) or "nothing"
 						met[tier] = true
 						-- (Micro-B: the planks stand in the Tokens row's place, no stat row at all, as before)
 						if tier == "Micro-B" then
 							T.check(not row and not chip and not tokens, what .. ": the planks in the stat rows' place", said)
 						else
 							T.check(tokens ~= nil and tostring(tokens.Value.Text) == "11", what .. ": the coins on the Tokens row", tokens and tokens.Value.Text or "no row")
-							T.check(said == (bonus > 0 and "+5" or "nothing"), what .. (bonus > 0 and ": the card says +5" or ": no \"Win bonus\" row and no chip"), said)
-							local after = part("Member1") or part("Actions") or part("Footer")
-							gap[bonus] = after and (E.rect(after).Y - E.rect(row or tokens).B) or nil
+							local want = bonus > 0 and "+5" or (row and "0" or "+0")
+							if T.check(said == want, what .. ": the card says " .. (bonus > 0 and "+5" or "0"), said) then
+								local ok, why = E.whole(text)
+								T.check(ok, what .. ": the bonus reads whole", why)
+								local coin = row and row.Value:FindFirstChild("TrailIcon")
+								T.check(not row or (coin and E.shown(coin)), what .. ": the coin after it", "no coin")
+							end
+						end
+						local rect = (row or chip) and E.rect(row or chip)
+						local now = c and { Tier = tier, H = E.rect(c.Root).B - E.rect(c.Root).Y, Y = rect and rect.Y, Color = text and text.TextColor3 }
+						if bonus > 0 then
+							paid = now
+						elseif T.check(paid and now, what .. ": both cards show", "a card is missing") then
+							T.check(now.Tier == paid.Tier and math.abs(now.H - paid.H) <= 0.01 and now.Color == paid.Color
+								and (now.Y == paid.Y or (now.Y and paid.Y and math.abs(now.Y - paid.Y) <= 0.01)),
+								what .. ": the same card as a paid win's (its form, height, the bonus' place and ink)",
+								fmt("%s %.1f px at %s, a paid one %s %.1f px at %s", now.Tier, now.H, tostring(now.Y), paid.Tier, paid.H, tostring(paid.Y)))
 						end
 						C3.oClean()
 					end
-					T.check((gap[0] == nil and gap[5] == nil) or (gap[0] and gap[5] and math.abs(gap[0] - gap[5]) <= 1.01), fmt("%s %s: without the bonus the next line stands as close under the stat rows (no hole)", tag, st[1]),
-						fmt("%s px with, %s px without", tostring(gap[5]), tostring(gap[0])))
 				end
+				C3.obby({ won = false, reason = "defeat", lead = false, bonus = 0, after = 2.5 })
+				local c = C3.oCard()
+				local row, chip = c and c.Root:FindFirstChild("RowWin bonus", true), c and c.Root:FindFirstChild("BonusChip", true)
+				local said = row and tostring(row.Value.Text) or chip and tostring(chip.Bonus.Text) or "nothing"
+				T.check(c and said == (c.Tier == "Full" and "-" or "nothing"), tag .. " a lost match (" .. tostring(c and c.Tier) .. "): its card as before (\"-\" on Full, else no bonus)", said)
+				C3.oClean()
 			end)
 		end
 		for _, tier in ipairs(tiers) do
@@ -1789,7 +1814,7 @@ local function c3Scenarios(S, E)
 		C3.bonusCards("hc_i2_cards_bonus", { { 1280, 720 }, { 1920, 1080 } }, false, { "Full" })
 	end)
 	S.hc_i2_cards_bonus_phone = guarded("hc_i2_cards_bonus_phone", function()
-		C3.bonusCards("hc_i2_cards_bonus_phone", { { 640, 360 }, { 844, 390 }, { 932, 430 }, { 390, 844 }, { 1024, 768 } }, true, { "Full", "Compact", "Mini", "Micro", "Micro-B" })
+		C3.bonusCards("hc_i2_cards_bonus_phone", { { 640, 360 }, { 667, 375 }, { 844, 390 }, { 932, 430 }, { 390, 844 }, { 1024, 768 } }, true, { "Full", "Compact", "Mini", "Micro", "Micro-B" })
 	end)
 
 	-- (lane hc-obbypay2, owner decision 53) the level picker starts matches at the portal only, so its line promises the full
