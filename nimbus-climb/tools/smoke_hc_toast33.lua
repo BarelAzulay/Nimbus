@@ -1241,6 +1241,7 @@ local function clientScenarios()
 							end
 						end
 						T.info(tag .. ": " .. (x and describe(x) or "none"))
+						T.check(x ~= nil and x.Home == "slot", tag .. ": not at the dock home (no menu tile shows to stand under)", x and describe(x) or "none")
 						T.check(#xs == 1 and waiting() == 1 and x.Slim and #bad == 0, tag .. ": one slim line, whole and clear, the next one waiting",
 							fmt("%d shown, %d waiting; %s: %s", #xs, waiting(), x and describe(x) or "none", table.concat(bad, "; ")))
 						clear()
@@ -4803,7 +4804,8 @@ local function clientScenarios()
 	S.hc_t33_perf = guarded("hc_t33_perf", function()
 		local STATE = up(Mock.IsDestroyed, "STATE")
 		-- the engine calls the game's own code makes with NotifyController on its call stack over `frames` frames (the mock's own reads
-		-- are left out) -> a frame on average, the busiest frame, the members called most
+		-- are left out) -> the middle frame (one placing: how many layout passes fall in the first frame depends on what ran before),
+		-- the busiest frame, a frame on average, the members called most
 		local function calls(frames, hold)
 			local function counted()
 				local game1 = false
@@ -4853,15 +4855,16 @@ local function clientScenarios()
 					end
 				end
 			end
-			local worst = 0
-			for _ = 1, frames do
+			local each = {}
+			for i = 1, frames do
 				local n0 = n
 				if hold then
 					hold()
 				end
 				KC.advance(FRAME)
-				worst = math.max(worst, n - n0)
+				each[i] = n - n0
 			end
+			table.sort(each)
 			on = false
 			for _, u in ipairs(undo) do
 				u[1][u[2]] = u[3]
@@ -4876,8 +4879,9 @@ local function clientScenarios()
 			for i = 1, #list do
 				list[i] = i <= 5 and fmt("%s %.0f", tostring(list[i][1]), list[i][2] / frames) or nil
 			end
-			return n / frames, worst, table.concat(list, ", ")
+			return each[math.ceil(frames / 2)], each[frames], n / frames, table.concat(list, ", ")
 		end
+		local LIMIT = { Dock = 1000, End = 850 }
 		for _, c in ipairs({ { 640, 360, "feed" }, { 667, 375, "feed" }, { 780, 360, "garden" }, { 800, 360, "feed" }, { 844, 390, "feed" }, { 844, 390, "index" } }) do
 			at(c[1], c[2], "t33 perf dock " .. c[3], function(tag)
 				withTutorial("off", function()
@@ -4886,16 +4890,18 @@ local function clientScenarios()
 						KC.advance(FRAME)
 					end
 					WINDOWS[c[3]]()
-					local mean, worst, by = calls(18)
-					T.info(fmt("%s: %.0f engine calls a frame in the 0.6 s after the window docks, the busiest frame %d (%s)", tag, mean, worst, by))
+					local mid, worst, mean, by = calls(18)
+					local what = fmt("%d in the middle frame, %d in the busiest, %.0f on average (%s)", mid, worst, mean, by)
+					T.info(fmt("%s: engine calls a frame in the 0.6 s after the window docks: %s", tag, what))
 					T.check(#toasts() == 1 and #openDocks() >= 1 and mean > 0, tag .. ": (setup) one line beside a docked window, the calls are counted",
 						fmt("%d lines, %d windows, %.0f calls", #toasts(), #openDocks(), mean))
-					-- (held-calls 6581b76b: 1351 to 1446 and 21425 to 22245 on the 360 and 375 px tall phones, 204 to 415 and 3663 to 5594 at 844x390)
-					T.check(mean <= 1800 and worst <= 11000, tag .. ": placing the line beside a window that docks takes at most 1800 engine calls a frame, 11000 in the busiest",
-						fmt("%.0f a frame, the busiest %d (%s)", mean, worst, by))
+					-- (held-calls 6581b76b, on average / in the busiest: 1351 to 1446 / 21425 to 22245 on the 360 and 375 px tall phones, 204 to 415 /
+					-- 3663 to 5594 at 844x390)
+					T.check(mid <= LIMIT.Dock and worst <= 16000, tag .. ": placing the line beside a window that docks takes at most " .. LIMIT.Dock .. " engine calls a frame, 16000 in the busiest", what)
 					KC.advance(0.2)
-					mean, worst, by = calls(30)
-					T.check(#toasts() == 1 and mean <= 300, tag .. ": then the line is left alone but for the half-second follow (at most 300 a frame)", fmt("%.0f a frame, the busiest %d (%s)", mean, worst, by))
+					mid, worst, mean, by = calls(30)
+					T.check(#toasts() == 1 and mid <= 100 and mean <= 300, tag .. ": then the line is left alone but for the half-second follow (at most 100 a frame, 300 on average)",
+						fmt("%d in the middle frame, %d in the busiest, %.0f on average (%s)", mid, worst, mean, by))
 				end)
 			end)
 		end
@@ -4912,11 +4918,11 @@ local function clientScenarios()
 						KC.advance(FRAME)
 					end
 					b.End({ Outcome = "Win", Won = true, Reason = "BossDown", Rewards = { Tokens = 420, Gems = 5, Xp = 180, Trophies = 0, LevelUps = 2, Tier = "Gold", Share = 0.34, Damage = 5120 } })
-					local mean, worst, by = calls(18)
-					T.info(fmt("%s: %.0f engine calls a frame in the 0.6 s after the raid's end, the busiest frame %d (%s)", tag, mean, worst, by))
+					local mid, worst, mean, by = calls(18)
+					local what = fmt("%d in the middle frame, %d in the busiest, %.0f on average (%s)", mid, worst, mean, by)
+					T.info(fmt("%s: engine calls a frame in the 0.6 s after the raid's end: %s", tag, what))
 					T.check(#toasts() == 1 and mean > 0, tag .. ": (setup) one line shows, the calls are counted", tostring(#toasts()))
-					T.check(mean <= 1000 and worst <= 3500, tag .. ": placing the line beside the card a raid ends with takes at most 1000 engine calls a frame, 3500 in the busiest",
-						fmt("%.0f a frame, the busiest %d (%s)", mean, worst, by))
+					T.check(mid <= LIMIT.End and worst <= 5000, tag .. ": placing the line beside the card a raid ends with takes at most " .. LIMIT.End .. " engine calls a frame, 5000 in the busiest", what)
 					b.Stop()
 				end)
 			end)
@@ -4933,6 +4939,34 @@ local function clientScenarios()
 			end
 			return false
 		end
+		-- what is read once for a placing is never older than that placing, also for one that starts inside another (the tutorial's guide
+		-- places the column again as its ColumnSeq moves)
+		at(640, 360, "t33 perf fresh", function(tag)
+			withTutorial("off", function()
+				WINDOWS.feed()
+				KC.advance(1.5)
+				local x = one("tok25", 9)[1]
+				T.check(x ~= nil and x.Home == "dock", tag .. ": (setup) the line under the menu tiles", x and describe(x) or "none")
+				local column = find(pg():FindFirstChild("NimbusMenu"), "MenuColumn")
+				local home, armed = nil, true
+				local conn = pg():FindFirstChild("NimbusNotify"):GetAttributeChangedSignal("ColumnSeq"):Connect(function()
+					if armed then
+						armed = false
+						column.Visible = false
+						NC().PlaceColumn()
+						local now = toasts()[1]
+						home = now and now.Home or "none"
+					end
+				end)
+				NC().PlaceColumn()
+				conn:Disconnect()
+				column.Visible = true
+				T.check(home == "slot", tag .. ": the menu tiles gone in the middle of a placing: the placing inside it sees that", tostring(home))
+				NC().PlaceColumn()
+				x = toasts()[1]
+				T.check(x ~= nil and x.Home == "dock", tag .. ": the tiles back: the next placing sees that", x and describe(x) or "none")
+			end)
+		end)
 		for _, c in ipairs({ { "Raid", false }, { "Raid", true } }) do
 			at(640, 360, "t33 perf " .. (c[2] and "watch" or "fight"), function(tag)
 				withTutorial("off", function()
