@@ -352,13 +352,13 @@ local function c3Scenarios(S, E)
 		return s
 	end
 	-- o.lead (me; false: no Lead; a number: that player), o.next, o.won (true), o.after (the seconds after the result),
-	-- o.alone (lane hc-obbypay: a match of one)
+	-- o.alone (lane hc-obbypay: a match of one), o.bonus (10; lane hc-obbypay2: a "Play again" win's)
 	function C3.obby(o)
 		o = o or {}
 		lp:SetAttribute("InMatch", true)
 		KC.toClient("MatchState", C3.ms(o.alone and { Members = { C3.ms().Members[1] } } or nil))
 		KC.advance(0.5)
-		local r = { Won = o.won ~= false, Reason = "victory", Seconds = 187, MatchTokens = 11, Bonus = 10, DifficultyId = "Easy", DifficultyName = "Easy",
+		local r = { Won = o.won ~= false, Reason = "victory", Seconds = 187, MatchTokens = 11, Bonus = o.bonus or 10, DifficultyId = "Easy", DifficultyName = "Easy",
 			Stars = 1, TotalTokens = 24, Members = { { Name = lp.Name, MatchTokens = 11, Finished = true, Downed = false },
 				{ Name = "Buddy", MatchTokens = 6, Finished = true, Downed = false } } }
 		if o.alone then
@@ -1639,36 +1639,49 @@ local function c3Scenarios(S, E)
 			T.check(bad == nil and table.concat(said, "|") == "Easy starts in 3|Easy starts in 2|Easy starts in 1",
 				tag .. ": obby: alone, after the tap: [Leave] and \"Easy starts in 3\", 2, 1, never 0, no footer, until the start", tostring(bad) .. " / " .. table.concat(said, "|"))
 			C3.oClean()
-			-- (lane hc-obbypay) the note's Leave comes up where "Play again" was (it covers that plank on a phone after an unlock),
-			-- so alone a second tap there in the note's first 0.7 s is no answer; then Leave is Leave. A party's leader: at once
-			for _, alone in ipairs({ true, false }) do
-				C3.obby({ lead = true, alone = alone, next = "Medium" })
-				solo = C3.oCard()
-				if solo and solo.ResultAgainButton then
-					Mock.Click(solo.ResultAgainButton)
+			-- (lane hc-obbypay; lane hc-obbypay2, owner decision 54: a party's leader too) the note's Leave comes up where the
+			-- leader's plank was (it covers "Play again" on a phone after an unlock), so a second tap there in the note's first
+			-- 0.7 s is no answer, however late the note came (`after`: from the tap to the note); then Leave is Leave. `left`: the
+			-- others left before the tap. A member's Leave is at once (hc_i2_cards_decline)
+			for _, case in ipairs({
+				{ "alone", alone = true, after = 0.1 },
+				{ "alone, the note 0.5 s after the tap", alone = true, after = 0.5 },
+				{ "a party's leader", after = 0.1 },
+				{ "a party's leader, the note 0.5 s after the tap", after = 0.5 },
+				{ "a party's leader on \"Try Medium\"", after = 0.1, try = true },
+				{ "a leader whose party left during the end screen", after = 0.1, left = true },
+			}) do
+				local what = tag .. ": obby: " .. case[1]
+				C3.obby({ lead = true, alone = case.alone, next = "Medium" })
+				if case.left then
+					C3.ended({ lead = me, alone = true })
+					KC.advance(0.3)
 				end
-				KC.advance(0.1)
-				C3.ended({ lead = me, stay = true, alone = alone, restart = { Level = "Easy", In = 3 } })
-				local from = C3.mark()
-				for _ = 1, alone and 3 or 1 do -- 0.2, 0.4, 0.6 s after the note came up
+				solo = C3.oCard()
+				local plank = solo and solo[case.try and "ResultNextButton" or "ResultAgainButton"]
+				if plank then
+					Mock.Click(plank)
+				end
+				KC.advance(case.after)
+				C3.ended({ lead = me, stay = true, alone = case.alone or case.left, restart = { Level = case.try and "Medium" or "Easy", In = 3 } })
+				local from, taps = C3.mark(), 0
+				for _ = 1, 3 do -- 0.2, 0.4, 0.6 s after the note came up
 					KC.advance(0.2)
 					solo = C3.oCard()
 					if solo and solo.ResultLeaveButton then
 						Mock.Click(solo.ResultLeaveButton)
+						taps = taps + 1
 					end
 				end
 				solo = C3.oCard()
-				if alone then
-					T.check(solo and solo.Row == "note" and C3.count(C3.sent(from), "LeaveMatch") == 0, tag .. ": obby: alone, a second tap on the spot of \"Play again\" in the note's first 0.7 s: nothing is sent, the note stays",
-						(solo and tostring(solo.Row) or "no card") .. " / " .. C3.says(C3.sent(from)))
-					KC.advance(0.2)
-					if solo and solo.ResultLeaveButton then
-						Mock.Click(solo.ResultLeaveButton)
-					end
+				T.check(taps == 3 and solo and solo.Row == "note" and C3.count(C3.sent(from), "LeaveMatch") == 0, what .. ": a second tap where the plank was, in the note's first 0.7 s: nothing is sent, the note stays",
+					fmt("%d taps on Leave / %s / %s", taps, solo and tostring(solo.Row) or "no card", C3.says(C3.sent(from))))
+				KC.advance(0.2)
+				if solo and solo.ResultLeaveButton then
+					Mock.Click(solo.ResultLeaveButton)
 				end
 				KC.advance(1)
-				T.check(C3.count(C3.sent(from), "LeaveMatch") == 1 and C3.oCard() == nil, tag .. (alone and ": obby: ... 0.8 s after it Leave leaves, once" or ": obby: a party's leader: Leave on the note leaves at once, as before"),
-					C3.says(C3.sent(from)))
+				T.check(C3.count(C3.sent(from), "LeaveMatch") == 1 and C3.oCard() == nil, what .. ": 0.8 s after the note Leave leaves, once", C3.says(C3.sent(from)))
 				C3.oClean()
 			end
 			-- (fix round 1) the leader's own FIRST Restart with In = 0 (a start with no wait: the server sent a solo player this
@@ -1726,6 +1739,57 @@ local function c3Scenarios(S, E)
 		end)
 		KC.flushErrors("hc_i2_cards_solo_count")
 		KC.flushWarnings("hc_i2_cards_solo_count")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- (lane hc-obbypay2, owner decision 53) the obby card shows the win bonus that was paid: "+5" on its row (Full, Compact)
+	-- or its chip (Mini, Micro); a win without one ("Play again" on Easy) has neither, and what follows closes up
+	------------------------------------------------------------------------------------------------------------------
+	function C3.bonusCards(label, sizes, touch, tiers)
+		local met = {}
+		for _, sz in ipairs(sizes) do
+			E.at(sz[1], sz[2], touch, label, function(tag)
+				for _, st in ipairs({ { "a leader of two", lead = true }, { "alone", lead = true, alone = true }, { "alone, no planks", lead = false, alone = true } }) do
+					local gap = {}
+					for _, bonus in ipairs({ 5, 0 }) do
+						C3.obby({ lead = st.lead, alone = st.alone, bonus = bonus, after = 2.5 }) -- (the count-up done)
+						local c = C3.oCard()
+						local function part(name)
+							local o = c and c.Root:FindFirstChild(name, true)
+							return (o and E.shown(o)) and o or nil
+						end
+						local tier = c and tostring(c.Tier) or "no card"
+						local what = fmt("%s %s, a win bonus of %d (%s)", tag, st[1], bonus, tier)
+						local row, chip, tokens = part("RowWin bonus"), part("BonusChip"), part("RowTokens")
+						local said = row and tostring(row.Value.Text) or chip and tostring(chip.Bonus.Text) or "nothing"
+						met[tier] = true
+						-- (Micro-B: the planks stand in the Tokens row's place, no stat row at all, as before)
+						if tier == "Micro-B" then
+							T.check(not row and not chip and not tokens, what .. ": the planks in the stat rows' place", said)
+						else
+							T.check(tokens ~= nil and tostring(tokens.Value.Text) == "11", what .. ": the coins on the Tokens row", tokens and tokens.Value.Text or "no row")
+							T.check(said == (bonus > 0 and "+5" or "nothing"), what .. (bonus > 0 and ": the card says +5" or ": no \"Win bonus\" row and no chip"), said)
+							local after = part("Member1") or part("Actions") or part("Footer")
+							gap[bonus] = after and (E.rect(after).Y - E.rect(row or tokens).B) or nil
+						end
+						C3.oClean()
+					end
+					T.check((gap[0] == nil and gap[5] == nil) or (gap[0] and gap[5] and math.abs(gap[0] - gap[5]) <= 1.01), fmt("%s %s: without the bonus the next line stands as close under the stat rows (no hole)", tag, st[1]),
+						fmt("%s px with, %s px without", tostring(gap[5]), tostring(gap[0])))
+				end
+			end)
+		end
+		for _, tier in ipairs(tiers) do
+			T.check(met[tier], label .. ": the sizes meet the " .. tier .. " card")
+		end
+		KC.flushErrors(label)
+		KC.flushWarnings(label)
+	end
+	S.hc_i2_cards_bonus = guarded("hc_i2_cards_bonus", function()
+		C3.bonusCards("hc_i2_cards_bonus", { { 1280, 720 }, { 1920, 1080 } }, false, { "Full" })
+	end)
+	S.hc_i2_cards_bonus_phone = guarded("hc_i2_cards_bonus_phone", function()
+		C3.bonusCards("hc_i2_cards_bonus_phone", { { 640, 360 }, { 844, 390 }, { 932, 430 }, { 390, 844 }, { 1024, 768 } }, true, { "Full", "Compact", "Mini", "Micro", "Micro-B" })
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
