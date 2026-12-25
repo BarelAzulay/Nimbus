@@ -112,9 +112,11 @@ end
 --     still and walks on does not get there, so without a stall nothing changes
 --   * the pad is on the way: the step under the place they were last seen at comes before the pad, the step under the place
 --     they are at now comes after it, both between the pad before it and the pad after it (never over a whole stage more)
---   * at a real speed: the way over the course's own steps between the two (so a corner counts in full) is no longer than
---     FLOOR_PACE allows since they were first seen there, plus one look and one dash. At most STALL seconds count (161
---     studs), however long they stood there before: an honest player waits for a pendulum, then the stall comes
+--   * at a real speed: the way over the course's own steps between the two is no longer than FLOOR_PACE allows since they
+--     were first seen there, plus one look and one dash. The way is TRAIL.length, the LEAST anybody has to go over those
+--     steps (every corner cut as far as a touch reaches), so a real way is as long or longer and a corner does not count in
+--     full. At most STALL seconds count (161 studs of that least way), however long they stood there before: an honest
+--     player waits for a pendulum, then the stall comes
 -- One stall gives one pad (nobody crosses two in under 3.8 s), only the next one, only on their own trail: the TEAM's
 -- checkpoint (heals, revives, where a fall puts everybody) still needs somebody seen on the pad. For a teleporting client it
 -- is three times slower than touching pad after pad (one look each), which was always possible; the clock floor below holds
@@ -1136,12 +1138,14 @@ function TRAIL.stepUnder(match, pos, first, last)
 end
 
 -- (decision 59) can the player have gone from `from` over checkpoint pad `index` to `to` in `seconds`? The rule is at TRAIL.
+-- A pad whose part is gone is never given (as nearPad). It goes over every step twice: see `touch` at TRAIL.look
 function TRAIL.passed(match, index, from, to, seconds)
 	local layout = match.Layout
 	local steps = type(layout) == "table" and layout.Steps
 	local pads = steps and layout.Checkpoints
 	local at = pads and pads[index]
-	if not at then
+	local cp = match.Course.Checkpoints[index]
+	if not at or not (cp and cp.Part and cp.Part.Parent) then
 		return false
 	end
 	local first, last = pads[index - 1] or 1, pads[index + 1] or #steps -- from the pad before it to the pad after it
@@ -1162,7 +1166,10 @@ end
 -- was at before the stall; BackAt: when it moved again; Jumped }. The stall's start is kept for one look more: the server
 -- may show the way they went meanwhile as a quick slide, with a look in the middle of it. Nobody looks at a downed player,
 -- and every move the server makes (teleportTo: a revive too) or a new character starts a new Look.
-function TRAIL.look(match, player, root, t)
+-- `touch`: the look comes from a touch on the finish, not from the server's own 4 Hz. A client can send any number of those,
+-- so only the first between two looks of the server runs TRAIL.passed (look.Tried); of the later ones the last leaves its
+-- place and time (look.Owed) and the server's next look runs that test: such a pad comes one look later.
+function TRAIL.look(match, player, root, t, touch)
 	local rec = match.Recs[player]
 	if not rec then
 		return
@@ -1170,6 +1177,15 @@ function TRAIL.look(match, player, root, t)
 	local pos = root.Position
 	local look = rec.Look
 	local mine = nextCheckpointFrom(match, rec.Checkpoint or 0)
+	if look and not touch then
+		local owed = look.Owed
+		look.Tried, look.Owed = nil, nil
+		if owed and owed.Pad == mine and TRAIL.passed(match, mine, owed.From, owed.To, owed.Seconds) then
+			markTrail(match, player, mine)
+			look.From = nil
+			mine = nextCheckpointFrom(match, mine)
+		end
+	end
 	if not look or look.Root ~= root then
 		rec.Look = { Root = root, Pos = pos, At = t }
 	elseif (pos - look.Pos).Magnitude > TRAIL.STILL then
@@ -1182,10 +1198,15 @@ function TRAIL.look(match, player, root, t)
 			look.Jumped = true
 		end
 		look.Pos, look.At = pos, t
-		if mine and look.From and look.Jumped and TRAIL.passed(match, mine, look.From, pos, t - look.FromAt) then
-			markTrail(match, player, mine)
-			look.From = nil -- one stall, one pad
-			mine = nextCheckpointFrom(match, mine)
+		if mine and look.From and look.Jumped then
+			if touch and look.Tried then
+				look.Owed = { Pad = mine, From = look.From, To = pos, Seconds = t - look.FromAt }
+			elseif TRAIL.passed(match, mine, look.From, pos, t - look.FromAt) then
+				markTrail(match, player, mine)
+				look.From = nil -- one stall, one pad
+				mine = nextCheckpointFrom(match, mine)
+			end
+			look.Tried = touch
 		end
 	end
 	if mine and nearPad(match.Course.Checkpoints[mine], pos) then
@@ -1330,7 +1351,7 @@ local function onFinishTouched(match, hit)
 	end
 	-- (decision 59) the touch can come before the next look: a stall that ended on the finish has its last pad now
 	if not isDowned(player) then
-		TRAIL.look(match, player, root, clock())
+		TRAIL.look(match, player, root, clock(), true)
 	end
 	markFinished(match, player)
 end
