@@ -4804,30 +4804,32 @@ local function clientScenarios()
 	S.hc_t33_perf = guarded("hc_t33_perf", function()
 		local STATE = up(Mock.IsDestroyed, "STATE")
 		-- the engine calls the game's own code makes with NotifyController on its call stack over `frames` frames (the mock's own reads
-		-- are left out) -> the middle frame (one placing: how many layout passes fall in the first frame depends on what ran before),
-		-- the busiest frame, a frame on average, the members called most
+		-- are left out) -> the ones NotifyController's own lines make in the middle frame (one placing; neither how many layout passes
+		-- fall in the first frame nor how many windows were built before moves it), all in the busiest frame, all a frame on average,
+		-- the members called most
 		local function calls(frames, hold)
+			-- 0: not NotifyController's, 1: made for it by another module, 2: by its own line
 			local function counted()
-				local game1 = false
+				local game1, own = false, false
 				for level = 3, 40 do
 					local info = debug.getinfo(level, "S")
 					if not info then
-						return false
+						return 0
 					end
 					local src = tostring(info.source)
 					if not game1 and info.what ~= "C" and not src:find("robloxmock", 1, true) then
 						if src:find("smoke_", 1, true) then
-							return false
+							return 0
 						end
-						game1 = true
+						game1, own = true, src:find("NotifyController", 1, true) ~= nil
 					end
 					if game1 and src:find("NotifyController", 1, true) then
-						return true
+						return own and 2 or 1
 					end
 				end
-				return false
+				return 0
 			end
-			local seen, undo, n, by, on = {}, {}, 0, {}, true
+			local seen, undo, n, mine2, by, on = {}, {}, 0, 0, {}, true
 			local all = pg():GetDescendants()
 			for _, o in ipairs({ pg(), lp, workspace, workspace.CurrentCamera, UIS, game:GetService("GuiService"), game:GetService("Players") }) do
 				all[#all + 1] = o
@@ -4845,8 +4847,10 @@ local function clientScenarios()
 							local f = tbl[k]
 							undo[#undo + 1] = { tbl, k, f }
 							tbl[k] = function(...)
-								if on and counted() then
+								local whose = on and counted() or 0
+								if whose > 0 then
 									n = n + 1
+									mine2 = mine2 + (whose == 2 and 1 or 0)
 									by[k] = (by[k] or 0) + 1
 								end
 								return f(...)
@@ -4855,16 +4859,17 @@ local function clientScenarios()
 					end
 				end
 			end
-			local each = {}
+			local each, own = {}, {}
 			for i = 1, frames do
-				local n0 = n
+				local n0, m0 = n, mine2
 				if hold then
 					hold()
 				end
 				KC.advance(FRAME)
-				each[i] = n - n0
+				each[i], own[i] = n - n0, mine2 - m0
 			end
 			table.sort(each)
+			table.sort(own)
 			on = false
 			for _, u in ipairs(undo) do
 				u[1][u[2]] = u[3]
@@ -4879,7 +4884,7 @@ local function clientScenarios()
 			for i = 1, #list do
 				list[i] = i <= 5 and fmt("%s %.0f", tostring(list[i][1]), list[i][2] / frames) or nil
 			end
-			return each[math.ceil(frames / 2)], each[frames], n / frames, table.concat(list, ", ")
+			return own[math.ceil(frames / 2)], each[frames], n / frames, table.concat(list, ", ")
 		end
 		local LIMIT = { Dock = 1000, End = 850 }
 		for _, c in ipairs({ { 640, 360, "feed" }, { 667, 375, "feed" }, { 780, 360, "garden" }, { 800, 360, "feed" }, { 844, 390, "feed" }, { 844, 390, "index" } }) do
@@ -4891,17 +4896,17 @@ local function clientScenarios()
 					end
 					WINDOWS[c[3]]()
 					local mid, worst, mean, by = calls(18)
-					local what = fmt("%d in the middle frame, %d in the busiest, %.0f on average (%s)", mid, worst, mean, by)
+					local what = fmt("%d of its own in the middle frame; all: %d in the busiest, %.0f on average (%s)", mid, worst, mean, by)
 					T.info(fmt("%s: engine calls a frame in the 0.6 s after the window docks: %s", tag, what))
 					T.check(#toasts() == 1 and #openDocks() >= 1 and mean > 0, tag .. ": (setup) one line beside a docked window, the calls are counted",
 						fmt("%d lines, %d windows, %.0f calls", #toasts(), #openDocks(), mean))
 					-- (held-calls 6581b76b, on average / in the busiest: 1351 to 1446 / 21425 to 22245 on the 360 and 375 px tall phones, 204 to 415 /
 					-- 3663 to 5594 at 844x390)
-					T.check(mid <= LIMIT.Dock and worst <= 16000, tag .. ": placing the line beside a window that docks takes at most " .. LIMIT.Dock .. " engine calls a frame, 16000 in the busiest", what)
+					T.check(mid <= LIMIT.Dock and worst <= 16000, tag .. ": placing the line beside a window that docks takes at most " .. LIMIT.Dock .. " engine calls of its own a frame, 16000 in all in the busiest", what)
 					KC.advance(0.2)
 					mid, worst, mean, by = calls(30)
-					T.check(#toasts() == 1 and mid <= 100 and mean <= 300, tag .. ": then the line is left alone but for the half-second follow (at most 100 a frame, 300 on average)",
-						fmt("%d in the middle frame, %d in the busiest, %.0f on average (%s)", mid, worst, mean, by))
+					T.check(#toasts() == 1 and mid <= 60 and mean <= 300, tag .. ": then the line is left alone but for the half-second follow (at most 60 of its own a frame, 300 in all on average)",
+						fmt("%d of its own in the middle frame; all: %d in the busiest, %.0f on average (%s)", mid, worst, mean, by))
 				end)
 			end)
 		end
@@ -4919,10 +4924,10 @@ local function clientScenarios()
 					end
 					b.End({ Outcome = "Win", Won = true, Reason = "BossDown", Rewards = { Tokens = 420, Gems = 5, Xp = 180, Trophies = 0, LevelUps = 2, Tier = "Gold", Share = 0.34, Damage = 5120 } })
 					local mid, worst, mean, by = calls(18)
-					local what = fmt("%d in the middle frame, %d in the busiest, %.0f on average (%s)", mid, worst, mean, by)
+					local what = fmt("%d of its own in the middle frame; all: %d in the busiest, %.0f on average (%s)", mid, worst, mean, by)
 					T.info(fmt("%s: engine calls a frame in the 0.6 s after the raid's end: %s", tag, what))
 					T.check(#toasts() == 1 and mean > 0, tag .. ": (setup) one line shows, the calls are counted", tostring(#toasts()))
-					T.check(mid <= LIMIT.End and worst <= 5000, tag .. ": placing the line beside the card a raid ends with takes at most " .. LIMIT.End .. " engine calls a frame, 5000 in the busiest", what)
+					T.check(mid <= LIMIT.End and worst <= 5000, tag .. ": placing the line beside the card a raid ends with takes at most " .. LIMIT.End .. " engine calls of its own a frame, 5000 in all in the busiest", what)
 					b.Stop()
 				end)
 			end)
