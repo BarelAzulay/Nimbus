@@ -449,7 +449,8 @@ ends it (it asks first). Your step is saved, so the tutorial continues where you
 ## The Obby portal: five levels
 
 Since phase 5 the climb has ONE portal, the **Obby** gate in the Gate Court, with a **level picker**. Press **E** at
-the gate (*Pick level*) to open it: one card per level with its stars, your best time and the win bonus. Beat a level
+the gate (*Pick level*) to open it: one card per level with its stars, your best time and the win bonus of a match
+started here ("Portal win +35 tokens"). Beat a level
 to unlock the next one ("Beat Medium to unlock Hard"); every win you ever had counts, so a player who beat Medium
 before phase 5 has Hard open right away. A new player starts with Easy.
 
@@ -468,13 +469,13 @@ Every course is generated from a seed, in one of four shapes (Straight, Zigzag, 
 from stage themes (moving clouds, spinning bars, storms, lightning, vanishing steps, cannons, wind, pendulums,
 co-op plate bridges, dash-only gaps ...), and it is validated for reachability before it is built.
 
-| Level | Stars | Stages | Time limit | Void fall costs | Win bonus | Feel |
-|---|---|---|---|---|---|---|
-| **Easy** | 1 | 4 | 9 min | 10 HP | 10 tokens | Chill clouds and wide steps. |
-| **Medium** | 2 | 5 | 12 min | 15 HP | 20 tokens | Moving clouds, spinning bars, your first co-op bridge. |
-| **Hard** | 3 | 6 | 15 min | 22 HP | 35 tokens | Vanishing steps, lightning, swinging beams. |
-| **Extreme** | 4 | 8 | 20 min | 30 HP | 60 tokens | Dash-only gaps, storms, narrow beams. Bring friends. |
-| **Saint** | 5 | 10 | 25 min | 40 HP | 100 tokens | Tiny steps, relentless hazards. |
+| Level | Stars | Stages | Time limit | Void fall costs | Win bonus | ... after *Play again* | Feel |
+|---|---|---|---|---|---|---|---|
+| **Easy** | 1 | 4 | 9 min | 10 HP | 10 tokens | none | Chill clouds and wide steps. |
+| **Medium** | 2 | 5 | 12 min | 15 HP | 20 tokens | 5 tokens | Moving clouds, spinning bars, your first co-op bridge. |
+| **Hard** | 3 | 6 | 15 min | 22 HP | 35 tokens | 20 tokens | Vanishing steps, lightning, swinging beams. |
+| **Extreme** | 4 | 8 | 20 min | 30 HP | 60 tokens | 45 tokens | Dash-only gaps, storms, narrow beams. Bring friends. |
+| **Saint** | 5 | 10 | 25 min | 40 HP | 100 tokens | 85 tokens | Tiny steps, relentless hazards. |
 
 Team rules: the first player to touch a checkpoint sets it for everyone, heals the living (35 %) and revives all
 downed teammates. A lethal hit does not kill you, it leaves you **downed** (1 HP, frozen) until a teammate reaches
@@ -488,7 +489,9 @@ level, a green **Try Medium** (or Hard, Extreme, Saint). Everyone else sees "The
 **Leave** button. When the leader picks, every member's card counts down ("Easy starts in 3") and the same party is
 flown to a new course (alone you get the same count). A member's **Leave** (or the card's X) takes them back to
 the lobby instead; the leader's **Leave** calls the pick off. If the leader leaves before picking, the card is the plain
-one again. A player whose card is closed or covered
+one again. A **Play again** win pays every token you pick up and a smaller win bonus (the table above; the button saves
+the walk and the wait at the portal), alone and in a party; a match from the portal and **Try Medium** (a new level) pay
+the full one. A win without a bonus shows no *Win bonus* row. A player whose card is closed or covered
 by a window when the leader picks stays in the lobby. The tutorial comes first: until you have finished it the result
 card is the plain one. Replaying the level you just beat never needs an unlock. Where the buttons would sit over the
 phone's RUN / DASH keys, the keys step aside while the buttons are up. On the smallest phones, where even the plain

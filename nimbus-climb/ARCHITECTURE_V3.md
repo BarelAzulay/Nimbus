@@ -2561,7 +2561,7 @@ now + 8)`, toast "Level: Hard" to the members; refusal "Beat Medium to unlock Ha
 Diff.Id, players, leaderUserId)` (held calls I2: the party's leader at the launch, the first player on the pad, leads the match;
 `PortalService.LaunchLeader`). `ObbyPrompt` on `PortalInfo.PromptPart` ("Pick level" / "Sky Obby", attribute `OpenPanel = "Obby"`) created by
 PortalService. `PartyState` + `Level`, `Stars`, `LeaderUserId`, `PortalId = "Obby"`; model attribute `PartyLevel`. `ObbyController` (side
-panel 560x640 Blue): 5 level cards (stars, name, blurb, "Best 3:42", "+N tokens on a win", LOCKED "Beat Medium to unlock" / UNLOCKED /
+panel 560x640 Blue): 5 level cards (stars, name, blurb, "Best 3:42", "Portal win +N tokens", LOCKED "Beat Medium to unlock" / UNLOCKED /
 PICKED), footer "Step on the pad to start" or "Party on the pad: Hard 2/4 - step on to join"; opens on the prompt, `OpenPanel("Obby")`, the
 party panel's CHANGE chip (leader); closes > 40 studs away or on the pad; unlock toast "Extreme unlocked! Pick it at the Obby portal."
 after a `MatchResult` that raised `HighestUnlocked`. HudController party panel: a "Hard ★★★" row + CHANGE chip (leader).
@@ -2579,6 +2579,11 @@ entry whose ack was taken. An accept (once a match, before the end screen's orig
 too: lane hc-obbypay, the owner 2026-12-22); a member's ack within 1 s moves it to 3.5 s after that ack; the end screen's deadline follows the start. At the start the match is cleaned up
 (everybody home), one frame later the leader and the members who acked are checked again and `StartMatch` makes an ordinary match of
 them ("All sky arenas are busy, try again soon" when it cannot). `LeaveMatch` in the 3 s = no; the leader's leaving cancels it.
+The one difference in that match (lane hc-obbypay2, owner decision 53): when it is the level just won ("Play again"),
+`StartMatch`'s fourth argument (from the restart only) sets `match.Again`, and a win pays each finisher
+`Config.Match.TokenBonusOnAgain` (0 / 5 / 20 / 45 / 85) instead of `TokenBonusOnWin`; the pad and the next level pay in full, the
+pickups are never cut. `MatchResult.Bonus` is what was paid; the card has no Win bonus row for a win with 0. On the note the
+leader's `Leave` waits 0.7 s (the second tap on the plank's spot; decision 54), a member's is at once.
 
 #### 6.4 Art rules (every builder; `p5world_style` checks them), lighting, `LightingStack`
 1. Materials from `WorldStyle.Materials` only (Slate, Cobblestone, Brick, Marble, WoodPlanks, Wood, Grass, LeafyGrass, Sand, ClayRoofTiles /
