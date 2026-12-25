@@ -277,9 +277,9 @@ local RESULT_ROOF_UP = -require(Shared:WaitForChild("SignKit")).RoofSeat()
 -- (resultRoom: under the HUD's top-right block and the awning, above the touch buttons, the lower quarter or the centre
 -- band) is less than the full card's height (a landscape phone): the stat blocks thinner, the banner and the gaps
 -- tighter and the card's top room under the awning used (Trim; Slack the room under the footer), no "Win bonus" row
--- when there is no bonus (a loss: it read "-") and a team of three or four in two columns of names with their ticks /
+-- on a loss (the full card: "-") and a team of three or four in two columns of names with their ticks /
 -- crosses (the player's own tokens are the Tokens row). Every text stays >= 18 design px (14.4 px at the phones' 0.8).
--- (lane hc-obbypay2) A win with no bonus (an Easy "Play again") has no such row on the full card either
+-- (owner decision 57) A win that paid no bonus (an Easy "Play again", a player who was down) says 0 where a paid one says it
 -- A member line stays 26 high: at 0.8 its 18 px icons (2 px cells, PixelCrisp) need that room to sit apart line to line.
 -- (U9-9 review) Mini: where even the compact card is taller than its room (a 360 to 390 px tall landscape phone, between
 -- the currency strip and the jump button; a portrait phone, above the centre band): the compact rows with no team and no
@@ -3015,10 +3015,10 @@ local function buildResults(data)
 	-- fixed vertical layout (inner coordinates); (kit B U9-9) the stat rows are stone blocks 6 px apart; the compact rows
 	-- when the full card is taller than the screen's room for it, the mini card when the compact one is too (RESULT_ROWS)
 	local insetTop, _, insetBottom = CloudUI.ContentInset(false, true)
-	local hasBonus = (tonumber(data.Bonus) or 0) >= 1
+	local hasBonus = won or (tonumber(data.Bonus) or 0) >= 1 -- (owner decision 57) a win always says its bonus, 0 too
 	local function layoutWith(rows, act, tight)
 		local out = { Rows = rows, Act = act }
-		out.Stats = (rows.MergeBonus or ((rows.SkipZeroBonus or won) and not hasBonus)) and 2 or 3
+		out.Stats = (rows.MergeBonus or (rows.SkipZeroBonus and not hasBonus)) and 2 or 3
 		if rows.NoTime then
 			out.Stats = out.Stats - 1 -- (P2 fix A) the micro card: no Time row
 		end
@@ -3361,11 +3361,12 @@ local function buildResults(data)
 	if tokenValue then
 		PixelCrisp.Adopt(PixelIcon.Lead(tokenValue, Theme.Currency.Tokens.Icon, coinOpts))
 	end
-	-- (kit B U9-9) the compact card leaves a missing bonus out (L.Stats 2); (U9-9 look) the mini card shows it in the
+	-- (kit B U9-9) the compact card leaves a loss's missing bonus out (L.Stats 2); (U9-9 look) the mini card shows it in the
 	-- Tokens row. (U9-9 look 2) On a gold chip (the kit's Selected face and its lip, the HUD's run chip) left of the total,
 	-- so the "+10" reads as the win bonus (plain "11  +10" said nothing)
-	local merged = R.MergeBonus and bonus > 0 and tokenValue ~= nil
-	local bonusValue = L.Stats >= 3 and statRow(3, "Win bonus", bonus > 0 and "+0" or "-", bonus > 0 and SIGN.Text or SIGN.TextMuted) or nil
+	-- (owner decision 57) a win without one: "0" on the row, "+0" on the chip
+	local merged = R.MergeBonus and hasBonus and tokenValue ~= nil
+	local bonusValue = L.Stats >= 3 and statRow(3, "Win bonus", bonus > 0 and "+0" or won and "0" or "-", hasBonus and SIGN.Text or SIGN.TextMuted) or nil
 	if tokenValue then
 		countUp(tokenValue, ownTokens, 0.45, 0.8, function(n)
 			return tostring(n)
@@ -3411,8 +3412,10 @@ local function buildResults(data)
 		tokenValue:GetPropertyChangedSignal("Text"):Connect(placeChip)
 		PixelCrisp.Box(chip)
 	end
-	if bonus > 0 and bonusValue then
+	if hasBonus and bonusValue then
 		PixelCrisp.Adopt(PixelIcon.Lead(bonusValue, Theme.Currency.Tokens.Icon, coinOpts))
+	end
+	if bonus > 0 and bonusValue then
 		countUp(bonusValue, bonus, 0.9, 0.7, function(n)
 			return "+" .. tostring(n)
 		end, serial)

@@ -2582,7 +2582,8 @@ them ("All sky arenas are busy, try again soon" when it cannot). `LeaveMatch` in
 The one difference in that match (lane hc-obbypay2, owner decision 53): when it is the level just won ("Play again"),
 `StartMatch`'s fourth argument (from the restart only) sets `match.Again`, and a win pays each finisher
 `Config.Match.TokenBonusOnAgain` (0 / 5 / 20 / 45 / 85) instead of `TokenBonusOnWin`; the pad and the next level pay in full, the
-pickups are never cut. `MatchResult.Bonus` is what was paid; the card has no Win bonus row for a win with 0. On the note the
+pickups are never cut. `MatchResult.Bonus` is what was paid; a win with 0 says so on the card ("Win bonus 0", or "+0" on
+the small cards' chip; decision 57). On the note the
 leader's `Leave` waits 0.7 s (the second tap on the plank's spot; decision 54), a member's is at once.
 
 #### 6.4 Art rules (every builder; `p5world_style` checks them), lighting, `LightingStack`

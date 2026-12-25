@@ -490,7 +490,7 @@ flown to a new course (alone you get the same count). A member's **Leave** (or t
 the lobby instead; the leader's **Leave** calls the pick off. If the leader leaves before picking, the card is the plain
 one again. A **Play again** win pays every token you pick up and a smaller win bonus (the table above; the button saves
 the walk and the wait at the portal), alone and in a party; a match from the portal and **Try Medium** (a new level) pay
-the full one. A win without a bonus shows no *Win bonus* row. A player whose card is closed or covered
+the full one. A win without a bonus shows *Win bonus* 0 (+0 beside the tokens on phones). A player whose card is closed or covered
 by a window when the leader picks stays in the lobby. The tutorial comes first: until you have finished it the result
 card is the plain one. Replaying the level you just beat never needs an unlock. Where the buttons would sit over the
 phone's RUN / DASH keys, the keys step aside while the buttons are up. On the smallest phones, where even the plain
