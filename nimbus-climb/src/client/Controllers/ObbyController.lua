@@ -14,7 +14,8 @@
 -- What the player sees: a docked kit B signboard (560 x 560 design px; docked right on landscape screens, a bottom sheet on
 -- portrait phones; kit-b U9-8, was a NeonKit side panel) with the five levels of shared/ObbyLevels (Easy, Medium, Hard,
 -- Extreme, Saint) as stone rows in a sunk well: the level's number on a square tile in its colour, name and stars,
--- "Best 3:42 . Win +35 tokens" or LOCKED "Beat Medium to unlock", a PICK / PICKED / LOCKED tag; the picked row is pale gold
+-- "Best 3:42 . Portal win +35 tokens" (lane hc-obbypay2: what a win started here pays; a "Play again" win pays less) or
+-- LOCKED "Beat Medium to unlock", a PICK / PICKED / LOCKED tag; the picked row is pale gold
 -- and shows its blurb (not on a short screen). A level is open when the one before it was beaten (ObbyLevels.IsUnlocked on
 -- State's Stats.BestTimes; the server decides). The line under the title says what happens next: "Step on the pad to start"
 -- or "Party on the pad: Hard 2/4 - step on to join" (the gate's PartyLevel / PartyCount / PartyMax attributes), or the own
@@ -686,7 +687,7 @@ function H.refresh()
 			parts[#parts + 1] = "Best " .. H.clock(t)
 		end
 		if win then
-			parts[#parts + 1] = "Win +" .. win .. " tokens"
+			parts[#parts + 1] = "Portal win +" .. win .. " tokens"
 		end
 		-- the picked row opens to show its blurb (two lines; a short screen keeps every row one height)
 		local withBlurb = isPicked and not short and ui.Blurb.Text ~= ""
