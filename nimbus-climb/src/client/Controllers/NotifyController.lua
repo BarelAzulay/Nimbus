@@ -279,6 +279,7 @@ local RESULT_ROOF_UP = -require(Shared:WaitForChild("SignKit")).RoofSeat()
 -- tighter and the card's top room under the awning used (Trim; Slack the room under the footer), no "Win bonus" row
 -- when there is no bonus (a loss: it read "-") and a team of three or four in two columns of names with their ticks /
 -- crosses (the player's own tokens are the Tokens row). Every text stays >= 18 design px (14.4 px at the phones' 0.8).
+-- (lane hc-obbypay2) A win with no bonus (an Easy "Play again") has no such row on the full card either
 -- A member line stays 26 high: at 0.8 its 18 px icons (2 px cells, PixelCrisp) need that room to sit apart line to line.
 -- (U9-9 review) Mini: where even the compact card is taller than its room (a 360 to 390 px tall landscape phone, between
 -- the currency strip and the jump button; a portrait phone, above the centre band): the compact rows with no team and no
@@ -2600,10 +2601,9 @@ end
 
 function RS.items(kind, now)
 	local leave = { Name = "ResultLeaveButton", Text = "Leave", Style = "Gray", Fixed = true, OnPress = function()
-		-- (lane hc-obbypay) alone in the match, the note's Leave comes up where "Play again" was tapped: a second tap in its
-		-- first 0.7 s (the party box's wait) is no answer. A party's leader: at once, as before
-		local all = RS.Data and RS.Data.Members
-		if RS.Pending and RS.isLeader() and type(all) == "table" and #all == 1 and os.clock() - RS.Pending.First < 0.7 then
+		-- (lane hc-obbypay; a party's leader too: owner decision 54) the note's Leave comes up where the leader's plank was
+		-- tapped: a second tap in the note's first 0.7 s (the party box's wait) is no answer
+		if RS.Pending and RS.isLeader() and os.clock() - RS.Pending.First < 0.7 then
 			return
 		end
 		RS.leave()
@@ -3018,7 +3018,7 @@ local function buildResults(data)
 	local hasBonus = (tonumber(data.Bonus) or 0) >= 1
 	local function layoutWith(rows, act, tight)
 		local out = { Rows = rows, Act = act }
-		out.Stats = (rows.MergeBonus or (rows.SkipZeroBonus and not hasBonus)) and 2 or 3
+		out.Stats = (rows.MergeBonus or ((rows.SkipZeroBonus or won) and not hasBonus)) and 2 or 3
 		if rows.NoTime then
 			out.Stats = out.Stats - 1 -- (P2 fix A) the micro card: no Time row
 		end
