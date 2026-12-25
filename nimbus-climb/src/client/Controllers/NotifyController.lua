@@ -627,7 +627,9 @@ local SL = {
 	-- last one ends a lost Dungeon floor and a lost ring run (LossScreen)
 	EndCards = { { "NimbusBattle", "ResultCard" }, { "NimbusDungeonRun", "EndCard" }, { "NimbusLoss", "LossCard", true } },
 	free = {}, -- SL.find's last answer: { Key, Best } ...
-	onCard = {}, -- ... and its last one on the loss screen's card
+	onCard = {}, -- ... and its last one on the loss screen's card ...
+	offChips = {}, -- ... and its last one with SL.extra (SL.slot)
+	extra = nil, -- (fix round 7) more boxes a line keeps off while SL.slot asks for a place clear of the boost chips
 	parts = {}, -- [ScreenGui] = { Found = { [name] = part }, Miss = { [name] = s until it is looked for again } }: SL.part
 	Kit = require(Shared:WaitForChild("SignKit")), -- the tier look's bevel and the whole-px fits
 }
@@ -910,7 +912,8 @@ function SL.part(gui, name)
 	return obj
 end
 
-local function toastObstacles(noGuide)
+-- (hc-toast33 fix round 7) guideToo: the tutorial's guide with neither a window nor a watch card (SL.guides)
+local function toastObstacles(noGuide, guideToo)
 	local out, keep = {}, {}
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	if not playerGui then
@@ -952,7 +955,7 @@ local function toastObstacles(noGuide)
 	-- (pitch4 hc-fold fix round 1 of the Opus stand-in gate, owner decisions 22 / 24: raidfold is "the O2 mechanism") beside
 	-- a phone spectator's battle card (its TopCard's WatchDock attribute, BattleController) the tutorial's guide is Nimbus'
 	-- lone tile as beside a docked window, so it is kept clear of too (a resting toast stood 3 px under it at 667 x 375)
-	local beside, watch = docks[1] ~= nil, false
+	local beside, watch = docks[1] ~= nil or guideToo == true, false
 	if not beside and not noGuide then
 		local battle = playerGui:FindFirstChild("NimbusBattle")
 		local top = battle and battle:IsA("ScreenGui") and battle.Enabled and SL.part(battle, "TopCard")
@@ -1418,7 +1421,26 @@ function SL.things(noGuide, docks)
 	if vitals then
 		list[#list + 1] = vitals
 	end
+	for _, b in ipairs(SL.extra or {}) do
+		list[#list + 1] = b
+	end
 	return list
+end
+
+-- (lane hc-toast33 fix round 7) the shown paid boost chips under the coins (BoostBadgeController: "x2 XP - 58m", "x2 Cash"), their
+-- wood edge included, gui px
+function SL.chips()
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local gui = playerGui and playerGui:FindFirstChild("NimbusBoosts")
+	local row = gui and gui:IsA("ScreenGui") and gui.Enabled and SL.part(gui, "BoostChips") or nil
+	local out, e = {}, STRIP.Edge
+	for _, c in ipairs(row and row.Visible and row:GetChildren() or {}) do
+		if c:IsA("GuiObject") and c.Visible and c.AbsoluteSize.X > 4 then
+			local p, s = c.AbsolutePosition, c.AbsoluteSize
+			out[#out + 1] = { X0 = p.X - e, Y0 = p.Y - e, X1 = p.X + s.X + e, Y1 = p.Y + s.Y + e }
+		end
+	end
+	return out
 end
 
 -- (lane hc-toast33 fix round 1) whether a slim line of `lines` rows with its box at x0 .. x1 from y0 (gui px) keeps SL.ObAir of
@@ -1472,7 +1494,7 @@ function SL.find(docks, parts)
 		sig[i + 1] = string.format("%.1f,%.1f,%.1f,%.1f", b.X0, b.Y0, b.X1, b.Y1)
 	end
 	local key = table.concat(sig, "|")
-	local memo = parts and SL.onCard or SL.free
+	local memo = parts and SL.onCard or SL.extra and SL.offChips or SL.free
 	if memo.Key == key then
 		return memo.Best
 	end
@@ -1562,6 +1584,24 @@ function SL.slot(noGuide)
 	best = best or SL.find(docks) or SL.find(docks, true) -- (fix round 5: beside the loss screen's card, else on it)
 	local clear = best ~= nil
 	best = best or spots[1]
+	-- (fix round 7) on a running boost's chips: a place off them (and off the tutorial's guide) where one as good is free, as wide and
+	-- as many lines, so no word is lost for it (the portal pad at 720 to 800 x 360: 24 px lower); else where it is
+	local chips = clear and SL.chips() or {}
+	local x1, lines = vp.X - best.Right, best.Lines or 2
+	for _, b in ipairs(chips) do
+		if b.X0 < x1 and b.X1 > x1 - best.Width * k and b.Y1 > best.Top and b.Y0 < best.Top + (STRIP.H + (lines - 1) * SL.Row) * k then
+			for _, g in ipairs(SL.guides() or {}) do
+				chips[#chips + 1] = g
+			end
+			SL.extra = chips
+			local ok, off = pcall(SL.find, docks)
+			SL.extra = nil
+			if ok and off and off.Width >= best.Width and (off.Lines or 2) >= lines and off.Thin == best.Thin then
+				best = off
+			end
+			break
+		end
+	end
 	-- (fix round 4) beside the card a fight ends with: a line left of it would slide in over it from the screen's right edge
 	local past = false
 	for _, b in ipairs(SL.endCards()) do
@@ -2426,6 +2466,19 @@ function SL.column(noGuide)
 	}
 end
 
+-- (lane hc-toast33 fix round 7) the boxes of the tutorial's folded guide while it shows (Nimbus' lone tile or the quest strip; the
+-- tile aside for a toast counts), gui px, else nil
+function SL.guides()
+	local out = nil
+	for _, b in ipairs((toastObstacles(false, true))) do
+		if b.Guide then
+			out = out or {}
+			out[#out + 1] = b
+		end
+	end
+	return out
+end
+
 -- (lane hc-toast33) a slim line's place from its home: { Top, Right, Bottom, Width (design px), Strip = true, Home, MaxLines },
 -- else nil (the fight strip that would lose a third of its width to a key: the column, as built)
 function SL.place(home)
@@ -2463,6 +2516,8 @@ function SL.place(home)
 		Home = home.Kind,
 		MaxLines = lines,
 		InPlace = home.Kind == "dock" or home.Capped == true or nil, -- (a slide in or out would cross the docked window)
+		-- (fix round 7) Nimbus' tile right of the watch card: no line slides across it (slidesOverGuide)
+		Guides = home.Kind == "watch" and SL.guides() or nil,
 	}
 end
 
@@ -2798,9 +2853,10 @@ end
 -- toast rests 12 px left of it): the slide crossed it, so the tile stepped aside about 0.45 s at each arrival and each going
 -- of a toast that fits (the blink decision 35 removed beside a docked window). Such a card shows and goes in its place,
 -- with its fade. A card resting over the guide (owner decision 31: the tile steps aside while it shows) slides as before
+-- (hc-toast33: a slim line in the column's slot and, fix round 7, under the watch card, the same)
 local function slidesOverGuide(y0, y1)
 	local place = columnPlace
-	if not (place and place.Guides and (not place.Strip or place.Home == "slot")) then
+	if not (place and place.Guides) then
 		return false
 	end
 	local k = currentScale()
@@ -3220,9 +3276,31 @@ function SL.recap()
 	end
 end
 
+-- (lane hc-toast33 fix round 7) a tier line's pop at its largest: SL.PopPeak, but beside the tutorial's guide only up to
+-- KEEP_CLEAR_GAP of it: 1.1 reached Nimbus' tile, 17 px right of the line under a watch card, so the tile stepped aside at each
+-- level-up (and the strip beside a line folded). A line that rests over the guide pops whole
+function SL.peak()
+	local place, peak = columnPlace, SL.PopPeak
+	if not (place and place.Strip) then
+		return peak
+	end
+	local k = currentScale()
+	local half = place.Width * k / 2
+	local mid = viewportSize().X - place.Right - half
+	-- (its own wood edge; the quest strip's stands STRIP.Edge outside its box)
+	local ink, a = half + math.ceil(TOAST_EDGE * k - 1e-6), math.max(KEEP_CLEAR_GAP, KEEP_CLEAR_GAP * k) + STRIP.Edge
+	for _, g in ipairs(SL.guides() or {}) do
+		local room = math.max(g.X0 - mid, mid - g.X1) - a
+		if room >= ink and g.Y0 - 2 * a < place.Top + (STRIP.H + SL.Row) * k and g.Y1 + 2 * a > place.Top then
+			peak = math.min(peak, math.floor(room / ink * 1000) / 1000)
+		end
+	end
+	return peak
+end
+
 -- (lane hc-toast33, owner decision 39 part 2) a tier line pops in place: its UIScale "FxScale" 0.9 -> 1.1 by SL.PopOut s -> 1.0
 -- (the kit's name for a tween scale: PixelCrisp snaps the card at rest, SignKit / PixelIcon leave it out of the grid)
--- SL.PopBack s later, about the card's centre (its position moves by the scale's half so the centre stays); 1.0 at rest
+-- SL.PopBack s later, about the card's centre (its position moves by the scale's half so the centre stays); 1.0 at rest (fix round 7: 1.1 is SL.peak)
 function SL.pop(toast)
 	local card = toast.Card
 	local pop = card:FindFirstChild("FxScale")
@@ -3238,11 +3316,12 @@ function SL.pop(toast)
 	local function at(sc)
 		return UDim2.new(0, math.floor((1 - sc) * w / 2 * 1000 + 0.5) / 1000, 0, math.floor((1 - sc) * h / 2 * 1000 + 0.5) / 1000)
 	end
+	local peak = SL.peak()
 	toast.Popping = true
 	pop.Scale = SL.PopFrom
 	card.Position = at(SL.PopFrom)
-	tween(pop, SL.PopOut, { Scale = SL.PopPeak }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	tween(card, SL.PopOut, { Position = at(SL.PopPeak) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	tween(pop, SL.PopOut, { Scale = peak }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	tween(card, SL.PopOut, { Position = at(peak) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	task.delay(SL.PopOut, function()
 		if toast.Dead or not card.Parent then
 			toast.Popping = nil

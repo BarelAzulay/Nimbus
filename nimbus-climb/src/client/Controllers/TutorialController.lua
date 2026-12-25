@@ -5258,8 +5258,10 @@ function R.toastYield()
 			-- edge: the tile right of it (beside the watch card) steps aside as it starts, not a frame after it is over it.
 			-- (Fix round 2) not a card that goes in its place (InPlace: its slide would have crossed the tile)
 			local x1 = (card:GetAttribute("Leaving") == true and card:GetAttribute("InPlace") ~= true) and math.huge or r.x1
-			for _, dx in ipairs({ 0, card.AbsolutePosition.X - slot.AbsolutePosition.X }) do
-				if r.x0 - dx < place.x1 + a and place.x0 - a < x1 - dx and r.y0 < place.y1 + a and place.y0 - over < r.y1 then
+			for i, dx in ipairs({ 0, card.AbsolutePosition.X - slot.AbsolutePosition.X }) do
+				-- (lane hc-toast33 fix round 7) at its slot it is as wide as the slot: a level-up's pop scales it about its centre
+				local w = i == 2 and slot.AbsoluteSize.X - card.AbsoluteSize.X or 0
+				if r.x0 - dx < place.x1 + a and place.x0 - a < x1 - dx + w and r.y0 < place.y1 + a and place.y0 - over < r.y1 then
 					return true
 				end
 			end
@@ -5325,8 +5327,9 @@ function R.toastOverStrip()
 			if math.abs(dx) <= 0.5 then
 				rested[card] = true
 			end
-			for _, d in ipairs(rested[card] and { 0 } or { 0, dx }) do
-				if r.x0 - d < place.x1 + a and place.x0 - a < r.x1 - d and r.y0 < place.y1 + a and place.y0 - a < r.y1 then
+			for i, d in ipairs(rested[card] and { 0 } or { 0, dx }) do
+				local w = i == 2 and slot.AbsoluteSize.X - card.AbsoluteSize.X or 0 -- (hc-toast33 fix round 7, as in R.toastYield)
+				if r.x0 - d < place.x1 + a and place.x0 - a < r.x1 - d + w and r.y0 < place.y1 + a and place.y0 - a < r.y1 then
 					over = true
 				end
 			end

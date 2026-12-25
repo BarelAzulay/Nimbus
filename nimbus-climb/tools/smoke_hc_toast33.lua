@@ -4503,7 +4503,8 @@ local function clientScenarios()
 	-- a watched raid and duel with the tutorial on, Nimbus' lone tile beside the watch card, every slide and pop drawn in between
 	-- (Mock.SnapTweens: hc_t33_home_watch reads the mock's held start, so it stayed green): the tile is out of sight on no frame,
 	-- for one line and for a queue, and no line is drawn within 4 px of it. With a full wallet (three strips: the tile stands level
-	-- with the line) and with Tokens only (one strip: over it)
+	-- with the line) and with Tokens only (one strip: over it). And the player's own won raid at 640x360: the level-ups' pop beside the
+	-- quest strip does not fold it to the tile and back at each line
 	------------------------------------------------------------------------------------------------------------------
 	S.hc_t33_watch_tile = guarded("hc_t33_watch_tile", function()
 		local LV = "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30"
@@ -4615,12 +4616,150 @@ local function clientScenarios()
 						T.check(r.Peak >= 1.09, tag .. ": with no tile there the pop is whole (1.1)", fmt("%.3f", r.Peak))
 						b.Stop()
 					end)
+					withTutorial(14, function()
+						local b = fightOf("Raid", false)
+						local list = { "Event pet! Storm Cub joined your pets!", "Stormfang reached Lv 5! Power 101, Health 420, Speed 60", "Obsidian Phoenix reached Lv 5! Power 93, Health 511, Speed 255",
+							"Magma Cub reached Lv 20: Ready to evolve! Power 180, Health 600, Speed 50", "Boss defeated! Gold tier: +420 tokens, +5 gems" }
+						for _, t in ipairs(list) do
+							KC.toClient("Notify", t, "good", t:find("^Event") and 6 or 5)
+						end
+						b.End({ Outcome = "Win", Won = true, Reason = "BossDown", Rewards = { Tokens = 420, Gems = 5, Xp = 180, Trophies = 0, LevelUps = 3, Tier = "Gold", Share = 0.34, Damage = 5120, EventPet = "storm_cub" } })
+						local was, log, seen, n, t = nil, {}, {}, 0, 0
+						for _ = 1, math.floor(20 / FRAME) do
+							KC.advance(FRAME)
+							Mock.SnapTweens()
+							t = t + FRAME
+							local gui = pg():FindFirstChild("NimbusTutorial")
+							local strip, por = find(gui, "QuestStrip"), find(gui, "Portrait")
+							local kind = strip and shown(strip) and "strip" or por and shown(por) and "tile" or "gone"
+							if kind ~= was then
+								log[#log + 1] = fmt("%.2f %s", t, kind)
+								was = kind
+							end
+							for _, x in ipairs(toasts()) do
+								n = n + (seen[x.Of] and 0 or 1)
+								seen[x.Of] = true
+							end
+							if t > 3 and #toasts() == 0 and waiting() == 0 then
+								break
+							end
+						end
+						T.check(n >= 5, tag .. " own raid won: (setup) five lines show", tostring(n))
+						-- (the guide comes back after the fight, folds once for the last line on its place, unfolds)
+						T.check(#log <= 4, tag .. " own raid won: the guide does not go back and forth between strip and tile", table.concat(log, ", "))
+						b.Stop()
+					end)
 				end
 				lp:SetAttribute(cashA, old[1])
 				lp:SetAttribute(gemsA, old[2])
 			end)
 		end
 		KC.flushErrors("hc_t33_watch_tile")
+	end)
+
+	------------------------------------------------------------------------------------------------------------------
+	-- hc_t33_boosts (fix round 7): the paid boost chips under the coins ("x2 XP - 58m", "x2 Cash", BoostBadgeController). On the portal pad
+	-- at 720, 780 and 800 x 360 the line lay on the XP chip though a place as wide was free 24 px lower. Where none is (after a fight at
+	-- 640x360, the pad at 667x375: owner question) a running boost costs the line no word: the same place as without one
+	------------------------------------------------------------------------------------------------------------------
+	S.hc_t33_boosts = guarded("hc_t33_boosts", function()
+		local Config = shared("Config")
+		local cashA, gemsA = Config.Attr.Cash or "Cash", Config.Attr.Gems or "Gems"
+		local op, xb = Config.Attr.OwnedPasses or "OwnedPasses", Config.Attr.XpBoostEnds or "XpBoostEnds"
+		local TEXTS = { "You're in the Easy climb! Press Leave to step out.", "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "+25 Cloud Tokens" }
+		local function chips()
+			local g, out = pg():FindFirstChild("NimbusBoosts"), {}
+			for _, n in ipairs({ "Chip_Xp", "Chip_Cash" }) do
+				local c = g and g:FindFirstChild(n, true)
+				if c and shown(c) then
+					out[#out + 1] = c
+				end
+			end
+			return out
+		end
+		-- the three lines one after another at rest -> { { Text, Box, On (the chips under it), Bad } }
+		local function lines(w, h)
+			local out = {}
+			for i, t in ipairs(TEXTS) do
+				KC.toClient("Notify", t, i == 3 and "token" or "good", 2)
+				KC.advance(0.9)
+				local x = toasts()[1]
+				if x then
+					local on = {}
+					for _, c in ipairs(chips()) do
+						if air(x.Ink, ink(c)) < MIN_GAP - 0.05 then
+							on[#on + 1] = c.Name .. " " .. show(ink(c))
+						end
+					end
+					out[i] = { Text = x.Text, Box = x.Box, On = on, Bad = padBad(x, w, h) }
+				end
+				clear()
+			end
+			return out
+		end
+		for _, c in ipairs({ { 720, 360, true }, { 780, 360, true }, { 800, 360, true }, { 667, 375, false }, { 640, 360, false } }) do
+			for _, n in ipairs({ 1, 2 }) do
+				for _, tut in ipairs(n == 2 and { "off", 14 } or { "off" }) do
+					at(c[1], c[2], fmt("t33 boosts, a party of %d%s", n, tut == "off" and "" or ", the tutorial on"), function(tag)
+						local old = { lp:GetAttribute(cashA), lp:GetAttribute(gemsA), lp:GetAttribute(op), lp:GetAttribute(xb) }
+						withTutorial(tut, function()
+							onPad({ n = n, leader = n == 2, wallet = true }, function()
+								local plain = lines(c[1], c[2])
+								lp:SetAttribute(op, "Cash2x")
+								lp:SetAttribute(xb, workspace:GetServerTimeNow() + 58 * 60)
+								KC.advance(1.6)
+								T.check(#chips() == 2, tag .. ": (setup) both chips show", tostring(#chips()))
+								local with = lines(c[1], c[2])
+								for i = 1, #TEXTS do
+									local a, b = plain[i], with[i]
+									if T.check(a ~= nil and b ~= nil, tag .. " " .. i .. ": (setup) the line shows with and without a boost") then
+										T.info(fmt("%s '%s' %s -> with boosts '%s' %s on [%s]", tag, a.Text, show(a.Box), b.Text, show(b.Box), table.concat(b.On, ", ")))
+										T.check(a.Text == b.Text and near(a.Box.R - a.Box.X, b.Box.R - b.Box.X), tag .. " " .. i .. ": a running boost costs the line no word", a.Text .. " / " .. b.Text)
+										T.check(#b.Bad <= #a.Bad, tag .. " " .. i .. ": whole, and on nothing else for it", table.concat(b.Bad, "; "))
+										if c[3] then
+											T.check(#b.On == 0, tag .. " " .. i .. ": the line keeps off the running boosts' chips", show(b.Box) .. " on " .. table.concat(b.On, ", "))
+										end
+									end
+								end
+							end)
+						end)
+						lp:SetAttribute(cashA, old[1])
+						lp:SetAttribute(gemsA, old[2])
+						lp:SetAttribute(op, old[3])
+						lp:SetAttribute(xb, old[4])
+					end)
+				end
+			end
+		end
+		-- after a won raid at 640x360 there is no other place without cutting words: the same line as without a boost
+		at(640, 360, "t33 boosts, a raid won", function(tag)
+			local old = { lp:GetAttribute(cashA), lp:GetAttribute(gemsA), lp:GetAttribute(op), lp:GetAttribute(xb) }
+			lp:SetAttribute(cashA, 48200)
+			lp:SetAttribute(gemsA, 320)
+			withTutorial("off", function()
+				local got = {}
+				for i = 1, 2 do
+					if i == 2 then
+						lp:SetAttribute(op, "Cash2x")
+						lp:SetAttribute(xb, workspace:GetServerTimeNow() + 58 * 60)
+					end
+					local b = fightOf("Raid", false)
+					KC.toClient("Notify", "Boss defeated! Gold tier: +420 tokens, +5 gems", "good", 5)
+					b.End({ Outcome = "Win", Won = true, Reason = "BossDown", Rewards = { Tokens = 420, Gems = 5, Xp = 180, Trophies = 0, LevelUps = 0, Tier = "Gold", Share = 0.34, Damage = 5120 } })
+					KC.advance(2.5)
+					local x = toasts()[1]
+					got[i] = x and (x.Text .. " " .. show(x.Box)) or "none"
+					b.Stop()
+					clear()
+				end
+				T.check(got[1] == got[2] and got[1]:find("gems", 1, true) ~= nil, tag .. ": a running boost costs the line no word", got[1] .. " / " .. got[2])
+			end)
+			lp:SetAttribute(cashA, old[1])
+			lp:SetAttribute(gemsA, old[2])
+			lp:SetAttribute(op, old[3])
+			lp:SetAttribute(xb, old[4])
+		end)
+		KC.flushErrors("hc_t33_boosts")
 	end)
 
 	------------------------------------------------------------------------------------------------------------------
