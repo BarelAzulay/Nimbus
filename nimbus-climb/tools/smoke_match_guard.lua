@@ -541,6 +541,7 @@ S.guard_finish_standin = guarded("guard_finish_standin", function()
 			local speed = length / math.max(target, 0.1)
 			local dt = 0.1
 			local pos, seg = points[1], 2
+			local onLast = nil -- the log's size once the last pad is behind: the straight line to that pad may cross the finish
 			Mock.Teleport(a, pos)
 			while seg <= #points do
 				local left = speed * dt
@@ -557,6 +558,10 @@ S.guard_finish_standin = guarded("guard_finish_standin", function()
 				end
 				Mock.Teleport(a, pos)
 				advance(dt)
+				if not onLast and trailOf(m, a) == m.MaxCheckpoint then
+					onLast = #Mock.Output
+					m.Recs[a].FinishRefused = nil -- a refusal from here on is logged again
+				end
 			end
 			local arrived = Mock.Clock.now - m.StartedAt
 			local won = waitFor(function()
@@ -564,8 +569,8 @@ S.guard_finish_standin = guarded("guard_finish_standin", function()
 			end, 0.6)
 			wins:case(won and trailOf(m, a) == m.MaxCheckpoint,
 				fmt("%s: arrived after %.1f s (stand-in %.1f s at %.1f studs/s along the chain), floor %.1f s, trail %d of %d", diff.Id, arrived, target, speed, m.MinSeconds or -1, trailOf(m, a), m.MaxCheckpoint))
-			quiet:case(logLinesSince(out, a, "fast finish") == 0 and refusalsSince(out, a) == 0,
-				fmt("%s: %d fast-finish, %d refusal lines", diff.Id, logLinesSince(out, a, "fast finish"), refusalsSince(out, a)))
+			quiet:case(logLinesSince(out, a, "fast finish") == 0 and refusalsSince(onLast or out, a) == 0,
+				fmt("%s: %d fast-finish, %d refusal lines", diff.Id, logLinesSince(out, a, "fast finish"), refusalsSince(onLast or out, a)))
 		else
 			wins:case(false, diff.Id .. ": no match reached Playing")
 			quiet:case(false, diff.Id .. ": no match reached Playing")
