@@ -30,6 +30,8 @@
 --   hc_i2_obby_again       ObbyPick(level, "Restart"): play again, try the next level, the finish guard (O12)
 --   hc_i2_obby_solo_note   (lane hc-obbypay, the owner 2026-12-22) a player alone in the match waits the party's 3.5 s
 --                          note too: the server's start moment, the same count, Leave / a disconnect in it, a late tap
+--   hc_i2_obby_again_pay   (lane hc-obbypay2, owner decision 53) the win bonus by how the match was started: the pad and
+--                          "Try <next>" 10 / 20 / 35 / 60 / 100, "Play again" 0 / 5 / 20 / 45 / 85, the coins the same
 --   hc_i2_obby_exploits    O1 to O5, O13, O14, O17
 --   hc_i2_obby_unlucky     O6 to O9, O16, W17's obby hooks
 --   hc_i2_obby_step        O6, O10, O15: one real frame between the cleanup and the new match (O11 is T5 now)
@@ -697,6 +699,14 @@ local function serverScenarios()
 		advance(0.2)
 		return m
 	end
+	function H.has(list, v)
+		for _, x in ipairs(list) do
+			if x == v then
+				return true
+			end
+		end
+		return false
+	end
 	-- everybody runs the course and wins it honestly; opts.tokens: the first player picks that many up on the way;
 	-- opts.finish: only these players step on the finish (the others are downed first, so the team still wins)
 	function H.win(m, players, opts)
@@ -721,7 +731,16 @@ local function serverScenarios()
 		end
 		m.StartedAt = m.StartedAt - 120 -- (C22) a teleport run is under the course's shortest honest time
 		local fin = m.Course.Finish
-		for _, p in ipairs(players) do
+		local up = opts and opts.finish or players
+		if up ~= players then
+			for _, p in ipairs(players) do
+				if not H.has(up, p) then
+					K.DS().Damage(p, 999, "Other", { IgnoreIFrames = true })
+				end
+			end
+			advance(0.5)
+		end
+		for _, p in ipairs(up) do
 			Mock.Teleport(p, fin.Position + Vector3.new(0, fin.Size.Y / 2 + 3.5, 0))
 		end
 		advance(1.0)
@@ -4451,6 +4470,130 @@ local function serverScenarios()
 	end)
 
 	------------------------------------------------------------------------------------------------
+	-- hc_i2_obby_again_pay (lane hc-obbypay2, owner decision 53, 2026-12-25): a win of a "Play again" match (the same level
+	-- again) pays its coins and a smaller win bonus; the pad and "Try <next>" (a new level) keep the full one
+	------------------------------------------------------------------------------------------------
+	-- the owner's numbers, typed here (never read from Config)
+	X.BONUS = {
+		full = { Easy = 10, Medium = 20, Hard = 35, Extreme = 60, Saint = 100 },
+		again = { Easy = 0, Medium = 5, Hard = 20, Extreme = 45, Saint = 85 },
+	}
+	-- what the two pickups of each level's course are worth (the course is the same in every match here)
+	X.coins = {}
+	-- `players` win `m`: the first one picks two tokens up on the way, only `finish` (nil: all) step on the finish, the
+	-- others are down. The coins are the course's, never cut (a pet may add to them), and each finisher gets the bonus of
+	-- `kind` ("full" / "again") on top, a downed one none: in the payers' calls, in the profile and on the results card
+	-- alike. Returns the first player's result, nil when the match was not won
+	function X.winPays(label, m, players, kind, finish)
+		local id = m.DifficultyId
+		label = "again pay: " .. label .. " (" .. id .. ")"
+		local from, mark, before = #H.spy.list, H.mark(), {}
+		for i, p in ipairs(players) do
+			before[i] = H.DS().GetTokens(p)
+		end
+		local won = H.win(m, players, { tokens = 2, finish = finish })
+		advance(0.3)
+		if not T.check(won, "(setup) " .. label .. ": the match was won", tostring(m.State) .. " / " .. tostring(m.Reason)) then
+			return nil
+		end
+		X.coins[id] = X.coins[id] or m.TeamTokens
+		local picked = m.Tokens[players[1]] or 0
+		T.check(X.coins[id] > 0 and m.TeamTokens == X.coins[id] and picked >= m.TeamTokens, label .. ": the two pickups pay what they are worth on this course, not less",
+			fmt("worth %s, now %s, paid %s", tostring(X.coins[id]), tostring(m.TeamTokens), tostring(picked)))
+		for i, p in ipairs(players) do
+			local want = (finish == nil or H.has(finish, p)) and X.BONUS[kind][id] or 0
+			local coins, paid, res = m.Tokens[p] or 0, H.paid(p.UserId, "Tokens", from), H.result(p, mark) or {}
+			T.check(paid == coins + want and H.DS().GetTokens(p) - before[i] == paid and res.MatchTokens == coins and res.Bonus == want,
+				label .. ": " .. p.Name:gsub("%d+$", "") .. " is paid the coins and a win bonus of " .. want .. ", and the card says so",
+				fmt("%s coins; paid %s, profile %+d, card %s + %s", tostring(coins), tostring(paid), H.DS().GetTokens(p) - before[i], tostring(res.MatchTokens), tostring(res.Bonus)))
+		end
+		return H.result(players[1], mark)
+	end
+	-- the leader's tap on the results card, through the real remote ("Restart" + whatever a modified client adds) -> the
+	-- new match on `level`
+	function X.tapTo(p, m, level, ...)
+		advance(0.7)
+		Mock.FromClient(H.remote("ObbyPick"), p, level, "Restart", ...)
+		local m2 = H.newMatch(p, m)
+		return T.check(m2 ~= nil and m2.DifficultyId == level, "(setup) again pay: the tap starts a match on " .. level, tostring(m2 and m2.DifficultyId)) and m2 or nil
+	end
+	-- `p` alone on the obby pad, its countdown out -> the match
+	function X.fromPad(p, level)
+		K.enterPortal(p, level)
+		K.waitFor(function()
+			return H.matchOf(p) ~= nil
+		end, K.config().Match.PartyCountdown + 6)
+		local m = H.matchOf(p)
+		return T.check(m ~= nil and m.DifficultyId == level, "(setup) again pay: the pad starts a match on " .. level, tostring(m and m.DifficultyId)) and m or nil
+	end
+
+	S.hc_i2_obby_again_pay = H.scenario("hc_i2_obby_again_pay", function(add)
+		local cb = H.CB()
+		local seeds = { Easy = 424201, Medium = 424202, Hard = 424203, Extreme = 424204, Saint = 424205 }
+		local realLayout = cb.GenerateLayout
+		H.swap(cb, "GenerateLayout", function(levelId, _)
+			return realLayout(levelId, seeds[levelId])
+		end)
+		X.coins = {}
+		-- 1. one player's way up: the pad, then "Try <next>" on each level its win opens: the full bonus on all five
+		local P = add(H.player("AgainPay", 0))
+		local m = X.fromPad(P, "Easy")
+		local res = m and X.winPays("from the pad", m, { P }, "full")
+		for _, level in ipairs({ "Medium", "Hard", "Extreme", "Saint" }) do
+			if not res then
+				return
+			end
+			T.check(res.Next == level, "(setup) again pay: the win opens " .. level .. " and offers it", tostring(res.Next))
+			m = X.tapTo(P, m, level)
+			res = m and X.winPays("Try " .. level .. ", a new level", m, { P }, "full")
+		end
+		-- 2. Play again there: the smaller bonus, whatever a modified client writes behind the mode
+		m = res and X.tapTo(P, m, "Saint", "portal", { Again = false, Bonus = 100 })
+		res = m and X.winPays("Play again", m, { P }, "again")
+		-- 3. a match from outside with the full bonus, then Play again (Medium: the party below)
+		for _, level in ipairs({ "Extreme", "Hard", "Easy" }) do
+			if not res then
+				return
+			end
+			K.endAllMatches({ P })
+			m = H.obby({ P }, level, P)
+			res = m and X.winPays("a fresh match", m, { P }, "full")
+			m = res and X.tapTo(P, m, level)
+			res = m and X.winPays("Play again", m, { P }, "again")
+		end
+		-- 4. a chain stays on the smaller bonus; back through the pad the full one is there again
+		m = res and X.tapTo(P, m, "Easy")
+		res = m and X.winPays("Play again once more", m, { P }, "again")
+		K.endAllMatches({ P })
+		K.leavePortalArea(P)
+		advance(5)
+		m = res and X.fromPad(P, "Easy")
+		res = m and X.winPays("from the pad after two Play again wins", m, { P }, "full")
+		K.endAllMatches({ P })
+		K.leavePortalArea(P)
+		-- 5. a party of two: the same rule for the leader and the member; who is down at the finish gets none, as before
+		local L = add(H.player("AgainPayLead", 0))
+		local M = add(H.player("AgainPayMate", 0))
+		m = H.obby({ L, M }, "Medium", L)
+		res = m and X.winPays("a party's first match", m, { L, M }, "full")
+		for _, up in ipairs({ { L, M }, { L } }) do
+			if not res then
+				return
+			end
+			advance(0.7)
+			H.pick(L, "Medium", "Restart")
+			advance(0.2)
+			H.pick(M, "Medium", "Stay")
+			local m2 = H.newMatch(L, m)
+			if not T.check(m2 ~= nil and H.matchOf(M) == m2, "(setup) again pay: the party's Play again takes both along") then
+				return
+			end
+			m = m2
+			res = X.winPays((#up == 2) and "a party's Play again" or "a party's Play again, the member down at the finish", m, { L, M }, "again", up)
+		end
+	end)
+
+	------------------------------------------------------------------------------------------------
 	-- hc_i2_obby_exploits (every refusal beside its positive control)
 	------------------------------------------------------------------------------------------------
 	function X.obbyControl(L, M)
@@ -5580,7 +5723,8 @@ local function serverScenarios()
 	-- two "Next" runs' total and saved: o_I2_pay_record_empty_fr1_e0e040b0.log, its 240 earlier lines unchanged, 26 new,
 	-- the table emptied and every printed line pasted back, nothing typed). The second
 	-- run of every case went through the pad there; after the build it goes through the restart and must pay these same
-	-- numbers. Never edited by hand: its red proof is the switch NC_HC_I2_TAMPER=<case.key>.
+	-- numbers (since lane hc-obbypay2 less the Play again bonus: X.AGAIN_LESS). Never edited by hand: its red proof is
+	-- the switch NC_HC_I2_TAMPER=<case.key>.
 	local PAY_RECORD = {
 		["dg.party2.f3.again.leader.best"] = 3,
 		["dg.party2.f3.again.leader.between"] = 0,
@@ -5849,6 +5993,14 @@ local function serverScenarios()
 		["ob.solo.medium.next.total.wins"] = 3,
 		["ob.solo.medium.next.wins"] = 1,
 	}
+
+	-- (lane hc-obbypay2, owner decision 53) the one difference a restart makes: a win of an Easy "Play again" match has no
+	-- win bonus, so each of these rows (that win, and the sums that hold it) is 10 under the record; every other row is
+	-- the base's
+	X.AGAIN_LESS = { "ob.solo.easy.again.res.bonus", "ob.solo.easy.again.tokens", "ob.solo.easy.total.tokens", "ob.solo.easy.saved.tokens",
+		"ob.solo.medium.next.total.tokens", "ob.solo.medium.next.saved.tokens",
+		"ob.party2.easy.again.leader.res.bonus", "ob.party2.easy.again.leader.tokens", "ob.party2.easy.leader.total.tokens", "ob.party2.easy.leader.saved.tokens",
+		"ob.party2.easy.again.member.res.bonus", "ob.party2.easy.again.member.tokens", "ob.party2.easy.member.total.tokens", "ob.party2.easy.member.saved.tokens" }
 
 	-- The bytes of the payers the stage must not edit (length, adler32), in KEPT_BLOCKS order, recorded the same way.
 	-- Its red proof: NC_HC_I2_TAMPER=kept.<n>.
@@ -6415,6 +6567,9 @@ local function serverScenarios()
 		for k, v in pairs(PAY_RECORD) do
 			want[k] = v
 		end
+		for _, k in ipairs(X.AGAIN_LESS) do
+			want[k] = want[k] - 10
+		end
 		local tamper = H.tamper()
 		if tamper and not tamper:find("^kept%.") then
 			if want[tamper] == nil then
@@ -6425,7 +6580,7 @@ local function serverScenarios()
 			end
 		end
 		local bad = H.recordDiff(want, got)
-		T.check(#bad == 0, "pay same: every case pays what a fresh run paid on the base (the record), each number once", table.concat(bad, "; "))
+		T.check(#bad == 0, "pay same: every case pays what a fresh run paid on the base (the record), each number once, an Easy Play again win 10 less (no win bonus)", table.concat(bad, "; "))
 		-- the comparison can fail (every run): one number + 1 is reported, alone, by its key
 		local probe, key = {}, nil
 		for k, v in pairs(PAY_RECORD) do
