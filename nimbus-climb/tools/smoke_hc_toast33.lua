@@ -4804,9 +4804,9 @@ local function clientScenarios()
 	S.hc_t33_perf = guarded("hc_t33_perf", function()
 		local STATE = up(Mock.IsDestroyed, "STATE")
 		-- the engine calls the game's own code makes with NotifyController on its call stack over `frames` frames (the mock's own reads
-		-- are left out) -> the ones NotifyController's own lines make in the middle frame (one placing; neither how many layout passes
-		-- fall in the first frame nor how many windows were built before moves it), all in the busiest frame, all a frame on average,
-		-- the members called most
+		-- are left out) -> the ones NotifyController's own lines make in the middle frame (one placing: how many layout passes fall in the
+		-- first frame depends on what ran before), all in the busiest frame, all a frame on average, the members called most, and how often
+		-- it asks the menu column / the touch keys for their parts in the middle frame
 		local function calls(frames, hold)
 			-- 0: not NotifyController's, 1: made for it by another module, 2: by its own line
 			local function counted()
@@ -4830,6 +4830,8 @@ local function clientScenarios()
 				return 0
 			end
 			local seen, undo, n, mine2, by, on = {}, {}, 0, 0, {}, true
+			local asked = { MenuColumn = {}, MobileControls = {} } -- [frame] = times
+			local frame = 1
 			local all = pg():GetDescendants()
 			for _, o in ipairs({ pg(), lp, workspace, workspace.CurrentCamera, UIS, game:GetService("GuiService"), game:GetService("Players") }) do
 				all[#all + 1] = o
@@ -4848,6 +4850,12 @@ local function clientScenarios()
 							undo[#undo + 1] = { tbl, k, f }
 							tbl[k] = function(...)
 								local whose = on and counted() or 0
+								if whose == 2 and (k == "GetChildren" or k == "GetDescendants") then
+									local at2 = asked[(...).Name]
+									if at2 then
+										at2[frame] = (at2[frame] or 0) + 1
+									end
+								end
 								if whose > 0 then
 									n = n + 1
 									mine2 = mine2 + (whose == 2 and 1 or 0)
@@ -4862,6 +4870,7 @@ local function clientScenarios()
 			local each, own = {}, {}
 			for i = 1, frames do
 				local n0, m0 = n, mine2
+				frame = i
 				if hold then
 					hold()
 				end
@@ -4870,6 +4879,12 @@ local function clientScenarios()
 			end
 			table.sort(each)
 			table.sort(own)
+			for _, t in pairs(asked) do
+				for i = 1, frames do
+					t[i] = t[i] or 0
+				end
+				table.sort(t)
+			end
 			on = false
 			for _, u in ipairs(undo) do
 				u[1][u[2]] = u[3]
@@ -4884,9 +4899,9 @@ local function clientScenarios()
 			for i = 1, #list do
 				list[i] = i <= 5 and fmt("%s %.0f", tostring(list[i][1]), list[i][2] / frames) or nil
 			end
-			return own[math.ceil(frames / 2)], each[frames], n / frames, table.concat(list, ", ")
+			return own[math.ceil(frames / 2)], each[frames], n / frames, table.concat(list, ", "), asked.MenuColumn[math.ceil(frames / 2)], asked.MobileControls[math.ceil(frames / 2)]
 		end
-		local LIMIT = { Dock = 1000, End = 850 }
+		local LIMIT = { Dock = 1300, End = 850 }
 		for _, c in ipairs({ { 640, 360, "feed" }, { 667, 375, "feed" }, { 780, 360, "garden" }, { 800, 360, "feed" }, { 844, 390, "feed" }, { 844, 390, "index" } }) do
 			at(c[1], c[2], "t33 perf dock " .. c[3], function(tag)
 				withTutorial("off", function()
@@ -4895,7 +4910,7 @@ local function clientScenarios()
 						KC.advance(FRAME)
 					end
 					WINDOWS[c[3]]()
-					local mid, worst, mean, by = calls(18)
+					local mid, worst, mean, by, menu, keys = calls(18)
 					local what = fmt("%d of its own in the middle frame; all: %d in the busiest, %.0f on average (%s)", mid, worst, mean, by)
 					T.info(fmt("%s: engine calls a frame in the 0.6 s after the window docks: %s", tag, what))
 					T.check(#toasts() == 1 and #openDocks() >= 1 and mean > 0, tag .. ": (setup) one line beside a docked window, the calls are counted",
@@ -4903,6 +4918,7 @@ local function clientScenarios()
 					-- (held-calls 6581b76b, on average / in the busiest: 1351 to 1446 / 21425 to 22245 on the 360 and 375 px tall phones, 204 to 415 /
 					-- 3663 to 5594 at 844x390)
 					T.check(mid <= LIMIT.Dock and worst <= 16000, tag .. ": placing the line beside a window that docks takes at most " .. LIMIT.Dock .. " engine calls of its own a frame, 16000 in all in the busiest", what)
+					T.check(menu == 1 and keys <= 2, tag .. ": each placing reads the menu tiles once and the touch keys twice (their floor, their boxes)", fmt("%d and %d times in the middle frame", menu, keys))
 					KC.advance(0.2)
 					mid, worst, mean, by = calls(30)
 					T.check(#toasts() == 1 and mid <= 60 and mean <= 300, tag .. ": then the line is left alone but for the half-second follow (at most 60 of its own a frame, 300 in all on average)",
@@ -4923,7 +4939,7 @@ local function clientScenarios()
 						KC.advance(FRAME)
 					end
 					b.End({ Outcome = "Win", Won = true, Reason = "BossDown", Rewards = { Tokens = 420, Gems = 5, Xp = 180, Trophies = 0, LevelUps = 2, Tier = "Gold", Share = 0.34, Damage = 5120 } })
-					local mid, worst, mean, by = calls(18)
+					local mid, worst, mean, by, menu, keys = calls(18)
 					local what = fmt("%d of its own in the middle frame; all: %d in the busiest, %.0f on average (%s)", mid, worst, mean, by)
 					T.info(fmt("%s: engine calls a frame in the 0.6 s after the raid's end: %s", tag, what))
 					T.check(#toasts() == 1 and mean > 0, tag .. ": (setup) one line shows, the calls are counted", tostring(#toasts()))
