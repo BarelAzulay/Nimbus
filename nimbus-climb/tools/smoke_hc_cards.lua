@@ -1792,6 +1792,44 @@ local function c3Scenarios(S, E)
 		C3.bonusCards("hc_i2_cards_bonus_phone", { { 640, 360 }, { 844, 390 }, { 932, 430 }, { 390, 844 }, { 1024, 768 } }, true, { "Full", "Compact", "Mini", "Micro", "Micro-B" })
 	end)
 
+	-- (lane hc-obbypay2, owner decision 53) the level picker's words on the win bonus stay true: they name what a win that
+	-- started at the portal pays (a "Play again" win pays less), whole on the small phones with the longest time
+	S.hc_i2_pick_words_phone = guarded("hc_i2_pick_words_phone", function()
+		local State, OC = E.client("State"), E.client("Controllers/ObbyController")
+		local before = State and State.Get and State.Get() or nil
+		local snap = {}
+		for k, v in pairs(before or {}) do
+			snap[k] = v
+		end
+		snap.Stats = { Matches = 5, Wins = 5, TokensEarned = 0, Spins = 0, BestTimes = { Easy = 1499, Medium = 1499, Hard = 1499, Extreme = 1499, Saint = 1499 } }
+		KC.toClient("ProfileSync", snap)
+		KC.advance(0.3)
+		for _, sz in ipairs({ { 568, 320 }, { 640, 360 }, { 667, 375 }, { 844, 390 }, { 1024, 768 } }) do
+			E.at(sz[1], sz[2], true, "hc_i2_pick_words_phone", function(tag)
+				OC.Open()
+				KC.advance(1)
+				local win = C3.pg():FindFirstChild("NimbusObby")
+				for _, row in ipairs({ { "Easy", 10 }, { "Medium", 20 }, { "Hard", 35 }, { "Extreme", 60 }, { "Saint", 100 } }) do
+					local card = win and win:FindFirstChild("Level_" .. row[1], true)
+					local info = card and card:FindFirstChild("Info")
+					if T.check(info ~= nil and E.shown(info), tag .. ": the picker's " .. row[1] .. " row shows", "") then
+						T.check(info.Text == "Best 24:59  \194\183  Portal win +" .. row[2] .. " tokens", tag .. ": " .. row[1] .. ": \"Portal win +" .. row[2] .. " tokens\"", info.Text)
+						local ok, why = E.whole(info)
+						T.check(ok, tag .. ": " .. row[1] .. ": the line reads whole", why)
+					end
+				end
+				OC.Close()
+				KC.advance(1)
+			end)
+		end
+		if before then
+			KC.toClient("ProfileSync", before)
+			KC.advance(0.3)
+		end
+		KC.flushErrors("hc_i2_pick_words_phone")
+		KC.flushWarnings("hc_i2_pick_words_phone")
+	end)
+
 	------------------------------------------------------------------------------------------------------------------
 	-- the obby member (CL9, CL11)
 	------------------------------------------------------------------------------------------------------------------
