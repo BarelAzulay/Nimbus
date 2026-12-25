@@ -639,11 +639,36 @@ local SL = {
 ----------------------------------------------------------------------
 local tween = Util.Tween
 
+-- (lane hc-toast33 fix round 8, Fable audit 1) placing the column once asks for the same panels, keys and windows many times over,
+-- and a phone's line is placed on every frame for SL.Settle s after its home changes. Inside SL.look(fn) each of them is read from
+-- the screen once (SL.once: `make`(a, b) -> up to two results, shared, so a caller that adds to a list clones it); nothing in fn
+-- moves them. A look inside a look (the tutorial's guide places the column again as its ColumnSeq moves) starts afresh
+function SL.look(fn)
+	local outer = SL.seen
+	SL.seen = {}
+	local ok, err = pcall(fn)
+	SL.seen = outer
+	if not ok then
+		error(err, 0)
+	end
+end
+
+function SL.once(key, make, a, b)
+	local got = SL.seen and SL.seen[key]
+	if not got then
+		got = { make(a, b) }
+		if SL.seen then
+			SL.seen[key] = got
+		end
+	end
+	return got[1], got[2]
+end
+
 local function isTouchDevice()
 	return UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 end
 
-local function viewportSize()
+function SL.viewport()
 	local camera = workspace.CurrentCamera
 	local vp = camera and camera.ViewportSize or Vector2.new(1920, 1080)
 	if vp.X < 2 or vp.Y < 2 then
@@ -651,15 +676,21 @@ local function viewportSize()
 	end
 	return vp
 end
+local function viewportSize()
+	return (SL.once("viewport", SL.viewport))
+end
 
 -- The readability factor: clamp(viewportY / 1080, 0.8, 1.25) (the HUD uses the same).
 local function currentScale()
 	return Theme.ScreenFactor(viewportSize().Y)
 end
 
-local function topInset()
+function SL.inset()
 	local okInset, inset = pcall(GuiService.GetGuiInset, GuiService)
 	return (okInset and inset and inset.Y) or 0
+end
+local function topInset()
+	return (SL.once("inset", SL.inset))
 end
 
 local function hex(color)
@@ -752,7 +783,7 @@ local function newHolder(name)
 end
 
 -- One layout attribute HudController publishes on NimbusHud (gui-area pixels, 0 = nothing there).
-local function hudValue(name)
+function SL.hudValue(name)
 	local gui = hud.Gui
 	if not gui or not gui.Parent then
 		return 0
@@ -762,6 +793,9 @@ local function hudValue(name)
 		return value
 	end
 	return 0
+end
+local function hudValue(name)
+	return (SL.once(name, SL.hudValue, name))
 end
 
 -- (kit B U9-9) Roblox's own jump button on a touch screen (its TouchGui is not the game's to read), as the kit's fit tests
@@ -792,7 +826,7 @@ end
 -- NeonKit.ShortLandscape or a portrait phone: W < H, W <= 500) while a docked window is open (NeonKit.OpenDocks) and
 -- Roblox's thumbstick and jump button are hidden for it (MenuController.SetTouchHidden: GuiService.TouchControlsEnabled
 -- false). Not in a fight (InBattle: TOASTFIGHT's strip owns it), nor beside a dock that leaves the thumbstick up
-local function footFree()
+function SL.footFree()
 	if not isTouchDevice() then
 		return false
 	end
@@ -814,6 +848,40 @@ local function footFree()
 	local okD, docks = pcall(kit.OpenDocks)
 	return okD and type(docks) == "table" and docks[1] ~= nil
 end
+local function footFree()
+	return (SL.once("foot", SL.footFree))
+end
+
+-- the HUD's slim vitals bar shows
+function SL.vitalsUp()
+	local gui = hud.Gui
+	local vit = gui and gui.Parent and gui:FindFirstChild("Vitals", true)
+	local cur, shownBar = vit, vit ~= nil and vit:IsA("GuiObject") and gui:IsA("ScreenGui") and gui.Enabled
+	while shownBar and cur and cur ~= gui do
+		shownBar = not cur:IsA("GuiObject") or cur.Visible
+		cur = cur.Parent
+	end
+	return shownBar
+end
+
+-- (hc-toast33 fix round 8) the shown touch keys (MobileControls' RUN, DASH), gui px: { X0, X1, Y0, Y1, Dash = DASH's stroke px }
+function SL.touchKeys()
+	local out = {}
+	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local mobile = playerGui and playerGui:FindFirstChild("MobileControls")
+	if mobile and mobile:IsA("ScreenGui") and mobile.Enabled then
+		local dy = mobile.IgnoreGuiInset and -topInset() or 0
+		for _, d in ipairs(mobile:GetDescendants()) do
+			if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.Visible and d.AbsoluteSize.X > 0 then
+				local p, s = d.AbsolutePosition, d.AbsoluteSize
+				local stroke = d.Name == "DashButton" and d:FindFirstChildOfClass("UIStroke")
+				out[#out + 1] = { X0 = p.X, X1 = p.X + s.X, Y0 = p.Y + dy, Y1 = p.Y + dy + s.Y,
+					Dash = d.Name == "DashButton" and ((stroke and stroke.Enabled ~= false) and stroke.Thickness or 0) or nil }
+			end
+		end
+	end
+	return out
+end
 
 -- Lowest gui y a toast column whose left edge is at `toastLeft` (right edge `toastRight`) may reach: above the
 -- centre band when the column reaches into it sideways (portrait phones), above the touch RUN / DASH buttons
@@ -834,14 +902,7 @@ local function bottomLimitFor(toastLeft, toastRight, card, keysOnly)
 	local limit = ((card and isTouchDevice()) or keysOnly) and (vp.Y - inset) or (vp.Y - inset) * 0.72
 	if not card and not keysOnly and footFree() then
 		limit = vp.Y - inset - EDGE
-		local gui = hud.Gui
-		local vit = gui and gui.Parent and gui:FindFirstChild("Vitals", true)
-		local cur, shownBar = vit, vit ~= nil and vit:IsA("GuiObject") and gui:IsA("ScreenGui") and gui.Enabled
-		while shownBar and cur and cur ~= gui do
-			shownBar = not cur:IsA("GuiObject") or cur.Visible
-			cur = cur.Parent
-		end
-		if shownBar and hudValue("BottomCentreTop") > 0 and hudValue("BottomCentreRight") > toastLeft and hudValue("BottomCentreLeft") < toastRight then
+		if SL.once("vitalsUp", SL.vitalsUp) and hudValue("BottomCentreTop") > 0 and hudValue("BottomCentreRight") > toastLeft and hudValue("BottomCentreLeft") < toastRight then
 			limit = math.min(limit, hudValue("BottomCentreTop") - HUD_GAP)
 		end
 	end
@@ -853,24 +914,12 @@ local function bottomLimitFor(toastLeft, toastRight, card, keysOnly)
 		limit = math.min(limit, jy0 - 6)
 	end
 	local dash = nil
-	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-	local mobile = playerGui and playerGui:FindFirstChild("MobileControls")
-	if mobile and mobile:IsA("ScreenGui") and mobile.Enabled then
-		local dy = mobile.IgnoreGuiInset and -inset or 0
-		for _, d in ipairs(mobile:GetDescendants()) do
-			if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.Visible and d.AbsoluteSize.X > 0 then
-				local x0 = d.AbsolutePosition.X
-				local x1 = x0 + d.AbsoluteSize.X
-				if x1 > toastLeft and x0 < toastRight then
-					local y0 = d.AbsolutePosition.Y + dy
-					if card and d.Name == "DashButton" then
-						local stroke = d:FindFirstChildOfClass("UIStroke")
-						local s = (stroke and stroke.Enabled ~= false) and stroke.Thickness or 0
-						dash = { Top = y0 - s, Bottom = y0 + d.AbsoluteSize.Y + s, Clear = y0 - TOAST_GAP }
-					else
-						limit = math.min(limit, y0 - TOAST_GAP)
-					end
-				end
+	for _, b in ipairs((SL.once("touchKeys", SL.touchKeys))) do
+		if b.X1 > toastLeft and b.X0 < toastRight then
+			if card and b.Dash then
+				dash = { Top = b.Y0 - b.Dash, Bottom = b.Y1 + b.Dash, Clear = b.Y0 - TOAST_GAP }
+			else
+				limit = math.min(limit, b.Y0 - TOAST_GAP)
 			end
 		end
 	end
@@ -913,7 +962,7 @@ function SL.part(gui, name)
 end
 
 -- (hc-toast33 fix round 7) guideToo: the tutorial's guide with neither a window nor a watch card (SL.guides)
-local function toastObstacles(noGuide, guideToo)
+function SL.obstacles(noGuide, guideToo)
 	local out, keep = {}, {}
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	if not playerGui then
@@ -928,6 +977,12 @@ local function toastObstacles(noGuide, guideToo)
 		return nil
 	end
 	local docks = SL.docks() -- (hc-toast33 fix round 2: a phone's closing window is no obstacle any more)
+	local guis = {} -- [name] = the ScreenGuis of that name
+	for _, gui in ipairs(playerGui:GetChildren()) do
+		local name = gui.Name
+		guis[name] = guis[name] or {}
+		table.insert(guis[name], gui)
+	end
 	-- obj and every GuiObject above it up to `top` show. (held calls O2, owner decision 31) yielded: a part hidden only
 	-- because the tutorial's tile stepped aside for a toast (its ToastYield attribute) counts as shown
 	local function shownUpTo(obj, top, yielded)
@@ -965,7 +1020,7 @@ local function toastObstacles(noGuide, guideToo)
 	for _, spec in ipairs(TOAST_OBSTACLES) do
 		-- spec[4]: the tutorial's guide, an obstacle only beside a docked window or a phone spectator's card (Guide; its Gap
 		-- is KEEP_CLEAR_GAP's)
-		for _, gui in ipairs((not spec[4] or (beside and not noGuide)) and playerGui:GetChildren() or {}) do
+		for _, gui in ipairs((not spec[4] or (beside and not noGuide)) and guis[spec[1]] or {}) do
 			local obj, dy = panelIn(gui, spec[1], spec[2], spec[4])
 			if obj then
 				-- spec[3]: a holder whose shown children are the panels (the battle keys round Commands' corner, the fighter
@@ -996,7 +1051,7 @@ local function toastObstacles(noGuide, guideToo)
 		end
 	end
 	for _, spec in ipairs(TOAST_KEEP_CLEAR) do
-		for _, gui in ipairs(playerGui:GetChildren()) do
+		for _, gui in ipairs(guis[spec[1]] or {}) do
 			local obj, dy = panelIn(gui, spec[1], spec[2])
 			if obj then
 				for _, d in ipairs(obj:GetDescendants()) do
@@ -1014,6 +1069,9 @@ local function toastObstacles(noGuide, guideToo)
 		end
 	end
 	return out, keep
+end
+local function toastObstacles(noGuide, guideToo)
+	return SL.once("obstacles" .. (noGuide and "-" or "") .. (guideToo and "+" or ""), SL.obstacles, noGuide, guideToo)
 end
 
 -- (C7) the room (gui px) a column { Right, Top, Width } has above its lowest allowed y and the panels under it; 0 when a
@@ -1081,7 +1139,7 @@ end
 
 -- (review C) the shown action keys a fight strip keeps off, boxes in gui px { X0, Y0, X1, Y1 }: the battle HUD's keys
 -- (NimbusBattle's Commands) and MovementController's (MobileControls: RUN, DASH)
-local function stripKeys()
+function SL.stripKeys()
 	local out = {}
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	if not playerGui then
@@ -1116,6 +1174,9 @@ local function stripKeys()
 	add(mobile, mobile)
 	return out
 end
+local function stripKeys()
+	return (SL.once("stripKeys", SL.stripKeys))
+end
 
 -- (lane hc-toast33) a short landscape touch phone: the slim line's screens (TOASTFIGHT stripBox's test)
 function SL.phone()
@@ -1134,12 +1195,14 @@ end
 -- the thumbstick back at once but stays listed while it slides out (about 0.13 s), and SL.home read it as a bare dock that keeps
 -- the thumbstick, so the old tall card flashed for 4 frames at every close
 function SL.docks()
-	local kit = neonKitOf()
-	if not kit or SL.closing() then
-		return {}
-	end
-	local ok, list = pcall(kit.OpenDocks)
-	return (ok and type(list) == "table") and list or {}
+	return (SL.once("docks", function()
+		local kit = neonKitOf()
+		if not kit or SL.closing() then
+			return {}
+		end
+		local ok, list = pcall(kit.OpenDocks)
+		return (ok and type(list) == "table") and list or {}
+	end))
 end
 
 -- (lane hc-toast33 fix round 2) a docked window is on its way out: Roblox's touch controls came back (MenuController.
@@ -1250,7 +1313,8 @@ function SL.cardParts(card, dy, out)
 end
 
 -- (lane hc-toast33) the menu tiles' box and the bottom of their ink (their wood edges, lips and drawn shadows), gui px:
--- { X0, Y0, X1, Y1, InkY1 }, else nil (the column hidden or folded away)
+-- { X0, Y0, X1, Y1, InkY1 }, else nil (the column hidden or folded away). (fix round 8) From the column down: a hidden part is left
+-- out with all it holds, a pixel icon is not looked into (its cells, over half the parts, are drawn on their tile)
 function SL.menuBox()
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
 	local gui = playerGui and playerGui:FindFirstChild("NimbusMenu")
@@ -1261,44 +1325,47 @@ function SL.menuBox()
 	if not (column and column:IsA("GuiObject")) then
 		return nil
 	end
-	local function shownUp(o)
-		local cur = o
-		while cur and cur ~= gui do
-			if cur:IsA("GuiObject") and not cur.Visible then
-				return false
-			end
-			cur = cur.Parent
+	local cur = column
+	while cur and cur ~= gui do
+		if cur:IsA("GuiObject") and not cur.Visible then
+			return nil
 		end
-		return cur == gui
-	end
-	if not shownUp(column) then
-		return nil
+		cur = cur.Parent
 	end
 	local dy = gui.IgnoreGuiInset and -topInset() or 0
 	local box, ink = nil, nil
-	for _, d in ipairs(column:GetDescendants()) do
-		if d:IsA("GuiObject") and d.AbsoluteSize.X > 0.5 and d.AbsoluteSize.Y > 0.5 and shownUp(d) then
-			local y1 = d.AbsolutePosition.Y + d.AbsoluteSize.Y + dy
-			local painted = d.BackgroundTransparency < 0.99
-			local out = 0
-			for _, c in ipairs(d:GetChildren()) do
-				if c:IsA("UIStroke") and c.Enabled ~= false and c.Transparency < 0.99 and c.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
-					out = math.max(out, c.Thickness * (d.AbsoluteSize.X / math.max(1e-3, d.Size.X.Offset > 0 and d.Size.X.Scale == 0 and d.Size.X.Offset or d.AbsoluteSize.X)))
-					painted = true
+	-- (parts: a part's children; at, size, w: that part's box and its own Size's width in design px, nil for one that is not drawn)
+	local function walk(parts, at, size, w)
+		local out, stroked = 0, false
+		for _, d in ipairs(parts) do
+			if d:IsA("GuiObject") then
+				if d.Visible then
+					local p, s, n = d.AbsolutePosition, d.AbsoluteSize, d.Name
+					local drawn = s.X > 0.5 and s.Y > 0.5
+					local y1 = p.Y + s.Y + dy
+					if drawn and d.BackgroundTransparency < 0.99 then
+						ink = math.max(ink or -math.huge, y1)
+					end
+					local inside = d:GetChildren()
+					if inside[1] and d:GetAttribute("PixelIcon") == nil then
+						local sx = d.Size.X
+						walk(inside, drawn and p, s, sx.Offset > 0 and sx.Scale == 0 and sx.Offset or s.X)
+					end
+					if drawn and (string.sub(n, 1, 6) == "Entry_" or string.sub(n, 1, 5) == "Gear_") then
+						local x0, y0, x1 = p.X, p.Y + dy, p.X + s.X
+						box = box and { X0 = math.min(box.X0, x0), Y0 = math.min(box.Y0, y0), X1 = math.max(box.X1, x1), Y1 = math.max(box.Y1, y1) }
+							or { X0 = x0, Y0 = y0, X1 = x1, Y1 = y1 }
+					end
 				end
-			end
-			if painted then
-				ink = math.max(ink or -math.huge, y1 + out)
-			end
-			local n = d.Name
-			if string.sub(n, 1, 6) == "Entry_" or string.sub(n, 1, 5) == "Gear_" then
-				local x0, y0 = d.AbsolutePosition.X, d.AbsolutePosition.Y + dy
-				local x1 = x0 + d.AbsoluteSize.X
-				box = box and { X0 = math.min(box.X0, x0), Y0 = math.min(box.Y0, y0), X1 = math.max(box.X1, x1), Y1 = math.max(box.Y1, y1) }
-					or { X0 = x0, Y0 = y0, X1 = x1, Y1 = y1 }
+			elseif at and d:IsA("UIStroke") and d.Enabled ~= false and d.Transparency < 0.99 and d.ApplyStrokeMode == Enum.ApplyStrokeMode.Border then
+				out, stroked = math.max(out, d.Thickness * (size.X / math.max(1e-3, w))), true
 			end
 		end
+		if stroked then
+			ink = math.max(ink or -math.huge, at.Y + size.Y + dy + out)
+		end
 	end
+	walk(column:GetChildren())
 	if not box or not ink then
 		return nil
 	end
@@ -1318,7 +1385,8 @@ end
 -- (fix round 1) A home that meets the shown vitals, a key, a HUD corner or a window gives nil too, and toastPlacement puts the
 -- line in the column's own slot (SL.slot). Second result true: no slim line at all here (the column as built); third: a home
 -- to take where that slot is not clear
--- Read only inside toastPlacement (the 0.5 s follow and each toast): no per-frame work
+-- Read only inside toastPlacement: the 0.5 s follow, each toast, and each frame for SL.Settle s after the home changed (SL.watchHomes;
+-- SL.look keeps that to about what the column cost: hc_t33_perf counts it)
 function SL.home(noGuide)
 	if not SL.phone() then
 		return nil, true
@@ -1357,7 +1425,7 @@ function SL.home(noGuide)
 		if not footFree() then
 			return nil, true
 		end
-		local menu = SL.menuBox()
+		local menu = SL.once("menuBox", SL.menuBox)
 		if not menu then
 			return nil, false, last
 		end
@@ -1402,7 +1470,8 @@ end
 -- two top corners, the shown vitals bar (docks: not one of them covers, SL.vitalsBox) and the card a fight ends with
 function SL.things(noGuide, docks)
 	local list, keep = toastObstacles(noGuide)
-	for _, more in ipairs({ keep, stripKeys(), SL.endCards() }) do
+	list = table.clone(list)
+	for _, more in ipairs({ keep, stripKeys(), (SL.once("endCards", SL.endCards)) }) do
 		for _, b in ipairs(more) do
 			list[#list + 1] = b
 		end
@@ -2846,6 +2915,14 @@ local function applyMargins()
 	end
 end
 
+-- (lane hc-toast33 fix round 8) the column placed and its toasts kept to its room, one look at the screen for both
+function SL.placeNow()
+	SL.look(function()
+		applyMargins()
+		trimToasts()
+	end)
+end
+
 -- (pitch4 hc-fold fix round 2 of the Opus stand-in gate, owner decisions 22 / 35) true when a toast card in the rows y0 .. y1
 -- (gui px, its wood edge included) of the column as placed rests clear of the tutorial's guide (the column's boxes of it,
 -- Guides) but would pass within KEEP_CLEAR_GAP (at least TutorialController's 4 screen px) of it as it slides in from or out
@@ -2890,8 +2967,7 @@ local function followPanels()
 		followArmed = false
 		if #toasts > 0 or #waiting > 0 then
 			local ok, err = pcall(function()
-				applyMargins()
-				trimToasts()
+				SL.placeNow()
 				if #waiting > 0 and flushWaiting then
 					flushWaiting()
 				end
@@ -3075,8 +3151,7 @@ local function relayout()
 	if UI.StackScale then
 		UI.StackScale.Scale = math.max(1, math.floor(toastWidth * k + 0.5)) / toastWidth
 	end
-	applyMargins()
-	trimToasts()
+	SL.placeNow()
 	for _, toast in ipairs(toasts) do
 		sizeToastText(toast)
 	end
@@ -5614,8 +5689,7 @@ function NotifyController.PlaceColumn()
 		return
 	end
 	local ok, err = pcall(function()
-		applyMargins()
-		trimToasts()
+		SL.placeNow()
 		if #waiting > 0 and flushWaiting then
 			flushWaiting()
 		end
@@ -5848,8 +5922,7 @@ function NotifyController.Init()
 						end
 					end
 				end
-				applyMargins()
-				trimToasts()
+				SL.placeNow()
 			end)
 			if not okReword then
 				warn("[NotifyController] the toasts could not follow the device: " .. tostring(why))
