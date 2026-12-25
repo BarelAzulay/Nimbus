@@ -872,50 +872,54 @@ S.hc_lag_touch = guarded("hc_lag_touch", function()
 					end
 				end
 
-				-- 2. the honest touch: seen just before the last pad's window, then on the finish
+				-- 2. the honest touch: seen just before the last pad's window, then on the finish, past that window
 				local walk = walkOf(m.Layout, true)
 				local into = crossing(m, walk, last)
 				local f0, f1 = math.max(1, into - 4), into
 				while f1 < #walk do
 					local rel = fin.CFrame:PointToObjectSpace(m.Origin + walk[f1].pos)
-					if walk[f1].leg >= #m.Layout.Steps and math.abs(rel.X) <= fin.Size.X / 2 and math.abs(rel.Z) <= fin.Size.Z / 2 then
+					if walk[f1].leg >= #m.Layout.Steps and math.abs(rel.X) <= fin.Size.X / 2 and math.abs(rel.Z) <= fin.Size.Z / 2 and not atPad(m, last, m.Origin + walk[f1].pos) then
 						break
 					end
 					f1 = f1 + 1
 				end
 				local from, to = m.Origin + walk[f0].pos, m.Origin + walk[f1].pos
-				local beside = to + (top - to).Unit * 1.5
-				for phase = 0, 7 do
+				local out = top - m.Course.Checkpoints[last].Part.Position
+				local away = Vector3.new(out.X, 0, out.Z).Unit * 1.5
+				local beside, stood = to + away, to + away * 2 -- (every one of the three is a move from the others)
+				local clear = not (atPad(m, last, to) or atPad(m, last, beside) or atPad(m, last, stood))
+				for phase = 0, clear and 7 or -1 do
 					local w = watch(m, last - 1, phase)
 					w.see(from, EVERY + f1 - f0)
 					touch(m, w, to)
 					atOnce:case(w.trail() == last, fmt("%s %d, look phase %d: %.1f s, trail %d of %d", course.id, course.seed, phase, (f1 - f0) * DT, w.trail(), last))
 				end
-				for behind = 0, 60, 12 do -- (seen last a little or a long way before the pad)
+				for behind = 0, 60, 20 do -- (seen last a little or a long way before the pad)
 					local start = m.Origin + walk[math.max(1, f0 - behind)].pos
-					-- the fewest frames after they were first seen there that are a real speed, to both spots
+					-- the fewest frames after they were first seen there that are a real speed, to all three spots
 					local need = 1
-					while need < 200 and not (whole(m, last, start, to, need * DT) and whole(m, last, start, beside, need * DT)) do
+					while need < 200 and not (whole(m, last, start, to, need * DT) and whole(m, last, start, beside, need * DT) and whole(m, last, start, stood, need * DT)) do
 						need = need + 1
 					end
-					if need < 200 and K.planar(start, to) > 20 then
+					if clear and need < 200 and K.planar(start, to) > 20 then
 						for before = 0, 11 do
 							for lead = 0, EVERY do -- they are on the finish `lead` frames before the first touch: the server may look first
 								local touches = need - before
 								local came = touches - lead
 								local seen = math.min(touches, math.ceil(came / EVERY) * EVERY) -- the first look or touch there
 								if came * DT > 0.4 and (need - seen) * DT <= 0.375 then
-									local w = watch(m, last - 1, EVERY - 1)
-									w.see(start, came) -- frame 0 is the look that sees them there first
-									for f = came, touches + 11 do
-										local pos = f % 2 == 0 and to or beside
-										if f >= touches then
-											touch(m, w, pos)
+									for _, stop in ipairs({ need, touches + 11 }) do -- from then on they stand still, no touch comes
+										local w = watch(m, last - 1, EVERY - 1)
+										w.see(start, came) -- frame 0 is the look that sees them there first
+										for f = came, stop + EVERY do
+											local pos = f >= stop and stood or (f % 2 == 0 and to or beside)
+											if f >= touches and f <= stop then
+												touch(m, w, pos)
+											end
+											w.see(pos)
 										end
-										w.see(pos)
+										early:case(w.trail() == last, fmt("%s %d, seen %d frames before the pad, touches from %d frames too early to %d after, there %d frames before: trail %d of %d", course.id, course.seed, behind, before, stop - need, lead, w.trail(), last))
 									end
-									w.see(to, EVERY)
-									early:case(w.trail() == last, fmt("%s %d, seen %d frames before the pad, touches %d frames too early, there %d frames before: trail %d of %d", course.id, course.seed, behind, before, lead, w.trail(), last))
 								end
 							end
 						end
@@ -949,7 +953,7 @@ S.hc_lag_touch = guarded("hc_lag_touch", function()
 		trail.passed = whole
 		matchOf[p] = nil
 		T.check(ok, "lag touch: (the cases ran)", tostring(err))
-		T.check(early.n >= 200, "lag touch: (enough early touches)", tostring(early.n))
+		T.check(atOnce.n >= 64 and early.n >= 200, "lag touch: (enough touches past the last pad's window, enough early ones)", fmt("%d, %d", atOnce.n, early.n))
 		for _, t in ipairs({ one, first, atOnce, early, gone, back }) do
 			t:report(fmt("%d cases", t.n))
 		end
