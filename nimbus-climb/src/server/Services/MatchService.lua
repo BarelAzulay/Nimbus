@@ -105,8 +105,8 @@ end
 -- revive, a respawn: all at the team checkpoint) counts as that checkpoint. A refusal is logged once per player.
 -- (lane hc-lagpad, owner decision 59) A pad also counts when the player went over it while the server saw nothing of them:
 -- a stalled connection leaves the root where it was last seen, then it is suddenly far on, and a pad's window is only
--- 0.6-1.5 s of running (mock, stalls around a pad: 1.0 s lost 2 % of the pads, 1.25 s 22 %, 1.5 s 33 %, 2 s 48 %). The
--- rule (TRAIL.look, TRAIL.passed), all of it needed:
+-- 0.6-1.5 s of running (mock, a stall just before, on or after a pad lost it in 3 % of 1.0 s stalls, 22 % of 1.25 s, 32 %
+-- of 1.5 s, 93 % of 3 s; with this rule under 0.1 % up to 4 s, 9 % at 5 s). TRAIL.look and TRAIL.passed want all of it:
 --   * a stall: the root was seen at one place (within STILL studs) for more than LATE seconds, or no look came for that
 --     long, and then it moved further in one look than a run and a dash take anybody (TRAIL.LOOK). A player who only stood
 --     still and walks on does not get there, so without a stall nothing changes
@@ -114,11 +114,11 @@ end
 --     they are at now comes after it, both between the pad before it and the pad after it (never over a whole stage more)
 --   * at a real speed: the way over the course's own steps between the two (so a corner counts in full) is no longer than
 --     FLOOR_PACE allows since they were first seen there, plus one look and one dash. At most STALL seconds count (161
---     studs), however long they stood there before
+--     studs), however long they stood there before: an honest player waits for a pendulum, then the stall comes
 -- One stall gives one pad (nobody crosses two in under 3.8 s), only the next one, only on their own trail: the TEAM's
 -- checkpoint (heals, revives, where a fall puts everybody) still needs somebody seen on the pad. For a teleporting client it
--- is slower than touching pad after pad (one look each), which was always possible; the clock floor below is the same.
--- One table, so the main chunk's locals do not grow; its functions are at "Checkpoints, finish, void".
+-- is three times slower than touching pad after pad (one look each), which was always possible; the clock floor below holds
+-- for both. One table, so the main chunk's locals do not grow; its functions are at "Checkpoints, finish, void".
 local TRAIL = {
 	PAD = 12,
 	ABOVE = 20,

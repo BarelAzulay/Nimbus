@@ -481,7 +481,9 @@ downed teammates. A lethal hit does not kill you, it leaves you **downed** (1 HP
 the next checkpoint. If everybody is downed, or time runs out, the team loses; if every living player stands on the
 finish pad, it wins (and a side toast tells you when a new level unlocks: "Extreme unlocked! Pick it at the Obby
 portal."). Falling into the void, or missing a jump onto a lower lap of a spiral, costs health and puts you back at
-the team checkpoint. Golden tokens (worth 5) sit on the riskiest steps.
+the team checkpoint. The finish counts for a player who went the way: past every checkpoint in order, or put there by
+the game (a rescue, a revive, a respawn). A checkpoint crossed while the connection stalls for up to about 3 seconds
+counts too (`TRAIL` in `MatchService.lua`). Golden tokens (worth 5) sit on the riskiest steps.
 
 **After a win: play on.** The party's leader gets **Play again** on the result card and, when the win opened the next
 level, a green **Try Medium** (or Hard, Extreme, Saint). Everyone else sees "The leader picks what's next" and a
