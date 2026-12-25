@@ -6023,7 +6023,7 @@ local function serverScenarios()
 		{ 515, 3477712112 }, -- server/Services/MatchService: -- victory bonus goes to everybody who made it to the finish [lane hc-obbypay2, owner decision 53: re-recorded from a run with the table empty (evidence/obbypay2/p2_kept_record_run.log); it reads TokenBonusOnAgain for a "Play again" match; the other 23 rows came out the same]
 		{ 950, 407321031 }, -- server/Services/MatchService: local function finishRefusal(
 		{ 2044, 1996400640 }, -- server/Services/MatchService: markFinished = function(match, player)
-		{ 582, 3022701154 }, -- server/Services/MatchService: local function onFinishTouched(match, hit)
+		{ 773, 3090350579 }, -- server/Services/MatchService: local function onFinishTouched(match, hit) [lane hc-lagpad, owner decision 59: re-recorded (evidence/lagpad/head_L5.log; it was 582, 3022701154): one look at the player's trail (TRAIL.look) before markFinished, so a touch that comes before the next look does not refuse a stall's last pad; markFinished and finishRefusal keep their bytes]
 		{ 662, 85775156 }, -- server/Services/DataService: function DataService.RecordMatch(
 		{ 927, 3927450719 }, -- shared/BattleCatalog: function BattleCatalog.DungeonRewards(
 		{ 210, 1383286406 }, -- shared/BattleCatalog: function BattleCatalog.DungeonFirstClear(
