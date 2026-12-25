@@ -13678,6 +13678,9 @@ Config.Match = {
 	SlotSpacing = 800, -- studs between concurrent matches along +X
 	MaxConcurrent = 6,
 	TokenBonusOnWin = { Easy = 10, Medium = 20, Hard = 35, Extreme = 60, Saint = 100 },
+	-- (owner decision 53) the win bonus of a match started by "Play again" (the same level again): the button skips the
+	-- portal's wait, so with this a typical player earns the same a minute both ways. The pickups are never cut
+	TokenBonusOnAgain = { Easy = 0, Medium = 5, Hard = 20, Extreme = 45, Saint = 85 },
 }
 
 -- Overall shape of a course, and the stage themes a course is assembled from.
@@ -230902,6 +230905,8 @@ return LobbyMachineBuilder
 -- reached through PortalService's ObbyPick(levelId, "Restart" | "Stay"). The new match is an ordinary match: nothing
 -- in the restart pays. The new fields (MatchResult's Lead / Next; MatchState's Lead, Restart { Level, In } and the
 -- members' Stay) and every rule: "The restart of a won match" below.
+-- (lane hc-obbypay2, owner decision 53) one difference: the same level again ("Play again") is recorded on the new match
+-- (match.Again), and its win pays Config.Match.TokenBonusOnAgain instead of TokenBonusOnWin; "Try <next>" pays in full.
 --
 -- Plain Lua 5.1-compatible syntax only.
 
@@ -231585,7 +231590,7 @@ function MatchService.RestartTick(match, t)
 	cleanupMatch(match)
 	task.spawn(function()
 		task.wait()
-		local ok, err = pcall(RESTART.launch, pending.Level, roster, pending.Leader)
+		local ok, err = pcall(RESTART.launch, pending.Level, roster, pending.Leader, pending.Level == match.DifficultyId)
 		if not ok then
 			warn("[MatchService] the restart failed: " .. tostring(err))
 		end
@@ -231596,8 +231601,8 @@ end
 -- one real frame after the cleanup (5.4): each roster player checked again (the same Player in the game, in no match,
 -- no battle or dungeon run, no portal party, the tutorial done). A leader who fails starts nothing for anyone; a
 -- member who fails is left out; neither gets a toast. StartMatch's nil (no slot, the build failed): the busy toast,
--- once each. Returns the new match or nil
-function RESTART.launch(levelId, roster, leader)
+-- once each. again: the level just won ("Play again"). Returns the new match or nil
+function RESTART.launch(levelId, roster, leader, again)
 	local function free(p)
 		if p.Parent == nil or playerMatch[p] ~= nil or p:GetAttribute(Config.Attr.InMatch) == true then
 			return false
@@ -231621,7 +231626,7 @@ function RESTART.launch(levelId, roster, leader)
 			ready[#ready + 1] = p
 		end
 	end
-	local newMatch = MatchService.StartMatch(levelId, ready, leader.UserId)
+	local newMatch = MatchService.StartMatch(levelId, ready, leader.UserId, again)
 	if not newMatch then
 		for _, p in ipairs(ready) do
 			if p.Parent ~= nil then
@@ -232431,7 +232436,9 @@ endMatch = function(match, won, reason)
 	-- victory bonus goes to everybody who made it to the finish
 	local bonusValue = 0
 	if won then
-		bonusValue = Config.Match.TokenBonusOnWin[match.DifficultyId] or 0
+		-- (owner decision 53) the smaller one when this match was started by "Play again"
+		local bonusOf = match.Again and Config.Match.TokenBonusOnAgain or Config.Match.TokenBonusOnWin
+		bonusValue = bonusOf[match.DifficultyId] or 0
 	end
 	local bonuses = {}
 	for _, p in ipairs(match.Players) do
@@ -232901,7 +232908,8 @@ end
 -- slot is free / the course could not be built.
 -- (held calls I2, D2) leaderId: the user id of the player who leads the match (the pad's first player, a restart's
 -- leader); recorded only when that player is in the match; nil = nobody leads it (nobody can restart it)
-function MatchService.StartMatch(difficultyId, players, leaderId)
+-- (owner decision 53) again: true only from RESTART.launch, the same level again; its win pays TokenBonusOnAgain
+function MatchService.StartMatch(difficultyId, players, leaderId, again)
 	if not initialized then
 		warn("[MatchService] StartMatch before Init")
 		return nil
@@ -232952,6 +232960,7 @@ function MatchService.StartMatch(difficultyId, players, leaderId)
 		Finished = {}, -- Player -> true
 		Recs = {}, -- Player -> { Conns, DiedConn, Checkpoint (C22: the player's own trail), FinishRefused, RefusalToastAt }
 		MinSeconds = 0, -- (C22) the course's shortest honest time, set by setupCourse
+		Again = again == true, -- (owner decision 53) started by "Play again": the smaller win bonus
 		Connections = {}, -- match-level connections (checkpoint / finish Touched)
 		Stopped = false,
 		CleanedUp = false,
@@ -322883,8 +322892,9 @@ local RESULT_ROOF_UP = -require(Shared:WaitForChild("SignKit")).RoofSeat()
 -- (resultRoom: under the HUD's top-right block and the awning, above the touch buttons, the lower quarter or the centre
 -- band) is less than the full card's height (a landscape phone): the stat blocks thinner, the banner and the gaps
 -- tighter and the card's top room under the awning used (Trim; Slack the room under the footer), no "Win bonus" row
--- when there is no bonus (a loss: it read "-") and a team of three or four in two columns of names with their ticks /
+-- on a loss (the full card: "-") and a team of three or four in two columns of names with their ticks /
 -- crosses (the player's own tokens are the Tokens row). Every text stays >= 18 design px (14.4 px at the phones' 0.8).
+-- (owner decision 57) A win that paid no bonus (an Easy "Play again", a player who was down) says 0 where a paid one says it
 -- A member line stays 26 high: at 0.8 its 18 px icons (2 px cells, PixelCrisp) need that room to sit apart line to line.
 -- (U9-9 review) Mini: where even the compact card is taller than its room (a 360 to 390 px tall landscape phone, between
 -- the currency strip and the jump button; a portrait phone, above the centre band): the compact rows with no team and no
@@ -325206,10 +325216,9 @@ end
 
 function RS.items(kind, now)
 	local leave = { Name = "ResultLeaveButton", Text = "Leave", Style = "Gray", Fixed = true, OnPress = function()
-		-- (lane hc-obbypay) alone in the match, the note's Leave comes up where "Play again" was tapped: a second tap in its
-		-- first 0.7 s (the party box's wait) is no answer. A party's leader: at once, as before
-		local all = RS.Data and RS.Data.Members
-		if RS.Pending and RS.isLeader() and type(all) == "table" and #all == 1 and os.clock() - RS.Pending.First < 0.7 then
+		-- (lane hc-obbypay; a party's leader too: owner decision 54) the note's Leave comes up where the leader's plank was
+		-- tapped: a second tap in the note's first 0.7 s (the party box's wait) is no answer
+		if RS.Pending and RS.isLeader() and os.clock() - RS.Pending.First < 0.7 then
 			return
 		end
 		RS.leave()
@@ -325621,7 +325630,7 @@ local function buildResults(data)
 	-- fixed vertical layout (inner coordinates); (kit B U9-9) the stat rows are stone blocks 6 px apart; the compact rows
 	-- when the full card is taller than the screen's room for it, the mini card when the compact one is too (RESULT_ROWS)
 	local insetTop, _, insetBottom = CloudUI.ContentInset(false, true)
-	local hasBonus = (tonumber(data.Bonus) or 0) >= 1
+	local hasBonus = won or (tonumber(data.Bonus) or 0) >= 1 -- (owner decision 57) a win always says its bonus, 0 too
 	local function layoutWith(rows, act, tight)
 		local out = { Rows = rows, Act = act }
 		out.Stats = (rows.MergeBonus or (rows.SkipZeroBonus and not hasBonus)) and 2 or 3
@@ -325967,11 +325976,12 @@ local function buildResults(data)
 	if tokenValue then
 		PixelCrisp.Adopt(PixelIcon.Lead(tokenValue, Theme.Currency.Tokens.Icon, coinOpts))
 	end
-	-- (kit B U9-9) the compact card leaves a missing bonus out (L.Stats 2); (U9-9 look) the mini card shows it in the
+	-- (kit B U9-9) the compact card leaves a loss's missing bonus out (L.Stats 2); (U9-9 look) the mini card shows it in the
 	-- Tokens row. (U9-9 look 2) On a gold chip (the kit's Selected face and its lip, the HUD's run chip) left of the total,
 	-- so the "+10" reads as the win bonus (plain "11  +10" said nothing)
-	local merged = R.MergeBonus and bonus > 0 and tokenValue ~= nil
-	local bonusValue = L.Stats >= 3 and statRow(3, "Win bonus", bonus > 0 and "+0" or "-", bonus > 0 and SIGN.Text or SIGN.TextMuted) or nil
+	-- (owner decision 57) a win without one: "0" on the row, "+0" on the chip
+	local merged = R.MergeBonus and hasBonus and tokenValue ~= nil
+	local bonusValue = L.Stats >= 3 and statRow(3, "Win bonus", bonus > 0 and "+0" or won and "0" or "-", hasBonus and SIGN.Text or SIGN.TextMuted) or nil
 	if tokenValue then
 		countUp(tokenValue, ownTokens, 0.45, 0.8, function(n)
 			return tostring(n)
@@ -326017,8 +326027,10 @@ local function buildResults(data)
 		tokenValue:GetPropertyChangedSignal("Text"):Connect(placeChip)
 		PixelCrisp.Box(chip)
 	end
-	if bonus > 0 and bonusValue then
+	if hasBonus and bonusValue then
 		PixelCrisp.Adopt(PixelIcon.Lead(bonusValue, Theme.Currency.Tokens.Icon, coinOpts))
+	end
+	if bonus > 0 and bonusValue then
 		countUp(bonusValue, bonus, 0.9, 0.7, function(n)
 			return "+" .. tostring(n)
 		end, serial)
@@ -329527,6 +329539,7 @@ function H.clock(seconds)
 	return string.format("%d:%02d", math.floor(s / 60), s % 60)
 end
 
+-- the full win bonus: this window starts matches at the portal only (owner decision 53: a "Play again" win pays less)
 function H.winTokens(id)
 	local t = Config.Match and Config.Match.TokenBonusOnWin
 	return type(t) == "table" and tonumber(t[id]) or nil
