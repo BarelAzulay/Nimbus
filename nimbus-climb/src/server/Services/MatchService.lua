@@ -625,24 +625,18 @@ function MatchService.Restart(player, levelId)
 		end
 	end
 	match.RestartUsed = true
-	local alone = #match.Players <= 1
 	match.Restart = {
 		Level = levelId,
 		Leader = player,
 		AcceptAt = t,
-		-- with another player: the note's 3 s and the grace, moved by every ack taken; alone: at once (no grace)
-		StartAt = alone and t or (t + RESTART.NOTE + RESTART.GRACE),
+		-- the note's 3 s and the grace, moved by every ack taken; the same for a player alone (the owner, 2026-12-22: a
+		-- start at once let a chain of solo wins pay faster)
+		StartAt = t + RESTART.NOTE + RESTART.GRACE,
 		Deadline = match.EndDeadline, -- the original end of the end screen, back after a cancel
 		Stay = { [player] = true }, -- the acks taken (the leader's is the tap)
 	}
 	match.EndDeadline = match.Restart.StartAt
 	broadcastState(match)
-	if alone then
-		-- the next server frame, not the next match tick
-		task.delay(0, function()
-			pcall(MatchService.RestartTick, match, clock())
-		end)
-	end
 	return true
 end
 
@@ -803,7 +797,7 @@ local function buildState(match, phase)
 		Members = members,
 	}
 	-- (held calls I2, 5.3) the Ended phase: Lead while the rule names the leader (the restart is open: its end part
-	-- ran), Restart = { Level, In } while one is pending (In: whole seconds to the start, less the grace; 0 alone)
+	-- ran), Restart = { Level, In } while one is pending (In: whole seconds to the start, less the grace)
 	if phase == "Ended" then
 		local leader = match.RestartOpen and restartLeader(match) or nil
 		state.Lead = leader and leader.UserId or nil

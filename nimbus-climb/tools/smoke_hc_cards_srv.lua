@@ -28,6 +28,8 @@
 --   hc_i2_messages         X34, O18, W8: the four Restart payloads (the birth Open, the For Open, Go, Off), `In`, the
 --                          obby's new fields, `Lead` per player (D23)
 --   hc_i2_obby_again       ObbyPick(level, "Restart"): play again, try the next level, the finish guard (O12)
+--   hc_i2_obby_solo_note   (lane hc-obbypay, the owner 2026-12-22) a player alone in the match waits the party's 3.5 s
+--                          note too: the server's start moment, the same count, Leave / a disconnect in it, a late tap
 --   hc_i2_obby_exploits    O1 to O5, O13, O14, O17
 --   hc_i2_obby_unlucky     O6 to O9, O16, W17's obby hooks
 --   hc_i2_obby_step        O6, O10, O15: one real frame between the cleanup and the new match (O11 is T5 now)
@@ -3838,7 +3840,7 @@ local function serverScenarios()
 		local P = add(H.player("MsgClimb", 0))
 		local Q = add(H.player("MsgClimbMate", 0))
 		local V = K.V
-		-- a solo win: Lead, Next, the accept's broadcast with In = 0
+		-- a solo win: Lead, Next, the accept's broadcast with In = 3 (the party's note, lane hc-obbypay; it was 0)
 		local m, mark, e = H.won({ P }, "Easy", P)
 		if not m then
 			return
@@ -3855,8 +3857,8 @@ local function serverScenarios()
 		H.pick(P, "Easy", "Restart")
 		local first = H.mstates(P, markA)[1]
 		local st = first and first.state or {}
-		T.check(type(st) == "table" and type(st.Restart) == "table" and st.Restart.Level == "Easy" and st.Restart.In == 0 and H.only(st.Restart, { "Level", "In" }),
-			"messages O18: a solo accept is broadcast in its own step: Restart = { Level, In = 0 }", type(st) == "table" and H.show(st.Restart) or "no MatchState")
+		T.check(first ~= nil and math.abs(first.time - H.now()) < 1e-6 and type(st) == "table" and type(st.Restart) == "table" and st.Restart.Level == "Easy" and st.Restart.In == 3 and H.only(st.Restart, { "Level", "In" }),
+			"messages O18: a solo accept is broadcast in its own step: Restart = { Level, In = 3 }", type(st) == "table" and H.show(st.Restart) or "no MatchState")
 		T.eq(type(st) == "table" and #V.matchState(st) or -1, 0, "messages: that MatchState still passes today's validator")
 		advance(1.0)
 		K.endAllMatches({ P })
@@ -4041,7 +4043,7 @@ local function serverScenarios()
 		H.pick(L, "Easy", "Restart")
 		local okSolo = K.waitFor(function()
 			return H.matchOf(L) ~= nil and H.matchOf(L) ~= m4
-		end, 1)
+		end, NOTE + GRACE + 1.5)
 		T.check(res4.Lead == L.UserId and okSolo, "solo only O19: RestartParty off: a one-player match restarts", "Lead " .. tostring(res4.Lead))
 		K.endAllMatches({ L, M })
 		ms.RestartParty = true
@@ -4290,7 +4292,7 @@ local function serverScenarios()
 		local markA = H.mark()
 		local spies = #H.spy.list
 		H.pick(P, "Easy", "Restart")
-		local m2 = H.newMatch(P, m, 1)
+		local m2 = H.newMatch(P, m)
 		T.check(m2 ~= nil and m2.DifficultyId == "Easy" and m.CleanedUp == true, "obby again: ObbyPick(level, \"Restart\") from the leader of a won solo match starts the same level again, the old match cleaned up first")
 		T.check(H.level(P) == level and H.bad(P, markA) == 0, "obby again: ... the ObbyLevel attribute is unchanged, no refusal toast", tostring(level) .. " -> " .. tostring(H.level(P)))
 		T.check(m2 ~= nil and m2.LeaderUserId == P.UserId and P:GetAttribute("InMatch") == true, "obby again: ... the new match is led by the same player")
@@ -4316,7 +4318,7 @@ local function serverScenarios()
 		-- 3. try the next level
 		H.at(m2.EndedAt + 1)
 		H.pick(P, "Medium", "Restart")
-		local m3 = H.newMatch(P, m2, 1)
+		local m3 = H.newMatch(P, m2)
 		T.check(m3 ~= nil and m3.DifficultyId == "Medium" and m3.LeaderUserId == P.UserId, "obby again: \"Restart\" for the next level (unlocked on the server's copy) starts that level")
 		T.check(H.level(P) == level, "obby again: ... and still does not move the ObbyLevel attribute", tostring(level) .. " -> " .. tostring(H.level(P)))
 		K.endAllMatches({ P })
@@ -4335,6 +4337,117 @@ local function serverScenarios()
 		T.check(m5 ~= nil and H.matchOf(Q) == m5 and m5.DifficultyId == "Easy" and m5.LeaderUserId == P.UserId and #m5.Players == 2, "obby again: ... then the leader and the member who acked are in the new match, led by the same leader")
 		local okAll, whyAll = H.oneActivity({ P, Q })
 		T.check(okAll, "obby again: one activity a player", whyAll)
+	end)
+
+	------------------------------------------------------------------------------------------------
+	-- hc_i2_obby_solo_note (lane hc-obbypay, the owner 2026-12-22, "obby money: fix before live"): alone in the match the
+	-- restart waits the party's 3 s note and 0.5 s grace (it started the next frame, so a chain of solo wins paid faster)
+	------------------------------------------------------------------------------------------------
+	-- the In of every MatchState with a Restart `p` got after `mark`, in order
+	function X.counts(p, mark)
+		local out = {}
+		for _, entry in ipairs(H.mstates(p, mark)) do
+			local r = type(entry.state) == "table" and entry.state.Restart
+			if type(r) == "table" then
+				out[#out + 1] = fmt("%d", r.In)
+			end
+		end
+		return table.concat(out, ",")
+	end
+	-- `p` restarts the ended match `m` now: is it still up 3.4 s later, and the match that then starts (nil: none)
+	function X.afterNote(p, m)
+		local a = H.now()
+		H.pick(p, "Easy", "Restart")
+		H.at(a + NOTE + GRACE - 0.1)
+		local stood = H.matchOf(p) == m and m.CleanedUp ~= true and not H.inLobby(p)
+		return stood, H.newMatch(p, m, 1)
+	end
+
+	S.hc_i2_obby_solo_note = H.scenario("hc_i2_obby_solo_note", function(add)
+		local P = add(H.player("SoloNote", 0))
+		local Q = add(H.player("SoloNoteMate", 0))
+		-- 1. the start is the server's, whatever the client sends in the note
+		local m, _, e = H.won({ P }, "Easy", P)
+		if not m then
+			return
+		end
+		H.at(e + 1)
+		local mark, spies, a = H.mark(), #H.spy.list, H.now()
+		H.pick(P, "Easy", "Restart")
+		local startAt = a + NOTE + GRACE
+		local at = H.pending2(m) and m.Restart.StartAt or nil
+		T.check(at ~= nil and math.abs(at - startAt) < 1e-6, "solo note: alone, \"Restart\" sets the start 3.5 s after the tap", at and fmt("%.2f s", at - a) or "nothing is pending")
+		local stood = true
+		while H.now() < startAt - FRAME - 1e-6 do
+			H.pick(P, "Easy", "Restart")
+			H.pick(P, "Easy", "Stay")
+			advance(FRAME)
+			stood = stood and H.matchOf(P) == m and m.CleanedUp ~= true and not H.inLobby(P)
+		end
+		T.check(stood and H.pending2(m) and m.Restart.StartAt == at, "solo note: 30 \"Restart\" and 30 \"Stay\" a second for the whole note change nothing: the old match stands, the start moment too")
+		local seen = H.stepThrough(m, { P }, startAt + 1.0)
+		T.check(stood and seen.cleanupAt ~= nil and seen.cleanupAt >= startAt - 1e-6 and seen.cleanupAt <= startAt + 0.25 + FRAME, "solo note: the old match is cleaned up at the start moment (the first match tick at or after it)",
+			(stood and seen.cleanupAt) and fmt("%.3f s after the tap", seen.cleanupAt - a) or "before the note was over")
+		T.check(#seen.calls == 1 and seen.cleanupAt ~= nil and math.abs(seen.calls[1] - (seen.cleanupAt + FRAME)) < 1e-6, "solo note: ... and one frame later one new match", #seen.calls .. " calls")
+		local m2 = H.matchOf(P)
+		T.check(m2 ~= nil and m2 ~= m and m2.DifficultyId == "Easy" and #m2.Players == 1 and m2.LeaderUserId == P.UserId and #K.courseFolders() == 1, "solo note (control): the same level again, led by the same player, one course",
+			#K.courseFolders() .. " course folders")
+		T.check(H.spyCalls(P.UserId, spies) == 0 and H.bad(P, mark) == 0, "solo note: the note pays nothing and shows no refusal")
+		local solo = X.counts(P, mark)
+		K.endAllMatches({ P })
+		-- 2. the count is the one a party's leader gets (a party of two, the member never acks)
+		local m3, mark3 = H.tapped({ P, Q }, "Easy", P)
+		if not m3 then
+			return
+		end
+		H.newMatch(P, m3)
+		local party = X.counts(P, mark3)
+		T.check(solo == party and party:sub(1, 1) == "3", "solo note: a solo player gets the same count as a party's leader", solo .. " / " .. party)
+		K.endAllMatches({ P, Q })
+		-- 3. Leave in the note: home at once, nothing starts, nothing is paid
+		local m4, mark4, a4 = H.tapped({ P }, "Easy", P)
+		if not m4 then
+			return
+		end
+		advance(1.0)
+		local was4 = H.pending2(m4) and H.matchOf(P) == m4
+		local spies4 = #H.spy.list
+		Mock.FromClient(H.remote("LeaveMatch"), P)
+		advance(0.1)
+		local home = H.inLobby(P)
+		H.at(a4 + NOTE + GRACE + 1.0)
+		T.check(was4 and home and H.matchOf(P) == nil and #K.courseFolders() == 0 and H.spyCalls(P.UserId, spies4) == 0 and H.bad(P, mark4) == 0, "solo note: Leave in the note: the lobby at once, no match starts, nothing paid, no toast",
+			#K.courseFolders() .. " course folders")
+		-- 4. a tap 0.2 s before the end screen ends: the match stays up for the note
+		local m5, _, e5 = H.won({ P }, "Easy", P)
+		if not m5 then
+			return
+		end
+		H.at(e5 + H.endScreen() - 0.2)
+		local stood5, m6 = X.afterNote(P, m5)
+		T.check(stood5 and m6 ~= nil, "solo note: a tap 0.2 s before the end screen ends waits the note too, past the match's own deadline")
+		K.endAllMatches({ P })
+		-- 5. a party whose other member left before the tap is alone: the same note
+		local m7, _, e7 = H.won({ P, Q }, "Easy", P)
+		if not m7 then
+			return
+		end
+		Mock.FromClient(H.remote("LeaveMatch"), Q)
+		H.at(e7 + 1.5)
+		local stood7, m8 = X.afterNote(P, m7)
+		T.check(stood7 and m8 ~= nil and #m8.Players == 1, "solo note: the last player of a party, alone at the tap, waits the note too")
+		K.endAllMatches({ P, Q })
+		-- 6. the player leaves the game in the note: nothing starts, no course is left behind
+		local G = add(H.player("SoloNoteGone", 0))
+		local m9, _, a9 = H.tapped({ G }, "Easy", G)
+		if not m9 then
+			return
+		end
+		advance(1.0)
+		local was9 = H.pending2(m9) and H.matchOf(G) == m9
+		Mock.RemovePlayer(G)
+		H.at(a9 + NOTE + GRACE + 1.0)
+		T.check(was9 and m9.CleanedUp == true and #K.courseFolders() == 0, "solo note: the player leaves the game in the note: the match is cleaned up, nothing starts", #K.courseFolders() .. " course folders")
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -6205,7 +6318,7 @@ local function serverScenarios()
 		local m2
 		if byRestart then
 			H.pick(P, "Easy", "Restart")
-			m2 = H.newMatch(P, m1, 1)
+			m2 = H.newMatch(P, m1)
 			if not T.check(m2 ~= nil, "pay same: the second match goes through the restart (ObbyPick(level, \"Restart\")), no silent fallback to the pad") then
 				return false
 			end
@@ -6224,7 +6337,7 @@ local function serverScenarios()
 		local m3
 		if byRestart then
 			H.pick(P, "Medium", "Restart")
-			m3 = H.newMatch(P, m2, 1)
+			m3 = H.newMatch(P, m2)
 			if not T.check(m3 ~= nil and m3.DifficultyId == "Medium", "pay same: the next level goes through the restart") then
 				return false
 			end
@@ -6346,7 +6459,7 @@ local function serverScenarios()
 		if m then
 			H.at(e + 1)
 			H.pick(P, "Easy", "Restart")
-			local m2 = H.newMatch(P, m, 1)
+			local m2 = H.newMatch(P, m)
 			T.check(m2 ~= nil and m.CleanedUp == true, "pay path: ObbyPick(level, \"Restart\") starts the second match with no pad step in between")
 		end
 	end)

@@ -4035,6 +4035,7 @@ function RS.kind(now)
 	end
 	if RS.Pending then
 		-- (fix round 1) the leader's own Restart at In = 0 (the start is the next frame): the planks stay locked, no count.
+		-- (lane hc-obbypay: a guard only; alone the server sends the party's note now, never a first In = 0)
 		-- (fix round 2, the gate's probe A3) only when the FIRST Restart came at In = 0 (alone, or nobody to wait for): the
 		-- server's 0.5 s MatchState carries In = 0 in a party's last half second too, and a note once shown stays the note
 		if RS.isLeader() and RS.Pending.Zero then
@@ -4151,6 +4152,12 @@ end
 
 function RS.items(kind, now)
 	local leave = { Name = "ResultLeaveButton", Text = "Leave", Style = "Gray", Fixed = true, OnPress = function()
+		-- (lane hc-obbypay) alone in the match, the note's Leave comes up where "Play again" was tapped: a second tap in its
+		-- first 0.7 s (the party box's wait) is no answer. A party's leader: at once, as before
+		local all = RS.Data and RS.Data.Members
+		if RS.Pending and RS.isLeader() and type(all) == "table" and #all == 1 and os.clock() - RS.Pending.First < 0.7 then
+			return
+		end
 		RS.leave()
 	end }
 	if kind == "note" then

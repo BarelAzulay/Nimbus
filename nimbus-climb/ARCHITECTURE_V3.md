@@ -2575,8 +2575,8 @@ rule: that player still in the match, a victory, their tutorial done (`TutorialS
 `MatchService.RestartParty` or a match that started with one player. `MatchResult` + `Lead` (the leader's user id, in the payload of
 each player who may take part: tutorial done) and, in the leader's own, `Next` (the level this win unlocked); `MatchState` in the Ended
 phase + `Lead`, `Restart = { Level, In }` while a restart is pending and `Stay = true` on the leader's entry and on each member
-entry whose ack was taken. An accept (once a match, before the end screen's original deadline) starts it 3 s + 0.5 s later (alone:
-the next frame); a member's ack within 1 s moves it to 3.5 s after that ack; the end screen's deadline follows the start. At the start the match is cleaned up
+entry whose ack was taken. An accept (once a match, before the end screen's original deadline) starts it 3 s + 0.5 s later (alone
+too: lane hc-obbypay, the owner 2026-12-22); a member's ack within 1 s moves it to 3.5 s after that ack; the end screen's deadline follows the start. At the start the match is cleaned up
 (everybody home), one frame later the leader and the members who acked are checked again and `StartMatch` makes an ordinary match of
 them ("All sky arenas are busy, try again soon" when it cannot). `LeaveMatch` in the 3 s = no; the leader's leaving cancels it.
 
