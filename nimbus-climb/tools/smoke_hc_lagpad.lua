@@ -7,7 +7,7 @@
 -- second and fifth play real matches in the worker loop.
 --
 --   hc_lag_pads          an honest walker (run + every dash, the course's own steps, cannons at their charge and flight
---                        time) on the centre line and cutting every corner, all five levels, three courses each, every
+--                        time) on the centre line and cutting every corner, all five levels, 16 courses, every
 --                        pad; the server sees them stand still for 0.5 / 1.0 / 1.25 / 1.5 / 2 / 3 s, the stall centred
 --                        just before, on and just after the pad: the pad counts. Also: the same after standing still for
 --                        5 s first, and when the server sees the catch-up as a quick slide or a burst, not as one jump
@@ -40,10 +40,11 @@ local ALLOWED = { "finish refused", "fast finish" } -- the guard's own log lines
 local DT = 1 / 30
 local ROOT = 3 -- a standing root over the floor
 
--- fixed courses: the generator's own seeds, three a level
+-- fixed courses: the generator's own seeds, three a level; the fourth Medium one has a cannon whose flight passes close
+-- under a later stage (a pad is given there to a rider who only waited 3.7 s on the cannon, if a pause is taken for a stall)
 local SEEDS = {
 	Easy = { 1767412041, 1767512078, 1767612115 },
-	Medium = { 1767412041, 1767712152, 1767812189 },
+	Medium = { 1767412041, 1767712152, 1767812189, 1769813001 },
 	Hard = { 1767412041, 1767512078, 1767712152 },
 	Extreme = { 1767412041, 1767612115, 1767812189 },
 	Saint = { 1767412041, 1767512078, 1767712152 },
@@ -387,7 +388,7 @@ S.hc_lag_pads = guarded("hc_lag_pads", function()
 	onCourses("hc_lag_pads", function(courses, watch)
 		local tallies = {}
 		for i, secs in ipairs(STALLS) do
-			tallies[i] = T.tally(fmt("lag pads: a pad crossed during a stall of %.2f s counts (before, on and after it; centre line and cutting corners; every pad of five levels, three courses each)", secs))
+			tallies[i] = T.tally(fmt("lag pads: a pad crossed during a stall of %.2f s counts (before, on and after it; centre line and cutting corners; every pad of 16 courses on five levels)", secs))
 		end
 		local stood = T.tally("lag pads: ... and when the player stood still for 5 s before the stall (1.5 and 2 s) began")
 		local slid = T.tally("lag pads: ... and when the server sees the catch-up after 2 s as a slide or a burst of a quarter of a second")
@@ -563,7 +564,7 @@ S.hc_lag_attacks = guarded("hc_lag_attacks", function()
 		local straight = T.tally("lag attacks: standing on the start for 0.3 / 1 / 3.5 / 30 s, then a teleport onto the finish: no pad, no finish, on every level")
 		local over = T.tally("lag attacks: from a pad (standing 0.3 / 1 / 3.5 / 30 s) onto the pad after the next one: the pad between is still missing")
 		local far = T.tally("lag attacks: ... and over two or three pads at once: the first of them is still missing")
-		local quick = T.tally("lag attacks: standing 0.3 s, then a jump over a pad farther than a real speed allows: the pad does not count")
+		local quick = T.tally("lag attacks: standing 0.3 / 0.6 s, then a jump over a pad farther than a real speed allows: the pad does not count")
 		local waited = T.tally("lag attacks: ... nor after standing 5 s where they landed (the time counts to the moment they are seen there)")
 		local hops = T.tally("lag attacks: quick hops (25 studs a look, no standing) around a pad, 45 studs to its side: the pad does not count")
 		local order = T.tally("lag attacks: pads 3, 4 ... taken with pad 2 missing, standing 3.5 s and jumping between them: the trail stays at 1")
@@ -609,9 +610,11 @@ S.hc_lag_attacks = guarded("hc_lag_attacks", function()
 			for k = 1, m.MaxCheckpoint do
 				local a, b = stepSpot(pads[k] - 2), stepSpot(pads[k] + 2)
 				if pads[k] + 2 <= #steps and not atPad(m, k, a) and not atPad(m, k, b) then
-					-- farther than anybody runs in 0.3 s and the two looks around it
-					if K.planar(a, b) > pace * 1.2 * 0.85 + dash + 2 then
-						attack(quick, k - 1, 0.3, a, b, fmt("over pad %d, %.0f studs", k, K.planar(a, b)), waited)
+					-- farther than anybody runs in that time and the two looks around it
+					for _, stand in ipairs({ 0.3, 0.6 }) do
+						if K.planar(a, b) > pace * 1.2 * (stand + 0.55) + dash + 2 then
+							attack(quick, k - 1, stand, a, b, fmt("over pad %d, %.0f studs", k, K.planar(a, b)), waited)
+						end
 					end
 					local part = m.Course.Checkpoints[k].Part
 					local side = part.CFrame.RightVector * (part.Size.X / 2 + 45) + Vector3.new(0, 4, 0)
@@ -723,6 +726,11 @@ S.hc_lag_server_moves = guarded("hc_lag_server_moves", function()
 	local function near(p, k)
 		return K.distance(root(p).Position, m.Course.Checkpoints[k].SpawnCFrame.Position)
 	end
+	-- nothing the server saw before its own move is kept as the start of a way (rec.Look.From, MatchService's TRAIL.look)
+	local function forgotten(p)
+		local seen = m.Recs[p].Look
+		return seen == nil or seen.From == nil
+	end
 	look(0.6)
 	-- 1. the void rescue forward: the team is at 2, b never left the start
 	Mock.Teleport(a, on(1))
@@ -735,6 +743,7 @@ S.hc_lag_server_moves = guarded("hc_lag_server_moves", function()
 	void(b)
 	T.check(near(b, 2) <= 14, "lag moves: the void rescue puts b on pad 2", fmt("%.1f studs", near(b, 2)))
 	T.eq(trailOf(m, b), 2, "lag moves: ... b's trail is the team's checkpoint, no more")
+	T.check(forgotten(b), "lag moves: ... and the rescue is not read as a way b went")
 	-- 2. a stall right after the rescue
 	stallOver(b, 3, 1.5)
 	T.eq(trailOf(m, b), 3, "lag moves: the stall over pad 3 right after the rescue counts")
@@ -761,6 +770,7 @@ S.hc_lag_server_moves = guarded("hc_lag_server_moves", function()
 	T.eq(m.Checkpoint, 3, "lag moves: a takes pad 3 for the team")
 	T.check(not K.DS().IsDowned(c) and near(c, 3) <= 14, "lag moves: ... which lifts c up on pad 3", fmt("%.1f studs", near(c, 3)))
 	T.eq(trailOf(m, c), 3, "lag moves: ... c's trail is 3, no more")
+	T.check(forgotten(c), "lag moves: ... and the revive is not read as a way c went")
 	stallOver(c, 4, 1.5)
 	T.eq(trailOf(m, c), 4, "lag moves: the stall over pad 4 right after the revive counts")
 	-- 5. the respawn over a pad: b resets between pads 3 and 4 after standing there, the team is at 4 by then
