@@ -23,6 +23,11 @@
 --   hc_lag_server_moves  the server's own moves over a pad (void rescue, revive, respawn, the park on the finish) give
 --                        nothing but the team's checkpoint, and a stall right after one still counts; the TEAM's
 --                        checkpoint does not move by a pad nobody was seen on
+--   hc_lag_touch         a touch on the finish looks at the trail too, and a client can send as many touches as it likes: at
+--                        most one between two looks of the server runs the whole test over the course's steps (counted, not
+--                        timed). The touch that ends a stall gives the last pad at once, and touches that began up to 11
+--                        frames too early for a real speed still have it by the next look. A pad whose part is gone is
+--                        not given
 -- Plain Lua 5.1 syntax only.
 
 local K = _G.K
@@ -220,7 +225,8 @@ end
 ----------------------------------------------------------------------------------------------------
 local EVERY = 8 -- frames between two looks: the worker's 0.25 s wait at 30 steps a second
 
-local function lookOf()
+-- a local of MatchService by its name (found through the upvalues of StartMatch)
+local function insideOf(wanted)
 	local seen = {}
 	local function dig(fn, depth)
 		if type(fn) ~= "function" or seen[fn] or depth > 6 then
@@ -232,7 +238,7 @@ local function lookOf()
 			local name, v = debug.getupvalue(fn, i)
 			if name == nil then
 				break
-			elseif name == "processPlayerPlaying" then
+			elseif name == wanted then
 				return v
 			end
 			inner[#inner + 1] = v
@@ -255,7 +261,7 @@ local function onCourses(name, fn)
 	if not K.needBoot() then
 		return
 	end
-	local look = lookOf()
+	local look = insideOf("processPlayerPlaying")
 	if not T.check(type(look) == "function", name .. ": the server's look at a player is found") then
 		return
 	end
@@ -798,6 +804,157 @@ S.hc_lag_server_moves = guarded("hc_lag_server_moves", function()
 	K.removePlayers(players)
 	K.flushErrors("hc_lag_server_moves")
 	K.flushWarnings("hc_lag_server_moves", ALLOWED)
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_lag_touch = guarded("hc_lag_touch", function()
+	onCourses("hc_lag_touch", function(courses, watch)
+		local onFinish, matchOf, trail = insideOf("onFinishTouched"), insideOf("playerMatch"), insideOf("TRAIL")
+		if not T.check(type(onFinish) == "function" and type(matchOf) == "table" and type(trail) == "table" and type(trail.passed) == "function", "lag touch: the finish's touch and the whole test are found") then
+			return
+		end
+		local one = T.tally("lag touch: after a stall, at most one touch on the finish between two looks of the server runs the whole test (44 touches a stall)")
+		local first = T.tally("lag touch: ... and the first touch after every stall runs it")
+		local atOnce = T.tally("lag touch: a stall over the last pad that ends on the finish: the touch itself gives the pad, before the next look")
+		local early = T.tally("lag touch: ... and when the touches begin up to 11 frames too early for a real speed and the player then stands still, the pad counts by the next look")
+		local gone = T.tally("lag touch: a stall over a pad whose part is gone does not give it")
+		local back = T.tally("lag touch: ... and does when the part is there")
+		local p = courses[1].m.Players[1]
+		local whole, tests = trail.passed, 0
+		trail.passed = function(...)
+			tests = tests + 1
+			return whole(...)
+		end
+		-- a touch on the finish in the frame w.see plays next (the touch comes before the look of that frame)
+		local function touch(m, w, pos)
+			Mock.Clock.now = m.StartedAt + 1000 + (w.f + 1) * DT
+			root(p).CFrame = CFrame.new(pos)
+			onFinish(m, root(p))
+		end
+		local most = 0
+		local ok, err = pcall(function()
+			for _, course in ipairs(courses) do
+				local m = course.m
+				local last = m.MaxCheckpoint
+				local fin = m.Course.Finish
+				local top = fin.Position + Vector3.new(0, fin.Size.Y / 2 + ROOT, 0)
+				matchOf[p] = m
+				m.MinSeconds = 1e9 -- (the clock floor refuses: only the trail is looked at, nobody is parked on the finish)
+
+				-- 1. the cost: standing at one end of the finish, then touches from both ends in turn, three times over
+				local axis = (fin.Size.X >= fin.Size.Z and fin.CFrame.RightVector or fin.CFrame.LookVector) * (math.max(fin.Size.X, fin.Size.Z) / 2 + 3.5)
+				for _, at in ipairs({ 0, last - 1 }) do
+					for phase = 0, 7, 2 do
+						local w = watch(m, at, phase)
+						for stall = 1, 3 do
+							w.see(top + axis, 24)
+							local worst, count, looks, began = 0, 0, w.looks, nil
+							for f = 1, 11 do
+								for i = 1, 4 do
+									local before = tests
+									touch(m, w, i % 2 == 1 and top - axis or top + axis)
+									count = count + tests - before
+									if began == nil then
+										began = count > 0
+									end
+								end
+								worst = math.max(worst, count)
+								w.see(top + axis)
+								if w.looks ~= looks then
+									looks, count = w.looks, 0
+								end
+							end
+							most = math.max(most, worst)
+							local text = fmt("%s %d, trail %d, look phase %d, stall %d", course.id, course.seed, at, phase, stall)
+							one:case(worst <= 1, fmt("%s: %d whole tests", text, worst))
+							first:case(began == true, text)
+						end
+					end
+				end
+
+				-- 2. the honest touch: seen just before the last pad's window, then on the finish
+				local walk = walkOf(m.Layout, true)
+				local into = crossing(m, walk, last)
+				local f0, f1 = math.max(1, into - 4), into
+				while f1 < #walk do
+					local rel = fin.CFrame:PointToObjectSpace(m.Origin + walk[f1].pos)
+					if walk[f1].leg >= #m.Layout.Steps and math.abs(rel.X) <= fin.Size.X / 2 and math.abs(rel.Z) <= fin.Size.Z / 2 then
+						break
+					end
+					f1 = f1 + 1
+				end
+				local from, to = m.Origin + walk[f0].pos, m.Origin + walk[f1].pos
+				local beside = to + (top - to).Unit * 1.5
+				for phase = 0, 7 do
+					local w = watch(m, last - 1, phase)
+					w.see(from, EVERY + f1 - f0)
+					touch(m, w, to)
+					atOnce:case(w.trail() == last, fmt("%s %d, look phase %d: %.1f s, trail %d of %d", course.id, course.seed, phase, (f1 - f0) * DT, w.trail(), last))
+				end
+				for behind = 0, 60, 12 do -- (seen last a little or a long way before the pad)
+					local start = m.Origin + walk[math.max(1, f0 - behind)].pos
+					-- the fewest frames after they were first seen there that are a real speed, to both spots
+					local need = 1
+					while need < 200 and not (whole(m, last, start, to, need * DT) and whole(m, last, start, beside, need * DT)) do
+						need = need + 1
+					end
+					if need < 200 and K.planar(start, to) > 20 then
+						for before = 0, 11 do
+							for lead = 0, EVERY do -- they are on the finish `lead` frames before the first touch: the server may look first
+								local touches = need - before
+								local came = touches - lead
+								local seen = math.min(touches, math.ceil(came / EVERY) * EVERY) -- the first look or touch there
+								if came * DT > 0.4 and (need - seen) * DT <= 0.375 then
+									local w = watch(m, last - 1, EVERY - 1)
+									w.see(start, came) -- frame 0 is the look that sees them there first
+									for f = came, touches + 11 do
+										local pos = f % 2 == 0 and to or beside
+										if f >= touches then
+											touch(m, w, pos)
+										end
+										w.see(pos)
+									end
+									w.see(to, EVERY)
+									early:case(w.trail() == last, fmt("%s %d, seen %d frames before the pad, touches %d frames too early, there %d frames before: trail %d of %d", course.id, course.seed, behind, before, lead, w.trail(), last))
+								end
+							end
+						end
+					end
+				end
+
+				-- 3. a pad that is not there any more
+				for k = 1, last do
+					local a, b = crossing(m, walk, k)
+					local mid = math.floor((a + b) / 2)
+					local c = { walk = walk, f0 = math.max(1, mid - 22), f1 = mid + 22 }
+					local part = m.Course.Checkpoints[k].Part
+					local home = part.Parent
+					for _, there in ipairs({ false, true }) do
+						part.Parent = there and home or nil
+						local w = watch(m, k - 1, k % EVERY)
+						for f = math.max(1, c.f0 - 20), math.max(c.f1, b) + 28 do
+							w.see(m.Origin + placeOf(c, f))
+						end
+						local text = fmt("%s %d pad %d: trail %d", course.id, course.seed, k, w.trail())
+						if there then
+							back:case(w.trail() >= k, text)
+						else
+							gone:case(w.trail() == k - 1, text)
+						end
+					end
+				end
+				m.MinSeconds = 0
+			end
+		end)
+		trail.passed = whole
+		matchOf[p] = nil
+		T.check(ok, "lag touch: (the cases ran)", tostring(err))
+		T.check(early.n >= 200, "lag touch: (enough early touches)", tostring(early.n))
+		for _, t in ipairs({ one, first, atOnce, early, gone, back }) do
+			t:report(fmt("%d cases", t.n))
+		end
+		T.info(fmt("lag touch: at most %d whole tests from the touches between two looks of the server", most))
+	end)
 end)
 
 return S
