@@ -4618,6 +4618,35 @@ local function clientScenarios()
 						clear()
 						r = watchRun(b, RUNS[1][2], nil)
 						T.check(r.Peak >= 1.09, tag .. ": with no tile there the pop is whole (1.1)", fmt("%.3f", r.Peak))
+						-- the pop's largest size by the room to the guide's box: never within 4 px of its ink (the strip's edge is 2 px outside it), whole
+						-- where there is room for it, or where the line rests within 4 px of the tile and it steps aside anyway
+						local nc = client("Controllers/NotifyController")
+						local SLt = nc and nc.StripText and up(nc.StripText, "SL")
+						clear()
+						send("tok25", 8)
+						for _ = 1, 20 do
+							b.Hold()
+							KC.advance(FRAME)
+						end
+						local x = toasts()[1]
+						if T.check(SLt ~= nil and type(SLt.peak) == "function" and x ~= nil, tag .. ": (setup) the pop's size can be asked") then
+							local guides, dy = SLt.guides, Mock.TopInset or 0
+							local half = (x.Box.R - x.Box.X) / 2
+							for _, c in ipairs({ { 6, 1, 1 }, { 7, 1, 1 }, { 8, 1, 1 }, { 12, 1.01, 1.06 }, { 40, 1.1, 1.1 }, { 5, 1.1, 1.1 }, { -30, 1.1, 1.1 } }) do
+								for _, side in ipairs({ 1, -1 }) do
+									local g = side == 1 and { X0 = x.Box.R + c[1], X1 = x.Box.R + c[1] + 45 } or { X0 = x.Box.X - c[1] - 45, X1 = x.Box.X - c[1] }
+									g.Y0, g.Y1 = x.Box.Y - dy - 20, x.Box.Y - dy + 25
+									SLt.guides = function()
+										return { g }
+									end
+									local okP, peak = pcall(SLt.peak)
+									-- (12 px: half the width grows by what is left of them past the two edges and the air)
+									T.check(okP and peak >= c[2] and peak <= c[3] and (c[1] ~= 12 or half * (peak - 1) + 2 * peak + 4 <= 12 - 2 + 0.01),
+										fmt("%s: the guide %d px %s of the line: the pop goes to %g..%g", tag, c[1], side == 1 and "right" or "left", c[2], c[3]), tostring(peak))
+								end
+							end
+							SLt.guides = guides
+						end
 						b.Stop()
 					end)
 					withTutorial(14, function()

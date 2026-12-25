@@ -3291,8 +3291,8 @@ function SL.peak()
 	local ink, a = half + math.ceil(TOAST_EDGE * k - 1e-6), math.max(KEEP_CLEAR_GAP, KEEP_CLEAR_GAP * k) + STRIP.Edge
 	for _, g in ipairs(SL.guides() or {}) do
 		local room = math.max(g.X0 - mid, mid - g.X1) - a
-		if room >= ink and g.Y0 - 2 * a < place.Top + (STRIP.H + SL.Row) * k and g.Y1 + 2 * a > place.Top then
-			peak = math.min(peak, math.floor(room / ink * 1000) / 1000)
+		if room >= ink - STRIP.Edge and g.Y0 - 2 * a < place.Top + (STRIP.H + SL.Row) * k and g.Y1 + 2 * a > place.Top then
+			peak = math.min(peak, math.max(1, math.floor(room / ink * 1000) / 1000))
 		end
 	end
 	return peak
