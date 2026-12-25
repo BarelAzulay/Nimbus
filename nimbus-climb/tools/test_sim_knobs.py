@@ -22,11 +22,13 @@ purpose: a number changed in the sim alone turns this red.
                 task; the weekly adds 5 gems a week to --gems.
   --double      --double H --battle-tokens R adds exactly H x R tokens a sim day, and nothing with either at 0.
   --obby-chain [hc-small2, PLAN_hc-small2.md item 2; report-only, no target] the obby loop input reads
-                src/shared/Config.lua (Match.PartyCountdown / IntroCountdown / EndScreenSeconds / TokenBonusOnWin, typed
-                here a second time) and moves with it (a copy with PartyCountdown 30 moves only the pad case, by 15 s);
-                instant < note < pad between two wins, instant earns faster at every level and pace; the chain's wins x
-                the haul go into the knob wallet and buy floor(Tokens / 50) Cloud spins, the kid away from the yard
-                meanwhile; --obby-chain / --obby-rates through the command line print simulate()'s / obby_loop()'s
+                src/shared/Config.lua (Match.PartyCountdown / IntroCountdown / EndScreenSeconds / TokenBonusOnWin /
+                TokenBonusOnAgain, typed here a second time) and moves with it (a copy with PartyCountdown 30 moves only
+                the pad case, by 15 s); instant < note < pad between two wins; the shipped pay (lane hc-obbypay2, owner
+                decision 53): in the note case a day's first win comes from the pad with the full bonus, each later one
+                from "Play again" with the smaller one, so a typical child earns the pad's Tokens an hour within 5%; the
+                chain's Tokens go into the knob wallet and buy floor(Tokens / 50) Cloud spins, the kid away from the
+                yard meanwhile; --obby-chain / --obby-rates through the command line print simulate()'s / obby_loop()'s
                 numbers, --obby-rates exits 0 (report only).
   wallet        every 50 knob tokens are a Cloud spin at any rate (worked out again in fractions), bought at the minute
                 the 50th token is in; what is left stays under one spin. Five rates are compared purchase for purchase
@@ -96,6 +98,7 @@ PULL_SEED = 1128  # the numbers page's Monte Carlo seed (pitch2/numbers/econ_mod
 # [hc-small2] the obby loop input: the Config values it must read, typed from src/shared/Config.lua (held-calls f5dfc4cc)
 OBBY_MATCH = {"PartyCountdown": 15, "IntroCountdown": 5, "EndScreenSeconds": 10}
 OBBY_WIN_BONUS = {"Easy": 10, "Medium": 20, "Hard": 35, "Extreme": 60, "Saint": 100}
+OBBY_AGAIN_BONUS = {"Easy": 0, "Medium": 5, "Hard": 20, "Extreme": 45, "Saint": 85}  # [hc-obbypay2] owner decision 53
 CONFIG_LUA = os.path.join(ROOT, "src", "shared", "Config.lua")
 
 # the rows whose output must not move while every knob is off: (saved name, flags)
@@ -1013,7 +1016,13 @@ class HeldSetsFloor(unittest.TestCase):
 class ObbyChain(unittest.TestCase):
     """[hc-small2] the obby loop input (wins/hour -> Tokens -> Cloud spins): the Fable money audit (2026-12-21) found solo
     "Play again" started at once where the pad makes solo wait 15 s; since lane hc-obbypay (the owner, 2026-12-22) it takes
-    the party's note: "note" is the game's rule, "instant" the old one. Report-only: nothing here judges a target."""
+    the party's note, and since lane hc-obbypay2 (owner decision 53) its win pays the smaller bonus: "note" is the game's
+    rule, "instant" the old one (at once, the full bonus). Report-only: nothing here judges a target."""
+
+    @staticmethod
+    def haul(level, bonus):
+        """a win's Tokens, exact: the share of the course's Tokens + the win bonus of `bonus`"""
+        return Fraction(str(S.OBBY_COLLECT)) * Fraction(str(S.OBBY_COURSE_TOKENS[OBBY_LEVELS.index(level)])) + bonus[level]
 
     def test_off_by_default(self):
         self.assertIsNone(S.OBBY_CHAIN)
@@ -1024,33 +1033,41 @@ class ObbyChain(unittest.TestCase):
         c = S.obby_config()
         self.assertEqual({k: c[k] for k in OBBY_MATCH}, OBBY_MATCH)
         self.assertEqual(dict(c["TokenBonusOnWin"]), OBBY_WIN_BONUS)
+        self.assertEqual(dict(c["TokenBonusOnAgain"]), OBBY_AGAIN_BONUS)
         self.assertEqual(list(S.OBBY_CASES), ["pad", "note", "instant"])
         for level in OBBY_LEVELS:
             for pace in S.OBBY_PACES:
                 pad, inst = S.obby_loop(level, "pad", pace), S.obby_loop(level, "instant", pace)
                 self.assertEqual(pad["wait_s"], OBBY_MATCH["EndScreenSeconds"] + S.OBBY_WALK_S + OBBY_MATCH["PartyCountdown"] + OBBY_MATCH["IntroCountdown"])
                 self.assertEqual(inst["wait_s"], S.OBBY_TAP_S + OBBY_MATCH["IntroCountdown"])
-                i = OBBY_LEVELS.index(level)
-                self.assertAlmostEqual(pad["tokens_win"], S.OBBY_COLLECT * S.OBBY_COURSE_TOKENS[i] + OBBY_WIN_BONUS[level])
+                # the session's first win, from the pad: the full bonus; each later one by its case
+                for case, again in (("pad", OBBY_WIN_BONUS), ("note", OBBY_AGAIN_BONUS), ("instant", OBBY_WIN_BONUS)):
+                    x = S.obby_loop(level, case, pace)
+                    self.assertEqual(x["tokens_win_q"], self.haul(level, OBBY_WIN_BONUS), (level, case, pace))
+                    self.assertEqual(x["tokens_again_q"], self.haul(level, again), (level, case, pace))
 
     def test_a_moved_config_moves_the_loop(self):
         with open(CONFIG_LUA, encoding="utf-8") as fh:
             text = fh.read()
         self.assertEqual(text.count("PartyCountdown = 15,"), 1)
         self.assertEqual(text.count("Easy = 10, Medium = 20"), 1)
+        self.assertEqual(text.count("Easy = 0, Medium = 5"), 1)
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "Config.lua")
             with open(path, "w", encoding="utf-8") as fh:
-                fh.write(text.replace("PartyCountdown = 15,", "PartyCountdown = 30,").replace("Easy = 10, Medium = 20", "Easy = 11, Medium = 20"))
+                fh.write(text.replace("PartyCountdown = 15,", "PartyCountdown = 30,").replace("Easy = 10, Medium = 20", "Easy = 11, Medium = 20")
+                         .replace("Easy = 0, Medium = 5", "Easy = 3, Medium = 5"))
             moved = S.obby_config(path)
         self.assertEqual(moved["PartyCountdown"], 30)
         self.assertEqual(moved["TokenBonusOnWin"]["Easy"], 11)
+        self.assertEqual(moved["TokenBonusOnAgain"]["Easy"], 3)
         for level in OBBY_LEVELS:
             for pace in S.OBBY_PACES:
                 for case in S.OBBY_CASES:
                     a, b = S.obby_loop(level, case, pace), S.obby_loop(level, case, pace, config=moved)
                     self.assertAlmostEqual(b["loop_s"] - a["loop_s"], 15 if case == "pad" else 0, msg=(level, case, pace))
                     self.assertAlmostEqual(b["tokens_win"] - a["tokens_win"], 1 if level == "Easy" else 0, msg=(level, case, pace))
+                    self.assertEqual(b["tokens_again_q"] - a["tokens_again_q"], (3 if case == "note" else 1) if level == "Easy" else 0, (level, case, pace))
 
     def test_the_cases(self):
         for i, level in enumerate(OBBY_LEVELS):
@@ -1065,10 +1082,13 @@ class ObbyChain(unittest.TestCase):
                     self.assertEqual(x["run_s"], S.OBBY_RUN_S[pace][i])
                     self.assertAlmostEqual(x["loop_s"], x["run_s"] + x["wait_s"])
                     self.assertAlmostEqual(x["wins_h"], 3600.0 / x["loop_s"])
-                    self.assertAlmostEqual(x["tokens_h"], x["wins_h"] * x["tokens_win"])
+                    self.assertAlmostEqual(x["tokens_h"], x["wins_h"] * float(x["tokens_again_q"]))
                     self.assertAlmostEqual(x["spins_h"], x["tokens_h"] / S.KNOB_SPIN_TOKENS)
                 self.assertGreater(inst["tokens_h"], note["tokens_h"])
-                self.assertGreater(note["tokens_h"], pad["tokens_h"])
+                # what the owner chose (WAVE_hc-obbypay.md 4.4, option D): Play again earns a typical child the pad's Tokens an
+                # hour (-1 to +5%), a faster one up to a quarter more
+                share = note["tokens_h"] / pad["tokens_h"]
+                self.assertTrue(0.95 <= share <= (1.05 if pace == "typical" else 1.25), (level, pace, share))
 
     def test_the_input_is_used(self):
         """the chain's Tokens go into the knob wallet and buy Cloud spins; the kid is away from the yard meanwhile"""
@@ -1078,9 +1098,10 @@ class ObbyChain(unittest.TestCase):
             loop = S.obby_loop("Easy", case)
             per = int(600 // loop["loop_s"])  # wins a 10-minute session finishes
             self.assertEqual(r.chain_wins, 4 * per, case)  # four 30-minute play days in 120 minutes, a session at each one's end
-            tokens = Fraction(str(S.OBBY_COLLECT)) * Fraction(str(S.OBBY_COURSE_TOKENS[0])) + OBBY_WIN_BONUS["Easy"]
-            self.assertEqual(Fraction(r.chain_tokens).limit_denominator(1000), tokens * r.chain_wins, case)
-            self.assertEqual(r.knob_spins, int(tokens * r.chain_wins // 50), case)
+            # each session's first win from the pad, the full bonus; in the note case each later one with Play again's
+            day = self.haul("Easy", OBBY_WIN_BONUS) + (per - 1) * self.haul("Easy", OBBY_AGAIN_BONUS if case == "note" else OBBY_WIN_BONUS)
+            self.assertEqual(Fraction(r.chain_tokens).limit_denominator(1000), 4 * day, case)
+            self.assertEqual(r.knob_spins, int(4 * day // 50), case)
             for start in (20, 50, 80, 110):  # nothing bought while away (the scoops wait for the session's end)
                 inside = [e for e in r.log if start * 60 + 10 < e[0] < (start + 10) * 60]
                 self.assertEqual(inside, [], (case, start))
@@ -1121,6 +1142,9 @@ class ObbyChain(unittest.TestCase):
         self.assertIn("obby chain Saint (pad), 20 min of each 90-minute play day", text2)
         r2 = S.simulate(seed=3, runs=3, obby_chain=("Saint", "pad"), obby_minutes=20, day_minutes=90)
         self.assertIn("this player: %d obby wins, %s Tokens" % (r2.chain_wins, S.money(r2.chain_tokens)), text2)
+        code4, text4 = run_sim(["--quiet", "--mc", "3", "--obby-chain", "Medium:note"])  # [hc-obbypay2] both pays named
+        self.assertIn(code4, (0, 1), text4)
+        self.assertIn("76.95 Tokens, 61.95 after Play again)", text4)
         for bad in (["--obby-chain", "Easy"], ["--obby-chain", "Easy:fast"], ["--obby-chain", "Hardest:pad"],
                     ["--obby-chain", "Easy:pad", "--obby-minutes", "30"]):
             code3, text3 = run_sim(["--quiet", "--mc", "3"] + bad)
@@ -1131,6 +1155,8 @@ class ObbyChain(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("report only", text)
         self.assertIn("PartyCountdown 15 s, IntroCountdown 5 s, EndScreenSeconds 10 s", text)
+        self.assertIn("TokenBonusOnWin Easy 10 / Medium 20 / Hard 35 / Extreme 60 / Saint 100", text)
+        self.assertIn("TokenBonusOnAgain Easy 0 / Medium 5 / Hard 20 / Extreme 45 / Saint 85", text)
         for level in OBBY_LEVELS:
             for pace in S.OBBY_PACES:
                 pad, note, inst = (S.obby_loop(level, c, pace) for c in ("pad", "note", "instant"))
@@ -1139,6 +1165,7 @@ class ObbyChain(unittest.TestCase):
                 for x in (pad, note, inst):
                     self.assertIn("%.1f" % x["wins_h"], line[0])
                     self.assertIn("%.0f" % x["tokens_h"], line[0])
+                self.assertIn("%.2fx" % (note["tokens_h"] / pad["tokens_h"]), line[0])
                 self.assertIn("%.2fx" % (inst["tokens_h"] / pad["tokens_h"]), line[0])
 
     def test_help_names_the_flags(self):
