@@ -1160,7 +1160,8 @@ end
 -- (C22) one look at the player: their own trail takes their next pad when they are near it, or (decision 59) when they went
 -- over it during a stall. rec.Look = { Root, Pos, At: the place the root is at and since when; From, FromAt: the place it
 -- was at before the stall; BackAt: when it moved again; Jumped }. The stall's start is kept for one look more: the server
--- may show the way they went meanwhile as a quick slide, with a look in the middle of it.
+-- may show the way they went meanwhile as a quick slide, with a look in the middle of it. Nobody looks at a downed player,
+-- and every move the server makes (teleportTo: a revive too) or a new character starts a new Look.
 function TRAIL.look(match, player, root, t)
 	local rec = match.Recs[player]
 	if not rec then
@@ -1773,10 +1774,6 @@ local function processPlayerPlaying(match, player)
 		return
 	end
 	if downed or finished then
-		local rec = match.Recs[player]
-		if rec then
-			rec.Look = nil -- lying down (or parked) is not a stall
-		end
 		return
 	end
 
