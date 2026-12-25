@@ -4797,10 +4797,130 @@ local function clientScenarios()
 
 	------------------------------------------------------------------------------------------------------------------
 	-- hc_t33_perf (fix round 4): while a line shows in a fight NotifyController does not search the battle HUD (about 900 parts) by name
-	-- on every frame
+	-- on every frame. (fix round 8, Fable audit 1) And the 0.6 s it is placed on every frame, after a window docks or the card a fight
+	-- ends with comes: how many engine calls (methods and computed properties: AbsolutePosition, IsA, Name, Parent ...) it makes a frame
 	------------------------------------------------------------------------------------------------------------------
 	S.hc_t33_perf = guarded("hc_t33_perf", function()
 		local STATE = up(Mock.IsDestroyed, "STATE")
+		-- the engine calls the game's own code makes with NotifyController on its call stack over `frames` frames (the mock's own reads
+		-- are left out) -> a frame on average, the busiest frame, the members called most
+		local function calls(frames, hold)
+			local function counted()
+				local game1 = false
+				for level = 3, 40 do
+					local info = debug.getinfo(level, "S")
+					if not info then
+						return false
+					end
+					local src = tostring(info.source)
+					if not game1 and info.what ~= "C" and not src:find("robloxmock", 1, true) then
+						if src:find("smoke_", 1, true) then
+							return false
+						end
+						game1 = true
+					end
+					if game1 and src:find("NotifyController", 1, true) then
+						return true
+					end
+				end
+				return false
+			end
+			local seen, undo, n, by, on = {}, {}, 0, {}, true
+			local all = pg():GetDescendants()
+			for _, o in ipairs({ pg(), lp, workspace, workspace.CurrentCamera, UIS, game:GetService("GuiService"), game:GetService("Players") }) do
+				all[#all + 1] = o
+			end
+			for _, o in ipairs(all) do
+				local c = o and o[STATE] and o[STATE].class
+				if c and not seen[c] then
+					seen[c] = true
+					for _, tname in ipairs({ "methods", "getters" }) do
+						local tbl, keys = c[tname], {}
+						for k, f in pairs(tbl) do
+							keys[#keys + 1] = type(f) == "function" and k or nil
+						end
+						for _, k in ipairs(keys) do
+							local f = tbl[k]
+							undo[#undo + 1] = { tbl, k, f }
+							tbl[k] = function(...)
+								if on and counted() then
+									n = n + 1
+									by[k] = (by[k] or 0) + 1
+								end
+								return f(...)
+							end
+						end
+					end
+				end
+			end
+			local worst = 0
+			for _ = 1, frames do
+				local n0 = n
+				if hold then
+					hold()
+				end
+				KC.advance(FRAME)
+				worst = math.max(worst, n - n0)
+			end
+			on = false
+			for _, u in ipairs(undo) do
+				u[1][u[2]] = u[3]
+			end
+			local list = {}
+			for k, v in pairs(by) do
+				list[#list + 1] = { k, v }
+			end
+			table.sort(list, function(x, y)
+				return x[2] > y[2]
+			end)
+			for i = 1, #list do
+				list[i] = i <= 5 and fmt("%s %.0f", tostring(list[i][1]), list[i][2] / frames) or nil
+			end
+			return n / frames, worst, table.concat(list, ", ")
+		end
+		for _, c in ipairs({ { 640, 360, "feed" }, { 667, 375, "feed" }, { 780, 360, "garden" }, { 800, 360, "feed" }, { 844, 390, "feed" }, { 844, 390, "index" } }) do
+			at(c[1], c[2], "t33 perf dock " .. c[3], function(tag)
+				withTutorial("off", function()
+					send("tok25", 20)
+					for _ = 1, 45 do
+						KC.advance(FRAME)
+					end
+					WINDOWS[c[3]]()
+					local mean, worst, by = calls(18)
+					T.info(fmt("%s: %.0f engine calls a frame in the 0.6 s after the window docks, the busiest frame %d (%s)", tag, mean, worst, by))
+					T.check(#toasts() == 1 and #openDocks() >= 1 and mean > 0, tag .. ": (setup) one line beside a docked window, the calls are counted",
+						fmt("%d lines, %d windows, %.0f calls", #toasts(), #openDocks(), mean))
+					-- (held-calls 6581b76b: 1351 to 1446 and 21425 to 22245 on the 360 and 375 px tall phones, 204 to 415 and 3663 to 5594 at 844x390)
+					T.check(mean <= 1800 and worst <= 11000, tag .. ": placing the line beside a window that docks takes at most 1800 engine calls a frame, 11000 in the busiest",
+						fmt("%.0f a frame, the busiest %d (%s)", mean, worst, by))
+					KC.advance(0.2)
+					mean, worst, by = calls(30)
+					T.check(#toasts() == 1 and mean <= 300, tag .. ": then the line is left alone but for the half-second follow (at most 300 a frame)", fmt("%.0f a frame, the busiest %d (%s)", mean, worst, by))
+				end)
+			end)
+		end
+		for _, sz in ipairs({ { 640, 360 }, { 780, 360 }, { 844, 390 } }) do
+			at(sz[1], sz[2], "t33 perf raid end", function(tag)
+				withTutorial("off", function()
+					local b = fightOf("Raid", false)
+					if not T.check(b ~= nil, tag .. ": (setup) the raid runs") then
+						return
+					end
+					send("tok25", 20)
+					for _ = 1, 45 do
+						b.Hold()
+						KC.advance(FRAME)
+					end
+					b.End({ Outcome = "Win", Won = true, Reason = "BossDown", Rewards = { Tokens = 420, Gems = 5, Xp = 180, Trophies = 0, LevelUps = 2, Tier = "Gold", Share = 0.34, Damage = 5120 } })
+					local mean, worst, by = calls(18)
+					T.info(fmt("%s: %.0f engine calls a frame in the 0.6 s after the raid's end, the busiest frame %d (%s)", tag, mean, worst, by))
+					T.check(#toasts() == 1 and mean > 0, tag .. ": (setup) one line shows, the calls are counted", tostring(#toasts()))
+					T.check(mean <= 1000 and worst <= 3500, tag .. ": placing the line beside the card a raid ends with takes at most 1000 engine calls a frame, 3500 in the busiest",
+						fmt("%.0f a frame, the busiest %d (%s)", mean, worst, by))
+					b.Stop()
+				end)
+			end)
+		end
 		local function mine()
 			for level = 3, 9 do
 				local info = debug.getinfo(level, "S")
