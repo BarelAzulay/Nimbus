@@ -424,7 +424,8 @@ same pets, paste the Output into a text file, then:
     py -3.12 tools/hc_run.py --lane hc-melee-film --log LOG -- py -3.12 tools/film_melee.py s2_big_titan_behind --stage dump --secs 20 --tag long
     py -3.12 tools/film_compare.py <film>/logs/s2_big_titan_behind_long.probe.txt studio.txt
 
-(A duel is over after about ten bites: add `--bites 10`. In Studio start the fight as usual; the levels are in `film_scenes.py`.)
+(A duel ends when the enemy falls, scene 7's after about twelve bites: add `--bites 10`. Play the same pet, evolution and level as
+`film_scenes.py` says: two pets of about one size also pass, the check cannot tell a wrong pet.)
 It prints bite by bite and ends with PASS (0), NOT TRUE (1) or OPEN (3: something was not measured). The tool runs that same
 script inside the mock with every film, so both sides are told by one ruler (`logs/*.probe.txt`; it also equals the film's own `*.bites.txt`).
 
@@ -439,7 +440,7 @@ script inside the mock with every film, so both sides are told by one ruler (`lo
 
 True to the game: positions, poses, timing, effect pieces and their settings, meshes, camera, hit flash, where the fight
 starts, and every number: HP, damage, shields and chances are `BattleSim`'s for these pets at these levels, nothing is
-refilled or stretched (one bite takes about 0.7 % of a Mid Titan, so its bar hardly moves in 6 s: that is the game). A boss's
+refilled or stretched (one bite takes about 0.6 % of a Mid Titan, so its bar hardly moves in 6 s: that is the game). A boss's
 bar shows how many blocks the HUD has lit and its words; its frame is plain.
 Set up, and said in each film's caption (`film_scenes.staged`): the boss's own area attacks and helpers are held back; special
 meters stay empty, except in scene 6, where one real special is cast (Thorns: the bear's own shield; Double strike: the fox
