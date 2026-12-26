@@ -38,7 +38,16 @@
 --   AttackFx.BitePoint(src, tgt) -> Vector3 | nil   the near edge of tgt on the flat line from src, at src.Last.Y
 --   AttackFx.Update(now)            advances every live effect and pose; called from BattleController's existing
 --                                   per-frame step (no RenderStepped / Heartbeat connection of its own)
---   AttackFx.Pose(unitId, base?) -> { Name, P, Ranged, Amp?, Reach?, Blend, Prev? } | nil   the pose a battle unit shows now (PetPoses
+--   AttackFx.Dash(unitId, src, tgt, landAt, now, opts) -> taken?   the melee run in, bite and hop home (PetPoses Windup, DashIn, DashBite,
+--       DashDouble, DashThorns, DashReady, DashBack); the rules stand over it. (hc-melee-fix) A bite is aimed at the target's skin
+--       on every frame until AIM_STOP 0.05 s before it lands (client/PetBody); no stored length is used again
+--   AttackFx.DashTwist(unitId, kind, now)   a Double strike / Thorns on the bite that is in
+--   AttackFx.DashState(unitId) -> "in" | "back" | "out", the dash record (read only)
+--   AttackFx.FaceAt(unitId) -> x, z | nil          where a pet on its run looks: the body it will bite
+--   AttackFx.BiteAt(unitId) -> Vector3, time | nil  where and when its mouth meets the target's skin (the bite's effects belong there)
+--   AttackFx.Pose(unitId, base?, frame?, now?) -> { Name, P, Ranged, Amp?, Reach?, Forward, Side, Low, Feet?, Blend, Prev? } | nil   the pose a
+--       battle unit shows now (frame = the CFrame it is drawn at before the pose: a dash is aimed from it; Forward / Side = pose
+--       studs along its look and to its right on top of the pose; Low 0..1 = down from its hover onto its paws) (PetPoses
 --       names; P 0..1). Blend = 1 normally; for AttackFx.CROSSFADE (0.12 s) after a pose replaces another mid-way,
 --       Blend rises 0 -> 1 and Prev = { Name, P, Ranged } is the replaced pose, still animating. The CALLER blends:
 --       root = frame * PoseBody(Prev):Lerp(PoseBody(cur), Blend), Animate with the current pose (Prev while
