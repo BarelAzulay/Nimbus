@@ -1,0 +1,679 @@
+-- smoke_hc_pets1.lua: held-calls lane hc-pets1 (the owner's words 68 and 69; .superpowers/held-calls/WAVE_hc-pets1.md).
+-- Client world, the real PetController / BattleController; the gap is measured here by itself: from every corner of every
+-- drawn part of a pet to the player's body (a box 4 wide with the arms, 1.2 deep).
+--   hc_p1_wait_gap      raid, duel, ring and dungeon: the two waiting pets keep a clear gap (small, evolved, biggest pets) while
+--                       the player stands, runs, turns, backs up and is teleported; not inside each other; no jumps
+--   hc_p1_fighter_gap   the fighter waiting at the player's side (no enemy) keeps it too, and another player's fighter beside
+--                       that player; a fighting one the player stands on is at most FightShift off its real spot
+--   hc_p1_follow_gap    the followers (own and another player's) through the same moves; one sitting, one downed owner
+--   hc_p1_walls         a player with the back / side to a wall and in a corner: no pet inside the wall, gap kept; back again
+--   hc_p1_run_size      the Dungeon: every pet of a player drawn small (walking and fighting, my friend's too), enemies, the
+--                       sim's numbers and other modes unchanged; card, shield and wings fit the smaller body
+--   hc_p1_run_leave     the size goes back without a jump on leaving, after a death, a quit, a restart, for a friend who leaves
+--   hc_p1_cost          no instances and few rays per second
+-- Plain Lua 5.1 syntax only; deterministic (fixed teams and seeds, the mock clock).
+
+local T = SmokeCommon.T
+local guarded = SmokeCommon.guarded
+local S = {}
+if game:GetService("RunService"):IsServer() then
+	return S
+end
+local KC = _G.KC
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local fmt, max, min, abs, sqrt = string.format, math.max, math.min, math.abs, math.sqrt
+local FPS = 30
+
+local function mod(top, rest)
+	local inst = Mock.GetPath(ROOTS[top] .. "/" .. rest)
+	local ok, r = pcall(require, inst)
+	return ok and type(r) == "table" and r or nil
+end
+local Config = mod("shared", "Config")
+local SMALL = { { "maple_fox", 0 }, { "puddle_frog", 0 }, { "sleepy_owl", 0 } }
+local MID = { { "maple_fox", 1 }, { "twilight_dragon", 1 }, { "ember_phoenix", 1 } }
+local BIG = { { "twilight_dragon", 2 }, { "sunbeam_bear", 2 }, { "candy_unicorn", 2 } }
+local LEVEL = { [0] = 12, 40, 80 }
+
+----------------------------------------------------------------------------------------------------
+-- measuring
+----------------------------------------------------------------------------------------------------
+local function corners(m)
+	local out = {}
+	for _, p in ipairs(m:GetDescendants()) do
+		if p:IsA("BasePart") and p.Transparency < 0.98 and p.Name ~= "ShieldCube" and p.Name ~= "Crystal" then
+			local c, h = p.CFrame, p.Size / 2
+			for sx = -1, 1, 2 do
+				for sy = -1, 1, 2 do
+					for sz = -1, 1, 2 do
+						out[#out + 1] = c * Vector3.new(h.X * sx, h.Y * sy, h.Z * sz)
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+local function gapOf(pts, cf)
+	local best = 1e9
+	for _, q in ipairs(pts) do
+		local l = cf:PointToObjectSpace(q)
+		local dx, dz = max(abs(l.X) - 2, 0), max(abs(l.Z) - 0.6, 0)
+		best = min(best, sqrt(dx * dx + dz * dz))
+	end
+	return best
+end
+-- the biggest extent of a model in its own frame
+local function sizeOf(m)
+	local inv = m:GetPivot():Inverse()
+	local lo, hi = { 1e9, 1e9, 1e9 }, { -1e9, -1e9, -1e9 }
+	for _, q in ipairs(corners(m)) do
+		local l = inv * q
+		for i, v in ipairs({ l.X, l.Y, l.Z }) do
+			lo[i], hi[i] = min(lo[i], v), max(hi[i], v)
+		end
+	end
+	return max(hi[1] - lo[1], hi[2] - lo[2], hi[3] - lo[3]), hi[2] - lo[2]
+end
+local function flat(v)
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+----------------------------------------------------------------------------------------------------
+-- a real fight sent the way BattleService sends it
+----------------------------------------------------------------------------------------------------
+local F = {}
+F.__index = F
+local function team(list)
+	local out = {}
+	for i, p in ipairs(list) do
+		out[i] = { Key = p[1], PetId = p[1], Level = LEVEL[p[2]], Evo = p[2], Tier = "Normal", Slot = i }
+	end
+	return out
+end
+-- opts: Mode, Pets, Zone CFrame, At (zone-local x, z), Friend = pets of player 77, NoEnemy, Fight = false (retreated)
+local function fight(opts)
+	local Sim, BC = mod("shared", "BattleSim"), mod("client", "Controllers/BattleController")
+	local id = "p1_" .. opts.Mode .. tostring(math.random(1e6))
+	local setup = { Mode = opts.Mode, Seed = 5, Id = id, TimeLimit = 300, Teams = { { Owner = LocalPlayer.UserId, Side = 1, Pets = team(opts.Pets) } } }
+	if opts.Mode == "Raid" then
+		setup.Boss = "storm_titan"
+	else
+		setup.Zone = { X = 44, Z = 44 }
+	end
+	if opts.Friend then
+		setup.Teams[2] = { Owner = 77, Side = 1, Pets = team(opts.Friend) }
+	end
+	if opts.Mode == "Duel" then
+		setup.Teams[2] = { Owner = 78, Side = 2, Pets = team(SMALL) }
+	end
+	local sim, why = Sim.new(setup)
+	if not T.check(sim ~= nil, "p1: a " .. opts.Mode .. " fight", tostring(why)) then
+		return nil
+	end
+	if (opts.Mode == "Dungeon" or opts.Mode == "Ring") and not opts.NoEnemy then
+		sim:SpawnEnemies({ { Key = "maple_fox", PetId = "maple_fox", Level = 14, Slot = 1, Wild = opts.Mode == "Dungeon" } }, { Wave = 1, Anchor = { 0, 16 } })
+	end
+	for _, u in ipairs(sim.units) do
+		u.maxHp = u.maxHp * 200
+		u.hp = u.maxHp
+		u.meterRate = 0
+	end
+	local self = setmetatable({ sim = sim, BC = BC, id = id, last = {}, acc = 0, cf = opts.CF or CFrame.new(0, 200, 0), eng = {}, yaw = math.pi }, F)
+	self.pos = self.cf:PointToWorldSpace(Vector3.new((opts.At or { 0, -14 })[1], 3, (opts.At or { 0, -14 })[2]))
+	self:put()
+	local d = sim:Describe()
+	d.BattleId, d.Side, d.Spectator, d.T = id, 1, false, sim:Time()
+	d.Zone = { CFrame = self.cf, Size = Vector3.new(d.Zone.X, 30, d.Zone.Z), X = d.Zone.X, Z = d.Zone.Z }
+	d.Names = { [tostring(LocalPlayer.UserId)] = "Me", ["77"] = "Buddy", ["78"] = "Rival" }
+	if opts.Mode == "Dungeon" then
+		d.Dungeon = { Floor = 3, Room = 1, Wave = 1, Waves = 3, Name = "Hall" }
+	end
+	local tm = sim:TeamOf(LocalPlayer.UserId)
+	d.Team = { Fighter = tm.Fighter, Bench = tm.Bench, Lives = tm.Lives, Speed = tm.Speed, Cooldowns = { Element = 0, Dash = 0, Swap = 0, Buff = {} } }
+	LocalPlayer:SetAttribute("InBattle", opts.Mode == "Dungeon" and "D9" or id)
+	if opts.Mode == "Dungeon" then
+		LocalPlayer:SetAttribute("InFight", true)
+	end
+	KC.toClient("BattleState", "Start", d, id)
+	return self
+end
+function F:put()
+	Mock.GetRoot(LocalPlayer).CFrame = CFrame.new(self.pos) * CFrame.Angles(0, self.yaw, 0)
+	if self.buddy then
+		Mock.GetRoot(self.buddy).CFrame = CFrame.new(self.buddyPos) * CFrame.Angles(0, self.yaw, 0)
+	end
+end
+function F:frame()
+	self.acc = self.acc + 1 / FPS
+	if self.acc >= 0.1 - 1e-6 then
+		self.acc = self.acc - 0.1
+		local l = self.cf:PointToObjectSpace(self.pos)
+		self.sim:SetAnchor(LocalPlayer.UserId, l.X, l.Z)
+		if self.buddy then
+			local q = self.cf:PointToObjectSpace(self.buddyPos)
+			self.sim:SetAnchor(77, q.X, q.Z)
+		end
+		local evs = self.sim:Step(0.1)
+		for _, e in ipairs(evs) do
+			if e.type == "Engage" then
+				self.eng[e.unit] = e.on == true
+			end
+		end
+		if #evs > 0 then
+			KC.toClient("BattleState", "Events", evs, self.id)
+		end
+		local s = self.sim:SnapshotDelta(self.last)
+		s.BattleId = self.id
+		KC.toClient("BattleState", "Snapshot", s, self.id)
+	end
+	self:put()
+	Mock.Step(1 / FPS)
+	self:put()
+end
+function F:run(secs, each)
+	for i = 1, math.floor(secs * FPS + 0.5) do
+		self:frame()
+		if each then
+			each(i)
+		end
+	end
+end
+function F:mine()
+	local out, tm = {}, self.sim:TeamOf(LocalPlayer.UserId)
+	for _, u in ipairs(self.sim.units) do
+		if u.owner == LocalPlayer.UserId then
+			local i = self.BC.GetUnit(u.id)
+			if i and i.Model and i.Model.Parent then
+				out[#out + 1] = { Id = u.id, Model = i.Model, Fighter = u.id == tm.Fighter, Unit = u, Info = i }
+			end
+		end
+	end
+	return out
+end
+function F:done()
+	KC.toClient("BattleState", "End", { BattleId = self.id, Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left" }, self.id)
+	LocalPlayer:SetAttribute("InBattle", nil)
+	LocalPlayer:SetAttribute("InFight", nil)
+	KC.advance(6)
+	local BC = self.BC
+	if BC.HideResult then
+		pcall(BC.HideResult)
+	end
+	KC.advance(0.2)
+end
+
+-- the moves of the owner's complaint; each(phase) once per frame; mover = { pos, yaw } fields of `o`
+local function moves(o, frame, each)
+	local function leg(name, secs, vel, turn)
+		for i = 1, math.floor(secs * FPS + 0.5) do
+			o.pos = o.pos + (vel or Vector3.new()) / FPS
+			o.yaw = o.yaw + (turn or 0) / FPS
+			frame()
+			each(name, i)
+		end
+	end
+	local function look()
+		return CFrame.Angles(0, o.yaw, 0).LookVector
+	end
+	local home = o.pos
+	leg("stand", 0.7)
+	leg("run", 0.8, look() * 20)
+	leg("stop", 0.7)
+	leg("turn", 1, nil, 5)
+	leg("back up", 0.8, look() * -16)
+	leg("stop", 0.7)
+	o.yaw = o.yaw + math.pi
+	leg("turn round", 0.6, look() * 20)
+	leg("settle", 1.6)
+	o.pos = home
+	leg("teleport", 1.2)
+end
+
+----------------------------------------------------------------------------------------------------
+S.hc_p1_wait_gap = guarded("hc_p1_wait_gap", function()
+	for _, c in ipairs({ { "Raid", "small", SMALL }, { "Raid", "evolved", MID }, { "Raid", "biggest", BIG }, { "Duel", "evolved", MID }, { "Ring", "small", SMALL }, { "Dungeon", "biggest", BIG } }) do
+		local f = fight({ Mode = c[1], Pets = c[3] })
+		if not f then
+			return
+		end
+		f:run(1.5)
+		local worst, worstAt, rest, restMax, step, pairs_, n = 1e9, "", 1e9, 0, 0, 1e9, 0
+		local prev = {}
+		moves(f, function()
+			f:frame()
+		end, function(phase, i)
+			local cf = Mock.GetRoot(LocalPlayer).CFrame
+			local pts = {}
+			for _, p in ipairs(f:mine()) do
+				if not p.Fighter then
+					local rel = flat(p.Model:GetPivot().Position - cf.Position)
+					if prev[p.Id] and not (phase == "teleport" and i < 3) then
+						step = max(step, (rel - prev[p.Id]).Magnitude)
+					end
+					prev[p.Id] = rel
+					if i % 3 == 0 then
+						local list = corners(p.Model)
+						local g = gapOf(list, cf)
+						n = n + 1
+						if g < worst then
+							worst, worstAt = g, phase
+						end
+						if (phase == "stand" and i > 5) or (phase == "settle" and i > 40) then
+							rest, restMax = min(rest, g), max(restMax, g)
+						end
+						pts[#pts + 1] = p
+					end
+				end
+			end
+			if #pts == 2 and phase ~= "teleport" then
+				local a, b = pts[1].Model:GetPivot().Position, pts[2].Model:GetPivot().Position
+				pairs_ = min(pairs_, flat(a - b).Magnitude - (pts[1].Model:GetExtentsSize().X + pts[2].Model:GetExtentsSize().X) / 4)
+			end
+		end)
+		local name = "p1 " .. c[1] .. ", " .. c[2] .. " pets: "
+		T.check(n > 40, name .. "the two waiting pets are drawn", tostring(n))
+		T.check(rest >= 2 and restMax <= 4.2, name .. "at rest the waiting pets stand 2 to 4.2 studs clear of the player's body", fmt("%.2f .. %.2f", rest, restMax))
+		T.check(worst >= 1.4, name .. "never under 1.4 studs while the player runs, turns, backs up or is teleported", fmt("%.2f (%s)", worst, worstAt))
+		T.check(pairs_ > 0, name .. "the two are not inside each other", fmt("%.2f", pairs_))
+		T.check(step <= 2.6, name .. "no jump: at most 2.6 studs a frame against the player", fmt("%.2f", step))
+		f:done()
+	end
+	KC.flushErrors("p1 wait gap")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
+	for _, c in ipairs({ { "small", SMALL }, { "biggest", BIG } }) do
+		-- a dungeon room between two waves: nobody to fight, the fighter waits at my side
+		local f = fight({ Mode = "Dungeon", Pets = c[2], NoEnemy = true })
+		f:run(2)
+		local worst, n = 1e9, 0
+		moves(f, function()
+			f:frame()
+		end, function(phase, i)
+			if i % 3 == 0 and phase ~= "teleport" then
+				local pts = f:mine()
+				local cf = Mock.GetRoot(LocalPlayer).CFrame
+				for _, p in ipairs(pts) do
+					if p.Fighter then
+						n = n + 1
+						worst = min(worst, gapOf(corners(p.Model), cf))
+					end
+				end
+			end
+		end)
+		T.check(n > 20 and worst >= 1.4, "p1 fighter, " .. c[1] .. ": with no enemy it waits clear of me too (>= 1.4 while I move)", fmt("%.2f", worst))
+		f:run(1.5)
+		for _, p in ipairs(f:mine()) do
+			if p.Fighter then
+				local g = gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame)
+				T.check(g >= 1.9 and g <= 4.5, "p1 fighter, " .. c[1] .. ": ... and 2 to 4.5 at rest", fmt("%.2f", g))
+			end
+		end
+		f:done()
+	end
+	-- a fight: my pet stays where the server has it, at most FightShift (3) off when I stand on it
+	local f = fight({ Mode = "Dungeon", Pets = SMALL })
+	f:run(2)
+	local off, far = 0, 0
+	f:run(3, function()
+		for _, p in ipairs(f:mine()) do
+			if p.Fighter then
+				local w = f.cf:PointToWorldSpace(Vector3.new(p.Unit.x, 0, p.Unit.z))
+				f.pos = Vector3.new(w.X, f.pos.Y, w.Z)
+				off = max(off, flat(p.Model:GetPivot().Position - w).Magnitude)
+			end
+		end
+	end)
+	f.pos = f.pos + Vector3.new(0, 0, -20)
+	f:run(1.5)
+	for _, p in ipairs(f:mine()) do
+		if p.Fighter then
+			local w = f.cf:PointToWorldSpace(Vector3.new(p.Info.X, 0, p.Info.Z))
+			far = flat(p.Info.World - w).Magnitude
+		end
+	end
+	T.check(off <= 5.5, "p1 fighter: a fighting pet I stand on is drawn a few studs off its real spot at most (its bite's own leap included)", fmt("%.2f", off))
+	T.check(far <= 0.3, "p1 fighter: ... and on it when I am away", fmt("%.2f", far))
+	f:done()
+	-- another player's fighter in FOLLOW stands on its owner in the sim: it is drawn beside them
+	local buddy = Players:GetPlayerByUserId(77) or Mock.AddPlayer("Buddy", 77)
+	local r = fight({ Mode = "Dungeon", Pets = SMALL, Friend = MID, NoEnemy = true })
+	r.buddy, r.buddyPos = buddy, r.cf:PointToWorldSpace(Vector3.new(12, 3, 8))
+	r:run(2.5)
+	local g = nil
+	for _, u in ipairs(r.sim.units) do
+		local i = r.BC.GetUnit(u.id)
+		if u.owner == 77 and i and i.Model and i.Model.Parent then
+			g = gapOf(corners(i.Model), Mock.GetRoot(buddy).CFrame)
+		end
+	end
+	T.check(g ~= nil and g >= 1.9 and g <= 4.5, "p1 fighter: another player's waiting fighter stands 2 to 4.5 studs clear of them", tostring(g))
+	r.buddy = nil
+	r:done()
+	KC.flushErrors("p1 fighter gap")
+end)
+
+----------------------------------------------------------------------------------------------------
+-- followers
+----------------------------------------------------------------------------------------------------
+local PCt = mod("client", "Controllers/PetController")
+local function snapshot(list)
+	local owned, lv, gr = {}, {}, {}
+	for _, p in ipairs(list) do
+		owned[p[1]] = 1
+		lv[p[1]] = LEVEL[p[2]]
+		gr[p[1]] = p[2] > 0 and { Evo = p[2] } or nil
+	end
+	return { Tokens = 600, Pets = owned, Equipped = {}, Items = {}, Stats = { Matches = 0, Wins = 0, TokensEarned = 0, Spins = 0, BestTimes = {} },
+		SpotIndex = 1, Perks = {}, Discovered = owned, IndexClaimed = {}, Tutorial = { Step = 99, Done = true, Gifted = true }, PetLevels = lv, PetGrowth = gr }
+end
+local function equip(player, list, pos)
+	local ids, info = {}, {}
+	for i, p in ipairs(list) do
+		ids[i], info[i] = p[1], LEVEL[p[2]] .. ":" .. p[2]
+	end
+	if player == LocalPlayer then
+		KC.toClient("ProfileSync", snapshot(list))
+	end
+	player:SetAttribute("EquippedPets", "")
+	KC.advance(0.2)
+	Mock.Teleport(player, pos)
+	player:SetAttribute("EquippedInfo", table.concat(info, ","))
+	player:SetAttribute("EquippedPets", table.concat(ids, ","))
+	KC.advance(3)
+end
+local function mover(player, pos, yaw)
+	local o = { pos = pos, yaw = yaw or 0 }
+	function o.frame()
+		Mock.GetRoot(player).CFrame = CFrame.new(o.pos) * CFrame.Angles(0, o.yaw, 0)
+		Mock.Step(1 / FPS)
+	end
+	return o
+end
+
+S.hc_p1_follow_gap = guarded("hc_p1_follow_gap", function()
+	local walker = Mock.AddPlayer("Walker", 7711)
+	KC.advance(0.3)
+	for _, c in ipairs({ { "my small pets", SMALL, LocalPlayer }, { "my evolved pets", MID, LocalPlayer }, { "my biggest pets", BIG, LocalPlayer }, { "another player's evolved pets", MID, walker } }) do
+		local who = c[3]
+		local at = Vector3.new(400, 60, 400)
+		if who ~= LocalPlayer then
+			LocalPlayer:SetAttribute("EquippedPets", "")
+			Mock.Teleport(LocalPlayer, at + Vector3.new(24, 0, 24))
+		end
+		equip(who, c[2], at)
+		local o = mover(who, at)
+		local worst, worstAt, rest, near, step, prev = 1e9, "", 1e9, 1e9, 0, {}
+		moves(o, o.frame, function(phase, i)
+			local cf = Mock.GetRoot(who).CFrame
+			for j, p in ipairs(PCt.GetFollowerInfo(who)) do
+				if p.Model then
+					local rel = flat(p.Model:GetPivot().Position - cf.Position)
+					if prev[j] and not (phase == "teleport" and i < 3) then
+						step = max(step, (rel - prev[j]).Magnitude)
+					end
+					prev[j] = rel
+					if i % 3 == 0 then
+						local g = gapOf(corners(p.Model), cf)
+						if g < worst then
+							worst, worstAt = g, phase
+						end
+						if phase == "settle" and i > 40 then
+							rest, near = min(rest, g), min(near, g)
+						end
+					end
+				end
+			end
+		end)
+		T.check(#PCt.GetFollowerInfo(who) == 3 and worst >= 1.4, "p1 followers, " .. c[1] .. ": never under 1.4 studs from their owner in any move", fmt("%.2f (%s)", worst, worstAt))
+		T.check(rest >= 2 and near <= 5, "p1 followers, " .. c[1] .. ": 2 studs and more at rest, the nearest still at the owner's side (<= 5)", fmt("%.2f", rest))
+		T.check(step <= 3, "p1 followers, " .. c[1] .. ": no jump (<= 3 studs a frame against the owner)", fmt("%.2f", step))
+	end
+	-- a downed owner: they come closer, never onto them
+	LocalPlayer:SetAttribute("Downed", true)
+	equip(LocalPlayer, BIG, Vector3.new(400, 60, 400))
+	KC.advance(2)
+	local g = 1e9
+	for _, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+		g = min(g, gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame))
+	end
+	T.check(g >= 1.4, "p1 followers: a downed owner's pets stay clear too", fmt("%.2f", g))
+	LocalPlayer:SetAttribute("Downed", nil)
+	walker:SetAttribute("EquippedPets", "")
+	KC.advance(0.5)
+	KC.flushErrors("p1 follow gap")
+end)
+
+----------------------------------------------------------------------------------------------------
+local function wall(pos, size)
+	local w = Instance.new("Part")
+	w.Name, w.Anchored, w.Size, w.CFrame = "P1Wall", true, size, CFrame.new(pos)
+	w.Parent = workspace
+	return w
+end
+-- how deep (studs) a pet's drawn parts reach into the solid half space behind a wall face
+local function deep(m, axis, face, sign)
+	local d = -1e9
+	for _, q in ipairs(corners(m)) do
+		d = max(d, (q[axis] - face) * sign)
+	end
+	return d
+end
+S.hc_p1_walls = guarded("hc_p1_walls", function()
+	local at = Vector3.new(700, 60, 700)
+	-- a corner: a wall 3 studs behind the player (+Z) and one 60 studs long 4 studs to the left (-X)
+	local back, left = wall(at + Vector3.new(0, 0, 4), Vector3.new(80, 40, 2)), wall(at + Vector3.new(-5, 0, 0), Vector3.new(2, 40, 80))
+	for _, c in ipairs({ { "small", SMALL }, { "evolved", MID } }) do
+		equip(LocalPlayer, c[2], at)
+		local o = mover(LocalPlayer, at)
+		for _ = 1, 3 * FPS do
+			o.frame()
+		end
+		local inBack, inLeft, g = -1e9, -1e9, 1e9
+		for _, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+			inBack = max(inBack, deep(p.Model, "Z", at.Z + 3, 1))
+			inLeft = max(inLeft, deep(p.Model, "X", at.X - 4, -1))
+			g = min(g, gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame))
+		end
+		T.check(inBack <= 0.3 and inLeft <= 0.3, "p1 walls, " .. c[1] .. " followers: in a corner no pet is inside a wall", fmt("back %.2f, left %.2f", inBack, inLeft))
+		T.check(g >= 1.4, "p1 walls, " .. c[1] .. " followers: ... and the gap holds", fmt("%.2f", g))
+	end
+	-- the waiting pets of a fight, back to the wall
+	local f = fight({ Mode = "Raid", Pets = MID, CF = CFrame.new(at + Vector3.new(0, -3, 30)), At = { 0, -30 } })
+	f:run(3)
+	local inBack, inLeft, g = -1e9, -1e9, 1e9
+	for _, p in ipairs(f:mine()) do
+		if not p.Fighter then
+			inBack = max(inBack, deep(p.Model, "Z", at.Z + 3, 1))
+			inLeft = max(inLeft, deep(p.Model, "X", at.X - 4, -1))
+			g = min(g, gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame))
+		end
+	end
+	T.check(inBack <= 0.3 and inLeft <= 0.3 and g >= 1.4, "p1 walls: the waiting pets of a raid too", fmt("back %.2f, left %.2f, gap %.2f", inBack, inLeft, g))
+	f:done()
+	-- the walls go: back to the own places
+	back:Destroy()
+	left:Destroy()
+	equip(LocalPlayer, SMALL, at)
+	local ok = true
+	for _, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+		local rel = Mock.GetRoot(LocalPlayer).CFrame:PointToObjectSpace(p.Model:GetPivot().Position)
+		ok = ok and abs(rel.X - p.Side) < 1 and abs(rel.Z - p.Back) < 1
+	end
+	T.check(ok, "p1 walls: in the open every follower stands in its own slot")
+	KC.flushErrors("p1 walls")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_p1_run_size = guarded("hc_p1_run_size", function()
+	local set = Config.Pets.Dungeon and Config.Pets.Dungeon.Sizes[Config.Pets.Dungeon.Use]
+	if not T.check(set ~= nil and Config.Pets.Dungeon.Sizes.Little ~= nil and Config.Pets.Dungeon.Sizes.Small ~= nil, "p1 size: Config.Pets.Dungeon has the choice and its rows") then
+		return
+	end
+	local function drawn(mode, pets, friend)
+		local f = fight({ Mode = mode, Pets = pets, Friend = friend })
+		f:run(1.5)
+		local out = { mine = {}, h = {}, stats = {} }
+		for _, u in ipairs(f.sim.units) do
+			local i = f.BC.GetUnit(u.id)
+			if i and i.Model and i.Model.Parent then
+				local s, h = sizeOf(i.Model)
+				if u.owner == LocalPlayer.UserId then
+					out.mine[#out.mine + 1], out.h[#out.h + 1] = s, h
+					out.card = i.Card and i.Card.Gui.StudsOffsetWorldSpace.Y or nil
+					out.cardH = h
+				elseif u.owner == 77 then
+					out.friend = s
+				elseif u.boss == nil then
+					out.enemy = s
+				end
+			end
+			if u.owner == LocalPlayer.UserId then
+				out.stats[#out.stats + 1] = fmt("%.4f %.4f %.4f %.4f", u.radius, u.range, u.moveSpeed, u.hit)
+			end
+		end
+		f:done()
+		return out
+	end
+	local ringS, ringB = drawn("Ring", SMALL), drawn("Ring", BIG)
+	local small, big = drawn("Dungeon", SMALL), drawn("Dungeon", BIG, MID)
+	for i = 1, 3 do
+		T.check((small.mine[i] or 99) < 0.95 * ringS.mine[i] and (small.mine[i] or 0) >= 0.5 * ringS.mine[i], "p1 size: a small pet is a bit smaller in a dungeon fight, still readable", fmt("%.2f, elsewhere %.2f", small.mine[i] or -1, ringS.mine[i]))
+		T.check((big.mine[i] or 99) <= set.Biggest * 1.15 and big.mine[i] / ringB.mine[i] < small.mine[i] / ringS.mine[i], "p1 size: a big pet shrinks more, under the cap", fmt("%.2f, elsewhere %.2f, cap %.1f", big.mine[i] or -1, ringB.mine[i], set.Biggest))
+		T.check((big.mine[i] or 0) > (small.mine[i] or 99), "p1 size: ... and is still the bigger one", fmt("%.2f / %.2f", big.mine[i] or -1, small.mine[i] or -1))
+	end
+	T.check(big.friend ~= nil and big.friend <= set.Biggest * 1.15, "p1 size: my friend's pet too", tostring(big.friend))
+	T.check(small.enemy ~= nil and abs(small.enemy - ringS.enemy) < 0.05, "p1 size: an enemy keeps its size", fmt("%.2f / %.2f", small.enemy or -1, ringS.enemy or -1))
+	T.check(table.concat(small.stats, "|") == table.concat(ringS.stats, "|"), "p1 size: the sim's radius, range, speed and hit are the same")
+	T.check(big.card == nil or big.card <= big.cardH / 2 + 2.5, "p1 size: the name card sits over the smaller body", tostring(big.card))
+	-- walking: the followers are the same size as in the fight (no jump at a fight's start and end)
+	equip(LocalPlayer, BIG, Vector3.new(400, 60, 400))
+	local free = {}
+	for i, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+		free[i] = sizeOf(p.Model)
+	end
+	LocalPlayer:SetAttribute("InBattle", "D9")
+	KC.advance(2)
+	local same, wings = true, true
+	for i, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+		local s = sizeOf(p.Model)
+		same = same and s <= set.Biggest * 1.15 and s < free[i] and abs(s - big.mine[i]) < 0.6
+	end
+	T.check(same, "p1 size: a follower in the run is drawn the size its fighter has")
+	-- beside the player, not between the camera and them: no pet's middle within 25 degrees of straight behind
+	local behind = 0
+	for _, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+		local rel = Mock.GetRoot(LocalPlayer).CFrame:PointToObjectSpace(p.Model:GetPivot().Position)
+		behind = max(behind, rel.Z / max(0.01, abs(rel.X)))
+	end
+	T.check(behind < 1.4, "p1 size: in a run the followers walk at the player's sides, not in front of the camera", fmt("%.2f", behind))
+	LocalPlayer:SetAttribute("InBattle", nil)
+	KC.advance(3)
+	KC.flushErrors("p1 run size")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_p1_run_leave = guarded("hc_p1_run_leave", function()
+	local walker = Players:GetPlayerByUserId(7711) or Mock.AddPlayer("Walker", 7711)
+	local at = Vector3.new(400, 60, 400)
+	equip(LocalPlayer, MID, at)
+	equip(walker, MID, at + Vector3.new(20, 0, 0))
+	local function sizes(player)
+		local out = {}
+		for i, p in ipairs(PCt.GetFollowerInfo(player)) do
+			out[i] = p.Model and sizeOf(p.Model) or 0
+		end
+		return out
+	end
+	local free = sizes(LocalPlayer)
+	-- frame by frame: the biggest change of a pet's size in one frame, and the last sizes
+	local function watch(secs)
+		local prev, jump = sizes(LocalPlayer), 0
+		for _ = 1, math.floor(secs * FPS) do
+			Mock.Step(1 / FPS)
+			local s = sizes(LocalPlayer)
+			for i = 1, 3 do
+				if prev[i] > 0 and s[i] > 0 then
+					jump = max(jump, abs(s[i] / prev[i] - 1))
+				end
+			end
+			prev = s
+		end
+		return prev, jump
+	end
+	local function is(s, want)
+		return abs(s[1] - want[1]) < 0.4 and abs(s[2] - want[2]) < 0.4 and abs(s[3] - want[3]) < 0.4
+	end
+	LocalPlayer:SetAttribute("InBattle", "D9")
+	local inRun, j1 = watch(2)
+	T.check(inRun[1] < free[1] - 0.3 and j1 < 0.12, "p1 leave: in a run the followers shrink without a jump", fmt("%.2f -> %.2f, biggest frame %.0f %%", free[1], inRun[1], j1 * 100))
+	-- a restart (Again / Next floor): the run id goes and a new one comes at once
+	LocalPlayer:SetAttribute("InBattle", nil)
+	Mock.Step(1 / FPS)
+	Mock.Step(1 / FPS)
+	LocalPlayer:SetAttribute("InBattle", "D10")
+	local again, j2 = watch(1)
+	T.check(is(again, inRun) and j2 < 0.02, "p1 leave: Again / Next floor: they stay small, no pumping", fmt("%.2f, biggest frame %.1f %%", again[1], j2 * 100))
+	-- a death: a new character, still in the run, then out of it
+	Mock.LoadCharacter(LocalPlayer)
+	KC.advance(3)
+	T.check(is(sizes(LocalPlayer), inRun), "p1 leave: after a death inside the run they are small again", fmt("%.2f", sizes(LocalPlayer)[1]))
+	LocalPlayer:SetAttribute("InBattle", nil)
+	local out, j3 = watch(3)
+	T.check(is(out, free) and j3 < 0.12, "p1 leave: leaving (a win, a loss, Quit) brings their size back without a jump", fmt("%.2f, biggest frame %.0f %%", out[1], j3 * 100))
+	-- a friend in the run who leaves it / the game
+	local wf = sizes(walker)
+	walker:SetAttribute("InBattle", "D9")
+	KC.advance(2)
+	local ws = sizes(walker)
+	T.check(ws[1] < wf[1] - 0.3, "p1 leave: a friend's followers are small in the run on my screen too", fmt("%.2f -> %.2f", wf[1], ws[1]))
+	walker:SetAttribute("InBattle", nil)
+	KC.advance(3)
+	T.check(is(sizes(walker), wf), "p1 leave: ... and big again when the friend leaves it", fmt("%.2f", sizes(walker)[1]))
+	walker:SetAttribute("InBattle", "D9")
+	KC.advance(0.3)
+	if Mock.RemovePlayer then
+		Mock.RemovePlayer(walker)
+		KC.advance(1)
+	end
+	-- a fight of another kind right after: the normal battle size
+	local f = fight({ Mode = "Ring", Pets = SMALL })
+	f:run(1)
+	local s = f:mine()[1] and sizeOf(f:mine()[1].Model) or 0
+	T.check(s > 3.4, "p1 leave: a Ring fight after the run draws the normal battle size", fmt("%.2f", s))
+	f:done()
+	KC.flushErrors("p1 run leave")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_p1_cost = guarded("hc_p1_cost", function()
+	equip(LocalPlayer, MID, Vector3.new(400, 60, 400))
+	local rays = 0
+	local real = workspace.Raycast
+	workspace.Raycast = function(...)
+		rays = rays + 1
+		return real(...)
+	end
+	local before = #workspace:GetDescendants()
+	for _ = 1, 2 * FPS do
+		Mock.Step(1 / FPS)
+	end
+	local walk = rays
+	local same = #workspace:GetDescendants() == before
+	local f = fight({ Mode = "Raid", Pets = MID })
+	f:run(1.5)
+	rays = 0
+	f:run(2)
+	local inFight = rays
+	workspace.Raycast = nil
+	f:done()
+	T.check(walk <= 40, "p1 cost: 3 followers in the open: at most 20 rays a second", tostring(walk / 2))
+	T.check(inFight <= 40, "p1 cost: a raid's three pets: at most 20 rays a second", tostring(inFight / 2))
+	T.check(same, "p1 cost: following makes no instances")
+	KC.flushErrors("p1 cost")
+end)
+
+return S

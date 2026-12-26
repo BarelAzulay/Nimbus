@@ -3649,10 +3649,43 @@ defclass("Model", "PVInstance", {
 			local _, s = boundingBox(self)
 			return s
 		end,
-		GetScale = function()
-			return 1
+		GetScale = function(self)
+			return self[STATE].modelScale or 1
 		end,
-		ScaleTo = function() end,
+		-- (hc-pets1) every part's size and its place about the pivot, joints and attachments too, like the engine
+		ScaleTo = function(self, scale)
+			if rawtype(scale) ~= "number" or not (scale > 0) then
+				error("Model:ScaleTo needs a number > 0", 2)
+			end
+			local st = self[STATE]
+			local k = scale / (st.modelScale or 1)
+			st.modelScale = scale
+			if k == 1 then
+				return
+			end
+			local pivot = modelPivot(self)
+			local inv = pivot:Inverse()
+			local function grow(c)
+				return c + c.Position * (k - 1)
+			end
+			for _, p in ipairs(modelParts(self)) do
+				local pst = p[STATE]
+				local cfv = pivot * grow(inv * currentCFrame(pst))
+				pst.props.Size = (pst.props.Size or v3(4, 1, 2)) * k
+				firePropChanged(p, pst, "Size")
+				applyCFrame(p, pst, cfv, false)
+			end
+			eachDescendant(self, function(d)
+				local dst = d[STATE]
+				local class = dst.class.isA
+				if class.JointInstance then
+					dst.props.C0 = dst.props.C0 and grow(dst.props.C0)
+					dst.props.C1 = dst.props.C1 and grow(dst.props.C1)
+				elseif class.Attachment and dst.props.CFrame then
+					dst.props.CFrame = grow(dst.props.CFrame)
+				end
+			end)
+		end,
 	},
 })
 defclass("Actor", "Model", { creatable = true })
