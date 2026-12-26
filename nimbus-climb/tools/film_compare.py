@@ -3,17 +3,18 @@
 
     py -3.12 tools/film_compare.py FILM_BITES STUDIO_LOG [--unit N] [--paws 0.2] [--share 0.8] [--bites 20]
 
-FILM_BITES   logs/<scene>_<look>.bites.txt, written by tools/film_melee.py beside every film
+FILM_BITES   logs/<scene>_<look>.probe.txt (film_melee.py --probe tools/film_probe.client.lua: the same script as in Studio), or
+             the .bites.txt written beside every film (its bites are told one frame earlier)
 STUDIO_LOG   the Studio output pasted into a text file (other lines are ignored): the lines
              "[melee] unit 1 DashIn: mouth +2.0 studs from the enemy ... paws 1.4 over the floor, 60 fps, mesh=true"
-             of evidence/melee1/engine/studio_probe.client.lua, played on the same pets (scene 1 or 2)
+             of tools/film_probe.client.lua (or the older evidence/melee1/engine/studio_probe.client.lua), played on the same pets (scene 1 or 2)
 
 Bite k of the film is compared with bite k of Studio (the first bite is taken with the pet still walking in, so a log
 that starts later must be cut at a fight's start: --skip N drops the first N Studio bites). It passes when
   - paws over the floor: the two middles (medians) agree within 0.2 stud
   - the bite class (inside / touching / short / through; edge 0.75 stud) agrees on 16 of 20 bites (the same share of fewer)
-  - the run: the time from the Hit to the bite agrees within one frame, when the log has it (the probe prints no times yet:
-    a line may end with "t=1.533 hit=1.083"; without them this check says "not measured" and the verdict stays OPEN)
+  - the run: the time from the Hit to the bite agrees within one frame, when the lines end with "t=1.533 hit=1.083"
+    (film_probe does; the older probe prints no times: this check then says "not measured" and the verdict stays OPEN)
   - every Studio line says mesh=true (else Studio drew the part build: another pet)
 Exit code: 0 all pass, 1 a check fails, 3 nothing fails but something was not measured, 2 the input is unusable.
 The three matched frames (L - 0.2, L, L + 0.2) are still a job for the eye: film_melee.py SCENE --stage draw --stills T1,T2,T3.
@@ -42,6 +43,8 @@ def bites(path, unit=None):
             except ValueError:
                 g = float("nan")
             extra = dict((k, float(v)) for k, v in re.findall(r"\b(t|hit|land)=(-?[\d.]+)", rest))
+            if "t" in extra and "hit" in extra and extra["t"] - extra["hit"] < 0.15:
+                continue  # (the tail of a bite told again, the next one is already planned: a real run is 0.3 s or more)
             out.append(dict(unit=int(u), pose=pose, gap=g, run=float(run), paws=float(paws), fps=float(fps), mesh=mesh == "true", through="RIGHT THROUGH" in rest, **extra))
     return out
 

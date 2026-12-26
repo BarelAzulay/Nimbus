@@ -596,6 +596,8 @@ class Film:
         for e in sorted(self.kits, key=lambda e: e["t"]):
             for _, pid in e["ids"]:
                 self.took.setdefault(int(pid), []).append((e["t"], e["unit"]))
+        # the probe's rule tells the tail of a bite once more when the next one is already planned: not a bite of its own
+        self.bites = [b for b in self.bites if b["t"] >= b["land"] - 0.02]
         self.my = [b for b in self.bites if b["unit"] == self.mine]
         self.foe = self.my[0]["to"] if self.my else next((u[0] for u in self.units if u[1] == 2), 2)
         # a bite with no run: the dash was refused (no room), the client played the older move at the hit
@@ -805,6 +807,8 @@ def panel(film, main, side, t, last, label):
         elif last["k"] == "misses" and last["over"] > 0.2:
             words = "BITE!  the mouth: %.1f STUDS OVER ITS HEAD" % last["over"]
         dr.text((W - 12, y + 4), words, font=FONT(18), fill=INK[last["k"]], anchor="ra")
+    elif any(-0.004 <= t - v < 0.09 for v in film.lands):  # (the frame or two before the bite is measured)
+        dr.text((W - 12, y + 4), "BITE!", font=FONT(18), fill=(255, 214, 102), anchor="ra")
     elif nxt is not None and nxt - t < 1.2:
         dr.text((W - 12, y + 4), "time to the bite  %.2f s" % max(0, nxt - t), font=FONT(18), fill=(255, 214, 102), anchor="ra")
     y += CAP_H
@@ -1022,10 +1026,13 @@ def measure(film, feet, low, label):
                 n += 1
                 a, z = fx.get(seen[0][1], (9, -9))
                 fx[seen[0][1]] = (min(a, seen[0][0] - L), max(z, seen[-1][0] - L))
-        srv = [s["t"] for s in film.srv if s["kind"] == "Hit" and s["a"] == film.mine and s["what"] == "-" and s["t"] < L]
-        nums = [x["t"] - L for x in film.nums if x["unit"] == b["to"] and abs(x["t"] - L) < 0.08]
-        falls = [t1 - L for (_, h0), (t1, h1) in zip(hp, hp[1:]) if h1 < h0 - 0.5 and L - 0.45 < t1 < L + 0.3]
         dsh = [x for x in film.dash if x["unit"] == film.mine and abs(x["land"] - L) < 0.02 and x["ok"]]
+        before = dsh[-1]["t"] if dsh else L  # (the client was told before it planned the run)
+        srv = [s["t"] for s in film.srv if s["kind"] == "Hit" and s["a"] == film.mine and s["what"] == "-" and s["t"] < before]
+        nums = [x["t"] - L for x in film.nums if x["unit"] == b["to"] and abs(x["t"] - L) < 0.08]
+        falls = [t1 - L for (_, h0), (t1, h1) in zip(hp, hp[1:]) if h1 < h0 - 0.5 and L - 0.45 < t1 < L + 0.1]
+        if film.o.get("allies"):
+            falls = []  # (in a crowd the bar falls for everybody's bites)
         rows.append(dict(
             bite=round(L, 3), mesh=None if b.get("mesh") is None else round(b["mesh"], 2), mesh_class=b.get("k"), over_its_head=round(b["over"], 2) if b.get("over", 0) > 0 else None, box=round(b["gap"], 2), box_class=b.get("box"),
             run=round(b["run"], 2), paws=round(b["paws"], 2), pose=b["pose"], caught_on_way_home=bool(dsh and dsh[-1]["state"] == "back"),

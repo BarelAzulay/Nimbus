@@ -28,7 +28,7 @@ SCENES = {
         title="Sunbeam Bear (evolved twice) bites a small frog", mode="Dungeon", my="sunbeam_bear", myEvo=2,
         foe="puddle_frog", foeEvo=0, start=24, trainer=(23, 5), zoom=16, yaw=0, secs=7.0),
     "s4_crowd": dict(
-        STORM2, title="Eight pets bite the Storm Titan at once", mode="Raid", boss="storm_titan",
+        STORM2, title="Eight pets on the Storm Titan at once", mode="Raid", boss="storm_titan",
         allies=[("maple_fox", 1), ("sunbeam_bear", 2), ("mallow_kitten", 1), ("aurora_fox", 2), ("biscuit_bear", 1),
                 ("magma_cub", 2), ("storm_tabby", 1)],
         start=31, spread=0.42, trainer=(30, 5), zoom=22, yaw=0, secs=6.0),
@@ -36,7 +36,7 @@ SCENES = {
         STORM2, title="Fast biting: Stormfang with Attack Speed 10", mode="Raid", boss="storm_titan", speed=10,
         start=30, trainer=(24, 9), zoom=22, yaw=35, secs=5.0),
     "s6_double": dict(
-        STORM2, title="Double strike: every bite bites twice", mode="Duel", foe="sunbeam_bear", foeEvo=2, twist="Double",
+        STORM2, title="Double strike (here always, in the game 1 in 5)", mode="Duel", foe="sunbeam_bear", foeEvo=2, twist="Double",
         start=27, trainer=(24, 6), zoom=18, yaw=15, secs=5.0),
     "s6_thorns": dict(
         STORM2, title="Thorns: the shield pricks my pet back", mode="Duel", foe="sunbeam_bear", foeEvo=2, twist="Thorns",

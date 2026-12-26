@@ -185,6 +185,7 @@ def main():
     o = film_scenes.scene(a.scene)
     if a.secs:
         o["secs"] = a.secs
+    o["anyPose"] = a.tag not in ("now", "long")
     src = os.path.abspath(a.src)
     out = a.out
     if not out:

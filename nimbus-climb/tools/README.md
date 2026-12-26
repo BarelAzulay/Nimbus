@@ -419,11 +419,11 @@ scene name gives the same seed, pets, camera and delay, so the films can be laid
 **Is the film true?** On a local copy put `tools/film_probe.client.lua` in StarterPlayerScripts (as a LocalScript), play the
 same pets, paste the Output into a text file, then:
 
-    py -3.12 tools/hc_run.py --lane hc-melee-film --log LOG -- py -3.12 tools/film_melee.py s2_big_titan_behind --stage dump --secs 20 --tag long
-    py -3.12 tools/film_compare.py <film>/logs/s2_big_titan_behind_long.bites.txt studio.txt
+    py -3.12 tools/hc_run.py --lane hc-melee-film --log LOG -- py -3.12 tools/film_melee.py s2_big_titan_behind --stage dump --secs 20 --tag long --probe tools/film_probe.client.lua
+    py -3.12 tools/film_compare.py <film>/logs/s2_big_titan_behind_long.probe.txt studio.txt
 
-It prints bite by bite and ends with PASS (0), NOT TRUE (1) or OPEN (3: something was not measured). `film_melee.py --probe
-tools/film_probe.client.lua` runs that same probe script inside the mock: its lines must equal the film's.
+It prints bite by bite and ends with PASS (0), NOT TRUE (1) or OPEN (3: something was not measured). `--probe` runs that same
+script inside the mock, so both sides are told by one ruler (`logs/*.probe.txt`; it also equals the film's own `*.bites.txt`).
 
 | File | Does |
 |---|---|
@@ -432,7 +432,7 @@ tools/film_probe.client.lua` runs that same probe script inside the mock: its li
 | `film_meshes.py` | the shipped meshes' triangles from the kit without Blender; refuses a key whose contentHash is not the game's |
 | `film_draw.py`, `film_raster.lua` | camera, light, particles by Roblox's rules, words; the pixel loops (LuaJIT) |
 | `film_compare.py` | a film's bites against the Studio probe's log |
-| `test_film_melee.py` | 20 tests of the above: `py -3.12 tools/test_film_melee.py` |
+| `test_film_melee.py` | 21 tests of the above: `py -3.12 tools/test_film_melee.py` |
 
 True to the game: positions, poses, timing, effect pieces and their settings, meshes, camera, hit flash, HP and numbers.
 Not the game: light and brightness (a simple daylight), Neon glow, the arena and its floor pattern, the avatar, sounds,

@@ -73,6 +73,11 @@ class Compare(unittest.TestCase):
         a = [line(0, t=i, hit=i - 0.45) for i in range(20)]
         self.assertEqual(self.run_on(a, [line(0, mesh="nil", t=i, hit=i - 0.45) for i in range(20)])[0], 1)
 
+    def test_a_bites_tail_is_not_a_bite(self):
+        a = [line(0, t=i, hit=i - 0.45) for i in range(20)]
+        b = [x for i in range(20) for x in (a[i], line(-9, t=i + 0.3, hit=i + 0.25))]
+        self.assertEqual(self.run_on(a, b)[0], 0)
+
     def test_through_and_units(self):
         self.assertEqual(FC.klass(dict(gap=-3, through=True)), "through")
         a = [line(0, unit=1, t=1, hit=0.5)] * 20

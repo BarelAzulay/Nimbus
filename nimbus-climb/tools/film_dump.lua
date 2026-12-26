@@ -223,7 +223,7 @@ end
 
 ---------------------------------------------------------------- one fight
 -- o (tools/film_melee.py SCENES): mode, my, myEvo, level, speed, foe / foeEvo / boss, allies = { { key, evo } .. }, start (studs
--- from the enemy), trainer = { dist, side }, zoom, yaw, pitch, delay, fps, secs, seed, twist, foeStill, foeBites
+-- from the enemy), anyPose (a bite is told by its landing time, not by DashIn / DashBite), trainer = { dist, side }, zoom, yaw, pitch, delay, fps, secs, seed, twist, foeStill, foeBites
 function S.run(o, emit)
 	local BC, AF, BS = mod("client", "Controllers/BattleController"), mod("client", "Controllers/AttackFx"), mod("shared", "BattleSim")
 	math.randomseed(o.seed or 13)
@@ -496,7 +496,7 @@ function S.run(o, emit)
 		emit("g," .. js({ name = g.Name, unit = unitOf(ad), at = vec(ad.Position + w), so = dirv(g.StudsOffset), sz = { g.Size.X.Offset, g.Size.Y.Offset, g.Size.X.Scale, g.Size.Y.Scale }, szo = { g.SizeOffset.X, g.SizeOffset.Y }, nodes = nodes }))
 	end
 	local fight = workspace
-	local last = {}
+	local last, told = {}, {}
 	local function dump(frame)
 		local cf = cam.CFrame
 		emit(fmt("F,%d,%.4f,%.3f,%.4f,%.4f,%.4f,%.5f,%.5f,%.5f", frame, T(), cam.FieldOfView, cf.Position.X, cf.Position.Y - FLOOR, cf.Position.Z, cf.LookVector.X, cf.LookVector.Y, cf.LookVector.Z))
@@ -511,7 +511,12 @@ function S.run(o, emit)
 				-- a bite: the first drawn frame at or past the landing (studio_probe.client.lua's own rule and measure)
 				local biting = (gu.Pose == "DashIn" or gu.Pose == "DashBite") and (gu.PoseP or 0) >= 5 / 7 - 1e-3
 				local key = d and d.LandAt or 0
+				if o.anyPose and not biting and d and key > 0 and os.clock() >= key + 1 / (o.fps or 60) and told[w.id] ~= key then
+					biting = true -- (a prototype look with pose names of its own: the landing time alone)
+					last[w.id] = nil
+				end
 				if biting and last[w.id] ~= gu.Pose then
+					told[w.id] = key
 					local v = w.target and BC._Unit(w.target.id)
 					if v and v.model and v.model.Parent then
 						local gap, _, through, dir = measure(u.model, v.model, d and d.Origin)
