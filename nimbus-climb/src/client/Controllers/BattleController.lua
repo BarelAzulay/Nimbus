@@ -2844,6 +2844,9 @@ function Me.FighterTarget(B, u, x, z, now, dt)
 	end
 	-- (hc-pets1) the way out: where the server has it, seen from me; on my own spot its rest side
 	local rx, rz, reach = Me.Rest(B, u, root, K.FIGHTER_SIDE, now, dt)
+	if u.engaged then
+		u.wall.X = nil -- (it fights: its place is free for a helper that has to leave a wall)
+	end
 	local ux, uz = dx + rx * 2 * k, dz + rz * 2 * k
 	local m = sqrt(ux * ux + uz * uz)
 	if m < 1e-3 then

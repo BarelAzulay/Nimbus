@@ -23,7 +23,7 @@
 --                                              drawn at `natural` (1 a follower, 1.3 in a fight): never bigger than natural
 --   PetSpace.InRun(player) -> bool            the player is in a dungeon run (the attribute InBattle = a run id "D12")
 --   PetSpace.Rays                             -- rays sent so far (for the checks)
--- Per frame: numbers only (no tables, no instances); a wall look is at most RAYS rays, WALL_HZ times a second and pet.
+-- Per frame: numbers only (no tables, no instances); a wall look is one ray (a blocked pet: up to 19), WALL_HZ times a second and pet.
 -- Plain Lua 5.1-compatible syntax only.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -49,8 +49,10 @@ local WALL_HZ = 5 -- wall looks a second and pet
 local WALL_LIFT = 1 -- studs over the player's root: over benches and low steps
 local TURN_RATE = 4 -- how fast a pet goes round to its free place (1/s)
 -- the places tried when a pet's own is in a wall: the nearest turn first
-local TURNS = { 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.8, -1.8, 2.3, -2.3 }
-local RAYS = #TURNS + 1
+local TURNS = {}
+for i = 1, 9 do
+	TURNS[2 * i - 1], TURNS[2 * i] = 0.3 * i, -0.3 * i
+end
 
 local DX, DZ = {}, {}
 for i = 1, DIRS do
@@ -61,22 +63,16 @@ end
 ----------------------------------------------------------------------
 -- The edge
 ----------------------------------------------------------------------
--- A Part reaches out with its corners. A MeshPart's box is bigger than its (rounded) mesh, so it counts halfway between its
--- box and the ellipsoid in it.
+-- a part (a MeshPart: its box, a little more than its rounded mesh) reaches out with its corners
 local function reach(out, inv, part)
 	local s = part.Size
 	local x, _, z, r00, r01, r02, _, _, _, r20, r21, r22 = (inv * part.CFrame):GetComponents()
-	local mesh = part:IsA("MeshPart")
 	for i = 1, DIRS do
 		local dx, dz = DX[i], DZ[i]
 		local a = abs(r00 * dx + r20 * dz) * s.X / 2
 		local b = abs(r01 * dx + r21 * dz) * s.Y / 2
 		local c = abs(r02 * dx + r22 * dz) * s.Z / 2
-		local h = a + b + c
-		if mesh then
-			h = (h + sqrt(a * a + b * b + c * c)) / 2
-		end
-		out[i] = max(out[i], h + x * dx + z * dz)
+		out[i] = max(out[i], a + b + c + x * dx + z * dz)
 	end
 end
 
