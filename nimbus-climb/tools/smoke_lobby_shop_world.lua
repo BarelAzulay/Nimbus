@@ -986,7 +986,7 @@ S.lobby_trove_plaza = guarded("lobby_trove_plaza", function()
 		T.check(countParts(model) <= 60, "trove plaza: the trove stays <= 60 parts (the Join sign's anchor included)", tostring(countParts(model)))
 		local post = model:FindFirstChild("Sign") and model.Sign:FindFirstChild("Post")
 		local lx = post and cf:PointToObjectSpace(post.Position).X
-		T.check(lx ~= nil and math.abs(lx + 6.2) <= 0.05, "trove plaza: the sign post stands at local x -6.2 (the west walk side, open lawn; +6.2 is the Guide board's side)", tostring(lx))
+		T.check(lx ~= nil and math.abs(lx + 6.9) <= 0.05, "trove plaza: the sign post stands at local x -6.9 (the west walk side, open lawn; + is the Guide board's side; its clear gaps: hc_pb1_trove_sign)", tostring(lx))
 		T.check((stall.PromptPart.Position - stall.Center).Magnitude < 10, "trove plaza: the PromptPart stands within 10 studs of the centre")
 		checkTroveNeighbours("trove plaza", lobby, info, stall, Config)
 		T.check(#troveOf(lobby) == 1, "trove plaza: exactly one SkyTrove in the booted lobby", tostring(#troveOf(lobby)))

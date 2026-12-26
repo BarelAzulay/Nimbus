@@ -3654,11 +3654,13 @@ local function buildTrove(parent, cf)
 	})
 	CollectionService:AddTag(glow, DETAIL_TAG)
 
-	-- the sign post beside the chest (a painted gold star on a plank board; no words: the lid plate names it). lobby shop
-	-- (spec 5.9 / 16.2): at local x -6.2 (was +6.2), the west walk side at spot C (open lawn; its footing ends 0.86 stud
-	-- off the walk's border), since at +6.2 it would crowd the Guide board's post (under a stud from its foot)
+	-- the sign beside the chest (the Parts: a painted gold star on a plank board; the mesh: FREE GIFT on a two-post board).
+	-- lobby shop (spec 5.9 / 16.2): on the west walk side (at +x it would crowd the Guide board's post). (hc-playbugs1, the
+	-- owner's "SIGN IS INSIDE THE TROVE") the spot was chosen for the 2.4 stud Part board; the mesh is 6 studs wide and
+	-- stood 1.55 studs inside the chest and 1.5 over the walk. It now runs along the walk between the chest and the walk,
+	-- its front to the walk (75 degrees: the chest is turned 15 from it), 0.8 clear of the chest and the lid, 0.7 off the walk
 	local sign = newModel(model, "Sign")
-	local signCF = cf * CFrame.new(-6.2, 0, -1.4)
+	local signCF = cf * CFrame.new(-6.9, 0, 1.2) * CFrame.Angles(0, math.rad(75), 0)
 	box(sign, "Footing", signCF * CFrame.new(0, 0.15, 0), Vector3.new(1.2, 0.3, 1.2), C.StoneDark)
 	box(sign, "Post", signCF * CFrame.new(0, 2.2, 0), Vector3.new(0.45, 4.2, 0.45), C.PlankDark, { Collide = true })
 	box(sign, "Board", signCF * CFrame.new(0, 3.7, -0.32), Vector3.new(2.4, 1.3, 0.22), C.Plank)
