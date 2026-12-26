@@ -22,7 +22,8 @@
 --   PetPoses.BACK_POSE = 1.4, BACK_HOME = 0.625   DashBack lasts Melee.Back x BACK_POSE; it is home at p BACK_HOME
 --   PetPoses.DOUBLE_DUR = 0.15, DOUBLE_BITE = 0.6, THORN_DUR = 0.34, THORN_BACK = 1.3, REBOUND = 0.7, READY_BOUNCE = 0.17
 --   PetPoses.FEET = { Down, Front, Hind }    a typical pet's paw lines (pose studs) when Sample gets no `feet` (a `feet`
---                                            Hop weighs the hops: an evolved form's 0.78, the mock's heavy lanes)
+--                                            Hop weighs the hops: an evolved form's 0.78, the mock's heavy lanes; its Dip =
+--                                            degrees a big pet bows deeper than 15 to bite a small one)
 --   PetPoses.Landings[name] = { p, ... }     where the melee motion's hops come down (the landing dust's beats)
 --   PetPoses.Offset(name, p, ranged, amp, reach, feet) -> Vector3   the pose's own move without its turn (where a
 --                                            paw-pivoted pose's paw lines are: its Body position also carries the turn about
@@ -312,8 +313,17 @@ local function hop(f, u, t0, t1, z0, z1, h, pa, pb)
 	return false
 end
 
--- (Pitch 2 item 5) the chomp after a bite (q 0..1 over 0.12 s): the head snaps up and bites down again, then upright
-local CHOMP = { 0, -15, 0.4167, -4, 0.75, -9, 1, 0 }
+-- (Pitch 2 item 5) the chomp after a bite (q 0..1 over 0.12 s): the head snaps up and bites down again, then upright.
+-- (hc-melee-fix) `feet` Dip (deg, 0..25) = how much deeper than 15 a big pet bows to bite a small one (AttackFx: its mouth passed
+-- over the small one's head)
+local function dipOf(feet)
+	local v = type(feet) == "table" and tonumber(feet.Dip) or nil
+	return (v and v == v) and math.max(0, math.min(25, v)) or 0
+end
+local function chomp(q, feet)
+	local dip = dipOf(feet)
+	return keys(q, { 0, -15 - dip, 0.4167, -4 - 0.6 * dip, 0.75, -9 - 0.6 * dip, 1, 0 })
+end
 
 -- (Pitch 2 item 5) on the floor the pivot is the paw line, in the air the middle: blended over the hop's first BLEND_H
 -- of height (pawBody)
@@ -619,12 +629,12 @@ POSES.DashIn = function(f, p, _, amp, reachIn, feet)
 				f.z = mid
 				f.pitch = keys(u, { na, -6, 0.5 * (na + nb), -10, nb, -2 })
 			else
-				hop(f, u, nb, 1, mid, -reach, BH.In2 * k, -2, -15)
+				hop(f, u, nb, 1, mid, -reach, BH.In2 * k, -2, -15 - dipOf(feet))
 			end
 		end
 	else
 		f.z = -reach
-		f.pitch = keys(seg(p, R, 1), CHOMP)
+		f.pitch = chomp(seg(p, R, 1), feet)
 	end
 	-- the wind-up's sweep (wings back, tail up, halo lagging) lets go over the first hop
 	local wound = 1 - smooth(seg(u, 0, 0.35))
@@ -647,8 +657,9 @@ POSES.DashBack = function(f, p, _, amp, reachIn, feet)
 	if not hop(f, t, 0, 0.16, -reach, mid, BH.Back1 * k, 0, 9) then
 		if t < 0.19 then -- landed on the hind paws first: rocks back, then level
 			f.z = mid
-			f.pitch = keys(t, { 0.16, 9, 0.175, 12, 0.19, 3 })
-		elseif not hop(f, t, 0.19, 0.35, mid, 0, BH.Back2 * k, 3, 8) then
+			-- (hc-melee-fix, C12: "a 9-degree pitch snap half-way home": 12 to 3 deg in one frame) it rocks and leaves rocked
+			f.pitch = keys(t, { 0.16, 9, 0.175, 11, 0.19, 9 })
+		elseif not hop(f, t, 0.19, 0.35, mid, 0, BH.Back2 * k, 9, 8) then
 			f.pitch = keys(t, { 0.35, 8, 0.41, -5, 0.48, 2, 0.56, 0 }) -- home: the rocking settle
 		end
 	end
@@ -676,20 +687,21 @@ POSES.DashBite = function(f, p, _, _, offIn, feet)
 				f.z = rb
 				f.pitch = keys(u, { 12 / 30, 7, 14 / 30, 10, 18 / 30, 0 })
 			else
-				hop(f, u, 18 / 30, 1, rb, -off, BH.Bite * k, 0, -15)
+				hop(f, u, 18 / 30, 1, rb, -off, BH.Bite * k, 0, -15 - dipOf(feet))
 			end
 		end
 	else
 		f.z = -off
-		f.pitch = keys(seg(p, R, 1), CHOMP)
+		f.pitch = chomp(seg(p, R, 1), feet)
 	end
 	biteWings(f, p, (p < R) and clamp01(f.y / 0.2) or 0)
 	grounded(f)
 end
 
 -- (Pitch 2 item 5) a Double strike's second chomp at the face: up, the second bite down at DOUBLE_BITE, upright
-POSES.DashDouble = function(f, p)
-	f.pitch = keys(p, { 0, -15, 0.33, -3, PetPoses.DOUBLE_BITE, -17, 1, 0 })
+POSES.DashDouble = function(f, p, _, _, _, feet)
+	local dip = dipOf(feet)
+	f.pitch = keys(p, { 0, -15 - dip, 0.33, -3 - 0.6 * dip, PetPoses.DOUBLE_BITE, -17 - dip, 1, 0 })
 	local w = (p < 1) and sin(PI * p) or 0 -- (exactly 0 at rest: sin(pi) leaves a crumb)
 	f.back = -SNAP_OPEN * 0.5 * w
 	f.raise = 4 * w
@@ -703,7 +715,7 @@ POSES.DashThorns = function(f, p, _, _, backIn, feet)
 	local back = math.max(0, backIn or PetPoses.THORN_BACK)
 	local t = p * PetPoses.THORN_DUR
 	if t < 0.12 then
-		f.pitch = keys(t, { 0, -15, 0.05, 14, 0.12, 8 })
+		f.pitch = keys(t, { 0, -15 - dipOf(feet), 0.05, 14, 0.12, 8 })
 	elseif not hop(f, t, 0.12, 0.28, 0, back, BH.Thorn * hopK() * heavyOf(feet), 8, 6) then
 		f.z = back
 		f.pitch = keys(t, { 0.28, 6, 0.31, 9, 0.34, 0 })

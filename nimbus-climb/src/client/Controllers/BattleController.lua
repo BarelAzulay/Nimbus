@@ -233,6 +233,7 @@ local Mods = {
 	Settings = nil, -- client/ClientSettings (lazy: Me.ShakeScale)
 	State = optional(Client, "State", 5),
 	Space = require(Client:WaitForChild("PetSpace")), -- (hc-pets1) the gap between a player and their pets, the Dungeon's pet size
+	Body = require(Client:WaitForChild("PetBody")), -- (hc-melee-fix) the shape of a drawn body: its lowest point, its mouth, its skin
 	Tycoon = optional(Shared, "TycoonCatalog"),
 	Voxel = optional(Shared, "Voxel"),
 	Mesh = nil, -- shared/MeshLibrary (lazy: Units.FxMesh); false = unavailable
@@ -276,7 +277,7 @@ local K = {
 	OFFSET_RATE = 0.1, -- clock offset filter
 	MAX_SNAPS = 8,
 	PET_SCALE = 1.3, -- battle pets are a little bigger than followers, so they read from the stands
-	HOVER = 0.55, -- studs between the floor and a pet's lowest point
+	HOVER = 0.55, -- studs between the floor and a pet's lowest point (hc-melee-fix: its real one, client/PetBody)
 	BOB = 0.18,
 	FACE_RATE = 10,
 	LUNGE_TIME = 0.26,
@@ -2047,7 +2048,11 @@ local function buildUnit(B, u)
 	end
 	local okSize, size = pcall(model.GetExtentsSize, model)
 	u.height = (okSize and typeof(size) == "Vector3") and size.Y or 3.5
-	u.centerY = u.height / 2 + K.HOVER
+	-- (hc-melee-fix F3: "pets float, big ones a lot": 0.8 to 2.8 studs) from its lowest body point: half the whole box counted the
+	-- halo, wings and aura over it as if they were legs
+	local rec = Mods.Body.Of(model)
+	u.down = rec and rec.Down * rec.Scale or u.height / 2
+	u.centerY = u.down + K.HOVER
 	u.pbScale = num(model:GetAttribute("PB_Scale"), K.PET_SCALE * u.scale) -- (the pose body offsets are studs at scale 1)
 	-- weld at the built pose FIRST, then move: a pose is one root CFrame write from here on
 	local okWeld = pcall(weldStatic, model, root)
@@ -2358,6 +2363,13 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 	elseif mx * mx + mz * mz > 0.0004 then
 		want = yawToward(mx, mz)
 	end
+	-- (hc-melee-fix) on its run it looks at the body it will bite
+	local fx, fz = Atk.FaceAt(u)
+	if fx and (u.root.CFrame.X - fx) ^ 2 + (u.root.CFrame.Z - fz) ^ 2 > 0.25 then
+		local b = B.basis
+		local at = worldPoint(B, x, 0, z)
+		want = yawToward(fx - at.X - (u.keepX or 0), fz - at.Z - (u.keepZ or 0)) - atan2(b[6], b[12])
+	end
 	if want and u.state ~= S_STUNNED then
 		local k = 1 - exp(-K.FACE_RATE * dt)
 		u.yaw = u.yaw + wrapAngle(want - u.yaw) * k
@@ -2406,7 +2418,7 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 	if type(u.owner) == "number" then
 		cf = Units.Keep(u, worldPoint(B, x, 0, z), cf, now, dt)
 	end
-	local pose, body = Atk.PoseOf(u, now, down, false, animate, cf.Position)
+	local pose, body = Atk.PoseOf(u, now, down, false, animate, cf.Position, cf)
 	if body then
 		cf = cf * body
 	end
@@ -2857,7 +2869,12 @@ function Me.FighterTarget(B, u, x, z, now, dt)
 	end
 	local out = (d + Me.Shift(u, d, reach, dt)) / m
 	-- bug #22: my height fades with the blend share: 2+ studs out (an ENGAGED pet fighting) it flies where the server has it
-	local y = server.Y + (rp.Y + K.SHOULDER.Y - server.Y) * k
+	-- (hc-melee-fix F3) a pet that fights beside me stands on the floor like any other, not at my shoulder
+	local fights = u.engaged
+	if fights == nil then
+		fights = u.target ~= nil
+	end
+	local y = server.Y + (fights and 0 or (rp.Y + K.SHOULDER.Y - server.Y) * k)
 	return Vector3.new(rp.X + ux * out, y, rp.Z + uz * out), k > 0 and 0.6 or K.FOLLOW_LERP, rcf, d
 end
 
@@ -3018,6 +3035,10 @@ function Me.Draw(B, u, now, dt, x, z)
 			want = atan2(-dx, -dz)
 		end
 	end
+	local fx, fz = Atk.FaceAt(u)
+	if fx and (fx - u.drawn.X) ^ 2 + (fz - u.drawn.Z) ^ 2 > 0.25 then
+		want = atan2(u.drawn.X - fx, u.drawn.Z - fz) -- (hc-melee-fix: on its run it looks at the body it will bite)
+	end
 	if not want then
 		local look = (rcf or (Me.Root() and Me.Root().CFrame))
 		if look then
@@ -3069,7 +3090,7 @@ function Me.Draw(B, u, now, dt, x, z)
 	local busy = (isFighter and (u.state == S_MOVING or (Me.Walking() and (blendD == nil or blendD <= K.BLEND_DIST)))) or u.flyAt ~= nil or u.swapAt ~= nil
 	-- a helper that only breathes (the battle idle) is posed every other frame, like the other pets (stepBattle)
 	local animate = isFighter or u.poseSrc ~= "idle" or (St.frameNo + (u.slot or 0)) % 2 == 0
-	local pose, body = Atk.PoseOf(u, now, down, busy, animate, p)
+	local pose, body = Atk.PoseOf(u, now, down, busy, animate, p, cf)
 	if body then
 		cf = cf * body
 	end
@@ -3792,13 +3813,25 @@ end
 -- `landAt` (os.clock): a pose only, the server keeps the pet at its rest spot (Damage.Standoff out). -> taken?
 function Atk.Dash(B, a, v, landAt)
 	local AF = Atk.Mod()
+	-- (hc-melee-fix F8) not Atk.Drives: a bite whose EFFECT found no room in the budget no longer sends the pet's next one back to
+	-- the old lunge; the dash is a pose
 	if not (AF and type(AF.Dash) == "function") or B.ended or St.fxEndAt or a.isBoss or a.ranged or not v
-		or not a.model or not Atk.Drawable(a) or not Atk.Drives(a) or not Atk.Posable() then
+		or not a.model or not Atk.Drawable(a) or not Atk.Posable() then
 		return false
 	end
 	local now = os.clock()
-	local ok, r = pcall(AF.Dash, a.id, Atk.Side(B, a), Atk.Side(B, v), landAt, now, { Mine = a.mine == true, Low = St.fxLow == true, Tempo = Atk.Tempo(a, now) })
+	a.floorY = groundOf(B, a) -- (the melee move is done on the floor: Atk.PoseOf)
+	local ok, r = pcall(AF.Dash, a.id, Atk.Side(B, a), Atk.Side(B, v), landAt, now, { Mine = a.mine == true, Low = St.fxLow == true, Tempo = Atk.Tempo(a, now), Ground = a.floorY })
 	return ok and r == true
+end
+
+-- (hc-melee-fix) where a pet on its run looks -> x, z (world) | nil (AttackFx.FaceAt)
+function Atk.FaceAt(u)
+	local AF = Mods.AttackFx
+	if u.ranged or not AF or type(AF.FaceAt) ~= "function" then
+		return nil
+	end
+	return AF.FaceAt(u.id)
 end
 
 function Atk.Cancel(id)
@@ -4114,10 +4147,14 @@ local function hitPlay(B, ev, dueAt, v, a)
 				ctx.DueAt = dueAt + inS
 				dashLate = inS
 			end
+		else
+			-- (hc-melee-fix F8) a computer pet's hit whose Windup this client never saw (it joined just then): the bite on the spot
+			ctx.Dashed = Atk.Dash(B, a, v, dueAt) or nil
 		end
 	end
 	local played = Atk.Play(ctx)
-	a.fxDriven = played
+	a.fxDriven = played or ctx.Dashed == true
+	ev.fxDashed = ctx.Dashed == true
 	-- a ranged shot keeps its flight (AttackFx MinTravel): its impact may land after the event's time; Net.Events
 	-- then plays the Hit (number, flash) and the victim's next events that much later, so they land with the shot
 	local late = played and (dashLate > 0 and dashLate or tonumber(ctx.ImpactLate)) or 0
@@ -4659,6 +4696,26 @@ function Atk.Idles(u, down, busy)
 		and not u.dashAt and Atk.Drives(u)
 end
 
+-- the body offset of an AttackFx pose (pose studs), its crossfade in it: the pose before it, itself perhaps still fading in
+-- (AttackFx.Pose Prev / Blend, at most three deep)
+function Atk.BodyOf(u, ps, base)
+	local body = poseBody(ps)
+	-- (battle-feel T2) a dash's place along its way: the held Forward, (hc-melee-fix) Side, and Low: down from its hover onto its paws
+	local fwd, side, low = num(ps.Forward, 0), num(ps.Side, 0), num(ps.Low, 0)
+	local drop = 0
+	if low > 0 and u.floorY and u.down and typeof(base) == "Vector3" then
+		drop = low * (base.Y - u.floorY - u.down) / num(u.pbScale, 1)
+	end
+	if fwd ~= 0 or side ~= 0 or drop ~= 0 then
+		body = CFrame.new(side, -drop, -fwd) * body
+	end
+	local blend = num(ps.Blend, 1)
+	if type(ps.Prev) == "table" and blend < 1 then
+		body = Atk.BodyOf(u, ps.Prev, base):Lerp(body, clamp(blend, 0, 1))
+	end
+	return body
+end
+
 -- the pose a battle pet shows now -> pose (PetBuilder.Animate opts.Pose) and its body offset (studs x the build
 -- scale, for the root write: root = frame * body), or nil, nil (no pose: exactly the old drawing). In order:
 -- AttackFx's pose (its crossfade honoured: Prev -> current over Blend); the Ko pose held after AttackFx let it go
@@ -4667,7 +4724,9 @@ end
 -- not breathe or glance in step). A switch between those sources crossfades over AttackFx.CROSSFADE like AttackFx's
 -- own Prev / Blend: the body blends, Animate keeps the previous pose for the first half. `base` = the unit's drawn spot
 -- (world, before the pose): AttackFx.Pose shortens a Pounce leap by what the server's slide to the target has covered.
-function Atk.PoseOf(u, now, down, busy, animate, base)
+-- (hc-melee-fix) `frame` = the CFrame it is drawn at before the pose (its Position = base): a dash is aimed from it, at this
+-- frame's time. Returns the body offset with the pet's way down onto its paws in it (AttackFx.Pose: Low)
+function Atk.PoseOf(u, now, down, busy, animate, base, frame)
 	local AF = Mods.AttackFx
 	if not AF or u.isBoss or not Atk.Posable() then
 		return nil, nil
@@ -4677,29 +4736,16 @@ function Atk.PoseOf(u, now, down, busy, animate, base)
 		-- (src "fx") still runs so its body offset (the Strike lunge) moves every frame
 	end
 	local pose, body, src = nil, nil, nil
-	local ok, ps = pcall(AF.Pose, u.id, base) -- (base: the drawn spot; a Pounce lands where the server slides the pet)
+	local ok, ps = pcall(AF.Pose, u.id, base, frame, now) -- (base: the drawn spot; a Pounce lands where the server slides the pet)
 	if ok and type(ps) == "table" and type(ps.Name) == "string" then
 		local cur = u.poseCur or {}
 		u.poseCur = cur
 		-- (Pitch 2 item 5) Feet: the model's paw lines (the melee motion pivots about them: nothing sinks or slides)
 		cur.Name, cur.P, cur.Ranged, cur.Amp, cur.Reach, cur.Feet = ps.Name, ps.P, ps.Ranged, ps.Amp, ps.Reach, ps.Feet
-		pose, body, src = cur, poseBody(cur), "fx"
-		-- (battle-feel T2) a flurry's bite from the dash's edge: the held Forward (pose studs, scaled with the body below)
-		local fwd = num(ps.Forward, 0)
-		if fwd ~= 0 then
-			body = CFrame.new(0, 0, -fwd) * body
-		end
-		local blend = num(ps.Blend, 1)
-		if type(ps.Prev) == "table" and blend < 1 then
-			local pf = num(ps.Prev.Forward, 0)
-			local prevBody = poseBody(ps.Prev)
-			if pf ~= 0 then
-				prevBody = CFrame.new(0, 0, -pf) * prevBody
-			end
-			body = prevBody:Lerp(body, clamp(blend, 0, 1))
-			if blend < 0.5 then
-				pose = ps.Prev
-			end
+		pose, src = cur, "fx"
+		body = Atk.BodyOf(u, ps, base)
+		if type(ps.Prev) == "table" and num(ps.Blend, 1) < 0.5 then
+			pose = ps.Prev
 		end
 	else
 		local hold = u.poseHold or {}
@@ -5168,7 +5214,7 @@ Handlers[EV.Hit] = function(B, ev)
 			if d > 0.01 then
 				attacker.lungeAt = os.clock()
 				attacker.lungeX, attacker.lungeZ = dx / d, dz / d
-				attacker.lungeFx = played and Atk.Posable()
+				attacker.lungeFx = (played or ev.fxDashed) and Atk.Posable()
 			end
 		end
 		return
@@ -5188,7 +5234,7 @@ Handlers[EV.Hit] = function(B, ev)
 			if d > 0.01 then
 				attacker.lungeAt = os.clock()
 				attacker.lungeX, attacker.lungeZ = dx / d, dz / d
-				attacker.lungeFx = played and Atk.Posable() -- (the Strike pose replaces the lunge offset)
+				attacker.lungeFx = (played or ev.fxDashed) and Atk.Posable() -- (the Strike pose or the dash replaces the lunge offset)
 			end
 			if not played and attacker.ranged and attacker.model and not attacker.parked then
 				Fx.Bolt(unitCenter(B, attacker), unitCenter(B, victim), elementColor(attacker.element), 0.42, 0.24)
@@ -13710,7 +13756,7 @@ function Ring.TakeModels(B)
 	for _, u in pairs(B.mine) do
 		local key = u.info and u.info.key
 		if type(key) == "string" and u.model and not u.failed and out[key] == nil then
-			out[key] = { model = u.model, root = u.root, height = u.height, centerY = u.centerY, rigid = u.rigid, card = u.card, evo = u.evo, x = u.x, z = u.z, yaw = u.yaw,
+			out[key] = { model = u.model, root = u.root, height = u.height, centerY = u.centerY, down = u.down, rigid = u.rigid, card = u.card, evo = u.evo, x = u.x, z = u.z, yaw = u.yaw,
 				look = u.look, drawScale = u.drawScale } -- (hc-pets1: the edge and the drawn size go with the model)
 			u.model, u.root, u.card = nil, nil, nil
 			out[key].model.Parent = nil
@@ -13725,7 +13771,7 @@ function Ring.GiveModels(B, carry)
 		local c = type(key) == "string" and carry[key] or nil
 		if c and c.evo == u.evo and not u.model then
 			carry[key] = nil
-			u.model, u.root, u.height, u.centerY, u.rigid, u.card = c.model, c.root, c.height, c.centerY, c.rigid, c.card
+			u.model, u.root, u.height, u.centerY, u.down, u.rigid, u.card = c.model, c.root, c.height, c.centerY, c.down, c.rigid, c.card
 			u.look, u.drawScale = c.look, c.drawScale
 			u.x, u.z, u.yaw, u.seen = c.x, c.z, c.yaw, false
 			u.folder = B.folder
@@ -15602,7 +15648,7 @@ function Units.UpdateFocus(B, now)
 		end
 	end
 	B.focusId = u.id
-	local top = u.isBoss and (u.height or 20) + 2 or (u.centerY or 1.5) + (u.height or 3) / 2 + 2.4
+	local top = u.isBoss and (u.height or 20) + 2 or K.HOVER + (u.height or 3) + 2.4 -- (the box stands HOVER over the floor)
 	local base = worldPoint(B, u.x, top + sin(now * 4) * 0.35, u.z)
 	local spin = now * 2
 	for _, p in ipairs(mark:GetChildren()) do

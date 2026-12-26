@@ -18,7 +18,8 @@
 --                            false: no dash, today's Strike, the number at the event
 --   client_feel_dash_flurry  attacks 0.64 s apart stay in and bite from the edge (Pitch 2 item 5: a DashBite on Forward = the edge), DashBack
 --                            0.75 s after the last landing; attacks 1.1 s apart make a full round trip each time
---   client_feel_dash_off     a gap under MinGap (1.5): no dash (false); Melee.Dash = false: false; Low graphics: the dash runs, no streak
+--   client_feel_dash_off     no room: the bite on the spot (hc-melee-fix F8: it was refused and leapt the old Strike); Melee.Dash = false:
+--                            false; Low graphics: the dash runs, no streak
 --   client_feel_dash_rejoin  (review fix) a dash caught on the hop back with its run starting later: the DashIn starts where the hop is AT t0
 --   client_feel_dash_hop     (gate fix) Melee.Hop reaches PetPoses' DashIn: the first hop peaks at 1.1 x the knob (Pitch 2 item 5: 0.55 / 1.32 / 0 hops as 0.25 / 9 clamps to 3)
 --   client_feel_dash_gap     (review fix) at the shipped Standoff 0 a melee pet at the server's rest spot dashes at every raid boss with
@@ -1320,7 +1321,10 @@ local function clientScenarios()
 		return env
 	end
 
-	-- two pet stand-ins 12 studs apart: the gap = 12 - 1 - 1 - LEAP_MARGIN 0.3
+	-- (hc-melee-fix F2) where a dash of these stand-ins ends: mouth to body, not box to box: 12 studs, the target's half 1, the biter's
+	-- half 1 and what its 2-stud front brings forward as it bows 15 degrees over its front edge, 0.1 of air (AttackFx K.AIM_GAP)
+	local BITE_EDGE = 12 - 1 - 1 - 2 * math.sin(math.rad(15)) - 0.1
+	-- two pet stand-ins 12 studs apart: the gap = 12 - 1 - 1 - LEAP_MARGIN 0.3 (the Pounce's: AttackFx.LeapReach)
 	local function pair(env, x, unit)
 		local a = unitModel(env.holder, "A" .. unit, V3(x, G + 1.5, 0))
 		local b = unitModel(env.holder, "B" .. unit, V3(x, G + 1.5, -12))
@@ -1354,8 +1358,8 @@ local function clientScenarios()
 			local pose = AF.Pose(1)
 			-- (Pitch 2 item 5 "Bounce in" A, the owner's pick: a flurry's bite is no longer the in-place Strike lunge but a
 			-- DashBite: a rebound hop back + a hop-bite onto the face, from the face (Reach 0 = 0 studs behind it))
-			T.check(pose ~= nil and pose.Name == "DashBite" and pose.Reach ~= nil and abs(pose.Reach) < 1e-6 and abs((pose.Forward or 0) - edge) < 0.05,
-				fmt("feel dash flurry: the flurry bites from the edge: a DashBite (rebound + hop-bite) on Forward = the edge (%s, reach %s, forward %s)",
+			T.check(pose ~= nil and pose.Name == "DashBite" and pose.Reach ~= nil and abs(pose.Reach) < 1e-6 and abs((pose.Forward or 0) - BITE_EDGE) < 0.05,
+				fmt("feel dash flurry: the flurry bites from the edge: a DashBite (rebound + hop-bite) on Forward = where the mouth meets the body (%s, reach %s, forward %s)",
 					tostring(pose and pose.Name), tostring(pose and pose.Reach), tostring(pose and pose.Forward)))
 			local backAt = land3 + M.FlurryBelow
 			env.runTo(backAt - 0.05)
@@ -1399,11 +1403,14 @@ local function clientScenarios()
 		end
 		local AF, M = env.AF, env.M
 		local ok, err = pcall(function()
-			-- a pet already at the edge (gap 1.2 < MinGap 1.5): no dash
+			-- a pet already at the edge (1.2 studs of room): (hc-melee-fix F8, "no more old leap") the dash's own bite on the spot; it was
+			-- refused under MinGap 1.5 and the old Strike leapt instead (270 studs a second at its peak)
 			local a = unitModel(env.holder, "Near", V3(0, G + 1.5, 0))
 			local b = unitModel(env.holder, "NearT", V3(0, G + 1.5, -3.5))
 			local r = AF.Dash(1, { Unit = 1, Model = a, Pos = V3(0, G + 1.5, 0) }, { Unit = 2, Model = b, Pos = V3(0, G + 1.5, -3.5) }, env.clock + 0.45, env.clock, {})
-			T.check(r == false and AF.Pose(1) == nil and AF.DashState(1) == "out", "feel dash off: a gap under MinGap 1.5 studs: Dash returns false (today's Strike), no pose")
+			local _, near = AF.DashState(1)
+			T.check(r == true and near ~= nil and AF.DashState(1) == "in" and abs(near.Reach) < 1.5, fmt("feel dash off: no room: the bite on the spot, never the old Strike (%s, %.2f studs)", tostring(r), near and near.Reach or -1))
+			AF.Cancel(1)
 			-- Melee.Dash = false: false
 			local src, tgt = pair(env, 20, 3)
 			M.Dash = false
@@ -1436,7 +1443,7 @@ local function clientScenarios()
 			-- (Pitch 2 item 5: the hop-bite comes in moving, not eased in, so one 1/30 s frame short of the landing it is still
 			-- ~0.4 studs out; inside the hit stop (land .. land + 0.05) it stands on the edge)
 			env.runTo(land2 + 0.02)
-			T.check(AF.DashState(3) == "in" and abs(env.fwd(3) - 9.7) < 0.1, fmt("feel dash off: Low: at the edge at the landing (%.2f)", env.fwd(3)))
+			T.check(AF.DashState(3) == "in" and abs(env.fwd(3) - BITE_EDGE) < 0.1, fmt("feel dash off: Low: at the edge at the landing (%.2f)", env.fwd(3)))
 			AF.SetQuality("High")
 			env.run(1)
 		end)
@@ -1595,7 +1602,6 @@ local function clientScenarios()
 			local bearR = BCat.UnitStats(PC.Get("biscuit_bear"), 18).Radius
 			local rp, dp, gp = restDash(100, bear, bearR, -30, 60)
 			T.check(rp == true, fmt("feel dash gap: ... and vs a pet (a bear, %.1f studs off its centre, gap %s)", dp, tostring(gp)))
-			T.check(type(env.M.MinGap) == "number" and env.M.MinGap >= 1, fmt("feel dash gap: MinGap stays at least 1 stud (no twitch dashes) (%s)", tostring(env.M.MinGap)))
 		end)
 		env.done()
 		T.check(ok, "feel dash gap: no error", tostring(err))
@@ -2041,7 +2047,8 @@ local function clientScenarios()
 		T.check(r8.cmd == true and r8.element, "feel dash element: (setup) my melee fighter casts its ELEMENT at Standoff 8")
 		T.check(r8.dashes == 1 and r8.sawIn and r8.sawBack, fmt("feel dash element: Standoff 8: the Element event schedules one DashIn / DashBack (%d dashes)", r8.dashes))
 		local r0 = fight(0, true)
-		T.check(r0.cmd == true and r0.element and r0.dashes == 0, fmt("feel dash element: Standoff 0 with a gap under MinGap 1.5: no dash (%d)", r0.dashes))
+		-- (hc-melee-fix F8) with no room it bites on the spot: one dash of its own poses, never the old cast hop
+		T.check(r0.cmd == true and r0.element and r0.dashes == 1 and r0.sawIn, fmt("feel dash element: Standoff 0 with no room: the bite on the spot (%d)", r0.dashes))
 	end)
 
 	-- (feel-balance Task 2, decision 4) at Standoff 8 a melee pet's rest spot leaves room to the Shadow Hydra's box: it dashes

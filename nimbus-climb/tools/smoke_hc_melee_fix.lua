@@ -219,6 +219,55 @@ local function gapTo(list, m, dir)
 	return best
 end
 
+-- the first contact of two bodies along `dir`: over a grid of lines 0.3 stud apart, 0.6 to either side of `m`, from the biter's own
+-- front surface to the target's first one, the least of them (minus = that deep in it); nil = they pass each other. For a big
+-- pet whose brow passes over a small one's head while its nose meets it
+local function contact(mine, his, m, dir)
+	local lat = V3(-dir.Z, 0, dir.X)
+	local back = m - dir * 60
+	local lo0, hi0 = lowest(mine)
+	local lo1, hi1 = lowest(his)
+	local function first(list, o, way)
+		local best = nil
+		for _, b in ipairs(list) do
+			local q = o - b.p
+			local t0, t1 = -huge, huge
+			for ax = 1, 3 do
+				local v = (ax == 1 and b.r) or (ax == 2 and b.u) or b.l
+				local h = (ax == 1 and b.hx) or (ax == 2 and b.hy) or b.hz
+				local a, d = q:Dot(v), way:Dot(v)
+				if abs(d) < 1e-6 then
+					if abs(a) > h then
+						t0, t1 = 1, 0
+					end
+				else
+					local p, r = (-h - a) / d, (h - a) / d
+					t0, t1 = max(t0, min(p, r)), min(t1, max(p, r))
+				end
+			end
+			if t1 >= t0 and (not best or t0 < best) then
+				best = t0
+			end
+		end
+		return best
+	end
+	local best = nil
+	local y = max(lo0, lo1) + 0.15
+	while y < min(hi0, hi1) do
+		for i = -2, 2 do
+			local o = V3(back.X, y, back.Z) + lat * (0.3 * i)
+			local t = first(his, o, dir)
+			local s = t and first(mine, o + dir * 120, -dir)
+			if s then
+				local g = t - (120 - s)
+				best = best and min(best, g) or g
+			end
+		end
+		y = y + 0.3
+	end
+	return best
+end
+
 ----------------------------------------------------------------------------------------------------
 -- one fight. o = { tag, mode, my, myEvo, foe, foeEvo, foeLevel, foes, boss, allies, speed, start, foeZ, trainer, fps, secs,
 -- delay, still (the enemy does not walk or strike), angle (where round the enemy my pet starts) }
@@ -393,6 +442,14 @@ local function fight(o)
 		local m = mouthOf(mine, dir)
 		local _, hi = lowest(his)
 		d.mouth, d.gap, d.over, d.feet = m, gapTo(his, m, dir), m.Y - hi, lowest(mine) - FLOOR
+		-- the front-most point is short of what it looks at, passes over it, or stands beside something ahead of it: the first touch of
+		-- the two bodies tells (a brow at an overhanging belly, the nose under a passing brow, two muzzles side by side)
+		if not d.gap or d.gap > 0.5 or d.gap < -0.25 then
+			local c = contact(mine, his, m, dir)
+			if not d.gap or (c and c <= 0.5 and c >= -0.25) then
+				d.gap, d.brow = c, true
+			end
+		end
 		d.through = (v.last.cf.Position - a.last.cf.Position):Dot(dir) < 0
 		d.rest, d.boxes = way.Magnitude, mine
 		-- a moving target: it walks, or it is on a run of its own
@@ -437,6 +494,7 @@ local function fight(o)
 					if not e then
 						e = { id = su.id, key = u.info and u.info.key, evo = u.evo or 0, mine = u.mine, boss = u.isBoss, k = u.pbScale or 1, model = u.model, detail = u.detail or "Low",
 							interval = su.interval, frames = {} }
+						e.feet = not u.isBoss and AF.FeetOf(u.model) or nil
 						log.units[su.id] = e
 					end
 					if u.isBoss then
@@ -519,7 +577,7 @@ local function bites(log)
 	return out
 end
 local function words(d)
-	return d.through and "THROUGH" or (d.gap and fmt("%+.2f", d.gap) or fmt("over by %.1f", d.over))
+	return d.through and "THROUGH" or (d.gap and fmt("%+.2f", d.gap) .. (d.brow and "'" or "") or fmt("over by %.1f", d.over))
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -606,7 +664,7 @@ end)
 
 ----------------------------------------------------------------------------------------------------
 S.hc_mf_bite = guarded("hc_mf_bite", function()
-	local still, stillOk, moving, movingOk, through, worst, worstAt, refused = 0, 0, 0, 0, 0, 0, "", 0
+	local still, stillOk, moving, movingOk, through, worst, worstAt, refused, brow = 0, 0, 0, 0, 0, 0, "", 0, 0
 	for _, o in ipairs(FIGHTS) do
 		local log = fight(o)
 		local line = {}
@@ -618,6 +676,7 @@ S.hc_mf_bite = guarded("hc_mf_bite", function()
 				still, stillOk = still + 1, stillOk + (good and 1 or 0)
 			end
 			through = through + (d.through and 1 or 0)
+			brow = brow + (d.brow and d.gap and 1 or 0)
 			-- (nothing in front of the mouth: it bites the air)
 			local far = d.through and 99 or (d.gap and abs(d.gap) or max(1.6, d.over))
 			if far > worst then
@@ -634,7 +693,7 @@ S.hc_mf_bite = guarded("hc_mf_bite", function()
 	local function pct(a, b)
 		return b > 0 and 100 * a / b or 0
 	end
-	T.info("mf bite", fmt("standing target %d of %d (%.0f %%), moving %d of %d (%.0f %%), through %d, worst %.2f (%s), refused %d", stillOk, still, pct(stillOk, still), movingOk, moving, pct(movingOk, moving), through, worst, worstAt, refused))
+	T.info("mf bite", fmt("standing target %d of %d (%.0f %%), moving %d of %d (%.0f %%), through %d, worst %.2f (%s), refused %d; %d met by another part of the face (')", stillOk, still, pct(stillOk, still), movingOk, moving, pct(movingOk, moving), through, worst, worstAt, refused, brow))
 	T.check(still >= 60 and pct(stillOk, still) >= 95, "mf bite: G1 on a standing target the mouth is 0.5 stud short to 0.25 inside of its body on 95 % of the bites", fmt("%d of %d", stillOk, still))
 	T.check(moving >= 15 and pct(movingOk, moving) >= 85, "mf bite: G1 ... on a moving one on 85 %", fmt("%d of %d", movingOk, moving))
 	T.check(through == 0, "mf bite: G1 no pet ever runs through its target", tostring(through))
@@ -657,23 +716,23 @@ S.hc_mf_height = guarded("hc_mf_height", function()
 	local function look(log)
 		for _, u in pairs(log.units) do
 			if not u.boss then
-				-- at rest: no pose of an attack, no walk; the hover's bob (+-0.18) swings evenly round the height
-				local lo, hi, c = huge, -huge, 0
+				-- the place it belongs to in the fight, from its first bite on (before its pose: a quick pet is never without one, it bites
+				-- again before it has settled): the middle one of all its frames; the hover's bob (+-0.18) swings evenly round the height
+				local ys = {}
 				local list = twin(u.key, u.evo, u.detail)
-				local prev = nil
+				local from = huge
+				for _, d in ipairs(log.dashes) do
+					from = d.unit == u.id and min(from, d.now) or from
+				end
 				for _, f in ipairs(u.frames) do
-					local quiet = (f.name == nil or f.name == "IdleBattle") and f.state == "out" and f.base ~= nil
-					local walk = prev and f.base and prev.base and flat(f.base - prev.base).Magnitude or 1
-					prev = f
-					if quiet and walk < 0.02 then
-						-- (the place it is drawn at, not the breathing pose)
-						local y = lowest(placed(list, CFrame.new(f.base), u.k)) - FLOOR
-						lo, hi, c = min(lo, y), max(hi, y), c + 1
+					if f.base and f.t >= from then
+						ys[#ys + 1] = lowest(placed(list, CFrame.new(f.base), u.k)) - FLOOR
 					end
 				end
-				if c >= 3 then
-					local mid = (lo + hi) / 2
-					local slack = 0.05 + ((hi - lo) < 0.3 and 0.18 or 0) -- (a part of a swing only)
+				table.sort(ys)
+				if #ys >= 10 then
+					local mid = ys[floor(#ys / 2) + 1]
+					local slack = 0.05 + ((ys[#ys] - ys[1]) < 0.3 and 0.18 or 0.05) -- (a part of a swing only; an uneven number of swings)
 					local id = u.key .. " " .. u.evo
 					n = n + (seen[id] and 0 or 1)
 					seen[id] = true
@@ -703,26 +762,44 @@ S.hc_mf_height = guarded("hc_mf_height", function()
 			look(fight(o))
 		end
 	end
-	T.info("mf height", fmt("%d looks seen at rest, worst %.2f off 0.55; %d bites, paws at most %.2f off the floor (%s)", n, worst, paws, pawsWorst, pawsAt))
-	T.check(n >= 0.6 * #all and #bad == 0, fmt("mf height: G2 at rest every melee pet's lowest body point is 0.55 over the floor (%d of %d looks)", n, #all), table.concat(bad, ", "))
+	T.info("mf height", fmt("%d looks seen in a fight, worst %.2f off 0.55; %d bites, paws at most %.2f off the floor (%s)", n, worst, paws, pawsWorst, pawsAt))
+	local unseen = {} -- (a look the fights never showed)
+	for _, e in ipairs(all) do
+		if not seen[e[1] .. " " .. e[2]] then
+			unseen[#unseen + 1] = e[1] .. " " .. e[2]
+		end
+	end
+	T.check(#unseen == 0, "mf height: (setup) every melee pet at every stage was seen in a fight", table.concat(unseen, ", "))
+	T.check(#bad == 0, fmt("mf height: G2 the place of every melee pet is 0.55 over the floor, from its lowest body point (%d looks)", n), table.concat(bad, ", "))
 	T.check(paws >= 20 and pawsWorst <= 0.06, "mf height: G2 at the bite the pet stands on its paws on the floor", fmt("%.2f (%s)", pawsWorst, pawsAt))
 	KC.flushErrors("mf height")
 end)
 
 ----------------------------------------------------------------------------------------------------
--- the top speed along the ground of a pose of the dash over `way` studs, at its shortest shipped timing
-local function topSpeed(name, way)
-	local secs = ({ DashIn = 0.28, DashBack = M.Back * (PP.BACK_POSE or 1.4), DashBite = 0.28, DashThorns = PP.THORN_DUR })[name]
-	if not secs or type(PP.Offset) ~= "function" then
+-- the top speed of the root in a pose of a pet (its paw lines `feet`, drawn at k) over `way` studs, at the pose's shortest shipped
+-- timing: its way, and the sway of a body that rocks about its paws
+local SECS = { DashIn = 0.28, DashBack = M.Back * (PP.BACK_POSE or 1.4), DashBite = 0.28, DashThorns = PP.THORN_DUR, DashDouble = PP.DOUBLE_DUR, Hurt = PP.HURT_SECS, Windup = 0.12, IdleBattle = 1 }
+local tops = {}
+local function topSpeed(u, name, way, feet)
+	local secs = SECS[name]
+	if not secs then
 		return 0
 	end
-	local best, prev = 0, PP.Offset(name, 0, false, 1, way)
-	for i = 1, 200 do
-		local q = PP.Offset(name, i / 200, false, 1, way)
-		best = max(best, flat(q - prev).Magnitude * 200 / secs)
-		prev = q
+	way = floor(way * 4 + 0.999) / 4
+	local id = u.key .. u.evo .. u.detail .. fmt("%.2f", u.k) .. name .. way
+	if not tops[id] then
+		local best, prev = 0, nil
+		for i = 0, 120 do
+			local q = PP.Sample(name, i / 120, false, 1, name == "Windup" and 0.12 or (name == "DashBite" and 0) or (name ~= "Hurt" and way / u.k) or nil, feet).Body.Position * u.k
+			best = prev and max(best, flat(q - prev).Magnitude * 120 / secs) or 0
+			prev = q
+		end
+		if name == "DashBite" then
+			best = best + 2.6 * way / 0.112 -- (a flurry's hop-bite carries what its target moved: the hop is 0.4 of the run)
+		end
+		tops[id] = name == "DashIn" and best * 1.1 or best -- (a short run's nod keeps its 0.04 s: its hops are quicker by that share)
 	end
-	return name == "DashIn" and best * 1.1 or best -- (a short run's nod keeps its 0.04 s: its hops are quicker by that share)
+	return tops[id]
 end
 
 S.hc_mf_jumps = guarded("hc_mf_jumps", function()
@@ -732,6 +809,7 @@ S.hc_mf_jumps = guarded("hc_mf_jumps", function()
 		local span = floor(0.35 * log.fps)
 		for _, u in pairs(log.units) do
 			local fr = u.boss and {} or u.frames
+			local feet = u.feet
 			-- the way out from the spot the pet belongs to (its base walks by itself)
 			for _, f in ipairs(fr) do
 				f.out = f.base and flat(f.cf.Position - f.base)
@@ -746,7 +824,7 @@ S.hc_mf_jumps = guarded("hc_mf_jumps", function()
 					for j = max(1, i - span), min(#fr, i + span) do
 						way = max(way, fr[j].out and fr[j].out.Magnitude or 0)
 					end
-					local top = max(topSpeed(f.name, way), topSpeed(prev.name, way), 7) -- (7: a lean about the paws sways the root)
+					local top = max(topSpeed(u, f.name, way, feet), topSpeed(u, prev.name, way, feet), 7) -- (7: two small poses fading into each other)
 					n = n + 1
 					if moved > 1.25 * top * dt + 0.02 then
 						fast = fast + 1

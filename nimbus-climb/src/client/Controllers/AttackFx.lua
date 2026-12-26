@@ -293,7 +293,6 @@ local K = {
 	-- stands at rest (the Windup's p 0) until it starts
 	NPC_WIND = 0.25,
 	RUN_MIN = 0.15,
-	BITE_IN = 0.25, -- (gate review r0 minor) world studs the deepest bite may reach into the target's box (the strip's aim)
 	WINDUP_LOAD = 0.82, -- PetPoses.WINDUP_LOAD (its own value wins when it loads)
 	BACK_POSE = 1.4, -- PetPoses.BACK_POSE: DashBack lasts Melee.Back x this (the settle on the spot after the hops)
 	DOUBLE_DUR = 0.15, -- PetPoses.DOUBLE_DUR / DOUBLE_BITE: the Double strike's second chomp ...
@@ -305,6 +304,19 @@ local K = {
 	-- (review minor: "evolved pets hop x0.78 heavier", the mock's heavy lanes) FeetOf's Hop for an evolved form (PB_Evolved
 	-- >= 1): PetPoses weighs its hops by it
 	EVO_HOP = 0.78,
+	-- (hc-melee-fix, PLAN_melee1.md F1 / F2: "the snout ends 4 to 7 studs inside the boss, or 2 to 3 short") the aim of a bite:
+	-- solved on every frame until AIM_STOP before it lands
+	AIM_STOP = 0.05,
+	AIM_GAP = 0.1, -- world studs the face stops short of the body (its steps and a boss's breathing take that much)
+	-- a brow or chin behind the front-most point of the face may sink that much, at most this, into a body that hangs over it (a boss's
+	-- belly, a small one's ears): the mouth is what bites
+	AIM_SOFT = 0.2,
+	AIM_MOUTH = 0.3, -- world studs over and under the front of the face that count as the mouth
+	AIM_LEAD = 0.15, -- s: how far ahead a walking body is followed
+	AIM_BACK = 2.5, -- world studs a pet that already stands in its target may step back to bite its skin, not its middle
+	AIM_FRESH = 0.25, -- s: a unit's place older than this is not believed (its model's pivot is)
+	FACE_RATE = 10, -- 1/s: how fast the drawing turns a pet to its target (BattleController K.FACE_RATE)
+	DIPS = { 0, 5, 10, 15, 20 }, -- deg: a big pet bows this much deeper to a target its mouth would pass over
 	STREAK_LIFE = 0.12, -- the speed streak's Trail Lifetime (a short smear, never a tether)
 	STREAK_HALF = 0.4, -- studs: the streak's half-width
 	STREAK_TRANS = { Mine = 0.3, Other = 0.6 }, -- its transparency: my pet's reads first
@@ -463,6 +475,7 @@ end
 local St = {
 	live = {}, -- live effects, in play order
 	poses = {}, -- unitId -> { Segs, Prio, Prev?, SwitchAt? }
+	at = {}, -- (hc-melee-fix) unitId -> where it was last drawn before its pose: { X, Y, Z, LX, LZ (its look), VX, VZ, Turn (a second), T }
 	pool = { Emitter = {}, Beam = {}, Trail = {}, Light = {}, Disc = {}, Rim = {} },
 	corePool = {}, -- key -> { kits }
 	pre = {}, -- (Task 11b) unitId -> its predicted charge (an effect with Pre = true)
@@ -3290,22 +3303,107 @@ local function segAt(entry, at)
 	return best
 end
 
-local function poseSample(entry, now, base)
-	local best = segAt(entry, now)
-	if not best then
-		return nil
+-- (hc-melee-fix, C12: "a bite scheduled on a pet hopping home wipes its dash record: it jumps home in one frame") the
+-- entry that plays at `at`: a unit's newest one, or while that has not started the one it will take over from (a bite's
+-- Hurt is set before it lands and used to hide the dash still playing) -> entry, its segment (nil: nothing plays)
+local function playing(entry, at)
+	for _ = 1, 4 do
+		if not entry then
+			return nil
+		end
+		local sg = segAt(entry, at)
+		if sg then
+			return entry, sg
+		end
+		if not (entry.Prev and entry.SwitchAt and at < entry.SwitchAt) then
+			return nil
+		end
+		entry = entry.Prev
 	end
-	local el = now - best.T0
-	if best.StopAt then
-		el = el - min(max(0, now - best.StopAt), best.StopDur)
+	return nil
+end
+
+-- how far a pose of the dash has come along its way (0..1) at p
+local function along(name, p)
+	local PP = dep("PetPoses")
+	if not PP or type(PP.Offset) ~= "function" then
+		return clamp01(p)
 	end
-	local reach = best.Reach
-	if best.Landing and typeof(base) == "Vector3" then
-		local left = (best.Landing - flat(base)):Dot(best.Dir)
-		reach = max(0, min(K.LEAP_MAX, finite(left) and left or 0)) / best.Scale
+	return -PP.Offset(name, p, false, 1, 1).Z
+end
+
+-- (hc-melee-fix F1) a dash segment runs between two places in the WORLD, not a stored length: from the pet's own spot
+-- (F = its drawn frame before the pose, St.at) or where it stands, to the landing spot sg.To the aim keeps fresh. So a
+-- spot that slides on (the first bite: the pet is still walking in) or a run caught on the way home still lands the mouth
+-- on the body. -> Reach, Forward, Side of the pose (pose studs in the pet's frame)
+--   Way "in"    from its spot (or OX, OZ off it: caught on the way home) to To
+--       "bite"  a flurry's: from where it stands (From) to To, in the hop
+--       "stand" at To, Off behind it (a Thorns hop away)
+--       "back"  from there to its spot
+local function segPlace(sg, p, F)
+	local sc, lx, lz = sg.D.Scale, F.LX, F.LZ
+	local vx, vz = sg.To.X - F.X, sg.To.Z - F.Z
+	local off = sg.Off or 0
+	if off ~= 0 then
+		vx, vz = vx - sg.D.Dir.X * off * sc, vz - sg.D.Dir.Z * off * sc
+	end
+	local vf, vs = (vx * lx + vz * lz) / sc, (vz * lx - vx * lz) / sc
+	if sg.Way == "in" then
+		local ox, oz = sg.OX or 0, sg.OZ or 0
+		local of, os = (ox * lx + oz * lz) / sc, (oz * lx - ox * lz) / sc
+		local f = along(sg.Name, p)
+		local reach = max(0, vf - of)
+		return reach, of + (vf - of) * f - reach * f, os + (vs - os) * f
+	elseif sg.Way == "bite" then
+		local ax, az = sg.From.X - F.X, sg.From.Z - F.Z
+		local af, as = (ax * lx + az * lz) / sc, (az * lx - ax * lz) / sc
+		local q = clamp01((p / (sg.KneeP or 1) - 0.6) / 0.4) -- (PetPoses.DashBite: the rebound and the rock on the spot, then the hop-bite)
+		local g = 0.8 * q + 0.2 * smooth(q)
+		return sg.Reach, af + (vf - sg.Reach - af) * g, as + (vs - as) * g
+	elseif sg.Way == "back" then
+		local h = along(sg.Name, p)
+		local reach = max(0, vf)
+		return reach, (vf - reach) * h, vs * h
+	end
+	return sg.Reach, vf, vs
+end
+
+-- (hc-melee-fix F3, G2) 0 = the pet hovers over its spot, 1 = it stands on its paws: a melee move is done on the floor (its
+-- rocks and dust were half a stud and more up in the air); down with the wind-up, up again with the settle at home
+local function lowOf(sg, p)
+	if not sg.D then
+		return 0
+	elseif not sg.Low0 then
+		return 1
+	end
+	return sg.Low0 + (sg.Low1 - sg.Low0) * smooth(seg(p, sg.LowA or 0, sg.LowB or 1))
+end
+
+-- F for a unit nobody draws (no Pose(unit, base, frame) yet): its dash's own spot and way
+local function frameFor(sg, F)
+	if F then
+		return F
+	end
+	local d = sg.D
+	return { X = d.Origin.X, Y = d.Origin.Y, Z = d.Origin.Z, LX = d.Dir.X, LZ = d.Dir.Z }
+end
+
+local function sampleSeg(sg, now, base, F)
+	local el = now - sg.T0
+	if sg.StopAt then
+		el = el - min(max(0, now - sg.StopAt), sg.StopDur)
+	end
+	local reach, fwd, side = sg.Reach, sg.Forward, 0
+	if sg.Landing and typeof(base) == "Vector3" then
+		local left = (sg.Landing - flat(base)):Dot(sg.Dir)
+		reach = max(0, min(K.LEAP_MAX, finite(left) and left or 0)) / sg.Scale
+	end
+	local p = sg.Loop and max(0, el) or segP(sg, el)
+	if sg.To then
+		reach, fwd, side = segPlace(sg, p, frameFor(sg, F))
 	end
 	-- (Pitch 2 item 5) a looping segment (DashReady) samples its time in seconds; Feet = the model's paw lines
-	return best.Name, best.Loop and max(0, el) or segP(best, el), best.Ranged == true, best.Amp, reach, best.Forward, best.Feet
+	return sg.Name, p, sg.Ranged == true, sg.Amp, reach, fwd, sg.Feet, side, lowOf(sg, p)
 end
 
 local function poseActive(entry, at)
@@ -3377,6 +3475,11 @@ local function setPoses(unit, segs, now)
 			s1.Reach, s1.StopAt, s1.StopDur, s1.Until = hits, nil, nil, nil
 			cut = true
 		end
+	end
+	-- (hc-melee-fix F9) an entry that has not started and would start no sooner than this one never plays: the crossfade is
+	-- from what is on the screen, never from nothing (a jump)
+	while old and old.Prev and old.SwitchAt and now < old.SwitchAt and not segAt(old, now) and old.Segs[1].T0 >= s1.T0 - 1e-6 do
+		old = old.Prev
 	end
 	local entry = { Segs = segs, Prio = prio }
 	if old and poseActive(old, now) then
@@ -4105,11 +4208,28 @@ end
 -- Thorns shield a DashThorns hop away (AttackFx.DashTwist). Every pose pivots about the model's paw lines (FeetOf).
 -- The server's clock is unchanged: each hit lands on its time, the way home starts at the same bk.
 ----------------------------------------------------------------------
+-- (hc-melee-fix F2) client/PetBody: the shape of a drawn body, read once per model (a mesh body from the baked table) -> its
+-- record | nil, the module
+local function bodyOf(model)
+	local PBody = loadModule(Client, "PetBody")
+	if not PBody or typeof(model) ~= "Instance" then
+		return nil, PBody
+	end
+	return PBody.Of(model), PBody
+end
+
+-- (hc-melee-fix) the body offset of a bite as it lands (nose down on the front paws), no way in it
+local function biteBody(feet)
+	local PP = dep("PetPoses")
+	local ok, smp = pcall(PP.Sample, "DashIn", finite(PP.DASH_RUN) and PP.DASH_RUN or K.DASH_RUN, false, 1, 0, feet)
+	return (ok and type(smp) == "table" and typeof(smp.Body) == "CFrame") and smp.Body or CFrame.new()
+end
+
 -- (Pitch 2 item 5) per model, read once: its paw lines in its pivot's frame in pose studs (/ PB_Scale): { Down = pivot
--- to the floor, Front = to the front edge of what stands on the floor (forward), Hind = to its rear edge (back) } from
--- the parts whose bottom is within FOOT_BAND of its lowest point (the animated wings / tail left out), or false. A rigid
--- body rocks about the edge of its footprint, so nothing else of the footprint goes under the floor (and a greedy-merged
--- voxel box spanning both paws still gives the right lines). Weak keys: a destroyed model drops out.
+-- to the floor, Front = to the front edge of what stands on the floor (forward), Hind = to its rear edge (back) }, or
+-- false: a rigid body rocks about the edge of its footprint, so nothing else of the footprint goes under the floor.
+-- (hc-melee-fix, L2: "mesh pets rock about the snout, not the paws") from client/PetBody: a mesh part holds the toes and the
+-- brow at once, its box is no paw line. Weak keys: a destroyed model drops out.
 local feetCache = setmetatable({}, { __mode = "k" })
 
 local function feetOf(model)
@@ -4121,73 +4241,17 @@ local function feetOf(model)
 		return c or nil
 	end
 	feetCache[model] = false
-	local okP, pv = pcall(model.GetPivot, model)
-	if not okP or typeof(pv) ~= "CFrame" then
+	local rec, PBody = bodyOf(model)
+	if not rec then
 		return nil
-	end
-	local s = tonumber(model:GetAttribute("PB_Scale")) or 1
-	if not finite(s) or s <= 0 then
-		s = 1
-	end
-	local bottoms, z0s, z1s = {}, {}, {}
-	local allCf, allSz = {}, {} -- (every visible part, the wings / tail / halo too: the bite's Lean below)
-	local lo = huge
-	for _, d in ipairs(model:GetDescendants()) do
-		if d:IsA("BasePart") and d.Transparency < 1 then
-			allCf[#allCf + 1], allSz[#allSz + 1] = pv:ToObjectSpace(d.CFrame), d.Size
-		end
-		if d:IsA("BasePart") and d.Transparency < 1 and d:GetAttribute("PB_G") == nil then
-			local cf = pv:ToObjectSpace(d.CFrame)
-			local sz = d.Size
-			local hy = 0.5 * (abs(cf.RightVector.Y) * sz.X + abs(cf.UpVector.Y) * sz.Y + abs(cf.LookVector.Y) * sz.Z)
-			local hz = 0.5 * (abs(cf.RightVector.Z) * sz.X + abs(cf.UpVector.Z) * sz.Y + abs(cf.LookVector.Z) * sz.Z)
-			local b = cf.Position.Y - hy
-			local n = #bottoms + 1
-			bottoms[n], z0s[n], z1s[n] = b, cf.Position.Z - hz, cf.Position.Z + hz
-			if b < lo then
-				lo = b
-			end
-		end
-	end
-	if #bottoms == 0 then
-		return nil
-	end
-	-- (the pet faces -Z: the front edge is the footprint's lowest z, the rear edge its highest)
-	local zmin, zmax = huge, -huge
-	for i, b in ipairs(bottoms) do
-		if b <= lo + K.FOOT_BAND * s then
-			zmin, zmax = min(zmin, z0s[i]), max(zmax, z1s[i])
-		end
 	end
 	-- (review minor) Hop: the body's weight, EVO_HOP for an evolved form (its hops x 0.78, the mock's heavy lanes), else 1
 	local evo = tonumber(model:GetAttribute("PB_Evolved")) or 0
-	local feet = { Down = max(0, -lo / s), Front = max(0, -zmin / s), Hind = max(0, zmax / s), Lean = 0, Hop = (evo >= 1) and K.EVO_HOP or 1 }
-	-- (gate review r0 minor: the evolved hop-bite sank its snout 1.5 studs into the bear) Lean: how much farther forward the
-	-- front-most point reaches at the deepest bite on the face (DashIn's hit, DashDouble's second bite: nose down about the
-	-- front paws) than standing, pose studs. A head that sticks out past the paws dips that far into the target: the dash
-	-- stops short by what goes past BITE_IN (AttackFx.Dash)
+	local feet = { Down = rec.Down, Front = rec.Front, Hind = rec.Hind, Lean = 0, Hop = (evo >= 1) and K.EVO_HOP or 1 }
+	-- Lean: how much farther ahead the mouth is at the bite than standing (read by the checks)
 	local PP = dep("PetPoses")
 	if PP and type(PP.Sample) == "function" then
-		local function frontAt(body)
-			local bw = CFrame.new(body.Position * s) * CFrame.new(-body.Position) * body -- (the drawing scales the offset)
-			local best = -huge
-			for i, cf in ipairs(allCf) do
-				local c = bw * cf
-				local sz = allSz[i]
-				local hz = 0.5 * (abs(c.RightVector.Z) * sz.X + abs(c.UpVector.Z) * sz.Y + abs(c.LookVector.Z) * sz.Z)
-				best = max(best, -c.Position.Z + hz)
-			end
-			return best
-		end
-		local rest, deep = frontAt(CFrame.new()), -huge
-		for _, at in ipairs({ { "DashIn", finite(PP.DASH_RUN) and PP.DASH_RUN or K.DASH_RUN }, { "DashDouble", finite(PP.DOUBLE_BITE) and PP.DOUBLE_BITE or K.DOUBLE_BITE } }) do
-			local okS, smp = pcall(PP.Sample, at[1], at[2], false, 1, 0, feet)
-			if okS and type(smp) == "table" and typeof(smp.Body) == "CFrame" then
-				deep = max(deep, frontAt(smp.Body))
-			end
-		end
-		local lean = (deep - rest) / s
-		feet.Lean = (finite(lean) and lean > 0) and lean or 0
+		feet.Lean = max(0, PBody.Mouth(rec, biteBody(feet)) - PBody.Mouth(rec, CFrame.new()))
 	end
 	feetCache[model] = feet
 	return feet
@@ -4291,9 +4355,8 @@ local function dustOff(i)
 	end
 end
 
--- d = the dash record (Origin = the rest spot, Dir = the run's way, Scale = PB_Scale, Feet), fwd = pose studs along the
--- run where the paws came down -> kicked?
-local function kickDust(d, fwd, mine, now)
+-- d = the dash record (Scale = PB_Scale, Feet), at = where the paws came down (world, on the floor) -> kicked?
+local function kickDust(d, at, mine, now)
 	if #St.dusts >= K.DUST_MAX then
 		local other = nil
 		for i, dk in ipairs(St.dusts) do
@@ -4320,10 +4383,9 @@ local function kickDust(d, fwd, mine, now)
 	resetEmitter(em)
 	local s = finite(d.Scale) and d.Scale > 0 and d.Scale or 1
 	local feet = type(d.Feet) == "table" and d.Feet or {}
-	local down = finite(feet.Down) and feet.Down or 1
 	local len = max(0.4, ((finite(feet.Front) and feet.Front or 0.5) + (finite(feet.Hind) and feet.Hind or 0.5)) * s) -- its footprint
 	host.Size = V3(len, 0.1, len)
-	host.CFrame = CFrame.new(d.Origin + d.Dir * (fwd * s) - UP * (down * s))
+	host.CFrame = CFrame.new(at)
 	em.Texture = "rbxassetid://" .. tostring(id)
 	local sheet = SHEETS.fx_dust
 	em.FlipbookLayout = Enum.ParticleFlipbookLayout.Grid4x4
@@ -4367,9 +4429,10 @@ local function stepDust(now)
 	if type(lands) ~= "table" or type(PP.Offset) ~= "function" then
 		return
 	end
-	for _, entry in pairs(St.poses) do
+	for unit, top in pairs(St.poses) do
+		local entry = playing(top, from) or top
 		local d = entry.Dash
-		if d and not d.Low and typeof(d.Origin) == "Vector3" and typeof(d.Dir) == "Vector3" then
+		if d and not d.Low then
 			for _, sg in ipairs(entry.Segs) do
 				local qs = lands[sg.Name]
 				if qs and sg.T0 <= now then
@@ -4379,9 +4442,12 @@ local function stepDust(now)
 							at = at + (sg.StopDur or 0)
 						end
 						if at > from and at <= now and segAt(entry, at) == sg then
-							local ok, off = pcall(PP.Offset, sg.Name, q, false, 1, sg.Reach)
+							local F = frameFor(sg, St.at[unit])
+							local reach, fwd, side = segPlace(sg, q, F)
+							local ok, off = pcall(PP.Offset, sg.Name, q, false, 1, reach)
 							if ok and typeof(off) == "Vector3" then
-								pcall(kickDust, d, (tonumber(sg.Forward) or 0) - off.Z, d.Mine, now)
+								local ahead, aside = (fwd - off.Z) * d.Scale, side * d.Scale
+								pcall(kickDust, d, V3(F.X + F.LX * ahead - F.LZ * aside, d.Ground, F.Z + F.LZ * ahead + F.LX * aside), d.Mine, now)
 							end
 						end
 					end
@@ -4444,15 +4510,226 @@ local function readyAt(d, segs, from, cutAt)
 	end
 	local n = floor((d.BackAt - from) / bounce + 1e-6)
 	if n >= 1 then
-		d.Ready = { Name = "DashReady", T0 = from, Dur = n * bounce, Forward = d.Reach - (d.Off or 0), Loop = true, Extra = true, Feet = d.Feet }
+		d.Ready = { Name = "DashReady", T0 = from, Dur = n * bounce, Way = "stand", To = d.To, Off = d.Off, D = d, Loop = true, Extra = true, Feet = d.Feet }
 		segs[#segs + 1] = d.Ready
 	end
 end
 
+----------------------------------------------------------------------
+-- (hc-melee-fix, PLAN_melee1.md F1, F2) THE AIM. Where the mouth meets the body, solved fresh for every bite and again on every
+-- frame until AIM_STOP before it lands: from the pet's drawn spot to the target's body as it will stand AT the landing (its
+-- walk, its own dash, its knock-back), mouth to skin (client/PetBody), at the mouth's height. The landing spot is a place in the
+-- world (d.To); segPlace runs the pose to it. Numbers only, no Instance and no scan of parts per frame.
+----------------------------------------------------------------------
+-- a unit's root at time `at` -> x, y, z (its place, before the turn of its pose), its yaw, its body record, its scale, the pose's
+-- own body offset (pose studs; nil: none); nil: gone
+local function rootAt(side, at, now)
+	local m = side.Model
+	if m and not m.Parent then
+		return nil
+	end
+	local rec = bodyOf(m)
+	local sc = rec and rec.Scale or 1
+	local F = side.Unit ~= nil and St.at[side.Unit] or nil
+	if F and now - F.T <= K.AIM_FRESH then
+		local lead = max(0, min(at - F.T, K.AIM_LEAD))
+		local x, y, z = F.X + F.VX * lead, F.Y, F.Z + F.VZ * lead
+		local _, sg = playing(St.poses[side.Unit], at)
+		if sg and sg.Name == "Hurt" and at - sg.T0 < AttackFx.HIT_STOP then
+			sg = nil -- (this very bite's knock-back, or one that has just begun: it fades in over the hit stop, nothing is drawn of it yet)
+		end
+		local PP = sg and dep("PetPoses")
+		local body = nil
+		if PP and type(PP.Sample) == "function" then
+			local name, p, ranged, amp, reach, fwd, feet, aside, low = sampleSeg(sg, at, nil, F)
+			-- (its way in x, z; the body keeps the turn alone)
+			local off = PP.Offset(name, p, ranged, amp, reach, feet)
+			local ahead = ((fwd or 0) - off.Z) * sc
+			aside = (aside or 0) * sc
+			x, z = x + F.LX * ahead - F.LZ * aside, z + F.LZ * ahead + F.LX * aside
+			body = CFrame.new(0, 0, -off.Z) * PP.Sample(name, p, ranged, amp, reach, feet).Body
+			if low > 0 and rec then
+				y = y - low * (y - sg.D.Ground - rec.Down * sc) -- (on its paws)
+			end
+		end
+		return x, y, z, math.atan2(-F.LX, -F.LZ) + F.Turn * lead, rec, sc, body
+	end
+	local cf = nil
+	if m then
+		local ok, c = pcall(m.GetPivot, m)
+		cf = (ok and typeof(c) == "CFrame") and c or nil
+	end
+	if not cf then
+		local q = side.Last or side.Pos
+		if typeof(q) ~= "Vector3" then
+			return nil
+		end
+		return q.X, q.Y, q.Z, 0, nil, 1
+	end
+	local lv = cf.LookVector
+	local yaw = math.atan2(-lv.X, -lv.Z)
+	-- (a boss that is still turning to its new target goes on turning)
+	local was, dt = side.Yaw, now - (side.YawAt or now)
+	if was and dt > 0 and dt < 0.1 then
+		local turn = (yaw - was + pi) % TAU - pi
+		side.Turn = turn / dt
+	end
+	side.Yaw, side.YawAt = yaw, now
+	-- (a boss breathes, leans and swings its tail: its torso as it stands now)
+	local BB = m:GetAttribute("BossId") ~= nil and dep("BossBuilder")
+	local sway = BB and type(BB.TorsoFrame) == "function" and BB.TorsoFrame(m) or nil
+	if sway and sc ~= 1 then
+		sway = sway - sway.Position * (1 - 1 / sc)
+	end
+	return cf.X, cf.Y, cf.Z, yaw + (side.Turn or 0) * max(0, min(at - now, K.AIM_LEAD)), rec, sc, sway
+end
+
+-- how far the skin of a body is from its place toward `a` at the heights y - half .. y + half (pose studs), the turn of its pose in it (a
+-- pet that bows brings its brow forward, one that rocks back takes its nose up and away); near = at the nearest height that has a
+-- body, else nil where there is none
+local function skinAt(rec, a, y, half, body, near)
+	local PBody = loadModule(Client, "PetBody")
+	local r = (near and PBody.Near or PBody.Surface)(rec, a, y, half)
+	if not body or not r then
+		return r
+	end
+	local dx, dz = sin(a), cos(a)
+	local q = body:Inverse() * V3(dx * r, y, dz * r)
+	local best = nil
+	for i = -2, 2 do -- (the heights of the upright body the window may see)
+		local h = q.Y + 0.6 * i * half
+		local ri = PBody.Surface(rec, a, h, 0)
+		if ri then
+			local at = body * V3(dx * ri, h, dz * ri)
+			if abs(at.Y - y) <= half + 0.1 then
+				best = max(best or -huge, at.X * dx + at.Z * dz)
+			end
+		end
+	end
+	return best or (near and r or nil)
+end
+
+-- the landing spot of d's bite now -> x, z (the root's place in the world), or nil (the target is gone: the last one stays). dt = the
+-- length of a frame: the bite is first seen on the frame after it lands (half a frame later in the middle, held through the hit stop)
+local function solve(d, now, F, dt)
+	local tx, ty, tz, yaw, rec, sc, body = rootAt(d.Tgt, d.LandAt + 0.6 * min(dt, 0.034), now)
+	if not tx then
+		return nil
+	end
+	d.FaceX, d.FaceZ = tx, tz
+	-- two pets at each other: the one that lands first goes all the way, the other bites from where it stands, the first at its face
+	-- (each ran to where the other was GOING to be, and they crossed); neither comes closer than where the first of them touches
+	local on = d.Tgt.Unit ~= nil and playing(St.poses[d.Tgt.Unit], now)
+	local o, meet = on and on.Dash, 0
+	if o and o.Own and o.Tgt.Unit == d.Unit and d.LandAt < o.BackAt and o.LandAt < d.BackAt then
+		meet = o.Own
+		local first = o.LandAt < d.LandAt - 0.01 or (abs(o.LandAt - d.LandAt) <= 0.01 and tostring(o.Unit) < tostring(d.Unit))
+		local T = St.at[d.Tgt.Unit]
+		if first and T and now < o.LandAt - K.AIM_STOP then
+			local wx, wz = T.X - F.X, T.Z - F.Z
+			local n = sqrt(wx * wx + wz * wz)
+			if n > 0.05 then
+				local far = max(o.Own, d.Own or 0)
+				tx, tz, body = F.X + wx / n * far, F.Z + wz / n * far, nil
+			end
+		end
+	end
+	local dx, dz = F.X - tx, F.Z - tz -- from the target toward the biter
+	local dist = sqrt(dx * dx + dz * dz)
+	if dist < 0.05 then
+		dx, dz = -F.LX, -F.LZ
+	else
+		dx, dz = dx / dist, dz / dist
+	end
+	-- (F2) how far from the target's middle the root stands when the first of its face touches the skin: every point of the face at
+	-- its own height (a big pet's brow passes over a small one's head, its nose meets it)
+	local skin, stand = 0, d.MouthF
+	if rec then
+		local a, face = loadModule(Client, "PetBody").Angle(yaw, dx, dz), d.Face
+		local wide, thin = K.AIM_MOUTH / sc, 0.1 / sc
+		skin = skinAt(rec, a, (d.MouthY - ty) / sc, wide, body, true) * sc
+		stand = d.MouthF + skin - min(K.AIM_SOFT, 1.5 * max(0, d.Front - d.MouthF))
+		for i = 1, #face, 2 do
+			local behind = d.Front - face[i]
+			local r = skinAt(rec, a, (face[i + 1] - ty) / sc, behind < 0.02 and wide or thin, body)
+			if r then
+				stand = max(stand, face[i] + r * sc - min(K.AIM_SOFT, 1.5 * behind))
+			end
+		end
+	end
+	d.Own = stand + K.AIM_GAP
+	stand = max(d.Own, meet)
+	-- the way it will look when it lands (the drawing turns it to its target meanwhile)
+	local w = math.exp(-K.FACE_RATE * max(0, d.LandAt - now))
+	local lx, lz = F.LX * w - dx * (1 - w), F.LZ * w - dz * (1 - w)
+	local n = sqrt(lx * lx + lz * lz)
+	if n < 1e-3 then
+		lx, lz = -dx, -dz
+	else
+		lx, lz = lx / n, lz / n
+	end
+	d.HitX, d.HitZ = tx + dx * skin, tz + dz * skin
+	-- (the face is ahead of the root along its look, the skin along the line between the two)
+	local ahead = d.MouthF
+	local x, z = tx + dx * (stand - ahead) - lx * ahead, tz + dz * (stand - ahead) - lz * ahead
+	-- never farther than a dash runs, nor far back out of a target it already stands in
+	local run = (F.X - x) * dx + (F.Z - z) * dz
+	local over = run - max(-K.AIM_BACK, min(K.DASH_MAX, run))
+	return x + dx * over, z + dz * over
+end
+
+-- once a frame for a drawn pet: its bite's landing spot follows the target; while it runs the correction is spread over what is
+-- left of the run (no jump)
+local function aim(d, now, F)
+	if not d.Tgt or d.Spot or now >= d.LandAt - K.AIM_STOP or now <= d.AimedAt then
+		return
+	end
+	local dt = now - d.AimedAt
+	d.AimedAt = now
+	local x, z = solve(d, now, F, dt)
+	if not x then
+		return
+	end
+	local w = 1
+	if now > d.RunAt then
+		w = min(1, 3 * dt / max(dt, d.LandAt - K.AIM_STOP - now + dt))
+	end
+	local To = d.To
+	To.X, To.Z = To.X + (x - To.X) * w, To.Z + (z - To.Z) * w
+	local dx, dz = To.X - F.X, To.Z - F.Z
+	d.Reach = (dx * F.LX + dz * F.LZ) / d.Scale
+end
+
+-- how a pet bites this target: the smallest bow (DIPS) that brings its nose down to the target's head (PLAN_melee1.md L5: a big pet
+-- bit the air over a small one) -> feet for the poses; its nose then: world studs ahead of the root, world Y; its face: { ahead,
+-- world Y, ... } (what can touch first)
+local function biteStance(rec, PBody, feet, ground, sc, trec, ty, tsc)
+	local use, body, f, y = feet, nil, 0, 0
+	for _, dip in ipairs(K.DIPS) do
+		if dip > 0 then
+			use = { Down = feet.Down, Front = feet.Front, Hind = feet.Hind, Lean = feet.Lean, Hop = feet.Hop, Dip = dip }
+		end
+		body = biteBody(use)
+		local up
+		f, up = PBody.Mouth(rec, body)
+		y = ground + (rec.Down + up) * sc
+		if not trec or y <= ty + (trec.Y0 + 0.8 * (trec.Top - trec.Y0)) * tsc then
+			break
+		end
+	end
+	local face, front = PBody.Face(rec, body, 0.6), 0
+	for i = 1, #face, 2 do
+		face[i], face[i + 1] = face[i] * sc, ground + (rec.Down + face[i + 1]) * sc
+		front = max(front, face[i])
+	end
+	return use, f * sc, y, face, front
+end
+
 -- AttackFx.Dash(unit, src, tgt, landAt, now, opts) -> taken? src / tgt = Play's sides ({ Unit, Model, Pos }: src.Pos =
 -- the unit's drawn spot before any pose, its rest spot); landAt = when the hit lands (the run ends there); opts =
--- { Mine, Low, Tempo = the seconds since the unit's last attack }. false (the caller plays today's Strike): Melee.Dash
--- off, no gap of Melee.MinGap studs, a higher pose playing (a KO, a cast)
+-- { Mine, Low, Tempo = the seconds since the unit's last attack, Ground = the floor's world Y under it }. false (the caller
+-- plays today's Strike): Melee.Dash off, a higher pose playing (a KO, a cast). (hc-melee-fix F8: "no more old leap") with no room
+-- the pet bites on the spot; it was refused under Melee.MinGap studs and leapt the old leap, 270 studs a second at its peak
 AttackFx.FIGHTER_WIND = K.FIGHTER_WIND -- (read by the checks)
 AttackFx.EVO_HOP = K.EVO_HOP -- (read by the checks)
 
@@ -4482,13 +4759,20 @@ local function dash(unit, src, tgt, landAt, now, opts)
 			bk = up
 		end
 	end
-	local entry = St.poses[unit]
+	local entry, onNow = playing(St.poses[unit], now)
 	local d = entry and entry.Dash
 	local state = dashState(entry, now)
 	local B = beats()
+	local target = { Unit = tgt.Unit, Model = (typeof(tgt.Model) == "Instance") and tgt.Model or nil, Pos = (typeof(tgt.Pos) == "Vector3") and tgt.Pos or nil }
+	-- its own spot: where it was last drawn before its pose, else where the caller says
+	local F = St.at[unit]
+	if not (F and now - F.T <= K.AIM_FRESH) then
+		F = nil
+	end
 	if state == "in" then
 		-- the flurry (Pitch 2 item 5): still in, no trip home: a rebound hop back + a hop-bite land the next bite on its
 		-- hit, from where the pet stands (d.Off behind the face after a Thorns hop away)
+		St.poses[unit] = entry -- (hc-melee-fix: a hit's Hurt waiting for the pet to be home: it is not going home)
 		local segs = entry.Segs
 		for i = #segs, 1, -1 do
 			local sg = segs[i]
@@ -4512,18 +4796,40 @@ local function dash(unit, src, tgt, landAt, now, opts)
 		end
 		local run = max(0.05, land - t0)
 		local off = d.Off or 0
-		local bite = { Name = "DashBite", T0 = t0, Dur = run + K.CHOMP, Knee = run, KneeP = B.Run, Reach = off, Forward = d.Reach - off, StopAt = land,
+		-- (hc-melee-fix F1) from where it stands to where the target's body is now: a landing spot of its own
+		local from = { X = d.To.X - d.Dir.X * off * d.Scale, Z = d.To.Z - d.Dir.Z * off * d.Scale }
+		local To = { X = d.To.X, Z = d.To.Z }
+		local bite = { Name = "DashBite", T0 = t0, Dur = run + K.CHOMP, Knee = run, KneeP = B.Run, Reach = off, Way = "bite", From = from, To = To, D = d, StopAt = land,
 			StopDur = AttackFx.HIT_STOP, Extra = true, Feet = d.Feet }
 		bk = max(bk, t0 + bite.Dur + AttackFx.HIT_STOP)
 		bite.Until = bk
 		segs[#segs + 1] = bite
 		d.Off, d.Bite, d.FreeAt = 0, bite, land + AttackFx.HIT_STOP + K.FLURRY_CHOMP
-		d.In.Until, d.Back.T0, d.BackAt, d.LandAt, d.Back.Reach = bk, bk, bk, land, d.Reach
+		d.In.Until, d.Back.T0, d.BackAt, d.LandAt = bk, bk, bk, land
+		d.Back.To, d.Back.Off, d.To, d.Tgt, d.RunAt, d.AimedAt = To, 0, To, target, t0, now - 1e-4
+		aim(d, now, frameFor(bite, F))
 		readyAt(d, segs, land + AttackFx.HIT_STOP + K.CHOMP, t0)
 		return true
 	end
-	local s = { Model = (typeof(src.Model) == "Instance") and src.Model or nil, Pos = (typeof(src.Pos) == "Vector3") and src.Pos or nil }
-	local edge, fwd = nil, 0
+	local model = (typeof(src.Model) == "Instance") and src.Model or nil
+	local spot = (typeof(src.Pos) == "Vector3") and src.Pos or nil
+	if not spot then
+		local s = { Model = model }
+		spot = pointOf(s)
+	end
+	local tx, ty, tz, _, trec, tsc = rootAt(target, land, now)
+	if not spot or not tx then
+		return false
+	end
+	local rec, PBody = bodyOf(model)
+	local feet = feetOf(model)
+	local scale = rec and rec.Scale or 1
+	local ground = finite(opts.Ground) and opts.Ground or spot.Y - (rec and rec.Down or 0) * scale
+	local way = V3(tx - spot.X, 0, tz - spot.Z)
+	local mouthF, mouthY, face, front = 0, spot.Y, {}, 0
+	if rec and feet then
+		feet, mouthF, mouthY, face, front = biteStance(rec, PBody, feet, ground, scale, trec, ty, tsc)
+	end
 	local t0 = max(now, land - inS)
 	if state ~= "back" then
 		-- (gate review r0, major 2: a player's fighter has no Windup event, its Hit dashes it Melee.In before the landing, so
@@ -4534,56 +4840,38 @@ local function dash(unit, src, tgt, landAt, now, opts)
 		-- 0.10 and 0.20; a later call keeps at least RUN_MIN for the run
 		t0 = min(t0 + K.FIGHTER_WIND, max(t0, land - K.RUN_MIN))
 	end
-	local origin, dir, scl = nil, nil, 1 -- (Pitch 2 item 5) the rest spot, the run's way and PB_Scale: the landing dust's place
-	if state == "back" then
-		origin, dir, scl = d.Origin, d.Dir, d.Scale or 1
-		-- caught on the way home: the run starts from where the hop back has got to when the run starts (t0; the old
-		-- DashBack plays on until then: review fix, sampled at `now` the DashIn snapped forward by the hop's last 0.15 s)
-		edge = d.Reach
-		-- (Pitch 2 item 5: the way home's pose lasts Back x BACK_POSE from its own Reach; its paw lines are its Offset)
-		local from = d.Back.Reach or edge
-		local p = clamp01((t0 - d.BackAt) / d.Back.Dur)
-		local PP = dep("PetPoses")
-		local off = nil
-		if PP and type(PP.Offset) == "function" then
-			local okS, r = pcall(PP.Offset, "DashBack", p, false, 1, from)
-			off = (okS and typeof(r) == "Vector3") and r or nil
-		end
-		local cur = off and -off.Z or from * (1 - smooth(p))
-		fwd = max(0, min(edge, cur))
-	else
-		-- the gap from the rest spot (the drawn spot, not the posed pivot) to the target's near edge
-		s.Last = s.Pos
-		if not s.Last and not pointOf(s) then
-			return false
-		end
-		local t = sideOf(tgt)
-		if not t then
-			return false
-		end
-		local world, scale = gapOf(s, t)
-		if not world or world < feelNum(M.MinGap, 3) then
-			return false
-		end
-		edge = min(K.DASH_MAX, world) / scale
-		-- (gate review r0 minor) a head that dips forward past the paws at the bite (FeetOf's Lean) stops BITE_IN into the
-		-- target's box (the strip's ~0.25), not through it: the run is short by the rest (gapOf aims LEAP_MARGIN short)
-		local ft = feetOf(s.Model)
-		local over = ((ft and finite(ft.Lean)) and ft.Lean or 0) * scale - K.LEAP_MARGIN - K.BITE_IN
-		if over > 0 then
-			edge = max(0, edge - over / scale)
-		end
-		local way = flat(t.Last - s.Last)
-		origin, dir, scl = s.Last, (way.Magnitude > 1e-6) and way.Unit or nil, scale
-	end
-	local feet = (state == "back" and d and d.Feet) or feetOf(s.Model)
+	local rec2 = { Unit = unit, Reach = 0, LandAt = land, BackAt = bk, BackDur = backDur, Mine = opts.Mine == true, Feet = feet, Off = 0, Low = opts.Low == true,
+		Origin = spot, Dir = (way.Magnitude > 1e-3) and way.Unit or V3(0, 0, -1), Scale = scale, Ground = ground, Tgt = target, MouthF = mouthF, MouthY = mouthY, Face = face, Front = front,
+		RunAt = t0, AimedAt = now - 1e-4, To = { X = spot.X, Z = spot.Z },
+		-- (hc-melee-fix F8) called with no time for a run (a computer pet's hit whose Windup this client never saw): it bites on the spot
+		Spot = state ~= "back" and land - now < K.RUN_MIN - 1e-3 or nil,
+		FreeAt = land + AttackFx.HIT_STOP + K.FLURRY_CHOMP } -- (the mouth done: a flurry's next run may leave, the chomp squeezed)
+	F = F or { X = spot.X, Y = spot.Y, Z = spot.Z, LX = rec2.Dir.X, LZ = rec2.Dir.Z, VX = 0, VZ = 0, Turn = 0, T = now }
+	aim(rec2, now, F)
 	local run = max(0.05, land - t0)
 	-- (review minor) its run (Knee) to DASH_RUN, then the chomp K.CHOMP whatever the run (a 0.20 s run squeezed it to 0.08 s)
 	-- (look review r2 minor) Nod: its nod lasts at least NOD_MIN however short the run (segP)
-	local segIn = { Name = "DashIn", T0 = t0, Dur = run + K.CHOMP, Knee = run, KneeP = B.Run, Reach = edge - fwd, Forward = fwd, Until = bk, StopAt = land,
+	local segIn = { Name = "DashIn", T0 = t0, Dur = run + K.CHOMP, Knee = run, KneeP = B.Run, Way = "in", To = rec2.To, D = rec2, Until = bk, StopAt = land,
 		StopDur = AttackFx.HIT_STOP, Feet = feet, Nod = B.Nod }
 	-- (Pitch 2 item 5) the way home lasts Melee.Back x BACK_POSE: two hops home by Melee.Back, then the settle on the spot
-	local segBack = { Name = "DashBack", T0 = bk, Dur = backDur * B.BackPose, Reach = edge, Feet = feet }
+	local segBack = { Name = "DashBack", T0 = bk, Dur = backDur * B.BackPose, Way = "back", To = rec2.To, D = rec2, Feet = feet,
+		Low0 = 1, Low1 = 0, LowA = PPh and finite(PPh.BACK_HOME) and PPh.BACK_HOME or 0.625, LowB = 1 }
+	local low = onNow and lowOf(onNow, (onNow.Loop and 0) or segP(onNow, now - onNow.T0)) or 0
+	if state == "back" and d and onNow and onNow.To then
+		-- caught on the way home: the run starts from where the hop back has got to when the run starts (t0; the old
+		-- DashBack plays on until then: review fix, sampled at `now` the DashIn snapped forward by the hop's last 0.15 s).
+		-- (hc-melee-fix F1 b: "a run caught on the way home reuses the old length") only its start is the old trip's; the
+		-- landing is this bite's own
+		local _, p, _, _, reach, fwd, _, side = sampleSeg(d.Back, t0, nil, F)
+		local PP = dep("PetPoses")
+		local off = PP and type(PP.Offset) == "function" and PP.Offset("DashBack", p, false, 1, reach) or V3(0, 0, 0)
+		local ahead, aside = (fwd - off.Z) * d.Scale, side * d.Scale
+		segIn.OX, segIn.OZ = F.LX * ahead - F.LZ * aside, F.LZ * ahead + F.LX * aside
+		low = lowOf(d.Back, p)
+	end
+	if low < 1 then
+		segIn.Low0, segIn.Low1, segIn.LowA, segIn.LowB = low, 1, 0, 0.25
+	end
 	local segs = { segIn, segBack }
 	if state ~= "back" and t0 - now >= K.WINDUP_MIN then
 		-- (Pitch 2 item 5) an NPC's wind-up (NPC_WIND before the run; a fighter's FIGHTER_WIND): it rocks back on its hind
@@ -4591,9 +4879,10 @@ local function dash(unit, src, tgt, landAt, now, opts)
 		-- seconds: PetPoses runs its beats in real time. (look review r3 minor) a Windup further ahead stands still first
 		local w0 = max(now, t0 - K.NPC_WIND)
 		local wDur = (t0 - w0) / B.Load
-		table.insert(segs, 1, { Name = "Windup", T0 = w0, Dur = wDur, Reach = wDur, Ranged = false, Feet = feet })
+		table.insert(segs, 1, { Name = "Windup", T0 = w0, Dur = wDur, Reach = wDur, Ranged = false, Feet = feet, D = rec2, Low0 = low, Low1 = 1, LowA = 0, LowB = 0.8 * B.Load })
+		segIn.Low0 = nil -- (down by the run)
 		if w0 > now + 1e-6 then
-			table.insert(segs, 1, { Name = "Windup", T0 = now, Dur = w0 - now, Still = true, Reach = wDur, Ranged = false, Feet = feet })
+			table.insert(segs, 1, { Name = "Windup", T0 = now, Dur = w0 - now, Still = true, Reach = wDur, Ranged = false, Feet = feet, D = rec2, Low0 = low, Low1 = low })
 		end
 	end
 	setPoses(unit, segs, now)
@@ -4601,11 +4890,10 @@ local function dash(unit, src, tgt, landAt, now, opts)
 	if not (e2 and e2.Segs == segs) then
 		return false -- (a higher pose plays: a KO'd pet never dashes, a cast is not cut)
 	end
-	e2.Dash = { Reach = edge, LandAt = land, BackAt = bk, BackDur = backDur, In = segIn, Back = segBack, Mine = opts.Mine == true,
-		Feet = feet, Off = 0, Bite = segIn, Origin = origin, Dir = dir, Scale = scl, Low = opts.Low == true,
-		FreeAt = land + AttackFx.HIT_STOP + K.FLURRY_CHOMP } -- (the mouth done: a flurry's next run may leave, the chomp squeezed)
-	e2.Dash.Streak = (opts.Low ~= true) and streakFor(unit, s.Model, t0, land + 0.05, opts.Mine == true) or false
-	readyAt(e2.Dash, segs, land + AttackFx.HIT_STOP + K.CHOMP) -- (a flurry's first bite: bk is FlurryBelow on)
+	rec2.In, rec2.Back, rec2.Bite = segIn, segBack, segIn
+	e2.Dash = rec2
+	rec2.Streak = (opts.Low ~= true) and streakFor(unit, model, t0, land + 0.05, opts.Mine == true) or false
+	readyAt(rec2, segs, land + AttackFx.HIT_STOP + K.CHOMP) -- (a flurry's first bite: bk is FlurryBelow on)
 	return true
 end
 
@@ -4614,9 +4902,9 @@ end
 -- returned time); a Thorns shield ("Thorns") the prick and the hop away instead of the chomp (the bolt lands on the
 -- bite: the returned time). A twist that plays out past the way home's start moves it on (presentation only)
 local function dashTwist(unit, kind, now)
-	local entry = St.poses[unit]
-	local d = entry and entry.Dash
 	now = finite(now) and now or (St.now or os.clock())
+	local entry = playing(St.poses[unit], now)
+	local d = entry and entry.Dash
 	if not d or dashState(entry, now) ~= "in" or (kind ~= "Double" and kind ~= "Thorns") then
 		return false
 	end
@@ -4625,13 +4913,13 @@ local function dashTwist(unit, kind, now)
 	local t0 = d.LandAt + AttackFx.HIT_STOP
 	local seg, at
 	if kind == "Double" then
-		seg = { Name = "DashDouble", T0 = t0, Dur = B.DoubleDur, Forward = d.Reach - (d.Off or 0), Extra = true, Feet = d.Feet }
+		seg = { Name = "DashDouble", T0 = t0, Dur = B.DoubleDur, Way = "stand", To = d.To, Off = d.Off, D = d, Extra = true, Feet = d.Feet }
 		at = t0 + B.DoubleDur * B.DoubleBite
 	else
-		local back = min(B.ThornBack, 0.5 * d.Reach)
-		seg = { Name = "DashThorns", T0 = t0, Dur = B.ThornDur, Reach = back, Forward = d.Reach, Extra = true, Feet = d.Feet }
+		local back = max(0, min(B.ThornBack, 0.5 * d.Reach))
+		seg = { Name = "DashThorns", T0 = t0, Dur = B.ThornDur, Reach = back, Way = "stand", To = d.To, D = d, Extra = true, Feet = d.Feet }
 		d.Off = back
-		d.Back.Reach = d.Reach - back
+		d.Back.Off = back
 		at = d.LandAt
 	end
 	local fin = t0 + seg.Dur
@@ -4670,8 +4958,33 @@ end
 
 -- -> "out" | "in" | "back", and the dash record (read only: Reach = the edge in pose studs, LandAt, BackAt, Streak)
 function AttackFx.DashState(unit)
-	local entry = St.poses[unit]
-	return dashState(entry, St.now or os.clock()), entry and entry.Dash or nil
+	local now = St.now or os.clock()
+	local entry = playing(St.poses[unit], now) or St.poses[unit]
+	return dashState(entry, now), entry and entry.Dash or nil
+end
+
+-- (hc-melee-fix) where a pet on its run looks -> x, z (world) | nil: at the body it will bite (BattleController turned it to where its
+-- target belongs, not to where that one is: a pet biting a pet on a run of its own looked past it)
+function AttackFx.FaceAt(unit)
+	local now = St.now or os.clock()
+	local entry = playing(St.poses[unit], now)
+	local d = entry and entry.Dash
+	if d and d.FaceX and not d.Spot and dashState(entry, now) == "in" then
+		return d.FaceX, d.FaceZ
+	end
+	return nil
+end
+
+-- (hc-melee-fix) where the unit's bite lands: the point on the target's body its mouth meets, and when -> Vector3, the time | nil
+-- (no dash, or it is on its way home). The effects of the bite belong here
+function AttackFx.BiteAt(unit)
+	local now = St.now or os.clock()
+	local entry = playing(St.poses[unit], now)
+	local d = entry and entry.Dash
+	if not d or not d.HitX or dashState(entry, now) ~= "in" then
+		return nil
+	end
+	return V3(d.HitX, d.MouthY, d.HitZ), d.LandAt
 end
 
 function AttackFx.Play(ctx)
@@ -5064,53 +5377,37 @@ function AttackFx.Update(now)
 	end
 end
 
--- (the returned table and its Prev are reused per pose entry: read them at once, do not keep them across frames)
-function AttackFx.Pose(unit, base)
-	local entry = St.poses[unit]
-	if not entry then
+-- fills `out` with what segment `sg` shows at `now`
+local function fill(out, sg, now, base, F)
+	local side
+	out.Name, out.P, out.Ranged, out.Amp, out.Reach, out.Forward, out.Feet, side, out.Low = sampleSeg(sg, now, base, F)
+	-- (battle-feel T2) out.Forward: pose studs along the LookVector on top of the pose (a flurry's bite from the edge); (hc-melee-fix)
+	-- out.Side: along the RightVector (the target is not straight ahead)
+	-- (Pitch 2 item 5) out.Feet: the model's paw lines (PetPoses.Sample's feet: the melee motion pivots about them)
+	out.Forward, out.Side = out.Forward or 0, side or 0
+	out.Blend, out.Prev = 1, nil
+end
+
+-- the pose of `entry` at `now` into its own table: crossfading from the entry before it for CROSSFADE, that one from the one
+-- before it (hc-melee-fix, C12: a pose that replaced another in mid-crossfade dropped the first: up to 2.5 studs in a frame)
+local function poseOf(entry, now, base, F, depth)
+	local shown, sg = playing(entry, now)
+	if not shown then
 		return nil
 	end
-	local now = St.now or os.clock()
-	local name, p, ranged, amp, reach, fwd, feet = poseSample(entry, now, base)
-	local prev = entry.Prev
-	local out = entry.Out
+	local out = shown.Out
 	if not out then
 		out = {}
-		entry.Out = out
+		shown.Out = out
 	end
-	out.Blend, out.Prev = 1, nil
-	if not name then
-		-- the new pose has not started: the old one plays on (Pitch 2 item 5, look review r2: or the one before it, when the
-		-- old one has not started either: a bite's Hurt and its Double strike's later re-hit are set in one frame)
-		local pe, sw = prev, entry.SwitchAt
-		for _ = 1, 3 do
-			if not (pe and sw and now < sw) then
-				break
-			end
-			local n2, p2, r2, a2, x2, f2, ft2 = poseSample(pe, now, base)
-			if n2 then
-				out.Name, out.P, out.Ranged, out.Amp, out.Reach, out.Forward, out.Feet = n2, p2, r2, a2, x2, f2 or 0, ft2
-				return out
-			end
-			pe, sw = pe.Prev, pe.SwitchAt
-		end
-		return nil
-	end
-	-- (battle-feel T2) out.Forward: pose studs along the LookVector on top of the pose (a flurry's bite from the edge)
-	-- (Pitch 2 item 5) out.Feet: the model's paw lines (PetPoses.Sample's feet: the melee motion pivots about them)
-	out.Name, out.P, out.Ranged, out.Amp, out.Reach, out.Forward, out.Feet = name, p, ranged, amp, reach, fwd or 0, feet
+	fill(out, sg, now, base, F)
 	-- (Pitch 2 item 5, look review r2) a re-hit's Hurt (Cut) starts exactly on the old pose: no crossfade
-	if prev and entry.SwitchAt and not entry.Cut then
-		local w = (now - entry.SwitchAt) / AttackFx.CROSSFADE
+	local prev = shown.Prev
+	if prev and shown.SwitchAt and not shown.Cut and depth < 3 then
+		local w = (now - shown.SwitchAt) / AttackFx.CROSSFADE
 		if w < 1 then
-			local n2, p2, r2, a2, x2, f2, ft2 = poseSample(prev, now, base)
-			if n2 then
-				local po = entry.PrevOut
-				if not po then
-					po = {}
-					entry.PrevOut = po
-				end
-				po.Name, po.P, po.Ranged, po.Amp, po.Reach, po.Forward, po.Feet = n2, p2, r2, a2, x2, f2 or 0, ft2
+			local po = poseOf(prev, now, base, F, depth + 1)
+			if po then
 				out.Blend = max(0, w)
 				out.Prev = po
 			end
@@ -5119,8 +5416,56 @@ function AttackFx.Pose(unit, base)
 	return out
 end
 
+-- `frame` (optional): the CFrame the unit is drawn at before the pose (upright, turned to where it looks); `at` (optional): the time
+-- of this frame (nil = the last Update's). (hc-melee-fix) With them a dash is aimed on every frame and drawn at this frame's time
+-- (BattleController draws the units before it steps AttackFx: the poses ran one frame behind the numbers and flashes)
+-- (the returned table and its Prev are reused per pose entry: read them at once, do not keep them across frames)
+function AttackFx.Pose(unit, base, frame, at)
+	local now = finite(at) and at or St.now or os.clock()
+	local F = nil
+	if typeof(frame) == "CFrame" then
+		F = St.at[unit]
+		if not F then
+			F = { X = 0, Y = 0, Z = 0, LX = 0, LZ = -1, VX = 0, VZ = 0, Turn = 0, T = -huge }
+			St.at[unit] = F
+		end
+		local dt = now - F.T
+		local lv = frame.LookVector
+		if dt > 0 then
+			local x, z = frame.X, frame.Z
+			local vx, vz = 0, 0
+			F.Turn = 0
+			if dt < K.AIM_FRESH then
+				vx, vz = (x - F.X) / dt, (z - F.Z) / dt
+				if vx * vx + vz * vz > 1600 then
+					vx, vz = 0, 0 -- (set down somewhere else: no walk)
+				end
+				F.Turn = (F.LX * lv.Z - F.LZ * lv.X) / dt * -1
+				local w = min(1, 40 * dt)
+				vx, vz = F.VX + (vx - F.VX) * w, F.VZ + (vz - F.VZ) * w
+			end
+			F.VX, F.VZ, F.T = vx, vz, now
+		end
+		local n = sqrt(lv.X * lv.X + lv.Z * lv.Z)
+		F.X, F.Y, F.Z = frame.X, frame.Y, frame.Z
+		if n > 1e-3 then
+			F.LX, F.LZ = lv.X / n, lv.Z / n
+		end
+	end
+	local entry = St.poses[unit]
+	if not entry then
+		return nil
+	end
+	local on = playing(entry, now)
+	if on and on.Dash then
+		aim(on.Dash, now, F or frameFor(on.Dash.In, nil))
+	end
+	return poseOf(entry, now, base, F, 0)
+end
+
 function AttackFx.Cancel(unit)
 	St.poses[unit] = nil
+	St.at[unit] = nil
 	for i = #St.streaks, 1, -1 do
 		if St.streaks[i].Unit == unit then
 			streakOff(i)
@@ -5162,6 +5507,7 @@ function AttackFx.ClearAll()
 	end
 	St.live = {}
 	St.poses = {}
+	St.at = {}
 	St.pre = {}
 	for i = #St.streaks, 1, -1 do
 		streakOff(i)

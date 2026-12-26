@@ -23,8 +23,8 @@ local function rowOf(rec, unit)
 			shell[#shell + 1] = fmt("%02x", math.min(255, floor(PetBody._Cell(rec, k, i) / unit + 0.5)))
 		end
 	end
-	return fmt("{ Down = %s, Front = %s, Hind = %s, X = %s, Top = %s, Y0 = %s, DY = %s, N = %d, Unit = %s, Hull = { %s }, Shell = \"%s\", Cells = {} }",
-		num(rec.Down), num(rec.Front), num(rec.Hind), num(rec.X), num(rec.Top), num(rec.Y0), fmt("%.5f", rec.DY), rec.N, num(unit), table.concat(hull, ", "), table.concat(shell))
+	return fmt("{ Down = %s, Front = %s, Hind = %s, X = %s, Top = %s, Y0 = %s, DY = %s, N = %d, Unit = %s, Nose = { %s, %s }, Hull = { %s }, Shell = \"%s\", Cells = {} }",
+		num(rec.Down), num(rec.Front), num(rec.Hind), num(rec.X), num(rec.Top), num(rec.Y0), fmt("%.5f", rec.DY), rec.N, num(unit), num(rec.Nose[1]), num(rec.Nose[2]), table.concat(hull, ", "), table.concat(shell))
 end
 
 -- the body mesh of a pet (PetBuilder.MeshKeys: the body first) and the definition of that body alone
@@ -80,7 +80,7 @@ function S.rows(only)
 		local key = "boss_" .. id
 		if not only or only[key] then
 			local m = BB.Build(id, { Detail = "High", Scale = 1, NoAura = true })
-			put(key, m, 0.05)
+			put(key, m, 0.06)
 			m:Destroy()
 		end
 	end
