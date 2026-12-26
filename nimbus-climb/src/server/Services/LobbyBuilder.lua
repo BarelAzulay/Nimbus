@@ -33,8 +33,8 @@
 --                    letters end above the eggs), a token statue and an entrance arch, joined to the plaza by a short
 --                    stone neck. The Sky Trove
 --                    (Model SkyTrove, store 2026-11-04: a brass-banded chest, its Lid a separate Model hinged at the back
---                    and resting open 18 degrees, a sign post, the gap's light, the Join sign; TroveService puts the
---                    prompt on its PromptPart) is built with the shop (its folder) but stands on the plaza lawn (lobby
+--                    and resting open 18 degrees, a FREE GIFT board once Config.Trove has a group, the gap's light, the
+--                    Join sign; TroveService puts the prompt on its PromptPart) is built with the shop (its folder) but stands on the plaza lawn (lobby
 --                    shop, spec 5.9 / 16.2: polar G.Trove.Angle, r G.Trove.R, facing the centre: spot C on the west
 --                    lawn, between the two west benches by the Guide board).
 --   * HOME PLOTS     Config.Lobby.SpotCount cloud islands on Config.Lobby.SpotRingRadius: a puffy cloud body
@@ -3578,10 +3578,10 @@ end
 -- The Sky Trove (store 2026-11-04, spec 5.3): a sky-sailor's treasure chest, since the lobby shop (spec 5.9) on the
 -- plaza lawn (L.TroveCF; it stood on the shop lawn where the boarded-up item stall had been). Plank body with two brass
 -- bands, gold corners, a lock plate and iron side handles on four feet; the Lid is its own Model hinged at the back
--- edge (PrimaryPart Hinge on the hinge line) and rests OPEN 18 degrees so the gold inside and the warm light show
--- through the gap (TroveController swings it to 70 degrees on the client when a
--- player's prize pays out); a little sign post beside it (the lawn here steps between 0.0 and 0.4 studs, so nothing
--- lies flat on it). Front (-Z) faces the customer. <= 60 parts; mesh keys prop_trove_body / prop_trove_lid /
+-- edge (PrimaryPart Hinge on the chest mesh's hinge line) and rests OPEN 18 degrees so the gold inside and the warm
+-- light show through the gap (TroveController swings it to 70 degrees on the client when a player's prize pays out);
+-- once there is a group to join, a FREE GIFT board stands beside it (the lawn here steps between 0.0 and 0.4 studs, so
+-- nothing lies flat on it). Front (-Z) faces the customer. <= 60 parts; mesh keys prop_trove_body / prop_trove_lid /
 -- prop_trove_sign (the Blender dress comes later: until a key has an id the Parts stay). TroveService puts the
 -- ProximityPrompt on PromptPart. The Join sign (JoinAnchor + JoinBillboard) floats over it. -> { PromptPart, Center,
 -- Model, Lid }
@@ -3589,6 +3589,8 @@ local function buildTrove(parent, cf)
 	local REST_DEG = 18 -- the lid's resting angle (TroveController swings it to 70 from here)
 	local model = newModel(parent, "SkyTrove")
 	local brass, brassDark = C.Gold, C.GoldDark
+	local trove = type(Config.Trove) == "table" and Config.Trove or {}
+	local hasGroup = (tonumber(trove.GroupId) or 0) > 0 -- 0 or missing: there is no group to join and no gift yet
 	-- the body: core box, two seams, two brass bands, four corners, the rim, the lock, the handles, the feet
 	local body = newModel(model, "Body")
 	local core = box(body, "Core", cf * CFrame.new(0, 2.6, 0), Vector3.new(9, 4.2, 6), C.Plank, { Collide = true })
@@ -3618,10 +3620,15 @@ local function buildTrove(parent, cf)
 	box(body, "Gem", cf * CFrame.new(-0.4, 4.95, 0.3) * CFrame.Angles(math.rad(45), math.rad(30), 0), Vector3.new(0.7, 0.7, 0.7), C.Rose)
 	Mesh.tag(body, "prop_trove_body", cf)
 
-	-- the lid: hinged on the back top edge, built at its resting angle (Hinge = the hinge line, the client's pivot)
+	-- the lid, built at its resting angle. Hinge = the hinge line, the client's pivot and the lid mesh's origin. (hc-playbugs1:
+	-- the mesh lid floated 0.7 over the mesh chest) the published chest is 4.0 high with its hinge there (manifest attachment
+	-- LidHinge), the Part chest 4.7: the lid turns on the mesh's hinge, and the Part lid is built 0.7 over it, shut on the Part
+	-- chest's back top edge (as it swings open it moves back off that edge, never into the chest)
+	local restTurn = CFrame.Angles(math.rad(REST_DEG), 0, 0)
 	local lid = newModel(model, "Lid")
-	local lidCF = cf * CFrame.new(0, 4.7, 3) * CFrame.Angles(math.rad(REST_DEG), 0, 0)
-	local hinge = box(lid, "Hinge", lidCF, Vector3.new(0.4, 0.4, 0.4), C.Iron, { Transparency = 1, Shadow = false })
+	local hingeCF = cf * CFrame.new(0, 4.0, 3) * restTurn
+	local lidCF = cf * CFrame.new(0, 4.7, 3) * restTurn
+	local hinge = box(lid, "Hinge", hingeCF, Vector3.new(0.4, 0.4, 0.4), C.Iron, { Transparency = 1, Shadow = false })
 	box(lid, "Slab", lidCF * CFrame.new(0, 0.45, -3.05), Vector3.new(9.2, 0.9, 6.2), C.Plank, { Collide = true })
 	box(lid, "Crown", lidCF * CFrame.new(0, 1.15, -3.05), Vector3.new(8.4, 0.5, 5.2), C.PlankLight)
 	for i, x in ipairs({ -2.9, 2.9 }) do
@@ -3638,10 +3645,11 @@ local function buildTrove(parent, cf)
 	local plate = tagPlate(bb, KIT.Sign.Gold, 160) -- (kit B) the stone card, a gold lip
 	tagText(plate, "Title", "SKY TROVE", "Title", TAG_NAME, KIT.Sign.Text, 1)
 	KIT.Done(plate)
-	Mesh.tag(lid, "prop_trove_lid", lidCF, nil, { "Hinge", "PlateAnchor" })
+	Mesh.tag(lid, "prop_trove_lid", hingeCF, nil, { "Hinge", "PlateAnchor" })
 
-	-- the warm light and the sparkles in the gap (pure decor: Low graphics parks them)
-	local glow = anchorPart(model, "TroveGlow", (cf * CFrame.new(0, 5.3, -0.5)).Position, Vector3.new(6, 0.6, 4))
+	-- the warm light and the sparkles in the gap, over the treasure and under the lid of the mesh and of the Parts (pure
+	-- decor: Low graphics parks them)
+	local glow = anchorPart(model, "TroveGlow", (cf * CFrame.new(0, 4.9, -1.1)).Position, Vector3.new(6, 0.6, 3))
 	pointLight(glow, C.Lamp, 1.2, 14)
 	emitter(glow, {
 		Color = ColorSequence.new(C.TextGold, C.Gold),
@@ -3654,28 +3662,30 @@ local function buildTrove(parent, cf)
 	})
 	CollectionService:AddTag(glow, DETAIL_TAG)
 
-	-- the sign beside the chest (the Parts: a painted gold star on a plank board; the mesh: FREE GIFT on a two-post board).
+	-- the board beside the chest (the Parts: a painted gold star on a plank board; the mesh: FREE GIFT on a two-post board).
+	-- (owner decision 64) only with a group, as the Join sign's words below: until then the chest gives no gift.
 	-- lobby shop (spec 5.9 / 16.2): on the west walk side (at +x it would crowd the Guide board's post). (hc-playbugs1, the
 	-- owner's "SIGN IS INSIDE THE TROVE") the spot was chosen for the 2.4 stud Part board; the mesh is 6 studs wide and
 	-- stood 1.55 studs inside the chest and 1.5 over the walk. It now runs along the walk between the chest and the walk,
 	-- its front to the walk (75 degrees: the chest is turned 15 from it), 0.8 clear of the chest and the lid, 0.7 off the walk
-	local sign = newModel(model, "Sign")
-	local signCF = cf * CFrame.new(-6.9, 0, 1.2) * CFrame.Angles(0, math.rad(75), 0)
-	box(sign, "Footing", signCF * CFrame.new(0, 0.15, 0), Vector3.new(1.2, 0.3, 1.2), C.StoneDark)
-	box(sign, "Post", signCF * CFrame.new(0, 2.2, 0), Vector3.new(0.45, 4.2, 0.45), C.PlankDark, { Collide = true })
-	box(sign, "Board", signCF * CFrame.new(0, 3.7, -0.32), Vector3.new(2.4, 1.3, 0.22), C.Plank)
-	box(sign, "Star", signCF * CFrame.new(0, 3.7, -0.45) * CFrame.Angles(0, 0, math.rad(45)), Vector3.new(0.7, 0.7, 0.08), C.Gold)
-	Mesh.tag(sign, "prop_trove_sign", signCF)
+	if hasGroup then
+		local sign = newModel(model, "Sign")
+		local signCF = cf * CFrame.new(-6.9, 0, 1.2) * CFrame.Angles(0, math.rad(75), 0)
+		box(sign, "Footing", signCF * CFrame.new(0, 0.15, 0), Vector3.new(1.2, 0.3, 1.2), C.StoneDark)
+		box(sign, "Post", signCF * CFrame.new(0, 2.2, 0), Vector3.new(0.45, 4.2, 0.45), C.PlankDark, { Collide = true })
+		box(sign, "Board", signCF * CFrame.new(0, 3.7, -0.32), Vector3.new(2.4, 1.3, 0.22), C.Plank)
+		box(sign, "Star", signCF * CFrame.new(0, 3.7, -0.45) * CFrame.Angles(0, 0, math.rad(45)), Vector3.new(0.7, 0.7, 0.08), C.Gold)
+		Mesh.tag(sign, "prop_trove_sign", signCF)
+	end
 
 	-- lobby shop (spec 5.9): the Join sign over the chest, a pixel tag like the lid plate on an invisible anchor 10.5 studs
 	-- up. GroupId 0 (no group yet): one line, so no kid is asked to join a group that does not exist; else "Join the
 	-- group!" over the Group ask's reward. Tagged NC_Bob (the client bobs it) and hidden by the client for a player whose
 	-- TroveGroupDone attribute is set.
-	local trove = type(Config.Trove) == "table" and Config.Trove or {}
 	local joinAnchor = anchorPart(model, "JoinAnchor", (cf * CFrame.new(0, 10.5, 0)).Position)
 	local join = newTag(joinAnchor, "JoinBillboard", 360, 110, 0, 60)
 	local joinPlate = tagPlate(join, KIT.Sign.Grass, 160) -- (kit B) the stone card, the main action's green lip
-	if (tonumber(trove.GroupId) or 0) > 0 then
+	if hasGroup then
 		tagText(joinPlate, "JoinTitle", "Join the group!", "Title", TAG_NAME, KIT.Sign.Text, 1)
 		local reward, bits = nil, {}
 		for _, ask in ipairs(type(trove.Asks) == "table" and trove.Asks or {}) do

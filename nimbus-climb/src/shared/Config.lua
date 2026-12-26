@@ -837,7 +837,7 @@ Config.Daily = {
 -- The Sky Trove (spec 5.3 / 13b.5): the lobby chest in the old Item Shop stall's place that pays once per account for a
 -- verified group join (Player:IsInGroupAsync once per server visit, only after the client's PromptJoinAsync said Joined).
 Config.Trove = {
-	GroupId = 0, -- the owner's Roblox group id; 0 = "Coming soon", no JOIN button (the Studio preview renders the row as PREVIEW)
+	GroupId = 0, -- the owner's Roblox group id; 0 = "Coming soon", no JOIN button, no FREE GIFT board (the Studio preview renders the row as PREVIEW)
 	PromptRange = 10, -- studs: the chest's ProximityPrompt ("Sky Trove" / "Open")
 	Slack = 6, -- studs past PromptRange the server still accepts an Open (16 in all)
 	Cooldown = 5, -- seconds between two Opens / Joined of one player
