@@ -51,7 +51,8 @@ to pass: a target that can't be met goes in the final report.
 
 - **Closed after a win (owner decision 66, 2026-12-26).** While the saved 20 minute clock runs the server lets that player into no fight:
   not through the gate, not by a dare, for any tier or boss (`Raid.closedFor` in `BattleService.EnterRaid`). It is the reward clock itself, no new
-  save field. The gate, the dare panel and the Raid page show it live; watching stays free. A loss, leaving, a timeout or a kill
+  save field. A player refused for the clock who stays in the gate is taken in once when it reaches 0 (no toast before; not after a step out,
+  a respawn or a fight). The rule needs `BattleService.PayRaidRewards` at its default (true). The gate, the dare panel and the Raid page show it live; watching stays free. A loss, leaving, a timeout or a kill
   without one hit never starts it. A win while the clock already runs (another server's save merged in during the fight) pays nothing and does
   not start it again: the raid opens when the first clock ends.
 - **Reward limit survives server hops.** The 20 minute limit is saved on the player's data (merged across servers by maximum). A win starts it.

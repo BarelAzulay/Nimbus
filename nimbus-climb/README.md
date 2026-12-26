@@ -1408,7 +1408,7 @@ It is brutal on purpose. With a team near the top of a tier a solo win is rare (
 their fights, eight teams about 85 %, and group fights, won or lost, take 2 to 4 minutes. Everyone leaving or getting knocked out ends the
 fight and resets the boss. After a kill that tier's boss is **back in 60 seconds** (the gate says so; the other tiers are not
 affected). **After a win the raid is closed for you for 20 minutes** (every tier, every boss, also after moving to another server):
-the gate, the dare panel and the Raid page say *You beat the boss! Come back in 19:32* and count down, and it opens again by itself.
+the gate, the dare panel and the Raid page say *You beat the boss! Come back in 19:32* and count down, and it opens again by itself. Whoever waits in the gate walks in by themselves when the clock reaches 0.
 Watching from the stands stays free, and the other players' gate is not affected. A loss, leaving or running out of time never
 closes it: try again as soon as the boss is there. The loss reward pays at most **once per 5 minutes**. A player whose pets never
 hit the boss gets no reward for the kill, so the raid stays open for them.

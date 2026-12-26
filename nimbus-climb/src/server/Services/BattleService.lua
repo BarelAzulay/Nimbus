@@ -97,7 +97,8 @@
 --   * Raid (spec 2026-11-01): one boss is always there (St.raidBoss; EventService's rotation changes it) and each fight tier has at
 --     most one fight, St.raids[tierId] = { Tier, Id, BossId, Battle, Floor, Pocket, PocketIndex, CreatedAt }. A player walks into
 --     ArenaInfo.Gate (the gate poll, C.RAID_GATE_POLL: EnterRaid(player) for their own tier, once per walk-in: whoever stays in the gate
---     must step out first, a release or a refusal keeps them out for C.RAID_GATE_COOLDOWN s) or dares a higher tier ("RaidDare" within
+--     must step out first, a release or a refusal keeps them out for C.RAID_GATE_COOLDOWN s; the one exception: who was refused for their
+--     win clock and waits there is taken in once when it reaches 0) or dares a higher tier ("RaidDare" within
 --     C.RAID_DARE_RANGE of the gate). The first of a tier creates
 --     the BattleSim (RaidTier = tierId, the boss HP of BattleCatalog.BossHp for the tier), later ones AddTeam, up to Raid.MaxRaiders;
 --     everyone stands on the fight's rim at their team's place. The fight takes the real floor when it is free, else a pocket
@@ -267,7 +268,8 @@
 --     player's damage share scaled to the fight's tier, BattleCatalog.RaidTier(share, won, tierId): Tokens, Xp, a GemChance of Gems
 --     and an EventPetChance of an event pet; Raids + 1, RaidBestDamage. The reward clocks live on the Battle record (saved, merged
 --     across servers by maximum): a paid win stamps RaidRewardAt and closes the raid for that player for Raid.RewardMinutes (Raid.closedFor in
---     EnterRaid: the gate, every dare; owner decision 66). A win while the clock runs all the same (it was stamped during the fight: another
+--     EnterRaid: the gate, every dare; owner decision 66; this needs PayRaidRewards at its default true: with false nothing in this file
+--     stamps the clock, so a win would close nothing). A win while the clock runs all the same (it was stamped during the fight: another
 --     server's save merged in late) = Tier "Cooldown" + AgainIn, nothing paid, the clock not restarted; a paid loss stamps RaidLossAt, pays again after Raid.LossMinutes and never touches the win clock.
 --     No free pet (evolved forms, the owner's choice 2026-11-02): a player whose team was retreated for over half of ITS OWN time in the fight
 --     (Result().Retreated / Fought, so a late joiner is judged on the seconds it was there) keeps the win's medal, Tokens, XP, Gems and the win
@@ -284,7 +286,7 @@
 --   EventService.RaidFloorStarted({ Kind, BossId, Name, BattleId, Tier, Source = "floor" }) (the server-wide sky and the boards follow the floor
 --   fight); BattleEnded fires once per fight (Mode "Raid", Reason "BossDown" | "Wipe" | "Timeout" | "Abandoned", RaidTier, RaidFloor) after the
 --   rewards were paid: result.Rewards[userId] holds each fighter's medal (do not pay them again, or set
---   BattleService.PayRaidRewards = false). The fight runs on the boss's own clock; EndRaids() ends the running fights at once as a timeout.
+--   BattleService.PayRaidRewards = false: that payer must then stamp RaidRewardAt for the winners itself, or a win closes no raid). The fight runs on the boss's own clock; EndRaids() ends the running fights at once as a timeout.
 --   Double Rewards: SetDoubleRewards(true, seconds) /
 --   SetDoubleRewards(false), or EventService.IsDoubleRewards() -> bool (also IsDoubleActive, DoubleRewardsActive, IsDouble,
 --   GetDouble() -> { Active }, EventService.Double = { Active }), or the workspace attribute DoubleRewards.
@@ -307,7 +309,7 @@ local BattleService = {}
 BattleService.BattleEnded = Util.Signal() -- Fire(battleId, result) once per battle, after the rewards were paid
 BattleService.BattleStarted = Util.Signal() -- extra: Fire(battleId, { Mode, Players = {userId...}, Level, BossId })
 BattleService.RaidJoined = Util.Signal() -- extra: Fire(player, battleId, tierId)
-BattleService.PayRaidRewards = true -- extra: EventService may set false to pay the raid tiers itself
+BattleService.PayRaidRewards = true -- extra: EventService may set false to pay the raid tiers itself. Keep it true: payRaid stamps the win clock that closes the raid (owner decision 66)
 -- team balance: why a battle is refused (keyed by the `why` of DataService.ActiveTeamKeys); never a silent fill
 BattleService.TEAM_REFUSALS = {
 	Empty = "Your team is empty: open Pets and put a pet in it",
@@ -454,7 +456,7 @@ local St = {
 	raidClosed = {}, -- [tierId] = os.clock() until which that tier's boss is away (after a kill)
 	raidFloorHiddenUntil = nil, -- os.clock() until which the idle floor boss is hidden (after a kill on the floor)
 	gateCooldown = {}, -- [Player] = os.clock() until which the gate leaves the player alone
-	gateHeld = {}, -- [Player] = true: stands in the gate and has had their try (or fought there): they step out before it asks again
+	gateHeld = {}, -- [Player] = true: stands in the gate and has had their try (or fought there): they step out before it asks again. "clock": refused for their win clock: one more try when it is 0
 	ringBusy = {}, -- [ringIndex] = battleId | os.clock() of release
 	pocketBusy = {}, -- [pocketIndex] = battleId
 	invitesFrom = {}, -- [fromUserId] = invite
@@ -4551,7 +4553,9 @@ function Raid.insideGate(gate, position)
 end
 
 -- the walk-through: a free player who walks into ArenaInfo.Gate goes into their own tier's fight, or gets one refusal toast. Only walking in
--- counts: nobody re-enters by standing there, and a fighter standing there when their fight ends opens no new one
+-- counts: nobody re-enters by standing there, and a fighter standing there when their fight ends opens no new one. (hc-battle1) The one
+-- exception: who was refused for their win clock and stays in the gate gets ONE more try when it is 0 (the tag over them then says
+-- "Walk through to fight"), at once and with no toast before it; a step out, a respawn or a fight takes that try away
 function Raid.gatePoll()
 	local info = arena()
 	local gate = info and info.Gate
@@ -4565,10 +4569,13 @@ function Raid.gatePoll()
 			St.gateHeld[player] = nil
 		elseif St.battleOf[player] or St.ringRuns[player] then
 			St.gateHeld[player] = true
-		elseif not St.gateHeld[player] and t >= (St.gateCooldown[player] or 0) then
+		elseif (St.gateHeld[player] == "clock" and not Raid.closedFor(player)) or (not St.gateHeld[player] and t >= (St.gateCooldown[player] or 0)) then
 			St.gateHeld[player] = true
 			local ok, why, kind = BattleService.EnterRaid(player)
 			if not ok then
+				if kind == "info" then -- (only Raid.closedFor's win clock says "info")
+					St.gateHeld[player] = "clock"
+				end
 				St.gateCooldown[player] = now() + C.RAID_GATE_COOLDOWN
 				notify(player, why, kind or "bad", 3)
 			end

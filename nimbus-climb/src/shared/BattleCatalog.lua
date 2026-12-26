@@ -2168,7 +2168,7 @@ BattleCatalog.Raid = {
 	LossTokens = 25,
 	LossXp = 20,
 	ReturnSeconds = 60, -- a tier's fight is closed this long after a kill
-	RewardMinutes = 20, -- a win pays once per this, per player (saved)
+	RewardMinutes = 20, -- after a paid win the raid is closed for that player this long: no fight, every tier and boss, on every server (saved; owner decision 66)
 	LossMinutes = 5, -- the loss reward pays once per this, per player (saved)
 	MaxRaiders = 8, -- per fight
 }

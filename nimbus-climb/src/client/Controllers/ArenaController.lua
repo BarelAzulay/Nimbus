@@ -2565,9 +2565,10 @@ local function buildArena()
 		local closed = (raid and tier and type(raid.Closed) == "table" and arenaSeconds(raid.Closed[tier.Id])) or 0
 		local mine = tier and type(fights[tier.Id]) == "table" and fights[tier.Id] or nil
 		if raidWinIn() > 0 then
-			-- closed after my win: the reward line right above says when to come back; a friends' fight on my tier still reads LIVE
+			-- closed after my win: the reward line right above says when to come back; a friends' fight on my tier still reads LIVE.
+			-- CLOSED, not "beaten": the boss named beside the chip rotates while I wait, so it can be one I never fought
 			PixelIcon.Mark(ui.BossLine, nil)
-			ui.BossState.Text = mine and (mine.Enraged and "ENRAGED" or "LIVE") or "BEATEN"
+			ui.BossState.Text = mine and (mine.Enraged and "ENRAGED" or "LIVE") or "CLOSED"
 			paintPill(ui.BossState, mine and C.Boss or C.Down)
 			ui.BossLine.Text = "You can still watch the fights from the stands."
 		elseif closed > 0 then

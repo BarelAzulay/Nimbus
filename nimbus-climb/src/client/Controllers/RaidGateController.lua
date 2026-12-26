@@ -941,16 +941,18 @@ function H.heartbeat()
 	-- A, owner decision 23) The rows' form too (built, tight, the scrolling view's rows): a turn 640x360 -> 844x390 lands on
 	-- the rows as built, and back on the tight rows, as a fresh open there lays them out; laid out again only when the
 	-- decision changes
-	local gw = U.GiveWay
-	-- (hc-battle1) ... and when my win clock starts or runs out with the panel open
-	local turned = gw ~= nil and H.formKey(H.decide(gw.Count, gw.LegendH, H.roomH())) ~= gw.Key
-	if S.Open and U.List and (turned or (U.WinClock ~= nil) ~= (RaidGateController.WinIn() > 0)) then
-		H.safe("fill", H.fillRows)
-		if U.Dock and U.Dock.Refresh then
-			H.safe("dock", U.Dock.Refresh)
+	-- (hc-battle1) ... and when my win clock starts or runs out with the panel open. A closed panel measures nothing
+	if S.Open and U.List then
+		local gw = U.GiveWay
+		local turned = gw ~= nil and H.formKey(H.decide(gw.Count, gw.LegendH, H.roomH())) ~= gw.Key
+		if turned or (U.WinClock ~= nil) ~= (RaidGateController.WinIn() > 0) then
+			H.safe("fill", H.fillRows)
+			if U.Dock and U.Dock.Refresh then
+				H.safe("dock", U.Dock.Refresh)
+			end
+		elseif U.WinClock then
+			H.safe("closed", H.tickClosed)
 		end
-	elseif S.Open and U.WinClock then
-		H.safe("closed", H.tickClosed)
 	end
 	if now >= S.TagAt then
 		S.TagAt = now + K.TAG_EVERY
