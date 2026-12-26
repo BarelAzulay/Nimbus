@@ -396,6 +396,60 @@ python3 tools/render_model.py module:server/Services/LobbyBuilder:Build -o any.p
 * Balls and cylinders are drawn as polyhedra and textured materials (Grass, Cobblestone...) as flat colour, so the
   render shows shapes, colours and proportions, not Roblox's exact lighting.
 
+## Melee films: `film_melee.py` (the attack as the game really plays it, without Studio)
+
+One scripted fight on the real client code (`BattleController`, `AttackFx`, `PetPoses`, `PetBuilder`, `BattleSim`) in the
+mock, written down frame by frame and drawn as a film: 960 x 540 from the player's camera, a side strip, the caption (with
+what was set up for the film) and a line of the bites; once at full speed, once at half. PLAN_melee1.md 4.1 to 4.4.
+
+    py -3.12 tools/film_melee.py --list
+    py -3.12 tools/hc_run.py --lane hc-melee-film --log LOG -- py -3.12 tools/film_melee.py s1_small_quick
+
+Out (default `.superpowers/held-calls/evidence/melee1/film` of the main checkout, `--out DIR`): `<scene>_<tag>.mp4`, `.gif`,
+`.json` (per bite: where the mouth is, the run, the HP share, when each effect piece shows; flashes a second, HP start and
+end), `sheets/` (pictures out of the finished film), `logs/<scene>_<tag>.bites.txt` and `.probe.txt`, `dump/`.
+About 1.5 minutes and under 1 GB a film (the crowd about 4 minutes); the first film of a pet also builds its meshes.
+
+**Another look** (a prototype branch, a knob): film that branch's game code with this tool.
+
+    ... film_melee.py s2_big_titan_behind --src <other worktree>/nimbus-climb --tag pounce --set Battle.Feel.Melee.Style=Pounce
+
+`--tag` names the files and stands in the caption; `--set` changes a `Config` value before any game code loads. The same
+scene name gives the same seed, pets, camera and delay, so the films can be laid side by side. The length changes nothing:
+the first 6 s of a 20 s run are the 6 s film, line for line.
+`--stills 1.4,1.5` draws only those moments (`stills/*.png`); `--stage dump --secs 20 --tag long` only writes the bites.
+
+**Is the film true?** On a local copy put `tools/film_probe.client.lua` in StarterPlayerScripts (as a LocalScript), play the
+same pets, paste the Output into a text file, then:
+
+    py -3.12 tools/hc_run.py --lane hc-melee-film --log LOG -- py -3.12 tools/film_melee.py s2_big_titan_behind --stage dump --secs 20 --tag long
+    py -3.12 tools/film_compare.py <film>/logs/s2_big_titan_behind_long.probe.txt studio.txt
+
+(A duel ends when the enemy falls, scene 7's after about twelve bites: add `--bites 10`. Play the same pet, evolution and level as
+`film_scenes.py` says: two pets of about one size also pass, the check cannot tell a wrong pet.)
+It prints bite by bite and ends with PASS (0), NOT TRUE (1) or OPEN (3: something was not measured). The tool runs that same
+script inside the mock with every film, so both sides are told by one ruler (`logs/*.probe.txt`; it also equals the film's own `*.bites.txt`).
+
+| File | Does |
+|---|---|
+| `film_scenes.py` | the scenes: pets, distances, camera, delay, fps |
+| `film_dump.lua` | plays the fight, writes parts, effects, numbers, bars; changes nothing in the game |
+| `film_meshes.py` | the shipped meshes' triangles from the kit without Blender; refuses a key whose contentHash is not the game's |
+| `film_draw.py`, `film_raster.lua` | camera, light, particles by Roblox's rules, words; the pixel loops (LuaJIT) |
+| `film_compare.py` | a film's bites against the Studio probe's log |
+| `test_film_melee.py` | 29 tests of the above: `py -3.12 tools/test_film_melee.py` |
+
+True to the game: positions, poses, timing, effect pieces and their settings, meshes, camera, hit flash, where the fight
+starts, and every number: HP, damage, shields and chances are `BattleSim`'s for these pets at these levels, nothing is
+refilled or stretched (one bite takes about 0.6 % of a Mid Titan, so its bar hardly moves in 6 s: that is the game). A boss's
+bar shows how many blocks the HUD has lit and its words; its frame is plain.
+Set up, and said in each film's caption (`film_scenes.staged`): the boss's own area attacks and helpers are held back; special
+meters stay empty, except in scene 6, where one real special is cast (Thorns: the bear's own shield; Double strike: the fox
+carries the unicorn's Haste, which in the game only a fused pet can: no melee pet has it by itself).
+Not the game: light and brightness (a simple daylight), Neon glow, the arena and its floor pattern, the avatar, sounds,
+the exact random spot of a single particle. The camera is one fixed choice; from behind, a boss's damage numbers pop above the
+picture (`s2_big_titan_45` looks from lower down and shows them).
+
 ## GUI renderer: see the 2D UI without Studio
 
 `render_gui.py` boots the **real** client (`Main.client.lua` and every controller) in the same lupa + `robloxmock.lua`
