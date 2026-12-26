@@ -2834,6 +2834,14 @@ function Me.FighterTarget(B, u, x, z, now, dt)
 	local dx, dz = server.X - rp.X, server.Z - rp.Z
 	local d = sqrt(dx * dx + dz * dz)
 	local k = max(0, 1 - d / K.BLEND_DIST)
+	if d > 16 then
+		-- (hc-pets1) out there it needs no room from me, and its place beside me is free for the others
+		if u.wall then
+			u.wall.X, u.wall.At = nil, nil
+		end
+		u.shift = nil
+		return server, K.FOLLOW_LERP, rcf, d
+	end
 	-- (hc-pets1) the way out: where the server has it, seen from me; on my own spot its rest side
 	local rx, rz, reach = Me.Rest(B, u, root, K.FIGHTER_SIDE, now, dt)
 	local ux, uz = dx + rx * 2 * k, dz + rz * 2 * k

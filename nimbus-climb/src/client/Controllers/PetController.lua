@@ -255,7 +255,7 @@ local P4K = {
 -- bug batch 2 #7 (the player: "when a player sits on [a bench] the pets sit on the ground"): the settle-while-sitting
 -- tuning and helpers. The pose numbers are HomeFx's nap pose (G.LIE_ANGLE, G.SLEEP_ANIM), copied: HomeFx is not required.
 local SIT = {
-	AHEAD = 3.5, -- studs from the owner's root to the near edge of a pet (hc-pets1: was 2.2, 0.7 from the knees)
+	AHEAD = 3.2, -- studs from the owner's root to the near edge of a pet (hc-pets1: was 2.2, 0.7 from the knees)
 	GAP = 0.5, -- studs between two pets of the row
 	LIE_ANGLE = 1.35, -- HomeFx G.LIE_ANGLE: radians a resting pet rolls onto its side
 	ANIM_FLAP = 0.15, -- HomeFx G.SLEEP_ANIM = { Flap = 0.15 }
@@ -612,7 +612,7 @@ local function buildModel(f, p)
 	h = h or 2.7
 	p.height = h
 	local okLook, look = pcall(PetSpace.Look, hkey, model, BUILD_OPTS.Scale)
-	p.edge, p.big = okLook and look.Edge or nil, okLook and look.Big or nil
+	p.edge, p.big, p.half = okLook and look.Edge or nil, okLook and look.Big or nil, okLook and look.Half or nil
 	p.shown = 1 -- (a fresh model has its built size: P4.fitSize draws it at p.k before the next frame)
 	-- bug batch 2 #7: the lying low point, measured on the fresh model (wings / tail at rest), once per key|stage
 	local lo = SIT.lows[hkey]
@@ -1307,7 +1307,7 @@ function P4.offWall(f, p, now, dt, rootPos, wx, wz)
 		params.FilterDescendantsInstances = { f.char, petsFolder }
 	end
 	local reach = sqrt(wx * wx + wz * wz)
-	local turn = PetSpace.Turn(p.wall, now, dt, rootPos, wx / reach, wz / reach, reach, p.r, params, f.walls)
+	local turn = PetSpace.Turn(p.wall, now, dt, rootPos, wx / reach, wz / reach, reach, p.half and p.half * p.k or p.r, params, f.walls)
 	if turn == 0 then
 		return wx, wz
 	end

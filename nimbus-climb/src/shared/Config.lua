@@ -536,7 +536,7 @@ Config.Pets = {
 	-- Pets never change run speed or jump power (courses are validated against Config.Physics).
 	PerkCaps = { MaxHealth = 0.5, TokenBonus = 1.0, StaminaRegen = 0.6, CheckpointHeal = 1.0 },
 	-- (hc-pets1, owner word 68) the room between a player and their pets, in studs, measured from the pet's EDGE (client/
-	-- PetSpace.lua; looks only). Body: the player as a circle. Gap: the clear gap at rest. Min: never less while moving.
+	-- PetSpace.lua; looks only). Body: the player as a circle. Gap: the clear gap at rest, the wings at their widest. Min: never less while moving.
 	-- Pets: between two pets. FightShift: a fighting pet the player stands on is drawn at most this far off its real spot
 	-- (what looks in reach stays in reach)
 	Space = { Body = 1.5, Gap = 2.5, Min = 2, Pets = 0.4, FightShift = 4 },

@@ -6,8 +6,8 @@
 -- player) and the player's body is Config.Pets.Space.Gap at rest, and never under Space.Min while anything moves.
 --
 --   PetSpace.Outline(model) -> outline        how far the drawn parts reach from the pivot in 16 directions on the floor
---                                              plane, the wings halfway between rest and the widest of a beat
---   PetSpace.Look(id, model, scale) -> { Edge = its Outline, Half = half its width, Big = its longest side }, all at scale 1,
+--                                              plane, the wings at the widest of a beat
+--   PetSpace.Look(id, model, scale) -> { Edge = its Outline, Half = its farthest reach, Big = its longest side }, all at scale 1,
 --                                              measured once per id ("key|stage") on a model fresh from PetBuilder.Build
 --   PetSpace.Known(id) -> look | nil
 --   PetSpace.Edge(outline, yaw, dx, dz[, k])  -> studs from the pivot to the edge toward the world direction (dx, dz) (a unit
@@ -96,16 +96,10 @@ function PetSpace.Outline(model)
 			end
 		end
 	end
-	if #moving > 0 then
-		local wide = table.clone(out)
-		for i = 1, BEAT do
-			PetBuilder.Animate(model, 1 + i / BEAT * 0.5)
-			for _, part in ipairs(moving) do
-				reach(wide, inv, part)
-			end
-		end
-		for i = 1, DIRS do
-			out[i] = (out[i] + wide[i]) / 2
+	for i = 1, #moving > 0 and BEAT or 0 do
+		PetBuilder.Animate(model, 1 + i / BEAT * 0.5)
+		for _, part in ipairs(moving) do
+			reach(out, inv, part)
 		end
 	end
 	return out
@@ -116,9 +110,10 @@ function PetSpace.Look(id, model, scale)
 	local look = looks[id]
 	if not look then
 		local size = model:GetExtentsSize() / scale
-		look = { Edge = PetSpace.Outline(model), Half = max(size.X, size.Z) / 2, Big = max(size.X, size.Y, size.Z) }
+		look = { Edge = PetSpace.Outline(model), Half = 0, Big = max(size.X, size.Y, size.Z) }
 		for i = 1, DIRS do
 			look.Edge[i] = look.Edge[i] / scale
+			look.Half = max(look.Half, look.Edge[i])
 		end
 		looks[id] = look
 	end

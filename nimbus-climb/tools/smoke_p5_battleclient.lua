@@ -900,13 +900,15 @@ S.client_p5models = guarded("client_p5models", function()
 	local simF = d:unit(fid)
 	local server = d.zoneCF:PointToWorldSpace(Vector3.new(simF.x, 0, simF.z))
 	if root then
-		-- my character stands where the server fighter is: the pet floats at my shoulder
+		-- my character stands where the server fighter is: the pet floats beside me (hc-pets1, owner word 68: clear of my body,
+		-- at most Config.Pets.Space.FightShift off its real spot; was my shoulder, (1.8, 0.5, 0.6), inside a bigger pet)
 		root.CFrame = CFrame.new(server + Vector3.new(0, 3, 0))
 		H.step(30, 1 / 30)
 		local info = BC.GetUnit(fid)
-		local shoulder = root.CFrame:PointToWorldSpace(Vector3.new(1.8, 0.5, 0.6))
-		local gap = info and info.Drawn and (info.Drawn - shoulder).Magnitude or 999
-		T.check(gap < 1.2, "p5 models: my fighter floats at my character's shoulder (1.8, 0.5, 0.6)", H.fmt(gap) .. " studs")
+		local rel = info and info.Drawn and root.CFrame:PointToObjectSpace(info.Drawn) or Vector3.new(0, 99, 0)
+		local gap = math.sqrt(rel.X * rel.X + rel.Z * rel.Z)
+		T.check(gap > 2.5 and gap < 7.5 and rel.X > 1 and abs(rel.Y - 0.5) < 1.2, "p5 models: my fighter floats right of my character at shoulder height, clear of it",
+			H.fmt(gap) .. " studs, right " .. H.fmt(rel.X) .. ", up " .. H.fmt(rel.Y))
 		-- my character runs 12 studs off: the drawn pet follows the SERVER position, not me
 		root.CFrame = CFrame.new(server + Vector3.new(12, 3, 0))
 		H.step(30, 1 / 30)
@@ -915,11 +917,11 @@ S.client_p5models = guarded("client_p5models", function()
 		T.check(toServer < 3.5, "p5 models: beyond 2 studs the drawn fighter follows the server position (what looks in reach is in reach)", H.fmt(toServer) .. " studs from it")
 		root.CFrame = CFrame.new(server + Vector3.new(0, 3, 0))
 		H.step(20, 1 / 30)
-		-- helpers behind me
+		-- helpers at my sides (hc-pets1: was (-2, 1.2, 2), on my back)
 		local hinfo = BC.GetUnit(team.Bench[1])
-		local spotA = root.CFrame:PointToWorldSpace(Vector3.new(-2, 1.2, 2))
-		local hgap = hinfo and hinfo.Drawn and (hinfo.Drawn - spotA).Magnitude or 999
-		T.check(hgap < 1.5, "p5 models: helper A hovers behind me at (-2, 1.2, 2)", H.fmt(hgap) .. " studs")
+		local h = hinfo and hinfo.Drawn and root.CFrame:PointToObjectSpace(hinfo.Drawn) or Vector3.new(0, 99, 0)
+		T.check(h.X < -3.5 and h.X > -8.5 and h.Z > 0 and h.Z < 3 and abs(h.Y - 1.2) < 0.6, "p5 models: helper A hovers left of me, a little back, clear of my body",
+			"right " .. H.fmt(h.X) .. ", up " .. H.fmt(h.Y) .. ", back " .. H.fmt(h.Z))
 		T.check(hinfo and hinfo.Detail == "Low" and BC.GetUnit(fid).Detail == "High", "p5 models: my fighter High, my helpers Low",
 			tostring(BC.GetUnit(fid).Detail) .. " / " .. tostring(hinfo and hinfo.Detail))
 	else
