@@ -1,0 +1,1037 @@
+-- smoke_hc_melee_fix.lua: held-calls lane hc-melee-fix (owner decision 70; .superpowers/held-calls/PLAN_melee1.md sections 2, 3.1 and
+-- the gates of section 5, WAVE_hc-melee-fix.md). Client world, the real BattleController / AttackFx / PetPoses / PetBuilder fed by
+-- a real BattleSim (10 steps a second, its messages 80 ms late), MESH pets from the committed manifests, moving targets, 60 and
+-- 30 frames a second. Nothing of the game is asked how far a bite was: every distance is measured here, on the voxel twin of the
+-- drawn mesh (the part build the mesh was made from) laid on the drawn root, and on a boss's own voxels.
+--   hc_mf_box       F11: Model:GetBoundingBox / GetExtentsSize turn with the PrimaryPart, as the engine's do
+--   hc_mf_bodies    client/PetBodies.lua is what a bake of today's sculpts gives (tools/bake_bodies.py)
+--   hc_mf_bite      G1: the mouth meets the target's body (0.5 short .. 0.25 inside on 95 % of the bites on a standing target, 85 %
+--                   on a moving one, never worse than 1.5, never through)
+--   hc_mf_height    G2: every melee pet at rest 0.55 over the floor, on its paws in the melee move
+--   hc_mf_jumps     G3: no frame moves a pet faster than 1.25 x its pose, no unplanned jump over 0.6 stud
+--   hc_mf_tempo     G7: a slow pet stands at home at least 0.25 s each beat; the old Strike leap nowhere
+--   hc_mf_time      G8: the bite's time is the server's: Melee.In after a fighter's Hit, on the Hit of a computer pet's Windup
+--   hc_mf_cost      G10: no Instance made while pets dash; a mesh body is never measured from its parts
+--   hc_mf_fx_bite   G4 (F4, F5: the effects builder)  the burst at the mouth on the bite, nothing on the enemy before the pet
+--   hc_mf_fx_hp     G5 (F6: the effects builder)      the enemy's HP falls on the bite
+--   hc_mf_fx_raid   G9 (F7: the effects builder)      eight pets on a boss: every bite on its own time
+--   hc_mf_fx_crowd  G6 (F10: the effects builder)     eight pets on a boss: whole-body flashes, floor marks, pieces of my bite
+-- Plain Lua 5.1 syntax only; deterministic (fixed teams and seeds, the mock clock).
+
+local T = SmokeCommon.T
+local guarded = SmokeCommon.guarded
+local S = {}
+if game:GetService("RunService"):IsServer() then
+	return S
+end
+local KC = _G.KC
+local LP = game:GetService("Players").LocalPlayer
+local ME = LP.UserId
+local V3 = Vector3.new
+local fmt, abs, max, min, floor, sqrt, huge = string.format, math.abs, math.max, math.min, math.floor, math.sqrt, math.huge
+local FLOOR = 200
+
+local function mod(top, rest)
+	local inst = Mock.GetPath(ROOTS[top] .. "/" .. rest)
+	local ok, r = pcall(require, inst)
+	return ok and type(r) == "table" and r or nil
+end
+local PB, PC, BB, BS, Config = mod("shared", "PetBuilder"), mod("shared", "PetCatalog"), mod("shared", "BossBuilder"), mod("shared", "BattleSim"), mod("shared", "Config")
+local BCat, PP = mod("shared", "BattleCatalog"), mod("shared", "PetPoses")
+local M = Config.Battle.Feel.Melee
+
+-- the melee pets of the catalog (a new one is covered by itself)
+local function meleePets()
+	local out = {}
+	for _, d in ipairs(PC.Pets) do
+		local st = BCat.UnitStats(d, 20, "Normal", { Evo = 0 })
+		if st and not st.Ranged then
+			out[#out + 1] = d.Id
+		end
+	end
+	return out
+end
+
+local function flat(v)
+	return V3(v.X, 0, v.Z)
+end
+
+----------------------------------------------------------------------------------------------------
+-- the mesh pets (the committed manifests as templates, like tools/film_dump.lua)
+----------------------------------------------------------------------------------------------------
+local function installMeshes(list)
+	local ML = mod("shared", "MeshLibrary")
+	ML._Reset()
+	PB.ClearCache()
+	local root = Instance.new("Folder")
+	root.Name = "MeleeFixMeshes"
+	root.Parent = game:GetService("ReplicatedStorage")
+	local ids, keys = {}, {}
+	for _, e in ipairs(list) do
+		for _, detail in ipairs({ "High", "Low" }) do
+			for _, k in ipairs(PB.MeshKeys(PC.Get(e[1]), { Detail = detail, Evolved = e[2] > 0 and e[2] or nil }) or {}) do
+				if not ids[k] then
+					keys[#keys + 1] = k
+					ids[k] = 7300000 + #keys
+				end
+			end
+		end
+	end
+	ML._Configure({ Root = root, Ids = ids, RetryDelays = { 0.05 } })
+	local folder = Mock.GetPath(ROOTS.shared .. "/MeshManifests")
+	for _, k in ipairs(keys) do
+		local m = folder:FindFirstChild(k)
+		local man = m and require(m)
+		if man then
+			local w = Instance.new("Model")
+			for _, p in ipairs(man.Parts) do
+				local part = Instance.new("MeshPart")
+				part.Name = p.Name
+				part.Size = V3(p.Size[1], p.Size[2], p.Size[3])
+				part.CFrame = CFrame.new(p.Center[1], p.Center[2], p.Center[3])
+				part.Parent = w
+			end
+			local tpl = ML._Fit(k, w)
+			if tpl then
+				tpl:SetAttribute("ML_Status", "ready")
+				tpl.Parent = root
+			end
+		end
+	end
+	ML.Start()
+	Mock.Advance(3)
+	local n = 0
+	for _, k in ipairs(keys) do
+		n = n + (ML.IsReady(k) and 1 or 0)
+	end
+	return function()
+		ML._Reset()
+		PB.ClearCache()
+		root:Destroy()
+	end, n, #keys
+end
+
+----------------------------------------------------------------------------------------------------
+-- measuring: boxes { r, u, l, p, hx, hy, hz } in a frame
+----------------------------------------------------------------------------------------------------
+local LIMBS = { ArmL = true, ArmR = true, WingL = true, WingR = true, TierCrown = true }
+local function boxesOf(model, inv, k)
+	local out = {}
+	for _, d in ipairs(model:GetDescendants()) do
+		if d:IsA("BasePart") and d.Transparency < 1 and d:GetAttribute("PB_G") == nil and d.Name ~= "ShieldCube" and not LIMBS[d.Parent.Name] then
+			local c, s = inv * d.CFrame, d.Size
+			out[#out + 1] = { r = c.RightVector, u = c.UpVector, l = c.LookVector, p = c.Position * k, hx = s.X / 2 * k, hy = s.Y / 2 * k, hz = s.Z / 2 * k }
+		end
+	end
+	return out
+end
+-- the voxel twin of a pet's body mesh: no wings, no accessory (meshes of their own; an evolved form is one mesh)
+local function twinModel(def, evo, detail)
+	local bare, look = {}, {}
+	for k, v in pairs(def.Look or {}) do
+		look[k] = v
+	end
+	if evo == 0 then
+		look.Accessory, look.Wings = nil, nil
+	end
+	for k, v in pairs(def) do
+		bare[k] = v
+	end
+	bare.Look = look
+	return PB.Build(bare, { Parts = true, NoFx = true, Detail = detail, Scale = 1, Evolved = evo > 0 and evo or nil })
+end
+-- its boxes at PB_Scale 1
+local twins = {}
+local function twin(key, evo, detail)
+	local id = key .. "|" .. evo .. "|" .. detail
+	if not twins[id] then
+		local m = twinModel(PC.Get(key), evo, detail)
+		twins[id] = boxesOf(m, m:GetPivot():Inverse(), 1 / (m:GetAttribute("PB_Scale") or 1))
+		m:Destroy()
+	end
+	return twins[id]
+end
+-- the world boxes of a twin on the root frame `cf` at PB_Scale k
+local function placed(list, cf, k)
+	local out = {}
+	for i, b in ipairs(list) do
+		out[i] = { r = cf:VectorToWorldSpace(b.r), u = cf:VectorToWorldSpace(b.u), l = cf:VectorToWorldSpace(b.l), p = cf * (b.p * k), hx = b.hx * k, hy = b.hy * k, hz = b.hz * k }
+	end
+	return out
+end
+local function lowest(list)
+	local lo, hi = huge, -huge
+	for _, b in ipairs(list) do
+		local h = abs(b.r.Y) * b.hx + abs(b.u.Y) * b.hy + abs(b.l.Y) * b.hz
+		lo, hi = min(lo, b.p.Y - h), max(hi, b.p.Y + h)
+	end
+	return lo, hi
+end
+-- the front-most point of the boxes along `dir`
+local function mouthOf(list, dir)
+	local best, at = -huge, nil
+	for _, b in ipairs(list) do
+		local a, c, e = b.r:Dot(dir), b.u:Dot(dir), b.l:Dot(dir)
+		local d = b.p:Dot(dir) + abs(a) * b.hx + abs(c) * b.hy + abs(e) * b.hz
+		if d > best then
+			best = d
+			local function s(v)
+				return abs(v) < 0.02 and 0 or (v > 0 and 1 or -1)
+			end
+			at = b.p + b.r * (s(a) * b.hx) + b.u * (s(c) * b.hy) + b.l * (s(e) * b.hz)
+		end
+	end
+	return at
+end
+-- from point `m` along `dir` to the first surface of the boxes inside a 1.2-stud square round it (minus = the point is past
+-- it); nil = nothing there
+local function gapTo(list, m, dir)
+	local lat = V3(-dir.Z, 0, dir.X)
+	local best = nil
+	for _, b in ipairs(list) do
+		local reach = b.hx + b.hy + b.hz + 1
+		local rel = b.p - m
+		if abs(rel:Dot(lat)) < reach and abs(rel.Y) < reach then
+			for i = -2, 2 do
+				for j = -2, 2 do
+					local o = m + lat * (0.3 * i) + V3(0, 0.3 * j, 0) - b.p
+					local t0, t1 = -huge, huge
+					for ax = 1, 3 do
+						local v = (ax == 1 and b.r) or (ax == 2 and b.u) or b.l
+						local h = (ax == 1 and b.hx) or (ax == 2 and b.hy) or b.hz
+						local a, d = o:Dot(v), dir:Dot(v)
+						if abs(d) < 1e-6 then
+							if abs(a) > h then
+								t0, t1 = 1, 0
+							end
+						else
+							local p, q = (-h - a) / d, (h - a) / d
+							t0, t1 = max(t0, min(p, q)), min(t1, max(p, q))
+						end
+					end
+					if t1 >= t0 and (not best or t0 < best) then
+						best = t0
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+----------------------------------------------------------------------------------------------------
+-- one fight. o = { tag, mode, my, myEvo, foe, foeEvo, foeLevel, foes, boss, allies, speed, start, foeZ, trainer, fps, secs,
+-- delay, still (the enemy does not walk or strike), angle (where round the enemy my pet starts) }
+-- -> { units = { [id] = { key, evo, side, mine, k, frames = { { t, cf, base, name, p, state, hp } } } }, dashes, plays, flash .. }
+----------------------------------------------------------------------------------------------------
+local kept = {}
+local function fight(o)
+	if kept[o.tag] then
+		return kept[o.tag]
+	end
+	local BC, AF = mod("client", "Controllers/BattleController"), mod("client", "Controllers/AttackFx")
+	local list = { { o.my, o.myEvo or 0 } }
+	for _, a in ipairs(o.allies or {}) do
+		list[#list + 1] = a
+	end
+	if o.foe then
+		list[#list + 1] = { o.foe, o.foeEvo or 0 }
+	end
+	local undo, ready, total = installMeshes(list)
+	T.check(ready == total and total > 0, "mf " .. o.tag .. ": (setup) every pet is a mesh pet", fmt("%d of %d meshes", ready, total))
+	AF.SetQuality("High")
+	math.randomseed(13)
+	local id = "mf_" .. o.tag
+	local function pets(key, evo, train)
+		return { { Key = key, PetId = key, Level = o.level or 60, Evo = evo or 0, Tier = "Normal", Slot = 1, Train = train } }
+	end
+	local teams = { { Owner = ME, Side = 1, Pets = pets(o.my, o.myEvo, o.speed and { Speed = o.speed, Physique = 0, Ability = 0, Defense = 0 } or nil), Auto = false } }
+	for i, a in ipairs(o.allies or {}) do
+		teams[#teams + 1] = { Owner = 100 + i, Side = 1, Name = "Friend " .. i, Auto = false, Pets = pets(a[1], a[2]) }
+	end
+	if o.mode == "Duel" then
+		local fp = pets(o.foe, o.foeEvo)
+		fp[1].NoSpecial = true
+		teams[#teams + 1] = { Owner = "npc", Side = 2, Npc = true, Specials = false, Pets = fp }
+	end
+	local sim = assert(BS.new({ Mode = o.mode, Seed = o.seed or 13, Id = id, TimeLimit = 300, Teams = teams, Boss = o.boss, RaidTier = o.boss and "Mid" or nil }))
+	if o.mode == "Dungeon" then
+		local spawn = {}
+		for i = 1, o.foes or 1 do
+			spawn[i] = { Key = o.foe, PetId = o.foe, Level = o.foeLevel or 20, Evo = o.foeEvo or 0, Wild = true, NoSpecial = true, Slot = i }
+		end
+		sim:SpawnEnemies(spawn, { Wave = 1, Anchor = { 0, 0 } })
+	end
+	local foeZ = o.foeZ or 0
+	for i, tm in ipairs(sim.teams) do
+		local f = tm.fighter
+		if f and type(tm.owner) == "number" then
+			local k = (i == 1) and 0 or ((i % 2 == 0) and 1 or -1) * floor(i / 2)
+			local a = k * 0.42 + (o.angle or 0)
+			f.x, f.z = math.sin(a) * (o.start or 34), foeZ + math.cos(a) * (o.start or 34)
+			f.px, f.pz = f.x, f.z
+			tm.wantX, tm.wantZ = f.x, f.z
+		end
+	end
+	local n2 = 0
+	for _, u in ipairs(sim.units) do
+		if u.side == 2 then
+			n2 = n2 + 1
+			u.x, u.z = floor(n2 / 2) * 4 * (n2 % 2 == 0 and 1 or -1), foeZ
+			u.px, u.pz = u.x, u.z
+		end
+	end
+	local function hold()
+		for _, u in ipairs(sim.units) do
+			-- (nobody falls: the bites are the subject; the damage itself is the sim's)
+			u.maxHp, u.hp = max(u.maxHp, 1e6), max(u.hp, 9e5)
+			u.meter = 0
+			if u.side == 2 and u.attacks then
+				for _, e in ipairs(u.attacks) do
+					e.nextAt = huge -- (no area attack of a boss)
+				end
+			end
+			if u.wavesDone then
+				for i = 1, 12 do
+					u.wavesDone[i] = true
+				end
+			end
+			if o.still and u.side == 2 then
+				u.nextAttack, u.moveSpeed = huge, 0
+			end
+		end
+		for _, tm in ipairs(sim.teams) do
+			tm.elementReadyAt = huge
+		end
+	end
+	hold()
+	local p = sim:Describe()
+	p.BattleId = id
+	p.Zone = { CFrame = CFrame.new(0, FLOOR, 0), Size = V3(p.Zone.X, 30, p.Zone.Z), X = p.Zone.X, Z = p.Zone.Z }
+	p.Names = { [tostring(ME)] = LP.Name }
+	for i = 1, #(o.allies or {}) do
+		p.Names[tostring(100 + i)] = "Friend " .. i
+	end
+	p.Side, p.Spectator, p.T = 1, false, sim:Time()
+	if o.mode == "Raid" then
+		p.Raid = { Tier = "Mid", Pocket = false, BossId = o.boss }
+	elseif o.mode == "Dungeon" then
+		p.Dungeon = { Floor = 2, Room = 1, Wave = 1, Waves = 3, Name = "Ember Hall", Element = "Flame" }
+	end
+	local team = sim:TeamOf(ME)
+	p.Team = { Fighter = team.Fighter, Bench = team.Bench, Lives = team.Lives, Speed = team.Speed, Cooldowns = { Element = 0, Dash = 0, Swap = 0, Buff = {} } }
+	local ground = Instance.new("Part")
+	ground.Name, ground.Anchored, ground.Size, ground.CFrame = "MeleeFixFloor", true, V3(400, 2, 400), CFrame.new(0, FLOOR - 1, 0)
+	ground.Parent = workspace
+	local root = Mock.GetRoot(LP)
+	local at = o.trainer or { 18, 9 }
+	local trainer = V3(at[2], FLOOR + 3, foeZ + at[1])
+	local function seat()
+		root.CFrame = CFrame.lookAt(trainer, V3(trainer.X, trainer.Y, trainer.Z - 10))
+	end
+	seat()
+	LP:SetAttribute("InBattle", id)
+	KC.toClient("BattleState", "Start", p, id)
+
+	local log = { o = o, units = {}, dashes = {}, plays = {}, flash = {}, pops = {}, emits = {}, fps = o.fps or 60, bossTint = 0, bossFrames = 0, marks = 0, discs = {} }
+	local bases, posed = {}, {}
+	-- spies: they only write down what the client does
+	local rDash, rPlay, rPose = AF.Dash, AF.Play, AF.Pose
+	AF.Dash = function(unit, src, tgt, landAt, now, opts)
+		local st = AF.DashState(unit)
+		local r = rDash(unit, src, tgt, landAt, now, opts)
+		log.dashes[#log.dashes + 1] = { unit = unit, to = tgt and tgt.Unit, land = landAt, now = now, ok = r, state = st, mine = opts and opts.Mine }
+		return r
+	end
+	AF.Play = function(c)
+		local r = rPlay(c)
+		local e = { t = os.clock(), unit = type(c.From) == "table" and c.From.Unit, attack = c.Attack, twist = c.Twist, due = c.DueAt, dashed = c.Dashed == true, ok = r }
+		local live = AF._Live()
+		local eff = r and live[#live] or nil
+		e.items = {} -- (copied: a finished effect gives its pieces back)
+		for i, it in ipairs(eff and eff.Items or {}) do
+			local x = { kind = it.Kind, t0 = eff.Start + (it.T0 or 0), t1 = eff.Start + (it.T1 or 0), em = it.Kit and it.Kit.Em, d = it.D or 0 }
+			e.items[i] = x
+			if x.kind == "Disc" and x.d >= 3 then
+				log.discs[#log.discs + 1] = x
+			end
+		end
+		log.plays[#log.plays + 1] = e
+		return r
+	end
+	AF.Pose = function(unit, base, ...)
+		bases[unit], posed[unit] = base, os.clock()
+		return rPose(unit, base, ...)
+	end
+	local Fx = BC._Fx
+	local rFlash, rPop = Fx.Flash, Fx.Pop
+	Fx.Flash = function(u, ...)
+		log.flash[#log.flash + 1] = { t = os.clock(), unit = u and u.id }
+		return rFlash(u, ...)
+	end
+	Fx.Pop = function(u, ...)
+		log.pops[#log.pops + 1] = { t = os.clock(), unit = u and u.id }
+		return rPop(u, ...)
+	end
+	Mock.OnEmit = function(em, count)
+		local h = em.Parent
+		if h and (count or 1) > 0 then
+			log.emits[#log.emits + 1] = { t = os.clock(), em = em, at = h:IsA("Attachment") and h.WorldPosition or h.Position }
+		end
+	end
+
+	-- a bite in the frame it lands: measured now (a boss moves its body on)
+	local function measure(d, now)
+		local a, v = log.units[d.unit], log.units[d.to]
+		if not (a and v and a.last and v.last and a.last.t == now and v.last.t == now) then
+			return
+		end
+		local mine = placed(twin(a.key, a.evo, a.detail), a.last.cf, a.k)
+		local his = v.boss and boxesOf(v.model, CFrame.new(), 1) or placed(twin(v.key, v.evo, v.detail), v.last.cf, v.k)
+		local way = flat(v.last.cf.Position - (a.last.base or a.last.cf.Position))
+		local dir = way.Magnitude > 0.05 and way.Unit or a.last.cf.LookVector
+		local m = mouthOf(mine, dir)
+		local _, hi = lowest(his)
+		d.mouth, d.gap, d.over, d.feet = m, gapTo(his, m, dir), m.Y - hi, lowest(mine) - FLOOR
+		d.through = (v.last.cf.Position - a.last.cf.Position):Dot(dir) < 0
+		d.rest, d.boxes = way.Magnitude, mine
+		-- a moving target: it walks, or it is on a run of its own
+		local n = #v.frames
+		local speed = n > 8 and flat(V3(v.frames[n].x, 0, v.frames[n].z) - V3(v.frames[n - 8].x, 0, v.frames[n - 8].z)).Magnitude * log.fps / 8 or 0
+		d.moving = speed > 1 or v.last.state ~= "out"
+	end
+
+	local ok, err = pcall(function()
+		local fps = log.fps
+		local queue, last, nextStep = {}, {}, 0
+		for i = 1, floor((o.secs or 8) * fps + 0.5) do
+			local el = (i - 1) / fps
+			if el >= nextStep - 1e-6 then
+				nextStep = nextStep + 0.1
+				hold()
+				sim:Command(ME, "Move", trainer.X, trainer.Z)
+				local evs = sim:Step(0.1)
+				local snap = sim:SnapshotDelta(last)
+				snap.BattleId = id
+				queue[#queue + 1] = { el + (o.delay or 0.08), evs, snap }
+			end
+			while queue[1] and queue[1][1] <= el + 1e-6 do
+				local q = table.remove(queue, 1)
+				if #q[2] > 0 then
+					KC.toClient("BattleState", "Events", q[2], id)
+				end
+				KC.toClient("BattleState", "Snapshot", q[3], id)
+			end
+			seat()
+			Mock.Step(1 / fps)
+			local now = os.clock()
+			local marks = 0
+			for _, x in ipairs(log.discs) do
+				marks = marks + ((now >= x.t0 and now < x.t1) and 1 or 0)
+			end
+			log.marks = max(log.marks, marks)
+			for _, su in ipairs(sim.units) do
+				local u = BC._Unit(su.id)
+				if u and u.model and u.root and not u.parked and not u.hidden then
+					local e = log.units[su.id]
+					if not e then
+						e = { id = su.id, key = u.info and u.info.key, evo = u.evo or 0, mine = u.mine, boss = u.isBoss, k = u.pbScale or 1, model = u.model, detail = u.detail or "Low",
+							interval = su.interval, frames = {} }
+						log.units[su.id] = e
+					end
+					if u.isBoss then
+						log.bossFrames = log.bossFrames + 1
+						if u.flash and u.flash.hl.Enabled and u.flash.hl.FillTransparency < 0.97 then
+							log.bossTint = log.bossTint + 1
+						end
+					end
+					local gu = BC.GetUnit(su.id)
+					e.last = { t = now, cf = u.isBoss and u.model:GetPivot() or u.root.CFrame,
+						base = posed[su.id] == now and bases[su.id] or nil, -- (an idle pet is posed every other frame)
+						name = gu and gu.Pose, p = gu and gu.PoseP, state = AF.DashState(su.id), hp = u.hp, x = u.x, z = u.z }
+					e.frames[#e.frames + 1] = e.last
+				end
+			end
+			for _, d in ipairs(log.dashes) do
+				if d.ok and not d.at and now >= d.land - 1e-6 then
+					d.at = now
+					measure(d, now)
+				end
+			end
+		end
+	end)
+	log.t1 = os.clock()
+	AF.Dash, AF.Play, AF.Pose = rDash, rPlay, rPose
+	Fx.Flash, Fx.Pop = rFlash, rPop
+	Mock.OnEmit = nil
+	KC.toClient("BattleState", "End", { BattleId = id, Mode = o.mode, Outcome = "Left", Won = false, Spectator = false, Reason = "Left" }, id)
+	LP:SetAttribute("InBattle", nil)
+	KC.advance(6)
+	if BC.HideResult then
+		pcall(BC.HideResult)
+	end
+	KC.advance(0.2)
+	ground:Destroy()
+	undo()
+	T.check(ok, "mf " .. o.tag .. ": the fight runs", tostring(err))
+	kept[o.tag] = log
+	return log
+end
+
+----------------------------------------------------------------------------------------------------
+-- the fights (PLAN_melee1.md 4.2): the owner's ice pet first; small on small, big on small, big on big, the bosses from the front
+-- and the side, the dungeon with its smaller pets, a flurry
+----------------------------------------------------------------------------------------------------
+local FIGHTS = {
+	{ tag = "ice_duel", mode = "Duel", my = "aurora_fox", foe = "biscuit_bear", foeZ = -17 },
+	{ tag = "ice_still", mode = "Duel", my = "aurora_fox", foe = "biscuit_bear", foeZ = -17, still = true, fps = 30 },
+	{ tag = "ice_titan", mode = "Raid", my = "aurora_fox", myEvo = 2, boss = "storm_titan", start = 41, trainer = { 27, 5 } },
+	{ tag = "storm_titan30", mode = "Raid", my = "stormfang", myEvo = 2, boss = "storm_titan", start = 41, trainer = { 27, 5 }, fps = 30 },
+	{ tag = "kitten_golem45", mode = "Raid", my = "mallow_kitten", myEvo = 1, boss = "lava_golem", start = 41, trainer = { 20, 20 }, angle = 0.8 },
+	{ tag = "bear_wyrm", mode = "Raid", my = "sunbeam_bear", myEvo = 2, boss = "frost_wyrm", start = 41, trainer = { 27, 5 }, secs = 10 },
+	{ tag = "fox_hydra", mode = "Raid", my = "maple_fox", boss = "shadow_hydra", start = 41, trainer = { 27, 5 } },
+	{ tag = "storm_small", mode = "Duel", my = "stormfang", myEvo = 2, foe = "biscuit_bear", foeZ = -17 },
+	{ tag = "big_big", mode = "Duel", my = "sunbeam_bear", myEvo = 2, foe = "stormfang", foeEvo = 2, foeZ = -17 },
+	{ tag = "small_big", mode = "Duel", my = "storm_tabby", foe = "sunbeam_bear", foeEvo = 2, foeZ = -17, fps = 30 },
+	{ tag = "dungeon_big", mode = "Dungeon", my = "sunbeam_bear", myEvo = 2, foe = "puddle_frog", foes = 1, foeZ = -10, start = 24, trainer = { 14, 5 } },
+	{ tag = "dungeon_crowd", mode = "Dungeon", my = "biscuit_bear", myEvo = 1, foe = "maple_fox", foes = 3, foeZ = -10, start = 24, trainer = { 14, 5 }, fps = 30 },
+	{ tag = "flurry", mode = "Raid", my = "stormfang", myEvo = 2, speed = 10, boss = "storm_titan", start = 41, trainer = { 24, 9 }, secs = 7 },
+}
+local CROWD = { tag = "crowd", mode = "Raid", my = "stormfang", myEvo = 2, boss = "storm_titan", start = 41, trainer = { 30, 5 }, secs = 7,
+	allies = { { "maple_fox", 1 }, { "sunbeam_bear", 2 }, { "mallow_kitten", 1 }, { "aurora_fox", 2 }, { "biscuit_bear", 1 }, { "magma_cub", 2 }, { "storm_tabby", 1 } } }
+-- (MF_FIGHTS=tag,tag: only these fights, to work on one)
+local only = type(Mock.Env) == "table" and Mock.Env.MF_FIGHTS or nil
+if type(only) == "string" and only ~= "" then
+	for i = #FIGHTS, 1, -1 do
+		if not ("," .. only .. ","):find("," .. FIGHTS[i].tag .. ",", 1, true) then
+			table.remove(FIGHTS, i)
+		end
+	end
+end
+
+local function bites(log)
+	local out = {}
+	for _, d in ipairs(log.dashes) do
+		if d.mouth then
+			out[#out + 1] = d
+		end
+	end
+	return out
+end
+local function words(d)
+	return d.through and "THROUGH" or (d.gap and fmt("%+.2f", d.gap) or fmt("over by %.1f", d.over))
+end
+
+----------------------------------------------------------------------------------------------------
+S.hc_mf_box = guarded("hc_mf_box", function()
+	local m = Instance.new("Model")
+	local a = Instance.new("Part")
+	a.Size, a.CFrame = V3(2, 1, 6), CFrame.new(10, 5, -3) * CFrame.Angles(0, math.rad(45), 0)
+	a.Parent = m
+	local b = Instance.new("Part")
+	b.Size, b.CFrame = V3(1, 1, 1), a.CFrame * CFrame.new(0, 2, -4)
+	b.Parent = m
+	m.PrimaryPart = a
+	local cf, size = m:GetBoundingBox()
+	T.check((size - V3(2, 3, 7.5)).Magnitude < 1e-4, "mf box: a model turned 45 degrees measures its own 2 x 3 x 7.5 (not its shadow on the world's axes)", tostring(size))
+	T.check((cf.Position - (a.CFrame * V3(0, 1, -0.75))).Magnitude < 1e-4 and cf.LookVector:Dot(a.CFrame.LookVector) > 0.9999, "mf box: ... its frame looks where the PrimaryPart looks, on the box's centre")
+	T.check((m:GetExtentsSize() - size).Magnitude < 1e-6, "mf box: GetExtentsSize is the same box", tostring(m:GetExtentsSize()))
+	a:Destroy()
+	b.CFrame = CFrame.Angles(0, math.rad(45), 0)
+	local c2, s2 = m:GetBoundingBox()
+	T.check(abs(s2.X - sqrt(2)) < 1e-4 and c2.LookVector:Dot(V3(0, 0, -1)) > 0.9999, "mf box: with no PrimaryPart the box is the world's", tostring(s2))
+	m:Destroy()
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_mf_bodies = guarded("hc_mf_bodies", function()
+	local Body, rows = mod("client", "PetBody"), mod("client", "PetBodies")
+	if not T.check(Body ~= nil and rows ~= nil, "mf bodies: client/PetBody and client/PetBodies load") then
+		return
+	end
+	local missing, n, worst, worstAt, seen = {}, 0, 0, "", {}
+	local function off(e, what)
+		if e > worst then
+			worst, worstAt = e, what
+		end
+	end
+	local function same(key, model)
+		local row = rows[key]
+		n = n + 1
+		if not row then
+			missing[#missing + 1] = key
+			return
+		end
+		local rec = Body.Measure(model)
+		for _, f in ipairs({ "Down", "Front", "Hind", "Top", "X", "Y0", "DY" }) do
+			off(abs(rec[f] - row[f]), key .. "." .. f)
+		end
+		off(#rec.Hull == #row.Hull and 0 or 9, key .. " outline")
+		for i, v in ipairs(#rec.Hull == #row.Hull and rec.Hull or {}) do
+			off(abs(v - row.Hull[i]), key .. " outline")
+		end
+		-- a few of its surfaces (all of them: py -3.12 tools/bake_bodies.py --check)
+		for q = 1, 9 do
+			local at = ((q * 5) % rec.N) * Body.DIRS + (q * 7) % Body.DIRS
+			local got = (tonumber(string.sub(row.Shell, 2 * at + 1, 2 * at + 2), 16) or -9) * row.Unit
+			off(abs(Body._Cell(rec, floor(at / Body.DIRS), at % Body.DIRS) - got) - row.Unit / 2, key .. " surface")
+		end
+	end
+	for _, def in ipairs(PC.Pets) do
+		for evo = 0, PB.MaxEvolution(def) do
+			for _, detail in ipairs({ "High", "Low" }) do
+				local key = nil
+				for _, k in ipairs(PB.MeshKeys(def, { Detail = detail, Evolved = evo > 0 and evo or nil }) or {}) do
+					if not key and (k:match("^pet_") or k:match("^evo%d_")) then
+						key = k
+					end
+				end
+				if key and not seen[key] then
+					seen[key] = true
+					local m = twinModel(def, evo, detail)
+					same(key, m)
+					m:Destroy()
+				end
+			end
+		end
+	end
+	for _, id in ipairs(BB.Ids()) do
+		local m = BB.Build(id, { Detail = "High", Scale = 1, NoAura = true })
+		same("boss_" .. id, m)
+		m:Destroy()
+	end
+	T.check(n >= 100 and #missing == 0, fmt("mf bodies: every pet body mesh (all stages, High and Low) and boss has a row (%d looks)", n), table.concat(missing, ", "))
+	T.check(worst < 0.003, "mf bodies: the rows are what a bake of today's sculpts gives (else: py -3.12 tools/bake_bodies.py)", fmt("%.3f at %s", worst, worstAt))
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_mf_bite = guarded("hc_mf_bite", function()
+	local still, stillOk, moving, movingOk, through, worst, worstAt, refused = 0, 0, 0, 0, 0, 0, "", 0
+	for _, o in ipairs(FIGHTS) do
+		local log = fight(o)
+		local line = {}
+		for _, d in ipairs(bites(log)) do
+			local good = d.gap ~= nil and d.gap <= 0.5 and d.gap >= -0.25 and not d.through
+			if d.moving then
+				moving, movingOk = moving + 1, movingOk + (good and 1 or 0)
+			else
+				still, stillOk = still + 1, stillOk + (good and 1 or 0)
+			end
+			through = through + (d.through and 1 or 0)
+			-- (nothing in front of the mouth: it bites the air)
+			local far = d.through and 99 or (d.gap and abs(d.gap) or max(1.6, d.over))
+			if far > worst then
+				worst, worstAt = far, o.tag .. " unit " .. d.unit
+			end
+			line[#line + 1] = (log.units[d.unit].mine and "" or "e") .. words(d) .. (d.moving and "~" or "")
+		end
+		for _, d in ipairs(log.dashes) do
+			refused = refused + (d.ok and 0 or 1)
+		end
+		T.info("mf bite " .. o.tag, table.concat(line, " "))
+		T.check(#line >= 4, "mf bite " .. o.tag .. ": (setup) the pets bite", tostring(#line))
+	end
+	local function pct(a, b)
+		return b > 0 and 100 * a / b or 0
+	end
+	T.info("mf bite", fmt("standing target %d of %d (%.0f %%), moving %d of %d (%.0f %%), through %d, worst %.2f (%s), refused %d", stillOk, still, pct(stillOk, still), movingOk, moving, pct(movingOk, moving), through, worst, worstAt, refused))
+	T.check(still >= 60 and pct(stillOk, still) >= 95, "mf bite: G1 on a standing target the mouth is 0.5 stud short to 0.25 inside of its body on 95 % of the bites", fmt("%d of %d", stillOk, still))
+	T.check(moving >= 15 and pct(movingOk, moving) >= 85, "mf bite: G1 ... on a moving one on 85 %", fmt("%d of %d", movingOk, moving))
+	T.check(through == 0, "mf bite: G1 no pet ever runs through its target", tostring(through))
+	T.check(worst <= 1.5, "mf bite: G1 no mouth is more than 1.5 studs off", fmt("%.2f (%s)", worst, worstAt))
+	KC.flushErrors("mf bite")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_mf_height = guarded("hc_mf_height", function()
+	-- every melee pet of the catalog at every stage in a fight: eight at a time on a boss that stands still
+	local all = {}
+	for _, id in ipairs(meleePets()) do
+		for evo = 0, PB.MaxEvolution(PC.Get(id)) do
+			all[#all + 1] = { id, evo }
+		end
+	end
+	T.check(#all >= 24, "mf height: (setup) the melee pets at every stage", tostring(#all))
+	local bad, worst, n, seen = {}, 0, 0, {}
+	local paws, pawsWorst, pawsAt = 0, 0, ""
+	local function look(log)
+		for _, u in pairs(log.units) do
+			if not u.boss then
+				-- at rest: no pose of an attack, no walk; the hover's bob (+-0.18) swings evenly round the height
+				local lo, hi, c = huge, -huge, 0
+				local list = twin(u.key, u.evo, u.detail)
+				local prev = nil
+				for _, f in ipairs(u.frames) do
+					local quiet = (f.name == nil or f.name == "IdleBattle") and f.state == "out" and f.base ~= nil
+					local walk = prev and f.base and prev.base and flat(f.base - prev.base).Magnitude or 1
+					prev = f
+					if quiet and walk < 0.02 then
+						-- (the place it is drawn at, not the breathing pose)
+						local y = lowest(placed(list, CFrame.new(f.base), u.k)) - FLOOR
+						lo, hi, c = min(lo, y), max(hi, y), c + 1
+					end
+				end
+				if c >= 3 then
+					local mid = (lo + hi) / 2
+					local slack = 0.05 + ((hi - lo) < 0.3 and 0.18 or 0) -- (a part of a swing only)
+					local id = u.key .. " " .. u.evo
+					n = n + (seen[id] and 0 or 1)
+					seen[id] = true
+					worst = max(worst, abs(mid - 0.55))
+					if abs(mid - 0.55) > slack then
+						bad[#bad + 1] = fmt("%s %.2f", id, mid)
+					end
+				end
+			end
+		end
+		for _, d in ipairs(bites(log)) do
+			paws = paws + 1
+			if abs(d.feet) > pawsWorst then
+				pawsWorst, pawsAt = abs(d.feet), log.units[d.unit].key .. " " .. log.units[d.unit].evo
+			end
+		end
+	end
+	for i = 1, #all, 8 do
+		local allies = {}
+		for j = i + 1, min(i + 7, #all) do
+			allies[#allies + 1] = all[j]
+		end
+		look(fight({ tag = "height" .. i, mode = "Raid", my = all[i][1], myEvo = all[i][2], allies = allies, boss = "storm_titan", start = 24, trainer = { 44, 0 }, secs = 4, fps = 30, still = true }))
+	end
+	for _, o in ipairs(FIGHTS) do
+		if o.tag == "ice_duel" or o.tag == "dungeon_big" then
+			look(fight(o))
+		end
+	end
+	T.info("mf height", fmt("%d looks seen at rest, worst %.2f off 0.55; %d bites, paws at most %.2f off the floor (%s)", n, worst, paws, pawsWorst, pawsAt))
+	T.check(n >= 0.6 * #all and #bad == 0, fmt("mf height: G2 at rest every melee pet's lowest body point is 0.55 over the floor (%d of %d looks)", n, #all), table.concat(bad, ", "))
+	T.check(paws >= 20 and pawsWorst <= 0.06, "mf height: G2 at the bite the pet stands on its paws on the floor", fmt("%.2f (%s)", pawsWorst, pawsAt))
+	KC.flushErrors("mf height")
+end)
+
+----------------------------------------------------------------------------------------------------
+-- the top speed along the ground of a pose of the dash over `way` studs, at its shortest shipped timing
+local function topSpeed(name, way)
+	local secs = ({ DashIn = 0.28, DashBack = M.Back * (PP.BACK_POSE or 1.4), DashBite = 0.28, DashThorns = PP.THORN_DUR })[name]
+	if not secs or type(PP.Offset) ~= "function" then
+		return 0
+	end
+	local best, prev = 0, PP.Offset(name, 0, false, 1, way)
+	for i = 1, 200 do
+		local q = PP.Offset(name, i / 200, false, 1, way)
+		best = max(best, flat(q - prev).Magnitude * 200 / secs)
+		prev = q
+	end
+	return name == "DashIn" and best * 1.1 or best -- (a short run's nod keeps its 0.04 s: its hops are quicker by that share)
+end
+
+S.hc_mf_jumps = guarded("hc_mf_jumps", function()
+	local fast, jumps, n, worst, worstAt, list = 0, 0, 0, 0, "", {}
+	for _, o in ipairs(FIGHTS) do
+		local log = fight(o)
+		local span = floor(0.35 * log.fps)
+		for _, u in pairs(log.units) do
+			local fr = u.boss and {} or u.frames
+			-- the way out from the spot the pet belongs to (its base walks by itself)
+			for _, f in ipairs(fr) do
+				f.out = f.base and flat(f.cf.Position - f.base)
+			end
+			for i = 2, #fr do
+				local f, prev = fr[i], fr[i - 1]
+				if f.out and prev.out and f.t - prev.t < 0.05 then
+					local dt = f.t - prev.t
+					local moved = (f.out - prev.out).Magnitude
+					local lift = abs((f.cf.Y - f.base.Y) - (prev.cf.Y - prev.base.Y))
+					local way = 0
+					for j = max(1, i - span), min(#fr, i + span) do
+						way = max(way, fr[j].out and fr[j].out.Magnitude or 0)
+					end
+					local top = max(topSpeed(f.name, way), topSpeed(prev.name, way), 7) -- (7: a lean about the paws sways the root)
+					n = n + 1
+					if moved > 1.25 * top * dt + 0.02 then
+						fast = fast + 1
+						if #list < 12 then
+							list[#list + 1] = fmt("%s u%d %s>%s %.2f (may %.2f)", o.tag, u.id, tostring(prev.name), tostring(f.name), moved, 1.25 * top * dt)
+						end
+					end
+					local over = max(moved - top * dt, lift - 40 * dt)
+					jumps = jumps + (over > 0.6 and 1 or 0)
+					if over > worst then
+						worst, worstAt = over, fmt("%s u%d %s>%s", o.tag, u.id, tostring(prev.name), tostring(f.name))
+					end
+				end
+			end
+		end
+	end
+	T.info("mf jumps", fmt("%d frames, %d too fast, %d jumps over 0.6, worst %.2f past its pose (%s)", n, fast, jumps, worst, worstAt))
+	T.check(n > 3000 and jumps == 0, "mf jumps: G3 no unplanned jump over 0.6 stud", fmt("%d, worst %.2f (%s)", jumps, worst, worstAt))
+	T.check(fast == 0, "mf jumps: G3 no frame moves a pet more than 1.25 x its pose's own top speed", fmt("%d of %d: %s", fast, n, table.concat(list, "; ")))
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_mf_tempo = guarded("hc_mf_tempo", function()
+	local strikes, refused, melee, slow, slowBad = 0, 0, 0, 0, {}
+	for _, o in ipairs(FIGHTS) do
+		local log = fight(o)
+		for _, p in ipairs(log.plays) do
+			if p.attack == "Melee" and not p.twist then
+				melee = melee + 1
+				refused = refused + ((p.dashed or not p.ok) and 0 or 1)
+			end
+		end
+		for _, u in pairs(log.units) do
+			for _, f in ipairs(u.frames) do
+				strikes = strikes + (f.name == "Strike" and 1 or 0)
+			end
+			-- a slow pet (1.15 s and more between bites) rests between two bites
+			if not u.boss and (u.interval or 0) >= 1.15 then
+				local lands = {}
+				for _, d in ipairs(log.dashes) do
+					if d.unit == u.id and d.ok then
+						lands[#lands + 1] = d.land
+					end
+				end
+				for i = 2, #lands do
+					if lands[i] - lands[i - 1] < u.interval + 0.3 and lands[i] < log.t1 then
+						local home, c = 0, 0
+						for _, f in ipairs(u.frames) do
+							if f.t > lands[i - 1] and f.t < lands[i] and f.base then
+								c = flat(f.cf.Position - f.base).Magnitude < 0.45 and c + 1 or 0
+								home = max(home, c / log.fps)
+							end
+						end
+						slow = slow + 1
+						if home < 0.25 then
+							slowBad[#slowBad + 1] = fmt("%s u%d %.2f", o.tag, u.id, home)
+						end
+					end
+				end
+			end
+		end
+	end
+	T.info("mf tempo", fmt("%d melee bites, %d with the old move, %d frames of the old leap; %d beats of slow pets, %d without 0.25 s at home", melee, refused, strikes, slow, #slowBad))
+	T.check(melee >= 60 and strikes == 0 and refused == 0, "mf tempo: G7 no old Strike leap anywhere", fmt("%d of %d bites, %d frames", refused, melee, strikes))
+	T.check(slow >= 4 and #slowBad == 0, "mf tempo: G7 a slow pet stands at home at least 0.25 s each beat", table.concat(slowBad, ", "))
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_mf_time = guarded("hc_mf_time", function()
+	-- a fighter's bite lands Melee.In after its Hit plays (the Hit message + the render delay); a computer pet's with its Hit
+	local mine, bad, foes, foeBad, lo, hi = 0, 0, 0, 0, huge, 0
+	for _, o in ipairs(FIGHTS) do
+		if o.mode == "Duel" then
+			local log = fight(o)
+			for _, d in ipairs(log.dashes) do
+				local u = log.units[d.unit]
+				if u and d.ok and u.mine then
+					local v = d.land - d.now
+					mine = mine + 1
+					lo, hi = min(lo, v), max(hi, v)
+					bad = bad + ((v < M.In + 0.05 or v > M.In + 0.25) and 1 or 0)
+				elseif u and d.ok and d.land < log.t1 - 0.3 then
+					local best = huge
+					for _, p in ipairs(log.pops) do
+						best = p.unit == d.to and min(best, abs(p.t - d.land)) or best
+					end
+					foes = foes + 1
+					foeBad = foeBad + (best > 1.5 / log.fps + 0.03 and 1 or 0)
+				end
+			end
+		end
+	end
+	T.info("mf time", fmt("%d bites of my pet %.3f to %.3f s after the Hit message came, %d off; %d of the enemy, %d off", mine, lo, hi, bad, foes, foeBad))
+	T.check(mine >= 15 and bad == 0, "mf time: G8 my pet's bite lands Melee.In after its Hit plays", fmt("%d of %d off (%.3f .. %.3f)", bad, mine, lo, hi))
+	T.check(foes >= 5 and foeBad == 0, "mf time: G8 a computer pet's bite lands with its Hit's number", fmt("%d of %d off", foeBad, foes))
+	T.check(M.In == 0.30 and M.Bite == 0.08 and M.Hold == 0.12 and M.Back == 0.40 and M.FlurryBelow == 0.75 and M.Out == 0.5 and M.Standoff == 8,
+		"mf time: G8 the numbers the server shares are untouched")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_mf_cost = guarded("hc_mf_cost", function()
+	local AF, Body = mod("client", "Controllers/AttackFx"), mod("client", "PetBody")
+	local undo = installMeshes({ { "stormfang", 2 }, { "aurora_fox", 0 }, { "biscuit_bear", 0 } })
+	local measured, real = 0, Body and Body.Measure
+	if Body then
+		Body.Measure = function(...)
+			measured = measured + 1
+			return real(...)
+		end
+	end
+	local holder = Instance.new("Folder")
+	holder.Parent = workspace
+	local ok, err = pcall(function()
+		AF.ClearAll()
+		AF.SetQuality("High")
+		local clock = 5000
+		AF.Update(clock)
+		local sides = {}
+		local function build(k, evo, pos, look)
+			local m = PB.Build(PC.Get(k), { Scale = 1.3, Detail = "Low", Evolved = evo > 0 and evo or nil })
+			m:PivotTo(CFrame.lookAt(pos, look))
+			m.Parent = holder
+			return m
+		end
+		for i = 1, 8 do
+			local a, b = V3(i * 20, 203, 0), V3(i * 20, 203, -14)
+			local storm = i % 2 == 0
+			sides[i] = { { Unit = i, Model = build(storm and "stormfang" or "aurora_fox", storm and 2 or 0, a, b), Pos = a }, { Unit = 100 + i, Model = build("biscuit_bear", 0, b, a), Pos = b } }
+			T.check(AF.Dash(i, sides[i][1], sides[i][2], clock + 0.45, clock, { Mine = i == 1 }) == true, "mf cost: (setup) dash " .. i)
+		end
+		local n0 = nil
+		for f = 1, 60 do
+			clock = clock + 1 / 60
+			AF.Update(clock)
+			for i = 1, 8 do
+				AF.Pose(i, sides[i][1].Pos, CFrame.lookAt(sides[i][1].Pos, sides[i][2].Pos))
+			end
+			n0 = n0 or (f == 5 and #workspace:GetDescendants()) or nil
+		end
+		T.check(#workspace:GetDescendants() == n0, "mf cost: G10 no Instance made while eight pets dash", fmt("%s then %d", tostring(n0), #workspace:GetDescendants()))
+		T.check(Body ~= nil and measured == 0, "mf cost: G10 a mesh body comes from the baked table, never from its parts", tostring(measured))
+	end)
+	if Body then
+		Body.Measure = real
+	end
+	AF.ClearAll()
+	AF.SetQuality(nil)
+	holder:Destroy()
+	undo()
+	T.check(ok, "mf cost: no error", tostring(err))
+end)
+
+----------------------------------------------------------------------------------------------------
+-- the effects builder's gates (F4 to F7, F10)
+----------------------------------------------------------------------------------------------------
+S.hc_mf_fx_bite = guarded("hc_mf_fx_bite", function()
+	local n, off, late, early, dead, inside, worst, worstEarly = 0, 0, 0, 0, 0, 0, 0, 0
+	for _, o in ipairs(FIGHTS) do
+		local log = (o.tag == "ice_duel" or o.tag == "ice_titan" or o.tag == "storm_small") and fight(o) or { plays = {} }
+		for _, p in ipairs(log.plays) do
+			local d = nil
+			if p.attack == "Melee" and not p.twist and p.ok and log.units[p.unit] and log.units[p.unit].mine then
+				for _, q in ipairs(log.dashes) do
+					if q.unit == p.unit and q.mouth and abs(q.land - p.due) < 0.02 then
+						d = q
+					end
+				end
+			end
+			if d then
+				n = n + 1
+				local ems = {}
+				for _, it in ipairs(p.items) do
+					if it.em then
+						ems[it.em] = true
+					end
+					if it.kind == "Solid" or it.kind == "Beam" or it.kind == "Light" then
+						if it.t0 < d.land - 0.12 - 1e-3 then
+							early = early + 1
+							worstEarly = max(worstEarly, d.land - it.t0)
+						end
+						dead = dead + (it.t1 < d.land and 1 or 0)
+					end
+				end
+				local near, at = huge, nil
+				for _, e in ipairs(log.emits) do
+					if ems[e.em] and abs(e.t - d.land) <= 0.1 then
+						local r = (e.at - d.mouth).Magnitude
+						if r < near then
+							near, at = r, e
+						end
+						for _, b in ipairs(d.boxes) do
+							local q = e.at - b.p
+							if abs(q:Dot(b.r)) < b.hx - 0.05 and abs(q:Dot(b.u)) < b.hy - 0.05 and abs(q:Dot(b.l)) < b.hz - 0.05 then
+								inside = inside + 1
+								break
+							end
+						end
+					end
+				end
+				off = off + (near > 1 and 1 or 0)
+				worst = max(worst, near < huge and near or 0)
+				late = late + ((at and abs(at.t - d.land) > 0.03 + 1 / log.fps) and 1 or 0)
+			end
+		end
+	end
+	T.info("mf fx bite", fmt("%d bites: burst over 1 stud from the mouth %d (worst %.1f), off the bite's time %d, solid pieces before L - 0.12: %d (up to %.2f s early), over before the bite %d, bursts inside the biter %d", n, off, worst, late, early, worstEarly, dead, inside))
+	T.check(n >= 12 and off == 0, "mf fx bite: G4 the burst is born within 1 stud of the mouth", fmt("%d of %d, worst %.1f", off, n, worst))
+	T.check(late == 0, "mf fx bite: G4 ... within 0.03 s of the bite", tostring(late))
+	T.check(early == 0 and dead == 0, "mf fx bite: G4 no claw piece shows before L - 0.12 s and none is over before the bite", fmt("%d early (up to %.2f s), %d over", early, worstEarly, dead))
+	T.check(inside == 0, "mf fx bite: G4 no burst is born inside the biter's body", tostring(inside))
+end)
+
+S.hc_mf_fx_hp = guarded("hc_mf_fx_hp", function()
+	local n, bad, worst = 0, 0, 0
+	for _, o in ipairs(FIGHTS) do
+		local log = o.mode == "Duel" and fight(o) or { units = {} }
+		for _, u in pairs(log.units) do
+			local prev = nil
+			for _, f in ipairs(u.frames) do
+				if prev and f.hp < prev - 1e-6 then
+					local best = huge
+					for _, d in ipairs(log.dashes) do
+						if d.ok and d.to == u.id and abs(f.t - d.land) < abs(best) then
+							best = f.t - d.land
+						end
+					end
+					if best < huge then
+						n = n + 1
+						bad = bad + (abs(best) > 0.05 + 1 / log.fps and 1 or 0)
+						worst = abs(best) > abs(worst) and best or worst
+					end
+				end
+				prev = f.hp
+			end
+		end
+	end
+	T.info("mf fx hp", fmt("%d falls of a drawn HP, %d not on a bite, worst %+.2f s", n, bad, worst))
+	T.check(n >= 10 and bad == 0, "mf fx hp: G5 a drawn HP falls within 0.05 s of the bite", fmt("%d of %d, worst %+.2f s", bad, n, worst))
+end)
+
+S.hc_mf_fx_raid = guarded("hc_mf_fx_raid", function()
+	local log = fight(CROWD)
+	local lead = huge
+	for _, d in ipairs(log.dashes) do
+		lead = min(lead, d.land - d.now)
+	end
+	local n, late, worst, mine, mineLate = 0, 0, 0, 0, 0
+	for _, d in ipairs(log.dashes) do
+		local over = d.land - d.now - lead
+		local isLate = over > 1 / log.fps + 0.02
+		n, late, worst = n + 1, late + (isLate and 1 or 0), max(worst, over)
+		if d.mine then
+			mine, mineLate = mine + 1, mineLate + (isLate and 1 or 0)
+		end
+	end
+	T.info("mf fx raid", fmt("%d bites of eight pets, %d late (worst %.2f s); mine %d, late %d", n, late, worst, mine, mineLate))
+	T.check(n >= 25 and late == 0, "mf fx raid: G9 another pet's run never delays a bite on the same boss", fmt("%d of %d late, worst %.2f s; mine %d of %d", late, n, worst, mineLate, mine))
+end)
+
+S.hc_mf_fx_crowd = guarded("hc_mf_fx_crowd", function()
+	local log = fight(CROWD)
+	local boss = nil
+	for _, u in pairs(log.units) do
+		boss = u.boss and u or boss
+	end
+	local flashes, first, last = 0, nil, nil
+	for _, f in ipairs(log.flash) do
+		if boss and f.unit == boss.id then
+			flashes = flashes + 1
+			first, last = first or f.t, f.t
+		end
+	end
+	local rate = (last and last > first) and flashes / (last - first) or 0
+	local tint = log.bossTint / max(1, log.bossFrames)
+	local most = 0
+	for _, p in ipairs(log.plays) do
+		if p.attack == "Melee" and p.ok and log.units[p.unit] and log.units[p.unit].mine then
+			most = max(most, #p.items)
+		end
+	end
+	T.info("mf fx crowd", fmt("whole-boss flashes %.1f a second, tinted %.0f %% of the time, %d large floor marks at once, my bite %d pieces", rate, 100 * tint, log.marks, most))
+	T.check(boss ~= nil and flashes > 0 and rate <= 2.05, "mf fx crowd: G6 the whole boss flashes at most twice a second", fmt("%.1f", rate))
+	T.check(tint < 0.25, "mf fx crowd: G6 ... and is tinted under 25 % of the time", fmt("%.0f %%", 100 * tint))
+	T.check(log.marks <= 3, "mf fx crowd: G6 at most 3 large floor marks live", tostring(log.marks))
+	T.check(most > 0 and most <= 10, "mf fx crowd: G6 my bite is at most 10 pieces", tostring(most))
+end)
+
+return S

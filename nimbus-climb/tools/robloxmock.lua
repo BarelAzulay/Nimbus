@@ -3563,7 +3563,29 @@ local function boundingBox(model)
 	if #parts == 0 then
 		return CF_IDENTITY, v3(0, 0, 0)
 	end
+	-- (hc-melee-fix F11) the engine turns the box with the PrimaryPart (Model:GetBoundingBox, GetExtentsSize: "aligned to
+	-- that part"); world-aligned only without one. It was world-aligned for every model here, so a turned pet or boss measured
+	-- up to 1.4 x its size and no check could see a wrong gap
 	local x0, y0, z0, x1, y1, z1 = huge, huge, huge, -huge, -huge, -huge
+	local primary = model[STATE].props.PrimaryPart
+	if primary and not primary[STATE].destroyed then
+		local c = currentCFrame(primary[STATE])
+		local base = cf(0, 0, 0, c.a, c.b, c.c, c.d, c.e, c.f, c.g, c.h, c.i)
+		for _, p in ipairs(parts) do
+			local st = p[STATE]
+			local q = currentCFrame(st)
+			local size = st.props.Size or v3(4, 1, 2)
+			local hx, hy, hz = size.X / 2, size.Y / 2, size.Z / 2
+			-- the part's centre and half extents in the turned frame (the transpose is the inverse)
+			local lx, ly, lz = c.a * q.x + c.d * q.y + c.g * q.z, c.b * q.x + c.e * q.y + c.h * q.z, c.c * q.x + c.f * q.y + c.i * q.z
+			local ex = abs(c.a * q.a + c.d * q.d + c.g * q.g) * hx + abs(c.a * q.b + c.d * q.e + c.g * q.h) * hy + abs(c.a * q.c + c.d * q.f + c.g * q.i) * hz
+			local ey = abs(c.b * q.a + c.e * q.d + c.h * q.g) * hx + abs(c.b * q.b + c.e * q.e + c.h * q.h) * hy + abs(c.b * q.c + c.e * q.f + c.h * q.i) * hz
+			local ez = abs(c.c * q.a + c.f * q.d + c.i * q.g) * hx + abs(c.c * q.b + c.f * q.e + c.i * q.h) * hy + abs(c.c * q.c + c.f * q.f + c.i * q.i) * hz
+			x0, y0, z0 = mmin(x0, lx - ex), mmin(y0, ly - ey), mmin(z0, lz - ez)
+			x1, y1, z1 = mmax(x1, lx + ex), mmax(y1, ly + ey), mmax(z1, lz + ez)
+		end
+		return base * cf((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2, 1, 0, 0, 0, 1, 0, 0, 0, 1), v3(x1 - x0, y1 - y0, z1 - z0)
+	end
 	for _, p in ipairs(parts) do
 		local ax, ay, az, bx, by, bz = partExtents(p)
 		x0, y0, z0 = mmin(x0, ax), mmin(y0, ay), mmin(z0, az)
@@ -4029,6 +4051,9 @@ defclass("ParticleEmitter", "Instance", {
 				error("invalid argument #1 to 'Emit' (number expected, got " .. typeof(count) .. ")", 2)
 			end
 			Mock.Stats_.particlesEmitted = Mock.Stats_.particlesEmitted + (count or 1)
+			if Mock.OnEmit then
+				Mock.OnEmit(self, count)
+			end
 		end,
 		Clear = function() end,
 	},
