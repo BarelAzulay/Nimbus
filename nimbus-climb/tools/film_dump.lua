@@ -8,9 +8,13 @@
 --   F,frame,t,fov,camX,camY,camZ,lookX,lookY,lookZ                                 a new frame (world y = 0 at the arena floor)
 --   p,pid,sx,sy,sz,x,y,z,r00..r22,r,g,b,transparency                               a visible part this frame
 --   u,id,side,hp,maxHp,state,pose,poseP,dash,landAt,gx,gy,gz,mine                  a unit this frame
+--   B,lit,count,text                                                                the HUD's boss bar, when it changed: the blocks lit, of how many, its words
 --   E,t,emitter,n,J / R,emitter,J / C,emitter                                      ParticleEmitter:Emit / a running emitter / Clear
 --   b,J  beam   t,J  trail   T,trail  trail cleared   d,J  floor disc   l,J  point light   h,J  highlight   g,J  billboard
---   V,kind,t,...                                                                   events: srv (server), net (message in), dash, play, bite, flash, num
+--   V,kind,t,...                                                                   events: srv (server), net (message in), dash, play, bite, flash, num, special, shield, ko
+-- No HP, damage, shield or chance is changed here (test_film_melee.py checks it): every number is what BattleSim gives these
+-- pets at these levels. What IS set up (each scene says so in its film, film_scenes.staged): where the pets start, the special
+-- meters, the boss's own attacks held back, and in s6_double which special my pet has.
 local S = {}
 local V3 = Vector3.new
 local fmt, abs, min, max, huge = string.format, math.abs, math.min, math.max, math.huge
@@ -223,7 +227,8 @@ end
 
 ---------------------------------------------------------------- one fight
 -- o (tools/film_melee.py SCENES): mode, my, myEvo, level, speed, foe / foeEvo / boss, allies = { { key, evo } .. }, start (studs
--- from the enemy), anyPose (a bite is told by its landing time, not by DashIn / DashBite), trainer = { dist, side }, zoom, yaw, pitch, delay, fps, secs, seed, twist, foeStill, foeBites
+-- from the enemy), foeZ (where the enemy starts in the zone, 0 = its middle), anyPose (a bite is told by its landing time, not by DashIn / DashBite), trainer = { dist, side }, zoom, yaw, pitch, delay, fps, secs, seed, twist, castAt (s6_double: my special
+-- is pressed at this film second), foeStill, floor (a dungeon's)
 function S.run(o, emit)
 	local BC, AF, BS = mod("client", "Controllers/BattleController"), mod("client", "Controllers/AttackFx"), mod("shared", "BattleSim")
 	math.randomseed(o.seed or 13)
@@ -240,17 +245,31 @@ function S.run(o, emit)
 		end
 		if o.mode == "Duel" then
 			local fp = pets(o.foe, o.foeEvo)
-			fp[1].NoSpecial = true
-			teams[#teams + 1] = { Owner = "npc", Side = 2, Npc = true, Specials = false, Pets = fp }
+			fp[1].Level = o.foeLevel or fp[1].Level
+			local casts = o.twist == "Thorns" -- (the bear raises its own shield, as every computer pet with a full meter does)
+			fp[1].NoSpecial = not casts
+			teams[#teams + 1] = { Owner = "npc", Side = 2, Npc = true, Specials = casts, Pets = fp }
 		end
 		local sim, why = BS.new({ Mode = o.mode, Seed = o.seed or 13, Id = id, TimeLimit = 300, Teams = teams, Boss = o.boss, RaidTier = o.boss and "Mid" or nil })
 		assert(sim, "no sim: " .. tostring(why))
 		if o.mode == "Dungeon" then
+			-- (the level is the one DungeonWave gives this pet on this floor)
 			sim:SpawnEnemies({ { Key = o.foe, PetId = o.foe, Level = o.foeLevel or 20, Evo = o.foeEvo or 0, Wild = true, NoSpecial = true, Slot = 1 } }, { Wave = 1, Anchor = { 0, 0 } })
+		end
+		for _, u in ipairs(sim.units) do
+			if o.twist == "Double" and u.side == 1 then
+				-- what a fused pet has: this body and bite, the other parent's special (hybrid field SpecialFrom)
+				local special = mod("shared", "PetCatalog").Get(o.specialFrom).Special
+				u.special, u.specialKind, u.formName = special, special.Kind, nil
+				u.meter = 100
+			elseif o.twist == "Thorns" and u.side == 2 then
+				u.meter = 100
+			end
 		end
 		return sim
 	end
 	local spread = o.spread or 0.5
+	local foeZ = o.foeZ or 0 -- (a duel's zone is small: the enemy stands back, so there is room to walk in)
 	local function place(sim)
 		for i, tm in ipairs(sim.teams) do
 			local f = tm.fighter
@@ -258,21 +277,21 @@ function S.run(o, emit)
 				-- my pet straight in front (+Z of the enemy), the others in an arc on both sides
 				local k = (i == 1) and 0 or ((i % 2 == 0) and 1 or -1) * math.floor(i / 2)
 				local a = k * spread
-				f.x, f.z = math.sin(a) * o.start, math.cos(a) * o.start
+				f.x, f.z = math.sin(a) * o.start, foeZ + math.cos(a) * o.start
 				f.px, f.pz = f.x, f.z
 				tm.wantX, tm.wantZ = f.x, f.z
 			end
 		end
 		for _, u in ipairs(sim.units) do
 			if u.side == 2 then
-				u.x, u.z, u.px, u.pz = 0, 0, 0, 0
+				u.x, u.z, u.px, u.pz = 0, foeZ, 0, foeZ
 			end
 		end
 	end
 	local function hold(sim)
 		for _, u in ipairs(sim.units) do
-			u.meter = 0
-			if u.side == 1 then u.hp = u.maxHp end
+			local own = (o.twist == "Double" and u.side == 1) or (o.twist == "Thorns" and u.side == 2)
+			if not own then u.meter = 0 end -- (no other special goes off: the bites are the subject)
 			if u.side == 2 and u.attacks then
 				for _, e in ipairs(u.attacks) do e.nextAt = huge end -- (no boss area attacks: the bites are the subject)
 			end
@@ -280,51 +299,21 @@ function S.run(o, emit)
 				for i = 1, 12 do u.wavesDone[i] = true end -- (no helpers of the boss either)
 			end
 			if o.foeStill and u.side == 2 then u.nextAttack = huge end
-			if o.twist == "Double" and u.side == 1 then
-				u.specialKind = "Haste"
-				u.doubleUntil = huge
-			end
-			if o.twist == "Thorns" and u.side == 2 then
-				u.shield, u.shieldUntil = u.maxHp * 0.9, huge
-				u.thorns = { from = u, share = 0.2 }
-			end
 		end
 		for _, t in ipairs(sim.teams) do t.elementReadyAt = huge end
 	end
-	if o.twist == "Double" then
-		local form = mod("shared", "BattleCatalog").FormOf("Haste", 2)
-		assert(form and form.DoubleStrike, "no Haste form")
-		form.DoubleStrike.Chance = 1 -- (the real chance is 0.2: here every bite, so it can be seen)
-	end
-	local trainer = V3(o.trainer[2], 0, o.trainer[1])
-	local function stepSim(sim)
+	local trainer = V3(o.trainer[2], 0, foeZ + o.trainer[1])
+	local pressed = false
+	local function stepSim(sim, filmT)
 		hold(sim)
+		if o.castAt and not pressed and filmT >= o.castAt then
+			pressed = sim:Command(ME, "Special") == true -- (the player presses the special's button; asked again while the pet is busy)
+		end
 		sim:Command(ME, "Move", trainer.X, trainer.Z)
 		return sim:Step(0.1)
 	end
-	-- a dry run of the same seeded fight: how much the enemy loses, so its HP bar is a bar a child can read
-	local hp = 1e7
-	do
-		local dry = build()
-		place(dry)
-		local lost = 0
-		for _, u in ipairs(dry.units) do u.maxHp, u.hp = 1e7, 1e7 end
-		for _ = 1, math.ceil((o.secs + LEAD + 1) * 10) do
-			for _, e in ipairs(stepSim(dry)) do
-				if e.type == "Hit" then
-					for _, u in ipairs(dry.units) do
-						if u.id == e.to and u.side == 2 then lost = lost + (tonumber(e.dmg) or 0) end
-					end
-				end
-			end
-		end
-		hp = max(100, lost * 1.55) -- (it ends over a third: a boss does not turn enraged in the film)
-	end
 	local sim = build()
 	place(sim)
-	for _, u in ipairs(sim.units) do
-		if u.side == 2 then u.maxHp, u.hp = hp, hp end
-	end
 	hold(sim)
 	local p = sim:Describe()
 	p.BattleId = id
@@ -333,7 +322,10 @@ function S.run(o, emit)
 	for i = 1, #(o.allies or {}) do p.Names[tostring(100 + i)] = "Friend " .. i end
 	p.Side, p.Spectator, p.T = 1, false, sim:Time()
 	if o.mode == "Raid" then p.Raid = { Tier = "Mid", Pocket = false, BossId = o.boss } end
-	if o.mode == "Dungeon" then p.Dungeon = { Floor = 2, Room = 1, Wave = 1, Waves = 1, Name = "Ember Hall", Element = "Flame" } end
+	if o.mode == "Dungeon" then 
+		local fl = mod("shared", "BattleCatalog").DungeonFloors[o.floor]
+		p.Dungeon = { Floor = o.floor, Room = 1, Wave = 1, Waves = 2, Name = fl.Name, Element = fl.Element }
+	 end
 	local team = sim:TeamOf(ME)
 	p.Team = { Fighter = team.Fighter, Bench = team.Bench, Lives = team.Lives, Speed = team.Speed, Cooldowns = { Element = 0, Dash = 0, Swap = 0, Buff = {} } }
 
@@ -496,10 +488,18 @@ function S.run(o, emit)
 		emit("g," .. js({ name = g.Name, unit = unitOf(ad), at = vec(ad.Position + w), so = dirv(g.StudsOffset), sz = { g.Size.X.Offset, g.Size.Y.Offset, g.Size.X.Scale, g.Size.Y.Scale }, szo = { g.SizeOffset.X, g.SizeOffset.Y }, nodes = nodes }))
 	end
 	local fight = workspace
-	local last, told = {}, {}
+	local last, told, barWas = {}, {}, nil
 	local function dump(frame)
 		local cf = cam.CFrame
 		emit(fmt("F,%d,%.4f,%.3f,%.4f,%.4f,%.4f,%.5f,%.5f,%.5f", frame, T(), cam.FieldOfView, cf.Position.X, cf.Position.Y - FLOOR, cf.Position.Z, cf.LookVector.X, cf.LookVector.Y, cf.LookVector.Z))
+		local Hud = BC._Hud
+		if Hud and Hud.bossBar and Hud.boss.Visible then
+			local s = fmt("B,%d,%d,%s", Hud.bossBar.lit or -1, Hud.bossBar.count or 1, tostring(Hud.bossText.Text))
+			if s ~= barWas then
+				barWas = s
+				emit(s)
+			end
+		end
 		for _, w in ipairs(sim.units) do
 			local u = BC._Unit(w.id)
 			if u and u.model and u.root then
@@ -593,10 +593,15 @@ function S.run(o, emit)
 		local el = (i - 1) / fps
 		if el >= nextStep - 1e-6 then
 			nextStep = nextStep + 0.1
-			local evs = stepSim(sim)
+			local evs = stepSim(sim, T())
 			for _, e in ipairs(evs) do
+				if e.type == "Special" or e.type == "KO" then
+					ev(e.type == "KO" and "ko" or "special", T(), e.unit or -1, e.kind or "-")
+				elseif e.type == "Twist" then
+					ev("twist", T(), e.unit or -1, e.kind or "-", e.twist or "-")
+				end
 				if e.type == "Hit" or e.type == "Windup" then
-					ev("srv", T(), e.type, e.from or e.unit or -1, e.to or e.target or -1, e.dmg or 0, e.double and "double" or (e.thorns and "thorns") or "-")
+					ev("srv", T(), e.type, e.from or e.unit or -1, e.to or e.target or -1, e.dmg or 0, e.double and "double" or (e.thorns and "thorns") or (e.special and "special") or "-", e.absorbed or 0)
 				end
 			end
 			local snap = sim:SnapshotDelta(snapLast)

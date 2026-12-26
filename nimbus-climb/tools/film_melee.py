@@ -2,7 +2,7 @@
 """film_melee.py: honest films of the melee attack, made offline from the real client code (PLAN_melee1.md 4.1).
 
     py -3.12 tools/hc_run.py --lane hc-melee-film --log LOG -- py -3.12 tools/film_melee.py SCENE [--out DIR]
-        [--src NIMBUS_CLIMB_DIR] [--set Battle.Feel.Melee.Style=Pounce] [--tag pounce] [--no-gif] [--sheet]
+        [--src NIMBUS_CLIMB_DIR] [--set Battle.Feel.Melee.Style=Pounce] [--tag pounce] [--no-gif]
     py -3.12 tools/film_melee.py --list
 
 One scene per run (tools/film_scenes.py). Two stages, each its own process so the memory of the first is free again:
@@ -12,7 +12,7 @@ One scene per run (tools/film_scenes.py). Two stages, each its own process so th
           Studio probe prints them (tools/film_compare.py reads both)
   draw    draws the dump (tools/film_draw.py, tools/film_raster.lua): the shipped mesh triangles, the game camera, the
           particles by Roblox's rules, a side view, the caption; writes DIR/<scene>[_<tag>].mp4 (once at full speed, once at half),
-          .gif and .json (the numbers)
+          .gif, .json (the numbers) and sheets/<...>.png (pictures out of the finished film)
 
 --set changes a Config value before the game code loads (the prototypes' Style knob). See tools/README.md "Melee films".
 """
@@ -83,7 +83,7 @@ def parse_set(items):
     return out
 
 
-def dump(o, src, sets, dump_path, bites_path, probe=None):
+def dump(o, src, sets, dump_path, bites_path, probe):
     import smoke
     smoke.ROOT = src
     smoke.HERE = patched_tools(src)
@@ -122,12 +122,13 @@ def dump(o, src, sets, dump_path, bites_path, probe=None):
         print("meshes ready %s of %s %s" % (ready, total, bad), flush=True)
         if ready != total:
             sys.exit("film_melee: not every mesh is ready, the film would mix part-built pets in")
-        fight = {k: v for k, v in o.items() if k != "title"}
+        fight = {k: v for k, v in o.items() if k not in ("title", "note_now")}
         bites = []
         with gzip.open(dump_path, "wt", encoding="utf-8", newline="\n", compresslevel=3) as fh:
             fh.write("O,%s\n" % json.dumps(dict(o, build=build_id(src), sets=sets)))
             fh.write("X,%s\n" % P["textures"]())
 
+            kos = []
             told = {}  # unit -> [(t, land)] of its dashes: when the client was told of each hit
 
             def emit(s):
@@ -137,25 +138,28 @@ def dump(o, src, sets, dump_path, bites_path, probe=None):
                     t = float(f[2])
                     hit = [a for a, land in told.get(float(f[3]), []) if a <= t]
                     bites.append(f + [hit[-1] if hit else -1])
+                elif s.startswith("V,ko,"):
+                    kos.append("unit %s at %s s" % (s.split(",")[3], s.split(",")[2]))
                 elif s.startswith("V,dash,"):
                     f = s.split(",")
                     told.setdefault(float(f[3]), []).append((float(f[2]), float(f[6])))
-            if probe:
-                with open(probe, encoding="utf-8") as ph:
-                    P["probe"](ph.read())
+            # always there, so a film and a longer log of the same scene are the same fight to the last frame
+            with open(probe, encoding="utf-8") as ph:
+                P["probe"](ph.read())
             err, foe = P["run"](smoke.to_lua(w.rt, fight), emit)
+        if kos:
+            print("NOTE: a pet falls in this film: %s" % ", ".join(kos), flush=True)
         if err:
             sys.exit("film_melee: the game code raised: %s" % err[:600])
         with open(bites_path, "w", encoding="utf-8", newline="\n") as fh:
             fh.write("# %s, build %s: the bites, in the words of studio_probe.client.lua (t = seconds in the film)\n" % (o["name"], build_id(src)))
             for b in bites:
                 _, _, t, unit, to, gap, run, paws, through, mesh, _, _, land, pose, hit = b
-                fh.write("[melee] unit %d %s: mouth %+.1f studs from the enemy (minus = inside it), run %.1f studs, paws %.1f over the floor, %.0f fps, mesh=%s%s | t=%.3f hit=%.3f land=%.3f to=%d\n" % (
+                fh.write("[melee] unit %d %s: mouth %+.1f studs from the enemy (minus = inside it), run %.1f studs, paws %.2f over the floor, %.0f fps, mesh=%s%s | t=%.3f hit=%.3f land=%.3f to=%d\n" % (
                     float(unit), pose, float(gap), float(run), float(paws), o["fps"], mesh,
                     "  RAN RIGHT THROUGH IT" if through == "true" else "", float(t), hit, float(land), float(to)))
-        if probe:
-            with open(bites_path.replace(".bites.txt", ".probe.txt"), "w", encoding="utf-8", newline="\n") as fh:
-                fh.write("# what tools/film_probe.client.lua printed in the same fight (the mock's print)\n" + P["probeLines"]())
+        with open(bites_path.replace(".bites.txt", ".probe.txt"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("# what tools/film_probe.client.lua printed in the same fight (the mock's print)\n" + P["probeLines"]())
         print("%d bites; dump %.1f MB" % (len(bites), os.path.getsize(dump_path) / 1e6), flush=True)
         return keys
     finally:
@@ -173,7 +177,8 @@ def main():
     ap.add_argument("--secs", type=float)
     ap.add_argument("--no-gif", action="store_true")
     ap.add_argument("--stills", help="comma list of film seconds: only draw these frames (PNG), no film")
-    ap.add_argument("--probe", help="also run this Studio probe script in the fight and keep what it prints (logs/*.probe.txt)")
+    ap.add_argument("--probe", default=os.path.join(HERE, "film_probe.client.lua"),
+                    help="the Studio probe script that runs in the fight too (default: tools/film_probe.client.lua); what it prints is kept in logs/*.probe.txt")
     ap.add_argument("--stage", choices=["dump", "draw"], help="only this stage")
     a = ap.parse_args()
     if a.list or not a.scene:

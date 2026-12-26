@@ -3,11 +3,12 @@
 
     py -3.12 tools/film_compare.py FILM_BITES STUDIO_LOG [--unit N] [--paws 0.2] [--share 0.8] [--bites 20]
 
-FILM_BITES   logs/<scene>_<look>.probe.txt (film_melee.py --probe tools/film_probe.client.lua: the same script as in Studio), or
-             the .bites.txt written beside every film (its bites are told one frame earlier)
+FILM_BITES   logs/<scene>_<look>.probe.txt: what tools/film_probe.client.lua, the same script as in Studio, printed in the film's
+             own fight. (Or the .bites.txt beside it: the film's own lines, told one frame earlier)
 STUDIO_LOG   the Studio output pasted into a text file (other lines are ignored): the lines
              "[melee] unit 1 DashIn: mouth +2.0 studs from the enemy ... paws 1.4 over the floor, 60 fps, mesh=true"
-             of tools/film_probe.client.lua (or the older evidence/melee1/engine/studio_probe.client.lua), played on the same pets (scene 1 or 2)
+             of tools/film_probe.client.lua (or the older evidence/melee1/engine/studio_probe.client.lua), played on
+             the same pets at the same levels (scenes 1, 2 and 7, the ice pet)
 
 Bite k of the film is compared with bite k of Studio (the first bite is taken with the pet still walking in, so a log
 that starts later must be cut at a fight's start: --skip N drops the first N Studio bites). It passes when

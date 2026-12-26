@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -17,7 +18,7 @@ import film_scenes  # noqa: E402
 
 
 def line(gap, paws=2.4, mesh="true", through=False, unit=1, t=None, hit=None, fps=60):
-    s = "12:00:01.123  [melee] unit %d DashIn: mouth %+.1f studs from the enemy (minus = inside it), run 6.5 studs, paws %.1f over the floor, %d fps, mesh=%s%s" % (
+    s = "12:00:01.123  [melee] unit %d DashIn: mouth %+.1f studs from the enemy (minus = inside it), run 6.5 studs, paws %.2f over the floor, %d fps, mesh=%s%s" % (
         unit, gap, paws, fps, mesh, "  RAN RIGHT THROUGH IT" if through else "")
     return s + (" | t=%.3f hit=%.3f" % (t, hit) if t is not None else "") + "  -  Client - Probe:101\n"
 
@@ -52,6 +53,11 @@ class Compare(unittest.TestCase):
         code, out = self.run_on(a, b)
         self.assertEqual(code, 1)
         self.assertIn("FAIL  paws", out)
+
+    def test_paws_edge_is_told_to_a_hundredth(self):
+        a = [line(0, 3.40, t=i, hit=i - 0.45) for i in range(20)]
+        for paws, want in ((3.60, 0), (3.61, 1), (3.19, 1)):
+            self.assertEqual(self.run_on(a, [line(0, paws, t=i, hit=i - 0.45) for i in range(20)])[0], want, paws)
 
     def test_sixteen_of_twenty_is_the_edge(self):
         good = [line(0, t=i, hit=i - 0.45) for i in range(20)]
@@ -187,10 +193,53 @@ class Raster(unittest.TestCase):
 
 class Scenes(unittest.TestCase):
     def test_the_plan_is_covered(self):
-        self.assertEqual(sorted(film_scenes.PLAN), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(sorted(film_scenes.PLAN), [1, 2, 3, 4, 5, 6, 7])
         self.assertEqual(sorted(s for v in film_scenes.PLAN.values() for s in v), sorted(film_scenes.SCENES))
         self.assertEqual(film_scenes.scene("s2_big_titan_30fps")["fps"], 30)
         self.assertEqual(len(film_scenes.scene("s4_crowd")["allies"]), 7)
+
+    def test_the_owners_ice_pet_is_filmed(self):
+        self.assertEqual({film_scenes.scene(s)["my"] for s in film_scenes.PLAN[7]}, {"aurora_fox"})
+
+    def test_fights_start_where_the_game_starts_them(self):
+        for name in film_scenes.SCENES:
+            o = film_scenes.scene(name)
+            self.assertEqual((o["start"], o.get("foeZ", 0)), (41, 0) if o["mode"] == "Raid" else (34, -17), name)
+
+    def test_what_is_set_up_is_said(self):
+        said = {n: film_scenes.staged(film_scenes.scene(n)) for n in film_scenes.SCENES}
+        self.assertTrue(all(said.values()))
+        self.assertIn("FUSED", " ".join(said["s6_double"]))
+        self.assertIn("full special meter", " ".join(said["s6_thorns"]))
+
+
+class Honest(unittest.TestCase):
+    def test_the_dump_sets_no_hp_damage_shield_or_chance(self):
+        with open(os.path.join(HERE, "film_dump.lua"), encoding="utf-8") as fh:
+            code = re.sub(r"--[^\n]*", "", fh.read())
+        self.assertEqual(re.findall(r"\.(?:hp|maxHp|hit|shield|shieldUntil|thorns|doubleUntil|Chance|damageMult)\b[^=\n<>~]*=(?!=)[^\n]*", code), [])
+
+    def film(self):
+        f = FD.Film.__new__(FD.Film)
+        f.mine = 1
+        f.dash = [dict(t=1.03, unit=1, ok=True, land=1.45), dict(t=1.93, unit=1, ok=True, land=2.35)]
+        f.srv = [dict(t=0.95, kind="Hit", a=1, what="-"), dict(t=1.85, kind="Hit", a=1, what="-"), dict(t=1.85, kind="Hit", a=1, what="double"), dict(t=1.0, kind="Hit", a=2, what="double")]
+        return f
+
+    def test_a_double_bite_is_the_servers(self):
+        self.assertEqual(self.film().server_hit(1.45), (0.95, False))
+        self.assertEqual(self.film().server_hit(2.35), (1.85, True))
+
+    def test_the_boss_bar_is_the_huds(self):
+        f = self.film()
+        f.raid, f.o = True, dict(boss="storm_titan")
+
+        def red(lit):
+            img = FD.Image.new("RGB", (FD.W, 60))
+            FD.boss_bar(img, dict(bar=(lit, 20, "806K / 822K")), f)
+            return int((np.asarray(img)[18] == (214, 74, 84)).all(1).sum())
+        self.assertEqual(red(0), 0)
+        self.assertAlmostEqual(red(10) / red(20), 0.5, places=2)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 -- film_probe.client.lua: evidence/melee1/engine/studio_probe.client.lua with two times added to each line (t = the bite's
 -- frame, hit = when the client was told of the hit: AttackFx.Dash is called then), so tools/film_compare.py can check the
--- run time too. tools/film_melee.py --probe runs this very file in the mock: its lines must equal the film's own.
+-- run time too, and the paws told to 0.01 stud (the plan allows 0.2). tools/film_melee.py --probe runs this very file in the mock: its lines must equal the film's own.
 -- STUDIO PROOF for the melee attack (throwaway copy ONLY: put it in StarterPlayer.StarterPlayerScripts as a LocalScript,
 -- press Play, start a raid with a melee stage-2 pet). It changes nothing: it reads the drawn pets after BattleController's
 -- frame and prints one line per bite. Keys: P = a red pole from each fighting pet's paws to the floor.
@@ -125,7 +125,7 @@ RunService.RenderStepped:Connect(function()
 				if foe then
 					local _, rec = AF.DashState(tonumber(id))
 					local gap, _, through = measure(m, foe, rec and rec.Origin)
-					print(string.format("[melee] unit %s %s: mouth %+.1f studs from the enemy (minus = inside it), run %.1f studs, paws %.1f over the floor, %.0f fps, mesh=%s%s | t=%.3f hit=%.3f",
+					print(string.format("[melee] unit %s %s: mouth %+.1f studs from the enemy (minus = inside it), run %.1f studs, paws %.2f over the floor, %.0f fps, mesh=%s%s | t=%.3f hit=%.3f",
 						id, u.Pose, gap, (rec and rec.Reach or 0) * s, hit and (paws - hit.Position.Y) or -1, fps, tostring(m:GetAttribute("ML_Mesh")), through and "  RAN RIGHT THROUGH IT" or "", os.clock(), told[tonumber(id)] or -1))
 				end
 			end

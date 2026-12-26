@@ -23,9 +23,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import film_meshes  # noqa: E402
+import film_scenes  # noqa: E402
 
 W, H = 960, 540            # the game picture
-SIDE_H, CAP_H, LINE_H = 150, 46, 40
+SIDE_H, CAP_H, LINE_H = 150, 80, 40
 TOTAL_H = H + CAP_H + SIDE_H + LINE_H
 SS = 2
 THREADS = 4
@@ -538,6 +539,8 @@ class Film:
             sheets = os.path.join(os.path.dirname(common), "nimbus-climb", "blender", "vfx", "out")
         self.tex = Textures(sheets, names)
         self.shapes = Shapes(os.path.join(ROOT, "blender", "out"))
+        self.staged = "; ".join(film_scenes.staged(self.o))
+        self.note = self.o.get("note_now") if tag in ("now", "long") else None  # (it tells what TODAY's move does)
         self.style = STONE if self.o["mode"] == "Dungeon" else SAND
         self.scan()
 
@@ -554,10 +557,20 @@ class Film:
             got = unit
         return got
 
+    def server_hit(self, land):
+        """the server's hit behind my bite that lands at `land` -> (its time | None, whether a Double strike came with it)"""
+        dsh = [x for x in self.dash if x["unit"] == self.mine and abs(x["land"] - land) < 0.02 and x["ok"]]
+        before = dsh[-1]["t"] if dsh else land  # (the client was told before it planned the run)
+        mine = [s for s in self.srv if s["kind"] == "Hit" and s["a"] == self.mine]
+        hit = [s["t"] for s in mine if s["what"] == "-" and s["t"] < before]
+        return (hit[-1], any(s["what"] == "double" and abs(s["t"] - hit[-1]) < 0.02 for s in mine)) if hit else (None, False)
+
     def scan(self):
         """first pass: the bites and the messages, so the line under the picture knows what comes"""
         self.bites, self.srv, self.dash, self.kits, self.nums, self.old = [], [], [], [], [], []
         self.hp, self.units, self.undrawn = {}, [], {}
+        self.flashes, self.tinted, self.glows, self.falls, self.max = [], {}, 0, [], {}
+        glows = 0
         t = 0.0
         self.n, self.mine = 0, 1
         num = float
@@ -579,6 +592,10 @@ class Film:
                         self.old.append(dict(t=num(f[2]), unit=int(num(f[3])), land=num(f[6])))
                     elif f[1] == "num":
                         self.nums.append(dict(t=num(f[2]), unit=int(num(f[3]))))
+                    elif f[1] == "flash":
+                        self.flashes.append((num(f[2]), int(num(f[3]))))
+                    elif f[1] == "ko":
+                        self.falls.append((num(f[2]), int(num(f[3]))))
                     elif f[1] == "units":
                         self.units = json.loads(line.split(",", 2)[2])
                     elif f[1] == "undrawn":
@@ -586,9 +603,17 @@ class Film:
                 elif k == "F":
                     t = num(line.split(",")[2])
                     self.n += 1
+                    glows = 0
+                elif k == "d":
+                    glows += 1
+                    self.glows = max(self.glows, glows)
+                elif k == "h":
+                    u = json.loads(line[2:])["unit"]
+                    self.tinted.setdefault(u, set()).add(self.n)
                 elif k == "u":
                     f = line.rstrip("\n").split(",")
                     self.hp.setdefault(int(f[1]), []).append((t, num(f[3])))
+                    self.max[int(f[1])] = num(f[4])
                     if f[-1] == "1":
                         self.mine = int(f[1])
         self.secs = t
@@ -609,7 +634,7 @@ class Film:
     def frames(self):
         """second pass: one draw list per frame, the particles played forward on the way"""
         rng = np.random.default_rng(int(self.o.get("seed", 13)))
-        meta, batches, acc, trails = {}, {}, {}, {}
+        meta, batches, acc, trails, bar = {}, {}, {}, {}, None
         now, cur = 0.0, None
         with gzip.open(self.path, "rt", encoding="utf-8") as fh:
             for line in fh:
@@ -627,7 +652,10 @@ class Film:
                     f = line.split(",")
                     now = float(f[2])
                     cur = dict(i=int(f[1]), t=now, fov=float(f[3]), eye=np.array(f[4:7], float), look=np.array(f[7:10], float),
-                               p=[], u={}, beams=[], discs=[], lights=[], flash=[], gui=[], bites=[])
+                               p=[], u={}, beams=[], discs=[], lights=[], flash=[], gui=[], bites=[], bar=bar)
+                elif k == "B":
+                    f = line.rstrip("\n").split(",", 3)
+                    bar = cur["bar"] = (int(f[1]), int(f[2]), f[3])
                 elif k == "u":
                     f = line.rstrip("\n").split(",")
                     cur["u"][int(f[1])] = dict(side=int(f[2]), hp=float(f[3]), max=float(f[4]), pose=f[6], dash=f[8], at=np.array(f[10:13], float))
@@ -797,15 +825,19 @@ def panel(film, main, side, t, last, label):
     dr.text((12, y + 4), film.o["title"], font=FONT(18), fill=(255, 247, 230))
     dr.text((12, y + 25), "real game code, drawn offline, not a Roblox recording   |   build %s   |   look: %s   |   %d fps, %d ms delay" % (label, film.tag, film.fps, round(film.o["delay"] * 1000)),
             font=FONT(13, SMALL), fill=(178, 190, 214))
+    if film.note:
+        dr.text((12, y + 43), film.note, font=FONT(13, SMALL), fill=(255, 214, 102))
+    dr.text((12, y + (60 if film.note else 43)), "set up for this film: " + film.staged, font=FONT(13, SMALL), fill=(178, 190, 214))
     old = next((e for e in film.old if 0 <= t - e["land"] < 0.45), None)
     if old:
         dr.text((W - 12, y + 4), "BITE!  no run at all: the old move, on the spot", font=FONT(18), fill=INK["misses"], anchor="ra")
     elif last and t - last["t"] < 0.45:
-        words = "BITE!  the mouth: %s" % WORDS[last["k"]]
+        shout = "DOUBLE BITE!" if last["double"] else "BITE!"
+        words = "%s  the mouth: %s" % (shout, WORDS[last["k"]])
         if last["k"] not in ("through", "misses"):
             words += "  (%.1f studs)" % abs(last["gap"])
         elif last["k"] == "misses" and last["over"] > 0.2:
-            words = "BITE!  the mouth: %.1f STUDS OVER ITS HEAD" % last["over"]
+            words = "%s  the mouth: %.1f STUDS OVER ITS HEAD" % (shout, last["over"])
         dr.text((W - 12, y + 4), words, font=FONT(18), fill=INK[last["k"]], anchor="ra")
     elif any(-0.004 <= t - v < 0.09 for v in film.lands):  # (the frame or two before the bite is measured)
         dr.text((W - 12, y + 4), "BITE!", font=FONT(18), fill=(255, 214, 102), anchor="ra")
@@ -836,16 +868,18 @@ def panel(film, main, side, t, last, label):
 
 
 def boss_bar(img, cur, film):
-    """a raid boss has no plate in the world: its bar is on the HUD; here a plain bar with the HP the client shows"""
-    u = cur["u"].get(film.foe)
-    if not u or not film.raid:
+    """a raid boss has no plate in the world: its bar is on the HUD. Here a plain frame round what the HUD shows: how many
+    of its blocks are lit, and its words"""
+    if not film.raid or not cur["bar"]:
         return
+    lit, count, words = cur["bar"]
     dr = ImageDraw.Draw(img, "RGBA")
-    w, x0, y0 = 300, (W - 300) // 2, 12
-    dr.rectangle((x0 - 3, y0 - 3, x0 + w + 3, y0 + 15), fill=(94, 58, 27))
-    dr.rectangle((x0, y0, x0 + w, y0 + 12), fill=(48, 30, 22))
-    dr.rectangle((x0, y0, x0 + int(w * max(0, u["hp"]) / max(1, u["max"])), y0 + 12), fill=(214, 74, 84))
-    dr.text((W // 2, y0 + 6), str(film.o.get("boss", "boss")).replace("_", " ").upper(), font=FONT(11), fill=(255, 247, 230), anchor="mm", stroke_width=1, stroke_fill=(48, 30, 22))
+    w, h, x0, y0 = 300, 12, (W - 300) // 2, 12
+    dr.rectangle((x0 - 3, y0 - 3, x0 + w + 2, y0 + h + 2), fill=(94, 58, 27))
+    for i in range(count):
+        a, b = x0 + round(i * w / count), x0 + round((i + 1) * w / count) - 2
+        dr.rectangle((a, y0, b, y0 + h - 1), fill=(214, 74, 84) if i < lit else (48, 30, 22))
+    dr.text((W // 2, y0 + h + 13), "%s   %s" % (str(film.o.get("boss", "boss")).replace("_", " ").upper(), words), font=FONT(13), fill=(255, 247, 230), anchor="mm", stroke_width=2, stroke_fill=(48, 30, 22))
 
 
 def draw(dump_path, base, src=ROOT, tag="now", gif=True, stills=None, stills_dir=None):
@@ -919,7 +953,7 @@ def draw(dump_path, base, src=ROOT, tag="now", gif=True, stills=None, stills_dir
                     b["mesh"], b["over"] = mesh_gap(cur, uid, film.model(b["to"]), b["dir"])
                     b["k"], b["box"] = klass(b["mesh"], b["through"]), klass(b["gap"], b["through"])
                     if uid == me:
-                        last = dict(t=cur["t"], k=b["k"], gap=b["mesh"] or 0, over=b["over"])
+                        last = dict(t=cur["t"], k=b["k"], gap=b["mesh"] or 0, over=b["over"], double=film.server_hit(b["land"])[1])
         for uid, u in cur["u"].items():
             if cur["i"] % 6 == 0 and uid == me:
                 low.append(float(min(v[..., 1].min() for v in body_of(cur, me))))
@@ -944,6 +978,7 @@ def draw(dump_path, base, src=ROOT, tag="now", gif=True, stills=None, stills_dir
     with open(base + ".json", "w", encoding="utf-8", newline="\n") as fh:
         json.dump(numbers, fh, indent=1)
     encode(base, frames, film.fps, gif)
+    sheet(base, film.lands, film.secs)
     print(json.dumps(numbers["summary"]))
     return 0
 
@@ -977,6 +1012,25 @@ def encode(base, frames, fps, gif):
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp4, "-vf",
                         "fps=20,scale=480:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=none:diff_mode=rectangle", g], check=True)
         print("wrote %s (%.1f MB)" % (g, os.path.getsize(g) / 1e6))
+
+
+def sheet(base, lands, secs):
+    """a contact sheet out of the finished mp4 (its full-speed part): two bites of the film, 0.3 s before to 0.3 s after"""
+    pick = [v for v in lands if 0.35 < v < secs - 0.35] or [secs / 2]
+    pick = [pick[len(pick) // 3], pick[-1]] if len(pick) > 1 else pick
+    pics = []
+    for v in pick:
+        for d in (-0.3, -0.2, -0.1, 0.02, 0.1, 0.3):
+            raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", "%.4f" % (v + d), "-i", base + ".mp4", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+            pics.append(Image.frombytes("RGB", (W, TOTAL_H), raw).resize((W * 2 // 3, TOTAL_H * 2 // 3), Image.LANCZOS))
+    w, h = pics[0].size
+    out = Image.new("RGB", (w * 3, h * ((len(pics) + 2) // 3)))
+    for i, m in enumerate(pics):
+        out.paste(m, ((i % 3) * w, (i // 3) * h))
+    p = os.path.join(os.path.dirname(base), "sheets", os.path.basename(base) + ".png")
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    out.save(p)
+    print("wrote %s" % p)
 
 
 # ------------------------------------------------------------------------------------------------ the numbers
@@ -1027,23 +1081,26 @@ def measure(film, feet, low, label):
                 a, z = fx.get(seen[0][1], (9, -9))
                 fx[seen[0][1]] = (min(a, seen[0][0] - L), max(z, seen[-1][0] - L))
         dsh = [x for x in film.dash if x["unit"] == film.mine and abs(x["land"] - L) < 0.02 and x["ok"]]
-        before = dsh[-1]["t"] if dsh else L  # (the client was told before it planned the run)
-        srv = [s["t"] for s in film.srv if s["kind"] == "Hit" and s["a"] == film.mine and s["what"] == "-" and s["t"] < before]
+        srv, double = film.server_hit(L)
         nums = [x["t"] - L for x in film.nums if x["unit"] == b["to"] and abs(x["t"] - L) < 0.08]
         falls = [t1 - L for (_, h0), (t1, h1) in zip(hp, hp[1:]) if h1 < h0 - 0.5 and L - 0.45 < t1 < L + 0.1]
         if film.o.get("allies"):
             falls = []  # (in a crowd the bar falls for everybody's bites)
+        fell = max([h0 - h1 for (_, h0), (t1, h1) in zip(hp, hp[1:]) if falls and abs(t1 - L - falls[0]) < 1e-6] or [0])
         rows.append(dict(
             bite=round(L, 3), mesh=None if b.get("mesh") is None else round(b["mesh"], 2), mesh_class=b.get("k"), over_its_head=round(b["over"], 2) if b.get("over", 0) > 0 else None, box=round(b["gap"], 2), box_class=b.get("box"),
             run=round(b["run"], 2), paws=round(b["paws"], 2), pose=b["pose"], caught_on_way_home=bool(dsh and dsh[-1]["state"] == "back"),
-            run_starts=round(dsh[-1]["start"] - L, 3) if dsh else None, server_hit=round(srv[-1] - L, 3) if srv else None,
-            number=round(nums[0], 3) if nums else None, enemy_hp_falls=round(falls[0], 3) if falls else None, pieces=n,
+            run_starts=round(dsh[-1]["start"] - L, 3) if dsh else None, server_hit=round(srv - L, 3) if srv is not None else None,
+            number=round(nums[0], 3) if nums else None, enemy_hp_falls=round(falls[0], 3) if falls else None,
+            enemy_hp_share=round(fell / film.max[film.foe], 4) if fell else None, double=double, pieces=n,
             effects={k: [round(v[0], 3), round(v[1], 3)] for k, v in sorted(fx.items(), key=lambda e: e[1][0])}))
 
     def count(key, rs):
         return {k: sum(1 for r in rs if r.get(key) == k) for k in CLASSES}
     name = {u[0]: u[2] for u in film.units}
     falls = [r["enemy_hp_falls"] for r in rows if r["enemy_hp_falls"] is not None]
+    shares = [r["enemy_hp_share"] for r in rows if r["enemy_hp_share"]]
+    foe = film.model(film.foe)
     summary = dict(
         scene=film.o["name"], look=film.tag, build=label, fps=film.fps, delay=film.o["delay"], my_bites=len(rows),
         mouth_true_mesh=count("mesh_class", rows), mouth_probe_boxes=count("box_class", rows), all_pets_true_mesh=count("k", film.bites),
@@ -1051,5 +1108,10 @@ def measure(film, feet, low, label):
         feet_over_floor_at_rest={"%s #%d" % (name.get(u, "?"), u): dict(mean=round(float(np.mean(v)), 2), lo=round(min(v), 2), hi=round(max(v), 2)) for u, v in feet.items()},
         my_lowest_body_point=dict(mean=round(float(np.mean(low)), 2), lo=round(min(low), 2), hi=round(max(low), 2)) if low else None,
         bites_with_the_old_move=len(film.old),
-        enemy_hp_falls_from_bite=[min(falls), max(falls)] if falls else None, undrawn=film.undrawn)
+        enemy_hp_falls_from_bite=[min(falls), max(falls)] if falls else None,
+        enemy_max_hp=film.max.get(film.foe), enemy_hp_share_per_bite=round(float(np.median(shares)), 4) if shares else None,
+        hp_start_end={"%s #%d" % (name.get(u, "?"), u): [round(v[0][1]), round(v[-1][1])] for u, v in film.hp.items()},
+        enemy_flashes_a_second=round(sum(1 for t, u in film.flashes if u == film.foe and 0 < t <= film.secs) / film.secs, 2),
+        enemy_tinted_share=round(len(film.tinted.get(foe, ())) / max(1, film.n), 3), floor_glows_at_once=film.glows,
+        falls=[[round(t, 2), "%s #%d" % (name.get(u, "?"), u)] for t, u in film.falls], set_up=film.staged, undrawn=film.undrawn)
     return dict(summary=summary, bites=rows)
