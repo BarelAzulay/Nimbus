@@ -545,9 +545,18 @@ class Film:
         """the dump's name of a unit's model: a raid boss is -2 (its model has no unit number)"""
         return -2 if self.raid and unit == self.foe else unit
 
+    def owner(self, piece, t):
+        """whose effect a pooled piece shows at time t: the last one that took it (None: a dust puff, a streak, an arrow)"""
+        got = None
+        for t0, unit in self.took.get(piece, ()):
+            if t0 > t + 1e-6:
+                break
+            got = unit
+        return got
+
     def scan(self):
         """first pass: the bites and the messages, so the line under the picture knows what comes"""
-        self.bites, self.srv, self.dash, self.kits, self.nums = [], [], [], [], []
+        self.bites, self.srv, self.dash, self.kits, self.nums, self.old = [], [], [], [], [], []
         self.hp, self.units, self.undrawn = {}, [], {}
         t = 0.0
         self.n, self.mine = 0, 1
@@ -566,6 +575,8 @@ class Film:
                         self.dash.append(dict(t=num(f[2]), unit=int(num(f[3])), ok=f[4] == "true", state=f[5], land=num(f[6]), reach=num(f[7]), start=num(f[8])))
                     elif f[1] == "kit":
                         self.kits.append(dict(t=num(f[2]), unit=int(num(f[3])), attack=f[4], due=num(f[5]), ids=[e.split(":") for e in f[6].split(";") if e]))
+                    elif f[1] == "play" and f[4] == "Melee" and f[7] == "false":
+                        self.old.append(dict(t=num(f[2]), unit=int(num(f[3])), land=num(f[6])))
                     elif f[1] == "num":
                         self.nums.append(dict(t=num(f[2]), unit=int(num(f[3]))))
                     elif f[1] == "units":
@@ -581,10 +592,16 @@ class Film:
                     if f[-1] == "1":
                         self.mine = int(f[1])
         self.secs = t
+        self.took = {}
+        for e in sorted(self.kits, key=lambda e: e["t"]):
+            for _, pid in e["ids"]:
+                self.took.setdefault(int(pid), []).append((e["t"], e["unit"]))
         self.my = [b for b in self.bites if b["unit"] == self.mine]
         self.foe = self.my[0]["to"] if self.my else next((u[0] for u in self.units if u[1] == 2), 2)
+        # a bite with no run: the dash was refused (no room), the client played the older move at the hit
+        self.old = [e for e in self.old if e["unit"] == self.mine and e["land"] > 0]
         # the landings of my pet: what every "time to the bite" counts to
-        lands = sorted({round(d["land"], 3) for d in self.dash if d["unit"] == self.mine and d["ok"]} | {round(b["land"], 3) for b in self.my})
+        lands = sorted({round(d["land"], 3) for d in self.dash if d["unit"] == self.mine and d["ok"]} | {round(b["land"], 3) for b in self.my} | {round(e["land"], 3) for e in self.old})
         self.lands = [v for v in lands if v <= self.secs + 0.4]
 
     def frames(self):
@@ -670,7 +687,7 @@ class Film:
                 alpha = min(alpha, 0.82)
             elif m["mat"] == "ForceField":
                 alpha = alpha * 0.3
-            q = dict(v=(v * size) @ R.T + a[3:6], c=np.broadcast_to(col, (len(v), 3)) if tc is None else tc * col, a=alpha, unit=m["unit"], shadow=m["shadow"],
+            q = dict(id=m["id"], v=(v * size) @ R.T + a[3:6], c=np.broadcast_to(col, (len(v), 3)) if tc is None else tc * col, a=alpha, unit=m["unit"], shadow=m["shadow"],
                      group=m["group"], name=m["name"], person=person)
             parts.append(q)
             if m["mat"] != "Neon":  # (Neon glows by itself)
@@ -703,6 +720,7 @@ class Film:
             for b in batches[eid]:
                 got = b.at_time(cur["t"])
                 if got is not None:
+                    got["id"] = int(eid)
                     dots.append(got)
                     alive.append(b)
                 elif cur["t"] < b.t:
@@ -777,7 +795,10 @@ def panel(film, main, side, t, last, label):
     dr.text((12, y + 4), film.o["title"], font=FONT(18), fill=(255, 247, 230))
     dr.text((12, y + 25), "real game code, drawn offline, not a Roblox recording   |   build %s   |   look: %s   |   %d fps, %d ms delay" % (label, film.tag, film.fps, round(film.o["delay"] * 1000)),
             font=FONT(13, SMALL), fill=(178, 190, 214))
-    if last and t - last["t"] < 0.45:
+    old = next((e for e in film.old if 0 <= t - e["land"] < 0.45), None)
+    if old:
+        dr.text((W - 12, y + 4), "BITE!  no run at all: the old move, on the spot", font=FONT(18), fill=INK["misses"], anchor="ra")
+    elif last and t - last["t"] < 0.45:
         words = "BITE!  the mouth: %s" % WORDS[last["k"]]
         if last["k"] not in ("through", "misses"):
             words += "  (%.1f studs)" % abs(last["gap"])
@@ -795,7 +816,7 @@ def panel(film, main, side, t, last, label):
         return 14 + (W - 28) * s / max(film.secs, 0.1)
     dr.rectangle((14, y + 15, W - 14, y + 18), fill=(70, 84, 112))
     for s in film.srv:
-        if s["kind"] == "Hit" and s["a"] == film.mine and s["what"] == "-":
+        if s["kind"] == "Hit" and s["a"] == film.mine and s["what"] == "-" and s["t"] > 0:
             dr.rectangle((x(s["t"]) - 1, y + 9, x(s["t"]) + 1, y + 24), fill=(110, 190, 255))
     for v in film.lands:
         if v <= film.secs:
@@ -839,7 +860,7 @@ def draw(dump_path, base, src=ROOT, tag="now", gif=True, stills=None, stills_dir
     across = np.cross(UP, d)
     side = {}
     tl = threading.local()
-    feet = {}
+    feet, low = {}, []
     frames, shot, pend = [], [], []
     last = None
     want = {min(film.n, max(1, int(round(s * film.fps)))) for s in stills} if stills else None
@@ -856,7 +877,12 @@ def draw(dump_path, base, src=ROOT, tag="now", gif=True, stills=None, stills_dir
         far = 400.0
         c = np.array([side["mid"][0], side["tall"] / 2 - 0.9, side["mid"][2]])
         sv = View(c - across * far, across, W, SIDE_H, scale=SIDE_H / side["tall"] * far)
-        strip = tl.p.paint(sv, cur, film.tex, film.style, only={me, film.model(foe), -1})
+        near = cur
+        if len(film.units) > 2:  # (a crowd: the strip shows only the effects of my pet and its enemy)
+            def ours(q):
+                return film.owner(q["id"], cur["t"]) in (None, me, foe)
+            near = dict(cur, parts=[q for q in cur["parts"] if ours(q)], dots=[q for q in cur["dots"] if ours(q)], discs=[q for q in cur["discs"] if ours(q)])
+        strip = tl.p.paint(sv, near, film.tex, film.style, only={me, film.model(foe), -1})
         strip = Image.fromarray(strip)
         # the floor seen square from the side is a line: the ground under it is filled in, so a floating pet shows
         ImageDraw.Draw(strip).rectangle((0, SIDE_H - round(0.9 / side["tall"] * SIDE_H), W, SIDE_H), fill=tuple(int(v * 205) for v in film.style["floor"]))
@@ -891,6 +917,8 @@ def draw(dump_path, base, src=ROOT, tag="now", gif=True, stills=None, stills_dir
                     if uid == me:
                         last = dict(t=cur["t"], k=b["k"], gap=b["mesh"] or 0, over=b["over"])
         for uid, u in cur["u"].items():
+            if cur["i"] % 6 == 0 and uid == me:
+                low.append(float(min(v[..., 1].min() for v in body_of(cur, me))))
             if cur["i"] % 6 == 0 and u["dash"] == "out" and u["pose"] in ("IdleBattle", "nil"):
                 lo = [v[..., 1].min() for v in body_of(cur, uid)]
                 if lo:
@@ -905,7 +933,7 @@ def draw(dump_path, base, src=ROOT, tag="now", gif=True, stills=None, stills_dir
     pool.shutdown()
     if film.shapes.missing or film.tex.missing:
         print("drawn as plain boxes: %s; sheets missing: %s" % (sorted(film.shapes.missing), sorted(film.tex.missing)))
-    numbers = measure(film, feet, label)
+    numbers = measure(film, feet, low, label)
     if want is not None:
         print("\n".join(shot))
         return 0
@@ -972,7 +1000,7 @@ def pieces_shown(film):
     return show
 
 
-def measure(film, feet, label):
+def measure(film, feet, low, label):
     """per bite of my pet: where the mouth is, the run, and when each effect piece shows, all counted from the bite"""
     show = pieces_shown(film)
     kits = sorted(film.kits, key=lambda k: k["t"])
@@ -986,6 +1014,10 @@ def measure(film, feet, label):
             k0 = kit[-1]
             end = min([k["t"] for k in kits if k["t"] > k0["t"] and any(p == pid for _, p in k["ids"])] or [1e9])
             seen = [e for e in show.get(int(pid), []) if k0["t"] - 1e-6 <= e[0] < min(end, L + 1.5)]
+            for i in range(1, len(seen)):  # (given back and taken for a dust puff or a charge: no longer this bite's)
+                if seen[i][0] - seen[i - 1][0] > 0.3:
+                    seen = seen[:i]
+                    break
             if seen:
                 n += 1
                 a, z = fx.get(seen[0][1], (9, -9))
@@ -1010,5 +1042,7 @@ def measure(film, feet, label):
         mouth_true_mesh=count("mesh_class", rows), mouth_probe_boxes=count("box_class", rows), all_pets_true_mesh=count("k", film.bites),
         dashes_refused=sum(1 for x in film.dash if x["unit"] == film.mine and not x["ok"]),
         feet_over_floor_at_rest={"%s #%d" % (name.get(u, "?"), u): dict(mean=round(float(np.mean(v)), 2), lo=round(min(v), 2), hi=round(max(v), 2)) for u, v in feet.items()},
+        my_lowest_body_point=dict(mean=round(float(np.mean(low)), 2), lo=round(min(low), 2), hi=round(max(low), 2)) if low else None,
+        bites_with_the_old_move=len(film.old),
         enemy_hp_falls_from_bite=[min(falls), max(falls)] if falls else None, undrawn=film.undrawn)
     return dict(summary=summary, bites=rows)

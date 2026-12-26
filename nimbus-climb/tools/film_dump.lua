@@ -357,6 +357,10 @@ function S.run(o, emit)
 	end
 	face = V3(0, 0, trainer.Z - 10) -- (facing down the attack line)
 	face = V3(trainer.X, 0, trainer.Z - 10)
+	local rest = hum.CameraOffset
+	if o.mode == "Dungeon" then
+		hum.CameraOffset = V3(1.4, 0.35, 0) -- (DungeonController's shoulder camera in a run)
+	end
 	seat()
 	LP:SetAttribute("InBattle", id)
 	KC.toClient("BattleState", "Start", p, id)
@@ -616,6 +620,7 @@ function S.run(o, emit)
 	LP:SetAttribute("InBattle", nil)
 	Mock.Advance(6)
 	floor:Destroy()
+	hum.CameraOffset = rest
 	local errs = {}
 	for i = max(1, #Mock.Errors - 5), #Mock.Errors do errs[#errs + 1] = tostring(Mock.Errors[i] and Mock.Errors[i].msg) end
 	ev("undrawn", js(odd))
@@ -626,6 +631,8 @@ end
 local probeFrom = 0
 function S.probe(src)
 	local load_ = loadstring or load
+	-- (the one change: in the mock the client modules live where Rojo puts them, not in the player's PlayerScripts)
+	src = src:gsub('lp:WaitForChild%("PlayerScripts"%)', "Mock.GetPath(ROOTS.client)"):gsub("lp%.PlayerScripts", "Mock.GetPath(ROOTS.client)")
 	probeFrom = #Mock.Output
 	task.spawn(assert(load_(src, "=film_probe.client.lua")))
 	Mock.Advance(1.2)
@@ -635,6 +642,10 @@ function S.probeLines()
 	for i = probeFrom + 1, #Mock.Output do
 		local t = tostring(Mock.Output[i].text)
 		if t:find("[melee]", 1, true) then out[#out + 1] = t .. "\n" end
+	end
+	if #out == 0 then -- (say why)
+		for i = max(1, #Mock.Errors - 3), #Mock.Errors do out[#out + 1] = "# error: " .. tostring(Mock.Errors[i] and Mock.Errors[i].msg) .. "\n" end
+		for i = max(probeFrom + 1, #Mock.Output - 5), #Mock.Output do out[#out + 1] = "# output: " .. tostring(Mock.Output[i].text) .. "\n" end
 	end
 	return table.concat(out)
 end
