@@ -375,6 +375,7 @@ end
 function H.buildTag(adornee)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "RaidGateTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(K.TAG_W, K.TAG_H)
 	gui.StudsOffset = Vector3.new(0, K.TAG_OFFSET, 0)
 	gui.MaxDistance = K.TAG_DISTANCE

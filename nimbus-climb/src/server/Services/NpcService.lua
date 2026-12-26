@@ -480,6 +480,7 @@ local function buildNameplate(parent, def, accent, offsetY)
 	local plateH = Z.BangOut + Z.Edge + CARD_FACE_H + Z.Edge
 	local gui = make("BillboardGui", {
 		Name = "Nameplate",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Size = UDim2.fromOffset(plateW, plateH),
 		SizeOffset = Vector2.new(0, 0.5), -- the bottom edge sits offsetY studs over the pet's head
 		StudsOffsetWorldSpace = Vector3.new(0, offsetY, 0),

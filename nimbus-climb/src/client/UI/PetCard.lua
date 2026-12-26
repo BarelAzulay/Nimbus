@@ -226,6 +226,7 @@ function PetCard.New(adornee, mode, heightStuds, opts)
 
 	local gui = make("BillboardGui", {
 		Name = type(opts.Name) == "string" and opts.Name or "PetCard",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Adornee = (typeof(adornee) == "Instance") and adornee or nil,
 		LightInfluence = 0,
 		AlwaysOnTop = false,

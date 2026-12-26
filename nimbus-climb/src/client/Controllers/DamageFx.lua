@@ -331,6 +331,7 @@ local function spawnFloat(cfg)
 
 	local board = Instance.new("BillboardGui")
 	board.Name = "NC_FloatText"
+	board.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	board.Adornee = anchor
 	board.AlwaysOnTop = true
 	board.LightInfluence = 0

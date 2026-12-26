@@ -1151,6 +1151,7 @@ local function panelGui(board)
 	local Sign = Theme.Sign
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "PosterGui"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Face = Enum.NormalId.Front
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = POSTER_PPS
@@ -1220,6 +1221,7 @@ local function titleTag(anchor)
 	local H = pillY + TAG.PillH
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "TitleTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(beamW, H)
 	gui.AlwaysOnTop = false
 	gui.LightInfluence = 0
@@ -1526,6 +1528,7 @@ local function plazaSign(parent, anchor, origin, dressed)
 		local face = block(parent, "SignFace", origin * CFrame.new(PORTAL.SignFace) * CFrame.new(0, 0, -0.02 + 0.05), Vector3.new(4.5, 1, 0.1), C.Navy, { Transparency = 1, Shadow = false })
 		local board = Instance.new("SurfaceGui")
 		board.Name = "PlazaSign"
+		board.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 		board.Face = Enum.NormalId.Front
 		board.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 		board.PixelsPerStud = POSTER_PPS
@@ -1539,6 +1542,7 @@ local function plazaSign(parent, anchor, origin, dressed)
 	-- 5 px lip in the return ring's green, "To the Plaza" in the kit's brown ink (no outline on a panel)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "PlazaSign"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	-- 16 px of stone each side of the measured line, inside the 3 px edge (200 px left the words touching the wood)
 	local okM, textW = pcall(function()
 		return Theme.Measure("To the Plaza", "Title", 26).X

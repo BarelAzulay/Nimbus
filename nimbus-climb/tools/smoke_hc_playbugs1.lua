@@ -15,8 +15,8 @@
 --                          High and Low) and on its Part stand-in: clear of the chest, of the lid's whole swing (18 to 70
 --                          degrees), of the prompt's part, of the west walk and of everything else in the lobby; it faces the walk
 --   hc_pb1_client_signs    (client) the client's own signs and pop-ups (pet tags with every row, the prompt card, the title and
---                          crown tags, the damage total, the fallback HP bar, the home portal's name) and every other gui the
---                          run left in the PlayerGui and the workspace: nothing hidden
+--                          crown tags, the damage total, the fallback HP bar) and every other gui the run left in the PlayerGui and
+--                          the workspace: nothing hidden
 -- PB1_AUDIT=1 in the environment also prints, for every kind of gui, what each ZIndexBehavior hides and which overlapping
 -- objects swap places between the two, and the dressed props whose mesh reaches into a neighbour (information, no checks).
 -- Plain Lua 5.1 syntax only. Deterministic: mock clock only.
@@ -250,9 +250,11 @@ function serverPart.home(S, K)
 		report("home signs: a free plot", bad, n)
 		freeRoot:Destroy()
 
-		-- three yards: a new home (Build and Locked pads), every station at level 1 (Upgrade), the top home (Prestige)
+		-- four yards: a new home (Build), every station at level 1 (Upgrade and Locked), a Villa with empty places (Build beside
+		-- Upgrade, as the owner's yard), the top home (Prestige)
 		local spot, home, root = privatePlot(94, CFrame.new(-5600, 300, -4000))
 		local fresh, low, high = { Stations = {}, Prestige = 0 }, { Stations = {}, Prestige = 0 }, { Stations = {}, Prestige = 0 }
+		local villa = { Stations = { House = 2, Press1 = 1, Collector = 1, Garden = 1 }, Prestige = 0 }
 		for _, def in ipairs(TC.Stations or {}) do
 			if def.Kind ~= "Prestige" and not def.ComingSoon then
 				low.Stations[def.Id] = 1
@@ -261,7 +263,7 @@ function serverPart.home(S, K)
 		end
 		fresh.Stations.House = low.Stations.House
 		local states, shown, blank = {}, 0, {}
-		for _, yard in ipairs({ { "new", fresh }, { "level 1", low }, { "top", high } }) do
+		for _, yard in ipairs({ { "new", fresh }, { "level 1", low }, { "Villa", villa }, { "top", high } }) do
 			HB.BuildHome(spot, yard[2])
 			local pads = TC.AvailablePads(yard[2])
 			HB.SetPads(spot, pads)
@@ -283,7 +285,7 @@ function serverPart.home(S, K)
 				end
 			end
 		end
-		T.check((states.Build or 0) >= 1 and (states.Upgrade or 0) >= 3 and (states.Locked or 0) >= 1 and (states.Prestige or 0) >= 1,
+		T.check((states.Build or 0) >= 3 and (states.Upgrade or 0) >= 3 and (states.Locked or 0) >= 1 and (states.Prestige or 0) >= 1,
 			"home signs: (setup) pads in every state (Build, Upgrade, Locked, Prestige)",
 			fmt("Build %d, Upgrade %d, Locked %d, Prestige %d", states.Build or 0, states.Upgrade or 0, states.Locked or 0, states.Prestige or 0))
 		T.check(#blank == 0, fmt("home signs: every pad sign shows its name, icon and second line (%d signs)", shown), table.concat(blank, "; "):sub(1, 1600))
@@ -346,6 +348,29 @@ function serverPart.world(S, K)
 				report("world signs: the event board with Double Rewards on", bad, 1)
 				pill.Visible, label.Text = was, text
 			end
+		end
+		-- the NPCs' nameplates (built here when this run's boot has none yet)
+		local CS, NS = game:GetService("CollectionService"), server("Services/NpcService")
+		local madeNpcs = nil
+		if #CS:GetTagged("NC_Npc") == 0 and NS and type(NS.Init) == "function" then
+			pcall(NS.Init, K.W and K.W.lobbyInfo or {})
+			madeNpcs = workspace:FindFirstChild("NimbusNpcs")
+			K.advance(1.5)
+		end
+		local npcs = CS:GetTagged("NC_Npc")
+		bad, n = {}, 0
+		for _, m in ipairs(npcs) do
+			local gui = m:FindFirstChild("Nameplate", true)
+			if gui then
+				n = n + 1
+				sweepOne(gui, "NPC " .. m.Name, bad)
+			end
+		end
+		T.check(n >= 6, "world signs: (setup) the NPCs' nameplates", tostring(n))
+		report("world signs: the NPCs' nameplates", bad, n)
+		if madeNpcs then
+			madeNpcs:Destroy()
+			K.advance(0.3)
 		end
 		-- the whole world as the server built it: lobby, gates, altar, dungeon gate, NPCs, homes, portals
 		bad, n, names = sweep(workspace)
@@ -506,10 +531,17 @@ local function boundsOf(key)
 	end
 	return ok and type(m) == "table" and m.Bounds or nil
 end
--- the frame a dressed target's mesh is placed at (MeshLibrary: the target's pivot times ML_Offset)
+-- the frame a dressed target's mesh is placed at (MeshLibrary: ML_At, else the target's pivot times ML_Offset; 12 numbers)
 local function meshFrame(target)
-	local off = target:GetAttribute("ML_Offset")
-	return typeof(off) == "CFrame" and target:GetPivot() * off or nil
+	local function read(name)
+		local v = {}
+		for n in tostring(target:GetAttribute(name) or ""):gmatch("[^,%s]+") do
+			v[#v + 1] = tonumber(n)
+		end
+		return #v == 12 and CFrame.new((unpack or table.unpack)(v)) or nil
+	end
+	local at, off = read("ML_At"), read("ML_Offset")
+	return at or (off and target:GetPivot() * off) or nil
 end
 local function flat(v)
 	return Vector3.new(v.X, 0, v.Z)
@@ -522,7 +554,7 @@ local function propScan()
 		local key = d:GetAttribute("ML_DressKey")
 		local b = key and boundsOf(key)
 		local cf = b and (d:IsA("Model") or d:IsA("BasePart")) and meshFrame(d)
-		if cf then
+		if cf and not key:find("^cloud_") and not key:find("^floor_") then -- (the ground everything stands on)
 			targets[#targets + 1] = { d = d, key = key, box = flatBox(cf, b.Min, b.Max), cf = cf }
 		end
 	end

@@ -397,6 +397,7 @@ function P.build(rec)
 	-- opaque face); the card sized from the measured name. The rounded see-through ink plate went.
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "PortalName"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.LightInfluence = 0
 	gui.AlwaysOnTop = false
 	gui.MaxDistance = 120

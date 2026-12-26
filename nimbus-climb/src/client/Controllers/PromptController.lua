@@ -162,6 +162,7 @@ local function build(prompt, inputType)
 	lift = (lift == lift) and math.clamp(lift, 0, K.MAX_LIFT) or 0
 	local gui = make("BillboardGui", {
 		Name = K.NAME,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Adornee = adornee,
 		StudsOffsetWorldSpace = Vector3.new(0, lift, 0),
 		Size = UDim2.fromOffset(math.ceil(W * scale), math.ceil(H * scale)),

@@ -423,6 +423,7 @@ function WorldStyle.BuildTag(adornee, lift, spec, color)
 	color = typeof(color) == "Color3" and color or Sign.Gold
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "GateTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.SizeOffset = Vector2.new(0, 0.5) -- the board grows upwards from the anchor
 	gui.StudsOffsetWorldSpace = Vector3.new(0, tonumber(lift) or 0, 0)
 	gui.LightInfluence = 0

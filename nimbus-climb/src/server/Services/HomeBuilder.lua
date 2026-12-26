@@ -382,6 +382,7 @@ end
 local function newTag(adornee, name, w, h, maxDistance)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = name
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(w, h)
 	gui.SizeOffset = Vector2.new(0, 0.5)
 	gui.AlwaysOnTop = false
@@ -494,6 +495,7 @@ end
 local function surfaceGui(part, face, name)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = name or "SignGui"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Face = face or Enum.NormalId.Front
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = SIGN_PPS

@@ -130,6 +130,7 @@ local function showHint()
 	end
 	local gui = Instance.new("ScreenGui")
 	gui.Name = K.HINT_GUI
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = false -- (it carries text: v2 rule)
 	gui.DisplayOrder = 5

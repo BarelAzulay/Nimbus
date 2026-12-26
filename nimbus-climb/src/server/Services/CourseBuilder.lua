@@ -551,6 +551,7 @@ local hintLines = setmetatable({}, { __mode = "k" }) -- a tag's card -> its line
 local function hintTag(part, lift, maxDistance, accent)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "HintTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(420, 120)
 	gui.SizeOffset = Vector2.new(0, 0.5)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, lift or 0, 0)
@@ -618,6 +619,7 @@ end
 
 local function surfaceOn(part, face, pixelsPerStud)
 	local gui = Instance.new("SurfaceGui")
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Face = face
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = pixelsPerStud or 50

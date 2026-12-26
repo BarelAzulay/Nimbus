@@ -175,6 +175,7 @@ end
 local function makeCrown(head)
 	local bb = Instance.new("BillboardGui")
 	bb.Name = K.CROWN
+	bb.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	bb.Size = UDim2.fromOffset(K.SIZE, K.SIZE)
 	bb.StudsOffset = Vector3.new(0, K.OFFSET, 0)
 	-- (kit-b U9-3) the crown's bottom ABOVE px over that point, a pixel gap that holds at any distance (the 0.4 stud between

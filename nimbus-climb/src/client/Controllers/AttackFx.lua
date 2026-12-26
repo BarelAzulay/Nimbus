@@ -596,6 +596,7 @@ function NEW.Disc(folder)
 	d.Shape = Enum.PartType.Cylinder
 	d.Material = Enum.Material.Neon
 	local g = Instance.new("SurfaceGui")
+	g.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	g.Face = Enum.NormalId.Right -- the cylinder's end cap: up once the disc lies flat
 	g.LightInfluence = 0
 	g.CanvasSize = Vector2.new(64, 64)

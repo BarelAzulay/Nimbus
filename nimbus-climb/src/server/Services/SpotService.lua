@@ -367,6 +367,7 @@ local function buildTag(info)
 
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "ShowcaseTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Adornee = anchor
 	gui.Size = UDim2.fromOffset(TAG_W, TAG_H)
 	gui.SizeOffset = Vector2.new(0, 0.5) -- the bottom edge sits on the anchor (+ TAG_LIFT)

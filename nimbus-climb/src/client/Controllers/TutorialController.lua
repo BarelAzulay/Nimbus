@@ -3431,6 +3431,7 @@ local function buildWorldGuide()
 	-- beside the shaft, not over the arrow's head: the billboard's left edge on the axis (SizeOffset 0.5), moved
 	-- W.signStuds right of it on the screen (StudsOffset: past the arrow's widest part), the card on its left edge
 	local signGui = make("BillboardGui", "GuideSign", {
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Size = UDim2.fromOffset(math.floor(K.SIGN_W * k), math.floor(K.SIGN_H * k)),
 		SizeOffset = Vector2.new(0.5, 0),
 		StudsOffset = Vector3.new(W.signStuds or K.SIGN_STUDS, 0, 0),
