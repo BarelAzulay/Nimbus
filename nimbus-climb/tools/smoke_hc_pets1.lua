@@ -9,6 +9,7 @@
 --   hc_p1_walls         a player with the back / side to a wall and in a corner: no pet inside the wall, gap kept; back again
 --   hc_p1_run_size      the Dungeon: every pet of a player drawn small (walking and fighting, my friend's too), enemies, the
 --                       sim's numbers and other modes unchanged; card, shield and wings fit the smaller body
+--   hc_p1_next_round    the next Champion Ring round / dungeon room (the models are carried over): the same gap as in the first
 --   hc_p1_run_leave     the size goes back without a jump on leaving, after a death, a quit, a restart, for a friend who leaves
 --   hc_p1_cost          no instances and few rays per second
 -- Plain Lua 5.1 syntax only; deterministic (fixed teams and seeds, the mock clock).
@@ -297,9 +298,66 @@ S.hc_p1_wait_gap = guarded("hc_p1_wait_gap", function()
 		T.check(pairs_ > 0, name .. "the two are not inside each other", fmt("%.2f", pairs_))
 		T.check(step <= 2.6, name .. "no jump: at most 2.6 studs a frame against the player", fmt("%.2f (%s)", step, stepAt))
 		T.info(name .. fmt("rest %.2f .. %.2f (mean %.2f), moving %.2f (%s), step %.2f (%s)", rest, restMax, sum / max(1, count), worst, worstAt, step, stepAt))
+		-- a far teleport (a respawn, the pocket's entrance): they are there at once, no flight across the map
+		f.pos = f.pos + Vector3.new(0, 0, -90)
+		f:run(0.2)
+		local away = 0
+		for _, p in ipairs(f:mine()) do
+			if not p.Fighter then
+				away = max(away, flat(p.Model:GetPivot().Position - Mock.GetRoot(LocalPlayer).Position).Magnitude)
+			end
+		end
+		T.check(away > 0 and away <= 14, name .. "0.2 s after a far teleport they stand at the player's side", fmt("%.1f", away))
 		f:done()
 	end
 	KC.flushErrors("p1 wait gap")
+end)
+
+----------------------------------------------------------------------------------------------------
+-- the next round of a Champion Ring run and the next dungeon room take the models over (Ring.TakeModels / GiveModels)
+S.hc_p1_next_round = guarded("hc_p1_next_round", function()
+	local function rest(f)
+		local lo, sum, n = 1e9, 0, 0
+		f:run(1.2, function()
+			local cf = Mock.GetRoot(LocalPlayer).CFrame
+			for _, p in ipairs(f:mine()) do
+				if not p.Fighter then
+					local g = gapOf(corners(p.Model), cf)
+					lo, sum, n = min(lo, g), sum + g, n + 1
+				end
+			end
+		end)
+		return lo, sum / max(1, n)
+	end
+	for _, c in ipairs({ { "Ring", "evolved", MID }, { "Ring", "biggest", BIG }, { "Dungeon", "biggest", BIG } }) do
+		local f = fight({ Mode = c[1], Pets = c[3] })
+		f:run(2)
+		local lo1, mean1 = rest(f)
+		local models = {}
+		for _, p in ipairs(f:mine()) do
+			models[p.Model] = scaleOf(p.Model)
+		end
+		for round = 2, 3 do
+			local rewards = c[1] == "Ring" and { Won = true, Round = round - 1, Next = round, Cash = 5, Xp = 5 } or { Dungeon = true }
+			KC.toClient("BattleState", "End", { BattleId = f.id, Mode = c[1], Outcome = "Win", Won = true, Reason = "Cleared", Rewards = rewards }, f.id)
+			KC.advance(0.5)
+			f = fight({ Mode = c[1], Pets = c[3] })
+			f:run(2)
+			local lo, mean = rest(f)
+			local carried, same = 0, true
+			for _, p in ipairs(f:mine()) do
+				if models[p.Model] then
+					carried = carried + 1
+					same = same and abs(models[p.Model] - scaleOf(p.Model)) < 0.01
+				end
+			end
+			local name = "p1 next " .. (c[1] == "Ring" and "round" or "room") .. " " .. round .. ", " .. c[2] .. ": "
+			T.check(carried == 3 and same, name .. "the three models are carried over at their size", tostring(carried))
+			T.check(lo >= 1.2 and abs(mean - mean1) < 0.6, name .. "the waiting pets keep the first one's gap", fmt("%.2f (mean %.2f), first %.2f (mean %.2f)", lo, mean, lo1, mean1))
+		end
+		f:done()
+	end
+	KC.flushErrors("p1 next round")
 end)
 
 ----------------------------------------------------------------------------------------------------
@@ -425,14 +483,16 @@ S.hc_p1_follow_gap = guarded("hc_p1_follow_gap", function()
 		end
 		equip(who, c[2], at)
 		local o = mover(who, at)
-		local worst, worstAt, rest, near, step, prev = 1e9, "", 1e9, 1e9, 0, {}
+		local worst, worstAt, rest, near, step, stepAt, prev = 1e9, "", 1e9, 1e9, 0, "", {}
 		moves(o, o.frame, function(phase, i)
 			local cf = Mock.GetRoot(who).CFrame
 			for j, p in ipairs(PCt.GetFollowerInfo(who)) do
 				if p.Model then
 					local rel = flat(p.Model:GetPivot().Position - cf.Position)
-					if prev[j] and not (phase == "teleport" and i < 3) then
-						step = max(step, (rel - prev[j]).Magnitude)
+					if prev[j] and phase ~= "teleport" then -- (after the short teleport home they catch up: not a jump)
+						if (rel - prev[j]).Magnitude > step then
+							step, stepAt = (rel - prev[j]).Magnitude, phase .. " " .. i .. " pet " .. j
+						end
 					end
 					prev[j] = rel
 					if i % 3 == 0 then
@@ -449,7 +509,8 @@ S.hc_p1_follow_gap = guarded("hc_p1_follow_gap", function()
 		end)
 		T.check(#PCt.GetFollowerInfo(who) == 3 and worst >= 1.2, "p1 followers, " .. c[1] .. ": never under 1.2 studs from their owner in any move", fmt("%.2f (%s)", worst, worstAt))
 		T.check(rest >= 1.9 and near <= 5, "p1 followers, " .. c[1] .. ": about 2 studs and more at rest, the nearest still at the owner's side (<= 5)", fmt("%.2f", rest))
-		T.check(step <= 3.3, "p1 followers, " .. c[1] .. ": no jump (<= 3.3 studs a frame against the owner)", fmt("%.2f", step))
+		T.check(step <= 2.6, "p1 followers, " .. c[1] .. ": no jump (<= 2.6 studs a frame against the owner)", fmt("%.2f (%s)", step, stepAt))
+		T.info("p1 followers, " .. c[1] .. ": " .. fmt("rest %.2f, worst %.2f (%s), step %.2f (%s)", rest, worst, worstAt, step, stepAt))
 	end
 	-- a downed owner: they come closer, never onto them
 	LocalPlayer:SetAttribute("Downed", true)
@@ -543,7 +604,7 @@ S.hc_p1_run_size = guarded("hc_p1_run_size", function()
 				local _, h = sizeOf(i.Model)
 				if u.owner == LocalPlayer.UserId then
 					out.mine[#out.mine + 1], out.h[#out.h + 1] = s, h
-					out.card = i.Card and i.Card.Gui.StudsOffsetWorldSpace.Y or nil
+					out.card = i.Card and i.Card.Gui.StudsOffset.Y or nil
 					out.cardH = h
 				elseif u.owner == 77 then
 					out.friend = s
@@ -551,8 +612,26 @@ S.hc_p1_run_size = guarded("hc_p1_run_size", function()
 					out.enemy = s
 				end
 			end
+			if u.owner == LocalPlayer.UserId and i and i.Model then
+				out.scale = out.scale or scaleOf(i.Model)
+			end
 			if u.owner == LocalPlayer.UserId then
 				out.stats[#out.stats + 1] = fmt("%.4f %.4f %.4f %.4f", u.radius, u.range, u.moveSpeed, u.hit)
+			end
+		end
+		-- frozen: the crystals stand round the drawn body
+		local lead = f.sim:TeamOf(LocalPlayer.UserId).Fighter
+		for _, u in ipairs(f.sim.units) do
+			if u.id == lead then
+				u.stunUntil = f.sim:Time() + 5
+			end
+		end
+		f:run(0.5)
+		local i = f.BC.GetUnit(lead)
+		local ice = i and i.Model and i.Model:FindFirstChild("Ice")
+		for _, c in ipairs(ice and ice:GetChildren() or {}) do
+			for _, d in ipairs(ice:GetChildren()) do
+				out.ice = max(out.ice or 0, (c.Position - d.Position).Magnitude) -- (the ring's width)
 			end
 		end
 		f:done()
@@ -568,16 +647,35 @@ S.hc_p1_run_size = guarded("hc_p1_run_size", function()
 	T.check(big.friend ~= nil and big.friend <= set.Biggest * 1.05, "p1 size: my friend's pet too", tostring(big.friend))
 	T.check(small.enemy ~= nil and abs(small.enemy - ringS.enemy) < 0.05, "p1 size: an enemy keeps its size", fmt("%.2f / %.2f", small.enemy or -1, ringS.enemy or -1))
 	T.check(table.concat(small.stats, "|") == table.concat(ringS.stats, "|"), "p1 size: the sim's radius, range, speed and hit are the same")
-	T.check(big.card == nil or big.card <= big.cardH / 2 + 2.5, "p1 size: the name card sits over the smaller body", tostring(big.card))
+	T.check(big.ice ~= nil and ringB.ice ~= nil and abs(big.ice / ringB.ice - big.scale / ringB.scale) < 0.06, "p1 size: the ice of a frozen pet stands round the smaller body", fmt("%.2f, elsewhere %.2f; the body x %.2f", big.ice or -1, ringB.ice or -1, big.scale / ringB.scale))
+	T.check(big.card ~= nil and big.card > 0 and big.card <= big.cardH / 2 + 2.5, "p1 size: the name card sits over the smaller body", tostring(big.card))
 	-- walking: the followers are the same size as in the fight (no jump at a fight's start and end)
 	equip(LocalPlayer, BIG, Vector3.new(400, 60, 400))
-	local free = {}
+	-- per follower over 1.5 s: the widest box of a whole beat, the root's scale, the name card's height
+	local function looks()
+		local out = {}
+		for _ = 1, 1.5 * FPS do
+			Mock.Step(1 / FPS)
+			for i, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+				local o = out[i] or { box = 0, k = scaleOf(p.Model), card = p.Card and p.Card.StudsOffset.Y }
+				out[i], o.box = o, max(o.box, (sizeOf(p.Model)))
+			end
+		end
+		return out
+	end
+	local free, whole = {}, looks()
 	for i, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
 		free[i] = longOf(BIG[i][1], 2, p.Model)
 	end
 	LocalPlayer:SetAttribute("InBattle", "D9")
 	KC.advance(2)
-	local same, wings = true, true
+	local inRun = looks()
+	for i = 1, 3 do
+		local a, b = whole[i], inRun[i]
+		T.check(abs(b.box / a.box / (b.k / a.k) - 1) < 0.08, "p1 size: a follower's wings and tail shrink with its body, also while they beat", fmt("box x %.2f, body x %.2f", b.box / a.box, b.k / a.k))
+		T.check(a.card ~= nil and b.card ~= nil and a.card - b.card > 0.4, "p1 size: a follower's name card comes down to the smaller body", fmt("%.2f -> %.2f", a.card or -1, b.card or -1))
+	end
+	local same = true
 	for i, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
 		local s = longOf(BIG[i][1], 2, p.Model)
 		same = same and s < free[i] and abs(s - big.mine[i]) < 0.05
@@ -589,6 +687,36 @@ S.hc_p1_run_size = guarded("hc_p1_run_size", function()
 		local rel = Mock.GetRoot(LocalPlayer).CFrame:PointToObjectSpace(p.Model:GetPivot().Position)
 		behind = max(behind, rel.Z / max(0.01, abs(rel.X)))
 	end
+	-- (the two beside the player) their middle from the player less their widest reach toward them = Space.Gap off the body circle
+	for _, i in ipairs({ 1, 2, 3 }) do
+		local mid, reach, n, z0 = 0, 0, 0, 0
+		for _ = 1, 2 * FPS do
+			Mock.Step(1 / FPS)
+			local p = PCt.GetFollowerInfo(LocalPlayer)[i]
+			local root = Mock.GetRoot(LocalPlayer).CFrame
+			local rel = flat(p.Model:GetPivot().Position - root.Position)
+			local d = rel.Magnitude
+			for _, q in ipairs(corners(p.Model)) do
+				reach = max(reach, d - flat(q - root.Position):Dot(rel / d))
+			end
+			mid, n, z0 = mid + d, n + 1, z0 + root:PointToObjectSpace(p.Model:GetPivot().Position).Z
+		end
+		local clear = mid / n - reach - Config.Pets.Space.Body
+		T.check(clear >= 2.1, "p1 size: in a run a follower at rest stands Space.Gap (2.5) clear, not only Space.Min", fmt("%.2f", clear))
+		whole[i].z = z0 / n
+		T.info("p1 size: follower " .. i .. " at rest in a run", fmt("clear %.2f, middle %.1f out, %.1f back", clear, mid / n, z0 / n))
+	end
+	-- running: they keep at the sides, they do not fall back toward the camera
+	local o = mover(LocalPlayer, Mock.GetRoot(LocalPlayer).Position)
+	for _ = 1, 1.5 * FPS do
+		o.pos = o.pos + Vector3.new(0, 0, -16 / FPS)
+		o.frame()
+	end
+	local fall = 0
+	for i, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+		fall = max(fall, Mock.GetRoot(LocalPlayer).CFrame:PointToObjectSpace(p.Model:GetPivot().Position).Z - whole[i].z)
+	end
+	T.check(fall <= 1, "p1 size: ... and while the player runs they fall back at most 1 stud", fmt("%.2f", fall))
 	T.check(behind < 1.4, "p1 size: in a run the followers walk at the player's sides, not in front of the camera", fmt("%.2f", behind))
 	LocalPlayer:SetAttribute("InBattle", nil)
 	KC.advance(3)

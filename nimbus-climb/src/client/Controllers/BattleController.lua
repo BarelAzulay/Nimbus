@@ -13706,7 +13706,8 @@ function Ring.TakeModels(B)
 	for _, u in pairs(B.mine) do
 		local key = u.info and u.info.key
 		if type(key) == "string" and u.model and not u.failed and out[key] == nil then
-			out[key] = { model = u.model, root = u.root, height = u.height, centerY = u.centerY, rigid = u.rigid, card = u.card, evo = u.evo, x = u.x, z = u.z, yaw = u.yaw }
+			out[key] = { model = u.model, root = u.root, height = u.height, centerY = u.centerY, rigid = u.rigid, card = u.card, evo = u.evo, x = u.x, z = u.z, yaw = u.yaw,
+				look = u.look, drawScale = u.drawScale } -- (hc-pets1: the edge and the drawn size go with the model)
 			u.model, u.root, u.card = nil, nil, nil
 			out[key].model.Parent = nil
 		end
@@ -13721,6 +13722,7 @@ function Ring.GiveModels(B, carry)
 		if c and c.evo == u.evo and not u.model then
 			carry[key] = nil
 			u.model, u.root, u.height, u.centerY, u.rigid, u.card = c.model, c.root, c.height, c.centerY, c.rigid, c.card
+			u.look, u.drawScale = c.look, c.drawScale
 			u.x, u.z, u.yaw, u.seen = c.x, c.z, c.yaw, false
 			u.folder = B.folder
 			u.model.Name = "Unit_" .. tostring(u.id)

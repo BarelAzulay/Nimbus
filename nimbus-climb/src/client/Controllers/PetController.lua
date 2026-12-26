@@ -223,6 +223,7 @@ local F5 = {
 	RUN_ANGLE_OUT = math.rad(80),
 	RUN_UP = 1.1, -- studs over the root there (about chest height)
 	RUN_HEAD = 5, -- 1/s: there the formation turns with the owner's look (the camera's), also while they walk
+	RUN_LEAD = 0.2, -- s of the owner's velocity (LEAD_H elsewhere): they keep at the sides, else they fall back toward the camera
 	RUN_HOLD = 0.8, -- s after a run ended before the pets grow back (Again / Next floor starts the next run by then)
 	SIZE_RATE = 4, -- 1/s: how fast the drawn size changes
 	DEFAULT_W = 3.2, -- width of a pet whose model is not measured yet (the stage-0 median)
@@ -1855,7 +1856,8 @@ local function stepFollower(f, dt, now, viewPos)
 		flapBase = flapCap
 	end
 	local compact = 1 - 0.45 * downK -- downed owners keep their pets close
-	local leadX, leadZ = vx * LEAD_H, vz * LEAD_H
+	local lead = f.small and F5.RUN_LEAD or LEAD_H
+	local leadX, leadZ = vx * lead, vz * lead
 	local leadY = clamp(f.vy * LEAD_V, -1, 1.5)
 
 	local face = f.headYaw

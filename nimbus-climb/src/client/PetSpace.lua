@@ -6,7 +6,7 @@
 -- player) and the player's body is Config.Pets.Space.Gap at rest, and never under Space.Min while anything moves.
 --
 --   PetSpace.Outline(model) -> outline        how far the drawn parts reach from the pivot in 16 directions on the floor
---                                              plane, the wings at the widest of a beat
+--                                              plane, the wings at Space.Wings x the widest of a beat
 --   PetSpace.Look(id, model, scale) -> { Edge = its Outline, Half = its farthest reach, Big = its longest side }, all at scale 1,
 --                                              measured once per id ("key|stage") on a model fresh from PetBuilder.Build
 --   PetSpace.Known(id) -> look | nil
@@ -37,6 +37,7 @@ local sin, cos, exp, sqrt, abs, floor, max, min = math.sin, math.cos, math.exp, 
 local atan2 = math.atan2 or function(y, x)
 	return math.atan(y, x)
 end
+local unpack = table.unpack or unpack
 local TAU = math.pi * 2
 
 local SPACE = Config.Pets.Space
@@ -92,10 +93,16 @@ function PetSpace.Outline(model)
 			end
 		end
 	end
-	for i = 1, #moving > 0 and BEAT or 0 do
-		PetBuilder.Animate(model, 1 + i / BEAT * 0.5)
-		for _, part in ipairs(moving) do
-			reach(out, inv, part)
+	if #moving > 0 then
+		local wide = { unpack(out) }
+		for i = 1, BEAT do
+			PetBuilder.Animate(model, 1 + i / BEAT * 0.5)
+			for _, part in ipairs(moving) do
+				reach(wide, inv, part)
+			end
+		end
+		for i = 1, DIRS do
+			out[i] = out[i] + (wide[i] - out[i]) * SPACE.Wings
 		end
 	end
 	return out
