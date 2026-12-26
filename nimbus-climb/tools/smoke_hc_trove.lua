@@ -12,7 +12,8 @@
 --                               with the Store on) in Studio, so StoreService itself decides StorePreview = false (no
 --                               "Preview" row as shipped, not even for Studio or a dev account) and TroveService.State
 --                               answers "Soon" (Preview false) with GroupId 0; the booted lobby's Join sign reads "Group
---                               rewards coming soon!" (JoinSoon) with no JoinTitle and no JoinReward; the chest's prompt
+--                               rewards coming soon!" (JoinSoon) with no JoinTitle and no JoinReward, and no pink FREE GIFT
+--                               board stands beside the chest (owner decision 64); the chest's prompt
 --                               opens the panel with the Group row "Soon"; a TroveRequest("Joined") (the account IS in the
 --                               group by the double) makes no IsInGroupAsync call and pays nothing (Cash, Tokens, the ask).
 --                               (If the Store ever ships on, the StorePreview line goes red beside smoke_store_switch's
@@ -31,7 +32,7 @@
 --                               the sign is written at build time, so toggling the number on a lobby built under 0 cannot
 --                               change it) carries JoinTitle "JOIN THE GROUP!" exactly (the source string "Join the
 --                               group!" as the Title role draws it, in capitals; smoke_lobby_shop_world.lua's pin) over
---                               JoinReward "2,000 Cash + 200 Tokens" and no JoinSoon; the prompt opens the Group row "Open";
+--                               JoinReward "2,000 Cash + 200 Tokens" and no JoinSoon, and has the FREE GIFT board; the prompt opens the Group row "Open";
 --                               a verified join (one IsInGroupAsync call, asked with 777) pays exactly 2,000 Cash and 200
 --                               Tokens once and sets the ask; a second request, a second server (a second DataService copy
 --                               that loads the saved record and a second TroveService copy driven on it) and a rejoin pay
@@ -134,6 +135,11 @@ local function serverScenarios()
 			end
 		end
 		return out
+	end
+	-- the pink FREE GIFT board beside the chest (Model Sign), built only with a group
+	local function giftBoard(info)
+		local model = info and info.Shop and info.Shop.ItemShop and info.Shop.ItemShop.Model
+		return model and model:FindFirstChild("Sign")
 	end
 	local function textOf(label)
 		return label and tostring(label.Text) or "(none)"
@@ -343,6 +349,7 @@ local function serverScenarios()
 				tostring(st.GroupId) .. " / " .. tostring(st.Preview) .. " / " .. tostring(groupAsk(st) and groupAsk(st).State))
 			-- the world sign of the booted lobby (built under the shipped 0)
 			checkSoonSign("c43 soon (booted lobby)", shop().ItemShop.Model)
+			T.check(giftBoard(K.W.lobbyInfo) == nil, "c43 soon (booted lobby): no FREE GIFT board beside a chest that gives no gift yet (owner decision 64)")
 			-- the prompt opens the panel with the Group row Soon
 			near(p)
 			local mark = K.logSize()
@@ -419,6 +426,7 @@ local function serverScenarios()
 					textOf(sg.JoinTitle))
 				T.check(sg.JoinReward ~= nil and sg.JoinReward.Text == REWARD_SIGN, "c43 one number: ...over JoinReward '" .. REWARD_SIGN .. "'", textOf(sg.JoinReward))
 				T.check(sg.JoinSoon == nil, "c43 one number: ...and no JoinSoon line", textOf(sg.JoinSoon))
+				T.check(giftBoard(info) ~= nil, "c43 one number: ...and the FREE GIFT board stands beside the chest (owner decision 64)")
 			end)
 			-- the prompt opens the Group row Open
 			near(p)
@@ -501,6 +509,7 @@ local function serverScenarios()
 		T.eq(Config.Trove.GroupId, 0, "c43 one number: (restored) GroupId is 0 again")
 		rebuild("c43 one number (lobby built back at 0)", function(info)
 			checkSoonSign("c43 one number (lobby built back at 0)", info.Shop and info.Shop.ItemShop and info.Shop.ItemShop.Model)
+			T.check(giftBoard(info) == nil, "c43 one number (lobby built back at 0): no FREE GIFT board")
 		end)
 		local p3 = join("HcTroveOff", newUserId())
 		loaded(p3)

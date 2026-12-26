@@ -1,12 +1,13 @@
 -- smoke_lobby_shop_world.lua: the lobby-shop world (docs/superpowers/specs/2026-11-07-lobby-shop-design.md 5.9 / 5.6 / 5.11 /
 -- 16.3 / 16.5; plan docs/superpowers/plans/2026-11-07-lobby-shop.md Tasks 10 / 12 / 13 / 14 / 17 / 23 / 25). Server world only (booted):
 --   lobby_trove_plaza  the Sky Trove on the plaza lawn at spot C (spec 16.2, Task 17): its centre at polar 165 degrees r 50
---                      from Config.Lobby.Origin (+-0.5), facing the plaza centre, <= 60 parts, the sign post at local x
---                      -6.2 (the walk side), the PromptPart in front, LobbyInfo.Shop.ItemShop = { PromptPart, Center,
+--                      from Config.Lobby.Origin (+-0.5), facing the plaza centre, <= 60 parts, no FREE GIFT board at
+--                      GroupId 0 (built with GroupId 123: its post at local x -6.9, the walk side; its gaps to the chest and
+--                      the walk: hc_pb1_trove_sign), the PromptPart in front, LobbyInfo.Shop.ItemShop = { PromptPart, Center,
 --                      Model, Lid }; its neighbours (spec 16.2's table): the Guide board >= 12.5 studs, both west benches
 --                      >= 10 and within 0.5 of each other (it stands between them), every other bench >= 10, every NPC spot
 --                      >= 11.5, every lawn flower bed >= 10.5, the west cross walk's centre line >= 11.5, the spawn court's
---                      centre >= 42.5; the sign's Footing >= 0.5 stud outside the west walk (half width 5) and off every
+--                      centre >= 42.5; that board's Footing >= 0.5 stud outside the west walk (half width 5) and off every
 --                      Paths / PathBorders cell; the Join sign (JoinAnchor 10.5
 --                      studs up, JoinBillboard): "Group rewards coming soon!" at GroupId 0, "Join the group!" over "2,000
 --                      Cash + 200 Tokens" when rebuilt with GroupId 123, tagged NC_Bob (BobStuds 0.5, BobSeconds 2.4); the
@@ -42,8 +43,8 @@
 --                      centre line, within the deck and outside the landing box, the mesh's bounds clear of the rim clouds
 --                      and the stone ring, nothing collidable but the pads over the pad, the PlazaGatePrompt E / 8, the
 --                      sign "To the Plaza" (a pixel
---                      BillboardGui on the Part fallback; shop-area polish: the dressed mesh's 4 x 1 board reads
---                      "Plaza" at 0.96 stud, the World text rule's ~1-stud title); the altar <= 500 parts, its lights within the lobby rule; the
+--                      BillboardGui on the Part fallback; the dressed mesh's stone card reads "Plaza", its capitals
+--                      0.82 stud, owner decision 63); the altar <= 500 parts, its lights within the lobby rule; the
 --                      portal_altar_ring manifest (Task 29) against the built altar: seated (its foot reaches into the old
 --                      disc), inside the Portal rim's nearest stone face as it turns (a 16-gon: half extent / cos 11.25),
 --                      no taller than the Part ring, one Fixed SmoothPlastic part + Neon Glow* parts, GlowBar the ring's
@@ -51,8 +52,8 @@
 --                      "dressed"; in --mesh fixture holders for portal_ring and portal_altar_ring): the portal_altar_ring
 --                      request on GlowRing at the disc centre on the disc
 --                      top, the portal_ring request on ReturnPortal.Ring (origin Y = the octagons' top - 1.05, the ring's
---                      facing, Look.Primary the Return green), the mesh-side sign (a SurfaceGui at 50 px per stud on a
---                      SignFace part at the manifest's SignFace), ML_DressKey only where the key is not missing
+--                      facing, Look.Primary the Return green), the mesh-side sign (the stone card: a SurfaceGui at 60 px
+--                      per stud on a 4.5 x 1.5 SignFace part at the manifest's SignFace), ML_DressKey only where the key is not missing
 --   altar_world_gem    the world gem (5.7): Model WorldGem whose one Part fallback Gem is a 4x4x4 Glass block in
 --                      rgb(84,196,246) turned 45 degrees on X and Z (anchored, no collide / touch), the model's pivot upright
 --                      at its centre, NC_Spin with SpinSeconds 8 / BobStuds 0.6 / BobSeconds 3; shop-area 16.17.4 (spot 2
@@ -409,6 +410,16 @@ local function checkTrovePlace(label, stall)
 	return cf
 end
 
+-- a point's distance from the west cross walk's centre line, and how far along it: L.CrossAngles = MidAngle +- 90 (MidAngle
+-- = Config.Lobby.GateFacing), the west one at 180
+local function offWestWalk(p, Config)
+	local o = Config.Lobby.Origin
+	local wa = math.rad(((Config.Lobby.GateFacing or 90) + 90) % 360)
+	local ux, uz = math.cos(wa), math.sin(wa)
+	local px, pz = p.X - o.X, p.Z - o.Z
+	return math.abs(-px * uz + pz * ux), px * ux + pz * uz
+end
+
 -- spot C's neighbours (spec 16.2's table, measured on the built lobby): centre-to-centre distances in plaza-local studs
 local function checkTroveNeighbours(label, root, info, stall, Config)
 	local o = Config.Lobby.Origin
@@ -439,26 +450,28 @@ local function checkTroveNeighbours(label, root, info, stall, Config)
 		npc = math.min(npc, hdist(c, s.Position))
 	end
 	T.check(#(info.NpcSpots or {}) >= 6 and npc >= TROVE_NEED.Npc, label .. fmt(": every NPC spot stands >= %.1f studs off", TROVE_NEED.Npc), fmt("%d spots, nearest %.2f", #(info.NpcSpots or {}), npc))
-	-- the west cross walk: L.CrossAngles = MidAngle +- 90 (MidAngle = Config.Lobby.GateFacing), the west one at 180
-	local wa = math.rad(((Config.Lobby.GateFacing or 90) + 90) % 360)
-	local ux, uz = math.cos(wa), math.sin(wa)
-	local function lateral(p)
-		local px, pz = p.X - o.X, p.Z - o.Z
-		return math.abs(-px * uz + pz * ux), px * ux + pz * uz
-	end
-	local dWalk, along = lateral(c)
+	local dWalk, along = offWestWalk(c, Config)
 	T.check(dWalk >= TROVE_NEED.Walk and along > 34 and along < 100, label .. fmt(": the west cross walk's centre line runs >= %.1f studs off (beside its stretch)", TROVE_NEED.Walk), fmt("%.2f off, %.1f along", dWalk, along))
 	local dCourt = hdist(c, o)
 	T.check(dCourt >= TROVE_NEED.Court, label .. fmt(": the spawn court's centre is >= %.1f studs off", TROVE_NEED.Court), fmt("%.2f", dCourt))
-	-- the sign's footing: outside the walk band and off every path / border voxel cell
+	T.info(fmt("*%s: Guide board %.2f, west benches %.2f / %.2f, NPC spot %.2f, flower bed %.2f, west walk %.2f, spawn court %.2f studs",
+		label, dGuide, b1, b2, npc, beds[1] or -1, dWalk, dCourt))
+end
+
+-- the FREE GIFT board of a lobby built with a group: its post on the walk side, its footing outside the walk band and off
+-- every path / border voxel cell
+local function checkTroveBoard(label, root, stall, cf, Config)
 	local sign = stall.Model:FindFirstChild("Sign")
+	local post = sign and sign:FindFirstChild("Post")
+	local lx = post and cf:PointToObjectSpace(post.Position).X
+	T.check(lx ~= nil and math.abs(lx + 6.9) <= 0.05, label .. ": the sign post stands at local x -6.9 (the west walk side, open lawn; + is the Guide board's side; its clear gaps: hc_pb1_trove_sign)", tostring(lx))
 	local foot = sign and sign:FindFirstChild("Footing")
 	if not T.check(foot ~= nil and foot:IsA("BasePart"), label .. ": the sign has its Footing") then
 		return
 	end
 	local band = math.huge
 	for _, q in ipairs(corners(foot)) do
-		band = math.min(band, lateral(q) - WALK_HALF)
+		band = math.min(band, offWestWalk(q, Config) - WALK_HALF)
 	end
 	T.check(band >= TROVE_NEED.Footing, label .. fmt(": the sign's footing ends >= %.1f stud outside the west walk (half width %d)", TROVE_NEED.Footing, WALK_HALF), fmt("%.2f", band))
 	local cell, cells, cellName = math.huge, 0, "-"
@@ -476,8 +489,7 @@ local function checkTroveNeighbours(label, root, info, stall, Config)
 		end
 	end
 	T.check(cells > 0 and cell >= TROVE_NEED.Footing, label .. fmt(": the sign's footing stands >= %.1f stud off every path / border cell", TROVE_NEED.Footing), fmt("%d cells near, nearest (%s) %.2f", cells, cellName, cell))
-	T.info(fmt("*%s: Guide board %.2f, west benches %.2f / %.2f, NPC spot %.2f, flower bed %.2f, west walk %.2f, spawn court %.2f studs; the footing %.2f outside the walk band, %.2f off the nearest path cell",
-		label, dGuide, b1, b2, npc, beds[1] or -1, dWalk, dCourt, band, cell))
+	T.info(fmt("*%s: the board's footing %.2f outside the walk band, %.2f off the nearest path cell", label, band, cell))
 end
 
 -- a GuiObject's box in px (x, y, w, h) inside a SurfaceGui canvas of w x h px, from the Size / Position / AnchorPoint
@@ -984,9 +996,7 @@ S.lobby_trove_plaza = guarded("lobby_trove_plaza", function()
 	if cf then
 		local model = stall.Model
 		T.check(countParts(model) <= 60, "trove plaza: the trove stays <= 60 parts (the Join sign's anchor included)", tostring(countParts(model)))
-		local post = model:FindFirstChild("Sign") and model.Sign:FindFirstChild("Post")
-		local lx = post and cf:PointToObjectSpace(post.Position).X
-		T.check(lx ~= nil and math.abs(lx + 6.9) <= 0.05, "trove plaza: the sign post stands at local x -6.9 (the west walk side, open lawn; + is the Guide board's side; its clear gaps: hc_pb1_trove_sign)", tostring(lx))
+		T.check(Config.Trove.GroupId == 0 and model:FindFirstChild("Sign") == nil, "trove plaza: at GroupId 0 no FREE GIFT board stands beside the chest (owner decision 64)")
 		T.check((stall.PromptPart.Position - stall.Center).Magnitude < 10, "trove plaza: the PromptPart stands within 10 studs of the centre")
 		checkTroveNeighbours("trove plaza", lobby, info, stall, Config)
 		T.check(#troveOf(lobby) == 1, "trove plaza: exactly one SkyTrove in the booted lobby", tostring(#troveOf(lobby)))
@@ -1045,7 +1055,11 @@ S.lobby_trove_plaza = guarded("lobby_trove_plaza", function()
 	end, function(built, cursor)
 		local LB = req("server/Services/LobbyBuilder")
 		local stall2 = built.Shop and built.Shop.ItemShop
-		checkTrovePlace("trove plaza rebuild", stall2)
+		local cf2 = checkTrovePlace("trove plaza rebuild", stall2)
+		if cf2 then
+			T.check(countParts(stall2.Model) <= 60, "trove plaza rebuild: with the FREE GIFT board the trove stays <= 60 parts", tostring(countParts(stall2.Model)))
+			checkTroveBoard("trove plaza rebuild (GroupId 123)", built.Folder, stall2, cf2, Config)
+		end
 		local bb = stall2 and stall2.Model and stall2.Model:FindFirstChild("JoinBillboard", true)
 		local got = {}
 		for _, l in ipairs(bb and texts(bb) or {}) do
@@ -1353,10 +1367,14 @@ local GLOW = {
 	MeshPadY = 1.0, -- the portal_ring manifest's Pad attachment Y (the plinth top)
 	SignFace = Vector3.new(0, 8.25, -1.25), -- ...its SignFace attachment
 	SignText = "To the Plaza", -- the Part fallback's pixel tag
-	-- (shop-area polish) the dressed ring's 4 x 1 navy board: "To the Plaza" fit it only at 0.6 stud, under the World
-	-- text rule's ~1-stud title; the board now reads the destination alone at 48 px = 0.96 stud
+	-- the dressed ring's sign (owner decision 63, option A): the kit's stone card over the whole opening of the mesh's stone
+	-- frame (lobby_shop.py: the navy board 4 x 1 and its 0.25 stud trim round it), "Plaza" on it at 60 px per stud. An
+	-- engine TextSize is the whole line, FredokaOne's capitals are 0.6 of it: the letters themselves >= 0.8 stud
 	BoardText = "Plaza",
-	BoardStuds = 0.95,
+	BoardSize = { 4.5, 1.5 },
+	BoardPps = 60,
+	Caps = 0.6,
+	CapStuds = 0.8,
 	Allowed = { "[DataService]", "[MeshLibrary]" },
 }
 
@@ -1747,7 +1765,8 @@ local function checkBillboardSign(label, portal)
 		label .. ": ...pixel-sized, text >= 22 px (no TextScaled), LightInfluence 0, MaxDistance 50-150", tostring(gui.Size) .. ", MaxDistance " .. tostring(gui.MaxDistance) .. "; small: " .. table.concat(small, ", "))
 end
 
--- the sign as the dressed mesh shows it: a SurfaceGui at 50 px per stud on a SignFace part at the mesh's SignFace
+-- the sign as the dressed mesh shows it: the stone card, a SurfaceGui at 60 px per stud on a SignFace part at the mesh's
+-- SignFace
 local function checkSurfaceSign(label, portal, origin)
 	local list = signGuis(portal)
 	local gui = list[1]
@@ -1759,15 +1778,38 @@ local function checkSurfaceSign(label, portal, origin)
 	local front = face and face:IsA("BasePart") and (face.CFrame * CFrame.new(0, 0, -face.Size.Z / 2)).Position
 	T.check(face ~= nil and face.Name == "SignFace" and face.Parent == portal and front ~= nil and (front - want.Position).Magnitude <= 0.05 and face.CFrame.LookVector:Dot(want.LookVector) > 0.9999,
 		label .. ": ...on part SignFace (in ReturnPortal, beside the Ring), its front face on the mesh's SignFace attachment", front and fmt("%.3f off", (front - want.Position).Magnitude) or "no SignFace part")
-	local small = {}
-	for _, l in ipairs(texts(gui)) do
-		if l.TextSize / 50 < GLOW.BoardStuds or l.TextScaled then
-			small[#small + 1] = l.Text .. " " .. fmt("%.2f stud", l.TextSize / 50)
+	T.check(front ~= nil and (front - want.Position):Dot(want.LookVector) >= 0.01 and math.abs(face.Size.X - GLOW.BoardSize[1]) < 0.01 and math.abs(face.Size.Y - GLOW.BoardSize[2]) < 0.01,
+		label .. fmt(": ...proud of the mesh's board and %.1f x %.1f studs: the stone frame's whole opening (the navy board and its trim covered)", GLOW.BoardSize[1], GLOW.BoardSize[2]), face and tostring(face.Size))
+	T.eq(joinedText(gui), GLOW.BoardText:upper(), label .. ": ...it reads 'Plaza' (the destination)")
+	T.check(gui.Face == Enum.NormalId.Front and gui.SizingMode == Enum.SurfaceGuiSizingMode.PixelsPerStud and gui.PixelsPerStud == GLOW.BoardPps and gui.LightInfluence == 0,
+		label .. fmt(": ...Face Front, %d px per stud, LightInfluence 0", GLOW.BoardPps), tostring(gui.PixelsPerStud) .. " px/stud")
+	-- the card: the kit's stone block, a mitred wood edge inside the part, a lip in the ring's green, brown ink, no outline
+	local Theme = req("shared/Theme")
+	local Sign = Theme and Theme.Sign
+	local plate = gui:FindFirstChild("Plate")
+	local edge, lip, ink = plate and plate:FindFirstChild("SignEdge"), plate and plate:FindFirstChild("Lip"), plate and plate:FindFirstChild("Text")
+	if not T.check(Sign ~= nil and edge ~= nil and lip ~= nil and ink ~= nil and ink:IsA("TextLabel"), label .. ": ...it is a kit block (Plate, SignEdge, Lip, Text)") then
+		return
+	end
+	local ringGreen = nil
+	for _, d in ipairs(portal:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name == "RingSegment" then
+			ringGreen = d.Color
 		end
 	end
-	T.eq(joinedText(gui), GLOW.BoardText:upper(), label .. ": ...it reads 'Plaza' (the destination, title-sized on the 4 x 1 board)")
-	T.check(gui.Face == Enum.NormalId.Front and gui.SizingMode == Enum.SurfaceGuiSizingMode.PixelsPerStud and gui.PixelsPerStud == 50 and gui.LightInfluence == 0 and #small == 0,
-		label .. ": ...Face Front, 50 px per stud, the title >= 0.95 stud (World text rule ~1 stud; no TextScaled), LightInfluence 0", tostring(gui.PixelsPerStud) .. " px/stud; small: " .. table.concat(small, ", "))
+	local e = edge.Thickness
+	T.check(plate.BackgroundColor3 == Sign.Stone and plate.BackgroundTransparency == 0 and edge.Color == Sign.Wood and edge.LineJoinMode == Enum.LineJoinMode.Miter
+		and lip.BackgroundColor3 == ringGreen and lip.Visible and ink.TextColor3 == Sign.Text and ink:FindFirstChildWhichIsA("UIStroke") == nil and ink.TextStrokeTransparency >= 1,
+		label .. ": ...stone, a mitred wood edge, a lip in the ring's green, brown ink with no outline")
+	T.check(plate.Position == UDim2.fromOffset(e, e) and plate.Size == UDim2.new(1, -2 * e, 1, -2 * e), label .. ": ...its wood edge ends at the part's edge", tostring(plate.Position) .. " / " .. tostring(plate.Size) .. ", edge " .. tostring(e))
+	-- the word: big letters inside the stone, centred on the stone over the lip
+	local w, h = face.Size.X * GLOW.BoardPps - 2 * e, face.Size.Y * GLOW.BoardPps - 2 * e - lip.Size.Y.Offset
+	local caps, wide = ink.TextSize * GLOW.Caps, Theme.Measure(ink.Text, "Title", ink.TextSize).X
+	T.check(not ink.TextScaled and caps / GLOW.BoardPps >= GLOW.CapStuds, label .. fmt(": ...its capitals are >= %.1f stud high (TextSize is the whole line, the capitals %.1f of it)", GLOW.CapStuds, GLOW.Caps), fmt("%.2f stud", caps / GLOW.BoardPps))
+	T.check(wide <= w - 16 and caps <= h - 12 and ink.Size.Y.Offset + ink.Size.Y.Scale * (h + lip.Size.Y.Offset) >= ink.TextSize and ink.Size.X.Scale * w + ink.Size.X.Offset >= wide,
+		label .. ": ...the word fits the stone with 8 px each side and 6 over and under, its label holds the whole line", fmt("%.0f of %.0f wide, capitals %.0f of %.0f", wide, w, caps, h))
+	T.check(ink.AnchorPoint == Vector2.new(0.5, 0.5) and ink.Position == UDim2.new(0.5, 0, 0.5, -lip.Size.Y.Offset / 2) and ink.TextXAlignment == Enum.TextXAlignment.Center,
+		label .. ": ...centred on the stone over the lip", tostring(ink.Position))
 end
 
 -- the portal_altar_ring manifest (Task 29) against a built altar: the mesh the client dresses GlowRing with

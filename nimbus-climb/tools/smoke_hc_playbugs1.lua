@@ -1,7 +1,8 @@
 -- smoke_hc_playbugs1.lua: the held-calls lane `hc-playbugs1`: the owner's playtest bugs of 2026-12-26 ("A LOT OF SIGNS IN HOME
--- ARE EMPTY", "SIGN IS INSIDE THE TROVE"). Both worlds (ARGS.context picks the half); registered on its own hc(...) line in
--- tools/smoke.py.
---   hc_pb1_gui_behaviour   (pure) every ScreenGui / BillboardGui / SurfaceGui a game script makes sets ZIndexBehavior itself
+-- ARE EMPTY", "SIGN IS INSIDE THE TROVE") and his pick after them (decision 64: no FREE GIFT board without a group). Both
+-- worlds (ARGS.context picks the half); registered on its own hc(...) line in tools/smoke.py.
+--   hc_pb1_gui_behaviour   (pure) every ScreenGui / BillboardGui / SurfaceGui a game script makes sets ZIndexBehavior = Sibling by
+--                          name (an exception goes on the scan's own list, with its reason)
 --                          (a gui made in code with nothing set is Global in the engine: a child whose ZIndex is under its
 --                          parent's is painted BEHIND the parent, so a stone card covered its own words)
 --   hc_pb1_home_signs      (server, booted) a real home (HomeBuilder) with a pad in every state (Build, Upgrade, Locked,
@@ -11,9 +12,15 @@
 --   hc_pb1_world_signs     (server, booted) the same of every sign of the built world (lobby, gates, Storm Altar, arena with a
 --                          raid / a countdown on its boards, dungeon, NPCs) and of the signs built on demand (the podium tag, the
 --                          stand-in portal card and its countdown face, the altar's two PLAZA signs, the obby courses, DOWNED)
---   hc_pb1_trove_sign      (server, booted) the Sky Trove's FREE GIFT board, on the REAL mesh Bounds (shared/MeshManifests,
---                          High and Low) and on its Part stand-in: clear of the chest, of the lid's whole swing (18 to 70
---                          degrees), of the prompt's part, of the west walk and of everything else in the lobby; it faces the walk
+--   hc_pb1_trove_sign      (server, booted) the Sky Trove's FREE GIFT board is not built while Config.Trove has no group
+--                          (GroupId 0 as shipped, or missing) and the rest of the chest stands without it; in a lobby built
+--                          with GroupId 777 it is, and then, on the REAL mesh Bounds (shared/MeshManifests, High and Low) and
+--                          on its Part stand-in, it is clear of the chest, of the lid's whole swing (18 to 70 degrees), of the
+--                          prompt's part, of the west walk and of everything else in the lobby; it faces the walk
+--   hc_pb1_trove_lid       (server, booted) the chest's lid does not float: the lid mesh turns on the hinge the published chest
+--                          mesh has (manifest attachment LidHinge) at rest and through the whole swing; the Part lid still
+--                          closes on the Part chest and never swings into it; the glow stays between the treasure and the lid,
+--                          the name plate over the lid, the lid's collider at the lid that shows
 --   hc_pb1_client_signs    (client) the client's own signs and pop-ups (pet tags with every row, the prompt card, the title and
 --                          crown tags, the damage total, the fallback HP bar) and every other gui the run left in the PlayerGui and
 --                          the workspace: nothing hidden
@@ -155,9 +162,59 @@ end
 ----------------------------------------------------------------------------------------------------------------------
 local serverPart = {}
 
+-- a gui that means to be Global: ["ScriptName Kind"] = "why" (none today)
+local GLOBAL_ON_PURPOSE = {}
+
+-- the guis a source makes -> how many, { "name:line Kind" of each that does not say ZIndexBehavior = Sibling by name }
+local function guiMakers(name, src)
+	-- (comments out, their line breaks kept)
+	src = src:gsub("%-%-%[(=*)%[(.-)%]%1%]", function(_, body)
+		return (body:gsub("[^\n]", ""))
+	end):gsub("%-%-[^\n]*", "")
+	local made, bare = 0, {}
+	for _, kind in ipairs({ "ScreenGui", "BillboardGui", "SurfaceGui" }) do
+		local from = 1
+		while true do
+			local a, b, call = src:find('([%w_%.]+)%(%s*"' .. kind .. '"', from)
+			if not a then
+				break
+			end
+			from = b + 1
+			if call == "Instance.new" or call:match("make$") or call:match("[cC]reate$") then
+				made = made + 1
+				-- make(kind, { ... }): the props in the call's own brackets; Instance.new(kind): the lines
+				-- `x.ZIndexBehavior =` on the variable it went into, before the file's next gui. Global, or a value that is
+				-- not written out there, counts as not set
+				local set, sibling = 0, 0
+				local function read(value)
+					set = set + 1
+					sibling = sibling + (value == "Enum.ZIndexBehavior.Sibling" and 1 or 0)
+				end
+				if call == "Instance.new" then
+					local var = src:sub(1, a - 1):match("([%w_]+)%s*=%s*$")
+					local stop = src:find('Instance%.new%(%s*"%w+Gui"', b) or #src
+					for v, value in src:sub(b, stop):gmatch("([%w_]+)%.ZIndexBehavior%s*=%s*([%w_%.]+)") do
+						if v == var then
+							read(value)
+						end
+					end
+				else
+					for value in (src:match("%b()", a) or ""):gmatch("[^%w_%.]ZIndexBehavior%s*=%s*([%w_%.]+)") do
+						read(value)
+					end
+				end
+				if (set == 0 or sibling < set) and not GLOBAL_ON_PURPOSE[name .. " " .. kind] then
+					local _, line = src:sub(1, a):gsub("\n", "")
+					bare[#bare + 1] = fmt("%s:%d %s", name, line + 1, kind)
+				end
+			end
+		end
+	end
+	return made, bare
+end
+
 function serverPart.behaviour(S, K)
 	S.hc_pb1_gui_behaviour = guarded("hc_pb1_gui_behaviour", function()
-		local kinds = { "ScreenGui", "BillboardGui", "SurfaceGui" }
 		local made, bare = 0, {}
 		for _, d in ipairs(game:GetDescendants()) do
 			local ok, src = false, nil
@@ -167,42 +224,25 @@ function serverPart.behaviour(S, K)
 				end)
 			end
 			if ok and type(src) == "string" then
-				-- (comments out, their line breaks kept)
-				src = src:gsub("%-%-%[(=*)%[(.-)%]%1%]", function(_, body)
-					return (body:gsub("[^\n]", ""))
-				end):gsub("%-%-[^\n]*", "")
-				for _, kind in ipairs(kinds) do
-					local from = 1
-					while true do
-						local a, b, call = src:find('([%w_%.]+)%(%s*"' .. kind .. '"', from)
-						if not a then
-							break
-						end
-						from = b + 1
-						if call == "Instance.new" or call:match("make$") or call:match("[cC]reate$") then
-							made = made + 1
-							-- make(kind, { ... }): the props in the call's own brackets; Instance.new(kind): a line
-							-- `x.ZIndexBehavior =` on the variable it went into, before the file's next gui
-							local set = false
-							if call == "Instance.new" then
-								local var = src:sub(1, a - 1):match("([%w_]+)%s*=%s*$")
-								local stop = src:find('Instance%.new%(%s*"%w+Gui"', b) or #src
-								set = var ~= nil and src:sub(b, stop):find("[^%w_]" .. var .. "%.ZIndexBehavior%s*=") ~= nil
-							else
-								set = (src:match("%b()", a) or ""):find("ZIndexBehavior%s*=") ~= nil
-							end
-							if not set then
-								local _, line = src:sub(1, a):gsub("\n", "")
-								bare[#bare + 1] = fmt("%s:%d %s", d.Name, line + 1, kind)
-							end
-						end
-					end
+				local n, list = guiMakers(d.Name, src)
+				made = made + n
+				for _, hit in ipairs(list) do
+					bare[#bare + 1] = hit
 				end
 			end
 		end
 		T.check(made >= 45, "gui behaviour: (setup) the game's gui makers are read", tostring(made))
-		T.check(#bare == 0, fmt("gui behaviour: every gui a script makes sets its own ZIndexBehavior (%d makers; unset is Global in the engine)", made),
-			fmt("%d without: %s", #bare, table.concat(bare, ", ")))
+		T.check(#bare == 0, fmt("gui behaviour: every gui a script makes sets ZIndexBehavior = Sibling by name (%d makers; unset is Global in the engine)", made),
+			fmt("%d do not: %s", #bare, table.concat(bare, ", ")))
+		-- the scan itself: unset, Global by name and set late to Global are caught, Sibling by name passes, both ways of making
+		local got = {}
+		for _, src in ipairs({ 'local g = Instance.new("BillboardGui")\ng.Size = x', 'local g = Instance.new("BillboardGui")\ng.ZIndexBehavior = Enum.ZIndexBehavior.Global',
+			'local g = Instance.new("SurfaceGui")\ng.ZIndexBehavior = Enum.ZIndexBehavior.Sibling\ng.ZIndexBehavior = Enum.ZIndexBehavior.Global', 'make("ScreenGui", { ZIndexBehavior = Enum.ZIndexBehavior.Global }, p)',
+			'local g = Instance.new("BillboardGui")\ng.ZIndexBehavior = Enum.ZIndexBehavior.Sibling', 'make("ScreenGui", { Name = "A", ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, p)' }) do
+			local _, list = guiMakers("Probe", src)
+			got[#got + 1] = #list
+		end
+		T.eq(table.concat(got, " "), "1 1 1 1 0 0", "gui behaviour: the scan catches an unset gui and one set to Global by name, and passes Sibling")
 		-- the mock says what the engine does, so an unset gui is caught here and not in the game
 		local probe = Instance.new("BillboardGui")
 		T.check(probe.ZIndexBehavior == GLOBAL, "gui behaviour: the mock's Instance.new gui is Global, as the engine's", tostring(probe.ZIndexBehavior))
@@ -584,10 +624,65 @@ function serverPart.trove(S, K)
 	local NEED = { Chest = 0.75, Walk = 0.5, Prompt = 0.75, Other = 0.75, WalkHalf = 5, Reach = 12, Npc = 6 }
 	local REST, OPEN = 18, 70 -- the lid's angles (LobbyBuilder's REST_DEG, TroveController's swing)
 
-	S.hc_pb1_trove_sign = guarded("hc_pb1_trove_sign", function()
-		local Config = K.config()
-		local info = K.W and K.W.lobbyInfo
+	-- LobbyBuilder.Build() again beside the booted lobby (set aside, put back) with Config.Trove.GroupId = gid -> inspect(info,
+	-- the mesh requests of that build)
+	local function rebuild(label, gid, inspect)
+		local LB, Config = server("Services/LobbyBuilder"), K.config()
+		local live = workspace:FindFirstChild("NimbusLobby")
+		if not T.check(LB ~= nil and type(LB.Build) == "function" and live ~= nil, label .. ": (setup) LobbyBuilder and the booted lobby") then
+			return
+		end
+		local MK = LB._Meadow and LB._Meadow.K
+		local savedStats, savedLast, savedGid, savedKit = MK and MK.Stats, MK and MK.Last, Config.Trove.GroupId, LB._Kit
+		local kit = { Targets = {}, Clouds = {} }
+		live.Name = "NimbusLobby_HcPb1Keep"
+		Config.Trove.GroupId, LB._Kit = gid, kit
+		local okB, info = pcall(LB.Build)
+		LB._Kit = savedKit
+		local built = okB and type(info) == "table" and typeof(info.Folder) == "Instance"
+		local okI, err = true, nil
+		if built then
+			okI, err = pcall(inspect, info, kit.Targets)
+			info.Folder:Destroy()
+		end
+		Config.Trove.GroupId = savedGid
+		if MK then
+			MK.Stats, MK.Last = savedStats, savedLast
+		end
+		live.Name = "NimbusLobby"
+		T.check(built, label .. ": LobbyBuilder.Build() ran", tostring(info))
+		T.check(okI, label .. ": the checks ran", tostring(err))
+	end
+
+	-- no board: no Sign model, nothing that asks for its mesh; the rest of the chest is whole
+	local function noBoard(label, info, requests)
 		local stall = info and info.Shop and info.Shop.ItemShop
+		local model = stall and stall.Model
+		if not T.check(model ~= nil and model.Name == "SkyTrove", label .. ": (setup) the Sky Trove") then
+			return
+		end
+		local asks = {}
+		for _, d in ipairs(model:GetDescendants()) do
+			if tostring(d:GetAttribute("ML_DressKey")):find("^prop_trove_sign") then
+				asks[#asks + 1] = d:GetFullName()
+			end
+		end
+		for _, r in ipairs(requests or {}) do
+			if tostring(r.Key):find("^prop_trove_sign") then
+				asks[#asks + 1] = "a request for " .. r.Key
+			end
+		end
+		T.check(model:FindFirstChild("Sign") == nil and #asks == 0, label .. ": no FREE GIFT board, neither its Parts nor its mesh", tostring(model:FindFirstChild("Sign")) .. " " .. table.concat(asks, ", "))
+		local soon = model:FindFirstChild("JoinSoon", true)
+		T.check(model:FindFirstChild("Body") ~= nil and stall.Lid ~= nil and stall.Lid.Parent == model and stall.Lid.PrimaryPart ~= nil and stall.PromptPart ~= nil and stall.PromptPart.Parent == model
+			and model.PrimaryPart ~= nil and model:FindFirstChild("TroveGlow") ~= nil and soon ~= nil and soon.Text == "Group rewards coming soon!",
+			label .. ": ...the chest, its lid, light, prompt and \"coming soon\" sign stand without it")
+	end
+
+	-- the board of a lobby built with a group
+	local function boardChecks(info)
+		local Config = K.config()
+		local stall = info.Shop and info.Shop.ItemShop
 		local model = stall and stall.Model
 		local body, lid, sign = model and model:FindFirstChild("Body"), model and model:FindFirstChild("Lid"), model and model:FindFirstChild("Sign")
 		local hinge = lid and lid:FindFirstChild("Hinge")
@@ -705,7 +800,101 @@ function serverPart.trove(S, K)
 		if AUDIT then
 			propScan()
 		end
+	end
+
+	S.hc_pb1_trove_sign = guarded("hc_pb1_trove_sign", function()
+		local Config = K.config()
+		if not T.check(Config.Trove ~= nil and Config.Trove.GroupId == 0, "trove sign: (setup) no group yet as shipped") then
+			return
+		end
+		noBoard("trove sign, GroupId 0 (the booted lobby)", K.W and K.W.lobbyInfo, nil)
+		rebuild("trove sign, GroupId missing", nil, function(info, requests)
+			noBoard("trove sign, GroupId missing", info, requests)
+		end)
+		rebuild("trove sign, GroupId 777", 777, boardChecks)
 		K.flushErrors("hc_pb1_trove_sign")
+	end)
+
+	S.hc_pb1_trove_lid = guarded("hc_pb1_trove_lid", function()
+		local info = K.W and K.W.lobbyInfo
+		local model = info and info.Shop and info.Shop.ItemShop and info.Shop.ItemShop.Model
+		local body, lid = model and model:FindFirstChild("Body"), model and model:FindFirstChild("Lid")
+		local hinge, core, glow = lid and lid.PrimaryPart, body and body:FindFirstChild("Core"), model and model:FindFirstChild("TroveGlow")
+		local slab, plate, bed = lid and lid:FindFirstChild("Slab"), lid and lid:FindFirstChild("PlateAnchor"), body and body:FindFirstChild("Treasure")
+		if not T.check(hinge and core and glow and slab and plate and bed, "trove lid: (setup) the chest's Core and Treasure, the lid's hinge, Slab and PlateAnchor, TroveGlow") then
+			return
+		end
+		local chestCF = core.CFrame * CFrame.new(0, -2.6, 0)
+		local shut = hinge.CFrame * CFrame.Angles(-math.rad(REST), 0, 0) -- (TroveController: LidBase, then base * Angles(deg))
+		T.check(shut.UpVector:Dot(chestCF.UpVector) > 0.99999 and shut.LookVector:Dot(chestCF.LookVector) > 0.99999, "trove lid: it rests open 18 degrees (the client's swing starts there)")
+		-- the mesh: what the client puts at the lid's pivot x the tag's offset, turned as TroveController turns it
+		local dressed = meshFrame(lid)
+		local fixtures = os and os.getenv and os.getenv("NC_MESH_FIXTURES") == "1"
+		T.check(fixtures or (dressed ~= nil and lid:GetAttribute("ML_DressKey") == "prop_trove_lid"), "trove lid: (setup) the lid asks for its mesh", tostring(lid:GetAttribute("ML_DressKey")))
+		local offset = hinge.CFrame:Inverse() * (dressed or hinge.CFrame)
+		for _, low in ipairs({ "", "_low" }) do
+			local okM, man = pcall(require, Mock.GetPath(ROOTS.shared .. "/MeshManifests/prop_trove_body" .. low))
+			local at = okM and man.Attachments and man.Attachments.LidHinge and man.Attachments.LidHinge.Pos
+			local lb = boundsOf("prop_trove_lid" .. low)
+			if T.check(at ~= nil and lb ~= nil, "trove lid: (setup) the published manifests of prop_trove_body" .. low .. " (LidHinge) and prop_trove_lid" .. low) then
+				local want, worst = Vector3.new(at[1], at[2], at[3]), 0
+				for deg = 0, OPEN + 6, 2 do -- (76: the swing's overshoot)
+					worst = math.max(worst, (chestCF:PointToObjectSpace((shut * CFrame.Angles(math.rad(deg), 0, 0) * offset).Position) - want).Magnitude)
+				end
+				T.check(worst <= 0.02, fmt("trove lid: the mesh lid%s turns on the mesh chest's own hinge (%.2f, %.2f, %.2f) at rest and all the way open: no gap", low, at[1], at[2], at[3]), fmt("%.2f studs off", worst))
+				T.check(math.abs(lb.Min[2]) < 0.01 and math.abs(lb.Max[3]) < 0.01, "trove lid: ...(the lid mesh" .. low .. " is built shut, its back bottom edge on that hinge)")
+				local rest = hinge.CFrame * offset
+				-- the light and the sparkles: over the treasure, under the lid, on the mesh and on the Parts
+				local g = rest:PointToObjectSpace(glow.Position)
+				T.check(g.Y < -0.2 and g.Z < lb.Max[3] and g.Z > lb.Min[3] and chestCF:PointToObjectSpace(glow.Position).Y > want.Y, "trove lid: the glow sits in the mesh's gap" .. low .. " (over the chest's rim, under the lid)", fmt("%.2f under the lid", -g.Y))
+				-- the name plate's anchor over the lid, not in it
+				local p = rest:PointToObjectSpace(plate.Position)
+				T.check(p.Y >= lb.Max[2] - 0.01 and p.Y <= lb.Max[2] + 0.6, "trove lid: the name plate's anchor rides on the mesh lid" .. low, fmt("%.2f over its top", p.Y - lb.Max[2]))
+				-- the lid's only collider (the Slab) at the lid that shows
+				local c = boxRound(rest, { { slab.CFrame, slab.Size / 2 } })
+				local out = math.max(lb.Min[1] - c.x0, c.x1 - lb.Max[1], c.y1 - lb.Max[2], lb.Min[2] - c.y0, lb.Min[3] - c.z0, c.z1 - lb.Max[3])
+				T.check(out <= 0.4, "trove lid: the lid's collider lies in the mesh lid" .. low .. " (<= 0.4 stud past it)", fmt("%.2f", out))
+				T.info(fmt("*trove lid%s: hinge %.3f off, glow %.2f under the lid, plate %.2f over it, collider %.2f past it", low, worst, -g.Y, p.Y - lb.Max[2], out))
+			end
+		end
+		-- the Parts: the Slab closes on the chest's top, and the swing never drives a lid part deeper into the chest than it rests
+		local top = chestCF:PointToObjectSpace(core.Position).Y + core.Size.Y / 2
+		local edge = chestCF:PointToObjectSpace((slab.CFrame * CFrame.new(0, -slab.Size.Y / 2, 3.05)).Position) -- the Slab's back bottom edge, on the old hinge line
+		T.check(math.abs(edge.Y - top) <= 0.02 and math.abs(edge.Z - 3) <= 0.02, "trove lid: the Part lid's back edge rests on the Part chest's back top edge", fmt("y %.2f of %.2f, z %.2f", edge.Y, top, edge.Z))
+		local solids, moving = {}, {}
+		for _, b in ipairs(visibleBoxes(body)) do
+			solids[#solids + 1] = { b[1]:Inverse(), b[2] }
+		end
+		for _, b in ipairs(visibleBoxes(lid)) do
+			moving[#moving + 1] = { hinge.CFrame:Inverse() * b[1], b[2] }
+		end
+		local function deepest(deg)
+			local deep = 0
+			for _, m in ipairs(moving) do
+				local cf = shut * CFrame.Angles(math.rad(deg), 0, 0) * m[1]
+				for ix = -2, 2 do
+					for iy = -1, 1 do
+						for iz = -4, 4 do
+							local w = (cf * CFrame.new(ix / 2 * m[2].X, iy * m[2].Y, iz / 4 * m[2].Z)).Position
+							for _, b in ipairs(solids) do
+								local q = b[1] * w
+								deep = math.max(deep, math.min(b[2].X - math.abs(q.X), b[2].Y - math.abs(q.Y), b[2].Z - math.abs(q.Z)))
+							end
+						end
+					end
+				end
+			end
+			return deep
+		end
+		local rest, open = deepest(REST), 0
+		for deg = REST, OPEN + 6, 4 do
+			open = math.max(open, deepest(deg))
+		end
+		T.check(open <= math.max(rest, 0.05) + 0.02, "trove lid: the Part lid never swings into the Part chest", fmt("%.2f deep, %.2f at rest", open, rest))
+		local over, under = glow.Position.Y - (bed.Position.Y + bed.Size.Y / 2), -(slab.CFrame:PointToObjectSpace(glow.Position).Y + slab.Size.Y / 2)
+		T.check(over > 0.1 and under > 0.2, "trove lid: the glow sits in the Parts' gap too (over the Treasure, under the Slab)", fmt("%.2f over, %.2f under", over, under))
+		T.info(fmt("*trove lid, Parts: deepest %.2f at rest, %.2f in the swing; the glow %.2f over the treasure, %.2f under the lid", rest, open, over, under))
+		K.flushErrors("hc_pb1_trove_lid")
 	end)
 end
 
