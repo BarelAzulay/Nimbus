@@ -3,6 +3,9 @@
 -- tools/smoke.py in the server world (booted), the client world and the phone world:
 --   hc_raid_closed_gate   (server) a winner walking into the gate stays out: one toast per walk-in ("info", the time left), none while
 --                         they stand there, closed at 1 s left, open at 0; another player's gate is open
+--   hc_raid_closed_wait   (server) waiting in the gate: taken in when the clock reaches 0, by itself, once, nothing said before; never after
+--                         a step out, a respawn or a fight there; a clock that moves, a record that cannot be read, a boss that is away at
+--                         0; every other refusal as before; a friend's running fight is joined
 --   hc_raid_closed_ways   (server) every other way in: every dare through the remote, spam and junk, EnterRaid itself, a friend's running
 --                         fight, another team (another tier), a new character; the fight can still be watched
 --   hc_raid_closed_never  (server) what never closes it: a loss, LEAVE, the timeout, the fight area, a win without one hit, a disconnect;
@@ -270,6 +273,145 @@ local function serverScenarios()
 	end)
 
 	------------------------------------------------------------------------------------------------
+	-- waiting in the gate for the clock (review round 1): taken in at 0 by itself, once, nothing said before
+	S.hc_raid_closed_wait = scenario("hc_raid_closed_wait", function(add, bs, gate)
+		local data = DS()
+		local OPEN_AT = 5000 + 20 * 60
+		local p = add(newPlayer("ClosedWait", 10))
+		local friend = add(newPlayer("ClosedWaitF", 10))
+		toArena(friend, -6, 0)
+		win(p, bs)
+		-- p is closed again until OPEN_AT and walks into the gate with `left` seconds to go
+		local function waitIn(left)
+			bs.LeaveRaid(p)
+			advance(RETURN_DELAY)
+			clearClosures()
+			walkOut(p)
+			data.GetProfile(p).Battle.RaidRewardAt = 5000
+			fakeNow = OPEN_AT - left
+			return walkIn(p, gate)
+		end
+
+		local got = waitIn(2)
+		T.check(not inFight(p) and #got == 1 and got[1].text == "You beat the boss! Come back in 0:02.", "closed wait: 2 s left: out, told once", said(got))
+		local mark = K.logSize()
+		fakeNow = OPEN_AT - 1
+		advance(1)
+		T.check(not inFight(p) and #toasts(p, mark) == 0, "closed wait: 1 s left: still out, nothing more said", said(toasts(p, mark)))
+		fakeNow = OPEN_AT
+		advance(0.5)
+		local id = p:GetAttribute("InBattle")
+		T.check(id ~= nil and bs.GetRaidStatus().Fights.Starter ~= nil, "closed wait: at 0 the gate takes in who waits there, by itself, within half a second")
+		T.check(#toasts(p, mark, "beat the boss") == 0 and #toasts(p, mark, "back in") == 0, "closed wait: ...with no word before it", said(toasts(p, mark)))
+
+		-- once: a fight that ends with the player still standing in the gate opens no other one
+		if id then
+			Mock.Teleport(p, gate.CFrame)
+			advance(0.6)
+			bs.LeaveRaid(p)
+			Mock.Teleport(p, gate.CFrame)
+			mark = K.logSize()
+			for _ = 1, 12 do
+				advance(0.5)
+				Mock.Teleport(p, gate.CFrame)
+			end
+			T.check(not inFight(p) and #toasts(p, mark) == 0, "closed wait: ...once: after that fight the gate waits for a step out, as before", said(toasts(p, mark)))
+		end
+
+		-- a win starts the clock again, and its winner is not in the gate: no loop of fights while nobody plays
+		waitIn(1)
+		fakeNow = OPEN_AT
+		advance(0.5)
+		id = p:GetAttribute("InBattle")
+		if T.check(id ~= nil, "closed wait: (setup) taken in again after a new walk-in") then
+			killBoss(id, p)
+			advance(RETURN_DELAY + 1)
+			clearClosures()
+			T.eq(data.GetBattle(p).RaidRewardAt, OPEN_AT, "closed wait: (setup) that fight is won: a new clock")
+			mark = K.logSize()
+			fakeNow = OPEN_AT + 1200
+			advance(5)
+			T.check(not inFight(p), "closed wait: a winner left where the fight put them down is not taken in when the next clock ends")
+		end
+
+		-- stepped out in time: never pulled in
+		waitIn(2)
+		walkOut(p)
+		mark = K.logSize()
+		fakeNow = OPEN_AT + 5
+		advance(3)
+		T.check(not inFight(p) and #toasts(p, mark) == 0, "closed wait: who stepped out before 0 is not pulled in", said(toasts(p, mark)))
+		-- (the step out and the end of the clock between two looks of the server)
+		waitIn(2)
+		fakeNow = OPEN_AT
+		toArena(p, 2, 0)
+		advance(3)
+		T.check(not inFight(p), "closed wait: ...nor who steps out as it ends")
+		-- a new character stands elsewhere
+		waitIn(2)
+		p:LoadCharacter()
+		advance(0.5)
+		fakeNow = OPEN_AT
+		advance(3)
+		T.check(not inFight(p), "closed wait: ...nor after a respawn")
+
+		-- a clock that moves while they wait (another server's win merged in late): on to its new end, still silent
+		waitIn(2)
+		data.MutateBattle(p, function(rec)
+			rec.RaidRewardAt = 5100
+		end)
+		mark = K.logSize()
+		fakeNow = OPEN_AT + 1
+		advance(1)
+		T.check(not inFight(p) and #toasts(p, mark) == 0, "closed wait: a later stamp that arrives while they wait keeps them out", said(toasts(p, mark)))
+		fakeNow = OPEN_AT + 100
+		advance(0.5)
+		T.check(inFight(p), "closed wait: ...until its own end")
+		-- the record cannot be read at 0: neither in nor told, then in
+		waitIn(2)
+		local real = data.GetBattle
+		data.GetBattle = function()
+			return nil
+		end
+		mark = K.logSize()
+		fakeNow = OPEN_AT
+		advance(1)
+		data.GetBattle = real
+		T.check(not inFight(p) and #toasts(p, mark) == 0, "closed wait: no record to read at 0: not in, nothing said", said(toasts(p, mark)))
+		advance(0.5)
+		T.check(inFight(p), "closed wait: ...in when it can be read")
+
+		-- the boss is away at 0 (its own 60 s): that refusal, once, and then as every refusal: a step out before the next try
+		waitIn(2)
+		svcState().raidClosed.Starter = os.clock() + 8
+		mark = K.logSize()
+		fakeNow = OPEN_AT
+		advance(4)
+		got = toasts(p, mark)
+		T.check(not inFight(p) and #got == 1 and got[1].text:find("is back in %d+ s$") ~= nil and got[1].kind == "bad", "closed wait: the boss away at 0: its own refusal, once", said(got))
+		advance(8)
+		T.check(not inFight(p) and #toasts(p, mark) == 1, "closed wait: ...and no try after it without a step out", said(toasts(p, mark)))
+		-- the other refusals never wait: a player without a clock in front of a boss that is away
+		clearClosures()
+		svcState().raidClosed.Starter = os.clock() + 4
+		mark = K.logSize()
+		got = walkIn(friend, gate)
+		T.check(not inFight(friend) and #got == 1, "closed wait: (setup) the friend finds the boss away", said(got))
+		advance(8)
+		T.check(not inFight(friend) and #toasts(friend, mark) == 1, "closed wait: every other refusal is as before: standing there does not try again", said(toasts(friend, mark)))
+
+		-- a friend's running fight: at 0 the one who waits joins it
+		clearClosures()
+		waitIn(2)
+		walkOut(friend)
+		walkIn(friend, gate)
+		T.check(inFight(friend) and not inFight(p), "closed wait: (setup) the friend fights, the winner waits")
+		fakeNow = OPEN_AT
+		advance(0.6)
+		T.check(p:GetAttribute("InBattle") ~= nil and p:GetAttribute("InBattle") == friend:GetAttribute("InBattle"), "closed wait: at 0 they join the friend's fight", tostring(p:GetAttribute("InBattle")))
+	end)
+
+	------------------------------------------------------------------------------------------------
 	S.hc_raid_closed_ways = scenario("hc_raid_closed_ways", function(add, bs, gate)
 		local rq = K.remoteFolder():FindFirstChild("BattleRequest")
 		local p = add(newPlayer("ClosedWays", 10))
@@ -486,6 +628,7 @@ local function serverScenarios()
 	S.hc_raid_closed_keeps = scenario("hc_raid_closed_keeps", function(add, bs, gate)
 		local catalog, data = BC(), DS()
 		local tut, steps = req("server/Services/TutorialService"), req("shared/TutorialSteps")
+		T.eq(bs.PayRaidRewards, true, "closed keeps: BattleService pays the raids itself (the win clock is stamped by its payer: the rule needs this default)")
 		local p = add(newPlayer("ClosedKeeps", 10))
 		local other = add(newPlayer("ClosedKeepsO", 10))
 		toArena(p, 2, 0)
@@ -611,6 +754,13 @@ local function clientScenarios()
 			return inst and require(inst)
 		end)
 		return ok and m or nil
+	end
+	local function req(path)
+		local inst = Mock.GetPath(ROOTS.client .. "/" .. path)
+		local ok, m = pcall(function()
+			return inst and require(inst)
+		end)
+		return ok and type(m) == "table" and m or nil
 	end
 	local function pg()
 		return lp:FindFirstChildOfClass("PlayerGui")
@@ -767,7 +917,12 @@ local function clientScenarios()
 			end
 			T.check(reward.Text:find("^You beat the boss! Come back in 19:%d%d$") ~= nil, "closed tag: the Raid page shows the same clock", reward.Text)
 			T.check(line.Text == "You can still watch the fights from the stands.", "closed tag: ...and what I can do meanwhile, not 'walk through'", line.Text)
-			T.check(state.Text == "BEATEN", "closed tag: ...the chip says BEATEN", state.Text)
+			T.check(state.Text == "CLOSED", "closed tag: ...the chip says CLOSED", state.Text)
+			-- the boss rotates while I wait: the chip stands beside a boss I never fought
+			pushArena({ BossId = "lava_golem", Name = "Lava Golem" })
+			T.check(texts(card):upper():find("LAVA GOLEM", 1, true) ~= nil, "closed tag: (setup) another boss on the page", texts(card))
+			T.check(state.Text == "CLOSED" and not texts(card):find("BEATEN", 1, true), "closed tag: ...the chip never calls a boss I did not fight beaten", state.Text)
+			pushArena()
 			was = clockIn(reward.Text)
 			KC.advance(2)
 			is = clockIn(reward.Text)
@@ -776,6 +931,12 @@ local function clientScenarios()
 			KC.advance(0.4)
 			T.check(state.Text == "LIVE" and line.Text:find("watch", 1, true) ~= nil, "closed tag: friends fighting on my tier: LIVE, to watch", state.Text .. " / " .. line.Text)
 			pushArena()
+			-- a stamp ahead of the server time this client reads (the server caps its own words the same way): never more than 20:00
+			sync("Mid", serverNow() + 600)
+			KC.advance(1.1)
+			tag = find(Workspace, "RaidGateTag")
+			T.eq(RG.WinIn(), 1200, "closed tag: a stamp 10 minutes ahead: 20:00 left, never more")
+			T.check(textAt(tag, "Line3") == "Come back in 20:00" and reward.Text == "You beat the boss! Come back in 20:00", "closed tag: ...on the tag and on the Raid page", textAt(tag, "Line3") .. " / " .. reward.Text)
 			-- it opens by itself, with nothing new from the server
 			sync("Mid", serverNow() - 1200 + 4)
 			KC.advance(0.6)
@@ -842,8 +1003,28 @@ local function clientScenarios()
 		KC.advance(3.2)
 		T.check(find(win, "ClosedLine") == nil and textAt(win, "Dare_Max") == "Dare" and not off(find(win, "Dare_Max")), tag .. ": at 0 the dares are open again by themselves", textAt(win, "Dare_Max"))
 		T.eq(rowBoxes(win), open, tag .. ": ...the rows as before")
+		sync(team, serverNow() + 600)
+		KC.advance(1.1)
+		T.check(textAt(win, "Dare_Max") == "20:00" and textAt(win, "ClosedLine") == "You beat the boss! Come back in 20:00", tag .. ": a stamp ahead of my clock: 20:00, never more", textAt(win, "Dare_Max"))
 		RG.Close()
 		KC.advance(0.4)
+		-- closed, the panel measures nothing (its rows are decided at the next open)
+		local kit = req("UI/NeonKit")
+		local real, asked = kit and kit.SideRect, 0
+		if T.check(type(real) == "function", tag .. ": (setup) NeonKit.SideRect") then
+			kit.SideRect = function(...)
+				asked = asked + 1
+				return real(...)
+			end
+			KC.advance(2)
+			local shut = asked
+			RG.OpenDare()
+			KC.advance(1)
+			kit.SideRect = real
+			T.check(shut == 0 and asked > 0, tag .. ": the closed panel does no layout work, the open one does", fmt("%d closed, %d after", shut, asked))
+			RG.Close()
+			KC.advance(0.4)
+		end
 	end
 	local function panel(label, sizes)
 		atGate(label, function(RG)

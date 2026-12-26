@@ -4737,6 +4737,8 @@ local function clientScenarios()
 		-- what the strip keeps (the first-sentence rule cut it to "You fight Storm...", the advice never shown on a phone)
 		{ "You fight Storm Titan (Starter tier)! DASH out of glowing circles and lines.", "info", "DASH out of glowing circles!", "server/Services/BattleService.lua",
 			'" (" .. tier.Id .. " tier)! DASH out of glowing circles and lines."', "DASH out of the circles!" },
+		-- (hc-battle1, owner decision 66) the raid closed after a win: the strip keeps when to come back, never only the first sentence
+		{ "You beat the boss! Come back in 19:32.", "info", "Come back in 19:32.", "server/Services/BattleService.lua", '"You beat the boss! Come back in %d:%02d."' },
 	}
 	S.hc_toastfight_forms = guarded("hc_toastfight_forms", function()
 		local NC = client("Controllers/NotifyController")
@@ -4802,6 +4804,16 @@ local function clientScenarios()
 				T.check(text:find("^DASH out of .*circles!$") ~= nil, tag .. ": the dodge whole ('DASH out of ... circles!')", "'" .. text .. "'")
 				local ok, how = whole(got.Label)
 				T.check(ok, tag .. ": whole (no '...')", how)
+			end
+			-- (hc-battle1) a winner who walks into the gate watches the friends' fight: the time stays, on the narrowest strip too
+			KC.advance(5)
+			KC.toClient("Notify", FORMS[10][1], FORMS[10][2], 3)
+			KC.advance(1)
+			got = toasts()[1]
+			if T.check(got ~= nil and got.Card:GetAttribute("FightStrip") == true, tag .. ": (setup) the strip shows the closed raid's toast", toastTexts()) then
+				T.check(plain(got.Text) == "Come back in 19:32.", tag .. ": it says when to come back", "'" .. plain(got.Text) .. "'")
+				local ok, how = whole(got.Label)
+				T.check(ok, tag .. ": ...whole", how)
 			end
 			b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 		end)
