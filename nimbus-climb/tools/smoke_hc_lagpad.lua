@@ -26,7 +26,8 @@
 --   hc_lag_touch         a touch on the finish looks at the trail too, and a client can send as many touches as it likes: at
 --                        most one between two looks of the server runs the whole test over the course's steps (counted, not
 --                        timed). The touch that ends a stall gives the last pad at once, and touches that began up to 11
---                        frames too early for a real speed still have it by the next look. A pad whose part is gone is
+--                        frames too early for a real speed still have it by the next look; a look in the middle of
+--                        the catch-up does not put the touch off, and a jump too fast is not given by the test left over. A pad whose part is gone is
 --                        not given
 -- Plain Lua 5.1 syntax only.
 
@@ -817,6 +818,8 @@ S.hc_lag_touch = guarded("hc_lag_touch", function()
 		local first = T.tally("lag touch: ... and the first touch after every stall runs it")
 		local atOnce = T.tally("lag touch: a stall over the last pad that ends on the finish: the touch itself gives the pad, before the next look")
 		local early = T.tally("lag touch: ... and when the touches begin up to 11 frames too early for a real speed and the player then stands still, the pad counts by the next look")
+		local slide = T.tally("lag touch: ... and when a look of the server fell in the middle of the catch-up, the touch still gives the pad at once")
+		local fast = T.tally("lag touch: two touches 4 to 11 frames too early for a real speed: the test left for the next look does not give the pad")
 		local gone = T.tally("lag touch: a stall over a pad whose part is gone does not give it")
 		local back = T.tally("lag touch: ... and does when the part is there")
 		local p = courses[1].m.Players[1]
@@ -902,6 +905,34 @@ S.hc_lag_touch = guarded("hc_lag_touch", function()
 						need = need + 1
 					end
 					if clear and need < 200 and K.planar(start, to) > 20 then
+						-- a slide over two looks: the server's own look sees them on the way (its whole test says no), then the touch
+						local mid = nil
+						local at = math.max(2, math.ceil(need / EVERY)) * EVERY -- the frame of that look
+						for i = math.max(1, f0 - behind), f0 do
+							local pos = m.Origin + walk[i].pos
+							if not mid and K.planar(start, pos) > 18 and not atPad(m, last, pos) and not whole(m, last, start, pos, at * DT) then
+								mid = pos
+							end
+						end
+						if mid then
+							local w = watch(m, last - 1, EVERY - 1)
+							w.see(start, at)
+							w.see(mid)
+							local before = w.trail()
+							touch(m, w, to)
+							slide:case(before == last - 1 and w.trail() == last, fmt("%s %d, seen %d frames before the pad: trail %d, then %d of %d", course.id, course.seed, behind, before, w.trail(), last))
+						end
+						-- too fast: both touches in the frame of a look, the second is the one left for it
+						local soon = math.floor((need - 4) / EVERY) * EVERY
+						if soon * DT > 0.4 and not whole(m, last, start, to, soon * DT) and not whole(m, last, start, beside, soon * DT) then
+							local w = watch(m, last - 1, EVERY - 1)
+							w.see(start, soon)
+							touch(m, w, to)
+							touch(m, w, beside)
+							local looks = w.looks
+							w.see(beside)
+							fast:case(w.looks == looks + 1 and w.trail() == last - 1, fmt("%s %d, seen %d frames before the pad, %d frames too early: trail %d of %d", course.id, course.seed, behind, need - soon, w.trail(), last))
+						end
 						for before = 0, 11 do
 							for lead = 0, EVERY do -- they are on the finish `lead` frames before the first touch: the server may look first
 								local touches = need - before
@@ -954,7 +985,8 @@ S.hc_lag_touch = guarded("hc_lag_touch", function()
 		matchOf[p] = nil
 		T.check(ok, "lag touch: (the cases ran)", tostring(err))
 		T.check(atOnce.n >= 64 and early.n >= 200, "lag touch: (enough touches past the last pad's window, enough early ones)", fmt("%d, %d", atOnce.n, early.n))
-		for _, t in ipairs({ one, first, atOnce, early, gone, back }) do
+		T.check(slide.n >= 16 and fast.n >= 16, "lag touch: (enough slides over two looks, enough jumps too fast)", fmt("%d, %d", slide.n, fast.n))
+		for _, t in ipairs({ one, first, atOnce, early, slide, fast, gone, back }) do
 			t:report(fmt("%d cases", t.n))
 		end
 		T.info(fmt("lag touch: at most %d whole tests from the touches between two looks of the server", most))

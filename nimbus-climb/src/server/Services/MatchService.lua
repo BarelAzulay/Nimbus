@@ -117,7 +117,7 @@ end
 --     steps (every corner cut as far as a touch reaches), so a real way is as long or longer and a corner does not count in
 --     full. At most STALL seconds count (161 studs of that least way), however long they stood there before: an honest
 --     player waits for a pendulum, then the stall comes
--- One stall gives one pad (crossing two takes 3.4 s at least, 3.8 s or more for all but 3 of 25,200 pairs), only the next
+-- One stall gives one pad (crossing two takes 3.38 s at least, 3.8 s or more for all but 3 of 25,200 pairs), only the next
 -- one, only on their own trail: the TEAM's checkpoint (heals, revives, where a fall puts everybody) still needs somebody
 -- seen on the pad. For a teleporting client it is three times slower than touching pad after pad (one look each), which was
 -- always possible; the clock floor below holds for both. One table, so the main chunk's locals do not grow; its functions
