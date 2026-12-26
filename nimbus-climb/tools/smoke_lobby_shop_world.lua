@@ -1744,7 +1744,7 @@ local function checkBillboardSign(label, portal)
 			small[#small + 1] = l.Text
 		end
 	end
-	T.eq(joinedText(gui), GLOW.SignText, label .. ": ...it reads 'To the Plaza'")
+	T.eq(joinedText(gui), GLOW.SignText:upper(), label .. ": ...it reads 'To the Plaza' (the Title role shows it in capitals)")
 	-- (look review r1, M5) the old navy gradient capsule (a round corner, a green stroke, outlined white text) went: a stone
 	-- kit block (a mitred wood edge, a lip in the ring's green) with the kit's brown ink on it
 	local oldKit = {}
