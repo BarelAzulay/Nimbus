@@ -3506,6 +3506,7 @@ function G.newLabel()
 	anchor.Transparency = 1
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "ScoopPop"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.LightInfluence = 0
 	gui.AlwaysOnTop = true
 	gui.MaxDistance = 120

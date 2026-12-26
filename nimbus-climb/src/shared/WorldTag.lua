@@ -10,6 +10,9 @@
 --   WorldTag.Text(parent, name, text, role, px, colour, props) -> TextLabel   ink on a face: Theme role, no outline
 --   WorldTag.Icon(parent, name, px, colour) -> Frame | nil                    a PixelIcon (nil for an unknown name)
 --   WorldTag.Bang(parent, z) -> Frame "Badge"   the "!": a gold block (Sizes.Bang) holding the pixel bang in brown
+-- Every gui made in code sets ZIndexBehavior = Sibling (hc-playbugs1, the owner's blank home signs): Instance.new leaves it
+-- at Global, where a child whose ZIndex is under its parent's is drawn BEHIND the parent, so a stone card (ZIndex 2) covers
+-- the words of a row in it (ZIndex 1). Checked by tools/smoke_hc_playbugs1.lua.
 -- Requires only Theme and PixelIcon (Shared). Plain Lua 5.1-compatible syntax only.
 
 local Theme = require(script.Parent:WaitForChild("Theme"))
