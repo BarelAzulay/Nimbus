@@ -318,20 +318,24 @@ local function serverScenarios()
 			T.check(not inFight(p) and #toasts(p, mark) == 0, "closed wait: ...once: after that fight the gate waits for a step out, as before", said(toasts(p, mark)))
 		end
 
-		-- a win starts the clock again, and its winner is not in the gate: no loop of fights while nobody plays
+		-- fought and won while standing in the gate (it lies inside the fight area), still there when the next clock ends: no loop of
+		-- fights while nobody plays, only a walk-in arms the wait
 		waitIn(1)
 		fakeNow = OPEN_AT
 		advance(0.5)
 		id = p:GetAttribute("InBattle")
 		if T.check(id ~= nil, "closed wait: (setup) taken in again after a new walk-in") then
+			Mock.Teleport(p, gate.CFrame)
+			advance(0.6)
 			killBoss(id, p)
 			advance(RETURN_DELAY + 1)
 			clearClosures()
+			Mock.Teleport(p, gate.CFrame)
 			T.eq(data.GetBattle(p).RaidRewardAt, OPEN_AT, "closed wait: (setup) that fight is won: a new clock")
 			mark = K.logSize()
 			fakeNow = OPEN_AT + 1200
 			advance(5)
-			T.check(not inFight(p), "closed wait: a winner left where the fight put them down is not taken in when the next clock ends")
+			T.check(not inFight(p) and #toasts(p, mark) == 0, "closed wait: a winner who fought in the gate and never left it is not taken in when the next clock ends (no loop)", said(toasts(p, mark)))
 		end
 
 		-- stepped out in time: never pulled in
