@@ -62,10 +62,10 @@
 --              arrival spot, the 8-stud bridge lane and the island's rim clouds. Two flat navy Pad octagons (4 studs across, 0.2 high: the only colliding parts)
 --              and a standing ring in the Return-gate green (Model Ring, Blender key portal_ring with its plinth top
 --              0.05 under the octagons' top; its Part fallback: 13 green Neon segments on a ring 4.5 up over the pad and
---              two stone feet), never colliding or touching. "Plaza" (0.96 stud) on the mesh's SignFace (a SurfaceGui at
---              50 px per stud on a SignFace part) once the ring is dressed, else a pixel BillboardGui "To the Plaza" over the ring. Its
---              "ReturnPrompt" anchor carries GateService's prompt (no panel) and a PointLight 1.3 / 14. Spec 16.16: a
---              PortalFx gate (GateId "Plaza") whose client vortex sits on the invisible VortexCenter part (the Part
+--              two stone feet), never colliding or touching. Once the ring is dressed "Plaza" stands on a stone card (its
+--              capitals 0.82 stud) on the mesh's SignFace (a SurfaceGui at 60 px per stud on a SignFace part), else a pixel
+--              BillboardGui "To the Plaza" over the ring. Its "ReturnPrompt" anchor carries GateService's
+--              prompt (no panel) and a PointLight 1.3 / 14. Spec 16.16: a PortalFx gate (GateId "Plaza") whose client vortex sits on the invisible VortexCenter part (the Part
 --              ring's opening) or, once the client dressed the Ring (VortexMeshChild = "Ring"), VortexCenter x
 --              VortexMeshOffset (the mesh's PortalCenter), sized VortexRadius / VortexMeshRadius, coloured VortexColor
 --              (the ring's green).
@@ -166,7 +166,7 @@ local PORTAL = {
 	ReturnR = 3.8, -- (segments 0.7 x 0.7: the ring tops out 8.65 over the deck, the mesh's own top)
 	ReturnN = 13,
 	MeshDrop = 0.85, -- the portal_ring mesh pivot under the deck: its plinth top (1.0 up) ends 0.05 under the octagons
-	SignFace = Vector3.new(0, 8.25, -1.25), -- the portal_ring manifest's SignFace attachment (the navy board's front)
+	SignFace = Vector3.new(0, 8.25, -1.25), -- the portal_ring manifest's SignFace attachment (the board's front; the card covers it)
 	-- spec 16.16: the return ring's client vortex (PortalFxController's Fixed path). The Part fallback's segments have
 	-- their inner faces 3.8 - 0.35 = 3.45 out; the mesh's opening (its PortalCenter attachment, 4.5 over its pivot) ends
 	-- at the Neon rim's inner edge 2.5 out (blender/kit/props/lobby_shop.py RING_RIM). Both radii stay a little inside.
@@ -191,7 +191,8 @@ local GEM = {
 	BobStuds = 0.6,
 	BobSeconds = 3,
 }
--- the entrance gate's poster (World text rule: a SurfaceGui at 50 px per stud, titles >= 1 stud, lines >= 0.6 stud)
+-- the entrance gate's poster (World text rule: a SurfaceGui at 50 px per stud, titles >= 1 stud, lines >= 0.6 stud; the
+-- rule counts TextSize, which is the whole line in the engine: FredokaOne's capitals are 0.6 of it)
 local POSTER_PPS = 50
 local PANEL_W, PANEL_H = 12, 6.4 -- studs = 600 x 320 px
 local PANEL_BOTTOM = 8.3 -- studs above the street: everyone walks under it
@@ -240,9 +241,6 @@ local C = {
 	Rune = rgb(64, 150, 236),
 	Electric = rgb(70, 170, 255),
 	Violet = rgb(122, 60, 255),
-	-- sign
-	Navy = (Theme.Colors and Theme.Colors.Navy) or rgb(24, 34, 78),
-	Ink = (Theme.Colors and Theme.Colors.TextStroke) or rgb(16, 22, 50),
 	White = rgb(255, 255, 255),
 	Cyan = rgb(150, 224, 255),
 }
@@ -1128,18 +1126,6 @@ local function frame(parent, name, pos, size, color)
 	return f
 end
 
-local function label(parent, text, role, props, outline)
-	local l = Theme.Label(text, role, { Color = props.Color or C.White, Outline = "World", OutlineThickness = outline or 2, OutlineColor = C.Ink, Scaled = props.Scaled, Size = props.Size })
-	l.Name = props.Name or "Text"
-	l.AnchorPoint = props.AnchorPoint or Vector2.new(0.5, 0.5)
-	l.Position = props.Position or UDim2.fromScale(0.5, 0.5)
-	l.Size = props.Box or UDim2.fromScale(1, 1)
-	l.TextWrapped = false
-	l.ZIndex = 3
-	l.Parent = parent
-	return l
-end
-
 -- Gate poster: a SurfaceGui of 600 x 320 px (PANEL_W x PANEL_H studs at 50 px per stud). World text rule: "STORM ALTAR"
 -- in two 56 px lines (1.12 studs), "Secret pets" 34 px (0.68 stud) and "Awakens soon" 32 px (0.64 stud), so every line
 -- reads from ~30 studs; the player's art fills a 284 px (5.7-stud) square well on the left.
@@ -1518,23 +1504,32 @@ local function onAltarUsed(player)
 	StormAltar.Used:Fire(player)
 end
 
--- lobby-shop (spec 5.11 c): the return ring's sign (World text rule). Dressed with the portal_ring mesh: a SurfaceGui
--- at 50 px per stud on an invisible SignFace part whose front face sits 0.02 proud of the mesh's SignFace attachment,
--- reading "Plaza" at 48 px = 0.96 stud (shop-area polish: "To the Plaza" fit the 4 x 1 navy board only at 0.6 stud,
--- under the rule's ~1-stud title; the destination alone is ~2.4 studs wide); the Part fallback: a pixel BillboardGui
--- "To the Plaza" over the ring.
+-- lobby-shop (spec 5.11 c): the return ring's sign (World text rule). Dressed with the portal_ring mesh: a SurfaceGui on
+-- an invisible SignFace part whose front face sits 0.02 proud of the mesh's SignFace attachment. (hc-playbugs1, the owner's
+-- pick A of 2026-12-26: "PLAZA" in outlined white on the mesh's navy board was hard to read, its capitals 0.58 stud and
+-- the outline gluing them together) the kit's stone card fills the whole opening of the mesh's stone frame, 4.5 x 1.5
+-- studs, over the navy board and its trim line: 270 x 90 px at 60 px per stud, a 5 px wood edge, a 7 px lip in the ring's
+-- green, the destination in brown ink with no outline. TextSize is the whole line in the engine and FredokaOne's capitals are
+-- 0.6 of it: 82 px = capitals of 49 px, 0.82 stud. The Part fallback: a pixel BillboardGui "To the Plaza" over the ring.
 local function plazaSign(parent, anchor, origin, dressed)
+	local Sign = Theme.Sign
 	if dressed then
-		local face = block(parent, "SignFace", origin * CFrame.new(PORTAL.SignFace) * CFrame.new(0, 0, -0.02 + 0.05), Vector3.new(4.5, 1, 0.1), C.Navy, { Transparency = 1, Shadow = false })
+		local face = block(parent, "SignFace", origin * CFrame.new(PORTAL.SignFace) * CFrame.new(0, 0, -0.02 + 0.05), Vector3.new(4.5, 1.5, 0.1), Sign.Stone, { Transparency = 1, Shadow = false })
 		local board = Instance.new("SurfaceGui")
 		board.Name = "PlazaSign"
 		board.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 		board.Face = Enum.NormalId.Front
 		board.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-		board.PixelsPerStud = POSTER_PPS
+		board.PixelsPerStud = 60
 		board.LightInfluence = 0
 		board.Adornee = face
-		label(board, "Plaza", "Title", { Name = "Text", Size = 48 }, 3)
+		local plate = frame(board, "Plate", UDim2.fromOffset(5, 5), UDim2.new(1, -10, 1, -10), Sign.Stone)
+		WorldTag.Block(plate, Sign.Stone, C.ReturnGreen, Sign.Wood, 5, 7)
+		-- centred over the lip; the label is bigger than the plate (room for its whole line, nothing is drawn out there)
+		WorldTag.Text(plate, "Text", "Plaza", "Title", 82, Sign.Text, {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, -3.5), Size = UDim2.new(1, 48, 0, 82),
+			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2,
+		})
 		board.Parent = face
 		return board
 	end
@@ -1553,7 +1548,6 @@ local function plazaSign(parent, anchor, origin, dressed)
 	gui.LightInfluence = 0
 	gui.MaxDistance = 60
 	gui.Adornee = anchor
-	local Sign = Theme.Sign
 	local plate = frame(gui, "Plate", UDim2.fromOffset(3, 3), UDim2.new(1, -6, 1, -6), Sign.Stone)
 	WorldTag.Block(plate, Sign.Stone, C.ReturnGreen, Sign.Wood, 3, 5)
 	WorldTag.Text(plate, "Text", "To the Plaza", "Title", 26, Sign.Text, {
