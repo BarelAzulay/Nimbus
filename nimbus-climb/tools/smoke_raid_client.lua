@@ -280,7 +280,7 @@ S.client_raid_gate = guarded("client_raid_gate", function()
 		syncProfile(TEAM_MID, { RaidRewardAt = os.time() - 300 })
 		KC.advance(1.1)
 		text = tagText(tag)
-		T.check(text:find("Rewards again in 1[45]:") ~= nil, "raid gate client: the tag counts down the 20 minute limit from the saved stamp", text)
+		T.check(text:find("Come back in 1[45]:") ~= nil, "raid gate client: the tag counts down the 20 minute limit from the saved stamp", text)
 		syncProfile(TEAM_MID, { RaidRewardAt = os.time() - 1300 })
 		KC.advance(1.1)
 		T.check(tagText(tag):find("Rewards ready", 1, true) ~= nil, "raid gate client: ...and says ready when it has passed", tagText(tag))
@@ -559,7 +559,7 @@ S.client_raid_panel = guarded("client_raid_panel", function()
 		-- the saved limit
 		syncProfile(TEAM_MID, { RaidRewardAt = os.time() - 300 })
 		KC.advance(0.3)
-		T.check(reward.Text:find("Rewards again in 1[45]:") ~= nil, "raid panel client: the saved limit shows here too", reward.Text)
+		T.check(reward.Text:find("Come back in 1[45]:") ~= nil, "raid panel client: the saved limit shows here too", reward.Text)
 		syncProfile(TEAM_MID)
 
 		-- a dared tier's numbers change with my team

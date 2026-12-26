@@ -3,10 +3,10 @@
 --   raid_flow_new       (server) a new player (3 L1 Commons) on the tutorial's raid step walks into the gate: RaidJoined, the step completes,
 --                       the fight is Starter on the floor, a wipe pays the Loss reward x0.4
 --   raid_flow_dare      (server) a Mid player dares High at the gate, wins, is paid High's Gold and stamped; a second dare inside 20 minutes
---                       pays nothing
+--                       is refused (owner decision 66: the raid is closed after a win)
 --   raid_flow_two_tiers (server) a Starter floor fight and a Max pocket fight at once: the Starter kill closes Starter only, the Max fight goes
 --                       on, its end frees the pocket, the boss queued during both applies after the second end
---   raid_flow_hop       (server) the reward limit across servers: a win on A, a win 10 minutes later on B from the save pays nothing, a merge
+--   raid_flow_hop       (server) the reward limit across servers: a win on A, closed 10 minutes later on B from the save, a merge
 --                       keeps the stamp, a loss on B pays and never starts the win limit
 --   raid_flow_oldsave   (server) a save without the raid clocks has no limit, stale and junk requests change nothing, a saved tutorial Step 18
 --                       lands on the gate step and completes on Next
@@ -301,11 +301,8 @@ local function serverScenarios()
 		Mock.FromClient(rq, p, "RaidDare", "High")
 		advance(0.1)
 		status = bs.GetRaidStatus()
-		T.check(status.Fights.High ~= nil, "raid flow dare: a second dare may be fought")
-		killBoss(status.Fights.High and status.Fights.High.BattleId, p)
-		advance(0.3)
-		msg = lastMsg(p, "End", mark)
-		T.check(msg and msg.Rewards and msg.Rewards.Tier == "Cooldown" and msg.Rewards.Tokens == 0 and msg.Rewards.AgainIn == 600, "raid flow dare: ...and pays nothing inside the 20 minutes", msg and msg.Rewards and tostring(msg.Rewards.Tier))
+		-- (hc-battle1, owner decision 66: this dare was fought and paid nothing; the raid is closed for the 20 minutes now)
+		T.check(status.Fights.High == nil and p:GetAttribute("InBattle") == nil and lastMsg(p, "Start", mark) == nil, "raid flow dare: a second dare inside the 20 minutes is refused")
 		T.eq(data.GetTokens(p), tokens, "raid flow dare: ...no tokens")
 		T.eq(data.GetBattle(p).RaidRewardAt, 5000, "raid flow dare: ...the limit does not restart")
 	end)
@@ -446,15 +443,13 @@ local function serverScenarios()
 		toArena(p, 2, 0)
 		mark = K.logSize()
 		local tokens = data.GetTokens(p)
-		local _, idB = bs.EnterRaid(p)
-		killBoss(idB, p)
+		-- (hc-battle1, owner decision 66: this fight was fought and paid nothing; the raid is closed on server B too now)
+		local okB, whyB = bs.EnterRaid(p)
 		advance(0.3)
-		msg = lastMsg(p, "End", mark)
-		T.check(msg and msg.Rewards and msg.Rewards.Tier == "Cooldown" and msg.Rewards.AgainIn == 600 and msg.Rewards.Tokens == 0, "raid flow hop: a win 10 minutes later on server B pays nothing and says when",
-			msg and msg.Rewards and tostring(msg.Rewards.Tier) .. " " .. tostring(msg.Rewards.AgainIn))
+		T.check(okB == false and whyB == "You beat the boss! Come back in 10:00." and lastMsg(p, "Start", mark) == nil, "raid flow hop: 10 minutes later on server B the raid is still closed and says when", tostring(whyB))
 		T.eq(data.GetTokens(p), tokens, "raid flow hop: ...no tokens")
 
-		-- a third server's session, loaded before B's win: nothing newer on either side, the merge keeps 5000
+		-- a third server's session: nothing newer on either side, the merge keeps 5000
 		local other, release = otherServer("DataServiceRaidHop")
 		if not T.check(other ~= nil, "raid flow hop: a second DataService copy loads as another server", tostring(release)) then
 			return
@@ -466,10 +461,10 @@ local function serverScenarios()
 			T.eq(other.Save(p), true, "raid flow hop: (the other server saves over it)")
 			T.eq((stored(userId).Battle or {}).RaidRewardAt, 5000, "raid flow hop: a merge with nothing newer keeps 5000")
 
-			-- a loss on B at 5700: paid, and the merge keeps it against a session that has none
+			-- a loss on B at 6300 (the raid is open again): paid, and the merge keeps it against a session that has none
 			advance(0.3)
 			clearClosures()
-			fakeNow = 5700
+			fakeNow = 6300
 			toArena(p, 2, 0)
 			mark = K.logSize()
 			tokens = data.GetTokens(p)
@@ -484,7 +479,7 @@ local function serverScenarios()
 			T.eq(other.GetBattle(p).RaidLossAt or 0, 0, "raid flow hop: (the other server's session has no loss)")
 			T.eq(other.Save(p), true, "raid flow hop: (the other server saves over it)")
 			local rec = stored(userId).Battle or {}
-			T.eq(rec.RaidLossAt, 5700, "raid flow hop: the merged RaidLossAt is 5700")
+			T.eq(rec.RaidLossAt, 6300, "raid flow hop: the merged RaidLossAt is 6300")
 			T.eq(rec.RaidRewardAt, 5000, "raid flow hop: ...and RaidRewardAt is still 5000")
 		end)
 		release()

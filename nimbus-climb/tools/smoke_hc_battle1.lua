@@ -11,7 +11,7 @@
 --                         nothing, does not restart the clock and the raid opens when the first clock ends; no record = refused; a
 --                         server clock behind never says more than the limit
 --   hc_raid_closed_keeps  (server) the boss's 60 s return and the rotation as before, Double Rewards pay, a second win after the clock
---                         pays again; the tutorial's raid step completes for a closed player
+--                         pays again; the tutorial's raid step never waits for a closed player
 --   hc_raid_closed_dev    (server) /raid open: a developer opens their own raid again (stays open after a save), nobody else can
 --   hc_raid_closed_tag    (client) the gate's tag and the Raid page: the clock, live, by the SERVER's time (a wrong device clock), and back
 --   hc_raid_closed_panel  (client; _phone in the phone world) the dare panel at PC and phone sizes: the clock line and each Dare block's
@@ -372,7 +372,7 @@ local function serverScenarios()
 		T.check(DS().GetBattle(p).RaidLossAt > 0, "closed never: (the loss clock runs)")
 		id = again("after the time ran out, the loss clock running")
 		hit(battleOf(id), p)
-		Mock.Teleport(p, arenaInfo().Floor.CFrame * CFrame.new(0, 3, -200))
+		toArena(p, 2, 0) -- (the forum: solid ground outside the fight area)
 		advance(8)
 		T.check(not inFight(p), "closed never: (setup) out of the fight area = out of the raid")
 		id = again("after running out of the fight area")
@@ -400,7 +400,9 @@ local function serverScenarios()
 		T.check(inFight(quit), "closed never: (setup) a third one fights")
 		hit(battleOf(quit:GetAttribute("InBattle")), quit)
 		K.removePlayers({ quit })
+		bs.EndRaids("Ended") -- (nobody comes back into the fight they left; the next one is theirs)
 		advance(1)
+		clearClosures()
 		quit = add(Mock.AddPlayer("ClosedQuitB", 986900))
 		advance(1)
 		toArena(quit, 5, 0)
@@ -524,15 +526,13 @@ local function serverScenarios()
 		T.check(not inFight(p), "closed keeps: ...and closes the raid again")
 		bs.LeaveRaid(p)
 		walkOut(p)
-		-- the tutorial's raid step with a closed raid (a replay): coming to the gate completes it
+		-- the tutorial's raid step with a closed raid (a replay): a raid in the record passes it by itself, no gate needed
 		data.SetTutorial(p, { Step = steps.IndexOf.raid, Done = true, Gifted = true })
 		tut.Reload(p)
-		advance(0.6)
+		advance(1.5)
 		local st = tut.GetState(p)
-		T.eq(st and st.Id, "raid", "closed keeps: (setup) the raid step, with a closed raid")
-		walkIn(p, gate, 1.5)
-		st = tut.GetState(p)
-		T.check(st ~= nil and st.Id ~= "raid" and not inFight(p), "closed keeps: the raid step completes at the gate all the same", st and tostring(st.Id))
+		T.check(st ~= nil and st.Id ~= "raid" and steps.IndexOf[st.Id] ~= nil and steps.IndexOf[st.Id] > steps.IndexOf.raid and not inFight(p),
+			"closed keeps: the tutorial's raid step never waits for a closed player", st and tostring(st.Id))
 	end)
 
 	------------------------------------------------------------------------------------------------
@@ -542,12 +542,9 @@ local function serverScenarios()
 			return
 		end
 		local admins, creator, creatorType = Config.Dev.Admins, game.CreatorId, game.CreatorType
-		local run = game:GetService("RunService")
-		local studio = run.IsStudio
+		local studio = Mock.Options.Studio
 		local ok, err = pcall(function()
-			run.IsStudio = function()
-				return false -- a live server: only the owner and the Admins are developers
-			end
+			Mock.Options.Studio = false -- a live server: only the owner and the Admins are developers
 			game.CreatorId = 31337
 			local userId = 986700
 			local p = newPlayer("ClosedDev", 10, userId)
@@ -584,7 +581,7 @@ local function serverScenarios()
 			local okX, whyX = dev.Run(p, "raid", "zzz", "smoke")
 			T.check(okL == true and okX == false, "closed dev: /raid <boss> and a wrong word as before", tostring(whyL) .. " / " .. tostring(whyX))
 		end)
-		Config.Dev.Admins, game.CreatorId, game.CreatorType, run.IsStudio = admins, creator, creatorType, studio
+		Config.Dev.Admins, game.CreatorId, game.CreatorType, Mock.Options.Studio = admins, creator, creatorType, studio
 		if not ok then
 			error(err, 0)
 		end

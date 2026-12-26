@@ -21,7 +21,8 @@
 --                                 when the last running fight ends (a running fight keeps its own boss)
 --   BattleService.EndRaids(reason) -> n                   ends every running fight as a timeout (dev, tests)
 --   BattleService.RaidTierFor(player) -> tierId, level | nil, reason       the tier of the active team right now (busy pets don't count)
---   BattleService.RaidRewardStatus(player) -> { WinIn, LossIn, Now }       seconds to the next paid win / loss (0 = free now), the raid clock
+--   BattleService.RaidRewardStatus(player) -> { WinIn, LossIn, Now }       seconds to the next paid win / loss (0 = free now), the raid clock;
+--                                 while WinIn > 0 the raid is CLOSED for that player (EnterRaid refuses; owner decision 66)
 --   BattleService.StartRing(player, startRound) -> ok, battleId | reason     Phase 4: the Champion Ring (see "Modes")
 --   BattleService.KeysInBattle(player) -> { [key] = true }   the pet keys in the player's running battle or ring run, OR-ed
 --                                 with the run provider's KeysInRun (a dungeon run between two rooms)
@@ -265,8 +266,9 @@
 --   * Raid (only to the teams still in it at the end, when BattleService.PayRaidRewards is true): the medal of the
 --     player's damage share scaled to the fight's tier, BattleCatalog.RaidTier(share, won, tierId): Tokens, Xp, a GemChance of Gems
 --     and an EventPetChance of an event pet; Raids + 1, RaidBestDamage. The reward clocks live on the Battle record (saved, merged
---     across servers by maximum): a paid win stamps RaidRewardAt and the next win pays after Raid.RewardMinutes (until then Tier
---     "Cooldown" + AgainIn, nothing paid); a paid loss stamps RaidLossAt, pays again after Raid.LossMinutes and never touches the win clock.
+--     across servers by maximum): a paid win stamps RaidRewardAt and closes the raid for that player for Raid.RewardMinutes (Raid.closedFor in
+--     EnterRaid: the gate, every dare; owner decision 66). A win while the clock runs all the same (it was stamped during the fight: another
+--     server's save merged in late) = Tier "Cooldown" + AgainIn, nothing paid, the clock not restarted; a paid loss stamps RaidLossAt, pays again after Raid.LossMinutes and never touches the win clock.
 --     No free pet (evolved forms, the owner's choice 2026-11-02): a player whose team was retreated for over half of ITS OWN time in the fight
 --     (Result().Retreated / Fought, so a late joiner is judged on the seconds it was there) keeps the win's medal, Tokens, XP, Gems and the win
 --     clock, but gets no Boss Raid pet roll: rw.SatOut = true + rw.Reason on the result (a toast says it too when something was paid; inside the
@@ -4335,7 +4337,22 @@ function BattleService.RaidRewardStatus(player)
 	return { WinIn = left("RaidRewardAt", rules.RewardMinutes), LossIn = left("RaidLossAt", rules.LossMinutes), Now = t }
 end
 
--- into a boss fight: tierId nil = the player's own tier (read now, from the server's copy of the active team), a higher tier = a dare
+-- (hc-battle1, owner decision 66) after a paid WIN the raid is closed for that player until the saved win clock is 0: every tier, every
+-- boss, on every server. -> nil when it is open, else the reason and its toast kind ("info": come back later, not an error). A record that
+-- cannot be read refuses too, so a load in progress never opens it
+function Raid.closedFor(player)
+	if not battleRecord(player) then
+		return "Your data is still loading", "bad"
+	end
+	local wait = BattleService.RaidRewardStatus(player).WinIn
+	if wait <= 0 then
+		return nil
+	end
+	return string.format("You beat the boss! Come back in %d:%02d.", floor(wait / 60), wait % 60), "info"
+end
+
+-- into a boss fight: tierId nil = the player's own tier (read now, from the server's copy of the active team), a higher tier = a dare. The
+-- one way in: the gate poll and the "RaidDare" request both end here. -> true, battleId | false, reason, toast kind (nil = "bad")
 function BattleService.EnterRaid(player, tierId)
 	local ok, why = canBattle(player)
 	if not ok then
@@ -4343,6 +4360,10 @@ function BattleService.EnterRaid(player, tierId)
 	end
 	if not playerInArena(player) then
 		return false, "Go to the Battle Arena to fight the boss"
+	end
+	local closedWhy, closedKind = Raid.closedFor(player)
+	if closedWhy then
+		return false, closedWhy, closedKind
 	end
 	local spec, reason = teamOf(player, 1)
 	if not spec then
@@ -4546,10 +4567,10 @@ function Raid.gatePoll()
 			St.gateHeld[player] = true
 		elseif not St.gateHeld[player] and t >= (St.gateCooldown[player] or 0) then
 			St.gateHeld[player] = true
-			local ok, why = BattleService.EnterRaid(player)
+			local ok, why, kind = BattleService.EnterRaid(player)
 			if not ok then
 				St.gateCooldown[player] = now() + C.RAID_GATE_COOLDOWN
-				notify(player, why, "bad", 3)
+				notify(player, why, kind or "bad", 3)
 			end
 		end
 	end
@@ -5663,7 +5684,7 @@ local function onRequest(player, action, a, b)
 	if not takeToken(player, "req", C.REQUEST_BURST, C.REQUEST_REFILL) or not cooldown(player, action, gap) then
 		return
 	end
-	local ok, why = false, nil
+	local ok, why, kind = false, nil, nil
 	if action == "TeamSet" then
 		ok, why = teamSet(player, a, b)
 	elseif action == "TeamSelect" then
@@ -5686,7 +5707,7 @@ local function onRequest(player, action, a, b)
 	elseif action == "Unqueue" then
 		ok, why = BattleService.Unqueue(player)
 	elseif action == "RaidDare" then
-		ok, why = Raid.dare(player, a)
+		ok, why, kind = Raid.dare(player, a)
 	elseif action == "LeaveRaid" then
 		ok, why = BattleService.LeaveRaid(player)
 	elseif action == "Ring" then
@@ -5694,7 +5715,7 @@ local function onRequest(player, action, a, b)
 		ok, why = BattleService.StartRing(player, a)
 	end
 	if not ok and type(why) == "string" then
-		notify(player, why, "bad", 3)
+		notify(player, why, kind or "bad", 3)
 	end
 end
 

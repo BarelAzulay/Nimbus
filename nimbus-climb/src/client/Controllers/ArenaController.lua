@@ -1672,6 +1672,16 @@ local function myRaidTier()
 	return nil
 end
 
+-- (hc-battle1, owner decision 66) seconds the raid is closed for me after a win (0 = open)
+local function raidWinIn()
+	local gate = otherController("RaidGateController")
+	if gate and type(gate.WinIn) == "function" then
+		local ok, left = pcall(gate.WinIn)
+		return ok and tonumber(left) or 0
+	end
+	return 0
+end
+
 local function raidRewardLine()
 	local gate = otherController("RaidGateController")
 	if gate and type(gate.RewardLine) == "function" then
@@ -2554,7 +2564,13 @@ local function buildArena()
 		local fights = raid and type(raid.Fights) == "table" and raid.Fights or {}
 		local closed = (raid and tier and type(raid.Closed) == "table" and arenaSeconds(raid.Closed[tier.Id])) or 0
 		local mine = tier and type(fights[tier.Id]) == "table" and fights[tier.Id] or nil
-		if closed > 0 then
+		if raidWinIn() > 0 then
+			-- closed after my win: the reward line right above says when to come back; a friends' fight on my tier still reads LIVE
+			PixelIcon.Mark(ui.BossLine, nil)
+			ui.BossState.Text = mine and (mine.Enraged and "ENRAGED" or "LIVE") or "BEATEN"
+			paintPill(ui.BossState, mine and C.Boss or C.Down)
+			ui.BossLine.Text = "You can still watch the fights from the stands."
+		elseif closed > 0 then
 			ui.BossState.Text = "DOWN"
 			paintPill(ui.BossState, C.Down)
 			ui.BossLine.Text = tostring(tier.Id) .. " boss back in " .. tostring(math.ceil(closed)) .. " s"

@@ -9,7 +9,9 @@
 --   RaidGateController.Refresh()                      the idle boss and the tag, now
 --   RaidGateController.Stop()                         tests: everything built here goes, the connections drop, Init starts it again
 --   RaidGateController.Tier() -> tier                 my fight tier (BattleCatalog.RaidTiers row): the highest pet on the active team
---   RaidGateController.RewardLine() -> text           "Rewards ready" | "Rewards again in M:SS" (the saved Battle.RaidRewardAt)
+--   RaidGateController.WinIn() -> seconds             how long the raid is closed for me after a win (0 = open; owner decision 66): the saved
+--                                                     Battle.RaidRewardAt by the server's time. Shown only: the server decides (EnterRaid)
+--   RaidGateController.RewardLine() -> text           "Rewards ready" | "You beat the boss! Come back in M:SS"
 --   RaidGateController.Opened / Closed (Util.Signal)
 --
 -- What the player sees
@@ -21,11 +23,14 @@
 --     the Low model, no aura, it stands still.
 --   * The gate tag: one pixel-sized BillboardGui RaidGateTag on the gate's crest (tag NC_RaidGateCrest, else the RaidGate part):
 --     "<Boss> - your tier: <Tier> (L<n> boss)", the reward line, "<Tier> boss back in N s" while my tier's fight is closed, else "Walk
---     through to fight". Refreshed every second from the last ArenaState; hidden while the player fights.
+--     through to fight". While my win clock runs: "You beat the boss!" and "Come back in M:SS" instead (it goes before the boss's return).
+--     Refreshed every second from the last ArenaState; hidden while the player fights.
 --   * (kit-b U9-7: the tag is a stone notice nailed up, the panel a Signboard window with stone tiers and red Dare blocks)
 --   * The dare panel: a NeonKit side panel (docked right on landscape screens, a bottom sheet on portrait phones) with one row per
 --     tier above mine, "<Tier> - boss L<n>, hits x<h>, rewards x<r>" and a Dare button. One side panel at a time; Esc / gamepad B / the
 --     red X / walking away from the pillar / my fight's Start close it. Dare with an empty team leads to the Pets window (TeamFaces.Ensure).
+--     (hc-battle1, owner decision 66) While my win clock runs the line "You beat the boss! Come back in M:SS" stands in the intro's place (the
+--     legend's where the intro gave way) and each Dare block shows the clock, switched off; both tick, and open again by themselves at 0.
 --     (pitch4 dare A, owner decision 23) Where the rows do not fit as built (a Starter team on a 360-375 px tall phone) they go
 --     tight (68 design px, 6 apart; the Dare block as built); where even those do not fit (568x320) they scroll in the kit's
 --     wood-bar view that ends after the last whole row. A turn or a resize with the panel open decides it again (H.heartbeat).
@@ -242,16 +247,27 @@ function RaidGateController.Tier()
 	return S.Tier
 end
 
-function RaidGateController.RewardLine()
-	local BC = H.catalog()
+-- the stamp is the server's Unix time, so it is read against the server's clock (a device clock can be off by hours); never more
+-- than the limit, as BattleService.RaidRewardStatus
+function RaidGateController.WinIn()
 	local ok, battle = pcall(State.Battle)
 	local stamp = ok and type(battle) == "table" and tonumber(battle.RaidRewardAt) or 0
-	local minutes = BC and type(BC.Raid) == "table" and tonumber(BC.Raid.RewardMinutes) or 20
-	local left = stamp + minutes * 60 - os.time()
-	if stamp <= 0 or left <= 0 then
+	if stamp <= 0 then
+		return 0
+	end
+	local BC = H.catalog()
+	local limit = (BC and type(BC.Raid) == "table" and tonumber(BC.Raid.RewardMinutes) or 20) * 60
+	local okNow, now = pcall(Workspace.GetServerTimeNow, Workspace)
+	now = okNow and tonumber(now) or os.time()
+	return math.max(0, math.ceil(math.min(limit, stamp + limit - now)))
+end
+
+function RaidGateController.RewardLine()
+	local left = RaidGateController.WinIn()
+	if left <= 0 then
 		return "Rewards ready"
 	end
-	return "Rewards again in " .. H.clock(left)
+	return "You beat the boss! Come back in " .. H.clock(left)
 end
 
 ----------------------------------------------------------------------
@@ -418,9 +434,12 @@ function H.syncTag()
 	U.Tag.Adornee = adornee
 	U.Tag.Enabled = not H.fighting()
 	U.TagLines[1].Text = H.bossName(raid) .. " - your tier: " .. tostring(tier.Id) .. " (L" .. tostring(tier.BossLevel) .. " boss)"
-	U.TagLines[2].Text = RaidGateController.RewardLine()
+	local winIn = RaidGateController.WinIn()
+	U.TagLines[2].Text = winIn > 0 and "You beat the boss!" or RaidGateController.RewardLine()
 	local closed = type(raid.Closed) == "table" and H.left(raid.Closed[tier.Id]) or 0
-	if closed > 0 then
+	if winIn > 0 then
+		U.TagLines[3].Text = "Come back in " .. H.clock(winIn)
+	elseif closed > 0 then
 		U.TagLines[3].Text = tostring(tier.Id) .. " boss back in " .. tostring(math.ceil(closed)) .. " s"
 	else
 		U.TagLines[3].Text = "Walk through to fight"
@@ -571,7 +590,7 @@ function H.row(tier, order)
 			TextXAlignment = Enum.TextXAlignment.Left,
 		})
 	end
-	CloudUI.Button({
+	local button = CloudUI.Button({
 		Name = "Dare_" .. tostring(tier.Id),
 		Text = "Dare",
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -585,6 +604,10 @@ function H.row(tier, order)
 			H.safe("dare", H.dare, tier.Id)
 		end,
 	})
+	if U.WinClock then -- (hc-battle1) closed after a win: the block is the clock (H.tickClosed), switched off
+		button:SetAttribute("Disabled", true)
+		U.WinClock[#U.WinClock + 1] = button
+	end
 	return row
 end
 
@@ -617,7 +640,18 @@ function H.fillRows()
 	if U.ListLayout then
 		U.ListLayout.Padding = UDim.new(0, form.Gap)
 	end
-	if introH > 0 then
+	-- (hc-battle1, owner decision 66) closed after a win: one line says so with the clock, in the intro's place, or in the legend's
+	-- where the intro gave way, so no row moves. U.WinClock holds the Dare blocks that show the clock (nil = open)
+	local closedLine = RaidGateController.WinIn() > 0
+	U.WinClock, U.WinLine = closedLine and {} or nil, nil
+	if closedLine then
+		local inIntro = introH > 0
+		U.WinLine = H.text(U.List, "ClosedLine", "", "Heading", 18, C.Reward, {
+			Size = UDim2.new(1, 0, 0, inIntro and K.INTRO_H or legendH),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			LayoutOrder = inIntro and 0 or 1,
+		})
+	elseif introH > 0 then
 		H.text(U.List, "Intro", count > 0 and "Winning a dare pays that tier's rewards." or "You are already at the top tier.", "Body", 18, C.Muted, {
 			Size = UDim2.new(1, 0, 0, K.INTRO_H),
 			TextXAlignment = Enum.TextXAlignment.Left,
@@ -625,7 +659,7 @@ function H.fillRows()
 		})
 	end
 	local legendRow = nil
-	if legendH > 0 then
+	if legendH > 0 and not (closedLine and introH <= 0) then
 		local ok, row = pcall(arena.TierLegend, U.List, 1)
 		legendRow = ok and row or nil
 		legendH = legendRow and legendH or 0
@@ -656,8 +690,23 @@ function H.fillRows()
 		H.row(BC.RaidTierById(id), i + 1)
 	end
 	H.fitDock(count, legendH, introH, form, viewH)
+	H.tickClosed()
 	if legendRow and type(arena.FitLegend) == "function" then
 		pcall(arena.FitLegend, legendRow) -- (its words for the dock's width: a narrow sheet drops "Boss")
+	end
+end
+
+-- (hc-battle1) the clock on the panel's closed line and its Dare blocks
+function H.tickClosed()
+	if not U.WinClock then
+		return
+	end
+	local left = H.clock(RaidGateController.WinIn())
+	if U.WinLine then
+		U.WinLine.Text = "You beat the boss! Come back in " .. left
+	end
+	for _, button in ipairs(U.WinClock) do
+		button.Text = left
 	end
 end
 
@@ -893,11 +942,15 @@ function H.heartbeat()
 	-- the rows as built, and back on the tight rows, as a fresh open there lays them out; laid out again only when the
 	-- decision changes
 	local gw = U.GiveWay
-	if S.Open and gw and U.List and H.formKey(H.decide(gw.Count, gw.LegendH, H.roomH())) ~= gw.Key then
+	-- (hc-battle1) ... and when my win clock starts or runs out with the panel open
+	local turned = gw ~= nil and H.formKey(H.decide(gw.Count, gw.LegendH, H.roomH())) ~= gw.Key
+	if S.Open and U.List and (turned or (U.WinClock ~= nil) ~= (RaidGateController.WinIn() > 0)) then
 		H.safe("fill", H.fillRows)
 		if U.Dock and U.Dock.Refresh then
 			H.safe("dock", U.Dock.Refresh)
 		end
+	elseif S.Open and U.WinClock then
+		H.safe("closed", H.tickClosed)
 	end
 	if now >= S.TagAt then
 		S.TagAt = now + K.TAG_EVERY
