@@ -58,8 +58,10 @@
 --                   the "spin" gift is not paid again either (rewards are never paid twice). Without the hook the
 --                   command is refused, nothing changes, and the panel hides the button (NC_DevTutorial).
 --   skiptutorial    mark the tutorial done without the finish reward (TutorialService.HandleEvent(player, "Skip"))
---   raid [boss|end] boss raids: the next boss (or that boss) now, or when the running fights end (EventService.StartNow("BossRaid"));
---                   "end" ends the running fights (EventService.EndNow("BossRaid")). Touches no profile data.
+--   raid [boss|end|open] boss raids: the next boss (or that boss) now, or when the running fights end (EventService.StartNow("BossRaid"));
+--                   "end" ends the running fights (EventService.EndNow("BossRaid")). Touches no profile data. "open" (owner decision
+--                   66) clears the developer's OWN win clock (Battle.RaidRewardAt, written over the store at the next save), so the
+--                   raid closed by a win is open again at once; refused while the save is still loading.
 --   berries [n]     Phase 5: DataService.AddBerries(n): n defaults to Config.Dev.GrantBerries (5000 without it),
 --                   whole numbers only, clamped like tokens; the Berries attribute follows (allowed while provisional)
 --   petlevel <n>    Phase 4: sets every EQUIPPED pet's level to n (1..the curve's max level, 100; XP 0) through
@@ -850,12 +852,21 @@ local function cmdPetLevel(player, profile, arg)
 	return true, set .. (set == 1 and " equipped pet is" or " equipped pets are") .. " level " .. arg .. " now", true
 end
 
--- Boss raids: /raid = the next boss, /raid <boss word> = that boss, /raid end = end the fights (events owner). Nothing in the profile changes.
-local function cmdRaid(_, _, arg)
+-- Boss raids: /raid = the next boss, /raid <boss word> = that boss, /raid end = end the fights (events owner): nothing in the profile changes.
+-- /raid open = my own raid, closed by a win, is open again (owner decision 66): only the win clock of the one who typed it goes back to 0
+local function cmdRaid(player, profile, arg)
 	if not hasFunction(EventService, "StartNow") then
 		return false, "boss raids are not in this build", false
 	end
 	local word = string.match(string.lower(type(arg) == "string" and arg or ""), "%S+")
+	if word == "open" then
+		if isProvisional(player) then
+			return false, "your data is still loading, try again", false
+		end
+		tableField(profile, "Battle").RaidRewardAt = 0
+		overwriteStored(player, { Battle = true }) -- (the store keeps the later clock otherwise)
+		return true, "your boss raid is open again", true
+	end
 	local fn, boss = EventService.StartNow, nil
 	if word == "end" then
 		fn = EventService.EndNow

@@ -965,12 +965,13 @@ local function serverScenarios()
 		local BCat = BC()
 		-- the fight of `who` (each { player, retreated seconds, fought seconds }) at battle time 120: the boss falls -> Rewards per player.
 		-- opts.rngZero: the service's rng answers 0 to every NextNumber while the fight is paid (a pet WOULD drop for anyone rolled) and
-		-- counts its draws; returned third
+		-- counts its draws; returned third. opts.clockRuns (owner decision 66: a win closes the raid, so nobody walks in while the win clock runs):
+		-- they walk in after the clock, and the clock is running again when the boss falls (a stamp merged in during the fight)
 		local draws = 0
 		local function won(who, boss_wins, opts)
 			opts = opts or {}
 			setUp()
-			fakeNow = 5000
+			fakeNow = opts.clockRuns and 7000 or 5000
 			local ok, id
 			for i, w in ipairs(who) do
 				toArena(w[1], i * 2, 0)
@@ -980,6 +981,7 @@ local function serverScenarios()
 					return {}
 				end
 			end
+			fakeNow = 5000
 			local b = battleOf(id)
 			quiet(b.Sim)
 			advance(0.2)
@@ -1099,18 +1101,18 @@ local function serverScenarios()
 			T.check(msgL and msgL.Rewards and msgL.Rewards.Tier == "None", "evo retreat pay: back the whole fight, no hits: the Tier None of today", msgL and msgL.Rewards and tostring(msgL.Rewards.Tier))
 			advance(RETURN_DELAY + 1)
 		end
-		-- a sat-out win is a paid win: a second one inside the 20 minute clock pays nothing (Tier Cooldown, as any win), keeps the line, and the
+		-- a sat-out win is a paid win: a second one while the 20 minute clock runs pays nothing (Tier Cooldown, as any win), keeps the line, and the
 		-- loss clock is never touched
 		local M = add(newPlayer("PayM", 10))
 		won({ { M, 70, 100 } })
 		local tokensM = data.GetTokens(M)
 		local stamp = data.GetBattle(M).RaidRewardAt
 		T.check(stamp == 5000 and tokensM > 0, "evo retreat pay: (setup) the first sat-out win paid and stamped the win clock", fmt("%s %s", tostring(stamp), tostring(tokensM)))
-		rw = won({ { M, 70, 100 } })
+		rw = won({ { M, 70, 100 } }, nil, { clockRuns = true })
 		T.check(rw[M] and rw[M].Tier == "Cooldown" and rw[M].SatOut == true and (rw[M].Tokens or 0) == 0 and data.GetTokens(M) == tokensM and data.GetBattle(M).RaidRewardAt == stamp,
 			"evo retreat pay: a second sit-out inside the win clock pays nothing (Cooldown), keeps the line, the clock stays", rw[M] and fmt("%s %s %s", tostring(rw[M].Tier), tostring(rw[M].SatOut), tostring(rw[M].Tokens)))
 		T.eq(data.GetBattle(M).RaidLossAt, 0, "evo retreat pay: ...and a sat-out win never touches the loss clock")
-		rw = won({ { M, 0, 100 } })
+		rw = won({ { M, 0, 100 } }, nil, { clockRuns = true })
 		T.check(rw[M] and rw[M].Tier == "Cooldown" and rw[M].SatOut == nil, "evo retreat pay: ...a real win inside the same clock is Cooldown too, without the line", rw[M] and tostring(rw[M].Tier))
 	end)
 

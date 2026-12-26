@@ -707,12 +707,18 @@ S.raid_rewards = scenario("raid_rewards", function(add)
 	local data = DS()
 	local rec0 = data.GetBattle(p)
 	T.check(rec0.RaidRewardAt == 0 and rec0.RaidLossAt == 0 and bs.RaidRewardStatus(p).WinIn == 0 and bs.RaidRewardStatus(p).LossIn == 0, "raid rewards: a new record has no limit")
-	local function win(tierId)
+	-- stampedAt: another server's win is merged into the save during this fight (the only way left to win while the clock runs)
+	local function win(tierId, stampedAt)
 		local mark = K.logSize()
 		local ok, id = bs.EnterRaid(p, tierId)
 		if not ok then
 			T.fail("(setup) could not enter: " .. tostring(id))
 			return {}, id
+		end
+		if stampedAt then
+			data.MutateBattle(p, function(rec)
+				rec.RaidRewardAt = stampedAt
+			end)
 		end
 		killBoss(id, p)
 		advance(0.3)
@@ -741,27 +747,31 @@ S.raid_rewards = scenario("raid_rewards", function(add)
 	T.eq(data.GetTokens(p), tokens0 + 200, "raid rewards: ...into the player's tokens")
 	T.check(data.GetBattle(p).RaidRewardAt == 1000 and bs.RaidRewardStatus(p).WinIn == 1200, "raid rewards: the win stamps RaidRewardAt; 20 minutes to the next", tostring(bs.RaidRewardStatus(p).WinIn))
 	local raids1 = data.GetBattle(p).Raids
+	-- (hc-battle1, owner decision 66: these lines fought a second time inside the 20 minutes; the raid is closed for that long now)
 	fakeNow = 1600
+	local okC, whyC, kindC = bs.EnterRaid(p)
+	T.check(okC == false and whyC == "You beat the boss! Come back in 10:00." and kindC == "info", "raid rewards: 10 minutes after a win the raid is closed and says when it opens", tostring(whyC))
+	fakeNow = 2200
 	local tokens1 = data.GetTokens(p)
 	local mark = K.logSize()
-	rw = win()
-	T.check(rw.Tier == "Cooldown" and rw.Tokens == 0 and rw.AgainIn == 600 and data.GetTokens(p) == tokens1, "raid rewards: a second win 10 minutes later pays nothing and says when", tostring(rw.Tier) .. " " .. tostring(rw.AgainIn))
+	rw = win(nil, 1600)
+	T.check(rw.Tier == "Cooldown" and rw.Tokens == 0 and rw.AgainIn == 600 and data.GetTokens(p) == tokens1, "raid rewards: a win while the clock runs (stamped during the fight) pays nothing and says when", tostring(rw.Tier) .. " " .. tostring(rw.AgainIn))
 	T.check(toastCount(p, "Rewards again in 10:00", mark) == 1, "raid rewards: ...the toast says it too")
-	T.check(data.GetBattle(p).RaidRewardAt == 1000 and data.GetBattle(p).Raids == raids1 + 1, "raid rewards: ...the clock is not restarted; the fight counts")
-	fakeNow = 1700
+	T.check(data.GetBattle(p).RaidRewardAt == 1600 and data.GetBattle(p).Raids == raids1 + 1, "raid rewards: ...the clock is not restarted; the fight counts")
+	fakeNow = 2900
 	rw = lose()
-	T.check(rw.Tier == "Loss" and rw.Tokens == 10 and rw.Xp == 8 and data.GetBattle(p).RaidLossAt == 1700 and data.GetBattle(p).RaidRewardAt == 1000,
+	T.check(rw.Tier == "Loss" and rw.Tokens == 10 and rw.Xp == 8 and data.GetBattle(p).RaidLossAt == 2900 and data.GetBattle(p).RaidRewardAt == 1600,
 		"raid rewards: a loss pays the small reward x0.4 and never touches the win clock", tostring(rw.Tier) .. " " .. tostring(rw.Tokens))
-	fakeNow = 1800
+	fakeNow = 3000
 	local tokens2 = data.GetTokens(p)
 	rw = lose()
-	T.check(rw.Tokens == 0 and rw.Xp == 0 and data.GetTokens(p) == tokens2 and data.GetBattle(p).RaidLossAt == 1700, "raid rewards: a second loss inside 5 minutes pays nothing", tostring(rw.Tokens))
-	fakeNow = 2001
+	T.check(rw.Tokens == 0 and rw.Xp == 0 and data.GetTokens(p) == tokens2 and data.GetBattle(p).RaidLossAt == 2900, "raid rewards: a second loss inside 5 minutes pays nothing", tostring(rw.Tokens))
+	fakeNow = 3201
 	rw = lose()
 	T.check(rw.Tokens == 10, "raid rewards: 5 minutes after the last paid loss it pays again", tostring(rw.Tokens))
-	fakeNow = 2300
+	fakeNow = 3500
 	rw = win()
-	T.check(rw.Tier == "Gold" and rw.Tokens == 200 and data.GetBattle(p).RaidRewardAt == 2300, "raid rewards: 20 minutes later a win pays again", tostring(rw.Tier))
+	T.check(rw.Tier == "Gold" and rw.Tokens == 200 and data.GetBattle(p).RaidRewardAt == 3500, "raid rewards: once the clock is over a win pays again (the losses in between changed nothing)", tostring(rw.Tier))
 	-- a dare pays the dared tier
 	fakeNow = 9000
 	rw = win("Max")

@@ -213,6 +213,11 @@ local STRIP_FORMS = {
 		-- (the last: a raid's strip at 640 x 360, stopped short of DASH beside it, read "DASH out of the...")
 		return { key .. " out of glowing circles!", key .. " out of the circles!", key .. " out of circles!" }
 	end },
+	-- (hc-battle1, owner decision 66) BattleService's Raid.closedFor: "You beat the boss! Come back in 19:32." The time is the
+	-- news: every form keeps it
+	{ "^You beat the boss! Come back in (%d+:%d%d)%.", function(left)
+		return { "You beat the boss! Come back in " .. left .. ".", "Come back in " .. left .. ".", "Back in " .. left .. "." }
+	end },
 }
 -- (playtest 2026-11-28 C7) the live game panels the toast column keeps off: { ScreenGui, panel } (the dungeon's run card
 -- and its phone chip with Leave, the ring's between-round card, the battle HUD's top card, enemy list and keys, the menu
