@@ -452,6 +452,71 @@ local function outlined(o)
 	return false
 end
 
+-- the shown GuiObjects of ONE gui (a ScreenGui, BillboardGui or SurfaceGui) in paint order, as Contrast.PaintList's
+-- items. behaviour: an Enum.ZIndexBehavior to paint it under (default the gui's own). Sibling: an object, then its
+-- children by ZIndex; Global: every object by ZIndex, ties in hierarchy order (so a child whose ZIndex is under its
+-- parent's is painted BEHIND the parent)
+function Contrast.GuiList(g, inset, behaviour)
+	local Mock = rawget(_G, "Mock")
+	inset = inset or 0
+	local global = (behaviour or g.ZIndexBehavior) == Enum.ZIndexBehavior.Global
+	local flat = {}
+	local function visit(o, clip, turned)
+		local b = Mock.GuiBox(o)
+		local item = { obj = o, box = { b.x, b.y + inset, b.x + b.w, b.y + b.h + inset }, clip = clip, gui = g,
+			turned = turned or math.abs(tonumber(o.Rotation) or 0) >= 1, n = #flat + 1 }
+		flat[#flat + 1] = item
+		local childClip = clip
+		if o.ClipsDescendants == true or o:IsA("ScrollingFrame") then
+			local bx = item.box
+			childClip = clip and { math.max(clip[1], bx[1]), math.max(clip[2], bx[2]), math.min(clip[3], bx[3]), math.min(clip[4], bx[4]) } or bx
+		end
+		local kids = {}
+		for i, c in ipairs(o:GetChildren()) do
+			if c:IsA("GuiObject") and c.Visible ~= false and not (c:IsA("CanvasGroup") and (tonumber(c.GroupTransparency) or 0) > 0.5) then
+				kids[#kids + 1] = { c = c, i = i }
+			end
+		end
+		if not global then
+			table.sort(kids, function(a, b)
+				if a.c.ZIndex ~= b.c.ZIndex then
+					return a.c.ZIndex < b.c.ZIndex
+				end
+				return a.i < b.i
+			end)
+		end
+		for _, k in ipairs(kids) do
+			visit(k.c, childClip, item.turned)
+		end
+	end
+	local tops = {}
+	for i, c in ipairs(g:GetChildren()) do
+		if c:IsA("GuiObject") and c.Visible ~= false then
+			tops[#tops + 1] = { c = c, i = i }
+		end
+	end
+	if not global then
+		table.sort(tops, function(a, b)
+			if a.c.ZIndex ~= b.c.ZIndex then
+				return a.c.ZIndex < b.c.ZIndex
+			end
+			return a.i < b.i
+		end)
+	end
+	for _, t in ipairs(tops) do
+		visit(t.c, nil, false)
+	end
+	if global then
+		table.sort(flat, function(a, b)
+			if a.obj.ZIndex ~= b.obj.ZIndex then
+				return a.obj.ZIndex < b.obj.ZIndex
+			end
+			return a.n < b.n
+		end)
+	end
+	return flat
+end
+
 -- every shown GuiObject of the ScreenGuis under `pg` in paint order: { obj, box = {x0, y0, x1, y1} (screen px), clip =
 -- {x0, y0, x1, y1} or nil, turned = bool, gui = ScreenGui }
 function Contrast.PaintList(pg)
@@ -473,60 +538,7 @@ function Contrast.PaintList(pg)
 	for _, entry in ipairs(guis) do
 		local g = entry.g
 		local inset = (g.IgnoreGuiInset == false) and (Mock.TopInset or 0) or 0
-		local flat = {}
-		local function visit(o, clip, turned, global)
-			local b = Mock.GuiBox(o)
-			local item = { obj = o, box = { b.x, b.y + inset, b.x + b.w, b.y + b.h + inset }, clip = clip, gui = g,
-				turned = turned or math.abs(tonumber(o.Rotation) or 0) >= 1, n = #flat + 1 }
-			flat[#flat + 1] = item
-			local childClip = clip
-			if o.ClipsDescendants == true or o:IsA("ScrollingFrame") then
-				local bx = item.box
-				childClip = clip and { math.max(clip[1], bx[1]), math.max(clip[2], bx[2]), math.min(clip[3], bx[3]), math.min(clip[4], bx[4]) } or bx
-			end
-			local kids = {}
-			for i, c in ipairs(o:GetChildren()) do
-				if c:IsA("GuiObject") and c.Visible ~= false and not (c:IsA("CanvasGroup") and (tonumber(c.GroupTransparency) or 0) > 0.5) then
-					kids[#kids + 1] = { c = c, i = i }
-				end
-			end
-			if not global then
-				table.sort(kids, function(a, b)
-					if a.c.ZIndex ~= b.c.ZIndex then
-						return a.c.ZIndex < b.c.ZIndex
-					end
-					return a.i < b.i
-				end)
-			end
-			for _, k in ipairs(kids) do
-				visit(k.c, childClip, item.turned, global)
-			end
-		end
-		local global = g.ZIndexBehavior == Enum.ZIndexBehavior.Global
-		local tops = {}
-		for i, c in ipairs(g:GetChildren()) do
-			if c:IsA("GuiObject") and c.Visible ~= false then
-				tops[#tops + 1] = { c = c, i = i }
-			end
-		end
-		table.sort(tops, function(a, b)
-			if a.c.ZIndex ~= b.c.ZIndex then
-				return a.c.ZIndex < b.c.ZIndex
-			end
-			return a.i < b.i
-		end)
-		for _, t in ipairs(tops) do
-			visit(t.c, nil, false, global)
-		end
-		if global then
-			table.sort(flat, function(a, b)
-				if a.obj.ZIndex ~= b.obj.ZIndex then
-					return a.obj.ZIndex < b.obj.ZIndex
-				end
-				return a.n < b.n
-			end)
-		end
-		for _, item in ipairs(flat) do
+		for _, item in ipairs(Contrast.GuiList(g, inset)) do
 			list[#list + 1] = item
 		end
 	end
@@ -587,6 +599,68 @@ local function samplePoints(item)
 		end
 	end
 	return (#pts > 0) and pts or nil
+end
+
+-- (hc-playbugs1: the owner's blank home signs) the texts and pixel icons of a paint list (Contrast.GuiList / PaintList)
+-- that something opaque painted AFTER them covers: a non-empty shown text whose centre, or two of its five sample points,
+-- lie under a later opaque fill (an ancestor's under Global, a later sibling's under either), and a PixelIcon at least
+-- half of whose cells do. Turned objects and images are not judged. -> { "path 'text' behind Cover" }
+function Contrast.Hidden(list)
+	local out = {}
+	local iconOf, icons, order = {}, {}, {}
+	for i, item in ipairs(list) do
+		local p = item.obj.Parent
+		if p and p:GetAttribute("PixelIcon") ~= nil and item.obj:IsA("Frame") then
+			iconOf[i] = p
+			if not icons[p] then
+				icons[p] = { cells = 0, hidden = 0, by = nil }
+				order[#order + 1] = p
+			end
+		end
+	end
+	local function coverOf(index, pt)
+		for j = #list, index + 1, -1 do
+			local it = list[j]
+			if not it.turned and holds(it, pt[1], pt[2]) and not (iconOf[index] and iconOf[j] == iconOf[index])
+				and #fillColors(it, { pt }) > 0 then
+				return it.obj
+			end
+		end
+		return nil
+	end
+	for i, item in ipairs(list) do
+		local o = item.obj
+		if item.turned then
+			-- unknown
+		elseif iconOf[i] then
+			if (tonumber(o.BackgroundTransparency) or 1) < 0.5 then
+				local rec, b = icons[iconOf[i]], item.box
+				local by = coverOf(i, { (b[1] + b[3]) / 2, (b[2] + b[4]) / 2 })
+				rec.cells = rec.cells + 1
+				rec.hidden = rec.hidden + (by and 1 or 0)
+				rec.by = rec.by or by
+			end
+		elseif isText(o) and (tonumber(o.TextTransparency) or 0) <= 0.5 and o.Name ~= "TitleDrop"
+			and tostring(o.Text or ""):gsub("<[^>]->", ""):gsub("%s", "") ~= "" then
+			local n, by, centre = 0, nil, false
+			for k, pt in ipairs(samplePoints(item) or {}) do
+				local cover = coverOf(i, pt)
+				if cover then
+					n, by, centre = n + 1, by or cover, centre or k == 1
+				end
+			end
+			if centre or n >= 2 then
+				out[#out + 1] = string.format("%s '%s' behind %s", o:GetFullName(), tostring(o.Text):sub(1, 30), by.Name)
+			end
+		end
+	end
+	for _, icon in ipairs(order) do
+		local rec = icons[icon]
+		if rec.cells > 0 and rec.hidden * 2 >= rec.cells then
+			out[#out + 1] = string.format("%s icon '%s' behind %s", icon:GetFullName(), tostring(icon:GetAttribute("PixelIcon")), rec.by and rec.by.Name or "?")
+		end
+	end
+	return out
 end
 
 -- the contrast reading of the text at list[index]: nil when not checked (outlined, faded, empty, turned, no known

@@ -1316,6 +1316,9 @@ class GuiRenderer:
     def draw_node(self, n, layer, clip):
         self.paint(n, layer, clip)
         child_clip = intersect(clip, self.rect(n)) if n.get("clip") else clip
+        if n.get("zGlobal"):  # (hc-playbugs1) a mirrored world gui left at Global: its content by ZIndex alone
+            self.draw_global(n.get("children", []), layer, child_clip)
+            return
         for c in sorted(n.get("children", []), key=self.zkey):
             self.draw_tree(c, layer, child_clip)
         if n.get("scroll"):
@@ -1349,7 +1352,7 @@ class GuiRenderer:
             rr(ImageDraw.Draw(patch), bx0 - px0, by0 - py0, bx1 - px0, by1 - py0, radius, col)
             self.composite(layer, patch, px0, py0, intersect(clip, (x0, y0, x1, y1)))
 
-    def draw_global(self, gui, layer):
+    def draw_global(self, nodes, layer, base_clip=None):
         flat = []
 
         def collect(n, clip):
@@ -1362,8 +1365,8 @@ class GuiRenderer:
             for c in n.get("children", []):
                 collect(c, child_clip)
 
-        for n in gui["nodes"]:
-            collect(n, None)
+        for n in nodes:
+            collect(n, base_clip)
         for n, clip, _, unit in sorted(flat, key=lambda e: (e[0].get("z", 1), e[2])):
             if unit:
                 self.draw_tree(n, layer, clip)
@@ -1485,7 +1488,7 @@ class GuiRenderer:
             if not gui.get("enabled", True):
                 continue
             if gui.get("zBehavior") == "Global":
-                self.draw_global(gui, canvas)
+                self.draw_global(gui["nodes"], canvas)
             else:
                 for n in sorted(gui.get("nodes", []), key=self.zkey):
                     self.draw_tree(n, canvas, None)
@@ -1581,26 +1584,36 @@ def paint_order(dump):
             continue
         flat = []
 
-        def visit(n, clip, turned, ordered):
+        def visit(n, clip, turned, ordered, into):
             turned = turned or abs(float(n.get("rot", 0) or 0)) >= 1
-            flat.append((n, clip, turned, gui.get("name", ""), len(flat)))
+            into.append((n, clip, turned, gui.get("name", ""), len(into)))
             child_clip = clip
             if n.get("clip"):
                 r = (n["x"], n["y"], n["x"] + n["w"], n["y"] + n["h"])
                 child_clip = r if clip is None else (max(clip[0], r[0]), max(clip[1], r[1]), min(clip[2], r[2]), min(clip[3], r[3]))
+            if ordered and n.get("zGlobal"):  # (hc-playbugs1) a mirrored world gui left at Global
+                own = []
+                for c in n.get("children", []):
+                    walk_in(c, child_clip, turned, False, own)
+                into.extend(sorted(own, key=lambda e: (e[0].get("z", 1), e[4])))
+                return
             kids = n.get("children", [])
             if ordered:
                 kids = sorted(kids, key=lambda k: (k.get("z", 1), k.get("order", 0)))
             for c in kids:
-                if n.get("group") and float(n["group"].get("t", 0)) > 0.5:
-                    continue
-                visit(c, child_clip, turned, ordered)
+                walk_in(c, child_clip, turned, ordered, into)
+
+        def walk_in(c, clip, turned, ordered, into):
+            if c.get("group") and float(c["group"].get("t", 0)) > 0.5:
+                return
+            visit(c, clip, turned, ordered, into)
 
         is_global = gui.get("zBehavior") == "Global"
-        for n in sorted(gui.get("nodes", []), key=lambda k: (k.get("z", 1), k.get("order", 0))):
-            if n.get("group") and float(n["group"].get("t", 0)) > 0.5:
-                continue
-            visit(n, None, False, not is_global)
+        tops = gui.get("nodes", [])
+        if not is_global:
+            tops = sorted(tops, key=lambda k: (k.get("z", 1), k.get("order", 0)))
+        for n in tops:
+            walk_in(n, None, False, not is_global, flat)
         if is_global:
             flat.sort(key=lambda e: (e[0].get("z", 1), e[4]))
         out.extend(e[:4] for e in flat)
