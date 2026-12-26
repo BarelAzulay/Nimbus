@@ -230975,11 +230975,35 @@ end
 -- finish pad won Easy in 0:59. Each member keeps their OWN trail (rec.Checkpoint: the last checkpoint they were at, in
 -- order, like the team's), and the finish needs the trail complete plus the match older than the course's shortest
 -- honest time. The trail must never refuse an honest player, so a pad counts when the player is anywhere NEAR it
--- (TRAIL_PAD studs past its edge, TRAIL_ABOVE over its top: a dash-jump across a 14-stud pad at 85 studs/s still has a
+-- (TRAIL.PAD studs past its edge, TRAIL.ABOVE over its top: a dash-jump across a 14-stud pad at 85 studs/s still has a
 -- 0.25 s poll inside that window, and Touched counts too) and every place the SERVER puts a player (a void rescue, a
 -- revive, a respawn: all at the team checkpoint) counts as that checkpoint. A refusal is logged once per player.
-local TRAIL_PAD = 12
-local TRAIL_ABOVE = 20
+-- (lane hc-lagpad, owner decision 59) A pad also counts when the player went over it while the server saw nothing of them:
+-- a stalled connection leaves the root where it was last seen, then it is suddenly far on, and a pad's window is only
+-- 0.6-1.5 s of running (mock, a stall just before, on or after a pad lost it in 3 % of 1.0 s stalls, 22 % of 1.25 s, 32 %
+-- of 1.5 s, 93 % of 3 s; with this rule under 0.1 % up to 4 s, 9 % at 5 s). TRAIL.look and TRAIL.passed want all of it:
+--   * a stall: the root was seen at one place (within STILL studs) for more than LATE seconds, or no look came for that
+--     long, and then it moved further in one look than a run and a dash take anybody (TRAIL.LOOK). A player who only stood
+--     still and walks on does not get there, so without a stall nothing changes
+--   * the pad is on the way: the step under the place they were last seen at comes before the pad, the step under the place
+--     they are at now comes after it, both between the pad before it and the pad after it (never over a whole stage more)
+--   * at a real speed: the way over the course's own steps between the two is no longer than FLOOR_PACE allows since they
+--     were first seen there, plus one look and one dash. The way is TRAIL.length, the LEAST anybody has to go over those
+--     steps (every corner cut as far as a touch reaches), so a real way is as long or longer and a corner does not count in
+--     full. At most STALL seconds count (161 studs of that least way), however long they stood there before: an honest
+--     player waits for a pendulum, then the stall comes
+-- One stall gives one pad (crossing two takes 3.38 s at least, 3.8 s or more for all but 3 of 25,200 pairs), only the next
+-- one, only on their own trail: the TEAM's checkpoint (heals, revives, where a fall puts everybody) still needs somebody
+-- seen on the pad. For a teleporting client it is three times slower than touching pad after pad (one look each), which was
+-- always possible; the clock floor below holds for both. One table, so the main chunk's locals do not grow; its functions
+-- are at "Checkpoints, finish, void".
+local TRAIL = {
+	PAD = 12,
+	ABOVE = 20,
+	STILL = 1, -- studs: less than this between two looks is standing still (a walk is 4 or more a look)
+	LATE = TICK * 1.5, -- seconds: more than one look at the same place, or a late look
+	STALL = 3.5, -- seconds of a stall that count at most: a stall of 3 s and the two looks around it
+}
 -- (C22 review) A Touched event counts only with the toucher's root AT the part (TOUCH_SLACK studs past its edge: a foot or
 -- a hand on the rim, never a touch reported from across the course: an exploit client can fire touches for its own parts
 -- from anywhere). The trail takes a touch inside nearPad like the poll does.
@@ -231000,6 +231024,8 @@ do
 	local run, dash = ph.RunSpeed or 27, ph.DashSpeed or 85
 	local burst, cooldown = ph.DashDuration or 0.18, math.max(ph.DashCooldown or 1.6, ph.DashDuration or 0.18, 0.1)
 	HONEST_PACE = ((cooldown - burst) * run + burst * dash) / cooldown
+	TRAIL.DASH = math.max(0, dash - run) * burst -- studs one dash adds (10.4)
+	TRAIL.LOOK = run * TICK + TRAIL.DASH -- studs a run and a dash make between two looks (17.2; a cannon's flight 15)
 end
 local FLOOR_PACE = HONEST_PACE * FLOOR_PACE_MARGIN
 -- an accepted finish under this x the floor is logged (for review, nothing is refused): a waited-out teleport run lands
@@ -231173,12 +231199,14 @@ local function teleportTo(player, cf)
 		root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
 	end)
 	-- a deliberate move (spawn, revive, void rescue, finish pad): forget where the player last stood, so
-	-- the new height is never mistaken for a fall from the old one (see landedOnLowerLap)
+	-- the new height is never mistaken for a fall from the old one (see landedOnLowerLap), and where they
+	-- were last seen, so the move is never read as their own way over a pad (TRAIL.look)
 	local match = playerMatch[player]
 	local rec = match and match.Recs and match.Recs[player]
 	if rec then
 		rec.LastGroundY = nil
 		rec.Airborne = false
+		rec.Look = nil
 	end
 	return true
 end
@@ -231866,10 +231894,10 @@ local function placedAtTeamCheckpoint(match, player)
 	markTrail(match, player, match.Checkpoint)
 end
 
--- (C22) is the player near this checkpoint pad (standing on it, or passing it within TRAIL_PAD / TRAIL_ABOVE)?
+-- (C22) is the player near this checkpoint pad (standing on it, or passing it within TRAIL.PAD / TRAIL.ABOVE)?
 local function nearPad(cp, pos)
 	local part = cp and cp.Part
-	return part ~= nil and part.Parent ~= nil and isOverPart(part, pos, TRAIL_PAD, PAD_BELOW, TRAIL_ABOVE)
+	return part ~= nil and part.Parent ~= nil and isOverPart(part, pos, TRAIL.PAD, PAD_BELOW, TRAIL.ABOVE)
 end
 
 -- (C22) why the finish does not count for this player yet -> log text, toast text | nil when it does
@@ -231902,23 +231930,11 @@ local function flatOf(v)
 	return Vector3.new(v.X, 0, v.Z)
 end
 
--- (C22) the shortest honest time to the finish of this course (seconds), see FLOOR_PACE. The chain's nodes are the start
--- spot (players start within START_SPREAD of it), every checkpoint pad and the finish pad (each within TOUCH_SLACK of
--- its edge). A path that visits node i at c_i + d_i is at least sum u_k . (p_{k+1} - p_k) long (u_k the unit direction of
--- chain link k), which is the chain's length plus sum d_i . (u_{i-1} - u_i): so the chain less each node's reach along
--- its turn u_{i-1} - u_i is a lower bound (exact on a straight chain, no guess at the real route).
-local function minFinishSeconds(match)
-	local course = match.Course
-	local nodes = { { Pos = flatOf(course.StartCFrame.Position), Part = nil, Slack = START_SPREAD } }
-	for index = 1, match.MaxCheckpoint do
-		local cp = course.Checkpoints[index]
-		if cp and cp.Part then
-			nodes[#nodes + 1] = { Pos = flatOf(cp.Part.Position), Part = cp.Part, Slack = TOUCH_SLACK }
-		end
-	end
-	if course.Finish then
-		nodes[#nodes + 1] = { Pos = flatOf(course.Finish.Position), Part = course.Finish, Slack = TOUCH_SLACK }
-	end
+-- (C22) the shortest way (studs, horizontal) through a chain of nodes { Pos, Part (nil = a spot), Slack }: a path that
+-- visits node i at c_i + d_i is at least sum u_k . (p_{k+1} - p_k) long (u_k the unit direction of chain link k), which is
+-- the chain's length plus sum d_i . (u_{i-1} - u_i): so the chain less each node's reach along its turn u_{i-1} - u_i is a
+-- lower bound (exact on a straight chain, no guess at the real route).
+function TRAIL.length(nodes)
 	local zero = Vector3.new(0, 0, 0)
 	local dirs = {}
 	local length = 0
@@ -231936,6 +231952,25 @@ local function minFinishSeconds(match)
 			length = length - node.Slack * turn.Magnitude
 		end
 	end
+	return length
+end
+
+-- (C22) the shortest honest time to the finish of this course (seconds), see FLOOR_PACE. The chain's nodes are the start
+-- spot (players start within START_SPREAD of it), every checkpoint pad and the finish pad (each within TOUCH_SLACK of
+-- its edge).
+local function minFinishSeconds(match)
+	local course = match.Course
+	local nodes = { { Pos = flatOf(course.StartCFrame.Position), Part = nil, Slack = START_SPREAD } }
+	for index = 1, match.MaxCheckpoint do
+		local cp = course.Checkpoints[index]
+		if cp and cp.Part then
+			nodes[#nodes + 1] = { Pos = flatOf(cp.Part.Position), Part = cp.Part, Slack = TOUCH_SLACK }
+		end
+	end
+	if course.Finish then
+		nodes[#nodes + 1] = { Pos = flatOf(course.Finish.Position), Part = course.Finish, Slack = TOUCH_SLACK }
+	end
+	local length = TRAIL.length(nodes)
 	-- cannon legs: a flight carries its rider at most `carried` studs (pad centre to Target, plus the pad, a touch and the
 	-- launch spot's drift) in FlightTime seconds; the 0.35 s charge is not counted
 	local carried, flights = 0, 0
@@ -231950,6 +231985,109 @@ local function minFinishSeconds(match)
 		end
 	end
 	return math.max(0, length - carried) / FLOOR_PACE + flights
+end
+
+-- (decision 59) a layout step's top in the world, as footprintReach reads a part
+function TRAIL.top(match, step)
+	return { CFrame = CFrame.new(match.Origin + step.Pos) * CFrame.Angles(0, math.rad(step.Yaw or 0), 0), Size = step.Size }
+end
+
+-- (decision 59) which of the steps first..last is under `pos` (the nearest one that is not above it) -> index | nil, also
+-- nil when they stand on a step of another stage (laps are stacked, so one of first..last can still be near)
+function TRAIL.stepUnder(match, pos, first, last)
+	local best, least = nil, math.huge
+	for i, step in ipairs(match.Layout.Steps) do
+		local top = TRAIL.top(match, step)
+		local rel = top.CFrame:PointToObjectSpace(pos)
+		if rel.Y >= -PAD_BELOW then
+			local gap = Vector3.new(math.max(0, math.abs(rel.X) - top.Size.X / 2), math.max(0, rel.Y - PAD_ABOVE), math.max(0, math.abs(rel.Z) - top.Size.Z / 2)).Magnitude
+			if i < first or i > last then
+				if gap == 0 and rel.Y <= GROUND_REACH then
+					return nil
+				end
+			elseif gap < least then
+				best, least = i, gap
+			end
+		end
+	end
+	return best
+end
+
+-- (decision 59) can the player have gone from `from` over checkpoint pad `index` to `to` in `seconds`? The rule is at TRAIL.
+-- A pad whose part is gone is never given (as nearPad). It goes over every step twice: see `touch` at TRAIL.look
+function TRAIL.passed(match, index, from, to, seconds)
+	local layout = match.Layout
+	local steps = type(layout) == "table" and layout.Steps
+	local pads = steps and layout.Checkpoints
+	local at = pads and pads[index]
+	local cp = match.Course.Checkpoints[index]
+	if not at or not (cp and cp.Part and cp.Part.Parent) then
+		return false
+	end
+	local first, last = pads[index - 1] or 1, pads[index + 1] or #steps -- from the pad before it to the pad after it
+	local a, b = TRAIL.stepUnder(match, from, first, last), TRAIL.stepUnder(match, to, first, last)
+	if not a or not b or a > at or b <= at then
+		return false
+	end
+	local nodes = { { Pos = flatOf(from), Slack = 0 } }
+	for i = math.min(a + 1, at), b - 1 do
+		nodes[#nodes + 1] = { Pos = flatOf(match.Origin + steps[i].Pos), Part = TRAIL.top(match, steps[i]), Slack = TOUCH_SLACK }
+	end
+	nodes[#nodes + 1] = { Pos = flatOf(to), Slack = 0 }
+	return TRAIL.length(nodes) <= FLOOR_PACE * (math.min(seconds, TRAIL.STALL) + TICK) + TRAIL.DASH
+end
+
+-- (C22) one look at the player: their own trail takes their next pad when they are near it, or (decision 59) when they went
+-- over it during a stall. rec.Look = { Root, Pos, At: the place the root is at and since when; From, FromAt: the place it
+-- was at before the stall; BackAt: when it moved again; Jumped }. The stall's start is kept for one look more: the server
+-- may show the way they went meanwhile as a quick slide, with a look in the middle of it. Nobody looks at a downed player,
+-- and every move the server makes (teleportTo: a revive too) or a new character starts a new Look.
+-- `touch`: the look comes from a touch on the finish, not from the server's own 4 Hz. A client can send any number of those,
+-- so only the first between two looks of the server runs TRAIL.passed (look.Tried); of the later ones the last leaves its
+-- place and time (look.Owed) and the server's next look runs that test: such a pad comes one look later.
+function TRAIL.look(match, player, root, t, touch)
+	local rec = match.Recs[player]
+	if not rec then
+		return
+	end
+	local pos = root.Position
+	local look = rec.Look
+	local mine = nextCheckpointFrom(match, rec.Checkpoint or 0)
+	if look and not touch then
+		local owed = look.Owed
+		look.Tried, look.Owed = nil, nil
+		if owed and owed.Pad == mine and TRAIL.passed(match, mine, owed.From, owed.To, owed.Seconds) then
+			markTrail(match, player, mine)
+			look.From = nil
+			mine = nextCheckpointFrom(match, mine)
+		end
+	end
+	if not look or look.Root ~= root then
+		rec.Look = { Root = root, Pos = pos, At = t }
+	elseif (pos - look.Pos).Magnitude > TRAIL.STILL then
+		if t - look.At > TRAIL.LATE then
+			look.From, look.FromAt, look.BackAt, look.Jumped = look.Pos, look.At, t, false
+		elseif look.From and t - look.BackAt > TRAIL.LATE then
+			look.From = nil
+		end
+		if look.From and flatOf(pos - look.Pos).Magnitude > TRAIL.LOOK then
+			look.Jumped = true
+		end
+		look.Pos, look.At = pos, t
+		if mine and look.From and look.Jumped then
+			if touch and look.Tried then
+				look.Owed = { Pad = mine, From = look.From, To = pos, Seconds = t - look.FromAt }
+			elseif TRAIL.passed(match, mine, look.From, pos, t - look.FromAt) then
+				markTrail(match, player, mine)
+				look.From = nil -- one stall, one pad
+				mine = nextCheckpointFrom(match, mine)
+			end
+			look.Tried = touch
+		end
+	end
+	if mine and nearPad(match.Course.Checkpoints[mine], pos) then
+		markTrail(match, player, mine)
+	end
 end
 
 reachCheckpoint = function(match, index, byPlayer)
@@ -232086,6 +232224,10 @@ local function onFinishTouched(match, hit)
 	local pad = match.Course.Finish
 	if not (pad and pad.Parent and isOverPart(pad, root.Position, TOUCH_SLACK, PAD_BELOW, PAD_ABOVE)) then
 		return
+	end
+	-- (decision 59) the touch can come before the next look: a stall that ended on the finish has its last pad now
+	if not isDowned(player) then
+		TRAIL.look(match, player, root, clock(), true)
 	end
 	markFinished(match, player)
 end
@@ -232545,14 +232687,9 @@ local function processPlayerPlaying(match, player)
 	if cp and cp.Part and cp.Part.Parent and isOverPart(cp.Part, pos, 2, PAD_BELOW, PAD_ABOVE) then
 		reachCheckpoint(match, nextIndex, player)
 	end
-	-- (C22) the player's own trail: their next pad, when they are near it (looser than the team's test on purpose)
-	local rec = match.Recs[player]
-	if rec then
-		local mine = nextCheckpointFrom(match, rec.Checkpoint or 0)
-		if mine and nearPad(course.Checkpoints[mine], pos) then
-			markTrail(match, player, mine)
-		end
-	end
+	-- (C22) the player's own trail: their next pad, when they are near it (looser than the team's test on purpose) or went
+	-- over it during a stall (decision 59)
+	TRAIL.look(match, player, root, clock())
 
 	local pad = course.Finish
 	if pad and pad.Parent and isOverPart(pad, pos, 1, PAD_BELOW, PAD_ABOVE) then
@@ -232958,7 +233095,7 @@ function MatchService.StartMatch(difficultyId, players, leaderId, again)
 		LastStateAt = 0,
 		Tokens = {}, -- Player -> tokens paid out this match (pet bonus included)
 		Finished = {}, -- Player -> true
-		Recs = {}, -- Player -> { Conns, DiedConn, Checkpoint (C22: the player's own trail), FinishRefused, RefusalToastAt }
+		Recs = {}, -- Player -> { Conns, DiedConn, Checkpoint (C22: the player's own trail), Look (TRAIL.look), FinishRefused, RefusalToastAt }
 		MinSeconds = 0, -- (C22) the course's shortest honest time, set by setupCourse
 		Again = again == true, -- (owner decision 53) started by "Play again": the smaller win bonus
 		Connections = {}, -- match-level connections (checkpoint / finish Touched)
