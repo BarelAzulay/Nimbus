@@ -1,6 +1,6 @@
 # Boss raids: always there, hard at every level
 
-Date: 2026-11-01. Status: approved by the owner item by item on the pitch page
+Date: 2026-11-01. Status: approved by the owner item by item on the pitch page; the reward limit changed 2026-12-26 (owner decision 66, below)
 (https://claude.ai/artifact/T578VHpewLQc7sm2CQXnNc, source `.superpowers/raid-pitch/page.html`).
 
 ## Why
@@ -19,7 +19,7 @@ the colosseum floor (`Zones.Raid`, 96 x 96). One boss per server; `BossHp` follo
 | Item | Decision |
 |---|---|
 | Where | **D. One boss at the gate.** One boss stands on the colosseum floor, visible from the lobby. Walking through the gate puts you in the fight for your tier, shared with anyone else on your tier in that server. The first fight runs on the real floor, in view of the stands; other tiers' fights run at the same moment in a side pocket. |
-| When | **A. Always there.** No Join, no window, no announcement. The boss comes back 60 s after a kill. You may fight as often as you like, but rewards come once per 20 minutes per player. |
+| When | **A. Always there.** No Join, no window, no announcement. The boss comes back 60 s after a kill. **After a win the raid is closed for that player for 20 minutes** (owner, 2026-12-26; the first pick was "fight as often as you like, but rewards come once per 20 minutes per player"). A loss does not close it. |
 | Tier | **A. Your highest pet on the active team.** Starter L1-19, Mid L20-49, High L50-79, Max L80-100. You may dare a higher tier; you can never drop lower. |
 | Looks | **A. Same boss, dressed up.** Tier colours, more size and a growing aura; Max gets a crown of spikes. No new models. |
 | Hard | **A. Brutal, solo barely possible.** Targets near the top of a tier: solo 5%, 3 teams 40%, 8 teams 85%. |
@@ -49,6 +49,11 @@ to pass: a target that can't be met goes in the final report.
 
 ## Claude's calls (the owner can overrule them; report them)
 
+- **Closed after a win (owner decision 66, 2026-12-26).** While the saved 20 minute clock runs the server lets that player into no fight:
+  not through the gate, not by a dare, for any tier or boss (`Raid.closedFor` in `BattleService.EnterRaid`). It is the reward clock itself, no new
+  save field. The gate, the dare panel and the Raid page show it live; watching stays free. A loss, leaving, a timeout or a kill
+  without one hit never starts it. A win while the clock already runs (another server's save merged in during the fight) pays nothing and does
+  not start it again: the raid opens when the first clock ends.
 - **Reward limit survives server hops.** The 20 minute limit is saved on the player's data (merged across servers by maximum). A win starts it.
   A loss pays the small loss reward (`LossTokens` / `LossXp`, scaled) at most once per 5 minutes and doesn't start the 20 minute limit, so a
   loss can't cost a player their win. The gate shows the time left. Without this, Gems and event pets could be farmed all day.

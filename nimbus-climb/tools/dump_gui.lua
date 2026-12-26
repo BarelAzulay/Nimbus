@@ -97,6 +97,7 @@
 --   npc[:<n>]             the NPC dialog of NPC n (default 1); the NPCs are built by the real NpcService
 --   dev                   the owner-only DEV panel (NC_Dev attribute), when DevController exists
 --   toasts                four side toasts (info / good / bad / token)
+--   raidclosed[:<dare|page|gate>[:<starter|mid|high|max>[:<seconds left>]]]  the raid closed for me after a win (0 = open)
 --   arena[:<view>[:<arg>]]  Phase 3 UI with a battle profile (team, trophies, trials 1-6 cleared): view team (default)
 --                         | team4 (Prestige 1) | newteam | trials[:<level>] | duels | raid | leaders | side (the duel
 --                         invite card, the queue and the Double Rewards countdown, no window)

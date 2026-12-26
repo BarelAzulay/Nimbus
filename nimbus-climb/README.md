@@ -1407,8 +1407,11 @@ phones) it takes two rows of the same words, *Recommended power 570* over *party
 It is brutal on purpose. With a team near the top of a tier a solo win is rare (about 1 in 20), three teams win about 40 % of
 their fights, eight teams about 85 %, and group fights, won or lost, take 2 to 4 minutes. Everyone leaving or getting knocked out ends the
 fight and resets the boss. After a kill that tier's boss is **back in 60 seconds** (the gate says so; the other tiers are not
-affected). You may fight as often as you like, but a win pays **once per 20 minutes** per player, also after moving to another
-server, and the loss reward at most **once per 5 minutes**. A loss never starts the 20 minutes, and the gate shows the time left.
+affected). **After a win the raid is closed for you for 20 minutes** (every tier, every boss, also after moving to another server):
+the gate, the dare panel and the Raid page say *You beat the boss! Come back in 19:32* and count down, and it opens again by itself.
+Watching from the stands stays free, and the other players' gate is not affected. A loss, leaving or running out of time never
+closes it: try again as soon as the boss is there. The loss reward pays at most **once per 5 minutes**. A player whose pets never
+hit the boss gets no reward for the kill, so the raid stays open for them.
 When a boss falls, everyone in the server reads who beat it and who hit it hardest: "Storm Titan (Mid) was defeated by 3 raiders!
 Top damage: Mia, 41%" (the raider with the most damage of those still in the fight, with that raider's share of all the damage).
 
@@ -1791,7 +1794,7 @@ runs Lua code and the game never sees what you type there.
 | `/reset` | Same as Reset my data (no confirmation, so type it carefully). |
 | `/tutorial` | Same as Restart tutorial. |
 | `/skiptutorial` | Same as Skip tutorial. |
-| `/raid [boss\|end]` | Same as Next raid boss; `/raid lava` brings that boss, `/raid end` ends the running fights. |
+| `/raid [boss\|end\|open]` | Same as Next raid boss; `/raid lava` brings that boss, `/raid end` ends the running fights. `/raid open` opens your own raid again when a win has closed it (it clears your 20 minutes, nobody else's). |
 | `/sky [what]` | The living sky, for everyone in the server: `/sky` alone tells you the phase, `/sky dawn`, `/sky day`, `/sky sunset` or `/sky night` starts that phase now, `/sky speed 20` runs the 20 minute loop 20 times faster (0.1 to 120), `/sky raid frost` shows a raid boss's sky (a boss id or the start of one) and `/sky clear` takes it down. |
 | `/pet <name> [stage]` | Builds that pet in front of you: stage `0` normal (the default), `1` evolved, `2` second evolution (Epic pets and up). The name or a unique part of it is enough, any case: `/pet cloudy 2`, `/pet Pebble Pup`. Each new pet stands beside the last one. |
 | `/pets [stage]` | Every pet lined up in rows in front of you: `/pets` (normal), `/pets 1` (all 33 evolved), `/pets 2` (the 16 second evolutions). |
