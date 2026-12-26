@@ -212,6 +212,15 @@ class Scenes(unittest.TestCase):
         self.assertIn("FUSED", " ".join(said["s6_double"]))
         self.assertIn("full special meter", " ".join(said["s6_thorns"]))
 
+    def test_the_title_leaves_room_for_the_bites_words(self):
+        dr = FD.ImageDraw.Draw(FD.Image.new("RGB", (8, 8)))
+        for n in film_scenes.SCENES:
+            o = film_scenes.scene(n)
+            words = ("DOUBLE BITE!" if o.get("twist") == "Double" else "BITE!") + "  the mouth: INSIDE THE ENEMY  (18.8 studs)"
+            self.assertLess(dr.textlength(o["title"], font=FD.FONT(18)) + dr.textlength(words, font=FD.FONT(18)), FD.W - 24 - 12, n)
+            for small in (o.get("note_now") or "", "set up for this film: " + "; ".join(film_scenes.staged(o))):
+                self.assertLess(dr.textlength(small, font=FD.FONT(13, FD.SMALL)), FD.W - 24, n)
+
 
 class Honest(unittest.TestCase):
     def test_the_dump_sets_no_hp_damage_shield_or_chance(self):

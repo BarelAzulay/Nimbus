@@ -52,6 +52,7 @@ local function js(v)
 		for kk, vv in pairs(v) do
 			out[#out + 1] = js(tostring(kk)) .. ":" .. js(vv)
 		end
+		table.sort(out) -- (the same frame is the same line in every run)
 		return "{" .. table.concat(out, ",") .. "}"
 	end
 	return "null"
@@ -624,6 +625,7 @@ function S.run(o, emit)
 			dump(frame)
 		end
 	end
+	S.probeTo = #Mock.Output -- (what the probe prints after the film's last frame is not the film's)
 	AF.Dash, AF.Play, Fx.Flash, Fx.Pop = realDash, realPlay, rFlash, rPop
 	Mock.FilmEmit, Mock.FilmClear = nil, nil
 	KC.toClient("BattleState", "End", { BattleId = id, Mode = o.mode, Outcome = "Left", Won = false, Spectator = false, Reason = "Left" }, id)
@@ -649,7 +651,7 @@ function S.probe(src)
 end
 function S.probeLines()
 	local out = {}
-	for i = probeFrom + 1, #Mock.Output do
+	for i = probeFrom + 1, S.probeTo or #Mock.Output do
 		local t = tostring(Mock.Output[i].text)
 		if t:find("[melee]", 1, true) then out[#out + 1] = t .. "\n" end
 	end

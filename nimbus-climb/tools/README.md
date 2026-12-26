@@ -424,6 +424,7 @@ same pets, paste the Output into a text file, then:
     py -3.12 tools/hc_run.py --lane hc-melee-film --log LOG -- py -3.12 tools/film_melee.py s2_big_titan_behind --stage dump --secs 20 --tag long
     py -3.12 tools/film_compare.py <film>/logs/s2_big_titan_behind_long.probe.txt studio.txt
 
+(A duel is over after about ten bites: add `--bites 10`. In Studio start the fight as usual; the levels are in `film_scenes.py`.)
 It prints bite by bite and ends with PASS (0), NOT TRUE (1) or OPEN (3: something was not measured). The tool runs that same
 script inside the mock with every film, so both sides are told by one ruler (`logs/*.probe.txt`; it also equals the film's own `*.bites.txt`).
 
@@ -434,7 +435,7 @@ script inside the mock with every film, so both sides are told by one ruler (`lo
 | `film_meshes.py` | the shipped meshes' triangles from the kit without Blender; refuses a key whose contentHash is not the game's |
 | `film_draw.py`, `film_raster.lua` | camera, light, particles by Roblox's rules, words; the pixel loops (LuaJIT) |
 | `film_compare.py` | a film's bites against the Studio probe's log |
-| `test_film_melee.py` | 28 tests of the above: `py -3.12 tools/test_film_melee.py` |
+| `test_film_melee.py` | 29 tests of the above: `py -3.12 tools/test_film_melee.py` |
 
 True to the game: positions, poses, timing, effect pieces and their settings, meshes, camera, hit flash, where the fight
 starts, and every number: HP, damage, shields and chances are `BattleSim`'s for these pets at these levels, nothing is

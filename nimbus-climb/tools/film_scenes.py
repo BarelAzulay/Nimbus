@@ -20,7 +20,7 @@ SCENES = {
         start=41, trainer=(27, 5), zoom=22, yaw=0, secs=6.0),
     "s2_big_titan_45": dict(
         STORM2, title="Stormfang and the Storm Titan, from an angle", mode="Raid", boss="storm_titan",
-        start=41, trainer=(22, 10), zoom=22, yaw=45, pitch=3, secs=6.0),
+        start=41, trainer=(16, 22), zoom=22, yaw=45, pitch=3, secs=6.0),
     "s2_big_titan_30fps": dict(
         STORM2, title="Stormfang and the Titan at 30 frames a second", mode="Raid", boss="storm_titan",
         start=41, trainer=(27, 5), zoom=22, yaw=0, secs=6.0, fps=30),
@@ -40,7 +40,7 @@ SCENES = {
         STORM2, title="Fast biting: Stormfang with Attack Speed 10", mode="Raid", boss="storm_titan", speed=10,
         start=41, trainer=(24, 9), zoom=22, yaw=35, secs=5.0),
     "s6_double": dict(
-        title="Double strike: some bites hit twice (1 in 5)", mode="Duel", my="aurora_fox", myEvo=2, twist="Double", specialFrom="candy_unicorn", castAt=2.5,
+        title="Double strike: 1 bite in 5 hits twice", mode="Duel", my="aurora_fox", myEvo=2, twist="Double", specialFrom="candy_unicorn", castAt=2.5,
         note_now="after its special the fox bites from too far away, single and double bites alike: the run's fault (plan C1), not the Double strike's",
         foe="sunbeam_bear", foeEvo=1, start=34, foeZ=-17, trainer=(22, 9), zoom=16, yaw=15, secs=9.0),
     "s6_thorns": dict(
@@ -52,7 +52,7 @@ SCENES = {
         title="Aurora Fox, the ice pet, bites Biscuit Bear", mode="Duel", my="aurora_fox", myEvo=0, foe="biscuit_bear", foeEvo=0,
         start=34, foeZ=-17, trainer=(18, 9), zoom=12.5, yaw=0, secs=5.5),
     "s7_ice_titan": dict(
-        title="Aurora Fox (evolved twice), the ice pet, bites the Titan", mode="Raid", boss="storm_titan", my="aurora_fox", myEvo=2,
+        title="The ice pet, evolved twice, bites the Titan", mode="Raid", boss="storm_titan", my="aurora_fox", myEvo=2,
         start=41, trainer=(27, 5), zoom=22, yaw=0, secs=6.0),
 }
 
