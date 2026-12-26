@@ -597,7 +597,9 @@ function serverPart.trove(S, K)
 		local chestCF = body:FindFirstChild("Core").CFrame * CFrame.new(0, -2.6, 0)
 		local signCF = sign:FindFirstChild("Footing").CFrame * CFrame.new(0, -0.15, 0)
 		local dressed = meshFrame(sign)
-		T.check(sign:GetAttribute("ML_DressKey") == "prop_trove_sign" and dressed ~= nil and (dressed.Position - signCF.Position).Magnitude < 0.01
+		-- (smoke.py --mesh ships fixture keys only: the trove's are missing there and the Parts stand undressed)
+		local fixtures = os and os.getenv and os.getenv("NC_MESH_FIXTURES") == "1"
+		T.check(fixtures and dressed == nil or sign:GetAttribute("ML_DressKey") == "prop_trove_sign" and dressed ~= nil and (dressed.Position - signCF.Position).Magnitude < 0.01
 			and dressed.LookVector:Dot(signCF.LookVector) > 0.9999, "trove sign: the board's mesh stands where its Part stand-in does", tostring(dressed))
 
 		-- what the board must keep clear of: the chest and the lid's whole swing, Parts and meshes, High and Low
