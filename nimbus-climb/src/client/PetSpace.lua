@@ -6,23 +6,30 @@
 -- player) and the player's body is Config.Pets.Space.Gap at rest, and never under Space.Min while anything moves.
 --
 --   PetSpace.Outline(model) -> outline        how far the drawn parts reach from the pivot in 16 directions on the floor
---                                              plane (measured once per look: PetController / BattleController keep it)
+--                                              plane, the wings halfway between rest and the widest of a beat
+--   PetSpace.Look(id, model, scale) -> { Edge = its Outline, Half = half its width, Big = its longest side }, all at scale 1,
+--                                              measured once per id ("key|stage") on a model fresh from PetBuilder.Build
+--   PetSpace.Known(id) -> look | nil
 --   PetSpace.Edge(outline, yaw, dx, dz[, k])  -> studs from the pivot to the edge toward the world direction (dx, dz) (a unit
 --                                              vector) of a pet turned to `yaw`, drawn at k x the measured size
 --   PetSpace.Stand(outline, angle[, k])       -> studs from the player's centre where a pet that looks the way the player
 --                                              looks rests; angle = radians from the player's front (+ = to the right)
 --   PetSpace.Push(x, z, px, pz, need, fx, fz) -> x, z moved straight out to `need` studs from (px, pz) when nearer (exactly
 --                                              on it: along fx, fz)
---   PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params) -> radians to turn the pet's place about the player so
---                                              it is not inside a wall (w = the pet's own small state table, {})
+--   PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team) -> radians to turn the pet's place about the
+--                                              player so it is not inside a wall, nor (then) where another pet of the team
+--                                              stands (w = the pet's own small state table, {}; team = the list of them)
 --   PetSpace.RunScale(size[, natural])        -> the Dungeon's build scale of a pet `size` studs big at scale 1 that would be
 --                                              drawn at `natural` (1 a follower, 1.3 in a fight): never bigger than natural
 --   PetSpace.InRun(player) -> bool            the player is in a dungeon run (the attribute InBattle = a run id "D12")
+--   PetSpace.Rays                             -- rays sent so far (for the checks)
 -- Per frame: numbers only (no tables, no instances); a wall look is at most RAYS rays, WALL_HZ times a second and pet.
 -- Plain Lua 5.1-compatible syntax only.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local PetBuilder = require(Shared:WaitForChild("PetBuilder"))
 
 local PetSpace = {}
 
@@ -35,6 +42,7 @@ local TAU = math.pi * 2
 local SPACE = Config.Pets.Space
 local RUN = Config.Pets.Dungeon
 PetSpace.BODY = SPACE.Body
+PetSpace.Rays = 0
 
 local DIRS = 16
 local WALL_HZ = 5 -- wall looks a second and pet
@@ -55,38 +63,70 @@ end
 ----------------------------------------------------------------------
 -- A Part reaches out with its corners. A MeshPart's box is bigger than its (rounded) mesh, so it counts halfway between its
 -- box and the ellipsoid in it.
+local function reach(out, inv, part)
+	local s = part.Size
+	local x, _, z, r00, r01, r02, _, _, _, r20, r21, r22 = (inv * part.CFrame):GetComponents()
+	local mesh = part:IsA("MeshPart")
+	for i = 1, DIRS do
+		local dx, dz = DX[i], DZ[i]
+		local a = abs(r00 * dx + r20 * dz) * s.X / 2
+		local b = abs(r01 * dx + r21 * dz) * s.Y / 2
+		local c = abs(r02 * dx + r22 * dz) * s.Z / 2
+		local h = a + b + c
+		if mesh then
+			h = (h + sqrt(a * a + b * b + c * c)) / 2
+		end
+		out[i] = max(out[i], h + x * dx + z * dz)
+	end
+end
+
+local BEAT = 9 -- looks at the wings, spread over one beat (0.5 s: PetBuilder's FLAP_HZ 2)
 function PetSpace.Outline(model)
 	local out = {}
 	for i = 1, DIRS do
 		out[i] = 0
 	end
-	local ok, pivot = pcall(model.GetPivot, model)
-	if not ok then
-		return out
-	end
-	local inv = pivot:Inverse()
+	local inv = model:GetPivot():Inverse()
+	local moving = {}
 	for _, part in ipairs(model:GetDescendants()) do
 		if part:IsA("BasePart") and part.Transparency < 0.98 then
-			local rel, s = inv * part.CFrame, part.Size
-			local x, _, z, r00, r01, r02, _, _, _, r20, r21, r22 = rel:GetComponents()
-			local mesh = part:IsA("MeshPart")
-			for i = 1, DIRS do
-				local dx, dz = DX[i], DZ[i]
-				local a = abs(r00 * dx + r20 * dz) * s.X / 2
-				local b = abs(r01 * dx + r21 * dz) * s.Y / 2
-				local c = abs(r02 * dx + r22 * dz) * s.Z / 2
-				local h = a + b + c
-				if mesh then
-					h = (h + sqrt(a * a + b * b + c * c)) / 2
-				end
-				h = h + x * dx + z * dz
-				if h > out[i] then
-					out[i] = h
-				end
+			reach(out, inv, part)
+			if part:GetAttribute("PB_Base") then
+				moving[#moving + 1] = part
 			end
 		end
 	end
+	if #moving > 0 then
+		local wide = table.clone(out)
+		for i = 1, BEAT do
+			PetBuilder.Animate(model, 1 + i / BEAT * 0.5)
+			for _, part in ipairs(moving) do
+				reach(wide, inv, part)
+			end
+		end
+		for i = 1, DIRS do
+			out[i] = (out[i] + wide[i]) / 2
+		end
+	end
 	return out
+end
+
+local looks = {}
+function PetSpace.Look(id, model, scale)
+	local look = looks[id]
+	if not look then
+		local size = model:GetExtentsSize() / scale
+		look = { Edge = PetSpace.Outline(model), Half = max(size.X, size.Z) / 2, Big = max(size.X, size.Y, size.Z) }
+		for i = 1, DIRS do
+			look.Edge[i] = look.Edge[i] / scale
+		end
+		looks[id] = look
+	end
+	return look
+end
+
+function PetSpace.Known(id)
+	return looks[id]
 end
 
 function PetSpace.Edge(outline, yaw, dx, dz, k)
@@ -124,6 +164,7 @@ end
 local hitX, hitZ, hitNX, hitNZ -- the wall the last look met
 local function room(origin, dx, dz, reach, half, params)
 	local len = reach + half
+	PetSpace.Rays = PetSpace.Rays + 1
 	local ok, hit = pcall(workspace.Raycast, workspace, origin, Vector3.new(dx * len, 0, dz * len), params)
 	hitX = nil
 	if not ok or not hit then
@@ -137,7 +178,7 @@ local function room(origin, dx, dz, reach, half, params)
 	return hit.Distance - len
 end
 
-function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params)
+function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team)
 	if now >= (w.At or 0) then
 		w.At = now + 1 / WALL_HZ
 		origin = origin + Vector3.new(0, WALL_LIFT, 0)
@@ -152,6 +193,13 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params)
 				local r = room(origin, x, z, reach, half, params)
 				local side = (origin.X + x * reach - wx) * nx + (origin.Z + z * reach - wz) * nz - half
 				r = min(r, side)
+				for i = 1, #team do
+					local o = team[i]
+					if o ~= w and o.X then
+						local ox, oz = o.X - x * reach, o.Z - z * reach
+						r = min(r, sqrt(ox * ox + oz * oz) - o.Half - half)
+					end
+				end
 				if r > best + 0.05 then
 					best, want = r, turn
 				end
@@ -167,6 +215,8 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params)
 			end
 		end
 		w.Want = want
+		local c, s = cos(want) * reach, sin(want) * reach
+		w.X, w.Z, w.Half = dirX * c - dirZ * s, dirX * s + dirZ * c, half
 	end
 	local t = w.T or 0
 	local want = w.Want or 0

@@ -539,7 +539,7 @@ Config.Pets = {
 	-- PetSpace.lua; looks only). Body: the player as a circle. Gap: the clear gap at rest. Min: never less while moving.
 	-- Pets: between two pets. FightShift: a fighting pet the player stands on is drawn at most this far off its real spot
 	-- (what looks in reach stays in reach)
-	Space = { Body = 1.5, Gap = 2.5, Min = 2, Pets = 0.4, FightShift = 3 },
+	Space = { Body = 1.5, Gap = 2.5, Min = 2, Pets = 0.4, FightShift = 4 },
 	-- (hc-pets1, owner word 69) the drawn size of a player's pets inside the Dungeon; looks only: reach, hit areas, damage and
 	-- speed are the server's. Use picks the row. Scale: the build scale (elsewhere a follower is 1, a pet in a fight 1.3).
 	-- Biggest: no pet is drawn longer than this many studs, so a big evolved pet shrinks more than a small one
@@ -547,7 +547,7 @@ Config.Pets = {
 		Use = "Medium", -- "Now" | "Little" | "Medium" | "Small"
 		Sizes = {
 			Little = { Scale = 1.15, Biggest = 6.5 },
-			Medium = { Scale = 1, Biggest = 5 },
+			Medium = { Scale = 0.9, Biggest = 5 },
 			Small = { Scale = 0.8, Biggest = 3.6 },
 		},
 	},
