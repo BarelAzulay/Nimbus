@@ -22,7 +22,9 @@
 --               (evolved forms, 2026-11-02:) Form (a Special's / an Element's stage: absent = the plain recipe), Twist (a form's delayed hit: AttackFxCatalog.Twists; no pose on the caster),
 --               Line = { X0, Z0, Angle, Length, Width } (world: a Pounce's real charge line, the wolves run on it; none: from 8 studs behind the caster through the target),
 --               Seconds (a Rally's / Haste's: how long from now its aura holds; a predicted charge's Seconds stay the wait), Scale (a Rally's bigger pet),
---               Center (world: where an Element Circle lands, a ranged pet's aim point; default the caster), Band (Rockspire's ring: its depth), AimFixed (with Angle: the aim never follows a target) }
+--               Center (world: where an Element Circle lands, a ranged pet's aim point; default the caster), Band (Rockspire's ring: its depth), AimFixed (with Angle: the aim never follows a target),
+--               Dashed (a Melee whose body is AttackFx.Dash's: its effect takes the dash's clock and place, BITE), Crowd (how many pets fight its target:
+--               from K.CROWD on a bite draws its main pieces only), Biter (a Double strike's / Thorns' twist: the unit whose teeth are in) }
 --               (the form fields above: docs/superpowers/specs/2026-11-01-evolved-forms-design.md, plan Task 4, 2026-11-02).
 --       Play writes ctx.ImpactLate = seconds the impact lands after DueAt (0 unless a Ranged shot's MinTravel needed
 --       more time than DueAt left; BattleController then plays the Hit that much later).
@@ -35,7 +37,7 @@
 --       Ground layers stand on eff.FloorY = ctx.Ground, refined by ONE downward raycast under the target at the Play
 --       (Aim.FloorRay; believed within FLOOR_RAY_MAX 6 studs of ctx.Ground), never on the hit minus the caster's drop.
 --   AttackFx.AimOf(side) -> Vector3   a side's aim point (the rule above; Mode "Pivot" = its pivot)
---   AttackFx.BitePoint(src, tgt) -> Vector3 | nil   the near edge of tgt on the flat line from src, at src.Last.Y
+--   AttackFx.BitePoint(src, tgt) -> Vector3 | nil   the near edge of tgt on the flat line from src, at src.Last.Y (a Pounce, a bite with no dash; a dashed one: BiteAt)
 --   AttackFx.Update(now)            advances every live effect and pose; called from BattleController's existing
 --                                   per-frame step (no RenderStepped / Heartbeat connection of its own)
 --   AttackFx.Dash(unitId, src, tgt, landAt, now, opts) -> taken?   the melee run in, bite and hop home (PetPoses Windup, DashIn, DashBite,
@@ -336,6 +338,12 @@ local K = {
 	BITE_IN = 0.1, -- studs past the skin (the burst is born on the enemy, not in the teeth)
 	FOOT = { 0.3, 1.0 }, -- studs + x size: the floor marks and spikes stand this far past the skin at most, a small enemy's own middle
 	BITE_CHARGE_MIN = 0.03, -- s: a shorter wind-up shows no charge glow
+	-- a bite's pieces are gone BITE_CLEAR before the pet's next one lands (its run takes 0.2 s): a fox that bites every 0.9 s kept its
+	-- enemy in ice from bite to bite, so there was ice on it with the fox still at home. A slow pet's keep their full time
+	BITE_CLEAR = 0.32,
+	BITE_STAY = 0.22, -- ... but they stay this long after the bite at least
+	BITE_PACE = 0.85, -- s between bites, while the pet's own pace is not known (its first bite)
+	SPIKE_STAY = 0.5, -- s after the bite: spikes and roots are back in the floor
 	-- (F10) a crowd: this many pets biting one enemy, and each bite draws its main pieces only (PLAN_melee1.md G6)
 	CROWD = 4,
 	CROWD_PIECES = { Mine = 10, Other = 6 },
@@ -1047,6 +1055,7 @@ local function refresh(eff)
 		if p and eff.Bite and bigBody(side) then
 			p = AttackFx.BitePoint(eff.Src, side) or p
 		end
+		p = i == 1 and eff.SpotT or p
 		if p then
 			eff.T[i] = p
 		end
@@ -1869,8 +1878,8 @@ end
 local function constellationStar(eff, i)
 	local a = hash(i, 12) * TAU
 	local r = (1.4 + hash(i, 13)) * eff.Size
-	if eff.Bitten then
-		return BITE.Round(eff, eff.Hit, a, r) + UP * ((1 + 1.6 * hash(i, 14)) * eff.Size)
+	if eff.Bitten then -- (over the enemy, wherever it goes: they hung in the air once it had hopped home)
+		return BITE.Round(eff, BITE.With(eff), a, r) + UP * ((1 + 1.6 * hash(i, 14)) * eff.Size)
 	end
 	return eff.Hit + V3(cos(a) * r, (1 + 1.6 * hash(i, 14)) * eff.Size, sin(a) * r)
 end
@@ -4817,7 +4826,8 @@ end
 
 -- AttackFx.Dash(unit, src, tgt, landAt, now, opts) -> taken? src / tgt = Play's sides ({ Unit, Model, Pos }: src.Pos =
 -- the unit's drawn spot before any pose, its rest spot); landAt = when the hit lands (the run ends there); opts =
--- { Mine, Low, Tempo = the seconds since the unit's last attack, Ground = the floor's world Y under it }. false (the caller
+-- { Mine, Low, Tempo = the seconds since the unit's last attack, Pace = the seconds its bites are apart (how long its effects may
+-- stay), Ground = the floor's world Y under it }. false (the caller
 -- plays today's Strike): Melee.Dash off, a higher pose playing (a KO, a cast). (hc-melee-fix F8: "no more old leap") with no room
 -- the pet bites on the spot; it was refused under Melee.MinGap studs and leapt the old leap, 270 studs a second at its peak
 AttackFx.FIGHTER_WIND = K.FIGHTER_WIND -- (read by the checks)
@@ -4894,6 +4904,7 @@ local function dash(unit, src, tgt, landAt, now, opts)
 		bk = max(bk, t0 + bite.Dur + AttackFx.HIT_STOP)
 		bite.Until = bk
 		segs[#segs + 1] = bite
+		d.Pace = opts.Pace
 		d.Off, d.Bite, d.FreeAt = 0, bite, land + AttackFx.HIT_STOP + K.FLURRY_CHOMP
 		d.In.Until, d.Back.T0, d.BackAt, d.LandAt = bk, bk, bk, land
 		d.Back.To, d.Back.Off, d.To, d.Tgt, d.RunAt, d.AimedAt = To, 0, To, target, t0, now - 1e-4
@@ -4931,7 +4942,7 @@ local function dash(unit, src, tgt, landAt, now, opts)
 		t0 = min(t0 + K.FIGHTER_WIND, max(t0, land - K.RUN_MIN))
 	end
 	local rec2 = { Unit = unit, Model = model, Reach = 0, LandAt = land, BackAt = bk, BackDur = backDur, Mine = opts.Mine == true, Feet = feet, Off = 0, Low = opts.Low == true,
-		Origin = spot, Dir = (way.Magnitude > 1e-3) and way.Unit or V3(0, 0, -1), Scale = scale, Ground = ground, Tgt = target, MouthF = mouthF, MouthY = mouthY, Face = face, Front = front,
+		Pace = opts.Pace, Origin = spot, Dir = (way.Magnitude > 1e-3) and way.Unit or V3(0, 0, -1), Scale = scale, Ground = ground, Tgt = target, MouthF = mouthF, MouthY = mouthY, Face = face, Front = front,
 		RunAt = t0, AimedAt = now - 1e-4, To = { X = spot.X, Z = spot.Z },
 		-- (hc-melee-fix F8) called with no time for a run (a computer pet's hit whose Windup this client never saw): it bites on the spot
 		Spot = state ~= "back" and land - now < K.RUN_MIN - 1e-3 or nil,
@@ -5168,7 +5179,14 @@ function BITE.Refresh(eff)
 	end
 	if eff.LastNow and eff.LastNow >= eff.Start + eff.Times.Impact then
 		eff.Landed = true
+		eff.TgtAt = eff.Targets[1] and pointOf(eff.Targets[1]) or nil
 	end
+end
+
+-- the bite's place on the enemy as that one moves on (the star lines round it; everything else stays where the bite was)
+function BITE.With(eff)
+	local p = eff.TgtAt and pointOf(eff.Targets[1])
+	return p and eff.Hit + (p - eff.TgtAt) or eff.Hit
 end
 
 -- the ground elements' spikes / roots of a bite: out of the floor round the enemy as the teeth close, the first pair beside it, the
@@ -5190,7 +5208,7 @@ function BITE.Spikes(eff, key, look, n)
 		local a = math.rad(deg) * ((i % 2 == 0) and -1 or 1)
 		local out = eff.Right * sin(a) + eff.Dir * cos(a)
 		local tr = max(0, T.Impact - K.SPIKE_LEAD + K.SPIKE_STEP * share)
-		local it = look({ Move = BITE.Rise, T0 = tr, TR = tr, TS = T.Linger + (eff.TailAt - T.Linger) * 0.3, T1 = eff.TailAt, Anchor = "Foot", OffR = sin(a) * rad, OffD = cos(a) * rad, Stay = true })
+		local it = look({ Move = BITE.Rise, T0 = tr, TR = tr, TS = T.Linger, T1 = min(eff.TailAt, T.Impact + K.SPIKE_STAY), Anchor = "Foot", OffR = sin(a) * rad, OffD = cos(a) * rad, Stay = true })
 		local wob = (n > 1 and not root) and (hash(i, 23) - 0.5) * 0.2 or 0
 		it.Rot = CFrame.fromAxisAngle(UP:Cross(out), (root and 0.35 or K.SPIKE_LEAN) + wob) * CFrame.Angles(0, hash(i, 24) * TAU, 0)
 		BITE.Solid(eff, key, it)
@@ -5308,10 +5326,14 @@ function AttackFx.Play(ctx)
 		end
 		ctx.ImpactLate = late
 		local Imp, L = r.Beats.Impact or 0.15, r.Beats.Linger or 0.5
+		local clear = bitten and max(K.BITE_STAY, (bite and finite(bite.Pace) and bite.Pace or K.BITE_PACE) - K.BITE_CLEAR) or nil
 		local aliveSecs = (type(r.Alive) == "table" and finite(r.Alive.Seconds)) and r.Alive.Seconds or 0
 		local T = { Charge = 0, Release = C, Travel = C + R, Impact = C + R + Tr }
 		T.Linger = T.Impact + Imp
 		local endRel = T.Linger + max(L, aliveSecs)
+		if clear then
+			endRel = min(endRel, T.Impact + clear)
+		end
 		-- (attack effects, 2026-11-01) what outlives the beats: nothing on Low, on a miss (no mark was left) or on a predicted charge
 		local afterglow = (quality ~= "Low" and not isPre and ctx.Miss ~= true and finite(r.Afterglow)) and r.Afterglow * r.Density or 0
 		if isPre then
@@ -5391,9 +5413,14 @@ function AttackFx.Play(ctx)
 		for i, side in ipairs(targets) do
 			eff.T[i] = side.Last
 		end
-		if r.Twist and ctx.Biter ~= nil then -- (hc-melee-fix F5) a Double strike's sparks are at the teeth that struck, not in the middle of the struck
+		if r.Twist and ctx.Biter ~= nil then -- (hc-melee-fix F5) a Double strike's sparks are at the teeth, not in the middle of the struck
 			local d = BITE.Of(ctx.Biter, finite(ctx.DueAt) and ctx.DueAt or now, now, 0.4)
-			eff.Spot = d and V3(d.HitX + d.HitDX * K.BITE_IN, d.HitY, d.HitZ + d.HitDZ * K.BITE_IN) or nil
+			local at = d and V3(d.HitX + d.HitDX * K.BITE_IN, d.HitY, d.HitZ + d.HitDZ * K.BITE_IN) or nil
+			if targets[1] then
+				eff.SpotT = at -- (Thorns: the bolt from the shield pricks the biter's nose)
+			else
+				eff.Spot = at
+			end
 		end
 		refresh(eff)
 		if targets[1] and not isPre then

@@ -17,6 +17,7 @@
 --   hc_mf_fx_looks  G4 for every element x rarity (the owner, about the ice spikes: "fix it"), small enemy and boss, my bites and the
 --                   enemy's: every DRAWN piece is watched on every frame: none away from the pet before L - 0.12 s, the claws / spikes
 --                   there on the bite, none born in the biter or behind its nose, what stands on the floor never slides, the trail is on the pet
+--   hc_mf_fx_twist  F5           a Double strike's and a Thorns' sparks at the teeth
 --   hc_mf_fx_hp     G5 (F6)      the enemy's HP falls on the bite, a boss's in a crowd too
 --   hc_mf_fx_fall   F6           a pet knocked out by a bite falls on the bite, not before; its number with it
 --   hc_mf_fx_raid   G9 (F7)      eight pets on a boss, and a crowd with ranged pets and a double strike in it: every bite on its own time
@@ -296,7 +297,7 @@ end
 -- delay, still (the enemy does not walk or strike), angle (where round the enemy my pet starts), grow (my pet is that much bigger from
 -- second 2 to second 5, as AttackFx's setAuraScale does it), deaf (no Windup ever comes: a player who joined in mid-fight),
 -- looks (each unit's melee effects go through this list of { Element, Rarity, Stage }, one a bite), watch (its drawn pieces are written
--- down), mortal (the enemy can be knocked out) }
+-- down), mortal (the enemy can be knocked out), low (Graphics Low) }
 -- -> { units = { [id] = { key, evo, side, mine, k, frames = { { t, cf, base, name, p, state, hp } } } }, dashes, plays, flash .. }
 ----------------------------------------------------------------------------------------------------
 local kept = {}
@@ -314,7 +315,7 @@ local function fight(o)
 	end
 	local undo, ready, total = installMeshes(list)
 	T.check(ready == total and total > 0, "mf " .. o.tag .. ": (setup) every pet is a mesh pet", fmt("%d of %d meshes", ready, total))
-	AF.SetQuality("High")
+	AF.SetQuality(o.low and "Low" or "High")
 	math.randomseed(13)
 	local id = "mf_" .. o.tag
 	local function pets(key, evo, train)
@@ -496,10 +497,10 @@ local function fight(o)
 		for i = #log.plays, 1, -1 do
 			local e = log.plays[i]
 			local u = e.unit and log.units[e.unit]
-			if now - e.t > 1.5 then
+			if now - e.t > 1.9 then
 				break
 			end
-			if e.attack == "Melee" and not e.twist and e.ok and e.due and u and u.last and u.last.t == now and now <= e.due + 0.6 then
+			if e.attack == "Melee" and not e.twist and e.ok and e.due and u and u.last and u.last.t == now and now <= e.due + 1.4 then
 				for _, x in ipairs(e.items) do
 					local it, kit = x.it, x.it.Kit
 					x.rides = x.kind == "Trail" or (x.kind == "Emitter" and x.id == "Trail")
@@ -668,6 +669,7 @@ local function fight(o)
 		pcall(BC.HideResult)
 	end
 	KC.advance(0.2)
+	AF.SetQuality("High")
 	ground:Destroy()
 	undo()
 	T.check(ok, "mf " .. o.tag .. ": the fight runs", tostring(err))
@@ -709,6 +711,8 @@ end
 local LOOK_FIGHTS = {
 	{ tag = "looks_duel", mode = "Duel", my = "aurora_fox", foe = "biscuit_bear", foeZ = -17, looks = LOOKS, watch = true, secs = 55 },
 	{ tag = "looks_boss", mode = "Raid", my = "stormfang", myEvo = 2, boss = "storm_titan", start = 41, trainer = { 27, 5 }, looks = LOOKS, watch = true, secs = 53 },
+	-- Graphics Low: the same rules (fewer pieces: the core, the burst and one more)
+	{ tag = "looks_low", mode = "Duel", my = "aurora_fox", foe = "biscuit_bear", foeZ = -17, looks = LOOKS, watch = true, secs = 16, low = true },
 }
 -- a crowd as it is in the game: ranged pets shoot at the boss between the bites
 local MIXED = { tag = "mixed", mode = "Raid", my = "aurora_fox", myEvo = 1, boss = "frost_wyrm", start = 41, trainer = { 30, 5 }, secs = 7,
@@ -1160,16 +1164,21 @@ S.hc_mf_cost = guarded("hc_mf_cost", function()
 			local a, b = V3(i * 20, 203, 0), V3(i * 20, 203, -14)
 			local storm = i % 2 == 0
 			sides[i] = { { Unit = i, Model = build(storm and "stormfang" or "aurora_fox", storm and 2 or 0, a, b), Pos = a }, { Unit = 100 + i, Model = build("biscuit_bear", 0, b, a), Pos = b } }
-			T.check(AF.Dash(i, sides[i][1], sides[i][2], clock + 0.45, clock, { Mine = i == 1 }) == true, "mf cost: (setup) dash " .. i)
 		end
+		-- (the first round fills the pools, the streaks' and the landing dust's kits, when nothing has played before; the second is counted)
 		local n0 = nil
-		for f = 1, 60 do
-			clock = clock + 1 / 60
-			AF.Update(clock)
+		for round = 1, 2 do
 			for i = 1, 8 do
-				AF.Pose(i, sides[i][1].Pos, CFrame.lookAt(sides[i][1].Pos, sides[i][2].Pos))
+				T.check(AF.Dash(i, sides[i][1], sides[i][2], clock + 0.45, clock, { Mine = i == 1 }) == true, "mf cost: (setup) dash " .. i .. " of round " .. round)
 			end
-			n0 = n0 or (f == 5 and #workspace:GetDescendants()) or nil
+			for f = 1, 90 do
+				clock = clock + 1 / 60
+				AF.Update(clock)
+				for i = 1, 8 do
+					AF.Pose(i, sides[i][1].Pos, CFrame.lookAt(sides[i][1].Pos, sides[i][2].Pos))
+				end
+				n0 = n0 or (round == 2 and f == 5 and #workspace:GetDescendants()) or nil
+			end
 		end
 		T.check(#workspace:GetDescendants() == n0, "mf cost: G10 no Instance made while eight pets dash", fmt("%s then %d", tostring(n0), #workspace:GetDescendants()))
 		T.check(Body ~= nil and measured == 0, "mf cost: G10 a mesh body comes from the baked table, never from its parts", tostring(measured))
@@ -1182,6 +1191,66 @@ S.hc_mf_cost = guarded("hc_mf_cost", function()
 	holder:Destroy()
 	undo()
 	T.check(ok, "mf cost: no error", tostring(err))
+	-- the effects of a crowd: eight Secret bites at once, again and again: the pools do not grow, the emitter cap holds, and a crowd's bites
+	-- make fewer new Instances than eight full ones (the pools keep 24 emitters; what is over them is made and destroyed, as before)
+	local undo2 = installMeshes({ { "stormfang", 2 }, { "biscuit_bear", 0 } })
+	local pit = Instance.new("Folder")
+	pit.Parent = workspace
+	local ok2, err2 = pcall(function()
+		AF.ClearAll()
+		AF.SetQuality("High")
+		local clock, most, made, each, new = 9000, 0, {}, 0, { [0] = 0, 0 }
+		local thin, count = 1, false
+		local folder = AF.Folder()
+		local con = folder.DescendantAdded:Connect(function()
+			new[thin] = new[thin] + (count and 1 or 0)
+		end)
+		local function build(k, evo, pos, look)
+			local m = PB.Build(PC.Get(k), { Scale = 1.3, Detail = "Low", Evolved = evo > 0 and evo or nil })
+			m:PivotTo(CFrame.lookAt(pos, look))
+			m.Parent = pit
+			return m
+		end
+		local foe = build("biscuit_bear", 0, V3(0, 203, 0), V3(0, 203, 9))
+		local mine = {}
+		for i = 1, 8 do
+			local a = i / 8 * 6.28
+			local p = V3(math.sin(a) * 12, 203, math.cos(a) * 12)
+			mine[i] = { Unit = i, Model = build("stormfang", 2, p, V3(0, 203, 0)), Pos = p }
+		end
+		local tgt = { Unit = 100, Model = foe, Pos = V3(0, 203, 0) }
+		local els = { "Frost", "Nature", "Earth", "Water", "Flame", "Storm", "Celestial", "Shadow" }
+		for round = 1, 8 do
+			thin, count = round <= 4 and 1 or 0, round % 4 == 3 or round % 4 == 0
+			for i = 1, 8 do
+				T.check(AF.Dash(i, mine[i], tgt, clock + 0.42, clock, { Mine = i == 1, Pace = 0.9 }) == true, "mf cost: (setup) round " .. round .. " bite " .. i)
+				AF.Play({ Attack = "Melee", Element = els[i], Rarity = "Secret", Stage = 2, From = mine[i], To = tgt, Mine = i == 1, DueAt = clock + 0.42, Now = clock, Dashed = true, Crowd = thin == 1 and 8 or 1, Ground = 200 })
+			end
+			for _ = 1, 54 do
+				clock = clock + 1 / 60
+				AF.Update(clock)
+				for i = 1, 8 do
+					AF.Pose(i, mine[i].Pos, CFrame.lookAt(mine[i].Pos, V3(0, 203, 0)))
+				end
+				local st = AF.Stats()
+				most = max(most, st.Emitters)
+				for _, e in ipairs(AF._Live()) do
+					each = max(each, e.Emitters)
+				end
+			end
+			made[round] = #AF.Folder():GetDescendants()
+		end
+		con:Disconnect()
+		T.info("mf cost", fmt("eight Secret bites at once: %d emitters at most in one, %d in all with the tails; %d Instances in the pools after round 2, %d after round 4; made new in two rounds: %d by a crowd's bites, %d by eight full ones", each, most, made[2], made[4], new[1], new[0]))
+		T.check(each > 0 and each <= 6, "mf cost: G10 a bite takes at most 6 emitters", tostring(each))
+		T.check(made[4] <= made[2], "mf cost: G10 the pools do not grow from round to round", table.concat(made, " "))
+		T.check(new[1] < new[0], "mf cost: G10 a crowd's bites make fewer new Instances than eight full ones", fmt("%d, %d", new[1], new[0]))
+	end)
+	AF.ClearAll()
+	AF.SetQuality(nil)
+	pit:Destroy()
+	undo2()
+	T.check(ok2, "mf cost: no error in the crowd's effects", tostring(err2))
 end)
 
 ----------------------------------------------------------------------------------------------------
@@ -1276,6 +1345,9 @@ local function faults(e, d, fps)
 			end
 			if x.kind == "Emitter" and x.fired and abs(x.fired - e.due) <= 0.03 + frame then
 				near = min(near, (f.at - d.mouth).Magnitude)
+				if x.id == "Burst" and x.it.Layer.At == "Ground" and (f.at - d.mouth):Dot(d.dir) >= -0.6 and flat(f.at - d.mouth).Magnitude <= 2.6 then
+					near = min(near, 1) -- (Water's burst is a geyser out of the floor under the enemy: at its feet is its place)
+				end
 				if x.id == "Burst" then
 					burst = x
 				end
@@ -1296,10 +1368,34 @@ local function faults(e, d, fps)
 end
 
 S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
-	local sum, first = { n = 0, foe = 0, early = 0, late = 0, inside = 0, behind = 0, slide = 0, off = 0, far = 0 }, {}
+	local sum, first = { n = 0, foe = 0, early = 0, late = 0, inside = 0, behind = 0, slide = 0, off = 0, far = 0, stale = 0 }, {}
+	local stale, beats = 0, 0
 	local seen, worst, lead = {}, 0, 0
 	for _, o in ipairs(LOOK_FIGHTS) do
 		local log = fight(o)
+		-- a pet's bite, and its next one: when it sets out again the last one's claws, spikes, roots and shards are gone (the owner sees
+		-- ice on the enemy with the fox still at home, whichever bite it came from)
+		local prev = {}
+		for _, e in ipairs(log.plays) do
+			local p = e.look and e.ok and e.due and e.unit and prev[e.unit] or nil
+			if p and e.due < log.t1 - 0.1 then
+				beats = beats + 1
+				local left, name = 0, ""
+				for _, x in ipairs(p.items) do
+					if (x.kind == "Solid" or x.kind == "Beam") and x.lastT and x.lastT > e.due - 0.22 then
+						left = max(left, x.lastT - (e.due - 0.22))
+						name = name .. " " .. x.id
+					end
+				end
+				if left > 0 then
+					sum.stale, stale = sum.stale + 1, max(stale, left)
+					first.stale = first.stale or fmt("%s %s %s:%s, %.2f s into the next run", o.tag, p.look[1], p.look[2], name, left)
+				end
+			end
+			if e.look and e.ok and e.due then
+				prev[e.unit] = e
+			end
+		end
 		for _, e in ipairs(log.plays) do
 			local d = nil
 			if e.look and e.ok and e.due and e.due < log.t1 - 0.7 then
@@ -1315,7 +1411,7 @@ S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
 				local r = faults(e, d, log.fps)
 				sum.n, sum.foe = sum.n + 1, sum.foe + (mine and 0 or 1)
 				if mine then
-					seen[o.tag .. look] = true
+					seen[o.tag .. look] = not o.low or nil
 				end
 				for _, k in ipairs({ "early", "late", "inside", "behind", "slide", "off" }) do
 					if #r[k] > 0 then
@@ -1338,10 +1434,11 @@ S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
 	for _ in pairs(seen) do
 		n = n + 1
 	end
-	T.info("mf fx looks", fmt("%d bites watched (%d the enemy's), %d of %d looks of mine; with a piece away from the pet before L - 0.12 s: %d (up to %.2f s); nothing on the bite: %d; the burst over 1 stud from the mouth: %d (worst %.1f); a piece born in the biter: %d, behind its nose: %d; sliding on the floor: %d; a trail off the pet: %d",
-		sum.n, sum.foe, n, 2 * #LOOKS, sum.early, lead, sum.late, sum.far, worst, sum.inside, sum.behind, sum.slide, sum.off))
+	T.info("mf fx looks", fmt("%d bites watched (%d the enemy's), %d of %d looks of mine; with a piece away from the pet before L - 0.12 s: %d (up to %.2f s); nothing on the bite: %d; the burst over 1 stud from the mouth: %d (worst %.1f); a piece born in the biter: %d, behind its nose: %d; sliding on the floor: %d; a trail off the pet: %d; the last bite's pieces still up on the next run: %d of %d (up to %.2f s)",
+		sum.n, sum.foe, n, 2 * #LOOKS, sum.early, lead, sum.late, sum.far, worst, sum.inside, sum.behind, sum.slide, sum.off, sum.stale, beats, stale))
 	T.check(n == 2 * #LOOKS, "mf fx looks: (setup) every element x rarity bit the small enemy and the boss", fmt("%d of %d", n, 2 * #LOOKS))
 	T.check(sum.early == 0, "mf fx looks: G4 no look shows a piece on the enemy or on the way before L - 0.12 s", fmt("%d bites; %s", sum.early, tostring(first.early)))
+	T.check(beats > 100 and sum.stale == 0, "mf fx looks: G4 ... nor one left of the bite before it once the pet runs again", fmt("%d of %d; %s", sum.stale, beats, tostring(first.stale)))
 	T.check(sum.late == 0, "mf fx looks: G4 ... its claws / spikes and its burst are there on the bite", fmt("%d bites; %s", sum.late, tostring(first.late)))
 	T.check(sum.far == 0, "mf fx looks: G4 ... within 1 stud of the mouth", fmt("%d bites; %s", sum.far, tostring(first.far)))
 	T.check(sum.inside == 0, "mf fx looks: G4 ... no piece is born inside the biter", fmt("%d bites; %s", sum.inside, tostring(first.inside)))
@@ -1455,6 +1552,54 @@ S.hc_mf_fx_raid = guarded("hc_mf_fx_raid", function()
 		T.check(dumb == 0, "mf fx raid " .. o.tag .. ": ... and each bite's number pops as it lands", tostring(dumb))
 	end
 	KC.flushErrors("mf fx raid")
+end)
+
+S.hc_mf_fx_twist = guarded("hc_mf_fx_twist", function()
+	-- a Double strike's sparks and a Thorns' prick are where the teeth are, not in the middle of a body
+	local AF = mod("client", "Controllers/AttackFx")
+	local undo = installMeshes({ { "aurora_fox", 0 }, { "sunbeam_bear", 1 } })
+	local pit = Instance.new("Folder")
+	pit.Parent = workspace
+	local ok, err = pcall(function()
+		AF.ClearAll()
+		AF.SetQuality("High")
+		local clock = 12000
+		local function build(k, evo, pos, look)
+			local m = PB.Build(PC.Get(k), { Scale = 1.3, Detail = "Low", Evolved = evo > 0 and evo or nil })
+			m:PivotTo(CFrame.lookAt(pos, look))
+			m.Parent = pit
+			return m
+		end
+		local a, b = V3(0, 202, 0), V3(0, 203, -13)
+		local fox, bear = { Unit = 1, Model = build("aurora_fox", 0, a, b), Pos = a }, { Unit = 2, Model = build("sunbeam_bear", 1, b, a), Pos = b }
+		local function frame()
+			clock = clock + 1 / 60
+			AF.Update(clock)
+			AF.Pose(1, a, CFrame.lookAt(a, V3(b.X, a.Y, b.Z)))
+		end
+		AF.Update(clock)
+		T.check(AF.Dash(1, fox, bear, clock + 0.42, clock, { Mine = true }) == true, "mf fx twist: (setup) the dash")
+		for _ = 1, 20 do
+			frame()
+		end
+		local at, land = AF.BiteAt(1)
+		T.check(at ~= nil and (at - b).Magnitude > 1.2, "mf fx twist: (setup) the teeth meet the bear away from its middle", at and fmt("%.1f studs", (at - b).Magnitude) or "nil")
+		local function hit(ctx)
+			T.check(AF.Play(ctx) == true, "mf fx twist: (setup) " .. ctx.Twist .. " plays")
+			frame()
+			local live = AF._Live()
+			return live[#live]
+		end
+		local e = hit({ Attack = "Special", Kind = "Haste", Twist = "DoubleHit", Element = "Frost", Rarity = "Epic", From = bear, Biter = 1, Mine = true, DueAt = land + 0.14, Now = clock, Ground = 200 })
+		T.check((e.Hit - at).Magnitude < 0.4, "mf fx twist: F5 a Double strike's sparks fly from the teeth", fmt("%.1f studs off", (e.Hit - at).Magnitude))
+		e = hit({ Attack = "Special", Kind = "Shield", Twist = "Thorns", Element = "Celestial", Rarity = "Rare", From = bear, To = fox, Biter = 1, DueAt = land, Now = clock, Ground = 200 })
+		T.check((e.Hit - at).Magnitude < 0.4, "mf fx twist: F5 a Thorns' prick is at the biter's nose", fmt("%.1f studs off", (e.Hit - at).Magnitude))
+	end)
+	AF.ClearAll()
+	AF.SetQuality(nil)
+	pit:Destroy()
+	undo()
+	T.check(ok, "mf fx twist: no error", tostring(err))
 end)
 
 S.hc_mf_fx_crowd = guarded("hc_mf_fx_crowd", function()

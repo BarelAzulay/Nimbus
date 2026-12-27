@@ -10,6 +10,7 @@ set up is listed by staged() and stands in every film.
 """
 
 STORM2 = dict(my="stormfang", myEvo=2)
+ELEMENTS = ["Frost", "Nature", "Earth", "Water", "Flame", "Storm", "Celestial", "Shadow"]
 
 SCENES = {
     "s1_small_quick": dict(
@@ -54,9 +55,17 @@ SCENES = {
     "s7_ice_titan": dict(
         title="The ice pet, evolved twice, bites the Titan", mode="Raid", boss="storm_titan", my="aurora_fox", myEvo=2,
         start=41, trainer=(27, 5), zoom=22, yaw=0, secs=6.0),
+    # (hc-melee-fix) one bite of every element, one after the other: what the owner saw with the ice pet can sit in any of them
+    "s8_elements": dict(
+        title="Every element, one bite each", mode="Duel", my="maple_fox", myEvo=0,
+        foe="biscuit_bear", foeEvo=1, start=34, foeZ=-17, trainer=(18, 9), zoom=12.5, yaw=0, secs=8.2, looks=[[e, "Epic", 0] for e in ELEMENTS]),
+    "s8_elements_big": dict(
+        STORM2, title="Every element on a big Secret pet", mode="Duel",
+        foe="sunbeam_bear", foeEvo=1, start=34, foeZ=-17, trainer=(21, 11), zoom=16, yaw=15, secs=8.0, looks=[[e, "Secret", 2] for e in ELEMENTS]),
 }
 
-# the six scenes of the plan and the film files that show each; 7 = the plan's line of the owner (an ice melee pet must be in the films)
+# the six scenes of the plan and the film files that show each; 7 = the plan's line of the owner (an ice melee pet must be in the films);
+# 8 = every element (hc-melee-fix)
 PLAN = {
     1: ["s1_small_quick"],
     2: ["s2_big_titan_behind", "s2_big_titan_45", "s2_big_titan_30fps", "s2_big_titan_200ms"],
@@ -65,6 +74,7 @@ PLAN = {
     5: ["s5_flurry"],
     6: ["s6_double", "s6_thorns"],
     7: ["s7_ice_duel", "s7_ice_titan"],
+    8: ["s8_elements", "s8_elements_big"],
 }
 
 
@@ -90,4 +100,6 @@ def staged(o):
         out.append("the bear starts with a full special meter")
     else:
         out.append("no special moves")
+    if o.get("looks"):
+        out.append("each bite wears the next element's effects (%s)" % ", ".join(e.lower() for e, _, _ in o["looks"]))
     return out

@@ -382,7 +382,14 @@ function S.run(o, emit)
 		ev("dash", T(), unit, r, st, landAt - t0, d and d.Reach and (d.Reach * (d.Scale or 1)) or -1, d and d.Bite and d.Bite.T0 and d.Bite.T0 - t0 or -1, opts and opts.Tempo or -1)
 		return r
 	end
+	local turn = 0
 	AF.Play = function(c)
+		-- (o.looks: each bite of my pet wears the next look of the list, { element, rarity, stage }: every element in one film)
+		if o.looks and c.Attack == "Melee" and not c.Twist and c.Mine then
+			turn = turn + 1
+			local L = o.looks[(turn - 1) % #o.looks + 1]
+			c.Element, c.Rarity, c.Stage = L[1], L[2], L[3]
+		end
 		local r = realPlay(c)
 		ev("play", T(), type(c.From) == "table" and c.From.Unit or -1, c.Attack, c.Twist or c.Kind or "-", (c.DueAt or 0) - t0, c.Dashed == true, r)
 		if r and AF._Live then -- the pieces this effect took (pooled kits: the latest owner of a piece is the one that shows it)

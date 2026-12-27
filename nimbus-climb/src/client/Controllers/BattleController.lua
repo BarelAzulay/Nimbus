@@ -3865,10 +3865,13 @@ end
 
 -- (battle-feel T2) the seconds since the unit's last attack (the flurry's measured tempo; nil on its first)
 function Atk.Tempo(u, now)
+	local before = u.tempo
 	if u.atkAt then
 		u.tempo = now - u.atkAt
 	end
 	u.atkAt = now
+	-- (hc-melee-fix) its pace: the shorter of its last two (a walk to the next enemy is no slower biting)
+	u.pace = u.tempo and min(u.tempo, before or u.tempo) or nil
 	return u.tempo
 end
 
@@ -3884,7 +3887,8 @@ function Atk.Dash(B, a, v, landAt)
 	end
 	local now = os.clock()
 	a.floorY = groundOf(B, a) -- (the melee move is done on the floor: Atk.PoseOf)
-	local ok, r = pcall(AF.Dash, a.id, Atk.Side(B, a), Atk.Side(B, v), landAt, now, { Mine = a.mine == true, Low = St.fxLow == true, Tempo = Atk.Tempo(a, now), Ground = a.floorY })
+	local tempo = Atk.Tempo(a, now)
+	local ok, r = pcall(AF.Dash, a.id, Atk.Side(B, a), Atk.Side(B, v), landAt, now, { Mine = a.mine == true, Low = St.fxLow == true, Tempo = tempo, Pace = a.pace, Ground = a.floorY })
 	return ok and r == true
 end
 
@@ -4171,7 +4175,7 @@ function Atk.HitTwist(B, ev, dueAt, v, a)
 	-- (gate review r0 minor) a fighter's bite lands Melee.In after its Hit: the prick's flash and number wait for it (hitPlay)
 	ev.fxPrick = prick - dueAt
 	dueAt = prick
-	return Atk.Play(lookCtx(a, { Attack = "Special", Kind = "Shield", Twist = "Thorns", From = Atk.Side(B, a), To = Atk.Side(B, v), Mine = a.mine == true, DueAt = dueAt, Ground = groundOf(B, a) }))
+	return Atk.Play(lookCtx(a, { Attack = "Special", Kind = "Shield", Twist = "Thorns", From = Atk.Side(B, a), To = Atk.Side(B, v), Biter = v.id, Mine = a.mine == true, DueAt = dueAt, Ground = groundOf(B, a) }))
 end
 
 -- the Hit's own play (Atk.Hit): its result and the seconds its impact lands after dueAt (a ranged shot's flight)
