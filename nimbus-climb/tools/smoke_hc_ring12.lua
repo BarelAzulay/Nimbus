@@ -686,8 +686,8 @@ S.hc_r12_upload = guarded("hc_r12_upload", function()
 	if not K.needBoot() then
 		return
 	end
-	local ids = req("shared/MeshIds")
-	if not T.check(ids ~= nil, "ring12 upload: (setup) MeshIds loads") then
+	local ids, ML = req("shared/MeshIds"), req("shared/MeshLibrary")
+	if not T.check(ids and ML, "ring12 upload: (setup) MeshIds and MeshLibrary load") then
 		return
 	end
 	local old = {}
@@ -708,13 +708,17 @@ S.hc_r12_upload = guarded("hc_r12_upload", function()
 	end
 	table.sort(without)
 	T.check(#with == 0 or #without == 0, "ring12 upload: the 23 kinds get their ids together (none yet, or all)", "without an id: " .. table.concat(without, " "))
-	local dressed = 0
+	-- the lobby's 33 places; the 34th (the Arena bridge) is p3arena_mesh's, which also takes its tag off while it tests
+	local dressed, lobby = 0, workspace:FindFirstChild("NimbusLobby")
+	T.check(lobby ~= nil, "ring12 upload: (setup) the booted lobby exists")
 	for _, d in ipairs(game:GetService("CollectionService"):GetTagged("ML_Dress")) do
-		if d:IsDescendantOf(workspace) and OLD_IDS[d:GetAttribute("ML_DressKey") or ""] then
+		if lobby and d:IsDescendantOf(lobby) and OLD_IDS[d:GetAttribute("ML_DressKey") or ""] then
 			dressed = dressed + 1
 		end
 	end
-	T.eq(dressed, #with == 0 and 0 or 34, "ring12 upload: " .. (#with == 0 and "until the upload none of their 34 places is dressed: the plain blocks stay" or "all their 34 places are dressed"))
+	-- (what the builders ask: smoke.py --mesh runs with the pets' ids only, the lobby is on its blocks there)
+	local live = #with > 0 and ML.Status("cloud_plaza") ~= "missing"
+	T.eq(dressed, live and 33 or 0, "ring12 upload: " .. (not live and "until the upload none of their 33 places in the lobby is dressed: the plain blocks stay" or "all their 33 places in the lobby are dressed"))
 	K.flushErrors("hc_r12_upload")
 end)
 
