@@ -97,6 +97,7 @@
 --   npc[:<n>]             the NPC dialog of NPC n (default 1); the NPCs are built by the real NpcService
 --   dev                   the owner-only DEV panel (NC_Dev attribute), when DevController exists
 --   toasts                four side toasts (info / good / bad / token)
+--   raidclosed[:<dare|page|gate>[:<starter|mid|high|max>[:<seconds left>]]]  the raid closed for me after a win (0 = open)
 --   arena[:<view>[:<arg>]]  Phase 3 UI with a battle profile (team, trophies, trials 1-6 cleared): view team (default)
 --                         | team4 (Prestige 1) | newteam | trials[:<level>] | duels | raid | leaders | side (the duel
 --                         invite card, the queue and the Double Rewards countdown, no window)
@@ -4314,6 +4315,69 @@ do
 	end)
 end
 -- [held-calls hc-arena] end
+
+-- [held-calls hc-battle1] begin
+-- (owner decision 66) raidclosed:<view>[:<team>[:<seconds left>]]: the raid closed for me after a win (1172 s left = 19:32; 0 = open).
+-- Views: dare (the dare panel; team starter / mid / max), page (the Arena window's Raid page, scrolled to its reward line),
+-- gate (the gate's tag at its own pixel size over the lobby, with the server's toast)
+scenario("raidclosed", function(view, team, left)
+	view, team = tostring(view or "dare"):lower(), tostring(team or "starter"):lower()
+	left = tonumber(left) or 1172
+	SCENARIOS.arena(view == "page" and "raid" or (view == "dare" and "dare" or "side"))
+	local St = req("client/State", true)
+	local RG = req("client/Controllers/RaidGateController", true)
+	local function sync()
+		local snap = St.Get()
+		local level = ({ starter = 12, mid = 34, high = 60, max = 90 })[team] or 12
+		for _, key in ipairs(snap.Teams.Presets[snap.Teams.Active or 1] or {}) do
+			snap.PetLevels[key] = { Level = level, Xp = 0 }
+		end
+		snap.Battle.RaidRewardAt = left > 0 and math.floor(workspace:GetServerTimeNow()) - 1200 + left or 0
+		toClient("ProfileSync", snap)
+		toClient("ArenaState", { Raid = { Active = false, BossId = "storm_titan", Name = "Storm Titan", FloorHiddenIn = 0, NextBoss = "lava_golem", NextBossIn = 700, Closed = {}, Fights = {} },
+			Double = { Active = false }, Leaderboard = {} })
+		if view ~= "page" then
+			toClient("BattleState", "Lobby", { Queue = { Queued = false }, Invites = {} })
+		end
+		advance(0.2)
+	end
+	sync()
+	if view == "dare" then
+		RG.OpenDare() -- (the rows of this team)
+		advance(1)
+		return
+	end
+	if view == "page" then
+		advance(1)
+		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		local page = pg:FindFirstChild("Page_Raid", true)
+		local scroll = page and page:FindFirstChild("Scroll")
+		local line = scroll and scroll:FindFirstChild("RewardLine", true)
+		if line then
+			local y = line.AbsolutePosition.Y - scroll.AbsolutePosition.Y + scroll.CanvasPosition.Y
+			scroll.CanvasPosition = Vector2.new(0, math.max(0, y + 150 - scroll.AbsoluteSize.Y))
+		end
+		advance(0.4)
+		return
+	end
+	local gate = make("Part", { Name = "RaidGate", Anchored = true, CanCollide = false, Size = Vector3.new(11, 8, 8), CFrame = CFrame.new(0, 6, -60) }, workspace)
+	game:GetService("CollectionService"):AddTag(gate, "NC_RaidGate")
+	RG.Refresh()
+	advance(6)
+	if left > 0 then
+		toClient("Notify", fmt("You beat the boss! Come back in %d:%02d.", math.floor(left / 60), left % 60), "info", 3)
+	end
+	advance(0.8)
+	local tag = workspace:FindFirstChild("RaidGateTag", true)
+	if not tag then
+		note("raidclosed:gate: no RaidGateTag")
+		return
+	end
+	local screen = make("ScreenGui", { Name = "WorldMirror", IgnoreGuiInset = true, ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, LocalPlayer:FindFirstChildOfClass("PlayerGui"))
+	local vp = Mock.Viewport
+	mirrorCell(screen, tag, math.floor((vp.X - 380) / 2), math.floor(vp.Y * 0.3), 1, "")
+end)
+-- [held-calls hc-battle1] end
 
 scenario("dungeon", function(view)
 	DGC.dungeon(view)
