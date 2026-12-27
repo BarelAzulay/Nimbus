@@ -283,7 +283,7 @@ end
 ----------------------------------------------------------------------------------------------------
 -- one fight. o = { tag, mode, my, myEvo, foe, foeEvo, foeLevel, foes, boss, allies, speed, start, foeZ, trainer, fps, secs,
 -- delay, still (the enemy does not walk or strike), angle (where round the enemy my pet starts), grow (my pet is that much bigger from
--- second 2 to second 5, as AttackFx's setAuraScale does it) }
+-- second 2 to second 5, as AttackFx's setAuraScale does it), deaf (no Windup ever comes: a player who joined in mid-fight) }
 -- -> { units = { [id] = { key, evo, side, mine, k, frames = { { t, cf, base, name, p, state, hp } } } }, dashes, plays, flash .. }
 ----------------------------------------------------------------------------------------------------
 local kept = {}
@@ -487,6 +487,11 @@ local function fight(o)
 			end
 			while queue[1] and queue[1][1] <= el + 1e-6 do
 				local q = table.remove(queue, 1)
+				for n = o.deaf and #q[2] or 0, 1, -1 do
+					if q[2][n].type == "Windup" then
+						table.remove(q[2], n)
+					end
+				end
 				if #q[2] > 0 then
 					KC.toClient("BattleState", "Events", q[2], id)
 				end
@@ -917,6 +922,25 @@ S.hc_mf_tempo = guarded("hc_mf_tempo", function()
 	end
 	T.info("mf tempo", fmt("%d melee bites, %d with the old move, %d frames of the old leap; %d beats of slow pets, %d without 0.25 s at home", melee, refused, strikes, slow, #slowBad))
 	T.check(melee >= 60 and strikes == 0 and refused == 0, "mf tempo: G7 no old Strike leap anywhere", fmt("%d of %d bites, %d frames", refused, melee, strikes))
+	-- a computer pet's hit whose Windup never came (the player joined in mid-fight): its bite on the spot, on the Hit's time
+	local deaf = fight({ tag = "deaf", mode = "Duel", my = "biscuit_bear", foe = "maple_fox", foeZ = -17, secs = 6, deaf = true })
+	local n, old, leapt, went, sawIn = 0, 0, 0, 0, 0
+	for _, p in ipairs(deaf.plays) do
+		local u = deaf.units[p.unit]
+		if p.attack == "Melee" and not p.twist and u and not u.mine then
+			n, old = n + 1, old + (p.dashed and 0 or 1)
+		end
+	end
+	for _, u in pairs(deaf.units) do
+		for _, f in ipairs(u.mine and {} or u.frames) do
+			leapt = leapt + (f.name == "Strike" and 1 or 0)
+			if f.name == "DashIn" and f.base then
+				sawIn, went = sawIn + 1, max(went, flat(f.cf.Position - f.base).Magnitude)
+			end
+		end
+	end
+	T.check(n >= 3 and old == 0 and leapt == 0 and sawIn > 0 and went < 1.2, "mf tempo: a hit whose wind-up never came is a bite on the spot, not the old leap",
+		fmt("%d hits, %d with the old move, %d frames of the leap, %d of the bite, at most %.2f studs from its place", n, old, leapt, sawIn, went))
 	T.check(slow >= 4 and #slowBad == 0, "mf tempo: G7 a slow pet stands at home at least 0.25 s each beat", table.concat(slowBad, ", "))
 end)
 
