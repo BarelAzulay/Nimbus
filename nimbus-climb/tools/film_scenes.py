@@ -61,6 +61,10 @@ SCENES = {
     "s9_room_two": dict(
         title="A dungeon room: the ice pet and two pups", mode="Dungeon", my="aurora_fox", myEvo=1, level=30, floor=4,
         foe="pebble_pup", foeEvo=0, foeLevel=30, foes=2, start=34, foeZ=-17, trainer=(10, 10), zoom=12, yaw=-36, pitch=14, secs=7.0),
+    # (hc-melee-swoop) as it is played: the trainer stands in the lane, the pet beside them, five to eight studs from the camera
+    "s10_play_duel": dict(
+        title="The ice pet, from where you play", mode="Duel", my="aurora_fox", myEvo=0, foe="biscuit_bear", foeEvo=0,
+        start=34, foeZ=-17, trainer=(12, 3), zoom=12.5, yaw=0, secs=6.5),
     # the owner's own words (2026-12-26): "a melee short range ice element pet". Aurora Fox is the only melee ice pet of the game
     "s7_ice_duel": dict(
         title="Aurora Fox, the ice pet, bites Biscuit Bear", mode="Duel", my="aurora_fox", myEvo=0, foe="biscuit_bear", foeEvo=0,
@@ -78,7 +82,7 @@ SCENES = {
 }
 
 # the six scenes of the plan and the film files that show each; 7 = the plan's line of the owner (an ice melee pet must be in the films);
-# 8 = every element (hc-melee-fix); 9 = a dungeon room with two enemies (hc-melee-swoop)
+# 8 = every element (hc-melee-fix); 9 = a dungeon room with two enemies, 10 = a duel at the camera it is played at (hc-melee-swoop)
 PLAN = {
     1: ["s1_small_quick"],
     2: ["s2_big_titan_behind", "s2_big_titan_45", "s2_big_titan_30fps", "s2_big_titan_200ms"],
@@ -89,6 +93,7 @@ PLAN = {
     7: ["s7_ice_duel", "s7_ice_titan"],
     8: ["s8_elements", "s8_elements_big"],
     9: ["s9_room_two"],
+    10: ["s10_play_duel"],
 }
 
 
