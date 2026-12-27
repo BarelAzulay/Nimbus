@@ -303,7 +303,7 @@
    "prop": "ad_baked",
    "args": {
     "vs": 0.5,
-    "aligny": true,
+    "offy": 0.37,
     "soften": 1
    },
    "budget": "big",

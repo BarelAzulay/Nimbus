@@ -2,16 +2,16 @@
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 71, -252.87, 2879.1 },
+			Pos = { 70, -90.225, 2903.7 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 32.25, 4.5, 30.75 },
-		Min = { -32.25, -18, -32.25 },
-		Size = { 64.5, 22.5, 63 },
+		Max = { 32.25, 4.5, 27.75 },
+		Min = { -32.25, -18, -30.75 },
+		Size = { 64.5, 22.5, 58.5 },
 	},
-	ContentHash = "15dad46053debef786e889e532eaa6a8",
+	ContentHash = "a79dd4e404a0817c486ccd7671d8c3c6",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -25,19 +25,19 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, -6.75, -0.75 },
+			Center = { 0, -6.75, -1.5 },
 			Color = "vertex",
 			Group = "Cloud",
 			Key = "Cloud",
 			Material = "SmoothPlastic",
 			Name = "Cloud",
 			Shade = "fixed",
-			Size = { 64.5, 22.5, 63 },
-			Tris = 3192,
+			Size = { 64.5, 22.5, 58.5 },
+			Tris = 3168,
 		},
 	},
 	Rig = "",
-	StructureHash = "7af6823bb546f2d97348cea4749af458",
-	Tris = 3192,
+	StructureHash = "2fce12b2e6ad88347191455501bd8877",
+	Tris = 3168,
 	VoxelStuds = 1.5,
 }

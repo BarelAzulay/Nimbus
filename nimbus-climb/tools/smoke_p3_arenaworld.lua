@@ -1398,7 +1398,7 @@ S.p3arena_mesh = guarded("p3arena_mesh", function()
 	for _, r in ipairs(recs) do
 		local man = ML.Manifest(r.Key)
 		local att = man and man.Attachments and man.Attachments.LayoutSig
-		if att and not SmokeCommon.Ring12Waits[r.Key] then -- (ring12: the bridge waits for its new bake)
+		if att then
 			local pos = att.Pos or att.pos
 			local n, a, b = Mesh.Signature(r.Target, r.Origin, r.Scale, r.Keep)
 			local tol = 0.05 + n * 1e-4
@@ -1433,7 +1433,7 @@ S.p3arena_mesh = guarded("p3arena_mesh", function()
 	local quiet = T.tally("arena mesh: a target is tagged exactly when its key has a shipped id (empty MeshIds: nothing tagged, the Part build is unchanged)")
 	for _, r in ipairs(recs) do
 		local okStatus, st = pcall(ML.Status, r.Key)
-		local shipped = okStatus and st ~= "missing" and not SmokeCommon.Ring12Waits[r.Key]
+		local shipped = okStatus and st ~= "missing"
 		local key = r.Target:GetAttribute("ML_DressKey")
 		quiet:case((key ~= nil) == shipped and (key == nil or key == r.Key), r.Name, tostring(key) .. " / shipped " .. tostring(shipped))
 	end
@@ -1469,7 +1469,7 @@ S.p3arena_mesh = guarded("p3arena_mesh", function()
 	end
 	local seen = {}
 	for _, r in ipairs(recs) do
-		if not seen[r.Key] and not SmokeCommon.Ring12Waits[r.Key] then
+		if not seen[r.Key] then
 			seen[r.Key] = r
 			local ok = Mesh.tag(r.Target, r.Key, r.Origin, r.Look, r.Keep, r.Scale)
 			local offOk = false

@@ -4446,9 +4446,11 @@ local function rail(parent, a, b, height, openEnd)
 		return m
 	end
 	local posts = math.max(2, math.floor(len / 30) + 1)
+	-- (ring12) the posts turn with their rail: when they kept one world direction, one baked mesh could not fit every bridge exactly
+	local turn = CFrame.lookAt(Vector3.zero, dir).Rotation
 	for i = 0, openEnd and posts - 2 or posts - 1 do
 		local p = a + dir * (i / (posts - 1))
-		box(m, "RailPost", CFrame.new(p + Vector3.new(0, height / 2, 0)), Vector3.new(0.6, height, 0.6), C.PlankDark, { Collide = true })
+		box(m, "RailPost", CFrame.new(p + Vector3.new(0, height / 2, 0)) * turn, Vector3.new(0.6, height, 0.6), C.PlankDark, { Collide = true })
 	end
 	local mid = (a + b) * 0.5 + Vector3.new(0, height - 0.4, 0)
 	box(m, "RailRope", CFrame.lookAt(mid, mid + dir), Vector3.new(0.3, 0.3, len), C.Plank, { Collide = true, Shadow = false })

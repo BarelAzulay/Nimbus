@@ -111,21 +111,6 @@ end
 
 SmokeCommon = { T = T, guarded = guarded, add = add }
 
--- (hc-ring12, owner decision 80: 12 homes on a ring of 300) the mesh kinds whose committed mesh was baked for the old ring of 16: the
--- builders leave them untagged (LayoutSig), so they show their plain blocks. hc_r12_meshes proves the list is exact; p6lobby_server
--- and p3arena_mesh leave these kinds out of "every key is tagged". THE RING12 BAKE EMPTIES THIS LIST, in the commit of its manifests.
-SmokeCommon.Ring12Bake = {
-	"arena_bridge", "cloud_garden_blossom", "cloud_garden_pond", "cloud_plaza", "floor_altar_bridge",
-	"floor_garden_blossom_2", "floor_garden_blossom_3", "floor_garden_blossom_4", "floor_garden_bridge",
-	"floor_garden_pond_2", "floor_garden_pond_3", "floor_garden_pond_4", "floor_junction_altar", "floor_junction_arena",
-	"floor_junction_garden", "floor_junction_plain", "floor_junction_spoke", "floor_plaza_edges", "floor_plaza_lawnpatches",
-	"floor_plaza_pathborders", "floor_plaza_paths", "floor_spoke", "prop_altar_sign",
-}
-SmokeCommon.Ring12Waits = {}
-for _, key in ipairs(SmokeCommon.Ring12Bake) do
-	SmokeCommon.Ring12Waits[key] = true
-end
-
 -- Real text widths (moved here from smoke_redo_geom.lua, T0 review: the world sign fit check of smoke_polish_worldtext.lua
 -- needs them in the server world too): the advance widths (1/1000 em) of ASCII 32..126 per face; any other character
 -- counts 0.6 em. Luckiest: Roblox's shipped LuckiestGuy-Regular.ttf; Fredoka: FredokaOne; Builder: Builder Sans Bold;

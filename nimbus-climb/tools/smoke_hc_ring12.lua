@@ -1,7 +1,7 @@
 -- smoke_hc_ring12.lua: the held-calls lane `hc-ring12` (owner decisions 77 and 80, .superpowers/held-calls/WAVE_hc-ring12.md): 12 homes on a
 -- smaller ring (map B: radius 300, one home every 30 degrees). Loaded by tools/smoke.py in both worlds (server scenarios only):
 --   hc_r12_meshes  (pure) the baked meshes: every place of one kind is the same build in its own frame (one bake dresses them all: 4
---                  spoke bridges, the junctions, both garden bridges), and the kinds that wait for the new bake are exactly NEED_BAKE
+--                  spoke bridges, the junctions, both garden bridges), and every committed mesh fits its place (0 LayoutSig misses)
 --   hc_r12_map     (server) the map: 12 homes at 30 x k - 15 degrees, 4 plaza bridges, gardens, Altar, shop, Arena bridge where the owner's
 --                  picture shows them; the lobby zone ends at the street
 --   hc_r12_gaps    (server) nothing touches: the clear room between every two islands that no bridge joins
@@ -9,6 +9,8 @@
 --                  the shop, the Altar, the Arena; no hole in a floor
 --   hc_r12_saves   (server) a saved SpotIndex of 13 to 16 (and junk) loads through the real load: only the hint goes, the rest is equal,
 --                  and stays equal in the save written afterwards
+--   hc_r12_upload  (server) the ids of the 23 kinds baked for this ring: never the live game's old ids; until the upload none of them is
+--                  dressed (the plain blocks stay), after it every place of them is
 --   hc_r12_full    (server) 12 homes taken: a 13th player gets a clear message at every door, no error, and a home once one is free
 -- Plain Lua 5.1 syntax only.
 
@@ -24,8 +26,17 @@ local S = {}
 local K = _G.K
 local advance = K.advance
 
--- the mesh kinds that wait for the ring12 bake (tools/smoke_common.lua; the bake empties the list, the check then wants 0 misses)
-local NEED_BAKE = SmokeCommon.Ring12Bake
+-- the 23 mesh kinds baked for this ring -> the id of the mesh the live game wears on the OLD ring. Those assets stay as they are: a new
+-- mesh is a new asset (tools/upload_assets.py creates it, blender/upload_state.json keeps the old id under previousAssetIds)
+local OLD_IDS = {
+	arena_bridge = 121062021802328, cloud_garden_blossom = 100113711682749, cloud_garden_pond = 135794055027047, cloud_plaza = 114746028676411,
+	floor_altar_bridge = 99073720893384, floor_garden_blossom_2 = 126191512332656, floor_garden_blossom_3 = 100283798912883,
+	floor_garden_blossom_4 = 115828940234480, floor_garden_bridge = 78197829150708, floor_garden_pond_2 = 88821605329936,
+	floor_garden_pond_3 = 120797400585571, floor_garden_pond_4 = 134591410639022, floor_junction_altar = 78039164478789,
+	floor_junction_arena = 105306597194944, floor_junction_garden = 91035768622847, floor_junction_plain = 130785578565174,
+	floor_junction_spoke = 120945248776590, floor_plaza_edges = 81628708403630, floor_plaza_lawnpatches = 97114761204192,
+	floor_plaza_pathborders = 87170099442279, floor_plaza_paths = 121280972743461, floor_spoke = 95485479984979, prop_altar_sign = 99775863891501,
+}
 
 local function req(path)
 	local inst = K.moduleInstance(path)
@@ -78,6 +89,24 @@ S.hc_r12_meshes = guarded("hc_r12_meshes", function()
 	end
 	T.check(ok, "ring12 meshes: the lobby, the Altar and the Arena build", tostring(err))
 
+	-- the signature reads positions and sizes only: which way every part is turned in the place's own frame (a quarter turn of a box is no
+	-- difference), so a part that keeps one world direction (the bridge puff, the rail posts) shows
+	local function turned(target, origin)
+		local inv, sum = origin:Inverse(), 0
+		local parts = target:GetDescendants()
+		parts[#parts + 1] = target
+		for _, d in ipairs(parts) do
+			if d:IsA("BasePart") and d.Transparency < 0.99 then
+				local look = (inv * d.CFrame).LookVector
+				if math.abs(look.Y) < 0.5 then
+					local t = 4 * math.atan2(look.X, look.Z)
+					sum = sum + math.cos(t) + 0.6 * math.sin(t)
+				end
+			end
+		end
+		return sum
+	end
+
 	-- one build per kind
 	local kinds, order = {}, {}
 	for _, rec in ipairs(list) do
@@ -87,13 +116,15 @@ S.hc_r12_meshes = guarded("hc_r12_meshes", function()
 			local n, a, b = rec.Mesh.Signature(rec.Target, rec.Origin, rec.Scale, rec.Keep)
 			local k = kinds[rec.Key]
 			if not k then
-				k = { n = n, a = a, b = b, count = 0, off = 0, miss = 0, pos = att.Pos or att.pos }
+				k = { n = n, a = a, b = b, count = 0, off = 0, miss = 0, pos = att.Pos or att.pos, turn = turned(rec.Target, rec.Origin) }
 				kinds[rec.Key] = k
 				order[#order + 1] = rec.Key
 			end
 			k.count = k.count + 1
 			local tol = 0.05 + n * 1e-4
 			if n ~= k.n or math.abs(a - k.a) > tol or math.abs(b - k.b) > tol then
+				k.off = k.off + 1
+			elseif math.abs(turned(rec.Target, rec.Origin) - k.turn) > 0.02 + n * 1e-3 then
 				k.off = k.off + 1
 			end
 			if n ~= k.pos[1] or math.abs(a - k.pos[2]) > tol or math.abs(b - k.pos[3]) > tol then
@@ -116,12 +147,7 @@ S.hc_r12_meshes = guarded("hc_r12_meshes", function()
 	same:report()
 	T.check(#order > 40, "ring12 meshes: (setup) the baked kinds were read", #order .. " kinds with a LayoutSig")
 	T.eq(kinds.floor_spoke and kinds.floor_spoke.count, 4, "ring12 meshes: 4 spoke bridges")
-	local want = {}
-	for _, key in ipairs(NEED_BAKE) do
-		want[#want + 1] = key
-	end
-	table.sort(want)
-	T.eq(table.concat(missing, " "), table.concat(want, " "), "ring12 meshes: exactly the kinds of the ring12 bake miss their signature (" .. places .. " places)")
+	T.eq(table.concat(missing, " "), "", "ring12 meshes: every baked kind fits the build it dresses (" .. places .. " places miss their signature)")
 	for _, name in ipairs({ "NimbusLobby", "BattleArena" }) do
 		local f = workspace:FindFirstChild(name)
 		if f then
@@ -651,6 +677,45 @@ S.hc_r12_saves = guarded("hc_r12_saves", function()
 		end
 	end
 	K.flushErrors("hc_r12_saves")
+end)
+
+----------------------------------------------------------------------------------------------------
+-- hc_r12_upload
+----------------------------------------------------------------------------------------------------
+S.hc_r12_upload = guarded("hc_r12_upload", function()
+	if not K.needBoot() then
+		return
+	end
+	local ids = req("shared/MeshIds")
+	if not T.check(ids ~= nil, "ring12 upload: (setup) MeshIds loads") then
+		return
+	end
+	local old = {}
+	for _, id in pairs(OLD_IDS) do
+		old[id] = true
+	end
+	local reused = {}
+	for key, id in pairs(ids) do
+		if old[id] then
+			reused[#reused + 1] = key
+		end
+	end
+	T.eq(table.concat(reused, " "), "", "ring12 upload: no kind wears a mesh that was made for the old ring")
+	local with, without = {}, {}
+	for key in pairs(OLD_IDS) do
+		local list = ids[key] and with or without
+		list[#list + 1] = key
+	end
+	table.sort(without)
+	T.check(#with == 0 or #without == 0, "ring12 upload: the 23 kinds get their ids together (none yet, or all)", "without an id: " .. table.concat(without, " "))
+	local dressed = 0
+	for _, d in ipairs(game:GetService("CollectionService"):GetTagged("ML_Dress")) do
+		if d:IsDescendantOf(workspace) and OLD_IDS[d:GetAttribute("ML_DressKey") or ""] then
+			dressed = dressed + 1
+		end
+	end
+	T.eq(dressed, #with == 0 and 0 or 34, "ring12 upload: " .. (#with == 0 and "until the upload none of their 34 places is dressed: the plain blocks stay" or "all their 34 places are dressed"))
+	K.flushErrors("hc_r12_upload")
 end)
 
 ----------------------------------------------------------------------------------------------------

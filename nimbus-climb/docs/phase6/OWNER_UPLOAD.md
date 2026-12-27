@@ -368,6 +368,12 @@ uploader for that key:
   `previousAssetIds` in the state file.
 * World pieces (lobby, home, arena, dungeon) also check a `LayoutSig`: if the Part build of that piece changed in
   the code, the old mesh no longer fits and that piece quietly stays a Part model until it is rebuilt and uploaded.
+* World pieces re-baked for a NEW layout while the published game still has the old one (ring12, 2026-12-27): never a PATCH,
+  whatever the structureHash says: the running game loads the old id and would wear the new shape on the old map. In
+  the commit of the new manifests, turn each key's record in `blender/upload_state.json` into
+  `{ "previousAssetIds": [<the old id>] }` (no `assetId`) and take its line out of `src/shared/MeshIds.lua`. The dry
+  run then says `create: no asset yet`, the old asset is not touched, and `check.mjs` (`mesh-ids-stale`) refuses an old id
+  that comes back. Until the upload those pieces show their Part build.
 
 **f. `[MeshLibrary] <key> could not be downloaded on this device`.** One player's device failed to fetch it; that
 player sees the Part model for that key. Nothing to do unless it happens for everyone.

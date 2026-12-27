@@ -2,16 +2,16 @@
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 20, 923.6844, 189.795 },
+			Pos = { 20, 717.1978, 189.795 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 6.65, 14.45, 73.0531 },
-		Min = { -6.65, -3.65, 70.5031 },
+		Max = { 6.65, 14.45, 56.1279 },
+		Min = { -6.65, -3.65, 53.5779 },
 		Size = { 13.3, 18.1, 2.55 },
 	},
-	ContentHash = "e3f494765a6c86a84430a829d9200791",
+	ContentHash = "e13b8378f1c3e0c44c553eb4ff974f1d",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -25,7 +25,7 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, 4.625, 71.7781 },
+			Center = { 0, 4.625, 54.8529 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
@@ -33,10 +33,10 @@ return {
 			Name = "Fixed",
 			Shade = "fixed",
 			Size = { 13.3, 16.55, 2.55 },
-			Tris = 144,
+			Tris = 132,
 		},
 		{
-			Center = { 0, 10.8386, 71.7099 },
+			Center = { 0, 10.8386, 54.7847 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Glass",
@@ -48,7 +48,7 @@ return {
 			Tris = 48,
 		},
 		{
-			Center = { 0, 11.0611, 71.8842 },
+			Center = { 0, 11.0611, 54.9591 },
 			Color = { "rgb", 63, 200, 255 },
 			Group = "Floor",
 			Key = "Glow",
@@ -61,6 +61,6 @@ return {
 	},
 	Rig = "",
 	StructureHash = "61645d518719b8d4f78d1a1581bca8e3",
-	Tris = 240,
+	Tris = 228,
 	VoxelStuds = 0.25,
 }
