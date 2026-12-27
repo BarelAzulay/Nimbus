@@ -1669,7 +1669,7 @@ TycoonCatalog.Roam = {
 	Half = 33, -- the walkable square |x|, |z| <= Half
 	Cell = 2, -- studs per grid cell
 	StationPad = 1, -- clearance around every station footprint
-	PadPad = 0.5, -- clearance around every buy pad
+	PadPad = 0.5, -- clearance around every kept-clear spot (Slot.Pad)
 	FencePad = 0.6, -- clearance around the garden fence and the bowl
 	BedPad = 0.3, -- clearance around the beds
 	EatRing = 5, -- the eat points: the bowl centre + EatRing studs at (slot - 1) x 30 degrees
@@ -1690,7 +1690,7 @@ function TycoonCatalog.RoamLayout()
 			blocked[#blocked + 1] = rectOf(footprintRect(slot.CFrame, slot.Footprint), R.StationPad)
 		end
 	end
-	-- every buy pad (the Prestige pad too)
+	-- every kept-clear spot in front of a station (Slot.Pad; the old Prestige plate's too)
 	for _, def in ipairs(STATIONS) do
 		blocked[#blocked + 1] = rectOf(padRect(def.Slot.Pad), R.PadPad)
 	end

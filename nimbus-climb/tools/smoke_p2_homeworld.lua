@@ -37,8 +37,7 @@
 --                   bowls; the Garden's pets (GardenPets) roam the yard on the ground, a place above GardenSlots asleep
 --                   on its bed (Zzz), roaming pets walk and poop once per 24 s cycle, the Berry Farm's berries fly;
 --                   the Training Place's pets (TrainingPets) on their mats with a moving voxel prop; the Fusion swirl
---                   turns; a new station pops in and ends exactly where the server built it; the owner's pads dim
---                   when Cash cannot pay; far homes freeze and put heaps, bowls, coins and pets away; nothing is
+--                   turns; a new station pops in and ends exactly where the server built it; far homes freeze and put heaps, bowls, coins and pets away; nothing is
 --                   created per frame; ClearPlot / removing the home cleans up; no errors or warnings from HomeFx
 -- Plain Lua 5.1 syntax only.
 
@@ -1821,40 +1820,6 @@ local function clientScenarios()
 		end
 		T.check(#refParts == #kParts and off == 0, "HomeFx: ...and ends exactly where and how the server built it", off .. " parts off")
 		ref:Destroy()
-
-		-- the owner's pads: dim when the Cash attribute cannot pay, pulse when it can
-		local function myPad()
-			for _, m in ipairs(mineHome.Pads:GetChildren()) do
-				local locked = m:GetAttribute("Locked")
-				if (locked == nil or locked == "") and (tonumber(m:GetAttribute("Price")) or 0) > 0 then
-					return m
-				end
-			end
-			return nil
-		end
-		local pad = myPad()
-		if pad then
-			local glow = pad:FindFirstChild("Glow")
-			LocalPlayer:SetAttribute("Cash", 1e12) -- whatever an earlier scenario left: rich, then broke
-			advance(0.2)
-			LocalPlayer:SetAttribute("Cash", 0)
-			advance(0.3)
-			local dim = glow and glow.Transparency
-			LocalPlayer:SetAttribute("Cash", 1e12)
-			local seen = {}
-			for _ = 1, 10 do
-				advance(0.1)
-				seen[#seen + 1] = glow and glow.Transparency or 0
-			end
-			local lo, hi = huge, -huge
-			for _, v in ipairs(seen) do
-				lo, hi = min(lo, v), max(hi, v)
-			end
-			T.check(glow and dim >= 0.55 and hi - lo > 0.05 and lo < dim, "HomeFx: the owner's pad dims while Cash cannot pay its price and pulses once it can",
-				"dim " .. fmt(dim) .. ", affordable " .. fmt(lo) .. ".." .. fmt(hi))
-		else
-			T.warn("HomeFx: no priced unlocked pad on the test home, affordability skipped")
-		end
 
 		-- far away: frozen, flying parts, heaps, bowls and pets put away
 		if cam then

@@ -1828,6 +1828,9 @@ local function serverScenarios()
 		T.check(tags >= 4 and boards >= 4 and trophies == 10 and gates >= 1, "kitb world icons: the machine tags, the rarity-board prices, the arena board rows and a gate card are found",
 			fmt("%d tags, %d board prices, %d trophy rows, %d gate cards", tags, boards, trophies, gates))
 		-- (hc-homepads, owner decisions 74 / 75: the pad signs' station icons and lock went with the buy plates)
+		local root = Instance.new("Folder")
+		root.Name = "SmokeSignIcons"
+		root.Parent = ws
 		-- a closed garden bed's sign (the Garden at its base places, so the rest are closed)
 		local okG, garden = pcall(HB.BuildStationModel, "Garden", 1, nil, 1)
 		local closed = 0

@@ -1708,13 +1708,15 @@ function P5.homePayable()
 	return out
 end
 
--- the Home tile and the folded tab follow what can be paid (State, Cash, the plot, a match, the window)
+-- the Home tile and the folded tab follow what can be paid (State, Cash, the plot, a match, the window; P5.watchSheets
+-- asks again when the tutorial's arrow comes to a tile or leaves it)
 function P5.refreshPay()
 	local entry = Entries.Spot
 	if not entry then
 		return
 	end
-	local on = #P5.homePayable() > 0
+	-- (quiet while the tutorial's arrow stands at a menu tile, Pets as much as Home: one gold thing to press at a time)
+	local on = not P5.tutorialWantsMenu() and #P5.homePayable() > 0
 	if on == (entry.Pay == true) then
 		return
 	end
@@ -2161,7 +2163,12 @@ function P5.watchSheets()
 				end
 			end
 			-- a tutorial step that points at a tile brings a folded column back (the ring needs the tile on screen)
-			if U.Collapsed and P5.tutorialWantsMenu() then
+			local pointed = P5.tutorialWantsMenu()
+			if pointed ~= (U.TutorialPoints == true) then
+				U.TutorialPoints = pointed
+				safe("home pay", P5.refreshPay)
+			end
+			if U.Collapsed and pointed then
 				safe("menu unfold", P5.setCollapsed, false, true)
 			elseif U.Collapsed then
 				safe("menu tab", P5.paintTab) -- the tab's dot follows the tiles' badges
