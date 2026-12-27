@@ -866,7 +866,7 @@ local function clientScenarios()
 				return tile.Parent:FindFirstChild("PayRim")
 			end
 			local function chip()
-				return find(tile, "PayChip")
+				return tile.Parent:FindFirstChild("PayChip")
 			end
 			local function on()
 				return tile:GetAttribute("Pay") == true and tile.BackgroundColor3 == Sign.Selected and rim() ~= nil and rim().Visible and chip().Visible

@@ -1651,8 +1651,8 @@ end
 
 function P5.paintPay(entry, on)
 	if on and not entry.PayRim then
-		entry.PayRim, entry.PayEdge = P5.payRim(entry.Root, 1)
-		entry.PayChip = P5.signChip(entry.Tile.Card.Body, "PayChip", Theme.Sign.Gold, "arrowup", P5.PAY.Chip)
+		entry.PayRim, entry.PayEdge = P5.payRim(entry.Root, 2) -- (over the tile's shadow, under the corner block)
+		entry.PayChip = P5.signChip(entry.Root, "PayChip", Theme.Sign.Gold, "arrowup", P5.PAY.Chip)
 		entry.PayChip.AnchorPoint = Vector2.new(0.5, 0.5)
 		entry.PayChip.Position = UDim2.new(1, -5, 0, 11) -- the corner of the other tiles' red "!", clear of the tile above
 		entry.PayChip.ZIndex = 5
