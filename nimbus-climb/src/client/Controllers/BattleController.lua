@@ -2476,6 +2476,7 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 	else
 		pcall(u.model.PivotTo, u.model, cf)
 	end
+	Atk.Shade(B, u, cf)
 	if animate and PetBuilder and not u.animBroken then
 		local opts = u.animOpts
 		opts.Flap = stunned and 0 or ((u.state == S_DASHING or mx * mx + mz * mz > 0.0004) and 1.8 or 1)
@@ -3167,6 +3168,7 @@ function Me.Draw(B, u, now, dt, x, z)
 	else
 		pcall(u.model.PivotTo, u.model, cf)
 	end
+	Atk.Shade(B, u, cf)
 	u.posed = true
 	if animate and PetBuilder and not u.animBroken then
 		local opts = u.animOpts
@@ -3896,8 +3898,33 @@ function Atk.Dash(B, a, v, landAt, element) -- (element: its element attack, not
 	local now = os.clock()
 	a.floorY = groundOf(B, a) -- (the melee move is done on the floor: Atk.PoseOf)
 	local ok, r = pcall(AF.Dash, a.id, Atk.Side(B, a), Atk.Side(B, v), landAt, now, { Mine = a.mine == true, Low = St.fxLow == true, Tempo = Atk.Tempo(a, now),
-		Pace = (not element) and Atk.Pace(a, landAt) or nil, Ground = a.floorY })
+		Pace = (not element) and Atk.Pace(a, landAt) or nil, Ground = a.floorY, Every = Atk.Style() and Atk.Every(a) or nil })
 	return ok and r == true
+end
+
+-- (hc-melee-proto) a prototype look of the melee attack is on (Config.Battle.Feel.Melee.Style, client/MeleeLooks)
+function Atk.Style()
+	local M = Config.Battle and Config.Battle.Feel and Config.Battle.Feel.Melee
+	return M and M.Style ~= nil
+end
+
+-- (hc-melee-proto) how far apart this pet's attacks are by its catalog numbers, until two of its bites have been seen (Atk.Pace)
+function Atk.Every(a)
+	if a.every == nil then
+		local ok, s = pcall(function()
+			return BattleCatalog.UnitStats(Units.Def(a.info), num(a.level, 1), "Normal", { Evo = a.evo or 0 })
+		end)
+		a.every = ok and type(s) == "table" and num(s.Interval, false) or false
+	end
+	return a.every or nil
+end
+
+-- (hc-melee-proto) the round shadow under a battle pet
+function Atk.Shade(B, u, cf)
+	local AF = Mods.AttackFx
+	if AF and type(AF.Shade) == "function" and Atk.Style() then
+		pcall(AF.Shade, u.id, u.model, cf, groundOf(B, u))
+	end
 end
 
 -- (hc-melee-fix) where a pet on its run looks -> x, z (world) | nil (AttackFx.FaceAt)

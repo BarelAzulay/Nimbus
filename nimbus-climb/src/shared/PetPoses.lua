@@ -210,6 +210,9 @@ local BH = { In1 = 0.55, In2 = 0.36, Back1 = 0.42, Back2 = 0.32, Rebound = 0.26,
 local DASH_HOP = 0.5 -- studs: the default of Config.Battle.Feel.Melee.Hop (the pose stays pure: no Config here)
 -- (battle-feel gate) PetPoses.DashHop = the knob's studs (0..3), set by AttackFx.Dash before it schedules a DashIn; nil = DASH_HOP
 PetPoses.DashHop = nil
+-- (hc-melee-proto, PLAN_melee1.md 3.2 to 3.6) the shapes of a prototype look (client/MeleeLooks Poses: name -> fill(f, p, ranged, amp,
+-- reach, feet, base)), set by AttackFx from Config.Battle.Feel.Melee.Style; nil = the shapes of this file, as they are
+PetPoses.Look = nil
 local function dashHop()
 	local h = PetPoses.DashHop
 	if type(h) ~= "number" or h ~= h or h == math.huge or h == -math.huge then
@@ -750,6 +753,7 @@ local function newFrame()
 		raise = 0, back = 0, lift = 0, sway = 0,
 		haloY = 0, haloTilt = 0, haloSpin = 0, orbitSpin = 0,
 		lids = 0, still = 0,
+		blend = nil, -- (hc-melee-proto) a look's own BLEND_H (a high fast fall: the turn moves to the paws over more than one frame)
 		paw = nil, -- (Pitch 2 item 5) nil = the old turn about the root; true = about the paw line on the floor (pawBody)
 	}
 end
@@ -771,7 +775,7 @@ local function pawBody(f, rot, feet)
 	local paw = (f.pitch >= 0) and hind or front
 	-- the blend height: at least BLEND_H, and never so low that the paw it left dips back under the floor while the body
 	-- rises (a long body pitched far: its paw would stay on the floor and slide)
-	local blend = math.max(BLEND_H, 1.25 * paw * math.abs(sin(rad(f.pitch))))
+	local blend = math.max(f.blend or BLEND_H, 1.25 * paw * math.abs(sin(rad(f.pitch))))
 	local gw = 1 - clamp01(f.y / blend)
 	local piv = Vector3.new(0, -down * gw, ((f.pitch >= 0) and hind or -front) * gw)
 	local body = CFrame.new(f.x, f.y, f.z) * CFrame.new(piv) * rot * CFrame.new(-piv)
@@ -785,6 +789,10 @@ end
 -- the frame of plain numbers of `name` at p (Sample's arguments checked; `feet` handed on: the melee motion's weight)
 local function frameOf(name, p, ranged, amp, reach, feet)
 	local fn = POSES[name]
+	local base = fn
+	if PetPoses.Look and not (ranged == true) then
+		fn = PetPoses.Look[name] or fn -- (hc-melee-proto)
+	end
 	local f = newFrame()
 	p = tonumber(p) or 0
 	if p ~= p or p == math.huge or p == -math.huge then
@@ -810,7 +818,7 @@ local function frameOf(name, p, ranged, amp, reach, feet)
 		elseif reach ~= nil then
 			reach = math.max(0, math.min(PetPoses.LEAP_REACH_MAX, reach))
 		end
-		fn(f, p, ranged == true, math.max(1, math.min(PetPoses.LEAP_AMP_MAX, amp)), reach, feet)
+		fn(f, p, ranged == true, math.max(1, math.min(PetPoses.LEAP_AMP_MAX, amp)), reach, feet, base)
 	end
 	return f
 end

@@ -32,6 +32,10 @@ SCENES = {
     "s3_big_heavy": dict(
         title="Sunbeam Bear (evolved twice) bites a small frog", mode="Dungeon", my="sunbeam_bear", myEvo=2, level=20, floor=4,
         foe="puddle_frog", foeEvo=0, foeLevel=33, start=34, foeZ=-17, trainer=(23, 5), zoom=16, yaw=0, secs=7.0),
+    # (hc-melee-proto) the same fight from an angle: from behind, the trainer stands in front of a big pet
+    "s3_big_heavy_45": dict(
+        title="The big bear and the frog, from an angle", mode="Dungeon", my="sunbeam_bear", myEvo=2, level=20, floor=4,
+        foe="puddle_frog", foeEvo=0, foeLevel=33, start=34, foeZ=-17, trainer=(15, 18), zoom=16, yaw=32, pitch=14, secs=7.0),
     "s4_crowd": dict(
         STORM2, title="Eight pets on the Storm Titan at once", mode="Raid", boss="storm_titan",
         allies=[("maple_fox", 1), ("sunbeam_bear", 2), ("mallow_kitten", 1), ("aurora_fox", 2), ("biscuit_bear", 1),
@@ -69,7 +73,7 @@ SCENES = {
 PLAN = {
     1: ["s1_small_quick"],
     2: ["s2_big_titan_behind", "s2_big_titan_45", "s2_big_titan_30fps", "s2_big_titan_200ms"],
-    3: ["s3_big_heavy"],
+    3: ["s3_big_heavy", "s3_big_heavy_45"],
     4: ["s4_crowd"],
     5: ["s5_flurry"],
     6: ["s6_double", "s6_thorns"],
