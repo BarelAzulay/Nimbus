@@ -107,7 +107,9 @@ local function clientScenarios()
 			BC.HandleState("Snapshot", snap, id)
 		end
 		local function compare(label)
-			KC.advance(0.4) -- the render clock catches up with the last snapshot
+			-- the render clock catches up with the last snapshot, (hc-melee-fix F6) and the last bites land: a bitten unit's drawn HP waits for
+			-- the teeth (Melee.In 0.3 s after the Hit plays; a spectator draws over 0.2 s behind)
+			KC.advance(0.8)
 			local picture = sim:Snapshot().Units
 			local tally = T.tally(label)
 			local n = 0

@@ -76,8 +76,10 @@
 --     my pet with no press) gets its charge back: its impact lands up to LATE_MAX (0.35 s) after its event, and that
 --     special's own hits / Storm ticks due before the impact, the KOs they cause (Net.SpecialHold) and their units' drawn
 --     HP (Units.Hold) wait for it; a caster KO'd in its own late charge falls LAST_GASP after its impact. Other hits play
---     on time; the End is not held. (hc-melee-fix) A melee bite lands on the dash's clock and nothing else's: another attack in flight at
---     the same enemy never holds it (Net.Hold), the enemy's drawn HP, its number and its fall come with the teeth (Units.Owe). The inhale = SoundFx "Inhale" (Me.Inhale), its pitch rising to the release.
+--     on time; the End is not held. The inhale = SoundFx "Inhale" (Me.Inhale), its pitch rising to the release.
+--   * (hc-melee-fix) A melee bite lands on its own dash's clock and nothing else's: another attack in flight at the same enemy never
+--     holds it (Net.Hold: B.fxHold = shots, B.biteHold = bites, the KO and the End wait for both); the enemy's drawn HP, its shield, its
+--     number and its fall come with the teeth (Units.Owe). A boss's whole body flashes faintly, twice a second at most (Fx.HitFlash).
 --   * (battle-feel T3, the real server cast) a Cast event { at } starts the charge for ANY unit on its arrival (Atk.Cast ->
 --     AttackFx.Precharge, B.casts); its Special (+ at) hands the charge over with its travel given back up to TRAVEL_HOLD
 --     0.3 s (fxSpLate as above); my press's wait runs to the cast's end + CAST_WAIT; CastBreak / a KO / no Special by then
@@ -2271,9 +2273,9 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 	end
 	local d = (alpha >= 0.5 and type(b) == "table" and b) or (type(a) == "table" and a) or (type(b) == "table" and b) or nil
 	if d then
-		local hp, state = num(d.hp, u.hp), num(d.state, u.state)
+		local hp, state, owedShield = num(d.hp, u.hp), num(d.state, u.state), 0
 		if u.owed then
-			hp, state = Units.Owed(u, hp, state, (d == b) and sb.T or sa.T, now) -- (hc-melee-fix F6: hits that have not landed on the screen)
+			hp, state, owedShield = Units.Owed(u, hp, state, (d == b) and sb.T or sa.T, now) -- (hc-melee-fix F6: hits that have not landed on the screen)
 		end
 		-- (Task 11b) a late Special's hit (or a caster's last gasp) not landed yet: the drawn HP never drops under its
 		-- hold and the unit is not drawn down before it (Units.Hold); the snapshots already carry the new HP
@@ -2293,7 +2295,7 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 		u.state = state
 		u.target = d.target
 		u.meter = num(d.meter, 0)
-		u.shield = num(d.shield, 0)
+		u.shield = num(d.shield, 0) + owedShield
 		-- Phase 5: the team's lives, the wind-up bit, the bench
 		if d.lives ~= nil then
 			u.lives = num(d.lives, u.lives)
@@ -3865,19 +3867,25 @@ end
 
 -- (battle-feel T2) the seconds since the unit's last attack (the flurry's measured tempo; nil on its first)
 function Atk.Tempo(u, now)
-	local before = u.tempo
 	if u.atkAt then
 		u.tempo = now - u.atkAt
 	end
 	u.atkAt = now
-	-- (hc-melee-fix) its pace: the shorter of its last two (a walk to the next enemy is no slower biting)
-	u.pace = u.tempo and min(u.tempo, before or u.tempo) or nil
 	return u.tempo
+end
+
+-- (hc-melee-fix) how far apart a pet's bites land: the shorter of its last two gaps (a walk to the next enemy is no slower biting; an
+-- element attack in between is no bite). Its effects are gone before the next one (AttackFx K.BITE_CLEAR)
+function Atk.Pace(u, landAt)
+	local gap = u.biteAt and landAt > u.biteAt and landAt - u.biteAt or nil
+	local pace = gap and min(gap, u.biteGap or gap) or nil
+	u.biteAt, u.biteGap = landAt, gap
+	return pace
 end
 
 -- (battle-feel T2, spec decisions 1 + 3) a melee pet's dash in, bite and hop back (AttackFx.Dash), its run ending at
 -- `landAt` (os.clock): a pose only, the server keeps the pet at its rest spot (Damage.Standoff out). -> taken?
-function Atk.Dash(B, a, v, landAt)
+function Atk.Dash(B, a, v, landAt, element) -- (element: its element attack, not a bite)
 	local AF = Atk.Mod()
 	-- (hc-melee-fix F8) not Atk.Drives: a bite whose EFFECT found no room in the budget no longer sends the pet's next one back to
 	-- the old lunge; the dash is a pose
@@ -3887,8 +3895,8 @@ function Atk.Dash(B, a, v, landAt)
 	end
 	local now = os.clock()
 	a.floorY = groundOf(B, a) -- (the melee move is done on the floor: Atk.PoseOf)
-	local tempo = Atk.Tempo(a, now)
-	local ok, r = pcall(AF.Dash, a.id, Atk.Side(B, a), Atk.Side(B, v), landAt, now, { Mine = a.mine == true, Low = St.fxLow == true, Tempo = tempo, Pace = a.pace, Ground = a.floorY })
+	local ok, r = pcall(AF.Dash, a.id, Atk.Side(B, a), Atk.Side(B, v), landAt, now, { Mine = a.mine == true, Low = St.fxLow == true, Tempo = Atk.Tempo(a, now),
+		Pace = (not element) and Atk.Pace(a, landAt) or nil, Ground = a.floorY })
 	return ok and r == true
 end
 
@@ -4570,7 +4578,7 @@ function Atk.Element(B, ev, dueAt)
 	local dashed = false
 	if not u.ranged and list[1] then
 		local ex, ez = num(ev.x, u.x), num(ev.z, u.z)
-		dashed = Atk.Dash(B, u, list[1], dueAt)
+		dashed = Atk.Dash(B, u, list[1], dueAt, true)
 		if dashed and shape == "Circle" and ((ex - u.x) * (ex - u.x) + (ez - u.z) * (ez - u.z)) > 0.25 then
 			center = worldPoint(B, ex, u.centerY or 1.5, ez)
 		end
@@ -15286,26 +15294,27 @@ end
 -- plays), T (the snapshot that first has it: the next to come, Net.Snapshot) }, so many bites on one boss each fall on their own time
 function Units.Owe(B, ev, at)
 	local u = B.units[tonumber(ev.to) or -1]
-	local dmg = num(ev.dmg, 0)
-	if not u or ev.miss or dmg <= 0 then
+	local dmg, absorbed = num(ev.dmg, 0), num(ev.absorbed, 0)
+	if not u or ev.miss or dmg + absorbed <= 0 then
 		return
 	end
-	local rec = { ev = ev, dmg = dmg, at = at }
+	local rec = { ev = ev, dmg = dmg, absorbed = absorbed, at = at }
 	u.owed = u.owed or {}
 	u.owed[#u.owed + 1] = rec
 	B.owing = B.owing or {}
 	B.owing[#B.owing + 1] = rec
 end
 
--- the unit's HP and state as the screen has them at snapshot time T: what the server says + the hits still in the air
+-- the unit's HP and state as the screen has them at snapshot time T: what the server says + the hits still in the air; and what its
+-- shield is about to take (its dome stays up until the bite that breaks it)
 function Units.Owed(u, hp, state, T, now)
-	local list, sum = u.owed, 0
+	local list, sum, shield = u.owed, 0, 0
 	for i = #list, 1, -1 do
 		local rec = list[i]
 		if rec.done or now > rec.at + K.OWED_SLACK then
 			table.remove(list, i)
 		elseif rec.T and rec.T <= T + 1e-6 then
-			sum = sum + rec.dmg
+			sum, shield = sum + rec.dmg, shield + rec.absorbed
 		end
 	end
 	if #list == 0 then
@@ -15317,7 +15326,7 @@ function Units.Owed(u, hp, state, T, now)
 			state = (u.state ~= S_DOWN and u.state) or STATES.Idle or 0
 		end
 	end
-	return hp, state
+	return hp, state, shield
 end
 
 -- its Hit plays: the bar falls with the number

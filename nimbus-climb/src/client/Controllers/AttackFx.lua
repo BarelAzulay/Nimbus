@@ -335,6 +335,12 @@ local K = {
 	SPIKE_STEP = 0.04,
 	SPIKE_SIDE = { 95, 30 }, -- deg from the attack's direction: the first pair beside the enemy, the last one behind it (never in the biter)
 	SPIKE_LEAN = 0.16, -- rad: they lean away from the enemy
+	-- a body deeper than the floor marks' reach (a boss): its middle is far in, and what stood round it was hidden behind the pet that bit.
+	-- They come up along its front instead, the first pair just outside the pet's shoulders, the next WIDE_STEP x size further out
+	WIDE_DEEP = 0.6, -- studs
+	WIDE_OUT = { 1.1, 3.2 }, -- x size past the biter's body; the farthest the first pair stands, x size
+	WIDE_STEP = 0.9,
+	WIDE_FLAT = 0.15, -- how much of a ring's depth is left there
 	BITE_IN = 0.1, -- studs past the skin (the burst is born on the enemy, not in the teeth)
 	FOOT = { 0.3, 1.0 }, -- studs + x size: the floor marks and spikes stand this far past the skin at most, a small enemy's own middle
 	BITE_CHARGE_MIN = 0.03, -- s: a shorter wind-up shows no charge glow
@@ -3056,7 +3062,7 @@ local function addMeshLayer(eff, layer)
 				a = BITE.Arc((i - 0.5) / n * TAU)
 				lean = -UP:Cross(eff.Right * cos(a) + eff.Dir * sin(a))
 			end
-			local it = { Layer = layer, Color = c, S = S, Anchor = eff.Bitten and "Foot" or anchor, OffR = cos(a) * rad, OffD = sin(a) * rad, T0 = t0, Trans = trans, Stay = eff.Bitten }
+			local it = { Layer = layer, Color = c, S = S, Anchor = eff.Bitten and "Foot" or anchor, OffR = cos(a) * rad * (eff.Wide and 2 or 1), OffD = sin(a) * rad * (eff.Wide and K.WIDE_FLAT or 1), T0 = t0, Trans = trans, Stay = eff.Bitten }
 			if layer.Alive and m == "Melt" then
 				it.Move, it.Material, it.Trans, it.T1 = MOVE.Melt, Enum.Material.Glass, 0.15, min(eff.TailAt, t0 + (finite(layer.Seconds) and layer.Seconds or 1))
 				it.Rot = CFrame.Angles(pi / 2 - 0.2, hash(i, 42) * TAU, 0)
@@ -5117,7 +5123,7 @@ end
 
 function BITE.Round(eff, c, a, r)
 	a = BITE.Arc(a)
-	return c + eff.Right * (cos(a) * r) + eff.Dir * (sin(a) * r)
+	return c + eff.Right * (cos(a) * r) + eff.Dir * (sin(a) * r * (eff.Wide and K.WIDE_FLAT or 1))
 end
 
 -- once a frame, in refresh's place
@@ -5159,7 +5165,12 @@ function BITE.Refresh(eff)
 	end
 	eff.Dir, eff.Right, eff.Deep = dir, dir:Cross(UP), deep
 	eff.Hit, eff.Over, eff.Lifted, eff.CorePos = hit, hit, false, hit
-	eff.Foot = hit + dir * min(deep, K.FOOT[1] + K.FOOT[2] * eff.Size)
+	local reach = K.FOOT[1] + K.FOOT[2] * eff.Size
+	eff.Foot = hit + dir * min(deep, reach)
+	eff.Wide = deep > reach + K.WIDE_DEEP
+	if eff.Wide then
+		eff.Foot = hit + dir * (0.3 * eff.Size)
+	end
 	-- the claws cross it a little over the mouth, seen over the biter's head, never over its own
 	eff.ClawUp = min(0.9 * eff.Size, max(0.1, (top or hit.Y + 1) - hit.Y - 0.2))
 	eff.T[1] = hit
@@ -5199,6 +5210,8 @@ function BITE.Spikes(eff, key, look, n)
 	local side = eff.Targets[1]
 	local rec = side and bodyOf(side.Model)
 	local rad = max(0.9 * eff.Size, min(1.5 * eff.Size, rec and rec.X * rec.Scale + 0.2 or 0))
+	local own = bodyOf(eff.Src.Model)
+	local first = min(K.WIDE_OUT[2] * eff.Size, (own and own.X * own.Scale or 0) + K.WIDE_OUT[1] * eff.Size)
 	local pairs_ = floor(n / 2)
 	local root = key == "vfx_root"
 	for i = 1, n do
@@ -5208,7 +5221,14 @@ function BITE.Spikes(eff, key, look, n)
 		local a = math.rad(deg) * ((i % 2 == 0) and -1 or 1)
 		local out = eff.Right * sin(a) + eff.Dir * cos(a)
 		local tr = max(0, T.Impact - K.SPIKE_LEAD + K.SPIKE_STEP * share)
-		local it = look({ Move = BITE.Rise, T0 = tr, TR = tr, TS = T.Linger, T1 = min(eff.TailAt, T.Impact + K.SPIKE_STAY), Anchor = "Foot", OffR = sin(a) * rad, OffD = cos(a) * rad, Stay = true })
+		local offR, offD = sin(a) * rad, cos(a) * rad
+		if eff.Wide then -- (a boss: a row along its front, either side of the pet)
+			local way = (i % 2 == 0) and -1 or 1
+			offR, offD = way * (first + (k - 1) * K.WIDE_STEP * eff.Size), 0.1 * (k - 1) * eff.Size
+			out = eff.Right * way
+			tr = max(0, T.Impact - K.SPIKE_LEAD + K.SPIKE_STEP * (k - 1) / max(1, floor((n + 1) / 2) - 1))
+		end
+		local it = look({ Move = BITE.Rise, T0 = tr, TR = tr, TS = T.Linger, T1 = min(eff.TailAt, T.Impact + K.SPIKE_STAY), Anchor = "Foot", OffR = offR, OffD = offD, Stay = true })
 		local wob = (n > 1 and not root) and (hash(i, 23) - 0.5) * 0.2 or 0
 		it.Rot = CFrame.fromAxisAngle(UP:Cross(out), (root and 0.35 or K.SPIKE_LEAN) + wob) * CFrame.Angles(0, hash(i, 24) * TAU, 0)
 		BITE.Solid(eff, key, it)

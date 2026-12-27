@@ -489,6 +489,9 @@ local function fight(o)
 			x.slide = max(x.slide or 0, flat(at - x.last).Magnitude)
 		end
 		x.last, x.lastT = at, now
+		if x.floor and now >= e.due + 0.02 and not x.at then
+			x.at = at
+		end
 		if now >= e.due - 1e-6 and not x.onL then
 			x.onL = now
 		end
@@ -572,7 +575,7 @@ local function fight(o)
 			end
 		end
 		d.through = (v.last.cf.Position - a.last.cf.Position):Dot(dir) < 0
-		d.rest, d.boxes, d.dir = way.Magnitude, mine, dir
+		d.rest, d.boxes, d.dir, d.his = way.Magnitude, mine, dir, his
 		-- a moving target: it walks, or it is on a run of its own
 		local n = #v.frames
 		local speed = n > 8 and flat(V3(v.frames[n].x, 0, v.frames[n].z) - V3(v.frames[n - 8].x, 0, v.frames[n - 8].z)).Magnitude * log.fps / 8 or 0
@@ -711,6 +714,8 @@ end
 local LOOK_FIGHTS = {
 	{ tag = "looks_duel", mode = "Duel", my = "aurora_fox", foe = "biscuit_bear", foeZ = -17, looks = LOOKS, watch = true, secs = 55 },
 	{ tag = "looks_boss", mode = "Raid", my = "stormfang", myEvo = 2, boss = "storm_titan", start = 41, trainer = { 27, 5 }, looks = LOOKS, watch = true, secs = 53 },
+	-- (the owner's ice pet, evolved, on a boss: wide wings and a tail between the player and the bite)
+	{ tag = "looks_ice_boss", mode = "Raid", my = "aurora_fox", myEvo = 2, boss = "storm_titan", start = 41, trainer = { 27, 5 }, looks = { { "Frost", "Epic", 2 }, { "Nature", "Epic", 2 }, { "Earth", "Epic", 2 } }, watch = true, secs = 6 },
 	-- Graphics Low: the same rules (fewer pieces: the core, the burst and one more)
 	{ tag = "looks_low", mode = "Duel", my = "aurora_fox", foe = "biscuit_bear", foeZ = -17, looks = LOOKS, watch = true, secs = 16, low = true },
 }
@@ -1316,9 +1321,9 @@ end)
 
 -- one melee bite's watched pieces -> what is wrong with them
 local function faults(e, d, fps)
-	local out = { early = {}, late = {}, inside = {}, behind = {}, slide = {}, off = {} }
+	local out = { early = {}, late = {}, inside = {}, behind = {}, slide = {}, off = {}, hidden = {} }
 	local frame = 1 / fps
-	local core, near, burst = 0, huge, nil
+	local core, near, burst, seen, best = 0, huge, nil, 0, -huge
 	for _, x in ipairs(e.items) do
 		local f = x.first
 		if f then
@@ -1342,6 +1347,24 @@ local function faults(e, d, fps)
 			end
 			if x.kind == "Solid" and x.id == "Core" and x.onL and x.onL <= e.due + 0.06 + frame then
 				core = core + 1
+				-- (seen past the pet from behind, where the player stands: a spike / root of which a good part, 0.7 studs, is outside the biter's
+				-- outline, wings and tail with it, up to two thirds of its height; a claw is four studs and more wide)
+				if x.it.TR then
+					local lat = V3(-d.dir.Z, 0, d.dir.X)
+					local side = ((x.at or f.at) - d.mouth):Dot(lat)
+					local way = side < 0 and -1 or 1
+					local width = 0
+					for _, b in ipairs(d.boxes) do
+						if b.p.Y - b.hy < FLOOR + 0.67 * x.it.Base.Y * x.it.S then
+							width = max(width, way * (b.p - d.mouth):Dot(lat) + abs(b.r:Dot(lat)) * b.hx + abs(b.u:Dot(lat)) * b.hy + abs(b.l:Dot(lat)) * b.hz)
+						end
+					end
+					-- (the pet stands nearer to the player's camera than its bite, 25 studs away: it covers a fifth more)
+					local clear = way * side + 0.4 * x.it.Base.X * x.it.S - 1.2 * width
+					seen, best = seen + (clear > 0.7 and 1 or 0), max(best, clear)
+				else
+					seen = seen + 1
+				end
 			end
 			if x.kind == "Emitter" and x.fired and abs(x.fired - e.due) <= 0.03 + frame then
 				near = min(near, (f.at - d.mouth).Magnitude)
@@ -1359,17 +1382,19 @@ local function faults(e, d, fps)
 	end
 	if core == 0 then
 		out.late[1] = "no claw or spike on the bite"
+	elseif seen == 0 then
+		out.hidden = { fmt("%d pieces, all behind the pet (the best %.1f studs past it)", core, best) }
 	end
 	if not burst then
 		out.late[#out.late + 1] = "no burst on the bite"
 	end
-	out.near = near
+	out.near, out.clear = near, best
 	return out
 end
 
 S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
-	local sum, first = { n = 0, foe = 0, early = 0, late = 0, inside = 0, behind = 0, slide = 0, off = 0, far = 0, stale = 0 }, {}
-	local stale, beats = 0, 0
+	local sum, first = { n = 0, foe = 0, early = 0, late = 0, inside = 0, behind = 0, slide = 0, off = 0, far = 0, stale = 0, hidden = 0 }, {}
+	local stale, beats, least = 0, 0, huge
 	local seen, worst, lead = {}, 0, 0
 	for _, o in ipairs(LOOK_FIGHTS) do
 		local log = fight(o)
@@ -1411,9 +1436,9 @@ S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
 				local r = faults(e, d, log.fps)
 				sum.n, sum.foe = sum.n + 1, sum.foe + (mine and 0 or 1)
 				if mine then
-					seen[o.tag .. look] = not o.low or nil
+					seen[o.tag .. look] = (o.looks == LOOKS and not o.low) or nil
 				end
-				for _, k in ipairs({ "early", "late", "inside", "behind", "slide", "off" }) do
+				for _, k in ipairs({ "early", "late", "inside", "behind", "slide", "off", "hidden" }) do
 					if #r[k] > 0 then
 						sum[k] = sum[k] + 1
 						first[k] = first[k] or fmt("%s %s%s: %s", o.tag, look, mine and "" or " (the enemy's)", table.concat(r[k], ", "))
@@ -1427,6 +1452,7 @@ S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
 					first.far = first.far or fmt("%s %s: %.1f", o.tag, look, r.near)
 				end
 				worst = max(worst, r.near < huge and r.near or 0)
+				least = r.clear > -huge and min(least, r.clear) or least
 			end
 		end
 	end
@@ -1434,12 +1460,13 @@ S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
 	for _ in pairs(seen) do
 		n = n + 1
 	end
-	T.info("mf fx looks", fmt("%d bites watched (%d the enemy's), %d of %d looks of mine; with a piece away from the pet before L - 0.12 s: %d (up to %.2f s); nothing on the bite: %d; the burst over 1 stud from the mouth: %d (worst %.1f); a piece born in the biter: %d, behind its nose: %d; sliding on the floor: %d; a trail off the pet: %d; the last bite's pieces still up on the next run: %d of %d (up to %.2f s)",
-		sum.n, sum.foe, n, 2 * #LOOKS, sum.early, lead, sum.late, sum.far, worst, sum.inside, sum.behind, sum.slide, sum.off, sum.stale, beats, stale))
+	T.info("mf fx looks", fmt("%d bites watched (%d the enemy's), %d of %d looks of mine; with a piece away from the pet before L - 0.12 s: %d (up to %.2f s); nothing on the bite: %d; the burst over 1 stud from the mouth: %d (worst %.1f); a piece born in the biter: %d, behind its nose: %d; sliding on the floor: %d; a trail off the pet: %d; the last bite's pieces still up on the next run: %d of %d (up to %.2f s); every spike hidden behind the pet: %d (the least seen: %.1f studs past it)",
+		sum.n, sum.foe, n, 2 * #LOOKS, sum.early, lead, sum.late, sum.far, worst, sum.inside, sum.behind, sum.slide, sum.off, sum.stale, beats, stale, sum.hidden, least))
 	T.check(n == 2 * #LOOKS, "mf fx looks: (setup) every element x rarity bit the small enemy and the boss", fmt("%d of %d", n, 2 * #LOOKS))
 	T.check(sum.early == 0, "mf fx looks: G4 no look shows a piece on the enemy or on the way before L - 0.12 s", fmt("%d bites; %s", sum.early, tostring(first.early)))
 	T.check(beats > 100 and sum.stale == 0, "mf fx looks: G4 ... nor one left of the bite before it once the pet runs again", fmt("%d of %d; %s", sum.stale, beats, tostring(first.stale)))
 	T.check(sum.late == 0, "mf fx looks: G4 ... its claws / spikes and its burst are there on the bite", fmt("%d bites; %s", sum.late, tostring(first.late)))
+	T.check(sum.hidden == 0, "mf fx looks: F5 ... and one of them at least is seen past the pet from behind", fmt("%d bites; %s", sum.hidden, tostring(first.hidden)))
 	T.check(sum.far == 0, "mf fx looks: G4 ... within 1 stud of the mouth", fmt("%d bites; %s", sum.far, tostring(first.far)))
 	T.check(sum.inside == 0, "mf fx looks: G4 ... no piece is born inside the biter", fmt("%d bites; %s", sum.inside, tostring(first.inside)))
 	T.check(sum.behind == 0, "mf fx looks: F5 ... nor behind its nose", fmt("%d bites; %s", sum.behind, tostring(first.behind)))
