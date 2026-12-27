@@ -179,18 +179,19 @@ end
 function C.DashIn(f, p, _, _, reach, feet)
 	reach = reach or 1.5
 	local dip, lift = num(feet, "Dip", 0), num(feet, "Lift", 0)
+	local slam = lift > 0 and -12 or -23 - dip -- (up on a tall enemy its mouth leads, not its brow)
 	local u = seg(p, 0, RUN)
 	if p < RUN then
 		f.z = -reach * (0.92 * u + 0.08 * smooth(u))
 		-- (the top a little past the middle: it hangs, then it slams)
 		f.y = lift * smooth(u) + studs(leapH(reach, feet), feet) * sin(PI * u ^ 1.15)
-		f.pitch = keys(u, { 0, 24, 0.16, 25, 0.55, 3, 0.82, -23, 1, -28 - dip })
+		f.pitch = keys(u, { 0, 24, 0.16, 25, 0.55, 3, 0.82, -20, 1, slam })
 	else
 		-- one strong chomp, and a shake of the head with it
 		local q = seg(p, RUN, 1)
 		f.z = -reach
 		f.y = lift
-		f.pitch = keys(q, { 0, -28 - dip, 0.4, -4 - 0.6 * dip, 0.7, -17 - 0.6 * dip, 1, -4 })
+		f.pitch = keys(q, { 0, slam, 0.4, -3 - 0.6 * dip, 0.7, 0.6 * slam, 1, -3 })
 		f.yaw = 7 * sin(2 * PI * q) * (1 - q) * num(feet, "Side", 1)
 		f.roll = 5 * sin(2 * PI * q) * (1 - q) * num(feet, "Side", 1)
 	end
@@ -299,7 +300,7 @@ function S.DashIn(f, p, _, _, reach, feet)
 	local u = seg(p, 0, RUN)
 	local top, back = rise(feet), studs(PULL, feet)
 	local up = lift > top + studs(0.6, feet) -- (a tall enemy: down first, then up at its chest, as a swallow)
-	local stoop = up and 4 or -18 - dip
+	local stoop = up and -11 or -17 - dip
 	local side = num(feet, "Side", 1)
 	if p < RUN then
 		local e = 0.62 * u + 0.38 * u * u
@@ -307,7 +308,7 @@ function S.DashIn(f, p, _, _, reach, feet)
 		local mid = up and max(-studs(0.35, feet), top - studs(1.7, feet)) or top + studs(0.25, feet)
 		f.y = (1 - u) * (1 - u) * top + 2 * u * (1 - u) * mid + u * u * lift
 		f.x = swing(reach, feet) * sin(PI * u)
-		f.pitch = up and keys(u, { 0, 15, 0.3, -20, 0.55, -8, 0.82, 20, 1, stoop }) or keys(u, { 0, 15, 0.2, 2, 0.55, -24, 1, stoop })
+		f.pitch = up and keys(u, { 0, 15, 0.3, -20, 0.55, -4, 0.8, 19, 1, stoop }) or keys(u, { 0, 15, 0.2, 2, 0.55, -24, 1, stoop })
 		f.roll = -side * keys(u, { 0, 0, 0.28, 24, 0.75, -16, 1, 0 })
 	else
 		local q = seg(p, RUN, 1)

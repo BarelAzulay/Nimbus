@@ -4800,11 +4800,15 @@ local function solve(d, now, F, dt)
 	if rec then
 		local a, face = loadModule(Client, "PetBody").Angle(yaw, dx, dz), d.Face
 		local wide, thin = K.AIM_MOUTH / sc, 0.05 / sc
-		skin = skinAt(rec, a, (d.MouthY - ty) / sc, wide, body, true) * sc
+		local most = huge
+		if BITE.Now and rec.N == loadModule(Client, "PetBody").BOSS_BANDS then
+			most = rec.Y0 + (rec.N - 1) * rec.DY -- (hc-melee-proto: a flyer's brow is over the highest row the bosses were read to: that row stands for it)
+		end
+		skin = skinAt(rec, a, min(most, (d.MouthY - ty) / sc), wide, body, true) * sc
 		stand = d.MouthF + skin - min(K.AIM_SOFT, 1.5 * max(0, d.Front - d.MouthF))
 		for i = 1, #face, 2 do
 			local behind = d.Front - face[i]
-			local r = skinAt(rec, a, (face[i + 1] - ty) / sc, behind < 0.02 and wide or thin, body)
+			local r = skinAt(rec, a, min(most, (face[i + 1] - ty) / sc), behind < 0.02 and wide or thin, body)
 			if r then
 				stand = max(stand, face[i] + r * sc - min(K.AIM_SOFT, 1.5 * behind))
 			end
