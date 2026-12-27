@@ -1120,7 +1120,8 @@ local function clientScenarios()
 				-- (the caster is already leaping: measured from the standing target; the sim: the line runs Past = 3 studs through it, from 8 behind the caster's spot)
 				local from = eff.Line.From - eff.S
 				local flatFrom = Vector3.new(from.X, 0, from.Z)
-				local toTarget = eff.T[1] - eff.Line.From
+				-- (hc-melee-swoop: where it stands, not where it is drawn: a frog bitten in the middle of its own shot is knocked back 0.7 now)
+				local toTarget = Vector3.new(foes[1].x, eff.T[1].Y, foes[1].z) - eff.Line.From
 				local back = math.sqrt((special.x - special.x0) ^ 2 + (special.z - special.z0) ^ 2)
 				T.check(near(back, 8, 0.2) and flatFrom:Dot(eff.Dir) < 0 and near(Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude, special.length - 3, 0.5), "evo forms: the line starts behind the caster in WORLD space, 8 studs back", fmt("%.2f back, %.2f to the target of %.2f", back, Vector3.new(toTarget.X, 0, toTarget.Z).Magnitude, special.length))
 				T.check(near(eff.Line.Length, special.length, 1e-6) and near(eff.Line.Width, special.width, 1e-6), "evo forms: its length and width are the event's", fmt("%s / %s", tostring(eff.Line.Length), tostring(eff.Line.Width)))

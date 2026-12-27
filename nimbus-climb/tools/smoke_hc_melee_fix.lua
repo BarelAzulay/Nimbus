@@ -1086,6 +1086,15 @@ local function jumpsOf(log, r)
 				if f.dash and f.t >= f.dash.RunAt and f.t <= f.dash.RunAt + 0.12 then
 					top = max(top, topSpeed(u, "DashIn", way, f.dash)) -- (the dive has begun, under the name of the load it fades out of)
 				end
+				if f.name == "Shoot" or prev.name == "Shoot" or (f.name == "Windup" and not f.dash) then
+					-- (hc-melee-swoop: bitten in the middle of its own shot, it is knocked back on top of it: as fast as its Hurt and its shot together)
+					for _, d in ipairs(log.dashes) do
+						if d.to == u.id and f.t > d.land and f.t < d.land + PP.HURT_SECS + 0.07 then
+							top = top + topSpeed(u, "Hurt", way, nil)
+							break
+						end
+					end
+				end
 				if u.glide and f.t < u.glide then
 					top = max(top, 24) -- (its special took it off its dive: it glides home into it at 22 studs a second, AttackFx K.GLIDE)
 				end
