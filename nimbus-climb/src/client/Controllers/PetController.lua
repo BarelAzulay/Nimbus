@@ -217,15 +217,16 @@ local F5 = {
 	CHANNEL = 1.2, -- no pet within this many studs of the owner's centre line (the camera sees the player)
 	DIAG = 0.35, -- the front row tucks in by this share of the smaller half width
 	SEP_GAP = Config.Pets.Space.Pets, -- studs the separation keeps between two pets
-	-- (hc-pets1) in a dungeon run the pets walk at the owner's sides (from the owner's front), out of the middle of the small
-	-- rooms' picture: the biggest right, another left, a third left beside that one, a little ahead so it stays in the picture
+	-- (hc-pets1) in a dungeon run the pets walk at the owner's sides (mine: from the way my camera looks, PetSpace.View, so none
+	-- comes between the camera and me; another player's: from their front), out of the middle of the small rooms' picture: the biggest right, another left, a third left beside that one, a little ahead so it stays in the picture
 	RUN_ANGLE = math.rad(100),
 	RUN_ANGLE_OUT = math.rad(80),
 	RUN_UP = 1.1, -- studs over the root there (about chest height)
-	RUN_HEAD = 5, -- 1/s: there the formation turns with the owner's look (the camera's), also while they walk
+	RUN_HEAD = 5, -- 1/s: there the pets turn with the owner's look, also while they walk
 	RUN_LEAD = 0.2, -- s of the owner's velocity (LEAD_H elsewhere): they keep at the sides, else they fall back toward the camera
 	RUN_HOLD = 0.8, -- s after a run ended before the pets grow back (Again / Next floor starts the next run by then)
 	SIZE_RATE = 4, -- 1/s: how fast the drawn size changes
+	SIZE_STEP = 0.03, -- ... drawn in steps of this much of the built size (Model:ScaleTo touches every part)
 	DEFAULT_W = 3.2, -- width of a pet whose model is not measured yet (the stage-0 median)
 	UP = { -- studs above the HumanoidRootPart per slot (n pets): about head height, the back pet a little higher
 		[1] = { 2.3 },
@@ -456,20 +457,31 @@ function PetController.RunFormation(f, widths)
 		end
 		return a < b
 	end)
-	local last = {} -- [side] = { reach, half width } of its outermost pet
+	local last = {} -- [side] = its outermost pet so far
 	for k, i in ipairs(byWidth) do
 		local p = f.pets[i]
 		local sign = (k == 1 or k % 2 == 0 and k > 3) and 1 or -1
-		local half = widths[i] / 2
-		local angle = sign * (last[sign] and F5.RUN_ANGLE_OUT or F5.RUN_ANGLE)
-		local reach = p.edge and PetSpace.Stand(p.edge, angle, PetController.SizeFor(f, p)) or F5.OWNER_R + F5.GAP_OWNER + half
-		if last[sign] then
-			reach = math.max(reach, last[sign][1] + last[sign][2] + F5.SEP_GAP + half)
-		end
-		last[sign] = { reach, half }
-		out[i] = { reach * sin(angle), -reach * cos(angle) }
+		p.r = widths[i] / 2
+		p.runAngle, p.runIn = sign * (last[sign] and F5.RUN_ANGLE_OUT or F5.RUN_ANGLE), last[sign]
+		last[sign] = p
+		local x, z = P4.runPlace(p, 0, 1)
+		out[i] = { x, z }
 	end
 	return out
+end
+
+-- ... and pet p's way from the owner to its slot there, now: `yaw` = the way it counts from, side = -1: mirrored. Its edge
+-- toward the owner stays Space.Gap clear however the two turn; a third pet stands outside the one beside the owner (runIn)
+function P4.runPlace(p, yaw, side)
+	local a = yaw - p.runAngle * side
+	local ux, uz = -sin(a), -cos(a)
+	local reach = F5.OWNER_R + F5.GAP_OWNER + (p.edge and PetSpace.Edge(p.edge, p.yaw, -ux, -uz, p.k) or p.r)
+	local q = p.runIn
+	if q then
+		local _, _, inner = P4.runPlace(q, yaw, side)
+		reach = math.max(reach, inner + q.r + F5.SEP_GAP + p.r)
+	end
+	return ux * reach, uz * reach, reach
 end
 
 ----------------------------------------------------------------------
@@ -685,6 +697,7 @@ local function newFollower(player)
 		index = 0,
 		downed = false,
 		small = false, -- (hc-pets1) the pets are drawn at their dungeon size (P4.runSize)
+		view = {}, -- (hc-pets1: PetSpace.View, my own pets)
 		smallUntil = 0,
 		established = false,
 		-- bug batch 2 #7: the owner's Humanoid and the sitting row (SIT)
@@ -1291,6 +1304,16 @@ function P4.runSize(f, now)
 	end
 end
 
+-- (hc-pets1) the way a run's slots count from (yaw, side): my own camera's; another player's own look
+function P4.runView(f, dt)
+	if f.small and f.isLocal then
+		PetSpace.View(f.view, dt)
+		return f.view.Yaw, f.view.Side
+	end
+	f.view.Yaw = nil
+	return f.headYaw, 1
+end
+
 -- (hc-pets1) the way from the owner to a pet's slot (wx, wz), turned about the owner to the nearest free place when the
 -- slot is inside a wall; my own pets and other players' near ones
 function P4.offWall(f, p, now, dt, rootPos, wx, wz)
@@ -1308,7 +1331,7 @@ function P4.offWall(f, p, now, dt, rootPos, wx, wz)
 		params.FilterDescendantsInstances = { f.char, petsFolder }
 	end
 	local reach = sqrt(wx * wx + wz * wz)
-	local turn = PetSpace.Turn(p.wall, now, dt, rootPos, wx / reach, wz / reach, reach, p.half and p.half * p.k or p.r, params, f.walls)
+	local turn = PetSpace.Turn(p.wall, now, dt, rootPos, wx / reach, wz / reach, reach, p.half and p.half * p.k or p.r, params, f.walls, f.view.Yaw or f.headYaw)
 	if turn == 0 then
 		return wx, wz
 	end
@@ -1336,7 +1359,7 @@ function P4.fitSize(f, p, dt)
 		end
 	end
 	p.k = k
-	if p.shown ~= k then
+	if p.shown ~= k and (k == want or abs(k - p.shown) >= F5.SIZE_STEP) then
 		p.shown = k
 		pcall(PetBuilder.Resize, p.model, k)
 		p.lift = clamp((p.height * k - 2.7) * 0.35, -0.4, 0.6)
@@ -1747,6 +1770,7 @@ local function stepFollower(f, dt, now, viewPos)
 	-- parks only during a room's fight (InFight) and the hand-over after it (P4.parkWanted)
 	if P4.parkWanted(f) then
 		setVisible(f, false)
+		f.view.Yaw = nil
 		return
 	end
 	if f.isLocal then
@@ -1856,6 +1880,7 @@ local function stepFollower(f, dt, now, viewPos)
 		flapBase = flapCap
 	end
 	local compact = 1 - 0.45 * downK -- downed owners keep their pets close
+	local viewYaw, viewSide = P4.runView(f, dt)
 	local lead = f.small and F5.RUN_LEAD or LEAD_H
 	local leadX, leadZ = vx * lead, vz * lead
 	local leadY = clamp(f.vy * LEAD_V, -1, 1.5)
@@ -1917,6 +1942,9 @@ local function stepFollower(f, dt, now, viewPos)
 			local bob = sin(now * p.bobRate + p.phase) * p.bobAmp * (1 - 0.5 * downK)
 			local sway = sin(now * p.swayRate + p.phase2) * p.swayAmp
 			local wx, wz = rx * p.side - fx * p.back, rz * p.side - fz * p.back
+			if f.small and p.runAngle then
+				wx, wz = P4.runPlace(p, viewYaw, viewSide)
+			end
 			if not sitting then
 				wx, wz = P4.offWall(f, p, now, dt, rootPos, wx, wz)
 			end

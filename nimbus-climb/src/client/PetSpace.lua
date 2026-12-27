@@ -16,14 +16,20 @@
 --                                              looks rests; angle = radians from the player's front (+ = to the right)
 --   PetSpace.Push(x, z, px, pz, need, fx, fz) -> x, z moved straight out to `need` studs from (px, pz) when nearer (exactly
 --                                              on it: along fx, fz)
---   PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team) -> radians to turn the pet's place about the
+--   PetSpace.View(v, dt)                      -- once a frame: v.Yaw = the way my camera looks (eased), v.Side = 1 | -1: my pets'
+--                                              places in a fight and in a run go by it, not by the way I face, so they stand left
+--                                              and right in the picture and never between the camera and me. A place `angle` from
+--                                              the front is at v.Yaw - angle * v.Side; a quick look back mirrors the places
+--                                              (Side) instead of sending every pet half round me
+--   PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team, yaw) -> radians to turn the pet's place about the
 --                                              player so it is not inside a wall, nor (then) where another pet of the team
---                                              stands (w = the pet's own small state table, {}; team = the list of them)
+--                                              stands (w = the pet's own small state table, {}; team = the list of them; the way
+--                                              toward `yaw`, the picture's far side, is tried first)
 --   PetSpace.RunScale(size[, natural])        -> the Dungeon's build scale of a pet `size` studs big at scale 1 that would be
 --                                              drawn at `natural` (1 a follower, 1.3 in a fight): never bigger than natural
 --   PetSpace.InRun(player) -> bool            the player is in a dungeon run (the attribute InBattle = a run id "D12")
 --   PetSpace.Rays                             -- rays sent so far (for the checks)
--- Per frame: numbers only (no tables, no instances); a wall look is one ray (a blocked pet: up to 19), WALL_HZ times a second and pet.
+-- Per frame: numbers only (no tables, no instances); a wall look is two rays (a blocked pet: up to 20), WALL_HZ times a second and pet.
 -- Plain Lua 5.1-compatible syntax only.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -49,6 +55,9 @@ local DIRS = 16
 local WALL_HZ = 5 -- wall looks a second and pet
 local WALL_LIFT = 1 -- studs over the player's root: over benches and low steps
 local TURN_RATE = 4 -- how fast a pet goes round to its free place (1/s)
+local VIEW_RATE = 7 -- how fast the places follow my camera (1/s)
+local VIEW_SLACK = 0.17 -- radians the camera may look aside before they follow: small looks leave the pets where they are
+local VIEW_FLIP = 1.75 -- radians the places may be behind the camera before they are mirrored
 -- the places tried when a pet's own is in a wall: the nearest turn first
 local TURNS = {}
 for i = 1, 9 do
@@ -155,6 +164,23 @@ function PetSpace.Push(x, z, px, pz, need, fx, fz)
 	return px + dx * s, pz + dz * s
 end
 
+function PetSpace.View(v, dt)
+	local cam = workspace.CurrentCamera
+	local rv = cam and cam.CFrame.RightVector -- (level also when the camera looks straight down)
+	local yaw = rv and atan2(-rv.Z, rv.X) or v.Yaw or 0
+	if not v.Yaw then
+		v.Yaw, v.Side = yaw, 1
+		return
+	end
+	local d = (yaw - v.Yaw + math.pi) % TAU - math.pi
+	if abs(d) > VIEW_FLIP then
+		v.Yaw, v.Side = v.Yaw + math.pi, -v.Side
+		d = d > 0 and d - math.pi or d + math.pi
+	end
+	d = d - max(-VIEW_SLACK, min(VIEW_SLACK, d))
+	v.Yaw = (v.Yaw + d * (1 - exp(-VIEW_RATE * dt))) % TAU
+end
+
 ----------------------------------------------------------------------
 -- Walls
 ----------------------------------------------------------------------
@@ -176,11 +202,17 @@ local function room(origin, dx, dz, reach, half, params)
 	return hit.Distance - len
 end
 
-function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team)
+function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team, yaw)
 	if now >= (w.At or 0) then
 		w.At = now + 1 / WALL_HZ
 		origin = origin + Vector3.new(0, WALL_LIFT, 0)
+		-- (the sign that turns this place toward `yaw`, the picture's far side)
+		local far = cos(yaw) * dirX - sin(yaw) * dirZ > 0 and -1 or 1
 		local best = room(origin, dirX, dirZ, reach, half, params)
+		if best == 0 then
+			-- ... and beside it, on the camera's side: a wall at my back that the first look runs along
+			best = room(origin + Vector3.new(dirX * reach, 0, dirZ * reach), dirZ * far, -dirX * far, 0, half, params)
+		end
 		local want = 0
 		if best < 0 then
 			local wx, wz, nx, nz = hitX, hitZ, hitNX, hitNZ
@@ -195,7 +227,7 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team
 					local o = team[i]
 					if o ~= w and o.X then
 						local ox, oz = o.X - x * reach, o.Z - z * reach
-						r = min(r, sqrt(ox * ox + oz * oz) - o.Half - half)
+						r = min(r, (sqrt(ox * ox + oz * oz) - o.Half - half) * 0.4) -- (in a tight corner rather two wing tips together than one in the wall)
 					end
 				end
 				if r > best + 0.05 then
@@ -206,7 +238,7 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team
 			-- where it already stands first, so it never swaps sides on the spot
 			if not (w.Want and w.Want ~= 0 and try(w.Want)) then
 				for i = 1, #TURNS do
-					if try(TURNS[i]) then
+					if try(TURNS[i] * far) then
 						break
 					end
 				end
