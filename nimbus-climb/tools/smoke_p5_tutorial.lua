@@ -112,7 +112,7 @@ local function serverScenarios()
 		local floorOne = BC and BC.DungeonFloors and BC.DungeonFloors[1] and BC.DungeonFloors[1].Name or "Mossy Cellar"
 		T.eq(s[11].Text, "Your pets make the money! Tap Home, build your free Pet Garden, then press E on a pet bed to put a pet in it.", "p5ui: 11 'garden' text")
 		T.eq(s[12].Text, "Garden pets roam your yard, eat at the Food Bowl and poop Cloud Cash. Only you can scoop it: walk over it!", "p5ui: 12 'coins' text")
-		T.eq(s[13].Text, "Tap Home and build the Berry Farm, then the Food Machine: the farm grows berries, the machine makes them XP!", "p5ui: 13 'machine' text")
+		T.eq(s[13].Text, "Tap Home and build the Berry Farm, then the Food Machine: the farm grows berries, the machine turns them into XP!", "p5ui: 13 'machine' text")
 		T.eq(s[14].Text, "Press E at the Food Machine and press Feed: your berries become XP. At level " .. evo .. " your pet can EVOLVE!", "p5ui: 14 'feed' text (level " .. evo .. ")")
 		T.check(s[16].Text:find("a fighter and 2 helpers", 1, true) ~= nil and s[16].Text:find("Auto-fill best", 1, true) ~= nil and s[16].Text:find("tap a slot", 1, true) ~= nil, "p5ui: 16 'team' says a fighter and 2 helpers, tap a slot, Auto-fill best")
 		T.check(s[17].Title == "Into the Dungeon!" and s[17].Hint == "Clear the first room of Dungeon floor 1" and s[17].Text:find("Floor 1, the " .. floorOne, 1, true) ~= nil
