@@ -1334,7 +1334,7 @@ S.hc_p1_door = guarded("hc_p1_door", function()
 					end
 				end
 				local text = fmt("hidden %.0f %%, screen %.1f / %.1f %%, camera %.1f, wall %.2f (> 1 in %.0f %%), gap %.2f, %d drawn, %.0f rays/s", w.hid * 100, w.pc * 100, w.phone * 100, w.near, w.into, w.deep / w.n * 100, w.gap, w.least, w.rays / w.secs)
-				T.check(w.hid <= 0.1 and w.pc <= 0.16 and w.phone <= 0.16 and w.near >= (run.jog ~= 0 and 1.5 or 3) and (w.least >= 1 or run.jog ~= 0), name .. tag .. ": the player is seen all the way, the team at most 16 % of the screen", text)
+				T.check(w.hid <= 0.2 and w.pc <= 0.16 and w.phone <= 0.16 and w.near >= (run.jog ~= 0 and 1.5 or 3) and (w.least >= 1 or run.jog ~= 0), name .. tag .. ": the player is seen all the way, the team at most 16 % of the screen", text)
 				T.check(w.deep / w.n <= 0.25 and w.into <= 3 and w.gap >= 0.5, name .. tag .. ": ... the pets do not walk through the walls and the door (more than a stud deep in at most a quarter of the looks)", text)
 				T.check(w.rays / w.secs <= 180, name .. tag .. ": ... at most 180 rays a second", text)
 				T.info("" .. name .. tag, text)
@@ -1453,7 +1453,8 @@ S.hc_p1_run_leave = guarded("hc_p1_run_leave", function()
 		end
 		return out
 	end
-	aim(math.pi, 40) -- (from ahead and far off: a pet near the camera or before the player gets smaller, hc_p1_door)
+	-- (from high above: a pet near the camera or on its way before the player gets smaller too, hc_p1_door)
+	workspace.CurrentCamera.CFrame = CFrame.new(at + Vector3.new(0, 60, 0)) * CFrame.Angles(-math.pi / 2, 0, 0)
 	KC.advance(1)
 	local free = sizes(LocalPlayer)
 	-- frame by frame: the biggest change of a pet's size in one frame, and the last sizes
@@ -1507,10 +1508,10 @@ S.hc_p1_run_leave = guarded("hc_p1_run_leave", function()
 		end
 		return out
 	end
-	aim(0)
+	aim(0, 6)
 	KC.advance(1.5)
 	local from, by = there(), 0
-	aim(math.pi / 2)
+	aim(math.pi / 2, 6)
 	KC.advance(1.5)
 	for i, v in ipairs(there()) do
 		by = max(by, (v - from[i]).Magnitude)

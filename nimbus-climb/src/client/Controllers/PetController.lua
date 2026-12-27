@@ -1426,8 +1426,9 @@ function P4.fitSize(f, p, dt)
 		if p.wall.Free then
 			fit = math.min(fit or p.wall.Free, p.wall.Free)
 		end
-		if fit and fit < want * P4.radius(p) then
-			want = clamp(math.floor(fit / P4.radius(p) / F5.SIZE_STEP) * F5.SIZE_STEP, F5.WAITS, want)
+		local reach = P4.radius(p) * (f.tight and 1 or 0.75) -- (in the open a wing tip may: a pet at its own place keeps its size)
+		if fit and fit < want * reach then
+			want = clamp(math.floor(fit / reach / F5.SIZE_STEP) * F5.SIZE_STEP, F5.WAITS, want)
 		end
 		if f.tight or want < p.k and want < PetController.SizeFor(f, p) then
 			rate = F5.SIZE_QUICK
