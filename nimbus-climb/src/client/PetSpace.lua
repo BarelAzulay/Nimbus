@@ -33,11 +33,14 @@
 --                                              drawn at `natural` (1 a follower, 1.3 in a fight): never bigger than natural
 --   PetSpace.InRun(player) -> bool            the player is in a dungeon run (the attribute InBattle = a run id "D12")
 --   PetSpace.Rays                             -- rays sent so far (for the checks)
---   PetSpace.Tight(q, now, origin, vx, vz, params) -> bool   in a run: there is less than Dungeon.Tight.Width from wall to wall where
---                                              the player stands or is about to walk (q = the follower's own small table). It goes by the
---                                              walls alone, so turning the camera never changes it
---   PetSpace.Fan(fan, now, origin, params)    -- a tight place's walls as the player sees them: FAN looks all round, again when they walked
---                                              on or after FAN_HOLD s; the pets' places are worked out from it without more rays
+--   PetSpace.Tight(q, now, origin, vx, vz, params, fan) -> bool   in a run: there is less than Dungeon.Tight.Width from wall to wall where
+--                                              the player stands or is about to walk (q = the follower's own small table), and it stays
+--                                              so until there is an open circle close by (OPEN; a corridor's bend has none, though no
+--                                              two walls face each other in its corner). It goes by the walls alone, so turning the
+--                                              camera never changes it
+--   PetSpace.Fan(fan, now, origin, params)    -- a tight place's walls as the player sees them: FAN looks all round, again when it is
+--                                              Old (they walked on, or FAN_HOLD s went by); the pets' places are worked out from it
+--                                              without more rays
 --   PetSpace.Free(fan, x, z) -> studs         how far a pet whose middle is there may reach before it is in a wall (< 0: in one)
 --   PetSpace.Fits(x, y, z, other) -> studs     how far a pet whose middle is there may reach: Tight.Eye short of my camera, and clear of
 --                                              the camera's view of my character, another player's pet (other) also clear of my body (nil: no camera or character)
@@ -73,6 +76,8 @@ local TURN_RATE = 4 -- how fast a pet goes round to its free place (1/s)
 local TIGHT = RUN.Tight
 local TIGHT_HZ = 8 -- looks a second for a tight place, and how long one counts
 local TIGHT_HOLD = 1.2
+local OPEN = 6 -- it goes on until there is an open circle this big (its radius) ...
+local OPEN_FAR = 8 -- ... with its middle at most so many studs from the player
 local FAN = 24 -- looks all round in a tight place ...
 local FAN_LEN = 16 -- ... this far,
 local FAN_STEP = 2.5 -- ... again after the player went so many studs, or so many seconds
@@ -259,26 +264,36 @@ function PetSpace.Fits(x, y, z, other)
 	return fit
 end
 
-function PetSpace.Fan(fan, now, origin, params)
+function PetSpace.Old(fan, now, origin)
 	local gx, gz = origin.X - (fan.X or 1e9), origin.Z - (fan.Z or 1e9)
-	if gx * gx + gz * gz < FAN_STEP * FAN_STEP and now < fan.At then
-		return
-	end
-	params_ = params
-	fan.X, fan.Z, fan.At = origin.X, origin.Z, now + FAN_HOLD
-	local near = FAN_LEN
-	origin = origin + Vector3.new(0, WALL_LIFT, 0)
+	return gx * gx + gz * gz >= FAN_STEP * FAN_STEP or now >= fan.At
+end
+
+-- the looks all round from `origin`
+local function lookRound(fan, origin, again)
+	local near, nx, nz = FAN_LEN, 0, 0
 	for i = 1, FAN do
 		local dx, dz = sin(i / FAN * TAU), cos(i / FAN * TAU)
 		local d = clear(origin, dx, dz, FAN_LEN)
 		if d < near or i == 1 then
-			near, fan.Near = d, i / FAN * TAU
+			near, fan.Near, nx, nz = d, i / FAN * TAU, hitNX or 0, hitNZ or 0
 		end
 		local wall = hitX ~= nil
 		fan[i] = wall and hitX or origin.X + dx * FAN_LEN
 		fan[FAN + i] = wall and hitZ or origin.Z + dz * FAN_LEN
 		fan[2 * FAN + i] = wall
 	end
+	if near < BALL and not again then
+		-- (the player leans on a wall: a ball that starts in it does not see it, the looks along it went through; once more from off it)
+		local off = BALL + 0.1 - near
+		lookRound(fan, origin + Vector3.new(nx * off, 0, nz * off), true)
+	end
+end
+
+function PetSpace.Fan(fan, now, origin, params)
+	params_ = params
+	fan.X, fan.Z, fan.At = origin.X, origin.Z, now + FAN_HOLD
+	lookRound(fan, origin + Vector3.new(0, WALL_LIFT, 0))
 end
 
 function PetSpace.Free(fan, x, z)
@@ -298,6 +313,18 @@ function PetSpace.Free(fan, x, z)
 		ax, az, wall = bx, bz, next_
 	end
 	return inside and sqrt(best) or -sqrt(best)
+end
+
+-- there is an open circle near where the fan was looked at
+local function open(fan)
+	for i = 0, 16 do
+		local a = i / 8 * TAU
+		local d = i == 0 and 0 or i > 8 and OPEN_FAR or OPEN_FAR / 2
+		if PetSpace.Free(fan, fan.X + sin(a) * d, fan.Z + cos(a) * d) >= OPEN then
+			return true
+		end
+	end
+	return false
 end
 
 -- the studs from the player (x, z) along (dx, dz) to the fan's edge
@@ -497,12 +524,13 @@ local function narrow(origin, dx, dz)
 	return hitX ~= nil and nx * hitNX + nz * hitNZ < -0.5
 end
 
-function PetSpace.Tight(q, now, origin, vx, vz, params)
+function PetSpace.Tight(q, now, origin, vx, vz, params, fan)
 	if now >= (q.At or 0) then
 		local first = q.At == nil
 		q.At = now + 1 / TIGHT_HZ
 		q.I = (q.I or 0) % 8 + 1
 		params_ = params
+		local me = origin
 		origin = origin + Vector3.new(0, WALL_LIFT, 0)
 		local v = sqrt(vx * vx + vz * vz)
 		local is = false
@@ -520,7 +548,14 @@ function PetSpace.Tight(q, now, origin, vx, vz, params)
 		if is then
 			q.Until = now + TIGHT_HOLD
 		end
-		q.On = now < (q.Until or 0)
+		local on = now < (q.Until or 0)
+		if not on and (first or q.On) then
+			if PetSpace.Old(fan, now, me) then
+				PetSpace.Fan(fan, now, me, params)
+			end
+			on = not open(fan)
+		end
+		q.On = on
 	end
 	return q.On
 end

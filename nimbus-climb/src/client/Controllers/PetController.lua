@@ -1351,12 +1351,12 @@ function P4.runTight(f, now, rootPos)
 	local q = f.narrow
 	local tight = false
 	if f.small and (f.isLocal or f.dist <= LOD_MID) then
-		tight = PetSpace.Tight(q, now, rootPos, f.vx, f.vz, now >= (q.At or 0) and P4.wallParams(f) or SIT.params)
+		tight = PetSpace.Tight(q, now, rootPos, f.vx, f.vz, now >= (q.At or 0) and P4.wallParams(f) or SIT.params, f.fan)
 	else
 		q.At, q.Until = nil, nil
 	end
-	if tight then
-		PetSpace.Fan(f.fan, now, rootPos, SIT.params)
+	if tight and PetSpace.Old(f.fan, now, rootPos) then
+		PetSpace.Fan(f.fan, now, rootPos, P4.wallParams(f))
 	end
 	f.walls.Vx, f.walls.Vz = f.vx, f.vz
 	if tight ~= f.tight then

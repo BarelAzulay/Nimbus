@@ -15,6 +15,8 @@
 --   hc_p1_door          the game's real corridors and closed doors (DungeonBuilder, straight and with a bend): walking in, standing at the
 --                       door, in the middle, the camera all round, walking out: nothing of the player hidden, a small share of the screen, not in walls, bounded rays; every pet is seen in every frame, also while the
 --                       camera turns, sways and drifts and the player steps about; full size again in the hall
+--   hc_p1_bend          the first corner of a corridor's bend: walked in or back and stopped there, looking to the hall, the camera all
+--                       round, leaning on a wall: as at the door, and the pets rest where they stand
 --   hc_p1_door_party    a party of four at the door: standing, the others stepping about, my camera going round
 --   hc_p1_run_leave     the size goes back without a jump on leaving, after a death, a quit, a restart, for a friend who leaves
 --   hc_p1_cost          no instances and few rays per second
@@ -1265,6 +1267,79 @@ local function missing(ids)
 	return gone, least
 end
 
+-- the legs of a team's way through a run (o = mover's, v = { cam = its yaw, zoom }, ids = the team): leg walks from -> to or stands
+-- (the last second is looked at, walking all of it; each(t) = every frame first, all of it too), stands holds its numbers to
+-- the owner's words
+local function tour(run, name, ids, o, v)
+	local Space = mod("client", "PetSpace")
+	local function leg(tag, secs, from, to, each)
+		local r = { hid = 0, sum = 0, n = 0, near = 1e9, into = 0, deep = 0, gap = 1e9, far = 0, pc = 0, phone = 0, gone = 0, size = 1, moves = 0, path = 0, steps = 0, tag = tag }
+		local rays, prev, was = Space.Rays, {}, {}
+		local frames = math.floor(secs * FPS + 0.5)
+		for i = 1, frames do
+			if to then
+				o.pos = from:Lerp(to, i / frames)
+				local d = to - from
+				o.yaw = math.atan2(-d.X, -d.Z)
+			end
+			if each then
+				each(i / FPS)
+			end
+			runCam(v.cam, v.zoom)
+			o.frame()
+			local eye = runCam(v.cam, v.zoom)
+			local gone, size = missing(ids)
+			r.gone = r.gone + gone
+			if each then -- (how far the pet that goes farthest goes round me, the size changes of the one that changes most)
+				for j, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+					local at, q = flat(p.Model:GetPivot().Position - o.pos), was[j] or { path = 0, steps = 0 }
+					q.path, q.steps = q.path + (q.at and (at - q.at).Magnitude or 0), q.steps + (q.s and q.s ~= p.Scale and 1 or 0)
+					q.at, q.s, was[j] = at, p.Scale, q
+					r.path, r.steps = max(r.path, q.path), max(r.steps, q.steps)
+				end
+			end
+			if i > frames - FPS then
+				r.size = min(r.size, size)
+				for j, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+					r.moves = r.moves + (prev[j] and prev[j] ~= p.Scale and 1 or 0)
+					prev[j] = p.Scale
+				end
+			end
+			if (to or each or i > frames - FPS) and i % 3 == 0 then
+				local ms = followers()
+				local h, near = hidden(ms, eye)
+				r.hid, r.sum, r.n, r.near = max(r.hid, h), r.sum + h, r.n + 1, min(r.near, near)
+				local into = 0
+				for _, m in ipairs(ms) do
+					into = max(into, run.out(m))
+					r.gap = min(r.gap, gapOf(corners(m), Mock.GetRoot(LocalPlayer).CFrame))
+					r.far = max(r.far, flat(m:GetPivot().Position - o.pos).Magnitude)
+				end
+				r.into, r.deep = max(r.into, into), r.deep + (into > 1 and 1 or 0)
+				if i % 6 == 0 then
+					r.pc, r.phone = max(r.pc, covers(ms, 16, 9)), max(r.phone, covers(ms, 844, 390))
+				end
+			end
+		end
+		r.rays, r.secs = (Space.Rays - rays) / secs, secs
+		local where = {}
+		for i, m in ipairs(followers()) do
+			local q = Mock.GetRoot(LocalPlayer).CFrame:PointToObjectSpace(m:GetPivot().Position)
+			where[i] = fmt("%.1f/%.1f x%.2f", q.X, -q.Z, scaleOf(m))
+		end
+		r.text = fmt("hidden %.0f %% (mean %.0f), screen %.1f / %.1f %%, camera %.1f, wall %.2f (> 1 in %.0f %%), gap %.2f, farthest %.1f, gone %d, least x%.2f, %d size steps, %.0f rays/s; ", r.hid * 100, r.sum / r.n * 100, r.pc * 100, r.phone * 100, r.near, r.into, r.deep / r.n * 100, r.gap, r.far, r.gone, r.size, r.moves, r.rays) .. table.concat(where, " ")
+		T.info(name .. tag .. ": " .. r.text)
+		return r
+	end
+	local function stands(tag, r)
+		T.check(r.hid <= 0.02 and r.pc <= 0.15 and r.phone <= 0.15 and r.near >= 3.7, name .. tag .. ": nothing of the player hidden, the team at most 15 % of a PC's and a phone's screen, no part within about 4 studs (3.7) of the camera", r.text)
+		T.check(r.into <= 0.6 and r.gap >= 0.8 and r.far <= 9, name .. tag .. ": ... not in a wall or the door, a small distance from the player, at their side", r.text)
+		T.check(r.gone == 0 and r.size >= 0.35 and r.moves <= 9, name .. tag .. ": ... all three pets are there in every frame, none tiny, their size at rest", r.text)
+		T.check(r.rays <= 65, name .. tag .. ": ... at most 65 rays a second", r.text)
+	end
+	return leg, stands
+end
+
 -- the door place every run passes before every room (owner word 69; review round 3's major)
 S.hc_p1_door = guarded("hc_p1_door", function()
 	local Space = mod("client", "PetSpace")
@@ -1280,72 +1355,19 @@ S.hc_p1_door = guarded("hc_p1_door", function()
 		local params = RaycastParams.new()
 		params.RespectCanCollide = true
 		local function tight(at)
-			return Space.Tight({}, 0, at, 0, 0, params)
+			return Space.Tight({}, 0, at, 0, 0, params, {})
 		end
 		T.check(tight(run.door - Vector3.new(0, 0, 3)) and not tight(run.hall) and not tight(run.hall + Vector3.new(8, 0, -9)), "p1 door, " .. kind .. ": the door place is a tight one, the hall and its corner are not")
 		-- the way from the hall to the door (heading +Z; a jog goes sideways in the middle)
 		local mid = run.mouth + Vector3.new(0, 0, 7.5)
 		local path = { run.hall, mid, mid + Vector3.new(run.jog, 0, 0), run.door - Vector3.new(0, 0, 3) }
 		for _, c in ipairs(TEAMS[kind]) do
-			local cam, zoom = math.pi, 10
 			LocalPlayer:SetAttribute("InBattle", "D9")
 			equip(LocalPlayer, c[2], run.hall)
-			local o = mover(LocalPlayer, run.hall, cam)
+			local o = mover(LocalPlayer, run.hall, math.pi)
 			local name = "p1 door, " .. kind .. ", " .. c[1] .. ": "
-			local function leg(tag, secs, from, to)
-				local r = { hid = 0, sum = 0, n = 0, near = 1e9, into = 0, deep = 0, gap = 1e9, far = 0, pc = 0, phone = 0, gone = 0, size = 1, moves = 0, tag = tag }
-				local rays, prev = Space.Rays, {}
-				local frames = math.floor(secs * FPS + 0.5)
-				for i = 1, frames do
-					if to then
-						o.pos = from:Lerp(to, i / frames)
-						local d = to - from
-						o.yaw = math.atan2(-d.X, -d.Z)
-					end
-					runCam(cam, zoom)
-					o.frame()
-					local eye = runCam(cam, zoom)
-					local gone, size = missing(c[2])
-					r.gone = r.gone + gone
-					if i > frames - FPS then
-						r.size = min(r.size, size)
-						for j, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
-							r.moves = r.moves + (prev[j] and prev[j] ~= p.Scale and 1 or 0)
-							prev[j] = p.Scale
-						end
-					end
-					if (to or i > frames - FPS) and i % 3 == 0 then
-						local ms = followers()
-						local h, near = hidden(ms, eye)
-						r.hid, r.sum, r.n, r.near = max(r.hid, h), r.sum + h, r.n + 1, min(r.near, near)
-						local into = 0
-						for _, m in ipairs(ms) do
-							into = max(into, run.out(m))
-							r.gap = min(r.gap, gapOf(corners(m), Mock.GetRoot(LocalPlayer).CFrame))
-							r.far = max(r.far, flat(m:GetPivot().Position - o.pos).Magnitude)
-						end
-						r.into, r.deep = max(r.into, into), r.deep + (into > 1 and 1 or 0)
-						if i % 6 == 0 then
-							r.pc, r.phone = max(r.pc, covers(ms, 16, 9)), max(r.phone, covers(ms, 844, 390))
-						end
-					end
-				end
-				r.rays, r.secs = (Space.Rays - rays) / secs, secs
-				local where = {}
-				for i, m in ipairs(followers()) do
-					local q = Mock.GetRoot(LocalPlayer).CFrame:PointToObjectSpace(m:GetPivot().Position)
-					where[i] = fmt("%.1f/%.1f x%.2f", q.X, -q.Z, scaleOf(m))
-				end
-				r.text = fmt("hidden %.0f %% (mean %.0f), screen %.1f / %.1f %%, camera %.1f, wall %.2f (> 1 in %.0f %%), gap %.2f, farthest %.1f, gone %d, least x%.2f, %d size steps, %.0f rays/s; ", r.hid * 100, r.sum / r.n * 100, r.pc * 100, r.phone * 100, r.near, r.into, r.deep / r.n * 100, r.gap, r.far, r.gone, r.size, r.moves, r.rays) .. table.concat(where, " ")
-				T.info(name .. tag .. ": " .. r.text)
-				return r
-			end
-			local function stands(tag, r)
-				T.check(r.hid <= 0.02 and r.pc <= 0.15 and r.phone <= 0.15 and r.near >= 3.7, name .. tag .. ": nothing of the player hidden, the team at most 15 % of a PC's and a phone's screen, no part within about 4 studs (3.7) of the camera", r.text)
-				T.check(r.into <= 0.6 and r.gap >= 0.8 and r.far <= 9, name .. tag .. ": ... not in a wall or the door, a small distance from the player, at their side", r.text)
-				T.check(r.gone == 0 and r.size >= 0.35 and r.moves <= 9, name .. tag .. ": ... all three pets are there in every frame, none tiny, their size at rest", r.text)
-				T.check(r.rays <= 65, name .. tag .. ": ... at most 65 rays a second", r.text)
-			end
+			local v = { cam = math.pi, zoom = 10 }
+			local leg, stands = tour(run, name, c[2], o, v)
 			-- a walk through the place, all its parts together (in a bend my camera is a step behind my head for a second)
 			local function walk(tag, from, to)
 				local w = { hid = 0, pc = 0, phone = 0, near = 1e9, into = 0, deep = 0, n = 0, gap = 1e9, rays = 0, secs = 0, gone = 0 }
@@ -1368,23 +1390,23 @@ S.hc_p1_door = guarded("hc_p1_door", function()
 			end
 			leg("standing in the hall", 2)
 			walk("walking in", 2, #path)
-			o.yaw = cam
+			o.yaw = v.cam
 			stands("3 studs before the closed door", leg("3 studs before the closed door", 3))
-			zoom = 14
+			v.zoom = 14
 			stands("... zoom 14", leg("... zoom 14", 1.5))
-			zoom = 10
+			v.zoom = 10
 			o.pos = path[4] - Vector3.new(1.5 * side, 0, -0.8)
 			stands("nearer to the door and a wall", leg("nearer to the door and a wall", 3))
 			o.pos = path[3] + Vector3.new(0, 0, 1)
 			stands("in the corridor's middle", leg("in the corridor's middle", 2.5))
 			-- the camera goes all round, slowly and fast, drifts and sways; the player takes small steps: the pets glide out of its
 			-- way, none goes away
-			local door, home = path[4], cam
+			local door, home = path[4], v.cam
 			local ways = {
-				{ "the camera goes round at 1 rad/s", 2 * math.pi, function() cam = cam + 1 / FPS end },
-				{ "the camera goes round at 3 rad/s", 2 * math.pi / 3, function() cam = cam + 3 / FPS end },
-				{ "at the door, the camera drifts at 0.15 rad/s", 5, function(t) o.pos, cam = door, home + 0.15 * t end },
-				{ "at the door, the camera sways", 4, function(t) cam = home + 0.3 * math.sin(t * math.pi / 2) end },
+				{ "the camera goes round at 1 rad/s", 2 * math.pi, function() v.cam = v.cam + 1 / FPS end },
+				{ "the camera goes round at 3 rad/s", 2 * math.pi / 3, function() v.cam = v.cam + 3 / FPS end },
+				{ "at the door, the camera drifts at 0.15 rad/s", 5, function(t) o.pos, v.cam = door, home + 0.15 * t end },
+				{ "at the door, the camera sways", 4, function(t) v.cam = home + 0.3 * math.sin(t * math.pi / 2) end },
 				{ "at the door, small steps left and back", 3, function(t)
 					t = t % 1
 					o.pos = door + Vector3.new(side * max(0, 4 - abs(t - 0.25) * 16), 0, 0)
@@ -1394,11 +1416,11 @@ S.hc_p1_door = guarded("hc_p1_door", function()
 				local hid, near, sum, n, away = 0, 1e9, 0, 0, 0
 				for i = 1, math.floor(w[2] * FPS) do
 					w[3](i / FPS)
-					runCam(cam, zoom)
+					runCam(v.cam, v.zoom)
 					o.frame()
 					away = away + missing(c[2])
 					if i % 6 == 0 then
-						local h, d = hidden(followers(), runCam(cam, zoom))
+						local h, d = hidden(followers(), runCam(v.cam, v.zoom))
 						hid, near, sum, n = max(hid, h), min(near, d), sum + h, n + 1
 					end
 				end
@@ -1407,10 +1429,10 @@ S.hc_p1_door = guarded("hc_p1_door", function()
 				T.check(away == 0, name .. w[1] .. ": ... and none goes away", text)
 				T.info("" .. name .. w[1], text)
 			end
-			cam, o.pos = home, path[3] + Vector3.new(0, 0, 1)
+			v.cam, o.pos = home, path[3] + Vector3.new(0, 0, 1)
 			leg("back in the middle", 0.5)
-			cam = cam + math.pi
-			o.yaw = cam
+			v.cam = v.cam + math.pi
+			o.yaw = v.cam
 			stands("... looking back", leg("... looking back", 2.5))
 			walk("walking out", #path - 1, 1)
 			local back = leg("back in the hall", 3.5)
@@ -1426,6 +1448,80 @@ S.hc_p1_door = guarded("hc_p1_door", function()
 		run.free()
 	end
 	KC.flushErrors("p1 door")
+end)
+
+-- the first corner of a bend (review d2's major): no two walls face each other there, and it is no open place either
+S.hc_p1_bend = guarded("hc_p1_bend", function()
+	local Space = mod("client", "PetSpace")
+	for k, kind in ipairs({ "Left", "Right" }) do
+		local run = realRun(kind, 5 + k)
+		local side = run.jog > 0 and 1 or -1
+		local mid = run.mouth + Vector3.new(0, 0, 7.5)
+		local along = mid + Vector3.new(run.jog, 0, 0)
+		local params = RaycastParams.new()
+		params.RespectCanCollide = true
+		for _, at in ipairs({ mid, mid + Vector3.new(-2 * side, 0, 1), mid + Vector3.new(2 * side, 0, 1) }) do
+			T.check(Space.Tight({}, 0, at, 0, 0, params, {}), "p1 bend, " .. kind .. ": a player first seen standing in the bend's first corner stands in a tight place", tostring(at - mid))
+		end
+		for _, c in ipairs(kind == "Left" and { { "evolved", MID }, { "small", SMALL } } or { { "biggest", BIG } }) do
+			LocalPlayer:SetAttribute("InBattle", "D9")
+			runCam(math.pi, 10)
+			equip(LocalPlayer, c[2], run.hall)
+			local o = mover(LocalPlayer, run.hall, math.pi)
+			local name = "p1 bend, " .. kind .. ", " .. c[1] .. ": "
+			local v = { cam = math.pi, zoom = 10 }
+			local leg, stands = tour(run, name, c[2], o, v)
+			-- (the camera comes round behind the player as they walk)
+			local function follow()
+				v.cam = v.cam + ((o.yaw - v.cam + math.pi) % (2 * math.pi) - math.pi) * (1 - math.exp(-4 / FPS))
+			end
+			-- standing there: as at the door, and the pets rest (review d2: they ran 80 studs in 6 s round me)
+			local function rests(tag)
+				leg("(" .. tag .. ", the first seconds)", 2.5)
+				local r = leg(tag, 2, nil, nil, function() end)
+				stands(tag, r)
+				T.check(r.path <= 1.5 and r.steps <= 4, name .. tag .. ": ... they stay where they are, at one size", fmt("%.1f studs, %d size steps in 2 s; ", r.path, r.steps) .. r.text)
+			end
+			leg("(the hall)", 1.5)
+			leg("walking in", (mid - run.hall).Magnitude / 16, run.hall, mid)
+			o.yaw = math.pi
+			rests("walked in and stopped")
+			if c[1] ~= "small" then
+				o.pos = mid + Vector3.new(0, 0, 1)
+				rests("a stud before the far wall")
+				-- (half a stud from a wall the looks along it start in it)
+				o.pos = mid + Vector3.new(run.jog / 2, 0, 2)
+				rests("between the bends, leaning on the far wall")
+				o.pos = mid
+				leg("walking on", 20 / 16, mid, along, follow)
+				leg("(there)", 1)
+				leg("walking back", 20 / 16, along, mid, follow)
+				rests("walked back and stopped")
+				o.yaw = 0
+				leg("turning to the hall", 1.5, nil, nil, follow)
+				rests("looking to the hall")
+				-- the camera all round, slowly: they keep out of its way, in the corridor
+				local r = leg("the camera goes round at 0.8 rad/s", 2.5 * math.pi, nil, nil, function()
+					v.cam = v.cam + side * 0.8 / FPS
+				end)
+				T.check(r.hid <= 0.2 and r.sum / r.n <= 0.02 and r.pc <= 0.15 and r.phone <= 0.15 and r.near >= 1.5 and r.gone == 0, name .. "the camera goes round: the pets keep out of its way, the team at most 15 % of the screen", r.text)
+				T.check(r.deep / r.n <= 0.1 and r.into <= 2.5, name .. "the camera goes round: ... and do not go through the walls", r.text)
+			end
+			o.yaw = 0
+			leg("walking out", (mid - run.hall).Magnitude / 16, mid, run.hall, follow)
+			local back = leg("back in the hall", 3.5)
+			local full = true
+			for i, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+				full = full and abs(p.Scale - Space.RunScale(Space.Known(c[2][i][1] .. "|" .. c[2][i][2]).Big)) < 0.02
+			end
+			T.check(full and back.gone == 0, name .. "back in the hall: all three at the run's own size again", back.text)
+			LocalPlayer:SetAttribute("InBattle", nil)
+			LocalPlayer:SetAttribute("EquippedPets", "")
+			KC.advance(1)
+		end
+		run.free()
+	end
+	KC.flushErrors("p1 bend")
 end)
 
 -- a party of four at the door, three pets each
