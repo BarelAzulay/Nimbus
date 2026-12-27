@@ -22,19 +22,27 @@
 --   PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team, yaw) -> radians, studs: to turn the pet's place about the
 --                                              player so it is not inside a wall, nor (then) where another pet of the team
 --                                              stands (w = the pet's own small state table, {}; team = the list of them; the way
---                                              toward `yaw`, the picture's far side, is tried first; in a corridor they line up there: the studs
---                                              are how much farther out)
+--                                              toward `yaw`, the picture's far side, is tried first). team.Tight (a tight place): only a
+--                                              free place counts, also a second row (the studs = how much farther out); w.Wait = there is none
 --   PetSpace.RunScale(size[, natural])        -> the Dungeon's build scale of a pet `size` studs big at scale 1 that would be
 --                                              drawn at `natural` (1 a follower, 1.3 in a fight): never bigger than natural
 --   PetSpace.InRun(player) -> bool            the player is in a dungeon run (the attribute InBattle = a run id "D12")
 --   PetSpace.Rays                             -- rays sent so far (for the checks)
--- Per frame: numbers only (no tables, no instances); a wall look is two rays (a blocked pet: up to 30), WALL_HZ times a second and pet.
+--   PetSpace.Tight(q, now, origin, vx, vz, params) -> bool   in a run: there is less than Dungeon.Tight.Width from wall to wall where
+--                                              the player stands or is about to walk (q = the follower's own small table). It goes by the
+--                                              walls alone, so turning the camera never changes it
+--   PetSpace.Behind(origin, dx, dz, half, params) -> studs   how far a pet there, on its way to its place, may reach before it is in a wall
+--   PetSpace.Fits(x, y, z, other) -> studs     how far a pet whose middle is there may reach: Tight.Eye short of my camera, and clear of
+--                                              the camera's view of my character, another player's pet (other) also clear of my body (nil: no camera or character)
+-- Per frame: numbers only (no tables, no instances). Rays: a wall look of a pet is two (a blocked one: more), WALL_HZ times a second.
 -- Plain Lua 5.1-compatible syntax only.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local PetBuilder = require(Shared:WaitForChild("PetBuilder"))
+
+local Players = game:GetService("Players")
 
 local PetSpace = {}
 
@@ -54,8 +62,13 @@ local DIRS = 16
 local WALL_HZ = 5 -- wall looks a second and pet
 local WALL_LIFT = 1 -- studs over the player's root: over benches and low steps
 local TURN_RATE = 4 -- how fast a pet goes round to its free place (1/s)
-local LINE, LINE_MAX = 0.8, 24 -- pets in a line: this share of their half sizes between two; no farther out than this
-local ALONG = { 0, 0.06, -0.06, 0.12, -0.12 }
+local TIGHT = RUN.Tight
+local TIGHT_HZ = 8 -- looks a second for a tight place, and how long one counts
+local TIGHT_HOLD = 1.2
+local SQUEEZE = 41 -- the turns tried there (0.15 radians apart: all round), in each of two rows
+local TIGHT_AHEAD = 12 -- studs before a walking player that are looked at too: the pets are small before they reach the mouth
+local BALL = 0.7 -- a look is a ball this thick, so it does not slip between the bars of a door ...
+local BACK = 0.5 -- ... and starts this far behind: a wall the player leans on is in front of it
 local VIEW_RATE = 7 -- how fast the places follow my camera (1/s)
 local VIEW_SLACK = 0.17 -- radians the camera may look aside before they follow: small looks leave the pets where they are
 local VIEW_FLIP = 1.75 -- radians the places may be behind the camera before they are mirrored
@@ -182,123 +195,258 @@ end
 ----------------------------------------------------------------------
 -- Walls
 ----------------------------------------------------------------------
--- how much room (studs, < 0 = that deep in the wall) a pet of half size `half` has at `reach` studs along (dx, dz)
+-- the studs from `origin` along (dx, dz) to the nearest wall, at most `len`
 local hitX, hitZ, hitNX, hitNZ -- the wall the last look met
-local function room(origin, dx, dz, reach, half, params)
-	local len = reach + half
-	PetSpace.Rays = PetSpace.Rays + 1
-	local ok, hit = pcall(workspace.Raycast, workspace, origin, Vector3.new(dx * len, 0, dz * len), params)
+local params_ -- the RaycastParams of the look that runs
+local function clear(origin, dx, dz, len)
 	hitX = nil
+	PetSpace.Rays = PetSpace.Rays + 1
+	local far = len + BACK - BALL
+	local ok, hit = pcall(workspace.Spherecast, workspace, origin - Vector3.new(dx * BACK, 0, dz * BACK), BALL, Vector3.new(dx * far, 0, dz * far), params_)
 	if not ok or not hit then
-		return 0
+		return len
 	end
 	local model = hit.Instance:FindFirstAncestorOfClass("Model")
 	if model and model:FindFirstChildOfClass("Humanoid") then
-		return 0 -- somebody walks there: no wall
+		return len -- somebody walks there: no wall
 	end
 	hitX, hitZ, hitNX, hitNZ = hit.Position.X, hit.Position.Z, hit.Normal.X, hit.Normal.Z
-	return hit.Distance - len
+	return max(0, hit.Distance + BALL - BACK)
+end
+
+-- the free studs between a pet's middle (dx, dz from the player) and the wall behind it; < 0: a wall is between the two
+function PetSpace.Behind(origin, dx, dz, half, params)
+	params_ = params
+	local d = sqrt(dx * dx + dz * dz)
+	return d < 0.1 and half or clear(origin + Vector3.new(0, WALL_LIFT, 0), dx / d, dz / d, d + half) - d
+end
+
+-- how much room (studs, < 0 = that deep in the wall) a pet of half size `half` has at `reach` studs along (dx, dz)
+local function room(origin, dx, dz, reach, half)
+	local free = clear(origin, dx, dz, reach + half)
+	return hitX and free - reach - half or 0
+end
+
+function PetSpace.Fits(x, y, z, other)
+	local cam = workspace.CurrentCamera
+	local char = Players.LocalPlayer and Players.LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not cam or not root then
+		return nil
+	end
+	local c, m = cam.CFrame.Position, root.Position
+	local px, py, pz = x - c.X, y - c.Y, z - c.Z
+	local fit = sqrt(px * px + py * py + pz * pz) - TIGHT.Eye
+	if other then
+		fit = min(fit, sqrt((x - m.X) * (x - m.X) + (z - m.Z) * (z - m.Z)) - 2)
+	end
+	local vx, vz = m.X - c.X, m.Z - c.Z
+	local len = sqrt(vx * vx + vz * vz)
+	if len > 1 then
+		local t = (px * vx + pz * vz) / (len * len)
+		if t > 0 and t < 1 then
+			fit = min(fit, abs(px * vz - pz * vx) / len - 2.3 * t - 0.2) -- (the arms reach 2 studs from my middle)
+		end
+	end
+	return fit
+end
+
+-- a tight place's own search: the first place that is free of walls and pets, not near my camera and not between it and my
+-- character. -> found, all places were tried
+local function squeeze(w, now, walks, origin, dirX, dirZ, reach, half, team, far)
+	local lead = 0.2 -- (free also where the player walks to in this many seconds)
+	local function try(turn, out)
+		local c, s = cos(turn), sin(turn)
+		local x, z = dirX * c - dirZ * s, dirX * s + dirZ * c
+		local at = reach + out
+		if (PetSpace.Fits(origin.X + x * at, origin.Y, origin.Z + z * at, team.Other) or half) < half * 0.7 then
+			return false
+		end
+		for i = 1, #team do
+			local o = team[i]
+			if o ~= w and o.X then
+				local ox, oz = o.X - x * at, o.Z - z * at
+				if sqrt(ox * ox + oz * oz) < (o.Half + half) * 0.95 then
+					return false
+				end
+			end
+		end
+		local on = max(0, x * (team.Vx or 0) + z * (team.Vz or 0)) * lead
+		if room(origin, x, z, at, half + on) < -0.05 then
+			return false
+		end
+		if turn ~= w.Want or out ~= w.Out then
+			-- (a new place: also not along a wall that the look to it only skimmed)
+			local there = origin + Vector3.new(x * at, 0, z * at)
+			if room(there, z, -x, 0, half) < -0.3 or room(there, -z, x, 0, half) < -0.3 then
+				return false
+			end
+		end
+		w.Want, w.Out = turn, out
+		return true
+	end
+	-- its own way out first, then turned more and more, to the far side and to the near one; then a second row (8 rays a look)
+	local from = PetSpace.Rays
+	local function seek(n, last)
+		while n < last and PetSpace.Rays - from < 8 do
+			local i = n % SQUEEZE
+			if try(floor((i + 1) / 2) * 0.15 * (i % 2 == 1 and far or -far), n >= SQUEEZE and 2 * half + 0.2 or 0) then
+				return true, n
+			end
+			n = n + 1
+		end
+		return false, n
+	end
+	local has = w.Want and not w.Wait
+	if has and (w.Out or 0) > 0 and not walks and now >= (w.Better or 0) then
+		-- the player stands: a pet of the second row comes nearer when it can
+		w.Better = now + 1
+		if seek(0, SQUEEZE) then
+			return true
+		end
+	end
+	if has and try(w.Want, w.Out or 0) then
+		return true
+	end
+	from = PetSpace.Rays
+	local free, n = seek(w.Next or 0, 2 * SQUEEZE)
+	local all = n >= 2 * SQUEEZE
+	w.Next = not free and not all and n or nil
+	if free then
+		return true
+	end
+	lead = 0.1
+	return has and try(w.Want, w.Out or 0), all
 end
 
 function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team, yaw)
+	local tight = team.Tight == true
+	if (w.Tight or false) ~= tight then
+		w.Tight, w.At, w.Wait, w.Want, w.Out = tight, 0, nil, nil, 0
+	end
 	if now >= (w.At or 0) then
-		w.At = now + 1 / WALL_HZ
+		local walks = tight and abs(team.Vx or 0) + abs(team.Vz or 0) > 2
+		w.At = now + (walks and 0.5 or 1) / WALL_HZ
+		params_ = params
 		origin = origin + Vector3.new(0, WALL_LIFT, 0)
 		-- (the sign that turns this place toward `yaw`, the picture's far side)
 		local far = cos(yaw) * dirX - sin(yaw) * dirZ > 0 and -1 or 1
-		local best = room(origin, dirX, dirZ, reach, half, params)
-		if best == 0 then
-			-- ... and beside it, on the camera's side: a wall at my back that the first look runs along
-			best = room(origin + Vector3.new(dirX * reach, 0, dirZ * reach), dirZ * far, -dirX * far, 0, half, params)
-		end
-		local want, out, inLine = 0, 0, false
-		if best < 0 then
-			local wx, wz, nx, nz = hitX, hitZ, hitNX, hitNZ
-			-- a turned place: free itself and not alongside in the wall its own place met
-			-- (`line`: a corridor has no second place about the player: farther out, behind the pet that stands ahead)
-			local function try(turn, line)
-				local c, s = cos(turn), sin(turn)
-				local x, z = dirX * c - dirZ * s, dirX * s + dirZ * c
-				local at = reach
-				if line then
-					-- (the nearest place that nobody has: one with its own place there goes first, then the team's order)
-					at = SPACE.Body + SPACE.Gap + half
-					for _ = 1, #team do
-						local before = true
-						for i = 1, #team do
-							local o = team[i]
-							before = before and o ~= w
-							if o ~= w and o.X and (before or not o.Line) then
-								local there, need = o.X * x + o.Z * z, (o.Half + half) * LINE
-								if there > 0 and abs(there - at) < need - 0.01 then
-									at = there + need
-								end
-							end
+		if tight then
+			local free, all = squeeze(w, now, walks, origin, dirX, dirZ, reach, half, team, far)
+			if not free then
+				w.X = nil
+				if all then
+					w.At = now + (walks and 0.4 or 1)
+				end
+			elseif w.Wait then
+				w.T, w.O = w.Want, w.Out -- (nobody saw it wait: it comes back right there)
+			end
+			w.Wait = not free
+		else
+			local best = room(origin, dirX, dirZ, reach, half)
+			if best == 0 then
+				-- ... and beside it, on the camera's side: a wall at my back that the first look runs along
+				best = room(origin + Vector3.new(dirX * reach, 0, dirZ * reach), dirZ * far, -dirX * far, 0, half)
+			end
+			local want = 0
+			if best < 0 then
+				local wx, wz, nx, nz = hitX, hitZ, hitNX, hitNZ
+				-- a turned place: free itself and not alongside in the wall its own place met
+				local function try(turn)
+					local c, s = cos(turn), sin(turn)
+					local x, z = dirX * c - dirZ * s, dirX * s + dirZ * c
+					local r = room(origin, x, z, reach, half)
+					r = min(r, (origin.X + x * reach - wx) * nx + (origin.Z + z * reach - wz) * nz - half)
+					for i = 1, #team do
+						local o = team[i]
+						if o ~= w and o.X then
+							-- (in a tight corner rather two wing tips together than one in the wall)
+							local ox, oz = o.X - x * reach, o.Z - z * reach
+							r = min(r, (sqrt(ox * ox + oz * oz) - o.Half - half) * 0.4)
 						end
 					end
-					if at > LINE_MAX then
-						return false
+					if r > best + 0.05 then
+						best, want = r, turn
 					end
-				elseif reach > SPACE.Body + SPACE.Gap + half + 1 and -sin(yaw) * x - cos(yaw) * z > 0.9 then
-					return false -- (a third pet, far out: straight ahead it takes its turn in the line)
+					return r >= -0.05
 				end
-				local r = room(origin, x, z, at, half, params)
-				local side = (origin.X + x * at - wx) * nx + (origin.Z + z * at - wz) * nz - half
-				r = min(r, side)
-				for i = 1, line and 0 or #team do
-					local o = team[i]
-					if o ~= w and o.X and not o.Line then
-						-- (in a tight corner rather two wing tips together than one in the wall)
-						local ox, oz = o.X - x * reach, o.Z - z * reach
-						r = min(r, (sqrt(ox * ox + oz * oz) - o.Half - half) * 0.4)
+				-- where it already stands first, so it never swaps sides on the spot (but not a place toward the camera: it leaves
+				-- that as soon as there is another)
+				if not (w.Want and w.Want * far > 0 and try(w.Want)) then
+					local free = false
+					for i = 1, #TURNS, 2 do
+						free = free or try(TURNS[i] * far)
 					end
-				end
-				if r > best + 0.05 then
-					best, want, out, inLine = r, turn, at - reach, line == true
-				end
-				return r >= -0.05
-			end
-			-- where it already stands first, so it never swaps sides on the spot (but not a place toward the camera: it leaves
-			-- that as soon as there is another)
-			if not (w.Want and (w.Line or w.Want * far > 0) and try(w.Want, w.Line)) then
-				local free = false
-				for i = 1, #TURNS do
-					-- (toward the camera only when there is no line either: a pet there is the one in the way)
-					free = free or i % 2 == 1 and try(TURNS[i] * far)
-				end
-				-- the line runs along the wall it met, toward the camera's far side
-				local ahead = -nz * -sin(yaw) + nx * -cos(yaw) > 0 and 1 or -1
-				local along = atan2(dirX * nx * ahead + dirZ * nz * ahead, -dirX * nz * ahead + dirZ * nx * ahead)
-				for i = 1, #ALONG do
-					free = free or try(along + ALONG[i], true)
-				end
-				for i = 2, #TURNS, 2 do
-					free = free or try(TURNS[i] * far)
+					for i = 2, #TURNS, 2 do
+						free = free or try(TURNS[i] * far)
+					end
 				end
 			end
+			w.Want, w.Out = want, 0
 		end
-		w.Want, w.Out, w.Line = want, out, inLine
-		local c, s = cos(want) * (reach + out), sin(want) * (reach + out)
-		w.X, w.Z, w.Half = dirX * c - dirZ * s, dirX * s + dirZ * c, half
+		if not w.Wait then
+			local at = reach + w.Out
+			local c, s = cos(w.Want) * at, sin(w.Want) * at
+			w.X, w.Z, w.Half = dirX * c - dirZ * s, dirX * s + dirZ * c, half
+		end
 	end
-	local t = w.T or 0
-	local want = w.Want or 0
+	local e = 1 - exp(-(tight and TURN_RATE * 2 or TURN_RATE) * dt)
+	local t, want = w.T or 0, w.Want or 0
 	if t ~= want then
-		t = t + (want - t) * (1 - exp(-TURN_RATE * dt))
+		t = t + (want - t) * e
 		if abs(want - t) < 0.002 then
 			t = want
 		end
 		w.T = t
 	end
-	local o = w.O or 0
-	if o ~= w.Out then
-		o = o + (w.Out - o) * (1 - exp(-TURN_RATE * dt))
-		if abs(w.Out - o) < 0.01 then
-			o = w.Out
+	local o, out = w.O or 0, w.Out or 0
+	if o ~= out then
+		o = o + (out - o) * e
+		if abs(out - o) < 0.01 then
+			o = out
 		end
 		w.O = o
 	end
 	return t, o
+end
+
+-- less than Tight.Width from wall to wall through `origin` along (dx, dz), the two facing each other (a room's corner is no tight place)
+local function narrow(origin, dx, dz)
+	local a = clear(origin, dx, dz, TIGHT.Width)
+	local nx, nz = hitNX, hitNZ
+	if not hitX then
+		return false
+	end
+	clear(origin, -dx, -dz, TIGHT.Width - a)
+	return hitX ~= nil and nx * hitNX + nz * hitNZ < -0.5
+end
+
+function PetSpace.Tight(q, now, origin, vx, vz, params)
+	if now >= (q.At or 0) then
+		local first = q.At == nil
+		q.At = now + 1 / TIGHT_HZ
+		q.I = (q.I or 0) % 8 + 1
+		params_ = params
+		origin = origin + Vector3.new(0, WALL_LIFT, 0)
+		local v = sqrt(vx * vx + vz * vz)
+		local is = false
+		if v > 4 and q.I % 2 == 0 then
+			local dx, dz = vx / v, vz / v
+			local d = clear(origin, dx, dz, TIGHT_AHEAD) - 1
+			is = d > 1 and narrow(origin + Vector3.new(dx * d, 0, dz * d), -dz, dx)
+		else
+			-- one of four ways across at a time (at first all four)
+			for i = first and 1 or q.I, first and 4 or q.I do
+				local a = (v > 4 and floor(i / 2) or i) * math.pi / 4
+				is = is or narrow(origin, sin(a), cos(a))
+			end
+		end
+		if is then
+			q.Until = now + TIGHT_HOLD
+		end
+		q.On = now < (q.Until or 0)
+	end
+	return q.On
 end
 
 ----------------------------------------------------------------------

@@ -552,6 +552,10 @@ Config.Pets = {
 			Medium = { Scale = 0.9, Biggest = 5 },
 			Small = { Scale = 0.8, Biggest = 3.6 },
 		},
+		-- a tight place (less than Width studs from wall to wall: the corridors and their doors) has no room for three such pets:
+		-- there none is drawn longer than Biggest, they stand Gap (moving: Min) from the player's circle, and one that finds no
+		-- free place waits out of the picture. Eye: no pet comes nearer to my camera than this many studs, it gets smaller
+		Tight = { Width = 13, Biggest = 2.8, Gap = 1.6, Min = 1.5, Eye = 4.1 },
 	},
 }
 
