@@ -4734,6 +4734,16 @@ local function biteStance(rec, PBody, feet, ground, sc, trec, ty, tsc)
 	return use, f * sc, y, face, front
 end
 
+-- a Rally's bigger pet (PetBuilder's PB_Scale x AuraScale) in the middle of its dash: its mouth is farther out
+local function rescale(d)
+	local rec, PBody = bodyOf(d.Model)
+	if rec and abs(rec.Scale - d.Scale) > 1e-4 and d.Feet then
+		local _
+		d.Scale = rec.Scale
+		_, d.MouthF, d.MouthY, d.Face, d.Front = biteStance(rec, PBody, d.Feet, d.Ground, d.Scale, nil)
+	end
+end
+
 -- AttackFx.Dash(unit, src, tgt, landAt, now, opts) -> taken? src / tgt = Play's sides ({ Unit, Model, Pos }: src.Pos =
 -- the unit's drawn spot before any pose, its rest spot); landAt = when the hit lands (the run ends there); opts =
 -- { Mine, Low, Tempo = the seconds since the unit's last attack, Ground = the floor's world Y under it }. false (the caller
@@ -4849,7 +4859,7 @@ local function dash(unit, src, tgt, landAt, now, opts)
 		-- 0.10 and 0.20; a later call keeps at least RUN_MIN for the run
 		t0 = min(t0 + K.FIGHTER_WIND, max(t0, land - K.RUN_MIN))
 	end
-	local rec2 = { Unit = unit, Reach = 0, LandAt = land, BackAt = bk, BackDur = backDur, Mine = opts.Mine == true, Feet = feet, Off = 0, Low = opts.Low == true,
+	local rec2 = { Unit = unit, Model = model, Reach = 0, LandAt = land, BackAt = bk, BackDur = backDur, Mine = opts.Mine == true, Feet = feet, Off = 0, Low = opts.Low == true,
 		Origin = spot, Dir = (way.Magnitude > 1e-3) and way.Unit or V3(0, 0, -1), Scale = scale, Ground = ground, Tgt = target, MouthF = mouthF, MouthY = mouthY, Face = face, Front = front,
 		RunAt = t0, AimedAt = now - 1e-4, To = { X = spot.X, Z = spot.Z },
 		-- (hc-melee-fix F8) called with no time for a run (a computer pet's hit whose Windup this client never saw): it bites on the spot
@@ -5467,6 +5477,7 @@ function AttackFx.Pose(unit, base, frame, at)
 	end
 	local on = playing(entry, now)
 	if on and on.Dash then
+		rescale(on.Dash)
 		aim(on.Dash, now, F or frameFor(on.Dash.In, nil))
 	end
 	return poseOf(entry, now, base, F, 0)

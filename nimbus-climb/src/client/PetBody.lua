@@ -7,7 +7,7 @@
 -- in the frame of the model's pivot (it faces -Z).
 --
 --   PetBody.Of(model) -> rec | nil          kept per model (weak keys):
---       Scale                  the model's drawn scale (PB_Scale / a boss's Scale)
+--       Scale                  the model's drawn scale now (PB_Scale x a Rally's AuraScale / a boss's Scale)
 --       Down, Front, Hind      the paw lines: the lowest body point under the pivot; the front / rear edge of what stands there
 --       Hull = { y, z, ... }   the outline seen from the side (convex; every point is a real corner of the body)
 --       Nose = { y, z }        the tip of its nose (a pet with none: the front-most point of its face)
@@ -52,6 +52,7 @@ end
 
 local function scaleOf(model)
 	local s = tonumber(model:GetAttribute("PB_Scale")) or tonumber(model:GetAttribute("Scale")) or 1
+	s = s * (tonumber(model:GetAttribute("AuraScale")) or 1) -- (a Rally's bigger pet: AttackFx sets it with Model:ScaleTo)
 	return (s == s and s > 0 and s < huge) and s or 1
 end
 
@@ -248,7 +249,7 @@ function PetBody.Of(model)
 		rec = ok and r or false
 		cache[model] = rec
 	elseif rec then
-		rec.Scale = scaleOf(model) -- (a Rally's bigger pet: Model:ScaleTo)
+		rec.Scale = scaleOf(model)
 	end
 	return rec or nil
 end

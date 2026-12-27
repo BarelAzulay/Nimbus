@@ -2048,12 +2048,7 @@ local function buildUnit(B, u)
 	end
 	local okSize, size = pcall(model.GetExtentsSize, model)
 	u.height = (okSize and typeof(size) == "Vector3") and size.Y or 3.5
-	-- (hc-melee-fix F3: "pets float, big ones a lot": 0.8 to 2.8 studs) from its lowest body point: half the whole box counted the
-	-- halo, wings and aura over it as if they were legs
-	local rec = Mods.Body.Of(model)
-	u.down = rec and rec.Down * rec.Scale or u.height / 2
-	u.centerY = u.down + K.HOVER
-	u.pbScale = num(model:GetAttribute("PB_Scale"), K.PET_SCALE * u.scale) -- (the pose body offsets are studs at scale 1)
+	Units.Stand(u, model)
 	-- weld at the built pose FIRST, then move: a pose is one root CFrame write from here on
 	local okWeld = pcall(weldStatic, model, root)
 	u.rigid = okWeld
@@ -2107,6 +2102,19 @@ function Units.Rebuild(B, u)
 	end
 end
 
+-- (hc-melee-fix F3: "pets float, big ones a lot": 0.8 to 2.8 studs) how high a pet's root stands: HOVER from its lowest body point (half
+-- the whole box counted the halo, wings and aura over it as if they were legs), and the scale its poses are drawn at
+function Units.Stand(u, model)
+	local rec = Mods.Body.Of(model)
+	local was = u.centerY
+	u.down = rec and rec.Down * rec.Scale or (u.height or 3.5) / 2
+	u.centerY = u.down + K.HOVER
+	if was and u.drawn then
+		u.drawn = u.drawn + Vector3.new(0, u.centerY - was, 0) -- (at once: mine eases to its place)
+	end
+	u.pbScale = rec and rec.Scale or num(model:GetAttribute("PB_Scale"), K.PET_SCALE * u.scale) -- (the pose body offsets are studs at scale 1)
+end
+
 -- (evolved forms) a Rally's bigger pet (AttackFx Hooks.AuraScale, k = 1: its size again): Model:ScaleTo x k over the size it had. A look only: the unit's radius, range and hitboxes are the sim's
 function Units.AuraScale(u, k)
 	local m = u.model
@@ -2118,6 +2126,7 @@ function Units.AuraScale(u, k)
 		if u.auraBase then
 			pcall(m.ScaleTo, m, u.auraBase)
 			u.auraBase = nil
+			Units.Stand(u, m)
 		end
 		return
 	end
@@ -2126,6 +2135,7 @@ function Units.AuraScale(u, k)
 		u.auraBase = (ok and tonumber(s)) or 1
 	end
 	pcall(m.ScaleTo, m, u.auraBase * k)
+	Units.Stand(u, m) -- (hc-melee-fix: it grows up from the floor, not into it)
 end
 
 -- Phase 6 (runtime-pets): when MeshLibrary makes a pet's Blender mesh keys usable here (PetBuilder.MeshVersion
@@ -2870,11 +2880,15 @@ function Me.FighterTarget(B, u, x, z, now, dt)
 	local out = (d + Me.Shift(u, d, reach, dt)) / m
 	-- bug #22: my height fades with the blend share: 2+ studs out (an ENGAGED pet fighting) it flies where the server has it
 	-- (hc-melee-fix F3) a pet that fights beside me stands on the floor like any other, not at my shoulder
-	local fights = u.engaged
-	if fights == nil then
-		fights = u.target ~= nil
+	-- (easing between the two; a pet whose KO still waits for its killing hit stays where it is)
+	if not (u.holdUntil or u.state == S_DOWN or num(u.hp, 0) <= 0) then
+		local fights = u.engaged
+		if fights == nil then
+			fights = u.target ~= nil
+		end
+		u.stood = u.stood and u.stood + ((fights and 1 or 0) - u.stood) * (1 - exp(-K.SHIFT_RATE * dt)) or (fights and 1 or 0)
 	end
-	local y = server.Y + (fights and 0 or (rp.Y + K.SHOULDER.Y - server.Y) * k)
+	local y = server.Y + (rp.Y + K.SHOULDER.Y - server.Y) * k * (1 - (u.stood or 0))
 	return Vector3.new(rp.X + ux * out, y, rp.Z + uz * out), k > 0 and 0.6 or K.FOLLOW_LERP, rcf, d
 end
 

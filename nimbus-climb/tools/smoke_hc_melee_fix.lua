@@ -11,6 +11,7 @@
 --   hc_mf_jumps     G3: no frame moves a pet faster than 1.25 x its pose, no unplanned jump over 0.6 stud
 --   hc_mf_tempo     G7: a slow pet stands at home at least 0.25 s each beat; the old Strike leap nowhere
 --   hc_mf_time      G8: the bite's time is the server's: Melee.In after a fighter's Hit, on the Hit of a computer pet's Windup
+--   hc_mf_grown     a Rally's bigger pet (x 1.28, evolved forms) stands on the floor and bites the skin too, grown and back at its size
 --   hc_mf_cost      G10: no Instance made while pets dash; a mesh body is never measured from its parts
 --   hc_mf_fx_bite   G4 (F4, F5: the effects builder)  the burst at the mouth on the bite, nothing on the enemy before the pet
 --   hc_mf_fx_hp     G5 (F6: the effects builder)      the enemy's HP falls on the bite
@@ -270,7 +271,8 @@ end
 
 ----------------------------------------------------------------------------------------------------
 -- one fight. o = { tag, mode, my, myEvo, foe, foeEvo, foeLevel, foes, boss, allies, speed, start, foeZ, trainer, fps, secs,
--- delay, still (the enemy does not walk or strike), angle (where round the enemy my pet starts) }
+-- delay, still (the enemy does not walk or strike), angle (where round the enemy my pet starts), grow (my pet is that much bigger from
+-- second 2 to second 5, as AttackFx's setAuraScale does it) }
 -- -> { units = { [id] = { key, evo, side, mine, k, frames = { { t, cf, base, name, p, state, hp } } } }, dashes, plays, flash .. }
 ----------------------------------------------------------------------------------------------------
 local kept = {}
@@ -435,8 +437,8 @@ local function fight(o)
 		if not (a and v and a.last and v.last and a.last.t == now and v.last.t == now) then
 			return
 		end
-		local mine = placed(twin(a.key, a.evo, a.detail), a.last.cf, a.k)
-		local his = v.boss and boxesOf(v.model, CFrame.new(), 1) or placed(twin(v.key, v.evo, v.detail), v.last.cf, v.k)
+		local mine = placed(twin(a.key, a.evo, a.detail), a.last.cf, a.k * a.last.grown)
+		local his = v.boss and boxesOf(v.model, CFrame.new(), 1) or placed(twin(v.key, v.evo, v.detail), v.last.cf, v.k * v.last.grown)
 		local way = flat(v.last.cf.Position - (a.last.base or a.last.cf.Position))
 		local dir = way.Magnitude > 0.05 and way.Unit or a.last.cf.LookVector
 		local m = mouthOf(mine, dir)
@@ -480,6 +482,13 @@ local function fight(o)
 				KC.toClient("BattleState", "Snapshot", q[3], id)
 			end
 			seat()
+			local k = o.grow and ((el >= 2 and el < 5) and o.grow or 1)
+			if k and k ~= (log.k or 1) then
+				log.k = k
+				local id = sim.teams[1].fighter.id
+				BC._Unit(id).model:SetAttribute("AuraScale", k)
+				AF.Hooks.AuraScale(id, k)
+			end
 			Mock.Step(1 / fps)
 			local now = os.clock()
 			local marks = 0
@@ -495,6 +504,7 @@ local function fight(o)
 						e = { id = su.id, key = u.info and u.info.key, evo = u.evo or 0, mine = u.mine, boss = u.isBoss, k = u.pbScale or 1, model = u.model, detail = u.detail or "Low",
 							interval = su.interval, frames = {} }
 						e.feet = not u.isBoss and AF.FeetOf(u.model) or nil
+						e.size0 = u.model:GetScale()
 						log.units[su.id] = e
 					end
 					if u.isBoss then
@@ -506,7 +516,7 @@ local function fight(o)
 					local gu = BC.GetUnit(su.id)
 					e.last = { t = now, cf = u.isBoss and u.model:GetPivot() or u.root.CFrame,
 						base = posed[su.id] == now and bases[su.id] or nil, -- (an idle pet is posed every other frame)
-						name = gu and gu.Pose, p = gu and gu.PoseP, state = AF.DashState(su.id), hp = u.hp, x = u.x, z = u.z }
+						grown = u.model:GetScale() / e.size0, name = gu and gu.Pose, p = gu and gu.PoseP, state = AF.DashState(su.id), hp = u.hp, x = u.x, z = u.z }
 					e.frames[#e.frames + 1] = e.last
 				end
 			end
@@ -922,6 +932,34 @@ S.hc_mf_time = guarded("hc_mf_time", function()
 	T.check(foes >= 5 and foeBad == 0, "mf time: G8 a computer pet's bite lands with its Hit's number", fmt("%d of %d off", foeBad, foes))
 	T.check(M.In == 0.30 and M.Bite == 0.08 and M.Hold == 0.12 and M.Back == 0.40 and M.FlurryBelow == 0.75 and M.Out == 0.5 and M.Standoff == 8,
 		"mf time: G8 the numbers the server shares are untouched")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_mf_grown = guarded("hc_mf_grown", function()
+	local log = fight({ tag = "grown", mode = "Duel", my = "stormfang", myEvo = 2, foe = "sunbeam_bear", foeEvo = 2, foeZ = -17, grow = 1.28, still = true })
+	local lo, hi, n, bad, line = huge, -huge, 0, 0, {}
+	for _, u in pairs(log.units) do
+		if u.mine then
+			local ys = {}
+			for _, f in ipairs(u.frames) do
+				if f.base and f.grown > 1.2 then
+					ys[#ys + 1] = lowest(placed(twin(u.key, u.evo, u.detail), CFrame.new(f.base), u.k * f.grown)) - FLOOR
+				end
+			end
+			table.sort(ys)
+			lo, hi = ys[1] or huge, ys[#ys] or -huge
+		end
+	end
+	for _, d in ipairs(bites(log)) do
+		n = n + 1
+		local good = d.gap and d.gap <= 0.5 and d.gap >= -0.25 and abs(d.feet) <= 0.06 and not d.through
+		bad = bad + (good and 0 or 1)
+		line[#line + 1] = words(d) .. fmt(" (paws %.2f)", d.feet)
+	end
+	T.info("mf grown", fmt("feet %.2f .. %.2f over the floor while bigger; bites %s", lo, hi, table.concat(line, " ")))
+	T.check(lo >= 0.3 and hi <= 0.8, "mf grown: a Rally's bigger pet stands 0.55 over the floor too (+-0.18 bob), not in it", fmt("%.2f .. %.2f", lo, hi))
+	T.check(n >= 6 and bad <= 1, "mf grown: ... and its bites meet the body, on its paws, before, while and after", fmt("%d of %d off: %s", bad, n, table.concat(line, " ")))
+	KC.flushErrors("mf grown")
 end)
 
 ----------------------------------------------------------------------------------------------------
