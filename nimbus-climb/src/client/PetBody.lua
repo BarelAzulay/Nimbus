@@ -9,13 +9,12 @@
 --   PetBody.Of(model) -> rec | nil          kept per model (weak keys):
 --       Scale                  the model's drawn scale now (PB_Scale x a Rally's AuraScale / a boss's Scale)
 --       Down, Front, Hind      the paw lines: the lowest body point under the pivot; the front / rear edge of what stands there
---       Hull = { y, z, ... }   the outline seen from the side (convex; every point is a real corner of the body)
 --       Nose = { y, z }        the tip of its nose (a pet with none: the front-most point of its face)
 --       Y0, DY, N              the heights of the surface table below
 --       X, Top                 half the body's width; its highest point
 --   PetBody.Mouth(rec, body) -> fwd, up     its nose with the body posed by `body` (a CFrame in the pet's frame, pose studs, no
 --                                           yaw): studs ahead of the pivot's rest place and over it
---   PetBody.Face(rec, body, deep) -> { fwd, up, ... }   every outline point then within `deep` studs of the front-most one: what can
+--   PetBody.Face(rec, body, deep) -> { fwd, up, ... }   its front at every height then, within `deep` studs of the front-most: what can
 --                                           touch first (a big pet's brow passes over a small one, its nose meets it)
 --   PetBody.Surface(rec, angle, y, half) -> r | nil   from the pivot's axis out toward `angle` (PetBody.Angle) at the heights y - half ..
 --                                           y + half: studs to the first surface met from outside, a mouth's width around; nil = no
@@ -37,7 +36,7 @@ local TAU = 2 * math.pi
 
 local DIRS = 16
 PetBody.DIRS = DIRS
-PetBody.BANDS, PetBody.BOSS_BANDS = 24, 32 -- heights of the surface table (0.2 to 0.3 world studs each)
+PetBody.BANDS, PetBody.BOSS_BANDS = 24, 48 -- heights of the surface table (0.17 to 0.3 world studs each)
 PetBody.HALF = 9 -- a pet's row holds the directions of one side only: it is the same on both
 PetBody.BOSS_TOP = 8 -- studs at scale 1: no pet bites a boss higher
 local ROCK = math.tan(math.rad(20)) -- a body rocks about the edge of what it stands on: the line that touches it at this slope
@@ -79,36 +78,6 @@ local function partsOf(model, scale)
 			local ez = abs(r.Z) * hx + abs(u.Z) * hy + abs(l.Z) * hz
 			out[#out + 1] = { r = r, u = u, l = l, p = p, hx = hx, hy = hy, hz = hz, nose = d.Name == "Nose", x = abs(p.X) + ex, y0 = p.Y - ey, y1 = p.Y + ey, z0 = p.Z - ez, z1 = p.Z + ez }
 		end
-	end
-	return out
-end
-
--- the convex outline of { y, z } points (Andrew's monotone chain); -> a flat { y, z, ... } list
-local function hullOf(pts)
-	table.sort(pts, function(a, b)
-		if a[1] ~= b[1] then
-			return a[1] < b[1]
-		end
-		return a[2] < b[2]
-	end)
-	local function turn(o, a, b)
-		return (a[1] - o[1]) * (b[2] - o[2]) - (a[2] - o[2]) * (b[1] - o[1])
-	end
-	local h = {}
-	for pass = 1, 2 do
-		local base = #h
-		for i = 1, #pts do
-			local p = pts[pass == 1 and i or #pts + 1 - i]
-			while #h >= base + 2 and turn(h[#h - 1], h[#h], p) <= 1e-9 do
-				h[#h] = nil
-			end
-			h[#h + 1] = p
-		end
-		h[#h] = nil -- (the other half starts with it)
-	end
-	local out = {}
-	for _, p in ipairs(h) do
-		out[#out + 1], out[#out + 2] = p[1], p[2]
 	end
 	return out
 end
@@ -193,7 +162,7 @@ function PetBody.Measure(model)
 	local boss = model:GetAttribute("BossId") ~= nil
 	local top = boss and min(hi, lo + PetBody.BOSS_TOP) or hi
 	local n = boss and PetBody.BOSS_BANDS or PetBody.BANDS
-	return { Scale = s, Down = max(0, -lo), Front = ahead, Hind = behind, Hull = hullOf(pts), Nose = { nose.p.Y, nose.z0 }, Y0 = lo, DY = (top - lo) / n,
+	return { Scale = s, Down = max(0, -lo), Front = ahead, Hind = behind, Nose = { nose.p.Y, nose.z0 }, Y0 = lo, DY = (top - lo) / n,
 		N = n, X = x, Top = hi, Window = boss and BOSS_WINDOW or WINDOW, Parts = parts, Cells = {} }
 end
 
@@ -244,7 +213,7 @@ function PetBody.Of(model)
 			if not row then
 				return PetBody.Measure(model)
 			end
-			return { Scale = scaleOf(model), Down = row.Down, Front = row.Front, Hind = row.Hind, Hull = row.Hull, Nose = row.Nose, Y0 = row.Y0, DY = row.DY, N = row.N,
+			return { Scale = scaleOf(model), Down = row.Down, Front = row.Front, Hind = row.Hind, Nose = row.Nose, Y0 = row.Y0, DY = row.DY, N = row.N,
 				X = row.X, Top = row.Top, Row = row.Shell, Unit = row.Unit, Dirs = row.Dirs, Cells = row.Cells }
 		end)
 		rec = ok and r or false
@@ -318,19 +287,18 @@ function PetBody.Mouth(rec, body)
 end
 
 function PetBody.Face(rec, body, deep)
-	local h, pts, front = rec.Hull, {}, -huge
-	for i = 1, #h, 2 do
-		local p = body * Vector3.new(0, h[i], h[i + 1])
-		-- (the face between two corners too: a forehead meets a muzzle half-way up)
-		local prev = pts[#pts]
-		local n = prev and floor((p - prev).Magnitude / 0.35) or 0
-		for q = 1, n do
-			pts[#pts + 1] = prev + (p - prev) * (q / (n + 1))
+	local pts, front = {}, -huge
+	for k = 0, rec.N - 1 do
+		local r = cell(rec, k, DIRS / 2) -- (straight ahead)
+		if r > 0 then
+			local p = body * Vector3.new(0, rec.Y0 + (k + 0.5) * rec.DY, -r)
+			pts[#pts + 1] = p
+			front = max(front, -p.Z)
 		end
-		pts[#pts + 1] = p
-		front = max(front, -p.Z)
 	end
-	pts[#pts + 1] = body * Vector3.new(0, rec.Nose[1], rec.Nose[2])
+	local nose = body * Vector3.new(0, rec.Nose[1], rec.Nose[2])
+	pts[#pts + 1] = nose
+	front = max(front, -nose.Z)
 	local out = {}
 	for _, p in ipairs(pts) do
 		if -p.Z >= front - deep then

@@ -398,8 +398,8 @@ python3 tools/render_model.py module:server/Services/LobbyBuilder:Build -o any.p
 
 ## Body shapes: `bake_bodies.py` (after a pet or boss sculpt changed)
 
-`src/client/PetBodies.lua` holds the shape of every pet body mesh and boss: paw lines, the outline seen from the side, the nose, and
-the distance to the skin at 24 heights (a boss 32) and 16 directions. `src/client/PetBody.lua` reads it, so a bite is aimed mouth to
+`src/client/PetBodies.lua` holds the shape of every pet body mesh and boss: paw lines, the nose, and
+the distance to the skin at 24 heights (a boss 48) and 16 directions. `src/client/PetBody.lua` reads it, so a bite is aimed mouth to
 skin and a pet stands at the right height; a mesh part's own box holds the toes and the brow at once and tells neither. The numbers
 come from the voxel sculpts the Blender meshes were made of, measured by the game's own `PetBody.Measure`:
 

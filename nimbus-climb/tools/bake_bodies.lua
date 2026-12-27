@@ -13,10 +13,7 @@ local function num(v)
 end
 
 local function rowOf(rec, unit, dirs)
-	local hull, shell = {}, {}
-	for i, v in ipairs(rec.Hull) do
-		hull[i] = num(v)
-	end
+	local shell = {}
 	local PetBody = mod("client", "PetBody")
 	for k = 0, rec.N - 1 do
 		for i = 0, dirs - 1 do
@@ -27,8 +24,8 @@ local function rowOf(rec, unit, dirs)
 			shell[#shell + 1] = fmt("%02x", math.min(255, floor(r / unit + 0.5)))
 		end
 	end
-	return fmt("{ Down = %s, Front = %s, Hind = %s, X = %s, Top = %s, Y0 = %s, DY = %s, N = %d, Dirs = %d, Unit = %s, Nose = { %s, %s }, Hull = { %s }, Shell = \"%s\", Cells = {} }",
-		num(rec.Down), num(rec.Front), num(rec.Hind), num(rec.X), num(rec.Top), num(rec.Y0), fmt("%.5f", rec.DY), rec.N, dirs, num(unit), num(rec.Nose[1]), num(rec.Nose[2]), table.concat(hull, ", "), table.concat(shell))
+	return fmt("{ Down = %s, Front = %s, Hind = %s, X = %s, Top = %s, Y0 = %s, DY = %s, N = %d, Dirs = %d, Unit = %s, Nose = { %s, %s }, Shell = \"%s\", Cells = {} }",
+		num(rec.Down), num(rec.Front), num(rec.Hind), num(rec.X), num(rec.Top), num(rec.Y0), fmt("%.5f", rec.DY), rec.N, dirs, num(unit), num(rec.Nose[1]), num(rec.Nose[2]), table.concat(shell))
 end
 
 -- the body mesh of a pet (PetBuilder.MeshKeys: the body first) and the definition of that body alone

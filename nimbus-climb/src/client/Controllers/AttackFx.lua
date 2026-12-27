@@ -319,7 +319,7 @@ local K = {
 	AIM_GAP = 0.1, -- world studs the face stops short of the body (its steps and a boss's breathing take that much)
 	-- a brow or chin behind the front-most point of the face may sink that much, at most this, into a body that hangs over it (a boss's
 	-- belly, a small one's ears): the mouth is what bites
-	AIM_SOFT = 0.2,
+	AIM_SOFT = 0.12,
 	AIM_MOUTH = 0.3, -- world studs over and under the front of the face that count as the mouth
 	AIM_LEAD = 0.15, -- s: how far ahead a walking body is followed
 	AIM_BACK = 2.5, -- world studs a pet that already stands in its target may step back to bite its skin, not its middle
@@ -4610,7 +4610,7 @@ local function skinAt(rec, a, y, half, body, near)
 		local ri = PBody.Surface(rec, a, h, 0)
 		if ri then
 			local at = body * V3(dx * ri, h, dz * ri)
-			if abs(at.Y - y) <= half + 0.1 then
+			if abs(at.Y - y) <= half + 0.04 then
 				best = max(best or -huge, at.X * dx + at.Z * dz)
 			end
 		end
@@ -4655,7 +4655,7 @@ local function solve(d, now, F, dt)
 	local skin, stand = 0, d.MouthF
 	if rec then
 		local a, face = loadModule(Client, "PetBody").Angle(yaw, dx, dz), d.Face
-		local wide, thin = K.AIM_MOUTH / sc, 0.1 / sc
+		local wide, thin = K.AIM_MOUTH / sc, 0.05 / sc
 		skin = skinAt(rec, a, (d.MouthY - ty) / sc, wide, body, true) * sc
 		stand = d.MouthF + skin - min(K.AIM_SOFT, 1.5 * max(0, d.Front - d.MouthF))
 		for i = 1, #face, 2 do
@@ -4726,7 +4726,7 @@ local function biteStance(rec, PBody, feet, ground, sc, trec, ty, tsc)
 			break
 		end
 	end
-	local face, front = PBody.Face(rec, body, 0.6), 0
+	local face, front = PBody.Face(rec, body, 1.2), 0
 	for i = 1, #face, 2 do
 		face[i], face[i + 1] = face[i] * sc, ground + (rec.Down + face[i + 1]) * sc
 		front = max(front, face[i])
