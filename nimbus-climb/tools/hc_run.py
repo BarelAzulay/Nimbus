@@ -69,6 +69,7 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-melee-film",  # PLAN_melee1.md 4.1: the offline melee film tool (tools only, nothing in src)
                "hc-melee-fix",  # WAVE_hc-melee-fix.md: owner decision 70 (the melee attack's plain bugs, PLAN_melee1.md section 2)
                "hc-melee-proto",  # PLAN_melee1.md 3.2 to 3.6 and 4.3: three looks of the melee attack as prototypes, filmed
+               "hc-melee-swoop",  # WAVE_hc-melee-swoop.md: owner decision 79 (Swoop is the one melee look)
                "hc-small3")  # WAVE_hc-small3.md: the small-fixes lane (row-end reserve, READY line, chest check gaps, end stamp)
 SUITE = "suite"
 GB = 1024.0 ** 3

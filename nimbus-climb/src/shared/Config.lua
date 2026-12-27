@@ -665,8 +665,7 @@ Config.Battle = {
 	-- Damage.ModeDamage = { Duel = 1.1 } (the dodgeable cast had pushed mirror duels onto the 120 s clock).
 	-- (review fix, battle-feel) MinGap 3 -> 1.5: the short dash + hop back plays against every boss whose box leaves room.
 	-- (hc-melee-fix) MinGap is no longer read: with less room the pet bites on the spot, never the old leap (AttackFx.Dash)
-	-- (hc-melee-proto) Melee.Style = "Bounce" | "Swoop" | "Pounce" (none set here): a prototype look of the melee attack, client only
-	-- (client/MeleeLooks, PLAN_melee1.md 3.3 to 3.5); with none the attack is lane hc-melee-fix's. The server never reads it
+	-- (hc-melee-swoop) nor is Hop: the pet flies its bite (PetPoses, owner decision 79)
 	Feel = {
 		Melee = { Dash = true, Standoff = 8, In = 0.30, Bite = 0.08, Hold = 0.12, Back = 0.40, Hop = 0.5, Lunge = 0.6,
 			FlurryBelow = 0.75, MinGap = 1.5, Streak = true, StreakMax = 4, Out = 0.5 },

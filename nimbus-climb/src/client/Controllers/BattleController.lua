@@ -1643,10 +1643,7 @@ end
 -- made it one white strobe), and never over a flash that says something (its wind-up)
 function Fx.HitFlash(u, color)
 	if not u.isBoss then
-		if Atk.Style() then
-			return Fx.Flash(u, color, 0.14, 0.45) -- (hc-melee-proto: the bitten pet is seen through its flash)
-		end
-		return Fx.Flash(u, color)
+		return Fx.Flash(u, color, 0.14, 0.45) -- (hc-melee-swoop: the bitten pet is seen through its flash)
 	end
 	local now = os.clock()
 	if u.flash or (u.hitFlashAt and now - u.hitFlashAt < K.BOSS_FLASH_GAP) then
@@ -3901,17 +3898,11 @@ function Atk.Dash(B, a, v, landAt, element) -- (element: its element attack, not
 	local now = os.clock()
 	a.floorY = groundOf(B, a) -- (the melee move is done on the floor: Atk.PoseOf)
 	local ok, r = pcall(AF.Dash, a.id, Atk.Side(B, a), Atk.Side(B, v), landAt, now, { Mine = a.mine == true, Low = St.fxLow == true, Tempo = Atk.Tempo(a, now),
-		Pace = (not element) and Atk.Pace(a, landAt) or nil, Ground = a.floorY, Every = Atk.Style() and Atk.Every(a) or nil })
+		Pace = (not element) and Atk.Pace(a, landAt) or nil, Ground = a.floorY, Every = Atk.Every(a) })
 	return ok and r == true
 end
 
--- (hc-melee-proto) a prototype look of the melee attack is on (Config.Battle.Feel.Melee.Style, client/MeleeLooks)
-function Atk.Style()
-	local M = Config.Battle and Config.Battle.Feel and Config.Battle.Feel.Melee
-	return M and M.Style ~= nil
-end
-
--- (hc-melee-proto) how far apart this pet's attacks are by its catalog numbers, until two of its bites have been seen (Atk.Pace)
+-- (hc-melee-swoop) how far apart this pet's attacks are by its catalog numbers, until two of its bites have been seen (Atk.Pace)
 function Atk.Every(a)
 	if a.every == nil then
 		local ok, s = pcall(function()
@@ -3922,10 +3913,10 @@ function Atk.Every(a)
 	return a.every or nil
 end
 
--- (hc-melee-proto) the round shadow under a battle pet
+-- (hc-melee-swoop) the round shadow under a battle pet
 function Atk.Shade(B, u, cf)
 	local AF = Mods.AttackFx
-	if AF and type(AF.Shade) == "function" and Atk.Style() then
+	if AF and type(AF.Shade) == "function" then
 		pcall(AF.Shade, u.id, u.model, cf, groundOf(B, u))
 	end
 end
