@@ -39,6 +39,10 @@
 --     (ScreenGui "NimbusTutorialPointer", display order 21, above the menu), on the first side of the button
 --     (right, above, below, left) that is clear of the other tiles and of the tutorial card; none free (the
 --     middle of the phone's 2 x 3 grid): the ring alone. The card / bubble keeps the arrow's spot free.
+--     (Owner decisions 74 / 75: the plots have no buy plates) a Home target with a Station goes on inside the open Home
+--     window: the arrow at that row's Build plank (MenuController.GuideStation scrolls it into view), and once it is built
+--     and the next target stands on the plot, at the way out (GuideLeave: Go home from far away, else the X). A window
+--     closed halfway: the arrow is back on the Home button.
 --   * Hidden in a match except the "finish" step text; the guides only show in the lobby.
 -- Events sent through TutorialEvent (the server validates them against the current step): "Next", "Skip",
 -- "ShopOpened" / "IndexOpened" / "PetsOpened" (MenuController.WindowOpened / IndexController.WindowOpened, the
@@ -158,6 +162,7 @@ local K = {
 	FIRST_SHOW_DELAY = 1.2,
 	PANEL_ORDER = 12, -- HUD 10, hotbar 11, windows 20, toasts 30
 	POINTER_ORDER = 21, -- above the menu column
+	LEAVE_FAR = 90, -- studs from the next target: farther, the way out of the Home window is its Go home plank
 	POINTER_ROOM = 92, -- room right of a Menu target for the arrow (68 px long, bouncing up to 15 px out)
 	EVENT_COOLDOWN = 0.35,
 	NEXT_LOCK = 2.5,
@@ -3175,6 +3180,8 @@ local function pointerCentre(side, r, len, thick, push)
 	return r.x0 - push - len / 2, cy, len, thick
 end
 
+M.centre = pointerCentre
+
 local function choosePointerSide(r, k, area, button)
 	local len, thick = 68 * k, 44 * k
 	local push = 15 * k -- the farthest point of the bounce
@@ -3198,8 +3205,48 @@ local function choosePointerSide(r, k, area, button)
 	return "none", 0
 end
 
+-- (owner decisions 74 / 75) the plank in the open Home window to point at, nil = none (then the menu tile, below)
+function M.inWindow(st)
+	local menu = mod("MenuController")
+	if not (menu and type(menu.GuideStation) == "function") then
+		return nil
+	end
+	local live = st and not st.Done and not S.finale and S.shown and not inMatch() and st.Target or nil
+	local station = live and live.Kind == "Menu" and live.Id == "Home" and live.Station or nil
+	local ok, button = pcall(menu.GuideStation, station)
+	button = ok and button or nil
+	if button then
+		M.guided = true -- the tutorial brought the player in here: it shows the way out too
+	elseif not S.windowOpen then
+		M.guided = nil
+	elseif live and M.guided and WORLD_KINDS[live.Kind] and type(menu.GuideLeave) == "function" then
+		local root = rootPart()
+		local far = root ~= nil and live.Position ~= nil and (live.Position - root.Position).Magnitude > K.LEAVE_FAR
+		local okLeave, out = pcall(menu.GuideLeave, far)
+		button = okLeave and out or nil
+	end
+	return button
+end
+
+-- the arrow's side round a plank inside the window: over it, under it or left of it, the first that stays on the screen
+function M.windowSide(r, k, area)
+	local len, thick, push = 68 * k, 44 * k, 15 * k
+	for _, spec in ipairs({ { "above", -90 }, { "below", 90 }, { "left", 180 } }) do
+		local cx, cy, w, h = M.centre(spec[1], r, len, thick, push)
+		if cx - w / 2 >= 0 and cy - h / 2 >= 0 and cx + w / 2 <= area.X and cy + h / 2 <= area.Y then
+			return spec[1], spec[2]
+		end
+	end
+	return "none", 0
+end
+
 local function updateMenuPointer(dt, t)
 	local st = S.state
+	local plank = M.inWindow(st)
+	if (plank ~= nil) ~= (M.plank == true) then
+		M.plank = plank ~= nil or nil
+		M.button, M.side, M.findTimer = nil, nil, 0
+	end
 	-- hidden while a window / the Index / the roulette covers the menu (S.windowOpen): it would draw on top of it
 	local want = st and not st.Done and not S.finale and st.Target and st.Target.Kind == "Menu" and S.shown and not inMatch()
 		and not S.windowOpen
@@ -3208,11 +3255,15 @@ local function updateMenuPointer(dt, t)
 	if G.active and G.phase == "Home" and not S.windowOpen and not inMatch() then
 		want, targetId = true, "Home"
 	end
+	if plank then
+		want, targetId = true, nil
+		M.button = plank
+	end
 	M.findTimer = M.findTimer - dt
 	if M.findTimer <= 0 then
 		M.findTimer = 1
 		safe("menu hook", refreshClickHook)
-		if want then
+		if want and not plank then
 			local valid = M.button and M.button.Parent and M.buttonId == targetId
 			if valid then
 				local owner = M.button:FindFirstAncestorOfClass("ScreenGui")
@@ -3241,7 +3292,9 @@ local function updateMenuPointer(dt, t)
 	-- (U9-9 look 2) the tile itself turns gold (the kit's Selected look); no ring over its neighbours
 	setPointed(targetId)
 	-- the side is re-chosen after every layout pass (M.side = nil there, twice a second at most)
-	if not M.side then
+	if plank then
+		M.side, M.rotation = M.windowSide(r, pk, guiArea()) -- (every frame: the list scrolls under it)
+	elseif not M.side then
 		local okSide, side, rotation = pcall(choosePointerSide, r, pk, guiArea(), M.button)
 		if okSide then
 			M.side, M.rotation = side, rotation
@@ -3874,6 +3927,7 @@ local function sanitize(payload)
 			Label = (type(t.Label) == "string") and t.Label or nil,
 			Position = (typeof(t.Position) == "Vector3") and t.Position or nil,
 			SpotIndex = (type(t.SpotIndex) == "number") and t.SpotIndex or nil,
+			Station = (type(t.Station) == "string") and t.Station or nil, -- (a Home target: the row to build)
 		}
 	end
 	-- older servers: fill in what the shared step list knows

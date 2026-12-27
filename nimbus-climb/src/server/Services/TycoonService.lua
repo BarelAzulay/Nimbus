@@ -10,15 +10,14 @@
 --   Home.Level from the stations (TycoonCatalog.HomeLevelOf) when an older save disagrees. The gate's prompt must be
 --   triggered from near the gate (its range + a little slack). The first claim of a migrated Phase 3 veteran shows
 --   the one-time welcome toast (Migrations.P4Veteran -> P4Welcome, a union: never twice, also across servers).
--- * Buy pads: HomeBuilder.SetPads shows TycoonCatalog.AvailablePads(home) as pads `Pad_<StationId>` with a
---   ProximityPrompt `BuyPrompt` (attributes StationId, OwnerUserId). A purchase (pad or the Home window's "Upgrade")
---   is validated here: the player owns that plot, the station is in AvailablePads and not locked
+-- * Building and upgrading (owner decisions 74 / 75: no buy plates on the plot): only the Home window's HomeAction
+--   "Upgrade" <stationId> buys. A purchase is validated here: the player owns a plot, the station is in
+--   TycoonCatalog.AvailablePads and not locked
 --   (TycoonCatalog.CheckPurchase, whose price is the STAR price TycoonCatalog.PriceAt: x1.5 per Prestige star unless
 --   Home.LegacyPrices), the price is paid with DataService.SpendCash and the level written with DataService.MutateHome
 --   IN ONE NON-YIELDING STEP (the cash is refunded if the home write is refused). The station then appears
---   (HomeBuilder.SetStation; the client pops it in), the pads refresh and a side toast confirms it. The Prestige pad
---   (StationId "Prestige", prompt "Prestige") never resets anything by itself: E on it opens the Home window on its
---   prestige confirmation (OpenPanel("Home", { Action = "Prestige" })) and only HomeAction "Prestige" prestiges.
+--   (HomeBuilder.SetStation; the client pops it in) and a side toast confirms it. Prestige: only HomeAction "Prestige",
+--   sent by the confirm button of the Home window's own dialog ("Starts over / You keep / You get").
 -- * Cloud Cash (the ONLY money source; Phase 5 contract 3.5): every open garden place (slot <= TycoonCatalog.GardenSlots)
 --   with an owned, non-training pet roams the yard on the shared deterministic plan (shared/HomeRoam: seed = RoamSeed,
 --   slot, cycle 24 s; epochs on workspace:GetServerTimeNow()) and poops once per cycle at HomeRoam.Plan(..).Poop a drop
@@ -63,10 +62,10 @@
 --   Garden.releaseClosed takes it off that place silently (after PetService.PerksChanged and DataService.TeamsChanged,
 --   through DataService.ClosedBedOverlap). A recall only ever takes from an open place.
 -- * House tiers (every 10 Home Levels: Villa 10, Manor 20, Sky Castle 30) and the station caps per tier come from
---   TycoonCatalog (lock reasons on the pads). Prestige (Home Level 40 + Sky Castle): TycoonCatalog.StationsAfterPrestige
+--   TycoonCatalog (the lock reasons in the Home window). Prestige (Home Level 40 + Sky Castle): TycoonCatalog.StationsAfterPrestige
 --   (decor kept, the Garden back at its ResetLevel 1 so the coins never stop), the bank and the piles zeroed, Cash to 0,
 --   +1 star (coins x1.25 each), +1 garden place ("Garden place N unlocked!"), the Gems reward; at 1 star the Fusion
---   Machine pad unlocks. DataService.MutateHome clears LegacySlots / LegacyPrices itself when Prestige rises.
+--   Machine unlocks. DataService.MutateHome clears LegacySlots / LegacyPrices itself when Prestige rises.
 -- * The home portal (3.10): HomeAction "GoHome" / OpenHomePortal(player): refused in an obby match, in a battle or ring
 --   run (InBattle), while locked in a portal party (PortalLocked), while dead; cooldown 3 s; one portal per player
 --   (pressing again after the cooldown replaces the open one). The pill's Travel button opens the same portal with the
@@ -97,7 +96,7 @@
 -- Public API (the contract, 5.4):
 --   Init(lobbyInfo, deps)                deps = { DataService, PetService, SpotService, BattleService }
 --   GetPlot(player) -> SpotInfo | nil    GetHome(player) -> home copy | nil
---   Buy(player, stationId) -> ok, newLevel | reason   (stations only: "Prestige" is refused, see the Prestige pad)
+--   Buy(player, stationId) -> ok, newLevel | reason   (stations only: "Prestige" is refused: Prestige())
 --   Collect(player) -> ok, amount | reason   scoops every pile in range of the owner
 --   Prestige(player) -> ok, stars | reason
 --   IncomePerSecond(player) -> cash/s, { Food, Pets, Lucky, Multiplier }
@@ -167,13 +166,11 @@ local catalog = nil -- TycoonCatalog
 local petKeys = nil -- PetKeys (optional)
 local petCatalog = nil -- PetCatalog (optional)
 local notifyRemote = nil
-local openPanelRemote = nil -- OpenPanel (the Prestige pad opens the Home window on its confirmation)
 local spotList = {} -- [index] = SpotInfo (from lobbyInfo.Spots)
 
 local plots = {} -- [Player] = index
 local plotOwner = {} -- [index] = Player (this service's own view; survives SpotService's release order)
 local built = {} -- [index] = { [stationId] = level } what HomeBuilder shows right now
-local padSig = {} -- [index] = signature of the last SetPads
 local shown = {} -- [index] = { Cash, Income, Level, Prestige, Garden, Open, Piles, Info } last replicated values
 local fallbackPrompts = {} -- [index] = ClaimPrompt this service created (no HomeBuilder prompt)
 local lastTick = {} -- [Player] = os.clock() of the last coin tick
@@ -1307,15 +1304,7 @@ end
 -- The plot sync
 ----------------------------------------------------------------------
 
-local function padSignature(pads)
-	local parts = {}
-	for i, pad in ipairs(pads) do
-		parts[i] = tostring(pad.StationId) .. ":" .. tostring(pad.NextLevel) .. ":" .. tostring(pad.Price) .. ":" .. tostring(pad.Locked or "")
-	end
-	return table.concat(parts, "|")
-end
-
--- Brings the plot in line with the home: stations (diff only), pads, coins, attributes, garden, nameplate.
+-- Brings the plot in line with the home: stations (diff only), coins, attributes, garden, nameplate.
 -- Returns true when a station changed.
 local function syncPlot(player, home, income, valid, entries)
 	local index = plots[player]
@@ -1336,14 +1325,6 @@ local function syncPlot(player, home, income, valid, entries)
 			map[id] = level
 			hb("SetStation", info, id, level)
 			changed = true
-		end
-	end
-	local okPads, pads = pcall(catalog.AvailablePads, home)
-	if okPads and type(pads) == "table" then
-		local sig = padSignature(pads)
-		if padSig[index] ~= sig then
-			padSig[index] = sig
-			hb("SetPads", info, pads)
 		end
 	end
 	if income == nil or valid == nil or entries == nil then
@@ -1382,7 +1363,6 @@ end
 
 local function resetPlotState(index)
 	built[index] = nil
-	padSig[index] = nil
 	shown[index] = nil
 end
 
@@ -1570,7 +1550,7 @@ function TycoonService.Claim(player, index)
 	if level > 0 then
 		notify(player, "Welcome home! Rebuilt at Home Level " .. level .. ".", "good", 5)
 	else
-		notify(player, "Welcome home! Use the glowing pads to build.", "good", 6)
+		notify(player, "Welcome home! Tap Home in the menu to build.", "good", 6)
 	end
 	welcomeVeteran(player)
 	welcomeP5(player)
@@ -1705,7 +1685,7 @@ function TycoonService.Buy(player, stationId)
 	end
 	local def = catalog.Get(stationId)
 	if not def and Coins.LEGACY_HOME[stationId] then
-		-- an old client's pad id (Phase 4 presses, Collector, old decor): the fold moved it into a Phase 5 station
+		-- an old client's station id (Phase 4 presses, Collector, old decor): the fold moved it into a Phase 5 station
 		return false, "That station is now part of the " .. Coins.LEGACY_HOME[stationId]
 	end
 	if not def or def.Kind == "Prestige" then
@@ -1836,39 +1816,6 @@ local function prestigeCheck(player)
 		return false, reason or "Not ready to prestige yet"
 	end
 	return true, home
-end
-
-local function openPanel(player, panelId, args)
-	if not player or not player.Parent then
-		return false
-	end
-	if not openPanelRemote then
-		local ok, remote = pcall(Remotes.Get, "OpenPanel")
-		if ok then
-			openPanelRemote = remote
-		end
-	end
-	if not openPanelRemote then
-		return false
-	end
-	local ok = pcall(function()
-		openPanelRemote:FireClient(player, panelId, args)
-	end)
-	return ok
-end
-
--- E on the Prestige pad. A prestige resets the whole build and all Cash, so one press never does it: the pad opens
--- the Home window on its prestige confirmation ("Starts over / You keep / You get"), and only that window's confirm
--- button (HomeAction "Prestige") prestiges. ok | false, reason
-local function askPrestige(player)
-	local ok, reason = prestigeCheck(player)
-	if not ok then
-		return false, reason
-	end
-	if not openPanel(player, "Home", { Action = "Prestige" }) then
-		return false, "Open the Home window to prestige"
-	end
-	return true
 end
 
 function TycoonService.Prestige(player)
@@ -2948,57 +2895,6 @@ local function plotIndexOf(inst)
 	return nil
 end
 
-local function stationIdOf(prompt)
-	local id = attrUp(prompt, "StationId", 6)
-	if type(id) == "string" then
-		return id
-	end
-	local node = prompt.Parent
-	for _ = 1, 6 do
-		if typeof(node) ~= "Instance" then
-			break
-		end
-		local name = node.Name
-		local padId = type(name) == "string" and name:match("^Pad_(.+)$")
-		if padId then
-			return padId
-		end
-		node = node.Parent
-	end
-	return nil
-end
-
-local function onBuyPrompt(player, prompt)
-	local index = plots[player]
-	if not index then
-		return
-	end
-	local owner = attrUp(prompt, "OwnerUserId", 6)
-	if owner ~= nil and owner ~= player.UserId then
-		return -- someone else's pad (their prompts are disabled locally; never trust a stray trigger)
-	end
-	local promptPlot = plotIndexOf(prompt)
-	if promptPlot ~= index then
-		return
-	end
-	local stationId = stationIdOf(prompt)
-	if type(stationId) ~= "string" then
-		return
-	end
-	if not cooldown(player, "Buy", BUY_COOLDOWN) or not spend(player) then
-		return
-	end
-	local ok, reason
-	if stationId == "Prestige" then
-		ok, reason = askPrestige(player) -- opens the confirmation; nothing resets here
-	else
-		ok, reason = TycoonService.Buy(player, stationId)
-	end
-	if not ok then
-		toastOnce(player, reason or "Not available yet", "bad")
-	end
-end
-
 local function onPromptTriggered(prompt, player)
 	if typeof(prompt) ~= "Instance" or not isPlayer(player) then
 		return
@@ -3012,8 +2908,6 @@ local function onPromptTriggered(prompt, player)
 		if validIndex(index) then
 			onClaimPrompt(player, index, prompt)
 		end
-	elseif name == "BuyPrompt" then
-		onBuyPrompt(player, prompt)
 	end
 end
 

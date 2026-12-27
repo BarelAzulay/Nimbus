@@ -23,6 +23,8 @@
 --                                           (TroveController), "Stats", "Home" or "Index" (the tutorial listens); this
 --                                           controller closes its own windows, the Pet Index and the Pets window on
 --                                           "Pets", "Shop", "Store", "Daily" and "Trove" (store W1: those never overlap)
+--   MenuController.GuideStation(id) / GuideLeave(far) -> the plank in the open Home window the tutorial's arrow points at
+--   MenuController.HomePay() -> on, { stationId... }: the Home button glows, what can be paid now (owner decision 75)
 --   Extra: MenuController.GetButton(id) -> the MenuButton_<id> tile (or nil; "Home" is the Spot tile)
 --          MenuController.IsOpen() -> true while a menu window, the Pets window, the Shop or the egg stage is up
 --          MenuController.OpenFeed(key) -> the Food Machine list (CareController) with that pet copy first
@@ -68,6 +70,9 @@
 --     does now -> next ("+7 -> +9 food", "Feeds fill 30% -> 35% of a bar", "2 pets train at once"), the next price
 --     and Build / Upgrade (or why it is locked: "Reach Home Level 10", "Needs the Villa", "Unlocks at Prestige 1").
 --     Everything is re-checked by the server (HomeAction "Upgrade" / "Prestige" / "GoHome").
+--     Owner decisions 74 / 75: the plots have no buy plates, this window is the one place to build and upgrade. The Home
+--     tile (and the folded column's tab) glows while something here can be paid (P5.refreshPay), the rows to pay wear the
+--     pale gold face and a gold plank, and the list opens on the first of them when none is in view (H.ShowPay).
 --   * v3 readability rule: everything is designed in 1080p pixels (body 18-19, captions >= 18, buttons 20+,
 --     titles 28-34) under ONE UIScale per window = min(screen factor clamp(viewportY / 1080, 0.8, 1.25), fit).
 --     Window sizes adapt between a minimum and a preferred design size and their columns scroll, so phones
@@ -1608,15 +1613,117 @@ local function paintTile(entry)
 	local color = entry.Disabled and "Grey" or entry.Color
 	-- (U9-9 look 2) a tile the tutorial points at (SetPointed) wears the same gold face: the kit's Selected look
 	local gold = entry.Active or (entry.Pointed and not entry.Disabled)
-	if entry.Painted ~= tostring(color) .. tostring(gold) then
-		entry.Painted = tostring(color) .. tostring(gold)
-		tile.SetColor(gold and "Gold" or color)
+	-- (owner decision 75) something in the Home window can be paid now: the calm glow (P5.paintPay). Never under the gold
+	-- face: the open window's tile and the tile the tutorial's arrow points at keep the kit's Selected look
+	local pay = entry.Pay == true and not gold and not entry.Disabled
+	if entry.Painted ~= tostring(color) .. tostring(gold) .. tostring(pay) then
+		entry.Painted = tostring(color) .. tostring(gold) .. tostring(pay)
+		tile.SetColor(gold and "Gold" or (pay and "Pay" or color))
+		P5.paintPay(entry, pay)
 		tile.Card.SetGlow(entry.Active == true)
 		if tile.Label and tile.Skin ~= "Sign" then
 			tile.Label.TextColor3 = entry.Active and Theme.Lighten(GOLD, 0.45) or WHITE
 		end
 	end
 	entry.Button:SetAttribute("Disabled", entry.Disabled == true)
+end
+
+-- (owner decisions 74 / 75: no buy plates on the plot, the Home button says when something can be bought) The Home tile's
+-- glow: a square gold rim outside the tile's wood edge, the pale gold face with a gold lip (NeonKit's "Pay" look) and a
+-- small gold block with the pixel up arrow in its corner. It comes with P5.PAY.Beats slow steps of its rim between gold and
+-- light gold, then it stands still: nothing blinks while the player plays. The folded column's tab wears the same look.
+P5.PAY = { Rim = 3, Out = 3, Chip = 28, Beats = 3, Beat = 0.45, Gap = 60 }
+
+-- a gold rim round `host` (a tile's Entry_ frame, the tab), P5.PAY.Out px outside it: past the host's wood edge
+function P5.payRim(host, z)
+	local out = P5.PAY.Out
+	local rim = makeFrame(host, "PayRim", {
+		Position = UDim2.fromOffset(-out, -out),
+		Size = UDim2.new(1, 2 * out, 1, 2 * out),
+		Visible = false,
+		ZIndex = z or 1,
+	})
+	local edge = stroke(rim, Theme.Sign.Gold, P5.PAY.Rim, 0)
+	edge.Name = "SignEdge"
+	edge.LineJoinMode = Enum.LineJoinMode.Miter
+	return rim, edge
+end
+
+function P5.paintPay(entry, on)
+	if on and not entry.PayRim then
+		entry.PayRim, entry.PayEdge = P5.payRim(entry.Root, 1)
+		entry.PayChip = P5.signChip(entry.Tile.Card.Body, "PayChip", Theme.Sign.Gold, "arrowup", P5.PAY.Chip)
+		entry.PayChip.AnchorPoint = Vector2.new(0.5, 0.5)
+		entry.PayChip.Position = UDim2.new(1, -5, 0, 11) -- the corner of the other tiles' red "!", clear of the tile above
+		entry.PayChip.ZIndex = 5
+	end
+	if entry.PayRim then
+		entry.PayRim.Visible = on == true
+		entry.PayChip.Visible = on == true
+	end
+	entry.Button:SetAttribute("Pay", on == true or nil)
+end
+
+-- the rim's few slow steps when the glow comes (again at most every P5.PAY.Gap s: Cash that goes up and down round one
+-- price does not make it blink)
+function P5.payBeats()
+	local now = os.clock()
+	if U.PayBeatAt and now - U.PayBeatAt < P5.PAY.Gap then
+		return
+	end
+	U.PayBeatAt = now
+	task.spawn(function()
+		for i = 1, 2 * P5.PAY.Beats do
+			local color = (i % 2 == 1) and Theme.Sign.Stone or Theme.Sign.Gold
+			for _, edge in ipairs({ Entries.Spot and Entries.Spot.PayEdge or false, U.TabPayEdge or false }) do
+				if edge then
+					edge.Color = color
+				end
+			end
+			task.wait(P5.PAY.Beat)
+		end
+	end)
+end
+
+-- What the Home window can sell right now: { StationId... } in the window's order, "Prestige" last when it is ready and
+-- the player has not looked at it yet (it costs nothing and resets the home, so it glows until the window was opened
+-- once, not for the rest of the game). Empty before the save is here, without a home and in a match.
+function P5.homePayable()
+	local out = {}
+	if not P2.hasHome() or inMatch() or (State.IsLoaded and not State.IsLoaded()) then
+		return out
+	end
+	local home, cash = P2.homeData(), P2.cashBalance()
+	for _, entry in ipairs(P2.catalogCall("AvailablePads", home) or {}) do
+		if type(entry) == "table" and type(entry.StationId) == "string" and not entry.Locked then
+			if entry.Prestige then
+				if Home.PrestigeSeen ~= math.floor(tonumber(home.Prestige) or 0) then
+					out[#out + 1] = entry.StationId
+				end
+			elseif (tonumber(entry.Price) or 0) <= cash then
+				out[#out + 1] = entry.StationId
+			end
+		end
+	end
+	return out
+end
+
+-- the Home tile and the folded tab follow what can be paid (State, Cash, the plot, a match, the window)
+function P5.refreshPay()
+	local entry = Entries.Spot
+	if not entry then
+		return
+	end
+	local on = #P5.homePayable() > 0
+	if on == (entry.Pay == true) then
+		return
+	end
+	entry.Pay = on
+	paintTile(entry)
+	P5.paintTab()
+	if on then
+		P5.payBeats()
+	end
 end
 
 local function buildTile(column, spec, index)
@@ -1800,6 +1907,23 @@ function P5.paintTab()
 				cell.ZIndex = 4
 			end
 		end
+	end
+	-- (owner decision 75) folded away, the tab wears the Home tile's glow: the pale gold face, the gold lip and rim
+	local pay = U.Collapsed == true and Entries.Spot ~= nil and Entries.Spot.Pay == true and not Entries.Spot.Disabled
+	if (U.TabPay == true) ~= pay then
+		U.TabPay = pay
+		if pay and not U.TabPayRim then
+			U.TabPayRim, U.TabPayEdge = P5.payRim(U.Tab, 3)
+		end
+		if U.TabPayRim then
+			U.TabPayRim.Visible = pay
+		end
+		U.Tab.BackgroundColor3 = pay and Theme.Sign.Selected or Theme.Sign.Tile
+		local lip = U.Tab:FindFirstChild("Lip")
+		if lip then
+			lip.BackgroundColor3 = pay and Theme.Sign.Gold or Theme.Sign.StoneLip
+		end
+		U.Tab:SetAttribute("Pay", pay or nil)
 	end
 	local badge = false
 	if U.Collapsed then
@@ -2188,6 +2312,7 @@ function updateMenuActive()
 	end
 	-- the Spot tile is greyed out in matches
 	setDisabled("Spot", inMatch())
+	safe("home pay", P5.refreshPay)
 end
 
 -- Red dot on the Index tile while a completed group's reward waits.
@@ -3450,6 +3575,7 @@ do
 		})
 		CloudUI.SignBlock(box, "Stone", { Face = P5.HS.Stone, Edge = P5.HS.Wood, EdgePx = 6, Pad = false })
 		H.ConfirmBox = box
+		H.Confirm = confirm
 		H.ConfirmTitle = Theme.StyleTitle(makeText(box, "Title", "Prestige now?", "Title", 32, P5.HS.Text, {
 			Position = UDim2.fromOffset(16, 12),
 			Size = UDim2.new(1, -32, 0, 40),
@@ -3692,6 +3818,15 @@ do
 			row.Level.TextColor3 = level >= maxLevel and P5.HS.Text or P5.HS.TextMuted
 			-- (kit-b U9-1) built = the kind colour, open now = a light well, behind the house's cap = the darker stone;
 			-- (LOOK-ui) each pip a kit block: its face and its lip, the next level to buy the Selected gold
+			-- (owner decision 75) a row that can be paid now: the pale gold face and a gold plank (the rest stone)
+			local function setPay(on)
+				if row.Pay ~= on then
+					row.Pay = on
+					CloudUI.SignBlock(row.Frame, "Stone", { Face = on and Theme.Sign.Selected or P5.HS.Tile, LipColor = color, Pad = false })
+					CloudUI.SetStyle(row.Button, on and "Gold" or "Blue")
+					row.Frame:SetAttribute("Pay", on or nil)
+				end
+			end
 			local kindLip = C2.KindLip[def.Kind] or Theme.Darken(color, 0.25)
 			for i, face in ipairs(row.Pips) do
 				local lip = face:FindFirstChild("Lip")
@@ -3741,6 +3876,7 @@ do
 				row.Button.Visible = false
 				row.Price.Visible = false
 				row.Lock.Visible = false
+				setPay(false)
 				return
 			end
 			row.Max.Visible = false
@@ -3755,6 +3891,7 @@ do
 				row.Lock.Visible = true
 				row.Lock.Text = tostring(lock)
 				PixelIcon.Mark(row.Lock, HOME_ICON.Lock) -- (kit-b U7b)
+				setPay(false)
 				return
 			end
 			row.Lock.Visible = false
@@ -3766,7 +3903,9 @@ do
 			row.Price.TextColor3 = short and P5.HS.RedLip or P5.HS.Text
 			local pending = row.PendingAt ~= nil
 			row.Button.Text = pending and "..." or (level < 1 and "Build" or "Upgrade")
-			CloudUI.SetDisabled(row.Button, short or pending or inMatch() or not P2.hasHome())
+			local closed = inMatch() or not P2.hasHome()
+			setPay(not short and not closed)
+			CloudUI.SetDisabled(row.Button, short or pending or closed)
 		end
 
 		local function paintSummary(home)
@@ -3794,7 +3933,7 @@ do
 			local nextTier = tiers[(houseLevel >= 1 and (tierIndex or 1) or 0) + 1]
 			H.NextHouse.TextColor3 = P5.HS.TextMuted
 			if houseLevel < 1 then
-				H.NextHouse.Text = "Build your Cottage on the House pad"
+				H.NextHouse.Text = "Build your Cottage: tap Build at House"
 			elseif type(nextTier) == "table" then
 				local at = tonumber(nextTier.HomeLevel) or 0
 				if homeLevel >= at then
@@ -3830,6 +3969,7 @@ do
 				reward = reward .. " + the Fusion Machine"
 			end
 			H.PrestigeReward.Text = reward
+			CloudUI.SetStyle(H.PrestigeButton, ok and "Gold" or "Blue") -- (owner decision 75: ready reads as the rows to pay)
 			CloudUI.SetDisabled(H.PrestigeButton, not ok or inMatch() or not P2.hasHome())
 			P5.paintHomeHero(H, P2.hasHome(), inMatch())
 		end
@@ -3908,19 +4048,71 @@ do
 			signed = type(signed) == "table" and signed or {}
 			for _, row in pairs(H.Rows) do
 				paintRow(row, home, cash)
-				local show = signed[row.Id] == true and row.Button.Visible
+				-- (not on the row the tutorial's arrow points at: the arrow stands there)
+				local show = signed[row.Id] == true and row.Button.Visible and Home.Guide ~= row.Id
 				if show and not row.NextTag then
 					row.NextTag = P5.signTag(row.Frame, "NextTag", "Next", 18, 0)
 					row.NextTag.AnchorPoint = Vector2.new(1, 0)
-					row.NextTag.Position = UDim2.new(1, -10, 0, 6)
 					row.NextTag.ZIndex = 6
 				end
 				if row.NextTag then
 					row.NextTag.Visible = show
+					-- (hc-homepads) over the price: it lay on the plank's corner and its first letters
+					row.NextTag.Position = UDim2.new(1, H.Stacked and -10 or -(12 + row.Button.Size.X.Offset + 10), 0, 6)
 				end
 			end
 			paintSummary(home)
 			H.Live()
+		end
+
+		-- (owner decisions 74 / 75) true when `frame` (a row, the prestige card) lies whole in the list's view
+		function H.InView(frame)
+			local top, y = list.AbsolutePosition.Y, frame.AbsolutePosition.Y
+			return y >= top - 1 and y + frame.AbsoluteSize.Y <= top + list.AbsoluteSize.Y + 1
+		end
+
+		-- brings what the player came for into view: the row the tutorial points at, else, when no row that can be paid is in
+		-- view (a phone shows about one row), the first one. CanvasPosition is screen px, as the Absolute sizes are.
+		function H.ShowPay()
+			local want = nil
+			local guide = Home.Guide and H.Rows[Home.Guide]
+			if guide and guide.Button.Visible then
+				want = guide.Frame
+			else
+				local best = nil
+				for _, row in pairs(H.Rows) do
+					if row.Pay then
+						if H.InView(row.Frame) then
+							return
+						end
+						if not best or row.Frame.LayoutOrder < best.LayoutOrder then
+							best = row.Frame
+						end
+					end
+				end
+				local ready = P2.catalogCall("CanPrestige", P2.homeData()) == true and P2.hasHome()
+				want = best or (ready and H.PrestigeButton.Parent) or nil
+			end
+			if not want or H.InView(want) or list.AbsoluteSize.Y < 1 then
+				return
+			end
+			local gap = math.max(0, math.min(list.AbsoluteSize.Y * 0.15, list.AbsoluteSize.Y - want.AbsoluteSize.Y))
+			local y = list.CanvasPosition.Y + want.AbsolutePosition.Y - list.AbsolutePosition.Y - gap
+			list.CanvasPosition = Vector2.new(0, math.max(0, y)) -- (the engine stops it at the list's end)
+		end
+
+		-- once the window has been laid out (it opens unmeasured)
+		function H.ShowPaySoon()
+			local mine = win.Token
+			task.spawn(function()
+				for _ = 1, 3 do
+					task.wait()
+					if not win.Shown or win.Token ~= mine then
+						return
+					end
+					safe("home scroll", H.ShowPay)
+				end
+			end)
 		end
 
 		-- Phase 5: ONE scrolling column under the flow strip (summary first, the prestige card last), every size
@@ -4025,9 +4217,15 @@ do
 		win.OnLayout = function(w, h, narrow, short, tall)
 			H.Layout(w, h, narrow, short, tall)
 		end
-		win.OnOpen = function()
+		win.OnOpen = function(args)
 			H.ShowConfirm(false)
 			P5.paintHomeHero(H, P2.hasHome(), inMatch())
+			if P2.catalogCall("CanPrestige", P2.homeData()) == true then
+				Home.PrestigeSeen = math.floor(tonumber(P2.homeData().Prestige) or 0) -- (P5.homePayable: it glowed until here)
+			end
+			if type(args) == "table" and not args.Rebind then
+				H.ShowPaySoon()
+			end
 			Home.Folder = nil
 			for _, conn in ipairs(Home.Conns) do
 				conn:Disconnect()
@@ -4142,6 +4340,7 @@ local function onStateChanged()
 	end
 	Badge.LastPetTotal = total
 	refreshIndexBadge()
+	safe("home pay", P5.refreshPay)
 
 	for _, win in pairs(windows) do
 		refreshWindow(win)
@@ -4149,16 +4348,18 @@ local function onStateChanged()
 end
 
 local function onTokensChanged()
+	safe("home pay", P5.refreshPay)
 	refreshOpenWindow()
 end
 
 -- the claimed plot changed (claimed / released): the Home window follows (Phase 6: without a home it shows Claim a home)
 local function onSpotChanged()
 	Home.Folder = nil
+	safe("home pay", P5.refreshPay)
 	local win = windows.Home
 	if win and win.Shown then
 		if win.OnOpen then
-			safe("home rebind", win.OnOpen, {})
+			safe("home rebind", win.OnOpen, { Rebind = true })
 		end
 		refreshWindow(win)
 	end
@@ -4252,6 +4453,52 @@ function MenuController.SetPointed(id, on)
 		entry.Pointed = on == true
 		paintTile(entry)
 	end
+end
+
+-- (owner decision 75) the tutorial's station in the Home window (nil = none): the open window brings its row into view.
+-- -> the row's Build / Upgrade plank while the window shows it whole and it can be pressed, else nil (closed, scrolled
+-- away, the prestige dialog over it, locked or built): TutorialController's arrow points at it
+function MenuController.GuideStation(id)
+	id = type(id) == "string" and id or nil
+	local win = windows.Home
+	local H = win and win.HomeUi
+	if Home.Guide ~= id then
+		Home.Guide = id
+		if H and win.Shown then
+			refreshWindow(win)
+			if id then
+				H.ShowPaySoon()
+			end
+		end
+	end
+	if not (id and H and win.Shown) or (H.Confirm and H.Confirm.Visible) then
+		return nil
+	end
+	local row = H.Rows[id]
+	if not (row and row.Button.Visible and row.Button.AbsoluteSize.Y > 0 and H.InView(row.Button)) then
+		return nil
+	end
+	return row.Button
+end
+
+-- the way out of the open Home window once the tutorial's station is built and its next target stands on the plot: the
+-- "Go home" plank for a player who is far away, else the window's X; nil while the window is closed
+function MenuController.GuideLeave(far)
+	local win = windows.Home
+	local H = win and win.HomeUi
+	if not (H and win.Shown) or (H.Confirm and H.Confirm.Visible) then
+		return nil
+	end
+	if far and H.GoHome and H.GoHome.Visible and P2.hasHome() then
+		return H.GoHome
+	end
+	return win.Panel.CloseButton
+end
+
+-- true while the Home button glows, and the station ids that can be paid now (tests, other controllers)
+function MenuController.HomePay()
+	local entry = Entries.Spot
+	return entry ~= nil and entry.Pay == true, P5.homePayable()
 end
 
 -- Opens the Food Machine list (CareController) with that pet copy first (key; nil = the garden pets first).

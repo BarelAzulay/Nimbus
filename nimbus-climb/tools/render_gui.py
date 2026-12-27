@@ -77,7 +77,7 @@ SCENARIOS = ["gallery", "signkit", "lobby", "title", "match", "match:hit", "matc
              "results:loss", "tutorial:5:open", "mousehint",
              # Phase 4 (careui): the Home window, the Food Machine list, the garden picker, the Training Place, the EVOLVE
              # confirm, the Champion Ring window and the floating pet cards
-             "home", "home:coins", "home:claim", "home:prestige", "feed", "garden", "train", "evolve", "ring", "ring:new", "petcards",
+             "home", "home:coins", "home:claim", "home:prestige", "homepay:on", "homepay:win", "homepay:guidewin", "feed", "garden", "train", "evolve", "ring", "ring:new", "petcards",
              # Phase 5: the fighter HUD (battleclient), the careui windows, the Neon kit (neonkit), the menu (menu)
              "battle:fighter", "battle:raid", "battle:duel", "battle:spectate", "battle:dungeon", "looks", "looks:epic",
              "stats", "fusion", "fusion:mix", "neon", "neon:window", "neon:hud", "neon:party", "mainmenu", "loading", "settings", "updates",
@@ -1936,8 +1936,8 @@ def render_one(dump, fonts, args):
 def main():
     ap = argparse.ArgumentParser(description="Offline renders of the Nimbus Climb 2D UI (real client code + Pillow)")
     ap.add_argument("scenario", nargs="?", help="lobby, title, match[:hit], countdown, party, results[:loss], menu:<Window>[:<Tab>], "
-                    "tutorial[:<step>[:open]], npc[:<n>], dev, toasts, mousehint, portal[:<Id>[:<players>[:<studs>]]], homepads[:<tier>[:signs|prestige|pads[:<page>]]], "
-                    "home[:coins], feed, garden[:<slot>], train[:<key>], evolve, ring[:<new|record>], petcards, "
+                    "tutorial[:<step>[:open]], npc[:<n>], dev, toasts, mousehint, portal[:<Id>[:<players>[:<studs>]]], homepads[:<tier>[:signs[:<page>]]], "
+                    "home[:coins], homepay[:<off|on|fold|win|guide|guidewin|guidebed>], feed, garden[:<slot>], train[:<key>], evolve, ring[:<new|record>], petcards, "
                     "battle[:<mode>[:<phase>]] (battle:ring:<fight|next|result|record><round>, battle:dungeon:<ready|lost|cleared>, "
                     "battle:<fighter|raid|duel|spectate|dungeon>), arena[:<view>] (arena:practice, arena:dungeon[:<view>]), "
                     "dungeon:<lobby|party|leader|countdown|run|loot|treasure|end|wipe>, obby[:party|toast], portal:Obby, "

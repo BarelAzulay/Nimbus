@@ -14,9 +14,9 @@
 --                            into; when both servers prestiged, the Cash, stations and Collector of both new runs
 --                            count and the star reward is paid once; a session that prestiged past a stale write
 --                            keeps only its own balance
---   fixsrv_prestige_pad      E on the Prestige pad (prompt "Prestige", a long hold) only opens the Home window on the
---                            prestige confirmation: nothing resets; HomeAction "Upgrade" "Prestige" and
---                            TycoonService.Buy(player, "Prestige") do nothing; a locked pad refuses with its reason;
+--   fixsrv_prestige_pad      (the name is the old one: the Prestige pad went with the buy plates, hc-homepads) no prompt for
+--                            it stands on the plot; locked it refuses with its reason; HomeAction "Upgrade" "Prestige" and
+--                            TycoonService.Buy(player, "Prestige") do nothing;
 --                            the window's confirm (HomeAction "Prestige") prestiges
 -- Plain Lua 5.1 syntax only.
 
@@ -184,40 +184,14 @@ local function stationsText(stations)
 	return table.concat(parts, ",")
 end
 
--- the BuyPrompt of a station's pad on a plot
-local function buyPrompt(info, id)
-	if not info or not info.Folder then
-		return nil
-	end
-	for _, d in ipairs(info.Folder:GetDescendants()) do
-		if d:IsA("ProximityPrompt") and d.Name == "BuyPrompt" then
-			local node, sid = d, nil
-			for _ = 1, 6 do
-				if typeof(node) ~= "Instance" then
-					break
-				end
-				sid = node:GetAttribute("StationId")
-				if sid ~= nil then
-					break
-				end
-				node = node.Parent
-			end
-			if sid == id then
-				return d
-			end
+-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) the Prestige entry of the list the Home window shows, or nil
+local function prestigeEntry(p)
+	for _, e in ipairs(TC().AvailablePads(DS().GetHome(p))) do
+		if e.Prestige then
+			return e
 		end
 	end
 	return nil
-end
-
--- walks onto the pad and presses E
-local function pressPrompt(p, prompt)
-	local parent = prompt.Parent
-	if typeof(parent) == "Instance" and parent:IsA("BasePart") then
-		Mock.Teleport(p, CFrame.new(parent.Position + Vector3.new(0, 3, 0)))
-	end
-	Mock.Trigger(prompt, p)
-	advance(0.4)
 end
 
 -- the save another server writes after IT prestiged from `rec` (stations reset but the decor, `cash`, the star-1
@@ -711,50 +685,35 @@ S.fixsrv_prestige_pad = guarded("fixsrv_prestige_pad", function()
 		end
 		local info = spots()[index]
 
-		-- a Sky Castle below Home Level 40: the pad stands locked; pressing it anyway (an exploit) only explains why
+		-- a Sky Castle below Home Level 40: Prestige is locked; asking for it anyway (an exploit) only explains why
 		setStations(p, { House = 4, Press1 = 1, Garden = 1 })
-		local locked = buyPrompt(info, "Prestige")
-		if T.check(locked ~= nil, "prestige pad: (precondition) the Prestige pad stands next to the Sky Castle") then
-			T.check(not locked.Enabled, "prestige pad: below Home Level 40 its prompt is disabled")
+		local locked = prestigeEntry(p)
+		if T.check(locked ~= nil, "prestige pad: (precondition) the Prestige entry comes with the Sky Castle") then
+			T.check(tostring(locked.Locked):find("Home Level", 1, true) ~= nil, "prestige pad: below Home Level 40 it is locked", tostring(locked.Locked))
 			local mark = K.logSize()
-			pressPrompt(p, locked)
+			homeAction(p, "Prestige")
+			advance(0.4)
 			T.check(#K.remotesFor("OpenPanel", uid, mark) == 0 and D.GetHome(p).Prestige == 0 and toastCount(p, "Home Level", mark) >= 1,
-				"prestige pad: a locked pad triggered anyway opens nothing and says what is missing ('Reach Home Level ...')")
+				"prestige pad: asked for anyway it resets nothing and says what is missing ('Reach Home Level ...')")
 			advance(1.1)
 		end
 
-		-- ready: one press must not reset the home
+		-- ready: no plate on the plot, one request for it as a station must not reset the home
 		setStations(p, PRESTIGE_READY)
-		local prompt = buyPrompt(info, "Prestige")
-		if not T.check(prompt ~= nil, "prestige pad: (precondition) the Prestige pad stands on the prestige-ready plot") then
+		local entry = prestigeEntry(p)
+		if not T.check(entry ~= nil and entry.Locked == nil, "prestige pad: (precondition) Prestige is open on the prestige-ready home") then
 			return
 		end
-		T.check(prompt.ActionText == "Prestige" and prompt.HoldDuration >= 1 and prompt.KeyboardKeyCode == Enum.KeyCode.E and prompt.Enabled,
-			"prestige pad: its prompt says 'Prestige' (not 'Buy') and needs a long hold (>= 1 s)", prompt.ActionText .. " / " .. tostring(prompt.HoldDuration))
-		local press = buyPrompt(info, "Press1") or buyPrompt(info, "Kitchen")
-		-- (playtest 2026-11-28 C8) a built station's pad says "Upgrade", an unbuilt one "Buy": the word by the pad's
-		-- Level attribute, as p2home_plot asserts it (C8 review round 3: "Buy or Upgrade" accepted either at any level)
-		local padLevel, node = nil, press
-		while padLevel == nil and typeof(node) == "Instance" do
-			padLevel = node:GetAttribute("Level")
-			node = node.Parent
+		local prompts = 0
+		for _, d in ipairs(info.Folder:GetDescendants()) do
+			if d:IsA("ProximityPrompt") and (d.Name == "BuyPrompt" or d.ActionText == "Prestige") then
+				prompts = prompts + 1
+			end
 		end
-		local wantWord = (tonumber(padLevel) or 0) >= 1 and "Upgrade" or "Buy"
-		T.check(press == nil or (press.ActionText == wantWord and abs(press.HoldDuration - 0.25) < 1e-6), "prestige pad: the station pads keep 'Buy' / 'Upgrade' by their level (0.25 s)",
-			press and (press.ActionText .. " at level " .. tostring(padLevel)) or "no pad")
+		T.eq(prompts, 0, "prestige pad: no plate and no prompt for it stands on the plot")
 		D.AddCash(p, 123456)
 		local cash0 = D.GetCash(p)
-		local stations0 = stationsText(D.GetHome(p).Stations)
-		local mark = K.logSize()
-		pressPrompt(p, prompt)
-		local h1 = D.GetHome(p)
-		T.check(h1.Prestige == 0 and D.GetCash(p) >= cash0 and stationsText(h1.Stations) == stations0,
-			"prestige pad: E on the pad resets nothing (Prestige 0, the Cash and every station kept)", tostring(h1.Prestige) .. " / " .. D.GetCash(p))
-		local opened = K.remotesFor("OpenPanel", uid, mark)
-		local last = opened[#opened]
-		T.check(#opened == 1 and last.args[1] == "Home" and type(last.args[2]) == "table" and last.args[2].Action == "Prestige",
-			"prestige pad: ...it opens the Home window on its prestige confirmation (OpenPanel 'Home', {Action = 'Prestige'})", #opened .. " OpenPanel")
-		T.check(toastCount(p, "Prestige 1", mark) == 0, "prestige pad: ...and no 'Prestige 1!' toast")
+		local mark
 
 		-- the other routes that are not the confirmation
 		advance(1.1)

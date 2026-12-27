@@ -1,0 +1,1105 @@
+-- smoke_hc_homepads.lua: the held-calls lane `hc-homepads` (owner decisions 74 and 75, .superpowers/held-calls/WAVE_hc-homepads.md):
+-- no buy plates on any home plot; the Home window builds and upgrades everything; the tutorial teaches that window; the
+-- Home button glows while something can be paid. Loaded by tools/smoke.py in the server world (booted), the client world
+-- and the phone world:
+--   hc_hp_no_plates     (server) own and other players' plots, from a fresh home to the top and back through a prestige, a
+--                       release and a claim: no Pads folder, plate, pad sign, BuyPrompt or hologram; nothing stands on the
+--                       spots the plates had but the paths; the stations, the paths and the garden beds' prompts are there
+--   hc_hp_buy_all       (server) HomeAction from a fresh home to the top: EVERY station at EVERY level, each at the price of
+--                       the list, one level a request; poor / locked / unknown / built-to-the-top / no home are refused
+--                       with their reason and cost nothing; a forged BuyPrompt buys nothing; Prestige only through its own
+--                       action; afterwards the free places and the kept decor
+--   hc_hp_tutorial      (server) garden, farm, food machine and training place: the target is the Home button with the
+--                       right station while the Cash is there, else the way to the Cash; built ones move on; no text of the
+--                       steps, hints or welcome toast names a pad
+--   hc_hp_tutorial_edges (server) saved in the middle of an old pad step, already built, no pet, an empty garden, no Cash,
+--                       a home lost and claimed again, a skipped tutorial: always a target or a done step, never an error
+--   hc_hp_rows          (client; _phone in the phone world) the Home window over EVERY station at EVERY level along the
+--                       whole way up: the row's words, price, lock reason and plank are the catalog's; the plank sends
+--                       HomeAction Upgrade <id> when it can be paid (gold), nothing when not; Prestige asks first
+--   hc_hp_glow          (client; _phone) the Home button's glow: on with something to pay, off without (poor, locked, no
+--                       home, a match, the window open, the tutorial's arrow on it), calm (it stands still after its few
+--                       steps), on the folded column's tab too; Prestige only until it was looked at
+--   hc_hp_guide         (client; _phone) the arrow: on the Home button, in the window at the right row's plank whole in view,
+--                       back on the button when the window is closed halfway, at the way out once it is built
+-- Plain Lua 5.1 syntax only.
+
+local T = SmokeCommon.T
+local guarded = SmokeCommon.guarded
+local CONTEXT = (ARGS and ARGS.context) or "server"
+local fmt = string.format
+
+-- the whole way up a home can take: buys the cheapest open entry until nothing is left; calls each(home, entry) before
+-- every purchase; -> the home at the top
+local function climb(TC, home, each)
+	for _ = 1, 400 do
+		local best = nil
+		for _, e in ipairs(TC.AvailablePads(home)) do
+			if not e.Locked and not e.Prestige and (not best or e.Price < best.Price) then
+				best = e
+			end
+		end
+		if not best then
+			return home
+		end
+		if each then
+			each(home, best)
+		end
+		home.Stations[best.StationId] = best.NextLevel
+		home.Level = TC.HomeLevelOf(home)
+	end
+	return home
+end
+
+----------------------------------------------------------------------------------------------------
+-- server half
+----------------------------------------------------------------------------------------------------
+local function serverScenarios()
+	local S = {}
+	local K = _G.K
+	local advance, mod = K.advance, K.mod
+	local seq = 0
+
+	local function at(key)
+		local inst = K.moduleInstance(key)
+		local ok, m = pcall(function()
+			return inst and require(inst)
+		end)
+		return ok and type(m) == "table" and m or nil
+	end
+	local function DS()
+		return mod("DataService")
+	end
+	local function Ty()
+		return at("server/Services/TycoonService")
+	end
+	local function TC()
+		return at("shared/TycoonCatalog")
+	end
+	local function TSv()
+		return mod("TutorialService")
+	end
+	local function spots()
+		return (K.W.lobbyInfo and K.W.lobbyInfo.Spots) or {}
+	end
+	local function join(prefix)
+		seq = seq + 1
+		local p = Mock.AddPlayer(prefix .. seq, 987400 + seq)
+		advance(1)
+		return p
+	end
+	local function leave(p)
+		if p and p.Parent then
+			Mock.RemovePlayer(p)
+		end
+		advance(0.6)
+	end
+	local function promptIn(folder, name)
+		for _, d in ipairs(folder:GetDescendants()) do
+			if d:IsA("ProximityPrompt") and d.Name == name then
+				return d
+			end
+		end
+		return nil
+	end
+	local function claim(p)
+		local SS = mod("SpotService")
+		for i = 1, #spots() do
+			if SS.GetOwner(i) == nil then
+				local gate = SS.GateCFrame(spots()[i])
+				if gate and p.Character then
+					Mock.Teleport(p, gate * CFrame.new(0, 3, -5))
+				end
+				local prompt = promptIn(spots()[i].Folder, "ClaimPrompt")
+				if prompt then
+					Mock.Trigger(prompt, p)
+				end
+				advance(0.8)
+				return SS.GetSpot(p) and i or nil
+			end
+		end
+		return nil
+	end
+	local function action(p, ...)
+		Mock.FromClient(K.remoteFolder():FindFirstChild("HomeAction"), p, ...)
+	end
+	local function level(p, id)
+		local home = Ty().GetHome(p)
+		return home and home.Stations and home.Stations[id] or 0
+	end
+	local function cash(p)
+		return DS().GetCash(p)
+	end
+	local function setCash(p, n)
+		local have = cash(p)
+		if have > n then
+			DS().SpendCash(p, have - n)
+		elseif have < n then
+			DS().AddCash(p, n - have)
+		end
+	end
+	local function toasts(p, from)
+		local out = {}
+		for i = from + 1, #Mock.RemoteLog do
+			local e = Mock.RemoteLog[i]
+			if e.remote == "Notify" and e.kind == "client" and e.userId == p.UserId then
+				out[#out + 1] = tostring(e.args[1])
+			end
+		end
+		return out
+	end
+	local function setHome(p, fn)
+		DS().MutateHome(p, function(home)
+			fn(home)
+			home.Level = TC().HomeLevelOf(home)
+			return true
+		end)
+		advance(1.3)
+	end
+
+	-- every trace of a plate on plot `index`, and anything that stands where a plate stood
+	local PLATE = { "^Pads$", "^Pad_", "^PadSign$", "^BuyPrompt$", "^Ghost_", "^PadBase$" }
+	local function plates(index)
+		local out = {}
+		for _, d in ipairs(spots()[index].Folder:GetDescendants()) do
+			for _, pat in ipairs(PLATE) do
+				if d.Name:find(pat) then
+					out[#out + 1] = d.Name
+				end
+			end
+		end
+		return out
+	end
+	local function onOldSpots(index)
+		local out = {}
+		local info = spots()[index]
+		local home = info.Folder:FindFirstChild("Home")
+		local cat = TC()
+		local list = {}
+		for _, def in ipairs(cat.Stations) do
+			list[#list + 1] = { def.Id, def.Slot.Pad }
+		end
+		list[#list + 1] = { "Prestige", cat.PrestigePad.Slot.Pad }
+		for _, e in ipairs(list) do
+			local at0 = (info.PlotCFrame * e[2]).Position
+			for _, d in ipairs(home and home:GetDescendants() or {}) do
+				if d:IsA("BasePart") and d.Transparency < 1 and not d:FindFirstAncestor("Paths") then
+					local rel = d.CFrame:PointToObjectSpace(Vector3.new(at0.X, d.Position.Y, at0.Z))
+					local top = d.Position.Y + d.Size.Y / 2 - at0.Y
+					if math.abs(rel.X) < d.Size.X / 2 and math.abs(rel.Z) < d.Size.Z / 2 and top > 0.05 and d.Position.Y - d.Size.Y / 2 - at0.Y < 3 then
+						local station = d
+						while station and not station.Name:find("^Station_") and station ~= home do
+							station = station.Parent
+						end
+						out[#out + 1] = e[1] .. ": " .. (station and station.Name or "?") .. "/" .. d.Name
+					end
+				end
+			end
+		end
+		return out
+	end
+
+	S.hc_hp_no_plates = guarded("hc_hp_no_plates", function()
+		if not K.needBoot() then
+			return
+		end
+		local a, b = join("PlateA"), join("PlateB")
+		local ia, ib = claim(a), claim(b)
+		if not T.check(ia and ib and ia ~= ib, "no plates: (setup) two players own a home each") then
+			return
+		end
+		local function look(when)
+			for _, e in ipairs({ { ia, "the own plot" }, { ib, "the other player's plot" } }) do
+				local left = plates(e[1])
+				T.check(#left == 0, fmt("no plates: %s, %s: no plate, sign, prompt or hologram", when, e[2]), #left .. ": " .. table.concat(left, ", ", 1, math.min(6, #left)))
+				local stand = onOldSpots(e[1])
+				T.check(#stand == 0, fmt("no plates: %s, %s: only the lawn and the paths where the plates were", when, e[2]), table.concat(stand, "; ", 1, math.min(6, #stand)))
+			end
+		end
+		look("a fresh home")
+		setHome(a, function(h)
+			for id, lv in pairs({ Garden = 1, Press1 = 6, Kitchen = 1, House = 1 }) do
+				h.Stations[id] = lv
+			end
+		end)
+		look("a small home")
+		local folder = spots()[ia].Folder:FindFirstChild("Home")
+		local beds = 0
+		for _, d in ipairs(folder:GetDescendants()) do
+			if d:IsA("ProximityPrompt") and d.Name == "GardenSpotPrompt" and d.Enabled then
+				beds = beds + 1
+			end
+		end
+		T.check(folder:FindFirstChild("Station_Garden") and folder:FindFirstChild("Station_Press1") and folder:FindFirstChild("Station_Kitchen")
+			and folder:FindFirstChild("Paths") and beds == 3, "no plates: the stations, the paths and the 3 open beds' prompts stay", tostring(beds))
+		setHome(a, function(h)
+			climb(TC(), h)
+		end)
+		setHome(b, function(h)
+			climb(TC(), h)
+		end)
+		look("a finished home")
+		T.check(Ty().Prestige(a) == true, "no plates: (setup) the finished home prestiges")
+		advance(1.3)
+		look("after a prestige")
+		leave(b)
+		T.eq(#plates(ib), 0, "no plates: a plot its owner left has none")
+		local c = join("PlateC")
+		local ic = claim(c)
+		T.check(ic ~= nil and #plates(ic) == 0, "no plates: nor the next owner's")
+		leave(c)
+		leave(a)
+	end)
+
+	S.hc_hp_buy_all = guarded("hc_hp_buy_all", function()
+		if not K.needBoot() then
+			return
+		end
+		local cat = TC()
+		local p = join("Buyer")
+		local mark = #Mock.RemoteLog
+		action(p, "Upgrade", "Garden")
+		advance(0.6)
+		T.check(level(p, "Garden") == 0 and table.concat(toasts(p, mark), "|"):find("Claim a home first", 1, true) ~= nil, "buy all: without a home nothing is built, and the player is told why",
+			table.concat(toasts(p, mark), " | "))
+		local index = claim(p)
+		if not T.check(index ~= nil, "buy all: (setup) a home") then
+			return
+		end
+		setCash(p, 0)
+		-- the free garden first; what is not open yet is refused with a reason
+		mark = #Mock.RemoteLog
+		action(p, "Upgrade", "Kitchen")
+		advance(0.6)
+		T.check(level(p, "Kitchen") == 0 and #toasts(p, mark) >= 1, "buy all: the Food Machine before the farm is refused, with a reason", table.concat(toasts(p, mark), " | "))
+		action(p, "Upgrade", "Garden")
+		advance(0.6)
+		T.eq(level(p, "Garden"), 1, "buy all: the free Pet Garden with no Cash at all")
+		-- every level of every station, one request each, each at its price
+		local seen, bad, poor = { ["Garden:1"] = true }, {}, 0
+		climb(cat, { Stations = { Garden = 1 }, Prestige = 0 }, function(_, e)
+			local id, want = e.StationId, e.NextLevel
+			-- one short: refused, nothing taken
+			if e.Price > 0 then
+				setCash(p, e.Price - 1)
+				local before = cash(p)
+				action(p, "Upgrade", id)
+				advance(0.55)
+				if level(p, id) ~= want - 1 or cash(p) < before then
+					bad[#bad + 1] = id .. " L" .. want .. " built for too little"
+				end
+				poor = poor + 1
+			end
+			setCash(p, e.Price)
+			action(p, "Upgrade", id)
+			advance(0.55)
+			-- (Cash that pets make comes in only with pets in the garden: none here)
+			if level(p, id) ~= want or cash(p) ~= 0 then
+				bad[#bad + 1] = fmt("%s L%d: level %d, cash %s", id, want, level(p, id), tostring(cash(p)))
+			end
+			seen[id .. ":" .. want] = true
+		end)
+		T.check(#bad == 0, "buy all: every request built exactly one level at exactly its price, and one Cash short built nothing", #bad .. ": " .. table.concat(bad, "; ", 1, math.min(6, #bad)))
+		local missing, total = {}, 0
+		for _, def in ipairs(cat.Stations) do
+			for lv = 1, def.MaxLevel do
+				if not def.Requires.Prestige then
+					total = total + 1
+					if not seen[def.Id .. ":" .. lv] then
+						missing[#missing + 1] = def.Id .. " L" .. lv
+					end
+				end
+			end
+		end
+		T.check(#missing == 0, fmt("buy all: all %d levels of the stations open before a prestige were bought (%d refused one short)", total, poor), table.concat(missing, ", "))
+		-- at the top, junk, a forged plate
+		setCash(p, 9000000)
+		local before = cash(p)
+		for _, arg in ipairs({ "Garden", "Prestige", "Nope", "FusionMachine", "", 5 }) do
+			action(p, "Upgrade", arg)
+			advance(0.55)
+		end
+		T.check(cash(p) == before and level(p, "Garden") == 8 and level(p, "FusionMachine") == 0 and (Ty().GetHome(p).Prestige or 0) == 0,
+			"buy all: a finished station, Prestige as a station, an unknown one, a locked one and junk cost nothing and change nothing")
+		do
+			setHome(p, function(h)
+				h.Stations.DecorFence = 1
+			end)
+			local fake = Instance.new("Part")
+			fake.Name = "Pad_DecorFence"
+			fake.Anchored = true
+			fake:SetAttribute("StationId", "DecorFence")
+			fake:SetAttribute("OwnerUserId", p.UserId)
+			fake.Parent = spots()[index].Folder
+			local prompt = Instance.new("ProximityPrompt")
+			prompt.Name = "BuyPrompt"
+			prompt:SetAttribute("StationId", "DecorFence")
+			prompt.Parent = fake
+			Mock.Trigger(prompt, p)
+			advance(0.6)
+			T.check(level(p, "DecorFence") == 1 and cash(p) == before, "buy all: a BuyPrompt from somewhere buys nothing any more", level(p, "DecorFence") .. ", " .. cash(p))
+			fake:Destroy()
+			setHome(p, function(h)
+				h.Stations.DecorFence = 3
+			end)
+		end
+		action(p, "Prestige")
+		advance(1.2)
+		local after = Ty().GetHome(p)
+		T.check(after.Prestige == 1 and after.Stations.Garden == 1 and after.Stations.DecorFence == 3 and (after.Stations.Press1 or 0) == 0, "buy all: the window's Prestige resets the home, keeps the garden and the decor")
+		-- the station a prestige opens
+		setHome(p, function(h)
+			h.Stations.Press1, h.Stations.Kitchen, h.Stations.House = 37, 4, 4
+		end)
+		local fusion = {}
+		for lv = 1, cat.Get("FusionMachine").MaxLevel do
+			setCash(p, 90000000)
+			action(p, "Upgrade", "FusionMachine")
+			advance(0.6)
+			fusion[lv] = level(p, "FusionMachine")
+		end
+		T.eq(table.concat(fusion, ","), "1,2,3", "buy all: the Fusion Machine at every level after a prestige")
+		leave(p)
+	end)
+
+	local function state(p)
+		return TSv().GetState(p)
+	end
+	local function stepId(p)
+		local st = state(p)
+		return st and (st.Done and "done!" or st.Id) or nil
+	end
+	local function resume(p, step, done)
+		DS().SetTutorial(p, { Step = step, Done = done ~= false, Gifted = true })
+		TSv().Reload(p)
+		advance(0.8)
+	end
+	local function givePet(p, key)
+		at("shared/PetKeys").Add(DS().GetProfile(p), key, 1)
+		DS().MarkDirty(p)
+		advance(0.7)
+	end
+	local function toHome(st, station)
+		local t = st and st.Target
+		return t ~= nil and t.Kind == "Menu" and t.Id == "Home" and t.Station == station
+	end
+	local function show(st)
+		local t = st and st.Target
+		return fmt("%s: %s %s %s '%s' | %s", tostring(st and st.Id), tostring(t and t.Kind), tostring(t and t.Id), tostring(t and t.Station), tostring(t and t.Label), tostring(st and st.Hint))
+	end
+	local function hint(st)
+		return tostring(st and st.Hint)
+	end
+	local function noPadWord(text)
+		text = " " .. tostring(text or ""):lower() .. " "
+		return not (text:find("[^%w]pads?[^%w]") or text:find("[^%w]plates?[^%w]"))
+	end
+
+	S.hc_hp_tutorial = guarded("hc_hp_tutorial", function()
+		if not K.needBoot() then
+			return
+		end
+		local p = join("Learner")
+		local mark = #Mock.RemoteLog
+		resume(p, 10)
+		claim(p)
+		advance(0.6)
+		local said = table.concat(toasts(p, mark), " | ")
+		T.check(said:find("Welcome home", 1, true) ~= nil and noPadWord(said) and said:find("Home in the menu", 1, true) ~= nil, "tutorial: the welcome toast sends a new owner to the Home button", said)
+		T.eq(stepId(p), "garden", "tutorial: (setup) on 'garden'")
+		setCash(p, 0)
+		givePet(p, "pebble_pup")
+		local st = state(p)
+		T.check(toHome(st, "Garden") and hint(st):find("Tap Home", 1, true) and hint(st):find("free", 1, true), "tutorial: 'garden' points at Home, the Pet Garden's row, with no Cash (it is free)", show(st))
+		action(p, "Upgrade", "Garden")
+		advance(0.8)
+		st = state(p)
+		T.check(st.Id == "garden" and st.Target and st.Target.Kind == "Spot" and st.Target.Position, "tutorial: once it is built the arrow stands at a pet bed", show(st))
+		Ty().GardenSet(p, 1, "pebble_pup")
+		advance(0.8)
+		T.eq(stepId(p), "coins", "tutorial: a pet on the bed -> 'coins'")
+		-- 'machine': the farm, the machine; without the Cash the way to it
+		resume(p, 13)
+		setCash(p, 0)
+		advance(0.8)
+		st = state(p)
+		T.check(st.Id == "machine" and st.Target and st.Target.Kind == "Spot" and hint(st):find("Need $15", 1, true), "tutorial: 'machine' with no Cash: the price and the way to Cloud Cash", show(st))
+		setCash(p, 15)
+		advance(0.8)
+		st = state(p)
+		T.check(toHome(st, "Press1") and hint(st):find("Berry Farm", 1, true), "tutorial: 'machine' with $15 points at Home, the Berry Farm's row", show(st))
+		action(p, "Upgrade", "Press1")
+		advance(0.8)
+		st = state(p)
+		T.check(st.Id == "machine" and st.Target and st.Target.Kind == "Spot" and hint(st):find("Food Machine", 1, true), "tutorial: ...then what the Food Machine costs", show(st))
+		setCash(p, 120)
+		advance(0.8)
+		T.check(toHome(state(p), "Kitchen"), "tutorial: ...with $120 the Food Machine's row", show(state(p)))
+		action(p, "Upgrade", "Kitchen")
+		advance(0.9)
+		T.eq(stepId(p), "feed", "tutorial: the built Food Machine completes 'machine'")
+		-- 'train'
+		resume(p, 19)
+		setCash(p, 5000)
+		advance(0.8)
+		T.check(stepId(p) == "train" and toHome(state(p), "Gym"), "tutorial: 'train' points at Home, the Training Place's row", show(state(p)))
+		action(p, "Upgrade", "Gym")
+		advance(0.9)
+		st = state(p)
+		T.check(st.Id == "train" and st.Target and st.Target.Kind == "Spot" and st.Hint == "Press E at the Training Place", "tutorial: once it is built the arrow stands at the Training Place", show(st))
+		-- no words of a plate anywhere in the steps
+		local Steps = at("shared/TutorialSteps")
+		local bad = {}
+		for _, step in ipairs(Steps.Steps) do
+			if step.Id ~= "portal" then -- (chapter 1's Obby portal pad is a gate's pad and stays)
+				for _, text in ipairs({ step.Title, step.Text, step.Hint or "", step.Target and step.Target.Label or "" }) do
+					if not noPadWord(text) then
+						bad[#bad + 1] = step.Id .. ": " .. text
+					end
+				end
+			end
+		end
+		T.check(#bad == 0, "tutorial: no step speaks of a pad or a plate at home", table.concat(bad, "; "))
+		for _, id in ipairs({ "garden", "machine", "train" }) do
+			local text = Steps.Steps[Steps.IndexOf[id]].Text
+			T.check(text:find("Home", 1, true) ~= nil and #text <= 125, "tutorial: '" .. id .. "' names Home in short words", #text .. ": " .. text)
+		end
+		leave(p)
+	end)
+
+	S.hc_hp_tutorial_edges = guarded("hc_hp_tutorial_edges", function()
+		if not K.needBoot() then
+			return
+		end
+		local errors0 = #Mock.Errors
+		-- every home step x every home a player can come back with, rich and poor: a target that can be done right now
+		local p = join("Edge")
+		claim(p)
+		givePet(p, "pebble_pup")
+		local homes = {
+			{ "nothing built", {}, false },
+			{ "a garden, no pet in it", { Garden = 1 }, false },
+			{ "a garden with a pet", { Garden = 1 }, true },
+			{ "the farm", { Garden = 1, Press1 = 1 }, true },
+			{ "farm and machine", { Garden = 1, Press1 = 2, Kitchen = 1 }, true },
+			{ "all three", { Garden = 1, Press1 = 6, Kitchen = 1, Gym = 1 }, true },
+		}
+		local stuck, looked = {}, 0
+		for _, h in ipairs(homes) do
+			setHome(p, function(live)
+				local ids = {}
+				for id in pairs(live.Stations) do
+					ids[#ids + 1] = id
+				end
+				for _, id in ipairs(ids) do
+					live.Stations[id] = nil
+				end
+				for id, lv in pairs(h[2]) do
+					live.Stations[id] = lv
+				end
+			end)
+			Ty().GardenSet(p, 1, nil)
+			if h[3] then
+				Ty().GardenSet(p, 1, "pebble_pup")
+			end
+			for _, step in ipairs({ 11, 12, 13, 14, 19 }) do
+				for _, money in ipairs({ 0, 200000 }) do
+					setCash(p, money)
+					resume(p, step)
+					local st = state(p)
+					looked = looked + 1
+					local tag = fmt("%s, step %d, $%d", h[1], step, money)
+					local home = st and not st.Done and ((st.Step >= 11 and st.Step <= 14) or st.Step == 19)
+					if not st or (home and (not st.Target or (st.Target.Kind == "Spot" and not st.Target.Position))) then
+						stuck[#stuck + 1] = tag .. " -> " .. show(st)
+					elseif home and st.Target.Id == "Home" then
+						-- the row it names can be paid right now
+						local ok = false
+						for _, e in ipairs(TC().AvailablePads(Ty().GetHome(p))) do
+							ok = ok or (e.StationId == st.Target.Station and not e.Locked and e.Price <= cash(p))
+						end
+						if not ok then
+							stuck[#stuck + 1] = tag .. " -> cannot be paid: " .. show(st)
+						end
+					end
+					if st and not noPadWord(st.Hint) then
+						stuck[#stuck + 1] = tag .. " names a pad: " .. st.Hint
+					end
+				end
+			end
+		end
+		T.check(#stuck == 0, fmt("tutorial edges: every home step in every home, rich or poor (%d): a way on that can be done now", looked), #stuck .. ": " .. table.concat(stuck, " || ", 1, math.min(4, #stuck)))
+		-- an empty garden and no Cash: a pet first
+		setHome(p, function(live)
+			live.Stations.Press1, live.Stations.Kitchen, live.Stations.Gym = 1, nil, nil
+		end)
+		Ty().GardenSet(p, 1, nil)
+		setCash(p, 0)
+		resume(p, 13)
+		T.check(hint(state(p)):find("put a pet in your Garden", 1, true) ~= nil, "tutorial edges: no Cash and an empty garden: a pet in the garden first", show(state(p)))
+		TSv().HandleEvent(p, "Skip")
+		advance(0.6)
+		T.check(state(p).Done == true and state(p).Target == nil, "tutorial edges: a skipped tutorial points at nothing")
+		-- the last session ended in the middle of an old pad step: the same saved number, the new target
+		local q = join("Midway")
+		givePet(q, "pebble_pup")
+		DS().SetTutorial(q, { Step = 11, Done = true, Gifted = true })
+		TSv().Reload(q)
+		advance(0.6)
+		local st = state(q)
+		T.check(stepId(q) == "garden" and st.Target and st.Target.Kind == "Spot" and st.Target.Label == "Free home", "tutorial edges: back in 'garden' without a home: a free gate first", show(st))
+		claim(q)
+		advance(0.8)
+		T.check(toHome(state(q), "Garden"), "tutorial edges: ...then the Home button", show(state(q)))
+		leave(q)
+		leave(p)
+		local n = 0
+		for i = errors0 + 1, #Mock.Errors do
+			n = n + (tostring(Mock.Errors[i].msg):find("Tutorial", 1, true) and 1 or 0)
+		end
+		T.eq(n, 0, "tutorial edges: no script errors from TutorialService")
+	end)
+
+	return S
+end
+
+----------------------------------------------------------------------------------------------------
+-- client half
+----------------------------------------------------------------------------------------------------
+local function clientScenarios()
+	local S = {}
+	local RS = game:GetService("ReplicatedStorage")
+	local UIS = game:GetService("UserInputService")
+	local Players = game:GetService("Players")
+	local function advance(t)
+		Mock.Advance(t)
+	end
+	local function shared(name)
+		return require(RS:WaitForChild("Shared"):WaitForChild(name))
+	end
+	local function controller(name)
+		local inst = Mock.GetPath(ROOTS.client .. "/Controllers/" .. name)
+		local ok, m = pcall(require, inst)
+		return ok and m or nil
+	end
+	local function me()
+		return Players.LocalPlayer
+	end
+	local function pg()
+		return me():FindFirstChildOfClass("PlayerGui")
+	end
+	local function toClient(name, ...)
+		Mock.ToClient(RS:WaitForChild("Remotes"):FindFirstChild(name), ...)
+	end
+	local function boot()
+		if not RS:FindFirstChild("Remotes") then
+			local folder = Instance.new("Folder")
+			folder.Name = "Remotes"
+			for _, n in ipairs(shared("Config").Remotes) do
+				local r = Instance.new("RemoteEvent")
+				r.Name = n
+				r.Parent = folder
+			end
+			folder.Parent = RS
+		end
+		if not (pg() and pg():FindFirstChild("NimbusMenu")) then
+			Mock.RunScript(Mock.GetPath(ROOTS.client .. "/Main"))
+			advance(3)
+		end
+	end
+	local function find(root, name)
+		return root and root:FindFirstChild(name, true) or nil
+	end
+	local function shown(inst)
+		local cur = inst
+		while cur do
+			if cur:IsA("LayerCollector") then
+				return cur.Enabled ~= false
+			elseif cur:IsA("GuiObject") and not cur.Visible then
+				return false
+			end
+			cur = cur.Parent
+		end
+		return false
+	end
+	local function off(button)
+		return button == nil or button:GetAttribute("Disabled") == true
+	end
+	local function sent(mark)
+		local out = {}
+		for i = mark + 1, #Mock.RemoteLog do
+			local e = Mock.RemoteLog[i]
+			if e.kind == "server" and e.remote == "HomeAction" then
+				out[#out + 1] = tostring(e.args[1]) .. ":" .. tostring(e.args[2])
+			end
+		end
+		return table.concat(out, ",")
+	end
+	local plot = nil
+	local function sync(home, cash, opts)
+		opts = opts or {}
+		local Config = shared("Config")
+		local lobby = workspace:FindFirstChild("NimbusLobby")
+		if not lobby then
+			lobby = Instance.new("Folder")
+			lobby.Name = "NimbusLobby"
+			lobby.Parent = workspace
+		end
+		if not (plot and plot.Parent) then
+			plot = Instance.new("Folder")
+			plot.Name = "Spot_07"
+			plot:SetAttribute("SpotIndex", 7)
+			plot.Parent = lobby
+		end
+		me():SetAttribute(Config.Attr.InMatch, opts.Match == true)
+		me():SetAttribute(Config.Attr.SpotIndex, (not opts.NoHome) and 7 or nil)
+		me():SetAttribute(Config.Attr.Cash, cash)
+		toClient("ProfileSync", {
+			Tokens = 100, Pets = { pebble_pup = 1 }, Equipped = {}, Items = {},
+			Stats = { Matches = 0, Wins = 0, TokensEarned = 0, Spins = 0, BestTimes = {} },
+			Perks = {}, Discovered = { pebble_pup = true }, IndexClaimed = {},
+			Tutorial = { Step = 22, Done = true, Gifted = true }, Cash = cash, Gems = 0, Berries = 0,
+			Home = { Level = home.Level or 0, Prestige = home.Prestige or 0, Stations = home.Stations, Garden = {}, Gym = {}, CollectorCash = 0 },
+			Food = {}, Tiers = {}, Hybrids = {}, PetLevels = {}, PetGrowth = {},
+		})
+		advance(0.1)
+	end
+	local function tutorial(step, target, hint)
+		local Steps = shared("TutorialSteps").Steps
+		local s = Steps[step]
+		toClient("TutorialState", { Step = step, Total = #Steps, Id = s.Id, Title = s.Title, Text = s.Text, Target = target, CompleteOn = s.CompleteOn,
+			Hint = hint or s.Hint, Chapter = s.Chapter, Done = false })
+	end
+	local function tutorialOff()
+		local n = #shared("TutorialSteps").Steps
+		toClient("TutorialState", { Step = n, Total = n, Id = "done", Text = "", Done = true, Completed = false, Skipped = true, Reward = 0 })
+		advance(0.6)
+	end
+	local function atSizes(sizes, fn)
+		local old = { Mock.Viewport.X, Mock.Viewport.Y, UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled }
+		local MC = controller("MenuController")
+		local ok, err = pcall(function()
+			for _, size in ipairs(sizes) do
+				local touch = size[3] == true
+				UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = touch, not touch, not touch
+				Mock.SetViewport(size[1], size[2])
+				advance(1)
+				fn(fmt("%dx%d%s", size[1], size[2], touch and " touch" or ""), size)
+				MC.Close()
+				tutorialOff()
+				MC.SetColumnCollapsed(false)
+				advance(0.4)
+			end
+		end)
+		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]
+		Mock.SetViewport(old[1], old[2])
+		me():SetAttribute(shared("Config").Attr.InMatch, false)
+		advance(0.6)
+		if not ok then
+			error(err, 0)
+		end
+	end
+	local PC = { { 1920, 1080 }, { 1280, 720 } }
+	local PHONE = { { 844, 390, true }, { 390, 844, true } }
+
+	----------------------------------------------------------------------------------------------
+	local function rows(sizes, label)
+		boot()
+		local MC, TC, Theme = controller("MenuController"), shared("TycoonCatalog"), shared("Theme")
+		if not T.check(MC and TC, label .. ": (setup) MenuController and TycoonCatalog") then
+			return
+		end
+		atSizes(sizes, function(tag, size)
+			tag = label .. " " .. tag
+			sync({ Stations = {} }, 0)
+			MC.Open("Home")
+			advance(0.6)
+			local win = find(pg(), "Window_Home")
+			local bad, looks, covered, clicks, locks, dear = {}, {}, {}, 0, {}, 0
+			local function rowOf(id)
+				return find(win, "Station_" .. id)
+			end
+			-- every row of the window against the catalog's list for this home and Cash
+			local function compare(home, cash)
+				local list = {}
+				for _, e in ipairs(TC.AvailablePads(home)) do
+					list[e.StationId] = e
+				end
+				for _, def in ipairs(TC.Stations) do
+					local row, e = rowOf(def.Id), list[def.Id]
+					local have = home.Stations[def.Id] or 0
+					local name = def.Id .. " L" .. have
+					local button, lock, max, price = find(row, "Upgrade"), find(row, "Locked"), find(row, "Max"), find(row, "Price")
+					local can = false
+					if have >= def.MaxLevel then
+						if not max.Visible or button.Visible then
+							bad[#bad + 1] = name .. ": not MAX"
+						end
+					elseif not e or e.Locked then
+						if button.Visible or not lock.Visible or lock.Text == "" or (e and lock.Text ~= e.Locked) then
+							bad[#bad + 1] = name .. ": lock '" .. lock.Text .. "' want '" .. tostring(e and e.Locked) .. "'"
+						end
+						locks[lock.Text] = true
+					else
+						can = e.Price <= cash
+						local wantPrice = e.Price > 0 and TC.FormatCash(e.Price) or "FREE"
+						if not button.Visible or off(button) == can or button.Text ~= (have < 1 and "Build" or "Upgrade") or price.Text ~= wantPrice then
+							bad[#bad + 1] = fmt("%s: %s '%s' %s (want %s, %s)", name, off(button) and "off" or "on", button.Text, price.Text, can and "on" or "off", wantPrice)
+						end
+						if button:GetAttribute("Style") ~= (can and "Gold" or "Blue") then
+							looks[#looks + 1] = name .. ": plank " .. tostring(button:GetAttribute("Style"))
+						end
+						dear = dear + (can and 0 or 1)
+					end
+					if (row.BackgroundColor3 == Theme.Sign.Selected) ~= can then
+						looks[#looks + 1] = name .. ": its face does not say " .. (can and "it can be paid" or "it cannot be paid yet")
+					end
+				end
+			end
+			local function run(home)
+				return climb(TC, home, function(h, e)
+					-- one short: the plank is off and sends nothing
+					if e.Price > 0 then
+						sync(h, e.Price - 1)
+						compare(h, e.Price - 1)
+						local mark = #Mock.RemoteLog
+						Mock.Click(find(rowOf(e.StationId), "Upgrade"))
+						if sent(mark) ~= "" then
+							bad[#bad + 1] = e.StationId .. " sent while too dear"
+						end
+					end
+					sync(h, e.Price)
+					compare(h, e.Price)
+					advance(0.35)
+					local mark = #Mock.RemoteLog
+					Mock.Click(find(rowOf(e.StationId), "Upgrade"))
+					advance(0.05)
+					if sent(mark) ~= "Upgrade:" .. e.StationId then
+						bad[#bad + 1] = e.StationId .. " L" .. e.NextLevel .. " sent '" .. sent(mark) .. "'"
+					end
+					covered[e.StationId .. ":" .. e.NextLevel] = true
+					clicks = clicks + 1
+				end)
+			end
+			local top = run({ Stations = {}, Prestige = 0 })
+			sync(top, 0)
+			compare(top, 0)
+			-- the rest: a home with a star (the Fusion Machine)
+			run({ Stations = { Garden = 1 }, Prestige = 1 })
+			local missing, total = {}, 0
+			for _, def in ipairs(TC.Stations) do
+				for lv = 1, def.MaxLevel do
+					total = total + 1
+					if not covered[def.Id .. ":" .. lv] and not (def.Id == "Garden" and lv == 1) then
+						missing[#missing + 1] = def.Id .. ":" .. lv
+					end
+				end
+			end
+			T.check(#bad == 0, tag .. ": every row says what the catalog says and its plank does it", #bad .. ": " .. table.concat(bad, "; ", 1, math.min(5, #bad)))
+			T.check(#looks == 0, tag .. ": the rows that can be paid now (and only they) wear the pale gold face and the gold plank", #looks .. ": " .. table.concat(looks, "; ", 1, math.min(5, #looks)))
+			T.check(#missing == 0, fmt("%s: all %d station levels can be bought from the window (%d planks pressed)", tag, total, clicks), table.concat(missing, ", "))
+			local reasons = {}
+			for text in pairs(locks) do
+				reasons[#reasons + 1] = text
+			end
+			table.sort(reasons)
+			T.check(#reasons >= 5 and dear > 0, tag .. ": the locked rows say why", table.concat(reasons, " | "))
+			-- a gamepad reaches every plank (a TextButton is Selectable by default in Roblox, not in the mock: here only that it
+			-- is one and no window code gives it another class), a thumb hits it
+			local small = {}
+			sync({ Stations = {}, Prestige = 0 }, 0)
+			for _, def in ipairs(TC.Stations) do
+				local b = find(rowOf(def.Id), "Upgrade")
+				if not b:IsA("TextButton") then
+					small[#small + 1] = def.Id .. " is no button"
+				end
+			end
+			local garden = find(rowOf("Garden"), "Upgrade")
+			local need = size[3] and 31 or 30 -- (the plank's height as it was: 40 design px at a phone's 0.8)
+			if garden.AbsoluteSize.Y < need or garden.AbsoluteSize.X < 80 then
+				small[#small + 1] = fmt("%.0fx%.0f", garden.AbsoluteSize.X, garden.AbsoluteSize.Y)
+			end
+			T.check(#small == 0, tag .. ": the planks are buttons (a gamepad picks them) as large as a thumb needs", table.concat(small, ", "))
+			-- prestige asks first
+			sync(top, 0)
+			advance(0.3)
+			local prestige = find(find(win, "PrestigeCard"), "Prestige")
+			T.check(prestige and not off(prestige) and prestige:GetAttribute("Style") == "Gold", tag .. ": a home at the top can prestige (a gold plank)", tostring(prestige and prestige:GetAttribute("Style")))
+			local mark = #Mock.RemoteLog
+			Mock.Click(prestige)
+			advance(0.3)
+			local confirm = find(win, "PrestigeConfirm")
+			T.check(confirm.Visible and sent(mark) == "", tag .. ": ...and is asked first: nothing sent yet", sent(mark))
+			local lines = confirm:FindFirstChildWhichIsA("ScrollingFrame", true)
+			if lines then
+				lines.CanvasPosition = Vector2.new(0, 9999)
+				advance(0.2)
+			end
+			Mock.Click(find(confirm, "ConfirmPrestige"))
+			advance(0.2)
+			T.eq(sent(mark), "Prestige:nil", tag .. ": ...its own Prestige! button sends it")
+			MC.Close()
+			advance(0.4)
+		end)
+	end
+	S.hc_hp_rows = guarded("hc_hp_rows", function()
+		rows({ { 1920, 1080 } }, "rows")
+	end)
+	S.hc_hp_rows_phone = guarded("hc_hp_rows_phone", function()
+		rows({ { 844, 390, true } }, "rows")
+	end)
+
+	----------------------------------------------------------------------------------------------
+	local function glow(sizes, label)
+		boot()
+		local MC, TC, Theme = controller("MenuController"), shared("TycoonCatalog"), shared("Theme")
+		local Sign = Theme.Sign
+		if not T.check(MC and type(MC.HomePay) == "function", label .. ": MenuController.HomePay is there") then
+			return
+		end
+		local OPEN = { Stations = { Garden = 1 }, Prestige = 0 } -- (the farm costs $15)
+		atSizes(sizes, function(tag, size)
+			tag = label .. " " .. tag
+			local tile = MC.GetButton("Home")
+			local tab = find(pg():FindFirstChild("NimbusMenu"), "Toggle")
+			local function rim()
+				return tile.Parent:FindFirstChild("PayRim")
+			end
+			local function chip()
+				return find(tile, "PayChip")
+			end
+			local function on()
+				return tile:GetAttribute("Pay") == true and tile.BackgroundColor3 == Sign.Selected and rim() ~= nil and rim().Visible and chip().Visible
+			end
+			local function dark()
+				return tile:GetAttribute("Pay") == nil and tile.BackgroundColor3 ~= Sign.Selected and not (rim() and rim().Visible) and not (chip() and chip().Visible)
+			end
+			local function payable()
+				local _, list = MC.HomePay()
+				return table.concat(list, ",")
+			end
+			sync(OPEN, 0)
+			T.check(dark(), tag .. ": no Cash: no glow", payable())
+			sync(OPEN, 14)
+			T.check(dark(), tag .. ": $14 for a $15 farm: no glow", payable())
+			sync(OPEN, 15)
+			T.check(on(), tag .. ": $15: the Home button glows", payable())
+			T.eq(payable(), "Press1", tag .. ": ...for the farm")
+			sync(OPEN, 3)
+			T.check(dark(), tag .. ": the Cash is spent: it stops", payable())
+			sync({ Stations = {}, Prestige = 0 }, 0)
+			T.check(on(), tag .. ": the free Pet Garden glows with no Cash", payable())
+			sync({ Stations = {}, Prestige = 0 }, 0, { NoHome = true })
+			T.check(dark(), tag .. ": without a home: no glow", payable())
+			sync(OPEN, 15, { Match = true })
+			T.check(dark(), tag .. ": in a match: no glow", payable())
+			-- locked is not payable: all that is left needs the next house
+			local locked = { Stations = { Garden = 2, Press1 = 10, Kitchen = 1, Gym = 1, Vault = 1, House = 1, ArenaGate = 1, DecorFence = 1, DecorFountain = 1, DecorPodium = 1 }, Prestige = 0 }
+			sync(locked, 23999)
+			T.check(dark(), tag .. ": rich but everything left is locked or dearer: no glow", payable())
+			sync(locked, 24000)
+			T.check(on() and payable() == "House", tag .. ": ...the Villa can be paid: it glows", payable())
+			-- calm: it stands still
+			sync(OPEN, 15)
+			advance(5)
+			local edge = rim():FindFirstChildOfClass("UIStroke")
+			local changes = 0
+			local conn = edge:GetPropertyChangedSignal("Color"):Connect(function()
+				changes = changes + 1
+			end)
+			for i = 1, 20 do
+				advance(0.5)
+				if i % 4 == 0 then
+					sync(OPEN, i % 8 == 0 and 15 or 0) -- Cash up and down round the price
+				end
+			end
+			conn:Disconnect()
+			T.check(changes == 0 and edge.Color == Sign.Gold, tag .. ": the glow stands still, also while the Cash goes up and down", changes .. " changes")
+			-- the open window's tile and the tutorial's arrow keep their own gold look
+			sync(OPEN, 15)
+			MC.Open("Home")
+			advance(0.4)
+			T.check(tile.BackgroundColor3 == Sign.Gold and not rim().Visible, tag .. ": the open window: the tile is the selected gold, no glow under it")
+			MC.Close()
+			advance(0.4)
+			T.check(on(), tag .. ": closed again: it glows")
+			tutorial(11, { Kind = "Menu", Id = "Home", Station = "Garden", Label = "Pet Garden" })
+			advance(3)
+			T.check(tile.BackgroundColor3 == Sign.Gold and not rim().Visible, tag .. ": the tutorial's arrow on Home: its gold, not two looks at once")
+			tutorialOff()
+			advance(0.6)
+			T.check(on(), tag .. ": the tutorial gone: the glow is back")
+			-- folded away
+			MC.SetColumnCollapsed(true)
+			advance(0.6)
+			T.check(tab:GetAttribute("Pay") == true and tab.BackgroundColor3 == Sign.Selected and find(tab, "PayRim").Visible, tag .. ": the folded column's tab glows")
+			sync(OPEN, 0)
+			advance(0.4)
+			T.check(tab:GetAttribute("Pay") == nil and tab.BackgroundColor3 == Sign.Tile and not find(tab, "PayRim").Visible, tag .. ": ...and stops")
+			sync(OPEN, 15)
+			advance(0.4)
+			MC.SetColumnCollapsed(false)
+			advance(0.6)
+			T.check(on() and tab:GetAttribute("Pay") == nil and tab.BackgroundColor3 == Sign.Tile, tag .. ": unfolded: the tile glows, the tab is plain")
+			-- the rim (drawn outside its box) touches no other tile
+			local r = rim()
+			local out = edge.Thickness
+			local hits = {}
+			for _, id in ipairs({ "Pets", "Index", "Stats" }) do
+				local b = MC.GetButton(id)
+				local p, s, q, z = r.AbsolutePosition, r.AbsoluteSize, b.AbsolutePosition, b.AbsoluteSize
+				if p.X - out < q.X + z.X and q.X < p.X + s.X + out and p.Y - out < q.Y + z.Y and q.Y < p.Y + s.Y + out then
+					hits[#hits + 1] = id
+				end
+			end
+			T.check(#hits == 0, tag .. ": the rim keeps off the other tiles", table.concat(hits, ", "))
+			-- prestige: until it was looked at
+			local top = climb(TC, { Stations = {}, Prestige = 10 + size[1] % 7 + (size[3] and 40 or 0) })
+			sync(top, 0)
+			T.check(on() and payable() == "Prestige", tag .. ": ready to prestige: it glows", payable())
+			MC.Open("Home")
+			advance(0.5)
+			MC.Close()
+			advance(0.4)
+			T.check(dark(), tag .. ": ...until the window was opened once", payable())
+			-- the first row to pay is in view when the window opens
+			sync(OPEN, 15)
+			MC.Open("Home")
+			advance(0.6)
+			local win = find(pg(), "Window_Home")
+			local row, list = find(win, "Station_Press1"), find(win, "Stations")
+			local ry, rh, ly, lh = row.AbsolutePosition.Y, row.AbsoluteSize.Y, list.AbsolutePosition.Y, list.AbsoluteSize.Y
+			T.check(ry >= ly - 1 and ry + rh <= ly + lh + 1, tag .. ": the window opens with the row to pay whole in view", fmt("row %.0f..%.0f, list %.0f..%.0f", ry, ry + rh, ly, ly + lh))
+		end)
+	end
+	S.hc_hp_glow = guarded("hc_hp_glow", function()
+		glow(PC, "glow")
+	end)
+	S.hc_hp_glow_phone = guarded("hc_hp_glow_phone", function()
+		glow(PHONE, "glow")
+	end)
+
+	----------------------------------------------------------------------------------------------
+	local function guide(sizes, label)
+		boot()
+		local MC = controller("MenuController")
+		local GOLD = shared("Theme").Sign.Gold
+		atSizes(sizes, function(tag)
+			tag = label .. " " .. tag
+			local function arrow()
+				local g = pg():FindFirstChild("NimbusTutorialPointer")
+				local a = g and g:FindFirstChild("Arrow")
+				return a and shown(a) and a or nil
+			end
+			-- the arrow stands beside `b`'s box on one axis, at most its own length away
+			local function pointsAt(b)
+				local a = arrow()
+				if not (a and b) then
+					return false, a and "no such button" or "no arrow"
+				end
+				local cx, cy = a.AbsolutePosition.X + a.AbsoluteSize.X / 2, a.AbsolutePosition.Y + a.AbsoluteSize.Y / 2
+				local x0, y0 = b.AbsolutePosition.X, b.AbsolutePosition.Y
+				local x1, y1 = x0 + b.AbsoluteSize.X, y0 + b.AbsoluteSize.Y
+				local dx = math.max(x0 - cx, 0, cx - x1)
+				local dy = math.max(y0 - cy, 0, cy - y1)
+				return dx + dy < 75 and dx + dy > 5 and (dx < 1 or dy < 1), fmt("arrow %.0f,%.0f box %.0f,%.0f..%.0f,%.0f rot %s", cx, cy, x0, y0, x1, y1, tostring(a.Rotation))
+			end
+			local tile = MC.GetButton("Home")
+			local function win()
+				return find(pg(), "Window_Home")
+			end
+			-- (no free side round a tile on a small screen: the gold tile alone marks it, as for every menu step)
+			local function onTile()
+				local ok, how = pointsAt(tile)
+				return tile.BackgroundColor3 == GOLD and (ok or arrow() == nil), how
+			end
+			for _, c in ipairs({ { 11, "Garden", {}, 0 }, { 13, "Press1", { Garden = 1 }, 15 }, { 13, "Kitchen", { Garden = 1, Press1 = 1 }, 120 },
+				{ 19, "Gym", { Garden = 1, Press1 = 2, Kitchen = 1 }, 3800 } }) do
+				local step, id = c[1], c[2]
+				local t = tag .. " " .. id
+				sync({ Stations = c[3], Prestige = 0 }, c[4])
+				tutorial(step, { Kind = "Menu", Id = "Home", Station = id, Label = id }, "Tap Home")
+				advance(3)
+				local ok, how = onTile()
+				T.check(ok, t .. ": the arrow is on the Home button", how)
+				Mock.Click(tile)
+				advance(0.7)
+				local row = find(win(), "Station_" .. id)
+				local plank, list = find(row, "Upgrade"), find(win(), "Stations")
+				local ly, lb = list.AbsolutePosition.Y - 1, list.AbsolutePosition.Y + list.AbsoluteSize.Y + 1
+				local function whole()
+					return plank.AbsolutePosition.Y >= ly and plank.AbsolutePosition.Y + plank.AbsoluteSize.Y <= lb
+				end
+				T.check(shown(plank) and whole(), t .. ": the open window shows its row", fmt("%.0f in %.0f..%.0f", plank.AbsolutePosition.Y, ly, lb))
+				ok, how = pointsAt(plank)
+				T.check(ok, t .. ": ...and the arrow is at its Build plank", how)
+				-- closed halfway, opened again
+				MC.Close()
+				advance(1.4)
+				ok, how = onTile()
+				T.check(ok, t .. ": closed halfway: back on the Home button", how)
+				Mock.Click(tile)
+				advance(0.7)
+				ok, how = pointsAt(plank)
+				T.check(ok, t .. ": opened again: at the plank again", how)
+				-- scrolled away: no arrow over a wrong row
+				list.CanvasPosition = Vector2.new(0, 4000)
+				advance(0.3)
+				T.check(whole() or arrow() == nil, t .. ": scrolled away: no arrow at a wrong row")
+				local mark = #Mock.RemoteLog
+				advance(0.4)
+				Mock.Click(plank)
+				advance(0.1)
+				T.eq(sent(mark), "Upgrade:" .. id, t .. ": the plank builds it")
+				MC.Close()
+				advance(0.5)
+			end
+			-- built: the next target is on the plot; the arrow shows the way out of the window
+			sync({ Stations = {}, Prestige = 0 }, 0)
+			tutorial(11, { Kind = "Menu", Id = "Home", Station = "Garden", Label = "Pet Garden" })
+			advance(2)
+			Mock.Click(tile)
+			advance(0.7)
+			local root = me().Character and me().Character:FindFirstChild("HumanoidRootPart")
+			local okSet, howSet = pointsAt(find(find(win(), "Station_Garden"), "Upgrade"))
+			if T.check(root ~= nil and okSet, tag .. ": (setup) a guided window", howSet) then
+				sync({ Stations = { Garden = 1 }, Prestige = 0 }, 0)
+				tutorial(11, { Kind = "Spot", Position = root.Position + Vector3.new(10, 0, 0), Label = "Pet Garden" })
+				advance(0.6)
+				local ok, how = pointsAt(find(find(win(), "HomePanel"), "Close"))
+				T.check(ok, tag .. ": built, the pet bed is near: the arrow is at the window's X", how)
+				tutorial(11, { Kind = "Spot", Position = root.Position + Vector3.new(400, 0, 0), Label = "Pet Garden" })
+				advance(0.6)
+				ok, how = pointsAt(find(win(), "GoHome"))
+				T.check(ok, tag .. ": ...far from home: at Go home", how)
+				MC.Close()
+				advance(0.8)
+				Mock.Click(tile)
+				advance(0.7)
+				T.check(arrow() == nil, tag .. ": a window the player opened alone is left alone")
+				MC.Close()
+				advance(0.4)
+			end
+			-- a folded column comes back for the arrow
+			MC.SetColumnCollapsed(true)
+			advance(0.4)
+			sync({ Stations = {}, Prestige = 0 }, 0)
+			tutorial(11, { Kind = "Menu", Id = "Home", Station = "Garden", Label = "Pet Garden" })
+			advance(2)
+			T.check(not MC.IsColumnCollapsed() and tile.BackgroundColor3 == GOLD, tag .. ": a folded menu opens for the arrow")
+		end)
+	end
+	S.hc_hp_guide = guarded("hc_hp_guide", function()
+		guide(PC, "guide")
+	end)
+	S.hc_hp_guide_phone = guarded("hc_hp_guide_phone", function()
+		guide(PHONE, "guide")
+	end)
+
+	return S
+end
+
+if CONTEXT == "server" then
+	return serverScenarios()
+end
+return clientScenarios()

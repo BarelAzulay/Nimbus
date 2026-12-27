@@ -110,9 +110,9 @@ local function serverScenarios()
 		-- the contract texts (section 8)
 		local evo = PC and PC.EvolutionLevels and PC.EvolutionLevels[1] or 20
 		local floorOne = BC and BC.DungeonFloors and BC.DungeonFloors[1] and BC.DungeonFloors[1].Name or "Mossy Cellar"
-		T.eq(s[11].Text, "Your pets make the money! Build your free Pet Garden, then press E on a pet bed to put a pet in it.", "p5ui: 11 'garden' text")
+		T.eq(s[11].Text, "Your pets make the money! Tap Home, build your free Pet Garden, then press E on a pet bed to put a pet in it.", "p5ui: 11 'garden' text")
 		T.eq(s[12].Text, "Garden pets roam your yard, eat at the Food Bowl and poop Cloud Cash. Only you can scoop it: walk over it!", "p5ui: 12 'coins' text")
-		T.eq(s[13].Text, "Build the Berry Farm, then the Food Machine: the farm grows berries and the machine turns them into XP!", "p5ui: 13 'machine' text")
+		T.eq(s[13].Text, "Tap Home and build the Berry Farm, then the Food Machine: the farm grows berries, the machine makes them XP!", "p5ui: 13 'machine' text")
 		T.eq(s[14].Text, "Press E at the Food Machine and press Feed: your berries become XP. At level " .. evo .. " your pet can EVOLVE!", "p5ui: 14 'feed' text (level " .. evo .. ")")
 		T.check(s[16].Text:find("a fighter and 2 helpers", 1, true) ~= nil and s[16].Text:find("Auto-fill best", 1, true) ~= nil and s[16].Text:find("tap a slot", 1, true) ~= nil, "p5ui: 16 'team' says a fighter and 2 helpers, tap a slot, Auto-fill best")
 		T.check(s[17].Title == "Into the Dungeon!" and s[17].Hint == "Clear the first room of Dungeon floor 1" and s[17].Text:find("Floor 1, the " .. floorOne, 1, true) ~= nil
@@ -300,21 +300,10 @@ local function serverScenarios()
 		return SS.GetSpot(p) and index or nil
 	end
 
-	local function padPosition(HB, TC, info, id)
-		local model = HB and HB.GetPad and HB.GetPad(info, id)
-		if model then
-			local ok, cf = pcall(function()
-				return model:GetPivot()
-			end)
-			if ok and cf then
-				return cf.Position
-			end
-		end
-		local def = TC.Get(id)
-		if def and def.Slot and def.Slot.Pad and info.PlotCFrame then
-			return (info.PlotCFrame * def.Slot.Pad).Position
-		end
-		return nil
+	-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) true when a state points at the Home button for this station
+	local function pointsHome(st, id)
+		local t = st and st.Target
+		return type(t) == "table" and t.Kind == "Menu" and t.Id == "Home" and t.Station == id
 	end
 
 	------------------------------------------------------------------------------------------------
@@ -379,8 +368,7 @@ local function serverScenarios()
 		DataS.MarkDirty(p)
 		advance(1.2)
 		local st = state(p)
-		local gardenPad = info and padPosition(HB, TC, info, "Garden")
-		T.check(st and st.Target and near(st.Target.Position, gardenPad), "p5ui ch2: 'garden' points at the free Pet Garden pad")
+		T.check(pointsHome(st, "Garden"), "p5ui ch2: 'garden' points at the Home button, the free Pet Garden", st and tostring(st.Hint))
 		Ty.Buy(p, "Garden")
 		advance(0.6)
 		st = state(p)
@@ -425,17 +413,15 @@ local function serverScenarios()
 		DataS.AddCash(p, 100000)
 		advance(0.8)
 
-		-- machine: the Berry Farm pad first, then the Food Machine pad
+		-- machine: the Berry Farm first, then the Food Machine
 		st = state(p)
-		local farmPad = padPosition(HB, TC, info, "Press1")
-		T.check(st and st.Target and near(st.Target.Position, farmPad, 0.5) and tostring(st.Target.Label):find("Berry Farm", 1, true) ~= nil,
-			"p5ui ch2: 'machine' points at the Berry Farm pad first", st and st.Target and tostring(st.Target.Label))
+		T.check(pointsHome(st, "Press1") and tostring(st.Target.Label):find("Berry Farm", 1, true) ~= nil,
+			"p5ui ch2: 'machine' points at the Home button, the Berry Farm first", st and st.Target and tostring(st.Target.Label))
 		Ty.Buy(p, "Press1")
 		advance(0.6)
 		st = state(p)
-		local kitchenPad = padPosition(HB, TC, info, "Kitchen")
-		T.check(stepId(p) == "machine" and st and st.Target and near(st.Target.Position, kitchenPad, 0.5),
-			"p5ui ch2: ...then at the Food Machine pad", st and st.Target and tostring(st.Target.Label))
+		T.check(stepId(p) == "machine" and pointsHome(st, "Kitchen"),
+			"p5ui ch2: ...then the Food Machine", st and st.Target and tostring(st.Target.Label))
 		local berries0 = DataS.GetBerries(p) or 0
 		Ty.Buy(p, "Kitchen")
 		advance(0.8)

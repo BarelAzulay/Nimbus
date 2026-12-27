@@ -5,8 +5,8 @@
 --
 --   HomeFx.Init()
 --   HomeFx.Count() -> number of home plots tracked
---   HomeFx.Stats() -> { Homes, Near, Stations, Pops, HiddenPrompts, HiddenSigns, SignsShown, SignsCrowded, SignsUnderHud,
---                       SignsAway, SignsUnsigned, GardenPets, TrainingPets (GymPets: the same), Sleeping, Props, Heaps,
+--   HomeFx.Stats() -> { Homes, Near, Stations, Pops, HiddenPrompts,
+--                       GardenPets, TrainingPets (GymPets: the same), Sleeping, Props, Heaps,
 --                       HeapParts, HeapsMade, Coins, CoinParts, CashMade, Pending, Poops, Confirmed, Faded, Flying, Bits,
 --                       BitsMade, BerryFlights, Puffs, Posed, PetParts, Zips, Labels, LastLabel, LastLabelAt, Hint, Ring,
 --                       Cards, PetBuilds, PetColdBuilds, PetPoolHits, PetPool, PetFrameMost }
@@ -19,12 +19,11 @@
 --                       { Key, Model, Sleep, Zzz, Card, Stage, Seat, State, X, Z, SepX, SepZ, Cycle, Hw, Yaw } }, Training
 --                       = { [mat] = { Key, Model, Stat, Prop, Card, Seat, Stage } }, Open, Dim, Radius, RoamOk, Seed,
 --                       Epochs, Naps }   (tests / debugging; X / Z: plot-local HomeRoam point before the separation)
---   HomeFx.SignState(padSign) -> "Shown" | "Crowded" | "Away" | "Pending" | "Unsigned" | "Locked" | "Other" | nil
 --
 -- Every Folder tagged "NC_Home" (HomeBuilder's per-plot `Home` folder; the plot folder above it carries TycoonService's
 -- attributes GardenPets, GardenInfo, GardenSlots, RoamSeed, RoamVersion, Roam, CoinDrops, BerryCap, CollectorCash and
 -- PetCareService's TrainingPets) gets:
---   * a voxel pop-in when a `Station_*` (or a buy pad `Pad_*`) appears while the game runs: its blocks spring up from
+--   * a voxel pop-in when a `Station_*` appears while the game runs: its blocks spring up from
 --     the ground bottom-to-top in under a second, then everything is put back exactly where the server built it
 --   * roaming garden pets (3.5): the pets of GardenPets walk the yard by shared/HomeRoam, the SAME deterministic plan
 --     the server's ledger poops from (RoamSeed, the slot's epoch in Roam, workspace:GetServerTimeNow()): posed every
@@ -56,17 +55,10 @@
 --   * pet cards (client/UI/PetCard): own garden pets "Lv n" + XP (+ the EVOLVE! pill, which opens the Pets panel), own
 --     training pets + the purple timer "2:10", other players' garden pets the level only (GardenInfo); only pets within
 --     K.CARD_NEAR studs of the local player carry one; values written only on change.
---   * owner-only prompts: every ProximityPrompt inside a home that is not the local player's (BuyPrompt,
---     GardenSpotPrompt, FusionPrompt, ... by their OwnerUserId attribute, else the home's) is disabled locally, and the
---     pad signs (`PadSign`) of other players' pads are hidden; the "Claim Home" prompts of other plots are disabled
---     while the local player owns a home (one home per player). The server still checks everything.
---   * pad signs (3.3): only the pads TycoonCatalog.SignedPads picks show a sign (the open Prestige pad, the 3 cheapest
---     affordable, else the single cheapest; the others "Unsigned"), re-evaluated every K.SIGN_CHECK and on the Cash
---     attribute; a locked pad's sign (its reason) shows only within K.LOCKED_SIGN_NEAR studs. The shown signs are laid
---     out on the screen (World text rule): projected through the camera, nearest first, a sign whose plate would reach
---     into another shown sign or this game's HUD is hidden ("Crowded") until there is room again (hysteresis
---     K.SIGN_CLEAR px, K.SIGN_KEEP studs, K.SIGN_HOLD seconds; the HUD measured every K.SIGN_HUD_CHECK seconds).
---   * the local player's own pads glow when the Cash attribute can pay their Price and dim (price in red) when not.
+--   * owner-only prompts: every ProximityPrompt inside a home that is not the local player's (GardenSpotPrompt,
+--     FusionPrompt, ... by their OwnerUserId attribute, else the home's) is disabled locally; the "Claim Home" prompts of
+--     other plots are disabled while the local player owns a home (one home per player). The server still checks
+--     everything. (Owner decisions 74 / 75: the buy pads, their signs and their glow are gone; the Home window buys.)
 -- Budgets (contract 10.3): pets, coins, heaps and props only for homes within K.PET_NEAR studs of the camera; <= 24
 -- posed garden pets, <= 36 coins x 6 parts, berries + puffs <= 16, the pets built under a per-frame budget (at most
 -- K.PET_BUILD_MAX per frame and only while the frame has spent under K.PET_BUILD_BUDGET seconds; a first-time build
@@ -81,7 +73,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local CollectionService = game:GetService("CollectionService")
 local Workspace = game:GetService("Workspace")
-local GuiService = game:GetService("GuiService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.Config)
@@ -133,31 +124,6 @@ local K = {
 	SWIRL_BOB = 0.25,
 	VANE_SPEED = 1.1, -- radians per second of the Berry Farm's propeller weathervane (bug #20 B: a slow sky breeze)
 	VANE_GUST = 0.35, -- +- share of VANE_SPEED the breeze adds and takes away (a slow swell, never a stop)
-	PAD_PULSE = 3.2,
-	PAD_DIM = 0.6, -- glow transparency of a pad the local player cannot pay for yet
-	LOCKED_SIGN_NEAR = 6, -- studs: the sign of one of the local player's LOCKED pads (its lock reason) shows only
-	LOCKED_SIGN_FAR = 8, -- this close (hidden again beyond FAR); the other open pads show a sign only when
-	--                      TycoonCatalog.SignedPads picks them (the next affordable ones, contract 3.3): "Unsigned"
-	SIGNED_MAX = 3, -- TycoonCatalog.SignRules.MaxSigns wins
-	SIGN_CHECK = 0.1, -- seconds between two sign passes (those distance checks + the on-screen layout)
-	SIGN_INSET_X = 8, -- px two plates may overlap side by side (only padding: HomeBuilder pads the text 14 px)...
-	SIGN_INSET_Y = 2, -- ...and above / below each other (6 px top padding, 8 px bottom, a 3.5 px edge)
-	SIGN_CLEAR = 6, -- px of extra room a hidden sign needs before it comes back (no flicker at the edge)
-	SIGN_KEEP = 4, -- studs: a shown sign keeps its place unless a hidden one is this much nearer the player
-	SIGN_HOLD = 0.35, -- seconds: a sign the layout hid stays hidden at least this long, one it showed stays (unless
-	--                   it would overlap a sign shown just as recently): no flashes while the player walks
-	SIGN_LOCKED_BACK = 15, -- studs: a locked pad's sign (its lock reason) yields to the pads that can be bought now...
-	SIGN_LOCKED_CLOSE = 8, -- ...except up close (no penalty this near, the full one from twice as far): standing at a
-	--                        locked pad shows why it is locked (its prompt is off, the sign is the only place to read it)
-	SIGN_RANGE_SLACK = 2, -- studs past a sign's MaxDistance it still counts as drawn (Roblox measures to the adornee)
-	SIGN_ONSCREEN = 0.85, -- share of a plate inside the screen to keep showing it (a cut-off plate reads as nothing)...
-	SIGN_ONSCREEN_BACK = 0.95, -- ...and to show it again
-	SIGN_HUD_GAP = 6, -- px kept between a plate and the HUD (the plate's 3.5 px outline, the HUD's strokes and coins)
-	SIGN_HUD_CLEAR = 24, -- px at 1080p (scaled with the screen height): a sign hidden next to the HUD comes back only
-	--                      this much farther from it. Signs move together, but against the HUD a sign moves as much
-	--                      as the camera turns (0.5 degrees = ~7 px at 1080p), so K.SIGN_CLEAR is not enough there
-	SIGN_HUD_CHECK = 1, -- seconds between two measurements of where the HUD is (not every pass: it rarely moves)...
-	SIGN_HUD_SETTLE = 0.25, -- ...and after a screen size change, once more this soon (the HUD lays itself out again)
 	PET_NEAR = 110, -- garden / training pets, coins and props are shown for homes this close (hysteresis +20)
 	PET_SCALE = 0.85,
 	PET_ANIM_STEP = 0.125, -- seconds between two PetBuilder.Animate calls of the training pets
@@ -215,10 +181,6 @@ local K = {
 }
 
 local COLORS = {
-	PriceOk = Color3.fromRGB(170, 244, 140),
-	-- the price of a pad the owner cannot pay for yet (kit-b world signs: the PadSign is a stone card now, so the light coral
-	-- of the navy plate read 2.2:1; Theme.Sign.RedLip is 5.3:1 on Sign.Stone)
-	PriceShort = (Theme and type(Theme.Sign) == "table" and Theme.Sign.RedLip) or Color3.fromRGB(184, 54, 79),
 	Gold = Color3.fromRGB(255, 206, 84),
 	GoldDark = Color3.fromRGB(214, 150, 46),
 	Puff = Color3.fromRGB(246, 248, 255), -- the poop puff
@@ -253,20 +215,6 @@ local PET_STATIONS = {
 	Training = { Attr = "TrainingPets", Anim = { Flap = 1.4, Excited = 1 }, Scale = 0.85, Slots = K.MAX_TRAIN_SLOTS }, -- 3 studs apart
 }
 local overrides = setmetatable({}, { __mode = "k" }) -- [ProximityPrompt] = state
-local signs = setmetatable({}, { __mode = "k" }) -- [BillboardGui] = home rec
-local signNear = setmetatable({}, { __mode = "k" }) -- [BillboardGui] = true while a locked pad's sign is close enough
-local signLayout = setmetatable({}, { __mode = "k" }) -- [BillboardGui] = the on-screen layout's answer (layoutSigns)
-local signSince = setmetatable({}, { __mode = "k" }) -- [BillboardGui] = clock when that answer last changed
-local signState = setmetatable({}, { __mode = "k" }) -- [BillboardGui] = why it shows or not (HomeFx.SignState)
-local signKeys = setmetatable({}, { __mode = "k" }) -- [BillboardGui] = the StationId of its pad
-local plateSizes = setmetatable({}, { __mode = "k" }) -- [BillboardGui] = Vector2, its plate's last laid-out size (px)
-local signUnderHud = setmetatable({}, { __mode = "k" }) -- [BillboardGui] = true while the HUD covers its place
-local signFocus = nil -- where the local player is (character, else camera), refreshed every K.SIGN_CHECK
-local nextSignCheck = 0
-local hudRects = {} -- where the HUD covers the screen (viewport px, grown by K.SIGN_HUD_GAP), see hudObstacles
-local hudNext = 0 -- clock of the next HUD measurement
-local hudViewX, hudViewY = 0, 0 -- the viewport size it was measured at
-local hudWarned = false
 local petPool = {} -- pet models put away (Parent = nil), oldest first: { Key = "<key>|<scale>|<stage>", Model, Lo }
 local petFrameBuilds = 0 -- pet models built or taken from the pool in this frame (a first-time sculpt counts as full)
 local petFramePlaced = 0 -- pet models really placed in this frame
@@ -457,7 +405,7 @@ local function ancestorWith(inst, attr, stop)
 end
 
 ----------------------------------------------------------------------
--- Owner-only prompts and signs
+-- Owner-only prompts
 ----------------------------------------------------------------------
 local function homeOwner(rec)
 	return rec and tonumber(rec.Folder:GetAttribute("OwnerUserId")) or 0
@@ -479,11 +427,6 @@ end
 local function serverEnabled(prompt, state)
 	if prompt.Name == "ClaimPrompt" then
 		return state.Home ~= nil and homeOwner(state.Home) == 0
-	end
-	if prompt.Name == "BuyPrompt" then
-		local pad = ancestorWith(prompt.Parent, "Locked", state.Home and state.Home.Folder)
-		local locked = pad and pad:GetAttribute("Locked")
-		return (locked == nil or locked == "") and promptOwner(prompt, state.Home) ~= 0
 	end
 	return state.Server
 end
@@ -543,148 +486,6 @@ local function trackPrompt(prompt, rec)
 	applyPrompt(prompt)
 end
 
--- true when a sign belongs to a locked pad and the local player is not close to it (hysteresis NEAR / FAR)
-local function lockedAndFar(gui, rec)
-	local pad = ancestorWith(gui.Parent, "Locked", rec.Folder)
-	local locked = pad and pad:GetAttribute("Locked")
-	if locked == nil or locked == "" or not signFocus then
-		signNear[gui] = nil
-		return false
-	end
-	local anchor = gui.Adornee or gui.Parent
-	if not anchor or not anchor:IsA("BasePart") then
-		return false
-	end
-	local d = (anchor.Position - signFocus).Magnitude
-	local near = d <= (signNear[gui] and K.LOCKED_SIGN_FAR or K.LOCKED_SIGN_NEAR)
-	signNear[gui] = near or nil
-	return not near
-end
-
--- the StationId of the pad a sign belongs to (its attribute, else the pad model's name "Pad_<Id>": a new pad model
--- gets its attributes only after its sign is built)
-local function signKey(gui, rec)
-	local key = signKeys[gui]
-	if key then
-		return key
-	end
-	local node = gui.Parent
-	for _ = 1, 8 do
-		if not node or node == rec.Folder then
-			break
-		end
-		local id = node:GetAttribute("StationId")
-		if (id == nil or id == "") and node:IsA("Model") and string.sub(node.Name, 1, 4) == "Pad_" then
-			id = string.sub(node.Name, 5)
-		end
-		if id ~= nil and id ~= "" then
-			key = tostring(id)
-			break
-		end
-		node = node.Parent
-	end
-	signKeys[gui] = key
-	return key
-end
-
--- why a sign may not show at all: "Other" (not one of the local player's pads), "Unsigned" (an open pad that
--- TycoonCatalog.SignedPads did not pick: only the next affordable pads show a sign, contract 3.3), "Locked" (one of
--- their locked pads, far away) or nil (it may show: the on-screen layout decides)
-local function signBlock(gui, rec)
-	local holder = ancestorWith(gui.Parent, "OwnerUserId", rec.Folder)
-	local uid = holder and tonumber(holder:GetAttribute("OwnerUserId")) or homeOwner(rec)
-	if uid ~= localUid or uid == 0 then
-		return "Other"
-	end
-	local pad = ancestorWith(gui.Parent, "Locked", rec.Folder)
-	local locked = pad and pad:GetAttribute("Locked")
-	if locked == nil or locked == "" then
-		if rec.Signed == nil then
-			R.signed(rec)
-		end
-		local key = signKey(gui, rec)
-		if rec.Signed and key and not rec.Signed[key] then
-			return "Unsigned"
-		end
-	end
-	if lockedAndFar(gui, rec) then
-		return "Locked"
-	end
-	return nil
-end
-
--- the local player's pads that show a sign: TycoonCatalog.SignedPads over the pads' attributes in catalog order
--- (the Prestige pad when open, then the K.SIGNED_MAX cheapest affordable, else the single cheapest); false when the
--- catalog cannot say (every open pad may show then)
-function R.signed(rec)
-	if not (TycoonCatalog and type(TycoonCatalog.SignedPads) == "function") then
-		rec.Signed = false
-		return
-	end
-	local list = {}
-	for model in pairs(rec.Pads) do
-		if model.Parent then
-			local id = model:GetAttribute("StationId")
-			if id == nil or id == "" then
-				id = string.sub(model.Name, 5)
-			end
-			id = tostring(id)
-			local locked = model:GetAttribute("Locked")
-			local order = 999
-			if type(TycoonCatalog.Get) == "function" then
-				local ok, def = pcall(TycoonCatalog.Get, id)
-				if ok and type(def) == "table" and tonumber(def.Order) then
-					order = def.Order
-				end
-			end
-			list[#list + 1] = { StationId = id, Price = numAttr(model, "Price", 0), Locked = (locked ~= nil and locked ~= "") or nil,
-				Prestige = (id == "Prestige") or nil, Order = order }
-		end
-	end
-	table.sort(list, function(a, b)
-		if a.Order ~= b.Order then
-			return a.Order < b.Order
-		end
-		return a.StationId < b.StationId
-	end)
-	local rules = TycoonCatalog.SignRules
-	local cash = tonumber(localPlayer and localPlayer:GetAttribute(CASH_ATTR)) or math.huge
-	local ok, set = pcall(TycoonCatalog.SignedPads, list, cash, (rules and rules.MaxSigns) or K.SIGNED_MAX)
-	rec.Signed = (ok and type(set) == "table") and set or false
-end
-
-local function setSign(gui, show)
-	if gui.Enabled ~= show then
-		gui.Enabled = show
-	end
-end
-
--- a sign that changed (new, rebuilt, its pad locked / unlocked, its home changed hands) between two layout passes
-local function applySign(gui)
-	local rec = signs[gui]
-	if not rec or not gui.Parent then
-		return
-	end
-	local block = signBlock(gui, rec)
-	if block then
-		signLayout[gui] = nil
-		signState[gui] = block
-		setSign(gui, false)
-		return
-	end
-	local answer = signLayout[gui]
-	if answer == nil then
-		-- not laid out yet: HomeBuilder rebuilds a pad's sign on every change, so a rebuilt sign takes its pad's
-		-- last answer (no flicker); a new one waits for the layout, which runs on the next frame
-		local key = signKey(gui, rec)
-		answer = key and rec.SignMemo[key] or nil
-		signLayout[gui] = answer
-		nextSignCheck = min(nextSignCheck, clock)
-	end
-	signState[gui] = answer or "Pending"
-	setSign(gui, answer == "Shown")
-end
-
 local function utf8len(text)
 	local _, n = string.gsub(tostring(text or ""), "[^\128-\191]", "")
 	return n
@@ -697,378 +498,7 @@ local function plateEdge(plate)
 	return (s and s:IsA("UIStroke")) and s.Thickness or 0
 end
 
--- the plate's size when the layout engine has not measured it (yet): its rows of text, laid out as HomeBuilder's tagFit
--- lays the stone card (14 px each side, 6 over the first row, 3 between rows, 4 under the last over the 5 px lip)
-local function estimatePlate(plate)
-	local w, h = 150, 70
-	if not plate then
-		return w, h
-	end
-	local widest, total, rows = 0, 0, 0
-	for _, row in ipairs(plate:GetChildren()) do
-		if row:IsA("GuiObject") then
-			local rw, rh, n = 0, 0, 0
-			for _, label in ipairs(row:GetChildren()) do
-				if label:IsA("TextLabel") then
-					local size = tonumber(label.TextSize) or 20
-					local tw = label.TextBounds.X
-					if not (tw > 0) then
-						tw = utf8len(label.Text) * size * 0.56
-					end
-					rw = rw + tw + ((n > 0) and 8 or 0)
-					rh = max(rh, size + 4)
-					n = n + 1
-				end
-			end
-			if n > 0 then
-				widest = max(widest, rw)
-				total = total + rh + ((rows > 0) and 3 or 0)
-				rows = rows + 1
-			end
-		end
-	end
-	if rows > 0 then
-		local lip = plate:FindFirstChild("Lip")
-		local lipH = (lip and lip:IsA("GuiObject")) and lip.Size.Y.Offset or 0
-		w, h = max(150, widest + 28), total + 10 + lipH
-	end
-	return w, h
-end
-
--- the sign's plate in pixels with its wood edge (it keeps that size on screen at any distance)
-local function plateSize(gui)
-	local plate = gui:FindFirstChild("Plate")
-	local e = 2 * plateEdge(plate)
-	if plate and plate:IsA("GuiObject") then
-		local s = plate.AbsoluteSize
-		if s.X >= 40 and s.Y >= 20 then
-			plateSizes[gui] = s
-			return s.X + e, s.Y + e
-		end
-	end
-	local known = plateSizes[gui]
-	if known then
-		return known.X + e, known.Y + e
-	end
-	local w, h = estimatePlate(plate)
-	return w + e, h + e
-end
-
--- the world point the billboard hangs from: its adornee plus the studs offsets
-local function signPoint(gui, cam)
-	local anchor = gui.Adornee or gui.Parent
-	local base = nil
-	if anchor then
-		if anchor:IsA("BasePart") then
-			base = anchor.Position
-		elseif anchor:IsA("Attachment") then
-			base = anchor.WorldPosition
-		elseif anchor:IsA("Model") then
-			local ok, cf = pcall(anchor.GetPivot, anchor)
-			base = ok and cf and cf.Position or nil
-		end
-	end
-	if not base then
-		return nil
-	end
-	local p = base + gui.StudsOffsetWorldSpace
-	local so = gui.StudsOffset
-	if so.X ~= 0 or so.Y ~= 0 or so.Z ~= 0 then
-		p = p + cam.CFrame:VectorToWorldSpace(so)
-	end
-	return p
-end
-
--- The HUD over the signs: every ScreenGui is drawn on top of every billboard, so a sign laid out where the HUD is
--- would be cut. measureHud returns where this game's own HUD covers the screen as rectangles in viewport px (the
--- space of Camera:WorldToViewportPoint), each grown by K.SIGN_HUD_GAP:
---   * NimbusMenu: the menu column (MenuColumn, left edge)
---   * NimbusHud: every shown panel of its corner holders (the currency pills, the vitals card, the match / party
---     panels, the title card) and the corner blocks HudController publishes on the gui (TopLeftRight x
---     TopLeftBottom; TopRightLeft .. the right edge x TopRightBottom: the currency stack on short screens)
---   * NimbusHotbar: the hotbar; MobileControls: the touch RUN / DASH buttons
---   * NimbusTutorial: the tutorial card, or only its portrait bubble (+ "!" badge, "Tap me!" tag) while it is folded
--- A ScreenGui with IgnoreGuiInset = false is laid out below Roblox's top bar: its AbsolutePosition is shifted by the
--- GUI inset (GuiService:GetGuiInset()) to reach viewport px; an IgnoreGuiInset = true gui (MobileControls) covers
--- the whole screen from its own AbsolutePosition. Every source is optional: a missing, disabled or hidden one covers
--- nothing.
-local function guiInset()
-	local inset = nil
-	pcall(function()
-		inset = GuiService:GetGuiInset()
-	end)
-	if typeof(inset) == "Vector2" then
-		return inset.X, inset.Y
-	end
-	return 0, 0
-end
-
--- true when `inst` is inside `root` and nothing between them is hidden
-local function shownIn(inst, root)
-	local node = inst
-	while node and node ~= root do
-		if node:IsA("GuiObject") and not node.Visible then
-			return false
-		end
-		node = node.Parent
-	end
-	return node ~= nil
-end
-
--- inst's box in viewport px grown by the gap (nil when it is not a shown GuiObject of `root` with a size)
-local function hudBox(inst, root, dx, dy)
-	if not (inst and inst:IsA("GuiObject") and shownIn(inst, root)) then
-		return nil
-	end
-	local p, s = inst.AbsolutePosition, inst.AbsoluteSize
-	if not (s.X >= 1 and s.Y >= 1) then
-		return nil
-	end
-	local g = K.SIGN_HUD_GAP
-	return { X0 = p.X + dx - g, Y0 = p.Y + dy - g, X1 = p.X + s.X + dx + g, Y1 = p.Y + s.Y + dy + g, Hud = true }
-end
-
-local function measureHud(vp)
-	local list = {}
-	local pg = localPlayer and localPlayer:FindFirstChildOfClass("PlayerGui")
-	if not pg then
-		return list
-	end
-	local insetX, insetY = guiInset()
-	local function add(r)
-		if r then
-			list[#list + 1] = r
-		end
-		return r
-	end
-	-- a ScreenGui that is drawn now, and the offset from its descendants' AbsolutePosition to viewport px (one that
-	-- covers the whole screen starts at its own AbsolutePosition: right whether Roblox counts that from the top of
-	-- the screen, as this project's measurements assume, or from below the top bar)
-	local function gui(name)
-		local g = pg:FindFirstChild(name)
-		if not (g and g:IsA("ScreenGui") and g.Enabled) then
-			return nil, 0, 0
-		end
-		if g.IgnoreGuiInset then
-			local origin = g.AbsolutePosition
-			return g, -origin.X, -origin.Y
-		end
-		return g, insetX, insetY
-	end
-	local menu, mx, my = gui("NimbusMenu")
-	if menu then
-		add(hudBox(menu:FindFirstChild("MenuColumn"), menu, mx, my))
-	end
-	local hud, hx, hy = gui("NimbusHud")
-	if hud then
-		for _, holder in ipairs(hud:GetChildren()) do
-			if holder:IsA("GuiObject") and holder.Visible then
-				for _, panel in ipairs(holder:GetChildren()) do
-					add(hudBox(panel, hud, hx, hy))
-				end
-			end
-		end
-		local function attr(name)
-			local v = tonumber(hud:GetAttribute(name))
-			if v == nil or v ~= v then
-				return 0
-			end
-			return v
-		end
-		local g = K.SIGN_HUD_GAP
-		local right, bottom = attr("TopLeftRight"), attr("TopLeftBottom")
-		if right > 0 and bottom > 0 then
-			add({ X0 = hx - g, Y0 = hy - g, X1 = hx + right + g, Y1 = hy + bottom + g, Hud = true })
-		end
-		local left = attr("TopRightLeft")
-		bottom = attr("TopRightBottom")
-		if left > 0 and bottom > 0 then
-			add({ X0 = hx + left - g, Y0 = hy - g, X1 = vp.X + g, Y1 = hy + bottom + g, Hud = true })
-		end
-	end
-	local hotbar, bx, by = gui("NimbusHotbar")
-	if hotbar then
-		add(hudBox(hotbar:FindFirstChild("Hotbar"), hotbar, bx, by))
-	end
-	local mobile, tx, ty = gui("MobileControls")
-	if mobile then
-		for _, d in ipairs(mobile:GetDescendants()) do
-			if d:IsA("GuiButton") then
-				add(hudBox(d, mobile, tx, ty))
-			end
-		end
-	end
-	local tutorial, ux, uy = gui("NimbusTutorial")
-	local card = tutorial and tutorial:FindFirstChild("TutorialPanel")
-	if card then
-		local main = card:FindFirstChild("Main", true)
-		if main and shownIn(main, tutorial) then
-			add(hudBox(card, tutorial, ux, uy))
-		else
-			local portrait = card:FindFirstChild("Portrait", true)
-			local bubble = add(hudBox(portrait, tutorial, ux, uy))
-			if bubble then
-				for _, c in ipairs(portrait:GetChildren()) do
-					local r = hudBox(c, tutorial, ux, uy)
-					if r and (r.X0 < bubble.X0 or r.Y0 < bubble.Y0 or r.X1 > bubble.X1 or r.Y1 > bubble.Y1) then
-						add(r) -- the badge / tag sticking out of the bubble
-					end
-				end
-			end
-		end
-	end
-	return list
-end
-
--- the HUD rectangles for this layout pass: measured again every K.SIGN_HUD_CHECK seconds, and at once (then once
--- more K.SIGN_HUD_SETTLE later) when the viewport changes size
-local function hudObstacles(vp)
-	local resized = vp.X ~= hudViewX or vp.Y ~= hudViewY
-	if resized or clock >= hudNext then
-		hudViewX, hudViewY = vp.X, vp.Y
-		hudNext = clock + (resized and K.SIGN_HUD_SETTLE or K.SIGN_HUD_CHECK)
-		local ok, result = pcall(measureHud, vp)
-		if ok and type(result) == "table" then
-			hudRects = result
-		else
-			hudRects = {}
-			if not hudWarned then
-				hudWarned = true
-				warn("[HomeFx] could not measure the HUD: " .. tostring(result))
-			end
-		end
-	end
-	return hudRects
-end
-
--- The on-screen layout (World text rule: a pile of overlapping plates is unreadable). Every sign in `list` may show;
--- each is projected through the camera, the plate (bottom-centred on the billboard's bottom edge, like HomeBuilder's
--- tags) becomes a screen rectangle, and the signs nearest the player go first (a locked pad's sign, unless the player
--- stands right at it, as if K.SIGN_LOCKED_BACK studs farther: what can be bought now first): a sign is "Shown" when
--- its plate leaves the text of every plate shown before it alone (an overlap of at most K.SIGN_INSET_X px side by side
--- or K.SIGN_INSET_Y px above / below only covers padding), else "Crowded". The HUD (hudObstacles) is placed before
--- every sign and no plate may reach into it at all (its rectangles carry their own gap): a sign under the HUD is
--- "Crowded" as well (signUnderHud) and takes no room. A sign behind the camera, past its MaxDistance (Roblox does
--- not draw it) or mostly off the screen (less than K.SIGN_ONSCREEN of its plate inside: cut off, it reads as
--- nothing) is "Away" and takes no room. Hysteresis: a shown sign counts K.SIGN_KEEP studs nearer and is placed
--- before all others in its first K.SIGN_HOLD seconds; a hidden one needs K.SIGN_CLEAR px of extra room (from the
--- HUD: K.SIGN_HUD_CLEAR, scaled with the screen height) and K.SIGN_ONSCREEN_BACK of its plate on the screen, and
--- stays hidden at least K.SIGN_HOLD seconds, keeping the room it would get meanwhile.
-local function layoutSigns(list)
-	local cam = Workspace.CurrentCamera
-	if not cam then
-		for _, gui in ipairs(list) do
-			signLayout[gui] = "Shown"
-			signUnderHud[gui] = nil
-		end
-		return
-	end
-	local vp = cam.ViewportSize
-	local eye = cam.CFrame.Position
-	local focus = signFocus or eye
-	local hud = hudObstacles(vp)
-	local items = {}
-	for _, gui in ipairs(list) do
-		local item = nil
-		local answer = signLayout[gui]
-		local fresh = signSince[gui] ~= nil and clock - signSince[gui] < K.SIGN_HOLD
-		local pos = signPoint(gui, cam)
-		if pos then
-			local maxD = tonumber(gui.MaxDistance) or 0
-			if maxD <= 0 or (pos - eye).Magnitude <= maxD + K.SIGN_RANGE_SLACK then
-				local ok, p = pcall(cam.WorldToViewportPoint, cam, pos)
-				if ok and typeof(p) == "Vector3" and p.Z > 0 then
-					local w, h = plateSize(gui)
-					local size, off = gui.Size, gui.SizeOffset
-					local bw, bh = size.X.Offset, size.Y.Offset
-					local cx = p.X + off.X * bw
-					local bottom = p.Y - off.Y * bh + bh / 2
-					local x0, y0 = cx - w / 2, bottom - h
-					local shown = answer == "Shown"
-					local inside = max(0, min(vp.X, x0 + w) - max(0, x0)) * max(0, min(vp.Y, y0 + h) - max(0, y0))
-					if inside >= w * h * (shown and K.SIGN_ONSCREEN or K.SIGN_ONSCREEN_BACK) then
-						local dist = (pos - focus).Magnitude
-						local d = dist
-						if shown then
-							d = d - K.SIGN_KEEP
-						end
-						local pad = ancestorWith(gui.Parent, "Locked", signs[gui].Folder)
-						local locked = pad and pad:GetAttribute("Locked")
-						if locked ~= nil and locked ~= "" then
-							local near = K.SIGN_LOCKED_CLOSE
-							d = d + K.SIGN_LOCKED_BACK * clamp01((dist - near) / near)
-						end
-						item = {
-							Gui = gui,
-							D = d,
-							Key = signKey(gui, signs[gui]) or "",
-							Shown = shown,
-							Pinned = fresh and shown, -- shown a moment ago: placed first, it stays
-							Held = fresh and not shown and answer ~= nil, -- hidden a moment ago: holds its room, not shown yet
-							X0 = x0,
-							Y0 = y0,
-							X1 = x0 + w,
-							Y1 = y0 + h,
-						}
-					end
-				end
-			end
-		end
-		if item then
-			items[#items + 1] = item
-		else
-			signLayout[gui] = "Away"
-			signUnderHud[gui] = nil
-		end
-	end
-	table.sort(items, function(a, b)
-		if a.Pinned ~= b.Pinned then
-			return a.Pinned
-		end
-		if a.D ~= b.D then
-			return a.D < b.D
-		end
-		return a.Key < b.Key
-	end)
-	local placed = {}
-	for i, r in ipairs(hud) do
-		placed[i] = r
-	end
-	-- the first thing already placed (the HUD first) that the plate of `it` runs into when it is grown by `grow` px
-	-- against the other plates and by `hudGrow` px against the HUD; nil when there is room
-	local function blocker(it, grow, hudGrow)
-		for _, o in ipairs(placed) do
-			local g, sx, sy = grow, K.SIGN_INSET_X, K.SIGN_INSET_Y
-			if o.Hud then
-				g, sx, sy = hudGrow, 0, 0
-			end
-			if min(it.X1 + g, o.X1) - max(it.X0 - g, o.X0) > sx and min(it.Y1 + g, o.Y1) - max(it.Y0 - g, o.Y0) > sy then
-				return o
-			end
-		end
-		return nil
-	end
-	local hudClear = max(K.SIGN_CLEAR, K.SIGN_HUD_CLEAR * vp.Y / 1080)
-	for _, it in ipairs(items) do
-		local hit = blocker(it, 0, 0)
-		signUnderHud[it.Gui] = (hit ~= nil and hit.Hud == true) or nil
-		if hit then
-			signLayout[it.Gui] = "Crowded"
-		elseif it.Shown or (not it.Held and not blocker(it, K.SIGN_CLEAR, hudClear)) then
-			placed[#placed + 1] = it
-			signLayout[it.Gui] = "Shown"
-		else
-			-- it fits but stays hidden for now: its hold keeps the room (no farther sign flashes up there until it
-			-- comes back); one only short of K.SIGN_CLEAR keeps none (in a still view it would block for good)
-			if it.Held then
-				placed[#placed + 1] = it
-			end
-			signLayout[it.Gui] = "Crowded"
-		end
-	end
-end
-
--- the local player's position for the locked-pad signs: the character, else the camera
+-- the local player's position (the pet cards, the scoop ring): the character, else the camera
 local function focusPos()
 	local character = localPlayer and localPlayer.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -1079,68 +509,10 @@ local function focusPos()
 	return cam and cam.CFrame.Position or nil
 end
 
--- every K.SIGN_CHECK: the signs of the local player's own home (locked pads show their reason only up close), laid
--- out on the screen so none covers the text of another
-local function stepSigns()
-	if clock < nextSignCheck then
-		return
-	end
-	nextSignCheck = clock + K.SIGN_CHECK
-	if not ownsHome then
-		return
-	end
-	signFocus = focusPos()
-	for _, rec in ipairs(homeList) do
-		if homeOwner(rec) == localUid then
-			R.signed(rec) -- re-evaluated every pass (and on the Cash attribute)
-		end
-	end
-	local list = {}
-	for gui, rec in pairs(signs) do
-		if gui.Parent and homeOwner(rec) == localUid then
-			local block = signBlock(gui, rec)
-			if block then
-				signLayout[gui] = nil
-				signState[gui] = block
-				setSign(gui, false)
-				local key = signKey(gui, rec)
-				if key then
-					rec.SignMemo[key] = nil
-				end
-			else
-				list[#list + 1] = gui
-			end
-		end
-	end
-	local before = {}
-	for i, gui in ipairs(list) do
-		before[i] = signLayout[gui] == "Shown"
-	end
-	layoutSigns(list)
-	for i, gui in ipairs(list) do
-		local rec = signs[gui]
-		local answer = signLayout[gui]
-		if (answer == "Shown") ~= before[i] or signSince[gui] == nil then
-			signSince[gui] = clock
-		end
-		signState[gui] = answer
-		setSign(gui, answer == "Shown")
-		local key = signKey(gui, rec)
-		if key then
-			rec.SignMemo[key] = answer
-		end
-	end
-end
-
 local function refreshHome(rec)
 	for prompt, state in pairs(overrides) do
 		if state.Home == rec then
 			applyPrompt(prompt)
-		end
-	end
-	for gui, r in pairs(signs) do
-		if r == rec then
-			applySign(gui)
 		end
 	end
 end
@@ -1279,98 +651,6 @@ local function cancelPopOf(model)
 		end
 	end
 end
-
-----------------------------------------------------------------------
--- Pads (the local player's own: glow when affordable)
-----------------------------------------------------------------------
-local function localCash()
-	local v = localPlayer and localPlayer:GetAttribute(CASH_ATTR)
-	return tonumber(v)
-end
-
-local function padAffordable(pad)
-	local model = pad.Model
-	local locked = model:GetAttribute("Locked")
-	if locked ~= nil and locked ~= "" then
-		return nil -- locked pads keep the server's look
-	end
-	local cash = localCash()
-	if cash == nil then
-		return true
-	end
-	return cash >= numAttr(model, "Price", 0)
-end
-
-local function refreshPad(rec, pad)
-	local ok = nil -- true = can pay, false = cannot yet, nil = not ours / locked / unknown
-	if localUid ~= 0 and homeOwner(rec) == localUid then
-		ok = padAffordable(pad)
-	end
-	pad.Afford = ok
-	if not pad.PriceLabel or not pad.PriceLabel.Parent then
-		pad.PriceLabel = pad.Model:FindFirstChild("PriceLabel", true)
-		pad.PriceColor = pad.PriceLabel and pad.PriceLabel.TextColor3 or nil
-	end
-	local label = pad.PriceLabel
-	if label and label.Parent and pad.PriceColor then
-		label.TextColor3 = (ok == false) and COLORS.PriceShort or pad.PriceColor
-	end
-	if ok ~= true then
-		for i, p in ipairs(pad.Glows) do
-			if p.Parent then
-				p.Transparency = (ok == false) and max(pad.GlowBase[i], K.PAD_DIM) or pad.GlowBase[i]
-			end
-		end
-	end
-end
-
-local function registerPad(rec, model)
-	if rec.Pads[model] then
-		return
-	end
-	local pad = { Model = model, Glows = {}, GlowBase = {}, Wave = 0 }
-	for _, p in ipairs(collectParts(model)) do
-		if p.Name == "Glow" then
-			pad.Glows[#pad.Glows + 1] = p
-			pad.GlowBase[#pad.GlowBase + 1] = p.Transparency
-		end
-	end
-	rec.Pads[model] = pad
-	model:GetAttributeChangedSignal("Price"):Connect(function()
-		refreshPad(rec, pad)
-		rec.Signed = nil
-		nextSignCheck = min(nextSignCheck, clock)
-	end)
-	model:GetAttributeChangedSignal("Locked"):Connect(function()
-		refreshPad(rec, pad)
-		rec.Signed = nil
-		nextSignCheck = min(nextSignCheck, clock)
-		local sign = model:FindFirstChild("PadSign", true)
-		if sign then
-			applySign(sign)
-		end
-	end)
-	refreshPad(rec, pad)
-end
-
-local function stepPads(rec, dt)
-	for _, pad in pairs(rec.Pads) do
-		if pad.Popping and pad.Popping.Done then
-			pad.Popping = nil
-			refreshPad(rec, pad) -- the pop put back the look the pad had when it started
-		end
-		if pad.Afford == true and not pad.Popping then
-			pad.Wave = pad.Wave + dt * K.PAD_PULSE
-			local swing = (0.5 + 0.5 * sin(pad.Wave)) * 0.35
-			for i, p in ipairs(pad.Glows) do
-				if p.Parent then
-					p.Transparency = min(0.9, pad.GlowBase[i] + swing)
-				end
-			end
-		end
-	end
-end
-
 
 ----------------------------------------------------------------------
 -- Pets at work (GardenPets on the Garden's cushions, TrainingPets on the Training Place's mats)
@@ -4023,19 +3303,10 @@ local function onDescendant(rec, d)
 		if d.Name ~= "ClaimPrompt" then
 			trackPrompt(d, rec)
 		end
-	elseif d:IsA("BillboardGui") and d.Name == "PadSign" then
-		signs[d] = rec
-		applySign(d)
-		local pad = ancestorWith(d.Parent, "StationId", rec.Folder)
-		local entry = pad and rec.Pads[pad]
-		if entry then
-			entry.PriceLabel = nil
-			refreshPad(rec, entry)
-		end
 	end
 end
 
--- (audio wave 2) a new station / buy pad of MY home pops in: SoundFx "StationBuild"; my house reaching a new tier
+-- (audio wave 2) a new station of MY home pops in: SoundFx "StationBuild"; my house reaching a new tier
 -- (Station_House at Level 2+, the server's "<tier> built!") plays "HouseTier" instead. Others' homes are silent
 local soundFxMod = nil
 local function buildSound(rec, child)
@@ -4066,25 +3337,6 @@ local function onHomeChild(rec, child, live)
 			st.Popping = startPop(child, rec)
 			buildSound(rec, child)
 		end
-	elseif name == "Pads" then
-		rec.PadFolder = child
-		for _, pad in ipairs(child:GetChildren()) do
-			if pad:IsA("Model") then
-				registerPad(rec, pad)
-			end
-		end
-		rec.Conns[#rec.Conns + 1] = child.ChildAdded:Connect(function(pad)
-			if pad:IsA("Model") then
-				registerPad(rec, pad)
-				if isNew(rec, pad) and rec.Pads[pad] then
-					rec.Pads[pad].Popping = startPop(pad, rec)
-					buildSound(rec, pad)
-				end
-			end
-		end)
-		rec.Conns[#rec.Conns + 1] = child.ChildRemoved:Connect(function(pad)
-			rec.Pads[pad] = nil
-		end)
 	end
 end
 
@@ -4150,9 +3402,7 @@ local function addHome(folder)
 		Swirls = {},
 		Farm = nil, -- the Berry Farm (Station_Press1, Kind "Farm"): BerryPoint, its berry flights
 		Machine = nil, -- the Food Machine (Station_Kitchen): BasketTop, the basket line
-		Pads = {},
 		Conns = {},
-		SignMemo = {}, -- [StationId] = the layout's last answer for that pad's sign (a rebuilt sign starts with it)
 		Pet = { -- by station Kind: { Station = record | nil, Pets = { [slot] = entry }, Dirty }
 			Garden = { Station = nil, Pets = {}, Dirty = false },
 			Training = { Station = nil, Pets = {}, Dirty = false },
@@ -4193,14 +3443,10 @@ local function addHome(folder)
 	end)
 	rec.Conns[#rec.Conns + 1] = folder:GetAttributeChangedSignal("OwnerUserId"):Connect(function()
 		refreshHome(rec)
-		for _, pad in pairs(rec.Pads) do
-			refreshPad(rec, pad)
-		end
 		refreshOwnership()
 		-- the owner changed: the coins' look (dimmed or not), the evolved forms, the basket line and the cards follow
 		rec.Garden.HeapsDirty = true
 		rec.Roam.CoinsDirty = true
-		rec.Signed = nil
 		rec.Pet.Garden.Dirty = true
 		R.nextBudget = 0
 		R.basket(rec)
@@ -4264,11 +3510,6 @@ local function removeHome(folder)
 	for prompt, state in pairs(overrides) do
 		if state.Home == rec then
 			overrides[prompt] = nil
-		end
-	end
-	for gui, r in pairs(signs) do
-		if r == rec then
-			signs[gui] = nil
 		end
 	end
 	refreshOwnership()
@@ -4484,7 +3725,6 @@ local function step(dt)
 		stepPops()
 	end
 	local eye = cameraPos()
-	stepSigns()
 	R.budget()
 	for _, rec in ipairs(homeList) do
 		if rec.Folder.Parent then
@@ -4498,7 +3738,6 @@ local function step(dt)
 						G.stepVane(rec.Farm, dt)
 					end
 				end
-				stepPads(rec, dt)
 				stepPetStations(rec)
 				G.stepHome(rec, dt)
 			elseif anyPetsDirty(rec) then
@@ -4537,9 +3776,8 @@ function HomeFx.Count()
 end
 
 function HomeFx.Stats()
-	local stations, near, hidden, hiddenSigns, pets, trainPets = 0, 0, 0, 0, 0, 0
+	local stations, near, hidden, pets, trainPets = 0, 0, 0, 0, 0
 	local heaps, heapParts, props, sleeping, coins, pending = 0, 0, 0, 0, 0, 0
-	local unsigned = 0
 	for _, rec in ipairs(homeList) do
 		for _, entry in pairs(rec.Pet.Garden.Pets) do
 			pets = pets + 1
@@ -4575,39 +3813,12 @@ function HomeFx.Stats()
 			hidden = hidden + 1
 		end
 	end
-	local shownSigns, crowded, underHud, away = 0, 0, 0, 0
-	for gui in pairs(signs) do
-		if gui.Parent then
-			if not gui.Enabled then
-				hiddenSigns = hiddenSigns + 1
-			end
-			local why = signState[gui]
-			if why == "Shown" then
-				shownSigns = shownSigns + 1
-			elseif why == "Crowded" then
-				crowded = crowded + 1
-				if signUnderHud[gui] then
-					underHud = underHud + 1
-				end
-			elseif why == "Away" then
-				away = away + 1
-			elseif why == "Unsigned" then
-				unsigned = unsigned + 1
-			end
-		end
-	end
 	return {
 		Homes = #homeList,
 		Near = near,
 		Stations = stations,
 		Pops = #pops,
 		HiddenPrompts = hidden,
-		HiddenSigns = hiddenSigns,
-		SignsShown = shownSigns,
-		SignsCrowded = crowded,
-		SignsUnderHud = underHud,
-		SignsAway = away,
-		SignsUnsigned = unsigned,
 		GardenPets = pets,
 		TrainingPets = trainPets,
 		GymPets = trainPets, -- the Phase 3 name of TrainingPets
@@ -4673,17 +3884,6 @@ function HomeFx.Garden(folder)
 	return out
 end
 
--- why a pad sign shows or not: "Shown"; hidden: "Crowded" (no room on the screen: another sign or the HUD is there;
--- Stats().SignsUnderHud counts the HUD ones), "Away" (behind the camera, off the screen or past its MaxDistance),
--- "Pending" (not laid out yet), "Locked" (a locked pad far away), "Other" (not the local player's pad); nil for
--- anything HomeFx does not track
-function HomeFx.SignState(gui)
-	if typeof(gui) ~= "Instance" or not signs[gui] then
-		return nil
-	end
-	return signState[gui]
-end
-
 function HomeFx.Init()
 	if initialized then
 		return
@@ -4707,15 +3907,6 @@ function HomeFx.Init()
 	if localPlayer then
 		G.lastCash = tonumber(localPlayer:GetAttribute(CASH_ATTR))
 		localPlayer:GetAttributeChangedSignal(CASH_ATTR):Connect(function()
-			for _, rec in ipairs(homeList) do
-				if homeOwner(rec) == localUid then
-					for _, pad in pairs(rec.Pads) do
-						refreshPad(rec, pad)
-					end
-					rec.Signed = nil
-				end
-			end
-			nextSignCheck = min(nextSignCheck, clock) -- the signed pads follow the Cash at once
 			G.onLocalCash()
 		end)
 		-- the Berry Basket line on the own Food Machine follows the Berries attribute

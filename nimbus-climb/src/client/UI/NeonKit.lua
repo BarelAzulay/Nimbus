@@ -669,6 +669,8 @@ local function signTile(props, s, hasLabel)
 		local face, lipColor = Sign.Tile, Sign.StoneLip
 		if look == "Gold" then
 			face, lipColor = Sign.Gold, Sign.GoldLip
+		elseif look == "Pay" then -- (owner decision 75) something to buy behind it: the pale gold face over a gold lip
+			face, lipColor = Sign.Selected, Sign.Gold
 		elseif look == "Grey" then
 			face, lipColor = Sign.Well, Sign.WellEdge
 		end
@@ -697,7 +699,7 @@ local function signTile(props, s, hasLabel)
 		badge.Visible = on and true or false
 	end
 	function tile.SetColor(newColor)
-		look = (newColor == "Gold" or newColor == "Grey") and newColor or "Stone"
+		look = (newColor == "Gold" or newColor == "Grey" or newColor == "Pay") and newColor or "Stone"
 		tile.Color = colorOf(newColor, tile.Color)
 		paint(tile.Fx.Hover, tile.Fx.Press)
 	end

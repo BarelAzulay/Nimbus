@@ -775,14 +775,6 @@ local function attrUp(inst, name, depth)
 	end
 	return nil
 end
-local function buyPrompt(info, id)
-	for _, d in ipairs(info.Folder:GetDescendants()) do
-		if d:IsA("ProximityPrompt") and d.Name == "BuyPrompt" and attrUp(d, "StationId") == id then
-			return d
-		end
-	end
-	return nil
-end
 local function promptPosition(prompt)
 	local parent = prompt and prompt.Parent
 	if parent and parent:IsA("BasePart") then
@@ -792,17 +784,12 @@ local function promptPosition(prompt)
 	end
 	return nil
 end
-local function pressPad(p, info, id)
-	local prompt = buyPrompt(info, id)
-	local at = promptPosition(prompt)
-	if at then
-		Mock.Teleport(p, CFrame.new(at + Vector3.new(0, 3, 0)))
-	end
-	if prompt then
-		Mock.Trigger(prompt, p)
-	end
+-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) builds a station as the Home window does: HomeAction "Upgrade" <id>
+local function buildStation(p, _info, id)
+	Mock.FromClient(Kit.remote("HomeAction"), p, "Upgrade", id)
 	advance(0.6)
 end
+
 local function stationModel(info, id)
 	for _, d in ipairs(info.Folder:GetDescendants()) do
 		if d.Name == "Station_" .. id then
@@ -1165,10 +1152,10 @@ local function newHome(X, nia, rex, ledger)
 	end
 	local petId = WEAK[1]
 	local pads = TC.AvailablePads(home(nia))
-	T.check(#pads == 1 and pads[1].StationId == "Garden" and pads[1].Price == 0, "p5 flow new: her fresh home shows one pad: the free Pet Garden")
-	pressPad(nia, info, "Garden")
+	T.check(#pads == 1 and pads[1].StationId == "Garden" and pads[1].Price == 0, "p5 flow new: her fresh home can build one thing: the free Pet Garden")
+	buildStation(nia, info, "Garden")
 	away(nia)
-	T.check(level(nia, "Garden") == 1, "p5 flow new: E on it builds the Pet Garden for free")
+	T.check(level(nia, "Garden") == 1, "p5 flow new: the Home window builds the Pet Garden for free")
 	Mock.FromClient(Kit.remote("HomeAction"), nia, "GardenSet", { 1, petId })
 	advance(0.5)
 	T.check(home(nia).Garden[1] == petId and info.Folder:GetAttribute("GardenPets") == "1=" .. petId, "p5 flow new: her pet goes to work on bed 1 (GardenPets)")
@@ -1221,14 +1208,15 @@ local function newHome(X, nia, rex, ledger)
 		waitStep(nia, "machine", 3)
 		T.eq(stepOf(nia), "machine", "p5 flow new: scooping completes 'coins' -> 'machine'")
 	end
-	-- 'machine': the Farm pad until built, then the Food Machine pad
+	-- 'machine': the Home button for the Farm (with the Cash for it), then for the Food Machine
+	fund(nia, TC.PriceFor("Press1", 1))
+	advance(0.6)
 	local stM = tut(nia)
-	local farmPad = buyPrompt(info, "Press1")
-	local farmAt = farmPad and promptPosition(farmPad)
-	T.check(stM and stM.Target and typeof(stM.Target.Position) == "Vector3" and farmAt and K.planar(stM.Target.Position, farmAt) < 4, "p5 flow new: 'machine' points at the Berry Farm pad first")
+	T.check(stM and stM.Target and stM.Target.Kind == "Menu" and stM.Target.Id == "Home" and stM.Target.Station == "Press1", "p5 flow new: 'machine' points at the Home button, the Berry Farm first",
+		stM and tostring(stM.Hint))
 	local inc0 = Ty.IncomePerSecond(nia)
 	fund(nia, TC.PriceFor("Press1", 1))
-	pressPad(nia, info, "Press1")
+	buildStation(nia, info, "Press1")
 	away(nia)
 	T.check(level(nia, "Press1") == 1 and stationModel(info, "Press1") ~= nil and TC.Get("Press1").Name == "Berry Farm", "p5 flow new: the Berry Farm stands (Press1 Lv 1)")
 	advance(1.2)
@@ -1242,7 +1230,7 @@ local function newHome(X, nia, rex, ledger)
 	T.check(berries(nia) > b0, "p5 flow new: the Berry Farm + her pet's poops grow berries into her basket (" .. b0 .. " -> " .. berries(nia) .. ")")
 	T.eq(nia:GetAttribute(config().Attr.Berries or "Berries"), berries(nia), "p5 flow new: ...the Berries attribute follows")
 	fund(nia, TC.PriceFor("Kitchen", 1))
-	pressPad(nia, info, "Kitchen")
+	buildStation(nia, info, "Kitchen")
 	away(nia)
 	T.check(level(nia, "Kitchen") == 1, "p5 flow new: then the Food Machine")
 	waitStep(nia, "feed", 3)

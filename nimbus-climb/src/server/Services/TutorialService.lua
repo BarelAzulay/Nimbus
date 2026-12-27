@@ -4,7 +4,7 @@
 -- set a battle team, win Trial 1, see a Boss Raid; and the Phase 4 chapter: train a pet, win a Champion Ring round, walk
 -- through the home portal). Phase 5 ("Phase 5 build contract" 8; indices never move): the portal step points at the ONE
 -- Obby portal (lobby.Portals.Obby), chapter 2 runs on the Phase 5 home (roaming pets poop Cloud Cash: the arrow finds the
--- biggest drop, TycoonService.Drops; the Berry Farm pad before the Food Machine pad; entering the feed step tops the
+-- biggest drop, TycoonService.Drops; the Berry Farm before the Food Machine; entering the feed step tops the
 -- berries up to FEED_BERRIES once so the first feed works), chapter 3's step 17 is the Dungeon (DungeonRoom: floor 1
 -- cleared; the arrow at DungeonInfo.Pad; standing on that pad opens the Dungeon window on floor 1 once).
 --
@@ -86,11 +86,12 @@
 --
 -- Guide targets of the home steps are resolved HERE (the client only knows the lobby names): the gate of the plot to
 -- claim (the claimed plot, else the last plot when free, else the nearest free one; pinned while it stays free so
--- the arrow does not hop between plots), a buy pad on the own plot (HomeBuilder.GetPad, else the TycoonCatalog slot),
--- the next pad on the way to a station (its prerequisites first), a built station (the Food Machine's Hopper, a
+-- the arrow does not hop between plots), the Home window's row of the station to build next (owner decisions 74 / 75: the
+-- plots have no buy plates; { Kind = "Menu", Id = "Home", Station } while the Cash is there, else the Cloud Cash to scoop
+-- for it), the next station on the way to a goal (its prerequisites first), a built station (the Food Machine's Hopper, a
 -- Training Place mat), the first empty open place of the Pet Garden, the fullest rainbow-coin pile
 -- (TycoonService.Piles), or the Shop / the Pets menu button when a pet is missing. They are sent as
--- { Kind = "Spot", Position, SpotIndex, Label } (or { Kind = "Menu", Id = "Pets" }) with a matching Hint, and the
+-- { Kind = "Spot", Position, SpotIndex, Label } (or { Kind = "Menu", Id = "Pets" | "Home" }) with a matching Hint, and the
 -- poll re-sends the state whenever the target or the hint changes. Phase 3 targets { Kind = "Arena", Place } are
 -- resolved from ArenaInfo the same way (sent as Kind "Spot" + Position: the client draws its guide arrow for those):
 -- "Gate" = the Arena gate of the Gate Court (ArenaInfo.ArenaPortal; else ArenaInfo.Spawn, the forum), "BossGate" = the boss
@@ -99,7 +100,7 @@
 -- InBattle) or runs the Dungeon (DungeonService.GetRun).
 --
 -- TutorialState payload (server -> that player, on join, on every change, on "Sync"):
---   { Step = n, Total = #Steps, Id, Title, Text, Target = {Kind, Id, Label, Position = Vector3|nil, SpotIndex},
+--   { Step = n, Total = #Steps, Id, Title, Text, Target = {Kind, Id, Label, Position = Vector3|nil, SpotIndex, Station = id|nil},
 --     CompleteOn, Hint, Button, AlsoNext = bool (Next completes it too), Gift = bool, Chapter, Done = bool,
 --     Completed = bool (finished this session),
 --     Skipped = bool, Reward = tokens granted on completion }
@@ -208,7 +209,7 @@ local MatchService = nil
 local SpotService = nil
 local TycoonService = nil
 local PetCareService = nil
-local HomeBuilder = nil -- read-only lookups of pads / stations (GetPad / GetStation)
+local HomeBuilder = nil -- read-only lookups of stations (GetStation)
 local TycoonCatalog = nil
 local PetKeys = nil -- read-only: List(profile) (does the player own a pet?)
 local lobby = nil
@@ -645,19 +646,6 @@ local function homeBuilderCall(fnName, spot, id)
 	return nil
 end
 
--- the buy pad of `id` on the claimed plot (HomeBuilder's model, else the catalog slot)
-local function padPosition(spot, id)
-	local at = pivotOf(homeBuilderCall("GetPad", spot, id))
-	if at then
-		return at
-	end
-	local def = stationDef(id)
-	if def and type(def.Slot) == "table" and typeof(def.Slot.Pad) == "CFrame" and typeof(spot.PlotCFrame) == "CFrame" then
-		return (spot.PlotCFrame * def.Slot.Pad).Position
-	end
-	return nil
-end
-
 -- the world position of a marker inside a model: a BasePart's Position or an Attachment's WorldPosition
 local function markerPosition(model, name)
 	local mark = typeof(model) == "Instance" and model:FindFirstChild(name, true) or nil
@@ -767,7 +755,7 @@ function Garden.fullestPile(player)
 	return best
 end
 
--- the "garden" step: no pet -> the Shop; no Pet Garden -> its free pad; else the first empty open place (or Pets)
+-- the "garden" step: no pet -> the Shop; no Pet Garden -> the Home window (it is free); else the first empty open place (or Pets)
 function Garden.target(player, spot, home, index, step)
 	if not ownsPet(player) then
 		local shop = { Kind = "Shop", Id = firstRouletteId(), Label = "Cloud Shop" }
@@ -776,8 +764,8 @@ function Garden.target(player, spot, home, index, step)
 		return shop, "Spin a roulette for a pet"
 	end
 	if stationLevel(home, "Garden") < 1 then
-		return { Kind = "Spot", SpotIndex = index, Position = padPosition(spot, "Garden"), Label = "Pet Garden pad" },
-			"Press E on the Pet Garden pad"
+		return { Kind = "Menu", Id = "Home", Station = "Garden", SpotIndex = index, Label = "Pet Garden" },
+			"Tap Home, then Build: Pet Garden (free)"
 	end
 	for slot = 1, Garden.open(home) do
 		if not Garden.keyAt(home, slot) then
@@ -882,8 +870,8 @@ local function padsById(home)
 	return byId
 end
 
--- The pad to buy next on the way to station `goal`: its own pad when it can be bought, else (depth first, in
--- catalog order) a prerequisite's. nil when nothing on the way can be bought right now.
+-- The entry (TycoonCatalog.AvailablePads) to buy next on the way to station `goal`: its own when it can be bought, else
+-- (depth first, in catalog order) a prerequisite's. nil when nothing on the way can be bought right now.
 local function padToward(home, byId, goal, depth, seen)
 	if depth > 8 or seen[goal] then
 		return nil
@@ -941,6 +929,42 @@ local function padText(pad)
 	return name .. cost
 end
 
+local function cashOf(player)
+	if hasFunction(DataService, "GetCash") then
+		local ok, cash = pcall(DataService.GetCash, player)
+		if ok and type(cash) == "number" and cash == cash then
+			return cash
+		end
+	end
+	return tonumber(player:GetAttribute(Config.Attr.Cash)) or 0
+end
+
+-- (owner decisions 74 / 75) target, hint to build `pad` (an AvailablePads entry): the Home window's row while the player
+-- can pay; without the Cash the way to it: a pet for an empty Pet Garden, else the biggest Cloud Cash drop
+local function buildTarget(player, spot, home, index, step, pad)
+	local def = stationDef(pad.StationId)
+	local name = (def and def.Name) or pad.Name or pad.StationId
+	local menu = { Kind = "Menu", Id = "Home", Station = pad.StationId, SpotIndex = index, Label = name }
+	if pad.Locked then
+		return menu, tostring(pad.Locked)
+	end
+	local price = tonumber(pad.Price) or 0
+	if cashOf(player) >= price then
+		local verb = (tonumber(pad.Level) or 0) > 0 and "Upgrade" or "Build"
+		return menu, "Tap Home, then " .. verb .. ": " .. padText(pad)
+	end
+	local need = "Need " .. money(price) .. " for the " .. name .. ": "
+	if stationLevel(home, "Garden") >= 1 and not Garden.placed(player) then
+		local target = Garden.target(player, spot, home, index, step)
+		if target and target.Kind == "Spot" then
+			target.Label = "Pet Garden"
+		end
+		return target, need .. "put a pet in your Garden"
+	end
+	local target = Garden.coinsTarget(player, spot, index, { Target = { Label = "Cloud Cash" } })
+	return target, need .. (target.Label == "Cloud Cash" and "scoop Cloud Cash" or "your pets are making it")
+end
+
 -- target, hint for a home step (Kind "Spot" targets with a Pad / Station / Gate / Food field)
 local function homeTarget(player, track, step)
 	local t = step.Target
@@ -978,8 +1002,7 @@ local function homeTarget(player, track, step)
 		local byId = padsById(home)
 		local pad = padToward(home, byId, machine, 0, {}) or cheapestPad(byId)
 		if pad then
-			return { Kind = "Spot", SpotIndex = index, Position = padPosition(spot, pad.StationId), Label = padText(pad) },
-				"Build the Food Machine first"
+			return buildTarget(player, spot, home, index, step, pad)
 		end
 		return nil, step.Hint
 	end
@@ -1003,17 +1026,14 @@ local function homeTarget(player, track, step)
 			next = cheapestPad(byId)
 		end
 		if next and next.StationId ~= goal then
-			return { Kind = "Spot", SpotIndex = index, Position = padPosition(spot, next.StationId), Label = "Next: " .. padText(next) },
-				"Next: " .. padText(next)
+			return buildTarget(player, spot, home, index, step, next)
 		end
 	end
-	local hint = step.Hint
-	if pad and not pad.Locked and t.Path then
-		hint = "Build " .. padText(pad)
-	elseif pad and pad.Locked then
-		hint = tostring(pad.Locked)
+	if pad then
+		return buildTarget(player, spot, home, index, step, pad)
 	end
-	return { Kind = "Spot", SpotIndex = index, Position = padPosition(spot, goal), Label = t.Label or goal }, hint
+	-- not on the list (a home that skipped a step of the tree): the window still shows what is missing
+	return { Kind = "Menu", Id = "Home", Station = goal, SpotIndex = index, Label = t.Label or goal }, step.Hint
 end
 
 ----------------------------------------------------------------------
@@ -1322,6 +1342,7 @@ local function targetSignature(target, hint)
 		tostring(target.Kind),
 		tostring(target.Id),
 		tostring(target.SpotIndex),
+		tostring(target.Station),
 		tostring(target.Label),
 		tostring(target.Arena),
 		p and string.format("%.0f,%.0f,%.0f", p.X, p.Y, p.Z) or "-",
@@ -1843,7 +1864,7 @@ local function onEquipChanged(player)
 	end
 end
 
--- Re-sends the state when a home step's target or hint changed (a pad got built, food arrived, a plot was taken).
+-- Re-sends the state when a home step's target or hint changed (a station got built, Cash came in, food arrived, a plot was taken).
 local function refreshTarget(player, track)
 	local step = currentStep(track)
 	local t = step and step.Target

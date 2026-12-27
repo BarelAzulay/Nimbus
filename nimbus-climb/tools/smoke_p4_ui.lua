@@ -14,7 +14,7 @@
 --                       levels, RoleMult.Economy, Prestige x / Gems / garden places, RecordMult) and the kept p3ui needles
 --   p4ui_tutorial       (server, booted) a migrated veteran (home claimed, Garden with a pet, Food Machine) resumes at
 --                       every index 10-14 and lands on "feed" (no step waits for what the player already has); a finished
---                       Phase 3 tutorial (Step 19, Done) resumes in chapter 4: "train" (the arrow walks the pads to the
+--                       Phase 3 tutorial (Step 19, Done) resumes in chapter 4: "train" (the arrow walks the stations to the
 --                       Training Place, then points at its mat; a real PetCareService.Train completes it), "ring" (the arrow
 --                       at ArenaInfo.RingPortal; a free gate first without a home; a BattleEnded Ring win completes it, a
 --                       lost round does not), "portal" (the Home menu tile; walking through the real home portal completes
@@ -123,14 +123,14 @@ local function serverScenarios()
 			return type(s[i].Target) == "table" and s[i].Target or {}
 		end
 		T.check(s[11].CompleteOn == "GardenPlaced" and t(11).GardenSpot == true and t(11).Pad == "Garden" and t(11).Station == "Garden",
-			"p4ui: 'garden' = the free Pet Garden pad, then a garden spot; completes on GardenPlaced")
+			"p4ui: 'garden' = the free Pet Garden, then a garden spot; completes on GardenPlaced")
 		T.check(s[12].CompleteOn == "CoinsScooped" and t(12).Coins == true and t(12).Station == "Garden", "p4ui: 'coins' points at the coins; CoinsScooped")
 		T.check(s[13].CompleteOn == "Built" and s[13].Station == "Kitchen" and t(13).Pad == "Kitchen" and t(13).Path == true,
-			"p4ui: 'machine' walks the pads to the Food Machine (Built Kitchen)")
+			"p4ui: 'machine' walks the stations to the Food Machine (Built Kitchen)")
 		T.check(s[14].CompleteOn == "Fed" and t(14).Food == true and t(14).Station == "Kitchen" and s[14].ChapterEnd == true,
 			"p4ui: 'feed' points at the Food Machine; Fed ends chapter 2")
 		T.check(s[19].CompleteOn == "TrainingStarted" and t(19).Pad == "Gym" and t(19).Station == "Gym" and t(19).Path == true,
-			"p4ui: 'train' walks the pads to the Training Place; TrainingStarted")
+			"p4ui: 'train' walks the stations to the Training Place; TrainingStarted")
 		T.check(s[20].CompleteOn == "RingWon" and t(20).Kind == "Arena" and t(20).Place == "Ring", "p4ui: 'ring' points at the Champion Ring portal; RingWon")
 		T.check(s[21].CompleteOn == "PortalUsed" and t(21).Kind == "Menu" and t(21).Id == "Home" and s[21].ChapterEnd == true,
 			"p4ui: 'portal' rings the Home menu tile; PortalUsed ends chapter 4")
@@ -286,21 +286,10 @@ local function serverScenarios()
 		return SS.GetSpot(p) and index or nil
 	end
 
-	local function padPosition(HB, TC, info, id)
-		local model = HB and HB.GetPad and HB.GetPad(info, id)
-		if model then
-			local ok, cf = pcall(function()
-				return model:GetPivot()
-			end)
-			if ok and cf then
-				return cf.Position
-			end
-		end
-		local def = TC.Get(id)
-		if def and def.Slot and def.Slot.Pad and info.PlotCFrame then
-			return (info.PlotCFrame * def.Slot.Pad).Position
-		end
-		return nil
+	-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) true when a state points at the Home button for this station
+	local function pointsHome(st, id)
+		local t = st and st.Target
+		return type(t) == "table" and t.Kind == "Menu" and t.Id == "Home" and t.Station == id
 	end
 
 	S.p4ui_tutorial = guarded("p4ui_tutorial", function()
@@ -401,7 +390,7 @@ local function serverScenarios()
 		T.check(index ~= nil, "p4ui tutorial: (setup) the player claims a home")
 		local spot = SS.GetSpot(p)
 		advance(0.6)
-		-- follow the arrow from pad to pad: every pad it names is buyable, the last one is the Training Place
+		-- follow the arrow from station to station: every one it names is buyable, the last one is the Training Place
 		DataS.AddCash(p, 5000000)
 		advance(0.6)
 		local path, lost = {}, nil
@@ -412,8 +401,7 @@ local function serverScenarios()
 			st = state(p)
 			local padId = nil
 			for _, pad in ipairs(TC.AvailablePads(DataS.GetHome(p))) do
-				local pos = spot and padPosition(HB, TC, spot, pad.StationId)
-				if not pad.Locked and pos and st and st.Target and typeof(st.Target.Position) == "Vector3" and (pos - st.Target.Position).Magnitude < 0.5 then
+				if not pad.Locked and pointsHome(st, pad.StationId) then
 					padId = pad.StationId
 				end
 			end
@@ -426,7 +414,7 @@ local function serverScenarios()
 			advance(0.5)
 		end
 		T.check(lost == nil and #path >= 1 and path[#path] == "Gym" and stepId(p) == "train",
-			"p4ui tutorial: following the 'train' arrow from pad to pad builds the Training Place", table.concat(path, " > ") .. (lost and (" (lost at: " .. lost .. ")") or ""))
+			"p4ui tutorial: following the 'train' arrow from station to station builds the Training Place", table.concat(path, " > ") .. (lost and (" (lost at: " .. lost .. ")") or ""))
 		advance(0.6)
 		st = state(p)
 		local gym = HB and HB.GetStation and HB.GetStation(spot, "Gym")
