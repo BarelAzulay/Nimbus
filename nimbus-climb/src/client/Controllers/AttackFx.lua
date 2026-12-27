@@ -5651,7 +5651,7 @@ function BITE.Ring(eff)
 	local it = addSolid(eff, "vfx_ring", { Move = MOVE.Ring, Cam = true, Anchor = "Hit", Color = typeof(pal.Mid) == "Color3" and pal.Mid or WHITE, Material = Enum.Material.Neon,
 		Trans = 0.2, T0 = T.Impact, TG = T.Impact + 0.16, TF = T.Impact + 0.09, T1 = min(eff.TailAt, T.Impact + 0.32), From = 0.3, To = 1 })
 	if it then
-		it.To = 1.75 * max(2.2, w) / max(0.1, it.Base.X * it.S)
+		it.To = (1 + 1.35 * max(2.2, w)) / max(0.1, it.Base.X * it.S) -- (a little wider than the pet; at 1.75 x a big bear's stood over its small enemy like a gate)
 		it.From = 0.6 * it.To
 	end
 end
@@ -5674,6 +5674,8 @@ function BITE.Thin(eff, layers)
 		local rank = (eff.Look and eff.Look.Rank or K.CROWD_RANK)[layer.Id] or (((layer.Kind == "Emitter" or layer.Kind == "Decal") and layer.Beat == "Impact") and 6) or nil
 		if eff.Look and (layer.Id == "Shockwave" or layer.Id == "Shockwave2" or (mark and eff.Look.NoFloor)) then
 			rank = nil -- (hc-melee-proto: one floor mark, a flyer's bite none; the ring to the camera is its shock)
+		elseif eff.Look and rank == 6 and type(layer.Texture) == "string" and (layer.Texture == "fx_dust" or layer.Texture == "fx_crack") then
+			rank = nil -- (... the pet's own landing kicks the dust, the element's hung over the enemy for half a second; a crack is one more floor mark)
 		elseif eff.Look and not eff.Mine and rank and rank > 3 then
 			rank = nil -- (... another pet's bite: its burst and sparks only)
 		end
