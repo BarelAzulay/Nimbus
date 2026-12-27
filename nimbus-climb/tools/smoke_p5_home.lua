@@ -888,7 +888,7 @@ S.p5home_berries = guarded("p5home_berries", function()
 		h.Level = Cat.HomeLevelOf(h)
 	end)
 	local okM, whyM = Care.Feed(p, Eco.Id)
-	T.check(okM == false and whyM == "Build the Food Machine at home first" and DataS.GetBerries(p) == b0, "p5 berries: refusal: no Food Machine", tostring(whyM))
+	T.check(okM == false and whyM == "Build the Food Machine in Home first" and DataS.GetBerries(p) == b0, "p5 berries: refusal: no Food Machine", tostring(whyM))
 	DataS.MutateHome(p, function(h)
 		h.Stations.Kitchen = 1
 		h.Level = Cat.HomeLevelOf(h)

@@ -553,7 +553,9 @@ requirements of every purchase.
 
 - **The Home button glows** (a gold rim, a pale gold face and a small gold arrow) while you can pay for something, and
   stops when you cannot. In the window those rows are pale gold with a gold button, and the list opens on the first of
-  them. With the menu folded away its little tab glows instead.
+  them. With the menu folded away its little tab glows instead. It keeps quiet through the tutorial's first chapter and
+  while the tutorial's arrow stands at a menu button. With a gamepad the window opens with the button to press already
+  picked.
 - A brand-new home can build exactly one thing: the **free Pet Garden**. The station pops in with a little voxel
   animation, and new stations open as your home grows (the Berry Farm and two decorations after the Garden, the Food
   Machine after the Berry Farm, the House at Berry Farm level 2 ...), so the yard fills up step by step.

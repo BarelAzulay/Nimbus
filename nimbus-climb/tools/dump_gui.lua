@@ -3738,7 +3738,8 @@ end)
 
 -- (hc-homepads, owner decisions 74 / 75) homepay:<view>: the Home button's glow and the tutorial's garden step in a young
 -- home with $140 (the farm at Lv 3; the Food Machine and the next farm level can be paid):
---   off (no Cash: no glow) | on | fold (the column folded away: the tab glows) | win (the Home window as it opens)
+--   off (no Cash: no glow) | on | fold (the column folded away: the tab glows) | win (the Home window as it opens) | top
+--   (the same, its list at the top: the house card of a home without a house)
 --   guide (step 11 of a new home: the arrow on the Home button) | guidewin (the window opened from there: the arrow at the
 --   free Pet Garden's Build) | guidebed (built: the arrow at the window's way out)
 scenario("homepay", function(view)
@@ -3757,9 +3758,13 @@ scenario("homepay", function(view)
 	if view == "fold" then
 		MC.SetColumnCollapsed(true)
 		advance(1)
-	elseif view == "win" then
+	elseif view == "win" or view == "top" then
 		MC.Open("Home")
 		advance(2)
+		if view == "top" then
+			LocalPlayer.PlayerGui.NimbusMenu.Window_Home:FindFirstChild("Stations", true).CanvasPosition = Vector2.new(0, 0)
+			advance(0.5)
+		end
 	elseif guide then
 		tutorialMetrics()
 		local payload = tutorialPayload(11)

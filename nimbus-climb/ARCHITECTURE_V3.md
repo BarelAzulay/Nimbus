@@ -973,7 +973,7 @@ FeedPrice(def, level)       = XpToNext(level) x RarityScale(def) x FeedBase     
   per XP); rarer pets eat fancier food (x1.5 ... x13) and their coins grow the same way, so the payback per level is
   the same for every rarity. Examples (Common, Lv1 machine): L1 feed $40 for 5 XP; L10 $1,590 for 199 XP; L19 $4,450
   for 556 XP. Road L1 -> 20: $139K (Lv1 machine) / $69.5K (Lv5); L1 -> 50: $1.57M / $784K; Legendary x5.5.
-* Refusals before any Cash moves: no Food Machine ("Build the Food Machine at home first"), level 100 ("Rocky is at max
+* Refusals before any Cash moves: no Food Machine ("Build the Food Machine in Home first"), level 100 ("Rocky is at max
   level"), not owned, provisional profile ("Your save is still loading, try again in a moment"), a key in a running
   battle (`BattleService.KeysInBattle`). Cash is spent and the XP written in one non-yielding step; the Cash comes back
   when the XP write gives 0 (the `feed()` pattern, PetCareService.lua:1130-1138).
@@ -1992,7 +1992,7 @@ FeedXp(level, machineLevel) unchanged (25..50% of the bar);  Vault offline coins
 ```
 * `PetCare("Feed", key)` -> `PetCareService.Feed(player, key) -> ok, { Xp, Levels, Level, Cap, Berries }`. Checks in order (each a
   toast, nothing moves before the last): loaded and not provisional; owned; below the cap; not in a running battle or dungeon run
-  (`BattleService.KeysInBattle`); Food Machine built ("Build the Food Machine at home first"); berries >= cost
+  (`BattleService.KeysInBattle`); Food Machine built ("Build the Food Machine in Home first"); berries >= cost
   ("Not enough berries: a feed needs 340 (you have 120). Your garden pets grow more!"). Then ONE non-yielding step: spend
   (`DataService.SpendBerries`; the old `Food` items were converted into berries ONCE by the P5Home step of 9.2, so there is no leftover path), `GrantXp`;
   XP write 0 -> refund in the same step. A `{Count}` / `{Food}` second argument from an old client is ignored (one feed). Rate

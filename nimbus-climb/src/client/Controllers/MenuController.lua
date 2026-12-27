@@ -1685,6 +1685,21 @@ function P5.payBeats()
 	end)
 end
 
+-- (hc-homepads) picks `button` for a player on a gamepad (Roblox's own UI selection: A presses it, the stick moves on);
+-- nil gives the stick back when the pick is still inside `win`
+function P5.padPick(button, win)
+	pcall(function()
+		local service = game:GetService("GuiService")
+		if button then
+			if require(Shared:WaitForChild("DeviceWords")).Device() == "gamepad" then
+				service.SelectedObject = button
+			end
+		elseif service.SelectedObject and service.SelectedObject:IsDescendantOf(win.Holder) then
+			service.SelectedObject = nil
+		end
+	end)
+end
+
 -- What the Home window can sell right now: { StationId... } in the window's order, "Prestige" last when it is ready and
 -- the player has not looked at it yet (it costs nothing and resets the home, so it glows until the window was opened
 -- once, not for the rest of the game). Empty before the save is here, without a home and in a match.
@@ -1715,8 +1730,10 @@ function P5.refreshPay()
 	if not entry then
 		return
 	end
-	-- (quiet while the tutorial's arrow stands at a menu tile, Pets as much as Home: one gold thing to press at a time)
-	local on = not P5.tutorialWantsMenu() and #P5.homePayable() > 0
+	-- (quiet while the tutorial's arrow stands at a menu tile, Pets as much as Home: one gold thing to press at a time; and
+	-- through its first chapter: the home claimed at its second step has the free garden to build all the way to chapter 2)
+	local pointed, early = P5.tutorialWantsMenu()
+	local on = not pointed and not early and #P5.homePayable() > 0
 	if on == (entry.Pay == true) then
 		return
 	end
@@ -1986,6 +2003,7 @@ function P5.setCollapsed(on, animate)
 end
 
 -- The tutorial needs a tile while one of its steps points at the menu: a folded column comes back for it.
+-- -> pointed, early (its first chapter runs: P5.refreshPay)
 function P5.tutorialWantsMenu()
 	if P5.Tutorial == nil then
 		P5.Tutorial = false
@@ -1999,10 +2017,11 @@ function P5.tutorialWantsMenu()
 		end
 	end
 	if not P5.Tutorial then
-		return false
+		return false, false
 	end
 	local ok, st = pcall(P5.Tutorial.GetState)
-	return ok and type(st) == "table" and not st.Done and type(st.Target) == "table" and st.Target.Kind == "Menu"
+	local live = ok and type(st) == "table" and not st.Done
+	return live and type(st.Target) == "table" and st.Target.Kind == "Menu", live and st.Chapter == 1
 end
 
 local function buildColumn()
@@ -2163,9 +2182,9 @@ function P5.watchSheets()
 				end
 			end
 			-- a tutorial step that points at a tile brings a folded column back (the ring needs the tile on screen)
-			local pointed = P5.tutorialWantsMenu()
-			if pointed ~= (U.TutorialPoints == true) then
-				U.TutorialPoints = pointed
+			local pointed, early = P5.tutorialWantsMenu()
+			if pointed ~= (U.TutorialPoints == true) or early ~= (U.TutorialEarly == true) then
+				U.TutorialPoints, U.TutorialEarly = pointed, early
 				safe("home pay", P5.refreshPay)
 			end
 			if U.Collapsed and pointed then
@@ -2723,6 +2742,7 @@ end
 -- The golden gloss card and its light sweep went (finding 15: no gloss, no glow)
 K.HERO_H = 96 -- the hero's height (design px)
 K.HERO_H_SHORT = 76 -- ... on short windows (landscape phones)
+K.HERO_H_SLIM = 56 -- (hc-homepads) ... at least, where the list under it would be lower than one station row (568 x 320; 45 screen px there)
 P5.HERO = {
 	-- (kit-b U7a) the house and the badge draw PixelIcons
 	GoHome = { Title = "Go home", Sub = "A magic portal for you and your pets", Short = "Hop in with your pets!", Glyph = "house", Badge = "arrow" },
@@ -2920,19 +2940,23 @@ function P5.paintHomeHero(H, hasHome, matchOn)
 end
 
 -- (w: the window's design width; narrow windows get the short line under the title)
-function P5.layoutHomeHero(H, short, w)
+-- (hc-homepads) goH: the Go home plank's own height on the lowest windows (nil = as the claim plank's); lower than
+-- HERO_H_SHORT it carries its title alone, in the middle
+function P5.layoutHomeHero(H, short, w, goH)
 	if not H.Hero then
 		return 0
 	end
 	local h = short and K.HERO_H_SHORT or K.HERO_H
 	H.Hero.Size = UDim2.new(1, -24, 0, h)
 	for _, hero in ipairs({ H.GoHomeHero, H.ClaimHero }) do
-		hero.Root.Size = UDim2.new(1, 0, 0, h)
-		local orb = short and 52 or 64
+		local slim = hero == H.GoHomeHero and goH ~= nil and goH < h
+		hero.Root.Size = UDim2.new(1, 0, 0, slim and goH or h)
+		local orb = slim and 44 or (short and 52 or 64)
 		hero.Orb.Size = UDim2.fromOffset(orb, orb)
 		hero.Orb.Position = UDim2.new(0, short and 12 or 16, 0.5, -2)
 		local x = short and 76 or 96
-		hero.Title.Position = UDim2.new(0, x, 0.5, short and -2 or -4)
+		hero.Title.Position = UDim2.new(0, x, 0.5, slim and 14 or (short and -2 or -4))
+		hero.Sub.Visible = not slim
 		hero.Title.Size = UDim2.new(1, -(x + 76), 0, short and 32 or 40)
 		hero.Sub.Position = UDim2.new(0, x, 0.5, 0)
 		hero.Sub.Size = UDim2.new(1, -(x + 76), 0, 26)
@@ -3691,6 +3715,9 @@ do
 				end
 				H.ConfirmLines.Gain.Text = gain
 			end
+			if on or confirm.Visible then
+				P5.padPick(on and H.ConfirmNo or H.PrestigeButton) -- (hc-homepads) a gamepad's pick goes into the question and back
+			end
 			confirm.Visible = on == true
 			if on then
 				H.ConfirmRead = false -- (playtest 2026-11-28 C35) read from the top again
@@ -3940,7 +3967,7 @@ do
 			local nextTier = tiers[(houseLevel >= 1 and (tierIndex or 1) or 0) + 1]
 			H.NextHouse.TextColor3 = P5.HS.TextMuted
 			if houseLevel < 1 then
-				H.NextHouse.Text = "Build your Cottage: tap Build at House"
+				H.NextHouse.Text = "No house yet: build your Cottage below"
 			elseif type(nextTier) == "table" then
 				local at = tonumber(nextTier.HomeLevel) or 0
 				if homeLevel >= at then
@@ -3976,6 +4003,9 @@ do
 				reward = reward .. " + the Fusion Machine"
 			end
 			H.PrestigeReward.Text = reward
+			if ok and win.Shown then
+				Home.PrestigeSeen = stars -- (P5.homePayable: ready glows until the window showed it, also one that was open already)
+			end
 			CloudUI.SetStyle(H.PrestigeButton, ok and "Gold" or "Blue") -- (owner decision 75: ready reads as the rows to pay)
 			CloudUI.SetDisabled(H.PrestigeButton, not ok or inMatch() or not P2.hasHome())
 			P5.paintHomeHero(H, P2.hasHome(), inMatch())
@@ -4103,9 +4133,27 @@ do
 			if not want or H.InView(want) or list.AbsoluteSize.Y < 1 then
 				return
 			end
-			local gap = math.max(0, math.min(list.AbsoluteSize.Y * 0.15, list.AbsoluteSize.Y - want.AbsoluteSize.Y))
+			-- (its foot, where the plank is, when the list is lower than the row)
+			local room = list.AbsoluteSize.Y - want.AbsoluteSize.Y
+			local gap = room < 0 and room or math.min(list.AbsoluteSize.Y * 0.15, room)
 			local y = list.CanvasPosition.Y + want.AbsolutePosition.Y - list.AbsolutePosition.Y - gap
 			list.CanvasPosition = Vector2.new(0, math.max(0, y)) -- (the engine stops it at the list's end)
+		end
+
+		-- (hc-homepads) a gamepad has no pointer: the opened window picks the plank to press (the tutorial's, else the first
+		-- that can be paid, else Prestige, else Go home / Claim), so A builds and the stick moves on from there
+		function H.PickPay()
+			local guide = Home.Guide and H.Rows[Home.Guide]
+			local best = guide and guide.Button.Visible and guide or nil
+			if not best then
+				for _, row in pairs(H.Rows) do
+					if row.Pay and (not best or row.Frame.LayoutOrder < best.Frame.LayoutOrder) then
+						best = row
+					end
+				end
+			end
+			local ready = P2.hasHome() and P2.catalogCall("CanPrestige", P2.homeData()) == true
+			P5.padPick(best and best.Button or (ready and H.PrestigeButton) or (P2.hasHome() and H.GoHome or H.ClaimHome))
 		end
 
 		-- once the window has been laid out (it opens unmeasured)
@@ -4119,6 +4167,7 @@ do
 					end
 					safe("home scroll", H.ShowPay)
 				end
+				safe("home pick", H.PickPay)
 			end)
 		end
 
@@ -4135,12 +4184,22 @@ do
 			end
 			left.Visible = not tall
 			-- Phase 6: the Go home hero sits on top; the list starts under it
-			local heroH = P5.layoutHomeHero(H, short, w)
-			local top = heroH > 0 and (heroH + 22) or 0
+			-- (hc-homepads) the list shows at least one whole row: on the lowest windows (568 x 320 left it 87 px for a row of
+			-- 106, its Build plank cut off) the Go home plank gives up its second line and height, and the list its foot
+			local foot, goH = 10, nil
+			if short and w - 44 < 640 then
+				local room = (tonumber(_h) or 900) - CloudUI.ContentInset(true) - 12
+				local fit = room - (22 + 6 + 6 + K.STATION_ROW_H_TALL)
+				if fit < K.HERO_H_SHORT then
+					foot, goH = 6, math.max(K.HERO_H_SLIM, math.floor(fit))
+				end
+			end
+			local heroH = P5.layoutHomeHero(H, short, w, goH)
+			local top = heroH > 0 and ((goH or heroH) + 22) or 0
 			if tall then
 				local stripH = P5.layoutStrip(H, w)
 				list.Position = UDim2.new(1, -10, 0, stripH + top + 6)
-				list.Size = UDim2.new(1, -20, 1, -(stripH + top + 16))
+				list.Size = UDim2.new(1, -20, 1, -(stripH + top + 6 + foot))
 				for i, c in ipairs(H.Cards) do
 					-- the house + income cards first, the prestige card after the stations; the old garden card is gone
 					-- (Phase 5: coins roam the yard; its places live in the income card)
@@ -4227,9 +4286,7 @@ do
 		win.OnOpen = function(args)
 			H.ShowConfirm(false)
 			P5.paintHomeHero(H, P2.hasHome(), inMatch())
-			if P2.catalogCall("CanPrestige", P2.homeData()) == true then
-				Home.PrestigeSeen = math.floor(tonumber(P2.homeData().Prestige) or 0) -- (P5.homePayable: it glowed until here)
-			end
+			Home.WayOut = nil
 			if type(args) == "table" and not args.Rebind then
 				H.ShowPaySoon()
 			end
@@ -4249,6 +4306,7 @@ do
 		end
 		win.OnClose = function()
 			H.ShowConfirm(false)
+			P5.padPick(nil, win)
 			for _, conn in ipairs(Home.Conns) do
 				conn:Disconnect()
 			end
@@ -4462,6 +4520,13 @@ function MenuController.SetPointed(id, on)
 	end
 end
 
+-- Opens the Food Machine list (CareController) with that pet copy first (key; nil = the garden pets first).
+function MenuController.OpenFeed(key)
+	if initialized then
+		onOpenPanel("Pets", { Action = "Feed", Key = key })
+	end
+end
+
 -- (owner decision 75) the tutorial's station in the Home window (nil = none): the open window brings its row into view.
 -- -> the row's Build / Upgrade plank while the window shows it whole and it can be pressed, else nil (closed, scrolled
 -- away, the prestige dialog over it, locked or built): TutorialController's arrow points at it
@@ -4485,6 +4550,7 @@ function MenuController.GuideStation(id)
 	if not (row and row.Button.Visible and row.Button.AbsoluteSize.Y > 0 and H.InView(row.Button)) then
 		return nil
 	end
+	Home.WayOut = nil
 	return row.Button
 end
 
@@ -4496,23 +4562,21 @@ function MenuController.GuideLeave(far)
 	if not (H and win.Shown) or (H.Confirm and H.Confirm.Visible) then
 		return nil
 	end
+	local out = win.Panel.CloseButton
 	if far and H.GoHome and H.GoHome.Visible and P2.hasHome() then
-		return H.GoHome
+		out = H.GoHome
 	end
-	return win.Panel.CloseButton
+	if Home.WayOut ~= out then
+		Home.WayOut = out -- (a gamepad's pick follows once, then it is the player's)
+		P5.padPick(out)
+	end
+	return out
 end
 
 -- true while the Home button glows, and the station ids that can be paid now (tests, other controllers)
 function MenuController.HomePay()
 	local entry = Entries.Spot
 	return entry ~= nil and entry.Pay == true, P5.homePayable()
-end
-
--- Opens the Food Machine list (CareController) with that pet copy first (key; nil = the garden pets first).
-function MenuController.OpenFeed(key)
-	if initialized then
-		onOpenPanel("Pets", { Action = "Feed", Key = key })
-	end
 end
 
 -- The Pets window showing `preset` (1-3; nil = the active one).

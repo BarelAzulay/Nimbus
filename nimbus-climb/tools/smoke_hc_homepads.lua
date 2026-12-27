@@ -20,6 +20,8 @@
 --   hc_hp_glow          (client; _phone) the Home button's glow: on with something to pay, off without (poor, locked, no
 --                       home, a match, the window open, the tutorial's arrow on it), calm (it stands still after its few
 --                       steps), on the folded column's tab too; Prestige only until it was looked at
+--   hc_hp_pad           (client) a gamepad: the opened window picks the plank to pay (the tutorial's row, its way out), else Go
+--                       home; pressing it builds; nothing stays picked after the window
 --   hc_hp_guide         (client; _phone) the arrow: on the Home button, in the window at the right row's plank whole in view,
 --                       back on the button when the window is closed halfway, at the way out once it is built
 -- Plain Lua 5.1 syntax only.
@@ -700,7 +702,7 @@ local function clientScenarios()
 		end
 	end
 	local PC = { { 1920, 1080 }, { 1280, 720 } }
-	local PHONE = { { 844, 390, true }, { 390, 844, true } }
+	local PHONE = { { 844, 390, true }, { 390, 844, true }, { 568, 320, true }, { 320, 568, true } }
 
 	----------------------------------------------------------------------------------------------
 	local function rows(sizes, label)
@@ -846,7 +848,7 @@ local function clientScenarios()
 		rows({ { 1920, 1080 } }, "rows")
 	end)
 	S.hc_hp_rows_phone = guarded("hc_hp_rows_phone", function()
-		rows({ { 844, 390, true } }, "rows")
+		rows({ { 844, 390, true }, { 568, 320, true } }, "rows")
 	end)
 
 	----------------------------------------------------------------------------------------------
@@ -930,6 +932,13 @@ local function clientScenarios()
 			tutorial(5, { Kind = "Menu", Id = "Pets" })
 			advance(3)
 			T.check(MC.GetButton("Pets").BackgroundColor3 == Sign.Gold and dark(), tag .. ": the tutorial's arrow on Pets: only that tile is gold")
+			-- (the first chapter claims a home at its second step and goes on at the obby, the shop, the pets)
+			tutorial(4, { Kind = "Spot", Position = Vector3.new(40, 0, 40), Label = "Somewhere" })
+			advance(1)
+			T.check(dark(), tag .. ": chapter 1, the arrow out in the world: Home is quiet", payable())
+			tutorial(12, { Kind = "Spot", Position = Vector3.new(40, 0, 40), Label = "Cloud Cash" })
+			advance(1)
+			T.check(on(), tag .. ": chapter 2, out in the world: it glows", payable())
 			tutorialOff()
 			advance(0.6)
 			T.check(on(), tag .. ": the tutorial gone: the glow is back")
@@ -966,6 +975,19 @@ local function clientScenarios()
 			MC.Close()
 			advance(0.4)
 			T.check(dark(), tag .. ": ...until the window was opened once", payable())
+			local star = {}
+			for k, v in pairs(top) do
+				star[k] = v
+			end
+			star.Prestige = top.Prestige + 100
+			sync(OPEN, 0)
+			MC.Open("Home")
+			advance(0.4)
+			sync(star, 0)
+			advance(0.4)
+			MC.Close()
+			advance(0.4)
+			T.check(dark(), tag .. ": ready while the window is open: seen, no glow after it", payable())
 			-- the first row to pay is in view when the window opens
 			sync(OPEN, 15)
 			MC.Open("Home")
@@ -988,6 +1010,7 @@ local function clientScenarios()
 		boot()
 		local MC = controller("MenuController")
 		local GOLD = shared("Theme").Sign.Gold
+		me():SetAttribute(shared("Config").Attr.Gems, 0) -- (all three currency strips, as in the game)
 		atSizes(sizes, function(tag)
 			tag = label .. " " .. tag
 			local function arrow()
@@ -1011,6 +1034,32 @@ local function clientScenarios()
 			local tile = MC.GetButton("Home")
 			local function win()
 				return find(pg(), "Window_Home")
+			end
+			-- the drawn boxes meet (a quarter-turned arrow's box is its size turned)
+			local function meets(a, b)
+				local turned = a.Rotation % 180 ~= 0
+				local w, h = a.AbsoluteSize.X, a.AbsoluteSize.Y
+				local cx, cy = a.AbsolutePosition.X + w / 2, a.AbsolutePosition.Y + h / 2
+				if turned then
+					w, h = h, w
+				end
+				local p, z = b.AbsolutePosition, b.AbsoluteSize
+				return cx - w / 2 < p.X + z.X and p.X < cx + w / 2 and cy - h / 2 < p.Y + z.Y and p.Y < cy + h / 2
+			end
+			-- Nimbus' little tile beside the open window lies on no currency strip
+			local function tileOnStrip()
+				local hud = pg():FindFirstChild("NimbusHud")
+				local right = hud and hud:FindFirstChild("TopRight")
+				local face = find(pg():FindFirstChild("NimbusTutorial"), "Portrait")
+				if not (right and face and shown(face)) then
+					return nil
+				end
+				for _, c in ipairs(right:GetChildren()) do
+					if c:IsA("GuiObject") and c.AbsoluteSize.X > 0 and shown(c) and meets(face, c) then
+						return c.Name
+					end
+				end
+				return nil
 			end
 			-- (no free side round a tile on a small screen: the gold tile alone marks it, as for every menu step)
 			local function onTile()
@@ -1037,6 +1086,10 @@ local function clientScenarios()
 				T.check(shown(plank) and whole(), t .. ": the open window shows its row", fmt("%.0f in %.0f..%.0f", plank.AbsolutePosition.Y, ly, lb))
 				ok, how = pointsAt(plank)
 				T.check(ok, t .. ": ...and the arrow is at its Build plank", how)
+				T.check(row.AbsolutePosition.Y >= ly and row.AbsolutePosition.Y + row.AbsoluteSize.Y <= lb, t .. ": ...the whole row, its name too",
+					fmt("row %.0f..%.0f, list %.0f..%.0f", row.AbsolutePosition.Y, row.AbsolutePosition.Y + row.AbsoluteSize.Y, ly, lb))
+				advance(0.6) -- (the menu column folds away under a portrait window first; the tile finds its place on the guide's next half-second layout)
+				T.check(tileOnStrip() == nil, t .. ": Nimbus' tile covers no currency strip", tostring(tileOnStrip()))
 				-- closed halfway, opened again
 				MC.Close()
 				advance(1.4)
@@ -1047,9 +1100,18 @@ local function clientScenarios()
 				ok, how = pointsAt(plank)
 				T.check(ok, t .. ": opened again: at the plank again", how)
 				-- scrolled away: no arrow over a wrong row
+				local at = list.CanvasPosition
+				list.CanvasPosition = Vector2.new(0, at.Y + plank.AbsolutePosition.Y - list.AbsolutePosition.Y + 10)
+				advance(0.3)
+				T.check(shown(plank) and not whole() and arrow() == nil, t .. ": the list scrolled until its top cuts the plank by 10 px: no arrow",
+					fmt("plank %.0f, list %.0f, arrow %s", plank.AbsolutePosition.Y, ly, tostring(arrow() ~= nil)))
 				list.CanvasPosition = Vector2.new(0, 4000)
 				advance(0.3)
 				T.check(whole() or arrow() == nil, t .. ": scrolled away: no arrow at a wrong row")
+				list.CanvasPosition = at
+				advance(0.3)
+				ok, how = pointsAt(plank)
+				T.check(ok, t .. ": scrolled back: at the plank again", how)
 				local mark = #Mock.RemoteLog
 				advance(0.4)
 				Mock.Click(plank)
@@ -1072,6 +1134,7 @@ local function clientScenarios()
 				advance(0.6)
 				local ok, how = pointsAt(find(find(win(), "HomePanel"), "Close"))
 				T.check(ok, tag .. ": built, the pet bed is near: the arrow is at the window's X", how)
+				T.check(arrow() ~= nil and not meets(arrow(), find(win(), "GoHome")), tag .. ": ...and lies on no part of the Go home plank", how)
 				tutorial(11, { Kind = "Spot", Position = root.Position + Vector3.new(400, 0, 0), Label = "Pet Garden" })
 				advance(0.6)
 				ok, how = pointsAt(find(win(), "GoHome"))
@@ -1093,6 +1156,84 @@ local function clientScenarios()
 			T.check(not MC.IsColumnCollapsed() and tile.BackgroundColor3 == GOLD, tag .. ": a folded menu opens for the arrow")
 		end)
 	end
+	-- a gamepad has no pointer: the window hands it the plank to press, follows the guide, and gives the stick back at the end
+	local function pad()
+		boot()
+		local MC = controller("MenuController")
+		local Gui = game:GetService("GuiService")
+		local old = UIS.GamepadEnabled
+		local function picked()
+			local s = Gui.SelectedObject
+			return s and (s.Name .. " in " .. (s:FindFirstAncestor("Station_Garden") and "Garden" or s:FindFirstAncestor("Station_Press1") and "Press1" or "the window")) or "nothing"
+		end
+		atSizes({ { 1280, 720 } }, function(tag)
+			tag = "pad " .. tag
+			sync({ Stations = { Garden = 1 }, Prestige = 0 }, 15)
+			MC.Open("Home")
+			advance(0.6)
+			T.eq(picked(), "nothing", tag .. ": a mouse and a keyboard: nothing is picked")
+			MC.Close()
+			advance(0.4)
+			UIS.KeyboardEnabled, UIS.MouseEnabled, UIS.GamepadEnabled = false, false, true
+			MC.Open("Home")
+			advance(0.6)
+			T.eq(picked(), "Upgrade in Press1", tag .. ": a gamepad: the first plank that can be paid is picked")
+			local mark = #Mock.RemoteLog
+			if Gui.SelectedObject then
+				Mock.Click(Gui.SelectedObject)
+			end
+			advance(0.1)
+			T.eq(sent(mark), "Upgrade:Press1", tag .. ": ...and pressing it builds it")
+			MC.Close()
+			advance(0.4)
+			T.eq(picked(), "nothing", tag .. ": closed: the stick walks again")
+			sync({ Stations = { Garden = 1 }, Prestige = 0 }, 0)
+			MC.Open("Home")
+			advance(0.6)
+			T.eq(picked(), "GoHome in the window", tag .. ": nothing to pay: Go home is picked, so the stick can move from there")
+			MC.Close()
+			advance(0.4)
+			sync({ Stations = {}, Prestige = 0 }, 0)
+			tutorial(11, { Kind = "Menu", Id = "Home", Station = "Garden", Label = "Pet Garden" })
+			advance(2)
+			MC.Open("Home")
+			advance(0.7)
+			T.eq(picked(), "Upgrade in Garden", tag .. ": the tutorial's row is picked")
+			local root = me().Character and me().Character:FindFirstChild("HumanoidRootPart")
+			sync({ Stations = { Garden = 1 }, Prestige = 0 }, 0)
+			tutorial(11, { Kind = "Spot", Position = (root and root.Position or Vector3.new()) + Vector3.new(10, 0, 0), Label = "Pet Garden" })
+			advance(0.6)
+			T.eq(picked(), "Close in the window", tag .. ": built: the way out is picked")
+			Gui.SelectedObject = find(find(pg(), "Window_Home"), "GoHome")
+			advance(1)
+			T.eq(picked(), "GoHome in the window", tag .. ": the player moves on: the pick is not pulled back")
+			MC.Close()
+			advance(0.4)
+			local top = climb(shared("TycoonCatalog"), { Stations = {}, Prestige = 3 })
+			tutorialOff()
+			sync(top, 0)
+			MC.Open("Home")
+			advance(0.6)
+			T.check(picked():find("Prestige", 1, true) ~= nil, tag .. ": ready to prestige: its plank is picked", picked())
+			Mock.Click(Gui.SelectedObject)
+			advance(0.2)
+			T.eq(picked(), "CancelPrestige in the window", tag .. ": ...its question opens on Not yet")
+			Mock.Click(Gui.SelectedObject)
+			advance(0.2)
+			T.check(picked():find("Prestige", 1, true) ~= nil and picked():find("Cancel", 1, true) == nil, tag .. ": ...and Not yet goes back to it", picked())
+			MC.Close()
+			advance(0.4)
+			Gui.SelectedObject = MC.GetButton("Pets")
+			MC.Open("Home")
+			MC.Close()
+			advance(0.4)
+			T.eq(picked(), "MenuButton_Pets in the window", tag .. ": opened and closed at once: a pick outside the window is left alone")
+		end)
+		UIS.GamepadEnabled = old
+		Gui.SelectedObject = nil
+	end
+	S.hc_hp_pad = guarded("hc_hp_pad", pad)
+
 	S.hc_hp_guide = guarded("hc_hp_guide", function()
 		guide(PC, "guide")
 	end)

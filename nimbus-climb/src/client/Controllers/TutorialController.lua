@@ -1910,7 +1910,7 @@ local function layout()
 			-- also keeps it off Roblox's thumbstick and the screen's left and bottom edges, and off the top-left panel as it
 			-- stands, past its hard shadow (`gap`: the air, STRIP_DOCK_GAP unless given)
 			local d = K.STRIP_DOCK_GAP - 0.5
-			local pieces = {}
+			local pieces, row = {}, nil
 			local pg = playerGui()
 			for _, spec in ipairs({ { "NimbusHud", "TopRight" }, { "NimbusDaily" }, { "NimbusBoosts" } }) do
 				local g = pg and pg:FindFirstChild(spec[1])
@@ -1919,6 +1919,11 @@ local function layout()
 					local s = c:IsA("GuiObject") and c.AbsoluteSize
 					if s and s.X > 0 and s.X < area.X * 0.6 and s.Y < area.Y * 0.6 and shownIn(c, g) then
 						pieces[#pieces + 1] = rectOf(c, insetShift(g))
+					elseif s and not v and c.Name == "Currency" and s.X > 0 and #Cover.docks() > 0 and shownIn(c, g) then
+						-- (hc-homepads) a portrait phone's one row of currency strips, wider than that: beside a docked window
+						-- (the tutorial's Home window) the lone tile lay on its Cash
+						row = rectOf(c, insetShift(g))
+						pieces[#pieces + 1] = row
 					end
 				end
 			end
@@ -2024,6 +2029,9 @@ local function layout()
 				-- and highest top)
 				for i, s in ipairs(Cover.watchSpots(chipH)) do
 					table.insert(spots, 1 + i, s)
+				end
+				if row then
+					spots[#spots + 1] = { edge, row.y1 + K.STRIP_DOCK_GAP } -- (hc-homepads) under that row, over the window
 				end
 				if #Cover.docks() > 0 then
 					table.insert(spots, 1, { edge, area.Y - K.MIN_AIR - chipH, K.MIN_AIR })
@@ -3224,14 +3232,17 @@ function M.inWindow(st)
 		local far = root ~= nil and live.Position ~= nil and (live.Position - root.Position).Magnitude > K.LEAVE_FAR
 		local okLeave, out = pcall(menu.GuideLeave, far)
 		button = okLeave and out or nil
+		return button, true
 	end
 	return button
 end
 
 -- the arrow's side round a plank inside the window: over it, under it or left of it, the first that stays on the screen
-function M.windowSide(r, k, area)
+-- (leave: the way out, over it or left of it first: under the X it lay on the Go home plank)
+function M.windowSide(r, k, area, leave)
 	local len, thick, push = 68 * k, 44 * k, 15 * k
-	for _, spec in ipairs({ { "above", -90 }, { "below", 90 }, { "left", 180 } }) do
+	local below, side = { "below", 90 }, { "left", 180 }
+	for _, spec in ipairs({ { "above", -90 }, leave and side or below, leave and below or side }) do
 		local cx, cy, w, h = M.centre(spec[1], r, len, thick, push)
 		if cx - w / 2 >= 0 and cy - h / 2 >= 0 and cx + w / 2 <= area.X and cy + h / 2 <= area.Y then
 			return spec[1], spec[2]
@@ -3242,7 +3253,7 @@ end
 
 local function updateMenuPointer(dt, t)
 	local st = S.state
-	local plank = M.inWindow(st)
+	local plank, leave = M.inWindow(st)
 	if (plank ~= nil) ~= (M.plank == true) then
 		M.plank = plank ~= nil or nil
 		M.button, M.side, M.findTimer = nil, nil, 0
@@ -3293,7 +3304,7 @@ local function updateMenuPointer(dt, t)
 	setPointed(targetId)
 	-- the side is re-chosen after every layout pass (M.side = nil there, twice a second at most)
 	if plank then
-		M.side, M.rotation = M.windowSide(r, pk, guiArea()) -- (every frame: the list scrolls under it)
+		M.side, M.rotation = M.windowSide(r, pk, guiArea(), leave) -- (every frame: the list scrolls under it)
 	elseif not M.side then
 		local okSide, side, rotation = pcall(choosePointerSide, r, pk, guiArea(), M.button)
 		if okSide then
@@ -3943,6 +3954,7 @@ local function sanitize(payload)
 		end
 	end
 	if type(def) == "table" then
+		st.Chapter = def.Chapter -- (hc-homepads: MenuController's Home glow keeps quiet through the first one)
 		st.CompleteOn = st.CompleteOn or def.CompleteOn
 		st.Hint = st.Hint or def.Hint
 		st.Button = st.Button or def.Button
