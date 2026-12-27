@@ -229,7 +229,7 @@ end
 ---------------------------------------------------------------- one fight
 -- o (tools/film_melee.py SCENES): mode, my, myEvo, level, speed, foe / foeEvo / boss, allies = { { key, evo } .. }, start (studs
 -- from the enemy), foeZ (where the enemy starts in the zone, 0 = its middle), anyPose (a bite is told by its landing time, not by DashIn / DashBite), trainer = { dist, side }, zoom, yaw, pitch, delay, fps, secs, seed, twist, castAt (s6_double: my special
--- is pressed at this film second), foeStill, floor (a dungeon's)
+-- is pressed at this film second), foeStill, floor (a dungeon's), foes (how many enemies there)
 function S.run(o, emit)
 	local BC, AF, BS = mod("client", "Controllers/BattleController"), mod("client", "Controllers/AttackFx"), mod("shared", "BattleSim")
 	math.randomseed(o.seed or 13)
@@ -255,7 +255,11 @@ function S.run(o, emit)
 		assert(sim, "no sim: " .. tostring(why))
 		if o.mode == "Dungeon" then
 			-- (the level is the one DungeonWave gives this pet on this floor)
-			sim:SpawnEnemies({ { Key = o.foe, PetId = o.foe, Level = o.foeLevel or 20, Evo = o.foeEvo or 0, Wild = true, NoSpecial = true, Slot = 1 } }, { Wave = 1, Anchor = { 0, 0 } })
+			local spawn = {}
+			for i = 1, o.foes or 1 do
+				spawn[i] = { Key = o.foe, PetId = o.foe, Level = o.foeLevel or 20, Evo = o.foeEvo or 0, Wild = true, NoSpecial = true, Slot = i }
+			end
+			sim:SpawnEnemies(spawn, { Wave = 1, Anchor = { 0, 0 } })
 		end
 		for _, u in ipairs(sim.units) do
 			if o.twist == "Double" and u.side == 1 then
@@ -283,9 +287,12 @@ function S.run(o, emit)
 				tm.wantX, tm.wantZ = f.x, f.z
 			end
 		end
+		local n = 0
 		for _, u in ipairs(sim.units) do
 			if u.side == 2 then
-				u.x, u.z, u.px, u.pz = 0, foeZ, 0, foeZ
+				n = n + 1
+				local x = (o.foes or 1) > 1 and (n - ((o.foes or 1) + 1) / 2) * 7 or 0 -- (two and more: side by side, 7 studs apart)
+				u.x, u.z, u.px, u.pz = x, foeZ, x, foeZ
 			end
 		end
 	end

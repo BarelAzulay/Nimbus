@@ -57,6 +57,10 @@ SCENES = {
         title="Thorns: the shield pricks my pet back", mode="Duel", my="maple_fox", myEvo=0, foe="biscuit_bear", foeEvo=1, twist="Thorns",
         note_now="the mouth ends inside the bear with and without the shield: the run's fault (plan C1), not the shield's",
         start=34, foeZ=-17, trainer=(20, 9), zoom=14, yaw=15, secs=8.0),
+    # (hc-melee-swoop) a dungeon room as it is: two enemies, the trainer close, the run's camera; the pet goes from one to the other
+    "s9_room_two": dict(
+        title="A dungeon room: the ice pet, evolved once, and two pups", mode="Dungeon", my="aurora_fox", myEvo=1, level=30, floor=4,
+        foe="pebble_pup", foeEvo=0, foeLevel=30, foes=2, start=26, foeZ=-10, trainer=(13, 4), zoom=10, yaw=0, pitch=14, secs=7.0),
     # the owner's own words (2026-12-26): "a melee short range ice element pet". Aurora Fox is the only melee ice pet of the game
     "s7_ice_duel": dict(
         title="Aurora Fox, the ice pet, bites Biscuit Bear", mode="Duel", my="aurora_fox", myEvo=0, foe="biscuit_bear", foeEvo=0,
@@ -74,7 +78,7 @@ SCENES = {
 }
 
 # the six scenes of the plan and the film files that show each; 7 = the plan's line of the owner (an ice melee pet must be in the films);
-# 8 = every element (hc-melee-fix)
+# 8 = every element (hc-melee-fix); 9 = a dungeon room with two enemies (hc-melee-swoop)
 PLAN = {
     1: ["s1_small_quick"],
     2: ["s2_big_titan_behind", "s2_big_titan_45", "s2_big_titan_30fps", "s2_big_titan_200ms"],
@@ -84,6 +88,7 @@ PLAN = {
     6: ["s6_double", "s6_thorns"],
     7: ["s7_ice_duel", "s7_ice_titan"],
     8: ["s8_elements", "s8_elements_big"],
+    9: ["s9_room_two"],
 }
 
 
@@ -99,7 +104,7 @@ def staged(o):
     out = []
     if o["mode"] == "Raid":
         out.append("the boss's own area attacks and helpers are held back")
-    if o["mode"] == "Dungeon":
+    if o["mode"] == "Dungeon" and o.get("foes", 1) < 2:
         out.append("one enemy instead of two")
     if o.get("allies"):
         out.append("all eight start on one side")

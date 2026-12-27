@@ -319,7 +319,8 @@ local K = {
 	FACE_RATE = 10, -- 1/s: how fast the drawing turns a pet to its target (BattleController K.FACE_RATE)
 	-- (hc-melee-fix F4 / F5; the owner about the ice pet: the spikes stood on the enemy before the fox was there) a dashed bite's
 	-- effects run on the dash's own clock (L = the landing) and stand where its mouth meets the enemy (BITE)
-	CLAW_LEAD = 0.017, -- s before L: the claws, the slash arc and the bloom start
+	-- (hc-melee-swoop, owner decision 79) nothing on the enemy before the bite: the claws, the slash arc, the bloom, the spikes and roots all
+	-- start ON it
 	SPIKE_STEP = 0.03, -- s: the first spikes / roots break the floor ON the bite, the last ones this much later
 	SPIKE_SIDE = { 95, 30 }, -- deg from the attack's direction: the first pair beside the enemy, the last one behind it (never in the biter)
 	SPIKE_LEAN = 0.16, -- rad: they lean away from the enemy
@@ -330,7 +331,7 @@ local K = {
 	WIDE_OUT = { 1.1, 3.2 }, -- x size past the biter's body; the farthest the first pair stands, x size
 	WIDE_STEP = 0.9,
 	WIDE_FLAT = 0.15, -- how much of a ring's depth is left there
-	BITE_IN = 0.4, -- studs past the skin (the burst is born on the enemy, not in the teeth)
+	BITE_IN = 0.3, -- studs past the skin (the burst is born on the enemy, not in the teeth)
 	FOOT = { 0.3, 1.0 }, -- studs + x size: the floor marks and spikes stand this far past the skin at most, a small enemy's own middle
 	BITE_CHARGE_MIN = 0.03, -- s: a shorter wind-up shows no charge glow
 	-- a bite's pieces are gone BITE_CLEAR before the pet's next one lands (its run takes 0.2 s): a fox that bites every 0.9 s kept its
@@ -349,8 +350,17 @@ local K = {
 	-- (hc-melee-swoop, owner decision 79) SWOOP: the pet flies its bite (PetPoses holds the shapes)
 	HOVER = 0.55, -- world studs over the floor it dives from and comes home to
 	SETTLE = 0.42, -- s: a slow pet's two soft bobs at home
+	-- HEFT, the one rule by body size (PetPoses): a body whose height x width x length is this many studs cubed is light (0) .. heavy (1); a
+	-- slow biter (HEAVY: bears, pandas, pups) counts as that much bigger
+	HEFT = { 2.2, 4.1 },
+	HEFT_SLOW = 1.5,
+	-- the bitten pet's knock-back (PetPoses Hurt's power): this, + by the biter's heft, - by its own; at least the last
+	JOLT = { 1.15, 0.95, 0.35, 1 },
 	CLOSE = 0.08, -- world studs nearer to a pet it bites than the aim says
+	GLIDE = 22, -- studs a second: how fast a pet whose special begins far from its place glides home into it
 	HIGH = 0.35, -- x a tall enemy's height: how high it is bitten
+	-- (... under what hangs over its front: the Hydra's three heads strike down there, a bite between them was 1.3 studs inside a neck)
+	HIGH_AT = { shadow_hydra = 0.22 },
 	LIFT_MAX = 5, -- world studs over its own reach at most
 	GUST = 0.03, -- p of DashIn: the air it pushes off
 	-- the tempo ladder (PLAN 3.2): a pet whose bites are at least HEAVY s apart rests at home between them; a quicker one's landing at home
@@ -3520,7 +3530,7 @@ local function hurtHitsAt(entry, at)
 	return (#out > 0) and out or nil
 end
 
-local function setPoses(unit, segs, now)
+local function setPoses(unit, segs, now, special)
 	if unit == nil or #segs == 0 then
 		return
 	end
@@ -3529,7 +3539,11 @@ local function setPoses(unit, segs, now)
 		prio = max(prio, K.PRIO[s.Name] or 1)
 	end
 	local old = St.poses[unit]
-	if old and old.Prio > prio and poseActive(old, segs[1].T0) then
+	-- (hc-melee-swoop) a pet home from its bite is knocked back like one that rests (a quick one is never without a pose of its dash: its bites
+	-- never moved it)
+	local od = old and old.Dash
+	local home = od and segs[1].Name == "Hurt" and segs[1].T0 >= od.BackAt + od.BackDur - 1e-3
+	if old and old.Prio > prio and not home and poseActive(old, segs[1].T0) then
 		return -- a higher pose still plays then (a KO'd pet never strikes; an attack is not cut by a flinch)
 	end
 	-- (Pitch 2 item 5, the approved mock's fast lane: "a Double strike adds a second jolt"; look review r2, major 2: the
@@ -3555,13 +3569,53 @@ local function setPoses(unit, segs, now)
 	while old and old.Prev and old.SwitchAt and now < old.SwitchAt and not segAt(old, now) and old.Segs[1].T0 >= s1.T0 - 1e-6 do
 		old = old.Prev
 	end
-	local entry = { Segs = segs, Prio = prio }
+	local entry = { Segs = segs, Prio = prio, Special = special }
+	-- (hc-melee-swoop) something else than a flinch or a dash takes the body: its special (a cast, a Pounce), its fall
+	local taken = od and s1.D == nil and s1.Name ~= "Hurt"
+	if s1.Name == "Ko" and s1.To == nil then
+		-- (hc-melee-swoop) a pet knocked out on its dive falls where it is (it slid home on its side: seven studs in a tenth of a second)
+		local on, sg = playing(old, max(now, s1.T0))
+		local F = on and sg and sg.To and St.at[unit]
+		if F then
+			local PP = dep("PetPoses")
+			local name, p, _, _, reach, fwd, feet, side = sampleSeg(sg, max(now, s1.T0), nil, F)
+			local off = PP.Offset(name, p, false, 1, reach, feet)
+			local ahead, aside = (fwd - off.Z) * sg.D.Scale, (side + off.X) * sg.D.Scale
+			s1.D, s1.Way, s1.To = sg.D, "stand", { X = F.X + F.LX * ahead - F.LZ * aside, Z = F.Z + F.LZ * ahead + F.LX * aside }
+		end
+	end
+	if taken and s1.Name ~= "Ko" and St.at[unit] then
+		-- (hc-melee-swoop) its special takes over far from its place: it glides home into it (it was there in a tenth of a second)
+		local on, sg = playing(old, now)
+		if on and sg and sg.To then
+			local _, p, _, _, reach, fwd, _, side = sampleSeg(sg, now, nil, St.at[unit])
+			local off = dep("PetPoses").Offset(sg.Name, p, false, 1, reach, sg.Feet)
+			local ahead, aside = fwd - off.Z, side + off.X
+			entry.Fade = max(AttackFx.CROSSFADE, min(0.45, sqrt(ahead * ahead + aside * aside) * sg.D.Scale / K.GLIDE))
+			entry.From = now -- (out of the pose it was in, that one goes no farther)
+		end
+	end
 	if old and poseActive(old, now) then
 		entry.Prev = old -- crossfade from the old timeline, still animating
 		entry.SwitchAt = max(now, segs[1].T0)
 		entry.Cut = cut
 	end
 	St.poses[unit] = entry
+	if taken and now < od.LandAt then
+		BITE.Drop(unit, od) -- (before the bite landed)
+	end
+end
+
+-- (hc-melee-swoop) a bite whose pet never gets there (it casts its special first) leaves nothing on the enemy: claws and ice with the pet
+-- twelve studs away were the very picture the owner filmed. Its number, its flash and the enemy's jolt stay
+function BITE.Drop(unit, d)
+	d.Dropped = true
+	for i = #St.live, 1, -1 do
+		local eff = St.live[i]
+		if eff.Dash == d and eff.Unit == unit then
+			BITE.Finish(eff)
+		end
+	end
 end
 
 -- a model's oriented bounding box -> its centre's offset from `origin` along the flat unit `dir` and its half-length
@@ -3642,6 +3696,14 @@ function AttackFx.BitePoint(src, tgt)
 	return src.Last + u * along
 end
 
+-- (hc-melee-swoop) how hard a bite knocks its victim back: a big heavy pet's more, a big one is moved less
+function BITE.Jolt(eff, side)
+	local J, d = K.JOLT, eff.Dash
+	local mine = d and d.Feet and d.Feet.Heft or 0
+	local rec = AttackFx._BodyOf(side.Model)
+	return max(J[4], min(2, J[1] + J[2] * mine - J[3] * (rec and BITE.Heft(rec, rec.Scale) or 0)))
+end
+
 local function schedulePoses(eff, now)
 	local r = eff.Recipe
 	local A = r.Attack
@@ -3707,7 +3769,7 @@ local function schedulePoses(eff, now)
 		segs[1] = { Name = "Victory", T0 = st, Dur = K.VICTORY }
 	end
 	if not r.Twist then
-		setPoses(eff.Unit, segs, now)
+		setPoses(eff.Unit, segs, now, A == "Special" or nil)
 	end
 	if offensive and not eff.Miss and (A == "Melee" or A == "Ranged" or A == "Element" or A == "Special") then
 		-- (battle-feel T3) a special's victims flinch frozen for SPECIAL_HIT_STOP at the impact, like its caster
@@ -3720,7 +3782,7 @@ local function schedulePoses(eff, now)
 		for _, side in ipairs(eff.Targets) do
 			if side.Unit ~= nil and side.Unit ~= eff.Unit then
 				-- (Pitch 2 item 5) Feet: the victim's own paw lines (its Hurt rocks about them: nothing goes under the floor)
-				local seg = { Name = "Hurt", T0 = st + T.Impact, Dur = K.HURT, Feet = AttackFx.FeetOf(side.Model) }
+				local seg = { Name = "Hurt", T0 = st + T.Impact, Dur = K.HURT, Feet = AttackFx.FeetOf(side.Model), Amp = eff.Bitten and BITE.Jolt(eff, side) or nil }
 				if stop > 0 then
 					-- (the whole reaction plays after the freeze: it lasts Dur + the freeze from the impact)
 					seg.StopAt, seg.StopDur, seg.Until = st + T.Impact, stop, st + T.Impact + K.HURT + stop
@@ -3814,6 +3876,7 @@ local function finish(eff)
 	release(eff)
 	endCues(eff)
 end
+BITE.Finish = finish -- (BITE.Drop, above it in this file)
 
 -- Low quality: drop the Beams / Trails / bloom of a live effect at once
 local function strip(eff)
@@ -4291,6 +4354,7 @@ local function bodyOf(model)
 	end
 	return PBody.Of(model), PBody
 end
+AttackFx._BodyOf = bodyOf -- (what stands above it in this file)
 
 -- (hc-melee-fix) the body offset of a bite as it lands (nose down on the front paws), no way in it
 local function biteBody(feet)
@@ -4780,7 +4844,7 @@ local function aim(d, now, F)
 	end
 	local w = 1
 	if now > d.RunAt then
-		w = min(1, 3 * dt / max(dt, d.LandAt - K.AIM_STOP - now + dt))
+		w = min(1, 2.6 * dt / max(dt, d.LandAt - K.AIM_STOP - now + dt))
 	end
 	local To = d.To
 	To.X, To.Z = To.X + (x - To.X) * w, To.Z + (z - To.Z) * w
@@ -4793,7 +4857,7 @@ end
 -- world Y, ... } (what can touch first)
 -- (hc-melee-swoop) it comes down from its hover first, then it bows; a tall enemy it bites up its body (HIGH x its height, at most LIFT_MAX
 -- over its own reach: feet.Lift, pose studs)
-local function biteStance(rec, PBody, feet, ground, sc, trec, ty, tsc)
+local function biteStance(rec, PBody, feet, ground, sc, trec, ty, tsc, boss)
 	local base = ground + K.HOVER
 	local use, body, f, y = feet, nil, 0, 0
 	local function try(dip, lift)
@@ -4822,7 +4886,7 @@ local function biteStance(rec, PBody, feet, ground, sc, trec, ty, tsc)
 				try(dip, lift)
 			end
 		elseif h > 1.6 * (rec.Top - rec.Y0) * sc then -- (a tall enemy only: one its own size is bitten where it is)
-			local want = min(y0 + K.HIGH * h, y0 + (trec.DY * trec.N - 0.6) * tsc, y + K.LIFT_MAX)
+			local want = min(y0 + (K.HIGH_AT[boss or ""] or K.HIGH) * h, y0 + (trec.DY * trec.N - 0.6) * tsc, y + K.LIFT_MAX)
 			if want > y + 0.3 then
 				try(0, (want - y) / sc)
 			end
@@ -4836,12 +4900,24 @@ local function biteStance(rec, PBody, feet, ground, sc, trec, ty, tsc)
 	return use, f * sc, y, face, front
 end
 
+-- (hc-melee-swoop) how heavy a body flies: 0 = light .. 1 = heavy, by its drawn size and by whether it is a slow biter
+function BITE.Heft(rec, sc, every)
+	local bulk = (max(0, rec.Top - rec.Y0) * 2 * rec.X * max(0.5, rec.Front + rec.Hind)) ^ (1 / 3) * sc
+	if every and every >= K.HEAVY then
+		bulk = bulk * K.HEFT_SLOW
+	end
+	return seg(bulk, K.HEFT[1], K.HEFT[2])
+end
+
 -- (hc-melee-swoop) what the shapes read of the pet beside its paw lines: Scale (world studs in a pose stud), Tall (the body's height, world
--- studs), Lift (pose studs: how high over its hover it bites), Side (1 / -1: the other way each bite), Quick (1: its landing at home is
+-- studs), Heft, Calm (a small room, the camera close), Hover, Wide (pose studs), Lift (pose studs: how high over its hover it bites), Side
+-- (1 / -1: the other way each bite, or away from the trainer: opts.Away, then Turn, the way home, too), Quick (1: its landing at home is
 -- the next load)
-function BITE.Feet(unit, rec, feet, scale)
-	St.turn[unit] = -(St.turn[unit] or -1)
-	return { Down = feet.Down, Front = feet.Front, Hind = feet.Hind, Lean = feet.Lean, Hop = feet.Hop, Scale = scale, Tall = (rec.Top - rec.Y0) * scale, Side = St.turn[unit], Dip = 0, Lift = 0 }
+function BITE.Feet(unit, rec, feet, scale, opts)
+	local away = finite(opts.Away) and (opts.Away < 0 and -1 or 1) or nil
+	St.turn[unit] = away or -(St.turn[unit] or -1)
+	return { Down = feet.Down, Front = feet.Front, Hind = feet.Hind, Lean = feet.Lean, Hop = feet.Hop, Scale = scale, Tall = (rec.Top - rec.Y0) * scale, Side = St.turn[unit], Turn = away, Dip = 0, Lift = 0,
+		Heft = BITE.Heft(rec, scale, opts.Every), Calm = finite(opts.Calm) and clamp01(opts.Calm) or 0, Hover = K.HOVER / scale, Wide = rec.X }
 end
 
 -- (hc-melee-swoop, PLAN 3.2 the tempo ladder) after the way home: a slow pet comes to rest (DashSettle) and my client foresees its next
@@ -4930,6 +5006,11 @@ end
 -- plays today's Strike): Melee.Dash off, a higher pose playing (a KO, a cast). (hc-melee-fix F8: "no more old leap") with no room
 -- the pet bites on the spot; it was refused under Melee.MinGap studs and leapt the old leap, 270 studs a second at its peak
 AttackFx.EVO_HOP = K.EVO_HOP -- (read by the checks)
+-- (the checks) how heavy a model flies at `k` x its own scale
+function AttackFx._Heft(model, k, every)
+	local rec = bodyOf(model)
+	return rec and BITE.Heft(rec, rec.Scale * (k or 1), every) or nil
+end
 
 local function dash(unit, src, tgt, landAt, now, opts)
 	local M = feelOf("Melee")
@@ -4938,6 +5019,9 @@ local function dash(unit, src, tgt, landAt, now, opts)
 	end
 	now = finite(now) and now or (St.now or os.clock())
 	opts = type(opts) == "table" and opts or {}
+	if AttackFx.Casts(unit, now) then
+		return false -- (hc-melee-swoop: a Pounce too: it was cut by the next bite's dash)
+	end
 	local below = feelNum(M.FlurryBelow, 0.75)
 	local flurry = finite(opts.Tempo) and opts.Tempo < below
 	local backDur = max(0.05, feelNum(M.Back, 0.4))
@@ -5032,7 +5116,7 @@ local function dash(unit, src, tgt, landAt, now, opts)
 	local way = V3(tx - spot.X, 0, tz - spot.Z)
 	local mouthF, mouthY, face, front = 0, spot.Y, {}, 0
 	if rec and feet then
-		feet, mouthF, mouthY, face, front = biteStance(rec, PBody, BITE.Feet(unit, rec, feet, scale), ground, scale, trec, ty, tsc)
+		feet, mouthF, mouthY, face, front = biteStance(rec, PBody, BITE.Feet(unit, rec, feet, scale, opts), ground, scale, trec, ty, tsc, target.Model and target.Model:GetAttribute("BossId") or nil)
 	end
 	local t0 = max(now, land - inS)
 	-- (hc-melee-swoop) the whole of Melee.In is the way in when it is already loaded (its landing at home, a wind-up foreseen) or has a
@@ -5172,6 +5256,12 @@ function AttackFx.DashState(unit)
 	local now = St.now or os.clock()
 	local entry = playing(St.poses[unit], now) or St.poses[unit]
 	return dashState(entry, now), entry and entry.Dash or nil
+end
+
+-- (hc-melee-swoop) its special (or its fall) has the unit's body when a bite would land: no dash can start
+function AttackFx.Casts(unit, at)
+	local entry = St.poses[unit]
+	return entry ~= nil and (entry.Prio > 2 or entry.Special == true) and poseActive(entry, finite(at) and at or St.now or os.clock())
 end
 
 -- (hc-melee-fix) where a pet on its run looks -> x, z (world) | nil: at the body it will bite (BattleController turned it to where its
@@ -5571,9 +5661,7 @@ function AttackFx.Play(ctx)
 		if bitten then
 			local left = max(0, (bite and bite.LandAt or ctx.DueAt) - now)
 			start, late = now, 0
-			Tr = min(left, K.CLAW_LEAD)
-			R = 0
-			C = left - Tr - R
+			C, R, Tr = left, 0, 0
 		end
 		ctx.ImpactLate = late
 		local Imp, L = r.Beats.Impact or 0.15, r.Beats.Linger or 0.5
@@ -5934,7 +6022,7 @@ function AttackFx.Update(now)
 	stepStreaks(now)
 	stepDust(now)
 	for unit, entry in pairs(St.poses) do
-		local pending = entry.Prev and entry.SwitchAt and now < entry.SwitchAt + AttackFx.CROSSFADE
+		local pending = entry.Prev and entry.SwitchAt and now < entry.SwitchAt + (entry.Fade or AttackFx.CROSSFADE)
 		if not pending then
 			entry.Prev = nil
 		end
@@ -5974,7 +6062,7 @@ local function poseOf(entry, now, base, F, depth)
 	if prev and shown.SwitchAt and not shown.Cut and depth < 3 then
 		local w = (now - shown.SwitchAt) / (shown.Fade or AttackFx.CROSSFADE)
 		if w < 1 then
-			local po = poseOf(prev, now, base, F, depth + 1)
+			local po = poseOf(prev, shown.From and min(now, shown.From) or now, base, F, depth + 1)
 			if po then
 				out.Blend = max(0, w)
 				out.Prev = po
@@ -6136,7 +6224,10 @@ function AttackFx.Stats()
 	-- (battle-feel T2) Streaks = the dash streaks live (their Trail kits count in Trails too)
 	-- (Pitch 2 item 5) Dusts = the landing-dust kits live (they count in Emitters too), DustKicks = landings that kicked dust
 	local s = { Live = 0, Stepped = 0, Tails = 0, Emitters = #St.dusts, Beams = 0, Trails = #St.streaks, Lights = 0, Cores = 0, Rims = 0, Pooled = 0, PoolInstances = 0, Errors = St.errors, Streaks = #St.streaks,
-		Dusts = #St.dusts, DustKicks = St.dustKicks }
+		Dusts = #St.dusts, DustKicks = St.dustKicks, Shades = 0 }
+	for _ in pairs(St.shades) do -- (the round shadows of the pets drawn now: a Disc kit each)
+		s.Shades = s.Shades + 1
+	end
 	for _, eff in ipairs(St.live) do
 		if eff.Tail then
 			s.Tails = s.Tails + 1

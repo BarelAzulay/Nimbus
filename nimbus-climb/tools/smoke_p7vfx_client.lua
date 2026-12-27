@@ -3235,10 +3235,24 @@ S.client_p7vfx_battle = guarded("client_p7vfx_battle", function()
 	local function poolsAtKeep(label)
 		local s = AF.Stats()
 		local folder = AF.Folder()
+		-- (hc-melee-swoop) the round shadow of every pet still drawn holds a Disc kit; it is no effect
+		local shades, extra = {}, 0
+		for _, d in ipairs(folder:GetChildren()) do
+			local img = d.Name == "FxDisc" and d:FindFirstChildWhichIsA("ImageLabel", true)
+			if img and img.ImageColor3 == Color3.new(0, 0, 0) and img.ImageTransparency < 0.99 then
+				shades[#shades + 1] = d
+				extra = extra + 1 + #d:GetDescendants()
+				d.Parent = nil
+			end
+		end
 		local hidden, what = allHidden(folder)
+		for _, d in ipairs(shades) do
+			d.Parent = folder
+		end
+		T.check(#shades == (s.Shades or 0), label .. ": a shadow for each pet still drawn, no other", fmt("%d of %s", #shades, tostring(s.Shades)))
 		T.check(s.Live == 0 and s.Stepped == 0 and s.Emitters == 0 and s.Beams == 0 and s.Trails == 0 and s.Lights == 0 and s.Cores == 0,
 			label .. ": AttackFx.Stats().Live == 0 (nothing live, no kit held)", fmt("Live %d Stepped %d Emitters %d", s.Live, s.Stepped, s.Emitters))
-		T.check(s.Pooled <= AF.POOL_KEEP_TOTAL and s.PoolInstances == #folder:GetDescendants() and hidden,
+		T.check(s.Pooled <= AF.POOL_KEEP_TOTAL and s.PoolInstances + extra == #folder:GetDescendants() and hidden,
 			label .. ": the pools are at their keep size (every kit pooled and hidden, nothing else in the folder)",
 			fmt("pooled %d / keep %d, instances %d vs folder %d, %s", s.Pooled, AF.POOL_KEEP_TOTAL, s.PoolInstances, #folder:GetDescendants(), tostring(what)))
 	end

@@ -280,6 +280,10 @@ local K = {
 	PING_MAX = 0.5,
 	OFFSET_RATE = 0.1, -- clock offset filter
 	MAX_SNAPS = 8,
+	-- (hc-melee-swoop, Atk.Room) a dive in a run is this calm; with the camera nearer to the pet than CALM_FAR it calms down over CALM_OVER
+	-- studs; it swings away from a player within AWAY_NEAR studs
+	WALK_DRAWN = 50, -- studs a second: my fighter is never drawn walking faster (my own steps, that it comes along with, not counted) (the server's fastest walk is under 30)
+	CALM_RUN = 0.7, CALM_FAR = 18, CALM_OVER = 8, AWAY_NEAR = 14,
 	PET_SCALE = 1.3, -- battle pets are a little bigger than followers, so they read from the stands
 	HOVER = 0.55, -- studs between the floor and a pet's lowest point (hc-melee-fix: its real one, client/PetBody)
 	BOB = 0.18,
@@ -3080,6 +3084,7 @@ function Me.Draw(B, u, now, dt, x, z)
 		end
 	end
 	u.rootAt = rp
+	local was = u.drawn
 	if not u.drawn then
 		u.drawn = Me.SeedFromFollower(B, u, target) or target
 	elseif (target - u.drawn).Magnitude > K.SNAP_DIST then
@@ -3115,6 +3120,16 @@ function Me.Draw(B, u, now, dt, x, z)
 	-- (hc-pets1) on its way it never comes nearer to me than Space.Min (a fighting pet: than its own spot)
 	if rp then
 		u.drawn = Me.KeepOff(u, u.drawn, rp, not waits and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil)
+	end
+	-- (hc-melee-swoop) a fighter the server walks right through me goes round me at a pace one can see (it shot round in a tenth of a second:
+	-- the big bear's hop back before its first bite)
+	if was and isFighter and not u.swapAt then
+		local by = u.drawn - was
+		local far = Vector3.new(by.X, 0, by.Z).Magnitude
+		local most = K.WALK_DRAWN * dt
+		if far > most and far < K.SNAP_DIST then
+			u.drawn = Vector3.new(was.X + by.X / far * most, u.drawn.Y, was.Z + by.Z / far * most)
+		end
 	end
 	-- the server's lunges (Hit events only: the pet attacks by itself, nothing is predicted) / hops / recoils and the
 	-- pet's dash (zone-local -> world)
@@ -3896,10 +3911,31 @@ function Atk.Dash(B, a, v, landAt, element) -- (element: its element attack, not
 		return false
 	end
 	local now = os.clock()
-	a.floorY = groundOf(B, a) -- (the melee move is done on the floor: Atk.PoseOf)
+	a.floorY = groundOf(B, a) -- (the melee move is done over the floor: Atk.PoseOf)
+	local calm, away = Atk.Room(B, a, v)
 	local ok, r = pcall(AF.Dash, a.id, Atk.Side(B, a), Atk.Side(B, v), landAt, now, { Mine = a.mine == true, Low = St.fxLow == true, Tempo = Atk.Tempo(a, now),
-		Pace = (not element) and Atk.Pace(a, landAt) or nil, Ground = a.floorY, Every = Atk.Every(a) })
+		Pace = (not element) and Atk.Pace(a, landAt) or nil, Ground = a.floorY, Every = Atk.Every(a), Calm = calm, Away = away })
 	return ok and r == true
+end
+
+-- (hc-melee-swoop) a dive never covers the player nor fills the picture -> Calm (0 .. 1: how much of its height and sway it leaves out: in a
+-- run's small rooms and corridors, or with the camera close behind it), Away (+1 / -1: it swings to its right / left, the side away from
+-- a player who stands near its way; nil: whichever)
+function Atk.Room(B, a, v)
+	local calm, away = B.Mode == "Dungeon" and K.CALM_RUN or 0, nil
+	local p, q = unitCenter(B, a), unitCenter(B, v)
+	local cam = workspace.CurrentCamera
+	if cam then
+		calm = max(calm, clamp((K.CALM_FAR - (cam.CFrame.Position - p).Magnitude) / K.CALM_OVER, 0, 1))
+	end
+	local root = Me.Root()
+	if root then
+		local rel, lx, lz = root.Position - p, q.X - p.X, q.Z - p.Z
+		if rel.X * rel.X + rel.Z * rel.Z < K.AWAY_NEAR * K.AWAY_NEAR then
+			away = (rel.Z * lx - rel.X * lz) > 0 and -1 or 1 -- (its right hand is (-lz, lx))
+		end
+	end
+	return calm, away
 end
 
 -- (hc-melee-swoop) how far apart this pet's attacks are by its catalog numbers, until two of its bites have been seen (Atk.Pace)
@@ -4239,6 +4275,14 @@ local function hitPlay(B, ev, dueAt, v, a)
 		Crit = ev.crit == true, Strong = num(ev.elem, 1) > 1, Miss = ev.miss == true, DueAt = dueAt, Ground = groundOf(B, a),
 		Crowd = Atk.Crowd(B, v, a.side),
 	})
+	if not a.ranged and Mods.AttackFx and type(Mods.AttackFx.Casts) == "function" and Mods.AttackFx.Casts(a.id, dueAt) then
+		-- (hc-melee-swoop) its special has its body just now: the bite is only its number and the enemy's jolt (claws and ice on an enemy twelve
+		-- studs from the pet were what the owner filmed)
+		if ev.miss or v.isBoss or not Atk.Drawable(v) then
+			return true, 0 -- (nothing to draw, and no cube lunge of a pet that casts)
+		end
+		return Atk.Play(lookCtx(v, { Attack = "Hurt", Element = ctx.Element, From = Atk.Side(B, v), Mine = v.mine == true, Crit = ev.crit == true, DueAt = dueAt, Ground = groundOf(B, v) })), 0
+	end
 	-- (battle-feel T2) a melee bite is a dash: an NPC's was scheduled by its Windup (landing on this hit); a fighter's
 	-- (no Windup) dashes now and lands Melee.In later, the Hit's number and the victim's next events held that long
 	local dashLate = 0

@@ -4,8 +4,8 @@
     py -3.12 tools/hc_run.py --lane hc-melee-proto --log LOG -- py -3.12 tools/film_side.py OUT.mp4 --title "..." --crop X,Y,W,H
         --panel "NOW=path/s7_ice_duel_now.mp4" --panel "FIXED=..." --panel "A  BOUNCE=..." [--note "line" ...] [--side X,W]
 
-Same scene = same seed, pets, camera and delay, so frame k is the same moment in every film. Up to five panels, three in a row; the
-last cell says what to look for. Each panel = the player's camera (--crop, in the film's 960 x 540 picture) over the same moment from
+Same scene = same seed, pets, camera and delay, so frame k is the same moment in every film. Two panels large side by side, or up to
+five, three in a row and the last cell for what to look for. Each panel = the player's camera (--crop, in the film's 960 x 540 picture) over the same moment from
 the side; the whole once at full speed, once at half. The bites come from each film's own .json.
 """
 import argparse
@@ -22,7 +22,6 @@ import film_draw as fd  # noqa: E402  (its fonts and sizes)
 
 CW, CH, SH = 640, 360, 126   # a panel's camera picture and its side view
 HEAD, GAP = 64, 8
-W, H = CW * 3, HEAD + 2 * (CH + SH) + GAP + 36
 INK, DIM, GOLD, GREEN = (255, 247, 230), (150, 166, 190), (255, 214, 92), (130, 230, 130)
 BG = (18, 24, 38)
 
@@ -49,6 +48,12 @@ def main():
         with open(os.path.splitext(path)[0] + ".json", encoding="utf-8") as fh:
             j = json.load(fh)
         panels.append(dict(label=label, path=path, bites=[r["bite"] for r in j["bites"]], build=j["summary"]["build"], fps=j["summary"]["fps"]))
+    # two panels: side by side, larger, the notes under them; more: three in a row, the last cell for the notes
+    two = len(panels) == 2
+    k2 = 1.5 if two else 1
+    CW, CH, SH = int(640 * k2), int(360 * k2), int(126 * k2)
+    cols = 2 if two else 3
+    W, H = CW * cols, HEAD + (1 if two else 2) * (CH + SH) + GAP + (111 if two else 36)
     lands = panels[0]["bites"]
     for p in panels:
         if [round(b, 1) for b in p["bites"]] != [round(b, 1) for b in lands]:
@@ -75,24 +80,24 @@ def main():
             if len(raw) < size:
                 sys.exit("film_side: %s ended at frame %d of %d" % (p["path"], i, n))
             f = Image.frombytes("RGB", (fd.W, fd.TOTAL_H), raw)
-            x, y = (k % 3) * CW, HEAD + (k // 3) * (CH + SH + GAP)
+            x, y = (k % cols) * CW, HEAD + (k // cols) * (CH + SH + GAP)
             img.paste(f.crop((cx, cy, cx + cw, cy + ch)).resize((CW, CH), Image.LANCZOS) if (cw, ch) != (CW, CH) else f.crop((cx, cy, cx + cw, cy + ch)), (x, y))
             s = f.crop((sx, fd.H + fd.CAP_H + 22, sx + sw, fd.H + fd.CAP_H + fd.SIDE_H))
             img.paste(s.resize((CW, SH), Image.LANCZOS), (x, y + CH))
             w = dr.textlength(p["label"], font=big)
             dr.rectangle((x, y, x + 32 + w, y + 46), fill=BG)  # (over the source film's own FULL SPEED tag)
-            dr.text((x + 16, y + 23), p["label"], font=big, fill=GOLD if k > 1 else INK, anchor="lm")
+            dr.text((x + 16, y + 23), p["label"], font=big, fill=GOLD if k > (0 if two else 1) else INK, anchor="lm")
             dr.line((x, y, x, y + CH + SH), fill=BG, width=2)
             if since:
                 dr.rectangle((x, y + 46, x + 92, y + 84), fill=BG)
                 dr.text((x + 46, y + 64), "BITE!", font=mid, fill=GREEN, anchor="mm")
-        x, y = 2 * CW + 24, HEAD + CH + SH + GAP + 16
+        x, y = (16, HEAD + CH + SH + GAP + 6) if two else (2 * CW + 24, HEAD + CH + SH + GAP + 16)
         for line in a.note:
             dr.text((x, y), line, font=mid if not line.startswith(" ") else small, fill=INK if not line.startswith(" ") else DIM, anchor="lt")
             y += 32 if not line.startswith(" ") else (26 if line.strip() else 14)
         word = "BITE!" if since else ("time to the bite  %.2f s" % (nxt - t) if nxt else "")
-        dr.text((x, H - 72), word, font=big, fill=GREEN if since else GOLD, anchor="lm")
-        dr.text((16, H - 17), "Real game code, drawn offline: not a Roblox recording. The same fight, camera and moment in every picture. A, B and C are prototypes.  Under each: the same moment from the side.",
+        dr.text((W - 330 if two else x, H - 72), word, font=big, fill=GREEN if since else GOLD, anchor="lm")
+        dr.text((16, H - 17), "Real game code, drawn offline: not a Roblox recording. The same fight, camera and moment in every picture.  Under each: the same moment from the side.",
                 font=small, fill=DIM, anchor="lm")
         kept.append(zlib.compress(img.tobytes(), 1))
         if (i + 1) % 60 == 0:

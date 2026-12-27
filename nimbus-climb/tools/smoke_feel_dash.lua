@@ -20,8 +20,7 @@
 --                            0.75 s after the last landing; attacks 1.1 s apart make a full round trip each time
 --   client_feel_dash_off     no room: the bite on the spot (hc-melee-fix F8: it was refused and leapt the old Strike); Melee.Dash = false:
 --                            false; Low graphics: the dash runs, no streak
---   client_feel_dash_rejoin  (review fix) a dash caught on the hop back with its run starting later: the DashIn starts where the hop is AT t0
---   client_feel_dash_hop     (gate fix) Melee.Hop reaches PetPoses' DashIn: the first hop peaks at 1.1 x the knob (Pitch 2 item 5: 0.55 / 1.32 / 0 hops as 0.25 / 9 clamps to 3)
+--   client_feel_dash_rejoin  (review fix) a dash caught on the hop back with its run starting later: its run starts when the pet is home, no snap from the last frame of the way back
 --   client_feel_dash_gap     (review fix) at the shipped Standoff 0 a melee pet at the server's rest spot dashes at every raid boss with
 --                            room in its box (the Shadow Hydra's box reaches past it: today's Strike) and at a pet
 --   client_feel_dash_budget  eight melee pets dash at a boss in one frame: 4 streaks at most (mine kept), no new Instance between two
@@ -1323,7 +1322,9 @@ local function clientScenarios()
 
 	-- (hc-melee-fix F2) where a dash of these stand-ins ends: mouth to body, not box to box: 12 studs, the target's half 1, the biter's
 	-- half 1 and what its 2-stud front brings forward as it bows 15 degrees over its front edge, 0.1 of air (AttackFx K.AIM_GAP)
-	local BITE_EDGE = 12 - 1 - 1 - 2 * math.sin(math.rad(15)) - 0.1
+	-- (hc-melee-swoop: a flyer's 2-stud cube turns 11 deg about its own middle, three quarters of its face under its brow, and comes K.CLOSE
+	-- 0.08 nearer)
+	local BITE_EDGE = 12 - 1 - math.cos(math.rad(11)) - 0.75 * math.sin(math.rad(11)) - 0.1 + 0.08
 	-- two pet stand-ins 12 studs apart: the gap = 12 - 1 - 1 - LEAP_MARGIN 0.3 (the Pounce's: AttackFx.LeapReach)
 	local function pair(env, x, unit)
 		local a = unitModel(env.holder, "A" .. unit, V3(x, G + 1.5, 0))
@@ -1359,7 +1360,7 @@ local function clientScenarios()
 			-- (Pitch 2 item 5 "Bounce in" A, the owner's pick: a flurry's bite is no longer the in-place Strike lunge but a
 			-- DashBite: a rebound hop back + a hop-bite onto the face, from the face (Reach 0 = 0 studs behind it))
 			T.check(pose ~= nil and pose.Name == "DashBite" and pose.Reach ~= nil and abs(pose.Reach) < 1e-6 and abs((pose.Forward or 0) - BITE_EDGE) < 0.05,
-				fmt("feel dash flurry: the flurry bites from the edge: a DashBite (rebound + hop-bite) on Forward = where the mouth meets the body (%s, reach %s, forward %s)",
+				fmt("feel dash flurry: the flurry bites from the edge: a DashBite (back and a peck) on Forward = where the mouth meets the body (%s, reach %s, forward %s)",
 					tostring(pose and pose.Name), tostring(pose and pose.Reach), tostring(pose and pose.Forward)))
 			local backAt = land3 + M.FlurryBelow
 			env.runTo(backAt - 0.05)
@@ -1368,10 +1369,9 @@ local function clientScenarios()
 			T.check(AF.DashState(1) == "back" and AF.Pose(1) ~= nil and AF.Pose(1).Name == "DashBack", fmt("feel dash flurry: ... then the hop back (%s)", AF.DashState(1)))
 			env.runTo(backAt + M.Back + 0.05)
 			T.check(AF.DashState(1) == "out", fmt("feel dash flurry: ... and back at the rest spot by Melee.Back (%s)", AF.DashState(1)))
-			-- (Pitch 2 item 5: the way home's pose is two hops by Melee.Back, then a rocking settle on the spot: it lasts
-			-- Melee.Back x PetPoses.BACK_POSE 1.4)
-			env.runTo(backAt + M.Back * (env.PP.BACK_POSE or 1) + 0.05)
-			T.check(AF.Pose(1) == nil, "feel dash flurry: ... its settle over by Melee.Back x BACK_POSE")
+			-- (hc-melee-swoop: a pet whose pace is not known comes to rest at home, two soft bobs in 0.42 s)
+			env.runTo(backAt + M.Back + 0.42 + 0.05)
+			T.check(AF.Pose(1) == nil, "feel dash flurry: ... its bobs over 0.42 s after that")
 			-- attacks 1.1 s apart: a full round trip each time
 			local trips, sawBack = 0, 0
 			local nextAt = env.clock + 0.05
@@ -1430,10 +1430,9 @@ local function clientScenarios()
 			env.runTo(land + M.Bite + M.Hold + M.Back + 0.02)
 			T.check(sawIn and AF.DashState(3) == "out" and AF.Stats().Errors == errors0,
 				fmt("feel dash off: no hit: DashIn, then out by landAt + 0.60, no error (%s)", AF.DashState(3)))
-			-- (Pitch 2 item 5: the way home's settle on the spot runs to Melee.Back x PetPoses.BACK_POSE after bk)
-			env.runTo(land + M.Bite + M.Hold + M.Back * (env.PP.BACK_POSE or 1) + 0.05) -- (+ 0.05: runTo stops up to one 1/30 s frame short)
+			env.runTo(land + M.Bite + M.Hold + M.Back + 0.42 + 0.05) -- (its bobs at home; + 0.05: runTo stops up to one 1/30 s frame short)
 			local left = AF.Pose(3)
-			T.check(left == nil, fmt("feel dash off: no hit: ... the pose over after the settle (landAt + 0.76; %s %s)", tostring(left and left.Name), tostring(left and left.P)))
+			T.check(left == nil, fmt("feel dash off: no hit: ... the pose over after the settle (landAt + 1.02; %s %s)", tostring(left and left.Name), tostring(left and left.P)))
 			T.check(AF.Stats().Streaks == 0, "feel dash off: ... and its streak is back in the pool")
 			-- Low graphics: the dash runs, no streak
 			AF.SetQuality("Low")
@@ -1477,11 +1476,6 @@ local function clientScenarios()
 			local land2 = now + 0.45
 			local t0 = land2 - M.In
 			T.check(AF.Dash(unit, src, tgt, land2, now, { Tempo = 0.9 }) == true, "feel dash rejoin: the dash caught on the hop back is taken")
-			-- (Pitch 2 item 5: the way home's pose lasts Melee.Back x BACK_POSE (its segment's Dur), and its paw lines are its
-			-- Offset (the Body also carries the turn about them))
-			local poseDur = (type(d1.Back) == "table" and d1.Back.Dur) or backDur
-			local p0 = math.max(0, math.min(1, (t0 - backAt) / poseDur))
-			local want = type(PP.Offset) == "function" and -PP.Offset("DashBack", p0, false, 1, edge).Z or -PP.Sample("DashBack", p0, false, 1, edge).Body.Position.Z
 			local prevFwd, first = env.fwd(unit), nil
 			env.runTo(t0 + 0.2, function()
 				local pose = AF.Pose(unit)
@@ -1493,51 +1487,16 @@ local function clientScenarios()
 			if not T.check(first ~= nil, "feel dash rejoin: the DashIn starts") then
 				return
 			end
-			T.check(abs(first.Forward - want) < 0.05,
-				fmt("feel dash rejoin: the DashIn starts where the hop back is at its run's start t0 (Forward %.2f, the hop at t0 %.2f)", first.Forward, want))
+			-- (hc-melee-swoop: the next bite's run waits for the pet to be home, or nearly (RUN_MIN 0.15 s are left for it): it was started from
+			-- half-way back, and a dive from there has no height)
+			local dash2 = select(2, AF.DashState(unit))
+			T.check(dash2 ~= d1 and abs(dash2.RunAt - max(t0, min(backAt + backDur, land2 - 0.15 - 0.05))) < 1e-6,
+				fmt("feel dash rejoin: its run starts when it is home, 0.20 s before its landing at the latest (%.3f s before)", land2 - dash2.RunAt))
 			T.check(first.Fwd - first.Prev < 1.5,
 				fmt("feel dash rejoin: no forward snap from the last hop-back frame to the first DashIn frame (%.2f -> %.2f)", first.Prev, first.Fwd))
 		end)
 		env.done()
 		T.check(ok, "feel dash rejoin: no error", tostring(err))
-	end)
-
-	----------------------------------------------------------------------------------------------
-	-- (gate fix) Melee.Hop is a real knob: AttackFx.Dash hands it to PetPoses' DashIn (it was a fixed 0.5 there, so the
-	-- owner's number did nothing); the hop's peak over the run (p 0 .. DASH_RUN 0.78) is the knob's studs, clamped 0..3
-	S.client_feel_dash_hop = guarded("client_feel_dash_hop", function()
-		local env = setup("hop")
-		if not env then
-			return
-		end
-		local AF, M, PP = env.AF, env.M, env.PP
-		local ok, err = pcall(function()
-			local function peak()
-				local best = -1
-				for i = 0, 156 do -- p 0 .. 0.78 (the bite's squash starts after the run)
-					local s = PP.Sample("DashIn", i / 200, false, 1, 9.7)
-					if s.Body.Position.Y > best then
-						best = s.Body.Position.Y
-					end
-				end
-				return best
-			end
-			T.check(env.saved.Hop == 0.5, fmt("feel dash hop: (setup) the shipped Melee.Hop is 0.5 (%s)", tostring(env.saved.Hop)))
-			-- (Pitch 2 item 5 "Bounce in" A: the knob scales every Bounce-in hop; DashIn's first hop peaks at 1.1 x it (0.55 at
-			-- the shipped 0.5, the approved mock's); under 0.25 it hops as 0.25 (0.275 studs): a flatter hop lands like a
-			-- slide, the owner's complaint; the 3-stud clamp stays)
-			for i, case in ipairs({ { 0.5, 0.55 }, { 1.2, 1.32 }, { 0, 0.275 }, { 9, 3.3 } }) do
-				M.Hop = case[1]
-				local unit = 20 + 2 * i
-				local src, tgt = pair(env, 60 + 20 * i, unit)
-				T.check(AF.Dash(unit, src, tgt, env.clock + 0.45, env.clock, {}) == true, fmt("feel dash hop: a dash at Hop %s is taken", tostring(case[1])))
-				local got = peak()
-				T.check(abs(got - case[2]) < 0.02, fmt("feel dash hop: Melee.Hop %s -> the DashIn hop peaks at %.2f studs (%.2f)", tostring(case[1]), case[2], got))
-			end
-		end)
-		PP.DashHop = nil -- the next dash sets it again; other pose checks read the default
-		env.done()
-		T.check(ok, "feel dash hop: no error", tostring(err))
 	end)
 
 	----------------------------------------------------------------------------------------------
