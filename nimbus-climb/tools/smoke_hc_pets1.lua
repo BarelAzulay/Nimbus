@@ -317,7 +317,7 @@ S.hc_p1_wait_gap = guarded("hc_p1_wait_gap", function()
 		local name = "p1 " .. c[1] .. ", " .. c[2] .. " pets: "
 		T.check(n > 40, name .. "the two waiting pets are drawn", tostring(n))
 		T.check(rest >= 1.4 and sum / max(1, count) >= 2 and sum / max(1, count) <= 4.5, name .. "at rest the waiting pets stand 2 to 4.5 studs clear of the player's body, a wing tip at its widest never under 1.4", fmt("%.2f .. %.2f, mean %.2f", rest, restMax, sum / max(1, count)))
-		T.check(worst >= 1, name .. "never under 1 studs while the player runs, turns, backs up or is teleported", fmt("%.2f (%s)", worst, worstAt))
+		T.check(worst >= 1.2, name .. "never under 1.2 studs while the player runs, turns, backs up or is teleported", fmt("%.2f (%s)", worst, worstAt))
 		T.check(pairs_ > 0, name .. "the two are not inside each other", fmt("%.2f", pairs_))
 		T.check(step <= 2.6, name .. "no jump: at most 2.6 studs a frame against the player", fmt("%.2f (%s)", step, stepAt))
 		T.info(name .. fmt("rest %.2f .. %.2f (mean %.2f), moving %.2f (%s), step %.2f (%s)", rest, restMax, sum / max(1, count), worst, worstAt, step, stepAt))
@@ -554,7 +554,7 @@ S.hc_p1_follow_gap = guarded("hc_p1_follow_gap", function()
 				end
 			end
 		end)
-		T.check(#PCt.GetFollowerInfo(who) == 3 and worst >= 1.2, "p1 followers, " .. c[1] .. ": never under 1.2 studs from their owner in any move", fmt("%.2f (%s)", worst, worstAt))
+		T.check(#PCt.GetFollowerInfo(who) == 3 and worst >= 1.3, "p1 followers, " .. c[1] .. ": never under 1.3 studs from their owner in any move", fmt("%.2f (%s)", worst, worstAt))
 		T.check(rest >= 1.9 and near <= 5, "p1 followers, " .. c[1] .. ": about 2 studs and more at rest, the nearest still at the owner's side (<= 5)", fmt("%.2f", rest))
 		-- (3: the owner turns half round and runs in one frame, a long pet is put out of the way; else at most 2.4)
 		T.check(step <= 3, "p1 followers, " .. c[1] .. ": no jump (<= 3 studs a frame against the owner)", fmt("%.2f (%s)", step, stepAt))
@@ -991,13 +991,18 @@ S.hc_p1_camera = guarded("hc_p1_camera", function()
 		equip(LocalPlayer, c[2], at)
 		LocalPlayer:SetAttribute("InBattle", "D9")
 		local o = mover(LocalPlayer, at)
-		local top, sum, n, into, gap = 0, 0, 0, -1e9, 1e9
+		local top, sum, n, into, gap, lens, step, prev = 0, 0, 0, -1e9, 1e9, 1e9, 0, {}
 		for i = 1, 6 * FPS do
 			if i > 3 * FPS then
 				o.pos = o.pos + Vector3.new(0, 0, -16 / FPS)
 			end
 			aim(0, 10)
 			o.frame()
+			for j, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+				local rel = flat(p.Model:GetPivot().Position - o.pos)
+				step = i > 2 * FPS and max(step, (rel - prev[j]).Magnitude) or 0
+				prev[j] = rel
+			end
 			if i > 2 * FPS and i % 5 == 0 then
 				local ms = {}
 				for _, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
@@ -1005,12 +1010,18 @@ S.hc_p1_camera = guarded("hc_p1_camera", function()
 					into = max(into, deep(p.Model, "X", at.X - 5, -1), deep(p.Model, "X", at.X + 5, 1))
 					gap = min(gap, gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame))
 				end
-				local h = hidden(ms, aim(0, 10))
+				local h, near = hidden(ms, aim(0, 10))
+				lens = min(lens, near)
 				top, sum, n = max(top, h), sum + h, n + 1
 			end
 		end
-		T.check(top <= 0.3 and sum / n <= 0.1 and into <= 1.2 and gap >= 1, "p1 camera, a corridor, " .. c[1] .. ": the pets stand along it, not in its walls, not in front of the player", fmt("hidden %.0f %% on average, %.0f %% at worst; %.2f into a wall; gap %.2f", sum / n * 100, top * 100, into, gap))
-		T.info("p1 camera, a corridor, " .. c[1] .. fmt(": hidden mean %.0f %%, worst %.0f %%; into a wall %.2f; gap %.2f", sum / n * 100, top * 100, into, gap))
+		T.check(top <= 0.3 and sum / n <= 0.1 and into <= 1.2 and gap >= 1 and lens >= 3 and step <= 0.6, "p1 camera, a corridor, " .. c[1] .. ": the pets stand along it, not in its walls, not between the camera and the player, and keep their places", fmt("hidden %.0f %% on average, %.0f %% at worst; %.2f into a wall; gap %.2f; %.1f from the camera; step %.2f", sum / n * 100, top * 100, into, gap, lens, step))
+		local where = {}
+		for i, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+			local q = Mock.GetRoot(LocalPlayer).CFrame:PointToObjectSpace(p.Model:GetPivot().Position)
+			where[i] = fmt("%.1f right %.1f back", q.X, q.Z)
+		end
+		T.info("p1 camera, a corridor, " .. c[1] .. fmt(": hidden mean %.0f %%, worst %.0f %%; into a wall %.2f; gap %.2f; %.1f from the camera; step %.2f; ", sum / n * 100, top * 100, into, gap, lens, step) .. table.concat(where, ", "))
 		LocalPlayer:SetAttribute("InBattle", nil)
 		LocalPlayer:SetAttribute("EquippedPets", "")
 		KC.advance(1)

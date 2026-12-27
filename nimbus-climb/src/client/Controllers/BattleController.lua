@@ -2762,12 +2762,12 @@ function Me.Rest(B, u, root, angle, now, dt)
 	if now >= (u.wall.At or 0) then
 		St.wallParams.FilterDescendantsInstances = { root.Parent, B.folder }
 	end
-	local turn = S.Turn(u.wall, now, dt, root.Position, dx, dz, reach, u.look and u.look.Half * k or 2, St.wallParams, B.walls, B.view.Yaw)
+	local turn, out = S.Turn(u.wall, now, dt, root.Position, dx, dz, reach, u.look and u.look.Half * k or 2, St.wallParams, B.walls, B.view.Yaw)
 	if turn ~= 0 then
 		local c, s = cos(turn), sin(turn)
 		dx, dz = dx * c - dz * s, dx * s + dz * c
 	end
-	return dx, dz, reach
+	return dx, dz, reach + out
 end
 
 -- the server's word that this fighter fights (Engage); before its first one: it has a target
@@ -3026,10 +3026,6 @@ function Me.Draw(B, u, now, dt, x, z)
 	else
 		u.drawn = u.drawn:Lerp(target, lerpShare(share, dt))
 	end
-	-- (hc-pets1) on its way it never comes nearer to me than Space.Min (a fighting pet: than its own spot)
-	if rp then
-		u.drawn = Me.KeepOff(u, u.drawn, rp, not waits and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil)
-	end
 	-- facing: my fighter faces the enemy it fights (else where I look); helpers face where I look
 	local want = nil
 	local tgt = isFighter and ((u.target and B.units[u.target]) or (B.lock and B.units[B.lock])) or nil
@@ -3050,6 +3046,10 @@ function Me.Draw(B, u, now, dt, x, z)
 	u.wyaw = u.wyaw or (want or 0)
 	if want and u.state ~= S_STUNNED then
 		u.wyaw = u.wyaw + wrapAngle(want - u.wyaw) * (1 - exp(-(waits and K.REST_FACE or K.FACE_RATE) * dt))
+	end
+	-- (hc-pets1) on its way it never comes nearer to me than Space.Min (a fighting pet: than its own spot)
+	if rp then
+		u.drawn = Me.KeepOff(u, u.drawn, rp, not waits and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil)
 	end
 	-- the server's lunges (Hit events only: the pet attacks by itself, nothing is predicted) / hops / recoils and the
 	-- pet's dash (zone-local -> world)

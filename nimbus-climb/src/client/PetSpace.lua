@@ -21,15 +21,16 @@
 --                                              and right in the picture and never between the camera and me. A place `angle` from
 --                                              the front is at v.Yaw - angle * v.Side; a quick look back mirrors the places
 --                                              (Side) instead of sending every pet half round me
---   PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team, yaw) -> radians to turn the pet's place about the
+--   PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team, yaw) -> radians, studs: to turn the pet's place about the
 --                                              player so it is not inside a wall, nor (then) where another pet of the team
 --                                              stands (w = the pet's own small state table, {}; team = the list of them; the way
---                                              toward `yaw`, the picture's far side, is tried first)
+--                                              toward `yaw`, the picture's far side, is tried first; in a corridor they line up there: the studs
+--                                              are how much farther out)
 --   PetSpace.RunScale(size[, natural])        -> the Dungeon's build scale of a pet `size` studs big at scale 1 that would be
 --                                              drawn at `natural` (1 a follower, 1.3 in a fight): never bigger than natural
 --   PetSpace.InRun(player) -> bool            the player is in a dungeon run (the attribute InBattle = a run id "D12")
 --   PetSpace.Rays                             -- rays sent so far (for the checks)
--- Per frame: numbers only (no tables, no instances); a wall look is two rays (a blocked pet: up to 20), WALL_HZ times a second and pet.
+-- Per frame: numbers only (no tables, no instances); a wall look is two rays (a blocked pet: up to 30), WALL_HZ times a second and pet.
 -- Plain Lua 5.1-compatible syntax only.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -55,6 +56,8 @@ local DIRS = 16
 local WALL_HZ = 5 -- wall looks a second and pet
 local WALL_LIFT = 1 -- studs over the player's root: over benches and low steps
 local TURN_RATE = 4 -- how fast a pet goes round to its free place (1/s)
+local LINE, LINE_MAX = 0.8, 24 -- pets in a line: this share of their half sizes between two; no farther out than this
+local ALONG = { 0, 0.06, -0.06, 0.12, -0.12 }
 local VIEW_RATE = 7 -- how fast the places follow my camera (1/s)
 local VIEW_SLACK = 0.17 -- radians the camera may look aside before they follow: small looks leave the pets where they are
 local VIEW_FLIP = 1.75 -- radians the places may be behind the camera before they are mirrored
@@ -213,39 +216,73 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team
 			-- ... and beside it, on the camera's side: a wall at my back that the first look runs along
 			best = room(origin + Vector3.new(dirX * reach, 0, dirZ * reach), dirZ * far, -dirX * far, 0, half, params)
 		end
-		local want = 0
+		local want, out, inLine = 0, 0, false
 		if best < 0 then
 			local wx, wz, nx, nz = hitX, hitZ, hitNX, hitNZ
 			-- a turned place: free itself and not alongside in the wall its own place met
-			local function try(turn)
+			-- (`line`: a corridor has no second place about the player: farther out, behind the pet that stands ahead)
+			local function try(turn, line)
 				local c, s = cos(turn), sin(turn)
 				local x, z = dirX * c - dirZ * s, dirX * s + dirZ * c
-				local r = room(origin, x, z, reach, half, params)
-				local side = (origin.X + x * reach - wx) * nx + (origin.Z + z * reach - wz) * nz - half
+				local at = reach
+				if line then
+					-- (the nearest place that nobody has: one with its own place there goes first, then the team's order)
+					at = SPACE.Body + SPACE.Gap + half
+					for _ = 1, #team do
+						local before = true
+						for i = 1, #team do
+							local o = team[i]
+							before = before and o ~= w
+							if o ~= w and o.X and (before or not o.Line) then
+								local there, need = o.X * x + o.Z * z, (o.Half + half) * LINE
+								if there > 0 and abs(there - at) < need - 0.01 then
+									at = there + need
+								end
+							end
+						end
+					end
+					if at > LINE_MAX then
+						return false
+					end
+				elseif reach > SPACE.Body + SPACE.Gap + half + 1 and -sin(yaw) * x - cos(yaw) * z > 0.9 then
+					return false -- (a third pet, far out: straight ahead it takes its turn in the line)
+				end
+				local r = room(origin, x, z, at, half, params)
+				local side = (origin.X + x * at - wx) * nx + (origin.Z + z * at - wz) * nz - half
 				r = min(r, side)
-				for i = 1, #team do
+				for i = 1, line and 0 or #team do
 					local o = team[i]
-					if o ~= w and o.X then
+					if o ~= w and o.X and not o.Line then
 						local ox, oz = o.X - x * reach, o.Z - z * reach
 						r = min(r, (sqrt(ox * ox + oz * oz) - o.Half - half) * 0.4) -- (in a tight corner rather two wing tips together than one in the wall)
 					end
 				end
 				if r > best + 0.05 then
-					best, want = r, turn
+					best, want, out, inLine = r, turn, at - reach, line == true
 				end
 				return r >= -0.05
 			end
-			-- where it already stands first, so it never swaps sides on the spot
-			if not (w.Want and w.Want ~= 0 and try(w.Want)) then
+			-- where it already stands first, so it never swaps sides on the spot (but not a place toward the camera: it leaves
+			-- that as soon as there is another)
+			if not (w.Want and (w.Line or w.Want * far > 0) and try(w.Want, w.Line)) then
+				local free = false
 				for i = 1, #TURNS do
-					if try(TURNS[i] * far) then
-						break
-					end
+					-- (toward the camera only when there is no line either: a pet there is the one in the way)
+					free = free or i % 2 == 1 and try(TURNS[i] * far)
+				end
+				-- the line runs along the wall it met, toward the camera's far side
+				local ahead = -nz * -sin(yaw) + nx * -cos(yaw) > 0 and 1 or -1
+				local along = atan2(dirX * nx * ahead + dirZ * nz * ahead, -dirX * nz * ahead + dirZ * nx * ahead)
+				for i = 1, #ALONG do
+					free = free or try(along + ALONG[i], true)
+				end
+				for i = 2, #TURNS, 2 do
+					free = free or try(TURNS[i] * far)
 				end
 			end
 		end
-		w.Want = want
-		local c, s = cos(want) * reach, sin(want) * reach
+		w.Want, w.Out, w.Line = want, out, inLine
+		local c, s = cos(want) * (reach + out), sin(want) * (reach + out)
 		w.X, w.Z, w.Half = dirX * c - dirZ * s, dirX * s + dirZ * c, half
 	end
 	local t = w.T or 0
@@ -257,7 +294,15 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team
 		end
 		w.T = t
 	end
-	return t
+	local o = w.O or 0
+	if o ~= w.Out then
+		o = o + (w.Out - o) * (1 - exp(-TURN_RATE * dt))
+		if abs(w.Out - o) < 0.01 then
+			o = w.Out
+		end
+		w.O = o
+	end
+	return t, o
 end
 
 ----------------------------------------------------------------------

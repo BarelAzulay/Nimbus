@@ -1331,17 +1331,33 @@ function P4.offWall(f, p, now, dt, rootPos, wx, wz)
 		params.FilterDescendantsInstances = { f.char, petsFolder }
 	end
 	local reach = sqrt(wx * wx + wz * wz)
-	local turn = PetSpace.Turn(p.wall, now, dt, rootPos, wx / reach, wz / reach, reach, p.half and p.half * p.k or p.r, params, f.walls, f.view.Yaw or f.headYaw)
-	if turn == 0 then
+	local turn, out = PetSpace.Turn(p.wall, now, dt, rootPos, wx / reach, wz / reach, reach, p.half and p.half * p.k or p.r, params, f.walls, f.view.Yaw or f.headYaw)
+	if turn == 0 and out == 0 then
 		return wx, wz
 	end
-	local s, c = sin(turn), cos(turn)
+	local k = 1 + out / reach
+	local s, c = sin(turn) * k, cos(turn) * k
 	return wx * c - wz * s, wx * s + wz * c
 end
 
 -- the least studs between the owner and pet q's middle when it stands along (ux, uz) from them: its edge Space.Min clear
+-- (a pet that banks leans half its height out)
 function P4.minReach(q, ux, uz)
-	return F5.OWNER_R + Config.Pets.Space.Min + (q.edge and PetSpace.Edge(q.edge, q.yaw, -ux, -uz, q.k) or q.r)
+	return F5.OWNER_R + Config.Pets.Space.Min + clamp(abs(q.roll), 0, 0.4) * (q.height or 0) * q.k / 2 + (q.edge and PetSpace.Edge(q.edge, q.yaw, -ux, -uz, q.k) or q.r)
+end
+
+-- ... and once more when it has turned (a long tail that came round)
+function P4.keepOff(p, x, z, px, pz)
+	local dx, dz = x - px, z - pz
+	local d = sqrt(dx * dx + dz * dz)
+	if d > 1e-3 then
+		local need = P4.minReach(p, dx / d, dz / d)
+		if d < need then
+			x, z = px + dx / d * need, pz + dz / d * need
+			p.x, p.z = x, z
+		end
+	end
+	return x, z
 end
 
 function P4.fitSize(f, p, dt)
@@ -2061,6 +2077,9 @@ local function stepFollower(f, dt, now, viewPos)
 			local yawStep = wrapAngle(aim - yawOld) * (1 - exp(-FACE_RATE * dt))
 			local yaw = wrapAngle(yawOld + yawStep)
 			p.yaw = yaw
+			if not settling then
+				nx, nz = P4.keepOff(p, nx, nz, px, pz)
+			end
 			local syw, cyw = sin(yaw), cos(yaw)
 			local forwardSpeed = -pvx * syw - pvz * cyw
 			local lateralSpeed = pvx * cyw - pvz * syw
