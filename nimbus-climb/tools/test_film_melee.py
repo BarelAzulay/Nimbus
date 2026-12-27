@@ -135,6 +135,13 @@ class Bites(unittest.TestCase):
         for near, want in ((-4, 3), (-1, 0), (0.5, -1.5)):
             self.assertAlmostEqual(FD.mesh_gap(self.cur(near), 1, 2, (0, -1))[0], want, places=5)
 
+    def test_a_bosss_hanging_arm_is_no_body(self):
+        # (hc-melee-swoop: a pet that dives past the Titan's arm at its chest was told as four studs inside the enemy)
+        c = self.cur(-1)
+        arm = dict(c["parts"][1], v=c["parts"][1]["v"] + [0, 0, 4], key="boss_storm_titan_ArmL")
+        self.assertAlmostEqual(FD.mesh_gap(dict(c, parts=c["parts"] + [dict(arm, key="boss_storm_titan_Body")]), 1, 2, (0, -1))[0], -4, places=5)
+        self.assertAlmostEqual(FD.mesh_gap(dict(c, parts=c["parts"] + [arm]), 1, 2, (0, -1))[0], 0, places=5)
+
     def test_nothing_in_front(self):
         c = self.cur(-4)
         c["parts"][1]["v"] = c["parts"][1]["v"] + [9, 0, 0]
@@ -204,7 +211,7 @@ class Raster(unittest.TestCase):
 
 class Scenes(unittest.TestCase):
     def test_the_plan_is_covered(self):
-        self.assertEqual(sorted(film_scenes.PLAN), [1, 2, 3, 4, 5, 6, 7, 8, 9])
+        self.assertEqual(sorted(film_scenes.PLAN), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         self.assertEqual(sorted(s for v in film_scenes.PLAN.values() for s in v), sorted(film_scenes.SCENES))
         self.assertEqual(film_scenes.scene("s2_big_titan_30fps")["fps"], 30)
         self.assertEqual(len(film_scenes.scene("s4_crowd")["allies"]), 7)
@@ -238,6 +245,13 @@ class Honest(unittest.TestCase):
         with open(os.path.join(HERE, "film_dump.lua"), encoding="utf-8") as fh:
             code = re.sub(r"--[^\n]*", "", fh.read())
         self.assertEqual(re.findall(r"\.(?:hp|maxHp|hit|shield|shieldUntil|thorns|doubleUntil|Chance|damageMult)\b[^=\n<>~]*=(?!=)[^\n]*", code), [])
+
+    def test_a_bite_is_told_against_the_enemy_it_goes_to(self):
+        # (a bite that knocks its pup out: the server's target is the next one by then, and the film said "bites the air")
+        with open(os.path.join(HERE, "film_dump.lua"), encoding="utf-8") as fh:
+            code = fh.read()
+        self.assertIn("local to = d and d.Tgt and d.Tgt.Unit or w.target and w.target.id", code)
+        self.assertIn('ev("bite", T(), w.id, to, gap,', code)
 
     def film(self):
         f = FD.Film.__new__(FD.Film)
