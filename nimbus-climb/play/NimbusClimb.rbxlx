@@ -5615,7 +5615,7 @@ BattleCatalog.Raid = {
 	LossTokens = 25,
 	LossXp = 20,
 	ReturnSeconds = 60, -- a tier's fight is closed this long after a kill
-	RewardMinutes = 20, -- a win pays once per this, per player (saved)
+	RewardMinutes = 20, -- after a paid win the raid is closed for that player this long: no fight, every tier and boss, on every server (saved; owner decision 66)
 	LossMinutes = 5, -- the loss reward pays once per this, per player (saved)
 	MaxRaiders = 8, -- per fight
 }
@@ -13933,6 +13933,28 @@ Config.Pets = {
 	-- Perks pets can give (fractions, e.g. 0.1 = +10%). Totals are capped so nothing breaks the course physics.
 	-- Pets never change run speed or jump power (courses are validated against Config.Physics).
 	PerkCaps = { MaxHealth = 0.5, TokenBonus = 1.0, StaminaRegen = 0.6, CheckpointHeal = 1.0 },
+	-- (hc-pets1, owner word 68) the room between a player and their pets, in studs, measured from the pet's EDGE (client/
+	-- PetSpace.lua; looks only). Body: the player as a circle (the arms reach half a stud past it). Gap: the clear gap at rest.
+	-- Min: never less while moving. Both from that circle to the edge the pet has at Wings x its widest beat (1 = a wing tip
+	-- never comes nearer than Gap; 0 = the wings at rest: big pets stand 2 to 3 studs nearer, their wing tips reach the player)
+	-- Pets: between two pets. FightShift: a fighting pet the player stands on is drawn at most this far off its real spot
+	-- (what looks in reach stays in reach)
+	Space = { Body = 1.5, Gap = 2.5, Min = 2, Wings = 1, Pets = 0.4, FightShift = 4 },
+	-- (hc-pets1, owner word 69) the drawn size of a player's pets inside the Dungeon; looks only: reach, hit areas, damage and
+	-- speed are the server's. Use picks the row. Scale: the build scale (elsewhere a follower is 1, a pet in a fight 1.3).
+	-- Biggest: no pet is drawn longer than this many studs, so a big evolved pet shrinks more than a small one
+	Dungeon = {
+		Use = "Medium", -- "Now" | "Little" | "Medium" | "Small"
+		Sizes = {
+			Little = { Scale = 1.15, Biggest = 6.5 },
+			Medium = { Scale = 0.9, Biggest = 5 },
+			Small = { Scale = 0.8, Biggest = 3.6 },
+		},
+		-- a tight place (less than Width studs from wall to wall: the corridors and their doors) has no room for three such pets:
+		-- there none is drawn longer than Biggest, they stand Gap (moving: Min) from the player's circle, and one that finds no
+		-- free place waits out of the picture. Eye: no pet comes nearer to my camera than this many studs, it gets smaller
+		Tight = { Width = 13, Biggest = 2.8, Gap = 1.6, Min = 1.5, Eye = 4.1 },
+	},
 }
 
 -- Cost in cloud tokens. Odds are relative weights per rarity (pets inside a rarity are equally likely). A Secret row
@@ -14235,7 +14257,7 @@ Config.Daily = {
 -- The Sky Trove (spec 5.3 / 13b.5): the lobby chest in the old Item Shop stall's place that pays once per account for a
 -- verified group join (Player:IsInGroupAsync once per server visit, only after the client's PromptJoinAsync said Joined).
 Config.Trove = {
-	GroupId = 0, -- the owner's Roblox group id; 0 = "Coming soon", no JOIN button (the Studio preview renders the row as PREVIEW)
+	GroupId = 0, -- the owner's Roblox group id; 0 = "Coming soon", no JOIN button, no FREE GIFT board (the Studio preview renders the row as PREVIEW)
 	PromptRange = 10, -- studs: the chest's ProximityPrompt ("Sky Trove" / "Open")
 	Slack = 6, -- studs past PromptRange the server still accepts an Open (16 in all)
 	Cooldown = 5, -- seconds between two Opens / Joined of one player
@@ -153954,6 +153976,8 @@ return ObbyLevels
 --                                             without a Pose) for the CALLER to apply to the root (root = frame *
 --                                             PoseBody(opts), then Animate): Animate never moves the root itself
 --   PetBuilder.GetHeight(petDef) -> studs     height of the resting pose at Scale 1
+--   PetBuilder.Resize(model, k)               (hc-pets1) draws a built pet at k x the size it was built with, in place:
+--                                             Model:ScaleTo, and Animate's wings / tails keep to the new size
 --   Extras: PetBuilder.Species / Accessories / WingStyles (the values Build understands), PetBuilder.ClearCache()
 --   Phase 6 mesh path (ARCHITECTURE_V3.md 6.3 runtime-pets): Build assembles the Blender mesh pet (MeshLibrary) when
 --   every key of the look is usable here, else this Part build, never a mix; opts.Viewport = true (ViewportFrames: no
@@ -160542,6 +160566,22 @@ local function buildRig(model)
 	}
 end
 
+-- (hc-pets1) the rig's places at k x the built size (the PB_Rig / PB_Base attributes stay as built)
+local function scaleRig(rig, k)
+	local by = k / (rig.K or 1) - 1
+	if by == 0 then
+		return
+	end
+	rig.K = k
+	rig.St.Stud = rig.St.Stud * (1 + by)
+	for _, gr in ipairs(rig.Groups) do
+		gr.Hinge = gr.Hinge + gr.Hinge.Position * by
+		for j, base in ipairs(gr.Base) do
+			gr.Base[j] = base + base.Position * by
+		end
+	end
+end
+
 local function getRig(model)
 	local rig = rigs[model]
 	if rig then
@@ -160552,6 +160592,7 @@ local function getRig(model)
 	end
 	local ok, built = pcall(buildRig, model)
 	if ok and built then
+		scaleRig(built, tonumber(model:GetAttribute("PB_Resize")) or 1)
 		rigs[model] = built
 		return built
 	end
@@ -161742,6 +161783,15 @@ function PetBuilder.Animate(model, t, opts)
 	updateBlink(rig, t, pose ~= nil and pose.Lids >= 0.5)
 	updatePulse(rig, t)
 	updateHue(rig, t)
+end
+
+function PetBuilder.Resize(model, k)
+	model:ScaleTo(k)
+	model:SetAttribute("PB_Resize", k)
+	local rig = rigs[model]
+	if rig then
+		scaleRig(rig, k)
+	end
 end
 
 function PetBuilder.PoseBody(opts)
@@ -177439,6 +177489,7 @@ function WorldStyle.BuildTag(adornee, lift, spec, color)
 	color = typeof(color) == "Color3" and color or Sign.Gold
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "GateTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.SizeOffset = Vector2.new(0, 0.5) -- the board grows upwards from the anchor
 	gui.StudsOffsetWorldSpace = Vector3.new(0, tonumber(lift) or 0, 0)
 	gui.LightInfluence = 0
@@ -178270,6 +178321,9 @@ return WorldStyle
 --   WorldTag.Text(parent, name, text, role, px, colour, props) -> TextLabel   ink on a face: Theme role, no outline
 --   WorldTag.Icon(parent, name, px, colour) -> Frame | nil                    a PixelIcon (nil for an unknown name)
 --   WorldTag.Bang(parent, z) -> Frame "Badge"   the "!": a gold block (Sizes.Bang) holding the pixel bang in brown
+-- Every gui made in code sets ZIndexBehavior = Sibling (hc-playbugs1, the owner's blank home signs): Instance.new leaves it
+-- at Global, where a child whose ZIndex is under its parent's is drawn BEHIND the parent, so a stone card (ZIndex 2) covers
+-- the words of a row in it (ZIndex 1). Checked by tools/smoke_hc_playbugs1.lua.
 -- Requires only Theme and PixelIcon (Shared). Plain Lua 5.1-compatible syntax only.
 
 local Theme = require(script.Parent:WaitForChild("Theme"))
@@ -179960,6 +180014,7 @@ end
 local function newTag(adornee, name, w, h, lift, maxDistance)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = name or "Tag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(w, h)
 	gui.SizeOffset = Vector2.new(0, 0.5)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, lift or 0, 0)
@@ -180037,6 +180092,7 @@ end
 local function surfaceGui(part, face)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "SignGui"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Face = face or Enum.NormalId.Front
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = SIGN_PPS
@@ -183138,7 +183194,8 @@ return ArenaBuilder
 --                                 when the last running fight ends (a running fight keeps its own boss)
 --   BattleService.EndRaids(reason) -> n                   ends every running fight as a timeout (dev, tests)
 --   BattleService.RaidTierFor(player) -> tierId, level | nil, reason       the tier of the active team right now (busy pets don't count)
---   BattleService.RaidRewardStatus(player) -> { WinIn, LossIn, Now }       seconds to the next paid win / loss (0 = free now), the raid clock
+--   BattleService.RaidRewardStatus(player) -> { WinIn, LossIn, Now }       seconds to the next paid win / loss (0 = free now), the raid clock;
+--                                 while WinIn > 0 the raid is CLOSED for that player (EnterRaid refuses; owner decision 66)
 --   BattleService.StartRing(player, startRound) -> ok, battleId | reason     Phase 4: the Champion Ring (see "Modes")
 --   BattleService.KeysInBattle(player) -> { [key] = true }   the pet keys in the player's running battle or ring run, OR-ed
 --                                 with the run provider's KeysInRun (a dungeon run between two rooms)
@@ -183213,7 +183270,8 @@ return ArenaBuilder
 --   * Raid (spec 2026-11-01): one boss is always there (St.raidBoss; EventService's rotation changes it) and each fight tier has at
 --     most one fight, St.raids[tierId] = { Tier, Id, BossId, Battle, Floor, Pocket, PocketIndex, CreatedAt }. A player walks into
 --     ArenaInfo.Gate (the gate poll, C.RAID_GATE_POLL: EnterRaid(player) for their own tier, once per walk-in: whoever stays in the gate
---     must step out first, a release or a refusal keeps them out for C.RAID_GATE_COOLDOWN s) or dares a higher tier ("RaidDare" within
+--     must step out first, a release or a refusal keeps them out for C.RAID_GATE_COOLDOWN s; the one exception: who was refused for their
+--     win clock and waits there is taken in once when it reaches 0) or dares a higher tier ("RaidDare" within
 --     C.RAID_DARE_RANGE of the gate). The first of a tier creates
 --     the BattleSim (RaidTier = tierId, the boss HP of BattleCatalog.BossHp for the tier), later ones AddTeam, up to Raid.MaxRaiders;
 --     everyone stands on the fight's rim at their team's place. The fight takes the real floor when it is free, else a pocket
@@ -183382,8 +183440,10 @@ return ArenaBuilder
 --   * Raid (only to the teams still in it at the end, when BattleService.PayRaidRewards is true): the medal of the
 --     player's damage share scaled to the fight's tier, BattleCatalog.RaidTier(share, won, tierId): Tokens, Xp, a GemChance of Gems
 --     and an EventPetChance of an event pet; Raids + 1, RaidBestDamage. The reward clocks live on the Battle record (saved, merged
---     across servers by maximum): a paid win stamps RaidRewardAt and the next win pays after Raid.RewardMinutes (until then Tier
---     "Cooldown" + AgainIn, nothing paid); a paid loss stamps RaidLossAt, pays again after Raid.LossMinutes and never touches the win clock.
+--     across servers by maximum): a paid win stamps RaidRewardAt and closes the raid for that player for Raid.RewardMinutes (Raid.closedFor in
+--     EnterRaid: the gate, every dare; owner decision 66; this needs PayRaidRewards at its default true: with false nothing in this file
+--     stamps the clock, so a win would close nothing). A win while the clock runs all the same (it was stamped during the fight: another
+--     server's save merged in late) = Tier "Cooldown" + AgainIn, nothing paid, the clock not restarted; a paid loss stamps RaidLossAt, pays again after Raid.LossMinutes and never touches the win clock.
 --     No free pet (evolved forms, the owner's choice 2026-11-02): a player whose team was retreated for over half of ITS OWN time in the fight
 --     (Result().Retreated / Fought, so a late joiner is judged on the seconds it was there) keeps the win's medal, Tokens, XP, Gems and the win
 --     clock, but gets no Boss Raid pet roll: rw.SatOut = true + rw.Reason on the result (a toast says it too when something was paid; inside the
@@ -183399,7 +183459,7 @@ return ArenaBuilder
 --   EventService.RaidFloorStarted({ Kind, BossId, Name, BattleId, Tier, Source = "floor" }) (the server-wide sky and the boards follow the floor
 --   fight); BattleEnded fires once per fight (Mode "Raid", Reason "BossDown" | "Wipe" | "Timeout" | "Abandoned", RaidTier, RaidFloor) after the
 --   rewards were paid: result.Rewards[userId] holds each fighter's medal (do not pay them again, or set
---   BattleService.PayRaidRewards = false). The fight runs on the boss's own clock; EndRaids() ends the running fights at once as a timeout.
+--   BattleService.PayRaidRewards = false: that payer must then stamp RaidRewardAt for the winners itself, or a win closes no raid). The fight runs on the boss's own clock; EndRaids() ends the running fights at once as a timeout.
 --   Double Rewards: SetDoubleRewards(true, seconds) /
 --   SetDoubleRewards(false), or EventService.IsDoubleRewards() -> bool (also IsDoubleActive, DoubleRewardsActive, IsDouble,
 --   GetDouble() -> { Active }, EventService.Double = { Active }), or the workspace attribute DoubleRewards.
@@ -183422,7 +183482,7 @@ local BattleService = {}
 BattleService.BattleEnded = Util.Signal() -- Fire(battleId, result) once per battle, after the rewards were paid
 BattleService.BattleStarted = Util.Signal() -- extra: Fire(battleId, { Mode, Players = {userId...}, Level, BossId })
 BattleService.RaidJoined = Util.Signal() -- extra: Fire(player, battleId, tierId)
-BattleService.PayRaidRewards = true -- extra: EventService may set false to pay the raid tiers itself
+BattleService.PayRaidRewards = true -- extra: EventService may set false to pay the raid tiers itself. Keep it true: payRaid stamps the win clock that closes the raid (owner decision 66)
 -- team balance: why a battle is refused (keyed by the `why` of DataService.ActiveTeamKeys); never a silent fill
 BattleService.TEAM_REFUSALS = {
 	Empty = "Your team is empty: open Pets and put a pet in it",
@@ -183569,7 +183629,7 @@ local St = {
 	raidClosed = {}, -- [tierId] = os.clock() until which that tier's boss is away (after a kill)
 	raidFloorHiddenUntil = nil, -- os.clock() until which the idle floor boss is hidden (after a kill on the floor)
 	gateCooldown = {}, -- [Player] = os.clock() until which the gate leaves the player alone
-	gateHeld = {}, -- [Player] = true: stands in the gate and has had their try (or fought there): they step out before it asks again
+	gateHeld = {}, -- [Player] = true: stands in the gate and has had their try (or fought there): they step out before it asks again. "clock": refused for their win clock: one more try when it is 0
 	ringBusy = {}, -- [ringIndex] = battleId | os.clock() of release
 	pocketBusy = {}, -- [pocketIndex] = battleId
 	invitesFrom = {}, -- [fromUserId] = invite
@@ -187452,7 +187512,22 @@ function BattleService.RaidRewardStatus(player)
 	return { WinIn = left("RaidRewardAt", rules.RewardMinutes), LossIn = left("RaidLossAt", rules.LossMinutes), Now = t }
 end
 
--- into a boss fight: tierId nil = the player's own tier (read now, from the server's copy of the active team), a higher tier = a dare
+-- (hc-battle1, owner decision 66) after a paid WIN the raid is closed for that player until the saved win clock is 0: every tier, every
+-- boss, on every server. -> nil when it is open, else the reason and its toast kind ("info": come back later, not an error). A record that
+-- cannot be read refuses too, so a load in progress never opens it
+function Raid.closedFor(player)
+	if not battleRecord(player) then
+		return "Your data is still loading", "bad"
+	end
+	local wait = BattleService.RaidRewardStatus(player).WinIn
+	if wait <= 0 then
+		return nil
+	end
+	return string.format("You beat the boss! Come back in %d:%02d.", floor(wait / 60), wait % 60), "info"
+end
+
+-- into a boss fight: tierId nil = the player's own tier (read now, from the server's copy of the active team), a higher tier = a dare. The
+-- one way in: the gate poll and the "RaidDare" request both end here. -> true, battleId | false, reason, toast kind (nil = "bad")
 function BattleService.EnterRaid(player, tierId)
 	local ok, why = canBattle(player)
 	if not ok then
@@ -187460,6 +187535,10 @@ function BattleService.EnterRaid(player, tierId)
 	end
 	if not playerInArena(player) then
 		return false, "Go to the Battle Arena to fight the boss"
+	end
+	local closedWhy, closedKind = Raid.closedFor(player)
+	if closedWhy then
+		return false, closedWhy, closedKind
 	end
 	local spec, reason = teamOf(player, 1)
 	if not spec then
@@ -187647,7 +187726,9 @@ function Raid.insideGate(gate, position)
 end
 
 -- the walk-through: a free player who walks into ArenaInfo.Gate goes into their own tier's fight, or gets one refusal toast. Only walking in
--- counts: nobody re-enters by standing there, and a fighter standing there when their fight ends opens no new one
+-- counts: nobody re-enters by standing there, and a fighter standing there when their fight ends opens no new one. (hc-battle1) The one
+-- exception: who was refused for their win clock and stays in the gate gets ONE more try when it is 0 (the tag over them then says
+-- "Walk through to fight"), at once and with no toast before it; a step out, a respawn or a fight takes that try away
 function Raid.gatePoll()
 	local info = arena()
 	local gate = info and info.Gate
@@ -187661,12 +187742,15 @@ function Raid.gatePoll()
 			St.gateHeld[player] = nil
 		elseif St.battleOf[player] or St.ringRuns[player] then
 			St.gateHeld[player] = true
-		elseif not St.gateHeld[player] and t >= (St.gateCooldown[player] or 0) then
+		elseif (St.gateHeld[player] == "clock" and not Raid.closedFor(player)) or (not St.gateHeld[player] and t >= (St.gateCooldown[player] or 0)) then
 			St.gateHeld[player] = true
-			local ok, why = BattleService.EnterRaid(player)
+			local ok, why, kind = BattleService.EnterRaid(player)
 			if not ok then
+				if kind == "info" then -- (only Raid.closedFor's win clock says "info")
+					St.gateHeld[player] = "clock"
+				end
 				St.gateCooldown[player] = now() + C.RAID_GATE_COOLDOWN
-				notify(player, why, "bad", 3)
+				notify(player, why, kind or "bad", 3)
 			end
 		end
 	end
@@ -188780,7 +188864,7 @@ local function onRequest(player, action, a, b)
 	if not takeToken(player, "req", C.REQUEST_BURST, C.REQUEST_REFILL) or not cooldown(player, action, gap) then
 		return
 	end
-	local ok, why = false, nil
+	local ok, why, kind = false, nil, nil
 	if action == "TeamSet" then
 		ok, why = teamSet(player, a, b)
 	elseif action == "TeamSelect" then
@@ -188803,7 +188887,7 @@ local function onRequest(player, action, a, b)
 	elseif action == "Unqueue" then
 		ok, why = BattleService.Unqueue(player)
 	elseif action == "RaidDare" then
-		ok, why = Raid.dare(player, a)
+		ok, why, kind = Raid.dare(player, a)
 	elseif action == "LeaveRaid" then
 		ok, why = BattleService.LeaveRaid(player)
 	elseif action == "Ring" then
@@ -188811,7 +188895,7 @@ local function onRequest(player, action, a, b)
 		ok, why = BattleService.StartRing(player, a)
 	end
 	if not ok and type(why) == "string" then
-		notify(player, why, "bad", 3)
+		notify(player, why, kind or "bad", 3)
 	end
 end
 
@@ -189575,6 +189659,7 @@ local hintLines = setmetatable({}, { __mode = "k" }) -- a tag's card -> its line
 local function hintTag(part, lift, maxDistance, accent)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "HintTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(420, 120)
 	gui.SizeOffset = Vector2.new(0, 0.5)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, lift or 0, 0)
@@ -189642,6 +189727,7 @@ end
 
 local function surfaceOn(part, face, pixelsPerStud)
 	local gui = Instance.new("SurfaceGui")
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Face = face
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = pixelsPerStud or 50
@@ -196763,6 +196849,7 @@ local function createMarker(s, char)
 
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "NimbusDownedMarker"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(320, 100)
 	gui.SizeOffset = Vector2.new(0, 0.5) -- the bottom edge sits 2.2 studs over the head's centre
 	gui.StudsOffset = Vector3.new(0, 2.2, 0)
@@ -205502,8 +205589,10 @@ return DataService
 --                   the "spin" gift is not paid again either (rewards are never paid twice). Without the hook the
 --                   command is refused, nothing changes, and the panel hides the button (NC_DevTutorial).
 --   skiptutorial    mark the tutorial done without the finish reward (TutorialService.HandleEvent(player, "Skip"))
---   raid [boss|end] boss raids: the next boss (or that boss) now, or when the running fights end (EventService.StartNow("BossRaid"));
---                   "end" ends the running fights (EventService.EndNow("BossRaid")). Touches no profile data.
+--   raid [boss|end|open] boss raids: the next boss (or that boss) now, or when the running fights end (EventService.StartNow("BossRaid"));
+--                   "end" ends the running fights (EventService.EndNow("BossRaid")). Touches no profile data. "open" (owner decision
+--                   66) clears the developer's OWN win clock (Battle.RaidRewardAt, written over the store at the next save), so the
+--                   raid closed by a win is open again at once; refused while the save is still loading.
 --   berries [n]     Phase 5: DataService.AddBerries(n): n defaults to Config.Dev.GrantBerries (5000 without it),
 --                   whole numbers only, clamped like tokens; the Berries attribute follows (allowed while provisional)
 --   petlevel <n>    Phase 4: sets every EQUIPPED pet's level to n (1..the curve's max level, 100; XP 0) through
@@ -206294,12 +206383,21 @@ local function cmdPetLevel(player, profile, arg)
 	return true, set .. (set == 1 and " equipped pet is" or " equipped pets are") .. " level " .. arg .. " now", true
 end
 
--- Boss raids: /raid = the next boss, /raid <boss word> = that boss, /raid end = end the fights (events owner). Nothing in the profile changes.
-local function cmdRaid(_, _, arg)
+-- Boss raids: /raid = the next boss, /raid <boss word> = that boss, /raid end = end the fights (events owner): nothing in the profile changes.
+-- /raid open = my own raid, closed by a win, is open again (owner decision 66): only the win clock of the one who typed it goes back to 0
+local function cmdRaid(player, profile, arg)
 	if not hasFunction(EventService, "StartNow") then
 		return false, "boss raids are not in this build", false
 	end
 	local word = string.match(string.lower(type(arg) == "string" and arg or ""), "%S+")
+	if word == "open" then
+		if isProvisional(player) then
+			return false, "your data is still loading, try again", false
+		end
+		tableField(profile, "Battle").RaidRewardAt = 0
+		overwriteStored(player, { Battle = true }) -- (the store keeps the later clock otherwise)
+		return true, "your boss raid is open again", true
+	end
 	local fn, boss = EventService.StartNow, nil
 	if word == "end" then
 		fn = EventService.EndNow
@@ -219915,6 +220013,7 @@ end
 local function newTag(adornee, name, w, h, maxDistance)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = name
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(w, h)
 	gui.SizeOffset = Vector2.new(0, 0.5)
 	gui.AlwaysOnTop = false
@@ -220027,6 +220126,7 @@ end
 local function surfaceGui(part, face, name)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = name or "SignGui"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Face = face or Enum.NormalId.Front
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = SIGN_PPS
@@ -224961,8 +225061,8 @@ return LobbyBoardBuilder
 --                    letters end above the eggs), a token statue and an entrance arch, joined to the plaza by a short
 --                    stone neck. The Sky Trove
 --                    (Model SkyTrove, store 2026-11-04: a brass-banded chest, its Lid a separate Model hinged at the back
---                    and resting open 18 degrees, a sign post, the gap's light, the Join sign; TroveService puts the
---                    prompt on its PromptPart) is built with the shop (its folder) but stands on the plaza lawn (lobby
+--                    and resting open 18 degrees, a FREE GIFT board once Config.Trove has a group, the gap's light, the
+--                    Join sign; TroveService puts the prompt on its PromptPart) is built with the shop (its folder) but stands on the plaza lawn (lobby
 --                    shop, spec 5.9 / 16.2: polar G.Trove.Angle, r G.Trove.R, facing the centre: spot C on the west
 --                    lawn, between the two west benches by the Guide board).
 --   * HOME PLOTS     Config.Lobby.SpotCount cloud islands on Config.Lobby.SpotRingRadius: a puffy cloud body
@@ -225492,6 +225592,7 @@ local SIGN_INFO = 30 -- px at SIGN_PPS = 0.6 stud
 local function newTag(adornee, name, w, h, lift, maxDistance)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = name or "Tag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(w, h)
 	gui.SizeOffset = Vector2.new(0, 0.5)
 	gui.StudsOffsetWorldSpace = Vector3.new(0, lift or 0, 0)
@@ -225701,6 +225802,7 @@ end
 local function surfaceGui(part, face)
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "SignGui"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Face = face or Enum.NormalId.Front
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = SIGN_PPS
@@ -228504,10 +228606,10 @@ end
 -- The Sky Trove (store 2026-11-04, spec 5.3): a sky-sailor's treasure chest, since the lobby shop (spec 5.9) on the
 -- plaza lawn (L.TroveCF; it stood on the shop lawn where the boarded-up item stall had been). Plank body with two brass
 -- bands, gold corners, a lock plate and iron side handles on four feet; the Lid is its own Model hinged at the back
--- edge (PrimaryPart Hinge on the hinge line) and rests OPEN 18 degrees so the gold inside and the warm light show
--- through the gap (TroveController swings it to 70 degrees on the client when a
--- player's prize pays out); a little sign post beside it (the lawn here steps between 0.0 and 0.4 studs, so nothing
--- lies flat on it). Front (-Z) faces the customer. <= 60 parts; mesh keys prop_trove_body / prop_trove_lid /
+-- edge (PrimaryPart Hinge on the chest mesh's hinge line) and rests OPEN 18 degrees so the gold inside and the warm
+-- light show through the gap (TroveController swings it to 70 degrees on the client when a player's prize pays out);
+-- once there is a group to join, a FREE GIFT board stands beside it (the lawn here steps between 0.0 and 0.4 studs, so
+-- nothing lies flat on it). Front (-Z) faces the customer. <= 60 parts; mesh keys prop_trove_body / prop_trove_lid /
 -- prop_trove_sign (the Blender dress comes later: until a key has an id the Parts stay). TroveService puts the
 -- ProximityPrompt on PromptPart. The Join sign (JoinAnchor + JoinBillboard) floats over it. -> { PromptPart, Center,
 -- Model, Lid }
@@ -228515,6 +228617,8 @@ local function buildTrove(parent, cf)
 	local REST_DEG = 18 -- the lid's resting angle (TroveController swings it to 70 from here)
 	local model = newModel(parent, "SkyTrove")
 	local brass, brassDark = C.Gold, C.GoldDark
+	local trove = type(Config.Trove) == "table" and Config.Trove or {}
+	local hasGroup = (tonumber(trove.GroupId) or 0) > 0 -- 0 or missing: there is no group to join and no gift yet
 	-- the body: core box, two seams, two brass bands, four corners, the rim, the lock, the handles, the feet
 	local body = newModel(model, "Body")
 	local core = box(body, "Core", cf * CFrame.new(0, 2.6, 0), Vector3.new(9, 4.2, 6), C.Plank, { Collide = true })
@@ -228544,10 +228648,15 @@ local function buildTrove(parent, cf)
 	box(body, "Gem", cf * CFrame.new(-0.4, 4.95, 0.3) * CFrame.Angles(math.rad(45), math.rad(30), 0), Vector3.new(0.7, 0.7, 0.7), C.Rose)
 	Mesh.tag(body, "prop_trove_body", cf)
 
-	-- the lid: hinged on the back top edge, built at its resting angle (Hinge = the hinge line, the client's pivot)
+	-- the lid, built at its resting angle. Hinge = the hinge line, the client's pivot and the lid mesh's origin. (hc-playbugs1:
+	-- the mesh lid floated 0.7 over the mesh chest) the published chest is 4.0 high with its hinge there (manifest attachment
+	-- LidHinge), the Part chest 4.7: the lid turns on the mesh's hinge, and the Part lid is built 0.7 over it, shut on the Part
+	-- chest's back top edge (as it swings open it moves back off that edge, never into the chest)
+	local restTurn = CFrame.Angles(math.rad(REST_DEG), 0, 0)
 	local lid = newModel(model, "Lid")
-	local lidCF = cf * CFrame.new(0, 4.7, 3) * CFrame.Angles(math.rad(REST_DEG), 0, 0)
-	local hinge = box(lid, "Hinge", lidCF, Vector3.new(0.4, 0.4, 0.4), C.Iron, { Transparency = 1, Shadow = false })
+	local hingeCF = cf * CFrame.new(0, 4.0, 3) * restTurn
+	local lidCF = cf * CFrame.new(0, 4.7, 3) * restTurn
+	local hinge = box(lid, "Hinge", hingeCF, Vector3.new(0.4, 0.4, 0.4), C.Iron, { Transparency = 1, Shadow = false })
 	box(lid, "Slab", lidCF * CFrame.new(0, 0.45, -3.05), Vector3.new(9.2, 0.9, 6.2), C.Plank, { Collide = true })
 	box(lid, "Crown", lidCF * CFrame.new(0, 1.15, -3.05), Vector3.new(8.4, 0.5, 5.2), C.PlankLight)
 	for i, x in ipairs({ -2.9, 2.9 }) do
@@ -228564,10 +228673,11 @@ local function buildTrove(parent, cf)
 	local plate = tagPlate(bb, KIT.Sign.Gold, 160) -- (kit B) the stone card, a gold lip
 	tagText(plate, "Title", "SKY TROVE", "Title", TAG_NAME, KIT.Sign.Text, 1)
 	KIT.Done(plate)
-	Mesh.tag(lid, "prop_trove_lid", lidCF, nil, { "Hinge", "PlateAnchor" })
+	Mesh.tag(lid, "prop_trove_lid", hingeCF, nil, { "Hinge", "PlateAnchor" })
 
-	-- the warm light and the sparkles in the gap (pure decor: Low graphics parks them)
-	local glow = anchorPart(model, "TroveGlow", (cf * CFrame.new(0, 5.3, -0.5)).Position, Vector3.new(6, 0.6, 4))
+	-- the warm light and the sparkles in the gap, over the treasure and under the lid of the mesh and of the Parts (pure
+	-- decor: Low graphics parks them)
+	local glow = anchorPart(model, "TroveGlow", (cf * CFrame.new(0, 4.9, -1.1)).Position, Vector3.new(6, 0.6, 3))
 	pointLight(glow, C.Lamp, 1.2, 14)
 	emitter(glow, {
 		Color = ColorSequence.new(C.TextGold, C.Gold),
@@ -228580,26 +228690,30 @@ local function buildTrove(parent, cf)
 	})
 	CollectionService:AddTag(glow, DETAIL_TAG)
 
-	-- the sign post beside the chest (a painted gold star on a plank board; no words: the lid plate names it). lobby shop
-	-- (spec 5.9 / 16.2): at local x -6.2 (was +6.2), the west walk side at spot C (open lawn; its footing ends 0.86 stud
-	-- off the walk's border), since at +6.2 it would crowd the Guide board's post (under a stud from its foot)
-	local sign = newModel(model, "Sign")
-	local signCF = cf * CFrame.new(-6.2, 0, -1.4)
-	box(sign, "Footing", signCF * CFrame.new(0, 0.15, 0), Vector3.new(1.2, 0.3, 1.2), C.StoneDark)
-	box(sign, "Post", signCF * CFrame.new(0, 2.2, 0), Vector3.new(0.45, 4.2, 0.45), C.PlankDark, { Collide = true })
-	box(sign, "Board", signCF * CFrame.new(0, 3.7, -0.32), Vector3.new(2.4, 1.3, 0.22), C.Plank)
-	box(sign, "Star", signCF * CFrame.new(0, 3.7, -0.45) * CFrame.Angles(0, 0, math.rad(45)), Vector3.new(0.7, 0.7, 0.08), C.Gold)
-	Mesh.tag(sign, "prop_trove_sign", signCF)
+	-- the board beside the chest (the Parts: a painted gold star on a plank board; the mesh: FREE GIFT on a two-post board).
+	-- (owner decision 64) only with a group, as the Join sign's words below: until then the chest gives no gift.
+	-- lobby shop (spec 5.9 / 16.2): on the west walk side (at +x it would crowd the Guide board's post). (hc-playbugs1, the
+	-- owner's "SIGN IS INSIDE THE TROVE") the spot was chosen for the 2.4 stud Part board; the mesh is 6 studs wide and
+	-- stood 1.55 studs inside the chest and 1.5 over the walk. It now runs along the walk between the chest and the walk,
+	-- its front to the walk (75 degrees: the chest is turned 15 from it), 0.8 clear of the chest and the lid, 0.7 off the walk
+	if hasGroup then
+		local sign = newModel(model, "Sign")
+		local signCF = cf * CFrame.new(-6.9, 0, 1.2) * CFrame.Angles(0, math.rad(75), 0)
+		box(sign, "Footing", signCF * CFrame.new(0, 0.15, 0), Vector3.new(1.2, 0.3, 1.2), C.StoneDark)
+		box(sign, "Post", signCF * CFrame.new(0, 2.2, 0), Vector3.new(0.45, 4.2, 0.45), C.PlankDark, { Collide = true })
+		box(sign, "Board", signCF * CFrame.new(0, 3.7, -0.32), Vector3.new(2.4, 1.3, 0.22), C.Plank)
+		box(sign, "Star", signCF * CFrame.new(0, 3.7, -0.45) * CFrame.Angles(0, 0, math.rad(45)), Vector3.new(0.7, 0.7, 0.08), C.Gold)
+		Mesh.tag(sign, "prop_trove_sign", signCF)
+	end
 
 	-- lobby shop (spec 5.9): the Join sign over the chest, a pixel tag like the lid plate on an invisible anchor 10.5 studs
 	-- up. GroupId 0 (no group yet): one line, so no kid is asked to join a group that does not exist; else "Join the
 	-- group!" over the Group ask's reward. Tagged NC_Bob (the client bobs it) and hidden by the client for a player whose
 	-- TroveGroupDone attribute is set.
-	local trove = type(Config.Trove) == "table" and Config.Trove or {}
 	local joinAnchor = anchorPart(model, "JoinAnchor", (cf * CFrame.new(0, 10.5, 0)).Position)
 	local join = newTag(joinAnchor, "JoinBillboard", 360, 110, 0, 60)
 	local joinPlate = tagPlate(join, KIT.Sign.Grass, 160) -- (kit B) the stone card, the main action's green lip
-	if (tonumber(trove.GroupId) or 0) > 0 then
+	if hasGroup then
 		tagText(joinPlate, "JoinTitle", "Join the group!", "Title", TAG_NAME, KIT.Sign.Text, 1)
 		local reward, bits = nil, {}
 		for _, ask in ipairs(type(trove.Asks) == "table" and trove.Asks or {}) do
@@ -233934,6 +234048,7 @@ local function buildNameplate(parent, def, accent, offsetY)
 	local plateH = Z.BangOut + Z.Edge + CARD_FACE_H + Z.Edge
 	local gui = make("BillboardGui", {
 		Name = "Nameplate",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Size = UDim2.fromOffset(plateW, plateH),
 		SizeOffset = Vector2.new(0, 0.5), -- the bottom edge sits offsetY studs over the pet's head
 		StudsOffsetWorldSpace = Vector3.new(0, offsetY, 0),
@@ -239475,6 +239590,7 @@ local function buildBillboard(party)
 
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "PortalBillboard"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(BB.Width, BB.Height)
 	gui.SizeOffset = Vector2.new(0, 0.5) -- the container's bottom edge sits on the anchor point
 	local topY = gateTopY(info)
@@ -239618,6 +239734,7 @@ local function buildFace(party)
 
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "CountdownGui"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Face = Enum.NormalId.Front
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = FACE.PPS
@@ -241160,6 +241277,7 @@ local function buildTag(info)
 
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "ShowcaseTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Adornee = anchor
 	gui.Size = UDim2.fromOffset(TAG_W, TAG_H)
 	gui.SizeOffset = Vector2.new(0, 0.5) -- the bottom edge sits on the anchor (+ TAG_LIFT)
@@ -242953,10 +243071,10 @@ return StoreService
 --              arrival spot, the 8-stud bridge lane and the island's rim clouds. Two flat navy Pad octagons (4 studs across, 0.2 high: the only colliding parts)
 --              and a standing ring in the Return-gate green (Model Ring, Blender key portal_ring with its plinth top
 --              0.05 under the octagons' top; its Part fallback: 13 green Neon segments on a ring 4.5 up over the pad and
---              two stone feet), never colliding or touching. "Plaza" (0.96 stud) on the mesh's SignFace (a SurfaceGui at
---              50 px per stud on a SignFace part) once the ring is dressed, else a pixel BillboardGui "To the Plaza" over the ring. Its
---              "ReturnPrompt" anchor carries GateService's prompt (no panel) and a PointLight 1.3 / 14. Spec 16.16: a
---              PortalFx gate (GateId "Plaza") whose client vortex sits on the invisible VortexCenter part (the Part
+--              two stone feet), never colliding or touching. Once the ring is dressed "Plaza" stands on a stone card (its
+--              capitals 0.82 stud) on the mesh's SignFace (a SurfaceGui at 60 px per stud on a SignFace part), else a pixel
+--              BillboardGui "To the Plaza" over the ring. Its "ReturnPrompt" anchor carries GateService's
+--              prompt (no panel) and a PointLight 1.3 / 14. Spec 16.16: a PortalFx gate (GateId "Plaza") whose client vortex sits on the invisible VortexCenter part (the Part
 --              ring's opening) or, once the client dressed the Ring (VortexMeshChild = "Ring"), VortexCenter x
 --              VortexMeshOffset (the mesh's PortalCenter), sized VortexRadius / VortexMeshRadius, coloured VortexColor
 --              (the ring's green).
@@ -243057,7 +243175,7 @@ local PORTAL = {
 	ReturnR = 3.8, -- (segments 0.7 x 0.7: the ring tops out 8.65 over the deck, the mesh's own top)
 	ReturnN = 13,
 	MeshDrop = 0.85, -- the portal_ring mesh pivot under the deck: its plinth top (1.0 up) ends 0.05 under the octagons
-	SignFace = Vector3.new(0, 8.25, -1.25), -- the portal_ring manifest's SignFace attachment (the navy board's front)
+	SignFace = Vector3.new(0, 8.25, -1.25), -- the portal_ring manifest's SignFace attachment (the board's front; the card covers it)
 	-- spec 16.16: the return ring's client vortex (PortalFxController's Fixed path). The Part fallback's segments have
 	-- their inner faces 3.8 - 0.35 = 3.45 out; the mesh's opening (its PortalCenter attachment, 4.5 over its pivot) ends
 	-- at the Neon rim's inner edge 2.5 out (blender/kit/props/lobby_shop.py RING_RIM). Both radii stay a little inside.
@@ -243082,7 +243200,8 @@ local GEM = {
 	BobStuds = 0.6,
 	BobSeconds = 3,
 }
--- the entrance gate's poster (World text rule: a SurfaceGui at 50 px per stud, titles >= 1 stud, lines >= 0.6 stud)
+-- the entrance gate's poster (World text rule: a SurfaceGui at 50 px per stud, titles >= 1 stud, lines >= 0.6 stud; the
+-- rule counts TextSize, which is the whole line in the engine: FredokaOne's capitals are 0.6 of it)
 local POSTER_PPS = 50
 local PANEL_W, PANEL_H = 12, 6.4 -- studs = 600 x 320 px
 local PANEL_BOTTOM = 8.3 -- studs above the street: everyone walks under it
@@ -243131,9 +243250,6 @@ local C = {
 	Rune = rgb(64, 150, 236),
 	Electric = rgb(70, 170, 255),
 	Violet = rgb(122, 60, 255),
-	-- sign
-	Navy = (Theme.Colors and Theme.Colors.Navy) or rgb(24, 34, 78),
-	Ink = (Theme.Colors and Theme.Colors.TextStroke) or rgb(16, 22, 50),
 	White = rgb(255, 255, 255),
 	Cyan = rgb(150, 224, 255),
 }
@@ -244019,18 +244135,6 @@ local function frame(parent, name, pos, size, color)
 	return f
 end
 
-local function label(parent, text, role, props, outline)
-	local l = Theme.Label(text, role, { Color = props.Color or C.White, Outline = "World", OutlineThickness = outline or 2, OutlineColor = C.Ink, Scaled = props.Scaled, Size = props.Size })
-	l.Name = props.Name or "Text"
-	l.AnchorPoint = props.AnchorPoint or Vector2.new(0.5, 0.5)
-	l.Position = props.Position or UDim2.fromScale(0.5, 0.5)
-	l.Size = props.Box or UDim2.fromScale(1, 1)
-	l.TextWrapped = false
-	l.ZIndex = 3
-	l.Parent = parent
-	return l
-end
-
 -- Gate poster: a SurfaceGui of 600 x 320 px (PANEL_W x PANEL_H studs at 50 px per stud). World text rule: "STORM ALTAR"
 -- in two 56 px lines (1.12 studs), "Secret pets" 34 px (0.68 stud) and "Awakens soon" 32 px (0.64 stud), so every line
 -- reads from ~30 studs; the player's art fills a 284 px (5.7-stud) square well on the left.
@@ -244042,6 +244146,7 @@ local function panelGui(board)
 	local Sign = Theme.Sign
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "PosterGui"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Face = Enum.NormalId.Front
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = POSTER_PPS
@@ -244111,6 +244216,7 @@ local function titleTag(anchor)
 	local H = pillY + TAG.PillH
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "TitleTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(beamW, H)
 	gui.AlwaysOnTop = false
 	gui.LightInfluence = 0
@@ -244407,22 +244513,32 @@ local function onAltarUsed(player)
 	StormAltar.Used:Fire(player)
 end
 
--- lobby-shop (spec 5.11 c): the return ring's sign (World text rule). Dressed with the portal_ring mesh: a SurfaceGui
--- at 50 px per stud on an invisible SignFace part whose front face sits 0.02 proud of the mesh's SignFace attachment,
--- reading "Plaza" at 48 px = 0.96 stud (shop-area polish: "To the Plaza" fit the 4 x 1 navy board only at 0.6 stud,
--- under the rule's ~1-stud title; the destination alone is ~2.4 studs wide); the Part fallback: a pixel BillboardGui
--- "To the Plaza" over the ring.
+-- lobby-shop (spec 5.11 c): the return ring's sign (World text rule). Dressed with the portal_ring mesh: a SurfaceGui on
+-- an invisible SignFace part whose front face sits 0.02 proud of the mesh's SignFace attachment. (hc-playbugs1, the owner's
+-- pick A of 2026-12-26: "PLAZA" in outlined white on the mesh's navy board was hard to read, its capitals 0.58 stud and
+-- the outline gluing them together) the kit's stone card fills the whole opening of the mesh's stone frame, 4.5 x 1.5
+-- studs, over the navy board and its trim line: 270 x 90 px at 60 px per stud, a 5 px wood edge, a 7 px lip in the ring's
+-- green, the destination in brown ink with no outline. TextSize is the whole line in the engine and FredokaOne's capitals are
+-- 0.6 of it: 82 px = capitals of 49 px, 0.82 stud. The Part fallback: a pixel BillboardGui "To the Plaza" over the ring.
 local function plazaSign(parent, anchor, origin, dressed)
+	local Sign = Theme.Sign
 	if dressed then
-		local face = block(parent, "SignFace", origin * CFrame.new(PORTAL.SignFace) * CFrame.new(0, 0, -0.02 + 0.05), Vector3.new(4.5, 1, 0.1), C.Navy, { Transparency = 1, Shadow = false })
+		local face = block(parent, "SignFace", origin * CFrame.new(PORTAL.SignFace) * CFrame.new(0, 0, -0.02 + 0.05), Vector3.new(4.5, 1.5, 0.1), Sign.Stone, { Transparency = 1, Shadow = false })
 		local board = Instance.new("SurfaceGui")
 		board.Name = "PlazaSign"
+		board.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 		board.Face = Enum.NormalId.Front
 		board.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
-		board.PixelsPerStud = POSTER_PPS
+		board.PixelsPerStud = 60
 		board.LightInfluence = 0
 		board.Adornee = face
-		label(board, "Plaza", "Title", { Name = "Text", Size = 48 }, 3)
+		local plate = frame(board, "Plate", UDim2.fromOffset(5, 5), UDim2.new(1, -10, 1, -10), Sign.Stone)
+		WorldTag.Block(plate, Sign.Stone, C.ReturnGreen, Sign.Wood, 5, 7)
+		-- centred over the lip; the label is bigger than the plate (room for its whole line, nothing is drawn out there)
+		WorldTag.Text(plate, "Text", "Plaza", "Title", 82, Sign.Text, {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, -3.5), Size = UDim2.new(1, 48, 0, 82),
+			TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2,
+		})
 		board.Parent = face
 		return board
 	end
@@ -244430,6 +244546,7 @@ local function plazaSign(parent, anchor, origin, dressed)
 	-- 5 px lip in the return ring's green, "To the Plaza" in the kit's brown ink (no outline on a panel)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "PlazaSign"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	-- 16 px of stone each side of the measured line, inside the 3 px edge (200 px left the words touching the wood)
 	local okM, textW = pcall(function()
 		return Theme.Measure("To the Plaza", "Title", 26).X
@@ -244440,7 +244557,6 @@ local function plazaSign(parent, anchor, origin, dressed)
 	gui.LightInfluence = 0
 	gui.MaxDistance = 60
 	gui.Adornee = anchor
-	local Sign = Theme.Sign
 	local plate = frame(gui, "Plate", UDim2.fromOffset(3, 3), UDim2.new(1, -6, 1, -6), Sign.Stone)
 	WorldTag.Block(plate, Sign.Stone, C.ReturnGreen, Sign.Wood, 3, 5)
 	WorldTag.Text(plate, "Text", "To the Plaza", "Title", 26, Sign.Text, {
@@ -253341,6 +253457,16 @@ local function myRaidTier()
 	return nil
 end
 
+-- (hc-battle1, owner decision 66) seconds the raid is closed for me after a win (0 = open)
+local function raidWinIn()
+	local gate = otherController("RaidGateController")
+	if gate and type(gate.WinIn) == "function" then
+		local ok, left = pcall(gate.WinIn)
+		return ok and tonumber(left) or 0
+	end
+	return 0
+end
+
 local function raidRewardLine()
 	local gate = otherController("RaidGateController")
 	if gate and type(gate.RewardLine) == "function" then
@@ -254223,7 +254349,14 @@ local function buildArena()
 		local fights = raid and type(raid.Fights) == "table" and raid.Fights or {}
 		local closed = (raid and tier and type(raid.Closed) == "table" and arenaSeconds(raid.Closed[tier.Id])) or 0
 		local mine = tier and type(fights[tier.Id]) == "table" and fights[tier.Id] or nil
-		if closed > 0 then
+		if raidWinIn() > 0 then
+			-- closed after my win: the reward line right above says when to come back; a friends' fight on my tier still reads LIVE.
+			-- CLOSED, not "beaten": the boss named beside the chip rotates while I wait, so it can be one I never fought
+			PixelIcon.Mark(ui.BossLine, nil)
+			ui.BossState.Text = mine and (mine.Enraged and "ENRAGED" or "LIVE") or "CLOSED"
+			paintPill(ui.BossState, mine and C.Boss or C.Down)
+			ui.BossLine.Text = "You can still watch the fights from the stands."
+		elseif closed > 0 then
 			ui.BossState.Text = "DOWN"
 			paintPill(ui.BossState, C.Down)
 			ui.BossLine.Text = tostring(tier.Id) .. " boss back in " .. tostring(math.ceil(closed)) .. " s"
@@ -255873,6 +256006,7 @@ function NEW.Disc(folder)
 	d.Shape = Enum.PartType.Cylinder
 	d.Material = Enum.Material.Neon
 	local g = Instance.new("SurfaceGui")
+	g.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	g.Face = Enum.NormalId.Right -- the cylinder's end cap: up once the disc lies flat
 	g.LightInfluence = 0
 	g.CanvasSize = Vector2.new(64, 64)
@@ -260601,11 +260735,13 @@ return AttackFx
 --   * Music (client/SoundFx layers): my fight sets the "Battle" layer (Net.Music: at Start, End and Cleanup; a won
 --     Champion Ring round keeps it until the next round; a dungeon room keeps the Dungeon track, its boss room plays
 --     Battle); a won fight's result plays SoundFx "Reward" with the winners' cheer.
---   * The player's CHARACTER is the fighter's body (B1): my fighter (High) is drawn at the shoulder offset (1.8, 0.5,
---     0.6) of the SERVER fighter position, blended toward the character root while the two are within 2 studs and
---     following the server position beyond (lerp 0.35 per 60 Hz frame), so what looks in reach is in reach. My two
---     helpers (Low) hover behind me at (-2, 1.2, 2) / (2, 1.2, 2), fly to the fighter on a Buff (0.6 s) and trade
---     places with it on a Swap (0.5 s). Other players' helpers are not drawn (~1 unit per player in a 16-raid).
+--   * The player's CHARACTER is the fighter's body (B1): my fighter (High) is drawn at the SERVER fighter position (lerp
+--     0.35 per 60 Hz frame), so what looks in reach is in reach. (hc-pets1, owner word 68) My pets keep a small clear
+--     distance from my body, measured from their edge (client/PetSpace, Config.Pets.Space): the fighter with nobody to
+--     fight rests right of me, a little ahead (a fighting one I stand on is moved at most FightShift); my two helpers (Low)
+--     hover at my sides as the camera sees me (PetSpace.View), fly to the fighter on a Buff (0.6 s) and trade places with it
+--     on a Swap (0.5 s).
+--     In the Dungeon every player's pets are drawn smaller (Config.Pets.Dungeon; looks only). Other players' helpers are not drawn (~1 unit per player in a 16-raid).
 --   * Enemies wind up visibly: Winding plays a crouch + a brief yellow Highlight (the dash cue), their list row flashes
 --     "!"; "DODGED!" (cyan) on Hit.miss; wave 6: a Parry shows "PARRY!" (gold) + a gold ring and flash on the pet (Low:
 --     the callout only) and its parried Hit (miss + parry) no DODGED!; the drawn dash follows the event's dir (the
@@ -260748,6 +260884,7 @@ local Mods = {
 	UiGate = nil, -- client/UiGate (lazy: Input.GateOpen)
 	Settings = nil, -- client/ClientSettings (lazy: Me.ShakeScale)
 	State = optional(Client, "State", 5),
+	Space = require(Client:WaitForChild("PetSpace")), -- (hc-pets1) the gap between a player and their pets, the Dungeon's pet size
 	Tycoon = optional(Shared, "TycoonCatalog"),
 	Voxel = optional(Shared, "Voxel"),
 	Mesh = nil, -- shared/MeshLibrary (lazy: Units.FxMesh); false = unavailable
@@ -260930,8 +261067,17 @@ local K = {
 	SHOULDER = Vector3.new(1.8, 0.5, 0.6), -- the fighter's offset from the character (right, up, back)
 	BLEND_DIST = 2, -- within this many studs the drawn fighter blends toward the character root
 	FOLLOW_LERP = 0.35, -- per 60 Hz frame toward the server position beyond BLEND_DIST
-	HELPER_A = Vector3.new(-2, 1.2, 2),
-	HELPER_B = Vector3.new(2, 1.2, 2),
+	-- (hc-pets1, owner word 68) where my pets that do not fight stand: degrees from the way my camera looks (+ = right), their
+	-- edge Config.Pets.Space.Gap clear of my body whatever their size (was fixed spots 2.8 studs from my middle, inside me)
+	HELPER_A = -pi * 100 / 180, -- my two helpers: left and right, a little back
+	HELPER_B = pi * 100 / 180,
+	HELPER_UP = 1.2, -- studs over the root
+	FIGHTER_SIDE = pi * 36 / 180, -- my fighter with nobody to fight: right, a little ahead
+	REST_CARRY = 0.85, -- the share of my own steps they take with me at once (the rest they catch up): I do not run into them
+	REST_FACE = 5, -- 1/s: how fast they turn to where I look (a long tail that whips round would push its pet away from me)
+	REST_LERP = 0.15, -- per 60 Hz frame toward their places
+	SHIFT_RATE = 4, -- 1/s: how fast a fighter's room changes between resting and fighting
+	SNAP_DIST = 35, -- studs: after a teleport my pets are there at once
 	BUFF_FLY = 0.6, -- a helper flies to the fighter and back on its Buff
 	SWAP_TIME = 0.5, -- fighter and helper trade places
 	DASH_TIME = 0.35, -- the drawn PET dash (dungeon fixes decision 5): out and back along the Dash event's direction
@@ -261760,6 +261906,7 @@ end
 local function newNumber()
 	local gui = make("BillboardGui", {
 		Name = "BattleNumber",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Size = UDim2.fromOffset(240, 64),
 		AlwaysOnTop = true,
 		LightInfluence = 0,
@@ -261898,6 +262045,7 @@ end
 function Fx.NewTotal()
 	local gui = make("BillboardGui", {
 		Name = "DamageTotal",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Size = UDim2.fromOffset(220, K.TOTAL_H + 8),
 		AlwaysOnTop = true,
 		LightInfluence = 0,
@@ -262430,6 +262578,12 @@ function Units.Remove(B, id)
 	if B.boss == u then
 		B.boss = nil
 	end
+	for i, w in ipairs(B.walls or {}) do
+		if w == u.wall then
+			table.remove(B.walls, i) -- (hc-pets1: its place is free)
+			break
+		end
+	end
 	Atk.Cancel(u.id) -- its own attack effects and its pose end with it
 	Units.Destroy(u)
 end
@@ -262440,6 +262594,7 @@ local function addBar(u, adornee, height)
 	local w, h = Theme.ScaledSize(74, 50), Theme.ScaledSize(11, 8)
 	local gui = make("BillboardGui", {
 		Name = "HpBar",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Adornee = adornee,
 		Size = UDim2.fromOffset(w, h),
 		StudsOffset = Vector3.new(0, height, 0),
@@ -262531,7 +262686,19 @@ local function buildUnit(B, u)
 		local c = elementColor((B.Dungeon and B.Dungeon.Element) or u.element)
 		wild = { Tint = Theme.Darken(c, 0.35), Eyes = Theme.Lighten(c, 0.15) }
 	end
-	local model = PetBuilder.Build(def, { Scale = K.PET_SCALE * u.scale, Detail = detail, Evolved = u.evo > 0 and u.evo or nil, Wild = wild })
+	-- (hc-pets1, owner word 69) a player's pets are drawn smaller in the Dungeon (Config.Pets.Dungeon); enemies are not
+	local scale = K.PET_SCALE * u.scale
+	local id = tostring(u.info.key or u.info.petId) .. "|" .. u.evo
+	if B.Mode == "Dungeon" and type(u.owner) == "number" then
+		if not Mods.Space.Known(id) then
+			local probe = PetBuilder.Build(def, { Scale = 1, Detail = "Low", Evolved = u.evo > 0 and u.evo or nil })
+			Mods.Space.Look(id, probe, 1)
+			probe:Destroy()
+		end
+		scale = Mods.Space.RunScale(Mods.Space.Known(id).Big, scale)
+	end
+	local model = PetBuilder.Build(def, { Scale = scale, Detail = detail, Evolved = u.evo > 0 and u.evo or nil, Wild = wild })
+	u.look, u.drawScale = type(u.owner) == "number" and Mods.Space.Look(id, model, scale) or nil, scale
 	local root = model.PrimaryPart or model:FindFirstChild("Body")
 	if not root or not root:IsA("BasePart") then
 		model:Destroy()
@@ -262895,6 +263062,9 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 		oy = oy - 0.35 -- the wind-up crouch (Winding: the dash cue; AttackFx shows its held Windup pose instead)
 	end
 	local cf = worldFrame(B, x + ox, (u.centerY or 1.5) + bob + oy, z + oz, u.yaw)
+	if type(u.owner) == "number" then
+		cf = Units.Keep(u, worldPoint(B, x, 0, z), cf, now, dt)
+	end
 	local pose, body = Atk.PoseOf(u, now, down, false, animate, cf.Position)
 	if body then
 		cf = cf * body
@@ -263130,7 +263300,7 @@ function Units.UpdateStatus(B, u, now, cf)
 			end
 			u.icePart = p
 		end
-		local r = (u.radius or 1.8) * 0.75 * K.PET_SCALE * 0.6
+		local r = (u.radius or 1.8) * 0.75 * (u.drawScale and u.drawScale / u.scale or K.PET_SCALE) * 0.6
 		for _, c in ipairs(p:GetChildren()) do
 			local a = c:GetAttribute("Angle") or 0
 			c.CFrame = cf * CFrame.new(cos(a) * r, -h * 0.25, sin(a) * r) * CFrame.Angles(0.35 * cos(a), a, 0.35 * sin(a))
@@ -263193,7 +263363,8 @@ local function unitCenter(B, u)
 		return u.drawn -- my fighter / helpers are drawn at my character, not at the server spot
 	end
 	local y = u.isBoss and (u.height or 20) * 0.55 or (u.centerY or 1.5)
-	return worldPoint(B, u.x, y, u.z)
+	local p = worldPoint(B, u.x, y, u.z)
+	return u.keepX and p + Vector3.new(u.keepX, 0, u.keepZ) or p
 end
 
 ----------------------------------------------------------------------
@@ -263220,9 +263391,103 @@ local function lerpShare(perFrame, dt)
 	return 1 - (1 - perFrame) ^ (clamp(dt, 0, 0.25) * 60)
 end
 
--- where my fighter is drawn: the shoulder of the SERVER fighter position (x, z), blended toward the character root
--- while the two are within BLEND_DIST studs (so what looks in reach IS in reach); returns the target and the share
-function Me.FighterTarget(B, u, x, z)
+-- (hc-pets1) the place beside me where a pet that does not fight rests: `angle` from the way my camera looks, its
+-- edge Space.Gap clear of my body, turned away from a wall. -> the way there (x, z, a unit vector), the studs
+function Me.Rest(B, u, root, angle, now, dt)
+	local S = Mods.Space
+	if B.headAt ~= now then
+		B.headAt = now
+		B.view = B.view or {}
+		S.View(B.view, dt)
+	end
+	local a = B.view.Yaw - angle * B.view.Side
+	local dx, dz = -sin(a), -cos(a)
+	local k = u.drawScale or 1
+	local reach = S.BODY + Config.Pets.Space.Gap + (u.look and S.Edge(u.look.Edge, u.wyaw or 0, -dx, -dz, k) or 2.5)
+	if not u.wall then
+		u.wall = {}
+		B.walls = B.walls or {}
+		B.walls[#B.walls + 1] = u.wall
+	end
+	if not St.wallParams then
+		St.wallParams = RaycastParams.new()
+		St.wallParams.FilterType = Enum.RaycastFilterType.Exclude
+		St.wallParams.RespectCanCollide = true
+	end
+	if now >= (u.wall.At or 0) then
+		St.wallParams.FilterDescendantsInstances = { root.Parent, B.folder }
+	end
+	local turn, out = S.Turn(u.wall, now, dt, root.Position, dx, dz, reach, u.look and u.look.Half * k or 2, St.wallParams, B.walls, B.view.Yaw)
+	if turn ~= 0 then
+		local c, s = cos(turn), sin(turn)
+		dx, dz = dx * c - dz * s, dx * s + dz * c
+	end
+	return dx, dz, reach + out
+end
+
+-- the server's word that this fighter fights (Engage); before its first one: it has a target
+function Me.Engaged(u)
+	if u.engaged == nil then
+		return u.target ~= nil
+	end
+	return u.engaged
+end
+
+-- how far a fighter the server has `d` studs from its player is drawn off its real spot: out to its rest distance while it
+-- waits, at most Space.FightShift while it fights (what looks in reach is in reach), easing between the two
+function Me.Shift(u, d, reach, dt)
+	local want = Me.Engaged(u) and Config.Pets.Space.FightShift or reach
+	u.shift = u.shift and u.shift + (want - u.shift) * (1 - exp(-K.SHIFT_RATE * dt)) or want
+	return clamp(reach - d, 0, u.shift)
+end
+
+-- point p of my pet u, put out to Space.Min from my body when nearer (at most to `cap` studs from my middle)
+function Me.KeepOff(u, p, rp, cap)
+	local S = Mods.Space
+	local dx, dz = p.X - rp.X, p.Z - rp.Z
+	local d = sqrt(dx * dx + dz * dz)
+	if d < 1e-3 then
+		dx, dz, d = 1, 0, 1
+	end
+	local need = S.BODY + Config.Pets.Space.Min + (u.look and S.Edge(u.look.Edge, u.wyaw or 0, -dx / d, -dz / d, u.drawScale) or 2.5)
+	local x, z = S.Push(p.X, p.Z, rp.X, rp.Z, cap and min(need, cap) or need, dx / d, dz / d)
+	return Vector3.new(x, p.Y, z)
+end
+
+-- another player's fighter is drawn clear of its player in the same way: cf moved by an eased offset. at = the server's spot
+function Units.Keep(u, at, cf, now, dt)
+	if now >= (u.keepAt or 0) then
+		u.keepAt = now + 0.5
+		local plr = Players:GetPlayerByUserId(u.owner)
+		local char = plr and plr.Character
+		u.keepRoot = char and char:FindFirstChild("HumanoidRootPart") or nil
+	end
+	local root = u.keepRoot
+	local wx, wz = 0, 0
+	if root and root.Parent and u.look then
+		local rcf = root.CFrame
+		local dx, dz = at.X - rcf.X, at.Z - rcf.Z
+		local d = sqrt(dx * dx + dz * dz)
+		if d < 14 then
+			local S = Mods.Space
+			local lv, rv, face = rcf.LookVector, rcf.RightVector, cf.LookVector
+			local k = max(0, 1 - d / K.BLEND_DIST) * 2 -- (standing on its player: to the right, a little ahead)
+			local ux, uz = dx + (rv.X + lv.X) * k, dz + (rv.Z + lv.Z) * k
+			local m = max(1e-3, sqrt(ux * ux + uz * uz))
+			ux, uz = ux / m, uz / m
+			local reach = S.BODY + Config.Pets.Space.Gap + S.Edge(u.look.Edge, atan2(-face.X, -face.Z), -ux, -uz, u.drawScale)
+			local out = d + Me.Shift(u, d, reach, dt)
+			wx, wz = rcf.X + ux * out - at.X, rcf.Z + uz * out - at.Z
+		end
+	end
+	local e = u.keepX and 1 - exp(-10 * dt) or 1
+	u.keepX, u.keepZ = (u.keepX or 0) + (wx - (u.keepX or 0)) * e, (u.keepZ or 0) + (wz - (u.keepZ or 0)) * e
+	return cf + Vector3.new(u.keepX, 0, u.keepZ)
+end
+
+-- where my fighter is drawn: the SERVER fighter position (x, z), moved out from my body (Me.Shift); while it stands on me
+-- (within BLEND_DIST studs) at its rest side and my shoulder's height. Returns the target and the share
+function Me.FighterTarget(B, u, x, z, now, dt)
 	local server = worldPoint(B, x, u.centerY or 1.5, z)
 	local root = Me.Root()
 	if not root then
@@ -263230,33 +263495,52 @@ function Me.FighterTarget(B, u, x, z)
 	end
 	local rcf = root.CFrame
 	local rp = rcf.Position
-	local dx, dz = rp.X - server.X, rp.Z - server.Z
+	local dx, dz = server.X - rp.X, server.Z - rp.Z
 	local d = sqrt(dx * dx + dz * dz)
-	local ax, az, share = server.X, server.Z, K.FOLLOW_LERP
-	local k = 0
-	if d <= K.BLEND_DIST then
-		k = 1 - d / K.BLEND_DIST
-		ax, az = server.X + dx * k, server.Z + dz * k
-		share = 0.6
+	local k = max(0, 1 - d / K.BLEND_DIST)
+	if d > 16 then
+		-- (hc-pets1) out there it needs no room from me, and its place beside me is free for the others
+		if u.wall then
+			u.wall.X, u.wall.At = nil, nil
+		end
+		u.shift = nil
+		return server, K.FOLLOW_LERP, rcf, d
 	end
-	-- bug #22: the shoulder offset (and the character's height) fade with the blend share: at my side the pet sits on
-	-- the shoulder as before; 2+ studs out (an ENGAGED pet fighting) it is drawn where the server has it
-	local offW = rcf:VectorToWorldSpace(K.SHOULDER)
-	local off = offW * k
-	local y = server.Y + (rp.Y + offW.Y - server.Y) * k -- (the shoulder height scaled by k once, not k^2)
-	return Vector3.new(ax + off.X, y, az + off.Z), share, rcf, d
+	-- (hc-pets1) the way out: where the server has it, seen from me; on my own spot its rest side
+	local rx, rz, reach = Me.Rest(B, u, root, K.FIGHTER_SIDE, now, dt)
+	if u.engaged then
+		u.wall.X = nil -- (it fights: its place is free for a helper that has to leave a wall)
+	end
+	local ux, uz = dx + rx * 2 * k, dz + rz * 2 * k
+	if not Me.Engaged(u) then
+		-- with nobody to fight it keeps its side also while I run (the server's follow trails behind me); from farther out it
+		-- comes back the straight way
+		local w = clamp((8 - d) / 4, 0, 1)
+		local far = (1 - w) / max(d, 1e-3)
+		ux, uz = dx * far + rx * w, dz * far + rz * w
+	end
+	local m = sqrt(ux * ux + uz * uz)
+	if m < 1e-3 then
+		ux, uz, m = rx, rz, 1
+	end
+	local out = (d + Me.Shift(u, d, reach, dt)) / m
+	-- bug #22: my height fades with the blend share: 2+ studs out (an ENGAGED pet fighting) it flies where the server has it
+	local y = server.Y + (rp.Y + K.SHOULDER.Y - server.Y) * k
+	return Vector3.new(rp.X + ux * out, y, rp.Z + uz * out), k > 0 and 0.6 or K.FOLLOW_LERP, rcf, d
 end
 
--- a helper's spot behind me (index 1 / 2 = HELPER_A / HELPER_B); without a character behind the drawn fighter
-function Me.HelperSpot(B, index)
-	local off = (index == 2) and K.HELPER_B or K.HELPER_A
+-- a helper's spot at my side (index 1 / 2 = HELPER_A / HELPER_B); without a character beside the drawn fighter
+function Me.HelperSpot(B, u, index, now, dt)
+	local side = (index == 2) and K.HELPER_B or K.HELPER_A
 	local root = Me.Root()
 	if root then
-		return root.CFrame:PointToWorldSpace(off)
+		local rp = root.Position
+		local dx, dz, reach = Me.Rest(B, u, root, side, now, dt)
+		return Vector3.new(rp.X + dx * reach, rp.Y + K.HELPER_UP, rp.Z + dz * reach)
 	end
 	local f = B.fighterId and B.units[B.fighterId]
 	local base = (f and f.drawn) or worldPoint(B, 0, 2, 0)
-	return base + Vector3.new(off.X, off.Y - 0.5, off.Z)
+	return base + Vector3.new(sin(side) * 5, 0.7, 2)
 end
 
 -- the bench index (1 / 2) of my helper u, in slot order
@@ -263352,9 +263636,9 @@ function Me.Draw(B, u, now, dt, x, z)
 	local isFighter = u.id == B.fighterId or (B.fighterId == nil and not u.benched)
 	local target, share, rcf, blendD
 	if isFighter then
-		target, share, rcf, blendD = Me.FighterTarget(B, u, x, z)
+		target, share, rcf, blendD = Me.FighterTarget(B, u, x, z, now, dt)
 	else
-		target, share = Me.HelperSpot(B, Me.HelperIndex(B, u)), 0.25
+		target, share = Me.HelperSpot(B, u, Me.HelperIndex(B, u), now, dt), K.REST_LERP
 		-- a Buff: fly to the fighter and back (BUFF_FLY)
 		if u.flyAt then
 			local p = (now - u.flyAt) / K.BUFF_FLY
@@ -263379,8 +263663,21 @@ function Me.Draw(B, u, now, dt, x, z)
 			share = 1
 		end
 	end
+	local mine = Me.Root()
+	local rp = mine and mine.Position
+	local waits = not isFighter or (blendD ~= nil and blendD <= 16 and not Me.Engaged(u))
+	if u.drawn and u.rootAt and rp and waits then
+		-- (hc-pets1) a waiting pet comes along with my own step, so it neither falls back nor is run into
+		local by = rp - u.rootAt
+		if by.Magnitude < K.SNAP_DIST then
+			u.drawn = u.drawn + Vector3.new(by.X, 0, by.Z) * K.REST_CARRY
+		end
+	end
+	u.rootAt = rp
 	if not u.drawn then
-		u.drawn = (isFighter and Me.SeedFromFollower(B, u, target)) or target
+		u.drawn = Me.SeedFromFollower(B, u, target) or target
+	elseif (target - u.drawn).Magnitude > K.SNAP_DIST then
+		u.drawn = target
 	else
 		u.drawn = u.drawn:Lerp(target, lerpShare(share, dt))
 	end
@@ -263403,7 +263700,11 @@ function Me.Draw(B, u, now, dt, x, z)
 	end
 	u.wyaw = u.wyaw or (want or 0)
 	if want and u.state ~= S_STUNNED then
-		u.wyaw = u.wyaw + wrapAngle(want - u.wyaw) * (1 - exp(-K.FACE_RATE * dt))
+		u.wyaw = u.wyaw + wrapAngle(want - u.wyaw) * (1 - exp(-(waits and K.REST_FACE or K.FACE_RATE) * dt))
+	end
+	-- (hc-pets1) on its way it never comes nearer to me than Space.Min (a fighting pet: than its own spot)
+	if rp then
+		u.drawn = Me.KeepOff(u, u.drawn, rp, not waits and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil)
 	end
 	-- the server's lunges (Hit events only: the pet attacks by itself, nothing is predicted) / hops / recoils and the
 	-- pet's dash (zone-local -> world)
@@ -263709,7 +264010,7 @@ function Me.ScreenFx()
 	if not pg then
 		return nil
 	end
-	local gui = make("ScreenGui", { Name = "NimbusBattleFx", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = K.DISPLAY_ORDER - 3 })
+	local gui = make("ScreenGui", { Name = "NimbusBattleFx", ZIndexBehavior = Enum.ZIndexBehavior.Sibling, ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = K.DISPLAY_ORDER - 3 })
 	local edges = {}
 	-- { position, size, gradient rotation (0 = opaque at the left) }: 9% of the height / 6% of the width deep
 	for i, e in ipairs({
@@ -266088,6 +266389,10 @@ end
 -- bug #22: my pet leaves me to fight (the server's engage rule): the arrival hop = "it goes"; nothing else (no parts,
 -- the same on Low graphics); another player's pet just moves with its snapshots
 Handlers[EV.Engage or "Engage"] = function(B, ev)
+	local e = B.units[tonumber(ev.unit) or -1]
+	if e then
+		e.engaged = ev.on == true -- (hc-pets1: Me.Shift, any player's fighter)
+	end
 	if ev.on ~= true or not B.fighterId or tonumber(ev.unit) ~= B.fighterId then
 		return
 	end
@@ -273392,6 +273697,7 @@ function Ring.Tag(B, u, root, h)
 	local w = floor(min(Theme.ScaledSize(300, 220), textWidth(name, px) + Theme.ScaledSize(30, 22)))
 	local gui = make("BillboardGui", {
 		Name = "ChampionTag",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Adornee = root,
 		Size = UDim2.fromOffset(w, cardH + 2 * (th + gap)),
 		StudsOffset = Vector3.new(0, h, 0),
@@ -274081,7 +274387,8 @@ function Ring.TakeModels(B)
 	for _, u in pairs(B.mine) do
 		local key = u.info and u.info.key
 		if type(key) == "string" and u.model and not u.failed and out[key] == nil then
-			out[key] = { model = u.model, root = u.root, height = u.height, centerY = u.centerY, rigid = u.rigid, card = u.card, evo = u.evo, x = u.x, z = u.z, yaw = u.yaw }
+			out[key] = { model = u.model, root = u.root, height = u.height, centerY = u.centerY, rigid = u.rigid, card = u.card, evo = u.evo, x = u.x, z = u.z, yaw = u.yaw,
+				look = u.look, drawScale = u.drawScale } -- (hc-pets1: the edge and the drawn size go with the model)
 			u.model, u.root, u.card = nil, nil, nil
 			out[key].model.Parent = nil
 		end
@@ -274096,6 +274403,7 @@ function Ring.GiveModels(B, carry)
 		if c and c.evo == u.evo and not u.model then
 			carry[key] = nil
 			u.model, u.root, u.height, u.centerY, u.rigid, u.card = c.model, c.root, c.height, c.centerY, c.rigid, c.card
+			u.look, u.drawScale = c.look, c.drawScale
 			u.x, u.z, u.yaw, u.seen = c.x, c.z, c.yaw, false
 			u.folder = B.folder
 			u.model.Name = "Unit_" .. tostring(u.id)
@@ -275891,7 +276199,7 @@ function Units.UpdateLock(B, u, auto)
 	if not gui or not gui.Parent then
 		local anchor = make("Part", { Name = "LockAnchor", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
 			CastShadow = false, Transparency = 1, Size = Vector3.new(0.2, 0.2, 0.2) }, B.folder)
-		gui = make("BillboardGui", { Name = "LockMark", Adornee = anchor, AlwaysOnTop = true, LightInfluence = 0, MaxDistance = K.BAR_DISTANCE,
+		gui = make("BillboardGui", { Name = "LockMark", ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Adornee = anchor, AlwaysOnTop = true, LightInfluence = 0, MaxDistance = K.BAR_DISTANCE,
 			ResetOnSpawn = false, Enabled = false }, anchor)
 		local box = make("Frame", { Name = "Box", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -K.LOCK_TAG_H - 4) }, gui)
 		for i, c in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
@@ -283018,6 +283326,7 @@ local function spawnFloat(cfg)
 
 	local board = Instance.new("BillboardGui")
 	board.Name = "NC_FloatText"
+	board.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	board.Adornee = anchor
 	board.AlwaysOnTop = true
 	board.LightInfluence = 0
@@ -284981,6 +285290,7 @@ local function nameTag(model, def, stage, top)
 	end
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "DevPetTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(math.floor(K.TAG_W * k), math.floor(K.TAG_H * k))
 	gui.StudsOffsetWorldSpace = Vector3.new(0, top + 1.4, 0)
 	gui.AlwaysOnTop = false
@@ -299727,6 +300037,7 @@ function G.newLabel()
 	anchor.Transparency = 1
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "ScoopPop"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.LightInfluence = 0
 	gui.AlwaysOnTop = true
 	gui.MaxDistance = 120
@@ -301397,6 +301708,7 @@ function P.build(rec)
 	-- opaque face); the card sized from the measured name. The rounded see-through ink plate went.
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "PortalName"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.LightInfluence = 0
 	gui.AlwaysOnTop = false
 	gui.MaxDistance = 120
@@ -322965,6 +323277,11 @@ local STRIP_FORMS = {
 		-- (the last: a raid's strip at 640 x 360, stopped short of DASH beside it, read "DASH out of the...")
 		return { key .. " out of glowing circles!", key .. " out of the circles!", key .. " out of circles!" }
 	end },
+	-- (hc-battle1, owner decision 66) BattleService's Raid.closedFor: "You beat the boss! Come back in 19:32." The time is the
+	-- news: every form keeps it
+	{ "^You beat the boss! Come back in (%d+:%d%d)%.", function(left)
+		return { "You beat the boss! Come back in " .. left .. ".", "Come back in " .. left .. ".", "Back in " .. left .. "." }
+	end },
 }
 -- (playtest 2026-11-28 C7) the live game panels the toast column keeps off: { ScreenGui, panel } (the dungeon's run card
 -- and its phone chip with Leave, the ring's between-round card, the battle HUD's top card, enemy list and keys, the menu
@@ -330695,6 +331012,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local PetCatalog = require(Shared:WaitForChild("PetCatalog"))
 local PetBuilder = require(Shared:WaitForChild("PetBuilder"))
+local PetSpace = require(script.Parent.Parent:WaitForChild("PetSpace")) -- (hc-pets1) the gap to the player, the Dungeon's size
 -- Phase 2 pet keys (tiers + hybrids); without the module plain pet ids keep working through PetCatalog
 local PetKeys = nil
 do
@@ -330813,12 +331131,25 @@ local PITCH_GAIN = 0.0125 -- radians of nose-down pitch per stud/second of forwa
 -- slots come from the measured model widths (PetController.FormationFor), a camera channel keeps every pet off the
 -- owner's centre line, and a 2-pass separation after the filter keeps pets apart from each other and the owner.
 local F5 = {
-	OWNER_R = 1.5, -- the owner as a horizontal circle (studs)
+	OWNER_R = Config.Pets.Space.Body, -- the owner as a horizontal circle (studs)
 	GAP_OWNER = 2.5, -- studs between the owner circle and the front row
 	GAP_PET = 1.0, -- studs between the right-hand pet and the one behind it
 	CHANNEL = 1.2, -- no pet within this many studs of the owner's centre line (the camera sees the player)
 	DIAG = 0.35, -- the front row tucks in by this share of the smaller half width
-	SEP_GAP = 0.4, -- studs the separation keeps between two pets / a pet and the owner
+	SEP_GAP = Config.Pets.Space.Pets, -- studs the separation keeps between two pets
+	-- (hc-pets1) in a dungeon run the pets walk at the owner's sides (mine: from the way my camera looks, PetSpace.View, so none
+	-- comes between the camera and me; another player's: from their front), out of the middle of the small rooms'
+	-- picture: the biggest right, another left, a third left beside that one, a little ahead so it stays in the picture
+	RUN_ANGLE = math.rad(100),
+	RUN_ANGLE_OUT = math.rad(80),
+	RUN_UP = 1.1, -- studs over the root there (about chest height)
+	RUN_HEAD = 5, -- 1/s: there the pets turn with the owner's look, also while they walk
+	RUN_LEAD = 0.2, -- s of the owner's velocity (LEAD_H elsewhere): they keep at the sides, else they fall back toward the camera
+	RUN_HOLD = 0.8, -- s after a run ended before the pets grow back (Again / Next floor starts the next run by then)
+	SIZE_RATE = 4, -- 1/s: how fast the drawn size changes
+	SIZE_QUICK = 12, -- ... when a pet has to get out of the way (a tight place, the camera)
+	WAITS = 0.04, -- the size of a pet that waits out of the picture (a tight place with no room for it)
+	SIZE_STEP = 0.03, -- ... drawn in steps of this much of the built size (Model:ScaleTo touches every part)
 	DEFAULT_W = 3.2, -- width of a pet whose model is not measured yet (the stage-0 median)
 	UP = { -- studs above the HumanoidRootPart per slot (n pets): about head height, the back pet a little higher
 		[1] = { 2.3 },
@@ -330849,7 +331180,7 @@ local P4K = {
 -- bug batch 2 #7 (the player: "when a player sits on [a bench] the pets sit on the ground"): the settle-while-sitting
 -- tuning and helpers. The pose numbers are HomeFx's nap pose (G.LIE_ANGLE, G.SLEEP_ANIM), copied: HomeFx is not required.
 local SIT = {
-	AHEAD = 2.2, -- studs from the owner's root to the near edge of a pet (its centre: AHEAD + r, ~3-4 studs)
+	AHEAD = 3.2, -- studs from the owner's root to the near edge of a pet (hc-pets1: was 2.2, 0.7 from the knees)
 	GAP = 0.5, -- studs between two pets of the row
 	LIE_ANGLE = 1.35, -- HomeFx G.LIE_ANGLE: radians a resting pet rolls onto its side
 	ANIM_FLAP = 0.15, -- HomeFx G.SLEEP_ANIM = { Flap = 0.15 }
@@ -331016,19 +331347,80 @@ local function assignSlots(f)
 	local n = f.n
 	local widths = {}
 	for i = 1, n do
-		widths[i] = f.pets[i].width or F5.DEFAULT_W
+		local p = f.pets[i]
+		local room = f.tight and Config.Pets.Dungeon.Tight or Config.Pets.Space
+		p.gap, p.min = room.Gap, room.Min
+		widths[i] = (f.tight and P4.radius(p) * 2 or p.width or F5.DEFAULT_W) * PetController.SizeFor(f, p)
 	end
-	local slots = formationFor(widths)
+	local slots = f.small and PetController.RunFormation(f, widths) or formationFor(widths)
 	local ups = F5.UP[n]
 	for i = 1, n do
 		local p = f.pets[i]
 		local s = slots[i]
 		p.slot = i
 		p.side, p.back, p.ahead = s[1], s[2], 0
-		p.up = (ups and ups[i]) or (1.9 + (i % 3) * 0.5)
-		p.r = (p.width or F5.DEFAULT_W) / 2
+		p.up = f.small and F5.RUN_UP or (ups and ups[i]) or (1.9 + (i % 3) * 0.5)
+		p.r = widths[i] / 2
 		p.rateH = F5.RATE_H + F5.RATE_STEP * (i - 1)
 	end
+end
+
+-- (hc-pets1) the size pet p is meant to be drawn at, x its built one: smaller in a dungeon run, smaller still in a tight place
+function PetController.SizeFor(f, p)
+	if not f.small or not p.big then
+		return 1
+	end
+	local k = PetSpace.RunScale(p.big)
+	return f.tight and math.min(k, Config.Pets.Dungeon.Tight.Biggest / 2 / P4.radius(p)) or k
+end
+
+-- how far pet p reaches from its middle at its built size
+function P4.radius(p)
+	return math.max(p.half or p.r, (p.big or 0) / 2)
+end
+
+-- (hc-pets1) the slots in a dungeon run (F5.RUN_ANGLE), like formationFor's: { { side, back }, ... }
+function PetController.RunFormation(f, widths)
+	local byWidth, out = {}, {}
+	for i = 1, #widths do
+		byWidth[i] = i
+	end
+	table.sort(byWidth, function(a, b)
+		if widths[a] ~= widths[b] then
+			return widths[a] > widths[b]
+		end
+		return a < b
+	end)
+	local last = {} -- [side] = its outermost pet so far
+	for k, i in ipairs(byWidth) do
+		local p = f.pets[i]
+		local sign = (k == 1 or k % 2 == 0 and k > 3) and 1 or -1
+		p.r = widths[i] / 2
+		p.runAngle, p.runIn = sign * (last[sign] and F5.RUN_ANGLE_OUT or F5.RUN_ANGLE), last[sign]
+		last[sign] = p
+		local x, z = P4.runPlace(p, 0, 1)
+		out[i] = { x, z }
+	end
+	return out
+end
+
+-- ... and pet p's way from the owner to its slot there, now: `yaw` = the way it counts from, side = -1: mirrored. Its edge
+-- toward the owner stays Space.Gap clear however the two turn; a third pet stands outside the one beside the owner (runIn).
+-- tight: all at one distance, PetSpace.Turn finds the free ones
+function P4.runPlace(p, yaw, side, tight)
+	local a = yaw - p.runAngle * side
+	local ux, uz = -sin(a), -cos(a)
+	if tight then
+		local reach = F5.OWNER_R + p.gap + p.r
+		return ux * reach, uz * reach, reach
+	end
+	local reach = F5.OWNER_R + p.gap + (p.edge and PetSpace.Edge(p.edge, p.yaw, -ux, -uz, p.k) or p.r)
+	local q = p.runIn
+	if q then
+		local _, _, inner = P4.runPlace(q, yaw, side)
+		reach = math.max(reach, inner + q.r + F5.SEP_GAP + p.r)
+	end
+	return ux * reach, uz * reach, reach
 end
 
 ----------------------------------------------------------------------
@@ -331046,6 +331438,12 @@ local function newPetRecord(def, key)
 		back = 1,
 		ahead = 0,
 		lift = 0, -- extra hover for tall pets
+		-- (hc-pets1) the pet's real outline (PetSpace.Outline, at the built size), the size it is drawn at x the built one
+		-- (< 1 only in a dungeon run), and its turn away from a wall (PetSpace.Turn's own table)
+		edge = nil,
+		k = 1,
+		shown = 1,
+		wall = {},
 		-- Phase 4
 		key = key or def.Id,
 		infoIndex = 0, -- position of the key in EquippedPets (EquippedInfo uses the same order)
@@ -331165,6 +331563,9 @@ local function buildModel(f, p)
 	end
 	h = h or 2.7
 	p.height = h
+	local okLook, look = pcall(PetSpace.Look, hkey, model, BUILD_OPTS.Scale)
+	p.edge, p.big, p.half = okLook and look.Edge or nil, okLook and look.Big or nil, okLook and look.Half or nil
+	p.shown = 1 -- (a fresh model has its built size: P4.fitSize draws it at p.k before the next frame)
 	-- bug batch 2 #7: the lying low point, measured on the fresh model (wings / tail at rest), once per key|stage
 	local lo = SIT.lows[hkey]
 	if lo == nil then
@@ -331234,6 +331635,11 @@ local function newFollower(player)
 		conns = {},
 		index = 0,
 		downed = false,
+		small = false, -- (hc-pets1) the pets are drawn at their dungeon size (P4.runSize)
+		view = {}, -- (hc-pets1: PetSpace.View, my own pets)
+		tight = false, -- (hc-pets1) in a run: a tight place (PetSpace.Tight, its table: narrow)
+		narrow = {},
+		smallUntil = 0,
 		established = false,
 		-- bug batch 2 #7: the owner's Humanoid and the sitting row (SIT)
 		hum = nil,
@@ -331457,6 +331863,10 @@ local function applyEquipped(f)
 	end
 	f.pets = pets
 	f.n = #pets
+	f.walls = { Tight = f.tight, Other = not f.isLocal }
+	for i = 1, #pets do
+		f.walls[i] = pets[i].wall
+	end
 	assignSlots(f)
 	P4.refreshFollower(f)
 end
@@ -331820,6 +332230,157 @@ function P4.refreshFollower(f)
 	end
 end
 
+-- (hc-pets1) the pets' drawn size: smaller while the owner is in a dungeon run (the attribute alone decides, so a win, a loss,
+-- Quit, a death, a lost friend and a restart all end up right), easing both ways; RUN_HOLD bridges two runs
+function P4.runSize(f, now)
+	local small = PetSpace.InRun(f.player)
+	if small then
+		f.smallUntil = now + F5.RUN_HOLD
+	elseif now < f.smallUntil then
+		small = f.small
+	end
+	if small ~= f.small then
+		f.small = small
+		assignSlots(f)
+	end
+end
+
+-- the rays' filter: everything solid but the owner and the pets (in a run: but every player, a party stands close together)
+function P4.wallParams(f)
+	local params = SIT.params
+	if not params then
+		params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.RespectCanCollide = true
+		SIT.params = params
+	end
+	local skip = { petsFolder, f.char }
+	for i = 1, f.small and followerCount or 0 do
+		skip[#skip + 1] = order[i].char
+	end
+	params.FilterDescendantsInstances = skip
+	return params
+end
+
+-- (hc-pets1) a tight place (a corridor, its door): the pets are smaller still and stand closer
+function P4.runTight(f, now, rootPos)
+	local q = f.narrow
+	local tight = false
+	if f.small and (f.isLocal or f.dist <= LOD_MID) then
+		tight = PetSpace.Tight(q, now, rootPos, f.vx, f.vz, now >= (q.At or 0) and P4.wallParams(f) or SIT.params)
+	else
+		q.At, q.Until = nil, nil
+	end
+	f.walls.Vx, f.walls.Vz = f.vx, f.vz
+	if tight ~= f.tight then
+		f.tight = tight
+		f.walls.Tight = tight
+		assignSlots(f)
+	end
+end
+
+-- (hc-pets1) the way a run's slots count from (yaw, side): my own camera's; another player's own look
+function P4.runView(f, dt)
+	if f.small and f.isLocal then
+		PetSpace.View(f.view, dt)
+		return f.view.Yaw, f.view.Side
+	end
+	f.view.Yaw = nil
+	return f.headYaw, 1
+end
+
+-- (hc-pets1) the way from the owner to a pet's slot (wx, wz), turned about the owner to the nearest free place when the
+-- slot is inside a wall; my own pets and other players' near ones
+function P4.offWall(f, p, now, dt, rootPos, wx, wz)
+	if not f.isLocal and f.dist > LOD_MID then
+		return wx, wz
+	end
+	local params = SIT.params
+	if now >= (p.wall.At or 0) or p.wall.Tight ~= f.tight then
+		params = P4.wallParams(f)
+	end
+	local reach = sqrt(wx * wx + wz * wz)
+	local turn, out = PetSpace.Turn(p.wall, now, dt, rootPos, wx / reach, wz / reach, reach, f.tight and p.r or p.half and p.half * p.k or p.r, params, f.walls, f.view.Yaw or f.headYaw)
+	if turn ~= 0 or out ~= 0 then
+		local k = 1 + out / reach
+		local s, c = sin(turn) * k, cos(turn) * k
+		wx, wz = wx * c - wz * s, wx * s + wz * c
+	end
+	-- on its way to another place between walls it is no bigger than the room it has there (P4.fitSize): not through a corner
+	local w = p.wall
+	if not f.tight or p.waits or w.Wait then
+		w.Free = nil
+	elseif now >= (w.Seen or 0) then
+		w.Seen = now + 0.1
+		local dx, dz = p.x - rootPos.X, p.z - rootPos.Z
+		w.Free = p.fresh == 0 and abs(dx - wx) + abs(dz - wz) > 1.5 and PetSpace.Behind(rootPos, dx, dz, p.r, P4.wallParams(f)) or nil
+	end
+	return wx, wz
+end
+
+-- the least studs between the owner and pet q's middle when it stands along (ux, uz) from them: its edge Space.Min clear
+-- (a pet that banks leans half its height out)
+function P4.minReach(q, ux, uz)
+	return F5.OWNER_R + q.min + clamp(abs(q.roll), 0, 0.4) * (q.height or 0) * q.k / 2 + (q.edge and PetSpace.Edge(q.edge, q.yaw, -ux, -uz, q.k) or q.r)
+end
+
+-- ... and once more when it has turned (a long tail that came round)
+function P4.keepOff(p, x, z, px, pz)
+	local dx, dz = x - px, z - pz
+	local d = sqrt(dx * dx + dz * dz)
+	if d > 1e-3 then
+		local need = P4.minReach(p, dx / d, dz / d)
+		if d < need then
+			x, z = px + dx / d * need, pz + dz / d * need
+			p.x, p.z = x, z
+		end
+	end
+	return x, z
+end
+
+function P4.fitSize(f, p, dt)
+	local want, rate = PetController.SizeFor(f, p), F5.SIZE_RATE
+	if f.small and p.fresh == 0 then
+		-- a pet that comes near my camera or before my character gets out of the way, one without a place waits
+		local fit = p.wall.Wait and 0 or PetSpace.Fits(p.x, p.y, p.z, not f.isLocal)
+		if p.wall.Free then
+			fit = math.min(fit or p.wall.Free, p.wall.Free)
+		end
+		local reach = P4.radius(p) * (f.tight and 1 or 0.75) -- (in the open a wing tip may: a pet at its own place keeps its size)
+		if fit and fit < want * reach then
+			want = clamp(math.floor(fit / reach / F5.SIZE_STEP) * F5.SIZE_STEP, F5.WAITS, want)
+		end
+		if f.tight or want < p.k and want < PetController.SizeFor(f, p) then
+			rate = F5.SIZE_QUICK
+		end
+	end
+	if p.k == want and p.shown == want then
+		return
+	end
+	local k = p.k
+	if p.fresh == 1 then
+		k = want -- (it was not on the screen)
+	else
+		k = k + (want - k) * (1 - exp(-rate * dt))
+		if abs(want - k) < 0.004 then
+			k = want
+		end
+	end
+	p.k = k
+	if p.shown ~= k and (k == want or abs(k - p.shown) >= F5.SIZE_STEP) then
+		p.shown = k
+		pcall(PetBuilder.Resize, p.model, k)
+		p.lift = clamp((p.height * k - 2.7) * 0.35, -0.4, 0.6)
+		if (k < 0.1) ~= (p.waits == true) then
+			p.waits = k < 0.1
+			P4.syncCard(f, p)
+		end
+		if k == want and p.card then
+			P4.ensureCard(f, p) -- the card's height over the head
+		end
+	end
+end
+
 function P4.openPets(key)
 	if not P4.menu then
 		P4.menu = optionalModule(script.Parent, "MenuController")
@@ -331837,7 +332398,7 @@ end
 function P4.syncCard(f, p)
 	local card = p.card
 	if card then
-		pcall(card.SetShown, card, f.visible and not f.dive and not p.parked and p.model ~= nil)
+		pcall(card.SetShown, card, f.visible and not f.dive and not p.parked and not p.waits and p.model ~= nil)
 	end
 end
 
@@ -331853,7 +332414,7 @@ function P4.ensureCard(f, p)
 	if not PetCard or not p.model or not adornee then
 		return
 	end
-	local height = p.height * 0.5 + P4K.CARD_HEIGHT
+	local height = p.height * p.k * 0.5 + P4K.CARD_HEIGHT
 	if p.card then
 		pcall(p.card.SetAdornee, p.card, adornee, height)
 	else
@@ -332221,6 +332782,7 @@ local function stepFollower(f, dt, now, viewPos)
 	-- parks only during a room's fight (InFight) and the hand-over after it (P4.parkWanted)
 	if P4.parkWanted(f) then
 		setVisible(f, false)
+		f.view.Yaw = nil
 		return
 	end
 	if f.isLocal then
@@ -332263,6 +332825,7 @@ local function stepFollower(f, dt, now, viewPos)
 	if dt < MIN_DT then
 		dt = MIN_DT
 	end
+	P4.runSize(f, now)
 
 	-- 4. owner motion estimate ---------------------------------------------------------------------
 	local dx, dy, dz = px - f.ox, py - f.oy, pz - f.oz
@@ -332283,11 +332846,15 @@ local function stepFollower(f, dt, now, viewPos)
 	end
 	local vx, vz = f.vx, f.vz
 	local hs = sqrt(vx * vx + vz * vz)
+	P4.runTight(f, now, rootPos)
 
 	-- formation heading: travel direction, or the owner's facing when standing still
 	local targetHead = f.headYaw
 	local headRate = HEAD_RATE_IDLE
-	if hs > HEAD_MIN_SPEED then
+	if f.small then
+		headRate = F5.RUN_HEAD
+	end
+	if hs > HEAD_MIN_SPEED and not f.small then
 		targetHead = atan2(-vx, -vz)
 		headRate = HEAD_RATE_MOVE
 	else
@@ -332326,7 +332893,13 @@ local function stepFollower(f, dt, now, viewPos)
 		flapBase = flapCap
 	end
 	local compact = 1 - 0.45 * downK -- downed owners keep their pets close
-	local leadX, leadZ = vx * LEAD_H, vz * LEAD_H
+	local viewYaw, viewSide = P4.runView(f, dt)
+	local lead = f.small and F5.RUN_LEAD or LEAD_H
+	local stepX, stepZ = 0, 0
+	if f.tight and not teleported then
+		lead, stepX, stepZ = 0, dx, dz -- (hc-pets1) between walls they keep their places exactly: they walk along with the owner
+	end
+	local leadX, leadZ = vx * lead, vz * lead
 	local leadY = clamp(f.vy * LEAD_V, -1, 1.5)
 
 	local face = f.headYaw
@@ -332381,13 +332954,19 @@ local function stepFollower(f, dt, now, viewPos)
 			model = p.model
 		end
 		if model then
+			P4.fitSize(f, p, dt)
 			-- target position in the owner's frame
 			local bob = sin(now * p.bobRate + p.phase) * p.bobAmp * (1 - 0.5 * downK)
 			local sway = sin(now * p.swayRate + p.phase2) * p.swayAmp
-			local side = p.side * compact + sway
-			local fwd = -p.back * compact
-			local tx = px + rx * side + fx * fwd + leadX
-			local tz = pz + rz * side + fz * fwd + leadZ
+			local wx, wz = rx * p.side - fx * p.back, rz * p.side - fz * p.back
+			if f.small and p.runAngle then
+				wx, wz = P4.runPlace(p, viewYaw, viewSide, f.tight)
+			end
+			if not sitting then
+				wx, wz = P4.offWall(f, p, now, dt, rootPos, wx, wz)
+			end
+			local tx = px + wx * compact + rx * sway + leadX
+			local tz = pz + wz * compact + rz * sway + leadZ
 			local ty = py + p.up * (1 - 0.2 * downK) + p.lift + bob + 1.2 * RUN_RISE * runK + leadY
 			if sitting then
 				if p.sitModel ~= model then
@@ -332411,7 +332990,10 @@ local function stepFollower(f, dt, now, viewPos)
 				p.fresh = 0
 			end
 
-			local ox, oy, oz = p.x, p.y, p.z
+			local ox, oy, oz = p.x + stepX, p.y, p.z + stepZ
+			if p.waits then
+				ox, oy, oz = tx, ty, tz
+			end
 			local ex, ey, ez = tx - ox, ty - oy, tz - oz
 			if ex * ex + ey * ey + ez * ez > SNAP_DIST2 then
 				ox, oy, oz = tx, ty, tz
@@ -332436,16 +333018,17 @@ local function stepFollower(f, dt, now, viewPos)
 	end
 
 	-- (b) Phase 5 separation (contract 3.8): 2 passes over the pets of this owner (n <= 3, so <= 3 pairs); two
-	-- overlapping circles (centre distance < ra + rb + gap) are pushed apart half each, then a pet inside the
-	-- owner's circle (OwnerRadius + r + gap) is put on it. Horizontal only; no tables, no allocations.
+	-- overlapping circles (centre distance < ra + rb + gap) are pushed apart half each, then a pet whose EDGE comes
+	-- nearer to the owner than Config.Pets.Space.Min is put out to it (hc-pets1: was its half width + 0.4; the lying
+	-- row of a sitting owner keeps that circle). Horizontal only; no tables, no allocations.
 	local gap = F5.SEP_GAP
 	for _ = 1, 2 do
 		for i = 1, n - 1 do
 			local a = pets[i]
-			if a.live then
+			if a.live and not a.waits then
 				for j = i + 1, n do
 					local b = pets[j]
-					if b.live then
+					if b.live and not b.waits then
 						local ddx, ddz = b.x - a.x, b.z - a.z
 						local d = sqrt(ddx * ddx + ddz * ddz)
 						local need = a.r + b.r + gap
@@ -332469,13 +333052,13 @@ local function stepFollower(f, dt, now, viewPos)
 			if q.live then
 				local ddx, ddz = q.x - px, q.z - pz
 				local d = sqrt(ddx * ddx + ddz * ddz)
-				local need = F5.OWNER_R + q.r + gap
+				local ux, uz = -fx, -fz -- (on the owner: straight behind)
+				if d > 1e-3 then
+					ux, uz = ddx / d, ddz / d
+				end
+				local need = settling and F5.OWNER_R + q.r + gap or P4.minReach(q, ux, uz)
 				if d < need then
-					if d > 1e-4 then
-						q.x, q.z = px + ddx / d * need, pz + ddz / d * need
-					else
-						q.x, q.z = px - fx * need, pz - fz * need -- on the owner: straight behind
-					end
+					q.x, q.z = px + ux * need, pz + uz * need
 				end
 			end
 		end
@@ -332498,6 +333081,9 @@ local function stepFollower(f, dt, now, viewPos)
 			local yawStep = wrapAngle(aim - yawOld) * (1 - exp(-FACE_RATE * dt))
 			local yaw = wrapAngle(yawOld + yawStep)
 			p.yaw = yaw
+			if not settling then
+				nx, nz = P4.keepOff(p, nx, nz, px, pz)
+			end
 			local syw, cyw = sin(yaw), cos(yaw)
 			local forwardSpeed = -pvx * syw - pvz * cyw
 			local lateralSpeed = pvx * cyw - pvz * syw
@@ -332704,7 +333290,7 @@ function PetController.GetFollowerInfo(player)
 		out[i] = {
 			Key = p.key, Model = p.model, Stage = p.stage, Want = p.want, Level = p.level,
 			Card = p.card and p.card.Gui or nil, Parked = p.parked, Diving = f.dive, Back = p.back,
-			Side = p.side, Width = p.width, Slot = p.slot,
+			Side = p.side, Width = p.width, Slot = p.slot, Scale = p.shown,
 			Sitting = f.sitPlanned and p.model ~= nil and p.sitModel == p.model,
 		}
 	end
@@ -337496,6 +338082,7 @@ local function build(prompt, inputType)
 	lift = (lift == lift) and math.clamp(lift, 0, K.MAX_LIFT) or 0
 	local gui = make("BillboardGui", {
 		Name = K.NAME,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Adornee = adornee,
 		StudsOffsetWorldSpace = Vector3.new(0, lift, 0),
 		Size = UDim2.fromOffset(math.ceil(W * scale), math.ceil(H * scale)),
@@ -337741,7 +338328,9 @@ return PromptController
 --   RaidGateController.Refresh()                      the idle boss and the tag, now
 --   RaidGateController.Stop()                         tests: everything built here goes, the connections drop, Init starts it again
 --   RaidGateController.Tier() -> tier                 my fight tier (BattleCatalog.RaidTiers row): the highest pet on the active team
---   RaidGateController.RewardLine() -> text           "Rewards ready" | "Rewards again in M:SS" (the saved Battle.RaidRewardAt)
+--   RaidGateController.WinIn() -> seconds             how long the raid is closed for me after a win (0 = open; owner decision 66): the saved
+--                                                     Battle.RaidRewardAt by the server's time. Shown only: the server decides (EnterRaid)
+--   RaidGateController.RewardLine() -> text           "Rewards ready" | "You beat the boss! Come back in M:SS"
 --   RaidGateController.Opened / Closed (Util.Signal)
 --
 -- What the player sees
@@ -337753,11 +338342,14 @@ return PromptController
 --     the Low model, no aura, it stands still.
 --   * The gate tag: one pixel-sized BillboardGui RaidGateTag on the gate's crest (tag NC_RaidGateCrest, else the RaidGate part):
 --     "<Boss> - your tier: <Tier> (L<n> boss)", the reward line, "<Tier> boss back in N s" while my tier's fight is closed, else "Walk
---     through to fight". Refreshed every second from the last ArenaState; hidden while the player fights.
+--     through to fight". While my win clock runs: "You beat the boss!" and "Come back in M:SS" instead (it goes before the boss's return).
+--     Refreshed every second from the last ArenaState; hidden while the player fights.
 --   * (kit-b U9-7: the tag is a stone notice nailed up, the panel a Signboard window with stone tiers and red Dare blocks)
 --   * The dare panel: a NeonKit side panel (docked right on landscape screens, a bottom sheet on portrait phones) with one row per
 --     tier above mine, "<Tier> - boss L<n>, hits x<h>, rewards x<r>" and a Dare button. One side panel at a time; Esc / gamepad B / the
 --     red X / walking away from the pillar / my fight's Start close it. Dare with an empty team leads to the Pets window (TeamFaces.Ensure).
+--     (hc-battle1, owner decision 66) While my win clock runs the line "You beat the boss! Come back in M:SS" stands in the intro's place (the
+--     legend's where the intro gave way) and each Dare block shows the clock, switched off; both tick, and open again by themselves at 0.
 --     (pitch4 dare A, owner decision 23) Where the rows do not fit as built (a Starter team on a 360-375 px tall phone) they go
 --     tight (68 design px, 6 apart; the Dare block as built); where even those do not fit (568x320) they scroll in the kit's
 --     wood-bar view that ends after the last whole row. A turn or a resize with the panel open decides it again (H.heartbeat).
@@ -337974,16 +338566,27 @@ function RaidGateController.Tier()
 	return S.Tier
 end
 
-function RaidGateController.RewardLine()
-	local BC = H.catalog()
+-- the stamp is the server's Unix time, so it is read against the server's clock (a device clock can be off by hours); never more
+-- than the limit, as BattleService.RaidRewardStatus
+function RaidGateController.WinIn()
 	local ok, battle = pcall(State.Battle)
 	local stamp = ok and type(battle) == "table" and tonumber(battle.RaidRewardAt) or 0
-	local minutes = BC and type(BC.Raid) == "table" and tonumber(BC.Raid.RewardMinutes) or 20
-	local left = stamp + minutes * 60 - os.time()
-	if stamp <= 0 or left <= 0 then
+	if stamp <= 0 then
+		return 0
+	end
+	local BC = H.catalog()
+	local limit = (BC and type(BC.Raid) == "table" and tonumber(BC.Raid.RewardMinutes) or 20) * 60
+	local okNow, now = pcall(Workspace.GetServerTimeNow, Workspace)
+	now = okNow and tonumber(now) or os.time()
+	return math.max(0, math.ceil(math.min(limit, stamp + limit - now)))
+end
+
+function RaidGateController.RewardLine()
+	local left = RaidGateController.WinIn()
+	if left <= 0 then
 		return "Rewards ready"
 	end
-	return "Rewards again in " .. H.clock(left)
+	return "You beat the boss! Come back in " .. H.clock(left)
 end
 
 ----------------------------------------------------------------------
@@ -338107,6 +338710,7 @@ end
 function H.buildTag(adornee)
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "RaidGateTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(K.TAG_W, K.TAG_H)
 	gui.StudsOffset = Vector3.new(0, K.TAG_OFFSET, 0)
 	gui.MaxDistance = K.TAG_DISTANCE
@@ -338150,9 +338754,12 @@ function H.syncTag()
 	U.Tag.Adornee = adornee
 	U.Tag.Enabled = not H.fighting()
 	U.TagLines[1].Text = H.bossName(raid) .. " - your tier: " .. tostring(tier.Id) .. " (L" .. tostring(tier.BossLevel) .. " boss)"
-	U.TagLines[2].Text = RaidGateController.RewardLine()
+	local winIn = RaidGateController.WinIn()
+	U.TagLines[2].Text = winIn > 0 and "You beat the boss!" or RaidGateController.RewardLine()
 	local closed = type(raid.Closed) == "table" and H.left(raid.Closed[tier.Id]) or 0
-	if closed > 0 then
+	if winIn > 0 then
+		U.TagLines[3].Text = "Come back in " .. H.clock(winIn)
+	elseif closed > 0 then
 		U.TagLines[3].Text = tostring(tier.Id) .. " boss back in " .. tostring(math.ceil(closed)) .. " s"
 	else
 		U.TagLines[3].Text = "Walk through to fight"
@@ -338303,7 +338910,7 @@ function H.row(tier, order)
 			TextXAlignment = Enum.TextXAlignment.Left,
 		})
 	end
-	CloudUI.Button({
+	local button = CloudUI.Button({
 		Name = "Dare_" .. tostring(tier.Id),
 		Text = "Dare",
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -338317,6 +338924,10 @@ function H.row(tier, order)
 			H.safe("dare", H.dare, tier.Id)
 		end,
 	})
+	if U.WinClock then -- (hc-battle1) closed after a win: the block is the clock (H.tickClosed), switched off
+		button:SetAttribute("Disabled", true)
+		U.WinClock[#U.WinClock + 1] = button
+	end
 	return row
 end
 
@@ -338349,7 +338960,18 @@ function H.fillRows()
 	if U.ListLayout then
 		U.ListLayout.Padding = UDim.new(0, form.Gap)
 	end
-	if introH > 0 then
+	-- (hc-battle1, owner decision 66) closed after a win: one line says so with the clock, in the intro's place, or in the legend's
+	-- where the intro gave way, so no row moves. U.WinClock holds the Dare blocks that show the clock (nil = open)
+	local closedLine = RaidGateController.WinIn() > 0
+	U.WinClock, U.WinLine = closedLine and {} or nil, nil
+	if closedLine then
+		local inIntro = introH > 0
+		U.WinLine = H.text(U.List, "ClosedLine", "", "Heading", 18, C.Reward, {
+			Size = UDim2.new(1, 0, 0, inIntro and K.INTRO_H or legendH),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			LayoutOrder = inIntro and 0 or 1,
+		})
+	elseif introH > 0 then
 		H.text(U.List, "Intro", count > 0 and "Winning a dare pays that tier's rewards." or "You are already at the top tier.", "Body", 18, C.Muted, {
 			Size = UDim2.new(1, 0, 0, K.INTRO_H),
 			TextXAlignment = Enum.TextXAlignment.Left,
@@ -338357,7 +338979,7 @@ function H.fillRows()
 		})
 	end
 	local legendRow = nil
-	if legendH > 0 then
+	if legendH > 0 and not (closedLine and introH <= 0) then
 		local ok, row = pcall(arena.TierLegend, U.List, 1)
 		legendRow = ok and row or nil
 		legendH = legendRow and legendH or 0
@@ -338388,8 +339010,23 @@ function H.fillRows()
 		H.row(BC.RaidTierById(id), i + 1)
 	end
 	H.fitDock(count, legendH, introH, form, viewH)
+	H.tickClosed()
 	if legendRow and type(arena.FitLegend) == "function" then
 		pcall(arena.FitLegend, legendRow) -- (its words for the dock's width: a narrow sheet drops "Boss")
+	end
+end
+
+-- (hc-battle1) the clock on the panel's closed line and its Dare blocks
+function H.tickClosed()
+	if not U.WinClock then
+		return
+	end
+	local left = H.clock(RaidGateController.WinIn())
+	if U.WinLine then
+		U.WinLine.Text = "You beat the boss! Come back in " .. left
+	end
+	for _, button in ipairs(U.WinClock) do
+		button.Text = left
 	end
 end
 
@@ -338624,11 +339261,17 @@ function H.heartbeat()
 	-- A, owner decision 23) The rows' form too (built, tight, the scrolling view's rows): a turn 640x360 -> 844x390 lands on
 	-- the rows as built, and back on the tight rows, as a fresh open there lays them out; laid out again only when the
 	-- decision changes
-	local gw = U.GiveWay
-	if S.Open and gw and U.List and H.formKey(H.decide(gw.Count, gw.LegendH, H.roomH())) ~= gw.Key then
-		H.safe("fill", H.fillRows)
-		if U.Dock and U.Dock.Refresh then
-			H.safe("dock", U.Dock.Refresh)
+	-- (hc-battle1) ... and when my win clock starts or runs out with the panel open. A closed panel measures nothing
+	if S.Open and U.List then
+		local gw = U.GiveWay
+		local turned = gw ~= nil and H.formKey(H.decide(gw.Count, gw.LegendH, H.roomH())) ~= gw.Key
+		if turned or (U.WinClock ~= nil) ~= (RaidGateController.WinIn() > 0) then
+			H.safe("fill", H.fillRows)
+			if U.Dock and U.Dock.Refresh then
+				H.safe("dock", U.Dock.Refresh)
+			end
+		elseif U.WinClock then
+			H.safe("closed", H.tickClosed)
 		end
 	end
 	if now >= S.TagAt then
@@ -344998,6 +345641,7 @@ local function build(player, head, kind, text, crown)
 	local H = top + K.PLATE_H + K.EDGE
 	local gui = Instance.new("BillboardGui")
 	gui.Name = K.NAME
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(K.WIDTH, H)
 	gui.StudsOffset = Vector3.new(0, K.STUDS, 0)
 	gui.SizeOffset = Vector2.new(0, 0.5 + (K.ABOVE - K.EDGE) / H) -- the plate's face, not the gui, 26 px up
@@ -353139,6 +353783,7 @@ local function buildWorldGuide()
 	-- beside the shaft, not over the arrow's head: the billboard's left edge on the axis (SizeOffset 0.5), moved
 	-- W.signStuds right of it on the screen (StudsOffset: past the arrow's widest part), the card on its left edge
 	local signGui = make("BillboardGui", "GuideSign", {
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Size = UDim2.fromOffset(math.floor(K.SIGN_W * k), math.floor(K.SIGN_H * k)),
 		SizeOffset = Vector2.new(0.5, 0),
 		StudsOffset = Vector3.new(W.signStuds or K.SIGN_STUDS, 0, 0),
@@ -355690,6 +356335,7 @@ end
 local function makeCrown(head)
 	local bb = Instance.new("BillboardGui")
 	bb.Name = K.CROWN
+	bb.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	bb.Size = UDim2.fromOffset(K.SIZE, K.SIZE)
 	bb.StudsOffset = Vector3.new(0, K.OFFSET, 0)
 	-- (kit-b U9-3) the crown's bottom ABOVE px over that point, a pixel gap that holds at any distance (the 0.4 stud between
@@ -356804,6 +357450,7 @@ local function showHint()
 	end
 	local gui = Instance.new("ScreenGui")
 	gui.Name = K.HINT_GUI
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.ResetOnSpawn = false
 	gui.IgnoreGuiInset = false -- (it carries text: v2 rule)
 	gui.DisplayOrder = 5
@@ -357317,6 +357964,481 @@ return MouseLock
           </Properties>
         </Item>
         <Item class="ModuleScript" referent="1180">
+          <Properties>
+            <string name="Name">PetSpace</string>
+            <string name="Source"><![CDATA[-- PetSpace (client, hc-pets1; the owner's words 68 and 69): the room between a player and their pets, and the drawn size of
+-- the pets in the Dungeon. LOOKS ONLY: PetController (the followers) and BattleController (the fighter and the two waiting
+-- pets) ask it where to draw; the server's positions, reach, hit areas and numbers never hear of it.
+--
+-- The one rule: the clear gap between a pet's EDGE (its real outline, wings and tail included, on the side that faces the
+-- player) and the player's body is Config.Pets.Space.Gap at rest, and never under Space.Min while anything moves.
+--
+--   PetSpace.Outline(model) -> outline        how far the drawn parts reach from the pivot in 16 directions on the floor
+--                                              plane, the wings at Space.Wings x the widest of a beat
+--   PetSpace.Look(id, model, scale) -> { Edge = its Outline, Half = its farthest reach, Big = its longest side }, all at scale 1,
+--                                              measured once per id ("key|stage") on a model fresh from PetBuilder.Build
+--   PetSpace.Known(id) -> look | nil
+--   PetSpace.Edge(outline, yaw, dx, dz[, k])  -> studs from the pivot to the edge toward the world direction (dx, dz) (a unit
+--                                              vector) of a pet turned to `yaw`, drawn at k x the measured size
+--   PetSpace.Push(x, z, px, pz, need, fx, fz) -> x, z moved straight out to `need` studs from (px, pz) when nearer (exactly
+--                                              on it: along fx, fz)
+--   PetSpace.View(v, dt)                      -- once a frame: v.Yaw = the way my camera looks (eased), v.Side = 1 | -1: my pets'
+--                                              places in a fight and in a run go by it, not by the way I face, so they stand left
+--                                              and right in the picture and never between the camera and me. A place `angle` from
+--                                              the front is at v.Yaw - angle * v.Side; a quick look back mirrors the places
+--                                              (Side) instead of sending every pet half round me
+--   PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team, yaw) -> radians, studs: to turn the pet's place about the
+--                                              player so it is not inside a wall, nor (then) where another pet of the team
+--                                              stands (w = the pet's own small state table, {}; team = the list of them; the way
+--                                              toward `yaw`, the picture's far side, is tried first). team.Tight (a tight place): only a
+--                                              free place counts, also a second row (the studs = how much farther out); w.Wait = there is none
+--   PetSpace.RunScale(size[, natural])        -> the Dungeon's build scale of a pet `size` studs big at scale 1 that would be
+--                                              drawn at `natural` (1 a follower, 1.3 in a fight): never bigger than natural
+--   PetSpace.InRun(player) -> bool            the player is in a dungeon run (the attribute InBattle = a run id "D12")
+--   PetSpace.Rays                             -- rays sent so far (for the checks)
+--   PetSpace.Tight(q, now, origin, vx, vz, params) -> bool   in a run: there is less than Dungeon.Tight.Width from wall to wall where
+--                                              the player stands or is about to walk (q = the follower's own small table). It goes by the
+--                                              walls alone, so turning the camera never changes it
+--   PetSpace.Behind(origin, dx, dz, half, params) -> studs   how far a pet there, on its way to its place, may reach before it is in a wall
+--   PetSpace.Fits(x, y, z, other) -> studs     how far a pet whose middle is there may reach: Tight.Eye short of my camera, and clear of
+--                                              the camera's view of my character, another player's pet (other) also clear of my body (nil: no camera or character)
+-- Per frame: numbers only (no tables, no instances). Rays: a wall look of a pet is two (a blocked one: more), WALL_HZ times a second.
+-- Plain Lua 5.1-compatible syntax only.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local PetBuilder = require(Shared:WaitForChild("PetBuilder"))
+
+local Players = game:GetService("Players")
+
+local PetSpace = {}
+
+local sin, cos, exp, sqrt, abs, floor, max, min = math.sin, math.cos, math.exp, math.sqrt, math.abs, math.floor, math.max, math.min
+local atan2 = math.atan2 or function(y, x)
+	return math.atan(y, x)
+end
+local unpack = table.unpack or unpack
+local TAU = math.pi * 2
+
+local SPACE = Config.Pets.Space
+local RUN = Config.Pets.Dungeon
+PetSpace.BODY = SPACE.Body
+PetSpace.Rays = 0
+
+local DIRS = 16
+local WALL_HZ = 5 -- wall looks a second and pet
+local WALL_LIFT = 1 -- studs over the player's root: over benches and low steps
+local TURN_RATE = 4 -- how fast a pet goes round to its free place (1/s)
+local TIGHT = RUN.Tight
+local TIGHT_HZ = 8 -- looks a second for a tight place, and how long one counts
+local TIGHT_HOLD = 1.2
+local SQUEEZE = 41 -- the turns tried there (0.15 radians apart: all round), in each of two rows
+local TIGHT_AHEAD = 12 -- studs before a walking player that are looked at too: the pets are small before they reach the mouth
+local BALL = 0.7 -- a look is a ball this thick, so it does not slip between the bars of a door ...
+local BACK = 0.5 -- ... and starts this far behind: a wall the player leans on is in front of it
+local VIEW_RATE = 7 -- how fast the places follow my camera (1/s)
+local VIEW_SLACK = 0.17 -- radians the camera may look aside before they follow: small looks leave the pets where they are
+local VIEW_FLIP = 1.75 -- radians the places may be behind the camera before they are mirrored
+-- the places tried when a pet's own is in a wall: the nearest turn first
+local TURNS = {}
+for i = 1, 9 do
+	TURNS[2 * i - 1], TURNS[2 * i] = 0.3 * i, -0.3 * i
+end
+
+local DX, DZ = {}, {}
+for i = 1, DIRS do
+	local a = (i - 1) / DIRS * TAU
+	DX[i], DZ[i] = sin(a), cos(a)
+end
+
+----------------------------------------------------------------------
+-- The edge
+----------------------------------------------------------------------
+-- a part (a MeshPart: its box, a little more than its rounded mesh) reaches out with its corners
+local function reach(out, inv, part)
+	local s = part.Size
+	local x, _, z, r00, r01, r02, _, _, _, r20, r21, r22 = (inv * part.CFrame):GetComponents()
+	for i = 1, DIRS do
+		local dx, dz = DX[i], DZ[i]
+		local a = abs(r00 * dx + r20 * dz) * s.X / 2
+		local b = abs(r01 * dx + r21 * dz) * s.Y / 2
+		local c = abs(r02 * dx + r22 * dz) * s.Z / 2
+		out[i] = max(out[i], a + b + c + x * dx + z * dz)
+	end
+end
+
+local BEAT = 9 -- looks at the wings, spread over one beat (0.5 s: PetBuilder's FLAP_HZ 2)
+function PetSpace.Outline(model)
+	local out = {}
+	for i = 1, DIRS do
+		out[i] = 0
+	end
+	local inv = model:GetPivot():Inverse()
+	local moving = {}
+	for _, part in ipairs(model:GetDescendants()) do
+		if part:IsA("BasePart") and part.Transparency < 0.98 then
+			reach(out, inv, part)
+			if part:GetAttribute("PB_Base") then
+				moving[#moving + 1] = part
+			end
+		end
+	end
+	if #moving > 0 then
+		local wide = { unpack(out) }
+		for i = 1, BEAT do
+			PetBuilder.Animate(model, 1 + i / BEAT * 0.5)
+			for _, part in ipairs(moving) do
+				reach(wide, inv, part)
+			end
+		end
+		for i = 1, DIRS do
+			out[i] = out[i] + (wide[i] - out[i]) * SPACE.Wings
+		end
+	end
+	return out
+end
+
+local looks = {}
+function PetSpace.Look(id, model, scale)
+	local look = looks[id]
+	if not look then
+		local size = model:GetExtentsSize() / scale
+		look = { Edge = PetSpace.Outline(model), Half = 0, Big = max(size.X, size.Y, size.Z) }
+		for i = 1, DIRS do
+			look.Edge[i] = look.Edge[i] / scale
+			look.Half = max(look.Half, look.Edge[i])
+		end
+		looks[id] = look
+	end
+	return look
+end
+
+function PetSpace.Known(id)
+	return looks[id]
+end
+
+function PetSpace.Edge(outline, yaw, dx, dz, k)
+	-- the world direction in the pet's own frame (its front is -Z)
+	local s, c = sin(yaw), cos(yaw)
+	local a = atan2(dx * c - dz * s, dx * s + dz * c) / TAU * DIRS
+	local i = floor(a)
+	local f = a - i
+	local e0, e1 = outline[i % DIRS + 1], outline[(i + 1) % DIRS + 1]
+	return (e0 + (e1 - e0) * f) * (k or 1)
+end
+
+function PetSpace.Push(x, z, px, pz, need, fx, fz)
+	local dx, dz = x - px, z - pz
+	local d = sqrt(dx * dx + dz * dz)
+	if d >= need then
+		return x, z
+	end
+	if d < 1e-3 then
+		return px + fx * need, pz + fz * need
+	end
+	local s = need / d
+	return px + dx * s, pz + dz * s
+end
+
+function PetSpace.View(v, dt)
+	local cam = workspace.CurrentCamera
+	local rv = cam and cam.CFrame.RightVector -- (level also when the camera looks straight down)
+	local yaw = rv and atan2(-rv.Z, rv.X) or v.Yaw or 0
+	if not v.Yaw then
+		v.Yaw, v.Side = yaw, 1
+		return
+	end
+	local d = (yaw - v.Yaw + math.pi) % TAU - math.pi
+	if abs(d) > VIEW_FLIP then
+		v.Yaw, v.Side = v.Yaw + math.pi, -v.Side
+		d = d > 0 and d - math.pi or d + math.pi
+	end
+	v.Go = abs(d) > (v.Go and 0.03 or VIEW_SLACK) -- (once they follow, they go all the way)
+	if v.Go then
+		v.Yaw = (v.Yaw + d * (1 - exp(-VIEW_RATE * dt))) % TAU
+	end
+end
+
+----------------------------------------------------------------------
+-- Walls
+----------------------------------------------------------------------
+-- the studs from `origin` along (dx, dz) to the nearest wall, at most `len`
+local hitX, hitZ, hitNX, hitNZ -- the wall the last look met
+local params_ -- the RaycastParams of the look that runs
+local function clear(origin, dx, dz, len)
+	hitX = nil
+	PetSpace.Rays = PetSpace.Rays + 1
+	local far = len + BACK - BALL
+	local ok, hit = pcall(workspace.Spherecast, workspace, origin - Vector3.new(dx * BACK, 0, dz * BACK), BALL, Vector3.new(dx * far, 0, dz * far), params_)
+	if not ok or not hit then
+		return len
+	end
+	local model = hit.Instance:FindFirstAncestorOfClass("Model")
+	if model and model:FindFirstChildOfClass("Humanoid") then
+		return len -- somebody walks there: no wall
+	end
+	hitX, hitZ, hitNX, hitNZ = hit.Position.X, hit.Position.Z, hit.Normal.X, hit.Normal.Z
+	return max(0, hit.Distance + BALL - BACK)
+end
+
+-- the free studs between a pet's middle (dx, dz from the player) and the wall behind it; < 0: a wall is between the two
+function PetSpace.Behind(origin, dx, dz, half, params)
+	params_ = params
+	local d = sqrt(dx * dx + dz * dz)
+	return d < 0.1 and half or clear(origin + Vector3.new(0, WALL_LIFT, 0), dx / d, dz / d, d + half) - d
+end
+
+-- how much room (studs, < 0 = that deep in the wall) a pet of half size `half` has at `reach` studs along (dx, dz)
+local function room(origin, dx, dz, reach, half)
+	local free = clear(origin, dx, dz, reach + half)
+	return hitX and free - reach - half or 0
+end
+
+function PetSpace.Fits(x, y, z, other)
+	local cam = workspace.CurrentCamera
+	local char = Players.LocalPlayer and Players.LocalPlayer.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	if not cam or not root then
+		return nil
+	end
+	local c, m = cam.CFrame.Position, root.Position
+	local px, py, pz = x - c.X, y - c.Y, z - c.Z
+	local fit = sqrt(px * px + py * py + pz * pz) - TIGHT.Eye
+	if other then
+		fit = min(fit, sqrt((x - m.X) * (x - m.X) + (z - m.Z) * (z - m.Z)) - 2)
+	end
+	local vx, vz = m.X - c.X, m.Z - c.Z
+	local len = sqrt(vx * vx + vz * vz)
+	if len > 1 then
+		local t = (px * vx + pz * vz) / (len * len)
+		if t > 0 and t < 1 then
+			fit = min(fit, abs(px * vz - pz * vx) / len - 2.3 * t - 0.2) -- (the arms reach 2 studs from my middle)
+		end
+	end
+	return fit
+end
+
+-- a tight place's own search: the first place that is free of walls and pets, not near my camera and not between it and my
+-- character. -> found, all places were tried
+local function squeeze(w, now, walks, origin, dirX, dirZ, reach, half, team, far)
+	local lead = 0.2 -- (free also where the player walks to in this many seconds)
+	local function try(turn, out)
+		local c, s = cos(turn), sin(turn)
+		local x, z = dirX * c - dirZ * s, dirX * s + dirZ * c
+		local at = reach + out
+		if (PetSpace.Fits(origin.X + x * at, origin.Y, origin.Z + z * at, team.Other) or half) < half * 0.7 then
+			return false
+		end
+		for i = 1, #team do
+			local o = team[i]
+			if o ~= w and o.X then
+				local ox, oz = o.X - x * at, o.Z - z * at
+				if sqrt(ox * ox + oz * oz) < (o.Half + half) * 0.95 then
+					return false
+				end
+			end
+		end
+		local on = max(0, x * (team.Vx or 0) + z * (team.Vz or 0)) * lead
+		if room(origin, x, z, at, half + on) < -0.05 then
+			return false
+		end
+		if turn ~= w.Want or out ~= w.Out then
+			-- (a new place: also not along a wall that the look to it only skimmed)
+			local there = origin + Vector3.new(x * at, 0, z * at)
+			if room(there, z, -x, 0, half) < -0.3 or room(there, -z, x, 0, half) < -0.3 then
+				return false
+			end
+		end
+		w.Want, w.Out = turn, out
+		return true
+	end
+	-- its own way out first, then turned more and more, to the far side and to the near one; then a second row (8 rays a look)
+	local from = PetSpace.Rays
+	local function seek(n, last)
+		while n < last and PetSpace.Rays - from < 8 do
+			local i = n % SQUEEZE
+			if try(floor((i + 1) / 2) * 0.15 * (i % 2 == 1 and far or -far), n >= SQUEEZE and 2 * half + 0.2 or 0) then
+				return true, n
+			end
+			n = n + 1
+		end
+		return false, n
+	end
+	local has = w.Want and not w.Wait
+	if has and (w.Out or 0) > 0 and not walks and now >= (w.Better or 0) then
+		-- the player stands: a pet of the second row comes nearer when it can
+		w.Better = now + 1
+		if seek(0, SQUEEZE) then
+			return true
+		end
+	end
+	if has and try(w.Want, w.Out or 0) then
+		return true
+	end
+	from = PetSpace.Rays
+	local free, n = seek(w.Next or 0, 2 * SQUEEZE)
+	local all = n >= 2 * SQUEEZE
+	w.Next = not free and not all and n or nil
+	if free then
+		return true
+	end
+	lead = 0.1
+	return has and try(w.Want, w.Out or 0), all
+end
+
+function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team, yaw)
+	local tight = team.Tight == true
+	if (w.Tight or false) ~= tight then
+		w.Tight, w.At, w.Wait, w.Want, w.Out = tight, 0, nil, nil, 0
+	end
+	if now >= (w.At or 0) then
+		local walks = tight and abs(team.Vx or 0) + abs(team.Vz or 0) > 2
+		w.At = now + (walks and 0.5 or 1) / WALL_HZ
+		params_ = params
+		origin = origin + Vector3.new(0, WALL_LIFT, 0)
+		-- (the sign that turns this place toward `yaw`, the picture's far side)
+		local far = cos(yaw) * dirX - sin(yaw) * dirZ > 0 and -1 or 1
+		if tight then
+			local free, all = squeeze(w, now, walks, origin, dirX, dirZ, reach, half, team, far)
+			if not free then
+				w.X = nil
+				if all then
+					w.At = now + (walks and 0.4 or 1)
+				end
+			elseif w.Wait then
+				w.T, w.O = w.Want, w.Out -- (nobody saw it wait: it comes back right there)
+			end
+			w.Wait = not free
+		else
+			local best = room(origin, dirX, dirZ, reach, half)
+			if best == 0 then
+				-- ... and beside it, on the camera's side: a wall at my back that the first look runs along
+				best = room(origin + Vector3.new(dirX * reach, 0, dirZ * reach), dirZ * far, -dirX * far, 0, half)
+			end
+			local want = 0
+			if best < 0 then
+				local wx, wz, nx, nz = hitX, hitZ, hitNX, hitNZ
+				-- a turned place: free itself and not alongside in the wall its own place met
+				local function try(turn)
+					local c, s = cos(turn), sin(turn)
+					local x, z = dirX * c - dirZ * s, dirX * s + dirZ * c
+					local r = room(origin, x, z, reach, half)
+					r = min(r, (origin.X + x * reach - wx) * nx + (origin.Z + z * reach - wz) * nz - half)
+					for i = 1, #team do
+						local o = team[i]
+						if o ~= w and o.X then
+							-- (in a tight corner rather two wing tips together than one in the wall)
+							local ox, oz = o.X - x * reach, o.Z - z * reach
+							r = min(r, (sqrt(ox * ox + oz * oz) - o.Half - half) * 0.4)
+						end
+					end
+					if r > best + 0.05 then
+						best, want = r, turn
+					end
+					return r >= -0.05
+				end
+				-- where it already stands first, so it never swaps sides on the spot (but not a place toward the camera: it leaves
+				-- that as soon as there is another)
+				if not (w.Want and w.Want * far > 0 and try(w.Want)) then
+					local free = false
+					for i = 1, #TURNS, 2 do
+						free = free or try(TURNS[i] * far)
+					end
+					for i = 2, #TURNS, 2 do
+						free = free or try(TURNS[i] * far)
+					end
+				end
+			end
+			w.Want, w.Out = want, 0
+		end
+		if not w.Wait then
+			local at = reach + w.Out
+			local c, s = cos(w.Want) * at, sin(w.Want) * at
+			w.X, w.Z, w.Half = dirX * c - dirZ * s, dirX * s + dirZ * c, half
+		end
+	end
+	local e = 1 - exp(-(tight and TURN_RATE * 2 or TURN_RATE) * dt)
+	local t, want = w.T or 0, w.Want or 0
+	if t ~= want then
+		t = t + (want - t) * e
+		if abs(want - t) < 0.002 then
+			t = want
+		end
+		w.T = t
+	end
+	local o, out = w.O or 0, w.Out or 0
+	if o ~= out then
+		o = o + (out - o) * e
+		if abs(out - o) < 0.01 then
+			o = out
+		end
+		w.O = o
+	end
+	return t, o
+end
+
+-- less than Tight.Width from wall to wall through `origin` along (dx, dz), the two facing each other (a room's corner is no tight place)
+local function narrow(origin, dx, dz)
+	local a = clear(origin, dx, dz, TIGHT.Width)
+	local nx, nz = hitNX, hitNZ
+	if not hitX then
+		return false
+	end
+	clear(origin, -dx, -dz, TIGHT.Width - a)
+	return hitX ~= nil and nx * hitNX + nz * hitNZ < -0.5
+end
+
+function PetSpace.Tight(q, now, origin, vx, vz, params)
+	if now >= (q.At or 0) then
+		local first = q.At == nil
+		q.At = now + 1 / TIGHT_HZ
+		q.I = (q.I or 0) % 8 + 1
+		params_ = params
+		origin = origin + Vector3.new(0, WALL_LIFT, 0)
+		local v = sqrt(vx * vx + vz * vz)
+		local is = false
+		if v > 4 and q.I % 2 == 0 then
+			local dx, dz = vx / v, vz / v
+			local d = clear(origin, dx, dz, TIGHT_AHEAD) - 1
+			is = d > 1 and narrow(origin + Vector3.new(dx * d, 0, dz * d), -dz, dx)
+		else
+			-- one of four ways across at a time (at first all four)
+			for i = first and 1 or q.I, first and 4 or q.I do
+				local a = (v > 4 and floor(i / 2) or i) * math.pi / 4
+				is = is or narrow(origin, sin(a), cos(a))
+			end
+		end
+		if is then
+			q.Until = now + TIGHT_HOLD
+		end
+		q.On = now < (q.Until or 0)
+	end
+	return q.On
+end
+
+----------------------------------------------------------------------
+-- The Dungeon's size
+----------------------------------------------------------------------
+function PetSpace.RunScale(size, natural)
+	natural = natural or 1
+	local set = RUN.Sizes[RUN.Use]
+	if not set then
+		return natural -- "Now": as everywhere else
+	end
+	return min(natural, set.Scale, set.Biggest / max(0.5, size))
+end
+
+function PetSpace.InRun(player)
+	local v = player:GetAttribute(Config.Attr.InBattle)
+	return type(v) == "string" and v:sub(1, 1) == "D"
+end
+
+return PetSpace
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="1181">
           <Properties>
             <string name="Name">PortalVortex</string>
             <string name="Source"><![CDATA[-- PortalVortex (client, Phase 6 W2b): the magical swirling vortex inside a gate's hoop (the player's reference: spiral
@@ -358009,7 +359131,7 @@ return PortalVortex
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="1181">
+        <Item class="ModuleScript" referent="1182">
           <Properties>
             <string name="Name">SkyTransition</string>
             <string name="Source"><![CDATA[-- SkyTransition (client): the sky's transition helpers (kit-b SKY lane, .superpowers/slop-audit/round3/BUILD_PLAN.md S2,
@@ -358086,7 +359208,7 @@ return SkyTransition
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="1182">
+        <Item class="ModuleScript" referent="1183">
           <Properties>
             <string name="Name">SoundFx</string>
             <string name="Source"><![CDATA[-- SoundFx: UI sounds, background music and the positional loops (ARCHITECTURE_V3.md "Phase 5 build contract" 7.2 / 7.3;
@@ -358544,7 +359666,7 @@ return SoundFx
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="1183">
+        <Item class="ModuleScript" referent="1184">
           <Properties>
             <string name="Name">State</string>
             <string name="Source"><![CDATA[-- State: the client's read-only mirror of the player's saved profile (pets, items, stats, perks, the v3
@@ -359663,11 +360785,11 @@ return State
 ]]></string>
           </Properties>
         </Item>
-        <Item class="Folder" referent="1184">
+        <Item class="Folder" referent="1185">
           <Properties>
             <string name="Name">UI</string>
           </Properties>
-          <Item class="ModuleScript" referent="1185">
+          <Item class="ModuleScript" referent="1186">
             <Properties>
               <string name="Name">CloudUI</string>
               <string name="Source"><![CDATA[-- CloudUI: the game's UI kit. v5 (Phase 5, ARCHITECTURE_V3.md "Phase 5 build contract" 6.6): every widget is re-skinned
@@ -362470,7 +363592,7 @@ return CloudUI
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1186">
+          <Item class="ModuleScript" referent="1187">
             <Properties>
               <string name="Name">Egg3D</string>
               <string name="Source"><![CDATA[-- Egg3D (client UI; egg-3d, the owner's pick 2026-11-08 "3D egg + 3D crack", spec
@@ -362914,7 +364036,7 @@ return Egg3D
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1187">
+          <Item class="ModuleScript" referent="1188">
             <Properties>
               <string name="Name">EggArt</string>
               <string name="Source"><![CDATA[-- EggArt (client UI; lobby-shop Tasks 20 / 26, docs/superpowers/specs/2026-11-07-lobby-shop-design.md 16.5 "Painted eggs"
@@ -363823,7 +364945,7 @@ return EggArt
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1188">
+          <Item class="ModuleScript" referent="1189">
             <Properties>
               <string name="Name">EggStage</string>
               <string name="Source"><![CDATA[-- EggStage (client UI; lobby-shop Tasks 20 / 27, docs/superpowers/specs/2026-11-07-lobby-shop-design.md 16.4 "The
@@ -368488,7 +369610,7 @@ return EggStage
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1189">
+          <Item class="ModuleScript" referent="1190">
             <Properties>
               <string name="Name">ElementsWindow</string>
               <string name="Source"><![CDATA[-- ElementsWindow (client UI; Pitch 2 item 12_elements, the owner's pick A "Wheel"; spec
@@ -369092,7 +370214,7 @@ return ElementsWindow
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1190">
+          <Item class="ModuleScript" referent="1191">
             <Properties>
               <string name="Name">GemIcon</string>
               <string name="Source"><![CDATA[-- GemIcon (client UI; lobby-shop Task 15, docs/superpowers/specs/2026-11-07-lobby-shop-design.md 5.7 "How gems look",
@@ -369546,7 +370668,7 @@ return GemIcon
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1191">
+          <Item class="ModuleScript" referent="1192">
             <Properties>
               <string name="Name">HatchFx</string>
               <string name="Source"><![CDATA[-- HatchFx (client UI; lobby-shop Tasks 26 / 27, docs/superpowers/specs/2026-11-07-lobby-shop-design.md 16.5 "Where the
@@ -370748,7 +371870,7 @@ return HatchFx
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1192">
+          <Item class="ModuleScript" referent="1193">
             <Properties>
               <string name="Name">HatchLook</string>
               <string name="Source"><![CDATA[-- HatchLook (client UI; roll-look, docs/superpowers/specs/2026-11-07-lobby-shop-design.md 16.15 "Roll look A+B", the
@@ -372246,7 +373368,7 @@ return HatchLook
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1193">
+          <Item class="ModuleScript" referent="1194">
             <Properties>
               <string name="Name">NeonKit</string>
               <string name="Source"><![CDATA[-- NeonKit: the Phase 5 "Neon" GUI kit (ARCHITECTURE_V3.md "Phase 5 build contract" 6.6, image 21.png): dark navy
@@ -373745,7 +374867,7 @@ return NeonKit
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1194">
+          <Item class="ModuleScript" referent="1195">
             <Properties>
               <string name="Name">PetBits</string>
               <string name="Source"><![CDATA[-- PetBits (client UI): what the windows that show pets share about one pet copy (key = shared/PetKeys: Normal, Golden,
@@ -374431,7 +375553,7 @@ return PetBits
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1195">
+          <Item class="ModuleScript" referent="1196">
             <Properties>
               <string name="Name">PetCard</string>
               <string name="Source"><![CDATA[-- PetCard (client UI): the small floating card above a pet (ARCHITECTURE_V3.md "Phase 4 build contract" 3.9).
@@ -374662,6 +375784,7 @@ function PetCard.New(adornee, mode, heightStuds, opts)
 
 	local gui = make("BillboardGui", {
 		Name = type(opts.Name) == "string" and opts.Name or "PetCard",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Adornee = (typeof(adornee) == "Instance") and adornee or nil,
 		LightInfluence = 0,
 		AlwaysOnTop = false,
@@ -375086,7 +376209,7 @@ return PetCard
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1196">
+          <Item class="ModuleScript" referent="1197">
             <Properties>
               <string name="Name">PetPicker</string>
               <string name="Source"><![CDATA[-- PetPicker (client UI, gui-redo Task 6; docs/superpowers/specs/2026-11-06-window-redo-design.md 5.1 / 5.2): the ONE
@@ -376426,7 +377549,7 @@ return PetPicker
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1197">
+          <Item class="ModuleScript" referent="1198">
             <Properties>
               <string name="Name">PixelCrisp</string>
               <string name="Source"><![CDATA[-- PixelCrisp (kit B U9-9; the owner's look bar of 2026-11-17: "pixel icons and pixel edges snapped to whole pixels at
@@ -376882,7 +378005,7 @@ return PixelCrisp
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1198">
+          <Item class="ModuleScript" referent="1199">
             <Properties>
               <string name="Name">ShopEggs</string>
               <string name="Source"><![CDATA[-- ShopEggs (client UI; lobby-shop Task 22, docs/superpowers/specs/2026-11-07-lobby-shop-design.md 16.3 "Eggs tab", 16.5
@@ -379186,7 +380309,7 @@ return ShopEggs
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1199">
+          <Item class="ModuleScript" referent="1200">
             <Properties>
               <string name="Name">ShopGems</string>
               <string name="Source"><![CDATA[-- ShopGems (client UI; lobby-shop Task 21, docs/superpowers/specs/2026-11-07-lobby-shop-design.md 16.3 "Gems tab" and 16.1
@@ -380096,7 +381219,7 @@ return ShopGems
 ]]></string>
             </Properties>
           </Item>
-          <Item class="ModuleScript" referent="1200">
+          <Item class="ModuleScript" referent="1201">
             <Properties>
               <string name="Name">TeamFaces</string>
               <string name="Source"><![CDATA[-- TeamFaces (client UI, team balance, spec s.2): the row every battle panel shows, the three pets that will fight with Edit team
@@ -380689,7 +381812,7 @@ return TeamFaces
             </Properties>
           </Item>
         </Item>
-        <Item class="ModuleScript" referent="1201">
+        <Item class="ModuleScript" referent="1202">
           <Properties>
             <string name="Name">UiGate</string>
             <string name="Source"><![CDATA[-- UiGate: "has the player pressed PLAY on the main menu yet?" (ARCHITECTURE_V3.md "Phase 5 build contract" 7.2).
@@ -380768,13 +381891,13 @@ return UiGate
       </Item>
     </Item>
   </Item>
-  <Item class="TextChatService" referent="1202">
+  <Item class="TextChatService" referent="1203">
     <Properties>
       <string name="Name">TextChatService</string>
       <token name="ChatVersion">1</token>
     </Properties>
   </Item>
-  <Item class="Workspace" referent="1203">
+  <Item class="Workspace" referent="1204">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="FallenPartsDestroyHeight">-2000</float>
