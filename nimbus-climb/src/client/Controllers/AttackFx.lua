@@ -40,16 +40,18 @@
 --   AttackFx.BitePoint(src, tgt) -> Vector3 | nil   the near edge of tgt on the flat line from src, at src.Last.Y (a Pounce, a bite with no dash; a dashed one: BiteAt)
 --   AttackFx.Update(now)            advances every live effect and pose; called from BattleController's existing
 --                                   per-frame step (no RenderStepped / Heartbeat connection of its own)
---   AttackFx.Dash(unitId, src, tgt, landAt, now, opts) -> taken?   the melee run in, bite and hop home (PetPoses Windup, DashIn, DashBite,
---       DashDouble, DashThorns, DashReady, DashBack); the rules stand over it. (hc-melee-fix) A bite is aimed at the target's skin
+--   AttackFx.Dash(unitId, src, tgt, landAt, now, opts) -> taken?   the melee dive, bite and way home (PetPoses Windup, DashIn, DashBack,
+--       DashSettle / DashLoad, DashRelax, DashBite, DashDouble, DashThorns, DashReady); the rules stand over it. (hc-melee-fix) A bite is aimed at the target's skin
 --       on every frame until AIM_STOP 0.05 s before it lands (client/PetBody); no stored length is used again
 --   AttackFx.DashTwist(unitId, kind, now)   a Double strike / Thorns on the bite that is in
 --   AttackFx.DashState(unitId) -> "in" | "back" | "out", the dash record (read only)
+--   AttackFx.Casts(unitId, at?) -> bool   its special or its fall has the body: no bite can run
+--   AttackFx.Shade(unitId, model, cf, ground)   the round shadow under a battle pet, once a frame
 --   AttackFx.FaceAt(unitId) -> x, z | nil          where a pet on its run looks: the body it will bite
 --   AttackFx.BiteAt(unitId) -> Vector3, time | nil  where and when its mouth meets the target's skin (the bite's effects belong there)
 --   AttackFx.Pose(unitId, base?, frame?, now?) -> { Name, P, Ranged, Amp?, Reach?, Forward, Side, Low, Feet?, Blend, Prev? } | nil   the pose a
 --       battle unit shows now (frame = the CFrame it is drawn at before the pose: a dash is aimed from it; Forward / Side = pose
---       studs along its look and to its right on top of the pose; Low 0..1 = down from its hover onto its paws) (PetPoses
+--       studs along its look and to its right on top of the pose; Low 0..1 = down to its hover over the floor) (PetPoses
 --       names; P 0..1). Blend = 1 normally; for AttackFx.CROSSFADE (0.12 s) after a pose replaces another mid-way,
 --       Blend rises 0 -> 1 and Prev = { Name, P, Ranged } is the replaced pose, still animating. The CALLER blends:
 --       root = frame * PoseBody(Prev):Lerp(PoseBody(cur), Blend), Animate with the current pose (Prev while
@@ -542,12 +544,12 @@ local St = {
 	cueSeq = 0, -- (Task 11b) the last inhale token handed to Hooks.Inhale
 	lastBasicKick = nil, -- (attack effects, 2026-11-01) when a basic hit last kicked the camera (Kick.BasicGap)
 	streaks = {}, -- (battle-feel T2) the live dash streaks: { Kit, Unit, Model, T0, T1, Mine } (<= Melee.StreakMax)
-	dusts = {}, -- (Pitch 2 item 5) the live landing-dust kits: { Kit, Until, Mine } (<= DUST_MAX)
-	dustFrom = nil, -- the clock of the Update before: a hop landing in (dustFrom, now] kicks its dust
+	dusts = {}, -- the live gust kits of the take-offs: { Kit, Until, Mine } (<= DUST_MAX)
+	dustFrom = nil, -- the clock of the Update before: a dive that set off in (dustFrom, now] blows its gust
 	next = {}, -- (hc-melee-swoop) unitId -> the next Hit of a slow pet: { At, D, Feet } (BITE.Foresee)
 	turn = {}, -- (hc-melee-swoop) unitId -> 1 / -1, the side its dive swings to, the other one each bite
 	shades = {}, -- (hc-melee-swoop) unitId -> its round shadow: { Kit, T } (AttackFx.Shade)
-	dustKicks = 0, -- landings that kicked dust since the load (Stats().DustKicks)
+	dustKicks = 0, -- gusts since the load (Stats().DustKicks)
 }
 
 local function warnOnce(key, msg)
@@ -3367,7 +3369,7 @@ local function segP(s, el)
 	return clamp01(el / s.Dur)
 end
 
--- ... and the inverse: the seconds of its own time at which a segment reaches p (the landing dust's beats)
+-- ... and the inverse: the seconds of its own time at which a segment reaches p (a take-off's gust)
 local function segTime(s, p)
 	local kn, kp = s.Knee, s.KneeP
 	if kn and kp and kn > 0 and s.Dur > kn then
@@ -4335,14 +4337,12 @@ end
 
 ----------------------------------------------------------------------
 -- (battle-feel T2, spec decisions 1 + 3) the melee dash: a pose pair on the unit, nothing on the wire. The server keeps
--- the unit at its rest spot (Damage.Standoff out); DashIn runs it to the target's near edge so the run ends on the
--- landing (the hit), it bites (today's HIT_STOP freeze), holds Bite + Hold, and DashBack hops it home. A faster tempo
--- than Melee.FlurryBelow stays in: the next bite lands from the edge (Forward).
--- (Pitch 2 item 5 "Bounce in" A, the owner: "the dash back was ugly, the wind-up looked wrong, it slid with no steps")
--- an NPC's Windup rocks it back on its hind paws until the run (Windup to WINDUP_LOAD), DashIn hops in (hop, nod,
--- hop-bite on the hit, chomp), DashBack hops home twice and settles; a flurry's bite is a DashBite (a rebound hop + a
--- hop-bite on its hit) with a DashReady bounce on the spot between bites; a Double strike adds a DashDouble chomp and a
--- Thorns shield a DashThorns hop away (AttackFx.DashTwist). Every pose pivots about the model's paw lines (FeetOf).
+-- the unit at its rest spot (Damage.Standoff out); DashIn flies it to the target's body so the run ends on the
+-- landing (the hit), it bites (HIT_STOP freeze) and DashBack flies it home. A faster tempo than Melee.FlurryBelow stays in.
+-- (hc-melee-swoop, owner decision 79) SWOOP, the one look (the shapes: PetPoses "THE DIVE"): the Windup rises over its place, DashIn dives
+-- and lands the bite, then it comes to rest (DashSettle) or into its next load (DashLoad / DashRelax: BITE.Home); a flurry's bite is a
+-- DashBite with DashReady between bites; a Double strike adds a DashDouble chomp, a Thorns shield a DashThorns (AttackFx.DashTwist).
+-- How a pet flies goes by its size (BITE.Heft) and by where it is (opts.Calm, Away: BattleController Atk.Room).
 -- The server's clock is unchanged: each hit lands on its time, the way home starts at the same bk.
 ----------------------------------------------------------------------
 -- (hc-melee-fix F2) client/PetBody: the shape of a drawn body, read once per model (a mesh body from the baked table) -> its
@@ -5568,7 +5568,7 @@ function BITE.Thin(eff, layers)
 		if mark or layer.Id == "Shockwave" or layer.Id == "Shockwave2" then
 			rank = nil -- (hc-melee-swoop: a flyer's bite leaves no floor mark; the ring to the camera is its shock)
 		elseif rank == 6 and type(layer.Texture) == "string" and (layer.Texture == "fx_dust" or layer.Texture == "fx_crack") then
-			rank = nil -- (... the pet's own landing kicks the dust, the element's hung over the enemy for half a second; a crack is one more floor mark)
+			rank = nil -- (... the element's dust hung over the enemy for half a second; a crack is one more floor mark)
 		elseif not eff.Mine and rank and rank > 3 then
 			rank = nil -- (... another pet's bite: its burst and sparks only)
 		end
@@ -6222,7 +6222,7 @@ end
 
 function AttackFx.Stats()
 	-- (battle-feel T2) Streaks = the dash streaks live (their Trail kits count in Trails too)
-	-- (Pitch 2 item 5) Dusts = the landing-dust kits live (they count in Emitters too), DustKicks = landings that kicked dust
+	-- (Pitch 2 item 5) Dusts = the gust kits live (they count in Emitters too), DustKicks = gusts since the load
 	local s = { Live = 0, Stepped = 0, Tails = 0, Emitters = #St.dusts, Beams = 0, Trails = #St.streaks, Lights = 0, Cores = 0, Rims = 0, Pooled = 0, PoolInstances = 0, Errors = St.errors, Streaks = #St.streaks,
 		Dusts = #St.dusts, DustKicks = St.dustKicks, Shades = 0 }
 	for _ in pairs(St.shades) do -- (the round shadows of the pets drawn now: a Disc kit each)

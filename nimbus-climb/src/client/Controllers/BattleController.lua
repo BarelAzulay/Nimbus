@@ -2367,7 +2367,7 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 			u.downAt = now
 			if not u.poofed then
 				u.poofed = true
-				local pos = worldPoint(B, x, u.centerY or 1.5, z)
+				local pos = (u.koAt and u.root) and u.root.Position or worldPoint(B, x, u.centerY or 1.5, z) -- (hc-melee-swoop: it falls where its dive was)
 				Fx.Burst(pos, Color3.fromRGB(236, 240, 250), 12, 9, 0.5, 0.6, { color2 = elementColor(u.element), alpha = 0.05 })
 			end
 		end
