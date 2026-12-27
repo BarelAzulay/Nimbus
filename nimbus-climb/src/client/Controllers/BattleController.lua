@@ -2763,12 +2763,12 @@ function Me.Rest(B, u, root, angle, now, dt)
 	if now >= (u.wall.At or 0) then
 		St.wallParams.FilterDescendantsInstances = { root.Parent, B.folder }
 	end
-	local turn, out = S.Turn(u.wall, now, dt, root.Position, dx, dz, reach, u.look and u.look.Half * k or 2, St.wallParams, B.walls, B.view.Yaw)
+	local turn = S.Turn(u.wall, now, dt, root.Position, dx, dz, reach, u.look and u.look.Half * k or 2, St.wallParams, B.walls, B.view.Yaw)
 	if turn ~= 0 then
 		local c, s = cos(turn), sin(turn)
 		dx, dz = dx * c - dz * s, dx * s + dz * c
 	end
-	return dx, dz, reach + out
+	return dx, dz, reach
 end
 
 -- the server's word that this fighter fights (Engage); before its first one: it has a target
