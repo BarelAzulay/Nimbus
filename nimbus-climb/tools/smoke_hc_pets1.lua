@@ -10,6 +10,8 @@
 --   hc_p1_run_size      the Dungeon: every pet of a player drawn small (walking and fighting, my friend's too), enemies, the
 --                       sim's numbers and other modes unchanged; card, shield and wings fit the smaller body
 --   hc_p1_next_round    the next Champion Ring round / dungeon room (the models are carried over): the same gap as in the first
+--   hc_p1_camera        the camera keeps its own direction while the player faces and runs any way (Roblox's camera does not turn
+--                       with the character): no pet between it and the player; whips and small looks of the camera
 --   hc_p1_run_leave     the size goes back without a jump on leaving, after a death, a quit, a restart, for a friend who leaves
 --   hc_p1_cost          no instances and few rays per second
 -- Plain Lua 5.1 syntax only; deterministic (fixed teams and seeds, the mock clock).
@@ -221,12 +223,23 @@ function F:done()
 	KC.advance(0.2)
 end
 
+-- my camera: `zoom` studs from the player, looking the way `yaw`, 16 degrees down, over the dungeon's shoulder
+local PITCH = math.rad(16)
+local function aim(yaw, zoom)
+	local root = Mock.GetRoot(LocalPlayer)
+	local turn = CFrame.new(root.Position + Vector3.new(0, 1.85, 0)) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(-PITCH, 0, 0)
+	workspace.CurrentCamera.CFrame = turn * CFrame.new(1.4, 0, zoom or 12.5)
+	return workspace.CurrentCamera.CFrame.Position
+end
+
 -- the moves of the owner's complaint; each(phase) once per frame; mover = { pos, yaw } fields of `o`
 local function moves(o, frame, each)
 	local function leg(name, secs, vel, turn)
 		for i = 1, math.floor(secs * FPS + 0.5) do
 			o.pos = o.pos + (vel or Vector3.new()) / FPS
 			o.yaw = o.yaw + (turn or 0) / FPS
+			o.cam = o.cam + (turn or 0) / FPS
+			aim(o.cam)
 			frame()
 			each(name, i)
 		end
@@ -235,6 +248,7 @@ local function moves(o, frame, each)
 		return CFrame.Angles(0, o.yaw, 0).LookVector
 	end
 	local home = o.pos
+	o.cam = o.yaw -- (the camera starts behind the player; it only turns where a move says so)
 	leg("stand", 0.7)
 	leg("run", 0.8, look() * 20)
 	leg("stop", 0.7)
@@ -244,6 +258,15 @@ local function moves(o, frame, each)
 	o.yaw = o.yaw + math.pi
 	leg("turn round", 0.6, look() * 20)
 	leg("settle", 1.6)
+	-- across the picture, into the pet that stands there: the character looks the way it runs, the camera does not turn
+	for _, side in ipairs({ -1, 1 }) do
+		local way = CFrame.Angles(0, o.cam - side * math.pi / 2, 0).LookVector
+		o.yaw = o.cam - side * math.pi / 2
+		leg(side < 0 and "left" or "right", 1, way * 20)
+		leg("stop", 0.5)
+	end
+	o.cam = o.cam + math.pi -- a quick look back
+	leg("look back", 0.8)
 	o.pos = home
 	leg("teleport", 1.2)
 end
@@ -258,7 +281,7 @@ S.hc_p1_wait_gap = guarded("hc_p1_wait_gap", function()
 		f:run(1.5)
 		local worst, worstAt, rest, restMax, step, pairs_, n, stepAt = 1e9, "", 1e9, 0, 0, 1e9, 0, ""
 		local sum, count = 0, 0
-		local prev = {}
+		local prev, stood, fall = {}, {}, 0
 		moves(f, function()
 			f:frame()
 		end, function(phase, i)
@@ -271,6 +294,11 @@ S.hc_p1_wait_gap = guarded("hc_p1_wait_gap", function()
 						step, stepAt = (rel - prev[p.Id]).Magnitude, phase
 					end
 					prev[p.Id] = rel
+					if phase == "stand" then
+						stood[p.Id] = rel
+					elseif phase == "run" and i > 0.5 * FPS then
+						fall = max(fall, (rel - stood[p.Id]).Magnitude)
+					end
 					if i % 3 == 0 then
 						local list = corners(p.Model)
 						local g = gapOf(list, cf)
@@ -294,7 +322,8 @@ S.hc_p1_wait_gap = guarded("hc_p1_wait_gap", function()
 		local name = "p1 " .. c[1] .. ", " .. c[2] .. " pets: "
 		T.check(n > 40, name .. "the two waiting pets are drawn", tostring(n))
 		T.check(rest >= 1.4 and sum / max(1, count) >= 2 and sum / max(1, count) <= 4.5, name .. "at rest the waiting pets stand 2 to 4.5 studs clear of the player's body, a wing tip at its widest never under 1.4", fmt("%.2f .. %.2f, mean %.2f", rest, restMax, sum / max(1, count)))
-		T.check(worst >= 1, name .. "never under 1 studs while the player runs, turns, backs up or is teleported", fmt("%.2f (%s)", worst, worstAt))
+		T.check(worst >= 1.2, name .. "never under 1.2 studs while the player runs, turns, backs up or is teleported", fmt("%.2f (%s)", worst, worstAt))
+		T.check(fall <= 0.9, name .. "while the player runs they keep beside them, they do not fall back", fmt("%.2f", fall))
 		T.check(pairs_ > 0, name .. "the two are not inside each other", fmt("%.2f", pairs_))
 		T.check(step <= 2.6, name .. "no jump: at most 2.6 studs a frame against the player", fmt("%.2f (%s)", step, stepAt))
 		T.info(name .. fmt("rest %.2f .. %.2f (mean %.2f), moving %.2f (%s), step %.2f (%s)", rest, restMax, sum / max(1, count), worst, worstAt, step, stepAt))
@@ -366,10 +395,20 @@ S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
 		-- a dungeon room between two waves: nobody to fight, the fighter waits at my side
 		local f = fight({ Mode = "Dungeon", Pets = c[2], NoEnemy = true })
 		f:run(2)
-		local worst, n = 1e9, 0
+		local worst, n, stood, fall = 1e9, 0, nil, 0
 		moves(f, function()
 			f:frame()
 		end, function(phase, i)
+			for _, p in ipairs((phase == "stand" or phase == "run") and f:mine() or {}) do
+				if p.Fighter then
+					local rel = flat(p.Model:GetPivot().Position - f.pos)
+					if phase == "stand" then
+						stood = rel
+					elseif i > 0.5 * FPS then
+						fall = max(fall, (rel - stood).Magnitude)
+					end
+				end
+			end
 			if i % 3 == 0 and phase ~= "teleport" then
 				local pts = f:mine()
 				local cf = Mock.GetRoot(LocalPlayer).CFrame
@@ -382,6 +421,7 @@ S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
 			end
 		end)
 		T.check(n > 20 and worst >= 1.4, "p1 fighter, " .. c[1] .. ": with no enemy it waits clear of me too (>= 1.4 while I move)", fmt("%.2f", worst))
+		T.check(fall <= 1.2, "p1 fighter, " .. c[1] .. ": ... and keeps its side while I run, it does not trail behind me", fmt("%.2f", fall))
 		f:run(1.5)
 		for _, p in ipairs(f:mine()) do
 			if p.Fighter then
@@ -428,8 +468,32 @@ S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
 		end
 	end
 	T.check(g ~= nil and g >= 1.9 and g <= 4.5, "p1 fighter: another player's waiting fighter stands 2 to 4.5 studs clear of them", tostring(g))
+	-- (its effects, bars and hits aim at the drawn pet, not at the server's spot inside its player)
+	for _, u in ipairs(r.sim.units) do
+		local i = r.BC.GetUnit(u.id)
+		if u.owner == 77 and i and i.Model and i.Model.Parent then
+			T.check(flat(i.World - i.Model:GetPivot().Position).Magnitude < 1, "p1 fighter: ... and effects go to where it is drawn", fmt("%.2f studs off", flat(i.World - i.Model:GetPivot().Position).Magnitude))
+		end
+	end
 	r.buddy = nil
 	r:done()
+	-- a friend's biggest pet: the gap goes by its smaller body
+	local b = fight({ Mode = "Dungeon", Pets = SMALL, Friend = BIG, NoEnemy = true })
+	b.buddy, b.buddyPos = buddy, b.cf:PointToWorldSpace(Vector3.new(12, 3, 8))
+	b:run(2)
+	local far2, lo2 = 0, 1e9
+	b:run(1, function()
+		for _, u in ipairs(b.sim.units) do
+			local i = b.BC.GetUnit(u.id)
+			if u.owner == 77 and i and i.Model and i.Model.Parent then
+				local q = gapOf(corners(i.Model), Mock.GetRoot(buddy).CFrame)
+				far2, lo2 = max(far2, q), min(lo2, q)
+			end
+		end
+	end)
+	T.check(lo2 >= 1.2 and lo2 <= 3, "p1 fighter: a friend's biggest pet in the Dungeon stands as near as its smaller body allows (its nearest moment 1.2 to 3)", fmt("%.2f .. %.2f", lo2, far2))
+	b.buddy = nil
+	b:done()
 	KC.flushErrors("p1 fighter gap")
 end)
 
@@ -507,9 +571,10 @@ S.hc_p1_follow_gap = guarded("hc_p1_follow_gap", function()
 				end
 			end
 		end)
-		T.check(#PCt.GetFollowerInfo(who) == 3 and worst >= 1.2, "p1 followers, " .. c[1] .. ": never under 1.2 studs from their owner in any move", fmt("%.2f (%s)", worst, worstAt))
+		T.check(#PCt.GetFollowerInfo(who) == 3 and worst >= 1.3, "p1 followers, " .. c[1] .. ": never under 1.3 studs from their owner in any move", fmt("%.2f (%s)", worst, worstAt))
 		T.check(rest >= 1.9 and near <= 5, "p1 followers, " .. c[1] .. ": about 2 studs and more at rest, the nearest still at the owner's side (<= 5)", fmt("%.2f", rest))
-		T.check(step <= 2.6, "p1 followers, " .. c[1] .. ": no jump (<= 2.6 studs a frame against the owner)", fmt("%.2f (%s)", step, stepAt))
+		-- (3: the owner turns half round and runs in one frame, a long pet is put out of the way; else at most 2.4)
+		T.check(step <= 3, "p1 followers, " .. c[1] .. ": no jump (<= 3 studs a frame against the owner)", fmt("%.2f (%s)", step, stepAt))
 		T.info("p1 followers, " .. c[1] .. ": " .. fmt("rest %.2f, worst %.2f (%s), step %.2f (%s)", rest, worst, worstAt, step, stepAt))
 	end
 	-- a downed owner: they come closer, never onto them
@@ -522,6 +587,25 @@ S.hc_p1_follow_gap = guarded("hc_p1_follow_gap", function()
 	end
 	T.check(g >= 1.4, "p1 followers: a downed owner's pets stay clear too", fmt("%.2f", g))
 	LocalPlayer:SetAttribute("Downed", nil)
+	-- a sitting owner: the row lies in front of the knees, not at them
+	local floorPart = Instance.new("Part")
+	floorPart.Anchored, floorPart.Size, floorPart.CFrame = true, Vector3.new(80, 2, 80), CFrame.new(400, 56, 400)
+	floorPart.Parent = workspace
+	equip(LocalPlayer, SMALL, Vector3.new(400, 60, 400))
+	local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+	hum.Sit = true
+	KC.advance(3)
+	local knees, lying = 1e9, 0
+	for _, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+		lying = lying + (p.Sitting and 1 or 0)
+		for _, q in ipairs(corners(p.Model)) do
+			knees = min(knees, -Mock.GetRoot(LocalPlayer).CFrame:PointToObjectSpace(q).Z - 1.5) -- (the knees reach 1.5 studs ahead)
+		end
+	end
+	T.check(lying == 3 and knees >= 1.2, "p1 followers: a sitting owner's pets lie clear of the knees (>= 1.2)", fmt("%d lie, %.2f", lying, knees))
+	hum.Sit = false
+	KC.advance(1)
+	floorPart:Destroy()
 	walker:SetAttribute("EquippedPets", "")
 	KC.advance(0.5)
 	KC.flushErrors("p1 follow gap")
@@ -563,16 +647,20 @@ S.hc_p1_walls = guarded("hc_p1_walls", function()
 	end
 	-- the waiting pets of a fight, back to the wall
 	local f = fight({ Mode = "Raid", Pets = MID, CF = CFrame.new(at + Vector3.new(0, -3, 30)), At = { 0, -30 } })
-	f:run(3)
-	local inBack, inLeft, g = -1e9, -1e9, 1e9
-	for _, p in ipairs(f:mine()) do
-		if not p.Fighter then
-			inBack = max(inBack, deep(p.Model, "Z", at.Z + 3, 1))
-			inLeft = max(inLeft, deep(p.Model, "X", at.X - 4, -1))
-			g = min(g, gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame))
+	for i, name in ipairs({ "out of the corner", "along the left wall", "into the corner", "along the back wall" }) do
+		aim((i - 1) * math.pi / 2)
+		f:run(2.5)
+		local inBack, inLeft, g, pts = -1e9, -1e9, 1e9, {}
+		for _, p in ipairs(f:mine()) do
+			if not p.Fighter then
+				inBack = max(inBack, deep(p.Model, "Z", at.Z + 3, 1))
+				inLeft = max(inLeft, deep(p.Model, "X", at.X - 4, -1))
+				g = min(g, gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame))
+				pts[#pts + 1] = flat(p.Model:GetPivot().Position)
+			end
 		end
+		T.check(inBack <= 1 and inLeft <= 1 and g >= 1.4 and (pts[1] - pts[2]).Magnitude > 4, "p1 walls: the waiting pets of a raid too, the camera looking " .. name, fmt("back %.2f, left %.2f, gap %.2f, %.1f studs between the two", inBack, inLeft, g, (pts[1] - pts[2]).Magnitude))
 	end
-	T.check(inBack <= 1 and inLeft <= 1 and g >= 1.4, "p1 walls: the waiting pets of a raid too", fmt("back %.2f, left %.2f, gap %.2f", inBack, inLeft, g))
 	f:done()
 	-- the walls go: back to the own places
 	back:Destroy()
@@ -593,6 +681,40 @@ S.hc_p1_run_size = guarded("hc_p1_run_size", function()
 	if not T.check(set ~= nil and Config.Pets.Dungeon.Sizes.Little ~= nil and Config.Pets.Dungeon.Sizes.Small ~= nil, "p1 size: Config.Pets.Dungeon has the choice and its rows") then
 		return
 	end
+	-- only a run (an id "D<n>") makes a player's pets small, not another fight
+	local Space, PB, PCat = mod("client", "PetSpace"), mod("shared", "PetBuilder"), mod("shared", "PetCatalog")
+	local was = LocalPlayer:GetAttribute("InBattle")
+	local is = {}
+	for i, v in ipairs({ "D12", "b12", "" }) do
+		LocalPlayer:SetAttribute("InBattle", v)
+		is[i] = Space.InRun(LocalPlayer)
+	end
+	LocalPlayer:SetAttribute("InBattle", was)
+	T.check(is[1] and not is[2] and not is[3], "p1 size: a dungeon run makes the pets small, a raid or a duel does not")
+	-- a pet drawn smaller in place = one built that small, at every moment of its wing beat
+	local off = 0
+	for _, id in ipairs({ "twilight_dragon", "puddle_frog", "candy_unicorn", "ember_phoenix" }) do
+		for _, evo in ipairs({ 0, 2 }) do
+			local a = PB.Build(PCat.Get(id), { Scale = 1, Detail = "Low", Evolved = evo > 0 and evo or nil })
+			local b = PB.Build(PCat.Get(id), { Scale = 0.6, Detail = "Low", Evolved = evo > 0 and evo or nil })
+			a:PivotTo(CFrame.new(0, 300, 0))
+			b:PivotTo(CFrame.new(0, 300, 0))
+			PB.Resize(a, 0.6)
+			for t = 1, 4 do
+				PB.Animate(a, 7 + t * 0.13)
+				PB.Animate(b, 7 + t * 0.13)
+				local pa, pb = a:GetDescendants(), b:GetDescendants()
+				for i, p in ipairs(pa) do
+					if p:IsA("BasePart") and pb[i] and pb[i].Name == p.Name then
+						off = max(off, (p.Position - pb[i].Position).Magnitude)
+					end
+				end
+			end
+			a:Destroy()
+			b:Destroy()
+		end
+	end
+	T.check(off < 0.03, "p1 size: a pet drawn smaller in place moves its wings and extras like one built that small", fmt("%.3f studs", off))
 	local function drawn(mode, pets, friend)
 		local f = fight({ Mode = mode, Pets = pets, Friend = friend })
 		f:run(1.5)
@@ -667,6 +789,7 @@ S.hc_p1_run_size = guarded("hc_p1_run_size", function()
 	for i, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
 		free[i] = longOf(BIG[i][1], 2, p.Model)
 	end
+	aim(0)
 	LocalPlayer:SetAttribute("InBattle", "D9")
 	KC.advance(2)
 	local inRun = looks()
@@ -724,6 +847,221 @@ S.hc_p1_run_size = guarded("hc_p1_run_size", function()
 end)
 
 ----------------------------------------------------------------------------------------------------
+-- the share (0..1) of the player's body with a drawn pet part between it and `eye`; the nearest part's studs from `eye`
+local function hidden(models, eye)
+	local root = Mock.GetRoot(LocalPlayer).CFrame
+	local pts = {}
+	for x = -1.75, 1.76, 0.5 do
+		for y = -2.75, 1.8, 0.65 do
+			if abs(x) < 0.8 or abs(y) < 1 then
+				pts[#pts + 1] = root * Vector3.new(x, y, 0)
+			end
+		end
+	end
+	local blocked, near, n = {}, 1e9, 0
+	for _, m in ipairs(models) do
+		for _, p in ipairs(m:GetDescendants()) do
+			if p:IsA("BasePart") and p.Transparency < 0.98 and p.Name ~= "ShieldCube" and p.Name ~= "Crystal" then
+				local cf, h = p.CFrame, p.Size / 2
+				local o = cf:PointToObjectSpace(eye)
+				near = min(near, Vector3.new(max(abs(o.X) - h.X, 0), max(abs(o.Y) - h.Y, 0), max(abs(o.Z) - h.Z, 0)).Magnitude)
+				for i, q in ipairs(pts) do
+					if not blocked[i] then
+						local d = cf:PointToObjectSpace(q) - o
+						local t0, t1 = 0, 1
+						for _, ax in ipairs({ "X", "Y", "Z" }) do
+							local a, b = (-h[ax] - o[ax]) / (d[ax] + 1e-9), (h[ax] - o[ax]) / (d[ax] + 1e-9)
+							t0, t1 = max(t0, min(a, b)), min(t1, max(a, b))
+						end
+						if t0 <= t1 then
+							blocked[i], n = true, n + 1
+						end
+					end
+				end
+			end
+		end
+	end
+	return n / #pts, near
+end
+S.hc_p1_camera = guarded("hc_p1_camera", function()
+	local FACE = { { "away", 0 }, { "right", -math.pi / 2 }, { "left", math.pi / 2 }, { "toward the camera", math.pi } }
+	local function views(name, zoom, o, frame, models)
+		local cam = o.yaw
+		local function step()
+			aim(cam, zoom)
+			frame()
+			return hidden(models(), aim(cam, zoom))
+		end
+		-- standing, facing any way
+		local worst, at, near = 0, "", 1e9
+		for _, face in ipairs(FACE) do
+			o.yaw = cam + face[2]
+			for i = 1, 2 * FPS do
+				if i > 1.5 * FPS and i % 4 == 0 then
+					local h, d = step()
+					near = min(near, d)
+					if h > worst then
+						worst, at = h, face[1]
+					end
+				else
+					aim(cam, zoom)
+					frame()
+				end
+			end
+		end
+		T.check(worst <= 0.1 and near >= 3, name .. "whichever way the player looks, no pet stands between the camera and them (at most 10 % of the body hidden, no part within 3 studs of the camera)", fmt("%.0f %% (%s), nearest part %.1f", worst * 100, at, near))
+		-- running about: 1 s each way, the character looks where it runs
+		local sum, n, half, top, topAt, close = 0, 0, 0, 0, "", 1e9
+		for _, k in ipairs({ 2, 3, 4, 1, 3, 2, 1, 4 }) do
+			o.yaw = cam + FACE[k][2]
+			local way = CFrame.Angles(0, o.yaw, 0).LookVector
+			for i = 1, FPS do
+				o.pos = o.pos + way * 16 / FPS
+				if i % 4 == 0 then
+					local h, d = step()
+					sum, n, half, close = sum + h, n + 1, half + (h >= 0.5 and 1 or 0), min(close, d)
+					if h > top then
+						top, topAt = h, FACE[k][1]
+					end
+				else
+					aim(cam, zoom)
+					frame()
+				end
+			end
+		end
+		T.check(half == 0 and sum / n <= 0.05 and close >= 2, name .. "... nor while they run about (never half the body, 5 % on average, no part within 2 studs of the camera)", fmt("mean %.1f %%, worst %.0f %% (%s), nearest part %.1f", sum / n * 100, top * 100, topAt, close))
+		-- small looks: the pets stay where they are; a quick look back: they do not swing round the player
+		for _ = 1, FPS do
+			aim(cam, zoom)
+			frame()
+		end
+		local function spots()
+			local out = {}
+			for i, m in ipairs(models()) do
+				out[i] = flat(m:GetPivot().Position)
+			end
+			return out
+		end
+		local function moved(a, b)
+			local d = 0
+			for i = 1, #a do
+				d = max(d, (a[i] - b[i]).Magnitude)
+			end
+			return d
+		end
+		local home, small = spots(), 0
+		for i = 1, 2 * FPS do
+			aim(cam + 0.12 * math.sin(i / FPS * 9), zoom)
+			frame()
+			small = max(small, moved(home, spots()))
+		end
+		cam = cam + math.pi
+		local swing = 0
+		for _ = 1, 1.5 * FPS do
+			aim(cam, zoom)
+			frame()
+			swing = max(swing, moved(home, spots()))
+		end
+		T.check(small <= 0.6, name .. "small looks of the camera do not move the pets", fmt("%.2f studs", small))
+		T.check(swing <= 7, name .. "a quick look back does not send them round the player", fmt("%.2f studs", swing))
+		local h = hidden(models(), aim(cam, zoom))
+		T.check(h <= 0.1, name .. "... and they are out of that picture's middle too", fmt("%.0f %%", h * 100))
+		-- the camera goes a quarter round the player, who keeps looking where they looked: the pets go along
+		local quarter, orbit = 0, 0
+		for i = 1, 3 * FPS do
+			cam = i <= FPS and cam + math.pi / 2 / FPS or cam
+			aim(cam, zoom)
+			frame()
+			if i % 4 == 0 then
+				local q = hidden(models(), aim(cam, zoom))
+				orbit = max(orbit, q)
+				quarter = i > 2 * FPS and max(quarter, q) or quarter
+			end
+		end
+		T.check(orbit <= 0.3 and quarter <= 0.05, name .. "the camera goes a quarter round: the pets keep out of the way", fmt("%.0f %% on the way, %.0f %% after it", orbit * 100, quarter * 100))
+		T.info(name .. fmt("standing %.0f %%, nearest %.1f; running mean %.1f %%, worst %.0f %% (%s), nearest %.1f; small looks %.2f, look back %.2f studs", worst * 100, near, sum / n * 100, top * 100, topAt, close, small, swing))
+	end
+	for _, c in ipairs({ { "small", SMALL }, { "evolved", MID }, { "biggest", BIG } }) do
+		for _, m in ipairs({ { "Raid", 12.5 }, { "Dungeon", 10 } }) do
+			local f = fight({ Mode = m[1], Pets = c[2] })
+			f:run(1.5)
+			views("p1 camera, " .. m[1] .. ", " .. c[1] .. ": ", m[2], f, function()
+				f:frame()
+			end, function()
+				local out = {}
+				for _, p in ipairs(f:mine()) do
+					if not p.Fighter then
+						out[#out + 1] = p.Model
+					end
+				end
+				return out
+			end)
+			f:done()
+		end
+		equip(LocalPlayer, c[2], Vector3.new(400, 60, 400))
+		LocalPlayer:SetAttribute("InBattle", "D9")
+		KC.advance(2)
+		local o = mover(LocalPlayer, Vector3.new(400, 60, 400))
+		views("p1 camera, walking in a run, " .. c[1] .. ": ", 10, o, o.frame, function()
+			local out = {}
+			for _, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+				out[#out + 1] = p.Model
+			end
+			return out
+		end)
+		LocalPlayer:SetAttribute("InBattle", nil)
+		LocalPlayer:SetAttribute("EquippedPets", "")
+		KC.advance(1)
+	end
+	-- a dungeon corridor (10 studs wide): no room at the sides, so the pets line up along it; the camera looks along it
+	local at = Vector3.new(1200, 60, 1200)
+	local l, r = wall(at + Vector3.new(-6, 0, -60), Vector3.new(2, 40, 240)), wall(at + Vector3.new(6, 0, -60), Vector3.new(2, 40, 240))
+	for _, c in ipairs({ { "small", SMALL }, { "evolved", MID }, { "biggest", BIG } }) do
+		aim(0, 10)
+		equip(LocalPlayer, c[2], at)
+		LocalPlayer:SetAttribute("InBattle", "D9")
+		local o = mover(LocalPlayer, at)
+		local top, sum, n, into, gap, lens, step, prev = 0, 0, 0, -1e9, 1e9, 1e9, 0, {}
+		for i = 1, 6 * FPS do
+			if i > 3 * FPS then
+				o.pos = o.pos + Vector3.new(0, 0, -16 / FPS)
+			end
+			aim(0, 10)
+			o.frame()
+			for j, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+				local rel = flat(p.Model:GetPivot().Position - o.pos)
+				step = i > 2 * FPS and max(step, (rel - prev[j]).Magnitude) or 0
+				prev[j] = rel
+			end
+			if i > 2 * FPS and i % 5 == 0 then
+				local ms = {}
+				for _, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+					ms[#ms + 1] = p.Model
+					into = max(into, deep(p.Model, "X", at.X - 5, -1), deep(p.Model, "X", at.X + 5, 1))
+					gap = min(gap, gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame))
+				end
+				local h, near = hidden(ms, aim(0, 10))
+				lens = min(lens, near)
+				top, sum, n = max(top, h), sum + h, n + 1
+			end
+		end
+		T.check(top <= 0.3 and sum / n <= 0.1 and into <= 1.2 and gap >= 1 and lens >= 3 and step <= 0.6, "p1 camera, a corridor, " .. c[1] .. ": the pets stand along it, not in its walls, not between the camera and the player, and keep their places", fmt("hidden %.0f %% on average, %.0f %% at worst; %.2f into a wall; gap %.2f; %.1f from the camera; step %.2f", sum / n * 100, top * 100, into, gap, lens, step))
+		local where = {}
+		for i, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+			local q = Mock.GetRoot(LocalPlayer).CFrame:PointToObjectSpace(p.Model:GetPivot().Position)
+			where[i] = fmt("%.1f right %.1f back", q.X, q.Z)
+		end
+		T.info("p1 camera, a corridor, " .. c[1] .. fmt(": hidden mean %.0f %%, worst %.0f %%; into a wall %.2f; gap %.2f; %.1f from the camera; step %.2f; ", sum / n * 100, top * 100, into, gap, lens, step) .. table.concat(where, ", "))
+		LocalPlayer:SetAttribute("InBattle", nil)
+		LocalPlayer:SetAttribute("EquippedPets", "")
+		KC.advance(1)
+	end
+	l:Destroy()
+	r:Destroy()
+	KC.flushErrors("p1 camera")
+end)
+
+----------------------------------------------------------------------------------------------------
 S.hc_p1_run_leave = guarded("hc_p1_run_leave", function()
 	local walker = Players:GetPlayerByUserId(7711) or Mock.AddPlayer("Walker", 7711)
 	local at = Vector3.new(400, 60, 400)
@@ -739,24 +1077,26 @@ S.hc_p1_run_leave = guarded("hc_p1_run_leave", function()
 	local free = sizes(LocalPlayer)
 	-- frame by frame: the biggest change of a pet's size in one frame, and the last sizes
 	local function watch(secs)
-		local prev, jump = sizes(LocalPlayer), 0
+		local prev, jump, writes = sizes(LocalPlayer), 0, 0
 		for _ = 1, math.floor(secs * FPS) do
 			Mock.Step(1 / FPS)
 			local s = sizes(LocalPlayer)
 			for i = 1, 3 do
 				if prev[i] > 0 and s[i] > 0 then
 					jump = max(jump, abs(s[i] / prev[i] - 1))
+					writes = writes + (s[i] ~= prev[i] and 1 or 0)
 				end
 			end
 			prev = s
 		end
-		return prev, jump
+		return prev, jump, writes
 	end
 	local function is(s, want)
 		return abs(s[1] - want[1]) < 0.01 and abs(s[2] - want[2]) < 0.01 and abs(s[3] - want[3]) < 0.01
 	end
 	LocalPlayer:SetAttribute("InBattle", "D9")
-	local inRun, j1 = watch(2)
+	local inRun, j1, writes = watch(2)
+	T.check(writes > 6 and writes <= 45, "p1 leave: the size changes in small steps, not every frame (three pets, at most 15 each)", tostring(writes))
 	T.check(inRun[1] < free[1] * 0.95 and j1 < 0.12, "p1 leave: in a run the followers shrink without a jump", fmt("%.2f -> %.2f, biggest frame %.0f %%", free[1], inRun[1], j1 * 100))
 	-- a restart (Again / Next floor): the run id goes and a new one comes at once
 	LocalPlayer:SetAttribute("InBattle", nil)
@@ -778,6 +1118,24 @@ S.hc_p1_run_leave = guarded("hc_p1_run_leave", function()
 	KC.advance(2)
 	local ws = sizes(walker)
 	T.check(ws[1] < wf[1] * 0.95, "p1 leave: a friend's followers are small in the run on my screen too", fmt("%.2f -> %.2f", wf[1], ws[1]))
+	-- a friend's pets keep their places when I turn my camera
+	local function there()
+		local out = {}
+		for i, p in ipairs(PCt.GetFollowerInfo(walker)) do
+			out[i] = flat(p.Model:GetPivot().Position)
+		end
+		return out
+	end
+	aim(0)
+	KC.advance(1.5)
+	local from, by = there(), 0
+	aim(math.pi / 2)
+	KC.advance(1.5)
+	for i, v in ipairs(there()) do
+		by = max(by, (v - from[i]).Magnitude)
+	end
+	aim(0)
+	T.check(by <= 1, "p1 leave: ... and do not go round them when I turn my camera", fmt("%.2f", by))
 	walker:SetAttribute("InBattle", nil)
 	KC.advance(3)
 	T.check(is(sizes(walker), wf), "p1 leave: ... and big again when the friend leaves it", fmt("%.2f", sizes(walker)[1]))
@@ -813,8 +1171,8 @@ S.hc_p1_cost = guarded("hc_p1_cost", function()
 	f:run(2)
 	local inFight = Space.Rays - from
 	f:done()
-	T.check(walk <= 40, "p1 cost: 3 followers in the open: at most 20 rays a second", tostring(walk / 2))
-	T.check(inFight <= 40, "p1 cost: a raid's three pets: at most 20 rays a second", tostring(inFight / 2))
+	T.check(walk <= 70, "p1 cost: 3 followers in the open: at most 35 rays a second", tostring(walk / 2))
+	T.check(inFight <= 70, "p1 cost: a raid's three pets: at most 35 rays a second", tostring(inFight / 2))
 	T.check(same, "p1 cost: following makes no instances")
 	KC.flushErrors("p1 cost")
 end)

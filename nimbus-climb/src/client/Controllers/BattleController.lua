@@ -88,7 +88,8 @@
 --     0.35 per 60 Hz frame), so what looks in reach is in reach. (hc-pets1, owner word 68) My pets keep a small clear
 --     distance from my body, measured from their edge (client/PetSpace, Config.Pets.Space): the fighter with nobody to
 --     fight rests right of me, a little ahead (a fighting one I stand on is moved at most FightShift); my two helpers (Low)
---     hover at my sides, a little back, fly to the fighter on a Buff (0.6 s) and trade places with it on a Swap (0.5 s).
+--     hover at my sides as the camera sees me (PetSpace.View), fly to the fighter on a Buff (0.6 s) and trade places with it
+--     on a Swap (0.5 s).
 --     In the Dungeon every player's pets are drawn smaller (Config.Pets.Dungeon; looks only). Other players' helpers are not drawn (~1 unit per player in a 16-raid).
 --   * Enemies wind up visibly: Winding plays a crouch + a brief yellow Highlight (the dash cue), their list row flashes
 --     "!"; "DODGED!" (cyan) on Hit.miss; wave 6: a Parry shows "PARRY!" (gold) + a gold ring and flash on the pet (Low:
@@ -416,13 +417,14 @@ local K = {
 	SHOULDER = Vector3.new(1.8, 0.5, 0.6), -- the fighter's offset from the character (right, up, back)
 	BLEND_DIST = 2, -- within this many studs the drawn fighter blends toward the character root
 	FOLLOW_LERP = 0.35, -- per 60 Hz frame toward the server position beyond BLEND_DIST
-	-- (hc-pets1, owner word 68) where my pets that do not fight stand: degrees from my front (+ = right), their edge
-	-- Config.Pets.Space.Gap clear of my body whatever their size (was fixed spots 2.8 studs from my middle, inside me)
+	-- (hc-pets1, owner word 68) where my pets that do not fight stand: degrees from the way my camera looks (+ = right), their
+	-- edge Config.Pets.Space.Gap clear of my body whatever their size (was fixed spots 2.8 studs from my middle, inside me)
 	HELPER_A = -pi * 100 / 180, -- my two helpers: left and right, a little back
 	HELPER_B = pi * 100 / 180,
 	HELPER_UP = 1.2, -- studs over the root
 	FIGHTER_SIDE = pi * 50 / 180, -- my fighter with nobody to fight: right, a little ahead
-	REST_HEAD = 3.5, -- 1/s: their places turn with me
+	REST_CARRY = 0.85, -- the share of my own steps they take with me at once (the rest they catch up): I do not run into them
+	REST_FACE = 5, -- 1/s: how fast they turn to where I look (a long tail that whips round would push its pet away from me)
 	REST_LERP = 0.15, -- per 60 Hz frame toward their places
 	SHIFT_RATE = 4, -- 1/s: how fast a fighter's room changes between resting and fighting
 	SNAP_DIST = 35, -- studs: after a teleport my pets are there at once
@@ -1926,6 +1928,12 @@ function Units.Remove(B, id)
 	if B.boss == u then
 		B.boss = nil
 	end
+	for i, w in ipairs(B.walls or {}) do
+		if w == u.wall then
+			table.remove(B.walls, i) -- (hc-pets1: its place is free)
+			break
+		end
+	end
 	Atk.Cancel(u.id) -- its own attack effects and its pose end with it
 	Units.Destroy(u)
 end
@@ -2040,7 +2048,7 @@ local function buildUnit(B, u)
 		scale = Mods.Space.RunScale(Mods.Space.Known(id).Big, scale)
 	end
 	local model = PetBuilder.Build(def, { Scale = scale, Detail = detail, Evolved = u.evo > 0 and u.evo or nil, Wild = wild })
-	u.look, u.drawScale = Mods.Space.Look(id, model, scale), scale
+	u.look, u.drawScale = type(u.owner) == "number" and Mods.Space.Look(id, model, scale) or nil, scale
 	local root = model.PrimaryPart or model:FindFirstChild("Body")
 	if not root or not root:IsA("BasePart") then
 		model:Destroy()
@@ -2754,21 +2762,19 @@ local function lerpShare(perFrame, dt)
 	return 1 - (1 - perFrame) ^ (clamp(dt, 0, 0.25) * 60)
 end
 
--- (hc-pets1) the place beside me where a pet that does not fight rests: `angle` from my front, its edge Space.Gap clear of
--- my body, turned away from a wall. -> the way there (x, z, a unit vector), the studs
+-- (hc-pets1) the place beside me where a pet that does not fight rests: `angle` from the way my camera looks, its
+-- edge Space.Gap clear of my body, turned away from a wall. -> the way there (x, z, a unit vector), the studs
 function Me.Rest(B, u, root, angle, now, dt)
 	local S = Mods.Space
 	if B.headAt ~= now then
-		-- my heading for these places eases after my look, once a frame
 		B.headAt = now
-		local lv = root.CFrame.LookVector
-		local yaw = atan2(-lv.X, -lv.Z)
-		B.head = B.head and B.head + wrapAngle(yaw - B.head) * (1 - exp(-K.REST_HEAD * dt)) or yaw
+		B.view = B.view or {}
+		S.View(B.view, dt)
 	end
-	local a = B.head - angle
+	local a = B.view.Yaw - angle * B.view.Side
 	local dx, dz = -sin(a), -cos(a)
 	local k = u.drawScale or 1
-	local reach = S.BODY + Config.Pets.Space.Gap + (u.look and S.Edge(u.look.Edge, u.wyaw or B.head, -dx, -dz, k) or 2.5)
+	local reach = S.BODY + Config.Pets.Space.Gap + (u.look and S.Edge(u.look.Edge, u.wyaw or 0, -dx, -dz, k) or 2.5)
 	if not u.wall then
 		u.wall = {}
 		B.walls = B.walls or {}
@@ -2782,22 +2788,26 @@ function Me.Rest(B, u, root, angle, now, dt)
 	if now >= (u.wall.At or 0) then
 		St.wallParams.FilterDescendantsInstances = { root.Parent, B.folder }
 	end
-	local turn = S.Turn(u.wall, now, dt, root.Position, dx, dz, reach, u.look and u.look.Half * k or 2, St.wallParams, B.walls)
+	local turn, out = S.Turn(u.wall, now, dt, root.Position, dx, dz, reach, u.look and u.look.Half * k or 2, St.wallParams, B.walls, B.view.Yaw)
 	if turn ~= 0 then
 		local c, s = cos(turn), sin(turn)
 		dx, dz = dx * c - dz * s, dx * s + dz * c
 	end
-	return dx, dz, reach
+	return dx, dz, reach + out
+end
+
+-- the server's word that this fighter fights (Engage); before its first one: it has a target
+function Me.Engaged(u)
+	if u.engaged == nil then
+		return u.target ~= nil
+	end
+	return u.engaged
 end
 
 -- how far a fighter the server has `d` studs from its player is drawn off its real spot: out to its rest distance while it
 -- waits, at most Space.FightShift while it fights (what looks in reach is in reach), easing between the two
 function Me.Shift(u, d, reach, dt)
-	local engaged = u.engaged
-	if engaged == nil then
-		engaged = u.target ~= nil
-	end
-	local want = engaged and Config.Pets.Space.FightShift or reach
+	local want = Me.Engaged(u) and Config.Pets.Space.FightShift or reach
 	u.shift = u.shift and u.shift + (want - u.shift) * (1 - exp(-K.SHIFT_RATE * dt)) or want
 	return clamp(reach - d, 0, u.shift)
 end
@@ -2873,6 +2883,13 @@ function Me.FighterTarget(B, u, x, z, now, dt)
 		u.wall.X = nil -- (it fights: its place is free for a helper that has to leave a wall)
 	end
 	local ux, uz = dx + rx * 2 * k, dz + rz * 2 * k
+	if not Me.Engaged(u) then
+		-- with nobody to fight it keeps its side also while I run (the server's follow trails behind me); from farther out it
+		-- comes back the straight way
+		local w = clamp((8 - d) / 4, 0, 1)
+		local far = (1 - w) / max(d, 1e-3)
+		ux, uz = dx * far + rx * w, dz * far + rz * w
+	end
 	local m = sqrt(ux * ux + uz * uz)
 	if m < 1e-3 then
 		ux, uz, m = rx, rz, 1
@@ -2882,11 +2899,8 @@ function Me.FighterTarget(B, u, x, z, now, dt)
 	-- (hc-melee-fix F3) a pet that fights beside me stands on the floor like any other, not at my shoulder
 	-- (easing between the two; a pet whose KO still waits for its killing hit stays where it is)
 	if not (u.holdUntil or u.state == S_DOWN or num(u.hp, 0) <= 0) then
-		local fights = u.engaged
-		if fights == nil then
-			fights = u.target ~= nil
-		end
-		u.stood = u.stood and u.stood + ((fights and 1 or 0) - u.stood) * (1 - exp(-K.SHIFT_RATE * dt)) or (fights and 1 or 0)
+		local want = Me.Engaged(u) and 1 or 0
+		u.stood = u.stood and u.stood + (want - u.stood) * (1 - exp(-K.SHIFT_RATE * dt)) or want
 	end
 	local y = server.Y + (rp.Y + K.SHOULDER.Y - server.Y) * k * (1 - (u.stood or 0))
 	return Vector3.new(rp.X + ux * out, y, rp.Z + uz * out), k > 0 and 0.6 or K.FOLLOW_LERP, rcf, d
@@ -3026,18 +3040,23 @@ function Me.Draw(B, u, now, dt, x, z)
 			share = 1
 		end
 	end
+	local mine = Me.Root()
+	local rp = mine and mine.Position
+	local waits = not isFighter or (blendD ~= nil and blendD <= 16 and not Me.Engaged(u))
+	if u.drawn and u.rootAt and rp and waits then
+		-- (hc-pets1) a waiting pet comes along with my own step, so it neither falls back nor is run into
+		local by = rp - u.rootAt
+		if by.Magnitude < K.SNAP_DIST then
+			u.drawn = u.drawn + Vector3.new(by.X, 0, by.Z) * K.REST_CARRY
+		end
+	end
+	u.rootAt = rp
 	if not u.drawn then
 		u.drawn = Me.SeedFromFollower(B, u, target) or target
 	elseif (target - u.drawn).Magnitude > K.SNAP_DIST then
 		u.drawn = target
 	else
 		u.drawn = u.drawn:Lerp(target, lerpShare(share, dt))
-	end
-	-- (hc-pets1) on its way it never comes nearer to me than Space.Min (a fighting pet: than its own spot)
-	local mine = Me.Root()
-	if mine then
-		local rp = mine.Position
-		u.drawn = Me.KeepOff(u, u.drawn, rp, isFighter and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil)
 	end
 	-- facing: my fighter faces the enemy it fights (else where I look); helpers face where I look
 	local want = nil
@@ -3062,7 +3081,11 @@ function Me.Draw(B, u, now, dt, x, z)
 	end
 	u.wyaw = u.wyaw or (want or 0)
 	if want and u.state ~= S_STUNNED then
-		u.wyaw = u.wyaw + wrapAngle(want - u.wyaw) * (1 - exp(-K.FACE_RATE * dt))
+		u.wyaw = u.wyaw + wrapAngle(want - u.wyaw) * (1 - exp(-(waits and K.REST_FACE or K.FACE_RATE) * dt))
+	end
+	-- (hc-pets1) on its way it never comes nearer to me than Space.Min (a fighting pet: than its own spot)
+	if rp then
+		u.drawn = Me.KeepOff(u, u.drawn, rp, not waits and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil)
 	end
 	-- the server's lunges (Hit events only: the pet attacks by itself, nothing is predicted) / hops / recoils and the
 	-- pet's dash (zone-local -> world)
