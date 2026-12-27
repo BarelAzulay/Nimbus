@@ -486,39 +486,41 @@ S.hc_r12_walk = guarded("hc_r12_walk", function()
 	local landing = SA and SA.GetLanding()
 	T.check(landing and reaches(seen, landing.Position), "ring12 walk: ...to the Storm Altar's landing", tostring(landing and landing.Position))
 	T.check(reaches(seen, AB.GetInfo().Spawn.Position, 3), "ring12 walk: ...over the bridge to the Battle Arena", tostring(AB.GetInfo().Spawn.Position))
-	-- the street's corners: the rail follows the deck. The whole deck is walkable (nothing cuts it) and no post stands off it
-	local corners = T.tally("ring12 walk: every street corner: the rails stand on the deck's edge, the walkway stays 11 studs wide")
-	for j = 0, L.SpotCount - 1 do
-		local a = j * 360 / L.SpotCount
-		local r0 = (L.ZoneRadius + 7) / math.cos(math.rad(180 / L.SpotCount)) -- the corner of the street's centre line
-		local free = 0
-		for d = -6.5, 6.5, 0.5 do
-			if reaches(seen, polar(a, r0 + d), 0) then
-				free = free + 0.5
-			end
-		end
-		corners:case(free >= 10.5, fmt("at %d degrees: %.1f studs", a, free))
-	end
+	-- the street's corners: every rail runs along the deck's edge. Not over the open sky (a hole before it), not across the walkway
+	local corners = T.tally("ring12 walk: every street corner: the rails follow the edge of the deck")
 	for _, m in ipairs(info.Folder.Roads:GetChildren()) do
 		if m.Name:match("^Junction") then
-			local planks = {}
+			local planks, ropes = {}, 0
 			for _, d in ipairs(m:GetChildren()) do
 				if d.Name == "Plank" then
 					planks[#planks + 1] = d
 				end
 			end
-			for _, d in ipairs(m:GetDescendants()) do
-				if d.Name == "RailPost" then
-					local on = false
-					for _, p in ipairs(planks) do
-						local q = p.CFrame:PointToObjectSpace(d.Position)
-						if math.abs(q.X) <= p.Size.X / 2 + 1 and math.abs(q.Z) <= p.Size.Z / 2 + 0.3 then
-							on = true
-						end
+			local function onDeck(at, slack)
+				for _, plank in ipairs(planks) do
+					local q = plank.CFrame:PointToObjectSpace(at)
+					if math.abs(q.X) <= plank.Size.X / 2 + slack and math.abs(q.Z) <= plank.Size.Z / 2 + slack then
+						return true
 					end
-					corners:case(on, m.Name .. ": a rail post off the deck at " .. tostring(d.Position))
+				end
+				return false
+			end
+			for _, d in ipairs(m:GetDescendants()) do
+				if d.Name == "RailRope" then
+					ropes = ropes + 1
+					for i = 1, 9 do
+						local at = (d.CFrame * CFrame.new(0, 0, (i / 10 - 0.5) * d.Size.Z)).Position
+						local edge = false
+						for k = 0, 15 do
+							local w = k * math.pi / 8
+							edge = edge or not onDeck(at + Vector3.new(math.cos(w) * 2.4, 0, math.sin(w) * 2.4), 0)
+						end
+						corners:case(onDeck(at, 0.4), fmt("%s: a rail over the open sky at %.0f, %.0f", m.Name, at.X, at.Z))
+						corners:case(edge, fmt("%s: a rail across the walkway at %.0f, %.0f", m.Name, at.X, at.Z))
+					end
 				end
 			end
+			corners:case(ropes >= 3, m.Name .. ": (setup) its rails were read")
 		end
 	end
 	corners:report()
