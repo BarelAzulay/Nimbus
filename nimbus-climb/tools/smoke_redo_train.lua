@@ -1113,7 +1113,7 @@ local function clientScenarios()
 					T.check(H.shownText(H.win(), "Build the Training Place in Home first. Training makes pets tougher in battles!") ~= nil,
 						label .. ": ...the body says how to build it")
 					H.click(H.mat(1))
-					T.eq(H.text(H.find("HintLine")), "Build the Training Place at home to open this spot.", label .. ": ...the first mat says to build it")
+					T.eq(H.text(H.find("HintLine")), "Build the Training Place in Home to open this spot.", label .. ": ...the first mat says to build it")
 					-- (the build text takes the skills' place: it reads, stays on the screen and clear of the mats and the pet)
 					RedoGeom.check(H.win(), label .. " (no Training Place)", {
 						NoOverlap = { "Mat1", "Mat2", "Mat3", "Mat4", "Mat5", "PetCard", "PetName", "PrevButton", "ChangeButton", "NextButton", "Empty", "CloseButton" },

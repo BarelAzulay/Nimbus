@@ -1602,6 +1602,8 @@ P5.BADGE_LIP = 3 -- the block's lip (design px)
 P5.MAX_COLS = 3 -- the tiles wrap into at most this many columns (the shortest landscape phones)
 P5.CENTRE_TOL = 0.145 -- the column never reaches into the screen middle (|dx| < 14.5% of the width: HudController's rule)
 P5.SLIDE = 0.25 -- seconds of the collapse / expand slide
+P5.POINT_TOP = 12 -- (hc-homepads) a 2 x 2 grid steps up for the tutorial's arrow no higher than this (gui px; P5.pointRow) ...
+P5.POINT_ROOM = 84 -- ... and no farther than the arrow needs, its 15 px bounce included (TutorialController's, 68 px long)
 
 -- active (its window is open): the gold glow ring + a gold label; disabled (in a match): grey. (kit-b U8) The tiles are kit B
 -- stone tiles (NeonKit.Tile Skin "Sign"): active = the gold face, disabled = the sunk well; the skin paints its own label
@@ -1654,14 +1656,23 @@ function P5.paintPay(entry, on)
 		entry.PayRim, entry.PayEdge = P5.payRim(entry.Root, 2) -- (over the tile's shadow, under the corner block)
 		entry.PayChip = P5.signChip(entry.Root, "PayChip", Theme.Sign.Gold, "arrowup", P5.PAY.Chip)
 		entry.PayChip.AnchorPoint = Vector2.new(0.5, 0.5)
-		entry.PayChip.Position = UDim2.new(1, -5, 0, 11) -- the corner of the other tiles' red "!", clear of the tile above
 		entry.PayChip.ZIndex = 5
+		P5.placePayChip()
 	end
 	if entry.PayRim then
 		entry.PayRim.Visible = on == true
 		entry.PayChip.Visible = on == true
 	end
 	entry.Button:SetAttribute("Pay", on == true or nil)
+end
+
+-- the glow's corner block: on the corner of the other tiles' red "!", clear of the tile above; with a tile beside it (two
+-- columns) further in, so it ends with the rim and keeps off that tile
+function P5.placePayChip()
+	local chip = Entries.Spot and Entries.Spot.PayChip
+	if chip then
+		chip.Position = UDim2.new(1, (U.Cols or 1) > 1 and -10 or -5, 0, 11)
+	end
 end
 
 -- the rim's few slow steps when the glow comes (again at most every P5.PAY.Gap s: Cash that goes up and down round one
@@ -1847,6 +1858,7 @@ function P5.placeTiles(cols)
 	U.ColumnW, U.ColumnH, U.TilesW = w, h, tilesW
 	U.TabX = lastRow * (P5.TILE + P5.GAP) - P5.GAP + P5.TAB_GAP
 	U.Column.Size = UDim2.fromOffset(w, h)
+	P5.placePayChip()
 	if U.Tab then
 		U.Tab.Size = UDim2.fromOffset(w - tilesW - P5.TAB_GAP, P5.TILE)
 		U.Tab.Position = UDim2.fromOffset(U.TabX, h - P5.TILE)
@@ -2003,7 +2015,7 @@ function P5.setCollapsed(on, animate)
 end
 
 -- The tutorial needs a tile while one of its steps points at the menu: a folded column comes back for it.
--- -> pointed, early (its first chapter runs: P5.refreshPay)
+-- -> pointed, early (its first chapter runs: P5.refreshPay), the tile's id
 function P5.tutorialWantsMenu()
 	if P5.Tutorial == nil then
 		P5.Tutorial = false
@@ -2021,7 +2033,35 @@ function P5.tutorialWantsMenu()
 	end
 	local ok, st = pcall(P5.Tutorial.GetState)
 	local live = ok and type(st) == "table" and not st.Done
-	return live and type(st.Target) == "table" and st.Target.Kind == "Menu", live and st.Chapter == 1
+	local pointed = live and type(st.Target) == "table" and st.Target.Kind == "Menu"
+	return pointed, live and st.Chapter == 1, pointed and st.Target.Id or nil
+end
+
+-- (hc-homepads) A low landscape phone's 2 x 2 grid stood in the middle of the band over the thumbstick, so the tutorial's
+-- arrow had no free side at any tile. While it points at one, the grid makes room for it on the tile's open side: up when the
+-- tile is in the last row (the arrow under it), down when it is in the first (the arrow over it); relayoutMenu.
+-- -> the row pointed at (1 = the first), nil = none
+function P5.pointRow()
+	local _, _, id = P5.tutorialWantsMenu()
+	for index, spec in ipairs(MENU) do
+		local entry = Entries[spec.Id]
+		if (entry and entry.Pointed) or spec.Id == (id == "Home" and "Spot" or id) then
+			return math.ceil(index / (U.Cols or 1))
+		end
+	end
+	return nil
+end
+
+function P5.followPointer()
+	local row = P5.pointRow()
+	if row ~= U.PointRow then
+		U.PointRow = row
+		if (U.Cols or 1) > 1 then
+			P5.slideAnimate = true
+			relayoutMenu()
+			P5.slideAnimate = false
+		end
+	end
 end
 
 local function buildColumn()
@@ -2187,6 +2227,7 @@ function P5.watchSheets()
 				U.TutorialPoints, U.TutorialEarly = pointed, early
 				safe("home pay", P5.refreshPay)
 			end
+			safe("menu point", P5.followPointer)
 			if U.Collapsed and pointed then
 				safe("menu unfold", P5.setCollapsed, false, true)
 			elseif U.Collapsed then
@@ -2258,6 +2299,15 @@ function relayoutMenu()
 	-- screen px themselves (PixelIcon.New, PixelIcon.WholeTree on NimbusMenu)
 	local scale = math.min(pref, avail / h, math.max(minScale * 0.9, (vpX * (0.5 - P5.CENTRE_TOL) - 2 - margin) / w))
 	local top = first + math.max(0, (avail - h * scale) / 2)
+	if U.PointRow and cols == 2 and touchLayout and area.X >= area.Y and P5.hudTopLeftBottom() <= 0 then
+		-- (hc-homepads) room for the tutorial's arrow (P5.pointRow)
+		local band = first + avail
+		if U.PointRow == 1 then
+			top = math.max(top, math.min(band - h * scale, P5.POINT_ROOM))
+		else
+			top = math.min(top, math.max(P5.POINT_TOP, band + K.STICK_GAP - P5.POINT_ROOM - h * scale))
+		end
+	end
 	U.ColumnScale.Scale = scale
 	P5.sizeTabHit()
 	P5.fitTabBang()
@@ -3454,6 +3504,12 @@ do
 				row.PendingLevel = P2.stationLevelOf(P2.homeData(), row.Id)
 				if H.Refresh then
 					H.Refresh()
+					-- (hc-homepads) an order nobody answers: the plank can be pressed again after its 3 s, not at the next sync
+					task.delay(3.2, function()
+						if row.PendingAt and win.Shown then
+							safe("home order", H.Refresh)
+						end
+					end)
 				end
 			end
 		end
@@ -4517,6 +4573,7 @@ function MenuController.SetPointed(id, on)
 	if entry and (entry.Pointed == true) ~= (on == true) then
 		entry.Pointed = on == true
 		paintTile(entry)
+		safe("menu point", P5.followPointer)
 	end
 end
 
@@ -4549,6 +4606,9 @@ function MenuController.GuideStation(id)
 	local row = H.Rows[id]
 	if not (row and row.Button.Visible and row.Button.AbsoluteSize.Y > 0 and H.InView(row.Button)) then
 		return nil
+	end
+	if row.Button:GetAttribute("Disabled") == true then
+		return nil -- (the Cash went elsewhere with the window open, or its order is on the way: the next target follows)
 	end
 	Home.WayOut = nil
 	return row.Button

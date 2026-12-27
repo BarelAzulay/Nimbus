@@ -245,7 +245,7 @@ local TEXTS = {
 	NoPlace = "Build the Training Place in Home first. Training makes pets tougher in battles!",
 	Rest = "Training pets rest at home until they're done.",
 	-- the mats row (Task 8)
-	BuildMat = "Build the Training Place at home to open this spot.",
+	BuildMat = "Build the Training Place in Home to open this spot.",
 	OpenMat = "Upgrade your Training Place to Lv %d to open this spot.",
 	NeedsHouse = " Needs the %s.",
 	InUseMat = "In use by a pet on a closed spot. Free again when that pet is done.",

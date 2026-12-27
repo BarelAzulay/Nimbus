@@ -37,8 +37,9 @@
 --   * Menu targets: a pulsing gold ring around MenuButton_<Id> and a small pixel-art arrow pointing at it ("Home" rings
 --     the Home tile, MenuButton_Spot)
 --     (ScreenGui "NimbusTutorialPointer", display order 21, above the menu), on the first side of the button
---     (right, above, below, left) that is clear of the other tiles and of the tutorial card; none free (the
---     middle of the phone's 2 x 3 grid): the ring alone. The card / bubble keeps the arrow's spot free.
+--     (right, above, below, left) that is clear of the other tiles and of the tutorial card; none free: the
+--     arrow at half size (a 320 px high phone). A low phone's 2 x 2 grid slides to make room for it (MenuController's
+--     P5.followPointer). The card / bubble keeps the arrow's spot free.
 --     (Owner decisions 74 / 75: the plots have no buy plates) a Home target with a Station goes on inside the open Home
 --     window: the arrow at that row's Build plank (MenuController.GuideStation scrolls it into view), and once it is built
 --     and the next target stands on the plot, at the way out (GuideLeave: Go home from far away, else the X). A window
@@ -1591,9 +1592,7 @@ local function layout()
 	-- 2 px icon cell drawn at k lands on round(2k) whole screen px, never under 2; PixelCrisp.Px): its scale is that / 2
 	-- (the arrow drew on 4 px cells, twice as coarse as the paw beside it)
 	local ps = math.max(2, math.floor(2 * k + 0.5)) / 2
-	if UI.PointerScale and UI.PointerScale.Scale ~= ps then
-		UI.PointerScale.Scale = ps
-	end
+	M.ps = ps -- (updateMenuPointer sets it: half of it where only a small arrow has room)
 	local edge = UserInputService.TouchEnabled and K.TOUCH_EDGE or K.EDGE
 	local inset = topInset()
 	local screenH = area.Y + inset
@@ -3174,7 +3173,9 @@ end
 -- down, below it pointing up or left of it pointing right, whichever first stays on screen and clear of the
 -- neighbouring tiles and the tutorial card / bubble (the 2 x 3 phone grid has a tile right of Index). Returns
 -- side, rotation; side "none" when every side is taken: then only the gold tile marks the button (an arrow on a
--- neighbouring tile would point the new player at the wrong button).
+-- neighbouring tile would point the new player at the wrong button). (hc-homepads) A side has to be free for the whole
+-- arrow first; when none is, the same arrow at half size (1 px cells: the lowest phones, 320 px high) gets the four sides.
+-- -> side, rotation, the arrow's scale
 local POINTER_SIDES = { { "right", 0 }, { "above", -90 }, { "below", 90 }, { "left", 180 } }
 local function pointerCentre(side, r, len, thick, push)
 	local cx, cy = (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5
@@ -3190,7 +3191,7 @@ end
 
 M.centre = pointerCentre
 
-local function choosePointerSide(r, k, area, button)
+local function choosePointerSide(r, k, area, button, half)
 	local len, thick = 68 * k, 44 * k
 	local push = 15 * k -- the farthest point of the bounce
 	local obstacles = pointerObstacles(button, area)
@@ -3207,10 +3208,13 @@ local function choosePointerSide(r, k, area, button)
 			end
 		end
 		if clear then
-			return spec[1], spec[2]
+			return spec[1], spec[2], k
 		end
 	end
-	return "none", 0
+	if not half then
+		return choosePointerSide(r, math.max(1, math.floor(k)) / 2, area, button, true)
+	end
+	return "none", 0, k
 end
 
 -- (owner decisions 74 / 75) the plank in the open Home window to point at, nil = none (then the menu tile, below)
@@ -3299,19 +3303,34 @@ local function updateMenuPointer(dt, t)
 		return
 	end
 	local k = Theme.ScreenFactor()
-	local pk = UI.PointerScale and UI.PointerScale.Scale or k -- the arrow's snapped scale (layout)
+	local pk = M.ps or k -- the arrow's snapped scale (layout)
 	-- (U9-9 look 2) the tile itself turns gold (the kit's Selected look); no ring over its neighbours
 	setPointed(targetId)
-	-- the side is re-chosen after every layout pass (M.side = nil there, twice a second at most)
+	-- the side is re-chosen after every layout pass (M.side = nil there, twice a second at most), and when the tile moved
+	-- (hc-homepads: a low phone's grid slides to make room: MenuController's P5.followPointer)
+	local at = math.floor(r.x0 + 0.5) .. "," .. math.floor(r.y0 + 0.5)
+	if M.at ~= at then
+		M.at, M.side = at, nil
+		M.movedAt = t
+	end
+	if not plank and t - (M.movedAt or t) < 0.12 and t >= (M.movedAt or t) then
+		UI.Arrow.Visible = false -- (it comes once the tile stands still)
+		return
+	end
 	if plank then
+		M.scale = pk
 		M.side, M.rotation = M.windowSide(r, pk, guiArea(), leave) -- (every frame: the list scrolls under it)
 	elseif not M.side then
-		local okSide, side, rotation = pcall(choosePointerSide, r, pk, guiArea(), M.button)
+		local okSide, side, rotation, size = pcall(choosePointerSide, r, pk, guiArea(), M.button)
 		if okSide then
-			M.side, M.rotation = side, rotation
+			M.side, M.rotation, M.scale = side, rotation, size
 		else
-			M.side, M.rotation = "right", 0
+			M.side, M.rotation, M.scale = "right", 0, pk
 		end
+	end
+	pk = M.scale or pk
+	if UI.PointerScale.Scale ~= pk then
+		UI.PointerScale.Scale = pk
 	end
 	if M.side == "none" then
 		if UI.Arrow.Visible then
@@ -3321,6 +3340,9 @@ local function updateMenuPointer(dt, t)
 	end
 	local bounce = (8 + 7 * (math.sin(t * 5) + 1) * 0.5) * pk
 	local len, thick = 68 * pk, 44 * pk
+	if plank and not leave and (M.side == "above" or M.side == "below") and w > 1.5 * thick then
+		r.x0 = r.x1 - thick - 4 * pk -- over the plank's right end: at its middle the arrow lay on the row's last level pips
+	end
 	local cx, cy = pointerCentre(M.side, r, len, thick, bounce)
 	local rotation = M.rotation or 0
 	-- (kit B U9-9) the arrow's box (after its quarter turn) starts on a whole screen px, so every cell is whole

@@ -915,6 +915,7 @@ local function clientScenarios()
 					sync(OPEN, i % 8 == 0 and 15 or 0) -- Cash up and down round the price
 				end
 			end
+			advance(3) -- (a set of steps that began late ends)
 			conn:Disconnect()
 			-- (its few slow steps come at most once a minute: P5.PAY.Gap)
 			T.check(changes <= 6 and edge.Color == Sign.Gold, tag .. ": the glow stands still, also while the Cash goes up and down (at most one set of steps)", changes .. " changes")
@@ -939,6 +940,9 @@ local function clientScenarios()
 			tutorial(12, { Kind = "Spot", Position = Vector3.new(40, 0, 40), Label = "Cloud Cash" })
 			advance(1)
 			T.check(on(), tag .. ": chapter 2, out in the world: it glows", payable())
+			tutorial(11, { Kind = "Menu", Id = "Pets", Label = "Pets" }, "Open Pets and press Garden")
+			advance(3)
+			T.check(MC.GetButton("Pets").BackgroundColor3 == Sign.Gold and dark(), tag .. ": chapter 2, the arrow on Pets: Home does not glow beside it", payable())
 			tutorialOff()
 			advance(0.6)
 			T.check(on(), tag .. ": the tutorial gone: the glow is back")
@@ -954,18 +958,24 @@ local function clientScenarios()
 			MC.SetColumnCollapsed(false)
 			advance(0.6)
 			T.check(on() and tab:GetAttribute("Pay") == nil and tab.BackgroundColor3 == Sign.Tile, tag .. ": unfolded: the tile glows, the tab is plain")
-			-- the rim (drawn outside its box) touches no other tile
-			local r = rim()
-			local out = edge.Thickness
+			-- the rim and the corner block (both drawn outside their boxes) touch no other tile, nor its wood edge
 			local hits = {}
-			for _, id in ipairs({ "Pets", "Index", "Stats" }) do
-				local b = MC.GetButton(id)
-				local p, s, q, z = r.AbsolutePosition, r.AbsoluteSize, b.AbsolutePosition, b.AbsoluteSize
-				if p.X - out < q.X + z.X and q.X < p.X + s.X + out and p.Y - out < q.Y + z.Y and q.Y < p.Y + s.Y + out then
-					hits[#hits + 1] = id
+			local function inkOf(frame, name)
+				local line = frame:FindFirstChild(name) or frame:FindFirstChildOfClass("UIStroke")
+				local w = (line and line.Thickness or 0) * tile.AbsoluteSize.X / 66 -- (strokes are drawn at the column's scale)
+				local p, z = frame.AbsolutePosition, frame.AbsoluteSize
+				return { p.X - w, p.Y - w, p.X + z.X + w, p.Y + z.Y + w }
+			end
+			for name, part in pairs({ rim = rim(), block = chip() }) do
+				local q = inkOf(part, "SignEdge")
+				for _, id in ipairs({ "Pets", "Index", "Stats" }) do
+					local o = inkOf(MC.GetButton(id), "SignEdge")
+					if q[1] < o[3] - 0.5 and o[1] + 0.5 < q[3] and q[2] < o[4] - 0.5 and o[2] + 0.5 < q[4] then
+						hits[#hits + 1] = fmt("%s on %s (%.1f..%.1f, %.1f..%.1f)", name, id, q[1], q[3], o[1], o[3])
+					end
 				end
 			end
-			T.check(#hits == 0, tag .. ": the rim keeps off the other tiles", table.concat(hits, ", "))
+			T.check(#hits == 0, tag .. ": the rim and the corner block keep off the other tiles", table.concat(hits, ", "))
 			-- prestige: until it was looked at
 			local top = climb(TC, { Stations = {}, Prestige = 10 + size[1] % 7 + (size[3] and 40 or 0) })
 			sync(top, 0)
@@ -1011,7 +1021,7 @@ local function clientScenarios()
 		local MC = controller("MenuController")
 		local GOLD = shared("Theme").Sign.Gold
 		me():SetAttribute(shared("Config").Attr.Gems, 0) -- (all three currency strips, as in the game)
-		atSizes(sizes, function(tag)
+		atSizes(sizes, function(tag, size)
 			tag = label .. " " .. tag
 			local function arrow()
 				local g = pg():FindFirstChild("NimbusTutorialPointer")
@@ -1046,6 +1056,16 @@ local function clientScenarios()
 				local p, z = b.AbsolutePosition, b.AbsoluteSize
 				return cx - w / 2 < p.X + z.X and p.X < cx + w / 2 and cy - h / 2 < p.Y + z.Y and p.Y < cy + h / 2
 			end
+			-- the row's drawn level pips the arrow lies on
+			local function onPips(row)
+				local n = 0
+				for _, face in ipairs(find(row, "Pips"):GetDescendants()) do
+					if face.Name == "Face" and face:IsA("GuiObject") and face.AbsoluteSize.X > 0 and meets(arrow(), face) then
+						n = n + 1
+					end
+				end
+				return n
+			end
 			-- Nimbus' little tile beside the open window lies on no currency strip
 			local function tileOnStrip()
 				local hud = pg():FindFirstChild("NimbusHud")
@@ -1061,10 +1081,9 @@ local function clientScenarios()
 				end
 				return nil
 			end
-			-- (no free side round a tile on a small screen: the gold tile alone marks it, as for every menu step)
 			local function onTile()
 				local ok, how = pointsAt(tile)
-				return tile.BackgroundColor3 == GOLD and (ok or arrow() == nil), how
+				return tile.BackgroundColor3 == GOLD and ok, how
 			end
 			for _, c in ipairs({ { 11, "Garden", {}, 0 }, { 13, "Press1", { Garden = 1 }, 15 }, { 13, "Kitchen", { Garden = 1, Press1 = 1 }, 120 },
 				{ 19, "Gym", { Garden = 1, Press1 = 2, Kitchen = 1 }, 3800 } }) do
@@ -1086,6 +1105,9 @@ local function clientScenarios()
 				T.check(shown(plank) and whole(), t .. ": the open window shows its row", fmt("%.0f in %.0f..%.0f", plank.AbsolutePosition.Y, ly, lb))
 				ok, how = pointsAt(plank)
 				T.check(ok, t .. ": ...and the arrow is at its Build plank", how)
+				-- (a farm's ten pips, and any row on a 320 px wide phone, reach over the plank: the last ones only)
+				local pips = arrow() and onPips(row) or 99
+				T.check(pips <= ((size[1] == 320 or id == "Press1") and 4 or 0), t .. ": ...off the row's level pips", pips .. " covered, " .. how)
 				T.check(row.AbsolutePosition.Y >= ly and row.AbsolutePosition.Y + row.AbsoluteSize.Y <= lb, t .. ": ...the whole row, its name too",
 					fmt("row %.0f..%.0f, list %.0f..%.0f", row.AbsolutePosition.Y, row.AbsolutePosition.Y + row.AbsoluteSize.Y, ly, lb))
 				advance(0.6) -- (the menu column folds away under a portrait window first; the tile finds its place on the guide's next half-second layout)
@@ -1117,6 +1139,15 @@ local function clientScenarios()
 				Mock.Click(plank)
 				advance(0.1)
 				T.eq(sent(mark), "Upgrade:" .. id, t .. ": the plank builds it")
+				if c[4] > 0 then
+					-- the Cash went elsewhere (a feed, the shop) with the window open: no arrow at a plank that cannot be pressed
+					advance(4)
+					ok, how = pointsAt(plank)
+					T.check(ok, t .. ": (setup) nothing came of it: the arrow is back at the plank", how)
+					sync({ Stations = c[3], Prestige = 0 }, 0)
+					advance(0.3)
+					T.check(plank:GetAttribute("Disabled") == true and arrow() == nil, t .. ": the Cash is gone: no arrow at the grey plank")
+				end
 				MC.Close()
 				advance(0.5)
 			end
@@ -1156,6 +1187,102 @@ local function clientScenarios()
 			T.check(not MC.IsColumnCollapsed() and tile.BackgroundColor3 == GOLD, tag .. ": a folded menu opens for the arrow")
 		end)
 	end
+	-- (review round 2) on landscape phones 320 to 375 px high the menu is a 2 x 2 grid and no tile had room for the arrow: the
+	-- grid makes room on the tile's open side while the tutorial points at it, and goes back after
+	local function tileArrow()
+		boot()
+		local MC = controller("MenuController")
+		local GOLD = shared("Theme").Sign.Gold
+		me():SetAttribute(shared("Config").Attr.Gems, 0)
+		local LOW = { { 568, 320, true }, { 640, 360, true }, { 667, 375, true }, { 720, 360, true }, { 740, 360, true }, { 780, 360, true }, { 800, 360, true }, { 812, 375, true } }
+		local ALL = { { 736, 414, true }, { 844, 390, true }, { 932, 430, true }, { 1024, 768, true } }
+		for _, s in ipairs(LOW) do
+			ALL[#ALL + 1] = s
+		end
+		atSizes(ALL, function(tag, size)
+			tag = "arrow " .. tag
+			local low = size[2] < 390
+			local column = find(pg():FindFirstChild("NimbusMenu"), "MenuColumn")
+			local function boxOf(o)
+				local p, z = o.AbsolutePosition, o.AbsoluteSize
+				local w, h = z.X, z.Y
+				if (o.Rotation or 0) % 180 ~= 0 then
+					w, h = h, w
+				end
+				local cx, cy = p.X + z.X / 2, p.Y + z.Y / 2
+				return { cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2 }
+			end
+			local function meet(a, b)
+				return a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4]
+			end
+			local gui = pg():FindFirstChild("NimbusMenu")
+			sync({ Stations = {}, Prestige = 0 }, 0)
+			tutorial(12, { Kind = "Spot", Position = Vector3.new(40, 0, 40), Label = "Cloud Cash" })
+			advance(2)
+			local rest = column.Position
+			for _, c in ipairs({ { 11, "Home", "Garden" }, { 13, "Home", "Press1" }, { 11, "Pets" }, { 6, "Index" }, { 21, "Home" } }) do
+				local t = fmt("%s step %d, %s", tag, c[1], c[3] or c[2])
+				tutorial(c[1], { Kind = "Menu", Id = c[2], Station = c[3], Label = c[2] }, "Tap " .. c[2])
+				advance(3)
+				local tile = MC.GetButton(c[2])
+				local g = pg():FindFirstChild("NimbusTutorialPointer")
+				local a = g and g:FindFirstChild("Arrow")
+				local there = a ~= nil and shown(a)
+				T.check(there and tile.BackgroundColor3 == GOLD, t .. ": an arrow at the gold tile", "no arrow")
+				if there then
+					-- through a whole bounce
+					local bad = {}
+					for _ = 1, 8 do
+						advance(0.17)
+						local b, r = boxOf(a), boxOf(tile)
+						local cx, cy = (b[1] + b[3]) / 2, (b[2] + b[4]) / 2
+						local dx, dy = math.max(r[1] - b[3], b[1] - r[3], 0), math.max(r[2] - b[4], b[2] - r[4], 0)
+						local lined = (cx > r[1] and cx < r[3]) or (cy > r[2] and cy < r[4])
+						if not lined or dx + dy < 1 or dx + dy > 24 then
+							bad[#bad + 1] = fmt("off its tile (%.0f, %.0f)", dx, dy)
+						end
+						local top = gui.AbsolutePosition.Y
+						if b[1] < 0 or b[2] < top or b[3] > size[1] or b[4] > top + gui.AbsoluteSize.Y then
+							bad[#bad + 1] = "off the screen"
+						end
+						for _, id in ipairs({ "Pets", "Index", "Home", "Stats" }) do
+							if id ~= c[2] and meet(b, boxOf(MC.GetButton(id))) then
+								bad[#bad + 1] = "on the tile " .. id
+							end
+						end
+						if meet(b, boxOf(find(column, "Toggle"))) then
+							bad[#bad + 1] = "on the fold tab"
+						end
+						if size[2] <= 500 and meet(b, { 25, top + gui.AbsoluteSize.Y - 96, 104, top + gui.AbsoluteSize.Y - 20 }) then
+							bad[#bad + 1] = "in the thumbstick's zone"
+						end
+						local hud, nimbus = pg():FindFirstChild("NimbusHud"), pg():FindFirstChild("NimbusTutorial")
+						for _, o in ipairs({ find(hud, "Vitals") or false, nimbus and find(nimbus, "TutorialPanel") or false }) do
+							if o and shown(o) and meet(b, boxOf(o)) then
+								bad[#bad + 1] = "on " .. o.Name
+							end
+						end
+					end
+					T.check(#bad == 0, t .. ": ...beside it through its bounce, on nothing else", table.concat(bad, "; ", 1, math.min(3, #bad)))
+					local cell = a.AbsoluteSize.X / 34
+					T.check(math.abs(cell - math.floor(cell + 0.5)) < 0.01, t .. ": ...drawn on whole px", tostring(cell))
+				end
+				-- the grid stays over the thumbstick's ring and under the top bar
+				local last = MC.GetButton("Stats")
+				local foot = last.AbsolutePosition.Y + last.AbsoluteSize.Y - gui.AbsolutePosition.Y
+				if size[2] <= 500 then
+					T.check(foot <= gui.AbsoluteSize.Y - 96 and column.AbsolutePosition.Y >= gui.AbsolutePosition.Y + 8, t .. ": the menu stays between the top bar and the thumbstick",
+						fmt("%.0f..%.0f of %.0f", column.AbsolutePosition.Y - gui.AbsolutePosition.Y, foot, gui.AbsoluteSize.Y))
+				end
+				T.check((column.Position ~= rest) == low, t .. (low and ": the grid made room" or ": the menu did not move"), tostring(column.Position))
+			end
+			tutorial(12, { Kind = "Spot", Position = Vector3.new(40, 0, 40), Label = "Cloud Cash" })
+			advance(2)
+			T.check(column.Position == rest, tag .. ": the arrow gone: the menu stands where it stood", tostring(column.Position))
+		end)
+	end
+	S.hc_hp_tile_arrow = guarded("hc_hp_tile_arrow", tileArrow)
+
 	-- a gamepad has no pointer: the window hands it the plank to press, follows the guide, and gives the stick back at the end
 	local function pad()
 		boot()
@@ -1187,6 +1314,11 @@ local function clientScenarios()
 			MC.Close()
 			advance(0.4)
 			T.eq(picked(), "nothing", tag .. ": closed: the stick walks again")
+			MC.Open("Home")
+			advance(0.6)
+			local okB = pcall(Mock.TriggerAction, "NimbusMenuBack", "Begin", Mock.NewInput("ButtonB", "Gamepad1", "Begin"))
+			advance(0.4)
+			T.check(okB and not MC.IsOpen() and picked() == "nothing", tag .. ": B closes the window", picked())
 			sync({ Stations = { Garden = 1 }, Prestige = 0 }, 0)
 			MC.Open("Home")
 			advance(0.6)

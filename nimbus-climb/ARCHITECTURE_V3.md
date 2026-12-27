@@ -393,7 +393,13 @@ the tutorial arrow and the "My Spot" button lead to that gate (or the nearest fr
 the build is removed and the gate shows "Claim Home" again. The nameplate/mailbox shows the owner, Home Level and
 Prestige stars.
 
-**Buy pads (the tycoon buttons).** Every purchasable thing has a build pad on the yard: a glowing voxel pad with a
+**(2026-12-27, owner decisions 74 and 75: replaces the buy pads below and wherever this file names a home pad.)** The
+plots have no buy pads, pad signs or `BuyPrompt`. Building, upgrading, decor and Prestige happen only in the Home window
+(menu tile Home; `HomeAction "Upgrade" <StationId>` / `"Prestige"`, all checked by `TycoonService`). The tutorial's arrow
+points at the Home tile, then at the row's Build button. The Home tile glows while something can be paid.
+`TycoonCatalog.AvailablePads` stays as the window's data.
+
+**Buy pads (the tycoon buttons; history).** Every purchasable thing has a build pad on the yard: a glowing voxel pad with a
 floating sign (icon, name, price in Cash, "Lv 2 -> 3" for upgrades) and a ProximityPrompt "Buy" (E, HoldDuration
 0.25). Only the owner sees and can use their pads (prompts disabled locally for everyone else; the server checks
 ownership, price and prerequisites on every purchase). Buying deducts Cash, saves, and the structure assembles with a
