@@ -4841,6 +4841,8 @@ local function solve(d, now, F, dt)
 		-- read at, down at its foot they are less than the table says)
 		local spins = d.Tgt.Model and d.Tgt.Model:FindFirstChild("Base")
 		d.Own = d.Own + (high and (spins and 0.4 or 0.1) or (spins and -0.2 or 0))
+	elseif BITE.Now then
+		d.Own = d.Own + (BITE.Now.Close or 0)
 	end
 	if BITE.Now and d.Fly and rec and body and d.Feet then
 		BITE.Level(d, now, dt, ty, rec, sc, body)
@@ -5798,8 +5800,8 @@ function AttackFx.Play(ctx)
 			afterglow = min(afterglow, K.CROWD_GLOW)
 		end
 		local lk = bitten and BITE.Look() or nil -- (hc-melee-proto)
-		if lk and ctx.Mine ~= true then
-			afterglow = 0
+		if lk then
+			afterglow = ctx.Mine == true and min(afterglow, 0.25) or 0 -- (one floor mark: a fox's last one was still there under its next bite)
 		end
 		local area = (r.Attack == "Element") and (r.Shape or "Cone") or nil
 		if r.Twist and not r.Shape then

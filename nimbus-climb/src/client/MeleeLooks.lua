@@ -460,11 +460,12 @@ MeleeLooks.Bounce = {
 	Dust = { DashIn = { { RUN / 2, 1 } }, DashBack = { { 0.5, 1 } }, DashSettle = { { 0, 1 } }, DashLoad = { { 0, 1 } } },
 }
 MeleeLooks.Swoop = {
-	Name = "Swoop", Rank = RANK, Poses = S, Way = way, Settle = 0.42, Hover = 0.55, In = 0.4, High = 0.35, LiftMax = 5,
+	Name = "Swoop", Rank = RANK, Poses = S, Way = way, Settle = 0.42, Hover = 0.55, In = 0.4, Close = -0.08, High = 0.35, LiftMax = 5,
 	Dust = { DashIn = { { 0.03, 1.4, "gust" } } }, NoFloor = true,
 }
 MeleeLooks.Pounce = {
 	Name = "Pounce", Rank = RANK, Poses = C, Way = way, Settle = 0.28, High = 0.25, LiftMax = 3,
+	Close = -0.08, -- (world studs nearer to a pet it bites than the aim says: the big bear's teeth stopped 0.55 short of a small frog)
 	Slam = { 31, 27, 23 }, -- (the first that leaves its mouth in front of its brow: BITE.Stance)
 	Dust = { DashIn = { { RUN, 1.8, "ring" }, { RUN + 0.42 * (1 - RUN), 1 } }, DashSettle = { { 0, 1 }, { 0.2, 0.8 } }, DashLoad = { { 0, 1 }, { 0.6, 0.8 } } },
 }
