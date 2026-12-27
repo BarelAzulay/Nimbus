@@ -1463,6 +1463,13 @@ S.hc_p1_bend = guarded("hc_p1_bend", function()
 		for _, at in ipairs({ mid, mid + Vector3.new(-2 * side, 0, 1), mid + Vector3.new(2 * side, 0, 1) }) do
 			T.check(Space.Tight({}, 0, at, 0, 0, params, {}), "p1 bend, " .. kind .. ": a player first seen standing in the bend's first corner stands in a tight place", tostring(at - mid))
 		end
+		-- (half a stud from a wall the looks along it start in it: the wall is there all the same)
+		local lean, fan, most = mid + Vector3.new(run.jog / 2, 0, 2), {}, 0
+		Space.Fan(fan, 0, lean, params)
+		for x = -6, 6 do
+			most = max(most, Space.Free(fan, lean.X + x, lean.Z))
+		end
+		T.check(most <= 0.65, "p1 bend, " .. kind .. ": a player half a stud from a wall: a pet beside them has half a stud to it, too", fmt("%.2f", most))
 		for _, c in ipairs(kind == "Left" and { { "evolved", MID }, { "small", SMALL } } or { { "biggest", BIG } }) do
 			LocalPlayer:SetAttribute("InBattle", "D9")
 			runCam(math.pi, 10)
@@ -1489,7 +1496,6 @@ S.hc_p1_bend = guarded("hc_p1_bend", function()
 			if c[1] ~= "small" then
 				o.pos = mid + Vector3.new(0, 0, 1)
 				rests("a stud before the far wall")
-				-- (half a stud from a wall the looks along it start in it)
 				o.pos = mid + Vector3.new(run.jog / 2, 0, 2)
 				rests("between the bends, leaning on the far wall")
 				o.pos = mid
