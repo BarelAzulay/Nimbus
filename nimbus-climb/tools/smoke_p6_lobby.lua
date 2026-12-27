@@ -233,7 +233,7 @@ S.p6lobby_server = guarded("p6lobby_server", function()
 	end
 	local stray, idle = {}, {}
 	for key in pairs(found) do
-		if not shipped(key) then
+		if not shipped(key) or SmokeCommon.Ring12Waits[key] then
 			stray[#stray + 1] = key
 		end
 	end
@@ -244,7 +244,7 @@ S.p6lobby_server = guarded("p6lobby_server", function()
 	end
 	local nShipped, wantIdle, both = 0, {}, {}
 	for _, key in ipairs(allKeys()) do
-		if shipped(key) then
+		if shipped(key) and not SmokeCommon.Ring12Waits[key] then -- (ring12) those wait for their new bake
 			nShipped = nShipped + 1
 			if benched(key) then
 				wantIdle[#wantIdle + 1] = key
@@ -310,7 +310,11 @@ S.p6lobby_server = guarded("p6lobby_server", function()
 			local man = ML.Manifest(key)
 			local att = man and man.Attachments and man.Attachments.LayoutSig
 			local pos = att and (att.Pos or att.pos)
-			if not (target and pos) then
+			if SmokeCommon.Ring12Waits[key] then
+				if target and target:GetAttribute("ML_DressKey") ~= nil then
+					bad[#bad + 1] = name .. " (wears the old ring's mesh)"
+				end
+			elseif not (target and pos) then
 				bad[#bad + 1] = name .. " (missing)"
 			else
 				local cnt, a, b = SA._Mesh.Signature(target, A)
@@ -395,12 +399,12 @@ S.p6lobby_server = guarded("p6lobby_server", function()
 		local got = tagged(lobby, set)
 		local untagged = {}
 		for _, key in ipairs(LAYOUT_KEYS) do
-			if not got[key] then
+			if (got[key] == nil) ~= (SmokeCommon.Ring12Waits[key] == true) then
 				untagged[#untagged + 1] = key
 			end
 		end
 		for _, key in ipairs(PROP_KEYS) do
-			if not got[key] then
+			if (got[key] == nil) ~= (SmokeCommon.Ring12Waits[key] == true) then
 				untagged[#untagged + 1] = key
 			end
 		end

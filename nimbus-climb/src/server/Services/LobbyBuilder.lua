@@ -2034,10 +2034,11 @@ local function buildPlazaBody(f, L)
 		local a = math.rad(adeg)
 		local rr = R + rng:Float(-1, 1.5)
 		local s = rng:Float(8.5, 11)
+		local y, h = rng:Float(-1, 1.5), s * 0.62
 		if nearAny(adeg, close, 14) then
-			rr, s = R - 2, 7.5
+			rr, s, y, h = R - 2, 7.5, -0.5, 3.4
 		end
-		rim[#rim + 1] = { math.cos(a) * rr, rng:Float(-1, 1.5), math.sin(a) * rr, s, s * 0.62, s }
+		rim[#rim + 1] = { math.cos(a) * rr, y, math.sin(a) * rr, s, h, s }
 	end
 	if #gaps == 0 then
 		gaps[1] = 0
@@ -4435,8 +4436,8 @@ local function fallbackSpot(parent, index, angle)
 	}
 end
 
--- Rope rail with end posts along a straight edge (a, b = ground points).
-local function rail(parent, a, b, height)
+-- Rope rail with end posts along a straight edge (a, b = ground points). openEnd: no post at b (the next rail has one there).
+local function rail(parent, a, b, height, openEnd)
 	height = height or 2.8
 	local m = newModel(parent, "Rail")
 	local dir = b - a
@@ -4445,7 +4446,7 @@ local function rail(parent, a, b, height)
 		return m
 	end
 	local posts = math.max(2, math.floor(len / 30) + 1)
-	for i = 0, posts - 1 do
+	for i = 0, openEnd and posts - 2 or posts - 1 do
 		local p = a + dir * (i / (posts - 1))
 		box(m, "RailPost", CFrame.new(p + Vector3.new(0, height / 2, 0)), Vector3.new(0.6, height, 0.6), C.PlankDark, { Collide = true })
 	end
@@ -4521,9 +4522,12 @@ local function buildRoads(root, L)
 				box(jf, "Plank", plotCF * CFrame.new(x, -0.5 + lift, G.StreetZ), Vector3.new(pw, 1, sw), (i % 2 == 0) and C.PlankLight or C.Plank, { Collide = true, Shadow = false })
 			end
 		end
-		-- one straight rail per side across both halves: outer always, inner unless a bridge docks here
+		-- one rail per side along the deck's edge, round its corner: outer always, inner unless a bridge docks here. (ring12: they
+		-- ran straight from plot to plot; with 12 homes the corner is 7 studs deep, so the inner rail hung over open sky with
+		-- a hole before it and the outer one cut the walkway in half)
 		local plotA = faceCentre(polar(a - G.HalfStep, SPOT_R, TOP))
 		local plotB = faceCentre(polar(a + G.HalfStep, SPOT_R, TOP))
+		local cosHalf = math.cos(math.rad(G.HalfStep))
 		local sides = { G.StreetZ + sw / 2 - 0.9 }
 		if not open then
 			sides[2] = G.StreetZ - sw / 2 + 0.9
@@ -4531,16 +4535,16 @@ local function buildRoads(root, L)
 		for k, z in ipairs(sides) do
 			local pA = (plotA * CFrame.new(-ix - 0.8, 0, z)).Position
 			local pB = (plotB * CFrame.new(ix + 0.8, 0, z)).Position
+			pA, pB = Vector3.new(pA.X, TOP, pA.Z), Vector3.new(pB.X, TOP, pB.Z)
+			local corner = polar(a, (SPOT_R + z) / cosHalf, TOP)
 			if k == 1 and info.Arena then
 				-- Phase 3: the outer rail opens around the junction's ray for the arena bridge (ArenaBuilder)
-				local mid = (pA + pB) * 0.5
-				local u = Vector3.new(pB.X - pA.X, 0, pB.Z - pA.Z).Unit
-				local keep = G.ArenaBridgeW / 2 + 0.8
-				local q0, q1 = mid - u * keep, mid + u * keep
-				rail(jf, Vector3.new(pA.X, TOP, pA.Z), Vector3.new(q0.X, TOP, q0.Z))
-				rail(jf, Vector3.new(q1.X, TOP, q1.Z), Vector3.new(pB.X, TOP, pB.Z))
+				local keep = (G.ArenaBridgeW / 2 + 0.8) / cosHalf
+				rail(jf, pA, corner + (pA - corner).Unit * keep)
+				rail(jf, corner + (pB - corner).Unit * keep, pB)
 			else
-				rail(jf, Vector3.new(pA.X, TOP, pA.Z), Vector3.new(pB.X, TOP, pB.Z))
+				rail(jf, pA, corner, nil, true)
+				rail(jf, corner, pB)
 			end
 		end
 		if open then

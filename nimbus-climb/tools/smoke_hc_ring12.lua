@@ -24,15 +24,8 @@ local S = {}
 local K = _G.K
 local advance = K.advance
 
--- The mesh kinds whose uploaded mesh was baked for the old ring of 16: until the ring12 bake is in, LobbyBuilder / ArenaBuilder /
--- StormAltar leave their Part build untagged (plain blocks). THE BAKE EMPTIES THIS LIST (the check then wants 0 misses).
-local NEED_BAKE = {
-	"arena_bridge", "cloud_garden_blossom", "cloud_garden_pond", "cloud_plaza", "floor_altar_bridge",
-	"floor_garden_blossom_2", "floor_garden_blossom_3", "floor_garden_blossom_4", "floor_garden_bridge",
-	"floor_garden_pond_2", "floor_garden_pond_3", "floor_garden_pond_4", "floor_junction_altar", "floor_junction_arena",
-	"floor_junction_garden", "floor_junction_plain", "floor_junction_spoke", "floor_plaza_edges", "floor_plaza_lawnpatches",
-	"floor_plaza_pathborders", "floor_plaza_paths", "floor_spoke", "prop_altar_sign",
-}
+-- the mesh kinds that wait for the ring12 bake (tools/smoke_common.lua; the bake empties the list, the check then wants 0 misses)
+local NEED_BAKE = SmokeCommon.Ring12Bake
 
 local function req(path)
 	local inst = K.moduleInstance(path)
@@ -493,6 +486,42 @@ S.hc_r12_walk = guarded("hc_r12_walk", function()
 	local landing = SA and SA.GetLanding()
 	T.check(landing and reaches(seen, landing.Position), "ring12 walk: ...to the Storm Altar's landing", tostring(landing and landing.Position))
 	T.check(reaches(seen, AB.GetInfo().Spawn.Position, 3), "ring12 walk: ...over the bridge to the Battle Arena", tostring(AB.GetInfo().Spawn.Position))
+	-- the street's corners: the rail follows the deck. The whole deck is walkable (nothing cuts it) and no post stands off it
+	local corners = T.tally("ring12 walk: every street corner: the rails stand on the deck's edge, the walkway stays 11 studs wide")
+	for j = 0, L.SpotCount - 1 do
+		local a = j * 360 / L.SpotCount
+		local r0 = (L.ZoneRadius + 7) / math.cos(math.rad(180 / L.SpotCount)) -- the corner of the street's centre line
+		local free = 0
+		for d = -6.5, 6.5, 0.5 do
+			if reaches(seen, polar(a, r0 + d), 0) then
+				free = free + 0.5
+			end
+		end
+		corners:case(free >= 10.5, fmt("at %d degrees: %.1f studs", a, free))
+	end
+	for _, m in ipairs(info.Folder.Roads:GetChildren()) do
+		if m.Name:match("^Junction") then
+			local planks = {}
+			for _, d in ipairs(m:GetChildren()) do
+				if d.Name == "Plank" then
+					planks[#planks + 1] = d
+				end
+			end
+			for _, d in ipairs(m:GetDescendants()) do
+				if d.Name == "RailPost" then
+					local on = false
+					for _, p in ipairs(planks) do
+						local q = p.CFrame:PointToObjectSpace(d.Position)
+						if math.abs(q.X) <= p.Size.X / 2 + 1 and math.abs(q.Z) <= p.Size.Z / 2 + 0.3 then
+							on = true
+						end
+					end
+					corners:case(on, m.Name .. ": a rail post off the deck at " .. tostring(d.Position))
+				end
+			end
+		end
+	end
+	corners:report()
 	-- the street all the way round: cut once, every gate is still reached the other way; two different cuts
 	for _, cut in ipairs({ 45, 255 }) do
 		local round = flood((info.Spots[8].GateCFrame * CFrame.new(0, 0, -11)).Position, function(ix, iz)
