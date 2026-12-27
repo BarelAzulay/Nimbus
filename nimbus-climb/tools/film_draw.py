@@ -11,6 +11,7 @@ import gzip
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -718,7 +719,7 @@ class Film:
             elif m["mat"] == "ForceField":
                 alpha = alpha * 0.3
             q = dict(id=m["id"], v=(v * size) @ R.T + a[3:6], c=np.broadcast_to(col, (len(v), 3)) if tc is None else tc * col, a=alpha, unit=m["unit"], shadow=m["shadow"],
-                     group=m["group"], name=m["name"], person=person)
+                     group=m["group"], name=m["name"], key=m["key"], person=person)
             parts.append(q)
             if m["mat"] != "Neon":  # (Neon glows by itself)
                 n = un / np.maximum(size, 1e-6)
@@ -761,9 +762,13 @@ class Film:
         return cur
 
 
+LIMB = re.compile(r"_(ArmL|ArmR|WingL|WingR|TierCrown)(_low)?$")
+
+
 def body_of(cur, unit):
-    """a unit's body triangles: no wings, tail, halo, aura (the studio probe's rule), no shield bubble"""
-    return [q["v"] for q in cur["parts"] if q["unit"] == unit and not q["group"] and q["a"] > 0.5 and q["name"] != "ShieldCube"]
+    """a unit's body triangles: no wings, tail, halo, aura (the studio probe's rule), no shield bubble; a boss's arms and wings are no body
+    either (client/PetBody LIMBS: a pet dives past a hanging arm at the chest, the caption said "inside by 4 studs")"""
+    return [q["v"] for q in cur["parts"] if q["unit"] == unit and not q["group"] and q["a"] > 0.5 and q["name"] != "ShieldCube" and not LIMB.search(q["key"])]
 
 
 def mesh_gap(cur, me, foe, d):

@@ -280,10 +280,11 @@ local K = {
 	PING_MAX = 0.5,
 	OFFSET_RATE = 0.1, -- clock offset filter
 	MAX_SNAPS = 8,
-	-- (hc-melee-swoop, Atk.Room) a dive in a run is this calm; with the camera nearer to the pet than CALM_FAR it calms down over CALM_OVER
-	-- studs; it swings away from a player within AWAY_NEAR studs
+	-- (hc-melee-swoop, Atk.Room) a dive whose body would take more than CALM_FILL[1] of the picture calms down, all the way at CALM_FILL[2] (a
+	-- fox five studs from the camera takes a tenth: it keeps its curve); it swings away from a player within AWAY_NEAR studs, and round them
+	-- (ROUND: half their width)
 	WALK_DRAWN = 50, -- studs a second: my fighter is never drawn walking faster (my own steps, that it comes along with, not counted) (the server's fastest walk is under 30)
-	CALM_RUN = 0.7, CALM_FAR = 18, CALM_OVER = 8, AWAY_NEAR = 14,
+	CALM_FILL = { 0.14, 0.26 }, CALM_UP = 1.6, AWAY_NEAR = 14, ROUND = 1.8, ROUND_MAX = 1.4,
 	PET_SCALE = 1.3, -- battle pets are a little bigger than followers, so they read from the stands
 	HOVER = 0.55, -- studs between the floor and a pet's lowest point (hc-melee-fix: its real one, client/PetBody)
 	BOB = 0.18,
@@ -3912,30 +3913,47 @@ function Atk.Dash(B, a, v, landAt, element) -- (element: its element attack, not
 	end
 	local now = os.clock()
 	a.floorY = groundOf(B, a) -- (the melee move is done over the floor: Atk.PoseOf)
-	local calm, away = Atk.Room(B, a, v)
+	local calm, away, round = Atk.Room(B, a, v)
 	local ok, r = pcall(AF.Dash, a.id, Atk.Side(B, a), Atk.Side(B, v), landAt, now, { Mine = a.mine == true, Low = St.fxLow == true, Tempo = Atk.Tempo(a, now),
-		Pace = (not element) and Atk.Pace(a, landAt) or nil, Ground = a.floorY, Every = Atk.Every(a), Calm = calm, Away = away })
+		Pace = (not element) and Atk.Pace(a, landAt) or nil, Ground = a.floorY, Every = Atk.Every(a), Calm = calm, Away = away, Round = round,
+		Full = a.drawScale and K.PET_SCALE * (a.scale or 1) / max(0.05, a.drawScale) or nil }) -- (the Dungeon draws a player's pets smaller: a big bear still flies as one)
 	return ok and r == true
 end
 
--- (hc-melee-swoop) a dive never covers the player nor fills the picture -> Calm (0 .. 1: how much of its height and sway it leaves out: in a
--- run's small rooms and corridors, or with the camera close behind it), Away (+1 / -1: it swings to its right / left, the side away from
--- a player who stands near its way; nil: whichever)
+-- (hc-melee-swoop) a dive never covers the player nor fills the picture -> Calm (0 .. 1: how much of its height and sway it leaves out: only
+-- where its body would really fill the picture, a big pet with the camera close behind it in a small room. The owner picked the curve: at
+-- the distance a fight is played at it stays whole), Away (+1 / -1: it swings to its right / left, the side away from
+-- a player who stands near its way; nil: whichever), Round (studs it swings out more where its way goes close past the player: they were a
+-- tenth hidden behind it)
 function Atk.Room(B, a, v)
-	local calm, away = B.Mode == "Dungeon" and K.CALM_RUN or 0, nil
+	local calm, away, round = 0, nil, 0
 	local p, q = unitCenter(B, a), unitCenter(B, v)
-	local cam = workspace.CurrentCamera
-	if cam then
-		calm = max(calm, clamp((K.CALM_FAR - (cam.CFrame.Position - p).Magnitude) / K.CALM_OVER, 0, 1))
+	local cam, rec = workspace.CurrentCamera, Mods.Body.Of(a.model)
+	if cam and rec then
+		-- (its body's box at the nearest its way comes to the camera, from the top of its rise to the enemy)
+		local tall, wide = (rec.Top - rec.Y0) * rec.Scale, 2 * rec.X * rec.Scale
+		local eye, from = cam.CFrame.Position, p + Vector3.new(0, K.CALM_UP, 0)
+		local way = q - from
+		local near = (eye - from - way * clamp((eye - from):Dot(way) / max(1, way:Dot(way)), 0, 1)).Magnitude
+		local half = max(1, near - 0.5 * wide) * math.tan(math.rad(cam.FieldOfView) / 2)
+		local view = cam.ViewportSize
+		local fill = tall * wide / (4 * half * half * max(0.4, view.X / max(1, view.Y)))
+		calm = clamp((fill - K.CALM_FILL[1]) / (K.CALM_FILL[2] - K.CALM_FILL[1]), 0, 1)
 	end
 	local root = Me.Root()
 	if root then
 		local rel, lx, lz = root.Position - p, q.X - p.X, q.Z - p.Z
 		if rel.X * rel.X + rel.Z * rel.Z < K.AWAY_NEAR * K.AWAY_NEAR then
-			away = (rel.Z * lx - rel.X * lz) > 0 and -1 or 1 -- (its right hand is (-lz, lx))
+			local side = rel.Z * lx - rel.X * lz
+			away = side > 0 and -1 or 1 -- (its right hand is (-lz, lx))
+			local long = math.sqrt(lx * lx + lz * lz)
+			local along = (rel.X * lx + rel.Z * lz) / max(0.1, long)
+			if rec and along > 0 and along < long then
+				round = clamp(K.ROUND + rec.X * rec.Scale - math.abs(side) / max(0.1, long), 0, K.ROUND_MAX)
+			end
 		end
 	end
-	return calm, away
+	return calm, away, round
 end
 
 -- (hc-melee-swoop) how far apart this pet's attacks are by its catalog numbers, until two of its bites have been seen (Atk.Pace)
@@ -4275,7 +4293,9 @@ local function hitPlay(B, ev, dueAt, v, a)
 		Crit = ev.crit == true, Strong = num(ev.elem, 1) > 1, Miss = ev.miss == true, DueAt = dueAt, Ground = groundOf(B, a),
 		Crowd = Atk.Crowd(B, v, a.side),
 	})
-	if not a.ranged and Mods.AttackFx and type(Mods.AttackFx.Casts) == "function" and Mods.AttackFx.Casts(a.id, dueAt) then
+	local AF = not a.ranged and Mods.AttackFx or nil
+	-- (... now, too: a fighter's dash starts here, and a pet still in its cast cannot; the cast over by the bite's time, its claws came alone)
+	if AF and type(AF.Casts) == "function" and (AF.Casts(a.id, dueAt) or (not (a.dashedAt and os.clock() - a.dashedAt < K.DASH_SEEN) and AF.Casts(a.id, os.clock()))) then
 		-- (hc-melee-swoop) its special has its body just now: the bite is only its number and the enemy's jolt (claws and ice on an enemy twelve
 		-- studs from the pet were what the owner filmed)
 		if ev.miss or v.isBoss or not Atk.Drawable(v) then
@@ -4883,7 +4903,7 @@ function Atk.PoseOf(u, now, down, busy, animate, base, frame)
 	if not AF or u.isBoss or not Atk.Posable() then
 		return nil, nil
 	end
-	if animate == false and not u.poseSwitch and u.poseSrc ~= "fx" then
+	if animate == false and not u.poseSwitch and u.poseSrc ~= "fx" and not u.knocked then
 		return u.poseLast, u.poseScaled -- a strided frame: the last pose rides along (Units.CarryLoose); an attack pose
 		-- (src "fx") still runs so its body offset (the Strike lunge) moves every frame
 	end
@@ -4953,6 +4973,15 @@ function Atk.PoseOf(u, now, down, busy, animate, base, frame)
 	u.poseShownAmp = pose and pose.Amp or nil
 	u.poseShownReach = pose and pose.Reach or nil
 	u.poseLast, u.poseScaled = pose, nil
+	-- (hc-melee-swoop) bitten in the middle of its own shot: the knock-back comes on top of it
+	local back, up = nil, nil
+	if u.ranged and type(AF.Knock) == "function" then
+		back, up = AF.Knock(u.id, (ok and type(ps) == "table") and ps or nil, now)
+	end
+	u.knocked = back ~= nil
+	if back then
+		body = CFrame.new(0, up, back) * (body or IDENTITY)
+	end
 	if not body then
 		return pose, nil
 	end

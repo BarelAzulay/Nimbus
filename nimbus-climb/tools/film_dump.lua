@@ -532,12 +532,15 @@ function S.run(o, emit)
 				end
 				if biting and last[w.id] ~= gu.Pose then
 					told[w.id] = key
-					local v = w.target and BC._Unit(w.target.id)
+					-- (the enemy this dash goes to; the server's target may be the next one already: a bite that knocked its pup out was told as
+					-- one in the air)
+					local to = d and d.Tgt and d.Tgt.Unit or w.target and w.target.id
+					local v = to and BC._Unit(to)
 					if v and v.model and v.model.Parent then
 						local gap, _, through, dir = measure(u.model, v.model, d and d.Origin)
 						local feet = AF.FeetOf(u.model)
 						local s = u.model:GetAttribute("PB_Scale") or 1
-						ev("bite", T(), w.id, w.target.id, gap, (d and d.Reach or 0) * s, pv.Y - FLOOR - ((feet and feet.Down or 0) * s), through, tostring(u.model:GetAttribute("ML_Mesh")), dir.X, dir.Z, key - t0, gu.Pose)
+						ev("bite", T(), w.id, to, gap, (d and d.Reach or 0) * s, pv.Y - FLOOR - ((feet and feet.Down or 0) * s), through, tostring(u.model:GetAttribute("ML_Mesh")), dir.X, dir.Z, key - t0, gu.Pose)
 					end
 				end
 				last[w.id] = biting and gu.Pose or nil

@@ -19,7 +19,7 @@
 --   PetPoses.WINDUP_LOAD = 0.82              the melee Windup is fully loaded here (a dash's wind-up ends on it)
 --   PetPoses.DOUBLE_DUR = 0.15, DOUBLE_BITE = 0.6, THORN_DUR = 0.34, THORN_BACK = 1.3, READY_BOUNCE = 0.17
 --   PetPoses.FEET = { Down, Front, Hind }    a typical pet's paw lines (pose studs) when Sample gets no `feet`. The dive reads more of
---                                            it (AttackFx BITE.Feet): Scale, Heft, Calm, Hover, Wide, Lift, Dip, Side, Turn, Quick;
+--                                            it (AttackFx BITE.Feet): Scale, Heft, Calm, Round, Hover, Wide, Lift, Dip, Side, Turn, Quick;
 --                                            the Hurt its Hop (an evolved form's 0.78: it is knocked about less)
 --   PetPoses.Way(name, p) -> 0..1            how far along its way DashIn / DashBack is
 --   PetPoses.Offset(name, p, ranged, amp, reach, feet) -> Vector3   the pose's own move without its turn
@@ -265,8 +265,8 @@ local POSES = {}
 
 -- (hc-melee-swoop, owner decision 79) SWOOP, the shapes of the melee attack: they are winged pets, so they fly it. Never on the floor: the
 -- base is the hover (`feet` Hover, pose studs over the floor). ONE rule by body size, `feet` Heft (AttackFx: 0 = a small light pet, 1 = a big
--- heavy one): a light one drops out of its height in a leaning curve, a heavy one comes in low, flat and straight. `feet` Calm (0 .. 1: a
--- small dungeon room, the camera close behind it) takes the height and the sway out of either
+-- heavy one): a light one drops out of its height in a leaning curve, a heavy one comes in low, flat and straight. `feet` Calm (0 .. 1: it
+-- would fill the picture, BattleController Atk.Room) takes the height and the sway out of either
 local function clampTo(x, a, b)
 	return math.max(a, math.min(b, x))
 end
@@ -286,14 +286,14 @@ local function bank(feet) -- deg: how far it leans into its curve (a slow pet co
 	return lerp(19, 5, heftOf(feet)) * (1 - 0.5 * calmOf(feet))
 end
 local function nods(feet) -- how much of the dive's pitching a body does: a long one's nose and rump would go into the floor
-	return lerp(1, 0.5, heftOf(feet))
+	return lerp(1, 0.5, heftOf(feet)) * (1 - 0.5 * calmOf(feet))
 end
 local function pull(feet) -- drawn back
-	return studs(0.6 * (1 - 0.5 * calmOf(feet)), feet)
+	return studs(0.6 * (1 - 0.8 * calmOf(feet)), feet)
 end
--- how far it swings out to the side on its way (seen from behind this is what reads as a curve)
+-- how far it swings out to the side on its way (seen from behind this is what reads as a curve); `feet` Round: that much more, round its trainer
 local function swing(reach, feet)
-	return studs(clampTo(0.11 * reach * num(feet, "Scale", 1), 0.5, 1.4) * lerp(1, 0.3, heftOf(feet)) * (1 - 0.75 * calmOf(feet)), feet)
+	return studs(clampTo(0.11 * reach * num(feet, "Scale", 1), 0.5, 1.4) * lerp(1, 0.3, heftOf(feet)) * (1 - 0.75 * calmOf(feet)) + num(feet, "Round", 0), feet)
 end
 
 local function perch(f, a, feet) -- risen, drawn back, wings high
@@ -602,7 +602,7 @@ POSES.DashBack = function(f, p, _, _, reach, feet)
 	-- (a quick pet pulls up and turns at the top: it comes home into the height it dives from next)
 	local quick = num(feet, "Quick", 0)
 	local h = heftOf(feet)
-	local arc = quick > 0 and studs(lerp(0.7, 0.5, h), feet) or studs(lerp(1.95, 0.6, h) * (1 - 0.6 * calmOf(feet)), feet)
+	local arc = studs((quick > 0 and lerp(0.7, 0.5, h) or lerp(1.95, 0.6, h)) * (1 - 0.6 * calmOf(feet)), feet)
 	f.z = -reach * (1 - (0.8 * p + 0.2 * smooth(p))) + quick * pull(feet) * smooth(p)
 	f.y = lift * (1 - smooth(p)) + quick * rise(feet) * smooth(p) + arc * sin(PI * p ^ 0.85)
 	f.x = turn * swing(reach, feet) * sin(PI * p)
