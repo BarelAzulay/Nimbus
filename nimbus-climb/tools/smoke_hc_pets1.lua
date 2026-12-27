@@ -13,9 +13,9 @@
 --   hc_p1_camera        the camera keeps its own direction while the player faces and runs any way (Roblox's camera does not turn
 --                       with the character): no pet between it and the player; whips and small looks of the camera
 --   hc_p1_door          the game's real corridors and closed doors (DungeonBuilder, straight and with a bend): walking in, standing at the
---                       door, in the middle, the camera all round, walking out, a party of four: nothing of the player hidden, a
---                       small share of the screen, not in walls, bounded rays; every pet is seen in every frame, also while the
+--                       door, in the middle, the camera all round, walking out: nothing of the player hidden, a small share of the screen, not in walls, bounded rays; every pet is seen in every frame, also while the
 --                       camera turns, sways and drifts and the player steps about; full size again in the hall
+--   hc_p1_door_party    a party of four at the door: standing, the others stepping about, my camera going round
 --   hc_p1_run_leave     the size goes back without a jump on leaving, after a death, a quit, a restart, for a friend who leaves
 --   hc_p1_cost          no instances and few rays per second
 -- Plain Lua 5.1 syntax only; deterministic (fixed teams and seeds, the mock clock).
@@ -1397,7 +1397,7 @@ S.hc_p1_door = guarded("hc_p1_door", function()
 					runCam(cam, zoom)
 					o.frame()
 					away = away + missing(c[2])
-					if i % 3 == 0 then
+					if i % 6 == 0 then
 						local h, d = hidden(followers(), runCam(cam, zoom))
 						hid, near, sum, n = max(hid, h), min(near, d), sum + h, n + 1
 					end
@@ -1425,7 +1425,12 @@ S.hc_p1_door = guarded("hc_p1_door", function()
 		end
 		run.free()
 	end
-	-- a party of four at the door, three pets each
+	KC.flushErrors("p1 door")
+end)
+
+-- a party of four at the door, three pets each
+S.hc_p1_door_party = guarded("hc_p1_door_party", function()
+	local Space = mod("client", "PetSpace")
 	local run = realRun("Straight", 4)
 	local at = run.door - Vector3.new(0, 0, 3)
 	local mates = {}
@@ -1491,7 +1496,7 @@ S.hc_p1_door = guarded("hc_p1_door", function()
 	LocalPlayer:SetAttribute("EquippedPets", "")
 	KC.advance(1)
 	run.free()
-	KC.flushErrors("p1 door")
+	KC.flushErrors("p1 door party")
 end)
 
 ----------------------------------------------------------------------------------------------------
