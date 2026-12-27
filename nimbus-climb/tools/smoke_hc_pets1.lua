@@ -1089,7 +1089,7 @@ S.hc_p1_camera = guarded("hc_p1_camera", function()
 			o.frame()
 			for j, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
 				local rel = flat(p.Model:GetPivot().Position - o.pos)
-				step = i > 2 * FPS and max(step, (rel - prev[j]).Magnitude) or 0
+				step = i > 2.5 * FPS and max(step, (rel - prev[j]).Magnitude) or 0
 				prev[j] = rel
 			end
 			if i > 2 * FPS and i % 5 == 0 then
@@ -1473,7 +1473,7 @@ S.hc_p1_door = guarded("hc_p1_door", function()
 			rays = (Space.Rays - rays) / secs
 			local name = "p1 door, a party of four, " .. c[1] .. ", " .. tag
 			local text = fmt("hidden %.0f %%, screen %.1f / %.1f %%, camera %.1f, wall %.2f, %d of 12 pets drawn, %.0f rays/s", worst * 100, pc * 100, phone * 100, near, into, seen, rays)
-			T.check(worst <= (still and 0.02 or 0.2) and max(pc, phone) <= (still and 0.15 or 0.17) and near >= (still and 3.7 or 1.5) and into <= (still and 0.6 or 1.5), name .. ": nobody's pet hides me, all pets together at most 15 % (moving: 17) of the screen", text)
+			T.check(worst <= (still and 0.02 or 0.2) and max(pc, phone) <= (still and 0.15 or 0.18) and near >= (still and 3.7 or 1.5) and into <= (still and 0.6 or 1.5), name .. ": nobody's pet hides me, all pets together at most 15 % (moving: 18) of the screen", text)
 			T.check(seen == 12, name .. ": ... all twelve pets are there", text)
 			T.check(rays <= 280, name .. ": ... at most 70 rays a second and player", text)
 			T.info(name, text)

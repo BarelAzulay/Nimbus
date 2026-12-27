@@ -455,9 +455,10 @@ function PetController.SizeFor(f, p)
 	return f.tight and math.min(k, Config.Pets.Dungeon.Tight.Biggest / 2 / P4.radius(p)) or k
 end
 
--- half the room pet p needs beside another: in a tight place as it is drawn now
+-- half the room pet p needs beside another, half the gap included: in a tight place as it is drawn now, without a gap (their
+-- places there are worked out so: a gap more would push them off)
 function P4.wide(f, p)
-	return f.tight and math.min(p.r, P4.radius(p) * p.k) or p.r
+	return f.tight and math.min(p.r, P4.radius(p) * p.k) * 0.95 or p.r + F5.SEP_GAP / 2
 end
 
 -- how far pet p reaches from its middle at its built size
@@ -1370,6 +1371,17 @@ function P4.runTight(f, now, rootPos)
 			w.A = tight and atan2(p.x - rootPos.X, p.z - rootPos.Z) or w.A
 			w.Turned = not tight
 		end
+		if not tight and f.small and f.isLocal and f.view.Yaw then
+			-- their places in the open are mirrored when they stand that way, so no two have to pass each other
+			local left = 0
+			for i = 1, f.n do
+				local p = f.pets[i]
+				if p.runAngle then
+					left = left + sin(f.view.Yaw + math.pi - p.wall.A) * sin(p.runAngle)
+				end
+			end
+			f.view.Side = left < 0 and -1 or 1
+		end
 	end
 end
 
@@ -1395,7 +1407,7 @@ function P4.offWall(f, p, now, dt, rootPos, wx, wz)
 		return PetSpace.Nook(w, now, dt, rootPos, atan2(wx, wz), p.r, p.gap, f.walls)
 	end
 	if w.Turned and w.A then
-		w.T = wrapAngle(atan2(wx, wz) - w.A) -- out of a tight place: from where it stood there
+		PetSpace.Leave(w, rootPos, atan2(wx, wz))
 	end
 	w.Turned = false
 	local params = now >= (w.At or 0) and P4.wallParams(f) or SIT.params
@@ -2123,7 +2135,7 @@ local function stepFollower(f, dt, now, viewPos)
 					if b.live then
 						local ddx, ddz = b.x - a.x, b.z - a.z
 						local d = sqrt(ddx * ddx + ddz * ddz)
-						local need = P4.wide(f, a) + P4.wide(f, b) + gap
+						local need = P4.wide(f, a) + P4.wide(f, b)
 						if d < need then
 							local ux, uz
 							if d > 1e-4 then

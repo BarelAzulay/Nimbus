@@ -28,6 +28,7 @@
 --                                              be drawn biggest (at most `r` studs from its middle) between the walls, the other pets
 --                                              and my camera, keeps it until another is clearly better and glides there round the
 --                                              player, never through the camera's side. The less room, the smaller; none ever goes away
+--   PetSpace.Leave(w, me, angle)               -- out of a tight place: Turn goes on from where the pet stood there
 --   PetSpace.RunScale(size[, natural])        -> the Dungeon's build scale of a pet `size` studs big at scale 1 that would be
 --                                              drawn at `natural` (1 a follower, 1.3 in a fight): never bigger than natural
 --   PetSpace.InRun(player) -> bool            the player is in a dungeon run (the attribute InBattle = a run id "D12")
@@ -413,6 +414,14 @@ function PetSpace.Nook(w, now, dt, me, angle, r, gap, team)
 	w.Out = (w.Out or reach) + (reach - (w.Out or reach)) * (1 - exp(-2 * TURN_RATE * dt))
 	w.Out = min(w.Out, max(near + r * 0.35, d2 - r * 0.4))
 	return dx * w.Out, dz * w.Out
+end
+
+-- out of a tight place: the pet goes on from where it stood there to its own way out (`angle`), not through my camera's side
+function PetSpace.Leave(w, me, angle)
+	local cam = workspace.CurrentCamera
+	local c = cam and cam.CFrame.Position or me
+	local back = atan2(c.X - me.X, c.Z - me.Z)
+	w.T = trip((w.A - back) % TAU, (angle - back) % TAU)
 end
 
 function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team, yaw)
