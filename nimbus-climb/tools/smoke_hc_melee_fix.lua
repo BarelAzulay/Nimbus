@@ -15,13 +15,21 @@
 --   hc_mf_cost      G10: no Instance made while pets dash; a mesh body is never measured from its parts
 --   hc_mf_fx_bite   G4 (F4, F5)  the burst at the mouth on the bite, nothing on the enemy before the pet
 --   hc_mf_fx_looks  G4 for every element x rarity (the owner, about the ice spikes: "fix it"), small enemy and boss, my bites and the
---                   enemy's: every DRAWN piece is watched on every frame: none away from the pet before L - 0.08 s, the claws / spikes
---                   there on the bite, none born in the biter or behind its nose, what stands on the floor never slides, the trail is on the pet
+--                   enemy's: every DRAWN piece is watched on every frame: none away from the pet before the bite, the claws / spikes
+--                   there on it, none born in the biter or behind its nose, what stands on the floor never slides, the trail is on the pet
 --   hc_mf_fx_twist  F5           a Double strike's and a Thorns' sparks at the teeth
 --   hc_mf_fx_hp     G5 (F6)      the enemy's HP falls on the bite, a boss's in a crowd too
 --   hc_mf_fx_fall   F6           a pet knocked out by a bite falls on the bite, not before; its number with it
 --   hc_mf_fx_raid   G9 (F7)      eight pets on a boss, and a crowd with ranged pets and a double strike in it: every bite on its own time
---   hc_mf_fx_crowd  G6 (F10)     eight pets on a boss: whole-body flashes, floor marks, pieces of my bite; a duel keeps every piece
+--   hc_mf_fx_crowd  G6 (F10)     eight pets on a boss: whole-body flashes, floor marks, pieces of my bite; alone 10 pieces at most too
+-- lane hc-melee-swoop (owner decision 79, WAVE_hc-melee-swoop.md): Swoop, the one melee look. The gates above are its gates too
+--   hc_ms_curve     a small pet dives in a curve, a big heavy one low and flat; one rule by body size; no part of it in the floor
+--   hc_ms_hit       the snap into the bite, the dead stop on the body, the enemy's jolt (by who bites whom), never before the teeth
+--   hc_ms_view      a dive never covers the trainer, fills the picture or leaves a 10-stud corridor
+--   hc_ms_rooms     a dungeon room with two or three enemies: no judder
+--   hc_ms_walkin    no hop back before the first bite
+--   hc_ms_cast      a bite during the pet's own special draws nothing on an enemy the pet is far from
+--   hc_ms_cover     eight pets, Double strike, Thorns, fast biting, 30 fps, 200 ms, Graphics Low: the same rules
 -- Plain Lua 5.1 syntax only; deterministic (fixed teams and seeds, the mock clock).
 
 local T = SmokeCommon.T
@@ -296,7 +304,8 @@ end
 -- one fight. o = { tag, mode, my, myEvo, foe, foeEvo, foeLevel, foes, boss, allies, speed, start, foeZ, trainer, fps, secs,
 -- delay, still (the enemy does not walk or strike), angle (where round the enemy my pet starts), grow (my pet is that much bigger from
 -- second 2 to second 5, as AttackFx's setAuraScale does it), deaf (no Windup ever comes: a player who joined in mid-fight),
--- looks (each unit's melee effects go through this list of { Element, Rarity, Stage }, one a bite), watch (its drawn pieces are written
+-- twist ("Double": my pet has the unicorn's special, "Thorns": the enemy raises its shield), castAt (my pet's special is pressed from this second
+-- on, every 1.7 s), half (a corridor: its walls stand that far to each side), looks (each unit's melee effects go through this list of { Element, Rarity, Stage }, one a bite), watch (its drawn pieces are written
 -- down), mortal (the enemy can be knocked out), low (Graphics Low) }
 -- -> { units = { [id] = { key, evo, side, mine, k, frames = { { t, cf, base, name, p, state, hp } } } }, dashes, plays, flash .. }
 ----------------------------------------------------------------------------------------------------
@@ -327,8 +336,8 @@ local function fight(o)
 	end
 	if o.mode == "Duel" then
 		local fp = pets(o.foe, o.foeEvo)
-		fp[1].NoSpecial, fp[1].Level = true, o.foeLevel or fp[1].Level
-		teams[#teams + 1] = { Owner = "npc", Side = 2, Npc = true, Specials = false, Pets = fp }
+		fp[1].NoSpecial, fp[1].Level = o.twist ~= "Thorns", o.foeLevel or fp[1].Level
+		teams[#teams + 1] = { Owner = "npc", Side = 2, Npc = true, Specials = o.twist == "Thorns", Pets = fp }
 	end
 	local sim = assert(BS.new({ Mode = o.mode, Seed = o.seed or 13, Id = id, TimeLimit = 300, Teams = teams, Boss = o.boss, RaidTier = o.boss and "Mid" or nil }))
 	if o.mode == "Dungeon" then
@@ -349,6 +358,13 @@ local function fight(o)
 			tm.wantX, tm.wantZ = f.x, f.z
 		end
 	end
+	for _, u in ipairs(sim.units) do
+		if o.twist == "Double" and u.side == 1 then
+			-- what a fused pet has: this body and bite, the other parent's special (as tools/film_dump.lua)
+			local special = PC.Get("candy_unicorn").Special
+			u.special, u.specialKind, u.formName = special, special.Kind, nil
+		end
+	end
 	local n2 = 0
 	for _, u in ipairs(sim.units) do
 		if u.side == 2 then
@@ -363,7 +379,8 @@ local function fight(o)
 			if not (o.mortal and u.side == 2) then
 				u.maxHp, u.hp = max(u.maxHp, 1e6), max(u.hp, 9e5)
 			end
-			u.meter = 0
+			-- (a special only where it is the subject: the Double strike's, the Thorns shield's, a pressed one of my pet)
+			u.meter = (((o.twist == "Double" or o.castAt) and u.side == 1) or (o.twist == "Thorns" and u.side == 2)) and 100 or 0
 			if u.side == 2 and u.attacks then
 				for _, e in ipairs(u.attacks) do
 					e.nextAt = huge -- (no area attack of a boss)
@@ -401,6 +418,13 @@ local function fight(o)
 	local ground = Instance.new("Part")
 	ground.Name, ground.Anchored, ground.Size, ground.CFrame = "MeleeFixFloor", true, V3(400, 2, 400), CFrame.new(0, FLOOR - 1, 0)
 	ground.Parent = workspace
+	local walls = {}
+	for _, x in ipairs(o.half and { -o.half - 1, o.half + 1 } or {}) do -- (a corridor's walls: the pets' places keep out of them, client/PetSpace)
+		local w = Instance.new("Part")
+		w.Name, w.Anchored, w.Size, w.CFrame = "MeleeFixWall", true, V3(2, 30, 120), CFrame.new(x, FLOOR + 15, 0)
+		w.Parent = workspace
+		walls[#walls + 1] = w
+	end
 	local root = Mock.GetRoot(LP)
 	local at = o.trainer or { 18, 9 }
 	local trainer = V3(at[2], FLOOR + 3, foeZ + at[1])
@@ -465,8 +489,9 @@ local function fight(o)
 		return frameBoxes[u.id]
 	end
 	local function see(e, x, at, now, u)
-		-- (stricter than the plan's 0.12 s: claws up for 0.1 s with the fox two studs away were a small dose of what the owner saw)
-		local early = now < e.due - 0.08 - 1e-3
+		-- (hc-melee-swoop, owner decision 79 task 3: nothing on the enemy before the bite; it was L - 0.08 s. On the pet, its streak and the glow at
+		-- its mouth, or within 1.5 studs of it, is no piece on the enemy)
+		local early = now < e.due - 1e-3
 		if not x.first or early or x.rides then
 			local boxes = biterBoxes(u, now)
 			local off = nearest(boxes, at)
@@ -481,12 +506,12 @@ local function fight(o)
 				end
 				x.first = { t = now, at = at, off = off, inside = inside }
 			end
-			if early and off > 1.5 then
+			if early and not x.rides and (off > 1.5 or x.kind == "Solid" or x.kind == "Beam") then
 				x.early = x.early or { lead = e.due - now, off = off }
 			end
 			x.far = max(x.far or 0, now <= e.due and off or 0)
 		end
-		if x.floor and x.last and now - x.lastT < 0.1 then
+		if x.floor and x.last and now - x.lastT < 0.1 and not (x.it.Axis and x.it.Spot) then
 			x.slide = max(x.slide or 0, flat(at - x.last).Magnitude)
 		end
 		x.last, x.lastT = at, now
@@ -560,6 +585,10 @@ local function fight(o)
 		if not (a and v and a.last and v.last and a.last.t == now and v.last.t == now) then
 			return
 		end
+		if a.last.name == "Cast" or v.last.down then
+			d.other = a.last.name == "Cast" and "cast" or "down" -- (hc-melee-swoop: its pet casts its special just then (hc_ms_cast), or the enemy is falling already)
+			return
+		end
 		local mine = placed(twin(a.key, a.evo, a.detail), a.last.cf, a.k * a.last.grown)
 		local his = v.boss and boxesOf(v.model, CFrame.new(), 1) or placed(twin(v.key, v.evo, v.detail), v.last.cf, v.k * v.last.grown)
 		local way = flat(v.last.cf.Position - (a.last.base or a.last.cf.Position))
@@ -591,6 +620,9 @@ local function fight(o)
 			if el >= nextStep - 1e-6 then
 				nextStep = nextStep + 0.1
 				hold()
+				if o.castAt and el >= (log.castNext or o.castAt) and sim:Command(ME, "Special") == true then
+					log.casts, log.castNext = (log.casts or 0) + 1, el + 1.7
+				end
 				sim:Command(ME, "Move", trainer.X, trainer.Z)
 				local evs = sim:Step(0.1)
 				local snap = sim:SnapshotDelta(last)
@@ -647,7 +679,7 @@ local function fight(o)
 					local gu = BC.GetUnit(su.id)
 					e.last = { t = now, cf = u.isBoss and u.model:GetPivot() or u.root.CFrame,
 						base = posed[su.id] == now and bases[su.id] or nil, -- (an idle pet is posed every other frame)
-						grown = u.model:GetScale() / e.size0, name = gu and gu.Pose, p = gu and gu.PoseP, state = AF.DashState(su.id), hp = u.hp, down = u.state == BS.States.Down or u.koAt ~= nil and now >= u.koAt, x = u.x, z = u.z }
+						grown = u.model:GetScale() / e.size0, name = gu and gu.Pose, p = gu and gu.PoseP, state = AF.DashState(su.id), dash = select(2, AF.DashState(su.id)), hp = u.hp, down = u.state == BS.States.Down or u.koAt ~= nil and now >= u.koAt, x = u.x, z = u.z }
 					e.frames[#e.frames + 1] = e.last
 				end
 			end
@@ -675,8 +707,12 @@ local function fight(o)
 	KC.advance(0.2)
 	AF.SetQuality("High")
 	ground:Destroy()
+	for _, w in ipairs(walls) do
+		w:Destroy()
+	end
 	undo()
 	T.check(ok, "mf " .. o.tag .. ": the fight runs", tostring(err))
+	log.trainer = trainer
 	kept[o.tag] = log
 	return log
 end
@@ -916,9 +952,16 @@ S.hc_mf_height = guarded("hc_mf_height", function()
 			end
 		end
 		for _, d in ipairs(bites(log)) do
+			-- (hc-melee-swoop: the pet flies its bite, it stood on its paws, +-0.06) never in the floor; a body no taller than 1.6 x its own that has
+			-- not risen itself is bitten from the hover or lower, never from over it
 			paws = paws + 1
-			if abs(d.feet) > pawsWorst then
-				pawsWorst, pawsAt = abs(d.feet), log.units[d.unit].key .. " " .. log.units[d.unit].evo
+			local a, v = log.units[d.unit], log.units[d.to]
+			local lo, hi = lowest(d.his)
+			local mlo, mhi = lowest(d.boxes)
+			local over = (v and not v.boss and hi - lo <= 1.6 * (mhi - mlo) and lo - FLOOR < 0.8) and d.feet - 0.55 or 0
+			local off = max(-d.feet, over)
+			if off > pawsWorst then
+				pawsWorst, pawsAt = off, a.key .. " " .. a.evo .. fmt(" %.2f", d.feet)
 			end
 		end
 	end
@@ -934,7 +977,7 @@ S.hc_mf_height = guarded("hc_mf_height", function()
 			look(fight(o))
 		end
 	end
-	T.info("mf height", fmt("%d looks seen in a fight, worst %.2f off 0.55; %d bites, paws at most %.2f off the floor (%s)", n, worst, paws, pawsWorst, pawsAt))
+	T.info("mf height", fmt("%d looks seen in a fight, worst %.2f off 0.55; %d bites, paws at most %.2f in the floor or over the hover (%s)", n, worst, paws, pawsWorst, pawsAt))
 	local unseen = {} -- (a look the fights never showed)
 	for _, e in ipairs(all) do
 		if not seen[e[1] .. " " .. e[2]] then
@@ -943,22 +986,38 @@ S.hc_mf_height = guarded("hc_mf_height", function()
 	end
 	T.check(#unseen == 0, "mf height: (setup) every melee pet at every stage was seen in a fight", table.concat(unseen, ", "))
 	T.check(#bad == 0, fmt("mf height: G2 the place of every melee pet is 0.55 over the floor, from its lowest body point (%d looks)", n), table.concat(bad, ", "))
-	T.check(paws >= 20 and pawsWorst <= 0.06, "mf height: G2 at the bite the pet stands on its paws on the floor", fmt("%.2f (%s)", pawsWorst, pawsAt))
+	T.check(paws >= 20 and pawsWorst <= 0.06, "mf height: G2 at the bite no paw is in the floor, nor is the pet higher than its hover at an enemy its own size", fmt("%.2f (%s)", pawsWorst, pawsAt))
 	KC.flushErrors("mf height")
 end)
 
 ----------------------------------------------------------------------------------------------------
--- the top speed of the root in a pose of a pet (its paw lines `feet`, drawn at k) over `way` studs, at the pose's shortest shipped
--- timing: its way, and the sway of a body that rocks about its paws
-local SECS = { DashIn = 0.28, DashBack = M.Back * (PP.BACK_POSE or 1.4), DashBite = 0.28, DashThorns = PP.THORN_DUR, DashDouble = PP.DOUBLE_DUR, Hurt = PP.HURT_SECS, Windup = 0.12, IdleBattle = 1 }
+-- the top speed of the root in a pose of a pet (its feet as the dash has them, drawn at k) over `way` studs: its way, and the sway of a
+-- body that turns. (hc-melee-swoop) at the seconds this very pose takes (the way home of a quick pet is shorter than a slow one's)
+local SECS = { DashIn = 0.28, DashBack = M.Back, DashBite = 0.28, DashThorns = PP.THORN_DUR, DashDouble = PP.DOUBLE_DUR, Hurt = PP.HURT_SECS, Windup = 0.12, DashSettle = 0.42, DashLoad = 0.1, DashRelax = 0.22, IdleBattle = 1 }
 local tops = {}
-local function topSpeed(u, name, way, feet)
-	local secs = SECS[name]
+local function secsOf(name, d)
+	if d and (name == "DashIn" or name == "DashBite") then
+		local sg = name == "DashIn" and d.In or d.Bite
+		return sg and sg.Knee and sg.Knee / PP.DASH_RUN or SECS[name]
+	elseif d and name == "DashBack" then
+		return d.BackDur
+	end
+	for _, sg in ipairs(d and d.After or {}) do
+		if sg.Name == name then
+			return sg.Dur
+		end
+	end
+	return SECS[name]
+end
+local function topSpeed(u, name, way, d)
+	local secs = secsOf(name, d)
 	if not secs then
 		return 0
 	end
+	local feet = d and d.Feet or u.feet
 	way = floor(way * 4 + 0.999) / 4
-	local id = u.key .. u.evo .. u.detail .. fmt("%.2f", u.k) .. name .. way
+	secs = floor(secs * 200 + 0.5) / 200
+	local id = u.key .. u.evo .. u.detail .. fmt("%.2f %.3f %.1f %d", u.k, secs, feet and feet.Lift or 0, feet and feet.Quick or 0) .. name .. way
 	if not tops[id] then
 		local best, prev = 0, nil
 		for i = 0, 120 do
@@ -967,55 +1026,66 @@ local function topSpeed(u, name, way, feet)
 			prev = q
 		end
 		if name == "DashBite" then
-			best = best + 2.6 * way / 0.112 -- (a flurry's hop-bite carries what its target moved: the hop is 0.4 of the run)
+			best = best + 2.6 * way / 0.112 -- (a flurry's bite carries what its target moved: the lunge is 0.4 of the run)
 		end
-		tops[id] = name == "DashIn" and best * 1.1 or best -- (a short run's nod keeps its 0.04 s: its hops are quicker by that share)
+		tops[id] = best
 	end
 	return tops[id]
 end
 
-S.hc_mf_jumps = guarded("hc_mf_jumps", function()
-	local fast, jumps, n, worst, worstAt, list = 0, 0, 0, 0, "", {}
-	for _, o in ipairs(FIGHTS) do
-		local log = fight(o)
-		local span = floor(0.35 * log.fps)
-		for _, u in pairs(log.units) do
-			local fr = u.boss and {} or u.frames
-			local feet = u.feet
-			-- the way out from the spot the pet belongs to (its base walks by itself)
-			for _, f in ipairs(fr) do
-				f.out = f.base and flat(f.cf.Position - f.base)
-			end
-			for i = 2, #fr do
-				local f, prev = fr[i], fr[i - 1]
-				if f.out and prev.out and f.t - prev.t < 0.05 then
-					local dt = f.t - prev.t
-					local moved = (f.out - prev.out).Magnitude
-					local lift = abs((f.cf.Y - f.base.Y) - (prev.cf.Y - prev.base.Y))
-					local way = 0
-					for j = max(1, i - span), min(#fr, i + span) do
-						way = max(way, fr[j].out and fr[j].out.Magnitude or 0)
+-- one fight's frames -> { n, fast, jumps, worst, worstAt, list }, added to `r`
+local function jumpsOf(log, r)
+	local tag = log.o.tag
+	local span = floor(0.35 * log.fps)
+	for _, u in pairs(log.units) do
+		local fr = u.boss and {} or u.frames
+		-- the way out from the spot the pet belongs to (its base walks by itself)
+		for _, f in ipairs(fr) do
+			f.out = f.base and flat(f.cf.Position - f.base)
+		end
+		for i = 2, #fr do
+			local f, prev = fr[i], fr[i - 1]
+			if f.out and prev.out and f.t - prev.t < 0.05 then
+				local dt = f.t - prev.t
+				local moved = (f.out - prev.out).Magnitude
+				local lift = abs((f.cf.Y - f.base.Y) - (prev.cf.Y - prev.base.Y))
+				local way = 0
+				for j = max(1, i - span), min(#fr, i + span) do
+					way = max(way, fr[j].out and fr[j].out.Magnitude or 0)
+				end
+				local top = max(topSpeed(u, f.name, way, f.dash), topSpeed(u, prev.name, way, prev.dash), 7) -- (7: two small poses fading into each other)
+				if f.dash and f.t >= f.dash.RunAt and f.t <= f.dash.RunAt + 0.12 then
+					top = max(top, topSpeed(u, "DashIn", way, f.dash)) -- (the dive has begun, under the name of the load it fades out of)
+				end
+				r.n = r.n + 1
+				if moved > 1.25 * top * dt + 0.02 then
+					r.fast = r.fast + 1
+					if #r.list < 12 then
+						r.list[#r.list + 1] = fmt("%s u%d %.2f s %s>%s %.2f (may %.2f)", tag, u.id, f.t - fr[1].t, tostring(prev.name), tostring(f.name), moved, 1.25 * top * dt)
 					end
-					local top = max(topSpeed(u, f.name, way, feet), topSpeed(u, prev.name, way, feet), 7) -- (7: two small poses fading into each other)
-					n = n + 1
-					if moved > 1.25 * top * dt + 0.02 then
-						fast = fast + 1
-						if #list < 12 then
-							list[#list + 1] = fmt("%s u%d %s>%s %.2f (may %.2f)", o.tag, u.id, tostring(prev.name), tostring(f.name), moved, 1.25 * top * dt)
-						end
-					end
-					local over = max(moved - top * dt, lift - 40 * dt)
-					jumps = jumps + (over > 0.6 and 1 or 0)
-					if over > worst then
-						worst, worstAt = over, fmt("%s u%d %s>%s", o.tag, u.id, tostring(prev.name), tostring(f.name))
-					end
+				end
+				local over = max(moved - top * dt, lift - 40 * dt)
+				r.jumps = r.jumps + (over > 0.6 and 1 or 0)
+				if over > r.worst then
+					r.worst, r.worstAt = over, fmt("%s u%d %.2f s %s>%s", tag, u.id, f.t - fr[1].t, tostring(prev.name), tostring(f.name))
 				end
 			end
 		end
 	end
-	T.info("mf jumps", fmt("%d frames, %d too fast, %d jumps over 0.6, worst %.2f past its pose (%s)", n, fast, jumps, worst, worstAt))
-	T.check(n > 3000 and jumps == 0, "mf jumps: G3 no unplanned jump over 0.6 stud", fmt("%d, worst %.2f (%s)", jumps, worst, worstAt))
-	T.check(fast == 0, "mf jumps: G3 no frame moves a pet more than 1.25 x its pose's own top speed", fmt("%d of %d: %s", fast, n, table.concat(list, "; ")))
+	return r
+end
+local function noJumps()
+	return { n = 0, fast = 0, jumps = 0, worst = 0, worstAt = "", list = {} }
+end
+
+S.hc_mf_jumps = guarded("hc_mf_jumps", function()
+	local r = noJumps()
+	for _, o in ipairs(FIGHTS) do
+		jumpsOf(fight(o), r)
+	end
+	T.info("mf jumps", fmt("%d frames, %d too fast, %d jumps over 0.6, worst %.2f past its pose (%s)", r.n, r.fast, r.jumps, r.worst, r.worstAt))
+	T.check(r.n > 3000 and r.jumps == 0, "mf jumps: G3 no unplanned jump over 0.6 stud", fmt("%d, worst %.2f (%s)", r.jumps, r.worst, r.worstAt))
+	T.check(r.fast == 0, "mf jumps: G3 no frame moves a pet more than 1.25 x its pose's own top speed", fmt("%d of %d: %s", r.fast, r.n, table.concat(r.list, "; ")))
 end)
 
 ----------------------------------------------------------------------------------------------------
@@ -1133,13 +1203,13 @@ S.hc_mf_grown = guarded("hc_mf_grown", function()
 	end
 	for _, d in ipairs(bites(log)) do
 		n = n + 1
-		local good = d.gap and d.gap <= 0.5 and d.gap >= -0.25 and abs(d.feet) <= 0.06 and not d.through
+		local good = d.gap and d.gap <= 0.5 and d.gap >= -0.25 and d.feet >= -0.06 and d.feet <= 0.61 and not d.through
 		bad = bad + (good and 0 or 1)
 		line[#line + 1] = words(d) .. fmt(" (paws %.2f)", d.feet)
 	end
 	T.info("mf grown", fmt("feet %.2f .. %.2f over the floor while bigger; bites %s", lo, hi, table.concat(line, " ")))
 	T.check(lo >= 0.3 and hi <= 0.8, "mf grown: a Rally's bigger pet stands 0.55 over the floor too (+-0.18 bob), not in it", fmt("%.2f .. %.2f", lo, hi))
-	T.check(n >= 6 and bad <= 1, "mf grown: ... and its bites meet the body, on its paws, before, while and after", fmt("%d of %d off: %s", bad, n, table.concat(line, " ")))
+	T.check(n >= 6 and bad <= 1, "mf grown: ... and its bites meet the body, over the floor and no higher than its hover, before, while and after", fmt("%d of %d off: %s", bad, n, table.concat(line, " ")))
 	KC.flushErrors("mf grown")
 end)
 
@@ -1281,11 +1351,11 @@ S.hc_mf_fx_bite = guarded("hc_mf_fx_bite", function()
 				n = n + 1
 				local ems = {}
 				for _, it in ipairs(p.items) do
-					if it.em then
+					if it.em and it.id ~= "Trail" then -- (the element's streak rides at the pet's rump: hc_mf_fx_looks watches it)
 						ems[it.em] = true
 					end
 					if it.kind == "Solid" or it.kind == "Beam" or it.kind == "Light" then
-						if it.t0 < d.land - 0.12 - 1e-3 then
+						if it.t0 < d.land - 1e-3 then
 							early = early + 1
 							worstEarly = max(worstEarly, d.land - it.t0)
 						end
@@ -1315,10 +1385,10 @@ S.hc_mf_fx_bite = guarded("hc_mf_fx_bite", function()
 			end
 		end
 	end
-	T.info("mf fx bite", fmt("%d bites: burst over 1 stud from the mouth %d (worst %.1f), off the bite's time %d, solid pieces before L - 0.12: %d (up to %.2f s early), over before the bite %d, bursts inside the biter %d", n, off, worst, late, early, worstEarly, dead, inside))
+	T.info("mf fx bite", fmt("%d bites: burst over 1 stud from the mouth %d (worst %.1f), off the bite's time %d, solid pieces before the bite: %d (up to %.2f s early), over before the bite %d, bursts inside the biter %d", n, off, worst, late, early, worstEarly, dead, inside))
 	T.check(n >= 12 and off == 0, "mf fx bite: G4 the burst is born within 1 stud of the mouth", fmt("%d of %d, worst %.1f", off, n, worst))
 	T.check(late == 0, "mf fx bite: G4 ... within 0.03 s of the bite", tostring(late))
-	T.check(early == 0 and dead == 0, "mf fx bite: G4 no claw piece shows before L - 0.12 s and none is over before the bite", fmt("%d early (up to %.2f s), %d over", early, worstEarly, dead))
+	T.check(early == 0 and dead == 0, "mf fx bite: G4 no claw piece shows before the bite (hc-melee-swoop; it was L - 0.12 s) and none is over before the bite", fmt("%d early (up to %.2f s), %d over", early, worstEarly, dead))
 	T.check(inside == 0, "mf fx bite: G4 no burst is born inside the biter's body", tostring(inside))
 end)
 
@@ -1355,7 +1425,7 @@ local function faults(e, d, fps)
 				if x.it.TR then
 					local lo, hi = lowest(d.his)
 					local tall = x.it.Base.Y * x.it.S
-					if hi - lo < 9 and tall > 1.45 * (hi - lo) then
+					if hi - lo < 9 and tall > 0.82 * (hi - lo) then
 						out.big[1] = fmt("%.1f studs tall round an enemy of %.1f", tall, hi - lo)
 					end
 					local lat = V3(-d.dir.Z, 0, d.dir.X)
@@ -1468,13 +1538,13 @@ S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
 	for _ in pairs(seen) do
 		n = n + 1
 	end
-	T.info("mf fx looks", fmt("%d bites watched (%d the enemy's), %d of %d looks of mine; with a piece away from the pet before L - 0.08 s: %d (up to %.2f s); nothing on the bite: %d; the burst over 1 stud from the mouth: %d (worst %.1f); a piece born in the biter: %d, behind its nose: %d; sliding on the floor: %d; a trail off the pet: %d; the last bite's pieces still up on the next run: %d of %d (up to %.2f s); every spike hidden behind the pet: %d (the least seen: %.1f studs past it)",
+	T.info("mf fx looks", fmt("%d bites watched (%d the enemy's), %d of %d looks of mine; with a piece away from the pet before the bite: %d (up to %.2f s); nothing on the bite: %d; the burst over 1 stud from the mouth: %d (worst %.1f); a piece born in the biter: %d, behind its nose: %d; sliding on the floor: %d; a trail off the pet: %d; the last bite's pieces still up on the next run: %d of %d (up to %.2f s); every spike hidden behind the pet: %d (the least seen: %.1f studs past it)",
 		sum.n, sum.foe, n, 2 * #LOOKS, sum.early, lead, sum.late, sum.far, worst, sum.inside, sum.behind, sum.slide, sum.off, sum.stale, beats, stale, sum.hidden, least))
 	T.check(n == 2 * #LOOKS, "mf fx looks: (setup) every element x rarity bit the small enemy and the boss", fmt("%d of %d", n, 2 * #LOOKS))
-	T.check(sum.early == 0, "mf fx looks: G4 no look shows a piece on the enemy or on the way before L - 0.08 s", fmt("%d bites; %s", sum.early, tostring(first.early)))
+	T.check(sum.early == 0, "mf fx looks: G4 no look shows a piece on the enemy or on the way before the bite (hc-melee-swoop; it was L - 0.08 s)", fmt("%d bites; %s", sum.early, tostring(first.early)))
 	T.check(beats > 100 and sum.stale == 0, "mf fx looks: G4 ... nor one left of the bite before it once the pet runs again", fmt("%d of %d; %s", sum.stale, beats, tostring(first.stale)))
 	T.check(sum.late == 0, "mf fx looks: G4 ... its claws / spikes and its burst are there on the bite", fmt("%d bites; %s", sum.late, tostring(first.late)))
-	T.check(sum.big == 0, "mf fx looks: ... no spike or root buries a small enemy (1.45 x its height at most)", fmt("%d bites; %s", sum.big, tostring(first.big)))
+	T.check(sum.big == 0, "mf fx looks: ... no spike or root buries a small enemy (0.8 x its height at most; hc-melee-swoop, it was 1.45)", fmt("%d bites; %s", sum.big, tostring(first.big)))
 	T.check(sum.hidden == 0, "mf fx looks: F5 ... and one of them at least is seen past the pet from behind", fmt("%d bites; %s", sum.hidden, tostring(first.hidden)))
 	T.check(sum.far == 0, "mf fx looks: G4 ... within 1 stud of the mouth", fmt("%d bites; %s", sum.far, tostring(first.far)))
 	T.check(sum.inside == 0, "mf fx looks: G4 ... no piece is born inside the biter", fmt("%d bites; %s", sum.inside, tostring(first.inside)))
@@ -1676,8 +1746,445 @@ S.hc_mf_fx_crowd = guarded("hc_mf_fx_crowd", function()
 	for k, r in pairs(solo) do
 		solo[k] = r[1] / r[2]
 	end
-	T.check((solo.Common or 0) >= 10 and (solo.Rare or 0) > (solo.Common or 0) and (solo.Secret or 0) > (solo.Rare or 0) and (solo.Secret or 0) >= 17, "mf fx crowd: ... alone at a boss a bite keeps every piece, more the rarer",
+	T.check((solo.Common or 0) >= 6.5 and (solo.Rare or 0) > (solo.Common or 0) + 1 and (solo.Secret or 0) > (solo.Rare or 0) + 0.4 and (solo.Secret or 0) <= 10, "mf fx crowd: ... alone at a boss too a bite is 10 pieces at most (PLAN 3.2; it kept up to 17, and the pet was lost in them), more the rarer",
 		fmt("Common %.1f, Rare %.1f, Secret %.1f, the eight elements' mean", solo.Common or 0, solo.Rare or 0, solo.Secret or 0))
+end)
+
+----------------------------------------------------------------------------------------------------
+-- (hc-melee-swoop, owner decision 79) the gates of the one melee look, Swoop
+----------------------------------------------------------------------------------------------------
+-- a bite's frames of its pet: from t0 to t1 s round the landing
+local function around(log, d, id, t0, t1)
+	local out = {}
+	for _, f in ipairs(log.units[id] and log.units[id].frames or {}) do
+		if f.t >= d.land + t0 - 1e-4 and f.t <= d.land + t1 + 1e-4 then
+			out[#out + 1] = f
+		end
+	end
+	return out
+end
+local function named(tag, list)
+	for _, o in ipairs(list or FIGHTS) do
+		if o.tag == tag then
+			return fight(o)
+		end
+	end
+	return nil
+end
+local function med(t)
+	table.sort(t)
+	return t[floor(#t / 2) + 1] or 0
+end
+local function good(d)
+	return d.gap ~= nil and d.gap <= 0.5 and d.gap >= -0.25 and not d.through
+end
+
+S.hc_ms_curve = guarded("hc_ms_curve", function()
+	-- how a dive looks, by the size of the body: how high over its hover it rises, how far it leans, how far it swings out, how near the
+	-- floor it passes, whether any part of it goes into the floor
+	local rows, sunk, sunkAt = {}, 0, ""
+	for _, tag in ipairs({ "ice_duel", "small_big", "storm_small", "big_big", "dungeon_big", "bear_wyrm" }) do
+		local log = named(tag)
+		local up, bank, swing, pass, heft, who, tall = {}, {}, {}, {}, nil, nil, 0
+		for _, d in ipairs(log and bites(log) or {}) do
+			local u = log.units[d.unit]
+			local fr = u.mine and around(log, d, d.unit, -0.34, 0) or {}
+			local a, b = fr[1], fr[#fr]
+			if #fr > 6 and a.base and b.dash and not b.dash.Spot then
+				local way = flat(b.cf.Position - a.cf.Position)
+				local dir = way.Magnitude > 0.1 and way.Unit or V3(0, 0, -1)
+				local r, k, s, lo = 0, 0, 0, huge
+				for _, f in ipairs(fr) do
+					r = max(r, f.cf.Y - FLOOR - 0.55 - u.k * u.feet.Down)
+					k = max(k, math.deg(math.asin(min(1, abs(f.cf.RightVector.Y)))))
+					s = max(s, abs(flat(f.cf.Position - a.cf.Position):Dot(V3(-dir.Z, 0, dir.X))))
+					lo = min(lo, (lowest(placed(twin(u.key, u.evo, u.detail), f.cf, u.k * f.grown))) - FLOOR)
+				end
+				up[#up + 1], bank[#bank + 1], swing[#swing + 1], pass[#pass + 1] = r, k, s, lo
+				heft, who, tall = b.dash.Feet.Heft, u.key .. " " .. u.evo, b.dash.Feet.Tall
+				if -lo > sunk then
+					sunk, sunkAt = -lo, tag .. " " .. who
+				end
+			end
+		end
+		local row = { who = who, heft = heft or -1, n = #up, up = med(up), bank = med(bank), swing = med(swing), pass = med(pass) }
+		rows[tag] = row
+		T.info("ms curve " .. tag, fmt("%s (%.1f tall, heft %.2f), %d dives: rises %.2f over its hover, leans %.0f deg, swings out %.2f, passes %.2f over the floor", tostring(who), tall or 0, row.heft, row.n, row.up, row.bank, row.swing, row.pass))
+	end
+	local fox, bear = rows.ice_duel, rows.big_big
+	T.check(fox.n >= 4 and fox.up >= 1.1 and fox.bank >= 13 and fox.swing >= 0.5, "ms curve: a small pet dives in a curve: down from a stud and more over its hover, leaning, swinging out", fmt("%.2f studs, %.0f deg, %.2f", fox.up, fox.bank, fox.swing))
+	T.check(bear.n >= 3 and bear.up <= 0.85 and bear.bank <= 7 and bear.swing <= 0.5, "ms curve: a big heavy pet comes in low and flat, with little bank", fmt("%.2f studs, %.0f deg, %.2f", bear.up, bear.bank, bear.swing))
+	T.check(bear.pass <= 0.35 and bear.pass < fox.pass + 0.05, "ms curve: ... close over the floor", fmt("%.2f, the fox %.2f", bear.pass, fox.pass))
+	T.check(sunk <= 0.06, "ms curve: no part of a diving pet goes into the floor", fmt("%.2f (%s)", sunk, sunkAt))
+	-- one rule by body size for every melee pet of the game
+	local AF = mod("client", "Controllers/AttackFx")
+	local by, list = {}, {}
+	for _, id in ipairs(meleePets()) do
+		for evo = 0, PB.MaxEvolution(PC.Get(id)) do
+			local m = twinModel(PC.Get(id), evo, "Low")
+			local st = BCat.UnitStats(PC.Get(id), 20, "Normal", { Evo = evo })
+			by[id .. evo] = type(AF._Heft) == "function" and AF._Heft(m, 1.3, st and st.Interval) or -1
+			list[#list + 1] = fmt("%s %d %.2f", id, evo, by[id .. evo])
+			m:Destroy()
+		end
+	end
+	T.info("ms curve heft", table.concat(list, ", "))
+	local wrong = {}
+	for evo = 0, 2 do
+		for _, h in ipairs({ "biscuit_bear", "sunbeam_bear", "bamboo_panda", "cherry_panda" }) do
+			for _, l in ipairs({ "maple_fox", "aurora_fox", "storm_tabby", "mallow_kitten", "honey_bunny" }) do
+				local a, b = by[h .. evo], by[l .. evo]
+				if a and b and a < b then
+					wrong[#wrong + 1] = fmt("%s %d lighter than %s", h, evo, l)
+				end
+			end
+		end
+	end
+	for _, id in ipairs(meleePets()) do
+		for evo = 1, 2 do
+			if by[id .. evo] and by[id .. evo] < by[id .. (evo - 1)] - 1e-6 then
+				wrong[#wrong + 1] = id .. " gets lighter evolving"
+			end
+		end
+		if by[id .. "2"] and by[id .. "2"] < 0.6 then
+			wrong[#wrong + 1] = id .. " evolved twice is light"
+		end
+	end
+	T.check(#wrong == 0 and (by.maple_fox0 or -1) >= 0 and by.maple_fox0 <= 0.25, "ms curve: bears and pandas are the heavier at every stage, evolved pets heavier than they were, twice evolved ones heavy", table.concat(wrong, ", "))
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_ms_hit = guarded("hc_ms_hit", function()
+	-- the weight of the bite: it comes in quicker and quicker, stops dead on the body, the enemy is knocked away, only then
+	local n, slow, slipped, worstSlip, ratios = 0, 0, 0, 0, {}
+	local jolts, weak, first, least, small, big = 0, 0, 0, huge, {}, {}
+	for _, tag in ipairs({ "ice_duel", "storm_small", "big_big", "small_big", "dungeon_big", "ice_titan", "ice_still" }) do
+		local log = named(tag)
+		for _, d in ipairs(log and bites(log) or {}) do
+			local u, v = log.units[d.unit], log.units[d.to]
+			local at = around(log, d, d.unit, -1 / log.fps, 1 / log.fps)
+			local rec = at[#at] and at[#at].dash
+			if rec and not rec.Spot and rec.LandAt - rec.RunAt > 0.2 and d.land < log.t1 - 0.4 then
+				local run, stop = around(log, d, d.unit, rec.RunAt - d.land, 0.5 / log.fps), around(log, d, d.unit, -0.5 / log.fps, 0.05)
+				local len, late, lateT = 0, 0, 0
+				for i = 2, #run do
+					local s = (run[i].cf.Position - run[i - 1].cf.Position).Magnitude
+					len = len + s
+					if run[i].t > d.land - 0.07 then
+						late, lateT = late + s, lateT + run[i].t - run[i - 1].t
+					end
+				end
+				if #run > 4 and lateT > 0 and len > 4 then
+					local k = (late / lateT) / (len / (run[#run].t - run[1].t))
+					n, ratios[#ratios + 1] = n + 1, k
+					slow = slow + (k < 1.25 and 1 or 0)
+				end
+				local a = nil
+				for _, f in ipairs(stop) do
+					if f.t >= d.land - 1e-4 then
+						a = a or f
+						local s = (f.cf.Position - a.cf.Position).Magnitude
+						worstSlip = max(worstSlip, s)
+						slipped = slipped + (s > 0.12 and 1 or 0)
+					end
+				end
+			end
+			-- the victim: at home (not on a run of its own) and drawn there through the jolt
+			local fr = v and not v.boss and around(log, d, d.to, -0.02, 0.24) or {}
+			local still = #fr > 4
+			for _, f in ipairs(fr) do
+				still = still and f.state == "out" and f.base ~= nil
+			end
+			if still then
+				local zero = flat(fr[1].cf.Position - fr[1].base):Dot(d.dir)
+				local most, early = 0, 0
+				for _, f in ipairs(fr) do
+					local o = flat(f.cf.Position - f.base):Dot(d.dir) - zero
+					most = max(most, o)
+					early = f.t < d.land + 0.03 and max(early, o) or early
+				end
+				jolts, weak, first, least = jolts + 1, weak + (most < 0.3 and 1 or 0), first + (early > 0.12 and 1 or 0), min(least, most)
+				if tag == "storm_small" and u.mine then
+					big[#big + 1] = most
+				elseif tag == "small_big" and u.mine then
+					small[#small + 1] = most
+				end
+			end
+		end
+	end
+	local far, near = med(big), med(small)
+	T.info("ms hit", fmt("%d runs: the last 0.07 s at %.2f x the run's mean speed (%d under 1.25); after the landing it slips %.2f at most; %d jolts of an enemy at home: the least %.2f studs, %d under 0.3, %d before the bite; a big pet knocks a small one %.2f (%d), a small one a big one %.2f (%d)",
+		n, med(ratios), slow, worstSlip, jolts, least, weak, first, far, #big, near, #small))
+	T.check(n >= 25 and slow <= 0.1 * n, "ms hit: a dive snaps into its bite: its end is 1.25 x as quick as its mean and more", fmt("%d of %d slower", slow, n))
+	T.check(slipped == 0, "ms hit: on the body it stops dead for the hit stop", fmt("%.2f studs", worstSlip))
+	T.check(jolts >= 12 and weak == 0, "ms hit: the bitten pet is knocked back 0.3 studs and more, a quick one too", fmt("%d of %d weaker, the least %.2f", weak, jolts, least))
+	T.check(first == 0, "ms hit: ... and not before the teeth are there", tostring(first))
+	T.check(#big > 0 and #small > 0 and far > near + 0.1, "ms hit: ... a big pet knocks a small one farther than a small one a big one", fmt("%.2f, %.2f", far, near))
+end)
+
+----------------------------------------------------------------------------------------------------
+-- the trainer's camera: behind and over them, looking down the attack line (a run: DungeonController's shoulder camera). -> the share of
+-- the trainer's body behind the pet, the share of a 16:9 picture its body's box covers
+local TAN = math.tan(math.rad(35))
+local function seen(log, u, f, zoom, pitch)
+	local tr = log.trainer
+	local dungeon = log.o.mode == "Dungeon"
+	local back = V3(0, math.sin(math.rad(pitch)), math.cos(math.rad(pitch)))
+	local eye = tr + V3(dungeon and 1.4 or 0, 1.5 + (dungeon and 0.35 or 0), 0) + back * zoom
+	local cam = CFrame.lookAt(eye, eye - back)
+	local boxes = placed(twin(u.key, u.evo, u.detail), f.cf, u.k * f.grown)
+	local x0, x1, y0, y1 = huge, -huge, huge, -huge
+	for _, b in ipairs(boxes) do
+		local q = cam:PointToObjectSpace(b.p)
+		local z = max(0.5, -q.Z)
+		local r = max(b.hx, b.hy, b.hz)
+		x0, x1 = min(x0, (q.X - r) / z / TAN / 16 * 9), max(x1, (q.X + r) / z / TAN / 16 * 9)
+		y0, y1 = min(y0, (q.Y - r) / z / TAN), max(y1, (q.Y + r) / z / TAN)
+	end
+	local share = max(0, min(1, x1) - max(-1, x0)) * max(0, min(1, y1) - max(-1, y0)) / 4
+	local hit, n = 0, 0
+	for x = -1.6, 1.61, 0.8 do
+		for y = -2.7, 1.71, 1.1 do
+			if abs(x) < 1 or abs(y) < 1.2 then
+				n = n + 1
+				local way = tr + V3(x, y, 0) - eye
+				local full = way.Magnitude
+				way = way.Unit
+				for _, b in ipairs(boxes) do
+					local o = eye - b.p
+					local t0, t1 = 0, full
+					for ax = 1, 3 do
+						local e = (ax == 1 and b.r) or (ax == 2 and b.u) or b.l
+						local h = (ax == 1 and b.hx) or (ax == 2 and b.hy) or b.hz
+						local a, dd = o:Dot(e), way:Dot(e)
+						if abs(dd) < 1e-6 then
+							if abs(a) > h then
+								t0, t1 = 1, 0
+							end
+						else
+							local p0, p1 = (-h - a) / dd, (h - a) / dd
+							t0, t1 = max(t0, min(p0, p1)), min(t1, max(p0, p1))
+						end
+					end
+					if t1 >= t0 then
+						hit = hit + 1
+						break
+					end
+				end
+			end
+		end
+	end
+	return hit / n, share
+end
+local VIEWS = {
+	{ tag = "view_duel", mode = "Duel", my = "aurora_fox", foe = "biscuit_bear", foeZ = -17, trainer = { 10, 4 }, secs = 5, zoom = 12.5 },
+	{ tag = "view_duel_big", mode = "Duel", my = "stormfang", myEvo = 2, foe = "biscuit_bear", foeZ = -17, trainer = { 12, 5 }, secs = 5, zoom = 12.5 },
+	{ tag = "view_raid", mode = "Raid", my = "sunbeam_bear", myEvo = 2, boss = "storm_titan", start = 41, trainer = { 22, 5 }, secs = 6, zoom = 16 },
+	-- the small rooms of a run (16 studs and more, the camera at 10 to 14 in them), and its corridor: 10 x 15, the trainer close behind the pet
+	{ tag = "view_room", mode = "Dungeon", my = "stormfang", myEvo = 2, foe = "puddle_frog", foes = 2, foeZ = -6, start = 16, trainer = { 9, 3 }, secs = 6, zoom = 10 },
+	{ tag = "view_room_fox", mode = "Dungeon", my = "maple_fox", foe = "puddle_frog", foes = 2, foeZ = -6, start = 16, trainer = { 9, -3 }, secs = 6, zoom = 10 },
+	{ tag = "view_corridor", mode = "Dungeon", my = "stormfang", myEvo = 2, foe = "maple_fox", foes = 1, foeZ = -6, start = 14, trainer = { 10, 1.5 }, secs = 6, zoom = 8, half = 5 },
+	{ tag = "view_corridor_bear", mode = "Dungeon", my = "sunbeam_bear", myEvo = 2, foe = "puddle_frog", foes = 1, foeZ = -6, start = 14, trainer = { 10, -1.5 }, secs = 6, zoom = 8, half = 5 },
+}
+local DIVES = { DashIn = true, DashBack = true, Windup = true, DashLoad = true, DashBite = true }
+S.hc_ms_view = guarded("hc_ms_view", function()
+	local bad, full, out, line = 0, 0, 0, {}
+	for _, o in ipairs(VIEWS) do
+		local log = fight(o)
+		local rest, most, more, hid, wide, stand, n, dives = 0, 0, 0, 0, 0, 0, 0, 0
+		for _, u in pairs(log.units) do
+			local began = false
+			for i, f in ipairs(u.mine and u.frames or {}) do
+				began = began or (f.dash ~= nil and f.t >= f.dash.RunAt)
+				if began and i % 2 == 0 and DIVES[f.name] and f.base then
+					local h, s = seen(log, u, f, o.zoom, 14)
+					-- (the same pet at the same moment standing at its place: what is not the dive's doing)
+					local place = CFrame.new(f.base) * (f.cf - f.cf.Position)
+					local _, s0 = seen(log, u, { cf = place, grown = f.grown }, o.zoom, 14)
+					n, most, hid, rest, more = n + 1, max(most, s), max(hid, h), max(rest, s0), max(more, s - max(0.2, 1.2 * s0))
+					for k, cf in ipairs(o.half and { f.cf, place } or {}) do
+						local w = 0
+						for _, b in ipairs(placed(twin(u.key, u.evo, u.detail), cf, u.k * f.grown)) do
+							w = max(w, abs(b.p.X) + abs(b.r.X) * b.hx + abs(b.u.X) * b.hy + abs(b.l.X) * b.hz)
+						end
+						wide, stand = k == 1 and max(wide, w) or wide, k == 2 and max(stand, w) or stand
+					end
+				end
+			end
+		end
+		for _, d in ipairs(bites(log)) do
+			dives = dives + (log.units[d.unit].mine and 1 or 0)
+		end
+		T.info("ms view " .. o.tag, fmt("%d dives, %d frames: hides %.0f %% of the trainer at most, fills %.0f %% of the picture at most (standing at its place %.0f %%)%s", dives, n, 100 * hid, 100 * most, 100 * rest, o.half and fmt("; %.2f to a side, standing %.2f", wide, stand) or ""))
+		T.check(dives >= 3, "ms view " .. o.tag .. ": (setup) my pet dives", tostring(dives))
+		bad, full, out = bad + (hid > 0.1 and 1 or 0), full + (more > 0 and 1 or 0), out + (o.half and wide > max(o.half, stand + 0.2) and 1 or 0)
+		line[#line + 1] = fmt("%s %.0f %% / %.0f %% (%.0f)", o.tag, 100 * hid, 100 * most, 100 * rest)
+	end
+	T.check(bad == 0, "ms view: a dive never covers the trainer (a tenth of the body at most), in a duel, at a boss, in a small room and in the corridor", table.concat(line, ", "))
+	T.check(full == 0, "ms view: ... nor fills the picture: a fifth of it at most, or, where it stands nearer to the camera than that, a fifth more than it does standing there", table.concat(line, ", "))
+	T.check(out == 0, "ms view: ... and in a 10-stud corridor it stays between the walls, no farther to a side than it stands", tostring(out))
+end)
+
+----------------------------------------------------------------------------------------------------
+local ROOMS = {
+	{ tag = "room_pups", mode = "Dungeon", my = "stormfang", myEvo = 2, foe = "pebble_pup", foes = 3, foeZ = -10, start = 24, trainer = { 14, 5 }, secs = 11 },
+	{ tag = "room_slimes", mode = "Dungeon", my = "stormfang", myEvo = 2, foe = "mochi_slime", foes = 2, foeZ = -10, start = 24, trainer = { 14, 5 }, secs = 9, seed = 21 },
+	{ tag = "room_foxes", mode = "Dungeon", my = "aurora_fox", myEvo = 1, foe = "maple_fox", foes = 2, foeZ = -10, start = 24, trainer = { 14, 5 }, secs = 9, mortal = true, level = 25, foeLevel = 24 },
+	{ tag = "room_bear", mode = "Dungeon", my = "sunbeam_bear", myEvo = 2, foe = "puddle_frog", foes = 3, foeZ = -10, start = 24, trainer = { 14, 5 }, secs = 9 },
+	{ tag = "room_real", mode = "Dungeon", my = "stormfang", myEvo = 2, foe = "pebble_pup", foes = 3, foeZ = -10, start = 24, trainer = { 14, 5 }, secs = 11, mortal = true, level = 40, foeLevel = 36 },
+}
+S.hc_ms_rooms = guarded("hc_ms_rooms", function()
+	-- a dungeon room with two or three enemies: no judder (a new bite caught on the way back, its target on a run of its own)
+	local r, n, ok, through = noJumps(), 0, 0, 0
+	for _, o in ipairs(ROOMS) do
+		local log = fight(o)
+		jumpsOf(log, r)
+		local line = {}
+		for _, d in ipairs(bites(log)) do
+			n, through, ok = n + 1, through + (d.through and 1 or 0), ok + (good(d) and 1 or 0)
+			line[#line + 1] = (log.units[d.unit].mine and "" or "e") .. words(d)
+		end
+		T.info("ms rooms " .. o.tag, table.concat(line, " "))
+	end
+	T.info("ms rooms", fmt("%d frames, %d too fast, %d jumps, worst %.2f past its pose (%s); %d of %d bites meet the body, %d through", r.n, r.fast, r.jumps, r.worst, r.worstAt, ok, n, through))
+	T.check(r.n > 1500 and r.jumps == 0 and r.fast == 0, "ms rooms: no judder and no jump in a room with two or three enemies", fmt("%d jumps, %d too fast: %s", r.jumps, r.fast, table.concat(r.list, "; ")))
+	T.check(n >= 40 and ok >= 0.85 * n and through == 0, "ms rooms: ... and 85 % of the bites meet the body, none goes through", fmt("%d of %d, %d through", ok, n, through))
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_ms_walkin = guarded("hc_ms_walkin", function()
+	-- the walk to the first enemy goes straight into the first bite: no step back, no hop up and wait
+	local line, bad = {}, 0
+	for _, tag in ipairs({ "dungeon_big", "room_bear", "bear_wyrm", "ice_duel", "storm_small", "room_slimes" }) do
+		local log = named(tag) or named(tag, ROOMS)
+		local d = nil
+		for _, b in ipairs(log and bites(log) or {}) do
+			d = d or (log.units[b.unit].mine and b or nil)
+		end
+		if d then
+			local v = log.units[d.to]
+			local best, back = huge, 0
+			for i, f in ipairs(log.units[d.unit].frames) do
+				local g = v.frames[i + #v.frames - #log.units[d.unit].frames] -- (both are drawn on every frame to the end)
+				if g and abs(g.t - f.t) < 1e-6 and f.t > d.land - 1.2 and f.t <= d.land and f.base then
+					-- (on its own ground: the enemy walks too, so along the line to where that one stands at the bite)
+					local away = flat(f.cf.Position - v.last.cf.Position):Dot(d.dir * -1)
+					best = min(best, away)
+					back = max(back, away - best)
+				end
+			end
+			line[#line + 1] = fmt("%s %.2f", tag, back)
+			if back > 0.75 then
+				local s = {}
+				for i, f in ipairs(log.units[d.unit].frames) do
+					if f.t > d.land - 1.2 and f.t <= d.land and i % 3 == 0 then
+						s[#s + 1] = fmt("%.2f %s %.1f,%.1f,%.1f", f.t - d.land, tostring(f.name), f.cf.X, f.cf.Y - FLOOR, f.cf.Z)
+					end
+				end
+				T.info("ms walk-in " .. tag, table.concat(s, " | "))
+			end
+			bad = bad + (back > 0.75 and 1 or 0)
+		end
+	end
+	T.info("ms walk-in", "the farthest a pet falls back before its first bite: " .. table.concat(line, ", "))
+	T.check(#line >= 5 and bad == 0, "ms walk-in: no hop back before the first bite (0.75 studs at most: the pull-back of its wind-up)", table.concat(line, ", "))
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_ms_cast = guarded("hc_ms_cast", function()
+	-- a bite that lands while its pet casts its special: the pet is far away, so nothing of a bite is drawn on the enemy
+	local far, n, casts, line = 0, 0, 0, {}
+	for _, o in ipairs({
+		{ tag = "cast_fox", mode = "Duel", my = "aurora_fox", foe = "biscuit_bear", foeZ = -17, castAt = 2, secs = 11, watch = true },
+		{ tag = "cast_storm", mode = "Raid", my = "stormfang", myEvo = 1, boss = "storm_titan", start = 41, trainer = { 27, 5 }, castAt = 2.5, secs = 11, watch = true },
+	}) do
+		local log = fight(o)
+		casts = casts + (log.casts or 0)
+		for _, e in ipairs(log.plays) do
+			local u = e.unit and log.units[e.unit]
+			if e.attack == "Melee" and not e.twist and e.ok and u and e.due and e.due < log.t1 - 0.2 then
+				local at = around(log, { land = e.due }, e.unit, -0.5 / log.fps, 1 / log.fps)[1]
+				local pieces, away = 0, 0
+				for _, x in ipairs(e.items) do
+					if x.first and not x.rides then
+						pieces = pieces + 1
+						away = max(away, at and nearest(placed(twin(u.key, u.evo, u.detail), at.cf, u.k * at.grown), x.first.at) or 0)
+					end
+				end
+				n = n + 1
+				if pieces > 0 and away > 4.5 then
+					far = far + 1
+					line[#line + 1] = fmt("%s %.2f s: %d pieces up to %.1f studs from the pet (%s)", o.tag, e.due - u.frames[1].t, pieces, away, tostring(at and at.name))
+				end
+			end
+		end
+	end
+	T.info("ms cast", fmt("%d specials pressed, %d bites played, %d drawn far from their pet", casts, n, far))
+	T.check(casts >= 4 and n >= 10, "ms cast: (setup) specials between the bites", fmt("%d, %d", casts, n))
+	T.check(far == 0, "ms cast: a bite during the pet's own special draws no claws and no ice on an enemy the pet is far from", table.concat(line, "; "))
+	KC.flushErrors("ms cast")
+end)
+
+----------------------------------------------------------------------------------------------------
+-- what the lane before had not looked at: eight pets, Double strike, Thorns, fast biting, 30 frames a second, a 200 ms delay, Graphics Low
+local COVER = {
+	{ tag = "cov_double", mode = "Duel", my = "aurora_fox", myEvo = 2, foe = "sunbeam_bear", foeEvo = 1, foeZ = -17, trainer = { 22, 9 }, twist = "Double", castAt = 1.5, secs = 10, watch = true },
+	{ tag = "cov_thorns", mode = "Duel", my = "maple_fox", foe = "biscuit_bear", foeEvo = 1, foeZ = -17, trainer = { 20, 9 }, twist = "Thorns", secs = 9, watch = true },
+	{ tag = "cov_fast", mode = "Duel", my = "maple_fox", speed = 10, foe = "sunbeam_bear", foeEvo = 1, foeZ = -17, secs = 7, watch = true },
+	{ tag = "cov_fast_boss", mode = "Raid", my = "stormfang", myEvo = 2, speed = 10, boss = "frost_wyrm", start = 41, trainer = { 24, 9 }, secs = 7, watch = true },
+	{ tag = "cov_30", mode = "Duel", my = "aurora_fox", foe = "sunbeam_bear", foeEvo = 2, foeZ = -17, fps = 30, secs = 8, watch = true },
+	{ tag = "cov_30_boss", mode = "Raid", my = "sunbeam_bear", myEvo = 2, boss = "lava_golem", start = 41, trainer = { 27, 5 }, fps = 30, secs = 9, watch = true },
+	{ tag = "cov_200", mode = "Duel", my = "aurora_fox", foe = "biscuit_bear", foeZ = -17, delay = 0.2, secs = 8, watch = true },
+	{ tag = "cov_200_boss", mode = "Raid", my = "aurora_fox", myEvo = 2, boss = "storm_titan", start = 41, trainer = { 27, 5 }, delay = 0.2, secs = 7, watch = true },
+	{ tag = "cov_low", mode = "Duel", my = "sunbeam_bear", myEvo = 2, foe = "biscuit_bear", foeZ = -17, low = true, secs = 8, watch = true },
+	{ tag = "cov_low_boss", mode = "Raid", my = "stormfang", myEvo = 2, boss = "storm_titan", start = 41, trainer = { 27, 5 }, low = true, fps = 30, secs = 7, watch = true },
+}
+S.hc_ms_cover = guarded("hc_ms_cover", function()
+	local r, all, ok, through, worst, worstAt, early, earlyAt, off, sparks = noJumps(), 0, 0, 0, 0, "", 0, nil, 0, {}
+	local list = { CROWD }
+	for _, o in ipairs(COVER) do
+		list[#list + 1] = o
+	end
+	for _, o in ipairs(list) do
+		local log = fight(o)
+		jumpsOf(log, r)
+		local n, fine, line = 0, 0, {}
+		for _, d in ipairs(bites(log)) do
+			n, fine, through = n + 1, fine + (good(d) and 1 or 0), through + (d.through and 1 or 0)
+			local far = d.through and 99 or (d.gap and (d.brow or d.gap < 0) and abs(d.gap) or d.off)
+			if far > worst then
+				worst, worstAt = far, o.tag .. " unit " .. d.unit
+			end
+			line[#line + 1] = (log.units[d.unit].mine and "" or "e") .. words(d)
+		end
+		all, ok = all + n, ok + fine
+		for _, d in ipairs(log.dashes) do
+			local v = d.land - d.now
+			off = off + ((d.mine and d.ok and (v < M.In + 0.05 or v > M.In + 0.25)) and 1 or 0)
+		end
+		local twists = 0
+		for _, e in ipairs(log.plays) do
+			twists = twists + ((e.twist == "DoubleHit" or e.twist == "Thorns") and 1 or 0)
+			for _, x in ipairs(o.watch and e.items or {}) do
+				if x.early and e.dashed then
+					early, earlyAt = early + 1, earlyAt or fmt("%s %s %.2f s", o.tag, x.id, x.early.lead)
+				end
+			end
+		end
+		if o.twist then
+			sparks[#sparks + 1] = fmt("%s %d", o.twist, twists)
+			T.check(twists >= 2, "ms cover " .. o.tag .. ": (setup) the " .. o.twist .. " plays", tostring(twists))
+		end
+		T.info("ms cover " .. o.tag, fmt("%d of %d meet the body: %s", fine, n, table.concat(line, " ")))
+		T.check(n >= 4, "ms cover " .. o.tag .. ": (setup) the pets bite", tostring(n))
+	end
+	T.info("ms cover", fmt("%d of %d bites meet the body, %d through, worst %.2f (%s); %d frames: %d too fast, %d jumps, worst %.2f (%s); %d pieces before their bite; %s", ok, all, through, worst, worstAt, r.n, r.fast, r.jumps, r.worst, r.worstAt, early, table.concat(sparks, ", ")))
+	T.check(all >= 90 and ok >= 0.9 * all, "ms cover: eight pets, Double strike, Thorns, fast biting, 30 fps, 200 ms, Graphics Low: 90 % of the bites meet the body", fmt("%d of %d", ok, all))
+	T.check(through == 0 and worst <= 1.5, "ms cover: ... none goes through, none is more than 1.5 studs off", fmt("%d, %.2f (%s)", through, worst, worstAt))
+	T.check(r.jumps == 0 and r.fast == 0, "ms cover: ... no jump, no frame too fast", fmt("%d, %d: %s", r.jumps, r.fast, table.concat(r.list, "; ")))
+	T.check(early == 0, "ms cover: ... no piece on the enemy before its bite", fmt("%d; %s", early, tostring(earlyAt)))
+	T.check(off == 0, "ms cover: ... my bites land Melee.In after their Hit plays", tostring(off))
+	KC.flushErrors("ms cover")
 end)
 
 return S
