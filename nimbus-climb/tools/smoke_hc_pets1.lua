@@ -1257,15 +1257,21 @@ end
 -- the door place every run passes before every room (owner word 69; review round 3's major)
 S.hc_p1_door = guarded("hc_p1_door", function()
 	local Space = mod("client", "PetSpace")
-	-- (the full table, every team in every corridor, ran green once: evidence/pets1/r4/g2; here the ones that differ)
+	-- (the full table, every team in every corridor, ran green once: evidence/pets1/r4/full_head.log; here the ones that differ)
 	local TEAMS = {
 		Straight = { { "small", SMALL }, { "evolved", MID }, { "biggest", BIG } },
 		Left = { { "evolved", MID } },
-		Right = { { "biggest", BIG } },
+		Right = { { "small", SMALL }, { "biggest", BIG } },
 	}
 	for k, kind in ipairs({ "Straight", "Left", "Right" }) do
 		local run = realRun(kind, k)
 		local side = run.jog > 0 and 1 or -1
+		local params = RaycastParams.new()
+		params.RespectCanCollide = true
+		local function tight(at)
+			return Space.Tight({}, 0, at, 0, 0, params)
+		end
+		T.check(tight(run.door - Vector3.new(0, 0, 3)) and not tight(run.hall) and not tight(run.hall + Vector3.new(8, 0, -9)), "p1 door, " .. kind .. ": the door place is a tight one, the hall and its corner are not")
 		-- the way from the hall to the door (heading +Z; a jog goes sideways in the middle)
 		local mid = run.mouth + Vector3.new(0, 0, 7.5)
 		local path = { run.hall, mid, mid + Vector3.new(run.jog, 0, 0), run.door - Vector3.new(0, 0, 3) }
