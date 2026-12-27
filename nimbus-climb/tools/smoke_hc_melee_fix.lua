@@ -639,10 +639,14 @@ S.hc_mf_bodies = guarded("hc_mf_bodies", function()
 			off(abs(v - row.Hull[i]), key .. " outline")
 		end
 		-- a few of its surfaces (all of them: py -3.12 tools/bake_bodies.py --check)
+		local baked = { N = row.N, Row = row.Shell, Unit = row.Unit, Dirs = row.Dirs, Cells = {} }
 		for q = 1, 9 do
-			local at = ((q * 5) % rec.N) * Body.DIRS + (q * 7) % Body.DIRS
-			local got = (tonumber(string.sub(row.Shell, 2 * at + 1, 2 * at + 2), 16) or -9) * row.Unit
-			off(abs(Body._Cell(rec, floor(at / Body.DIRS), at % Body.DIRS) - got) - row.Unit / 2, key .. " surface")
+			local k, i = (q * 5) % rec.N, (q * 7) % Body.DIRS
+			local want = Body._Cell(rec, k, i)
+			if row.Dirs < Body.DIRS then
+				want = max(want, Body._Cell(rec, k, (Body.DIRS - i) % Body.DIRS)) -- (a pet's row is one side for both)
+			end
+			off(abs(want - Body._Cell(baked, k, i)) - row.Unit / 2, key .. " surface")
 		end
 	end
 	for _, def in ipairs(PC.Pets) do

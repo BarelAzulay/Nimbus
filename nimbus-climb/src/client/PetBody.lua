@@ -37,7 +37,8 @@ local TAU = 2 * math.pi
 
 local DIRS = 16
 PetBody.DIRS = DIRS
-PetBody.BANDS, PetBody.BOSS_BANDS = 16, 20 -- heights of the surface table
+PetBody.BANDS, PetBody.BOSS_BANDS = 24, 32 -- heights of the surface table (0.2 to 0.3 world studs each)
+PetBody.HALF = 9 -- a pet's row holds the directions of one side only: it is the same on both
 PetBody.BOSS_TOP = 8 -- studs at scale 1: no pet bites a boss higher
 local ROCK = math.tan(math.rad(20)) -- a body rocks about the edge of what it stands on: the line that touches it at this slope
 local WINDOW, BOSS_WINDOW = 0.5, 0.6 -- half the width of the line a surface is looked for on (a mouth: 0.6 world studs)
@@ -244,7 +245,7 @@ function PetBody.Of(model)
 				return PetBody.Measure(model)
 			end
 			return { Scale = scaleOf(model), Down = row.Down, Front = row.Front, Hind = row.Hind, Hull = row.Hull, Nose = row.Nose, Y0 = row.Y0, DY = row.DY, N = row.N,
-				X = row.X, Top = row.Top, Row = row.Shell, Unit = row.Unit, Cells = row.Cells }
+				X = row.X, Top = row.Top, Row = row.Shell, Unit = row.Unit, Dirs = row.Dirs, Cells = row.Cells }
 		end)
 		rec = ok and r or false
 		cache[model] = rec
@@ -258,7 +259,13 @@ local function cell(rec, k, i)
 	local at = k * DIRS + i
 	local v = rec.Cells[at]
 	if v == nil then
-		v = rec.Row and (tonumber(string.sub(rec.Row, 2 * at + 1, 2 * at + 2), 16) or 0) * rec.Unit or look(rec, k, i)
+		if rec.Row then
+			local n = rec.Dirs
+			local c = k * n + ((i >= n) and DIRS - i or i)
+			v = (tonumber(string.sub(rec.Row, 2 * c + 1, 2 * c + 2), 16) or 0) * rec.Unit
+		else
+			v = look(rec, k, i)
+		end
 		rec.Cells[at] = v
 	end
 	return v
