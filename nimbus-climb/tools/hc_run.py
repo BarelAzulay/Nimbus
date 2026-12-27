@@ -67,7 +67,8 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-pets1",  # WAVE_hc-pets1.md: owner words 68 and 69 (pets keep a small distance, smaller drawn pets in the Dungeon)
                "hc-playbugs1",  # WAVE_hc-playbugs1.md: the owner's playtest bugs of 2026-12-26 (blank signs, the trove sign, the PLAZA sign)
                "hc-build2",  # the one build of owner decision 65 (signs, raid gate, pets)
-               "hc-small3")  # WAVE_hc-small3.md: the small-fixes lane (row-end reserve, READY line, chest check gaps, end stamp)
+               "hc-small3",  # WAVE_hc-small3.md: the small-fixes lane (row-end reserve, READY line, chest check gaps, end stamp)
+               "hc-ring12")  # PLAN_ring12.md: owner decision 77 (12 players, the home ring cut from 16 to 12 islands); plan runs only
 SUITE = "suite"
 GB = 1024.0 ** 3
 
