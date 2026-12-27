@@ -60,7 +60,7 @@ SCENES = {
     # (hc-melee-swoop) a dungeon room as it is: two enemies, the trainer close, the run's camera; the pet goes from one to the other
     "s9_room_two": dict(
         title="A dungeon room: the ice pet, evolved once, and two pups", mode="Dungeon", my="aurora_fox", myEvo=1, level=30, floor=4,
-        foe="pebble_pup", foeEvo=0, foeLevel=30, foes=2, start=26, foeZ=-10, trainer=(13, 6), zoom=10, yaw=28, pitch=14, secs=7.0),
+        foe="pebble_pup", foeEvo=0, foeLevel=30, foes=2, start=26, foeZ=-10, trainer=(10, 10), zoom=12, yaw=46, pitch=14, secs=7.0),
     # the owner's own words (2026-12-26): "a melee short range ice element pet". Aurora Fox is the only melee ice pet of the game
     "s7_ice_duel": dict(
         title="Aurora Fox, the ice pet, bites Biscuit Bear", mode="Duel", my="aurora_fox", myEvo=0, foe="biscuit_bear", foeEvo=0,
