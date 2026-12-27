@@ -84,11 +84,13 @@
 --   * Music (client/SoundFx layers): my fight sets the "Battle" layer (Net.Music: at Start, End and Cleanup; a won
 --     Champion Ring round keeps it until the next round; a dungeon room keeps the Dungeon track, its boss room plays
 --     Battle); a won fight's result plays SoundFx "Reward" with the winners' cheer.
---   * The player's CHARACTER is the fighter's body (B1): my fighter (High) is drawn at the shoulder offset (1.8, 0.5,
---     0.6) of the SERVER fighter position, blended toward the character root while the two are within 2 studs and
---     following the server position beyond (lerp 0.35 per 60 Hz frame), so what looks in reach is in reach. My two
---     helpers (Low) hover behind me at (-2, 1.2, 2) / (2, 1.2, 2), fly to the fighter on a Buff (0.6 s) and trade
---     places with it on a Swap (0.5 s). Other players' helpers are not drawn (~1 unit per player in a 16-raid).
+--   * The player's CHARACTER is the fighter's body (B1): my fighter (High) is drawn at the SERVER fighter position (lerp
+--     0.35 per 60 Hz frame), so what looks in reach is in reach. (hc-pets1, owner word 68) My pets keep a small clear
+--     distance from my body, measured from their edge (client/PetSpace, Config.Pets.Space): the fighter with nobody to
+--     fight rests right of me, a little ahead (a fighting one I stand on is moved at most FightShift); my two helpers (Low)
+--     hover at my sides as the camera sees me (PetSpace.View), fly to the fighter on a Buff (0.6 s) and trade places with it
+--     on a Swap (0.5 s).
+--     In the Dungeon every player's pets are drawn smaller (Config.Pets.Dungeon; looks only). Other players' helpers are not drawn (~1 unit per player in a 16-raid).
 --   * Enemies wind up visibly: Winding plays a crouch + a brief yellow Highlight (the dash cue), their list row flashes
 --     "!"; "DODGED!" (cyan) on Hit.miss; wave 6: a Parry shows "PARRY!" (gold) + a gold ring and flash on the pet (Low:
 --     the callout only) and its parried Hit (miss + parry) no DODGED!; the drawn dash follows the event's dir (the
@@ -231,6 +233,7 @@ local Mods = {
 	UiGate = nil, -- client/UiGate (lazy: Input.GateOpen)
 	Settings = nil, -- client/ClientSettings (lazy: Me.ShakeScale)
 	State = optional(Client, "State", 5),
+	Space = require(Client:WaitForChild("PetSpace")), -- (hc-pets1) the gap between a player and their pets, the Dungeon's pet size
 	Tycoon = optional(Shared, "TycoonCatalog"),
 	Voxel = optional(Shared, "Voxel"),
 	Mesh = nil, -- shared/MeshLibrary (lazy: Units.FxMesh); false = unavailable
@@ -413,8 +416,17 @@ local K = {
 	SHOULDER = Vector3.new(1.8, 0.5, 0.6), -- the fighter's offset from the character (right, up, back)
 	BLEND_DIST = 2, -- within this many studs the drawn fighter blends toward the character root
 	FOLLOW_LERP = 0.35, -- per 60 Hz frame toward the server position beyond BLEND_DIST
-	HELPER_A = Vector3.new(-2, 1.2, 2),
-	HELPER_B = Vector3.new(2, 1.2, 2),
+	-- (hc-pets1, owner word 68) where my pets that do not fight stand: degrees from the way my camera looks (+ = right), their
+	-- edge Config.Pets.Space.Gap clear of my body whatever their size (was fixed spots 2.8 studs from my middle, inside me)
+	HELPER_A = -pi * 100 / 180, -- my two helpers: left and right, a little back
+	HELPER_B = pi * 100 / 180,
+	HELPER_UP = 1.2, -- studs over the root
+	FIGHTER_SIDE = pi * 50 / 180, -- my fighter with nobody to fight: right, a little ahead
+	REST_CARRY = 0.85, -- the share of my own steps they take with me at once (the rest they catch up): I do not run into them
+	REST_FACE = 5, -- 1/s: how fast they turn to where I look (a long tail that whips round would push its pet away from me)
+	REST_LERP = 0.15, -- per 60 Hz frame toward their places
+	SHIFT_RATE = 4, -- 1/s: how fast a fighter's room changes between resting and fighting
+	SNAP_DIST = 35, -- studs: after a teleport my pets are there at once
 	BUFF_FLY = 0.6, -- a helper flies to the fighter and back on its Buff
 	SWAP_TIME = 0.5, -- fighter and helper trade places
 	DASH_TIME = 0.35, -- the drawn PET dash (dungeon fixes decision 5): out and back along the Dash event's direction
@@ -1915,6 +1927,12 @@ function Units.Remove(B, id)
 	if B.boss == u then
 		B.boss = nil
 	end
+	for i, w in ipairs(B.walls or {}) do
+		if w == u.wall then
+			table.remove(B.walls, i) -- (hc-pets1: its place is free)
+			break
+		end
+	end
 	Atk.Cancel(u.id) -- its own attack effects and its pose end with it
 	Units.Destroy(u)
 end
@@ -2017,7 +2035,19 @@ local function buildUnit(B, u)
 		local c = elementColor((B.Dungeon and B.Dungeon.Element) or u.element)
 		wild = { Tint = Theme.Darken(c, 0.35), Eyes = Theme.Lighten(c, 0.15) }
 	end
-	local model = PetBuilder.Build(def, { Scale = K.PET_SCALE * u.scale, Detail = detail, Evolved = u.evo > 0 and u.evo or nil, Wild = wild })
+	-- (hc-pets1, owner word 69) a player's pets are drawn smaller in the Dungeon (Config.Pets.Dungeon); enemies are not
+	local scale = K.PET_SCALE * u.scale
+	local id = tostring(u.info.key or u.info.petId) .. "|" .. u.evo
+	if B.Mode == "Dungeon" and type(u.owner) == "number" then
+		if not Mods.Space.Known(id) then
+			local probe = PetBuilder.Build(def, { Scale = 1, Detail = "Low", Evolved = u.evo > 0 and u.evo or nil })
+			Mods.Space.Look(id, probe, 1)
+			probe:Destroy()
+		end
+		scale = Mods.Space.RunScale(Mods.Space.Known(id).Big, scale)
+	end
+	local model = PetBuilder.Build(def, { Scale = scale, Detail = detail, Evolved = u.evo > 0 and u.evo or nil, Wild = wild })
+	u.look, u.drawScale = type(u.owner) == "number" and Mods.Space.Look(id, model, scale) or nil, scale
 	local root = model.PrimaryPart or model:FindFirstChild("Body")
 	if not root or not root:IsA("BasePart") then
 		model:Destroy()
@@ -2381,6 +2411,9 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 		oy = oy - 0.35 -- the wind-up crouch (Winding: the dash cue; AttackFx shows its held Windup pose instead)
 	end
 	local cf = worldFrame(B, x + ox, (u.centerY or 1.5) + bob + oy, z + oz, u.yaw)
+	if type(u.owner) == "number" then
+		cf = Units.Keep(u, worldPoint(B, x, 0, z), cf, now, dt)
+	end
 	local pose, body = Atk.PoseOf(u, now, down, false, animate, cf.Position)
 	if body then
 		cf = cf * body
@@ -2616,7 +2649,7 @@ function Units.UpdateStatus(B, u, now, cf)
 			end
 			u.icePart = p
 		end
-		local r = (u.radius or 1.8) * 0.75 * K.PET_SCALE * 0.6
+		local r = (u.radius or 1.8) * 0.75 * (u.drawScale and u.drawScale / u.scale or K.PET_SCALE) * 0.6
 		for _, c in ipairs(p:GetChildren()) do
 			local a = c:GetAttribute("Angle") or 0
 			c.CFrame = cf * CFrame.new(cos(a) * r, -h * 0.25, sin(a) * r) * CFrame.Angles(0.35 * cos(a), a, 0.35 * sin(a))
@@ -2679,7 +2712,8 @@ local function unitCenter(B, u)
 		return u.drawn -- my fighter / helpers are drawn at my character, not at the server spot
 	end
 	local y = u.isBoss and (u.height or 20) * 0.55 or (u.centerY or 1.5)
-	return worldPoint(B, u.x, y, u.z)
+	local p = worldPoint(B, u.x, y, u.z)
+	return u.keepX and p + Vector3.new(u.keepX, 0, u.keepZ) or p
 end
 
 ----------------------------------------------------------------------
@@ -2706,9 +2740,103 @@ local function lerpShare(perFrame, dt)
 	return 1 - (1 - perFrame) ^ (clamp(dt, 0, 0.25) * 60)
 end
 
--- where my fighter is drawn: the shoulder of the SERVER fighter position (x, z), blended toward the character root
--- while the two are within BLEND_DIST studs (so what looks in reach IS in reach); returns the target and the share
-function Me.FighterTarget(B, u, x, z)
+-- (hc-pets1) the place beside me where a pet that does not fight rests: `angle` from the way my camera looks, its
+-- edge Space.Gap clear of my body, turned away from a wall. -> the way there (x, z, a unit vector), the studs
+function Me.Rest(B, u, root, angle, now, dt)
+	local S = Mods.Space
+	if B.headAt ~= now then
+		B.headAt = now
+		B.view = B.view or {}
+		S.View(B.view, dt)
+	end
+	local a = B.view.Yaw - angle * B.view.Side
+	local dx, dz = -sin(a), -cos(a)
+	local k = u.drawScale or 1
+	local reach = S.BODY + Config.Pets.Space.Gap + (u.look and S.Edge(u.look.Edge, u.wyaw or 0, -dx, -dz, k) or 2.5)
+	if not u.wall then
+		u.wall = {}
+		B.walls = B.walls or {}
+		B.walls[#B.walls + 1] = u.wall
+	end
+	if not St.wallParams then
+		St.wallParams = RaycastParams.new()
+		St.wallParams.FilterType = Enum.RaycastFilterType.Exclude
+		St.wallParams.RespectCanCollide = true
+	end
+	if now >= (u.wall.At or 0) then
+		St.wallParams.FilterDescendantsInstances = { root.Parent, B.folder }
+	end
+	local turn, out = S.Turn(u.wall, now, dt, root.Position, dx, dz, reach, u.look and u.look.Half * k or 2, St.wallParams, B.walls, B.view.Yaw)
+	if turn ~= 0 then
+		local c, s = cos(turn), sin(turn)
+		dx, dz = dx * c - dz * s, dx * s + dz * c
+	end
+	return dx, dz, reach + out
+end
+
+-- the server's word that this fighter fights (Engage); before its first one: it has a target
+function Me.Engaged(u)
+	if u.engaged == nil then
+		return u.target ~= nil
+	end
+	return u.engaged
+end
+
+-- how far a fighter the server has `d` studs from its player is drawn off its real spot: out to its rest distance while it
+-- waits, at most Space.FightShift while it fights (what looks in reach is in reach), easing between the two
+function Me.Shift(u, d, reach, dt)
+	local want = Me.Engaged(u) and Config.Pets.Space.FightShift or reach
+	u.shift = u.shift and u.shift + (want - u.shift) * (1 - exp(-K.SHIFT_RATE * dt)) or want
+	return clamp(reach - d, 0, u.shift)
+end
+
+-- point p of my pet u, put out to Space.Min from my body when nearer (at most to `cap` studs from my middle)
+function Me.KeepOff(u, p, rp, cap)
+	local S = Mods.Space
+	local dx, dz = p.X - rp.X, p.Z - rp.Z
+	local d = sqrt(dx * dx + dz * dz)
+	if d < 1e-3 then
+		dx, dz, d = 1, 0, 1
+	end
+	local need = S.BODY + Config.Pets.Space.Min + (u.look and S.Edge(u.look.Edge, u.wyaw or 0, -dx / d, -dz / d, u.drawScale) or 2.5)
+	local x, z = S.Push(p.X, p.Z, rp.X, rp.Z, cap and min(need, cap) or need, dx / d, dz / d)
+	return Vector3.new(x, p.Y, z)
+end
+
+-- another player's fighter is drawn clear of its player in the same way: cf moved by an eased offset. at = the server's spot
+function Units.Keep(u, at, cf, now, dt)
+	if now >= (u.keepAt or 0) then
+		u.keepAt = now + 0.5
+		local plr = Players:GetPlayerByUserId(u.owner)
+		local char = plr and plr.Character
+		u.keepRoot = char and char:FindFirstChild("HumanoidRootPart") or nil
+	end
+	local root = u.keepRoot
+	local wx, wz = 0, 0
+	if root and root.Parent and u.look then
+		local rcf = root.CFrame
+		local dx, dz = at.X - rcf.X, at.Z - rcf.Z
+		local d = sqrt(dx * dx + dz * dz)
+		if d < 14 then
+			local S = Mods.Space
+			local lv, rv, face = rcf.LookVector, rcf.RightVector, cf.LookVector
+			local k = max(0, 1 - d / K.BLEND_DIST) * 2 -- (standing on its player: to the right, a little ahead)
+			local ux, uz = dx + (rv.X + lv.X) * k, dz + (rv.Z + lv.Z) * k
+			local m = max(1e-3, sqrt(ux * ux + uz * uz))
+			ux, uz = ux / m, uz / m
+			local reach = S.BODY + Config.Pets.Space.Gap + S.Edge(u.look.Edge, atan2(-face.X, -face.Z), -ux, -uz, u.drawScale)
+			local out = d + Me.Shift(u, d, reach, dt)
+			wx, wz = rcf.X + ux * out - at.X, rcf.Z + uz * out - at.Z
+		end
+	end
+	local e = u.keepX and 1 - exp(-10 * dt) or 1
+	u.keepX, u.keepZ = (u.keepX or 0) + (wx - (u.keepX or 0)) * e, (u.keepZ or 0) + (wz - (u.keepZ or 0)) * e
+	return cf + Vector3.new(u.keepX, 0, u.keepZ)
+end
+
+-- where my fighter is drawn: the SERVER fighter position (x, z), moved out from my body (Me.Shift); while it stands on me
+-- (within BLEND_DIST studs) at its rest side and my shoulder's height. Returns the target and the share
+function Me.FighterTarget(B, u, x, z, now, dt)
 	local server = worldPoint(B, x, u.centerY or 1.5, z)
 	local root = Me.Root()
 	if not root then
@@ -2716,33 +2844,52 @@ function Me.FighterTarget(B, u, x, z)
 	end
 	local rcf = root.CFrame
 	local rp = rcf.Position
-	local dx, dz = rp.X - server.X, rp.Z - server.Z
+	local dx, dz = server.X - rp.X, server.Z - rp.Z
 	local d = sqrt(dx * dx + dz * dz)
-	local ax, az, share = server.X, server.Z, K.FOLLOW_LERP
-	local k = 0
-	if d <= K.BLEND_DIST then
-		k = 1 - d / K.BLEND_DIST
-		ax, az = server.X + dx * k, server.Z + dz * k
-		share = 0.6
+	local k = max(0, 1 - d / K.BLEND_DIST)
+	if d > 16 then
+		-- (hc-pets1) out there it needs no room from me, and its place beside me is free for the others
+		if u.wall then
+			u.wall.X, u.wall.At = nil, nil
+		end
+		u.shift = nil
+		return server, K.FOLLOW_LERP, rcf, d
 	end
-	-- bug #22: the shoulder offset (and the character's height) fade with the blend share: at my side the pet sits on
-	-- the shoulder as before; 2+ studs out (an ENGAGED pet fighting) it is drawn where the server has it
-	local offW = rcf:VectorToWorldSpace(K.SHOULDER)
-	local off = offW * k
-	local y = server.Y + (rp.Y + offW.Y - server.Y) * k -- (the shoulder height scaled by k once, not k^2)
-	return Vector3.new(ax + off.X, y, az + off.Z), share, rcf, d
+	-- (hc-pets1) the way out: where the server has it, seen from me; on my own spot its rest side
+	local rx, rz, reach = Me.Rest(B, u, root, K.FIGHTER_SIDE, now, dt)
+	if u.engaged then
+		u.wall.X = nil -- (it fights: its place is free for a helper that has to leave a wall)
+	end
+	local ux, uz = dx + rx * 2 * k, dz + rz * 2 * k
+	if not Me.Engaged(u) then
+		-- with nobody to fight it keeps its side also while I run (the server's follow trails behind me); from farther out it
+		-- comes back the straight way
+		local w = clamp((8 - d) / 4, 0, 1)
+		local far = (1 - w) / max(d, 1e-3)
+		ux, uz = dx * far + rx * w, dz * far + rz * w
+	end
+	local m = sqrt(ux * ux + uz * uz)
+	if m < 1e-3 then
+		ux, uz, m = rx, rz, 1
+	end
+	local out = (d + Me.Shift(u, d, reach, dt)) / m
+	-- bug #22: my height fades with the blend share: 2+ studs out (an ENGAGED pet fighting) it flies where the server has it
+	local y = server.Y + (rp.Y + K.SHOULDER.Y - server.Y) * k
+	return Vector3.new(rp.X + ux * out, y, rp.Z + uz * out), k > 0 and 0.6 or K.FOLLOW_LERP, rcf, d
 end
 
--- a helper's spot behind me (index 1 / 2 = HELPER_A / HELPER_B); without a character behind the drawn fighter
-function Me.HelperSpot(B, index)
-	local off = (index == 2) and K.HELPER_B or K.HELPER_A
+-- a helper's spot at my side (index 1 / 2 = HELPER_A / HELPER_B); without a character beside the drawn fighter
+function Me.HelperSpot(B, u, index, now, dt)
+	local side = (index == 2) and K.HELPER_B or K.HELPER_A
 	local root = Me.Root()
 	if root then
-		return root.CFrame:PointToWorldSpace(off)
+		local rp = root.Position
+		local dx, dz, reach = Me.Rest(B, u, root, side, now, dt)
+		return Vector3.new(rp.X + dx * reach, rp.Y + K.HELPER_UP, rp.Z + dz * reach)
 	end
 	local f = B.fighterId and B.units[B.fighterId]
 	local base = (f and f.drawn) or worldPoint(B, 0, 2, 0)
-	return base + Vector3.new(off.X, off.Y - 0.5, off.Z)
+	return base + Vector3.new(sin(side) * 5, 0.7, 2)
 end
 
 -- the bench index (1 / 2) of my helper u, in slot order
@@ -2838,9 +2985,9 @@ function Me.Draw(B, u, now, dt, x, z)
 	local isFighter = u.id == B.fighterId or (B.fighterId == nil and not u.benched)
 	local target, share, rcf, blendD
 	if isFighter then
-		target, share, rcf, blendD = Me.FighterTarget(B, u, x, z)
+		target, share, rcf, blendD = Me.FighterTarget(B, u, x, z, now, dt)
 	else
-		target, share = Me.HelperSpot(B, Me.HelperIndex(B, u)), 0.25
+		target, share = Me.HelperSpot(B, u, Me.HelperIndex(B, u), now, dt), K.REST_LERP
 		-- a Buff: fly to the fighter and back (BUFF_FLY)
 		if u.flyAt then
 			local p = (now - u.flyAt) / K.BUFF_FLY
@@ -2865,8 +3012,21 @@ function Me.Draw(B, u, now, dt, x, z)
 			share = 1
 		end
 	end
+	local mine = Me.Root()
+	local rp = mine and mine.Position
+	local waits = not isFighter or (blendD ~= nil and blendD <= 16 and not Me.Engaged(u))
+	if u.drawn and u.rootAt and rp and waits then
+		-- (hc-pets1) a waiting pet comes along with my own step, so it neither falls back nor is run into
+		local by = rp - u.rootAt
+		if by.Magnitude < K.SNAP_DIST then
+			u.drawn = u.drawn + Vector3.new(by.X, 0, by.Z) * K.REST_CARRY
+		end
+	end
+	u.rootAt = rp
 	if not u.drawn then
-		u.drawn = (isFighter and Me.SeedFromFollower(B, u, target)) or target
+		u.drawn = Me.SeedFromFollower(B, u, target) or target
+	elseif (target - u.drawn).Magnitude > K.SNAP_DIST then
+		u.drawn = target
 	else
 		u.drawn = u.drawn:Lerp(target, lerpShare(share, dt))
 	end
@@ -2889,7 +3049,11 @@ function Me.Draw(B, u, now, dt, x, z)
 	end
 	u.wyaw = u.wyaw or (want or 0)
 	if want and u.state ~= S_STUNNED then
-		u.wyaw = u.wyaw + wrapAngle(want - u.wyaw) * (1 - exp(-K.FACE_RATE * dt))
+		u.wyaw = u.wyaw + wrapAngle(want - u.wyaw) * (1 - exp(-(waits and K.REST_FACE or K.FACE_RATE) * dt))
+	end
+	-- (hc-pets1) on its way it never comes nearer to me than Space.Min (a fighting pet: than its own spot)
+	if rp then
+		u.drawn = Me.KeepOff(u, u.drawn, rp, not waits and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil)
 	end
 	-- the server's lunges (Hit events only: the pet attacks by itself, nothing is predicted) / hops / recoils and the
 	-- pet's dash (zone-local -> world)
@@ -5574,6 +5738,10 @@ end
 -- bug #22: my pet leaves me to fight (the server's engage rule): the arrival hop = "it goes"; nothing else (no parts,
 -- the same on Low graphics); another player's pet just moves with its snapshots
 Handlers[EV.Engage or "Engage"] = function(B, ev)
+	local e = B.units[tonumber(ev.unit) or -1]
+	if e then
+		e.engaged = ev.on == true -- (hc-pets1: Me.Shift, any player's fighter)
+	end
 	if ev.on ~= true or not B.fighterId or tonumber(ev.unit) ~= B.fighterId then
 		return
 	end
@@ -13568,7 +13736,8 @@ function Ring.TakeModels(B)
 	for _, u in pairs(B.mine) do
 		local key = u.info and u.info.key
 		if type(key) == "string" and u.model and not u.failed and out[key] == nil then
-			out[key] = { model = u.model, root = u.root, height = u.height, centerY = u.centerY, rigid = u.rigid, card = u.card, evo = u.evo, x = u.x, z = u.z, yaw = u.yaw }
+			out[key] = { model = u.model, root = u.root, height = u.height, centerY = u.centerY, rigid = u.rigid, card = u.card, evo = u.evo, x = u.x, z = u.z, yaw = u.yaw,
+				look = u.look, drawScale = u.drawScale } -- (hc-pets1: the edge and the drawn size go with the model)
 			u.model, u.root, u.card = nil, nil, nil
 			out[key].model.Parent = nil
 		end
@@ -13583,6 +13752,7 @@ function Ring.GiveModels(B, carry)
 		if c and c.evo == u.evo and not u.model then
 			carry[key] = nil
 			u.model, u.root, u.height, u.centerY, u.rigid, u.card = c.model, c.root, c.height, c.centerY, c.rigid, c.card
+			u.look, u.drawScale = c.look, c.drawScale
 			u.x, u.z, u.yaw, u.seen = c.x, c.z, c.yaw, false
 			u.folder = B.folder
 			u.model.Name = "Unit_" .. tostring(u.id)

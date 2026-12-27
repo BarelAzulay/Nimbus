@@ -27,6 +27,8 @@
 --                                             without a Pose) for the CALLER to apply to the root (root = frame *
 --                                             PoseBody(opts), then Animate): Animate never moves the root itself
 --   PetBuilder.GetHeight(petDef) -> studs     height of the resting pose at Scale 1
+--   PetBuilder.Resize(model, k)               (hc-pets1) draws a built pet at k x the size it was built with, in place:
+--                                             Model:ScaleTo, and Animate's wings / tails keep to the new size
 --   Extras: PetBuilder.Species / Accessories / WingStyles (the values Build understands), PetBuilder.ClearCache()
 --   Phase 6 mesh path (ARCHITECTURE_V3.md 6.3 runtime-pets): Build assembles the Blender mesh pet (MeshLibrary) when
 --   every key of the look is usable here, else this Part build, never a mix; opts.Viewport = true (ViewportFrames: no
@@ -6615,6 +6617,22 @@ local function buildRig(model)
 	}
 end
 
+-- (hc-pets1) the rig's places at k x the built size (the PB_Rig / PB_Base attributes stay as built)
+local function scaleRig(rig, k)
+	local by = k / (rig.K or 1) - 1
+	if by == 0 then
+		return
+	end
+	rig.K = k
+	rig.St.Stud = rig.St.Stud * (1 + by)
+	for _, gr in ipairs(rig.Groups) do
+		gr.Hinge = gr.Hinge + gr.Hinge.Position * by
+		for j, base in ipairs(gr.Base) do
+			gr.Base[j] = base + base.Position * by
+		end
+	end
+end
+
 local function getRig(model)
 	local rig = rigs[model]
 	if rig then
@@ -6625,6 +6643,7 @@ local function getRig(model)
 	end
 	local ok, built = pcall(buildRig, model)
 	if ok and built then
+		scaleRig(built, tonumber(model:GetAttribute("PB_Resize")) or 1)
 		rigs[model] = built
 		return built
 	end
@@ -7815,6 +7834,15 @@ function PetBuilder.Animate(model, t, opts)
 	updateBlink(rig, t, pose ~= nil and pose.Lids >= 0.5)
 	updatePulse(rig, t)
 	updateHue(rig, t)
+end
+
+function PetBuilder.Resize(model, k)
+	model:ScaleTo(k)
+	model:SetAttribute("PB_Resize", k)
+	local rig = rigs[model]
+	if rig then
+		scaleRig(rig, k)
+	end
 end
 
 function PetBuilder.PoseBody(opts)
