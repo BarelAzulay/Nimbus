@@ -158,6 +158,7 @@ local function build(player, head, kind, text, crown)
 	local H = top + K.PLATE_H + K.EDGE
 	local gui = Instance.new("BillboardGui")
 	gui.Name = K.NAME
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(K.WIDTH, H)
 	gui.StudsOffset = Vector3.new(0, K.STUDS, 0)
 	gui.SizeOffset = Vector2.new(0, 0.5 + (K.ABOVE - K.EDGE) / H) -- the plate's face, not the gui, 26 px up

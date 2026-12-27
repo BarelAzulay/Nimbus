@@ -4758,7 +4758,11 @@ defclass("GuiBase2d", "GuiBase", {
 
 defclass("LayerCollector", "GuiBase2d", {
 	creatable = false,
-	props = { Enabled = T.bool(true), ResetOnSpawn = T.bool(true), ZIndexBehavior = T.enum("ZIndexBehavior", "Sibling") },
+	-- ZIndexBehavior: a gui made in code (Instance.new) with nothing set is Global in the engine (the reflection dump's
+	-- default for ScreenGui, BillboardGui and SurfaceGui is 0 = Global; Studio's Insert menu writes Sibling, and the docs'
+	-- "Sibling (default)" is that one). It was Sibling here, so every sign whose words the engine drew behind their card
+	-- passed (hc-playbugs1, the owner's blank pad signs of 2026-12-26)
+	props = { Enabled = T.bool(true), ResetOnSpawn = T.bool(true), ZIndexBehavior = T.enum("ZIndexBehavior", "Global") },
 })
 defclass("ScreenGui", "LayerCollector", {
 	creatable = true,

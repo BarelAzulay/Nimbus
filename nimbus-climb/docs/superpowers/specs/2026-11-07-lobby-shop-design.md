@@ -693,7 +693,8 @@ so the second write cannot fail after the first); a toast "XP Potion: +30 minute
   `fallbackShop` builds its fallback trove at the same plaza spot (not `S + (0, 0, 12)` on the island), so there is only ever one
   trove, on the plaza.
 - The body, lid, sign, glow (`TroveGlow` 1.2 / 14) and prompt stay as built by `buildTrove`; its sign post moves to the mirrored
-  side (local x -6.2 instead of +6.2) so it does not stand behind the How to play board; mesh keys `prop_trove_body/lid/sign`
+  side (local x -6.9 instead of +6.2; hc-playbugs1, 2026-12-26: was -6.2, inside the mesh chest; turned to face the west walk
+  and built only while `Config.Trove.GroupId > 0`) so it does not stand behind the How to play board; mesh keys `prop_trove_body/lid/sign`
   unchanged.
 - New: an invisible `JoinAnchor` part (+1 part, the trove stays at most 60) with a BillboardGui `JoinBillboard`: "Join the group!"
   and the reward line ("2,000 Cash + 200 Tokens") when `Config.Trove.GroupId > 0`; while `GroupId` is 0 (today) one line only,
@@ -1372,8 +1373,9 @@ needed; the spot is the owner's exactly):
 | Spawn court (`G.CourtR` 34, reserved 36) | origin | 50 | 42.5 |
 | Trees, lamps, the How to play board, gate sight lines (gates span 53.75 .. 126.25 deg) | - | > 28 | - |
 
-The chest body's nearest corner is 2.8 studs off the west walk. The sign post stays at local x -6.2 (the walk side: open lawn; at
-+6.2 it would stand 2.8 studs past the Guide board's edge, in its frame): its footing ends 1.0 stud off the walk's border. The
+The chest body's nearest corner is 2.8 studs off the west walk. The sign post stands at local x -6.9 (hc-playbugs1,
+2026-12-26; was -6.2, inside the mesh chest), only while there is a group (the walk side: open lawn; at +6.2 it would stand
+2.8 studs past the Guide board's edge, in its frame): its board stands 0.7 stud off the walk's border. The
 Join sign (`JoinAnchor` / `JoinBillboard`, `NC_Bob`, hidden for `TroveGroupDone`), the prompt, the `fallbackShop` trove (built at
 the same `L.TroveCF`) and `LobbyInfo.Shop.ItemShop` are unchanged. The Egg Guide stays on the shop island. From the spawn (looking
 along +Z) the chest is about 75 degrees to the right, beside the Guide board; a player turning toward the gates' right side sees
@@ -2463,7 +2465,8 @@ wins).**
   (`K.TEXT.HeroHint`), Altar **"TRAVEL flies you to the Storm Altar"** (`HeroHintTravel`), at the altar **"You are at the
   Storm Altar"** (`HeroHintHere`); 18 px PC, 15 px portrait, hidden on a landscape phone as before (the chip says "At the
   Storm Altar"). No short form needed: every text fits its box at every size tested.
-- **The altar's return sign**: on the dressed `portal_ring` the 4 x 1 navy board reads **"Plaza" at 48 px = 0.96 stud**
+- **The altar's return sign** (replaced 2026-12-26, hc-playbugs1, the owner's pick: a stone card 4.5 x 1.5 studs over the
+  board, "Plaza" in brown at 82 px, 60 px per stud): on the dressed `portal_ring` the 4 x 1 navy board reads **"Plaza" at 48 px = 0.96 stud**
   ("To the Plaza" fit it only at 0.6 stud, under the World text rule's ~1-stud title; the mesh is uploaded, so the board
   was not widened); the Part fallback's pixel tag still reads "To the Plaza". The altar stays 494 / 500 parts.
 - **Travel to the Altar is instant on purpose** (`GateService.Travel(player, "Altar")`: no walk, no portal cutscene) until

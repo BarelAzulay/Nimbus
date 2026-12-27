@@ -1243,6 +1243,7 @@ end
 local function newNumber()
 	local gui = make("BillboardGui", {
 		Name = "BattleNumber",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Size = UDim2.fromOffset(240, 64),
 		AlwaysOnTop = true,
 		LightInfluence = 0,
@@ -1381,6 +1382,7 @@ end
 function Fx.NewTotal()
 	local gui = make("BillboardGui", {
 		Name = "DamageTotal",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Size = UDim2.fromOffset(220, K.TOTAL_H + 8),
 		AlwaysOnTop = true,
 		LightInfluence = 0,
@@ -1923,6 +1925,7 @@ local function addBar(u, adornee, height)
 	local w, h = Theme.ScaledSize(74, 50), Theme.ScaledSize(11, 8)
 	local gui = make("BillboardGui", {
 		Name = "HpBar",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Adornee = adornee,
 		Size = UDim2.fromOffset(w, h),
 		StudsOffset = Vector3.new(0, height, 0),
@@ -3192,7 +3195,7 @@ function Me.ScreenFx()
 	if not pg then
 		return nil
 	end
-	local gui = make("ScreenGui", { Name = "NimbusBattleFx", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = K.DISPLAY_ORDER - 3 })
+	local gui = make("ScreenGui", { Name = "NimbusBattleFx", ZIndexBehavior = Enum.ZIndexBehavior.Sibling, ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = K.DISPLAY_ORDER - 3 })
 	local edges = {}
 	-- { position, size, gradient rotation (0 = opaque at the left) }: 9% of the height / 6% of the width deep
 	for i, e in ipairs({
@@ -12875,6 +12878,7 @@ function Ring.Tag(B, u, root, h)
 	local w = floor(min(Theme.ScaledSize(300, 220), textWidth(name, px) + Theme.ScaledSize(30, 22)))
 	local gui = make("BillboardGui", {
 		Name = "ChampionTag",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		Adornee = root,
 		Size = UDim2.fromOffset(w, cardH + 2 * (th + gap)),
 		StudsOffset = Vector3.new(0, h, 0),
@@ -15374,7 +15378,7 @@ function Units.UpdateLock(B, u, auto)
 	if not gui or not gui.Parent then
 		local anchor = make("Part", { Name = "LockAnchor", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
 			CastShadow = false, Transparency = 1, Size = Vector3.new(0.2, 0.2, 0.2) }, B.folder)
-		gui = make("BillboardGui", { Name = "LockMark", Adornee = anchor, AlwaysOnTop = true, LightInfluence = 0, MaxDistance = K.BAR_DISTANCE,
+		gui = make("BillboardGui", { Name = "LockMark", ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Adornee = anchor, AlwaysOnTop = true, LightInfluence = 0, MaxDistance = K.BAR_DISTANCE,
 			ResetOnSpawn = false, Enabled = false }, anchor)
 		local box = make("Frame", { Name = "Box", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -K.LOCK_TAG_H - 4) }, gui)
 		for i, c in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }) do

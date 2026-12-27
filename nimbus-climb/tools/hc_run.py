@@ -63,6 +63,7 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-obbypay2",  # WAVE_hc-obbypay2.md: owner decisions 53 (a smaller win bonus on Play again wins) and 54 (the 0.7 s guard)
                "hc-lagpad",  # WAVE_hc-lagpad.md: owner decision 59 (an obby pad crossed during a short stall still counts)
                "hc-merge-cards",  # the integrator's merge of hc-cards + hc-chest into held-calls (WAVE_merge_cards.md)
+               "hc-playbugs1",  # WAVE_hc-playbugs1.md: the owner's playtest bugs of 2026-12-26 (blank signs, the trove sign, the PLAZA sign)
                "hc-small3")  # WAVE_hc-small3.md: the small-fixes lane (row-end reserve, READY line, chest check gaps, end stamp)
 SUITE = "suite"
 GB = 1024.0 ** 3

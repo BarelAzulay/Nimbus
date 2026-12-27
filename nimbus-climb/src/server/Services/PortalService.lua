@@ -702,6 +702,7 @@ local function buildBillboard(party)
 
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "PortalBillboard"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(BB.Width, BB.Height)
 	gui.SizeOffset = Vector2.new(0, 0.5) -- the container's bottom edge sits on the anchor point
 	local topY = gateTopY(info)
@@ -845,6 +846,7 @@ local function buildFace(party)
 
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "CountdownGui"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Face = Enum.NormalId.Front
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 	gui.PixelsPerStud = FACE.PPS

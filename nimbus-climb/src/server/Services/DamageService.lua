@@ -118,6 +118,7 @@ local function createMarker(s, char)
 
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "NimbusDownedMarker"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(320, 100)
 	gui.SizeOffset = Vector2.new(0, 0.5) -- the bottom edge sits 2.2 studs over the head's centre
 	gui.StudsOffset = Vector3.new(0, 2.2, 0)

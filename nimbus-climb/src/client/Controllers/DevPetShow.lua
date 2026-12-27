@@ -241,6 +241,7 @@ local function nameTag(model, def, stage, top)
 	end
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "DevPetTag"
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.Size = UDim2.fromOffset(math.floor(K.TAG_W * k), math.floor(K.TAG_H * k))
 	gui.StudsOffsetWorldSpace = Vector3.new(0, top + 1.4, 0)
 	gui.AlwaysOnTop = false

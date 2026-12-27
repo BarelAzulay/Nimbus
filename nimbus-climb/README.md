@@ -1109,14 +1109,16 @@ plaza (right of the avenue as you look from the spawn), with a sign bobbing over
 its window: a group row, and a second row that only asks for a thumbs up on the game page and pays nothing.
 
 **As shipped there is no group yet** (`Config.Trove.GroupId = 0`): the sign over the chest reads "Group rewards coming
-soon!", the Trove's group row reads "Coming soon" with no button, and nothing can be claimed. **To switch it on:** set
+soon!", no pink FREE GIFT board stands beside it, the Trove's group row reads "Coming soon" with no button, and nothing can
+be claimed. **To switch it on:** set
 `Config.Trove.GroupId` to the group's id (that one number, nothing else), rebuild the place, publish, then one live test
 straight away (the join prompt, the payout, a second account): a publish reaches players at once (see
 [Publishing an update](#publishing-an-update-owner)), so they may see "Join the group!" before the test is done. The
 sign is written when the lobby is built, so it changes with the rebuild, not on a running server
 (`tools/smoke_hc_trove.lua` proves the switch).
 
-**Once the group is set,** the sign reads "Join the group!" over "2,000 Cash + 200 Tokens"; once you have claimed the
+**Once the group is set,** the FREE GIFT board stands beside the chest and the sign reads "Join the group!" over "2,000
+Cash + 200 Tokens"; once you have claimed the
 Trove it is hidden for you (other players still see theirs). Join the game's group from the Trove and it pays **$2,000
 Cash and 200 Cloud Tokens**, once per player. If Roblox says you are not in the group yet, rejoin the game and open the
 Trove again.

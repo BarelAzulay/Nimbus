@@ -634,6 +634,7 @@ local function nodeOf(inst, ctx, path, order)
 		h = h,
 		s = s,
 		z = tonumber(inst.ZIndex) or 1,
+		zGlobal = inst:GetAttribute("MirrorGlobal") == true or nil, -- a mirrored world gui that is Global (mirrorInto)
 		rot = tonumber(inst.Rotation) or 0,
 		clip = (inst.ClipsDescendants == true) or inst:IsA("ScrollingFrame"),
 		bg = rgb(inst.BackgroundColor3),
@@ -2488,15 +2489,25 @@ local function deepScale(root, s)
 	end
 end
 
--- a flat copy of `gui`'s content with its top-left at (x, y), drawn `scale` times its canvas size; caption above
-local function mirrorCell(parent, gui, x, y, scale, caption)
-	local w, h = canvasOf(gui)
-	local cell = make("Frame", { Name = gui.Name, BackgroundTransparency = 1, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w * scale, h * scale) }, parent)
+-- (hc-playbugs1) a world gui's content cloned into the Frame `cell` of the WorldMirror (a Sibling ScreenGui). The cell
+-- keeps the source's own ZIndexBehavior (attribute MirrorGlobal -> the dump's zGlobal: the renderer paints the cell's
+-- content by ZIndex alone, as the engine does for a gui left at Global), so a mirrored sign looks as it does in the world
+local function mirrorInto(cell, gui)
+	if gui.ZIndexBehavior == Enum.ZIndexBehavior.Global then
+		cell:SetAttribute("MirrorGlobal", true)
+	end
 	for _, c in ipairs(gui:GetChildren()) do
 		if c:IsA("GuiObject") then
 			c:Clone().Parent = cell
 		end
 	end
+end
+
+-- a flat copy of `gui`'s content with its top-left at (x, y), drawn `scale` times its canvas size; caption above
+local function mirrorCell(parent, gui, x, y, scale, caption)
+	local w, h = canvasOf(gui)
+	local cell = make("Frame", { Name = gui.Name, BackgroundTransparency = 1, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w * scale, h * scale) }, parent)
+	mirrorInto(cell, gui)
 	if math.abs(scale - 1) > 1e-3 then
 		deepScale(cell, scale)
 	end
@@ -2785,11 +2796,7 @@ local function homePadsScene(tier, width, height, view, page)
 			local px, py, on = place(w * scale, h * scale, cap)
 			if on then
 				local cell = make("Frame", { Name = gui.Name, BackgroundTransparency = 1, Position = UDim2.fromOffset(px, py), Size = UDim2.fromOffset(w * scale, h * scale) }, screen)
-				for _, c in ipairs(gui:GetChildren()) do
-					if c:IsA("GuiObject") then
-						c:Clone().Parent = cell
-					end
-				end
+				mirrorInto(cell, gui)
 				if math.abs(scale - 1) > 1e-3 then
 					deepScale(cell, scale)
 				end
@@ -2966,11 +2973,7 @@ local function arenaBoardsScene(view, width, height)
 			local cap = caption .. fmt(" from 30 studs (x%.2f)", s)
 			local px, py = place(w * s, h * s, cap)
 			local cell = make("Frame", { Name = gui.Name, BackgroundTransparency = 1, Position = UDim2.fromOffset(px, py), Size = UDim2.fromOffset(w * s, h * s) }, screen)
-			for _, c in ipairs(gui:GetChildren()) do
-				if c:IsA("GuiObject") then
-					c:Clone().Parent = cell
-				end
-			end
+			mirrorInto(cell, gui)
 			deepScale(cell, s)
 			label(screen, cap, 18, {
 				Name = "Caption",
@@ -5577,11 +5580,7 @@ scenario("titles", function(studs)
 			local w, h = own.Size.X.Offset, own.Size.Y.Offset
 			local top = headY - own.StudsOffset.Y * pps - own.SizeOffset.Y * h - h / 2
 			local cell = make("Frame", { Name = "VipCrown", BackgroundTransparency = 1, Position = UDim2.fromOffset(cx - w / 2, top), Size = UDim2.fromOffset(w, h) }, screen)
-			for _, c in ipairs(own:GetChildren()) do
-				if c:IsA("GuiObject") then
-					c:Clone().Parent = cell
-				end
-			end
+			mirrorInto(cell, own)
 			local nameTop = (headY - 2.0 * pps) - 10
 			note(fmt("%s: the VipCrown billboard %.1f studs over the head, its bottom %.1f px above the name stand-in", p.Name, own.StudsOffset.Y, nameTop - (top + h)))
 		end
@@ -5593,11 +5592,7 @@ scenario("titles", function(studs)
 			local w, h = tag.Size.X.Offset, tag.Size.Y.Offset
 			local top = anchorY - tag.SizeOffset.Y * h - h / 2
 			local cell = make("Frame", { Name = "TitleTag", BackgroundTransparency = 1, Position = UDim2.fromOffset(cx - w / 2, top), Size = UDim2.fromOffset(w, h) }, screen)
-			for _, c in ipairs(tag:GetChildren()) do
-				if c:IsA("GuiObject") then
-					c:Clone().Parent = cell
-				end
-			end
+			mirrorInto(cell, tag)
 			-- the mock's TextService:GetTextSize is a flat 0.5 em per character, Roblox's measures the font: the mirrored
 			-- plate is re-fitted with the renderer's metrics (Mock.TextExtent) by the controller's own rule (the text + 2 x
 			-- PAD; kit-b U9-3: the Label spans the plate, its text centred)
@@ -6186,11 +6181,7 @@ scenario("lobbyboard", function(page)
 	for _, view in ipairs({ { fit, fmt("%s canvas %dx%d (x%.2f)", stat, W, H, fit) }, { far, fmt("from 20 studs (x%.2f)", far) } }) do
 		local s, cap = view[1], view[2]
 		local cell = make("Frame", { Name = "LobbyBoard", BackgroundTransparency = 1, Position = UDim2.fromOffset(x, 104), Size = UDim2.fromOffset(W * s, H * s) }, screen)
-		for _, c in ipairs(gui:GetChildren()) do
-			if c:IsA("GuiObject") then
-				c:Clone().Parent = cell
-			end
-		end
+		mirrorInto(cell, gui)
 		if math.abs(s - 1) > 1e-3 then
 			deepScale(cell, s)
 		end
@@ -6351,11 +6342,7 @@ end
 function WU.cell(screen, gui, x, y, name)
 	local w, h = canvasOf(gui)
 	local cell = make("Frame", { Name = name or gui.Name, BackgroundTransparency = 1, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h) }, screen)
-	for _, c in ipairs(gui:GetChildren()) do
-		if c:IsA("GuiObject") then
-			c:Clone().Parent = cell
-		end
-	end
+	mirrorInto(cell, gui)
 	return cell
 end
 
@@ -6572,11 +6559,7 @@ function WU.gates(screen)
 		local cap = fmt("%s (x%.2f, names %.1f px)", view[2], s, 52 * s)
 		WU.caption(screen, cap, x, y - 26)
 		local cell = make("Frame", { Name = "GatesFace", BackgroundTransparency = 1, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h) }, screen)
-		for _, c in ipairs(face:GetChildren()) do
-			if c:IsA("GuiObject") then
-				c:Clone().Parent = cell
-			end
-		end
+		mirrorInto(cell, face)
 		if math.abs(s - 1) > 1e-3 then
 			deepScale(cell, s)
 		end
@@ -6918,11 +6901,7 @@ function WU.poster(screen)
 			local x, y = place(W * s, H * s, cap)
 			WU.caption(screen, cap, x, y - 26)
 			local cell = make("Frame", { Name = "Poster", BackgroundTransparency = 1, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(W * s, H * s) }, screen)
-			for _, c in ipairs(poster:GetChildren()) do
-				if c:IsA("GuiObject") then
-					c:Clone().Parent = cell
-				end
-			end
+			mirrorInto(cell, poster)
 			if math.abs(s - 1) > 1e-3 then
 				deepScale(cell, s)
 			end
@@ -6956,11 +6935,7 @@ end
 function WU.faceCell(screen, face, x, y, s, name)
 	local W, H = WU.surfaceCanvas(face)
 	local cell = make("Frame", { Name = name or "Face", BackgroundTransparency = 1, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(W * s, H * s) }, screen)
-	for _, c in ipairs(face:GetChildren()) do
-		if c:IsA("GuiObject") then
-			c:Clone().Parent = cell
-		end
-	end
+	mirrorInto(cell, face)
 	if math.abs(s - 1) > 1e-3 then
 		deepScale(cell, s)
 	end
