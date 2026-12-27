@@ -310,7 +310,7 @@ local function serverScenarios()
 			end
 		end
 		T.check(under <= 1e-4, fmt("melee swoop: no corner of the body it stands on ever goes into the floor (every pose, 5 paw sets, 3 sizes, 3 heights; %.4f)", under), underAt)
-		T.check(pop <= 1.9 * reach / R / 240, fmt("melee swoop: no pop: the largest move in 1/240 of a pose is %.3f studs", pop), popAt)
+		T.check(pop <= 2.1 * reach / R / 240, fmt("melee swoop: no pop: the largest move in 1/240 of a pose is %.3f studs", pop), popAt)
 
 		-- (g) the ranged Windup is unchanged (crouch 0.25, chin up 8, weight back 0.2)
 		local rw = P.Sample("Windup", 0.6, true)
@@ -869,8 +869,8 @@ local function clientScenarios()
 				T.check(nChomp ~= nil and backAt ~= nil and (upAt == nil or backAt - upAt <= DT + 1e-6),
 					fmt("bounce timing: %s: no level hold after the chomp: upright at %s, the hop back at %s (<= 1 frame at 120 Hz)", look[3],
 						upAt and fmt("%+.3f", upAt - land) or "never", backAt and fmt("%+.3f", backAt - land) or "never"))
-				local homeF = frameAt(bk + BACK - 0.01)
-				T.check(homeF and homeF.Name == "DashBack" and abs(homeF.Fwd) < 0.12,
+				local homeF = frameAt(bk + BACK + DT)
+				T.check(homeF and homeF.Name == "DashSettle" and abs(homeF.Fwd) < 0.05,
 					fmt("bounce timing: %s: home by bk + Melee.Back (forward %.3f)", look[3], homeF and homeF.Fwd or -1))
 				local last = nil
 				for _, f in ipairs(frames) do

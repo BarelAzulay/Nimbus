@@ -3288,6 +3288,11 @@ S.client_p7vfx_battle = guarded("client_p7vfx_battle", function()
 				end
 				return nil
 			end
+			-- (hc-melee-swoop) a melee pet whose special has its body just then: no claws on an enemy it is far from: the enemy's jolt (a boss: only
+			-- the number)
+			if a and drawable(a) and not (infos[a.Id] or {}).ranged and AF.Casts(a.Id) then
+				return v.Kind ~= "Boss" and not ev.miss and drawable(v) and { Attack = "Hurt", Unit = v.Id, El = Cat.Unit(infos[a.Id] or {}).Element } or nil
+			end
 			if a and drawable(a) then
 				return { Attack = (infos[a.Id] or {}).ranged and "Ranged" or "Melee", Unit = a.Id, Miss = ev.miss == true }
 			end
@@ -3860,7 +3865,8 @@ S.client_p7vfx_battle = guarded("client_p7vfx_battle", function()
 		local n3 = #calls
 		KC.toClient("BattleState", "Events", {
 			{ type = "Special", unit = fighter, kind = "Blast", name = "Test Blast", x = f.X, z = f.Z, tx = bo.X, tz = bo.Z, target = boss, targets = { boss } },
-			{ type = "Hit", from = fighter, to = boss, dmg = 5 },
+			-- (hc-melee-swoop: from a pet that does not cast at that moment: a bite in the middle of its own special is only its number)
+			{ type = "Hit", from = shooter or fighter, to = boss, dmg = 5 },
 			-- (a helper swapped in at the last moment: its Victory entrance outlasts the 1.0 s grace)
 			{ type = "Swap", owner = LocalPlayer.UserId, out = fighter, ["in"] = (team.Bench and team.Bench[2]) or helper },
 			{ type = "End", reason = "BossDown", winnerSide = 1 },
@@ -3900,7 +3906,7 @@ S.client_p7vfx_battle = guarded("client_p7vfx_battle", function()
 		end
 		T.check(liveAtImpact ~= nil and liveAtImpact >= 1, "Ruling 11: the End does not cut the killing blow (its effect is still live after the impact)", tostring(liveAtImpact))
 		T.check(lateCalls == 0, "Ruling 11: after the End no new AttackFx effect starts", tostring(lateCalls))
-		T.check(zeroAt ~= nil and due ~= nil and zeroAt >= due and zeroAt <= due + 1.0 + 0.07,
+		T.check(zeroAt ~= nil and due ~= nil and zeroAt >= due and zeroAt <= due + (tonumber(blow.Late) or 0) + 1.0 + 0.07, -- (a shot: the End waits until it has flown there)
 			"Review Focus 4 (End): AttackFx.Stats().Live == 0 within 1.0 s of the End (not before the impact)",
 			(zeroAt and due) and fmt("%.2f s after the impact", zeroAt - due) or "never")
 		poolsAtKeep("Review Focus 4 (End event mid-effect, after the grace)")
