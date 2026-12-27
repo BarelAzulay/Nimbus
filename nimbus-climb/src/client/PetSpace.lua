@@ -43,7 +43,7 @@
 --                                              without more rays
 --   PetSpace.Free(fan, x, z) -> studs         how far a pet whose middle is there may reach before it is in a wall (< 0: in one)
 --   PetSpace.Fits(x, y, z, other) -> studs     how far a pet whose middle is there may reach: Tight.Eye short of my camera, and clear of
---                                              the camera's view of my character, another player's pet (other) also clear of my body (nil: no camera or character)
+--                                              the camera's view of my character, another player's pet (other) MATES more and also clear of my body (nil: no camera or character)
 -- Per frame: numbers only (no tables, no instances). Rays: a wall look of a pet is two (a blocked one: more), WALL_HZ times a
 -- second; in a tight place the fan is all, however many pets there are and wherever the camera looks.
 -- Plain Lua 5.1-compatible syntax only.
@@ -78,6 +78,7 @@ local TIGHT_HZ = 8 -- looks a second for a tight place, and how long one counts
 local TIGHT_HOLD = 1.2
 local OPEN = 6 -- it goes on until there is an open circle this big (its radius) ...
 local OPEN_FAR = 8 -- ... with its middle at most so many studs from the player
+local MATES = 1.5 -- studs more than Tight.Eye that another player's pets keep from my camera: a party's twelve fill no more of the picture
 local FAN = 24 -- looks all round in a tight place ...
 local FAN_LEN = 16 -- ... this far,
 local FAN_STEP = 2.5 -- ... again after the player went so many studs, or so many seconds
@@ -249,7 +250,7 @@ function PetSpace.Fits(x, y, z, other)
 	end
 	local c, m = cam.CFrame.Position, root.Position
 	local px, py, pz = x - c.X, y - c.Y, z - c.Z
-	local fit = sqrt(px * px + py * py + pz * pz) - TIGHT.Eye
+	local fit = sqrt(px * px + py * py + pz * pz) - TIGHT.Eye - (other and MATES or 0)
 	if other then
 		fit = min(fit, sqrt((x - m.X) * (x - m.X) + (z - m.Z) * (z - m.Z)) - 2)
 	end

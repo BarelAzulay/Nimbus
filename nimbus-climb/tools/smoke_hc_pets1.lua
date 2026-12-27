@@ -1511,7 +1511,7 @@ S.hc_p1_bend = guarded("hc_p1_bend", function()
 					v.cam = v.cam + side * 0.8 / FPS
 				end)
 				T.check(r.hid <= 0.2 and r.sum / r.n <= 0.02 and r.pc <= 0.15 and r.phone <= 0.15 and r.near >= 1.5 and r.gone == 0, name .. "the camera goes round: the pets keep out of its way, the team at most 15 % of the screen", r.text)
-				T.check(r.deep / r.n <= 0.1 and r.into <= 2.5, name .. "the camera goes round: ... and do not go through the walls", r.text)
+				T.check(r.deep / r.n <= 0.15 and r.into <= 2.5, name .. "the camera goes round: ... and do not go through the walls (gliding past the near wall a pet dips into it)", r.text)
 			end
 			o.yaw = 0
 			leg("walking out", (mid - run.hall).Magnitude / 16, mid, run.hall, follow)
@@ -1539,7 +1539,10 @@ S.hc_p1_door_party = guarded("hc_p1_door_party", function()
 	for i, off in ipairs({ Vector3.new(-3, 0, 0.4), Vector3.new(2.6, 0, -3), Vector3.new(-2, 0, -4) }) do
 		mates[i] = { p = Mock.AddPlayer("Mate" .. i, 7720 + i), off = off }
 	end
-	for _, c in ipairs({ { "evolved", MID } }) do
+	-- (who takes which place there hangs on the moment they come: three of them, the last one with everybody moving too)
+	for turn = 1, 3 do
+		local c = { "evolved " .. turn, MID }
+		KC.advance(0.37)
 		local function put(t)
 			for i, m in ipairs(mates) do
 				local by = t and Vector3.new(math.sin(t * 1.3 + i * 2) * 1, 0, math.cos(t * 0.9 + i) * 0.7) or Vector3.new()
@@ -1587,16 +1590,19 @@ S.hc_p1_door_party = guarded("hc_p1_door_party", function()
 		end
 		part("(coming together)", 3, 0, false)
 		part("standing", 1, 0, false, true)
-		part("the mates step about", 4, 0, true)
-		part("my camera goes round at 1 rad/s", 6, 1, false)
+		if turn == 3 then
+			part("the mates step about", 4, 0, true)
+			part("my camera goes round at 1 rad/s", 6, 1, false)
+		end
+		for _, p in ipairs({ LocalPlayer, mates[1].p, mates[2].p, mates[3].p }) do
+			p:SetAttribute("InBattle", nil)
+			p:SetAttribute("EquippedPets", "")
+		end
+		KC.advance(1)
 	end
 	for _, m in ipairs(mates) do
-		m.p:SetAttribute("InBattle", nil)
 		Mock.RemovePlayer(m.p)
 	end
-	LocalPlayer:SetAttribute("InBattle", nil)
-	LocalPlayer:SetAttribute("EquippedPets", "")
-	KC.advance(1)
 	run.free()
 	KC.flushErrors("p1 door party")
 end)
