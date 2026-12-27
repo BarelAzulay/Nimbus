@@ -717,6 +717,8 @@ local LOOK_FIGHTS = {
 	{ tag = "looks_boss", mode = "Raid", my = "stormfang", myEvo = 2, boss = "storm_titan", start = 41, trainer = { 27, 5 }, looks = LOOKS, watch = true, secs = 53 },
 	-- (the owner's ice pet, evolved, on a boss: wide wings and a tail between the player and the bite)
 	{ tag = "looks_ice_boss", mode = "Raid", my = "aurora_fox", myEvo = 2, boss = "storm_titan", start = 41, trainer = { 27, 5 }, looks = { { "Frost", "Epic", 2 }, { "Nature", "Epic", 2 }, { "Earth", "Epic", 2 } }, watch = true, secs = 6 },
+	-- a Legendary's rock spikes (5.4 studs) round a frog of the Dungeon
+	{ tag = "looks_frog", mode = "Dungeon", my = "sunbeam_bear", myEvo = 2, foe = "puddle_frog", foes = 1, foeZ = -10, start = 24, trainer = { 14, 5 }, looks = { { "Earth", "Legendary", 2 }, { "Frost", "Secret", 2 }, { "Nature", "Secret", 2 } }, watch = true, secs = 8 },
 	-- Graphics Low: the same rules (fewer pieces: the core, the burst and one more)
 	{ tag = "looks_low", mode = "Duel", my = "aurora_fox", foe = "biscuit_bear", foeZ = -17, looks = LOOKS, watch = true, secs = 16, low = true },
 }
@@ -1322,7 +1324,7 @@ end)
 
 -- one melee bite's watched pieces -> what is wrong with them
 local function faults(e, d, fps)
-	local out = { early = {}, late = {}, inside = {}, behind = {}, slide = {}, off = {}, hidden = {} }
+	local out = { early = {}, late = {}, inside = {}, behind = {}, slide = {}, off = {}, hidden = {}, big = {} }
 	local frame = 1 / fps
 	local core, near, burst, seen, best = 0, huge, nil, 0, -huge
 	for _, x in ipairs(e.items) do
@@ -1351,6 +1353,11 @@ local function faults(e, d, fps)
 				-- (seen past the pet from behind, where the player stands: a spike / root of which a good part, 0.7 studs, is outside the biter's
 				-- outline, wings and tail with it, up to two thirds of its height; a claw is four studs and more wide)
 				if x.it.TR then
+					local lo, hi = lowest(d.his)
+					local tall = x.it.Base.Y * x.it.S
+					if hi - lo < 9 and tall > 1.45 * (hi - lo) then
+						out.big[1] = fmt("%.1f studs tall round an enemy of %.1f", tall, hi - lo)
+					end
 					local lat = V3(-d.dir.Z, 0, d.dir.X)
 					local side = ((x.at or f.at) - d.mouth):Dot(lat)
 					local way = side < 0 and -1 or 1
@@ -1394,7 +1401,7 @@ local function faults(e, d, fps)
 end
 
 S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
-	local sum, first = { n = 0, foe = 0, early = 0, late = 0, inside = 0, behind = 0, slide = 0, off = 0, far = 0, stale = 0, hidden = 0 }, {}
+	local sum, first = { n = 0, foe = 0, early = 0, late = 0, inside = 0, behind = 0, slide = 0, off = 0, far = 0, stale = 0, hidden = 0, big = 0 }, {}
 	local stale, beats, least = 0, 0, huge
 	local seen, worst, lead = {}, 0, 0
 	for _, o in ipairs(LOOK_FIGHTS) do
@@ -1439,7 +1446,7 @@ S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
 				if mine then
 					seen[o.tag .. look] = (o.looks == LOOKS and not o.low) or nil
 				end
-				for _, k in ipairs({ "early", "late", "inside", "behind", "slide", "off", "hidden" }) do
+				for _, k in ipairs({ "early", "late", "inside", "behind", "slide", "off", "hidden", "big" }) do
 					if #r[k] > 0 then
 						sum[k] = sum[k] + 1
 						first[k] = first[k] or fmt("%s %s%s: %s", o.tag, look, mine and "" or " (the enemy's)", table.concat(r[k], ", "))
@@ -1467,6 +1474,7 @@ S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
 	T.check(sum.early == 0, "mf fx looks: G4 no look shows a piece on the enemy or on the way before L - 0.08 s", fmt("%d bites; %s", sum.early, tostring(first.early)))
 	T.check(beats > 100 and sum.stale == 0, "mf fx looks: G4 ... nor one left of the bite before it once the pet runs again", fmt("%d of %d; %s", sum.stale, beats, tostring(first.stale)))
 	T.check(sum.late == 0, "mf fx looks: G4 ... its claws / spikes and its burst are there on the bite", fmt("%d bites; %s", sum.late, tostring(first.late)))
+	T.check(sum.big == 0, "mf fx looks: ... no spike or root buries a small enemy (1.45 x its height at most)", fmt("%d bites; %s", sum.big, tostring(first.big)))
 	T.check(sum.hidden == 0, "mf fx looks: F5 ... and one of them at least is seen past the pet from behind", fmt("%d bites; %s", sum.hidden, tostring(first.hidden)))
 	T.check(sum.far == 0, "mf fx looks: G4 ... within 1 stud of the mouth", fmt("%d bites; %s", sum.far, tostring(first.far)))
 	T.check(sum.inside == 0, "mf fx looks: G4 ... no piece is born inside the biter", fmt("%d bites; %s", sum.inside, tostring(first.inside)))
@@ -1501,8 +1509,8 @@ S.hc_mf_fx_hp = guarded("hc_mf_fx_hp", function()
 		for _, u in pairs(log.units) do
 			local prev = nil
 			for _, f in ipairs(u.frames) do
-				-- (not the harness's own first value, 1 000 000 to 900 000; not a rounding step of 1 of the wire's whole numbers)
-				if prev and f.hp < prev - 1.5 and f.t - u.frames[1].t > 0.3 then
+				-- (not the harness's own first value, 1 000 000 to 900 000)
+				if prev and f.hp < prev - 1e-6 and f.t - u.frames[1].t > 0.3 then
 					local best = fromBite(log, u.id, f.t)
 					if best < huge then
 						n, crowd = n + 1, crowd + (o == CROWD and 1 or 0)

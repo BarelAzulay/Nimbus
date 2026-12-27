@@ -335,6 +335,7 @@ local K = {
 	SPIKE_STEP = 0.04,
 	SPIKE_SIDE = { 95, 30 }, -- deg from the attack's direction: the first pair beside the enemy, the last one behind it (never in the biter)
 	SPIKE_LEAN = 0.16, -- rad: they lean away from the enemy
+	SPIKE_TALL = 1.35, -- x the enemy's height at most (all of them stand round it now: a Legendary's 5.4 studs buried a frog of the Dungeon)
 	-- a body deeper than the floor marks' reach (a boss): its middle is far in, and what stood round it was hidden behind the pet that bit.
 	-- They come up along its front instead, the first pair just outside the pet's shoulders, the next WIDE_STEP x size further out
 	WIDE_DEEP = 0.6, -- studs
@@ -5210,6 +5211,7 @@ function BITE.Spikes(eff, key, look, n)
 	local side = eff.Targets[1]
 	local rec = side and bodyOf(side.Model)
 	local rad = max(0.9 * eff.Size, min(1.5 * eff.Size, rec and rec.X * rec.Scale + 0.2 or 0))
+	local most = (rec and not eff.Wide) and K.SPIKE_TALL * (rec.Top - rec.Y0) * rec.Scale or huge
 	local own = bodyOf(eff.Src.Model)
 	local first = min(K.WIDE_OUT[2] * eff.Size, (own and own.X * own.Scale or 0) + K.WIDE_OUT[1] * eff.Size)
 	local pairs_ = floor(n / 2)
@@ -5231,7 +5233,10 @@ function BITE.Spikes(eff, key, look, n)
 		local it = look({ Move = BITE.Rise, T0 = tr, TR = tr, TS = T.Linger, T1 = min(eff.TailAt, T.Impact + K.SPIKE_STAY), Anchor = "Foot", OffR = offR, OffD = offD, Stay = true })
 		local wob = (n > 1 and not root) and (hash(i, 23) - 0.5) * 0.2 or 0
 		it.Rot = CFrame.fromAxisAngle(UP:Cross(out), (root and 0.35 or K.SPIKE_LEAN) + wob) * CFrame.Angles(0, hash(i, 24) * TAU, 0)
-		BITE.Solid(eff, key, it)
+		local s = BITE.Solid(eff, key, it)
+		if s then
+			s.S = min(s.S, most / s.Base.Y)
+		end
 	end
 end
 

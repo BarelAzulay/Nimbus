@@ -15308,13 +15308,13 @@ end
 -- the unit's HP and state as the screen has them at snapshot time T: what the server says + the hits still in the air; and what its
 -- shield is about to take (its dome stays up until the bite that breaks it)
 function Units.Owed(u, hp, state, T, now)
-	local list, sum, shield = u.owed, 0, 0
+	local list, sum, shield, n = u.owed, 0, 0, 0
 	for i = #list, 1, -1 do
 		local rec = list[i]
 		if rec.done or now > rec.at + K.OWED_SLACK then
 			table.remove(list, i)
 		elseif rec.T and rec.T <= T + 1e-6 then
-			sum, shield = sum + rec.dmg, shield + rec.absorbed
+			sum, shield, n = sum + rec.dmg, shield + rec.absorbed, n + 1
 		end
 	end
 	if #list == 0 then
@@ -15322,6 +15322,9 @@ function Units.Owed(u, hp, state, T, now)
 	end
 	if sum > 0 then
 		hp = min(hp + sum, max(hp, u.hp)) -- (a blow bigger than what was left: never over what the bar shows)
+		if hp < u.hp and u.hp - hp <= n then
+			hp = u.hp -- (the wire sends whole numbers, the damage and the HP each rounded: no step of 1 before the teeth are there)
+		end
 		if state == S_DOWN then
 			state = (u.state ~= S_DOWN and u.state) or STATES.Idle or 0
 		end
