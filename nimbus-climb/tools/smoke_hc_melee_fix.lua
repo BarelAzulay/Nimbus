@@ -15,7 +15,7 @@
 --   hc_mf_cost      G10: no Instance made while pets dash; a mesh body is never measured from its parts
 --   hc_mf_fx_bite   G4 (F4, F5)  the burst at the mouth on the bite, nothing on the enemy before the pet
 --   hc_mf_fx_looks  G4 for every element x rarity (the owner, about the ice spikes: "fix it"), small enemy and boss, my bites and the
---                   enemy's: every DRAWN piece is watched on every frame: none away from the pet before L - 0.12 s, the claws / spikes
+--                   enemy's: every DRAWN piece is watched on every frame: none away from the pet before L - 0.08 s, the claws / spikes
 --                   there on the bite, none born in the biter or behind its nose, what stands on the floor never slides, the trail is on the pet
 --   hc_mf_fx_twist  F5           a Double strike's and a Thorns' sparks at the teeth
 --   hc_mf_fx_hp     G5 (F6)      the enemy's HP falls on the bite, a boss's in a crowd too
@@ -465,7 +465,8 @@ local function fight(o)
 		return frameBoxes[u.id]
 	end
 	local function see(e, x, at, now, u)
-		local early = now < e.due - 0.12 - 1e-3
+		-- (stricter than the plan's 0.12 s: claws up for 0.1 s with the fox two studs away were a small dose of what the owner saw)
+		local early = now < e.due - 0.08 - 1e-3
 		if not x.first or early or x.rides then
 			local boxes = biterBoxes(u, now)
 			local off = nearest(boxes, at)
@@ -1460,10 +1461,10 @@ S.hc_mf_fx_looks = guarded("hc_mf_fx_looks", function()
 	for _ in pairs(seen) do
 		n = n + 1
 	end
-	T.info("mf fx looks", fmt("%d bites watched (%d the enemy's), %d of %d looks of mine; with a piece away from the pet before L - 0.12 s: %d (up to %.2f s); nothing on the bite: %d; the burst over 1 stud from the mouth: %d (worst %.1f); a piece born in the biter: %d, behind its nose: %d; sliding on the floor: %d; a trail off the pet: %d; the last bite's pieces still up on the next run: %d of %d (up to %.2f s); every spike hidden behind the pet: %d (the least seen: %.1f studs past it)",
+	T.info("mf fx looks", fmt("%d bites watched (%d the enemy's), %d of %d looks of mine; with a piece away from the pet before L - 0.08 s: %d (up to %.2f s); nothing on the bite: %d; the burst over 1 stud from the mouth: %d (worst %.1f); a piece born in the biter: %d, behind its nose: %d; sliding on the floor: %d; a trail off the pet: %d; the last bite's pieces still up on the next run: %d of %d (up to %.2f s); every spike hidden behind the pet: %d (the least seen: %.1f studs past it)",
 		sum.n, sum.foe, n, 2 * #LOOKS, sum.early, lead, sum.late, sum.far, worst, sum.inside, sum.behind, sum.slide, sum.off, sum.stale, beats, stale, sum.hidden, least))
 	T.check(n == 2 * #LOOKS, "mf fx looks: (setup) every element x rarity bit the small enemy and the boss", fmt("%d of %d", n, 2 * #LOOKS))
-	T.check(sum.early == 0, "mf fx looks: G4 no look shows a piece on the enemy or on the way before L - 0.12 s", fmt("%d bites; %s", sum.early, tostring(first.early)))
+	T.check(sum.early == 0, "mf fx looks: G4 no look shows a piece on the enemy or on the way before L - 0.08 s", fmt("%d bites; %s", sum.early, tostring(first.early)))
 	T.check(beats > 100 and sum.stale == 0, "mf fx looks: G4 ... nor one left of the bite before it once the pet runs again", fmt("%d of %d; %s", sum.stale, beats, tostring(first.stale)))
 	T.check(sum.late == 0, "mf fx looks: G4 ... its claws / spikes and its burst are there on the bite", fmt("%d bites; %s", sum.late, tostring(first.late)))
 	T.check(sum.hidden == 0, "mf fx looks: F5 ... and one of them at least is seen past the pet from behind", fmt("%d bites; %s", sum.hidden, tostring(first.hidden)))

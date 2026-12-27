@@ -329,8 +329,8 @@ local K = {
 	FACE_RATE = 10, -- 1/s: how fast the drawing turns a pet to its target (BattleController K.FACE_RATE)
 	-- (hc-melee-fix F4 / F5; the owner about the ice pet: the spikes stood on the enemy before the fox was there) a dashed bite's
 	-- effects run on the dash's own clock (L = the landing) and stand where its mouth meets the enemy (BITE)
-	CLAW_LEAD = 0.10, -- s before L: the claws, the slash arc and the bloom start (the last part of the run)
-	BITE_TRAVEL = 0.05, -- s before L: what the recipe starts on its Travel beat
+	CLAW_LEAD = 0.06, -- s before L: the claws, the slash arc and the bloom start (the last step of the run: they are across the enemy on L)
+	BITE_TRAVEL = 0.04, -- s before L: what the recipe starts on its Travel beat
 	SPIKE_LEAD = 0.06, -- s before L: the first spikes / roots break the floor, the last ones SPIKE_STEP later: full size on the bite
 	SPIKE_STEP = 0.04,
 	SPIKE_SIDE = { 95, 30 }, -- deg from the attack's direction: the first pair beside the enemy, the last one behind it (never in the biter)
