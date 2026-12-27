@@ -77,19 +77,19 @@ def main():
             f = Image.frombytes("RGB", (fd.W, fd.TOTAL_H), raw)
             x, y = (k % 3) * CW, HEAD + (k // 3) * (CH + SH + GAP)
             img.paste(f.crop((cx, cy, cx + cw, cy + ch)).resize((CW, CH), Image.LANCZOS) if (cw, ch) != (CW, CH) else f.crop((cx, cy, cx + cw, cy + ch)), (x, y))
-            s = f.crop((sx, fd.H + fd.CAP_H + 14, sx + sw, fd.H + fd.CAP_H + fd.SIDE_H))
+            s = f.crop((sx, fd.H + fd.CAP_H + 22, sx + sw, fd.H + fd.CAP_H + fd.SIDE_H))
             img.paste(s.resize((CW, SH), Image.LANCZOS), (x, y + CH))
             w = dr.textlength(p["label"], font=big)
-            dr.rectangle((x + 8, y + 8, x + 28 + w, y + 46), fill=BG)
-            dr.text((x + 18, y + 27), p["label"], font=big, fill=GOLD if k > 1 else INK, anchor="lm")
+            dr.rectangle((x, y, x + 32 + w, y + 46), fill=BG)  # (over the source film's own FULL SPEED tag)
+            dr.text((x + 16, y + 23), p["label"], font=big, fill=GOLD if k > 1 else INK, anchor="lm")
             dr.line((x, y, x, y + CH + SH), fill=BG, width=2)
             if since:
-                dr.rectangle((x + CW - 92, y + 8, x + CW - 8, y + 46), fill=BG)
-                dr.text((x + CW - 50, y + 27), "BITE!", font=mid, fill=GREEN, anchor="mm")
+                dr.rectangle((x, y + 46, x + 92, y + 84), fill=BG)
+                dr.text((x + 46, y + 64), "BITE!", font=mid, fill=GREEN, anchor="mm")
         x, y = 2 * CW + 24, HEAD + CH + SH + GAP + 16
         for line in a.note:
             dr.text((x, y), line, font=mid if not line.startswith(" ") else small, fill=INK if not line.startswith(" ") else DIM, anchor="lt")
-            y += 30 if not line.startswith(" ") else 23
+            y += 32 if not line.startswith(" ") else (26 if line.strip() else 14)
         word = "BITE!" if since else ("time to the bite  %.2f s" % (nxt - t) if nxt else "")
         dr.text((x, H - 72), word, font=big, fill=GREEN if since else GOLD, anchor="lm")
         dr.text((16, H - 17), "Real game code, drawn offline: not a Roblox recording. The same fight, camera and moment in every picture. A, B and C are prototypes.  Under each: the same moment from the side.",
