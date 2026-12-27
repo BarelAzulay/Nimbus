@@ -2060,7 +2060,29 @@ end
 -- Fountain (DecorFountain): the yard's centrepiece inside the ring of stone paths (radius <= 4.3), with the old
 -- Lanterns merged in: a marble basin + 4 wood lanterns (1), a second tier + a cobble kerb + 6 brass lanterns (2),
 -- a third tier with a cloud and a crystal + 8 crystal lanterns (3). The splash is a ParticleEmitter. <= 80 parts.
+-- (hc-fountain, owner decision 76 "A, Soft") at Kit.lantern's 1.2 / 12 the pale stone burnt out to white in daylight:
+-- the lit lanterns share FountainLook.Light (0.35 each at level 1's two), and a placed fountain's stone is tinted (Art.fountainTint).
 ----------------------------------------------------------------------
+Art.FountainLook = {
+	Light = 0.7, -- Brightness of all lit lanterns together, the same at every level
+	Range = 8, -- studs
+	Tint = rgb(226, 226, 232),
+	CrystalLamp = rgb(120, 196, 236), -- level 3's Neon: no brighter than the warm lamps, still blue
+	Crystal = rgb(96, 182, 232),
+}
+
+-- a PLACED fountain only: BuildStationModel stays untinted, the Blender kit bakes the mesh's vertex colours from it (a
+-- re-bake would take the tint twice). ML_Tint = the same tint for the mesh (MeshLibrary.Assemble)
+function Art.fountainTint(m)
+	local t = Art.FountainLook.Tint
+	m:SetAttribute("ML_Tint", t)
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("BasePart") and d.Material ~= M.Neon and d.Material ~= M.Glass then
+			d.Color = Color3.new(d.Color.R * t.R, d.Color.G * t.G, d.Color.B * t.B)
+		end
+	end
+end
+
 function Art.Fountain(def, level)
 	local tpl = newTemplate("DecorFountain")
 	local m = tpl.Model
@@ -2090,7 +2112,7 @@ function Art.Fountain(def, level)
 		Kit.ball(clouds, "Puff", Vector3.new(0, 6.6, 0), 1.6, K.CloudTop, M.Plastic)
 		Kit.ball(clouds, "Puff", Vector3.new(0.7, 6.3, 0.3), 1.1, K.CloudSide, M.Plastic)
 		Kit.ball(clouds, "Puff", Vector3.new(-0.7, 6.25, -0.2), 1.0, K.CloudSide, M.Plastic)
-		Kit.p(m, "Crystal", CFrame.new(0, 7.9, 0) * CFrame.Angles(rad(45), 0, rad(35)), Vector3.new(0.8, 0.8, 0.8), rgb(160, 226, 255), M.Neon)
+		Kit.p(m, "Crystal", CFrame.new(0, 7.9, 0) * CFrame.Angles(rad(45), 0, rad(35)), Vector3.new(0.8, 0.8, 0.8), Art.FountainLook.Crystal, M.Neon)
 		top = 7.2
 	end
 	-- the lanterns on an ellipse around the basin (clear of the paths), every other one lit
@@ -2101,7 +2123,15 @@ function Art.Fountain(def, level)
 		local postColor = (style == "Crystal") and K.Marble or ((style == "Brass") and K.IronDark or K.WoodDark)
 		local postMat = (style == "Crystal") and M.Marble or ((style == "Brass") and M.Metal or M.Wood)
 		Kit.p(d, "LanternPost", CFrame.new(x, 1.1, z), Vector3.new(0.3, 2.2, 0.3), postColor, postMat)
-		Kit.lantern(d, Vector3.new(x, 2.45, z), 0.45, i % 2 == 1, style)
+		local lamp = Kit.lantern(d, Vector3.new(x, 2.45, z), 0.45, i % 2 == 1, style)
+		if style == "Crystal" then
+			lamp.Color = Art.FountainLook.CrystalLamp
+		end
+		local light = lamp:FindFirstChildWhichIsA("PointLight")
+		if light then
+			light.Brightness = Art.FountainLook.Light / math.ceil(count / 2)
+			light.Range = Art.FountainLook.Range
+		end
 	end
 	local att = Instance.new("Attachment")
 	att.Name = "Splash"
@@ -2896,6 +2926,9 @@ local function placeStation(rec, def, level)
 		m:SetAttribute(name, v)
 	end
 	applyOwnerAttr(rec, m)
+	if def.Id == "DecorFountain" then
+		Art.fountainTint(m)
+	end
 	Mesh.station(m, def, level, tpl, slotCF, true) -- Phase 6: the Blender mesh (no-op without uploaded ids), pinned
 	return m
 end
