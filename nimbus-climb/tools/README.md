@@ -431,6 +431,12 @@ scene name gives the same seed, pets, camera and delay, so the films can be laid
 the first 6 s of a 20 s run are the 6 s film, line for line.
 `--stills 1.4,1.5` draws only those moments (`stills/*.png`); `--stage dump --secs 20 --tag long` only writes the bites.
 
+**Looks side by side** (lane hc-melee-proto: `Battle.Feel.Melee.Style` = Bounce, Swoop or Pounce, `src/client/MeleeLooks.lua`): `film_side.py` lays up to
+five finished films of one scene in one picture, full speed then half, each over its side view. `s3_big_heavy_45` = the big bear from an
+angle (from behind, the trainer hides it).
+
+    py -3.12 tools/hc_run.py --lane hc-melee-proto --log LOG -- py -3.12 tools/film_side.py OUT.mp4 --title "..." --crop 0,112,640,360 --panel "NOW=a.mp4" --panel "C  POUNCE=b.mp4" --note "..."
+
 **Is the film true?** On a local copy put `tools/film_probe.client.lua` in StarterPlayerScripts (as a LocalScript), play the
 same pets, paste the Output into a text file, then:
 
