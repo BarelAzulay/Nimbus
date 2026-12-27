@@ -76,7 +76,8 @@
 --     my pet with no press) gets its charge back: its impact lands up to LATE_MAX (0.35 s) after its event, and that
 --     special's own hits / Storm ticks due before the impact, the KOs they cause (Net.SpecialHold) and their units' drawn
 --     HP (Units.Hold) wait for it; a caster KO'd in its own late charge falls LAST_GASP after its impact. Other hits play
---     on time; the End is not held. The inhale = SoundFx "Inhale" (Me.Inhale), its pitch rising to the release.
+--     on time; the End is not held. (hc-melee-fix) A melee bite lands on the dash's clock and nothing else's: another attack in flight at
+--     the same enemy never holds it (Net.Hold), the enemy's drawn HP, its number and its fall come with the teeth (Units.Owe). The inhale = SoundFx "Inhale" (Me.Inhale), its pitch rising to the release.
 --   * (battle-feel T3, the real server cast) a Cast event { at } starts the charge for ANY unit on its arrival (Atk.Cast ->
 --     AttackFx.Precharge, B.casts); its Special (+ at) hands the charge over with its travel given back up to TRAVEL_HOLD
 --     0.3 s (fxSpLate as above); my press's wait runs to the cast's end + CAST_WAIT; CastBreak / a KO / no Special by then
@@ -351,6 +352,13 @@ local K = {
 	MAX_NUMBERS = 26,
 	MAX_FLASHES = 8,
 	FLASH_TIME = 0.2,
+	FLASH_FILL = 0.25, -- a hit flash's FillTransparency as it starts
+	-- (hc-melee-fix F10: "the whole boss is tinted white 95 % of the time, 7 flashes a second") a boss's whole body: fainter, shorter, at
+	-- most one hit flash in this long; the burst and the light of each bite mark its spot
+	BOSS_FLASH_GAP = 0.55,
+	BOSS_FLASH_TIME = 0.12,
+	BOSS_FLASH_FILL = 0.6,
+	OWED_SLACK = 0.25, -- s: a hit whose handler never played stops holding the drawn HP this long after its time
 	NUMBER_TIME = 0.95,
 	NUMBER_RISE = 2.6,
 	NUMBER_PX = 26, -- 1080p pixel size of a damage number (World text rule: >= 22)
@@ -1570,7 +1578,7 @@ function Fx.Pop(u, adornee, height, text, color, px, dmg)
 end
 
 -- a short white (or tinted) flash on a model (a pooled Highlight)
-function Fx.Flash(u, color, dur)
+function Fx.Flash(u, color, dur, fill)
 	if not u or not u.model or u.parked then
 		return
 	end
@@ -1598,9 +1606,10 @@ function Fx.Flash(u, color, dur)
 	end
 	f.t0 = os.clock()
 	f.dur = dur or K.FLASH_TIME
+	f.fill = fill or K.FLASH_FILL
 	f.hl.FillColor = color or COLORS.White
 	f.hl.Adornee = u.model
-	f.hl.FillTransparency = 0.25
+	f.hl.FillTransparency = f.fill
 	f.hl.Enabled = true
 	BattleController._wake()
 end
@@ -1622,10 +1631,24 @@ function Fx.UpdateFlashes(now)
 			list[#list] = nil
 			St.flashPool[#St.flashPool + 1] = f
 		else
-			f.hl.FillTransparency = 0.25 + 0.75 * p
+			f.hl.FillTransparency = f.fill + (1 - f.fill) * p
 			i = i + 1
 		end
 	end
+end
+
+-- (hc-melee-fix F10) a hit's flash: a pet's body flashes on every hit; a boss's at most once in BOSS_FLASH_GAP, faint and short (a crowd
+-- made it one white strobe), and never over a flash that says something (its wind-up)
+function Fx.HitFlash(u, color)
+	if not u.isBoss then
+		return Fx.Flash(u, color)
+	end
+	local now = os.clock()
+	if u.flash or (u.hitFlashAt and now - u.hitFlashAt < K.BOSS_FLASH_GAP) then
+		return
+	end
+	u.hitFlashAt = now
+	Fx.Flash(u, color, K.BOSS_FLASH_TIME, K.BOSS_FLASH_FILL)
 end
 
 ----------------------------------------------------------------------
@@ -2249,6 +2272,9 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 	local d = (alpha >= 0.5 and type(b) == "table" and b) or (type(a) == "table" and a) or (type(b) == "table" and b) or nil
 	if d then
 		local hp, state = num(d.hp, u.hp), num(d.state, u.state)
+		if u.owed then
+			hp, state = Units.Owed(u, hp, state, (d == b) and sb.T or sa.T, now) -- (hc-melee-fix F6: hits that have not landed on the screen)
+		end
 		-- (Task 11b) a late Special's hit (or a caster's last gasp) not landed yet: the drawn HP never drops under its
 		-- hold and the unit is not drawn down before it (Units.Hold); the snapshots already carry the new HP
 		if u.holdUntil then
@@ -4114,6 +4140,17 @@ function Atk.DashTwist(biter, kind, dueAt)
 	return (ok and type(at) == "number" and at == at) and at or dueAt
 end
 
+-- (hc-melee-fix F10) how many pets of `side` fight v now: a crowd's bites draw their main pieces only (AttackFx ctx.Crowd)
+function Atk.Crowd(B, v, side)
+	local n = 0
+	for _, e in ipairs(B.list) do
+		if e.side == side and e.target == v.id and not e.gone and not e.benched and e.hp > 0 then
+			n = n + 1
+		end
+	end
+	return n
+end
+
 function Atk.HitTwist(B, ev, dueAt, v, a)
 	if not a or not Atk.Drawable(v) then
 		return "none"
@@ -4123,7 +4160,7 @@ function Atk.HitTwist(B, ev, dueAt, v, a)
 		-- (look review r2, major 1) Flinch: the victim (From: the sparks are on it) is re-hit at DOUBLE_FLINCH on the second
 		-- chomp, its Hurt stacking on the bite's (AttackFx); without it no Hurt was scheduled and the mock's second jolt
 		-- never played
-		return Atk.Play(lookCtx(a, { Attack = "Special", Kind = "Haste", Twist = "DoubleHit", From = Atk.Side(B, v), Flinch = K.DOUBLE_FLINCH,
+		return Atk.Play(lookCtx(a, { Attack = "Special", Kind = "Haste", Twist = "DoubleHit", From = Atk.Side(B, v), Flinch = K.DOUBLE_FLINCH, Biter = a.id,
 			Mine = a.mine == true, DueAt = dueAt, Ground = groundOf(B, v) }))
 	end
 	if not Atk.Drawable(a) or (a.thornAt and dueAt - a.thornAt < K.RIPPLE_TICK_GAP) then
@@ -4167,6 +4204,7 @@ local function hitPlay(B, ev, dueAt, v, a)
 	local ctx = lookCtx(a, {
 		Attack = a.ranged and "Ranged" or "Melee", From = Atk.Side(B, a), To = Atk.Side(B, v), Mine = a.mine == true,
 		Crit = ev.crit == true, Strong = num(ev.elem, 1) > 1, Miss = ev.miss == true, DueAt = dueAt, Ground = groundOf(B, a),
+		Crowd = Atk.Crowd(B, v, a.side),
 	})
 	-- (battle-feel T2) a melee bite is a dash: an NPC's was scheduled by its Windup (landing on this hit); a fighter's
 	-- (no Windup) dashes now and lands Melee.In later, the Hit's number and the victim's next events held that long
@@ -5228,6 +5266,7 @@ Handlers[EV.Hit] = function(B, ev)
 		return
 	end
 	local dmg = num(ev.dmg, 0)
+	Units.Paid(victim, ev)
 	-- (Task 11b, fix round 1 I1 / M2) a held unit's drawn HP follows each hit's number: the hold's floor drops by this
 	-- hit's damage (a plain hit's on time, a late Special's at its impact; never under a last gasp's floor). A late
 	-- Special's hit ends the hold only when it is the last one due: another special's hold on the unit stays
@@ -5296,7 +5335,7 @@ Handlers[EV.Hit] = function(B, ev)
 		end
 	end
 	if not ev.zone or math.random() < 0.5 then
-		Fx.Flash(victim, (ev.elem and ev.elem > 1) and Color3.fromRGB(255, 226, 190) or COLORS.White)
+		Fx.HitFlash(victim, (ev.elem and ev.elem > 1) and Color3.fromRGB(255, 226, 190) or COLORS.White)
 	end
 	local adornee = victim.root
 	if not adornee or victim.parked then
@@ -5471,6 +5510,7 @@ Handlers[EV.KO] = function(B, ev)
 		return
 	end
 	Units.Unhold(u) -- (Task 11b) a KO held for a late Special's impact (or a last gasp) plays now
+	u.owed = nil
 	if St.pre and St.pre.unit == u.id then
 		Atk.Shatter(B, true) -- (fix round 1, I3) my pressed fighter went down before its Special: the charge just fades
 	end
@@ -15129,6 +15169,9 @@ function Net.Snapshot(payload, battleId)
 		end
 	end
 	snaps[#snaps + 1] = { T = T, Units = units }
+	for i = #(B.owing or {}), 1, -1 do -- (hc-melee-fix: the hits that came just before it are in it)
+		B.owing[i].T, B.owing[i] = T, nil
+	end
 	while #snaps > K.MAX_SNAPS do
 		table.remove(snaps, 1)
 	end
@@ -15158,23 +15201,51 @@ local function heldUnitOf(ev)
 	return nil
 end
 
+-- a Hit that is a melee pet's own bite (its dash lands it, on its own time)
+local function isBite(B, ev)
+	if ev.type ~= EV.Hit or ev.special or ev.element or ev.zone or ev.burn or ev.tele or ev.thorns or ev.double then
+		return false
+	end
+	local a = B.units[tonumber(ev.from) or -1]
+	return a ~= nil and not a.ranged and not a.isBoss
+end
+
 -- seconds `ev` (due at t) waits for a ranged shot still flying at its unit (B.fxHold: when the shot lands), <=
 -- FX_LATE_MAX; the End waits for every shot (the killing blow lands first)
+-- (hc-melee-fix F7: "in a raid about half my bites land 0.3 s late: one pet's dash holds the next hits on the same boss") a bite waits
+-- for nothing and holds no other hit; B.biteHold[victim][biter] = when it lands: the victim's KO (its auto-swap, the End) waits for
+-- the last of them, a Double strike's extra hit for its own biter's
 function Net.Hold(B, ev, t)
-	local holds = B.fxHold
-	if not holds then
-		return 0
-	end
+	local shots, bites = B.fxHold or {}, B.biteHold or {}
 	local h = nil
+	local function wait(v)
+		if v and (not h or v > h) then
+			h = v
+		end
+	end
 	if ev.type == EV.End then
-		for _, v in pairs(holds) do
-			if not h or v > h then
-				h = v
+		for _, v in pairs(shots) do
+			wait(v)
+		end
+		for _, from in pairs(bites) do
+			for _, v in pairs(from) do
+				wait(v)
 			end
 		end
+	elseif isBite(B, ev) then
+		return 0
 	else
 		local id = heldUnitOf(ev)
-		h = id and holds[id]
+		if id then
+			wait(shots[id])
+			if ev.type ~= EV.Hit then
+				for _, v in pairs(bites[id] or {}) do
+					wait(v)
+				end
+			elseif ev.double and bites[id] then
+				wait(bites[id][tonumber(ev.from) or -1])
+			end
+		end
 	end
 	if not h or h <= t then
 		return 0
@@ -15204,6 +15275,54 @@ end
 
 function Units.Unhold(u)
 	u.holdUntil, u.holdHp, u.holdState, u.holdFloor = nil, nil, nil, nil
+end
+
+-- (hc-melee-fix F6: "the enemy's HP bar falls 0.34 s before my pet's bite lands") a bite's damage is in the snapshots before its teeth
+-- are: until its Hit plays, the victim's drawn HP keeps it, and it is not drawn down. One record a hit { ev, dmg, at (os.clock it
+-- plays), T (the snapshot that first has it: the next to come, Net.Snapshot) }, so many bites on one boss each fall on their own time
+function Units.Owe(B, ev, at)
+	local u = B.units[tonumber(ev.to) or -1]
+	local dmg = num(ev.dmg, 0)
+	if not u or ev.miss or dmg <= 0 then
+		return
+	end
+	local rec = { ev = ev, dmg = dmg, at = at }
+	u.owed = u.owed or {}
+	u.owed[#u.owed + 1] = rec
+	B.owing = B.owing or {}
+	B.owing[#B.owing + 1] = rec
+end
+
+-- the unit's HP and state as the screen has them at snapshot time T: what the server says + the hits still in the air
+function Units.Owed(u, hp, state, T, now)
+	local list, sum = u.owed, 0
+	for i = #list, 1, -1 do
+		local rec = list[i]
+		if rec.done or now > rec.at + K.OWED_SLACK then
+			table.remove(list, i)
+		elseif rec.T and rec.T <= T + 1e-6 then
+			sum = sum + rec.dmg
+		end
+	end
+	if #list == 0 then
+		u.owed = nil
+	end
+	if sum > 0 then
+		hp = min(hp + sum, max(hp, u.hp)) -- (a blow bigger than what was left: never over what the bar shows)
+		if state == S_DOWN then
+			state = (u.state ~= S_DOWN and u.state) or STATES.Idle or 0
+		end
+	end
+	return hp, state
+end
+
+-- its Hit plays: the bar falls with the number
+function Units.Paid(u, ev)
+	for _, rec in ipairs(u.owed or {}) do
+		if rec.ev == ev then
+			rec.done = true
+		end
+	end
 end
 
 -- (Task 11b) seconds `ev` (due at t on the render clock, `lead` s from now) waits for a late Special's impact
@@ -15287,7 +15406,12 @@ function Net.Queue(B, ev, due, held)
 	table.insert(q, i + 1, { t = due, ev = ev, held = held == true })
 	if (tonumber(ev.fxLate) or 0) > 0 then
 		local id = heldUnitOf(ev)
-		if id then
+		if id and ev.fxDashed then -- (hc-melee-fix F7)
+			B.biteHold = B.biteHold or {}
+			local from = B.biteHold[id] or {}
+			B.biteHold[id] = from
+			from[tonumber(ev.from) or -1] = due
+		elseif id then
 			B.fxHold = B.fxHold or {}
 			if (B.fxHold[id] or -math.huge) < due then
 				B.fxHold[id] = due
@@ -15338,6 +15462,9 @@ function Net.Events(list, battleId)
 			else
 				local late = tonumber(ev.fxLate) or 0
 				Net.Queue(B, ev, t + hold + late, hold > 0 or late > 0)
+				if ev.type == EV.Hit and (hold > 0 or late > 0 or ev.fxDashed) and not ev.fxSpHeld then
+					Units.Owe(B, ev, os.clock() + lead + hold + late) -- (hc-melee-fix F6)
+				end
 			end
 		end
 	end

@@ -325,6 +325,24 @@ local K = {
 	AIM_BACK = 2.5, -- world studs a pet that already stands in its target may step back to bite its skin, not its middle
 	AIM_FRESH = 0.25, -- s: a unit's place older than this is not believed (its model's pivot is)
 	FACE_RATE = 10, -- 1/s: how fast the drawing turns a pet to its target (BattleController K.FACE_RATE)
+	-- (hc-melee-fix F4 / F5; the owner about the ice pet: the spikes stood on the enemy before the fox was there) a dashed bite's
+	-- effects run on the dash's own clock (L = the landing) and stand where its mouth meets the enemy (BITE)
+	CLAW_LEAD = 0.10, -- s before L: the claws, the slash arc and the bloom start (the last part of the run)
+	BITE_TRAVEL = 0.05, -- s before L: what the recipe starts on its Travel beat
+	SPIKE_LEAD = 0.06, -- s before L: the first spikes / roots break the floor, the last ones SPIKE_STEP later: full size on the bite
+	SPIKE_STEP = 0.04,
+	SPIKE_SIDE = { 95, 30 }, -- deg from the attack's direction: the first pair beside the enemy, the last one behind it (never in the biter)
+	SPIKE_LEAN = 0.16, -- rad: they lean away from the enemy
+	BITE_IN = 0.1, -- studs past the skin (the burst is born on the enemy, not in the teeth)
+	FOOT = { 0.3, 1.0 }, -- studs + x size: the floor marks and spikes stand this far past the skin at most, a small enemy's own middle
+	BITE_CHARGE_MIN = 0.03, -- s: a shorter wind-up shows no charge glow
+	-- (F10) a crowd: this many pets biting one enemy, and each bite draws its main pieces only (PLAN_melee1.md G6)
+	CROWD = 4,
+	CROWD_PIECES = { Mine = 10, Other = 6 },
+	CROWD_CORES = { Mine = 3, Other = 2 }, -- spikes / roots of a bite then
+	CROWD_GLOW = 0.6, -- s: the longest afterglow of a floor mark then
+	-- what stays, first to last (an element's own impact detail comes after the Slash); the lights and floor marks are my pet's alone
+	CROWD_RANK = { Burst = 1, Sparks = 2, Flash = 3, GroundGlow = 4, Slash = 5, Shockwave = 7, Trail = 8, DoubleArc = 9 },
 	DIPS = { 0, 5, 10, 15, 20 }, -- deg: a big pet bows this much deeper to a target its mouth would pass over
 	STREAK_LIFE = 0.12, -- the speed streak's Trail Lifetime (a short smear, never a tether)
 	STREAK_HALF = 0.4, -- studs: the streak's half-width
@@ -1011,8 +1029,14 @@ local function hitOf(eff)
 	return hit
 end
 
+-- (hc-melee-fix F4, F5) a dashed bite's place and time: BITE.Refresh / Of / Spikes, below with the dash
+local BITE = {}
+
 local function refresh(eff)
-	local s = pointOf(eff.Src)
+	if eff.Bitten then
+		return BITE.Refresh(eff)
+	end
+	local s = eff.Spot or pointOf(eff.Src)
 	if s then
 		eff.S = s
 	end
@@ -1052,7 +1076,9 @@ local function atPoints(eff, at, out)
 	elseif at == "Core" then
 		out[1] = eff.CorePos or eff.Hit
 	elseif at == "Ground" then
-		out[1] = groundOf(eff, eff.Hit)
+		out[1] = groundOf(eff, eff.Foot or eff.Hit)
+	elseif at == "Back" then -- (a bite's trail: off the running pet's rump)
+		out[1] = eff.Back or eff.S
 	elseif at == "Above" then
 		out[1] = overOf(eff) + UP * (K.ABOVE * eff.Size)
 	elseif at == "Behind" then
@@ -1094,6 +1120,8 @@ local function anchorPoint(eff, it)
 		p = eff.S - eff.Dir * (K.BEHIND * eff.Size)
 	elseif type(a) == "number" then
 		p = eff.T[a] or eff.S
+	elseif a == "Foot" then -- (a bite: the enemy's feet)
+		p = eff.Foot or eff.Hit
 	else
 		p = eff.Hit
 	end
@@ -1221,6 +1249,9 @@ MOVE.Swipe = function(eff, it, t)
 	local u = outCubic(seg(t, t0, T.Impact + 0.05))
 	local fade = smooth(seg(t, T.Impact + 0.03, it.T1))
 	local pos = eff.Hit + UP * (0.9 * eff.Size) - eff.Dir * ((1.0 - 1.4 * u) * eff.Size)
+	if eff.Bitten then -- (hc-melee-fix: across the enemy's front from its skin on, no higher than its head: it began in the biter's face)
+		pos = eff.Hit + UP * eff.ClawUp + eff.Dir * (0.4 * u * eff.Size)
+	end
 	local yaw = (it.Mirror and -1 or 1) * (0.95 - 1.9 * u)
 	local cf = face(pos, eff.Dir) * CFrame.Angles(0, yaw, 0) * CFrame.Angles(0, 0, it.Tilt or 0.55)
 	return cf, (it.Shape or ONE) * (appear * (1 + 0.18 * fade)), fadeTo(it, fade)
@@ -1231,7 +1262,10 @@ MOVE.Rise = function(eff, it, t)
 	if t < it.TR then
 		return nil
 	end
-	local base = groundOf(eff, anchorPoint(eff, it))
+	local base = it.Spot or groundOf(eff, anchorPoint(eff, it))
+	if it.Stay then
+		it.Spot = base -- (hc-melee-fix: it stands where it broke the floor; the row slid along with the running pet)
+	end
 	local h = it.Base.Y * it.S
 	local r = outBack(seg(t, it.TR, it.TR + 0.13))
 	local sink = smooth(seg(t, it.TS, it.T1))
@@ -1409,7 +1443,7 @@ MOVE.Bounce = function(eff, it, t)
 		y = max(0, it.VY * 0.4 * q2 - 0.5 * g * q2 * q2)
 	end
 	local out = eff.Right * cos(it.Ang) + eff.Dir * sin(it.Ang)
-	local p = groundOf(eff, eff.Hit) + out * (0.4 + it.VH * min(q, tb * 1.4)) + UP * (y + 0.3 * it.S)
+	local p = groundOf(eff, eff.Foot or eff.Hit) + out * (0.4 + it.VH * min(q, tb * 1.4)) + UP * (y + 0.3 * it.S)
 	return CFrame.new(p) * CFrame.Angles(q * it.SX, q * it.SY, 0), ONE, fadeTo(it, smooth(seg(t, it.T1 - 0.25, it.T1)))
 end
 
@@ -1806,6 +1840,9 @@ function BEAM.Arc(eff, it, t)
 	local f = floor(t * 14) + it.I * 13
 	local a = hash(f, 3) * TAU
 	local c = eff.Hit + V3(cos(a) * 1.2 * eff.Size, (hash(f, 4) - 0.3) * 1.4 * eff.Size, sin(a) * 1.2 * eff.Size)
+	if eff.Bitten then
+		c = BITE.Round(eff, eff.Hit, a, 1.2 * eff.Size) + UP * ((hash(f, 4) - 0.3) * 1.4 * eff.Size)
+	end
 	local b = hash(f, 5) * TAU
 	return c, c + V3(cos(b), hash(f, 6) - 0.5, sin(b)) * (1.6 * eff.Size), eff.Right
 end
@@ -1823,7 +1860,8 @@ function BEAM.Strike(eff, it, t)
 		return nil
 	end
 	local a = hash(it.I + floor(t * 3), 8) * TAU
-	local g = groundOf(eff, eff.Hit) + V3(cos(a), 0, sin(a)) * ((1.6 + 1.4 * hash(it.I, 9)) * eff.Size)
+	local far = (1.6 + 1.4 * hash(it.I, 9)) * eff.Size
+	local g = eff.Bitten and groundOf(eff, BITE.Round(eff, eff.Foot, a, far)) or (groundOf(eff, eff.Hit) + V3(cos(a), 0, sin(a)) * far)
 	return g + UP * (6 * eff.Size) + V3(hash(f, 10) - 0.5, 0, hash(f, 11) - 0.5), g, eff.Right
 end
 
@@ -1831,6 +1869,9 @@ end
 local function constellationStar(eff, i)
 	local a = hash(i, 12) * TAU
 	local r = (1.4 + hash(i, 13)) * eff.Size
+	if eff.Bitten then
+		return BITE.Round(eff, eff.Hit, a, r) + UP * ((1 + 1.6 * hash(i, 14)) * eff.Size)
+	end
 	return eff.Hit + V3(cos(a) * r, (1 + 1.6 * hash(i, 14)) * eff.Size, sin(a) * r)
 end
 
@@ -1906,6 +1947,9 @@ function DRAW.Trail(eff, it, t)
 			p = g0:Lerp(g1, outCubic(u)) + UP * (1.6 * eff.Size * sin(pi * u)) + eff.Right * it.Side
 			look = g1 - g0
 		end
+	elseif it.Mode == "Back" then -- (hc-melee-fix F4: a bite's afterimages ride on the running pet; they lay on the enemy)
+		p = (eff.Back or eff.S) + eff.Right * it.Side
+		look = eff.Dir
 	elseif it.Mode == "Wind" then
 		local c = eff.T[it.Ally] or eff.S
 		local a = u * TAU * 1.5 + it.Ally
@@ -2074,7 +2118,7 @@ local function addItem(eff, it)
 	return it
 end
 
-local function addSolid(eff, key, it)
+local function addSolid(eff, key, it) -- (BITE.Solid too)
 	if eff.Cores >= AttackFx.MAX_CORES then
 		return nil
 	end
@@ -2096,6 +2140,8 @@ local function addSolid(eff, key, it)
 	it.T1 = min(it.T1 or eff.TailAt, it.Lingers and eff.EndRel or eff.TailAt) -- (a held piece: an aura's ring)
 	return addItem(eff, it)
 end
+
+BITE.Solid, BITE.Rise = addSolid, MOVE.Rise
 
 -- the core of the recipe, by its Path
 local function buildCore(eff)
@@ -2144,7 +2190,7 @@ local function buildCore(eff)
 			main.Trans = max(main.Trans, 0.3)
 			addSolid(eff, key, look({ Move = MOVE.Swipe, T0 = T.Release, T1 = t1, Color = core.InnerColor, Material = Enum.Material.Neon, Trans = 0, Shift = false, Shape = V3(0.8, 0.6, 0.55) }))
 		end
-		if core.Upgraded then -- band 3+: a second blade, mirrored and a beat late
+		if core.Upgraded and not eff.Thin then -- band 3+: a second blade, mirrored and a beat late (not in a crowd)
 			addSolid(eff, key, look({ Move = MOVE.Swipe, T0 = T.Release, T1 = t1 + 0.06, Delay = 0.06, Mirror = true, Tilt = -0.55, S = S * 0.85, Color = core.RimColor or core.InnerColor or core.Color }))
 		end
 	elseif path == "Ground" then
@@ -2153,6 +2199,10 @@ local function buildCore(eff)
 			return
 		end
 		local n = min(6, finite(core.Count) and core.Count or 1)
+		if eff.Bitten then
+			BITE.Spikes(eff, key, look, n)
+			return
+		end
 		local around = (key == "vfx_root") or n == 1
 		local travel = max(0.05, T.Impact - T.Travel)
 		for i = 1, n do
@@ -2358,7 +2408,7 @@ end
 -- one of the effect's emitter slots
 local function chargeDropped(eff, layer)
 	return (layer.Beat or "Impact") == "Charge" and layer.At == "Source" and not layer.Alive and layer.Kind ~= "Decal"
-		and eff.Times.Release <= 0.02
+		and (eff.Times.Release <= 0.02 or (eff.Bitten and eff.RunRel < K.BITE_CHARGE_MIN) or false)
 end
 
 local function resetEmitter(em)
@@ -2636,6 +2686,9 @@ local function addEmitterLayer(eff, layer)
 			return -- no charge shown (shortened to fit the event)
 		end
 		mode, preset = "Stream", "Gather"
+		if eff.Bitten then
+			t1 = min(t1, eff.RunRel) -- (a bite gathers while it rocks back, not on the run)
+		end
 	elseif beat == "Charge" and at == "Above" then
 		-- (Task 11d, Studio round 3, S3: streaming only through the charge, its last puffs faded out by ~1.3 s and the zone
 		-- was empty by the hit: the generic Storm read as nothing at 1.4 s) the cloud keeps forming until the impact, so it
@@ -2654,6 +2707,9 @@ local function addEmitterLayer(eff, layer)
 		mode, preset, at, t1 = "Stream", "Fall", "Above", T.Impact + 0.05
 	elseif beat == "Travel" and at == "Core" then
 		mode, preset = "Stream", "Trail"
+		if eff.Bitten then -- (hc-melee-fix F4) off the running pet, from its first step to the bite
+			at, t0, t1 = "Back", eff.RunRel, T.Impact
+		end
 	elseif layer.Id == "Slash" then
 		preset = "Slash"
 		if eff.Path == "Swipe" or eff.Path == "Ground" then
@@ -2779,6 +2835,9 @@ local function addTrailLayer(eff, layer)
 	if beat == "Travel" then
 		t1 = T.Impact
 	end
+	if eff.Bitten and layer.At == "Core" then
+		t0, t1 = eff.RunRel, T.Impact + 0.03
+	end
 	if layer.At == "Self" then -- (Task 10) the leap trails: from the take-off (the Strike starts at the release) to the landing
 		t0, t1 = min(t0, T.Release), T.Impact + 0.05
 	end
@@ -2790,7 +2849,7 @@ local function addTrailLayer(eff, layer)
 	else
 		local n = min(2, max(1, finite(layer.Afterimages) and layer.Afterimages or 1))
 		for i = 1, n do
-			list[#list + 1] = { Mode = (layer.At == "Self") and "Leap" or "Core", Side = (n == 1) and 0 or ((i == 1) and -0.35 or 0.35) * eff.Size }
+			list[#list + 1] = { Mode = (layer.At == "Self") and "Leap" or (eff.Bitten and "Back") or "Core", Side = (n == 1) and 0 or ((i == 1) and -0.35 or 0.35) * eff.Size }
 		end
 	end
 	local id = layer.Texture and dep("TextureIds")[layer.Texture]
@@ -2888,6 +2947,9 @@ local function addRingLayer(eff, layer)
 	local t0 = beatStart(eff, layer.Beat or "Impact") + (finite(layer.Delay) and layer.Delay or 0)
 	local flatRing = key == "vfx_ring"
 	local anchor = (layer.At == "Self") and "Self" or ((layer.At == "Source") and "Source" or "Hit")
+	if eff.Bitten and layer.At == "Ground" then
+		anchor = "Foot"
+	end
 	if layer.Pop == true then -- a quick ball popping out at the anchor and fading (the ranged impact's fireball, note (b))
 		addSolid(eff, key, {
 			Layer = layer, Move = MOVE.Ring, Anchor = anchor, Color = layer.Color, Material = Enum.Material.Neon,
@@ -2980,7 +3042,12 @@ local function addMeshLayer(eff, layer)
 		for i = 1, n do
 			local a = (i - 1) / n * TAU + hash(i, 41) * 0.6
 			local rad = (n == 1) and 0 or 1.1 * eff.Size
-			local it = { Layer = layer, Color = c, S = S, Anchor = anchor, OffR = cos(a) * rad, OffD = sin(a) * rad, T0 = t0, Trans = trans }
+			local lean = V3(-sin(a), 0, cos(a))
+			if eff.Bitten then -- (hc-melee-fix: round the enemy's feet, its biter's side left open; they lay under the biter's chin)
+				a = BITE.Arc((i - 0.5) / n * TAU)
+				lean = -UP:Cross(eff.Right * cos(a) + eff.Dir * sin(a))
+			end
+			local it = { Layer = layer, Color = c, S = S, Anchor = eff.Bitten and "Foot" or anchor, OffR = cos(a) * rad, OffD = sin(a) * rad, T0 = t0, Trans = trans, Stay = eff.Bitten }
 			if layer.Alive and m == "Melt" then
 				it.Move, it.Material, it.Trans, it.T1 = MOVE.Melt, Enum.Material.Glass, 0.15, min(eff.TailAt, t0 + (finite(layer.Seconds) and layer.Seconds or 1))
 				it.Rot = CFrame.Angles(pi / 2 - 0.2, hash(i, 42) * TAU, 0)
@@ -2994,7 +3061,7 @@ local function addMeshLayer(eff, layer)
 				it.TR = t0 + 0.04 * (i - 1)
 				it.TS = (layer.Alive and t0 + (finite(layer.Seconds) and layer.Seconds or 0.6) * 0.6) or (T.Linger + (eff.TailAt - T.Linger) * 0.3)
 				it.T1 = min(eff.TailAt, layer.Alive and t0 + (finite(layer.Seconds) and layer.Seconds or 0.6) or eff.TailAt)
-				it.Rot = CFrame.fromAxisAngle(V3(-sin(a), 0, cos(a)), (m == "Wrap") and -0.5 or -0.2) * CFrame.Angles(0, hash(i, 47) * TAU, 0)
+				it.Rot = CFrame.fromAxisAngle(lean, (m == "Wrap") and -0.5 or -0.2) * CFrame.Angles(0, hash(i, 47) * TAU, 0)
 			end
 			addSolid(eff, key, it)
 		end
@@ -4678,6 +4745,10 @@ local function solve(d, now, F, dt)
 		lx, lz = lx / n, lz / n
 	end
 	d.HitX, d.HitZ = tx + dx * skin, tz + dz * skin
+	-- (F5) the bite's effects: the way it goes, how deep the body is behind its skin, its height and its head's
+	d.HitDX, d.HitDZ, d.Deep = -dx, -dz, skin
+	d.HitTop = rec and ty + rec.Top * sc or nil
+	d.HitY = d.HitTop and max(d.Ground + 0.2, min(d.MouthY, d.HitTop - 0.15 * (rec.Top - rec.Y0) * sc)) or d.MouthY
 	-- (the face is ahead of the root along its look, the skin along the line between the two)
 	local ahead = d.MouthF
 	local x, z = tx + dx * (stand - ahead) - lx * ahead, tz + dz * (stand - ahead) - lz * ahead
@@ -5003,7 +5074,165 @@ function AttackFx.BiteAt(unit)
 	if not d or not d.HitX or dashState(entry, now) ~= "in" then
 		return nil
 	end
-	return V3(d.HitX, d.MouthY, d.HitZ), d.LandAt
+	return V3(d.HitX, d.HitY or d.MouthY, d.HitZ), d.LandAt
+end
+
+----------------------------------------------------------------------
+-- (hc-melee-fix, PLAN_melee1.md F4 and F5) A BITE'S EFFECTS. "The claws start 0.3 s before the bite, the run 0.2 s": the swing ran on
+-- the clock of the old leap and stood on the enemy (the ice spikes on the whole way to it, sliding along) before the pet had moved. A
+-- dashed bite's effect (eff.Bitten) reads the dash: it lands when the mouth does, where the mouth does, and stays there.
+--   eff.Hit     the mouth on the enemy's skin (followed until the bite, then still: the pets go on, the marks do not)
+--   eff.Foot    the enemy's feet behind it: the floor marks, the spikes, the roots
+--   eff.Mouth / eff.Back   the running pet's own mouth and rump (the charge glow; the trail and the afterimages)
+----------------------------------------------------------------------
+-- the dash whose bite lands at `due` -> its record | nil
+function BITE.Of(unit, due, now, slack) -- (slack: s off `due` it may land)
+	-- (the newest first: a bite called while the pet still hops home has not begun to play)
+	local entry = unit ~= nil and St.poses[unit] or nil
+	for _ = 1, 4 do
+		local d = entry and entry.Dash
+		if d and d.HitX and abs(d.LandAt - due) <= (slack or 0.15) and now < d.LandAt + 0.5 then
+			return d
+		end
+		entry = entry and entry.Prev
+	end
+	return nil
+end
+
+-- an angle round the enemy, its biter's side left open: 0 .. TAU -> from its right hand round behind it to its left
+function BITE.Arc(a)
+	return -0.26 + (a % TAU) / TAU * (pi + 0.52)
+end
+
+function BITE.Round(eff, c, a, r)
+	a = BITE.Arc(a)
+	return c + eff.Right * (cos(a) * r) + eff.Dir * (sin(a) * r)
+end
+
+-- once a frame, in refresh's place
+function BITE.Refresh(eff)
+	local src = eff.Src
+	local m = src.Model
+	local cf = nil
+	if m and m.Parent then
+		local ok, c = pcall(m.GetPivot, m)
+		cf = (ok and typeof(c) == "CFrame") and c or nil
+	end
+	if cf then
+		src.Last = cf.Position
+		eff.S = cf.Position
+	else
+		eff.S = pointOf(src) or eff.S
+	end
+	if eff.Landed then
+		return
+	end
+	local d = eff.Dash
+	local hit, dir, deep, top = eff.Hit, eff.Dir, eff.Deep or 0, nil
+	if d and d.LandAt == eff.DashLand then
+		hit, dir, deep, top = V3(d.HitX, d.HitY, d.HitZ), V3(d.HitDX, 0, d.HitDZ), d.Deep, d.HitTop
+	elseif not hit then -- (no dash to read: the enemy's near edge at the biter's height)
+		local side = eff.Targets[1]
+		local p = side and aimOf(side)
+		hit = side and AttackFx.BitePoint(src, side) or p or (eff.S + eff.Dir * 8)
+		if p then
+			local w = flat(p - eff.S)
+			dir = w.Magnitude > 0.2 and w.Unit or dir
+			deep = max(0, flat(p - hit).Magnitude)
+		end
+	end
+	if eff.Miss and hit ~= eff.Hit then
+		hit = hit + dir * 2.5 + dir:Cross(UP) * 1.2 -- a miss lands beside the target
+	elseif hit ~= eff.Hit then
+		hit = hit + dir * K.BITE_IN
+	end
+	eff.Dir, eff.Right, eff.Deep = dir, dir:Cross(UP), deep
+	eff.Hit, eff.Over, eff.Lifted, eff.CorePos = hit, hit, false, hit
+	eff.Foot = hit + dir * min(deep, K.FOOT[1] + K.FOOT[2] * eff.Size)
+	-- the claws cross it a little over the mouth, seen over the biter's head, never over its own
+	eff.ClawUp = min(0.9 * eff.Size, max(0.1, (top or hit.Y + 1) - hit.Y - 0.2))
+	eff.T[1] = hit
+	local rec, PBody = bodyOf(m)
+	if cf and rec then
+		local sc = rec.Scale
+		if not eff.MouthAt then
+			local f, up = PBody.Mouth(rec, CFrame.new())
+			local mid = rec.Y0 + 0.45 * (rec.Top - rec.Y0)
+			eff.MouthAt, eff.BackAt = V3(0, up, -f), V3(0, mid, PBody.Near(rec, 0, mid, 0.3 / sc))
+		end
+		eff.Mouth = cf * (eff.MouthAt * sc)
+		eff.Back = cf * (eff.BackAt * sc)
+	else
+		eff.Mouth = eff.S + dir * (K.MOUTH * eff.Size) + UP * 0.25
+		eff.Back = eff.S - dir * (0.5 * eff.Size)
+	end
+	if eff.LastNow and eff.LastNow >= eff.Start + eff.Times.Impact then
+		eff.Landed = true
+	end
+end
+
+-- the ground elements' spikes / roots of a bite: out of the floor round the enemy as the teeth close, the first pair beside it, the
+-- last behind it, leaning away
+function BITE.Spikes(eff, key, look, n)
+	local T = eff.Times
+	if eff.Thin then
+		n = min(n, eff.Mine and K.CROWD_CORES.Mine or K.CROWD_CORES.Other)
+	end
+	local side = eff.Targets[1]
+	local rec = side and bodyOf(side.Model)
+	local rad = max(0.9 * eff.Size, min(1.5 * eff.Size, rec and rec.X * rec.Scale + 0.2 or 0))
+	local pairs_ = floor(n / 2)
+	local root = key == "vfx_root"
+	for i = 1, n do
+		local k = floor((i + 1) / 2) -- its pair; an odd last one stands straight behind the enemy
+		local share = (pairs_ > 1 or n % 2 == 1) and (k - 1) / max(1, (n % 2 == 1) and pairs_ or pairs_ - 1) or 0
+		local deg = (n % 2 == 1 and i == n) and 0 or K.SPIKE_SIDE[1] + (K.SPIKE_SIDE[2] - K.SPIKE_SIDE[1]) * share
+		local a = math.rad(deg) * ((i % 2 == 0) and -1 or 1)
+		local out = eff.Right * sin(a) + eff.Dir * cos(a)
+		local tr = max(0, T.Impact - K.SPIKE_LEAD + K.SPIKE_STEP * share)
+		local it = look({ Move = BITE.Rise, T0 = tr, TR = tr, TS = T.Linger + (eff.TailAt - T.Linger) * 0.3, T1 = eff.TailAt, Anchor = "Foot", OffR = sin(a) * rad, OffD = cos(a) * rad, Stay = true })
+		local wob = (n > 1 and not root) and (hash(i, 23) - 0.5) * 0.2 or 0
+		it.Rot = CFrame.fromAxisAngle(UP:Cross(out), (root and 0.35 or K.SPIKE_LEAN) + wob) * CFrame.Angles(0, hash(i, 24) * TAU, 0)
+		BITE.Solid(eff, key, it)
+	end
+end
+
+-- a crowd bites one enemy: the layers this bite keeps, best first, for the pieces its core leaves
+function BITE.Thin(eff, layers)
+	if eff.Recipe.Attack ~= "Melee" then -- (a shot keeps its pieces: it must be seen crossing; another pet's lays no floor mark)
+		local out = {}
+		for _, layer in ipairs(layers) do
+			if eff.Mine or not (layer.Kind == "Decal" and type(layer.Texture) ~= "string") then
+				out[#out + 1] = layer
+			end
+		end
+		return out
+	end
+	local left = (eff.Mine and K.CROWD_PIECES.Mine or K.CROWD_PIECES.Other) - #eff.Items
+	local list = {}
+	for i, layer in ipairs(layers) do
+		local light, mark = layer.Kind == "Light", layer.Kind == "Decal" and type(layer.Texture) ~= "string"
+		local rank = K.CROWD_RANK[layer.Id] or (((layer.Kind == "Emitter" or layer.Kind == "Decal") and layer.Beat == "Impact") and 6) or nil
+		if rank and (eff.Mine or not (light or mark or layer.Id == "Trail")) and not (mark and layer.Id ~= "GroundGlow") then
+			list[#list + 1] = { L = layer, R = rank, I = i }
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.R ~= b.R then
+			return a.R < b.R
+		end
+		return a.I < b.I
+	end)
+	local keep, out = {}, {}
+	for i = 1, min(#list, max(0, left)) do
+		keep[list[i].L] = true
+	end
+	for _, layer in ipairs(layers) do
+		if keep[layer] then
+			out[#out + 1] = layer
+		end
+	end
+	return out
 end
 
 function AttackFx.Play(ctx)
@@ -5067,6 +5296,16 @@ function AttackFx.Play(ctx)
 		end
 		-- (battle-feel T3) a taken-over charge with a LateMax (a cast-driven Special) gets its travel back (fitTimes)
 		local start, C, R, Tr, late = fitTimes(r.Beats, now, ctx.DueAt, (not isPre) and ctx.LateMax or nil, pre and pre.Start or nil)
+		-- (hc-melee-fix F4) a dashed bite: the claws, the arc and the burst go by the dash's clock, all the wait before them is the pet's
+		local bitten = ctx.Dashed == true and r.Attack == "Melee" and finite(ctx.DueAt)
+		local bite = bitten and BITE.Of(src.Unit, ctx.DueAt, now) or nil
+		if bitten then
+			local left = max(0, (bite and bite.LandAt or ctx.DueAt) - now)
+			start, late = now, 0
+			Tr = min(left, K.BITE_TRAVEL)
+			R = min(left - Tr, K.CLAW_LEAD - K.BITE_TRAVEL)
+			C = left - Tr - R
+		end
 		ctx.ImpactLate = late
 		local Imp, L = r.Beats.Impact or 0.15, r.Beats.Linger or 0.5
 		local aliveSecs = (type(r.Alive) == "table" and finite(r.Alive.Seconds)) and r.Alive.Seconds or 0
@@ -5082,6 +5321,11 @@ function AttackFx.Play(ctx)
 			ctx.ImpactLate = 0
 			T = { Charge = 0, Release = K.PRE_HOLD, Travel = K.PRE_HOLD, Impact = K.PRE_HOLD + 10, Linger = K.PRE_HOLD + 10 }
 			endRel = K.PRE_HOLD + 0.5
+		end
+		-- (hc-melee-fix F10, G6: "19 large floor marks and 65 pieces at once") a crowd at one enemy: every basic hit draws its main pieces only
+		local thin = (r.Attack == "Melee" or r.Attack == "Ranged") and finite(ctx.Crowd) and ctx.Crowd >= K.CROWD
+		if thin then
+			afterglow = min(afterglow, K.CROWD_GLOW)
 		end
 		local area = (r.Attack == "Element") and (r.Shape or "Cone") or nil
 		if r.Twist and not r.Shape then
@@ -5137,6 +5381,8 @@ function AttackFx.Play(ctx)
 			-- (battle-feel T1) a bite lands on a big body's near edge; the floor every ground layer stands on
 			Bite = (r.Attack == "Melee" or (r.Attack == "Special" and ctx.Kind == "Pounce")) or nil,
 			FloorY = finite(ctx.Ground) and ctx.Ground or (src.Last.Y - drop),
+			Bitten = bitten or nil, Dash = bite, DashLand = bite and bite.LandAt or nil, Thin = thin or nil,
+			RunRel = bitten and max(0, bite and bite.RunAt - now or T.Release) or nil, -- (when its run starts)
 			Dashed = (ctx.Dashed == true and (r.Attack == "Melee" or r.Attack == "Element")) or nil, -- (battle-feel T2) the bite's pose is AttackFx.Dash's (feel-balance: an Element's too)
 			-- (Pitch 2 item 5, look review r2 major 1) a twist that re-hits the pet at From (a Double strike's extra hit: its
 			-- sparks are on the victim) at this power (0 .. 2): its Hurt (schedulePoses)
@@ -5144,6 +5390,10 @@ function AttackFx.Play(ctx)
 		}
 		for i, side in ipairs(targets) do
 			eff.T[i] = side.Last
+		end
+		if r.Twist and ctx.Biter ~= nil then -- (hc-melee-fix F5) a Double strike's sparks are at the teeth that struck, not in the middle of the struck
+			local d = BITE.Of(ctx.Biter, finite(ctx.DueAt) and ctx.DueAt or now, now, 0.4)
+			eff.Spot = d and V3(d.HitX + d.HitDX * K.BITE_IN, d.HitY, d.HitZ + d.HitDZ * K.BITE_IN) or nil
 		end
 		refresh(eff)
 		if targets[1] and not isPre then
@@ -5200,6 +5450,9 @@ function AttackFx.Play(ctx)
 			a.At = (eff.Path == "Self" or eff.Path == "Allies") and "Self" or "Target"
 			layers[#layers + 1] = a
 		end
+		if thin then
+			layers = BITE.Thin(eff, layers)
+		end
 		local cap = AttackFx.MAX_EMITTERS[quality] or 6
 		if isPre then
 			cap = cap - 1 -- (room for the shards if it shatters)
@@ -5236,7 +5489,7 @@ function AttackFx.Play(ctx)
 		for i = 1, min(cap, #ranked) do
 			allowed[ranked[i].L] = true
 		end
-		local beams = beamBudget(layers, AttackFx.MAX_BEAMS) -- (the alive detail first, the ladder's arcs last)
+		local beams = beamBudget(layers, (thin and r.Attack == "Melee") and 1 or AttackFx.MAX_BEAMS) -- (the alive detail first, the ladder's arcs last)
 		for _, layer in ipairs(layers) do
 			if not isEmitter(layer) or allowed[layer] then
 				addLayer(eff, layer, beams)

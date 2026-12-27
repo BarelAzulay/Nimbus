@@ -502,7 +502,7 @@ local function fight(o)
 			if e.attack == "Melee" and not e.twist and e.ok and e.due and u and u.last and u.last.t == now and now <= e.due + 0.6 then
 				for _, x in ipairs(e.items) do
 					local it, kit = x.it, x.it.Kit
-					x.rides = x.kind == "Trail"
+					x.rides = x.kind == "Trail" or (x.kind == "Emitter" and x.id == "Trail")
 					if kit then
 						if x.kind == "Solid" and kit.Root.Transparency < 0.97 then
 							see(e, x, kit.Root.CFrame.Position, now, u)
@@ -520,9 +520,6 @@ local function fight(o)
 								local m = log.emits[q]
 								if m.em == kit.Em then
 									local was = x.first
-									if x.id == "Trail" then
-										x.rides = true
-									end
 									see(e, x, m.at, now, u)
 									x.fired = x.fired or m.t
 									if not was then
@@ -1221,8 +1218,9 @@ S.hc_mf_fx_bite = guarded("hc_mf_fx_bite", function()
 				local near, at = huge, nil
 				for _, e in ipairs(log.emits) do
 					if ems[e.em] and abs(e.t - d.land) <= 0.1 then
+						-- (the burst = what flies on the bite; the slash arc is born up to 0.12 s before it)
 						local r = (e.at - d.mouth).Magnitude
-						if r < near then
+						if r < near and abs(e.t - d.land) <= 0.03 + 1 / log.fps then
 							near, at = r, e
 						end
 						for _, b in ipairs(d.boxes) do
@@ -1236,7 +1234,7 @@ S.hc_mf_fx_bite = guarded("hc_mf_fx_bite", function()
 				end
 				off = off + (near > 1 and 1 or 0)
 				worst = max(worst, near < huge and near or 0)
-				late = late + ((at and abs(at.t - d.land) > 0.03 + 1 / log.fps) and 1 or 0)
+				late = late + (at and 0 or 1)
 			end
 		end
 	end
@@ -1372,18 +1370,22 @@ S.hc_mf_fx_hp = guarded("hc_mf_fx_hp", function()
 		end
 	end
 	list[#list + 1] = CROWD
-	local n, bad, worst, crowd, up = 0, 0, 0, 0, 0
+	local n, bad, worst, crowd, up, line = 0, 0, 0, 0, 0, {}
 	for _, o in ipairs(list) do
 		local log = fight(o)
 		for _, u in pairs(log.units) do
 			local prev = nil
 			for _, f in ipairs(u.frames) do
-				if prev and f.hp < prev - 1e-6 then
+				-- (not the harness's own first value, 1 000 000 to 900 000; not a rounding step of 1 of the wire's whole numbers)
+				if prev and f.hp < prev - 1.5 and f.t - u.frames[1].t > 0.3 then
 					local best = fromBite(log, u.id, f.t)
 					if best < huge then
 						n, crowd = n + 1, crowd + (o == CROWD and 1 or 0)
 						bad = bad + (abs(best) > 0.05 + 1 / log.fps and 1 or 0)
 						worst = abs(best) > abs(worst) and best or worst
+						if abs(best) > 0.05 + 1 / log.fps and #line < 12 then
+							line[#line + 1] = fmt("%s u%d%s %.0f>%.0f at %.2f (%+.2f)", o.tag, u.id, u.mine and " mine" or "", prev, f.hp, f.t - u.frames[1].t, best)
+						end
 					end
 				elseif prev and f.hp > prev + 1e-6 then
 					-- (nothing heals in these fights but the harness, which keeps everybody over 900 000: a bar that waits never jumps up)
@@ -1394,7 +1396,7 @@ S.hc_mf_fx_hp = guarded("hc_mf_fx_hp", function()
 		end
 	end
 	T.info("mf fx hp", fmt("%d falls of a drawn HP (%d of a boss under eight pets), %d not on a bite, worst %+.2f s", n, crowd, bad, worst))
-	T.check(n >= 10 and crowd >= 10 and bad == 0, "mf fx hp: G5 a drawn HP falls within 0.05 s of the bite", fmt("%d of %d, worst %+.2f s", bad, n, worst))
+	T.check(n >= 10 and crowd >= 10 and bad == 0, "mf fx hp: G5 a drawn HP falls within 0.05 s of the bite", fmt("%d of %d, worst %+.2f s: %s", bad, n, worst, table.concat(line, "; ")))
 	T.check(up == 0, "mf fx hp: ... and never stands over its full HP while it waits", tostring(up))
 end)
 
