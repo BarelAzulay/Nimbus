@@ -5545,7 +5545,9 @@ RaycastResultMT.__index = function(_, k)
 	error(tostring(k) .. " is not a valid member of RaycastResult", 2)
 end
 
-local function raycast(origin, direction, params)
+-- (ball: Spherecast's radius; a part grown by it on every side, a little more than the real ball at corners; the parts it
+-- starts in are not seen, as in Roblox; Distance = how far the ball travels)
+local function raycast(origin, direction, params, ball)
 	if typeof(origin) ~= "Vector3" then
 		error("invalid argument #1 to 'Raycast' (Vector3 expected, got " .. typeof(origin) .. ")", 3)
 	end
@@ -5565,7 +5567,8 @@ local function raycast(origin, direction, params)
 			local d = c:VectorToObjectSpace(direction)
 			local tmin, tmax = 0, 1
 			local axisHit, sgn = nil, 1
-			local hs = { s.X / 2, s.Y / 2, s.Z / 2 }
+			local grow = ball or 0
+			local hs = { s.X / 2 + grow, s.Y / 2 + grow, s.Z / 2 + grow }
 			local oo = { o.X, o.Y, o.Z }
 			local dd = { d.X, d.Y, d.Z }
 			local ok = true
@@ -5610,7 +5613,7 @@ local function raycast(origin, direction, params)
 	end
 	return setmetatable({
 		Instance = best,
-		Position = origin + direction * bestT,
+		Position = origin + direction * bestT - bestN * (ball or 0),
 		Normal = bestN,
 		Material = best[STATE].props.Material or enumItem("Material", "Plastic"),
 		Distance = bestT * direction.Magnitude,
@@ -5861,6 +5864,12 @@ service("Workspace", {
 		end,
 		Raycast = function(self, origin, direction, params)
 			return Mock._spatial.raycast(origin, direction, params)
+		end,
+		Spherecast = function(self, position, radius, direction, params)
+			if type(radius) ~= "number" or radius <= 0 or radius > 256 then
+				error("invalid argument #2 to 'Spherecast' (a radius up to 256 expected)", 2)
+			end
+			return Mock._spatial.raycast(position, direction, params, radius)
 		end,
 		GetServerTimeNow = function()
 			return EPOCH + Clock.now
