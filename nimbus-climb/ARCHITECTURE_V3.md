@@ -262,7 +262,7 @@ TutorialSteps.Steps = {
   colours, fountains. Use part materials (Grass, Cobblestone, Brick, WoodPlanks, Slate, Sand, Fabric) — no more flat
   SmoothPlastic everywhere.
 * **More colour:** flowers, banners, roofs, awnings, coloured stones; still calm, not neon-blinding.
-* **Home plots (phase-2 ready):** the 16 spots become larger home plots on `Config.Lobby.SpotRingRadius` with a flat
+* **Home plots (phase-2 ready):** the spots (16 then, 12 since ring12, see 6.1) become larger home plots on `Config.Lobby.SpotRingRadius` with a flat
   `Config.Lobby.PlotSize`-square grass yard (fence posts, a gate facing the ring road, a mailbox nameplate, the pet
   podium) — the yard centre stays EMPTY and flat for the phase-2 home. Keep `SpotInfo` fields and add
   `SpotInfo.PlotCFrame` (centre of the flat yard surface, facing the gate) and `SpotInfo.PlotSize`.
@@ -1533,8 +1533,8 @@ Every action: type / range / NaN checks, a per-action cooldown and the shared pe
 | Follower models | 3 x High 350 | own evolved Low <= 380 / 520; others' evolved Low within 40 studs, max 6 | PetController; contract.json `petEvoLow / petEvo2Low` |
 | Home portal | - | <= 30 client parts per portal, drawn within 150 studs, 0 server parts | HomePortalFx |
 | Pet cards | - | BillboardGuis: 3 own + <= 12 others' + home pets within 40 studs; one per battle unit (raids ~64; only own units get the 4-row card) | pixel sizes, event-driven writes |
-| Server CPU | 1 s income tick | + 0.25 s scoop loop (16 plots x <= 13 piles), 0.2 s portal loop (<= 16), 1 s training tick, one BattleSim per ring run (like a trial) | no per-frame server loops |
-| Network per client | - | `CoinPiles` ~0.2 writes/s x ~60 B per plot (< 0.3 KB/s with 16 plots); `CollectorCash` / `IncomePerSecond` <= 1 write/s per plot (as today); `GardenInfo` / `TrainingPets` / `EquippedInfo` on change; a ring = a trial-sized stream (~10 snapshots/s, a few KB/s) + one Start (2-4 KB) per round; ProfileSync stays <= 4/s (scoops use AddCash only; "Level up" is one request and one snapshot; a ring win grants XP to 3-4 keys -> one coalesced snapshot) | `p3bs_net`, the new `p4garden_net` check |
+| Server CPU | 1 s income tick | + 0.25 s scoop loop (12 plots x <= 13 piles), 0.2 s portal loop (<= 12), 1 s training tick, one BattleSim per ring run (like a trial) | no per-frame server loops |
+| Network per client | - | `CoinPiles` ~0.2 writes/s x ~60 B per plot (< 0.3 KB/s with 12 plots); `CollectorCash` / `IncomePerSecond` <= 1 write/s per plot (as today); `GardenInfo` / `TrainingPets` / `EquippedInfo` on change; a ring = a trial-sized stream (~10 snapshots/s, a few KB/s) + one Start (2-4 KB) per round; ProfileSync stays <= 4/s (scoops use AddCash only; "Level up" is one request and one snapshot; a ring win grants XP to 3-4 keys -> one coalesced snapshot) | `p3bs_net`, the new `p4garden_net` check |
 | DataStore | autosave cadence | unchanged; + <= ~12 KB worst case | additive fields |
 | Lua locals (limit 200) | DataService 157, PetCareService 146, TycoonService 127, BattleService 134, MenuController 184, ArenaBuilder 180, HudController 155, HomeFx 152 | each file + at most 3 | ONE helper table per file (`P4` in DataService, `Coins` / `Portal` in TycoonService, `Care` in PetCareService, `RingRun` in BattleService); every new window in `CareController`; HudController untouched; engineers re-run `count_locals.py` before handing in |
 
@@ -1845,7 +1845,7 @@ The player's words are requirements. Everything else below was decided so a kid 
 | 11 | "Big pets touch each other while following; follow without fusing, less attached to the player" | `PetController.FormationFor(widths)`: slots from the measured model width, a 1.2-stud camera channel, a V for 3, softer filter + a 2-pass separation (prototype: gaps >= 0.4 studs in every manoeuvre, never ahead) (3.8) |
 | 12 | "A sky like 23.png" | Blender skybox (6 x 1024 px, committed as `branding/sky/*.png`), the owner pastes 6 asset ids into `Config.Sky.Faces`; until then a tinted fallback (Atmosphere + pink Clouds + lavender ambient + 3000 stars) (6.5) |
 | 13 | "More stamina" | `Config.Physics`: MaxStamina 100 -> **150**, regen 22 -> **45**/s (the bar refills in 3.3 s instead of 4.5), 4 dashes from full, dash ticks on the HUD bar (3.9) |
-| 14 | "A bigger lobby" | Plaza radius 110 -> **150** (x1.81 area), homes ring 300 -> **340** (bridges keep 130), shop at 196 (6.2) |
+| 14 | "A bigger lobby" | Plaza radius 110 -> **150** (x1.81 area), homes ring 300 -> **340** (bridges keep 130), shop at 196 (6.2). Since ring12 (owner decisions 77 / 80, 2026-12-27): 12 homes on a ring of **300** |
 | 15 | "A loading screen" | `src/first/LoadingScreen.client.lua` (ReplicatedFirst): 5 real progress stages, tips, SKIP after 6 s (7.1) |
 | 16 | "A menu for the game (main menu before playing)" | The loading screen, then the main menu BEFORE the character spawns: the server keeps `CharacterAutoLoads = false` and spawns on the `MenuPlay` remote (90 s fallback); Scriptable camera over the Gate Court, PLAY / SETTINGS (music, sfx, graphics, shake, saved in `Profile.Settings`) / UPDATES; the tutorial waits for PLAY (7.2) |
 | 17 | "NEW BATTLE SYSTEM (24.png): team of 3, fight with 1 FIGHTER (attack / element / special / dash), 2 HELPERS with buffs; swap mid-fight; same system in Dungeon, Ring, duels, raids; the 4th team slot removed" | One `BattleSim` for every mode: the player's character is the fighter's body and moves at the fighter's battle speed (`MovementController.SetBattleSpeed`, so the server fighter always keeps up), server-authoritative hits with client-predicted motion, helpers = one BUFF button each + SWAP (10 s) + auto-swap on KO = 3 lives, NPC wind-ups the dash can dodge; HUD per 24.png; Teams = 3 keys (`P3.MAX_SLOTS 3`, the 4th key dropped from the preset, the pet stays owned) (section 4) |
@@ -2498,15 +2498,15 @@ brightness -20% saturation, Neon eyes in the element colour); enemies Low, <= 5 
 #### 6.1 `Config.Lobby` (lead W0) and the Gate Court (LobbyBuilder, W2)
 ```
 Config.Lobby = { Origin = Vector3.new(0, 300, 0), PlazaRadius = 150 (was 110), GateArcRadius = 118 (replaces PortalRingRadius 88),
-  GateStep = 14.5 (degrees: 29.8 studs), GateFacing = 90 (+Z; the spawn looks this way), SpotRingRadius = 340 (was 300: spoke bridges stay
-  130 studs), SpotCount = 16, PlotSize = 72 (unchanged, read by TycoonCatalog), ShopOffset = Vector3.new(0, 0, -196) (was -150), KillY = 100 }
+  GateStep = 14.5 (degrees: 29.8 studs), GateFacing = 90 (+Z; the spawn looks this way), SpotRingRadius = 300 (ring12, 2026-12-27;
+  Phase 5 had 340 with 16 homes), SpotCount = 12 (one home every 30 degrees, 4 spoke bridges), ZoneRadius = 246 (the street's inner edge), PlotSize = 72 (unchanged, read by TycoonCatalog), ShopOffset = Vector3.new(0, 0, -196) (was -150), KillY = 100 }
 ```
 Plaza (plaza-local, 0 = +X, 90 = +Z): spawn court r 0..34 (Slate tiles, Marble ring, a medallion with 6 arrows in the gate colours); the
 grand avenue to the court along 90 degrees (20 wide, Cobblestone, Brick kerbs, lamp posts every 16 studs, `Shadows = false`); the **Gate
 Court** sector 48..132 degrees, r 96..146, with a terrace (r 126..146), hedges, banners, two obelisks; gates left -> right **Home 53.75, Obby
 68.25, Dungeon 82.75, Ring 97.25, Arena 111.75, Altar 126.25** degrees, gate centre r 118, pad centre r 104, every gate faces the spawn; the
 shop boardwalk at 270 degrees; lawns at 0 / 180 with the 6 NPC spots on r 62..80 (>= 12 studs from any path centre); spokes unchanged
-(Cobblestone). Derived: `G.GardenR = 221`, the altar site, the arena distance (`SpotRingRadius + 40`). The six gates live in a Folder
+(Cobblestone). Derived: `G.GardenR = 201` (221 before ring12), the altar site, the arena distance (`SpotRingRadius + 40`). The six gates live in a Folder
 `workspace.NimbusLobby.Gates` (`LobbyInfo.GatesFolder`), built by their owners in `Build` order (C4). Removed: the portal promenade, the 5
 difficulty portals, the Trial / Ring patches, the rainbow arch (the welcome sign moves onto a stone arch over the avenue at r 40), the
 difficulty bunting; `L.PortalAngles / PortalStep / MidAngle / PromFrom / PromTo / TrialAngle / RingAngle`, `G.TrialHalf / PromIn / PromOut`,
@@ -2910,7 +2910,7 @@ Fixture tests: the lead freezes `tools/fixtures/DataService_phase4.lua` and `too
 | Arena island | <= 2800 (its portals moved to the court) | ArenaBuilder (`smoke_p3_arenaworld`) |
 | Home plot | <= 950 fully built; Farm 150, Garden 95, Fence 90, Fountain 80 (3.6) | HomeBuilder (`smoke_p2_homeworld`) |
 | Dungeon | templates <= 4,000 per style set in ServerStorage (bug #5: three sets c / b / a, <= ~12,000 in all, built at startup over ~51 frames); <= 950 live parts per run; `MAX_DUNGEONS 8` (12 only after the owner's MicroProfiler check; wave rooms 320 -> 260 via `Voxel` `MaxParts` is the next knob); a room parented in ONE step | DungeonBuilder (`p5dgn_world`) |
-| Client total (streaming is OFF: every client holds everything) | <= **45,000** BaseParts in Workspace worst case: lobby 8,000 + NPCs 2,600 + arena 2,800 + 16 plots x 950 + 8 runs x 950 + 2 ring pockets x 600 + the live obby course + tokens / coins; `p5world_client_total` boots the server world, builds 16 Sky Castle plots, 2 ring pockets and 8 dungeon runs (8 x 950 stand-in parts until W3, real runs after) and asserts the count, printing the breakdown | lead (`smoke_p5_world.lua`, worldlobby adds it in W2) |
+| Client total (streaming is OFF: every client holds everything) | <= **45,000** BaseParts in Workspace worst case: lobby 8,000 + NPCs 2,600 + arena 2,800 + 12 plots x 950 + 8 runs x 950 + 2 ring pockets x 600 + the live obby course + tokens / coins; `p5world_client_total` boots the server world, builds 12 Sky Castle plots, 2 ring pockets and 8 dungeon runs (8 x 950 stand-in parts until W3, real runs after) and asserts the count, printing the breakdown | lead (`smoke_p5_world.lua`, worldlobby adds it in W2) |
 | Client home | <= 12 roaming pets (own home evolved Low <= 380 / 520), <= 36 coins x 6 parts, puffs / berries <= 16 | HomeFx (`client_p5home_roam`) |
 | Battle units | own fighter High, helpers Low, enemies Low; raids ~25 units | BattleController |
 | Network | battle snapshots < 6 KB/s per client in a 16-raid (`p5battle_net16`); a 4-player dungeon room <= a 4-raid; `DungeonState` < 1 KB, <= 1/s; `CoinDrops` <= 0.5/s <= 400 B; `Berries` <= 2/s; ProfileSync <= 4/s | BattleService, DungeonService, TycoonService |
@@ -3259,7 +3259,7 @@ Amendments (lead; these win over the recipe):
 
 ### 6.5 Budgets
 recipe 4.2 table; plus the evolved auras count inside the evolved budget; busiest phone view <= 300k tris.
-W3 amendment (lead, from perf-plots): the busiest contract view (4 plots seen from the plaza, 340-stud ring) applies
+W3 amendment (lead, from perf-plots): the busiest contract view (4 plots seen from the plaza, 340-stud ring; ring12: 4 of 12 plots, 300-stud ring) applies
 the client plot LOD (HomeFx: High < 120 studs, `_low` keys 120-200, Far >= 200 keeps only the house + plot base on
 `_low`; 20-stud hysteresis, checked every 0.5 s) and must be <= 300k tris; the sampled cross-plaza phone view
 (113 degrees, any yaw) <= 320k. The old "400 parts" is replaced by <= 3000 MeshParts in view and <= 700 distinct

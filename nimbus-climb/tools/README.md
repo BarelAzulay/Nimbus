@@ -710,7 +710,7 @@ Classes: `calibration` (cal_axes + the test key prop_portal_reference), `pets`, 
 build with /tmp/claude-0/bpyenv/bin/python. Same input = same bytes and the same `contentHash`.
 
 **Budgets:** `python3 tools/mesh_budget.py` prints the triangle / MeshPart sum of a scene from the committed
-manifests (default: the busiest phone view, 16 players x 3 pets in the lobby + every gate / lobby key + 4 max-tier
+manifests (default: the busiest phone view, 12 players x 3 pets in the lobby + every gate / lobby key + 4 max-tier
 home plots, budget 300k triangles / 400 parts). `--keys` adds every key, `--scene <file.json>` sums another scene
 (for example `docs/phase6/review/home/plot_scene.json`), `--check` exits 1 when the scene is over its budget.
 

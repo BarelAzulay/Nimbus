@@ -1015,7 +1015,7 @@ local function scheduleWelcome(player)
 		elseif SpotService.FindFreeSpot(nil, nil) then
 			notify(player, "Pick a free home: press E at its gate!", "info", 6, WELCOME_OPTS)
 		else
-			notify(player, "Every home is taken right now.", "info", 6)
+			notify(player, Config.Lobby.SpotsFullText, "info", 6)
 		end
 	end)
 end
@@ -1116,7 +1116,7 @@ local function onGoToSpot(player)
 		return
 	end
 	if not spotOf[player] and not SpotService.SuggestSpot(player) then
-		notify(player, "Every home is taken right now.", "bad", 3)
+		notify(player, Config.Lobby.SpotsFullText, "bad", 4)
 		return
 	end
 	-- Phase 4: the Home tile opens the home portal (home, or toward a free gate); it teleports only when the
