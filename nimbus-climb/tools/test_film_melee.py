@@ -148,6 +148,17 @@ class Bites(unittest.TestCase):
         self.assertGreater(over, 2)
         self.assertEqual(FD.klass(None, False), "misses")
 
+    def test_nearest_is_told_at_the_height_both_have(self):
+        for near, want in ((-4, 3), (-1, 0), (0.5, -1.5)):
+            self.assertAlmostEqual(FD.nearest(self.cur(near), 1, 2, (0, -1)), want, places=5)
+        c = self.cur(-4)
+        crest = FD._tris_of("Block") * [1, 1, 3] + [0, 6, -1.5]  # over the enemy's head and 2 studs ahead of the nose: it touches nothing
+        c["parts"].append(dict(c["parts"][0], v=crest))
+        self.assertAlmostEqual(FD.nearest(c, 1, 2, (0, -1)), 3, places=5)
+        self.assertIsNone(FD.mesh_gap(c, 1, 2, (0, -1))[0])
+        c["parts"][1]["v"] = c["parts"][1]["v"] + [9, 0, 0]
+        self.assertIsNone(FD.nearest(c, 1, 2, (0, -1)))
+
     def test_classes_are_the_compare_tools(self):
         for g in (-0.76, -0.75, 0, 0.75, 0.76):
             self.assertEqual(FD.klass(g, False), FC.klass(dict(gap=g, through=False)))

@@ -36,6 +36,11 @@ SCENES = {
     "s3_big_heavy_45": dict(
         title="The big bear and the frog, from an angle", mode="Dungeon", my="sunbeam_bear", myEvo=2, level=20, floor=4,
         foe="puddle_frog", foeEvo=0, foeLevel=33, start=34, foeZ=-17, trainer=(15, 18), zoom=16, yaw=32, pitch=14, secs=7.0),
+    # (hc-melee-proto) a heavy pet at its full size, for the looks: in the Dungeon the newer builds draw pets smaller (decision 69), so "now"
+    # and the looks could not be compared there. A duel, the same size in every build; foeStill: the enemy does not bite back over the bite
+    "s3_heavy_duel_45": dict(
+        title="The big Sunbeam Bear at its full size, in a duel", mode="Duel", my="sunbeam_bear", myEvo=2, foe="biscuit_bear", foeEvo=0, foeLevel=100, foeStill=True,
+        start=34, foeZ=-17, trainer=(12, 14), zoom=15, yaw=48, pitch=8, secs=7.0),
     "s4_crowd": dict(
         STORM2, title="Eight pets on the Storm Titan at once", mode="Raid", boss="storm_titan",
         allies=[("maple_fox", 1), ("sunbeam_bear", 2), ("mallow_kitten", 1), ("aurora_fox", 2), ("biscuit_bear", 1),
@@ -73,7 +78,7 @@ SCENES = {
 PLAN = {
     1: ["s1_small_quick"],
     2: ["s2_big_titan_behind", "s2_big_titan_45", "s2_big_titan_30fps", "s2_big_titan_200ms"],
-    3: ["s3_big_heavy", "s3_big_heavy_45"],
+    3: ["s3_big_heavy", "s3_big_heavy_45", "s3_heavy_duel_45"],
     4: ["s4_crowd"],
     5: ["s5_flurry"],
     6: ["s6_double", "s6_thorns"],
@@ -104,6 +109,8 @@ def staged(o):
         out.append("the bear starts with a full special meter")
     else:
         out.append("no special moves")
+    if o.get("foeStill"):
+        out.append("the enemy's own bites are held back")
     if o.get("looks"):
         out.append("each bite wears the next element's effects (%s)" % ", ".join(e.lower() for e, _, _ in o["looks"]))
     return out

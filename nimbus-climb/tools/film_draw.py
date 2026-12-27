@@ -794,6 +794,38 @@ def mesh_gap(cur, me, foe, d):
     return best, float(nose[1] - t[..., 1].max())
 
 
+def nearest(cur, me, foe, d):
+    """(hc-melee-proto) how far apart the two bodies are along the attack line where they are nearest, at any height: level lines 0.25 stud
+    apart, across a mouth's width. minus = one in the other, None = no height has both. The bite of a big pet on a small one is told by
+    it: its crest is the front-most point and stands over the small one's head, its nose is on it"""
+    mine, his = body_of(cur, me), body_of(cur, foe)
+    if not mine or not his:
+        return None
+    d = np.array([d[0], 0.0, d[1]])
+    lat = np.cross(d, UP)
+    m, t = np.concatenate(mine), np.concatenate(his)
+    v = m.reshape(-1, 3)
+    nose = v[np.argmax(v @ d)]
+    best = None
+
+    def hits(tris, a, y):
+        x, h = (tris - nose) @ lat - a, tris[..., 1] - y
+        w0 = x[:, 1] * h[:, 2] - x[:, 2] * h[:, 1]
+        w1 = x[:, 2] * h[:, 0] - x[:, 0] * h[:, 2]
+        w2 = x[:, 0] * h[:, 1] - x[:, 1] * h[:, 0]
+        s = w0 + w1 + w2
+        k = (np.abs(s) > 1e-9) & (w0 * s >= 0) & (w1 * s >= 0) & (w2 * s >= 0)
+        z = (tris[k] - nose) @ d
+        return (w0[k] * z[:, 0] + w1[k] * z[:, 1] + w2[k] * z[:, 2]) / s[k]
+    for y in np.arange(max(v[:, 1].min(), t[..., 1].min()) + 0.13, min(v[:, 1].max(), t[..., 1].max()), 0.25):
+        for a in (-0.31, 0.01, 0.33):
+            f, g = hits(m, a, y), hits(t, a, y)
+            if len(f) and len(g):
+                z = float(g.min() - f.max())
+                best = z if best is None else min(best, z)
+    return best
+
+
 def klass(gap, through):
     """the plan's classes; "misses" = nothing of the enemy in front of the mouth at that height"""
     if through:
@@ -952,6 +984,9 @@ def draw(dump_path, base, src=ROOT, tag="now", gif=True, stills=None, stills_dir
                 if b["unit"] == uid and abs(b["t"] - cur["t"]) < 0.002:
                     b["mesh"], b["over"] = mesh_gap(cur, uid, film.model(b["to"]), b["dir"])
                     b["k"], b["box"] = klass(b["mesh"], b["through"]), klass(b["gap"], b["through"])
+                    b["near"] = nearest(cur, uid, film.model(b["to"]), b["dir"])
+                    if b["k"] in ("short", "misses") and klass(b["near"], False) == "touching":
+                        b["k"], b["mesh"] = "touching", b["near"]
                     if uid == me:
                         last = dict(t=cur["t"], k=b["k"], gap=b["mesh"] or 0, over=b["over"], double=film.server_hit(b["land"])[1])
         for uid, u in cur["u"].items():
@@ -1088,7 +1123,7 @@ def measure(film, feet, low, label):
             falls = []  # (in a crowd the bar falls for everybody's bites)
         fell = max([h0 - h1 for (_, h0), (t1, h1) in zip(hp, hp[1:]) if falls and abs(t1 - L - falls[0]) < 1e-6] or [0])
         rows.append(dict(
-            bite=round(L, 3), mesh=None if b.get("mesh") is None else round(b["mesh"], 2), mesh_class=b.get("k"), over_its_head=round(b["over"], 2) if b.get("over", 0) > 0 else None, box=round(b["gap"], 2), box_class=b.get("box"),
+            bite=round(L, 3), mesh=None if b.get("mesh") is None else round(b["mesh"], 2), mesh_class=b.get("k"), over_its_head=round(b["over"], 2) if b.get("over", 0) > 0 else None, nearest=None if b.get("near") is None else round(b["near"], 2), box=round(b["gap"], 2), box_class=b.get("box"),
             run=round(b["run"], 2), paws=round(b["paws"], 2), pose=b["pose"], caught_on_way_home=bool(dsh and dsh[-1]["state"] == "back"),
             run_starts=round(dsh[-1]["start"] - L, 3) if dsh else None, server_hit=round(srv - L, 3) if srv is not None else None,
             number=round(nums[0], 3) if nums else None, enemy_hp_falls=round(falls[0], 3) if falls else None,

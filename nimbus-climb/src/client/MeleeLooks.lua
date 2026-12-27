@@ -8,12 +8,14 @@
 -- The beats, L = the bite (PLAN 3.1: at most 0.30 s out, about 0.17 s at the enemy, 0.40 s home):
 --   Windup      L - 0.55 .. - 0.30   the load on the spot (my own pet: AttackFx foresees its next bite, PLAN 3.2)
 --   DashIn      L - 0.30 .. L        the way in, then the chomp (p DASH_RUN .. 1)
---   DashBack    L + 0.17 .. + 0.57   the way home; a quick pet's is shorter, so the landing at home can be the next load
+--   DashBack    L + 0.17 .. + 0.57   the way home (half-way by L + 0.40, PLAN 3.1); a quick pet's takes all the time there is up to
+--                                    0.05 s before its next run (0.28 s at least), so its landing at home IS the next load: no wait there
 --   DashSettle  a slow pet comes to rest at home;  DashLoad  a quick pet's landing IS the load of its next go;  DashRelax  no bite came
 --   DashBite / DashReady             the flurry (bites under Melee.FlurryBelow apart: the pet stays at the enemy)
 --
 -- `feet` (AttackFx): PetPoses' Down, Front, Hind, Dip and, for a look: Scale (world studs in a pose stud), Tall (the body's height,
--- world studs), Lift (pose studs: how high over its base the pet bites), Side (1 / -1, the other way each bite).
+-- world studs), Lift (pose studs: how high over its base the pet bites), Side (1 / -1, the other way each bite), Slam (deg: how far it
+-- comes down nose first: BITE.Stance), Quick (1: its landing at home is the next load).
 
 local MeleeLooks = {}
 
@@ -83,9 +85,10 @@ end
 ----------------------------------------------------------------------
 local B = {}
 
--- a hop's height in world studs: with its length and with the body (a kitten about 0.7, an evolved pet about 1.0)
+-- a hop's height in world studs: with its length and with the body (a kitten about 1.0, an evolved pet about 1.5: at the plan's 0.7 and
+-- 1.0 they hardly showed from behind)
 local function hopH(len, feet)
-	return clamp(0.32 + 0.05 * len + 0.06 * num(feet, "Tall", 3), 0.6, 1.3)
+	return clamp(0.5 + 0.06 * len + 0.08 * num(feet, "Tall", 3), 0.85, 1.7)
 end
 local function hops(reach, feet)
 	local far = reach * num(feet, "Scale", 1)
@@ -178,30 +181,31 @@ end
 
 function C.DashIn(f, p, _, _, reach, feet)
 	reach = reach or 1.5
-	local dip, lift = num(feet, "Dip", 0), num(feet, "Lift", 0)
-	local slam = lift > 0 and -12 or -23 - dip -- (up on a tall enemy its mouth leads, not its brow)
+	local dip, lift, side = num(feet, "Dip", 0), num(feet, "Lift", 0), num(feet, "Side", 1)
+	local slam = lift > 0 and -12 or -num(feet, "Slam", 23) - dip -- (up on a tall enemy its mouth leads, not its brow)
 	local u = seg(p, 0, RUN)
 	if p < RUN then
 		f.z = -reach * (0.92 * u + 0.08 * smooth(u))
 		-- (the top a little past the middle: it hangs, then it slams)
 		f.y = lift * smooth(u) + studs(leapH(reach, feet), feet) * sin(PI * u ^ 1.15)
-		f.pitch = keys(u, { 0, 24, 0.16, 25, 0.55, 3, 0.82, -20, 1, slam })
+		f.pitch = keys(u, { 0, 24, 0.16, 26, 0.52, 6, 0.8, 0.45 * slam, 1, slam })
 	else
-		-- one strong chomp, and a shake of the head with it
+		-- front paws and teeth first, its rump high in the air; the weight then drops onto the hind paws and tears the head up and aside
 		local q = seg(p, RUN, 1)
 		f.z = -reach
 		f.y = lift
-		f.pitch = keys(q, { 0, slam, 0.4, -3 - 0.6 * dip, 0.7, 0.6 * slam, 1, -3 })
-		f.yaw = 7 * sin(2 * PI * q) * (1 - q) * num(feet, "Side", 1)
-		f.roll = 5 * sin(2 * PI * q) * (1 - q) * num(feet, "Side", 1)
+		f.pitch = keys(q, { 0, slam, 0.42, 9, 0.74, -9, 1, 2 })
+		f.yaw = 13 * sin(2 * PI * q) * (1 - q) * side
+		f.roll = 7 * sin(2 * PI * q) * (1 - q) * side
+		f.sway = -20 * sin(2 * PI * q) * side
 	end
 	wound(f, 1 - smooth(seg(u, 0, 0.2)))
 	local air = sin(PI * u)
 	f.back = f.back + 38 * smooth(seg(u, 0.05, 0.3)) * (1 - smooth(seg(p, RUN * 0.82, RUN)))
-	f.lift = f.lift - 28 * air
+	f.lift = f.lift - 28 * air + 34 * smooth(seg(u, 0.75, 1)) * (1 - smooth(seg(p, RUN, RUN + 0.5 * (1 - RUN))))
 	f.haloTilt = 10 * air
 	f.still = max(f.still, 0.8 * min(1, 2 * air))
-	snap(f, p, 40, RUN * 0.84)
+	snap(f, p, 48, RUN * 0.84)
 	f.paw, f.blend = true, studs(1.5, feet)
 end
 
@@ -211,7 +215,7 @@ function C.DashBack(f, p, _, _, reach, feet)
 	local skid = min(studs(SKID, feet), 0.4 * reach)
 	f.z = -(skid + (reach - skid) * (1 - p))
 	f.y = lift * (1 - smooth(p)) + 0.55 * studs(leapH(reach, feet), feet) * 4 * p * (1 - p)
-	f.pitch = keys(p, { 0, -4, 0.16, 16, 0.6, 9, 1, 17 }) -- (it kicks off, and comes down on its hind paws)
+	f.pitch = keys(p, { 0, 2, 0.16, 18, 0.6, 9, 1, 17 }) -- (it kicks off, and comes down on its hind paws)
 	local air = sin(PI * p)
 	f.back = -28 * air
 	f.raise = 5 * air
@@ -227,9 +231,12 @@ function C.DashSettle(f, p, _, _, _, feet)
 	f.paw = true
 end
 
-function C.DashLoad(f, p, _, _, _, feet)
+function C.DashLoad(f, p, _, _, secs, feet)
 	f.z = -studs(SKID, feet) * (1 - smooth(p))
 	f.pitch = keys(p, { 0, 17, 0.5, 20, 1, 24 })
+	-- (time for it: one wiggle of the rump)
+	local w = sin(2 * PI * p) * seg(secs or 0, 0.08, 0.16)
+	f.yaw, f.roll, f.sway = 9 * w, -4 * w, -24 * w
 	wound(f, smooth(p))
 	f.paw = true
 end
@@ -244,20 +251,21 @@ end
 function C.DashBite(f, p, _, _, off, feet)
 	off = max(0, off or 0)
 	local dip, lift, side = num(feet, "Dip", 0), num(feet, "Lift", 0), num(feet, "Side", 1)
+	local slam = lift > 0 and -12 or -num(feet, "Slam", 23) - dip -- (DashIn's: the mouth is where the aim put it)
 	local u = seg(p, 0, RUN)
 	local rb = max(0, studs(1.1, feet) - off)
 	if p < RUN then
 		local q = seg(u, 0, 0.45)
 		f.z = (u < 0.45) and rb * smooth(q) or rb - (rb + off) * seg(u, 0.45, 1) ^ 1.4
 		f.y = lift + studs(0.45, feet) * abs(sin(2 * PI * min(1, u)))
-		f.pitch = keys(u, { 0, -4, 0.3, 14, 0.5, 16, 1, -18 - dip })
+		f.pitch = keys(u, { 0, 0, 0.3, 14, 0.5, 16, 1, slam })
 		f.yaw = side * keys(u, { 0, 0, 0.45, -24, 1, 14 })
 		f.roll = side * keys(u, { 0, 0, 0.45, 10, 1, -12 })
 	else
 		local q = seg(p, RUN, 1)
 		f.z = -off
 		f.y = lift
-		f.pitch = keys(q, { 0, -18 - dip, 0.5, -4, 1, 0 })
+		f.pitch = keys(q, { 0, slam, 0.5, 4, 1, 0 })
 		f.yaw = side * 14 * (1 - smooth(q))
 		f.roll = -side * 12 * (1 - smooth(q))
 	end
@@ -270,8 +278,12 @@ end
 ----------------------------------------------------------------------
 local S = {}
 
-local function rise(feet) -- world studs up over its hover before the dive
-	return studs(clamp(0.55 + 0.11 * num(feet, "Tall", 3), 0.8, 1.5), feet)
+local function rise(feet) -- world studs up over its hover before the dive (half a body: the dive is seen to come down)
+	return studs(clamp(0.9 + 0.17 * num(feet, "Tall", 3), 1.3, 2.4), feet)
+end
+-- deg: how far it banks into its curve: a small pet darts, a big or a slow one leans
+local function bank(feet)
+	return clamp(27 - 2.4 * num(feet, "Tall", 3), 9, 20) * (num(feet, "Quick", 1) > 0 and 1 or 0.6)
 end
 local PULL = 0.6 -- world studs drawn back
 
@@ -300,16 +312,17 @@ function S.DashIn(f, p, _, _, reach, feet)
 	local u = seg(p, 0, RUN)
 	local top, back = rise(feet), studs(PULL, feet)
 	local up = lift > top + studs(0.6, feet) -- (a tall enemy: down first, then up at its chest, as a swallow)
-	local stoop = up and -11 or -17 - dip
+	local stoop = -11 - dip
 	local side = num(feet, "Side", 1)
 	if p < RUN then
 		local e = 0.62 * u + 0.38 * u * u
 		f.z = back - (back + reach) * e
-		local mid = up and max(-studs(0.35, feet), top - studs(1.7, feet)) or top + studs(0.25, feet)
-		f.y = (1 - u) * (1 - u) * top + 2 * u * (1 - u) * mid + u * u * lift
+		-- a bowl: down out of its height, low over the floor, up into the bite
+		local mid = up and max(-studs(0.35, feet), top - studs(2.2, feet)) or min(lift, 0) - 0.62 * top
+		f.y = max(-studs(0.5, feet), (1 - u) * (1 - u) * top + 2 * u * (1 - u) * mid + u * u * lift)
 		f.x = swing(reach, feet) * sin(PI * u)
-		f.pitch = up and keys(u, { 0, 15, 0.3, -20, 0.55, -4, 0.8, 19, 1, stoop }) or keys(u, { 0, 15, 0.2, 2, 0.55, -24, 1, stoop })
-		f.roll = -side * keys(u, { 0, 0, 0.28, 24, 0.75, -16, 1, 0 })
+		f.pitch = keys(u, { 0, 15, 0.26, -26, 0.5, -14, 0.8, 15, 1, stoop })
+		f.roll = -side * bank(feet) * keys(u, { 0, 0, 0.28, 1, 0.75, -0.65, 1, 0 })
 	else
 		local q = seg(p, RUN, 1)
 		f.z = -reach
@@ -333,11 +346,13 @@ end
 function S.DashBack(f, p, _, _, reach, feet)
 	reach = reach or 1.5
 	local lift, side = num(feet, "Lift", 0), num(feet, "Side", 1)
-	f.z = -reach * (1 - (0.8 * p + 0.2 * smooth(p)))
-	f.y = lift * (1 - smooth(p)) + (rise(feet) + studs(0.35, feet)) * sin(PI * p ^ 0.85)
+	-- (a quick pet pulls up and turns at the top: it comes home into the height it dives from next)
+	local quick = num(feet, "Quick", 0)
+	f.z = -reach * (1 - (0.8 * p + 0.2 * smooth(p))) + quick * studs(PULL, feet) * smooth(p)
+	f.y = lift * (1 - smooth(p)) + quick * rise(feet) * smooth(p) + (quick > 0 and studs(0.7, feet) or rise(feet) + studs(0.35, feet)) * sin(PI * p ^ 0.85)
 	f.x = -swing(reach, feet) * sin(PI * p)
-	f.pitch = keys(p, { 0, 2, 0.2, 18, 0.6, 9, 1, 2 })
-	f.roll = side * keys(p, { 0, 0, 0.3, 17, 0.78, -10, 1, 0 })
+	f.pitch = keys(p, { 0, 2, 0.2, 18, 0.6, 9, 1, 2 + 6 * quick })
+	f.roll = side * bank(feet) * keys(p, { 0, 0, 0.3, 0.75, 0.78, -0.45, 1, 0 })
 	-- one long beat of the wings pushes it off, then it glides
 	f.back = -21 - 10 * sin(PI * p)
 	f.raise = 10 * cos(2 * PI * min(1, p * 1.6)) * (1 - 0.5 * p)
@@ -356,8 +371,9 @@ end
 
 function S.DashLoad(f, p, _, _, _, feet)
 	local a = smooth(p)
-	perch(f, a, feet)
-	f.pitch = 2 + 13 * a
+	perch(f, 1, feet)
+	f.y = f.y + studs(0.18, feet) * sin(PI * p)
+	f.pitch = 8 + 7 * a
 	f.back = -8 - 22 * a
 end
 
@@ -375,13 +391,13 @@ function S.DashBite(f, p, _, _, off, feet)
 		f.z = (u < 0.5) and rb * smooth(u / 0.5) or rb - (rb + off) * seg(u, 0.5, 1) ^ 1.5
 		f.y = lift + studs(0.55, feet) * sin(PI * u)
 		f.x = side * studs(0.4, feet) * sin(PI * u)
-		f.pitch = keys(u, { 0, 0, 0.45, 16, 1, -16 - dip })
+		f.pitch = keys(u, { 0, 0, 0.45, 16, 1, -11 - dip })
 		f.roll = -side * 12 * sin(PI * u)
 	else
 		local q = seg(p, RUN, 1)
 		f.z = -off
 		f.y = lift
-		f.pitch = keys(q, { 0, -16 - dip, 0.5, -2, 1, 0 })
+		f.pitch = keys(q, { 0, -11 - dip, 0.5, 2, 1, 0 })
 	end
 	f.back = -18
 	snap(f, p, 20, RUN * 0.8)
@@ -399,6 +415,10 @@ local function lifted(name)
 	return function(f, p, ranged, amp, reach, feet, base)
 		base(f, p, ranged, amp, reach, feet)
 		f.y = f.y + num(feet, "Lift", 0)
+		if name ~= "DashReady" then -- (from the pitch its bite landed with: their own shapes begin at 15 + Dip)
+			local slam = num(feet, "Lift", 0) <= 0 and num(feet, "Slam", 0) or 0
+			f.pitch = f.pitch - max(0, slam - 15) * (1 - smooth(seg(p, 0, 0.3)))
+		end
 	end, name
 end
 for _, look in ipairs({ C, S }) do
@@ -421,9 +441,15 @@ local function way(name, p)
 end
 
 -- Heavy: a pet whose bites are at least this far apart stands at home between them (PLAN 3.2); LoadMin: a quick one's landing at
--- home lies this long before its next run; Wind: the load my own pet starts before its next Hit is due, Wait: how long it
--- holds it; FirstWind: a first bite's gather, that nothing foresaw
-MeleeLooks.HEAVY, MeleeLooks.LOAD_MIN, MeleeLooks.WIND, MeleeLooks.WAIT, MeleeLooks.FIRST_WIND = 1.15, 0.08, 0.25, 0.2, 0.05
+-- home lies this long before its next run (and its way there takes HOME_MIN at least); Wind: the load my own pet starts before its next
+-- Hit is due, Wait: how long it holds it; FirstWind: a first bite's gather, that nothing foresaw
+MeleeLooks.HEAVY, MeleeLooks.LOAD_MIN, MeleeLooks.HOME_MIN = 1.15, 0.05, 0.28
+MeleeLooks.WIND, MeleeLooks.WAIT, MeleeLooks.FIRST_WIND = 0.25, 0.2, 0.05
+
+-- the bite's effects in every look, in AttackFx K's names (BITE.K): "nothing plays on the enemy before the pet arrives" (PLAN 3.2; the owner:
+-- ice on it with the fox still on its way). Claws: the last frame before the bite, across the enemy after it. Spikes and roots: out of the
+-- floor ON the bite, never as tall as a small enemy, so it is not buried
+MeleeLooks.FX = { CLAW_LEAD = 0.017, BITE_TRAVEL = 0.017, SPIKE_LEAD = 0, SPIKE_STEP = 0.03, SPIKE_TALL = 0.8, SPIKE_STAY = 0.42 }
 
 -- the pieces a bite keeps, best first (AttackFx K.CROWD_RANK's, with the element's short streak before the floor mark)
 local RANK = { Burst = 1, Sparks = 2, Flash = 3, Trail = 3.5, GroundGlow = 4, Slash = 5, DoubleArc = 9 }
@@ -434,12 +460,13 @@ MeleeLooks.Bounce = {
 	Dust = { DashIn = { { RUN / 2, 1 } }, DashBack = { { 0.5, 1 } }, DashSettle = { { 0, 1 } }, DashLoad = { { 0, 1 } } },
 }
 MeleeLooks.Swoop = {
-	Name = "Swoop", Rank = RANK, Poses = S, Way = way, Settle = 0.42, Hover = 0.55, High = 0.35, LiftMax = 5,
+	Name = "Swoop", Rank = RANK, Poses = S, Way = way, Settle = 0.42, Hover = 0.55, In = 0.4, High = 0.35, LiftMax = 5,
 	Dust = { DashIn = { { 0.03, 1.4, "gust" } } }, NoFloor = true,
 }
 MeleeLooks.Pounce = {
-	Name = "Pounce", Rank = RANK, Poses = C, Way = way, Settle = 0.28, High = 0.2, LiftMax = 2,
-	Dust = { DashIn = { { RUN, 1.8, "ring" } }, DashSettle = { { 0, 1 }, { 0.2, 0.8 } }, DashLoad = { { 0, 1 }, { 0.6, 0.8 } } },
+	Name = "Pounce", Rank = RANK, Poses = C, Way = way, Settle = 0.28, High = 0.25, LiftMax = 3,
+	Slam = { 31, 27, 23 }, -- (the first that leaves its mouth in front of its brow: BITE.Stance)
+	Dust = { DashIn = { { RUN, 1.8, "ring" }, { RUN + 0.42 * (1 - RUN), 1 } }, DashSettle = { { 0, 1 }, { 0.2, 0.8 } }, DashLoad = { { 0, 1 }, { 0.6, 0.8 } } },
 }
 
 -- the look of a Style name | nil

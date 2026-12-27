@@ -1643,6 +1643,9 @@ end
 -- made it one white strobe), and never over a flash that says something (its wind-up)
 function Fx.HitFlash(u, color)
 	if not u.isBoss then
+		if Atk.Style() then
+			return Fx.Flash(u, color, 0.14, 0.45) -- (hc-melee-proto: the bitten pet is seen through its flash)
+		end
 		return Fx.Flash(u, color)
 	end
 	local now = os.clock()
@@ -4818,7 +4821,7 @@ function Atk.BodyOf(u, ps, base)
 	local fwd, side, low = num(ps.Forward, 0), num(ps.Side, 0), num(ps.Low, 0)
 	local drop = 0
 	if low > 0 and u.floorY and u.down and typeof(base) == "Vector3" then
-		drop = low * (base.Y - u.floorY - u.down) / num(u.pbScale, 1)
+		drop = low * (base.Y - u.floorY - u.down - num(ps.Hover, 0)) / num(u.pbScale, 1)
 	end
 	if fwd ~= 0 or side ~= 0 or drop ~= 0 then
 		body = CFrame.new(side, -drop, -fwd) * body

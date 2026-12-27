@@ -432,8 +432,10 @@ the first 6 s of a 20 s run are the 6 s film, line for line.
 `--stills 1.4,1.5` draws only those moments (`stills/*.png`); `--stage dump --secs 20 --tag long` only writes the bites.
 
 **Looks side by side** (lane hc-melee-proto: `Battle.Feel.Melee.Style` = Bounce, Swoop or Pounce, `src/client/MeleeLooks.lua`): `film_side.py` lays up to
-five finished films of one scene in one picture, full speed then half, each over its side view. `s3_big_heavy_45` = the big bear from an
-angle (from behind, the trainer hides it).
+five finished films of one scene in one picture, full speed then half, each over its side view. `s3_heavy_duel_45` = the big bear at its full
+size, in a duel, its enemy's own bites held back: the scene for a heavy pet side by side (in the Dungeon, `s3_big_heavy` and `s3_big_heavy_45`,
+the builds since decision 69 draw it smaller than "now" does). A bite's `mesh` is measured from the front-most point of the pet; `nearest` = the
+two bodies where they are nearest at any height: a big pet's crest stands over a small one's head while its nose is on it.
 
     py -3.12 tools/hc_run.py --lane hc-melee-proto --log LOG -- py -3.12 tools/film_side.py OUT.mp4 --title "..." --crop 0,112,640,360 --panel "NOW=a.mp4" --panel "C  POUNCE=b.mp4" --note "..."
 
