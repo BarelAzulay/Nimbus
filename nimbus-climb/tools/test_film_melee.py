@@ -204,7 +204,7 @@ class Raster(unittest.TestCase):
 
 class Scenes(unittest.TestCase):
     def test_the_plan_is_covered(self):
-        self.assertEqual(sorted(film_scenes.PLAN), [1, 2, 3, 4, 5, 6, 7, 8])
+        self.assertEqual(sorted(film_scenes.PLAN), [1, 2, 3, 4, 5, 6, 7, 8, 9])
         self.assertEqual(sorted(s for v in film_scenes.PLAN.values() for s in v), sorted(film_scenes.SCENES))
         self.assertEqual(film_scenes.scene("s2_big_titan_30fps")["fps"], 30)
         self.assertEqual(len(film_scenes.scene("s4_crowd")["allies"]), 7)
