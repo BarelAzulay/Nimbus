@@ -281,7 +281,7 @@ S.hc_p1_wait_gap = guarded("hc_p1_wait_gap", function()
 		f:run(1.5)
 		local worst, worstAt, rest, restMax, step, pairs_, n, stepAt = 1e9, "", 1e9, 0, 0, 1e9, 0, ""
 		local sum, count = 0, 0
-		local prev = {}
+		local prev, stood, fall = {}, {}, 0
 		moves(f, function()
 			f:frame()
 		end, function(phase, i)
@@ -294,6 +294,11 @@ S.hc_p1_wait_gap = guarded("hc_p1_wait_gap", function()
 						step, stepAt = (rel - prev[p.Id]).Magnitude, phase
 					end
 					prev[p.Id] = rel
+					if phase == "stand" then
+						stood[p.Id] = rel
+					elseif phase == "run" and i > 0.5 * FPS then
+						fall = max(fall, (rel - stood[p.Id]).Magnitude)
+					end
 					if i % 3 == 0 then
 						local list = corners(p.Model)
 						local g = gapOf(list, cf)
@@ -318,6 +323,7 @@ S.hc_p1_wait_gap = guarded("hc_p1_wait_gap", function()
 		T.check(n > 40, name .. "the two waiting pets are drawn", tostring(n))
 		T.check(rest >= 1.4 and sum / max(1, count) >= 2 and sum / max(1, count) <= 4.5, name .. "at rest the waiting pets stand 2 to 4.5 studs clear of the player's body, a wing tip at its widest never under 1.4", fmt("%.2f .. %.2f, mean %.2f", rest, restMax, sum / max(1, count)))
 		T.check(worst >= 1.2, name .. "never under 1.2 studs while the player runs, turns, backs up or is teleported", fmt("%.2f (%s)", worst, worstAt))
+		T.check(fall <= 0.9, name .. "while the player runs they keep beside them, they do not fall back", fmt("%.2f", fall))
 		T.check(pairs_ > 0, name .. "the two are not inside each other", fmt("%.2f", pairs_))
 		T.check(step <= 2.6, name .. "no jump: at most 2.6 studs a frame against the player", fmt("%.2f (%s)", step, stepAt))
 		T.info(name .. fmt("rest %.2f .. %.2f (mean %.2f), moving %.2f (%s), step %.2f (%s)", rest, restMax, sum / max(1, count), worst, worstAt, step, stepAt))
@@ -389,10 +395,20 @@ S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
 		-- a dungeon room between two waves: nobody to fight, the fighter waits at my side
 		local f = fight({ Mode = "Dungeon", Pets = c[2], NoEnemy = true })
 		f:run(2)
-		local worst, n = 1e9, 0
+		local worst, n, stood, fall = 1e9, 0, nil, 0
 		moves(f, function()
 			f:frame()
 		end, function(phase, i)
+			for _, p in ipairs((phase == "stand" or phase == "run") and f:mine() or {}) do
+				if p.Fighter then
+					local rel = flat(p.Model:GetPivot().Position - f.pos)
+					if phase == "stand" then
+						stood = rel
+					elseif i > 0.5 * FPS then
+						fall = max(fall, (rel - stood).Magnitude)
+					end
+				end
+			end
 			if i % 3 == 0 and phase ~= "teleport" then
 				local pts = f:mine()
 				local cf = Mock.GetRoot(LocalPlayer).CFrame
@@ -405,6 +421,7 @@ S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
 			end
 		end)
 		T.check(n > 20 and worst >= 1.4, "p1 fighter, " .. c[1] .. ": with no enemy it waits clear of me too (>= 1.4 while I move)", fmt("%.2f", worst))
+		T.check(fall <= 1.2, "p1 fighter, " .. c[1] .. ": ... and keeps its side while I run, it does not trail behind me", fmt("%.2f", fall))
 		f:run(1.5)
 		for _, p in ipairs(f:mine()) do
 			if p.Fighter then
@@ -945,10 +962,23 @@ S.hc_p1_camera = guarded("hc_p1_camera", function()
 			frame()
 			swing = max(swing, moved(home, spots()))
 		end
-		T.check(small <= 1.2, name .. "small looks of the camera do not move the pets", fmt("%.2f studs", small))
+		T.check(small <= 0.6, name .. "small looks of the camera do not move the pets", fmt("%.2f studs", small))
 		T.check(swing <= 7, name .. "a quick look back does not send them round the player", fmt("%.2f studs", swing))
 		local h = hidden(models(), aim(cam, zoom))
 		T.check(h <= 0.1, name .. "... and they are out of that picture's middle too", fmt("%.0f %%", h * 100))
+		-- the camera goes a quarter round the player, who keeps looking where they looked: the pets go along
+		local quarter, orbit = 0, 0
+		for i = 1, 3 * FPS do
+			cam = i <= FPS and cam + math.pi / 2 / FPS or cam
+			aim(cam, zoom)
+			frame()
+			if i % 4 == 0 then
+				local q = hidden(models(), aim(cam, zoom))
+				orbit = max(orbit, q)
+				quarter = i > 2 * FPS and max(quarter, q) or quarter
+			end
+		end
+		T.check(orbit <= 0.3 and quarter <= 0.05, name .. "the camera goes a quarter round: the pets keep out of the way", fmt("%.0f %% on the way, %.0f %% after it", orbit * 100, quarter * 100))
 		T.info(name .. fmt("standing %.0f %%, nearest %.1f; running mean %.1f %%, worst %.0f %% (%s), nearest %.1f; small looks %.2f, look back %.2f studs", worst * 100, near, sum / n * 100, top * 100, topAt, close, small, swing))
 	end
 	for _, c in ipairs({ { "small", SMALL }, { "evolved", MID }, { "biggest", BIG } }) do
@@ -1047,24 +1077,26 @@ S.hc_p1_run_leave = guarded("hc_p1_run_leave", function()
 	local free = sizes(LocalPlayer)
 	-- frame by frame: the biggest change of a pet's size in one frame, and the last sizes
 	local function watch(secs)
-		local prev, jump = sizes(LocalPlayer), 0
+		local prev, jump, writes = sizes(LocalPlayer), 0, 0
 		for _ = 1, math.floor(secs * FPS) do
 			Mock.Step(1 / FPS)
 			local s = sizes(LocalPlayer)
 			for i = 1, 3 do
 				if prev[i] > 0 and s[i] > 0 then
 					jump = max(jump, abs(s[i] / prev[i] - 1))
+					writes = writes + (s[i] ~= prev[i] and 1 or 0)
 				end
 			end
 			prev = s
 		end
-		return prev, jump
+		return prev, jump, writes
 	end
 	local function is(s, want)
 		return abs(s[1] - want[1]) < 0.01 and abs(s[2] - want[2]) < 0.01 and abs(s[3] - want[3]) < 0.01
 	end
 	LocalPlayer:SetAttribute("InBattle", "D9")
-	local inRun, j1 = watch(2)
+	local inRun, j1, writes = watch(2)
+	T.check(writes > 6 and writes <= 45, "p1 leave: the size changes in small steps, not every frame (three pets, at most 15 each)", tostring(writes))
 	T.check(inRun[1] < free[1] * 0.95 and j1 < 0.12, "p1 leave: in a run the followers shrink without a jump", fmt("%.2f -> %.2f, biggest frame %.0f %%", free[1], inRun[1], j1 * 100))
 	-- a restart (Again / Next floor): the run id goes and a new one comes at once
 	LocalPlayer:SetAttribute("InBattle", nil)
@@ -1086,6 +1118,24 @@ S.hc_p1_run_leave = guarded("hc_p1_run_leave", function()
 	KC.advance(2)
 	local ws = sizes(walker)
 	T.check(ws[1] < wf[1] * 0.95, "p1 leave: a friend's followers are small in the run on my screen too", fmt("%.2f -> %.2f", wf[1], ws[1]))
+	-- a friend's pets keep their places when I turn my camera
+	local function there()
+		local out = {}
+		for i, p in ipairs(PCt.GetFollowerInfo(walker)) do
+			out[i] = flat(p.Model:GetPivot().Position)
+		end
+		return out
+	end
+	aim(0)
+	KC.advance(1.5)
+	local from, by = there(), 0
+	aim(math.pi / 2)
+	KC.advance(1.5)
+	for i, v in ipairs(there()) do
+		by = max(by, (v - from[i]).Magnitude)
+	end
+	aim(0)
+	T.check(by <= 1, "p1 leave: ... and do not go round them when I turn my camera", fmt("%.2f", by))
 	walker:SetAttribute("InBattle", nil)
 	KC.advance(3)
 	T.check(is(sizes(walker), wf), "p1 leave: ... and big again when the friend leaves it", fmt("%.2f", sizes(walker)[1]))

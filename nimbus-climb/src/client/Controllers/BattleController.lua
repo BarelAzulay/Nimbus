@@ -88,7 +88,8 @@
 --     0.35 per 60 Hz frame), so what looks in reach is in reach. (hc-pets1, owner word 68) My pets keep a small clear
 --     distance from my body, measured from their edge (client/PetSpace, Config.Pets.Space): the fighter with nobody to
 --     fight rests right of me, a little ahead (a fighting one I stand on is moved at most FightShift); my two helpers (Low)
---     hover at my sides as the camera sees me (PetSpace.View), fly to the fighter on a Buff (0.6 s) and trade places with it on a Swap (0.5 s).
+--     hover at my sides as the camera sees me (PetSpace.View), fly to the fighter on a Buff (0.6 s) and trade places with it
+--     on a Swap (0.5 s).
 --     In the Dungeon every player's pets are drawn smaller (Config.Pets.Dungeon; looks only). Other players' helpers are not drawn (~1 unit per player in a 16-raid).
 --   * Enemies wind up visibly: Winding plays a crouch + a brief yellow Highlight (the dash cue), their list row flashes
 --     "!"; "DODGED!" (cyan) on Hit.miss; wave 6: a Parry shows "PARRY!" (gold) + a gold ring and flash on the pet (Low:
@@ -415,13 +416,13 @@ local K = {
 	SHOULDER = Vector3.new(1.8, 0.5, 0.6), -- the fighter's offset from the character (right, up, back)
 	BLEND_DIST = 2, -- within this many studs the drawn fighter blends toward the character root
 	FOLLOW_LERP = 0.35, -- per 60 Hz frame toward the server position beyond BLEND_DIST
-	-- (hc-pets1, owner word 68) where my pets that do not fight stand: degrees from the way my camera looks (+ = right), their edge
-	-- Config.Pets.Space.Gap clear of my body whatever their size (was fixed spots 2.8 studs from my middle, inside me)
+	-- (hc-pets1, owner word 68) where my pets that do not fight stand: degrees from the way my camera looks (+ = right), their
+	-- edge Config.Pets.Space.Gap clear of my body whatever their size (was fixed spots 2.8 studs from my middle, inside me)
 	HELPER_A = -pi * 100 / 180, -- my two helpers: left and right, a little back
 	HELPER_B = pi * 100 / 180,
 	HELPER_UP = 1.2, -- studs over the root
 	FIGHTER_SIDE = pi * 50 / 180, -- my fighter with nobody to fight: right, a little ahead
-	REST_CARRY = 0.85, -- the share of my own steps they take with me at once (the rest they catch up): running into one is not met
+	REST_CARRY = 0.85, -- the share of my own steps they take with me at once (the rest they catch up): I do not run into them
 	REST_FACE = 5, -- 1/s: how fast they turn to where I look (a long tail that whips round would push its pet away from me)
 	REST_LERP = 0.15, -- per 60 Hz frame toward their places
 	SHIFT_RATE = 4, -- 1/s: how fast a fighter's room changes between resting and fighting
@@ -2736,8 +2737,8 @@ local function lerpShare(perFrame, dt)
 	return 1 - (1 - perFrame) ^ (clamp(dt, 0, 0.25) * 60)
 end
 
--- (hc-pets1) the place beside me where a pet that does not fight rests: `angle` from the way my camera looks, its edge Space.Gap clear of
--- my body, turned away from a wall. -> the way there (x, z, a unit vector), the studs
+-- (hc-pets1) the place beside me where a pet that does not fight rests: `angle` from the way my camera looks, its
+-- edge Space.Gap clear of my body, turned away from a wall. -> the way there (x, z, a unit vector), the studs
 function Me.Rest(B, u, root, angle, now, dt)
 	local S = Mods.Space
 	if B.headAt ~= now then

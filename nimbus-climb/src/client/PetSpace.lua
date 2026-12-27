@@ -12,8 +12,6 @@
 --   PetSpace.Known(id) -> look | nil
 --   PetSpace.Edge(outline, yaw, dx, dz[, k])  -> studs from the pivot to the edge toward the world direction (dx, dz) (a unit
 --                                              vector) of a pet turned to `yaw`, drawn at k x the measured size
---   PetSpace.Stand(outline, angle[, k])       -> studs from the player's centre where a pet that looks the way the player
---                                              looks rests; angle = radians from the player's front (+ = to the right)
 --   PetSpace.Push(x, z, px, pz, need, fx, fz) -> x, z moved straight out to `need` studs from (px, pz) when nearer (exactly
 --                                              on it: along fx, fz)
 --   PetSpace.View(v, dt)                      -- once a frame: v.Yaw = the way my camera looks (eased), v.Side = 1 | -1: my pets'
@@ -149,11 +147,6 @@ function PetSpace.Edge(outline, yaw, dx, dz, k)
 	return (e0 + (e1 - e0) * f) * (k or 1)
 end
 
-function PetSpace.Stand(outline, angle, k)
-	-- the pet stands at (sin a, -cos a) in the player's frame and looks along -Z too: the player is the other way
-	return SPACE.Body + SPACE.Gap + PetSpace.Edge(outline, 0, -sin(angle), cos(angle), k)
-end
-
 function PetSpace.Push(x, z, px, pz, need, fx, fz)
 	local dx, dz = x - px, z - pz
 	local d = sqrt(dx * dx + dz * dz)
@@ -180,8 +173,10 @@ function PetSpace.View(v, dt)
 		v.Yaw, v.Side = v.Yaw + math.pi, -v.Side
 		d = d > 0 and d - math.pi or d + math.pi
 	end
-	d = d - max(-VIEW_SLACK, min(VIEW_SLACK, d))
-	v.Yaw = (v.Yaw + d * (1 - exp(-VIEW_RATE * dt))) % TAU
+	v.Go = abs(d) > (v.Go and 0.03 or VIEW_SLACK) -- (once they follow, they go all the way)
+	if v.Go then
+		v.Yaw = (v.Yaw + d * (1 - exp(-VIEW_RATE * dt))) % TAU
+	end
 end
 
 ----------------------------------------------------------------------
@@ -253,8 +248,9 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team
 				for i = 1, line and 0 or #team do
 					local o = team[i]
 					if o ~= w and o.X and not o.Line then
+						-- (in a tight corner rather two wing tips together than one in the wall)
 						local ox, oz = o.X - x * reach, o.Z - z * reach
-						r = min(r, (sqrt(ox * ox + oz * oz) - o.Half - half) * 0.4) -- (in a tight corner rather two wing tips together than one in the wall)
+						r = min(r, (sqrt(ox * ox + oz * oz) - o.Half - half) * 0.4)
 					end
 				end
 				if r > best + 0.05 then

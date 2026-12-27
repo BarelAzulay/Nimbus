@@ -218,7 +218,8 @@ local F5 = {
 	DIAG = 0.35, -- the front row tucks in by this share of the smaller half width
 	SEP_GAP = Config.Pets.Space.Pets, -- studs the separation keeps between two pets
 	-- (hc-pets1) in a dungeon run the pets walk at the owner's sides (mine: from the way my camera looks, PetSpace.View, so none
-	-- comes between the camera and me; another player's: from their front), out of the middle of the small rooms' picture: the biggest right, another left, a third left beside that one, a little ahead so it stays in the picture
+	-- comes between the camera and me; another player's: from their front), out of the middle of the small rooms'
+	-- picture: the biggest right, another left, a third left beside that one, a little ahead so it stays in the picture
 	RUN_ANGLE = math.rad(100),
 	RUN_ANGLE_OUT = math.rad(80),
 	RUN_UP = 1.1, -- studs over the root there (about chest height)
