@@ -2041,6 +2041,8 @@ src/server   Main.server.lua; Services: Lighting, LobbyBuilder, StormAltar, Play
              the chase egg on the full egg mesh, the pile on the light egg_<rarity>_pile meshes)
 src/client   Main.client.lua; State; UiGate (nothing shows before PLAY); ClientSettings; SoundFx; GraphicsQuality;
              PortalVortex (the swirling vortex inside every gate hoop); MouseLock (the Mouse lock option);
+             PetSpace (the clear gap between a player and their pets, the pets' size in the Dungeon); PetBody (where a
+             drawn body starts and ends: how high a pet stands, where a bite meets the enemy) and its table PetBodies;
              LightingStack (lighting looks, e.g. the Dungeon); SkyTransition (the sky faces preloaded before their swap);
              UI/CloudUI; UI/NeonKit (the neon cards, tiles and side
              panels); UI/PixelCrisp (kit B: the side cards' pixel icons, edges and lips snapped to whole screen px at
