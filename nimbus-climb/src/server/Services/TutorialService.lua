@@ -1394,7 +1394,7 @@ end
 -- (owner decision 82) the one toast "Upgrade your home from the Home button" for a player who had a home while the buy
 -- plates stood on it. DataService decides who is owed it and keeps it in the save; the player attribute PlatesNote tells
 -- that player's client, which shows it at a calm moment and reports it (HandleEvent "PlatesNote"). `settled`: shown, or
--- taught by a step of the tutorial. A report of a player who is owed nothing changes nothing.
+-- taught by the tutorial (sendState). A report of a player who is owed nothing changes nothing.
 local function platesNote(player, settled)
 	if not hasFunction(DataService, "OwesPlatesNote") or not hasFunction(DataService, "SettlePlatesNote") then
 		return false
@@ -1410,8 +1410,15 @@ local function sendState(player, track)
 	end
 	local payload = buildPayload(player, track)
 	local target = payload.Target
+	-- the tutorial taught the Home window once the station the arrow stood at (a row of that window) was built there. The
+	-- arrow alone settles nothing: it is sent at the join too, and a player may skip it unseen
+	local row = track.HomeRow
+	if row and stationLevel(getHome(player), row.Id) > row.Level then
+		track.HomeRow = nil
+		platesNote(player, true)
+	end
 	if type(target) == "table" and target.Kind == "Menu" and target.Id == "Home" and target.Station ~= nil then
-		platesNote(player, true) -- (the arrow at a row of the Home window: this step teaches it)
+		track.HomeRow = { Id = target.Station, Level = stationLevel(getHome(player), target.Station) }
 	end
 	fireClient("TutorialState", player, payload)
 end

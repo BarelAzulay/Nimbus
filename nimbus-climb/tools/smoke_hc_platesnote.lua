@@ -7,10 +7,12 @@
 --                  nothing else of the old save changes
 --   hc_pn_safe     (server) a save that could not be read owes and marks nothing (until it is read); a new player whose
 --                  save could not be read builds, leaves, comes back: no note; forged reports change nothing
---   hc_pn_taught   (server) the tutorial's arrow at a row of the Home window teaches it: no note after it
+--   hc_pn_taught   (server) a station built where the tutorial's arrow stood (a row of the Home window): no note after it;
+--                  the arrow alone, or a skip there, settles nothing
 --   hc_pn_two      (server) two players: each their own
 --   hc_pn_shows    (client) the toast comes at a calm moment, is reported once it could be read, and never twice
 --   hc_pn_busy     (client) every busy moment holds it back; broken off before it could be read = not reported, it comes back
+--   hc_pn_cards    (client) a fight's, a dungeon run's, an obby match's result card and a watched fight hold it back too
 --   hc_pn_fits     (client; _phone) one toast, every word on it, on the screen, clear of the menu tiles and the Home glow
 -- Plain Lua 5.1 syntax only.
 
@@ -99,7 +101,10 @@ local function serverScenarios()
 			{ "a star and nothing built since", { Level = 0, Prestige = 1, Stations = {} }, nil, nil, true },
 			{ "only an old station that was folded away", { Level = 2, Prestige = 0, Stations = { Collector = 2 } }, nil, nil, true },
 			{ "a claimed plot, nothing built, the tutorial skipped", {}, { Step = 1000, Done = true, Gifted = true }, { SpotIndex = 4 }, true },
+			{ "a plot number this build has no more (hc-ring12: 12 homes), nothing built", {}, { Step = 1000, Done = true, Gifted = true },
+				{ SpotIndex = K.config().Lobby.SpotCount + 4 }, true },
 			{ "no home at all", {}, nil, nil, false },
+			{ "a plot number that is none", {}, nil, { SpotIndex = "x" }, false },
 			{ "stations at level 0", { Level = 0, Prestige = 0, Stations = { Press1 = 0 } }, nil, nil, false },
 		}
 		for _, c in ipairs(cases) do
@@ -158,6 +163,22 @@ local function serverScenarios()
 		end
 		-- the same save read by another server's module copy: the flag travels with the save
 		T.check(stored(id).Migrations[MARK] == true, "once: the flag stays in the save")
+		-- shown and reported, then another server takes the save before the flag was written: not a second time in this visit
+		id = newId()
+		oldSave(id, { Level = 4, Prestige = 0, Stations = { Garden = 1, Press1 = 3 } })
+		p = join(id)
+		report(p, EVENT)
+		T.check(not owes(p) and flag(id) == nil, "once: (setup) shown, the flag not written yet", tostring(flag(id)))
+		stored(id).Lock = { Id = "server-B", Job = "job-B", Place = 1, At = os.time() }
+		DS().Save(p)
+		advance(1)
+		T.check(DS().IsProvisional(p) == true and not owes(p), "once: (setup) another server took the save")
+		stored(id).Lock = nil
+		advance(30)
+		T.check(DS().IsProvisional(p) == false, "once: (setup) the save is back")
+		T.eq(owes(p), false, "once: ...the note this player read is not owed again")
+		leave(p)
+		T.check(flag(id) == true and stored(id).Home.Stations.Press1 == 3, "once: ...and the flag lands in the save after all", tostring(flag(id)))
 	end)
 
 	S.hc_pn_safe = guarded("hc_pn_safe", function()
@@ -226,24 +247,73 @@ local function serverScenarios()
 		if not K.needBoot() then
 			return
 		end
+		local function claim(p)
+			-- (E at a free gate, as a player does)
+			local SS = mod("SpotService")
+			for i, spot in ipairs(K.W.lobbyInfo.Spots) do
+				if SS.GetOwner(i) == nil then
+					Mock.Teleport(p, SS.GateCFrame(spot) * CFrame.new(0, 3, -5))
+					for _, d in ipairs(spot.Folder:GetDescendants()) do
+						if d:IsA("ProximityPrompt") and d.Name == "ClaimPrompt" then
+							Mock.Trigger(d, p)
+							break
+						end
+					end
+					break
+				end
+			end
+			advance(2)
+		end
+		local function arrow(p)
+			local st = TSv().GetState(p)
+			local t = st and st.Target or {}
+			return fmt("%s/%s/%s", tostring(t.Kind), tostring(t.Id), tostring(t.Station)), st
+		end
 		-- saved at 'machine' with the Cash for the farm: the arrow stands at the Home button, the farm's row
+		local farm = { Step = 13, Done = true, Gifted = true }
 		local id = newId()
-		oldSave(id, { Level = 1, Prestige = 0, Stations = { Garden = 1 } }, { Step = 13, Done = true, Gifted = true }, { SpotIndex = 3, Cash = 500 })
+		oldSave(id, { Level = 1, Prestige = 0, Stations = { Garden = 1 } }, farm, { SpotIndex = 3, Cash = 500 })
 		local p = join(id)
 		T.eq(owes(p), true, "taught: at 'machine' without a plot yet: still owed (the arrow leads to a gate)")
-		local SS = mod("SpotService")
-		for i = 1, 12 do
-			if SS.GetOwner(i) == nil and SS.Claim(p, i) then
-				break
+		claim(p)
+		T.eq(arrow(p), "Menu/Home/Press1", "taught: (setup) the arrow stands at the farm's row of the Home window")
+		T.eq(owes(p), true, "taught: the arrow alone taught nobody (the player may still be on the title screen): owed")
+		local mark = #Mock.RemoteLog
+		Mock.FromClient(K.remoteFolder():FindFirstChild("HomeAction"), p, "Upgrade", "Press1")
+		advance(1.5)
+		local said = {}
+		for i = mark + 1, #Mock.RemoteLog do
+			local e = Mock.RemoteLog[i]
+			if e.remote == "Notify" then
+				said[#said + 1] = tostring(e.args[1])
 			end
 		end
-			advance(2)
-		local st = TSv().GetState(p)
-		T.check(st and st.Target and st.Target.Kind == "Menu" and st.Target.Id == "Home" and st.Target.Station ~= nil, "taught: (setup) the arrow stands at a row of the Home window", st and tostring(st.Target and st.Target.Kind) .. " " .. tostring(st.Hint))
-		T.eq(owes(p), false, "taught: ...the tutorial says it: no note")
+		T.check(DS().GetHome(p).Stations.Press1 == 1, "taught: (setup) built in the Home window", table.concat(said, " | ") .. " cash " .. tostring(DS().GetCash(p)))
+		T.eq(owes(p), false, "taught: ...built where the arrow stood: that player knows, no note")
 		leave(p)
 		T.eq(flag(id), true, "taught: ...settled in the save")
-		-- skipped before it came that far: nobody told this player
+		-- the same, skipped with the arrow at the row and nothing built: nobody told this player
+		id = newId()
+		oldSave(id, { Level = 1, Prestige = 0, Stations = { Garden = 1 } }, farm, { SpotIndex = 3, Cash = 500 })
+		p = join(id)
+		claim(p)
+		T.eq(arrow(p), "Menu/Home/Press1", "taught: (setup) the arrow at the row again")
+		report(p, "Skip")
+		advance(0.6)
+		T.eq(owes(p), true, "taught: skipped at the row, nothing built: still owed")
+		leave(p)
+		T.check(flag(id) == nil, "taught: ...and nothing marked", tostring(flag(id)))
+		-- the last step points at the Home button for the way home (GO HOME), at no row
+		local Steps = K.shared and K.shared("TutorialSteps") or require(game:GetService("ReplicatedStorage").Shared.TutorialSteps)
+		local last = #Steps.Steps
+		id = newId()
+		oldSave(id, { Level = 4, Prestige = 0, Stations = { Garden = 1, Press1 = 3, Kitchen = 1, Gym = 1 } }, { Step = last, Done = true, Gifted = true }, { SpotIndex = 3 })
+		p = join(id)
+		claim(p)
+		T.eq(arrow(p), "Menu/Home/nil", "taught: (setup) the last step: the Home button, no row")
+		T.eq(owes(p), true, "taught: ...that is not about upgrades: still owed")
+		leave(p)
+		-- skipped before it came that far
 		local sid = newId()
 		oldSave(sid, { Level = 3, Prestige = 0, Stations = { Garden = 1, Press1 = 2 } }, { Step = 3, Done = false, Gifted = false }, { SpotIndex = 3 })
 		local q = join(sid)
@@ -439,6 +509,118 @@ local function clientScenarios()
 		T.eq(#Mock.Errors, 0, "shows: no client script errors")
 	end)
 
+	-- a real duel on the wire: mine (then it ends: the result card), or one I only watch
+	local function duel(watch)
+		local cat = shared("PetCatalog").Pets
+		local pets = {}
+		for _, def in ipairs(cat) do
+			if def.Role == "Combat" and def.Rarity ~= "Secret" and not def.EventOnly and #pets < 3 then
+				pets[#pets + 1] = { Key = def.Id, PetId = def.Id, Level = 12, Tier = "Normal", Slot = #pets + 1 }
+			end
+		end
+		local id = watch and "PNwatch" or "PNduel"
+		local sim = shared("BattleSim").new({ Mode = "Duel", Seed = 11, Id = id, Teams = {
+			{ Owner = watch and 77 or me().UserId, Side = 1, Pets = pets }, { Owner = 78, Side = 2, Pets = pets } } })
+		local d = sim:Describe()
+		d.BattleId, d.Side, d.Spectator, d.T = id, watch and 0 or 1, watch, sim:Time()
+		d.Zone = { CFrame = CFrame.new(0, 300, 0), Size = Vector3.new(d.Zone.X, 30, d.Zone.Z), X = d.Zone.X, Z = d.Zone.Z }
+		d.Names = { [tostring(me().UserId)] = me().Name, ["77"] = "Buddy", ["78"] = "Rival" }
+		if not watch then
+			me():SetAttribute(shared("Config").Attr.InBattle, id)
+		end
+		toClient("BattleState", "Start", d, id)
+		advance(1)
+		return function()
+			me():SetAttribute(shared("Config").Attr.InBattle, nil)
+			toClient("BattleState", "End", { BattleId = id, Mode = "Duel", Outcome = "Win", Won = true, Spectator = watch, Reason = "Wipe",
+				Rewards = { Tokens = 60, Gems = 0, Xp = 50, Trophies = 25, LevelUps = 0 } }, id)
+			advance(0.4)
+		end
+	end
+	-- a card is up while `up()` says so: no note, no report; `close` (or its own time) ends it: the note comes
+	local function cardHolds(name, up, close)
+		local mark = #Mock.RemoteLog
+		T.check(up(), "busy: (setup) " .. name .. " is up")
+		owe()
+		local over, seconds = false, 0
+		while up() and seconds < 40 do
+			over = over or note() ~= nil
+			advance(0.25)
+			seconds = seconds + 0.25
+			if close and seconds >= 8 then
+				close()
+				close = nil
+			end
+		end
+		T.check(seconds > 6, "busy: (setup) " .. name .. " stays long enough for a note to come", tostring(seconds))
+		T.check(not over and reports(mark) == 0, "busy: " .. name .. ": no note over it, no report")
+		T.check(untilNote(20) ~= nil, "busy: " .. name .. " gone: it comes")
+		advance(3)
+		T.eq(reports(mark), 1, "busy: " .. name .. ": ...and is reported")
+		me():SetAttribute(ATTR, nil)
+	end
+
+	S.hc_pn_cards = guarded("hc_pn_cards", function()
+		boot()
+		local BC, DC, NC, TC = controller("BattleController"), controller("DungeonController"), controller("NotifyController"), controller("TutorialController")
+		-- my fight's result card (InBattle is gone, the card stays)
+		calm()
+		duel(false)()
+		cardHolds("a fight's result card", BC.IsOpen)
+		-- a fight I watch, 8 s, then it ends
+		calm()
+		local stop = duel(true)
+		cardHolds("a fight I watch", function()
+			return BC.GetBattle() ~= nil
+		end, stop)
+		-- a dungeon run's End card
+		calm()
+		local function endCard()
+			local gui = pg():FindFirstChild("NimbusDungeonRun")
+			local card = gui and gui:FindFirstChild("EndCard", true)
+			return card ~= nil and card.Visible == true
+		end
+		toClient("DungeonState", "End", { Floor = 3, Name = "Flooded Vaults", Cleared = true, Reason = "Cleared", Room = 4,
+			Totals = { Cash = 1630, Tokens = 170, Xp = 360, Gems = 0 }, FirstClear = { Tokens = 900, Gems = 5 }, Unlocked = 4, NewBest = 3 })
+		advance(0.4)
+		cardHolds("a dungeon run's End card", endCard)
+		-- an obby match's result card
+		calm()
+		toClient("MatchResult", { Won = true, Reason = "victory", Seconds = 187, MatchTokens = 11, Bonus = 10, DifficultyId = "Easy", DifficultyName = "Easy", Stars = 1,
+			TotalTokens = 24, Members = { { Name = me().Name, MatchTokens = 11, Finished = true, Downed = false } } })
+		advance(0.6)
+		cardHolds("an obby match's result card", function()
+			return (tonumber(pg().NimbusNotify:GetAttribute("ResultCardLeft")) or 0) > 0
+		end)
+		-- the tutorial's state is not here yet (the first seconds after the join): not calm
+		calm()
+		local mark = #Mock.RemoteLog
+		local get = TC.GetState
+		TC.GetState = function()
+			return nil
+		end
+		owe()
+		local seen = untilNote(12)
+		TC.GetState = get
+		T.check(seen == nil and reports(mark) == 0, "busy: the tutorial's state has not come yet: no note", tostring(seen))
+		T.check(untilNote(20) ~= nil, "busy: ...it is here, the tutorial is over: it comes")
+		me():SetAttribute(ATTR, nil)
+		-- toasts that wait or are held count as toasts (NotifyController.Live)
+		calm()
+		T.eq(NC.Live(TEXT), 0, "live: no toast: 0")
+		NC.SetHeld("PnTest", true)
+		for i = 1, 4 do
+			NC.Toast("Held toast " .. i, "good", 6)
+		end
+		T.eq(NC.Live(TEXT), 4, "live: four held toasts count")
+		NC.SetHeld("PnTest", false)
+		advance(0.1)
+		T.eq(NC.Live(TEXT), 4, "live: ...let go one by one, they all count still")
+		advance(1)
+		T.eq(#Mock.Errors, 0, "busy: no client script errors")
+		calm()
+	end)
+
 	S.hc_pn_busy = guarded("hc_pn_busy", function()
 		boot()
 		local A = shared("Config").Attr
@@ -615,6 +797,18 @@ local function clientScenarios()
 					T.check(MC.HomePay() == true, tag .. ": ...and the glow stays on")
 				end
 				me():SetAttribute(ATTR, nil)
+				if size[2] == 390 then
+					-- toasts a short column pushed out wait for room: they count as toasts (NotifyController.Live)
+					local NC, most = controller("NotifyController"), 0
+					advance(10)
+					for i = 1, 5 do
+						NC.Toast("Many toasts one after the other, number " .. i, "good", 6)
+						advance(0.3)
+						most = math.max(most, NC.Waiting())
+						T.check(NC.Live(TEXT) >= 1 + NC.Waiting(), tag .. ": the toasts that wait for room count too", fmt("%d, %d wait", NC.Live(TEXT), NC.Waiting()))
+					end
+					T.check(most > 0, tag .. ": (setup) some of them had to wait", tostring(most))
+				end
 			end
 		end)
 		UIS.TouchEnabled, UIS.KeyboardEnabled, UIS.MouseEnabled = old[3], old[4], old[5]

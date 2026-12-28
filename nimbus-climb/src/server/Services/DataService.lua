@@ -4800,6 +4800,9 @@ local function fetchProfile(userId, attempts, claim)
 	local legacyRead = false -- claim mode: the v1 store was read already (and held nothing)
 	if claim then
 		local entry = type(claim) == "table" and claim or nil
+		if entry then
+			entry.HadPlot = nil
+		end
 		local empty, written
 		ok, raw, held, empty = P8.claim(s, keyFor(userId), entry)
 		if ok and held then
@@ -4843,6 +4846,9 @@ local function fetchProfile(userId, attempts, claim)
 		-- the 5th: the keys P3.gardenSolo took out of the Garden (bug batch 2 #18) or nil
 		local info = {}
 		local profile = normalizeProfile(raw, info)
+		if type(claim) == "table" then
+			claim.HadPlot = type(raw) == "table" and isFinite(raw.SpotIndex) -- (P5.platesNote: also a number this build has no more)
+		end
 		return true, profile, false, P5.hadLongPreset(raw), info.GardenMoved, nil, wrote, ours
 	end
 	if legacyRead then
@@ -8043,7 +8049,9 @@ end
 -- a home of its own (a plot it claimed, a station, a star), so its player had the plates on it. Every other save (a new
 -- player's above all) gets the marker on that same read, so the home it builds later never looks like an old one. Called
 -- right after every read that reached the store (the load, a recovery, a departed player's late save); a failed read
--- decides nothing.
+-- decides nothing. The plot is read from the raw record (entry.HadPlot, fetchProfile): the cleaner drops a number above
+-- Config.Lobby.SpotCount. A note this session has settled already (entry.PlatesTold) whose marker another server's
+-- claim threw away is marked again, never owed again.
 function P5.platesNote(entry, stored)
 	local migrations = ensureTable(entry.Profile, "Migrations")
 	entry.PlatesOwed = nil
@@ -8051,11 +8059,11 @@ function P5.platesNote(entry, stored)
 		return
 	end
 	local home = tableOr(tableOr(stored).Home)
-	local had = tableOr(stored).SpotIndex ~= nil or (tonumber(home.Prestige) or 0) > 0
+	local had = entry.HadPlot == true or (tonumber(home.Prestige) or 0) > 0
 	for _, level in pairs(tableOr(home.Stations)) do
 		had = had or (tonumber(level) or 0) > 0
 	end
-	if had then
+	if had and not entry.PlatesTold then
 		entry.PlatesOwed = true
 	else
 		migrations[P5.PLATES_MARK] = true
@@ -8072,6 +8080,7 @@ function DataService.SettlePlatesNote(player)
 	if not DataService.OwesPlatesNote(player) then
 		return false
 	end
+	cache[player.UserId].PlatesTold = true
 	return DataService.MarkMigrated(player, P5.PLATES_MARK)
 end
 

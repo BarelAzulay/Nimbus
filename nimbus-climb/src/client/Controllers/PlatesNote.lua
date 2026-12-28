@@ -22,6 +22,15 @@ local TutorialController = require(script.Parent:WaitForChild("TutorialControlle
 
 local PlatesNote = {}
 
+-- the answer of another controller's `fn`, or nil (looked up only while a note is owed; a build may not have that controller)
+local function ask(name, fn)
+	local module = script.Parent:FindFirstChild(name)
+	local ok, answer = pcall(function()
+		return module and require(module)[fn]()
+	end)
+	return ok and answer or nil
+end
+
 local TEXT = "Upgrade your home from the Home button" -- the owner's words
 local SECONDS = 8 -- the longest a toast shows
 local CALM = 4 -- calm seconds before it comes
@@ -36,7 +45,8 @@ local function owed()
 	return LocalPlayer:GetAttribute(Config.Attr.PlatesNote) == true
 end
 
--- not the title screen, a match, a fight, a run, a raid, the podium, the tutorial, an open window or a result card
+-- not the title screen, a match, a fight (mine or one I watch), a run, a raid, the podium, the tutorial, an open window or a
+-- result card (a fight's, a dungeon run's and a match's stay up after InBattle / InMatch have gone)
 local function calm()
 	if not UiGate.HasPlayed() or NotifyController.IsHeld() or LocalPlayer:GetAttribute(Config.Attr.InMatch) == true
 		or LocalPlayer:GetAttribute(Config.Attr.InBattle) ~= nil or LocalPlayer:GetAttribute(Config.Attr.OnPodium) == true then
@@ -48,6 +58,9 @@ local function calm()
 	end
 	local tutorial = TutorialController.GetState()
 	if not tutorial or not tutorial.Done or TutorialController.WindowCovering() then
+		return false
+	end
+	if ask("BattleController", "GetBattle") or ask("BattleController", "IsOpen") or ask("DungeonController", "EndShown") then
 		return false
 	end
 	local gui = LocalPlayer.PlayerGui:FindFirstChild("NimbusNotify")
