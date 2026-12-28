@@ -380,20 +380,19 @@ local function worth(k)
 	return min(k, 2 * k - 0.5)
 end
 
--- two pets of a team whose ways to their places cross (counted from the camera's side) trade the places: neither has to pass the other. They
--- could not: each kept the other from its place for seconds, then both slipped by at 40 studs a second
+-- two pets of a team that keep each other from their places trade them: their glides are over, but each still stands (Is, its real angle) on
+-- the other's side, pushed off by it. They stood so for seconds, then slipped by at 40 studs a second
+local function stuck(w)
+	return w.Go and w.Is and abs((w.Go - w.A + math.pi) % TAU - math.pi) < 0.5 and abs((w.Go - w.Is + math.pi) % TAU - math.pi) > 0.3
+end
 local function uncross(team, back)
-	for _ = 1, #team - 1 do
-		for i = 1, #team - 1 do
-			for j = i + 1, #team do
-				local p, q = team[i], team[j]
-				if p.Go and q.Go and p.A and q.A then
-					local from, to = (p.A - back) % TAU - (q.A - back) % TAU, (p.Go - back) % TAU - (q.Go - back) % TAU
-					if from * to < 0 and abs(from) > 0.2 and abs(to) > 0.2 then
-						p.Go, q.Go, p.R, q.R, p.Half, q.Half = q.Go, p.Go, q.R, p.R, q.Half, p.Half
-						p.X, q.X, p.Z, q.Z = q.X, p.X, q.Z, p.Z
-					end
-				end
+	for i = 1, #team - 1 do
+		for j = i + 1, #team do
+			local p, q = team[i], team[j]
+			if stuck(p) and stuck(q) and ((p.Is - back) % TAU - (q.Is - back) % TAU) * ((p.Go - back) % TAU - (q.Go - back) % TAU) < 0 then
+				p.Go, q.Go, p.R, q.R, p.Half, q.Half = q.Go, p.Go, q.R, p.R, q.Half, p.Half
+				p.X, q.X, p.Z, q.Z = q.X, p.X, q.Z, p.Z
+				p.A, q.A = p.Is, q.Is
 			end
 		end
 	end
@@ -407,6 +406,9 @@ function PetSpace.Nook(w, now, dt, me, angle, r, gap, team)
 	local look = cam and cam.CFrame.LookVector or me
 	local lx, lz = c.X - me.X, c.Z - me.Z
 	local near = SPACE.Body + gap
+	if now >= (w.At or 0) then
+		uncross(team, back)
+	end
 	local a = (w.A - back) % TAU
 	if now >= (w.At or 0) then
 		w.At = now + (w.Go and abs(team.Vx) + abs(team.Vz) < 2 and 2 or 1) / TIGHT_HZ
@@ -449,7 +451,6 @@ function PetSpace.Nook(w, now, dt, me, angle, r, gap, team)
 		end
 		w.Go = want + back
 		w.X, w.Z = sin(w.Go) * w.R, cos(w.Go) * w.R
-		uncross(team, back)
 	end
 	local want = (w.Go - back) % TAU
 	local d = trip(a, want) * (1 - exp(-2 * TURN_RATE * dt))

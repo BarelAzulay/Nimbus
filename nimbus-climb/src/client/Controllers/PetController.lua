@@ -1404,6 +1404,7 @@ function P4.offWall(f, p, now, dt, rootPos, wx, wz)
 	local w = p.wall
 	if f.tight then
 		w.A = w.A or atan2(wx, wz) -- (a pet equipped here)
+		w.Is = p.fresh == 0 and atan2(p.x - rootPos.X, p.z - rootPos.Z) or nil
 		return PetSpace.Nook(w, now, dt, rootPos, atan2(wx, wz), p.r, p.gap, f.walls)
 	end
 	if w.Turned and w.A then
