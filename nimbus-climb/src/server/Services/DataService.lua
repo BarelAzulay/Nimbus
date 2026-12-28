@@ -35,7 +35,8 @@
 --                            Job = { Stat, Ends, Rank, Slot, From, Paid } | nil } },
 --     Ring = { Best = 0..100000, Runs },
 --     Migrations = { P4 = true, P5Dungeon = true, P5Home = true, P5MouseLock = true, B2GardenSolo = true,
---                    B3ItemsRefund = true },
+--                    B3ItemsRefund = true,
+--                    PlatesNote = true },   -- (owner decision 82) the "buy plates are gone" toast is settled: see OwesPlatesNote
 --     -- Phase 5 (ARCHITECTURE_V3.md "Phase 5 build contract" section 9; new TOP-LEVEL fields + new Home keys again, so
 --     -- a Phase 4 server still running during the rollout writes them back untouched through keepForeign)
 --     Dungeon = { Best = 0..100, Cleared = {[floor]=true} (a dense boolean array in the store), Runs, Clears },
@@ -386,6 +387,9 @@
 --                                       Decide "new record" / "first boss clear" rewards inside fn.
 --     IsMigrated(player, name) -> bool | nil        nil until loaded and while provisional (not decidable)
 --     MarkMigrated(player, name) -> ok  records Migrations[name] = true (a union: allowed while provisional)
+--     OwesPlatesNote(player) -> bool    (owner decision 82) true while a player whose STORED save had a home of its own (it
+--                                       stood with buy plates) was never shown the one toast; false while provisional
+--     SettlePlatesNote(player) -> ok    shown (or taught by the tutorial): Migrations.PlatesNote = true; true when it was owed
 --     MigratedNow(player, name) -> info | nil       info when THIS session ran that migration on this profile (the
 --                                       entry remembers it until the player is released): for "P4" { Veteran = bool
 --                                       (the profile had a home before), LegacySlots = n | nil, LegacyPrices = bool,
@@ -890,6 +894,7 @@ local P5 = {
 	DUNGEON_MARK = "P5Dungeon", -- Migrations[name] of the one-time dungeon migration
 	HOME_MARK = "P5Home", -- Migrations[name] of the one-time home fold (TycoonCatalog.FoldLegacy + the Food -> berries step)
 	MOUSELOCK_MARK = "P5MouseLock", -- Migrations[name] of the one-time "mouse lock ON" step (bug batch 2 #21)
+	PLATES_MARK = "PlatesNote", -- Migrations[name]: nothing to tell about the buy plates any more (P5.platesNote)
 	GARDEN_MARK = "B2GardenSolo", -- Migrations[name]: the profile went through the garden-exclusive rule (bug batch 2 #18)
 	LEGACY_FOOD = { Snack = 200, Meal = 1200, Feast = 6400 }, -- berries per old food when TycoonCatalog.Berries.LegacyFood is missing
 	MAX_BERRIES = 1000000000, -- sanity cap (whole berries)
@@ -5063,6 +5068,7 @@ local function loadEntry(player)
 		if trimmed then
 			entry.TeamsTrimmed = true -- Phase 5 (4.8): a stored 4-key preset loads with 3; Load fires TeamsChanged once
 		end
+		P5.platesNote(entry, stored)
 		entry.GardenMoved = moved -- bug batch 2 #18: pets that left the Garden on this read (P3.gardenAnnounce)
 		P8.claimed(entry, userId)
 	elseif expired and not held and not wrote then
@@ -5124,6 +5130,7 @@ local function recover(entry, userId)
 		newBase = source
 	end
 	rebase(entry, entry.Base, source, newBase)
+	P5.platesNote(entry, stored)
 	entry.LoadFailed = false
 	P8.claimed(entry, userId) -- SaveWaiting removed before the announce: its listeners see the claim
 	announceRebase(userId, entry)
@@ -8029,6 +8036,44 @@ function P5.migrateMouseLock(profile)
 	settings.MouseLock = true
 	ensureTable(profile, "Migrations")[P5.MOUSELOCK_MARK] = true
 	return changed
+end
+
+-- (owner decision 82: the buy plates on the home plots are gone, upgrades are in the Home window) Who is owed the one
+-- toast. Decided on the STORED record of the first read by a build without plates, never on the live profile: the save has
+-- a home of its own (a plot it claimed, a station, a star), so its player had the plates on it. Every other save (a new
+-- player's above all) gets the marker on that same read, so the home it builds later never looks like an old one. Called
+-- right after every read that reached the store (the load, a recovery, a departed player's late save); a failed read
+-- decides nothing.
+function P5.platesNote(entry, stored)
+	local migrations = ensureTable(entry.Profile, "Migrations")
+	entry.PlatesOwed = nil
+	if migrations[P5.PLATES_MARK] == true then
+		return
+	end
+	local home = tableOr(tableOr(stored).Home)
+	local had = tableOr(stored).SpotIndex ~= nil or (tonumber(home.Prestige) or 0) > 0
+	for _, level in pairs(tableOr(home.Stations)) do
+		had = had or (tonumber(level) or 0) > 0
+	end
+	if had then
+		entry.PlatesOwed = true
+	else
+		migrations[P5.PLATES_MARK] = true
+		entry.Dirty = true
+	end
+end
+
+function DataService.OwesPlatesNote(player)
+	local entry = P3.realEntry(player)
+	return entry ~= nil and entry.PlatesOwed == true
+end
+
+function DataService.SettlePlatesNote(player)
+	if not DataService.OwesPlatesNote(player) then
+		return false
+	end
+	cache[player.UserId].PlatesOwed = nil
+	return DataService.MarkMigrated(player, P5.PLATES_MARK)
 end
 
 -- Runs the Phase 5 migrations on a cache entry when they are due (loaded, not provisional; each one idempotent through

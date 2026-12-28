@@ -1937,7 +1937,7 @@ def main():
     ap = argparse.ArgumentParser(description="Offline renders of the Nimbus Climb 2D UI (real client code + Pillow)")
     ap.add_argument("scenario", nargs="?", help="lobby, title, match[:hit], countdown, party, results[:loss], menu:<Window>[:<Tab>], "
                     "tutorial[:<step>[:open]], npc[:<n>], dev, toasts, mousehint, portal[:<Id>[:<players>[:<studs>]]], homepads[:<tier>[:signs[:<page>]]], "
-                    "home[:coins], homepay[:<off|on|fold|win|top|guide|guidewin|guidebed>], feed, garden[:<slot>], train[:<key>], evolve, ring[:<new|record>], petcards, "
+                    "home[:coins], homepay[:<off|on|note|fold|win|top|guide|guidewin|guidebed>], feed, garden[:<slot>], train[:<key>], evolve, ring[:<new|record>], petcards, "
                     "battle[:<mode>[:<phase>]] (battle:ring:<fight|next|result|record><round>, battle:dungeon:<ready|lost|cleared>, "
                     "battle:<fighter|raid|duel|spectate|dungeon>), arena[:<view>] (arena:practice, arena:dungeon[:<view>]), "
                     "dungeon:<lobby|party|leader|countdown|run|loot|treasure|end|wipe>, obby[:party|toast], portal:Obby, "

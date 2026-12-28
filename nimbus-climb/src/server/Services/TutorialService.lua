@@ -78,7 +78,8 @@
 --   RaidFloor     the character stands on the Boss Raid floor (ArenaInfo.Floor footprint, 2 Hz poll), or anything that completes
 --                 RaidSeen. No step uses it since the boss gate; kept for old data
 --   Next / ShopOpened / IndexOpened: client reports through the TutorialEvent remote, accepted only when they
---                 match the CURRENT step. "Skip" ends the tutorial (no reward, no later chapter); "Sync" asks for the
+--                 match the CURRENT step. "PlatesNote" (owner decision 82) is no step: the client read out the one toast for a
+--                 player who had a home with buy plates; it only settles that note. "Skip" ends the tutorial (no reward, no later chapter); "Sync" asks for the
 --                 current state again. The remote is type checked and rate limited.
 -- Entering a Gift step grants Config.Tutorial.GiftTokens once (Tutorial.Gifted is stored first). A step that cannot
 -- be done in this server because a service is missing (no PetService, MatchService, TycoonService, PetCareService)
@@ -1390,11 +1391,29 @@ local function buildPayload(player, track)
 	}
 end
 
+-- (owner decision 82) the one toast "Upgrade your home from the Home button" for a player who had a home while the buy
+-- plates stood on it. DataService decides who is owed it and keeps it in the save; the player attribute PlatesNote tells
+-- that player's client, which shows it at a calm moment and reports it (HandleEvent "PlatesNote"). `settled`: shown, or
+-- taught by a step of the tutorial. A report of a player who is owed nothing changes nothing.
+local function platesNote(player, settled)
+	if not hasFunction(DataService, "OwesPlatesNote") or not hasFunction(DataService, "SettlePlatesNote") then
+		return false
+	end
+	local done = settled == true and DataService.SettlePlatesNote(player)
+	player:SetAttribute(Config.Attr.PlatesNote, DataService.OwesPlatesNote(player) or nil)
+	return done
+end
+
 local function sendState(player, track)
 	if not isLivePlayer(player) or not track or #steps == 0 then
 		return
 	end
-	fireClient("TutorialState", player, buildPayload(player, track))
+	local payload = buildPayload(player, track)
+	local target = payload.Target
+	if type(target) == "table" and target.Kind == "Menu" and target.Id == "Home" and target.Station ~= nil then
+		platesNote(player, true) -- (the arrow at a row of the Home window: this step teaches it)
+	end
+	fireClient("TutorialState", player, payload)
 end
 
 -- Writes the progress to the profile. Returns true when stored.
@@ -1926,6 +1945,7 @@ local function loadPlayer(player)
 	local want = Starter.pending[player] or {}
 	want.Load = true
 	Starter.pending[player] = want
+	platesNote(player)
 	if not track.Done then
 		enterStep(player, track)
 	end
@@ -1957,6 +1977,7 @@ local function onProfileRebased(player)
 		loadPlayer(player)
 		return
 	end
+	platesNote(player) -- (a save that could not be read at the join is here now)
 	if not hasFunction(DataService, "GetTutorial") then
 		return
 	end
@@ -2064,6 +2085,9 @@ function TutorialService.HandleEvent(player, eventName)
 	if eventName == "Sync" then
 		sendState(player, track)
 		return true
+	end
+	if eventName == "PlatesNote" then
+		return platesNote(player, true), "Nothing owed"
 	end
 	if track.Done then
 		return false, "Tutorial already finished"
