@@ -2301,7 +2301,7 @@ function relayoutMenu()
 	if U.PointRow and cols == 2 and touchLayout and area.X >= area.Y and P5.hudTopLeftBottom() <= 0 then
 		-- (hc-homepads) room for the tutorial's arrow (P5.pointRow)
 		local band = first + avail
-		if false then
+		if U.PointRow == 1 then
 			top = math.max(top, math.min(band - h * scale, P5.POINT_ROOM))
 		else
 			top = math.min(top, math.max(P5.POINT_TOP, band + K.STICK_GAP - P5.POINT_ROOM - h * scale))
