@@ -707,6 +707,118 @@ S.hc_r12_saves = guarded("hc_r12_saves", function()
 end)
 
 ----------------------------------------------------------------------------------------------------
+-- hc_r12_old_homes: a player of the old map whose home was number 13 to 16 (the live game's build wrote the save: no PlatesNote)
+----------------------------------------------------------------------------------------------------
+S.hc_r12_old_homes = guarded("hc_r12_old_homes", function()
+	if not K.needBoot() then
+		return
+	end
+	local Config = K.config()
+	local DS, SS, TC = req("server/Services/DataService"), req("server/Services/SpotService"), req("shared/TycoonCatalog")
+	local store = Mock.DataStore.Data
+	local prefix = Config.Tokens.DataStoreName .. "/u_"
+	local MARK = "PlatesNote"
+	local seq = 978100
+	local function save(spot, home)
+		seq = seq + 1
+		store[prefix .. seq] = {
+			Version = 2, Tokens = 321, Cash = 5, Gems = 7, Pets = { pebble_pup = 2 }, Equipped = {}, Items = {},
+			Stats = { Matches = 1, Wins = 1, TokensEarned = 9, Spins = 1, BestTimes = {} }, SpotIndex = spot,
+			Discovered = { pebble_pup = true }, IndexClaimed = {}, Tutorial = { Step = 1000, Done = true, Gifted = true }, PetLevels = {},
+			Migrations = { P4 = true, P5Dungeon = true, P5Home = true, P5MouseLock = true, B2GardenSolo = true, B3ItemsRefund = true, B4TeamFollow = true },
+			Home = home or {},
+		}
+		return seq
+	end
+	local function flag(id)
+		local rec = store[prefix .. id]
+		return type(rec) == "table" and type(rec.Migrations) == "table" and rec.Migrations[MARK] or nil
+	end
+	local function join(id)
+		local p = Mock.AddPlayer("Old" .. id, id)
+		advance(1.5)
+		return p
+	end
+	local function leave(p)
+		Mock.RemovePlayer(p)
+		advance(2)
+	end
+	local function owes(p)
+		return p:GetAttribute(MARK) == true
+	end
+	local function report(p)
+		Mock.FromClient(K.remoteFolder():FindFirstChild("TutorialEvent"), p, MARK)
+		advance(0.4)
+	end
+	-- E at the gate the guide offers, as a player does
+	local function claim(p)
+		local offer = SS.SuggestSpot(p)
+		if not offer then
+			return nil
+		end
+		Mock.Teleport(p, SS.GateCFrame(offer) * CFrame.new(0, 3, -5))
+		for _, d in ipairs(offer.Folder:GetDescendants()) do
+			if d:IsA("ProximityPrompt") and d.Name == "ClaimPrompt" then
+				Mock.Trigger(d, p)
+				break
+			end
+		end
+		advance(2)
+		return SS.GetSpot(p)
+	end
+	local RICH = { Level = 0, Prestige = 1, Stations = { Garden = 2, Press1 = 9, Kitchen = 2, Gym = 1, House = 1, Vault = 1, DecorFence = 2, DecorFountain = 3, DecorPodium = 1 }, Garden = { "pebble_pup" } }
+	RICH.Level = TC.HomeLevelOf(RICH)
+	-- (4 is the control: a home number both maps have)
+	for _, spot in ipairs({ 4, 13, 14, 15, 16 }) do
+		local name = "ring12 old homes, saved home " .. spot
+		-- nothing built: the plates stood on the plot all the same. The first visit ends before the note could show
+		local id = save(spot)
+		local p = join(id)
+		T.check(owes(p), name .. ", nothing built: the first visit owes the plates note")
+		leave(p)
+		T.check(flag(id) == nil, name .. ", nothing built: left before it showed: not settled", tostring(flag(id)))
+		p = join(id)
+		T.check(owes(p), name .. ", nothing built: the second visit still owes it")
+		leave(p)
+		p = join(id)
+		local mine = claim(p)
+		T.check(mine ~= nil and mine.Index >= 1 and mine.Index <= 12, name .. ", nothing built: gets a free home of the 12", tostring(mine and mine.Index))
+		T.check(owes(p), name .. ", nothing built: ...and still owes it with the new home")
+		leave(p)
+		p = join(id)
+		T.check(owes(p), name .. ", nothing built: the visit after that too")
+		report(p)
+		T.check(not owes(p), name .. ", nothing built: shown: done")
+		leave(p)
+		T.eq(flag(id), true, name .. ", nothing built: ...and the save says so")
+		p = join(id)
+		T.check(not owes(p), name .. ", nothing built: never again")
+		leave(p)
+		-- a built home stands again on the free plot, whole
+		id = save(spot, copy(RICH))
+		p = join(id)
+		T.check(owes(p), name .. ", built: owes the note")
+		mine = claim(p)
+		if T.check(mine ~= nil and mine.Index >= 1 and mine.Index <= 12, name .. ", built: gets a free home of the 12", tostring(mine and mine.Index)) then
+			local home, missing = mine.Folder:FindFirstChild("Home"), {}
+			for station, level in pairs(RICH.Stations) do
+				local m = home and home:FindFirstChild("Station_" .. station)
+				if not m or m:GetAttribute("Level") ~= level then
+					missing[#missing + 1] = station .. " " .. tostring(m and m:GetAttribute("Level"))
+				end
+			end
+			T.eq(table.concat(missing, ", "), "", name .. ", built: every station stands there at its saved level")
+		end
+		report(p)
+		leave(p)
+		local rec = store[prefix .. id]
+		T.check(flag(id) == true and rec.Home.Prestige == 1 and dump(rec.Home.Stations) == dump(RICH.Stations) and rec.Pets.pebble_pup == 2 and rec.Gems == 7 and rec.Tokens == 321,
+			name .. ", built: the save keeps all of it", dump(rec.Home):sub(1, 300))
+	end
+	K.flushErrors("hc_r12_old_homes")
+end)
+
+----------------------------------------------------------------------------------------------------
 -- hc_r12_upload
 ----------------------------------------------------------------------------------------------------
 S.hc_r12_upload = guarded("hc_r12_upload", function()

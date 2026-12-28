@@ -36,7 +36,8 @@
 --     Ring = { Best = 0..100000, Runs },
 --     Migrations = { P4 = true, P5Dungeon = true, P5Home = true, P5MouseLock = true, B2GardenSolo = true,
 --                    B3ItemsRefund = true,
---                    PlatesNote = true },   -- (owner decision 82) the "buy plates are gone" toast is settled: see OwesPlatesNote
+--                    PlatesNote = true,     -- (owner decision 82) the "buy plates are gone" toast is settled: see OwesPlatesNote
+--                    PlatesOwed = true },   -- ... it is owed (until PlatesNote is there): homes 13 to 16 leave no other trace
 --     -- Phase 5 (ARCHITECTURE_V3.md "Phase 5 build contract" section 9; new TOP-LEVEL fields + new Home keys again, so
 --     -- a Phase 4 server still running during the rollout writes them back untouched through keepForeign)
 --     Dungeon = { Best = 0..100, Cleared = {[floor]=true} (a dense boolean array in the store), Runs, Clears },
@@ -895,6 +896,7 @@ local P5 = {
 	HOME_MARK = "P5Home", -- Migrations[name] of the one-time home fold (TycoonCatalog.FoldLegacy + the Food -> berries step)
 	MOUSELOCK_MARK = "P5MouseLock", -- Migrations[name] of the one-time "mouse lock ON" step (bug batch 2 #21)
 	PLATES_MARK = "PlatesNote", -- Migrations[name]: nothing to tell about the buy plates any more (P5.platesNote)
+	PLATES_OWED = "PlatesOwed", -- Migrations[name]: the note is owed until PLATES_MARK is there too
 	GARDEN_MARK = "B2GardenSolo", -- Migrations[name]: the profile went through the garden-exclusive rule (bug batch 2 #18)
 	LEGACY_FOOD = { Snack = 200, Meal = 1200, Feast = 6400 }, -- berries per old food when TycoonCatalog.Berries.LegacyFood is missing
 	MAX_BERRIES = 1000000000, -- sanity cap (whole berries)
@@ -8050,8 +8052,10 @@ end
 -- player's above all) gets the marker on that same read, so the home it builds later never looks like an old one. Called
 -- right after every read that reached the store (the load, a recovery, a departed player's late save); a failed read
 -- decides nothing. The plot is read from the raw record (entry.HadPlot, fetchProfile): the cleaner drops a number above
--- Config.Lobby.SpotCount. A note this session has settled already (entry.PlatesTold) whose marker another server's
--- claim threw away is marked again, never owed again.
+-- Config.Lobby.SpotCount. So the next save has no plot number any more (hc-ring12: homes 13 to 16 are gone), and a player
+-- who had built nothing and left before the note showed would look like one without a home: an owed note is written down
+-- (PLATES_OWED). A note this session has settled already (entry.PlatesTold) whose marker another server's claim threw
+-- away is marked again, never owed again.
 function P5.platesNote(entry, stored)
 	local migrations = ensureTable(entry.Profile, "Migrations")
 	entry.PlatesOwed = nil
@@ -8059,12 +8063,16 @@ function P5.platesNote(entry, stored)
 		return
 	end
 	local home = tableOr(tableOr(stored).Home)
-	local had = entry.HadPlot == true or (tonumber(home.Prestige) or 0) > 0
+	local had = entry.HadPlot == true or migrations[P5.PLATES_OWED] == true or (tonumber(home.Prestige) or 0) > 0
 	for _, level in pairs(tableOr(home.Stations)) do
 		had = had or (tonumber(level) or 0) > 0
 	end
 	if had and not entry.PlatesTold then
 		entry.PlatesOwed = true
+		if migrations[P5.PLATES_OWED] ~= true then
+			migrations[P5.PLATES_OWED] = true
+			entry.Dirty = true
+		end
 	else
 		migrations[P5.PLATES_MARK] = true
 		entry.Dirty = true

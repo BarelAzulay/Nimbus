@@ -351,7 +351,19 @@ USERS = {
     "v1table": 7105,  # a v1 legacy save: { Tokens = n } in the old store
     "v1number": 7106,  # a v1 legacy save: a bare number in the old store
     "fresh": 7107,  # nothing stored at all
+    "home13": 7133,  # (hc-ring12) homes 13 to 16 of main's 16 are gone: the last home of these four, built up ...
+    "home14": 7134,  # ... or only claimed, nothing built
+    "home15": 7135,
+    "home16": 7136,
 }
+# (hc-ring12) user -> (its home's number on main, what stands there)
+OLD_HOMES = {
+    "home13": (13, {"Garden": 2, "Press1": 9, "Kitchen": 2, "House": 1, "DecorFence": 1}),
+    "home14": (14, {}),
+    "home15": (15, {"Garden": 1, "Press1": 3}),
+    "home16": (16, {}),
+}
+OWN_HOME = ("maxed", "noinner", "home13", "home14", "home15", "home16")  # their save shows a home of its own: the plates note is owed
 REMOVED_KEYS = ["Version", "Home", "Stats", "Tutorial", "Discovered", "IndexClaimed", "PetLevels", "Equipped", "Teams", "Battle", "Settings",
                 "Dungeon", "Migrations", "Ring", "PetGrowth", "Tiers", "Hybrids", "GemReceipts", "Items", "Berries", "Gems", "Cash", "SpotIndex", "UpdatedAt"]
 
@@ -422,6 +434,27 @@ def phase_build(env, rep):
         inner["Hybrids"][k].pop("Name", None)
         inner["Hybrids"][k].pop("Tier", None)
     store.put(key(USERS["noinner"]), inner)
+    # (hc-ring12) players whose home on main was number 13 to 16: claimed at that gate by main's own SpotService
+    for name, (spot, stations) in OLD_HOMES.items():
+        u = USERS[name]
+        m.join(u)
+        rep.check(wait_loaded(m, u) is not None, "build %s: main loads a new player" % name)
+        m.exec("""local c = ...
+            require(c.Mock.GetPath(ROOTS.server .. "/Services/SpotService")).Claim(c.player, %d)
+            c.DS.MutateHome(c.player, function(home)
+                for id, level in pairs({ %s }) do
+                    home.Stations[id] = level
+                    home.Level = home.Level + level
+                end
+                return true
+            end)
+            c.DS.AddCash(c.player, 500)""" % (spot, ", ".join("%s = %d" % kv for kv in stations.items())), u)
+        m.advance(2)
+        m.leave(u)
+        m.advance(5)
+        got = store.record(u) or {}
+        rep.check(got.get("SpotIndex") == spot and (got.get("Home", {}).get("Stations") or {}) == stations, "build %s: main stored home %d with what stands there" % (name, spot),
+                  "%s %s" % (got.get("SpotIndex"), json.dumps(got.get("Home", {}).get("Stations"))))
     # v1 legacy saves (the old store; main's code only ever reads these)
     store.put(key(USERS["v1table"], V1), {"Tokens": 4321})
     store.data[key(USERS["v1number"], V1)] = 777
@@ -447,7 +480,18 @@ def close_stamps(a, b):
 
 
 NEW_FIELD = "a new field of this branch at its default (main never had it; nothing of main's is replaced)"
-ALLOWED_PROFILE = [
+MARKER = "a one-time marker of this branch (owner decision 82, the plates note): settled or owed; who gets which is checked by itself"
+SPOT_GONE = "home 13 to 16 is no more (owner decision 80: 12 homes): only the 'last home' hint goes, the home itself is in Home"
+def spot_gone(a, b):
+    return a in ("n:13", "n:14", "n:15", "n:16") and b is None
+
+
+MAP_ROWS = [
+    (".Migrations.PlatesNote", "extra", MARKER),
+    (".Migrations.PlatesOwed", "extra", MARKER),
+    (".SpotIndex", "missing", SPOT_GONE, spot_gone),
+]
+ALLOWED_PROFILE = MAP_ROWS + [
     (".Store", "extra", NEW_FIELD),
     (".Daily", "extra", NEW_FIELD),
     (".Trove", "extra", NEW_FIELD),
@@ -459,7 +503,7 @@ ALLOWED_PROFILE = [
     (".Home.LastSeen", "diff", "a clock stamp, not saved data: the save has no LastSeen, so each version writes the time of its own load (seconds apart)", close_stamps),
 ]
 META = "record metadata, not player data"
-ALLOWED_RECORD = [
+ALLOWED_RECORD = MAP_ROWS + [
     (".UpdatedAt", "diff", META + ": the time of the last write", None),
     (".UpdatedAt", "extra", META + ": the time of the last write", None),
     (".WriteId", "extra", META + ": the session lock's nonce of the last write", None),
@@ -538,12 +582,19 @@ def phase_load(env, rep):
     warns = [p for p in problems if p.startswith("warn") and "DataService" in p]
     rep.check(not warns, "branch loads main's saves without a DataService warning", " | ".join(warns[:4]))
 
+    def note(name, when):
+        rec = (store.record(USERS[name]) or {}).get("Migrations") or {}
+        want = (None, True) if name in OWN_HOME else (True, None)
+        rep.check((rec.get("PlatesNote"), rec.get("PlatesOwed")) == want, "branch '%s': %s the plates note is %s in the save" % (name, when, "still owed" if want[1] else "settled"), json.dumps(rec))
+
     # an idle session of this branch: the saves main itself wrote must come back value for value
     step_all([q], 5)
     for name, u in USERS.items():
         q.leave(u)
     step_all([q], 8)
-    for name in ("new", "maxed"):
+    for name in USERS:
+        note(name, "after the first visit (nothing was shown)")
+    for name in ("new", "maxed") + tuple(OLD_HOMES):
         u = USERS[name]
         before, after = env.fixture.get(key(u)), store.record(u)
         rep.check(isinstance(after, dict) and "Lock" not in after, "branch '%s': the leave released the lock (no Lock in the record)" % name, json.dumps((after or {}).get("Lock")))
@@ -569,6 +620,7 @@ def phase_load(env, rep):
         if not (isinstance(a, dict) and isinstance(b, dict)):
             continue
         rep.check("Lock" not in b, "branch '%s': released (no Lock in the record)" % name)
+        note(name, "after the second visit")
         missing, different, extra = compare(flat(a), flat(b))
         bad = judge(rep, env, "record " + name, {"missing": missing, "diff": different, "extra": extra}, ALLOWED_RECORD)
         rep.check(not bad, "'%s': the record this branch stores equals the record MAIN stores after the same session (%d values)" % (name, len(flat(a))), fmt_rows(bad))
@@ -757,7 +809,8 @@ def phase_rollback(env, rep):
         # (an empty table, flat value "{}", that got its first entry is not gone: its entries are there now. The Week
         # Wisp is the first pet / pet level / discovery of the players who had none.)
         grew = lambda p: base[p] == "{}" and any(x.startswith(p + ".") or x.startswith(p + "[") for x in now_)
-        gone = sorted(p for p in base if p not in now_ and not grew(p) and not p.startswith(".Equipped") and not p.startswith(".Teams"))
+        gone = sorted(p for p in base if p not in now_ and not grew(p) and not p.startswith(".Equipped") and not p.startswith(".Teams")
+                      and not (p == ".SpotIndex" and name in OLD_HOMES and spot_gone(base[p], None)))
         rep.check(not gone, "main '%s': no field main read before the branch touched the save is gone" % name, ", ".join(gone[:8]))
         for field, add in ((".Tokens", 111), (".Cash", 222), (".Gems", 333)):
             a, b = float(base[field][2:]), float(now_[field][2:])
