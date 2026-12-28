@@ -70,6 +70,7 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-playbugs1",  # WAVE_hc-playbugs1.md: the owner's playtest bugs of 2026-12-26 (blank signs, the trove sign, the PLAZA sign)
                "hc-build2",  # the one build of owner decision 65 (signs, raid gate, pets)
                "hc-build3",  # WAVE_hc-build3.md: the next build (hc-fountain, hc-homepads, hc-melee-swoop; then hc-pets1)
+               "hc-b3review", "hc-b3lists",  # ... its reviewer and its joint lists, in worktrees of their own
                "hc-melee-film",  # PLAN_melee1.md 4.1: the offline melee film tool (tools only, nothing in src)
                "hc-melee-fix",  # WAVE_hc-melee-fix.md: owner decision 70 (the melee attack's plain bugs, PLAN_melee1.md section 2)
                "hc-melee-proto",  # PLAN_melee1.md 3.2 to 3.6 and 4.3: three looks of the melee attack as prototypes, filmed
