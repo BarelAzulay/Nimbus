@@ -191,9 +191,17 @@
       "uploadedAt": "2026-10-23T22:53:21Z"
     },
     "arena_bridge": {
+      "assetId": 125404499020264,
+      "contentHash": "6d990d968d47cc0dcd6137197e422a88",
+      "fileSha256": "a5d351b49cabdc0e6cbaea40a1051700026706d7150837fbb307807ff273512b",
+      "moderationState": "Approved",
       "previousAssetIds": [
         121062021802328
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:00.693Z",
+      "revisionId": "1",
+      "structureHash": "5689f45c9456c8c4d5cdbe61c17df762",
+      "uploadedAt": "2026-12-28T11:37:04Z"
     },
     "arena_crowd_arm": {
       "assetId": 82716767677107,
@@ -909,14 +917,30 @@
       "uploadedAt": "2026-10-23T18:48:09Z"
     },
     "cloud_garden_blossom": {
+      "assetId": 77386369047852,
+      "contentHash": "a79dd4e404a0817c486ccd7671d8c3c6",
+      "fileSha256": "3f24cbd3fbf6e78a5a1dada6c7d9d257c981024be70a3ea8293b4cf0ec164062",
+      "moderationState": "Approved",
       "previousAssetIds": [
         100113711682749
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:06.341Z",
+      "revisionId": "1",
+      "structureHash": "2fce12b2e6ad88347191455501bd8877",
+      "uploadedAt": "2026-12-28T11:37:06Z"
     },
     "cloud_garden_pond": {
+      "assetId": 110691286634832,
+      "contentHash": "f55b6bc04180895a4a1298b3bad14753",
+      "fileSha256": "23ac188b205632f168d505524d7e79802107ba2922d9752502d3781224f2ca8c",
+      "moderationState": "Approved",
       "previousAssetIds": [
         135794055027047
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:09.028Z",
+      "revisionId": "1",
+      "structureHash": "6119d1880b4faf40ff40d686e2e9e698",
+      "uploadedAt": "2026-12-28T11:37:09Z"
     },
     "cloud_obby_far_1": {
       "assetId": 124407155470257,
@@ -1019,9 +1043,17 @@
       "uploadedAt": "2026-11-13T13:19:22Z"
     },
     "cloud_plaza": {
+      "assetId": 139991969500301,
+      "contentHash": "b6f5bde21d73f7e28046d4c7d246d7eb",
+      "fileSha256": "cfdd910ec7d097dfe55d6d52ac4003a3c9d75cbeb0c3e0b748e3e2ea4376ca5c",
+      "moderationState": "Approved",
       "previousAssetIds": [
         114746028676411
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:12.321Z",
+      "revisionId": "1",
+      "structureHash": "63247669c88d64e92c030943135cb101",
+      "uploadedAt": "2026-12-28T11:37:15Z"
     },
     "cloud_puff_s": {
       "assetId": 84608667775223,
@@ -6998,9 +7030,17 @@
       "uploadedAt": "2026-10-21T11:25:07Z"
     },
     "floor_altar_bridge": {
+      "assetId": 109558088254640,
+      "contentHash": "854a82993b59f070f0da7727088c4fb1",
+      "fileSha256": "48bbbf6a44f4572895b3a2c425905cfbb1aa2cb1db075670ced2174993665ec0",
+      "moderationState": "Approved",
       "previousAssetIds": [
         99073720893384
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:17.607Z",
+      "revisionId": "1",
+      "structureHash": "71475daf13dd411c3f5640d0b667dd9b",
+      "uploadedAt": "2026-12-28T11:37:18Z"
     },
     "floor_garden_blossom_1": {
       "assetId": 116684232944659,
@@ -7013,25 +7053,57 @@
       "uploadedAt": "2026-10-23T18:49:34Z"
     },
     "floor_garden_blossom_2": {
+      "assetId": 119278173840240,
+      "contentHash": "714a88ebdff0062d689ab9587e900ce1",
+      "fileSha256": "65936f3ac7e5ca0025744e20b88b225c2eb700e05a734f2f7164c97b9a1b1b76",
+      "moderationState": "Approved",
       "previousAssetIds": [
         115549554257291,
         126191512332656
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:20.297Z",
+      "revisionId": "1",
+      "structureHash": "b85de70b8d84ffe79941d0516e571ce8",
+      "uploadedAt": "2026-12-28T11:37:21Z"
     },
     "floor_garden_blossom_3": {
+      "assetId": 91323561117301,
+      "contentHash": "835e19341817c85176ba480a502f7c14",
+      "fileSha256": "6d6d62e4977a23303aca62cd224c310290b8f7cfcab81e2b241c95593cf80359",
+      "moderationState": "Approved",
       "previousAssetIds": [
         100283798912883
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:23.426Z",
+      "revisionId": "1",
+      "structureHash": "2286ec1fddfec14c3c76d86f1abf4b7c",
+      "uploadedAt": "2026-12-28T11:37:23Z"
     },
     "floor_garden_blossom_4": {
+      "assetId": 117359744581294,
+      "contentHash": "77f5845273315818134f1ae568237dd6",
+      "fileSha256": "b612e75d418a55e4123b0907f288672d8867423d9a4cb70e2c56b829a357f262",
+      "moderationState": "Approved",
       "previousAssetIds": [
         115828940234480
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:26.171Z",
+      "revisionId": "1",
+      "structureHash": "a48e64252ba104c07fe5ef4a7ff14e01",
+      "uploadedAt": "2026-12-28T11:37:26Z"
     },
     "floor_garden_bridge": {
+      "assetId": 120051761479555,
+      "contentHash": "50e04a0f36f84ee66516c4365cfd08fe",
+      "fileSha256": "5498bc54df359557af05455e91376848db294346f9d519c672d7e9ae44e390b8",
+      "moderationState": "Approved",
       "previousAssetIds": [
         78197829150708
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:28.621Z",
+      "revisionId": "1",
+      "structureHash": "957dad5ce90ec3ba60dfa820aa6254d0",
+      "uploadedAt": "2026-12-28T11:37:29Z"
     },
     "floor_garden_pond_1": {
       "assetId": 134705297788444,
@@ -7044,45 +7116,109 @@
       "uploadedAt": "2026-10-23T18:50:22Z"
     },
     "floor_garden_pond_2": {
+      "assetId": 131014226257091,
+      "contentHash": "f8b88585b8655ee2d54bcec7218a6293",
+      "fileSha256": "4f6ad17d67010aa8aef29fc3b4dbdb4fbf67d292344e3583307a3a95ef5a3775",
+      "moderationState": "Approved",
       "previousAssetIds": [
         105820261522481,
         88821605329936
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:31.778Z",
+      "revisionId": "1",
+      "structureHash": "c68b1a19d1912f2fbbd5a226dad52494",
+      "uploadedAt": "2026-12-28T11:37:32Z"
     },
     "floor_garden_pond_3": {
+      "assetId": 101144600481992,
+      "contentHash": "3955613d927cc6d01698ce45e0bce925",
+      "fileSha256": "3264c5e375b841b710896535ad38da154e36cd0861c3c89e4df283a474d2718e",
+      "moderationState": "Approved",
       "previousAssetIds": [
         120797400585571
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:34.606Z",
+      "revisionId": "1",
+      "structureHash": "2286ec1fddfec14c3c76d86f1abf4b7c",
+      "uploadedAt": "2026-12-28T11:37:35Z"
     },
     "floor_garden_pond_4": {
+      "assetId": 121511090700539,
+      "contentHash": "0dfd3735d7ae888a3c457ac48c65688d",
+      "fileSha256": "f4ac3aab6908318ff7f3cd1eaaff691ce5986dbd4349e8bcceb73fb3962cf52c",
+      "moderationState": "Approved",
       "previousAssetIds": [
         134591410639022
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:37.949Z",
+      "revisionId": "1",
+      "structureHash": "a48e64252ba104c07fe5ef4a7ff14e01",
+      "uploadedAt": "2026-12-28T11:37:38Z"
     },
     "floor_junction_altar": {
+      "assetId": 79104997370358,
+      "contentHash": "6ef19ed489a8fdb801a781ccd2424085",
+      "fileSha256": "69b9914379bff0d965017e91fddae7a6c4d47e5db455058938e8f169b9948653",
+      "moderationState": "Approved",
       "previousAssetIds": [
         78039164478789
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:40.644Z",
+      "revisionId": "1",
+      "structureHash": "dc1f98403e39913ae8f1aa431143e8da",
+      "uploadedAt": "2026-12-28T11:37:41Z"
     },
     "floor_junction_arena": {
+      "assetId": 119068492050245,
+      "contentHash": "ac3e08197c7ec4efd7f86302e299a8b3",
+      "fileSha256": "0b645eed7bff7243183ea2c5aa379b26477541f7e23fb40838243039460f9253",
+      "moderationState": "Approved",
       "previousAssetIds": [
         105306597194944
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:43.427Z",
+      "revisionId": "1",
+      "structureHash": "b51354298ee4affdbdbbd56525f81c49",
+      "uploadedAt": "2026-12-28T11:37:43Z"
     },
     "floor_junction_garden": {
+      "assetId": 103043925739493,
+      "contentHash": "b56f9877da783c145cc79fc0be518229",
+      "fileSha256": "f4ca904bdea8ad16335924dc1ff0865fd1cab09d1430df00be917f305e40b897",
+      "moderationState": "Approved",
       "previousAssetIds": [
         91035768622847
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:46.275Z",
+      "revisionId": "1",
+      "structureHash": "dc1f98403e39913ae8f1aa431143e8da",
+      "uploadedAt": "2026-12-28T11:37:46Z"
     },
     "floor_junction_plain": {
+      "assetId": 91163474479155,
+      "contentHash": "89b6d4a37e1979f88e3f79426b0d41e2",
+      "fileSha256": "91e37f2b355cdd989fb6fd0bea5456c9a6bd8aedf8b1074e135f66792d97e7df",
+      "moderationState": "Approved",
       "previousAssetIds": [
         130785578565174
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:48.788Z",
+      "revisionId": "1",
+      "structureHash": "dc1f98403e39913ae8f1aa431143e8da",
+      "uploadedAt": "2026-12-28T11:37:49Z"
     },
     "floor_junction_spoke": {
+      "assetId": 134538447587378,
+      "contentHash": "c956f4206b84652997dd7e29601c581e",
+      "fileSha256": "ba8ed729f75a4b083f8b4957ac28ce54f0c1cf27df1d5182bfc07dffe7ee3959",
+      "moderationState": "Approved",
       "previousAssetIds": [
         120945248776590
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:51.696Z",
+      "revisionId": "1",
+      "structureHash": "dc1f98403e39913ae8f1aa431143e8da",
+      "uploadedAt": "2026-12-28T11:37:52Z"
     },
     "floor_plaza_courts": {
       "assetId": 130020403716293,
@@ -7095,9 +7231,17 @@
       "uploadedAt": "2026-10-23T18:51:47Z"
     },
     "floor_plaza_edges": {
+      "assetId": 110084549505360,
+      "contentHash": "96fa938b60c998b66740e61398be16ce",
+      "fileSha256": "24dc53f7eebc213170815b62c631fe1ae5d1832fc366dd30099f2fdb7911e9ad",
+      "moderationState": "Approved",
       "previousAssetIds": [
         81628708403630
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:54.848Z",
+      "revisionId": "1",
+      "structureHash": "b2cdf079d400b2960cc658e544649ac2",
+      "uploadedAt": "2026-12-28T11:37:55Z"
     },
     "floor_plaza_inlays": {
       "assetId": 90102910568501,
@@ -7120,20 +7264,44 @@
       "uploadedAt": "2026-10-23T18:52:12Z"
     },
     "floor_plaza_lawnpatches": {
+      "assetId": 97200152480129,
+      "contentHash": "64aece669188458bc0ed864c3a49befe",
+      "fileSha256": "7d3e6258f5560d132f2e5e107100dd0725c5a2e5874276da45193c6e09cc7161",
+      "moderationState": "Approved",
       "previousAssetIds": [
         102227408722174,
         97114761204192
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:37:58.204Z",
+      "revisionId": "1",
+      "structureHash": "eac9c58f355d750de2bdde0e82bb0b77",
+      "uploadedAt": "2026-12-28T11:37:58Z"
     },
     "floor_plaza_pathborders": {
+      "assetId": 75932653733530,
+      "contentHash": "221c9e99db3f6f472898b46fe1a607c9",
+      "fileSha256": "ab09650dc743f4e60c757ab5ac957997275be0e1b013a76e6ee98caa980c5aba",
+      "moderationState": "Approved",
       "previousAssetIds": [
         87170099442279
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:38:00.825Z",
+      "revisionId": "1",
+      "structureHash": "e7dd4ca667cba9167ef7de951e5e4780",
+      "uploadedAt": "2026-12-28T11:38:01Z"
     },
     "floor_plaza_paths": {
+      "assetId": 101204354514365,
+      "contentHash": "929a6583820a52e235b1de48f5baa258",
+      "fileSha256": "79ce2b93abb492e4d6aee357c0a2e30c05d48da9909464bb3e6ee240e48e9576",
+      "moderationState": "Approved",
       "previousAssetIds": [
         121280972743461
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:38:04Z",
+      "revisionId": "1",
+      "structureHash": "1fa803c937dc614b3dd56119422a6451",
+      "uploadedAt": "2026-12-28T11:38:04Z"
     },
     "floor_plaza_walk": {
       "assetId": 72633927032073,
@@ -7199,9 +7367,17 @@
       "uploadedAt": "2026-10-23T18:54:03Z"
     },
     "floor_spoke": {
+      "assetId": 95004463134617,
+      "contentHash": "c4f8048f37afb2d93ba041d75e052276",
+      "fileSha256": "3e35e1fd438da174f05b825e9333659fcb8e343fbd29fb27b453cf6cf1e5a199",
+      "moderationState": "Approved",
       "previousAssetIds": [
         95485479984979
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:38:06.795Z",
+      "revisionId": "1",
+      "structureHash": "ff02d2a506d0ef6d8678c476d5902bf6",
+      "uploadedAt": "2026-12-28T11:38:10Z"
     },
     "fx_arrow": {
       "assetId": 118312094555281,
@@ -9907,9 +10083,17 @@
       "uploadedAt": "2026-10-23T18:54:45Z"
     },
     "prop_altar_sign": {
+      "assetId": 98834833717614,
+      "contentHash": "e13b8378f1c3e0c44c553eb4ff974f1d",
+      "fileSha256": "a23738c6172b27d15337c1af82e23097eaa2ade3393c533f07ef3887cb849feb",
+      "moderationState": "Approved",
       "previousAssetIds": [
         99775863891501
-      ]
+      ],
+      "revisionCreateTime": "2026-12-28T11:38:12.610Z",
+      "revisionId": "1",
+      "structureHash": "61645d518719b8d4f78d1a1581bca8e3",
+      "uploadedAt": "2026-12-28T11:38:13Z"
     },
     "prop_banner": {
       "assetId": 86835945019078,
