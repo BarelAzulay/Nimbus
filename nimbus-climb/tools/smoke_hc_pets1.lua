@@ -5,6 +5,8 @@
 --                       the player stands, runs, turns, backs up and is teleported; not inside each other; no jumps
 --   hc_p1_fighter_gap   the fighter waiting at the player's side (no enemy) keeps it too, and another player's fighter beside
 --                       that player; a fighting one the player stands on is at most FightShift off its real spot
+--   hc_p1_wing_tips     the waiting fighter and the two helpers keep out of each other over every beat of their wings, also after a run
+--                       sideways (the real distance between their parts)
 --   hc_p1_down_stays    a pet that is knocked out lies where it fell: dungeon, duel, raid; me on it, beside it, walking away; fighting
 --                       or not; my last one or one that is replaced; another player's; up again and in the next room: at its place
 --   hc_p1_follow_gap    the followers (own and another player's) through the same moves; one sitting, one downed owner
@@ -405,6 +407,72 @@ S.hc_p1_next_round = guarded("hc_p1_next_round", function()
 end)
 
 ----------------------------------------------------------------------------------------------------
+-- the drawn parts of a pet as turned boxes, and the free studs between the nearest parts of two pets (< 0: that deep in each other): the
+-- best of the 15 axes that part two boxes (only looked for when nearer than `best`)
+local function boxes(m)
+	local out = {}
+	for _, p in ipairs(m:GetDescendants()) do
+		if p:IsA("BasePart") and p.Transparency < 0.98 and p.Name ~= "ShieldCube" and p.Name ~= "Crystal" then
+			local x, y, z, a, b, c, d, e, f, g, h, i = p.CFrame:GetComponents()
+			out[#out + 1] = { C = { x, y, z }, H = { p.Size.X / 2, p.Size.Y / 2, p.Size.Z / 2 }, A = { { a, d, g }, { b, e, h }, { c, f, i } }, R = p.Size.Magnitude / 2 }
+		end
+	end
+	return out
+end
+local function dot(a, b)
+	return a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+end
+-- a pet's parts that reach nearer than `best` to the ball round all of the other's
+local function toward(as, bs, best)
+	local x, y, z, r, out = 0, 0, 0, 0, {}
+	for _, b in ipairs(bs) do
+		x, y, z = x + b.C[1] / #bs, y + b.C[2] / #bs, z + b.C[3] / #bs
+	end
+	for _, b in ipairs(bs) do
+		r = max(r, sqrt((b.C[1] - x) ^ 2 + (b.C[2] - y) ^ 2 + (b.C[3] - z) ^ 2) + b.R)
+	end
+	for _, a in ipairs(as) do
+		if sqrt((a.C[1] - x) ^ 2 + (a.C[2] - y) ^ 2 + (a.C[3] - z) ^ 2) - a.R - r < best then
+			out[#out + 1] = a
+		end
+	end
+	return out
+end
+local function apart(as, bs, best)
+	as = toward(as, bs, best)
+	bs = toward(bs, as, best)
+	for _, a in ipairs(as) do
+		for _, b in ipairs(bs) do
+			local v = { b.C[1] - a.C[1], b.C[2] - a.C[2], b.C[3] - a.C[3] }
+			if sqrt(dot(v, v)) - a.R - b.R < best then
+				local far = -1e9
+				local function along(x, y, z)
+					local n = { x, y, z }
+					local l = sqrt(dot(n, n))
+					if l > 1e-4 then
+						local r = 0
+						for i = 1, 3 do
+							r = r + abs(dot(a.A[i], n)) * a.H[i] + abs(dot(b.A[i], n)) * b.H[i]
+						end
+						far = max(far, (abs(dot(v, n)) - r) / l)
+					end
+				end
+				for i = 1, 3 do
+					local p = a.A[i]
+					along(p[1], p[2], p[3])
+					along(b.A[i][1], b.A[i][2], b.A[i][3])
+					for j = 1, 3 do
+						local q = b.A[j]
+						along(p[2] * q[3] - p[3] * q[2], p[3] * q[1] - p[1] * q[3], p[1] * q[2] - p[2] * q[1])
+					end
+				end
+				best = min(best, far)
+			end
+		end
+	end
+	return best
+end
+
 S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
 	for _, c in ipairs({ { "small", SMALL }, { "evolved", MID }, { "biggest", BIG } }) do
 		-- a dungeon room between two waves: nobody to fight, the fighter waits at my side
@@ -461,61 +529,6 @@ S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
 		T.check(fall <= 1.2, "p1 fighter, " .. c[1] .. ": ... and keeps its side while I run, it does not trail behind me", fmt("%.2f", fall))
 		T.info("p1 fighter, " .. c[1] .. fmt(": nearest %.2f (%s), biggest step %.2f (%s), falls back %.2f", worst, worstAt, step, stepAt, fall))
 		f:done()
-	end
-	-- ... and after a run sideways the three do not stand in each other: the 1 stud floor cells two of them share
-	local function cells(m)
-		local set, n = {}, 0
-		for _, p in ipairs(m:GetDescendants()) do
-			if p:IsA("BasePart") and p.Transparency < 0.98 and p.Name ~= "ShieldCube" and p.Name ~= "Crystal" then
-				local h = p.Size / 2
-				for a = -1, 1, 0.25 do
-					for b = -1, 1, 0.25 do
-						for _, v in ipairs({ Vector3.new(h.X * a, 0, h.Z * b), Vector3.new(h.X * a, h.Y * b, 0), Vector3.new(0, h.Y * a, h.Z * b) }) do
-							local q = p.CFrame * v
-							local key = math.floor(q.X) .. "," .. math.floor(q.Z)
-							if not set[key] then
-								set[key], n = true, n + 1
-							end
-						end
-					end
-				end
-			end
-		end
-		return set, n
-	end
-	for _, c in ipairs({ { "small", SMALL }, { "evolved", MID }, { "biggest", BIG } }) do
-		local g = fight({ Mode = "Dungeon", Pets = c[2], NoEnemy = true })
-		local cam, worst, at = g.yaw, 0, ""
-		for _, side in ipairs({ 0, 1, -1 }) do
-			local way = CFrame.Angles(0, cam, 0).RightVector * side
-			if side ~= 0 then
-				g.yaw = math.atan2(-way.X, -way.Z)
-			end
-			for i = 1, 3.5 * FPS do
-				g.pos = i <= 1.5 * FPS and g.pos + way * 16 / FPS or g.pos
-				aim(cam, 10)
-				g:frame()
-				if i > 2.5 * FPS and i % 5 == 0 then
-					local list = g:mine()
-					for j = 1, #list do
-						local a, n = cells(list[j].Model)
-						for k = j + 1, #list do
-							local b, m = cells(list[k].Model)
-							local both = 0
-							for key in pairs(a) do
-								both = both + (b[key] and 1 or 0)
-							end
-							if both / min(n, m) > worst then
-								worst, at = both / min(n, m), fmt("side %d, %s", side, (list[j].Fighter or list[k].Fighter) and "fighter and helper" or "helpers")
-							end
-						end
-					end
-				end
-			end
-		end
-		T.check(worst <= 0.07, "p1 fighter, " .. c[1] .. ": the fighter and the helpers do not stand in each other, also after a run sideways", fmt("%.0f %% of the smaller one's floor (%s)", worst * 100, at))
-		T.info("p1 fighter: shares floor, " .. c[1], fmt("%.0f %% (%s)", worst * 100, at))
-		g:done()
 	end
 	-- a fight: my pet stays where the server has it, at most FightShift (3) off when I stand on it
 	local f = fight({ Mode = "Dungeon", Pets = SMALL })
@@ -584,6 +597,66 @@ S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
 end)
 
 ----------------------------------------------------------------------------------------------------
+-- the fighter and the helpers do not stand in each other: no part of one is inside a part of another. (Was: the share of the 1 stud floor
+-- tiles two of them touch, at most 7 %. Wing tips 0.2 studs apart touch none, one or two of the same tiles as the grid happens to lie: 0 to
+-- 11 % for one and the same picture; and which moment of the beat it saw hung on the pets' random phases, so on what ran before it.)
+-- How far the pets' beats are apart is what decides, and in the game it is any: for the biggest pets the helpers' wings are held back one
+-- pose at the start of each beat (about 24 degrees of it), fifteen beats, and that four times with their hovering up and down a quarter
+-- further from the fighter's where they come nearest (after a run to the left), so nearly every way they can meet is seen, whatever ran
+-- before. Five starts each, the nearest: the fighter at 36 degrees -0.15 to 0.05 studs, at 33 -0.05 to 0.26, at 30 0.26 to 0.41
+S.hc_p1_wing_tips = guarded("hc_p1_wing_tips", function()
+	for _, c in ipairs({ { "small", SMALL }, { "evolved", MID }, { "biggest", BIG, true } }) do
+		local g = fight({ Mode = "Dungeon", Pets = c[2], NoEnemy = true })
+		local cam, least, at = g.yaw, 1e9, ""
+		local beats, skip = c[3] and 15 or 3, c[3] and 3 or 0
+		local per = FPS / 2 + skip
+		for _, side in ipairs({ 0, 1, -1 }) do
+			local way = CFrame.Angles(0, cam, 0).RightVector * side
+			if side ~= 0 then
+				g.yaw = math.atan2(-way.X, -way.Z)
+			end
+			-- 1.5 s of running, 1 s to come to rest, then the beats
+			for i = 1, 2.5 * FPS + beats * per * (skip > 0 and side == -1 and 4 or 1) do
+				g.pos = i <= 1.5 * FPS and g.pos + way * 16 / FPS or g.pos
+				aim(cam, 10)
+				local rest = i - 2.5 * FPS
+				local inBeat = rest > 0 and (rest - 1) % per or -1
+				if skip > 0 and (inBeat == 0 or inBeat == 2) then
+					-- (a wing goes on by the time since its last pose, never back)
+					local base = 0
+					for _, p in ipairs(g:mine()) do
+						base = p.Fighter and g.BC._Unit(p.Id).phase or base
+					end
+					for _, p in ipairs(g:mine()) do
+						if not p.Fighter then
+							g.BC._Unit(p.Id).phase = base + math.floor((rest - 1) / (beats * per)) * math.pi / 2 - (inBeat == 0 and 1 or 0)
+						end
+					end
+				end
+				g:frame()
+				if rest > 0 and inBeat >= skip then
+					local list, bs = g:mine(), {}
+					for j = 1, #list do
+						bs[j] = boxes(list[j].Model)
+						for k = 1, j - 1 do
+							local free = apart(bs[k], bs[j], least)
+							if free < least then
+								least, at = free, fmt("side %d, %s", side, (list[j].Fighter or list[k].Fighter) and "fighter and helper" or "helpers")
+							end
+						end
+					end
+				end
+			end
+		end
+		-- (0.1: what is left of the start, their breathing and glances, is worth about 0.2 studs)
+		T.check(least >= 0.1 and least < 1e9, "p1 wing tips, " .. c[1] .. ": the fighter and the helpers do not touch, also after a run sideways", fmt("%.2f studs apart (%s)", least, at))
+		T.info("p1 wing tips, " .. c[1], fmt("%.2f studs apart (%s)", least, at))
+		g:done()
+	end
+	KC.flushErrors("p1 wing tips")
+end)
+
+----------------------------------------------------------------------------------------------------
 S.hc_p1_down_stays = guarded("hc_p1_down_stays", function()
 	-- my fighter and one enemy stand still; I stand `by` (x, z) from my pet; then the enemy knocks it out
 	local buddy = Players:GetPlayerByUserId(77) or Mock.AddPlayer("Buddy", 77)
@@ -626,7 +699,7 @@ S.hc_p1_down_stays = guarded("hc_p1_down_stays", function()
 	-- end, the frames it was drawn
 	local function fall(k, me, secs, walk)
 		hurt(k, me)
-		local rec, ref, slid, step, high, last, t, seen = k.BC._Unit(me.id), nil, 0, 0, 99, nil, 0, 0
+		local rec, ref, slid, step, high, last, t, seen, body = k.BC._Unit(me.id), nil, 0, 0, 99, nil, 0, 0, 0
 		for _ = 1, 20 * FPS do
 			k:frame()
 			if me.alive then
@@ -638,6 +711,8 @@ S.hc_p1_down_stays = guarded("hc_p1_down_stays", function()
 				end
 				if not rec.parked then
 					slid = max(slid, flat(rec.drawn - ref).Magnitude)
+					-- (and its body is there: after the End the fight's pets are drawn another way)
+					body = max(body, flat(rec.root.Position - ref).Magnitude)
 					step = max(step, last and flat(rec.drawn - last).Magnitude or 0)
 					high = rec.drawn.Y - k.cf.Y - rec.centerY
 					seen = seen + 1
@@ -648,16 +723,18 @@ S.hc_p1_down_stays = guarded("hc_p1_down_stays", function()
 				end
 			end
 		end
-		return slid, step, high, seen
+		return slid, step, high, seen, body
 	end
 	local ONE = { SMALL[1] }
 	for _, mode in ipairs({ "Dungeon", "Duel", "Raid" }) do
 		for _, by in ipairs(mode == "Raid" and { { 2, 2 } } or { { 0, 0 }, { 2, 2 }, { -4, 3 } }) do
 			for _, walk in ipairs({ false, true }) do
 				local k, me = stage(mode, ONE, by)
-				local slid, step, high, seen = fall(k, me, 3, walk and Vector3.new(10, 0, 0) or nil)
-				T.check(not me.alive and seen > 20 and slid <= 0.3 and abs(high) <= 0.3, fmt("p1 down, %s: my last pet lies where it was knocked out, on the floor (me %d, %d from it%s)", mode, by[1], by[2], walk and ", then I walk 10 studs away" or ""),
-					fmt("down %s, drawn %d frames, went %.2f studs, %.2f in one frame, %.2f over its place", tostring(not me.alive), seen, slid, step, high))
+				local slid, step, high, seen, body = fall(k, me, 3, walk and Vector3.new(10, 0, 0) or nil)
+				T.check(k.sim:IsFinished() and not k.ends, "p1 down, " .. mode .. ": (setup) the End came with it")
+				T.info("p1 down, " .. mode .. fmt(" (me %d, %d from it): its body at most %.2f studs from the spot", by[1], by[2], body))
+				T.check(not me.alive and seen > 20 and slid <= 0.3 and body <= 1 and abs(high) <= 0.3, fmt("p1 down, %s: my last pet lies where it was knocked out, on the floor (me %d, %d from it%s)", mode, by[1], by[2], walk and ", then I walk 10 studs away" or ""),
+					fmt("down %s, drawn %d frames, went %.2f studs (its body %.2f), %.2f in one frame, %.2f over its place", tostring(not me.alive), seen, slid, body, step, high))
 				k:done()
 			end
 		end
