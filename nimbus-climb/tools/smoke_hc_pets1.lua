@@ -21,6 +21,7 @@
 --                       door, in the middle, the camera all round, walking out: nothing of the player hidden, a small share of the screen, not in walls, bounded rays; every pet is seen in every frame, also while the
 --                       camera turns, sways and drifts and the player steps about; full size again in the hall
 --   hc_p1_door_back     out of a bend into the hall from five moments: all three at full size within 2 s
+--   hc_p1_hall_rest     standing in the hall, a wall beside the outer pet's place: it does not run from one place to the next
 --   hc_p1_bend          the first corner of a corridor's bend: walked in or back and stopped there, looking to the hall, the camera all
 --                       round, leaning on a wall: as at the door, and the pets rest where they stand
 --   hc_p1_bend_side     that corner reached any other way (waited near the mouth, along the hall's wall, teleported): a tight place, too
@@ -1879,6 +1880,36 @@ S.hc_p1_door_back = guarded("hc_p1_door_back", function()
 	T.check(late <= 2, "p1 door back: in the hall again all three pets are at the run's own size within 2 s, whatever moment they came", table.concat(line, ", ") .. " s")
 	T.info("p1 door back", table.concat(line, ", ") .. " s until all three are at the run's own size")
 	KC.flushErrors("p1 door back")
+end)
+
+-- standing in that hall, a wall beside the outer pet's place: it finds one and stays there (its places just fitted: it ran 53 to 77 studs in 3 s
+-- round me, on and on; the cameras are the ones where it did)
+S.hc_p1_hall_rest = guarded("hc_p1_hall_rest", function()
+	local run = realRun("Left", 9)
+	for _, c in ipairs({ { "biggest", BIG, 6, 1 }, { "biggest", BIG, 14, 1 }, { "biggest", BIG, 2, -1 }, { "evolved", MID, 1, 1 }, { "evolved", MID, 15, -1 } }) do
+		local cam = c[3] * math.pi / 8
+		LocalPlayer:SetAttribute("InBattle", "D9")
+		runCam(cam, 10)
+		equip(LocalPlayer, c[2], run.hall)
+		local o = mover(LocalPlayer, run.hall, cam)
+		local prev, path, most, small = {}, {}, 0, 0
+		for i = 1, 7 * FPS do
+			runCam(cam + (c[4] < 0 and i <= 5 and math.pi or 0), 10) -- (a quick look back mirrors the places: side -1)
+			o.frame()
+			for j, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+				local at = flat(p.Model:GetPivot().Position - o.pos)
+				path[j] = (path[j] or 0) + (prev[j] and i > 4 * FPS and (at - prev[j]).Magnitude or 0)
+				prev[j], most = at, max(most, path[j])
+				small = small + ((i == 7 * FPS and scaleOf(p.Model) < 0.4) and 1 or 0)
+			end
+		end
+		T.check(most <= 8 and small == 0, "p1 hall rest, " .. c[1] .. fmt(", camera %d, side %d: a pet with a wall at its place finds another and stays there, none of them tiny before my camera", c[3], c[4]), fmt("the one that goes farthest %.1f studs in 3 s, %d tiny", most, small))
+		LocalPlayer:SetAttribute("InBattle", nil)
+		LocalPlayer:SetAttribute("EquippedPets", "")
+		KC.advance(1)
+	end
+	run.free()
+	KC.flushErrors("p1 hall rest")
 end)
 
 -- the first corner of a bend (review d2's major): no two walls face each other there, and it is no open place either

@@ -27,8 +27,8 @@
 --                                              decides, not the way I look: each pet takes the place about the player where it can
 --                                              be drawn biggest (at most `r` studs from its middle) between the walls, the other pets
 --                                              and my camera, keeps it until another is clearly better and glides there round the
---                                              player, never through the camera's side, and as a rule not past another pet (the two would keep each
---                                              other off). The less room, the smaller; none ever goes away
+--                                              player, never through the camera's side, and not past another pet once the two have kept each other
+--                                              off. The less room, the smaller; none ever goes away
 --   PetSpace.Leave(w, me, angle)               -- out of a tight place: Turn goes on from where the pet stood there
 --   PetSpace.RunScale(size[, natural])        -> the Dungeon's build scale of a pet `size` studs big at scale 1 that would be
 --                                              drawn at `natural` (1 a follower, 1.3 in a fight): never bigger than natural
@@ -74,6 +74,9 @@ PetSpace.Rays = 0
 local DIRS = 16
 local WALL_HZ = 5 -- wall looks a second and pet
 local WALL_LIFT = 1 -- studs over the player's root: over benches and low steps
+local HOLD = 0.4 -- a pet that has turned away from a wall keeps that place until another (its own, too) is so many studs clearer: it breathes and
+-- glances, so places that just fit do not stay so (without it an outer one ran 77 studs in 3 s round a player who stood in the hall). Only
+-- the followers (team.Hold): the waiting pets of a fight are bigger and stand by the walls of tighter corners
 local TURN_RATE = 4 -- how fast a pet goes round to its free place (1/s)
 local TIGHT = RUN.Tight
 local TIGHT_HZ = 8 -- looks a second for a tight place, and how long one counts
@@ -89,7 +92,7 @@ local FAN_STEP = 2.5 -- ... again after the player went so many studs, or so man
 local FAN_HOLD = 1
 local SPOTS = 48 -- the ways tried for a pet's place there (numbers only, no rays)
 local STAY = 0.15 -- a pet leaves its place when another gives it so much more of its size (a small one sooner)
-local PAST = 0.3 -- a place past another pet of the team counts so much less: they keep their order round the player
+local PAST = 0.3 -- a place past another pet of the team counts so much less for one that was kept from its place by it
 local GLIDE = 5 -- radians a second round the player, at most
 local LEAD = 0.2 -- (free also where the player walks to in this many seconds)
 local TIGHT_AHEAD = 12 -- studs before a walking player that are looked at too: the pets are small before they reach the mouth
@@ -382,7 +385,7 @@ local function worth(k)
 	return min(k, 2 * k - 0.5)
 end
 
--- pet w would have to go past another pet of its team to stand at the angle x (from the camera's side): the two would keep each other off
+-- pet w would have to go past another pet of its team to stand at the angle x (from the camera's side)
 local function past(w, team, back, x)
 	local a = ((w.Is or w.A) - back) % TAU
 	for i = 1, #team do
@@ -392,6 +395,23 @@ local function past(w, team, back, x)
 			local b = (at - back) % TAU
 			local by = x - (o.Go and (o.Go - back) % TAU or b)
 			if (a - b) * by < 0 and abs(a - b) > 0.2 and abs(by) > 0.2 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- w and another pet of its team keep each other from their places: their glides are over, but each still stands (Is, its real angle) on the
+-- other's side, pushed off by it. They stood so for seconds, then slipped by at 40 studs a second
+local function held(w)
+	return w.Go and w.Is and abs((w.Go - w.A + math.pi) % TAU - math.pi) < 0.5 and abs((w.Go - w.Is + math.pi) % TAU - math.pi) > 0.3
+end
+local function stuck(w, team, back)
+	if held(w) then
+		for i = 1, #team do
+			local o = team[i]
+			if o ~= w and held(o) and ((w.Is - back) % TAU - (o.Is - back) % TAU) * ((w.Go - back) % TAU - (o.Go - back) % TAU) < 0 then
 				return true
 			end
 		end
@@ -411,10 +431,13 @@ function PetSpace.Nook(w, now, dt, me, angle, r, gap, team)
 	if now >= (w.At or 0) then
 		w.At = now + (w.Go and abs(team.Vx) + abs(team.Vz) < 2 and 2 or 1) / TIGHT_HZ
 		local want = w.Go and (w.Go - back) % TAU or a
-		local off = w.Go and past(w, team, back, want)
-		if off and w.Is then
-			a = (w.Is - back) % TAU -- (its glide goes on from where it really stands)
+		local off = stuck(w, team, back)
+		if off then
+			a, w.Past = (w.Is - back) % TAU, back -- (its glide goes on from where it really stands)
 		end
+		-- (from then on it keeps to its side of the others, until my camera has turned on: with that rule always on a pet dipped a stud
+		-- deeper into the near wall of a bend while the camera went round)
+		local keeps = w.Past and abs((back - w.Past + math.pi) % TAU - math.pi) < 0.5
 		local slot = (angle - back) % TAU
 		local has = w.Go and w.Half and sizeAt(w, me, sin(w.Go) * w.R, cos(w.Go) * w.R, r, team, 0) or -9
 		if off or has < r * 0.98 or w.R > near + r + 0.01 then
@@ -440,7 +463,7 @@ function PetSpace.Nook(w, now, dt, me, angle, r, gap, team)
 			end
 			for i = 1, SPOTS do
 				local x = (i - 0.5) / SPOTS * TAU
-				local less = past(w, team, back, x) and PAST or 0
+				local less = keeps and past(w, team, back, x) and PAST or 0
 				for k = 0.55, 1, 0.15 do
 					try(x, near + r * k, r * k, less)
 				end
@@ -486,10 +509,11 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team
 		origin = origin + Vector3.new(0, WALL_LIFT, 0)
 		-- (the sign that turns this place toward `yaw`, the picture's far side)
 		local far = cos(yaw) * dirX - sin(yaw) * dirZ > 0 and -1 or 1
-		local best = room(origin, dirX, dirZ, reach, half)
+		local spare = team.Hold and (w.Want or 0) ~= 0 and HOLD or 0
+		local best = room(origin, dirX, dirZ, reach, half + spare)
 		if best == 0 then
 			-- ... and beside it, on the camera's side: a wall at my back that the first look runs along
-			best = room(origin + Vector3.new(dirX * reach, 0, dirZ * reach), dirZ * far, -dirX * far, 0, half)
+			best = room(origin + Vector3.new(dirX * reach, 0, dirZ * reach), dirZ * far, -dirX * far, 0, half + spare)
 		end
 		local want = 0
 		if best < 0 then
@@ -500,6 +524,9 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team
 				local x, z = dirX * c - dirZ * s, dirX * s + dirZ * c
 				local r = room(origin, x, z, reach, half)
 				r = min(r, (origin.X + x * reach - wx) * nx + (origin.Z + z * reach - wz) * nz - half)
+				-- (nor by my camera, or before it: there it would be drawn tiny; rather a wing tip in the wall)
+				local fit = team.Hold and PetSpace.Fits(origin.X + x * reach, origin.Y, origin.Z + z * reach)
+				r = min(r, fit and (fit - 0.75 * half) * 0.4 or r)
 				for i = 1, #team do
 					local o = team[i]
 					if o ~= w and o.X then
@@ -513,13 +540,24 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team
 				end
 				return r >= -0.05
 			end
+			local function stay()
+				local r, was, had = -1e9, best, want
+				best = -1e9
+				try(w.Want)
+				r, best, want = best, was, had
+				if r + HOLD > best then
+					best, want = r + HOLD, w.Want
+				end
+				return r >= -HOLD
+			end
 			-- where it already stands first, so it never swaps sides on the spot (but not a place toward the camera: it leaves
 			-- that as soon as there is another)
-			if not (w.Want and w.Want * far > 0 and try(w.Want)) then
+			if not (w.Want and w.Want * far > 0 and (team.Hold and stay() or not team.Hold and try(w.Want))) then
 				local free = false
 				for i = 1, #TURNS, 2 do
 					free = free or try(TURNS[i] * far)
 				end
+				free = free or team.Hold and (w.Want or 0) * far < 0 and stay()
 				for i = 2, #TURNS, 2 do
 					free = free or try(TURNS[i] * far)
 				end

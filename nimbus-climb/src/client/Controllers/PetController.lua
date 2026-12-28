@@ -1358,7 +1358,7 @@ function P4.runTight(f, now, rootPos)
 	if tight and PetSpace.Old(f.fan, now, rootPos) then
 		PetSpace.Fan(f.fan, now, rootPos, P4.wallParams(f))
 	end
-	f.walls.Vx, f.walls.Vz = f.vx, f.vz
+	f.walls.Vx, f.walls.Vz, f.walls.Hold = f.vx, f.vz, true
 	if tight ~= f.tight then
 		f.tight = tight
 		f.fan.X = tight and f.fan.X or nil
@@ -1367,20 +1367,32 @@ function P4.runTight(f, now, rootPos)
 			-- (each goes on from where it is)
 			local p = f.pets[i]
 			local w = p.wall
-			w.At, w.Go, w.X, w.R, w.Out, w.Want, w.Is = 0, nil, nil, nil, nil, nil, nil
+			w.At, w.Go, w.X, w.R, w.Out, w.Want, w.Is, w.Past = 0, nil, nil, nil, nil, nil, nil, nil
 			w.A = tight and atan2(p.x - rootPos.X, p.z - rootPos.Z) or w.A
 			w.Turned = not tight
 		end
 		if not tight and f.small and f.isLocal and f.view.Yaw then
-			-- their places in the open are mirrored when they stand that way, so no two have to pass each other
-			local left = 0
+			-- their places in the open are mirrored when they stand that way, so no two have to pass each other (an outer one, runIn, passes
+			-- farther out: that counts half); as many either way: the side most of them stand on
+			local left, cross = 0, 0
+			local back = f.view.Yaw -- (the angles count from my camera's side; none goes through it)
 			for i = 1, f.n do
 				local p = f.pets[i]
 				if p.runAngle then
 					left = left + sin(f.view.Yaw + math.pi - p.wall.A) * sin(p.runAngle)
+					for j = 1, i - 1 do
+						local q = f.pets[j]
+						if q.runAngle and q.runAngle * p.runAngle < 0 then
+							local first = (p.wall.A - back) % (math.pi * 2) < (q.wall.A - back) % (math.pi * 2)
+							cross = cross + (first == (p.runAngle > 0) and 1 or -1) * ((p.runIn or q.runIn) and 1 or 2)
+						end
+					end
 				end
 			end
-			f.view.Side = left < 0 and -1 or 1
+			if cross == 0 then
+				cross = left
+			end
+			f.view.Side = cross < 0 and -1 or 1
 		end
 	end
 end
@@ -1413,7 +1425,8 @@ function P4.offWall(f, p, now, dt, rootPos, wx, wz)
 	w.Turned = false
 	local params = now >= (w.At or 0) and P4.wallParams(f) or SIT.params
 	local reach = sqrt(wx * wx + wz * wz)
-	local turn = PetSpace.Turn(w, now, dt, rootPos, wx / reach, wz / reach, reach, p.half and p.half * p.k or p.r, params, f.walls, f.view.Yaw or f.headYaw)
+	local turn = PetSpace.Turn(w, now, dt, rootPos, wx / reach, wz / reach, reach, p.half and p.half * PetController.SizeFor(f, p) or p.r, params, f.walls, f.view.Yaw or f.headYaw)
+	-- (by its own size, not the one it has now: small beside my camera it fitted where it did not once it was past)
 	if turn ~= 0 then
 		local s, c = sin(turn), cos(turn)
 		wx, wz = wx * c - wz * s, wx * s + wz * c
