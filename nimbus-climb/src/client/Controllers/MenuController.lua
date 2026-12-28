@@ -1602,8 +1602,6 @@ P5.BADGE_LIP = 3 -- the block's lip (design px)
 P5.MAX_COLS = 3 -- the tiles wrap into at most this many columns (the shortest landscape phones)
 P5.CENTRE_TOL = 0.145 -- the column never reaches into the screen middle (|dx| < 14.5% of the width: HudController's rule)
 P5.SLIDE = 0.25 -- seconds of the collapse / expand slide
-P5.POINT_TOP = 12 -- (hc-homepads) a 2 x 2 grid steps up for the tutorial's arrow no higher than this (gui px; P5.pointRow) ...
-P5.POINT_ROOM = 84 -- ... and no farther than the arrow needs, its 15 px bounce included (TutorialController's, 68 px long)
 
 -- active (its window is open): the gold glow ring + a gold label; disabled (in a match): grey. (kit-b U8) The tiles are kit B
 -- stone tiles (NeonKit.Tile Skin "Sign"): active = the gold face, disabled = the sunk well; the skin paints its own label
@@ -2037,6 +2035,8 @@ function P5.tutorialWantsMenu()
 	return pointed, live and st.Chapter == 1, pointed and st.Target.Id or nil
 end
 
+P5.POINT_TOP = 12 -- (hc-homepads) a 2 x 2 grid steps up for the tutorial's arrow no higher than this (gui px; P5.pointRow) ...
+P5.POINT_ROOM = 84 -- ... and no farther than the arrow needs, its 15 px bounce included (TutorialController's, 68 px long)
 -- (hc-homepads) A low landscape phone's 2 x 2 grid stood in the middle of the band over the thumbstick, so the tutorial's
 -- arrow had no free side at any tile. While it points at one, the grid makes room for it on the tile's open side: up when the
 -- tile is in the last row (the arrow under it), down when it is in the first (the arrow over it); relayoutMenu.
