@@ -1342,6 +1342,8 @@ function MeshLibrary.Assemble(spec, look, opts)
 				part.CastShadow = math.max(size.X, size.Y, size.Z) >= 4
 				if type(p.color) == "table" then
 					part.Color = evalColor(p.color, look, 0)
+				elseif typeof(look.Tint) == "Color3" and (tonumber(p.transparency) or 0) <= 0 then
+					part.Color = look.Tint -- multiplies the vertex colours (the home fountain's stone; its water stays)
 				else
 					part.Color = WHITE
 				end
@@ -1465,6 +1467,7 @@ local function lookFromAttributes(target)
 	look.Secondary = target:GetAttribute("ML_Secondary")
 	look.Stars = target:GetAttribute("ML_Stars")
 	look.Variant = target:GetAttribute("ML_Variant")
+	look.Tint = target:GetAttribute("ML_Tint") -- set by the builder itself (HomeBuilder Art.fountainTint)
 	return look
 end
 
