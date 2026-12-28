@@ -1528,7 +1528,7 @@ function H.refreshFeed(home, cash)
 	end
 	local text
 	if level < 1 then
-		text = "Build the Food Machine at home first: each feed then fills " .. pct(1) .. " of a pet's XP bar."
+		text = "Build the Food Machine in Home first: each feed then fills " .. pct(1) .. " of a pet's XP bar."
 		if pad and not pad.Locked then
 			text = text .. " Build it: " .. H.money(pad.Price)
 		end
@@ -1936,7 +1936,7 @@ function H.feed(key)
 	local home = H.home()
 	local machine = H.station(home, "Kitchen")
 	if machine < 1 then
-		H.hint("Build the Food Machine at home first", "info")
+		H.hint("Build the Food Machine in Home first", "info")
 		return
 	end
 	local level = H.level(key)

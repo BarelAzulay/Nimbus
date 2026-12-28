@@ -8,7 +8,7 @@
 --                                               ProximityPrompt `ClaimPrompt` (attribute SpotIndex; E, ObjectText
 --                                               "Free home") plus a crafted "FREE HOME" signpost on the verge.
 --                                               Idempotent; returns the Home folder.
---   HomeBuilder.SetOwner(spotInfo, player|nil)  attributes OwnerUserId / OwnerName on the Home folder, every pad and
+--   HomeBuilder.SetOwner(spotInfo, player|nil)  attributes OwnerUserId / OwnerName on the Home folder and every
 --                                               owner-only prompt; the claim prompt + signpost only while free; the
 --                                               cobble paths of the yard while owned (and the staked-out house lot
 --                                               while there is no House yet)
@@ -17,16 +17,9 @@
 --                                               art's points / info) under the Home folder at PlotCFrame * Slot.CFrame;
 --                                               level 0 removes it; the same level again is a no-op. Returns the model.
 --                                               The art is chosen by the station's Kind (TycoonCatalog.Kinds) or Id.
---   HomeBuilder.SetPads(spotInfo, pads)         the buy pads `Pad_<StationId>` (Home/Pads) for TycoonCatalog.AvailablePads
---                                               entries: a slate pad with a neon plate + a pixel sign `PadSign` (icon,
---                                               name, "Lv a -> b", price or the lock reason; HomeFx hides the unsigned
---                                               ones) + ProximityPrompt `BuyPrompt` ("Buy"; "Upgrade" once built, HoldDuration 0.25,
---                                               on the Base's Attachment `PromptPoint` 3 studs over the pad's top;
---                                               attributes StationId, OwnerUserId; disabled while locked; the Prestige
---                                               pad's says "Prestige" and needs a 1.5 s hold). Pads missing from the list
---                                               are removed, unchanged pads are kept. Locked "Unlocks at Prestige" /
---                                               "Coming soon" stations show a hologram silhouette (`Ghost_<Id>`)
---                                               unless their def says Ghost = "Pad" (the Fusion Machine: pad + sign).
+--   (owner decisions 74 / 75, lane hc-homepads) no buy pads: HomeBuilder.SetPads / GetPad, the `Pads` folder, the pad
+--                                               signs and BuyPrompts and the locked stations' holograms are gone. The
+--                                               Home window (MenuController) builds and upgrades every station.
 --   HomeBuilder.SetGarden(spotInfo, valid, open)  (TycoonService) the Garden's open beds (3 + Prestige stars, <= 12;
 --                                               NOT the Garden level) and the placed keys valid = { [slot] = key }: a
 --                                               new open count rebuilds the Garden (template Garden:<level>:<open>);
@@ -34,10 +27,10 @@
 --                                               disabled. Remembered per plot.
 --   HomeBuilder.SetTraining(spotInfo, pets)     (PetCareService, optional) pets = { [mat] = { Key, Stat, Ends } }:
 --                                               attributes Busy / Key / Stat / Ends on the Training Place's Spot<i>
---   HomeBuilder.ClearPlot(spotInfo)             removes every station, pad and ghost (the paths too when nobody owns
+--   HomeBuilder.ClearPlot(spotInfo)             removes every station (the paths too when nobody owns
 --                                               the plot); the claim prompt stays; the remembered garden / training
 --                                               state is dropped
--- Extras (nothing depends on them): GetHomeFolder(spotInfo), GetStation(spotInfo, id), GetPad(spotInfo, id),
+-- Extras (nothing depends on them): GetHomeFolder(spotInfo), GetStation(spotInfo, id),
 --   GetClaimPrompt(spotInfo), BuildHome(spotInfo, home) (every station of home.Stations, others removed),
 --   BuildStationModel(id, level, accent, open) -> a fresh clone at the origin (renders / tests; open = the Garden's
 --   open bed count), PartCount(spotInfo), StationBuilt = Util.Signal Fire(spotInfo, stationId, model|nil),
@@ -51,7 +44,7 @@
 --     HouseLot                 stakes, a string, planks and bricks where the house will stand (owned, no House yet)
 --     Station_<Id>             the station models (contract 3.6 budgets: Farm 150, Garden 95, Food Machine 55,
 --                              Training Place 90, House 150, Fusion 90, Fence 90, Fountain 80, others 80; a fully
---                              built plot <= 950 with its pads):
+--                              built plot <= 950):
 --                              * Farm (Press1, Berry Farm, 40 levels): red-berry bushes 1-10, blue-berry bushes 11-22,
 --                                a golden trellis 23-37 (oars, rope, mast), the glowing Starberry tree 38-40 in a crow's-nest
 --                                tub; bug #20: the Sky-Sailor's Allotment (lifeboat hulls on a deck, the cabin under an
@@ -73,9 +66,6 @@
 --                              * Fusion Machine: `Swirl` (a Model HomeFx spins) and `FusionPrompt` ("Fuse", owner
 --                                only); Arena Gate: `ArenaGatePrompt` ("Go to Arena", owner only, Teleport = "Arena")
 --                              * Decor: Yard Fence (Perimeter, plot frame), Fountain (lanterns 4 / 6 / 8), Pet Podium
---     Pads/Pad_<StationId>     buy pads, 4 parts each (attributes StationId, OwnerUserId, NextLevel, Level, Price,
---                              Locked ("" when unlocked), Title, LevelText, Kind, BuiltAt)
---     Ghost_<Id>               hologram silhouette (the 12 biggest blocks, ForceField) of a station that unlocks later
 --
 -- Art (Phase 6 A1: back to the Phase 4 look, 7aa0df2): SmoothPlastic everywhere (Neon for glow, Glass for windows
 -- and water, ForceField for holograms), the bright P4 palette (white castle keep, blue / terracotta stepped voxel
@@ -85,7 +75,7 @@
 -- voxel clouds are tagged NC_StyleExempt. Kit.finish guards the look on every template. Each (station,
 -- level) is built ONCE per server and kept as a template that is :Clone()d onto every plot. No server-side
 -- animation and no Instance per coin (Replication rule): HomeFx (client) pops stations in, spins the fusion swirl,
--- poses the roaming pets, draws the coins and berries, and hides other players' pads and prompts. Texts follow the
+-- poses the roaming pets, draws the coins and berries, and hides other players' prompts. Texts follow the
 -- World text rule (pixel-sized billboard tags, surface signs at 50 px per stud with >= 0.6 stud letters). The only
 -- fonts are Theme roles. Plain Lua 5.1-compatible syntax only.
 
@@ -96,7 +86,7 @@ local CollectionService = game:GetService("CollectionService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.Config)
 local Theme = require(Shared.Theme)
-local PixelIcon = require(Shared.PixelIcon) -- (kit-b U7b) the pad signs' icons, the closed bed's star
+local PixelIcon = require(Shared.PixelIcon) -- (kit-b U7b) the closed bed's star, the level lines' arrow
 local WorldTag = require(Shared.WorldTag) -- (kit-b world signs) the kit's stone card every home sign is drawn as
 local Sign = Theme.Sign
 
@@ -133,27 +123,20 @@ end
 local MAT = Enum.Material
 local HOME_TAG = "NC_Home"
 local FARM_BELL_TAG = "NC_FarmBell" -- bug #20: the farm's ship bell ("calls the pets to dinner"), for the audio branch
-local PROMPT_RANGE = 9 -- studs: buy pads and station prompts
--- (playtest 2026-11-28 C8 review) studs over the floor a player stands on where a pad's BuyPrompt and a Garden bed's
--- GardenSpotPrompt hang: a standing root's height (HipHeight 2 + half the root = 3, up to ~4.5 on tall avatars,
--- MatchService GROUND_REACH), so their short reaches run near-level for every avatar. On the pad's Base (0.2 up) a
--- tall avatar's root was 4.8 from the prompt even dead centre, out of the 4.3 reach.
+local PROMPT_RANGE = 9 -- studs: station prompts
+-- (playtest 2026-11-28 C8 review) studs over the floor a player stands on where a Garden bed's
+-- GardenSpotPrompt hangs: a standing root's height (HipHeight 2 + half the root = 3, up to ~4.5 on tall avatars,
+-- MatchService GROUND_REACH), so its short reach runs near-level for every avatar.
 local PROMPT_LIFT = 3
-local PRESTIGE_HOLD = 1.5 -- seconds: the Prestige pad's prompt (it opens the prestige confirmation, never a quick tap)
 local CLAIM_RANGE = 12
-local PAD_SIGN_RANGE = 60 -- studs: pad signs (pixel tags) hide beyond this
-local PAD_SIGN_LIFT = 4.2 -- studs above the pad's base where the sign's plate starts
-local GHOST_PARTS = 12 -- a locked station's silhouette keeps only its biggest blocks
+local TAG_RANGE = 60 -- studs: a pixel tag hides beyond this unless its maker says otherwise
 local SIGN_PPS = 50 -- surface signs: pixels per stud
-local TAG_NAME = 24 -- px: pad sign names (World text rule: >= 22)
+local TAG_NAME = 24 -- px: sign names (World text rule: >= 22)
 local TAG_INFO = 20 -- px: info lines (>= 18)
-local TAG_PRICE = 22
 -- (held-calls C54) a level line's arrow: the kit's pixel arrow (PixelIcon "arrow", 2 px cells) in place of a typed "->",
--- with ARROW_GAP px of air each side; the price keeps its 10 px from the level line
+-- with ARROW_GAP px of air each side
 local ARROW_PX = 18
 local ARROW_GAP = 6
--- (kit-b U7b) the signs' icons are PixelIcons (a station's TycoonCatalog Icon is a PixelIcon name); the emoji table went
-local PAD_ICON = "house" -- a pad that names no icon
 
 local function rgb(r, g, b)
 	return Color3.fromRGB(r, g, b)
@@ -183,7 +166,6 @@ local C = {
 	WarmWindow = rgb(255, 222, 150),
 	Lamp = rgb(255, 214, 140),
 	Cash = rgb(112, 204, 98),
-	CashGlow = rgb(150, 236, 120),
 	Leaf = rgb(98, 178, 80),
 	LeafDark = rgb(70, 146, 70),
 	Grass = rgb(118, 192, 92),
@@ -201,7 +183,6 @@ local C = {
 	TextGold = rgb(246, 216, 132),
 	TextGreen = rgb(170, 244, 140),
 	TextLock = rgb(255, 176, 160),
-	Ghost = rgb(120, 190, 255),
 }
 
 ----------------------------------------------------------------------
@@ -387,14 +368,14 @@ local function newTag(adornee, name, w, h, maxDistance)
 	gui.SizeOffset = Vector2.new(0, 0.5)
 	gui.AlwaysOnTop = false
 	gui.LightInfluence = 0
-	gui.MaxDistance = maxDistance or PAD_SIGN_RANGE
+	gui.MaxDistance = maxDistance or TAG_RANGE
 	gui.ClipsDescendants = false
 	gui.Adornee = adornee
 	gui.Parent = adornee
 	return gui
 end
 
--- the tag's stone card, the Frame "Plate" (its readers find it as gui.Plate: HomeFx lays the pad signs out by its size),
+-- the tag's stone card, the Frame "Plate" (its readers find it as gui.Plate: HomeFx widens the Food Machine's by it),
 -- bottom-centred in the gui with its wood edge inside the gui; the lip in `accent`'s lip (WorldTag.LipOf, as the NPC cards).
 -- tagFit sizes it once its rows are in.
 local function tagPlate(gui, accent)
@@ -525,21 +506,6 @@ local function boardText(parent, text, role, size, color, name, x, y, w, h)
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextYAlignment = Enum.TextYAlignment.Center,
 	})
-end
-
-local function formatCash(n)
-	local TC = catalog()
-	if TC and type(TC.FormatCash) == "function" then
-		local ok, s = pcall(TC.FormatCash, n)
-		if ok and type(s) == "string" then
-			return s
-		end
-	end
-	n = floor(tonumber(n) or 0)
-	if Util and Util.Commas then
-		return "$" .. Util.Commas(n)
-	end
-	return "$" .. tostring(n)
 end
 
 
@@ -2269,70 +2235,6 @@ local function stationTemplate(def, level, accent, open)
 end
 
 ----------------------------------------------------------------------
--- Pads
-----------------------------------------------------------------------
-local PAD_COLORS = {
-	Build = C.CashGlow,
-	Upgrade = rgb(255, 210, 110),
-	Locked = rgb(150, 160, 186),
-	Prestige = rgb(196, 140, 255),
-}
-
-local function padState(pad)
-	if pad.Prestige or pad.StationId == "Prestige" then
-		return "Prestige"
-	end
-	if pad.Locked and pad.Locked ~= "" then
-		return "Locked"
-	end
-	if (tonumber(pad.Level) or 0) <= 0 then
-		return "Build"
-	end
-	return "Upgrade"
-end
-
--- the pad's parts for one state, built once (origin = pad centre on the ground, front -Z = toward the station).
--- Four parts: a stone base (walkable; it carries the BuyPrompt and the sign), the glowing plate in the state's
--- colour and a two-part neon emblem: "+" build, an arrow toward the station upgrade, a padlock, a star (prestige).
-local PAD_TOP = 0.5 -- the pad's walkable top (the Glow plate), over its origin
-local function padTemplate(state)
-	local key = "Pad:" .. state
-	if templates[key] then
-		return templates[key]
-	end
-	local tpl = newTemplate("Pad")
-	local m = tpl.Model
-	local glow = PAD_COLORS[state] or PAD_COLORS.Build
-	local size = Vector3.new(4, 0.6, 4)
-	local cat = catalog()
-	if cat and cat.Layout and typeof(cat.Layout.PadSize) == "Vector3" then
-		size = cat.Layout.PadSize
-	end
-	local w, d = size.X, size.Z
-	local base = box(m, "Base", CFrame.new(0, 0.2, 0), Vector3.new(w, 0.4, d), (state == "Locked") and C.StoneDark or C.StoneEdge, { Collide = true, Shadow = false })
-	box(m, "Glow", CFrame.new(0, 0.45, 0), Vector3.new(w - 0.7, 0.1, d - 0.7), glow, { Material = MAT.Neon, Shadow = false, Collide = true })
-	local ec = (state == "Locked") and rgb(214, 220, 236) or rgb(255, 255, 255)
-	local eo = { Material = MAT.Neon, Shadow = false }
-	local y = 0.52
-	if state == "Build" then
-		box(m, "Emblem", CFrame.new(0, y, 0), Vector3.new(1.8, 0.05, 0.5), ec, eo)
-		box(m, "Emblem", CFrame.new(0, y, 0), Vector3.new(0.5, 0.05, 1.8), ec, eo)
-	elseif state == "Upgrade" then
-		box(m, "Emblem", CFrame.new(0, y, 0.35), Vector3.new(0.5, 0.05, 1.3), ec, eo)
-		box(m, "Emblem", CFrame.new(0, y, -0.45) * CFrame.Angles(0, math.rad(45), 0), Vector3.new(0.95, 0.05, 0.95), ec, eo)
-	elseif state == "Locked" then
-		box(m, "Emblem", CFrame.new(0, y, 0.3), Vector3.new(1.3, 0.05, 1.0), ec, eo)
-		box(m, "Emblem", CFrame.new(0, y, -0.45), Vector3.new(0.8, 0.05, 0.5), ec, eo)
-	else
-		box(m, "Emblem", CFrame.new(0, y, 0) * CFrame.Angles(0, math.rad(45), 0), Vector3.new(1.2, 0.05, 1.2), ec, eo)
-		box(m, "Emblem", CFrame.new(0, y, 0), Vector3.new(1.2, 0.05, 1.2), ec, eo)
-	end
-	m.PrimaryPart = base
-	templates[key] = tpl
-	return tpl
-end
-
-----------------------------------------------------------------------
 -- Plot records
 ----------------------------------------------------------------------
 local lobbyInfo = nil
@@ -2465,8 +2367,6 @@ function HomeBuilder.PreparePlot(spotInfo)
 		Size = tonumber(spotInfo.PlotSize) or (catalog() and catalog().PlotSize) or Config.Lobby.PlotSize or 72,
 		Stations = {}, -- [id] = model
 		Levels = {}, -- [id] = level
-		Pads = {}, -- [id] = { Model, Sig, Prompt, ... }
-		Ghosts = {},
 		OwnerUserId = 0,
 	}
 	plots[key] = rec
@@ -2481,7 +2381,6 @@ function HomeBuilder.PreparePlot(spotInfo)
 	home:SetAttribute("OwnerName", "")
 	CollectionService:AddTag(home, HOME_TAG)
 	rec.Home = home
-	rec.PadFolder = newFolder(home, "Pads")
 
 	-- the claim gate: the prompt rides an Attachment ("ClaimPoint") in the gate opening, on the lobby's own gate part
 	-- when the plot has one (no extra part per plot), else on an invisible anchor (ClaimGate/ClaimAnchor)
@@ -2671,8 +2570,8 @@ local function applyOwnerAttr(rec, root)
 			if d:GetAttribute("OwnerUserId") ~= uid then
 				d:SetAttribute("OwnerUserId", uid)
 			end
-			-- buy pads follow their lock; garden places follow SetGarden (Garden.applyPrompts)
-			if d.Name ~= "BuyPrompt" and d.Name ~= "GardenSpotPrompt" then
+			-- garden places follow SetGarden (Garden.applyPrompts)
+			if d.Name ~= "GardenSpotPrompt" then
 				d.Enabled = uid ~= 0
 			end
 		end
@@ -2738,14 +2637,6 @@ function Garden.applyTraining(rec)
 				end
 			end
 		end
-	end
-end
-
-local function removeGhost(rec, id)
-	local g = rec.Ghosts[id]
-	if g then
-		g:Destroy()
-		rec.Ghosts[id] = nil
 	end
 end
 
@@ -2984,7 +2875,6 @@ function HomeBuilder.SetStation(spotInfo, stationId, level)
 	if current then
 		current:Destroy()
 	end
-	removeGhost(rec, stationId)
 	model.Parent = rec.Home
 	rec.Stations[stationId] = model
 	rec.Levels[stationId] = level
@@ -3017,282 +2907,6 @@ function HomeBuilder.BuildHome(spotInfo, home)
 end
 
 ----------------------------------------------------------------------
--- Pads
-----------------------------------------------------------------------
-local function padSlot(id)
-	local cat = catalog()
-	local def = cat and cat.Get(id)
-	if type(def) == "table" and type(def.Slot) == "table" and typeof(def.Slot.Pad) == "CFrame" then
-		return def.Slot.Pad, def
-	end
-	return nil, def
-end
-
--- (playtest 2026-11-28 C8) a pad's BuyPrompt reach: PROMPT_RANGE, cut so it never meets a Garden bed's reach. The
--- Garden pad (10.6 studs from beds 1/2), the Fence and the Podium pads reached into the beds' reach, and E goes to
--- whichever prompt the camera faces, so the bed the guide called "you're here" bought the $15K Garden upgrade. A
--- purchase stays one deliberate step onto (or beside) its 4 x 4 pad: never less than PAD_REACH_MIN. (C8 review) 4.3,
--- not 5: the reach is measured centre to centre (the root part ~3 studs over the pad: a corner of its top is ~3.9 from
--- the prompt, so 4.3 still covers the whole pad); at 5 the Gym and ArenaGate pads (8.4 / 8.3 studs from beds 1, 3, 5)
--- were held at 5 and met the beds' 4. (C8 review, round 3) the prompt hangs on an Attachment PromptPoint PROMPT_LIFT
--- over the pad's top (PAD_PROMPT_Y): on the Base a 4.5-stud root was 4.8 from it even dead centre. Lifted, the floor is
--- 4.0: it reaches >= 3.7 across for a root 3 to 4.5 studs up (the pad's corner is 2.8 out), and the lifted bed prompts
--- sit level with it (8.24 studs from the ArenaGate pad's, so 4.3 + 4 would meet; the cut gives it 4.2).
-local PAD_REACH_MIN = 4.0
-local PAD_PROMPT_Y = PAD_TOP + PROMPT_LIFT -- the BuyPrompt's point over the pad's origin
-local function padReach(slotCF)
-	local cat = catalog()
-	local gdef = cat and cat.Get("Garden")
-	local gcf = type(gdef) == "table" and type(gdef.Slot) == "table" and gdef.Slot.CFrame
-	if typeof(gcf) ~= "CFrame" then
-		return PROMPT_RANGE
-	end
-	local at = (slotCF * CFrame.new(0, PAD_PROMPT_Y, 0)).Position
-	local reach = PROMPT_RANGE
-	for i = 1, #Garden.places(gdef) do
-		local p = Garden.promptPoint(gdef, i)
-		if p then
-			reach = math.min(reach, ((gcf * CFrame.new(p)).Position - at).Magnitude - Garden.PROMPT_RANGE)
-		end
-	end
-	return math.max(PAD_REACH_MIN, math.floor(reach * 10) / 10)
-end
-
--- "x1.25" (two decimals at most, no trailing zeros)
-local function multText(m)
-	local text = string.format("%.2f", m):gsub("0+$", ""):gsub("%.$", "")
-	return "x" .. text
-end
-
-local function priceText(pad)
-	local price = tonumber(pad.Price) or 0
-	if pad.Prestige or pad.StationId == "Prestige" then
-		-- what the reset buys: every star multiplies the income (the Home window says the same, per star)
-		local cat = catalog()
-		local m = cat and type(cat.Prestige) == "table" and tonumber(cat.Prestige.IncomeMultiplier) or nil
-		if m and m == m and m > 1 and m < 100 then
-			return "Reset: " .. multText(m) .. " income"
-		end
-		return "Start over: +1 star"
-	end
-	if price <= 0 then
-		return "FREE"
-	end
-	return formatCash(price)
-end
-
-local function padSignature(pad, uid)
-	return table.concat({
-		tostring(pad.NextLevel), tostring(pad.Price), tostring(pad.Locked or ""), tostring(pad.Title or pad.Name), tostring(pad.LevelText), tostring(uid), padState(pad),
-	}, "|")
-end
-
--- (kit-b world signs) a pad sign's accent, its stone card's lip: build green, upgrade gold, locked the well's stone edge,
--- Prestige violet (the kit's own colours; PAD_COLORS stays the pads' glowing plates)
-local PAD_ACCENT = {
-	Build = Sign.Grass,
-	Upgrade = Sign.Gold,
-	Locked = Sign.WellEdge,
-	Prestige = Sign.Violet,
-}
-
--- the floating sign (pixel tag): icon + name, then "Lv a [arrow] b" + price, or the lock reason; a stone card (kit-b world
--- signs: the name and the price in the ink, the level and the lock reason in the muted ink, the lip in PAD_ACCENT).
--- (held-calls C54) the level line's typed "->" (TycoonCatalog's LevelText keeps it as data) is the kit's pixel arrow:
--- LevelLabel "Lv 1", Arrow, NextLabel "2" (the Prestige pad: "0", Arrow, "1 star"); a line with no arrow ("Build") is one
--- LevelLabel as before
-local function buildPadSign(anchor, pad, state)
-	local gui = newTag(anchor, "PadSign", 360, 130, PAD_SIGN_RANGE)
-	gui.StudsOffsetWorldSpace = Vector3.new(0, PAD_SIGN_LIFT, 0)
-	local plate = tagPlate(gui, PAD_ACCENT[state] or Sign.Gold)
-	local row1 = plainFrame(plate, "NameRow", { LayoutOrder = 1 })
-	listLayout(row1, Enum.FillDirection.Horizontal, 6)
-	-- (kit-b U7b) the station's PixelIcon in a fixed box (an empty label would size to nothing)
-	local icon = tagText(row1, "Icon", "", "Title", TAG_NAME, Sign.Text, 1)
-	icon.AutomaticSize = Enum.AutomaticSize.None
-	icon.Size = UDim2.fromOffset(TAG_NAME + 4, TAG_NAME + 4)
-	PixelIcon.Host(icon, PixelIcon.Bitmaps[pad.Icon] and pad.Icon or PAD_ICON, PixelIcon.Snap(TAG_NAME))
-	tagText(row1, "NameLabel", tostring(pad.Title or pad.Name or pad.StationId), "Title", TAG_NAME, Sign.Text, 2)
-	local row2 = plainFrame(plate, "InfoRow", { LayoutOrder = 2 })
-	local layout2 = listLayout(row2, Enum.FillDirection.Horizontal, 10)
-	if state == "Locked" then
-		PixelIcon.Lead(tagText(row2, "LockLabel", tostring(pad.Locked), "Body", TAG_INFO, Sign.TextMuted, 1), "lock") -- (kit-b U7b)
-	else
-		local _, _, nextLabel = arrowParts(row2, { "LevelLabel", "Arrow", "NextLabel" }, pad.LevelText, "Body", TAG_INFO, Sign.TextMuted, 1)
-		if nextLabel then
-			-- the arrow's air is the row's padding; the price keeps its 10 px from the level line
-			layout2.Padding = UDim.new(0, ARROW_GAP)
-			local inset = nextLabel:FindFirstChildOfClass("UIPadding") or Instance.new("UIPadding")
-			inset.PaddingRight = UDim.new(0, 10 - ARROW_GAP)
-			inset.Parent = nextLabel
-		else
-			tagText(row2, "LevelLabel", tostring(pad.LevelText or ""), "Body", TAG_INFO, Sign.TextMuted, 1)
-		end
-		tagText(row2, "PriceLabel", priceText(pad), "Display", TAG_PRICE, Sign.Text, 4)
-	end
-	tagFit(gui, plate, { row1, row2 })
-	return gui
-end
-
-local function ghostFor(rec, id, def)
-	if rec.Ghosts[id] or rec.Stations[id] or not def then
-		return
-	end
-	-- def.Ghost = "Pad": no hologram, the locked pad and its sign say it all (the Fusion Machine: a silhouette of its
-	-- glass pods / chamber read as a broken model, bug batch 2 #10)
-	if def.Ghost == "Pad" then
-		return
-	end
-	local ok, tpl = pcall(stationTemplate, def, 1, nil)
-	if not ok or type(tpl) ~= "table" then
-		return
-	end
-	local m = cloneAt(tpl, rec.CF * def.Slot.CFrame)
-	m.Name = "Ghost_" .. id
-	-- a silhouette needs only the biggest blocks: keep GHOST_PARTS of them
-	local parts = {}
-	for _, d in ipairs(m:GetDescendants()) do
-		if d:IsA("BasePart") then
-			parts[#parts + 1] = d
-		end
-	end
-	table.sort(parts, function(a, b)
-		return a.Size.X * a.Size.Y * a.Size.Z > b.Size.X * b.Size.Y * b.Size.Z
-	end)
-	for k = GHOST_PARTS + 1, #parts do
-		parts[k]:Destroy()
-	end
-	-- drawn as a soft blue hologram (the ForceField material shimmers on its own: no animation needed)
-	for _, d in ipairs(m:GetDescendants()) do
-		if d:IsA("BasePart") then
-			d.Color = C.Ghost
-			d.Material = MAT.ForceField
-			d.Transparency = 0.3
-			d.Reflectance = 0
-			d.CanCollide = false
-			d.CanQuery = false
-			d.CanTouch = false
-			d.CastShadow = false
-		elseif d:IsA("ProximityPrompt") or d:IsA("ParticleEmitter") or d:IsA("Light") or d:IsA("SurfaceGui") then
-			d:Destroy()
-		end
-	end
-	m:SetAttribute("StationId", id)
-	m.Parent = rec.Home
-	rec.Ghosts[id] = m
-end
-
-local function updatePad(rec, pad)
-	local id = pad.StationId
-	local slotCF, def = padSlot(id)
-	if not slotCF then
-		return nil
-	end
-	local uid = ownerId(rec)
-	local state = padState(pad)
-	local sig = padSignature(pad, uid)
-	local entry = rec.Pads[id]
-	if entry and entry.Sig == sig and entry.Model.Parent then
-		return entry
-	end
-	-- the pad parts only change with the state; the sign and the attributes with every change
-	if not entry or entry.State ~= state or not entry.Model.Parent then
-		if entry then
-			entry.Model:Destroy()
-		end
-		local m = cloneAt(padTemplate(state), rec.CF * slotCF)
-		m.Name = "Pad_" .. id
-		m:SetAttribute("BuiltAt", serverNow())
-		local base = m:FindFirstChild("Base")
-		local prompt = Instance.new("ProximityPrompt")
-		prompt.Name = "BuyPrompt"
-		-- the Prestige pad buys nothing: a deliberate hold opens the Home window's prestige confirmation
-		local prestigePad = id == "Prestige"
-		prompt.ActionText = prestigePad and "Prestige" or "Buy"
-		prompt.KeyboardKeyCode = Enum.KeyCode.E
-		prompt.HoldDuration = prestigePad and PRESTIGE_HOLD or 0.25
-		prompt.MaxActivationDistance = padReach(slotCF) -- (playtest 2026-11-28 C8) never into a Garden bed's reach
-		prompt.RequiresLineOfSight = false
-		prompt:SetAttribute("StationId", id)
-		if base then
-			-- (playtest 2026-11-28 C8 review) at a standing root's height over the pad, not on the Base (0.2 up)
-			local point = Instance.new("Attachment")
-			point.Name = "PromptPoint"
-			point.CFrame = base.CFrame:Inverse() * (rec.CF * slotCF * CFrame.new(0, PAD_PROMPT_Y, 0))
-			point.Parent = base
-			prompt.Parent = point
-		else
-			prompt.Parent = m
-		end
-		entry = { Model = m, Prompt = prompt, Anchor = base, State = state }
-		rec.Pads[id] = entry
-		m.Parent = rec.PadFolder
-	end
-	local m = entry.Model
-	if id ~= "Prestige" then
-		-- (playtest 2026-11-28 C8) a built station's pad says what E does: "Upgrade" (it said "Buy" at every level)
-		entry.Prompt.ActionText = (tonumber(pad.Level) or 0) >= 1 and "Upgrade" or "Buy"
-	end
-	if entry.Sign then
-		entry.Sign:Destroy()
-	end
-	entry.Sign = buildPadSign(entry.Anchor, pad, state)
-	local locked = (pad.Locked ~= nil and pad.Locked ~= "") and tostring(pad.Locked) or ""
-	m:SetAttribute("StationId", id)
-	m:SetAttribute("OwnerUserId", uid)
-	m:SetAttribute("NextLevel", tonumber(pad.NextLevel) or 1)
-	m:SetAttribute("Level", tonumber(pad.Level) or 0)
-	m:SetAttribute("Price", tonumber(pad.Price) or 0)
-	m:SetAttribute("Locked", locked)
-	m:SetAttribute("Title", tostring(pad.Title or pad.Name or id))
-	m:SetAttribute("LevelText", tostring(pad.LevelText or ""))
-	m:SetAttribute("Kind", tostring(pad.Kind or (def and def.Kind) or ""))
-	entry.Prompt:SetAttribute("OwnerUserId", uid)
-	entry.Prompt.ObjectText = tostring(pad.Title or pad.Name or id) .. ((locked == "") and ("  " .. priceText(pad)) or "")
-	entry.Prompt.Enabled = locked == "" and uid ~= 0
-	entry.Sig = sig
-	-- a ghost of the station while it unlocks only later ("Unlocks at Prestige 1", "Coming soon")
-	if locked ~= "" and (locked:find("Prestige", 1, true) or locked:find("Coming soon", 1, true)) and (tonumber(pad.Level) or 0) == 0 then
-		ghostFor(rec, id, stationDef(id))
-	else
-		removeGhost(rec, id)
-	end
-	return entry
-end
-
-function HomeBuilder.SetPads(spotInfo, pads)
-	local rec = recordOf(spotInfo)
-	if not rec then
-		HomeBuilder.PreparePlot(spotInfo)
-		rec = recordOf(spotInfo)
-	end
-	if not rec then
-		return false
-	end
-	local keep = {}
-	if type(pads) == "table" then
-		for _, pad in ipairs(pads) do
-			if type(pad) == "table" and type(pad.StationId) == "string" and not keep[pad.StationId] then
-				local ok, entry = pcall(updatePad, rec, pad)
-				if ok and entry then
-					keep[pad.StationId] = true
-				elseif not ok then
-					warn("[HomeBuilder] pad " .. pad.StationId .. " failed: " .. tostring(entry))
-				end
-			end
-		end
-	end
-	for id, entry in pairs(rec.Pads) do
-		if not keep[id] then
-			entry.Model:Destroy()
-			rec.Pads[id] = nil
-			removeGhost(rec, id)
-		end
-	end
-	return true
-end
-
-----------------------------------------------------------------------
 -- Owner, collector, clear
 ----------------------------------------------------------------------
 function HomeBuilder.SetOwner(spotInfo, player)
@@ -3319,13 +2933,6 @@ function HomeBuilder.SetOwner(spotInfo, player)
 		applyOwnerAttr(rec, model)
 	end
 	Garden.applyPrompts(rec)
-	for _, entry in pairs(rec.Pads) do
-		entry.Model:SetAttribute("OwnerUserId", uid)
-		entry.Prompt:SetAttribute("OwnerUserId", uid)
-		local locked = entry.Model:GetAttribute("Locked")
-		entry.Prompt.Enabled = uid ~= 0 and (locked == nil or locked == "")
-		entry.Sig = nil
-	end
 	return true
 end
 
@@ -3414,23 +3021,13 @@ function HomeBuilder.ClearPlot(spotInfo)
 		rec.Stations[id] = nil
 	end
 	rec.Levels = {}
-	for id, entry in pairs(rec.Pads) do
-		entry.Model:Destroy()
-		rec.Pads[id] = nil
-	end
-	for id in pairs(rec.Ghosts) do
-		removeGhost(rec, id)
-	end
 	rec.Garden = nil
 	rec.Training = nil
-	-- anything else a caller parented under Home (but keep the Pads folder)
+	-- anything else a caller parented under Home
 	for _, c in ipairs(rec.Home:GetChildren()) do
-		if c ~= rec.PadFolder and c.Name ~= "Paths" and c.Name ~= "HouseLot" then
+		if c.Name ~= "Paths" and c.Name ~= "HouseLot" then
 			c:Destroy()
 		end
-	end
-	for _, c in ipairs(rec.PadFolder:GetChildren()) do
-		c:Destroy()
 	end
 	if ownerId(rec) == 0 then
 		setPaths(rec, false)
@@ -3450,12 +3047,6 @@ end
 function HomeBuilder.GetStation(spotInfo, id)
 	local rec = recordOf(spotInfo)
 	return rec and rec.Stations[id] or nil
-end
-
-function HomeBuilder.GetPad(spotInfo, id)
-	local rec = recordOf(spotInfo)
-	local entry = rec and rec.Pads[id]
-	return entry and entry.Model or nil
 end
 
 function HomeBuilder.GetClaimPrompt(spotInfo)

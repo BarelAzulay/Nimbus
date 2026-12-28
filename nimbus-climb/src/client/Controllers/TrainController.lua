@@ -234,7 +234,7 @@ local EFFECT = {
 }
 local HINTS = {
 	NoPet = "Pick a pet first",
-	NoPlace = "Build the Training Place at home first.",
+	NoPlace = "Build the Training Place in Home first.",
 	Busy = "This pet is already training. Stop it first to train another skill.",
 	Full = "Every training spot is in use. Upgrade the Training Place for more!",
 	Short = "Not enough Cash for this rank yet.",
@@ -242,10 +242,10 @@ local HINTS = {
 }
 local TEXTS = {
 	NoPets = "No pets yet! Spin a roulette in the Shop to hatch one.",
-	NoPlace = "Build the Training Place at home first. Training makes pets tougher in battles!",
+	NoPlace = "Build the Training Place in Home first. Training makes pets tougher in battles!",
 	Rest = "Training pets rest at home until they're done.",
 	-- the mats row (Task 8)
-	BuildMat = "Build the Training Place at home to open this spot.",
+	BuildMat = "Build the Training Place in Home to open this spot.",
 	OpenMat = "Upgrade your Training Place to Lv %d to open this spot.",
 	NeedsHouse = " Needs the %s.",
 	InUseMat = "In use by a pet on a closed spot. Free again when that pet is done.",

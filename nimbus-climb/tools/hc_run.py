@@ -63,6 +63,7 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-obbypay2",  # WAVE_hc-obbypay2.md: owner decisions 53 (a smaller win bonus on Play again wins) and 54 (the 0.7 s guard)
                "hc-lagpad",  # WAVE_hc-lagpad.md: owner decision 59 (an obby pad crossed during a short stall still counts)
                "hc-fountain",  # WAVE_hc-fountain.md: owner decisions 73 and 76 (the home fountain's light and stone, softer)
+               "hc-homepads",  # WAVE_hc-homepads.md: owner decisions 74 and 75 (no buy plates on the plots; the Home window builds and upgrades)
                "hc-battle1",  # WAVE_hc-battle1.md: owner decision 66 (the raid is closed after a win until its clock is 0)
                "hc-merge-cards",  # the integrator's merge of hc-cards + hc-chest into held-calls (WAVE_merge_cards.md)
                "hc-pets1",  # WAVE_hc-pets1.md: owner words 68 and 69 (pets keep a small distance, smaller drawn pets in the Dungeon)

@@ -37,8 +37,13 @@
 --   * Menu targets: a pulsing gold ring around MenuButton_<Id> and a small pixel-art arrow pointing at it ("Home" rings
 --     the Home tile, MenuButton_Spot)
 --     (ScreenGui "NimbusTutorialPointer", display order 21, above the menu), on the first side of the button
---     (right, above, below, left) that is clear of the other tiles and of the tutorial card; none free (the
---     middle of the phone's 2 x 3 grid): the ring alone. The card / bubble keeps the arrow's spot free.
+--     (right, above, below, left) that is clear of the other tiles and of the tutorial card; none free: the
+--     arrow at half size (a 320 px high phone). A low phone's 2 x 2 grid slides to make room for it (MenuController's
+--     P5.followPointer). The card / bubble keeps the arrow's spot free.
+--     (Owner decisions 74 / 75: the plots have no buy plates) a Home target with a Station goes on inside the open Home
+--     window: the arrow at that row's Build plank (MenuController.GuideStation scrolls it into view), and once it is built
+--     and the next target stands on the plot, at the way out (GuideLeave: Go home from far away, else the X). A window
+--     closed halfway: the arrow is back on the Home button.
 --   * Hidden in a match except the "finish" step text; the guides only show in the lobby.
 -- Events sent through TutorialEvent (the server validates them against the current step): "Next", "Skip",
 -- "ShopOpened" / "IndexOpened" / "PetsOpened" (MenuController.WindowOpened / IndexController.WindowOpened, the
@@ -158,6 +163,7 @@ local K = {
 	FIRST_SHOW_DELAY = 1.2,
 	PANEL_ORDER = 12, -- HUD 10, hotbar 11, windows 20, toasts 30
 	POINTER_ORDER = 21, -- above the menu column
+	LEAVE_FAR = 90, -- studs from the next target: farther, the way out of the Home window is its Go home plank
 	POINTER_ROOM = 92, -- room right of a Menu target for the arrow (68 px long, bouncing up to 15 px out)
 	EVENT_COOLDOWN = 0.35,
 	NEXT_LOCK = 2.5,
@@ -1586,9 +1592,7 @@ local function layout()
 	-- 2 px icon cell drawn at k lands on round(2k) whole screen px, never under 2; PixelCrisp.Px): its scale is that / 2
 	-- (the arrow drew on 4 px cells, twice as coarse as the paw beside it)
 	local ps = math.max(2, math.floor(2 * k + 0.5)) / 2
-	if UI.PointerScale and UI.PointerScale.Scale ~= ps then
-		UI.PointerScale.Scale = ps
-	end
+	M.ps = ps -- (updateMenuPointer sets it: half of it where only a small arrow has room)
 	local edge = UserInputService.TouchEnabled and K.TOUCH_EDGE or K.EDGE
 	local inset = topInset()
 	local screenH = area.Y + inset
@@ -1905,7 +1909,7 @@ local function layout()
 			-- also keeps it off Roblox's thumbstick and the screen's left and bottom edges, and off the top-left panel as it
 			-- stands, past its hard shadow (`gap`: the air, STRIP_DOCK_GAP unless given)
 			local d = K.STRIP_DOCK_GAP - 0.5
-			local pieces = {}
+			local pieces, row = {}, nil
 			local pg = playerGui()
 			for _, spec in ipairs({ { "NimbusHud", "TopRight" }, { "NimbusDaily" }, { "NimbusBoosts" } }) do
 				local g = pg and pg:FindFirstChild(spec[1])
@@ -1914,6 +1918,11 @@ local function layout()
 					local s = c:IsA("GuiObject") and c.AbsoluteSize
 					if s and s.X > 0 and s.X < area.X * 0.6 and s.Y < area.Y * 0.6 and shownIn(c, g) then
 						pieces[#pieces + 1] = rectOf(c, insetShift(g))
+					elseif s and not v and c.Name == "Currency" and s.X > 0 and #Cover.docks() > 0 and shownIn(c, g) then
+						-- (hc-homepads) a portrait phone's one row of currency strips, wider than that: beside a docked window
+						-- (the tutorial's Home window) the lone tile lay on its Cash
+						row = rectOf(c, insetShift(g))
+						pieces[#pieces + 1] = row
 					end
 				end
 			end
@@ -2019,6 +2028,9 @@ local function layout()
 				-- and highest top)
 				for i, s in ipairs(Cover.watchSpots(chipH)) do
 					table.insert(spots, 1 + i, s)
+				end
+				if row then
+					spots[#spots + 1] = { edge, row.y1 + K.STRIP_DOCK_GAP } -- (hc-homepads) under that row, over the window
 				end
 				if #Cover.docks() > 0 then
 					table.insert(spots, 1, { edge, area.Y - K.MIN_AIR - chipH, K.MIN_AIR })
@@ -3161,7 +3173,9 @@ end
 -- down, below it pointing up or left of it pointing right, whichever first stays on screen and clear of the
 -- neighbouring tiles and the tutorial card / bubble (the 2 x 3 phone grid has a tile right of Index). Returns
 -- side, rotation; side "none" when every side is taken: then only the gold tile marks the button (an arrow on a
--- neighbouring tile would point the new player at the wrong button).
+-- neighbouring tile would point the new player at the wrong button). (hc-homepads) A side has to be free for the whole
+-- arrow first; when none is, the same arrow at half size (1 px cells: the lowest phones, 320 px high) gets the four sides.
+-- -> side, rotation, the arrow's scale
 local POINTER_SIDES = { { "right", 0 }, { "above", -90 }, { "below", 90 }, { "left", 180 } }
 local function pointerCentre(side, r, len, thick, push)
 	local cx, cy = (r.x0 + r.x1) * 0.5, (r.y0 + r.y1) * 0.5
@@ -3175,7 +3189,9 @@ local function pointerCentre(side, r, len, thick, push)
 	return r.x0 - push - len / 2, cy, len, thick
 end
 
-local function choosePointerSide(r, k, area, button)
+M.centre = pointerCentre
+
+local function choosePointerSide(r, k, area, button, half)
 	local len, thick = 68 * k, 44 * k
 	local push = 15 * k -- the farthest point of the bounce
 	local obstacles = pointerObstacles(button, area)
@@ -3192,6 +3208,48 @@ local function choosePointerSide(r, k, area, button)
 			end
 		end
 		if clear then
+			return spec[1], spec[2], k
+		end
+	end
+	if not half then
+		return choosePointerSide(r, math.max(1, math.floor(k)) / 2, area, button, true)
+	end
+	return "none", 0, k
+end
+
+-- (owner decisions 74 / 75) the plank in the open Home window to point at, nil = none (then the menu tile, below)
+function M.inWindow(st)
+	local menu = mod("MenuController")
+	if not (menu and type(menu.GuideStation) == "function") then
+		return nil
+	end
+	local live = st and not st.Done and not S.finale and S.shown and not inMatch() and st.Target or nil
+	local station = live and live.Kind == "Menu" and live.Id == "Home" and live.Station or nil
+	local ok, button, pips = pcall(menu.GuideStation, station)
+	button = ok and button or nil
+	M.pips = button and pips or nil
+	if button then
+		M.guided = true -- the tutorial brought the player in here: it shows the way out too
+	elseif not S.windowOpen then
+		M.guided = nil
+	elseif live and M.guided and WORLD_KINDS[live.Kind] and type(menu.GuideLeave) == "function" then
+		local root = rootPart()
+		local far = root ~= nil and live.Position ~= nil and (live.Position - root.Position).Magnitude > K.LEAVE_FAR
+		local okLeave, out = pcall(menu.GuideLeave, far)
+		button = okLeave and out or nil
+		return button, true
+	end
+	return button
+end
+
+-- the arrow's side round a plank inside the window: over it, under it or left of it, the first that stays on the screen
+-- (leave: the way out, over it or left of it first: under the X it lay on the Go home plank)
+function M.windowSide(r, k, area, leave)
+	local len, thick, push = 68 * k, 44 * k, 15 * k
+	local below, side = { "below", 90 }, { "left", 180 }
+	for _, spec in ipairs({ { "above", -90 }, leave and side or below, leave and below or side }) do
+		local cx, cy, w, h = M.centre(spec[1], r, len, thick, push)
+		if cx - w / 2 >= 0 and cy - h / 2 >= 0 and cx + w / 2 <= area.X and cy + h / 2 <= area.Y then
 			return spec[1], spec[2]
 		end
 	end
@@ -3200,6 +3258,11 @@ end
 
 local function updateMenuPointer(dt, t)
 	local st = S.state
+	local plank, leave = M.inWindow(st)
+	if (plank ~= nil) ~= (M.plank == true) then
+		M.plank = plank ~= nil or nil
+		M.button, M.side, M.findTimer = nil, nil, 0
+	end
 	-- hidden while a window / the Index / the roulette covers the menu (S.windowOpen): it would draw on top of it
 	local want = st and not st.Done and not S.finale and st.Target and st.Target.Kind == "Menu" and S.shown and not inMatch()
 		and not S.windowOpen
@@ -3208,11 +3271,15 @@ local function updateMenuPointer(dt, t)
 	if G.active and G.phase == "Home" and not S.windowOpen and not inMatch() then
 		want, targetId = true, "Home"
 	end
+	if plank then
+		want, targetId = true, nil
+		M.button = plank
+	end
 	M.findTimer = M.findTimer - dt
 	if M.findTimer <= 0 then
 		M.findTimer = 1
 		safe("menu hook", refreshClickHook)
-		if want then
+		if want and not plank then
 			local valid = M.button and M.button.Parent and M.buttonId == targetId
 			if valid then
 				local owner = M.button:FindFirstAncestorOfClass("ScreenGui")
@@ -3237,17 +3304,34 @@ local function updateMenuPointer(dt, t)
 		return
 	end
 	local k = Theme.ScreenFactor()
-	local pk = UI.PointerScale and UI.PointerScale.Scale or k -- the arrow's snapped scale (layout)
+	local pk = M.ps or k -- the arrow's snapped scale (layout)
 	-- (U9-9 look 2) the tile itself turns gold (the kit's Selected look); no ring over its neighbours
 	setPointed(targetId)
-	-- the side is re-chosen after every layout pass (M.side = nil there, twice a second at most)
-	if not M.side then
-		local okSide, side, rotation = pcall(choosePointerSide, r, pk, guiArea(), M.button)
+	-- the side is re-chosen after every layout pass (M.side = nil there, twice a second at most), and when the tile moved
+	-- (hc-homepads: a low phone's grid slides to make room: MenuController's P5.followPointer)
+	local at = math.floor(r.x0 + 0.5) .. "," .. math.floor(r.y0 + 0.5)
+	if M.at ~= at then
+		M.at, M.side = at, nil
+		M.movedAt = t
+	end
+	if not plank and t - (M.movedAt or t) < 0.12 and t >= (M.movedAt or t) then
+		UI.Arrow.Visible = false -- (it comes once the tile stands still)
+		return
+	end
+	if plank then
+		M.scale = pk
+		M.side, M.rotation = M.windowSide(r, pk, guiArea(), leave) -- (every frame: the list scrolls under it)
+	elseif not M.side then
+		local okSide, side, rotation, size = pcall(choosePointerSide, r, pk, guiArea(), M.button)
 		if okSide then
-			M.side, M.rotation = side, rotation
+			M.side, M.rotation, M.scale = side, rotation, size
 		else
-			M.side, M.rotation = "right", 0
+			M.side, M.rotation, M.scale = "right", 0, pk
 		end
+	end
+	pk = M.scale or pk
+	if UI.PointerScale.Scale ~= pk then
+		UI.PointerScale.Scale = pk
 	end
 	if M.side == "none" then
 		if UI.Arrow.Visible then
@@ -3257,6 +3341,9 @@ local function updateMenuPointer(dt, t)
 	end
 	local bounce = (8 + 7 * (math.sin(t * 5) + 1) * 0.5) * pk
 	local len, thick = 68 * pk, 44 * pk
+	if plank and M.pips and (M.side == "above" or M.side == "below") and (r.x0 + r.x1 - thick) / 2 < M.pips and w > 1.5 * thick then
+		r.x0 = r.x1 - thick - 4 * pk -- (a phone's row) over the plank's right end: at its middle the arrow lay on the last pips
+	end
 	local cx, cy = pointerCentre(M.side, r, len, thick, bounce)
 	local rotation = M.rotation or 0
 	-- (kit B U9-9) the arrow's box (after its quarter turn) starts on a whole screen px, so every cell is whole
@@ -3874,6 +3961,7 @@ local function sanitize(payload)
 			Label = (type(t.Label) == "string") and t.Label or nil,
 			Position = (typeof(t.Position) == "Vector3") and t.Position or nil,
 			SpotIndex = (type(t.SpotIndex) == "number") and t.SpotIndex or nil,
+			Station = (type(t.Station) == "string") and t.Station or nil, -- (a Home target: the row to build)
 		}
 	end
 	-- older servers: fill in what the shared step list knows
@@ -3889,6 +3977,7 @@ local function sanitize(payload)
 		end
 	end
 	if type(def) == "table" then
+		st.Chapter = def.Chapter -- (hc-homepads: MenuController's Home glow keeps quiet through the first one)
 		st.CompleteOn = st.CompleteOn or def.CompleteOn
 		st.Hint = st.Hint or def.Hint
 		st.Button = st.Button or def.Button

@@ -24,12 +24,12 @@
 --                   Training Place on their swapped slots, SetGarden (12 beds, prompts on the open EMPTY beds,
 --                   owner-only, a new open count rebuilds the Garden, clamped to 12), HomeRoam plans (3 seeds x 12 slots
 --                   x 3 cycles) never cross station art at pet height, the Welcome-back pile clear, SetTraining
---                   (attributes only), the Fusion Machine, pads, layout sanity (inside the yard, no pad / path blocked,
+--                   (attributes only), the Fusion Machine, no buy plates, layout sanity (inside the yard, no path blocked,
 --                   no two stations overlap), the 6.4 art rules on the whole plot (materials, muted big faces, small
 --                   parts without shadows, warm lights, NC_Detail decor blocks nothing), the server never moves a part
 --                   and creates no Instance per coin, ClearPlot
 --   client_p2home   (client) HomeFx on plots HomeBuilder builds in the client world (standing in for replication):
---                   it finds every NC_Home, hides another player's BuyPrompts / GardenSpotPrompts / pad signs and the
+--                   it finds every NC_Home, hides another player's GardenSpotPrompts and the
 --                   claim prompts of other plots while the local player owns a home (and keeps hiding a prompt the
 --                   server re-enables), the owner's prompts stay; (Phase 5) CoinDrops draws a 6-part TokenLook
 --                   Cloud Cash coin per drop at its HomeRoam poop point (a Lucky one sparkles, no lights) and the
@@ -37,8 +37,7 @@
 --                   bowls; the Garden's pets (GardenPets) roam the yard on the ground, a place above GardenSlots asleep
 --                   on its bed (Zzz), roaming pets walk and poop once per 24 s cycle, the Berry Farm's berries fly;
 --                   the Training Place's pets (TrainingPets) on their mats with a moving voxel prop; the Fusion swirl
---                   turns; a new station pops in and ends exactly where the server built it; the owner's pads dim
---                   when Cash cannot pay; far homes freeze and put heaps, bowls, coins and pets away; nothing is
+--                   turns; a new station pops in and ends exactly where the server built it; far homes freeze and put heaps, bowls, coins and pets away; nothing is
 --                   created per frame; ClearPlot / removing the home cleans up; no errors or warnings from HomeFx
 -- Plain Lua 5.1 syntax only.
 
@@ -314,12 +313,13 @@ local function serverScenarios()
 		if not T.check(type(TC) == "table", "HomeBuilder art: shared/TycoonCatalog loads") then
 			return
 		end
-		local api = T.tally("HomeBuilder: the contract API exists (Init, PreparePlot, SetOwner, SetStation, SetPads, SetGarden, SetTraining, ClearPlot)")
-		for _, fn in ipairs({ "Init", "PreparePlot", "SetOwner", "SetStation", "SetPads", "SetGarden", "SetTraining", "ClearPlot" }) do
+		local api = T.tally("HomeBuilder: the contract API exists (Init, PreparePlot, SetOwner, SetStation, SetGarden, SetTraining, ClearPlot)")
+		for _, fn in ipairs({ "Init", "PreparePlot", "SetOwner", "SetStation", "SetGarden", "SetTraining", "ClearPlot" }) do
 			api:case(type(HB[fn]) == "function", fn)
 		end
 		api:report()
 		T.check(HB.SetCollector == nil, "HomeBuilder: SetCollector is gone (Phase 4)")
+		T.check(HB.SetPads == nil and HB.GetPad == nil, "HomeBuilder: SetPads and GetPad are gone (owner decision 75: no buy plates)")
 		if type(HB.BuildStationModel) ~= "function" then
 			T.warn("HomeBuilder art: no BuildStationModel extra, the per-level art checks are skipped")
 			return
@@ -994,8 +994,6 @@ local function serverScenarios()
 			local ok, err = pcall(HB.SetStation, spot, args[1], args[2])
 			junk:case(ok, tostring(args[1]) .. "/" .. tostring(args[2]) .. ": " .. tostring(err))
 		end
-		local okPads, errPads = pcall(HB.SetPads, spot, { { StationId = 5 }, "x", { StationId = "Nope" } })
-		junk:case(okPads, "SetPads junk: " .. tostring(errPads))
 		for _, args in ipairs({ { nil, 0 / 0 }, { "x", -3 }, { { [0] = "a", [99] = "b", [1.5] = "c", [2] = 5, x = "y" }, 1e9 }, { {}, "7" }, { { [1] = "" }, math.huge } }) do
 			local okG, errG = pcall(HB.SetGarden, spot, args[1], args[2])
 			junk:case(okG, "SetGarden(" .. tostring(args[1]) .. ", " .. tostring(args[2]) .. "): " .. tostring(errG))
@@ -1010,75 +1008,20 @@ local function serverScenarios()
 		HB.SetStation(spot, "Press1", 0)
 		junk:report()
 
-		-- a greedy progression through the pads, the way a player fills the yard
+		-- a greedy progression through the Home window's list, the way a player fills the yard
 		local state = { Stations = {}, Prestige = 0 }
 		local function partCount()
 			return #parts(home)
 		end
 		local maxParts, maxAt, steps = 0, "", 0
-		local stationOk = T.tally("home plot: every purchase builds Station_<Id> under Home with StationId / Level / BuiltAt; the pads follow")
-		local padOk = T.tally("home plot: every pad is Pad_<Id> under Home/Pads with a BuyPrompt 'Buy' / 'Upgrade' once built (E, 0.25 s, StationId, OwnerUserId; the Prestige pad's says 'Prestige' with a hold >= 1 s), enabled only when unlocked")
-		local signOk = T.tally("home plot: every pad sign is a pixel-sized billboard (names >= 22 px, info >= 18 px, LightInfluence 0, MaxDistance 50-150) showing the name and 'Lv a -> b' + price or the lock reason; kit-b world signs: a stone card (its Plate: SignEdge + Lip, inside the gui; NameRow / InfoRow) with ink text, no outline, round corner or gradient")
-		local ghostOk = T.tally("home plot: stations that unlock later ('Unlocks at Prestige', 'Coming soon') show a cheap ghost (<= 12 parts, no prompts, no collisions)")
-		local function checkPads(pads)
-			local padFolder = home:FindFirstChild("Pads")
-			for _, pad in ipairs(pads) do
-				local m = padFolder and padFolder:FindFirstChild("Pad_" .. pad.StationId)
-				if not m then
-					padOk:case(false, "no Pad_" .. pad.StationId)
-				else
-					local prompt = find(m, "BuyPrompt", "ProximityPrompt")
-					local locked = pad.Locked ~= nil and pad.Locked ~= ""
-					-- the Prestige pad buys nothing: "Prestige" with a long hold (it opens the prestige confirmation)
-					-- (playtest 2026-11-28 C8) a built station's pad says "Upgrade"
-					local wantText, holdOk = (tonumber(pad.Level) or 0) >= 1 and "Upgrade" or "Buy", prompt ~= nil and abs(prompt.HoldDuration - 0.25) < 1e-6
-					if pad.StationId == "Prestige" then
-						wantText, holdOk = "Prestige", prompt ~= nil and prompt.HoldDuration >= 1
-					end
-					padOk:case(prompt ~= nil and prompt.ActionText == wantText and holdOk and prompt.KeyboardKeyCode == Enum.KeyCode.E
-						and prompt:GetAttribute("StationId") == pad.StationId and prompt:GetAttribute("OwnerUserId") == owner.UserId
-						and m:GetAttribute("StationId") == pad.StationId and m:GetAttribute("OwnerUserId") == owner.UserId and prompt.Enabled == not locked,
-						pad.StationId .. (prompt and (" enabled=" .. tostring(prompt.Enabled) .. " locked=" .. tostring(locked)) or " no BuyPrompt"))
-					local gui = find(m, "PadSign", "BillboardGui")
-					if not gui then
-						signOk:case(false, pad.StationId .. ": no PadSign")
-					else
-						local pixel = gui.Size.X.Scale == 0 and gui.Size.Y.Scale == 0 and gui.LightInfluence == 0 and gui.MaxDistance >= 50 and gui.MaxDistance <= 150
-						local biggest, smallest = 0, huge
-						for _, d in ipairs(gui:GetDescendants()) do
-							if d:IsA("TextLabel") and d.Text ~= "" then
-								biggest, smallest = max(biggest, d.TextSize), min(smallest, d.TextSize)
-							end
-						end
-						local text = plainText(gui)
-						local wants = locked and tostring(pad.Locked) or tostring(pad.LevelText or "")
-						-- (kit-b world signs, lane B: was "every text outlined") every text reads by its ink on the stone card
-						local kit, kitWhy = kitSign(gui, { wants })
-						local plate = gui:FindFirstChild("Plate")
-						local fits = plate and plate:FindFirstChild("SignEdge") ~= nil and plate.Size.X.Offset >= 150 and plate.Size.X.Offset <= gui.Size.X.Offset
-							and plate.Size.Y.Offset <= gui.Size.Y.Offset and plate:FindFirstChild("NameRow") ~= nil and plate:FindFirstChild("InfoRow") ~= nil
-						signOk:case(pixel and biggest >= 22 and smallest >= 18 and kit and fits and text:upper():find(tostring(pad.Title or pad.Name):upper(), 1, true) ~= nil and text:find(wants, 1, true) ~= nil,
-							pad.StationId .. ": '" .. text .. "' sizes " .. smallest .. "-" .. biggest .. (kit and "" or (" " .. kitWhy)) .. (fits and "" or " (its Plate card is not in the gui)"))
-					end
-					if locked and (pad.Locked:find("Prestige", 1, true) or pad.Locked:find("Coming soon", 1, true)) and (tonumber(pad.Level) or 0) == 0 and pad.StationId ~= "Prestige" then
-						local ghost = home:FindFirstChild("Ghost_" .. pad.StationId)
-						local n = ghost and #parts(ghost) or 0
-						local solid = false
-						for _, p in ipairs(parts(ghost)) do
-							if p.CanCollide then
-								solid = true
-							end
-						end
-						local def = TC.Get(pad.StationId)
-						if def and def.Ghost == "Pad" then
-							-- bug batch 2 #10: a "Pad" station (the Fusion Machine) shows only its pad + sign, no hologram
-							ghostOk:case(ghost == nil and m ~= nil, pad.StationId .. ": Ghost = 'Pad' but " .. n .. " ghost parts")
-						else
-							ghostOk:case(ghost ~= nil and n <= 12 and n > 0 and not solid and find(ghost, "BuyPrompt") == nil, pad.StationId .. ": " .. n .. " parts")
-						end
-					end
-				end
-			end
+		local stationOk = T.tally("home plot: every purchase builds Station_<Id> under Home with StationId / Level / BuiltAt")
+		-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) nothing of them on the plot, at any point of the way up
+		local plateOk = T.tally("home plot: no buy plate, pad sign, BuyPrompt or hologram stands on the plot while it fills up")
+		local function checkPlates()
+			local left = findAll(home, function(d)
+				return d.Name == "Pads" or d.Name:sub(1, 4) == "Pad_" or d.Name == "PadSign" or d.Name == "BuyPrompt" or d.Name:sub(1, 6) == "Ghost_"
+			end)
+			plateOk:case(#left == 0, #left .. " left, " .. (left[1] and left[1]:GetFullName() or ""))
 		end
 		local function buy(id, level)
 			state.Stations[id] = level
@@ -1088,7 +1031,6 @@ local function serverScenarios()
 				id .. " -> " .. level)
 			HB.SetGarden(spot, {}, TC.GardenSlots(state))
 			local pads = TC.AvailablePads(state)
-			HB.SetPads(spot, pads)
 			steps = steps + 1
 			local n = partCount()
 			if n > maxParts then
@@ -1097,8 +1039,7 @@ local function serverScenarios()
 			return pads
 		end
 		local pads = TC.AvailablePads(state)
-		HB.SetPads(spot, pads)
-		checkPads(pads)
+		checkPlates()
 		for _ = 1, 400 do
 			local pick = nil
 			for _, pad in ipairs(pads) do
@@ -1113,24 +1054,21 @@ local function serverScenarios()
 					state.Prestige = 1 -- the first star unlocks the Fusion Machine and a 4th garden place; keep building
 					HB.SetGarden(spot, {}, TC.GardenSlots(state))
 					pads = TC.AvailablePads(state)
-					HB.SetPads(spot, pads)
 				else
 					break
 				end
 			else
 				pads = buy(pick.StationId, pick.NextLevel)
 				if steps % 7 == 0 then
-					checkPads(pads)
+					checkPlates()
 				end
 			end
 		end
-		checkPads(pads)
+		checkPlates()
 		stationOk:report(steps .. " purchases")
-		padOk:report()
-		signOk:report()
-		ghostOk:report()
+		plateOk:report()
 		local full = partCount()
-		T.check(maxParts <= 950, "home plot: the plot never passes ~950 parts while it fills up (pads included)", "max " .. maxParts .. " after " .. maxAt)
+		T.check(maxParts <= 950, "home plot: the plot never passes ~950 parts while it fills up", "max " .. maxParts .. " after " .. maxAt)
 		T.check(full <= 950, "home plot: the fully built plot stays <= 950 parts (the Phase 3 Arena Gate is a real build)", full .. " parts")
 		T.check(HB.PartCount == nil or HB.PartCount(spot) == full, "home plot: PartCount(spot) agrees")
 		local maxed = 0
@@ -1228,10 +1166,8 @@ local function serverScenarios()
 			end
 		end
 		T.check(en12 == 12 and home:FindFirstChild("Station_Garden"):GetAttribute("Open") == 12, "home plot: 12 open places (the cap) show 12 prompts")
-		-- (playtest 2026-11-28 C8) at the bed the guide called "you're here" E bought the $15K Garden upgrade: the pad's
-		-- BuyPrompt (reach 9) reached into the beds' reach, and E goes to whichever prompt the camera faces. A purchase is
-		-- never one E away from a bed: no spot is in reach of a BuyPrompt and a GardenSpotPrompt at once (centre distance
-		-- >= the two reaches), and a bed's reach covers where the guide stops at it (3.3 studs in the playtest).
+		-- (playtest 2026-11-28 C8) a bed's reach covers where the guide stops at it (3.3 studs in the playtest). (The other
+		-- half, no plate's BuyPrompt within a bed's reach, went with the plates: hc-homepads, owner decision 75)
 		local function promptAt(pr)
 			local p = pr.Parent
 			if p and p:IsA("Attachment") then
@@ -1239,21 +1175,7 @@ local function serverScenarios()
 			end
 			return p and p:IsA("BasePart") and p.Position or nil
 		end
-		local apart = T.tally("home plot: no spot is in reach of a pad's BuyPrompt and a GardenSpotPrompt at once (a bed's E never buys)")
-		local reachOk, closest, gardenPad = true, "", false
-		local slack = huge
-		-- every pad a home can show, measured, then put back: each station's pad (the Garden's at level 1 sells its level
-		-- 2, the playtest's $15K) and the Prestige pad. (playtest 2026-11-28 C8 review: an early home's pads only, before)
-		local everyPad = {}
-		for _, def in ipairs(TC.Stations) do
-			if type(def.Slot) == "table" and def.Slot.Pad then
-				everyPad[#everyPad + 1] = { StationId = def.Id, NextLevel = 2, Level = 1, Price = 15, BasePrice = 15, MaxLevel = def.MaxLevel, Name = def.Name,
-					Title = def.Name, Kind = def.Kind, Icon = def.Icon, LevelText = "Lv 1 -> 2" }
-			end
-		end
-		everyPad[#everyPad + 1] = { StationId = "Prestige", NextLevel = 1, Level = 0, Price = 0, BasePrice = 0, MaxLevel = 1, Name = "Prestige", Title = "Prestige 1",
-			Kind = "Prestige", LevelText = "0 -> 1", Prestige = true }
-		HB.SetPads(spot, everyPad)
+		local reachOk = true
 		-- (C8 review) a standing root is 3 studs over the floor, up to ~4.5 on tall avatars (MatchService GROUND_REACH):
 		-- every reach below is tested over that whole span, not at one 3-stud root
 		local ROOT_LO, ROOT_HI, ROOT_STEP = 3.0, 4.5, 0.25
@@ -1274,64 +1196,7 @@ local function serverScenarios()
 					end
 				end
 			end
-			for _, buy in ipairs(findAll(home, function(d)
-				return d:IsA("ProximityPrompt") and d.Name == "BuyPrompt"
-			end)) do
-				gardenPad = gardenPad or buy:GetAttribute("StationId") == "Garden"
-				local a, b = promptAt(bed), promptAt(buy)
-				local gap = (a and b) and (a - b).Magnitude or 0
-				local why = string.format("bed %s vs %s: %.1f studs apart, reaches %.1f + %.1f", tostring(bed:GetAttribute("Slot")), tostring(buy:GetAttribute("StationId")),
-					gap, bed.MaxActivationDistance, buy.MaxActivationDistance)
-				if gap - bed.MaxActivationDistance - buy.MaxActivationDistance < slack then
-					slack, closest = gap - bed.MaxActivationDistance - buy.MaxActivationDistance, why
-				end
-				apart:case(gap >= bed.MaxActivationDistance + buy.MaxActivationDistance, why)
-			end
 		end
-		apart:case(gardenPad and apart.n >= 12 * #everyPad, "every pad's BuyPrompt and the 12 bed prompts were all measured (" .. apart.n .. " pairs)")
-		apart:report(apart.n .. " pairs; closest " .. closest .. string.format(" (slack %.3f)", slack))
-		-- the cut reach still buys from the pad: a player standing anywhere on its top (centre and corners; the root 3 to
-		-- 4.5 studs over the Base or the Glow plate, C8 review: a 3-stud root only, before) is in the BuyPrompt's reach
-		local onPad = T.tally("home plot: a player standing anywhere on a pad is in its BuyPrompt's reach (a cut reach still buys; roots 3 to 4.5 studs up)")
-		for _, buy in ipairs(findAll(home, function(d)
-			return d:IsA("ProximityPrompt") and d.Name == "BuyPrompt"
-		end)) do
-			local node, pad = buy.Parent, nil
-			while node and node ~= home do
-				if node:IsA("Model") and string.sub(node.Name, 1, 4) == "Pad_" then
-					pad = node
-					break
-				end
-				node = node.Parent
-			end
-			local base = pad and pad:FindFirstChild("Base")
-			local at = promptAt(buy)
-			if base and base:IsA("BasePart") and at then
-				local far, worst = 0, ""
-				local tops = { base.Size.Y / 2 }
-				local glow = pad:FindFirstChild("Glow")
-				if glow and glow:IsA("BasePart") then
-					tops[#tops + 1] = base.CFrame:PointToObjectSpace(glow.Position).Y + glow.Size.Y / 2
-				end
-				local hx, hz = base.Size.X / 2, base.Size.Z / 2
-				for _, top in ipairs(tops) do
-					for h = ROOT_LO, ROOT_HI + 1e-6, ROOT_STEP do
-						for _, c in ipairs({ { 0, 0 }, { hx, hz }, { hx, -hz }, { -hx, hz }, { -hx, -hz } }) do
-							local root = (base.CFrame * CFrame.new(c[1], top + h, c[2])).Position
-							local d = (root - at).Magnitude
-							if d > far then
-								far, worst = d, string.format("(%.1f, %.1f) root %.2f up", c[1], c[2], h)
-							end
-						end
-					end
-				end
-				onPad:case(far <= buy.MaxActivationDistance, string.format("%s: the farthest standing root %s is %.2f studs from the prompt, reach %.1f", tostring(buy:GetAttribute("StationId")), worst, far, buy.MaxActivationDistance))
-			else
-				onPad:case(false, tostring(buy:GetAttribute("StationId")) .. ": the BuyPrompt sits on no pad base")
-			end
-		end
-		onPad:report(onPad.n .. " pads")
-		HB.SetPads(spot, TC.AvailablePads(state))
 		T.check(reachOk, "home plot: every GardenSpotPrompt reaches where the guide stops at its bed (3.3 studs across) for a root 3 to 4.5 studs over the lawn", bedWorst)
 		HB.SetGarden(spot, {}, 40)
 		T.check(home:FindFirstChild("Station_Garden"):GetAttribute("Open") == 12, "home plot: SetGarden clamps the open count to the 12 drawn places")
@@ -1436,17 +1301,9 @@ local function serverScenarios()
 				"home plot: the Fusion Machine has its Swirl (SwirlCenter) and the owner-only FusionPrompt")
 		end
 
-		-- unchanged pads are kept, missing pads go
-		local padFolder = home:FindFirstChild("Pads")
-		local kept = HB.SetPads(spot, { { StationId = "DecorFountain", NextLevel = 2, Price = 10, Level = 1, Title = "Fountain", LevelText = "Lv 1 -> 2" } })
-		local lamp = padFolder and padFolder:FindFirstChild("Pad_DecorFountain")
-		HB.SetPads(spot, { { StationId = "DecorFountain", NextLevel = 2, Price = 10, Level = 1, Title = "Fountain", LevelText = "Lv 1 -> 2" } })
-		T.check(kept and lamp ~= nil and padFolder:FindFirstChild("Pad_DecorFountain") == lamp and #padFolder:GetChildren() == 1, "home plot: SetPads keeps an unchanged pad and removes the pads that are no longer listed")
-		HB.SetPads(spot, {})
-
 		-- layout sanity on the built plot
 		local inside = T.tally("home plot: every station stands inside the yard (fence decor along its edge)")
-		local blocks = T.tally("home plot: no station blocks a buy pad or a stone path at walking height")
+		local blocks = T.tally("home plot: no station blocks a stone path or the clear spot in front of a station at walking height")
 		local apart = T.tally("home plot: no two stations overlap")
 		local solids = {}
 		for _, m in ipairs(home:GetChildren()) do
@@ -1466,7 +1323,7 @@ local function serverScenarios()
 		for _, def in ipairs(TC.Stations) do
 			if def.Slot and typeof(def.Slot.Pad) == "CFrame" then
 				local c = (plotCF * def.Slot.Pad).Position
-				zones[#zones + 1] = { name = "pad " .. def.Id, box = { c.X - 1.6, c.Y + 0.7, c.Z - 1.6, c.X + 1.6, c.Y + 5, c.Z + 1.6 } }
+				zones[#zones + 1] = { name = "front of " .. def.Id, box = { c.X - 1.6, c.Y + 0.7, c.Z - 1.6, c.X + 1.6, c.Y + 5, c.Z + 1.6 } }
 			end
 		end
 		for _, path in ipairs((TC.Layout and TC.Layout.Paths) or {}) do
@@ -1615,9 +1472,9 @@ local function serverScenarios()
 				left = left + 1
 			end
 		end
-		T.check(left == 0 and (not home:FindFirstChild("Pads") or #home.Pads:GetChildren() == 0) and #findAll(spotFolder, function(d)
+		T.check(left == 0 and #findAll(spotFolder, function(d)
 			return d.Name == "ClaimPrompt"
-		end) == 1, "home plot: ClearPlot removes every station, pad and ghost; the ClaimPrompt stays")
+		end) == 1, "home plot: ClearPlot removes every station; the ClaimPrompt stays")
 		HB.SetOwner(spot, nil)
 		T.check(home:GetAttribute("OwnerUserId") == 0 and claim.Enabled and find(spotFolder, "ClaimGui") ~= nil, "home plot: SetOwner(nil) frees the plot (claim prompt + signpost back)")
 
@@ -1714,10 +1571,9 @@ local function clientScenarios()
 			HB.SetOwner(spot, owner)
 			local home = { Stations = stations, Prestige = 1 }
 			HB.BuildHome(spot, home)
-			HB.SetPads(spot, TC.AvailablePads(home))
 		end
 		local stations = { Press1 = 4, House = 1, Garden = 2, Kitchen = 1, Gym = 2, FusionMachine = 1, DecorFence = 1 }
-		LocalPlayer:SetAttribute("Cash", 0) -- broke while the pads arrive (and pop in)
+		LocalPlayer:SetAttribute("Cash", 0)
 		buildHome(mine, LocalPlayer, stations)
 		buildHome(theirs, neighbour, stations)
 		advance(2.0)
@@ -1726,35 +1582,13 @@ local function clientScenarios()
 		Mock.AdvanceUntil(function()
 			return (tonumber(stats().Pops) or 0) == 0
 		end, 15)
-		local dimmed, priced = 0, 0
-		for _, m in ipairs(mineHome.Pads:GetChildren()) do
-			local locked = m:GetAttribute("Locked")
-			local glow = m:FindFirstChild("Glow")
-			if glow and (locked == nil or locked == "") and (tonumber(m:GetAttribute("Price")) or 0) > 0 then
-				priced = priced + 1
-				if glow.Transparency >= 0.55 then
-					dimmed = dimmed + 1
-				end
-			end
-		end
-		T.check(priced > 0 and dimmed == priced, "HomeFx: pads that arrive (and pop in) while Cash cannot pay them settle dimmed", dimmed .. " of " .. priced)
-
-		-- owner-only prompts and signs
+		-- owner-only prompts
 		local function prompts(home, names)
 			return findAll(home, function(d)
 				return d:IsA("ProximityPrompt") and names[d.Name]
 			end)
 		end
-		-- a BuyPrompt's pad model (Pad_<Id>): up the chain (C8 review, round 3: the prompt hangs on the Base's PromptPoint
-		-- attachment now, so the pad is no longer its grandparent)
-		local function padOf(p)
-			local node = p.Parent
-			while node and not (node:IsA("Model") and string.sub(node.Name, 1, 4) == "Pad_") do
-				node = node.Parent
-			end
-			return node
-		end
-		local ownerOnly = { BuyPrompt = true, GardenSpotPrompt = true, FusionPrompt = true }
+		local ownerOnly = { GardenSpotPrompt = true, FusionPrompt = true }
 		local theirPrompts = prompts(theirHome, ownerOnly)
 		local enabledTheirs = 0
 		for _, p in ipairs(theirPrompts) do
@@ -1762,30 +1596,10 @@ local function clientScenarios()
 				enabledTheirs = enabledTheirs + 1
 			end
 		end
-		T.check(#theirPrompts >= 5 and enabledTheirs == 0, "HomeFx: every BuyPrompt / GardenSpotPrompt / FusionPrompt of another player's home is disabled on this client",
+		T.check(#theirPrompts >= 4 and enabledTheirs == 0, "HomeFx: every GardenSpotPrompt / FusionPrompt of another player's home is disabled on this client",
 			enabledTheirs .. " of " .. #theirPrompts .. " still enabled")
-		local theirSigns = findAll(theirHome, function(d)
-			return d:IsA("BillboardGui") and d.Name == "PadSign"
-		end)
-		local shownSigns = 0
-		for _, g in ipairs(theirSigns) do
-			if g.Enabled then
-				shownSigns = shownSigns + 1
-			end
-		end
-		T.check(#theirSigns > 0 and shownSigns == 0, "HomeFx: ...and its pad signs are hidden (only the owner sees their pads)", shownSigns .. " of " .. #theirSigns .. " shown")
-		local mineOk = true
-		local myPads = 0
-		for _, p in ipairs(prompts(mineHome, { BuyPrompt = true })) do
-			local pad = padOf(p)
-			local locked = pad and pad:GetAttribute("Locked")
-			myPads = myPads + 1
-			if p.Enabled ~= (locked == nil or locked == "") then
-				mineOk = false
-			end
-		end
 		local mySpot = find(mineHome, "GardenSpotPrompt", "ProximityPrompt")
-		T.check(myPads > 0 and mineOk and mySpot ~= nil and mySpot.Enabled, "HomeFx: the owner's own unlocked BuyPrompts and the open GardenSpotPrompts stay enabled")
+		T.check(mySpot ~= nil and mySpot.Enabled, "HomeFx: the owner's own open GardenSpotPrompts stay enabled")
 		-- the server enabling a hidden prompt again: HomeFx hides it again
 		local victim = theirPrompts[1]
 		if victim then
@@ -2007,40 +1821,6 @@ local function clientScenarios()
 		T.check(#refParts == #kParts and off == 0, "HomeFx: ...and ends exactly where and how the server built it", off .. " parts off")
 		ref:Destroy()
 
-		-- the owner's pads: dim when the Cash attribute cannot pay, pulse when it can
-		local function myPad()
-			for _, m in ipairs(mineHome.Pads:GetChildren()) do
-				local locked = m:GetAttribute("Locked")
-				if (locked == nil or locked == "") and (tonumber(m:GetAttribute("Price")) or 0) > 0 then
-					return m
-				end
-			end
-			return nil
-		end
-		local pad = myPad()
-		if pad then
-			local glow = pad:FindFirstChild("Glow")
-			LocalPlayer:SetAttribute("Cash", 1e12) -- whatever an earlier scenario left: rich, then broke
-			advance(0.2)
-			LocalPlayer:SetAttribute("Cash", 0)
-			advance(0.3)
-			local dim = glow and glow.Transparency
-			LocalPlayer:SetAttribute("Cash", 1e12)
-			local seen = {}
-			for _ = 1, 10 do
-				advance(0.1)
-				seen[#seen + 1] = glow and glow.Transparency or 0
-			end
-			local lo, hi = huge, -huge
-			for _, v in ipairs(seen) do
-				lo, hi = min(lo, v), max(hi, v)
-			end
-			T.check(glow and dim >= 0.55 and hi - lo > 0.05 and lo < dim, "HomeFx: the owner's pad dims while Cash cannot pay its price and pulses once it can",
-				"dim " .. fmt(dim) .. ", affordable " .. fmt(lo) .. ".." .. fmt(hi))
-		else
-			T.warn("HomeFx: no priced unlocked pad on the test home, affordability skipped")
-		end
-
 		-- far away: frozen, flying parts, heaps, bowls and pets put away
 		if cam then
 			cam.CFrame = CFrame.lookAt(base.Position + Vector3.new(0, 40, 2000), base.Position + Vector3.new(0, 0, 1900))
@@ -2064,22 +1844,17 @@ local function clientScenarios()
 			cam.CFrame = savedCam
 		end
 
-		-- ownership changes: the neighbour's home becomes ours (prompts come back per lock state)
+		-- ownership changes: the neighbour's home becomes ours (its prompts come back)
 		HB.SetOwner(theirs, LocalPlayer)
 		advance(0.3)
-		local back = 0
-		local should = 0
-		for _, p in ipairs(prompts(theirHome, { BuyPrompt = true })) do
-			local pad2 = padOf(p)
-			local locked = pad2 and pad2:GetAttribute("Locked")
-			if locked == nil or locked == "" then
+		local back, should = 0, 0
+		for _, p in ipairs(prompts(theirHome, ownerOnly)) do
+			if p.Name == "FusionPrompt" or (tonumber(p:GetAttribute("Slot")) or 99) <= 3 then
 				should = should + 1
-				if p.Enabled then
-					back = back + 1
-				end
+				back = back + (p.Enabled and 1 or 0)
 			end
 		end
-		T.check(should > 0 and back == should, "HomeFx: when a home becomes the local player's, its unlocked BuyPrompts come back", back .. " of " .. should)
+		T.check(should >= 4 and back == should, "HomeFx: when a home becomes the local player's, its prompts come back (the open beds, the Fusion Machine)", back .. " of " .. should)
 
 		-- clean up: ClearPlot and removing a home are followed
 		local stations0 = tonumber(stats().Stations) or 0

@@ -29,13 +29,17 @@
 --                 { Kind = "Spot", Gate = true }        the gate of the plot the player should claim: their claimed
 --                                                       plot, else their last plot when free, else the nearest free
 --                                                       plot (SpotService.SuggestSpot)
---                 { Kind = "Spot", Pad = "Press1" }     a buy pad on the player's own plot (Pad_<StationId>)
---                     + Path = true                     ...or the next pad on the way to it (its prerequisites)
+--                 { Kind = "Spot", Pad = "Press1" }     a station to build in the Home window (owner decisions 74 / 75: the
+--                                                       plots have no buy plates): sent as { Kind = "Menu", Id = "Home",
+--                                                       Station = "Press1" } while the Cash is there (the arrow points at
+--                                                       the Home button, in the open window at that row's plank), else
+--                                                       the Cloud Cash to scoop for it
+--                     + Path = true                     ...or the next station on the way to it (its prerequisites)
 --                     + Station = "Gym"                 ...or that station once it is built
 --                 { Kind = "Spot", Station = "Kitchen", Food = true }   the Food Machine (its Hopper) once it is built,
---                                                       else the pads on the way to it
+--                                                       else the stations on the way to it
 --                 { Kind = "Spot", Pad = "Garden", Station = "Garden", GardenSpot = true }   no pet: the Shop; the free
---                                                       Pet Garden pad until it is built; then the first empty open
+--                                                       Pet Garden in the Home window until it is built; then the first empty open
 --                                                       garden place (else the Pets menu button)
 --                 { Kind = "Spot", Station = "Garden", Coins = true }   the biggest Cloud Cash drop of the yard
 --                                                       (TycoonService.Drops; Piles as a fallback), else the Garden
@@ -86,7 +90,7 @@
 --   Station     the station id a "Built" step waits for
 --   Gift        true: entering this step grants Config.Tutorial.GiftTokens once (Profile.Tutorial.Gifted)
 --   Hint        short objective line shown under the text while the step waits for an action (TutorialService
---               may send a more precise one, e.g. the next pad on the way to the Kitchen)
+--               may send a more precise one, e.g. the next station on the way to the Kitchen)
 --   Button      label of the Next button (CompleteOn = "Next", or a step with AlsoNext)
 --   AlsoNext    true: the Next button shows next to the hint and pressing it completes the step too, beside its
 --               CompleteOn (bug batch 2 #24: the raid step)
@@ -231,7 +235,7 @@ TutorialSteps.Steps = {
 		Id = "garden",
 		Chapter = 2,
 		Title = "Your Pet Garden",
-		Text = "Your pets make the money! Build your free Pet Garden, then press E on a pet bed to put a pet in it.",
+		Text = "Your pets make the money! Tap Home, build your free Pet Garden, then press E on a pet bed to put a pet in it.",
 		Target = { Kind = "Spot", Pad = "Garden", Station = "Garden", GardenSpot = true, Label = "Pet Garden" },
 		CompleteOn = "GardenPlaced",
 		Hint = "Put a pet in your Pet Garden",
@@ -247,13 +251,13 @@ TutorialSteps.Steps = {
 		Hint = "Walk over your Cloud Cash",
 	},
 	{
-		-- (Phase 4: was "kitchen"; the station id stays Kitchen, its name is the Food Machine. Phase 5: the Path walks the
-		-- Berry Farm pad (Press1, the Food Machine's prerequisite) until it is built, then the Food Machine pad)
+		-- (Phase 4: was "kitchen"; the station id stays Kitchen, its name is the Food Machine. Phase 5: the Path goes to
+		-- the Berry Farm (Press1, the Food Machine's prerequisite) until it is built, then to the Food Machine)
 		Id = "machine",
 		Chapter = 2,
 		Title = "Berries for XP!",
-		Text = "Build the Berry Farm, then the Food Machine: the farm grows berries and the machine turns them into XP!",
-		Target = { Kind = "Spot", Pad = "Kitchen", Path = true, Label = "Food Machine pad" },
+		Text = "Tap Home and build the Berry Farm, then the Food Machine: the farm grows berries, the machine turns them into XP!",
+		Target = { Kind = "Spot", Pad = "Kitchen", Path = true, Label = "Food Machine" },
 		CompleteOn = "Built",
 		Station = "Kitchen",
 		Hint = "Berry Farm, then Food Machine",
@@ -326,7 +330,7 @@ TutorialSteps.Steps = {
 		Id = "train",
 		Chapter = 4,
 		Title = "Training Time",
-		Text = "Your Training Place makes pets stronger: pick a pet and a skill. Training pets rest at home until they're done!",
+		Text = "The Training Place makes pets stronger! Build it in Home, then pick a pet and a skill. The pet rests until it is done.",
 		Target = { Kind = "Spot", Pad = "Gym", Station = "Gym", Path = true, Label = "Training Place" },
 		CompleteOn = "TrainingStarted",
 		Hint = "Start training a pet",

@@ -114,17 +114,14 @@
 --                         WorldMirror: the pixel billboard at its own size, the eye-level countdown face at the
 --                         size it has on this screen from <studs> away (default 36, a friend outside the lock
 --                         walls) over a sketch of the swirl, and the face's canvas at 1:1
---   homepads[:<tier>[:signs|:prestige|:pads[:<page>]]]  no game HUD: a Phase 2 home (real LobbyBuilder + HomeBuilder +
---                         TycoonCatalog) built half way
---                         (signs: the stations' FarmSign / BowlSign / MachineSign, a closed garden bed's board, the
---                         lobby egg shelf's RarityStrip and the home portal's PortalName tag in place of the pads and
---                         the claim post; prestige: a maxed Sky Castle home, its one pad sign the Prestige pad's;
---                         page n: the sheet's n-th screenful, a row that would run past the screen's foot starts the
---                         next page, the log says "page n of m")
---                         to house tier <tier> (default 2) with its buy pads; every pad sign (pixel billboards at
---                         their own size) and the "FREE HOME" signpost of a free plot (from 30 studs and at canvas
---                         size) mirrored flat into the ScreenGui WorldMirror (the plot attributes CollectorCash /
---                         CoinPiles are set like TycoonService does)
+--   homepads[:<tier>[:signs[:<page>]]]  no game HUD: the world signs of a Phase 2 home (real LobbyBuilder + HomeBuilder +
+--                         TycoonCatalog) built half way to house tier <tier> (default 2): the stations' FarmSign /
+--                         BowlSign / MachineSign (pixel billboards at their own size) and the "FREE HOME" signpost of a
+--                         free plot (from 30 studs and at canvas size), mirrored flat into the ScreenGui WorldMirror
+--                         (signs: a closed garden bed's board, the lobby egg shelf's RarityStrip and the home portal's
+--                         PortalName tag in place of the claim post; page n: the sheet's n-th screenful, a row that would
+--                         run past the screen's foot starts the next page, the log says "page n of m"). (The name is the
+--                         old one: the buy pads and their signs are gone, owner decisions 74 / 75)
 --
 -- Every dumped node: absolute screen position/size (top bar inset included), cumulative UIScale, ZIndex, Rotation,
 -- clipping, background colour/transparency, legacy border, UICorner radius in px, UIStrokes (colour, thickness in
@@ -2668,10 +2665,9 @@ end
 
 local function homePadsScene(tier, width, height, view, page)
 	Config = req("shared/Config")
-	-- (held-calls C54 fix round 1) view "prestige": a maxed Sky Castle home, whose one pad is the Prestige pad ("0 [arrow] 1
-	-- [star]"); page n: the sheet's n-th screenful (a row that would run past the screen's foot starts the next page)
+	-- (held-calls C54 fix round 1) page n: the sheet's n-th screenful (a row that would run past the screen's foot starts the
+	-- next page)
 	view = tostring(view or ""):lower()
-	local prestige = view == "prestige"
 	page = max(1, floor(tonumber(page) or 1))
 	local okMetrics, why = installMetrics()
 	if not okMetrics then
@@ -2694,16 +2690,13 @@ local function homePadsScene(tier, width, height, view, page)
 	local spot, free = lobby.Spots[1], lobby.Spots[2]
 	HB.SetOwner(spot, LocalPlayer)
 	tier = max(1, min(4, floor(tonumber(tier) or 2)))
-	if prestige then
-		tier = #TC.HouseTiers
-	end
 	local tierId = TC.HouseTiers[tier].Id
 	local home = { Stations = {}, Prestige = 0 }
 	for _, def in ipairs(TC.Stations) do
 		local cap = (def.TierCaps and def.TierCaps[tierId]) or 0
 		if def.Id == "House" then
 			cap = tier
-		elseif def.Id ~= "Press1" and def.Id ~= "Collector" and not prestige then
+		elseif def.Id ~= "Press1" and def.Id ~= "Collector" then
 			cap = floor(cap / 2)
 		end
 		if cap > 0 and not def.ComingSoon then
@@ -2711,7 +2704,6 @@ local function homePadsScene(tier, width, height, view, page)
 		end
 	end
 	HB.BuildHome(spot, home)
-	HB.SetPads(spot, TC.AvailablePads(home))
 	if HB.SetGarden and TC.GardenSlots then
 		pcall(HB.SetGarden, spot, {}, TC.GardenSlots(home))
 	end
@@ -2739,9 +2731,9 @@ local function homePadsScene(tier, width, height, view, page)
 		rowH = max(rowH, h)
 		return px, py, onPage == page
 	end
-	-- (kit-b world signs, lane B) view "signs": the stations' own signs (Kit.sign: the farm, the bowl, the food machine)
-	-- in place of the pads, and a closed garden bed's board in place of the claim post
-	local SIGN_NAMES = (view == "signs") and { FarmSign = true, BowlSign = true, MachineSign = true } or { PadSign = true }
+	-- (kit-b world signs, lane B) the stations' own signs (Kit.sign: the farm, the bowl, the food machine); view "signs": a
+	-- closed garden bed's board in place of the claim post
+	local SIGN_NAMES = { FarmSign = true, BowlSign = true, MachineSign = true }
 	local pads = {}
 	for _, d in ipairs(spot.Folder:GetDescendants()) do
 		if d:IsA("BillboardGui") and SIGN_NAMES[d.Name] then
@@ -2764,9 +2756,7 @@ local function homePadsScene(tier, width, height, view, page)
 				break
 			end
 		end
-		if view == "signs" then
-			id = id .. " " .. gui.Name
-		end
+		id = id .. " " .. gui.Name
 		local px, py, on = place(w, h, id)
 		if on then
 			mirrorCell(screen, gui, px, py, 1, id)
@@ -2851,7 +2841,7 @@ local function homePadsScene(tier, width, height, view, page)
 		else
 			note("homepads: no PortalName tag" .. (okFx and "" or (": " .. tostring(whyFx))))
 		end
-	elseif not prestige then
+	else
 		local claim = free and free.Folder and free.Folder:FindFirstChild("ClaimGui", true)
 		surface(claim, "Claim sign")
 	end
@@ -3743,6 +3733,57 @@ scenario("home", function(variant)
 		end
 		Mock.Click(button)
 		advance(0.5)
+	end
+end)
+
+-- (hc-homepads, owner decisions 74 / 75) homepay:<view>: the Home button's glow and the tutorial's garden step in a young
+-- home with $140 (the farm at Lv 3; the Food Machine and the next farm level can be paid):
+--   off (no Cash: no glow) | on | fold (the column folded away: the tab glows) | win (the Home window as it opens) | top
+--   (the same, its list at the top: the house card of a home without a house)
+--   guide (step 11 of a new home: the arrow on the Home button) | guidewin (the window opened from there: the arrow at the
+--   free Pet Garden's Build) | guidebed (built: the arrow at the window's way out)
+scenario("homepay", function(view)
+	local ids, snap = CAREUI.profile()
+	local guide = view == "guide" or view == "guidewin" or view == "guidebed"
+	snap.Cash = view == "off" and 0 or (guide and 0 or 140)
+	snap.Gems = 0
+	snap.Berries = 60
+	snap.Home = { Level = guide and 0 or 4, Prestige = 0, Stations = guide and {} or { Garden = 1, Press1 = 3 }, Garden = guide and {} or { ids.Garden1 }, Gym = {} }
+	LocalPlayer:SetAttribute(Config.Attr.Cash, snap.Cash)
+	LocalPlayer:SetAttribute(Config.Attr.Gems, 0)
+	CARE.plot({ IncomePerSecond = guide and 0 or 3.4, GardenSlots = 3, HomeLevel = snap.Home.Level, Prestige = 0, BerryCap = 500 })
+	toClient("ProfileSync", snap)
+	advance(5)
+	local MC = req("client/Controllers/MenuController")
+	if view == "fold" then
+		MC.SetColumnCollapsed(true)
+		advance(1)
+	elseif view == "win" or view == "top" then
+		MC.Open("Home")
+		advance(2)
+		if view == "top" then
+			LocalPlayer.PlayerGui.NimbusMenu.Window_Home:FindFirstChild("Stations", true).CanvasPosition = Vector2.new(0, 0)
+			advance(0.5)
+		end
+	elseif guide then
+		tutorialMetrics()
+		local payload = tutorialPayload(11)
+		payload.Target = { Kind = "Menu", Id = "Home", Station = "Garden", Label = "Pet Garden" }
+		payload.Hint = "Tap Home, then Build: Pet Garden (free)"
+		toClient("TutorialState", payload)
+		advance(5)
+		if view ~= "guide" then
+			Mock.Click(MC.GetButton("Home"))
+			advance(2)
+		end
+		if view == "guidebed" then
+			snap.Home.Stations.Garden = 1
+			toClient("ProfileSync", snap)
+			payload.Target = { Kind = "Spot", Position = Vector3.new(0, 0, 0), Label = "Pet Garden" }
+			payload.Hint = "Press E on a pet bed"
+			toClient("TutorialState", payload)
+			advance(1.5)
+		end
 	end
 end)
 

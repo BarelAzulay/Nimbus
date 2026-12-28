@@ -2,7 +2,7 @@
 -- content scenario (no boot needed):
 --   p2final_docs  README.md, the guide of the players and the owner, matches the game it describes:
 --                 * the "## Tycoon homes" section is there and covers every part the player asked for (claiming with E,
---                   buy pads, the stations, house tiers every 10 Home Levels, the Pet Garden and its coins, the Food
+--                   building in the Home window, the stations, house tiers every 10 Home Levels, the Pet Garden and its coins, the Food
 --                   Machine + feeding, EVOLVE, the Training Place, the Vault + offline coins, prestige, homes from before
 --                   Phase 4, fusion after Prestige 1, the Home window + portal, Gems, the Developer Products setup,
 --                   the Secret Roulette at the Storm Altar);
@@ -277,7 +277,7 @@ end
 ----------------------------------------------------------------------------------------------------
 local TOPICS = {
 	{ "claiming a home with E at the gate", { "Claim Home", "press **E**", "Free home" } },
-	{ "buy pads", { "buy pad", "hold **E**", "Only you see and use your own pads", "free Pet Garden" } },
+	{ "building in the Home window (hc-homepads: no buy pads)", { "The **My Home** window", "**Build** / **Upgrade** button", "The Home button glows", "free Pet Garden" } },
 	{ "Home Level", { "Home Level" } },
 	{ "house tiers every 10 Home Levels", { "every 10 Home Levels", "Cottage", "Villa", "Manor", "Sky Castle" } },
 	{ "the Pet Garden and its Cloud Cash", { "Pet Garden", "Put a pet here", "Economy", "Cloud Cash", "Food Bowl", "Only you can scoop" } },
@@ -484,7 +484,7 @@ local function checkTiers(TC, lines, houseText)
 		t:case(has(f, "**" .. tier.Name .. "**") and has(f, "Home Level " .. tier.HomeLevel .. " (" .. commas(house.Price[i])),
 			"the text should say the " .. tier.Name .. " needs Home Level " .. tier.HomeLevel .. " (" .. commas(house.Price[i]) .. ")")
 		local gate = house.LevelRequires and house.LevelRequires[i]
-		t:case(gate == nil or gate.HomeLevel == tier.HomeLevel, tier.Name .. ": HouseTiers and the House pad disagree on its Home Level")
+		t:case(gate == nil or gate.HomeLevel == tier.HomeLevel, tier.Name .. ": HouseTiers and the House disagree on its Home Level")
 	end
 	t:report()
 end
@@ -539,7 +539,7 @@ local function checkPrestige(TC, prestigeText)
 	local castle = TC.HouseTiers[P.House]
 	local need = "**Home Level " .. P.HomeLevel .. " and the " .. tostring(castle and castle.Name or P.House) .. "**"
 	t:case(has(f, need), "the text should say " .. show(need))
-	t:case(has(f, "Reach Home Level " .. P.HomeLevel), "the text should quote the pad's lock 'Reach Home Level " .. P.HomeLevel .. "'")
+	t:case(has(f, "Reach Home Level " .. P.HomeLevel), "the text should quote the lock 'Reach Home Level " .. P.HomeLevel .. "'")
 	local m = P.IncomeMultiplier
 	t:case(has(f, "**x" .. num(m) .. " coins** per star"), "the text should say x" .. num(m) .. " coins per star")
 	local function trunc2(v)
@@ -554,7 +554,7 @@ local function checkPrestige(TC, prestigeText)
 		t:case(TC.PrestigeGems(1) == P.GemReward and TC.PrestigeGems(2) == P.GemReward - P.GemRewardStep
 			and TC.PrestigeGems(1000) == P.GemRewardMin, "PrestigeGems follows GemReward / GemRewardStep / GemRewardMin as documented")
 	end
-	t:case(has(f, "at Prestige " .. P.FusionUnlock .. " the **Fusion Machine** pad"), "the text should say the Fusion Machine pad comes at Prestige "
+	t:case(has(f, "at Prestige " .. P.FusionUnlock .. " the **Fusion Machine**"), "the text should say the Fusion Machine comes at Prestige "
 		.. P.FusionUnlock)
 	-- Phase 4: one more garden place per star, the Garden stays, prices go up by PriceStep per star
 	t:case(has(f, "**+" .. num(P.GardenSlotsPerStar) .. " garden place**"), "the text should say +" .. num(P.GardenSlotsPerStar) .. " garden place")

@@ -11,11 +11,9 @@
 --                   every House tier, the Sky Castle's rose window and spires
 --   p2visual_plot   (server, booted) a private test plot: the staked-out house lot (owned, no House yet: stakes, a
 --                   string, planks and bricks, no collisions, <= 12 parts; gone with the House, back after a prestige
---                   reset, kept by ClearPlot while owned, never on a free plot); a locked station's ghost is a
---                   ForceField hologram (light, no collisions, no prompts, <= 12 parts); the Prestige pad's sign says
---                   what the reset buys ("Reset: x1.25 income")
---   client_p2visual (client) HomeFx shows the sign of one of the local player's LOCKED pads only up close (6 studs; the
---                   next affordable unlocked pads keep their signs from afar), roaming Garden pets at 0.85 like Training pets; the Fusion
+--                   reset, kept by ClearPlot while owned, never on a free plot); a locked station and Prestige
+--                   leave no plate, sign or hologram on the plot (hc-homepads, owner decision 75)
+--   client_p2visual (client) roaming Garden pets at 0.85 like Training pets; the Fusion
 --                   window's locked card is opaque with a teaser line, a Mix pick mark sits in the tile's top-left
 --                   corner clear of the pet; the Shop's Secret Roulette hero hint (Eggs tab) is the short one-liner
 -- Plain Lua 5.1 syntax only.
@@ -400,41 +398,17 @@ local function serverScenarios()
 		HB.ClearPlot(spot)
 		T.check(home:FindFirstChild("HouseLot") ~= nil, "visual plot: ClearPlot keeps the lot while the plot is owned (like the paths)")
 
-		-- a station that unlocks later: the Fusion Machine (TycoonCatalog Ghost = "Pad", bug batch 2 #10) shows only its
-		-- locked pad and sign, no hologram of its glass pods / chamber (it read as a broken model)
-		local fusionPad = nil
-		for _, pad in ipairs(TC.AvailablePads({ Stations = { Press1 = 3, House = 1, Garden = 1, Kitchen = 1 }, Prestige = 0 })) do
-			if pad.StationId == "FusionMachine" then
-				fusionPad = pad
+		-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) a station that unlocks later (the Fusion Machine) and Prestige leave nothing on the plot: no plate,
+		-- no sign, no hologram; their row / card in the Home window says it
+		HB.BuildHome(spot, { Stations = { Press1 = 3, House = 4, Garden = 1, Kitchen = 1 }, Prestige = 0 })
+		local left = 0
+		for _, d in ipairs(home:GetDescendants()) do
+			if d.Name:sub(1, 4) == "Pad_" or d.Name == "PadSign" or d.Name:sub(1, 6) == "Ghost_" then
+				left = left + 1
 			end
 		end
-		if fusionPad and fusionPad.Locked then
-			HB.SetPads(spot, { fusionPad })
-			local ghost = home:FindFirstChild("Ghost_FusionMachine")
-			local fpad = home:FindFirstChild("Pads") and home.Pads:FindFirstChild("Pad_FusionMachine")
-			local fsign = fpad and find(fpad, "PadSign", "BillboardGui")
-			local ftext = fsign and plainText(fsign) or ""
-			T.check(TC.Get("FusionMachine").Ghost == "Pad" and ghost == nil, "visual plot: the locked Fusion Machine shows no hologram (Ghost = 'Pad')",
-				ghost and (#parts(ghost) .. " ghost parts") or "no ghost")
-			T.check(fpad ~= nil and ftext:find("Prestige", 1, true) ~= nil, "visual plot: ...only its pad with the lock sign ('" .. ftext .. "')")
-		else
-			T.warn("visual plot: the Fusion Machine pad is not locked in the test home, ghost check skipped")
-		end
-
-		-- the Prestige pad says what the reset buys
-		local prestigePad = {
-			StationId = "Prestige", Prestige = true, NextLevel = 1, Level = 0, MaxLevel = 1, Price = 0,
-			Title = "Prestige 1", Name = "Prestige", Kind = "Prestige", LevelText = "0 -> 1", Icon = "*",
-		}
-		HB.SetPads(spot, { prestigePad })
-		local pad = home:FindFirstChild("Pads") and home.Pads:FindFirstChild("Pad_Prestige")
-		local sign = pad and find(pad, "PadSign", "BillboardGui")
-		local text = sign and plainText(sign) or ""
-		local mult = (type(TC.Prestige) == "table" and tonumber(TC.Prestige.IncomeMultiplier)) or 1.25
-		local want = "x" .. (string.format("%.2f", mult):gsub("0+$", ""):gsub("%.$", ""))
-		-- (kit-b U6) the sign's header reads in capitals ("PRESTIGE 1")
-		T.check(text:upper():find("PRESTIGE 1", 1, true) ~= nil and text:find(want, 1, true) ~= nil and text:find("income", 1, true) ~= nil,
-			"visual plot: the Prestige pad's sign says what the reset buys ('Reset: " .. want .. " income')", text)
+		T.eq(left, 0, "visual plot: the locked Fusion Machine and Prestige show no plate, sign or hologram")
+		HB.ClearPlot(spot)
 
 		HB.SetOwner(spot, nil)
 		T.check(home:FindFirstChild("HouseLot") == nil, "visual plot: freeing the plot removes the lot")
@@ -506,7 +480,7 @@ local function clientScenarios()
 		local HB = moduleAt("server", "Services/HomeBuilder")
 		local TC = moduleAt("shared", "TycoonCatalog")
 
-		-- HomeFx: the local player's locked pads show their sign only up close
+		-- HomeFx: the pets at work in the local player's home
 		if HF and HB and TC then
 			HF.Init()
 			local root = Instance.new("Folder")
@@ -521,7 +495,6 @@ local function clientScenarios()
 			HB.SetOwner(spot, LocalPlayer)
 			local state = { Stations = { Press1 = 6, Press2 = 3, Collector = 2, House = 1, Garden = 2, Kitchen = 1, Gym = 1 }, Prestige = 0 }
 			HB.BuildHome(spot, state)
-			HB.SetPads(spot, TC.AvailablePads(state))
 			HB.SetStation(spot, "Garden", 2)
 			HB.SetStation(spot, "Gym", 1)
 			local petId = "pebble_pup"
@@ -543,70 +516,6 @@ local function clientScenarios()
 				if cam then
 					cam.CFrame = CFrame.lookAt(pos + Vector3.new(0, 20, -30), pos)
 				end
-			end
-			-- far away: at the gate of the plot looking in from the street (the yard's far corner is > 60 studs off)
-			standAt(base * Vector3.new(0, 4, -TC.PlotSize / 2 - 6))
-			advance(1.0)
-			local signs = {}
-			for _, d in ipairs(folder:GetDescendants()) do
-				if d:IsA("BillboardGui") and d.Name == "PadSign" then
-					local pad = d:FindFirstAncestorWhichIsA("Model")
-					while pad and pad:GetAttribute("StationId") == nil do
-						pad = pad.Parent and pad.Parent:FindFirstAncestorWhichIsA("Model")
-					end
-					if pad then
-						signs[#signs + 1] = { Gui = d, Pad = pad, Locked = (pad:GetAttribute("Locked") or "") ~= "" }
-					end
-				end
-			end
-			local focus = hrp and hrp.Position or (cam and cam.CFrame.Position)
-			local farLocked, farLockedShown, unlockedShown, unlocked = 0, 0, 0, 0
-			-- (HomeFx also lays the signs out on the screen, World text rule: an unlocked pad's sign may wait while a
-			-- nearer one takes its place, smoke_p2_fix_client.lua; it is never hidden for being far or locked)
-			-- (Phase 5 3.3: an open pad TycoonCatalog.SignedPads did not pick is "Unsigned": only the next affordable
-			-- pads carry a sign)
-			local layoutOnly = { Shown = true, Crowded = true, Away = true, Pending = true, Unsigned = true }
-			local laidOut, signed = 0, 0
-			local nearest, nearestD = nil, huge
-			for _, s in ipairs(signs) do
-				local anchor = s.Gui.Adornee or s.Gui.Parent
-				local d = (anchor.Position - focus).Magnitude
-				if s.Locked then
-					if d > 40 then
-						farLocked = farLocked + 1
-						if s.Gui.Enabled then
-							farLockedShown = farLockedShown + 1
-						end
-					end
-					if d > 40 and d < nearestD then
-						nearest, nearestD = s, d
-					end
-				else
-					unlocked = unlocked + 1
-					if s.Gui.Enabled then
-						unlockedShown = unlockedShown + 1
-					end
-					local why = type(HF.SignState) == "function" and HF.SignState(s.Gui) or nil
-					if (why == nil and s.Gui.Enabled) or layoutOnly[why] then
-						laidOut = laidOut + 1
-					end
-					if why ~= "Unsigned" then
-						signed = signed + 1
-					end
-				end
-			end
-			T.check(farLocked > 0 and farLockedShown == 0, "HomeFx: the local player's locked pads keep their lock signs hidden from afar (the yard shows what can be bought now)",
-				farLockedShown .. " of " .. farLocked .. " far locked signs shown")
-			T.check(unlocked > 0 and signed >= 1 and signed <= 4 and laidOut == unlocked, "HomeFx: ...while the next affordable unlocked pads (SignedPads) keep their signs, the rest 'Unsigned' (only the layout holds signed ones back)",
-				unlockedShown .. " shown, " .. signed .. " signed, " .. laidOut .. " of " .. unlocked .. " accounted")
-			if nearest then
-				local anchor = nearest.Gui.Adornee or nearest.Gui.Parent
-				standAt(anchor.Position + Vector3.new(2, 1, 2))
-				advance(0.6)
-				T.check(nearest.Gui.Enabled, "HomeFx: walking up to a locked pad (within 6 studs) shows its sign (the lock reason)")
-				standAt(anchor.Position + Vector3.new(80, 3, 80))
-				advance(0.6)
-				T.check(not nearest.Gui.Enabled, "HomeFx: ...and walking away hides it again")
 			end
 			-- garden pets stand bigger than training pets (5 studs between cushions, 3 between mats)
 			standAt(base * Vector3.new(0, 4, -10))
