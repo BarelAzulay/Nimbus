@@ -493,7 +493,7 @@ function H.unlocked()
 		return false, "The Fusion Machine unlocks at Prestige " .. H.unlockStars()
 	end
 	if H.machineLevel() < 1 then
-		return false, "Build the Fusion Machine at your home first"
+		return false, "Build the Fusion Machine in Home first"
 	end
 	return true
 end

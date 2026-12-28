@@ -345,8 +345,17 @@ local function serverScenarios()
 				h.Stations.DecorFence = 3
 			end)
 		end
+		-- (hc-build3) the toasts and the Fusion Machine's refusal send the player to the Home window, not to the plot
+		local said = table.concat(toasts(p, 0), "|")
+		T.check(said:find("Prestige is ready! Tap Home.", 1, true) ~= nil, "buy all: 'Prestige is ready! Tap Home.' toast")
+		mark = #Mock.RemoteLog
 		action(p, "Prestige")
 		advance(1.2)
+		said = said .. "|" .. table.concat(toasts(p, mark), "|")
+		T.check(said:find("Fusion Machine unlocked! Tap Home.", 1, true) ~= nil, "buy all: 'Fusion Machine unlocked! Tap Home.' toast", table.concat(toasts(p, mark), " | "))
+		T.check(said:find("at your home", 1, true) == nil, "buy all: no toast says 'at your home'")
+		local okF, whyF = at("server/Services/FusionService").Unlocked(p)
+		T.check(okF == false and whyF == "Build the Fusion Machine in Home first", "buy all: the Fusion Machine not built yet: 'Build the Fusion Machine in Home first'", tostring(whyF))
 		local after = Ty().GetHome(p)
 		T.check(after.Prestige == 1 and after.Stations.Garden == 1 and after.Stations.DecorFence == 3 and (after.Stations.Press1 or 0) == 0, "buy all: the window's Prestige resets the home, keeps the garden and the decor")
 		-- the station a prestige opens

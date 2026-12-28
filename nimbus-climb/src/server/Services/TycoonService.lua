@@ -1661,7 +1661,7 @@ local function milestoneToasts(player, before, after)
 		local wasReady = catalog.CanPrestige(before)
 		local isReady = catalog.CanPrestige(after)
 		if isReady and not wasReady then
-			notify(player, "Prestige is ready at your home!", "good", 6)
+			notify(player, "Prestige is ready! Tap Home.", "good", 6)
 		end
 	end
 	if stationLevel(before, "Garden") < 1 and stationLevel(after, "Garden") >= 1 then
@@ -1904,7 +1904,7 @@ function TycoonService.Prestige(player)
 	end
 	local fusionAt = catalog.Prestige and tonumber(catalog.Prestige.FusionUnlock) or 1
 	if stars == fusionAt then
-		notify(player, "Fusion Machine unlocked at your home!", "good", 6)
+		notify(player, "Fusion Machine unlocked! Tap Home.", "good", 6)
 	end
 	TycoonService.Prestiged:Fire(player, stars)
 	TycoonService.HomeChanged:Fire(player)

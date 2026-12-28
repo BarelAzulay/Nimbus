@@ -519,7 +519,7 @@ local function checkUnlocked(player)
 		return false, "The Fusion Machine unlocks at Prestige " .. need, info
 	end
 	if info.MachineLevel < 1 then
-		return false, "Build the Fusion Machine at your home first", info
+		return false, "Build the Fusion Machine in Home first", info
 	end
 	if inMatch(player) then
 		return false, "Fusion is closed during a match", info

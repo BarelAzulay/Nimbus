@@ -1321,7 +1321,7 @@ S.p2flow_prestige = guarded("p2flow_prestige", function()
 		for _, name in ipairs({ "Villa", "Manor", "Sky Castle" }) do
 			T.check(toasted(ann, name .. " built!", mark, "good"), "flow prestige: '" .. name .. " built!' toast")
 		end
-		T.check(toasted(ann, "Prestige is ready", mark, "good"), "flow prestige: 'Prestige is ready at your home!' toast")
+		T.check(toasted(ann, "Prestige is ready! Tap Home.", mark, "good"), "flow prestige: 'Prestige is ready! Tap Home.' toast")
 		T.check(TC.CanPrestige(h) and TC.HomeLevelOf(h) >= 40 and level(ann, "House") == 4, "flow prestige: the Sky Castle at Home Level " .. TC.HomeLevelOf(h))
 		local prestigeRow = listed(ann, "Prestige")
 		if not T.check(prestigeRow ~= nil and prestigeRow.Locked == nil and buyPrompt(annInfo, "Prestige") == nil, "flow prestige: Prestige is open in the Home window (no plate for it on the plot)") then
@@ -1372,7 +1372,7 @@ S.p2flow_prestige = guarded("p2flow_prestige", function()
 		T.check(#wrong == 0 and (after.Stations.Garden or 0) == 1, "flow prestige: stations reset, decor kept, the Pet Garden stays built at Lv 1", table.concat(wrong, ","))
 		T.check(sameMap(after.Garden, before.Garden) and DataS.GetFood(ann, "Snack") == before.Snack and X.PK.Count(DataS.GetProfile(ann), F.eco) == before.Eco
 			and DataS.GetPetLevel(ann, F.eco) == before.EcoLevel, "flow prestige: the garden places, food, pets and pet levels are kept")
-		T.check(toasted(ann, "Prestige 1!", mark, "good") and toasted(ann, "Fusion Machine unlocked", mark, "good"), "flow prestige: 'Prestige 1!' and 'Fusion Machine unlocked' toasts")
+		T.check(toasted(ann, "Prestige 1!", mark, "good") and toasted(ann, "Fusion Machine unlocked! Tap Home.", mark, "good"), "flow prestige: 'Prestige 1!' and 'Fusion Machine unlocked! Tap Home.' toasts")
 		T.check(TC.GardenSlots(after) == 4 and toasted(ann, "Garden place 4 unlocked", mark), "flow prestige: ...and garden place 4 opens ('Garden place 4 unlocked!')")
 		local jobAfter = DataS.GetGrowth(ann, F.combat).Job
 		T.check(type(jobAfter) == "table" and jobAfter.Stat == "Speed" and jobAfter.Ends == jobBefore.Ends and DataS.GetGrowth(ann, F.combat).Physique == before.Physique,
@@ -1897,7 +1897,7 @@ S.p2flow_rejoin = guarded("p2flow_rejoin", function()
 			T.check(#K.remotesFor("ProfileSync", ben.UserId, mk) >= 1, "flow merge 2: ...and his client gets the new snapshot")
 			T.check(tut(ben) and tut(ben).Done == true, "flow merge 2: ...his skipped tutorial stays skipped")
 			local okU, whyU = X.Fuse.Unlocked(ben)
-			T.check(okU == false and tostring(whyU):find("Build the Fusion Machine", 1, true) ~= nil, "flow merge 2: the Fusion Machine now only needs to be built (Prestige 1 reached)", tostring(whyU))
+			T.check(okU == false and tostring(whyU):find("Build the Fusion Machine in Home first", 1, true) ~= nil, "flow merge 2: the Fusion Machine now only needs to be built (Prestige 1 reached), in Home", tostring(whyU))
 		end
 	end
 
