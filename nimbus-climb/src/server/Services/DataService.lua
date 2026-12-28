@@ -8065,14 +8065,13 @@ end
 
 function DataService.OwesPlatesNote(player)
 	local entry = P3.realEntry(player)
-	return entry ~= nil and entry.PlatesOwed == true
+	return entry ~= nil and entry.PlatesOwed == true and tableOr(entry.Profile.Migrations)[P5.PLATES_MARK] ~= true
 end
 
 function DataService.SettlePlatesNote(player)
 	if not DataService.OwesPlatesNote(player) then
 		return false
 	end
-	cache[player.UserId].PlatesOwed = nil
 	return DataService.MarkMigrated(player, P5.PLATES_MARK)
 end
 
