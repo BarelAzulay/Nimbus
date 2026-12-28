@@ -668,6 +668,8 @@ Config.Battle = {
 	-- (feel-balance review, 2026-11-11) RaidTiers SoloHit Starter 1.33 / Mid 1.05 / High 0.96 (solos back to about 4-5%) and
 	-- Damage.ModeDamage = { Duel = 1.1 } (the dodgeable cast had pushed mirror duels onto the 120 s clock).
 	-- (review fix, battle-feel) MinGap 3 -> 1.5: the short dash + hop back plays against every boss whose box leaves room.
+	-- (hc-melee-fix) MinGap is no longer read: with less room the pet bites on the spot, never the old leap (AttackFx.Dash)
+	-- (hc-melee-swoop) nor is Hop: the pet flies its bite (PetPoses, owner decision 79)
 	Feel = {
 		Melee = { Dash = true, Standoff = 8, In = 0.30, Bite = 0.08, Hold = 0.12, Back = 0.40, Hop = 0.5, Lunge = 0.6,
 			FlurryBelow = 0.75, MinGap = 1.5, Streak = true, StreakMax = 4, Out = 0.5 },

@@ -1041,27 +1041,35 @@ local function clientScenarios()
 		end
 		d.sim.Step = nil -- (back to the metatable's Step)
 		T.check(hopped and instances() <= n0, "fight client: my fighter's Engage { on = true } plays the arrival hop and builds no Instance", fmt("hop %s, instances %d -> %d", tostring(hopped), n0, instances()))
-		-- Me.FighterTarget: an engaged pet 8 studs out is drawn where the server has it; at my side on the shoulder
+		-- Me.FighterTarget: a pet 8 studs out is drawn where the server has it; at my side at the shoulder's height, or on the floor
+		-- when it fights there. (hc-pets1, owner word 68: beside me it stands clear of my body, no longer 1.8 studs from my middle,
+		-- and its place needs the clock; hc-melee-fix F3: a fighting pet stands on the floor like any other)
 		local Me = BC._Me
 		local root = Mock.GetRoot(LocalPlayer)
 		local GQ = H.moduleAt("client", "GraphicsQuality")
 		if T.check(Me and type(Me.FighterTarget) == "function" and root ~= nil, "fight client: (setup) Me.FighterTarget + my character") then
 			local K = { SHOULDER = Vector3.new(1.8, 0.5, 0.6) }
 			local fakeB = { basis = { 0, 200, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 } }
-			local fakeU = { centerY = 1.5 }
+			local fakeU = { centerY = 1.5, hp = 1, engaged = true }
+			local restU = { centerY = 1.5, hp = 1, engaged = false }
+			local at = os.clock()
+			local function place(u, x)
+				at = at + 1 / 30
+				return Me.FighterTarget(fakeB, u, x, 0, at, 1 / 30)
+			end
 			for _, quality in ipairs({ "High", "Low" }) do
 				if GQ and type(GQ.Apply) == "function" then
 					GQ.Apply(quality)
 				end
 				root.CFrame = CFrame.new(0, 203, 0)
-				local far = Me.FighterTarget(fakeB, fakeU, 8, 0)
-				local side = Me.FighterTarget(fakeB, fakeU, 0, 0)
-				local shoulder = root.CFrame:PointToWorldSpace(K.SHOULDER)
+				local far, side, fights = place(fakeU, 8), place(restU, 0), place(fakeU, 0)
 				local farOff = sqrt((far.X - 8) ^ 2 + far.Z ^ 2)
 				T.check(farOff <= 0.3 and abs(far.Y - 201.5) <= 0.3, "fight client (" .. quality .. "): the server point 8 studs out is drawn there (xz within 0.3)", fmt("%.2f studs off, y %.2f", farOff, far.Y))
-				T.check((side - shoulder).Magnitude <= 0.01, "fight client (" .. quality .. "): at my side the pet sits on the shoulder as before", fmt("%.3f", (side - shoulder).Magnitude))
+				T.check(sqrt(side.X ^ 2 + side.Z ^ 2) >= 1.5 + 2.5 and abs(side.Y - (203 + K.SHOULDER.Y)) <= 0.02, "fight client (" .. quality .. "): at my side a pet with nobody to fight is clear of my body, at the shoulder's height",
+					fmt("%.2f studs out, y %.2f", sqrt(side.X ^ 2 + side.Z ^ 2), side.Y))
+				T.check(abs(fights.Y - 201.5) <= 0.02, "fight client (" .. quality .. "): ... one that fights there stands at the floor's height", fmt("y %.2f", fights.Y))
 				-- halfway into the blend (BLEND_DIST 2: 1 stud out, k = 0.5) the height is server + (root + shoulder - server) x k
-				local half = Me.FighterTarget(fakeB, fakeU, 1, 0)
+				local half = place(restU, 1)
 				local wantY = 201.5 + (203 + K.SHOULDER.Y - 201.5) * 0.5
 				T.check(abs(half.Y - wantY) <= 0.02, "fight client (" .. quality .. "): halfway (k = 0.5) the shoulder height is scaled by k once, not k^2", fmt("y %.3f, want %.3f", half.Y, wantY))
 			end
