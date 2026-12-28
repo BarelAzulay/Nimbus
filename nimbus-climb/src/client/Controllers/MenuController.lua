@@ -2013,7 +2013,7 @@ function P5.setCollapsed(on, animate)
 end
 
 -- The tutorial needs a tile while one of its steps points at the menu: a folded column comes back for it.
--- -> pointed, early (its first chapter runs: P5.refreshPay), the tile's id
+-- -> pointed, early (its first chapter runs: P5.refreshPay)
 function P5.tutorialWantsMenu()
 	if P5.Tutorial == nil then
 		P5.Tutorial = false
@@ -2031,21 +2031,20 @@ function P5.tutorialWantsMenu()
 	end
 	local ok, st = pcall(P5.Tutorial.GetState)
 	local live = ok and type(st) == "table" and not st.Done
-	local pointed = live and type(st.Target) == "table" and st.Target.Kind == "Menu"
-	return pointed, live and st.Chapter == 1, pointed and st.Target.Id or nil
+	return live and type(st.Target) == "table" and st.Target.Kind == "Menu", live and st.Chapter == 1
 end
 
 P5.POINT_TOP = 12 -- (hc-homepads) a 2 x 2 grid steps up for the tutorial's arrow no higher than this (gui px; P5.pointRow) ...
 P5.POINT_ROOM = 84 -- ... and no farther than the arrow needs, its 15 px bounce included (TutorialController's, 68 px long)
 -- (hc-homepads) A low landscape phone's 2 x 2 grid stood in the middle of the band over the thumbstick, so the tutorial's
 -- arrow had no free side at any tile. While it points at one, the grid makes room for it on the tile's open side: up when the
--- tile is in the last row (the arrow under it), down when it is in the first (the arrow over it); relayoutMenu.
+-- tile is in the last row (the arrow under it), down when it is in the first (the arrow over it); relayoutMenu. Never with a
+-- window open (SetPointed is off then): toasts and Nimbus' tile beside a window are laid out round the grid at its own place.
 -- -> the row pointed at (1 = the first), nil = none
 function P5.pointRow()
-	local _, _, id = P5.tutorialWantsMenu()
 	for index, spec in ipairs(MENU) do
 		local entry = Entries[spec.Id]
-		if (entry and entry.Pointed) or spec.Id == (id == "Home" and "Spot" or id) then
+		if entry and entry.Pointed then
 			return math.ceil(index / (U.Cols or 1))
 		end
 	end
@@ -2302,7 +2301,7 @@ function relayoutMenu()
 	if U.PointRow and cols == 2 and touchLayout and area.X >= area.Y and P5.hudTopLeftBottom() <= 0 then
 		-- (hc-homepads) room for the tutorial's arrow (P5.pointRow)
 		local band = first + avail
-		if U.PointRow == 1 then
+		if false then
 			top = math.max(top, math.min(band - h * scale, P5.POINT_ROOM))
 		else
 			top = math.min(top, math.max(P5.POINT_TOP, band + K.STICK_GAP - P5.POINT_ROOM - h * scale))

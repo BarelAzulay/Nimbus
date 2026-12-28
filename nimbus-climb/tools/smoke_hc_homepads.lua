@@ -1279,6 +1279,12 @@ local function clientScenarios()
 					T.check(foot <= gui.AbsoluteSize.Y - 96 and column.AbsolutePosition.Y >= gui.AbsolutePosition.Y + 8, t .. ": the menu stays between the top bar and the thumbstick",
 						fmt("%.0f..%.0f of %.0f", column.AbsolutePosition.Y - gui.AbsolutePosition.Y, foot, gui.AbsoluteSize.Y))
 				end
+				MC.Open("Stats")
+				advance(1.5)
+				T.check(column.Position == rest, t .. ": a window open: the menu at its own place", tostring(column.Position))
+				MC.Close()
+				advance(2)
+				T.check(there and shown(a), t .. ": closed: the arrow is back")
 				T.check((column.Position ~= rest) == low, t .. (low and ": the grid made room" or ": the menu did not move"), tostring(column.Position))
 			end
 			tutorial(12, { Kind = "Spot", Position = Vector3.new(40, 0, 40), Label = "Cloud Cash" })
