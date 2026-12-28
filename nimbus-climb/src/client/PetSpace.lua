@@ -36,7 +36,8 @@
 --   PetSpace.Tight(q, now, origin, vx, vz, params, fan) -> bool   in a run: there is less than Dungeon.Tight.Width from wall to wall where
 --                                              the player stands or is about to walk (q = the follower's own small table), and it stays
 --                                              so until there is an open circle close by (OPEN; a corridor's bend has none, though no
---                                              two walls face each other in its corner). It goes by the walls alone, so turning the
+--                                              two walls face each other in its corner); a player who stands or goes slowly where there
+--                                              is none (SHUT) is in one, too, however they came there. It goes by the walls alone, so turning the
 --                                              camera never changes it
 --   PetSpace.Fan(fan, now, origin, params)    -- a tight place's walls as the player sees them: FAN looks all round, again when it is
 --                                              Old (they walked on, or FAN_HOLD s went by); the pets' places are worked out from it
@@ -78,6 +79,8 @@ local TIGHT_HZ = 8 -- looks a second for a tight place, and how long one counts
 local TIGHT_HOLD = 1.2
 local OPEN = 6 -- it goes on until there is an open circle this big (its radius) ...
 local OPEN_FAR = 8 -- ... with its middle at most so many studs from the player
+local SHUT = 5.3 -- a player who stands or goes slowly is in one, too, where no circle this big is (a bend's corner: 5.1 at most);
+local REST = 2 -- in the open that is looked at again after FAN_STEP studs or FAN_HOLD and so many seconds more
 local MATES = 1.5 -- studs more than Tight.Eye that another player's pets keep from my camera: a party's twelve fill no more of the picture
 local FAN = 24 -- looks all round in a tight place ...
 local FAN_LEN = 16 -- ... this far,
@@ -317,11 +320,11 @@ function PetSpace.Free(fan, x, z)
 end
 
 -- there is an open circle near where the fan was looked at
-local function open(fan)
+local function open(fan, size)
 	for i = 0, 16 do
 		local a = i / 8 * TAU
 		local d = i == 0 and 0 or i > 8 and OPEN_FAR or OPEN_FAR / 2
-		if PetSpace.Free(fan, fan.X + sin(a) * d, fan.Z + cos(a) * d) >= OPEN then
+		if PetSpace.Free(fan, fan.X + sin(a) * d, fan.Z + cos(a) * d) >= size then
 			return true
 		end
 	end
@@ -550,11 +553,12 @@ function PetSpace.Tight(q, now, origin, vx, vz, params, fan)
 			q.Until = now + TIGHT_HOLD
 		end
 		local on = now < (q.Until or 0)
-		if not on and (first or q.On) then
-			if PetSpace.Old(fan, now, me) then
+		if not on and (first or q.On or v <= 4) then
+			-- (standing in a bend's corner no look across tells it, so it does not hang on the way or the moment they came)
+			if PetSpace.Old(fan, q.On and now or now - REST, me) then
 				PetSpace.Fan(fan, now, me, params)
 			end
-			on = not open(fan)
+			on = not open(fan, (first or q.On) and OPEN or SHUT)
 		end
 		q.On = on
 	end

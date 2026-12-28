@@ -17,6 +17,7 @@
 --                       camera turns, sways and drifts and the player steps about; full size again in the hall
 --   hc_p1_bend          the first corner of a corridor's bend: walked in or back and stopped there, looking to the hall, the camera all
 --                       round, leaning on a wall: as at the door, and the pets rest where they stand
+--   hc_p1_bend_side     that corner reached any other way (waited near the mouth, along the hall's wall, teleported): a tight place, too
 --   hc_p1_door_party    a party of four at the door: standing, the others stepping about, my camera going round
 --   hc_p1_run_leave     the size goes back without a jump on leaving, after a death, a quit, a restart, for a friend who leaves
 --   hc_p1_cost          no instances and few rays per second
@@ -1528,6 +1529,104 @@ S.hc_p1_bend = guarded("hc_p1_bend", function()
 		run.free()
 	end
 	KC.flushErrors("p1 bend")
+end)
+
+-- the same corner reached any other way than head-on from the hall's middle (review d3's major): waited near the mouth, along the
+-- hall's wall, teleported; at every moment of the looks' cycle
+S.hc_p1_bend_side = guarded("hc_p1_bend_side", function()
+	local Space = mod("client", "PetSpace")
+	for k, kind in ipairs({ "Left", "Right" }) do
+		local run = realRun(kind, 5 + k)
+		local side = run.jog > 0 and 1 or -1
+		local m = run.mouth
+		local mid = m + Vector3.new(0, 0, 7.5)
+		local params = RaycastParams.new()
+		params.RespectCanCollide = true
+		-- a player who stands at a spot, not first seen there (I = the look's moment): tight in the end?, the changes, rays a second
+		local function stood(at, I, secs)
+			local q, fan, on, turns, from = { At = 0, I = I }, {}, false, 0, Space.Rays
+			for i = 1, secs * FPS do
+				local now = i / FPS
+				local is = Space.Tight(q, now, at, 0, 0, params, fan)
+				if is and Space.Old(fan, now, at) then
+					Space.Fan(fan, now, at, params) -- (as PetController does)
+				end
+				on, turns = is, turns + (is ~= on and 1 or 0)
+			end
+			return on, turns, (Space.Rays - from) / secs
+		end
+		local bad, flips, open, most = {}, 0, 0, 0
+		for I = 0, 7 do
+			for _, off in ipairs({ { 0, 0 }, { 2 * side, 1 }, { -2 * side, 1 }, { 0, -2 } }) do
+				local on, turns = stood(mid + Vector3.new(off[1], 0, off[2]), I, 3)
+				flips = max(flips, turns)
+				if not on then
+					bad[#bad + 1] = I .. ": " .. off[1] .. "/" .. off[2]
+				end
+			end
+		end
+		T.check(#bad == 0, "p1 bend side, " .. kind .. ": a player who stops anywhere in the bend's first corner is in a tight place, whatever they did before", #bad .. " of 32 not: " .. table.concat(bad, ", "))
+		for z = -20, 5 do -- (from deep in the hall to the corner)
+			local _, turns = stood(m + Vector3.new(0, 0, z), z % 8, 6)
+			flips = max(flips, turns)
+		end
+		T.check(flips <= 1, "p1 bend side, " .. kind .. ": ... it never goes on and off while they stand", tostring(flips))
+		for _, at in ipairs({ run.hall, run.hall + Vector3.new(8, 0, -9), run.hall + Vector3.new(-9, 0, 3), m - Vector3.new(0, 0, 6) }) do
+			local on, _, rays = stood(at, 2, 6)
+			open, most = open + (on and 1 or 0), max(most, rays)
+		end
+		T.check(open == 0 and most <= 30, "p1 bend side, " .. kind .. ": ... standing in the open hall, by its wall or in its corner is no tight place, and the look for one costs at most 30 rays a second", fmt("%d tight, %.0f rays/s", open, most))
+		local c = kind == "Left" and { "evolved", MID } or { "biggest", BIG }
+		LocalPlayer:SetAttribute("InBattle", "D9")
+		runCam(math.pi, 10)
+		equip(LocalPlayer, c[2], run.hall)
+		local o = mover(LocalPlayer, run.hall, math.pi)
+		local name = "p1 bend side, " .. kind .. ", " .. c[1] .. ": "
+		local v = { cam = math.pi, zoom = 10 }
+		local leg, stands = tour(run, name, c[2], o, v)
+		local WAYS = {
+			{ "waited 3 before the mouth", m - Vector3.new(0, 0, 3) },
+			{ "waited 5 before it, a little aside", m - Vector3.new(2.5, 0, 5) },
+			{ "along the hall's wall", m + Vector3.new(11 * side, 0, -2.5), m - Vector3.new(0, 0, 2.5) },
+			{ "teleported a step before it", run.hall, tp = mid - Vector3.new(0, 0, 4) },
+			{ "teleported there", run.hall + Vector3.new(4, 0, 0), tp = mid },
+		}
+		for i, w in ipairs(WAYS) do
+			for turn = 1, 4 do
+				o.pos, o.yaw, v.cam = w[2], math.pi, math.pi
+				for _ = 1, math.floor((2 + turn * 0.25) * FPS) do
+					runCam(v.cam, v.zoom)
+					o.frame()
+				end
+				local at = w.tp or w[2]
+				for _, to in ipairs({ w[3] or mid, w[3] and mid }) do
+					local d = to - at
+					for j = 1, math.floor(d.Magnitude / 16 * FPS + 0.5) do
+						o.pos, o.yaw = at:Lerp(to, j / math.floor(d.Magnitude / 16 * FPS + 0.5)), math.atan2(-d.X, -d.Z)
+						runCam(v.cam, v.zoom)
+						o.frame()
+					end
+					at = to
+				end
+				o.pos, o.yaw = mid, math.pi
+				for _ = 1, FPS / 2 do -- (they get there; from here on the rays count, too)
+					runCam(v.cam, v.zoom)
+					o.frame()
+				end
+				local tag = w[1] .. ", moment " .. turn
+				stands(tag, leg(tag, 2.5))
+				if turn == 1 then
+					v.cam = math.pi - side * math.pi / 2
+					stands(tag .. ", looking along the cross row", leg(tag .. ", looking along the cross row", 3))
+				end
+			end
+		end
+		LocalPlayer:SetAttribute("InBattle", nil)
+		LocalPlayer:SetAttribute("EquippedPets", "")
+		KC.advance(1)
+		run.free()
+	end
+	KC.flushErrors("p1 bend side")
 end)
 
 -- a party of four at the door, three pets each
