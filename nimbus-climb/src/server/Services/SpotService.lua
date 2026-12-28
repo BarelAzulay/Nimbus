@@ -65,7 +65,9 @@ local FREE_SUB = "Claim it at the gate" -- (held-calls TOUCHWORDS) was "Press E 
 local TAG_W, TAG_H = 300, 96
 local TAG_NAME_PX = 26
 local TAG_RARITY_PX = 18
-local TAG_RANGE = 80
+-- (ring12) was 80: home 4 lies 70 studs beside the title screen's camera orbit now (112 on the old ring). A tall pet lifts its tag
+-- towards the camera's height, so the range stays under that flat distance (smoke p5menu_orbit_cards)
+local TAG_RANGE = 68
 local TAG_LIFT = -1.2 -- studs: the plate's bottom edge sits ~0.7 stud over the highest point of the bob
 local WorldTag = require(Shared.WorldTag) -- (Pitch 2 item 04 B) the podium tag as a kit B stone card
 local Sign = Theme.Sign

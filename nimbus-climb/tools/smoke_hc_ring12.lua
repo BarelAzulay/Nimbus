@@ -436,6 +436,7 @@ S.hc_r12_walk = guarded("hc_r12_walk", function()
 			if d:IsA("BasePart") and d.CanCollide then
 				local f = footprint(d)
 				if f.Hi > O.Y - 6 and f.Lo < O.Y + 7 then
+					f.Part = d
 					solid[#solid + 1] = f
 				end
 			end
@@ -550,6 +551,32 @@ S.hc_r12_walk = guarded("hc_r12_walk", function()
 		end
 	end
 	corners:report()
+	-- the Arena corner: from the end of the street's outer rail to the bridge's arch pillar no opening is left that a player fits through
+	local dirA = polar(info.ArenaAngle, 1) - O
+	local sideA = Vector3.new(-dirA.Z, 0, dirA.X)
+	for _, s in ipairs({ -1, 1 }) do
+		local close = {}
+		for _, f in ipairs(solid) do
+			local at = O + dirA * 268 + sideA * (s * 7)
+			if f.Lo < O.Y + 3.5 and f.Hi > O.Y + 1.2 and hdist(f.Part.Position, at) < 30 then
+				close[#close + 1] = f.Part
+			end
+		end
+		local open, worst = 0, 0
+		for r = 266, 270.6, 0.1 do
+			local blocked = false
+			for lat = 6.2, 8.4, 0.1 do
+				local at = O + dirA * r + sideA * (s * lat)
+				for _, d in ipairs(close) do
+					local q = d.CFrame:PointToObjectSpace(Vector3.new(at.X, d.Position.Y, at.Z))
+					blocked = blocked or (math.abs(q.X) <= d.Size.X / 2 and math.abs(q.Z) <= d.Size.Z / 2)
+				end
+			end
+			open = blocked and 0 or open + 0.1
+			worst = math.max(worst, open)
+		end
+		T.check(worst < 1, "ring12 walk: the Arena corner is closed between the street's rail and the arch pillar", fmt("side %d: %.1f studs open", s, worst))
+	end
 	-- the street all the way round: cut once, every gate is still reached the other way; two different cuts
 	for _, cut in ipairs({ 45, 255 }) do
 		local round = flood((info.Spots[8].GateCFrame * CFrame.new(0, 0, -11)).Position, function(ix, iz)

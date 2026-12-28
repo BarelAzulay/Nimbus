@@ -4544,6 +4544,16 @@ local function buildRoads(root, L)
 				local keep = (G.ArenaBridgeW / 2 + 0.8) / cosHalf
 				rail(jf, pA, corner + (pA - corner).Unit * keep)
 				rail(jf, corner + (pB - corner).Unit * keep, pB)
+				-- (ring12) on each side the rope runs on from the rail's last post to the bridge's arch pillar (ArenaBuilder buildBridge:
+				-- 1.6 studs beside the deck, 2.4 past the dock): 3.8 studs of the street's edge lay open there
+				local toArena = CFrame.lookAt(corner, polar(a, SPOT_R, TOP))
+				local ahead = (G.StreetR + sw / 2 - SPOT_R - z) / cosHalf + 1.38
+				for _, p in ipairs({ pA, pB }) do
+					local q = corner + (p - corner).Unit * keep + Vector3.new(0, 2.4, 0)
+					local s = (toArena:PointToObjectSpace(p).X < 0) and -1 or 1
+					local pillar = (toArena * CFrame.new(s * (G.ArenaBridgeW / 2 + 1.35), 2.4, -ahead)).Position
+					box(jf, "RailTie", CFrame.lookAt((q + pillar) * 0.5, pillar), Vector3.new(0.3, 0.3, (pillar - q).Magnitude), C.Plank, { Collide = true, Shadow = false })
+				end
 			else
 				rail(jf, pA, corner, nil, true)
 				rail(jf, corner, pB)

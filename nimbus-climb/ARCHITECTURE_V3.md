@@ -113,7 +113,8 @@ fine details (claws, beaks, nostrils, inner ears, feather/fur tufts). Cute and a
   portal name cards (`GateTag`, `PortalBillboard`, the builders' stand-in `GateTag`s) show within **55 studs**
   (`WorldStyle.TagRange`; 2026-11-13 owner: 55, was 45; first 120), the own follower's pet card within **25** (2026-11-13 owner: 25, was 15; first 90). Far-read exceptions, kept on
   purpose: the arena forum's Return gate 110 (`spec.TagRange`: the forum's lone way home stands ~100 studs from the
-  colosseum's main gate), the Storm Altar `TitleTag` 140 (150 before ring12), the downed marker 250, the tutorial guide sign 4000, battle
+  colosseum's main gate), the Storm Altar `TitleTag` 140 (150 before ring12), a home's showcase tag 68 (80 before ring12:
+  neither may reach the title screen's camera), the downed marker 250, the tutorial guide sign 4000, battle
   cards 140, `RaidGateTag` 120, the home portal tag and the home tags 120, the arena boards
   (`TAG_RANGE` 110); garden / training pet cards 90 and other players' pet cards 60 stay. The home name cards over the
   mailboxes show within **32 studs** (held-calls I12, `LobbyBuilder` `NP.Range`: only the home you stand at), drawn x0.8

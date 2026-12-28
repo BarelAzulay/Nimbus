@@ -8882,16 +8882,16 @@
   },
   "floor_junction_arena": {
    "class": "lobby",
-   "contentHash": "9cd67ff3ce0abdc0cbaaa98772e99489",
+   "contentHash": "ac3e08197c7ec4efd7f86302e299a8b3",
    "description": "Lobby floor: street junction (arena gap)",
    "displayName": "NC Floor Junction Arena",
    "fbx": "blender/out/floor_junction_arena.fbx",
-   "fbxSha256": "b928c805d3b438cd35c451f805fbf85ad2f226dfd8c1681899ac13f684149bc1",
+   "fbxSha256": "0b645eed7bff7243183ea2c5aa379b26477541f7e23fb40838243039460f9253",
    "manifest": "src/shared/MeshManifests/floor_junction_arena.lua",
-   "maxTrianglesPerMesh": 264,
+   "maxTrianglesPerMesh": 288,
    "parts": 1,
-   "structureHash": "dc1f98403e39913ae8f1aa431143e8da",
-   "tris": 264
+   "structureHash": "b51354298ee4affdbdbbd56525f81c49",
+   "tris": 288
   },
   "floor_junction_garden": {
    "class": "lobby",
