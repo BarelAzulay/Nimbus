@@ -111,7 +111,8 @@
 --     dungeon room's floor goes after DUNGEON_LINGER 1 s; BattleController.FighterDrawn(userId) says whether a player's
 --     dungeon fighter is still drawn (a lost room's KO'd models linger; the followers wait for it); my fighter's first
 --     drawn spot is its follower's (PetController), and BattleController.LastDrawn(userId) -> pos, key tells
---     PetController where each player's fighter was drawn last (the followers walk back from there).
+--     PetController where each player's fighter was drawn last (the followers walk back from there). A raid's or duel's
+--     followers wait in the same way: BattleController.FightPets(userId, at) -> where that player's pets are still drawn.
 --
 -- * The battle HUD (only while the local player fights; ScreenGui "NimbusBattle", designed in 1080p px under one
 --   UIScale of Theme.ScreenFactor(), kit B cards (kit-b U9-6: stone in a wood edge with a lip in the role colour, square
@@ -406,6 +407,7 @@ local K = {
 	ZONE_TAIL_TRANS = 0.85, -- (no catalog only: AttackFxCatalog.TailTransparency is the number)
 	LAST_DRAWN_AGE = 5, -- seconds a dungeon fighter's last drawn spot is kept for the followers' hand-over
 	SPECTATOR_LINGER = 1.5,
+	FIGHT_PETS = 20, -- studs: a player farther than this from their pets of an ended raid or duel gets the followers back at once (FightPets)
 	RESULT_SECONDS = 12,
 	CMD_GAP = 0.25, -- local throttle between two commands of a kind
 	TAP_TIME = 0.35,
@@ -16007,7 +16009,12 @@ local function onFrame(dt)
 	if B then
 		stepBattle(B, now, dt)
 		if B.ended and now - (B.endAt or now) >= (B.linger or 0) then
-			Net.Cleanup(B, false)
+			-- (hc-build3) a raid's or duel's floor goes one frame after FightPets says so: PetController's frame may run before this one, and
+			-- the followers must be there when the pets go
+			if B.goes or B.Mode == "Dungeon" then
+				Net.Cleanup(B, false)
+			end
+			B.goes = true
 		end
 	end
 	local f0 = section()
@@ -16196,6 +16203,27 @@ function BattleController.FighterDrawn(userId)
 	end
 	local u = Me.FighterOf(B, userId)
 	return u ~= nil and u.model ~= nil and u.model.Parent ~= nil
+end
+
+-- (hc-build3) the pets of a player that a raid or duel still draws within K.FIGHT_PETS studs of `at` (its end's linger included; my helpers
+-- always: they come along with me, a teleport later than my followers' frame):
+-- { [key] = { CFrame, Size = its root's height } }; nil = none, or they go now. PetController's followers wait for them and start from them
+function BattleController.FightPets(userId, at)
+	local B, out = St.battle, nil
+	if not B or B.Mode == "Dungeon" or B.goes then
+		return nil
+	end
+	for _, u in ipairs(B.list) do
+		local key = u.info and u.info.key
+		if u.owner == userId and key ~= nil and u.root and u.model and u.model.Parent then
+			local cf = u.model:GetPivot()
+			if (cf.Position - at).Magnitude <= K.FIGHT_PETS or (u.mine and B.Fighter and u.benched and not Me.Lies(u, os.clock())) then
+				out = out or {}
+				out[key] = { CFrame = cf, Size = u.root.Size.Y }
+			end
+		end
+	end
+	return out
 end
 
 function BattleController.LastDrawnKey(userId)

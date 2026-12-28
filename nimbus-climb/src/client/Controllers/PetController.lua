@@ -69,6 +69,8 @@
 --     draws the fighter (BattleController.FighterDrawn: a LOST room's KO'd models linger), at most HANDOVER_MAX 5 s;
 --     then they reappear and the fighter pet walks back into its slot from where BattleController last drew it
 --     (BattleController.LastDrawn(userId)). The name cards show / hide with the followers.
+--     After a raid or duel (InBattle = a battle id -> nil) they wait in the same way for as long as that fight's floor still
+--     shows this player's pets near them (BattleController.FightPets), then each starts where its pet stood.
 --   * Owners that are downed keep their pets close; owners that teleport (> 35 studs in one step) or
 --     respawn get their pets snapped back into formation. A pet that ends up > 60 studs from its slot snaps.
 --   * Pets of OTHER players are only shown within 150 studs of the viewer (with a little hysteresis) and are
@@ -226,6 +228,9 @@ local F5 = {
 	RUN_HEAD = 5, -- 1/s: there the pets turn with the owner's look, also while they walk
 	RUN_LEAD = 0.2, -- s of the owner's velocity (LEAD_H elsewhere): they keep at the sides, else they fall back toward the camera
 	RUN_HOLD = 0.8, -- s after a run ended before the pets grow back (Again / Next floor starts the next run by then)
+	FIGHT_NEAR = 20, -- (hc-build3) after a raid or duel: a pet that stood further than this from its owner starts in its slot
+	GLIDE_SPEED = 40, -- ... the others glide there: at most these studs/s (and the owner's own)
+	GLIDE_TIME = 1.5, -- ... for these seconds
 	SIZE_RATE = 4, -- 1/s: how fast the drawn size changes
 	SIZE_QUICK = 12, -- ... when a pet has to get out of the way (a tight place, the camera)
 	LEAST = 0.4, -- ... but never smaller than this share of its size in a tight place: no pet goes away
@@ -1034,6 +1039,17 @@ local function trackPlayer(player)
 		end
 		f.inFight = on
 	end)
+	-- (hc-build3) ... and a raid or duel ended: its pets stay on their floor a while (END_LINGER), two teams stood in each other
+	f.battle = P4.isBattleId(player:GetAttribute("InBattle"))
+	conns[#conns + 1] = player:GetAttributeChangedSignal("InBattle"):Connect(function()
+		local on = P4.isBattleId(player:GetAttribute("InBattle"))
+		if f.battle ~= on then
+			f.handoverUntil = not on and os.clock() or nil
+			f.handoverCap = not on and os.clock() + HANDOVER_MAX or nil
+			f.fightPets = nil
+		end
+		f.battle = on
+	end)
 	conns[#conns + 1] = player.CharacterRemoving:Connect(function(char)
 		if f.char == char then
 			releaseCharacter(f)
@@ -1484,7 +1500,7 @@ function P4.fitSize(f, p, dt)
 		return
 	end
 	local k = p.k
-	if p.fresh == 1 then
+	if p.fresh == 1 and not p.emergeYaw then
 		k = want -- (it was not on the screen)
 	else
 		k = k + (want - k) * (1 - exp(-rate * dt))
@@ -1691,6 +1707,11 @@ function P4.isRunId(v)
 	return type(v) == "string" and v:sub(1, 1) == "D"
 end
 
+-- a battle id ("B7"): a raid, a duel, the Champion Ring
+function P4.isBattleId(v)
+	return v ~= nil and not P4.isRunId(v)
+end
+
 -- true = the follower is parked now: InBattle set, unless it is a dungeon run id with no fight on (InFight) and no
 -- hand-over running; the hand-over's end shows the follower again (P4.emerge)
 function P4.parkWanted(f)
@@ -1700,7 +1721,7 @@ function P4.parkWanted(f)
 	end
 	if f.handoverUntil then
 		local now = os.clock()
-		if now < f.handoverUntil or (now < (f.handoverCap or 0) and P4.fighterDrawn(f)) then
+		if now < f.handoverUntil or (now < (f.handoverCap or 0) and (P4.fighterDrawn(f) or P4.fightDrawn(f))) then
 			return true
 		end
 		f.handoverUntil = nil
@@ -1726,8 +1747,40 @@ function P4.fighterDrawn(f)
 	return ok and drawn == true
 end
 
--- the followers reappear after a dungeon fight: the fighter pet starts where BattleController last drew it
+-- (hc-build3) a raid or duel still draws this player's pets near them; where they stand is kept for P4.emerge
+function P4.fightDrawn(f)
+	local BC = P4.BC
+	if not BC or type(BC.FightPets) ~= "function" or not f.root then
+		return false
+	end
+	local ok, pets = pcall(BC.FightPets, f.userId, f.root.Position)
+	if ok and type(pets) == "table" then
+		f.fightPets = pets
+		return true
+	end
+	return false
+end
+
+-- the followers reappear after a dungeon fight: the fighter pet starts where BattleController last drew it; after a raid or
+-- duel every pet starts as it was drawn there (place, way it looks, size) and glides to its slot
 function P4.emerge(f)
+	local pets = f.fightPets
+	if pets then
+		f.fightPets = nil
+		for i = 1, f.n do
+			local p = f.pets[i]
+			local was = pets[p.key]
+			if was and (was.CFrame.Position - f.root.Position).Magnitude <= F5.FIGHT_NEAR then
+				local look = was.CFrame.LookVector
+				p.emergeFrom, p.emergeYaw = was.CFrame.Position, atan2(-look.X, -look.Z)
+				p.glideUntil = os.clock() + F5.GLIDE_TIME
+				if p.root and p.shown > 0 then
+					p.k = clamp(was.Size * p.shown / p.root.Size.Y, 0.5, 2)
+				end
+			end
+		end
+		return
+	end
 	if P4.BC == nil then
 		P4.BC = optionalModule(script.Parent, "BattleController") or false
 	end
@@ -2107,7 +2160,8 @@ local function stepFollower(f, dt, now, viewPos)
 				else
 					p.x, p.y, p.z = tx, ty, tz
 				end
-				p.yaw = face
+				p.yaw = p.emergeYaw or face
+				p.emergeYaw = nil
 				p.pitch, p.roll = 0, 0
 				p.fresh = 0
 			end
@@ -2121,10 +2175,10 @@ local function stepFollower(f, dt, now, viewPos)
 			end
 			local kh = 1 - exp(-(f.tight and F5.RATE_TIGHT or p.rateH) * dt)
 			local kvv = 1 - exp(-(settling and SIT.RATE_V or p.rateV) * dt)
-			if settling then
+			if settling or now < (p.glideUntil or 0) then
 				-- bug batch 2 #7: glide to / from the ground spot instead of zooming across (the filter alone starts at
-				-- ~80 studs/s over the ~16 studs from a back slot to the front row)
-				local cap = (SIT.MAX_SPEED + hs) * dt
+				-- ~80 studs/s over the ~16 studs from a back slot to the front row); the same from a fight's spot (P4.emerge)
+				local cap = ((settling and SIT.MAX_SPEED or F5.GLIDE_SPEED) + hs) * dt
 				local mh = sqrt(ex * ex + ez * ez) * kh
 				if mh > cap then
 					kh = kh * cap / mh

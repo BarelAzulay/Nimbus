@@ -26,6 +26,8 @@
 --                       round, leaning on a wall: as at the door, and the pets rest where they stand
 --   hc_p1_bend_side     that corner reached any other way (waited near the mouth, along the hall's wall, teleported): a tight place, too
 --   hc_p1_door_party    a party of four at the door: standing, the others stepping about, my camera going round
+--   hc_p1_end_once      the end of a raid or duel (won, lost, left early; I stand, run off, go home, fight again; my rival's pets, a duel I watch):
+--                       one team of each player on the screen in every frame, the followers start where the fight's pets stood
 --   hc_p1_run_leave     the size goes back without a jump on leaving, after a death, a quit, a restart, for a friend who leaves
 --   hc_p1_cost          no instances and few rays per second
 -- Plain Lua 5.1 syntax only; deterministic (fixed teams and seeds, the mock clock).
@@ -121,11 +123,11 @@ local function team(list)
 	end
 	return out
 end
--- opts: Mode, Pets, Zone CFrame, At (zone-local x, z), Friend = pets of player 77, NoEnemy, Fight = false (retreated)
+-- opts: Mode, Pets, Watch = another player's fight (his id), I only watch it, Zone CFrame, At (zone-local x, z), Friend = pets of player 77, NoEnemy, Fight = false (retreated)
 local function fight(opts)
 	local Sim, BC = mod("shared", "BattleSim"), mod("client", "Controllers/BattleController")
 	local id = "p1_" .. opts.Mode .. tostring(math.random(1e6))
-	local setup = { Mode = opts.Mode, Seed = 5, Id = id, TimeLimit = 300, Teams = { { Owner = LocalPlayer.UserId, Side = 1, Pets = team(opts.Pets) } } }
+	local setup = { Mode = opts.Mode, Seed = 5, Id = id, TimeLimit = 300, Teams = { { Owner = opts.Watch or LocalPlayer.UserId, Side = 1, Pets = team(opts.Pets) } } }
 	if opts.Mode == "Raid" then
 		setup.Boss = "storm_titan"
 	else
@@ -160,6 +162,11 @@ local function fight(opts)
 	d.Names = { [tostring(LocalPlayer.UserId)] = "Me", ["77"] = "Buddy", ["78"] = "Rival" }
 	if opts.Mode == "Dungeon" then
 		d.Dungeon = { Floor = 3, Room = 1, Wave = 1, Waves = 3, Name = "Hall" }
+	end
+	if opts.Watch then
+		d.Side, d.Spectator = 0, true
+		KC.toClient("BattleState", "Start", d, id)
+		return self
 	end
 	local tm = sim:TeamOf(LocalPlayer.UserId)
 	d.Team = { Fighter = tm.Fighter, Bench = tm.Bench, Lives = tm.Lives, Speed = tm.Speed, Cooldowns = { Element = 0, Dash = 0, Swap = 0, Buff = {} } }
@@ -1022,6 +1029,263 @@ S.hc_p1_follow_gap = guarded("hc_p1_follow_gap", function()
 	walker:SetAttribute("EquippedPets", "")
 	KC.advance(0.5)
 	KC.flushErrors("p1 follow gap")
+end)
+
+----------------------------------------------------------------------------------------------------
+-- the end of a raid or duel: its floor stays up to 3.5 s with my pets on it, and my followers came back at once: six pets of mine in each other.
+-- The followers wait until the fight's pets go and start where those stood: every frame has one team, no step, no pet in me
+S.hc_p1_end_once = guarded("hc_p1_end_once", function()
+	local ZONE = CFrame.new(400, 57, 400)
+	local BC = mod("client", "Controllers/BattleController")
+	local rival = Players:GetPlayerByUserId(78) or Mock.AddPlayer("Rival", 78)
+	local other = Players:GetPlayerByUserId(79) or Mock.AddPlayer("Other", 79)
+	local at = ZONE:PointToWorldSpace(Vector3.new(0, 3, -14))
+	KC.advance(0.3)
+	-- the fight's pets of `uid` on the screen: { [key] = model }
+	local fought = nil
+	local function floor(uid)
+		local out, n = {}, 0
+		for _, s in ipairs(fought.sim.units) do
+			local u = BC.GetBattle() and BC._Unit(s.id)
+			if u and u.owner == uid and u.model and u.model.Parent then
+				out[u.info.key], n = u.model, n + 1
+			end
+		end
+		return out, n
+	end
+	local function behind(player)
+		local out, n = {}, 0
+		for _, p in ipairs(PCt.GetFollowerInfo(player)) do
+			if p.Model and p.Model:IsDescendantOf(workspace) then
+				out[p.Key], n = p.Model, n + 1
+			end
+		end
+		return out, n
+	end
+	-- looks at a player's two teams for `secs`; r = { both, none = frames, step, by, size, turn, gap, back = the second the followers came }
+	local function watch(player, secs, each)
+		local r = { both = 0, none = 0, step = 0, by = "", size = 0, turn = 0, gap = 1e9 }
+		local last = {}
+		for i = 1, math.floor(secs * FPS + 0.5) do
+			if each then
+				each(i)
+			end
+			Mock.Step(1 / FPS)
+			local a, na = floor(player.UserId)
+			local b, nb = behind(player)
+			local cf = Mock.GetRoot(player).CFrame
+			r.both = r.both + ((na > 0 and nb > 0) and 1 or 0)
+			r.none = r.none + ((na == 0 and nb == 0) and 1 or 0)
+			if nb > 0 and not r.back then
+				r.back = i / FPS
+			end
+			for key, m in pairs(nb > 0 and b or a) do
+				local pv = m:GetPivot()
+				local now = { rel = flat(pv.Position - cf.Position), look = flat(pv.LookVector).Unit, size = scaleOf(m) }
+				local was = last[key]
+				if was then
+					local d = (now.rel - was.rel).Magnitude
+					if nb > 0 then -- (from the frame the followers take over on)
+						if d > r.step then
+							r.step, r.by = d, fmt("%s, %.2f s", key, i / FPS)
+						end
+						r.size = max(r.size, abs(now.size / was.size - 1))
+						r.turn = max(r.turn, math.deg(math.acos(max(-1, min(1, now.look:Dot(was.look))))))
+					end
+				end
+				last[key] = now
+				if nb > 0 then
+					r.gap = min(r.gap, gapOf(corners(m), cf))
+				end
+			end
+		end
+		r.now = select(2, behind(player))
+		r.text = fmt("both %d, none %d frames, followers at %.2f s (%d), step %.2f (%s), size %.0f %%, turn %.0f, gap %.2f", r.both, r.none, r.back or -1, r.now, r.step, r.by, r.size * 100, r.turn, r.gap)
+		return r
+	end
+	local function start(mode, pets)
+		equip(LocalPlayer, pets, at)
+		local k = fight({ Mode = mode, Pets = pets, CF = ZONE })
+		fought = k
+		k:run(3)
+		aim(k.yaw)
+		k:run(0.5)
+		for _, u in ipairs(k.sim.units) do
+			u.moveSpeed, u.nextAttack = 0, 1e9
+		end
+		return k
+	end
+	local function send(k, mode, outcome, reason)
+		KC.toClient("BattleState", "End", { BattleId = k.id, Mode = mode, Outcome = outcome, Won = outcome == "Win", Spectator = false, Reason = reason, Rewards = { Tokens = 0, Gems = 0, Xp = 0, Trophies = 0, LevelUps = 0 } }, k.id)
+	end
+	local function free()
+		LocalPlayer:SetAttribute("InBattle", nil)
+	end
+	local function over()
+		KC.advance(6)
+		pcall(BC.HideResult)
+		KC.advance(0.2)
+	end
+	-- won / left early, me standing; the attribute after the End, or two frames before it
+	for _, c in ipairs({ { "Raid", "Win", "BossDown", SMALL }, { "Raid", "Win", "BossDown", BIG }, { "Duel", "Win", "Wipe", MID, true }, { "Raid", "Left", "Left", MID } }) do
+		local name = "p1 end, " .. c[1] .. " " .. c[2] .. ": "
+		local k = start(c[1], c[4])
+		if c[5] then
+			free()
+			Mock.Step(1 / FPS)
+			local _, n = behind(LocalPlayer)
+			T.check(n == 0, name .. "the fight's end not here yet, the followers still wait", tostring(n))
+			Mock.Step(1 / FPS)
+			send(k, c[1], c[2], c[3])
+		else
+			send(k, c[1], c[2], c[3])
+			free()
+		end
+		local r = watch(LocalPlayer, 6)
+		T.info(name .. r.text)
+		T.check(r.both == 0 and r.none == 0, name .. "in every frame one team of mine is on the screen, never two, never none", r.text)
+		T.check(r.now == 3 and r.back and r.back >= 3.4 and r.back <= 3.7, name .. "the three followers come when the fight's pets go (3.5 s)", r.text)
+		T.check(r.step <= 1.7 and r.size <= 0.12 and r.turn <= 30, name .. "nobody jumps, changes its size or turns in one frame", r.text)
+		T.check(r.gap >= 1.2, name .. "no follower comes up in me", r.text)
+		over()
+	end
+	-- lost: the knocked-out pets lie a moment and go, then the followers come; not two teams
+	do
+		local k = start("Duel", SMALL)
+		k.ends = true
+		for _ = 1, 40 * FPS do
+			for _, u in ipairs(k.sim.units) do
+				if u.owner == LocalPlayer.UserId then
+					u.hp = min(u.hp, 1)
+				else
+					u.nextAttack = min(u.nextAttack, k.sim:Time() + 0.3)
+				end
+			end
+			k:frame()
+			if not k.ends then
+				break
+			end
+		end
+		T.check(not k.ends, "p1 end, lost: (setup) my three pets are knocked out")
+		free()
+		local r = watch(LocalPlayer, 6)
+		T.info("p1 end, Duel lost: " .. r.text)
+		T.check(r.both == 0 and r.none <= 1 and r.now == 3 and r.back and r.back <= 3.7, "p1 end, Duel lost: my knocked-out pets go first, then the three followers are there at once", r.text)
+		T.check(r.gap >= 1.2, "p1 end, Duel lost: no follower comes up in me", r.text)
+		over()
+	end
+	-- I run off / go home at once: pets of mine are with me in every frame, at the end the three followers
+	for _, c in ipairs({ { "I run off", function(k, i)
+		k.pos = k.pos + Vector3.new(0, 0, -20 / FPS)
+	end }, { "I go home", function(k, i)
+		if i == 20 then
+			k.pos = k.pos + Vector3.new(300, 0, 0)
+		end
+	end } }) do
+		local k = start("Raid", SMALL)
+		send(k, "Raid", "Win", "BossDown")
+		free()
+		local alone, two = 0, 0
+		local r = watch(LocalPlayer, 6, function(i)
+			c[2](k, i)
+			k:put()
+			local a, _ = floor(LocalPlayer.UserId)
+			local b, nb = behind(LocalPlayer)
+			local n = 0
+			for _, m in pairs(nb > 0 and b or a) do
+				n = n + ((flat(m:GetPivot().Position - k.pos).Magnitude <= 20) and 1 or 0)
+			end
+			alone = (n == 0 and i ~= 20 and i ~= 21) and alone + 1 or alone
+			two = max(two, nb > 0 and next(a) and 1 or 0)
+		end)
+		local far = 0
+		for _, m in pairs(behind(LocalPlayer)) do
+			far = max(far, flat(m:GetPivot().Position - k.pos).Magnitude)
+		end
+		T.info("p1 end, " .. c[1] .. ": " .. r.text .. fmt(", alone %d", alone))
+		T.check(alone == 0 and two == 0 and r.now == 3 and far <= 14, "p1 end, " .. c[1] .. " right after the win: never without a pet near me, never two teams, then all three at my side", r.text .. fmt(", alone %d, farthest %.1f", alone, far))
+		over()
+	end
+	-- a new fight inside the 3.5 s: no follower between the two, and after it they are back the same way
+	do
+		local k = start("Raid", SMALL)
+		send(k, "Raid", "Win", "BossDown")
+		free()
+		local r = watch(LocalPlayer, 1)
+		local k2 = fight({ Mode = "Duel", Pets = SMALL, CF = ZONE })
+		fought = k2
+		local seen = 0
+		k2:run(5, function()
+			seen = max(seen, (select(2, behind(LocalPlayer))))
+		end)
+		T.check(r.both == 0 and (r.back == nil) and seen == 0 and #k2:mine() == 3, "p1 end, a new fight a second later: no follower before it nor in it, its own three pets are there", fmt("%s; in the fight %d", r.text, seen))
+		send(k2, "Duel", "Win", "Wipe")
+		free()
+		r = watch(LocalPlayer, 5)
+		T.check(r.both == 0 and r.none == 0 and r.now == 3, "p1 end, ... and after it the followers come as after any fight", r.text)
+		over()
+	end
+	-- other players: my rival after our duel; two others whose duel I watch (mine stay behind me all the time)
+	do
+		equip(rival, SMALL, ZONE:PointToWorldSpace(Vector3.new(0, 3, 14)))
+		local k = start("Duel", SMALL)
+		rival:SetAttribute("InBattle", k.id)
+		k:run(0.5)
+		send(k, "Duel", "Win", "Wipe")
+		free()
+		rival:SetAttribute("InBattle", nil)
+		local away = Mock.GetRoot(rival).CFrame
+		local r = watch(rival, 5)
+		T.info("p1 end, my rival: " .. r.text)
+		T.check(r.both == 0 and r.none == 0 and r.now == 3 and r.step <= 1.7, "p1 end, my rival's pets: one team of theirs in every frame, too", r.text)
+		over()
+		-- the rival runs off: his followers go with him as soon as he is 20 studs from the floor's pets
+		k = start("Duel", SMALL)
+		Mock.GetRoot(rival).CFrame = away
+		rival:SetAttribute("InBattle", k.id)
+		k:run(0.5)
+		send(k, "Duel", "Win", "Wipe")
+		free()
+		rival:SetAttribute("InBattle", nil)
+		r = watch(rival, 3, function(i)
+			Mock.GetRoot(rival).CFrame = away + Vector3.new(0, 0, 20 * i / FPS)
+		end)
+		T.check(r.back and r.back <= 2.2 and r.now == 3, "p1 end, my rival runs off: he does not run without pets for long", r.text)
+		over()
+		Mock.GetRoot(rival).CFrame = away
+		KC.advance(1)
+		-- a watched duel
+		equip(other, SMALL, ZONE:PointToWorldSpace(Vector3.new(0, 3, -14)))
+		equip(LocalPlayer, MID, ZONE:PointToWorldSpace(Vector3.new(36, 3, 0)))
+		local w = fight({ Mode = "Duel", Pets = SMALL, CF = ZONE, Watch = 79, At = { 36, 0 } })
+		fought = w
+		rival:SetAttribute("InBattle", w.id)
+		other:SetAttribute("InBattle", w.id)
+		local mine = 3
+		w:run(2, function()
+			mine = min(mine, (select(2, behind(LocalPlayer))))
+		end)
+		KC.toClient("BattleState", "End", { BattleId = w.id, Mode = "Duel", Spectator = true, Reason = "Wipe" }, w.id)
+		rival:SetAttribute("InBattle", nil)
+		other:SetAttribute("InBattle", nil)
+		r = watch(other, 3, function()
+			mine = min(mine, (select(2, behind(LocalPlayer))))
+		end)
+		T.info("p1 end, a watched duel: " .. r.text)
+		T.check(r.both == 0 and r.none == 0 and r.now == 3 and (select(2, behind(rival))) == 3, "p1 end, a duel I watch: one team of each fighter in every frame, their followers after the floor", r.text)
+		T.check(mine == 3, "p1 end, ... and my own three followers stay behind me all the time", tostring(mine))
+		over()
+	end
+	for _, p in ipairs({ LocalPlayer, rival, other }) do
+		p:SetAttribute("EquippedPets", "")
+	end
+	KC.advance(0.5)
+	if Mock.RemovePlayer then
+		Mock.RemovePlayer(rival)
+		Mock.RemovePlayer(other)
+		KC.advance(0.5)
+	end
+	KC.flushErrors("p1 end once")
 end)
 
 ----------------------------------------------------------------------------------------------------
