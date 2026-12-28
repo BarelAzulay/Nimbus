@@ -115,6 +115,8 @@ Config.Attr = {
 	-- titles (spec 16.6): LeaderboardService writes them (only the server), the client's title tag reads them
 	Title = "Title", -- "Creator" | "Top10" | "Top100", absent otherwise (Config.Leaderboard.RankTitles)
 	TitleRank = "TitleRank", -- the Trophies rank 1..100 while the player is in the top 100 read, absent otherwise
+	PlatesNote = "PlatesNote", -- true while this player is still owed the one "Upgrade your home from the Home button" toast
+	-- (owner decision 82; TutorialService writes it, client/Controllers/PlatesNote shows the toast and reports it)
 }
 
 Config.Remotes = {

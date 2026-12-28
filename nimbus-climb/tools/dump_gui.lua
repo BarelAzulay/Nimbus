@@ -3742,6 +3742,7 @@ end)
 --   (the same, its list at the top: the house card of a home without a house)
 --   guide (step 11 of a new home: the arrow on the Home button) | guidewin (the window opened from there: the arrow at the
 --   free Pet Garden's Build) | guidebed (built: the arrow at the window's way out)
+--   note (hc-platesnote, owner decision 82: the one toast for a player who had buy plates, as PlatesNote shows it)
 scenario("homepay", function(view)
 	local ids, snap = CAREUI.profile()
 	local guide = view == "guide" or view == "guidewin" or view == "guidebed"
@@ -3755,7 +3756,12 @@ scenario("homepay", function(view)
 	toClient("ProfileSync", snap)
 	advance(5)
 	local MC = req("client/Controllers/MenuController")
-	if view == "fold" then
+	if view == "note" then
+		req("client/UiGate").MarkPlayed()
+		toClient("TutorialState", { Step = 21, Total = 21, Id = "portal", Text = "", Done = true, Reward = 0 })
+		LocalPlayer:SetAttribute(Config.Attr.PlatesNote, true)
+		advance(7)
+	elseif view == "fold" then
 		MC.SetColumnCollapsed(true)
 		advance(1)
 	elseif view == "win" or view == "top" then

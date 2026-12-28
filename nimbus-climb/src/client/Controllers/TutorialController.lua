@@ -1135,6 +1135,8 @@ local function windowCovering()
 	return false
 end
 
+TutorialController.WindowCovering = windowCovering -- (PlatesNote waits while one is open)
+
 -- Folded into the bubble? A window on top (S.windowOpen) or a card that cannot fit on this screen right now
 -- (S.forcedBubble) always folds it; otherwise the player's choice, else automatic (the card does not fit).
 local function collapsed()

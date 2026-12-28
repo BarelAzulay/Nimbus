@@ -554,8 +554,9 @@ requirements of every purchase.
 - **The Home button glows** (a gold rim, a pale gold face and a small gold arrow) while you can pay for something, and
   stops when you cannot. In the window those rows are pale gold with a gold button, and the list opens on the first of
   them. With the menu folded away its little tab glows instead. It keeps quiet through the tutorial's first chapter and
-  while the tutorial's arrow stands at a menu button. With a gamepad the window opens with the button to press already
-  picked.
+  while the tutorial's arrow stands at a menu button. A player who had a home in the days of the buy plates reads one
+  toast about it, one time ever: "Upgrade your home from the Home button". With a gamepad the window opens with
+  the button to press already picked.
 - A brand-new home can build exactly one thing: the **free Pet Garden**. The station pops in with a little voxel
   animation, and new stations open as your home grows (the Berry Farm and two decorations after the Garden, the Food
   Machine after the Berry Farm, the House at Berry Farm level 2 ...), so the yard fills up step by step.
@@ -2084,7 +2085,8 @@ src/client   Main.client.lua; State; UiGate (nothing shows before PLAY); ClientS
              TOP 100 / CREATOR title above the head; a titled VIP's crown sits inside it), Leaderboard (the lobby
              board's face: the global top 10 on three tappable pages, the You row), LobbyFx (one heartbeat turns the
              world gem, the altar's glow ring and the egg row's shelf eggs, bobs the Join sign, and hides that sign once
-             you claimed the group reward), Trove (the Sky Trove panel, the lid and coins), Prompt (every world
+             you claimed the group reward), PlatesNote (the one-time toast for homes that had buy plates), Trove (the
+             Sky Trove panel, the lid and coins), Prompt (every world
              ProximityPrompt set to Style Custom and drawn as the kit plank: the object tab, the key block, the hold)
 ```
 

@@ -37,6 +37,7 @@ local CONTROLLER_NAMES = {
 	"IndexController",
 	"NpcController",
 	"TutorialController",
+	"PlatesNote", -- owner decision 82: the one-time "Upgrade your home from the Home button" toast
 	"ShowcaseController",
 	"DevController",
 	"DevPetShow", -- the developer pet showcase (/pet, /pets, /evolve; client/Controllers/EvolutionFx.lua)
@@ -71,7 +72,7 @@ local CONTROLLER_NAMES = {
 local TAG = "[NimbusClimb] "
 
 -- Newer controllers that a build may not contain yet: skip them quietly when absent.
-local OPTIONAL = { PetsController = true, SkyDragonController = true, IndexController = true, NpcController = true, TutorialController = true,
+local OPTIONAL = { PlatesNote = true, PetsController = true, SkyDragonController = true, IndexController = true, NpcController = true, TutorialController = true,
 	ShowcaseController = true, DevController = true, DevPetShow = true,
 	HomeFx = true, FusionController = true,
 	BattleController = true, ArenaController = true, RaidGateController = true,
