@@ -2874,8 +2874,8 @@ function Me.KeepOff(u, p, rp, cap)
 end
 
 -- (hc-build3) the way of my fighter from `was` to `to` in one frame, at most `most` studs over the floor (a far jump is a teleport: at once).
--- Where the straight way comes nearer to me than Space.Min it leads round me: the same share of the turn and of the distance
-function Me.Pace(u, was, to, rp, most, cap)
+-- round: where the straight way comes nearer to me than Space.Min it leads round me, the same share of the turn and of the distance
+function Me.Pace(u, was, to, rp, most, round)
 	local bx, bz = to.X - was.X, to.Z - was.Z
 	local far = sqrt(bx * bx + bz * bz)
 	if far <= most or far >= K.SNAP_DIST then
@@ -2885,7 +2885,7 @@ function Me.Pace(u, was, to, rp, most, cap)
 	local t = clamp(-(ax * bx + az * bz) / (far * far), 0, 1)
 	local nx, nz = ax + bx * t, az + bz * t
 	local near = max(1e-3, sqrt(nx * nx + nz * nz))
-	if near >= Me.Need(u, nx / near, nz / near, cap) - 0.05 then
+	if not round or near >= Me.Need(u, nx / near, nz / near) - 0.05 then
 		return Vector3.new(was.X + bx / far * most, to.Y, was.Z + bz / far * most)
 	end
 	local r0, r1 = sqrt(ax * ax + az * az), sqrt((to.X - rp.X) ^ 2 + (to.Z - rp.Z) ^ 2)
@@ -2894,7 +2894,7 @@ function Me.Pace(u, was, to, rp, most, cap)
 	local way = sqrt((turn * max(r0, r1)) ^ 2 + (r1 - r0) ^ 2)
 	local k = min(1, most / max(way, 1e-3))
 	a = a + turn * k
-	return Me.KeepOff(u, Vector3.new(rp.X + sin(a) * (r0 + (r1 - r0) * k), to.Y, rp.Z + cos(a) * (r0 + (r1 - r0) * k)), rp, cap)
+	return Me.KeepOff(u, Vector3.new(rp.X + sin(a) * (r0 + (r1 - r0) * k), to.Y, rp.Z + cos(a) * (r0 + (r1 - r0) * k)), rp)
 end
 
 -- another player's fighter is drawn clear of its player in the same way: cf moved by an eased offset. at = the server's spot
@@ -3172,9 +3172,10 @@ function Me.Draw(B, u, now, dt, x, z)
 		local cap = not waits and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil
 		u.drawn = Me.KeepOff(u, u.drawn, rp, cap)
 		-- (hc-melee-swoop) a fighter the server walks right through me goes round me at a pace one can see (it shot round in a tenth of a
-		-- second: the big bear's hop back before its first bite); (hc-build3) and round me it is: the straight way there led past my shoulder
+		-- second: the big bear's hop back before its first bite); (hc-build3) one that waits really goes round me: the straight way there led
+		-- past my shoulder. (One that fights keeps the straight way: going round, a big one came between my camera and me before its dive)
 		if was and isFighter and not u.swapAt then
-			u.drawn = Me.Pace(u, was, u.drawn, rp, K.WALK_DRAWN * dt, cap)
+			u.drawn = Me.Pace(u, was, u.drawn, rp, K.WALK_DRAWN * dt, waits)
 		end
 	end
 	-- the server's lunges (Hit events only: the pet attacks by itself, nothing is predicted) / hops / recoils and the
