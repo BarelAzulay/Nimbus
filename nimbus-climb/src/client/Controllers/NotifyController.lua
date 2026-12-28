@@ -14,6 +14,8 @@
 --                                    go, the ones older than HELD_SECONDS (60) are dropped unless Keep, and the rest are
 --                                    shown in the order sent, one every HELD_PACE (0.35 s) while the column has room.
 --   NotifyController.IsHeld() -> bool  true while any owner holds
+--   NotifyController.Live(text) -> n, seconds | nil  (owner decision 82) toasts showing / waiting / held; how long the one
+--                                    with `text` has been showing
 --
 -- Remotes handled
 --   Notify(text, kind, duration[, opts])  opts (optional table): System / Keep, see SetHeld above.
@@ -4017,6 +4019,18 @@ function NotifyController.Toast(text, kind, duration)
 	end
 	local ok = pcall(onNotify, text, kind or "info", duration)
 	return ok
+end
+
+-- (owner decision 82, PlatesNote) how many toasts show, wait or are held, and since how many seconds the one with `text`
+-- shows (nil: it does not)
+function NotifyController.Live(text)
+	local since = nil
+	for _, toast in ipairs(toasts) do
+		if toast.Source == text and toast.Shown and not toast.Dead then
+			since = os.clock() - toast.Born
+		end
+	end
+	return #toasts + #waiting + #held + #released, since
 end
 
 -- (held calls TOASTFIGHT) the STRIP_FORMS row a toast's text (in this device's words) matches, or nil; and what the fight

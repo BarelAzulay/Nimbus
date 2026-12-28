@@ -771,7 +771,7 @@ function H.doGarden()
 		return
 	end
 	if slots <= 0 then
-		H.hint("Build the Pet Garden at your home first.", "info")
+		H.hint("Build the Pet Garden in Home first.", "info")
 		return
 	end
 	local free = Bits.firstFreeSlot(map, slots)

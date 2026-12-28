@@ -62,13 +62,22 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-obbypay",  # the obby money lane (WAVE_hc-obbypay.md: solo Play again takes the party's note, Token pay measured)
                "hc-obbypay2",  # WAVE_hc-obbypay2.md: owner decisions 53 (a smaller win bonus on Play again wins) and 54 (the 0.7 s guard)
                "hc-lagpad",  # WAVE_hc-lagpad.md: owner decision 59 (an obby pad crossed during a short stall still counts)
+               "hc-fountain",  # WAVE_hc-fountain.md: owner decisions 73 and 76 (the home fountain's light and stone, softer)
+               "hc-homepads",  # WAVE_hc-homepads.md: owner decisions 74 and 75 (no buy plates on the plots; the Home window builds and upgrades)
                "hc-battle1",  # WAVE_hc-battle1.md: owner decision 66 (the raid is closed after a win until its clock is 0)
                "hc-merge-cards",  # the integrator's merge of hc-cards + hc-chest into held-calls (WAVE_merge_cards.md)
                "hc-pets1",  # WAVE_hc-pets1.md: owner words 68 and 69 (pets keep a small distance, smaller drawn pets in the Dungeon)
                "hc-playbugs1",  # WAVE_hc-playbugs1.md: the owner's playtest bugs of 2026-12-26 (blank signs, the trove sign, the PLAZA sign)
                "hc-build2",  # the one build of owner decision 65 (signs, raid gate, pets)
-               "hc-small3",  # WAVE_hc-small3.md: the small-fixes lane (row-end reserve, READY line, chest check gaps, end stamp)
-               "hc-ring12")  # PLAN_ring12.md: owner decision 77 (12 players, the home ring cut from 16 to 12 islands); plan runs only
+               "hc-build3",  # WAVE_hc-build3.md: the next build (hc-fountain, hc-homepads, hc-melee-swoop; then hc-pets1)
+               "hc-b3review", "hc-b3lists",  # ... its reviewer and its joint lists, in worktrees of their own
+               "hc-melee-film",  # PLAN_melee1.md 4.1: the offline melee film tool (tools only, nothing in src)
+               "hc-melee-fix",  # WAVE_hc-melee-fix.md: owner decision 70 (the melee attack's plain bugs, PLAN_melee1.md section 2)
+               "hc-melee-proto",  # PLAN_melee1.md 3.2 to 3.6 and 4.3: three looks of the melee attack as prototypes, filmed
+               "hc-melee-swoop",  # WAVE_hc-melee-swoop.md: owner decision 79 (Swoop is the one melee look)
+               "hc-platesnote",  # WAVE_hc-platesnote.md: owner decision 82 (one message, one time: the plates are gone)
+               "hc-ring12",  # WAVE_hc-ring12.md: owner decisions 77 and 80 (12 players, 12 homes on the ring of 300)
+               "hc-small3")  # WAVE_hc-small3.md: the small-fixes lane (row-end reserve, READY line, chest check gaps, end stamp)
 SUITE = "suite"
 GB = 1024.0 ** 3
 

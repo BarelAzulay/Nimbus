@@ -842,7 +842,6 @@
         "PreparePlot",
         "SetStation",
         "BuildHome",
-        "SetPads",
         "SetOwner",
         "ClearPlot",
         "GetStation",

@@ -4,7 +4,7 @@
 -- chapter of the tutorial (shared/TutorialSteps.lua, server/Services/TutorialService.lua) and the NPC tips
 -- (shared/NpcDialog.lua). Loaded by tools/smoke.py in BOTH worlds; ARGS.context picks the half:
 -- (Phase 5, owner tutorial W4 for the chapter-2 ids / texts and the p2ui_tutorial flow: roaming pets poop Cloud Cash,
--- the arrow finds the biggest drop (TycoonService.Drops), the Berry Farm pad comes before the Food Machine pad, the
+-- the arrow finds the biggest drop (TycoonService.Drops), the Berry Farm comes before the Food Machine, the
 -- feed step tops the berries up; Mayor Panda / Granny Owl speak of Cloud Cash, the Food Bowl and the Berry Basket)
 --   p2ui_content        (server, content) the home chapter follows the nine basics (Phase 4 ids claim, garden, coins,
 --                       machine, feed; chapters, ChapterEnd, known CompleteOn incl. the Phase 4 ones, Station of every
@@ -15,10 +15,10 @@
 --                       TycoonCatalog / Config.Gems; nobody talks about the Collector / Kitchen / Gym
 --   p2ui_tutorial       (server, booted) Phase 4 chapter 2 (contract section 9): a player who finished the basics
 --                       resumes at "claim": the arrow points at a free gate, E claims (-> "garden": the arrow points at
---                       the Shop without a pet, then at the free Pet Garden pad, then at a place in the built Garden), a
+--                       the Shop without a pet, then at the Home button for the free Pet Garden, then at a place in the built Garden), a
 --                       pet put in the Garden
 --                       (-> "coins": the arrow points at the coin pile its meals make), walking over the coins
---                       (-> "machine": the arrow walks the pads on the way to the Food Machine, each one buyable),
+--                       (-> "machine": the arrow walks the stations on the way to the Food Machine, each one buyable),
 --                       the Food Machine (-> "feed": the arrow points at the machine), a feed ends the chapter: Done
 --                       or on to chapter 3, the Cash reward paid once, kept after a rejoin; a skipped tutorial never
 --                       resumes; a new player's "home" step completes by claiming a plot; events of another step are
@@ -131,7 +131,7 @@ local function serverScenarios()
 		T.check(byId.coins and byId.coins.CompleteOn == "CoinsScooped" and target("coins").Coins == true,
 			"p2ui: 'coins' points at the coins and completes on CoinsScooped")
 		T.check(byId.machine and byId.machine.CompleteOn == "Built" and byId.machine.Station == "Kitchen" and target("machine").Path == true,
-			"p2ui: 'machine' follows the pad path to the Food Machine (Built, Station Kitchen)")
+			"p2ui: 'machine' follows the path to the Food Machine (Built, Station Kitchen)")
 		T.check(byId.feed and byId.feed.CompleteOn == "Fed" and target("feed").Food == true and byId.feed.ChapterEnd == true,
 			"p2ui: 'feed' (the Food Machine) completes on Fed and ends the chapter")
 		local text = tostring(byId.feed and byId.feed.Text or "") .. " " .. tostring(byId.garden and byId.garden.Text or "")
@@ -248,22 +248,10 @@ local function serverScenarios()
 		return prompt ~= nil
 	end
 
-	-- the world position of a pad on a plot (HomeBuilder's model, else the catalog slot)
-	local function padPosition(HB, TC, info, id)
-		local model = HB and HB.GetPad and HB.GetPad(info, id)
-		if model then
-			local ok, cf = pcall(function()
-				return model:GetPivot()
-			end)
-			if ok and cf then
-				return cf.Position
-			end
-		end
-		local def = TC.Get(id)
-		if def and def.Slot and def.Slot.Pad and info.PlotCFrame then
-			return (info.PlotCFrame * def.Slot.Pad).Position
-		end
-		return nil
+	-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) true when a state points at the Home button for this station
+	local function pointsHome(st, id)
+		local t = st and st.Target
+		return type(t) == "table" and t.Kind == "Menu" and t.Id == "Home" and t.Station == id
 	end
 
 	S.p2ui_tutorial = guarded("p2ui_tutorial", function()
@@ -327,10 +315,7 @@ local function serverScenarios()
 		DataS.MarkDirty(p)
 		advance(1.2)
 		st = state(p)
-		local gardenPad = info and padPosition(HB, TC, info, "Garden")
-		T.check(st and st.Target and st.Target.Kind == "Spot" and st.Target.SpotIndex == index and typeof(st.Target.Position) == "Vector3"
-			and gardenPad ~= nil and (st.Target.Position - gardenPad).Magnitude < 1,
-			"p2ui tutorial: the 'garden' arrow points at the free Pet Garden pad of the claimed plot")
+		T.check(pointsHome(st, "Garden") and st.Target.SpotIndex == index, "p2ui tutorial: the 'garden' arrow points at the Home button, the free Pet Garden", st and tostring(st.Hint))
 		local okBuy = Ty.Buy(p, "Garden")
 		advance(0.6)
 		T.check(okBuy == true, "p2ui tutorial: the Pet Garden is built (free)")
@@ -341,7 +326,7 @@ local function serverScenarios()
 			return station:GetPivot()
 		end)
 		T.check(st and st.Target and typeof(st.Target.Position) == "Vector3" and okPivot and gardenCf
-			and (st.Target.Position - gardenCf.Position).Magnitude < 16 and (st.Target.Position - gardenPad).Magnitude > 0.5,
+			and (st.Target.Position - gardenCf.Position).Magnitude < 16,
 			"p2ui tutorial: ...then at a place in the built Garden", st and tostring(st.Hint))
 		local okPlace = Ty.GardenSet(p, 1, "pebble_pup")
 		advance(0.6)
@@ -377,7 +362,7 @@ local function serverScenarios()
 		Mock.Teleport(p, (SS.GateCFrame(info) or CFrame.new()) * CFrame.new(0, 3, -5))
 		advance(0.5)
 
-		-- machine: the arrow names the next pad on the way, every one of them buyable
+		-- machine: the arrow names the next station on the way, every one of them buyable
 		DataS.AddCash(p, 5000000)
 		advance(0.6)
 		local path, lost = {}, nil
@@ -388,8 +373,7 @@ local function serverScenarios()
 			st = state(p)
 			local padId = nil
 			for _, pad in ipairs(TC.AvailablePads(DataS.GetHome(p))) do
-				local pos = padPosition(HB, TC, info, pad.StationId)
-				if not pad.Locked and pos and st.Target and typeof(st.Target.Position) == "Vector3" and (pos - st.Target.Position).Magnitude < 0.5 then
+				if not pad.Locked and pointsHome(st, pad.StationId) then
 					padId = pad.StationId
 				end
 			end
@@ -401,7 +385,7 @@ local function serverScenarios()
 			Ty.Buy(p, padId)
 			advance(0.5)
 		end
-		T.check(lost == nil and #path >= 1 and path[#path] == "Kitchen", "p2ui tutorial: following the 'machine' arrow from pad to pad builds the Food Machine",
+		T.check(lost == nil and #path >= 1 and path[#path] == "Kitchen", "p2ui tutorial: following the 'machine' arrow from station to station builds the Food Machine",
 			table.concat(path, " > ") .. (lost and (" (lost at: " .. lost .. ")") or ""))
 		T.eq(stepId(p), "feed", "p2ui tutorial: building the Food Machine completes 'machine'")
 		st = state(p)

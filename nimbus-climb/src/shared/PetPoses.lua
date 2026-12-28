@@ -7,31 +7,24 @@
 --
 -- API:
 --   PetPoses.Names = { "Windup", "Strike", "Shoot", "Recoil", "Cast", "Hurt", "Ko", "Victory", "IdleBattle", "DashIn", "DashBack",
---                      "DashBite", "DashDouble", "DashThorns", "DashReady" }
+--                      "DashBite", "DashDouble", "DashThorns", "DashReady", "DashSettle", "DashLoad", "DashRelax" }
 --   PetPoses.Loops = { IdleBattle = true, DashReady = true }   p is TIME in seconds (any value)
 --   PetPoses.Holds = { Ko = true, DashIn = true, DashBite = true, DashThorns = true }  p = 1 is the pose's end state, held
 --                                            (the KO'd pet lies on its side until the poof covers it and the model is
---                                            parked; a dashed-in pet stands at the target's edge until its DashBack);
---                                            every other one-shot pose is exactly at rest at p = 1 and at p = 0 too, but
---                                            DashBack (starts at the edge DashIn holds), DashDouble / DashThorns (start
---                                            from the bite's nose-down landing, as the chomp they replace)
---   PetPoses.DASH_RUN = 5 / 7                DashIn's / DashBite's hops land the bite at this p (AttackFx times it on the hit)
+--                                            parked; a pet that bit hangs at its enemy until its DashBack);
+--                                            every other one-shot pose is exactly at rest at p = 1 and at p = 0 too, but the
+--                                            dive's: each starts where the one before it ends (Windup's load > DashIn >
+--                                            DashBack > DashSettle, or > DashLoad > DashIn / DashRelax)
+--   PetPoses.DASH_RUN = 5 / 7                DashIn's / DashBite's flight lands the bite at this p (AttackFx times it on the hit)
 --   PetPoses.WINDUP_LOAD = 0.82              the melee Windup is fully loaded here (a dash's wind-up ends on it)
---   PetPoses.TREMBLE_HZ = 12.5, TREMBLE_MIN = 0.3   the melee Windup's tremble (real seconds) and the shortest wind-up
---                                            (to its load) that trembles
---   PetPoses.BACK_POSE = 1.4, BACK_HOME = 0.625   DashBack lasts Melee.Back x BACK_POSE; it is home at p BACK_HOME
---   PetPoses.DOUBLE_DUR = 0.15, DOUBLE_BITE = 0.6, THORN_DUR = 0.34, THORN_BACK = 1.3, REBOUND = 0.7, READY_BOUNCE = 0.17
---   PetPoses.FEET = { Down, Front, Hind }    a typical pet's paw lines (pose studs) when Sample gets no `feet` (a `feet`
---                                            Hop weighs the hops: an evolved form's 0.78, the mock's heavy lanes)
---   PetPoses.Landings[name] = { p, ... }     where the melee motion's hops come down (the landing dust's beats)
---   PetPoses.Offset(name, p, ranged, amp, reach, feet) -> Vector3   the pose's own move without its turn (where a
---                                            paw-pivoted pose's paw lines are: its Body position also carries the turn about
---                                            them)
+--   PetPoses.DOUBLE_DUR = 0.15, DOUBLE_BITE = 0.6, THORN_DUR = 0.34, THORN_BACK = 1.3, READY_BOUNCE = 0.17
+--   PetPoses.FEET = { Down, Front, Hind }    a typical pet's paw lines (pose studs) when Sample gets no `feet`. The dive reads more of
+--                                            it (AttackFx BITE.Feet): Scale, Heft, Calm, Round, Hover, Wide, Lift, Dip, Side, Turn, Quick;
+--                                            the Hurt its Hop (an evolved form's 0.78: it is knocked about less)
+--   PetPoses.Way(name, p) -> 0..1            how far along its way DashIn / DashBack is
+--   PetPoses.Offset(name, p, ranged, amp, reach, feet) -> Vector3   the pose's own move without its turn
 --   PetPoses.HURT_SECS = 0.62                a hit's reaction (Hurt) in seconds after its hit stop (AttackFx's K.HURT);
 --                                            a re-hit's Sample reach lists every hit it plays (see Hurt below)
---   PetPoses.DashHop = nil                   Config Melee.Hop in studs (0..3; nil = 0.5), set by AttackFx.Dash: every Bounce in
---                                            hop height x max(0.25, DashHop) / 0.5 (DashIn's first hop peaks at 1.1 x it;
---                                            0 still hops 0.275: a flatter hop lands like a slide)
 --   PetPoses.Sample(name, p, ranged, amp, reach, feet) -> {
 --       Body   = CFrame   offset of the pet's root in its OWN frame (the pet faces -Z = LookVector, up +Y, right
 --                        +X; PetBuilder header), studs as written below (battle units: BattleController writes
@@ -56,14 +49,8 @@
 --       minus a contact margin, and divides it by the caster's PB_Scale); the hop gets higher with it.
 --
 -- The shapes (spec + plan values; the extra motion is the "feel": anticipation, overshoot, settle):
---   Windup     melee (Pitch 2 item 5, the owner: "the wind-up looked wrong": the old crouch sank the paws 0.25 studs
---              into the floor): it rocks back onto its hind paws (9 deg in 0.12 s, pitched about the paw line: nothing
---              sinks), trembles (TREMBLE_HZ 12.5, +-1.4 deg), loads deeper (15 deg in its last 0.07 s, at WINDUP_LOAD 0.82:
---              a dash's wind-up ends there, DashIn starts from it), then springs back to rest (the push-off into Strike);
---              wings swept back 25 deg and folded tight, tail up and lashing. Its beats are in real seconds (gate review r0):
---              `reach` = the pose's length in seconds (nil = WINDUP_SECS, the strip's 0.45 s to the load); a wind-up under
---              TREMBLE_MIN 0.3 s to its load (the real NPC one, 0.25 s on the client since 2026-11-20; a fighter's 0.10)
---              rocks and loads in one eased gather (exactly 60 % / 40 %, nothing held between), no tremble. Ranged rears
+--   Windup     melee (hc-melee-swoop): it rises over its place, draws back, nose up, wings open: a flyer about to dive; loaded at
+--              WINDUP_LOAD (a dash's wind-up ends there, DashIn starts from it), then let go. Ranged rears
 --              back (crouch 0.25, weight back, chin up), unchanged.
 --   Strike     melee (player note (a), fix round 3): a LEAP at the target: a hop arc 0.8 studs high (x amp) that carries
 --              the body 1.5 studs (x amp) along the LookVector (with `reach`: exactly `reach` studs, the hop
@@ -94,34 +81,27 @@
 --              halo spinning, then a squash landing that settles.
 --   IdleBattle breathing 0.05 studs (1.8 s), and every 2-4 s a glance: a 10-13 deg look aside with a curious head tilt
 --              and a tail flick (the rig has no ear / head groups: the glance turns the whole body).
---   DashIn     (battle-feel T2; Pitch 2 item 5 "Bounce in" A, docs/superpowers/specs/2026-11-20-pitch2-build-design.md) the
---              melee dash in, timed on Melee.In 0.30 s (p 0 .. DASH_RUN 5/7) then the chomp (DASH_RUN .. 1, 0.12 s): from
---              the melee Windup's loaded pose (rocked back 15 deg on the hind paws) a hop to 48 % of `reach` (0.13 s, 0.55
---              studs high), a nod as it lands on its front paws (0.04 s), a hop-bite onto the target (0.13 s, 0.36 high, nose
---              down 15) landing at DASH_RUN exactly when the hit lands, then the chomp (the head snaps up and bites down
---              again), upright at p 1, held there (Holds) at exactly (0, 0, -reach). reach nil = 1.5 x amp.
---   DashBack   the way home (AttackFx: Dur = Melee.Back x BACK_POSE 1.4 = 0.56 s): from (0, 0, -reach) a hop back to 45 %
---              (0.16 s, 0.42 high, nose up), a rock on the hind paws as it lands (0.03 s), a hop home (0.16 s, 0.32 high) landing
---              at BACK_HOME 0.625, then a rocking settle on the spot (0.21 s); exactly at rest at p 1.
---   DashBite   (item 5) a flurry's bite (bites closer than Melee.FlurryBelow: no trip home): `reach` = studs behind the face it
---              starts (0 at the face); a rebound hop back to REBOUND 0.7 behind the face (in place when it already stands that
---              far back; 12 / 30 of the run), a rock as it lands (the strip's 0.06 s: 12 / 30 .. 18 / 30), a hop-bite onto
---              the face landing at DASH_RUN on the hit, the chomp; held there.
---   DashDouble (item 5) a Double strike's second chomp at the face (0.15 s): the second bite lands at DOUBLE_BITE 0.6.
---   DashThorns (item 5) a bite on a Thorns shield: the prick snaps the head back (rocked onto the hind paws, eyes shut), a hop
---              away `reach` studs (nil = THORN_BACK 1.3), a rock as it lands; held there (Holds), upright.
---   DashReady  (item 5, loops: p = time) the flurry's ready bounce on the spot between bites: READY_BOUNCE 0.17 s hops of
---              0.07 studs with a little rock, on the floor (and level) at every multiple of READY_BOUNCE.
---   The melee motion is ONE rigid body (the rig has no scale channel and no leg groups): a pitch turns it about its paw line
---   on the floor (hind paws nose up, front paws nose down: f.paw) and about its middle in the air, blended
---   over the first BLEND_H of a hop; Sample's `feet` (AttackFx.FeetOf: pose studs, scale 1) places the paw lines, nil =
---   FEET. Nothing goes under the floor (a paw that would dips lifts the whole body) and nothing slides (a paw on the floor
---   never moves along it: every move along the ground is a hop).
+--   THE DIVE (hc-melee-swoop, owner decision 79: "Swoop" is the one melee look; PLAN_melee1.md 3.4). ONE rule by body size, `feet` Heft
+--   0 light .. 1 heavy: a light pet drops out of its height (1.6 studs) in a leaning curve, a heavy one comes in low, flat and straight.
+--   DashIn     timed on Melee.In 0.30 s (p 0 .. DASH_RUN 5/7) then the chomp (DASH_RUN .. 1, 0.12 s): from the Windup's load down in a
+--              bowl, low over the floor, up into the bite (`feet` Lift: how high), slow off and quicker and quicker (its end 1.9 x its
+--              mean speed), wings folded, then snapped open to brake; the last beat whips the head down onto the enemy exactly when the
+--              hit lands. The chomp: the teeth go in deeper, then it tears its head up and aside. Held (Holds) at (0, Lift, -reach).
+--   DashBack   the way home (Melee.Back 0.40 s, a quick pet's as long as it has): it pushes off, pulls up in an arc and glides.
+--   DashSettle a slow pet comes to rest (0.42 s): two soft bobs, a heavy one sinks once.   DashLoad / DashRelax  a quick pet's landing at
+--              home is the load of its next dive / let go when no bite comes.
+--   DashBite   a flurry's bite (bites closer than Melee.FlurryBelow: no trip home): `reach` = studs behind the face it starts; back 1.3
+--              studs, a peck onto the face at DASH_RUN, the chomp; held there.
+--   DashDouble a Double strike's second chomp (0.15 s): the second bite lands at DOUBLE_BITE 0.6.
+--   DashThorns a bite on a Thorns shield: the prick snaps the head back, eyes shut, it flutters `reach` studs away (nil = 1.3); held.
+--   DashReady  (loops: p = time) between a flurry's bites: it hangs at the face, a soft bob, level at every multiple of READY_BOUNCE.
+--   A flying body turns about its middle; no corner of what it stands on goes into the floor (flyBody, `feet` Hover). The Hurt is pivoted
+--   about the paw lines on the floor (f.paw, pawBody): nothing goes under the floor, nothing slides.
 
 local PetPoses = {}
 
 PetPoses.Names = { "Windup", "Strike", "Shoot", "Recoil", "Cast", "Hurt", "Ko", "Victory", "IdleBattle", "DashIn", "DashBack",
-	"DashBite", "DashDouble", "DashThorns", "DashReady" }
+	"DashBite", "DashDouble", "DashThorns", "DashReady", "DashSettle", "DashLoad", "DashRelax" }
 PetPoses.Loops = { IdleBattle = true, DashReady = true }
 PetPoses.Holds = { Ko = true, DashIn = true, DashBite = true, DashThorns = true }
 
@@ -171,55 +151,17 @@ local HOP = 1.2
 local BREATH = 0.05
 local GLANCE_CELL = 3 -- one glance per cell, starting 0..1 s into it: 2-4 s between two glances
 local GLANCE_TIME = 1.1
--- (battle-feel T2; Pitch 2 item 5 "Bounce in" A) the dash: Melee.In 0.30 s of hops, then the 0.12 s chomp
-PetPoses.DASH_RUN = 5 / 7 -- DashIn's / DashBite's hops end (the bite lands) at this p
--- DashIn's nod on the front paws: this share of the run's hops (AttackFx gives it at least 0.04 s of a short run: look
--- review r2 minor, the owner's 0.25 s wind-up leaves a 0.20 s run)
-PetPoses.DASH_NOD = { 13 / 30, 17 / 30 }
-PetPoses.WINDUP_LOAD = 0.82 -- the melee Windup's deepest load (a dash's wind-up ends here; DashIn starts from it)
--- (gate review r0, major 1) the melee Windup in real seconds (Sample's `reach` = its length; AttackFx passes the Dur)
-PetPoses.TREMBLE_HZ = 12.5 -- the tremble while the telegraph is up (the strip's 13 Hz)
-PetPoses.TREMBLE_MIN = 0.3 -- s to the load: a shorter wind-up (the real NPC one, 0.25 s on the client) does not tremble
-local WINDUP_SECS = 0.45 / 0.82 -- the length when none is given (the strip's 0.45 s to the load: BattleController's hold)
-local ROCK_T, DEEP_T = 0.12, 0.07 -- s: the rock back to 9 deg, the load to 15 deg before the run (at most 60 % / 40 % of it)
-local TREMBLE = 1.4 -- deg
-PetPoses.BACK_POSE = 1.4 -- DashBack's Dur = Melee.Back x this (0.40 -> 0.56 s)
-PetPoses.BACK_HOME = 0.625 -- DashBack's second hop lands home at this p (0.35 of 0.56 s); the settle after it
+-- (battle-feel T2; hc-melee-swoop) the dive: Melee.In 0.30 s of flight, then the 0.12 s chomp
+PetPoses.DASH_RUN = 5 / 7 -- DashIn's / DashBite's flight ends (the bite lands) at this p
+PetPoses.WINDUP_LOAD = 0.82 -- the melee Windup's fullest load (a dash's wind-up ends here; DashIn starts from it)
 PetPoses.DOUBLE_DUR = 0.15 -- s: DashDouble (the Double strike's second chomp) ...
 PetPoses.DOUBLE_BITE = 0.6 -- ... its bite lands at this p (0.09 s in)
 PetPoses.THORN_DUR = 0.34 -- s: DashThorns (the prick 0.12, the hop away 0.16, the landing 0.06)
 PetPoses.THORN_BACK = 1.3 -- studs: the hop away from a Thorns shield
-PetPoses.REBOUND = 0.7 -- studs: a flurry bite's rebound hop back from the face
-PetPoses.READY_BOUNCE = 0.17 -- s: one DashReady bounce
+PetPoses.READY_BOUNCE = 0.17 -- s: half a bob of DashReady (level at every multiple)
 -- a typical pet's paw lines (pose studs from the root: AttackFx.FeetOf measures each model; this when none is given)
 PetPoses.FEET = { Down = 1.3, Front = 0.5, Hind = 0.5 } -- (the Maple Fox, measured)
--- the p at which each hop comes down with a rock (AttackFx kicks the landing dust there): DashIn's nod on the front
--- paws, DashBack's two hops home, DashBite's rebound, DashThorns' hop away. Not the bite's own landing (the hit's
--- impact plays there) nor DashReady's little bounces
-PetPoses.Landings = {
-	DashIn = { 13 / 30 * PetPoses.DASH_RUN },
-	DashBack = { 0.16 / 0.56, 0.35 / 0.56 },
-	DashBite = { 12 / 30 * PetPoses.DASH_RUN },
-	DashThorns = { 0.28 / PetPoses.THORN_DUR },
-}
-local BLEND_H = 0.25 -- studs: a hop's pivot moves from the paw line to the middle over its first BLEND_H of height
-local HOP_MIN = 0.25 -- Melee.Hop under this hops as this (half the shipped hops: a flatter hop lands like a slide)
--- the Bounce in's hop heights (studs at Melee.Hop 0.5; each x max(HOP_MIN, Hop) / 0.5)
-local BH = { In1 = 0.55, In2 = 0.36, Back1 = 0.42, Back2 = 0.32, Rebound = 0.26, Bite = 0.30, Thorn = 0.34, Ready = 0.07 }
-local DASH_HOP = 0.5 -- studs: the default of Config.Battle.Feel.Melee.Hop (the pose stays pure: no Config here)
--- (battle-feel gate) PetPoses.DashHop = the knob's studs (0..3), set by AttackFx.Dash before it schedules a DashIn; nil = DASH_HOP
-PetPoses.DashHop = nil
-local function dashHop()
-	local h = PetPoses.DashHop
-	if type(h) ~= "number" or h ~= h or h == math.huge or h == -math.huge then
-		return DASH_HOP
-	end
-	return math.max(0, math.min(3, h))
-end
--- the Bounce in's hop height scale (Melee.Hop / 0.5, at least HOP_MIN / 0.5)
-local function hopK()
-	return math.max(HOP_MIN, dashHop()) / DASH_HOP
-end
+local BLEND_H = 0.25 -- studs: a jolt's pivot moves from the paw line to the middle over its first BLEND_H of height
 -- (review minor: "evolved pets hop x0.78 heavier", the mock's heavy lanes) the body's weight from Sample's `feet`: its
 -- Hop (AttackFx.FeetOf: EVO_HOP 0.78 for an evolved form), 1 when none is given (finite, 0.25 .. 1.5)
 local function heavyOf(feet)
@@ -299,26 +241,14 @@ local function keys(u, k)
 	return k[#k]
 end
 
--- (Pitch 2 item 5) a ballistic hop of f over u in [t0, t1): along z0 -> z1 (near linear, a little ease at both ends: it
--- leaves and lands moving), up a parabola h studs high, the pitch eased pa -> pb. -> whether u is inside it
-local function hop(f, u, t0, t1, z0, z1, h, pa, pb)
-	if u >= t0 and u < t1 then
-		local q = (u - t0) / (t1 - t0)
-		f.z = z0 + (z1 - z0) * (0.8 * q + 0.2 * smooth(q))
-		f.y = 4 * h * q * (1 - q)
-		f.pitch = pa + (pb - pa) * smooth(q)
-		return true
-	end
-	return false
+-- a number of `feet`
+local function num(feet, key, default)
+	local v = type(feet) == "table" and tonumber(feet[key]) or nil
+	return (v and v == v and math.abs(v) < 1e4) and v or default
 end
-
--- (Pitch 2 item 5) the chomp after a bite (q 0..1 over 0.12 s): the head snaps up and bites down again, then upright
-local CHOMP = { 0, -15, 0.4167, -4, 0.75, -9, 1, 0 }
-
--- (Pitch 2 item 5) on the floor the pivot is the paw line, in the air the middle: blended over the hop's first BLEND_H
--- of height (pawBody)
-local function grounded(f)
-	f.paw = true
+-- world studs -> pose studs
+local function studs(v, feet)
+	return v / math.max(0.05, num(feet, "Scale", 1))
 end
 
 ----------------------------------------------------------------------
@@ -333,49 +263,64 @@ end
 --   lids, still
 local POSES = {}
 
-POSES.Windup = function(f, p, ranged, _, secsIn)
+-- (hc-melee-swoop, owner decision 79) SWOOP, the shapes of the melee attack: they are winged pets, so they fly it. Never on the floor: the
+-- base is the hover (`feet` Hover, pose studs over the floor). ONE rule by body size, `feet` Heft (AttackFx: 0 = a small light pet, 1 = a big
+-- heavy one): a light one drops out of its height in a leaning curve, a heavy one comes in low, flat and straight. `feet` Calm (0 .. 1: it
+-- would fill the picture, BattleController Atk.Room) takes the height and the sway out of either
+local function clampTo(x, a, b)
+	return math.max(a, math.min(b, x))
+end
+local function lerp(a, b, t)
+	return a + (b - a) * t
+end
+local function heftOf(feet)
+	return clampTo(num(feet, "Heft", 0), 0, 1)
+end
+local function calmOf(feet)
+	return clampTo(num(feet, "Calm", 0), 0, 1)
+end
+local function rise(feet) -- up over its hover before the dive
+	return studs(lerp(1.6, 0.6, heftOf(feet)) * (1 - 0.65 * calmOf(feet)), feet)
+end
+local function bank(feet) -- deg: how far it leans into its curve (a slow pet comes home leaning less)
+	return lerp(19, 5, heftOf(feet)) * (1 - 0.5 * calmOf(feet))
+end
+local function nods(feet) -- how much of the dive's pitching a body does: a long one's nose and rump would go into the floor
+	return lerp(1, 0.5, heftOf(feet)) * (1 - 0.5 * calmOf(feet))
+end
+local function pull(feet) -- drawn back
+	return studs(0.6 * (1 - 0.8 * calmOf(feet)), feet)
+end
+-- how far it swings out to the side on its way (seen from behind this is what reads as a curve); `feet` Round: that much more, round its trainer
+local function swing(reach, feet)
+	return studs(clampTo(0.11 * reach * num(feet, "Scale", 1), 0.5, 1.4) * lerp(1, 0.3, heftOf(feet)) * (1 - 0.75 * calmOf(feet)) + num(feet, "Round", 0), feet)
+end
+
+local function perch(f, a, feet) -- risen, drawn back, wings high
+	f.y = rise(feet) * a
+	f.z = pull(feet) * a
+	f.pitch = 15 * nods(feet) * a
+	f.back = -30 * a
+	f.raise = 10 * a
+	f.lift = -8 * a
+	f.fly = true
+end
+
+POSES.Windup = function(f, p, ranged, _, _, feet)
 	local load = PetPoses.WINDUP_LOAD
 	local r = seg(p, load, 1) -- spring up (accelerating: the push-off)
-	local a
-	local lashes = 2
-	if ranged then
-		a = smooth(seg(p, 0, 0.5)) * (1 - r * r) -- gather into the crouch
-		f.y = -CROUCH * a
-		f.z = 0.2 * a
-		f.pitch = 8 * a
-	else
-		-- (Pitch 2 item 5) rocked back onto the hind paws (pitched about the paw line: nothing sinks, nothing slides), a
-		-- tremble while the telegraph is up (0 at both its ends), loaded deeper at WINDUP_LOAD, then back to rest.
-		-- (gate review r0, major 1) its beats run in real seconds: `secsIn` = the pose's length (nil = WINDUP_SECS), so the
-		-- tremble is TREMBLE_HZ however long the wind-up is, and a wind-up under TREMBLE_MIN to its load (the real NPC one:
-		-- 0.25 s on the client) is one eased rock back and load with no tremble (at ~40 Hz it was a jitter)
-		local L = (secsIn and secsIn > 0) and secsIn or WINDUP_SECS
-		local W = load * L -- seconds to the load
-		local t = math.min(p, load) * L
-		local long = W >= PetPoses.TREMBLE_MIN
-		-- (the owner, 2026-11-20: the NPC's wind-up is 0.25 s on the client) a short one is exactly 60 % rock and 40 % load,
-		-- one gather with no frozen stretch between (the fixed 0.12 s rock held 9 deg for 0.06 s of a 0.25 s wind-up)
-		local rockT, deepT = 0.6 * W, 0.4 * W
-		if long then
-			rockT, deepT = math.min(ROCK_T, rockT), math.min(DEEP_T, deepT)
-		end
-		local rk = long and outCubic(seg(t, 0, rockT)) or smooth(seg(t, 0, rockT)) -- (a short one eases in: no snap)
-		local deep = smooth(seg(t, W - deepT, W))
-		local trem = 0
-		if long then
-			local a0, a1 = rockT, W - deepT -- held between the rock and the load
-			trem = TREMBLE * sin(TAU * PetPoses.TREMBLE_HZ * (t - a0)) * smooth(seg(t, a0, a0 + 0.05)) * (1 - smooth(seg(t, a1 - 0.06, a1)))
-		end
-		a = rk * (1 - r * r)
-		f.pitch = (9 * rk + 6 * deep + trem) * (1 - r * r)
-		f.paw = true
-		lashes = math.max(1, floor(W / 0.2 + 0.5)) -- (about 4.4 a second: a short wind-up lashes once, not at 13 Hz)
+	if not ranged then
+		perch(f, smooth(p / load) * (1 - smooth(r)), feet)
+		return
 	end
+	local a = smooth(seg(p, 0, 0.5)) * (1 - r * r) -- gather into the crouch
+	f.y = -CROUCH * a
+	f.z = 0.2 * a
+	f.pitch = 8 * a
 	f.back = WINDUP_BACK * a
 	f.raise = -10 * a
 	f.lift = 30 * a
-	-- the tail lashes before the pounce (melee: whole lashes by the load, level there, so DashIn takes over without a pop)
-	f.sway = 12 * sin(TAU * lashes * (ranged and p or math.min(1, p / load))) * a
+	f.sway = 12 * sin(TAU * 2 * p) * a
 	f.haloY = 0.05 * a -- the halo lags as the body drops
 	f.still = 0.35 * a
 end
@@ -593,140 +538,181 @@ POSES.IdleBattle = function(f, t)
 	end
 end
 
--- (Pitch 2 item 5) the wings snap open into a bite and fold back with the chomp; the tail streams flat while it hops
-local function biteWings(f, p, air)
-	local R = PetPoses.DASH_RUN
-	local wings = outBack(seg(p, R - 0.08, R), 1.70158) * (1 - smooth(seg(p, R + 0.4 * (1 - R), 1)))
-	f.back = f.back - SNAP_OPEN * wings
-	f.raise = f.raise + 6 * wings
-	f.lift = f.lift - 20 * air
-	f.haloTilt = 10 * air
-	f.still = math.max(f.still, 0.6 * math.min(1, wings + air))
+local R = PetPoses.DASH_RUN
+
+-- the wings snap open into the bite and stay open through the chomp
+local function snap(f, p, open, from)
+	local w = outBack(seg(p, from, R), 1.70158) * (1 - smooth(seg(p, R + 0.55 * (1 - R), 1)))
+	f.back = f.back - open * w
+	f.raise = f.raise + 6 * w
+	f.still = math.max(f.still, 0.6 * math.min(1, w))
 end
 
--- (battle-feel T2; Pitch 2 item 5 "Bounce in" A) the melee dash in: from the Windup's load, hop, nod on the front paws,
--- hop-bite onto the target on the hit (DASH_RUN), the chomp, held at the edge (p 1 = exactly (0, 0, -reach), upright)
-POSES.DashIn = function(f, p, _, amp, reachIn, feet)
-	local reach = reachIn or LUNGE * (amp or 1)
-	local R = PetPoses.DASH_RUN
-	local k = hopK() * heavyOf(feet)
-	local u = seg(p, 0, R) -- through Melee.In: hop 0.13 s, nod 0.04, hop-bite 0.13
-	local mid = -0.48 * reach
-	local na, nb = PetPoses.DASH_NOD[1], PetPoses.DASH_NOD[2]
-	if p < R then
-		if not hop(f, u, 0, na, 0, mid, BH.In1 * k, 15, -6) then
-			if u < nb then -- the nod: landed on the front paws, the nose dips and comes up (dust)
-				f.z = mid
-				f.pitch = keys(u, { na, -6, 0.5 * (na + nb), -10, nb, -2 })
-			else
-				hop(f, u, nb, 1, mid, -reach, BH.In2 * k, -2, -15)
-			end
-		end
-	else
-		f.z = -reach
-		f.pitch = keys(seg(p, R, 1), CHOMP)
-	end
-	-- the wind-up's sweep (wings back, tail up, halo lagging) lets go over the first hop
-	local wound = 1 - smooth(seg(u, 0, 0.35))
-	f.back = WINDUP_BACK * wound
-	f.raise = -10 * wound
-	f.lift = 30 * wound
-	f.haloY = 0.05 * wound
-	f.still = 0.35 * wound
-	biteWings(f, p, (p < R) and sin(PI * u) or 0)
-	grounded(f)
+-- the way in by its time: slow off, the end a snap (1.9 x its mean speed into the bite); PetPoses.Way
+local function wayIn(u)
+	return 0.56 * u + 0.44 * u * u * u
 end
 
--- (battle-feel T2; Pitch 2 item 5) the way home: hop back, a rock on the hind paws as it lands, hop home (at BACK_HOME),
--- a rocking settle on the spot; from (0, 0, -reach) at p 0 to rest at p 1
-POSES.DashBack = function(f, p, _, amp, reachIn, feet)
-	local reach = reachIn or LUNGE * (amp or 1)
-	local k = hopK() * heavyOf(feet)
-	local t = p * 0.56 -- the beats in seconds at Melee.Back 0.40 (Dur 0.56)
-	local mid = -0.45 * reach
-	if not hop(f, t, 0, 0.16, -reach, mid, BH.Back1 * k, 0, 9) then
-		if t < 0.19 then -- landed on the hind paws first: rocks back, then level
-			f.z = mid
-			f.pitch = keys(t, { 0.16, 9, 0.175, 12, 0.19, 3 })
-		elseif not hop(f, t, 0.19, 0.35, mid, 0, BH.Back2 * k, 3, 8) then
-			f.pitch = keys(t, { 0.35, 8, 0.41, -5, 0.48, 2, 0.56, 0 }) -- home: the rocking settle
-		end
-	end
-	local air = clamp01(f.y / 0.3)
-	f.back = -20 * air -- wings flare to brake
-	f.raise = 4 * air
-	f.lift = 15 * air
-	f.still = 0.4 * air
-	grounded(f)
-end
-
--- (Pitch 2 item 5) a flurry's bite (no trip home): a rebound hop back, a rock, a hop-bite onto the face on the hit, the
--- chomp; `offIn` = studs behind the face it starts (0 at the face); held at the face (p 1 = (0, 0, -off), upright)
-POSES.DashBite = function(f, p, _, _, offIn, feet)
-	local off = math.max(0, offIn or 0)
-	local R = PetPoses.DASH_RUN
-	local k = hopK() * heavyOf(feet)
-	local rb = math.max(0, PetPoses.REBOUND - off) -- (in place when it already stands that far back)
-	-- through the run: rebound 0.12 s, rock 0.06, hop-bite 0.12 (gate review r0: the rock was 0.03 s, an 8.8 deg snap in
-	-- one 60 fps frame; the strip's rock is 0.06 s: 7 -> 10 deg in 0.02, back to level in 0.04)
+POSES.DashIn = function(f, p, _, _, reach, feet)
+	reach = reach or LUNGE
+	local lift, side, n = num(feet, "Lift", 0), num(feet, "Side", 1), nods(feet)
+	local stoop = -11 - num(feet, "Dip", 0)
 	local u = seg(p, 0, R)
+	f.fly = true
 	if p < R then
-		if not hop(f, u, 0, 12 / 30, 0, rb, BH.Rebound * k, 0, 7) then
-			if u < 18 / 30 then
-				f.z = rb
-				f.pitch = keys(u, { 12 / 30, 7, 14 / 30, 10, 18 / 30, 0 })
-			else
-				hop(f, u, 18 / 30, 1, rb, -off, BH.Bite * k, 0, -15)
-			end
-		end
+		local top, back = rise(feet), pull(feet)
+		local up = lift > top + studs(0.6, feet) -- (a tall enemy: down first, then up at its chest, as a swallow)
+		f.z = back - (back + reach) * wayIn(u)
+		-- a bowl: down out of its height, low over the floor, up into the bite
+		local mid = up and math.max(-studs(0.35, feet), top - studs(2.2, feet)) or math.min(lift, 0) - studs(0.97, feet)
+		f.y = (1 - u) * (1 - u) * top + 2 * u * (1 - u) * mid + u * u * lift
+		f.x = side * swing(reach, feet) * sin(PI * u)
+		-- (nose down into the dive, up to brake; the last beat whips the head down onto the enemy)
+		f.pitch = keys(u, { 0, 15 * n, 0.26, -26 * n, 0.5, -14 * n, 0.8, 15 * n, 1, stoop })
+		f.roll = -side * bank(feet) * keys(u, { 0, 0, 0.28, 1, 0.75, -0.65, 1, 0 })
 	else
-		f.z = -off
-		f.pitch = keys(seg(p, R, 1), CHOMP)
+		-- it hangs on: the teeth go in deeper, then it tears its head up and aside
+		local q = seg(p, R, 1)
+		f.z = -reach
+		f.y = lift
+		f.pitch = keys(q, { 0, stoop, 0.3, stoop - 7, 0.68, 9, 1, 1.5 })
+		f.yaw = -side * 10 * sin(PI * seg(q, 0.25, 1))
+		f.roll = side * 7 * sin(PI * seg(q, 0.25, 1))
+		f.sway = 22 * side * sin(TAU * q)
 	end
-	biteWings(f, p, (p < R) and clamp01(f.y / 0.2) or 0)
-	grounded(f)
+	-- wings high -> folded for the dive -> snapped open to brake
+	local dive = smooth(seg(u, 0.05, 0.3)) * (1 - smooth(seg(p, R * 0.8, R)))
+	local high = 1 - smooth(seg(u, 0, 0.25))
+	f.back = -30 * high + 42 * dive
+	f.raise = 10 * high - 9 * dive
+	f.lift = -8 * high - 14 * dive
+	f.haloTilt = 9 * dive
+	f.still = 0.9 * dive
+	local open = outBack(seg(p, R * 0.8, R), 1.70158) * (1 - 0.5 * smooth(seg(p, R, 1)))
+	f.back = f.back - 42 * open
+	f.raise = f.raise + 9 * open
+	f.still = math.max(f.still, 0.7 * math.min(1, open))
 end
 
--- (Pitch 2 item 5) a Double strike's second chomp at the face: up, the second bite down at DOUBLE_BITE, upright
-POSES.DashDouble = function(f, p)
-	f.pitch = keys(p, { 0, -15, 0.33, -3, PetPoses.DOUBLE_BITE, -17, 1, 0 })
+-- the way home: it pushes off, pulls up in an arc and glides (`feet` Turn: the side it swings to, the other one if not said)
+POSES.DashBack = function(f, p, _, _, reach, feet)
+	reach = reach or LUNGE
+	local lift, side = num(feet, "Lift", 0), num(feet, "Side", 1)
+	local turn = num(feet, "Turn", -side)
+	-- (a quick pet pulls up and turns at the top: it comes home into the height it dives from next)
+	local quick = num(feet, "Quick", 0)
+	local h = heftOf(feet)
+	local arc = studs((quick > 0 and lerp(0.7, 0.5, h) or lerp(1.95, 0.6, h)) * (1 - 0.6 * calmOf(feet)), feet)
+	f.z = -reach * (1 - (0.8 * p + 0.2 * smooth(p))) + quick * pull(feet) * smooth(p)
+	f.y = lift * (1 - smooth(p)) + quick * rise(feet) * smooth(p) + arc * sin(PI * p ^ 0.85)
+	f.x = turn * swing(reach, feet) * sin(PI * p)
+	f.pitch = keys(p, { 0, 1.5, 0.2, 18 * nods(feet), 0.6, 9 * nods(feet), 1, 2 + (15 * nods(feet) - 9) * quick })
+	f.roll = -turn * bank(feet) * (0.6 + 0.4 * quick) * keys(p, { 0, 0, 0.3, 0.75, 0.78, -0.45, 1, 0 })
+	-- one long beat of the wings pushes it off, then it glides
+	f.back = (-21 - 10 * sin(PI * p)) * (1 - smooth(seg(p, 0.75, 1)) * 0.6)
+	f.raise = 10 * cos(2 * PI * math.min(1, p * 1.6)) * (1 - 0.5 * p)
+	f.lift = 10 * sin(PI * p)
+	f.still = 0.6 * sin(PI * p)
+	f.fly = true
+end
+
+-- a slow pet at home: soft bobs into its hover (a heavy one sinks once, deeper)
+POSES.DashSettle = function(f, p, _, _, _, feet)
+	local h = heftOf(feet)
+	local e = (1 - p) * (1 - p)
+	local w = sin(TAU * lerp(1.5, 1, h) * p) * e
+	f.y = -studs(lerp(0.32, 0.42, h), feet) * w
+	f.pitch = 2 * (1 - smooth(p)) + 5 * nods(feet) * w
+	f.back = -8 * (1 - smooth(p))
+	f.raise = 5 * w
+	f.fly = true
+end
+
+-- a quick pet's landing at home is the load of its next go
+POSES.DashLoad = function(f, p, _, _, _, feet)
+	local a = smooth(p)
+	perch(f, 1, feet)
+	f.y = f.y + studs(0.18, feet) * sin(PI * p)
+	f.pitch = 15 * nods(feet) - 7 * (1 - a)
+	f.back = -8 - 22 * a
+end
+
+-- ... and let go when no bite comes
+POSES.DashRelax = function(f, p, _, _, _, feet)
+	perch(f, 1 - smooth(p), feet)
+end
+
+-- the flurry: hovers at the face and pecks
+POSES.DashBite = function(f, p, _, _, off, feet)
+	off = math.max(0, off or 0)
+	local dip, lift, side = num(feet, "Dip", 0), num(feet, "Lift", 0), num(feet, "Side", 1)
+	local n = nods(feet)
+	local u = seg(p, 0, R)
+	local rb = math.max(0, studs(1.3, feet) - off)
+	if p < R then
+		f.z = (u < 0.5) and rb * smooth(u / 0.5) or rb - (rb + off) * seg(u, 0.5, 1) ^ 1.7
+		f.y = lift + studs(0.55 * n, feet) * sin(PI * u)
+		f.x = side * studs(0.4 * n, feet) * sin(PI * u)
+		f.pitch = keys(u, { 0, 0, 0.45, 16 * n, 1, -11 - dip })
+		f.roll = -side * 12 * n * sin(PI * u)
+	else
+		local q = seg(p, R, 1)
+		f.z = -off
+		f.y = lift
+		f.pitch = keys(q, { 0, -11 - dip, 0.3, -17 - dip, 0.65, 4, 1, 0 })
+	end
+	f.back = -18
+	snap(f, p, 20, R * 0.8)
+	f.fly = true
+end
+
+-- a Double strike's second chomp where it hangs: up, the second bite down at DOUBLE_BITE, level
+POSES.DashDouble = function(f, p, _, _, _, feet)
+	local stoop = -11 - num(feet, "Dip", 0)
+	f.fly = true
+	f.y = num(feet, "Lift", 0)
+	f.pitch = keys(p, { 0, stoop, 0.33, stoop + 14, PetPoses.DOUBLE_BITE, stoop - 3, 1, 0 })
 	local w = (p < 1) and sin(PI * p) or 0 -- (exactly 0 at rest: sin(pi) leaves a crumb)
 	f.back = -SNAP_OPEN * 0.5 * w
 	f.raise = 4 * w
 	f.still = 0.5 * w
-	grounded(f)
 end
 
--- (Pitch 2 item 5) a bite on a Thorns shield: the prick snaps the head back (rocked onto the hind paws, eyes shut), a hop
--- away `back` studs (nil = THORN_BACK), a rock as it lands; held there (p 1 = (0, 0, +back), upright)
+-- a bite on a Thorns shield: the prick snaps the head back (eyes shut), it flutters away `back` studs (nil = THORN_BACK); held there
 POSES.DashThorns = function(f, p, _, _, backIn, feet)
 	local back = math.max(0, backIn or PetPoses.THORN_BACK)
 	local t = p * PetPoses.THORN_DUR
-	if t < 0.12 then
-		f.pitch = keys(t, { 0, -15, 0.05, 14, 0.12, 8 })
-	elseif not hop(f, t, 0.12, 0.28, 0, back, BH.Thorn * hopK() * heavyOf(feet), 8, 6) then
-		f.z = back
-		f.pitch = keys(t, { 0.28, 6, 0.31, 9, 0.34, 0 })
-	end
+	f.y = num(feet, "Lift", 0) + studs(0.35, feet) * sin(PI * seg(t, 0.06, PetPoses.THORN_DUR))
+	f.z = back * smooth(seg(t, 0.06, 0.28))
+	f.fly = true
+	f.pitch = keys(t, { 0, -11 - num(feet, "Dip", 0), 0.05, 16, 0.2, 9, PetPoses.THORN_DUR, 0 })
 	local env = (t < 0.24) and sin(PI * t / 0.24) or 0
 	f.raise = -15 * env -- wings clamp down, the tail tucks (the sting)
 	f.lift = -30 * env
 	f.haloTilt = 12 * env
 	f.lids = (t >= 0.02 and t < 0.14) and 1 or 0
 	f.still = 0.6 * env
-	grounded(f)
 end
 
--- (Pitch 2 item 5) ready on the spot between a flurry's bites (t = seconds): little hops, a rock with each, on the floor
--- and level at every multiple of READY_BOUNCE
-POSES.DashReady = function(f, t)
+-- between a flurry's bites (t = seconds): it hangs at the face, a soft bob, level at every multiple of READY_BOUNCE
+POSES.DashReady = function(f, t, _, _, _, feet)
 	local b = PetPoses.READY_BOUNCE
-	local s = sin(PI * t / b)
-	f.y = BH.Ready * hopK() * math.abs(s)
-	f.pitch = 1.5 * s
-	f.lift = 10 * math.abs(s)
-	f.still = 0.3
-	grounded(f)
+	f.y = num(feet, "Lift", 0) + studs(0.12, feet) * sin(PI * t / b)
+	f.back = -14
+	f.raise = 5 * sin(TAU * t / (1.5 * b))
+	f.still = 0.2
+	f.fly = true
+end
+
+-- how far along its way (0 .. 1) a pose of the dash is at p (AttackFx: the way aside to a target that is not straight ahead)
+function PetPoses.Way(name, p)
+	if name == "DashIn" then
+		local u = seg(p, 0, R)
+		return wayIn(u)
+	elseif name == "DashBack" then
+		return 1 - (0.8 * p + 0.2 * smooth(p))
+	end
+	return 0
 end
 
 ----------------------------------------------------------------------
@@ -738,6 +724,7 @@ local function newFrame()
 		raise = 0, back = 0, lift = 0, sway = 0,
 		haloY = 0, haloTilt = 0, haloSpin = 0, orbitSpin = 0,
 		lids = 0, still = 0,
+		fly = nil, -- (hc-melee-swoop) true = over the floor by `feet` Hover: no part of what it stands on goes into it (flyBody)
 		paw = nil, -- (Pitch 2 item 5) nil = the old turn about the root; true = about the paw line on the floor (pawBody)
 	}
 end
@@ -766,6 +753,23 @@ local function pawBody(f, rot, feet)
 	local lo = math.min((body * Vector3.new(0, -down, hind)).Y, (body * Vector3.new(0, -down, -front)).Y) + down
 	if lo < 0 then
 		body = CFrame.new(0, -lo, 0) * body
+	end
+	return body
+end
+
+-- (hc-melee-swoop) a flying body: turned about its middle, and lifted when a corner of its underside would go into the floor (Hover under
+-- the lowest point at rest; `feet` Wide = half its width)
+local function flyBody(f, rot, feet)
+	local body = CFrame.new(f.x, f.y, f.z) * rot
+	local hover = num(feet, "Hover", nil)
+	if hover then
+		local down, front, hind, wide = footOf(feet, "Down"), footOf(feet, "Front"), footOf(feet, "Hind"), 0.7 * num(feet, "Wide", 0)
+		local r, l = body.RightVector.Y, body.LookVector.Y
+		local lo = body.Y - down * body.UpVector.Y - math.abs(r) * wide + math.min(front * l, -hind * l) + down
+		local least = 0.05 * hover - hover
+		if lo < least then
+			body = CFrame.new(0, least - lo, 0) * body
+		end
 	end
 	return body
 end
@@ -819,7 +823,7 @@ function PetPoses.Sample(name, p, ranged, amp, reach, feet)
 	local raise, back = rad(f.raise), rad(f.back)
 	local rot = CFrame.fromEulerAnglesYXZ(rad(f.pitch), rad(f.yaw), rad(f.roll))
 	return {
-		Body = f.paw and pawBody(f, rot, feet) or (CFrame.new(f.x, f.y, f.z) * rot),
+		Body = f.paw and pawBody(f, rot, feet) or (f.fly and flyBody(f, rot, feet)) or (CFrame.new(f.x, f.y, f.z) * rot),
 		Groups = {
 			wing = CFrame.Angles(0, back, -raise),
 			cloud = CFrame.Angles(0, 0.3 * back, -0.3 * raise), -- Stormfang's cloud halves: a mild echo, they never spread

@@ -5,10 +5,10 @@
 --                          name (an exception goes on the scan's own list, with its reason)
 --                          (a gui made in code with nothing set is Global in the engine: a child whose ZIndex is under its
 --                          parent's is painted BEHIND the parent, so a stone card covered its own words)
---   hc_pb1_home_signs      (server, booted) a real home (HomeBuilder) with a pad in every state (Build, Upgrade, Locked,
---                          Prestige), the station signs (farm, Food Bowl, Food Machine at every level), the closed bed sign and
+--   hc_pb1_home_signs      (server, booted) a real home (HomeBuilder; its pad signs went with the buy plates, hc-homepads):
+--                          the station signs (farm, Food Bowl, Food Machine at every level), the closed bed sign and
 --                          the FREE HOME board: no word and no pixel icon is painted behind something opaque, under the gui's
---                          own ZIndexBehavior; every pad sign shows its name, its icon and its second line
+--                          own ZIndexBehavior
 --   hc_pb1_world_signs     (server, booted) the same of every sign of the built world (lobby, gates, Storm Altar, arena with a
 --                          raid / a countdown on its boards, dungeon, NPCs) and of the signs built on demand (the podium tag, the
 --                          stand-in portal card and its countdown face, the altar's two PLAZA signs, the obby courses, DOWNED)
@@ -280,7 +280,7 @@ function serverPart.home(S, K)
 
 	S.hc_pb1_home_signs = guarded("hc_pb1_home_signs", function()
 		local HB, TC = server("Services/HomeBuilder"), shared("TycoonCatalog")
-		if not T.check(HB and TC and type(HB.SetPads) == "function" and type(TC.AvailablePads) == "function", "home signs: (setup) HomeBuilder and TycoonCatalog") then
+		if not T.check(HB and TC and type(HB.BuildHome) == "function", "home signs: (setup) HomeBuilder and TycoonCatalog") then
 			return
 		end
 		-- the free plot's board
@@ -290,9 +290,8 @@ function serverPart.home(S, K)
 		report("home signs: a free plot", bad, n)
 		freeRoot:Destroy()
 
-		-- four yards: a new home (Build), every station at level 1 (Upgrade and Locked), a Villa with empty places (Build beside
-		-- Upgrade, as the owner's yard), the top home (Prestige)
-		local spot, home, root = privatePlot(94, CFrame.new(-5600, 300, -4000))
+		-- four yards: a new home, every station at level 1, a Villa with empty places (as the owner's yard), the top home
+		local spot, _, root = privatePlot(94, CFrame.new(-5600, 300, -4000))
 		local fresh, low, high = { Stations = {}, Prestige = 0 }, { Stations = {}, Prestige = 0 }, { Stations = {}, Prestige = 0 }
 		local villa = { Stations = { House = 2, Press1 = 1, Collector = 1, Garden = 1 }, Prestige = 0 }
 		for _, def in ipairs(TC.Stations or {}) do
@@ -302,33 +301,12 @@ function serverPart.home(S, K)
 			end
 		end
 		fresh.Stations.House = low.Stations.House
-		local states, shown, blank = {}, 0, {}
 		for _, yard in ipairs({ { "new", fresh }, { "level 1", low }, { "Villa", villa }, { "top", high } }) do
 			HB.BuildHome(spot, yard[2])
-			local pads = TC.AvailablePads(yard[2])
-			HB.SetPads(spot, pads)
 			K.advance(0.1)
 			bad, n, names = sweep(root)
-			report("home signs: the " .. yard[1] .. " home (pad signs, station signs, bed signs)", bad, n)
-			local folder = home and home:FindFirstChild("Pads")
-			for _, pad in ipairs(pads) do
-				local locked = pad.Locked ~= nil and pad.Locked ~= ""
-				local state = (pad.Prestige or pad.StationId == "Prestige") and "Prestige" or (locked and "Locked") or ((tonumber(pad.Level) or 0) <= 0 and "Build") or "Upgrade"
-				states[state] = (states[state] or 0) + 1
-				local m = folder and folder:FindFirstChild("Pad_" .. pad.StationId)
-				local gui = m and m:FindFirstChild("PadSign", true)
-				shown = shown + 1
-				local hits = gui and hidden(gui) or {}
-				local name = gui and gui:FindFirstChild("NameLabel", true)
-				if not (name and name.Text ~= "") or #hits > 0 then
-					blank[#blank + 1] = fmt("%s (%s): %s", pad.StationId, state, gui and #hits .. " of its words / icons hidden" or "no PadSign")
-				end
-			end
+			report("home signs: the " .. yard[1] .. " home (station signs, bed signs)", bad, n)
 		end
-		T.check((states.Build or 0) >= 3 and (states.Upgrade or 0) >= 3 and (states.Locked or 0) >= 1 and (states.Prestige or 0) >= 1,
-			"home signs: (setup) pads in every state (Build, Upgrade, Locked, Prestige)",
-			fmt("Build %d, Upgrade %d, Locked %d, Prestige %d", states.Build or 0, states.Upgrade or 0, states.Locked or 0, states.Prestige or 0))
-		T.check(#blank == 0, fmt("home signs: every pad sign shows its name, icon and second line (%d signs)", shown), table.concat(blank, "; "):sub(1, 1600))
 		root:Destroy()
 
 		-- the station models' signs on their own (the farm, the bowl, the closed beds, the Food Machine at every level)

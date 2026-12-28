@@ -4,21 +4,11 @@
 -- 05_melee_motion_optA.gif and its timing strip on 05_melee_motion_sheet.png). The owner: "the dash back was ugly, the
 -- wind-up looked wrong, it slid with no steps". Loaded by tools/smoke.py in BOTH worlds (ARGS.context picks the half).
 -- Server world, pure (PetPoses only):
---   melee_bounce_timing      the shapes on the strip's beats at the shipped knobs (Melee.In 0.30 / Bite 0.08 / Hold 0.12 /
---                            Back 0.40, HIT_STOP 0.05): the melee Windup rocks back about the hind paws and is loaded
---                            (15 deg) at WINDUP_LOAD, DashIn starts from exactly that body; hop to 48 % of the gap (0.13 s),
---                            a nod on the front paws (0.04 s), a hop-bite landing on the face at DASH_RUN (the hit), the
---                            chomp (0.12 s: up, then down again), held upright at the face; DashBack (0.56 s): a hop back to
---                            45 % (0.16 s), a rock on the hind paws (0.03 s), a hop home (0.16 s) at BACK_HOME, a rocking
---                            settle, exactly at rest at p 1; the flurry's DashBite (rebound 0.7 back, rock, hop-bite on the
---                            hit), DashDouble (second bite at DOUBLE_BITE), DashThorns (head back, hop away), DashReady (on
---                            the floor and level every READY_BOUNCE). Every pose, on five sets of paw lines and two gaps:
---                            no paw ever under the floor and no paw on the floor ever moves along it (no slide); Melee.Hop 0
---                            still hops; the ranged Windup is unchanged. (gate review r0) the Windup in real seconds: the
---                            real NPC wind-up (0.15 s to the load) one eased rock and load, no tremble, <= 3 deg a 60 fps
---                            frame; a long one trembles at TREMBLE_HZ whatever its length; the rebound rock lasts 0.06 s.
---                            (r1, the owner 2026-11-20) the NPC's 0.25 s wind-up is one load-up gather (60 / 40, nothing
---                            held, a gentle start); (review minor) an evolved pet (feet Hop 0.78) hops 0.78 x as high
+--   melee_swoop_timing       (hc-melee-swoop, owner decision 79: Swoop is the one melee look; it was melee_bounce_timing, the "Bounce in") the
+--                            shapes at the shipped knobs: the Windup rises and draws back, the dive starts from exactly that body, comes down
+--                            in a bowl and up into the bite at DASH_RUN, quicker and quicker; the chomp; the way home into its rest (slow) or
+--                            its next load (quick), no pop between two poses; the flurry's pieces; one rule by body size; no corner of any
+--                            body ever in the floor; the ranged Windup unchanged
 --   hurt_never_under_floor   (r1) the bitten pet of the approved mock: the Hurt is one rigid body pivoted on the paw lines
 --                            (no paw under the floor on six paw sets, nothing slides), knocked back ~0.38 with a small
 --                            jolt, the head snapped back, a springy rock, settled; an evolved body moves 0.78 x as far;
@@ -29,28 +19,14 @@
 --   melee_windup_lands       (look review r3, major) a real BattleSim at the server's 0.1 s step: every NPC Windup's `at`
 --                            is the step its Hit lands on (r1(t + 0.45) rounded down on ~half the steps: 0.10 s early)
 -- Client world (AttackFx on a fake clock, real PetBuilder pets: base Maple Fox, evolved Aurora Fox):
---   client_feel_bounce_timing  AttackFx.FeetOf measures each model's paw lines; an NPC's bite (Windup 0.50 s before the hit,
---                            the server's step; look review r3: the gather lasts 0.25 s, at rest before it):
---                            the wind-up to the run, the hit frame on the hit's time, the hit stop, the way home from
---                            bk, the pose over and the pet exactly on its spot; the fast tempo (3 bites 0.5 s apart, the
---                            2nd a Double strike, the 3rd on a Thorns shield): no trip home between bites, every hit frame
---                            on its time, the second chomp's bite at DashTwist's time (land + 0.14), the Thorns hop away
---                            and the ready bounce, home from the last bite + FlurryBelow, exactly on its spot; no slide and
---                            no paw under the floor on the whole timeline, base and evolved. (gate review r0) the NPC's
---                            0.15 s wind-up smooth at 60 fps; the front-most point bites only a little into the target
---                            (evolved: its head past its paws); a fighter's dash (its Hit Melee.In before the landing)
---                            rocks back for FIGHTER_WIND first, the hit still on its time, home on its spot. (r1) the NPC's
---                            run starts Melee.In - FIGHTER_WIND before the hit (its wind-up 0.25 s); the chomp lasts 0.12 s
---                            for the NPC and the fighter; at the fast tempo bite 2's rebound leaves at hit 1 + 0.15, bite 3's
---                            after the Double strike's second chomp; FeetOf's Hop (evolved 0.78) and the lower drawn hop;
---                            the bite's Hit flinches the bear with its own paw lines, held through the hit stop, knocked
---                            back, never under the floor, back on its spot. (look review r2) home on the mock's beat (the
---                            hit + 0.67), the fast tempo's bites stack like the mock's; the nod >= 2 frames at 60 fps in
---                            the 0.20 s run; the chomp goes straight into the hop back (no level hold)
---   client_feel_bounce_dust  the landing dust (the spec: "lands on its front paws with dust", "each landing with a rock and
---                            dust"): a puff on the frame of each hop landing (the nod, the hops home, a flurry's rebounds,
---                            the Thorns hop away), none on the bite's landing nor the ready bounces; on the floor under
---                            the paws along the run; the kits pooled again after; none on Low
+--   client_feel_swoop_timing  AttackFx.FeetOf measures each model's paw lines; an NPC's bite (Windup 0.50 s before the hit, the server's
+--                            step): it gathers 0.20 s, all of Melee.In is its dive; the mouth on the face on the hit's time, held through the
+--                            hit stop, the 0.12 s chomp straight into the way home, home by Melee.Back, at rest on its spot; a fighter's (its
+--                            Hit Melee.In before the landing) gathers FIRST_WIND, then dives; the fast tempo (3 bites 0.5 s apart, the 2nd a
+--                            Double strike, the 3rd on a Thorns shield): no trip home, every bite on its time, home from the last + FlurryBelow;
+--                            never in the floor, base and evolved; the bitten bear: its own paw lines, held through the hit stop, knocked back
+--                            by the bite's power on the mock's curve, stacked at the fast tempo, back on its spot
+--   client_feel_swoop_gust   one gust of air a dive, on its take-off, on the floor under the pet; none on Low; the kits pooled again after
 --   client_feel_bounce_battle  BattleController + a real BattleSim: an NPC bear's 1st bite carries a Double strike, its 2nd a
 --                            Thorns hit (the server's event shapes): AttackFx.DashTwist runs for both, the DoubleHit sparks
 --                            are due on the second chomp, the Thorns bolt on the bite, the bear plays DashDouble and
@@ -140,27 +116,24 @@ local function serverScenarios()
 		return ok2 and type(mod) == "table" and mod or nil
 	end
 
-	S.melee_bounce_timing = guarded("melee_bounce_timing", function()
+	S.melee_swoop_timing = guarded("melee_swoop_timing", function()
 		local P = shared("PetPoses")
-		if not T.check(P ~= nil and type(P.Sample) == "function", "melee bounce: shared/PetPoses loads") then
+		if not T.check(P ~= nil and type(P.Sample) == "function", "melee swoop: shared/PetPoses loads") then
 			return
 		end
 		local has = {}
 		for _, n in ipairs(P.Names or {}) do
 			has[n] = true
 		end
-		T.check(has.DashIn and has.DashBack and has.DashBite and has.DashDouble and has.DashThorns and has.DashReady
+		T.check(has.DashIn and has.DashBack and has.DashSettle and has.DashLoad and has.DashRelax and has.DashBite and has.DashDouble and has.DashThorns and has.DashReady
 			and (P.Loops or {}).DashReady == true and (P.Holds or {}).DashBite == true and (P.Holds or {}).DashThorns == true,
-			"melee bounce: PetPoses has DashIn, DashBack, DashBite, DashDouble, DashThorns (holds) and DashReady (loops)")
+			"melee swoop: PetPoses has the dive (DashIn), the way home (DashBack, DashSettle / DashLoad, DashRelax) and the flurry's (DashBite, DashDouble, DashThorns, DashReady)")
 		local R, LOAD = P.DASH_RUN, P.WINDUP_LOAD
-		if not T.check(type(R) == "number" and abs(R - 5 / 7) < 1e-9 and LOAD == 0.82 and P.BACK_POSE == 1.4 and P.BACK_HOME == 0.625
-			and P.DOUBLE_DUR == 0.15 and P.DOUBLE_BITE == 0.6 and P.THORN_DUR == 0.34 and P.THORN_BACK == 1.3 and P.REBOUND == 0.7
-			and P.READY_BOUNCE == 0.17 and type(P.FEET) == "table",
-			fmt("melee bounce: the beats are PetPoses' (DASH_RUN 5/7, WINDUP_LOAD 0.82, BACK_POSE 1.4, BACK_HOME 0.625, DOUBLE 0.15 / 0.6, THORN 0.34 / 1.3, REBOUND 0.7, READY_BOUNCE 0.17; DASH_RUN %s)", tostring(R))) then
+		if not T.check(type(R) == "number" and abs(R - 5 / 7) < 1e-9 and LOAD == 0.82 and P.DOUBLE_DUR == 0.15 and P.DOUBLE_BITE == 0.6 and P.THORN_DUR == 0.34
+			and P.THORN_BACK == 1.3 and P.READY_BOUNCE == 0.17 and type(P.FEET) == "table" and P.Look == nil and P.Landings == nil and P.BACK_POSE == nil and P.DASH_NOD == nil,
+			fmt("melee swoop: the beats are PetPoses' (DASH_RUN 5/7, WINDUP_LOAD 0.82, DOUBLE 0.15 / 0.6, THORN 0.34 / 1.3, READY_BOUNCE 0.17; DASH_RUN %s); one look, no knob, none of the old hops' beats", tostring(R))) then
 			return
 		end
-		local keepHop = P.DashHop
-		P.DashHop = nil
 		local reach = 9.7
 		local function smp(name, p, r, feet, ranged)
 			return P.Sample(name, p, ranged == true, 1, r, feet)
@@ -169,316 +142,180 @@ local function serverScenarios()
 			return s.Body.Position
 		end
 		local function pitchOf(s)
-			local lv = s.Body.LookVector -- the pet faces -Z: + = nose up
-			return math.deg(math.asin(math.max(-1, math.min(1, lv.Y))))
+			return math.deg(math.asin(math.max(-1, math.min(1, s.Body.LookVector.Y)))) -- (the pet faces -Z: + = nose up)
 		end
-		local function same(a, b, eps)
+		local function rollOf(s)
+			return math.deg(math.asin(math.max(-1, math.min(1, s.Body.RightVector.Y))))
+		end
+		local function same(a, b, eps, deg)
 			eps = eps or 1e-6
-			local d = a:Inverse() * b
-			local _, ang = d:ToAxisAngle()
-			return (a.Position - b.Position).Magnitude < eps and abs(ang) < eps * 10
+			local _, ang = (a:Inverse() * b):ToAxisAngle()
+			return (a.Position - b.Position).Magnitude < eps and abs(ang) < (deg and math.rad(deg) or eps * 10)
 		end
-		local typical = P.FEET
-
-		-- (a) the wind-up: rocked back about the hind paws, loaded 15 deg at WINDUP_LOAD; DashIn starts from that body
-		local w = smp("Windup", LOAD, nil, typical)
-		local h, f, hh, fh = paws(w.Body, typical)
-		T.check(abs(pitchOf(w) - 15) < 0.2 and abs(hh) < 1e-6 and fh > 0.1,
-			fmt("melee bounce: the Windup is loaded at WINDUP_LOAD: nose up %.1f deg (15), rocked on its hind paws (hind %.3f on the floor, front %.3f up)", pitchOf(w), hh, fh))
-		local wHalf = smp("Windup", 0.6, nil, typical) -- (BattleController's held wind-up)
-		T.check(pitchOf(wHalf) > 7 and abs(paws(wHalf.Body, typical).Y + typical.Down) < 1e-6 and abs(pos(wHalf).Y) < 0.5,
-			fmt("melee bounce: the held Windup (p 0.6) rocks back %.1f deg on the hind paws, no crouch into the floor", pitchOf(wHalf)))
-		T.check(same(smp("Windup", 1, nil, typical).Body, CFrame.new()) and same(smp("Windup", 0, nil, typical).Body, CFrame.new()),
-			"melee bounce: the melee Windup is exactly at rest at p 0 and p 1 (the Strike path's push-off)")
-		T.check(same(smp("DashIn", 0, reach, typical).Body, w.Body, 1e-5),
-			"melee bounce: DashIn starts from exactly the Windup's loaded body (no pop when the run starts)")
-		-- (a2) (gate review r0, major 1: the strip's 0.45 s wind-up ran in the real 0.15 s, the NPC's Windup comes 0.45 s
-		-- before the hit and Melee.In 0.30 of it is the run; its 3 tremble cycles shook at ~40 Hz, a jitter at 60 fps, and the
-		-- 9 deg rock was a 0.05 s snap) the melee Windup reads its length in seconds (Sample's `reach` = the pose's Dur): a
-		-- wind-up of 0.15 s to its load is one eased rock back and load (no tremble: under TREMBLE_MIN), never back down, no
-		-- 60 fps frame over 3 deg, 15 deg at the load
-		local function windPitches(toLoad, fps)
-			local L = toLoad / LOAD
-			local out = {}
-			for i = 0, floor(toLoad * fps + 1e-6) do
-				out[#out + 1] = pitchOf(smp("Windup", i / fps / L, L, typical))
+		-- the paw lines and what AttackFx adds to them, for a light (heft 0) and a heavy pet (1)
+		local function made(o)
+			local f = { Down = 1.3, Front = 0.5, Hind = 0.5, Wide = 0.9, Scale = 1.3, Tall = 3.9, Hover = 0.55 / 1.3, Heft = 0, Calm = 0, Side = 1, Dip = 0, Lift = 0, Quick = 0 }
+			for k, v in pairs(o or {}) do
+				f[k] = v
 			end
-			out[#out + 1] = pitchOf(smp("Windup", LOAD, L, typical))
-			return out
+			return f
 		end
-		local sp = windPitches(0.15, 60)
-		local rises, bigStep, seq = true, 0, {}
-		for i = 2, #sp do
-			rises = rises and sp[i] >= sp[i - 1] - 1e-6
-			bigStep = max(bigStep, abs(sp[i] - sp[i - 1]))
+		local light, heavy = made(), made({ Down = 1.6, Front = 0.9, Hind = 1.0, Wide = 1.4, Heft = 1 })
+
+		-- (a) the wind-up: it rises over its place and draws back, nose up; DashIn starts from that body; at rest at both its ends
+		for _, f in ipairs({ light, heavy }) do
+			local w = smp("Windup", LOAD, nil, f)
+			T.check(pos(w).Y > 0.3 and pos(w).Z > 0.2 and pitchOf(w) > 5 and same(smp("Windup", 0, nil, f).Body, CFrame.new()) and same(smp("Windup", 1, nil, f).Body, CFrame.new()),
+				fmt("melee swoop: heft %d: the Windup rises %.2f, draws %.2f back, nose up %.0f deg at its load, at rest at both ends", f.Heft, pos(w).Y, pos(w).Z, pitchOf(w)))
+			T.check(same(smp("DashIn", 0, reach, f).Body, w.Body, 1e-5), fmt("melee swoop: heft %d: the dive starts from exactly the Windup's loaded body", f.Heft))
+			local up, big, last = true, 0, nil
+			for i = 0, 12 do -- (the computer pet's 0.20 s at 60 fps)
+				local v = pitchOf(smp("Windup", LOAD * i / 12, nil, f))
+				up, big = up and (last == nil or v >= last - 1e-6), last and max(big, abs(v - last)) or 0
+				last = v
+			end
+			T.check(up and big <= 3, fmt("melee swoop: heft %d: ... one eased gather, never back down, %.1f deg a 60 fps frame at most", f.Heft, big))
 		end
-		for i = 1, #sp do
-			seq[i] = fmt("%.1f", sp[i])
+
+		-- (b) the dive: always toward the enemy, the bite exactly at DASH_RUN at (0, Lift, -reach), its end quicker than its mean; down out of
+		-- its height, low, up into the bite; the head whips down in the last beat
+		for _, f in ipairs({ light, heavy, made({ Lift = 2.5 }), made({ Heft = 1, Lift = 3 }) }) do
+			local hit, held = smp("DashIn", R, reach, f), smp("DashIn", 1, reach, f)
+			T.check((pos(hit) - Vector3.new(0, f.Lift, -reach)).Magnitude < 1e-6 and (pos(held) - Vector3.new(0, f.Lift, -reach)).Magnitude < 1e-6 and abs(pitchOf(held)) < 4,
+				fmt("melee swoop: heft %d, lift %.1f: the mouth is on the enemy at DASH_RUN and stays there through the chomp (%s)", f.Heft, f.Lift, tostring(pos(hit))))
+			local fwd, low, top, prev, lastS, all, late = true, huge, -huge, nil, 0, 0, 0
+			for i = 0, 100 do
+				local q = pos(smp("DashIn", R * i / 100, reach, f))
+				fwd = fwd and (prev == nil or q.Z <= prev.Z + 1e-9)
+				low, top = min(low, q.Y), max(top, q.Y)
+				lastS = prev and (q - prev).Magnitude or 0
+				all, late = all + lastS, late + (i > 80 and lastS or 0)
+				prev = q
+			end
+			local k = (late / 20) / (all / 100)
+			T.check(fwd and k >= 1.25, fmt("melee swoop: heft %d, lift %.1f: it only flies forward and its last fifth is %.2f x as quick as the whole (1.25)", f.Heft, f.Lift, k))
+			T.check(low < min(pos(smp("DashIn", 0, reach, f)).Y, f.Lift) + 1e-6 and top <= max(pos(smp("DashIn", 0, reach, f)).Y, f.Lift) + 0.02,
+				fmt("melee swoop: heft %d, lift %.1f: a bowl: from %.2f down to %.2f, up to the bite", f.Heft, f.Lift, pos(smp("DashIn", 0, reach, f)).Y, low))
+			T.check(pitchOf(hit) < -10 and pitchOf(smp("DashIn", 0.8 * R, reach, f)) > 5, fmt("melee swoop: heft %d: the head whips down into the bite (%.0f to %.0f deg)", f.Heft, pitchOf(smp("DashIn", 0.8 * R, reach, f)), pitchOf(hit)))
+			local lo, hi = huge, -huge
+			for i = 0, 40 do
+				local v = pitchOf(smp("DashIn", R + (1 - R) * i / 40, reach, f))
+				lo = min(lo, v)
+				hi = max(hi, v)
+			end
+			T.check(lo < pitchOf(hit) - 4 and hi > 6, fmt("melee swoop: heft %d: the chomp: the teeth go in deeper (%.0f deg), then it tears its head up (%.0f)", f.Heft, lo, hi))
 		end
-		T.check(rises and bigStep <= 3 and abs(sp[#sp] - 15) < 0.2,
-			fmt("melee bounce: the real NPC wind-up (0.15 s to the load) rocks back in one eased move, never back down, steps <= 3 deg a 60 fps frame (%s)", table.concat(seq, " ")))
-		-- a wind-up as long as the strip's (0.45 s to the load) or longer (0.6 s) trembles at TREMBLE_HZ in real seconds
-		-- (about 12.5 Hz, the strip's 13), +-1.4 deg about the 9 deg rock between the rock (0.12 s) and the load (its last 0.07 s)
-		local hzOk, hzSeen = true, {}
-		for _, toLoad in ipairs({ 0.45, 0.6 }) do
-			local L = toLoad / LOAD
-			local crosses, amp, pt, pv, ps = {}, 0, nil, nil, 0
-			local n = 2000
-			for i = 0, n do
-				local t = 0.125 + (toLoad - 0.075 - 0.125) * i / n
-				local v = pitchOf(smp("Windup", t / L, L, typical)) - 9
-				amp = max(amp, abs(v))
-				local sg = (v > 1e-6 and 1) or (v < -1e-6 and -1) or 0
-				if sg ~= 0 then
-					if ps ~= 0 and sg ~= ps then
-						crosses[#crosses + 1] = pt + (t - pt) * pv / (pv - v)
+		T.check(abs(IN / R - IN - 0.12) < 1e-9, fmt("melee swoop: at Melee.In 0.30 the chomp lasts 0.12 s after the hit stop (%.3f)", IN / R - IN))
+
+		-- (c) the way home, no pop where one pose takes over from the other: a slow pet comes to rest, a quick one's landing is its next load
+		for _, f in ipairs({ light, heavy, made({ Lift = 2.5 }), made({ Calm = 1, Turn = 1 }) }) do
+			local q = {}
+			for k, v in pairs(f) do
+				q[k] = v
+			end
+			q.Quick = 1
+			T.check(same(smp("DashBack", 0, reach, f).Body, smp("DashIn", 1, reach, f).Body, 1e-6, 0.5), fmt("melee swoop: heft %d: the way home starts where the chomp ends", f.Heft))
+			T.check(same(smp("DashSettle", 0, nil, f).Body, smp("DashBack", 1, reach, f).Body, 1e-6, 0.5) and same(smp("DashSettle", 1, nil, f).Body, CFrame.new(), 1e-6),
+				fmt("melee swoop: heft %d: a slow pet settles from there, exactly at rest", f.Heft))
+			T.check(same(smp("DashLoad", 0, nil, q).Body, smp("DashBack", 1, reach, q).Body, 1e-6, 0.5) and same(smp("DashIn", 0, reach, q).Body, smp("DashLoad", 1, nil, q).Body, 1e-5, 0.5),
+				fmt("melee swoop: heft %d: a quick pet comes home into its load and dives from it", f.Heft))
+			T.check(same(smp("DashRelax", 0, nil, q).Body, smp("DashLoad", 1, nil, q).Body, 1e-5, 0.5) and same(smp("DashRelax", 1, nil, q).Body, CFrame.new(), 1e-6),
+				fmt("melee swoop: heft %d: ... and lets go when no bite comes", f.Heft))
+		end
+
+		-- (d) one rule by body size: the heavier, the lower, the straighter, the less it leans; a calm place takes height and sway from either
+		local function looks(f)
+			local rise, lean, out = pos(smp("DashIn", 0, reach, f)).Y, 0, 0
+			for _, n in ipairs({ "DashIn", "DashBack" }) do
+				for i = 0, 60 do
+					local s = smp(n, i / 60, reach, f)
+					rise = n == "DashBack" and max(rise, pos(s).Y) or rise
+					if n == "DashBack" or i / 60 < R then
+						lean = max(lean, abs(rollOf(s)))
 					end
-					pt, pv, ps = t, v, sg
+					out = max(out, abs(pos(s).X))
 				end
 			end
-			local hz = #crosses >= 3 and (#crosses - 1) / (2 * (crosses[#crosses] - crosses[1])) or 0
-			hzSeen[#hzSeen + 1] = fmt("%.2f s: %.1f Hz +-%.2f (%d crossings)", toLoad, hz, amp, #crosses)
-			hzOk = hzOk and hz > 11.5 and hz < 13.5 and amp > 1.2 and amp < 1.6
+			return rise, lean, out
 		end
-		T.check(hzOk and P.TREMBLE_HZ ~= nil and P.TREMBLE_MIN ~= nil,
-			fmt("melee bounce: a long wind-up trembles at TREMBLE_HZ in real seconds whatever its length (%s)", table.concat(hzSeen, ", ")))
-		-- (a3) (the owner, 2026-11-20: the wind-up gets 0.25 s, client only: the NPC's run gives FIGHTER_WIND 0.10 of Melee.In
-		-- to it, "a rock back about the hind paws that reads as a load-up, not a flinch") a 0.25 s wind-up to its load (under
-		-- TREMBLE_MIN: no tremble) is one gather: 60 % rocking back, 40 % loading deeper, no held stretch between them (every
-		-- 60 fps frame moves >= 0.1 deg; the fixed 0.12 s rock left a 0.06 s freeze at 9 deg), a gentle start (a flinch snaps
-		-- back first: under 30 % of the load at a fifth of it), never back down, at most 2.5 deg a 60 fps frame, 15 deg loaded
-		do
-			local L25 = 0.25 / LOAD
-			local lp, lSeq = {}, {}
-			for i = 0, 15 do
-				lp[#lp + 1] = pitchOf(smp("Windup", (i / 60) / L25, L25, typical))
-				lSeq[#lSeq + 1] = fmt("%.1f", lp[#lp])
-			end
-			local lRise, lStep, lStill = true, 0, huge
-			for i = 2, #lp do
-				lRise = lRise and lp[i] >= lp[i - 1] - 1e-6
-				lStep = max(lStep, abs(lp[i] - lp[i - 1]))
-				lStill = min(lStill, abs(lp[i] - lp[i - 1]))
-			end
-			local fifth = pitchOf(smp("Windup", 0.05 / L25, L25, typical))
-			local _, _, h25 = paws(smp("Windup", 0.6 * LOAD, L25, typical).Body, typical)
-			T.check(lRise and lStep <= 2.5 and lStill >= 0.1 and fifth < 4.5 and abs(lp[#lp] - 15) < 0.2 and abs(h25) < 1e-6,
-				fmt("melee bounce: the NPC's 0.25 s wind-up is one load-up gather on the hind paws: never back down %s, steps %.2f .. %.2f deg a 60 fps frame (0.1 .. 2.5), %.1f deg at a fifth (< 4.5), %.1f loaded (%s)",
-					tostring(lRise), lStill, lStep, fifth, lp[#lp], table.concat(lSeq, " ")))
+		local mono, prevR, prevL, prevO, seq = true, huge, huge, huge, {}
+		for i = 0, 10 do
+			local r, l, o = looks(made({ Heft = i / 10 }))
+			mono = mono and r <= prevR + 1e-9 and l <= prevL + 1e-9 and o <= prevO + 1e-9
+			prevR, prevL, prevO = r, l, o
+			seq[#seq + 1] = fmt("%.1f/%.0f/%.1f", r, l, o)
 		end
+		local r0, l0, o0 = looks(made())
+		local rc, lc, oc = looks(made({ Calm = 1 }))
+		T.check(mono and l0 >= 15 and prevL <= 7 and prevR <= 0.6 * r0 and prevO <= 0.4 * o0, "melee swoop: from light to heavy the dive rises, leans and swings out less and less (studs / deg / studs)", table.concat(seq, " "))
+		T.check(rc <= 0.5 * r0 and lc <= 0.6 * l0 and oc <= 0.3 * o0, fmt("melee swoop: a calm place: %.2f of %.2f studs up, %.0f of %.0f deg, %.2f of %.2f out", rc, r0, lc, l0, oc, o0))
 
-		-- (b) DashIn's beats: u = the share of Melee.In 0.30 (hop 0.13, nod 0.04, hop-bite 0.13), then the chomp 0.12
-		local function dIn(u)
-			return smp("DashIn", u * R, reach, typical)
+		-- (e) the flurry's pieces
+		local bHit = smp("DashBite", R, 0, light)
+		local far = 0
+		for i = 0, 40 do
+			far = max(far, pos(smp("DashBite", R * i / 40, 0, light)).Z)
 		end
-		local function up(s)
-			return (stand(s.Body, typical))
-		end
-		local function fwd(s)
-			return select(2, stand(s.Body, typical))
-		end
-		local hop1Up = true
-		for i = 1, 25 do
-			hop1Up = hop1Up and up(dIn(i / 26 * 13 / 30)) > 1e-3
-		end
-		local land1 = dIn(13 / 30)
-		T.check(hop1Up and abs(up(land1)) < 1e-4 and abs(fwd(land1) - 0.48 * reach) < 1e-3,
-			fmt("melee bounce: hop 1 over Melee.In 0 .. 0.13 s (in the air all the way), landing at 48 %% of the gap (%.2f of %.2f studs)", fwd(land1), reach))
-		local nodFlat, nodDown = true, false
-		for i = 0, 8 do
-			local s = dIn((13 + 4 * i / 8) / 30)
-			local _, _, _, fh2 = paws(s.Body, typical)
-			nodFlat = nodFlat and abs(fh2) < 1e-4
-			nodDown = nodDown or pitchOf(s) < -8
-		end
-		T.check(nodFlat and nodDown, "melee bounce: the nod (0.13 .. 0.17 s): on its front paws, the nose dips under -8 deg")
-		local biteUp = true
-		for i = 1, 25 do
-			biteUp = biteUp and up(dIn((17 + 13 * i / 26) / 30)) > 1e-3
-		end
-		local hit = smp("DashIn", R, reach, typical)
-		local _, _, _, hitFront = paws(hit.Body, typical)
-		T.check(biteUp and abs(fwd(hit) - reach) < 1e-3 and abs(hitFront) < 1e-4 and pitchOf(hit) < -12,
-			fmt("melee bounce: the hop-bite (0.17 .. 0.30 s) lands its front paws on the face at DASH_RUN, the hit (%.2f of %.2f, nose %.1f deg)", fwd(hit), reach, pitchOf(hit)))
-		-- the chomp: up, then down again, upright at the face; DashIn holds there
-		local hi, lo2, phase = -huge, huge, 0
-		for i = 0, 24 do
-			local pc = pitchOf(smp("DashIn", R + (1 - R) * i / 24, reach, typical))
-			if phase == 0 and pc > hi then
-				hi = pc
-			elseif phase == 0 and pc < hi - 0.5 then
-				phase = 1
-			end
-			if phase == 1 then
-				lo2 = min(lo2, pc)
-			end
-		end
-		local held = smp("DashIn", 1, reach, typical)
-		T.check(hi > -6 and lo2 < -6 and same(held.Body, CFrame.new(0, 0, -reach)),
-			fmt("melee bounce: the chomp (0.12 s): the head snaps up (%.1f) and bites down again (%.1f); DashIn holds upright at (0, 0, -reach)", hi, lo2))
-		-- the timeline at the shipped knobs: DashIn Dur = In / DASH_RUN, so the chomp is 0.12 s (strip 1.05 .. 1.17)
-		T.check(abs(IN / R - IN - 0.12) < 1e-9, fmt("melee bounce: at Melee.In 0.30 the chomp lasts 0.12 s after the hit stop (%.3f)", IN / R - IN))
-
-		-- (c) DashBack: Dur = Back x BACK_POSE = 0.56 s
-		local dur = BACK * P.BACK_POSE
-		T.check(abs(dur - 0.56) < 1e-9, fmt("melee bounce: the way home lasts Melee.Back x 1.4 = 0.56 s (%.3f)", dur))
-		local function dBack(t)
-			return smp("DashBack", t / 0.56, reach, typical)
-		end
-		T.check(same(dBack(0).Body, held.Body), "melee bounce: DashBack starts at the face DashIn holds")
-		local b1Up, b2Up = true, true
-		for i = 1, 15 do
-			b1Up = b1Up and up(dBack(0.16 * i / 16)) > 1e-3
-			b2Up = b2Up and up(dBack(0.19 + 0.16 * i / 16)) > 1e-3
-		end
-		local bl = dBack(0.16)
-		local _, _, blHind = paws(bl.Body, typical)
-		local rocked = 0
-		for i = 0, 6 do
-			rocked = max(rocked, pitchOf(dBack(0.16 + 0.03 * i / 6)))
-		end
-		T.check(b1Up and abs(blHind) < 1e-4 and abs(fwd(bl) - 0.45 * reach) < 1e-3 and rocked > 10,
-			fmt("melee bounce: hop back 1 (0 .. 0.16 s) lands at 45 %% (%.2f) on its hind paws and rocks back (%.1f deg, 0.16 .. 0.19 s)", fwd(bl), rocked))
-		local home = smp("DashBack", P.BACK_HOME, reach, typical)
-		T.check(b2Up and abs(fwd(home)) < 1e-3 and abs(up(home)) < 1e-4, fmt("melee bounce: hop back 2 (0.19 .. 0.35 s) lands home at BACK_HOME (%.4f off its spot)", fwd(home)))
-		local sMin, sMax, sOff = huge, -huge, 0
-		for i = 0, 20 do
-			local s = dBack(0.35 + 0.21 * i / 20)
-			sMin, sMax = min(sMin, pitchOf(s)), max(sMax, pitchOf(s))
-			sOff = max(sOff, select(3, paws(s.Body, typical)) < 1e-4 and abs(select(1, paws(s.Body, typical)).Z - typical.Hind) or 0)
-		end
-		T.check(sMin < -3 and sMax > 5 and sOff < 1e-4 and same(smp("DashBack", 1, reach, typical).Body, CFrame.new()),
-			fmt("melee bounce: the settle (0.35 .. 0.56 s) rocks on the spot (%.1f .. %.1f deg, the hind paws on their spot) and ends exactly at rest", sMin, sMax))
-
-		-- (d) the flurry's pieces
-		-- (gate review r0 minor: the rebound rock is the strip's 0.06 s, so the rebound hop lands at 12 / 30 of the run, was 14 / 30)
-		local reb = -fwd(smp("DashBite", 12 / 30 * R, 0, typical))
-		local bHit = smp("DashBite", R, 0, typical)
-		T.check(abs(reb - P.REBOUND) < 1e-3 and abs(fwd(bHit)) < 1e-3 and same(smp("DashBite", 1, 0, typical).Body, CFrame.new()),
-			fmt("melee bounce: DashBite from the face: a rebound hop 0.7 back (%.2f), the hop-bite on the face at DASH_RUN, held there", reb))
-		local bFar = smp("DashBite", 1, P.THORN_BACK, typical)
-		T.check(same(bFar.Body, CFrame.new(0, 0, -P.THORN_BACK)), "melee bounce: DashBite from 1.3 behind the face (after a Thorns hop) ends on the face")
-		-- (gate review r0 minor: the rebound's rock lasted 0.03 s, an 8.8 deg snap and a root jump inside one 60 fps frame) on
-		-- a 0.30 s run the rock lasts the strip's 0.06 s on the floor, no 60 fps frame turns it over 6.5 deg
-		local runS = IN
-		local rockS, rockStep = 0, 0
-		local nR = 1800
-		for i = 0, nR do
-			local tt = runS * i / nR
-			local s = smp("DashBite", tt / runS * R, 0, typical)
-			if tt < 0.8 * runS and up(s) < 1e-4 and pitchOf(s) > 0.5 then
-				rockS = rockS + runS / nR
-			end
-			if tt + 1 / 60 <= runS and tt > 0.09 and tt < 0.2 then
-				rockStep = max(rockStep, abs(pitchOf(smp("DashBite", (tt + 1 / 60) / runS * R, 0, typical)) - pitchOf(s)))
-			end
-		end
-		T.check(rockS >= 0.05 and rockStep <= 6.5,
-			fmt("melee bounce: DashBite's rebound rock lasts %.3f s on the floor (the strip's 0.06), at most %.1f deg a 60 fps frame (<= 6.5)", rockS, rockStep))
+		T.check(abs(far * 1.3 - 1.3) < 0.02 and pos(bHit).Magnitude < 1e-6 and same(smp("DashBite", 1, 0, light).Body, CFrame.new(), 1e-6), fmt("melee swoop: a fast bite from the face: 1.3 studs back (%.2f), the peck on the face at DASH_RUN, level after", far * 1.3))
+		T.check(same(smp("DashBite", 1, P.THORN_BACK, light).Body, CFrame.new(0, 0, -P.THORN_BACK), 1e-6), "melee swoop: ... from 1.3 behind the face (after a Thorns) it ends on the face")
 		local dLo, dAt = huge, 0
 		for i = 0, 60 do
-			local pc = pitchOf(smp("DashDouble", i / 60, nil, typical))
+			local pc = pitchOf(smp("DashDouble", i / 60, nil, light))
 			if i / 60 > 0.4 and pc < dLo then
 				dLo, dAt = pc, i / 60
 			end
 		end
-		T.check(dLo < -12 and abs(dAt - P.DOUBLE_BITE) < 0.04 and same(smp("DashDouble", 1, nil, typical).Body, CFrame.new()),
-			fmt("melee bounce: DashDouble's second bite lands at DOUBLE_BITE (%.2f, %.1f deg), upright after", dAt, dLo))
-		local th = 0
-		for i = 0, 10 do
-			th = max(th, pitchOf(smp("DashThorns", 0.05 / P.THORN_DUR * i / 10 + 0.05 / P.THORN_DUR * 0.5, nil, typical)))
+		T.check(dLo < -12 and abs(dAt - P.DOUBLE_BITE) < 0.04 and same(smp("DashDouble", 0, nil, light).Body, bHit.Body, 1e-6, 0.5), fmt("melee swoop: DashDouble's second bite lands at DOUBLE_BITE (%.2f, %.1f deg)", dAt, dLo))
+		local th = -huge
+		for i = 0, 20 do
+			th = max(th, pitchOf(smp("DashThorns", i / 20, nil, light)))
 		end
-		T.check(th > 10 and same(smp("DashThorns", 1, nil, typical).Body, CFrame.new(0, 0, P.THORN_BACK)) and smp("DashThorns", 0.2, nil, typical).Lids == 1,
-			fmt("melee bounce: DashThorns: the prick snaps the head back (%.1f deg), eyes shut, a hop away 1.3, held upright there", th))
-		local rFloor = true
+		T.check(th > 10 and same(smp("DashThorns", 0, nil, light).Body, bHit.Body, 1e-6, 0.5) and same(smp("DashThorns", 1, nil, light).Body, CFrame.new(0, 0, P.THORN_BACK), 1e-6) and smp("DashThorns", 0.2, nil, light).Lids == 1,
+			fmt("melee swoop: DashThorns: the prick snaps the head back (%.1f deg), eyes shut, it flutters 1.3 away and hangs there level", th))
+		local level = true
 		for k = 0, 6 do
-			local s = smp("DashReady", k * P.READY_BOUNCE, nil, typical)
-			rFloor = rFloor and same(s.Body, CFrame.new(), 1e-5)
+			level = level and same(smp("DashReady", k * P.READY_BOUNCE, nil, light).Body, CFrame.new(), 1e-5)
 		end
-		local rUp = pos(smp("DashReady", P.READY_BOUNCE / 2, nil, typical)).Y
-		T.check(rFloor and rUp > 0.05 and rUp < 0.1, fmt("melee bounce: DashReady hops %.3f studs, on the floor and level at every READY_BOUNCE", rUp))
+		T.check(level and abs(pos(smp("DashReady", P.READY_BOUNCE / 2, nil, light)).Y * 1.3 - 0.12) < 0.01, "melee swoop: DashReady bobs 0.12 studs, level at every READY_BOUNCE")
 
-		-- (d2) (review minor: "evolved pets hop x0.78 heavier", the mock's heavy lanes: hk 0.78) an evolved pet's paw lines carry
-		-- Hop 0.78 (AttackFx.FeetOf): every hop of the melee motion peaks 0.78 x as high (DashIn's hop and hop-bite, DashBack's
-		-- two hops, a flurry's rebound and hop-bite, the Thorns hop away; PetPoses.Offset: the pose's own move); the ready
-		-- bounce keeps the mock's 0.07
-		do
-			local heavy = { Down = typical.Down, Front = typical.Front, Hind = typical.Hind, Hop = 0.78 }
-			local function peakY(name, a, b, r, feet)
-				local best = 0
-				for i = 0, 200 do
-					best = max(best, P.Offset(name, a + (b - a) * i / 200, false, 1, r, feet).Y)
-				end
-				return best
-			end
-			local hops = {
-				{ "DashIn", 0, 13 / 30 * R, reach }, { "DashIn", 17 / 30 * R, R, reach }, { "DashBack", 0, 0.16 / 0.56, reach },
-				{ "DashBack", 0.19 / 0.56, 0.35 / 0.56, reach }, { "DashBite", 0, 12 / 30 * R, 0 }, { "DashBite", 18 / 30 * R, R, 0 },
-				{ "DashThorns", 0.12 / P.THORN_DUR, 0.28 / P.THORN_DUR, nil },
-			}
-			local hOk, hSeen = true, {}
-			for _, hp in ipairs(hops) do
-				local b0, b1 = peakY(hp[1], hp[2], hp[3], hp[4], typical), peakY(hp[1], hp[2], hp[3], hp[4], heavy)
-				local ratio = b0 > 1e-3 and b1 / b0 or 0
-				hOk = hOk and abs(ratio - 0.78) < 0.01
-				hSeen[#hSeen + 1] = fmt("%s %.2f/%.2f", hp[1], b1, b0)
-			end
-			local rHeavy = pos(smp("DashReady", P.READY_BOUNCE / 2, nil, heavy)).Y
-			T.check(hOk and abs(rHeavy - rUp) < 1e-6,
-				fmt("melee bounce: an evolved pet (feet Hop 0.78) hops 0.78 x as high, the ready bounce unchanged (%s; ready %.3f)", table.concat(hSeen, ", "), rHeavy))
-		end
-
-		-- (e) no slide, no sink: every pose, five sets of paw lines, two gaps, Melee.Hop 0.5 and 0
-		local feetSets = {
-			{ nil, "default" }, { { Down = 1.0, Front = 0.55, Hind = 0.6 }, "typical" }, { { Down = 1.6, Front = 0.9, Hind = 1.0 }, "evolved-size" },
-			{ { Down = 0.6, Front = 0.2, Hind = 0.25 }, "small" }, { { Down = 1.2, Front = 1.4, Hind = 1.3 }, "long" },
-			{ { Down = 1.6, Front = 0.9, Hind = 1.0, Hop = 0.78 }, "evolved heavy" }, -- (review minor: the lower hops land as cleanly)
-		}
-		local worstSink, worstSlide, worstAt = 0, 0, ""
-		local hopTall = true
-		for _, hopKnob in ipairs({ 0.5, 0 }) do
-			P.DashHop = hopKnob
-			for _, fs in ipairs(feetSets) do
-				local feet = fs[1] or P.FEET
-				for _, r in ipairs({ reach, 2.0 }) do
-					local tracks = {
-						{ "Windup", 1, nil }, { "DashIn", 1, r }, { "DashBack", 1, r }, { "DashBite", 1, 0 }, { "DashBite", 1, 1.3 },
-						{ "DashDouble", 1, nil }, { "DashThorns", 1, min(1.3, r / 2) }, { "DashReady", 2.0, nil },
-					}
-					for _, tr in ipairs(tracks) do
-						local bodies = {}
-						local n = 720
-						for i = 0, n do
-							local p = tr[2] * i / n
-							bodies[#bodies + 1] = { Body = P.Sample(tr[1], p, false, 1, tr[3], fs[1]).Body, T = fmt("%.4f", p), Tag = fmt("%s %s gap %.1f hop %.1f", tr[1], fs[2], r, hopKnob) }
-						end
-						local sk, sl, at = walkFeet(bodies, feet)
-						if sk < worstSink then
-							worstSink, worstAt = sk, at
-						end
-						if sl > worstSlide then
-							worstSlide, worstAt = sl, at
+		-- (f) never in the floor, never a pop: every pose, paw sets, sizes, heights, near and far
+		local under, underAt, pop, popAt = 0, "", 0, ""
+		for _, set in ipairs({ {}, { Down = 1.0, Front = 0.55, Hind = 0.6 }, { Down = 1.6, Front = 0.9, Hind = 1.0, Wide = 1.4 }, { Down = 0.6, Front = 0.2, Hind = 0.25, Wide = 0.5 }, { Down = 1.2, Front = 1.4, Hind = 1.3, Wide = 1.2 } }) do
+			for _, heft in ipairs({ 0, 0.5, 1 }) do
+				for _, lift in ipairs({ -0.35, 0, 2 }) do
+					for _, dip in ipairs({ 0, 20 }) do
+						local f = made(set)
+						f.Heft, f.Lift, f.Dip = heft, lift, dip
+						for _, tr in ipairs({ { "Windup" }, { "DashIn", reach }, { "DashIn", 2 }, { "DashBack", reach }, { "DashBack", 2 }, { "DashSettle" }, { "DashLoad" }, { "DashRelax" }, { "DashBite", 0 }, { "DashBite", 1.3 }, { "DashDouble" }, { "DashThorns", 1.3 } }) do
+							local prev = nil
+							for i = 0, 240 do
+								local b = smp(tr[1], i / 240, tr[2], f).Body
+								local lo = huge
+								for sx = -1, 1, 2 do
+									lo = min(lo, (b * Vector3.new(sx * 0.7 * f.Wide, -f.Down, f.Hind)).Y, (b * Vector3.new(sx * 0.7 * f.Wide, -f.Down, -f.Front)).Y)
+								end
+								lo = lo + f.Down + f.Hover -- (over the floor)
+								if -lo > under then
+									under, underAt = -lo, fmt("%s heft %.1f lift %.1f dip %d at %.2f", tr[1], heft, lift, dip, i / 240)
+								end
+								local step = prev and (b.Position - prev.Position).Magnitude or 0
+								if step > pop then
+									pop, popAt = step, fmt("%s heft %.1f lift %.1f at %.2f", tr[1], heft, lift, i / 240)
+								end
+								prev = b
+							end
 						end
 					end
 				end
 			end
-			if hopKnob == 0 then
-				local peak = 0
-				for i = 0, 100 do
-					peak = max(peak, P.Sample("DashIn", i / 100 * 13 / 30 * R, false, 1, reach).Body.Position.Y)
-				end
-				hopTall = peak > 0.1
-			end
 		end
-		P.DashHop = keepHop
-		T.check(worstSink > -1e-5, fmt("melee bounce: no paw ever under the floor (every pose, 6 paw sets, gaps 9.7 / 2, Hop 0.5 / 0: lowest %.5f)", worstSink), worstAt)
-		T.check(worstSlide < 1e-4, fmt("melee bounce: no slide: a paw on the floor never moves along it (worst %.5f studs a frame)", worstSlide), worstAt)
-		T.check(hopTall, "melee bounce: Melee.Hop 0 still hops (a hop never becomes a slide)")
+		T.check(under <= 1e-4, fmt("melee swoop: no corner of the body it stands on ever goes into the floor (every pose, 5 paw sets, 3 sizes, 3 heights; %.4f)", under), underAt)
+		T.check(pop <= 2.1 * reach / R / 240, fmt("melee swoop: no pop: the largest move in 1/240 of a pose is %.3f studs", pop), popAt)
 
-		-- (f) the ranged Windup is unchanged (crouch 0.25, chin up 8, weight back 0.2)
+		-- (g) the ranged Windup is unchanged (crouch 0.25, chin up 8, weight back 0.2)
 		local rw = P.Sample("Windup", 0.6, true)
 		T.check(abs(rw.Body.Position.Y + 0.25) < 1e-6 and abs(rw.Body.Position.Z - 0.2) < 1e-6 and abs(pitchOf(rw) - 8) < 0.05,
-			fmt("melee bounce: the ranged Windup is unchanged (crouch %.3f, back %.3f, chin %.1f)", rw.Body.Position.Y, rw.Body.Position.Z, pitchOf(rw)))
+			fmt("melee swoop: the ranged Windup is unchanged (crouch %.3f, back %.3f, chin %.1f)", rw.Body.Position.Y, rw.Body.Position.Z, pitchOf(rw)))
 	end)
 
 	-- (Pitch 2 item 5 "Bounce in" A: the bitten pet of the approved mock, spec item 05 option A: "a Sunbeam / Biscuit Bear
@@ -865,7 +702,7 @@ local function clientScenarios()
 		return front - ((tcf.Position - pv.Position):Dot(dir) - th)
 	end
 
-	S.client_feel_bounce_timing = guarded("client_feel_bounce_timing", function()
+	S.client_feel_swoop_timing = guarded("client_feel_swoop_timing", function()
 		local AF = moduleAt(ROOTS.client .. "/Controllers/AttackFx")
 		local PP = moduleAt(ROOTS.shared .. "/PetPoses")
 		local PB = moduleAt(ROOTS.shared .. "/PetBuilder")
@@ -896,7 +733,6 @@ local function clientScenarios()
 		local clock = 7000
 		local DT = 1 / 120
 		AF.Update(clock)
-		local hop1Peak = {} -- (review minor) the one-bite run's first hop peak per look
 		local ok, err = pcall(function()
 			for li, look in ipairs({ { "maple_fox", false, "base Maple Fox" }, { "aurora_fox", true, "evolved Aurora Fox" } }) do
 				local x = 40 * li
@@ -930,8 +766,8 @@ local function clientScenarios()
 						AF.Update(clock)
 						local ps = AF.Pose(unit)
 						local b = bodyOf(PP, ps)
-						-- Fwd: how far its standing paws are forward of their rest place (pose studs)
-						local fr = { T = clock, Name = ps and ps.Name or nil, P = ps and ps.P or nil, Body = b, Fwd = b and select(2, stand(b, feet)) or 0, Feet = ps and ps.Feet or nil }
+						-- Fwd: how far its body is forward of its rest place (pose studs)
+						local fr = { T = clock, Name = ps and ps.Name or nil, P = ps and ps.P or nil, Body = b, Fwd = b and -b.Position.Z or 0, Feet = ps and ps.Feet or nil }
 						-- (the bitten pet) the bear's own pose too
 						local fps = AF.Pose(tgt.Unit)
 						fr.FoeName, fr.FoeP, fr.FoeFeet = fps and fps.Name or nil, fps and fps.P or nil, fps and fps.Feet or nil
@@ -968,15 +804,13 @@ local function clientScenarios()
 				step(land)
 				local hitPlayed = AF.Play({ Attack = "Melee", Element = "Flame", Rarity = "Common", Stage = 0, Mine = false, From = src, To = tgt,
 					Ground = G, Now = clock, DueAt = land, Dashed = true })
-				step(land + BITE + HOLD + BACK * 1.4 + 0.1)
-				-- (the owner, 2026-11-20: the wind-up gets 0.25 s, client only; was: the run started Melee.In before the hit and
-				-- left the NPC 0.15 s) its run gives FIGHTER_WIND 0.10 of Melee.In to the wind-up, as a fighter's does: the run
-				-- starts Melee.In - FIGHTER_WIND (0.20 s) before the hit, the wind-up lasts 0.25 s, the hit still on its time
-				local fw = tonumber(AF.FIGHTER_WIND) or 0
-				local runAt = land - (IN - fw)
+				step(land + BITE + HOLD + BACK + 0.6)
+				-- (hc-melee-swoop) all of Melee.In is the dive (the hops had 0.20 s of it: too short to read, PLAN_melee1.md C3), the gather what
+				-- the server's lead leaves before it: 0.50 - 0.30 = 0.20 s
+				local runAt = land - IN
 				local preRun, atRun = frameAt(runAt - DT), frameAt(runAt + DT)
 				T.check(preRun and preRun.Name == "Windup" and abs(preRun.P - PP.WINDUP_LOAD) < 0.06 and atRun and atRun.Name == "DashIn",
-					fmt("bounce timing: %s: the wind-up loads until the run starts Melee.In - FIGHTER_WIND before the hit (%s p %.2f, then %s)", look[3],
+					fmt("bounce timing: %s: the wind-up loads until the dive starts Melee.In before the hit (%s p %.2f, then %s)", look[3],
 						tostring(preRun and preRun.Name), preRun and preRun.P or -1, tostring(atRun and atRun.Name)))
 				local firstIn = nil
 				for _, f in ipairs(frames) do
@@ -998,8 +832,8 @@ local function clientScenarios()
 						end
 					end
 				end
-				T.check(fw >= 0.08 and firstIn ~= nil and gather ~= nil and abs((firstIn - gather) - 0.25) <= DT + 1e-6 and stillOk and abs(firstIn - runAt) <= DT + 1e-6,
-					fmt("bounce timing: %s: the NPC's wind-up gathers for 0.25 s on the client (%.3f s up to the run; at rest %.3f s before it; the run %.3f s before the hit)", look[3],
+				T.check(firstIn ~= nil and gather ~= nil and abs((firstIn - gather) - (0.5 - IN)) <= 2 * DT + 1e-6 and stillOk and abs(firstIn - runAt) <= DT + 1e-6,
+					fmt("bounce timing: %s: the NPC's wind-up gathers for 0.20 s on the client (%.3f s up to the run; at rest %.3f s before it; the run %.3f s before the hit)", look[3],
 						(firstIn and gather) and firstIn - gather or -1, gather and gather - windAt or -1, firstIn and land - firstIn or -1))
 				-- the hit frame: the face is reached exactly on the hit's time, held through the hit stop
 				local reachAt = nil
@@ -1010,7 +844,7 @@ local function clientScenarios()
 				end
 				local stopA, stopB = frameAt(land + 0.005), frameAt(land + STOP - 0.005)
 				T.check(edge ~= nil and reachAt ~= nil and abs(reachAt - land) <= DT + 1e-6 and stopA and stopB and abs(stopA.P - stopB.P) < 1e-6,
-					fmt("bounce timing: %s: the hop-bite lands on the face on the server's hit time (%.4f s off), the pose held over the hit stop", look[3], reachAt and (reachAt - land) or 99))
+					fmt("bounce timing: %s: the bite lands on the face on the server's hit time (%.4f s off), the pose held over the hit stop", look[3], reachAt and (reachAt - land) or 99))
 				-- (look review r2 minor: "after the chomp the biter holds level at the face 1.175 .. 1.208, 2 frames at 60 fps,
 				-- before DashBack; in the mock the chomp goes straight into the hop back") the way home leaves when the chomp
 				-- ends (the hit + STOP + 0.12: the mock's 1.17), not at the hit + Bite + Hold (0.20) 0.03 s later: no level
@@ -1035,25 +869,9 @@ local function clientScenarios()
 				T.check(nChomp ~= nil and backAt ~= nil and (upAt == nil or backAt - upAt <= DT + 1e-6),
 					fmt("bounce timing: %s: no level hold after the chomp: upright at %s, the hop back at %s (<= 1 frame at 120 Hz)", look[3],
 						upAt and fmt("%+.3f", upAt - land) or "never", backAt and fmt("%+.3f", backAt - land) or "never"))
-				-- (look review r2 minor: "the nod on the front paws lasts 0.027 s, under 2 frames at 60 fps, so hop, nod, hop-bite
-				-- plays as one blurred double hop"; the owner's 0.25 s wind-up stays, so the run is 0.20 s) the nod (DashIn's
-				-- 13/30 .. 17/30 of the run's hops) lasts at least 2 frames at 60 fps; the two hops share the rest
-				local function crossAt(name, pv)
-					for i = 2, #frames do
-						local a, b = frames[i - 1], frames[i]
-						if a.Name == name and b.Name == name and (a.P or 0) < pv and (b.P or 0) >= pv then
-							return a.T + (b.T - a.T) * (pv - a.P) / max(1e-9, b.P - a.P)
-						end
-					end
-					return nil
-				end
-				local nodA, nodB = crossAt("DashIn", 13 / 30 * PP.DASH_RUN), crossAt("DashIn", 17 / 30 * PP.DASH_RUN)
-				T.check(nodA ~= nil and nodB ~= nil and nodB - nodA >= 2 / 60 - 1e-4 and nodB < land,
-					fmt("bounce timing: %s: the nod on the front paws lasts %s s (>= 2 frames at 60 fps) inside the 0.20 s run", look[3],
-						(nodA and nodB) and fmt("%.4f", nodB - nodA) or "?"))
-				local homeF = frameAt(bk + 0.35 + 0.01)
-				T.check(homeF and homeF.Name == "DashBack" and abs(homeF.Fwd) < 0.12,
-					fmt("bounce timing: %s: two hops home by bk + 0.35 (forward %.3f)", look[3], homeF and homeF.Fwd or -1))
+				local homeF = frameAt(bk + BACK + DT)
+				T.check(homeF and homeF.Name == "DashSettle" and abs(homeF.Fwd) < 0.05,
+					fmt("bounce timing: %s: home by bk + Melee.Back (forward %.3f)", look[3], homeF and homeF.Fwd or -1))
 				local last = nil
 				for _, f in ipairs(frames) do
 					if f.Body then
@@ -1061,27 +879,17 @@ local function clientScenarios()
 					end
 				end
 				T.check(AF.Pose(unit) == nil and AF.DashState(unit) == "out" and last and last.T > bk + 0.5 and (last.Body.Position.Magnitude < 0.02),
-					fmt("bounce timing: %s: the settle ends by bk + 0.56, the pose over, the pet on its spot (last body %.4f studs off)", look[3], last and last.Body.Position.Magnitude or -1))
+					fmt("bounce timing: %s: the settle over 0.42 s after that, the pose over, the pet on its spot (last body %.4f studs off)", look[3], last and last.Body.Position.Magnitude or -1))
 				local bodies = {}
 				for _, f in ipairs(frames) do
 					if f.Body then
 						bodies[#bodies + 1] = { Body = f.Body, T = fmt("%.3f", f.T - land), Tag = f.Name }
 					end
 				end
-				local sink, slide, at = walkFeet(bodies, feet)
-				T.check(sink > -1e-4 and slide < 1e-3, fmt("bounce timing: %s: one bite, every frame: no paw under the floor (%.5f), no slide (%.5f)", look[3], sink, slide), at)
-				-- (review minor) the drawn run's first hop (DashIn's highest) peaks 0.78 x the base pet's for the evolved one
-				local hopPeak = 0
-				for _, f in ipairs(frames) do
-					if f.Name == "DashIn" and f.Body and f.T < land then
-						hopPeak = max(hopPeak, f.Body.Position.Y)
-					end
-				end
-				hop1Peak[li] = hopPeak
-				if li == 2 then
-					local ratio = (hop1Peak[1] or 0) > 1e-3 and hopPeak / hop1Peak[1] or 0
-					T.check(abs(ratio - 0.78) < 0.03, fmt("bounce timing: the evolved Aurora Fox's drawn hop peaks %.2f x the base Maple Fox's (%.3f vs %.3f pose studs; 0.78)", ratio, hopPeak, hop1Peak[1] or -1))
-				end
+				local sink, _, at = walkFeet(bodies, feet)
+				-- (over the floor by its hover, 0.55 world studs: it flies, so it never slides on a paw either)
+				local hover = 0.55 / sc
+				T.check(sink > -hover, fmt("bounce timing: %s: one bite, every frame: no paw in the floor (%.3f under its hover of %.3f)", look[3], -sink, hover), at)
 				-- (gate review r0, major 1) the real wind-up (0.15 s to the run): one eased rock back and load at 60 fps, never
 				-- back down (no tremble at this length), no frame over 3 deg. (the owner, 2026-11-20: 0.25 s now, so at least 14
 				-- frames at 60 fps and no frame over 2.5 deg: the longer gather is gentler, never a flinch)
@@ -1096,16 +904,16 @@ local function clientScenarios()
 					wRise = wRise and wp[i] >= wp[i - 1] - 1e-6
 					wStep = max(wStep, abs(wp[i] - wp[i - 1]))
 				end
-				T.check(#wp >= 14 and wRise and wStep <= 2.5,
-					fmt("bounce timing: %s: the NPC's 0.25 s wind-up rocks back smoothly at 60 fps (%d frames, never back down %s, largest step %.1f deg)", look[3], #wp, tostring(wRise), wStep))
+				T.check(#wp >= 11 and wRise and wStep <= 2.5,
+					fmt("bounce timing: %s: the NPC's wind-up gathers smoothly at 60 fps (%d frames, never back down %s, largest step %.1f deg)", look[3], #wp, tostring(wRise), wStep))
 				-- (gate review r0 minor: the evolved hop-bite sank 1.5 studs into the bear, its head reaching past its paws) the
 				-- front-most point bites a little into the target's box at the hit (the strip aims about 0.25 in), not through it
 				local sc0 = tonumber(me:GetAttribute("PB_Scale")) or 1
 				local hitF, holdF = frameAt(land + 0.005), frameAt(bk - 0.01)
 				local dHit = hitF and hitF.Body and biteDepth(me, hitF.Body, sc0, foe, V3(0, 0, -1)) or 99
 				local dHold = holdF and holdF.Body and biteDepth(me, holdF.Body, sc0, foe, V3(0, 0, -1)) or 99
-				T.check(dHit > -0.15 and dHit < 0.5 and dHold < 0.3,
-					fmt("bounce timing: %s: the hop-bite's front reaches %.2f studs into the bear at the hit (-0.15 .. 0.5), %.2f at the upright hold (< 0.3)", look[3], dHit, dHold))
+				T.check(dHit > -0.15 and dHit < 0.6 and dHold < 0.6,
+					fmt("bounce timing: %s: the bite's front reaches %.2f studs into the bear's box at the hit (-0.15 .. 0.6), %.2f as it lets go (< 0.6)", look[3], dHit, dHold))
 				-- (the approved mock's bitten pet, spec item 05 A: "flashes, is knocked back and rocks") the bear's Hurt pivots on
 				-- ITS paw lines (AttackFx.FeetOf of the bear: the old Hurt turned about the middle and dipped into the floor), holds
 				-- still through the hit stop with its biter, is knocked back ~0.38, never under the floor, never sliding, and is
@@ -1132,7 +940,9 @@ local function clientScenarios()
 				if foeFeet and #hurtBodies > 1 then
 					hSink, hSlide, hAt = walkFeet(hurtBodies, foeFeet)
 				end
-				T.check(heldStop and #hurtBodies > 20 and hSink > -1e-4 and hSlide < 1e-3 and deepest > 0.3 and deepest < 0.46,
+				-- (hc-melee-swoop: by the bite's power, by who bites whom: 1 to 2)
+				local power = hurt1 and tonumber(hurt1.FoeAmp) or 1
+				T.check(power >= 1 and power <= 2 and heldStop and #hurtBodies > 20 and hSink > -1e-4 and hSlide < 1e-3 and deepest > 0.3 * power and deepest < 0.46 * power,
 					fmt("bounce timing: %s: the bear holds through the hit stop (%s), is knocked back %.2f, never under the floor (%.5f), never sliding (%.5f)", look[3],
 						tostring(heldStop), deepest, hSink, hSlide), hAt)
 				-- (look review r2, major 2 + minor 1: the r2 Hurt was home by the hit + 0.55, about 0.12 s before the mock's; its
@@ -1142,7 +952,7 @@ local function clientScenarios()
 				local late = frameAt(land + STOP + 0.45)
 				local lateK = (late and late.FoeName == "Hurt") and PP.Offset("Hurt", late.FoeP, false, late.FoeAmp, late.FoeReach, late.FoeFeet).Z or 0
 				-- (look review r3: the mock's evolved victim is knocked back x 0.75 at Hop 0.78)
-				local lateWant = 0.38 * (1 - (1 - wHop) * 0.25 / 0.22) * (1 - (0.15 / 0.32) ^ 2 * (3 - 2 * 0.15 / 0.32))
+				local lateWant = 0.38 * power * (1 - (1 - wHop) * 0.25 / 0.22) * (1 - (0.15 / 0.32) ^ 2 * (3 - 2 * 0.15 / 0.32))
 				T.check(abs(lateK - lateWant) < 0.03,
 					fmt("bounce timing: %s: 0.45 s after the hit stop the bear is still %.3f back (the mock's %.3f +- 0.03)", look[3], lateK, lateWant))
 				T.check(lastHurt ~= nil and lastHurt.FoeBody.Position.Magnitude < 0.02 and lastHurt.T >= land + STOP + 0.62 - 2 * DT and lastHurt.T <= land + STOP + 0.62 + 2 * DT,
@@ -1159,8 +969,8 @@ local function clientScenarios()
 				T.check(AF.Dash(unit, src, tgt, fLand, clock, { Tempo = 2, Mine = true }) == true, fmt("bounce timing: %s: a fighter's dash is taken", look[3]))
 				local fFirst = AF.Pose(unit)
 				fFirst = fFirst and { Name = fFirst.Name } -- (AF.Pose's table is reused: read at once)
-				local fWind = AF.FIGHTER_WIND
-				step(fLand + BITE + HOLD + BACK * 1.4 + 0.1)
+				local fWind = 0.05 -- (AttackFx FIRST_WIND: a first bite, that nothing foresaw)
+				step(fLand + BITE + HOLD + BACK + 0.6)
 				local fRun = type(fWind) == "number" and frameAt(fLand - IN + fWind + DT) or nil
 				local fp, fRise, fStep = {}, true, 0
 				for fi = 2, #frames, 2 do
@@ -1173,10 +983,9 @@ local function clientScenarios()
 					fRise = fRise and fp[i] >= fp[i - 1] - 1e-6
 					fStep = max(fStep, abs(fp[i] - fp[i - 1]))
 				end
-				T.check(type(fWind) == "number" and fWind >= 0.08 and fWind <= 0.12 and fFirst ~= nil and fFirst.Name == "Windup" and #fp >= 4 and fRise
-					and fStep <= 4.5 and fp[#fp] > 12 and fRun ~= nil and fRun.Name == "DashIn",
-					fmt("bounce timing: %s: a fighter rocks back first (FIGHTER_WIND %s s: %s, %d frames, peak %.1f deg, largest step %.1f), then hops (%s)", look[3],
-						tostring(fWind), tostring(fFirst and fFirst.Name), #fp, fp[#fp] or -1, fStep, tostring(fRun and fRun.Name)))
+				T.check(fFirst ~= nil and fFirst.Name == "Windup" and #fp >= 2 and fRise and fRun ~= nil and fRun.Name == "DashIn",
+					fmt("bounce timing: %s: a fighter's first bite gathers (%s, %d frames at 60 fps, up to %.1f deg), then dives (%s)", look[3],
+						tostring(fFirst and fFirst.Name), #fp, fp[#fp] or -1, tostring(fRun and fRun.Name)))
 				local fReach = nil
 				for _, f in ipairs(frames) do
 					if not fReach and edge and f.Name == "DashIn" and f.Fwd >= edge - 0.01 then
@@ -1190,10 +999,10 @@ local function clientScenarios()
 					end
 				end
 				T.check(fReach ~= nil and abs(fReach - fLand) <= DT + 1e-6 and AF.Pose(unit) == nil and fLast and fLast.Body.Position.Magnitude < 0.02,
-					fmt("bounce timing: %s: the fighter's hop-bite still lands on its hit (%.4f s off) and it ends on its spot", look[3], fReach and (fReach - fLand) or 99))
+					fmt("bounce timing: %s: the fighter's bite lands on its hit (%.4f s off) and it ends on its spot", look[3], fReach and (fReach - fLand) or 99))
 				local fChomp = chompOf(frames, fLand, "DashIn")
 				T.check(fChomp ~= nil and abs(fChomp - 0.12) <= DT + 1e-6,
-					fmt("bounce timing: %s: the fighter's chomp stays 0.12 s after the hit stop (%s s; its run is 0.20 s), no frozen hold before the way home", look[3],
+					fmt("bounce timing: %s: the fighter's chomp stays 0.12 s after the hit stop (%s s), no frozen hold before the way home", look[3],
 						fChomp and fmt("%.3f", fChomp) or "never upright"))
 				-- (look review r2 minors, as for the NPC above) the fighter's nod lasts 2 frames at 60 fps; no level hold
 				local fUp, fBack = nil, nil
@@ -1205,18 +1014,17 @@ local function clientScenarios()
 						fBack = f.T
 					end
 				end
-				local fNodA, fNodB = crossAt("DashIn", 13 / 30 * PP.DASH_RUN), crossAt("DashIn", 17 / 30 * PP.DASH_RUN)
-				T.check(fChomp ~= nil and fBack ~= nil and (fUp == nil or fBack - fUp <= DT + 1e-6) and fNodA ~= nil and fNodB ~= nil and fNodB - fNodA >= 2 / 60 - 1e-4,
-					fmt("bounce timing: %s: the fighter's nod lasts %s s (>= 2 frames at 60 fps), no level hold after its chomp (upright %s, back %s)", look[3],
-						(fNodA and fNodB) and fmt("%.4f", fNodB - fNodA) or "?", fUp and fmt("%+.3f", fUp - fLand) or "never", fBack and fmt("%+.3f", fBack - fLand) or "never"))
+				T.check(fChomp ~= nil and fBack ~= nil and (fUp == nil or fBack - fUp <= DT + 1e-6),
+					fmt("bounce timing: %s: ... no level hold after its chomp (upright %s, back %s)", look[3],
+						fUp and fmt("%+.3f", fUp - fLand) or "never", fBack and fmt("%+.3f", fBack - fLand) or "never"))
 				bodies = {}
 				for _, f in ipairs(frames) do
 					if f.Body then
 						bodies[#bodies + 1] = { Body = f.Body, T = fmt("%.3f", f.T - fLand), Tag = f.Name }
 					end
 				end
-				sink, slide, at = walkFeet(bodies, feet)
-				T.check(sink > -1e-4 and slide < 1e-3, fmt("bounce timing: %s: the fighter's bite, every frame: no paw under the floor (%.5f), no slide (%.5f)", look[3], sink, slide), at)
+				sink, _, at = walkFeet(bodies, feet)
+				T.check(sink > -hover, fmt("bounce timing: %s: the fighter's bite, every frame: no paw in the floor (%.3f under its hover of %.3f)", look[3], -sink, hover), at)
 
 				------------------------------------------------------------------ the fast tempo: 3 bites 0.5 s apart
 				frames = {}
@@ -1239,7 +1047,7 @@ local function clientScenarios()
 					end
 				end
 				local bkF = L[3] + BELOW
-				step(bkF + BACK * 1.4 + 0.1)
+				step(bkF + BACK + 0.6)
 				T.check(type(twistAt) == "number" and abs(twistAt - (L[2] + STOP + PP.DOUBLE_DUR * PP.DOUBLE_BITE)) < 1e-6,
 					fmt("bounce timing: %s: DashTwist Double: the second chomp bites at the hit + 0.14 (%s)", look[3], tostring(twistAt and (twistAt - L[2]))))
 				T.check(type(thornAt) == "number" and abs(thornAt - L[3]) < 1e-6, fmt("bounce timing: %s: DashTwist Thorns: the bolt lands on the bite", look[3]))
@@ -1250,14 +1058,14 @@ local function clientScenarios()
 					hitsAt[i] = fmt("%s %.2f/%.2f", tostring(onFace and onFace.Name), onFace and onFace.Fwd or -1, before and before.Fwd or -1)
 					hitsOk = hitsOk and onFace ~= nil and edge ~= nil and abs(onFace.Fwd - edge) < 0.02 and before ~= nil and before.Fwd < edge - 0.05
 				end
-				T.check(hitsOk, fmt("bounce timing: %s: fast tempo: each bite lands on the face on its hit's time, coming in from a hop (%s)", look[3], table.concat(hitsAt, ", ")))
+				T.check(hitsOk, fmt("bounce timing: %s: fast tempo: each bite lands on the face on its hit's time, coming in from behind it (%s)", look[3], table.concat(hitsAt, ", ")))
 				local nearestIn = huge
 				for _, f in ipairs(frames) do
 					if f.T > L[1] + 0.2 and f.T < L[3] then
 						nearestIn = min(nearestIn, f.Fwd)
 					end
 				end
-				T.check(edge ~= nil and nearestIn > edge - PP.REBOUND - 0.05, fmt("bounce timing: %s: no trip home between bites (closest to home %.2f of %.2f: the 0.7 rebound)", look[3], nearestIn, edge or -1))
+				T.check(edge ~= nil and nearestIn > edge - 1.3 / sc - PP.THORN_BACK - 0.05, fmt("bounce timing: %s: no trip home between bites (closest to home %.2f of %.2f: it draws back 1.3 studs)", look[3], nearestIn, edge or -1))
 				-- (review minor: "fast-tempo bite 1 rebounds at hit + 0.15", the approved mock's; it left at hit + 0.20, Melee.In
 				-- before the next hit) the next bite's rebound leaves the face as soon as the mouth is done: bite 1's chomp
 				-- (squeezed to 0.10 s after the hit stop: hit + 0.15), bite 2's Double strike second chomp (0.15 s: hit + 0.20);
@@ -1300,7 +1108,7 @@ local function clientScenarios()
 					end
 				end
 				T.check(sawThorns and sawReady and abs(away - min(PP.THORN_BACK, edge / 2)) < 0.1,
-					fmt("bounce timing: %s: on Thorns it hops away (%.2f studs) and bounces ready on the spot until the last bite + FlurryBelow", look[3], away))
+					fmt("bounce timing: %s: on Thorns it flutters away (%.2f studs) and hangs there until the last bite + FlurryBelow", look[3], away))
 				local pre, post = frameAt(bkF - 0.01), frameAt(bkF + 0.02)
 				T.check(pre and pre.Name ~= "DashBack" and post and post.Name == "DashBack",
 					fmt("bounce timing: %s: home from the last bite + FlurryBelow (%s then %s)", look[3], tostring(pre and pre.Name), tostring(post and post.Name)))
@@ -1318,8 +1126,8 @@ local function clientScenarios()
 						bodies[#bodies + 1] = { Body = f.Body, T = fmt("%.3f", f.T - L[1]), Tag = f.Name }
 					end
 				end
-				sink, slide, at = walkFeet(bodies, feet)
-				T.check(sink > -1e-4 and slide < 1e-3, fmt("bounce timing: %s: fast tempo, every frame: no paw under the floor (%.5f), no slide (%.5f)", look[3], sink, slide), at)
+				sink, _, at = walkFeet(bodies, feet)
+				T.check(sink > -hover, fmt("bounce timing: %s: fast tempo, every frame: no paw in the floor (%.3f under its hover of %.3f)", look[3], -sink, hover), at)
 				clock = clock + 1
 				AF.Update(clock)
 			end
@@ -1368,7 +1176,7 @@ local function clientScenarios()
 				local tgt2 = { Unit = 1590, Model = bear, Pos = V3(300, G + 1.5, -14) }
 				local h0 = clock + 0.2
 				local hits = { h0, h0 + 0.14, h0 + 0.5 }
-				local rows = {}
+				local rows, joltOf = {}, nil
 				local function stepTo(to)
 					while clock + DT <= to + 1e-9 do
 						clock = clock + DT
@@ -1377,6 +1185,7 @@ local function clientScenarios()
 						local b = drawnOf(ps)
 						if b then
 							rows[#rows + 1] = { T = clock, Body = b, Knock = knockOf(ps) }
+							joltOf = joltOf or (ps.Name == "Hurt" and tonumber(ps.Amp)) or nil
 						else
 							rows[#rows + 1] = { T = clock, Body = nil, Knock = 0 }
 						end
@@ -1400,6 +1209,8 @@ local function clientScenarios()
 					return k0 or 0, (k0 or 0) - lo
 				end
 				local kD, dD = dropAt(hits[2])
+				-- (hc-melee-swoop: a bite's knock-back has the power of who bites whom, AttackFx K.JOLT: the mock's curve, that much larger)
+				local power = joltOf or 1
 				local kB, dB = dropAt(hits[3])
 				-- (look review r2, major 1: the Double strike's own re-hit is no full bite: it is BattleController.HitTwist's
 				-- half-power DoubleHit, checked through the real BattleController in client_feel_bounce_battle; this one is a
@@ -1415,7 +1226,7 @@ local function clientScenarios()
 						if v > 0 and v < 0.62 then
 							local o = 1 - math.min(1, v / 0.14)
 							local hm = math.max(0, math.min(1, (v - 0.30) / 0.32))
-							s = s + 0.38 * 0.75 * (1 - o * o * o) * (1 - hm * hm * (3 - 2 * hm)) -- (look review r3: the mock's x 0.75)
+							s = s + 0.38 * 0.75 * power * (1 - o * o * o) * (1 - hm * hm * (3 - 2 * hm)) -- (look review r3: the mock's x 0.75)
 						end
 					end
 					return s
@@ -1429,7 +1240,7 @@ local function clientScenarios()
 				end
 				local mkD, mdD = mockDip(hits[2])
 				local mkB, mdB = mockDip(hits[3])
-				T.check(abs(kD - mkD) < 0.03 and dD <= mdD + 0.015 and abs(kB - mkB) < 0.03 and dB <= mdB + 0.015,
+				T.check(power >= 1 and power <= 2 and abs(kD - mkD) < 0.03 and dD <= mdD + 0.015 and abs(kB - mkB) < 0.03 and dB <= mdB + 0.015,
 					fmt("bounce timing: re-hit: the knocked-back bear is not pulled toward its biter: a 2nd bite 0.14 s on (%.3f back, the mock's %.3f) dips %.3f (the mock's %.3f), the next bite's (%.3f back, the mock's %.3f) %.3f (the mock's %.3f; +0.015)",
 						kD, mkD, dD, mdD, kB, mkB, dB, mdB))
 				local bodies = {}
@@ -1478,7 +1289,7 @@ local function clientScenarios()
 					end
 					return best
 				end
-				local want = 0.38 * 0.75 * (1 - (0.15 / 0.32) ^ 2 * (3 - 2 * 0.15 / 0.32)) -- (look review r3: the mock's x 0.75)
+				local want = 0.38 * 0.75 * power * (1 - (0.15 / 0.32) ^ 2 * (3 - 2 * 0.15 / 0.32)) -- (look review r3: the mock's x 0.75)
 				local k2, k3 = knockAt(fh[2] - DT), knockAt(fh[3] - DT)
 				-- through bite 3's hit stop the earlier reaction goes on home (the mock: 0.16 -> 0.09), never frozen
 				local kS0, kS1 = knockAt(fh[3] + 1e-3), knockAt(fh[3] + STOP - 1e-3)
@@ -1518,24 +1329,16 @@ local function clientScenarios()
 	end)
 
 	----------------------------------------------------------------------------------------------
-	-- the landing dust (the spec's option text: "a nod as it lands on its front paws with dust", "two hops back, each
-	-- landing with a rock and dust"): a puff on the frame each hop lands, never on the bite's landing (the hit's impact
-	-- plays there) nor the little ready bounces; at the pet's paws on its floor; pooled kits; none on Low
-	S.client_feel_bounce_dust = guarded("client_feel_bounce_dust", function()
+	-- (hc-melee-swoop; it was the hops' landing dust) the gust of a take-off: the air a dive pushes off, once a dive, on the floor under the
+	-- pet; none in a flurry (it stays at the face), none on the way home; pooled kits; none on Low
+	S.client_feel_swoop_gust = guarded("client_feel_swoop_gust", function()
 		local AF = moduleAt(ROOTS.client .. "/Controllers/AttackFx")
 		local PP = moduleAt(ROOTS.shared .. "/PetPoses")
 		local PB = moduleAt(ROOTS.shared .. "/PetBuilder")
 		local PC = moduleAt(ROOTS.shared .. "/PetCatalog")
 		local TI = moduleAt(ROOTS.shared .. "/TextureIds")
 		if not T.check(AF ~= nil and PP ~= nil and PB ~= nil and PC ~= nil and type(TI) == "table" and type(AF.Dash) == "function",
-			"bounce dust: AttackFx, PetPoses, PetBuilder, PetCatalog, TextureIds load") then
-			return
-		end
-		local L = PP.Landings
-		T.check(type(L) == "table" and type(L.DashIn) == "table" and #L.DashIn == 1 and type(L.DashBack) == "table" and #L.DashBack == 2
-			and type(L.DashBite) == "table" and #L.DashBite == 1 and type(L.DashThorns) == "table" and #L.DashThorns == 1 and L.DashReady == nil,
-			"bounce dust: PetPoses.Landings: the p each hop lands (DashIn's nod 1, DashBack 2, DashBite's rebound 1, DashThorns 1; no ready bounce)")
-		if not (type(L) == "table" and type(L.DashIn) == "table" and type(L.DashBack) == "table") then
+			"swoop gust: AttackFx, PetPoses, PetBuilder, PetCatalog, TextureIds load") then
 			return
 		end
 		AF.ClearAll()
@@ -1629,34 +1432,6 @@ local function clientScenarios()
 				end
 				return frames, feet, sc, edge, me
 			end
-			-- the hop landings of a walk: the frame the lower paw comes down after an airborne stretch that rose >= 0.1 pose
-			-- studs and was no ready bounce (DashReady: 0.07), less those within the hit stop of a hit (the bite lands on the
-			-- face). (review minor: an evolved pet hops x0.78, so its Thorns hop away lifts the lower paw ~0.14: the old 0.15
-			-- floor missed that landing while its puff was right; the ready bounces are now told apart by name as well)
-			local function landings(frames, hits)
-				local out, peak, air, peakName = {}, 0, false, nil
-				for i, f in ipairs(frames) do
-					if f.H > 1e-3 then
-						if not air or f.H > peak then
-							peakName = f.Name
-						end
-						air, peak = true, max(peak, f.H)
-					elseif air then
-						air = false
-						local onHit = false
-						for _, h in ipairs(hits) do
-							if f.T >= h - 2 * DT and f.T <= h + STOP + 2 * DT then
-								onHit = true
-							end
-						end
-						if peak >= 0.1 and peakName ~= "DashReady" and not onHit then
-							out[#out + 1] = i
-						end
-						peak = 0
-					end
-				end
-				return out
-			end
 			-- the frames where the dust count went up
 			local function kickFrames(frames)
 				local out, last = {}, 0
@@ -1670,17 +1445,6 @@ local function clientScenarios()
 				end
 				return out
 			end
-			local function sameFrames(a, b)
-				if #a ~= #b then
-					return false
-				end
-				for i = 1, #a do
-					if abs(a[i] - b[i]) > 1 then -- (within one 1/120 s frame)
-						return false
-					end
-				end
-				return true
-			end
 			local function list(frames, idx)
 				local t = {}
 				for _, i in ipairs(idx) do
@@ -1689,42 +1453,21 @@ local function clientScenarios()
 				return table.concat(t, ", ")
 			end
 
-			-- one bite, base Maple Fox: the nod, then two hops home -> 3 puffs, each where the paws came down
-			local frames, feet, sc, edge, me = run("maple_fox", false, 40, { 0.6 }, 2, nil, nil)
-			if not T.check(frames ~= nil and edge ~= nil, "bounce dust: (setup) a Maple Fox's bite runs") then
+			-- one bite, base Maple Fox: one gust, as it sets off, on the floor under it
+			local frames, feet, sc, edge = run("maple_fox", false, 40, { 0.6 }, 2, nil, nil)
+			if not T.check(frames ~= nil and edge ~= nil, "swoop gust: (setup) a Maple Fox's bite runs") then
 				return
 			end
-			local lands, kf = landings(frames, { 0.6 }), kickFrames(frames)
-			T.check(#lands == 3, fmt("bounce dust: one bite: three hop landings off the hit (the nod, 2 hops home): %d", #lands), list(frames, lands))
-			T.check(sameFrames(lands, kf), "bounce dust: one bite: a puff on the frame of each hop landing, no other",
-				"landings " .. list(frames, lands) .. " | puffs " .. list(frames, kf))
-			-- where: on its floor under the paws, along the run (the nod at 48 % of the gap, the first hop home at 45 %, home)
-			local rest = V3(40, G + 1.5, 0)
-			local wantFwd = { 0.48 * edge, 0.45 * edge, 0 }
-			for i, fwd in ipairs(wantFwd) do
-				local p = rest + V3(0, -feet.Down * sc, -fwd * sc)
-				local d = kf[i] and nearest(frames[kf[i]].Hosts, p) or huge
-				T.check(d <= 0.05, fmt("bounce dust: one bite: puff %d on the floor under the paws, %.2f studs along the run (%.3f off)", i, fwd * sc, d))
-			end
+			local kf = kickFrames(frames)
+			T.check(#kf == 1 and frames[kf[1]].Name == "DashIn" and abs(frames[kf[1]].T - (0.6 - IN)) <= 0.03, "swoop gust: one bite, one gust, as the dive sets off", list(frames, kf))
+			local d = kf[1] and nearest(frames[kf[1]].Hosts, V3(40, G + 1.5 - feet.Down * sc, 0)) or huge
+			T.check(d <= 0.05, fmt("swoop gust: ... on the floor under the pet's place (%.3f off)", d))
 			local _, live = kicks()
-			T.check(live == 0, fmt("bounce dust: one bite: the dust kits are back in the pool afterwards (%d live)", live))
+			T.check(live == 0, fmt("swoop gust: ... its kit is back in the pool afterwards (%d live)", live))
 
-			-- the fast tempo, evolved Aurora Fox (2nd bite a Double strike, 3rd on a Thorns shield): the nod, two rebound
-			-- hops, the Thorns hop away, two hops home -> 6 puffs; none on the ready bounces
+			-- the fast tempo, evolved Aurora Fox: it dives once and stays
 			local f2 = run("aurora_fox", true, 80, { 0.6, 1.1, 1.6 }, 0.5, { [2] = "Double", [3] = "Thorns" }, nil)
-			if f2 then
-				local l2, k2 = landings(f2, { 0.6, 1.1, 1.6 }), kickFrames(f2)
-				local names = {}
-				for _, i in ipairs(k2) do
-					names[#names + 1] = tostring(f2[i].Name)
-				end
-				T.check(#l2 == 6 and sameFrames(l2, k2), fmt("bounce dust: fast tempo: a puff on each of its 6 hop landings, no other (%d landings, %d puffs)", #l2, #k2),
-					"landings " .. list(f2, l2) .. " | puffs " .. list(f2, k2))
-				T.check(table.concat(names, " ") == "DashIn DashBite DashBite DashThorns DashBack DashBack",
-					"bounce dust: fast tempo: the nod, 2 rebounds, the Thorns hop away, 2 hops home", table.concat(names, " "))
-			else
-				T.check(false, "bounce dust: (setup) the Aurora Fox's fast tempo runs")
-			end
+			T.check(f2 ~= nil and #kickFrames(f2) == 1, "swoop gust: fast tempo: one gust for the one dive", f2 and list(f2, kickFrames(f2)) or "no run")
 
 			-- Low graphics (the battle's Low flag, or the quality): the motion runs, no dust
 			local before = kicks()
@@ -1732,13 +1475,13 @@ local function clientScenarios()
 			AF.SetQuality("Low")
 			local f4 = run("maple_fox", false, 160, { 0.6 }, 2, nil, nil)
 			AF.SetQuality("High")
-			T.check(f3 ~= nil and f4 ~= nil and kicks() == before, fmt("bounce dust: Low: no puff (%d)", kicks() - before))
+			T.check(f3 ~= nil and f4 ~= nil and kicks() == before, fmt("swoop gust: Low: no puff (%d)", kicks() - before))
 		end)
 		AF.ClearAll()
 		AF._Deps({ MeshLibrary = false })
 		AF.SetQuality(nil)
 		pcall(holder.Destroy, holder)
-		T.check(ok, "bounce dust: no error", tostring(err))
+		T.check(ok, "swoop gust: no error", tostring(err))
 	end)
 
 	----------------------------------------------------------------------------------------------

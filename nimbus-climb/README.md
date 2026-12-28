@@ -228,10 +228,10 @@ Pet Garden, food is berries now, and the Trials made way for the Dungeon (see
 
 - **Claim a home.** The 12 plots on the outer ring are classic Roblox tycoons now: walk up to a free gate and
   press **E**. Your build is saved with your profile and comes back on whichever plot you claim next time.
-- **Buy pads.** Glowing pads on your yard build everything, step by step: the money makers, a **Pet Garden**, a
-  **Vault**, your **House** (Cottage, Villa, Manor, Sky Castle: a new house every 10 Home Levels) and decor. (Phase 4
-  turned the old Cloud Presses into food plants, the Collector into the Coin Magnet, the Kitchen into the Food
-  Machine and the Gym into the Training Place.)
+- **Build it up.** The **My Home** window builds everything, step by step: the money makers, a **Pet Garden**, a
+  **Vault**, your **House** (Cottage, Villa, Manor, Sky Castle: a new house every 10 Home Levels) and decor. (It began
+  with glowing buy pads on the yard; they are gone now. Phase 4 turned the old Cloud Presses into food plants, the
+  Collector into the Coin Magnet, the Kitchen into the Food Machine and the Gym into the Training Place.)
 - **Prestige.** At Home Level 40 with the Sky Castle you can start over for a star, Gems, and from the first star
   on the **Fusion Machine** (Golden and Rainbow pets, one-of-a-kind hybrids).
 - **Gems.** The premium currency: earned by prestiging and bought with Robux (once the owner has created the gem
@@ -336,7 +336,7 @@ or the VS Code "Rojo" extension are the easy ways to get it).
 | Run (drains stamina; in a battle hold `Ctrl`) | hold `Shift` | **RUN** button (tap to toggle) | `L3` (toggle) |
 | Dash (35 stamina, 1.6 s cooldown, works in the air; in a battle `Shift` makes your PET dash instead) | `Q` | **DASH** button | `B` |
 | Talk to an NPC pet, use a gate of the Gate Court (the Obby level picker, the Dungeon, the Champion Ring, the Arena, the Storm Altar), claim a home, put a pet on a pet bed, use the Food Machine (*Feed pets*), the Training Place (*Train pets*), the Fusion Machine, the Arena Gate, a duel pad, the arena boards, a dungeon chest, a bench (*Sit*) or the Storm Altar's return portal | `E` | tap the prompt | `X` |
-| Buy at a home pad (hold a moment) | hold `E` | hold the prompt | hold `X` |
+| Build and upgrade your home | click **Home**, then **Build** / **Upgrade** | tap **Home**, then **Build** / **Upgrade** | the same buttons |
 | Scoop your Cloud Cash | walk over it | walk over it | walk over it |
 | Go home through your own portal | **Home** tile -> **Go home**, then walk into the portal | the same | the same |
 | No home yet: find a free one | **Home** tile -> **Claim a home**, walk into the portal, press `E` at the gate | the same | the same |
@@ -363,9 +363,9 @@ end. A golden arrow, a sparkle trail and a distance sign point at places in the 
 tiles.
 
 A second chapter teaches the tycoon home in five steps: *Claim Your Home* (already done if you claimed it in the
-first chapter), *Your Pet Garden* (build the free Pet Garden, then press **E** on a pet bed to put a pet in it),
+first chapter), *Your Pet Garden* (tap **Home** and build the free Pet Garden, then press **E** on a pet bed to put a pet in it),
 *Cloud Cash!* (your garden pet roams, eats at the Food Bowl and poops Cloud Cash: walk over it to scoop it), *Berries
-for XP!* (follow the arrow to the Berry Farm pad, then to the Food Machine pad) and *Snack Time!* (press **E** at the
+for XP!* (tap **Home** and build the Berry Farm, then the Food Machine) and *Snack Time!* (press **E** at the
 Food Machine and press **Feed**; Nimbus tops your Berry Basket up for this first feed). Nimbus pays **1,000 Cash** at
 the end. Players who finished the phase 1 tutorial start right at this chapter.
 
@@ -502,11 +502,11 @@ card is short of room, the "Back to lobby" countdown steps aside while the butto
 ## Tycoon homes
 
 The 12 home plots on the village's outer ring are classic Roblox tycoons: claim one at its gate, then build it
-up pad by pad until a Sky Castle stands on it, and prestige for a star. Since phase 4 **your pets make the money**,
+up station by station in the **My Home** window until a Sky Castle stands on it, and prestige for a star. Since phase 4 **your pets make the money**,
 and since phase 5 they roam your yard: they eat at the Food Bowl of your Pet Garden and poop **Cloud Cash**. What is
 saved is **your home build**, not a plot number: it is rebuilt on whichever plot you claim. All the numbers below live
 in `src/shared/TycoonCatalog.lua` (Version 5), balanced with the progression simulation `tools/sim_tycoon.py` (an
-active player buys the first paid pad within half a minute, something new every 1-3 minutes early on, gets the Villa
+active player buys the first paid station within half a minute, something new every 1-3 minutes early on, gets the Villa
 after about 26 minutes, evolves a first pet after about 1 h 15 min and reaches the first Prestige after about 2 hours;
 the second run takes under an hour, the third a little less).
 
@@ -545,23 +545,27 @@ In the lobby (the plaza and Gate Court, the shop and garden islands and the spok
 costs no stamina and a dash costs none either, though the dash cooldown still runs; the stamina bar simply stays full.
 Home plots, the ring street, the Arena island, the Storm Altar island, a climb and a battle use stamina as usual.
 
-### Buy pads and Home Level
+### Building and Home Level
 
-Everything on the yard is built from a **buy pad**: a glowing pad with a floating sign (icon, name, *Build* or
-*Lv 2 -> 3*, and the price in **Cash**). Stand on it and hold **E** for a moment (*Buy*). Only you see and use
-your own pads (other players' prompts stay off), and the server checks the owner, the price and the requirements
-of every purchase.
+Everything on the yard is built and upgraded in one place: tap **Home** in the menu. The **My Home** window lists
+every station with its level, what the next level does, its price in **Cash** and a **Build** / **Upgrade** button. No
+buy plates stand on the yard. It works from anywhere but a climb, and the server checks the owner, the price and the
+requirements of every purchase.
 
-- A brand-new home shows exactly one pad: the **free Pet Garden**. The station pops in with a little voxel
-  animation, and new pads appear as your home grows (the Berry Farm and two decorations after the Garden, the Food
-  Machine after the Berry Farm, the House at Berry Farm level 2 ...), so the yard fills up step by step. The pad
-  stays in front of a built station for its upgrades.
-- To keep the yard calm, only the **3** cheapest pads you can afford get a floating sign (the single cheapest one when
-  you cannot afford any yet), plus the Prestige pad; a locked pad shows why when you walk up to it.
-- A locked pad says why: *Reach Home Level 10*, *Needs the Villa*, *Unlocks at Prestige 1* (with a blue
-  hologram of what is coming) or *Coming soon*.
+- **The Home button glows** (a gold rim, a pale gold face and a small gold arrow) while you can pay for something, and
+  stops when you cannot. In the window those rows are pale gold with a gold button, and the list opens on the first of
+  them. With the menu folded away its little tab glows instead. It keeps quiet through the tutorial's first chapter and
+  while the tutorial's arrow stands at a menu button. A player who had a home in the days of the buy plates reads one
+  toast about it, one time ever: "Upgrade your home from the Home button". With a gamepad the window opens with
+  the button to press already picked.
+- A brand-new home can build exactly one thing: the **free Pet Garden**. The station pops in with a little voxel
+  animation, and new stations open as your home grows (the Berry Farm and two decorations after the Garden, the Food
+  Machine after the Berry Farm, the House at Berry Farm level 2 ...), so the yard fills up step by step.
+- A small **Next** tag marks the **3** cheapest stations you can afford (the single cheapest one when you cannot afford
+  any yet).
+- A locked station says why: *Reach Home Level 10*, *Needs the Villa*, *Unlocks at Prestige 1* or *Coming soon*.
 - **Home Level** = every purchase and every upgrade you made: each one adds 1.
-- The prices below are for a home without stars: after every Prestige the pads cost half as much again (see
+- The prices below are for a home without stars: after every Prestige the stations cost half as much again (see
   [Prestige](#prestige)).
 
 ### Cash: your pets make it
@@ -593,8 +597,8 @@ A home has **11 stations** (phase 4 had 18):
 | **Fountain** | Decor in the middle of the yard with lanterns (basin, tiered, sky) | 3 | the Food Machine | 18,000 -> 600,000 |
 | **Pet Podium** | Dresses up the podium of your best pet by the gate (stone, gold, crystal) | 3 | the Pet Garden | 3,600 -> 230,000 |
 
-A pad shows up as soon as the stations it needs are built; until the rest is there too (a house tier, a Prestige
-star) its sign says what is missing. Every station grows visibly with its level (a level-1 Berry Farm is a few
+A station can be built as soon as the stations it needs stand; until the rest is there too (a house tier, a Prestige
+star) its row in the **My Home** window says what is missing. Every station grows visibly with its level (a level-1 Berry Farm is a few
 red-berry bushes in an old lifeboat hull by a sky-sailor's cabin under an upturned red boat; blue berries come at level 11, a golden trellis at 23 and the glowing Starberry
 tree at 38), and three world signs tell the berry story: the Berry Farm ("Grows berries for your pets"), the Food Bowl ("Pets eat here, then poop Cloud Cash!") and the Food Machine
 ("Berries -> XP", with your Berry Basket under it). Decor is cheap, counts toward your Home Level like
@@ -602,9 +606,9 @@ everything else and is **kept when you prestige**.
 
 ### The house: a new tier every 10 Home Levels
 
-The House pad builds a **Cottage** (180 Cash). The next houses are deliberately hard to get: the **Villa** needs
+The **House** starts as a **Cottage** (180 Cash). The next houses are deliberately hard to get: the **Villa** needs
 Home Level 10 (24,000 Cash), the **Manor** Home Level 20 (200,000) and the **Sky Castle** Home Level 30 (880,000);
-until then the House pad says *Reach Home Level N*. Every new house raises how far the other stations can level:
+until then the House row says *Reach Home Level N*. Every new house raises how far the other stations can level:
 
 | Max level with the ... | Cottage | Villa | Manor | Sky Castle |
 |---|---|---|---|---|
@@ -616,7 +620,7 @@ until then the House pad says *Reach Home Level N*. Every new house raises how f
 
 ### The Pet Garden and Cloud Cash
 
-Your pets make the money here. Build the free **Pet Garden** (the first pad of every home), then press **E** on an
+Your pets make the money here. Build the free **Pet Garden** (the first thing every home builds), then press **E** on an
 empty pet bed (*Put a pet here*) and pick a pet, or open **Pets**, pick a pet and press **Garden**. The Garden
 has **3 places** at first and gets **+1 every Prestige** (up to 12 places). Any pet can work there, Economy or
 Combat. A pet does one job at a time: a garden pet leaves your side and keeps its team slot (it is back by itself when
@@ -795,9 +799,9 @@ paid for absences under 2 minutes, and no offline coins without a Vault.
 
 ### Prestige
 
-Prestige needs **Home Level 40 and the Sky Castle**. Once the Sky Castle stands, a star pad appears on your yard
-(it says *Reach Home Level 40* until you get there). Hold **E** on it (or press Prestige in the Home window): the
-Home window shows what starts over, what you keep and what you get, and nothing happens until you confirm there.
+Prestige needs **Home Level 40 and the Sky Castle**. The **My Home** window's Prestige card shows
+how far you are (it says *Reach Home Level 40* until you get there). Press **Prestige** on it: the
+window shows what starts over, what you keep and what you get, and nothing happens until you confirm there.
 Scoop your coins first!
 
 - **Starts over:** your Cash, the coins on your lawn and every station except the decor and the Pet Garden (it
@@ -808,7 +812,7 @@ Scoop your coins first!
   no Cash back), your Dungeon floors, Cloud Tokens and Gems.
 - **You get:** a **Prestige star** on your name tag, **x1.25 coins** per star forever (it multiplies: x1.56 at 2
   stars, x1.95 at 3 ...), **+1 garden place**, **Gems** (100 for the first prestige, 10 fewer for each later one,
-  never under 25), and at Prestige 1 the **Fusion Machine** pad.
+  never under 25), and at Prestige 1 the **Fusion Machine**.
 - **Prices go up by half:** after every Prestige the stations cost half as much again: **x1.5** at 1 star, x2.25 at
   2 stars, x3.38 at 3 stars ... Feeds, training and roulettes never cost more.
 
@@ -839,7 +843,7 @@ prices until your next Prestige."
 
 ### The Fusion Machine (after Prestige 1)
 
-Until your first Prestige the Fusion Machine pad is a blue hologram that says *Unlocks at Prestige 1*. Once it is
+Until your first Prestige the Fusion Machine's row in the **My Home** window says *Unlocks at Prestige 1*. Once it is
 built, press **E** at the machine (*Fuse*) to open the Fusion window (only near your own machine, not during a
 climb). It has two tabs:
 
@@ -889,8 +893,7 @@ how (a portal to a free gate, walk in, press **E**). Below: your house tier, Hom
 of four tiles that tells the whole home loop at a glance (the Berry Farm, your garden pets and their Cloud Cash, the
 Berry Basket and the Food Machine), the **Pet Garden** card (coins waiting on your lawn, coins per minute, open
 places), the prestige progress (Home Level x/40 and the Sky Castle) with the **Prestige** button, and every station
-with its level, what the next level does, its price and a **Build** / **Upgrade** button, or why it is still locked. So you can upgrade from anywhere, without walking to the
-pad.
+with its level, what the next level does, its price and a **Build** / **Upgrade** button, or why it is still locked. So you can upgrade from anywhere.
 
 ### Gems and the Secret Roulette
 
@@ -1168,7 +1171,7 @@ Arena ("Battle Arena: pets can battle here") and out again ("Safe zone").
   small green **To the Plaza** gate on the lawn beside where you arrive takes you back to the plaza.
 - **The bridge:** you can still walk: follow the village street to the stone bridge with the **BATTLE ARENA** arch and
   walk across.
-- **The Arena Gate at home:** build the **Arena Gate** pad on your yard (after the Training Place) and press **E**
+- **The Arena Gate at home:** build the **Arena Gate** in the **My Home** window (after the Training Place) and press **E**
   at the gate: it takes you straight to the arena (not during a climb or a battle).
 - **The Dungeon** and the **Champion Ring** are not in the arena: their gates stand in the Gate Court on the plaza.
 
@@ -1965,7 +1968,7 @@ The script exits non-zero if anything fails and runs three steps:
    matches (victory, defeat, timeout, leaving, concurrent slots), the obby portal and its level picker, damage and
    the fall rule, hazards, pets, elements, roulettes, items, the Pet Index, the tutorial, NPCs, the Storm Altar, the
    developer tools, saving (also during DataStore outages, two servers at once and the phase 3 -> 4 and phase 4 -> 5
-   rollouts against frozen copies of the old DataService), the tycoon homes (claiming, every pad and station, star
+   rollouts against frozen copies of the old DataService), the tycoon homes (claiming, every station at every level, star
    prices, house tiers, prestige, exploit attempts on every remote, the home art and its part budget), the Pet Garden
    (roaming pets, Cloud Cash, berries and the Berry Basket, naps, scooping only by the owner, the Welcome-back pile,
    offline coins), the Food Machine, EVOLVE and the evolved looks, the Training Place, the home portal, the Fusion
@@ -2040,6 +2043,8 @@ src/server   Main.server.lua; Services: Lighting, LobbyBuilder, StormAltar, Play
              the chase egg on the full egg mesh, the pile on the light egg_<rarity>_pile meshes)
 src/client   Main.client.lua; State; UiGate (nothing shows before PLAY); ClientSettings; SoundFx; GraphicsQuality;
              PortalVortex (the swirling vortex inside every gate hoop); MouseLock (the Mouse lock option);
+             PetSpace (the clear gap between a player and their pets, the pets' size in the Dungeon); PetBody (where a
+             drawn body starts and ends: how high a pet stands, where a bite meets the enemy) and its table PetBodies;
              LightingStack (lighting looks, e.g. the Dungeon); SkyTransition (the sky faces preloaded before their swap);
              UI/CloudUI; UI/NeonKit (the neon cards, tiles and side
              panels); UI/PixelCrisp (kit B: the side cards' pixel icons, edges and lips snapped to whole screen px at
@@ -2081,7 +2086,8 @@ src/client   Main.client.lua; State; UiGate (nothing shows before PLAY); ClientS
              TOP 100 / CREATOR title above the head; a titled VIP's crown sits inside it), Leaderboard (the lobby
              board's face: the global top 10 on three tappable pages, the You row), LobbyFx (one heartbeat turns the
              world gem, the altar's glow ring and the egg row's shelf eggs, bobs the Join sign, and hides that sign once
-             you claimed the group reward), Trove (the Sky Trove panel, the lid and coins), Prompt (every world
+             you claimed the group reward), PlatesNote (the one-time toast for homes that had buy plates), Trove (the
+             Sky Trove panel, the lid and coins), Prompt (every world
              ProximityPrompt set to Style Custom and drawn as the kit plank: the object tab, the key block, the hold)
 ```
 

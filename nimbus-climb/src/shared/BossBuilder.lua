@@ -21,6 +21,7 @@
 --                the caller smooths it); nil = today's pose }
 --       One BulkMoveTo per call (parts are anchored; only Workspace:BulkMoveTo or CFrame writes, nothing per part
 --       allocated): cheap enough every frame for the one raid boss.
+--   BossBuilder.TorsoFrame(model) -> CFrame | nil   the torso's place against its rest one, in the root's frame (read only)
 --   BossBuilder.SetEnraged(model, on)           the glowing parts (Glow / Eye / Bolt / Magma ... keys) turn the boss's
 --                                               enrage colour (and back); the core light brightens
 --   BossBuilder.TierLooks[tierId]               { Color, Aura, Crown } per fight tier
@@ -1499,6 +1500,14 @@ function BossBuilder.Animate(model, pose, t, opts)
 	end
 	bulkMove(parts, cfs)
 	return true
+end
+
+-- (hc-melee-fix) where the last Animate put the torso against its rest place: a CFrame in the root's frame (studs), nil for a boss that
+-- stands on something else (the storm_titan's vortex). A bite is aimed at the body as it stands (client/Controllers/AttackFx)
+function BossBuilder.TorsoFrame(model)
+	local rig = typeof(model) == "Instance" and rigs[model]
+	local j = rig and not rig.Joints.Base and rig.Joints.Body
+	return j and typeof(j.World) == "CFrame" and j.World or nil
 end
 
 function BossBuilder.SetEnraged(model, on)

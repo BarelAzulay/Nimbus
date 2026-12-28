@@ -69,6 +69,8 @@
 --     draws the fighter (BattleController.FighterDrawn: a LOST room's KO'd models linger), at most HANDOVER_MAX 5 s;
 --     then they reappear and the fighter pet walks back into its slot from where BattleController last drew it
 --     (BattleController.LastDrawn(userId)). The name cards show / hide with the followers.
+--     After a raid or duel (InBattle = a battle id -> nil) they wait in the same way for as long as that fight's floor still
+--     shows this player's pets near them (BattleController.FightPets), then each starts where its pet stood.
 --   * Owners that are downed keep their pets close; owners that teleport (> 35 studs in one step) or
 --     respawn get their pets snapped back into formation. A pet that ends up > 60 studs from its slot snaps.
 --   * Pets of OTHER players are only shown within 150 studs of the viewer (with a little hysteresis) and are
@@ -226,9 +228,13 @@ local F5 = {
 	RUN_HEAD = 5, -- 1/s: there the pets turn with the owner's look, also while they walk
 	RUN_LEAD = 0.2, -- s of the owner's velocity (LEAD_H elsewhere): they keep at the sides, else they fall back toward the camera
 	RUN_HOLD = 0.8, -- s after a run ended before the pets grow back (Again / Next floor starts the next run by then)
+	FIGHT_NEAR = 20, -- (hc-build3) after a raid or duel: a pet that stood further than this from its owner starts in its slot
+	GLIDE_SPEED = 40, -- ... the others glide there: at most these studs/s (and the owner's own)
+	GLIDE_TIME = 1.5, -- ... for these seconds
 	SIZE_RATE = 4, -- 1/s: how fast the drawn size changes
 	SIZE_QUICK = 12, -- ... when a pet has to get out of the way (a tight place, the camera)
-	WAITS = 0.04, -- the size of a pet that waits out of the picture (a tight place with no room for it)
+	LEAST = 0.4, -- ... but never smaller than this share of its size in a tight place: no pet goes away
+	RATE_TIGHT = 9, -- RATE_H there
 	SIZE_STEP = 0.03, -- ... drawn in steps of this much of the built size (Model:ScaleTo touches every part)
 	DEFAULT_W = 3.2, -- width of a pet whose model is not measured yet (the stage-0 median)
 	UP = { -- studs above the HumanoidRootPart per slot (n pets): about head height, the back pet a little higher
@@ -454,6 +460,12 @@ function PetController.SizeFor(f, p)
 	return f.tight and math.min(k, Config.Pets.Dungeon.Tight.Biggest / 2 / P4.radius(p)) or k
 end
 
+-- half the room pet p needs beside another, half the gap included: in a tight place as it is drawn now, without a gap (their
+-- places there are worked out so: a gap more would push them off)
+function P4.wide(f, p)
+	return f.tight and math.min(p.r, P4.radius(p) * p.k) * 0.95 or p.r + F5.SEP_GAP / 2
+end
+
 -- how far pet p reaches from its middle at its built size
 function P4.radius(p)
 	return math.max(p.half or p.r, (p.big or 0) / 2)
@@ -485,15 +497,10 @@ function PetController.RunFormation(f, widths)
 end
 
 -- ... and pet p's way from the owner to its slot there, now: `yaw` = the way it counts from, side = -1: mirrored. Its edge
--- toward the owner stays Space.Gap clear however the two turn; a third pet stands outside the one beside the owner (runIn).
--- tight: all at one distance, PetSpace.Turn finds the free ones
-function P4.runPlace(p, yaw, side, tight)
+-- toward the owner stays Space.Gap clear however the two turn; a third pet stands outside the one beside the owner (runIn)
+function P4.runPlace(p, yaw, side)
 	local a = yaw - p.runAngle * side
 	local ux, uz = -sin(a), -cos(a)
-	if tight then
-		local reach = F5.OWNER_R + p.gap + p.r
-		return ux * reach, uz * reach, reach
-	end
 	local reach = F5.OWNER_R + p.gap + (p.edge and PetSpace.Edge(p.edge, p.yaw, -ux, -uz, p.k) or p.r)
 	local q = p.runIn
 	if q then
@@ -523,6 +530,7 @@ local function newPetRecord(def, key)
 		edge = nil,
 		k = 1,
 		shown = 1,
+		fits = nil, -- ... while something near makes it smaller: that size
 		wall = {},
 		-- Phase 4
 		key = key or def.Id,
@@ -719,6 +727,7 @@ local function newFollower(player)
 		view = {}, -- (hc-pets1: PetSpace.View, my own pets)
 		tight = false, -- (hc-pets1) in a run: a tight place (PetSpace.Tight, its table: narrow)
 		narrow = {},
+		fan = {}, -- ... its walls (PetSpace.Fan)
 		smallUntil = 0,
 		established = false,
 		-- bug batch 2 #7: the owner's Humanoid and the sitting row (SIT)
@@ -943,7 +952,7 @@ local function applyEquipped(f)
 	end
 	f.pets = pets
 	f.n = #pets
-	f.walls = { Tight = f.tight, Other = not f.isLocal }
+	f.walls = { Fan = f.fan, Vx = 0, Vz = 0, Other = not f.isLocal }
 	for i = 1, #pets do
 		f.walls[i] = pets[i].wall
 	end
@@ -1029,6 +1038,17 @@ local function trackPlayer(player)
 			f.handoverCap = nil
 		end
 		f.inFight = on
+	end)
+	-- (hc-build3) ... and a raid or duel ended: its pets stay on their floor a while (END_LINGER), two teams stood in each other
+	f.battle = P4.isBattleId(player:GetAttribute("InBattle"))
+	conns[#conns + 1] = player:GetAttributeChangedSignal("InBattle"):Connect(function()
+		local on = P4.isBattleId(player:GetAttribute("InBattle"))
+		if f.battle ~= on then
+			f.handoverUntil = not on and os.clock() or nil
+			f.handoverCap = not on and os.clock() + HANDOVER_MAX or nil
+			f.fightPets = nil
+		end
+		f.battle = on
 	end)
 	conns[#conns + 1] = player.CharacterRemoving:Connect(function(char)
 		if f.char == char then
@@ -1347,15 +1367,49 @@ function P4.runTight(f, now, rootPos)
 	local q = f.narrow
 	local tight = false
 	if f.small and (f.isLocal or f.dist <= LOD_MID) then
-		tight = PetSpace.Tight(q, now, rootPos, f.vx, f.vz, now >= (q.At or 0) and P4.wallParams(f) or SIT.params)
+		tight = PetSpace.Tight(q, now, rootPos, f.vx, f.vz, now >= (q.At or 0) and P4.wallParams(f) or SIT.params, f.fan)
 	else
 		q.At, q.Until = nil, nil
 	end
-	f.walls.Vx, f.walls.Vz = f.vx, f.vz
+	if tight and PetSpace.Old(f.fan, now, rootPos) then
+		PetSpace.Fan(f.fan, now, rootPos, P4.wallParams(f))
+	end
+	f.walls.Vx, f.walls.Vz, f.walls.Hold = f.vx, f.vz, true
 	if tight ~= f.tight then
 		f.tight = tight
-		f.walls.Tight = tight
+		f.fan.X = tight and f.fan.X or nil
 		assignSlots(f)
+		for i = 1, f.n do
+			-- (each goes on from where it is)
+			local p = f.pets[i]
+			local w = p.wall
+			w.At, w.Go, w.X, w.R, w.Out, w.Want, w.Is, w.Past = 0, nil, nil, nil, nil, nil, nil, nil
+			w.A = tight and atan2(p.x - rootPos.X, p.z - rootPos.Z) or w.A
+			w.Turned = not tight
+		end
+		if not tight and f.small and f.isLocal and f.view.Yaw then
+			-- their places in the open are mirrored when they stand that way, so no two have to pass each other (an outer one, runIn, passes
+			-- farther out: that counts half); as many either way: the side most of them stand on
+			local left, cross = 0, 0
+			local back = f.view.Yaw -- (the angles count from my camera's side; none goes through it)
+			for i = 1, f.n do
+				local p = f.pets[i]
+				if p.runAngle then
+					left = left + sin(f.view.Yaw + math.pi - p.wall.A) * sin(p.runAngle)
+					for j = 1, i - 1 do
+						local q = f.pets[j]
+						if q.runAngle and q.runAngle * p.runAngle < 0 then
+							local first = (p.wall.A - back) % (math.pi * 2) < (q.wall.A - back) % (math.pi * 2)
+							cross = cross + (first == (p.runAngle > 0) and 1 or -1) * ((p.runIn or q.runIn) and 1 or 2)
+						end
+					end
+				end
+			end
+			if cross == 0 then
+				cross = left
+			end
+			f.view.Side = cross < 0 and -1 or 1
+		end
 	end
 end
 
@@ -1375,25 +1429,23 @@ function P4.offWall(f, p, now, dt, rootPos, wx, wz)
 	if not f.isLocal and f.dist > LOD_MID then
 		return wx, wz
 	end
-	local params = SIT.params
-	if now >= (p.wall.At or 0) or p.wall.Tight ~= f.tight then
-		params = P4.wallParams(f)
-	end
-	local reach = sqrt(wx * wx + wz * wz)
-	local turn, out = PetSpace.Turn(p.wall, now, dt, rootPos, wx / reach, wz / reach, reach, f.tight and p.r or p.half and p.half * p.k or p.r, params, f.walls, f.view.Yaw or f.headYaw)
-	if turn ~= 0 or out ~= 0 then
-		local k = 1 + out / reach
-		local s, c = sin(turn) * k, cos(turn) * k
-		wx, wz = wx * c - wz * s, wx * s + wz * c
-	end
-	-- on its way to another place between walls it is no bigger than the room it has there (P4.fitSize): not through a corner
 	local w = p.wall
-	if not f.tight or p.waits or w.Wait then
-		w.Free = nil
-	elseif now >= (w.Seen or 0) then
-		w.Seen = now + 0.1
-		local dx, dz = p.x - rootPos.X, p.z - rootPos.Z
-		w.Free = p.fresh == 0 and abs(dx - wx) + abs(dz - wz) > 1.5 and PetSpace.Behind(rootPos, dx, dz, p.r, P4.wallParams(f)) or nil
+	if f.tight then
+		w.A = w.A or atan2(wx, wz) -- (a pet equipped here)
+		w.Is = p.fresh == 0 and atan2(p.x - rootPos.X, p.z - rootPos.Z) or nil -- (where it really stands: another may keep it from its place)
+		return PetSpace.Nook(w, now, dt, rootPos, atan2(wx, wz), p.r, p.gap, f.walls)
+	end
+	if w.Turned and w.A then
+		PetSpace.Leave(w, rootPos, atan2(wx, wz))
+	end
+	w.Turned = false
+	local params = now >= (w.At or 0) and P4.wallParams(f) or SIT.params
+	local reach = sqrt(wx * wx + wz * wz)
+	local turn = PetSpace.Turn(w, now, dt, rootPos, wx / reach, wz / reach, reach, p.half and p.half * PetController.SizeFor(f, p) or p.r, params, f.walls, f.view.Yaw or f.headYaw)
+	-- (by its own size, not the one it has now: small beside my camera it fitted where it did not once it was past)
+	if turn ~= 0 then
+		local s, c = sin(turn), cos(turn)
+		wx, wz = wx * c - wz * s, wx * s + wz * c
 	end
 	return wx, wz
 end
@@ -1421,14 +1473,24 @@ end
 function P4.fitSize(f, p, dt)
 	local want, rate = PetController.SizeFor(f, p), F5.SIZE_RATE
 	if f.small and p.fresh == 0 then
-		-- a pet that comes near my camera or before my character gets out of the way, one without a place waits
-		local fit = p.wall.Wait and 0 or PetSpace.Fits(p.x, p.y, p.z, not f.isLocal)
-		if p.wall.Free then
-			fit = math.min(fit or p.wall.Free, p.wall.Free)
+		-- a pet that comes near my camera, before my character or to a wall of a tight place gets smaller until it is past
+		-- (measured at the owner's height there, as its place was: hovering up and down is no change)
+		local fit = PetSpace.Fits(p.x, f.tight and f.oy + 1 or p.y, p.z, not f.isLocal)
+		if f.tight then
+			local free = PetSpace.Free(f.fan, p.x, p.z)
+			fit = math.min(fit or free, free)
 		end
-		local reach = P4.radius(p) * (f.tight and 1 or 0.75) -- (in the open a wing tip may: a pet at its own place keeps its size)
-		if fit and fit < want * reach then
-			want = clamp(math.floor(fit / reach / F5.SIZE_STEP) * F5.SIZE_STEP, F5.WAITS, want)
+		local full = P4.radius(p)
+		local reach = full * (f.tight and 1 or 0.75) -- (in the open a wing tip may: a pet at its own place keeps its size)
+		if fit and fit < want * (reach + (p.fits and 2 * F5.SIZE_STEP * full or 0)) then
+			-- (by its longest side, as a tight place's size is meant: by its reach a pet with wide wings came out a fifth smaller still)
+			local least = math.min(want, F5.LEAST * Config.Pets.Dungeon.Tight.Biggest / (p.big or 2 * full))
+			local k = clamp(math.floor(fit / reach / F5.SIZE_STEP) * F5.SIZE_STEP, least, want)
+			-- (it grows again when there is two steps more room: no pumping where the room just fits)
+			want = p.fits and k > p.fits and k < p.fits + 2 * F5.SIZE_STEP - 1e-6 and math.min(p.fits, want) or k
+			p.fits = want
+		else
+			p.fits = nil
 		end
 		if f.tight or want < p.k and want < PetController.SizeFor(f, p) then
 			rate = F5.SIZE_QUICK
@@ -1438,7 +1500,7 @@ function P4.fitSize(f, p, dt)
 		return
 	end
 	local k = p.k
-	if p.fresh == 1 then
+	if p.fresh == 1 and not p.emergeYaw then
 		k = want -- (it was not on the screen)
 	else
 		k = k + (want - k) * (1 - exp(-rate * dt))
@@ -1451,10 +1513,6 @@ function P4.fitSize(f, p, dt)
 		p.shown = k
 		pcall(PetBuilder.Resize, p.model, k)
 		p.lift = clamp((p.height * k - 2.7) * 0.35, -0.4, 0.6)
-		if (k < 0.1) ~= (p.waits == true) then
-			p.waits = k < 0.1
-			P4.syncCard(f, p)
-		end
 		if k == want and p.card then
 			P4.ensureCard(f, p) -- the card's height over the head
 		end
@@ -1478,7 +1536,7 @@ end
 function P4.syncCard(f, p)
 	local card = p.card
 	if card then
-		pcall(card.SetShown, card, f.visible and not f.dive and not p.parked and not p.waits and p.model ~= nil)
+		pcall(card.SetShown, card, f.visible and not f.dive and not p.parked and p.model ~= nil)
 	end
 end
 
@@ -1649,6 +1707,11 @@ function P4.isRunId(v)
 	return type(v) == "string" and v:sub(1, 1) == "D"
 end
 
+-- a battle id ("B7"): a raid, a duel, the Champion Ring
+function P4.isBattleId(v)
+	return v ~= nil and not P4.isRunId(v)
+end
+
 -- true = the follower is parked now: InBattle set, unless it is a dungeon run id with no fight on (InFight) and no
 -- hand-over running; the hand-over's end shows the follower again (P4.emerge)
 function P4.parkWanted(f)
@@ -1658,7 +1721,7 @@ function P4.parkWanted(f)
 	end
 	if f.handoverUntil then
 		local now = os.clock()
-		if now < f.handoverUntil or (now < (f.handoverCap or 0) and P4.fighterDrawn(f)) then
+		if now < f.handoverUntil or (now < (f.handoverCap or 0) and (P4.fighterDrawn(f) or P4.fightDrawn(f))) then
 			return true
 		end
 		f.handoverUntil = nil
@@ -1684,8 +1747,40 @@ function P4.fighterDrawn(f)
 	return ok and drawn == true
 end
 
--- the followers reappear after a dungeon fight: the fighter pet starts where BattleController last drew it
+-- (hc-build3) a raid or duel still draws this player's pets near them; where they stand is kept for P4.emerge
+function P4.fightDrawn(f)
+	local BC = P4.BC
+	if not BC or type(BC.FightPets) ~= "function" or not f.root then
+		return false
+	end
+	local ok, pets = pcall(BC.FightPets, f.userId, f.root.Position)
+	if ok and type(pets) == "table" then
+		f.fightPets = pets
+		return true
+	end
+	return false
+end
+
+-- the followers reappear after a dungeon fight: the fighter pet starts where BattleController last drew it; after a raid or
+-- duel every pet starts as it was drawn there (place, way it looks, size) and glides to its slot
 function P4.emerge(f)
+	local pets = f.fightPets
+	if pets then
+		f.fightPets = nil
+		for i = 1, f.n do
+			local p = f.pets[i]
+			local was = pets[p.key]
+			if was and (was.CFrame.Position - f.root.Position).Magnitude <= F5.FIGHT_NEAR then
+				local look = was.CFrame.LookVector
+				p.emergeFrom, p.emergeYaw = was.CFrame.Position, atan2(-look.X, -look.Z)
+				p.glideUntil = os.clock() + F5.GLIDE_TIME
+				if p.root and p.shown > 0 then
+					p.k = clamp(was.Size * p.shown / p.root.Size.Y, 0.5, 2)
+				end
+			end
+		end
+		return
+	end
 	if P4.BC == nil then
 		P4.BC = optionalModule(script.Parent, "BattleController") or false
 	end
@@ -2037,10 +2132,10 @@ local function stepFollower(f, dt, now, viewPos)
 			P4.fitSize(f, p, dt)
 			-- target position in the owner's frame
 			local bob = sin(now * p.bobRate + p.phase) * p.bobAmp * (1 - 0.5 * downK)
-			local sway = sin(now * p.swayRate + p.phase2) * p.swayAmp
+			local sway = sin(now * p.swayRate + p.phase2) * p.swayAmp * (f.tight and 0.25 or 1) -- (between walls: hardly)
 			local wx, wz = rx * p.side - fx * p.back, rz * p.side - fz * p.back
 			if f.small and p.runAngle then
-				wx, wz = P4.runPlace(p, viewYaw, viewSide, f.tight)
+				wx, wz = P4.runPlace(p, viewYaw, viewSide)
 			end
 			if not sitting then
 				wx, wz = P4.offWall(f, p, now, dt, rootPos, wx, wz)
@@ -2065,27 +2160,25 @@ local function stepFollower(f, dt, now, viewPos)
 				else
 					p.x, p.y, p.z = tx, ty, tz
 				end
-				p.yaw = face
+				p.yaw = p.emergeYaw or face
+				p.emergeYaw = nil
 				p.pitch, p.roll = 0, 0
 				p.fresh = 0
 			end
 
 			local ox, oy, oz = p.x + stepX, p.y, p.z + stepZ
-			if p.waits then
-				ox, oy, oz = tx, ty, tz
-			end
 			local ex, ey, ez = tx - ox, ty - oy, tz - oz
 			if ex * ex + ey * ey + ez * ez > SNAP_DIST2 then
 				ox, oy, oz = tx, ty, tz
 				ex, ey, ez = 0, 0, 0
 				p.yaw = face
 			end
-			local kh = 1 - exp(-p.rateH * dt)
+			local kh = 1 - exp(-(f.tight and F5.RATE_TIGHT or p.rateH) * dt)
 			local kvv = 1 - exp(-(settling and SIT.RATE_V or p.rateV) * dt)
-			if settling then
+			if settling or now < (p.glideUntil or 0) then
 				-- bug batch 2 #7: glide to / from the ground spot instead of zooming across (the filter alone starts at
-				-- ~80 studs/s over the ~16 studs from a back slot to the front row)
-				local cap = (SIT.MAX_SPEED + hs) * dt
+				-- ~80 studs/s over the ~16 studs from a back slot to the front row); the same from a fight's spot (P4.emerge)
+				local cap = ((settling and SIT.MAX_SPEED or F5.GLIDE_SPEED) + hs) * dt
 				local mh = sqrt(ex * ex + ez * ez) * kh
 				if mh > cap then
 					kh = kh * cap / mh
@@ -2105,13 +2198,13 @@ local function stepFollower(f, dt, now, viewPos)
 	for _ = 1, 2 do
 		for i = 1, n - 1 do
 			local a = pets[i]
-			if a.live and not a.waits then
+			if a.live then
 				for j = i + 1, n do
 					local b = pets[j]
-					if b.live and not b.waits then
+					if b.live then
 						local ddx, ddz = b.x - a.x, b.z - a.z
 						local d = sqrt(ddx * ddx + ddz * ddz)
-						local need = a.r + b.r + gap
+						local need = P4.wide(f, a) + P4.wide(f, b)
 						if d < need then
 							local ux, uz
 							if d > 1e-4 then

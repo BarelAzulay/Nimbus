@@ -1,5 +1,5 @@
 -- TycoonCatalog: every number of the tycoon homes (ARCHITECTURE_V3.md "Phase 4 build contract" 3.1-3.5, 3.7, 3.12,
--- 5.4 and the "Phase 5 build contract" 3.1, 3.3-3.5, 9.2): the 11 stations and their buy pads, prices (and the star
+-- 5.4 and the "Phase 5 build contract" 3.1, 3.3-3.5, 9.2): the 11 stations, prices (and the star
 -- price rule), effects per level, house tiers, prestige, the Cloud Cash of the Pet Garden, berries, the Food Machine,
 -- the Training Place, fusion costs, the pet XP curve, the one-time Phase 5 fold of old homes and where everything
 -- stands on the 72 x 72 stud yard (+ the roaming layout HomeRoam builds its walk graph from).
@@ -27,7 +27,7 @@
 --     StationsAfterPrestige(stations) (decor kept, the Garden at ResetLevel 1)
 --   HomeLevelOf(home) = sum of station levels + (home.DecorCredit or 0) + LegacyMagnetLevel(home)
 --   LegacyMagnetLevel(home) -> home.LegacyMagnet (1..5) while home.LegacyMagnetStar == home.Prestige, else 0
---   SignedPads(pads, cash, maxSigns) -> { [stationId] = true }   the pads that show a sign (3.3): the Prestige pad when
+--   SignedPads(pads, cash, maxSigns) -> { [stationId] = true }   the rows the Home window tags Next (3.3): Prestige when
 --     not Locked; then the maxSigns (SignRules.MaxSigns 3) cheapest not-Locked pads with Price <= cash; none affordable
 --     -> the single cheapest not-Locked pad. Locked pads never get a sign.
 --   FoldLegacy(home, firstTime) -> changed   (9.2 step 3; pure, mutates `home`): Press1-4 -> one Berry Farm (the food
@@ -54,8 +54,11 @@
 --   StationDef = { Id, Name, Kind, Icon, Blurb, MaxLevel, Requires = { <stationId> = level, HomeLevel, House, Prestige },
 --     LevelRequires = { [level] = { HomeLevel } }, TierCaps = { Cottage, Villa, Manor, SkyCastle }, Price, Effects,
 --     Slot = { CFrame, Footprint, Pad, Walkable?, Perimeter?, Spots? (Training), Bowl / Beds / Fence / Entrance /
---     WelcomePile (Garden) }, KeepOnPrestige, ResetLevel, ComingSoon, Ghost? ("Pad": a locked station shows no
---     hologram, only its pad and sign; default: the hologram of its biggest blocks) }
+--     WelcomePile (Garden) }, KeepOnPrestige, ResetLevel, ComingSoon }
+--     (owner decisions 74 / 75: no buy plates stand on the plots any more. Slot.Pad stays as the spot in front of a
+--     station that is kept clear: the layout rules, the paths and the pets' roaming plan (RoamLayout) are built on it, and
+--     a changed plan would move every garden's pets and Cloud Cash. AvailablePads is the Home window's and the
+--     tutorial's list of what can be built next; "pad" below means an entry of that list)
 --   Effects by Kind: Farm { Food }, Garden { Lucky, Radius, PileSeconds }, FoodMachine { FeedShare }, Training
 --     { Slots }, Vault { PileSeconds, OfflinePercent, OfflineHours }, House { Tier, TierIndex, Name }, Fusion
 --     { TokenDiscount }, Arena { Battles }, Decor { Pieces, Style, ... build hints for HomeBuilder }
@@ -90,7 +93,7 @@ TycoonCatalog.OfflineMinSeconds = 120 -- shorter absences pay nothing (no rejoin
 TycoonCatalog.Kinds = { "Farm", "Garden", "FoodMachine", "Training", "Vault", "House", "Fusion", "Arena", "Decor" }
 TycoonCatalog.TierMultiplier = { Normal = 1, Golden = 1.5, Rainbow = 2.5 } -- PetKeys.StatMultiplier
 
--- Icons: PixelIcon names (kit-b U7b; they were emoji), drawn on the pad signs (HomeBuilder) and in the Home window
+-- Icons: PixelIcon names (kit-b U7b; they were emoji), drawn in the Home window
 -- (MenuController) with PixelIcon.Host / Lead. Only the icons a station, a house tier or the prestige pad names are kept.
 local ICON = {
 	House = "house",
@@ -141,7 +144,7 @@ TycoonCatalog.Prestige = {
 	GemReward = 100, -- the first prestige; PrestigeGems(stars) lowers it by GemRewardStep per later star
 	GemRewardStep = 10,
 	GemRewardMin = 25,
-	FusionUnlock = 1, -- the Fusion Machine pad unlocks at this many stars
+	FusionUnlock = 1, -- the Fusion Machine unlocks at this many stars
 	GardenSlotsBase = 3, -- garden places without a star ("at the start you can put up to 3 pets")
 	GardenSlotsPerStar = 1, -- +1 place per star ("prestige 1 can put 4 and so on")
 	GardenSlotsMax = 12, -- the places drawn in the garden (Garden.Slot.Spots)
@@ -182,7 +185,7 @@ TycoonCatalog.Berries = {
 	LegacyFood = { Snack = 200, Meal = 1200, Feast = 6400 },
 }
 
--- Pad signs (3.3): only the next affordable pads get a sign (SignedPads)
+-- The Next tags (3.3): only the next affordable stations get one (SignedPads)
 TycoonCatalog.SignRules = { MaxSigns = 3 }
 
 ----------------------------------------------------------------------
@@ -272,7 +275,7 @@ TycoonCatalog.Layout = {
 	PlotSize = PLOT,
 	Half = HALF,
 	Margin = 1.5, -- stations keep this far from the fence line
-	PadSize = V3(4, 0.6, 4), -- buy pads (flat, walkable)
+	PadSize = V3(4, 0.6, 4), -- the clear spot in front of a station (Slot.Pad; a buy plate until owner decision 75)
 	Gate = V3(0, 0, -HALF), -- centre of the gate opening (the lobby builds the gate; its pillars stand at x = +-7.2)
 	GateWidth = 12, -- clear opening between the pillars
 	Spawn = V3(0, 0, -12), -- the lobby's home spawn point (kept clear)
@@ -456,9 +459,6 @@ local STATIONS = {
 		Requires = { Kitchen = 1, Prestige = 1 },
 		Price = { 31000, 420000, 1800000 },
 		Effects = { { TokenDiscount = 0 }, { TokenDiscount = 0.1 }, { TokenDiscount = 0.2 } },
-		-- while locked only its pad + sign show: its biggest blocks are glass pods / chamber, a hologram of them read
-		-- as a broken model (bug batch 2 #10; HomeBuilder ghostFor)
-		Ghost = "Pad",
 		Slot = { CFrame = at(11, -25, 180), Footprint = V3(10, 12, 10), Pad = padAt(11, -16, 11, -25) },
 	},
 	{
@@ -542,7 +542,7 @@ for i, tier in ipairs(TIERS) do
 	tier.Order = i
 end
 
--- The prestige pad (not a station: TycoonService handles it with its Prestige()). Get("Prestige") returns this.
+-- The prestige entry (not a station: TycoonService handles it with its Prestige()). Get("Prestige") returns this.
 local PRESTIGE_PAD = {
 	Id = "Prestige", Name = "Prestige", Kind = "Prestige", Icon = ICON.Star, IsPrestige = true,
 	Blurb = "Start over with +1 star: x1.25 Cash forever, +1 garden place and Gems.", -- (playtest 2026-11-28 C20)
@@ -1362,7 +1362,7 @@ function TycoonCatalog.FeedBerries(def, level)
 end
 
 ----------------------------------------------------------------------
--- Pad signs (Phase 5 3.3): SignedPads(pads, cash, maxSigns) -> { [stationId] = true }
+-- The Next tags (Phase 5 3.3): SignedPads(pads, cash, maxSigns) -> { [stationId] = true }
 ----------------------------------------------------------------------
 function TycoonCatalog.SignedPads(pads, cash, maxSigns)
 	local out = {}
@@ -1669,7 +1669,7 @@ TycoonCatalog.Roam = {
 	Half = 33, -- the walkable square |x|, |z| <= Half
 	Cell = 2, -- studs per grid cell
 	StationPad = 1, -- clearance around every station footprint
-	PadPad = 0.5, -- clearance around every buy pad
+	PadPad = 0.5, -- clearance around every kept-clear spot (Slot.Pad)
 	FencePad = 0.6, -- clearance around the garden fence and the bowl
 	BedPad = 0.3, -- clearance around the beds
 	EatRing = 5, -- the eat points: the bowl centre + EatRing studs at (slot - 1) x 30 degrees
@@ -1690,7 +1690,7 @@ function TycoonCatalog.RoamLayout()
 			blocked[#blocked + 1] = rectOf(footprintRect(slot.CFrame, slot.Footprint), R.StationPad)
 		end
 	end
-	-- every buy pad (the Prestige pad too)
+	-- every kept-clear spot in front of a station (Slot.Pad; the old Prestige plate's too)
 	for _, def in ipairs(STATIONS) do
 		blocked[#blocked + 1] = rectOf(padRect(def.Slot.Pad), R.PadPad)
 	end

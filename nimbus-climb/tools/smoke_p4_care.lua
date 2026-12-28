@@ -518,10 +518,10 @@ S.p4care_feed = guarded("p4care_feed", function()
 	local mark = K.logSize()
 	care(p, "Feed", eco.Id)
 	advance(0.15)
-	T.check(berriesOf(p) == 0 and totalXp(p, eco.Id) == 0 and toasted(p, "Build the Food Machine at home first", "bad", mark),
-		"care feed: without a Food Machine a feed is refused ('Build the Food Machine at home first'), nothing moves", toastsSince(p, mark))
+	T.check(berriesOf(p) == 0 and totalXp(p, eco.Id) == 0 and toasted(p, "Build the Food Machine in Home first", "bad", mark),
+		"care feed: without a Food Machine a feed is refused ('Build the Food Machine in Home first'), nothing moves", toastsSince(p, mark))
 	local okNo, whyNo = Care.Feed(p, eco.Id)
-	T.check(okNo == false and whyNo == "Build the Food Machine at home first", "care feed: ...the API answers false, reason")
+	T.check(okNo == false and whyNo == "Build the Food Machine in Home first", "care feed: ...the API answers false, reason")
 
 	-- the catalog: FeedBerries(def, level) = the Phase 4 FeedPrice (1 berry = $1 of food), FeedXp unchanged
 	setStations(p, { Garden = 1, Press1 = 1, Kitchen = 1 })
@@ -976,7 +976,7 @@ S.p4care_train = guarded("p4care_train", function()
 	-- no Training Place
 	local cash0 = cashOf(p)
 	local okNo, whyNo = Care.Train(p, eco.Id, "Physique")
-	T.check(okNo == false and whyNo == "Build the Training Place at home first" and cashOf(p) == cash0, "care train: without a Training Place a job is refused before any Cash moves", tostring(whyNo))
+	T.check(okNo == false and whyNo == "Build the Training Place in Home first" and cashOf(p) == cash0, "care train: without a Training Place a job is refused before any Cash moves", tostring(whyNo))
 	setStations(p, { Garden = 1, Press1 = 1, Kitchen = 1, Gym = 1 })
 
 	-- the pet is in the team and works in the Garden (a spare copy): Train takes it off the player and out of the Garden
@@ -1313,10 +1313,10 @@ S.p4care_load = guarded("p4care_load", function()
 		local gp = growthOf(pp, eco.Id)
 		T.check(type(gp.Job) == "table" and gp.Job.Ends == jobP.Ends and DataS.TrainingKeys(pp)[eco.Id] == true, "care load: ...the running job survives the prestige", jobText(gp))
 		local okNew, whyNew = Care.Train(pp, eco.Id, "Speed")
-		T.check(okNew == false and (whyNew == "Build the Training Place at home first" or tostring(whyNew):find("already training", 1, true) ~= nil), "care load: a new job waits for the rebuilt station", tostring(whyNew))
+		T.check(okNew == false and (whyNew == "Build the Training Place in Home first" or tostring(whyNew):find("already training", 1, true) ~= nil), "care load: a new job waits for the rebuilt station", tostring(whyNew))
 		givePet(pp, combat.Id)
 		local okNew2, whyNew2 = Care.Train(pp, combat.Id, "Speed")
-		T.check(okNew2 == false and whyNew2 == "Build the Training Place at home first", "care load: ...('Build the Training Place at home first')", tostring(whyNew2))
+		T.check(okNew2 == false and whyNew2 == "Build the Training Place in Home first", "care load: ...('Build the Training Place in Home first')", tostring(whyNew2))
 		advance(Cat.TrainSeconds(1) + 2)
 		T.check(growthOf(pp, eco.Id).Ability == 1 and growthOf(pp, eco.Id).Job == nil, "care load: the job finishes after the prestige all the same")
 	end

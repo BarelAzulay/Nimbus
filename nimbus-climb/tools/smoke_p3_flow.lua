@@ -832,7 +832,7 @@ local function claimFree(p)
 	return nil
 end
 
--- a prompt on a plot: the BuyPrompt of a station's pad (StationId up the chain) or a prompt by name
+-- a prompt on a plot by name (of one station: its StationId up the chain)
 local function plotPrompt(index, name, stationId)
 	local info = spots()[index]
 	if not info or not info.Folder then
@@ -1431,7 +1431,7 @@ S.p3flow_arrive = scenario("p3flow_arrive", function()
 	T.check(plot ~= nil and home and home.Stations.Gym == 1 and home.Prestige == 1 and stepId(cy) == "arena",
 		"flow home: Cy claims a home plot (E at a free gate): his Phase 2 build (Gym, Prestige 1) is there", tostring(plot))
 	F.facts.cyPlot = plot
-	-- the Arena Gate was a "Coming soon" pad in Phase 2: now he buys it (150K Cash after the Gym) and walks through it
+	-- the Arena Gate was "Coming soon" in Phase 2: now he buys it (150K Cash after the Gym) and walks through it
 	local TCat = TC()
 	local gateDef = TCat and TCat.Get and TCat.Get("ArenaGate")
 	local price = gateDef and gateDef.Price and gateDef.Price[1] or 150000
@@ -1440,10 +1440,11 @@ S.p3flow_arrive = scenario("p3flow_arrive", function()
 	end
 	local cash0 = data.GetCash(cy)
 	local mBuy = K.logSize()
-	pressPrompt(cy, plot and plotPrompt(plot, "BuyPrompt", "ArenaGate"))
+	-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) the Home window's request
+	Mock.FromClient(game:GetService("ReplicatedStorage"):WaitForChild("Remotes"):FindFirstChild("HomeAction"), cy, "Upgrade", "ArenaGate")
 	advance(0.6)
 	home = data.GetHome(cy)
-	T.check(home and home.Stations.ArenaGate == 1 and cash0 - data.GetCash(cy) == price, "flow home: Cy buys the Arena Gate on its pad (E, " .. price .. " Cash)",
+	T.check(home and home.Stations.ArenaGate == 1 and cash0 - data.GetCash(cy) == price, "flow home: Cy buys the Arena Gate from the Home window (" .. price .. " Cash)",
 		table.concat(toasts(cy, mBuy), " | "))
 	local gatePrompt = plot and plotPrompt(plot, "ArenaGatePrompt")
 	T.check(gatePrompt ~= nil and gatePrompt.Enabled ~= false and gatePrompt:GetAttribute("OwnerUserId") == cy.UserId,

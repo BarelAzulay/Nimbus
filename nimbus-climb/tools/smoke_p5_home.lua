@@ -33,8 +33,8 @@
 --                            beyond 110; bug batch 2 #17: with Roblox's weld rule (a WeldConstraint is inactive outside
 --                            the Workspace) every coin piece stays on its coin, new and pooled; stage 1 >= 1.2 studs
 --                            tall with a glow ball that follows it
---     client_p5home_flow_ui  the three signs, the basket line follows Berries / BerryCap, berry flights, SignedPads'
---                            'Unsigned' pad signs, the Home window texts (careui) when MenuController is there
+--     client_p5home_flow_ui  the three signs, the basket line follows Berries / BerryCap, berry flights, no pad sign on
+--                            the plot, the Home window texts (careui) when MenuController is there
 -- Plain Lua 5.1 syntax only; deterministic (fixed seeds and epochs, no game clock).
 
 local T = SmokeCommon.T
@@ -711,14 +711,6 @@ S.p5home_signs = guarded("p5home_signs", function()
 		end
 	end
 	T.check(okCheap, "p5 signs: with plenty of Cash the 3 cheapest unlocked pads are signed, locked pads never", idList(signs))
-	-- the server replicates what the client needs for the signs: the pads (HomeBuilder) and the Cash (DataService)
-	local hb = W2.requireAt("server/Services/HomeBuilder")
-	if hb and type(hb.GetPad) == "function" then
-		local pad = hb.GetPad(info, affordable[1] and affordable[1].StationId or "Kitchen")
-		T.check(pad ~= nil, "p5 signs: the cheapest pad stands on the plot (HomeBuilder.GetPad) for HomeFx's sign")
-	else
-		T.info("*p5 signs: HomeBuilder.GetPad missing (homeworld W2): pad presence not checked")
-	end
 	-- a prestige-ready home: the Prestige pad is signed first, then the cheapest affordable
 	DataS.MutateHome(p, function(h)
 		h.Stations = { Press1 = 15, Garden = 8, Kitchen = 5, Gym = 5, Vault = 5, House = 4 }
@@ -727,7 +719,7 @@ S.p5home_signs = guarded("p5home_signs", function()
 	K.advance(1.2)
 	T.check(Cat.CanPrestige(Ty.GetHome(p)) == true, "p5 signs: (precondition) a prestige-ready home")
 	signs, pads = signsAt(1e9)
-	T.check(signs.Prestige == true and count(signs) <= 4, "p5 signs: the Prestige pad is signed when unlocked (plus the 3 cheapest affordable)", idList(signs))
+	T.check(signs.Prestige == true and count(signs) <= 4, "p5 signs: Prestige is tagged when unlocked (plus the 3 cheapest affordable)", idList(signs))
 	signs = signsAt(0)
 	T.check(signs.Prestige == true, "p5 signs: ...even with $0")
 	-- pure: no Instances, the same answer twice
@@ -896,7 +888,7 @@ S.p5home_berries = guarded("p5home_berries", function()
 		h.Level = Cat.HomeLevelOf(h)
 	end)
 	local okM, whyM = Care.Feed(p, Eco.Id)
-	T.check(okM == false and whyM == "Build the Food Machine at home first" and DataS.GetBerries(p) == b0, "p5 berries: refusal: no Food Machine", tostring(whyM))
+	T.check(okM == false and whyM == "Build the Food Machine in Home first" and DataS.GetBerries(p) == b0, "p5 berries: refusal: no Food Machine", tostring(whyM))
 	DataS.MutateHome(p, function(h)
 		h.Stations.Kitchen = 1
 		h.Level = Cat.HomeLevelOf(h)
@@ -1637,8 +1629,8 @@ if CONTEXT == "client" then
 		KC.flushErrors("client_p5home_roam")
 	end)
 
-	-- [W3 homefx+pets / careui] client_p5home_flow_ui: three signs, the basket line follows the attributes, only the
-	-- next affordable pads carry a sign; the Home strip / Feed window (careui) when MenuController / CareController say
+	-- [W3 homefx+pets / careui] client_p5home_flow_ui: three signs, the basket line follows the attributes, no
+	-- pad sign; the Home strip / Feed window (careui) when MenuController / CareController say
 	S.client_p5home_flow_ui = guarded("client_p5home_flow_ui", function()
 		local ctx, cleanup = C.setup("flow", 9400, { Stations = { Press1 = 13, Garden = 4, Kitchen = 2, House = 1 } })
 		if not ctx then
@@ -1712,83 +1704,14 @@ if CONTEXT == "client" then
 		end
 		local st = HF.Stats()
 		T.check(st.BerryFlights >= fl0 + 2 and st.Bits <= 16, "p5 flow ui: berries hop from the farm to the bowl (3 s) and the basket (4 s), pooled <= 16", (st.BerryFlights - fl0) .. " flights")
-		-- the pad signs: only TycoonCatalog.SignedPads' pads show
-		local homeTable = { Stations = { Press1 = 13, Garden = 4, Kitchen = 2, House = 1 }, Prestige = 0 }
-		local pads = TC.AvailablePads(homeTable)
-		HB.SetPads(mine, pads)
-		LocalPlayer:SetAttribute("Cash", 2500)
-		KC.advance(0.4)
-		local want = TC.SignedPads(pads, 2500)
-		local okAll, shown, unsigned, bad = true, 0, 0, nil
-		for _, pad in ipairs(home.Pads:GetChildren()) do
-			local sign = pad:FindFirstChild("PadSign", true)
-			local id = pad:GetAttribute("StationId")
-			local locked = pad:GetAttribute("Locked")
-			local state = sign and HF.SignState(sign)
-			if sign and (locked == nil or locked == "") then
-				if want[id] then
-					if state == "Unsigned" then
-						okAll, bad = false, id .. " unsigned"
-					end
-				elseif state ~= "Unsigned" or sign.Enabled then
-					okAll, bad = false, id .. " " .. tostring(state)
-				else
-					unsigned = unsigned + 1
-				end
-				if state ~= "Unsigned" then
-					shown = shown + 1
-				end
+		-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) no pad sign on the plot; the Home window's rows and their price colours: smoke_hc_homepads.lua
+		local left = 0
+		for _, d in ipairs(home:GetDescendants()) do
+			if d.Name == "PadSign" or d.Name:sub(1, 4) == "Pad_" then
+				left = left + 1
 			end
 		end
-		T.check(okAll and unsigned > 0, "p5 flow ui: an open pad SignedPads did not pick is 'Unsigned' (hidden); the picked ones may show", tostring(bad) .. ", " .. unsigned .. " unsigned")
-		-- (kit-b world signs, lane B review) a pad the owner cannot pay for yet shows its price in HomeFx's short colour; on the
-		-- stone card it keeps >= 4.5:1 against Theme.Sign.Stone (the navy plate's light coral read 2.2:1 there)
-		do
-			local Sign = req("shared/Theme").Sign
-			local function lum(c)
-				local function ch(v)
-					return (v <= 0.03928) and v / 12.92 or ((v + 0.055) / 1.055) ^ 2.4
-				end
-				return 0.2126 * ch(c.R) + 0.7152 * ch(c.G) + 0.0722 * ch(c.B)
-			end
-			LocalPlayer:SetAttribute("Cash", 0)
-			KC.advance(0.3)
-			local seen, short, worst, worstWhy = 0, 0, math.huge, "no short price"
-			for _, pad in ipairs(home.Pads:GetChildren()) do
-				local locked = pad:GetAttribute("Locked")
-				local price = tonumber(pad:GetAttribute("Price")) or 0
-				local label = pad:FindFirstChild("PriceLabel", true)
-				if label and label:IsA("TextLabel") and (locked == nil or locked == "") and price > 0 then
-					local a, b = lum(Sign.Stone), lum(label.TextColor3)
-					local ratio = (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05)
-					seen = seen + 1
-					local c, t = label.TextColor3, Sign.Text
-					if math.abs(c.R - t.R) + math.abs(c.G - t.G) + math.abs(c.B - t.B) > 0.05 then
-						short = short + 1 -- HomeFx recoloured it: the short state
-					end
-					if ratio < worst then
-						worst, worstWhy = ratio, string.format("%s %s on stone %.2f:1", tostring(pad:GetAttribute("StationId")), tostring(label.TextColor3), ratio)
-					end
-				end
-			end
-			T.check(short > 0 and worst >= 4.5, "p5 flow ui: a pad's price the owner cannot pay yet reads >= 4.5:1 on the PadSign's stone card",
-				seen .. " pads, " .. short .. " short, worst " .. worstWhy)
-		end
-		LocalPlayer:SetAttribute("Cash", 1e12)
-		KC.advance(0.3)
-		local want2 = TC.SignedPads(pads, 1e12)
-		local n2 = 0
-		for _ in pairs(want2) do
-			n2 = n2 + 1
-		end
-		local nShow = 0
-		for _, pad in ipairs(home.Pads:GetChildren()) do
-			local sign = pad:FindFirstChild("PadSign", true)
-			if sign and HF.SignState(sign) ~= "Unsigned" and HF.SignState(sign) ~= "Locked" then
-				nShow = nShow + 1
-			end
-		end
-		T.check(nShow <= n2 and n2 <= 4, "p5 flow ui: a rich player still sees at most the 3 cheapest affordable (+ Prestige) signs", nShow .. " / " .. n2)
+		T.eq(left, 0, "p5 flow ui: no buy plate and no pad sign on the plot")
 		-- the Home window / Food Machine window (careui, MenuController / CareController): read when they exist
 		local MC = KC.M.MenuController or req("client/Controllers/MenuController")
 		if MC and type(MC.Open) == "function" then

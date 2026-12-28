@@ -1827,59 +1827,10 @@ local function serverScenarios()
 		end
 		T.check(tags >= 4 and boards >= 4 and trophies == 10 and gates >= 1, "kitb world icons: the machine tags, the rarity-board prices, the arena board rows and a gate card are found",
 			fmt("%d tags, %d board prices, %d trophy rows, %d gate cards", tags, boards, trophies, gates))
-		-- a private plot far from the lobby, built with the server's bounds (TextBounds 0)
+		-- (hc-homepads, owner decisions 74 / 75: the pad signs' station icons and lock went with the buy plates)
 		local root = Instance.new("Folder")
 		root.Name = "SmokeSignIcons"
 		root.Parent = ws
-		local spotFolder = Instance.new("Folder")
-		spotFolder.Name = "Spot_97"
-		spotFolder.Parent = root
-		local plotCF = CFrame.new(-4000, 300, 4000)
-		local spot = { Index = 97, PlotCFrame = plotCF, PlotSize = TC.PlotSize, Center = plotCF.Position, Folder = spotFolder }
-		local realExtent = Mock.TextExtent
-		Mock.TextExtent = function()
-			return 0, 0
-		end
-		-- the pads as TycoonCatalog.AvailablePads lists them (each with its station's Icon)
-		local function icon(id)
-			local def = TC.Get(id)
-			return def and def.Icon
-		end
-		local okPlot, err = pcall(function()
-			HB.PreparePlot(spot)
-			HB.SetPads(spot, {
-				{ StationId = "DecorFountain", Icon = icon("DecorFountain"), NextLevel = 1, Price = 0, Level = 0, Title = "Fountain", Locked = "Unlocks at Home Level 3", LevelText = "" },
-				{ StationId = "Kitchen", Icon = icon("Kitchen"), NextLevel = 2, Price = 50, Level = 1, Title = "Food Machine", LevelText = "Lv 1 -> 2" },
-			})
-		end)
-		Mock.TextExtent = realExtent
-		T.check(okPlot, "kitb world icons: a private plot takes a locked and an open pad", tostring(err))
-		local lock, nameIcons = nil, 0
-		for _, d in ipairs(spotFolder:GetDescendants()) do
-			if d:IsA("TextLabel") and d.Name == "LockLabel" then
-				lock = d
-			elseif d:IsA("TextLabel") and d.Name == "Icon" and d:FindFirstAncestor("PadSign") then
-				nameIcons = nameIcons + 1
-				local model = d:FindFirstAncestorWhichIsA("Model")
-				want(d:GetFullName(), d, icon(model and model:GetAttribute("StationId") or "") or "?")
-			end
-		end
-		T.check(nameIcons == 2, "kitb world icons: each pad sign's name row hosts its station's icon", tostring(nameIcons))
-		if T.check(lock ~= nil, "kitb world icons: the locked pad's sign has its LockLabel") then
-			want(lock:GetFullName(), lock, "lock", "Lead")
-			local box = lock:FindFirstChild("LeadIcon")
-			if box then
-				local pad = lock:FindFirstChildOfClass("UIPadding")
-				local ap, as = lock.AbsolutePosition, lock.AbsoluteSize
-				local x0 = ap.X + (pad and pad.PaddingLeft.Offset or 0)
-				local x1 = ap.X + as.X - (pad and pad.PaddingRight.Offset or 0)
-				local tw = lock.TextBounds.X
-				local t0 = (lock.TextXAlignment == Enum.TextXAlignment.Left and x0) or (lock.TextXAlignment == Enum.TextXAlignment.Right and x1 - tw) or ((x0 + x1 - tw) / 2)
-				local right = box.AbsolutePosition.X + box.AbsoluteSize.X
-				T.check(tw > 0 and right <= t0 + 0.5, "kitb world icons: the server-built lock sits before its text, not over it",
-					fmt("icon ends %.1f, text %.1f..%.1f", right, t0, t0 + tw))
-			end
-		end
 		-- a closed garden bed's sign (the Garden at its base places, so the rest are closed)
 		local okG, garden = pcall(HB.BuildStationModel, "Garden", 1, nil, 1)
 		local closed = 0
@@ -1927,7 +1878,7 @@ local function serverScenarios()
 		end
 		root:Destroy()
 		table.sort(bad)
-		T.info(fmt("*kitb world icons: %d tags, %d board prices, %d trophy rows, %d gate cards, %d pad name icons, %d closed beds, %d bounce arrows", tags, boards, trophies, gates, nameIcons, closed, arrows))
+		T.info(fmt("*kitb world icons: %d tags, %d board prices, %d trophy rows, %d gate cards, %d closed beds, %d bounce arrows", tags, boards, trophies, gates, closed, arrows))
 		T.check(#bad == 0, fmt("kitb world icons: every world sign holds its icon (%d wrong)", #bad), table.concat(bad, "; ", 1, math.min(#bad, 8)))
 		K.flushErrors("kitb_world_sign_icons")
 	end)

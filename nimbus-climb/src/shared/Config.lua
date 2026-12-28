@@ -115,6 +115,8 @@ Config.Attr = {
 	-- titles (spec 16.6): LeaderboardService writes them (only the server), the client's title tag reads them
 	Title = "Title", -- "Creator" | "Top10" | "Top100", absent otherwise (Config.Leaderboard.RankTitles)
 	TitleRank = "TitleRank", -- the Trophies rank 1..100 while the player is in the top 100 read, absent otherwise
+	PlatesNote = "PlatesNote", -- true while this player is still owed the one "Upgrade your home from the Home button" toast
+	-- (owner decision 82; TutorialService writes it, client/Controllers/PlatesNote shows the toast and reports it)
 }
 
 Config.Remotes = {
@@ -561,8 +563,8 @@ Config.Pets = {
 			Small = { Scale = 0.8, Biggest = 3.6 },
 		},
 		-- a tight place (less than Width studs from wall to wall: the corridors and their doors) has no room for three such pets:
-		-- there none is drawn longer than Biggest, they stand Gap (moving: Min) from the player's circle, and one that finds no
-		-- free place waits out of the picture. Eye: no pet comes nearer to my camera than this many studs, it gets smaller
+		-- there none is drawn longer than Biggest, they stand Gap (moving: Min) from the player's circle, each where it has the
+		-- most room, and with less room smaller still. Eye: no pet comes nearer to my camera than this many studs, it gets smaller
 		Tight = { Width = 13, Biggest = 2.8, Gap = 1.6, Min = 1.5, Eye = 4.1 },
 	},
 }
@@ -676,6 +678,8 @@ Config.Battle = {
 	-- (feel-balance review, 2026-11-11) RaidTiers SoloHit Starter 1.33 / Mid 1.05 / High 0.96 (solos back to about 4-5%) and
 	-- Damage.ModeDamage = { Duel = 1.1 } (the dodgeable cast had pushed mirror duels onto the 120 s clock).
 	-- (review fix, battle-feel) MinGap 3 -> 1.5: the short dash + hop back plays against every boss whose box leaves room.
+	-- (hc-melee-fix) MinGap is no longer read: with less room the pet bites on the spot, never the old leap (AttackFx.Dash)
+	-- (hc-melee-swoop) nor is Hop: the pet flies its bite (PetPoses, owner decision 79)
 	Feel = {
 		Melee = { Dash = true, Standoff = 8, In = 0.30, Bite = 0.08, Hold = 0.12, Back = 0.40, Hop = 0.5, Lunge = 0.6,
 			FlurryBelow = 0.75, MinGap = 1.5, Streak = true, StreakMax = 4, Out = 0.5 },

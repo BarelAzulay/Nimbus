@@ -123,27 +123,10 @@ local function claimPromptOf(index)
 	return nil
 end
 
--- The BuyPrompt of a station's pad on a plot: HomeBuilder's, or a stand-in with the contract attributes.
-local function buyPromptOf(index, stationId, ownerId)
+-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) a stand-in plate with the attributes the old ones had, for the exploit checks: the server must not
+-- listen to it; -> its prompt
+local function oldPlate(index, stationId, ownerId)
 	local info = spots()[index]
-	for _, d in ipairs(info.Folder:GetDescendants()) do
-		if d:IsA("ProximityPrompt") and d.Name == "BuyPrompt" then
-			local node, id = d, nil
-			for _ = 1, 6 do
-				if not node then
-					break
-				end
-				id = node:GetAttribute("StationId")
-				if id ~= nil then
-					break
-				end
-				node = node.Parent
-			end
-			if id == stationId then
-				return d, false
-			end
-		end
-	end
 	local pad = Instance.new("Model")
 	pad.Name = "Pad_" .. stationId
 	pad:SetAttribute("StationId", stationId)
@@ -160,7 +143,18 @@ local function buyPromptOf(index, stationId, ownerId)
 	prompt:SetAttribute("OwnerUserId", ownerId)
 	prompt.Parent = part
 	pad.Parent = info.Folder
-	return prompt, true
+	return prompt
+end
+
+-- the BuyPrompts on a plot (none since the plates are gone)
+local function buyPrompts(index)
+	local n = 0
+	for _, d in ipairs(spots()[index].Folder:GetDescendants()) do
+		if d:IsA("ProximityPrompt") and d.Name == "BuyPrompt" then
+			n = n + 1
+		end
+	end
+	return n
 end
 
 local function remote(name)
@@ -511,34 +505,24 @@ S.p2tycoon_progress = guarded("p2tycoon_progress", function()
 		return
 	end
 	local withBuilder = hasHomeBuilder()
-	T.info("*HomeBuilder " .. (withBuilder and "present: pads and stations are HomeBuilder's" or "absent: stand-in BuyPrompts"))
+	T.info("*HomeBuilder " .. (withBuilder and "present: the stations are HomeBuilder's" or "absent"))
 
-	-- the free Pet Garden from its pad (E on the BuyPrompt): the ONLY pad of a fresh home
+	-- the free Pet Garden (the Home window's HomeAction "Upgrade"): all a fresh home can build
 	local cash0 = cashOf(p)
 	local pads0 = Cat.AvailablePads(Ty.GetHome(p))
-	T.check(#pads0 == 1 and pads0[1].StationId == "Garden" and pads0[1].Price == 0, "tycoon progress: a fresh home shows exactly one pad: the free Pet Garden")
-	local prompt, fake = buyPromptOf(index, "Garden", p.UserId)
-	if withBuilder then
-		T.check(not fake and prompt:GetAttribute("OwnerUserId") == p.UserId, "tycoon progress: the claim put HomeBuilder's Pet Garden pad (BuyPrompt, OwnerUserId) on the plot")
-	end
-	Mock.Trigger(prompt, p)
+	T.check(#pads0 == 1 and pads0[1].StationId == "Garden" and pads0[1].Price == 0, "tycoon progress: a fresh home can build exactly one thing: the free Pet Garden")
+	T.eq(buyPrompts(index), 0, "tycoon progress: the claimed plot has no buy plate (owner decision 75)")
+	homeAction(p, "Upgrade", "Garden")
 	advance(0.3)
 	local home = Ty.GetHome(p)
-	T.check(home and home.Stations.Garden == 1 and cashOf(p) == cash0 and home.Level == 1, "tycoon progress: the Pet Garden is free from its pad (BuyPrompt): Home Level 1",
+	T.check(home and home.Stations.Garden == 1 and cashOf(p) == cash0 and home.Level == 1, "tycoon progress: the Pet Garden is free (HomeAction Upgrade): Home Level 1",
 		stationsText(home))
-	if fake then
-		prompt.Parent.Parent:Destroy()
-	end
 	-- the Berry Bush ($15, the star price PriceAt) next: plants stand on the press slots with their Level
 	local bushPrice = Cat.PriceAt("Press1", 1, home)
 	T.eq(bushPrice, 15, "tycoon progress: the Berry Bush costs $15 at 0 stars (PriceAt = the base price)")
 	DataS.AddCash(p, bushPrice)
-	prompt, fake = buyPromptOf(index, "Press1", p.UserId)
-	Mock.Trigger(prompt, p)
+	homeAction(p, "Upgrade", "Press1")
 	advance(0.3)
-	if fake then
-		prompt.Parent.Parent:Destroy()
-	end
 	home = Ty.GetHome(p)
 	T.check(home.Stations.Press1 == 1 and home.Level == 2 and cashOf(p) == cash0, "tycoon progress: the Berry Bush next (exactly $15): Home Level 2", stationsText(home))
 	if withBuilder then
@@ -795,19 +779,21 @@ S.p2tycoon_exploits = guarded("p2tycoon_exploits", function()
 	DataS.AddCash(b, 5000)
 	local homeA = Ty.GetHome(a)
 	local cashB = cashOf(b)
-	local prompt, fake = buyPromptOf(ia, "Press1", a.UserId)
+	local prompt = oldPlate(ia, "Press1", a.UserId)
 	Mock.Trigger(prompt, b)
+	advance(0.3)
+	Mock.Trigger(prompt, a) -- (nor for its owner: only the Home window buys)
 	advance(0.3)
 	T.check(Ty.GetHome(a).Stations.Press1 == homeA.Stations.Press1 and cashOf(b) == cashB and (Ty.GetHome(b).Stations.Press1 or 0) == 0,
 		"tycoon exploits: a BuyPrompt on someone else's plot buys nothing (for nobody)")
-	if fake then
-		-- a stand-in pad that claims to be the thief's, inside the owner's plot
+	do
+		-- one that claims to be the thief's, inside the owner's plot
 		prompt:SetAttribute("OwnerUserId", b.UserId)
 		prompt.Parent.Parent:SetAttribute("OwnerUserId", b.UserId)
 		Mock.Trigger(prompt, b)
 		advance(0.3)
 		T.check(Ty.GetHome(a).Stations.Press1 == homeA.Stations.Press1 and cashOf(b) == cashB and (Ty.GetHome(b).Stations.Press1 or 0) == 0,
-			"tycoon exploits: ...even when the pad's OwnerUserId names the thief (the plot decides)")
+			"tycoon exploits: ...even when its OwnerUserId names the thief")
 		prompt.Parent.Parent:Destroy()
 	end
 	T.check(SS.GetOwner(ia) == a, "tycoon exploits: the plot still belongs to its owner")

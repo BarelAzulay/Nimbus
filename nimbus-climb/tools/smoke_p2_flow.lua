@@ -14,27 +14,27 @@
 --                        Phase 1 save: Home.Rooms reserve, finished basics, an old SpotIndex) join: nobody gets a
 --                        plot, Cash / Gems attributes, the policy state, the join toasts, Cid's migrated profile +
 --                        ProfileSync and his tutorial resuming at the home chapter; Cid claims his old plot ('claim' ->
---                        'garden', the arrow on his free Pet Garden pad). Ann plays the basics chapter: the Home
+--                        'garden', the arrow on the Home button, his free Pet Garden). Ann plays the basics chapter: the Home
 --                        button opens her home portal toward a free gate (walk in, no claim), E at the gate, a lobby
 --                        respawn at her home, the gift spin, a real Easy match, 'done' -> 'garden'. Ben skips the
---                        tutorial, claims a plot and can neither claim Ann's plot nor use her pads.
---   p2flow_build         Ann's home chapter: the free Pet Garden pad (the only pad of a fresh home), a pet in garden
+--                        tutorial, claims a plot and cannot claim Ann's plot; no plot has a buy plate.
+--   p2flow_build         Ann's home chapter: the free Pet Garden (all a fresh home can build), a pet in garden
 --                        place 1 (HomeAction GardenSet, what the GardenSpotPrompt's picker sends) -> 'coins'; Ben's
 --                        own Garden with a Combat pet (1/1.6 of the coins); a pooped Cloud Cash coin, Ben walking over
---                        Ann's pile scoops nothing, Ann's walk scoops it -> 'machine'; the arrow pad by pad (the
---                        Berry Farm makes bigger coins) to the Food Machine -> 'feed'; the locked Fusion Machine pad;
+--                        Ann's pile scoops nothing, Ann's walk scoops it -> 'machine'; the arrow station by station (the
+--                        Berry Farm makes bigger coins) to the Food Machine -> 'feed'; the locked Fusion Machine;
 --                        the owner-only FeedPrompt opens the feed list, a 'Level up' batch levels the pet (one toast,
 --                        the chapter's Cash reward once); the Training Place: TrainPrompt, a Combat pet in the Garden,
 --                        Train (PetCare) with the lock (no equip, no garden place) and the automatic return to its
 --                        place with rank 1. Ben levels his Berry Farm to the Cottage cap. Cid builds his Garden from
 --                        the Home window, places a pet and leaves: his save is a Phase 4 home.
---   p2flow_prestige      Ann builds the home up pad by pad: the next house is refused below its Home Level, Villa /
---                        Manor / Sky Castle, until the Prestige pad unlocks; E on it only opens the confirmation;
+--   p2flow_prestige      Ann builds the home up from the Home window: the next house is refused below its Home Level, Villa /
+--                        Manor / Sky Castle, until Prestige is ready; asked for as a station it resets nothing;
 --                        confirming: +1 star, Gems, Cash 0, stations reset but decor kept and the Pet Garden at Lv 1,
 --                        garden place 4, the garden keeps making coins, a training job runs through the prestige.
 --                        DataStore merge after the prestige: a stale prestige-0 write (station level, +Cash, +Gems,
 --                        +Snacks) lands before this server saves: the prestiged Home and Cash win, Gems and Snacks add up.
---   p2flow_fusion_gems   After the prestige: the star prices, the Fusion Machine pad unlocks; three copies (one in the
+--   p2flow_fusion_gems   After the prestige: the star prices, the Fusion Machine unlocks; three copies (one in the
 --                        Garden, one equipped) fuse only next to the machine: the Golden copy takes over the equipped
 --                        place (bug batch 2 #18: one job at a time, so the garden place is left free, with a toast; the
 --                        Combat pet in the Garden cannot be equipped, another pet keeps following); put back in the
@@ -416,7 +416,7 @@ local function freePlots(skip)
 	return out
 end
 
--- the BuyPrompt of a station's pad on a plot (HomeBuilder's pads: the StationId attribute up the chain)
+-- a BuyPrompt of a station on a plot: (hc-homepads, owner decisions 74 / 75: the buy plates are gone) there must be none
 local function buyPrompt(info, id)
 	if not info or not info.Folder then
 		return nil
@@ -429,19 +429,28 @@ local function buyPrompt(info, id)
 	return nil
 end
 
--- walks onto the pad and presses E (the prompt's cooldown is 0.2 s; one press per call)
-local function pressPad(p, info, id)
-	local prompt = buyPrompt(info, id)
-	if not prompt then
-		return false
-	end
-	local at = promptPosition(prompt)
-	if at then
-		Mock.Teleport(p, CFrame.new(at + Vector3.new(0, 3, 0)))
-	end
-	Mock.Trigger(prompt, p)
+-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) builds / upgrades a station as the Home window does: HomeAction "Upgrade" <id>
+local function buildStation(p, _info, id)
+	Mock.FromClient(remote("HomeAction"), p, "Upgrade", id)
 	advance(0.3)
 	return true
+end
+
+-- the station's entry in the list the Home window shows (TycoonCatalog.AvailablePads), or nil
+local function listed(p, id)
+	local TC = requireAt("shared/TycoonCatalog")
+	for _, e in ipairs(TC.AvailablePads(mod("DataService").GetHome(p))) do
+		if e.StationId == id then
+			return e
+		end
+	end
+	return nil
+end
+
+-- true when a tutorial state points at the Home button for this station
+local function pointsHome(st, id)
+	local t = st and st.Target
+	return type(t) == "table" and t.Kind == "Menu" and t.Id == "Home" and t.Station == id
 end
 
 local function stationModel(info, id)
@@ -482,21 +491,6 @@ local function pivotOf(model)
 	end)
 	if ok then
 		return cf
-	end
-	return nil
-end
-
-local function padPosition(info, id)
-	local HB = requireAt("server/Services/HomeBuilder")
-	local model = HB and HB.GetPad and HB.GetPad(info, id) or nil
-	local cf = pivotOf(model)
-	if cf then
-		return cf.Position
-	end
-	local TC = requireAt("shared/TycoonCatalog")
-	local def = TC and TC.Get(id)
-	if def and def.Slot and def.Slot.Pad and info.PlotCFrame then
-		return (info.PlotCFrame * def.Slot.Pad).Position
 	end
 	return nil
 end
@@ -797,9 +791,7 @@ S.p2flow_arrive = guarded("p2flow_arrive", function()
 	T.check(SS.GetSpot(cid) == cidInfo and cidInfo.Folder:GetAttribute("OwnerUserId") == cid.UserId, "flow migrate: E at his gate gives Cid his old plot")
 	T.eq(stepOf(cid), "garden", "flow migrate: ...and completes the tutorial's 'claim'")
 	local stCp = tut(cid)
-	local cidPad = padPosition(cidInfo, "Garden")
-	T.check(stCp and stCp.Target and typeof(stCp.Target.Position) == "Vector3" and cidPad ~= nil and (stCp.Target.Position - cidPad).Magnitude < 1,
-		"flow migrate: ...'garden' points at the free Pet Garden pad of his plot (he owns pets already)")
+	T.check(pointsHome(stCp, "Garden"), "flow migrate: ...'garden' points at the Home button, the free Pet Garden (he owns pets already)", stCp and tostring(stCp.Hint))
 
 	-- Ann: the basics chapter, start to end
 	T.eq(TSv.HandleEvent(ann, "ShopOpened"), false, "flow tutorial: an event of another step is refused")
@@ -900,9 +892,8 @@ S.p2flow_arrive = guarded("p2flow_arrive", function()
 	T.eq(tokens(ann), t0 + Config.Tutorial.FinishReward.Tokens, "flow tutorial: 'done' pays the basics reward (" .. Config.Tutorial.FinishReward.Tokens .. " tokens)")
 	T.eq(stepOf(ann), "garden", "flow tutorial: the home chapter's 'claim' completes at once (Ann already has a home) -> 'garden'")
 	local stP = tut(ann)
-	local annPad = padPosition(annInfo, "Garden")
-	T.check(stP and stP.Chapter == 2 and stP.Target and stP.Target.SpotIndex == F.plot.Ann and annPad ~= nil and typeof(stP.Target.Position) == "Vector3"
-		and (stP.Target.Position - annPad).Magnitude < 1, "flow tutorial: ...the arrow points at the free Pet Garden pad of her plot")
+	T.check(stP and stP.Chapter == 2 and stP.Target and stP.Target.SpotIndex == F.plot.Ann and pointsHome(stP, "Garden"),
+		"flow tutorial: ...the arrow points at the Home button, her free Pet Garden", stP and tostring(stP.Hint))
 	local stored1 = DataS.GetTutorial(ann)
 	T.check(stored1 and stored1.Done == true and stored1.Step == X.Steps.IndexOf.garden, "flow tutorial: the stored progress: basics done, Step = 'garden'",
 		stored1 and (tostring(stored1.Done) .. " / " .. tostring(stored1.Step)) or "nil")
@@ -920,12 +911,8 @@ S.p2flow_arrive = guarded("p2flow_arrive", function()
 	claim(ben, F.plot.Cid)
 	T.check(SS.GetSpot(ben) == benInfo and SS.GetOwner(F.plot.Cid) == cid and toasted(ben, "already have a home", mark, "bad"),
 		"flow: a second claim is refused (one plot per player)")
-	local annPad1 = buyPrompt(annInfo, "Garden")
-	if T.check(annPad1 ~= nil and annPad1:GetAttribute("OwnerUserId") == ann.UserId, "flow: Ann's Pet Garden pad carries her OwnerUserId (HomeFx hides it for others)") then
-		Mock.Trigger(annPad1, ben)
-		advance(0.3)
-		T.check(level(ann, "Garden") == 0 and level(ben, "Garden") == 0, "flow: Ben's E on Ann's pad builds nothing (for nobody)")
-	end
+	T.check(buyPrompt(annInfo, "Garden") == nil and annInfo.Folder:FindFirstChild("Pad_Garden", true) == nil and level(ann, "Garden") == 0,
+		"flow: Ann's plot has no buy plate Ben could press")
 	T.check(SS.GetOwner(F.plot.Ann) == ann and SS.GetOwner(F.plot.Ben) == ben and SS.GetOwner(F.plot.Cid) == cid,
 		"flow: three plots, three owners")
 	local mine = 0
@@ -957,12 +944,12 @@ S.p2flow_build = guarded("p2flow_build", function()
 		local annInfo, benInfo = spots()[F.plot.Ann], spots()[F.plot.Ben]
 		local meal = TC.Coins.MealSeconds
 
-		-- the free Pet Garden (the only pad of a fresh home), then a pet in it: 'garden'
+		-- the free Pet Garden (all a fresh home can build), then a pet in it: 'garden'
 		local pads0 = TC.AvailablePads(home(ann))
-		T.check(#pads0 == 1 and pads0[1].StationId == "Garden" and pads0[1].Price == 0, "flow build: Ann's fresh home shows one pad: the free Pet Garden", tostring(#pads0))
+		T.check(#pads0 == 1 and pads0[1].StationId == "Garden" and pads0[1].Price == 0, "flow build: Ann's fresh home can build one thing: the free Pet Garden", tostring(#pads0))
 		local mark = K.logSize()
-		pressPad(ann, annInfo, "Garden")
-		T.check(level(ann, "Garden") == 1 and cash(ann) == 0, "flow build: E on the Pet Garden pad builds it for free")
+		buildStation(ann, annInfo, "Garden")
+		T.check(level(ann, "Garden") == 1 and cash(ann) == 0, "flow build: the Home window builds it for free")
 		T.check(toasted(ann, "Built Pet Garden", mark, "good"), "flow build: ...'Built Pet Garden!' toast")
 		advance(0.6)
 		T.check(stationModel(annInfo, "Garden") ~= nil and annInfo.Folder:GetAttribute("GardenSlots") == 3,
@@ -988,7 +975,7 @@ S.p2flow_build = guarded("p2flow_build", function()
 
 		-- Ben next door: his own free Garden with a Combat pet (any role works there; Combat earns 1/1.6)
 		givePet(ben, F.combat, 1)
-		pressPad(ben, benInfo, "Garden")
+		buildStation(ben, benInfo, "Garden")
 		Mock.FromClient(remote("HomeAction"), ben, "GardenSet", { 1, F.combat })
 		advance(0.4)
 		T.check(level(ben, "Garden") == 1 and home(ben).Garden[1] == F.combat, "flow build: Ben builds his own free Garden and puts a Combat pet in it (any role may work there)")
@@ -1026,17 +1013,18 @@ S.p2flow_build = guarded("p2flow_build", function()
 			T.eq(stepOf(ann), "machine", "flow build: scooping completes 'coins'")
 		end
 
-		-- the 'machine' arrow, pad by pad: the Berry Farm on the way (bigger berries, bigger Cloud Cash), then the Food Machine
+		-- the 'machine' arrow, station by station (the Cash for it in hand, else it points at the Cloud Cash): the Berry Farm on the way (bigger berries, bigger Cloud Cash), then the Food Machine
 		local path, lost, foodUp = {}, nil, nil
 		for _ = 1, 30 do
 			if stepOf(ann) ~= "machine" then
 				break
 			end
+			fund(ann, 200)
+			advance(0.6)
 			local stK = tut(ann)
 			local nextPad = nil
 			for _, padDef in ipairs(TC.AvailablePads(home(ann))) do
-				local pos = padPosition(annInfo, padDef.StationId)
-				if padDef.Locked == nil and pos and stK.Target and typeof(stK.Target.Position) == "Vector3" and (pos - stK.Target.Position).Magnitude < 0.5 then
+				if padDef.Locked == nil and pointsHome(stK, padDef.StationId) then
 					nextPad = padDef
 				end
 			end
@@ -1047,7 +1035,7 @@ S.p2flow_build = guarded("p2flow_build", function()
 			fund(ann, nextPad.Price)
 			local before = level(ann, nextPad.StationId)
 			local inc0 = Ty.IncomePerSecond(ann)
-			pressPad(ann, annInfo, nextPad.StationId)
+			buildStation(ann, annInfo, nextPad.StationId)
 			path[#path + 1] = nextPad.StationId
 			if level(ann, nextPad.StationId) ~= before + 1 then
 				lost = nextPad.StationId .. " was not built"
@@ -1058,27 +1046,23 @@ S.p2flow_build = guarded("p2flow_build", function()
 			end
 		end
 		away(ann)
-		T.check(lost == nil and path[#path] == "Kitchen", "flow build: following the 'machine' arrow pad by pad builds the Food Machine", table.concat(path, " > ") .. (lost and (" (lost: " .. lost .. ")") or ""))
+		T.check(lost == nil and path[#path] == "Kitchen", "flow build: following the 'machine' arrow from station to station builds the Food Machine", table.concat(path, " > ") .. (lost and (" (lost: " .. lost .. ")") or ""))
 		T.check(foodUp == true, "flow build: ...with the Berry Farm on the way (every coin bigger: IncomePerSecond up)")
 		waitStep(ann, "feed", 3)
 		T.eq(stepOf(ann), "feed", "flow build: the Food Machine completes 'machine'")
 
-		-- the player's rule: the Fusion Machine pad is a locked silhouette until Prestige 1
-		local fusionPrompt = buyPrompt(annInfo, "FusionMachine")
-		local fusionPad = X.HB and X.HB.GetPad and X.HB.GetPad(annInfo, "FusionMachine") or nil
-		if T.check(fusionPrompt ~= nil, "flow build: with the Food Machine built, the Fusion Machine pad appears") then
-			T.check(fusionPrompt.Enabled == false and fusionPad ~= nil and fusionPad:GetAttribute("Locked") == "Unlocks at Prestige 1",
-				"flow build: ...locked: 'Unlocks at Prestige 1' (its prompt is off)", fusionPad and tostring(fusionPad:GetAttribute("Locked")) or "no pad model")
-			-- bug batch 2 #10: no hologram any more (its glass read as a broken model): the locked pad and sign only
-			T.check(annInfo.Folder:FindFirstChild("Ghost_FusionMachine", true) == nil, "flow build: ...shown by its locked pad and sign only (no machine hologram)")
+		-- the player's rule: the Fusion Machine is locked until Prestige 1
+		local fusion = listed(ann, "FusionMachine")
+		if T.check(fusion ~= nil, "flow build: with the Food Machine built, the Fusion Machine is on the Home window's list") then
+			T.check(fusion.Locked == "Unlocks at Prestige 1", "flow build: ...locked: 'Unlocks at Prestige 1'", tostring(fusion.Locked))
+			T.check(annInfo.Folder:FindFirstChild("Ghost_FusionMachine", true) == nil, "flow build: ...and nothing of it stands on the plot (no machine hologram)")
 			fund(ann, TC.PriceFor("FusionMachine", 1))
-			local c = cash(ann)
+			local c, l0 = cash(ann), ledger.of(ann)
 			mark = K.logSize()
-			Mock.Trigger(fusionPrompt, ann) -- (a forged press: the engine does not fire a disabled prompt)
-			advance(0.3)
+			buildStation(ann, annInfo, "FusionMachine") -- (a forged request: the window shows no button)
 			away(ann)
-			T.check(level(ann, "FusionMachine") == 0 and cash(ann) == c and toasted(ann, "Unlocks at Prestige 1", mark, "bad"),
-				"flow build: a forced press on it builds nothing, takes nothing and says why")
+			T.check(level(ann, "FusionMachine") == 0 and cash(ann) - (ledger.of(ann) - l0) == c and toasted(ann, "Unlocks at Prestige 1", mark, "bad"),
+				"flow build: a forced request builds nothing, takes nothing and says why")
 		end
 
 		-- E at the Food Machine (owner only) opens the feed list; the list's Feed button is the PetCare remote
@@ -1151,13 +1135,11 @@ S.p2flow_build = guarded("p2flow_build", function()
 		advance(0.5)
 		T.eq(PK.Count(DataS.GetProfile(ann), F.combat), 1, "flow train: a Combat pet from the Cloud Roulette (" .. F.combat .. ")")
 		fund(ann, TC.PriceFor("Gym", 1))
-		pressPad(ann, annInfo, "Gym")
+		buildStation(ann, annInfo, "Gym")
 		away(ann)
-		T.check(level(ann, "Gym") == 1 and stationModel(annInfo, "Gym") ~= nil, "flow train: the Training Place pad builds it")
-		local arenaPrompt = buyPrompt(annInfo, "ArenaGate")
-		local arenaPad = X.HB and X.HB.GetPad and X.HB.GetPad(annInfo, "ArenaGate") or nil
-		T.check(arenaPrompt ~= nil and arenaPrompt.Enabled == true and arenaPad ~= nil and (arenaPad:GetAttribute("Locked") or "") == "",
-			"flow train: ...and the Arena Gate pad shows up, buyable (Phase 3)", arenaPad and tostring(arenaPad:GetAttribute("Locked")) or "no pad")
+		T.check(level(ann, "Gym") == 1 and stationModel(annInfo, "Gym") ~= nil, "flow train: the Home window builds the Training Place")
+		local arena = listed(ann, "ArenaGate")
+		T.check(arena ~= nil and arena.Locked == nil, "flow train: ...and the Arena Gate can be bought now (Phase 3)", arena and tostring(arena.Locked) or "not listed")
 		advance(1.2)
 		local trainPrompt = carePrompt(annInfo, "Gym", "TrainPrompt")
 		if T.check(trainPrompt ~= nil and trainPrompt:GetAttribute("OwnerUserId") == ann.UserId, "flow train: the Training Place has Ann's 'Train pets' prompt") then
@@ -1222,20 +1204,19 @@ S.p2flow_build = guarded("p2flow_build", function()
 		for _ = level(ben, "Press1") + 1, cap do
 			local nextLv = level(ben, "Press1") + 1
 			fund(ben, TC.PriceFor("Press1", nextLv))
-			pressPad(ben, benInfo, "Press1")
+			buildStation(ben, benInfo, "Press1")
 			upTo[#upTo + 1] = level(ben, "Press1")
 		end
-		T.check(cap >= 2 and cap < 40 and level(ben, "Press1") == cap, "flow build: Ben levels his Berry Farm to the Cottage's cap (Lv " .. tostring(cap) .. ") with E", table.concat(upTo, ","))
-		local benPadModel = X.HB and X.HB.GetPad and X.HB.GetPad(benInfo, "Press1") or nil
-		T.check(benPadModel ~= nil and benPadModel:GetAttribute("Locked") == "Needs the Villa" and buyPrompt(benInfo, "Press1").Enabled == false,
-			"flow build: ...then its pad reads 'Needs the Villa' (prompt off)", benPadModel and tostring(benPadModel:GetAttribute("Locked")) or "no pad")
+		T.check(cap >= 2 and cap < 40 and level(ben, "Press1") == cap, "flow build: Ben levels his Berry Farm to the Cottage's cap (Lv " .. tostring(cap) .. ") from the Home window", table.concat(upTo, ","))
+		local farmNext = listed(ben, "Press1")
+		T.check(farmNext ~= nil and farmNext.Locked == "Needs the Villa", "flow build: ...then its row reads 'Needs the Villa'", farmNext and tostring(farmNext.Locked) or "not listed")
 		fund(ben, TC.PriceFor("Press1", cap + 1))
 		local cBen2, lBen2 = cash(ben), ledger.of(ben)
 		mark = K.logSize()
 		advance(1.6)
-		pressPad(ben, benInfo, "Press1")
+		buildStation(ben, benInfo, "Press1")
 		T.check(level(ben, "Press1") == cap and cash(ben) - (ledger.of(ben) - lBen2) == cBen2 and toasted(ben, "Needs the Villa", mark, "bad"),
-			"flow build: ...and a forced press is refused with that reason (nothing paid)")
+			"flow build: ...and a forced request is refused with that reason (nothing paid)")
 		away(ben)
 		DataS.SpendCash(ben, cash(ben)) -- (back to an empty wallet)
 
@@ -1307,7 +1288,7 @@ S.p2flow_prestige = guarded("p2flow_prestige", function()
 					local c, l0 = cash(ann), ledger.of(ann)
 					local m = K.logSize()
 					advance(1.6) -- (the same refusal text is not repeated within 1.5 s)
-					pressPad(ann, annInfo, "House")
+					buildStation(ann, annInfo, "House")
 					if level(ann, "House") ~= padDef.Level or cash(ann) - (ledger.of(ann) - l0) ~= c or not toasted(ann, padDef.Locked, m, "bad") then
 						problems[#problems + 1] = "the " .. tostring(padDef.Title) .. " was not refused below " .. padDef.Locked
 					end
@@ -1321,8 +1302,8 @@ S.p2flow_prestige = guarded("p2flow_prestige", function()
 			fund(ann, best.Price)
 			local c, l0 = cash(ann), ledger.of(ann)
 			local before = level(ann, best.StationId)
-			if not pressPad(ann, annInfo, best.StationId) then
-				problems[#problems + 1] = "no pad for " .. best.StationId
+			if not buildStation(ann, annInfo, best.StationId) then
+				problems[#problems + 1] = "no request for " .. best.StationId
 				break
 			end
 			purchases = purchases + 1
@@ -1334,16 +1315,16 @@ S.p2flow_prestige = guarded("p2flow_prestige", function()
 		end
 		away(ann)
 		local h = home(ann)
-		T.check(#problems == 0, "flow prestige: " .. purchases .. " purchases with E on the pads, each for exactly its price", table.concat(problems, " | "))
-		T.check(gateRefused[2] and gateRefused[3] and gateRefused[4], "flow prestige: the Villa, Manor and Sky Castle pads refuse below Home Level 10 / 20 / 30 (toast, nothing paid)",
+		T.check(#problems == 0, "flow prestige: " .. purchases .. " purchases from the Home window, each for exactly its price", table.concat(problems, " | "))
+		T.check(gateRefused[2] and gateRefused[3] and gateRefused[4], "flow prestige: the Villa, Manor and Sky Castle are refused below Home Level 10 / 20 / 30 (toast, nothing paid)",
 			"refused: " .. mapText(gateRefused))
 		for _, name in ipairs({ "Villa", "Manor", "Sky Castle" }) do
 			T.check(toasted(ann, name .. " built!", mark, "good"), "flow prestige: '" .. name .. " built!' toast")
 		end
-		T.check(toasted(ann, "Prestige is ready", mark, "good"), "flow prestige: 'Prestige is ready at your home!' toast")
+		T.check(toasted(ann, "Prestige is ready! Tap Home.", mark, "good"), "flow prestige: 'Prestige is ready! Tap Home.' toast")
 		T.check(TC.CanPrestige(h) and TC.HomeLevelOf(h) >= 40 and level(ann, "House") == 4, "flow prestige: the Sky Castle at Home Level " .. TC.HomeLevelOf(h))
-		local prestigePad = buyPrompt(annInfo, "Prestige")
-		if not T.check(prestigePad ~= nil, "flow prestige: the Prestige pad appears on the plot") then
+		local prestigeRow = listed(ann, "Prestige")
+		if not T.check(prestigeRow ~= nil and prestigeRow.Locked == nil and buyPrompt(annInfo, "Prestige") == nil, "flow prestige: Prestige is open in the Home window (no plate for it on the plot)") then
 			return
 		end
 		T.eq(TC.GardenSlots(h), 3, "flow prestige: 3 garden places before the first Prestige")
@@ -1359,7 +1340,7 @@ S.p2flow_prestige = guarded("p2flow_prestige", function()
 		T.check(type(jobBefore) == "table" and jobBefore.Stat == "Speed" and jobBefore.From == "Garden:2", "flow prestige: (here) the Combat pet starts Speed training from garden place 2",
 			table.concat(toasts(ann, "", mTrain), " | "))
 
-		-- E on the Prestige pad only asks: a reset of the whole build is never one key press
+		-- Prestige asked for as a station does nothing: a reset of the whole build is never one request for a station
 		DataS.AddCash(ann, 12345)
 		DataS.Save(ann) -- the store holds the build of Home Level 40
 		local before = {
@@ -1367,16 +1348,12 @@ S.p2flow_prestige = guarded("p2flow_prestige", function()
 			Snack = DataS.GetFood(ann, "Snack"), Eco = X.PK.Count(DataS.GetProfile(ann), F.eco), Level = TC.HomeLevelOf(home(ann)),
 			EcoLevel = DataS.GetPetLevel(ann, F.eco), Physique = DataS.GetGrowth(ann, F.combat).Physique,
 		}
-		T.check(prestigePad.ActionText == "Prestige" and prestigePad.HoldDuration >= 1, "flow prestige: the Prestige pad's prompt says 'Prestige' and needs a long hold",
-			tostring(prestigePad.ActionText) .. " / " .. tostring(prestigePad.HoldDuration))
 		mark = K.logSize()
 		local l1 = ledger.of(ann)
-		pressPad(ann, annInfo, "Prestige")
+		buildStation(ann, annInfo, "Prestige")
 		away(ann)
-		local asked = K.remotesFor("OpenPanel", ann.UserId, mark)
-		local ask = asked[#asked]
-		T.check(home(ann).Prestige == 0 and cash(ann) - (ledger.of(ann) - l1) == before.Cash and ask ~= nil and ask.args[1] == "Home" and type(ask.args[2]) == "table" and ask.args[2].Action == "Prestige",
-			"flow prestige: E on the Prestige pad resets nothing: it opens the Home window on the prestige confirmation", tostring(home(ann).Prestige) .. " / " .. cash(ann) .. " / " .. #asked .. " OpenPanel")
+		T.check(home(ann).Prestige == 0 and cash(ann) - (ledger.of(ann) - l1) == before.Cash and toasted(ann, "Prestige from the Home window", mark, "bad"),
+			"flow prestige: HomeAction Upgrade 'Prestige' resets nothing and says where to prestige", tostring(home(ann).Prestige) .. " / " .. cash(ann))
 		-- the Home window's confirm button
 		advance(1.1)
 		Mock.FromClient(remote("HomeAction"), ann, "Prestige")
@@ -1395,7 +1372,7 @@ S.p2flow_prestige = guarded("p2flow_prestige", function()
 		T.check(#wrong == 0 and (after.Stations.Garden or 0) == 1, "flow prestige: stations reset, decor kept, the Pet Garden stays built at Lv 1", table.concat(wrong, ","))
 		T.check(sameMap(after.Garden, before.Garden) and DataS.GetFood(ann, "Snack") == before.Snack and X.PK.Count(DataS.GetProfile(ann), F.eco) == before.Eco
 			and DataS.GetPetLevel(ann, F.eco) == before.EcoLevel, "flow prestige: the garden places, food, pets and pet levels are kept")
-		T.check(toasted(ann, "Prestige 1!", mark, "good") and toasted(ann, "Fusion Machine unlocked", mark, "good"), "flow prestige: 'Prestige 1!' and 'Fusion Machine unlocked' toasts")
+		T.check(toasted(ann, "Prestige 1!", mark, "good") and toasted(ann, "Fusion Machine unlocked! Tap Home.", mark, "good"), "flow prestige: 'Prestige 1!' and 'Fusion Machine unlocked! Tap Home.' toasts")
 		T.check(TC.GardenSlots(after) == 4 and toasted(ann, "Garden place 4 unlocked", mark), "flow prestige: ...and garden place 4 opens ('Garden place 4 unlocked!')")
 		local jobAfter = DataS.GetGrowth(ann, F.combat).Job
 		T.check(type(jobAfter) == "table" and jobAfter.Stat == "Speed" and jobAfter.Ends == jobBefore.Ends and DataS.GetGrowth(ann, F.combat).Physique == before.Physique,
@@ -1484,7 +1461,7 @@ S.p2flow_fusion_gems = guarded("p2flow_fusion_gems", function()
 		T.check(okBuy == true and price == TC.PriceAt(id, lvBefore + 1, home(ann)) and price > (TC.PriceFor(id, lvBefore + 1) or 0),
 			"flow fusion: " .. id .. " costs the star price after the prestige ($" .. tostring(price) .. " = PriceAt, above the base price)")
 		fund(ann, price or 0)
-		pressPad(ann, annInfo, id)
+		buildStation(ann, annInfo, id)
 		if level(ann, id) ~= lvBefore + 1 then
 			missed[#missed + 1] = id
 		end
@@ -1497,12 +1474,12 @@ S.p2flow_fusion_gems = guarded("p2flow_fusion_gems", function()
 	T.check(type(parts) == "table" and abs((parts.Multiplier or 0) - TC.PrestigeMultiplier(1)) < 1e-6 and base > 0,
 		"flow fusion: the garden pets earn, every coin x" .. TC.PrestigeMultiplier(1), tostring(base))
 	local okPad, priceFusion, lockFusion = TC.CheckPurchase(home(ann), "FusionMachine")
-	T.check(okPad == true and buyPrompt(annInfo, "FusionMachine") ~= nil, "flow fusion: the Fusion Machine pad is unlocked (Prestige 1 + Food Machine)", tostring(lockFusion))
+	T.check(okPad == true and listed(ann, "FusionMachine") ~= nil, "flow fusion: the Fusion Machine is unlocked (Prestige 1 + Food Machine)", tostring(lockFusion))
 	fund(ann, priceFusion or 0)
-	pressPad(ann, annInfo, "FusionMachine")
+	buildStation(ann, annInfo, "FusionMachine")
 	away(ann)
 	local machine = stationModel(annInfo, "FusionMachine")
-	if not T.check(level(ann, "FusionMachine") == 1 and machine ~= nil, "flow fusion: E on its pad builds the Fusion Machine") then
+	if not T.check(level(ann, "FusionMachine") == 1 and machine ~= nil, "flow fusion: the Home window builds the Fusion Machine") then
 		return
 	end
 
@@ -1896,9 +1873,9 @@ S.p2flow_rejoin = guarded("p2flow_rejoin", function()
 			brec.Home = { Level = 5, Prestige = 1, Stations = { Garden = 1, Press1 = 3, DecorFence = 1 }, Garden = {}, Gym = {}, CollectorCash = 0, LastSeen = os.time() }
 			brec.Cash = b0 + 777
 			fund(ben, TC.PriceFor("Kitchen", 1))
-			pressPad(ben, benInfo, "Kitchen")
+			buildStation(ben, benInfo, "Kitchen")
 			fund(ben, TC.PriceFor("House", 1))
-			pressPad(ben, benInfo, "House")
+			buildStation(ben, benInfo, "House")
 			away(ben)
 			T.eq(level(ben, "House"), 1, "flow merge 2: (here) Ben builds his Food Machine and his Cottage at Prestige 0")
 			local cashNow = cash(ben) -- the session's Cash change since the save is b0 -> cashNow
@@ -1920,7 +1897,7 @@ S.p2flow_rejoin = guarded("p2flow_rejoin", function()
 			T.check(#K.remotesFor("ProfileSync", ben.UserId, mk) >= 1, "flow merge 2: ...and his client gets the new snapshot")
 			T.check(tut(ben) and tut(ben).Done == true, "flow merge 2: ...his skipped tutorial stays skipped")
 			local okU, whyU = X.Fuse.Unlocked(ben)
-			T.check(okU == false and tostring(whyU):find("Build the Fusion Machine", 1, true) ~= nil, "flow merge 2: the Fusion Machine now only needs to be built (Prestige 1 reached)", tostring(whyU))
+			T.check(okU == false and tostring(whyU):find("Build the Fusion Machine in Home first", 1, true) ~= nil, "flow merge 2: the Fusion Machine now only needs to be built (Prestige 1 reached), in Home", tostring(whyU))
 		end
 	end
 

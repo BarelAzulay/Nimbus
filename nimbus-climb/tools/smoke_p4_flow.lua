@@ -362,18 +362,6 @@ local function attrUp(inst, name, depth)
 	return nil
 end
 
-local function buyPrompt(info, id)
-	if not info or not info.Folder then
-		return nil
-	end
-	for _, d in ipairs(info.Folder:GetDescendants()) do
-		if d:IsA("ProximityPrompt") and d.Name == "BuyPrompt" and attrUp(d, "StationId") == id then
-			return d
-		end
-	end
-	return nil
-end
-
 local function promptPosition(prompt)
 	local parent = prompt and prompt.Parent
 	if typeof(parent) ~= "Instance" then
@@ -388,18 +376,10 @@ local function promptPosition(prompt)
 	return nil
 end
 
-local function pressPad(p, info, id)
-	local prompt = buyPrompt(info, id)
-	if not prompt then
-		return false
-	end
-	local at = promptPosition(prompt)
-	if at then
-		Mock.Teleport(p, CFrame.new(at + Vector3.new(0, 3, 0)))
-	end
-	Mock.Trigger(prompt, p)
+-- (hc-homepads, owner decisions 74 / 75: the buy plates are gone) builds a station as the Home window does: HomeAction "Upgrade" <id>
+local function buildStation(p, _info, id)
+	Mock.FromClient(remote("HomeAction"), p, "Upgrade", id)
 	advance(0.3)
-	return true
 end
 
 local function carePrompt(info, stationId, name)
@@ -668,17 +648,17 @@ S.p4flow_new = scenario("p4flow_new", function(players)
 		advance(0.4)
 		T.check(DataS.GetTutorial(nia).Done == true, "p4 flow new: Nia skips the tutorial")
 
-		-- claim -> the free Pet Garden, the only pad of a fresh home
+		-- claim -> the free Pet Garden, all a fresh home can build
 		local index = claim(nia)
 		local info = index and spots()[index]
 		if not T.check(info ~= nil and Ty.GetPlot(nia) == info, "p4 flow new: Nia claims a home (E at a free gate)") then
 			return
 		end
 		local pads = TC.AvailablePads(home(nia))
-		T.check(#pads == 1 and pads[1].StationId == "Garden" and pads[1].Price == 0, "p4 flow new: her fresh home shows exactly one pad: the free Pet Garden")
-		pressPad(nia, info, "Garden")
+		T.check(#pads == 1 and pads[1].StationId == "Garden" and pads[1].Price == 0, "p4 flow new: her fresh home can build exactly one thing: the free Pet Garden")
+		buildStation(nia, info, "Garden")
 		away(nia)
-		T.check(level(nia, "Garden") == 1 and cash(nia) == 0 and stationModel(info, "Garden") ~= nil, "p4 flow new: E on it builds the Pet Garden for free")
+		T.check(level(nia, "Garden") == 1 and cash(nia) == 0 and stationModel(info, "Garden") ~= nil, "p4 flow new: the Home window builds the Pet Garden for free")
 		-- a pet (the Cloud Roulette, with tokens) in garden place 1
 		DataS.AddTokens(nia, 100)
 		withRoll(petId, function()
@@ -726,11 +706,11 @@ S.p4flow_new = scenario("p4flow_new", function(players)
 				"p4 flow new: ...paid once: Cash + the coins on the lawn stay the same (only a new coin may add)", total0 .. " -> " .. total1)
 		end
 
-		-- the Berry Farm and the Food Machine (pads with E), the owner-only FeedPrompt, one machine feed (Phase 5: berries)
+		-- the Berry Farm and the Food Machine (from the Home window), the owner-only FeedPrompt, one machine feed (Phase 5: berries)
 		fund(nia, TC.PriceFor("Press1", 1))
-		pressPad(nia, info, "Press1")
+		buildStation(nia, info, "Press1")
 		fund(nia, TC.PriceFor("Kitchen", 1))
-		pressPad(nia, info, "Kitchen")
+		buildStation(nia, info, "Kitchen")
 		away(nia)
 		T.check(level(nia, "Press1") == 1 and level(nia, "Kitchen") == 1 and stationModel(info, "Kitchen") ~= nil, "p4 flow new: the Berry Farm, then the Food Machine")
 		advance(1.2)
@@ -846,9 +826,9 @@ S.p4flow_new = scenario("p4flow_new", function(players)
 
 		-- the Training Place: Train with the lock, then the automatic return to garden place 1
 		fund(nia, TC.PriceFor("Gym", 1))
-		pressPad(nia, info, "Gym")
+		buildStation(nia, info, "Gym")
 		away(nia)
-		T.eq(level(nia, "Gym"), 1, "p4 flow new: the Training Place pad builds it")
+		T.eq(level(nia, "Gym"), 1, "p4 flow new: the Home window builds the Training Place")
 		local cost = TC.TrainCost(petDef, 1)
 		fund(nia, cost)
 		local c3 = cash(nia)

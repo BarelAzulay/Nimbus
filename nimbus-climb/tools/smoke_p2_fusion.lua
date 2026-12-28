@@ -1345,6 +1345,19 @@ local function clientScenarios()
 			Mock.Trigger(prompt, LocalPlayer)
 			advance(0.3)
 		end
+		-- (hc-build3) no machine built: the window says where to build it
+		FC.Close()
+		KC.toClient("ProfileSync", snapshot({ Home = { Level = 1, Prestige = 1, Stations = {}, Garden = {}, Gym = {}, CollectorCash = 0 } }))
+		advance(0.3)
+		FC.Open("Upgrade")
+		advance(0.3)
+		local locked = FC.Plan()
+		T.check(type(locked) == "table" and locked.Locked == true and locked.Reason == "Build the Fusion Machine in Home first",
+			"fusion window: no machine: 'Build the Fusion Machine in Home first'", tostring(locked and locked.Reason))
+		KC.toClient("ProfileSync", snapshot())
+		advance(0.3)
+		FC.Open("Upgrade")
+		advance(0.2)
 		-- a match closes it
 		LocalPlayer:SetAttribute(Config.Attr.InMatch, true)
 		advance(0.3)

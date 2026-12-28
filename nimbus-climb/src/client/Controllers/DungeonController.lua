@@ -6,7 +6,7 @@
 --                                             handed over by ArenaController; OpenPanel("Dungeon", { Floor }) from the
 --                                             server: the tutorial / the prompt). Refused (false) inside a run / a match.
 --   DungeonController.Close()
---   DungeonController.IsOpen() -> bool
+--   DungeonController.IsOpen() -> bool, EndShown() -> bool (the End card is up)
 --   DungeonController.Request(action, a, b) -> bool   DungeonRequest(action, a, b), spaced per action (K.FIRE_GAP);
 --                                             the server validates everything (DungeonService ladder + cooldowns)
 --   DungeonController.GetState() -> { Window, Floor, Lobby, Run, End, Loot, Totals, Ready, Lit, CardMode, Countdown, Fade,
@@ -2079,6 +2079,11 @@ end
 
 function DungeonController.IsOpen()
 	return S.Open == true
+end
+
+-- (PlatesNote) true while a run's End card is up
+function DungeonController.EndShown()
+	return U.End ~= nil and U.End.Root.Visible == true
 end
 
 function DungeonController.Request(action, a, b)

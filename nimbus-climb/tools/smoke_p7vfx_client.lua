@@ -3235,10 +3235,24 @@ S.client_p7vfx_battle = guarded("client_p7vfx_battle", function()
 	local function poolsAtKeep(label)
 		local s = AF.Stats()
 		local folder = AF.Folder()
+		-- (hc-melee-swoop) the round shadow of every pet still drawn holds a Disc kit; it is no effect
+		local shades, extra = {}, 0
+		for _, d in ipairs(folder:GetChildren()) do
+			local img = d.Name == "FxDisc" and d:FindFirstChildWhichIsA("ImageLabel", true)
+			if img and img.ImageColor3 == Color3.new(0, 0, 0) and img.ImageTransparency < 0.99 then
+				shades[#shades + 1] = d
+				extra = extra + 1 + #d:GetDescendants()
+				d.Parent = nil
+			end
+		end
 		local hidden, what = allHidden(folder)
+		for _, d in ipairs(shades) do
+			d.Parent = folder
+		end
+		T.check(#shades == (s.Shades or 0), label .. ": a shadow for each pet still drawn, no other", fmt("%d of %s", #shades, tostring(s.Shades)))
 		T.check(s.Live == 0 and s.Stepped == 0 and s.Emitters == 0 and s.Beams == 0 and s.Trails == 0 and s.Lights == 0 and s.Cores == 0,
 			label .. ": AttackFx.Stats().Live == 0 (nothing live, no kit held)", fmt("Live %d Stepped %d Emitters %d", s.Live, s.Stepped, s.Emitters))
-		T.check(s.Pooled <= AF.POOL_KEEP_TOTAL and s.PoolInstances == #folder:GetDescendants() and hidden,
+		T.check(s.Pooled <= AF.POOL_KEEP_TOTAL and s.PoolInstances + extra == #folder:GetDescendants() and hidden,
 			label .. ": the pools are at their keep size (every kit pooled and hidden, nothing else in the folder)",
 			fmt("pooled %d / keep %d, instances %d vs folder %d, %s", s.Pooled, AF.POOL_KEEP_TOTAL, s.PoolInstances, #folder:GetDescendants(), tostring(what)))
 	end
@@ -3273,6 +3287,11 @@ S.client_p7vfx_battle = guarded("client_p7vfx_battle", function()
 					return { Attack = "Hurt", Unit = v.Id, El = a and Cat.Unit(infos[a.Id] or {}).Element }
 				end
 				return nil
+			end
+			-- (hc-melee-swoop) a melee pet whose special has its body just then: no claws on an enemy it is far from: the enemy's jolt (a boss: only
+			-- the number)
+			if a and drawable(a) and not (infos[a.Id] or {}).ranged and AF.Casts(a.Id) then
+				return v.Kind ~= "Boss" and not ev.miss and drawable(v) and { Attack = "Hurt", Unit = v.Id, El = Cat.Unit(infos[a.Id] or {}).Element } or nil
 			end
 			if a and drawable(a) then
 				return { Attack = (infos[a.Id] or {}).ranged and "Ranged" or "Melee", Unit = a.Id, Miss = ev.miss == true }
@@ -3414,15 +3433,17 @@ S.client_p7vfx_battle = guarded("client_p7vfx_battle", function()
 		T.check(#wrongLook == 0, "raid replay: ... with the unit's element, rarity and stage (AttackFxCatalog.Unit) and Mine = my own pet", table.concat(wrongLook, "; "))
 		T.check(((seen.Melee or 0) + (seen.Ranged or 0)) >= 5 and (seen.Special or 0) >= 1 and (seen.Element or 0) >= 1,
 			"raid replay: basic attacks, specials and element attacks were all played", table.concat(list, ", "))
-		T.check(leads.n > 0 and leads.positive > leads.n / 2 and leads.max <= 0.45,
-			"raid replay: played on arrival with the impact due when the event plays (the render delay is the charge lead, <= 0.45 s)",
+		-- (hc-melee-fix F8: "no more old leap") the recorded pets stand at the boss's very edge: their bites were the old Strike, due on
+		-- the event; now each is the dash's own bite on the spot, a fighter's due Melee.In 0.30 s after it like every other
+		T.check(leads.n > 0 and leads.positive > leads.n / 2 and leads.max <= 0.45 + 0.3,
+			"raid replay: played on arrival with the impact due when the event plays (the render delay is the charge lead, <= 0.45 s; a fighter's bite Melee.In later)",
 			fmt("%d of %d with lead > 0.05 s, max %.2f s", leads.positive, leads.n, leads.max))
 		T.check(peak.FxParts <= 260 and peak.Numbers <= 26 and peak.Flashes <= 8, "raid replay: FxParts <= 260, Numbers <= 26, Flashes <= 8",
 			fmt("%d parts, %d numbers, %d flashes", peak.FxParts, peak.Numbers, peak.Flashes))
 		T.check(peak.Live >= 1 and peak.Live <= AF.MAX_LIVE and peak.Stepped <= AF.MAX_STEPPED, "raid replay: GetStats().AttackFx reports the live effects within MAX_LIVE / MAX_STEPPED",
 			fmt("peak Live %d, Stepped %d", peak.Live, peak.Stepped))
-		T.check((posesSeen.Strike or 0) > 0 and (posesSeen.Hurt or 0) > 0, "raid replay: the pets strike and flinch (PetBuilder.Animate gets opts.Pose Strike / Hurt)",
-			fmt("Strike %d, Hurt %d, Cast %d, Windup %d", posesSeen.Strike or 0, posesSeen.Hurt or 0, posesSeen.Cast or 0, posesSeen.Windup or 0))
+		T.check((posesSeen.DashIn or 0) > 0 and (posesSeen.Strike or 0) == 0 and (posesSeen.Hurt or 0) > 0, "raid replay: the pets bite and flinch (PetBuilder.Animate gets opts.Pose DashIn / Hurt, never the old Strike)",
+			fmt("DashIn %d, Strike %d, Hurt %d, Cast %d, Windup %d", posesSeen.DashIn or 0, posesSeen.Strike or 0, posesSeen.Hurt or 0, posesSeen.Cast or 0, posesSeen.Windup or 0))
 
 		-- 1b) Ruling 12: between attacks the pets breathe and glance (PetPoses IdleBattle), out of step per unit; an attack
 		--     pose replaces it and the idle comes back after the attack
@@ -3844,7 +3865,8 @@ S.client_p7vfx_battle = guarded("client_p7vfx_battle", function()
 		local n3 = #calls
 		KC.toClient("BattleState", "Events", {
 			{ type = "Special", unit = fighter, kind = "Blast", name = "Test Blast", x = f.X, z = f.Z, tx = bo.X, tz = bo.Z, target = boss, targets = { boss } },
-			{ type = "Hit", from = fighter, to = boss, dmg = 5 },
+			-- (hc-melee-swoop: from a pet that does not cast at that moment: a bite in the middle of its own special is only its number)
+			{ type = "Hit", from = shooter or fighter, to = boss, dmg = 5 },
 			-- (a helper swapped in at the last moment: its Victory entrance outlasts the 1.0 s grace)
 			{ type = "Swap", owner = LocalPlayer.UserId, out = fighter, ["in"] = (team.Bench and team.Bench[2]) or helper },
 			{ type = "End", reason = "BossDown", winnerSide = 1 },
@@ -3884,7 +3906,7 @@ S.client_p7vfx_battle = guarded("client_p7vfx_battle", function()
 		end
 		T.check(liveAtImpact ~= nil and liveAtImpact >= 1, "Ruling 11: the End does not cut the killing blow (its effect is still live after the impact)", tostring(liveAtImpact))
 		T.check(lateCalls == 0, "Ruling 11: after the End no new AttackFx effect starts", tostring(lateCalls))
-		T.check(zeroAt ~= nil and due ~= nil and zeroAt >= due and zeroAt <= due + 1.0 + 0.07,
+		T.check(zeroAt ~= nil and due ~= nil and zeroAt >= due and zeroAt <= due + (tonumber(blow.Late) or 0) + 1.0 + 0.07, -- (a shot: the End waits until it has flown there)
 			"Review Focus 4 (End): AttackFx.Stats().Live == 0 within 1.0 s of the End (not before the impact)",
 			(zeroAt and due) and fmt("%.2f s after the impact", zeroAt - due) or "never")
 		poolsAtKeep("Review Focus 4 (End event mid-effect, after the grace)")
@@ -4411,6 +4433,9 @@ S.client_p7vfx_precharge = guarded("client_p7vfx_precharge", function()
 	end
 	local out0, err0 = #Mock.Output, #Mock.Errors
 	local me = LocalPlayer.UserId
+	-- (my character stands in the arena, whatever ran before: from 200 studs under it nothing it does to my pets shows, so line J was green or
+	-- red by what ran before this, and the swap's arc is nonsense)
+	Mock.GetRoot(LocalPlayer).CFrame = CFrame.new(0, 203, 0)
 	local downState = (Sim.States and Sim.States.Down) or 5
 	-- the logs: every AttackFx play, the battle's world numbers / flashes, the charge hooks
 	local plays, numbers, flashes, inhales, hushes, shatters = {}, {}, {}, {}, {}, {}
@@ -5073,7 +5098,11 @@ S.client_p7vfx_precharge = guarded("client_p7vfx_precharge", function()
 			LocalPlayer:SetAttribute("InBattle", id)
 			KC.toClient("BattleState", "Start", start5, id)
 			steps(10)
-			-- a normal auto-swap: the kitten's bite knocks my fighter out (no late impact: nothing held)
+			-- a normal auto-swap: the kitten's bite knocks my fighter out (no late impact: nothing held).
+			-- (hc-melee-fix F8) at the bodies' touch it used to be the old Strike, on the event; now every bite of a fighter lands
+			-- Melee.In after it, on the spot too, and holds the KO and the swap with it: the dash is off for this one bite
+			local meleeCfg = moduleAt(ROOTS.shared .. "/Config").Battle.Feel.Melee
+			meleeCfg.Dash = false
 			local samples5 = {}
 			watch = function()
 				local oi = BC._Unit(oin5.id)
@@ -5097,6 +5126,7 @@ S.client_p7vfx_precharge = guarded("client_p7vfx_precharge", function()
 			end
 			o5.nextAttack = 1e9
 			steps(8)
+			meleeCfg.Dash = true
 			local go5 = A5 and numberAt(in5.id, A5, function(t)
 				return t == "GO!"
 			end)

@@ -1452,7 +1452,7 @@ end)
 -- (Pitch 2 item 5 "Bounce in" A, kitb-p2-motion) + DashBite / DashDouble / DashThorns / DashReady: a flurry's bite, a Double
 -- strike's second chomp, the Thorns hop away, the ready bounce (their beats: smoke_kitb_motion.lua melee_bounce_timing)
 local POSE_NAMES = { "Windup", "Strike", "Shoot", "Recoil", "Cast", "Hurt", "Ko", "Victory", "IdleBattle", "DashIn", "DashBack",
-	"DashBite", "DashDouble", "DashThorns", "DashReady" }
+	"DashBite", "DashDouble", "DashThorns", "DashReady", "DashSettle", "DashLoad", "DashRelax" }
 
 local function cfFinite(cf)
 	if typeof(cf) ~= "CFrame" then
@@ -1525,7 +1525,7 @@ S.p7vfx_poses = guarded("p7vfx_poses", function()
 	for i, n in ipairs(POSE_NAMES) do
 		namesOk = namesOk and P.Names[i] == n
 	end
-	T.check(namesOk, "p7vfx poses: PetPoses.Names = Windup, Strike, Shoot, Recoil, Cast, Hurt, Ko, Victory, IdleBattle, DashIn, DashBack, DashBite, DashDouble, DashThorns, DashReady (in order)")
+	T.check(namesOk, "p7vfx poses: PetPoses.Names = Windup, Strike, Shoot, Recoil, Cast, Hurt, Ko, Victory, IdleBattle, DashIn, DashBack, DashBite, DashDouble, DashThorns, DashReady, DashSettle, DashLoad, DashRelax (in order)")
 	local loops = P.Loops or {}
 	local holds = P.Holds or {}
 	T.check(loops.IdleBattle == true and holds.Ko == true and holds.DashIn == true, "p7vfx poses: IdleBattle loops (p = time), Ko holds its downed end pose, DashIn holds at the edge")
@@ -1552,10 +1552,11 @@ S.p7vfx_poses = guarded("p7vfx_poses", function()
 			for _, ranged in ipairs({ false, true }) do
 				for _, p in ipairs({ 0, 1 }) do
 					-- (battle-feel T2) DashBack starts at the edge DashIn holds (checked below)
-					-- (Pitch 2 item 5) DashIn starts from the melee Windup's loaded body, DashDouble / DashThorns from the bite's
-					-- nose-down landing (the chomp they replace): smoke_kitb_motion.lua melee_bounce_timing checks both joins
-					local joins = name == "DashBack" or name == "DashIn" or name == "DashDouble" or name == "DashThorns"
-					if not (p == 1 and holds[name]) and not (p == 0 and joins) then
+					-- (hc-melee-swoop) every pose of the dive starts where the one before it ends (Windup > DashIn > DashBack > DashSettle, or
+					-- DashLoad > DashIn / DashRelax): smoke_kitb_motion.lua melee_swoop_timing checks each join
+					local joins = string.sub(name, 1, 4) == "Dash"
+					local ends = name == "DashBack" or name == "DashLoad"
+					if not (p == 1 and (holds[name] or ends)) and not (p == 0 and joins) then
 						local s = P.Sample(name, p, ranged)
 						local ok = isIdentity(s.Body) and s.Lids == 0 and (s.Still or 0) == 0
 						for _, g in pairs(s.Groups) do
@@ -1569,20 +1570,17 @@ S.p7vfx_poses = guarded("p7vfx_poses", function()
 	end
 	rest:report()
 
-	-- (battle-feel T2) the dash pair: DashIn holds at the edge (p 1: body.Z == -reach, nothing else moved), its low hop
-	-- peaks in the last quarter of the run (p 0.585 .. 0.78); DashBack starts exactly there and lands at rest; both finite
-	-- (Pitch 2 item 5 "Bounce in" A: the glide + low hop became a hop / nod / hop-bite: the first hop is the high one, over
-	-- the first 0.13 of Melee.In's 0.30 s (p 0 .. 13/30 x DASH_RUN); the run reaches the edge at DASH_RUN 5/7, read at the
-	-- pose's own move PetPoses.Offset since the body also carries the nose-down turn about the front paws there)
+	-- (battle-feel T2; hc-melee-swoop: the dive of Swoop) DashIn is on the enemy at DASH_RUN and hangs on there to p 1 (body.Z == -reach); it
+	-- starts at its height and only the bowl lies under it; DashBack starts exactly there and lands over its own spot; both finite
 	do
 		local reach = 9.7
 		local edge = P.Sample("DashIn", 1, false, 1, reach)
 		local back0 = P.Sample("DashBack", 0, false, 1, reach)
 		local back1 = P.Sample("DashBack", 1, false, 1, reach)
-		T.check(math.abs(edge.Body.Position.Z + reach) < 1e-6 and math.abs(edge.Body.Position.Y) < 1e-6 and math.abs(edge.Body.Position.X) < 1e-6 and angleOf(edge.Body) < 1e-4,
-			"p7vfx poses: DashIn holds at the edge (p 1: body.Z == -reach, upright)", fmt("%s", tostring(edge.Body.Position)))
-		T.check((back0.Body.Position - edge.Body.Position).Magnitude < 1e-6 and isIdentity(back1.Body),
-			"p7vfx poses: DashBack starts at DashIn's edge and lands at rest (p 1)", fmt("%s -> %s", tostring(back0.Body.Position), tostring(back1.Body.Position)))
+		T.check(math.abs(edge.Body.Position.Z + reach) < 1e-6 and math.abs(edge.Body.Position.Y) < 1e-6 and math.abs(edge.Body.Position.X) < 1e-6 and angleOf(edge.Body) < 0.07,
+			"p7vfx poses: DashIn holds at the edge (p 1: body.Z == -reach, its head up again, under 4 deg)", fmt("%s", tostring(edge.Body.Position)))
+		T.check((back0.Body.Position - edge.Body.Position).Magnitude < 1e-6 and back1.Body.Position.Magnitude < 1e-6 and angleOf(back1.Body) < 0.05,
+			"p7vfx poses: DashBack starts at DashIn's edge and lands over its spot (p 1)", fmt("%s -> %s", tostring(back0.Body.Position), tostring(back1.Body.Position)))
 		local peakY, peakP = -1, -1
 		local finiteAll = true
 		for i = 0, 200 do
@@ -1594,7 +1592,7 @@ S.p7vfx_poses = guarded("p7vfx_poses", function()
 			end
 		end
 		T.check(finiteAll, "p7vfx poses: DashIn / DashBack finite at every p (reach 9.7)")
-		T.check(peakP >= 0 and peakP <= 13 / 30 * P.DASH_RUN + 1e-9 and peakY > 0.3, fmt("p7vfx poses: DashIn's first hop is its high one, over the first 0.13 s of the run (p %.3f, %.2f studs)", peakP, peakY))
+		T.check(peakP == 0 and peakY > 0.3, fmt("p7vfx poses: DashIn starts at the top of its dive (p %.3f, %.2f studs)", peakP, peakY))
 		local run = P.Offset("DashIn", P.DASH_RUN, false, 1, reach)
 		T.check(math.abs(P.DASH_RUN - 5 / 7) < 1e-9 and math.abs(run.Z + reach) < 1e-3, fmt("p7vfx poses: DashIn's run reaches the edge at p DASH_RUN 5/7 (%s)", tostring(P.DASH_RUN)))
 	end
@@ -1719,19 +1717,14 @@ S.p7vfx_poses = guarded("p7vfx_poses", function()
 	-- (Pitch 2 item 5 "Bounce in" A, the owner: "the wind-up looked wrong": the melee crouch sank the paws 0.25 studs into
 	-- the floor. Now it rocks back about its hind paws: the root never drops, the nose rises 15 deg by WINDUP_LOAD; the
 	-- ranged wind-up keeps its 0.25 crouch (its rear back is not item 5's))
-	local crouch = extreme(P, "Windup", false, height, false)
-	local rock = extreme(P, "Windup", false, function(s)
+	local up, nose = extreme(P, "Windup", false, height, true), extreme(P, "Windup", false, function(s)
 		return deg(math.asin(math.max(-1, math.min(1, s.Body.LookVector.Y))))
 	end, true)
-	T.check(crouch > -1e-6 and rock > 14.5 and rock < 16, "p7vfx poses: the melee Windup rocks back 15 deg, never crouching (Pitch 2 item 5)", fmt("lowest %.3f, nose %.1f deg", crouch, rock))
+	T.check(extreme(P, "Windup", false, height, false) > -1e-6 and up > 1.2 and nose > 14.5 and nose < 16, "p7vfx poses: the melee Windup rises over its place, nose up 15 deg, never down (hc-melee-swoop: a flyer's)", fmt("%.2f studs, nose %.1f deg", up, nose))
 	local rCrouch = extreme(P, "Windup", true, height, false)
 	T.check(rCrouch < -0.235 and rCrouch > -0.27, "p7vfx poses: the ranged Windup crouches 0.25 studs", fmt("%.3f", rCrouch))
-	local back = extreme(P, "Windup", false, sweepOf, true)
-	T.check(back > 22 and back < 28, "p7vfx poses: Windup sweeps the wings back 25 deg", fmt("%.1f deg", back))
-	local tailUp = extreme(P, "Windup", false, function(s)
-		return (s.Groups.tail * Vector3.new(0, 0, 1)).Y -- the tail reaches back (+Z)
-	end, true)
-	T.check(tailUp > 0.25, "p7vfx poses: Windup lifts the tail", fmt("tail tip rise %.3f", tailUp))
+	local open = -extreme(P, "Windup", false, sweepOf, false)
+	T.check(open > 27 and open < 33, "p7vfx poses: the melee Windup opens the wings 30 deg to fly (it folded them back for the hops)", fmt("%.1f deg", open))
 
 	local rise = extreme(P, "Cast", false, height, true)
 	T.check(rise > 0.58 and rise < 0.66, "p7vfx poses: Cast rises 0.6 studs", fmt("%.3f", rise))
@@ -1908,7 +1901,7 @@ S.p7vfx_poses = guarded("p7vfx_poses", function()
 					local cBack = wingCentre()
 					PB.Animate(m, t0, { Pose = { Name = "Cast", P = 0.5 } })
 					local cOpen = wingCentre()
-					hook:case(cBack.Z > c0.Z + 0.05, fmt("%s: Windup sweeps the real left wing back (dz %.3f)", tag, cBack.Z - c0.Z))
+					hook:case(cBack.Z < c0.Z - 0.03, fmt("%s: Windup opens the real left wing (dz %.3f)", tag, cBack.Z - c0.Z))
 					-- the wing's reach around its hinge (PB_Rig, the root sits at the origin): swung forward, but
 					-- never folded round past ~broadside (10 deg + the flap's own +-7 deg sweep)
 					local hx, hz = string.match(tostring(m:GetAttribute("PB_Rig")), "WingL:[^=]*=([^,]+),[^,]+,([^,;]+)")

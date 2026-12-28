@@ -23,7 +23,7 @@
 --                                   (Press1..4 = the food plants, Collector = the Coin Magnet, Kitchen = the Food
 --                                   Machine, Gym = the Training Place; <open> = the Garden's open places)
 --   homerow:<StationId>[:<levels>[:<open>]]  levels side by side; homegardens[:<level>[:<opens>]] open counts side by side
---   homeplot[:<tier>[:pads]]        a fully built home plot on the lobby for house tier 1-4 or its name (Cottage, Villa,
+--   homeplot[:<tier>]               a fully built home plot on the lobby for house tier 1-4 or its name (Cottage, Villa,
 --                                   Manor, SkyCastle), see BUILDERS.homeplot
 --   homefree                        spot 1 prepared by HomeBuilder but unclaimed (gate, claim signpost)
 --   homegarden[:<open>[:<level>]] / hometrain[:<level>] (homegym)  (client) the Pet Garden with a pet on every open place
@@ -559,7 +559,7 @@ end
 --                                    each; <open> = the Garden's open place count (default Prestige.GardenSlotsBase)
 --   homerow:<StationId>[:<levels>[:<open>]]  levels side by side in one model (compare sizes at one scale), e.g. 1,4,7,10
 --   homegardens[:<level>[:<opens>]]  the Garden at one level with several open counts side by side (default 3,7,12)
---   homeplot[:<tier>[:pads]]       spot 1 of the real lobby built up for house tier 1-4 / Cottage / Villa / Manor /
+--   homeplot[:<tier>]              spot 1 of the real lobby built up for house tier 1-4 / Cottage / Villa / Manor /
 --                                    SkyCastle (every station at the cap of that tier; tier 4 = everything maxed and
 --                                    Prestige 1), owned by a stand-in player, the Garden's open places from
 --                                    TycoonCatalog.GardenSlots; ":pads" also places the buy pads AvailablePads shows
@@ -670,7 +670,7 @@ end
 
 local TIER_NAMES = { cottage = 1, villa = 2, manor = 3, skycastle = 4, castle = 4 }
 
-BUILDERS.homeplot = function(tier, extra)
+BUILDERS.homeplot = function(tier)
 	local HB = homeBuilder()
 	local TC = req("shared/TycoonCatalog")
 	local info = ensureLobby()
@@ -702,9 +702,6 @@ BUILDERS.homeplot = function(tier, extra)
 		HB.SetGarden(spot, {}, open)
 	end
 	HB.BuildHome(spot, home)
-	if extra == "pads" then
-		HB.SetPads(spot, TC.AvailablePads(home))
-	end
 	Mock.Advance(0.2)
 	local parts = HB.PartCount(spot)
 	return { { root = spot.Folder, label = "Home plot: " .. TC.HouseTiers[tier].Name, sub = "Home folder: " .. parts .. " parts, " .. open .. " garden places", facing = { spot.PlotCFrame.LookVector.X, 0, spot.PlotCFrame.LookVector.Z } } }
@@ -1297,7 +1294,7 @@ end
 -- [owner: homeworld] begin
 -- (home:Press1:<1..40> = the Berry Farm levels and home:<Id>:<level> every other station, through the generic `home`
 --  target; homerow:House:1,2,3,4 / homerow:DecorFountain:1,2,3 / homerow:DecorFence:1,2,3 the tiers side by side;
---  homeplot:SkyCastle:pads the whole plot. homegarden[:<open>[:<level>]] = the Pet Garden with its 12 beds (default all
+--  homeplot:SkyCastle the whole plot. homegarden[:<open>[:<level>]] = the Pet Garden with its 12 beds (default all
 --  open) and the Food Bowl: HomeFx's roaming pets on top when the client HomeFx can draw them, else the HomeBuilder model
 --  alone, so the target works before and after the W3 HomeFx rewrite)
 do

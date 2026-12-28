@@ -1009,7 +1009,7 @@ local function feed(player, key)
 	local home = getHome(player)
 	local machineLevel = home and stationLevel(home, "Kitchen") or 0
 	if machineLevel < 1 then
-		return false, "Build the Food Machine at home first"
+		return false, "Build the Food Machine in Home first"
 	end
 	local cost = Care.feedBerries(def, level)
 	local give = Care.feedXp(level, machineLevel)
@@ -1329,7 +1329,7 @@ function PetCareService.Train(player, key, stat)
 	end
 	local slots = Care.trainingSlots(home)
 	if slots < 1 then
-		return false, "Build the Training Place at home first"
+		return false, "Build the Training Place in Home first"
 	end
 	local growth = Care.growth(player, key)
 	if type(growth.Job) == "table" then
