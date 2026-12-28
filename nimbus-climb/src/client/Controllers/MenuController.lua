@@ -4586,7 +4586,8 @@ end
 
 -- (owner decision 75) the tutorial's station in the Home window (nil = none): the open window brings its row into view.
 -- -> the row's Build / Upgrade plank while the window shows it whole and it can be pressed, else nil (closed, scrolled
--- away, the prestige dialog over it, locked or built): TutorialController's arrow points at it
+-- away, the prestige dialog over it, locked or built): TutorialController's arrow points at it; and the x where the row's
+-- level pips end (screen px), which that arrow keeps off
 function MenuController.GuideStation(id)
 	id = type(id) == "string" and id or nil
 	local win = windows.Home
@@ -4611,7 +4612,8 @@ function MenuController.GuideStation(id)
 		return nil -- (the Cash went elsewhere with the window open, or its order is on the way: the next target follows)
 	end
 	Home.WayOut = nil
-	return row.Button
+	local last = row.Pips[#row.Pips]
+	return row.Button, last and last.AbsolutePosition.X + last.AbsoluteSize.X or nil
 end
 
 -- the way out of the open Home window once the tutorial's station is built and its next target stands on the plot: the

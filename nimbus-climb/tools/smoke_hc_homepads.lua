@@ -1107,6 +1107,11 @@ local function clientScenarios()
 				T.check(ok, t .. ": ...and the arrow is at its Build plank", how)
 				-- (a farm's ten pips, and any row on a 320 px wide phone, reach over the plank: the last ones only)
 				local pips = arrow() and onPips(row) or 99
+				if size[2] >= 390 and size[1] > size[2] then
+					-- (the pips end left of the plank there: the arrow stands at the plank's middle, off the Go home plank's own arrow)
+					local a = arrow()
+					T.check(a ~= nil and math.abs(a.AbsolutePosition.X + a.AbsoluteSize.X / 2 - plank.AbsolutePosition.X - plank.AbsoluteSize.X / 2) < 2, t .. ": ...over its middle", how)
+				end
 				T.check(pips <= ((size[1] == 320 or id == "Press1") and 4 or 0), t .. ": ...off the row's level pips", pips .. " covered, " .. how)
 				T.check(row.AbsolutePosition.Y >= ly and row.AbsolutePosition.Y + row.AbsoluteSize.Y <= lb, t .. ": ...the whole row, its name too",
 					fmt("row %.0f..%.0f, list %.0f..%.0f", row.AbsolutePosition.Y, row.AbsolutePosition.Y + row.AbsoluteSize.Y, ly, lb))

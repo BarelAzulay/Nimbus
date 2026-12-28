@@ -3225,8 +3225,9 @@ function M.inWindow(st)
 	end
 	local live = st and not st.Done and not S.finale and S.shown and not inMatch() and st.Target or nil
 	local station = live and live.Kind == "Menu" and live.Id == "Home" and live.Station or nil
-	local ok, button = pcall(menu.GuideStation, station)
+	local ok, button, pips = pcall(menu.GuideStation, station)
 	button = ok and button or nil
+	M.pips = button and pips or nil
 	if button then
 		M.guided = true -- the tutorial brought the player in here: it shows the way out too
 	elseif not S.windowOpen then
@@ -3340,8 +3341,8 @@ local function updateMenuPointer(dt, t)
 	end
 	local bounce = (8 + 7 * (math.sin(t * 5) + 1) * 0.5) * pk
 	local len, thick = 68 * pk, 44 * pk
-	if plank and not leave and (M.side == "above" or M.side == "below") and w > 1.5 * thick then
-		r.x0 = r.x1 - thick - 4 * pk -- over the plank's right end: at its middle the arrow lay on the row's last level pips
+	if plank and M.pips and (M.side == "above" or M.side == "below") and (r.x0 + r.x1 - thick) / 2 < M.pips and w > 1.5 * thick then
+		r.x0 = r.x1 - thick - 4 * pk -- (a phone's row) over the plank's right end: at its middle the arrow lay on the last pips
 	end
 	local cx, cy = pointerCentre(M.side, r, len, thick, bounce)
 	local rotation = M.rotation or 0
