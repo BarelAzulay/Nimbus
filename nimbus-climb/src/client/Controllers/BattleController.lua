@@ -2393,7 +2393,9 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 		end
 	end
 	u.accDt = (u.accDt or 0) + dt
-	if u.mine and B.Fighter and not B.ended then
+	-- (hc-build3: also after the End, which comes with my last pet's KO: a pet that is down, or whose killing hit is still on its way, stays
+	-- where it is drawn; the server's spot is up to FightShift off it)
+	if u.mine and B.Fighter and (not B.ended or (u.drawn and (Me.Lies(u, now) or Net.KoDue(B, u.id) > 0))) then
 		u.accDt = 0
 		return Me.Draw(B, u, now, dt, x, z) -- my fighter at my shoulder, my helpers behind me
 	end
@@ -2838,6 +2840,12 @@ function Me.Engaged(u)
 	return u.engaged
 end
 
+-- a pet that is knocked out lies where it fell: from then on it keeps the spot it is drawn at, whoever walks where, fighting or not (from
+-- the moment its KO shows; my fighter the server has already replaced: from the trade, a moment before it)
+function Me.Lies(u, now)
+	return u.state == S_DOWN or num(u.hp, 0) <= 0 or (u.koAt ~= nil and now >= u.koAt) or (u.fellAt ~= nil and now < u.fellAt + K.KO_CONFIRM)
+end
+
 -- how far a fighter the server has `d` studs from its player is drawn off its real spot: out to its rest distance while it
 -- waits, at most Space.FightShift while it fights (what looks in reach is in reach), easing between the two
 function Me.Shift(u, d, reach, dt)
@@ -2861,6 +2869,9 @@ end
 
 -- another player's fighter is drawn clear of its player in the same way: cf moved by an eased offset. at = the server's spot
 function Units.Keep(u, at, cf, now, dt)
+	if u.keepX and Me.Lies(u, now) then
+		return cf + Vector3.new(u.keepX, 0, u.keepZ)
+	end
 	if now >= (u.keepAt or 0) then
 		u.keepAt = now + 0.5
 		local plr = Players:GetPlayerByUserId(u.owner)
@@ -2932,7 +2943,7 @@ function Me.FighterTarget(B, u, x, z, now, dt)
 	-- bug #22: my height fades with the blend share: 2+ studs out (an ENGAGED pet fighting) it flies where the server has it
 	-- (hc-melee-fix F3) a pet that fights beside me stands on the floor like any other, not at my shoulder
 	-- (easing between the two; a pet whose KO still waits for its killing hit stays where it is)
-	if not (u.holdUntil or u.state == S_DOWN or num(u.hp, 0) <= 0) then
+	if not u.holdUntil then
 		local want = Me.Engaged(u) and 1 or 0
 		u.stood = u.stood and u.stood + (want - u.stood) * (1 - exp(-K.SHIFT_RATE * dt)) or want
 	end
@@ -3045,8 +3056,16 @@ function Me.Draw(B, u, now, dt, x, z)
 		return
 	end
 	local isFighter = u.id == B.fighterId or (B.fighterId == nil and not u.benched)
+	local lies = u.drawn ~= nil and Me.Lies(u, now)
 	local target, share, rcf, blendD
-	if isFighter then
+	if lies then
+		-- (hc-build3) its own spot, on the floor (one that waited at my shoulder sinks to it); its place beside me is free for the others
+		target, share = Vector3.new(u.drawn.X, worldPoint(B, x, u.centerY or 1.5, z).Y, u.drawn.Z), K.FOLLOW_LERP
+		u.swapAt, u.swapFrom, u.flyAt = nil, nil, nil
+		if u.wall then
+			u.wall.X, u.wall.At = nil, nil
+		end
+	elseif isFighter then
 		target, share, rcf, blendD = Me.FighterTarget(B, u, x, z, now, dt)
 	else
 		target, share = Me.HelperSpot(B, u, Me.HelperIndex(B, u), now, dt), K.REST_LERP
@@ -3076,7 +3095,7 @@ function Me.Draw(B, u, now, dt, x, z)
 	end
 	local mine = Me.Root()
 	local rp = mine and mine.Position
-	local waits = not isFighter or (blendD ~= nil and blendD <= 16 and not Me.Engaged(u))
+	local waits = not lies and (not isFighter or (blendD ~= nil and blendD <= 16 and not Me.Engaged(u)))
 	if u.drawn and u.rootAt and rp and waits then
 		-- (hc-pets1) a waiting pet comes along with my own step, so it neither falls back nor is run into
 		local by = rp - u.rootAt
@@ -3084,7 +3103,7 @@ function Me.Draw(B, u, now, dt, x, z)
 			u.drawn = u.drawn + Vector3.new(by.X, 0, by.Z) * K.REST_CARRY
 		end
 	end
-	u.rootAt = rp
+	u.rootAt = not lies and rp or nil
 	local was = u.drawn
 	if not u.drawn then
 		u.drawn = Me.SeedFromFollower(B, u, target) or target
@@ -3115,16 +3134,16 @@ function Me.Draw(B, u, now, dt, x, z)
 		end
 	end
 	u.wyaw = u.wyaw or (want or 0)
-	if want and u.state ~= S_STUNNED then
+	if want and u.state ~= S_STUNNED and not lies then
 		u.wyaw = u.wyaw + wrapAngle(want - u.wyaw) * (1 - exp(-(waits and K.REST_FACE or K.FACE_RATE) * dt))
 	end
 	-- (hc-pets1) on its way it never comes nearer to me than Space.Min (a fighting pet: than its own spot)
-	if rp then
+	if rp and not lies then
 		u.drawn = Me.KeepOff(u, u.drawn, rp, not waits and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil)
 	end
 	-- (hc-melee-swoop) a fighter the server walks right through me goes round me at a pace one can see (it shot round in a tenth of a second:
 	-- the big bear's hop back before its first bite)
-	if was and isFighter and not u.swapAt then
+	if was and isFighter and not lies and not u.swapAt then
 		local by = u.drawn - was
 		local far = Vector3.new(by.X, 0, by.Z).Magnitude
 		local most = K.WALK_DRAWN * dt
@@ -3258,7 +3277,7 @@ end
 
 -- starts the drawn dash of pet u (a streak out and back + a trail), once per event
 -- my Swap: the incoming pet becomes my fighter (HUD, High detail), the out one goes to the bench, and the two trade
--- places along the SWAP_TIME arc from where they are drawn now. On the Swap's arrival (Net.Pre); a held auto-swap's
+-- places along the SWAP_TIME arc from where they are drawn now (a knocked-out one stays where it fell: Me.Lies). On the Swap's arrival (Net.Pre); a held auto-swap's
 -- when it plays (fix round 2, I2-b: the KO'd fighter stays where it stood until its impact, and the arc starts from
 -- the real spots: before, it started when the Swap played, after the pets had already slid most of the way)
 function Me.Switch(B, ev)
@@ -3277,8 +3296,11 @@ function Me.Switch(B, ev)
 	end
 	pcall(Hud.Rebuild)
 	local now = os.clock()
+	if out and ev.auto then
+		out.fellAt = now -- (hc-build3: it was knocked out; its KO shows in a moment, and it lies where it fell)
+	end
 	for _, u in ipairs({ incoming or false, out or false }) do
-		if u and u.mine and u.drawn then
+		if u and u.mine and u.drawn and not Me.Lies(u, now) then
 			u.swapFrom = u.drawn
 			u.swapAt = now
 		end
@@ -15530,6 +15552,16 @@ function Net.Queue(B, ev, due, held)
 	end
 end
 
+-- when unit `id`'s KO plays, while it waits in the queue (on the render clock; 0: none waits)
+function Net.KoDue(B, id)
+	for _, q in ipairs(B.evq) do
+		if q.ev.type == EV.KO and tonumber(q.ev.unit) == id then
+			return q.t
+		end
+	end
+	return 0
+end
+
 function Net.Events(list, battleId)
 	local B = St.battle
 	if not B or type(list) ~= "table" then
@@ -15547,6 +15579,10 @@ function Net.Events(list, battleId)
 			-- a victim whose ranged shot is still flying (Net.Hold): its Hit / KO wait for the shot to land
 			-- (Task 11b) ... or a late Special's impact: its own hits, the KOs they cause, a last gasp, the End
 			local hold = max(Net.Hold(B, ev, t), Net.SpecialHold(B, ev, t, lead))
+			if ev.type == (EV.Engage or "Engage") and ev.on == false then
+				-- (hc-build3) a knocked-out fighter's "it fights no more" goes with its KO: until the killing hit it is drawn where it stood
+				hold = max(hold, Net.KoDue(B, tonumber(ev.unit)) - t)
+			end
 			if hold > 0 and ev.type == (EV.Swap or "Swap") and ev.auto then
 				-- (fix round 2, I2-b) the held auto-swap trades the pets when it plays, not now: my fighter switch waits
 				-- (Net.Pre / the Swap handler), the incoming pet stays benched (another player's: parked) till then

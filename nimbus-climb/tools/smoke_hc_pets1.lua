@@ -5,6 +5,8 @@
 --                       the player stands, runs, turns, backs up and is teleported; not inside each other; no jumps
 --   hc_p1_fighter_gap   the fighter waiting at the player's side (no enemy) keeps it too, and another player's fighter beside
 --                       that player; a fighting one the player stands on is at most FightShift off its real spot
+--   hc_p1_down_stays    a pet that is knocked out lies where it fell: dungeon, duel, raid; me on it, beside it, walking away; fighting
+--                       or not; my last one or one that is replaced; another player's; up again and in the next room: at its place
 --   hc_p1_follow_gap    the followers (own and another player's) through the same moves; one sitting, one downed owner
 --   hc_p1_walls         a player with the back / side to a wall and in a corner: no pet inside the wall, gap kept; back again
 --   hc_p1_run_size      the Dungeon: every pet of a player drawn small (walking and fighting, my friend's too), enemies, the
@@ -193,6 +195,12 @@ function F:frame()
 		local s = self.sim:SnapshotDelta(self.last)
 		s.BattleId = self.id
 		KC.toClient("BattleState", "Snapshot", s, self.id)
+		if self.ends and self.sim:IsFinished() then
+			-- (BattleService: the End goes out with the KO that ends the fight)
+			self.ends = nil
+			KC.toClient("BattleState", "End", { BattleId = self.id, Mode = self.sim.mode, Outcome = "Loss", Won = false, Spectator = false, Reason = "Wipe",
+				Rewards = { Tokens = 0, Gems = 0, Xp = 0, Trophies = 0, LevelUps = 0 } }, self.id)
+		end
 	end
 	self:put()
 	Mock.Step(1 / FPS)
@@ -557,6 +565,205 @@ S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
 	b.buddy = nil
 	b:done()
 	KC.flushErrors("p1 fighter gap")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_p1_down_stays = guarded("hc_p1_down_stays", function()
+	-- my fighter and one enemy stand still; I stand `by` (x, z) from my pet; then the enemy knocks it out
+	local buddy = Players:GetPlayerByUserId(77) or Mock.AddPlayer("Buddy", 77)
+	local function stage(mode, pets, by, waits, friend)
+		local k = fight({ Mode = mode, Pets = pets, Friend = friend })
+		k.ends = true -- (with a friend's pet still up the fight goes on)
+		if friend then
+			k.buddy, k.buddyPos = buddy, k.cf:PointToWorldSpace(Vector3.new(-14, 3, -14))
+		end
+		k:run(3)
+		local me = nil
+		for _, u in ipairs(k.sim.units) do
+			if u.owner == LocalPlayer.UserId and not u.benched then
+				me = u
+			end
+			u.moveSpeed, u.nextAttack = 0, 1e9
+		end
+		me.team.noEngage = waits or nil
+		local w = k.cf:PointToWorldSpace(Vector3.new(me.x, 0, me.z))
+		k.pos = Vector3.new(w.X + by[1], k.pos.Y, w.Z + by[2])
+		aim(k.yaw)
+		k:run(1.5)
+		return k, me
+	end
+	local function hurt(k, me)
+		me.hp = 1
+		for _, u in ipairs(k.sim.units) do
+			if u.side ~= me.side then
+				u.nextAttack = 0
+				if k.buddy then
+					u.x, u.z = me.x + 3, me.z -- (it goes for the nearest: this one, the other player's is out of the way)
+				end
+			elseif u.owner ~= me.owner then
+				u.x, u.z = 20, -20
+			end
+		end
+	end
+	-- it is knocked out (by the enemy's next attack), `secs` go by; walk: my way in studs, half a second after it, within a second
+	-- -> how far its body went over the floor from where it stood at the server's word, the biggest step, its height over its place at the
+	-- end, the frames it was drawn
+	local function fall(k, me, secs, walk)
+		hurt(k, me)
+		local rec, ref, slid, step, high, last, t, seen = k.BC._Unit(me.id), nil, 0, 0, 99, nil, 0, 0
+		for _ = 1, 20 * FPS do
+			k:frame()
+			if me.alive then
+				ref = rec.drawn
+			else
+				t = t + 1
+				if walk and t > 15 and t <= 45 then
+					k.pos = k.pos + walk / 30
+				end
+				if not rec.parked then
+					slid = max(slid, flat(rec.drawn - ref).Magnitude)
+					step = max(step, last and flat(rec.drawn - last).Magnitude or 0)
+					high = rec.drawn.Y - k.cf.Y - rec.centerY
+					seen = seen + 1
+				end
+				last = rec.drawn
+				if t >= secs * FPS then
+					break
+				end
+			end
+		end
+		return slid, step, high, seen
+	end
+	local ONE = { SMALL[1] }
+	for _, mode in ipairs({ "Dungeon", "Duel", "Raid" }) do
+		for _, by in ipairs(mode == "Raid" and { { 2, 2 } } or { { 0, 0 }, { 2, 2 }, { -4, 3 } }) do
+			for _, walk in ipairs({ false, true }) do
+				local k, me = stage(mode, ONE, by)
+				local slid, step, high, seen = fall(k, me, 3, walk and Vector3.new(10, 0, 0) or nil)
+				T.check(not me.alive and seen > 20 and slid <= 0.3 and abs(high) <= 0.3, fmt("p1 down, %s: my last pet lies where it was knocked out, on the floor (me %d, %d from it%s)", mode, by[1], by[2], walk and ", then I walk 10 studs away" or ""),
+					fmt("down %s, drawn %d frames, went %.2f studs, %.2f in one frame, %.2f over its place", tostring(not me.alive), seen, slid, step, high))
+				k:done()
+			end
+		end
+	end
+	-- it was not fighting (my team holds back): it waits beside me, and lies there when I leave
+	for _, by in ipairs({ { 2, 2 }, { 0, 0 } }) do
+		local k, me = stage("Dungeon", ONE, by, true, ONE)
+		local slid, step, high, seen = fall(k, me, 3, Vector3.new(10, 0, 0))
+		T.check(not me.alive and seen > 20 and slid <= 0.3 and abs(high) <= 0.3, fmt("p1 down: a last pet that was not fighting lies where it was knocked out, too (me %d, %d from it)", by[1], by[2]),
+			fmt("down %s, drawn %d frames, went %.2f studs, %.2f in one frame, %.2f over the floor", tostring(not me.alive), seen, slid, step, high))
+		-- up again (no rule of the game does it today): it goes back to its place beside me, no jump, not through me
+		me.alive, me.hp, me.state = true, me.maxHp, 0
+		for _, u in ipairs(k.sim.units) do
+			u.nextAttack = 1e9
+		end
+		local rec, big = k.BC._Unit(me.id), 0
+		local last = rec.drawn
+		k:run(1.5, function()
+			big = max(big, flat(rec.drawn - last).Magnitude)
+			last = rec.drawn
+		end)
+		local g = rec.model and rec.model.Parent and gapOf(corners(rec.model), Mock.GetRoot(LocalPlayer).CFrame) or -1
+		T.check(not rec.parked and g >= 1.4 and g <= 5 and big <= 2, "p1 down: ... and up again it comes back to its place beside me", fmt("gap %.2f, %.2f in one frame", g, big))
+		k.buddy = nil
+		k:done()
+	end
+	-- one with helpers left: it lies where it fell, the next one comes from its place at my side and takes the fight, the helper stays
+	for _, by in ipairs({ { 2, 2 }, { -4, 3 }, { 0, 8 } }) do
+		local k, me = stage("Dungeon", SMALL, by)
+		hurt(k, me)
+		local rec, ref, slid, last, step, stepOf, near, next_, seen, over = k.BC._Unit(me.id), nil, 0, {}, 0, "", 1e9, nil, 0, 0
+		k:run(5, function()
+			if me.alive then
+				ref = rec.drawn
+				return
+			end
+			for _, u in ipairs(k.sim.units) do
+				u.nextAttack = 1e9
+			end
+			next_ = me.team.fighter
+			local lying = not rec.parked and rec.model and rec.model.Parent
+			if lying then
+				slid, seen = max(slid, flat(rec.drawn - ref).Magnitude), seen + 1
+			end
+			for _, p in ipairs(k:mine()) do
+				if p.Id ~= me.id then
+					local at = k.BC._Unit(p.Id).drawn
+					local by_ = last[p.Id] and flat(at - last[p.Id]).Magnitude or 0
+					if by_ > step then
+						step, stepOf = by_, p.Fighter and "fighter" or "helper"
+					end
+					last[p.Id] = at
+					if not p.Fighter then
+						near = min(near, gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame))
+					elseif lying and flat(at - rec.drawn).Magnitude < 2 then
+						over = over + 1
+					end
+				end
+			end
+		end)
+		local at = next_ and k.BC._Unit(next_.id)
+		local w = next_ and k.cf:PointToWorldSpace(Vector3.new(next_.x, 0, next_.z)) or Vector3.new()
+		local off = at and flat(at.drawn - w).Magnitude or 1e9
+		T.check(not me.alive and seen > 20 and slid <= 0.3, fmt("p1 down: a fighter with helpers left lies where it was knocked out (me %d, %d from it)", by[1], by[2]), fmt("down %s, drawn %d frames, went %.2f studs", tostring(not me.alive), seen, slid))
+		T.check(next_ and next_ ~= me and not at.parked and off <= 5 and near >= 1.2 and step <= 2.6, "p1 down: ... the next one takes its place in the fight, the helper keeps its gap, no jump",
+			fmt("%.2f from its real spot, helper's gap %.2f, %.2f in one frame (%s)", off, near, step, stepOf))
+		T.info(fmt("p1 down, replaced (me %d, %d from it): went %.2f; the next one %.2f from its spot, on the lying one %d of %d frames; helper's gap %.2f; step %.2f (%s)", by[1], by[2], slid, off, over, seen, near, step, stepOf))
+		k:done()
+	end
+	-- another player's last pet: it lies where it fell when its player walks away
+	do
+		local k = fight({ Mode = "Dungeon", Pets = ONE, Friend = ONE })
+		k.buddy, k.buddyPos = buddy, k.cf:PointToWorldSpace(Vector3.new(6, 3, 0))
+		k:run(3)
+		local his = nil
+		for _, u in ipairs(k.sim.units) do
+			his = u.owner == 77 and u or his
+			u.moveSpeed, u.nextAttack = 0, 1e9
+		end
+		k.buddyPos = k.cf:PointToWorldSpace(Vector3.new(his.x + 1, 3, his.z + 1))
+		k:run(1.5)
+		hurt(k, his)
+		local rec, ref, slid, t, seen = k.BC._Unit(his.id), nil, 0, 0, 0
+		for _ = 1, 12 * FPS do
+			k:frame()
+			local at = k.BC.GetUnit(his.id)
+			if his.alive then
+				ref = at and at.World or ref
+			else
+				t = t + 1
+				if t > 15 and t <= 45 then
+					k.buddyPos = k.buddyPos + Vector3.new(10 / 30, 0, 0)
+				end
+				if not rec.parked and at then
+					slid, seen = max(slid, flat(at.World - ref).Magnitude), seen + 1
+				end
+				if t > 3 * FPS then
+					break
+				end
+			end
+		end
+		T.check(not his.alive and seen > 20 and slid <= 0.3, "p1 down: another player's last pet lies where it was knocked out, also when they walk away", fmt("down %s, drawn %d frames, went %.2f studs", tostring(not his.alive), seen, slid))
+		k.buddy = nil
+		k:done()
+	end
+	-- the next room after one was knocked out: every pet at its place again
+	do
+		local k, me = stage("Dungeon", SMALL, { 2, 2 })
+		fall(k, me, 0.7)
+		KC.toClient("BattleState", "End", { BattleId = k.id, Mode = "Dungeon", Outcome = "Win", Won = true, Reason = "Cleared", Rewards = { Dungeon = true } }, k.id)
+		KC.advance(0.5)
+		k = fight({ Mode = "Dungeon", Pets = SMALL, NoEnemy = true, At = { 8, 6 } })
+		k:run(2)
+		local lo, hi, n = 1e9, 0, 0
+		for _, p in ipairs(k:mine()) do
+			local g = gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame)
+			lo, hi, n = min(lo, g), max(hi, g), n + 1
+		end
+		T.check(n == 3 and lo >= 1.4 and hi <= 4.5, "p1 down: in the next room all three stand at their places again", fmt("%d pets, gaps %.2f to %.2f", n, lo, hi))
+		k:done()
+	end
+	KC.flushErrors("p1 down stays")
 end)
 
 ----------------------------------------------------------------------------------------------------

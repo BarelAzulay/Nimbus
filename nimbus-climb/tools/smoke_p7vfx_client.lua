@@ -4433,6 +4433,9 @@ S.client_p7vfx_precharge = guarded("client_p7vfx_precharge", function()
 	end
 	local out0, err0 = #Mock.Output, #Mock.Errors
 	local me = LocalPlayer.UserId
+	-- (my character stands in the arena, whatever ran before: from 200 studs under it nothing it does to my pets shows, so line J was green or
+	-- red by what ran before this, and the swap's arc is nonsense)
+	Mock.GetRoot(LocalPlayer).CFrame = CFrame.new(0, 203, 0)
 	local downState = (Sim.States and Sim.States.Down) or 5
 	-- the logs: every AttackFx play, the battle's world numbers / flashes, the charge hooks
 	local plays, numbers, flashes, inhales, hushes, shatters = {}, {}, {}, {}, {}, {}
