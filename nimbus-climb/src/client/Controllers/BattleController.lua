@@ -439,6 +439,8 @@ local K = {
 	HELPER_UP = 1.2, -- studs over the root
 	FIGHTER_SIDE = pi * 30 / 180, -- my fighter with nobody to fight: right, a little ahead (at 36 and 33 the biggest pets' wing tips met its helper's after a run)
 	REST_CARRY = 0.85, -- the share of my own steps they take with me at once (the rest they catch up): I do not run into them
+	REST_MORE = 0.4, -- studs more than Space.Min that a waiting pet keeps from me when I run into it (a beating wing and a leaning body reach past the measured edge) ...
+	ROUND_MORE = 0.1, -- ... and so much more on my waiting fighter's way round me
 	REST_FACE = 5, -- 1/s: how fast they turn to where I look (a long tail that whips round would push its pet away from me)
 	REST_LERP = 0.15, -- per 60 Hz frame toward their places
 	SHIFT_RATE = 4, -- 1/s: how fast a fighter's room changes between resting and fighting
@@ -2393,9 +2395,9 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 		end
 	end
 	u.accDt = (u.accDt or 0) + dt
-	-- (hc-build3: also after the End, which comes with my last pet's KO: a pet that is down, or whose killing hit is still on its way, stays
-	-- where it is drawn; the server's spot is up to FightShift off it)
-	if u.mine and B.Fighter and (not B.ended or (u.drawn and (Me.Lies(u, now) or Net.KoDue(B, u.id) > 0))) then
+	-- (hc-build3: also after the End, until the floor goes: a pet that is down lies where it fell, the others stay beside me. The server's spot is
+	-- up to FightShift off a fighter, and its bench spot 9 to 15 studs off a helper: both jumped there when a room was won)
+	if u.mine and B.Fighter then
 		u.accDt = 0
 		return Me.Draw(B, u, now, dt, x, z) -- my fighter at my shoulder, my helpers behind me
 	end
@@ -2862,19 +2864,19 @@ function Me.Need(u, dx, dz, cap)
 	return cap and min(need, cap) or need
 end
 
--- point p of my pet u, put out to Space.Min from my body when nearer (at most to `cap` studs from my middle)
-function Me.KeepOff(u, p, rp, cap)
+-- point p of my pet u, put out to Space.Min (and `more`) from my body when nearer (at most to `cap` studs from my middle)
+function Me.KeepOff(u, p, rp, cap, more)
 	local dx, dz = p.X - rp.X, p.Z - rp.Z
 	local d = sqrt(dx * dx + dz * dz)
 	if d < 1e-3 then
 		dx, dz, d = 1, 0, 1
 	end
-	local x, z = Mods.Space.Push(p.X, p.Z, rp.X, rp.Z, Me.Need(u, dx / d, dz / d, cap), dx / d, dz / d)
+	local x, z = Mods.Space.Push(p.X, p.Z, rp.X, rp.Z, Me.Need(u, dx / d, dz / d, cap) + (more or 0), dx / d, dz / d)
 	return Vector3.new(x, p.Y, z)
 end
 
 -- (hc-build3) the way of my fighter from `was` to `to` in one frame, at most `most` studs over the floor (a far jump is a teleport: at once).
--- round: where the straight way comes nearer to me than Space.Min it leads round me, the same share of the turn and of the distance
+-- round: where the straight way comes nearer to me than Space.Min (and u.more) it leads round me, the same share of the turn and of the distance
 function Me.Pace(u, was, to, rp, most, round)
 	local bx, bz = to.X - was.X, to.Z - was.Z
 	local far = sqrt(bx * bx + bz * bz)
@@ -2885,7 +2887,8 @@ function Me.Pace(u, was, to, rp, most, round)
 	local t = clamp(-(ax * bx + az * bz) / (far * far), 0, 1)
 	local nx, nz = ax + bx * t, az + bz * t
 	local near = max(1e-3, sqrt(nx * nx + nz * nz))
-	if not round or near >= Me.Need(u, nx / near, nz / near) - 0.05 then
+	local more = (u.more or 0) + K.ROUND_MORE
+	if not round or near >= Me.Need(u, nx / near, nz / near) + more - 0.05 then
 		return Vector3.new(was.X + bx / far * most, to.Y, was.Z + bz / far * most)
 	end
 	local r0, r1 = sqrt(ax * ax + az * az), sqrt((to.X - rp.X) ^ 2 + (to.Z - rp.Z) ^ 2)
@@ -2894,7 +2897,7 @@ function Me.Pace(u, was, to, rp, most, round)
 	local way = sqrt((turn * max(r0, r1)) ^ 2 + (r1 - r0) ^ 2)
 	local k = min(1, most / max(way, 1e-3))
 	a = a + turn * k
-	return Me.KeepOff(u, Vector3.new(rp.X + sin(a) * (r0 + (r1 - r0) * k), to.Y, rp.Z + cos(a) * (r0 + (r1 - r0) * k)), rp)
+	return Me.KeepOff(u, Vector3.new(rp.X + sin(a) * (r0 + (r1 - r0) * k), to.Y, rp.Z + cos(a) * (r0 + (r1 - r0) * k)), rp, nil, more)
 end
 
 -- another player's fighter is drawn clear of its player in the same way: cf moved by an eased offset. at = the server's spot
@@ -3170,7 +3173,8 @@ function Me.Draw(B, u, now, dt, x, z)
 	-- (hc-pets1) on its way it never comes nearer to me than Space.Min (a fighting pet: than its own spot)
 	if rp and not lies then
 		local cap = not waits and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil
-		u.drawn = Me.KeepOff(u, u.drawn, rp, cap)
+		u.more = waits and min(K.REST_MORE, (u.more or 0) + 2 * dt) or 0 -- (eased: a fighter that has just won may still be on its way home)
+		u.drawn = Me.KeepOff(u, u.drawn, rp, cap, u.more)
 		-- (hc-melee-swoop) a fighter the server walks right through me goes round me at a pace one can see (it shot round in a tenth of a
 		-- second: the big bear's hop back before its first bite); (hc-build3) one that waits really goes round me: the straight way there led
 		-- past my shoulder. (One that fights keeps the straight way: going round, a big one came between my camera and me before its dive)

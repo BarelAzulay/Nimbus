@@ -9,6 +9,7 @@
 --                       sideways (the real distance between their parts)
 --   hc_p1_down_stays    a pet that is knocked out lies where it fell: dungeon, duel, raid; me on it, beside it, walking away; fighting
 --                       or not; my last one or one that is replaced; another player's; up again and in the next room: at its place
+--   hc_p1_won_stays     a won room, raid or duel: until its floor goes my pets stay beside me, no jump
 --   hc_p1_follow_gap    the followers (own and another player's) through the same moves; one sitting, one downed owner
 --   hc_p1_walls         a player with the back / side to a wall and in a corner: no pet inside the wall, gap kept; back again
 --   hc_p1_run_size      the Dungeon: every pet of a player drawn small (walking and fighting, my friend's too), enemies, the
@@ -19,6 +20,7 @@
 --   hc_p1_door          the game's real corridors and closed doors (DungeonBuilder, straight and with a bend): walking in, standing at the
 --                       door, in the middle, the camera all round, walking out: nothing of the player hidden, a small share of the screen, not in walls, bounded rays; every pet is seen in every frame, also while the
 --                       camera turns, sways and drifts and the player steps about; full size again in the hall
+--   hc_p1_door_back     out of a bend into the hall from five moments: all three at full size within 2 s
 --   hc_p1_bend          the first corner of a corridor's bend: walked in or back and stopped there, looking to the hall, the camera all
 --                       round, leaning on a wall: as at the door, and the pets rest where they stand
 --   hc_p1_bend_side     that corner reached any other way (waited near the mouth, along the hall's wall, teleported): a tight place, too
@@ -216,6 +218,13 @@ function F:run(secs, each)
 		end
 	end
 end
+-- my pets' wing beats start at `x` (0..1 of a beat, the next pet a third later) whatever ran before: their phase is random and counts from the
+-- clock, and a wing tip's nearest moment hangs on it (six starts looked at, the worst of them are in the checks)
+function F:beat(x)
+	for i, p in ipairs(self:mine()) do
+		self.BC._Unit(p.Id).phase = 20 + (x + i / 3) * 0.5 - os.clock()
+	end
+end
 function F:mine()
 	local out, tm = {}, self.sim:TeamOf(LocalPlayer.UserId)
 	for _, u in ipairs(self.sim.units) do
@@ -290,11 +299,12 @@ end
 
 ----------------------------------------------------------------------------------------------------
 S.hc_p1_wait_gap = guarded("hc_p1_wait_gap", function()
-	for _, c in ipairs({ { "Raid", "small", SMALL }, { "Raid", "evolved", MID }, { "Raid", "biggest", BIG }, { "Duel", "evolved", MID }, { "Ring", "small", SMALL }, { "Dungeon", "biggest", BIG } }) do
+	for _, c in ipairs({ { "Raid", "small", SMALL }, { "Raid", "evolved", MID, 2 / 3 }, { "Raid", "biggest", BIG }, { "Raid", "biggest", BIG, 2 / 3 }, { "Duel", "evolved", MID }, { "Ring", "small", SMALL }, { "Dungeon", "biggest", BIG } }) do
 		local f = fight({ Mode = c[1], Pets = c[3] })
 		if not f then
 			return
 		end
+		f:beat(c[4] or 0)
 		f:run(1.5)
 		local worst, worstAt, rest, restMax, step, pairs_, n, stepAt = 1e9, "", 1e9, 0, 0, 1e9, 0, ""
 		local sum, count = 0, 0
@@ -474,9 +484,10 @@ local function apart(as, bs, best)
 end
 
 S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
-	for _, c in ipairs({ { "small", SMALL }, { "evolved", MID }, { "biggest", BIG } }) do
+	for _, c in ipairs({ { "small", SMALL, 0 }, { "evolved", MID, 2 / 3 }, { "biggest", BIG, 0 }, { "biggest", BIG, 1 / 2 } }) do
 		-- a dungeon room between two waves: nobody to fight, the fighter waits at my side
 		local f = fight({ Mode = "Dungeon", Pets = c[2], NoEnemy = true })
+		f:beat(c[3])
 		f:run(2)
 		local worst, worstAt, n, stood, fall, step, stepAt, last = 1e9, "", 0, nil, 0, 0, "", nil
 		-- (every frame: a pet that cuts past my shoulder is there for three or four)
@@ -654,6 +665,45 @@ S.hc_p1_wing_tips = guarded("hc_p1_wing_tips", function()
 		g:done()
 	end
 	KC.flushErrors("p1 wing tips")
+end)
+
+----------------------------------------------------------------------------------------------------
+-- a won fight: until its floor goes my pets stay beside me (both helpers jumped 9 to 15 studs in one frame, to the server's bench spots)
+S.hc_p1_won_stays = guarded("hc_p1_won_stays", function()
+	for _, c in ipairs({ { "Dungeon", 2, 2 }, { "Dungeon", -4, 3 }, { "Dungeon", 0, 8 }, { "Raid", 3, 2 }, { "Duel", 3, 2 } }) do
+		local k = fight({ Mode = c[1], Pets = SMALL })
+		k:run(3)
+		local me = nil
+		for _, u in ipairs(k.sim.units) do
+			if u.owner == LocalPlayer.UserId and not u.benched then
+				me = u
+			end
+			u.moveSpeed, u.nextAttack = 0, 1e9
+		end
+		local w = k.cf:PointToWorldSpace(Vector3.new(me.x, 0, me.z))
+		k.pos = Vector3.new(w.X + c[2], k.pos.Y, w.Z + c[3])
+		aim(k.yaw)
+		k:run(1.5)
+		local last, step, who, near, seen = {}, 0, "", 1e9, 0
+		KC.toClient("BattleState", "End", { BattleId = k.id, Mode = c[1], Outcome = "Win", Won = true, Reason = "Cleared", Rewards = c[1] == "Dungeon" and { Dungeon = true } or { Tokens = 0, Gems = 0, Xp = 0, Trophies = 0, LevelUps = 0 } }, k.id)
+		for _ = 0, 1.5 * FPS do
+			for _, p in ipairs(k:mine()) do
+				local at = k.BC._Unit(p.Id).root.Position
+				local by = last[p.Id] and flat(at - last[p.Id]).Magnitude or 0
+				if by > step then
+					step, who = by, p.Fighter and "fighter" or "helper"
+				end
+				last[p.Id], seen = at, seen + 1
+				if not p.Fighter then
+					near = min(near, gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame))
+				end
+			end
+			Mock.Step(1 / FPS)
+		end
+		T.check(seen > 45 and step <= 1.7 and near >= 1.2, "p1 won, " .. c[1] .. fmt(", me %d / %d from my fighter: when the fight is won no pet of mine jumps (at most 1.7 studs a frame), my helpers stay clear of me", c[2], c[3]), fmt("%.2f (%s), nearest %.2f, %d looks", step, who, near, seen))
+		k:done()
+	end
+	KC.flushErrors("p1 won stays")
 end)
 
 ----------------------------------------------------------------------------------------------------
@@ -1753,6 +1803,82 @@ S.hc_p1_door = guarded("hc_p1_door", function()
 		run.free()
 	end
 	KC.flushErrors("p1 door")
+end)
+
+-- out of a bend back into the hall, five times from another moment: the pets keep their order round me in the corridor, so none has to pass
+-- another on the way to its side (when two had traded their places there, they kept each other from it for 1.5 s in the hall, and then one
+-- went through between my camera and me and was at half its size for as long again: 3 of 6 starts)
+S.hc_p1_door_back = guarded("hc_p1_door_back", function()
+	local Space = mod("client", "PetSpace")
+	local run = realRun("Left", 9)
+	local mid = run.mouth + Vector3.new(0, 0, 7.5)
+	local path = { run.hall, mid, mid + Vector3.new(run.jog, 0, 0), run.door - Vector3.new(0, 0, 3) }
+	local late, line = 0, {}
+	for start = 1, 5 do
+		KC.advance(0.137 * start)
+		for _ = 1, 7 * start do
+			math.random()
+		end
+		LocalPlayer:SetAttribute("InBattle", "D9")
+		equip(LocalPlayer, MID, run.hall)
+		local o = mover(LocalPlayer, run.hall, math.pi)
+		local cam, small, frames = math.pi, 0, 0
+		local function step()
+			runCam(cam, 10)
+			o.frame()
+			frames = frames + 1
+			for i, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
+				if abs(p.Scale - Space.RunScale(Space.Known(MID[i][1] .. "|" .. MID[i][2]).Big)) >= 0.02 then
+					small = frames
+				end
+			end
+		end
+		local function stand(secs)
+			for _ = 1, math.floor(secs * FPS) do
+				step()
+			end
+		end
+		local function walk(from, to)
+			for i = from, to, from < to and 1 or -1 do
+				local a, b = path[from < to and i - 1 or i + 1], path[i]
+				local n = math.floor((b - a).Magnitude / 16 * FPS + 0.5)
+				o.yaw = math.atan2(a.X - b.X, a.Z - b.Z)
+				for k = 1, n do
+					o.pos = a:Lerp(b, k / n)
+					step()
+				end
+			end
+		end
+		stand(1.5)
+		walk(2, 4)
+		stand(2)
+		o.pos = path[4] - Vector3.new(1.5 * (run.jog > 0 and 1 or -1), 0, -0.8)
+		stand(2)
+		o.pos = path[3] + Vector3.new(0, 0, 1)
+		stand(1)
+		for _ = 1, 2 * math.pi / 3 * FPS do -- (a look all round)
+			cam = cam + 3 / FPS
+			step()
+		end
+		o.pos, cam = path[4], math.pi
+		stand(3)
+		o.pos = path[3] + Vector3.new(0, 0, 1)
+		stand(0.5)
+		cam = 0
+		o.yaw = cam
+		stand(2.5)
+		walk(3, 1)
+		frames, small = 0, 0
+		stand(3.5)
+		late, line[start] = max(late, small / FPS), fmt("%.1f", small / FPS)
+		LocalPlayer:SetAttribute("InBattle", nil)
+		LocalPlayer:SetAttribute("EquippedPets", "")
+		KC.advance(1)
+	end
+	run.free()
+	T.check(late <= 2, "p1 door back: in the hall again all three pets are at the run's own size within 2 s, whatever moment they came", table.concat(line, ", ") .. " s")
+	T.info("p1 door back", table.concat(line, ", ") .. " s until all three are at the run's own size")
+	KC.flushErrors("p1 door back")
 end)
 
 -- the first corner of a bend (review d2's major): no two walls face each other there, and it is no open place either
