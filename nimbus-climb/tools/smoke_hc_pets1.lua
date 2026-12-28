@@ -406,44 +406,60 @@ end)
 
 ----------------------------------------------------------------------------------------------------
 S.hc_p1_fighter_gap = guarded("hc_p1_fighter_gap", function()
-	for _, c in ipairs({ { "small", SMALL }, { "biggest", BIG } }) do
+	for _, c in ipairs({ { "small", SMALL }, { "evolved", MID }, { "biggest", BIG } }) do
 		-- a dungeon room between two waves: nobody to fight, the fighter waits at my side
 		local f = fight({ Mode = "Dungeon", Pets = c[2], NoEnemy = true })
 		f:run(2)
-		local worst, n, stood, fall = 1e9, 0, nil, 0
-		moves(f, function()
-			f:frame()
-		end, function(phase, i)
-			for _, p in ipairs((phase == "stand" or phase == "run") and f:mine() or {}) do
+		local worst, worstAt, n, stood, fall, step, stepAt, last = 1e9, "", 0, nil, 0, 0, "", nil
+		-- (every frame: a pet that cuts past my shoulder is there for three or four)
+		local function look(phase, i)
+			local cf = Mock.GetRoot(LocalPlayer).CFrame
+			for _, p in ipairs(f:mine()) do
 				if p.Fighter then
 					local rel = flat(p.Model:GetPivot().Position - f.pos)
 					if phase == "stand" then
 						stood = rel
-					elseif i > 0.5 * FPS then
+					elseif phase == "run" and i > 0.5 * FPS then
 						fall = max(fall, (rel - stood).Magnitude)
 					end
-				end
-			end
-			if i % 3 == 0 and phase ~= "teleport" then
-				local pts = f:mine()
-				local cf = Mock.GetRoot(LocalPlayer).CFrame
-				for _, p in ipairs(pts) do
-					if p.Fighter then
+					if phase ~= "teleport" then
+						local g = gapOf(corners(p.Model), cf)
 						n = n + 1
-						worst = min(worst, gapOf(corners(p.Model), cf))
+						if g < worst then
+							worst, worstAt = g, phase
+						end
+						if last and (rel - last).Magnitude > step then
+							step, stepAt = (rel - last).Magnitude, phase
+						end
 					end
+					last = rel
 				end
 			end
-		end)
-		T.check(n > 20 and worst >= 1.4, "p1 fighter, " .. c[1] .. ": with no enemy it waits clear of me too (>= 1.4 while I move)", fmt("%.2f", worst))
-		T.check(fall <= 1.2, "p1 fighter, " .. c[1] .. ": ... and keeps its side while I run, it does not trail behind me", fmt("%.2f", fall))
+		end
+		moves(f, function()
+			f:frame()
+		end, look)
 		f:run(1.5)
 		for _, p in ipairs(f:mine()) do
 			if p.Fighter then
 				local g = gapOf(corners(p.Model), Mock.GetRoot(LocalPlayer).CFrame)
-				T.check(g >= 1.9 and g <= 4.5, "p1 fighter, " .. c[1] .. ": ... and 2 to 4.5 at rest", fmt("%.2f", g))
+				T.check(g >= 1.9 and g <= 4.5, "p1 fighter, " .. c[1] .. ": with no enemy it waits 2 to 4.5 studs clear of me at rest", fmt("%.2f", g))
 			end
 		end
+		-- my camera is turned at once (a flick of the mouse): it changes sides round me, not past my shoulder
+		last = nil
+		for _, deg in ipairs({ 60, 90, 120, 150, 180, 210, 240, 270, 300, 180, 135, 225 }) do
+			f.cam = f.cam + math.rad(deg)
+			for i = 1, 0.8 * FPS do
+				aim(f.cam)
+				f:frame()
+				look("camera turned " .. deg, i)
+			end
+		end
+		T.check(n > 100 and worst >= 1.4, "p1 fighter, " .. c[1] .. ": with no enemy it waits clear of me too (>= 1.4 while I move or turn my camera)", fmt("%.2f (%s)", worst, worstAt))
+		T.check(step <= 2, "p1 fighter, " .. c[1] .. ": ... and never jumps: at most 2 studs a frame against me (60 a second)", fmt("%.2f (%s)", step, stepAt))
+		T.check(fall <= 1.2, "p1 fighter, " .. c[1] .. ": ... and keeps its side while I run, it does not trail behind me", fmt("%.2f", fall))
+		T.info("p1 fighter, " .. c[1] .. fmt(": nearest %.2f (%s), biggest step %.2f (%s), falls back %.2f", worst, worstAt, step, stepAt, fall))
 		f:done()
 	end
 	-- ... and after a run sideways the three do not stand in each other: the 1 stud floor cells two of them share

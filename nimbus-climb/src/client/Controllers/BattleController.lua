@@ -2854,17 +2854,47 @@ function Me.Shift(u, d, reach, dt)
 	return clamp(reach - d, 0, u.shift)
 end
 
+-- the least studs between my middle and my pet u's when it stands along (dx, dz) (a unit vector) from me: its edge Space.Min clear of my
+-- body (at most `cap`)
+function Me.Need(u, dx, dz, cap)
+	local S = Mods.Space
+	local need = S.BODY + Config.Pets.Space.Min + (u.look and S.Edge(u.look.Edge, u.wyaw or 0, -dx, -dz, u.drawScale) or 2.5)
+	return cap and min(need, cap) or need
+end
+
 -- point p of my pet u, put out to Space.Min from my body when nearer (at most to `cap` studs from my middle)
 function Me.KeepOff(u, p, rp, cap)
-	local S = Mods.Space
 	local dx, dz = p.X - rp.X, p.Z - rp.Z
 	local d = sqrt(dx * dx + dz * dz)
 	if d < 1e-3 then
 		dx, dz, d = 1, 0, 1
 	end
-	local need = S.BODY + Config.Pets.Space.Min + (u.look and S.Edge(u.look.Edge, u.wyaw or 0, -dx / d, -dz / d, u.drawScale) or 2.5)
-	local x, z = S.Push(p.X, p.Z, rp.X, rp.Z, cap and min(need, cap) or need, dx / d, dz / d)
+	local x, z = Mods.Space.Push(p.X, p.Z, rp.X, rp.Z, Me.Need(u, dx / d, dz / d, cap), dx / d, dz / d)
 	return Vector3.new(x, p.Y, z)
+end
+
+-- (hc-build3) the way of my fighter from `was` to `to` in one frame, at most `most` studs over the floor (a far jump is a teleport: at once).
+-- Where the straight way comes nearer to me than Space.Min it leads round me: the same share of the turn and of the distance
+function Me.Pace(u, was, to, rp, most, cap)
+	local bx, bz = to.X - was.X, to.Z - was.Z
+	local far = sqrt(bx * bx + bz * bz)
+	if far <= most or far >= K.SNAP_DIST then
+		return to
+	end
+	local ax, az = was.X - rp.X, was.Z - rp.Z
+	local t = clamp(-(ax * bx + az * bz) / (far * far), 0, 1)
+	local nx, nz = ax + bx * t, az + bz * t
+	local near = max(1e-3, sqrt(nx * nx + nz * nz))
+	if near >= Me.Need(u, nx / near, nz / near, cap) - 0.05 then
+		return Vector3.new(was.X + bx / far * most, to.Y, was.Z + bz / far * most)
+	end
+	local r0, r1 = sqrt(ax * ax + az * az), sqrt((to.X - rp.X) ^ 2 + (to.Z - rp.Z) ^ 2)
+	local a = atan2(ax, az)
+	local turn = wrapAngle(atan2(to.X - rp.X, to.Z - rp.Z) - a)
+	local way = sqrt((turn * max(r0, r1)) ^ 2 + (r1 - r0) ^ 2)
+	local k = min(1, most / max(way, 1e-3))
+	a = a + turn * k
+	return Me.KeepOff(u, Vector3.new(rp.X + sin(a) * (r0 + (r1 - r0) * k), to.Y, rp.Z + cos(a) * (r0 + (r1 - r0) * k)), rp, cap)
 end
 
 -- another player's fighter is drawn clear of its player in the same way: cf moved by an eased offset. at = the server's spot
@@ -3139,16 +3169,12 @@ function Me.Draw(B, u, now, dt, x, z)
 	end
 	-- (hc-pets1) on its way it never comes nearer to me than Space.Min (a fighting pet: than its own spot)
 	if rp and not lies then
-		u.drawn = Me.KeepOff(u, u.drawn, rp, not waits and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil)
-	end
-	-- (hc-melee-swoop) a fighter the server walks right through me goes round me at a pace one can see (it shot round in a tenth of a second:
-	-- the big bear's hop back before its first bite)
-	if was and isFighter and not lies and not u.swapAt then
-		local by = u.drawn - was
-		local far = Vector3.new(by.X, 0, by.Z).Magnitude
-		local most = K.WALK_DRAWN * dt
-		if far > most and far < K.SNAP_DIST then
-			u.drawn = Vector3.new(was.X + by.X / far * most, u.drawn.Y, was.Z + by.Z / far * most)
+		local cap = not waits and Vector3.new(target.X - rp.X, 0, target.Z - rp.Z).Magnitude or nil
+		u.drawn = Me.KeepOff(u, u.drawn, rp, cap)
+		-- (hc-melee-swoop) a fighter the server walks right through me goes round me at a pace one can see (it shot round in a tenth of a
+		-- second: the big bear's hop back before its first bite); (hc-build3) and round me it is: the straight way there led past my shoulder
+		if was and isFighter and not u.swapAt then
+			u.drawn = Me.Pace(u, was, u.drawn, rp, K.WALK_DRAWN * dt, cap)
 		end
 	end
 	-- the server's lunges (Hit events only: the pet attacks by itself, nothing is predicted) / hops / recoils and the
