@@ -380,6 +380,25 @@ local function worth(k)
 	return min(k, 2 * k - 0.5)
 end
 
+-- two pets of a team whose ways to their places cross (counted from the camera's side) trade the places: neither has to pass the other. They
+-- could not: each kept the other from its place for seconds, then both slipped by at 40 studs a second
+local function uncross(team, back)
+	for _ = 1, #team - 1 do
+		for i = 1, #team - 1 do
+			for j = i + 1, #team do
+				local p, q = team[i], team[j]
+				if p.Go and q.Go and p.A and q.A then
+					local from, to = (p.A - back) % TAU - (q.A - back) % TAU, (p.Go - back) % TAU - (q.Go - back) % TAU
+					if from * to < 0 and abs(from) > 0.2 and abs(to) > 0.2 then
+						p.Go, q.Go, p.R, q.R, p.Half, q.Half = q.Go, p.Go, q.R, p.R, q.Half, p.Half
+						p.X, q.X, p.Z, q.Z = q.X, p.X, q.Z, p.Z
+					end
+				end
+			end
+		end
+	end
+end
+
 function PetSpace.Nook(w, now, dt, me, angle, r, gap, team)
 	-- the camera's side, seen from the player: none of my pets glides through it, the angles count from there (0 .. TAU)
 	local cam = workspace.CurrentCamera
@@ -430,6 +449,7 @@ function PetSpace.Nook(w, now, dt, me, angle, r, gap, team)
 		end
 		w.Go = want + back
 		w.X, w.Z = sin(w.Go) * w.R, cos(w.Go) * w.R
+		uncross(team, back)
 	end
 	local want = (w.Go - back) % TAU
 	local d = trip(a, want) * (1 - exp(-2 * TURN_RATE * dt))

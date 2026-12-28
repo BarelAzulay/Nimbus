@@ -1378,7 +1378,10 @@ S.hc_p1_camera = guarded("hc_p1_camera", function()
 	-- a dungeon corridor (10 studs wide): no room at the sides, so the pets line up along it; the camera looks along it
 	local at = Vector3.new(1200, 60, 1200)
 	local l, r = wall(at + Vector3.new(-6, 0, -60), Vector3.new(2, 40, 240)), wall(at + Vector3.new(6, 0, -60), Vector3.new(2, 40, 240))
-	for _, c in ipairs({ { "small", SMALL }, { "evolved", MID }, { "biggest", BIG } }) do
+	for run = 1, 9 do
+		-- (three starts each: what the pets' random hovering is at the start decides when two that are in each other's way slip past)
+		local c = ({ { "small", SMALL }, { "evolved", MID }, { "biggest", BIG } })[(run - 1) % 3 + 1]
+		KC.advance(0.173 * run)
 		aim(0, 10)
 		equip(LocalPlayer, c[2], at)
 		LocalPlayer:SetAttribute("InBattle", "D9")
@@ -1392,7 +1395,8 @@ S.hc_p1_camera = guarded("hc_p1_camera", function()
 			o.frame()
 			for j, p in ipairs(PCt.GetFollowerInfo(LocalPlayer)) do
 				local rel = flat(p.Model:GetPivot().Position - o.pos)
-				step = i > 2.5 * FPS and max(step, (rel - prev[j]).Magnitude) or 0
+				-- (from 1.2 s on: by then each is at its place. It was 2.5 s: the hop of two that had stood in each other's way came sooner or later)
+				step = i > 1.2 * FPS and max(step, (rel - prev[j]).Magnitude) or 0
 				prev[j] = rel
 			end
 			if i > 2 * FPS and i % 5 == 0 then
