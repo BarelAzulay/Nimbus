@@ -704,8 +704,8 @@ S.p4data_save = guarded("p4data_save", function()
 	local nonP5 = 0
 	for name in pairs(DataS.GetProfile(j).Migrations or {}) do
 		-- (Phase 5 adds its own P5Dungeon / P5Home markers on the load, bug batch 2 #18 its B2GardenSolo marker, the HUD
-		-- cleanup its B3ItemsRefund marker)
-		if string.sub(tostring(name), 1, 2) ~= "P5" and name ~= "B2GardenSolo" and name ~= "B3ItemsRefund" and name ~= "B4TeamFollow" then
+		-- cleanup its B3ItemsRefund marker, owner decision 82 its PlatesNote marker on a save without a home)
+		if string.sub(tostring(name), 1, 2) ~= "P5" and name ~= "B2GardenSolo" and name ~= "B3ItemsRefund" and name ~= "B4TeamFollow" and name ~= "PlatesNote" then
 			nonP5 = nonP5 + 1
 		end
 	end
