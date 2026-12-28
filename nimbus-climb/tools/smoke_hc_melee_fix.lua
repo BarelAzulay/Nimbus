@@ -315,8 +315,9 @@ local kept = {}
 local function cameraOf(o, tr)
 	local dungeon, pitch = o.mode == "Dungeon", math.rad(o.pitch or 14)
 	local back = V3(0, math.sin(pitch), math.cos(pitch))
-	local eye = tr + V3(dungeon and 1.4 or 0, 1.5 + (dungeon and 0.35 or 0), 0) + back * o.zoom
-	return CFrame.lookAt(eye, eye - back)
+	local eye = V3(dungeon and 1.4 or 0, 1.5 + (dungeon and 0.35 or 0), 0) + back * (o.zoom or (dungeon and 10 or 12.5))
+	local cf = CFrame.lookAt(eye, eye - back)
+	return CFrame.new(tr) * CFrame.Angles(0, o.front and math.pi or 0, 0) * cf -- (front: the player looks at their own front)
 end
 local function fight(o)
 	if kept[o.tag] then
@@ -440,9 +441,7 @@ local function fight(o)
 	local camWas = cam.CFrame
 	local function seat()
 		root.CFrame = CFrame.lookAt(trainer, V3(trainer.X, trainer.Y, trainer.Z - 10))
-		if o.zoom then
-			cam.CFrame = cameraOf(o, trainer)
-		end
+		cam.CFrame = cameraOf(o, trainer) -- (always its own: without a zoom it was the one the last scenario had left, and the pets' places go by it)
 	end
 	seat()
 	LP:SetAttribute("InBattle", id)
@@ -1820,14 +1819,16 @@ local PLAYED = { -- (the same fox at the film's camera, and at the camera of a d
 	{ tag = "curve_storm", mode = "Duel", my = "stormfang", foe = "biscuit_bear", foeZ = -17, trainer = { 12, 3 }, zoom = 12.5, pitch = 18, secs = 6 },
 	{ tag = "curve_bear", mode = "Duel", my = "biscuit_bear", foe = "maple_fox", foeZ = -17, trainer = { 12, 3 }, zoom = 12.5, pitch = 18, secs = 8 },
 	{ tag = "curve_room", mode = "Dungeon", my = "aurora_fox", foe = "pebble_pup", foes = 2, foeZ = -10, start = 24, trainer = { 12, 4 }, zoom = 10, secs = 7 },
+	-- (the player looks at their own front: the pets' places go by the camera, so the bear stands behind them and dives past them)
+	{ tag = "curve_front", mode = "Dungeon", my = "sunbeam_bear", myEvo = 2, foe = "puddle_frog", foes = 1, foeZ = -10, start = 24, trainer = { 14, 5 }, front = true },
 }
 S.hc_ms_curve = guarded("hc_ms_curve", function()
 	-- how a dive looks, by the size of the body: how high over its hover it rises, how far it leans, how far it swings out, how near the
 	-- floor it passes, whether any part of it goes into the floor
 	local rows, sunk, sunkAt = {}, 0, ""
-	for _, tag in ipairs({ "ice_duel", "small_big", "storm_small", "big_big", "dungeon_big", "bear_wyrm", "curve_film", "curve_play", "curve_cat", "curve_storm", "curve_bear", "curve_room" }) do
+	for _, tag in ipairs({ "ice_duel", "small_big", "storm_small", "big_big", "dungeon_big", "bear_wyrm", "curve_film", "curve_play", "curve_cat", "curve_storm", "curve_bear", "curve_room", "curve_front" }) do
 		local log = named(tag) or named(tag, PLAYED)
-		local up, bank, swing, pass, drop, ways, heft, who, tall = {}, {}, {}, {}, {}, {}, nil, nil, 0
+		local up, bank, swing, pass, drop, ways, round, heft, who, tall = {}, {}, {}, {}, {}, {}, {}, nil, nil, 0
 		for _, d in ipairs(log and bites(log) or {}) do
 			local u = log.units[d.unit]
 			local fr = u.mine and around(log, d, d.unit, -0.34, 0) or {}
@@ -1844,15 +1845,16 @@ S.hc_ms_curve = guarded("hc_ms_curve", function()
 					lo = min(lo, (lowest(placed(twin(u.key, u.evo, u.detail), f.cf, u.k * f.grown))) - FLOOR)
 				end
 				up[#up + 1], bank[#bank + 1], swing[#swing + 1], pass[#pass + 1], drop[#drop + 1], ways[#ways + 1] = r, k, s, lo, y1 - y0, way.Magnitude
+				round[#round + 1] = b.dash.Feet.Round -- (what it swings out more to pass clear of its player)
 				heft, who, tall = b.dash.Feet.Heft, u.key .. " " .. u.evo, b.dash.Feet.Tall
 				if -lo > sunk then
 					sunk, sunkAt = -lo, tag .. " " .. who
 				end
 			end
 		end
-		local row = { who = who, heft = heft or -1, n = #up, up = med(up), bank = med(bank), swing = med(swing), pass = med(pass), drop = med(drop), way = med(ways), tall = tall or 0 }
+		local row = { who = who, heft = heft or -1, n = #up, up = med(up), bank = med(bank), swing = med(swing), pass = med(pass), drop = med(drop), way = med(ways), round = med(round), tall = tall or 0 }
 		rows[tag] = row
-		T.info("ms curve " .. tag, fmt("%s (%.1f tall, heft %.2f), %d dives: rises %.2f over its hover, leans %.0f deg, swings out %.2f, passes %.2f over the floor, drops %.2f on a way of %.1f", tostring(who), tall or 0, row.heft, row.n, row.up, row.bank, row.swing, row.pass, row.drop, row.way))
+		T.info("ms curve " .. tag, fmt("%s (%.1f tall, heft %.2f), %d dives: rises %.2f over its hover, leans %.0f deg, swings out %.2f, passes %.2f over the floor, drops %.2f on a way of %.1f, %.2f of it round its player", tostring(who), tall or 0, row.heft, row.n, row.up, row.bank, row.swing, row.pass, row.drop, row.way, row.round))
 	end
 	local fox, bear = rows.ice_duel, rows.big_big
 	T.check(fox.n >= 4 and fox.up >= 1.1 and fox.bank >= 13 and fox.swing >= 0.5, "ms curve: a small pet dives in a curve: down from a stud and more over its hover, leaning, swinging out", fmt("%.2f studs, %.0f deg, %.2f", fox.up, fox.bank, fox.swing))
@@ -1870,6 +1872,8 @@ S.hc_ms_curve = guarded("hc_ms_curve", function()
 	end
 	local run = rows.dungeon_big
 	T.check(run.n >= 3 and run.up <= 0.85 and run.bank <= 9 and run.swing <= 0.5, "ms curve: a twice evolved bear flies low and flat in the Dungeon too, where it is drawn small", fmt("%.2f studs, %.0f deg, %.2f", run.up, run.bank, run.swing))
+	local past = rows.curve_front
+	T.check(past.n >= 3 and past.up <= 0.85 and past.bank <= 9 and past.swing - past.round <= 0.5 and past.round <= 0.5, "ms curve: ... and when its way goes close past me (I look at my own front) it swings out only that much more", fmt("%.2f studs, %.0f deg, %.2f, %.2f of it to pass me", past.up, past.bank, past.swing, past.round))
 	T.check(bear.n >= 3 and bear.up <= 0.85 and bear.bank <= 7 and bear.swing <= 0.5, "ms curve: a big heavy pet comes in low and flat, with little bank", fmt("%.2f studs, %.0f deg, %.2f", bear.up, bear.bank, bear.swing))
 	T.check(bear.pass <= 0.35 and bear.pass < fox.pass + 0.05, "ms curve: ... close over the floor", fmt("%.2f, the fox %.2f", bear.pass, fox.pass))
 	T.check(sunk <= 0.06, "ms curve: no part of a diving pet goes into the floor", fmt("%.2f (%s)", sunk, sunkAt))
@@ -2155,6 +2159,24 @@ S.hc_ms_rooms = guarded("hc_ms_rooms", function()
 	T.info("ms rooms", fmt("%d frames, %d too fast, %d jumps, worst %.2f past its pose (%s); %d of %d bites meet the body, %d through", r.n, r.fast, r.jumps, r.worst, r.worstAt, ok, n, through))
 	T.check(r.n > 1500 and r.jumps == 0 and r.fast == 0, "ms rooms: no judder and no jump in a room with two or three enemies", fmt("%d jumps, %d too fast: %s", r.jumps, r.fast, table.concat(r.list, "; ")))
 	T.check(n >= 40 and ok >= 0.85 * n and through == 0, "ms rooms: ... and 85 % of the bites meet the body, none goes through", fmt("%d of %d, %d through", ok, n, through))
+	-- the same rooms while I look at my own front: my pet stands on their other side, so everybody bites from somewhere else
+	local f, all, met, thru = noJumps(12), 0, 0, 0
+	for _, o in ipairs(ROOMS) do
+		local q = {}
+		for k, v in pairs(o) do
+			q[k] = v
+		end
+		q.tag, q.front = o.tag .. "_front", true
+		local log = fight(q)
+		jumpsOf(log, f)
+		for _, d in ipairs(bites(log)) do
+			all, thru, met = all + 1, thru + (d.through and 1 or 0), met + (good(d) and 1 or 0)
+		end
+	end
+	-- (told, not held: an enemy that falls or turns round in the middle of its dive is a tenth of a stud too fast for a frame or two)
+	T.info("ms rooms, from the front", fmt("%d frames, %d too fast (%s), %d jumps, worst %.2f past its pose; %d of %d bites meet the body, %d through", f.n, f.fast, table.concat(f.list, "; "), f.jumps, f.worst, met, all, thru))
+	T.check(f.n > 1500 and f.jumps == 0 and f.fast <= 0.001 * f.n, "ms rooms: ... no jump either while I look at my own front, at most one frame in a thousand a little too fast", fmt("%d jumps, %d of %d too fast: %s", f.jumps, f.fast, f.n, table.concat(f.list, "; ")))
+	T.check(all >= 40 and met >= 0.85 * all and thru == 0, "ms rooms: ... and the bites meet the body there, too", fmt("%d of %d, %d through", met, all, thru))
 end)
 
 ----------------------------------------------------------------------------------------------------
