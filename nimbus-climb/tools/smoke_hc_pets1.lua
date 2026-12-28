@@ -1557,7 +1557,7 @@ S.hc_p1_bend_side = guarded("hc_p1_bend_side", function()
 		end
 		local bad, flips, open, most = {}, 0, 0, 0
 		for I = 0, 7 do
-			for _, off in ipairs({ { 0, 0 }, { 2 * side, 1 }, { -2 * side, 1 }, { 0, -2 } }) do
+			for _, off in ipairs({ { 0, 0 }, { 2 * side, 1 }, { -2 * side, 1 }, { 0, -2 }, { 1.5 * side, -1.5 }, { -2.5 * side, 2.5 } }) do
 				local on, turns = stood(mid + Vector3.new(off[1], 0, off[2]), I, 3)
 				flips = max(flips, turns)
 				if not on then
@@ -1565,7 +1565,7 @@ S.hc_p1_bend_side = guarded("hc_p1_bend_side", function()
 				end
 			end
 		end
-		T.check(#bad == 0, "p1 bend side, " .. kind .. ": a player who stops anywhere in the bend's first corner is in a tight place, whatever they did before", #bad .. " of 32 not: " .. table.concat(bad, ", "))
+		T.check(#bad == 0, "p1 bend side, " .. kind .. ": a player who stops anywhere in the bend's first corner is in a tight place, whatever they did before", #bad .. " of 48 not: " .. table.concat(bad, ", "))
 		for z = -20, 5 do -- (from deep in the hall to the corner)
 			local _, turns = stood(m + Vector3.new(0, 0, z), z % 8, 6)
 			flips = max(flips, turns)
