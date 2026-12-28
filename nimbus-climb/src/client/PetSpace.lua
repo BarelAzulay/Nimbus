@@ -27,7 +27,8 @@
 --                                              decides, not the way I look: each pet takes the place about the player where it can
 --                                              be drawn biggest (at most `r` studs from its middle) between the walls, the other pets
 --                                              and my camera, keeps it until another is clearly better and glides there round the
---                                              player, never through the camera's side. The less room, the smaller; none ever goes away
+--                                              player, never through the camera's side, and as a rule not past another pet (the two would keep each
+--                                              other off). The less room, the smaller; none ever goes away
 --   PetSpace.Leave(w, me, angle)               -- out of a tight place: Turn goes on from where the pet stood there
 --   PetSpace.RunScale(size[, natural])        -> the Dungeon's build scale of a pet `size` studs big at scale 1 that would be
 --                                              drawn at `natural` (1 a follower, 1.3 in a fight): never bigger than natural
@@ -88,6 +89,7 @@ local FAN_STEP = 2.5 -- ... again after the player went so many studs, or so man
 local FAN_HOLD = 1
 local SPOTS = 48 -- the ways tried for a pet's place there (numbers only, no rays)
 local STAY = 0.15 -- a pet leaves its place when another gives it so much more of its size (a small one sooner)
+local PAST = 0.3 -- a place past another pet of the team counts so much less: they keep their order round the player
 local GLIDE = 5 -- radians a second round the player, at most
 local LEAD = 0.2 -- (free also where the player walks to in this many seconds)
 local TIGHT_AHEAD = 12 -- studs before a walking player that are looked at too: the pets are small before they reach the mouth
@@ -380,22 +382,21 @@ local function worth(k)
 	return min(k, 2 * k - 0.5)
 end
 
--- two pets of a team that keep each other from their places trade them: their glides are over, but each still stands (Is, its real angle) on
--- the other's side, pushed off by it. They stood so for seconds, then slipped by at 40 studs a second
-local function stuck(w)
-	return w.Go and w.Is and abs((w.Go - w.A + math.pi) % TAU - math.pi) < 0.5 and abs((w.Go - w.Is + math.pi) % TAU - math.pi) > 0.3
-end
-local function uncross(team, back)
-	for i = 1, #team - 1 do
-		for j = i + 1, #team do
-			local p, q = team[i], team[j]
-			if stuck(p) and stuck(q) and ((p.Is - back) % TAU - (q.Is - back) % TAU) * ((p.Go - back) % TAU - (q.Go - back) % TAU) < 0 then
-				p.Go, q.Go, p.R, q.R, p.Half, q.Half = q.Go, p.Go, q.R, p.R, q.Half, p.Half
-				p.X, q.X, p.Z, q.Z = q.X, p.X, q.Z, p.Z
-				p.A, q.A = p.Is, q.Is
+-- pet w would have to go past another pet of its team to stand at the angle x (from the camera's side): the two would keep each other off
+local function past(w, team, back, x)
+	local a = ((w.Is or w.A) - back) % TAU
+	for i = 1, #team do
+		local o = team[i]
+		local at = o ~= w and (o.Is or o.A)
+		if at then
+			local b = (at - back) % TAU
+			local by = x - (o.Go and (o.Go - back) % TAU or b)
+			if (a - b) * by < 0 and abs(a - b) > 0.2 and abs(by) > 0.2 then
+				return true
 			end
 		end
 	end
+	return false
 end
 
 function PetSpace.Nook(w, now, dt, me, angle, r, gap, team)
@@ -406,16 +407,17 @@ function PetSpace.Nook(w, now, dt, me, angle, r, gap, team)
 	local look = cam and cam.CFrame.LookVector or me
 	local lx, lz = c.X - me.X, c.Z - me.Z
 	local near = SPACE.Body + gap
-	if now >= (w.At or 0) then
-		uncross(team, back)
-	end
 	local a = (w.A - back) % TAU
 	if now >= (w.At or 0) then
 		w.At = now + (w.Go and abs(team.Vx) + abs(team.Vz) < 2 and 2 or 1) / TIGHT_HZ
 		local want = w.Go and (w.Go - back) % TAU or a
+		local off = w.Go and past(w, team, back, want)
+		if off and w.Is then
+			a = (w.Is - back) % TAU -- (its glide goes on from where it really stands)
+		end
 		local slot = (angle - back) % TAU
 		local has = w.Go and w.Half and sizeAt(w, me, sin(w.Go) * w.R, cos(w.Go) * w.R, r, team, 0) or -9
-		if has < r * 0.98 or w.R > near + r + 0.01 then
+		if off or has < r * 0.98 or w.R > near + r + 0.01 then
 			local best, go, out, half = -1e9, want, w.R or near + r, max(has, 0)
 			local function try(x, reach, size, less)
 				-- (its own way, the short way there and to be in the picture count a little)
@@ -434,15 +436,16 @@ function PetSpace.Nook(w, now, dt, me, angle, r, gap, team)
 				end
 			end
 			if w.Go then
-				best = worth(has / r) + STAY * max(has, 0) / r - (w.R > near + r + 0.01 and 0.1 or 0) - 0.1 * (abs(trip(a, want)) + abs(trip(slot, want))) / TAU
+				best = worth(has / r) + STAY * max(has, 0) / r - (w.R > near + r + 0.01 and 0.1 or 0) - 0.1 * (abs(trip(a, want)) + abs(trip(slot, want))) / TAU - (off and PAST or 0)
 			end
 			for i = 1, SPOTS do
 				local x = (i - 0.5) / SPOTS * TAU
+				local less = past(w, team, back, x) and PAST or 0
 				for k = 0.55, 1, 0.15 do
-					try(x, near + r * k, r * k, 0)
+					try(x, near + r * k, r * k, less)
 				end
 				for k = 2.2, 3.2, 0.5 do -- a second row
-					try(x, near + r * k, r, 0.1)
+					try(x, near + r * k, r, 0.1 + less)
 				end
 			end
 			want, w.R, w.Half = go, out, half

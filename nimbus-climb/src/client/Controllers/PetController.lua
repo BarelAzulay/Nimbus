@@ -1367,7 +1367,7 @@ function P4.runTight(f, now, rootPos)
 			-- (each goes on from where it is)
 			local p = f.pets[i]
 			local w = p.wall
-			w.At, w.Go, w.X, w.R, w.Out, w.Want = 0, nil, nil, nil, nil, nil
+			w.At, w.Go, w.X, w.R, w.Out, w.Want, w.Is = 0, nil, nil, nil, nil, nil, nil
 			w.A = tight and atan2(p.x - rootPos.X, p.z - rootPos.Z) or w.A
 			w.Turned = not tight
 		end
@@ -1404,7 +1404,7 @@ function P4.offWall(f, p, now, dt, rootPos, wx, wz)
 	local w = p.wall
 	if f.tight then
 		w.A = w.A or atan2(wx, wz) -- (a pet equipped here)
-		w.Is = p.fresh == 0 and atan2(p.x - rootPos.X, p.z - rootPos.Z) or nil
+		w.Is = p.fresh == 0 and atan2(p.x - rootPos.X, p.z - rootPos.Z) or nil -- (where it really stands: another may keep it from its place)
 		return PetSpace.Nook(w, now, dt, rootPos, atan2(wx, wz), p.r, p.gap, f.walls)
 	end
 	if w.Turned and w.A then
@@ -1454,7 +1454,8 @@ function P4.fitSize(f, p, dt)
 		local full = P4.radius(p)
 		local reach = full * (f.tight and 1 or 0.75) -- (in the open a wing tip may: a pet at its own place keeps its size)
 		if fit and fit < want * (reach + (p.fits and 2 * F5.SIZE_STEP * full or 0)) then
-			local least = math.min(want, F5.LEAST * Config.Pets.Dungeon.Tight.Biggest / 2 / full)
+			-- (by its longest side, as a tight place's size is meant: by its reach a pet with wide wings came out a fifth smaller still)
+			local least = math.min(want, F5.LEAST * Config.Pets.Dungeon.Tight.Biggest / (p.big or 2 * full))
 			local k = clamp(math.floor(fit / reach / F5.SIZE_STEP) * F5.SIZE_STEP, least, want)
 			-- (it grows again when there is two steps more room: no pumping where the room just fits)
 			want = p.fits and k > p.fits and k < p.fits + 2 * F5.SIZE_STEP - 1e-6 and math.min(p.fits, want) or k
