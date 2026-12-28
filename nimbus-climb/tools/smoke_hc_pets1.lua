@@ -1130,6 +1130,10 @@ S.hc_p1_end_once = guarded("hc_p1_end_once", function()
 	for _, c in ipairs({ { "Raid", "Win", "BossDown", SMALL }, { "Raid", "Win", "BossDown", BIG }, { "Duel", "Win", "Wipe", MID, true }, { "Raid", "Left", "Left", MID } }) do
 		local name = "p1 end, " .. c[1] .. " " .. c[2] .. ": "
 		local k = start(c[1], c[4])
+		if c[4] == BIG then
+			k.yaw = k.yaw + math.pi / 2 -- (I look away, my fighter still at the boss: a follower starts as it looks)
+			k:run(1)
+		end
 		if c[5] then
 			free()
 			Mock.Step(1 / FPS)
