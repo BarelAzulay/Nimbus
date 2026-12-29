@@ -262,13 +262,15 @@ class LuaWorld:
                 out.append(str(lines[i]["text"]))
         return out
 
-    def dump(self, scenario, width, height, touch, out=None, sheets=False, boss=None, fallback=False, hudslim=None):
+    def dump(self, scenario, width, height, touch, out=None, sheets=False, boss=None, fallback=False, hudslim=None, hudarc=None):
         g = self.rt.globals()
         spec = {"scenario": scenario, "width": width, "height": height, "touch": bool(touch)}
         if out:
             spec["out"] = out
         if hudslim:
             spec["hudslim"] = hudslim  # (pitch 6 mock-up) workspace.HudSlim, client/Controllers/HudSlimMock.lua
+        if hudarc:
+            spec.update(hudarc)  # (pitch 7 mock-up) workspace.HudArc, client/Controllers/HudArcMock.lua: hudarc_spec()
         if boss:
             # (fix6 look0 #1) a battle:raid* dump's boss id (dump_gui.lua; default storm_titan)
             spec["boss"] = boss
@@ -296,6 +298,25 @@ class LuaWorld:
         return json.loads(text)
 
 
+def hudarc_spec(args):
+    """(pitch 7 mock-up) the switch, the pets' places on the backdrop (far to near; my two helpers = the two nearest to my
+    pet on my side) and the helpers' faces, for tools/dump_gui.lua"""
+    if not args.hudarc:
+        return None
+    out = {"hudarc": args.hudarc}
+    if args.hudarc_heads:
+        with open(args.hudarc_heads, encoding="utf-8") as fh:
+            heads = json.load(fh)
+        me = next((h for h in heads if h["mine"]), None)
+        near = sorted((h for h in heads if h["side"] == 1 and not h["mine"]), key=lambda h: (h["x"] - me["x"]) ** 2 + (h["y"] - me["y"]) ** 2)[:2] if me else []
+        kind = lambda h: "m" if h["mine"] else ("e" if h["side"] != 1 else ("h" if h in near else "a"))
+        out["hudarc_heads"] = ";".join("%.1f,%.1f,%.3f,%s" % (h["x"], h["y"], h["hp"], kind(h)) for h in sorted(heads, key=lambda h: -h["z"]))
+    for i, png in enumerate((args.hudarc_faces or "").split(",")):
+        if png:
+            out["hudarc_face%d" % (i + 1)] = os.path.abspath(png)
+    return out
+
+
 def is_touch(width, height, flag):
     if flag is not None:
         return flag
@@ -303,12 +324,12 @@ def is_touch(width, height, flag):
 
 
 def dump_scenario(scenario, width, height, touch, fonts, json_out=None, engine=None, echo=False, verbose=False, sheets=False,
-                  boss=None, fallback=False, hudslim=None):
+                  boss=None, fallback=False, hudslim=None, hudarc=None):
     if sheets and fallback:
         raise SystemExit("--sheets and --fallback do not go together")
     world = LuaWorld(touch, engine, echo, fonts.measure_em)
     try:
-        data = world.dump(scenario, width, height, touch, json_out, sheets=sheets, boss=boss, fallback=fallback, hudslim=hudslim)
+        data = world.dump(scenario, width, height, touch, json_out, sheets=sheets, boss=boss, fallback=fallback, hudslim=hudslim, hudarc=hudarc)
     except Exception as exc:  # a Lua error: its message plus the game's own errors
         msg = str(exc).split("\nstack traceback:")[0].replace("dump_gui: ", "")
         extra = world.script_errors()
@@ -1459,12 +1480,16 @@ class GuiRenderer:
             tx0 = (stick / 2.0 - 10) if small else stick / 2.0
             ty1 = self.H - (20.0 if small else stick * 0.75)
             for (x0, y1, size, name) in ((jx0, jy1, j, "jump"), (tx0, ty1, stick, "thumbstick")):
+                if name == "jump" and self.dump.get("noJump"):  # (pitch 7 mock-up, option KC)
+                    continue
                 box = [x0 * s, (y1 - size) * s, (x0 + size) * s, y1 * s]
                 d.ellipse(box, outline=(255, 255, 255, 150), width=max(1, int(3 * s)))
                 d.ellipse([box[0] + 6 * s, box[1] + 6 * s, box[2] - 6 * s, box[3] - 6 * s], fill=(255, 255, 255, 38))
         layer.img.alpha_composite(over.img)
         if ghosts:
             for (x0, y1, size, name) in ((jx0, jy1, j, "jump"), (tx0, ty1, stick, "thumbstick")):
+                if name == "jump" and self.dump.get("noJump"):
+                    continue
                 self.label(layer, None, (x0 + size / 2.0) * s, (y1 - size / 2.0) * s, "Roblox " + name, 140 * s,
                            (240, 244, 252), (20, 26, 50, 120), size_px=10)
 
@@ -1962,6 +1987,9 @@ def main():
     ap.add_argument("--bg", choices=["lobby", "grey", "sky", "dark"], default="lobby", help="backdrop (default lobby)")
     ap.add_argument("--bg-image", metavar="FILE", help="(pitch 6) a clean game picture behind the HUD, cut to the screen's shape")
     ap.add_argument("--hudslim", metavar="OPTIONS", help="(pitch 6 mock-up) e.g. T1A+T2A: the HUD-slim options to switch on")
+    ap.add_argument("--hudarc", metavar="OPTIONS", help="(pitch 7 mock-up) e.g. KA+PB: the round-keys options to switch on")
+    ap.add_argument("--hudarc-heads", metavar="JSON", help="(pitch 7) where the backdrop's pets stand (arc_scene.py)")
+    ap.add_argument("--hudarc-faces", metavar="PNG,PNG", help="(pitch 7) the two helpers' faces on the keys")
     ap.add_argument("--ss", type=int, default=2, help="supersampling factor (default 2)")
     ap.add_argument("--crop", type=parse_crop, metavar="X,Y,W,H", help="only this part of the screen (screen px)")
     ap.add_argument("--scale", type=float, default=1.0, help="output scale, e.g. 3 with --crop to zoom in (default 1)")
@@ -2035,7 +2063,7 @@ def main():
     else:
         touch = is_touch(w, h, args.touch)
         dump = dump_scenario(scenario, w, h, touch, fonts, args.json, args.engine, args.echo, args.verbose, sheets=args.sheets,
-                             boss=args.boss, fallback=args.fallback, hudslim=args.hudslim)
+                             boss=args.boss, fallback=args.fallback, hudslim=args.hudslim, hudarc=hudarc_spec(args))
         label = "%s at %dx%d%s" % (scenario, w, h, " (touch)" if touch else "")
         print("dumped %s in %.1fs (text metrics: %s)" % (label, time.time() - t0, dump.get("metrics", "?")))
     t1 = time.time()

@@ -7479,12 +7479,25 @@ else
 			end
 			req("client/Controllers/HudSlimMock").Apply()
 		end
+		if ARGS.hudarc then -- (pitch 7 mock-up) client/Controllers/HudArcMock.lua; it runs HudSlimMock itself
+			if not ARGS.hudslim and (name == "lobby" or name == "tutorial") then
+				advance(3.5)
+			end
+			workspace:SetAttribute("HudArc", tostring(ARGS.hudarc))
+			workspace:SetAttribute("HudArcHeads", ARGS.hudarc_heads)
+			for i, png in ipairs({ ARGS.hudarc_face1, ARGS.hudarc_face2 }) do
+				LOCAL_IMAGES["rbxassetid://920000000" .. i] = png
+			end
+			req("client/Controllers/HudArcMock").Apply()
+			ARGS.nojump = tostring(ARGS.hudarc):find("KC", 1, true) ~= nil and name == "battle"
+		end
 		data = walk()
 		data.metrics = metrics and "font" or "mock"
 	end
 	data.scenario = spec
 end
 data.notes = notes
+data.noJump = ARGS.nojump == true or nil -- (pitch 7 mock-up, option KC) Roblox's jump button is hidden in a fight
 data.player = LocalPlayer and LocalPlayer.Name or ""
 if next(LOCAL_IMAGES) ~= nil then
 	data.localImages = LOCAL_IMAGES -- (egg-cards: the stubbed ids' local PNGs, see LOCAL_IMAGES)

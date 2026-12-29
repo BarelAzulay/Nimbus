@@ -176,6 +176,16 @@ end
 local function track(g, x, y, w, h, frac)
 	box(g, "HpTrack", x, y, w, h, SIGN.Well, nil, nil, 3, 2)
 	local n = (w > 420) and 30 or ((w > 200) and 20 or ((w > 130) and 12 or 10))
+	if C.phone then -- (pitch 7: whole-pixel blocks left up to 40 px of the track empty: the count that fills it best)
+		local best = nil
+		for k = n - 3, n + 6 do
+			local cell = floor((w - 4 + 2) / k)
+			local left = (w - 4 + 2) - cell * k
+			if cell >= 8 and (best == nil or left < best) then
+				best, n = left, k
+			end
+		end
+	end
 	bar(g, "Hp", x + 2, y + 2, w - 4, h - 4, n, lit(frac, n), SIGN.Red, SIGN.RedLip, { z = 4 })
 end
 
@@ -1184,7 +1194,7 @@ function M.Init()
 	end)
 	local at = 0
 	RunService.Heartbeat:Connect(function()
-		if workspace:GetAttribute("HudSlim") and os.clock() - at > 0.1 then
+		if workspace:GetAttribute("HudSlim") and not workspace:GetAttribute("HudArc") and os.clock() - at > 0.1 then -- (pitch 7: HudArcMock runs it)
 			at = os.clock()
 			local ok, err = pcall(M.Apply)
 			if not ok and M.said ~= err then
