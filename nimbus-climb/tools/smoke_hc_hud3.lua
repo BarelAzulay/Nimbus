@@ -924,10 +924,13 @@ S.hc_h3_goal_aside = guarded("hc_h3_goal_aside", function()
 				T.check(guide == nil or rect(guide).R <= rect(win).X, tag .. ": the guide stands beside the window or steps aside", guide and guide.Name .. " " .. show(rect(guide)) .. " / " .. show(rect(win)))
 				local tap = line:FindFirstChild("Tap")
 				T.check(not shown(tap), tag .. ": ...and takes no tap there")
+				local last = rect(menuKey("Stats"))
+				T.check((last.B <= 62 + 90 or s[2] >= 380) and last.R <= rect(win).X, tag .. ": beside it on a low phone the round keys stand two by two, the toasts' room under them", show(last))
 			end
 			client("Controllers/MenuController").Close()
 			KC.advance(2)
 			T.check(shown(line) and show(rect(line)) == before, tag .. ": the window closed, the line is back", show(rect(line)))
+			T.check(s[1] == 568 or rect(menuKey("Stats")).B == 244, tag .. ": ...and the keys in one column", show(rect(menuKey("Stats"))))
 		end)
 	end
 	KC.flushErrors("hc_h3_goal_aside")

@@ -1607,7 +1607,7 @@ P5.SLIDE = 0.25 -- seconds of the collapse / expand slide
 -- names, same frames, never under a scale. Their words show beside them on the first visits (MenuController.FirstVisit).
 P5.RoundKey = require(Client:WaitForChild("UI"):WaitForChild("RoundKey"))
 P5.TouchPad = require(Client:WaitForChild("UI"):WaitForChild("TouchPad"))
-P5.KEY = { D = 36, Tap = 44, Gap = 2, Top = 4, TallTop = 30, TallFoot = 8, Icons = { Pets = "paw", Index = "book", Spot = "house", Stats = "stats" } }
+P5.KEY = { D = 36, Tap = 44, Gap = 2, Top = 4, TallTop = 30, TallFoot = 8, LowH = 322, Icons = { Pets = "paw", Index = "book", Spot = "house", Stats = "stats" } }
 
 -- active (its window is open): the gold glow ring + a gold label; disabled (in a match): grey. (kit-b U8) The tiles are kit B
 -- stone tiles (NeonKit.Tile Skin "Sign"): active = the gold face, disabled = the sunk well; the skin paints its own label
@@ -1864,11 +1864,38 @@ function MenuController.FirstVisit()
 	return not (ok and type(st) == "table" and st.Done == true)
 end
 
+-- the battle's top card (a phone's spectator keeps the menu beside it; a fighter's keys are put away)
+function P5.battleCard()
+	local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+	local cur = pg and pg:FindFirstChild("NimbusBattle")
+	if not (cur and cur:IsA("ScreenGui") and cur.Enabled) then
+		return false
+	end
+	for _, name in ipairs({ "Root", "TopCard" }) do
+		cur = cur and cur:FindFirstChild(name)
+		if not (cur and cur:IsA("GuiObject") and cur.Visible) then
+			return false
+		end
+	end
+	return cur.AbsoluteSize.X > 4
+end
+
+-- a window docked beside the menu on a low landscape phone (under LowH gui px one column leaves no room for a tall toast
+-- under it), or the battle a spectator there watches
+function P5.docked()
+	local area = guiSize()
+	if area.X < area.Y or area.Y >= P5.KEY.LowH then
+		return false
+	end
+	local ok, docks = pcall(P5.Kit.OpenDocks)
+	return (ok and type(docks) == "table" and #docks > 0) or P5.battleCard()
+end
+
 -- the words right of the keys: only beside one column, never over the HUD's top-left panel or the guide's strip, and not
 -- on the key the
 -- tutorial's arrow stands at (the arrow takes that place)
 function P5.placeWords()
-	local want = U.StickShown == true and (U.Cols or 1) == 1 and P5.hudTopLeftBottom() <= 0 and MenuController.FirstVisit()
+	local want = U.StickShown == true and (U.Cols or 1) == 1 and P5.hudTopLeftBottom() <= 0 and not P5.battleCard() and MenuController.FirstVisit()
 	local column = U.Column
 	if want and P5.Tutorial and P5.Tutorial.GuideBox and column then
 		-- (the guide's strip or card lies there for the moment)
@@ -2165,6 +2192,9 @@ P5.POINT_ROOM = 84 -- ... and no farther than the arrow needs, its 15 px bounce 
 -- window open (SetPointed is off then): toasts and Nimbus' tile beside a window are laid out round the grid at its own place.
 -- -> the row pointed at (1 = the first), nil = none
 function P5.pointRow()
+	if U.Docked then
+		return nil
+	end
 	for index, spec in ipairs(MENU) do
 		local entry = Entries[spec.Id]
 		if entry and entry.Pointed then
@@ -2352,6 +2382,9 @@ function P5.watchSheets()
 				safe("home pay", P5.refreshPay)
 			end
 			safe("menu point", P5.followPointer)
+			if U.StickShown and U.Docked ~= P5.docked() then
+				safe("menu dock", relayoutMenu)
+			end
 			if P5.placeWords() then
 				safe("menu words", relayoutMenu)
 			end
@@ -2424,6 +2457,12 @@ function relayoutMenu()
 	local cols = 1
 	while cols < P5.MAX_COLS and avail < select(2, P5.columnSize(cols)) * minScale do
 		cols = cols + 1
+	end
+	-- (hc-hud3) beside a docked window (or a watched battle's card) on a phone the round keys close up to two by two: the room under them is the toasts'
+	-- (owner decisions 22 and 36), as it was under the stone tiles
+	U.Docked = touchLayout and P5.docked()
+	if U.Docked then
+		cols = math.max(cols, 2)
 	end
 	P5.placeTiles(cols)
 	local w, h = U.ColumnW, U.ColumnH

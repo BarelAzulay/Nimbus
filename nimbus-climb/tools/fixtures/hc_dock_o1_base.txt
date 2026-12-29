@@ -21,12 +21,12 @@ o1 not elsewhere, touch tablet 1024x768 the Pet Index | toast 1 356.0,70.0 200.0
 o1 not elsewhere, touch tablet 1024x768 the Pet Index | toast 2 356.0,118.0 200.0x52.0 'Not enough cloud tokens'
 o1 not elsewhere, touch tablet 1024x768 the Pet Index | toast 3 356.0,178.0 200.0x52.0 'Checkpoint 2/4 reached!'
 o1 not elsewhere, portrait 390x844 the Pet Index | 3 toasts
-o1 not elsewhere, portrait 390x844 the Pet Index | toast 1 120.0,102.0 200.0x40.0 '+25 cloud tokens'
-o1 not elsewhere, portrait 390x844 the Pet Index | toast 2 120.0,150.0 200.0x52.0 'Not enough cloud tokens'
-o1 not elsewhere, portrait 390x844 the Pet Index | toast 3 120.0,210.0 200.0x52.0 'Checkpoint 2/4 reached!'
+o1 not elsewhere, portrait 390x844 the Pet Index | toast 1 126.0,86.0 200.0x40.0 '+25 cloud tokens'
+o1 not elsewhere, portrait 390x844 the Pet Index | toast 2 126.0,134.0 200.0x52.0 'Not enough cloud tokens'
+o1 not elsewhere, portrait 390x844 the Pet Index | toast 3 126.0,194.0 200.0x52.0 'Checkpoint 2/4 reached!'
 o1 not elsewhere, portrait 360x640 the Food Machine | 2 toasts
-o1 not elsewhere, portrait 360x640 the Food Machine | toast 1 90.0,102.0 200.0x40.0 '+25 cloud tokens'
-o1 not elsewhere, portrait 360x640 the Food Machine | toast 2 90.0,150.0 200.0x52.0 'Not enough cloud tokens'
+o1 not elsewhere, portrait 360x640 the Food Machine | toast 1 96.0,86.0 200.0x40.0 '+25 cloud tokens'
+o1 not elsewhere, portrait 360x640 the Food Machine | toast 2 96.0,134.0 200.0x52.0 'Not enough cloud tokens'
 o1 not elsewhere, a dock that keeps the thumbstick 568x320 | 1 toasts
 o1 not elsewhere, a dock that keeps the thumbstick 568x320 | toast 1 153.0,70.0 200.0x40.0 '+25 cloud tokens'
 o1 not elsewhere, a dock that keeps the thumbstick 640x360 | 1 toasts

@@ -1128,7 +1128,9 @@ local function toastPlacement(noGuide)
 		-- between the panels. Its right edge at the corner's, the screen's or a panel's left; its top at the corner's or
 		-- under a panel or at the top edge; its left edge past every panel (and the HUD's strips and top-left panel) beside
 		-- its first toast; at least MIN_TOAST_W wide; the roomiest
-		if not best then
+		-- (hc-hud3: the smaller round keys leave a spot right of them for one toast) on a phone beside a docked window also where
+		-- the spot found holds only one: under the keys there is room for two (owner decision 21)
+		if not best or (footFree() and bestRoom < (2 * MIN_TOAST_H + TOAST_GAP) * k) then
 			local blockers = table.clone(panels)
 			if stackLeft > 0 and rightBottom > 0 then
 				blockers[#blockers + 1] = { X0 = stackLeft, Y0 = -1, X1 = vp.X, Y1 = rightBottom }
@@ -1192,7 +1194,7 @@ local function toastPlacement(noGuide)
 			-- top. Tried once more with the guide as its floor (the column ends the guide's Gap above it), so the newest short
 			-- toast stands under the tiles above the tile and a second waits; a toast that room cannot hold falls back below (the
 			-- tile steps aside: owner decision 31)
-			if not best and footFree() then
+			if footFree() and (not best or bestRoom < (2 * MIN_TOAST_H + TOAST_GAP) * k) then
 				if not bandRight then
 					bandRight = math.floor(vp.X * (0.5 - CENTRE_BAND))
 					search({ bandRight })

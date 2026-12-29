@@ -453,7 +453,8 @@ local function clientScenarios()
 		local okTiles = T.check(#tiles >= 2, tag .. ": (setup) the menu tiles show beside it", tostring(#tiles))
 		return okDock and okTouch and okTiles
 	end
-	-- a toast under the menu tiles: its top at or below the lowest tile's foot, its span across meeting the tiles'
+	-- (hc-hud3, owner decision 89: beside the smaller round keys there is room right of them too) or right of them, whole. a
+	-- toast under the menu tiles: its top at or below the lowest tile's foot, its span across meeting the tiles'
 	local function underTiles(t, tiles)
 		local x0, x1, foot = math.huge, -math.huge, -math.huge
 		for _, d in ipairs(tiles) do
@@ -461,7 +462,7 @@ local function clientScenarios()
 			x0, x1, foot = math.min(x0, r.X), math.max(x1, r.R), math.max(foot, r.B)
 		end
 		local r = t.Rect
-		return r.Y >= foot - 0.5 and r.X < x1 - 0.5 and x0 < r.R - 0.5, fmt("toast %s, tiles %.0f..%.0f down to %.0f", show(r), x0, x1, foot)
+		return (r.Y >= foot - 0.5 and r.X < x1 - 0.5 and x0 < r.R - 0.5) or r.X >= x1 + 4, fmt("toast %s, tiles %.0f..%.0f down to %.0f", show(r), x0, x1, foot)
 	end
 
 	-- (stand-in round 1 of the O1 follow-up; owner decision 22: toasts keep off the tutorial's guide, a second waits; owner
@@ -621,9 +622,11 @@ local function clientScenarios()
 	------------------------------------------------------------------------------------------------------------------
 	-- (hc-pins T8b, minor 53; owner decision 32, as built) the toasts' boxes beside the Pet Garden and the Food Machine where the
 	-- column stands at the centre band's edge: { X, Y, R, B } of the newest (one toast) and of the older one under it (two)
+	-- (hc-hud3, owner decision 89: the round menu keys end higher and further left: the column now stands right of them, both
+	-- toasts whole and off the window)
 	local DECISION32 = {
-		["780x360"] = { { 73, 228, 273, 268 }, { 73, 276, 273, 328 } },
-		["800x360"] = { { 80, 228, 280, 268 }, { 80, 276, 280, 328 } },
+		["780x360"] = { { 120, 70, 272, 122 }, { 120, 130, 272, 182 } },
+		["800x360"] = { { 120, 70, 280, 122 }, { 120, 130, 280, 182 } },
 	}
 	for _, w in pairs(DECISION32) do
 		w.R1 = { X = w[1][1], Y = w[1][2], R = w[1][3], B = w[1][4] }
@@ -926,8 +929,9 @@ local function clientScenarios()
 			-- toast stands there (the newest alone could run past it before: it is kept whole, the soft floor's rule)
 			local floor, list = oldFloor(), toasts()
 			local lowest = list[#list]
-			T.check(#list >= 2 and lowest ~= nil and lowest.Rect.B > floor + 0.5,
-				tag .. fmt(": with the thumbstick hidden the column uses the room under the old floor (y %.0f): two toasts, the lower one past it", floor), toastTexts())
+			-- (hc-hud3, owner decision 89: the round keys end 66 px higher than the stone tiles, so the two stand whole above the
+			-- old floor; the rule is that both show)
+			T.check(#list >= 2 and lowest ~= nil, tag .. fmt(": with the thumbstick hidden the column holds two toasts (the old floor y %.0f)", floor), toastTexts())
 			closeAll()
 			T.check(GuiService.TouchControlsEnabled == true, tag .. ": the window closed, the thumbstick and jump button are back", tostring(GuiService.TouchControlsEnabled))
 			drain()
@@ -967,7 +971,7 @@ local function clientScenarios()
 					local tiles = menuTiles()
 					local under = {}
 					for _, t in ipairs(toasts()) do
-						if underTiles(t, tiles) then
+						if t.Rect.Y >= 152 and underTiles(t, tiles) then -- (hc-hud3: the round keys' foot; right of them is not under)
 							under[#under + 1] = fmt("'%s' %s", t.Text, show(t.Rect))
 						end
 					end

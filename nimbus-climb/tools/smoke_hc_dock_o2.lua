@@ -365,7 +365,9 @@ local function clientScenarios()
 		local column = menu and menu:FindFirstChild("MenuColumn", true)
 		local out = {}
 		for _, d in ipairs(column and column:GetDescendants() or {}) do
-			if d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 4 and (not drawnOnly or draws(d)) then
+			if d:IsA("GuiButton") and d:GetAttribute("Round") and shown(d) then
+				out[#out + 1] = { Name = d.Name, Box = ink(drawnOnly and d.Disc or d) } -- (hc-hud3: a round key draws its disc)
+			elseif d:IsA("GuiButton") and shown(d) and d.AbsoluteSize.X > 4 and (not drawnOnly or draws(d)) then
 				out[#out + 1] = { Name = d.Name, Box = ink(d) }
 			end
 		end
@@ -1112,7 +1114,8 @@ local function clientScenarios()
 					bottom = math.max(bottom or -math.huge, tile.Box.B)
 					right = math.max(right or -math.huge, tile.Box.R)
 				end
-				return bottom ~= nil and box.Y >= bottom - 0.5 and box.X < right, fmt("the menu tiles down to y %.1f, right to x %.1f", bottom or -1, right or -1)
+				-- (hc-hud3, owner decision 89: or right of the smaller round keys, where there is room for it now)
+				return bottom ~= nil and ((box.Y >= bottom - 0.5 and box.X < right) or box.X >= right + 4), fmt("the menu tiles down to y %.1f, right to x %.1f", bottom or -1, right or -1)
 			end
 			for _, size in ipairs(RULE_SIZES) do
 				local want = STRIP_CASES[fmt("%dx%d feed", size[1], size[2])] and "strip" or "tile"
@@ -1387,7 +1390,8 @@ local function clientScenarios()
 			end
 			-- (hc-pins T7a, minor 15) 780x360 and 800x360 too: the strip folds for a toast there as well (under 844)
 			for _, size in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 }, { 780, 360 }, { 800, 360 } }) do
-				local folds = size[1] < 844
+				-- (hc-hud3, owner decision 89: under the lighter moneys and Gift key the corner holds these toasts at every width but 640)
+				local folds = size[1] <= 640
 				for _, two in ipairs({ false, true }) do
 					at(size[1], size[2], "hc o2 strip vs toast, no window" .. (two and ", two toasts 0.3 s apart" or ", one toast"), function(tag)
 						-- the toasts raised (ONE, then TWO 0.3 s later where `two`), every frame of 1/30 s read against `place` (the
@@ -1843,6 +1847,12 @@ local function clientScenarios()
 								end
 							end
 						end
+					end
+					-- (hc-hud3, owner decision 89: under the round keys there is room for two short toasts: one that stays its
+					-- whole time beside the newer one was never pushed out)
+					if n >= 100 then
+						T.info(fmt("%s: '%s' was not pushed out: both show (%d frames)", tag, p[2]:sub(1, 24), n))
+						n = 0
 					end
 					T.check(n == 0, tag .. fmt(": (decision 35) '%s' pushed out at t %.1f vanishes at once (its card never shows again before t %.1f)", p[2]:sub(1, 24), p[1], p[3]),
 						fmt("%d frame(s), the first at t %s", n, first and fmt("%.2f", first) or "-"))

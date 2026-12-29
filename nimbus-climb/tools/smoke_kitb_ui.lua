@@ -6888,6 +6888,12 @@ local function clientScenarios()
 				T.check(g.R - g.X >= 44 - 0.5 and g.B - g.Y >= 44 - 0.5, tag .. ": the gift is a thumb-sized target (44 px)", U8.show(g))
 				-- the kit B block
 				local face = U8.faceOf(gift)
+				-- (hc-hud3, owner decision 89: a touch screen's round key wears the pink on its lip, and no word after the first visits)
+				local key = gift:GetAttribute("Round") == true
+				if key then
+					local lip = gift.Disc:FindFirstChild("PxLip")
+					face = lip and lip.BackgroundColor3
+				end
 				T.check(face ~= nil and sameColor(face, Sign.Roof), tag .. ": the gift is a pink block (the awning colour)", face and hex(face) or "no face")
 				local round, gloss, icon, word = false, false, false, false
 				for _, d in ipairs(gift:GetDescendants()) do
@@ -6897,7 +6903,7 @@ local function clientScenarios()
 					word = word or ((d:IsA("TextLabel")) and d.Text == "Gift" and U8.shown(d))
 				end
 				T.check(not round and not gloss, tag .. ": square, no gloss gradient")
-				T.check(icon and word, tag .. ": the pixel gift and the word Gift", fmt("icon %s, word %s", tostring(icon), tostring(word)))
+				T.check(icon and (word or key), tag .. ": the pixel gift and the word Gift", fmt("icon %s, word %s", tostring(icon), tostring(word)))
 			end)
 		end
 		LKC.flushErrors("hud_gift_under_strips")
