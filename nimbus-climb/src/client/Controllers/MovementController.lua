@@ -559,14 +559,10 @@ local function toggleRun()
 	runToggled = not runToggled
 end
 
--- Footprints of the other things that live at the bottom of a touch screen. KEEP IN SYNC with
--- HotbarController.lua (SLOT/GAP/TOUCH_BOTTOM, scale 0.75..1.2) and HudController.lua (VITALS_W, VITALS_H /
--- VG.Compact.H, HOTBAR_GAP, scale Theme.ScreenFactor). Only used to keep our buttons clear of them.
--- (On a narrow phone the hotbar slides a few px LEFT of centre to clear the jump button; our buttons are all
--- right of it, so the centred footprint below still covers every spot they could touch.)
--- bug batch 2 #1: the vitals card is bottom-CENTRE now, right above the hotbar (8 px), centred on it; the regular
--- card is 100 design px tall (U9-8 look: was 93), the compact one (short touch screens, height <= 500) 80. The HUD itself
--- then keeps the card clear of RUN / DASH (it measures them), so this only steers RUN to a spot that leaves the card alone.
+-- Two footprints that steer RUN to its spot on a touch screen: the old item hotbar's and, right above it, the vitals card's
+-- as it was. Neither is drawn there any more (the hotbar is gone; hc-hud2 put a smaller vitals card on the bottom edge), but
+-- they decide which of RUN's three spots it takes, and the touch keys stay where they are (owner decision 88), so the
+-- numbers stay. The HUD itself keeps the card clear of RUN / DASH (HudController measures them).
 local HOTBAR_W, HOTBAR_H, HOTBAR_BOTTOM = 280, 64, 16
 local VITALS_W, VITALS_H, VITALS_H_COMPACT, VITALS_GAP = 300, 100, 80, 8
 

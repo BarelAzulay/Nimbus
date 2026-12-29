@@ -3,9 +3,10 @@
 --   HudController.Init()
 --   HudController.GetLayout() -> { TopLeftRight, TopLeftBottom, TopRightBottom, BottomLeftTop, Scale, CurrencyMode,
 --                                  Vitals = { X, Y, W, H } | nil,   (wave 6: the vitals card's gui-area rect while it shows)
---                                  VitalsSlot = { X, Y, W, H } | nil }   (quick wins: the same rect shown or hidden; nil only
---                                  with no card. A fighter's pet battle hides the card and the battle HUD's Cheer up! /
---                                  Retreat buttons take its slot)
+--                                  VitalsSlot = { X, Y, W, H } | nil,   (quick wins: the same rect shown or hidden; nil only
+--                                  with no card)
+--                                  OrdersSlot = { X, Y, W, H } | nil }   (hc-hud2) where a PC battle puts Cheer up! / Retreat:
+--                                  the spot the vitals card had before it went to the bottom edge (a fight hides the card)
 --   HudController.SetVitalsHidden(who, on)   (gui-redo) a window that would cover only part of the vitals card hides it
 --                                  while open (the Gifts window, `who` = "Daily"; BattleController's fighter, `who` =
 --                                  "Battle"); back when the last one lets go
@@ -36,12 +37,12 @@
 --                 when they fit there in one row (the battle HUD owns the top corners); a phone's dungeon End
 --                 card starts below them (DungeonController reads TopRightBottom); one that still covers the
 --                 corner (no room above the jump button) hides them meanwhile.
---   bottom-centre The vitals card, where it sat above the old item hotbar (HUD cleanup: the hotbar is gone, the card
---                 keeps its spot, K.HOTBAR_FALLBACK above the bottom edge, centred): heart badge +
---                 thick HP tube (white damage trail, hit flash + shake, low-health pulse, DOWNED state),
---                 lightning badge + stamina tube (dims when run dry) and the dash ring (cooldown sweep). Short touch
---                 screens get the flatter compact card (VG.Compact); it never shares rows with Roblox's
---                 thumbstick / jump button or the RUN / DASH buttons (it steps up above them where it must).
+--   bottom-centre The vitals card at the very bottom edge of the screen (hc-hud2, owner decision 85: K.VITALS_FOOT px above
+--                 it, centred, on every device): the name tab, the heart + the HP blocks and their number (white damage
+--                 trail, hit flash + shake, low-health pulse, DOWNED state), the bolt + the dash blocks (dim when run dry) and
+--                 on a PC the dash key. A PC, a tablet and a portrait phone get the two-row card (VG.Regular), a short
+--                 landscape phone the one-row slim bar (VG.Slim). It never shares rows with Roblox's thumbstick / jump button
+--                 or the RUN / DASH buttons (it steps up above them where it must: a portrait phone).
 --   left-centre   MenuController's slim tile column (not ours; measured).
 --
 -- Sizes follow the v3 readability rule: every panel is designed in 1080p pixels (body text >= 18, numbers
@@ -100,20 +101,23 @@ local K = {
 	TOUCH_EDGE = 20, -- larger side margin on touch devices (notches, rounded corners)
 	SMALL_PHONE = 500, -- Roblox's own touch controls shrink when the smaller screen side is at most this
 
-	VITALS_W = 430, -- (Pitch 2 item 08 C: the pitch's 430; was 300, bug batch 2 #1's compact card)
-	VITALS_H = 128, -- the vitals slot: the name tab's 32 above the card + the 96 card (see VG; U9-8 look's card was 100)
-	VITALS_MIN_W = 236, -- narrowest the vitals get squeezed on a small phone
+	-- (hc-hud2, owner decision 85: "put it at the very bottom and make it smaller but look the same") was 430 x 128
+	VITALS_W = 340,
+	VITALS_H = 104, -- the vitals slot: the name tab's 29 above the card + the 75 card (see VG)
+	VITALS_MIN_W = 200, -- narrowest the vitals get squeezed on a small phone
+	VITALS_FOOT = 4, -- gui px between the card's box and the screen's bottom edge (its wood edge is drawn in them)
 	VITALS_EDGE = 2, -- (kit-b P2 fix6b) the card's wood edge, drawn outside its box (screen px)
-	HOTBAR_GAP = 8, -- screen px between the old hotbar's top and the vitals card
-	HOTBAR_FALLBACK = 78, -- gui px the old item hotbar reached above the bottom edge (14 + 64): the card keeps that spot
+	-- (hc-hud2) the box the vitals card had until it went to the bottom edge (VG.Orders is its height and name tab). Two
+	-- things still stand on it: a PC battle's Cheer up! / Retreat (GetLayout().OrdersSlot: owner decision 88 keeps the battle
+	-- orders where they are) and the match card's compact form (decision 85: the match card stays as it is)
+	ORDERS_W = 430,
+	ORDERS_MIN_W = 236,
+	ORDERS_FOOT = 78, -- design px above the bottom edge ...
+	ORDERS_GAP = 8, -- ... and gui px more
 	OBSTACLE_GAP = 8, -- kept between the vitals and the column / the touch buttons / Roblox's stick and jump button
 	-- (look:fix6b2 N2) the least air the card keeps where OBSTACLE_GAP would cut the player's name: the ink rule's 4 px
 	-- (battle_hud_no_overlap MIN_GAP) and 1 px to spare
 	OBSTACLE_TIGHT = 5,
-	-- (kitb-matchhud, pick A "Slim bar") the slim bar's foot above the screen's bottom edge (gui px): where the pitch drew
-	-- it, level with RUN's foot (24 px up on a phone), lifted 7 more (Gemini's tweak, accepted: a thumb at the rim must not
-	-- clip it)
-	SLIM_FOOT = 31,
 	-- Roblox's own touch controls (gui px; small = the smaller screen side <= SMALL_PHONE): the thumbstick's zone at
 	-- the bottom-left (width, height above the bottom edge: the dynamic stick's idle ring reaches ~93 px on phones)
 	-- and the jump button (J x J square, left edge 1.5 J + 10 and right edge 0.5 J + 10 px from the right edge, bottom
@@ -190,73 +194,56 @@ local K = {
 	LAYOUT_POLL = 0.5, -- seconds between two geometry checks
 }
 
--- VG: geometry of the vitals card in design px (1080p), width 236-300 (the bars stretch with it; the badges
--- and the dash key keep their size). H = the layout slot, CARD_H = the card drawn in it (from the top).
--- Left column: the heart badge over the lightning badge. (render gate, the pitch's .vit) both the same size, centred on
--- one column INSIDE the card (they overhung its left edge, the bolt below its bottom), each on its bar's row; the bars
--- start on one line right of them. Regular (desktops): the dash key ends the stamina row. Compact (short touch screens,
--- landscape phones): a flatter card that leaves a gap at the bottom of its slot, with a bigger dash key at the right end
--- spanning both rows. (kit-b U9-8) BADGE_ICON / KEY_ICON: the pixel icons on the badges and the key (18 / 27 px: whole
--- 2 / 3 px cells); KEY_STEP: the key's charge rises in steps of the icon's cell.
--- (U9-8 look) the HP bar is a row of HP_BLOCKS kit B blocks like the stamina (HP_H tall), its number right of them in a
--- box NUM_GAP away (the pitch's .vr: icon, bar, number); the regular card is 100 tall so 5 px of stone shows under the bolt
--- badge and the key above the lip (at 93 they sat on it). The compact card (landscape phones, always the 0.8 scale) is
--- 76 tall in its 80 slot and draws the heart and the bolt as bare pixel icons in their role's lip colour, as the pitch
--- does (BARE): at 0.8 an 18 px icon draws 18 screen px, which filled a 26 px tile edge to edge and fused the two tiles.
--- Every size here is design px; Vitals.Layout puts them on whole screen px under the card's scale.
--- (Pitch 2 item 08, option C "Name tab + stamp": .superpowers/slop-audit/round3/build/PITCH2/A_battle_hud/08_vitals_optC.png,
--- pitch_battle_hud.py vitals_C) the slot is the tab's TAB_UP above the card + the card. The wood tab (TAB_X in, TAB_H tall,
--- its foot behind the card's top edge) carries the stamp (STAMP square), the name (NAME_TEXT) and the trophies tag
--- (TROPHY_H, TROPHY_TEXT). The card: the bare heart (HEART_X) left of the HP track (TRACK_X .. W - PAD_R, HP_Y / HP_H from
--- the card's top: the blocks, a 2 px divider and the number at HP_TEXT in ONE sunk track) and under it the stamina group
--- (ST_Y / ST_H: the bare bolt, the stamina blocks ST_BLOCK wide, the dash state, the dash key KEY square at its right end
--- in ONE sunk well). Both geometries draw the badges bare; the compact card (landscape phones, always the 0.8 scale) is the
--- same card (its dash key is gone on a touch screen anyway)
+-- VG: geometry of the vitals card in design px (1080p); the bars stretch with its width, the icons and the dash key keep
+-- their size. Vitals.Layout puts every part on whole screen px under the card's scale (0.8 on phones and at 1280x720).
+-- (Pitch 2 item 08, option C "Name tab + stamp") the slot H is the wood tab's TAB_UP above the card + the card (CARD_H). The
+-- tab (TAB_X in, TAB_H tall, its foot behind the card's top edge) carries the stamp (STAMP square), the name (NAME_TEXT) and
+-- the trophies tag (TROPHY_H, TROPHY_TEXT), both TAB_PART_Y down. The card: the bare heart (HEART_X) left of the HP track
+-- (TRACK_X .. W - PAD_R, HP_Y / HP_H from the card's top: HP_BLOCKS blocks, a divider and the number in ONE sunk track) and
+-- under it the stamina well (ST_Y / ST_H: the bare bolt, the blocks ST_BLOCK wide, the dash state, the dash key KEY wide at
+-- its right end; no key on a touch screen). BADGE_ICON / KEY_ICON 18: a pixel icon draws in whole 2 px cells, 18 screen px
+-- at either scale, so a row must keep 16 px (the heart, the bolt) or 14 px (the dash) inside its edges: 27 design px is the
+-- lowest row that does at 0.8, and holds a text at its 14.4 px floor.
+-- (hc-hud2, owner decision 85) the same card with every measure smaller, except the kit's lines and the text floor
 local VG = {
 	Regular = {
-		Name = "Regular", H = K.VITALS_H, TAB_UP = 32, CARD_H = 96, CARD_X = 0, CARD_CORNER = 0, -- (kit-b U8: square)
-		TAB_X = 14, TAB_H = 44, STAMP = 30, STAMP_TEXT = 26, NAME_TEXT = 20, NAME_MIN = 16, TROPHY_H = 26, TROPHY_TEXT = 18,
-		HEART_X = 13, HEART = 24, HEART_TEXT = 22, BOLT = 24, BADGE_ICON = 18, BADGE_LIP = 0, BARE = true,
-		TRACK_X = 39, HP_Y = 12, HP_H = 30, HP_TEXT = 18, PAD_R = 13,
-		ST_Y = 48, ST_H = 30, ST_BLOCK = 28, ST_TEXT = 18,
+		Name = "Regular", H = K.VITALS_H, TAB_UP = 29, CARD_H = 75, CARD_X = 0, CARD_CORNER = 0, -- (kit-b U8: square)
+		TAB_X = 12, TAB_H = 39, TAB_PART_Y = 4, STAMP = 26, STAMP_TEXT = 22, NAME_TEXT = 18, NAME_MIN = 18, TROPHY_H = 26, TROPHY_TEXT = 18,
+		HEART_X = 10, HEART = 20, HEART_TEXT = 20, BOLT = 20, BADGE_ICON = 18, BADGE_LIP = 0, BARE = true,
+		TRACK_X = 34, HP_Y = 8, HP_H = 27, HP_TEXT = 18, PAD_R = 10,
+		ST_Y = 39, ST_H = 27, ST_BLOCK = 24, ST_TEXT = 18,
 		KEY = 26, KEY_ICON = 18, KEY_STEP = 2,
 	},
-	Compact = {
-		Name = "Compact", H = K.VITALS_H, TAB_UP = 32, CARD_H = 96, CARD_X = 0, CARD_CORNER = 0,
-		TAB_X = 14, TAB_H = 44, STAMP = 30, STAMP_TEXT = 26, NAME_TEXT = 20, NAME_MIN = 18, TROPHY_H = 26, TROPHY_TEXT = 18,
-		HEART_X = 13, HEART = 24, HEART_TEXT = 22, BOLT = 24, BADGE_ICON = 18, BADGE_LIP = 0, BARE = true,
-		TRACK_X = 39, HP_Y = 12, HP_H = 30, HP_TEXT = 18, PAD_R = 13,
-		ST_Y = 48, ST_H = 30, ST_BLOCK = 28, ST_TEXT = 18,
-		KEY = 26, KEY_ICON = 18, KEY_STEP = 2,
-	},
-	-- (kitb-matchhud, the owner's pick A "Slim bar" of 2026-11-27: .superpowers/slop-audit/round3/build/PITCH_MATCHHUD/
-	-- A_640x360_match.png) a match / its countdown on a short landscape phone where the card above has no row clear of the
-	-- keys, the panel and the rings: the card becomes ONE slim row of the same kit parts - the bare heart, the HP track (the
-	-- blocks HP_BLOCK wide, down to HP_BLOCK_MIN where the row is narrower, the divider, the number), GROUP_GAP, the stamina
-	-- well (the bare bolt, the blocks ST_BLOCK wide), PAD_R - CARD_H tall, the rows ROW_Y down. No stamp, no trophies, no dash
-	-- words (the name and an HP bar are the panel's gold 'you' chip; the touch DASH key shows its own cool-down). Slim: with
-	-- the small name tag (the card's wood tab, the name alone, NAME_TEXT) TAB_UP over the bar's top-left, where it fits whole
-	-- with the bar's air (applyMargins); SlimBare: the bar alone (a 360-tall phone: no room under the panel)
+	-- (kitb-matchhud, the owner's pick A "Slim bar" of 2026-11-27; held-calls C10: everywhere on a short landscape phone) ONE
+	-- slim row of the same kit parts - the bare heart, the HP track (the blocks HP_BLOCK wide, down to HP_BLOCK_MIN where the
+	-- row is narrower, the divider, the number), GROUP_GAP, the stamina well (the bare bolt, the blocks ST_BLOCK wide), PAD_R -
+	-- CARD_H tall, the rows ROW_Y down. No stamp, no trophies, no dash words (the touch DASH key shows its own cool-down).
+	-- Slim: with the small name tag (the card's wood tab, the name alone, NAME_TEXT) TAB_UP over the bar's top-left, where it
+	-- fits whole with the bar's air (applyMargins); SlimBare: the bar alone (no room for the tag under a panel)
 	Slim = {
-		Name = "Slim", Slim = true, H = 76, TAB_UP = 26, CARD_H = 50, CARD_X = 0, CARD_CORNER = 0,
-		TAB_X = 14, TAB_H = 32, TAB_PAD = 9, NAME_TEXT = 18, NAME_MIN = 18,
-		HEART_X = 10, HEART = 24, HEART_TEXT = 22, BOLT = 24, BADGE_ICON = 18, BADGE_LIP = 0, BARE = true,
-		TRACK_X = 39, ROW_Y = 8, ROW_H = 30, HP_TEXT = 18, HP_BLOCK = 16, HP_BLOCK_MIN = 10, GROUP_GAP = 10, PAD_R = 10,
-		ST_BLOCK = 22, ST_TEXT = 18, KEY = 26, KEY_ICON = 18, KEY_STEP = 2,
+		Name = "Slim", Slim = true, H = 66, TAB_UP = 23, CARD_H = 43, CARD_X = 0, CARD_CORNER = 0,
+		TAB_X = 12, TAB_H = 29, TAB_PAD = 8, NAME_TEXT = 18, NAME_MIN = 18,
+		HEART_X = 8, HEART = 20, HEART_TEXT = 20, BOLT = 20, BADGE_ICON = 18, BADGE_LIP = 0, BARE = true,
+		TRACK_X = 32, ROW_Y = 6, ROW_H = 27, HP_TEXT = 18, HP_BLOCK = 13, HP_BLOCK_MIN = 9, GROUP_GAP = 8, PAD_R = 8,
+		ST_BLOCK = 18, ST_TEXT = 18, KEY = 26, KEY_ICON = 18, KEY_STEP = 2,
 	},
 	SlimBare = {
-		Name = "SlimBare", Slim = true, H = 50, TAB_UP = 0, CARD_H = 50, CARD_X = 0, CARD_CORNER = 0,
-		TAB_X = 14, TAB_H = 32, TAB_PAD = 9, NAME_TEXT = 18, NAME_MIN = 18,
-		HEART_X = 10, HEART = 24, HEART_TEXT = 22, BOLT = 24, BADGE_ICON = 18, BADGE_LIP = 0, BARE = true,
-		TRACK_X = 39, ROW_Y = 8, ROW_H = 30, HP_TEXT = 18, HP_BLOCK = 16, HP_BLOCK_MIN = 10, GROUP_GAP = 10, PAD_R = 10,
-		ST_BLOCK = 22, ST_TEXT = 18, KEY = 26, KEY_ICON = 18, KEY_STEP = 2,
+		Name = "SlimBare", Slim = true, H = 43, TAB_UP = 0, CARD_H = 43, CARD_X = 0, CARD_CORNER = 0,
+		TAB_X = 12, TAB_H = 29, TAB_PAD = 8, NAME_TEXT = 18, NAME_MIN = 18,
+		HEART_X = 8, HEART = 20, HEART_TEXT = 20, BOLT = 20, BADGE_ICON = 18, BADGE_LIP = 0, BARE = true,
+		TRACK_X = 32, ROW_Y = 6, ROW_H = 27, HP_TEXT = 18, HP_BLOCK = 13, HP_BLOCK_MIN = 9, GROUP_GAP = 8, PAD_R = 8,
+		ST_BLOCK = 18, ST_TEXT = 18, KEY = 26, KEY_ICON = 18, KEY_STEP = 2,
 	},
+	-- (hc-hud2) not a card: the box of K.ORDERS_W, its height and the name tab its width was weighed with
+	Orders = { H = 128, TAB_UP = 32, TAB_X = 14, STAMP = 30, NAME_MIN = 16, TROPHY_TEXT = 18 },
+	NUM_AIR = 8, -- the HP number's air in its box, both sides together
 	TRACK_EDGE = 2, TRACK_PAD = 3, DIVIDER = 2, -- the sunk track's / well's edge, its inside padding, the HP number's divider
 	-- the dash's state in the stamina group (each state's longest form that fits whole: Vitals.Layout)
 	DASH_WORDS = { ready = "Dash ready", cool = "Recharging", off = "Out of stamina" },
 	-- (look review round 1: a phone's well kept its right half empty) the sets for a well too short for "Out of stamina"
 	DASH_WORDS_SHORT = { ready = "Dash ready", cool = "Charging", off = "No stamina" },
 	DASH_WORDS_TINY = { ready = "Ready", cool = "Wait", off = "Empty" },
+	DOWN_WORDS = { "Wait for a teammate!", "Wait for help!" },
 	-- the stamp's five kit colours (UserId % 5 + 1) and their lips
 	STAMPS = { { "Sky", "SkyLip" }, { "Grass", "GrassLip" }, { "Gold", "GoldLip" }, { "Red", "RedLip" }, { "Violet", "VioletLip" } },
 	HP_BLOCKS = 5, -- (U9-8 look) the HP bar's blocks, a fifth of the health each
@@ -264,7 +251,7 @@ local VG = {
 	-- Loss, Train and battle bars; were lip 4 / gap 4)
 	BLOCK_EDGE = SignKit.Sizes.Bar.Edge, BLOCK_LIP = SignKit.Sizes.Bar.Lip, BLOCK_GAP = SignKit.Sizes.Bar.GapMax,
 	CARD_EDGE = 3, CARD_LIP = 5, BADGE_EDGE = 2, KEY_EDGE = 2, -- (U9-8 look) the card's, a badge's and the key's wood / lip
-	KEY_LIP = 4, KEY_SINK = 3, -- the key's lip at rest, and how far its face drops onto it while it cools down (the lip 4 -> 1)
+	KEY_LIP = 3, KEY_SINK = 2, -- the key's lip at rest, and how far its face drops onto it while it cools down (the lip 3 -> 1)
 }
 
 local Colors = Theme.Colors
@@ -819,7 +806,7 @@ end
 
 local layoutCurrencyRows -- (style, width) -> places the rows; defined with the currency code below
 local setPanelWidth -- (designWidth) -> resizes the match / party panels; defined with the panels below
-local setVitalsGeometry -- (VG.Regular | VG.Compact) -> places the vitals card's parts; defined with the card
+local setVitalsGeometry -- (VG.Regular | VG.Slim | VG.SlimBare) -> places the vitals card's parts; defined with the card
 -- (kitb-matchhud) (on) -> the match card's checkpoints in its clock row (true) or their own row; true when that changed its
 -- size. And the design px that saves on a narrow card (0 where they already share the clock row). Defined with the panels
 local setMatchCompact, compactSaving
@@ -856,9 +843,8 @@ local function robloxTouchRects(area, vp)
 	}
 end
 
--- Where the vitals card goes (bug batch 2 #1): bottom centre, its bottom at `bottom` (gui px, where the old hotbar's
--- top was) and centred on `cx`, as wide as `w` design px (>= minW). Whatever shares its rows - the menu
--- column, the touch RUN / DASH buttons, Roblox's stick and jump button - limits it from the side it is on; when the
+-- Where the vitals card goes (bug batch 2 #1): bottom centre, its bottom at `bottom` (gui px) and centred on `cx`,
+-- as wide as `w` design px (>= minW). Whatever shares its rows - the menu column, the touch RUN / DASH buttons, Roblox's stick and jump button - limits it from the side it is on; when the
 -- room left is narrower than minW the card steps up just above the lowest of those and tries again, but never with
 -- its top above `ceiling` (the middle of the screen): there it keeps the last rows, squeezed to minW.
 -- Returns left (gui px), width (design px), bottom (gui px). `air`: the air kept off them (default OBSTACLE_GAP).
@@ -907,8 +893,8 @@ end
 -- since the last call the work is skipped (it runs twice a second). `animate` eases the top-left shift; `force`
 -- skips the check.
 --   * currencies: thin strips stacked in the top-right corner (right-aligned, below Roblox's top bar), every device;
---   * vitals: bottom centre, in the old item hotbar's spot (HUD cleanup: the hotbar is gone; K.HOTBAR_FALLBACK),
---     compact width; on touch screens it never shares rows with Roblox's stick / jump button
+--   * vitals: bottom centre, at the screen's bottom edge (hc-hud2; K.VITALS_FOOT);
+--     on touch screens it never shares rows with Roblox's stick / jump button
 --     or the RUN / DASH buttons (it steps up above them on a portrait phone);
 --   * the match / party panels and the title card keep the top-left corner (right of the menu column when they would
 --     reach it).
@@ -962,9 +948,6 @@ local function applyMargins(animate, force)
 	local currencies = visibleCurrencies()
 	local inMatch = S.match ~= nil or (player and player:GetAttribute(Config.Attr.InMatch) == true)
 	local inBattle = player ~= nil and player:GetAttribute(Config.Attr.InBattle or "InBattle") ~= nil
-	-- (held-calls C10, hc-hud fix round) a fight holds the card (BattleController's SetVitalsHidden("Battle"): Cheer up! and
-	-- Retreat take its slot); InBattle alone is no fight (a dungeon run keeps its id between its rooms and in the treasure alcove)
-	local fighting = S.vitalsOwners.Battle == true
 	-- a phone in a battle / dungeon run: the strips go into Roblox's top band when they fit there in one row (the
 	-- battle HUD owns the top corners; a landscape phone always has the room, a portrait one for a single strip),
 	-- else (a portrait phone with Cash / Gems) they keep the narrow stack and the battle HUD's fighter card narrows
@@ -973,7 +956,7 @@ local function applyMargins(animate, force)
 		and nCur * K.BAND_MIN_W * k + (nCur - 1) * K.STRIP_GAP * k <= vp.X - bandX - K.BAND_RIGHT
 
 	local parts = { area.X, area.Y, vp.X, vp.Y, k, touch and 1 or 0, hasPanel and 1 or 0, hasTitle and 1 or 0, topH,
-		rectKey(column), rectKey(cornerCard), inMatch and 1 or 0, topBand and 1 or 0, inBattle and 1 or 0, bandX, fighting and 1 or 0 }
+		rectKey(column), rectKey(cornerCard), inMatch and 1 or 0, topBand and 1 or 0, inBattle and 1 or 0, bandX }
 	for _, c in ipairs(currencies) do
 		table.insert(parts, c.Id)
 	end
@@ -1024,13 +1007,6 @@ local function applyMargins(animate, force)
 	panelW = math.max(1, math.min(panelW, math.floor((area.X - topLeft - side) / k)))
 	-- ((kitb-matchhud) the width is set below, once the panel's clearance off the touch keys is known)
 
-	-- vitals: the regular card, the flatter compact card on short touch screens (landscape phones: the bottom band
-	-- between the stick and the jump button is busy there)
-	local geometry = (touch and vp.Y <= K.SMALL_PHONE) and VG.Compact or VG.Regular
-	-- (U9-8 look) the card's height and width whole screen px, so its top corner (it hangs from a whole-px bottom) is too
-	local vitalsH = math.floor(geometry.H * k + 0.5) / k
-	-- (HUD cleanup: no hotbar to measure any more; the card keeps the bottom-centre spot it had above it)
-	local vitalsBottom = area.Y - K.HOTBAR_FALLBACK * k - K.HOTBAR_GAP
 	local cx = area.X / 2
 	-- (kitb-matchhud) the match / party panel's hard shadow (SignKit.Frame's, Theme.Finish.Window design px under its scale,
 	-- whole screen px) below and right of its box: the card's ink came 1.6 - 2.4 px off it at 640 x 360 .. 932 x 430
@@ -1074,22 +1050,28 @@ local function applyMargins(animate, force)
 	-- against it, so the decision never flips with the shorter card it brings
 	local topH0 = topH + ((hasPanel and Mt.Compact and Items.Match and Items.Match.Shown and compactSaving) and compactSaving() or 0)
 	local obstacles = obstaclesFor(panelW, topH0, false)
-	local tabUpPx = math.floor(geometry.TAB_UP * k + 0.5)
-	local vitalsLeft, vitalsW
-	local bottom0 = vitalsBottom
-	vitalsLeft, vitalsW, vitalsBottom = placeVitals(area, k, K.VITALS_W, K.VITALS_MIN_W, vitalsH, bottom0, cx, obstacles, side, band.y1, nil, tabUpPx)
-	-- (look:fix6b2 N2) a card too narrow for the player's whole name keeps only OBSTACLE_TIGHT of air where that gives the
-	-- name its room (at 800 x 450 in a match / countdown it sat in the 211 px between the match panel and RUN's block edge,
-	-- O3's 8 px of air + its 2 px edge on each side left it 190 px, under the 196 'SkyClimber' needs at its 14.4 px floor:
-	-- 'SkyCli...', whole at e272588). Where even that leaves no room the card stays as it was
-	local nameW = Vitals.WholeNameW(geometry, k)
-	if math.floor(vitalsW * k) < nameW then
-		local left2, w2, bottom2 = placeVitals(area, k, K.VITALS_W, K.VITALS_MIN_W, vitalsH, bottom0, cx, obstacles, side, band.y1, K.OBSTACLE_TIGHT, tabUpPx)
-		if math.floor(w2 * k) >= nameW then
-			vitalsLeft, vitalsW, vitalsBottom = left2, w2, bottom2
+	-- a two-row card's box (g: VG.Regular / VG.Orders) w design px wide at most, its bottom at `foot`: { g, l (gui px), w, h
+	-- (design px), b (gui px), tab (screen px), need (the player's whole name, screen px) }. (U9-8 look) its height and width
+	-- whole screen px, so its top corner (it hangs from a whole-px bottom) is too
+	local function placeBox(g, w, minW, foot)
+		local h = math.floor(g.H * k + 0.5) / k
+		local tab = math.floor(g.TAB_UP * k + 0.5)
+		local need = Vitals.WholeNameW(g, k)
+		local l, cw, b = placeVitals(area, k, w, minW, h, foot, cx, obstacles, side, band.y1, nil, tab)
+		-- (look:fix6b2 N2) a card too narrow for the player's whole name keeps only OBSTACLE_TIGHT of air where that gives the
+		-- name its room (between the match panel and RUN's block edge). Where even that leaves no room it stays as it was
+		if math.floor(cw * k) < need then
+			local l2, w2, b2 = placeVitals(area, k, w, minW, h, foot, cx, obstacles, side, band.y1, K.OBSTACLE_TIGHT, tab)
+			if math.floor(w2 * k) >= need then
+				l, cw, b = l2, w2, b2
+			end
 		end
+		return { g = g, l = l, w = math.floor(cw * k) / k, h = h, b = b, tab = tab, need = need }
 	end
-	vitalsW = math.floor(vitalsW * k) / k
+	local orders = placeBox(VG.Orders, K.ORDERS_W, K.ORDERS_MIN_W, area.Y - K.ORDERS_FOOT * k - K.ORDERS_GAP)
+	-- (the card grows for a long name, never past its old width: 'SkyClimberSuper_2010' was whole on the 430 card)
+	local cardW = Util.Clamp(math.ceil(Vitals.WholeNameW(VG.Regular, k) / k), K.VITALS_W, K.ORDERS_W)
+	local placed = placeBox(VG.Regular, cardW, K.VITALS_MIN_W, area.Y - K.VITALS_FOOT)
 
 	-- (kitb-matchhud, the owner's pick A "Slim bar" of 2026-11-27) whether a slot has its row: wholly on the screen inside
 	-- the side margins, the player's whole name on it (nameNeed screen px), and every drawn obstacle (not the zone the
@@ -1110,25 +1092,25 @@ local function applyMargins(animate, force)
 		end
 		return true
 	end
-	-- On a touch screen in landscape, in a match / its countdown or on the party pad, where that card has no row (kit-b:
-	-- at 640 x 360 .. 812 x 375 squeezed onto DASH, RUN and the jump ring, 'SkyCli...', off the right edge at 640):
-	--   * in a match the card becomes the slim bar, and the match card's checkpoints move up into its clock row (a narrow
-	--     card 28 design px shorter: at 640 x 360 its corner and shadow lay on RUN);
+	-- On a touch screen in landscape, in a match / its countdown or on the party pad, where the two-row card has no row:
+	--   * in a match the card becomes the slim bar;
 	--   * on the pad the vitals step aside while the panel shows (no damage comes on the pad; the tutorial's chip docks
 	--     bottom-left there): the pitch's pad rule.
 	-- (held-calls C10, the owner's pick A "Slim bar at the bottom") on a short landscape touch phone (NeonKit.ShortLandscape:
-	-- at most 500 px tall, the HUD's SMALL_PHONE) the vitals are the slim bar wherever they show and no fight holds the card:
-	-- the lobby, a home, the stands, the party pad (where the bar has its row under the panel; else the pad rule above), a
-	-- match and its countdown, a dungeon run between its fights and its treasure alcove - one bar, the same spot, so it never
-	-- jumps when a climb starts (844 x 390 and 896 x 414 gave a match the card). Where not even the bare bar has a row (a
-	-- window docked beside it) the vitals step aside as in a match: one bar on these phones, never a second, cut form
-	-- ('SkyC...' beside a dock). A fighter's card (held hidden by the fight, its slot Cheer up! / Retreat's) keeps today's
-	-- geometry: the hold, not the InBattle attribute (hc-hud fix round: a run's id stays for the whole run). The match
-	-- card's own compact form keys on the match's no-row rule alone, as before
-	local noRow = touch and vp.X > vp.Y and (hasPanel or inMatch)
-		and not rowClear(obstacles, vitalsLeft, math.floor(vitalsW * k), vitalsBottom, vitalsH * k, tabUpPx, nameW)
-	local slim = (noRow and inMatch) or (touch and not fighting and Vitals.ShortLandscape(vp))
-	if setMatchCompact and setMatchCompact(noRow and inMatch and hasPanel) then
+	-- at most 500 px tall, the HUD's SMALL_PHONE) the vitals are the slim bar wherever they show: the lobby, a home, the
+	-- stands, the party pad, a match and its countdown, a dungeon run - one bar, the same spot, so it never jumps when a climb
+	-- starts. Where not even the bare bar has a row (a window docked beside it) the vitals step aside: one bar on these
+	-- phones, never a second, cut form ('SkyC...' beside a dock).
+	-- (hc-hud2) the match card's own compact form (its checkpoints up in the clock row) still asks the old box: the match card
+	-- stays as it is (owner decision 85), however small the vitals get
+	local function hasNoRow(p)
+		return touch and vp.X > vp.Y and (hasPanel or inMatch)
+			and not rowClear(obstacles, p.l, math.floor(p.w * k), p.b, p.h * k, p.tab, p.need)
+	end
+	local panelTight = hasNoRow(orders)
+	local noRow = hasNoRow(placed)
+	local slim = (inMatch and (panelTight or noRow)) or (touch and Vitals.ShortLandscape(vp))
+	if setMatchCompact and setMatchCompact(panelTight and inMatch and hasPanel) then
 		hasPanel, hasTitle, topH = topLeftState()
 	end
 	-- (kitb-matchhud) a panel never reaches into a touch key or Roblox's jump button that shares its rows (kit-b: at 568 x 320
@@ -1156,29 +1138,28 @@ local function applyMargins(animate, force)
 		hasPanel, hasTitle, topH = topLeftState()
 	end
 	if slim then
-		-- the slim bar: its foot SLIM_FOOT over the screen's bottom edge, between the stick's zone and RUN / the jump button,
+		-- the slim bar: on the screen's bottom edge as the card, between the stick's zone and RUN / the jump button,
 		-- centred where it can be, under the panel and its shadow (OBSTACLE_GAP of air); with its name tag where the tag fits
 		-- too and shows the whole name, else bare; where not even the bare bar has that row (568 x 320 under a two-row match
 		-- card) the vitals step aside (the panel's gold 'you' chip shows the HP; DASH its cool-down)
 		local slimObs = obstaclesFor(panelW, topH, true)
-		local placed = nil
+		local bar = nil
 		for _, g in ipairs({ VG.Slim, VG.SlimBare }) do
 			local P = Vitals.SlimParts(g, k)
 			local h = math.floor(g.H * k + 0.5) / k
-			local foot = area.Y - K.SLIM_FOOT
+			local foot = area.Y - K.VITALS_FOOT
 			local l, w, b = placeVitals(area, k, P.Pref / k, P.Min / k, h, foot, cx, slimObs, side, band.y1)
 			w = math.floor(w * k) / k
 			local tagNeed = g.TAB_UP > 0 and (Vitals.SlimTagW(g, k) + 2 * Vitals.Px(g.TAB_X, k)) or nil
 			if math.abs(b - foot) < 0.5 and w * k >= P.Min - k - 0.5 and rowClear(slimObs, l, math.floor(w * k), b, h * k, 0, tagNeed) then
-				placed = { g = g, l = l, w = w, b = b, h = h }
+				bar = { g = g, l = l, w = w, b = b, h = h }
 				break
 			end
 		end
-		if placed then
-			geometry, vitalsLeft, vitalsW, vitalsBottom, vitalsH = placed.g, placed.l, placed.w, placed.b, placed.h
-		end
-		noRow = placed == nil
+		placed = bar or placed
+		noRow = bar == nil
 	end
+	local geometry, vitalsLeft, vitalsW, vitalsBottom, vitalsH = placed.g, placed.l, placed.w, placed.b, placed.h
 	if (S.vitalsOwners.NoRow == true) ~= (noRow == true) then
 		S.vitalsOwners.NoRow = noRow or nil
 		if UI.Vitals then
@@ -1211,6 +1192,7 @@ local function applyMargins(animate, force)
 	end
 	vitalsRect = { X = math.floor(vitalsLeft + 0.5), Y = math.floor(vitalsBottom + 0.5) - vitalsH * k, W = vitalsW * k, H = vitalsH * k,
 		TabUp = math.floor(geometry.TAB_UP * k + 0.5) } -- (P2 fix A) the name tab's band over the card's own top (Vitals.Layout's cardY)
+	S.orders = { X = math.floor(orders.l + 0.5), Y = math.floor(orders.b + 0.5) - orders.h * k, W = orders.w * k, H = orders.h * k } -- (GetLayout().OrdersSlot)
 
 	-- currencies: thin strips stacked top-right, right-aligned (the token strip carries the "+n" chip in a match)
 	local n = math.max(1, #currencies)
@@ -1489,7 +1471,7 @@ end
 -- number ("117 / 117"; white damage trail, hit flash + card shake, low-health pulse); the lightning badge beside the
 -- stamina bar (eases on drain / refill, dims when run dry); the dash key (pressed with a rising charge while the dash
 -- recharges). (U9-8 look) Both bars are rows of kit B blocks (Vitals.NewBlocks) and every part sits on whole screen px
--- (Vitals.Layout). Shapes are Frames (no font glyphs, no images); the geometry is VG.Regular / VG.Compact.
+-- (Vitals.Layout). Shapes are Frames (no font glyphs, no images); the geometry is VG.Regular / VG.Slim / VG.SlimBare.
 
 -- (U9-8 look) n design px as whole SCREEN px under the scale k: round(n x k), never under 1 px for a part that has a size
 -- (the rule PixelIcon uses for its cells). The card lives under the HUD's UIScale (0.8 on phones and on a 1280x720
@@ -1756,8 +1738,8 @@ function Vitals.LayoutTab(g, k, W)
 	T.Edge.Thickness = edge2 / k
 	T.Light.Position = UDim2.fromOffset(0, 0)
 	T.Light.Size = UDim2.new(1, 0, 0, 1 / k)
-	-- the stamp: 5 in, 4 down; its lip 3, its edge 2
-	T.Stamp.Position = UDim2.fromOffset(px(5) / k, px(4) / k)
+	-- the stamp: 5 in; its lip 3, its edge 2
+	T.Stamp.Position = UDim2.fromOffset(px(5) / k, px(g.TAB_PART_Y) / k)
 	T.Stamp.Size = UDim2.fromOffset(stampS / k, stampS / k)
 	T.StampEdge.Thickness = edge2 / k
 	T.StampLip.Size = UDim2.new(1, 0, 0, px(3) / k)
@@ -1767,13 +1749,13 @@ function Vitals.LayoutTab(g, k, W)
 	local nameX = px(5) + stampS + px(8)
 	T.Name.Position = UDim2.fromOffset(nameX / k, 0)
 	T.Name.Size = UDim2.fromOffset(nameW / k, (up - px(2)) / k)
-	-- the trophies tag at the tab's right end, 6 down
+	-- the trophies tag at the tab's right end
 	local trX = tabW - px(6) - trW
-	T.Trophies.Position = UDim2.fromOffset(trX / k, px(6) / k)
+	T.Trophies.Position = UDim2.fromOffset(trX / k, px(g.TAB_PART_Y) / k)
 	T.Trophies.Size = UDim2.fromOffset(trW / k, trH / k)
 	T.TrophyEdge.Thickness = edge2 / k
 	T.TrophyLip.Size = UDim2.new(1, 0, 0, px(3) / k)
-	local ip = Vitals.IconAt(T.Icon, iconS, trH - px(3), k)
+	local ip = Vitals.IconAt(T.Icon, iconS, up - px(g.TAB_PART_Y), k) -- (centred on what shows of the tag over the card)
 	T.Icon.Position = UDim2.fromOffset(ip.X.Offset + px(8) / k, ip.Y.Offset)
 	T.Value.Position = UDim2.fromOffset((px(8) + iconS + px(5)) / k, 0)
 	T.Value.Size = UDim2.fromOffset((numW + px(4)) / k, (trH - px(3)) / k)
@@ -1791,8 +1773,8 @@ function Vitals.SlimParts(g, k)
 		return Vitals.Px(n, k)
 	end
 	local e, pad, gap = px(VG.TRACK_EDGE), px(VG.TRACK_PAD), Vitals.Px(VG.BLOCK_GAP, k)
-	local hpText = math.max(g.HP_TEXT, math.ceil(18 / k - 1e-6))
-	local numW = math.ceil((Vitals.NumberW(hpText) + 16) * k)
+	local hpText = g.HP_TEXT
+	local numW = math.ceil((Vitals.NumberW(hpText) + VG.NUM_AIR) * k)
 	local nS = (UI.StBar and #UI.StBar.Blocks) or 4
 	local edge1 = 2 * Vitals.Px(VG.BLOCK_EDGE, k) + 1
 	local stCell = math.max(edge1, px(g.ST_BLOCK))
@@ -1868,10 +1850,10 @@ function Vitals.Layout(force)
 		return math.floor(v * k + 0.5)
 	end
 	local W = px(UI.VitalsW or K.VITALS_W)
-	-- (the number's box: its widest for this max health, centred behind the divider, the pitch's 16 px of air)
-	-- (the pitch's 18 px, never under 18 screen px: 23 design px under a 0.8 scale, the phone's readability rule)
-	local hpText = math.max(g.HP_TEXT, math.ceil(18 / k - 1e-6))
-	local numW = math.ceil((Vitals.NumberW(hpText) + 16) * k)
+	-- (the number's box: its widest for this max health, centred behind the divider. (hc-hud2) 18 design px like the card's
+	-- other texts, 14.4 px on a phone; it was held at 18 screen px there, which the smaller row has no room for)
+	local hpText = g.HP_TEXT
+	local numW = math.ceil((Vitals.NumberW(hpText) + VG.NUM_AIR) * k)
 	-- (kit-b gate U9 r4) on a touch screen the dash key is gone: the touch DASH button is the dash there, and the '>>' key
 	-- at the stamina row's end read as a second button; the stamina blocks show the charges
 	local keyOn = not isTouchDevice()
@@ -1944,13 +1926,13 @@ function Vitals.Layout(force)
 	UI.StFace.Position = UDim2.fromOffset(e / k, e / k)
 	UI.StFace.Size = UDim2.fromOffset((stW0 - 2 * e) / k, (stH - 2 * e) / k)
 	local key = UI.Key
-	local keyS = math.min(px(g.KEY), stH - 2 * e)
-	local keyX = stW0 - e - keyS
+	local keyW, keyH = px(g.KEY), math.min(px(g.KEY), stH - 2 * e) -- (hc-hud2: the low row's key is wider than tall: the dash icon is)
+	local keyX = stW0 - e - keyW
 	key.Root.Position = UDim2.fromOffset(keyX / k, e / k)
-	key.Root.Size = UDim2.fromOffset(keyS / k, keyS / k)
+	key.Root.Size = UDim2.fromOffset(keyW / k, keyH / k)
 	key.Edge.Thickness = px(VG.KEY_EDGE) / k
 	local lip = px(VG.KEY_LIP)
-	key.Px = { K = k, Size = keyS, Lip = lip, Sink = math.min(px(VG.KEY_SINK), lip - 1), Step = (key.Icon and tonumber(key.Icon:GetAttribute("CellPx"))) or px(g.KEY_STEP) }
+	key.Px = { K = k, W = keyW, H = keyH, Lip = lip, Sink = math.min(px(VG.KEY_SINK), lip - 1), Step = (key.Icon and tonumber(key.Icon:GetAttribute("CellPx"))) or px(g.KEY_STEP) }
 	key.Root.Visible = keyOn and not S.downed
 	local nS = #UI.StBar.Blocks
 	local stX = innerL + px(g.BADGE_ICON) + px(6)
@@ -1987,12 +1969,14 @@ function Vitals.Layout(force)
 	end
 	-- the badges: the bare heart left of the HP track, the bare bolt at the group's left end; then the key's look again
 	Vitals.PlaceBadge(UI.Heart, g.HEART, at(g.HEART_X) + px(g.BADGE_ICON) / 2, hpY + hpH / 2, g, k)
-	Vitals.PlaceBadge(UI.Bolt.Badge, g.BOLT, innerL + px(g.BADGE_ICON) / 2, stH / 2, g, k)
-	if g.Slim then
-		-- ((kitb-matchhud) the notice that replaces the stamina row while downed: over the slim bar's widened well)
-		UI.DownedNotice.Position = UDim2.fromOffset((stX0 + e) / k, (stY + e) / k)
-		UI.DownedNotice.Size = UDim2.fromOffset(math.max(0, stW0 - 2 * e) / k, math.max(0, stH - 2 * e) / k)
-	end
+	-- (hc-hud2: the bolt's lowest row of cells is empty: 1 px down its ink has the same air over and under it in the low well)
+	Vitals.PlaceBadge(UI.Bolt.Badge, g.BOLT, innerL + px(g.BADGE_ICON) / 2, stH / 2 + 1, g, k)
+	-- the notice that replaces the stamina row while downed: over that row's well (the slim bar's widened one), inside its
+	-- edge and pad; (hc-hud2) the longest form that fits whole on one line at the 18 design px floor
+	local noticeW = stW0 - 2 * (e + pad)
+	UI.DownedNotice.Position = UDim2.fromOffset((stX0 + e + pad) / k, (stY + e) / k)
+	UI.DownedNotice.Size = UDim2.fromOffset(math.max(0, noticeW) / k, math.max(0, stH - 2 * e) / k)
+	UI.DownedNotice.Text = (measureAt(VG.DOWN_WORDS[1], "Display", 18, k) <= noticeW) and VG.DOWN_WORDS[1] or VG.DOWN_WORDS[2]
 	Vitals.PaintKey(key.State or "ready", St.Charge)
 	St.DimDrawn = -1
 end
@@ -2074,14 +2058,14 @@ function Vitals.PaintKey(state, charge)
 	key.Lip.Size = UDim2.new(1, 0, 0, lipPx / k)
 	key.Block.BackgroundColor3 = (state == "ready") and Sign.Tile or Sign.Well
 	key.Lip.BackgroundColor3 = (state == "ready") and Sign.StoneLip or ((state == "off") and Sign.Well or Sign.WellEdge)
-	local faceH = m.Size - sink - lipPx
+	local faceH = m.H - sink - lipPx
 	local step = math.max(1, m.Step)
 	local px = (state == "cool") and math.floor(Util.Clamp(charge or 0, 0, 1) * faceH / step) * step or 0
 	key.Charge.Visible = px > 0
 	key.Charge.Position = UDim2.new(0, 0, 1, -lipPx / k)
 	key.Charge.Size = UDim2.new(1, 0, 0, px / k)
 	if key.Icon then
-		key.Icon.Position = Vitals.IconAt(key.Icon, m.Size, faceH, k)
+		key.Icon.Position = Vitals.IconAt(key.Icon, m.W, faceH, k)
 		local ink = (state == "ready") and Sign.Text or Sign.TextMuted
 		local fade = (state == "off") and 0.35 or 0
 		for _, cell in ipairs(key.Icon:GetChildren()) do
@@ -2154,7 +2138,7 @@ function Vitals.FitBadge(badge, g, s, k)
 	end
 end
 
--- Puts the card on one geometry (VG.Regular or VG.Compact) and places its parts (Vitals.Layout); a no-op when unchanged.
+-- Puts the card on one geometry (VG.Regular, VG.Slim or VG.SlimBare) and places its parts (Vitals.Layout); a no-op when unchanged.
 setVitalsGeometry = function(g)
 	if UI.VitalsGeometry == g or not UI.HpBar then
 		return
@@ -2173,9 +2157,6 @@ setVitalsGeometry = function(g)
 		key.IconPx = g.KEY_ICON
 	end
 	UI.HeartGlyph.TextSize = g.HEART_TEXT
-	-- (Pitch 2 item 08 C) the notice takes the stamina group's place
-	UI.DownedNotice.Position = UDim2.fromOffset(g.TRACK_X, g.TAB_UP + (g.ST_Y or g.ROW_Y))
-	UI.DownedNotice.Size = UDim2.new(1, -(g.TRACK_X + g.PAD_R), 0, g.ST_H or g.ROW_H)
 	Vitals.Layout(true)
 end
 
@@ -2309,7 +2290,7 @@ local function buildVitals(holder)
 	})
 
 	-- "Wait for a teammate!" replaces the stamina row while downed (no running or dashing then anyway)
-	UI.DownedNotice = newText(body, "DownedNotice", "Wait for a teammate!", "Display", 21, Colors.Bad, {
+	UI.DownedNotice = newText(body, "DownedNotice", VG.DOWN_WORDS[1], "Display", 21, Colors.Bad, {
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextScaled = true,
 		Visible = false,
@@ -4359,18 +4340,10 @@ end
 -- bottom edge cut the card in half at 1080p) hides the card while it is open. `who` names the window, `on` = true while
 -- it wants the card gone; the card comes back when the last window lets go. The layout and its published edges stay as
 -- they are (nothing else moves).
--- (held-calls C10, hc-hud fix round) the fight's own hold ("Battle") also picks the card's form on a short landscape phone
--- (the slim bar outside a fight, the card while a fight holds it): when it flips the layout re-runs at once, so
--- GetLayout().VitalsSlot is the card's slot before BattleController's CheerUp.Place reads it on the next line
 function HudController.SetVitalsHidden(who, on)
-	who = type(who) == "string" and who or "?"
-	local was = S.vitalsOwners[who] == true
-	S.vitalsOwners[who] = (on == true) or nil
+	S.vitalsOwners[type(who) == "string" and who or "?"] = (on == true) or nil
 	if UI.Vitals then
 		UI.Vitals.Visible = next(S.vitalsOwners) == nil
-	end
-	if who == "Battle" and was ~= (on == true) and UI.Vitals then
-		relayout()
 	end
 end
 
@@ -4438,9 +4411,10 @@ function HudController.GetLayout()
 		CurrencyMode = S.currencyMode,
 		Vitals = (vitalsRect and UI.Vitals and UI.Vitals.Visible and UI.Gui and UI.Gui.Enabled)
 			and { X = vitalsRect.X, Y = vitalsRect.Y, W = vitalsRect.W, H = vitalsRect.H, TabUp = vitalsRect.TabUp } or nil,
-		-- quick wins (win 4): the card's rect whether it is shown or hidden (nil only with no card): a fighter's pet battle
-		-- hides the card (SetVitalsHidden("Battle", true)) and BattleController puts Cheer up! / Retreat in its slot
+		-- quick wins (win 4): the card's rect whether it is shown or hidden (nil only with no card)
 		VitalsSlot = (vitalsRect and UI.Vitals) and { X = vitalsRect.X, Y = vitalsRect.Y, W = vitalsRect.W, H = vitalsRect.H, TabUp = vitalsRect.TabUp } or nil,
+		-- (hc-hud2) where a PC battle puts Cheer up! / Retreat (BattleController CheerUp.Layout): the vitals card's spot of before
+		OrdersSlot = (S.orders and UI.Vitals) and { X = S.orders.X, Y = S.orders.Y, W = S.orders.W, H = S.orders.H } or nil,
 	}
 end
 

@@ -101,9 +101,10 @@
 --     their cone / circle / line; camera shakes x ClientSettings.Get("Shake") (Humanoid.CameraOffset, tiny, rare).
 --   * Wave 6: the trainer's cheer (TrainerCheer, my avatar only: Roblox replicates it to the others): the server's
 --     OnPodium attribute (Ring / PvP) loops Animate.PlayEmote("cheer"), my own Cheer event plays it once. Cheer up!
---     (CheerUp, Raid / Dungeon fighters) sits right above the vitals card (HudController.GetLayout().Vitals); quick wins
+--     (CheerUp, Raid / Dungeon fighters) sits in the battle orders' slot on a PC (GetLayout().OrdersSlot); quick wins
 --     (win 4): a fighter's vitals card steps aside for the whole fight (HudController.SetVitalsHidden("Battle"), back at
---     the result / leave / cleanup / turning spectator) and Cheer up! / Retreat take its empty slot (GetLayout().VitalsSlot).
+--     the result / leave / cleanup / turning spectator). (hc-hud2) the slot is where the vitals card stood before it went to the
+--     screen's bottom edge.
 --   * Wave 5 dungeon camera (bugs #15 / #26): the shake rides on the resting CameraOffset (DungeonController's dungeon
 --     shoulder) and gives it back; in a dungeon every hit on my fighter shakes lightly (HIT_SHAKE_LIGHT) and an AttackFx
 --     punch >= PUNCH_BIG also punches the FOV (MovementController.FovPunch, FOV_PUNCH 6 degrees x min(1, amount / 0.4));
@@ -11660,7 +11661,7 @@ function Hud.ShowResult(B, payload)
 	-- the card closes (Hud.HideResult); anywhere else it is back with the card
 	local onVitals = false
 	if compact then
-		local v = CheerUp.Layout()
+		local v = (CheerUp.HudLayout() or {}).VitalsSlot
 		if v then
 			local f = m.F
 			local x0, y0 = left * f, cardTop * f
@@ -11872,8 +11873,8 @@ function Hud.SetMenuHidden(on)
 	end
 end
 
--- quick wins (win 4): a fighter's own HP / stamina card (HudController) steps aside for the fight on every screen; Cheer up! and
--- Retreat take its slot (CheerUp.Layout). Our owner key is "Battle": another owner's hide (the Gifts window, "Daily") is never
+-- quick wins (win 4): a fighter's own HP / stamina card (HudController) steps aside for the fight on every screen; on a PC Cheer up! and
+-- Retreat stand where it was before hc-hud2 (CheerUp.Layout). Our owner key is "Battle": another owner's hide (the Gifts window, "Daily") is never
 -- released here, and HudController shows the card when the last owner lets go
 -- (Pitch 2 item 02 B) a hide of the vitals card under another owner key ("Result": the phone's result card lies on it)
 function Hud.SetVitalsHeld(owner, on)
@@ -12343,11 +12344,11 @@ end
 
 ----------------------------------------------------------------------
 -- wave 6: CHEER UP! (Raid / Dungeon fighters): BattleCommand "Cheer"; the server gives my fighter x (1 + CheerBoost) for
--- CheerSeconds, cooldown CheerCooldown (BattleCatalog.Fighter; the server decides). The button sits right above the
--- vitals card (HudController.GetLayout().Vitals: CHEER_GAP_PX above it, centred on it), so it never shares a row with
--- the hotbar, the touch buttons or the action cluster. Quick wins (win 4): a fighter's card steps aside for the fight
--- (Hud.SetVitalsHidden), so in a fight the button takes the card's empty slot (GetLayout().VitalsSlot): centred on it, its
--- bottom edge on the slot's bottom edge (with Retreat: a centred row, or Retreat above). The gold glow behind it shows the
+-- CheerSeconds, cooldown CheerCooldown (BattleCatalog.Fighter; the server decides). On a PC the button sits in the battle
+-- orders' slot (HudController.GetLayout().OrdersSlot, hc-hud2: the spot the vitals card had before it went to the screen's
+-- bottom edge; the fighter's own card steps aside for the fight, Hud.SetVitalsHidden): centred on it, its bottom edge on the
+-- slot's bottom edge (with Retreat: a centred row, or Retreat above). On the three keys' screens it stands with the team
+-- (CheerUp.TeamSpots). The gold glow behind it shows the
 -- boost, a dark veil that shrinks to the right the cooldown. The trainer's cheer emote is Cheer.Mine (TrainerCheer) on the
 -- server's Cheer event.
 ----------------------------------------------------------------------
@@ -12355,24 +12356,30 @@ function CheerUp.Allowed(B)
 	return B ~= nil and B.Fighter == true and not B.ended and (B.Mode == "Raid" or B.Mode == "Dungeon")
 end
 
--- HudController (the vitals card's rect); nil when missing. The second value, hidden: the card has stepped aside (a fighter's fight,
--- Hud.SetVitalsHidden; or another window's hide) and the rect is its empty slot (GetLayout().VitalsSlot): Cheer up! and Retreat sit in
--- it then (quick wins, win 4). The action cluster's keep-out (Hud.ClusterLayout) reads the same rect either way.
-function CheerUp.Layout()
+-- HudController.GetLayout(), nil when missing
+function CheerUp.HudLayout()
 	if Mods.HudCtl == nil then
 		Mods.HudCtl = optional(script.Parent, "HudController") or false
 	end
 	local hc = Mods.HudCtl
 	if not hc or type(hc.GetLayout) ~= "function" then
-		return nil, false
+		return nil
 	end
 	local ok, layout = pcall(hc.GetLayout)
-	if not ok or type(layout) ~= "table" then
+	return (ok and type(layout) == "table") and layout or nil
+end
+
+-- HudController's orders slot (GetLayout().OrdersSlot); nil when missing. The second value, hidden: the vitals card has stepped
+-- aside (a fighter's fight, Hud.SetVitalsHidden; or another window's hide), so Cheer up! and Retreat sit in the slot (quick
+-- wins, win 4). The action cluster's keep-out (Hud.ClusterLayout) reads the same rect either way.
+function CheerUp.Layout()
+	local layout = CheerUp.HudLayout()
+	if not layout then
 		return nil, false
 	end
-	local v = layout.Vitals or layout.VitalsSlot
+	local v = layout.OrdersSlot
 	if type(v) == "table" and tonumber(v.X) and tonumber(v.Y) and tonumber(v.W) and tonumber(v.H) then
-		return v, layout.Vitals == nil and layout.VitalsSlot ~= nil
+		return v, layout.Vitals == nil
 	end
 	return nil, false
 end
