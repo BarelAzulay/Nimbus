@@ -894,6 +894,11 @@ function checkMeshIdsStale(table, file) {
 		} catch (err) {
 			continue;
 		}
+		// a retired id (ring12): the key was re-baked as a NEW asset; its older ids stay with the published game and must not come back
+		if ((rec.previousAssetIds || []).includes(f.value.value) && rec.assetId !== f.value.value) {
+			report(f, "error", "mesh-ids-stale", "MeshIds.lua ships " + key + " = " + f.value.value + ", a retired id of that key (upload_state.json previousAssetIds): it was made for an older build");
+			continue;
+		}
 		const content = (man.match(/\bContentHash\s*=\s*"(\w+)"/) || [])[1];
 		const struct = (man.match(/\bStructureHash\s*=\s*"(\w+)"/) || [])[1];
 		const why = struct && rec.structureHash && struct !== rec.structureHash

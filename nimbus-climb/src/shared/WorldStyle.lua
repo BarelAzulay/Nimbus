@@ -58,7 +58,7 @@
 --   card is 15 (PetCard). Only the range changed: the cards
 --   keep their pixel size (no studs-scaled text, no distance fade). Far-read exceptions, kept on purpose: the arena forum's
 --   Return gate 110 (spec.TagRange: the forum's lone way home stands ~100 studs from the colosseum's main gate), the Storm
---   Altar TitleTag 150, the downed marker 250, the tutorial guide sign 4000, battle cards 140, RaidGateTag 120, the home
+--   Altar TitleTag 140, the downed marker 250, the tutorial guide sign 4000, battle cards 140, RaidGateTag 120, the home
 --   portal tag and the home tags 120 (HomePortalFx, HomeFx), the home nameplates (SpotService 80), the arena boards
 --   (ArenaBuilder TAG_RANGE 110).
 

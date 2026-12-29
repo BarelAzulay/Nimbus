@@ -1211,7 +1211,7 @@ local function titleTag(anchor)
 	gui.Size = UDim2.fromOffset(beamW, H)
 	gui.AlwaysOnTop = false
 	gui.LightInfluence = 0
-	gui.MaxDistance = 150
+	gui.MaxDistance = 140 -- (ring12) was 150: the island floats beside the plaza now, 144 studs from the title screen's camera
 	gui.ClipsDescendants = false
 	gui.Adornee = anchor
 	-- (look review r1, M4: 429 px was wider than a 390 px phone) the content sits in Root; the client fits it to each

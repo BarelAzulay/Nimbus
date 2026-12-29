@@ -973,8 +973,8 @@ local function serverScenarios()
 			reach:case(groundAt(p, 3) ~= nil, "angle " .. a)
 		end
 		reach:report()
-		-- 16 spots on r 340 +- 30
-		local ring = T.tally("16 spots on r " .. L.SpotRingRadius .. " +- 30")
+		-- the spots on the ring +- 30
+		local ring = T.tally(L.SpotCount .. " spots on r " .. L.SpotRingRadius .. " +- 30")
 		local nSpots = 0
 		for i, sp in ipairs(info.Spots or {}) do
 			nSpots = nSpots + 1
@@ -1418,8 +1418,9 @@ local function serverScenarios()
 				AB.FreePocket(i)
 			end
 		end
-		-- 16 Sky Castle plots and 8 dungeon runs as their budgets (stand-ins until the W3 gate builds real ones)
-		local plots = 16 * 950
+		-- a Sky Castle plot per home and 8 dungeon runs as their budgets (stand-ins until the W3 gate builds real ones)
+		local homes = M["shared/Config"].Lobby.SpotCount
+		local plots = homes * 950
 		local runs = 8 * 950
 		local course = 0
 		for _, f in ipairs(K.courseFolders and K.courseFolders() or {}) do
@@ -1427,7 +1428,7 @@ local function serverScenarios()
 		end
 		local lobbyN, npcN, arenaN = count(lobby), count(npcs), count(arena)
 		local total = lobbyN + npcN + arenaN + plots + runs + pockets + course
-		T.info(string.format("*client total: lobby %d + NPCs %d + arena %d + 16 plots %d + 8 runs %d + 2 pockets %d + an obby course %d = %d", lobbyN, npcN, arenaN, plots, runs, pockets, course, total))
+		T.info(string.format("*client total: lobby %d + NPCs %d + arena %d + %d plots %d + 8 runs %d + 2 pockets %d + an obby course %d = %d", lobbyN, npcN, arenaN, homes, plots, runs, pockets, course, total))
 		T.check(total <= 45000, "the client holds <= 45,000 BaseParts in the worst case (10.3)", total .. " parts")
 		K.flushErrors("p5world_client_total")
 	end)

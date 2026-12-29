@@ -193,6 +193,22 @@ local function serverScenarios()
 				end
 			end
 		end
+		-- (ring12) a home builds its showcase tag when it is claimed, so claim them all: without this the census saw the tags only
+		-- when an earlier scenario happened to leave some
+		local SS, made = K.mod("SpotService"), {}
+		local function freeHome()
+			for i = 1, lobby.SpotCount do
+				if SS.GetOwner(i) == nil then
+					return i
+				end
+			end
+			return nil
+		end
+		while freeHome() and #made < lobby.SpotCount do
+			local p = K.freshPlayers(1, "Orbit")[1]
+			made[#made + 1] = p
+			SS.Claim(p, freeHome())
+		end
 		local hide = {}
 		for _, name in ipairs(type(cfg.HideCards) == "table" and cfg.HideCards or {}) do
 			hide[name] = true
@@ -211,14 +227,18 @@ local function serverScenarios()
 		end
 		-- every card, the ones off right now too (an owner may switch one on while the menu is up: a home's showcase tag)
 		local total, inRange, shown = 0, {}, {}
+		local tags = 0
 		for _, b in ipairs(workspace:GetDescendants()) do
 			if b:IsA("BillboardGui") then
 				total = total + 1
 				local p = at(b)
 				local range = b.MaxDistance
 				local near = math.huge
+				-- (a showcase tag floats over its pet, and pets differ in height: at any height it stays out of range)
+				local flat = b.Name == "ShowcaseTag"
+				tags = tags + (flat and 1 or 0)
 				for _, q in ipairs(p and orbit or {}) do
-					near = math.min(near, (q - p).Magnitude)
+					near = math.min(near, flat and Vector3.new(q.X - p.X, 0, q.Z - p.Z).Magnitude or (q - p).Magnitude)
 				end
 				if p and (range <= 0 or near <= range) then
 					local line = string.format("%s %.0f/%s (%s%s)", b.Name, near, tostring(range), b.Parent and b.Parent.Name or "?", b.Enabled and "" or ", off now")
@@ -251,7 +271,10 @@ local function serverScenarios()
 		table.sort(inRange)
 		T.info("p5menu orbit: world BillboardGuis in range of the title screen's orbit (name nearest/MaxDistance)", #inRange .. " of " .. total .. ": " .. table.concat(inRange, ", "))
 		T.check(total > 0, "p5menu orbit: (setup) the built lobby has world BillboardGuis", tostring(total))
+		T.check(tags >= lobby.SpotCount, "p5menu orbit: (setup) every home has its showcase tag", tags .. " of " .. lobby.SpotCount)
 		T.check(#shown == 0, "p5menu orbit: every world card in range of the title screen's camera orbit is one the menu hides (Config.MainMenu.HideCards)", table.concat(shown, ", "))
+		K.removePlayers(made)
+		K.advance(2)
 		K.flushErrors("p5menu_orbit_cards")
 	end)
 

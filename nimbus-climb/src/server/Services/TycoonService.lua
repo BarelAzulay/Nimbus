@@ -2555,8 +2555,8 @@ function Portal.openFor(player, dest)
 			target = okS and suggested or nil
 		end
 		if not target then
-			toastOnce(player, "Every home is taken right now.", "bad")
-			return false, "Every home is taken right now."
+			toastOnce(player, Config.Lobby.SpotsFullText, "bad")
+			return false, Config.Lobby.SpotsFullText
 		end
 	end
 	if not cooldown(player, "GoHome", Portal.COOLDOWN) then
@@ -2603,7 +2603,7 @@ function Portal.enter(player)
 	Portal.close(player)
 	if not ok or moved ~= true then
 		if not hadHome then
-			toastOnce(player, "Every home is taken right now.", "bad")
+			toastOnce(player, Config.Lobby.SpotsFullText, "bad")
 		end
 		return false
 	end

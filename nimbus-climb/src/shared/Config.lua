@@ -195,16 +195,24 @@ Config.Lobby = {
 	GateArcRadius = 118, -- the six gates stand on this arc (replaces PortalRingRadius 88); pad centres at r 104
 	GateStep = 14.5, -- degrees between gates (29.8 studs)
 	GateFacing = 90, -- degrees: the arc's middle (+Z); the spawn looks this way
-	SpotRingRadius = 340, -- was 300: the player home plots stand on this ring (spoke bridges stay 130 studs)
-	SpotCount = 16, -- one saved spot per player; set the place's Max Players to <= this
+	-- (ring12, owner decisions 77 and 80, 2026-12-27: map B) 12 homes, one every 30 degrees, on a ring of 300; it was 16 on
+	-- 340. A saved SpotIndex over SpotCount loses only its "last home" hint (DataService). The homes, streets, bridges, gardens,
+	-- the Altar and the Arena all follow these two numbers (LobbyBuilder computeLayout); the baked meshes do not: see
+	-- LobbyBuilder's LayoutSig note before changing them
+	SpotRingRadius = 300, -- the player home plots stand on this ring
+	SpotCount = 12, -- one saved spot per player; set the place's Max Players to <= this
+	SpotsFullText = "Every home is taken right now. One opens when a player leaves.", -- to a player with no home on a full server (SpotService, TycoonService)
 	PlotSize = 72, -- flat square buildable area (studs) of each home plot (read by TycoonCatalog)
 	ShopOffset = Vector3.new(0, 0, -196), -- shop island centre relative to Origin (was -150)
 	KillY = 100, -- fall below this -> teleport back to the plaza
-	ZoneRadius = 286, -- the lobby zone (Config.InLobbyZone): the plaza, the shop and garden islands and the spoke bridges, up to the ring street's inner edge
+	-- ZoneRadius (set below, from the ring): the lobby zone (Config.InLobbyZone): the plaza, the shop and garden islands and the
+	-- spoke bridges, up to the ring street's inner edge
 	ZoneBand = 80, -- studs above / below Origin that still count as the lobby zone
 	ZoneAltarAttr = "AltarIslandAt", -- Workspace attribute (Vector3, StormAltar.Build): the Altar island sits inside ZoneRadius ...
 	ZoneAltarReach = 32, -- ... so this many studs around it, and around its bridge out to the street, are not the lobby
 }
+-- (ring12) half a plot + the 4-stud verge + the 14-stud street in front of it (LobbyBuilder G.StreetR - G.StreetW / 2): 246
+Config.Lobby.ZoneRadius = Config.Lobby.SpotRingRadius - Config.Lobby.PlotSize / 2 - 18
 
 -- True when a position is in the lobby proper: never a home plot, the ring street, the Arena island or a match course (they
 -- lie outside ZoneRadius), nor the Altar island and its bridge (the hole around ZoneAltarAttr, read live: it replicates).
@@ -359,7 +367,8 @@ Config.Course = {
 		StormBase = 7,
 		-- kit-b clouds wave (owner's call 2026-11-13: trim far clouds on phones / Low, the 300k triangle budget stays):
 		-- each course tags PhoneTrim of its far clouds (the heaviest keys first, the smaller one on a tie) PhoneTrimTag,
-		-- and more while its cloud set still tops PhoneRoom (300,000 less the 151,554 of 16 players x 3 pets,
+		-- and more while its cloud set still tops PhoneRoom (300,000 less the 151,554 of 16 players x 3 pets:
+		-- a full server until ring12; with today's 12 it only errs on the light side,
 		-- tools/mesh_budget.py), then sea clouds once every far one is (3 of 125 probed courses, all Saint, went past 4;
 		-- the heaviest trimmed 17 far + 1 sea); client GraphicsQuality parks them on a touch-only device (Low parks every
 		-- NC_Detail cloud anyway). Desktop High keeps them all.

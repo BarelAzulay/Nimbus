@@ -4052,7 +4052,7 @@ local function inLobbyWorld(pos)
 		return false
 	end
 	local dx, dz = pos.X - L.Origin.X, pos.Z - L.Origin.Z
-	local reach = (L.SpotRingRadius or 340) + (L.PlotSize or 72)
+	local reach = (L.SpotRingRadius or 300) + (L.PlotSize or 72)
 	return dx * dx + dz * dz <= reach * reach and math.abs(pos.Y - L.Origin.Y) <= (L.ZoneBand or 80)
 end
 

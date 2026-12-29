@@ -2,16 +2,16 @@
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 15, 45.915, 278.2 },
+			Pos = { 4, 27.756, 61.2 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 17, -0.3, 19 },
-		Min = { -17, -2.3, -19 },
-		Size = { 34, 2, 38 },
+		Max = { 19, -0.3, 1 },
+		Min = { 3, -2.3, -9 },
+		Size = { 16, 2, 10 },
 	},
-	ContentHash = "5d777f4dc1fd5fadeb76f3252ed4105d",
+	ContentHash = "f8b88585b8655ee2d54bcec7218a6293",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -25,19 +25,19 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, -1.3, 0 },
+			Center = { 11, -1.3, -4 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 34, 2, 38 },
-			Tris = 180,
+			Size = { 16, 2, 10 },
+			Tris = 48,
 		},
 	},
 	Rig = "",
-	StructureHash = "cf8ad71e5ffc17e7612344f30efa0c96",
-	Tris = 180,
+	StructureHash = "c68b1a19d1912f2fbbd5a226dad52494",
+	Tris = 48,
 	VoxelStuds = 0.25,
 }

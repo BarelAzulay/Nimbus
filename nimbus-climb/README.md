@@ -226,7 +226,7 @@ Pet Garden, food is berries now, and the Trials made way for the Dungeon (see
 
 ## What's new in phase 2: tycoon homes
 
-- **Claim a home.** The 16 plots on the outer ring are classic Roblox tycoons now: walk up to a free gate and
+- **Claim a home.** The 12 plots on the outer ring are classic Roblox tycoons now: walk up to a free gate and
   press **E**. Your build is saved with your profile and comes back on whichever plot you claim next time.
 - **Build it up.** The **My Home** window builds everything, step by step: the money makers, a **Pet Garden**, a
   **Vault**, your **House** (Cottage, Villa, Manor, Sky Castle: a new house every 10 Home Levels) and decor. (It began
@@ -270,7 +270,7 @@ Pet Garden, food is berries now, and the Trials made way for the Dungeon (see
   name tags in the world that keep the same size on screen when you zoom out.
 - **Portal lock-in.** Once you step on a portal pad you stay in the party until launch; the big red **Leave**
   button is the only way out, and friends outside see the countdown right on the gate.
-- **Home plots.** The 16 player spots are now big fenced home plots, which phase 2 turns into tycoon homes.
+- **Home plots.** The 12 player spots are now big fenced home plots, which phase 2 turns into tycoon homes.
 - **Developer tools for the owner** (see [Developer tools](#developer-tools-owner-only)): a DEV panel and chat
   commands to get every pet, add tokens, Cash or Gems, replay the tutorial or reset your data while testing.
 
@@ -298,9 +298,10 @@ or the VS Code "Rojo" extension are the easy ways to get it).
 
 **Place settings that matter**
 
-- **Max Players: 16 or less** (a place setting, in Studio's Game Settings or the place's settings on the Creator
-  Hub). The village has exactly 16 home plots (`Config.Lobby.SpotCount`); a 17th player would still play but
-  could not claim a home until a plot frees up.
+- **Max Players: 12 or less** (a place setting, in Studio's Game Settings or the place's settings on the Creator
+  Hub). The village has exactly 12 home plots (`Config.Lobby.SpotCount`; it was 16 until December 2026, so an older
+  place still says 16: lower it when you publish this build). A 13th player would still play, but reads "Every home is
+  taken right now. One opens when a player leaves." and cannot claim a home until then.
 - **Saving needs a published place.** Tokens, Cash, Gems, pets (with their levels, evolutions, trained skills,
   Golden / Rainbow copies and hybrids), berries, items, stats, your home build and the coins on your lawn,
   your battle teams, trophies, Dungeon floors, your Champion Ring record and Boss Raid pets, Pet Index progress, your
@@ -441,7 +442,7 @@ ends it (it asks first). Your step is saved, so the tutorial continues where you
 - **Benches you can sit on.** Walk up to a lawn or garden bench and press **E** ("Sit"); two players fit on each
   bench, and jumping stands you up. While you sit, your pets lie down on the ground in front of you and get up
   again when you stand.
-- **The 16 home plots** on the big outer ring (see [Tycoon homes](#tycoon-homes)).
+- **The 12 home plots**, numbered 1 to 12, on the outer ring (see [Tycoon homes](#tycoon-homes)).
 - **The Battle Arena** on its own cloud island beyond the homes, reached by its gate in the Gate Court or by a stone
   bridge from the village street (see [Pet battles](#pet-battles)).
 - **The Sage Dragon** in the sky above it all, under a painted pink-purple sky with stars.
@@ -500,7 +501,7 @@ card is short of room, the "Back to lobby" countdown steps aside while the butto
 
 ## Tycoon homes
 
-The 16 home plots on the village's outer ring are classic Roblox tycoons: claim one at its gate, then build it
+The 12 home plots on the village's outer ring are classic Roblox tycoons: claim one at its gate, then build it
 up station by station in the **My Home** window until a Sky Castle stands on it, and prestige for a star. Since phase 4 **your pets make the money**,
 and since phase 5 they roam your yard: they eat at the Food Bowl of your Pet Garden and poop **Cloud Cash**. What is
 saved is **your home build**, not a plot number: it is rebuilt on whichever plot you claim. All the numbers below live
@@ -1973,7 +1974,7 @@ The script exits non-zero if anything fails and runs three steps:
    offline coins), the Food Machine, EVOLVE and the evolved looks, the Training Place, the home portal, the Fusion
    Machine, Gems (receipts granted once, the policy check, the gem and Secret roulettes), pet battles (the fighter
    and helper engine, every command and its refusals, the leash, duels with their anti-farming rules, Boss Raids with
-   up to 16 players, the Champion Ring, events, teams of 3), the Dungeon (parties, runs, loot paid once, every way a
+   up to 8 players a fight, the Champion Ring, events, teams of 3), the Dungeon (parties, runs, loot paid once, every way a
    run ends), the Gate Court and the art rules, the loading screen, the main menu and its server-held spawn,
    settings, the battle HUD and every window on desktop and phone sizes (the window rule: no window covers more than
    60 % of the screen), the pet cards and the follow formation, end-to-end runs of new and old players, and even this

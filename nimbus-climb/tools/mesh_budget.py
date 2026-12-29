@@ -6,15 +6,15 @@
 
 Reads src/shared/MeshManifests/<key>.lua (Tris + Parts) and blender/meshes.json.  A scene says how many copies of
 what are in view:
-    {"name": "lobby16", "budget": {"tris": 300000, "parts": 400},
+    {"name": "lobby12", "budget": {"tris": 300000, "parts": 400},
      "pets": {"High": 3, "Low": 45},          # pet sets (body + wings + accessory), the heaviest built set per LOD
      "petClasses": ["pets"],                  # catalogs whose sets count as pet sets (default: pets; never bosses)
      "keys": {"gate_obby": 1, "cloud_big_1": 12},   # placements of world keys (missing keys are listed, not counted)
      "include": [{"scene": "docs/phase6/review/home/plot_scene.json", "count": 4}]}   # other scenes' keys x count
-The default scene is the contract's worst case: 16 players x 3 pets in the lobby (own 3 pets High, 45 others Low)
-plus every gate / lobby key built so far once, plus the home plots a phone sees from the plaza (the 16 plots stand
-on the 340-stud spot ring: a ~90 degree view takes in a quarter of it = 4 max-tier plots; the line "all 16 plots"
-gives the whole ring).  MeshParts approximate draw calls (one per part and material).
+The default scene is the contract's worst case: every player of a full server (Config.Lobby.SpotCount = 12) x 3 pets in
+the lobby (own 3 pets High, the others Low) plus every gate / lobby key built so far once, plus the home plots a phone
+sees from the plaza (12 plots on the 300-stud spot ring; the contract keeps 4 max-tier plots in the view, one more than
+the quarter ring of a ~90 degree view; the line "every plot" gives the whole ring).  MeshParts approximate draw calls (one per part and material).
 --check exits 1 when the scene is over its budget.
 
 Plot LOD (perf-plots, Phase 6 W3): the default run also prints the busiest views with the client plot LOD that
@@ -22,7 +22,7 @@ src/client/Controllers/HomeFx.lua applies (LOD_* below mirror its K.LOD_*; tools
 a plot closer than LOD_HIGH studs to the camera shows every High key; a "Low" plot shows every mesh on its `<key>_low`
 key (the High key while no _low key exists); a "Far" plot (>= LOD_FAR) shows only the landmarks (house + the lobby's
 plot base, prop_plot, one per plot) on _low keys, stations and decor hidden.  Two views: the contract's
-(4 plots seen from the plaza centre, 340 studs) and the worst phone view sampled over the plaza (a 70-degree vertical
+(4 plots seen from the plaza centre, one ring radius away) and the worst phone view sampled over the plaza (a 70-degree vertical
 FOV at 19.5:9 = 113 degrees across, the camera 13 studs behind a player anywhere on the plaza, any yaw).  Each is shown
 before the rule, with the rule on today's keys, and with the rule plus the requested _low keys (real manifests when
 they exist, else docs/phase6/review/home/low_keys_estimate.json, measured with the kit in a scratch run).
@@ -55,9 +55,21 @@ LOD_LEVEL = {"High": {"landmark": "High", "station": "High", "decor": "High"},
 PHONE_VFOV, PHONE_ASPECT, CAM_BACK, PLOT_RADIUS = 70.0, 19.5 / 9.0, 13.0, 50.0
 # [perf-plots] proposed part budget for contract 6.5 (see part_budget()): MeshParts in view and distinct mesh batches
 PART_BUDGET = {"instances": 3000, "batches": 700}
-PLOTS_IN_VIEW = 4  # of Config.Lobby.SpotCount = 16 on the spot ring (a quarter of the ring in a phone view)
-DEFAULT_SCENE = {"name": "lobby16 (16 players x 3 pets, phone)", "budget": {"tris": 300000, "parts": 400},
-                 "pets": {"High": 3, "Low": 45}, "petClasses": ["pets"], "keys": {},
+PLOTS_IN_VIEW = 4  # of the Config.Lobby.SpotCount plots on the spot ring (the contract's phone view)
+
+
+def config_number(name, default):
+    try:
+        txt = open(os.path.join(ROOT, "src", "shared", "Config.lua"), encoding="utf-8").read()
+        m = re.search(r"\b%s = ([0-9.]+)" % name, txt)
+        return float(m.group(1)) if m else default
+    except OSError:
+        return default
+
+
+HOMES = int(config_number("SpotCount", 12))  # one home per player: also the most players of a server
+DEFAULT_SCENE = {"name": "lobby%d (%d players x 3 pets, phone)" % (HOMES, HOMES), "budget": {"tris": 300000, "parts": 400},
+                 "pets": {"High": 3, "Low": 3 * (HOMES - 1)}, "petClasses": ["pets"], "keys": {},
                  "worldClasses": ["gates", "lobby"], "include": [{"scene": PLOT_SCENE, "count": PLOTS_IN_VIEW}]}
 
 
@@ -189,19 +201,10 @@ def plot_cost(tier, mans, est=None):
     return tris, parts, missing
 
 
-def config_number(name, default):
-    try:
-        txt = open(os.path.join(ROOT, "src", "shared", "Config.lua"), encoding="utf-8").read()
-        m = re.search(r"\b%s = ([0-9.]+)" % name, txt)
-        return float(m.group(1)) if m else default
-    except OSError:
-        return default
-
-
 def plaza_views():
     """every sampled phone view on the plaza: (player radius, yaw degrees, sorted plot distances in view)"""
     import math
-    ring, count, plaza = config_number("SpotRingRadius", 340), int(config_number("SpotCount", 16)), config_number("PlazaRadius", 150)
+    ring, count, plaza = config_number("SpotRingRadius", 300), HOMES, config_number("PlazaRadius", 150)
     half = math.atan(math.tan(math.radians(PHONE_VFOV / 2)) * PHONE_ASPECT)
     views = []
     for r in range(0, int(plaza) + 1, 10):
@@ -210,7 +213,7 @@ def plaza_views():
             cx, cz = r - CAM_BACK * math.cos(ya), -CAM_BACK * math.sin(ya)
             ds = []
             for i in range(count):
-                t = 2 * math.pi * i / count + 0.1
+                t = 2 * math.pi * (i + 0.5) / count  # LobbyBuilder computeLayout: home i + 1
                 dx, dz = ring * math.cos(t) - cx, ring * math.sin(t) - cz
                 d = math.hypot(dx, dz)
                 off = abs((math.atan2(dz, dx) - ya + math.pi) % (2 * math.pi) - math.pi)
@@ -272,7 +275,7 @@ def lod_report(mans):
     if missing_low:
         print("  _low keys not built yet (requested; their High key stays until then):", ", ".join(sorted(missing_low)))
     views = plaza_views()
-    contract = [config_number("SpotRingRadius", 340)] * PLOTS_IN_VIEW
+    contract = [config_number("SpotRingRadius", 300)] * PLOTS_IN_VIEW
     worst_n = max(views, key=lambda v: (len(v[2]), -v[2][0] if v[2] else 0))
     # the worst view after the rule: the most triangles with the requested keys
     worst_t = max(views, key=lambda v: scene_with_plots(mans, v[2], "requested", est)[0])
@@ -302,7 +305,7 @@ def lod_report(mans):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--scene", help="scene JSON (default: the 16-player lobby)")
+    ap.add_argument("--scene", help="scene JSON (default: the lobby of a full server)")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--keys", action="store_true", help="also print every key")
     ap.add_argument("--lod-check", action="store_true", help="exit 1 when the contract view with the plot LOD and the"
@@ -325,9 +328,9 @@ def main():
         print("  not built yet (not counted):", ", ".join(missing))
     if not a.scene:
         # the whole spot ring and the evolved worst case, for reference (not part of the default scene's check)
-        ring = dict(DEFAULT_SCENE, include=[{"scene": PLOT_SCENE, "count": 16}])
+        ring = dict(DEFAULT_SCENE, include=[{"scene": PLOT_SCENE, "count": HOMES}])
         evo = dict(DEFAULT_SCENE, petClasses=["evolved"])
-        for label, sc in (("all 16 plots in view", ring), ("every pet a second evolution (evolved sets)", evo)):
+        for label, sc in (("every plot in view", ring), ("every pet a second evolution (evolved sets)", evo)):
             _, t2, p2, _ = scene_total(sc, mans)
             print("  %-52s %8d tris %5d parts" % ("(if " + label + ")", t2, p2))
     if not a.scene:

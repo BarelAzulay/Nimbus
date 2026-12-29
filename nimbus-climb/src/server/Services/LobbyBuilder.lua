@@ -137,7 +137,7 @@ local LAWN = 0.4 -- the lawn layer's top sits this far under TOP (paths 0, borde
 local OX, OZ = ORIGIN.X, ORIGIN.Z
 local PLAZA_R = (LOBBY.PlazaRadius or 110) + 6 -- walkable radius of the plaza ground
 local SPOT_R = LOBBY.SpotRingRadius or 300
-local SPOT_COUNT = math.max(1, LOBBY.SpotCount or 16)
+local SPOT_COUNT = math.max(1, LOBBY.SpotCount or 12)
 local PLOT = LOBBY.PlotSize or 72
 local SEED = 20261009
 local MAT = Enum.Material
@@ -191,7 +191,7 @@ G.JunctionX = G.StreetR * math.tan(math.rad(G.HalfStep)) -- plot-local x of the 
 G.StreetExt = (G.StreetW / 2) * math.tan(math.rad(G.HalfStep)) + 0.8 -- overlap past the junction
 G.SpokeEndR = (G.StreetR - G.StreetW / 2) / math.cos(math.rad(G.HalfStep)) + 2.4
 G.SpokeW = 10
-G.GardenR = (PLAZA_R + G.StreetR - G.StreetW / 2) / 2 -- garden island centres, halfway between the plaza and the street (221)
+G.GardenR = (PLAZA_R + G.StreetR - G.StreetW / 2) / 2 -- garden island centres, halfway between the plaza and the street (201)
 G.GardenSize = 22 -- garden island radius
 G.ArenaBridgeW = 12 -- Phase 3: the arena bridge (ArenaBuilder) leaves the street through a gap this wide + 1.6
 -- lobby shop (spec 5.9; spot C, the owner's pick, spec 16.2): the Sky Trove on the plaza lawn (polar degrees, radius,
@@ -2023,11 +2023,22 @@ local function buildPlazaBody(f, L)
 		gaps[#gaps + 1] = a % 360
 	end
 	table.sort(gaps)
+	-- (ring12) the islands that float close outside the rim (the gardens, the Altar): the puffs that face one stay low and tucked
+	-- in, so there is open sky between the two clouds
+	local close = {}
+	for _, spec in ipairs(L.Gardens) do
+		close[#close + 1] = spec.Angle
+	end
+	close[#close + 1] = L.AltarAngle
 	local function addRim(adeg)
 		local a = math.rad(adeg)
 		local rr = R + rng:Float(-1, 1.5)
 		local s = rng:Float(8.5, 11)
-		rim[#rim + 1] = { math.cos(a) * rr, rng:Float(-1, 1.5), math.sin(a) * rr, s, s * 0.62, s }
+		local y, h = rng:Float(-1, 1.5), s * 0.62
+		if nearAny(adeg, close, 14) then
+			rr, s, y, h = R - 2, 7.5, -0.5, 3.4
+		end
+		rim[#rim + 1] = { math.cos(a) * rr, y, math.sin(a) * rr, s, h, s }
 	end
 	if #gaps == 0 then
 		gaps[1] = 0
@@ -4087,7 +4098,7 @@ local function plotTemplate()
 		for _, h in ipairs(hang) do
 			puffs[#puffs + 1] = h
 		end
-		-- 6-stud voxels: the island is cloned 16 times, so its body must stay cheap (~56 parts)
+		-- 6-stud voxels: the island is cloned once per home (12), so its body must stay cheap (~56 parts)
 		VX.CloudModel({
 			V = 6,
 			Tiers = {
@@ -4425,8 +4436,8 @@ local function fallbackSpot(parent, index, angle)
 	}
 end
 
--- Rope rail with end posts along a straight edge (a, b = ground points).
-local function rail(parent, a, b, height)
+-- Rope rail with end posts along a straight edge (a, b = ground points). openEnd: no post at b (the next rail has one there).
+local function rail(parent, a, b, height, openEnd)
 	height = height or 2.8
 	local m = newModel(parent, "Rail")
 	local dir = b - a
@@ -4435,9 +4446,11 @@ local function rail(parent, a, b, height)
 		return m
 	end
 	local posts = math.max(2, math.floor(len / 30) + 1)
-	for i = 0, posts - 1 do
+	-- (ring12) the posts turn with their rail: when they kept one world direction, one baked mesh could not fit every bridge exactly
+	local turn = CFrame.lookAt(Vector3.zero, dir).Rotation
+	for i = 0, openEnd and posts - 2 or posts - 1 do
 		local p = a + dir * (i / (posts - 1))
-		box(m, "RailPost", CFrame.new(p + Vector3.new(0, height / 2, 0)), Vector3.new(0.6, height, 0.6), C.PlankDark, { Collide = true })
+		box(m, "RailPost", CFrame.new(p + Vector3.new(0, height / 2, 0)) * turn, Vector3.new(0.6, height, 0.6), C.PlankDark, { Collide = true })
 	end
 	local mid = (a + b) * 0.5 + Vector3.new(0, height - 0.4, 0)
 	box(m, "RailRope", CFrame.lookAt(mid, mid + dir), Vector3.new(0.3, 0.3, len), C.Plank, { Collide = true, Shadow = false })
@@ -4476,8 +4489,9 @@ local function woodBridge(parent, name, a, b, width, opts)
 	end
 	for _, t in ipairs(opts.Puffs or {}) do
 		-- the puff's highest voxels reach 3 studs over its anchor: anchored 4 under the deck top, it touches the
-		-- underside of the 1-stud planks and nothing pokes through
-		place(Props.Puff(opts.PuffSize or "M"), CFrame.new(a + dir * t - Vector3.new(0, 4, 0)) * CFrame.Angles(0, t * 7, 0), m, "BridgePuff")
+		-- underside of the 1-stud planks and nothing pokes through. (ring12) It turns with its bridge: when it kept one world
+		-- direction, only the bridge that was baked matched the deck mesh's LayoutSig and the others stayed plain blocks
+		place(Props.Puff(opts.PuffSize or "M"), CFrame.new(a + dir * t - Vector3.new(0, 4, 0)) * cf.Rotation * CFrame.Angles(0, t * 7, 0), m, "BridgePuff")
 	end
 	if opts.MeshKey then -- Phase 6 (LayoutSig); the puff under it is dressed on its own (its parts are kept)
 		Mesh.tag(m, opts.MeshKey, cf, nil, Mesh.CloudParts)
@@ -4510,9 +4524,12 @@ local function buildRoads(root, L)
 				box(jf, "Plank", plotCF * CFrame.new(x, -0.5 + lift, G.StreetZ), Vector3.new(pw, 1, sw), (i % 2 == 0) and C.PlankLight or C.Plank, { Collide = true, Shadow = false })
 			end
 		end
-		-- one straight rail per side across both halves: outer always, inner unless a bridge docks here
+		-- one rail per side along the deck's edge, round its corner: outer always, inner unless a bridge docks here. (ring12: they
+		-- ran straight from plot to plot; with 12 homes the corner is 7 studs deep, so the inner rail hung over open sky with
+		-- a hole before it and the outer one cut the walkway in half)
 		local plotA = faceCentre(polar(a - G.HalfStep, SPOT_R, TOP))
 		local plotB = faceCentre(polar(a + G.HalfStep, SPOT_R, TOP))
+		local cosHalf = math.cos(math.rad(G.HalfStep))
 		local sides = { G.StreetZ + sw / 2 - 0.9 }
 		if not open then
 			sides[2] = G.StreetZ - sw / 2 + 0.9
@@ -4520,16 +4537,26 @@ local function buildRoads(root, L)
 		for k, z in ipairs(sides) do
 			local pA = (plotA * CFrame.new(-ix - 0.8, 0, z)).Position
 			local pB = (plotB * CFrame.new(ix + 0.8, 0, z)).Position
+			pA, pB = Vector3.new(pA.X, TOP, pA.Z), Vector3.new(pB.X, TOP, pB.Z)
+			local corner = polar(a, (SPOT_R + z) / cosHalf, TOP)
 			if k == 1 and info.Arena then
 				-- Phase 3: the outer rail opens around the junction's ray for the arena bridge (ArenaBuilder)
-				local mid = (pA + pB) * 0.5
-				local u = Vector3.new(pB.X - pA.X, 0, pB.Z - pA.Z).Unit
-				local keep = G.ArenaBridgeW / 2 + 0.8
-				local q0, q1 = mid - u * keep, mid + u * keep
-				rail(jf, Vector3.new(pA.X, TOP, pA.Z), Vector3.new(q0.X, TOP, q0.Z))
-				rail(jf, Vector3.new(q1.X, TOP, q1.Z), Vector3.new(pB.X, TOP, pB.Z))
+				local keep = (G.ArenaBridgeW / 2 + 0.8) / cosHalf
+				rail(jf, pA, corner + (pA - corner).Unit * keep)
+				rail(jf, corner + (pB - corner).Unit * keep, pB)
+				-- (ring12) on each side the rope runs on from the rail's last post to the bridge's arch pillar (ArenaBuilder buildBridge:
+				-- 1.6 studs beside the deck, 2.4 past the dock): 3.8 studs of the street's edge lay open there
+				local toArena = CFrame.lookAt(corner, polar(a, SPOT_R, TOP))
+				local ahead = (G.StreetR + sw / 2 - SPOT_R - z) / cosHalf + 1.38
+				for _, p in ipairs({ pA, pB }) do
+					local q = corner + (p - corner).Unit * keep + Vector3.new(0, 2.4, 0)
+					local s = (toArena:PointToObjectSpace(p).X < 0) and -1 or 1
+					local pillar = (toArena * CFrame.new(s * (G.ArenaBridgeW / 2 + 1.35), 2.4, -ahead)).Position
+					box(jf, "RailTie", CFrame.lookAt((q + pillar) * 0.5, pillar), Vector3.new(0.3, 0.3, (pillar - q).Magnitude), C.Plank, { Collide = true, Shadow = false })
+				end
 			else
-				rail(jf, Vector3.new(pA.X, TOP, pA.Z), Vector3.new(pB.X, TOP, pB.Z))
+				rail(jf, pA, corner, nil, true)
+				rail(jf, corner, pB)
 			end
 		end
 		if open then
@@ -4635,7 +4662,11 @@ local function buildGarden(parent, spec, L)
 		local deg = (i - 1) * 60 + a + 180 + rng:Float(-6, 6)
 		if angleDiff(deg, a) > 30 then
 			local s = rng:Float(8, 9.5)
-			rim[#rim + 1] = { math.cos(math.rad(deg)) * (R + 1.5), rng:Float(-1.5, 0), math.sin(math.rad(deg)) * (R + 1.5), s, s * 0.62, s }
+			local rr = R + 1.5
+			if angleDiff(deg, a + 180) < 45 then
+				s, rr = 7.5, R - 1 -- (ring12) the side that faces the plaza: tucked in, clear of the plaza's own cloud
+			end
+			rim[#rim + 1] = { math.cos(math.rad(deg)) * rr, rng:Float(-1.5, 0), math.sin(math.rad(deg)) * rr, s, s * 0.62, s }
 		end
 	end
 	for i = 1, 3 do

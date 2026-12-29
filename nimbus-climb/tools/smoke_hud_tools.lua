@@ -364,8 +364,10 @@ local function serverScenarios()
 		end
 		local shop = O + Config.Lobby.ShopOffset + up
 		T.check(inZone(shop), "hudtools zone: the shop island is in the zone")
-		for _, r in ipairs({ Config.Lobby.PlazaRadius, 221, 280 }) do
-			T.check(inZone(O + Vector3.new(r, 3, 0)), "hudtools zone: " .. r .. " studs out (the plaza's rim, the garden islands, the spoke bridges) is in the zone")
+		-- (ring12) along the spoke bridge at 330 degrees: the Altar floats at 0 now, where this line used to run
+		local spoke = Vector3.new(math.cos(math.rad(330)), 0, math.sin(math.rad(330)))
+		for _, r in ipairs({ Config.Lobby.PlazaRadius, 201, Config.Lobby.ZoneRadius - 6 }) do
+			T.check(inZone(O + spoke * r + Vector3.new(0, 3, 0)), "hudtools zone: " .. r .. " studs out (the plaza's rim, the garden islands, the spoke bridges) is in the zone")
 		end
 		T.check(not inZone(O + Vector3.new(0, 120, 0)) and not inZone(O + Vector3.new(0, -120, 0)), "hudtools zone: far above or below the plaza is not")
 		T.check(not inZone(Vector3.new(0 / 0, 0, 0)) and not inZone(nil) and not inZone("plaza"), "hudtools zone: junk is not in the zone")
@@ -1052,9 +1054,9 @@ local function clientScenarios()
 		drainsAt("past the homes (the Arena island)", O + Vector3.new(Config.Lobby.SpotRingRadius + 110, 3, 0))
 		local altarAttr = Config.Lobby.ZoneAltarAttr
 		local savedAltar = workspace:GetAttribute(altarAttr)
-		workspace:SetAttribute(altarAttr, O + Vector3.new(-221, 0, 0))
-		drainsAt("on the Altar island (inside the zone's radius, its hole)", O + Vector3.new(-221, 3, 0))
-		drainsAt("on the Altar island's bridge", O + Vector3.new(-270, 3, 4))
+		workspace:SetAttribute(altarAttr, O + Vector3.new(-201, 0, 0))
+		drainsAt("on the Altar island (inside the zone's radius, its hole)", O + Vector3.new(-201, 3, 0))
+		drainsAt("on the Altar island's bridge", O + Vector3.new(-240, 3, 4))
 		workspace:SetAttribute(altarAttr, savedAltar)
 		drainsAt("far from the lobby (an obby course)", Config.Match.ArenaOrigin + Vector3.new(0, 3, 0))
 

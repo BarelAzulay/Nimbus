@@ -3525,7 +3525,8 @@ end
 --                        same layout, else the High key stays); a neighbour's plot seen from your own yard
 --   Far (>= K.LOD_FAR)   only the landmarks (house, plot base) on their _low keys; every station and the decor (fence,
 --                        fountain, podium, Garden bed pieces) hidden with their kept glow Parts: every plot seen from
---                        the lobby plaza is Far (the nearest is ~175 studs from a camera on the plaza edge)
+--                        the middle of the plaza is Far. (ring12: the homes stand 40 studs nearer, so at the plaza's edge the
+--                        one or two homes right ahead are Low; they change at 180 / 200 studs, no nearer than before)
 -- MeshLibrary.SetLod does the work and touches nothing a client did not dress, so empty MeshIds (today's game) and Part
 -- fallbacks are untouched; without a template folder (MeshLibrary.Active() false) this costs one call per check.
 ----------------------------------------------------------------------

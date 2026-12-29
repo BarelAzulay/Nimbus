@@ -562,7 +562,7 @@ end
 --   homeplot[:<tier>]              spot 1 of the real lobby built up for house tier 1-4 / Cottage / Villa / Manor /
 --                                    SkyCastle (every station at the cap of that tier; tier 4 = everything maxed and
 --                                    Prestige 1), owned by a stand-in player, the Garden's open places from
---                                    TycoonCatalog.GardenSlots; ":pads" also places the buy pads AvailablePads shows
+--                                    TycoonCatalog.GardenSlots
 local function homeBuilder()
 	local HB = req("server/Services/HomeBuilder", true)
 	if not HB then

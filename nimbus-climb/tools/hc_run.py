@@ -76,6 +76,7 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-melee-proto",  # PLAN_melee1.md 3.2 to 3.6 and 4.3: three looks of the melee attack as prototypes, filmed
                "hc-melee-swoop",  # WAVE_hc-melee-swoop.md: owner decision 79 (Swoop is the one melee look)
                "hc-platesnote",  # WAVE_hc-platesnote.md: owner decision 82 (one message, one time: the plates are gone)
+               "hc-ring12",  # WAVE_hc-ring12.md: owner decisions 77 and 80 (12 players, 12 homes on the ring of 300)
                "hc-small3")  # WAVE_hc-small3.md: the small-fixes lane (row-end reserve, READY line, chest check gaps, end stamp)
 SUITE = "suite"
 GB = 1024.0 ** 3

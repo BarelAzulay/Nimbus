@@ -336,7 +336,9 @@ def lobby_boxes(entry, kit):
     """a layout piece meshed from its own Part boxes (exact shapes; pivot = the Tag origin)"""
     t = target(entry["key"])
     m = kit.model(entry["key"], "prop", vs=0.25, K=1.0)
-    add_boxes(m, parse_boxes(t["Boxes"]), "Floor", {})
+    # a kept part stays visible over the mesh (the altar gate's poster board): a copy of it in the mesh would lie on the same face
+    keep = set(x for x in (t.get("Keep") or "").split(",") if x)
+    add_boxes(m, [b for b in parse_boxes(t["Boxes"]) if b["name"] not in keep], "Floor", {})
     return finish(m, t, {"source": "%s (%s) Part boxes" % (t["Name"], entry["key"]), "pivot": "Tag origin"})
 
 

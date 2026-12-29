@@ -50,7 +50,7 @@ HomeRoam.MaxSlots = 12
 HomeRoam.MinIdle = 1 -- a plan whose walk leaves less idle than this picks another far point
 
 local floor, sqrt, huge = math.floor, math.sqrt, math.huge
-local MAX_CACHED_SEEDS = 64 -- plans of more homes than this: the cache starts over (a client sees <= 16 homes)
+local MAX_CACHED_SEEDS = 64 -- plans of more homes than this: the cache starts over (a client sees <= 12 homes)
 
 local G = nil -- the built graph (see build below)
 local cache = {} -- [seed] = { [slot] = { cycles = {c1, c2, c3}, [cycle] = plan } }
