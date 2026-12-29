@@ -14,3 +14,4 @@ Changes outside this folder (mock-up only, never merge): `HudSlimMock.lua`, `Mai
 `built/`: the pictures the owner sees, today beside the options (from the real client with the switch
 `src/client/Controllers/HudSlimMock.lua`), and three news-line pictures. `cards.json`: the page's data, with good / you lose / risk per option.
 Round 2 (after the look review): the red danger circle, "DASH!" on every boss bar, "Back to the fight!", three moneys.
+Round 3: `cards.json` made again from the last words of `make_cards.py`; "Back to the fight!" on a PC (two pictures).

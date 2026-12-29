@@ -176,3 +176,5 @@ walking_B_money T3B lobby:money 640x360 home
 walking_B_money T3B lobby:money 844x390 home
 walking_C_money T3C lobby:money 640x360 home
 walking_C_money T3C lobby:money 844x390 home
+raidall_picks_out T1A+T2A battle:raid:out 1280x720 raidcrowd
+raidall_picks_out T1A+T2A battle:raid:out 1920x1080 raidcrowd

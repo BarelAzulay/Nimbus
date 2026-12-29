@@ -1166,8 +1166,8 @@
      "name": "Top line",
      "line": "One thin line at the very top, beside the Shop button. The middle is free.",
      "good": "You see your pets, your player, the boss's body and the red circle. When the deadly attack comes, the line says DASH!",
-     "you_lose": "On a phone the line hides the boss's head and crown. On the two small phones (640 and 667) the wave, the number of players and 'Gold at 25%' are gone, 'Enraged' is only a skull, and your share steps away while DASH! shows. At 780 the number of players and 'Gold at 25%' are gone. At 844 only 'Gold at 25%' is gone. A dungeon on the smallest phone shows 'Wave 1/3' without the room. On a PC nothing is lost.",
-     "risk": "Wave, players and 'Enraged' should come as a short news line for 3 seconds. The picture shows it, but the game does not send it yet. Leave is 12 px from Roblox's '...' button (two taps protect it). If Roblox puts more buttons there, the line must drop under them; that is not built yet. Not checked on a real phone with a notch.",
+     "you_lose": "On every phone size the line hides the boss's head and crown. On the two small phones (640 and 667) the wave, the number of players and 'Gold at 25%' are gone, 'Enraged' is only a skull, and your share steps away while DASH! shows. At 780 the number of players and 'Gold at 25%' are gone. At 844 only 'Gold at 25%' is gone. A dungeon on the smallest phone shows 'Wave 1/3' without the room. On a small PC screen (1280) the wave, the players and 'Gold at 25%' are gone too, 'Enraged' is only a skull, and the line touches the crown. On a big PC the number of players steps away while DASH! shows. On every size the 'RAID' and 'Starter' tags are gone, and your share is only a number, without its own bar.",
+     "risk": "Wave, players and 'Enraged' should come as a short news line for 3 seconds. The picture shows it, but the game does not send it yet. 'Back to the fight!' becomes a small red sign under the line (see the picture); while it counts to 3 it lies on the boss's body (on a PC on its head). Leave is 18 px from Roblox's '...' button (two taps protect it). If Roblox puts more buttons there, the line must drop under them; that is not built yet. On the smallest phone the red sign and the news line stand only 2 to 5 px from the cards beside them; longer words were not tried. Not checked on a real phone with a notch.",
      "pictures": [
       {
        "file": "img/bossbar_A_danger_640x360.png",
@@ -2126,7 +2126,7 @@
      "name": "Corner card",
      "line": "A small card in the top right corner. Leave is a button of its own at the top. On a phone the enemy list shows one enemy and '+3 more'.",
      "good": "The only one that shows the whole boss on a phone, head too. The wave stays. DASH! shows on the card.",
-     "you_lose": "On a phone: the number of players, 'Gold at 25%' and the second enemy row. The wave and the boss's element step away while DASH! shows.",
+     "you_lose": "On a phone: the number of players, 'Gold at 25%' and the second enemy row. There is room for the wave or the boss's element, not both, and the wave steps away while DASH! shows. On a big PC the players, 'Gold at 25%' and, while the boss is angry, the wave. The 'RAID' and 'Starter' tags are gone on every size.",
      "risk": "Leave stands alone, 12 px from Roblox's '...' button: easy to hit by mistake (two taps protect it). The health bar is short. The right side is full: card, enemy, DASH.",
      "pictures": [
       {
@@ -2606,7 +2606,7 @@
      "name": "Slim bar",
      "line": "The same place as today, but only two thin rows.",
      "good": "The boss's head is free on a phone. Nothing moves, so nothing to learn.",
-     "you_lose": "It still covers the boss's body, and on a PC the boss's face. On the two small phones the element, your share, the wave, the players and the skull are gone, and DASH! takes the place of the boss's name for those 3 seconds. On big phones and a PC the wave is gone when there is no room.",
+     "you_lose": "It still covers the boss's body, and on a PC the boss's face. On the two small phones the element, your share, the wave, the players and the skull are gone, and DASH! takes the place of the boss's name for those 3 seconds. At 844 the wave and the players are gone. On a big PC the players and 'Gold at 25%' are gone. The 'RAID' and 'Starter' tags are gone on every size.",
      "risk": "It is still a bar in the middle. That is what you did not like. It is the weakest of the three.",
      "pictures": [
       {
@@ -3141,7 +3141,7 @@
      "name": "Today",
      "line": "A big card with two bars, and wide helper rows.",
      "good": "Everything is written on it.",
-     "you_lose": "Room: about a sixth of a small phone's screen.",
+     "you_lose": "Room: about 15 % of a small phone's screen.",
      "risk": "None. It stays as it is.",
      "pictures": [
       {
@@ -6813,7 +6813,7 @@
      "line": "One thin line at the very top: level, time, coins, checkpoints and the other racers' health.",
      "good": "The way in front of you is free. The same place as the raid line.",
      "you_lose": "On a phone: the level's stars and your own row (your health is at the foot). On the smallest phone a racer is three letters ('Bud'), and two letters with 4 players. From 667 wide the short names are back.",
-     "risk": "On the smallest phone two racers whose names start the same look the same. Leave is 12 px from Roblox's '...' button.",
+     "risk": "On the smallest phone two racers whose names start the same look the same. Leave is 18 px from Roblox's '...' button.",
      "pictures": [
       {
        "file": "img/obby_A_match_640x360.png",
@@ -9231,6 +9231,126 @@
          14256,
          6.2,
          14.7
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_picks_out_1280x720.png",
+       "state": "out",
+       "state_words": "Raid, you walked out of the fight area (3 seconds)",
+       "size": "1280x720",
+       "screen_percent": 18.9,
+       "middle_percent": 3.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         21900,
+         2.4,
+         0.0
+        ],
+        "my pet card": [
+         21736,
+         2.4,
+         1.0
+        ],
+        "helpers": [
+         17528,
+         1.9,
+         0.7
+        ],
+        "CHEER / BACK": [
+         10332,
+         1.1,
+         0.0
+        ],
+        "enemy list": [
+         37422,
+         4.1,
+         0.0
+        ],
+        "action keys": [
+         20994,
+         2.3,
+         0.0
+        ],
+        "wallet": [
+         4002,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         10888,
+         1.2,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         1.0,
+         0.0
+        ],
+        "other: NimbusBattle.Root": [
+         20196,
+         2.2,
+         1.7
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_picks_out_1920x1080.png",
+       "state": "out",
+       "state_words": "Raid, you walked out of the fight area (3 seconds)",
+       "size": "1920x1080",
+       "screen_percent": 12.5,
+       "middle_percent": 0.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         32300,
+         1.6,
+         0.0
+        ],
+        "my pet card": [
+         34368,
+         1.7,
+         0.0
+        ],
+        "helpers": [
+         26994,
+         1.3,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ],
+        "other: NimbusBattle.Root": [
+         21700,
+         1.0,
+         0.0
         ]
        }
       },

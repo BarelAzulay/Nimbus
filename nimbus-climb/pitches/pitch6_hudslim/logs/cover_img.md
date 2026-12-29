@@ -54,7 +54,7 @@ screen % / middle %
 | mypets_C_danger | 42.4 / 61.7 |  |  |  |  |  |
 | raidall_picks_danger | 31.8 / 17.4 | 30.3 / 15.0 | 29.8 / 8.2 | 26.4 / 3.9 | 18.1 / 1.7 | 12.2 / 0.0 |
 | raidall_bolder_danger | 28.8 / 15.0 |  |  | 24.3 / 4.9 |  | 10.5 / 0.0 |
-| raidall_picks_out | 37.1 / 30.9 |  |  |  |  |  |
+| raidall_picks_out | 37.1 / 30.9 |  |  |  | 18.9 / 3.4 | 12.5 / 0.0 |
 | raidall_picks_note | 34.8 / 25.4 |  |  | 28.5 / 10.0 |  |  |
 | walking_today_money | 26.5 / 17.2 |  |  | 18.0 / 5.6 |  |  |
 | walking_A_money | 19.4 / 8.7 |  |  | 12.8 / 0.4 |  |  |

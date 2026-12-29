@@ -375,3 +375,18 @@ real; the server does not send this news yet. Same for the number of players and
 - Obby C's tap. Walking A's five seconds of open goal.
 - At 1280x720 boss bar A drops the wave, the players and "Gold at 25%", though the band has free room on the right.
   The build should use it.
+
+## 8. Round 3: after the second look review
+
+- `cards.json` was older than `make_cards.py`. It is made again from the last words, and the words were read once more.
+- Boss bar A now also says: on a big PC the number of players steps away while DASH! shows; the share is a number
+  without its bar; at 1280 "Enraged" is only a skull; the red sign lies on the boss's head on a PC.
+- The red "Back to the fight!" sign on a PC: the picture with words wider than the sign was an old test picture, drawn before
+  the text size was fixed. No code change was needed. Drawn again at 1280x720 and 1920x1080: words 247 px in a 300 px sign.
+  Both pictures are on the page now. Nine "Walking A" pictures were older too: drawn again, the same to the byte. The rest are newer than that fix.
+
+**For the build (also not solved here)**
+- Test long pet names, boss names and news lines at 640x360: the sign and the news line have only 2 to 5 px to spare.
+- Boss bar A at 1280x720: use the free room on the right of the band.
+- Obby A at 640x360 with 4 players: two-letter names and very small bars.
+- The enemy rows are 168x32 px on phones, under 44 px to tap. The same as today; not part of this pitch.
