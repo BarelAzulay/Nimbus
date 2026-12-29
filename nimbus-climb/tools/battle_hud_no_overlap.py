@@ -26,14 +26,14 @@ reviews render, and fails on:
   tags      (PC) a key's name tag not under its own key (it spans the key's centre);
   helpers   at 844 x 390 a helper without 01b C's cell (Lv / name / labelled Swap under each other); a name plate as tall
             as two lines that draws one;
-  clock     the top card's timer without its clock (640 x 360's raid / dungeon card excepted: no room; a spectator's is not);
+  clock     a spectator's top card: its timer without its clock (a fighter's line has none, the owner's picture 85 A);
   leave     the card between two ring rounds: its countdown, its pay rows or its level-up part (the words or the chevron)
             closer than MIN_GAP to its LEAVE's ink; its title's or its rows' text past its box less CARD_TEXT_IN (2) px;
   cut       a name cut ("Storm Ti...") or broken mid-word: the boss name, the top card's pills and mode line ('Round 8'),
             the fighter's and the helpers' names, the vitals name, the keys' captions;
-  pills     (battle:raid:full) the boss strip's pills: one row at 844 x 390, at most two rows on a portrait phone with
-            the tier beside the boss name (not a pill), no pill alone on a row at any size, "Enraged" as the mock-up
-            writes it, on a PC the boss portrait's slot kept, and a landscape phone's top card under 45 % of the height;
+  line      (hc-hud2, owner decision 85 A) a fighter's top card is one line: at most 48 px tall, whole in Roblox's top band on a
+            landscape phone and a PC, right under it on a portrait phone; its chips in at most two rows, "Enraged" as the
+            mock-up writes it, on a PC the boss's head kept;
   result    on a phone the vitals card hides while a result card is up (spec 02 B: SetVitalsHidden "Result");
   place     a portrait phone's top card spans the top above the team in every mode, the duel's as the others'.
 Exit 0 when every check passes. Each failure prints its scenario, size, the two boxes and the overlap in px.
@@ -163,7 +163,6 @@ WHOLE = [
     # (held calls I16) the spectator's WATCHING tag and its fighters' names; (held calls I3) the share row's words
     r"^NimbusBattle\.Root\.TopCard\.ModeCard\.Body\.WatchTag$",
     r"^NimbusBattle\.Root\.TopCard\.Cell[AB]\.PetName$",
-    r"^NimbusBattle\.Root\.TopCard\.BossBar\.ShareRow\.(ShareText|NextMedal)$",
 ]
 WHOLE = [re.compile(p) for p in WHOLE]
 
@@ -522,15 +521,11 @@ class Checker:
         if touch and groups.get("RESULT"):
             self.check(not groups.get("VITALS"), tag + "the vitals card hides while the result card is up (SetVitalsHidden 'Result')",
                        ", ".join(p for p, _ in groups.get("VITALS", [])))
-        # clock: (keys look r3: the timer's clock came and went with the card's width alone, none at 667 x 375 in the
-        # dungeon and the duel, at 844 x 390 in the duel with 70 px free, at 390 x 844 in the full raid) the top card's timer
-        # wears the mock-up's clock ("clock 4:57") at every size; 640 x 360's 274 px raid / dungeon card in the gap has no room
-        # for it beside the whole boss name / mode line (the duel's has)
+        # clock: (held calls Fable gate round 1, I16) a spectator's card draws the clock beside its timer; a fighter's line has none
+        # (hc-hud2, the owner's picture of decision 85 A)
         timer = nodes.get(B + "TopCard.ModeCard.Body.Timer")
-        # (held calls Fable gate round 1, I16: the approved spectator card draws the clock at 640 x 360 too, and the raid
-        # spectator's card there has it; the duel spectator's had none with about 30 px free) a spectator's card as the duel's
-        if timer and text_of(timer) and not ((w, h) == (640, 360) and not scen.startswith(("battle:duel", "battle:spectate"))):
-            self.check(B + "TopCard.ModeCard.Body.Clock" in nodes, tag + "the top card's timer wears its clock")
+        if timer and text_of(timer) and scen.startswith("battle:spectate"):
+            self.check(B + "TopCard.ModeCard.Body.Clock" in nodes, tag + "the spectator card's timer wears its clock")
         # (keys look r5 c07: at 640 x 360 the timer '5:21' ended 2.8 px from Leave's frame; both ride in the TOP part) the
         # timer's text keeps MIN_GAP off Leave's ink
         leave = nodes.get(B + "LeaveButton")
@@ -579,25 +574,8 @@ class Checker:
                         inside = min(cr[2] - ti[2], ti[0] - cr[0])
                         self.check(inside >= CARD_TEXT_IN - 0.05, tag + "the next round's %s ends inside its card (%g px off the card's edge)" % (part, CARD_TEXT_IN),
                                    "'%s' %s, card %s: %.1f px" % ((text_of(un) or {}).get("text", ""), fmt(ti), fmt(cr), inside))
-        # pills (the full raid's boss strip)
-        if scen == "battle:raid:full":
-            self.pills(tag, w, h, nodes)
-        elif scen in ("battle:raid", "battle:raid:ready"):
-            # (held calls review C: at 640 x 360 the share's pill alone on a fourth row took the plain raid's card to 51 % of
-            # the height, which only the full raid's views measured) the plain raid's card keeps the same two rules: no pill
-            # alone on a row, a landscape phone's card under 45 % of the height
-            self.pills(tag, w, h, nodes, rules_only=True)
-        # (held calls review C, I3: at 390 x 844 the share row's meter drew 15 blocks of 3.5 px at a 5 px pitch, all wood edge,
-        # so the 18 % and the 30 % meters looked the same) every block of a shown share meter keeps a face inside its 2 px
-        # edges (SignKit's MIN_FACE: 4 px, so 8 px a block)
-        meter = []
-        for p, n in nodes.items():
-            head, sep, tail = p.partition(".ShareRow.Meter.Blocks.")
-            if sep and head.startswith(B + "TopCard") and tail.startswith("Block") and "." not in tail:
-                meter.append((p, n))
-        if meter:
-            thin = ["%s %.1f px" % (p.rsplit(".", 1)[-1], float(n["w"])) for p, n in meter if float(n["w"]) < 8 - 0.05]
-            self.check(not thin, tag + "the share meter's blocks show their faces (8 px or more each)", ", ".join(thin[:4]) + (" ..." if len(thin) > 4 else ""))
+        if scen.startswith(("battle:raid", "battle:dungeon", "battle:duel", "battle:ring", "battle:fighter", "dungeon:run")):
+            self.line(tag, w, h, nodes, touch, scen)
         # place: a portrait phone's top card spans the top above the team (spec 06 A's 390 x 844 frame), the duel's as
         # the raid's and the dungeon's (look fixA r1: the duel's dropped between the helpers and the list; at 360 x 640 the
         # full raid's squeezed to a ~170-211 px column under the fighter card, its pills one per line)
@@ -681,56 +659,26 @@ class Checker:
                 self.check(not (len(lines) == 1 and ah >= 2 * line - 0.5), tag + "helper %d's name plate is as tall as its lines" % i,
                            "'%s' on %d line(s) of %.1f px in a %.1f px plate" % (t["text"], len(lines), line, ah))
 
-    def pills(self, tag, w, h, nodes, rules_only=False):
-        pre = B + "TopCard.Pills."
-        pills = [(p, rect(n)) for p, n in nodes.items() if p.startswith(pre) and p.count(".") == pre.count(".") and n["w"] > 1]
-        if not pills:
-            self.check(False, tag + "the boss strip shows its pills")
-            return
-        rows = {}
-        for p, r in pills:
-            rows.setdefault(round(r[1] / 4.0), []).append(p)
-        order = [rows[k] for k in sorted(rows)]
-        names = " | ".join(" ".join(x.split(".")[-1] for x in row) for row in order)
-        if rules_only:
-            if len(order) > 1:
-                lone = [" ".join(x.split(".")[-1] for x in row) for row in order if len(row) < 2]
-                self.check(not lone, tag + "no pill alone on a row", names)
-            card = nodes.get(B + "TopCard")
-            if card and h < w and min(w, h) <= 500:
-                ch = float(card["h"])
-                self.check(ch <= 0.45 * h + 0.5, tag + "the top card stays under 45 % of the screen's height", "%.0f px = %.0f %%" % (ch, 100.0 * ch / h))
-            return
-        if (w, h) == (844, 390):
-            self.check(len(order) == 1, tag + "the pills sit in one row (spec 06 A: all four in one row on the phone)", names)
-        if w >= 1000:
-            self.check(len(order) == 1, tag + "the pills sit in one row beside the head's slot (spec 06 A's PC frame)", names)
-        if h > w:
-            self.check(len(order) <= 2, tag + "the pills take at most two rows (spec 06 A: a portrait card wraps them to a second row)", names)
-        if (w, h) == (390, 844):
-            # (the look's 390 x 844 rule; at 360 x 640 the strip's row 1 has no room for the RAID tag, the name, the tier, the
-            # timer and Leave: its tier is the second pill row's, beside the players)
-            tiers = [p for p, _ in pills if p.split(".")[-1].lower().startswith("tier")]
-            self.check(not tiers, tag + "the tier sits beside the boss name, not as a pill", ", ".join(tiers))
-        if len(order) > 1:
-            # (keys look r3: this held only for PC, the wide phone and portrait; at 640 x 360 the full raid's card in the gap
-            # took 4 rows, "Enraged" and "Starter" each alone, 219 x 188 px = 52 % of the height) every size: no pill alone on
-            # a row (the pills take the order that keeps them in pairs where the plain order leaves one alone)
-            lone = [" ".join(x.split(".")[-1] for x in row) for row in order if len(row) < 2]
-            self.check(not lone, tag + "no pill alone on a row", names)
+    def line(self, tag, w, h, nodes, touch, scen):
+        # (hc-hud2, owner decision 85 A: replaces the boss card's pill-row, 45 %-of-the-height and head-slot rules of item 06 A)
         card = nodes.get(B + "TopCard")
-        if card and h < w and min(w, h) <= 500:
-            # (keys look r3: review r2 flagged a 48 % top card at 360 wide; 640 x 360's was 52 %) a landscape phone's top card
-            # stays under 45 % of the screen's height
-            ch = float(card["h"])
-            self.check(ch <= 0.45 * h + 0.5, tag + "the top card stays under 45 % of the screen's height", "%.0f px = %.0f %%" % (ch, 100.0 * ch / h))
+        if not self.check(card is not None and card["w"] > 1, tag + "the fighter's line shows"):
+            return
+        r = rect(card)
+        self.check(r[3] - r[1] <= 48.5, tag + "the line is at most 48 px tall", "%.0f px" % (r[3] - r[1]))
+        if touch and h > w:
+            self.check(58 <= r[1] <= 74, tag + "a portrait phone's line stands right under Roblox's band", fmt(r))
+        else:
+            self.check(r[1] >= 2 and r[3] <= 55, tag + "the line is whole in Roblox's top band", fmt(r))
+        pre = B + "TopCard.Pills."
+        rows = set(round(rect(n)[1] / 6.0) for p, n in nodes.items() if p.startswith(pre) and p.count(".") == pre.count(".") and n["w"] > 1)
+        self.check(len(rows) <= 2, tag + "the line's chips take at most two rows", "%d" % len(rows))
         enr = nodes.get(pre + "Enraged")
         t = text_of(enr) if enr else None
-        if t:
-            self.check(t["text"].strip() == "Enraged", tag + "the enrage pill reads 'Enraged' as the mock-up, not in capitals", repr(t["text"]))
-        if w >= 1000:
-            slot = [p for p in nodes if p.startswith(B + "TopCard.") and re.search(r"(BossHead|Portrait)\w*$", p)]
-            self.check(bool(slot), tag + "the boss portrait's slot is kept (the head, or its fallback before the upload)")
+        if t and t["text"].strip():
+            self.check(t["text"].strip() in ("Enraged", "DASH!"), tag + "the angry boss's chip reads 'Enraged' (or 'DASH!')", repr(t["text"]))
+        if scen.startswith("battle:raid") and w >= 1000 and not touch:
+            self.check(B + "TopCard.BossBar.Portrait" in nodes, tag + "a PC's line keeps the boss's head")
 
 
 def fmt(r):

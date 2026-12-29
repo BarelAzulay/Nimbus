@@ -790,7 +790,7 @@ def o3_match_hud(c, sizes):
 # Shadow Hydra's bare at the card's foot in raid / raid:ready, inside the RAID pill in raid:full - dropped its clock at
 # 1024 x 768 Hydra raid:full and drew it larger than the boss name there, as 640 / 667 / 800 drew 17.6 px timers beside
 # 14.4 px names) for every raid boss: on a phone one place and one form for the whole fight (raid:ready, raid, raid:full
-# the same: row 1, the pill rows or the RAID pill; clock or not); at 1024 x 768 the full raid's timer wears its clock;
+# the same: row 1, the pill rows or the RAID pill; clock or not); (hc-hud2, owner decision 85 A: the line has no clock icon);
 # at every size the timer is never larger than the boss name
 TIMER = "NimbusBattle.Root.TopCard.ModeCard.Body.Timer"
 CLOCK = "NimbusBattle.Root.TopCard.ModeCard.Body.Clock"
@@ -827,8 +827,6 @@ def pin_T1(c, sizes):
                 if size > 0 and isinstance(nt, dict):
                     c.check("T1", size <= float(nt.get("size", 0)) + 0.05, "T1 %s %s %dx%d: the timer is never larger than the boss name" % (boss, scen, w, h),
                             "timer %.1f px (%s), name '%s' %.1f px" % (size, where, nt.get("text"), float(nt.get("size", 0))))
-                if (w, h) == (1024, 768) and scen == "battle:raid:full":
-                    c.check("T1", where != "none" and clock, "T1 %s %s %dx%d: the timer wears its clock" % (boss, scen, w, h), "%s, clock %s" % (where, clock))
             if c.RG.is_touch(w, h, None):
                 c.check("T1", len(set(forms.values())) == 1, "T1 %s %dx%d: one place and one form for the timer the whole fight" % (boss, w, h),
                         ", ".join("%s %s%s" % (s.replace("battle:", ""), f[0], " +clock" if f[1] else "") for s, f in forms.items()))

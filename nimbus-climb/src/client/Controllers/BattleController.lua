@@ -531,7 +531,7 @@ local K = {
 	LINE_LEAVE_ARMED_W = 94, -- "No reward!" over "Tap again": the plank grows for those seconds, the row beside it gives way
 	-- (hc-hud2) the raid's news on a phone (News): the slot's most width and its height, screen px; the seconds a line stands and
 	-- the quiet start of a fight
-	NEWS_W = 240,
+	NEWS_W = 300,
 	NEWS_H = 40,
 	NEWS_SECONDS = 2.5,
 	NEWS_QUIET = 2,
@@ -6769,7 +6769,7 @@ function Hud.BuildTop()
 	Hud.recordPill = smallPill(Hud.pills, "RECORD x3", Ring.GOLD, { Name = "Record", LayoutOrder = 10, Visible = false, ZIndex = 2 })
 	Hud.ringBossPill = smallPill(Hud.pills, "BOSS", Ring.VIOLET, { Name = "Boss", LayoutOrder = 11, Visible = false, ZIndex = 2 })
 	Hud.rulers = nil
-	Hud.newsSlot = make("Frame", { Name = "NewsSlot", BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, Hud.root)
+	Hud.newsSlot = make("Frame", { Name = "NewsSlot", BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, top) -- (it goes with the line)
 end
 
 -- (Pitch 2 item 06 A) the boss head's image: Config.BossHeads[bossId] is a shared/TextureIds key; its id when uploaded
@@ -8929,7 +8929,7 @@ function Hud.LabelW(l, text, px)
 	r.TextSize = px
 	r.Text = text
 	local ok, ms = pcall(Theme.Measure, text, role, px)
-	return math.ceil(max(r.TextBounds.X, (ok and typeof(ms) == "Vector2") and ms.X or 0)) + 2
+	return math.ceil(max(r.TextBounds.X, (ok and typeof(ms) == "Vector2") and ms.X or 0)) + 4
 end
 
 -- a pill's lead icon and its insets (the line's chips are tighter than the card's pills): built again only when they change
@@ -8952,7 +8952,7 @@ end
 -- a chip as the line draws it: the icon alone, the word alone, or both; returns its width with its 2 px edges (design px)
 function Hud.ChipW(m, pill, c, px)
 	local f = max(0.05, m.F)
-	local w = c.Word and (Hud.LabelW(pill, c.Word, px) + 10) or math.ceil(21 / f)
+	local w = c.Word and (Hud.LabelW(pill, c.Word, px) + 8) or math.ceil(21 / f)
 	if c.Word and c.Icon then
 		w = w + math.ceil((18 + 4) / f)
 	end
@@ -9143,7 +9143,7 @@ function Hud.LayoutLine(B, m, show)
 		for _, c in ipairs(list) do
 			if not c.Off then
 				local pill = c.Pill
-				Hud.PillIcon(pill, c.Icon, 5)
+				Hud.PillIcon(pill, c.Icon, 4)
 				pill.TextSize = px
 				pill:SetAttribute("BaseText", px)
 				setText(pill, c.Word or "")
@@ -9173,7 +9173,7 @@ function Hud.LayoutLine(B, m, show)
 
 	local w = x1 - x0
 	if u then
-		if not phone and not band.Drop then
+		if not band.Drop then
 			w = min(w, D(K.LINE_W_PC))
 			x0 = clamp(floor(m.W / 2 - w / 2), x0, x1 - w)
 		end
@@ -9359,9 +9359,9 @@ function Hud.LineSideGap(B, m)
 		end
 		a = a + air
 	end
-	if B.Fighter and not B.ended and #Hud.EnemyList(B) > 0 then
-		b = m.W - K.EDGE - (m.Compact and K.ROW_W_COMPACT or K.ROW_W) - 4 - air
-	end
+	-- (the list's column stays free while it is empty too: between two ring rounds their card stands there)
+	-- (that card keeps its 220 design px beside the line, Ring.PlaceNext)
+	b = min(b - (m.Compact and K.ROW_W_COMPACT or K.ROW_W) - 4 - air, m.W - 8 - 220 - air - 1)
 	return math.ceil(a), floor(b)
 end
 
@@ -10323,7 +10323,8 @@ function Hud.Update(B, now, force)
 	if B.Fighter then
 		-- (hc-hud2) the line follows what it says (a chip comes or goes, my share moves) and the band it stands in (Roblox's
 		-- buttons, our pill, a duel's wallet), 10 times a second; only while it shows (a won raid's last Share under the result card)
-		if Hud.top.Visible and Hud.m and (force or now - (Hud.lineAt or 0) >= K.RING_DT) then
+		-- (force: Hud.Rebuild's own call, the line just laid out)
+		if Hud.top.Visible and Hud.m and not force and now - (Hud.lineAt or 0) >= K.RING_DT then
 			Hud.lineAt = now
 			local key, band = Hud.LineKey(B, Hud.m)
 			if key ~= Hud.lineKey then
@@ -12885,9 +12886,9 @@ function News.Place(m, B, isFighting)
 		return
 	end
 	local a, b = News.Gap(B, m)
-	local y = max(K.EDGE, Hud.topRect[4] + Hud.Air(m, K.SHADOW_PX + 2 + K.INK_AIR_PX))
+	local y = max(K.EDGE, Hud.topRect[4] + Hud.Air(m, K.SHADOW_PX + 2 + 6)) -- (6 px of air under a dropped line's shadow)
 	local w = min(b - a, K.NEWS_W / m.F)
-	slot.Position = UDim2.fromOffset(math.ceil((a + b - w) / 2), y)
+	slot.Position = UDim2.fromOffset(math.ceil((a + b - w) / 2) - Hud.topRect[1], y - Hud.topRect[2]) -- (the slot is the line's child)
 	slot.Size = UDim2.fromOffset(floor(w), math.ceil(K.NEWS_H / m.F))
 end
 

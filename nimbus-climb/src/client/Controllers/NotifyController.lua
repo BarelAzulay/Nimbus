@@ -189,6 +189,8 @@ local STRIP_FORMS = {
 			end
 			out[#out + 1] = n .. " reached Lv " .. level .. "!"
 		end
+		-- (hc-hud2: beside the card between two ring rounds a 640 x 360 strip has 173 px for "Stormfang reached Lv 5!")
+		out[#out + 1] = (words[#words] or name) .. " is Lv " .. level .. "!"
 		return out
 	end },
 	-- EventService's raid win: "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%"

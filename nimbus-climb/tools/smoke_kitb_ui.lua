@@ -9924,7 +9924,8 @@ local function clientScenarios()
 						-- row 1 at 360 x 640) a ring round on a portrait phone takes the strip across the top, as a duel, a raid and
 						-- a dungeon do (Hud.BandMode); this fixture's portrait under-card was that ring card, so it checks the strip
 						if f[1] == "battle:fighter" and W < Hh then
-							T.check(Hd.top.AnchorPoint.X == 0.5, tag .. ": (fixture) the ring's top card is the strip across the top", tostring(Hd.top.AnchorPoint))
+							local tr = U8.rect(Hd.top)
+							T.check(tr.R - tr.X >= W - 2 * 12 - 2 and tr.B <= 58 + 60, tag .. ": (fixture) the ring's line is across the top", U8.show(tr))
 						end
 					end
 					-- a wrapped text that cuts its end (TextTruncate) fits its box too: every word on a line, its lines in its height
@@ -17254,15 +17255,12 @@ local function clientScenarios()
 		return out
 	end
 
-	-- (Pitch 2 item 06, option A "One strip", .superpowers/slop-audit/round3/build/PITCH2/A_battle_hud/06_boss_bar_optA.png)
-	-- a boss raid's top card at the four grid sizes is ONE stone card: row 1 the RAID tag, the boss's name, the timer and
-	-- (a fighter) Leave inside the card; under it the HP as kit blocks (20; 14 on a phone) with the number "27.6K / 50K"
-	-- in the SAME sunk track behind a 2 px divider (no box of its own), and the state pills inside the card on every size
-	-- (the phone too, none dropped; a narrow card wraps them into rows). The boss head portrait reads its image id from
-	-- Config.BossHeads (a TextureIds key): the four heads are uploaded, so the shipped card shows the boss's own 74 px
-	-- pixelated portrait two rows tall left of the track (every size, the phones too); with no id (forced here: an empty
-	-- id table, Hud.Textures = {}) a phone has no portrait and the track starts at the card's inner left, a PC keeps the
-	-- slot with the crown. Worst case: a 20-character name and 1.01B fit, every one-line text whole
+	-- (Pitch 2 item 06 A "One strip", then hc-hud2, owner decision 85 A "one top line": the same rule, one card with everything in
+	-- it, on a line in Roblox's top band) a boss raid's top card at the four grid sizes is ONE stone card: the boss's name, the
+	-- element, the timer and (a fighter) Leave inside it; the HP as chunky kit blocks with the number beside them; every chip
+	-- inside, none on another. The boss's head from Config.BossHeads (a TextureIds key; the four are uploaded) is 32 px on a PC and
+	-- left out on a phone; with no id there is no head and no empty slot. Worst case: a 20-character name and 1.01B fit, every
+	-- one-line text whole
 	S.battle_topcard_one_card = guarded("battle_topcard_one_card", function()
 		local Theme = LoadingH.shared("Theme")
 		local Config = LoadingH.shared("Config")
@@ -17323,24 +17321,15 @@ local function clientScenarios()
 				end
 			end
 			T.check(#out == 0, tag .. ": every part of the top card inside the one card", table.concat(out, "; ", 1, math.min(#out, 6)) .. " | card " .. U8.show(cr))
-			-- row 1: the RAID tag, the boss's name, the timer and Leave, all inside the card's top row
-			local rowB = cr.Y + 60 * k
-			local tagL = card:FindFirstChild("ModeTag", true)
+			-- the boss's name, the timer and Leave, all inside the line (hc-hud2: the RAID tag went with the old card)
+			local rowB = cr.B
 			local name = top:FindFirstChild("BossName", true)
 			local leave = gui.Root:FindFirstChild("LeaveButton")
-			-- (a card under 400 design px, a tall phone's right column, which the pitch did not draw: the tag steps aside so
-			-- the boss's name keeps its room)
-			local narrow = card.AbsoluteSize.X / k < 400
-			-- (look review round 1, minor: the 390x844 card dropped RAID altogether) a narrow card says RAID too: the first pill
-			local raidPill = top:FindFirstChild("RaidPill", true)
-			T.check(tagL and ((U8.shown(tagL) and tagL.Text == "RAID" and U8.rect(tagL).B <= rowB)
-				or (narrow and not U8.shown(tagL) and raidPill and U8.shown(raidPill) and raidPill.Text == "RAID" and P2.inside(U8.rect(raidPill), cr))),
-				tag .. ": the RAID tag in row 1 (a narrow card: the RAID pill)", tagL and tagL.Text or "missing")
 			T.check(name and U8.shown(name) and (name.Text == B.boss.name or (name.Text:sub(-3) == "..." and B.boss.name:find(name.Text:sub(1, -4), 1, true) == 1)) and U8.rect(name).B <= rowB,
 				tag .. ": the boss's name in row 1", name and name.Text or "missing")
 			T.check(Hd.timer and U8.shown(Hd.timer) and P2.inside(U8.rect(Hd.timer), cr) and U8.rect(Hd.timer).B <= rowB, tag .. ": the timer in row 1, inside the card")
 			T.check(leave and U8.shown(leave) and P2.inside(U8.rect(leave), cr) and U8.rect(leave).B <= rowB,
-				tag .. ": Leave inside the card's row 1 (was a plank of its own at the bottom right)", leave and U8.show(U8.rect(leave)) or "missing")
+				tag .. ": Leave inside the line", leave and U8.show(U8.rect(leave)) or "missing")
 			if Hd.m.Touch and leave then
 				-- a thumb's 44 px: the plank itself or its clear hit pad (HitFor) over it
 				local lr = U8.rect(leave)
@@ -17349,39 +17338,16 @@ local function clientScenarios()
 				T.check((lr.R - lr.X >= 43.5 and lr.B - lr.Y >= 43.5) or (hr and hr.R - hr.X >= 43.5 and hr.B - hr.Y >= 43.5 and hr.X <= lr.X + 0.5 and hr.R >= lr.R - 0.5 and hr.Y <= lr.Y + 0.5 and hr.B >= lr.B - 0.5),
 					tag .. ": Leave is a 44 px thumb target on a touch screen (its hit pad)", hr and U8.show(hr) or U8.show(lr))
 			end
-			-- the HP: kit blocks and the number in ONE sunk track behind a 2 px divider
+			-- the HP: chunky kit blocks, the number right of them ("HP / max" on a wide line, the HP alone on a narrow one)
 			local hp = top:FindFirstChild("BossBar") and top.BossBar:FindFirstChild("Hp")
 			local blocks = hp and hp:FindFirstChild("Blocks")
-			local num = hp and hp:FindFirstChild("Text")
-			local div = hp and hp:FindFirstChild("Divider")
-			if T.check(hp and blocks and num and div and U8.shown(num), tag .. ": the HP track holds the blocks, the divider and the number") then
-				local hr, br, nr, dr = U8.rect(hp), U8.rect(blocks), U8.rect(num), U8.rect(div)
-				T.check(P2.inside(br, hr) and P2.inside(nr, hr) and br.R <= dr.X + 0.5 and dr.R <= nr.X + 0.5 and math.abs(dr.R - dr.X - 2 * k) < 0.6,
-					tag .. ": the number in the track behind the 2 px divider, right of the blocks", fmt("blocks %s | div %s | num %s in %s", U8.show(br), U8.show(dr), U8.show(nr), U8.show(hr)))
-				-- (playtest 2026-11-28 C6; round 2: the check worked this out from the code's own Hd.bossShort) the check's own
-				-- reading of the track: the room the blocks would keep beside a number box holding "max / max" (the track less
-				-- its edges, pads and divider as laid out now, less the box's padding as laid out now and the "max / max" text
-				-- at the number's size). Under six 12 px blocks (and their 3 px gaps, 87 design px) the number may read the HP
-				-- alone; with a block's room to spare (15 px, the measure's slack) it reads 'HP / max' and keeps six blocks
-				local function textW(s)
-					local okM, m = pcall(Theme.Measure, s, "Display", num.TextSize)
-					return math.max((okM and typeof(m) == "Vector2") and m.X or 0, #s * num.TextSize * 0.5)
-				end
-				local maxText = Theme.Short(B.boss.maxHp)
-				local trackW, rowW, boxW = (hr.R - hr.X) / k, (br.R - br.X) / k, (nr.R - nr.X) / k
-				local chrome = trackW - rowW - boxW
-				local boxPad = boxW - textW(num.Text)
-				local roomFull = trackW - chrome - boxPad - textW(maxText .. " / " .. maxText)
-				local mayShort = roomFull < 6 * 15 - 3 + 15
-				local hpOnly = mayShort and num.Text:match("^%d[%d%.]*[KMB]?$") ~= nil
-				T.check(hpOnly or (num.Text:match("^%d[%d%.]*[KMB]? / %d[%d%.]*[KMB]?$") ~= nil and (not worst or num.Text:match(" / 1%.01B$") ~= nil)),
-					tag .. ": the number reads 'HP / max' (short numbers; the HP alone only where 'max / max' leaves no six 12 px blocks)",
-					fmt("%q, room beside 'max / max' %.0f design px", num.Text, roomFull))
-				if roomFull < 6 * 15 - 3 - 15 then
-					T.check(hpOnly, tag .. ": a track with no room for six blocks beside 'max / max' reads the HP alone (no 0 px blocks)", fmt("%q, room %.0f", num.Text, roomFull))
-				end
-				-- 20 blocks (14 on a phone, the pitch's); a narrower track (a tall phone's right column, not drawn in the pitch)
-				-- fewer, never thin slivers: each block at least 12 design px wide
+			local num = top:FindFirstChild("BossBar") and top.BossBar:FindFirstChild("Text")
+			if T.check(hp and blocks and num and U8.shown(blocks) and U8.shown(num), tag .. ": the HP blocks and the number show") then
+				local br, nr = U8.rect(blocks), U8.rect(num)
+				T.check(P2.inside(br, cr) and P2.inside(nr, cr) and br.R <= nr.X + 0.5, tag .. ": the number right of the blocks, both inside", fmt("blocks %s | num %s in %s", U8.show(br), U8.show(nr), U8.show(cr)))
+				local wide = cr.R - cr.X >= 470
+				T.check(num.Text:match(wide and "^%d[%d%.]*[KMB]? / %d[%d%.]*[KMB]?$" or "^%d[%d%.]*[KMB]?$") ~= nil and (not (worst and wide) or num.Text:match(" / 1%.01B$") ~= nil),
+					tag .. ": the number reads 'HP / max' on a wide line, the HP alone on a narrow one", fmt("%q, line %.0f px", num.Text, cr.R - cr.X))
 				local n, thin = 0, 0
 				for _, c in ipairs(blocks:GetChildren()) do
 					if c.Name:match("^Block%d+$") then
@@ -17389,25 +17355,9 @@ local function clientScenarios()
 						thin = thin + ((c.AbsoluteSize.X / k < 11.5) and 1 or 0)
 					end
 				end
-				local want = Hd.m.Compact and 14 or 20
-				if shipped then
-					-- with the head the track is 84 px shorter: fewer blocks only where one more 12 px block (and its 3 px gap)
-					-- would not fit the blocks' row, never a thin one
-					local room = (br.R - br.X) / k
-					local full = (n + 1) * 15 - 3 > room + 0.5
-					-- (playtest 2026-11-28 C6: a 640 x 360 track holds five; never a thin one. Round 2: the floor of 6 everywhere
-					-- but a track the check itself reads as short, above)
-					T.check((n == want or (n < want and n >= (mayShort and 3 or 6) and full)) and thin == 0,
-						tag .. ": the HP is " .. want .. " chunky blocks (fewer only where no more 12 px block fits the track beside the head)",
-						fmt("%d blocks, %d thin, row %.0f design px", n, thin, room))
-				else
-					T.check((n == want or (n < want and n >= 6 and card.AbsoluteSize.X / k < 400)) and thin == 0,
-						tag .. ": the HP is " .. want .. " chunky blocks (a narrow card fewer, each >= 12 px)", fmt("%d blocks, %d thin", n, thin))
-				end
+				T.check(n >= 8 and n <= 20 and thin == 0, tag .. ": the HP is 8 to 20 chunky blocks (each >= 12 px)", fmt("%d blocks, %d thin", n, thin))
 				local portrait = top:FindFirstChild("Portrait", true)
-				if shipped then
-					-- the shipped heads: the boss's own uploaded image (its whole digits) in the 74 px pixelated portrait, the crown
-					-- gone, the track right of it, inside the card, on every size (the phones too)
+				if shipped and not Hd.m.Compact then
 					local bossId = (B.boss and B.boss.bossId) or B.BossId or (B.Raid and B.Raid.BossId)
 					local wantImage = HEAD_IDS[bossId] and ("rbxassetid://" .. fmt("%.0f", HEAD_IDS[bossId])) or nil
 					local crown = portrait and portrait:FindFirstChild("Crown")
@@ -17415,27 +17365,15 @@ local function clientScenarios()
 					local pr = portrait and U8.rect(portrait)
 					T.check(wantImage ~= nil and portrait and U8.shown(portrait) and img and U8.shown(img) and img:IsA("ImageLabel") and img.Image == wantImage
 						and img.ResampleMode == Enum.ResamplerMode.Pixelated and not (crown and U8.shown(crown))
-						and math.abs(portrait.AbsoluteSize.X / k - 74) < 0.6 and P2.inside(pr, cr) and hr.X >= pr.R,
-						tag .. ": the shipped boss head is the boss's uploaded image in the 74 px pixelated portrait, the track right of it",
-						fmt("boss %s | %s | %s", tostring(bossId), img and tostring(img.Image) or "no image", pr and fmt("slot %s, track from %.0f", U8.show(pr), hr.X) or "no slot"))
-				-- no image id (forced). (keys lane, look review fixA r1: the PC strip with no portrait "reads as a generic bar";
-				-- the lane's brief: keep the reserved slot / its fallback) a PC keeps the head's 74 px slot, the sunk well with
-				-- the gold pixel crown and no image, the track right of it; a phone keeps the spec's no-portrait fallback, the
-				-- track at the card's inner left (its narrower strip needs the room)
-				elseif Hd.m.Compact then
-					T.check((portrait == nil or not U8.shown(portrait)) and hr.X - cr.X <= 14 * k, tag .. ": no boss head id on a phone: no portrait, the card still whole (the track at its left)",
-						fmt("track from %.0f, card %.0f", hr.X, cr.X))
+						and math.abs(portrait.AbsoluteSize.X - 32) < 0.9 and P2.inside(pr, cr) and br.X >= pr.R,
+						tag .. ": a PC's line carries the boss's uploaded head, 32 px, pixelated, left of the blocks",
+						fmt("boss %s | %s | %s", tostring(bossId), img and tostring(img.Image) or "no image", pr and fmt("slot %s, blocks from %.0f", U8.show(pr), br.X) or "no slot"))
 				else
-					local crown = portrait and portrait:FindFirstChild("Crown")
-					local img = portrait and portrait:FindFirstChild("Head")
-					local pr = portrait and U8.rect(portrait)
-					T.check(portrait and U8.shown(portrait) and crown and U8.shown(crown) and crown:GetAttribute("PixelIcon") == "crown" and not (img and U8.shown(img))
-						and math.abs(portrait.AbsoluteSize.X / k - 74) < 0.6 and P2.inside(pr, cr) and hr.X >= pr.R,
-						tag .. ": no boss head id on a PC: the head's 74 px slot keeps its place with the gold crown, the track right of it",
-						pr and fmt("slot %s, track from %.0f", U8.show(pr), hr.X) or "no slot")
+					T.check((portrait == nil or not U8.shown(portrait)) and br.X - cr.X <= 14 * k, tag .. ": a phone, or no uploaded head: no head and no empty slot, the blocks at the line's left",
+						fmt("blocks from %.0f, line %.0f", br.X, cr.X))
 				end
 			end
-			-- the pills: the element and the players on every size, each inside the card, none on another
+			-- the chips: the element on every size, the players on a wide line (520 px or more), each inside the card, none on another
 			local pills = top:FindFirstChild("Pills")
 			local shownPills = {}
 			for _, p in ipairs(pills and pills:GetChildren() or {}) do
@@ -17447,7 +17385,7 @@ local function clientScenarios()
 			for _, p in ipairs(shownPills) do
 				names[p.Name] = true
 			end
-			T.check(names.Element and names.Players, tag .. ": the element and the players pills show (the phone too)", (function()
+			T.check((names.Element or worst) and (names.Players or worst or cr.R - cr.X < 520), tag .. ": the element's chip shows, and the players' on a wide line", (function()
 				local t = {}
 				for nm in pairs(names) do
 					t[#t + 1] = nm
@@ -17465,7 +17403,7 @@ local function clientScenarios()
 					end
 				end
 			end
-			T.check(#clash == 0, tag .. ": the pills inside the card, apart (wrapped where the card is narrow)", table.concat(clash, "; "))
+			T.check(#clash == 0, tag .. ": the chips inside the line, apart", table.concat(clash, "; "))
 			local tight = P2.tight(top)
 			T.check(#tight == 0, tag .. ": every one-line text of the card fits its box", table.concat(tight, "; "))
 			if Hd.m.Compact and not Hd.m.Landscape then
@@ -17517,40 +17455,6 @@ local function clientScenarios()
 				T.check(okView, tag .. ": the view ran", tostring(errView))
 			end)
 		end
-		-- with an uploaded head (an id in TextureIds): the 74 px pixelated portrait, two rows tall, left of the track
-		U8.at(1920, 1080, false, "top card portrait", function(tag)
-			local Hd = BC._Hud
-			local key = Config.BossHeads.storm_titan
-			Hd.Textures = { [tostring(key)] = 1234567 }
-			U96.open("battle:raid")
-			local gui = U8.pg():FindFirstChild("NimbusBattle")
-			local top = gui and gui:FindFirstChild("TopCard", true)
-			local portrait = top and top:FindFirstChild("Portrait", true)
-			local img = portrait and portrait:FindFirstChildWhichIsA("ImageLabel", true)
-			local hp = top and top:FindFirstChild("BossBar") and top.BossBar:FindFirstChild("Hp")
-			T.check(type(key) == "string" and portrait and U8.shown(portrait) and img and img.Image == "rbxassetid://1234567" and img.ResampleMode == Enum.ResamplerMode.Pixelated
-				and math.abs(portrait.AbsoluteSize.X / U8.scaleOf(portrait) - 74) < 0.6 and hp and U8.rect(hp).X >= U8.rect(portrait).R,
-				tag .. ": the boss head is a 74 px pixelated portrait left of the track", img and img.Image or "no portrait")
-			Hd.Textures = nil
-			U96.close()
-		end)
-		-- (P2 fix A, look) the portrait phone with the head: the strip keeps the name whole and a track of 200 px or more
-		-- beside the 74 px head (the old right-column card cut it to a 50 px track)
-		U8.at(390, 844, true, "top card portrait", function(tag)
-			local Hd = BC._Hud
-			Hd.Textures = { [tostring(Config.BossHeads.storm_titan)] = 1234567 }
-			U96.open("battle:raid")
-			local B = BC._St.battle
-			local gui = U8.pg():FindFirstChild("NimbusBattle")
-			local top = gui and gui:FindFirstChild("TopCard", true)
-			local portrait = top and top:FindFirstChild("Portrait", true)
-			local name = top and top:FindFirstChild("BossName", true)
-			local hp = top and top:FindFirstChild("BossBar") and top.BossBar:FindFirstChild("Hp")
-			T.check(portrait and U8.shown(portrait) and name and B and B.boss and name.Text == B.boss.name and hp and U8.rect(hp).R - U8.rect(hp).X >= 200 and P2.inside(U8.rect(hp), U8.rect(top)),
-				tag .. ": with the head: the name whole, a track of 200 px or more", fmt("name '%s' | track %.0f", name and name.Text or "-", hp and (U8.rect(hp).R - U8.rect(hp).X) or 0))
-			Hd.Textures = nil
-			U96.close()
-		end)
 		restore()
 		LKC.flushErrors("battle_topcard_one_card")
 	end)

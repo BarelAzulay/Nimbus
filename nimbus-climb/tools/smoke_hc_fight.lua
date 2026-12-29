@@ -4481,7 +4481,7 @@ local function clientScenarios()
 		end
 		return out
 	end
-	-- the one strip under the top card: checks its place and returns it (nil when none shows)
+	-- the one strip under the line: checks its place and returns it (nil when none shows)
 	local function checkStrip(tag, want)
 		local top = part("TopCard")
 		local list = toasts()
@@ -4495,14 +4495,17 @@ local function clientScenarios()
 		T.check(plain(s.Text) == want, tag .. ": it reads '" .. want .. "'", "'" .. plain(s.Text) .. "'")
 		local ok, how = whole(s.Label)
 		T.check(ok and s.Label.TextWrapped ~= true, tag .. ": one line, whole", how)
-		T.check(math.abs(sr.X - tr.X) <= 2 and math.abs(sr.R - tr.R) <= 2, tag .. ": as wide as the top card (within 2 px)", show(sr) .. " vs top card " .. show(tr))
-		-- (review C: the strip's width taken from its unrounded right edge put its left edge 0.2 px left of the card's, its ink
-		-- 3.8 px from the fighter card's at 640 x 360) never left of the card, never past its right edge
-		T.check(sr.X >= tr.X - 0.05 and sr.R <= tr.R + 0.05, tag .. ": inside the top card's span (its left edge the card's)", fmt("strip %.2f..%.2f, card %.2f..%.2f", sr.X, sr.R, tr.X, tr.R))
-		-- (PLAN: "6 px under the card's shadow") the strip's wood edge (2 px outside its box) 6 to 10 px under the top card's
-		-- drawn hard shadow (BattleController K.SHADOW_PX: 6 px past its box)
-		local air = (sr.Y - 2) - (tr.B + 6)
-		T.check(air >= 5.5 and air <= 10, tag .. ": 6 to 10 px under the top card's shadow", fmt("%.1f px (box to box %.1f)", air, sr.Y - tr.B))
+		-- (hc-hud2, owner decision 85 A: the top card is a line in Roblox's top band, so "as wide as the card, 6 px under it" has no
+		-- card to hang from) the strip stands in the battle HUD's NewsSlot, right under the band or under a line that dropped
+		-- under it: as wide as the slot, at least 170 px (a ring's between-round card beside it leaves 640 x 360 that much), 6 px of
+		-- air or more under the line's hard shadow, and at the top of the screen, never lower
+		local slot = part("NewsSlot")
+		local br = slot and rect(slot)
+		T.check(br ~= nil and shown(slot) and sr.X >= br.X - 1 and sr.R <= br.R + 0.05 and sr.R - sr.X >= br.R - br.X - 3, tag .. ": as wide as its slot", show(sr) .. " vs slot " .. (br and show(br) or "none"))
+		T.check(sr.R - sr.X >= 170, tag .. ": wide enough for a short line (170 px or more)", fmt("%.0f px", sr.R - sr.X))
+		local under = math.max(tr.B + 6, Mock.TopInset or 0)
+		local air = (sr.Y - 2) - under
+		T.check(air >= 5.5 and air <= 12, tag .. ": 6 to 12 px under the line's shadow or the top band", fmt("%.1f px (line %s, strip %s)", air, show(tr), show(sr)))
 		local h = sr.B - sr.Y
 		local k = scaleOf(s.Card)
 		T.check(math.abs(h - 40 * k) <= 1, tag .. ": 40 design px tall (" .. fmt("%.0f", 40 * k) .. " px)", fmt("%.1f px", h))
@@ -4556,7 +4559,7 @@ local function clientScenarios()
 				T.check(card ~= nil and shown(card), tag .. ": (setup) the between-round card shows")
 				KC.toClient("Notify", LEVEL_UP, "good", 4)
 				KC.advance(1)
-				checkStrip(tag, "Stormfang reached Lv 5!")
+				checkStrip(tag, s[1] == 640 and "Stormfang is Lv 5!" or "Stormfang reached Lv 5!") -- (hc-hud2: the room beside the card)
 				b.End(ringFinal(3))
 			end)
 		end
@@ -4725,8 +4728,8 @@ local function clientScenarios()
 		-- brings the plan's form back)
 		{ "Champion Ring, round 1: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash", "info", "Round 1: Obsidian Phoenix!", "server/Services/BattleService.lua", '"Champion Ring, round " .. first .. who .. "! F = target', "Round 1: Phoenix!" },
 		{ "Double Rewards hour in 2 minutes! Battle tokens x2.", "info", "x2 Rewards in 2 minutes!", "server/Services/EventService.lua", '"Double Rewards hour in " .. minutesText(secondsLeft) .. "! Battle tokens x"' },
-		-- (review C: 640 x 360's strip keeps its whole-px edges inside the card's span, 181 px: the plan's form is measured too wide)
-		{ "Step into the battle zone to fight.", "bad", "Step into the battle zone.", "server/Services/BattleService.lua", "Step into the battle zone to fight.", "Enter the battle zone." },
+		-- (hc-hud2: the strip's own slot is wider than the old card's span at 640 x 360, the plan's form fits)
+		{ "Step into the battle zone to fight.", "bad", "Step into the battle zone.", "server/Services/BattleService.lua", "Step into the battle zone to fight." },
 		{ "Your pet is back with you: press Engage first.", "bad", "Engage first.", "server/Services/BattleService.lua", "Your pet is back with you: press Engage first." },
 		{ "Stormfang reached Lv 5! Power 101, Health 573, Speed 273", "good", "Stormfang reached Lv 5!", "server/Services/PetCareService.lua", 'petName(def, key) .. " reached Lv " .. level' },
 		{ "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%", "good", "Storm Titan defeated!", "server/Services/EventService.lua", 'who .. " was defeated by " .. #fighters' },
@@ -5050,242 +5053,76 @@ local function clientScenarios()
 	-- I3 hc_i3_share_row
 	----------------------------------------------------------------------------------------------------------------
 	S.hc_i3_share_row = guarded("hc_i3_share_row", function()
+		-- (hc-hud2, owner decision 85 A: the fighter's card is one line; the share row with its meter and the pill's six forms are
+		-- gone with the card) my share is a chip of the line: "[sword] 18%", with the next medal ("18% · Gold 25%") on a PC
 		local function shareParts()
 			local top = part("TopCard")
-			local row = top and top:FindFirstChild("ShareRow", true)
-			local pill = top and top:FindFirstChild("SharePill", true)
-			local players = top and top:FindFirstChild("Players", true)
-			return top, row, pill, players
+			return top, top and top:FindFirstChild("SharePill", true)
 		end
-		-- the row's words: "Your share 18%" + "Gold at 25%" (PC and portrait), or the pill
-		local CASES = { { 0.18, "18%", "Gold at 25%" }, { 0.30, "30%", "Gold!" }, { 0, "0%", "Bronze at 2%" }, { 0.249, "24%", "Gold at 25%" }, { 0.05, "5%", "Silver at 10%" } }
-		for _, s in ipairs({ { 1920, 1080, false }, { 1280, 720, false }, { 390, 844, true }, { 360, 640, true } }) do
-			at(s[1], s[2], s[3], "I3 share row", function(tag)
-				local b = battle("Raid")
-				if not T.check(b ~= nil, tag .. ": (setup) a raid") then
-					return
-				end
-				-- (review C: at 390 x 844 the 15 blocks were 3 px wide, all edge: the 18 % and the 30 % meters drew the same) the
-				-- meter's blocks each show a face (no pips) and its lit part follows the share
-				local litAt = {}
-				for _, c in ipairs(CASES) do
-					b.Send("Share", { Share = c[1] })
-					b.Run(0.4)
-					local top, row = shareParts()
-					local blocks = row and row:FindFirstChild("Meter") and row.Meter:FindFirstChild("Blocks", true)
-					if blocks and shown(blocks) then
-						local lit, n, minW = 0, 0, math.huge
-						local stone = shared("Theme") and shared("Theme").Sign and shared("Theme").Sign.Stone
-						for _, blk in ipairs(blocks:GetChildren()) do
-							local face = blk.Name:match("^Block%d+$") and blk:FindFirstChild("Face")
-							if face then
-								n = n + 1
-								minW = math.min(minW, blk.AbsoluteSize.X)
-								if stone and face.BackgroundColor3 ~= stone then
-									lit = lit + 1
+		local CASES = { { 0.18, "18%", "Gold 25%" }, { 0.30, "30%", "Gold!" }, { 0, "0%", "Bronze 2%" }, { 0.249, "24%", "Gold 25%" }, { 0.05, "5%", "Silver 10%" } }
+		local SIZES = { { 1920, 1080, false }, { 1280, 720, false }, { 844, 390, true }, { 667, 375, true }, { 640, 360, true }, { 390, 844, true }, { 360, 640, true }, { 320, 568, true } }
+		for _, s in ipairs(SIZES) do
+			for _, full in ipairs({ false, true }) do
+				at(s[1], s[2], s[3], full and "I3 share, full raid" or "I3 share", function(tag)
+					Mock.TopbarInset = s[3] and Rect.new(112, 0, s[1] - 72, 58) or nil
+					local ok, err = pcall(function()
+						local b = battle("Raid", { Full = full, Seconds = full and 4 or 2 })
+						if not T.check(b ~= nil, tag .. ": (setup) a raid") then
+							return
+						end
+						b.Run(1)
+						local B = client("Controllers/BattleController")._St.battle
+						B.lethalPending = false -- (a deadly attack's DASH! takes a narrow line's share for its seconds: hc_h2_line_says)
+						local top = part("TopCard")
+						local h0 = top and top.AbsoluteSize.Y or 0
+						for _, c in ipairs(CASES) do
+							b.Send("Share", { Share = c[1] })
+							KC.advance(0.3)
+							local _, pill = shareParts()
+							local want = s[3] and c[2] or (c[2] .. " · " .. c[3])
+							if T.check(pill ~= nil and shown(pill), tag .. ": the share shows (" .. c[1] .. ")") then
+								T.check(plain(pill.Text) == want, tag .. ": '" .. want .. "' for " .. c[1], plain(pill.Text))
+								local okW, how = whole(pill)
+								T.check(okW, tag .. ": the share whole", how)
+								local pr, tr = rect(pill), rect(top)
+								T.check(pr.X >= tr.X and pr.R <= tr.R and pr.Y >= tr.Y and pr.B <= tr.B, tag .. ": inside the line", show(pr) .. " in " .. show(tr))
+								local lead = pill:FindFirstChild("LeadIcon")
+								if lead then
+									local lr = rect(lead)
+									T.check(lr.X >= pr.X - 2.5 and lr.R <= pr.R + 0.5, tag .. ": the sword inside the chip (its 2 px wood edge)", show(lr) .. " in " .. show(pr))
 								end
 							end
 						end
-						litAt[c[1]] = { Lit = lit, Count = n, Px = minW }
-					end
-					if T.check(row ~= nil and shown(row), tag .. ": the share row shows (" .. c[1] .. ")") then
-						local text, nextMedal = row:FindFirstChild("ShareText"), row:FindFirstChild("NextMedal")
-						T.check(text ~= nil and plain(text.Text) == "Your share " .. c[2], tag .. ": 'Your share " .. c[2] .. "' for " .. c[1], text and plain(text.Text) or "none")
-						T.check(nextMedal ~= nil and plain(nextMedal.Text) == c[3], tag .. ": '" .. c[3] .. "' for " .. c[1], nextMedal and plain(nextMedal.Text) or "none")
-						for _, l in ipairs({ text, nextMedal }) do
-							if l then
-								local ok, how = whole(l)
-								T.check(ok, tag .. ": " .. l.Name .. " whole", how)
-							end
+						T.check(top.AbsoluteSize.Y <= h0 + 0.5, tag .. ": the line no taller with the share", fmt("%.1f -> %.1f px", h0, top.AbsoluteSize.Y))
+						-- a Share for another battle: ignored
+						KC.toClient("BattleState", "Share", { Share = 0.9 }, "not_this_battle")
+						KC.advance(0.3)
+						local _, pill = shareParts()
+						T.check(pill ~= nil and plain(pill.Text):find("^5%%") ~= nil, tag .. ": a Share for another battle id changes nothing", pill and plain(pill.Text) or "none")
+						-- a portrait phone: the line spans the top, above the fighter card
+						local fighter = part("Fighter")
+						if s[2] > s[1] then
+							local tr, fr = rect(top), fighter and rect(fighter)
+							T.check(fr ~= nil and tr.B <= fr.Y and tr.X < fr.R, tag .. ": the line spans the top, above the fighter card", show(tr) .. " vs " .. (fr and show(fr) or "no fighter card"))
 						end
-						local meter = row:FindFirstChild("Meter")
-						T.check(meter ~= nil and meter:FindFirstChild("MarkBronze") and meter:FindFirstChild("MarkSilver") and meter:FindFirstChild("MarkGold"), tag .. ": the meter with its three marks")
-						local rr = rect(row)
-						for _, name in ipairs({ "BossName", "Hp", "LeaveButton" }) do
-							local o = top:FindFirstChild(name, true) or part(name)
-							if o and shown(o) then
-								T.check(not overlap(rr, rect(o)), tag .. ": the row clear of " .. name, show(rr) .. " vs " .. show(rect(o)))
-							end
-						end
-						T.check(rr.X >= rect(top).X - 0.5 and rr.R <= rect(top).R + 0.5 and rr.B <= rect(top).B + 0.5, tag .. ": inside the boss card", show(rr) .. " in " .. show(rect(top)))
+						-- the result card: the last Share (Final), floored, beside the medal paid (0.249 -> 24%, the payer's 0.2496 -> 25% half up)
+						b.Send("Share", { Share = 0.249, Final = true })
+						KC.advance(0.1)
+						b.End({ Mode = "Raid", Outcome = "Win", Won = true, Spectator = false, Reason = "BossDown",
+							Rewards = { Tokens = 300, Gems = 5, Xp = 180, LevelUps = 0, Tier = "Silver", Share = 0.2496, Damage = 5120 } })
+						KC.advance(0.8)
+						local result = part("ResultCard")
+						local stat = result and result:FindFirstChild("Stat_Damage", true)
+						local value = stat and stat:FindFirstChild("Value")
+						T.check(value ~= nil and plain(value.Text) == "24%", tag .. ": the result card's share is the last Share's, floored ('24%' beside Silver, never '25%')", value and plain(value.Text) or "none")
+					end)
+					Mock.TopbarInset = nil
+					if not ok then
+						error(err, 0)
 					end
-				end
-				local a, z = litAt[0.18], litAt[0.30]
-				if a or z then
-					-- (SignKit's layFit: a block's face shows inside its 2 px wood edges where it keeps MIN_FACE, 4 px: 8 screen px a
-					-- block) every block 8 screen px or more, the lit part growing with the share
-					local function faces(r)
-						return r ~= nil and type(r.Px) == "number" and r.Px >= 8 - 0.05
-					end
-					T.check(faces(a) and faces(z) and z.Lit > a.Lit,
-						tag .. ": the meter's blocks show their faces (8 px or more) and the 30 % meter is fuller than the 18 % one",
-						fmt("18%%: %s of %s lit, blocks %s px; 30%%: %s of %s lit, blocks %s px", tostring(a and a.Lit), tostring(a and a.Count), tostring(a and a.Px),
-							tostring(z and z.Lit), tostring(z and z.Count), tostring(z and z.Px)))
-				end
-				-- a Share for another battle: ignored
-				KC.toClient("BattleState", "Share", { Share = 0.9 }, "not_this_battle")
-				b.Run(0.4)
-				local _, row = shareParts()
-				local text = row and row:FindFirstChild("ShareText")
-				T.check(text ~= nil and plain(text.Text) == "Your share 5%", tag .. ": a Share for another battle id changes nothing", text and plain(text.Text) or "none")
-				-- the result card: the last Share (Final), floored, beside the medal paid (0.249 -> 24%, the payer's 0.2496 -> 25% half up)
-				b.Send("Share", { Share = 0.249, Final = true })
-				KC.advance(0.1)
-				b.End({ Mode = "Raid", Outcome = "Win", Won = true, Spectator = false, Reason = "BossDown",
-					Rewards = { Tokens = 300, Gems = 5, Xp = 180, LevelUps = 0, Tier = "Silver", Share = 0.2496, Damage = 5120 } })
-				KC.advance(0.8)
-				local result = part("ResultCard")
-				local stat = result and result:FindFirstChild("Stat_Damage", true)
-				local value = stat and stat:FindFirstChild("Value")
-				T.check(value ~= nil and plain(value.Text) == "24%", tag .. ": the result card's share is the last Share's, floored ('24%' beside Silver, never '25%')", value and plain(value.Text) or "none")
-			end)
-		end
-		-- a short landscape phone: the pill form, and the full raid's card no taller with the share
-		for _, s in ipairs({ { 640, 360 }, { 667, 375 }, { 844, 390 } }) do
-			for _, full in ipairs({ false, true }) do
-				at(s[1], s[2], true, full and "I3 share pill, full raid" or "I3 share pill", function(tag)
-					local b = battle("Raid", { Full = full, Seconds = full and 4 or 2 })
-					if not T.check(b ~= nil, tag .. ": (setup) a raid") then
-						return
-					end
-					b.Run(2) -- (the full raid's waves and pills settle first: the height before the share is the settled card's)
-					local top = part("TopCard")
-					local h0 = top and top.AbsoluteSize.Y or 0
-					b.Send("Share", { Share = 0.18 })
-					b.Run(0.4)
-					local _, row, pill, players = shareParts()
-					T.check(row == nil or not shown(row), tag .. ": no row on a short landscape phone (the card may not grow)")
-					local inPill = pill and shown(pill) and plain(pill.Text) or nil
-					local inPlayers = players and shown(players) and plain(players.Text) or nil
-					-- (review C: the share took any row it needed, a pill alone on it, the card past 45 %) the share's forms in their
-					-- order (Share.FitPill): the whole pill, "18% · Gold 25%" with the sword, "18%·Gold 25%" without it, each in its own
-					-- place then in the tier pill's; "18%"; joined to the players pill; none. A form is taken only where every one before
-					-- it broke a rule, as the card's own measure shows (ShareTried: "wide" wider than the pill column, "tall" past the
-					-- card's limit, "lone" a pill more alone on a row), and the one taken keeps them (the pills' rows and lone pills
-					-- read below)
-					local form = top and top:GetAttribute("ShareForm")
-					local triedS = top and top:GetAttribute("ShareTried") or ""
-					local base, pRows, jRows = top and top:GetAttribute("ShareBaseRows"), top and top:GetAttribute("SharePillRows"), top and top:GetAttribute("ShareJoinRows")
-					local FORMS = { ["18% · Gold at 25%"] = "whole", ["18% · Gold 25%"] = "mid", ["18%·Gold 25%"] = "bare", ["18%"] = "short" }
-					local taken = (inPill and FORMS[inPill]) or ((inPlayers and inPlayers:find(" · 18%", 1, true)) and "join") or (form == "none" and "none") or nil
-					T.check(taken ~= nil, tag .. ": the share as one of its forms (a pill, joined to the players pill, or none)", tostring(inPill) .. " / " .. tostring(inPlayers))
-					local before, okBefore = {}, true
-					for entry in tostring(triedS):gmatch("[^,]+") do
-						local f, why = entry:match("^([%w/]+):(%a+)$")
-						if f then
-							before[#before + 1] = entry
-							if why == "ok" then
-								okBefore = (f:gsub("/tier", "") == taken)
-								break
-							end
-						end
-					end
-					T.check(taken == nil or taken == "none" or taken == "join" or okBefore, tag .. ": the form taken is the first that keeps the rules (each one before it broke one)",
-						fmt("taken %s; tried %s", tostring(taken), table.concat(before, ",")))
-					-- (the whole form's own measure: its width against the column, its rows and lone pills against the card's)
-					local pillW, colW = top and top:GetAttribute("SharePillW"), top and top:GetAttribute("SharePillCol")
-					if taken and taken ~= "whole" then
-						local wholeWhy = tostring(triedS):match("^whole:(%a+)")
-						T.check(wholeWhy == "wide" and type(pillW) == "number" and type(colW) == "number" and pillW > colW
-							or wholeWhy == "tall" or wholeWhy == "lone", tag .. ": a shorter form only where the whole pill breaks a rule (the card's own measure)",
-							fmt("whole: %s; pill %s, column %s, rows %s of %s", tostring(wholeWhy), tostring(pillW), tostring(colW), tostring(pRows), tostring(top and top:GetAttribute("ShareLimit"))))
-					end
-					if not full then
-						T.check(inPill ~= nil, tag .. ": a raid that is not full shows the pill itself (PLAN: 'at 640x360 the pill form')", tostring(inPill) .. " / " .. tostring(inPlayers))
-					end
-					-- the pills keep the kit's rule: no more pills alone on a row than without the share
-					local lone, rowsY = 0, {}
-					for _, p in ipairs(top and top:FindFirstChild("Pills", true) and top:FindFirstChild("Pills", true):GetChildren() or {}) do
-						if p:IsA("GuiObject") and shown(p) and p.AbsoluteSize.X > 1 then
-							local k = math.floor(rect(p).Y / 4 + 0.5)
-							rowsY[k] = (rowsY[k] or 0) + 1
-						end
-					end
-					local nRows = 0
-					for _, n in pairs(rowsY) do
-						nRows = nRows + 1
-						if n == 1 then
-							lone = lone + 1
-						end
-					end
-					local baseLone = top and top:GetAttribute("ShareBaseLone")
-					T.check(type(baseLone) == "number" and (nRows < 2 and 0 or lone) <= baseLone, tag .. ": no more pills alone on a row than without the share",
-						fmt("%s alone now, %s without the share", tostring(nRows < 2 and 0 or lone), tostring(baseLone)))
-					-- the pill's sword inside the pill's own box (640 x 360: it stood 8.6 px out of it, on the card's ink)
-					local leadIcon = pill and shown(pill) and pill:FindFirstChild("LeadIcon")
-					if leadIcon then
-						local lr, pr = rect(leadIcon), rect(pill)
-						T.check(lr.X >= pr.X - 2.5 and lr.R <= pr.R + 0.5, tag .. ": the pill's sword inside the pill (its 2 px wood edge)", show(lr) .. " in " .. show(pr))
-					end
-					if pill and shown(pill) then
-						local lead = pill:FindFirstChild("LeadIcon")
-						T.check((lead ~= nil) == (taken ~= "bare"), tag .. ": the pill leads with the sword (all but the bare form)", tostring(taken) .. ", sword " .. tostring(lead ~= nil))
-					end
-					-- the form that shows stands inside the boss card (its laid-out place, not a pill left outside the flow)
-					local form = (pill and shown(pill)) and pill or ((players and shown(players)) and players or nil)
-					if form and top then
-						local fr, tr = rect(form), rect(top)
-						T.check(fr.X >= tr.X - 0.5 and fr.R <= tr.R + 0.5 and fr.Y >= tr.Y - 0.5 and fr.B <= tr.B + 0.5, tag .. ": the share's " .. form.Name .. " inside the boss card", show(fr) .. " in " .. show(tr))
-					end
-					local h1 = top and top.AbsoluteSize.Y or 0
-					if full then
-						T.check(h1 <= h0 + 0.5, tag .. ": the full raid's card is no taller with the share", fmt("%.1f -> %.1f px", h0, h1))
-					else
-						-- (review C: at 640 x 360 the pill alone on a fourth pill row took the card from 43.8 % to 50.9 % of the height)
-						-- the share never takes a landscape phone's card past 45 % of the screen's height (the kit's rule the gate tool
-						-- reads for the full raid)
-						local cap = 0.45 * Mock.Viewport.Y
-						T.check(h1 <= math.max(h0, cap) + 0.5, tag .. ": the share keeps the card under 45 % of the height (or no taller)",
-							fmt("%.1f -> %.1f px, 45 %% = %.1f", h0, h1, cap))
-						-- (review C: "18%" alone dropped the next medal, the item's point) a raid that is not full names the next medal;
-						-- at 640 x 360 it does (the bare form in the tier's place). Elsewhere "18%" only where every form that names it
-						-- broke a rule (ShareTried: no "ok" before "short")
-						local names = inPill ~= nil and inPill:find("Gold", 1, true) ~= nil and inPill:find("25%%") ~= nil
-						local medalTried, medalOk = 0, false
-						for entry in tostring(triedS):gmatch("[^,]+") do
-							local f, why = entry:match("^(%a+)[/%a]*:(%a+)$")
-							if f == "whole" or f == "mid" or f == "bare" then
-								medalTried = medalTried + 1
-								medalOk = medalOk or why == "ok"
-							end
-						end
-						local medalBroke = taken == "short" and medalTried >= 3 and not medalOk
-						T.check(names or (s[1] ~= 640 and medalBroke), tag .. ": the pill names the next medal ('Gold' and '25%'" .. (s[1] ~= 640 and ", or every form naming it breaks a rule)" or ")"),
-							tostring(inPill) .. " (tried " .. tostring(triedS) .. ")")
-					end
-					b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 				end)
 			end
 		end
-		-- (stage C, C5 at 320 x 568) a portrait phone whose boss strip has no room for the row (the card may not grow): the
-		-- 34 px row turned the strip into the old card beside the fighter's, 1.6 px on it. The strip keeps the top of the
-		-- screen above the fighter card, no taller with the share, the share a pill or joined to the players pill
-		at(320, 568, true, "I3 share, tight strip", function(tag)
-			local b = battle("Raid")
-			if not T.check(b ~= nil, tag .. ": (setup) a raid") then
-				return
-			end
-			b.Run(1)
-			local top = part("TopCard")
-			local h0 = top and top.AbsoluteSize.Y or 0
-			b.Send("Share", { Share = 0.18 })
-			b.Run(0.4)
-			local _, row, pill, players = shareParts()
-			top = part("TopCard")
-			local fighter = part("Fighter")
-			local tr, fr = top and rect(top), fighter and rect(fighter)
-			T.check(tr ~= nil and fr ~= nil and tr.B <= fr.Y and tr.X < fr.R, tag .. ": the boss strip spans the top, above the fighter card",
-				(tr and show(tr) or "no card") .. " vs " .. (fr and show(fr) or "no fighter card"))
-			T.check(row == nil or not shown(row), tag .. ": no share row in the tight strip")
-			local inPill = pill and shown(pill) and plain(pill.Text) or nil
-			local inPlayers = players and shown(players) and plain(players.Text) or nil
-			-- (review C) one of the pill's forms (Share.FitPill: in its own place or the tier pill's), or joined
-			local PILLS = { ["18% · Gold at 25%"] = true, ["18% · Gold 25%"] = true, ["18%·Gold 25%"] = true, ["18%"] = true }
-			T.check((inPill ~= nil and PILLS[inPill] == true) or (inPlayers ~= nil and inPlayers:find(" · 18%", 1, true) ~= nil),
-				tag .. ": the share as a pill or joined to the players pill", tostring(inPill) .. " / " .. tostring(inPlayers))
-			T.check(top ~= nil and top.AbsoluteSize.Y <= h0 + 0.5, tag .. ": the strip no taller with the share", fmt("%.1f -> %.1f px", h0, top and top.AbsoluteSize.Y or 0))
-			b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
-		end)
 		-- (stage C) the won raid's last Share (Final) changes the share pill's words under the result card: the card stays
 		-- hidden behind it (the pills' relayout showed it again, 11 px out beside the result card at 844 x 390)
 		at(844, 390, true, "I3 share, won raid", function(tag)
@@ -5313,9 +5150,8 @@ local function clientScenarios()
 			T.check(result ~= nil and shown(result), tag .. ": (setup) the result card shows")
 			T.check(peeked == nil and not (top and shown(top)), tag .. ": the boss card stays hidden behind the result card (every frame)", peeked or (top and show(rect(top))) or "")
 		end)
-		-- (review C) the battle HUD built anew (its gui gone: Hud.Ensure builds it again; BattleController.Stop): the share row
-		-- is built on the new boss card (Share.row cached the old card's, so the new card had none)
-		at(1280, 720, false, "I3 share row on a rebuilt HUD", function(tag)
+		-- (review C) the battle HUD built anew (its gui gone: Hud.Ensure builds it again; BattleController.Stop): the share on the new line
+		at(1280, 720, false, "I3 share on a rebuilt HUD", function(tag)
 			local first = battle("Raid")
 			if first then
 				first.Send("Share", { Share = 0.18 })
@@ -5333,76 +5169,11 @@ local function clientScenarios()
 			end
 			b.Send("Share", { Share = 0.18 })
 			b.Run(0.4)
-			local top, row = shareParts()
-			T.check(top ~= nil and shown(top) and row ~= nil and shown(row), tag .. ": the share row shows on the new boss card",
-				top and (row and show(rect(row)) or "no ShareRow under the new card") or "no card")
+			local top, pill = shareParts()
+			T.check(top ~= nil and shown(top) and pill ~= nil and shown(pill) and plain(pill.Text):find("^18%%") ~= nil, tag .. ": the share shows on the new line",
+				top and (pill and plain(pill.Text) or "no SharePill on the new line") or "no line")
 			b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 		end)
-		-- (stage C) a full raid on a portrait phone falls back to the old card in the right column (a base red: "the top card
-		-- spans the top of the screen"); at 320 x 568 it ran under HALO. That card takes no share row either: the share joins
-		-- the players pill, or leaves where the card's own measure shows both forms a row taller
-		for _, s in ipairs({ { 360, 640 }, { 320, 568 } }) do
-			at(s[1], s[2], true, "I3 share, portrait full raid", function(tag)
-				local b = battle("Raid", { Full = true, Seconds = 4 })
-				if not T.check(b ~= nil, tag .. ": (setup) a full raid") then
-					return
-				end
-				b.Run(2)
-				local top = part("TopCard")
-				local h0 = top and top.AbsoluteSize.Y or 0
-				b.Send("Share", { Share = 0.18 })
-				b.Run(0.4)
-				local _, row, pill, players = shareParts()
-				top = part("TopCard")
-				-- (the smoke's full raid at 360 x 640 keeps the strip: its pills still take one row there, so the strip has the
-				-- room and the row is drawn in it, as the plan's portrait row; the render's full raid falls back. The check
-				-- holds where the card is the fallback: it starts below the fighter card's top, in the right column)
-				local fighter = part("Fighter")
-				local tr, fr = top and rect(top), fighter and rect(fighter)
-				if tr and fr and tr.Y < fr.Y then
-					T.check(true, tag .. ": (setup) the strip held at this size; the row in it is the plan's portrait row")
-					b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
-					return
-				end
-				T.check(row == nil or not shown(row), tag .. ": no share row in the fallback card")
-				local inPlayers = players and shown(players) and plain(players.Text) or nil
-				local inPill = pill and shown(pill) and plain(pill.Text) or nil
-				local form = top and top:GetAttribute("ShareForm")
-				local base, pRows, jRows = top and top:GetAttribute("ShareBaseRows"), top and top:GetAttribute("SharePillRows"), top and top:GetAttribute("ShareJoinRows")
-				local triedS = tostring(top and top:GetAttribute("ShareTried") or "")
-				-- (Fable gate round 1) left out where every form broke a rule: a row taller, or (320x568) its row under a key
-				local everyBroke = triedS:find("join:", 1, true) ~= nil and not triedS:find(":ok", 1, true)
-				local leftOut = form == "none" and type(base) == "number" and type(pRows) == "number" and type(jRows) == "number"
-					and ((pRows > base + 0.5 and jRows > base + 0.5) or everyBroke)
-				-- (review C: Share.FitPill tries each pill form in its own place and in the tier pill's, where it adds no row: the
-				-- card's height is checked below)
-				local PILLS = { ["18% · Gold at 25%"] = true, ["18% · Gold 25%"] = true, ["18%·Gold 25%"] = true, ["18%"] = true }
-				local asPill = inPill ~= nil and PILLS[inPill] == true and form == "pill"
-				T.check((inPlayers ~= nil and inPlayers:find(" · 18%", 1, true) ~= nil) or leftOut or asPill,
-					tag .. ": the share as a pill that adds no row (its place or the tier pill's), joined to the players pill, or left out",
-					tostring(inPill) .. " / " .. tostring(inPlayers) .. fmt(" (form %s: pills %s, with the pill %s, joined %s; tried %s)", tostring(form), tostring(base), tostring(pRows),
-						tostring(jRows), tostring(top and top:GetAttribute("ShareTried"))))
-				T.check(top ~= nil and top.AbsoluteSize.Y <= h0 + 0.5, tag .. ": the card no taller with the share", fmt("%.1f -> %.1f px", h0, top and top.AbsoluteSize.Y or 0))
-				-- (Fable gate round 1: at 320x568 the share pill "18%·Gold 25%" in the tier's place, the fallback card's last row,
-				-- lay 8.8 of its 17.6 px under HALO, the live number unreadable) the share, where it shows, keeps 4 px of ink off
-				-- every key (MOVE, DASH, RUN); else it is joined to the players pill or left out
-				local shownAs = (pill and shown(pill) and form == "pill") and pill or ((inPlayers ~= nil and inPlayers:find(" · 18%", 1, true) ~= nil) and players or nil)
-				if shownAs then
-					local si = inkOf(shownAs)
-					local bad = {}
-					local bg = battleGui()
-					local cmd = bg and bg:FindFirstChild("Commands", true)
-					local mobile = pg():FindFirstChild("MobileControls")
-					for _, k in ipairs({ cmd and cmd:FindFirstChild("ElementButton"), cmd and cmd:FindFirstChild("DashButton"), mobile and mobile:FindFirstChild("DashButton", true), mobile and mobile:FindFirstChild("RunButton", true) }) do
-						if k and shown(k) and k.AbsoluteSize.X > 4 and apart(si, inkOf(k)) < 4 - 0.05 then
-							bad[#bad + 1] = k.Name .. " " .. show(inkOf(k))
-						end
-					end
-					T.check(#bad == 0, tag .. ": the share's " .. shownAs.Name .. " ('" .. plain(shownAs.Text) .. "') keeps 4 px of ink off every key", show(si) .. " on " .. table.concat(bad, ", ") .. " (tried " .. triedS .. ")")
-				end
-				b.End({ Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
-			end)
-		end
 		KC.flushErrors("hc_i3_share_row")
 	end)
 
@@ -6698,6 +6469,25 @@ local function clientScenarios()
 			local out = nil
 			local place, folded, saved, kind0 = nil, false, nil, nil
 			Mock.ClampWrappedLines = true
+			-- (hc-hud2) Theme.Measure wraps at the real widths too, as the engine's does (the mock's flat 0.5 em said the same lines
+			-- for the 190 px spot and the 200 px wide place, once the lower vitals bar left the narrow spot that much room)
+			local Theme = shared("Theme")
+			local oneLine = Theme.Measure
+			Theme.Measure = function(text, role, size, width)
+				if not tonumber(width) or tonumber(width) >= 4096 or tostring(text):find("\n") then
+					return oneLine(text, role, size, width)
+				end
+				local lines, cur = 1, ""
+				for word in tostring(text):gmatch("%S+") do
+					local try = (cur == "") and word or (cur .. " " .. word)
+					if cur ~= "" and oneLine(try, role, size).X > width then
+						lines, cur = lines + 1, word
+					else
+						cur = try
+					end
+				end
+				return Vector2.new(math.min(width, oneLine(text, role, size).X), lines * (tonumber(size) or 14))
+			end
 			local okRun, errRun = pcall(function()
 				if tutorial then
 					place, folded, saved, kind0 = stripUp()
@@ -6748,6 +6538,7 @@ local function clientScenarios()
 				endWatch(b, raid)
 				KC.advance(1.5)
 			end)
+			Theme.Measure = oneLine
 			Mock.ClampWrappedLines = false
 			if tutorial then
 				putBack(folded, saved)
