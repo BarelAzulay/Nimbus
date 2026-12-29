@@ -143,6 +143,8 @@ local TutorialSteps = require(Shared:WaitForChild("TutorialSteps"))
 local Client = script.Parent.Parent
 local CloudUI = require(Client:WaitForChild("UI"):WaitForChild("CloudUI"))
 local NeonKit = require(Client:WaitForChild("UI"):WaitForChild("NeonKit"))
+local RoundKey = require(Client:WaitForChild("UI"):WaitForChild("RoundKey"))
+local TouchPad = require(Client:WaitForChild("UI"):WaitForChild("TouchPad"))
 local SoundFx = require(Client:WaitForChild("SoundFx"))
 local GraphicsQuality = require(Client:WaitForChild("GraphicsQuality"))
 
@@ -828,9 +830,60 @@ function H.buttonSize()
 	return math.max(K.BTN_MIN, math.floor(K.BTN * Theme.ScreenFactor(viewport().Y)))
 end
 
+-- (hc-hud3, owner decision 89 "walking B") on a touch screen the button is a small round pixel key (client/UI/RoundKey):
+-- the gift in its own colours, the pink on its lip. A claim that waits is the kit's gold "!" block on it; the play clock is
+-- its edge, an eighth of it gold for each eighth of the time to the next tier (the gold lip while the clock is paused).
+-- Its word stands left of it on the first visits (MenuController.FirstVisit)
+function H.buildKey(tap)
+	local d = TouchPad.Even(32)
+	local key = RoundKey.New(U.Gui, { Name = "GiftsButton", D = d, Tap = tap, Role = Theme.Sign.Roof, Icon = "gift", IconPx = 18, Own = true })
+	key.Root:SetAttribute("SignLook", "Gift")
+	local word = RoundKey.Word(key.Root, "Gift")
+	word.Root.Position = UDim2.fromOffset(math.min(0, (tap - d) / 2 - 6) - word.W, (tap - word.H) / 2)
+	word.Root.Visible = false
+	U.Key, U.Button, U.KeyWord = key, key.Root, word.Root
+	key.Root.Activated:Connect(function()
+		DailyController.Open()
+	end)
+end
+
+function H.paintKey()
+	local st = S.State
+	local fill = ringFill(st)
+	local paused = type(st) == "table" and st.Loading ~= true and play(st).Active == false
+	local clock = type(st) == "table" and st.Loading ~= true and #tiers(st) > 0
+	local lit = clock and math.max(0, math.min(8, math.floor(fill * 8 + 1e-6))) or nil
+	U.Key:Set({ Lit = lit, LitColor = paused and Theme.Sign.GoldLip or Theme.Sign.Gold, Badge = DailyController.PipShown() and "bang" or nil })
+	U.Button:SetAttribute("Fill", fill)
+	U.Button:SetAttribute("Filled", lit or 0)
+	U.Button:SetAttribute("Paused", paused)
+end
+
+function H.keyWord()
+	if U.Key then
+		local menu = controller("MenuController")
+		local hud = H.hud()
+		-- (docked beside the moneys - a low phone - there is no room left of it)
+		local under = hud ~= nil and (tonumber(hud:GetAttribute("GiftLeft")) or 0) > (tonumber(hud:GetAttribute("TopRightLeft")) or 0)
+		local on = under and menu ~= nil and type(menu.FirstVisit) == "function" and menu.FirstVisit() == true
+		if U.KeyWord.Visible ~= on then
+			U.KeyWord.Visible = on
+		end
+	end
+end
+
 -- (kit-b U8: the pitch's HUD stage) the button is a small pink kit B block (the awning colour: face, darker lip, wood edge;
 -- square) with the pixel gift over the word "Gift", both brown; H.paintButton sizes them to the block
 function H.buildButton()
+	if U.Button then
+		-- (a keyboard came or went: the other look)
+		U.Button:Destroy()
+		U.Key, U.KeyWord, U.PlayBar, U.Pip = nil, nil, nil, nil
+	end
+	if H.touchOnly() then
+		H.buildKey(TouchPad.Tap(K.BTN_MIN))
+		return
+	end
 	local size = H.buttonSize()
 	local Sign = Theme.Sign
 	local button = Instance.new("TextButton")
@@ -926,6 +979,10 @@ end
 -- the PlayBar: the segments laid out across the block's width (whole px; the last one takes the rounding), the first
 -- floor(fill x K.BAR_SEGS) gold (the gold lip while paused), the rest the lip's pink; hidden with no play tiers
 function H.paintRing()
+	if U.Key then
+		H.paintKey()
+		return
+	end
 	if not U.PlayBar then
 		return
 	end
@@ -1003,7 +1060,8 @@ end
 
 -- the K.WINDOW_POLL watcher's step: a layout only when the answer changed since the last one
 function H.watchWindows()
-	if H.windowUp() ~= S.WindowUp then
+	H.keyWord()
+	if H.windowUp() ~= S.WindowUp or (U.Button and (U.Key ~= nil) ~= H.touchOnly()) then
 		H.layoutButton()
 	end
 end
@@ -1011,6 +1069,9 @@ end
 function H.layoutButton()
 	if not U.Button then
 		return
+	end
+	if (U.Key ~= nil) ~= H.touchOnly() then
+		H.buildButton()
 	end
 	local size = H.buttonSize()
 	local hud = H.hud()
@@ -1026,6 +1087,17 @@ function H.layoutButton()
 		x = tonumber(hud:GetAttribute("GiftLeft")) or x
 		y = tonumber(hud:GetAttribute("GiftTop")) or y
 		S.Hidden = S.Hidden or dock <= 0
+	end
+	if U.Key then
+		if size > 0 and size ~= U.Key.Tap then
+			U.Key.Root:Destroy()
+			H.buildKey(size) -- (the jump button turned out to be the other size)
+		end
+		U.Button.Position = UDim2.fromOffset(x, y)
+		U.Key:Shift(S.ShakeX)
+		U.Button.Visible = not S.Hidden
+		H.paintKey()
+		return
 	end
 	U.Button.Size = UDim2.fromOffset(size, size)
 	U.Button.Position = UDim2.fromOffset(x + S.ShakeX, y)
@@ -1059,7 +1131,9 @@ function H.layoutButton()
 end
 
 function H.refreshPip()
-	if U.Pip then
+	if U.Key then
+		H.paintKey()
+	elseif U.Pip then
 		U.Pip.Visible = DailyController.PipShown()
 	end
 end

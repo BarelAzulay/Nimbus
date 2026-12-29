@@ -5415,6 +5415,9 @@ local function clientScenarios()
 		local TC = client("Controllers/TutorialController")
 		local tut = (Cfg and Cfg.Tutorial) or {}
 		local function tutorialAt(index)
+			-- (hc-hud3, owner decision 89: at rest a touch screen shows the thin goal line, the strip for 5 s after a tap or new
+			-- words: smoke_hc_hud3's hc_h3_goal. What is checked here is the strip, so it is held open)
+			client("Controllers/TutorialController").Line.OPEN = 1e9
 			local step = Steps.Steps[index]
 			local text = tostring(step.Text or ""):gsub("{GiftTokens}", tostring(tut.GiftTokens or 0))
 			text = text:gsub("{FinishTokens}", tostring((tut.FinishReward or {}).Tokens or 0)):gsub("{RaidMinutes}", "20")

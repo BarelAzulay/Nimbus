@@ -6872,7 +6872,9 @@ local function clientScenarios()
 					return
 				end
 				local g = U8.rect(gift)
-				T.check(math.abs(g.R - strips.R) <= 1.5, tag .. ": the gift's right edge is the strips' right edge", fmt("gift %s, strips %s", U8.show(g), U8.show(strips)))
+				-- (hc-hud3, owner decision 89: the round Gift key's drawn disc; its tap square reaches 6 px further)
+				local disc = gift:GetAttribute("Round") and U8.rect(gift.Disc) or g
+				T.check(math.abs(disc.R - strips.R) <= 1.5, tag .. ": the gift's right edge is the strips' right edge", fmt("gift %s, strips %s", U8.show(g), U8.show(strips)))
 				T.check(g.Y >= strips.B + 2 and g.Y <= strips.B + 16, tag .. ": the gift sits a small gap under the last strip", fmt("gift %s, strips %s", U8.show(g), U8.show(strips)))
 				local over = {}
 				for _, d in ipairs(hud:GetDescendants()) do
@@ -16533,6 +16535,9 @@ local function clientScenarios()
 	end
 	-- dump_gui's TutorialState payload for step `index`
 	function U99.tutorialPayload(index)
+		-- (hc-hud3, owner decision 89: at rest a touch screen shows the thin goal line, the strip for 5 s after a tap or new
+		-- words: smoke_hc_hud3's hc_h3_goal. What is checked here is the strip, so it is held open)
+		U7.client("Controllers/TutorialController").Line.OPEN = 1e9
 		local Steps = LoadingH.shared("TutorialSteps")
 		local Config = LoadingH.shared("Config")
 		local list = Steps.Steps
@@ -18703,7 +18708,9 @@ local function clientScenarios()
 						stack.Size, stack.Visible, sideGui.Enabled = was[1], was[2], was[3]
 						LKC.advance(1.2)
 					end
-					T.check(U8.shown(strip), tag .. ": the strip is back when the side stack goes")
+					-- (hc-hud3, owner decision 89: at rest the strip is a touch screen's thin line)
+					local line = root:FindFirstChild("QuestLine", true)
+					T.check(U8.shown(strip) or (line ~= nil and U8.shown(line)), tag .. ": the strip is back when the side stack goes")
 				end
 				U99.tutorialOff()
 			end)
@@ -18981,13 +18988,14 @@ local function clientScenarios()
 				if not T.check(g ~= nil and n >= 3, tag .. ": (setup) three strips and the Gifts button show", fmt("%d strips", n)) then
 					return
 				end
-				if not T.check(g.R <= strips.X + 0.5 and math.abs(g.Y - strips.Y) <= 1, tag .. ": (setup) the gift docks beside the strips at their top here",
+				-- (hc-hud3, owner decision 89: the lighter chips leave room for the gift under them; beside them where a key stands there)
+				if not T.check((g.R <= strips.X + 0.5 and math.abs(g.Y - strips.Y) <= 1) or g.Y >= strips.B - 0.5, tag .. ": (setup) the gift docks under the moneys, or beside them at their top",
 					fmt("gift %s, strips %s", U8.show(g), U8.show(strips))) then
 					return
 				end
 				-- the block's left edge every neighbour docks against is the gift's
 				local left = tonumber(hud:GetAttribute("TopRightLeft")) or 0
-				T.check(left > 0 and left <= g.X + 0.5, tag .. ": TopRightLeft is the whole block's left (the gift's)", fmt("TopRightLeft %d, gift %s", left, U8.show(g)))
+				T.check(left > 0 and left <= math.min(g.X, strips.X) + 0.5, tag .. ": TopRightLeft is the whole block's left (the gift's where it stands beside)", fmt("TopRightLeft %d, gift %s", left, U8.show(g)))
 				-- Overlaps: a window box over the strips' lower rows lies over the strips (round 1: a 12 px tall box missed it)
 				local inset = game:GetService("GuiService"):GetGuiInset().Y
 				local box = { x = strips.X + 8, y = inset + strips.B - 16, w = 40, h = 80 }
@@ -19021,7 +19029,12 @@ local function clientScenarios()
 						end
 						return false
 					end
+					local line = root and root:FindFirstChild("QuestLine", true) -- (hc-hud3: at rest the strip is the thin line)
 					for _ = 1, 160 do
+						if line and U8.shown(line) and not cardUp() then
+							strip = line
+							break
+						end
 						if strip and U8.shown(strip) and strip.AbsoluteSize.X > 0 and not cardUp() then
 							break
 						end
@@ -19031,7 +19044,7 @@ local function clientScenarios()
 						strip and (U8.shown(strip) and "shown" or "folded") or "no QuestStrip")
 				end
 				local parts = 0
-				for _, name in ipairs({ "QuestStrip", "QuestOpen", "Portrait" }) do
+				for _, name in ipairs({ "QuestStrip", "QuestLine", "QuestOpen", "Portrait" }) do
 					local p = root and root:FindFirstChild(name, true)
 					if p and U8.shown(p) and p.AbsoluteSize.X > 0 then
 						parts = parts + 1
@@ -19051,7 +19064,7 @@ local function clientScenarios()
 				if T.check(stack ~= nil and side:FindFirstChild("Invite1", true) ~= nil, tag .. ": (setup) the duel invite card is up") then
 					local sr = areaRect(stack)
 					if s[1] >= 640 then
-						T.check(sr.R <= g.X - 4, tag .. ": the arena's side stack docks left of the gift", fmt("stack right %.1f, gift %s", sr.R, U8.show(g)))
+						T.check(sr.R <= math.min(g.X, strips.X) - 4, tag .. ": the arena's side stack docks left of the moneys and the gift", fmt("stack right %.1f, gift %s", sr.R, U8.show(g)))
 					else
 						-- (held for the owner: at 568 x 320 the 272 px card has no room between the menu column and the block, with
 						-- or without the gift: base put it 20 px under the column, docked left of the gift it is 71)

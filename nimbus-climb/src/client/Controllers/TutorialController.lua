@@ -427,7 +427,7 @@ local function mod(name)
 	local cached = Mods[name]
 	if cached == nil then
 		local loaded
-		if name == "CloudUI" or name == "PixelCrisp" or name == "NeonKit" then -- (held-calls O2: NeonKit.OpenDocks)
+		if name == "CloudUI" or name == "PixelCrisp" or name == "NeonKit" or name == "RoundKey" then -- (held-calls O2: NeonKit.OpenDocks)
 			loaded = loadModule(Client:FindFirstChild("UI"), name, 5)
 		elseif name == "PetPicker" then -- (2026-11-28 playtest C17 review: windowCovering, the garden picker)
 			loaded = loadModule(Client:FindFirstChild("UI"), name)
@@ -954,7 +954,7 @@ local function menuRect()
 end
 
 -- (look:fix6b2 N1) the menu column as far as it reaches: menuRect with every shown button in the column - its tiles, its
--- fold tab and the tab's tap pad (MenuController's ToggleHit, reaching right into the free sky); nil without a column
+-- fold tab (a PC); nil without a column
 local function columnReach()
 	local r = menuRect()
 	local pg = playerGui()
@@ -1149,7 +1149,153 @@ local function collapsed()
 	if S.manual == "collapsed" then
 		return true
 	end
+	if TutorialController.Line.phone() then
+		return S.manual ~= "expanded" -- (hc-hud3) a phone's card opens by hand only; at rest the goal is one thin line
+	end
 	return S.manual ~= "expanded" and S.autoCollapse == true
+end
+
+-- (hc-hud3, owner decision 89 "walking B") on a touch screen the folded guide rests as ONE thin see-through line (Frame
+-- "QuestLine", LINE.H high, at most LINE.W wide): the kit's cloud, the step's title, its "3/9" in gold and a thin line of
+-- the chapter's progress. A tap on it (44 px high) brings the quest strip for LINE.OPEN s, as do new words from Nimbus; the
+-- strip's "+" opens the card. Its px are the screen's (layout puts the guide's scale to 1 for it). In the middle under the
+-- top bar, under a top-left panel, short of the top-right block and of a docked window; on a portrait phone over the vitals
+-- card, where the strip stands. In a narrow room the cloud and the count alone. While a toast lies over its place (owner
+-- decision 33), beside a phone spectator's card (38) and beside a docked window with no room for its words (22), Nimbus'
+-- lone tile, as the strip
+local LINE = { W = 220, H = 24, TOP = 4, OPEN = 5, ICON_X = 5, TEXT_X = 27, END = 7, GAP = 12, TAP = 44, AWNING = 24 } -- (AWNING: what a docked window draws over its box)
+TutorialController.Line = LINE
+
+function LINE.touch()
+	return UserInputService.TouchEnabled == true and UserInputService.KeyboardEnabled ~= true
+end
+
+function LINE.phone()
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+	return LINE.touch() and math.min(vp.X, vp.Y) <= 500
+end
+
+-- the strip for `seconds` (LINE.OPEN), then the line again (Step)
+function LINE.open(extra)
+	S.lineUntil = S.clock + LINE.OPEN + (extra or 0)
+end
+
+-- the guide is at rest: not the strip's moment
+function LINE.rest()
+	return LINE.touch() and not S.finale and S.clock >= (S.lineUntil or 0)
+end
+
+function LINE.build(parent)
+	local kit = mod("RoundKey")
+	if not kit then
+		return
+	end
+	local line = kit.Chip(parent, "QuestLine", 0, 0, LINE.W, LINE.H, 1)
+	line.Visible = false
+	local cloud = PixelIcon.New(line, "cloud", 18, SIGN.Stone)
+	cloud.Name = "Cloud"
+	cloud.Position = UDim2.fromOffset(LINE.ICON_X, 1)
+	for _, cell in ipairs(cloud:GetChildren()) do
+		cell.ZIndex = 2
+	end
+	LINE.Title = kit.Text(line, "QuestTitle", "", { TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
+	LINE.Count = kit.Text(line, "QuestCount", "", { TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Center, TextColor3 = SIGN.Gold, ZIndex = 3 })
+	LINE.Track = box("Track", { BackgroundColor3 = SIGN.NavyLip, BackgroundTransparency = 0.2, ZIndex = 2 }, line)
+	LINE.Done = box("Done", { BackgroundColor3 = SIGN.Gold, BackgroundTransparency = 0, ZIndex = 3 }, line)
+	LINE.Tap = make("TextButton", "Tap", { BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Text = "", ZIndex = 4 }, line)
+	LINE.Tap.Activated:Connect(function()
+		if R.tileTap() == "open" then
+			LINE.open()
+			safe("layout", R.layout)
+		end
+	end)
+	UI.Line, LINE.Kit = line, kit
+end
+
+-- where the line stands -> left, top, width, whether it is the short one; nil: no room
+function LINE.place(o)
+	local hud, area = o.Hud, o.Area
+	local text, count = UI.StripTitle.Text, UI.StripCount.Text
+	local cw = LINE.Kit.TextW(count)
+	local short = LINE.TEXT_X + cw + LINE.END
+	local full = math.min(LINE.W, LINE.TEXT_X + LINE.Kit.TextW(text) + LINE.GAP + cw + LINE.END)
+	local gap = K.STRIP_DOCK_GAP
+	local function spot(top, minLeft, middle)
+		local left, right = math.max(minLeft, o.LeftFor(top, LINE.H)), area.X - o.Edge
+		if hud.TopRightLeft > 0 and top < hud.TopRightBottom + 4 then
+			right = math.min(right, hud.TopRightLeft - gap)
+		end
+		for _, d in ipairs(Cover.blocks()) do
+			if d.y1 > top and d.y0 - LINE.AWNING < top + LINE.H and d.x1 > left then
+				right = math.min(right, d.x0 - gap)
+			end
+		end
+		if right - left < short then
+			return nil
+		end
+		-- (under half a title's room the words say nothing: the short one)
+		local w = right - left >= math.min(full, short + LINE.GAP + 60) and math.min(full, right - left) or short
+		if w <= short and #Cover.docks() > 0 then
+			return nil
+		end
+		local x = math.floor(math.max(left, math.min(middle - w / 2, right - w)) + 0.5)
+		local rects = touchButtonRects()
+		rects[#rects + 1] = R.arenaSide()
+		for _, q in pairs(rects) do
+			if q.x1 > x - 4 and q.x0 < x + w + 4 and q.y1 > top - 4 and q.y0 < top + LINE.H + 4 then
+				return nil
+			end
+		end
+		return x, math.floor(top + 0.5), math.floor(w), w <= short
+	end
+	local v = o.Vitals
+	if v then
+		local top = v.y0 - gap - LINE.H
+		if hud.TopLeftBottom > 0 and top < hud.TopLeftBottom + gap then
+			return nil
+		end
+		return spot(top, v.x0, (v.x0 + v.x1) / 2)
+	end
+	if hud.TopLeftBottom > 0 then
+		-- a party or match card: under it, else beside it
+		local top = hud.TopLeftBottom + gap + K.SHADOW * o.Scale
+		if top + LINE.H <= o.Floor then
+			local x, y, w, isShort = spot(top, 0, area.X / 2)
+			if x then
+				return x, y, w, isShort
+			end
+		end
+		return spot(LINE.TOP, hud.TopLeftRight + gap + K.SHADOW * o.Scale, area.X / 2)
+	end
+	return spot(LINE.TOP, 0, area.X / 2)
+end
+
+function LINE.draw(w, isShort)
+	local px = LINE.Kit.TextPx()
+	local title, count = UI.StripTitle.Text, UI.StripCount.Text
+	local cw = LINE.Kit.TextW(count)
+	LINE.Kit.SizeText(LINE.Title, px)
+	LINE.Kit.SizeText(LINE.Count, px)
+	UI.Line.Size = UDim2.fromOffset(w, LINE.H)
+	LINE.Title.Text, LINE.Count.Text = title, count
+	LINE.Title.Visible = not isShort
+	LINE.Title.Position = UDim2.fromOffset(LINE.TEXT_X, 0)
+	LINE.Title.Size = UDim2.fromOffset(math.max(10, w - LINE.TEXT_X - LINE.GAP / 2 - cw - LINE.END), 21)
+	LINE.Count.Position = UDim2.fromOffset(w - LINE.END - cw, 0)
+	LINE.Count.Size = UDim2.fromOffset(cw, 21)
+	-- how far the chapter is ("1/9": a ninth), as its count says
+	local n = math.max(1, tonumber(S.progTotal) or 1)
+	local done = math.max(0, math.min(n, S.progDone and n or tonumber(S.progStep) or 1))
+	local tw = w - 8
+	LINE.Track.Position, LINE.Track.Size = UDim2.fromOffset(4, 20), UDim2.fromOffset(tw, 2)
+	LINE.Done.Position, LINE.Done.Size = UDim2.fromOffset(4, 20), UDim2.fromOffset(math.floor(tw * done / n), 2)
+	LINE.Done.Visible = done > 0
+	local tapW = math.max(LINE.TAP, w)
+	local up = UI.Root ~= nil and S.lineUp == true
+	LINE.Tap.Position = UDim2.fromOffset(math.floor((w - tapW) / 2), up and LINE.H - LINE.TAP or -2)
+	LINE.Tap.Size = UDim2.fromOffset(tapW, LINE.TAP)
+	LINE.Tap.Visible = R.tileTap() ~= nil
 end
 
 -- (U9-9 look) the step progress: ONE SignKit.BlockRow (the kit's block-bar language: a wood edge, the face, its darker
@@ -1391,6 +1537,7 @@ local function arenaSideRect()
 	end
 	return nil
 end
+R.arenaSide = arenaSideRect -- (LINE.place, above it)
 
 -- (held-calls O2; T1 "decided in plan" until the owner answers, PLAN section 4b / 8) what a tap on Nimbus' portrait does
 -- now: "open" (folded, it opens the card; open, it folds it: as before), or nil while a window covers the guide
@@ -1656,6 +1803,17 @@ local function layout()
 		left = leftFor(top, h)
 	end
 	local fits = width >= K.PANEL_MIN_W and top + h <= bottomLimit
+	if fits then
+		-- (hc-hud3: the round menu keys leave the card more room to the left, so it reached the thumbstick's zone and RUN)
+		local taken = touchButtonRects()
+		taken[#taken + 1] = thumbstickRect(area)
+		local s = K.SHADOW * k
+		for _, r in pairs(taken) do
+			if left < r.x1 and left + width * k + s > r.x0 and top < r.y1 and top + h + s > r.y0 then
+				fits = false
+			end
+		end
+	end
 	width = math.max(width, K.PANEL_MIN_W)
 	S.autoCollapse = not fits
 
@@ -1826,8 +1984,19 @@ local function layout()
 	-- RUN / DASH and below RUN's top) it sits STRIP_DOCK_GAP over RUN (it ran 58 x 22 px over RUN); a strip that would
 	-- then meet a key, the menu column, the top-right stack or the top edge folds to the portrait chip
 	local stripW, stripChip = K.STRIP_W, false
+	local line, lineW, lineShort = false, 0, false -- (hc-hud3) a touch screen's thin line, where it has room
+	if folded and UI.Line and LINE.rest() and not S.toastFold and not Cover.watchCard() then
+		local v = area.Y > area.X and vitalsRect() or nil
+		local ok, x, y, w, isShort = pcall(LINE.place, { Hud = hud, Area = area, Edge = edge, LeftFor = leftFor, Vitals = v, Floor = bottomLimit, Scale = k })
+		if not ok then
+			warnOnce("line", x)
+		elseif x then
+			left, top, line, lineW, lineShort = x, y, true, w, isShort
+			S.lineUp = v ~= nil
+		end
+	end
 	local chipAside = false -- ((kitb-matchhud) the landscape chip's spot holds the vitals aside: below)
-	if folded then
+	if folded and not line then
 		local h2 = K.STRIP_H * k
 		local chipH = K.STRIP_CHIP * k
 		local v = area.Y > area.X and vitalsRect() or nil
@@ -1903,7 +2072,7 @@ local function layout()
 		local meets = side ~= nil and left < side.x1 + g and x1 > side.x0 - g and top < side.y1 + g and y1 > side.y0 - g
 		-- (pitch4 stripfold, owner decision 33 B) with no window open the strip folds to Nimbus' lone tile while a toast card
 		-- stands over its place (S.toastFold: TutorialController.Step), the toast keeping its usual place
-		stripChip = stripW < K.STRIP_MIN_W or meets or dockBlocked or (v == nil and y1 > bottomLimit) or (v == nil and S.toastFold == true)
+		stripChip = (UI.Line ~= nil and LINE.rest()) or stripW < K.STRIP_MIN_W or meets or dockBlocked or (v == nil and y1 > bottomLimit) or (v == nil and S.toastFold == true)
 		if stripChip then
 			-- (look:fix6b2 N1) the chip's spot keeps STRIP_DOCK_GAP of air off every HUD piece round it (the column, the keys,
 			-- the vitals block, the top-left panel, each piece of the top-right stack - the wallet strips, the Gift tile, the
@@ -2073,12 +2242,27 @@ local function layout()
 		end
 	end
 	S.stripChip = folded and stripChip
+	S.line = line
+	UI.Portrait.Visible = not line
+	if UI.Line then
+		UI.Line.Visible = line
+	end
+	if line then
+		cardScale = 1
+	end
+	if UI.Scale.Scale ~= cardScale then
+		UI.Scale.Scale = cardScale
+	end
 	S.chipAside = folded and stripChip and chipAside
 	-- (held-calls O2, T1 decided in plan) Nimbus' portrait takes a tap only while it does something (R.tileTap): beside a
 	-- docked window it is no button (hidden, it draws nothing: the frame and the model under it stay)
 	UI.Toggle.Visible = R.tileTap() ~= nil
 	applyGeometry(width, designH, bodyH, hintH, titleExtra)
-	if folded then
+	if line then
+		UI.Strip.Visible = false
+		LINE.draw(lineW, lineShort)
+		UI.Root.Size = UDim2.fromOffset(lineW, LINE.H)
+	elseif folded then
 		placeStrip(stripW, stripChip)
 		UI.Root.Size = stripChip and UDim2.fromOffset(K.STRIP_CHIP, K.STRIP_CHIP) or UDim2.fromOffset(stripW, K.STRIP_H)
 	else
@@ -2139,6 +2323,7 @@ local function layout()
 		end
 	end
 end
+R.layout = layout -- (LINE's tap, above it)
 
 ----------------------------------------------------------------------
 -- Panel: building
@@ -2604,6 +2789,7 @@ local function buildPanel()
 
 	buildPortrait(slide)
 	buildStrip(slide)
+	LINE.build(slide)
 
 	-- confetti layer (gui pixels, no UIScale)
 	UI.Fx = box("Confetti", { Size = UDim2.fromScale(1, 1), ZIndex = 50, Active = false }, gui)
@@ -4179,7 +4365,7 @@ local function chipHome(w, h, e)
 	if w > 0 then
 		x = math.max(K.EDGE + e, math.min(x, vp.X - K.EDGE - e - w))
 	end
-	local strip, over = UI.Strip, nil
+	local strip, over = S.line and UI.Line or UI.Strip, nil
 	if strip and strip.Visible and strip.AbsoluteSize.Y > 0 and UI.Gui and shownIn(strip, UI.Gui) then
 		local s = inkRect(strip)
 		if s.y1 <= foot + 0.5 and s.y0 < foot and s.y0 > foot - 200 then
@@ -5102,6 +5288,7 @@ local function applyState(payload)
 		if S.manual == "collapsed" then
 			S.manual = nil -- new words from Nimbus unfold the card again (an expanded card stays expanded)
 		end
+		LINE.open(prev and 0 or K.FIRST_SHOW_DELAY) -- (hc-hud3) on a phone they bring the strip for a moment
 		renderStep()
 		if advanced then
 			celebrate(false)
@@ -5581,6 +5768,10 @@ function TutorialController.Step(dt)
 		S.layoutTimer = 0
 		safe("layout", layout)
 	end
+	if S.lineUntil and S.clock >= S.lineUntil then
+		S.lineUntil = nil
+		safe("layout", layout) -- (the strip's moment is over: the thin line again)
+	end
 	if S.finale and S.clock >= (S.finaleUntil or 0) and S.shown then
 		setPanelShown(false)
 	end
@@ -5742,6 +5933,15 @@ end
 
 function TutorialController.GetState()
 	return S.state
+end
+
+-- (hc-hud3) the box of the guide's strip, card or lone tile while one shows (gui px), nil for the thin line and for none:
+-- the words beside the menu keys give way to it
+function TutorialController.GuideBox()
+	if not (S.shown and not S.line and UI.Root and UI.Root.Visible and UI.Slide.Visible) then
+		return nil
+	end
+	return rectOf(UI.Root, 0)
 end
 
 ----------------------------------------------------------------------

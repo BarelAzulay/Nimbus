@@ -1627,6 +1627,10 @@ S.client_mobile = guarded("client_mobile", function()
 						label .. ": the four tiles form one column (wrapped only where a column does not fit)", #grid .. " tiles, " .. columns .. " column(s), " .. rows .. " row(s)")
 					-- (LOOK-ui) the gap is 12 design px: 6 px of sky between two tiles' 3 px wood edges
 					local expected = (rows * 66 + (rows - 1) * 12) * factor
+					local firstKey = entries[1]:FindFirstChildWhichIsA("GuiButton")
+					if firstKey and firstKey:GetAttribute("Round") then
+						expected = rows * (biggest + 2) - 2 -- (hc-hud3, owner decision 89: a touch screen's round keys, 2 px apart, no scale)
+					end
 					T.check(math.abs(menuColumn.AbsoluteSize.Y - expected) <= 1.5, label .. ": the menu column height is its rows, scaled once", fmt(menuColumn.AbsoluteSize.Y, 1) .. " px vs " .. fmt(expected, 1))
 					T.check(biggest >= 44 - 0.5, label .. ": the tiles stay >= 44 px", fmt(biggest, 1) .. " px")
 					local smallest = math.huge

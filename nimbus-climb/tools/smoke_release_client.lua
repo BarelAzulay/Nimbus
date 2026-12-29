@@ -723,7 +723,9 @@ S.client_release_touch_mobile = guarded("client_release_touch_mobile", function(
 		local arrow = path(playerGui(), "NimbusTutorialPointer.Arrow")
 		local button = MC.GetButton and MC.GetButton(target)
 		local function pointed()
-			return button ~= nil and shown(button) and button.BackgroundColor3 == gold
+			-- (hc-hud3, owner decision 89: a touch screen's round key wears the gold on its disc)
+			local face = button and button:GetAttribute("Round") and button.Disc:FindFirstChild("Px") or button
+			return button ~= nil and shown(button) and face.BackgroundColor3 == gold
 		end
 		if T.check(pointed() and path(playerGui(), "NimbusTutorialPointer.Ring") == nil, label .. ": the menu button turns gold (no ring)") then
 			if arrow and shown(arrow) then

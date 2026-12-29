@@ -268,6 +268,9 @@ local function clientScenarios()
 	------------------------------------------------------------------------------------------------------------------
 	-- dump_gui's TutorialState payload for global step `index` (its placeholders filled; the chapter from the step)
 	local function tutorialPayload(index)
+		-- (hc-hud3, owner decision 89: at rest a touch screen shows the thin goal line, the strip for 5 s after a tap or new
+		-- words: smoke_hc_hud3's hc_h3_goal. What is checked here is the strip, so it is held open)
+		client("Controllers/TutorialController").Line.OPEN = 1e9
 		local Steps = shared("TutorialSteps")
 		local Config = shared("Config")
 		local list = Steps.Steps

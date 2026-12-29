@@ -241,6 +241,7 @@ local TOAST_OBSTACLES = {
 	-- that stepped aside for a toast standing over it (TutorialController's R.toastYield) still counts here (its Slide's
 	-- ToastYield attribute), so the column keeps the same place and a toast that fits keeps off it as before
 	{ "NimbusTutorial", "QuestStrip", false, true },
+	{ "NimbusTutorial", "QuestLine", false, true }, -- (hc-hud3) a touch screen's thin goal line
 	{ "NimbusTutorial", "Portrait", false, true },
 }
 -- (C7 review) the panels whose buttons no toast covers, not even the newest one: where the column has no other room it
@@ -1032,7 +1033,12 @@ local function toastPlacement(noGuide)
 			-- phone's column began at x = -4), and taken only while it keeps MIN_TOAST_W
 			local altWidth = math.min(width, vp.X - altRight - side)
 			local altRoom = (bottomLimitFor(vp.X - altRight - altWidth, vp.X - altRight) - EDGE) / math.max(0.01, k)
-			if altWidth >= MIN_TOAST_W * k - 0.5 and (room < MIN_TOAST_H or altRoom > room) then
+			-- (hc-hud3: the lighter moneys and Gift key left the corner a little more room than the other column has over the
+			-- centre band, yet not enough: a 3-line toast ran onto the touch DASH) the column that holds the toast whole over
+			-- the keys wins (the band is only where a column should end)
+			local onKeys = (bottomLimitFor(left, vp.X - right, nil, true) - top) / math.max(0.01, k) < need
+				and (bottomLimitFor(vp.X - altRight - altWidth, vp.X - altRight, nil, true) - EDGE) / math.max(0.01, k) >= need
+			if altWidth >= MIN_TOAST_W * k - 0.5 and (room < MIN_TOAST_H or altRoom > room or onKeys) then
 				right = altRight
 				width = altWidth
 				top = EDGE

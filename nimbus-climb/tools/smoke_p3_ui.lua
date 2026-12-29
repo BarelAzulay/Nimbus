@@ -1003,9 +1003,9 @@ local function clientScenarios()
 			end
 			local cb = Mock.GuiBox(column)
 			T.check(entries == 4 and cols == 1, "p3ui phone 844x390: four tiles in one column", entries .. " tiles, " .. cols .. " columns")
-			T.check(labels == 4 and #small == 0, "p3ui phone 844x390: every tile keeps its label, >= 14 px", labels .. " labels; " .. table.concat(small, ", "))
-			-- (bug batch 2 #1: the column frame also holds the fold tab beside its last row; a 44-50 px tile + tab)
-			T.check(cb ~= nil and cb.w >= 65 and cb.w <= 85, "p3ui phone 844x390: the column is one tile + its fold tab at touch scale (65-85 px)", cb and string.format("%.0f px", cb.w) or "no box")
+			-- (hc-hud3, owner decision 89: icons without words, no fold tab; the first visits' words are smoke_hc_hud3's)
+			T.check(#small == 0, "p3ui phone 844x390: a word beside a key is >= 14 px", labels .. " labels; " .. table.concat(small, ", "))
+			T.check(cb ~= nil and cb.w == 44, "p3ui phone 844x390: the column is one round key's tap square wide (owner decision 89)", cb and string.format("%.0f px", cb.w) or "no box")
 			-- gui-area pixels, like MenuController's own band (the classic stick's top is 96 px above the area's bottom)
 			local area = Mock.GuiLayerSize(column)
 			local bottom = column.AbsolutePosition.Y + column.AbsoluteSize.Y

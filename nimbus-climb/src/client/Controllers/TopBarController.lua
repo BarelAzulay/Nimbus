@@ -1,14 +1,15 @@
--- TopBarController (client, HUD cleanup): the top-left pill in Roblox's top bar (the owner's pick "B" on the HUD
--- cleanup pitch) with Shop, Travel and Settings.
+-- TopBarController (client, HUD cleanup): Shop, Travel and Settings in Roblox's top bar (the owner's pick "B" on the HUD
+-- cleanup pitch): three icon buttons, no plank behind them (hc-hud3, owner decision 90: "remove the border its too big,
+-- keep only the buttons").
 --
 --   TopBarController.Init()
---   TopBarController.GetRect() -> { X0, X1, Y0, Y1 } | nil   the pill (screen px; nil while hidden)
+--   TopBarController.GetRect() -> { X0, X1, Y0, Y1 } | nil   the box of the buttons' tap areas (screen px; nil while hidden)
 --   TopBarController.TravelAllowed() -> boolean             the Travel button shows (not in a match or a battle)
 --   TopBarController.Refresh()                              relayout now (tests; a changed top-bar inset)
 --
 -- Screen: ScreenGui "NimbusTopBar" (display order 21, IgnoreGuiInset = true, so its px are screen px).
---   * Frame "Pill": (kit-b U8: the pitch's HUD stage, "the top bar is a navy sign plank") one square navy sign plank with a
---     gold-lip edge, its darker lip along the bottom and the labels and icons in sign gold, inside Roblox's top-bar band (y 0 .. GuiService:GetGuiInset().Y), right of
+--   * Frame "Pill": a layout box only, it draws nothing (its name stays: the HUD, the arena, the dungeon and the NPC boxes
+--     measure it). It is the union of the buttons' tap areas, inside Roblox's top-bar band (y 0 .. GuiService:GetGuiInset().Y), right of
 --     Roblox's own buttons: GuiService.TopbarInset.Min.X + 8 (read under pcall; K.FALLBACK_LEFT 212 while it is not
 --     available) and left of TopbarInset.Max.X (else K.RIGHT_RESERVE px off the right edge: the "..." button).
 --     TextButtons PillButton_Shop (lobby shop 16.3, Task 23: ShopController.Open() with no tab, the one Shop window on
@@ -17,7 +18,11 @@
 --     ShopController), PillButton_Travel and PillButton_Settings
 --     (MenuController.OpenSettings: MainMenuController's settings panel). Icon + label; icons only on phones (the
 --     smaller screen side <= K.SMALL_PHONE) or when the labels do not fit; squeezed to K.MIN_BTN_W when even that
---     does not fit (a tooltip names an icon-only button).
+--     does not fit (a tooltip names an icon-only button). On a touch screen a button is 44 x 48 px of tap area, the next
+--     one right beside it. An icon is its own colours in a 1-cell cream keyline over a navy copy of its shape one cell lower
+--     (Frame "Drop"): the cream reads on a dark raid, the navy on a bright sky and on a light window; a label is gold in a
+--     navy outline. Hover: the keyline turns gold; pressed: gold, and the icon steps down onto its drop; the keyline stays
+--     gold while the button's own window (Shop, Settings) is open.
 --   * The ScreenGui carries the attributes PillRight / PillBottom (screen px of the pill's right / bottom edge, 0
 --     while the gui is disabled): HudController starts a phone battle's TopBand currency row right of PillRight.
 --   * A tap on Travel fires Remotes.QuickTravel("Plaza"): the server opens the same portal as Go home, leading to the lobby
@@ -56,8 +61,10 @@ local K = {
 	LABEL_W = 70, -- a label's width when it cannot be measured
 	LABEL_TEXT = 17,
 	ICON = 22,
-	PAD = 4, -- inside the pill, around the buttons
-	BTN_GAP = 2,
+	BTN_ICON_W = 36, -- ... of an icon-only button under a mouse
+	DROP = 2, -- (hc-hud3) the icon's navy drop, one cell of its 2 px grain
+	OPEN_POLL = 0.25, -- seconds between two looks at whether the lit button's window is still open
+	BTN_GAP = 2, -- (mouse; a finger's tap areas stand edge to edge)
 	MIN_BTN_W = 30, -- icon-only buttons are squeezed this far at most
 	EDGE_PAD = 8, -- right of TopbarInset.Min.X
 	FALLBACK_LEFT = 212, -- the first free x on a PC when TopbarInset is not available
@@ -77,7 +84,7 @@ local BUTTONS = {
 local Colors = Theme.Colors
 local WHITE = Colors.White
 local NAVY = Colors.PanelBottom or Color3.fromRGB(12, 15, 38)
-local SIGN = Theme.Sign -- (kit-b U8) the navy sign plank
+local SIGN = Theme.Sign
 
 local LocalPlayer = nil
 local initialized = false
@@ -87,6 +94,7 @@ local S = {
 	TravelShown = true,
 	LastSend = 0,
 	Layout = nil, -- { X, Y, W, H, Labels }
+	Open = {}, -- [button id] = true while its window is open
 }
 local warned = {}
 
@@ -225,8 +233,9 @@ local function relayout()
 		end
 	end
 	local n = #shown
+	local gap = touch and 0 or K.BTN_GAP
 	local function total(widths)
-		local sum = 2 * K.PAD + (n - 1) * K.BTN_GAP
+		local sum = (n - 1) * gap
 		for _, w in ipairs(widths) do
 			sum = sum + w
 		end
@@ -243,15 +252,15 @@ local function relayout()
 		end
 	end
 	if not labels then
-		local w = K.BTN_W
-		if left + 2 * K.PAD + n * w + (n - 1) * K.BTN_GAP > right then
-			w = math.max(K.MIN_BTN_W, math.floor((right - left - 2 * K.PAD - (n - 1) * K.BTN_GAP) / n))
+		local w = touch and K.BTN_W or K.BTN_ICON_W
+		if left + n * w + (n - 1) * gap > right then
+			w = math.max(K.MIN_BTN_W, math.floor((right - left - (n - 1) * gap) / n))
 		end
 		for i = 1, n do
 			widths[i] = w
 		end
 	end
-	local x = K.PAD
+	local x = 0
 	for _, spec in ipairs(BUTTONS) do
 		local b = U.Buttons[spec.Id]
 		if b then
@@ -261,23 +270,40 @@ local function relayout()
 	for i, spec in ipairs(shown) do
 		local b = U.Buttons[spec.Id]
 		local w = widths[i]
-		b.Root.Position = UDim2.fromOffset(x, 2)
-		b.Root.Size = UDim2.fromOffset(w, h - 4)
+		b.Root.Position = UDim2.fromOffset(x, 0)
+		b.Root.Size = UDim2.fromOffset(w, h)
 		b.Label.Visible = labels
-		if labels then
-			b.Icon.Position = UDim2.fromOffset(K.BTN_W / 2, (h - 4) / 2)
-			b.Label.Position = UDim2.fromOffset(K.BTN_W - 6, 0)
-			b.Label.Size = UDim2.new(1, -(K.BTN_W - 6), 1, 0)
-		else
-			b.Icon.Position = UDim2.fromOffset(w / 2, (h - 4) / 2)
-		end
-		x = x + w + K.BTN_GAP
+		b.CX, b.CY = math.floor((labels and K.BTN_W or w) / 2), math.floor(h / 2)
+		b.Paint()
+		x = x + w + gap
 	end
 	local width = total(widths)
 	U.Pill.Position = UDim2.fromOffset(left, y)
 	U.Pill.Size = UDim2.fromOffset(width, h)
 	S.Layout = { X = left, Y = y, W = width, H = h, Labels = labels }
 	writeAttributes()
+end
+
+-- (hc-hud3) a button's keyline stays gold while its own window is open. No window tells everybody that it closed, so the lit
+-- button's window is asked every K.OPEN_POLL s, only while one is lit
+local windowOpen -- (id) -> boolean; with the actions below
+local function applyOpen()
+	local lit = false
+	for id, b in pairs(U.Buttons) do
+		local on = windowOpen(id)
+		lit = lit or on
+		if (S.Open[id] == true) ~= on then
+			S.Open[id] = on or nil
+			b.Paint()
+		end
+	end
+	if lit and not S.Watching then
+		S.Watching = true
+		task.delay(K.OPEN_POLL, function()
+			S.Watching = nil
+			safe("open", applyOpen)
+		end)
+	end
 end
 
 -- the Travel button follows TravelAllowed
@@ -337,6 +363,21 @@ local function onSettings()
 	end
 end
 
+function windowOpen(id)
+	if id == "Shop" then
+		local sc = store()
+		return sc ~= nil and type(sc.IsOpen) == "function" and sc.IsOpen() == true
+	elseif id == "Settings" then
+		-- (the settings panel lives in MainMenuController; its Window() names the panel that is up)
+		local inst = script.Parent:FindFirstChild("MainMenuController")
+		local ok, holder, name = pcall(function()
+			return require(inst).Window()
+		end)
+		return ok and holder ~= nil and holder.Parent ~= nil and name == "Settings"
+	end
+	return false
+end
+
 -- one destination: the tap asks the server for the portal
 local function onTravel()
 	if not S.TravelShown or os.clock() - S.LastSend < K.TRAVEL_GAP then
@@ -365,6 +406,7 @@ local function buildButton(parent, spec, order, callback)
 		Parent = parent,
 	})
 	local icon = NeonKit.Icon(root, spec.Icon, K.ICON)
+	icon.Size = UDim2.fromOffset(K.ICON, K.ICON) -- (the 18 px glyph in its 2 px keyline: every cell on a whole px)
 	icon.ZIndex = 4
 	icon.TextColor3 = SIGN.Gold
 	-- (Pitch 2 item 9 B; P2 icons review r1, major 7: the gear read as a grey smudge on the navy plank) each icon in its
@@ -373,6 +415,26 @@ local function buildButton(parent, spec, order, callback)
 	if pixelName then
 		icon:SetAttribute("IconKey", SIGN.Tile)
 		PixelIcon.Host(icon, pixelName)
+	end
+	-- the keyline's cells, and the drop: the same cells in navy under the icon, one cell lower (hc-hud3)
+	local drop = Util.Create("Frame", {
+		Name = "Drop",
+		BackgroundTransparency = 1,
+		AnchorPoint = icon.AnchorPoint,
+		Size = icon.Size,
+		ZIndex = 3,
+		Parent = root,
+	})
+	local ring = {}
+	local art = icon:FindFirstChild("Icon")
+	if art then
+		local under = Util.Create("Frame", { Name = "Shape", BackgroundTransparency = 1, Position = art.Position, Size = art.Size, ZIndex = 3, Parent = drop })
+		for _, cell in ipairs(art:GetChildren()) do
+			if cell:GetAttribute("Ring") then
+				ring[#ring + 1] = cell
+				Util.Create("Frame", { Name = "Px", BackgroundColor3 = SIGN.NavyLip, BorderSizePixel = 0, Position = cell.Position, Size = cell.Size, ZIndex = 3, Parent = under })
+			end
+		end
 	end
 	local label = Theme.Label(spec.Label, "Button", {
 		Size = K.LABEL_TEXT,
@@ -385,47 +447,43 @@ local function buildButton(parent, spec, order, callback)
 		},
 	})
 	label.Parent = root
-	local fx = nil
-	fx = NeonKit.AttachFx(root, function(hover, press)
-		-- (kit-b U8) hover lifts the plank's face a little lighter under the button; no scale
-		root.BackgroundColor3 = SIGN.NavyLip
-		root.BackgroundTransparency = (hover or press) and 0.55 or 1
+	local outline = Util.Create("UIStroke", { Color = SIGN.NavyLip, Thickness = 2, LineJoinMode = Enum.LineJoinMode.Miter, Parent = label })
+	PixelIcon.WholeStroke(outline, 2)
+	local b = { Root = root, Icon = icon, Drop = drop, Label = label, CX = K.BTN_W / 2, CY = K.PILL_H / 2 }
+	local hot, down = false, false
+	function b.Paint()
+		local key = (hot or down or S.Open[spec.Id]) and SIGN.Gold or SIGN.Tile
+		for _, cell in ipairs(ring) do
+			cell.BackgroundColor3 = key
+		end
+		local y = down and K.DROP or 0
+		icon.Position = UDim2.fromOffset(b.CX, b.CY + y)
+		drop.Position = UDim2.fromOffset(b.CX, b.CY + K.DROP)
+		drop.Visible = not down
+		label.Position = UDim2.fromOffset(K.BTN_W - 6, y)
+		label.Size = UDim2.new(1, -(K.BTN_W - 6), 1, 0)
+	end
+	b.Fx = NeonKit.AttachFx(root, function(hover, press)
+		hot, down = hover, press
+		b.Paint()
 	end, 1, 1)
 	root.Activated:Connect(function()
 		safe("pill " .. spec.Id, callback)
+		safe("open", applyOpen)
 	end)
 	CloudUI.Tooltip(root, function()
 		return (S.Layout and S.Layout.Labels) and nil or spec.Label
 	end)
-	return { Root = root, Icon = icon, Label = label, Fx = fx }
+	return b
 end
 
 local function build()
 	local pill = Util.Create("Frame", {
 		Name = "Pill",
-		BackgroundColor3 = SIGN.Navy,
-		BackgroundTransparency = 0,
+		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ZIndex = 2,
 		Parent = gui,
-	})
-	Util.Create("UIStroke", {
-		Name = "SignEdge",
-		Color = SIGN.GoldLip,
-		Thickness = 2,
-		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-		LineJoinMode = Enum.LineJoinMode.Miter,
-		Parent = pill,
-	})
-	Util.Create("Frame", {
-		Name = "Lip",
-		BackgroundColor3 = SIGN.NavyLip,
-		BorderSizePixel = 0,
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.new(0, 0, 1, 0),
-		Size = UDim2.new(1, 0, 0, 3),
-		ZIndex = 2,
-		Parent = pill,
 	})
 	U.Pill = pill
 	local actions = { Shop = onShop, Travel = onTravel, Settings = onSettings }
@@ -471,6 +529,13 @@ function TopBarController.Init()
 	gui:GetPropertyChangedSignal("Enabled"):Connect(function()
 		safe("enabled", writeAttributes)
 	end)
+	-- (a window opened by somebody else: the egg machines, the menu)
+	local mc = menu()
+	if mc and type(mc.WindowOpened) == "table" and type(mc.WindowOpened.Connect) == "function" then
+		mc.WindowOpened:Connect(function()
+			task.defer(safe, "open", applyOpen)
+		end)
+	end
 	pcall(function()
 		GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(function()
 			safe("inset", relayout)

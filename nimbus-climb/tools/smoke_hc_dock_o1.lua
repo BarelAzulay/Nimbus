@@ -515,6 +515,9 @@ local function clientScenarios()
 		return (o:IsA("TextLabel") or o:IsA("TextButton")) and o.Text ~= "" and o.TextTransparency < 0.99
 	end
 	local function tutorialPayload(index)
+		-- (hc-hud3, owner decision 89: at rest a touch screen shows the thin goal line, the strip for 5 s after a tap or new
+		-- words: smoke_hc_hud3's hc_h3_goal. What is checked here is the strip, so it is held open)
+		client("Controllers/TutorialController").Line.OPEN = 1e9
 		local list = shared("TutorialSteps").Steps
 		local cfg = shared("Config").Tutorial or {}
 		index = math.max(1, math.min(#list, index))

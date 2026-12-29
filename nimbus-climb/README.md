@@ -2046,7 +2046,8 @@ src/client   Main.client.lua; State; UiGate (nothing shows before PLAY); ClientS
              drawn body starts and ends: how high a pet stands, where a bite meets the enemy) and its table PetBodies;
              LightingStack (lighting looks, e.g. the Dungeon); SkyTransition (the sky faces preloaded before their swap);
              UI/CloudUI; UI/NeonKit (the neon cards, tiles and side
-             panels); UI/PixelCrisp (kit B: the side cards' pixel icons, edges and lips snapped to whole screen px at
+             panels); UI/RoundKey (hc-hud3: the small round pixel keys and see-through strips of a
+             touch screen), UI/TouchPad (Roblox's own jump button and thumbstick, read once for every key); UI/PixelCrisp (kit B: the side cards' pixel icons, edges and lips snapped to whole screen px at
              every scale); UI/PetCard (the cards above pets); UI/PetBits (what the windows showing a pet share); UI/TeamFaces
              (the three faces + Edit team on every battle panel); UI/PetPicker (the one full-screen pet picker sheet
              of the Training Place and the Fusion Machine: search, sorts, filters, big cards); UI/GemIcon (the drawn

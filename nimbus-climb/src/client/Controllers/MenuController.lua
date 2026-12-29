@@ -51,6 +51,8 @@
 --     claimed. A small arrow tab (MenuColumn.Toggle) folds the column against the left edge and back (remembered for
 --     the session; the tab repeats a tile's red dot while folded; a tutorial step pointing at a tile unfolds it). On
 --     short screens (landscape / portrait phones) the tiles wrap into two slim columns so they stay >= 44 px.
+--     (hc-hud3, owner decision 89) On a touch screen the four are small round icon keys (client/UI/RoundKey, 36 px drawn,
+--     44 px to tap) from the top left, with no tab; their words stand beside them on the first visits.
 --   * Windows (CloudUI.Panel, centred because the player asked for them, nudged right only when the menu
 --     column would cover them): Stats and Home (team balance: the Pets window is PetsController's, shared bits in
 --     UI/PetBits; lobby-shop Task 22: the Cloud Shop, its odds popup and its roulette stage left for ShopController's
@@ -1588,12 +1590,9 @@ P5.TILE = 66 -- design px of a tile
 P5.GAP = 12 -- between two tiles (design px). (LOOK-ui) 6 + both 3 px wood edges (a Border stroke draws outside the
 -- tile): 6 px of sky shows between two tiles at 1080p, so each tile is its own block with its own lip as in the pitch
 P5.TILE_PX = 56 -- on-screen tile on a 1080p desktop (x the screen factor)
-P5.TOUCH_TILE_PX = 50 -- ... on touch screens (tablets: the larger of this and TILE_PX x the factor)
 P5.MIN_TILE_PX = 44 -- one column needs this much per tile, else the tiles wrap into two columns (a thumb)
 P5.TAB_GAP = 4 -- design px between the tiles and the arrow tab
-P5.TAB_W = 30 -- design width of the arrow tab (touch: TAB_W_TOUCH, wider for a thumb). (LOOK-ui) 30: its 27 px pixel
--- arrow fits inside the wood edge
-P5.TAB_W_TOUCH = 30
+P5.TAB_W = 30 -- design width of the arrow tab. (LOOK-ui) 30: its 27 px pixel arrow fits inside the wood edge
 P5.BADGE = 22 -- (Pitch 2 item 04) the folded tab's red "!" block (its face; 26 with the 2 px wood edge). (look review r0:
 -- an 18 px face held the 18 px bang over its 3 px lip) 22: the bang on the face, 1 px clear above the lip, as in the mock ...
 P5.BADGE_X = 4 -- ... its face's left / top in the tab (the edge keeps 2 px of the tab's face clear each side)
@@ -1603,11 +1602,28 @@ P5.MAX_COLS = 3 -- the tiles wrap into at most this many columns (the shortest l
 P5.CENTRE_TOL = 0.145 -- the column never reaches into the screen middle (|dx| < 14.5% of the width: HudController's rule)
 P5.SLIDE = 0.25 -- seconds of the collapse / expand slide
 
+-- (hc-hud3, owner decision 89 "walking B": the same places, lighter) On a touch screen (U.StickShown) the four are small round
+-- pixel keys (client/UI/RoundKey: the icon alone on a see-through face), one column from the top left, no fold tab. Same
+-- names, same frames, never under a scale. Their words show beside them on the first visits (MenuController.FirstVisit).
+P5.RoundKey = require(Client:WaitForChild("UI"):WaitForChild("RoundKey"))
+P5.TouchPad = require(Client:WaitForChild("UI"):WaitForChild("TouchPad"))
+P5.KEY = { D = 36, Tap = 44, Gap = 2, Top = 4, TallTop = 30, TallFoot = 8, Icons = { Pets = "paw", Index = "book", Spot = "house", Stats = "stats" } }
+
 -- active (its window is open): the gold glow ring + a gold label; disabled (in a match): grey. (kit-b U8) The tiles are kit B
 -- stone tiles (NeonKit.Tile Skin "Sign"): active = the gold face, disabled = the sunk well; the skin paints its own label
 local function paintTile(entry)
 	local tile = entry.Tile
-	if not tile then
+	entry.Button:SetAttribute("Disabled", entry.Disabled == true)
+	if entry.Key then
+		local gold = entry.Active or (entry.Pointed and not entry.Disabled)
+		local pay = entry.Pay == true and not gold and not entry.Disabled
+		entry.Key:Set({
+			Look = gold and "on" or (entry.Disabled and "off" or "ready"),
+			Badge = entry.Badged and "bang" or (pay and "pay" or nil),
+			Halo = pay,
+		})
+		entry.Button:SetAttribute("Pay", pay or nil)
+		P5.placeWords()
 		return
 	end
 	local color = entry.Disabled and "Grey" or entry.Color
@@ -1625,7 +1641,6 @@ local function paintTile(entry)
 			tile.Label.TextColor3 = entry.Active and Theme.Lighten(GOLD, 0.45) or WHITE
 		end
 	end
-	entry.Button:SetAttribute("Disabled", entry.Disabled == true)
 end
 
 -- (owner decisions 74 / 75: no buy plates on the plot, the Home button says when something can be bought) The Home tile's
@@ -1688,6 +1703,9 @@ function P5.payBeats()
 				if edge then
 					edge.Color = color
 				end
+			end
+			if Entries.Spot and Entries.Spot.Key then
+				Entries.Spot.Key:HaloColor(color)
 			end
 			task.wait(P5.PAY.Beat)
 		end
@@ -1755,41 +1773,131 @@ function P5.refreshPay()
 end
 
 local function buildTile(column, spec, index)
-	local size = P5.TILE
-	local entry = { Id = spec.Id, Color = spec.Color }
+	local entry = { Id = spec.Id, Color = spec.Color, Spec = spec }
 	entry.Root = makeFrame(column, (spec.Gear and "Gear_" or "Entry_") .. spec.Id, {
-		Size = UDim2.fromOffset(size, size),
+		Size = UDim2.fromOffset(P5.TILE, P5.TILE),
 		LayoutOrder = index,
 		ZIndex = 2,
 	})
-	local tile = P5.Kit.Tile({
-		Name = "MenuButton_" .. spec.Id,
-		Size = size,
-		Color = spec.Color,
-		Icon = spec.Icon,
-		Label = (not spec.Gear) and spec.Label or nil, -- the gear stays icon-only
-		Glow = false,
-		Skin = "Sign", -- (kit-b U8) the pitch's HUD tiles
-		Parent = entry.Root,
-		Callback = function()
-			safe("menu " .. spec.Id, spec.Action)
-		end,
-	})
-	entry.Tile = tile
-	entry.Button = tile.Root
-	entry.Label = tile.Label
-	-- icon-only tiles (the small row) name themselves on hover / long-press
-	CloudUI.Tooltip(tile.Root, function()
-		return spec.Label
-	end)
 	function entry.SetBadge(on)
-		tile.SetBadge(on)
-		P5.paintTab() -- a folded column still shows that a tile wants attention
+		entry.Badged = on == true
+		if entry.Key then
+			paintTile(entry)
+		else
+			entry.Tile.SetBadge(on)
+			P5.paintTab() -- a folded column still shows that a tile wants attention
+		end
 	end
-	paintTile(entry)
 	Entries[spec.Id] = entry
+	P5.dressEntry(entry)
 	P5.tileVisibility(entry) -- a battle on a landscape phone (SetColumnHidden) / a collapsed column hide the tiles
 	return entry
+end
+
+-- the entry's button for the screen it is on: a round key where Roblox's thumbstick shows, else the stone tile. Again when
+-- that turns out later (P5.stickShown is latched once in a session) or the keys' size changes (the jump button's)
+function P5.dressEntry(entry)
+	local spec = entry.Spec
+	local touch = U.StickShown == true
+	local d = touch and P5.TouchPad.Even(P5.KEY.D) or 0
+	if entry.Dressed == d then
+		return
+	end
+	entry.Dressed = d
+	if entry.Button then
+		entry.Button:Destroy()
+		for _, part in ipairs({ entry.PayRim or false, entry.PayChip or false, entry.Word and entry.Word.Root or false }) do
+			if part then
+				part:Destroy()
+			end
+		end
+		entry.PayRim, entry.PayEdge, entry.PayChip, entry.Word = nil, nil, nil, nil
+	end
+	local function press()
+		safe("menu " .. spec.Id, spec.Action)
+	end
+	entry.Painted = nil
+	if touch then
+		local tap = P5.TouchPad.Tap(P5.KEY.Tap)
+		entry.Tile, entry.Label = nil, nil
+		entry.Key = P5.RoundKey.New(entry.Root, { Name = "MenuButton_" .. spec.Id, D = d, Tap = tap, Role = Theme.Sign.StoneLip,
+			Icon = P5.KEY.Icons[spec.Id], IconPx = d >= 44 and 27 or 18, Own = true })
+		entry.Key.Root.Activated:Connect(press)
+		entry.Button = entry.Key.Root
+		entry.Root.Size = UDim2.fromOffset(tap, tap)
+	else
+		local tile = P5.Kit.Tile({
+			Name = "MenuButton_" .. spec.Id,
+			Size = P5.TILE,
+			Color = spec.Color,
+			Icon = spec.Icon,
+			Label = (not spec.Gear) and spec.Label or nil, -- the gear stays icon-only
+			Glow = false,
+			Skin = "Sign", -- (kit-b U8) the pitch's HUD tiles
+			Parent = entry.Root,
+			Callback = press,
+		})
+		entry.Key = nil
+		entry.Tile, entry.Button, entry.Label = tile, tile.Root, tile.Label
+		entry.Root.Size = UDim2.fromOffset(P5.TILE, P5.TILE)
+		tile.SetBadge(entry.Badged == true)
+	end
+	-- icon-only tiles (the small row) name themselves on hover / long-press
+	CloudUI.Tooltip(entry.Button, function()
+		return spec.Label
+	end)
+	paintTile(entry)
+end
+
+-- (hc-hud3) the first visits: the tutorial is not finished, or the HUD came up less than P5.WORDS_S s ago. The words beside
+-- the round keys show then (here and on DailyController's Gift key). Nothing is saved for it: the tutorial's own state is
+P5.WORDS_S = 12
+P5.WORDS_W = 60 -- px right of the keys that the words may take
+function MenuController.FirstVisit()
+	if os.clock() - (U.BuiltAt or os.clock()) < P5.WORDS_S then
+		return true
+	end
+	P5.tutorialWantsMenu() -- (finds the module)
+	local ok, st = pcall(function()
+		return P5.Tutorial and P5.Tutorial.GetState()
+	end)
+	return not (ok and type(st) == "table" and st.Done == true)
+end
+
+-- the words right of the keys: only beside one column, never over the HUD's top-left panel or the guide's strip, and not
+-- on the key the
+-- tutorial's arrow stands at (the arrow takes that place)
+function P5.placeWords()
+	local want = U.StickShown == true and (U.Cols or 1) == 1 and P5.hudTopLeftBottom() <= 0 and MenuController.FirstVisit()
+	local column = U.Column
+	if want and P5.Tutorial and P5.Tutorial.GuideBox and column then
+		-- (the guide's strip or card lies there for the moment)
+		local ok, g = pcall(P5.Tutorial.GuideBox)
+		local p, s = column.AbsolutePosition, column.AbsoluteSize
+		if ok and g and g.x0 < p.X + s.X + P5.WORDS_W and g.y0 < p.Y + s.Y and g.y1 > p.Y then
+			want = false
+		end
+	end
+	local widest = 0
+	for _, entry in pairs(Entries) do
+		if entry.Key then
+			local on = want and not entry.Pointed
+			if on and not entry.Word then
+				local word = P5.RoundKey.Word(entry.Root, entry.Spec.Label)
+				word.Root.Position = UDim2.fromOffset((entry.Key.Tap + entry.Key.D) / 2 + 6, (entry.Key.Tap - word.H) / 2)
+				entry.Word = word
+			end
+			if entry.Word then
+				entry.Word.Root.Visible = on
+				widest = math.max(widest, want and entry.Word.W + 6 or 0)
+			end
+		end
+	end
+	if widest ~= (U.WordsW or 0) then
+		U.WordsW = widest -- (the side hint stands right of them)
+		return true
+	end
+	return false
 end
 
 -- A tile shows unless a battle holds the left edge (SetColumnHidden) or the column is folded away (after its slide).
@@ -1829,27 +1937,34 @@ end
 -- Design size of the column frame for `cols` tile columns: the tiles plus the arrow tab beside them.
 function P5.columnSize(cols)
 	local rows = math.ceil(#MENU / cols)
+	if U.StickShown then
+		local tap = P5.TouchPad.Tap(P5.KEY.Tap)
+		local w = cols * (tap + P5.KEY.Gap) - P5.KEY.Gap
+		return w, rows * (tap + P5.KEY.Gap) - P5.KEY.Gap, w
+	end
 	local tilesW = cols * P5.TILE + (cols - 1) * P5.GAP
-	local tabW = U.StickShown and P5.TAB_W_TOUCH or P5.TAB_W
-	return tilesW + P5.TAB_GAP + tabW, rows * P5.TILE + (rows - 1) * P5.GAP, tilesW
+	return tilesW + P5.TAB_GAP + P5.TAB_W, rows * P5.TILE + (rows - 1) * P5.GAP, tilesW
 end
 
 -- Places the tiles in `cols` columns (row by row: Pets Index / Home Stats in two columns) and the tab beside
 -- the last row, right after its last tile (the gear: with 3 columns that row holds only 2 tiles, and the tab must not
 -- leave an empty slot before it). Sets U.ColumnW / U.ColumnH / U.TilesW / U.TabX (design px).
 function P5.placeTiles(cols)
-	local touch = U.StickShown == true -- the tab's width follows the touch layout
-	if U.Cols == cols and U.ColsTouch == touch then
+	local touch = U.StickShown == true
+	local size = touch and P5.TouchPad.Tap(P5.KEY.Tap) or P5.TILE
+	if U.Cols == cols and U.ColsSize == size then
 		return
 	end
 	U.Cols = cols
-	U.ColsTouch = touch
+	U.ColsSize = size
+	local pitch = size + (touch and P5.KEY.Gap or P5.GAP)
 	local w, h, tilesW = P5.columnSize(cols)
 	for index, spec in ipairs(MENU) do
 		local entry = Entries[spec.Id]
 		if entry and entry.Root then
 			local i = index - 1
-			entry.Root.Position = UDim2.fromOffset((i % cols) * (P5.TILE + P5.GAP), math.floor(i / cols) * (P5.TILE + P5.GAP))
+			P5.dressEntry(entry)
+			entry.Root.Position = UDim2.fromOffset((i % cols) * pitch, math.floor(i / cols) * pitch)
 		end
 	end
 	local lastRow = #MENU - (math.ceil(#MENU / cols) - 1) * cols
@@ -1858,10 +1973,18 @@ function P5.placeTiles(cols)
 	U.Column.Size = UDim2.fromOffset(w, h)
 	P5.placePayChip()
 	if U.Tab then
+		P5.showTab()
+	end
+	if U.Tab and not touch then
 		U.Tab.Size = UDim2.fromOffset(w - tilesW - P5.TAB_GAP, P5.TILE)
 		U.Tab.Position = UDim2.fromOffset(U.TabX, h - P5.TILE)
 		P5.sizeTabHit()
 	end
+end
+
+-- (hc-hud3) the fold tab belongs to the PC's tiles; a touch screen's round keys are never folded away
+function P5.showTab()
+	U.Tab.Visible = not U.StickShown and not U.ColumnHidden and not U.Covered
 end
 
 -- (Pitch 2 look review r0, the lobby:fold render) the "!" on the folded tab's red block. PixelIcon draws whole screen-px
@@ -1901,7 +2024,7 @@ function P5.fitTabBang()
 	end
 end
 
--- the fold tab's hit pad (touch only): 44 screen px each way at the column's scale, from the tab's bottom-left corner
+-- the fold tab's hit pad (a PC with a touch screen, until Roblox's thumbstick shows and the round keys come): 44 screen px each way at the column's scale, from the tab's bottom-left corner
 function P5.sizeTabHit()
 	local hit, tab = U.TabHit, U.Tab
 	if not (hit and tab) then
@@ -1911,7 +2034,7 @@ function P5.sizeTabHit()
 	s = s > 0 and s or 1
 	local need = math.ceil(44.5 / s)
 	hit.Size = UDim2.fromOffset(math.max(tab.Size.X.Offset, need), math.max(tab.Size.Y.Offset, need))
-	hit.Visible = U.StickShown == true or UserInputService.TouchEnabled == true
+	hit.Visible = UserInputService.TouchEnabled == true
 end
 
 -- The tab's arrow points where a click sends the column ("<" fold away, ">" bring back); while folded, a red dot
@@ -1974,7 +2097,7 @@ end
 -- Folds the column away against the left edge (only the tab stays) or brings it back. Remembered for the session
 -- (U.Collapsed lives as long as the client; the menu gui never resets on respawn).
 function P5.setCollapsed(on, animate)
-	on = on == true
+	on = on == true and not U.StickShown -- (a touch screen has no tab to bring it back)
 	if U.Collapsed == on then
 		return
 	end
@@ -2070,6 +2193,8 @@ local function buildColumn()
 		ZIndex = 2,
 	})
 	U.Column = column
+	U.BuiltAt = os.clock()
+	U.StickShown = P5.stickShown()
 	U.ColumnScale = Util.Create("UIScale", { Name = "ViewportScale", Scale = 1, Parent = column })
 	for index, spec in ipairs(MENU) do
 		buildTile(column, spec, index)
@@ -2132,7 +2257,7 @@ local function buildColumn()
 	tab.Activated:Connect(function()
 		safe("menu fold", P5.setCollapsed, not U.Collapsed, true)
 	end)
-	-- (Pitch 2 F0 A, look review of finish pass A, major 7: the tab is 21 px wide on a phone) on touch an invisible hit pad
+	-- (Pitch 2 F0 A, look review of finish pass A, major 7: the tab is 21 px wide on a small screen) on touch an invisible hit pad
 	-- over the tab, reaching right into the free sky, gives the thumb 44 screen px each way (P5.sizeTabHit); the tab's
 	-- look stays the slim kit tab
 	U.TabHit = Util.Create("TextButton", {
@@ -2227,6 +2352,9 @@ function P5.watchSheets()
 				safe("home pay", P5.refreshPay)
 			end
 			safe("menu point", P5.followPointer)
+			if P5.placeWords() then
+				safe("menu words", relayoutMenu)
+			end
 			if U.Collapsed and pointed then
 				safe("menu unfold", P5.setCollapsed, false, true)
 			elseif U.Collapsed then
@@ -2253,12 +2381,15 @@ function relayoutMenu()
 	local factor = screenFactor()
 	local touchLayout = P5.stickShown() -- first: it latches U.StickSeen, which screenMargin reads
 	U.StickShown = touchLayout
+	if touchLayout and U.Collapsed then
+		P5.setCollapsed(false)
+	end
 	local margin = screenMargin()
 	local pref = factor * P5.TILE_PX / P5.TILE
-	if touchLayout then
-		pref = math.max(P5.TOUCH_TILE_PX, factor * P5.TILE_PX) / P5.TILE
-	end
 	local minScale = P5.MIN_TILE_PX / P5.TILE
+	if touchLayout then
+		pref, minScale = 1, 1 -- (the round keys are screen px)
+	end
 	local first, avail -- gui px: the top of the band the column is centred in, and its height
 	if area.X >= area.Y then
 		local bottom = area.Y - margin
@@ -2268,12 +2399,17 @@ function relayoutMenu()
 			local big = math.min(area.X, area.Y) > K.STICK_BIG
 			bottom = area.Y - (big and K.STICK_TOP_LARGE or K.STICK_TOP_SMALL) - K.STICK_GAP
 		end
-		first = margin
-		avail = bottom - margin
+		first = touchLayout and P5.KEY.Top or margin
+		avail = bottom - first
 	else
 		local inset = P5.inset()
 		local bottom = (area.Y + inset) * 0.44 - inset - margin -- the bottom sheet's top edge (0.44 of the SCREEN)
 		first = margin + 80 * factor -- under the HUD's top-left corner
+		if touchLayout then
+			-- (hc-hud3) right under the row of moneys; the column goes away for a sheet, so it needs no margin over one
+			first = P5.KEY.TallTop
+			bottom = bottom + margin - P5.KEY.TallFoot
+		end
 		local hudBottom = P5.hudTopLeftBottom()
 		if hudBottom > 0 and hudBottom + margin > first then
 			-- a party / match panel is up: there is no room for it beside the tiles on a phone this narrow, so the
@@ -2296,8 +2432,8 @@ function relayoutMenu()
 	local vpX = (camera and camera.ViewportSize.X > 2) and camera.ViewportSize.X or area.X
 	-- (LOOK-ui) the free scale stays (the owner's 56 px tile at 1080p): the tiles' icons, edges and lips snap to whole
 	-- screen px themselves (PixelIcon.New, PixelIcon.WholeTree on NimbusMenu)
-	local scale = math.min(pref, avail / h, math.max(minScale * 0.9, (vpX * (0.5 - P5.CENTRE_TOL) - 2 - margin) / w))
-	local top = first + math.max(0, (avail - h * scale) / 2)
+	local scale = touchLayout and 1 or math.min(pref, avail / h, math.max(minScale * 0.9, (vpX * (0.5 - P5.CENTRE_TOL) - 2 - margin) / w))
+	local top = first + (touchLayout and 0 or math.max(0, (avail - h * scale) / 2))
 	if U.PointRow and cols == 2 and touchLayout and area.X >= area.Y and P5.hudTopLeftBottom() <= 0 then
 		-- (hc-homepads) room for the tutorial's arrow (P5.pointRow)
 		local band = first + avail
@@ -2343,7 +2479,8 @@ function relayoutMenu()
 	end
 	if Hint.Frame then
 		-- next to the column, and never wide enough to reach the middle of the screen
-		local hintLeft = left + w * scale + 10
+		P5.placeWords()
+		local hintLeft = left + w * scale + 10 + (U.WordsW or 0)
 		local room = math.max(120, area.X * 0.34 - hintLeft - 28 * factor)
 		Hint.Scale.Scale = factor
 		Hint.ReadScale = factor -- (C24 round 2: P5.clampHint may shrink the block a little, never under this read scale's 14 px floor)
@@ -4675,7 +4812,7 @@ function MenuController.SetColumnHidden(hidden)
 		P5.tileVisibility(entry)
 	end
 	if U.Tab then
-		U.Tab.Visible = not U.ColumnHidden and not U.Covered
+		P5.showTab()
 	end
 end
 
@@ -4709,7 +4846,7 @@ function P5.applyCovers()
 		P5.tileVisibility(entry)
 	end
 	if U.Tab then
-		U.Tab.Visible = not U.ColumnHidden and not U.Covered
+		P5.showTab()
 	end
 end
 
@@ -4783,6 +4920,9 @@ function MenuController.Init()
 
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		safe("relayout", relayoutMenu)
+	end)
+	P5.TouchPad.Changed:Connect(function()
+		safe("relayout", relayoutMenu) -- (the round keys take the size of Roblox's jump button)
 	end)
 	State.Changed:Connect(function()
 		safe("State.Changed", onStateChanged)

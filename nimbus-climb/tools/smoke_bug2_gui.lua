@@ -369,23 +369,13 @@ S.client_bug2gui_mobile = guarded("client_bug2gui_mobile", function()
 		end
 		T.check(minTile >= 44 and inside, label .. ": every tile is shown, >= 44 px, inside the screen", string.format("%.1f px", minTile))
 		T.check(lowest <= touch.Stick.y0, label .. ": the tiles end above the thumbstick zone", string.format("bottom %.0f, stick top %.0f", lowest, touch.Stick.y0))
-		local tab = H.rect(p.Tab)
-		T.check(H.shown(p.Tab) and tab.x1 - tab.x0 >= 20 and tab.y1 - tab.y0 >= 44 and tab.y1 <= touch.Stick.y0, label .. ": the arrow tab is a thumb target (>= 20 x 44 px) above the stick", H.fmt(tab))
-		-- the tab right after the last tile (the last row's last tile, Stats), no empty tile slot between them (3 columns on
-		-- 740x360-class phones leave the last row with 2 tiles)
-		local gearB = H.tile("Stats")
-		local gear = gearB and H.shown(gearB) and H.rect(gearB)
-		T.check(gear and tab.x0 >= gear.x1 - 0.5 and tab.x0 - gear.x1 <= 8 and tab.y0 >= gear.y0 - 1 and tab.y1 <= gear.y1 + 1,
-			label .. ": the arrow tab sits right after the last tile (no empty slot)", H.fmt(tab) .. " vs the last tile " .. (gear and H.fmt(gear) or "none"))
+		-- (hc-hud3, owner decision 89: a touch screen's round keys have no fold tab, so nothing may fold them away)
+		T.check(not H.shown(p.Tab), label .. ": no arrow tab beside the round keys (owner decision 89)", H.fmt(H.rect(p.Tab)))
 		if W == 740 then
-			-- folded, the tab still ends flush with the left edge (the fold offset follows the tab, not the tiles' width)
 			local MC = H.mod("MenuController")
 			MC.SetColumnCollapsed(true, false)
 			KC.advance(0.4)
-			local ft = H.rect(p.Tab)
-			T.check(MC.IsColumnCollapsed() == true and H.shown(p.Tab) and ft.x0 >= -1 and ft.x0 <= 1 and not H.shown(H.tile("Pets")),
-				label .. ": folded, only the tab shows, flush with the left edge", H.fmt(ft))
-			H.unfold()
+			T.check(MC.IsColumnCollapsed() == false and H.shown(H.tile("Pets")), label .. ": ...and they are never folded away")
 		end
 		-- the column never reaches into the middle of the screen (the layout rule: |dx| < 14.5% of the width)
 		local col = H.rect(p.Column)
@@ -558,10 +548,8 @@ function H.checkStick(label, start)
 	T.check(minTile >= 44 and inside, label .. ": every tile is shown, >= 44 px, under the top bar", string.format("%.1f px", minTile))
 	T.check(lowest <= ring.y0 - 10, label .. ": the column ends >= 10 px above Roblox's thumbstick ring (ThumbstickStart)",
 		string.format("column bottom %.0f, ring top %.0f (gap %.0f)", lowest, ring.y0, ring.y0 - lowest))
-	-- the band is sized for THIS ring (a large-ring reservation on a small-ring screen would centre it higher)
-	local bandMid = (inset + 20 + ring.y0 - 10) / 2
-	T.check(math.abs((col.y0 + col.y1) / 2 - bandMid) <= 8, label .. ": the column is centred in the band from the top margin down to the ring",
-		string.format("column %s, band centre %.0f", H.fmt(col), bandMid))
+	-- (hc-hud3, owner decision 89: the round keys start right under the top bar, no longer centred over the ring)
+	T.check(math.abs(col.y0 - (inset + 4)) < 1, label .. ": the column starts right under the top bar (owner decision 89)", H.fmt(col))
 	T.check(math.abs(col.x0 - 20) < 1, label .. ": the column sits at the phone's 20 px edge margin", H.fmt(col))
 end
 
@@ -639,6 +627,7 @@ S.client_bug2gui_stickemu = guarded("client_bug2gui_stickemu", function()
 	KC.advance(1.2)
 	col = H.rect(H.parts().Column)
 	local inset = Mock.TopInset or 58
+	pets = H.tile("Pets") -- (hc-hud3: the round key made way for the desktop's tile)
 	pr = pets and H.rect(pets)
 	T.check(pets ~= nil and H.shown(pets) and math.abs((col.y0 + col.y1) / 2 - (inset + (720 - inset) / 2)) < 6 and pr.x1 - pr.x0 <= 46,
 		"bug2gui emulator: a session that never saw the thumbstick has the desktop column (44.8 px tiles, vertically centred)", H.fmt(col))

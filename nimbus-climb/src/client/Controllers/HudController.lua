@@ -83,6 +83,8 @@ local SignKit = require(Shared:WaitForChild("SignKit")) -- (kit-b gate U9 r4) th
 
 local Client = script.Parent.Parent
 local CloudUI = require(Client:WaitForChild("UI"):WaitForChild("CloudUI"))
+local RoundKey = require(Client:WaitForChild("UI"):WaitForChild("RoundKey")) -- (hc-hud3) the see-through chip of a touch screen
+local TouchPad = require(Client:WaitForChild("UI"):WaitForChild("TouchPad"))
 local okState, State = pcall(function()
 	return require(Client:WaitForChild("State"))
 end)
@@ -144,6 +146,12 @@ local K = {
 	GIFT_MIN = 44,
 	GIFT_GAP = 8,
 	STRIP_CHIP_H = 24,
+	-- (hc-hud3, owner decision 89 "walking B") on a touch screen the moneys of the top-right corner are see-through chips: the
+	-- coin and the number, no stone. Screen px (no scale): the first WCHIP_TOP under the top bar, WCHIP_PITCH apart; the Gift
+	-- key's tap square WGIFT_UNDER below them, its right side WGIFT_RIGHT from the screen's
+	WCHIP_MIN_W = 84, WCHIP_H = 22, WCHIP_PITCH = 26, WCHIP_TOP = 4, WCHIP_LEAD = 24, WCHIP_PAD = 8, WCHIP_GAP = 6,
+	WGIFT_UNDER = 2, WGIFT_RIGHT = 14,
+	WCHIP_GOLD = 0.4, WCHIP_HOP = 0.12, -- seconds the number stays gold after it counted, and the coin's 2 px hop
 	-- ... except in a battle / dungeon run on a landscape phone, where the battle HUD needs the right edge: there the
 	-- strips sit in ONE row inside Roblox's top band (the v5 place the battle HUD is laid out around)
 	BAND_LEFT = 150, -- the row starts right of Roblox's top-bar buttons (screen px; HUD cleanup: right of
@@ -804,6 +812,7 @@ local function publish(name, value)
 	end
 end
 
+local layoutMoney -- (list, sideBySide) -> the chips' whole width, height (hc-hud3); with the currency code too
 local layoutCurrencyRows -- (style, width) -> places the rows; defined with the currency code below
 local setPanelWidth -- (designWidth) -> resizes the match / party panels; defined with the panels below
 local setVitalsGeometry -- (VG.Regular | VG.Slim | VG.SlimBare) -> places the vitals card's parts; defined with the card
@@ -1207,6 +1216,12 @@ local function applyMargins(animate, force)
 	local giftLeft, giftTop, giftSize = 0, 0, 0
 	stripsBox = nil
 	local mode = "TopRight"
+	S.chips = false
+	local chips = touch and not topBand -- (hc-hud3; a phone battle's row in Roblox's band keeps its stone)
+	local ck = chips and 1 or k -- (the scale of the money block)
+	if UI.CurrencyScale and UI.CurrencyScale.Scale ~= ck then
+		UI.CurrencyScale.Scale = ck
+	end
 	if UI.Currency and topBand then
 		-- one row in the top band (above the gui area: the gui starts below Roblox's top bar)
 		mode = "TopBand"
@@ -1224,7 +1239,9 @@ local function applyMargins(animate, force)
 		end
 	elseif UI.Currency then
 		local blockW, blockH = stripW, stackH
-		if vp.X < vp.Y and n > 1 and not inBattle then
+		if chips then
+			blockW, blockH = layoutMoney(currencies, vp.X < vp.Y and n > 1 and not inBattle)
+		elseif vp.X < vp.Y and n > 1 and not inBattle then
 			-- portrait: one row, right-aligned (in a battle the narrow stack: the fighter card narrows beside it)
 			local rowW = math.floor(Util.Clamp((area.X - 2 * side - (n - 1) * K.STRIP_GAP * k) / n / k, K.ROW_MIN_W, math.min(K.ROW_MAX_W, stripW)))
 			blockW, blockH = n * rowW + (n - 1) * K.STRIP_GAP, K.STRIP_H
@@ -1237,12 +1254,12 @@ local function applyMargins(animate, force)
 		UI.Currency.Parent = UI.TopRight
 		UI.Currency.AnchorPoint = Vector2.new(1, 0)
 		UI.Currency.Size = UDim2.fromOffset(blockW, blockH)
-		topRightLeft = area.X - side - blockW * k
+		topRightLeft = area.X - side - blockW * ck
 		-- (kit-b gate U9 r4: on a portrait phone the strips lay over the match / party panel's Leave button) where the
 		-- strips would reach over the top-left panel: in the lobby (a party) they sit under it, right-aligned as before; in
 		-- a match they step aside while the panel shows (it counts the run's tokens itself; under it they pushed the
 		-- result card into the middle of the screen)
-		local stripTop = K.EDGE
+		local stripTop = chips and K.WCHIP_TOP or K.EDGE
 		local overPanel = hasPanel and topRightLeft < topLeft + panelW * k + K.STRIP_GAP * k
 		if overPanel and not inMatch then
 			-- ((kitb-matchhud) GIFT_GAP of air under the panel's hard shadow, the strip's own wood edge counted: under the
@@ -1259,8 +1276,9 @@ local function applyMargins(animate, force)
 			stripTop = math.max(stripTop, math.floor(reserve + K.GIFT_GAP * k + 0.5))
 		end
 		UI.Currency.Position = UDim2.new(1, -side, 0, stripTop)
-		topRightBottom = stripTop + blockH * k
+		topRightBottom = stripTop + blockH * ck
 		stripsBox = { Left = topRightLeft, Bottom = topRightBottom }
+		S.chips = chips
 		-- a card that takes the corner for a moment (a dungeon run's result on a phone) hides the strips meanwhile
 		local strips = { x0 = topRightLeft, y0 = stripTop, x1 = area.X - side, y1 = topRightBottom }
 		local yield = cornerCard ~= nil and cornerCard.x0 < strips.x1 and strips.x0 < cornerCard.x1
@@ -1277,6 +1295,12 @@ local function applyMargins(animate, force)
 			giftSize = math.max(K.GIFT_MIN, math.floor(K.GIFT * k)) -- (44 on a 844x390 phone, as the button was)
 			giftTop = math.floor(topRightBottom + K.GIFT_GAP * k + 0.5)
 			giftLeft = math.floor(area.X - side - giftSize + 0.5)
+			if chips then
+				-- (the round Gift key: its whole tap square)
+				giftSize = TouchPad.Tap(K.GIFT_MIN)
+				giftTop = math.floor(topRightBottom + K.WGIFT_UNDER + 0.5)
+				giftLeft = area.X - K.WGIFT_RIGHT - giftSize
+			end
 			-- (playtest 2026-11-28 C31: three strips stacked put the gift square on DASH at 640 x 360) where the square under
 			-- the strips would meet a touch key (its wood edge and OBSTACLE_TIGHT of air counted), it docks left of the strips
 			-- at their top, as the HUD without a dock had it (DailyController.layoutButton's fallback)
@@ -2399,6 +2423,69 @@ local function buildCurrencyRow(parent, entry)
 	return c
 end
 
+-- (hc-hud3) a row's chip look: the see-through strip and the money's own icon in front of it, made when it is first shown
+local function chipLook(c)
+	if not c.ChipBack then
+		c.ChipBack = RoundKey.Chip(c.Row, "ChipBack", 0, 0, K.WCHIP_MIN_W, K.WCHIP_H, 1)
+		c.ChipIcon = newFrame(c.Row, "ChipIcon", { Position = UDim2.fromOffset(3, 2), Size = UDim2.fromOffset(18, 18), ZIndex = 3 })
+		local icon = PixelIcon.New(c.ChipIcon, c.SetGem and "gem" or c.Def.Icon or "token", 18, PixelIcon.Own)
+		for _, d in ipairs(icon and icon:GetDescendants() or {}) do
+			if d:IsA("GuiObject") then
+				d.ZIndex = 3
+			end
+		end
+		c.ChipOutline = Util.Create("UIStroke", { Name = "Outline", Color = Theme.Sign.NavyLip, Thickness = 1, LineJoinMode = Enum.LineJoinMode.Miter, Parent = c.Amount })
+		if c.RunLabel then
+			c.ChipRun = RoundKey.Text(c.Row, "ChipRun", c.RunLabel.Text, { TextColor3 = Theme.Sign.Gold, TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 3 })
+		end
+	end
+	return c
+end
+
+-- the row in its chip look (on) or in stone
+local function setChipLook(c, on)
+	if (c.ChipLook == true) == on or (not on and not c.ChipBack) then
+		return
+	end
+	c.ChipLook = on
+	chipLook(c)
+	c.Body.Visible, c.Coin.Visible = not on, not on
+	c.ChipBack.Visible, c.ChipIcon.Visible, c.ChipOutline.Enabled = on, on, on
+	if c.ChipRun then
+		c.ChipRun.Visible = on and c.ChipShown
+		c.Chip.Visible = not on and c.ChipShown
+	end
+	Theme.Style(c.Amount, on and "Heading" or "Display", { Size = on and RoundKey.TextPx() or 24, Color = on and Theme.Sign.Stone or Theme.Sign.Text })
+	c.Amount.TextXAlignment = on and Enum.TextXAlignment.Right or Enum.TextXAlignment.Left
+	c.Amount.TextYAlignment = Enum.TextYAlignment.Center
+	c.Amount.ZIndex = 3
+	c.Compact = nil -- (setRowGeometry lays the row out for its look)
+end
+
+-- the chip's width for its number, and the number's place in it -> width, whether the width changed
+local function fitChip(c, text)
+	local px = RoundKey.TextPx()
+	local runW = (c.ChipShown and c.ChipRun) and RoundKey.TextW(c.ChipRun.Text) or 0
+	local w = math.max(K.WCHIP_MIN_W, K.WCHIP_LEAD + RoundKey.TextW(text) + K.WCHIP_PAD) + (runW > 0 and runW + K.WCHIP_GAP or 0)
+	local changed = c.Width ~= w
+	c.Width = w
+	c.Amount.Text = text
+	RoundKey.SizeText(c.Amount, px)
+	if c.ChipRun then
+		RoundKey.SizeText(c.ChipRun, px)
+	end
+	c.Amount.AnchorPoint = Vector2.new(0, 0)
+	c.Amount.Position = UDim2.fromOffset(K.WCHIP_LEAD, 0)
+	c.Amount.Size = UDim2.fromOffset(w - K.WCHIP_LEAD - K.WCHIP_PAD, K.WCHIP_H)
+	if c.ChipRun then
+		c.ChipRun.Position = UDim2.fromOffset(K.WCHIP_LEAD, 0)
+		c.ChipRun.Size = UDim2.fromOffset(w - K.WCHIP_LEAD - K.WCHIP_PAD - RoundKey.TextW(text) - K.WCHIP_GAP, K.WCHIP_H)
+	end
+	c.ChipBack.Size = UDim2.fromOffset(w, K.WCHIP_H)
+	c.Row.Size = UDim2.fromOffset(w, K.WCHIP_H)
+	return w, changed
+end
+
 -- Coin size of a row for its geometry: a full pill has the big coin, a compact (paired / top band) one a smaller
 -- coin, a strip (bug batch 2 #1: the thin top-right strips) the smallest.
 local function coinSizeOf(c)
@@ -2437,6 +2524,7 @@ local function setRowGeometry(c, compact)
 	-- and the Gift tile: the strip's 1.6 px edge sat right on the Gift's 3 px one
 	c.Lip.Size = UDim2.new(1, 0, 0, 5)
 	PixelIcon.WholeHeight(c.Lip, 5)
+	c.Amount.AnchorPoint = Vector2.new(0, 0.5)
 	c.Amount.Position = UDim2.new(0, 4 + coinSize + (strip and 6 or 8), 0.5, -2)
 	if c.Stroke then
 		PixelIcon.WholeStroke(c.Stroke, 3)
@@ -2449,7 +2537,7 @@ local function buildCurrency(holder)
 		Position = UDim2.new(1, -K.EDGE, 0, K.EDGE),
 		Size = UDim2.fromOffset(K.STRIP_W, K.STRIP_H),
 	})
-	addViewportScale(root)
+	UI.CurrencyScale = addViewportScale(root)
 	UI.Currency = root
 	for _, entry in ipairs(CURRENCY_ORDER) do
 		if entry.Attr ~= nil or entry.Always then
@@ -3508,6 +3596,13 @@ end
 -- The number shrinks to fit the room left beside the coin and the optional "+n" chip.
 local function setAmountText(c, n)
 	local text = Theme.Short(n)
+	if c.ChipLook then
+		local _, changed = fitChip(c, text)
+		if changed and not S.layingChips then
+			applyMargins(false, true) -- (the block's published left edge)
+		end
+		return
+	end
 	local strip = c.Compact == "Strip"
 	local coinSize = coinSizeOf(c)
 	local chip = c.ChipShown and ((strip and K.STRIP_CHIP_W or K.CHIP_W) + 6) or 0
@@ -3549,11 +3644,44 @@ layoutCurrencyRows = function(list, style, width)
 		c.Row.Visible = true
 		local resized = c.Width ~= w
 		c.Width = w
+		setChipLook(c, false)
 		setRowGeometry(c, "Strip")
 		if resized or c.Shown == nil then
 			setAmountText(c, c.Shown or c.Display)
 		end
 	end
+end
+
+-- (hc-hud3) the chips of `list`: under each other, right edges in line, or (a portrait phone) side by side
+layoutMoney = function(list, sideBySide)
+	local shown = {}
+	for _, c in ipairs(list) do
+		shown[c] = true
+	end
+	for _, entry in ipairs(CURRENCY_ORDER) do
+		local c = Cur[entry.Id]
+		if c and not shown[c] then
+			c.Row.Visible = false
+		end
+	end
+	S.layingChips = true
+	local total, widest = 0, 0
+	for _, c in ipairs(list) do
+		setChipLook(c, true)
+		local w = fitChip(c, Theme.Short(c.Shown or c.Display))
+		total, widest = total + w + (total > 0 and K.WCHIP_GAP or 0), math.max(widest, w)
+	end
+	S.layingChips = nil
+	local x = 0
+	for j, c in ipairs(list) do
+		c.Row.Position = sideBySide and UDim2.fromOffset(x, 0) or UDim2.fromOffset(widest - c.Width, (j - 1) * K.WCHIP_PITCH)
+		c.Row.Visible = true
+		x = x + c.Width + K.WCHIP_GAP
+	end
+	if sideBySide then
+		return total, K.WCHIP_H
+	end
+	return widest, math.max(1, #list) * K.WCHIP_PITCH - (K.WCHIP_PITCH - K.WCHIP_H)
 end
 
 -- Cash / Gems become available once their attribute exists (Tokens always is).
@@ -3593,6 +3721,10 @@ local function onCurrencyChanged(c)
 	end
 	if v > c.Target then
 		c.Target = v
+		if c.ChipLook then
+			c.HopUntil = os.clock() + K.WCHIP_HOP -- (updateCurrencies; a scaled pixel text would blur)
+			return
+		end
 		pop(c.CoinScale, 1.3, 0.4)
 		pop(c.AmountScale, 1.2, 0.4)
 	end
@@ -3606,7 +3738,10 @@ local function refreshRunChip()
 	local inMatch = inMatchNow()
 	if inMatch ~= c.ChipShown then
 		c.ChipShown = inMatch
-		c.Chip.Visible = inMatch
+		c.Chip.Visible = inMatch and not c.ChipLook
+		if c.ChipRun then
+			c.ChipRun.Visible = inMatch and c.ChipLook == true
+		end
 		setAmountText(c, c.Shown or c.Display)
 	end
 	local count = matchTokensNow()
@@ -3614,6 +3749,12 @@ local function refreshRunChip()
 		local grew = count > Tk.RunSeen
 		Tk.RunSeen = count
 		c.RunLabel.Text = "+" .. Theme.Short(count)
+		if c.ChipRun then
+			c.ChipRun.Text = c.RunLabel.Text
+			if c.ChipLook then
+				setAmountText(c, c.Shown or c.Display)
+			end
+		end
 		if grew then
 			pop(c.RunScale, 1.3, 0.35)
 		end
@@ -3635,6 +3776,22 @@ local function updateCurrencies(dt)
 			if shown ~= c.Shown then
 				c.Shown = shown
 				setAmountText(c, shown)
+			end
+			if c.ChipLook then
+				-- (hc-hud3) money came in: the number is gold while it counts and a moment after, the coin hops
+				local now = os.clock()
+				if diff > 0 then
+					c.GoldUntil = now + K.WCHIP_GOLD
+				end
+				local gold = now < (c.GoldUntil or 0)
+				if gold ~= (c.Gold == true) then
+					c.Gold = gold
+					c.Amount.TextColor3 = gold and Theme.Sign.Gold or Theme.Sign.Stone
+				end
+				local y = now < (c.HopUntil or 0) and 0 or 2
+				if c.ChipIcon.Position.Y.Offset ~= y then
+					c.ChipIcon.Position = UDim2.fromOffset(3, y)
+				end
 			end
 		end
 	end
@@ -4395,7 +4552,7 @@ function HudController.Overlaps(rect, above)
 	local strips = false
 	local left = stripsBox and math.floor(stripsBox.Left + 0.5) -- (whole px, as the layout publishes them)
 	if left and left > 0 then
-		strips = over(left, 0, math.huge, math.floor(stripsBox.Bottom + 0.5))
+		strips = over(left, 0, math.huge, math.floor(stripsBox.Bottom + 0.5) + (S.chips and 4 or 0)) -- (the see-through chips: any touch counts)
 	end
 	return vitals, strips
 end
