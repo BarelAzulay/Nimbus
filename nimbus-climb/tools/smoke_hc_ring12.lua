@@ -1224,6 +1224,25 @@ S.hc_r12_homes = guarded("hc_r12_homes", function()
 	local DS, SS, TC, TS, Ty = req("server/Services/DataService"), req("server/Services/SpotService"), req("shared/TycoonCatalog"), req("server/Services/TutorialService"), req("server/Services/TycoonService")
 	local info = K.W.lobbyInfo
 	local room, spotOf = {}, {}
+	-- (a player an earlier scenario left in a home gives it up for this check and gets it back)
+	local others = {}
+	for i = 1, Config.Lobby.SpotCount do
+		local owner = SS.GetOwner(i)
+		if owner then
+			others[#others + 1] = { owner, i }
+			SS.Release(owner)
+		end
+	end
+	advance(1)
+	local function done()
+		K.removePlayers(room)
+		advance(2)
+		for _, o in ipairs(others) do
+			SS.Claim(o[1], o[2])
+		end
+		advance(1)
+		K.flushErrors("hc_r12_homes")
+	end
 	for i = 1, Config.Lobby.SpotCount do
 		local p = K.freshPlayers(1, "Row")[1]
 		room[i] = p
@@ -1239,6 +1258,7 @@ S.hc_r12_homes = guarded("hc_r12_homes", function()
 			"ring12 homes: player " .. i .. " without a home: the arrow stands at a free home's gate", tostring(t and t.Kind) .. " " .. tostring(t and t.SpotIndex) .. " " .. tostring(t and t.Position))
 		local mine = claimOffered(p)
 		if not T.check(mine ~= nil and spotOf[mine.Index] == nil, "ring12 homes: (setup) player " .. i .. " takes a free home", tostring(mine and mine.Index)) then
+			done()
 			return
 		end
 		spotOf[mine.Index], room[i] = { mine, p }, p
@@ -1310,9 +1330,7 @@ S.hc_r12_homes = guarded("hc_r12_homes", function()
 		local tint = fountain and fountain:GetAttribute("ML_Tint")
 		T.check(typeof(tint) == "Color3" and math.abs(tint.R * 255 - 226) < 1 and math.abs(tint.B * 255 - 232) < 1, name .. ": the fountain's softer stone", tostring(tint))
 	end
-	K.removePlayers(room)
-	advance(2)
-	K.flushErrors("hc_r12_homes")
+	done()
 end)
 
 ----------------------------------------------------------------------------------------------------
