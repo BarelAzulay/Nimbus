@@ -54,3 +54,6 @@ Read with [`ABSOLUTE_RULES.md`](ABSOLUTE_RULES.md) before working.
   the 120 s clock); two new sim targets (solo average 2-8%, duel pace: <= 5% timeouts, average < 100 s) and the raid
   table at 48 seeds a solo / 3-team cell (was 12). Details: `BUILD_STATE.md` and the ledger.
 - 2026-11-30: Fable stages use Fable 5.2 (owner's rule). ABSOLUTE_RULES.md, CLAUDE.md, the router spec and `tools/pick_model.py` (with its test) now say 5.2, not 5.1.
+- 2026-12-29: king and workers (owner's rule, `ABSOLUTE_RULES.md`): one king (the main session) controls all agents, each agent works on
+  something else, all report to the king, the king thinks and gives the next orders. 5 to 6 agents at once, more only when it pays
+  off without burning many tokens. Goal: the best game, with fast, exact, high quality work.
