@@ -459,6 +459,26 @@ S.hc_h2_foot_clear = guarded("hc_h2_foot_clear", function()
 				tag .. ": the match card keeps its place and size of before", r and fmt("%.1f, %.1f, %.1f, %.1f", r.X, r.Y, r.R - r.X, r.B - r.Y) or "none")
 		end)
 	end
+	-- the smallest gate phone's party pad: the wallet and the gift stand under the panel, on the bar's row
+	at({ 568, 320, true }, "foot clear, the party pad", function(tag)
+		T.check(shown(vitals()), tag .. ": (setup) the bar shows before the pad")
+		KC.toClient("PartyState", { PortalId = "Obby", Level = "Medium", Stars = 2, LeaderUserId = 77, DifficultyName = "Medium",
+			Players = { { UserId = 77, Name = "Buddy" }, { UserId = lp.UserId, Name = lp.Name } }, Max = 4, Countdown = 11, Locked = true })
+		lp:SetAttribute("PortalLocked", "Obby")
+		KC.advance(1.5)
+		local v, wallet = rect(vitals()), rect(hudGui():FindFirstChild("Currency", true))
+		local inset = Mock.TopInset or 0
+		local gx, gy, gs = hudGui():GetAttribute("GiftLeft"), hudGui():GetAttribute("GiftTop") + inset, hudGui():GetAttribute("GiftSize")
+		local air = airOf(v, wallet)
+		if gs > 0 then
+			air = math.min(air, airOf(v, { X = gx, Y = gy, R = gx + gs, B = gy + gs }))
+		end
+		T.check(not shown(vitals()) or air >= 4, tag .. ": the bar is clear of the wallet and the gift, or steps aside", fmt("shown, %.1f px", air))
+		KC.toClient("PartyState", nil)
+		lp:SetAttribute("PortalLocked", nil)
+		KC.advance(1.5)
+		T.check(shown(vitals()), tag .. ": back once the pad's panel goes")
+	end)
 	KC.flushErrors("hc_h2_foot_clear")
 end)
 

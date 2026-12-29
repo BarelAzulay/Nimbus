@@ -1319,6 +1319,21 @@ local function applyMargins(animate, force)
 			topRightBottom = math.max(topRightBottom, giftTop + giftSize)
 		end
 	end
+	-- (hc-hud2) on the smallest phones' party pad (568 x 320) the wallet strips and the gift stand under the panel, down to the
+	-- lower bar's row: the bar steps aside there, as it did when it had no row under that panel
+	local underStrips = false
+	if slim and stripsBox and UI.Currency and UI.Currency.Visible then
+		local g = K.OBSTACLE_TIGHT + K.VITALS_EDGE
+		local right, top = vitalsRect.X + vitalsRect.W + g, vitalsRect.Y - g
+		underStrips = right > stripsBox.Left and top < stripsBox.Bottom
+			or giftSize > 0 and right > giftLeft and vitalsRect.X - g < giftLeft + giftSize and top < giftTop + giftSize
+	end
+	if (S.vitalsOwners.Strips == true) ~= underStrips then
+		S.vitalsOwners.Strips = underStrips or nil
+		if UI.Vitals then
+			UI.Vitals.Visible = next(S.vitalsOwners) == nil
+		end
+	end
 	S.currencyMode = mode
 
 	setPadding("TopLeft", topLeft, K.EDGE, 0, 0, animate)
