@@ -518,7 +518,7 @@ local K = {
 	LINE_PLAYERS = 520,
 	LINE_MEDAL = 600,
 	LINE_W_PC = 640,
-	LINE_H_PHONE = 46,
+	LINE_H_PHONE = 45, -- (its hard shadow ends over the card between two ring rounds and the enemy list's target bracket)
 	LINE_H_PC = 46,
 	LINE_H_WORDS = 32,
 	LINE_H_WORDS_PC = 40,
@@ -7450,12 +7450,12 @@ function Hud.Rebuild()
 	-- (a landscape phone's currency pills sit in the top band: stay below them where they reach down)
 	local cardW = m.Compact and K.FC_W_COMPACT or K.FC_W
 	Hud.fcW = nil
-	if m.Compact and curBottom > 0 and curLeft >= K.EDGE + 208 and curLeft < K.EDGE + cardW + 8 then
+	-- (keys look r3: at 360 x 640 the card's hard shadow filled those 8 px, 0.4 px from the strips; hc-hud2: at 375 x 667 1.4 px)
+	-- its shadow, both frames and K.INK_AIR_PX clear, where the card keeps the 208 it needs
+	local keep = math.ceil((K.SHADOW_PX + 2 + 2 + K.INK_AIR_PX + 1) / max(0.05, m.F))
+	if m.Compact and curBottom > 0 and curLeft >= K.EDGE + 208 and curLeft < K.EDGE + cardW + keep then
 		-- (a phone with the currency pills at the top right: a narrower fighter card fits beside them)
 		Hud.fcW = curLeft - K.EDGE - 8
-		-- (keys look r3: at 360 x 640 the card's hard shadow filled those 8 px, 0.4 px from the strips) its shadow and 6 px
-		-- clear, where the card keeps the 208 it needs
-		local keep = math.ceil((K.SHADOW_PX + 6) / max(0.05, m.F))
 		if curLeft - K.EDGE - keep >= 208 then
 			Hud.fcW = curLeft - K.EDGE - keep
 		end
@@ -9245,7 +9245,7 @@ function Hud.LayoutLine(B, m, show)
 	Hud.bossName.Visible = u ~= nil
 	local face = h - lip -- the face over the lip
 	local r1 = D(3)
-	local cH = D(17)
+	local cH = D(phone and 17 or 16)
 	local tailX = w - P - colW
 	-- the clock: over the number on a boss's line, in the middle of the face beside Leave on a wide one and on a line of words
 	Hud.timer.Visible = timed
@@ -9292,8 +9292,8 @@ function Hud.LayoutLine(B, m, show)
 			draw(last, limit - (chipsW(last) - G), r1, cH)
 		end
 		-- row 2: the health blocks, the number, and on a wide line my share
-		local ty = D(25)
-		local th = face - ty - D(3)
+		local ty = D(phone and 25 or 24)
+		local th = face - ty - D(phone and 2 or 3)
 		local rx = (wide and not leaveOn) and (w - P) or limit
 		if share and wide then
 			local full = t.Share .. " \194\183 " .. t.Medal
@@ -13624,7 +13624,7 @@ function Ring.PlaceNext(B)
 	else
 		-- the right edge, under the currency pills / the top card when they reach there; never the screen centre
 		w = m.Landscape and max(240, min(320, floor(m.W * 0.3) - 16)) or min(340, m.W - 24)
-		local y0 = 6
+		local y0 = 5
 		local cb = Hud.CurrencyTop(m)
 		if cb > 0 then
 			y0 = cb + 6

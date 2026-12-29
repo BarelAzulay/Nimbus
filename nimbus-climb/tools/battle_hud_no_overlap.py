@@ -20,7 +20,8 @@ reviews render, and fails on:
   edge      one of them past the screen's edge;
   key       a phone key (MOVE / DASH / RUN / CHEER / BACK) under 44 px on a side; CHEER / BACK / the run chip under 40 px
             from MOVE / DASH / RUN; the run chip's Leave under 44 px (its LeaveHit pad), or that pad on another part;
-  gap       (phone) the enemy list under 8 px from the fighter card or the top card, shadows counted;
+  gap       (phone) the enemy list under 8 px from the fighter card or the top card (MIN_GAP under a line in Roblox's band),
+            shadows counted;
   fighter   the fighter card's own parts (name, Lv, element badge, evo stars, HP, ENERGY, hearts) under PART_GAP (1) px
             of each other or its lip, by their ink (a bare caption's text block may touch, not overlap);
   tags      (PC) a key's name tag not under its own key (it spans the key's centre);
@@ -492,7 +493,10 @@ class Checker:
                 for g in ("FIGHTER", "TOP"):
                     for op, orr in groups.get(g, []):
                         d = gap(er, orr)
-                        self.check(d >= 8 - 0.5, tag + "%s keeps 8 px off %s" % (ep, op), "%s vs %s: %.1f px" % (fmt(er), fmt(orr), d))
+                        # (hc-hud2, owner decisions 85 A and 86 / 88) the line stands over the list in Roblox's band and the list keeps
+                        # its place: MIN_GAP there (the target bracket under the line's shadow); beside or under a dropped line 8 px
+                        need = MIN_GAP if g == "TOP" and orr[3] <= 58 else 8
+                        self.check(d >= need - 0.5, tag + "%s keeps %g px off %s" % (ep, need, op), "%s vs %s: %.1f px" % (fmt(er), fmt(orr), d))
         # (keys look r3: commits 24784ca / 704fdfa put the 18 px element badge on the 14 px ENERGY caption's row: on every
         # phone it lay 18 x 4 px on the card's gold lip, the evo star on the hearts and the lip) the fighter card's own parts
         # never lie on each other nor on its lip
