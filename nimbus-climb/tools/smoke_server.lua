@@ -919,7 +919,7 @@ S.boot = guarded("boot", function()
 end)
 
 ----------------------------------------------------------------------------------------------------
--- scenario: the lobby (v2: five gates, 16 spots, shop island)
+-- scenario: the lobby (its gates, Config.Lobby.SpotCount home plots, the shop island)
 ----------------------------------------------------------------------------------------------------
 -- World palette rules (ARCHITECTURE_V2.md): no pure-white parts, Neon only for small accents.
 -- Returns { parts = n, white = {paths}, neon = {paths}, neonCount = n }.

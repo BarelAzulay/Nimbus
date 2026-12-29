@@ -1974,7 +1974,7 @@ The script exits non-zero if anything fails and runs three steps:
    offline coins), the Food Machine, EVOLVE and the evolved looks, the Training Place, the home portal, the Fusion
    Machine, Gems (receipts granted once, the policy check, the gem and Secret roulettes), pet battles (the fighter
    and helper engine, every command and its refusals, the leash, duels with their anti-farming rules, Boss Raids with
-   up to 16 players, the Champion Ring, events, teams of 3), the Dungeon (parties, runs, loot paid once, every way a
+   up to 8 players a fight, the Champion Ring, events, teams of 3), the Dungeon (parties, runs, loot paid once, every way a
    run ends), the Gate Court and the art rules, the loading screen, the main menu and its server-held spawn,
    settings, the battle HUD and every window on desktop and phone sizes (the window rule: no window covers more than
    60 % of the screen), the pet cards and the follow formation, end-to-end runs of new and old players, and even this

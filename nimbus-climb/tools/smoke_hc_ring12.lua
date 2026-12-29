@@ -1,7 +1,8 @@
 -- smoke_hc_ring12.lua: the held-calls lane `hc-ring12` (owner decisions 77 and 80, .superpowers/held-calls/WAVE_hc-ring12.md): 12 homes on a
--- smaller ring (map B: radius 300, one home every 30 degrees). Loaded by tools/smoke.py in both worlds (server scenarios only):
+-- smaller ring (map B: radius 300, one home every 30 degrees). Loaded by tools/smoke.py in both worlds:
 --   hc_r12_meshes  (pure) the baked meshes: every place of one kind is the same build in its own frame (one bake dresses them all: 4
---                  spoke bridges, the junctions, both garden bridges), and every committed mesh fits its place (0 LayoutSig misses)
+--                  spoke bridges, the junctions, both garden bridges), and every committed mesh fits its place (0 LayoutSig misses); all 34 places of the 23
+--                  re-baked kinds put on the mesh of their shipped id, none stays on its plain blocks
 --   hc_r12_map     (server) the map: 12 homes at 30 x k - 15 degrees, 4 plaza bridges, gardens, Altar, shop, Arena bridge where the owner's
 --                  picture shows them; the lobby zone ends at the street
 --   hc_r12_gaps    (server) nothing touches: the clear room between every two islands that no bridge joins
@@ -9,6 +10,13 @@
 --                  the shop, the Altar, the Arena; no hole in a floor
 --   hc_r12_saves   (server) a saved SpotIndex of 13 to 16 (and junk) loads through the real load: only the hint goes, the rest is equal,
 --                  and stays equal in the save written afterwards
+--   hc_r12_old_homes (server) a save of the old map with home 13 to 16, built up or only claimed: a free home of the 12, all of it stands
+--                  there again, and the plates note (owner decision 82) is owed until it was shown, on every visit
+--   hc_r12_homes   (server) all 12 homes, fresh and built to the top: no buy plate, prompt or word of one, the fountain's soft light
+--                  (decision 76), the tutorial's arrow at the free gate, the Home button, a bed and the coins of that same yard
+--   hc_r12_guide   (client) in each of the 12 homes: the Home button's glow, the arrow over that yard, the arrow at the Home button
+--   hc_r12_pets    (client) my followers, small and evolved, in the real lobby: the plaza, two ways home, a home's gate and house door, along
+--                  the street's rope, a garden bridge, the Arena corner: none in a wall, rope or pillar, standing or walking
 --   hc_r12_upload  (server) the ids of the 23 kinds baked for this ring: never the live game's old ids; until the upload none of them is
 --                  dressed (the plain blocks stay), after it every place of them is
 --   hc_r12_full    (server) 12 homes taken: a 13th player gets a clear message at every door, no error, and a home once one is free
@@ -18,8 +26,278 @@ local T = SmokeCommon.T
 local guarded = SmokeCommon.guarded
 local CONTEXT = (ARGS and ARGS.context) or "server"
 local fmt = string.format
+----------------------------------------------------------------------------------------------------
+-- client half: the real lobby (LobbyBuilder, StormAltar) with one built home, as a client sees it
+----------------------------------------------------------------------------------------------------
+local function clientScenarios()
+	local S = {}
+	local KC = _G.KC
+	local Players = game:GetService("Players")
+	local me = Players.LocalPlayer
+	local FPS = 30
+	local abs, max, min = math.abs, math.max, math.min
+	local function mod(top, rest)
+		local ok, m = pcall(require, Mock.GetPath(ROOTS[top] .. "/" .. rest))
+		return ok and type(m) == "table" and m or nil
+	end
+	-- fn(info, homes): homes = the spots with a finished home (`built`: their numbers). A lobby another check left is set aside and put back
+	local function inLobby(built, fn)
+		local aside = workspace:FindFirstChild("NimbusLobby")
+		if aside then
+			aside.Parent = nil
+		end
+		local before, info = {}, nil
+		for _, c in ipairs(workspace:GetChildren()) do
+			before[c] = true
+		end
+		local context = Mock.Context
+		Mock.Context = "server"
+		local ok, err = pcall(function()
+			info = mod("server", "Services/LobbyBuilder").Build()
+			mod("server", "Services/StormAltar").Build(info)
+			local HB, TC = mod("server", "Services/HomeBuilder"), mod("shared", "TycoonCatalog")
+			for _, i in ipairs(built) do
+				local home = { Stations = {}, Prestige = 0 }
+				for _, def in ipairs(TC.Stations) do
+					home.Stations[def.Id] = def.MaxLevel
+				end
+				HB.PreparePlot(info.Spots[i])
+				HB.SetOwner(info.Spots[i], me)
+				HB.BuildHome(info.Spots[i], home)
+			end
+		end)
+		Mock.Context = context
+		KC.advance(0.5)
+		T.check(ok, "ring12 client: (setup) the lobby and its homes build", tostring(err))
+		if ok then
+			ok, err = pcall(fn, info)
+			T.check(ok, "ring12 client: the scenario ran", tostring(err))
+		end
+		for _, c in ipairs(workspace:GetChildren()) do
+			if not before[c] and not c:IsA("Camera") and not c:IsA("Terrain") and c.Name ~= "ClientPets" and c.Name ~= "ClientFx" then
+				c:Destroy()
+			end
+		end
+		if aside then
+			aside.Parent = workspace
+		end
+	end
+
+	S.hc_r12_guide = guarded("hc_r12_guide", function()
+		local Config = mod("shared", "Config")
+		local MC, Steps = mod("client", "Controllers/MenuController"), mod("shared", "TutorialSteps").Steps
+		local function tutorial(step, target)
+			local s = Steps[step]
+			KC.toClient("TutorialState", { Step = step, Total = #Steps, Id = s.Id, Title = s.Title, Text = s.Text, Target = target, CompleteOn = s.CompleteOn, Hint = s.Hint, Chapter = s.Chapter, Done = false })
+		end
+		local function sync(i, cash)
+			me:SetAttribute(Config.Attr.InMatch, false)
+			me:SetAttribute(Config.Attr.SpotIndex, i)
+			me:SetAttribute(Config.Attr.Cash, cash)
+			KC.toClient("ProfileSync", { Tokens = 100, Pets = { pebble_pup = 1 }, Equipped = {}, Items = {}, Stats = { Matches = 0, Wins = 0, TokensEarned = 0, Spins = 0, BestTimes = {} },
+				Perks = {}, Discovered = { pebble_pup = true }, IndexClaimed = {}, Tutorial = { Step = 22, Done = true, Gifted = true }, Cash = cash, Gems = 0, Berries = 0,
+				Home = { Level = 1, Prestige = 0, Stations = { Garden = 1 }, Garden = {}, Gym = {}, CollectorCash = 0 }, Food = {}, Tiers = {}, Hybrids = {}, PetLevels = {}, PetGrowth = {} })
+			KC.advance(0.3)
+		end
+		inLobby({}, function(info)
+			local tile = MC.GetButton("Home")
+			local Sign = mod("shared", "Theme").Sign
+			local function glows()
+				local rim = tile.Parent:FindFirstChild("PayRim")
+				return tile:GetAttribute("Pay") == true and rim ~= nil and rim.Visible
+			end
+			for i, spot in ipairs(info.Spots) do
+				local name = "ring12 guide, home " .. i
+				KC.toClient("TutorialState", { Step = #Steps, Total = #Steps, Id = "done", Text = "", Done = true, Completed = false, Skipped = true, Reward = 0 })
+				Mock.Teleport(me, spot.GateCFrame * CFrame.new(0, 3, -6))
+				sync(i, 14)
+				KC.advance(0.4)
+				T.check(not glows(), name .. ": $14 for a $15 farm: the Home button is quiet")
+				sync(i, 15)
+				T.check(glows(), name .. ": $15: it glows")
+				-- the arrow in the world, by the home's number alone (an old server sends no position)
+				tutorial(12, { Kind = "Spot", SpotIndex = i, Label = "Pet Garden" })
+				KC.advance(1)
+				local fx = workspace:FindFirstChild("ClientFx")
+				local guide = fx and fx:FindFirstChild("TutorialGuide")
+				local arrow = guide and guide:FindFirstChild("GuideArrow", true)
+				local q = arrow and (arrow:IsA("BasePart") and arrow.Position or arrow:GetPivot().Position)
+				q = q and spot.PlotCFrame:PointToObjectSpace(q)
+				T.check(q ~= nil and abs(q.X) < 36 and abs(q.Z) < 36 and q.Y > 0 and q.Y < 25, name .. ": the arrow stands over this yard", tostring(q))
+				tutorial(13, { Kind = "Menu", Id = "Home", Station = "Press1", SpotIndex = i, Label = "Berry Farm" })
+				KC.advance(2.5)
+				local g = me:FindFirstChildOfClass("PlayerGui"):FindFirstChild("NimbusTutorialPointer")
+				local a = g and g.Enabled and g:FindFirstChild("Arrow")
+				local at, box, size = a and a.Visible and a.AbsolutePosition + a.AbsoluteSize / 2, tile.AbsolutePosition, tile.AbsoluteSize
+				T.check(at and tile.BackgroundColor3 == Sign.Gold and max(box.X - at.X, 0, at.X - box.X - size.X) + max(box.Y - at.Y, 0, at.Y - box.Y - size.Y) < 75,
+					name .. ": 'machine': the arrow is at the Home button", tostring(at))
+			end
+			KC.toClient("TutorialState", { Step = #Steps, Total = #Steps, Id = "done", Text = "", Done = true, Completed = false, Skipped = true, Reward = 0 })
+			KC.advance(0.6)
+		end)
+		me:SetAttribute(Config.Attr.SpotIndex, nil)
+		KC.flushErrors("hc_r12_guide")
+	end)
+
+	------------------------------------------------------------------------------------------------
+	-- the pets that follow me through the new map
+	------------------------------------------------------------------------------------------------
+	local LEVEL = { [0] = 12, 40, 80 }
+	local TEAMS = { { "small", { { "maple_fox", 0 }, { "puddle_frog", 0 }, { "sleepy_owl", 0 } } }, { "evolved", { { "maple_fox", 1 }, { "twilight_dragon", 1 }, { "ember_phoenix", 1 } } } }
+	S.hc_r12_pets = guarded("hc_r12_pets", function()
+		local Config, PCt = mod("shared", "Config"), mod("client", "Controllers/PetController")
+		local function equip(list, at)
+			local owned, gr, lv, ids, infos = {}, {}, {}, {}, {}
+			for i, p in ipairs(list) do
+				owned[p[1]], gr[p[1]], lv[p[1]] = 1, { Evo = p[2] }, { Level = LEVEL[p[2]], Xp = 0 }
+				ids[i], infos[i] = p[1], LEVEL[p[2]] .. ":" .. p[2]
+			end
+			KC.toClient("ProfileSync", { Tokens = 600, Pets = owned, Equipped = {}, Items = {}, Stats = { Matches = 0, Wins = 0, TokensEarned = 0, Spins = 0, BestTimes = {} },
+				SpotIndex = 1, Perks = {}, Discovered = owned, IndexClaimed = {}, Tutorial = { Step = 99, Done = true, Gifted = true }, PetLevels = lv, PetGrowth = gr })
+			me:SetAttribute("EquippedPets", "")
+			KC.advance(0.2)
+			Mock.Teleport(me, at)
+			me:SetAttribute("EquippedInfo", table.concat(infos, ","))
+			me:SetAttribute("EquippedPets", table.concat(ids, ","))
+			KC.advance(3)
+		end
+		inLobby({ 1, 8 }, function(info)
+			local O = Config.Lobby.Origin
+			-- everything solid near the walks, in a grid of 16 studs
+			local grid = {}
+			for _, d in ipairs(info.Folder:GetDescendants()) do
+				if d:IsA("BasePart") and d.CanCollide then
+					local r = d.Size.Magnitude / 2
+					for gx = math.floor((d.Position.X - r) / 16), math.floor((d.Position.X + r) / 16) do
+						for gz = math.floor((d.Position.Z - r) / 16), math.floor((d.Position.Z + r) / 16) do
+							local k = gx * 4096 + gz
+							grid[k] = grid[k] or {}
+							table.insert(grid[k], d)
+						end
+					end
+				end
+			end
+			-- how deep (studs) the point lies in something solid, and in what
+			local function inside(p)
+				local best, what = 0, nil
+				for _, d in ipairs(grid[math.floor(p.X / 16) * 4096 + math.floor(p.Z / 16)] or {}) do
+					local q = d.CFrame:PointToObjectSpace(p)
+					local deep = min(d.Size.X / 2 - abs(q.X), d.Size.Y / 2 - abs(q.Y), d.Size.Z / 2 - abs(q.Z))
+					if deep > best then
+						best, what = deep, d
+					end
+				end
+				return best, what
+			end
+			-- a pet: its middle, and the share of its parts' middles that are in something solid
+			local function look(m)
+				local n, bad, what = 0, 0, nil
+				for _, d in ipairs(m:GetDescendants()) do
+					if d:IsA("BasePart") and d.Transparency < 0.98 then
+						n = n + 1
+						local deep, w = inside(d.Position)
+						if deep > 0.3 then
+							bad, what = bad + 1, w
+						end
+					end
+				end
+				return bad / max(n, 1), what
+			end
+			local pos = nil
+			local function eye()
+				return me.Character:FindFirstChild("HumanoidRootPart")
+			end
+			local function place(at, dir)
+				pos = at
+				eye().CFrame = CFrame.lookAt(at, at + dir)
+				Mock.Step(1 / FPS)
+			end
+			local function ground(at)
+				local params = RaycastParams.new()
+				params.FilterDescendantsInstances = { me.Character, workspace:FindFirstChild("ClientPets") }
+				params.RespectCanCollide = true
+				local hit = workspace:Raycast(at + Vector3.new(0, 3, 0), Vector3.new(0, -12, 0), params)
+				return Vector3.new(at.X, (hit and hit.Position.Y or at.Y - 3) + 3, at.Z)
+			end
+			-- (at rest. On its way there a pet may cut through what is close: beside a house wall one that finds its place taken swings round me
+			-- through the wall for 0.3 to 0.7 s after I turned about; PetSpace.Turn, the same on the old map. Not checked here)
+			local function report(name, rest, move, frames, whatR, whatM)
+				T.check(rest <= 0.1, "ring12 pets, " .. name .. ": standing: no pet in a wall, rope or pillar", string.format("%.0f %% of a pet in %s", rest * 100, whatR and whatR:GetFullName() or "?"))
+				T.check(move <= 0.2, "ring12 pets, " .. name .. ": on the way: no pet goes through one", string.format("%.0f %% of a pet in %s", move * 100, whatM and whatM:GetFullName() or "?"))
+				T.info(string.format("*ring12 pets, %s: most of a pet in something solid: standing %.0f %%, on the way %.0f %% (%d frames)", name, rest * 100, move * 100, frames))
+			end
+			-- walks `points` at the run speed, then stands at the last one, 4 s facing on and 4 s facing back; looked at once the pets came to rest
+			local function walk(name, points)
+				local rest, move, frames, whatR, whatM = 0, 0, 0, nil, nil
+				local dir = (points[2] - points[1]) * Vector3.new(1, 0, 1)
+				dir = dir.Unit
+				for _ = 1, FPS do
+					place(ground(points[1]), dir)
+				end
+				for i = 2, #points do
+					local to = points[i]
+					while true do
+						local flat = (to - pos) * Vector3.new(1, 0, 1)
+						if flat.Magnitude < 0.7 then
+							break
+						end
+						dir = flat.Unit
+						place(ground(pos + dir * min(20 / FPS, flat.Magnitude)), dir)
+						frames = frames + 1
+						if frames % 3 == 0 then
+							for _, p in ipairs(PCt.GetFollowerInfo(me)) do
+								local v, w = look(p.Model)
+								if v > move then
+									move, whatM = v, w
+								end
+							end
+						end
+					end
+				end
+				for turn = 0, 1 do
+					local face = CFrame.Angles(0, turn * math.pi, 0) * dir
+					for f = 1, 4 * FPS do
+						place(pos, face)
+						if f > 3.5 * FPS and f % 4 == 0 then
+							for _, p in ipairs(PCt.GetFollowerInfo(me)) do
+								local v, w = look(p.Model)
+								if v > rest then
+									rest, whatR = v, w
+								end
+							end
+						end
+					end
+				end
+				report(name, rest, move, frames, whatR, whatM)
+			end
+			local function polar(a, r)
+				return O + Vector3.new(math.cos(math.rad(a)) * r, 3, math.sin(math.rad(a)) * r)
+			end
+			for _, team in ipairs(TEAMS) do
+				equip(team[2], info.SpawnCFrame.Position + Vector3.new(0, 3, 0))
+				T.eq(#PCt.GetFollowerInfo(me), 3, "ring12 pets: (setup) three pets follow, " .. team[1])
+				-- (by the ring's own numbers: a home every STEP degrees, the bridges between two homes, the street before the gates)
+				local STEP, STREET = 360 / Config.Lobby.SpotCount, Config.Lobby.SpotRingRadius - 46
+				local s1, s8 = info.Spots[1], info.Spots[8]
+				local g1, g8, arena = s1.GateCFrame, s8.GateCFrame, info.ArenaAngle or 150
+				walk("over the plaza to the arch of a bridge, " .. team[1], { info.SpawnCFrame.Position, polar(10, 90), polar(STEP - 1, 141) })
+				walk("the way home over the bridge to home 1, " .. team[1], { polar(STEP, 140), polar(STEP, STREET - 3), polar(STEP / 2, STREET), (g1 * CFrame.new(0, 3, -5)).Position })
+				walk("through the gate of home 1, " .. team[1], { (g1 * CFrame.new(0, 3, -5)).Position, (s1.PlotCFrame * CFrame.new(1, 3, -32)).Position })
+				walk("home 1: to the house's door, " .. team[1], { (s1.PlotCFrame * CFrame.new(0, 3, -28)).Position, (s1.PlotCFrame * CFrame.new(9, 3, -19)).Position, (s1.PlotCFrame * CFrame.new(9, 3, 12)).Position, (s1.PlotCFrame * CFrame.new(0, 3, 13)).Position })
+				walk("the other way round to home 8, " .. team[1], { polar(7 * STEP, 145), polar(7 * STEP, STREET - 3), polar(7.5 * STEP, STREET), (g8 * CFrame.new(0, 3, -5)).Position, (s8.PlotCFrame * CFrame.new(0, 3, -28)).Position })
+				walk("along the street's inner rope, round a corner, " .. team[1], { polar(STEP / 2, STREET - 5), polar(6, STREET - 5), polar(0, STREET - 5), polar(-6, STREET - 5) })
+				walk("a garden's bridge, " .. team[1], { polar(2 * STEP, STREET - 3), polar(2 * STEP, STREET - 22), polar(2 * STEP, STREET - 46) })
+				walk("the Arena corner, " .. team[1], { polar(arena - STEP / 2, STREET), polar(arena, STREET), polar(arena, STREET + 18) })
+			end
+			me:SetAttribute("EquippedPets", "")
+			KC.advance(0.5)
+		end)
+		KC.flushErrors("hc_r12_pets")
+	end)
+	return S
+end
 if CONTEXT ~= "server" then
-	return {}
+	return CONTEXT == "client" and clientScenarios() or {}
 end
 
 local S = {}
@@ -62,6 +340,119 @@ end
 ----------------------------------------------------------------------------------------------------
 -- hc_r12_meshes
 ----------------------------------------------------------------------------------------------------
+-- every place of the 23 kinds puts its mesh on: a copy of MeshLibrary with the SHIPPED ids, and an asset store that knows those ids only
+-- (each answers with its manifest's parts): no place is left on its plain blocks
+local function wear(list)
+	local RS = game:GetService("ReplicatedStorage")
+	local ids = req("shared/MeshIds")
+	local box = Instance.new("Folder")
+	box.Name = "Ring12Lib"
+	local lib = K.moduleInstance("shared/MeshLibrary"):Clone()
+	lib.Parent = box
+	local mans = Instance.new("Folder")
+	mans.Name = "MeshManifests"
+	mans.Parent = box
+	local lines, byId, kinds = { "return {" }, {}, 0
+	for key in pairs(OLD_IDS) do
+		if ids[key] then
+			kinds = kinds + 1
+			lines[#lines + 1] = fmt("\t%s = %.0f,", key, ids[key])
+			byId[ids[key]] = key
+			local m = Instance.new("ModuleScript")
+			m.Name = key
+			m.Source = K.moduleInstance("shared/MeshManifests/" .. key).Source
+			m.Parent = mans
+		end
+	end
+	lines[#lines + 1] = "}"
+	local idsMod = Instance.new("ModuleScript")
+	idsMod.Name, idsMod.Source, idsMod.Parent = "MeshIds", table.concat(lines, "\n"), box
+	local root = Instance.new("Folder")
+	root.Name, root.Parent = "MeshLibrary", box
+	box.Parent = RS
+	local ML = require(lib)
+	local function v3(t)
+		return Vector3.new(t[1], t[2], t[3])
+	end
+	local saved = Mock.AssetLoader
+	Mock.AssetLoader = function(id)
+		local man = byId[id] and ML.Manifest(byId[id])
+		if not man then
+			error("does not exist", 0)
+		end
+		local wrapper, inner = Instance.new("Model"), Instance.new("Model")
+		inner.Parent = wrapper
+		for _, q in ipairs(man.Parts) do
+			local part = Instance.new("MeshPart")
+			part.Name, part.Size, part.CFrame = q.name or q.Name, v3(q.size or q.Size), CFrame.new(v3(q.center or q.Center))
+			part.Parent = inner
+		end
+		return wrapper
+	end
+	ML._Configure({ Root = root, DressTag = "Ring12Dress", RetryDelays = { 0.05 } })
+	ML.Start()
+	advance(20)
+	local ready = {}
+	for _, key in pairs(byId) do
+		if not ML.IsReady(key) then
+			ready[#ready + 1] = key
+		end
+	end
+	T.check(kinds == 23 and #ready == 0, "ring12 meshes: the 23 kinds have an id each and load by it", kinds .. " ids; not ready: " .. table.concat(ready, " "))
+	local all, places = T.tally("ring12 meshes: every place of the 23 kinds wears its mesh, no plain block is left to see"), 0
+	local worst = 0
+	for _, rec in ipairs(list) do
+		if OLD_IDS[rec.Key] then
+			places = places + 1
+			local function box(root, skip)
+				local lo, hi = { 1e9, 1e9, 1e9 }, { -1e9, -1e9, -1e9 }
+				for _, d in ipairs(root:GetDescendants()) do
+					if d:IsA("BasePart") and d.Transparency < 0.99 and not (skip and skip[d.Name]) then
+						local cf, h = rec.Origin:ToObjectSpace(d.CFrame), d.Size / 2
+						local x, y, z, a, b, c, e, f, g, u, v, w = cf:GetComponents()
+						local m = { { x, a, b, c }, { y, e, f, g }, { z, u, v, w } }
+						for i = 1, 3 do
+							local half = math.abs(m[i][2]) * h.X + math.abs(m[i][3]) * h.Y + math.abs(m[i][4]) * h.Z
+							lo[i], hi[i] = math.min(lo[i], m[i][1] - half), math.max(hi[i], m[i][1] + half)
+						end
+					end
+				end
+				return lo, hi
+			end
+			local kept = {}
+			for k, v in pairs(rec.Keep or {}) do
+				kept[type(k) == "number" and v or k] = true
+			end
+			local lo, hi = box(rec.Target, kept)
+			ML.Dress(rec.Target, rec.Key)
+			advance(0.05)
+			local mesh = rec.Target:FindFirstChild("ML_Mesh")
+			local plain = {}
+			for _, d in ipairs(rec.Target:GetDescendants()) do
+				if d:IsA("BasePart") and not (mesh and d:IsDescendantOf(mesh)) and d.Transparency < 0.99 and not kept[d.Name] then
+					plain[#plain + 1] = d.Name
+				end
+			end
+			all:case(mesh ~= nil and #plain == 0, rec.Key .. ": " .. (mesh and #plain .. " blocks show: " .. table.concat(plain, " ", 1, math.min(#plain, 4)) or "no mesh"))
+			local off = mesh and 0 or 1e9
+			if mesh then
+				local lo2, hi2 = box(mesh)
+				for i = 1, 3 do
+					off = math.max(off, math.abs(lo[i] - lo2[i]), math.abs(hi[i] - hi2[i]))
+				end
+			end
+			-- (the clouds are sculpted anew on their blocks, not a copy of them)
+			all:case(off < (rec.Key:find("^cloud_") and 3 or 1), fmt("%s: the mesh lies where the blocks were (%.2f studs off)", rec.Key, off))
+			worst = math.max(worst, off)
+		end
+	end
+	all:report()
+	T.info(fmt("*ring12 meshes: the outer edges of mesh and blocks are at most %.2f studs apart", worst))
+	T.eq(places, 34, "ring12 meshes: (setup) all 34 places were looked at")
+	ML._Reset()
+	Mock.AssetLoader = saved
+	box:Destroy()
+end
 S.hc_r12_meshes = guarded("hc_r12_meshes", function()
 	local LB, SA, AB, ML = req("server/Services/LobbyBuilder"), req("server/Services/StormAltar"), req("server/Services/ArenaBuilder"), req("shared/MeshLibrary")
 	if not T.check(LB and SA and AB and ML, "ring12 meshes: (setup) the builders load") then
@@ -148,6 +539,7 @@ S.hc_r12_meshes = guarded("hc_r12_meshes", function()
 	T.check(#order > 40, "ring12 meshes: (setup) the baked kinds were read", #order .. " kinds with a LayoutSig")
 	T.eq(kinds.floor_spoke and kinds.floor_spoke.count, 4, "ring12 meshes: 4 spoke bridges")
 	T.eq(table.concat(missing, " "), "", "ring12 meshes: every baked kind fits the build it dresses (" .. places .. " places miss their signature)")
+	wear(list)
 	for _, name in ipairs({ "NimbusLobby", "BattleArena" }) do
 		local f = workspace:FindFirstChild(name)
 		if f then
@@ -706,6 +1098,24 @@ S.hc_r12_saves = guarded("hc_r12_saves", function()
 	K.flushErrors("hc_r12_saves")
 end)
 
+-- E at the gate the guide offers, as a player does -> the home
+local function claimOffered(p)
+	local SS = req("server/Services/SpotService")
+	local offer = SS.SuggestSpot(p)
+	if not offer then
+		return nil
+	end
+	Mock.Teleport(p, SS.GateCFrame(offer) * CFrame.new(0, 3, -5))
+	for _, d in ipairs(offer.Folder:GetDescendants()) do
+		if d:IsA("ProximityPrompt") and d.Name == "ClaimPrompt" then
+			Mock.Trigger(d, p)
+			break
+		end
+	end
+	advance(2)
+	return SS.GetSpot(p)
+end
+
 ----------------------------------------------------------------------------------------------------
 -- hc_r12_old_homes: a player of the old map whose home was number 13 to 16 (the live game's build wrote the save: no PlatesNote)
 ----------------------------------------------------------------------------------------------------
@@ -750,22 +1160,7 @@ S.hc_r12_old_homes = guarded("hc_r12_old_homes", function()
 		Mock.FromClient(K.remoteFolder():FindFirstChild("TutorialEvent"), p, MARK)
 		advance(0.4)
 	end
-	-- E at the gate the guide offers, as a player does
-	local function claim(p)
-		local offer = SS.SuggestSpot(p)
-		if not offer then
-			return nil
-		end
-		Mock.Teleport(p, SS.GateCFrame(offer) * CFrame.new(0, 3, -5))
-		for _, d in ipairs(offer.Folder:GetDescendants()) do
-			if d:IsA("ProximityPrompt") and d.Name == "ClaimPrompt" then
-				Mock.Trigger(d, p)
-				break
-			end
-		end
-		advance(2)
-		return SS.GetSpot(p)
-	end
+	local claim = claimOffered
 	local RICH = { Level = 0, Prestige = 1, Stations = { Garden = 2, Press1 = 9, Kitchen = 2, Gym = 1, House = 1, Vault = 1, DecorFence = 2, DecorFountain = 3, DecorPodium = 1 }, Garden = { "pebble_pup" } }
 	RICH.Level = TC.HomeLevelOf(RICH)
 	-- (4 is the control: a home number both maps have)
@@ -816,6 +1211,108 @@ S.hc_r12_old_homes = guarded("hc_r12_old_homes", function()
 			name .. ", built: the save keeps all of it", dump(rec.Home):sub(1, 300))
 	end
 	K.flushErrors("hc_r12_old_homes")
+end)
+
+----------------------------------------------------------------------------------------------------
+-- hc_r12_homes: all 12 homes taken and built up: no buy plate or word of one, the fountain's soft light, the tutorial's way
+----------------------------------------------------------------------------------------------------
+S.hc_r12_homes = guarded("hc_r12_homes", function()
+	if not K.needBoot() then
+		return
+	end
+	local Config = K.config()
+	local DS, SS, TC, TS, Ty = req("server/Services/DataService"), req("server/Services/SpotService"), req("shared/TycoonCatalog"), req("server/Services/TutorialService"), req("server/Services/TycoonService")
+	local info = K.W.lobbyInfo
+	local room, spotOf = {}, {}
+	for i = 1, Config.Lobby.SpotCount do
+		local p = K.freshPlayers(1, "Row")[1]
+		room[i] = p
+		-- on the way to a home: the guide stands at the gate it offers
+		DS.SetTutorial(p, { Step = 11, Done = true, Gifted = true })
+		req("shared/PetKeys").Add(DS.GetProfile(p), "pebble_pup", 1)
+		TS.Reload(p)
+		advance(0.4)
+		local st = TS.GetState(p)
+		local t = st and st.Target
+		local gate = t and t.SpotIndex and SS.GateCFrame(info.Spots[t.SpotIndex])
+		T.check(t and t.Kind == "Spot" and t.Label == "Free home" and SS.GetOwner(t.SpotIndex) == nil and t.Position and gate and hdist(t.Position, gate.Position) < 8,
+			"ring12 homes: player " .. i .. " without a home: the arrow stands at a free home's gate", tostring(t and t.Kind) .. " " .. tostring(t and t.SpotIndex) .. " " .. tostring(t and t.Position))
+		local mine = claimOffered(p)
+		if not T.check(mine ~= nil and spotOf[mine.Index] == nil, "ring12 homes: (setup) player " .. i .. " takes a free home", tostring(mine and mine.Index)) then
+			return
+		end
+		spotOf[mine.Index], room[i] = { mine, p }, p
+	end
+	local function words(root)
+		local bad = {}
+		for _, d in ipairs(root:GetDescendants()) do
+			local text = (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text or d:IsA("ProximityPrompt") and (d.ActionText .. " " .. d.ObjectText) or nil
+			if text then
+				local low = " " .. text:lower() .. " "
+				if low:find("[^%w]pads?[^%w]") or low:find("[^%w]plates?[^%w]") or low:find("[^%w]buy[^%w]") then
+					bad[#bad + 1] = text
+				end
+			end
+			for _, pat in ipairs({ "^Pads$", "^Pad_", "^PadSign$", "^BuyPrompt$", "^Ghost_", "^PadBase$" }) do
+				if d.Name:find(pat) then
+					bad[#bad + 1] = d.Name
+				end
+			end
+		end
+		return bad
+	end
+	for i, e in ipairs(spotOf) do
+		local name = "ring12 homes, home " .. i
+		local spot, p = e[1], e[2]
+		local function inYard(at)
+			local q = typeof(at) == "Vector3" and spot.PlotCFrame:PointToObjectSpace(at)
+			return q and math.abs(q.X) <= Config.Lobby.PlotSize / 2 and math.abs(q.Z) <= Config.Lobby.PlotSize / 2 and math.abs(q.Y) < 12
+		end
+		TS.Reload(p)
+		advance(0.4)
+		local t = TS.GetState(p).Target
+		T.check(t and t.Kind == "Menu" and t.Id == "Home" and t.Station == "Garden" and t.SpotIndex == i, name .. ": nothing built: the arrow is on the Home button, the Pet Garden's row")
+		local bad = words(spot.Folder)
+		T.eq(table.concat(bad, "; "), "", name .. ": fresh: no plate, prompt or word of one")
+		DS.MutateHome(p, function(h)
+			for _, def in ipairs(TC.Stations) do
+				h.Stations[def.Id] = def.MaxLevel
+			end
+			h.Level = TC.HomeLevelOf(h)
+			return true
+		end)
+		advance(1.3)
+		TS.Reload(p)
+		advance(0.4)
+		t = TS.GetState(p).Target
+		T.check(t and t.Kind == "Spot" and t.SpotIndex == i and inYard(t.Position), name .. ": the garden built: the arrow stands at a pet bed of this yard", tostring(t and t.Position))
+		DS.SetTutorial(p, { Step = 12, Done = true, Gifted = true })
+		TS.Reload(p)
+		advance(0.4)
+		t = TS.GetState(p).Target
+		T.check(t and t.Kind == "Spot" and t.SpotIndex == i and inYard(t.Position), name .. ": 'coins': the arrow stands in this yard", tostring(t and t.Position))
+		bad = words(spot.Folder)
+		T.eq(table.concat(bad, "; "), "", name .. ": built to the top: no plate, prompt or word of one")
+		local home, missing = spot.Folder:FindFirstChild("Home"), {}
+		for _, def in ipairs(TC.Stations) do
+			missing[#missing + 1] = not (home and home:FindFirstChild("Station_" .. def.Id)) and def.Id or nil
+		end
+		T.eq(table.concat(missing, ", "), "", name .. ": (setup) every station stands")
+		local fountain = home and home:FindFirstChild("Station_DecorFountain")
+		local lamps, sum = 0, 0
+		for _, d in ipairs(fountain and fountain:GetDescendants() or {}) do
+			if d:IsA("PointLight") then
+				lamps, sum = lamps + 1, math.max(sum, d.Brightness)
+				T.eq(d.Range, 8, name .. ": the fountain's lamps reach 8 studs")
+			end
+		end
+		T.check(lamps > 0 and sum <= 0.35 + 1e-4, name .. ": the fountain's soft light (at most 0.35 a lamp)", lamps .. " lamps, " .. sum)
+		local tint = fountain and fountain:GetAttribute("ML_Tint")
+		T.check(typeof(tint) == "Color3" and math.abs(tint.R * 255 - 226) < 1 and math.abs(tint.B * 255 - 232) < 1, name .. ": the fountain's softer stone", tostring(tint))
+	end
+	K.removePlayers(room)
+	advance(2)
+	K.flushErrors("hc_r12_homes")
 end)
 
 ----------------------------------------------------------------------------------------------------

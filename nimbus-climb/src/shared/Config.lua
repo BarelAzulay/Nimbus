@@ -367,7 +367,8 @@ Config.Course = {
 		StormBase = 7,
 		-- kit-b clouds wave (owner's call 2026-11-13: trim far clouds on phones / Low, the 300k triangle budget stays):
 		-- each course tags PhoneTrim of its far clouds (the heaviest keys first, the smaller one on a tie) PhoneTrimTag,
-		-- and more while its cloud set still tops PhoneRoom (300,000 less the 151,554 of 16 players x 3 pets,
+		-- and more while its cloud set still tops PhoneRoom (300,000 less the 151,554 of 16 players x 3 pets:
+		-- a full server until ring12; with today's 12 it only errs on the light side,
 		-- tools/mesh_budget.py), then sea clouds once every far one is (3 of 125 probed courses, all Saint, went past 4;
 		-- the heaviest trimmed 17 far + 1 sea); client GraphicsQuality parks them on a touch-only device (Low parks every
 		-- NC_Detail cloud anyway). Desktop High keeps them all.
