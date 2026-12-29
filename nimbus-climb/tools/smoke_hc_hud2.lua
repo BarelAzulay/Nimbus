@@ -978,6 +978,8 @@ S.hc_h2_line_drop = guarded("hc_h2_line_drop", function()
 					Mock.TopbarInset = Rect.new(112, 0, s[1] - 72, 58)
 					KC.advance(0.4)
 					T.check(rect(H2.part("TopCard")).B <= 54, tag .. ": the room back, the line is in the band again", show(rect(H2.part("TopCard"))))
+					local row = H2.part("Row1")
+					T.check(row ~= nil and shown(row) and rect(row).Y <= 70, tag .. ": ...and the enemy list is back at its own place", row and show(rect(row)) or "none")
 				end
 			end, free)
 		end
