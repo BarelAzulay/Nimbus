@@ -1192,8 +1192,21 @@ end
 ----------------------------------------------------------------------
 -- Open / close
 ----------------------------------------------------------------------
+-- (hc-hud2) the HUD's vitals card peeks out under the sheet's foot: it steps aside while the sheet is up, whoever opened it
+function H.syncVitals()
+	local controllers = Client:FindFirstChild("Controllers")
+	local module = controllers and controllers:FindFirstChild("HudController")
+	local ok, hud = pcall(function()
+		return module and require(module)
+	end)
+	if ok and type(hud) == "table" and type(hud.SetVitalsHidden) == "function" then
+		safe("vitals", hud.SetVitalsHidden, "PetPicker", S.Open == true)
+	end
+end
+
 function H.hide()
 	S.Open = false
+	H.syncVitals()
 	S.HintToken = S.HintToken + 1
 	if U.Holder then
 		U.Holder.Visible = false
@@ -1232,6 +1245,7 @@ function PetPicker.Open(spec)
 	SignKit.IconSlot(U.Icon, ICON.Context[S.Context])
 	U.Title.Text = tostring(spec.Title or "Pick a pet")
 	S.Open = true
+	H.syncVitals()
 	U.Holder.Visible = true
 	U.Shade.Visible = true
 	U.Hint.Visible = false

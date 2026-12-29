@@ -104,7 +104,7 @@ local K = {
 	-- (hc-hud2, owner decision 85: "put it at the very bottom and make it smaller but look the same") was 430 x 128
 	VITALS_W = 340,
 	VITALS_H = 104, -- the vitals slot: the name tab's 29 above the card + the 75 card (see VG)
-	VITALS_MIN_W = 200, -- narrowest the vitals get squeezed on a small phone
+	VITALS_MIN_W = 236, -- narrowest the vitals get squeezed on a small phone (as before: at 320 x 568 a narrower card would dock under the menu, the quest strip over it, and leave the travel chip no spot)
 	VITALS_FOOT = 4, -- gui px between the card's box and the screen's bottom edge (its wood edge is drawn in them)
 	VITALS_EDGE = 2, -- (kit-b P2 fix6b) the card's wood edge, drawn outside its box (screen px)
 	-- (hc-hud2) the box the vitals card had until it went to the bottom edge (VG.Orders is its height and name tab). Two

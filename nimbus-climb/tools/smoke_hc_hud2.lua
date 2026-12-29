@@ -13,6 +13,8 @@
 --                       and the match card; the match card itself keeps its place and size of 8fe44681 (decision 85)
 --   hc_h2_foot_fight    a fighter's card is put away and comes back on its foot; where a PC battle puts Cheer up! / Retreat
 --                       (GetLayout().OrdersSlot) is the card's old box to the pixel (decision 88)
+--   hc_h2_foot_windows  the big windows whose foot ends over the card (Pets, Shop, Fusion Machine, the shared pet picker) put it
+--                       away while they are open, on a PC, a tablet and a phone, and give it back: never half a card under one
 -- Red on 8fe44681: .superpowers/held-calls/evidence/hud2/. Plain Lua 5.1 syntax only; mock clock only; the viewport, the
 -- input, the name and the health are put back.
 
@@ -487,6 +489,32 @@ S.hc_h2_foot_fight = guarded("hc_h2_foot_fight", function()
 		end)
 	end
 	KC.flushErrors("hc_h2_foot_fight")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_h2_foot_windows = guarded("hc_h2_foot_windows", function()
+	local Pets, Shop, Fusion, Picker = client("Controllers/PetsController"), client("Controllers/ShopController"), client("Controllers/FusionController"), client("UI/PetPicker")
+	local list = {
+		{ "Pets", function() Pets.Open() end, function() Pets.Close() end, Pets.IsOpen },
+		{ "Shop", function() Shop.Open() end, function() Shop.Close() end, Shop.IsOpen },
+		{ "Fusion", function() Fusion.Open() end, function() Fusion.Close() end, Fusion.IsOpen },
+		{ "the pet picker", function() Picker.Open({ Context = "Train", Title = "Pick" }) end, function() Picker.Close() end, Picker.IsOpen },
+	}
+	for _, s in ipairs({ { 1280, 720, false }, { 1920, 1080, false }, { 1024, 768, true }, { 844, 390, true } }) do
+		at(s, "foot windows", function(tag)
+			for _, w in ipairs(list) do
+				w[2]()
+				KC.advance(1)
+				if T.check(w[4]() == true, tag .. ": (setup) " .. w[1] .. " opens") then
+					T.check(not shown(vitals()), tag .. ": " .. w[1] .. " open, the card is put away (no half card under its foot)", show(rect(vitals())))
+				end
+				w[3]()
+				KC.advance(1)
+				T.check(shown(vitals()), tag .. ": " .. w[1] .. " closed, the card is back")
+			end
+		end)
+	end
+	KC.flushErrors("hc_h2_foot_windows")
 end)
 
 return S

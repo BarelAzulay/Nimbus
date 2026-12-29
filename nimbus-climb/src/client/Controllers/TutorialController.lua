@@ -1477,7 +1477,9 @@ local function syncVitals(rect, aside)
 		if slot then -- (gui-area px of an IgnoreGuiInset = false gui, as ours)
 			local w = math.min(rect.x1, slot.X + slot.W) - math.max(rect.x0, slot.X)
 			local h = math.min(rect.y1, slot.Y + slot.H) - math.max(rect.y0, slot.Y)
-			off = w > 4 and h > 4
+			-- (hc-hud2: the lower card's name tab stood 3 px into the opened card's foot at 844 x 390) its hard shadow counts
+			local s = K.SHADOW * Theme.ScreenFactor()
+			off = w > -s and h > -s
 		end
 	end
 	if off ~= (S.vitalsOff == true) and hud and type(hud.SetVitalsHidden) == "function" then
