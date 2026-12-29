@@ -2769,8 +2769,10 @@ function R.placeEndLandscape(w, h, top, endH, strips)
 			return nil -- into Roblox's jump button (70 px, 20 px off the bottom)
 		end
 		for _, r in ipairs(buttons) do
-			if r.y0 < bottom + 8 and r.x0 - 8 < right and r.x1 + 8 > right - maxW * scale then
-				right = math.floor(r.x0 - 8)
+			-- (hc-hud3: left of the narrower moneys the card reaches a key's column) its hard shadow keeps the air too
+			local air = 8 + K.CHIP_SHADOW
+			if r.y0 < bottom + 8 and r.x0 - air < right and r.x1 + 8 > right - maxW * scale then
+				right = math.floor(r.x0 - air)
 			end
 		end
 		local width = math.min(maxW, math.floor((right - leftEdge) / scale))

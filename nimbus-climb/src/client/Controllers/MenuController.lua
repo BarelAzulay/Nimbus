@@ -1891,9 +1891,10 @@ function P5.docked()
 	return (ok and type(docks) == "table" and #docks > 0) or P5.battleCard()
 end
 
+MenuController.BattleCard = P5.battleCard -- (DailyController: no word beside the Gift key either while a battle is watched)
+
 -- the words right of the keys: only beside one column, never over the HUD's top-left panel or the guide's strip, and not
--- on the key the
--- tutorial's arrow stands at (the arrow takes that place)
+-- on the key the tutorial's arrow stands at (the arrow takes that place)
 function P5.placeWords()
 	local want = U.StickShown == true and (U.Cols or 1) == 1 and P5.hudTopLeftBottom() <= 0 and not P5.battleCard() and MenuController.FirstVisit()
 	local column = U.Column
@@ -2051,7 +2052,8 @@ function P5.fitTabBang()
 	end
 end
 
--- the fold tab's hit pad (a PC with a touch screen, until Roblox's thumbstick shows and the round keys come): 44 screen px each way at the column's scale, from the tab's bottom-left corner
+-- the fold tab's hit pad (a PC with a touch screen, until Roblox's thumbstick shows and the round keys come): 44 screen px
+-- each way at the column's scale, from the tab's bottom-left corner
 function P5.sizeTabHit()
 	local hit, tab = U.TabHit, U.Tab
 	if not (hit and tab) then
@@ -2376,6 +2378,10 @@ function P5.watchSheets()
 				end
 			end
 			-- a tutorial step that points at a tile brings a folded column back (the ring needs the tile on screen)
+			local main = P5.lazy("Main", script.Parent, "MainMenuController")
+			if main and type(main.IsOpen) == "function" and main.IsOpen() then
+				U.BuiltAt = os.clock() -- (behind the title screen nobody sees the first visit's words: their time starts after it)
+			end
 			local pointed, early = P5.tutorialWantsMenu()
 			if pointed ~= (U.TutorialPoints == true) or early ~= (U.TutorialEarly == true) then
 				U.TutorialPoints, U.TutorialEarly = pointed, early
@@ -2458,8 +2464,8 @@ function relayoutMenu()
 	while cols < P5.MAX_COLS and avail < select(2, P5.columnSize(cols)) * minScale do
 		cols = cols + 1
 	end
-	-- (hc-hud3) beside a docked window (or a watched battle's card) on a phone the round keys close up to two by two: the room under them is the toasts'
-	-- (owner decisions 22 and 36), as it was under the stone tiles
+	-- (hc-hud3) beside a docked window (or a watched battle's card) on a low phone the round keys close up to two by two:
+	-- the room under them is the toasts' (owner decisions 22 and 36), as it was under the stone tiles
 	U.Docked = touchLayout and P5.docked()
 	if U.Docked then
 		cols = math.max(cols, 2)

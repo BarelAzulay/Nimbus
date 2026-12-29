@@ -669,7 +669,7 @@ O3M_FACE = 2.0
 O3M_SIZES = [(568, 320), (640, 360), (667, 375), (700, 394), (720, 405), (740, 360), (800, 360), (800, 450), (812, 375),
              (844, 390), (932, 430), (960, 540), (1280, 720), (1920, 1080), (360, 640), (375, 667), (384, 640), (390, 844)]
 O3M_PANELS = ("NimbusHud.TopLeft.MatchPanel", "NimbusHud.TopLeft.PartyPanel")
-O3M_TILES = ["Entry_Pets", "Entry_Index", "Entry_Spot", "Entry_Stats", "Toggle"]
+O3M_TILES = ["Entry_Pets", "Entry_Index", "Entry_Spot", "Entry_Stats"]  # (hc-hud3, owner decision 89: a touch screen's round keys have no fold tab)
 O3M_NO_STRIP = [(568, 320), (640, 360), (667, 375)]
 O3M_NO_TIME = [(568, 320), (360, 640), (375, 667), (384, 640)]
 O3M_SKIP = ("NimbusTutorial", "NimbusGuide", "MobileControls.DashButton", "MobileControls.RunButton")
@@ -775,7 +775,7 @@ def o3_match_hud(c, sizes):
                         o3_clock_row(c, nodes, what, scen)
             if w > h and c.RG.is_touch(w, h, None) and scen != "results":
                 gone = [t for t in O3M_TILES if ("NimbusMenu.MenuColumn." + t) not in nodes]
-                c.check("O3", not gone, what + ": the menu tiles and their fold tab show", "missing " + ", ".join(gone))
+                c.check("O3", not gone, what + ": the menu keys show", "missing " + ", ".join(gone))
                 if scen.startswith("party") or (w, h) not in O3M_NO_STRIP:
                     c.check("O3", "NimbusHud.TopRight.Currency" in nodes, what + ": the wallet strip shows")
             if scen == "results" and (w, h) not in O3M_NO_TIME:

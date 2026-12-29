@@ -817,7 +817,7 @@ S.hc_h3_goal = guarded("hc_h3_goal", function()
 					KC.advance(0.1)
 				end
 			end
-			for _, step in ipairs({ 1, 9 }) do
+			for _, step in ipairs({ 1, 9, 20 }) do -- (20: the longest title)
 				tutorial(step)
 				run(2.5)
 				local strip, line, main = find("NimbusTutorial", "QuestStrip"), find("NimbusTutorial", "QuestLine"), find("NimbusTutorial", "Main")
@@ -842,8 +842,8 @@ S.hc_h3_goal = guarded("hc_h3_goal", function()
 					end
 					local title, count = line:FindFirstChild("QuestTitle"), line:FindFirstChild("QuestCount")
 					whole(t, count)
-					T.check(shown(title) and title.TextSize >= FLOOR and title.TextTruncate == Enum.TextTruncate.AtEnd and rect(title).R <= rect(count).X and title.AbsoluteSize.X >= 60,
-						t .. ": the title is whole or ends in '...'", title.Text .. " " .. show(rect(title)))
+					T.check(shown(title) and rect(title).R <= rect(count).X, t .. ": the title stands left of the count", title.Text .. " " .. show(rect(title)))
+					whole(t, title)
 					T.check(count.Text == strip.QuestCount.Text and count.TextColor3 == SIGN.Gold, t .. ": the count in gold", count.Text)
 					local a, b = count.Text:match("(%d+)/(%d+)")
 					local done, track = rect(line:FindFirstChild("Done")), rect(line:FindFirstChild("Track"))

@@ -865,7 +865,7 @@ function H.keyWord()
 		local hud = H.hud()
 		-- (docked beside the moneys - a low phone - there is no room left of it)
 		local under = hud ~= nil and (tonumber(hud:GetAttribute("GiftLeft")) or 0) > (tonumber(hud:GetAttribute("TopRightLeft")) or 0)
-		local on = under and menu ~= nil and type(menu.FirstVisit) == "function" and menu.FirstVisit() == true
+		local on = under and menu ~= nil and type(menu.FirstVisit) == "function" and menu.FirstVisit() == true and not menu.BattleCard()
 		if U.KeyWord.Visible ~= on then
 			U.KeyWord.Visible = on
 		end
