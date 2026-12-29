@@ -13602,16 +13602,24 @@ Config.Lobby = {
 	GateArcRadius = 118, -- the six gates stand on this arc (replaces PortalRingRadius 88); pad centres at r 104
 	GateStep = 14.5, -- degrees between gates (29.8 studs)
 	GateFacing = 90, -- degrees: the arc's middle (+Z); the spawn looks this way
-	SpotRingRadius = 340, -- was 300: the player home plots stand on this ring (spoke bridges stay 130 studs)
-	SpotCount = 16, -- one saved spot per player; set the place's Max Players to <= this
+	-- (ring12, owner decisions 77 and 80, 2026-12-27: map B) 12 homes, one every 30 degrees, on a ring of 300; it was 16 on
+	-- 340. A saved SpotIndex over SpotCount loses only its "last home" hint (DataService). The homes, streets, bridges, gardens,
+	-- the Altar and the Arena all follow these two numbers (LobbyBuilder computeLayout); the baked meshes do not: see
+	-- LobbyBuilder's LayoutSig note before changing them
+	SpotRingRadius = 300, -- the player home plots stand on this ring
+	SpotCount = 12, -- one saved spot per player; set the place's Max Players to <= this
+	SpotsFullText = "Every home is taken right now. One opens when a player leaves.", -- to a player with no home on a full server (SpotService, TycoonService)
 	PlotSize = 72, -- flat square buildable area (studs) of each home plot (read by TycoonCatalog)
 	ShopOffset = Vector3.new(0, 0, -196), -- shop island centre relative to Origin (was -150)
 	KillY = 100, -- fall below this -> teleport back to the plaza
-	ZoneRadius = 286, -- the lobby zone (Config.InLobbyZone): the plaza, the shop and garden islands and the spoke bridges, up to the ring street's inner edge
+	-- ZoneRadius (set below, from the ring): the lobby zone (Config.InLobbyZone): the plaza, the shop and garden islands and the
+	-- spoke bridges, up to the ring street's inner edge
 	ZoneBand = 80, -- studs above / below Origin that still count as the lobby zone
 	ZoneAltarAttr = "AltarIslandAt", -- Workspace attribute (Vector3, StormAltar.Build): the Altar island sits inside ZoneRadius ...
 	ZoneAltarReach = 32, -- ... so this many studs around it, and around its bridge out to the street, are not the lobby
 }
+-- (ring12) half a plot + the 4-stud verge + the 14-stud street in front of it (LobbyBuilder G.StreetR - G.StreetW / 2): 246
+Config.Lobby.ZoneRadius = Config.Lobby.SpotRingRadius - Config.Lobby.PlotSize / 2 - 18
 
 -- True when a position is in the lobby proper: never a home plot, the ring street, the Arena island or a match course (they
 -- lie outside ZoneRadius), nor the Altar island and its bridge (the hole around ZoneAltarAttr, read live: it replicates).
@@ -13766,7 +13774,8 @@ Config.Course = {
 		StormBase = 7,
 		-- kit-b clouds wave (owner's call 2026-11-13: trim far clouds on phones / Low, the 300k triangle budget stays):
 		-- each course tags PhoneTrim of its far clouds (the heaviest keys first, the smaller one on a tie) PhoneTrimTag,
-		-- and more while its cloud set still tops PhoneRoom (300,000 less the 151,554 of 16 players x 3 pets,
+		-- and more while its cloud set still tops PhoneRoom (300,000 less the 151,554 of 16 players x 3 pets:
+		-- a full server until ring12; with today's 12 it only errs on the light side,
 		-- tools/mesh_budget.py), then sea clouds once every far one is (3 of 125 probed courses, all Saint, went past 4;
 		-- the heaviest trimmed 17 far + 1 sea); client GraphicsQuality parks them on a touch-only device (Low parks every
 		-- NC_Detail cloud anyway). Desktop High keeps them all.
@@ -15865,7 +15874,7 @@ HomeRoam.MaxSlots = 12
 HomeRoam.MinIdle = 1 -- a plan whose walk leaves less idle than this picks another far point
 
 local floor, sqrt, huge = math.floor, math.sqrt, math.huge
-local MAX_CACHED_SEEDS = 64 -- plans of more homes than this: the cache starts over (a client sees <= 16 homes)
+local MAX_CACHED_SEEDS = 64 -- plans of more homes than this: the cache starts over (a client sees <= 12 homes)
 
 local G = nil -- the built graph (see build below)
 local cache = {} -- [seed] = { [slot] = { cycles = {c1, c2, c3}, [cycle] = plan } }
@@ -16623,7 +16632,7 @@ return {
 	arena_bannerpole = 134391452029202,
 	arena_board_event = 115236497467800,
 	arena_board_leader = 126681784675393,
-	arena_bridge = 121062021802328,
+	arena_bridge = 125404499020264,
 	arena_crowd_arm = 82716767677107,
 	arena_crowd_bell = 83868635350772,
 	arena_crowd_breeze = 87429567256909,
@@ -16695,8 +16704,8 @@ return {
 	boss_storm_titan_Head_low = 71504940099722,
 	cal_axes = 115959775479149,
 	cloud_altar = 137440391068041,
-	cloud_garden_blossom = 100113711682749,
-	cloud_garden_pond = 135794055027047,
+	cloud_garden_blossom = 77386369047852,
+	cloud_garden_pond = 110691286634832,
 	cloud_obby_far_1 = 124407155470257,
 	cloud_obby_far_2 = 72467172777191,
 	cloud_obby_far_3 = 131913458110599,
@@ -16707,7 +16716,7 @@ return {
 	cloud_obby_under_m = 94176924209074,
 	cloud_obby_under_pad = 85611839745417,
 	cloud_obby_under_s = 105066677046695,
-	cloud_plaza = 114746028676411,
+	cloud_plaza = 139991969500301,
 	cloud_puff_s = 84608667775223,
 	cloud_shop = 70479851978201,
 	cloud_sky_big = 95877720898113,
@@ -17276,35 +17285,35 @@ return {
 	evowing_waffle_corgi_1_L_low = 94532286900968,
 	evowing_waffle_corgi_1_R = 140517538451725,
 	evowing_waffle_corgi_1_R_low = 123878849892837,
-	floor_altar_bridge = 99073720893384,
+	floor_altar_bridge = 109558088254640,
 	floor_garden_blossom_1 = 116684232944659,
-	floor_garden_blossom_2 = 126191512332656,
-	floor_garden_blossom_3 = 100283798912883,
-	floor_garden_blossom_4 = 115828940234480,
-	floor_garden_bridge = 78197829150708,
+	floor_garden_blossom_2 = 119278173840240,
+	floor_garden_blossom_3 = 91323561117301,
+	floor_garden_blossom_4 = 117359744581294,
+	floor_garden_bridge = 120051761479555,
 	floor_garden_pond_1 = 134705297788444,
-	floor_garden_pond_2 = 88821605329936,
-	floor_garden_pond_3 = 120797400585571,
-	floor_garden_pond_4 = 134591410639022,
-	floor_junction_altar = 78039164478789,
-	floor_junction_arena = 105306597194944,
-	floor_junction_garden = 91035768622847,
-	floor_junction_plain = 130785578565174,
-	floor_junction_spoke = 120945248776590,
+	floor_garden_pond_2 = 131014226257091,
+	floor_garden_pond_3 = 101144600481992,
+	floor_garden_pond_4 = 121511090700539,
+	floor_junction_altar = 79104997370358,
+	floor_junction_arena = 119068492050245,
+	floor_junction_garden = 103043925739493,
+	floor_junction_plain = 91163474479155,
+	floor_junction_spoke = 134538447587378,
 	floor_plaza_courts = 130020403716293,
-	floor_plaza_edges = 81628708403630,
+	floor_plaza_edges = 110084549505360,
 	floor_plaza_inlays = 90102910568501,
 	floor_plaza_lawn = 101125842281356,
-	floor_plaza_lawnpatches = 97114761204192,
-	floor_plaza_pathborders = 87170099442279,
-	floor_plaza_paths = 121280972743461,
+	floor_plaza_lawnpatches = 97200152480129,
+	floor_plaza_pathborders = 75932653733530,
+	floor_plaza_paths = 101204354514365,
 	floor_plaza_walk = 72633927032073,
 	floor_shop_1 = 110002843002035,
 	floor_shop_2 = 73253868975095,
 	floor_shop_3 = 108457987974954,
 	floor_shop_4 = 102315389058096,
 	floor_shop_5 = 78128445272840,
-	floor_spoke = 95485479984979,
+	floor_spoke = 95004463134617,
 	fx_arrow = 118312094555281,
 	fx_ice = 77705415234107,
 	fx_shield = 98799822310444,
@@ -17551,7 +17560,7 @@ return {
 	prop_altar_crystals = 73251915899511,
 	prop_altar_portal = 127725801016530,
 	prop_altar_ring = 91363477278729,
-	prop_altar_sign = 99775863891501,
+	prop_altar_sign = 98834833717614,
 	prop_banner = 86835945019078,
 	prop_bench = 131804966833568,
 	prop_board_l = 103282573473641,
@@ -20652,16 +20661,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 282, -61733.3381, 7976.5859 },
+			Pos = { 310, -71524.8464, 8739.2906 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 13, 15.75, -203 },
-		Min = { -15, -13.75, -564 },
-		Size = { 28, 29.5, 361 },
+		Max = { 13, 15.87, -203 },
+		Min = { -15, -13.63, -605.5 },
+		Size = { 28, 29.5, 402.5 },
 	},
-	ContentHash = "44703098eb9fb5fadfdd3978558770f7",
+	ContentHash = "6d990d968d47cc0dcd6137197e422a88",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -20675,31 +20684,31 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, 6.75, -424.75 },
+			Center = { 0, 6.87, -450.5 },
 			Color = "vertex",
 			Group = "Fixed",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 18, 18, 278.5 },
-			Tris = 7120,
+			Size = { 18, 18, 310 },
+			Tris = 8146,
 		},
 		{
-			Center = { -1, -4.25, -244.25 },
+			Center = { -1, -4.13, -249.25 },
 			Color = "vertex",
 			Group = "Fixed2",
 			Key = "Fixed2",
 			Material = "SmoothPlastic",
 			Name = "Fixed2",
 			Shade = "fixed",
-			Size = { 28, 19, 82.5 },
-			Tris = 7810,
+			Size = { 28, 19, 92.5 },
+			Tris = 7994,
 		},
 	},
 	Rig = "",
-	StructureHash = "a29c7111a4c148e516c6a299497c3ee0",
-	Tris = 14930,
+	StructureHash = "5689f45c9456c8c4d5cdbe61c17df762",
+	Tris = 16140,
 	VoxelStuds = 0.5,
 }
 ]]></string>
@@ -27441,21 +27450,70 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 71, -252.87, 2879.1 },
+			Pos = { 70, -90.225, 2903.7 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 32.25, 4.5, 30.75 },
-		Min = { -32.25, -18, -32.25 },
-		Size = { 64.5, 22.5, 63 },
+		Max = { 32.25, 4.5, 27.75 },
+		Min = { -32.25, -18, -30.75 },
+		Size = { 64.5, 22.5, 58.5 },
 	},
-	ContentHash = "15dad46053debef786e889e532eaa6a8",
+	ContentHash = "a79dd4e404a0817c486ccd7671d8c3c6",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
 	Headroom = 0.87,
 	Key = "cloud_garden_blossom",
+	Kind = "prop",
+	KitVersion = 2,
+	Meta = {
+		class = "lobby",
+		lod = "High",
+	},
+	Parts = {
+		{
+			Center = { 0, -6.75, -1.5 },
+			Color = "vertex",
+			Group = "Cloud",
+			Key = "Cloud",
+			Material = "SmoothPlastic",
+			Name = "Cloud",
+			Shade = "fixed",
+			Size = { 64.5, 22.5, 58.5 },
+			Tris = 3168,
+		},
+	},
+	Rig = "",
+	StructureHash = "2fce12b2e6ad88347191455501bd8877",
+	Tris = 3168,
+	VoxelStuds = 1.5,
+}
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="112">
+          <Properties>
+            <string name="Name">cloud_garden_pond</string>
+            <string name="Source"><![CDATA[-- GENERATED by blender/build_all.py (blender/kit/manifest_to_lua.py) from cloud_garden_pond.manifest.json: do not edit by hand (ARCHITECTURE_V3.md 6.1 A3, recipe 4.6)
+return {
+	Attachments = {
+		LayoutSig = {
+			Pos = { 75, -7.92, 3009.9 },
+			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
+		},
+	},
+	Bounds = {
+		Max = { 32.25, 4.5, 29.25 },
+		Min = { -32.25, -18, -30.75 },
+		Size = { 64.5, 22.5, 60 },
+	},
+	ContentHash = "f55b6bc04180895a4a1298b3bad14753",
+	DarkFactor = { 0.8425, 0.85, 0.8875 },
+	DeepFactor = { 0.7098, 0.7225, 0.7877 },
+	Groups = {},
+	Headroom = 0.87,
+	Key = "cloud_garden_pond",
 	Kind = "prop",
 	KitVersion = 2,
 	Meta = {
@@ -27471,62 +27529,13 @@ return {
 			Material = "SmoothPlastic",
 			Name = "Cloud",
 			Shade = "fixed",
-			Size = { 64.5, 22.5, 63 },
-			Tris = 3192,
+			Size = { 64.5, 22.5, 60 },
+			Tris = 3318,
 		},
 	},
 	Rig = "",
-	StructureHash = "7af6823bb546f2d97348cea4749af458",
-	Tris = 3192,
-	VoxelStuds = 1.5,
-}
-]]></string>
-          </Properties>
-        </Item>
-        <Item class="ModuleScript" referent="112">
-          <Properties>
-            <string name="Name">cloud_garden_pond</string>
-            <string name="Source"><![CDATA[-- GENERATED by blender/build_all.py (blender/kit/manifest_to_lua.py) from cloud_garden_pond.manifest.json: do not edit by hand (ARCHITECTURE_V3.md 6.1 A3, recipe 4.6)
-return {
-	Attachments = {
-		LayoutSig = {
-			Pos = { 80, 275.325, 3268.5 },
-			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
-		},
-	},
-	Bounds = {
-		Max = { 32.25, 4.5, 32.25 },
-		Min = { -30.75, -18, -32.25 },
-		Size = { 63, 22.5, 64.5 },
-	},
-	ContentHash = "10d658c4e8cc7ee89f9deb38e6d08957",
-	DarkFactor = { 0.8425, 0.85, 0.8875 },
-	DeepFactor = { 0.7098, 0.7225, 0.7877 },
-	Groups = {},
-	Headroom = 0.87,
-	Key = "cloud_garden_pond",
-	Kind = "prop",
-	KitVersion = 2,
-	Meta = {
-		class = "lobby",
-		lod = "High",
-	},
-	Parts = {
-		{
-			Center = { 0.75, -6.75, 0 },
-			Color = "vertex",
-			Group = "Cloud",
-			Key = "Cloud",
-			Material = "SmoothPlastic",
-			Name = "Cloud",
-			Shade = "fixed",
-			Size = { 63, 22.5, 64.5 },
-			Tris = 3360,
-		},
-	},
-	Rig = "",
-	StructureHash = "57fd87df515f960140d32db2a0a3dc7e",
-	Tris = 3360,
+	StructureHash = "6119d1880b4faf40ff40d686e2e9e698",
+	Tris = 3318,
 	VoxelStuds = 1.5,
 }
 ]]></string>
@@ -27999,16 +28008,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 514, -3601.185, 65433.3 },
+			Pos = { 498, -3234.45, 62923.8 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 163.125, 6.75, 167.625 },
-		Min = { -165.375, -38.25, -165.375 },
+		Max = { 160.875, 6.75, 167.625 },
+		Min = { -167.625, -38.25, -165.375 },
 		Size = { 328.5, 45, 333 },
 	},
-	ContentHash = "624e1e5a283ac3082878c665524d3d93",
+	ContentHash = "b6f5bde21d73f7e28046d4c7d246d7eb",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -28022,31 +28031,31 @@ return {
 	},
 	Parts = {
 		{
-			Center = { -83.25, -15.75, 2.25 },
+			Center = { -84.375, -15.75, 2.25 },
 			Color = "vertex",
 			Group = "Cloud",
 			Key = "Cloud",
 			Material = "SmoothPlastic",
 			Name = "Cloud",
 			Shade = "fixed",
-			Size = { 164.25, 45, 330.75 },
-			Tris = 6494,
+			Size = { 166.5, 45, 330.75 },
+			Tris = 6358,
 		},
 		{
-			Center = { 81, -14.625, 1.125 },
+			Center = { 79.875, -14.625, 1.125 },
 			Color = "vertex",
 			Group = "Cloud",
 			Key = "Cloud",
 			Material = "SmoothPlastic",
 			Name = "Cloud2",
 			Shade = "fixed",
-			Size = { 164.25, 42.75, 333 },
-			Tris = 6610,
+			Size = { 162, 42.75, 333 },
+			Tris = 6370,
 		},
 	},
 	Rig = "",
-	StructureHash = "cd281164e4c04c6887be44889ce32722",
-	Tris = 13104,
+	StructureHash = "63247669c88d64e92c030943135cb101",
+	Tris = 12728,
 	VoxelStuds = 2.25,
 }
 ]]></string>
@@ -121716,16 +121725,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 37, 980.0711, 745.3924 },
+			Pos = { 34, 742.2213, 546.0951 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 4.2, 1.34, 71.7331 },
-		Min = { -4.2, -4.773, 19.07 },
-		Size = { 8.4, 6.113, 52.6631 },
+		Max = { 4.2, 1.34, 54.8079 },
+		Min = { -4.2, -4.76, 19.07 },
+		Size = { 8.4, 6.1, 35.7379 },
 	},
-	ContentHash = "5486d8f52c7640ad2e15db4a3382198e",
+	ContentHash = "854a82993b59f070f0da7727088c4fb1",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -121739,18 +121748,18 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, -1.7165, 45.4015 },
+			Center = { 0, -1.71, 36.939 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 8.4, 6.113, 52.6631 },
-			Tris = 300,
+			Size = { 8.4, 6.1, 35.7379 },
+			Tris = 264,
 		},
 		{
-			Center = { 0, 0.83, 47.3015 },
+			Center = { 0, 0.83, 38.839 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Glass",
@@ -121762,7 +121771,7 @@ return {
 			Tris = 24,
 		},
 		{
-			Center = { 0, 0.83, 47.3015 },
+			Center = { 0, 0.83, 38.839 },
 			Color = { "rgb", 63, 200, 255 },
 			Group = "Floor",
 			Key = "Glow",
@@ -121774,8 +121783,8 @@ return {
 		},
 	},
 	Rig = "",
-	StructureHash = "425033efb0de15d1f45dcdb85c3f3232",
-	Tris = 348,
+	StructureHash = "71475daf13dd411c3f5640d0b667dd9b",
+	Tris = 312,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -121837,16 +121846,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 4, 59.816, 81.6 },
+			Pos = { 5, 65.875, 74.4 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 15, -0.3, 15 },
-		Min = { 5, -2.3, 1 },
-		Size = { 10, 2, 14 },
+		Max = { 19, -0.3, 19 },
+		Min = { -7, -2.3, 1 },
+		Size = { 26, 2, 18 },
 	},
-	ContentHash = "c8355ba28e910e862cc6fdd8813b21b8",
+	ContentHash = "714a88ebdff0062d689ab9587e900ce1",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -121860,20 +121869,20 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 10, -1.3, 8 },
+			Center = { 6, -1.3, 10 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 10, 2, 14 },
-			Tris = 48,
+			Size = { 26, 2, 18 },
+			Tris = 60,
 		},
 	},
 	Rig = "",
-	StructureHash = "2a33fa2be44006dce968a6b3fd63cce1",
-	Tris = 48,
+	StructureHash = "b85de70b8d84ffe79941d0516e571ce8",
+	Tris = 60,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -121886,16 +121895,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 16, 65.938, 379 },
+			Pos = { 16, 51.768, 366 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 17, -0.1, 17 },
+		Max = { 15, -0.1, 19 },
 		Min = { -15, -2.1, -15 },
-		Size = { 32, 2, 32 },
+		Size = { 30, 2, 34 },
 	},
-	ContentHash = "7d22a5dcea0277df4883a3c93782fdfa",
+	ContentHash = "835e19341817c85176ba480a502f7c14",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -121909,19 +121918,19 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 1, -1.1, 1 },
+			Center = { 0, -1.1, 2 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 32, 2, 32 },
+			Size = { 30, 2, 34 },
 			Tris = 192,
 		},
 	},
 	Rig = "",
-	StructureHash = "68b9d7575c380efcc12ad8da95061c9b",
+	StructureHash = "2286ec1fddfec14c3c76d86f1abf4b7c",
 	Tris = 192,
 	VoxelStuds = 0.25,
 }
@@ -121935,16 +121944,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 16, 42.65, 286.2 },
+			Pos = { 16, 38.48, 292.4 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 15, 0, 15 },
+		Max = { 13, 0, 17 },
 		Min = { -13, -2, -13 },
-		Size = { 28, 2, 28 },
+		Size = { 26, 2, 30 },
 	},
-	ContentHash = "66da4a5e38265e5b5d4ef7f7b5bf5dcb",
+	ContentHash = "77f5845273315818134f1ae568237dd6",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -121958,19 +121967,19 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 1, -1, 1 },
+			Center = { 0, -1, 2 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 28, 2, 28 },
+			Size = { 26, 2, 30 },
 			Tris = 192,
 		},
 	},
 	Rig = "",
-	StructureHash = "abdf8f979b2e7679fc942bc6075c61ee",
+	StructureHash = "a48e64252ba104c07fe5ef4a7ff14e01",
 	Tris = 192,
 	VoxelStuds = 0.25,
 }
@@ -121984,16 +121993,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 10, 2.376, 567.4113 },
+			Pos = { 10, 2.376, 394.775 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 4.1243, 2.8, 27.0016 },
-		Min = { -4.1243, -1, -27.0016 },
-		Size = { 8.2485, 3.8, 54.0031 },
+		Max = { 4, 2.8, 18.5389 },
+		Min = { -4, -1, -18.5389 },
+		Size = { 8, 3.8, 37.0779 },
 	},
-	ContentHash = "a355aa8e0a2055f9369de10057c91a50",
+	ContentHash = "50e04a0f36f84ee66516c4365cfd08fe",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122014,12 +122023,12 @@ return {
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 8.2485, 3.8, 54.0031 },
+			Size = { 8, 3.8, 37.0779 },
 			Tris = 108,
 		},
 	},
 	Rig = "",
-	StructureHash = "a87cf6927fd8cdb3bd0ade207cd961ae",
+	StructureHash = "957dad5ce90ec3ba60dfa820aa6254d0",
 	Tris = 108,
 	VoxelStuds = 0.25,
 }
@@ -122082,16 +122091,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 15, 45.915, 278.2 },
+			Pos = { 4, 27.756, 61.2 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 17, -0.3, 19 },
-		Min = { -17, -2.3, -19 },
-		Size = { 34, 2, 38 },
+		Max = { 19, -0.3, 1 },
+		Min = { 3, -2.3, -9 },
+		Size = { 16, 2, 10 },
 	},
-	ContentHash = "5d777f4dc1fd5fadeb76f3252ed4105d",
+	ContentHash = "f8b88585b8655ee2d54bcec7218a6293",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122105,20 +122114,20 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, -1.3, 0 },
+			Center = { 11, -1.3, -4 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 34, 2, 38 },
-			Tris = 180,
+			Size = { 16, 2, 10 },
+			Tris = 48,
 		},
 	},
 	Rig = "",
-	StructureHash = "cf8ad71e5ffc17e7612344f30efa0c96",
-	Tris = 180,
+	StructureHash = "c68b1a19d1912f2fbbd5a226dad52494",
+	Tris = 48,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -122131,16 +122140,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 16, -24.062, 379 },
+			Pos = { 16, -6.232, 366 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 15, -0.1, 17 },
-		Min = { -17, -2.1, -15 },
-		Size = { 32, 2, 32 },
+		Max = { 15, -0.1, 19 },
+		Min = { -15, -2.1, -15 },
+		Size = { 30, 2, 34 },
 	},
-	ContentHash = "e19382911baa5921823d50cd528c610c",
+	ContentHash = "3955613d927cc6d01698ce45e0bce925",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122154,19 +122163,19 @@ return {
 	},
 	Parts = {
 		{
-			Center = { -1, -1.1, 1 },
+			Center = { 0, -1.1, 2 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 32, 2, 32 },
+			Size = { 30, 2, 34 },
 			Tris = 192,
 		},
 	},
 	Rig = "",
-	StructureHash = "68b9d7575c380efcc12ad8da95061c9b",
+	StructureHash = "2286ec1fddfec14c3c76d86f1abf4b7c",
 	Tris = 192,
 	VoxelStuds = 0.25,
 }
@@ -122180,16 +122189,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 16, -9.35, 286.2 },
+			Pos = { 16, -1.52, 292.4 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 13, 0, 15 },
-		Min = { -15, -2, -13 },
-		Size = { 28, 2, 28 },
+		Max = { 13, 0, 17 },
+		Min = { -13, -2, -13 },
+		Size = { 26, 2, 30 },
 	},
-	ContentHash = "924378978ee1508885ad7a3ecd0b00cd",
+	ContentHash = "0dfd3735d7ae888a3c457ac48c65688d",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122203,19 +122212,19 @@ return {
 	},
 	Parts = {
 		{
-			Center = { -1, -1, 1 },
+			Center = { 0, -1, 2 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 28, 2, 28 },
+			Size = { 26, 2, 30 },
 			Tris = 192,
 		},
 	},
 	Rig = "",
-	StructureHash = "abdf8f979b2e7679fc942bc6075c61ee",
+	StructureHash = "a48e64252ba104c07fe5ef4a7ff14e01",
 	Tris = 192,
 	VoxelStuds = 0.25,
 }
@@ -122229,16 +122238,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 19, 36.0479, 399.4726 },
+			Pos = { 25, 82.8931, 591.4428 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 17.3341, 2.8, 13.0334 },
-		Min = { -17.3341, -1.1, -4.3016 },
-		Size = { 34.6682, 3.9, 17.335 },
+		Max = { 26.7241, 2.8, 16.3789 },
+		Min = { -26.7241, -1.1, -4.5118 },
+		Size = { 53.4481, 3.9, 20.8907 },
 	},
-	ContentHash = "45d48255fd5e3d1fcd8d0a62b1300fda",
+	ContentHash = "6ef19ed489a8fdb801a781ccd2424085",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122252,20 +122261,20 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, 0.85, 4.3659 },
+			Center = { 0, 0.85, 5.9335 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 34.6682, 3.9, 17.335 },
-			Tris = 196,
+			Size = { 53.4481, 3.9, 20.8907 },
+			Tris = 252,
 		},
 	},
 	Rig = "",
-	StructureHash = "40b0c18fb488fcb1e682c53dc1b8fdb0",
-	Tris = 196,
+	StructureHash = "dc1f98403e39913ae8f1aa431143e8da",
+	Tris = 252,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -122278,16 +122287,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 22, 54.3647, 393.6826 },
+			Pos = { 28, 110.8022, 594.446 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 17.3341, 2.8, 13.0334 },
-		Min = { -17.3341, -1.1, -4.3016 },
-		Size = { 34.6682, 3.9, 17.335 },
+		Max = { 26.7241, 2.8, 17.5716 },
+		Min = { -26.7241, -1.1, -4.5118 },
+		Size = { 53.4481, 3.9, 22.0834 },
 	},
-	ContentHash = "82f2325665618983893ad075e97442c5",
+	ContentHash = "ac3e08197c7ec4efd7f86302e299a8b3",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122301,20 +122310,20 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, 0.85, 4.3659 },
+			Center = { 0, 0.85, 6.5299 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 34.6682, 3.9, 17.335 },
-			Tris = 232,
+			Size = { 53.4481, 3.9, 22.0834 },
+			Tris = 288,
 		},
 	},
 	Rig = "",
-	StructureHash = "40b0c18fb488fcb1e682c53dc1b8fdb0",
-	Tris = 232,
+	StructureHash = "b51354298ee4affdbdbbd56525f81c49",
+	Tris = 288,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -122327,16 +122336,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 19, 36.774, 408.9926 },
+			Pos = { 25, 84.0775, 600.9628 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 17.3341, 2.8, 13.0334 },
-		Min = { -17.3341, -1.1, -4.3016 },
-		Size = { 34.6682, 3.9, 17.335 },
+		Max = { 26.7241, 2.8, 16.3789 },
+		Min = { -26.7241, -1.1, -4.5118 },
+		Size = { 53.4481, 3.9, 20.8907 },
 	},
-	ContentHash = "e8aed9da7d6ce7fece808c2173cdf98c",
+	ContentHash = "b56f9877da783c145cc79fc0be518229",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122350,20 +122359,20 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, 0.85, 4.3659 },
+			Center = { 0, 0.85, 5.9335 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 34.6682, 3.9, 17.335 },
-			Tris = 196,
+			Size = { 53.4481, 3.9, 20.8907 },
+			Tris = 252,
 		},
 	},
 	Rig = "",
-	StructureHash = "40b0c18fb488fcb1e682c53dc1b8fdb0",
-	Tris = 196,
+	StructureHash = "dc1f98403e39913ae8f1aa431143e8da",
+	Tris = 252,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -122376,16 +122385,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 16, 38.4, 413.6176 },
+			Pos = { 24, 85.2513, 612.5934 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 17.3341, 2.8, 13.0334 },
-		Min = { -17.3341, -1.1, -4.3016 },
-		Size = { 34.6682, 3.9, 17.335 },
+		Max = { 26.7241, 2.8, 16.3789 },
+		Min = { -26.7241, -1.1, -4.5118 },
+		Size = { 53.4481, 3.9, 20.8907 },
 	},
-	ContentHash = "4f1e1b1ce3d57e142631feb7e2cb7532",
+	ContentHash = "89b6d4a37e1979f88e3f79426b0d41e2",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122399,20 +122408,20 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, 0.85, 4.3659 },
+			Center = { 0, 0.85, 5.9335 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 34.6682, 3.9, 17.335 },
-			Tris = 160,
+			Size = { 53.4481, 3.9, 20.8907 },
+			Tris = 240,
 		},
 	},
 	Rig = "",
-	StructureHash = "40b0c18fb488fcb1e682c53dc1b8fdb0",
-	Tris = 160,
+	StructureHash = "dc1f98403e39913ae8f1aa431143e8da",
+	Tris = 240,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -122425,16 +122434,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 19, 36.5147, 405.5926 },
+			Pos = { 25, 83.6545, 597.5628 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 17.3341, 2.8, 13.0334 },
-		Min = { -17.3341, -1.1, -4.3016 },
-		Size = { 34.6682, 3.9, 17.335 },
+		Max = { 26.7241, 2.8, 16.3789 },
+		Min = { -26.7241, -1.1, -4.5118 },
+		Size = { 53.4481, 3.9, 20.8907 },
 	},
-	ContentHash = "b6d9648a156d172cb346acec5572a039",
+	ContentHash = "c956f4206b84652997dd7e29601c581e",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122448,20 +122457,20 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, 0.85, 4.3659 },
+			Center = { 0, 0.85, 5.9335 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 34.6682, 3.9, 17.335 },
-			Tris = 196,
+			Size = { 53.4481, 3.9, 20.8907 },
+			Tris = 252,
 		},
 	},
 	Rig = "",
-	StructureHash = "40b0c18fb488fcb1e682c53dc1b8fdb0",
-	Tris = 196,
+	StructureHash = "dc1f98403e39913ae8f1aa431143e8da",
+	Tris = 252,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -122523,16 +122532,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 56, 336.239, 1020.7587 },
+			Pos = { 62, 172.8195, 1075.3215 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 152.7547, 0.32, 152.9574 },
-		Min = { -152.7547, -0.8, -152.571 },
-		Size = { 305.5094, 1.12, 305.5284 },
+		Max = { 152.7131, 0.32, 152.9456 },
+		Min = { -152.7131, -0.8, -152.579 },
+		Size = { 305.4263, 1.12, 305.5246 },
 	},
-	ContentHash = "3f975ad80ebcb25231d8966a8c1f0330",
+	ContentHash = "96fa938b60c998b66740e61398be16ce",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122546,20 +122555,20 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, -0.24, 0.1932 },
+			Center = { 0, -0.24, 0.1833 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 305.5094, 1.12, 305.5284 },
-			Tris = 672,
+			Size = { 305.4263, 1.12, 305.5246 },
+			Tris = 744,
 		},
 	},
 	Rig = "",
-	StructureHash = "a0dcfdbacc8e5255d49d409f9d03a9be",
-	Tris = 672,
+	StructureHash = "b2cdf079d400b2960cc658e544649ac2",
+	Tris = 744,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -122725,7 +122734,7 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 392, 239.438, 16381 },
+			Pos = { 388, 1728.052, 16777.6 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
@@ -122734,7 +122743,7 @@ return {
 		Min = { -151, -2.3, -153 },
 		Size = { 304, 2, 306 },
 	},
-	ContentHash = "cee01e8d19d0fd68ccfe208c6747d5c6",
+	ContentHash = "64aece669188458bc0ed864c3a49befe",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122756,12 +122765,12 @@ return {
 			Name = "Fixed",
 			Shade = "fixed",
 			Size = { 304, 2, 306 },
-			Tris = 4644,
+			Tris = 4604,
 		},
 	},
 	Rig = "",
 	StructureHash = "eac9c58f355d750de2bdde0e82bb0b77",
-	Tris = 4644,
+	Tris = 4604,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -122774,16 +122783,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 161, 506.143, 10595.4 },
+			Pos = { 143, 2635.049, 9663.8 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 145, -0.1, 147 },
-		Min = { -145, -2.1, -155 },
-		Size = { 290, 2, 302 },
+		Max = { 137, -0.1, 147 },
+		Min = { -137, -2.1, -155 },
+		Size = { 274, 2, 302 },
 	},
-	ContentHash = "92d1e84d87523d2882834979d7f1993c",
+	ContentHash = "221c9e99db3f6f472898b46fe1a607c9",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122804,13 +122813,13 @@ return {
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 290, 2, 302 },
-			Tris = 1924,
+			Size = { 274, 2, 302 },
+			Tris = 1708,
 		},
 	},
 	Rig = "",
-	StructureHash = "6a368919ec3d229cc3e593a3199aa2fa",
-	Tris = 1924,
+	StructureHash = "e7dd4ca667cba9167ef7de951e5e4780",
+	Tris = 1708,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -122823,16 +122832,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 181, -3316.08, 3491.8 },
+			Pos = { 169, -452.7, 3033.4 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 143, 0, 93 },
-		Min = { -143, -2, -153 },
-		Size = { 286, 2, 246 },
+		Max = { 135, 0, 93 },
+		Min = { -135, -2, -153 },
+		Size = { 270, 2, 246 },
 	},
-	ContentHash = "102ea285858b4eb6e92ae8888c9cb2e0",
+	ContentHash = "929a6583820a52e235b1de48f5baa258",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -122853,13 +122862,13 @@ return {
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 286, 2, 246 },
-			Tris = 2004,
+			Size = { 270, 2, 246 },
+			Tris = 1868,
 		},
 	},
 	Rig = "",
-	StructureHash = "fd0acf0ed52bb2cb60693a34845c28d3",
-	Tris = 2004,
+	StructureHash = "1fa803c937dc614b3dd56119422a6451",
+	Tris = 1868,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -123166,16 +123175,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 31, -69.886, 2074.3765 },
+			Pos = { 29, -76.8118, 1624.4475 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 5.092, 2.8, 70.5015 },
-		Min = { -5.092, -1, -70.5015 },
-		Size = { 10.1839, 3.8, 141.0031 },
+		Max = { 5, 2.8, 52.0389 },
+		Min = { -5, -1, -52.0389 },
+		Size = { 10, 3.8, 104.0779 },
 	},
-	ContentHash = "d4e62f5628b8e3ce44b811b9c9402d42",
+	ContentHash = "c4f8048f37afb2d93ba041d75e052276",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -123196,13 +123205,13 @@ return {
 			Material = "SmoothPlastic",
 			Name = "Fixed",
 			Shade = "fixed",
-			Size = { 10.1839, 3.8, 141.0031 },
-			Tris = 188,
+			Size = { 10, 3.8, 104.0779 },
+			Tris = 164,
 		},
 	},
 	Rig = "",
-	StructureHash = "d80da2090f2b0c5fda1646d84009a6dc",
-	Tris = 188,
+	StructureHash = "ff02d2a506d0ef6d8678c476d5902bf6",
+	Tris = 164,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -147138,16 +147147,16 @@ return {
 return {
 	Attachments = {
 		LayoutSig = {
-			Pos = { 20, 923.6844, 189.795 },
+			Pos = { 20, 717.1978, 189.795 },
 			Rot = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
 		},
 	},
 	Bounds = {
-		Max = { 6.65, 14.45, 73.0531 },
-		Min = { -6.65, -3.65, 70.5031 },
+		Max = { 6.65, 14.45, 56.1279 },
+		Min = { -6.65, -3.65, 53.5779 },
 		Size = { 13.3, 18.1, 2.55 },
 	},
-	ContentHash = "e3f494765a6c86a84430a829d9200791",
+	ContentHash = "e13b8378f1c3e0c44c553eb4ff974f1d",
 	DarkFactor = { 0.8425, 0.85, 0.8875 },
 	DeepFactor = { 0.7098, 0.7225, 0.7877 },
 	Groups = {},
@@ -147161,7 +147170,7 @@ return {
 	},
 	Parts = {
 		{
-			Center = { 0, 4.625, 71.7781 },
+			Center = { 0, 4.625, 54.8529 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Fixed",
@@ -147169,10 +147178,10 @@ return {
 			Name = "Fixed",
 			Shade = "fixed",
 			Size = { 13.3, 16.55, 2.55 },
-			Tris = 144,
+			Tris = 132,
 		},
 		{
-			Center = { 0, 10.8386, 71.7099 },
+			Center = { 0, 10.8386, 54.7847 },
 			Color = "vertex",
 			Group = "Floor",
 			Key = "Glass",
@@ -147184,7 +147193,7 @@ return {
 			Tris = 48,
 		},
 		{
-			Center = { 0, 11.0611, 71.8842 },
+			Center = { 0, 11.0611, 54.9591 },
 			Color = { "rgb", 63, 200, 255 },
 			Group = "Floor",
 			Key = "Glow",
@@ -147197,7 +147206,7 @@ return {
 	},
 	Rig = "",
 	StructureHash = "61645d518719b8d4f78d1a1581bca8e3",
-	Tris = 240,
+	Tris = 228,
 	VoxelStuds = 0.25,
 }
 ]]></string>
@@ -177148,7 +177157,7 @@ return Voxel
 --   card is 15 (PetCard). Only the range changed: the cards
 --   keep their pixel size (no studs-scaled text, no distance fade). Far-read exceptions, kept on purpose: the arena forum's
 --   Return gate 110 (spec.TagRange: the forum's lone way home stands ~100 studs from the colosseum's main gate), the Storm
---   Altar TitleTag 150, the downed marker 250, the tutorial guide sign 4000, battle cards 140, RaidGateTag 120, the home
+--   Altar TitleTag 140, the downed marker 250, the tutorial guide sign 4000, battle cards 140, RaidGateTag 120, the home
 --   portal tag and the home tags 120 (HomePortalFx, HomeFx), the home nameplates (SpotService 80), the arena boards
 --   (ArenaBuilder TAG_RANGE 110).
 
@@ -197371,7 +197380,8 @@ return DamageService
 --     Ring = { Best = 0..100000, Runs },
 --     Migrations = { P4 = true, P5Dungeon = true, P5Home = true, P5MouseLock = true, B2GardenSolo = true,
 --                    B3ItemsRefund = true,
---                    PlatesNote = true },   -- (owner decision 82) the "buy plates are gone" toast is settled: see OwesPlatesNote
+--                    PlatesNote = true,     -- (owner decision 82) the "buy plates are gone" toast is settled: see OwesPlatesNote
+--                    PlatesOwed = true },   -- ... it is owed (until PlatesNote is there): homes 13 to 16 leave no other trace
 --     -- Phase 5 (ARCHITECTURE_V3.md "Phase 5 build contract" section 9; new TOP-LEVEL fields + new Home keys again, so
 --     -- a Phase 4 server still running during the rollout writes them back untouched through keepForeign)
 --     Dungeon = { Best = 0..100, Cleared = {[floor]=true} (a dense boolean array in the store), Runs, Clears },
@@ -198230,6 +198240,7 @@ local P5 = {
 	HOME_MARK = "P5Home", -- Migrations[name] of the one-time home fold (TycoonCatalog.FoldLegacy + the Food -> berries step)
 	MOUSELOCK_MARK = "P5MouseLock", -- Migrations[name] of the one-time "mouse lock ON" step (bug batch 2 #21)
 	PLATES_MARK = "PlatesNote", -- Migrations[name]: nothing to tell about the buy plates any more (P5.platesNote)
+	PLATES_OWED = "PlatesOwed", -- Migrations[name]: the note is owed until PLATES_MARK is there too
 	GARDEN_MARK = "B2GardenSolo", -- Migrations[name]: the profile went through the garden-exclusive rule (bug batch 2 #18)
 	LEGACY_FOOD = { Snack = 200, Meal = 1200, Feast = 6400 }, -- berries per old food when TycoonCatalog.Berries.LegacyFood is missing
 	MAX_BERRIES = 1000000000, -- sanity cap (whole berries)
@@ -205385,8 +205396,10 @@ end
 -- player's above all) gets the marker on that same read, so the home it builds later never looks like an old one. Called
 -- right after every read that reached the store (the load, a recovery, a departed player's late save); a failed read
 -- decides nothing. The plot is read from the raw record (entry.HadPlot, fetchProfile): the cleaner drops a number above
--- Config.Lobby.SpotCount. A note this session has settled already (entry.PlatesTold) whose marker another server's
--- claim threw away is marked again, never owed again.
+-- Config.Lobby.SpotCount. So the next save has no plot number any more (hc-ring12: homes 13 to 16 are gone), and a player
+-- who had built nothing and left before the note showed would look like one without a home: an owed note is written down
+-- (PLATES_OWED). A note this session has settled already (entry.PlatesTold) whose marker another server's claim threw
+-- away is marked again, never owed again.
 function P5.platesNote(entry, stored)
 	local migrations = ensureTable(entry.Profile, "Migrations")
 	entry.PlatesOwed = nil
@@ -205394,12 +205407,16 @@ function P5.platesNote(entry, stored)
 		return
 	end
 	local home = tableOr(tableOr(stored).Home)
-	local had = entry.HadPlot == true or (tonumber(home.Prestige) or 0) > 0
+	local had = entry.HadPlot == true or migrations[P5.PLATES_OWED] == true or (tonumber(home.Prestige) or 0) > 0
 	for _, level in pairs(tableOr(home.Stations)) do
 		had = had or (tonumber(level) or 0) > 0
 	end
 	if had and not entry.PlatesTold then
 		entry.PlatesOwed = true
+		if migrations[P5.PLATES_OWED] ~= true then
+			migrations[P5.PLATES_OWED] = true
+			entry.Dirty = true
+		end
 	else
 		migrations[P5.PLATES_MARK] = true
 		entry.Dirty = true
@@ -224866,7 +224883,7 @@ local LAWN = 0.4 -- the lawn layer's top sits this far under TOP (paths 0, borde
 local OX, OZ = ORIGIN.X, ORIGIN.Z
 local PLAZA_R = (LOBBY.PlazaRadius or 110) + 6 -- walkable radius of the plaza ground
 local SPOT_R = LOBBY.SpotRingRadius or 300
-local SPOT_COUNT = math.max(1, LOBBY.SpotCount or 16)
+local SPOT_COUNT = math.max(1, LOBBY.SpotCount or 12)
 local PLOT = LOBBY.PlotSize or 72
 local SEED = 20261009
 local MAT = Enum.Material
@@ -224920,7 +224937,7 @@ G.JunctionX = G.StreetR * math.tan(math.rad(G.HalfStep)) -- plot-local x of the 
 G.StreetExt = (G.StreetW / 2) * math.tan(math.rad(G.HalfStep)) + 0.8 -- overlap past the junction
 G.SpokeEndR = (G.StreetR - G.StreetW / 2) / math.cos(math.rad(G.HalfStep)) + 2.4
 G.SpokeW = 10
-G.GardenR = (PLAZA_R + G.StreetR - G.StreetW / 2) / 2 -- garden island centres, halfway between the plaza and the street (221)
+G.GardenR = (PLAZA_R + G.StreetR - G.StreetW / 2) / 2 -- garden island centres, halfway between the plaza and the street (201)
 G.GardenSize = 22 -- garden island radius
 G.ArenaBridgeW = 12 -- Phase 3: the arena bridge (ArenaBuilder) leaves the street through a gap this wide + 1.6
 -- lobby shop (spec 5.9; spot C, the owner's pick, spec 16.2): the Sky Trove on the plaza lawn (polar degrees, radius,
@@ -226752,11 +226769,22 @@ local function buildPlazaBody(f, L)
 		gaps[#gaps + 1] = a % 360
 	end
 	table.sort(gaps)
+	-- (ring12) the islands that float close outside the rim (the gardens, the Altar): the puffs that face one stay low and tucked
+	-- in, so there is open sky between the two clouds
+	local close = {}
+	for _, spec in ipairs(L.Gardens) do
+		close[#close + 1] = spec.Angle
+	end
+	close[#close + 1] = L.AltarAngle
 	local function addRim(adeg)
 		local a = math.rad(adeg)
 		local rr = R + rng:Float(-1, 1.5)
 		local s = rng:Float(8.5, 11)
-		rim[#rim + 1] = { math.cos(a) * rr, rng:Float(-1, 1.5), math.sin(a) * rr, s, s * 0.62, s }
+		local y, h = rng:Float(-1, 1.5), s * 0.62
+		if nearAny(adeg, close, 14) then
+			rr, s, y, h = R - 2, 7.5, -0.5, 3.4
+		end
+		rim[#rim + 1] = { math.cos(a) * rr, y, math.sin(a) * rr, s, h, s }
 	end
 	if #gaps == 0 then
 		gaps[1] = 0
@@ -228816,7 +228844,7 @@ local function plotTemplate()
 		for _, h in ipairs(hang) do
 			puffs[#puffs + 1] = h
 		end
-		-- 6-stud voxels: the island is cloned 16 times, so its body must stay cheap (~56 parts)
+		-- 6-stud voxels: the island is cloned once per home (12), so its body must stay cheap (~56 parts)
 		VX.CloudModel({
 			V = 6,
 			Tiers = {
@@ -229154,8 +229182,8 @@ local function fallbackSpot(parent, index, angle)
 	}
 end
 
--- Rope rail with end posts along a straight edge (a, b = ground points).
-local function rail(parent, a, b, height)
+-- Rope rail with end posts along a straight edge (a, b = ground points). openEnd: no post at b (the next rail has one there).
+local function rail(parent, a, b, height, openEnd)
 	height = height or 2.8
 	local m = newModel(parent, "Rail")
 	local dir = b - a
@@ -229164,9 +229192,11 @@ local function rail(parent, a, b, height)
 		return m
 	end
 	local posts = math.max(2, math.floor(len / 30) + 1)
-	for i = 0, posts - 1 do
+	-- (ring12) the posts turn with their rail: when they kept one world direction, one baked mesh could not fit every bridge exactly
+	local turn = CFrame.lookAt(Vector3.zero, dir).Rotation
+	for i = 0, openEnd and posts - 2 or posts - 1 do
 		local p = a + dir * (i / (posts - 1))
-		box(m, "RailPost", CFrame.new(p + Vector3.new(0, height / 2, 0)), Vector3.new(0.6, height, 0.6), C.PlankDark, { Collide = true })
+		box(m, "RailPost", CFrame.new(p + Vector3.new(0, height / 2, 0)) * turn, Vector3.new(0.6, height, 0.6), C.PlankDark, { Collide = true })
 	end
 	local mid = (a + b) * 0.5 + Vector3.new(0, height - 0.4, 0)
 	box(m, "RailRope", CFrame.lookAt(mid, mid + dir), Vector3.new(0.3, 0.3, len), C.Plank, { Collide = true, Shadow = false })
@@ -229205,8 +229235,9 @@ local function woodBridge(parent, name, a, b, width, opts)
 	end
 	for _, t in ipairs(opts.Puffs or {}) do
 		-- the puff's highest voxels reach 3 studs over its anchor: anchored 4 under the deck top, it touches the
-		-- underside of the 1-stud planks and nothing pokes through
-		place(Props.Puff(opts.PuffSize or "M"), CFrame.new(a + dir * t - Vector3.new(0, 4, 0)) * CFrame.Angles(0, t * 7, 0), m, "BridgePuff")
+		-- underside of the 1-stud planks and nothing pokes through. (ring12) It turns with its bridge: when it kept one world
+		-- direction, only the bridge that was baked matched the deck mesh's LayoutSig and the others stayed plain blocks
+		place(Props.Puff(opts.PuffSize or "M"), CFrame.new(a + dir * t - Vector3.new(0, 4, 0)) * cf.Rotation * CFrame.Angles(0, t * 7, 0), m, "BridgePuff")
 	end
 	if opts.MeshKey then -- Phase 6 (LayoutSig); the puff under it is dressed on its own (its parts are kept)
 		Mesh.tag(m, opts.MeshKey, cf, nil, Mesh.CloudParts)
@@ -229239,9 +229270,12 @@ local function buildRoads(root, L)
 				box(jf, "Plank", plotCF * CFrame.new(x, -0.5 + lift, G.StreetZ), Vector3.new(pw, 1, sw), (i % 2 == 0) and C.PlankLight or C.Plank, { Collide = true, Shadow = false })
 			end
 		end
-		-- one straight rail per side across both halves: outer always, inner unless a bridge docks here
+		-- one rail per side along the deck's edge, round its corner: outer always, inner unless a bridge docks here. (ring12: they
+		-- ran straight from plot to plot; with 12 homes the corner is 7 studs deep, so the inner rail hung over open sky with
+		-- a hole before it and the outer one cut the walkway in half)
 		local plotA = faceCentre(polar(a - G.HalfStep, SPOT_R, TOP))
 		local plotB = faceCentre(polar(a + G.HalfStep, SPOT_R, TOP))
+		local cosHalf = math.cos(math.rad(G.HalfStep))
 		local sides = { G.StreetZ + sw / 2 - 0.9 }
 		if not open then
 			sides[2] = G.StreetZ - sw / 2 + 0.9
@@ -229249,16 +229283,26 @@ local function buildRoads(root, L)
 		for k, z in ipairs(sides) do
 			local pA = (plotA * CFrame.new(-ix - 0.8, 0, z)).Position
 			local pB = (plotB * CFrame.new(ix + 0.8, 0, z)).Position
+			pA, pB = Vector3.new(pA.X, TOP, pA.Z), Vector3.new(pB.X, TOP, pB.Z)
+			local corner = polar(a, (SPOT_R + z) / cosHalf, TOP)
 			if k == 1 and info.Arena then
 				-- Phase 3: the outer rail opens around the junction's ray for the arena bridge (ArenaBuilder)
-				local mid = (pA + pB) * 0.5
-				local u = Vector3.new(pB.X - pA.X, 0, pB.Z - pA.Z).Unit
-				local keep = G.ArenaBridgeW / 2 + 0.8
-				local q0, q1 = mid - u * keep, mid + u * keep
-				rail(jf, Vector3.new(pA.X, TOP, pA.Z), Vector3.new(q0.X, TOP, q0.Z))
-				rail(jf, Vector3.new(q1.X, TOP, q1.Z), Vector3.new(pB.X, TOP, pB.Z))
+				local keep = (G.ArenaBridgeW / 2 + 0.8) / cosHalf
+				rail(jf, pA, corner + (pA - corner).Unit * keep)
+				rail(jf, corner + (pB - corner).Unit * keep, pB)
+				-- (ring12) on each side the rope runs on from the rail's last post to the bridge's arch pillar (ArenaBuilder buildBridge:
+				-- 1.6 studs beside the deck, 2.4 past the dock): 3.8 studs of the street's edge lay open there
+				local toArena = CFrame.lookAt(corner, polar(a, SPOT_R, TOP))
+				local ahead = (G.StreetR + sw / 2 - SPOT_R - z) / cosHalf + 1.38
+				for _, p in ipairs({ pA, pB }) do
+					local q = corner + (p - corner).Unit * keep + Vector3.new(0, 2.4, 0)
+					local s = (toArena:PointToObjectSpace(p).X < 0) and -1 or 1
+					local pillar = (toArena * CFrame.new(s * (G.ArenaBridgeW / 2 + 1.35), 2.4, -ahead)).Position
+					box(jf, "RailTie", CFrame.lookAt((q + pillar) * 0.5, pillar), Vector3.new(0.3, 0.3, (pillar - q).Magnitude), C.Plank, { Collide = true, Shadow = false })
+				end
 			else
-				rail(jf, Vector3.new(pA.X, TOP, pA.Z), Vector3.new(pB.X, TOP, pB.Z))
+				rail(jf, pA, corner, nil, true)
+				rail(jf, corner, pB)
 			end
 		end
 		if open then
@@ -229364,7 +229408,11 @@ local function buildGarden(parent, spec, L)
 		local deg = (i - 1) * 60 + a + 180 + rng:Float(-6, 6)
 		if angleDiff(deg, a) > 30 then
 			local s = rng:Float(8, 9.5)
-			rim[#rim + 1] = { math.cos(math.rad(deg)) * (R + 1.5), rng:Float(-1.5, 0), math.sin(math.rad(deg)) * (R + 1.5), s, s * 0.62, s }
+			local rr = R + 1.5
+			if angleDiff(deg, a + 180) < 45 then
+				s, rr = 7.5, R - 1 -- (ring12) the side that faces the plaza: tucked in, clear of the plaza's own cloud
+			end
+			rim[#rim + 1] = { math.cos(math.rad(deg)) * rr, rng:Float(-1.5, 0), math.sin(math.rad(deg)) * rr, s, s * 0.62, s }
 		end
 	end
 	for i = 1, 3 do
@@ -240676,7 +240724,9 @@ local FREE_SUB = "Claim it at the gate" -- (held-calls TOUCHWORDS) was "Press E 
 local TAG_W, TAG_H = 300, 96
 local TAG_NAME_PX = 26
 local TAG_RARITY_PX = 18
-local TAG_RANGE = 80
+-- (ring12) was 80: home 4 lies 70 studs beside the title screen's camera orbit now (112 on the old ring). A tall pet lifts its tag
+-- towards the camera's height, so the range stays under that flat distance (smoke p5menu_orbit_cards)
+local TAG_RANGE = 68
 local TAG_LIFT = -1.2 -- studs: the plate's bottom edge sits ~0.7 stud over the highest point of the bob
 local WorldTag = require(Shared.WorldTag) -- (Pitch 2 item 04 B) the podium tag as a kit B stone card
 local Sign = Theme.Sign
@@ -241626,7 +241676,7 @@ local function scheduleWelcome(player)
 		elseif SpotService.FindFreeSpot(nil, nil) then
 			notify(player, "Pick a free home: press E at its gate!", "info", 6, WELCOME_OPTS)
 		else
-			notify(player, "Every home is taken right now.", "info", 6)
+			notify(player, Config.Lobby.SpotsFullText, "info", 6)
 		end
 	end)
 end
@@ -241727,7 +241777,7 @@ local function onGoToSpot(player)
 		return
 	end
 	if not spotOf[player] and not SpotService.SuggestSpot(player) then
-		notify(player, "Every home is taken right now.", "bad", 3)
+		notify(player, Config.Lobby.SpotsFullText, "bad", 4)
 		return
 	end
 	-- Phase 4: the Home tile opens the home portal (home, or toward a free gate); it teleports only when the
@@ -243921,7 +243971,7 @@ local function titleTag(anchor)
 	gui.Size = UDim2.fromOffset(beamW, H)
 	gui.AlwaysOnTop = false
 	gui.LightInfluence = 0
-	gui.MaxDistance = 150
+	gui.MaxDistance = 140 -- (ring12) was 150: the island floats beside the plaza now, 144 studs from the title screen's camera
 	gui.ClipsDescendants = false
 	gui.Adornee = anchor
 	-- (look review r1, M4: 429 px was wider than a 390 px phone) the content sits in Root; the client fits it to each
@@ -250589,8 +250639,8 @@ function Portal.openFor(player, dest)
 			target = okS and suggested or nil
 		end
 		if not target then
-			toastOnce(player, "Every home is taken right now.", "bad")
-			return false, "Every home is taken right now."
+			toastOnce(player, Config.Lobby.SpotsFullText, "bad")
+			return false, Config.Lobby.SpotsFullText
 		end
 	end
 	if not cooldown(player, "GoHome", Portal.COOLDOWN) then
@@ -250637,7 +250687,7 @@ function Portal.enter(player)
 	Portal.close(player)
 	if not ok or moved ~= true then
 		if not hadHome then
-			toastOnce(player, "Every home is taken right now.", "bad")
+			toastOnce(player, Config.Lobby.SpotsFullText, "bad")
 		end
 		return false
 	end
@@ -301193,7 +301243,8 @@ end
 --                        same layout, else the High key stays); a neighbour's plot seen from your own yard
 --   Far (>= K.LOD_FAR)   only the landmarks (house, plot base) on their _low keys; every station and the decor (fence,
 --                        fountain, podium, Garden bed pieces) hidden with their kept glow Parts: every plot seen from
---                        the lobby plaza is Far (the nearest is ~175 studs from a camera on the plaza edge)
+--                        the middle of the plaza is Far. (ring12: the homes stand 40 studs nearer, so at the plaza's edge the
+--                        one or two homes right ahead are Low; they change at 180 / 200 studs, no nearer than before)
 -- MeshLibrary.SetLod does the work and touches nothing a client did not dress, so empty MeshIds (today's game) and Part
 -- fallbacks are untouched; without a template folder (MeshLibrary.Active() false) this costs one call per check.
 ----------------------------------------------------------------------
@@ -355341,7 +355392,7 @@ local function inLobbyWorld(pos)
 		return false
 	end
 	local dx, dz = pos.X - L.Origin.X, pos.Z - L.Origin.Z
-	local reach = (L.SpotRingRadius or 340) + (L.PlotSize or 72)
+	local reach = (L.SpotRingRadius or 300) + (L.PlotSize or 72)
 	return dx * dx + dz * dz <= reach * reach and math.abs(pos.Y - L.Origin.Y) <= (L.ZoneBand or 80)
 end
 
