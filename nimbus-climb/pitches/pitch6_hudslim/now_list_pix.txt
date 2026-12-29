@@ -1,0 +1,3 @@
+battle:raid:full 640x360 --touch --bg grey --no-chrome
+lobby 640x360 --touch --bg grey --no-chrome
+match 640x360 --touch --bg grey --no-chrome
