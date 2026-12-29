@@ -6801,11 +6801,15 @@ local function clientScenarios()
 					return
 				end
 				local r = run.Rest[TALL_T]
-				T.check(r ~= nil and math.abs(r.Box.X - ref.Box.X) <= 0.5 and math.abs(r.Box.Y - ref.Box.Y) <= 0.5 and math.abs(r.Box.R - ref.Box.R) <= 0.5
-					and math.abs(r.Box.B - ref.Box.B) <= 0.5,
-					tag .. ": (R, hc-small w1) the level-up rests at the rect it takes with the tutorial off (0.5 px)",
+				-- (hc-hud2, owner decision 85, restated: was "at the rect it takes with the tutorial off") the vitals bar is lower
+				-- and narrower now, so the room under the menu tiles holds the level-up at its full width: it rests there, as wide
+				-- and on as few lines as at the wide place, and Nimbus' tile has no reason to step aside (decision 22). At the wide
+				-- place (where the room is short) the rule of 2026-12-17 holds as before
+				T.check(r ~= nil and r.W >= ref.W - 0.5 and r.Lines <= ref.Lines,
+					tag .. ": (R, hc-small w1) the level-up rests as wide and on as few lines as with the tutorial off",
 					fmt("rests at %s (%s line(s), %s px wide); tutorial off %s (%d line(s), %.1f px wide)", r and boxText(r.Box) or "never", r and tostring(r.Lines) or "-",
 						r and fmt("%.1f", r.W) or "-", boxText(ref.Box), ref.Lines, ref.W))
+				local atWide = r ~= nil and sameBox(r.Box, ref.Box)
 				-- w2: hidden on every frame it rests at the wide place; back within 1 s of the column emptying
 				local shownOn, restN, emptyAt, backAt = {}, 0, nil, nil
 				for _, f in ipairs(run.Frames) do
@@ -6824,9 +6828,18 @@ local function clientScenarios()
 						backAt = f.T
 					end
 				end
-				T.check(restN > 0 and #shownOn == 0, tag .. ": (R, hc-small w2) while the level-up rests at its wide place the tile is out of sight",
+				if not atWide then
+					local gone = {}
+					for _, f in ipairs(run.Frames) do
+						if not (f.Kind == "tile" and sameBox(f.Ink, run.Tile)) and #gone < 3 then
+							gone[#gone + 1] = fmt("t %.2f %s %s", f.T, f.Kind, boxText(f.Ink))
+						end
+					end
+					T.check(#gone == 0, tag .. ": (hc-hud2, decision 22) the level-up clear of the tile, the tile stays in its place on every frame", table.concat(gone, ", "))
+				end
+				T.check(not atWide or (restN > 0 and #shownOn == 0), tag .. ": (R, hc-small w2) while the level-up rests at its wide place the tile is out of sight",
 					fmt("%d frame(s) at rest there; shown on %s", restN, table.concat(shownOn, ", ")))
-				T.check(emptyAt ~= nil and backAt ~= nil and backAt - emptyAt <= 1 + FRAME + 1e-6,
+				T.check(not atWide or emptyAt ~= nil and backAt ~= nil and backAt - emptyAt <= 1 + FRAME + 1e-6,
 					tag .. ": (R, hc-small w2) the tile is back in its place within 1 s after the column empties",
 					fmt("empty at t %s, back at t %s", emptyAt and fmt("%.2f", emptyAt) or "-", backAt and fmt("%.2f", backAt) or "never"))
 				w3(tag, run, mode)

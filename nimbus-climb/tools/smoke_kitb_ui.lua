@@ -11695,14 +11695,14 @@ local function clientScenarios()
 				local track, group = hud:FindFirstChild("HpTrack", true), hud:FindFirstChild("StaminaGroup", true)
 				local tr, gr = track and U8.rect(track), group and U8.rect(group)
 				-- (held-calls C10, the owner's pick A; hc-hud fix round 2) a short landscape touch phone (NeonKit.ShortLandscape:
-				-- at most 500 px tall) shows the match's slim bar in the lobby: its slot 76 (name tab) or 50 (bare) design px, the
+				-- at most 500 px tall) shows the match's slim bar in the lobby: its slot 66 (name tab) or 43 (bare) design px (hc-hud2, owner decision 85; were 76 / 50), the
 				-- HP track and the stamina group side by side on its one row (one top, one foot, the group right of the track),
 				-- each row still one block width and one gap. The card's sizes keep the two wells stacked on one column
 				local slim = s[3] and s[1] >= s[2] and s[2] <= 500
 				if slim then
 					local vitals = hud:FindFirstChild("Vitals", true)
 					local slot = vitals and vitals.Size.Y.Offset
-					T.check(#off == 0 and tr and gr and slot and (math.abs(slot - 76) < 1 or math.abs(slot - 50) < 1) and math.abs(tr.Y - gr.Y) <= 0.5
+					T.check(#off == 0 and tr and gr and slot and (math.abs(slot - 66) < 1 or math.abs(slot - 43) < 1) and math.abs(tr.Y - gr.Y) <= 0.5
 						and math.abs(tr.B - gr.B) <= 0.5 and gr.X >= tr.R - 0.5,
 						fmt("%s: (held-calls C10) the slim bar: each row one block width and one gap, the HP track and the stamina group side by side on one row", tag),
 						table.concat(off, "; ") .. fmt(" | slot %s", tostring(slot)) .. (tr and gr and (" | " .. U8.show(tr) .. " / " .. U8.show(gr)) or " | no wells"))
@@ -11768,7 +11768,7 @@ local function clientScenarios()
 			T.check(okFlat, tag .. ": square and flat (no gradient, corner or rotation)", why)
 			local kr = U8.rect(key)
 			local restTop = U8.rect(block).Y
-			T.check(math.abs(restTop - kr.Y) < 0.5 and lip.AbsoluteSize.Y >= 3.5 and sameColor(block.BackgroundColor3, Sign.Tile) and not U8.shown(charge),
+			T.check(math.abs(restTop - kr.Y) < 0.5 and lip.AbsoluteSize.Y >= 2.5 and sameColor(block.BackgroundColor3, Sign.Tile) and not U8.shown(charge), -- (hc-hud2: the lower key's lip is 3 px, was 4)
 				tag .. ": ready: raised on its lip, the stone tile face, no charge", fmt("top %+.1f, lip %.1f, face %s", restTop - kr.Y, lip.AbsoluteSize.Y, hex(block.BackgroundColor3)))
 			-- a dash: pressed, the charge rises as the cooldown runs out
 			local h = LKC.hum()
@@ -11808,7 +11808,7 @@ local function clientScenarios()
 			T.check(okFlat, tag .. ": still flat while it cools down", why)
 			LKC.advance(1.6)
 			br = U8.rect(block)
-			T.check(math.abs(br.Y - kr.Y) < 0.5 and lip.AbsoluteSize.Y >= 3.5 and sameColor(block.BackgroundColor3, Sign.Tile) and not U8.shown(charge),
+			T.check(math.abs(br.Y - kr.Y) < 0.5 and lip.AbsoluteSize.Y >= 2.5 and sameColor(block.BackgroundColor3, Sign.Tile) and not U8.shown(charge), -- (hc-hud2: the lower key's lip is 3 px, was 4)
 				tag .. ": ready again: it rises back onto its lip, the tile face")
 			-- run dry: no dash to pay for: the sunk Off key
 			if h then
@@ -18061,7 +18061,7 @@ local function clientScenarios()
 	-- (Pitch 2 item 08, option C "Name tab + stamp", .superpowers/slop-audit/round3/build/PITCH2/A_battle_hud/08_vitals_optC.png)
 	-- at the four grid sizes the vitals card keeps its bottom-centre spot and gains a wood tab tucked behind its top edge (the
 	-- tab above the card, its foot under the card's top, drawn behind it) with the player's stamp (the display name's first
-	-- letter on a 30 px block in one of the 5 kit colours by UserId % 5), the display name and the trophies tag (the pixel
+	-- letter on a 26 px block in one of the 5 kit colours by UserId % 5), the display name and the trophies tag (the pixel
 	-- trophy, Theme.Short of Battle.Trophies); the body is the HP track (its blocks and the number inside ONE sunk track, a
 	-- divider between them) and the stamina group (the bolt, the stamina blocks and, on a desktop, the dash key inside one
 	-- sunk well); no level anywhere on the card. Worst case: a 20-character name and 1.23M trophies fit the tab, the tab fits
@@ -18095,19 +18095,19 @@ local function clientScenarios()
 					T.check(P2.inside(tr, vr) and P2.inside(cr, vr) and tr.X >= cr.X and tr.R <= cr.R, tag .. ": the tab and the card inside the vitals slot, the tab within the card's width",
 						U8.show(tr) .. " / " .. U8.show(cr) .. " in " .. U8.show(vr))
 					-- (held-calls C10, pick A) a short landscape touch phone (NeonKit.ShortLandscape: at most 500 px tall) shows the
-					-- match's slim bar in the lobby: its slot 76 design px, its tab the player's name only (no stamp, no trophies tag),
+					-- match's slim bar in the lobby: its slot 66 design px (hc-hud2, owner decision 85; was 76), its tab the player's name only (no stamp, no trophies tag),
 					-- no dash words after the blocks; the HP track and the stamina group as on the card
 					local slimTab = s[3] and s[1] >= s[2] and s[2] <= 500
 					local stamp = tab:FindFirstChild("Stamp", true)
 					local letter = stamp and stamp:FindFirstChild("Letter")
 					local want = STAMPS[(lp.UserId % 5) + 1]
 					if slimTab then
-						T.check(math.abs(vitals.Size.Y.Offset - 76) < 1, tag .. ": (held-calls C10) the slim bar with its name tab (76 design px)", fmt("%.2f", vitals.Size.Y.Offset))
+						T.check(math.abs(vitals.Size.Y.Offset - 66) < 1, tag .. ": (held-calls C10) the slim bar with its name tab (66 design px)", fmt("%.2f", vitals.Size.Y.Offset))
 						T.check(not (stamp and U8.shown(stamp)), tag .. ": (held-calls C10) no letter stamp on the slim bar's tab")
 					else
 						T.check(stamp and letter and letter.Text == case[1]:sub(1, 1):upper() and sameColor(stamp.BackgroundColor3, want)
-							and math.abs(stamp.AbsoluteSize.X / U8.scaleOf(stamp) - 30) < 0.6,
-							tag .. ": the stamp is the name's first letter on a 30 px block in the kit colour of UserId % 5",
+							and math.abs(stamp.AbsoluteSize.X / U8.scaleOf(stamp) - 26) < 0.6,
+							tag .. ": the stamp is the name's first letter on a 26 px block in the kit colour of UserId % 5 (owner decision 85's smaller card; was 30)",
 							stamp and fmt("%s on %s (%d)", letter and letter.Text or "-", hex(stamp.BackgroundColor3), lp.UserId % 5) or "no stamp")
 					end
 					local name = tab:FindFirstChild("PlayerName", true)

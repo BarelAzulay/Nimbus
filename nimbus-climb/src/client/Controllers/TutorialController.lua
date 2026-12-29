@@ -1655,7 +1655,10 @@ local function layout()
 		h = panelHeight(math.max(width, K.PANEL_MIN_W)) * k
 		left = leftFor(top, h)
 	end
-	local fits = width >= K.PANEL_MIN_W and top + h <= bottomLimit
+	-- (hc-hud2) the lower vitals card is no floor over Roblox's thumbstick any more: a card in its columns ends above its zone
+	local stick = UserInputService.TouchEnabled and thumbstickRect(area) or nil
+	local floor0 = (stick and left < stick.x1) and math.min(bottomLimit, stick.y0 - K.GAP * k) or bottomLimit
+	local fits = width >= K.PANEL_MIN_W and top + h <= floor0
 	width = math.max(width, K.PANEL_MIN_W)
 	S.autoCollapse = not fits
 

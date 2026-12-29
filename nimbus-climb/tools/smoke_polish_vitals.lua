@@ -7,7 +7,7 @@
 --                                lightning badge + a matching stamina tube (smooth drain / refill, dims when empty) and
 --                                the dash ring (the cooldown sweep follows MovementController, the face lights up when
 --                                a dash is ready); the DOWNED state; every part inside the card, readable, bottom-left,
---                                in the old hotbar's spot, clear of the menu column and the currency stack;
+--                                on the screen's bottom edge (hc-hud2, decision 85), clear of the menu column and the currency stack;
 --                                (quick wins, win 4) HudController.GetLayout().VitalsSlot = Vitals while the card shows,
 --                                the same rect after SetVitalsHidden("X", true) (Vitals nil then, the card hidden)
 --   client_polish_vitals_mobile  (phone world, touch: 390x844, 844x390, 1024x768) the card stays on screen, readable
@@ -382,14 +382,14 @@ S.client_polish_vitals = guarded("client_polish_vitals", function()
 	-- (Pitch 2 item 08 C, restated: was blocks >= 22 design px on the stone) the bar is now the sunk HP track (30 design px,
 	-- the pitch's hp_track_v), its blocks inside it at >= 18 design px with the number on the same face
 	local hpBlock1 = path(c.Hp, "Block1")
-	T.check(c.Track ~= nil and c.Track.AbsoluteSize.Y / k >= 29.5 and c.Hp.AbsoluteSize.Y / k >= 18 and hpBlock1 ~= nil and sameColor(hpBlock1.BackgroundColor3, Theme.Sign.Wood, 0.01)
+	T.check(c.Track ~= nil and c.Track.AbsoluteSize.Y / k >= 26.5 and c.Hp.AbsoluteSize.Y / k >= 16 and hpBlock1 ~= nil and sameColor(hpBlock1.BackgroundColor3, Theme.Sign.Wood, 0.01)
 		and path(hpBlock1, "Face") ~= nil and c.Hp:FindFirstChildOfClass("UICorner") == nil,
-		"vitals: the HP bar is a row of chunky kit B blocks (>= 18 design px, a wood edge) in its 30 px sunk track (Pitch 2 item 08 C)",
+		"vitals: the HP bar is a row of chunky kit B blocks (>= 16 design px, a wood edge) in its 27 px sunk track (Pitch 2 item 08 C; hc-hud2, owner decision 85: were 18 and 30)",
 		fmt("track %.0f, blocks %.0f design px", c.Track and c.Track.AbsoluteSize.Y / k or -1, c.Hp.AbsoluteSize.Y / k))
 	-- (kit-b U9-8, restated: was a tube with a stroke) the stamina row is as chunky: kit B blocks in a wood edge
 	local block1 = path(c.St, "Block1")
-	T.check(c.St.AbsoluteSize.Y / k >= 18 and block1 ~= nil and sameColor(block1.BackgroundColor3, Theme.Sign.Wood, 0.01) and path(block1, "Face") ~= nil,
-		"vitals: the stamina blocks match it (>= 18 design px, a wood edge), not a thin afterthought", fmt("%.0f design px", c.St.AbsoluteSize.Y / k))
+	T.check(c.St.AbsoluteSize.Y / k >= 16 and block1 ~= nil and sameColor(block1.BackgroundColor3, Theme.Sign.Wood, 0.01) and path(block1, "Face") ~= nil,
+		"vitals: the stamina blocks match it (>= 16 design px, a wood edge), not a thin afterthought", fmt("%.0f design px", c.St.AbsoluteSize.Y / k))
 	-- (kit-b U8, restated: was a soft gradient and a white Shine strip; U9-8 look, restated: the lip was a stepped UIGradient)
 	-- a flat lit face with its darker lip, a Frame, no highlight strip
 	local hpLip = c.HpFill and c.HpFill:FindFirstChild("Lip")
@@ -439,13 +439,13 @@ S.client_polish_vitals = guarded("client_polish_vitals", function()
 	local box = rect(c.Vitals)
 	T.check(box.x0 >= 0 and box.y1 <= vp.Y and math.abs((box.x0 + box.x1) / 2 - vp.X / 2) < vp.X * 0.05 and (box.y0 + box.y1) / 2 > vp.Y * 0.75, "vitals: the card sits bottom-centre",
 		fmt("%.0f,%.0f - %.0f,%.0f", box.x0, box.y0, box.x1, box.y1))
-	-- (HUD cleanup: the item hotbar is gone; the card keeps its old spot, HudController's HOTBAR_FALLBACK 78 + 8 px up)
+	-- (HUD cleanup: the item hotbar is gone; hc-hud2, owner decision 85: the card stands on the screen's bottom edge)
 	T.check(path(playerGui(), "NimbusHotbar") == nil, "vitals: there is no item hotbar any more")
-	local spot = vp.Y - (Mock.TopInset or 0) - 78 * k - 8 -- (gui-area px: the card's rect does not count the top bar)
-	T.check(box.y1 <= spot + 1 and spot - box.y1 <= 24 and math.abs((box.x0 + box.x1) / 2 - vp.X / 2) < 4,
-		"vitals: ...in the old hotbar's spot, centred", fmt("card %.0f-%.0f, spot %.0f", box.y0, box.y1, spot))
-	-- (Pitch 2 item 08 C, restated: was <= 320) the pitch's card is 430 design px wide
-	T.check(box.x1 - box.x0 <= 430 * k + 0.5, "vitals: the card is the pitch's width (<= 430 design px wide)", fmt("%.0f px", box.x1 - box.x0))
+	local spot = vp.Y - (Mock.TopInset or 0) - 4 -- (gui-area px: the card's rect does not count the top bar)
+	T.check(box.y1 <= spot + 1 and spot - box.y1 <= 1 and math.abs((box.x0 + box.x1) / 2 - vp.X / 2) < 4,
+		"vitals: ...on the very bottom edge, centred", fmt("card %.0f-%.0f, spot %.0f", box.y0, box.y1, spot))
+	-- (hc-hud2, owner decision 85, restated: was the pitch's 430) the smaller card
+	T.check(box.x1 - box.x0 <= 340 * k + 0.5, "vitals: the card is the smaller width (<= 340 design px wide)", fmt("%.0f px", box.x1 - box.x0))
 	local outside = partsInside(c, 4 * k)
 	T.check(#outside == 0, "vitals: every part of the card stays inside its layout slot", table.concat(outside, ", "))
 	local cardBox = rect(c.Card)
@@ -633,7 +633,7 @@ S.client_polish_vitals_mobile = guarded("client_polish_vitals_mobile", function(
 				T.check(box.x0 >= 0 and box.x1 <= vp.X and box.y0 >= 0 and box.y1 <= vp.Y - (Mock.TopInset or 0), label .. ": inside the screen",
 					fmt("%.0f,%.0f - %.0f,%.0f", box.x0, box.y0, box.x1, box.y1))
 				local small = smallTexts(c.Vitals, 14)
-				T.check(#small == 0 and c.HpText.TextSize * scaleOf(c.HpText) >= 18, label .. ": readable (>= 14 px, the HP number >= 18 px)", table.concat(small, ", "))
+				T.check(#small == 0 and c.HpText.TextSize * scaleOf(c.HpText) >= 14.4 - 0.01, label .. ": readable (>= 14 px, the HP number >= 14.4 px: hc-hud2's lower row, was 18)", table.concat(small, ", "))
 				local outside = partsInside(c, 4 * k)
 				T.check(#outside == 0, label .. ": every part stays inside the card's slot", table.concat(outside, ", "))
 				local others = { { "NimbusMenu.MenuColumn", "the menu column" }, -- (bug batch 2 #1: the currency strips live top-right on every screen)
@@ -657,16 +657,16 @@ S.client_polish_vitals_mobile = guarded("client_polish_vitals_mobile", function(
 				-- (Pitch 2 item 08 C, restated: a short screen took a flatter card with the dash key over both rows) one card on
 				-- every screen: the card under its name tab fills the slot's bottom, and a touch screen has no dash key (DASH)
 				-- (held-calls C10) a short landscape phone shows the slim bar; where its tag has no row (under the 4-player party
-				-- panel) it is the bare bar (VG.SlimBare, 50 design px, no tab): the bar alone fills the slot
+				-- panel) it is the bare bar (VG.SlimBare, 43 design px, no tab): the bar alone fills the slot
 				local tabBox = c.Vitals:FindFirstChild("NameTab", true)
-				local bare = math.abs(c.Vitals.Size.Y.Offset - 50) < 1
-				-- (hc-hud fix round, review minor 7) the form each case must take, stated rather than read off the screen: at
-				-- 844x390 the 4-player party's panel leaves the tag no row (the bare bar); alone there the slim bar with its tab
-				-- (76); the portrait phone and the tablet keep the card (128)
+				local bare = math.abs(c.Vitals.Size.Y.Offset - 43) < 1
+				-- (hc-hud fix round, review minor 7) the form each case must take, stated rather than read off the screen. (hc-hud2,
+				-- owner decision 85: the smaller bar on the bottom edge keeps its tab under the 4-player party's panel at 844x390 too,
+				-- it was bare there) the slim bar with its tab (66, was 76); the portrait phone and the tablet the card (104, was 128)
 				local short = size[1] >= size[2] and size[2] <= 500
-				local wantH = short and (players > 0 and 50 or 76) or 128
+				local wantH = short and 66 or 104
 				T.check(math.abs(c.Vitals.Size.Y.Offset - wantH) < 1, label .. ": the vitals take their form for this screen ("
-					.. (wantH == 50 and "the bare slim bar" or (wantH == 76 and "the slim bar with its tab" or "the card")) .. ")",
+					.. (wantH == 66 and "the slim bar with its tab" or "the card") .. ")",
 					fmt("%.0f design px, want %d", c.Vitals.Size.Y.Offset, wantH))
 				local under
 				if bare then

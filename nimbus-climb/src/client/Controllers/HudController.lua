@@ -118,6 +118,10 @@ local K = {
 	-- (look:fix6b2 N2) the least air the card keeps where OBSTACLE_GAP would cut the player's name: the ink rule's 4 px
 	-- (battle_hud_no_overlap MIN_GAP) and 1 px to spare
 	OBSTACLE_TIGHT = 5,
+	-- (hc-hud2) beside a docked window on a short landscape phone the slim bar shows only where this width is free (design px:
+	-- the narrowest bar before it got smaller). The smaller bar would find a row beside more windows, on the foot under the menu
+	-- tiles that is the toasts' and Nimbus' tile's there (owner decisions 22, 32, 35, 36)
+	SLIM_DOCK_W = 386,
 	-- Roblox's own touch controls (gui px; small = the smaller screen side <= SMALL_PHONE): the thumbstick's zone at
 	-- the bottom-left (width, height above the bottom edge: the dynamic stick's idle ring reaches ~93 px on phones)
 	-- and the jump button (J x J square, left edge 1.5 J + 10 and right edge 0.5 J + 10 px from the right edge, bottom
@@ -1151,7 +1155,12 @@ local function applyMargins(animate, force)
 			local l, w, b = placeVitals(area, k, P.Pref / k, P.Min / k, h, foot, cx, slimObs, side, band.y1)
 			w = math.floor(w * k) / k
 			local tagNeed = g.TAB_UP > 0 and (Vitals.SlimTagW(g, k) + 2 * Vitals.Px(g.TAB_X, k)) or nil
-			if math.abs(b - foot) < 0.5 and w * k >= P.Min - k - 0.5 and rowClear(slimObs, l, math.floor(w * k), b, h * k, 0, tagNeed) then
+			local roomy = true
+			if #docks > 0 then
+				local l0, w0, b0 = placeVitals(area, k, K.SLIM_DOCK_W, K.SLIM_DOCK_W, h, foot, cx, slimObs, side, band.y1)
+				roomy = math.abs(b0 - foot) < 0.5 and rowClear(slimObs, l0, math.floor(w0 * k), b0, h * k, 0, nil)
+			end
+			if roomy and math.abs(b - foot) < 0.5 and w * k >= P.Min - k - 0.5 and rowClear(slimObs, l, math.floor(w * k), b, h * k, 0, tagNeed) then
 				bar = { g = g, l = l, w = w, b = b, h = h }
 				break
 			end

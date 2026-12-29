@@ -2,18 +2,17 @@
 -- with the design review and the builder read of that plan applied). Phone world (registered on its own hc(...) line in
 -- tools/smoke.py as `mobile`; the client half; at() sets the screen and the input of each case).
 --   hc_c10_lobby_slim    C10 (the owner's pick A "Slim bar at the bottom"): on a short landscape touch phone (640x360,
---                        667x375, 844x390, 896x414) the lobby's vitals are the match's slim bar - its slot 76 (with the name
---                        tab) or 50 (bare) design px tall, its box's foot 31 px over the screen's bottom edge (K.SLIM_FOOT;
---                        the card's 2 px wood edge is drawn outside the box, so the pitch's drawn ink ends at 33), the tab
+--                        667x375, 844x390, 896x414) the lobby's vitals are the match's slim bar - its slot 66 (with the name
+--                        tab) or 43 (bare) design px tall, its box's foot 4 px over the screen's bottom edge (hc-hud2, owner
+--                        decision 85: were 76 / 50 and 31 px), the tab
 --                        reading the player's whole name (no stamp, no trophies), no dash words - and it stays there when a
 --                        climb starts (a match: the same foot, still the slim bar); 568x320 the slim bar too; the party
 --                        pad shows it under the panel or steps it aside; beside a docked window (the Arena) the slim bar or
 --                        nothing, never the card or a cut name, and the bar back on the lobby's foot once the window closes
 --                        (beside Settings at 844x390 the bar keeps its row: shown, the whole name, its gap off the dock); a
 --                        dungeon run between its fights (InBattle "D7", no fight holding the card) shows the slim bar too,
---                        and a fighter (SetVitalsHidden("Battle")) keeps the card's slot at once (Cheer up! / Retreat take
---                        it). At 1280x720, 1024x768 (touch) and 360x640 the full card (128 design px, the trophies tag) as
---                        before
+--                        and a fighter's (SetVitalsHidden("Battle")) is hidden. At 1280x720, 1024x768 (touch) and 360x640
+--                        the full card (104 design px since hc-hud2, the trophies tag)
 --   hc_c13_invite_fits   C13 (pick A): with the slim bar a practice duel invite fits whole between the top bar's pill and
 --                        the vitals' name tab at 640x360, 667x375 and 844x390: the card wholly on the screen under Roblox's
 --                        band, >= 4 px under the pill, >= 4 px over the name tab, its title and "wants to battle" line whole
@@ -321,7 +320,7 @@ local function clientScenarios()
 		return out
 	end
 	local function isSlim(vt)
-		return vt ~= nil and (math.abs(vt.H - 76) < 1 or math.abs(vt.H - 50) < 1)
+		return vt ~= nil and (math.abs(vt.H - 66) < 1 or math.abs(vt.H - 43) < 1)
 	end
 	local function matchState()
 		local s = KC.matchState({})
@@ -348,10 +347,10 @@ local function clientScenarios()
 				if not T.check(vt ~= nil and vt.Shown, tag .. ": (setup) the vitals show") then
 					return
 				end
-				T.check(isSlim(vt), tag .. ": the lobby's vitals are the slim bar (76 or 50 design px tall, not the 128 card)", fmt("%.2f", vt.H))
-				T.check(math.abs((s[2] - 31) - vt.Box.B) <= 1, tag .. ": the bar's foot is 31 px over the screen's bottom edge (the match's spot)",
-					fmt("foot %.1f, want %d", vt.Box.B, s[2] - 31))
-				if T.check(vt.Tab ~= nil and math.abs(vt.H - 76) < 1, tag .. ": the name tab rides on the bar's top-left (the slim layout with its tag)") then
+				T.check(isSlim(vt), tag .. ": the lobby's vitals are the slim bar (66 or 43 design px tall, not the 104 card)", fmt("%.2f", vt.H))
+				T.check(math.abs((s[2] - 4) - vt.Box.B) <= 1, tag .. ": the bar's foot is on the screen's bottom edge, 4 px over it (owner decision 85; the match's spot)",
+					fmt("foot %.1f, want %d", vt.Box.B, s[2] - 4))
+				if T.check(vt.Tab ~= nil and math.abs(vt.H - 66) < 1, tag .. ": the name tab rides on the bar's top-left (the slim layout with its tag)") then
 					local ok, how = whole(vt.Name)
 					T.check(vt.Name.Text == name and ok, tag .. ": the tab reads the player's whole name", fmt("'%s': %s", vt.Name.Text, how))
 					T.check(not (vt.Stamp and shown(vt.Stamp)) and not (vt.Trophies and shown(vt.Trophies)), tag .. ": no letter stamp and no trophy count on the tab")
@@ -388,16 +387,15 @@ local function clientScenarios()
 					T.check(isSlim(rt) and math.abs(rt.Box.B - vt.Box.B) <= 1, tag .. ": a run's treasure alcove / walk between rooms shows the slim bar on the lobby's foot, not the card",
 						fmt("lobby %s (%.0f), run %s (%.0f)", show(vt.Box), vt.H, show(rt.Box), rt.H))
 				end
-				-- a fighter in a fight (BattleController's SetVitalsHidden("Battle", true)): the card's slot is Cheer up! /
-				-- Retreat's, its geometry as before, and it is in place the moment the hold comes (CheerUp.Place reads it
-				-- right after, BattleController.Hud.Rebuild)
+				-- a fighter in a fight (BattleController's SetVitalsHidden("Battle", true)): the card is put away. (hc-hud2: the slot
+				-- of Cheer up! / Retreat is its own box now, GetLayout().OrdersSlot, whatever form the hidden vitals have)
 				HC.SetVitalsHidden("Battle", true)
-				local slot = HC.GetLayout().VitalsSlot
+				local slot = HC.GetLayout().OrdersSlot
 				local bt = readVitals()
 				local k = bt and scaleOf(bt.Root) or 1
-				T.check(slot ~= nil and bt ~= nil and math.abs(bt.H - 128) < 1 and math.abs(slot.H - 128 * k) <= 1,
-					tag .. ": a fighter's vitals slot is the card's at once (Cheer up! / Retreat take its slot)",
-					bt and fmt("%.2f design px, slot %.1f px (k %.3f)", bt.H, slot and slot.H or -1, k) or "-")
+				T.check(slot ~= nil and bt ~= nil and math.abs(slot.H - 128 * k) <= 1,
+					tag .. ": the battle orders' slot is there at once, the old card's 128 design px tall (owner decision 88)",
+					fmt("slot %.1f px (k %.3f)", slot and slot.H or -1, k))
 				T.check(bt ~= nil and not bt.Shown, tag .. ": the fighter's card stays hidden while the fight holds it")
 				HC.SetVitalsHidden("Battle", false)
 				KC.advance(1.2)
@@ -432,7 +430,7 @@ local function clientScenarios()
 		at(568, 320, true, "hc c10 lobby", function(tag)
 			local vt = readVitals()
 			if T.check(vt ~= nil and vt.Shown, tag .. ": (setup) the vitals show") then
-				T.check(isSlim(vt) and math.abs((320 - 31) - vt.Box.B) <= 1, tag .. ": the slim bar, its foot 31 px over the bottom edge",
+				T.check(isSlim(vt) and math.abs((320 - 4) - vt.Box.B) <= 1, tag .. ": the slim bar, its foot 4 px over the bottom edge (owner decision 85)",
 					fmt("%.0f design px, foot %.1f", vt.H, vt.Box.B))
 				if vt.Tab then
 					local ok, how = whole(vt.Name)
@@ -496,7 +494,7 @@ local function clientScenarios()
 				if not T.check(vt ~= nil and vt.Shown, tag .. ": (setup) the vitals show") then
 					return
 				end
-				T.check(math.abs(vt.H - 128) < 1, tag .. ": the full card (its 128 design px slot)", fmt("%.2f", vt.H))
+				T.check(math.abs(vt.H - 104) < 1, tag .. ": the full card (its 104 design px slot, owner decision 85; was 128)", fmt("%.2f", vt.H))
 				T.check(vt.Tab ~= nil and vt.Trophies ~= nil and shown(vt.Trophies), tag .. ": the card's name tab keeps its trophies tag")
 			end)
 		end
