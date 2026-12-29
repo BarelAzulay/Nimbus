@@ -67,12 +67,13 @@ local CONTROLLER_NAMES = {
 	"RingAmbience",
 	-- the living sky: the 20 min cycle + raid skies as the LightingStack base, the battle lift, night lamps, fireflies
 	"SkyController",
+	"HudSlimMock", -- PITCH 6 MOCK-UP (branch hc-hudslim only): does nothing without the attribute workspace.HudSlim
 }
 
 local TAG = "[NimbusClimb] "
 
 -- Newer controllers that a build may not contain yet: skip them quietly when absent.
-local OPTIONAL = { PlatesNote = true, PetsController = true, SkyDragonController = true, IndexController = true, NpcController = true, TutorialController = true,
+local OPTIONAL = { HudSlimMock = true, PlatesNote = true, PetsController = true, SkyDragonController = true, IndexController = true, NpcController = true, TutorialController = true,
 	ShowcaseController = true, DevController = true, DevPetShow = true,
 	HomeFx = true, FusionController = true,
 	BattleController = true, ArenaController = true, RaidGateController = true,

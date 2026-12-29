@@ -57,9 +57,21 @@ ELEMENTS = [
     ("PitchMock.GoalTile", "goal strip"),
     ("PitchMock.MenuTab", "menu tiles"),
     ("PitchMock.DashPips", "action keys"),
+    # the builder's real-client mock-up (client/Controllers/HudSlimMock.lua, branch hc-hudslim)
+    ("NimbusHudSlim.TopLine", "top card"),
+    ("NimbusHudSlim.PetCard", "my pet card"),
+    ("NimbusHudSlim.Foot", "foot bar"),
+    ("NimbusHudSlimTop.SwapFace", "helpers"),
+    ("NimbusHudSlimTop.HoldMark", "helpers"),
+    ("NimbusHudSlim.GoalTile", "goal strip"),
+    ("NimbusHudSlimTop.GoalCount", "goal strip"),
+    ("NimbusHudSlim.Wallet", "wallet"),
+    ("NimbusHudSlimTop.DashPips", "action keys"),
+    ("NimbusHudSlimLow.ObbyCard", "obby card"),
+    ("NimbusHudSlimTop.MatchLeaveHit", "obby card"),
 ]
 ORDER = ["top card", "obby card", "dungeon run card", "my pet card", "helpers", "CHEER / BACK", "enemy list", "action keys",
-         "name + health", "wallet", "Gift", "boost tags", "menu tiles", "Shop pill", "goal strip", "side tag", "toast"]
+         "name + health", "foot bar", "wallet", "Gift", "boost tags", "menu tiles", "Shop pill", "goal strip", "side tag", "toast"]
 
 
 def element_of(path):

@@ -7454,8 +7454,17 @@ else
 		if not fn then
 			fail("unknown scenario '" .. spec .. "'. Known: gallery, portal, " .. table.concat(ORDER, ", "))
 		end
+		if ARGS.hudslim then
+			workspace:SetAttribute("HudSlim", tostring(ARGS.hudslim)) -- (pitch 6 mock-up) client/Controllers/HudSlimMock.lua
+		end
 		local metrics = boot(width, height, ARGS.touch == true, name == "title")
 		fn(fields[2], fields[3], fields[4], fields[5])
+		if ARGS.hudslim then
+			if name == "lobby" or name == "tutorial" then
+				advance(3.5) -- (option T3A: the health card stays 3 s after a change)
+			end
+			req("client/Controllers/HudSlimMock").Apply()
+		end
 		data = walk()
 		data.metrics = metrics and "font" or "mock"
 	end

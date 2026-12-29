@@ -262,11 +262,13 @@ class LuaWorld:
                 out.append(str(lines[i]["text"]))
         return out
 
-    def dump(self, scenario, width, height, touch, out=None, sheets=False, boss=None, fallback=False):
+    def dump(self, scenario, width, height, touch, out=None, sheets=False, boss=None, fallback=False, hudslim=None):
         g = self.rt.globals()
         spec = {"scenario": scenario, "width": width, "height": height, "touch": bool(touch)}
         if out:
             spec["out"] = out
+        if hudslim:
+            spec["hudslim"] = hudslim  # (pitch 6 mock-up) workspace.HudSlim, client/Controllers/HudSlimMock.lua
         if boss:
             # (fix6 look0 #1) a battle:raid* dump's boss id (dump_gui.lua; default storm_titan)
             spec["boss"] = boss
@@ -301,12 +303,12 @@ def is_touch(width, height, flag):
 
 
 def dump_scenario(scenario, width, height, touch, fonts, json_out=None, engine=None, echo=False, verbose=False, sheets=False,
-                  boss=None, fallback=False):
+                  boss=None, fallback=False, hudslim=None):
     if sheets and fallback:
         raise SystemExit("--sheets and --fallback do not go together")
     world = LuaWorld(touch, engine, echo, fonts.measure_em)
     try:
-        data = world.dump(scenario, width, height, touch, json_out, sheets=sheets, boss=boss, fallback=fallback)
+        data = world.dump(scenario, width, height, touch, json_out, sheets=sheets, boss=boss, fallback=fallback, hudslim=hudslim)
     except Exception as exc:  # a Lua error: its message plus the game's own errors
         msg = str(exc).split("\nstack traceback:")[0].replace("dump_gui: ", "")
         extra = world.script_errors()
@@ -1379,6 +1381,12 @@ class GuiRenderer:
     # -- backdrop + Roblox chrome --------------------------------------------------------------------
     def backdrop(self):
         W, H = self.W, self.H
+        if getattr(self, "bg_image", None):
+            im = Image.open(self.bg_image).convert("RGBA")
+            k = max(W * self.ss / im.width, H * self.ss / im.height)
+            im = im.resize((max(W * self.ss, round(im.width * k)), max(H * self.ss, round(im.height * k))), Image.LANCZOS)
+            x, y = (im.width - W * self.ss) // 2, (im.height - H * self.ss) // 2
+            return im.crop((x, y, x + W * self.ss, y + H * self.ss))
         if self.bg == "grey":
             return Image.new("RGBA", (W, H), (128, 128, 128, 255))
         if self.bg == "dark":
@@ -1930,6 +1938,7 @@ def render_one(dump, fonts, args):
     ss = max(args.ss, int(math.ceil(scale * 2))) if scale > 1 else args.ss  # enough pixels for a zoomed view
     r = GuiRenderer(dump, fonts, ss=ss, bg=args.bg, chrome=not args.no_chrome, labels=not args.no_labels,
                     boxes=args.boxes, mark_small=floor_px)
+    r.bg_image = getattr(args, "bg_image", None)
     return r.render(scale, getattr(args, "crop", None)), r
 
 
@@ -1951,6 +1960,8 @@ def main():
     ap.add_argument("--touch", dest="touch", action="store_true", default=None, help="boot as a touch device")
     ap.add_argument("--no-touch", dest="touch", action="store_false", help="boot as a desktop (keyboard + mouse)")
     ap.add_argument("--bg", choices=["lobby", "grey", "sky", "dark"], default="lobby", help="backdrop (default lobby)")
+    ap.add_argument("--bg-image", metavar="FILE", help="(pitch 6) a clean game picture behind the HUD, cut to the screen's shape")
+    ap.add_argument("--hudslim", metavar="OPTIONS", help="(pitch 6 mock-up) e.g. T1A+T2A: the HUD-slim options to switch on")
     ap.add_argument("--ss", type=int, default=2, help="supersampling factor (default 2)")
     ap.add_argument("--crop", type=parse_crop, metavar="X,Y,W,H", help="only this part of the screen (screen px)")
     ap.add_argument("--scale", type=float, default=1.0, help="output scale, e.g. 3 with --crop to zoom in (default 1)")
@@ -2024,7 +2035,7 @@ def main():
     else:
         touch = is_touch(w, h, args.touch)
         dump = dump_scenario(scenario, w, h, touch, fonts, args.json, args.engine, args.echo, args.verbose, sheets=args.sheets,
-                             boss=args.boss, fallback=args.fallback)
+                             boss=args.boss, fallback=args.fallback, hudslim=args.hudslim)
         label = "%s at %dx%d%s" % (scenario, w, h, " (touch)" if touch else "")
         print("dumped %s in %.1fs (text metrics: %s)" % (label, time.time() - t0, dump.get("metrics", "?")))
     t1 = time.time()

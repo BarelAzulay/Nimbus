@@ -1,0 +1,6671 @@
+{
+ "about": "Pitch 6, HUD slim (owner words 84). Drawn from the real client code with one switch on (branch hc-hudslim, client/Controllers/HudSlimMock.lua). A mock-up, not the final build.",
+ "numbers": "screen_percent = how much of the whole screen our HUD covers. middle_percent = how much of the middle (the centre 60 % by 70 %). Same way of measuring as DESIGN.md (measure_cover.py). Roblox's own buttons and the red glow are not counted.",
+ "picture_notes": [
+  "Phone pictures are drawn at twice the screen's pixels.",
+  "The raid pictures stand on the game's own boss, pets and camera, drawn offline on a plain sand floor; not a Roblox recording.",
+  "The home behind the walking pictures is a real Roblox shot from before the buy plates were taken away.",
+  "Obby, dungeon and duel pictures have a drawn backdrop.",
+  "A pet's face in a small tile is a blur here; in the game it is the pet."
+ ],
+ "gemini_pick": null,
+ "topics": [
+  {
+   "id": "bossbar",
+   "title": "The boss bar in a raid",
+   "question": "Where should the boss's health go?",
+   "designer_pick": "A",
+   "sheets": [
+    {
+     "file": "img/sheet_bossbar_raidfull_640x360.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "640x360"
+    },
+    {
+     "file": "img/sheet_bossbar_raidfull_844x390.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "844x390"
+    },
+    {
+     "file": "img/sheet_bossbar_raidfull_1920x1080.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "1920x1080"
+    },
+    {
+     "file": "img/sheet_bossbar_raid_640x360.png",
+     "state": "raid",
+     "state_words": "Raid, at the start",
+     "size": "640x360"
+    },
+    {
+     "file": "img/sheet_bossbar_raid_844x390.png",
+     "state": "raid",
+     "state_words": "Raid, at the start",
+     "size": "844x390"
+    },
+    {
+     "file": "img/sheet_bossbar_raid_1920x1080.png",
+     "state": "raid",
+     "state_words": "Raid, at the start",
+     "size": "1920x1080"
+    }
+   ],
+   "options": [
+    {
+     "id": "today",
+     "name": "Today",
+     "line": "A big card in the middle, over the boss.",
+     "pictures": [
+      {
+       "file": "img/bossbar_today_raidfull_640x360.png",
+       "state": "raidfull",
+       "size": "640x360",
+       "screen_percent": 46.3,
+       "middle_percent": 66.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         42074,
+         18.3,
+         43.5
+        ],
+        "my pet card": [
+         17425,
+         7.6,
+         7.5
+        ],
+        "helpers": [
+         11920,
+         5.2,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         5.8
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_667x375.png",
+       "state": "raidfull",
+       "size": "667x375",
+       "screen_percent": 45.2,
+       "middle_percent": 64.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         46002,
+         18.4,
+         43.6
+        ],
+        "my pet card": [
+         17425,
+         7.0,
+         6.4
+        ],
+        "helpers": [
+         13464,
+         5.4,
+         0.5
+        ],
+        "CHEER / BACK": [
+         5488,
+         2.2,
+         5.2
+        ],
+        "enemy list": [
+         13671,
+         5.5,
+         3.1
+        ],
+        "action keys": [
+         11666,
+         4.7,
+         5.4
+        ],
+        "Shop pill": [
+         5304,
+         2.1,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_780x360.png",
+       "state": "raidfull",
+       "size": "780x360",
+       "screen_percent": 41.9,
+       "middle_percent": 55.5,
+       "elements_px_screen_middle": {
+        "top card": [
+         48688,
+         17.3,
+         41.3
+        ],
+        "my pet card": [
+         17425,
+         6.2,
+         4.1
+        ],
+        "helpers": [
+         13500,
+         4.8,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5500,
+         2.0,
+         4.7
+        ],
+        "enemy list": [
+         13671,
+         4.9,
+         1.4
+        ],
+        "action keys": [
+         13564,
+         4.8,
+         4.0
+        ],
+        "Shop pill": [
+         5304,
+         1.9,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_844x390.png",
+       "state": "raidfull",
+       "size": "844x390",
+       "screen_percent": 38.2,
+       "middle_percent": 48.5,
+       "elements_px_screen_middle": {
+        "top card": [
+         54944,
+         16.7,
+         39.6
+        ],
+        "my pet card": [
+         17425,
+         5.3,
+         2.7
+        ],
+        "helpers": [
+         15284,
+         4.6,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_1280x720.png",
+       "state": "raidfull",
+       "size": "1280x720",
+       "screen_percent": 23.6,
+       "middle_percent": 16.1,
+       "elements_px_screen_middle": {
+        "top card": [
+         73272,
+         8.0,
+         13.3
+        ],
+        "my pet card": [
+         30888,
+         3.4,
+         2.0
+        ],
+        "helpers": [
+         20301,
+         2.2,
+         0.8
+        ],
+        "CHEER / BACK": [
+         10332,
+         1.1,
+         0.0
+        ],
+        "enemy list": [
+         37422,
+         4.1,
+         0.0
+        ],
+        "action keys": [
+         20994,
+         2.3,
+         0.0
+        ],
+        "wallet": [
+         4002,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         10888,
+         1.2,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         1.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_1920x1080.png",
+       "state": "raidfull",
+       "size": "1920x1080",
+       "screen_percent": 16.3,
+       "middle_percent": 6.6,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         30270,
+         1.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raid_640x360.png",
+       "state": "raid",
+       "size": "640x360",
+       "screen_percent": 36.5,
+       "middle_percent": 55.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         35098,
+         15.2,
+         36.3
+        ],
+        "my pet card": [
+         16810,
+         7.3,
+         7.2
+        ],
+        "helpers": [
+         10776,
+         4.7,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5488,
+         2.4,
+         5.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raid_844x390.png",
+       "state": "raid",
+       "size": "844x390",
+       "screen_percent": 31.0,
+       "middle_percent": 41.8,
+       "elements_px_screen_middle": {
+        "top card": [
+         46460,
+         14.1,
+         33.5
+        ],
+        "my pet card": [
+         16810,
+         5.1,
+         2.6
+        ],
+        "helpers": [
+         14416,
+         4.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raid_1920x1080.png",
+       "state": "raid",
+       "size": "1920x1080",
+       "screen_percent": 13.4,
+       "middle_percent": 6.6,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         28684,
+         1.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_dungeon_640x360.png",
+       "state": "dungeon",
+       "size": "640x360",
+       "screen_percent": 39.4,
+       "middle_percent": 50.7,
+       "elements_px_screen_middle": {
+        "top card": [
+         29648,
+         12.9,
+         30.6
+        ],
+        "my pet card": [
+         16810,
+         7.3,
+         7.2
+        ],
+        "helpers": [
+         10776,
+         4.7,
+         0.2
+        ],
+        "CHEER / BACK": [
+         2744,
+         1.2,
+         2.8
+        ],
+        "enemy list": [
+         14943,
+         6.5,
+         4.1
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_dungeon_844x390.png",
+       "state": "dungeon",
+       "size": "844x390",
+       "screen_percent": 34.1,
+       "middle_percent": 39.3,
+       "elements_px_screen_middle": {
+        "top card": [
+         44440,
+         13.5,
+         32.1
+        ],
+        "my pet card": [
+         16810,
+         5.1,
+         2.6
+        ],
+        "helpers": [
+         14416,
+         4.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         2695,
+         0.8,
+         1.7
+        ],
+        "enemy list": [
+         14943,
+         4.5,
+         0.6
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_dungeon_1920x1080.png",
+       "state": "dungeon",
+       "size": "1920x1080",
+       "screen_percent": 14.9,
+       "middle_percent": 4.1,
+       "elements_px_screen_middle": {
+        "top card": [
+         93670,
+         4.5,
+         3.7
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         28684,
+         1.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         8640,
+         0.4,
+         0.0
+        ],
+        "enemy list": [
+         63323,
+         3.1,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_duel_640x360.png",
+       "state": "duel",
+       "size": "640x360",
+       "screen_percent": 31.2,
+       "middle_percent": 27.8,
+       "elements_px_screen_middle": {
+        "top card": [
+         10682,
+         4.6,
+         11.0
+        ],
+        "my pet card": [
+         16810,
+         7.3,
+         7.2
+        ],
+        "helpers": [
+         10776,
+         4.7,
+         0.2
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "wallet": [
+         3864,
+         1.7,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_duel_844x390.png",
+       "state": "duel",
+       "size": "844x390",
+       "screen_percent": 24.2,
+       "middle_percent": 14.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         11956,
+         3.6,
+         8.6
+        ],
+        "my pet card": [
+         16810,
+         5.1,
+         2.6
+        ],
+        "helpers": [
+         14416,
+         4.4,
+         0.0
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "wallet": [
+         3864,
+         1.2,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_duel_1920x1080.png",
+       "state": "duel",
+       "size": "1920x1080",
+       "screen_percent": 10.5,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         29988,
+         1.4,
+         0.0
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         28684,
+         1.4,
+         0.0
+        ],
+        "enemy list": [
+         43776,
+         2.1,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "A",
+     "name": "Top line",
+     "line": "One thin line at the very top, beside the Shop button. The middle is free.",
+     "pictures": [
+      {
+       "file": "img/bossbar_A_raidfull_640x360.png",
+       "state": "raidfull",
+       "size": "640x360",
+       "screen_percent": 35.9,
+       "middle_percent": 22.9,
+       "elements_px_screen_middle": {
+        "top card": [
+         18096,
+         7.9,
+         0.0
+        ],
+        "my pet card": [
+         17425,
+         7.6,
+         7.5
+        ],
+        "helpers": [
+         11920,
+         5.2,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         5.8
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_A_raidfull_844x390.png",
+       "state": "raidfull",
+       "size": "844x390",
+       "screen_percent": 30.2,
+       "middle_percent": 8.9,
+       "elements_px_screen_middle": {
+        "top card": [
+         28704,
+         8.7,
+         0.0
+        ],
+        "my pet card": [
+         17425,
+         5.3,
+         2.7
+        ],
+        "helpers": [
+         15284,
+         4.6,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_A_raidfull_1920x1080.png",
+       "state": "raidfull",
+       "size": "1920x1080",
+       "screen_percent": 12.3,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         32300,
+         1.6,
+         0.0
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         30270,
+         1.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_A_raid_640x360.png",
+       "state": "raid",
+       "size": "640x360",
+       "screen_percent": 29.1,
+       "middle_percent": 18.7,
+       "elements_px_screen_middle": {
+        "top card": [
+         18096,
+         7.9,
+         0.0
+        ],
+        "my pet card": [
+         16810,
+         7.3,
+         7.2
+        ],
+        "helpers": [
+         10776,
+         4.7,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5488,
+         2.4,
+         5.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_A_raid_844x390.png",
+       "state": "raid",
+       "size": "844x390",
+       "screen_percent": 25.6,
+       "middle_percent": 8.3,
+       "elements_px_screen_middle": {
+        "top card": [
+         28704,
+         8.7,
+         0.0
+        ],
+        "my pet card": [
+         16810,
+         5.1,
+         2.6
+        ],
+        "helpers": [
+         14416,
+         4.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_A_raid_1920x1080.png",
+       "state": "raid",
+       "size": "1920x1080",
+       "screen_percent": 9.3,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         32300,
+         1.6,
+         0.0
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         28684,
+         1.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_A_dungeon_640x360.png",
+       "state": "dungeon",
+       "size": "640x360",
+       "screen_percent": 34.4,
+       "middle_percent": 20.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         18096,
+         7.9,
+         0.0
+        ],
+        "my pet card": [
+         16810,
+         7.3,
+         7.2
+        ],
+        "helpers": [
+         10776,
+         4.7,
+         0.2
+        ],
+        "CHEER / BACK": [
+         2744,
+         1.2,
+         2.8
+        ],
+        "enemy list": [
+         14943,
+         6.5,
+         4.1
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_A_dungeon_844x390.png",
+       "state": "dungeon",
+       "size": "844x390",
+       "screen_percent": 29.3,
+       "middle_percent": 7.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         28704,
+         8.7,
+         0.0
+        ],
+        "my pet card": [
+         16810,
+         5.1,
+         2.6
+        ],
+        "helpers": [
+         14416,
+         4.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         2695,
+         0.8,
+         1.7
+        ],
+        "enemy list": [
+         14943,
+         4.5,
+         0.6
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_A_dungeon_1920x1080.png",
+       "state": "dungeon",
+       "size": "1920x1080",
+       "screen_percent": 12.0,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         32300,
+         1.6,
+         0.0
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         28684,
+         1.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         8640,
+         0.4,
+         0.0
+        ],
+        "enemy list": [
+         63323,
+         3.1,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_A_duel_640x360.png",
+       "state": "duel",
+       "size": "640x360",
+       "screen_percent": 29.4,
+       "middle_percent": 16.8,
+       "elements_px_screen_middle": {
+        "top card": [
+         6688,
+         2.9,
+         0.0
+        ],
+        "my pet card": [
+         16810,
+         7.3,
+         7.2
+        ],
+        "helpers": [
+         10776,
+         4.7,
+         0.2
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "wallet": [
+         3864,
+         1.7,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_A_duel_844x390.png",
+       "state": "duel",
+       "size": "844x390",
+       "screen_percent": 22.6,
+       "middle_percent": 5.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         6688,
+         2.0,
+         0.0
+        ],
+        "my pet card": [
+         16810,
+         5.1,
+         2.6
+        ],
+        "helpers": [
+         14416,
+         4.4,
+         0.0
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "wallet": [
+         3864,
+         1.2,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_A_duel_1920x1080.png",
+       "state": "duel",
+       "size": "1920x1080",
+       "screen_percent": 9.5,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         8786,
+         0.4,
+         0.0
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         28684,
+         1.4,
+         0.0
+        ],
+        "enemy list": [
+         43776,
+         2.1,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "B",
+     "name": "Corner card",
+     "line": "A small card in the top right corner. Leave is a button of its own at the top. On a phone the enemy list shows one enemy and '+3 more'.",
+     "pictures": [
+      {
+       "file": "img/bossbar_B_raidfull_640x360.png",
+       "state": "raidfull",
+       "size": "640x360",
+       "screen_percent": 32.2,
+       "middle_percent": 25.3,
+       "elements_px_screen_middle": {
+        "top card": [
+         15456,
+         6.7,
+         4.2
+        ],
+        "my pet card": [
+         17425,
+         7.6,
+         7.5
+        ],
+        "helpers": [
+         11920,
+         5.2,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         5.8
+        ],
+        "enemy list": [
+         7857,
+         3.4,
+         1.9
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_B_raidfull_844x390.png",
+       "state": "raidfull",
+       "size": "844x390",
+       "screen_percent": 24.4,
+       "middle_percent": 9.5,
+       "elements_px_screen_middle": {
+        "top card": [
+         15456,
+         4.7,
+         0.8
+        ],
+        "my pet card": [
+         17425,
+         5.3,
+         2.7
+        ],
+        "helpers": [
+         15284,
+         4.6,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "enemy list": [
+         7857,
+         2.4,
+         0.3
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_B_raidfull_1920x1080.png",
+       "state": "raidfull",
+       "size": "1920x1080",
+       "screen_percent": 12.2,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         29376,
+         1.4,
+         0.0
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         30270,
+         1.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_B_raid_640x360.png",
+       "state": "raid",
+       "size": "640x360",
+       "screen_percent": 28.0,
+       "middle_percent": 23.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         15456,
+         6.7,
+         4.2
+        ],
+        "my pet card": [
+         16810,
+         7.3,
+         7.2
+        ],
+        "helpers": [
+         10776,
+         4.7,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5488,
+         2.4,
+         5.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_B_raid_844x390.png",
+       "state": "raid",
+       "size": "844x390",
+       "screen_percent": 21.6,
+       "middle_percent": 9.1,
+       "elements_px_screen_middle": {
+        "top card": [
+         15456,
+         4.7,
+         0.8
+        ],
+        "my pet card": [
+         16810,
+         5.1,
+         2.6
+        ],
+        "helpers": [
+         14416,
+         4.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_B_raid_1920x1080.png",
+       "state": "raid",
+       "size": "1920x1080",
+       "screen_percent": 9.2,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         29376,
+         1.4,
+         0.0
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         28684,
+         1.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "C",
+     "name": "Slim bar",
+     "line": "The same place as today, but only two thin rows.",
+     "pictures": [
+      {
+       "file": "img/bossbar_C_raidfull_640x360.png",
+       "state": "raidfull",
+       "size": "640x360",
+       "screen_percent": 34.3,
+       "middle_percent": 37.9,
+       "elements_px_screen_middle": {
+        "top card": [
+         14520,
+         6.3,
+         15.0
+        ],
+        "my pet card": [
+         17425,
+         7.6,
+         7.5
+        ],
+        "helpers": [
+         11920,
+         5.2,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         5.8
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_C_raidfull_844x390.png",
+       "state": "raidfull",
+       "size": "844x390",
+       "screen_percent": 29.6,
+       "middle_percent": 28.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         26796,
+         8.1,
+         19.3
+        ],
+        "my pet card": [
+         17425,
+         5.3,
+         2.7
+        ],
+        "helpers": [
+         15284,
+         4.6,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_C_raidfull_1920x1080.png",
+       "state": "raidfull",
+       "size": "1920x1080",
+       "screen_percent": 13.0,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         46512,
+         2.2,
+         0.0
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         30270,
+         1.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_C_raid_640x360.png",
+       "state": "raid",
+       "size": "640x360",
+       "screen_percent": 27.6,
+       "middle_percent": 33.8,
+       "elements_px_screen_middle": {
+        "top card": [
+         14520,
+         6.3,
+         15.0
+        ],
+        "my pet card": [
+         16810,
+         7.3,
+         7.2
+        ],
+        "helpers": [
+         10776,
+         4.7,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5488,
+         2.4,
+         5.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_C_raid_844x390.png",
+       "state": "raid",
+       "size": "844x390",
+       "screen_percent": 25.0,
+       "middle_percent": 27.6,
+       "elements_px_screen_middle": {
+        "top card": [
+         26796,
+         8.1,
+         19.3
+        ],
+        "my pet card": [
+         16810,
+         5.1,
+         2.6
+        ],
+        "helpers": [
+         14416,
+         4.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_C_raid_1920x1080.png",
+       "state": "raid",
+       "size": "1920x1080",
+       "screen_percent": 10.0,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         46512,
+         2.2,
+         0.0
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         28684,
+         1.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "mypets",
+   "title": "My pet and my two helpers in a fight",
+   "question": "How small should my own pets' part be?",
+   "designer_pick": "A",
+   "sheets": [
+    {
+     "file": "img/sheet_mypets_raidfull_640x360.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "640x360"
+    },
+    {
+     "file": "img/sheet_mypets_raidfull_844x390.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "844x390"
+    },
+    {
+     "file": "img/sheet_mypets_raidfull_1920x1080.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "1920x1080"
+    },
+    {
+     "file": "img/sheet_mypets_raid_640x360.png",
+     "state": "raid",
+     "state_words": "Raid, at the start",
+     "size": "640x360"
+    },
+    {
+     "file": "img/sheet_mypets_raid_844x390.png",
+     "state": "raid",
+     "state_words": "Raid, at the start",
+     "size": "844x390"
+    },
+    {
+     "file": "img/sheet_mypets_raid_1920x1080.png",
+     "state": "raid",
+     "state_words": "Raid, at the start",
+     "size": "1920x1080"
+    }
+   ],
+   "options": [
+    {
+     "id": "today",
+     "name": "Today",
+     "line": "A big card with two bars, and wide helper rows.",
+     "pictures": [
+      {
+       "file": "img/bossbar_today_raidfull_640x360.png",
+       "state": "raidfull",
+       "size": "640x360",
+       "screen_percent": 46.3,
+       "middle_percent": 66.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         42074,
+         18.3,
+         43.5
+        ],
+        "my pet card": [
+         17425,
+         7.6,
+         7.5
+        ],
+        "helpers": [
+         11920,
+         5.2,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         5.8
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_667x375.png",
+       "state": "raidfull",
+       "size": "667x375",
+       "screen_percent": 45.2,
+       "middle_percent": 64.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         46002,
+         18.4,
+         43.6
+        ],
+        "my pet card": [
+         17425,
+         7.0,
+         6.4
+        ],
+        "helpers": [
+         13464,
+         5.4,
+         0.5
+        ],
+        "CHEER / BACK": [
+         5488,
+         2.2,
+         5.2
+        ],
+        "enemy list": [
+         13671,
+         5.5,
+         3.1
+        ],
+        "action keys": [
+         11666,
+         4.7,
+         5.4
+        ],
+        "Shop pill": [
+         5304,
+         2.1,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_780x360.png",
+       "state": "raidfull",
+       "size": "780x360",
+       "screen_percent": 41.9,
+       "middle_percent": 55.5,
+       "elements_px_screen_middle": {
+        "top card": [
+         48688,
+         17.3,
+         41.3
+        ],
+        "my pet card": [
+         17425,
+         6.2,
+         4.1
+        ],
+        "helpers": [
+         13500,
+         4.8,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5500,
+         2.0,
+         4.7
+        ],
+        "enemy list": [
+         13671,
+         4.9,
+         1.4
+        ],
+        "action keys": [
+         13564,
+         4.8,
+         4.0
+        ],
+        "Shop pill": [
+         5304,
+         1.9,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_844x390.png",
+       "state": "raidfull",
+       "size": "844x390",
+       "screen_percent": 38.2,
+       "middle_percent": 48.5,
+       "elements_px_screen_middle": {
+        "top card": [
+         54944,
+         16.7,
+         39.6
+        ],
+        "my pet card": [
+         17425,
+         5.3,
+         2.7
+        ],
+        "helpers": [
+         15284,
+         4.6,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_1280x720.png",
+       "state": "raidfull",
+       "size": "1280x720",
+       "screen_percent": 23.6,
+       "middle_percent": 16.1,
+       "elements_px_screen_middle": {
+        "top card": [
+         73272,
+         8.0,
+         13.3
+        ],
+        "my pet card": [
+         30888,
+         3.4,
+         2.0
+        ],
+        "helpers": [
+         20301,
+         2.2,
+         0.8
+        ],
+        "CHEER / BACK": [
+         10332,
+         1.1,
+         0.0
+        ],
+        "enemy list": [
+         37422,
+         4.1,
+         0.0
+        ],
+        "action keys": [
+         20994,
+         2.3,
+         0.0
+        ],
+        "wallet": [
+         4002,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         10888,
+         1.2,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         1.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_1920x1080.png",
+       "state": "raidfull",
+       "size": "1920x1080",
+       "screen_percent": 16.3,
+       "middle_percent": 6.6,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         30270,
+         1.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raid_640x360.png",
+       "state": "raid",
+       "size": "640x360",
+       "screen_percent": 36.5,
+       "middle_percent": 55.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         35098,
+         15.2,
+         36.3
+        ],
+        "my pet card": [
+         16810,
+         7.3,
+         7.2
+        ],
+        "helpers": [
+         10776,
+         4.7,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5488,
+         2.4,
+         5.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raid_844x390.png",
+       "state": "raid",
+       "size": "844x390",
+       "screen_percent": 31.0,
+       "middle_percent": 41.8,
+       "elements_px_screen_middle": {
+        "top card": [
+         46460,
+         14.1,
+         33.5
+        ],
+        "my pet card": [
+         16810,
+         5.1,
+         2.6
+        ],
+        "helpers": [
+         14416,
+         4.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raid_1920x1080.png",
+       "state": "raid",
+       "size": "1920x1080",
+       "screen_percent": 13.4,
+       "middle_percent": 6.6,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         28684,
+         1.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "A",
+     "name": "Small card + keys",
+     "line": "Name, hearts and health only. Helpers, Swap, Cheer and Back are square buttons.",
+     "pictures": [
+      {
+       "file": "img/mypets_A_raidfull_640x360.png",
+       "state": "raidfull",
+       "size": "640x360",
+       "screen_percent": 41.3,
+       "middle_percent": 60.5,
+       "elements_px_screen_middle": {
+        "top card": [
+         42074,
+         18.3,
+         43.5
+        ],
+        "my pet card": [
+         8736,
+         3.8,
+         3.0
+        ],
+        "helpers": [
+         9216,
+         4.0,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         4.5
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_A_raidfull_844x390.png",
+       "state": "raidfull",
+       "size": "844x390",
+       "screen_percent": 33.7,
+       "middle_percent": 43.3,
+       "elements_px_screen_middle": {
+        "top card": [
+         54944,
+         16.7,
+         39.6
+        ],
+        "my pet card": [
+         8736,
+         2.7,
+         0.7
+        ],
+        "helpers": [
+         9216,
+         2.8,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         1.7,
+         0.2
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_A_raidfull_1920x1080.png",
+       "state": "raidfull",
+       "size": "1920x1080",
+       "screen_percent": 15.4,
+       "middle_percent": 6.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "my pet card": [
+         34368,
+         1.7,
+         0.0
+        ],
+        "helpers": [
+         26994,
+         1.3,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_A_raid_640x360.png",
+       "state": "raid",
+       "size": "640x360",
+       "screen_percent": 32.4,
+       "middle_percent": 49.6,
+       "elements_px_screen_middle": {
+        "top card": [
+         35098,
+         15.2,
+         36.3
+        ],
+        "my pet card": [
+         8736,
+         3.8,
+         3.0
+        ],
+        "helpers": [
+         9216,
+         4.0,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         4.5
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_A_raid_844x390.png",
+       "state": "raid",
+       "size": "844x390",
+       "screen_percent": 27.0,
+       "middle_percent": 36.7,
+       "elements_px_screen_middle": {
+        "top card": [
+         46460,
+         14.1,
+         33.5
+        ],
+        "my pet card": [
+         8736,
+         2.7,
+         0.7
+        ],
+        "helpers": [
+         9216,
+         2.8,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         1.7,
+         0.2
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_A_raid_1920x1080.png",
+       "state": "raid",
+       "size": "1920x1080",
+       "screen_percent": 12.5,
+       "middle_percent": 6.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "my pet card": [
+         34368,
+         1.7,
+         0.0
+        ],
+        "helpers": [
+         25408,
+         1.2,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "B",
+     "name": "Tiles",
+     "line": "No card: one small tile for my pet, two tiles for the helpers. Hold a helper to swap.",
+     "pictures": [
+      {
+       "file": "img/mypets_B_raidfull_640x360.png",
+       "state": "raidfull",
+       "size": "640x360",
+       "screen_percent": 38.2,
+       "middle_percent": 57.3,
+       "elements_px_screen_middle": {
+        "top card": [
+         42074,
+         18.3,
+         43.5
+        ],
+        "my pet card": [
+         6104,
+         2.6,
+         0.0
+        ],
+        "helpers": [
+         4608,
+         2.0,
+         4.4
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         0.0
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_B_raidfull_844x390.png",
+       "state": "raidfull",
+       "size": "844x390",
+       "screen_percent": 31.5,
+       "middle_percent": 44.1,
+       "elements_px_screen_middle": {
+        "top card": [
+         54944,
+         16.7,
+         39.6
+        ],
+        "my pet card": [
+         6104,
+         1.9,
+         0.0
+        ],
+        "helpers": [
+         4608,
+         1.4,
+         1.7
+        ],
+        "CHEER / BACK": [
+         5600,
+         1.7,
+         0.0
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_B_raidfull_1920x1080.png",
+       "state": "raidfull",
+       "size": "1920x1080",
+       "screen_percent": 13.6,
+       "middle_percent": 6.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "my pet card": [
+         13376,
+         0.6,
+         0.0
+        ],
+        "helpers": [
+         10312,
+         0.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_B_raid_640x360.png",
+       "state": "raid",
+       "size": "640x360",
+       "screen_percent": 29.2,
+       "middle_percent": 46.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         35098,
+         15.2,
+         36.3
+        ],
+        "my pet card": [
+         6104,
+         2.6,
+         0.0
+        ],
+        "helpers": [
+         4608,
+         2.0,
+         4.4
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         0.0
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_B_raid_844x390.png",
+       "state": "raid",
+       "size": "844x390",
+       "screen_percent": 24.8,
+       "middle_percent": 37.5,
+       "elements_px_screen_middle": {
+        "top card": [
+         46460,
+         14.1,
+         33.5
+        ],
+        "my pet card": [
+         6104,
+         1.9,
+         0.0
+        ],
+        "helpers": [
+         4608,
+         1.4,
+         1.7
+        ],
+        "CHEER / BACK": [
+         5600,
+         1.7,
+         0.0
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_B_raid_1920x1080.png",
+       "state": "raid",
+       "size": "1920x1080",
+       "screen_percent": 10.8,
+       "middle_percent": 6.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "my pet card": [
+         13376,
+         0.6,
+         0.0
+        ],
+        "helpers": [
+         10312,
+         0.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "C",
+     "name": "Bar at the foot",
+     "line": "My pet's health is a thin bar at the bottom. The helpers are two tiles at the top left.",
+     "pictures": [
+      {
+       "file": "img/mypets_C_raidfull_640x360.png",
+       "state": "raidfull",
+       "size": "640x360",
+       "screen_percent": 39.1,
+       "middle_percent": 54.6,
+       "elements_px_screen_middle": {
+        "top card": [
+         42074,
+         18.3,
+         43.5
+        ],
+        "helpers": [
+         4608,
+         2.0,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         0.0
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "foot bar": [
+         8092,
+         3.5,
+         1.7
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_C_raidfull_844x390.png",
+       "state": "raidfull",
+       "size": "844x390",
+       "screen_percent": 32.1,
+       "middle_percent": 42.9,
+       "elements_px_screen_middle": {
+        "top card": [
+         54944,
+         16.7,
+         39.6
+        ],
+        "helpers": [
+         4608,
+         1.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         1.7,
+         0.0
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "foot bar": [
+         8092,
+         2.5,
+         0.5
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_C_raidfull_1920x1080.png",
+       "state": "raidfull",
+       "size": "1920x1080",
+       "screen_percent": 13.8,
+       "middle_percent": 6.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "helpers": [
+         10312,
+         0.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "foot bar": [
+         16212,
+         0.8,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_C_raid_640x360.png",
+       "state": "raid",
+       "size": "640x360",
+       "screen_percent": 30.1,
+       "middle_percent": 43.7,
+       "elements_px_screen_middle": {
+        "top card": [
+         35098,
+         15.2,
+         36.3
+        ],
+        "helpers": [
+         4608,
+         2.0,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         0.0
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "foot bar": [
+         8092,
+         3.5,
+         1.7
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_C_raid_844x390.png",
+       "state": "raid",
+       "size": "844x390",
+       "screen_percent": 25.4,
+       "middle_percent": 36.3,
+       "elements_px_screen_middle": {
+        "top card": [
+         46460,
+         14.1,
+         33.5
+        ],
+        "helpers": [
+         4608,
+         1.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         1.7,
+         0.0
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "foot bar": [
+         8092,
+         2.5,
+         0.5
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/mypets_C_raid_1920x1080.png",
+       "state": "raid",
+       "size": "1920x1080",
+       "screen_percent": 10.9,
+       "middle_percent": 6.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "helpers": [
+         10312,
+         0.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "foot bar": [
+         16212,
+         0.8,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "walking",
+   "title": "The screen when you walk around",
+   "question": "What should stay when nothing happens?",
+   "designer_pick": "A",
+   "sheets": [
+    {
+     "file": "img/sheet_walking_goal_640x360.png",
+     "state": "goal",
+     "state_words": "Walking with a goal",
+     "size": "640x360"
+    },
+    {
+     "file": "img/sheet_walking_goal_844x390.png",
+     "state": "goal",
+     "state_words": "Walking with a goal",
+     "size": "844x390"
+    },
+    {
+     "file": "img/sheet_walking_goal_1920x1080.png",
+     "state": "goal",
+     "state_words": "Walking with a goal",
+     "size": "1920x1080"
+    },
+    {
+     "file": "img/sheet_walking_lobby_640x360.png",
+     "state": "lobby",
+     "state_words": "Walking",
+     "size": "640x360"
+    },
+    {
+     "file": "img/sheet_walking_lobby_667x375.png",
+     "state": "lobby",
+     "state_words": "Walking",
+     "size": "667x375"
+    },
+    {
+     "file": "img/sheet_walking_lobby_780x360.png",
+     "state": "lobby",
+     "state_words": "Walking",
+     "size": "780x360"
+    },
+    {
+     "file": "img/sheet_walking_lobby_844x390.png",
+     "state": "lobby",
+     "state_words": "Walking",
+     "size": "844x390"
+    },
+    {
+     "file": "img/sheet_walking_lobby_1280x720.png",
+     "state": "lobby",
+     "state_words": "Walking",
+     "size": "1280x720"
+    },
+    {
+     "file": "img/sheet_walking_lobby_1920x1080.png",
+     "state": "lobby",
+     "state_words": "Walking",
+     "size": "1920x1080"
+    }
+   ],
+   "options": [
+    {
+     "id": "today",
+     "name": "Today",
+     "line": "The health card is always there, and the goal is a wide strip.",
+     "pictures": [
+      {
+       "file": "img/walking_today_goal_640x360.png",
+       "state": "goal",
+       "size": "640x360",
+       "screen_percent": 31.9,
+       "middle_percent": 34.2,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "name + health": [
+         16484,
+         7.2,
+         8.4
+        ],
+        "wallet": [
+         4002,
+         1.7,
+         0.8
+        ],
+        "Gift": [
+         2304,
+         1.0,
+         0.0
+        ],
+        "menu tiles": [
+         13312,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         7696,
+         3.3,
+         0.1
+        ],
+        "goal strip": [
+         20410,
+         8.9,
+         21.1
+        ]
+       }
+      },
+      {
+       "file": "img/walking_today_goal_844x390.png",
+       "state": "goal",
+       "size": "844x390",
+       "screen_percent": 22.6,
+       "middle_percent": 18.8,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "name + health": [
+         17056,
+         5.2,
+         5.2
+        ],
+        "wallet": [
+         4002,
+         1.2,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.7,
+         0.0
+        ],
+        "menu tiles": [
+         10938,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         2.3,
+         0.0
+        ],
+        "goal strip": [
+         23140,
+         7.0,
+         13.2
+        ]
+       }
+      },
+      {
+       "file": "img/walking_today_goal_1920x1080.png",
+       "state": "goal",
+       "size": "1920x1080",
+       "screen_percent": 10.8,
+       "middle_percent": 3.6,
+       "elements_px_screen_middle": {
+        "name + health": [
+         51695,
+         2.5,
+         2.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "Gift": [
+         3844,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         13508,
+         0.7,
+         0.0
+        ],
+        "goal strip": [
+         130930,
+         6.3,
+         1.7
+        ]
+       }
+      },
+      {
+       "file": "img/walking_today_lobby_640x360.png",
+       "state": "lobby",
+       "size": "640x360",
+       "screen_percent": 23.0,
+       "middle_percent": 13.1,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "name + health": [
+         16484,
+         7.2,
+         8.4
+        ],
+        "wallet": [
+         4002,
+         1.7,
+         0.8
+        ],
+        "Gift": [
+         2304,
+         1.0,
+         0.0
+        ],
+        "menu tiles": [
+         13312,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         7696,
+         3.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/walking_today_lobby_667x375.png",
+       "state": "lobby",
+       "size": "667x375",
+       "screen_percent": 21.4,
+       "middle_percent": 10.8,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         3.7,
+         1.5
+        ],
+        "name + health": [
+         17056,
+         6.8,
+         7.5
+        ],
+        "wallet": [
+         4002,
+         1.6,
+         0.6
+        ],
+        "Gift": [
+         2304,
+         0.9,
+         0.0
+        ],
+        "menu tiles": [
+         13312,
+         5.3,
+         1.2
+        ],
+        "Shop pill": [
+         7696,
+         3.1,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walking_today_lobby_780x360.png",
+       "state": "lobby",
+       "size": "780x360",
+       "screen_percent": 19.1,
+       "middle_percent": 8.2,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         3.3,
+         0.8
+        ],
+        "name + health": [
+         17056,
+         6.1,
+         7.3
+        ],
+        "wallet": [
+         4002,
+         1.4,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.8,
+         0.0
+        ],
+        "menu tiles": [
+         13312,
+         4.7,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         2.7,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/walking_today_lobby_844x390.png",
+       "state": "lobby",
+       "size": "844x390",
+       "screen_percent": 15.6,
+       "middle_percent": 5.6,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "name + health": [
+         17056,
+         5.2,
+         5.2
+        ],
+        "wallet": [
+         4002,
+         1.2,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.7,
+         0.0
+        ],
+        "menu tiles": [
+         10938,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         2.3,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walking_today_lobby_1280x720.png",
+       "state": "lobby",
+       "size": "1280x720",
+       "screen_percent": 6.9,
+       "middle_percent": 4.9,
+       "elements_px_screen_middle": {
+        "name + health": [
+         33050,
+         3.6,
+         4.9
+        ],
+        "wallet": [
+         4002,
+         0.4,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         10888,
+         1.2,
+         0.0
+        ],
+        "Shop pill": [
+         13508,
+         1.5,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walking_today_lobby_1920x1080.png",
+       "state": "lobby",
+       "size": "1920x1080",
+       "screen_percent": 4.5,
+       "middle_percent": 2.0,
+       "elements_px_screen_middle": {
+        "name + health": [
+         51695,
+         2.5,
+         2.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "Gift": [
+         3844,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         13508,
+         0.7,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "A",
+     "name": "Hide when full",
+     "line": "The health card shows only when you are hurt or tired. The goal folds to a small Nimbus tile; tap it to read.",
+     "pictures": [
+      {
+       "file": "img/walking_A_goal_640x360.png",
+       "state": "goal",
+       "size": "640x360",
+       "screen_percent": 17.4,
+       "middle_percent": 8.4,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "wallet": [
+         4002,
+         1.7,
+         0.8
+        ],
+        "Gift": [
+         2304,
+         1.0,
+         0.0
+        ],
+        "menu tiles": [
+         13312,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         7696,
+         3.3,
+         0.1
+        ],
+        "goal strip": [
+         3600,
+         1.6,
+         3.7
+        ]
+       }
+      },
+      {
+       "file": "img/walking_A_goal_844x390.png",
+       "state": "goal",
+       "size": "844x390",
+       "screen_percent": 11.5,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "wallet": [
+         4002,
+         1.2,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.7,
+         0.0
+        ],
+        "menu tiles": [
+         10938,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         2.3,
+         0.0
+        ],
+        "goal strip": [
+         3600,
+         1.1,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walking_A_goal_1920x1080.png",
+       "state": "goal",
+       "size": "1920x1080",
+       "screen_percent": 8.3,
+       "middle_percent": 1.7,
+       "elements_px_screen_middle": {
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "Gift": [
+         3844,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         13508,
+         0.7,
+         0.0
+        ],
+        "goal strip": [
+         130930,
+         6.3,
+         1.7
+        ]
+       }
+      },
+      {
+       "file": "img/walking_A_lobby_640x360.png",
+       "state": "lobby",
+       "size": "640x360",
+       "screen_percent": 15.9,
+       "middle_percent": 4.7,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "wallet": [
+         4002,
+         1.7,
+         0.8
+        ],
+        "Gift": [
+         2304,
+         1.0,
+         0.0
+        ],
+        "menu tiles": [
+         13312,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         7696,
+         3.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/walking_A_lobby_667x375.png",
+       "state": "lobby",
+       "size": "667x375",
+       "screen_percent": 14.6,
+       "middle_percent": 3.3,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         3.7,
+         1.5
+        ],
+        "wallet": [
+         4002,
+         1.6,
+         0.6
+        ],
+        "Gift": [
+         2304,
+         0.9,
+         0.0
+        ],
+        "menu tiles": [
+         13312,
+         5.3,
+         1.2
+        ],
+        "Shop pill": [
+         7696,
+         3.1,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walking_A_lobby_780x360.png",
+       "state": "lobby",
+       "size": "780x360",
+       "screen_percent": 13.0,
+       "middle_percent": 0.9,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         3.3,
+         0.8
+        ],
+        "wallet": [
+         4002,
+         1.4,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.8,
+         0.0
+        ],
+        "menu tiles": [
+         13312,
+         4.7,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         2.7,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/walking_A_lobby_844x390.png",
+       "state": "lobby",
+       "size": "844x390",
+       "screen_percent": 10.4,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "wallet": [
+         4002,
+         1.2,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.7,
+         0.0
+        ],
+        "menu tiles": [
+         10938,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         2.3,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walking_A_lobby_1280x720.png",
+       "state": "lobby",
+       "size": "1280x720",
+       "screen_percent": 3.3,
+       "middle_percent": 0.0,
+       "elements_px_screen_middle": {
+        "wallet": [
+         4002,
+         0.4,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         10888,
+         1.2,
+         0.0
+        ],
+        "Shop pill": [
+         13508,
+         1.5,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walking_A_lobby_1920x1080.png",
+       "state": "lobby",
+       "size": "1920x1080",
+       "screen_percent": 2.0,
+       "middle_percent": 0.0,
+       "elements_px_screen_middle": {
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "Gift": [
+         3844,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         13508,
+         0.7,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "B",
+     "name": "Always thin",
+     "line": "One thin health line stays at the foot. The goal is one thin line.",
+     "pictures": [
+      {
+       "file": "img/walking_B_goal_640x360.png",
+       "state": "goal",
+       "size": "640x360",
+       "screen_percent": 22.9,
+       "middle_percent": 14.8,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "foot bar": [
+         8092,
+         3.5,
+         1.7
+        ],
+        "wallet": [
+         4002,
+         1.7,
+         0.8
+        ],
+        "Gift": [
+         2304,
+         1.0,
+         0.0
+        ],
+        "menu tiles": [
+         13312,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         7696,
+         3.3,
+         0.1
+        ],
+        "goal strip": [
+         8132,
+         3.5,
+         8.4
+        ]
+       }
+      },
+      {
+       "file": "img/walking_B_goal_844x390.png",
+       "state": "goal",
+       "size": "844x390",
+       "screen_percent": 15.3,
+       "middle_percent": 4.7,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "foot bar": [
+         8092,
+         2.5,
+         0.5
+        ],
+        "wallet": [
+         4002,
+         1.2,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.7,
+         0.0
+        ],
+        "menu tiles": [
+         10938,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         2.3,
+         0.0
+        ],
+        "goal strip": [
+         8132,
+         2.5,
+         3.8
+        ]
+       }
+      },
+      {
+       "file": "img/walking_B_goal_1920x1080.png",
+       "state": "goal",
+       "size": "1920x1080",
+       "screen_percent": 9.0,
+       "middle_percent": 1.7,
+       "elements_px_screen_middle": {
+        "foot bar": [
+         15372,
+         0.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "Gift": [
+         3844,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         13508,
+         0.7,
+         0.0
+        ],
+        "goal strip": [
+         130930,
+         6.3,
+         1.7
+        ]
+       }
+      },
+      {
+       "file": "img/walking_B_lobby_640x360.png",
+       "state": "lobby",
+       "size": "640x360",
+       "screen_percent": 19.4,
+       "middle_percent": 6.4,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "foot bar": [
+         8092,
+         3.5,
+         1.7
+        ],
+        "wallet": [
+         4002,
+         1.7,
+         0.8
+        ],
+        "Gift": [
+         2304,
+         1.0,
+         0.0
+        ],
+        "menu tiles": [
+         13312,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         7696,
+         3.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/walking_B_lobby_844x390.png",
+       "state": "lobby",
+       "size": "844x390",
+       "screen_percent": 12.9,
+       "middle_percent": 0.9,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "foot bar": [
+         8092,
+         2.5,
+         0.5
+        ],
+        "wallet": [
+         4002,
+         1.2,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.7,
+         0.0
+        ],
+        "menu tiles": [
+         10938,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         2.3,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walking_B_lobby_1920x1080.png",
+       "state": "lobby",
+       "size": "1920x1080",
+       "screen_percent": 2.7,
+       "middle_percent": 0.0,
+       "elements_px_screen_middle": {
+        "foot bar": [
+         15372,
+         0.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "Gift": [
+         3844,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         13508,
+         0.7,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "C",
+     "name": "Clear walk",
+     "line": "As A, and the menu folds to a small tab and the money goes to the top.",
+     "pictures": [
+      {
+       "file": "img/walking_C_goal_640x360.png",
+       "state": "goal",
+       "size": "640x360",
+       "screen_percent": 11.7,
+       "middle_percent": 2.1,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "wallet": [
+         2754,
+         1.2,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         1.0,
+         0.0
+        ],
+        "menu tiles": [
+         1272,
+         0.6,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         3.3,
+         0.1
+        ],
+        "goal strip": [
+         3600,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walking_C_goal_844x390.png",
+       "state": "goal",
+       "size": "844x390",
+       "screen_percent": 8.1,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "wallet": [
+         2754,
+         0.8,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.7,
+         0.0
+        ],
+        "menu tiles": [
+         1056,
+         0.3,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         2.3,
+         0.0
+        ],
+        "goal strip": [
+         3600,
+         1.1,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walking_C_goal_1920x1080.png",
+       "state": "goal",
+       "size": "1920x1080",
+       "screen_percent": 8.1,
+       "middle_percent": 1.7,
+       "elements_px_screen_middle": {
+        "wallet": [
+         3230,
+         0.2,
+         0.0
+        ],
+        "Gift": [
+         3844,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         13508,
+         0.7,
+         0.0
+        ],
+        "goal strip": [
+         130930,
+         6.3,
+         1.7
+        ]
+       }
+      },
+      {
+       "file": "img/walking_C_lobby_640x360.png",
+       "state": "lobby",
+       "size": "640x360",
+       "screen_percent": 10.1,
+       "middle_percent": 2.1,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "wallet": [
+         2754,
+         1.2,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         1.0,
+         0.0
+        ],
+        "menu tiles": [
+         1272,
+         0.6,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         3.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/walking_C_lobby_844x390.png",
+       "state": "lobby",
+       "size": "844x390",
+       "screen_percent": 7.0,
+       "middle_percent": 0.4,
+       "elements_px_screen_middle": {
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "wallet": [
+         2754,
+         0.8,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.7,
+         0.0
+        ],
+        "menu tiles": [
+         1056,
+         0.3,
+         0.0
+        ],
+        "Shop pill": [
+         7696,
+         2.3,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walking_C_lobby_1920x1080.png",
+       "state": "lobby",
+       "size": "1920x1080",
+       "screen_percent": 1.8,
+       "middle_percent": 0.0,
+       "elements_px_screen_middle": {
+        "wallet": [
+         3230,
+         0.2,
+         0.0
+        ],
+        "Gift": [
+         3844,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         13508,
+         0.7,
+         0.0
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "obby",
+   "title": "The card in an obby match",
+   "question": "Where should the obby card go?",
+   "designer_pick": "A",
+   "sheets": [
+    {
+     "file": "img/sheet_obby_match_640x360.png",
+     "state": "match",
+     "state_words": "Obby, 3 players",
+     "size": "640x360"
+    },
+    {
+     "file": "img/sheet_obby_match_667x375.png",
+     "state": "match",
+     "state_words": "Obby, 3 players",
+     "size": "667x375"
+    },
+    {
+     "file": "img/sheet_obby_match_780x360.png",
+     "state": "match",
+     "state_words": "Obby, 3 players",
+     "size": "780x360"
+    },
+    {
+     "file": "img/sheet_obby_match_844x390.png",
+     "state": "match",
+     "state_words": "Obby, 3 players",
+     "size": "844x390"
+    },
+    {
+     "file": "img/sheet_obby_match_1280x720.png",
+     "state": "match",
+     "state_words": "Obby, 3 players",
+     "size": "1280x720"
+    },
+    {
+     "file": "img/sheet_obby_match_1920x1080.png",
+     "state": "match",
+     "state_words": "Obby, 3 players",
+     "size": "1920x1080"
+    },
+    {
+     "file": "img/sheet_obby_matchfull_640x360.png",
+     "state": "matchfull",
+     "state_words": "Obby, 4 players",
+     "size": "640x360"
+    },
+    {
+     "file": "img/sheet_obby_matchfull_844x390.png",
+     "state": "matchfull",
+     "state_words": "Obby, 4 players",
+     "size": "844x390"
+    },
+    {
+     "file": "img/sheet_obby_matchfull_1920x1080.png",
+     "state": "matchfull",
+     "state_words": "Obby, 4 players",
+     "size": "1920x1080"
+    }
+   ],
+   "options": [
+    {
+     "id": "today",
+     "name": "Today",
+     "line": "A big card in the middle. It is the biggest blocker in the game on a small phone.",
+     "pictures": [
+      {
+       "file": "img/obby_today_match_640x360.png",
+       "state": "match",
+       "size": "640x360",
+       "screen_percent": 42.9,
+       "middle_percent": 68.6,
+       "elements_px_screen_middle": {
+        "obby card": [
+         56727,
+         24.6,
+         58.6
+        ],
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "name + health": [
+         14300,
+         6.2,
+         6.2
+        ],
+        "menu tiles": [
+         13258,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/obby_today_match_667x375.png",
+       "state": "match",
+       "size": "667x375",
+       "screen_percent": 40.6,
+       "middle_percent": 64.0,
+       "elements_px_screen_middle": {
+        "obby card": [
+         56727,
+         22.7,
+         53.8
+        ],
+        "action keys": [
+         9280,
+         3.7,
+         1.5
+        ],
+        "name + health": [
+         17056,
+         6.8,
+         7.5
+        ],
+        "menu tiles": [
+         13258,
+         5.3,
+         1.2
+        ],
+        "Shop pill": [
+         5304,
+         2.1,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_today_match_780x360.png",
+       "state": "match",
+       "size": "780x360",
+       "screen_percent": 37.4,
+       "middle_percent": 55.7,
+       "elements_px_screen_middle": {
+        "obby card": [
+         56727,
+         20.2,
+         48.1
+        ],
+        "action keys": [
+         9280,
+         3.3,
+         0.8
+        ],
+        "name + health": [
+         14872,
+         5.3,
+         5.4
+        ],
+        "wallet": [
+         5452,
+         1.9,
+         1.2
+        ],
+        "menu tiles": [
+         13258,
+         4.7,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         1.9,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/obby_today_match_844x390.png",
+       "state": "match",
+       "size": "844x390",
+       "screen_percent": 33.2,
+       "middle_percent": 39.5,
+       "elements_px_screen_middle": {
+        "obby card": [
+         63558,
+         19.3,
+         34.7
+        ],
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "name + health": [
+         14872,
+         4.5,
+         3.7
+        ],
+        "wallet": [
+         5452,
+         1.7,
+         0.8
+        ],
+        "menu tiles": [
+         10857,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_today_match_1280x720.png",
+       "state": "match",
+       "size": "1280x720",
+       "screen_percent": 14.5,
+       "middle_percent": 11.5,
+       "elements_px_screen_middle": {
+        "obby card": [
+         75168,
+         8.2,
+         6.6
+        ],
+        "name + health": [
+         33050,
+         3.6,
+         4.9
+        ],
+        "wallet": [
+         5452,
+         0.6,
+         0.0
+        ],
+        "menu tiles": [
+         10728,
+         1.2,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         1.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_today_match_1920x1080.png",
+       "state": "match",
+       "size": "1920x1080",
+       "screen_percent": 9.9,
+       "middle_percent": 4.4,
+       "elements_px_screen_middle": {
+        "obby card": [
+         117180,
+         5.7,
+         2.4
+        ],
+        "name + health": [
+         51695,
+         2.5,
+         2.0
+        ],
+        "wallet": [
+         8968,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         17260,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_today_matchfull_640x360.png",
+       "state": "matchfull",
+       "size": "640x360",
+       "screen_percent": 42.9,
+       "middle_percent": 68.6,
+       "elements_px_screen_middle": {
+        "obby card": [
+         56727,
+         24.6,
+         58.6
+        ],
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "name + health": [
+         14300,
+         6.2,
+         6.2
+        ],
+        "menu tiles": [
+         13258,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/obby_today_matchfull_844x390.png",
+       "state": "matchfull",
+       "size": "844x390",
+       "screen_percent": 33.2,
+       "middle_percent": 39.5,
+       "elements_px_screen_middle": {
+        "obby card": [
+         63558,
+         19.3,
+         34.7
+        ],
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "name + health": [
+         14872,
+         4.5,
+         3.7
+        ],
+        "wallet": [
+         5452,
+         1.7,
+         0.8
+        ],
+        "menu tiles": [
+         10857,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_today_matchfull_1920x1080.png",
+       "state": "matchfull",
+       "size": "1920x1080",
+       "screen_percent": 9.9,
+       "middle_percent": 4.4,
+       "elements_px_screen_middle": {
+        "obby card": [
+         117180,
+         5.7,
+         2.4
+        ],
+        "name + health": [
+         51695,
+         2.5,
+         2.0
+        ],
+        "wallet": [
+         8968,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         17260,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "A",
+     "name": "Top line",
+     "line": "One thin line at the very top: level, time, coins, checkpoints and the other racers' health. On a small phone a racer is a letter, not a name.",
+     "pictures": [
+      {
+       "file": "img/obby_A_match_640x360.png",
+       "state": "match",
+       "size": "640x360",
+       "screen_percent": 26.1,
+       "middle_percent": 10.0,
+       "elements_px_screen_middle": {
+        "obby card": [
+         18096,
+         7.9,
+         0.0
+        ],
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "name + health": [
+         14300,
+         6.2,
+         6.2
+        ],
+        "menu tiles": [
+         13258,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/obby_A_match_667x375.png",
+       "state": "match",
+       "size": "667x375",
+       "screen_percent": 25.7,
+       "middle_percent": 10.2,
+       "elements_px_screen_middle": {
+        "obby card": [
+         19500,
+         7.8,
+         0.0
+        ],
+        "action keys": [
+         9280,
+         3.7,
+         1.5
+        ],
+        "name + health": [
+         17056,
+         6.8,
+         7.5
+        ],
+        "menu tiles": [
+         13258,
+         5.3,
+         1.2
+        ],
+        "Shop pill": [
+         5304,
+         2.1,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_A_match_780x360.png",
+       "state": "match",
+       "size": "780x360",
+       "screen_percent": 26.2,
+       "middle_percent": 7.6,
+       "elements_px_screen_middle": {
+        "obby card": [
+         25376,
+         9.0,
+         0.0
+        ],
+        "action keys": [
+         9280,
+         3.3,
+         0.8
+        ],
+        "name + health": [
+         14872,
+         5.3,
+         5.4
+        ],
+        "wallet": [
+         5452,
+         1.9,
+         1.2
+        ],
+        "menu tiles": [
+         13258,
+         4.7,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         1.9,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/obby_A_match_844x390.png",
+       "state": "match",
+       "size": "844x390",
+       "screen_percent": 22.6,
+       "middle_percent": 4.8,
+       "elements_px_screen_middle": {
+        "obby card": [
+         28704,
+         8.7,
+         0.0
+        ],
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "name + health": [
+         14872,
+         4.5,
+         3.7
+        ],
+        "wallet": [
+         5452,
+         1.7,
+         0.8
+        ],
+        "menu tiles": [
+         10857,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_A_match_1280x720.png",
+       "state": "match",
+       "size": "1280x720",
+       "screen_percent": 11.2,
+       "middle_percent": 4.9,
+       "elements_px_screen_middle": {
+        "obby card": [
+         44839,
+         4.9,
+         0.1
+        ],
+        "name + health": [
+         33050,
+         3.6,
+         4.9
+        ],
+        "wallet": [
+         5452,
+         0.6,
+         0.0
+        ],
+        "menu tiles": [
+         10728,
+         1.2,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         1.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_A_match_1920x1080.png",
+       "state": "match",
+       "size": "1920x1080",
+       "screen_percent": 7.5,
+       "middle_percent": 2.0,
+       "elements_px_screen_middle": {
+        "obby card": [
+         68876,
+         3.3,
+         0.0
+        ],
+        "name + health": [
+         51695,
+         2.5,
+         2.0
+        ],
+        "wallet": [
+         8968,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         17260,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_A_matchfull_640x360.png",
+       "state": "matchfull",
+       "size": "640x360",
+       "screen_percent": 26.1,
+       "middle_percent": 10.0,
+       "elements_px_screen_middle": {
+        "obby card": [
+         18096,
+         7.9,
+         0.0
+        ],
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "name + health": [
+         14300,
+         6.2,
+         6.2
+        ],
+        "menu tiles": [
+         13258,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/obby_A_matchfull_844x390.png",
+       "state": "matchfull",
+       "size": "844x390",
+       "screen_percent": 22.6,
+       "middle_percent": 4.8,
+       "elements_px_screen_middle": {
+        "obby card": [
+         28704,
+         8.7,
+         0.0
+        ],
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "name + health": [
+         14872,
+         4.5,
+         3.7
+        ],
+        "wallet": [
+         5452,
+         1.7,
+         0.8
+        ],
+        "menu tiles": [
+         10857,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_A_matchfull_1920x1080.png",
+       "state": "matchfull",
+       "size": "1920x1080",
+       "screen_percent": 8.1,
+       "middle_percent": 2.2,
+       "elements_px_screen_middle": {
+        "obby card": [
+         81068,
+         3.9,
+         0.2
+        ],
+        "name + health": [
+         51695,
+         2.5,
+         2.0
+        ],
+        "wallet": [
+         8968,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         17260,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "B",
+     "name": "Left side",
+     "line": "A narrow card at the left, in the menu's place. No menu in a match on a phone.",
+     "pictures": [
+      {
+       "file": "img/obby_B_match_640x360.png",
+       "state": "match",
+       "size": "640x360",
+       "screen_percent": 23.4,
+       "middle_percent": 13.2,
+       "elements_px_screen_middle": {
+        "obby card": [
+         25124,
+         10.9,
+         5.0
+        ],
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "name + health": [
+         14300,
+         6.2,
+         6.2
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/obby_B_match_844x390.png",
+       "state": "match",
+       "size": "844x390",
+       "screen_percent": 18.2,
+       "middle_percent": 4.8,
+       "elements_px_screen_middle": {
+        "obby card": [
+         25124,
+         7.6,
+         0.0
+        ],
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "name + health": [
+         14872,
+         4.5,
+         3.7
+        ],
+        "wallet": [
+         5452,
+         1.7,
+         0.8
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_B_match_1920x1080.png",
+       "state": "match",
+       "size": "1920x1080",
+       "screen_percent": 6.1,
+       "middle_percent": 2.0,
+       "elements_px_screen_middle": {
+        "obby card": [
+         40348,
+         1.9,
+         0.0
+        ],
+        "name + health": [
+         51695,
+         2.5,
+         2.0
+        ],
+        "wallet": [
+         8968,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         17260,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_B_matchfull_640x360.png",
+       "state": "matchfull",
+       "size": "640x360",
+       "screen_percent": 24.8,
+       "middle_percent": 13.9,
+       "elements_px_screen_middle": {
+        "obby card": [
+         28204,
+         12.2,
+         5.7
+        ],
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "name + health": [
+         14300,
+         6.2,
+         6.2
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/obby_B_matchfull_844x390.png",
+       "state": "matchfull",
+       "size": "844x390",
+       "screen_percent": 19.2,
+       "middle_percent": 4.8,
+       "elements_px_screen_middle": {
+        "obby card": [
+         28204,
+         8.6,
+         0.0
+        ],
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "name + health": [
+         14872,
+         4.5,
+         3.7
+        ],
+        "wallet": [
+         5452,
+         1.7,
+         0.8
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_B_matchfull_1920x1080.png",
+       "state": "matchfull",
+       "size": "1920x1080",
+       "screen_percent": 6.4,
+       "middle_percent": 2.0,
+       "elements_px_screen_middle": {
+        "obby card": [
+         45496,
+         2.2,
+         0.0
+        ],
+        "name + health": [
+         51695,
+         2.5,
+         2.0
+        ],
+        "wallet": [
+         8968,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         17260,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "C",
+     "name": "Small chip",
+     "line": "A small chip with the time, checkpoints and coins. The other racers show after a tap.",
+     "pictures": [
+      {
+       "file": "img/obby_C_match_640x360.png",
+       "state": "match",
+       "size": "640x360",
+       "screen_percent": 23.3,
+       "middle_percent": 22.0,
+       "elements_px_screen_middle": {
+        "obby card": [
+         11624,
+         5.0,
+         12.0
+        ],
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "name + health": [
+         14300,
+         6.2,
+         6.2
+        ],
+        "menu tiles": [
+         13258,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/obby_C_match_844x390.png",
+       "state": "match",
+       "size": "844x390",
+       "screen_percent": 17.4,
+       "middle_percent": 10.4,
+       "elements_px_screen_middle": {
+        "obby card": [
+         11624,
+         3.5,
+         5.6
+        ],
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "name + health": [
+         14872,
+         4.5,
+         3.7
+        ],
+        "wallet": [
+         5452,
+         1.7,
+         0.8
+        ],
+        "menu tiles": [
+         10857,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_C_match_1920x1080.png",
+       "state": "match",
+       "size": "1920x1080",
+       "screen_percent": 4.8,
+       "middle_percent": 2.0,
+       "elements_px_screen_middle": {
+        "obby card": [
+         11624,
+         0.6,
+         0.0
+        ],
+        "name + health": [
+         51695,
+         2.5,
+         2.0
+        ],
+        "wallet": [
+         8968,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         17260,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_C_matchfull_640x360.png",
+       "state": "matchfull",
+       "size": "640x360",
+       "screen_percent": 23.3,
+       "middle_percent": 22.0,
+       "elements_px_screen_middle": {
+        "obby card": [
+         11624,
+         5.0,
+         12.0
+        ],
+        "action keys": [
+         9280,
+         4.0,
+         1.9
+        ],
+        "name + health": [
+         14300,
+         6.2,
+         6.2
+        ],
+        "menu tiles": [
+         13258,
+         5.8,
+         1.8
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/obby_C_matchfull_844x390.png",
+       "state": "matchfull",
+       "size": "844x390",
+       "screen_percent": 17.4,
+       "middle_percent": 10.4,
+       "elements_px_screen_middle": {
+        "obby card": [
+         11624,
+         3.5,
+         5.6
+        ],
+        "action keys": [
+         9280,
+         2.8,
+         0.4
+        ],
+        "name + health": [
+         14872,
+         4.5,
+         3.7
+        ],
+        "wallet": [
+         5452,
+         1.7,
+         0.8
+        ],
+        "menu tiles": [
+         10857,
+         3.3,
+         0.0
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/obby_C_matchfull_1920x1080.png",
+       "state": "matchfull",
+       "size": "1920x1080",
+       "screen_percent": 4.8,
+       "middle_percent": 2.0,
+       "elements_px_screen_middle": {
+        "obby card": [
+         11624,
+         0.6,
+         0.0
+        ],
+        "name + health": [
+         51695,
+         2.5,
+         2.0
+        ],
+        "wallet": [
+         8968,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         17260,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "raidall",
+   "title": "The raid with both picks together",
+   "question": null,
+   "designer_pick": "picks",
+   "sheets": [
+    {
+     "file": "img/sheet_raidall_raidfull_640x360.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "640x360"
+    },
+    {
+     "file": "img/sheet_raidall_raidfull_667x375.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "667x375"
+    },
+    {
+     "file": "img/sheet_raidall_raidfull_780x360.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "780x360"
+    },
+    {
+     "file": "img/sheet_raidall_raidfull_844x390.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "844x390"
+    },
+    {
+     "file": "img/sheet_raidall_raidfull_1280x720.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "1280x720"
+    },
+    {
+     "file": "img/sheet_raidall_raidfull_1920x1080.png",
+     "state": "raidfull",
+     "state_words": "Raid, the busiest moment (the boss is angry, more enemies)",
+     "size": "1920x1080"
+    },
+    {
+     "file": "img/sheet_raidall_raid_640x360.png",
+     "state": "raid",
+     "state_words": "Raid, at the start",
+     "size": "640x360"
+    },
+    {
+     "file": "img/sheet_raidall_raid_844x390.png",
+     "state": "raid",
+     "state_words": "Raid, at the start",
+     "size": "844x390"
+    },
+    {
+     "file": "img/sheet_raidall_raid_1920x1080.png",
+     "state": "raid",
+     "state_words": "Raid, at the start",
+     "size": "1920x1080"
+    }
+   ],
+   "options": [
+    {
+     "id": "today",
+     "name": "Today",
+     "line": "How it is now.",
+     "pictures": [
+      {
+       "file": "img/bossbar_today_raidfull_640x360.png",
+       "state": "raidfull",
+       "size": "640x360",
+       "screen_percent": 46.3,
+       "middle_percent": 66.4,
+       "elements_px_screen_middle": {
+        "top card": [
+         42074,
+         18.3,
+         43.5
+        ],
+        "my pet card": [
+         17425,
+         7.6,
+         7.5
+        ],
+        "helpers": [
+         11920,
+         5.2,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         5.8
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_667x375.png",
+       "state": "raidfull",
+       "size": "667x375",
+       "screen_percent": 45.2,
+       "middle_percent": 64.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         46002,
+         18.4,
+         43.6
+        ],
+        "my pet card": [
+         17425,
+         7.0,
+         6.4
+        ],
+        "helpers": [
+         13464,
+         5.4,
+         0.5
+        ],
+        "CHEER / BACK": [
+         5488,
+         2.2,
+         5.2
+        ],
+        "enemy list": [
+         13671,
+         5.5,
+         3.1
+        ],
+        "action keys": [
+         11666,
+         4.7,
+         5.4
+        ],
+        "Shop pill": [
+         5304,
+         2.1,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_780x360.png",
+       "state": "raidfull",
+       "size": "780x360",
+       "screen_percent": 41.9,
+       "middle_percent": 55.5,
+       "elements_px_screen_middle": {
+        "top card": [
+         48688,
+         17.3,
+         41.3
+        ],
+        "my pet card": [
+         17425,
+         6.2,
+         4.1
+        ],
+        "helpers": [
+         13500,
+         4.8,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5500,
+         2.0,
+         4.7
+        ],
+        "enemy list": [
+         13671,
+         4.9,
+         1.4
+        ],
+        "action keys": [
+         13564,
+         4.8,
+         4.0
+        ],
+        "Shop pill": [
+         5304,
+         1.9,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_844x390.png",
+       "state": "raidfull",
+       "size": "844x390",
+       "screen_percent": 38.2,
+       "middle_percent": 48.5,
+       "elements_px_screen_middle": {
+        "top card": [
+         54944,
+         16.7,
+         39.6
+        ],
+        "my pet card": [
+         17425,
+         5.3,
+         2.7
+        ],
+        "helpers": [
+         15284,
+         4.6,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_1280x720.png",
+       "state": "raidfull",
+       "size": "1280x720",
+       "screen_percent": 23.6,
+       "middle_percent": 16.1,
+       "elements_px_screen_middle": {
+        "top card": [
+         73272,
+         8.0,
+         13.3
+        ],
+        "my pet card": [
+         30888,
+         3.4,
+         2.0
+        ],
+        "helpers": [
+         20301,
+         2.2,
+         0.8
+        ],
+        "CHEER / BACK": [
+         10332,
+         1.1,
+         0.0
+        ],
+        "enemy list": [
+         37422,
+         4.1,
+         0.0
+        ],
+        "action keys": [
+         20994,
+         2.3,
+         0.0
+        ],
+        "wallet": [
+         4002,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         10888,
+         1.2,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         1.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raidfull_1920x1080.png",
+       "state": "raidfull",
+       "size": "1920x1080",
+       "screen_percent": 16.3,
+       "middle_percent": 6.6,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         30270,
+         1.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raid_640x360.png",
+       "state": "raid",
+       "size": "640x360",
+       "screen_percent": 36.5,
+       "middle_percent": 55.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         35098,
+         15.2,
+         36.3
+        ],
+        "my pet card": [
+         16810,
+         7.3,
+         7.2
+        ],
+        "helpers": [
+         10776,
+         4.7,
+         0.2
+        ],
+        "CHEER / BACK": [
+         5488,
+         2.4,
+         5.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raid_844x390.png",
+       "state": "raid",
+       "size": "844x390",
+       "screen_percent": 31.0,
+       "middle_percent": 41.8,
+       "elements_px_screen_middle": {
+        "top card": [
+         46460,
+         14.1,
+         33.5
+        ],
+        "my pet card": [
+         16810,
+         5.1,
+         2.6
+        ],
+        "helpers": [
+         14416,
+         4.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5390,
+         1.6,
+         3.4
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/bossbar_today_raid_1920x1080.png",
+       "state": "raid",
+       "size": "1920x1080",
+       "screen_percent": 13.4,
+       "middle_percent": 6.6,
+       "elements_px_screen_middle": {
+        "top card": [
+         115634,
+         5.6,
+         6.2
+        ],
+        "my pet card": [
+         49046,
+         2.4,
+         0.4
+        ],
+        "helpers": [
+         28684,
+         1.4,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "picks",
+     "name": "The designer's picks",
+     "line": "Boss bar A (top line) and pets A (small card + keys).",
+     "pictures": [
+      {
+       "file": "img/raidall_picks_raidfull_640x360.png",
+       "state": "raidfull",
+       "size": "640x360",
+       "screen_percent": 30.9,
+       "middle_percent": 17.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         18096,
+         7.9,
+         0.0
+        ],
+        "my pet card": [
+         8736,
+         3.8,
+         3.0
+        ],
+        "helpers": [
+         9216,
+         4.0,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         4.5
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_picks_raidfull_667x375.png",
+       "state": "raidfull",
+       "size": "667x375",
+       "screen_percent": 29.5,
+       "middle_percent": 14.7,
+       "elements_px_screen_middle": {
+        "top card": [
+         19500,
+         7.8,
+         0.0
+        ],
+        "my pet card": [
+         8736,
+         3.5,
+         2.5
+        ],
+        "helpers": [
+         9216,
+         3.7,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.2,
+         3.7
+        ],
+        "enemy list": [
+         13671,
+         5.5,
+         3.1
+        ],
+        "action keys": [
+         11666,
+         4.7,
+         5.4
+        ],
+        "Shop pill": [
+         5304,
+         2.1,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_picks_raidfull_780x360.png",
+       "state": "raidfull",
+       "size": "780x360",
+       "screen_percent": 29.0,
+       "middle_percent": 8.1,
+       "elements_px_screen_middle": {
+        "top card": [
+         25376,
+         9.0,
+         0.0
+        ],
+        "my pet card": [
+         8736,
+         3.1,
+         1.3
+        ],
+        "helpers": [
+         9216,
+         3.3,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.0,
+         1.4
+        ],
+        "enemy list": [
+         13671,
+         4.9,
+         1.4
+        ],
+        "action keys": [
+         13564,
+         4.8,
+         4.0
+        ],
+        "Shop pill": [
+         5304,
+         1.9,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_picks_raidfull_844x390.png",
+       "state": "raidfull",
+       "size": "844x390",
+       "screen_percent": 25.8,
+       "middle_percent": 3.7,
+       "elements_px_screen_middle": {
+        "top card": [
+         28704,
+         8.7,
+         0.0
+        ],
+        "my pet card": [
+         8736,
+         2.7,
+         0.7
+        ],
+        "helpers": [
+         9216,
+         2.8,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         1.7,
+         0.2
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_picks_raidfull_1280x720.png",
+       "state": "raidfull",
+       "size": "1280x720",
+       "screen_percent": 16.7,
+       "middle_percent": 1.7,
+       "elements_px_screen_middle": {
+        "top card": [
+         21900,
+         2.4,
+         0.0
+        ],
+        "my pet card": [
+         21736,
+         2.4,
+         1.0
+        ],
+        "helpers": [
+         17528,
+         1.9,
+         0.7
+        ],
+        "CHEER / BACK": [
+         10332,
+         1.1,
+         0.0
+        ],
+        "enemy list": [
+         37422,
+         4.1,
+         0.0
+        ],
+        "action keys": [
+         20994,
+         2.3,
+         0.0
+        ],
+        "wallet": [
+         4002,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         10888,
+         1.2,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         1.0,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_picks_raidfull_1920x1080.png",
+       "state": "raidfull",
+       "size": "1920x1080",
+       "screen_percent": 11.4,
+       "middle_percent": 0.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         32300,
+         1.6,
+         0.0
+        ],
+        "my pet card": [
+         34368,
+         1.7,
+         0.0
+        ],
+        "helpers": [
+         26994,
+         1.3,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_picks_raid_640x360.png",
+       "state": "raid",
+       "size": "640x360",
+       "screen_percent": 25.0,
+       "middle_percent": 13.3,
+       "elements_px_screen_middle": {
+        "top card": [
+         18096,
+         7.9,
+         0.0
+        ],
+        "my pet card": [
+         8736,
+         3.8,
+         3.0
+        ],
+        "helpers": [
+         9216,
+         4.0,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         4.5
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_picks_raid_844x390.png",
+       "state": "raid",
+       "size": "844x390",
+       "screen_percent": 21.6,
+       "middle_percent": 3.2,
+       "elements_px_screen_middle": {
+        "top card": [
+         28704,
+         8.7,
+         0.0
+        ],
+        "my pet card": [
+         8736,
+         2.7,
+         0.7
+        ],
+        "helpers": [
+         9216,
+         2.8,
+         0.0
+        ],
+        "CHEER / BACK": [
+         5600,
+         1.7,
+         0.2
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_picks_raid_1920x1080.png",
+       "state": "raid",
+       "size": "1920x1080",
+       "screen_percent": 8.5,
+       "middle_percent": 0.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         32300,
+         1.6,
+         0.0
+        ],
+        "my pet card": [
+         34368,
+         1.7,
+         0.0
+        ],
+        "helpers": [
+         25408,
+         1.2,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "bolder",
+     "name": "The bolder set",
+     "line": "Boss bar A (top line) and pets B (tiles).",
+     "pictures": [
+      {
+       "file": "img/raidall_bolder_raidfull_640x360.png",
+       "state": "raidfull",
+       "size": "640x360",
+       "screen_percent": 27.8,
+       "middle_percent": 13.8,
+       "elements_px_screen_middle": {
+        "top card": [
+         18096,
+         7.9,
+         0.0
+        ],
+        "my pet card": [
+         6104,
+         2.6,
+         0.0
+        ],
+        "helpers": [
+         4608,
+         2.0,
+         4.4
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         0.0
+        ],
+        "enemy list": [
+         13671,
+         5.9,
+         3.7
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_bolder_raidfull_844x390.png",
+       "state": "raidfull",
+       "size": "844x390",
+       "screen_percent": 23.6,
+       "middle_percent": 4.5,
+       "elements_px_screen_middle": {
+        "top card": [
+         28704,
+         8.7,
+         0.0
+        ],
+        "my pet card": [
+         6104,
+         1.9,
+         0.0
+        ],
+        "helpers": [
+         4608,
+         1.4,
+         1.7
+        ],
+        "CHEER / BACK": [
+         5600,
+         1.7,
+         0.0
+        ],
+        "enemy list": [
+         13671,
+         4.2,
+         0.5
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_bolder_raidfull_1920x1080.png",
+       "state": "raidfull",
+       "size": "1920x1080",
+       "screen_percent": 9.6,
+       "middle_percent": 0.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         32300,
+         1.6,
+         0.0
+        ],
+        "my pet card": [
+         13376,
+         0.6,
+         0.0
+        ],
+        "helpers": [
+         10312,
+         0.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "enemy list": [
+         58368,
+         2.8,
+         0.0
+        ],
+        "action keys": [
+         34541,
+         1.7,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_bolder_raid_640x360.png",
+       "state": "raid",
+       "size": "640x360",
+       "screen_percent": 21.9,
+       "middle_percent": 10.1,
+       "elements_px_screen_middle": {
+        "top card": [
+         18096,
+         7.9,
+         0.0
+        ],
+        "my pet card": [
+         6104,
+         2.6,
+         0.0
+        ],
+        "helpers": [
+         4608,
+         2.0,
+         4.4
+        ],
+        "CHEER / BACK": [
+         5600,
+         2.4,
+         0.0
+        ],
+        "action keys": [
+         10664,
+         4.6,
+         5.6
+        ],
+        "Shop pill": [
+         5304,
+         2.3,
+         0.1
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_bolder_raid_844x390.png",
+       "state": "raid",
+       "size": "844x390",
+       "screen_percent": 19.4,
+       "middle_percent": 3.9,
+       "elements_px_screen_middle": {
+        "top card": [
+         28704,
+         8.7,
+         0.0
+        ],
+        "my pet card": [
+         6104,
+         1.9,
+         0.0
+        ],
+        "helpers": [
+         4608,
+         1.4,
+         1.7
+        ],
+        "CHEER / BACK": [
+         5600,
+         1.7,
+         0.0
+        ],
+        "action keys": [
+         13564,
+         4.1,
+         2.3
+        ],
+        "Shop pill": [
+         5304,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/raidall_bolder_raid_1920x1080.png",
+       "state": "raid",
+       "size": "1920x1080",
+       "screen_percent": 6.7,
+       "middle_percent": 0.0,
+       "elements_px_screen_middle": {
+        "top card": [
+         32300,
+         1.6,
+         0.0
+        ],
+        "my pet card": [
+         13376,
+         0.6,
+         0.0
+        ],
+        "helpers": [
+         10312,
+         0.5,
+         0.0
+        ],
+        "CHEER / BACK": [
+         17280,
+         0.8,
+         0.0
+        ],
+        "action keys": [
+         33389,
+         1.6,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.3,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.8,
+         0.0
+        ],
+        "Shop pill": [
+         9152,
+         0.4,
+         0.0
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
