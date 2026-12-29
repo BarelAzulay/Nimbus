@@ -9,4 +9,8 @@ Owner's words 84: too many bars, too big, phone first, raid first. `DESIGN.md` i
 
 The full set (all six sizes, the dumps, the run logs) is in the main checkout:
 `.superpowers/held-calls/pitch6_hudslim/`. The scripts expect to sit there (they read `now/`, `now_extra/`).
-The only change outside this folder: the lane name `hc-hudslim` in `tools/hc_run.py`.
+Changes outside this folder (mock-up only, never merge): `HudSlimMock.lua`, `Main.client.lua`, `tools/dump_gui.lua`, `tools/render_gui.py`, `tools/hc_run.py`.
+
+`built/`: the pictures the owner sees, today beside the options (from the real client with the switch
+`src/client/Controllers/HudSlimMock.lua`), and three news-line pictures. `cards.json`: the page's data, with good / you lose / risk per option.
+Round 2 (after the look review): the red danger circle, "DASH!" on every boss bar, "Back to the fight!", three moneys.

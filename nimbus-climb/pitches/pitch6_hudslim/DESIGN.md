@@ -3,7 +3,10 @@
 Owner's words (84): "too many bars on the screen and they are too big, especially on the phone, the player can
 barely see the game especially when fighting a raid boss (boss's bar is huge and in the middle)".
 
-This file is the design. Nothing is built yet. The owner picks from pictures first.
+This file is the design. Nothing is built in the game yet. The owner picks from pictures first.
+
+**Read section 7 first for the pictures the owner sees (`img/`, `cards.json`).** They come from the real client code with a
+switch, not from the sketches of sections 1 to 6. Where a number differs, section 7 and `logs/cover_img.md` are right.
 
 ## 0. How to read the numbers
 
@@ -147,7 +150,7 @@ button. It is placed from Roblox's own inset values, as the Shop pill is today.
 - Why: it is the only option that takes the boss fully out of the view. It uses a band that already holds
   buttons. The boss's HP and Leave sit on one line the eye already knows.
 - Risks: (1) Roblox can add buttons to its band. Rule: if the free room is under 300 px, fall back to
-  option C under the band. (2) Leave is 8 px from Roblox's "..." button; two presses protect it. (3) The boss
+  option C under the band. (2) Leave is 18 px (its strip 12 px) from Roblox's "..." button; two presses protect it. (3) The boss
   bar is no longer centred on phones; it loses some drama. (4) Must be checked on a real notch phone.
 
 **B. Corner plate.** A small plate at the top right, above the enemy list. Leave sits alone in the band.
@@ -217,8 +220,8 @@ and orders at the top left as in B.
 - Risks: a player may look for the health bar and not find it (it comes back the moment it matters).
 
 **B. Slim always.** The foot card becomes one row 240x28 (640: 200,300; 844: 302,330; 1280: 520,650;
-1920: 360x36 at 780,990): heart, HP bar + number, dash blocks. The goal strip becomes one line 300x32
-(tap area 300x44).
+1920: 360x36 at 780,990): heart, HP bar + number, dash blocks. The goal strip becomes one line 32 high,
+  as long as its words (208 px for "Hi there, climber!"; tap area: the whole line x 44).
 - Reaches, lobby: 640x360 19.3 / 6.7. 667: 17.8 / 4.7. 780: 15.8 / 2.6. 844: 12.8 / 1.1. 1280: 5.8 / 3.8.
   1920: 3.7 / 2.5. With a goal: 640 24.0 / 18.0; 844 16.1 / 7.0.
 - Risks: still two always-on bars that say nothing most of the time.
@@ -318,3 +321,57 @@ phone.
 - Not looked at one by one: the 667x375 sketches and the other 780x360 ones (measured only).
 - Text in the sketches is 14.4 px (the phone floor). Tap targets are 44 px or more (hit boxes noted above).
 - All sketches use the game's kit only: stone cards, wood edge, square bars. No new art.
+
+## 7. Round 2: after the look review (the pictures the owner sees)
+
+The review found no blocker and two majors. Both are fixed, and the cheap minors too.
+
+**The danger is shown now.** New state "danger": the enraged boss's deadly attack is on its way.
+- The HUD side is the real client: the battle is stopped while the lethal telegraph is up (`battle:raid:danger`).
+- The circle is drawn into the backdrop from the game's own numbers: radius 9, red rim 1.1 wide in 16 pieces, blue
+  fill, aimed at the pet with the most pets round it, and "DASH!" over my pet (`scene_backdrop.py`).
+- At 640x360 for every option of the two raid topics. Boss bar and "both picks" also at 844x390 and 1920x1080;
+  "today" and the picks at all six sizes.
+- What it shows at 640x360: today almost all of the circle is under the boss card. With boss bar A, B or C the circle is free.
+
+**The lost warning is back.** Today the red tag says "Enraged - DASH!" while the deadly attack is coming.
+Now each option says it too:
+- A: "DASH!" with the skull on the line. At 640 and 667 it takes the place of my share for those 3 seconds.
+- B: "DASH!" on the card. On a phone it takes the wave's place.
+- C: at 640 "DASH!" takes the place of the boss's name. Bigger screens have room for both.
+- The build must read the battle's own flag (`lethalPending`), not the label's text: the hidden label is not refreshed.
+
+**"Back to the fight! 3" has a place now** (state "out", 640x360). Today it is a red block over the whole top card.
+A and B: a sign 48 px high under the top band, between my pet's card and the right side. C: over the slim bar.
+
+**The news line** (state "note", picks at 640x360 and 844x390): "Wave 2 of 2!" as the game's own slim toast. The toast is
+real; the server does not send this news yet. Same for the number of players and "Enraged".
+
+**Every option in `cards.json` now has** `good`, `you_lose` and `risk`, every topic a `note`, `designer_pick`,
+`reviewer_pick`, and `gemini_pick` = null with a plain note: Gemini was not asked in this stage.
+
+**Small fixes**
+- Obby A at 640: racers are three letters (two with 4 players), not one.
+- Tags with an icon have 3 px more air.
+- Boss bar B: the wave says "Wave 2/2" again (the card is 20 px wider on a phone: 192). Leave is 12 px from "...", was 8.
+- My pets A: the keys stand 8 px closer to the edge (CHEER ends at x 162, was 170).
+- My pets B: the health bar is 11 px, was 9. The swap mark is inside the tile.
+- Walking B: the whole goal line is a 44 px tap area.
+- Walking with three moneys (state "money"): they fit in the top band at 640 and 844 (option C).
+- The snowflake is gone from the raid backdrops.
+
+**Measured, 640x360 (screen % / middle %)**
+
+| | Today | Boss A | Boss B | Boss C | Both picks | Bolder |
+|---|---|---|---|---|---|---|
+| Danger | 48.8 / 73.0 | 36.0 / 23.7 | 32.9 / 27.6 | 34.4 / 38.7 | 31.8 / 17.4 | 28.8 / 15.0 |
+| Busy | 46.3 / 66.4 | 35.9 / 22.9 | 32.8 / 26.8 | 34.3 / 37.9 | 30.9 / 16.2 | 27.9 / 13.8 |
+| "Back to the fight!" | 48.0 / 70.5 | 41.6 / 36.4 | 38.0 / 39.0 | 35.1 / 39.7 | 37.1 / 30.9 | |
+
+**Still open (not built, said on the cards)**
+- Boss bar A hides the boss's head on every phone size, in this camera.
+- The rule for less than 300 px of free band. A real notch phone.
+- The toast lines for wave, players and Enraged.
+- Obby C's tap. Walking A's five seconds of open goal.
+- At 1280x720 boss bar A drops the wave, the players and "Gold at 25%", though the band has free room on the right.
+  The build should use it.

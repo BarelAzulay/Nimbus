@@ -137,7 +137,15 @@ end
 
 -- a square tag: icon and / or word; returns its width
 local function chipW(word, ic)
-	return (ic and 18 or 0) + (word and width(word) or 0) + (word and 10 or 4) + ((word and ic) and 2 or 0)
+	return (ic and 18 or 0) + (word and width(word) or 0) + (word and 10 or 4) + ((word and ic) and 5 or 0)
+end
+-- the angry boss's tag: today's pill says "Enraged", and "Enraged - DASH!" while the deadly attack is coming. The word DASH!
+-- always shows (on a small phone the calm tag is the skull alone)
+local function rageTag(f, wide, long)
+	if f.Danger then
+		return { "Enraged", long and "Enraged - DASH!" or "DASH!", SIGN.Red, "skull" }
+	end
+	return { "Enraged", wide and "Enraged" or nil, SIGN.Red, "skull" }
 end
 local function chip(g, name, x, y, word, face, ic, h, icColor)
 	h = h or 18
@@ -148,7 +156,7 @@ local function chip(g, name, x, y, word, face, ic, h, icColor)
 		icon(g, ic, x + (word and 4 or 2), y + floor((h - 18) / 2), 18, icColor or ink)
 	end
 	if word then
-		text(g, name .. "Word", x + (ic and 24 or 5), y, w - (ic and 26 or 6), h, word, C.T, { color = ink, z = 5 })
+		text(g, name .. "Word", x + (ic and 27 or 5), y, w - (ic and 29 or 6), h, word, C.T, { color = ink, z = 5 })
 	end
 	return w
 end
@@ -263,7 +271,7 @@ local function bossFacts(BC, B)
 	end
 	local f = { Name = Hud.bossName.Text ~= "" and Hud.bossName.Text or tostring(u.name or ""), Timer = Hud.timer.Text, Frac = u.hp / max(1, u.maxHp),
 		Short = Theme.Short(max(0, u.hp)), Max = Theme.Short(u.maxHp), Element = Hud.bossElement.Text, Color = Hud.bossElement.BackgroundColor3,
-		Icon = ELEMENT_ICON[u.element or ""] or "bolt", Enraged = Hud.enragePill.Visible, Wave = Hud.wavePill.Visible and Hud.wavePill.Text or nil,
+		Icon = ELEMENT_ICON[u.element or ""] or "bolt", Enraged = Hud.enragePill.Visible, Danger = B.enraged == true and B.lethalPending == true, Wave = Hud.wavePill.Visible and Hud.wavePill.Text or nil,
 		Players = Hud.playersPill.Visible and Hud.playersPill.Text or nil }
 	if type(B.share) == "number" then
 		f.Share = floor(min(1, B.share) * 100 + 1e-6) .. "%"
@@ -333,10 +341,14 @@ function T1.A(BC, B, f)
 	local nw = min(width(f.Name), C.phone and 130 or 180)
 	text(g, "BossName", x, r1, nw, 18, f.Name)
 	x = x + nw + 7
-	local shareW = f.Share and chipW(f.Share, "sword") or 0
+	local share = f.Share
+	if f.Danger and not wide then
+		share = nil -- (a small phone: the warning takes the share's room for those 3 s)
+	end
+	local shareW = share and chipW(share, "sword") or 0
 	local tags = { { "Element", wide and f.Element or nil, f.Color, f.Icon } }
 	if f.Enraged then
-		tags[#tags + 1] = { "Enraged", wide and "Enraged" or nil, SIGN.Red, "skull" }
+		tags[#tags + 1] = rageTag(f, wide, w >= 600)
 	end
 	if wide and f.Wave then
 		tags[#tags + 1] = { "Wave", f.Wave, SIGN.Tile }
@@ -360,9 +372,9 @@ function T1.A(BC, B, f)
 		end
 	end
 	local row2 = right
-	if f.Share then
+	if share then
 		if wide then
-			local words = f.Share
+			local words = share
 			if w >= 600 and f.Medal then
 				words = f.Share .. " \194\183 " .. f.Medal
 			end
@@ -370,7 +382,7 @@ function T1.A(BC, B, f)
 			chip(g, "Share", right - sw, r2, words, SIGN.Tile, "sword", 16)
 			row2 = right - sw - 12
 		else
-			chip(g, "Share", right - cw - 10 - shareW, r1, f.Share, SIGN.Tile, "sword", 17)
+			chip(g, "Share", right - cw - 10 - shareW, r1, share, SIGN.Tile, "sword", 17)
 		end
 	end
 	local num = wide and (f.Short .. " / " .. f.Max) or f.Short
@@ -382,7 +394,7 @@ end
 function T1.B(BC, B, f)
 	local Hud = BC._Hud
 	local g = group("TopLine")
-	local pw, ph, px, py = 172, 66, C.W - 182, 62
+	local pw, ph, px, py = 192, 66, C.W - 202, 62
 	if not C.phone then
 		local cur = find("NimbusHud", "TopRight", "Currency")
 		local cy, ch = 70, 0
@@ -397,7 +409,7 @@ function T1.B(BC, B, f)
 	local right = px + pw - 8
 	if Hud.leave.Visible then
 		if C.phone then
-			leaveTo(Hud.leave, C.W - 64 - 60, 9, 56, 40)
+			leaveTo(Hud.leave, C.W - 56 - 12 - 56, 9, 56, 40)
 		else
 			leaveTo(Hud.leave, right - 74, py + 7, 74, 26)
 			right = right - 74 - 10
@@ -414,16 +426,17 @@ function T1.B(BC, B, f)
 	text(g, "HpText", right - nw, by - 1, nw, 17, num, C.T, { xa = "Right" })
 	track(g, px + 9, by + 1, right - nw - 8 - px - 9, 14, f.Frac)
 	local x, ty = px + 9, C.phone and py + 42 or py + 63
-	local tags = { { "Element", nil, f.Color, f.Icon } }
+	local tags = {}
 	if f.Enraged then
-		tags[#tags + 1] = { "Enraged", (pw >= 300) and "Enraged" or nil, SIGN.Red, "skull" }
+		tags[#tags + 1] = rageTag(f, pw >= 300)
 	end
 	if f.Share then
 		tags[#tags + 1] = { "Share", f.Share, SIGN.Tile, "sword" }
 	end
 	if f.Wave then
-		tags[#tags + 1] = { "Wave", C.phone and (f.Wave:gsub("Wave ", "")) or f.Wave, SIGN.Tile }
+		tags[#tags + 1] = { "Wave", f.Wave, SIGN.Tile }
 	end
+	table.insert(tags, C.phone and #tags + 1 or 1, { "Element", nil, f.Color, f.Icon }) -- (a phone: only where it still fits)
 	for _, t in ipairs(tags) do
 		local tw = chipW(t[2], t[4])
 		if x + tw <= right + 2 then
@@ -435,7 +448,7 @@ function T1.B(BC, B, f)
 	local list = Hud.enemyList or {}
 	if Hud.enemies.Visible and #list > 0 then
 		local s = max(0.05, SignKit.LayoutScale(Hud.enemies))
-		Hud.enemies.Position = UDim2.fromOffset(Hud.enemies.Position.X.Offset, (py + ph + (C.phone and 9 or 16) - inset()) / s)
+		Hud.enemies.Position = UDim2.fromOffset(Hud.enemies.Position.X.Offset, (py + ph + (C.phone and 12 or 28) - inset()) / s)
 		if C.phone then
 			for i = 2, 6 do
 				local r = Hud.rows[i]
@@ -469,12 +482,17 @@ function T1.C(BC, B, f)
 	local cw = width(f.Timer)
 	text(g, "Timer", right - cw, y0 + 7, cw, lh, f.Timer, C.T, { xa = "Right", color = Hud.timer.TextColor3 })
 	local nw = min(width(f.Name), right - cw - 8 - x0 - 8)
-	text(g, "BossName", x0 + 8, y0 + 7, nw, lh, f.Name)
-	local x = x0 + 8 + nw + 7
 	local wide = w >= 380
+	local x = x0 + 8
+	if f.Danger and not wide then
+		-- (no room for a tag beside the name: the warning stands in the name's place for those 3 s)
+	else
+		text(g, "BossName", x0 + 8, y0 + 7, nw, lh, f.Name)
+		x = x + nw + 7
+	end
 	local tags = {}
 	if f.Enraged then
-		tags[#tags + 1] = { "Enraged", (w >= 500) and "Enraged" or nil, SIGN.Red, "skull" }
+		tags[#tags + 1] = rageTag(f, w >= 500, w >= 600)
 	end
 	tags[#tags + 1] = { "Element", (w >= 500) and f.Element or nil, f.Color, f.Icon }
 	if f.Share then
@@ -573,8 +591,8 @@ local function faceWithMark(H, x, y, size)
 		pad.PaddingRight, pad.PaddingBottom = UDim.new(0, 8 / s), UDim.new(0, 14 / s)
 	end
 	local gt = group("HoldMark", true)
-	box(gt, "Mark", x + size - 19, y + size - 17, 19, 17, SIGN.Tile, nil, nil, 3, 1)
-	icon(gt, "swap", x + size - 18, y + size - 17, 18, SIGN.Text)
+	box(gt, "Mark", x + size - 22, y + size - 20, 19, 17, SIGN.Tile, nil, nil, 3, 1)
+	icon(gt, "swap", x + size - 21, y + size - 20, 18, SIGN.Text)
 	if H.Key and H.Key.Visible then
 		moveReal(H.Key, x - 4, y - 6, 26, 21)
 	end
@@ -635,18 +653,18 @@ function T2.A(BC, B, p)
 		local y = 117 + (i - 1) * 54
 		face(H, 10, y, 44)
 		-- Swap: the real button as a square key beside the face, the picture and the word drawn on it
-		moveReal(H.Swap, 64, y, 44, 44)
+		moveReal(H.Swap, 60, y, 44, 44)
 		if H.SwapHit then
-			moveReal(H.SwapHit, 62, y - 2, 48, 48)
+			moveReal(H.SwapHit, 58, y - 2, 48, 48)
 		end
 		hide(H.Swap:FindFirstChild("LeadIcon"))
 		H.Swap.Text = ""
 		local off = H.Swap:GetAttribute("Disabled") == true
 		local gt = group("SwapFace", true)
-		icon(gt, "swap", 77, y + 5, 18, off and SIGN.TextMuted or SIGN.Text)
-		text(gt, "Word", 62, y + 22, 48, 16, "Swap", C.T, { role = "Label", xa = "Center", color = off and SIGN.TextMuted or SIGN.Text })
+		icon(gt, "swap", 73, y + 5, 18, off and SIGN.TextMuted or SIGN.Text)
+		text(gt, "Word", 58, y + 22, 48, 16, "Swap", C.T, { role = "Label", xa = "Center", color = off and SIGN.TextMuted or SIGN.Text })
 	end
-	orders(Hud, 118, 116, 118, 170)
+	orders(Hud, 110, 116, 110, 170)
 end
 
 local function teamCorner(Hud)
@@ -662,9 +680,9 @@ function T2.B(BC, B, p)
 	hide(Hud.fighterCard.Root)
 	local x0, y0 = teamCorner(Hud)
 	local g = group("PetCard")
-	local w, h = C.phone and 103 or 170, C.phone and 50 or 70
+	local w, h = C.phone and 103 or 170, C.phone and 52 or 70
 	card(g, "Tile", x0, y0, w, h, SIGN.Gold, 3, SIGN.Tile)
-	local pic = h - 21
+	local pic = h - 23
 	box(g, "Well", x0 + 4, y0 + 4, pic, pic - 1, SIGN.PetWell, nil, nil, 3, 1)
 	petPicture(BC, g, p.Unit, x0 + 4, y0 + 4, pic - 1)
 	local tx = x0 + pic + (C.phone and 9 or 12)
@@ -675,7 +693,7 @@ function T2.B(BC, B, p)
 		text(g, "HpText", tx, y0 + 3, w - pic - 14, 24, p.Hp, 20)
 		hearts(g, tx, y0 + 29, p.Lives)
 	end
-	bar(g, "Hp", x0 + 4, y0 + h - 14, w - 8, 9, 10, lit(p.Frac, 10), SIGN.Grass, SIGN.GrassLip, { weight = "Micro", gap = 1 })
+	bar(g, "Hp", x0 + 4, y0 + h - 16, w - 8, 11, 10, lit(p.Frac, 10), SIGN.Grass, SIGN.GrassLip, { weight = "Micro", gap = 1 })
 	local size = C.phone and 44 or 66
 	for i = 1, helperCount(Hud) do
 		faceWithMark(Hud.helpers[i], x0 + w + (C.phone and 9 or 12) + (i - 1) * (size + (C.phone and 6 or 12)), y0 + 2, size)
@@ -766,6 +784,8 @@ local function goalStrip(kind)
 		text(g, "Count", x + 8 + tw + 12, y, cw, 28, count.Text, C.T, { color = SIGN.TextMuted })
 		box(g, "Open", x + w - 32, y + 4, 26, 21, SIGN.Tile, SIGN.StoneLip, 3, 3)
 		icon(g, "plus", x + w - 28, y + 4, 18)
+		-- a thumb's 44 px: the whole line opens the goal (the mock's pad does nothing yet)
+		make("TextButton", { Name = "Hit", Text = "", BackgroundTransparency = 1, AutoButtonColor = false, BorderSizePixel = 0, Position = UDim2.fromOffset(x, y - 6), Size = UDim2.fromOffset(w, 44), ZIndex = 6 }, g)
 	end
 end
 
@@ -831,14 +851,12 @@ function T3.C(walking)
 	if not cur then
 		return
 	end
-	if not M.wallet then
-		M.wallet = {}
-		for _, name in ipairs({ "Cash", "Gems", "Tokens" }) do
-			local c = cur:FindFirstChild("Currency_" .. name)
-			local amount = c and c:FindFirstChild("Amount", true)
-			if c and c.Visible and amount then
-				M.wallet[#M.wallet + 1] = { Name = name, Label = amount }
-			end
+	M.wallet = {}
+	for _, it in ipairs({ { "Cash", Config.Attr.Cash }, { "Gems", Config.Attr.Gems }, { "Tokens" } }) do
+		local c = cur:FindFirstChild("Currency_" .. it[1])
+		local amount = c and c:FindFirstChild("Amount", true)
+		if amount and (it[2] == nil or type(LocalPlayer:GetAttribute(it[2])) == "number") then
+			M.wallet[#M.wallet + 1] = { Name = it[1], Label = amount }
 		end
 	end
 	if not M.walletHeld then
@@ -902,14 +920,16 @@ local function badge(g, f, x, y, size)
 end
 
 -- one racer: the first letter on a small tag (or the name where it fits) and a health bar; an x when down, a cup when done
-local function racer(g, r, x, y, w, named, tight)
+local function racer(g, r, x, y, w, named, tight, short)
 	local ink = r.Down and SIGN.TextMuted or SIGN.Text
-	local lw = named and floor(w * 0.6) or 18
+	local lw = named and floor(w * 0.6) or (short and width(short) or 18)
 	if named and tight then
 		lw = min(lw, width(r.Name, C.T, "Label"))
 	end
 	if named then
 		text(g, "Racer", x, y, lw, 18, r.Name, C.T, { role = "Label", color = ink })
+	elseif short then
+		text(g, "Racer", x, y, lw, 18, short, C.T, { color = ink })
 	else
 		box(g, "Tag", x + 1, y + 1, 16, 16, r.Down and SIGN.Well or SIGN.Tile, nil, nil, 3, 1)
 		text(g, "Racer", x, y, 18, 18, r.Name:sub(1, 1):upper(), C.T, { xa = "Center", color = ink, z = 5 })
@@ -993,7 +1013,12 @@ function T4.A(f)
 		local x1 = x0 + 8 + cpW + 14
 		local cell = min((right - x1 + 10) / #mates - 10, 130)
 		for i, r in ipairs(mates) do
-			racer(g, r, floor(x1 + (i - 1) * (cell + 10)), r2 - 2, floor(cell), cell >= 90, true)
+			-- (a small phone: the name's first three letters, two where the bar would be too short)
+			local short = r.Name:sub(1, 3)
+			if cell - width(short) - 7 < 18 then
+				short = r.Name:sub(1, 2)
+			end
+			racer(g, r, floor(x1 + (i - 1) * (cell + 10)), r2 - 2, floor(cell), cell >= 90, true, short)
 		end
 	end
 end
@@ -1100,6 +1125,34 @@ function M.Apply()
 			end
 			hide(Hud.top)
 		end
+	end
+	-- "Back to the fight! 3" (I stand outside the fight area): today it lies over the top card; with the card gone it stands
+	-- under the top band, only while it counts. C keeps today's rule (over its bar)
+	local warn = fighting and opts[1] and Hud.area
+	if warn and warn.Visible then
+		local w, h, y = 300, 60, C.phone and 62 or 66
+		local x = floor(C.W / 2 - w / 2)
+		if C.phone and opts[1] == "C" then
+			local tx, ty, tw = rectOf(Hud.top)
+			x, y, w, h = floor(tx - 3), floor(ty - 3), floor(tw + 6), 66
+		elseif C.phone then
+			-- between my pet's card and what stands on the right
+			local l = ({ A = 190, B = 216, C = 124 })[opts[2] or ""]
+			if not l then
+				local fx, _, fw = rectOf(Hud.fighterCard.Root)
+				l = fx + fw
+			end
+			local r = (opts[1] == "B") and (C.W - 202) or rectOf(Hud.enemies)
+			w, h = floor(min(300, r - l - 14)), 48
+			x = floor((l + r) / 2 - w / 2)
+		end
+		local sub = warn:FindFirstChild("Sub")
+		warn.TextSize = ((w < 280) and 17.6 or 22) / max(0.05, SignKit.LayoutScale(warn))
+		if sub then
+			sub.TextSize = C.T / max(0.05, SignKit.LayoutScale(sub))
+			sub.Size = UDim2.new(1, -8, 0, 18 / max(0.05, SignKit.LayoutScale(sub)))
+		end
+		moveReal(warn, x, y, w, h)
 	end
 	if fighting and opts[2] then
 		local p = petFacts(BC, B)

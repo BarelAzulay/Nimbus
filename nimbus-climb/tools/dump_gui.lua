@@ -1148,6 +1148,10 @@ end
 -- (held-calls C11, builder read 9) lobby:hint[:<scenario>[:<a>[:<b>]]]: that scenario first (e.g. lobby:hint:menu:Index,
 -- a docked window), then the hint, so the hint's column is drawn beside the dock
 scenario("lobby", function(arg, over, a, b)
+	if arg == "money" then -- (pitch 6 mock-up) a player with a home: Cash and Gems beside the tokens
+		LocalPlayer:SetAttribute(Config.Attr.Cash, 48250)
+		LocalPlayer:SetAttribute(Config.Attr.Gems, 320)
+	end
 	if arg == "boosts" then
 		LocalPlayer:SetAttribute("OwnedPasses", "Cash2x,PetXp2x")
 	end
@@ -3508,7 +3512,10 @@ scenario("battle", function(mode, phase)
 	if phase == "result" and (mode == "duel" or mode == "raid" or mode == "dungeon" or spectate) then
 		phase = "won"
 	end
-	local fullRaid = mode == "raid" and phase == "full"
+	-- (pitch 6 mock-up) raid:danger = raid:full while the enraged boss's deadly circle is still coming; raid:out = I stand
+	-- outside the fight area; raid:note = the second wave's news as a toast. All three are the full raid
+	local slim = mode == "raid" and (phase == "danger" or phase == "out" or phase == "note")
+	local fullRaid = mode == "raid" and (phase == "full" or slim)
 	-- (playtest 2026-11-28 C5: a raid with one pet, no helpers, put CHEER / BACK on Roblox's stick at 667 x 375) phase
 	-- "solo": my team is the fighter alone (battle:raid:solo, battle:dungeon:solo)
 	local solo = phase == "solo"
@@ -3587,7 +3594,7 @@ scenario("battle", function(mode, phase)
 		d.Ring = { Round = ringRound, Best = 12, Start = 1, Champion = {} }
 	end
 	toClient("BattleState", "Start", d, id)
-	local seconds = (mode == "raid") and 9 or 5
+	local seconds = (mode == "raid") and (phase == "danger" and 6.2 or 9) or 5
 	BCDUMP.run(sim, id, seconds, function(i)
 		if fullRaid and i == 2 and sim.boss then
 			sim.boss.hp = sim.boss.maxHp * 0.28 -- (after the joins' max HP: the next step enrages it and sends both waves)
@@ -4753,9 +4760,16 @@ do
 		if not ok then
 			error(err, 0)
 		end
-		if m == "raid" and (p == "fight" or p == "full" or p == "ready" or p == "solo") then
+		if m == "raid" and (p == "fight" or p == "full" or p == "ready" or p == "solo" or p == "danger" or p == "out" or p == "note") then
 			toClient("BattleState", "Share", { Share = (x == "gold") and 0.30 or 0.18 }, "dump_battle")
 			advance(0.4)
+			if p == "out" then -- (pitch 6 mock-up)
+				toClient("BattleState", "Area", { BattleId = "dump_battle", Out = true, Left = 3 }, "dump_battle")
+				advance(0.2)
+			elseif p == "note" then
+				toClient("Notify", "Wave 2 of 2!", "info", 4)
+				advance(0.9)
+			end
 		end
 	end
 
