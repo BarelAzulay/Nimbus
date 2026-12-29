@@ -219,8 +219,7 @@ local function clientScenarios()
 				local hit = workspace:Raycast(at + Vector3.new(0, 3, 0), Vector3.new(0, -12, 0), params)
 				return Vector3.new(at.X, (hit and hit.Position.Y or at.Y - 3) + 3, at.Z)
 			end
-			-- (at rest. On its way there a pet may cut through what is close: beside a house wall one that finds its place taken swings round me
-			-- through the wall for 0.3 to 0.7 s after I turned about; PetSpace.Turn, the same on the old map. Not checked here)
+			-- (how they move there, near a house wall and with the biggest pets: smoke_hc_petwall.lua)
 			local function report(name, rest, move, frames, whatR, whatM)
 				T.check(rest <= 0.1, "ring12 pets, " .. name .. ": standing: no pet in a wall, rope or pillar", string.format("%.0f %% of a pet in %s", rest * 100, whatR and whatR:GetFullName() or "?"))
 				T.check(move <= 0.2, "ring12 pets, " .. name .. ": on the way: no pet goes through one", string.format("%.0f %% of a pet in %s", move * 100, whatM and whatM:GetFullName() or "?"))

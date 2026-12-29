@@ -236,6 +236,7 @@ local F5 = {
 	LEAST = 0.4, -- ... but never smaller than this share of its size in a tight place: no pet goes away
 	RATE_TIGHT = 9, -- RATE_H there
 	SIZE_STEP = 0.03, -- ... drawn in steps of this much of the built size (Model:ScaleTo touches every part)
+	SLIP = 0.5, -- (hc-petwall) so much less room two pets keep that hold each other up by a wall (PetSpace.Round), until they are past
 	DEFAULT_W = 3.2, -- width of a pet whose model is not measured yet (the stage-0 median)
 	UP = { -- studs above the HumanoidRootPart per slot (n pets): about head height, the back pet a little higher
 		[1] = { 2.3 },
@@ -463,7 +464,7 @@ end
 -- half the room pet p needs beside another, half the gap included: in a tight place as it is drawn now, without a gap (their
 -- places there are worked out so: a gap more would push them off)
 function P4.wide(f, p)
-	return f.tight and math.min(p.r, P4.radius(p) * p.k) * 0.95 or p.r + F5.SEP_GAP / 2
+	return f.tight and math.min(p.r, P4.radius(p) * p.k) * 0.95 or (p.r + F5.SEP_GAP / 2) * (1 - F5.SLIP * (not f.small and p.wall.Slip or 0))
 end
 
 -- how far pet p reaches from its middle at its built size
@@ -952,7 +953,7 @@ local function applyEquipped(f)
 	end
 	f.pets = pets
 	f.n = #pets
-	f.walls = { Fan = f.fan, Vx = 0, Vz = 0, Other = not f.isLocal }
+	f.walls = { Fan = f.fan, Vx = 0, Vz = 0, Other = not f.isLocal, Of = f }
 	for i = 1, #pets do
 		f.walls[i] = pets[i].wall
 	end
@@ -1439,9 +1440,18 @@ function P4.offWall(f, p, now, dt, rootPos, wx, wz)
 		PetSpace.Leave(w, rootPos, atan2(wx, wz))
 	end
 	w.Turned = false
-	local params = now >= (w.At or 0) and P4.wallParams(f) or SIT.params
 	local reach = sqrt(wx * wx + wz * wz)
-	local turn = PetSpace.Turn(w, now, dt, rootPos, wx / reach, wz / reach, reach, p.half and p.half * PetController.SizeFor(f, p) or p.r, params, f.walls, f.view.Yaw or f.headYaw)
+	local half = p.half and p.half * PetController.SizeFor(f, p) or p.r
+	local turn
+	if f.small then
+		local params = now >= (w.At or 0) and P4.wallParams(f) or SIT.params
+		turn = PetSpace.Turn(w, now, dt, rootPos, wx / reach, wz / reach, reach, half, params, f.walls, f.view.Yaw or f.headYaw)
+	else
+		-- (hc-petwall) not with the slots as they swing round after me: to where they will be, and by a way that is free
+		local slot = atan2(wx, wz)
+		local goal = slot + wrapAngle(f.goalYaw - f.headYaw)
+		turn = PetSpace.Round(w, now, dt, rootPos, slot, goal, p.fresh == 0 and atan2(p.x - rootPos.X, p.z - rootPos.Z) or goal, reach, half, P4.wallParams, f.walls, f.goalYaw)
+	end
 	-- (by its own size, not the one it has now: small beside my camera it fitted where it did not once it was past)
 	if turn ~= 0 then
 		local s, c = sin(turn), cos(turn)
@@ -2038,6 +2048,7 @@ local function stepFollower(f, dt, now, viewPos)
 			targetHead = atan2(-look.X, -look.Z)
 		end
 	end
+	f.goalYaw = targetHead
 	if teleported then
 		f.headYaw = targetHead
 	else

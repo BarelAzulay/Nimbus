@@ -23,6 +23,12 @@
 --                                              player so it is not inside a wall, nor (then) where another pet of the team
 --                                              stands (w = the pet's own small state table, {}; team = the list of them; the way
 --                                              toward `yaw`, the picture's far side, is tried first)
+--   PetSpace.Round(w, now, dt, me, slot, goal, here, reach, half, paramsOf, team, yaw) -> radians: the same for a follower outside a
+--                                              run. slot = the angle of its place now, goal = the one it comes to when my turn is
+--                                              over, here = where it stands. Near a wall it does not swing round with my slots
+--                                              (through the wall): it goes to its free place at goal the way round me that has no
+--                                              wall. With none near it is Turn: nothing is turned. (paramsOf(team.Of) = the rays'
+--                                              filter, asked for only when it looks)
 --   PetSpace.Nook(w, now, dt, me, angle, r, gap, team) -> x, z      a tight place: where the pet stands from the player. There the room
 --                                              decides, not the way I look: each pet takes the place about the player where it can
 --                                              be drawn biggest (at most `r` studs from its middle) between the walls, the other pets
@@ -94,6 +100,15 @@ local SPOTS = 48 -- the ways tried for a pet's place there (numbers only, no ray
 local STAY = 0.15 -- a pet leaves its place when another gives it so much more of its size (a small one sooner)
 local PAST = 0.3 -- a place past another pet of the team counts so much less for one that was kept from its place by it
 local GLIDE = 5 -- radians a second round the player, at most
+-- PetSpace.Round, a wall near a follower of a player who walks or turns about:
+local WAY_MIN = 0.5 -- radians: the way to a place this far round the player is looked at ...
+local WAY_STEP = 0.45 -- ... every so many
+local WAY_DEEP = 0.35 -- ... and is no way when the pet would be so much of its half size in a wall
+local NEAR = 0.8 -- s after the last wall it met before it follows the slots again
+local ROUND_RATE = 7 -- how fast it goes round (1/s; at most GLIDE)
+local LEASH = 1.3 -- radians its place goes ahead of the pet itself, at most (from farther it would come through the wall)
+local SLIP_IN, SLIP_OUT = 8, 2 -- 1/s: how fast two pets that hold each other up give way (w.Slip, 0 .. 1), and stop doing so
+local AHEAD = 0.35 -- s: a walking player's pets look for walls where they will be then
 local LEAD = 0.2 -- (free also where the player walks to in this many seconds)
 local TIGHT_AHEAD = 12 -- studs before a walking player that are looked at too: the pets are small before they reach the mouth
 local BALL = 0.7 -- a look is a ball this thick, so it does not slip between the bars of a door ...
@@ -502,13 +517,15 @@ function PetSpace.Leave(w, me, angle)
 	w.T = trip((w.A - back) % TAU, (angle - back) % TAU)
 end
 
-function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team, yaw)
+-- the look behind Turn and Round, WALL_HZ times a second: w.Want = the turn from the place (dirX, dirZ) to the nearest free one
+-- (side = 1 | -1: the way tried first; nil: toward `yaw`)
+local function seek(w, now, origin, dirX, dirZ, reach, half, params, team, yaw, side)
 	if now >= (w.At or 0) then
 		w.At = now + 1 / WALL_HZ
 		params_ = params
 		origin = origin + Vector3.new(0, WALL_LIFT, 0)
 		-- (the sign that turns this place toward `yaw`, the picture's far side)
-		local far = cos(yaw) * dirX - sin(yaw) * dirZ > 0 and -1 or 1
+		local far = side or (cos(yaw) * dirX - sin(yaw) * dirZ > 0 and -1 or 1)
 		local spare = team.Hold and (w.Want or 0) ~= 0 and HOLD or 0
 		local best = room(origin, dirX, dirZ, reach, half + spare)
 		if best == 0 then
@@ -516,6 +533,7 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team
 			best = room(origin + Vector3.new(dirX * reach, 0, dirZ * reach), dirZ * far, -dirX * far, 0, half + spare)
 		end
 		local want = 0
+		w.Met = best < 0
 		if best < 0 then
 			local wx, wz, nx, nz = hitX, hitZ, hitNX, hitNZ
 			-- a turned place: free itself and not alongside in the wall its own place met
@@ -566,7 +584,13 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team
 		w.Want = want
 		local c, s = cos(want), sin(want)
 		w.X, w.Z, w.Half = (dirX * c - dirZ * s) * reach, (dirX * s + dirZ * c) * reach, half
+		return true
 	end
+	return false
+end
+
+function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team, yaw)
+	seek(w, now, origin, dirX, dirZ, reach, half, params, team, yaw)
 	local e = 1 - exp(-TURN_RATE * dt)
 	local t, want = w.T or 0, w.Want or 0
 	if t ~= want then
@@ -575,6 +599,137 @@ function PetSpace.Turn(w, now, dt, origin, dirX, dirZ, reach, half, params, team
 			t = want
 		end
 		w.T = t
+	end
+	return t
+end
+
+local function wrap(a)
+	return (a + math.pi) % TAU - math.pi
+end
+
+-- how much a pet that goes from the angle a round the player by d comes into walls on its way (0: not at all)
+local wayX, wayZ = {}, {} -- (the walls its looks met)
+local function wayWall(origin, a, d, reach, half)
+	local n = floor(abs(d) / WAY_STEP)
+	for i = 1, n do
+		local x = a + d * i / (n + 1)
+		clear(origin, sin(x), cos(x), reach + half)
+		wayX[i], wayZ[i] = hitX or 1e9, hitZ or 1e9
+	end
+	local sum = 0
+	for i = 1, n do
+		local x = a + d * i / (n + 1)
+		local px, pz = origin.X + sin(x) * reach, origin.Z + cos(x) * reach
+		-- (past the wall it met itself, or beside one a look next to it met)
+		local gx, gz = wayX[i] - origin.X, wayZ[i] - origin.Z
+		local free = sqrt(gx * gx + gz * gz) - reach
+		for j = max(1, i - 2), min(n, i + 2) do
+			local hx, hz = wayX[j] - px, wayZ[j] - pz
+			free = min(free, sqrt(hx * hx + hz * hz))
+		end
+		sum = sum + min(1, max(0, 1 - free / half - WAY_DEEP))
+	end
+	return sum
+end
+
+function PetSpace.Round(w, now, dt, me, slot, goal, here, reach, half, paramsOf, team, yaw)
+	if now - (w.Last or 0) > 0.3 then
+		w.A, w.Near, w.Way, w.Slip, w.Goal = nil, nil, nil, nil, goal
+	end
+	w.Last = now
+	local turned = wrap(goal - w.Goal)
+	if abs(turned) > WAY_MIN then
+		-- (I turned round: where will its place be, and is there a wall on the way? not only at the next look)
+		w.Goal = goal
+		if now >= (w.Quick or 0) then
+			w.At, w.Quick = now, now + 1 / WALL_HZ
+			if team.TurnAt ~= now then
+				team.TurnAt = now
+				for i = 1, #team do
+					team[i].X = nil -- (all of them look now: where the others stood does not count)
+				end
+			end
+		end
+	end
+	local at, params = me, nil
+	if abs(team.Vx) + abs(team.Vz) > 4 then
+		-- (I walk: the place as it will be in AHEAD seconds, else the wall is there before the pet has made way)
+		if now >= (team.AheadAt or 0) then
+			team.AheadAt = now + 1 / WALL_HZ
+			params = paramsOf(team.Of)
+			params_ = params
+			local v = sqrt(team.Vx * team.Vx + team.Vz * team.Vz)
+			team.Ahead = max(0, clear(me + Vector3.new(0, WALL_LIFT, 0), team.Vx / v, team.Vz / v, v * AHEAD + 1) - 1) / v
+		end
+		at = me + Vector3.new(team.Vx * team.Ahead, 0, team.Vz * team.Ahead)
+	end
+	-- (a free place on the side of me where it stands: my pets do not have to pass each other)
+	local side = nil
+	if abs(turned) > WAY_MIN then
+		side = wrap(here - yaw) < 0 and 1 or -1
+	elseif (w.Want or 0) ~= 0 then
+		side = w.Want > 0 and 1 or -1
+	end
+	if now >= (w.At or 0) then
+		params = params or paramsOf(team.Of)
+	end
+	local looked = seek(w, now, at, sin(goal), cos(goal), reach, half, params, team, yaw, side)
+	local to = goal - w.Want
+	if looked then
+		w.Goal = goal
+		local a = w.A or here
+		local d = wrap(to - a)
+		local origin = at + Vector3.new(0, WALL_LIFT, 0)
+		if abs(d) <= WAY_MIN then
+			w.Way = nil
+		elseif w.A and w.Way and abs(wrap(to - w.WayTo)) < WAY_MIN then
+			-- (on its way: it does not turn back)
+			w.Met = true
+			d = (d > 0) == (w.Way > 0) and d or d - TAU * (d > 0 and 1 or -1)
+		elseif w.A or not w.Clear or abs(wrap(to - w.Clear)) > WAY_MIN then
+			local swing = wrap(goal - slot)
+			if not w.A and abs(swing) > WAY_MIN and swing * d < 0 then
+				d = d > 0 and d - TAU or d + TAU -- (the way my slots swing round: that one it goes when it is free)
+			end
+			local short = wayWall(origin, a, d, reach, half)
+			if short > 0 then
+				w.Met = true
+				local long = d > 0 and d - TAU or d + TAU
+				if wayWall(origin, a, long, reach, half) < short then
+					d = long
+				end
+			end
+			w.Way, w.WayTo = d, to
+			w.Clear = short == 0 and to or nil -- (once is enough: in the open a turn about costs one look at the way)
+		end
+		if w.Met then
+			team.Near = now + NEAR -- (for all of them: one that waits for another must not come through the wall either)
+		end
+		if now < (team.Near or 0) then
+			w.Near, w.A = team.Near, a
+		end
+		w.To, w.Goes = (w.A or a) + d, goal
+	end
+	if w.A and w.Near and now > w.Near and abs(wrap(goal - slot)) < 0.1 and abs(w.To - w.A) < 0.1 then
+		-- (the wall is behind us: on with the slot itself, from where it stands)
+		w.T, w.A, w.Slip = wrap(slot - w.A), nil, nil
+	end
+	if w.A then
+		-- it goes round me by the free way, at its own speed, not with my slots as they swing round
+		local want = w.To + wrap(goal - w.Goes)
+		local d = (want - w.A) * (1 - exp(-ROUND_RATE * dt))
+		local held = abs(d) > 0.02 and d * wrap(w.A - here) > 0 and abs(wrap(w.A - here)) >= LEASH
+		if not held then
+			w.A = w.A + max(-GLIDE * dt, min(GLIDE * dt, d))
+		end
+		-- (another pet holds it up: its place waits for it, and the two may brush past each other)
+		w.Slip = (w.Slip or 0) + ((held and 1 or 0) - (w.Slip or 0)) * (1 - exp(-(held and SLIP_IN or SLIP_OUT) * dt))
+		return slot - w.A
+	end
+	local t = w.T or 0
+	if t ~= w.Want then
+		t = t + (w.Want - t) * (1 - exp(-TURN_RATE * dt))
+		w.T = abs(w.Want - t) < 0.002 and w.Want or t
 	end
 	return t
 end
