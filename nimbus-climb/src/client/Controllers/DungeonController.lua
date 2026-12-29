@@ -2974,6 +2974,12 @@ function R.placeChip(w, h, top, view)
 	if band and view == "Run" and R.upsCut(bandW) and not R.chipFight() then
 		band = false
 	end
+	-- (hc-hud2, owner decision 85 A) in a fight the band is the battle's line (it says the room and the wave): the chip is its
+	-- Leave alone, under the enemy list, as on a phone whose band never held it
+	local fight = R.battleParts().TopCard
+	if band and fight and fight.y0 < top then
+		band = false
+	end
 	if band then
 		R.listReserve(0)
 		R.chipSkin(false)

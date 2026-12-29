@@ -3508,7 +3508,9 @@ scenario("battle", function(mode, phase)
 	if phase == "result" and (mode == "duel" or mode == "raid" or mode == "dungeon" or spectate) then
 		phase = "won"
 	end
-	local fullRaid = mode == "raid" and phase == "full"
+	-- (hc-hud2) raid:danger = raid:full while the enraged boss's deadly circle is still coming; raid:out = I stand outside the
+	-- fight area; raid:armed = Leave pressed once; raid:note = the boss got angry a moment ago (the phone's news line)
+	local fullRaid = mode == "raid" and (phase == "full" or phase == "danger" or phase == "out" or phase == "armed" or phase == "note")
 	-- (playtest 2026-11-28 C5: a raid with one pet, no helpers, put CHEER / BACK on Roblox's stick at 667 x 375) phase
 	-- "solo": my team is the fighter alone (battle:raid:solo, battle:dungeon:solo)
 	local solo = phase == "solo"
@@ -3587,9 +3589,9 @@ scenario("battle", function(mode, phase)
 		d.Ring = { Round = ringRound, Best = 12, Start = 1, Champion = {} }
 	end
 	toClient("BattleState", "Start", d, id)
-	local seconds = (mode == "raid") and 9 or 5
+	local seconds = (mode == "raid") and ((phase == "danger" and 6.2) or (phase == "note" and 5.2) or 9) or 5
 	BCDUMP.run(sim, id, seconds, function(i)
-		if fullRaid and i == 2 and sim.boss then
+		if fullRaid and i == ((phase == "note") and 34 or 2) and sim.boss then
 			sim.boss.hp = sim.boss.maxHp * 0.28 -- (after the joins' max HP: the next step enrages it and sends both waves)
 		end
 		if i == 8 and not spectate then
@@ -4654,6 +4656,10 @@ do
 			installMetrics()
 			homeRealMeasure(req("shared/Theme"))
 		end
+		if x == "notch" then
+			-- (hc-hud2) a phone whose free top band is too short for the line (Roblox's buttons, a camera hole)
+			Mock.TopbarInset = Rect.new(112, 0, 440, 58)
+		end
 		if m == "spectate" and (p == "wallet" or x == "wallet") then
 			-- (review C) a real player's wallet, Cash, Gems and Tokens: on a short landscape phone the Gifts button stands left
 			-- of the three strips, in the band the spectator's card reaches into
@@ -4753,9 +4759,17 @@ do
 		if not ok then
 			error(err, 0)
 		end
-		if m == "raid" and (p == "fight" or p == "full" or p == "ready" or p == "solo") then
+		if m == "raid" and (p == "fight" or p == "full" or p == "ready" or p == "solo" or p == "danger" or p == "out" or p == "armed" or p == "note") then
 			toClient("BattleState", "Share", { Share = (x == "gold") and 0.30 or 0.18 }, "dump_battle")
 			advance(0.4)
+			if p == "out" then
+				toClient("BattleState", "Area", { BattleId = "dump_battle", Out = true, Left = 3 }, "dump_battle")
+				advance(0.2)
+			elseif p == "armed" then
+				local gui = LocalPlayer.PlayerGui:FindFirstChild("NimbusBattle")
+				Mock.Click(gui.Root.LeaveButton)
+				advance(0.2)
+			end
 		end
 	end
 
