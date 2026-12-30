@@ -3708,16 +3708,16 @@ local function clientScenarios()
 			end
 			return rows
 		end
-		-- a landscape phone's card against DASH: -> ink gap (screen px: the card's edge and hard shadow under its box, DASH's 3 px
-		-- wood edge over its own), how; nil where DASH is not under the card
+		-- a landscape phone's card against DASH: -> ink gap (screen px: the card's edge and hard shadow under its box, DASH's drawn
+		-- disc: hc-hud3's round key), how; nil where DASH is not under the card
 		local function dashInk(card, dash)
-			local cr, dr = rect(card), rect(dash)
+			local cr, dr = rect(card), rect(dash:FindFirstChild("Disc"))
 			if not (cr.X < dr.R and dr.X < cr.R) then
 				return nil, "DASH not under the card"
 			end
 			local cf = card.AbsoluteSize.X / math.max(1, card.Size.X.Offset)
 			local reach = math.max(1, math.floor(3 * cf + 0.5)) + math.max(1, math.floor(5 * cf + 0.5))
-			local ink = (dr.Y - 3) - (cr.B + reach)
+			local ink = dr.Y - (cr.B + reach)
 			return ink, fmt("card %s, DASH %s: %.1f px of ink between (limit %s, tried %s)", show(cr), show(dr), ink, tostring(card:GetAttribute("DashLimit")), tostring(card:GetAttribute("FormsTried")))
 		end
 		for _, c in ipairs({ { 3, "3 level ups!" }, { 1, "1 level up!" }, { 0, nil } }) do
@@ -3841,15 +3841,15 @@ local function clientScenarios()
 					if not T.check(card ~= nil and shown(card) and dash ~= nil and shown(dash), tag .. ": (setup) the between-round card and DASH show") then
 						return
 					end
-					local cr, dr = rect(card), rect(dash)
+					local cr, dr = rect(card), rect(dash:FindFirstChild("Disc"))
 					local xOver = cr.X < dr.R and dr.X < cr.R
 					local gap = dr.Y - cr.B
 					-- (the card's ink under its box: its edge and its drawn hard shadow, whole screen px, as the gate tool paints
-					-- them: 6 px at 640 x 360, where the edge alone, 2.4, let the shadow stand 2.2 px from DASH's wood edge)
+					-- them: 6 px at 640 x 360, where the edge alone, 2.4, let the shadow stand 2.2 px from DASH's edge)
 					local cf = card.AbsoluteSize.X / math.max(1, card.Size.X.Offset)
 					local reach = math.max(1, math.floor(3 * cf + 0.5)) + math.max(1, math.floor(5 * cf + 0.5))
-					local need = reach + 4 + 3 - 0.5
-					T.check(not xOver or gap >= need, tag .. ": the card's ink keeps 4 px off DASH's (the card's edge and hard shadow under its box, DASH's 3 px wood edge over its own)",
+					local need = reach + 4 - 0.5
+					T.check(not xOver or gap >= need, tag .. ": the card's ink keeps 4 px off DASH's (the card's edge and hard shadow under its box, DASH's drawn disc)",
 						fmt("card %s, DASH %s: %.1f px, needs %.1f (limit %s, tried %s)", show(cr), show(dr), gap, need, tostring(card:GetAttribute("DashLimit")), tostring(card:GetAttribute("FormsTried"))))
 					-- (review C: at 667 x 375 / 844 x 390 the chevron hid the words where the words' card stayed clear) the words
 					-- where that card stays clear (844 x 390 both rounds); the chevron only where every form tried before it, the

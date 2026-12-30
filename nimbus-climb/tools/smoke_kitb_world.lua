@@ -2189,6 +2189,7 @@ local function clientScenarios()
 				KC.advance(0.5)
 			end
 			tutorialDone()
+			client("Controllers/TutorialController").Line.OPEN = 1e9 -- (hc-hud3, owner decision 89: at rest a touch screen shows the thin line; here the strip is held)
 			KC.toClient("TutorialState", tutorialPayload(3))
 			KC.advance(3)
 			local g = pg():FindFirstChild("NimbusTutorial")

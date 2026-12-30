@@ -7945,6 +7945,9 @@ end
 -- 360 x 640) design px from the team block to an enemy list under it: the bracket stands 4 design px and its 2 px stroke
 -- outside the row, the helpers' 2 px frames, K.INK_AIR_PX of air
 function Hud.ListGap(m)
+	if Hud.RingKeys(m) then
+		return 4 + Hud.Air(m, 4 + K.INK_AIR_PX) + Hud.Air(m, 8) -- (hc-hud3: a touch screen's block ends with the fighter card, its hard shadow)
+	end
 	return 4 + Hud.Air(m, 4 + K.INK_AIR_PX)
 end
 

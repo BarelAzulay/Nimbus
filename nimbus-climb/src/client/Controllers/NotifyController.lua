@@ -581,9 +581,9 @@ end
 -- (footFree) the column may reach the screen's foot, less the edge gap (the room under the menu tiles: at 568 x 320 the
 -- newest toast leaves the window's title, at 640 x 360 two toasts fit), and the slim vitals bar's top where the bar shows
 -- under the column. A card's and the keys-only limit are as before.
--- (U9-9 review) card: the result card's limit. The touch DASH under it is left out and returned as its rows with its
--- stroke ({ Top, Bottom }, gui px): the card lies wholly over it or wholly clear of it (resultSpan), its taps pass through
--- the card. On a touch screen the touch buttons are the card's floor, not the lower quarter (the big phones' DASH reaches
+-- (U9-9 review) card: the result card's limit. The touch keys DASH and (hc-hud3: the small round ones stand side by side) RUN
+-- under it are left out and returned as the rows of their drawn discs ({ Top, Bottom }, gui px): the card lies wholly over
+-- them or wholly clear of them (resultSpan), their taps pass through the card. On a touch screen the touch buttons are the card's floor, not the lower quarter (the big phones' DASH reaches
 -- into that quarter: a card over it ends at the jump button)
 -- (C7 review 2) keysOnly: the buttons alone (the touch RUN / DASH, the jump button) and the screen's foot, not the centre
 -- band nor the lower quarter (the floor a toast must never pass, where those two only say where the column should end)
@@ -622,10 +622,12 @@ local function bottomLimitFor(toastLeft, toastRight, card, keysOnly)
 				local x1 = x0 + d.AbsoluteSize.X
 				if x1 > toastLeft and x0 < toastRight then
 					local y0 = d.AbsolutePosition.Y + dy
-					if card and d.Name == "DashButton" then
-						local stroke = d:FindFirstChildOfClass("UIStroke")
-						local s = (stroke and stroke.Enabled ~= false) and stroke.Thickness or 0
-						dash = { Top = y0 - s, Bottom = y0 + d.AbsoluteSize.Y + s, Clear = y0 - TOAST_GAP }
+					local disc = card and d:FindFirstChild("Disc")
+					if disc then
+						local top = disc.AbsolutePosition.Y + dy
+						dash = dash or { Top = top, Bottom = top }
+						dash.Top, dash.Bottom = math.min(dash.Top, top), math.max(dash.Bottom, top + disc.AbsoluteSize.Y)
+						dash.Clear = dash.Top - TOAST_GAP
 					else
 						limit = math.min(limit, y0 - TOAST_GAP)
 					end
@@ -1679,9 +1681,9 @@ local function resultOnEdge(width)
 end
 
 -- (kit B U9-9; review) The rows the right-edge card may use (gui px): Top = under the HUD's top-right block and the awning,
--- Clear = the lowest y that keeps the touch DASH wholly clear, Cover = the lowest y bottomLimitFor allows (jump button, RUN,
--- the centre band) when the card may lie wholly over DASH (it reaches past DASH's stroke), else Clear; Dash = DASH's rows
--- with its stroke (nil without one under the card). Never a sliver of DASH under the card's edge (the U9-4 rule)
+-- Clear = the lowest y that keeps the touch keys wholly clear, Cover = the lowest y bottomLimitFor allows (the jump button,
+-- the centre band) when the card may lie wholly over DASH and RUN (it reaches past them), else Clear; Dash = the rows of those
+-- under the card (nil without one). Never a sliver of a key under the card's edge (the U9-4 rule)
 local function resultSpan(width)
 	local k = currentScale()
 	local _, cardLeft, cardRight = resultOnEdge(width)

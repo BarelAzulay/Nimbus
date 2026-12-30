@@ -1986,7 +1986,7 @@ local function layout()
 
 	local designH, bodyH, hintH, titleExtra = panelHeight(width)
 	-- (Pitch 2 item 03_tutorial_dock B) folded, the guide is the quest strip (K.STRIP_*): on a portrait phone on the HUD
-	-- stack over the vitals card (from its left edge to the RUN / DASH column's right edge, STRIP_DOCK_GAP over it); on
+	-- stack over the vitals card (from its left edge, or the screen's, to its or the keys' right edge, STRIP_DOCK_GAP over it); on
 	-- PC and a landscape phone top-left under the top bar (under a top-left panel, else beside it at the top edge), right
 	-- of the menu column and short of the top-right stack. Too narrow, with no room, or meeting the arena's side stack: the
 	-- portrait chip alone. (look:fix6b major 1) On a portrait phone the strip docks over the whole stack it spans: where
@@ -2029,7 +2029,9 @@ local function layout()
 					right = math.max(right, r.x1)
 				end
 			end
-			left = v.x0
+			-- (hc-hud3: at 390 x 844 the health card stands right of the thumbstick, over the small keys, and the strip as wide as
+			-- the card alone cut its title down) from the screen's edge where the card starts further in
+			left = math.min(v.x0, math.max(edge, math.min(right, area.X - edge) - K.STRIP_W * k))
 			stripW = math.min(K.STRIP_W, math.floor((math.min(right, area.X - edge) - left) / k))
 			-- the stack's top across the strip's width: the vitals card's, or a key's beside it that stands higher
 			local stackTop = v.y0

@@ -16677,10 +16677,8 @@ local function clientScenarios()
 		for _, d in ipairs(mobile:GetDescendants()) do
 			if d:IsA("GuiButton") and U8.shown(d) and d.AbsoluteSize.X > 0 then
 				local r = U8.rect(d)
-				local stroke = d:FindFirstChildOfClass("UIStroke")
-				local s = stroke and stroke.Enabled ~= false and stroke.Thickness or 0
-				out[#out + 1] = { Name = d.Name, X = r.X, R = r.R, Y = r.Y + dy, B = r.B + dy,
-					Ring = { X = r.X - s, R = r.R + s, Y = r.Y + dy - s, B = r.B + dy + s } }
+				local o = U8.rect(d:FindFirstChild("Disc") or d) -- (what is drawn of a round key)
+				out[#out + 1] = { Name = d.Name, X = r.X, R = r.R, Y = r.Y + dy, B = r.B + dy, Ring = { X = o.X, R = o.R, Y = o.Y + dy, B = o.B + dy } }
 			end
 		end
 		return out
@@ -17160,8 +17158,9 @@ local function clientScenarios()
 						local strip = U99.overTopRight(gui, r)
 						T.check(#strip == 0, what .. ": the card and its awning clear of the HUD's currency strip", table.concat(strip, "; ") .. " | " .. U8.show(r))
 						if s[3] then
-							local hits = U99.overTouch(gui, r, s[2] > s[1], { DashButton = true })
-							T.check(#hits == 0, what .. ": the card lies over no thumb zone, jump button or RUN, and DASH wholly under it or wholly clear",
+							-- (hc-hud3, owner decision 89: RUN is a small key beside DASH now, so the rule DASH had holds for both)
+							local hits = U99.overTouch(gui, r, s[2] > s[1], { DashButton = true, RunButton = true })
+							T.check(#hits == 0, what .. ": the card lies over no thumb zone or jump button, and DASH and RUN each wholly under it or wholly clear",
 								table.concat(hits, "; ") .. " | " .. U8.show(U8.rect(card)))
 						end
 						if s[3] and s[1] > s[2] then
@@ -18508,7 +18507,7 @@ local function clientScenarios()
 				if s[2] > s[1] then
 					local vitals = hud and hud:FindFirstChild("BottomLeft") and hud.BottomLeft:FindFirstChild("Vitals")
 					local vr = vitals and U8.shown(vitals) and U8.rect(vitals)
-					T.check(vr and math.abs(sr.X - vr.X) <= 1 and math.abs(sr.B - (vr.Y - 10)) <= 1, tag .. ": on the HUD stack, at the vitals card's left edge, 10 px over it",
+					T.check(vr and sr.X <= vr.X + 1 and sr.X >= 19 and math.abs(sr.B - (vr.Y - 10)) <= 1, tag .. ": on the HUD stack, from the vitals card's left edge or further out, 10 px over it",
 						U8.show(sr) .. " / vitals " .. (vr and U8.show(vr) or "-"))
 					-- (P2 fix A: the test was stale, the dock is right) spec 03 B's rule: Vitals-wide from the card's left edge to the RUN /
 					-- DASH column's right edge, 62 tall, 10 px over the vitals card. Its numbers (29, 534-596, 317 x 62) were measured
@@ -18520,8 +18519,9 @@ local function clientScenarios()
 					local rr = run and U8.shown(run) and U8.rect(run)
 					local gi = game:GetService("GuiService"):GetGuiInset().Y
 					local rdy = (mc and mc.IgnoreGuiInset and -gi or 0) - (gui.IgnoreGuiInset and -gi or 0)
-					T.check(rr and math.abs(sr.R - rr.R) <= 1 and math.abs((sr.B - sr.Y) - 62) <= 2 and sr.B <= rr.Y + rdy - 8,
-						tag .. ": spec 03 B's dock: from the vitals card's left edge to RUN's right edge, 62 tall, above RUN",
+					-- (hc-hud3, owner decision 89: RUN stands small left of DASH, inside the card's columns: the strip ends with the card)
+					T.check(rr and vr and math.abs(sr.R - math.max(vr.R, rr.R)) <= 1 and math.abs((sr.B - sr.Y) - 62) <= 2 and sr.B <= rr.Y + rdy - 8,
+						tag .. ": spec 03 B's dock: to the vitals card's (or RUN's) right edge, 62 tall, above RUN",
 						U8.show(sr) .. fmt(" + %d inset", inset) .. " / RUN " .. (rr and U8.show(rr) or "-"))
 				else
 					-- (the card's edge margin under the top bar: 12 px, 20 on touch)

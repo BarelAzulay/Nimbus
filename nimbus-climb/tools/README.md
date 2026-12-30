@@ -503,7 +503,7 @@ each helper, the vitals card, the dungeon run chip, the result card, the currenc
 come closer than 4 px (the run chip 6 px), measured by their ink (keys look r4: what render_gui paints of each part's
 subtree, the strokes past its box, the target bracket, a helper's Lv tag, the hearts' pixel art and the hard shadow, not
 the layout box; `tools/test_battle_hud_no_overlap.py` tests that measure offline); on the fighter card's own parts under
-1 px apart; on a part off the screen; on a phone key under 44 px or CHEER / BACK under 40 px from MOVE / DASH / RUN; on a cut or
+1 px apart; on a part off the screen; on a phone key whose tap square is under 44 px or BACK under 40 px from the other keys; on a cut or
 mid-word-broken name (laid out with render_gui's own text layout); on the full raid's pill rules (spec 06 A); on the
 vitals card showing beside a phone's result card (spec 02 B); and on a portrait phone's top card not spanning the top.
 

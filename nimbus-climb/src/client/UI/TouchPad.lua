@@ -230,6 +230,9 @@ function TouchPad.Spots(what)
 	end
 	local x, y = J.CX - reach - big / 2 - 2 - tap / 2, J.CY + 8 * k
 	local column = #foot > 0 and x - (#foot - 1) * step - tap / 2 < stick.X1 + 4
+	if column then
+		x = x - 2 -- (the swap mark at a face's corner keeps off ATTACK's edge)
+	end
 	if column and x - tap / 2 < stick.X1 + 4 then
 		y = math.min(y, stick.Y0 - 4 - tap / 2)
 	end

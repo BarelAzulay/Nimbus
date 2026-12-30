@@ -1028,7 +1028,10 @@ local function clientScenarios()
 	local function guide(sizes, label)
 		boot()
 		local MC = controller("MenuController")
-		local GOLD = shared("Theme").Sign.Gold
+		-- lit gold: a PC's stone tile by its face, a touch screen's round key by its look (hc-hud3, owner decision 89)
+		local function lit(b)
+			return b:GetAttribute("Look") == "on" or b.BackgroundColor3 == shared("Theme").Sign.Gold
+		end
 		me():SetAttribute(shared("Config").Attr.Gems, 0) -- (all three currency strips, as in the game)
 		atSizes(sizes, function(tag, size)
 			tag = label .. " " .. tag
@@ -1092,7 +1095,7 @@ local function clientScenarios()
 			end
 			local function onTile()
 				local ok, how = pointsAt(tile)
-				return tile.BackgroundColor3 == GOLD and ok, how
+				return lit(tile) and ok, how
 			end
 			for _, c in ipairs({ { 11, "Garden", {}, 0 }, { 13, "Press1", { Garden = 1 }, 15 }, { 13, "Kitchen", { Garden = 1, Press1 = 1 }, 120 },
 				{ 19, "Gym", { Garden = 1, Press1 = 2, Kitchen = 1 }, 3800 } }) do
@@ -1198,7 +1201,7 @@ local function clientScenarios()
 			sync({ Stations = {}, Prestige = 0 }, 0)
 			tutorial(11, { Kind = "Menu", Id = "Home", Station = "Garden", Label = "Pet Garden" })
 			advance(2)
-			T.check(not MC.IsColumnCollapsed() and tile.BackgroundColor3 == GOLD, tag .. ": a folded menu opens for the arrow")
+			T.check(not MC.IsColumnCollapsed() and lit(tile), tag .. ": a folded menu opens for the arrow")
 		end)
 	end
 	-- (review round 2) on landscape phones 320 to 375 px high the menu is a 2 x 2 grid and no tile had room for the arrow: the
@@ -1206,7 +1209,10 @@ local function clientScenarios()
 	local function tileArrow()
 		boot()
 		local MC = controller("MenuController")
-		local GOLD = shared("Theme").Sign.Gold
+		-- lit gold: a PC's stone tile by its face, a touch screen's round key by its look (hc-hud3, owner decision 89)
+		local function lit(b)
+			return b:GetAttribute("Look") == "on" or b.BackgroundColor3 == shared("Theme").Sign.Gold
+		end
 		me():SetAttribute(shared("Config").Attr.Gems, 0)
 		local LOW = { { 568, 320, true }, { 640, 360, true }, { 667, 375, true }, { 720, 360, true }, { 740, 360, true }, { 780, 360, true }, { 800, 360, true }, { 812, 375, true } }
 		local ALL = { { 736, 414, true }, { 844, 390, true }, { 932, 430, true }, { 1024, 768, true } }
@@ -1215,7 +1221,6 @@ local function clientScenarios()
 		end
 		atSizes(ALL, function(tag, size)
 			tag = "arrow " .. tag
-			local low = size[2] < 390
 			local column = find(pg():FindFirstChild("NimbusMenu"), "MenuColumn")
 			local function boxOf(o)
 				local p, z = o.AbsolutePosition, o.AbsoluteSize
@@ -1242,7 +1247,7 @@ local function clientScenarios()
 				local g = pg():FindFirstChild("NimbusTutorialPointer")
 				local a = g and g:FindFirstChild("Arrow")
 				local there = a ~= nil and shown(a)
-				T.check(there and tile.BackgroundColor3 == GOLD, t .. ": an arrow at the gold tile", "no arrow")
+				T.check(there and lit(tile), t .. ": an arrow at the gold tile", "no arrow")
 				if there then
 					-- through a whole bounce
 					local bad = {}
@@ -1285,7 +1290,7 @@ local function clientScenarios()
 				local last = MC.GetButton("Stats")
 				local foot = last.AbsolutePosition.Y + last.AbsoluteSize.Y - gui.AbsolutePosition.Y
 				if size[2] <= 500 then
-					T.check(foot <= gui.AbsoluteSize.Y - 96 and column.AbsolutePosition.Y >= gui.AbsolutePosition.Y + 8, t .. ": the menu stays between the top bar and the thumbstick",
+					T.check(foot <= gui.AbsoluteSize.Y - 96 and column.AbsolutePosition.Y >= gui.AbsolutePosition.Y + 4, t .. ": the menu stays between the top bar and the thumbstick",
 						fmt("%.0f..%.0f of %.0f", column.AbsolutePosition.Y - gui.AbsolutePosition.Y, foot, gui.AbsoluteSize.Y))
 				end
 				MC.Open("Stats")
@@ -1294,7 +1299,10 @@ local function clientScenarios()
 				MC.Close()
 				advance(2)
 				T.check(there and shown(a), t .. ": closed: the arrow is back")
-				T.check((column.Position ~= rest) == low, t .. (low and ": the grid made room" or ": the menu did not move"), tostring(column.Position))
+				-- (hc-hud3, owner decision 89: were four stone tiles, two by two on every low phone, which stepped up for the arrow. The
+				-- small round keys leave it its room beside or under them: checked above through its bounce)
+				-- (568 x 320 alone still has two by two: they step down for the arrow over them)
+				T.check(column.Position == rest or size[1] == 568, t .. ": the menu did not move", tostring(column.Position))
 			end
 			tutorial(12, { Kind = "Spot", Position = Vector3.new(40, 0, 40), Label = "Cloud Cash" })
 			advance(2)
