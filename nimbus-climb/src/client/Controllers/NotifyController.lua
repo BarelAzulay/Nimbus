@@ -122,18 +122,15 @@ local MAX_DURATION = 8
 local MAX_TOAST_CHARS = 120
 local MIN_TOAST_H = 52 -- a one-line toast (design px)
 -- (held calls TOASTFIGHT, the owner's pick B) the fight strip: on a short landscape touch phone (NeonKit.ShortLandscape:
--- landscape, 500 px tall or less) while the battle HUD's top card shows (a fight, a dungeon room, a raid, a duel, between
--- two ring rounds) a toast is ONE slim line under that card, as wide as the card: STRIP.H design px tall (32 px at the
--- phones' 0.8), its wood edge STRIP.Air screen px under the card's drawn shadow, the kind's chip at its left, the toast's
+-- landscape, 500 px tall or less) while the battle HUD keeps its NewsSlot (a fight, a dungeon room, a raid, a duel, between
+-- two ring rounds; hc-hud2: right under Roblox's top band, where the top card stood) a toast is ONE slim line in that slot:
+-- STRIP.H design px tall (32 px at the phones' 0.8), the kind's chip at its left, the toast's
 -- 18 px font, the text's strip form (STRIP_FORMS, else its first sentence, else cut at a word end with "..."). One strip
 -- at a time: a newer toast waits (the waiting queue) until the shown one has gone. A portrait phone, a tablet and a PC
 -- keep the column.
 local STRIP = {
 	H = 40,
-	-- screen px: the top card's drawn hard shadow reaches SHADOW past its box (BattleController K.SHADOW_PX), the toast's
-	-- wood edge stands EDGE outside its own box, and the plan keeps Air between them
-	Shadow = 6,
-	Air = 6,
+	-- screen px: the toast's wood edge stands EDGE outside its own box
 	Edge = 2,
 	Pad = 5, -- over and under the text row (the lip under the bottom one)
 	Side = 6, -- left and right (the approved mock-up: the chip 7 px in, the text 6 px after it, at 0.8)
@@ -192,6 +189,8 @@ local STRIP_FORMS = {
 			end
 			out[#out + 1] = n .. " reached Lv " .. level .. "!"
 		end
+		-- (hc-hud2: beside the card between two ring rounds a 640 x 360 strip has 173 px for "Stormfang reached Lv 5!")
+		out[#out + 1] = (words[#words] or name) .. " is Lv " .. level .. "!"
 		return out
 	end },
 	-- EventService's raid win: "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%"
@@ -807,8 +806,9 @@ local function newestNeed(w)
 	return need
 end
 
--- (held calls TOASTFIGHT) the battle HUD's top card when the fight strip is on (a touch phone in landscape, 500 px tall or
--- less, NeonKit.ShortLandscape; the top card shown): its box in gui px { X0, Y0, X1, Y1 }, else nil.
+-- (held calls TOASTFIGHT; hc-hud2, owner decision 85 A: the top card is a line in Roblox's band, so the strip has a place of its
+-- own right under the band) the battle HUD's NewsSlot when the fight strip is on (a touch phone in landscape, 500 px tall or
+-- less, NeonKit.ShortLandscape): its box in gui px { X0, Y0, X1, Y1 }, else nil.
 -- (review C) the strip is a fighter's (InBattle set: a fight, a raid, a dungeon run, a ring run between its rounds): a
 -- spectator watching from the stands keeps the column. And no strip while a window is docked (NeonKit.OpenDocks: the
 -- Arena, Care, Dungeon windows): the column's rule keeps its toasts off the window, the strip under the card would hang
@@ -842,7 +842,7 @@ local function stripBox()
 	if not (gui and gui:IsA("ScreenGui") and gui.Enabled) then
 		return nil
 	end
-	local top = gui:FindFirstChild("TopCard", true)
+	local top = gui:FindFirstChild("NewsSlot", true)
 	if not (top and top:IsA("GuiObject")) then
 		return nil
 	end
@@ -973,10 +973,10 @@ local function toastPlacement(noGuide)
 	local side = isTouchDevice() and TOUCH_EDGE or EDGE
 	local k = currentScale()
 	local vp = viewportSize()
-	-- (held calls TOASTFIGHT) the fight strip: under the top card, as wide as it, room for one strip
+	-- (held calls TOASTFIGHT) the fight strip: at the top of its slot, as wide as it, room for one strip
 	local strip = stripBox()
 	if strip then
-		local top = strip.Y1 + STRIP.Shadow + STRIP.Air + STRIP.Edge
+		local top = strip.Y0
 		local bottom = math.floor(top + 0.5) + (STRIP.H + 2 * TOAST_EDGE) * k + 1
 		-- (review C: under a raid's tall card the strip's drawn shadow stood 3 px from QUAKE at 640 x 360, 4 px on it at 667 x
 		-- 375) the strip's ink (its edge and hard shadow, STRIP.Ink past its box) keeps 4 px off a key's (its wood edge,

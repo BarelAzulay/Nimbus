@@ -1955,7 +1955,9 @@ local function clientScenarios()
 			if not T.check(card ~= nil and shown(card), "device switch: (setup) the between-round card shows") then
 				return
 			end
-			send({ { RING_KEYS, "info", 8 } })
+			-- (hc-hud2, owner decision 85 A: with the top card a line in Roblox's band the middle has room for this one toast beside the
+			-- card) two tall ones after it take that room, and the oldest waits
+			send({ { RING_KEYS, "info", 8 }, { "Biscuit Bear reached Lv 4! Power 45, Health 210, Speed 30", "good", 3 }, { "Bubble Axolotl reached Lv 12! Power 88, Health 410, Speed 190", "good", 3 } })
 			T.check(ringToast() == nil, "device switch: (setup) the ring's start toast waits behind the between-round card", tostring(ringToast()))
 			tapped("Keyboard")
 			KC.advance(0.5)

@@ -16,7 +16,7 @@
 --                             desktop's) the button on phones: >= 44 px, in the Cheer up! row, stacked above it or under the vitals card (where
 --                             the stack would cover the fighter's cards or the screen's middle: every landscape phone, a portrait phone), clear of
 --                             everything, out of the screen's middle
---                             (quick wins, win 4: a fighter's vitals card steps aside for the fight, so both scenarios read GetLayout().VitalsSlot:
+--                             (quick wins, win 4: a fighter's vitals card steps aside for the fight, so both scenarios read GetLayout().OrdersSlot:
 --                             the row is centred in the card's empty slot, its bottom edge on the slot's bottom edge; where the row is wider than the
 --                             slot plus 8 px each side Cheer up! is centred there and Retreat stacks above it; the stack beside the slot and under it
 --                             stay the fallbacks; both buttons on screen, >= 44 px on touch, clear of each other, the fighter's cards and the middle)
@@ -1538,16 +1538,16 @@ local function clientScenarios()
 			why[#why + 1] = fmt("Retreat's and Cheer up!'s wood edges keep %.1f px of air (< 4)", between - edgePx(b) - edgePx(c))
 		end
 		-- quick wins (win 4): a fighter's vitals card steps aside for the fight (GetLayout().Vitals nil) and the pair takes its slot
-		-- (GetLayout().VitalsSlot): the row centred on the slot, its bottom edge on the slot's bottom edge; where the row is wider than the
+		-- (GetLayout().OrdersSlot, hc-hud2): the row centred on the slot, its bottom edge on the slot's bottom edge; where the row is wider than the
 		-- slot plus 8 px each side, Cheer up! centred on the slot and Retreat stacked above it; the stack beside the slot (Cheer up! moved
 		-- out of the screen's middle) and under the slot stay the fallbacks
 		local L = H.moduleAt("client", "Controllers/HudController").GetLayout()
-		local v = L.VitalsSlot
+		local v = L.OrdersSlot
 		if L.Vitals ~= nil then
 			why[#why + 1] = "the vitals card still shows in the fight"
 		end
 		if v == nil then
-			why[#why + 1] = "GetLayout().VitalsSlot is nil"
+			why[#why + 1] = "GetLayout().OrdersSlot is nil"
 		end
 		local under = v ~= nil and abs((r.y0 - (v.Y + v.H)) - 8) <= 2 and r.x0 >= v.X - 2 and r.x1 <= v.X + v.W + 2
 		local slotRow, slotStack, besideStack, aboveSlot = false, false, false, false

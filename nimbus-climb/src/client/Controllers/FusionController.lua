@@ -3051,11 +3051,25 @@ function H.syncTouch()
 	end
 end
 
+-- (hc-hud2) the HUD's vitals card stands on the screen's bottom edge: the window's foot covered its upper half and left the rest
+-- peeking out under it (it used to lie wholly under the window). It steps aside while the window is open
+function H.syncVitals()
+	local want = S.Open == true
+	if (S.VitalsOff == true) ~= want then
+		local hud = H.controller("HudController")
+		if hud and type(hud.SetVitalsHidden) == "function" then
+			S.VitalsOff = want
+			safe("vitals", hud.SetVitalsHidden, "Fusion", want)
+		end
+	end
+end
+
 function H.coverColumn()
 	local menu = H.controller("MenuController")
 	if menu and type(menu.SetColumnCovered) == "function" then
 		safe("cover", menu.SetColumnCovered, (S.Open and S.Rect) and S.Rect.x or nil, "Fusion")
 	end
+	H.syncVitals()
 	H.syncTouch()
 end
 

@@ -378,12 +378,12 @@ local function clientScenarios()
 		pcall(MC.Close)
 		KC.advance(0.5)
 
-		-- the vitals card: the bottom-centre slot it had above the hotbar, with nothing below it now
+		-- the vitals card: (hc-hud2, owner decision 85) on the screen's bottom edge, where the hotbar was
 		local hud = H.pg():FindFirstChild("NimbusHud")
 		local vit = hud and H.find(hud, "Vitals")
 		if T.check(vit ~= nil, "huditems client: the HUD has its vitals card") then
 			local bottom = vit.AbsolutePosition.Y + vit.AbsoluteSize.Y
-			T.check(bottom <= Mock.Viewport.Y - 78, "huditems client: the HP card sits above the hotbar's old footprint (HOTBAR_FALLBACK)", fmt("bottom %.0f of %d", bottom, Mock.Viewport.Y))
+			T.check(math.abs(bottom + (Mock.TopInset or 0) - (Mock.Viewport.Y - 4)) <= 1 or math.abs(bottom - (Mock.Viewport.Y - 4)) <= 1, "huditems client: the HP card sits on the screen's bottom edge, in the hotbar's old place", fmt("bottom %.0f of %d", bottom, Mock.Viewport.Y))
 		end
 
 		local errs0 = #Mock.Errors

@@ -709,9 +709,8 @@ S.client_raid_enrage = guarded("client_raid_enrage", function()
 	local d = newFight({ Tier = "High", Pocket = true, BossId = "storm_titan" })
 	d.run(1.2)
 	T.check(type(SC.State) == "function" and SC.State().Local == "storm_titan", "raid battle client: a pocket fight puts up the raid sky locally")
-	-- (kit-b Pitch 2 item 06 A, the approved "One strip": the RAID tag, the boss's name and the tier on its own, no
-	-- "BOSS RAID - High" line)
-	T.check(hudHas("^RAID$") and hudHas("^High$"), "raid battle client: the top card names the tier (RAID tag + tier)")
+	-- (hc-hud2, owner decision 85 A "one top line": the boss's name and the tier's chip on a PC; the RAID tag went with the card)
+	T.check(hudHas("^Storm Titan$") and hudHas("^High$"), "raid battle client: the line names the boss and the tier")
 	local model = bossModelOf(BC, d)
 	T.check(model ~= nil and model:GetAttribute("Tier") == "High" and model:FindFirstChild("TierAura", true) ~= nil, "raid battle client: the fight's boss wears its tier")
 	local plainScale = req("shared/BossBuilder").Build("storm_titan", { Detail = "Low" }):GetAttribute("Scale")
@@ -767,7 +766,7 @@ S.client_raid_enrage = guarded("client_raid_enrage", function()
 	if tele then
 		-- (kit-b Pitch 2 item 06 A, keys lane look fixA r1: the mock-up's pill reads "Enraged", not "ENRAGED") the case is the
 		-- spec's; DASH! stays the call to act
-		T.check(hudHas("^Enraged %- DASH!$"), "raid battle client: the enrage pill says DASH! while the lethal is pending")
+		T.check(hudHas("^DASH!$"), "raid battle client: the enrage pill says DASH! while the lethal is pending")
 		T.check(plain ~= nil and tele.RimWidth >= 2 * plain.RimWidth, "raid battle client: a thicker rim", tostring(tele.RimWidth) .. " vs " .. tostring(plain and plain.RimWidth))
 		T.check(tele.RimColor ~= nil and tele.RimColor.R > 0.9 and tele.RimColor.G < 0.4, "raid battle client: ...in the late colour from the start")
 		local inside = false
@@ -795,7 +794,7 @@ S.client_raid_enrage = guarded("client_raid_enrage", function()
 	d = newFight({ Tier = "Starter", Pocket = false, BossId = "storm_titan" })
 	d.run(1)
 	T.check(SC.State().Local == nil, "raid battle client: a floor fight leaves the sky to the server")
-	T.check(hudHas("^RAID$") and hudHas("^Starter$"), "raid battle client: a floor fight names its tier too")
+	T.check(hudHas("^Storm Titan$") and hudHas("^Starter$"), "raid battle client: a floor fight names its tier too")
 	d.finish()
 	KC.advance(14)
 

@@ -2206,7 +2206,7 @@ local function clientScenarios()
 			end
 			return (main and shownGui(main)) and "the card open" or "nothing shown"
 		end
-		local touchWas = UIS.TouchEnabled
+		local touchWas, keysWas = UIS.TouchEnabled, UIS.KeyboardEnabled
 		local ok, err = pcall(function()
 			T.check(lift ~= nil, "guide plank: (setup) GateService's Altar prompt Lift", tostring(lift))
 			methods.WorldToViewportPoint, methods.WorldToScreenPoint = project, project
@@ -2303,7 +2303,9 @@ local function clientScenarios()
 			for _, size in ipairs(SIZES) do
 				local touch = math.min(size[1], size[2]) <= 500
 				local portrait = size[2] > size[1]
-				UIS.TouchEnabled = touch
+				-- (hc-hud2) a phone has no keyboard: with one the HUD took these sizes for a PC's and laid the vitals card under
+				-- the touch keys, which the old, higher card did not show
+				UIS.TouchEnabled, UIS.KeyboardEnabled = touch, not touch
 				Mock.SetViewport(size[1], size[2])
 				pcall(MC._TouchButtons, touch)
 				KC.advance(1.2) -- (the HUD's layout poll: the vitals card steps round the keys)
@@ -2603,7 +2605,7 @@ local function clientScenarios()
 		pcall(Mock.HidePrompt, prompt)
 		pcall(Mock.HidePrompt, other)
 		pcall(MC._TouchButtons, false)
-		UIS.TouchEnabled = touchWas
+		UIS.TouchEnabled, UIS.KeyboardEnabled = touchWas, keysWas
 		Mock.SetViewport(1920, 1080)
 		pcall(tutorialDone)
 		Mock.Teleport(player, CFrame.new(L.Origin + Vector3.new(0, 3, 20)))

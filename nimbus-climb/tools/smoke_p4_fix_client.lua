@@ -617,7 +617,7 @@ S.client_p4fix_leave = guarded("client_p4fix_leave", function()
 		Mock.Click(b)
 	end
 	advance(0.1)
-	T.check(b and b.Text == "Sure? Tap again" and forfeits(mark) == 0, "p4fix leave: the first tap only asks (Sure? Tap again), nothing is sent", b and b.Text or "")
+	T.check(b and b.Text == "Sure?\nTap again" and forfeits(mark) == 0, "p4fix leave: the first tap only asks (Sure? Tap again), nothing is sent", b and b.Text or "")
 	advance(3.3)
 	T.check(b and b.Text == "Leave" and forfeits(mark) == 0, "p4fix leave: without a second tap it goes back to LEAVE after ~3 s", b and b.Text or "")
 	if b then
@@ -627,7 +627,7 @@ S.client_p4fix_leave = guarded("client_p4fix_leave", function()
 	end
 	advance(0.1)
 	T.check(forfeits(mark) == 1, "p4fix leave: two taps send exactly one BattleCommand('Forfeit')", forfeits(mark) .. " sent")
-	T.check(b and b.Text ~= "Sure? Tap again", "p4fix leave: ...and the button stops asking", b and b.Text or "")
+	T.check(b and b.Text ~= "Sure?\nTap again", "p4fix leave: ...and the button stops asking", b and b.Text or "")
 	-- the server ends the run (BattleService: Forfeit -> the run's final End)
 	d.finish(ringFinal(3))
 	advance(0.3)
@@ -699,7 +699,7 @@ end)
 ----------------------------------------------------------------------------------------------------
 -- bug batch 6 (docs/superpowers/plans/2026-11-06-bug-batch-6.md, Task A1): "theres no leave option in the raid boss"
 ----------------------------------------------------------------------------------------------------
-local RAID_ARMED = "No reward! Tap again"
+local RAID_ARMED = "No reward!\nTap again" -- (hc-hud2: two rows on the line's plank)
 
 local function raidEnd(reason)
 	return { Mode = "Raid", Outcome = "Left", Won = false, Spectator = false, Reason = reason or "Left" }
@@ -713,7 +713,8 @@ local function textFits(b)
 	local boxW, boxH = b.AbsoluteSize.X - 8, b.AbsoluteSize.Y
 	local lines, lineW = 1, 0
 	for word in string.gmatch(b.Text, "%S+") do
-		local w = #word * 0.6 * px
+		-- (hc-hud2: the plank's words at their real widths where the face is known: 0.6 em made "reward!" wider than it draws)
+		local w = SmokeCommon.RealWidth and SmokeCommon.RealWidth(word, px, b.Font, true) or #word * 0.6 * px
 		if w > boxW then
 			return false, string.format("'%s' is %.0f px in a %.0f px button", word, w, boxW)
 		end
@@ -866,8 +867,8 @@ local function areaMsg(d, payload, battleId)
 	Mock.Step(1 / 30)
 end
 
--- the banner's problems at this viewport (nil = fine): readable, its text fits, in the top band, clear of the HUD's other parts; it
--- may lie over the top card (the boss bar) only when it covers it whole (a phone: it takes the card's place for those seconds)
+-- the banner's problems at this viewport (nil = fine): readable, its text fits, in the top band, clear of the line and (but on a
+-- portrait phone) of the HUD's other parts
 local function bannerProblem(w, h)
 	local bn = at("Root.AreaWarn")
 	if not bn or not shown(bn) then
@@ -896,12 +897,7 @@ local function bannerProblem(w, h)
 		if r.x0 < -1 or r.x1 > w + 1 or r.y0 < -1 then
 			return lb.Name .. " off the screen"
 		end
-		-- (kit-b Pitch 2 item 06 A: a phone's boss card is the approved "One strip", deeper than the old 35% band (the pitch's
-		-- 844x390 card ends at 47%); a banner that takes the card's place may go as deep as the card it covers, 6 px more)
-		local topCard = at("Root.TopCard")
-		local tc = topCard and shown(topCard) and rect(topCard)
-		local coverDepth = tc and covers(whole, tc) and (tc.y1 + 6) or 0
-		if r.y1 > math.max(h * 0.35, coverDepth) then
+		if r.y1 > h * 0.35 then
 			return string.format("%s reaches %.0f px down (the top band ends at %.0f)", lb.Name, r.y1, h * 0.35)
 		end
 		if not covers(whole, r) then
@@ -919,13 +915,11 @@ local function bannerProblem(w, h)
 			return "Sub: " .. how
 		end
 	end
-	-- (kit-b Pitch 2 item 06 A) LEAVE lives in the top card's row 1 now: a banner that takes the whole card's place
-	-- covers it with the card (a label sinks no tap: the plank under it still takes one)
-	local tcard = at("Root.TopCard")
-	local tcr = tcard and shown(tcard) and rect(tcard)
+	-- (hc-hud2, owner decision 85 A) the sign stands under the line, never on it or on Leave. A portrait phone has no room beside
+	-- the fighter card: there it lies over the cards and strips under the line for those seconds, as it lay over the top card
 	for _, o in ipairs(others) do
-		local partOfCard = o[1]:find("^Root%.TopCard") or (o[1] == "Root.LeaveButton" and tcr and covers(tcr, o[2]) and covers(whole, tcr))
-		if hits(whole, o[2]) and not (partOfCard and covers(whole, o[2])) then
+		local onLine = o[1]:find("^Root%.TopCard") ~= nil or o[1] == "Root.LeaveButton"
+		if hits(whole, o[2]) and (onLine or w > h) then
 			return "the banner covers part of " .. o[1]
 		end
 	end

@@ -442,7 +442,7 @@ S.client_p3battle_trial = guarded("client_p3battle_trial", function()
 	local b = BC.GetBattle()
 	T.check(b ~= nil and b.Fighter and b.Mode == "Dungeon" and b.Id == d.id, "BattleController: Start draws the dungeon room as a fighter", b and (tostring(b.Mode) .. " " .. tostring(b.Fighter)) or "nil")
 	T.check(BC.IsHudVisible(), "BattleController: the battle HUD shows while fighting")
-	T.check(shown(find("Root.TopCard")) and hasText(find("Root.TopCard"), "DUNGEON %- Floor 2 %- Room 1"), "battle HUD: the top card names the floor and room")
+	T.check(shown(find("Root.TopCard")) and hasText(find("Root.TopCard"), "Floor 2 %- Room 1"), "battle HUD: the line names the floor and room")
 	local helpers = 0
 	for i = 1, 2 do
 		if shown(find("Root.Team.Helpers.Helper" .. i)) then
@@ -812,10 +812,9 @@ S.client_p3battle_raid = guarded("client_p3battle_raid", function()
 	local grows = #fills >= 3 and peak > fills[1] + 0.5
 	T.check(grows, "raid: a telegraph fills up before the hit", #fills > 0 and (fmt(fills[1]) .. " -> " .. fmt(peak) .. " studs") or "no samples")
 	T.check(teleGone, "raid: a telegraph vanishes after its hit")
-	-- (kit-b Pitch 2 item 06 A, the approved "One strip": row 1 is the wood RAID tag, the boss's name and its tier in the
-	-- muted ink, no "BOSS RAID - High" line; a narrow card's tier moves to a pill)
-	T.check(hasText(find("Root.TopCard"), "Storm Titan") and hasText(find("Root.TopCard"), "^RAID$") and hasText(find("Root.TopCard"), "^High$"),
-		"raid HUD: the top card names the boss and the fight's tier (RAID tag, name, tier)")
+	-- (hc-hud2, owner decision 85 A "one top line") the boss's name and, on a PC, the tier's chip; the RAID tag went with the card
+	T.check(hasText(find("Root.TopCard"), "Storm Titan") and hasText(find("Root.TopCard"), "^High$"),
+		"raid HUD: the line names the boss and the fight's tier")
 	T.check(shown(find("Root.TopCard.BossBar")) and shown(find("Root.TopCard.BossBar.Hp.Blocks")), "raid HUD: the boss bar at the top centre")
 	T.check(shown(find("Root.Team.Fighter")) and shown(find("Root.Team.Helpers.Helper1")) and shown(find("Root.Team.Helpers.Helper2")), "raid HUD: my fighter card + two helper portraits")
 	-- a minion wave + enrage + a leaving team
@@ -1336,8 +1335,8 @@ S.client_p3battle_ring = guarded("client_p3battle_ring", function()
 	T.check(b and b.Mode == "Ring" and b.Round == 1 and b.Best == 12 and b.Fighter, "ring: Start draws the round as a fighter (Round / Best from Start.Ring)", b and (tostring(b.Round) .. " / " .. tostring(b.Best)) or "nil")
 	local top = find("Root.TopCard")
 	T.check(shown(top) and hasText(top, "CHAMPION RING") and hasText(top, "Round 1 %- Best 12"), "ring HUD: the top card reads CHAMPION RING - Round 1 - Best 12")
-	T.check(hasText(find("Root.TopCard.RingInfo"), "Win: %+%$[%d,%.KMB]+  %+33 XP"), "ring HUD: the Cash and XP of a win (RingRewards: round 1 pays 33 XP)", tostring((find("Root.TopCard.RingInfo.WinPay") or {}).Text))
-	T.check(not shown(find("Root.TopCard.RingInfo.Record")) and not shown(find("Root.TopCard.RingInfo.Boss")), "ring HUD: no record / boss pill on round 1 (best 12)")
+	T.check(hasText(find("Root.TopCard.Pills"), "^%+%$[%d,%.KMB]+  %+33 XP"), "ring HUD: the Cash and XP of a win (RingRewards: round 1 pays 33 XP)", tostring((find("Root.TopCard.Pills.WinPay") or {}).Text))
+	T.check(not shown(find("Root.TopCard.Pills.Record")) and not shown(find("Root.TopCard.Pills.Boss")), "ring HUD: no record / boss pill on round 1 (best 12)")
 	T.check(shown(find("Root.Commands.TargetButton")) and shown(find("Root.Commands.ElementButton")) and shown(find("Root.Commands.SpecialButton")) and shown(find("Root.Commands.DashButton")) and shown(find("Root.Team.Fighter")),
 		"ring HUD: the controls (SPECIAL / TARGET / ELEMENT / DASH + the fighter card) in the ring")
 	-- the champion: crowned, a name tag above its card
@@ -1477,7 +1476,7 @@ S.client_p3battle_ring = guarded("client_p3battle_ring", function()
 	LocalPlayer:SetAttribute("InBattle", d3.id)
 	d3:start()
 	d3:step(30)
-	T.check(shown(find("Root.TopCard.RingInfo.Record")) and hasText(find("Root.TopCard.RingInfo"), "RECORD x3"), "ring HUD: past the record the top card says RECORD x3")
+	T.check(shown(find("Root.TopCard.Pills.Record")) and hasText(find("Root.TopCard.Pills"), "RECORD x3"), "ring HUD: past the record the top card says RECORD x3")
 	d3:finish(wonEnd(13, 300, true))
 	step(2)
 	T.check(hasText(find("Root.NextRoundCard"), "New record! Cash x3") and hasText(find("Root.TopCard"), "Best 13"), "ring: a record round's side card says so and the top card's best follows")
@@ -1501,7 +1500,7 @@ S.client_p3battle_ring = guarded("client_p3battle_ring", function()
 	d4:run(0.5, 30)
 	local boss = champion(d4)
 	local bu = boss and BC.GetUnit(boss.id)
-	T.check(shown(find("Root.TopCard.RingInfo.Boss")) and bu and bu.Kind == "Pet" and bu.Crowned, "ring HUD: every 10th round shows the BOSS pill and a crowned champion (a plain pet: no mini-boss form)", bu and tostring(bu.Kind) or "nil")
+	T.check(shown(find("Root.TopCard.Pills.Boss")) and bu and bu.Kind == "Pet" and bu.Crowned, "ring HUD: every 10th round shows the BOSS pill and a crowned champion (a plain pet: no mini-boss form)", bu and tostring(bu.Kind) or "nil")
 	d4:finish(finalEnd(20, { Wins = 0, Cash = 0, Xp = 0, Tokens = 0, Round = 20, Start = 1, Best = 25 }))
 	step(2)
 	LocalPlayer:SetAttribute("InBattle", nil)

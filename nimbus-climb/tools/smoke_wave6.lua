@@ -2074,9 +2074,9 @@ local function clientScenarios()
 			return "Cheer not shown"
 		end
 		local _, layout = vitalsState()
-		local v = layout.VitalsSlot
+		local v = layout.OrdersSlot -- (hc-hud2: the buttons' slot, the box the vitals card had before it went to the bottom edge)
 		if not isRect(v) then
-			return "HudController.GetLayout().VitalsSlot is " .. vstr(v)
+			return "HudController.GetLayout().OrdersSlot is " .. vstr(v)
 		end
 		local r = rectOf(b)
 		local why = {}
@@ -2118,8 +2118,9 @@ local function clientScenarios()
 		if touch and (r.x1 - r.x0 < 44 or r.y1 - r.y0 < 44) then
 			why[#why + 1] = fmt("tap target %.0fx%.0f < 44x44", r.x1 - r.x0, r.y1 - r.y0)
 		end
-		-- the GetLayout rect is the real card (its frame keeps its place while hidden)
-		local vr = { x0 = v.X, y0 = v.Y, x1 = v.X + v.W, y1 = v.Y + v.H }
+		-- (hc-hud2) the vitals card's own slot is the real card (its frame keeps its place while hidden), clear under the buttons
+		local vs = layout.VitalsSlot
+		local vr = { x0 = vs.X, y0 = vs.Y, x1 = vs.X + vs.W, y1 = vs.Y + vs.H }
 		local hud = LocalPlayer.PlayerGui:FindFirstChild("NimbusHud")
 		local card = hud and hud:FindFirstChild("Vitals", true)
 		if card and abs(rectOf(card).y0 - vr.y0) > 2 then
@@ -2203,7 +2204,7 @@ local function clientScenarios()
 					why, r = cheerProblem(touch)
 				end
 				T.check(why == nil, tag .. (touch and ": CHEER stands with the team (Pitch 2 item 1b), on screen, >= 44 px, out of the middle, covering nothing"
-					or ": Cheer up! sits in the vitals card's slot, centred on it, its bottom edge on the slot's bottom edge, on screen, covering nothing"),
+					or ": Cheer up! sits in the orders' slot, centred on it, its bottom edge on the slot's bottom edge, on screen, covering nothing"),
 					tostring(why) .. (r and (" " .. rstr(r)) or ""))
 				H.cleanup(BC, d)
 				local shownWhy = vitalsShownProblem()
@@ -2236,7 +2237,7 @@ local function clientScenarios()
 			T.check(b ~= nil and shownIn(b) and b.Text == "Cheer up!" and b:IsA("TextButton"), "cheer button: a dungeon fight shows the TextButton \"Cheer up!\"",
 				b and tostring(b.Text) or "missing")
 			local why, r = cheerProblem(false)
-			T.check(why == nil, "cheer button 1920x1080: in the vitals card's slot, centred on it, its bottom edge on the slot's bottom edge, on screen, covering nothing",
+			T.check(why == nil, "cheer button 1920x1080: in the orders' slot, centred on it, its bottom edge on the slot's bottom edge, on screen, covering nothing",
 				tostring(why) .. (r and (" " .. rstr(r)) or ""))
 			-- a click -> exactly one BattleCommand("Cheer"); the server's Cheer event -> the glow + the sweep
 			local mark = #Mock.RemoteLog

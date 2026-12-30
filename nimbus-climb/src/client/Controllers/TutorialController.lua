@@ -1629,7 +1629,9 @@ local function syncVitals(rect, aside)
 		if slot then -- (gui-area px of an IgnoreGuiInset = false gui, as ours)
 			local w = math.min(rect.x1, slot.X + slot.W) - math.max(rect.x0, slot.X)
 			local h = math.min(rect.y1, slot.Y + slot.H) - math.max(rect.y0, slot.Y)
-			off = w > 4 and h > 4
+			-- (hc-hud2: the lower card's name tab stood 3 px into the opened card's foot at 844 x 390) its hard shadow counts
+			local s = K.SHADOW * Theme.ScreenFactor()
+			off = w > -s and h > -s
 		end
 	end
 	if off ~= (S.vitalsOff == true) and hud and type(hud.SetVitalsHidden) == "function" then
@@ -1807,7 +1809,10 @@ local function layout()
 		h = panelHeight(math.max(width, K.PANEL_MIN_W)) * k
 		left = leftFor(top, h)
 	end
-	local fits = width >= K.PANEL_MIN_W and top + h <= bottomLimit
+	-- (hc-hud2) the lower vitals card is no floor over Roblox's thumbstick any more: a card in its columns ends above its zone
+	local stick = UserInputService.TouchEnabled and thumbstickRect(area) or nil
+	local floor0 = (stick and left < stick.x1) and math.min(bottomLimit, stick.y0 - K.GAP * k) or bottomLimit
+	local fits = width >= K.PANEL_MIN_W and top + h <= floor0
 	if fits then
 		-- (hc-hud3: the round menu keys leave the card more room to the left, so it reached the thumbstick's zone and RUN)
 		local taken = touchButtonRects()

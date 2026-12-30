@@ -5,7 +5,7 @@
 --                         Settings are TopBarController's pill; no Items / Team tile), 56 px
 --                         tiles at 1080p; the arrow tab (MenuColumn.Toggle) sits beside the last tile; the currencies are
 --                         thin strips stacked top-right under Roblox's top bar, right-aligned; the vitals card sits
---                         bottom-centre in the old hotbar's spot, compact; the HUD publishes BottomLeftTop /
+--                         bottom-centre on the screen's bottom edge (hc-hud2, decision 85), compact; the HUD publishes BottomLeftTop /
 --                         BottomCentreTop at the card and TopRightBottom under the strips; none of them overlap. The
 --                         tab folds the column against the left edge (tiles hidden, only the tab at x 0, MenuCollapsed),
 --                         the fold survives a relayout, the tab repeats a tile's red dot while folded, a second click
@@ -198,15 +198,15 @@ S.client_bug2gui_layout = guarded("client_bug2gui_layout", function()
 		end
 		T.check(strips == 3 and stripOk and cur.y0 >= inset - 0.5 and cur.x1 >= W - 16 and cur.y1 <= inset + 140,
 			label .. ": three thin strips (<= 180 x 36 px) stacked top-right, right-aligned, under the top bar", H.fmt(cur))
-		-- 4. the vitals bottom-centre, compact (HUD cleanup: in the old item hotbar's spot, HOTBAR_FALLBACK 78 + 8 px up)
+		-- 4. the vitals bottom-centre, compact ((hc-hud2, owner decision 85) on the screen's bottom edge, 4 px over it; was 78 + 8 px up)
 		local v = H.rect(p.Vitals)
 		local k = W == 1920 and 1 or 0.8
-		local spot = Hh - 78 * k - 8
-		T.check(v.y1 <= spot + 1 and spot - v.y1 <= 24 and math.abs((v.x0 + v.x1) / 2 - W / 2) < 4,
-			label .. ": the vitals sit bottom-centre in the old hotbar's spot, centred", H.fmt(v) .. " / spot " .. string.format("%.0f", spot))
+		local spot = Hh - 4
+		T.check(v.y1 <= spot + 1 and spot - v.y1 <= 1 and math.abs((v.x0 + v.x1) / 2 - W / 2) < 4,
+			label .. ": the vitals sit on the screen's bottom edge, centred", H.fmt(v) .. " / spot " .. string.format("%.0f", spot))
 		-- (kit-b Pitch 2 item 08 C, the approved "Name tab + stamp" card: 430 design px, its HP and stamina tracks one row each;
 		-- was 320)
-		T.check(v.x1 - v.x0 <= 430 * k + 0.5, label .. ": ...compact (<= 430 design px wide)", string.format("%.0f px", v.x1 - v.x0))
+		T.check(v.x1 - v.x0 <= 340 * k + 0.5, label .. ": ...compact (<= 340 design px wide, owner decision 85; was 430)", string.format("%.0f px", v.x1 - v.x0))
 		-- 5. what the HUD tells its neighbours (gui-area px)
 		local hud = p.Hud
 		local blt, bct, trb = hud:GetAttribute("BottomLeftTop"), hud:GetAttribute("BottomCentreTop"), hud:GetAttribute("TopRightBottom")
@@ -247,7 +247,7 @@ S.client_bug2gui_layout = guarded("client_bug2gui_layout", function()
 	T.check(MC.IsColumnCollapsed() == true and not H.shown(pets) and tab.x0 <= 1, "bug2gui fold: the fold is remembered through a relayout (screen resize)", H.fmt(tab))
 	local hud = p.Hud
 	local v = H.rect(p.Vitals)
-	T.check(math.abs((v.x0 + v.x1) / 2 - 960) < 4 and v.y1 <= 1080 - 78 - 8 + 1, "bug2gui fold: the vitals stay bottom-centre while folded", H.fmt(v))
+	T.check(math.abs((v.x0 + v.x1) / 2 - 960) < 4 and math.abs(v.y1 - (1080 - 4)) <= 1, "bug2gui fold: the vitals stay bottom-centre while folded", H.fmt(v))
 	-- the tab repeats a tile's red dot while folded
 	local dot = pets and pets:FindFirstChild("Badge", true)
 	local tabDot = p.Tab:FindFirstChild("Badge")

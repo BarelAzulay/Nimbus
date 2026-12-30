@@ -3552,7 +3552,7 @@ local function clientScenarios()
 					local v = g and g:FindFirstChild("Vitals", true)
 					T.check(c ~= nil and inviteShown(c.InviteParty), tag .. ": (setup) on the pad the block shows")
 					if v and shown(v) and c then
-						local slim = math.abs(v.Size.Y.Offset - 76) < 1 or math.abs(v.Size.Y.Offset - 50) < 1
+						local slim = math.abs(v.Size.Y.Offset - 66) < 1 or math.abs(v.Size.Y.Offset - 43) < 1 -- (hc-hud2, owner decision 85: were 76 / 50)
 						T.check(slim, tag .. ": on the pad the vitals are the slim bar", fmt("%.1f", v.Size.Y.Offset))
 						local pr, vr = rect(c.Root), rect(v)
 						local air = math.max(pr.X - vr.R, vr.X - pr.R, pr.Y - vr.B, vr.Y - pr.B)
