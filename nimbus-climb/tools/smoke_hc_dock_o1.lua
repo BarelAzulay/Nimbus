@@ -36,7 +36,7 @@
 --                        tablet with the Pet Index docked, in portrait (390x844 the Pet Index, 360x640 the Food Machine),
 --                        beside a docked window that keeps the thumbstick at the four phone sizes (today's floor) and in a
 --                        ring fight at 640x360 and 844x390 (TOASTFIGHT's strip) equal the record taken on the lane's base
---                        (held-calls 1fe29edd: tools/fixtures/hc_dock_o1_base.txt), and a copy of the record with one
+--                        (held-calls 1fe29edd: tools/fixtures/hc_dock_o1_base.txt; hc-hud2, owner decision 85 A: the two ring-fight lines are the strip's new slot), and a copy of the record with one
 --                        rectangle moved reads as different
 --   hc_o1_pta_dock_case  pta_toast_clear's "toasts vs docked window and menu tiles" case, re-homed in the phone world (it ran
 --                        in the client world, booted as a desktop: the touch flags set afterwards, the menu tiles one

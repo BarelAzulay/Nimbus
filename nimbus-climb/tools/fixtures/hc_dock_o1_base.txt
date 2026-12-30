@@ -36,6 +36,6 @@ o1 not elsewhere, a dock that keeps the thumbstick 667x375 | toast 1 20.0,236.0 
 o1 not elsewhere, a dock that keeps the thumbstick 844x390 | 1 toasts
 o1 not elsewhere, a dock that keeps the thumbstick 844x390 | toast 1 178.0,70.0 200.0x40.0 '+25 cloud tokens'
 o1 not elsewhere, ring fight 640x360 level-up | 1 toasts
-o1 not elsewhere, ring fight 640x360 level-up | toast 1 224.0,151.0 213.0x32.0 'Stormfang reached Lv 5!'
+o1 not elsewhere, ring fight 640x360 level-up | toast 1 224.0,127.0 223.0x32.0 'Stormfang reached Lv 5!'
 o1 not elsewhere, ring fight 844x390 level-up | 1 toasts
-o1 not elsewhere, ring fight 844x390 level-up | toast 1 313.0,151.0 239.0x32.0 'Stormfang reached Lv 5!'
+o1 not elsewhere, ring fight 844x390 level-up | toast 1 288.0,127.0 299.0x32.0 'Stormfang reached Lv 5!'
