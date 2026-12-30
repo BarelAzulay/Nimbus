@@ -78,7 +78,8 @@ KNOWN_LANES = ("integrator", "hc-hud", "hc-pets", "hc-signs", "hc-fight", "hc-wi
                "hc-platesnote",  # WAVE_hc-platesnote.md: owner decision 82 (one message, one time: the plates are gone)
                "hc-small3",  # WAVE_hc-small3.md: the small-fixes lane (row-end reserve, READY line, chest check gaps, end stamp)
                "hc-hud2",  # WAVE_hc-hud2.md: owner decisions 84 and 85 (the boss line, the smaller foot card at the very bottom)
-               "hc-hud3")  # WAVE_hc-hud3.md: owner decisions 88 to 90 (no plank, the lighter walking screen, the ring of keys, health over the head)
+               "hc-hud3",  # WAVE_hc-hud3.md: owner decisions 88 to 90 (no plank, the lighter walking screen, the ring of keys, health over the head)
+               "hc-pc", "hc-pcfight", "hc-pcmenu")  # WAVE_hc-pc.md: owner decisions 91 and 92 (the round keys on a PC: the shared key tag; the fight part; the walking menu part)
 SUITE = "suite"
 GB = 1024.0 ** 3
 

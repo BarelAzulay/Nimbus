@@ -437,6 +437,12 @@ class HcRunTest(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.out)
             self.assertIn("ran under " + lane, res.out)
 
+    def test_hc_pc_lane_names_are_known(self):
+        # WAVE_hc-pc.md (owner decisions 91, 92): the designer's lane and the two builders' lanes stay known
+        hc = load_module()
+        names = ("hc-pc", "hc-pcfight", "hc-pcmenu")
+        self.assertTrue(set(names) <= set(hc.KNOWN_LANES), "KNOWN_LANES=%s" % (hc.KNOWN_LANES,))
+
     def test_status_lists_holders(self):
         holder = self.hold(["--lane", "hc-pets"], "pets")
         res = self.run_hc(["--status"])
