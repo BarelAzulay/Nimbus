@@ -415,6 +415,8 @@ class Checker:
                 # tag and the chip 2.2 px under the strip) every two parts keep MIN_GAP px of air between their inks, the
                 # run chip RUNCHIP_GAP px from every neighbour
                 need = RUNCHIP_GAP if "RUNCHIP" in (gi, gk) else MIN_GAP
+                if ".RingKeys." in pi and ".RingKeys." in pk and (pi.endswith(".KeyTag") or pk.endswith(".KeyTag")):
+                    need = 0.0  # (hc-pc, WAVE_hc-pc.md 2: a keycap hangs on its key's shoulder, close to the next key by design: never on it)
                 d, a, b = ink_gap(inks[pi], inks[pk], ri, rk, need)
                 self.check(d >= need - 0.05, tag + "%s and %s keep %g px apart" % (pi, pk, need),
                            "ink %s vs %s: %s" % (fmt(a), fmt(b), ("%.1f px apart" % d) if d >= 0 else ("%.1f px over" % -d)))

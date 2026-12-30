@@ -3147,7 +3147,7 @@ function R.battleParts()
 	-- (hc-pc) the enemies' dots with the target's name under them: one box, right under the gui (no scale over round keys)
 	local dots = R.shownRect(gui:FindFirstChild("Enemies"))
 	if dots then
-		dots.reach = 2
+		dots.reach = 0 -- (see-through chips: no frame, no shadow)
 		out.Parts[#out.Parts + 1] = dots
 		out.Enemies = dots
 	end

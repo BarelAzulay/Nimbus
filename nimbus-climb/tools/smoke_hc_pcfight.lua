@@ -875,9 +875,9 @@ local function dotChecks(s, phone)
 		local nr, dr = H.rect(name), list[2].R
 		T.check(nr.Y == dr.B + 10 * u and nr.B - nr.Y == 20 * u and nr.X >= 8 and nr.R <= endX + 0.01, tag .. ": on a chip under the row", H.show(nr) .. " / " .. H.show(dr))
 		local a = H.rect(list[2].Button.Arrow)
-		T.check(math.abs((a.X + a.R) - (dr.X + dr.R)) < 0.01 and a.B == dr.Y and a.Y >= 56, tag .. ": the arrow stands on the disc", H.show(a))
+		T.check(math.abs((a.X + a.R) - (dr.X + dr.R)) < 0.01 and a.B == dr.Y + 4 * u and a.Y == dr.Y - 6 * u and a.Y >= 58, tag .. ": the arrow stands on the disc's edge", H.show(a))
 		if not phone and on(wallet) then
-			T.check(not H.over(a, H.rect(wallet)), tag .. ": the arrow is off the wallet")
+			T.check(a.Y >= H.rect(wallet).B + 4, tag .. ": the arrow keeps off the wallet", H.show(a))
 		end
 		local texts = 0
 		for _, d in ipairs(dotsBox():GetDescendants()) do

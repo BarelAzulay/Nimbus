@@ -443,6 +443,7 @@ S.client_p5hud_fighter = guarded("client_p5hud_fighter", function()
 	d:step(30)
 	H.step(3, 1 / 30)
 	-- the plate writes only on change; the blocks a hit took flash for a moment
+	H.step(60, 1 / 30) -- (a lost heart's blink and the last hit's flash end)
 	local writes0 = BC.GetUnit(team.Fighter).Writes
 	H.step(30, 1 / 60) -- frames without snapshots
 	T.eq(BC.GetUnit(team.Fighter).Writes, writes0, "p5 hud: no write on frames without a new value")
@@ -1221,11 +1222,11 @@ function H.narrowCardChecks(BC, scenario)
 		-- enemies' dots under the pills
 		local pg = LocalPlayer:FindFirstChild("PlayerGui")
 		local cur = pg and pg:FindFirstChild("NimbusHud") and pg.NimbusHud:FindFirstChild("Currency", true)
-		local curR = cur and H.rect(cur)
+		local curR = cur and H.shown(cur) and H.rect(cur) or nil -- (they step aside where they would push the row into the centre)
 		T.check(H.find("Root.Team.Fighter") == nil or not H.shown(H.find("Root.Team.Fighter")), scenario .. ": no fighter card")
 		local en = H.find("Enemies")
 		local er = en and H.shown(en) and H.rect(en)
-		T.check(curR ~= nil and er and cur:IsDescendantOf(pg.NimbusHud:FindFirstChild("TopRight") or pg) and er.y0 >= curR.y1, scenario .. ": the currency pills sit top right, the enemies' dots under them",
+		T.check(er and (curR == nil or er.y0 >= curR.y1), scenario .. ": the enemies' dots show, under the currency pills where those stay",
 			string.format("dots %s, pills %s", er and H.rectText(er) or "nil", curR and H.rectText(curR) or "nil"))
 		local bad = {}
 		for _, name in ipairs({ "SpecialButton", "ElementButton", "DashButton", "TargetButton", "Helper1", "Helper2", "Cheer" }) do

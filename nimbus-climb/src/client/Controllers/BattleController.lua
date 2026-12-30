@@ -6828,7 +6828,7 @@ function Hud.DotTop(m, P)
 	end
 	local line = Hud.top.Visible and Hud.topRect or nil
 	if line and line[4] > 0 and line[3] * f > m.VX - P.Right - 2 * P.Step then
-		top = max(top, math.ceil(line[4] * f) + K.SHADOW_PX + 12 * P.S)
+		top = max(top, math.ceil(line[4] * f) + K.SHADOW_PX + 14 * P.S)
 	end
 	return top
 end
@@ -6882,8 +6882,8 @@ function Hud.DotFor(u, P)
 	-- its health: 14 cells wide, one under the disc
 	px(key.Root, "Track", off + c, off + P.D + c, 14 * c, 2 * c, SIGN.NavyLip, 0.2, 2)
 	dot.Fill = px(key.Root, "Fill", off + c, off + P.D + c, 14 * c, 2 * c, SIGN.Red, 0, 3)
-	-- the target's arrow in a dark line, its tip a cell over the disc
-	dot.Arrow = make("Frame", { Name = "Arrow", BackgroundTransparency = 1, Position = UDim2.fromOffset(off + 4 * c, off - 5 * c), Size = UDim2.fromOffset(8 * c, 5 * c), Visible = false, ZIndex = 5 }, key.Root)
+	-- the target's arrow in a dark line, its tip on the disc's gold edge (so it keeps off what stands over the row)
+	dot.Arrow = make("Frame", { Name = "Arrow", BackgroundTransparency = 1, Position = UDim2.fromOffset(off + 4 * c, off - 3 * c), Size = UDim2.fromOffset(8 * c, 5 * c), Visible = false, ZIndex = 5 }, key.Root)
 	for i, w in ipairs({ 6, 4, 2 }) do
 		px(dot.Arrow, "Ring", (3 - w / 2) * c, (i - 1) * c, (w + 2) * c, 3 * c, SIGN.NavyLip, 0, 5)
 		px(dot.Arrow, "Gold", (4 - w / 2) * c, i * c, w * c, c, SIGN.Gold, 0, 6)
