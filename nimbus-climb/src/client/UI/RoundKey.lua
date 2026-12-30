@@ -35,6 +35,7 @@
 --       are still screen px and whole cells (D = 36 u * S ...; IconPx = 18 u * S). TextPx: the px of its number (else
 --       TextPx()). CountAlone = true: while a number stands in the key, its icon / pet picture is not drawn (nothing behind
 --       the seconds). The swap Mark is the phones' and stays in phone px: a PC shows the swap on the key's tag (UI/KeyTag)
+--   Look "alert": a solid dark red face, the icon in gold, the lip still the role's (an enemy's dot about to strike: SetIcon("bang"))
 --   RoundKey.Word(parent, text, desk) / Chip(..., z, cell) / Text(..., props, px) / TextW(text, px): the same pieces at a PC's
 --       cell and text size (desk = RoundKey.Desk()); without the last argument they are the phones', unchanged
 --
@@ -60,6 +61,7 @@ local LOOKS = {
 	want = { See = 0, Ring = SIGN.Wood, Ink = SIGN.Text, Icon = 0 }, -- (face and lip: the role's colour)
 	ko = { Face = SIGN.Navy, See = 0.3, Ring = SIGN.Wood, Lip = SIGN.WellEdge, Icon = 0.72, View = 0.6, Grey = true },
 	on = { Face = SIGN.Gold, See = 0, Ring = SIGN.Wood, Lip = SIGN.GoldLip, Ink = SIGN.Text, Icon = 0 },
+	alert = { Face = SIGN.RedLip, See = 0, Ring = SIGN.Wood, Ink = SIGN.Gold, Icon = 0 }, -- (hc-pc: an enemy's dot that is about to strike; its lip stays its role's)
 	off = { Face = SIGN.Navy, See = 0.7, Ring = SIGN.WellEdge, Lip = SIGN.WellEdge, Ink = SIGN.TextMuted, Icon = 0.4, Grey = true },
 }
 

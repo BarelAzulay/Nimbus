@@ -157,6 +157,18 @@ S.hc_pc_cell = guarded("hc_pc_cell", function()
 				T.check(key.Icon.Visible == false, fmt("%s: no icon behind the %d u key's number", tag, du))
 				key:Set({ Look = "ready" })
 				T.check(key.Icon.Visible == true and key.Icon.AbsoluteSize.X == 18 * desk.S, fmt("%s: the icon is back, 18 u", tag))
+				-- an enemy's dot about to strike: a solid dark red face, its lip still its own colour
+				key:Set({ Look = "alert" })
+				T.check(key.Face[1].BackgroundColor3 == SIGN.RedLip and key.Face[1].BackgroundTransparency == 0 and key.Lip[1].BackgroundColor3 == SIGN.Gold and key.Root:GetAttribute("Look") == "alert",
+					fmt("%s: the 'alert' look: a solid dark red face, the role's lip", tag))
+				-- the whole edge in gold (the target's dot)
+				key:Set({ Lit = 8 })
+				local allGold = true
+				for _, r in ipairs(key.Ring) do
+					allGold = allGold and r.F.BackgroundColor3 == SIGN.Gold
+				end
+				T.check(allGold, fmt("%s: Lit = 8 turns the whole edge gold", tag))
+				key:Set({ Look = "ready" })
 				key:Set({ Badge = "bang" })
 				local b = key.Root:FindFirstChild("Badge")
 				T.check(b ~= nil and b.AbsoluteSize.X == 16 * desk.S, fmt("%s: the badge is 16 u", tag))
