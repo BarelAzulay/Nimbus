@@ -1869,7 +1869,7 @@ function MenuController.PointedWord(hover)
 end
 
 -- the words right of the keys: only beside one column, never over the HUD's top-left panel or the guide's strip or card, a
--- docked window, and not on the key the tutorial's arrow stands at (the arrow takes that place). -> true when their width changed
+-- docked window or an NPC's dialog, and not on the key the tutorial's arrow stands at (the arrow takes that place). -> true when their width changed
 function P5.placeWords()
 	local column, desk = U.Column, P5.desk()
 	if not column then
@@ -1891,6 +1891,9 @@ function P5.placeWords()
 		for _, r in ipairs(ok and type(docks) == "table" and docks or {}) do
 			free = free and not (r.x0 < right and r.x1 > column.Position.X.Offset)
 		end
+		local talk = gui.Parent and gui.Parent:FindFirstChild("NimbusNpcDialog") -- (an NPC's dialog stands right of the keys)
+		talk = talk and talk.Enabled and talk:FindFirstChild("NpcDialog")
+		free = free and not (talk and talk.Visible and talk.AbsolutePosition.X < right)
 		want = want and free
 	else
 		column:SetAttribute("WordsRight", nil)

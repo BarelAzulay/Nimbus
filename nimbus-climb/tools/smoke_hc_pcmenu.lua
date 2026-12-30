@@ -932,6 +932,23 @@ S.hc_pcm_words = guarded("hc_pcm_words", function()
 				T.eq(words(), "", tag .. ": none in my own fight")
 			end)
 			run(0.6)
+			-- (look pin N1) an NPC's dialog stands right of the keys, on the words' place
+			local real = gui("NimbusNpcDialog")
+			if real then
+				real.Name = "NpcAside"
+			end
+			local talk, card = Instance.new("ScreenGui"), Instance.new("Frame")
+			talk.Name, card.Name = "NimbusNpcDialog", "NpcDialog"
+			card.Position, card.Size = UDim2.fromOffset(66 * u, 355 * u), UDim2.fromOffset(438 * u, 210 * u)
+			card.Parent, talk.Parent = talk, pg()
+			run(0.6)
+			T.eq(words(), "Gift", tag .. ": none under an NPC's dialog")
+			talk:Destroy()
+			if real then
+				real.Name = "NimbusNpcDialog"
+			end
+			run(0.6)
+			T.eq(words(), "Pets,Index,Spot,Stats,Gift", tag .. ": ...back after it")
 			tutorial(nil)
 			run(1)
 			T.eq(words(), "", tag .. ": gone when the lessons are done")
