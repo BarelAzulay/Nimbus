@@ -435,6 +435,12 @@ local function touchWords(m, now)
 	-- (InBattle holds between two ring rounds too: their card stands over DASH)
 	local first = dashKeys == nil and LocalPlayer:GetAttribute(ATTR.InBattle or "InBattle") == nil and other(m, "MenuController").FirstVisit
 	local want = type(first) == "function" and first() == true
+	if want then
+		-- (none beside an NPC's open dialog nor the match / party card: on a small phone both reach down to the keys)
+		local npc = other(m, "NpcController").IsOpen
+		local hud = m.Gui.Parent and m.Gui.Parent:FindFirstChild("NimbusHud")
+		want = not (type(npc) == "function" and npc() == true) and (tonumber(hud and hud:GetAttribute("TopLeftBottom")) or 0) <= 0
+	end
 	for id in pairs(TOUCH_KEYS) do
 		local key = m[id]
 		if want and not key.Word then

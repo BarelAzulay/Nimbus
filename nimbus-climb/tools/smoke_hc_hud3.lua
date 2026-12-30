@@ -1333,6 +1333,20 @@ S.hc_h3_keys_walk = guarded("hc_h3_keys_walk", function()
 			end
 			local J = TP.Jump()
 			apart(tag, { { "DASH", dw }, { "RUN", rw }, { "word DASH", rect(dash.Word) }, { "word RUN", rect(run.Word) }, { "jump", { X = J.X0, Y = J.Y0, R = J.X1, B = J.Y1 } } })
+			local NPC = client("Controllers/NpcController")
+			local isOpen = NPC.IsOpen
+			NPC.IsOpen = function()
+				return true
+			end
+			KC.advance(1)
+			T.check(not shown(dash.Word) and not shown(run.Word), tag .. ": no words beside an NPC's open dialog")
+			NPC.IsOpen = isOpen
+			match()
+			T.check(not shown(dash.Word) and not shown(run.Word), tag .. ": nor beside the match card")
+			lobby()
+			tutorial(1)
+			KC.advance(3)
+			T.check(shown(run.Word), tag .. ": back after both")
 			tutorial(nil)
 			KC.advance(13)
 			T.check(not shown(dash.Word) and not shown(run.Word), tag .. ": the words go with the tutorial")

@@ -169,6 +169,7 @@ local K = {
 	-- pitch's phone card, the narrowest where SAINT, its five stars and Leave share the top row (a name cuts to ~12 letters)
 	PANEL_MIN_W = 372,
 	PANEL_LOW_H = 326, PANEL_X_LOW = 162.8, PANEL_X = 96.7, -- (gui px) their left edge on a landscape phone, under / from that height
+	PANEL_TINY_H = 290, PANEL_X_TINY = 118, -- (568 x 320: right beside the keys and the thumbstick, RUN stands nearer than its old big key)
 	CENTRE_TOL = 0.145, -- the screen middle: |dx| < 14.5% of the width and |dy| < 14.5% of the height
 	TITLE_W = 300,
 	TITLE_H = 78,
@@ -989,7 +990,7 @@ local function applyMargins(animate, force)
 		-- (hc-hud3) on a landscape phone the match card and the party pad keep the place they had right of the stone tiles
 		-- (owner decision 85: "obby card as today"): beside the narrower round keys they would lie on Roblox's thumbstick
 		if hasPanel and touch and vp.X > vp.Y and math.min(vp.X, vp.Y) <= K.SMALL_PHONE then
-			topLeft = math.max(topLeft, area.Y < K.PANEL_LOW_H and K.PANEL_X_LOW or K.PANEL_X)
+			topLeft = math.max(topLeft, area.Y < K.PANEL_TINY_H and K.PANEL_X_TINY or (area.Y < K.PANEL_LOW_H and K.PANEL_X_LOW or K.PANEL_X))
 		end
 		if K.EDGE + topH * k > band.y0 then
 			panelW = math.floor(Util.Clamp((band.x0 - topLeft - 4) / k, K.PANEL_MIN_W, K.PANEL_W))
