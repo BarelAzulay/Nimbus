@@ -17,13 +17,13 @@
 --                             leaving team, effect caps, the measured frame cost, BOSS DEFEATED card
 --   client_p3battle_spectate  a duel watched from the stands: the two fighters drawn (benched helpers are not), no
 --                             controls / keys / commands, the WATCHING card, End OutOfRange frees at once; junk ignored
---   client_p3battle_cards     (3.9) a PetCard above every unit: own "Unit" (Lv >= 22 px + HP + SPECIAL + XP, full at
---                             the cap), enemies "Enemy" (Lv + HP), evolved helpers within petEvoLow / petEvo2Low with
---                             stars, no card write between snapshots, HP fill = hp / maxHp, End.Rewards.Xp moves XP
+--   client_p3battle_cards     (hc-hud3, owner decision 89 B) a FightPlate above every unit: my fighter's the arrow (a PC),
+--                             the rest a thin bar, green mine, red enemies, no level; evolved helpers within petEvoLow /
+--                             petEvo2Low, no write between snapshots, fill = hp / maxHp, End.Rewards.Xp moves the XP
 --   client_p3battle_ring      (3.8) a Champion Ring run: the top card, the crowned champion, a won round's side card,
 --                             models kept across rounds, the old floor freed, RUN OVER / NEW RECORD! cards, BOSS pill;
 --                             the removed duel Overtime event is ignored
---   client_p3battle_ring_mobile (phone world) unit card Lv >= 14 px, the side card readable and clear at 390x844 / 844x390
+--   client_p3battle_ring_mobile (phone world) unit plates without a word, the side card readable and clear at 390x844 / 844x390
 --   client_p3battle_mobile    (phone world) the compact HUD: touch-sized buttons, every text >= 14 px, nothing over
 --                             other buttons or in the centre, SPECIAL by tap, the KNOCKED OUT card at the top / top right
 -- Plain Lua 5.1 syntax only.
@@ -379,26 +379,34 @@ end
 ----------------------------------------------------------------------------------------------------
 -- scenario: a dungeon room on the desktop (Phase 5: the Trials are gone)
 ----------------------------------------------------------------------------------------------------
--- Phase 4 test helpers: the PetCard above a unit (its billboard keeps the Phase 3 name HpBar)
+-- test helpers: the FightPlate above a unit (its billboard keeps the Phase 3 name HpBar)
 local function cardOf(BC, id)
 	local info = BC.GetUnit(id)
 	local gui = info and info.Card and info.Card.Gui
 	return gui, info
 end
 
-local function rowShown(gui, name)
-	local f = gui and gui:FindFirstChild("Plate") and gui.Plate:FindFirstChild(name)
-	return f ~= nil and f.Visible == true
+-- a thin bar's health share; nil for another kind of plate
+local function fillOf(gui)
+	local t = gui and gui:FindFirstChild("Thin")
+	return t and t.Visible and t.Fill.Size.X.Offset / (t.Fill.Size.X.Offset + t.Well.Size.X.Offset) or nil
 end
 
-local function fillOf(gui, name)
-	local f = gui and gui:FindFirstChild("Plate") and gui.Plate:FindFirstChild(name)
-	return f and f:GetAttribute("Frac") or nil -- (kit-b gate U9 round 3: a PetCard bar is a block row, its fraction an attribute)
+local function wordsOn(gui)
+	for _, d in ipairs(gui and gui:GetDescendants() or {}) do
+		if d:IsA("TextLabel") and d.Text ~= "" then
+			return d.Text
+		end
+	end
+	return nil
 end
 
-local function levelText(gui)
-	local l = gui and gui:FindFirstChild("Plate") and gui.Plate:FindFirstChild("Level")
-	return l and l.Text or nil, l
+local function plates()
+	local n = 0
+	for _, d in ipairs(workspace:GetDescendants()) do
+		n = n + ((d:IsA("BillboardGui") and d.Name == "HpBar") and 1 or 0)
+	end
+	return n
 end
 
 S.client_p3battle_trial = guarded("client_p3battle_trial", function()
@@ -1110,13 +1118,12 @@ end
 S.client_p3battle_cards = guarded("client_p3battle_cards", function()
 	local BC = moduleAt("client", "Controllers/BattleController")
 	local TC = moduleAt("shared", "TycoonCatalog")
-	local PetCard = moduleAt("client", "UI/PetCard")
-	if not BC or not TC or not PetCard then
-		T.fail("BattleController / TycoonCatalog / PetCard missing")
+	if not BC or not TC then
+		T.fail("BattleController / TycoonCatalog missing")
 		return
 	end
 	local outBefore, errBefore = #Mock.Output, #Mock.Errors
-	local cardsBefore = PetCard.Count()
+	local cardsBefore = plates()
 	local budgets = (CONTRACT and CONTRACT.v3 and CONTRACT.v3.partBudget) or {}
 	local need20 = TC.XpToNext(20)
 	local team = catalogTeam(2, 0, 20)
@@ -1145,62 +1152,40 @@ S.client_p3battle_cards = guarded("client_p3battle_cards", function()
 			enemyIds[#enemyIds + 1] = u.id
 		end
 	end
-	-- own units: level + HP + SPECIAL + XP, pixel-sized, readable
+	-- (hc-hud3, owner decision 89 B: no "Lv" chips in a fight) my fighter the arrow (its health is on a PC's card), everyone
+	-- else a thin bar; pixel-sized
 	local bad = nil
+	local fighterId = BC.GetBattle().FighterId
 	for _, id in ipairs(mineIds) do
 		local gui, info = cardOf(BC, id)
-		local text, lvl = levelText(gui)
 		if not gui then
-			bad = "no card on unit " .. id
-		elseif gui.Name ~= "HpBar" or info.Card.Mode ~= "Unit" then
+			bad = "no plate on unit " .. id
+		elseif gui.Name ~= "HpBar" or info.Card.Mode ~= (id == fighterId and "Arrow" or "Thin") then
 			bad = "unit " .. id .. ": " .. gui.Name .. " / " .. tostring(info.Card.Mode)
-		-- (Pitch 2 item 04_world_ui, the owner's approved pick B: "one HP block row, because SPECIAL and XP already show on
-		-- the HUD helper cards") a Unit card draws the HP row only; SPECIAL / XP keep their fractions off-screen
-		elseif not (rowShown(gui, "Hp") and not rowShown(gui, "Special") and not rowShown(gui, "Xp")) then
-			bad = "unit " .. id .. ": rows not the chip + HP"
-		elseif text ~= "Lv " .. tostring(info.Level) then
-			bad = "unit " .. id .. ": " .. tostring(text)
+		elseif wordsOn(gui) then
+			bad = "unit " .. id .. ": " .. wordsOn(gui)
 		elseif gui.LightInfluence ~= 0 or gui.Size.X.Scale ~= 0 or gui.Size.Y.Scale ~= 0 or not gui.AlwaysOnTop then
 			bad = "unit " .. id .. ": not a pixel billboard"
-		elseif not lvl or lvl.TextSize < 22 then
-			bad = "unit " .. id .. ": Lv " .. tostring(lvl and lvl.TextSize) .. " px"
 		end
 	end
-	T.check(#mineIds >= 2 and bad == nil, "cards: every own unit carries a PetCard (HpBar, mode Unit: Lv n >= 22 px + the HP row, pixel-sized, LightInfluence 0)", tostring(bad))
-	local g1 = cardOf(BC, bySlot[1] and bySlot[1].id)
-	local g2 = cardOf(BC, bySlot[2] and bySlot[2].id)
-	T.near(fillOf(g1, "Xp") or -1, 1000 / need20, 0.01, "cards: the XP fill is xp / xpNext from Start (level 20)")
-	T.near(fillOf(g2, "Xp") or -1, 1, 0.001, "cards: a pet at the level cap (100, no xpNext) shows a full XP bar")
-	-- enemies: level + HP only
+	T.check(#mineIds >= 2 and fighterId ~= nil and bad == nil, "cards: every own unit carries a plate (HpBar; the fighter the arrow, a helper a thin bar), no level sign, pixel-sized, LightInfluence 0", tostring(bad))
+	T.near(BC.GetUnit(bySlot[1].id).Xp or -1, 1000, 0.01, "cards: the XP comes from Start (level 20)")
 	bad = nil
 	for _, id in ipairs(enemyIds) do
 		local gui, info = cardOf(BC, id)
-		local su = nil
-		for _, u in ipairs(d.sim.units) do
-			if u.id == id then
-				su = u
-			end
-		end
-		if not gui or info.Card.Mode ~= "Enemy" then
+		if not gui or info.Card.Mode ~= "Thin" or gui.Thin.Fill.BackgroundColor3.R <= gui.Thin.Fill.BackgroundColor3.G or wordsOn(gui) then
 			bad = "enemy " .. id .. ": " .. tostring(info and info.Card and info.Card.Mode)
-		elseif not rowShown(gui, "Hp") or rowShown(gui, "Special") or rowShown(gui, "Xp") then
-			bad = "enemy " .. id .. ": rows"
-		elseif su and levelText(gui) ~= "Lv " .. tostring(su.level) then
-			bad = "enemy " .. id .. ": " .. tostring(levelText(gui))
 		end
 	end
-	T.check(#enemyIds > 0 and bad == nil, "cards: every enemy carries a PetCard (mode Enemy: Lv n + HP, no SPECIAL / XP)", tostring(bad))
-	-- evolved units: PetBuilder opts.Evolved at Low detail within the budgets, stars on the card
+	T.check(#enemyIds > 0 and bad == nil, "cards: every enemy carries a thin red bar, no level sign", tostring(bad))
+	-- evolved units: PetBuilder opts.Evolved at Low detail within the budgets
 	local u2 = bySlot[2] and BC.GetUnit(bySlot[2].id)
-	local stars2 = g2 and g2:FindFirstChild("StarBadge")
-	T.check(u2 and u2.Evo == 1 and u2.Model and u2.Model:GetAttribute("BC_Evo") == 1 and partCount(u2.Model) <= (budgets.petEvoLow or 380) and stars2 and stars2.Visible,
-		"cards: an evolved helper is built evolved (Low, <= petEvoLow parts) with a star on its card", u2 and (tostring(u2.Evo) .. " / " .. partCount(u2.Model) .. " parts") or "nil")
+	T.check(u2 and u2.Evo == 1 and u2.Model and u2.Model:GetAttribute("BC_Evo") == 1 and partCount(u2.Model) <= (budgets.petEvoLow or 380),
+		"cards: an evolved helper is built evolved (Low, <= petEvoLow parts)", u2 and (tostring(u2.Evo) .. " / " .. partCount(u2.Model) .. " parts") or "nil")
 	if epic then
 		local u3 = bySlot[3] and BC.GetUnit(bySlot[3].id)
-		local g3 = bySlot[3] and cardOf(BC, bySlot[3].id)
-		local st = g3 and g3:FindFirstChild("StarBadge")
-		T.check(u3 and u3.Evo == 2 and partCount(u3.Model) <= (budgets.petEvo2Low or 520) and st and st.Visible and select(2, SmokeCommon.IconOn(st.Stars)) == 2 and SmokeCommon.IconOn(st.Stars) == "star",
-			"cards: a second-evolution unit (Epic+) uses Evolved = 2 within petEvo2Low and shows two stars", u3 and (tostring(u3.Evo) .. " / " .. partCount(u3.Model) .. " parts") or "nil")
+		T.check(u3 and u3.Evo == 2 and partCount(u3.Model) <= (budgets.petEvo2Low or 520),
+			"cards: a second-evolution unit (Epic+) uses Evolved = 2 within petEvo2Low", u3 and (tostring(u3.Evo) .. " / " .. partCount(u3.Model) .. " parts") or "nil")
 	end
 	-- fills written only on change: 60 frames without a new snapshot write nothing; a fight writes far less than once per frame
 	local all = {}
@@ -1210,11 +1195,13 @@ S.client_p3battle_cards = guarded("client_p3battle_cards", function()
 	for _, id in ipairs(enemyIds) do
 		all[#all + 1] = id
 	end
+	step(200, 1 / 60) -- (the last hits' bars go away)
+	local g2 = cardOf(BC, bySlot[2].id)
 	local w0 = cardWrites(BC, all)
-	local hp0 = fillOf(g1, "Hp")
+	local hp0 = fillOf(g2)
 	step(60, 1 / 60)
 	T.eq(cardWrites(BC, all) - w0, 0, "cards: no card write while the snapshots do not change (never per frame)")
-	T.check(fillOf(g1, "Hp") == hp0, "cards: the HP fill is untouched between snapshots")
+	T.check(hp0 ~= nil and fillOf(g2) == hp0, "cards: the HP fill is untouched between snapshots")
 	w0 = cardWrites(BC, all)
 	local frames = 0
 	for _ = 1, 20 do
@@ -1228,29 +1215,22 @@ S.client_p3battle_cards = guarded("client_p3battle_cards", function()
 		frames = frames + 6
 	end
 	local writes = cardWrites(BC, all) - w0
-	T.check(writes <= 2 * 20 * #all and writes < frames * #all / 2, "cards: HP / SPECIAL writes follow the 10 Hz snapshots, not the 60 fps frames", writes .. " writes, " .. frames .. " frames x " .. #all .. " units")
-	-- the HP fill matches the drawn HP; a full meter fills the SPECIAL row
+	T.check(writes <= 2 * 20 * #all and writes < frames * #all / 2, "cards: the writes follow the 10 Hz snapshots, not the 60 fps frames", writes .. " writes, " .. frames .. " frames x " .. #all .. " units")
+	-- the fill matches the drawn HP (to a pixel of the bar)
 	local worst = 0
 	for _, id in ipairs(all) do
 		local gui, info = cardOf(BC, id)
-		local f = fillOf(gui, "Hp")
+		local f = fillOf(gui)
 		if f and info and info.MaxHp > 0 and not info.Parked then
 			worst = max(worst, abs(f - max(0, min(1, info.Hp / info.MaxHp))))
 		end
 	end
-	T.check(worst < 0.01, "cards: every HP fill = hp / maxHp of the drawn unit", fmt(worst, 3))
-	for _, u in ipairs(d:myUnits()) do
-		u.meter = 100
-	end
-	d:step(30)
-	d:step(30)
-	T.near(fillOf(g1, "Special") or -1, 1, 0.001, "cards: a full meter fills the SPECIAL row")
-	-- the fight's XP (End.Rewards.Xp) moves the XP bars (3.5: the toasts come from the server)
+	T.check(worst < 0.02, "cards: every HP fill = hp / maxHp of the drawn unit", fmt(worst, 3))
+	-- the fight's XP (End.Rewards.Xp) moves the pets' XP (3.5: the toasts come from the server)
 	d:finish({ Mode = "Dungeon", Outcome = "Win", Won = true, Spectator = false, Reason = "Cleared", Rewards = { Dungeon = true, Cash = 60, Xp = 90, Extra = {} } })
 	step(2)
 	T.check(not shown(find("Root.ResultCard")), "cards: a cleared dungeon room shows no result card (DungeonController shows the loot)")
-	T.near(fillOf(g1, "Xp") or -1, 1090 / need20, 0.01, "cards: End.Rewards.Xp moves the XP fill (level 20: 1000 + 90)")
-	T.near(fillOf(g2, "Xp") or -1, 1, 0.001, "cards: a capped pet's XP bar stays full")
+	T.near((BC.GetUnit(bySlot[1].id) or {}).Xp or -1, 1090, 0.01, "cards: End.Rewards.Xp moves the XP (level 20: 1000 + 90)")
 	LocalPlayer:SetAttribute("InBattle", nil)
 	KC.advance(4)
 	local hide = find("Root.ResultCard.Body.OkButton")
@@ -1258,7 +1238,7 @@ S.client_p3battle_cards = guarded("client_p3battle_cards", function()
 		Mock.Click(hide)
 	end
 	step(2)
-	T.eq(PetCard.Count(), cardsBefore, "cards: every unit card is freed with the battle")
+	T.eq(plates(), cardsBefore, "cards: every unit plate is freed with the battle")
 	T.check(battleWarnings(outBefore) == nil and #Mock.Errors == errBefore, "BattleController: no errors or warnings (cards)", tostring(battleWarnings(outBefore)))
 	KC.flushErrors("client_p3battle_cards")
 end)
@@ -1375,7 +1355,7 @@ S.client_p3battle_ring = guarded("client_p3battle_ring", function()
 		"ring kit: the ChampionTag's Plate is a stone card (a mitred wood SignEdge, a Lip in the ring's gold)")
 	T.check(tagLabel and tagLabel.Parent == plate and near(tagLabel.TextColor3, 59, 36, 18) and tagLabel.TextStrokeTransparency >= 0.99 and not tagLabel:FindFirstChild("TextOutline"),
 		"ring kit: the champion's name in the kit's brown ink on the card, no outline", tagLabel and tostring(tagLabel.TextColor3) or "nil")
-	-- the Phase 3 fallback bar (a build without PetCard): a square Well track in a mitred wood edge with its lip, a square fill
+	-- the Phase 3 fallback bar (FightPlate failed): a square Well track in a mitred wood edge with its lip, a square fill
 	-- with its own lip, nothing round; u.barFill is the Fill
 	local addBar = BC._Units and BC._Units._AddBar
 	if T.check(type(addBar) == "function", "ring kit: (setup) BattleController._Units._AddBar (the fallback bar, TESTS ONLY)") then
@@ -1410,7 +1390,7 @@ S.client_p3battle_ring = guarded("client_p3battle_ring", function()
 	end
 	T.check(gold > 0, "ring: the champion's model wears a gold voxel crown on its head", gold .. " gold parts near the top")
 	local chCard = cu and cu.Card
-	T.check(chCard and chCard.Mode == "Enemy" and tag and tag.Size.Y.Offset > chCard.Gui.Size.Y.Offset, "ring: the champion's card is an enemy card and the tag clears it", chCard and tostring(chCard.Mode) or "nil")
+	T.check(chCard and chCard.Mode == "Thin" and tag and tag.Size.Y.Offset > chCard.Gui.Size.Y.Offset, "ring: the champion wears a thin bar and the tag clears it", chCard and tostring(chCard.Mode) or "nil")
 	-- win the round
 	d1:run(25, 30)
 	local res = d1.sim:Result()
@@ -1567,12 +1547,11 @@ S.client_p3battle_ring_mobile = guarded("client_p3battle_ring_mobile", function(
 		local small = nil
 		for _, u in ipairs(d.sim.units) do
 			local gui = cardOf(BC, u.id)
-			local _, lvl = levelText(gui)
-			if not lvl or lvl.TextSize < 14 then
-				small = "unit " .. u.id .. " " .. tostring(lvl and lvl.TextSize)
+			if not gui or wordsOn(gui) then
+				small = "unit " .. u.id .. " " .. tostring(gui and wordsOn(gui))
 			end
 		end
-		T.check(small == nil, "phone " .. tagName .. ": every unit card's Lv text is >= 14 px", tostring(small))
+		T.check(small == nil, "phone " .. tagName .. ": every unit has its plate, without a word (owner decision 89 B)", tostring(small))
 		d:finish(wonEnd(4, 28, false))
 		step(2)
 		local nc = find("Root.NextRoundCard")

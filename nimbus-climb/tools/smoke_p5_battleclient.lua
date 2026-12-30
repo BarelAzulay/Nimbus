@@ -992,10 +992,9 @@ S.client_p5models = guarded("client_p5models", function()
 		end
 	end
 	T.check(sawDodged, "p5 models: a dodged hit shows DODGED! above my fighter")
-	-- PetCard lives pips on my fighter's card
+	-- (hc-hud3, owner decision 89 B: the lives are on a PC's card, the hearts over the head on a touch screen) the mark goes with the swap
 	local card = BC.GetUnit(newF).Card
-	local pips = card and card.Gui and card.Gui:FindFirstChild("Lives", true)
-	T.check(pips and pips.Visible and #pips:GetChildren() >= 3, "p5 models: my fighter's card shows the lives pips (PetCard:SetLives)")
+	T.check(card and card.Mode == "Arrow" and card.Gui.Enabled and card.Gui.Arrow.Visible, "p5 models: my new fighter wears the gold arrow", tostring(card and card.Mode))
 	-- the camera shake follows the Shake setting
 	local shakes = BC.GetStats().CameraShakes
 	BC.Hooks.Shake = function()
@@ -1249,6 +1248,10 @@ function H.narrowCardChecks(BC, scenario)
 	Mock.SetViewport(390, 844)
 	H.step(3, 0.1)
 	local d = H.dungeon(4, true)
+	-- (hc-hud3, owner decision 89 B: a phone has no fighter card) the narrow card is a small PC window's
+	local UIS = game:GetService("UserInputService")
+	local oldTouch, oldKeys = UIS.TouchEnabled, UIS.KeyboardEnabled
+	UIS.TouchEnabled, UIS.KeyboardEnabled = false, true
 	if T.check(d ~= nil, scenario .. ": driver (Cash pills top right)") then
 		H.begin(d)
 		d:run(0.8, 30)
@@ -1276,6 +1279,7 @@ function H.narrowCardChecks(BC, scenario)
 			string.format("card %.1f px, pills %s", cardW, curR and H.rectText(curR) or "nil"))
 		H.cleanup(BC, d)
 	end
+	UIS.TouchEnabled, UIS.KeyboardEnabled = oldTouch, oldKeys
 	LocalPlayer:SetAttribute(attr, oldCash)
 	if gemAttr then
 		LocalPlayer:SetAttribute(gemAttr, oldGems)

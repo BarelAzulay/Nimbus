@@ -907,19 +907,23 @@ local function clientScenarios()
 		for _, size in ipairs({ { 1280, 720 }, { 844, 390 } }) do
 			Mock.SetViewport(size[1], size[2])
 			KC.advance(0.2)
-			-- the pet tags: every mode, the stars, the bars, the lives and the EVOLVE! plank
-			for _, mode in ipairs({ "Unit", "Follower" }) do
+			-- the pet tags: the stars, the timer and the EVOLVE! plank
+			for _, mode in ipairs({ "Training", "Follower" }) do
 				for _, ready in ipairs({ false, true }) do
 					local card = PetCard.New(anchor(mode), mode, 3, { Parent = holder, Name = "Pb1Card" .. mode })
 					card:SetLevel(100, 2, ready)
-					card:SetHp(0.75)
-					card:SetSpecial(0.5, false)
 					card:SetXp(0.35)
-					if type(card.SetLives) == "function" then
-						pcall(card.SetLives, card, 2, 3)
-					end
+					card:SetTimer(0.4, "2:10")
 					cards[#cards + 1] = card
 				end
+			end
+			-- (hc-hud3) a battle pet's plates
+			for _, kind in ipairs({ "Mine", "Arrow", "Thin" }) do
+				local plate = client("UI/FightPlate").New(anchor("Pb1Plate"), 3, holder)
+				plate.Gui.Name = "Pb1Plate" .. kind
+				plate:SetKind(kind, false, true)
+				plate:SetShown(true)
+				cards[#cards + 1] = plate
 			end
 			-- the prompt card
 			local prompt = Instance.new("ProximityPrompt")
@@ -954,7 +958,7 @@ local function clientScenarios()
 			prompt:Destroy()
 			KC.advance(0.2)
 		end
-		local gone = missing(seenNames, { "Pb1CardUnit", "Pb1CardFollower", "DamageTotal", "BattleNumber", "HpBar" })
+		local gone = missing(seenNames, { "Pb1CardTraining", "Pb1CardFollower", "Pb1PlateMine", "Pb1PlateArrow", "Pb1PlateThin", "DamageTotal", "BattleNumber", "HpBar" })
 		T.check(#gone == 0, "client signs: (setup) the client's signs are built", "missing " .. table.concat(gone, ", "))
 		local list = {}
 		for k in pairs(seenNames) do

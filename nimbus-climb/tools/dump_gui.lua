@@ -89,7 +89,7 @@
 --   evolve                the EVOLVE confirm over the Pets window
 --   ring[:<view>]         Phase 4 (ArenaController's Champion Ring window): OpenPanel("Ring") with a ring record
 --                         (Best 24); view new (no record yet) | record (default)
---   petcards              the floating pet cards (PetController's own followers + one sample of every PetCard mode)
+--   petcards              the floating pet cards (PetController's own followers + one sample of every PetCard mode and FightPlate kind)
 --                         mirrored flat into the ScreenGui WorldMirror
 --   tutorial[:<step>]     the tutorial side panel at step n (default 1); tutorial:<step>:open|fold:<window> then opens a
 --                         window over it (ring, dungeon, feed, garden, train, trove, fusion, gifts, shop, pets, settings,
@@ -3181,9 +3181,25 @@ local function petCardsScene(width, height)
 		local px, py = place(w, h, caption)
 		mirrorCell(screen, card.Gui, px, py, 1, caption)
 	end
-	sample("Unit", "Unit", function(c) c:SetLevel(34, 1, false); c:SetHp(0.62); c:SetSpecial(1, true); c:SetXp(0.4) end)
-	sample("Ally", "Ally", function(c) c:SetLevel(12, 0, false); c:SetHp(0.8) end)
-	sample("Enemy", "Enemy", function(c) c:SetLevel(28, 0, false); c:SetHp(0.3) end)
+	-- (hc-hud3) a battle pet's plates
+	local function plate(caption, kind, gold, foe, frac, lives, ghost)
+		local p = req("client/UI/FightPlate").New(nil, 2, nil)
+		p:SetKind(kind, gold, foe)
+		p:SetHp(frac, -10)
+		p:Tick(0)
+		p:SetHearts(lives or 3)
+		p:SetGhost(ghost)
+		p:SetShown(true)
+		local w, h = canvasOf(p.Gui)
+		local px, py = place(w, h, caption)
+		mirrorCell(screen, p.Gui, px, py, 1, caption)
+	end
+	plate("Mine", "Mine", true, false, 0.72, 2)
+	plate("Mine low", "Mine", true, false, 0.18, 1)
+	plate("Arrow", "Arrow", true, false, 1)
+	plate("Helper", "Thin", true, false, 0.5, 3, true)
+	plate("Mate", "Thin", false, false, 0.8, 3, true)
+	plate("Target", "Thin", false, true, 0.6)
 	sample("Training", "Training", function(c) c:SetLevel(12, 0, false); c:SetXp(0.7); c:SetTimer(0.4, "2:10") end)
 	sample("Other", "Other", function(c) c:SetLevel(7, 1, false) end)
 	sample("Garden", "Garden", function(c) c:SetLevel(99, 2, false); c:SetXp(0.95) end)

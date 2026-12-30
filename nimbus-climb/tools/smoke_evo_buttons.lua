@@ -1306,8 +1306,8 @@ local function clientScenarios()
 		-- card, the helper portraits under it reached Roblox's stick, and the CHEER / BACK row under them landed on the stick, 2 px
 		-- from the screen's foot) the full raid: its tier, three players, the boss enraged with its minion waves. The team orders
 		-- stay with the team (beside the portraits, or a row under them) and off the stick, the keys and the foot
-		-- (look review r1) the same full raid at every phone size the review names: 360 x 640 in the render's no-strip layout,
-		-- 640 x 360, 667 x 375, 390 x 844 and 844 x 390 as they lay out
+		-- (look review r1) the same full raid at every phone size the review names. (hc-hud3, owner decision 89 B: without a fighter
+		-- card nothing pushes the boss line off its place any more, so 360 x 640 has no second layout)
 		-- render_gui's teams (dump_gui battleTeam / BCDUMP.team): the catalog's combat pets with a special of their own kind,
 		-- `skip` of them passed over, levels from `level` up by 2
 		local Catalog = H.moduleAt("shared", "PetCatalog")
@@ -1351,27 +1351,6 @@ local function clientScenarios()
 					d.sim.boss.hp = d.sim.boss.maxHp * 0.28 -- (the next step enrages it and sends its minion waves)
 				end
 				d:run(1.5)
-				local Hd = BC._Hud
-				local bandMode = Hd.BandMode
-				local noStrip = size[1] == 360 and size[2] == 640
-				if noStrip then
-					-- (white-box) after the render's 9 s of fighting the boss strip's block runs a few px past the room above the
-					-- stick: the no-strip layout. This short fight fits the strip with 3.5 design px to spare, so the strip is
-					-- turned down here to reach the render's layout
-					Hd.BandMode = function()
-						return false
-					end
-				end
-				Hd.Rebuild()
-				d:run(0.3)
-				local top = H.find("Root.TopCard")
-				local tr = top and shownIn(top) and rectOf(top)
-				if noStrip then
-					-- (look review r1: was "the top card stacks into its tall column" under the fighter card, which pushed the
-					-- helpers onto Roblox's stick and the team row into the keys; the no-strip card now goes under the enemy list,
-					-- so the left column holds the team as the mock's) the render's layout: no strip across the top
-					T.check(tr and (tr.x1 - tr.x0) < 0.9 * size[1], tag .. "(setup) the no-strip layout (the top card is not the strip)", tr and rstr(tr) or "hidden")
-				end
 				local areaY = size[2] - (Mock.TopInset or 0)
 				local keys, names = thumb()
 				-- (look review r2: at 640 x 360 the list lay 43 px on DASH and RUN, the boss card 8 px on DASH, the list 29 px in
@@ -1382,7 +1361,6 @@ local function clientScenarios()
 				for n, k in pairs(keys) do
 					T.check(k.x0 >= 4 and k.x1 <= size[1] - 4 and k.y1 <= areaY - 4, tag .. n .. " whole on the screen, off its foot", rstr(k) .. fmt(" (area foot %.0f)", areaY))
 				end
-				Hd.BandMode = bandMode
 				H.cleanup(BC, d)
 			end
 		end

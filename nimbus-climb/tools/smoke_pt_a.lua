@@ -764,11 +764,13 @@ local function clientScenarios()
 				error(err, 0)
 			end
 		end
+		-- (hc-hud3, owner decision 89 B: a phone has no fighter card) the wallet's strips take its place as the near neighbour
 		local function teamClear(tag)
-			local parts = battleParts("Team")
-			T.check(#parts >= 1, tag .. ": (setup) the fighter card shows (hc-hud3: a touch screen's helpers are round keys)", tostring(#parts))
-			for _, part in ipairs(parts) do
-				checkClear(tag, "team " .. part.Name, rect(part))
+			T.eq(#battleParts("Team"), 0, tag .. ": no fighter card on a phone")
+			local wallet = pg().NimbusHud:FindFirstChild("Currency", true)
+			local card = pg().NimbusBattle:FindFirstChild("NextRoundCard", true)
+			if wallet and card and shown(wallet) and shown(card) then
+				T.check(not overlap(rect(wallet), rect(card)), tag .. ": the between-round card stands off the wallet", show(rect(wallet)) .. " / " .. show(rect(card)))
 			end
 		end
 		-- every toast inside the screen (the held cases: no free spot)
@@ -1224,7 +1226,7 @@ local function clientScenarios()
 					KC.advance(0.6)
 					local rg = pg():FindFirstChild("NimbusDungeonRun")
 					local chip = rg and rg:FindFirstChild("RunChip", true)
-					T.check(chip ~= nil and shown(chip) and #battleParts("Team") >= 1 and #battleParts("RingKeys") >= 4, tag .. ": (setup) the run chip, the fighter card and the round keys show")
+					T.check(chip ~= nil and shown(chip) and #battleParts("RingKeys") >= 4, tag .. ": (setup) the run chip and the round keys show")
 					send(DUMP_FOUR)
 					onScreen(tag, "a dungeon room on a phone")
 					d.finish({ Mode = "Dungeon", Outcome = "Win", Won = true, Spectator = false, Reason = "Cleared", Rewards = { Dungeon = true } })

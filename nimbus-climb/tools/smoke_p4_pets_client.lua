@@ -193,14 +193,14 @@ S.client_p4pets_cards = guarded("client_p4pets_cards", function()
 	T.check(lv and lv.Text == "Lv 12" and lv.TextSize >= 22 and stroked(lv) and not lv.TextScaled, "\"Lv 12\" at >= 22 px with a dark stroke", lv and fmt("'%s' %d px", lv.Text, lv.TextSize) or "no label")
 	local plate = gui:FindFirstChild("Plate")
 	T.check(plate and plate.BackgroundTransparency <= 0.25, "...on a solid plate")
-	T.check(not barShown(gui, "Xp") and not barShown(gui, "Hp") and not barShown(gui, "Special") and not barShown(gui, "Timer"), "Follower mode: the chip alone (Pitch 2 item 04 B: XP lives on the HUD card)")
+	T.check(not barShown(gui, "Xp") and not barShown(gui, "Timer"), "Follower mode: the chip alone (Pitch 2 item 04 B: XP lives on the HUD card)")
 	local xpBar = plate:FindFirstChild("Xp")
 	T.check(xpBar ~= nil and xpBar:GetAttribute("Frac") ~= nil, "the XP row still exists and keeps its fraction (callers unchanged)")
 	-- (kit-b gate U9 round 3) every bar a kit B block row (no smooth fill), the plate the kit's square navy sign, no
 	-- rounded corner anywhere on the card
 	do
 		local rows, corners = 0, 0
-		for _, name in ipairs({ "Hp", "Special", "Xp", "Timer" }) do
+		for _, name in ipairs({ "Xp", "Timer" }) do
 			local b = plate:FindFirstChild(name)
 			rows = rows + ((b and b:FindFirstChild("BlockRow") and b:FindFirstChild("Fill") == nil) and 1 or 0)
 		end
@@ -208,8 +208,8 @@ S.client_p4pets_cards = guarded("client_p4pets_cards", function()
 			corners = corners + (d:IsA("UICorner") and 1 or 0)
 		end
 		local edge = plate:FindFirstChild("SignEdge")
-		T.check(rows == 4 and corners == 0 and edge ~= nil and edge.LineJoinMode == Enum.LineJoinMode.Miter and plate:FindFirstChild("Lip") ~= nil,
-			"the card is kit B: four block-row bars, a square plate (the wood chip, Pitch 2 item 04 B) with its mitred edge and lip, no rounded corner",
+		T.check(rows == 2 and corners == 0 and edge ~= nil and edge.LineJoinMode == Enum.LineJoinMode.Miter and plate:FindFirstChild("Lip") ~= nil,
+			"the card is kit B: block-row bars, a square plate (the wood chip, Pitch 2 item 04 B) with its mitred edge and lip, no rounded corner",
 			fmt("%d block rows, %d corners, edge %s", rows, corners, tostring(edge)))
 	end
 	-- fills: written only when they moved by more than 0.004
@@ -248,18 +248,8 @@ S.client_p4pets_cards = guarded("client_p4pets_cards", function()
 	advance(1.0)
 	T.eq(starsOn(), 2, "(stars stay)")
 	-- modes
-	card:SetMode("Unit")
-	T.check(barShown(gui, "Hp") and not barShown(gui, "Special") and not barShown(gui, "Xp") and gui.MaxDistance == 140, "Unit mode: the chip + HP (Pitch 2 item 04 B: SPECIAL / XP on the HUD cards), MaxDistance 140")
-	T.eq(plate:FindFirstChild("Hp").AbsoluteSize.Y, 9, "HP bar 9 px at 1080p (a block row; Pitch 2 item 04 B's mock-up)")
-	card:SetHp(0.25)
-	card:SetSpecial(1, true)
-	T.check(abs(fillOf(gui, "Hp") - 0.25) < 1e-6 and abs(fillOf(gui, "Special") - 1) < 1e-6, "SetHp / SetSpecial fill their bars")
-	local own = plate.Hp.BlockRow.Block1.Face.BackgroundColor3 -- (a lit block's face)
-	card:SetMode("Enemy")
-	local enemy = plate.Hp.BlockRow.Block1.Face.BackgroundColor3
-	T.check(barShown(gui, "Hp") and not barShown(gui, "Special") and not barShown(gui, "Xp") and own.G > own.R and enemy.R > enemy.G, "Enemy mode: level + HP, red instead of green")
 	card:SetMode("Other")
-	T.check(not barShown(gui, "Hp") and not barShown(gui, "Xp") and gui.MaxDistance == 60, "Other mode: level only, MaxDistance 60")
+	T.check(not barShown(gui, "Xp") and gui.MaxDistance == 60, "Other mode: level only, MaxDistance 60")
 	card:SetMode("Training")
 	card:SetTimer(0.4, "2:10")
 	local tt = plate:FindFirstChild("TimerText")
@@ -744,7 +734,7 @@ S.client_p4pets_mobile = guarded("client_p4pets_mobile", function()
 	for _, size in ipairs({ { 390, 844 }, { 844, 390 } }) do
 		Mock.SetViewport(size[1], size[2])
 		advance(0.2)
-		local card = PetCard.New(nil, "Unit", 2)
+		local card = PetCard.New(nil, "Follower", 2)
 		card:SetLevel(57, 1, true)
 		local lv = levelLabel(card.Gui)
 		local stars = card.Gui.StarBadge.Stars

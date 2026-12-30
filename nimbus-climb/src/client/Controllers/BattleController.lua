@@ -51,7 +51,7 @@
 --   * Pets hover over the floor, face their target or path, bob, flap, lunge / shoot bolts, hop on a Pounce; static
 --     parts welded to the anchored root once per build (a pose is one root CFrame write); raid boss poses; telegraphs
 --     that fill until the dodge deadline then flash; hit flashes, pooled world damage numbers (never screen-centre),
---     KO poofs, special VFX; a PetCard above every pet unit (Phase 4, with the fighter's lives pips *).
+--     KO poofs, special VFX; a FightPlate above the pets: mine marked, the others' thin bars when they are hit (hc-hud3).
 --   * Pet attack VFX (docs/superpowers/specs/2026-10-23-pet-attack-vfx-design.md, section "Atk"): every Hit / Special /
 --     Element / KO / Buff / Swap event and the winners' cheer play client/Controllers/AttackFx FIRST; the cube Fx.* of
 --     each handler is the fallback when AttackFx.Play returns false (Low budget, a missing texture, an error). They play
@@ -229,10 +229,10 @@ local PetKeys = optional(Shared, "PetKeys")
 local BattleCatalog = optional(Shared, "BattleCatalog")
 local BattleSim = optional(Shared, "BattleSim") -- constants only (States / Events); the client never simulates
 local BossBuilder = nil -- loaded on the first raid (lazyBoss)
--- Phase 4 (optional too): the shared pet card (every unit's card), the local profile mirror (own pets' level / XP
+-- Phase 4 (optional too): the plate over a battle pet, the local profile mirror (own pets' level / XP
 -- after a fight), the XP curve and the voxel kit (the champion's crown)
 local Mods = {
-	PetCard = optional(Client:FindFirstChild("UI") or Client:WaitForChild("UI", 10), "PetCard", 5),
+	FightPlate = require(Client:WaitForChild("UI"):WaitForChild("FightPlate")), -- (hc-hud3) the plates over the pets
 	NeonKit = optional(Client:FindFirstChild("UI") or Client:WaitForChild("UI", 10), "NeonKit", 5), -- Phase 5: the HUD's kit
 	Movement = nil, -- MovementController (lazy: Hud.Movement)
 	UiGate = nil, -- client/UiGate (lazy: Input.GateOpen)
@@ -705,7 +705,7 @@ local Units = {} -- battle units
 local Tele = {} -- telegraphs and zones
 local Input = {} -- keys, gamepad, taps
 local Net = {} -- messages
-local Cards = {} -- Phase 4: the PetCard above every battle unit
+local Cards = {} -- the FightPlate above every battle unit
 local Ring = {} -- Phase 4: the Champion Ring HUD (round / record / next-round side card / run card)
 local Leave = {} -- LEAVE (two presses -> BattleCommand "Forfeit"): Champion Ring runs and boss raids
 local CheerUp = {} -- wave 6: the Cheer up! button (BattleCommand "Cheer"): Raid / Dungeon fighters only
@@ -1450,7 +1450,7 @@ function Fx.FreeTotal(t)
 end
 
 -- the billboard a unit's total stands on: the ring champion's tag (it holds the card under its plate), the unit card
--- (PetCard "HpBar": its Size holds the EVOLVE! pill), else the Phase 3 bar (addBar); only one on the unit's root.
+-- (FightPlate "HpBar"), else the Phase 3 bar (addBar); only one on the unit's root.
 -- nil for a raid boss (no world plate: its bar is the HUD's top card). -> BillboardGui or nil
 function Fx.PlateOf(u)
 	for _, g in ipairs({ u.tag or false, (u.card and u.card.Gui) or false, u.bar or false }) do
@@ -1459,6 +1459,24 @@ function Fx.PlateOf(u)
 		end
 	end
 	return nil
+end
+
+-- a plate's top edge, px over its anchor point
+function Fx.PlateTop(plate)
+	return plate.Size.Y.Offset * (0.5 + plate.SizeOffset.Y)
+end
+
+-- a unit's words ("DASH!", an attack's name, "KO!"): `up` studs over its head, never on its plate or its running total
+function Fx.Say(u, up, text, color, px, life)
+	local plate = Fx.PlateOf(u)
+	local n = Fx.Number(u.root, plate and (plate.StudsOffset.Y + up) or (Fx.NumberHeight(u) + up), text, color, px, life)
+	if n and plate then
+		local gap = Theme.ScaledSize(K.TOTAL_GAP, 3)
+		local total = u.total and u.total.owner == u and u.total.gui.Enabled and u.total or nil
+		local lift = Fx.PlateTop(plate) + gap + n.label.TextSize / 2 + (total and (total.chip.Size.Y.Offset + 2 * K.TOTAL_EDGE + gap) or 0)
+		n.gui.SizeOffset = Vector2.new(0, lift / n.gui.Size.Y.Offset)
+	end
+	return n
 end
 
 -- adds `dmg` to unit `u`'s running total (u.root: the part it floats over) and shows it on its stone chip; a total that
@@ -1510,7 +1528,7 @@ function Fx.Total(u, dmg)
 	local height, lift, world = Fx.NumberHeight(u) - 0.6, 0, 0
 	if plate then
 		height = plate.StudsOffset.Y
-		lift = plate.Size.Y.Offset / 2 + Theme.ScaledSize(K.TOTAL_GAP, 3) + (t.chip.Size.Y.Offset + 2 * K.TOTAL_EDGE) / 2
+		lift = Fx.PlateTop(plate) + Theme.ScaledSize(K.TOTAL_GAP, 3) + (t.chip.Size.Y.Offset + 2 * K.TOTAL_EDGE) / 2
 	elseif u.isBoss then
 		-- (C60 round 2) a boss: on the focus arrow's top (Fx.ArrowTop), the whole chip K.TOTAL_GAP px over it at every
 		-- distance. The arrow stands in world studs (Units.UpdateFocus), so the anchor does too: a camera-space StudsOffset
@@ -1976,7 +1994,7 @@ local function addBar(u, adornee, height)
 	-- edge, inset by that edge (drawn outside it) so the billboard keeps it, its WellEdge lip along the bottom; the fill a
 	-- square block over it (its size stays the caller's: UDim2.new(frac, -2, 1, -2) at 1, 1) with its own lip: the ink at
 	-- 0.68 over the fill's colour, which is exactly WorldTag.LipOf(that colour) and follows a recolour of the fill. The
-	-- bar's weight is SignKit's Micro (the kit's one weight for a bar on a world billboard: PetCard's HP row)
+	-- bar's weight is SignKit's Micro (the kit's one weight for a bar on a world billboard)
 	local WorldTag = require(Shared:WaitForChild("WorldTag"))
 	local micro = SignKit.Sizes.Micro
 	local edge, lip = micro.Edge, micro.Lip
@@ -2010,7 +2028,7 @@ local function addBar(u, adornee, height)
 	u.barFill = fill
 	u.barFrac = 1
 end
-Units._AddBar = addBar -- TESTS ONLY (tools/smoke_p3_battleclient.lua: the fallback bar's kit look, a build without PetCard)
+Units._AddBar = addBar -- TESTS ONLY (tools/smoke_p3_battleclient.lua: the fallback bar's kit look)
 
 -- builds one unit's model (pcall'd by the caller)
 local function buildUnit(B, u)
@@ -2351,8 +2369,8 @@ function Units.Update(B, u, now, dt, sa, sb, alpha, animate)
 		Units.UpdateBoss(B, u, now, down, dt)
 		return
 	end
-	if u.card and (u.cardHp ~= u.hp or u.cardMeter ~= u.meter or u.cardLives ~= u.lives) then
-		Cards.Live(u) -- only when the snapshot changed the HP / meter (at most 10 Hz), never a write per frame
+	if u.card and u.cardHp ~= u.hp then
+		Cards.Live(B, u) -- only when the snapshot changed the HP (at most 10 Hz), never a write per frame
 	end
 	-- downed pets: poof once, then park (AttackFx's Ko: the poof played, the pet tumbles and lies until KO_PARK_FX)
 	if down then
@@ -5257,7 +5275,7 @@ function Tele.Update(B, now)
 			local inside = threatened(B, tl)
 			if inside and inside.root then
 				tl.calloutAt = now + K.LETHAL_CALLOUT
-				Fx.Number(inside.root, (inside.height or 3) / 2 + 2.6, "DASH!", COLORS.LateRim, K.CRIT_PX, K.LETHAL_CALLOUT)
+				Fx.Say(inside, 0.8, "DASH!", COLORS.LateRim, K.CRIT_PX, K.LETHAL_CALLOUT)
 			end
 		end
 		if t >= tl.at then
@@ -5366,7 +5384,6 @@ local function specialColor(u, kind)
 	return COLORS.Gold
 end
 
-local numberHeight = Fx.NumberHeight -- (Pitch 2 item 04: moved up, Fx.Total needs it)
 
 ----------------------------------------------------------------------
 -- wave 6: the trainer's cheer (TrainerCheer): my avatar loops the cheer emote while the server holds me on the podium
@@ -5431,7 +5448,7 @@ Handlers[EV.Hit] = function(B, ev)
 	-- Phase 5: a dodged hit (dash i-frames / out of reach at the impact); wave 6: a parried one already said PARRY!
 	if ev.miss then
 		if victim.root and not victim.parked and not ev.parry then
-			Fx.Number(victim.root, numberHeight(victim) + 0.4, "DODGED!", COLORS.Dodge, K.CALLOUT_PX, 0.9)
+			Fx.Say(victim, 0.4, "DODGED!", COLORS.Dodge, K.CALLOUT_PX, 0.9)
 		end
 		if attacker and not attacker.isBoss then
 			local dx, dz = victim.x - attacker.x, victim.z - attacker.z
@@ -5501,7 +5518,7 @@ Handlers[EV.Hit] = function(B, ev)
 	end
 	if dmg > 0 then
 		-- (look review r1, M3) the target's pops stack a line apart (Fx.Pop), beside its total
-		Fx.Pop(victim, adornee, numberHeight(victim), text, color, px, dmg)
+		Fx.Pop(victim, adornee, Fx.NumberHeight(victim), text, color, px, dmg)
 		-- (audio wave 2) the attacker's element hit (+ Crit's sparkle on top); a burn / zone tick is silent (they come
 		-- in bursts), so is a hit with no attacker or element
 		if not ev.burn and not ev.zone and attacker and type(attacker.element) == "string" then
@@ -5513,7 +5530,7 @@ Handlers[EV.Hit] = function(B, ev)
 		end
 	end
 	if num(ev.absorbed, 0) > 0 then
-		Fx.Number(adornee, numberHeight(victim) + 0.8, "BLOCK " .. tostring(floor(ev.absorbed + 0.5)), COLORS.Shield, K.NUMBER_PX - 2, 0.8)
+		Fx.Say(victim, 0.8, "BLOCK " .. tostring(floor(ev.absorbed + 0.5)), COLORS.Shield, K.NUMBER_PX - 2, 0.8)
 	end
 	if ev.freeze then
 		victim.iceUntil = os.clock() + num(ev.freeze, 2)
@@ -5530,7 +5547,7 @@ Handlers[EV.Special] = function(B, ev)
 	local cubes = not Atk.Result(B, ev)
 	if u and u.root and not u.parked then
 		local label = tostring(ev.name or kind)
-		Fx.Number(u.root, numberHeight(u) + 0.6, string.upper(label) .. "!", color:Lerp(COLORS.White, 0.2), K.CALLOUT_PX, K.SPECIAL_CALLOUT)
+		Fx.Say(u, 0.6, string.upper(label) .. "!", color:Lerp(COLORS.White, 0.2), K.CALLOUT_PX, K.SPECIAL_CALLOUT)
 		if cubes then
 			Fx.Burst(unitCenter(B, u), color, 8, 6, 0.35, 0.45, { up = 0.9, gravity = 4 })
 		end
@@ -5540,7 +5557,7 @@ Handlers[EV.Special] = function(B, ev)
 		for _, h in ipairs(kind == "Heal" and type(ev.heals) == "table" and ev.heals or {}) do
 			local a = B.units[tonumber(h[1]) or -1]
 			if a and a.root and not a.parked and num(h[2], 0) > 0 then
-				Fx.Number(a.root, numberHeight(a), "+" .. tostring(floor(num(h[2], 0) + 0.5)), COLORS.Heal, K.NUMBER_PX)
+				Fx.Say(a, 0, "+" .. tostring(floor(num(h[2], 0) + 0.5)), COLORS.Heal, K.NUMBER_PX)
 			end
 		end
 		local seconds = num(S.Seconds, 6)
@@ -5570,7 +5587,7 @@ Handlers[EV.Special] = function(B, ev)
 			if a and a.root and not a.parked then
 				Fx.Rise(unitCenter(B, a), COLORS.Heal, 8, 0.32, 0.9, 1.6)
 				if num(h[2], 0) > 0 then
-					Fx.Number(a.root, numberHeight(a), "+" .. tostring(floor(num(h[2], 0) + 0.5)), COLORS.Heal, K.NUMBER_PX)
+					Fx.Say(a, 0, "+" .. tostring(floor(num(h[2], 0) + 0.5)), COLORS.Heal, K.NUMBER_PX)
 				end
 			end
 		end
@@ -5668,7 +5685,7 @@ Handlers[EV.KO] = function(B, ev)
 	end
 	Atk.Result(B, ev) -- AttackFx's Ko (played on arrival) marks the pet poofed: no cube poof below, it tumbles and lies
 	if u.root and not u.parked then
-		Fx.Number(u.root, numberHeight(u) + 0.4, "KO!", Color3.fromRGB(220, 226, 240), K.CALLOUT_PX, 1.1)
+		Fx.Say(u, 0.4, "KO!", Color3.fromRGB(220, 226, 240), K.CALLOUT_PX, 1.1)
 		-- (audio wave 2) KO: one of 4 files, never the same twice in a row; a boss's louder
 		local scale = Me.HearScale(B, u)
 		Me.Sfx("KO", scale and scale * (u.isBoss and K.SFX_BOSS_KO or 1), true)
@@ -5702,7 +5719,7 @@ Handlers[EV.Spawn] = function(B, ev)
 		B.wave = num(ev.wave, 0)
 		local boss = B.boss
 		if boss and boss.root then
-			Fx.Number(boss.root, numberHeight(boss) + 1, "MINIONS!", COLORS.Enemy:Lerp(COLORS.White, 0.3), K.CALLOUT_PX, 1.4)
+			Fx.Say(boss, 1, "MINIONS!", COLORS.Enemy:Lerp(COLORS.White, 0.3), K.CALLOUT_PX, 1.4)
 		end
 	end
 	Hud.Rebuild()
@@ -5718,7 +5735,7 @@ Handlers[EV.Enrage] = function(B, ev)
 		end
 		Units.SetPose(boss, "Enrage", 1.3)
 		if boss.root then
-			Fx.Number(boss.root, numberHeight(boss) + 1, "ENRAGED!", COLORS.Enemy, K.CRIT_PX, 1.6)
+			Fx.Say(boss, 1, "ENRAGED!", COLORS.Enemy, K.CRIT_PX, 1.6)
 		end
 		Fx.Ring(unitCenter(B, boss), 14, COLORS.Enemy, 24, 1, 0.8, 0.1)
 	end
@@ -5755,7 +5772,7 @@ end
 -- Phase 5 events (the visuals, on the render clock; the HUD / prediction side runs on arrival in Net.Pre)
 local function calloutAbove(u, text, color, px, life)
 	if u and u.root and not u.parked then
-		Fx.Number(u.root, numberHeight(u) + 0.8, text, color, px or K.CALLOUT_PX, life or 1.1)
+		Fx.Say(u, 0.8, text, color, px or K.CALLOUT_PX, life or 1.1)
 	end
 end
 
@@ -5812,7 +5829,7 @@ Handlers[EV.Twist or "Twist"] = function(B, ev)
 	for _, h in ipairs(type(ev.heals) == "table" and ev.heals or {}) do
 		local a = B.units[tonumber(h[1]) or -1]
 		if a and a.root and not a.parked and num(h[2], 0) > 0 then
-			Fx.Number(a.root, numberHeight(a), "+" .. tostring(floor(num(h[2], 0) + 0.5)), COLORS.Heal, K.NUMBER_PX)
+			Fx.Say(a, 0, "+" .. tostring(floor(num(h[2], 0) + 0.5)), COLORS.Heal, K.NUMBER_PX)
 		end
 	end
 	for _, id in ipairs(type(ev.shields) == "table" and ev.shields or {}) do
@@ -5822,7 +5839,7 @@ Handlers[EV.Twist or "Twist"] = function(B, ev)
 			a.shieldUntil = os.clock() + num(SPECIALS.Shield and SPECIALS.Shield.Seconds, 6) + 0.5
 			a.shieldBy = u and u.id or nil
 			if a.root and not a.parked and num(ev.amount, 0) > 0 then
-				Fx.Number(a.root, numberHeight(a), "+" .. tostring(floor(num(ev.amount, 0) + 0.5)), COLORS.Shield, K.NUMBER_PX - 2)
+				Fx.Say(a, 0, "+" .. tostring(floor(num(ev.amount, 0) + 0.5)), COLORS.Shield, K.NUMBER_PX - 2)
 			end
 		end
 	end
@@ -6376,7 +6393,7 @@ function Hud.Ensure()
 	-- (review C) the parts built once on the old gui's top card: built again on this one (a stale cache drew no
 	-- spectator cells on the new card)
 	Hud.watchCells = nil
-	Hud.BuildFighter()
+	Hud.fighterCard, Hud.F, Hud.helperHolder = nil, nil, nil -- (Hud.Rebuild builds the card in the first fight that shows one)
 	Hud.BuildActions()
 	Hud.BuildTop()
 	-- (LOOK-ui2: under the ReadScale of 0.8 a 2 px edge drew 1.6 screen px, a 6 px lip 4.8) every wood edge and lip of the
@@ -6426,7 +6443,7 @@ function Hud.SetKey(lbl, key)
 end
 
 ----------------------------------------------------------------------
--- the fighter card (top left) + the two helper portraits under it
+-- the fighter card (top left) + the two helper portraits under it (not on a touch screen: Hud.RingKeys)
 ----------------------------------------------------------------------
 local function heart(parent, i)
 	local l = label(parent, "", "Display", 20, { Name = "Heart" .. i, Size = UDim2.fromOffset(22, 22), TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = KB.Life })
@@ -7308,12 +7325,14 @@ function Hud.RingPlace(B, m, on)
 		if R then
 			R.Holder.Visible = false
 			R.BackAt = nil
+			R.Foot.Root.Visible = false
 		end
 		return
 	end
 	if not R then
 		R = { Keys = {}, Faces = {}, Holder = make("Frame", { Name = "RingKeys", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, Hud.gui) }
 		Hud.ring = R
+		Hud.FootBuild(R)
 	end
 	local spots = Hud.RingSpots(B)
 	for _, spec in ipairs(Hud.RING) do
@@ -7325,7 +7344,93 @@ function Hud.RingPlace(B, m, on)
 			R.Keys[spec.Id].Root.Visible = spot ~= nil
 		end
 	end
+	Hud.FootPlace(R, m)
 	R.Holder.Visible = true
+end
+
+-- (hc-hud3, owner decision 89 B "over the head") a touch screen has no pet card: my pet's health is over its head. This line at
+-- the screen's very foot says it once more only when that is not enough: the pet is nearly down, it is out of the picture, or
+-- a heart was just lost. No button: a finger goes through it
+Hud.FOOT = { W = 216, H = 20, OK = 0.35, OUT = 1, HEART = 2, OFF = 20 } -- OK: away again from this share; OUT, HEART: seconds; OFF: px
+
+function Hud.FootBuild(R)
+	local W, H = Hud.FOOT.W, Hud.FOOT.H
+	local root = RoundKey.Chip(R.Holder, "FootLine", 0, 0, W, H, 2)
+	root.Visible = false
+	local rim = make("Frame", { Name = "Rim", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Visible = false }, root)
+	for _, b in ipairs({ { 0, 2, 2, H - 4 }, { W - 2, 2, 2, H - 4 }, { 2, 0, W - 4, 2 }, { 2, H - 2, W - 4, 2 } }) do
+		make("Frame", { Name = "Px", BackgroundColor3 = SIGN.Red, BorderSizePixel = 0, Position = UDim2.fromOffset(b[1], b[2]), Size = UDim2.fromOffset(b[3], b[4]), ZIndex = 3 }, rim)
+	end
+	local hearts = Mods.FightPlate.Hearts(root, 9, 12)
+	hearts.Root.Position, hearts.Root.ZIndex = UDim2.fromOffset(8, 5), 4
+	local num = RoundKey.Text(root, "Hp", "", { TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 4 })
+	R.Foot = { Root = root, Rim = rim, Hearts = hearts, Num = num }
+end
+
+function Hud.FootPlace(R, m)
+	local x, y = floor(m.VX / 2 - Hud.FOOT.W / 2), m.VY - Hud.FOOT.H - 3
+	local J = TouchPad.Jump()
+	if J.X0 < x + Hud.FOOT.W and J.Y1 > y then
+		y = min(J.Y1, m.VY - Hud.FOOT.H) -- (a tall phone: under the jump button)
+	end
+	R.Foot.Root.Position = UDim2.fromOffset(x, y - m.Inset)
+end
+
+-- my pet's plate stands outside the picture (or the pet is not drawn)
+function Hud.PlateOut(u)
+	local cam, g = workspace.CurrentCamera, u.card and u.card.Gui
+	if not cam or not g or not u.root or u.arrive then
+		return false
+	end
+	if u.parked then
+		return true
+	end
+	local p = cam:WorldToViewportPoint(u.root.Position + Vector3.new(0, g.StudsOffset.Y, 0))
+	local vp, off = cam.ViewportSize, Hud.FOOT.OFF
+	return p.Z <= 0 or p.Z > g.MaxDistance or p.X < -off or p.X > vp.X + off or p.Y < -off or p.Y > vp.Y + off
+end
+
+function Hud.FootUpdate(B, now, f)
+	local R = Hud.ring
+	local L = R and R.Holder.Visible and R.Foot
+	if not L then
+		return
+	end
+	if not f then
+		L.Root.Visible = false
+		return
+	end
+	local hp = max(0, f.hp)
+	local share = clamp(hp / f.maxHp, 0, 1)
+	L.Low = share < (L.Low and Hud.FOOT.OK or Mods.FightPlate.LOW)
+	L.OutAt = Hud.PlateOut(f) and (L.OutAt or now) or nil
+	local on = L.Low or (L.OutAt ~= nil and now - L.OutAt > Hud.FOOT.OUT) or (B.heartAt ~= nil and now - B.heartAt < Hud.FOOT.HEART)
+	setVisible(L.Root, on)
+	if not on then
+		return
+	end
+	local text = Theme.Short(floor(hp + 0.5))
+	local nw = max(RoundKey.TextW(text), RoundKey.TextW(Theme.Short(floor(f.maxHp + 0.5))))
+	if L.NumW ~= nw then
+		L.NumW = nw
+		L.Num.Position, L.Num.Size = UDim2.fromOffset(Hud.FOOT.W - 7 - nw, 0), UDim2.fromOffset(nw, Hud.FOOT.H)
+		if L.Bar then
+			L.Bar.Root:Destroy()
+		end
+		-- (ten equal blocks a pixel apart in the room between the hearts and the number)
+		local cell = floor((Hud.FOOT.W - 48 - nw - 14 - 6 + 1) / 10)
+		L.Bar = Mods.FightPlate.Blocks(L.Root, 10 * cell - 1 + 6, 10, { Edge = 2, Pad = 1, Gap = 1, Lip = 1 })
+		L.Bar.Root.Position, L.Bar.Root.ZIndex = UDim2.fromOffset(48, 5), 4
+	end
+	setText(L.Num, text)
+	L.Hearts:Paint(B.lives or 3, B.heartBlink == true)
+	L.Bar:Paint(Mods.FightPlate.Lit(share), L.Low, L.Low and SIGN.Red or SIGN.Wood)
+	if L.Rim.Visible ~= L.Low then
+		L.Rim.Visible = L.Low
+		for i = 1, 3 do
+			L.Root["Px" .. i].BackgroundTransparency = L.Low and 0.15 or 0.3
+		end
+	end
 end
 
 -- a refused swap that must wait: the face says the swap's own seconds for a moment
@@ -7387,8 +7492,13 @@ function Hud.Rebuild()
 		AreaWarn.Hide()
 		return
 	end
-	if B.Fighter and not Hud.RingKeys(m) and #Hud.helpers == 0 then
-		Hud.BuildKeys()
+	if B.Fighter and not Hud.RingKeys(m) then
+		if not Hud.fighterCard then
+			Hud.BuildFighter()
+		end
+		if #Hud.helpers == 0 then
+			Hud.BuildKeys()
+		end
 	end
 	local isFighting = B.Fighter and not B.ended
 	-- between two ring rounds the top card and the fighter card stay (no flicker); the commands go
@@ -7500,7 +7610,7 @@ function Hud.Rebuild()
 		end
 	end
 	-- (a landscape phone's currency pills sit in the top band: stay below them where they reach down)
-	local cardW = m.Compact and K.FC_W_COMPACT or K.FC_W
+	local cardW = Hud.RingKeys(m) and 0 or (m.Compact and K.FC_W_COMPACT or K.FC_W) -- (hc-hud3: a touch screen has no card)
 	Hud.fcW = nil
 	-- (keys look r3: at 360 x 640 the card's hard shadow filled those 8 px, 0.4 px from the strips; hc-hud2: at 375 x 667 1.4 px)
 	-- its shadow, both frames and K.INK_AIR_PX clear, where the card keeps the 208 it needs
@@ -7541,7 +7651,7 @@ function Hud.Rebuild()
 	-- (keys look r4) the HUD's strips beside the fighter card (design px), for helpers side by side that reach under them
 	Hud.stripsAbove = (curBottom > 0 and curLeft > 0) and { Left = curLeft, Bottom = curBottom } or nil
 	-- fighter card + helpers (top left) ----------------------------------------------------------
-	Hud.team.Visible = isFighting or between
+	Hud.team.Visible = (isFighting or between) and not Hud.RingKeys(m)
 	local teamW, teamH = 0, 0
 	if isFighting or between then
 		teamW, teamH = Hud.LayoutFighter(B, m, leftY)
@@ -7566,7 +7676,7 @@ function Hud.Rebuild()
 			end
 		end
 	end
-	Hud.teamPlace = (isFighting or between) and "TopLeft" or nil
+	Hud.holds = isFighting or between -- (a fight holds the screen: Hud.HideResult, IsHudVisible)
 	-- top card (a fighter's line, a spectator's card) -------------------------------------------------
 	Hud.LayoutTop(B, m, isFighting or between)
 	-- enemy list (right) -----------------------------------------------------------------------------
@@ -7946,15 +8056,15 @@ end
 -- 360 x 640) design px from the team block to an enemy list under it: the bracket stands 4 design px and its 2 px stroke
 -- outside the row, the helpers' 2 px frames, K.INK_AIR_PX of air
 function Hud.ListGap(m)
-	if Hud.RingKeys(m) then
-		return 4 + Hud.Air(m, 4 + K.INK_AIR_PX) + Hud.Air(m, 8) -- (hc-hud3: a touch screen's block ends with the fighter card, its hard shadow)
-	end
 	return 4 + Hud.Air(m, 4 + K.INK_AIR_PX)
 end
 
 -- the fighter card + helper cells (sizes + positions; Team-local); returns the Team block's size
 -- (top: the Team block's top, design px, where Hud.Rebuild is about to put it; else where it stands)
 function Hud.LayoutFighter(B, m, top)
+	if Hud.RingKeys(m) then
+		return 0, 0 -- (hc-hud3) a touch screen: no card (my pet's health is over its head), the helpers are two of its round keys
+	end
 	local F = Hud.F
 	local compact = m.Compact
 	local w = compact and (Hud.fcW or K.FC_W_COMPACT) or K.FC_W
@@ -8129,10 +8239,6 @@ function Hud.LayoutFighter(B, m, top)
 	local cardH = y
 	Hud.fighterCard.Root.Size = UDim2.fromOffset(w, cardH)
 	Hud.fighterCard.Root.Position = UDim2.fromOffset(0, 0)
-	Hud.helperHolder.Visible = not Hud.RingKeys(m)
-	if not Hud.helperHolder.Visible then
-		return w, cardH -- (hc-hud3: a touch screen's helpers are two keys of the ring)
-	end
 	-- helpers (LOOK-ui2: square tiles): side by side under the card (wide) / a column (compact)
 	local tile = compact and K.PORTRAIT_COMPACT or K.PORTRAIT
 	local cellW = compact and K.HELPER_W_COMPACT or K.HELPER_W
@@ -8457,6 +8563,9 @@ end
 
 -- the fighter card's static texts (name, level, element, stars) and the helper cells' pets (on Start / Swap)
 function Hud.FillFighter(B)
+	if Hud.RingKeys() then
+		return -- (no card; the ring shows the helpers: Hud.RingUpdate)
+	end
 	local F = Hud.F
 	local f = B.fighterId and B.units[B.fighterId]
 	if f then
@@ -8471,9 +8580,6 @@ function Hud.FillFighter(B)
 		if Hud.fighterCard.SetColor then
 			pcall(Hud.fighterCard.SetColor, elementColor(f.element)) -- (kit-b U9-6) the card's lip in the fighter's element
 		end
-	end
-	if Hud.RingKeys() then
-		return -- (the ring shows the helpers: Hud.RingUpdate)
 	end
 	local bench = Hud.Bench(B)
 	for i, H in ipairs(Hud.helpers) do
@@ -10163,7 +10269,7 @@ function Hud.Update(B, now, force)
 		end
 	end
 	local lives = B.lives or 3
-	if force or last.lives ~= lives then
+	if F and (force or last.lives ~= lives) then
 		last.lives = lives
 		for i, h in ipairs(F.Hearts) do
 			h.TextColor3 = (i <= lives) and KB.Life or KB.LifeLost
@@ -10205,6 +10311,7 @@ function Hud.Update(B, now, force)
 	News.Update(B, now)
 	if Hud.RingKeys() then
 		Hud.RingUpdate(B, now, f)
+		Hud.FootUpdate(B, now, f)
 		return
 	end
 	for kind, A in pairs(Hud.buttons) do
@@ -11405,7 +11512,7 @@ function Hud.ShowResult(B, payload)
 	Hud.cmd.Visible = false
 	Hud.RingPlace(nil, m, false)
 	Hud.enemies.Visible = false
-	Hud.teamPlace = nil
+	Hud.holds = nil
 	Hud.SetMenuHidden(covers)
 	Hud.SetVitalsHidden(false)
 	-- (Pitch 2 item 02 B) a phone's card where it would lie on the vitals card (a landscape phone: the pitch's card and the
@@ -11510,7 +11617,7 @@ function Hud.HideResult()
 		Hud.result.Visible = false
 	end
 	-- (LOOK-ui2) the menu column back (a phone kept it aside for the card), unless a fight holds the left edge again
-	if not (Hud.team and Hud.team.Visible) then
+	if not Hud.holds then
 		Hud.SetMenuHidden(false)
 	end
 	if not St.battle then
@@ -11599,7 +11706,7 @@ function Hud.SetVisible(on)
 		Hud.cmd.Visible = false
 		Hud.RingPlace(nil, Hud.m, false)
 		Hud.enemies.Visible = false
-		Hud.teamPlace = nil
+		Hud.holds = nil
 		if Hud.leave then
 			Hud.leave.Visible = false
 		end
@@ -11725,6 +11832,9 @@ end
 -- under K.ROW_W_BESIDE_MIN. The gap between them: the card's shadow and K.CARD_GAP_PX, and the rows' target bracket's
 -- reach (as the usual narrowing keeps)
 function Hud.BesideRows(m, B)
+	if Hud.RingKeys(m) then
+		return nil -- (hc-hud3: no card to stand beside)
+	end
 	local f = max(0.05, m.F)
 	local stroke = SignKit.Px(3, f)
 	local keep = max(math.ceil((K.SHADOW_PX + K.CARD_GAP_PX) / f), math.ceil(stroke + SignKit.Px(Theme.Finish.Card, f) + 4 + stroke + 8 / f - 1e-6))
@@ -11762,14 +11872,15 @@ function Hud.ListFits(B, m, top, y)
 	end
 	local w = m.Compact and K.ROW_W_COMPACT or K.ROW_W
 	local left, right = m.W - K.EDGE - w, m.W - K.EDGE
+	local card = not Hud.RingKeys(m)
 	local cardRight = K.EDGE + (Hud.fighterCard and Hud.fighterCard.Root.Size.X.Offset or (m.Compact and K.FC_W_COMPACT or K.FC_W))
 	local cardBottom = y + (Hud.fighterCard and Hud.fighterCard.Root.Size.Y.Offset or 0)
 	-- (390 x 844 keeps its look: the list's left edge on the card's right edge, 0.6 px apart)
-	if left < cardRight - 2 and top < cardBottom + 8 then
+	if card and left < cardRight - 2 and top < cardBottom + 8 then
 		return false
 	end
 	-- the helpers side by side under the card reach further right than the card: clear of them too
-	if Hud.helpersRow and not Hud.RingKeys(m) then
+	if card and Hud.helpersRow then
 		local _, teamH = Hud.LayoutFighter(B, m)
 		if left < K.EDGE + Hud.helperHolder.Size.X.Offset - 2 and top < y + teamH + 8 then
 			return false
@@ -12599,38 +12710,84 @@ function AreaWarn.Update(B, now)
 end
 
 ----------------------------------------------------------------------
--- Phase 4: unit cards (src/client/UI/PetCard.lua; ARCHITECTURE_V3.md "Phase 4 build contract" 3.9)
+-- the plates over the pets (src/client/UI/FightPlate.lua; hc-hud3, owner decision 89 B)
 ----------------------------------------------------------------------
--- the card above every pet unit: own pets "Unit" (level + HP + SPECIAL + XP), a teammate's "Ally" (level + HP),
--- enemies / NPCs "Enemy" (level + HP in red). The billboard keeps the Phase 3 name HpBar (its HP fill is
--- Plate.Hp.Fill). Fills are written only when the snapshot changed a value (Cards.Live), never per frame.
-function Cards.ModeOf(u)
-	if u.mine then
-		return "Unit"
-	elseif u.ally then
-		return "Ally"
+-- My fighter's is always there: the gold arrow, the hearts and the bar on a touch screen, the arrow alone on a PC (whose card
+-- shows the health). Every other pet wears a thin bar that shows, see-through, for Cards.HIT_SHOW seconds after a hit; solid and
+-- always on the enemy I fight; see-through as long as one of my helpers is hurt. None on a pet that is down. The billboard
+-- keeps the Phase 3 name HpBar. Written only when something changed, never per frame.
+Cards.HIT_SHOW = 2.5
+Cards.BLINK, Cards.BLINK_STEP = 0.6, 0.1 -- a lost heart's blink, seconds
+
+function Cards.Mine(B, u)
+	return B.Fighter and u.mine and u.id == B.fighterId
+end
+
+function Cards.Wrote(u, wrote)
+	if wrote then
+		u.cardWrites = (u.cardWrites or 0) + 1
 	end
-	return "Enemy"
+end
+
+-- which plate this pet wears, and whether it shows now (focus: the enemy I fight)
+function Cards.Show(B, u, now, focus)
+	local c = u.card
+	local mine = Cards.Mine(B, u)
+	Cards.Wrote(u, c:SetKind(mine and (Hud.RingKeys(Hud.m or Hud.Metrics()) and "Mine" or "Arrow") or "Thin", u.mine, not u.ally))
+	local on, faint = false, false
+	if u.hp <= 0 or u.state == S_DOWN then
+		on = false
+	elseif mine or u == focus then
+		on = true
+	else
+		on = now < (u.barUntil or 0) or (u.mine and u.hp < u.maxHp)
+		faint = true
+	end
+	if on then
+		Cards.Wrote(u, c:SetGhost(faint))
+	end
+	Cards.Wrote(u, c:SetShown(on))
+end
+
+-- 10 Hz: the target, the swaps, the ends of the flashes
+function Cards.Pass(B, now)
+	if now - (B.cardsAt or 0) < K.RING_DT then
+		return
+	end
+	B.cardsAt = now
+	if B.livesSeen and (B.lives or 0) < B.livesSeen then
+		B.heartAt = now
+	end
+	B.livesSeen = B.lives
+	local since = B.heartAt and now - B.heartAt or math.huge
+	B.heartBlink = nil
+	if since < Cards.BLINK then
+		B.heartBlink = floor(since / Cards.BLINK_STEP + 0.01) % 2 == 0
+	end
+	B.focusCard = Units.FocusUnit(B)
+	for _, u in ipairs(B.list) do
+		if u.card then
+			Cards.Show(B, u, now, B.focusCard)
+			if Cards.Mine(B, u) then
+				Cards.Wrote(u, u.card:SetHearts(B.lives or 3, B.heartBlink))
+				Cards.Wrote(u, u.card:Tick(now))
+			end
+		end
+	end
 end
 
 function Cards.Add(B, u, root)
 	local h = (u.height or 3) / 2 + 0.9
-	local ok, c = false, nil
-	if Mods.PetCard and type(Mods.PetCard.New) == "function" then
-		ok, c = pcall(Mods.PetCard.New, root, Cards.ModeOf(u), h, { Parent = u.model, Name = "HpBar" })
-	end
-	if not ok or type(c) ~= "table" then
-		if Mods.PetCard then
-			warnOnce("card", "PetCard.New failed: " .. tostring(c))
-		end
-		addBar(u, root, h) -- the Phase 3 bar (a build without PetCard)
+	local ok, c = pcall(Mods.FightPlate.New, root, h, u.model)
+	if not ok then
+		warnOnce("card", "FightPlate.New failed: " .. tostring(c))
+		addBar(u, root, h) -- (a plain bar, so that a pet's health still shows)
 		return
 	end
 	u.card = c
 	u.cardWrites = 0
-	u.cardHp, u.cardMeter, u.cardLives = nil, nil, -1
-	Cards.Static(u)
-	Cards.Live(u)
+	u.cardHp = nil
+	Cards.Live(B, u)
 	if u.crowned then
 		pcall(Ring.Tag, B, u, root, h)
 	end
@@ -12677,72 +12834,23 @@ function Cards.Cap(u)
 	return math.huge
 end
 
--- XP bar: xp / xpNext; the server leaves xpNext out at the cap (a full bar); 0 when the XP is unknown
-function Cards.XpFrac(u)
-	if u.xp == nil then
-		return 0
-	end
-	local need = u.xpNext
-	if need == nil or need ~= need or need >= math.huge then
-		return 1
-	end
-	return clamp(u.xp / max(1, need), 0, 1)
-end
-
--- level, stars and XP (on Start, after the rewards, on a State change)
-function Cards.Static(u)
+-- the latest HP (called only when it changed)
+function Cards.Live(B, u)
 	local c = u.card
 	if not c then
 		return
 	end
-	c:SetLevel(u.level, u.evo, false)
-	if u.mine then
-		c:SetXp(Cards.XpFrac(u))
+	local now = os.clock()
+	if u.cardHp and u.hp < u.cardHp then
+		u.barUntil = now + Cards.HIT_SHOW
 	end
+	u.cardHp = u.hp
+	Cards.Show(B, u, now, B.focusCard)
+	Cards.Wrote(u, c:SetHp(clamp(u.hp / u.maxHp, 0, 1), now))
 end
 
--- HP and SPECIAL from the latest snapshot values (called only when one of them changed)
-function Cards.Live(u)
-	local c = u.card
-	if not c then
-		return
-	end
-	if u.cardHp ~= u.hp then
-		u.cardHp = u.hp
-		c:SetHp(clamp(u.hp / u.maxHp, 0, 1))
-		u.cardWrites = (u.cardWrites or 0) + 1
-	end
-	if u.cardMeter ~= u.meter then
-		u.cardMeter = u.meter
-		if u.mine then
-			local frac = clamp(u.meter / METER_MAX, 0, 1)
-			c:SetSpecial(frac, frac >= 1 and u.special ~= nil)
-			u.cardWrites = (u.cardWrites or 0) + 1
-		end
-	end
-	-- Phase 5: a player fighter's lives as pips (PetCard:SetLives); NPC units have none
-	if u.cardLives ~= u.lives then
-		u.cardLives = u.lives
-		local player = u.owner ~= nil and St.battle ~= nil and St.battle.Names[tostring(u.owner)] ~= nil
-		if type(c.SetLives) == "function" and player and not u.benched then
-			pcall(c.SetLives, c, u.lives, max(3, u.lives or 0))
-		elseif type(c.SetLives) == "function" then
-			pcall(c.SetLives, c, nil)
-		end
-	end
-end
-
--- a raid spectator who joins the fight: the card switches its mode with the side
-function Cards.Restyle(u)
-	if u.card then
-		u.card:SetMode(Cards.ModeOf(u))
-		u.cardHp, u.cardMeter = nil, nil
-		Cards.Static(u)
-		Cards.Live(u)
-	end
-end
-
--- display only: the fight's XP (End.Rewards.Xp per team pet) moves my cards' XP bars (levels roll over on the curve);
+-- display only: the fight's XP (End.Rewards.Xp per team pet) moves my pets' levels on the fighter card (they roll over on the
+-- curve);
 -- the next Start / the profile mirror bring the server's numbers
 function Cards.AddXp(u, xp)
 	if u.xp == nil or xp <= 0 then
@@ -12756,7 +12864,6 @@ function Cards.AddXp(u, xp)
 		guard = guard + 1
 		u.xpNext = (u.level < cap) and Cards.Need(u.level) or nil
 	end
-	Cards.Static(u)
 end
 
 function Cards.AfterFight(B, payload)
@@ -12787,7 +12894,6 @@ function Cards.FromState(B)
 			if lv and xp and (lv > u.level or (lv == u.level and xp > u.xp)) then
 				u.level, u.xp = lv, xp
 				u.xpNext = (lv < Cards.Cap(u)) and Cards.Need(lv) or nil
-				Cards.Static(u)
 			end
 		end
 	end
@@ -12858,7 +12964,7 @@ function Ring.Tag(B, u, root, h)
 	local px = Theme.ScaledSize(22, 16)
 	local th = Theme.ScaledSize(32, 24)
 	local gap = Theme.ScaledSize(8, 5)
-	local cardH = (u.card and u.card.Gui and u.card.Gui.Size.Y.Offset) or th
+	local cardH = u.card and 2 * Fx.PlateTop(u.card.Gui) or th
 	local w = floor(min(Theme.ScaledSize(300, 220), textWidth(name, px) + Theme.ScaledSize(30, 22)))
 	local gui = make("BillboardGui", {
 		Name = "ChampionTag",
@@ -13171,7 +13277,10 @@ function Ring.PlaceNext(B)
 			-- a tall phone: under the top card at the right (clear of the fighter block), above the screen centre;
 			-- else the lower right above the jump / RUN buttons (placed once the card's height is known)
 			portraitTop = tr and (tr[4] + 8) or y0
-			if Hud.team.Visible then
+			if Hud.RingKeys(m) then
+				-- (hc-hud3: no fighter card stands over it) under the HUD's strips, a toast's room between
+				portraitTop = max(portraitTop, cb + 6) + 60 / max(0.05, m.F)
+			elseif Hud.team.Visible then
 				local teamRight = Hud.team.Position.X.Offset + Hud.team.Size.X.Offset
 				local teamBottom = Hud.team.Position.Y.Offset + Hud.team.Size.Y.Offset
 				if Hud.bandOn and Hud.fighterCard then
@@ -13536,13 +13645,9 @@ function Ring.GiveModels(B, carry)
 			u.model.Name = "Unit_" .. tostring(u.id)
 			u.model.Parent = B.folder
 			u.cardWrites = 0
-			u.cardHp, u.cardMeter = nil, nil
+			u.cardHp = nil
 			u.carried = true
-			if u.card then
-				u.card:SetMode(Cards.ModeOf(u))
-				Cards.Static(u)
-				Cards.Live(u)
-			end
+			Cards.Live(B, u)
 		end
 	end
 	for _, c in pairs(carry) do
@@ -14602,7 +14707,7 @@ function Net.Start(payload, battleId)
 				if u.barFill then
 					u.barFill.BackgroundColor3 = u.mine and COLORS.Mine or (u.ally and COLORS.Ally or COLORS.Enemy)
 				end
-				Cards.Restyle(u)
+				Cards.Live(B, u) -- (a raid spectator who joins the fight: the plate goes with the side)
 			end
 		end
 		for i = #B.list, 1, -1 do
@@ -15389,6 +15494,7 @@ local function stepBattle(B, now, dt)
 	s0 = section("Units", s0)
 	Tele.Update(B, now)
 	Units.UpdateFocus(B, now)
+	Cards.Pass(B, now)
 	B.cue = B.threat and "Dash" or nil
 	Input.Tick(B, now)
 	s0 = section("Telegraphs", s0)
@@ -15649,7 +15755,7 @@ function BattleController.GetBattle()
 		Best = B.Ring and num(B.Ring.Best, 0) or nil,
 		Next = B.ringNext and B.ringNext.Next or nil,
 		InterpDelay = interpDelay(B),
-		TeamPlace = Hud.teamPlace,
+		TeamPlace = (Hud.team and Hud.team.Visible) and "TopLeft" or nil,
 	}
 end
 
@@ -15679,8 +15785,8 @@ function BattleController.GetUnit(id)
 		Id = u.id, Side = u.side, Kind = u.kind, Name = u.name, Hp = u.hp, MaxHp = u.maxHp, State = u.state, Meter = u.meter,
 		Model = u.model, X = u.x, Z = u.z, Parked = u.parked == true, Mine = u.mine, Ally = u.ally,
 		World = u.model and unitCenter(B, u) or nil,
-		-- Phase 4: the unit's PetCard ({ Gui, Mode }), level, evolution stage, XP, the ring champion's crown
-		Card = u.card and { Gui = u.card.Gui, Mode = u.card.mode } or nil,
+		-- the unit's plate ({ Gui, Mode = its FightPlate kind }), level, evolution stage, XP, the ring champion's crown
+		Card = u.card and { Gui = u.card.Gui, Mode = u.card.Kind } or nil,
 		Level = u.level, Evo = u.evo, Xp = u.xp, XpNext = u.xpNext, Crowned = u.crowned,
 		Writes = u.cardWrites or 0,
 		-- Phase 5: the bench, the wind-up, the drawn root position (my fighter / helpers), the team's lives, detail
@@ -15870,7 +15976,7 @@ function BattleController.ReserveUnderList(px)
 end
 
 function BattleController.IsHudVisible()
-	return Hud.gui ~= nil and Hud.gui.Parent ~= nil and ((Hud.team and Hud.team.Visible) or (Hud.cmd and Hud.cmd.Visible) or (Hud.ring and Hud.ring.Holder.Visible) or (Hud.result and Hud.result.Visible)) == true
+	return Hud.gui ~= nil and Hud.gui.Parent ~= nil and (Hud.holds or (Hud.cmd and Hud.cmd.Visible) or (Hud.ring and Hud.ring.Holder.Visible) or (Hud.result and Hud.result.Visible)) == true
 end
 
 function BattleController.Stop()

@@ -1164,14 +1164,15 @@ S.hc_h2_line_out = guarded("hc_h2_line_out", function()
 end)
 
 ----------------------------------------------------------------------------------------------------
--- x, y, w, h (screen px) of what this lane must not move, a raid with both helpers. The pet card and the list as on 8fe44681; the
+-- x, y, w, h (screen px) of what this lane must not move, a raid with both helpers. The list as on 8fe44681 (a touch screen's
+-- pet card is gone: hc-hud3, owner decision 89 B); the
 -- keys, the faces, CHEER, BACK and RUN on their places in hc-hud3's ring (owner decision 89, tap squares). (The PC sizes run in
 -- the phone world here, a touch laptop: its round menu keys keep the fighter's block further left; a plain PC, every part where 8fe44681 had it: smoke_hc_hud3.lua hc_h3_keys_pc)
 local KEEPS = {
-	["640x360"] = { Fighter = "10,68 202x78", Helper1 = "417,291 44x44", Helper2 = "371,291 44x44", Cheer = "325,291 44x44", Retreat = "20,212 44x44", More = "553,151 78x18", Row1 = "462,68 168x32", Row2 = "462,111 168x32", ElementButton = "463,277 56x56", DashButton = "538,214 44x44", Run = "481,226 44x44" },
-	["667x375"] = { Fighter = "10,68 202x78", Helper1 = "444,306 44x44", Helper2 = "398,306 44x44", Cheer = "352,306 44x44", Retreat = "20,227 44x44", More = "580,151 78x18", Row1 = "489,68 168x32", Row2 = "489,111 168x32", ElementButton = "490,292 56x56", DashButton = "565,229 44x44", Run = "508,241 44x44" },
-	["780x360"] = { Fighter = "10,68 202x78", Helper1 = "557,291 44x44", Helper2 = "511,291 44x44", Cheer = "465,291 44x44", Retreat = "20,212 44x44", More = "693,151 78x18", Row1 = "602,68 168x32", Row2 = "602,111 168x32", ElementButton = "603,277 56x56", DashButton = "678,214 44x44", Run = "621,226 44x44" },
-	["844x390"] = { Fighter = "10,68 202x78", Helper1 = "621,321 44x44", Helper2 = "575,321 44x44", Cheer = "529,321 44x44", Retreat = "20,242 44x44", More = "757,151 78x18", Row1 = "666,68 168x32", Row2 = "666,111 168x32", ElementButton = "667,307 56x56", DashButton = "742,244 44x44", Run = "685,256 44x44" },
+	["640x360"] = { Helper1 = "417,291 44x44", Helper2 = "371,291 44x44", Cheer = "325,291 44x44", Retreat = "20,212 44x44", More = "553,151 78x18", Row1 = "462,68 168x32", Row2 = "462,111 168x32", ElementButton = "463,277 56x56", DashButton = "538,214 44x44", Run = "481,226 44x44" },
+	["667x375"] = { Helper1 = "444,306 44x44", Helper2 = "398,306 44x44", Cheer = "352,306 44x44", Retreat = "20,227 44x44", More = "580,151 78x18", Row1 = "489,68 168x32", Row2 = "489,111 168x32", ElementButton = "490,292 56x56", DashButton = "565,229 44x44", Run = "508,241 44x44" },
+	["780x360"] = { Helper1 = "557,291 44x44", Helper2 = "511,291 44x44", Cheer = "465,291 44x44", Retreat = "20,212 44x44", More = "693,151 78x18", Row1 = "602,68 168x32", Row2 = "602,111 168x32", ElementButton = "603,277 56x56", DashButton = "678,214 44x44", Run = "621,226 44x44" },
+	["844x390"] = { Helper1 = "621,321 44x44", Helper2 = "575,321 44x44", Cheer = "529,321 44x44", Retreat = "20,242 44x44", More = "757,151 78x18", Row1 = "666,68 168x32", Row2 = "666,111 168x32", ElementButton = "667,307 56x56", DashButton = "742,244 44x44", Run = "685,256 44x44" },
 	["1280x720"] = { Fighter = "84,68 282x105", Helper1 = "84,188 98x141", Helper2 = "190,188 98x141", Cheer = "647,615 120x35", Retreat = "513,615 120x35", Row1 = "1030,125 240x35", Row2 = "1030,172 240x35", Row3 = "1030,215 240x35", Row4 = "1030,258 240x35", Row5 = "1030,301 240x35", SpecialButton = "1186,603 70x70", TargetButton = "1114,619 51x51", ElementButton = "1195,504 51x51", DashButton = "1114,530 51x51", Run = "1034,454 56x56" },
 	["1920x1080"] = { Fighter = "86,70 352x131", Helper1 = "86,219 122x172", Helper2 = "216,219 122x172", Cheer = "967,950 150x44", Retreat = "803,950 150x44", Row1 = "1608,136 300x44", Row2 = "1608,193 300x44", Row3 = "1608,245 300x44", Row4 = "1608,297 300x44", Row5 = "1608,349 300x44", SpecialButton = "1802,938 88x88", TargetButton = "1712,958 64x64", ElementButton = "1814,822 64x64", DashButton = "1712,846 64x64", Run = "1674,814 56x56" },
 }
@@ -1195,7 +1196,7 @@ S.hc_h2_line_keeps = guarded("hc_h2_line_keeps", function()
 					bad[#bad + 1] = name .. " gone, was " .. v
 				end
 			end
-			T.check(#bad == 0 and #all >= 6, tag .. ": the pet card, the helpers, CHEER / BACK, the list and the keys stand where they stood", table.concat(bad, "; ") .. "  ALL " .. table.concat(all, ", "))
+			T.check(#bad == 0 and #all >= 6, tag .. ": the helpers, CHEER / BACK, the list and the keys (a PC: the pet card too) stand where they stood", table.concat(bad, "; ") .. "  ALL " .. table.concat(all, ", "))
 		end)
 	end
 	KC.flushErrors("hc_h2_line_keeps")

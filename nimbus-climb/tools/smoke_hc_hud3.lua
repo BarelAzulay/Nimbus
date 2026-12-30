@@ -1730,4 +1730,411 @@ S.hc_h3_keys_pc = guarded("hc_h3_keys_pc", function()
 	KC.flushErrors("hc_h3_keys_pc")
 end)
 
+----------------------------------------------------------------------------------------------------
+-- milestone 3: health over the heads (owner decision 89 B)
+--   hc_h3_heads         on touch no pet card; my fighter's plate: the gold arrow, three hearts, ten blocks in a gold edge, no words;
+--                       it follows a swap; red under 30 %, the blocks a hit took flash, a lost heart blinks; whole pixels, few parts
+--   hc_h3_heads_crowd   every other pet: a thin bar, see-through, for 2.5 s after a hit; solid on the enemy I fight; my hurt helpers
+--                       keep theirs; none on a pet that is down; quiet when nothing happens; the numbers stand over my plate
+--   hc_h3_foot          the line at the foot: my pet nearly down, out of the picture, a heart just lost; else away
+--   hc_h3_heads_pc      (the PC world) the card stays, my plate is the arrow alone
+----------------------------------------------------------------------------------------------------
+-- time goes on, nobody fights: only what a check sets changes
+function H3.quiet(b, seconds)
+	for _ = 1, math.floor(seconds / 0.1 + 0.5) do
+		b.Sim.t = b.Sim.t + 0.1
+		local snap = b.Sim:Snapshot()
+		snap.BattleId = b.Id
+		b.Send("Snapshot", snap)
+		KC.advance(0.1)
+	end
+end
+function H3.sim(b, id)
+	for _, u in ipairs(b.Sim.units) do
+		if u.id == id then
+			return u
+		end
+	end
+end
+function H3.hp(b, id, share)
+	local u = H3.sim(b, id)
+	u.hp = u.maxHp * share
+end
+function H3.down(b, id)
+	local u = H3.sim(b, id)
+	u.hp, u.alive, u.state = 0, false, 5
+end
+function H3.heal(b)
+	for _, u in ipairs(b.Sim.units) do
+		if u ~= b.Sim.boss and u.alive then
+			u.hp, u.shield = u.maxHp, 0
+		end
+	end
+	H3.quiet(b, 3.4)
+end
+function H3.plate(u)
+	local g = u and u.card and u.card.Gui
+	return g and g.Parent and g or nil
+end
+-- "off" | "solid" | "faint", and what is wrong with a thin bar's parts
+function H3.bar(u)
+	local g = H3.plate(u)
+	if not g or not g.Enabled then
+		return "off"
+	end
+	local bar = g:FindFirstChild("Thin")
+	if not bar or not bar.Visible then
+		return "no thin bar"
+	end
+	local want, bad = nil, nil
+	for _, d in ipairs(bar:GetDescendants()) do
+		local t = d:IsA("UIStroke") and d.Transparency or (d:IsA("Frame") and d.BackgroundTransparency < 1 and d.BackgroundTransparency) or nil
+		if t then
+			want = want or t
+			bad = bad or math.abs(t - want) > 0.001
+		end
+	end
+	return bad and "uneven" or (want == 0 and "solid") or (want == 0.45 and "faint") or tostring(want)
+end
+function H3.lit(bar)
+	local n, colour = 0, nil
+	for i = 1, 10 do
+		local c = bar:FindFirstChild("Block" .. i)
+		if c and c.Visible then
+			n, colour = n + 1, colour or c.BackgroundColor3
+		end
+	end
+	return n, colour
+end
+function H3.words(g)
+	local out = {}
+	for _, d in ipairs(g:GetDescendants()) do
+		if d:IsA("TextLabel") and d.Text ~= "" and d.Visible then
+			out[#out + 1] = d.Text
+		end
+	end
+	return table.concat(out, ",")
+end
+function H3.heart(h)
+	for _, c in ipairs(h and h:GetChildren() or {}) do
+		if not c:GetAttribute("Ring") then
+			return c.BackgroundColor3
+		end
+	end
+end
+
+S.hc_h3_heads = guarded("hc_h3_heads", function()
+	local SIGN = shared("Theme").Sign
+	local BC = client("Controllers/BattleController")
+	for _, s in ipairs(only(true)) do
+		H3.fight(s, "heads", "Raid", {}, function(tag, b, B, Hud)
+			local team = pg().NimbusBattle.Root:FindFirstChild("Team")
+			T.check(not (team and shown(team)) and team:FindFirstChild("Fighter") == nil, tag .. ": no pet card on the screen, none built")
+			local me = B.units[B.fighterId]
+			local g = H3.plate(me)
+			local arrow, hearts, bar = g and g:FindFirstChild("Arrow"), g and g:FindFirstChild("Hearts"), g and g:FindFirstChild("Bar")
+			if not T.check(arrow and hearts and bar and g.Enabled and arrow.Visible and hearts.Visible and bar.Visible, tag .. ": my pet wears the arrow, the hearts and its bar", tostring(g and g.Enabled)) then
+				return
+			end
+			T.eq(H3.words(g), "", tag .. ": no level, no name, no number on it")
+			T.check(g.AlwaysOnTop and g.LightInfluence == 0 and g.Size.X.Scale == 0, tag .. ": pixels, over the world")
+			local gold = false
+			for _, d in ipairs(bar:GetChildren()) do
+				gold = gold or (d.Name == "Edge" and d.BackgroundColor3 == SIGN.Gold)
+			end
+			local a, h1, h3, r = rect(arrow), rect(hearts:FindFirstChild("Heart1")), rect(hearts:FindFirstChild("Heart3")), rect(bar)
+			T.check(gold and a.B <= h1.Y and h1.B <= r.Y and h1.X >= r.X - 0.5 and h3.R <= r.R + 0.5 and math.abs((a.X + a.R) - (r.X + r.R)) <= 2, tag .. ": from the top: arrow, hearts, the bar in its gold edge", show(a) .. " / " .. show(h1) .. " / " .. show(r))
+			local tier = s[2] < 700 and 1 or 1.5
+			T.check(r.R - r.X >= 74 * tier - 4 and r.R - r.X <= 80 * tier and g.Size.Y.Offset <= 42 * tier + 12, tag .. ": its size", show(r) .. " in " .. tostring(g.Size))
+			local ragged = {}
+			for _, d in ipairs(g:GetDescendants()) do
+				if d:IsA("GuiObject") and (d.AbsolutePosition.X % 1 ~= 0 or d.AbsolutePosition.Y % 1 ~= 0 or d.AbsoluteSize.X % 1 ~= 0 or d.AbsoluteSize.Y % 1 ~= 0) then
+					ragged[#ragged + 1] = d.Name
+				end
+			end
+			T.check(#ragged == 0, tag .. ": whole pixels", table.concat(ragged, ","))
+			H3.heal(b)
+			local n, c = H3.lit(bar)
+			T.check(n == 10 and c == SIGN.Grass, tag .. ": full = ten green blocks", tostring(n))
+			H3.hp(b, me.id, 0.62)
+			local took = false
+			for _ = 1, 8 do
+				H3.quiet(b, 0.1)
+				for i = 1, 10 do
+					took = took or (bar["Block" .. i].Visible and bar["Block" .. i].BackgroundColor3 == SIGN.Red)
+				end
+			end
+			H3.quiet(b, 0.6)
+			n, c = H3.lit(bar)
+			T.check(took and n == 7 and c == SIGN.Grass, tag .. ": a hit: the lost blocks flash red, 62 % = seven blocks", tostring(took) .. " " .. tostring(n))
+			H3.hp(b, me.id, 0.18)
+			H3.quiet(b, 1.2)
+			n, c = H3.lit(bar)
+			T.check(n == 2 and c == SIGN.Red, tag .. ": under 30 % red", tostring(n))
+			H3.hp(b, me.id, 0.004)
+			H3.quiet(b, 1.2)
+			T.eq((H3.lit(bar)), 1, tag .. ": alive = at least one block")
+			-- a lost heart
+			H3.hp(b, me.id, 1)
+			H3.quiet(b, 1)
+			T.check(H3.heart(hearts.Heart3) == SIGN.Red, tag .. ": three red hearts")
+			H3.down(b, Hud.Bench(B)[2].id) -- (a heart = a pet of mine that stands)
+			local white, red = false, false
+			for _ = 1, 12 do
+				H3.quiet(b, 0.1)
+				white = white or H3.heart(hearts.Heart3) == SIGN.Tile
+				for _, d in ipairs(bar:GetChildren()) do
+					red = red or (d.Name == "Edge" and d.BackgroundColor3 == SIGN.Red)
+				end
+			end
+			H3.quiet(b, 0.4)
+			T.check(white and red and H3.heart(hearts.Heart3) == SIGN.WellEdge and H3.heart(hearts.Heart2) == SIGN.Red, tag .. ": a lost heart blinks, the edge red for it, then it is grey", tostring(white) .. " " .. tostring(red))
+			local parts = #g:GetDescendants()
+			H3.quiet(b, 1)
+			T.check(#g:GetDescendants() == parts and parts <= 120, tag .. ": built once", tostring(parts))
+			-- another pet of mine fights: the plate goes with it
+			local other = Hud.Bench(B)[1]
+			local old = B.fighterId
+			B.fighterId = other.id
+			KC.advance(0.25)
+			local g2 = H3.plate(other)
+			T.check(g2 and g2.Enabled and g2:FindFirstChild("Bar") and g2.Bar.Visible and g2.Arrow.Visible and not g.Arrow.Visible and not g.Bar.Visible, tag .. ": after a swap the new fighter wears it, the old one a thin bar at most")
+			B.fighterId = old
+			KC.advance(0.25)
+			T.check(g.Enabled and g.Arrow.Visible and g.Bar.Visible and not g2.Arrow.Visible, tag .. ": and back")
+			T.check(BC.IsHudVisible(), tag .. ": the battle HUD counts as shown")
+		end)
+	end
+	-- the menu keys stay away while a new fight runs, whatever closes
+	H3.fight(SIZES[1], "heads result", "Raid", {}, function(tag)
+		BC.HideResult()
+		local k = menuKey("Pets")
+		T.check(k == nil or not shown(k), tag .. ": an old result card's close does not bring the menu keys into the fight")
+	end)
+	KC.flushErrors("hc_h3_heads")
+end)
+
+S.hc_h3_heads_crowd = guarded("hc_h3_heads_crowd", function()
+	local SIGN = shared("Theme").Sign
+	local BC = client("Controllers/BattleController")
+	for _, s in ipairs({ SIZES[1], SIZES[4], SIZES[7], SIZES[8] }) do
+		H3.fight(s, "crowd", "Dungeon", {}, function(tag, b, B, Hud)
+			local foes = {}
+			for _, u in ipairs(B.list) do
+				if not u.ally then
+					foes[#foes + 1] = u
+				end
+			end
+			if not T.check(#foes >= 3, tag .. ": (setup) enemies", tostring(#foes)) then
+				return
+			end
+			H3.heal(b)
+			B.lock = foes[1].id
+			H3.quiet(b, 0.3)
+			T.check(H3.bar(foes[1]) == "solid" and H3.bar(foes[2]) == "off" and H3.bar(foes[3]) == "off", tag .. ": only the enemy I fight shows its bar", H3.bar(foes[1]) .. " " .. H3.bar(foes[2]) .. " " .. H3.bar(foes[3]))
+			T.eq(H3.words(H3.plate(foes[1])), "", tag .. ": no level sign")
+			T.check(#H3.plate(foes[1]):GetDescendants() <= 6, tag .. ": a thin bar is five parts", tostring(#H3.plate(foes[1]):GetDescendants()))
+			local thin = H3.plate(foes[1]).Thin
+			local tier = s[2] < 700 and 1 or 1.5
+			T.check(thin.Fill.BackgroundColor3 == SIGN.Red and H3.plate(foes[1]).Size == UDim2.fromOffset(48 * tier, 8 * tier), tag .. ": red, 48 x 8", tostring(H3.plate(foes[1]).Size))
+			H3.hp(b, foes[2].id, 0.5)
+			H3.quiet(b, 0.6)
+			T.eq(H3.bar(foes[2]), "faint", tag .. ": an enemy that is hit shows a see-through bar")
+			local f = H3.plate(foes[2]).Thin
+			T.check(math.abs(f.Fill.AbsoluteSize.X / (f.Fill.AbsoluteSize.X + f.Well.AbsoluteSize.X) - 0.5) < 0.03, tag .. ": half of it left")
+			T.eq(H3.bar(foes[3]), "off", tag .. ": the others none")
+			H3.quiet(b, 1.4)
+			T.eq(H3.bar(foes[2]), "faint", tag .. ": still there after 2 s")
+			H3.quiet(b, 1)
+			T.eq(H3.bar(foes[2]), "off", tag .. ": gone after 2.5 s")
+			B.lock = foes[2].id
+			H3.quiet(b, 0.3)
+			T.check(H3.bar(foes[2]) == "solid" and H3.bar(foes[1]) == "off", tag .. ": the bar goes with the lock", H3.bar(foes[2]) .. " " .. H3.bar(foes[1]))
+			local helper = Hud.Bench(B)[1]
+			T.eq(H3.bar(helper), "off", tag .. ": a healthy helper shows none")
+			H3.hp(b, helper.id, 0.4)
+			H3.quiet(b, 4)
+			T.eq(H3.bar(helper), "faint", tag .. ": a hurt helper keeps its see-through bar")
+			T.check(H3.plate(helper).Thin:FindFirstChildOfClass("UIStroke").Color == SIGN.Gold and H3.plate(helper).Thin.Fill.BackgroundColor3 == SIGN.Grass, tag .. ": green in a gold edge: mine")
+			H3.heal(b)
+			-- nothing happens: nothing is written
+			local w0 = 0
+			for _, u in ipairs(B.list) do
+				w0 = w0 + (u.cardWrites or 0)
+			end
+			H3.quiet(b, 3)
+			local w1 = 0
+			for _, u in ipairs(B.list) do
+				w1 = w1 + (u.cardWrites or 0)
+			end
+			T.eq(w1, w0, tag .. ": a quiet moment writes nothing")
+			-- the numbers stand over my plate
+			local me = B.units[B.fighterId]
+			local plate = H3.plate(me)
+			local top = plate.Size.Y.Offset * (0.5 + plate.SizeOffset.Y)
+			local Fx = BC._Fx
+			Fx.ClearAll()
+			local call = Fx.Say(me, 0.8, "DASH!", Color3.new(1, 1, 1), 34, 1)
+			T.check(call and call.gui.SizeOffset.Y * call.gui.Size.Y.Offset - call.label.TextSize / 2 >= top and call.gui.StudsOffset.Y >= plate.StudsOffset.Y, tag .. ": 'DASH!' stands over the arrow", call and fmt("%.1f over %.1f", call.gui.SizeOffset.Y * call.gui.Size.Y.Offset, top))
+			local total = Fx.Total(me, 1200)
+			local foot = total.gui.SizeOffset.Y * total.gui.Size.Y.Offset - total.chip.Size.Y.Offset / 2
+			T.check(foot >= top, tag .. ": so does the damage total", fmt("%.1f over %.1f", foot, top))
+			local call2 = Fx.Say(me, 0.8, "DASH!", Color3.new(1, 1, 1), 34, 1)
+			T.check(call2.gui.SizeOffset.Y * call2.gui.Size.Y.Offset - call2.label.TextSize / 2 >= foot + total.chip.Size.Y.Offset, tag .. ": and 'DASH!' over the total")
+			Fx.ClearAll()
+			-- a pet that is down has none
+			B.lock = foes[3].id
+			H3.quiet(b, 0.3)
+			H3.down(b, foes[3].id)
+			H3.quiet(b, 0.6)
+			T.eq(H3.bar(foes[3]), "off", tag .. ": a pet that is down shows none")
+		end)
+	end
+	-- a teammate's pet follows the same rule
+	H3.fight(SIZES[1], "crowd raid", "Raid", {}, function(tag, b, B)
+		local mate
+		for _, u in ipairs(B.list) do
+			if u.ally and not u.mine and not u.benched and u.model then
+				mate = mate or u
+			end
+		end
+		H3.heal(b)
+		if T.check(mate ~= nil, tag .. ": (setup) a teammate") then
+			T.eq(H3.bar(mate), "off", tag .. ": a teammate's pet shows none")
+			H3.hp(b, mate.id, 0.7)
+			H3.quiet(b, 0.6)
+			T.check(H3.bar(mate) == "faint" and H3.plate(mate).Thin.Fill.BackgroundColor3 == SIGN.Grass and H3.plate(mate).Thin:FindFirstChildOfClass("UIStroke").Color == SIGN.Text, tag .. ": until it is hit: green, see-through, a dark edge", H3.bar(mate))
+		end
+	end)
+	-- a duel: the other fighter is always readable (it is my pet's target)
+	H3.fight(SIZES[1], "crowd duel", "Duel", {}, function(tag, b, B)
+		b.Run(2)
+		local me = B.units[B.fighterId]
+		local foe = me and B.units[me.target or -1]
+		T.check(foe ~= nil and H3.bar(foe) == "solid", tag .. ": the enemy my pet attacks by itself is solid", foe and H3.bar(foe) or "no target")
+	end)
+	KC.flushErrors("hc_h3_heads_crowd")
+end)
+
+S.hc_h3_foot = guarded("hc_h3_foot", function()
+	local SIGN, Theme = shared("Theme").Sign, shared("Theme")
+	local TP = client("UI/TouchPad")
+	local spot = nil -- (where the camera sees my pet)
+	Mock.Project = function(_, _pos)
+		return spot or Vector3.new(Mock.Viewport.X / 2, Mock.Viewport.Y / 2, 10)
+	end
+	local okAll, errAll = pcall(function()
+		for _, s in ipairs(only(true)) do
+			H3.fight(s, "foot", "Raid", {}, function(tag, b, B, Hud)
+				local me = B.fighterId
+				local ring = pg().NimbusBattle:FindFirstChild("RingKeys")
+				local line = ring and ring:FindFirstChild("FootLine")
+				if not T.check(line ~= nil, tag .. ": the line is there") then
+					return
+				end
+				local function on()
+					return shown(line)
+				end
+				local function red()
+					local rim = line:FindFirstChild("Rim")
+					return rim ~= nil and rim.Visible
+				end
+				H3.heal(b)
+				T.check(not on(), tag .. ": all is well: no line")
+				H3.hp(b, me, 0.32)
+				H3.quiet(b, 0.6)
+				T.check(not on(), tag .. ": 32 % on the way down: none yet")
+				H3.hp(b, me, 0.18)
+				H3.quiet(b, 0.6)
+				T.check(on() and red(), tag .. ": under 30 %: the line, its rim red", tostring(on()))
+				local r = rect(line)
+				local J = TP.Jump()
+				local wantY = s[2] - 23
+				if J.X0 < s[1] / 2 + 108 then
+					wantY = math.max(wantY, math.min(s[2] - 20, J.Y1)) -- (a tall phone: under the jump button)
+				end
+				T.check(math.abs(r.X - (s[1] / 2 - 108)) <= 1 and r.R - r.X == 216 and r.B - r.Y == 20 and math.abs(r.Y - wantY) < 0.5, tag .. ": 216 x 20 in the middle of the foot", show(r))
+				local num = line:FindFirstChild("Hp")
+				whole(tag, num)
+				T.eq(num.Text, Theme.Short(math.ceil(H3.sim(b, me).hp - 0.0001)), tag .. ": it says the health")
+				local n, c = H3.lit(line.Bar)
+				T.check(n == 2 and c == SIGN.Red and line.Bar.Visible, tag .. ": two red blocks", tostring(n))
+				local nr, br, hr = rect(num), rect(line.Bar), rect(line.Hearts)
+				T.check(hr.R < br.X and br.R <= nr.X + 0.5 and nr.R <= r.R and hr.X >= r.X and br.R - br.X >= 80, tag .. ": hearts, bar, number side by side inside it", show(hr) .. show(br) .. show(nr))
+				local list = { { "line", r } }
+				for _, id in ipairs({ "ATTACK", "DASH", "RUN", "H1", "H2", "CHEER", "BACK" }) do
+					list[#list + 1] = { id, rect(H3.key(id)) }
+				end
+				list[#list + 1] = { "jump", { X = J.X0, Y = J.Y0, R = J.X1, B = J.Y1 } }
+				apart(tag, list)
+				T.check(not line.Active and not line:IsA("GuiButton") and scaleOf(line) == 1, tag .. ": it takes no finger")
+				H3.hp(b, me, 0.32)
+				H3.quiet(b, 0.6)
+				T.check(on(), tag .. ": 32 % on the way up: still there (no flicker)")
+				H3.hp(b, me, 0.36)
+				H3.quiet(b, 0.6)
+				T.check(not on(), tag .. ": away from 35 %")
+				H3.heal(b)
+				-- out of the picture
+				spot = Vector3.new(-60, 100, 10)
+				H3.quiet(b, 0.6)
+				T.check(not on(), tag .. ": out of the picture for half a second: not yet")
+				H3.quiet(b, 0.8)
+				T.check(on() and not red() and (H3.lit(line.Bar)) == 10, tag .. ": for more than a second: the line in its normal colours")
+				spot = nil
+				H3.quiet(b, 0.2)
+				T.check(not on(), tag .. ": back in the picture: away")
+				spot = Vector3.new(100, 100, -5)
+				H3.quiet(b, 1.4)
+				T.check(on(), tag .. ": behind the camera counts too")
+				spot = nil
+				H3.quiet(b, 0.2)
+				H3.down(b, Hud.Bench(B)[2].id)
+				H3.quiet(b, 0.8)
+				T.check(on() and not red() and H3.heart(line.Hearts.Heart2) == SIGN.Red and H3.heart(line.Hearts.Heart3) == SIGN.WellEdge, tag .. ": a heart was lost: the line for a moment")
+				H3.quiet(b, 2)
+				T.check(not on(), tag .. ": and away again")
+				H3.hp(b, me, 0.1)
+				H3.quiet(b, 0.5)
+				b.End()
+				KC.advance(0.3)
+				T.check(not on(), tag .. ": not after the fight")
+			end)
+		end
+	end)
+	Mock.Project = nil
+	T.check(okAll, "h3 foot: ran", tostring(errAll))
+	KC.flushErrors("hc_h3_foot")
+end)
+
+S.hc_h3_heads_pc = guarded("hc_h3_heads_pc", function()
+	for _, s in ipairs(only(false)) do
+		H3.fight(s, "heads pc", "Dungeon", {}, function(tag, b, B, Hud)
+			local team = pg().NimbusBattle.Root:FindFirstChild("Team")
+			T.check(team and shown(team:FindFirstChild("Fighter")), tag .. ": the pet card stays")
+			H3.heal(b)
+			local g = H3.plate(B.units[B.fighterId])
+			T.check(g and g.Enabled and g.Arrow.Visible and g:FindFirstChild("Bar") == nil and g:FindFirstChild("Hearts") == nil and H3.words(g) == "", tag .. ": my pet wears the arrow alone (its health is on the card)")
+			T.check(g.Arrow.AbsoluteSize.X >= 20, tag .. ": big enough to find", tostring(g.Arrow.AbsoluteSize.X))
+			local foes = {}
+			for _, u in ipairs(B.list) do
+				if not u.ally then
+					foes[#foes + 1] = u
+				end
+			end
+			B.lock = foes[1].id
+			H3.hp(b, foes[2].id, 0.5)
+			H3.quiet(b, 0.6)
+			T.check(H3.bar(foes[1]) == "solid" and H3.bar(foes[2]) == "faint" and H3.bar(foes[3]) == "off", tag .. ": the other pets' bars by the same rules", H3.bar(foes[1]) .. " " .. H3.bar(foes[2]) .. " " .. H3.bar(foes[3]))
+			H3.hp(b, B.fighterId, 0.1)
+			H3.quiet(b, 0.6)
+			local ring = pg().NimbusBattle:FindFirstChild("RingKeys")
+			local line = ring and ring:FindFirstChild("FootLine")
+			T.check(line == nil or not shown(line), tag .. ": no line at the foot")
+			T.eq(#Hud.F.Hearts, 3, tag .. ": the hearts on the card")
+		end)
+	end
+	KC.flushErrors("hc_h3_heads_pc")
+end)
+
 return S

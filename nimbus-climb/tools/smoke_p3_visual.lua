@@ -14,12 +14,10 @@
 --                     folded into one flat colour: several shades per region, the Frost Wyrm's belly and frost patch,
 --                     the Hydra's belly, the Golem's ash), High <= 1000 parts and Low <= 760, Low keeps the accents
 --   client_p3visual   (client) a boss telegraph has a crisp rim in its saturated colour (16 neon segments round a
---                     circle) besides the pale area, and the rim goes with it after the hit; Phase 4: every unit's
---                     PetCard reads on the sand (solid dark plate, stroked Lv, green HP for mine / a teammate's, red for
+--                     circle) besides the pale area, and the rim goes with it after the hit; every unit's
+--                     FightPlate (my fighter's arrow, thin bars green for mine / a teammate's, red for
 --                     enemies; the raid boss keeps its top-card bar; Phase 5: another player's helpers are not drawn);
 --                     the Team picker tiles write pet names in white on their rarity-tinted tiles
---   client_p3visual_mobile (phone world; Phase 5) a battle unit's PetCard reads on a phone (Lv >= 14 px, stroked) and
---                     shows the fighter's lives pips (PetCard:SetLives)
 -- Plain Lua 5.1 syntax only.
 
 local T = SmokeCommon.T
@@ -495,9 +493,9 @@ local function clientScenarios()
 					local sat = max(rimColor.R, rimColor.G, rimColor.B) - min(rimColor.R, rimColor.G, rimColor.B)
 					T.check(sat >= 0.3, "visual client: ...in the attack's saturated colour (it reads on the pale sand)", colorKey(rimColor))
 				end
-				-- Phase 4 (contract 3.9): the unit cards read on the pale sand: a solid dark plate, a stroked "Lv", green HP
-				-- for my pets and a teammate's, red for enemies; the raid boss keeps its top-card bar (no card)
-				local cards, solid, stroked, greens, bossCard = 0, 0, 0, 0, false
+				-- (hc-hud3, owner decision 89 B: the "Lv" chips are off in a fight) a plate over every unit but the boss: my
+				-- fighter's arrow in gold with a dark line, the others' thin bars green on my side, red on the other
+				local cards, greens, bossCard = 0, 0, false
 				local modes = {}
 				for _, u in ipairs(d.sim.units or {}) do
 					local info = BC.GetUnit(u.id)
@@ -505,26 +503,9 @@ local function clientScenarios()
 					if card and card.Gui then
 						cards = cards + 1
 						modes[card.Mode] = true
-						local plate = card.Gui:FindFirstChild("Plate")
-						local c = plate and plate.BackgroundColor3
-						local lv = plate and plate:FindFirstChild("Level")
-						-- (Pitch 2 item 04_world_ui, the owner's approved pick B: the tag is the wood chip, luminance 0.39, no
-						-- longer the dark navy plate under 0.35) the intent kept: an opaque plate the Lv reads on, its ink
-						-- 4.5:1 against the plate (stone on wood 5.4:1) and dark enough (under 0.45) to stand off the sand
-						if c and lv and plate.BackgroundTransparency <= 0.2 and (0.3 * c.R + 0.59 * c.G + 0.11 * c.B) < 0.45
-							and SmokeCommon.Contrast.Ratio(lv.TextColor3, c) >= 4.5 then
-							solid = solid + 1
-						end
-						if lv and (lv:FindFirstChildOfClass("UIStroke") or lv.TextStrokeTransparency < 0.5) then
-							stroked = stroked + 1
-						end
-						-- (kit-b gate U9 round 3) the HP bar is a block row: its first (lit) block's face
-						local row = plate and plate:FindFirstChild("Hp") and plate.Hp:FindFirstChild("BlockRow")
-						local b1 = row and row:FindFirstChild("Block1")
-						local fc = b1 and b1:FindFirstChild("Face") and b1.Face.BackgroundColor3
-						if fc and u.side == 1 and fc.G > fc.R then
-							greens = greens + 1
-						elseif fc and u.side ~= 1 and fc.R > fc.G then
+						local thin = card.Gui:FindFirstChild("Thin")
+						local fc = thin and thin.Fill.BackgroundColor3
+						if card.Mode == "Arrow" or (fc and ((u.side == 1 and fc.G > fc.R) or (u.side ~= 1 and fc.R > fc.G))) then
 							greens = greens + 1
 						end
 						if info.Kind == "Boss" then
@@ -533,8 +514,7 @@ local function clientScenarios()
 					end
 				end
 				-- (Phase 5: my fighter + my two helpers + the teammate's FIGHTER; another player's helpers are not drawn)
-				T.check(cards >= 4 and solid == cards and stroked == cards, "visual client: every unit card has a solid dark plate and a stroked Lv (reads on the sand)", solid .. "/" .. stroked .. " of " .. cards)
-				T.check(greens == cards and modes.Unit and modes.Ally, "visual client: HP rows are green for my pets (Unit) and a teammate's (Ally), red for enemies", greens .. " of " .. cards)
+				T.check(cards >= 4 and greens == cards and modes.Arrow and modes.Thin, "visual client: my fighter wears the arrow, thin bars are green for my side, red for enemies", greens .. " of " .. cards)
 				T.check(not bossCard, "visual client: the raid boss has no pet card (its HP bar is in the top card)")
 				-- after the hits the rims go with their telegraphs
 				for _ = 1, 60 do
@@ -614,36 +594,6 @@ local function clientScenarios()
 		pcall(MC.Close)
 		advance(0.3)
 		-- (Phase 5: the Trial window is gone with the Trials; its enemy-card checks went with it)
-	end)
-
-	-- Phase 5: (the Trial window is gone) a battle unit's PetCard on a portrait phone: Lv >= 14 px with its stroke, the
-	-- fighter's lives pips sized for the phone
-	S.client_p3visual_mobile = guarded("client_p3visual_mobile", function()
-		local PCard = moduleAt("client", "UI/PetCard")
-		if not T.check(type(PCard) == "table" and type(PCard.New) == "function", "visual phone: PetCard loads") then
-			return
-		end
-		local part = Instance.new("Part")
-		part.Anchored = true
-		part.Parent = workspace
-		local card = PCard.New(part, "Unit", 2.5, { Name = "VisualPhoneCard" })
-		card:SetLevel(34, 1, false)
-		card:SetLives(2, 3)
-		advance(0.1)
-		local lv = card.Gui:FindFirstChild("Plate") and card.Gui.Plate:FindFirstChild("Level")
-		T.check(lv and lv.TextSize >= 14 and (lv:FindFirstChildOfClass("UIStroke") or lv.TextStrokeTransparency < 0.5), "visual phone: a battle card's Lv is >= 14 px with its stroke", lv and tostring(lv.TextSize) or "nil")
-		local pips = card.Gui:FindFirstChild("Lives", true)
-		local lit = 0
-		for _, p in ipairs(pips and pips:GetChildren() or {}) do
-			if p:IsA("Frame") and p.Visible and p.BackgroundColor3.R > 0.8 and p.BackgroundColor3.G < 0.5 then
-				lit = lit + 1
-			end
-		end
-		T.check(pips and pips.Visible and lit == 2 and pips.Size.Y.Offset >= 5, "visual phone: the fighter's lives pips show (2 of 3 lit, >= 5 px)", tostring(lit) .. " lit")
-		card:SetLives(nil)
-		T.check(pips and not pips.Visible, "visual phone: SetLives(nil) hides the pips")
-		card:Destroy()
-		part:Destroy()
 	end)
 
 	return S

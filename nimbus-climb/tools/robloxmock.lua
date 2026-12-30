@@ -4281,6 +4281,9 @@ defclass("Camera", "Instance", {
 	},
 	methods = {
 		WorldToViewportPoint = function(self, pos)
+			if Mock.Project then -- (a check's own camera: hc_h3_foot)
+				return Mock.Project(self, pos), true
+			end
 			return v3(Mock.Viewport.X / 2, Mock.Viewport.Y / 2, 10), true
 		end,
 		WorldToScreenPoint = function(self, pos)

@@ -11,8 +11,8 @@
 --   client_p3fixcli_retreat    (#8; Phase 5: RETREAT is gone) the SPECIAL button follows the energy: dim and refused
 --                              (a shake, nothing sent) while it charges, gold at 100, and the press sends Special; Practice
 --                              / Tier None / Void results read as such
---   client_p3fixcli_landscape  (#9) an 844x390 window: the fighter card + helper portraits sit at the top-left edge
---                              (TeamPlace TopLeft) where the menu tiles step aside (the column frame keeps its place),
+--   client_p3fixcli_landscape  (#9) an 844x390 window: the fighter card at the top-left edge (TeamPlace TopLeft; none on a
+--                              touch screen: hc-hud3, owner decision 89 B), the menu tiles step aside (the column frame keeps its place),
 --                              nothing of the battle HUD contains or sits in the screen centre, the fighter block covers
 --                              no top card / action button / vitals / hotbar; the tiles come back after the battle; a
 --                              portrait phone hides them too, 1920x1080 keeps them; Phase 4: between two Champion Ring
@@ -520,6 +520,12 @@ local function namedRect(guiName, path)
 	return nil
 end
 
+-- where the fighter card stands: nowhere on a touch screen (hc-hud3, owner decision 89 B: the health is over the head)
+local function cardPlace()
+	local UIS = game:GetService("UserInputService")
+	return not (UIS.TouchEnabled and not UIS.KeyboardEnabled) and "TopLeft" or nil
+end
+
 local function landscapeChecks(BC, label, pets)
 	local outBefore, errBefore = #Mock.Output, #Mock.Errors
 	Mock.SetViewport(844, 390)
@@ -536,11 +542,10 @@ local function landscapeChecks(BC, label, pets)
 	end
 	KC.advance(1) -- the HUD / menu re-measure their neighbours
 	local b = BC.GetBattle()
-	T.check(b and b.Layout == "Compact" and b.TeamPlace == "TopLeft", label .. ": the fighter card + portraits go to the top-left edge (TeamPlace TopLeft)", b and tostring(b.TeamPlace) or "nil")
-	local team = find("Root.Team")
-	local tr = team and screenRect(team)
+	T.check(b and b.Layout == "Compact" and b.TeamPlace == cardPlace() and shown(find("Root.Team")) == (cardPlace() ~= nil), label .. ": the fighter card at the top-left edge, none on a phone", b and tostring(b.TeamPlace) or "nil")
+	local tr = cardPlace() and screenRect(find("Root.Team"))
 	local cx, cy = 844 / 2, 390 / 2
-	T.check(tr ~= nil and not (tr.x0 <= cx and cx <= tr.x1 and tr.y0 <= cy and cy <= tr.y1) and tr.x1 < 844 * 0.3,
+	T.check(not tr or (not (tr.x0 <= cx and cx <= tr.x1 and tr.y0 <= cy and cy <= tr.y1) and tr.x1 < 844 * 0.3),
 		label .. ": the team block keeps clear of the screen centre (left 30%)", tr and rectText(tr) or "nil")
 	local tiles, column = menuTilesShown()
 	T.check(tilesBefore > 0 and tiles == 0, label .. ": the menu tiles step aside during the battle", tilesBefore .. " -> " .. tiles)
@@ -631,7 +636,7 @@ local function landscapeChecks(BC, label, pets)
 			d2:step()
 		end
 		b = BC.GetBattle()
-		T.check(b and b.TeamPlace == "TopLeft" and menuTilesShown() == 0, label .. ": portrait keeps the fighter block top left, the menu tiles step aside", b and tostring(b.TeamPlace) or "nil")
+		T.check(b and b.TeamPlace == cardPlace() and menuTilesShown() == 0, label .. ": portrait too, the menu tiles step aside", b and tostring(b.TeamPlace) or "nil")
 		d2:finish({ Mode = "Dungeon", Outcome = "Loss", Won = false, Spectator = false, Reason = "Wipe", Rewards = { Dungeon = true } })
 		cleanup(BC)
 	end
@@ -668,7 +673,7 @@ local function ringLandscape(BC, label)
 	step(4)
 	local b = BC.GetBattle()
 	local nr, nc = namedRect("NimbusBattle", "Root.NextRoundCard")
-	T.check(b and b.Next == 7 and nr ~= nil and b.TeamPlace == "TopLeft" and menuTilesShown() == 0, label .. ": between rounds the side card shows, the fighter block keeps the left edge, the tiles stay aside",
+	T.check(b and b.Next == 7 and nr ~= nil and b.TeamPlace == cardPlace() and menuTilesShown() == 0, label .. ": between rounds the side card shows, the fighter card as in the fight, the tiles stay aside",
 		b and (tostring(b.Next) .. " " .. tostring(b.TeamPlace)) or "nil")
 	if nr then
 		local cx, cy = 844 / 2, 390 / 2

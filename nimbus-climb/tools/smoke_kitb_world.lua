@@ -565,16 +565,15 @@ local function clientScenarios()
 			KC.advance(0.3)
 		end
 
-		-- a pet tag: the wood chip with the stars inside, one HP row under it
+		-- a pet tag: the wood chip with the stars inside, the timer row under it in training
 		local PetCard = client("UI/PetCard")
 		if T.check(PetCard ~= nil, "world signs: (setup) PetCard loads") then
 			local part = Instance.new("Part")
 			part.Anchored = true
 			part.Parent = workspace
-			local card = PetCard.New(part, "Unit", 3)
+			local card = PetCard.New(part, "Training", 3)
 			card:SetLevel(100, 2, false)
-			card:SetHp(0.75)
-			card:SetSpecial(0.5, false)
+			card:SetTimer(0.4, "2:10")
 			card:SetXp(0.35)
 			KC.advance(0.1)
 			local gui = card.Gui
@@ -590,18 +589,16 @@ local function clientScenarios()
 				T.check(not overlap(b, l), "world signs: the stars never overlap the level tag", show(b) .. " level " .. show(l))
 				T.check(badge.BackgroundTransparency == 1 and badge:FindFirstChild("SignEdge") == nil, "world signs: the stars have no plaque of their own")
 			end
-			local hp, sp, xp = plate and plate:FindFirstChild("Hp"), plate and plate:FindFirstChild("Special"), plate and plate:FindFirstChild("Xp")
-			T.check(hp ~= nil and hp.Visible and sp ~= nil and not sp.Visible and xp ~= nil and not xp.Visible,
-				"world signs: one HP block row (SPECIAL and XP live on the HUD cards)")
-			if hp and plate then
-				T.check(rect(hp).Y >= rect(plate).B - 0.5, "world signs: the HP row sits under the chip", show(rect(hp)) .. " chip " .. show(rect(plate)))
+			local timer, xp = plate and plate:FindFirstChild("Timer"), plate and plate:FindFirstChild("Xp")
+			T.check(timer ~= nil and timer.Visible and xp ~= nil and not xp.Visible, "world signs: one block row, the timer (XP lives in the windows)")
+			if timer and plate then
+				T.check(rect(timer).Y >= rect(plate).B - 0.5, "world signs: the timer row sits under the chip", show(rect(timer)) .. " chip " .. show(rect(plate)))
 			end
-			T.check(sp and abs((sp:GetAttribute("Frac") or 0) - 0.5) < 1e-6 and xp and abs((xp:GetAttribute("Frac") or 0) - 0.35) < 1e-6,
-				"world signs: SetSpecial / SetXp still keep their fractions (callers unchanged)")
+			T.check(xp and abs((xp:GetAttribute("Frac") or 0) - 0.35) < 1e-6, "world signs: SetXp keeps its fraction")
 			card:SetMode("Follower")
 			KC.advance(0.1)
 			local shownRows = 0
-			for _, n in ipairs({ "Hp", "Special", "Xp", "Timer" }) do
+			for _, n in ipairs({ "Xp", "Timer" }) do
 				local r = plate:FindFirstChild(n)
 				shownRows = shownRows + ((r and r.Visible) and 1 or 0)
 			end

@@ -1,15 +1,15 @@
 -- smoke_battle_tags.lua: the owner's bug inbox, 2026-11-27 (branch fix-battle-tags). Client world only; registered on
 -- its own line in tools/smoke.py.
 --   battle_tags_clear  bug "damage total covers the pet level card": in a dungeon the running damage total (BattleController
---                      Fx.Total, BillboardGui "DamageTotal") sat 0.3 studs over the unit card (PetCard "HpBar": "Lv 4" +
+--                      Fx.Total, BillboardGui "DamageTotal") sat 0.3 studs over the unit card (then a PetCard, "Lv 4" +
 --                      the HP row), so at fighting distance its chip covered the card but for the "L". Both are fixed-px
 --                      billboards, so the check is in screen px through a real perspective camera at 10 .. 130 studs, at
 --                      1920x1080, 2560x1440 and 844x390: the total's chip never overlaps its unit's plate. Cases: my unit
---                      (Lv 4, the owner's height 3.956), a unit showing the EVOLVE! pill, a dungeon mini-boss (a tall
---                      enemy with its Enemy card), the ring champion (its gold name tag over the card), the Phase 3 bar
---                      (addBar: PetCard.New failing). A hit's pop still starts beside the total (Pitch 2 item 04 B), clear
+--                      (the owner's height 3.956; hc-hud3: its plate with hearts and arrow, a phone's, and the arrow
+--                      alone), a dungeon mini-boss (a tall enemy with its thin bar), the ring champion (its gold name tag over the card), the Phase 3 bar
+--                      (addBar: FightPlate.New failing). A hit's pop still starts beside the total (Pitch 2 item 04 B), clear
 --                      of the card; a raid boss (no world plate) keeps its total over its head as before.
--- Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the camera and PetCard.New are put back.
+-- Plain Lua 5.1 syntax only. Deterministic: mock clock only; the viewport, the camera and FightPlate.New are put back.
 
 local T = SmokeCommon.T
 local guarded = SmokeCommon.guarded
@@ -68,16 +68,16 @@ local function clientScenarios()
 		local BC = client("Controllers/BattleController")
 		local Fx = BC and BC._Fx
 		local Cards = BC and BC._Cards
-		local PetCard = client("UI/PetCard")
+		local FightPlate = client("UI/FightPlate")
 		local Theme = shared("Theme")
 		local cam = workspace.CurrentCamera
 		if not T.check(Fx ~= nil and type(Fx.Total) == "function" and type(Fx.Pop) == "function" and type(Cards) == "table" and type(Cards.Add) == "function"
-			and type(PetCard) == "table" and Theme ~= nil and cam ~= nil, "battle tags: (setup) BattleController._Fx / _Cards, PetCard, the camera") then
+			and type(FightPlate) == "table" and Theme ~= nil and cam ~= nil, "battle tags: (setup) BattleController._Fx / _Cards, FightPlate, the camera") then
 			return
 		end
 		local Config = shared("Config")
 		local origin = (Config.Lobby and Config.Lobby.Origin) or Vector3.new(0, 300, 0)
-		local saved = { cam.CFrame, cam.FieldOfView, Mock.Viewport.X, Mock.Viewport.Y, PetCard.New }
+		local saved = { cam.CFrame, cam.FieldOfView, Mock.Viewport.X, Mock.Viewport.Y, FightPlate.New }
 		local made = {}
 		local nextId = 99400
 		-- one unit as Units builds it: a model with its root part, the card through Cards.Add (PetCard, or the Phase 3 bar)
@@ -100,10 +100,10 @@ local function clientScenarios()
 				hp = 80, maxHp = 100, meter = 0, name = opts.name or "Mochi",
 			}
 			if not opts.isBoss then
-				local B = { Ring = opts.crowned and { Champion = { Name = "Mochi" } } or nil }
+				local B = { Ring = opts.crowned and { Champion = { Name = "Mochi" } } or nil, Fighter = true, fighterId = opts.mine and u.id or nil }
 				Cards.Add(B, u, part)
-				if opts.ready and u.card then
-					u.card:SetLevel(u.level, 0, true) -- the EVOLVE! pill over the chip
+				if opts.hearts and u.card then
+					u.card:SetKind("Mine", true, false) -- (a touch screen's: this world has a mouse)
 				end
 			end
 			return u
@@ -118,8 +118,8 @@ local function clientScenarios()
 				Mock.SetViewport(size[1], size[2])
 				KC.advance(0.1)
 				local cases = {
-					{ "my unit Lv 4", { height = 3.956, mine = true } },
-					{ "EVOLVE! shown", { height = 3.956, mine = true, ready = true, level = 20 } },
+					{ "my fighter's arrow", { height = 3.956, mine = true } },
+					{ "arrow, hearts and bar", { height = 3.956, mine = true, hearts = true } },
 					{ "dungeon mini-boss", { height = 7.5, kind = "MiniBoss", level = 12, name = "Grub King" } },
 					{ "ring champion", { height = 3.956, crowned = true } },
 					{ "Phase 3 bar", { height = 3.956, mine = true, bar = true } },
@@ -129,15 +129,15 @@ local function clientScenarios()
 					local tag = fmt("battle tags %dx%d %s", size[1], size[2], name)
 					local warn0 = #Mock.Output
 					if opts.bar then
-						PetCard.New = function()
-							error("smoke: no PetCard (the Phase 3 bar)")
+						FightPlate.New = function()
+							error("smoke: no FightPlate (the Phase 3 bar)")
 						end
 					end
 					local u = unit(opts)
-					PetCard.New = saved[5]
+					FightPlate.New = saved[5]
 					if opts.bar then
 						for i = #Mock.Output, warn0 + 1, -1 do
-							if tostring(Mock.Output[i].text):find("smoke: no PetCard", 1, true) then
+							if tostring(Mock.Output[i].text):find("smoke: no FightPlate", 1, true) then
 								table.remove(Mock.Output, i) -- (the planted failure's one warning belongs to this case)
 							end
 						end
@@ -145,9 +145,8 @@ local function clientScenarios()
 					local plate = plateOf(u)
 					local want = (opts.bar and u.bar ~= nil) or (opts.crowned and u.tag ~= nil) or (not opts.bar and not opts.crowned and u.card ~= nil)
 					if T.check(plate ~= nil and want, tag .. ": (setup) the unit's plate", fmt("card %s bar %s tag %s", tostring(u.card ~= nil), tostring(u.bar ~= nil), tostring(u.tag ~= nil))) then
-						if opts.ready then
-							local pill = plate:FindFirstChild("Evolve")
-							T.check(pill ~= nil and pill.Visible, tag .. ": (setup) the EVOLVE! pill shows")
+						if opts.hearts then
+							T.check(plate:FindFirstChild("Hearts") ~= nil and plate.Hearts.Visible, tag .. ": (setup) the hearts show")
 						end
 						-- a hit: the pop beside the total (the hit handler's path), then the total read at every distance
 						local text, colour, px = Fx.HitLook(17, {})
@@ -301,7 +300,7 @@ local function clientScenarios()
 				end
 			end
 		end)
-		PetCard.New = saved[5]
+		FightPlate.New = saved[5]
 		pcall(Fx.ClearAll)
 		for _, m in ipairs(made) do
 			m:Destroy()

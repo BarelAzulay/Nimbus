@@ -1,6 +1,6 @@
 -- PetCard (client UI): the small floating card above a pet (ARCHITECTURE_V3.md "Phase 4 build contract" 3.9).
--- One shared builder for every pet card of the game: PetController (followers), BattleController (battle units)
--- and HomeFx (garden / training pets at home) all draw their cards with it.
+-- One shared builder for the pet cards outside a battle: PetController (followers) and HomeFx (garden / training pets at
+-- home) draw their cards with it. (hc-hud3: a pet in a battle wears a FightPlate instead)
 --
 --   local card = PetCard.New(adornee, mode, heightStuds[, opts]) -> card
 --       adornee      the BasePart the card floats over (a pet model's PrimaryPart); may be nil (set it later)
@@ -11,11 +11,7 @@
 --   card:SetLevel(level, stage, ready)   "Lv 12", a gold star per evolution stage (0 / 1 / 2: none, a star, two
 --                                        stars), ready = true shows the pulsing gold "EVOLVE!" pill (an Active button)
 --   card:SetXp(frac)                     XP bar fill 0..1 (blue)
---   card:SetHp(frac)                     HP bar fill 0..1 (green on own / ally pets, red on enemies)
---   card:SetSpecial(frac, ready)         SPECIAL bar fill 0..1 (gold; brighter when ready)
 --   card:SetTimer(frac, text)            training timer bar (purple) + its text, e.g. (0.4, "2:10")
---   card:SetLives(n, max)                Phase 5 (battle fighters): `max` small pips right of the level, `n` of them
---                                        lit (red hearts' colour), the rest dark; SetLives(nil) hides them
 --   card:SetMode(mode)                   switches the rows / distance of the card (same instance, laid out again)
 --   card:Destroy()                       removes the card (safe to call twice)
 --   Extras (general helpers for the callers):
@@ -26,15 +22,12 @@
 --   PetCard.Count()                      cards alive right now (debug / tests)
 --   PetCard.Modes                        the mode table below (read-only)
 --
--- Modes (rows top to bottom; MaxDistance in studs). (Pitch 2 item 04 B) the Xp / Special flags still say which fractions
--- a mode feeds; only HP and the timer draw a row under the chip:
+-- Modes (rows top to bottom; MaxDistance in studs). (Pitch 2 item 04 B) the Xp flag still says which fraction a mode
+-- feeds; only the timer draws a row under the chip:
 --   "Follower"  own follower:           the chip                           25 (2026-11-13 owner, was 15; first 90: the
 --                                                                          card shows only with the camera close)
 --   "Garden"    own garden pet at home: the chip                           90
 --   "Training"  own training pet:       the chip + the purple timer "2:10" 90
---   "Unit"      own unit in a battle:   the chip + HP                      140 (BattleController's BAR_DISTANCE)
---   "Ally"      a teammate's unit:      the chip + HP (green)              140
---   "Enemy"     enemy / NPC unit:       the chip + HP (red)                140
 --   "Other"     other players' pets:    the chip                           60
 --
 -- Looks (World text rule): a pixel-sized BillboardGui (offset UDim2, never studs-scaled text), LightInfluence 0.
@@ -42,9 +35,8 @@
 -- stars plaque on top where the pet's body covered it) the tag is a compact wood chip (Plate: the Wood face, a 2 px
 -- WoodDark edge, a 3 px lip, the lit top line), 30 px tall at 1080p and as wide as its row: the gold pixel stars INSIDE it
 -- (StarBadge, no plaque of its own, left of the level so they never cover it), then "Lv 12" at 22 px in stone with a
--- dark wood stroke, then the lives pips. Under the chip ONE block row: HP (9 px, 8 blocks) in the modes that have it (the
--- training timer in Training); SPECIAL and XP keep their fractions (SetSpecial / SetXp) but show on the HUD helper cards,
--- not over the pet. The row is max(chip, 96) px wide with the chip centred over it. Every size is scaled with the
+-- dark wood stroke, and nothing else. In Training ONE block row under the chip: the timer. XP keeps its
+-- fraction (SetXp) but is not drawn over the pet. The row is max(chip, 96) px wide with the chip centred over it. Every size is scaled with the
 -- screen-height factor (Theme.ScaledSize, text never under 14 px). The EVOLVE! pill (20 px, gold) sits above the chip and
 -- pulses with a reversing tween (the engine animates it; no Lua per frame).
 -- Cost: nothing runs per frame. A bar fill is written only when it moved by more than 0.004 (BattleController's
@@ -68,15 +60,12 @@ PetCard.Modes = {
 	Follower = { MaxDistance = 25, Xp = true }, -- own follower only (2026-11-13 owner: 25, was 15; first 90)
 	Garden = { MaxDistance = 90, Xp = true },
 	Training = { MaxDistance = 90, Xp = true, Timer = true },
-	Unit = { MaxDistance = 140, Hp = true, Special = true, Xp = true, OnTop = true },
-	Ally = { MaxDistance = 140, Hp = true, OnTop = true },
-	Enemy = { MaxDistance = 140, Hp = true, Enemy = true, OnTop = true },
 	Other = { MaxDistance = 60 },
 }
 
 -- 1080p design pixels (scaled by the screen-height factor at layout time)
 local K = {
-	WIDTH = 96, -- the HP row's least width (the chip is centred over it)
+	WIDTH = 96, -- the timer row's least width (the chip is centred over it)
 	LEVEL_PX = 22, -- "Lv 12"
 	STAR_PX = 18,
 	STAR_GAP = 6, -- px between the stars and "Lv" (look review r0: 4 left 1-2 px of chip at 0.8; the mock's gap is ~7)
@@ -84,10 +73,9 @@ local K = {
 	CHIP_EDGE = 2,
 	CHIP_LIP = 3,
 	CHIP_PAD = 7, -- px from the face's side to the stars / the level (9 from the edge's outside)
-	ROW_GAP = 4, -- px between the chip's edge and the HP row (y 36 of the mock-up)
+	ROW_GAP = 4, -- px between the chip's edge and the timer's row (y 36 of the mock-up)
 	BAR = 8, -- the timer (kit-b gate U9 round 3: block rows, a 1 px wood edge and lip round a face)
-	HP_BAR = 9,
-	BLOCKS = { Hp = 8, Special = 8, Xp = 8, Timer = 4 }, -- one cell module: 8 across the plate (HP an eighth each), 4 in the timer's shorter row
+	BLOCKS = { Xp = 8, Timer = 4 }, -- one cell module: 8 across the plate, 4 in the timer's shorter row
 	GAP = 3,
 	TIMER_PX = 18,
 	TIMER_TEXT_W = 40,
@@ -97,18 +85,12 @@ local K = {
 	PILL_GAP = 4,
 	FILL_EPS = 0.004,
 	PULSE = 0.55, -- seconds per half pulse of the EVOLVE! pill
-	PIP = 9, -- Phase 5: a lives pip (px at 1080p)
-	PIP_GAP = 3,
 }
 
 -- (kit-b gate U9 round 3: the old neon card, rounded with smooth bars) the kit's navy sign plate and its role colours: each
--- bar's lit blocks in its role face and lip, EVOLVE! the gold plank, the pips square
+-- bar's lit blocks in its role face and lip, EVOLVE! the gold plank
 local C = {
 	Xp = Sign.Sky, XpLip = Sign.SkyLip,
-	Special = Sign.Gold, SpecialLip = Sign.GoldLip,
-	SpecialReady = Sign.GoldLight, SpecialReadyLip = Sign.GoldLip,
-	HpOwn = Sign.Grass, HpOwnLip = Sign.GrassLip,
-	HpEnemy = Sign.Red, HpEnemyLip = Sign.RedLip,
 	Timer = Sign.Violet, TimerLip = Sign.VioletLip,
 	Star = Sign.Gold,
 	Pill = Sign.Gold,
@@ -119,9 +101,6 @@ local C = {
 	ChipLip = Sign.WoodDark,
 	Text = Sign.Stone,
 	Stroke = Sign.WoodDark,
-	Life = Sign.Red, -- a lit lives pip
-	LifeLost = Sign.WoodDark,
-	PipEdge = Sign.Text,
 }
 
 local STAR_ICON = "star" -- (kit-b U7b) the evolution stars are PixelIcons (they were U+2605)
@@ -176,8 +155,8 @@ end
 
 -- (kit-b gate U9 round 3) a bar is the kit's block row (SignKit.FitBlocks: whole-px blocks in a 1 px wood edge with
 -- their lip, lit in the role's face and lip, the rest stone). The holder keeps the bar's name and the exact fraction in
--- its attribute Frac; Ceil lights a block for any part of it (health: a pet that lives shows one)
-local function newBar(parent, name, color, lip, count, ceil)
+-- its attribute Frac
+local function newBar(parent, name, color, lip, count)
 	local back = make("Frame", {
 		Name = name,
 		BackgroundTransparency = 1,
@@ -186,13 +165,11 @@ local function newBar(parent, name, color, lip, count, ceil)
 	}, parent)
 	back:SetAttribute("Frac", 0)
 	local row = SignKit.FitBlocks(back, { Count = count, Fill = color, FillLip = lip, Weight = "Micro", Size = UDim2.fromScale(1, 1) })
-	return { Back = back, Row = row, Count = count, Ceil = ceil == true, Frac = 0 }
+	return { Back = back, Row = row, Count = count, Frac = 0 }
 end
 
 local function lightBar(bar)
-	local n, f = bar.Count, bar.Frac
-	local k = bar.Ceil and math.ceil(f * n - 1e-6) or math.floor(f * n + 1e-6)
-	SignKit.FillBlocks(bar.Row, k)
+	SignKit.FillBlocks(bar.Row, math.floor(bar.Frac * bar.Count + 1e-6))
 end
 
 local function writeFill(bar, frac)
@@ -202,12 +179,6 @@ local function writeFill(bar, frac)
 		bar.Back:SetAttribute("Frac", frac)
 		lightBar(bar)
 	end
-end
-
--- a bar's lit colours (the enemy's red health, SPECIAL ready)
-local function paintBar(bar, color, lip)
-	SignKit.SetBlockCount(bar.Row, bar.Count, color, lip)
-	lightBar(bar)
 end
 
 ----------------------------------------------------------------------
@@ -220,7 +191,6 @@ function PetCard.New(adornee, mode, heightStuds, opts)
 	self.height = tonumber(heightStuds) or 2.2
 	self.level, self.stage, self.ready = nil, 0, false
 	self.timerText = nil
-	self.lives, self.livesMax = nil, 0
 	self.onEvolve = opts.OnEvolve
 	self.destroyed = false
 
@@ -258,10 +228,6 @@ function PetCard.New(adornee, mode, heightStuds, opts)
 	}, plate)
 	Theme.Style(level, "Display", { Color = C.Text, Outline = "World", OutlineThickness = 2, OutlineColor = C.Stroke }) -- over the world: ONE outline (kit-b U6)
 	self.levelLabel = level
-	-- Phase 5: the lives pips (frames, no text) right of the level; hidden until SetLives
-	local pips = make("Frame", { Name = "Lives", BackgroundTransparency = 1, Visible = false }, plate)
-	self.pipsFrame, self.pips = pips, {}
-
 	-- the evolution stars: (Pitch 2 item 04 B; they were a navy plaque straddling the corner, covered by the pet's body)
 	-- inside the chip, left of the level, with no plaque of their own
 	local badge = make("Frame", {
@@ -284,8 +250,6 @@ function PetCard.New(adornee, mode, heightStuds, opts)
 	self.starsLabel, self.badge = stars, badge
 
 	self.bars = {
-		Hp = newBar(plate, "Hp", C.HpOwn, C.HpOwnLip, K.BLOCKS.Hp, true),
-		Special = newBar(plate, "Special", C.Special, C.SpecialLip, K.BLOCKS.Special),
 		Xp = newBar(plate, "Xp", C.Xp, C.XpLip, K.BLOCKS.Xp),
 		Timer = newBar(plate, "Timer", C.Timer, C.TimerLip, K.BLOCKS.Timer),
 	}
@@ -334,14 +298,13 @@ function PetCard.New(adornee, mode, heightStuds, opts)
 end
 
 -- lays the rows out for the current mode / ready state (called on SetMode / SetLevel changes, never per frame)
--- (Pitch 2 item 04 B) top to bottom: the EVOLVE! pill, the wood chip (stars, "Lv", lives pips in one row), the HP row /
--- the timer row under it. The chip is centred over the row; the billboard holds the chip's edge (it is drawn outside the
+-- (Pitch 2 item 04 B) top to bottom: the EVOLVE! pill, the wood chip (stars and "Lv" in one row), the timer row
+-- under it. The chip is centred over the row; the billboard holds the chip's edge (it is drawn outside the
 -- face) and grows upwards, the bottom row keeps the bottom.
 function PetCard:_layout()
 	local m = PetCard.Modes[self.mode]
 	local gui = self.Gui
 	gui.MaxDistance = m.MaxDistance
-	gui.AlwaysOnTop = m.OnTop == true
 	local gap = px(K.GAP, 2)
 	local edge = K.CHIP_EDGE
 	local chipH = px(K.CHIP_H, 18)
@@ -375,43 +338,14 @@ function PetCard:_layout()
 	self.levelLabel.Position = UDim2.fromOffset(x, 0)
 	self.levelLabel.Size = UDim2.fromOffset(levelW, rowH)
 	x = x + levelW
-	-- Phase 5 lives pips: right of the level, in the chip
-	local nPips = self.lives ~= nil and self.livesMax or 0
-	self.pipsFrame.Visible = nPips > 0
-	if nPips > 0 then
-		local pip, pgap = px(K.PIP, 5), px(K.PIP_GAP, 2)
-		local pw = nPips * pip + (nPips - 1) * pgap
-		x = x + gap
-		self.pipsFrame.Position = UDim2.fromOffset(x, math.floor((rowH - pip) / 2))
-		self.pipsFrame.Size = UDim2.fromOffset(pw, pip)
-		x = x + pw
-		for i = 1, math.max(nPips, #self.pips) do
-			local p = self.pips[i]
-			if i <= nPips then
-				if not p then
-					p = make("Frame", { Name = "Pip" .. i, BorderSizePixel = 0, BackgroundColor3 = C.Life, ZIndex = 2 }, self.pipsFrame)
-					local edgeS = Theme.Stroke(p, C.PipEdge, 1, 0) -- (gate U9 round 3) a square pip in a 1 px edge
-					edgeS.Name = "Edge"
-					edgeS.LineJoinMode = Enum.LineJoinMode.Miter
-					self.pips[i] = p
-				end
-				p.Visible = true
-				p.Size = UDim2.fromOffset(pip, pip)
-				p.Position = UDim2.fromOffset((i - 1) * (pip + pgap), 0)
-				p.BackgroundColor3 = (i <= self.lives) and C.Life or C.LifeLost
-			elseif p then
-				p.Visible = false
-			end
-		end
-	end
 	local chipW = x + inset -- the face
 	local outerW = chipW + 2 * edge
 
-	-- the row under the chip: HP (the modes that have it), the training timer; SPECIAL and XP draw nothing here
+	-- the row under the chip: the training timer (XP draws nothing here)
 	local bars = self.bars
-	local hpOn, timerOn = m.Hp == true, m.Timer == true
+	local timerOn = m.Timer == true
 	local w = outerW
-	if hpOn or timerOn then
+	if timerOn then
 		w = math.max(outerW, px(K.WIDTH, 60))
 	end
 	-- (Pitch 2 item 04 B, the gate render) while EVOLVE! shows, the card is at least its word wide plus the plank's room
@@ -421,23 +355,10 @@ function PetCard:_layout()
 		w = math.max(w, math.ceil(word) + 2 * inset + 2 * edge, px(K.PILL_W, 80))
 	end
 	local chipX = math.floor((w - outerW) / 2) + edge -- the face's left in the billboard
-	bars.Special.Back.Visible = false
 	bars.Xp.Back.Visible = false
-	if bars.Hp.Enemy ~= (m.Enemy == true) then
-		bars.Hp.Enemy = m.Enemy == true
-		paintBar(bars.Hp, m.Enemy and C.HpEnemy or C.HpOwn, m.Enemy and C.HpEnemyLip or C.HpOwnLip)
-	end
-	-- the rows are the chip's children, placed from the face's corner: under its edge, as wide as the billboard
+	-- the row is the chip's child, placed from the face's corner: under its edge, as wide as the billboard
 	local rowY = chipH + edge + px(K.ROW_GAP, 2)
 	local belowH = 0
-	bars.Hp.Back.Visible = hpOn
-	if hpOn then
-		local hh = px(K.HP_BAR, 6)
-		bars.Hp.Back.Position = UDim2.fromOffset(-chipX, rowY)
-		bars.Hp.Back.Size = UDim2.fromOffset(w, hh)
-		belowH = rowY + hh - chipH - edge
-		rowY = rowY + hh + gap
-	end
 	bars.Timer.Back.Visible = timerOn
 	self.timerLabel.Visible = timerOn
 	if timerOn then
@@ -532,24 +453,6 @@ function PetCard:SetXp(frac)
 	end
 end
 
-function PetCard:SetHp(frac)
-	if not self.destroyed then
-		writeFill(self.bars.Hp, frac)
-	end
-end
-
-function PetCard:SetSpecial(frac, ready)
-	if self.destroyed then
-		return
-	end
-	writeFill(self.bars.Special, frac)
-	ready = ready == true
-	if ready ~= self.specialReady then
-		self.specialReady = ready
-		paintBar(self.bars.Special, ready and C.SpecialReady or C.Special, ready and C.SpecialReadyLip or C.SpecialLip)
-	end
-end
-
 function PetCard:SetTimer(frac, text)
 	if self.destroyed then
 		return
@@ -559,32 +462,6 @@ function PetCard:SetTimer(frac, text)
 	if text ~= self.timerText then
 		self.timerText = text
 		self.timerLabel.Text = text
-	end
-end
-
--- Phase 5: a fighter's lives (pips right of the level); n = nil hides them. Re-lays out only when they change.
-function PetCard:SetLives(n, maxN)
-	if self.destroyed then
-		return
-	end
-	n = tonumber(n)
-	if n ~= nil then
-		n = math.max(0, math.floor(n))
-		maxN = math.max(n, math.min(5, math.floor(tonumber(maxN) or 3)))
-	else
-		maxN = 0
-	end
-	if n == self.lives and maxN == self.livesMax then
-		return
-	end
-	local relayout = maxN ~= self.livesMax or (n == nil) ~= (self.lives == nil)
-	self.lives, self.livesMax = n, maxN
-	if relayout then
-		self:_layout()
-	elseif n ~= nil then
-		for i, p in ipairs(self.pips) do
-			p.BackgroundColor3 = (i <= n) and C.Life or C.LifeLost
-		end
 	end
 end
 
