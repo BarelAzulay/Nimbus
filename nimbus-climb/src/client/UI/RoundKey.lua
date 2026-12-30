@@ -27,7 +27,18 @@
 --   RoundKey.TextPx() -> the smallest text of a phone screen (14.4; 16 on a screen 1000 px tall or more)
 --   RoundKey.Cells(D) -> { Ring, Face, Lip }   the disc's blocks { x, y, w, h[, octant] } in cells of 2 px
 --
--- NEVER under a UIScale: a cell is 2 screen px. A key's blocks are built once; a state only recolours them.
+-- (hc-pc, owner decisions 91 and 92) the same key on a PC, drawn in bigger whole cells:
+--   RoundKey.Desk(h) -> { S, Cell, Text }   a PC screen h px tall (the camera's if none): S = 1 under 900 px, 1.5 from 900, 2 from
+--       1260, 3 from 1980; Cell = 2 * S screen px; Text = 14.4 / 18 / 24 / 36 px. A design number u (1 px of a 720 px tall
+--       screen) is u * S screen px; every u a caller uses is even, so every px is whole
+--   RoundKey.New(parent, { ..., Cell, TextPx, CountAlone })   Cell = 2 (the phones, the default), 3 or 4 (6): D, Tap and IconPx
+--       are still screen px and whole cells (D = 36 u * S ...; IconPx = 18 u * S). TextPx: the px of its number (else
+--       TextPx()). CountAlone = true: while a number stands in the key, its icon / pet picture is not drawn (nothing behind
+--       the seconds). The swap Mark is the phones' and stays in phone px: a PC shows the swap on the key's tag (UI/KeyTag)
+--   RoundKey.Word(parent, text, desk) / Chip(..., z, cell) / Text(..., props, px) / TextW(text, px): the same pieces at a PC's
+--       cell and text size (desk = RoundKey.Desk()); without the last argument they are the phones', unchanged
+--
+-- NEVER under a UIScale: a cell is 2 screen px (Cell px on a PC). A key's blocks are built once; a state only recolours them.
 -- Plain Lua 5.1-compatible syntax only.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -52,14 +63,15 @@ local LOOKS = {
 	off = { Face = SIGN.Navy, See = 0.7, Ring = SIGN.WellEdge, Lip = SIGN.WellEdge, Ink = SIGN.TextMuted, Icon = 0.4, Grey = true },
 }
 
-local function block(parent, name, r, color, see, z)
+local function block(parent, name, r, color, see, z, cell)
+	cell = cell or CELL
 	return Util.Create("Frame", {
 		Name = name,
 		BackgroundColor3 = color,
 		BackgroundTransparency = see or 0,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(r[1] * CELL, r[2] * CELL),
-		Size = UDim2.fromOffset(r[3] * CELL, r[4] * CELL),
+		Position = UDim2.fromOffset(r[1] * cell, r[2] * cell),
+		Size = UDim2.fromOffset(r[3] * cell, r[4] * cell),
 		ZIndex = z,
 		Parent = parent,
 	})
@@ -166,13 +178,21 @@ function RoundKey.TextPx()
 	return viewportY() >= 1000 and 16 or 14.4
 end
 
+-- (hc-pc) a PC screen's whole-pixel step: a design px u of a 720 px tall screen is u * S screen px
+function RoundKey.Desk(h)
+	h = h or viewportY()
+	local s = h < 900 and 1 or (h < 1260 and 1.5 or (h < 1980 and 2 or 3))
+	return { S = s, Cell = CELL * s, Text = s == 1 and 14.4 or 12 * s }
+end
+
 -- a text of these keys: stone words in a navy outline of whole px (they stand on a see-through strip over the world)
-function RoundKey.Text(parent, name, text, props)
-	local l = Theme.Label(text, "Heading", { Size = RoundKey.TextPx(), Color = SIGN.Stone, Props = props })
+function RoundKey.Text(parent, name, text, props, px)
+	px = px or RoundKey.TextPx()
+	local l = Theme.Label(text, "Heading", { Size = px, Color = SIGN.Stone, Props = props })
 	l.Name = name
 	l.TextWrapped = false
 	Util.Create("UIStroke", { Name = "Outline", Color = SIGN.NavyLip, Thickness = 1, LineJoinMode = Enum.LineJoinMode.Miter, Parent = l })
-	RoundKey.SizeText(l, RoundKey.TextPx())
+	RoundKey.SizeText(l, px)
 	l.Parent = parent
 	return l
 end
@@ -183,13 +203,14 @@ function RoundKey.SizeText(label, px)
 	label.Outline.Thickness = px >= 16 and 2 or 1
 end
 
-function RoundKey.TextW(text)
-	local ok, v = pcall(Theme.Measure, tostring(text), "Heading", RoundKey.TextPx(), 4096)
-	return (ok and v) and math.ceil(v.X) + 4 or #tostring(text) * 9
+function RoundKey.TextW(text, px)
+	local ok, v = pcall(Theme.Measure, tostring(text), "Heading", px or RoundKey.TextPx(), 4096)
+	return (ok and v) and math.ceil(v.X) + 4 or math.ceil(#tostring(text) * 9 * (px or 14.4) / 14.4)
 end
 
 -- a see-through navy strip, its four corners cut one cell
-function RoundKey.Chip(parent, name, x, y, w, h, z)
+function RoundKey.Chip(parent, name, x, y, w, h, z, cell)
+	local CELL = cell or CELL -- (hc-pc: a PC's cell)
 	local f = Util.Create("Frame", { Name = name, BackgroundTransparency = 1, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), ZIndex = z or 2, Parent = parent })
 	f:SetAttribute("Chip", true)
 	for i, p in ipairs({ { 0, CELL }, { 1, -2 * CELL }, { 0, CELL } }) do
@@ -207,10 +228,14 @@ function RoundKey.Chip(parent, name, x, y, w, h, z)
 	return f
 end
 
-function RoundKey.Word(parent, text)
-	local w, h = RoundKey.TextW(text) + 10, 20
-	local f = RoundKey.Chip(parent, "Word", 0, 0, w, h, 3)
-	RoundKey.Text(f, "Text", text, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 4 })
+function RoundKey.Word(parent, text, desk)
+	local w, h, cell, px = RoundKey.TextW(text) + 10, 20, nil, nil
+	if desk then -- (hc-pc: 20 u high, the text + 10 u wide, an even number of px)
+		cell, px = desk.Cell, desk.Text
+		w, h = 2 * math.ceil((RoundKey.TextW(text, px) + 10 * desk.S) / 2), 20 * desk.S
+	end
+	local f = RoundKey.Chip(parent, "Word", 0, 0, w, h, 3, cell)
+	RoundKey.Text(f, "Text", text, { Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 4 }, px)
 	return { Root = f, W = w, H = h }
 end
 
@@ -227,16 +252,16 @@ local function meter(key, share)
 		m = Util.Create("Frame", { Name = "Meter", BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 3, Parent = key.Disc })
 		key.MeterFrame = m
 		key.MeterIn = Util.Create("Frame", { Name = "In", BackgroundTransparency = 1, Size = UDim2.fromOffset(key.D, key.D), ZIndex = 3, Parent = m })
-		for _, r in ipairs(RoundKey.Cells(key.D).Face) do
-			block(key.MeterIn, "Px", r, SIGN.Gold, 0.25, 3)
+		for _, r in ipairs(RoundKey.Cells(key.N * CELL).Face) do
+			block(key.MeterIn, "Px", r, SIGN.Gold, 0.25, 3, key.Cell)
 		end
 	end
-	local rows = math.floor((share or 0) * (key.D / CELL - 2) + 1e-6)
+	local rows = math.floor((share or 0) * (key.N - 2) + 1e-6)
 	m.Visible = rows > 0
-	local top = key.D - CELL - rows * CELL
-	m.Position, m.Size = UDim2.fromOffset(0, top), UDim2.fromOffset(key.D, rows * CELL)
+	local top = key.D - key.Cell - rows * key.Cell
+	m.Position, m.Size = UDim2.fromOffset(0, top), UDim2.fromOffset(key.D, rows * key.Cell)
 	key.MeterIn.Position = UDim2.fromOffset(0, -top)
-	key.Root:SetAttribute("Meter", rows * CELL)
+	key.Root:SetAttribute("Meter", rows * key.Cell)
 end
 
 -- the small tag of a face key: two arrows, "hold me to swap" (grey while no swap can be made)
@@ -269,14 +294,15 @@ local function count(key, text)
 		if not text then
 			return
 		end
-		l = RoundKey.Text(key.Disc, "Count", "", { Position = UDim2.fromOffset(key.D / 2 - 20, key.D / 2 - 10), Size = UDim2.fromOffset(40, 20),
-			TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 6 })
+		local k = key.Cell / CELL
+		l = RoundKey.Text(key.Disc, "Count", "", { Position = UDim2.fromOffset(key.D / 2 - 20 * k, key.D / 2 - 10 * k), Size = UDim2.fromOffset(40 * k, 20 * k),
+			TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 6 }, key.TextPx)
 		key.CountLabel = l
 	end
 	l.Visible = text ~= nil
 	if text then
 		l.Text = text
-		RoundKey.SizeText(l, RoundKey.TextPx())
+		RoundKey.SizeText(l, key.TextPx or RoundKey.TextPx())
 	end
 end
 
@@ -284,22 +310,26 @@ end
 local function badge(key, kind)
 	local b = key.Badges[kind]
 	if not b then
-		local out = math.min(key.D / 2 - 3, key.Tap / 2 - 8) -- (on the disc's upper right edge, inside the tap square)
+		-- (hc-pc) a PC's bigger cells: the block 16 u, its edge 1 px (2 from a 4 px cell), the mark 9 px on the phones and 18 px
+		-- (36 from a 6 px cell) on a PC, all whole px
+		local k = key.Cell / CELL
+		local size, e, markPx = 16 * k, key.Cell >= 4 and key.Cell / 2 or 1, k >= 3 and 36 or (k > 1 and 18 or 9)
+		local out = math.floor(math.min(key.D / 2 - 3 * k, key.Tap / 2 - 8 * k)) -- (on the disc's upper right edge, inside the tap square)
 		b = Util.Create("Frame", {
 			Name = kind == "pay" and "PayChip" or "Badge",
 			BackgroundColor3 = SIGN.Wood,
 			BorderSizePixel = 0,
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.new(0.5, out, 0.5, -out),
-			Size = UDim2.fromOffset(16, 16),
+			Size = UDim2.fromOffset(size, size),
 			ZIndex = 7,
 			Parent = key.Root,
 		})
-		Util.Create("Frame", { Name = "Face", BackgroundColor3 = SIGN.Gold, BorderSizePixel = 0, Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(14, 14), ZIndex = 7, Parent = b })
-		local mark = PixelIcon.New(b, kind == "pay" and "arrowup" or "bang", 9, SIGN.Text)
+		Util.Create("Frame", { Name = "Face", BackgroundColor3 = SIGN.Gold, BorderSizePixel = 0, Position = UDim2.fromOffset(e, e), Size = UDim2.fromOffset(size - 2 * e, size - 2 * e), ZIndex = 7, Parent = b })
+		local mark = PixelIcon.New(b, kind == "pay" and "arrowup" or "bang", markPx, SIGN.Text)
 		if mark then
 			mark.Name = "Mark"
-			mark.Position = UDim2.fromOffset(4, 4)
+			mark.Position = UDim2.fromOffset(math.ceil((size - markPx) / 2), math.ceil((size - markPx) / 2))
 			mark.ZIndex = 8
 			for _, c in ipairs(mark:GetChildren()) do
 				c.ZIndex = 8
@@ -323,7 +353,7 @@ function Key:Paint()
 		name = "press"
 	end
 	local lit = st.Lit
-	local energy = (st.Meter and name ~= "want") and math.floor(st.Meter * (self.D / CELL - 2) + 1e-6) or nil
+	local energy = (st.Meter and name ~= "want") and math.floor(st.Meter * (self.N - 2) + 1e-6) or nil
 	local id = table.concat({ name, tostring(lit), tostring(st.LitColor), tostring(energy), tostring(st.Count), tostring(st.Mark), tostring(st.Badge), tostring(st.Halo == true),
 		tostring(self.Down == true), tostring(self.Red == true), self.IconName or "" }, "|")
 	if id == self.Drawn then
@@ -348,9 +378,10 @@ function Key:Paint()
 	if self.View then
 		self.View.ImageTransparency = look.View or 0
 		self.View.ImageColor3 = look.Grey and Color3.fromRGB(120, 124, 140) or Color3.new(1, 1, 1)
-		self.View.Position = UDim2.fromOffset(4, 4 + (self.Down and CELL or 0))
+		self.View.Position = UDim2.fromOffset(2 * self.Cell, 2 * self.Cell + (self.Down and self.Cell or 0))
+		self.View.Visible = not (self.CountAlone and st.Count ~= nil)
 	end
-	meter(self, energy and energy / (self.D / CELL - 2))
+	meter(self, energy and energy / (self.N - 2))
 	count(self, st.Count)
 	swapMark(self, st.Mark)
 	if self.Icon then
@@ -362,7 +393,8 @@ function Key:Paint()
 		for _, c in ipairs(self.Icon:GetChildren()) do
 			c.BackgroundTransparency = look.Icon
 		end
-		self.Icon.Position = UDim2.fromOffset(self.IconAt, self.IconAt + (self.Down and CELL or 0))
+		self.Icon.Position = UDim2.fromOffset(self.IconAt, self.IconAt + (self.Down and self.Cell or 0))
+		self.Icon.Visible = not (self.CountAlone and st.Count ~= nil) -- (hc-pc: nothing behind a number)
 	end
 	for kind, b in pairs(self.Badges) do
 		b.Visible = kind == st.Badge
@@ -371,10 +403,10 @@ function Key:Paint()
 		badge(self, st.Badge).Visible = true
 	end
 	if st.Halo and not self.HaloCells then
-		self.HaloFrame = Util.Create("Frame", { Name = "Halo", BackgroundTransparency = 1, Position = UDim2.fromOffset(-4, -4), Size = UDim2.fromOffset(self.D + 8, self.D + 8), ZIndex = 1, Parent = self.Disc })
+		self.HaloFrame = Util.Create("Frame", { Name = "Halo", BackgroundTransparency = 1, Position = UDim2.fromOffset(-2 * self.Cell, -2 * self.Cell), Size = UDim2.fromOffset(self.D + 4 * self.Cell, self.D + 4 * self.Cell), ZIndex = 1, Parent = self.Disc })
 		self.HaloCells = {}
-		for _, r in ipairs(RoundKey.Cells(self.D + 8).Ring) do
-			self.HaloCells[#self.HaloCells + 1] = block(self.HaloFrame, "Px", r, self.HaloTint, 0, 1)
+		for _, r in ipairs(RoundKey.Cells((self.N + 4) * CELL).Ring) do
+			self.HaloCells[#self.HaloCells + 1] = block(self.HaloFrame, "Px", r, self.HaloTint, 0, 1, self.Cell)
 		end
 	end
 	if self.HaloFrame then
@@ -452,7 +484,7 @@ function Key:Deny()
 			if self.Denied ~= mine then
 				return
 			end
-			self:Shift(dx)
+			self:Shift(dx * self.Cell / CELL)
 			task.wait(0.05)
 		end
 		if self.Denied == mine then
@@ -474,6 +506,7 @@ end
 
 function RoundKey.New(parent, o)
 	local d, tap = o.D, o.Tap
+	local cell = o.Cell or CELL -- (hc-pc) a PC's cell: 3, 4 or 6 screen px
 	local root = Util.Create("TextButton", {
 		Name = o.Name or "RoundKey",
 		Text = "",
@@ -487,19 +520,19 @@ function RoundKey.New(parent, o)
 	local disc = Util.Create("Frame", { Name = "Disc", BackgroundTransparency = 1, Size = UDim2.fromOffset(d, d), ZIndex = 2, Parent = root })
 	disc:SetAttribute("D", d)
 	local key = setmetatable({ Root = root, Disc = disc, D = d, Tap = tap, Role = o.Role or SIGN.StoneLip, Own = o.Own == true, IconPx = o.IconPx or 18, HaloTint = o.HaloColor or SIGN.Gold,
-		Face = {}, Lip = {}, Ring = {}, Badges = {}, State = {}, Fingers = {} }, Key)
-	local set = RoundKey.Cells(d)
+		Cell = cell, N = math.floor(d / cell + 0.5), TextPx = o.TextPx, CountAlone = o.CountAlone == true, Face = {}, Lip = {}, Ring = {}, Badges = {}, State = {}, Fingers = {} }, Key)
+	local set = RoundKey.Cells(key.N * CELL)
 	for _, r in ipairs(set.Face) do
-		key.Face[#key.Face + 1] = block(disc, "Px", r, SIGN.Navy, RoundKey.SEE, 2)
+		key.Face[#key.Face + 1] = block(disc, "Px", r, SIGN.Navy, RoundKey.SEE, 2, cell)
 	end
 	for _, r in ipairs(set.Lip) do
-		key.Lip[#key.Lip + 1] = block(disc, "PxLip", r, key.Role, 0, 4)
+		key.Lip[#key.Lip + 1] = block(disc, "PxLip", r, key.Role, 0, 4, cell)
 	end
 	for _, r in ipairs(set.Ring) do
-		key.Ring[#key.Ring + 1] = { F = block(disc, "PxRing", r, SIGN.Wood, 0, 4), Oct = r[5] }
+		key.Ring[#key.Ring + 1] = { F = block(disc, "PxRing", r, SIGN.Wood, 0, 4, cell), Oct = r[5] }
 	end
 	if o.View then
-		key.View = Util.Create("ViewportFrame", { Name = "View", BackgroundTransparency = 1, Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(d - 8, d - 8), ZIndex = 3,
+		key.View = Util.Create("ViewportFrame", { Name = "View", BackgroundTransparency = 1, Position = UDim2.fromOffset(2 * cell, 2 * cell), Size = UDim2.fromOffset(d - 4 * cell, d - 4 * cell), ZIndex = 3,
 			Ambient = Color3.fromRGB(200, 205, 220), LightColor = Color3.fromRGB(255, 250, 235), Parent = disc })
 	end
 	key:SetIcon(o.Icon)

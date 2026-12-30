@@ -17,6 +17,8 @@
 --
 -- Scenarios (after the boot the title card is left to fade, a profile is synced and the player owns tokens):
 --   gallery               no game UI: one cell per feature the renderer draws, with known values (renderer check)
+--   pckeys                (hc-pc) no game UI: the PC round keys' shared piece (UI/RoundKey in a PC's cells, UI/KeyTag) at the
+--                         screen's own step: the corner ring's eight keys, the walking menu's keys, every cap
 --   signkit               (kit B, U2) no game UI: every shared/SignKit part (window, planks at rest / hover / pressed, notice,
 --                         block row, ropes, a hanging board, the Credits gable beside the flat awning) and every
 --                         shared/PixelIcon at 18, 27 and 36 px
@@ -2262,6 +2264,56 @@ end
 
 -- (kit B, U2) the SignKit gallery: every Signboard part and every PixelIcon at 18, 27 and 36 px, built into PlayerGui as the
 -- ScreenGui SignKitGallery (design px of a 1080p screen under one UIScale that fits the screen). No game UI.
+-- (hc-pc, WAVE_hc-pc.md section 2) the shared piece of the PC round keys alone, at the screen's own step: the corner ring of
+-- owner decision 92 at its places (ready, waiting, wanted, KO), the walking menu's keys, and a row of every cap. No game UI.
+local function buildPcKeys()
+	local RK = req("client/UI/RoundKey")
+	local KT = req("client/UI/KeyTag")
+	local Sg = req("shared/Theme").Sign
+	local pg = LocalPlayer:WaitForChild("PlayerGui")
+	local gui = make("ScreenGui", { Name = "PcKeys", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 50, ZIndexBehavior = Enum.ZIndexBehavior.Sibling })
+	local vp = Mock.Viewport
+	local desk = RK.Desk(vp.Y)
+	local s = desk.S
+	local function key(name, cx, cy, du, o, state, tag)
+		local d = du * s
+		local k = RK.New(gui, { Name = name, D = d, Tap = d, Cell = desk.Cell, TextPx = desk.Text, CountAlone = true, Role = o.Role, Icon = o.Icon, IconPx = 18 * s, Own = o.Own, View = o.View })
+		k:Place(cx, cy)
+		k:Set(state or {})
+		if tag then
+			tag.Desk = desk
+			KT.New(k, tag)
+		end
+		return k
+	end
+	local W, H = vp.X, vp.Y
+	-- the corner ring: { name, u from the right edge, u from the foot, disc u }
+	key("Q", W - 48 * s, H - 52 * s, 48, { Role = Sg.Gold, Icon = "star" }, { Meter = 0.55 }, { Text = "Q" })
+	key("E", W - 104 * s, H - 48 * s, 40, { Role = Sg.Sky, Icon = "bolt" }, { Look = "wait", Count = "4", Lit = 3 }, { Text = "E" })
+	key("DASH", W - 48 * s, H - 106 * s, 36, { Role = Sg.Sky, Icon = "dash" }, { Look = "want", Halo = true }, { Text = "Shift", Over = true })
+	key("F", W - 100 * s, H - 100 * s, 36, { Role = Sg.Red, Icon = "target" }, {}, { Text = "F" })
+	key("H2", W - 154 * s, H - 46 * s, 36, { Role = Sg.Grass, View = true }, { Look = "wait", Count = "12", Lit = 5 }, { Text = "2", Swap = "on" })
+	key("H1", W - 202 * s, H - 46 * s, 36, { Role = Sg.Grass, View = true }, { Look = "ko", Count = "KO" }, { Text = "1", Swap = "off" })
+	key("CHEER", W - 248 * s, H - 44 * s, 32, { Role = Sg.Gold, Icon = "heart" }, {}, { Text = "C" })
+	key("R", W - 304 * s, H - 44 * s, 32, { Role = Sg.Red, Icon = "down" }, {}, { Text = "R" })
+	-- the walking menu's column and Gift
+	local y0 = 2 * math.floor((0.54 * 720 - 84) / 2 + 0.5)
+	for i, m in ipairs({ { "Pets", "paw", "P" }, { "Index", "book", "B" }, { "Home", "house", "H" }, { "Stats", "stats", "M" } }) do
+		local k = key("Menu_" .. m[1], (20 + 18) * s, (y0 + (i - 1) * 44 + 18) * s, 36, { Role = Sg.StoneLip, Icon = m[2], Own = true }, i == 3 and { Badge = "pay", Halo = true } or (i == 2 and { Look = "on" } or {}), { Text = m[3] })
+		local w = RK.Word(gui, m[1], desk)
+		w.Root.Position = UDim2.fromOffset((20 + 36 + 6) * s, (y0 + (i - 1) * 44 + 8) * s)
+	end
+	key("Gift", W - (12 + 16) * s, (58 + (12 + 22 + 14 + 16) * s), 32, { Role = Sg.Roof, Icon = "gift", Own = true }, { Badge = "bang", Lit = 5 }, { Text = "G" })
+	-- every cap in a row: a letter on each disc size, the wide ones, a gamepad's names
+	local x = 220 * s
+	for _, c in ipairs({ { 32, { Text = "C" } }, { 36, { Text = "F" } }, { 40, { Text = "E" } }, { 48, { Text = "Q" } }, { 36, { Text = "Shift", Over = true } }, { 36, { Text = "1", Swap = "on" } },
+		{ 36, { Text = "2", Swap = "off" } }, { 36, { Text = "RB" } }, { 36, { Icon = "down" } }, { 36, { Text = "LB", Swap = "on" } } }) do
+		key("Cap", x, 200 * s, c[1], { Role = Sg.Sky, Icon = "dash" }, {}, c[2])
+		x = x + 72 * s
+	end
+	gui.Parent = pg
+end
+
 local function buildSignKitGallery()
 	local SK = req("shared/SignKit")
 	local PI = req("shared/PixelIcon")
@@ -7461,6 +7513,17 @@ else
 		end
 		Mock.SetViewport(width, height)
 		buildSignKitGallery()
+		advance(0.1)
+		data = walk()
+		data.metrics = okMetrics and "font" or "mock"
+	elseif name == "pckeys" then
+		-- (hc-pc) the shared piece of the PC round keys alone (no game UI)
+		local okMetrics, why = installMetrics()
+		if not okMetrics then
+			note("text metrics: " .. tostring(why))
+		end
+		Mock.SetViewport(width, height)
+		buildPcKeys()
 		advance(0.1)
 		data = walk()
 		data.metrics = okMetrics and "font" or "mock"
