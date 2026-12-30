@@ -145,7 +145,7 @@ end
 ----------------------------------------------------------------------
 -- the round key (RoundKey's shape and states, a cell of C.U px), its letter tag
 ----------------------------------------------------------------------
--- s: Role, Icon | Image | Letter, Look (ready | wait | want | ko | press), Lit 0..8, Count, Meter, Halo, Swap, Ring (another edge)
+-- s: Role, Icon | Image | Letter, Look (ready | wait | want | ko | press), Lit 0..8, Count, Meter, Halo, Alert (an enemy winds up), Ring (another edge)
 local function key(name, cx, cy, d, s)
 	local g = group("Key_" .. name, 3)
 	local S, u = C.S, C.U
@@ -179,6 +179,9 @@ local function key(name, cx, cy, d, s)
 	elseif look == "want" then
 		face, see, lip, ink = s.Role, 0, Theme.SignLipOf(s.Role), SIGN.Text
 	end
+	if s.Alert then
+		face, see = SIGN.RedLip, 0
+	end
 	if s.Image and look ~= "wait" and look ~= "ko" then
 		face, see = SIGN.PetWell, 0.1
 	end
@@ -199,42 +202,41 @@ local function key(name, cx, cy, d, s)
 	local down = look == "press" and u or 0
 	local dim = (look == "wait" or look == "ko")
 	if s.Letter then
-		local t = look == "wait" and 0.45 or nil
-		if s.Letter == "Shift" then
-			icon(g, "shift", cx - 9 * S, cy - 9 * S + down, 18 * S, ink, 6, t)
-		else
-			text(g, "Letter", cx - 16 * S, cy - 10 * S + down, 32 * S, 20 * S, look == "ko" and "KO" or s.Letter, { xa = "Center", px = look == "ko" and C.T or 16 * S, color = ink, plain = look == "want", t = t, z = 6 })
+		if s.Letter == "Shift" then -- (the word does not fit: it stands on the chip beside the key)
+			icon(g, "shift", cx - 9 * S, cy - 9 * S + down, 18 * S, ink, 6)
+		else -- (never faded, never replaced: the letter is the whole button)
+			text(g, "Letter", cx - 16 * S, cy - 10 * S + down, 32 * S, 20 * S, s.Letter, { xa = "Center", px = 16 * S, color = ink, plain = look == "want", z = 6 })
 		end
-	elseif s.Image then
+	elseif s.Image and not dim then -- (under a number or KO the face was a smear: it comes back with the key)
 		local p = px - 8 * S
-		make("ImageLabel", { Name = "Pet", BackgroundTransparency = 1, Image = s.Image, Position = UDim2.fromOffset(x0 + 4 * S, y0 + 4 * S + down), Size = UDim2.fromOffset(p, p), ZIndex = 4, ImageTransparency = look == "ko" and 0.6 or (dim and 0.45 or 0), ScaleType = Enum.ScaleType.Fit }, g)
+		make("ImageLabel", { Name = "Pet", BackgroundTransparency = 1, Image = s.Image, Position = UDim2.fromOffset(x0 + 4 * S, y0 + 4 * S + down), Size = UDim2.fromOffset(p, p), ZIndex = 4, ScaleType = Enum.ScaleType.Fit }, g)
+	elseif s.Alert then
+		text(g, "Alert", cx - 16 * S, cy - 12 * S, 32 * S, 24 * S, "!", { xa = "Center", px = 20 * S, color = SIGN.Gold, plain = true, z = 6 })
 	elseif s.Icon then
 		icon(g, s.Icon, cx - 9 * S, cy - 9 * S + down, 18 * S, ink, 5, dim and 0.72 or nil)
 	end
 	if s.Count and not s.Letter then
 		text(g, "Count", cx - 20 * S, cy - 10 * S, 40 * S, 20 * S, s.Count, { xa = "Center", z = 8 })
 	end
-	if s.Swap then
-		-- (the swap arrows are a 9 px picture: 9 px, or 18 px from 1080 tall; the tag hugs them)
-		local ip, e = S > 1 and 18 or 9, S > 1 and 2 or 1
-		local w, h = ip + 2 * e + 4, ip + 2 * e + 2
-		local mx, my = floor(x0 + px - w + 5 * S), floor(y0 + px - h + 2 * S)
-		rect(g, "MarkEdge", mx, my, w, h, s.Swap == "off" and SIGN.NavyLip or SIGN.Wood, 0, 7)
-		rect(g, "Mark", mx + e, my + e, w - 2 * e, h - 2 * e, SIGN.Navy, 0, 8)
-		icon(g, "swap", mx + e + 2, my + e + 1, ip, s.Swap == "off" and SIGN.TextMuted or SIGN.Stone, 9)
-	end
 	make("TextButton", { Name = "Tap", Text = "", BackgroundTransparency = 1, AutoButtonColor = false, BorderSizePixel = 0, Position = UDim2.fromOffset(x0, y0), Size = UDim2.fromOffset(px, px), ZIndex = 12 }, g)
 	return g
 end
 
--- the keycap that carries the letter; (x, y) its left top
-local function tag(name, x, y, letter)
+-- the keycap that carries the letter; (x, y) its left top. swap "on" | "off": a helper's cap is wider and carries the
+-- swap arrows beside its digit (hold the key = swap it in), so that nothing lies on the pet's face
+local function tag(name, x, y, letter, swap)
 	local g = group("Key_" .. name .. "_Tag", 6)
 	local S, u = C.S, C.U
-	local w, h = (letter == "Shift" and 44 or 20) * S, 20 * S
+	local w, h = (letter == "Shift" and 44 or (swap and 40 or 20)) * S, 20 * S
 	chip(g, x, y, w, h, SIGN.Wood, 0, 6)
 	rect(g, "Face", x + u, y + u, w - 2 * u, h - 2 * u, SIGN.Navy, 0, 7)
-	text(g, "Letter", x, y, w, h, letter, { xa = "Center", plain = true, z = 8 })
+	text(g, "Letter", x, y, swap and 20 * S or w, h, letter, { xa = "Center", plain = true, z = 8 })
+	if swap then
+		-- (the kit's swap picture with full arrow heads, in the key's own cells: at 9 px it read as two sliders)
+		for _, r in ipairs({ { 6, 0, 1 }, { 6, 1, 2 }, { 2, 2, 7 }, { 1, 3, 2 }, { 6, 3, 2 }, { 0, 4, 7 }, { 1, 5, 2 }, { 2, 6, 1 } }) do
+			rect(g, "Swap", x + floor(18 * S) + r[1] * u, y + floor(3 * S) + r[2] * u, r[3] * u, u, SIGN.Stone, swap == "off" and 0.65 or 0, 8)
+		end
+	end
 end
 
 ----------------------------------------------------------------------
@@ -324,8 +326,8 @@ local function drawKeys(kind, states)
 			if st then
 				local cx, cy, h = W - r[4] * S, H - r[5] * S, r[6] / 2 * S
 				key(r[1], cx, cy, r[6], st)
-				local ty = cy - h - (r[1] == "DASH" and 16 or 12) * S -- (the wide Shift tag 4 u higher: it hid the key's upper edge, where the wait starts)
-				tag(r[1], r[1] == "DASH" and cx - 22 * S or cx - h - 12 * S, ty, r[2])
+				local ty = cy - h - ((r[1] == "DASH" or st.Swap) and 16 or 12) * S -- (a wide tag 4 u higher: it hid the key's upper edge, where the wait starts)
+				tag(r[1], r[1] == "DASH" and cx - 22 * S or cx - h - 12 * S, ty, r[2], st.Swap)
 				-- first fights: a key says its word when it becomes ready or wanted, never two neighbours at once
 				local say = hover == r[1] or (words and (r[1] == "Q" or r[1] == "DASH" or r[1] == "H2" or r[1] == "R"))
 				if say then
@@ -359,7 +361,8 @@ local function drawKeys(kind, states)
 			local d = r[4] * S
 			local cx, cy = x + d / 2, H - (32 + r[4] / 2) * S
 			key(r[1], cx, cy, r[4], states[r[1]])
-			tag(r[1], r[1] == "DASH" and cx - 22 * S or x - 12 * S, cy - d / 2 - (r[1] == "DASH" and 16 or 12) * S, r[2])
+			local swap = states[r[1]].Swap
+			tag(r[1], r[1] == "DASH" and cx - 22 * S or x - 12 * S, cy - d / 2 - ((r[1] == "DASH" or swap) and 16 or 12) * S, r[2], swap)
 			if words or hover == r[1] then
 				word("Word_" .. r[1], floor(cx - wordW(r[3]) / 2), H - (words and i % 2 == 0 and 138 or 116) * S, r[3])
 			end
@@ -369,11 +372,16 @@ local function drawKeys(kind, states)
 		local y = H - (16 + long) * S
 		for _, r in ipairs(list) do
 			local cy = y + 16 * S
-			states[r[1]].Letter = r[2]
-			states[r[1]].Swap, states[r[1]].Image = nil, nil
+			states[r[1]].Letter, states[r[1]].Image = r[2], nil
 			key(r[1], W - 28 * S, cy, 32, states[r[1]])
-			if words or hover == r[1] then
-				word("Word_" .. r[1], W - 50 * S - wordW(r[3]), cy - 10 * S, r[3])
+			-- beside the key: Shift's name always, the word in the first fights, the seconds or KO while it waits
+			local say = {}
+			say[#say + 1] = r[1] == "DASH" and "Shift" or nil
+			say[#say + 1] = (words or hover == r[1]) and r[3] or nil
+			say[#say + 1] = states[r[1]].Count
+			if #say > 0 then
+				local s = table.concat(say, " ")
+				word("Word_" .. r[1], W - 50 * S - wordW(s), cy - 10 * S, s)
 			end
 			y = y + (32 + r[5]) * S
 		end
@@ -444,6 +452,15 @@ local function enemyIcon(u)
 	return (u.kind == "MiniBoss" or (u.info and u.info.boss ~= nil)) and "crown" or (ELEMENT_ICON[u.element] or "star")
 end
 
+-- the name as today's list says it: "Wild" first, dropped where the room is short, then the last word alone (SetFit's order)
+local function enemyName(u, boss, room)
+	local full = tostring(u.name or "")
+	if u.info and u.info.wild and not boss and (not room or width("Wild " .. full) <= room) then
+		return "Wild " .. full
+	end
+	return (not room or width(full) <= room) and full or (full:match("(%S+)%s*$") or full)
+end
+
 local function enemies(kind, list, lock, x1, top, phone)
 	local S = C.S
 	local n = #list
@@ -455,9 +472,9 @@ local function enemies(kind, list, lock, x1, top, phone)
 		return
 	end
 	if kind == "A" then
-		local w, h, step, show = 180 * S, 24 * S, 28 * S, min(8, n)
+		local w, h, step, show = 188 * S, 28 * S, 32 * S, min(8, n) -- (the click box is the whole 32 u of a row)
 		if phone then
-			w, h, step, show = 140, 22, 44, min(2, n)
+			w, step, show = 152, 44, min(2, n)
 		end
 		for i = 1, show do
 			local u = list[i]
@@ -468,18 +485,23 @@ local function enemies(kind, list, lock, x1, top, phone)
 			if on then
 				rim(g, x, y, w, h, SIGN.Gold, 5)
 			end
-			local color = elementColor(u.element)
-			icon(g, enemyIcon(u), x + 6 * S, y + (phone and 1 or 2 * S), 18 * S, SIGN.Stone, 4)
-			text(g, "PetName", x + 28 * S, y, w - 34 * S, h - 5 * S, u.name, { cut = true })
-			local bx, bw = x + 28 * S, w - 36 * S
-			rect(g, "Element", x + 2 * S, y + 4 * S, 2 * S, h - 8 * S, color, 0, 4)
-			rect(g, "Track", bx, y + h - 6 * S, bw, 4 * S, SIGN.NavyLip, 0.2, 3)
-			rect(g, "Hp", bx, y + h - 6 * S, max(1, floor(bw * u.hp / max(1, u.maxHp))), 4 * S, SIGN.Red, 0, 4)
-			make("TextButton", { Name = "Tap", Text = "", BackgroundTransparency = 1, AutoButtonColor = false, Position = UDim2.fromOffset(x, y - (phone and 11 or 0)), Size = UDim2.fromOffset(w, phone and 44 or h), ZIndex = 9 }, g)
+			local color, room = elementColor(u.element), w - 42 * S
+			local bx = x + 34 * S
+			rect(g, "Element", x + 4 * S, y + 4 * S, 2 * S, h - 8 * S, color, 0, 4)
+			if C.alert(u) then -- (today's red "!": this enemy is about to strike)
+				rect(g, "Alert", x + 8 * S, y + 4 * S, 20 * S, 20 * S, SIGN.RedLip, 0, 4)
+				text(g, "AlertMark", x + 8 * S, y + 4 * S, 20 * S, 20 * S, "!", { xa = "Center", px = 18 * S, color = SIGN.Gold, plain = true, z = 6 })
+			else
+				icon(g, enemyIcon(u), x + 9 * S, y + 5 * S, 18 * S, SIGN.Stone, 4)
+			end
+			text(g, "PetName", bx, y, room, 20 * S, enemyName(u, enemyIcon(u) == "crown", room), { cut = true })
+			rect(g, "Track", bx, y + 20 * S, room, 4 * S, SIGN.NavyLip, 0.2, 3)
+			rect(g, "Hp", bx, y + 20 * S, max(1, floor(room * u.hp / max(1, u.maxHp))), 4 * S, SIGN.Red, 0, 4)
+			make("TextButton", { Name = "Tap", Text = "", BackgroundTransparency = 1, AutoButtonColor = false, Position = UDim2.fromOffset(x, y - (step - h) / 2), Size = UDim2.fromOffset(w, step), ZIndex = 9 }, g)
 		end
 		if n > show then
 			local s = "+" .. (n - show)
-			word("Enemies_More", x1 - wordW(s), top + show * step - (phone and 16 or 0), s)
+			word("Enemies_More", x1 - wordW(s), top + show * step - (phone and 14 or 0), s)
 		end
 		return
 	end
@@ -503,7 +525,7 @@ local function enemies(kind, list, lock, x1, top, phone)
 		local cx = right - 16 * S - (show - i) * step
 		local cy = top + 16 * S
 		local on = u.id == lock
-		local g = key("Enemy" .. i, cx, cy, 32, { Role = elementColor(u.element), Icon = enemyIcon(u), Ring = on and SIGN.Gold or nil })
+		local g = key("Enemy" .. i, cx, cy, 32, { Role = elementColor(u.element), Icon = enemyIcon(u), Alert = C.alert(u), Ring = on and SIGN.Gold or nil })
 		g.Name = "Enemies_Dot" .. i
 		if phone then
 			local t = g:FindFirstChild("Tap")
@@ -513,7 +535,7 @@ local function enemies(kind, list, lock, x1, top, phone)
 		rect(g, "Hp", cx - 14 * S, cy + 18 * S, max(C.U, floor(28 * S * u.hp / max(1, u.maxHp) / C.U + 0.5) * C.U), 4 * S, SIGN.Red, 0, 4)
 		if on then
 			smallArrow(g, cx, cy - 20 * S, 7)
-			local s = u.name
+			local s = enemyName(u, enemyIcon(u) == "crown", nil)
 			if C.opts.words then
 				s = s .. (phone and " · tap to target" or " · F: next")
 			end
@@ -568,6 +590,9 @@ function M.Apply(now)
 	local Hud = BC and BC._Hud
 	if not (B and B.Fighter and not B.ended and Hud and Hud.gui and B.fighterId and B.units[B.fighterId]) then
 		return false
+	end
+	C.alert = function(u)
+		return u.windupUntil ~= nil and now < u.windupUntil
 	end
 	local f = B.units[B.fighterId]
 	local lives = B.lives or 3
