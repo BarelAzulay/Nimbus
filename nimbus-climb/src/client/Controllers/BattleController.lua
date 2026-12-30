@@ -12880,7 +12880,8 @@ function News.Place(m, B, isFighting)
 	if not slot then
 		return
 	end
-	local on = B ~= nil and B.Fighter == true and Hud.top.Visible and m.Touch and m.Landscape and (isFighting or B.ringNext ~= nil)
+	-- (Compact, not Touch: NotifyController's own rule decides whose toasts are a strip, a touch laptop's small window too)
+	local on = B ~= nil and B.Fighter == true and Hud.top.Visible and m.Compact and m.Landscape and (isFighting or B.ringNext ~= nil)
 	slot.Visible = on == true
 	if not on then
 		return
