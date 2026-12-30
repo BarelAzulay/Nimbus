@@ -370,8 +370,8 @@ NpcDialog.Npcs = {
 		Accent = Color3.fromRGB(64, 188, 192),
 		Keywords = { "Shift", "RUN", "DASH!", "DASH", "Q", "checkpoint", "SWITCH TARGET", "ELEMENT", "SPECIAL", "helper", "SWAP" },
 		Lines = {
-			"Zap! Hold Shift to run (the RUN button on phones; Ctrl in a battle). Running drains stamina, walking refills it.",
-			"Press Q to dash (DASH on phones). It costs " .. number(P.DashStaminaCost or 35) .. " stamina, recharges in "
+			"Zap! Hold Shift to run (the lightning button on phones; Ctrl in a battle). Running drains stamina, walking refills it.",
+			"Press Q to dash (the arrows button on phones). It costs " .. number(P.DashStaminaCost or 35) .. " stamina, recharges in "
 				.. number(P.DashCooldown or 1.6) .. " seconds and works in mid-air!",
 			"See a DASH! sign? That gap is too wide for a jump alone: jump first, then dash while you are in the air.",
 			-- HUD cleanup: the obby items are gone; the checkpoint heal is the way back up

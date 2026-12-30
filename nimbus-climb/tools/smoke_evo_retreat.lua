@@ -11,9 +11,8 @@
 --   evo_retreat_flow          (server world, booted) solo, a pocket fight, a group of three, end to end
 --   client_evo_retreat        (client world) the button and the R key: only in a raid, Retreat / Engage, one remote a press, the 10 s sweep, a refusal's
 --                             shake, a late joiner's Start, Graphics Low, the result card's line
---   client_evo_retreat_mobile (phone world; kit-b Pitch 2 item 1b: BACK stands with the team beside / under the helper portraits, so here only
---                             >= 44 px, on screen, clear of everything, out of the middle, BACK / FIGHT fitting; the old rule below is the
---                             desktop's) the button on phones: >= 44 px, in the Cheer up! row, stacked above it or under the vitals card (where
+--   client_evo_retreat_mobile (phone world; hc-hud3, owner decision 89: BACK and CHEER are round keys of the ring, so here only >= 44 px, on
+--                             screen, clear of everything, out of the middle; the old rule below is the desktop's) the button on phones: >= 44 px, in the Cheer up! row, stacked above it or under the vitals card (where
 --                             the stack would cover the fighter's cards or the screen's middle: every landscape phone, a portrait phone), clear of
 --                             everything, out of the screen's middle
 --                             (quick wins, win 4: a fighter's vitals card steps aside for the fight, so both scenarios read GetLayout().OrdersSlot:
@@ -1493,6 +1492,13 @@ local function clientScenarios()
 				out[#out + 1] = { "Battle.Commands." .. b.Name, rectOf(b) }
 			end
 		end
+		-- (hc-hud3, owner decision 89) a touch screen's round keys
+		local ring = H.find("RingKeys")
+		for _, b in ipairs(ring and shownIn(ring) and ring:GetChildren() or {}) do
+			if b:IsA("GuiObject") and shownIn(b) then
+				out[#out + 1] = { "Battle.RingKeys." .. b.Name, rectOf(b) }
+			end
+		end
 		if touch then
 			local vp = Mock.Viewport
 			local areaY = vp.Y - (Mock.TopInset or 0)
@@ -1831,11 +1837,10 @@ local function clientScenarios()
 			local tag = "evo retreat phone " .. size[1] .. "x" .. size[2] .. ": "
 			local d = H.fight({ Mode = "Raid" })
 			if T.check(d ~= nil and BC.GetBattle() ~= nil, tag .. "(setup) a raid") then
-				-- (kit-b Pitch 2 item 1b, option C "Three buttons", the owner's pick 2026-11-20: on a touch screen BACK and CHEER are
-				-- team orders that stand with the team, beside / under the helper portraits, no longer in the vitals card's slot;
-				-- keys_three_buttons checks their spots. Here the pair's own rules: >= 44 px, on the screen, clear of each other and
-				-- of everything (the Team block by its parts: they stand in its box beside the helper column), out of the middle)
-				local b, c = H.find("Root.Retreat"), H.find("Root.Cheer")
+				-- (hc-hud3, owner decision 89: BACK alone over the thumbstick, CHEER last in the ring's foot row: smoke_hc_hud3.lua holds
+				-- their places. Here the pair's own rules: >= 44 px, on the screen, clear of each other and of everything, out of the
+				-- middle)
+				local b, c = H.find("RingKeys.Retreat"), H.find("RingKeys.Cheer")
 				local why = {}
 				local r = b and shownIn(b) and rectOf(b)
 				local rc = c and shownIn(c) and rectOf(c)
@@ -1846,7 +1851,7 @@ local function clientScenarios()
 					local areaY = vp.Y - (Mock.TopInset or 0)
 					local list = {}
 					for _, o in ipairs(obstacles(true)) do
-						if o[1] ~= "Battle.Team" and o[1] ~= "Battle.Cheer" then
+						if o[1] ~= "Battle.Team" and o[1] ~= "Battle.RingKeys.Cheer" and o[1] ~= "Battle.RingKeys.Retreat" then
 							list[#list + 1] = o
 						end
 					end
@@ -1878,15 +1883,16 @@ local function clientScenarios()
 						why[#why + 1] = "BACK on CHEER"
 					end
 				end
+				local planks = {}
+				for _, name in ipairs({ "Retreat", "Cheer" }) do
+					local o = H.find("Root." .. name)
+					if o and shownIn(o) then
+						planks[#planks + 1] = name
+					end
+				end
+				T.check(#planks == 0, tag .. "a PC's planks do not show beside them", table.concat(planks, ","))
 				T.check(#why == 0, tag .. "the pair (BACK, CHEER): >= 44 px, on the screen, clear of everything and of each other, out of the middle",
 					table.concat(why, "; ") .. (r and (" " .. rstr(r)) or ""))
-				local chip = b and b:FindFirstChild("Key", true)
-				T.check(chip == nil or not shownIn(chip), tag .. "no key chip on touch")
-				-- the labels fit: BACK and FIGHT (the three keys' one-word names, at the phone floor) at the button's size
-				if b then
-					local w = b.AbsoluteSize.X
-					T.check(b.Text == "BACK" and w >= #"FIGHT" * 14 * 0.62, tag .. "BACK / FIGHT fit the button at 14 px", fmt("%s %.0f px", b.Text, w))
-				end
 				H.cleanup(BC, d)
 			end
 		end

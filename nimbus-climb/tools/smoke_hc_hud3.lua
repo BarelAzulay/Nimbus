@@ -624,7 +624,7 @@ S.hc_h3_words = guarded("hc_h3_words", function()
 				KC.advance(1)
 			end
 			local list = words()
-			T.eq(#list, W == 568 and 0 or 5, tag .. ": the first visits' words")
+			T.eq(#list, W == 568 and 1 or 5, tag .. ": the first visits' words (568 x 320: Gift's alone, the menu keys stand two by two)")
 			local boxes = {}
 			for _, w in ipairs(list) do
 				whole(tag, w:FindFirstChild("Text"))
@@ -1029,11 +1029,12 @@ S.hc_h3_clear = guarded("hc_h3_clear", function()
 			add("word Gift", find("NimbusDaily", "GiftsButton"):FindFirstChild("Word"))
 			T.check(add("goal", find("NimbusTutorial", "QuestLine")), tag .. ": (setup) the goal line shows")
 			add("health card", find("NimbusHud", "Vitals"))
-			-- (568 x 320: three moneys meet today's big RUN, as they did in stone; its small key of milestone 2 stands lower)
-			for _, name in ipairs(W ~= 568 and { "RunButton", "DashButton" } or {}) do
-				add(name, find("MobileControls", name))
+			for _, name in ipairs({ "RunButton", "DashButton" }) do
+				local k = find("MobileControls", name)
+				add(name, k)
+				add("word " .. name, k:FindFirstChild("Word"))
 			end
-			T.check(#list >= (W == 568 and 13 or 19), tag .. ": (setup) the parts are there", tostring(#list))
+			T.check(#list >= (W == 568 and 17 or 21), tag .. ": (setup) the parts are there", tostring(#list))
 			apart(tag, list)
 			-- no scale over a round key
 			local bad, n = {}, 0
@@ -1081,6 +1082,638 @@ S.hc_h3_pc = guarded("hc_h3_pc", function()
 	end
 	KC.toClient("DailyState", { Loading = true })
 	KC.flushErrors("hc_h3_pc")
+end)
+
+----------------------------------------------------------------------------------------------------
+-- milestone 2: the ring of round keys
+--   hc_h3_keys_walk     DASH and RUN when walking: round, on the ring's places, their looks, their words on the first visits; the
+--                       same two places in a fight
+--   hc_h3_keys_fight    raid / dungeon / duel / ring at every touch size: which keys, where, 44 px to tap, nothing on another; no
+--                       old key, plank or helper cell; whole pixels, no scale; few instances; the keys follow a moved jump button
+--   hc_h3_keys_do       what a finger does: the same commands as before; two fingers at once; BACK only by a clean tap; a tap on
+--                       a key picks no enemy
+--   hc_h3_keys_looks    the seconds and the edge, the energy, HOLD, DASH now, KO, the swap's wait, a refusal, FIGHT
+--   hc_h3_keys_pc       (the PC world) a PC's keys, helpers and planks stand where they stood
+----------------------------------------------------------------------------------------------------
+local H3 = { Seq = 0 }
+function H3.team(count, skip, level)
+	local out, kinds = {}, {}
+	for _, def in ipairs(shared("PetCatalog").Pets) do
+		local sp = type(def.Special) == "table" and def.Special.Kind or nil
+		if sp and def.Role == "Combat" and not kinds[sp] and def.Rarity ~= "Secret" and not def.EventOnly then
+			if skip > 0 then
+				skip = skip - 1
+			elseif #out < count then
+				kinds[sp] = true
+				out[#out + 1] = { Key = def.Id, PetId = def.Id, Level = level + 2 * #out, Tier = "Normal", Slot = #out + 1, Xp = 100, XpNext = 6000 }
+			end
+		end
+	end
+	return out
+end
+-- a battle sent the way BattleService sends it (smoke_hc_hud2.lua's). opts: Pets (how many of mine), Seconds
+function H3.battle(mode, opts)
+	local Sim, BCat = shared("BattleSim"), shared("BattleCatalog")
+	H3.Seq = H3.Seq + 1
+	local me, id = lp.UserId, "h3_" .. mode .. H3.Seq
+	local mine = { Owner = me, Side = 1, Pets = H3.team(opts.Pets or 3, 0, 30), Auto = false }
+	local setup, extra, wave = { Seed = 11, Id = id, Mode = mode }, {}, nil
+	if mode == "Raid" then
+		setup.Boss = "storm_titan"
+		setup.Teams = { mine, { Owner = 77, Side = 1, Pets = H3.team(3, 2, 26), Auto = true }, { Owner = 78, Side = 1, Pets = H3.team(3, 4, 28), Auto = true } }
+		extra.Raid = { Tier = "Starter", BossId = "storm_titan" }
+	elseif mode == "Dungeon" then
+		setup.Zone, setup.TimeLimit, setup.Teams = { X = 44, Z = 44 }, 90, { mine }
+		extra.Dungeon = { Floor = 3, Room = 2, Wave = 1, Waves = 3, Name = "Ember Hall", Boss = false }
+		wave = H3.team(4, 3, 24)
+		for _, p in ipairs(wave) do
+			p.Wild = true
+		end
+	elseif mode == "Duel" then
+		setup.Teams = { mine, { Owner = 78, Side = 2, Pets = H3.team(3, 3, 30), Auto = true } }
+	else
+		setup.Round, setup.Zone, setup.TimeLimit = 8, { X = 44, Z = 44 }, 90
+		setup.Teams = { mine, BCat.ChampionTeam(8, 7) }
+		extra.Ring = { Round = 8, Best = 12, Start = 1, Champion = {} }
+	end
+	local sim = Sim.new(setup)
+	if wave then
+		sim:SpawnEnemies(wave, { Wave = 1, Anchor = { 0, 12 } })
+	end
+	local b = { Id = id, Sim = sim }
+	-- my fighter's energy, told by the server's next snapshots
+	function b.Energy(v)
+		sim:TeamOf(me) -- (setup: my team is there)
+		sim.teams[1].fighter.meter = v
+		b.Run(0.3)
+	end
+	function b.Send(kind, payload)
+		KC.toClient("BattleState", kind, payload, id)
+	end
+	function b.Run(seconds, each)
+		for i = 1, math.floor(seconds / 0.1 + 0.5) do
+			if each then
+				each(i)
+			end
+			local evs = sim:Step(0.1)
+			if #evs > 0 then
+				b.Send("Events", evs)
+			end
+			local snap = sim:Snapshot()
+			snap.BattleId = id
+			b.Send("Snapshot", snap)
+			KC.advance(0.1)
+		end
+	end
+	function b.End()
+		b.Send("End", { BattleId = id, Mode = mode, Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
+		KC.advance(0.2)
+	end
+	local d = sim:Describe()
+	d.BattleId = id
+	d.Zone = { CFrame = CFrame.new(0, 300, 0), Size = Vector3.new(d.Zone.X, 30, d.Zone.Z), X = d.Zone.X, Z = d.Zone.Z }
+	d.Names = { [tostring(me)] = lp.Name, ["77"] = "Buddy", ["78"] = "Rival" }
+	d.Side, d.Spectator, d.T = 1, false, sim:Time()
+	for k, v in pairs(extra) do
+		d[k] = v
+	end
+	local team = sim:TeamOf(me)
+	d.Team = { Fighter = team.Fighter, Bench = team.Bench, Lives = team.Lives, Speed = team.Speed,
+		Cooldowns = { Element = team.Cooldowns.Element, Dash = team.Cooldowns.Dash, Swap = team.Cooldowns.Swap, Buff = {} } }
+	lp:SetAttribute("InBattle", id)
+	b.Send("Start", d)
+	b.Run(opts.Seconds or 1.5, function(i)
+		if opts.Full and i == 2 and sim.boss then
+			sim.boss.hp = sim.boss.maxHp * 0.28 -- (it gets angry and sends its waves)
+		end
+	end)
+	return b
+end
+-- fn(tag, b, B (the drawn battle), Hud) in a fight at a screen size
+function H3.fight(s, label, mode, opts, fn)
+	local BC = client("Controllers/BattleController")
+	local MC = s[3] and client("Controllers/MovementController")
+	at(s, label, function(tag)
+		if MC and MC._TouchButtons then
+			MC._TouchButtons(true)
+		end
+		local b = H3.battle(mode, opts or {})
+		KC.advance(0.4)
+		local ok, err = pcall(fn, tag, b, BC._St.battle, BC._Hud)
+		pcall(b.End)
+		lp:SetAttribute("InBattle", nil)
+		pcall(BC.HideResult)
+		KC.advance(8)
+		if MC and MC._TouchButtons then
+			MC._TouchButtons(false)
+		end
+		if not ok then
+			error(err, 0)
+		end
+	end)
+end
+H3.KEYS = { ATTACK = "ElementButton", DASH = "DashButton", H1 = "Helper1", H2 = "Helper2", CHEER = "Cheer", BACK = "Retreat" }
+function H3.key(id)
+	if id == "RUN" then
+		return find("MobileControls", "RunButton")
+	end
+	local bg = pg():FindFirstChild("NimbusBattle")
+	local ring = bg and bg:FindFirstChild("RingKeys")
+	return ring and ring:FindFirstChild(H3.KEYS[id]) or nil
+end
+function H3.look(id)
+	local k = H3.key(id)
+	return k and shown(k) and k:GetAttribute("Look") or nil
+end
+function H3.text(k, name)
+	local l = k and k:FindFirstChild(name, true)
+	return l and shown(l) and l.Text or nil
+end
+function H3.gold(k)
+	local n = 0
+	for _, c in ipairs(k.Disc:GetChildren()) do
+		if c.Name == "PxRing" and c.BackgroundColor3 == shared("Theme").Sign.Gold then
+			n = n + 1
+		end
+	end
+	return n
+end
+-- how far (px) the key's disc stands off TouchPad's place, and its drawn size
+function H3.off(k, spot)
+	local r = rect(k.Disc)
+	return math.max(math.abs((r.X + r.R) / 2 - spot.CX), math.abs((r.Y + r.B) / 2 - spot.CY)), r.R - r.X
+end
+-- the commands sent while fn runs
+function H3.sent(fn)
+	local BC = client("Controllers/BattleController")
+	local real, out = BC.Command, {}
+	BC.Command = function(action, arg)
+		out[#out + 1] = action .. (arg ~= nil and (":" .. tostring(arg)) or "")
+		return true
+	end
+	local ok, err = pcall(fn)
+	BC.Command = real
+	if not ok then
+		error(err, 0)
+	end
+	return table.concat(out, ",")
+end
+-- a finger on a key's middle: Down, To (px beside it), Up, as Roblox sends them (the key's events, then the screen's)
+function H3.finger(k)
+	local r = rect(k)
+	local cx, cy = (r.X + r.R) / 2, (r.Y + r.B) / 2 - (Mock.TopInset or 0)
+	local f = { Input = Mock.NewInput("Unknown", "Touch", "Begin", { Position = Vector3.new(cx, cy, 0) }) }
+	function f.Down()
+		Mock.FireSignal(k, "InputBegan", f.Input, false)
+		Mock.FireSignal(UIS, "InputBegan", f.Input, true)
+		return f
+	end
+	function f.To(dx, dy)
+		f.Input.Position = Vector3.new(cx + dx, cy + dy, 0)
+		if math.abs(dx) > (r.R - r.X) / 2 or math.abs(dy) > (r.B - r.Y) / 2 then
+			f.Off = true
+			f.Input.UserInputState = Enum.UserInputState.Change
+			Mock.FireSignal(k, "InputEnded", f.Input, false)
+		end
+		return f
+	end
+	function f.Up()
+		f.Input.UserInputState = Enum.UserInputState.End
+		if not f.Off then
+			Mock.FireSignal(k, "Activated", f.Input, 1)
+			Mock.FireSignal(k, "InputEnded", f.Input, false)
+		end
+		Mock.FireSignal(UIS, "InputEnded", f.Input, true)
+		return f
+	end
+	return f
+end
+
+----------------------------------------------------------------------------------------------------
+S.hc_h3_keys_walk = guarded("hc_h3_keys_walk", function()
+	local TP, MC = client("UI/TouchPad"), client("Controllers/MovementController")
+	for _, s in ipairs(only(true)) do
+		H3.fight(s, "keys walk", "Duel", {}, function(tag, b)
+			local spots = TP.Spots({ Fight = true })
+			local fightDash, fightRun = H3.key("DASH"), H3.key("RUN")
+			if not T.check(fightDash ~= nil and shown(fightDash) and fightRun ~= nil and shown(fightRun) and fightRun:GetAttribute("Round") == true and not shown(find("MobileControls", "DashButton")),
+				tag .. ": in a fight one round DASH (the pet's) and the round RUN") then
+				return
+			end
+			local dr, rr = rect(fightDash), rect(fightRun)
+			T.check(not shown(fightRun:FindFirstChild("Word")), tag .. ": no word on RUN in a fight")
+			b.End()
+			client("Controllers/BattleController").HideResult()
+			tutorial(1)
+			KC.advance(2)
+			local words = 0
+			for _, name in ipairs({ "DashButton", "RunButton" }) do
+				local w = find("MobileControls", name):FindFirstChild("Word")
+				words = words + ((w and shown(w)) and 1 or 0)
+			end
+			T.eq(words, 0, tag .. ": nor between two rounds, while the player is still in the battle")
+			lp:SetAttribute("InBattle", nil)
+			KC.advance(2)
+			local dash, run = find("MobileControls", "DashButton"), find("MobileControls", "RunButton")
+			T.check(shown(dash) and shown(run) and dash:GetAttribute("Round") == true, tag .. ": (setup) walking, both keys of ours show")
+			local dw, rw = rect(dash), rect(run)
+			T.check(math.abs(dw.X - dr.X) <= 1 and math.abs(dw.Y - dr.Y) <= 1 and math.abs(rw.X - rr.X) <= 1 and math.abs(rw.Y - rr.Y) <= 1 and dw.R - dw.X == dr.R - dr.X,
+				tag .. ": DASH and RUN have one home, walking and fighting", show(dw) .. " / " .. show(dr) .. "; " .. show(rw) .. " / " .. show(rr))
+			for id, k in pairs({ DASH = dash, RUN = run }) do
+				local o, d = H3.off(k, spots[id])
+				T.check(o < 0.6 and d == spots[id].D and k.AbsoluteSize.X >= 44, tag .. ": " .. id .. " on its place round the jump button", fmt("%.1f px off, %d drawn, %d to tap", o, d, k.AbsoluteSize.X))
+				local w = k:FindFirstChild("Word")
+				-- (a tall phone's health card may stand where DASH's word would: then it shows none)
+				local card = find("NimbusHud", "Vitals")
+				local free = id == "RUN" or not (card and shown(card) and w and over(rect(w), rect(card)))
+				if not T.check(w ~= nil and shown(w) == free and (free or s[2] > s[1]), tag .. ": the first visits' word at " .. id) then
+					return
+				end
+				whole(tag, w:FindFirstChild("Text"))
+			end
+			local J = TP.Jump()
+			apart(tag, { { "DASH", dw }, { "RUN", rw }, { "word DASH", rect(dash.Word) }, { "word RUN", rect(run.Word) }, { "jump", { X = J.X0, Y = J.Y0, R = J.X1, B = J.Y1 } } })
+			tutorial(nil)
+			KC.advance(13)
+			T.check(not shown(dash.Word) and not shown(run.Word), tag .. ": the words go with the tutorial")
+			H3.finger(run).Down().Up()
+			KC.advance(0.1)
+			T.eq(run:GetAttribute("Look"), "on", tag .. ": RUN lights up while it is on")
+			KC.advance(0.2)
+			H3.finger(run).Down().Up()
+			KC.advance(0.1)
+			T.eq(run:GetAttribute("Look"), "ready", tag .. ": a second tap ends it")
+			local real = MC.GetDashCooldownFraction
+			MC.GetDashCooldownFraction = function()
+				return 0.5
+			end
+			KC.advance(0.1)
+			T.check(dash:GetAttribute("Look") == "wait" and dash:GetAttribute("Lit") == 4 and H3.gold(dash) > 0 and H3.text(dash, "Count") == nil, tag .. ": a waiting DASH: half its edge gold, no number", tostring(dash:GetAttribute("Lit")))
+			MC.GetDashCooldownFraction = real
+			KC.advance(0.1)
+			T.eq(dash:GetAttribute("Look"), "ready", tag .. ": then ready")
+			MC.SetCinematic(6)
+			KC.advance(0.1)
+			T.check(dash:GetAttribute("Look") == "off" and run:GetAttribute("Look") == "off", tag .. ": both faint while the player cannot use them")
+			MC.SetCinematic(nil)
+			KC.advance(0.1)
+			T.check(run:GetAttribute("Look") == "ready", tag .. ": and back")
+		end)
+	end
+	KC.flushErrors("hc_h3_keys_walk")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_h3_keys_fight = guarded("hc_h3_keys_fight", function()
+	local TP, BC = client("UI/TouchPad"), client("Controllers/BattleController")
+	local cases = {
+		{ "Raid", { Full = true }, { "ATTACK", "DASH", "RUN", "H1", "H2", "CHEER", "BACK" } },
+		{ "Raid", { Pets = 2 }, { "ATTACK", "DASH", "RUN", "H1", "CHEER", "BACK" } },
+		{ "Dungeon", {}, { "ATTACK", "DASH", "RUN", "H1", "H2", "CHEER" } },
+		{ "Duel", {}, { "ATTACK", "DASH", "RUN", "H1", "H2" } },
+		{ "Ring", {}, { "ATTACK", "DASH", "RUN", "H1", "H2" } },
+	}
+	for _, s in ipairs(only(true)) do
+		for _, c in ipairs(cases) do
+			H3.fight(s, "keys " .. c[1] .. (c[2].Pets and " two pets" or ""), c[1], c[2], function(tag, b, B)
+				local want = {}
+				for _, id in ipairs(c[3]) do
+					want[id] = true
+				end
+				local spots = TP.Spots({ Fight = true, Helpers = (c[2].Pets or 3) - 1, Cheer = want.CHEER, Back = want.BACK })
+				local list, bad = {}, {}
+				for _, id in ipairs({ "ATTACK", "DASH", "RUN", "H1", "H2", "CHEER", "BACK" }) do
+					local k = H3.key(id)
+					local on = k ~= nil and shown(k)
+					if on ~= (want[id] == true) then
+						bad[#bad + 1] = id .. (on and " shown" or " missing")
+					elseif on and k:FindFirstChild("Disc") then
+						local o, d = H3.off(k, spots[id])
+						local r, dr = rect(k), rect(k.Disc)
+						if o > 0.6 or d ~= spots[id].D or r.R - r.X < 44 or r.B - r.Y < 44 or scaleOf(k) ~= 1 or dr.X % 1 ~= 0 or dr.Y % 1 ~= 0 then
+							bad[#bad + 1] = fmt("%s %s, %.1f px off", id, show(r), o)
+						end
+						list[#list + 1] = { id, r }
+					end
+				end
+				T.check(#bad == 0, tag .. ": its keys on their places, 44 px to tap, on whole pixels", table.concat(bad, "; "))
+				if #list ~= #c[3] then
+					return
+				end
+				local J, stick = TP.Jump(), TP.Stick()
+				list[#list + 1] = { "jump", { X = J.X0, Y = J.Y0, R = J.X1, B = J.Y1 } }
+				list[#list + 1] = { "stick", { X = stick.X0, Y = stick.Y0, R = stick.X1, B = stick.Y1 } }
+				list[#list + 1] = { "band", { X = 0, Y = 0, R = s[1], B = 58 } }
+				local root = pg().NimbusBattle.Root
+				for _, path in ipairs({ "Team", "Enemies" }) do
+					local o = root:FindFirstChild(path)
+					if o and shown(o) and o.AbsoluteSize.X > 1 and o.AbsoluteSize.Y > 1 then
+						list[#list + 1] = { path, rect(o) }
+					end
+				end
+				local more = root.Enemies:FindFirstChild("More")
+				if more and shown(more) and not over(rect(more), rect(root.Enemies)) then
+					list[#list + 1] = { "+n more", rect(more) }
+				end
+				apart(tag, list)
+				local old = {}
+				for _, d in ipairs(root:GetDescendants()) do
+					local name = d.Name
+					if (name == "Helpers" or (d:IsA("TextButton") and ((name:find("Button$") and name ~= "LeaveButton") or name == "Swap" or name == "Portrait" or name == "Cheer" or name == "Retreat"))) and shown(d) then
+						old[#old + 1] = name
+					end
+				end
+				T.check(#old == 0, tag .. ": no stone keycap, helper cell, Swap or plank is left on the screen", table.concat(old, ","))
+				T.eq(#BC.KeyRects(), #c[3], tag .. ": KeyRects tells the tap squares")
+				if not c[2].Full then
+					return
+				end
+				local ring = pg().NimbusBattle.RingKeys
+				local most = 0
+				for _, id in ipairs(c[3]) do
+					most = math.max(most, #H3.key(id):GetDescendants())
+				end
+				local function many(n)
+					for i = 1, n do
+						if i % 10 == 0 then
+							b.Energy(i * 2 % 100)
+						end
+						B.cd.Dash = os.clock() + (i % 3)
+						B.cd.Element = os.clock() + (i % 4)
+						KC.advance(0.1)
+					end
+					return #ring:GetDescendants()
+				end
+				b.Energy(100) -- (the star)
+				b.Energy(20)
+				local before = many(12) -- (each number's label is made the first time it is needed)
+				local after = many(40)
+				T.check(most <= 170 and #H3.key("DASH"):GetDescendants() <= 100 and after == before, tag .. ": few parts a key, and a state builds none", fmt("most %d, DASH %d; %d -> %d", most, #H3.key("DASH"):GetDescendants(), before, after))
+				-- the real jump button turns up 20 px further right
+				local aside = gui("TouchGui")
+				if aside then
+					aside.Name = "TouchGuiAside"
+				end
+				local g, fr, jb = Instance.new("ScreenGui"), Instance.new("Frame"), Instance.new("ImageButton")
+				g.Name, g.IgnoreGuiInset = "TouchGui", true
+				fr.Name, fr.Size, fr.Parent = "TouchControlFrame", UDim2.fromScale(1, 1), g
+				jb.Name, jb.Position, jb.Size, jb.Parent = "JumpButton", UDim2.fromOffset(J.X0 + 20, J.Y0), UDim2.fromOffset(J.Size, J.Size), fr
+				local a0, r0, b0 = rect(H3.key("ATTACK")).X, rect(H3.key("RUN")).X, rect(H3.key("BACK")).X
+				g.Parent = pg()
+				KC.advance(1)
+				T.check(rect(H3.key("ATTACK")).X == a0 + 20 and rect(H3.key("RUN")).X == r0 + 20 and rect(H3.key("BACK")).X == b0, tag .. ": the ring goes with the real jump button, BACK stays", show(rect(H3.key("ATTACK"))))
+				jb.Position = UDim2.fromOffset(J.X0, J.Y0) -- (back: the last good place is kept)
+				KC.advance(1)
+				g:Destroy()
+				if aside then
+					aside.Name = "TouchGui"
+				end
+			end)
+		end
+	end
+	KC.flushErrors("hc_h3_keys_fight")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_h3_keys_do = guarded("hc_h3_keys_do", function()
+	local BC = client("Controllers/BattleController")
+	for _, s in ipairs({ SIZES[1], SIZES[4], SIZES[6], SIZES[8] }) do
+		H3.fight(s, "keys do", "Raid", {}, function(tag, b, B, Hud)
+			if not T.check(H3.key("ATTACK") ~= nil, tag .. ": the round keys are there") then
+				return
+			end
+			local slots = {}
+			for i, u in ipairs(Hud.Bench(B)) do
+				slots[i] = u.slot
+			end
+			local function is(got, want, what)
+				T.check(got == want, tag .. ": " .. what, "sent '" .. got .. "', wanted '" .. want .. "'")
+			end
+			local function tap(id)
+				return H3.sent(function()
+					local g = H3.finger(H3.key(id)).Down()
+					KC.advance(0.1)
+					g.Up()
+					KC.advance(0.1)
+				end)
+			end
+			b.Energy(10)
+			is(tap("ATTACK"), "Element", "a tap on ATTACK = the element")
+			is(tap("DASH"), "Dash", "DASH = the pet's dash")
+			is(tap("H1"), "Buff:" .. slots[1], "a tap on the first face = its buff")
+			is(tap("H2"), "Buff:" .. slots[2], "a tap on the second = its buff")
+			is(tap("CHEER"), "Cheer", "the heart = CHEER")
+			is(tap("BACK"), "Retreat", "a clean tap on BACK = out")
+			B.retreated = true
+			KC.advance(0.2)
+			is(tap("BACK"), "Engage", "stepped out, the same key goes back in")
+			B.retreated = false
+			KC.advance(0.2)
+			is(H3.sent(function()
+				local g = H3.finger(H3.key("H2")).Down()
+				KC.advance(0.7)
+				g.Up()
+				KC.advance(0.1)
+			end), "Swap:" .. slots[2], "a face held 0.5 s = the swap, no buff with it")
+			is(H3.sent(function()
+				H3.finger(H3.key("BACK")).Down().To(4, 16).Up()
+			end), "", "a thumb that lands on BACK and moves 16 px does nothing")
+			is(H3.sent(function()
+				H3.finger(H3.key("BACK")).Down().To(0, 60).Up()
+			end), "", "nor one that drags off it to walk")
+			is(H3.sent(function()
+				local g = H3.finger(H3.key("BACK"))
+				g.Input.UserInputState = Enum.UserInputState.Change
+				g.Down().Up()
+			end), "", "nor one that slides onto it from elsewhere")
+			b.Energy(shared("BattleCatalog").Fighter.SpecialMeterMax or 100)
+			is(tap("ATTACK"), "Element", "a full meter: a short tap is still the element")
+			is(H3.sent(function()
+				local g = H3.finger(H3.key("ATTACK")).Down()
+				KC.advance(0.5)
+				g.Up()
+				KC.advance(0.1)
+			end), "Special", "held 0.4 s = the special, once")
+			is(H3.sent(function()
+				H3.finger(H3.key("ATTACK")).Down().To(-80, 0)
+				KC.advance(0.6)
+			end), "", "a slide off it = nothing")
+			is(H3.sent(function()
+				local a = H3.finger(H3.key("ATTACK")).Down()
+				KC.advance(0.2)
+				H3.finger(H3.key("DASH")).Down().Up()
+				KC.advance(0.3)
+				a.Up()
+			end), "Dash,Special", "ATTACK held and DASH tapped beside it: both count")
+			local picks, real = 0, BC.ScreenPick
+			BC.ScreenPick = function(...)
+				picks = picks + 1
+				return real(...)
+			end
+			tap("H1")
+			BC.ScreenPick = real
+			T.eq(picks, 0, tag .. ": a tap on a key picks no enemy")
+			T.check(H3.key("ATTACK"):IsA("TextButton") and not H3.key("ATTACK").Parent.Active, tag .. ": the keys are buttons (Roblox keeps their finger off the camera and the stick), the sheet they lie on takes none")
+		end)
+	end
+	KC.flushErrors("hc_h3_keys_do")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_h3_keys_looks = guarded("hc_h3_keys_looks", function()
+	local SIGN = shared("Theme").Sign
+	local now = os.clock
+	for _, s in ipairs({ SIZES[1], SIZES[3], SIZES[6], SIZES[8] }) do
+		H3.fight(s, "keys looks", "Raid", {}, function(tag, b, B, Hud)
+			if not T.check(H3.key("ATTACK") ~= nil, tag .. ": the round keys are there") then
+				return
+			end
+			local f = B.units[B.fighterId]
+			local bench = Hud.Bench(B)
+			local function state(fn)
+				fn()
+				Hud.ringAt = 0
+				KC.advance(0.12)
+			end
+			local function ready()
+				B.cd.Element, B.cd.Dash, B.cd.Swap, B.cd.Cheer, B.cd.Retreat = 0, 0, 0, 0, 0
+				for i = 1, 4 do
+					B.cd.Buff[i] = 0
+				end
+				B.retreated, B.cheerUntil = false, nil
+			end
+			b.Energy(0)
+			state(ready)
+			for _, id in ipairs({ "ATTACK", "H1", "H2", "CHEER", "BACK" }) do
+				T.check(H3.look(id) == "ready" and H3.text(H3.key(id), "Count") == nil, tag .. ": " .. id .. " ready, no number", tostring(H3.look(id)))
+			end
+			T.check(shown(H3.key("H1").Disc:FindFirstChild("Mark")) and H3.key("H1").Disc:FindFirstChild("View") ~= nil, tag .. ": a face has the pet and the small swap mark")
+			state(function()
+				B.cd.Element = now() + B.cdLen.Element / 2 - 0.2
+				B.cd.Buff[bench[1].slot] = now() + 11.5
+				B.cd.Retreat = now() + 8
+				B.cd.Cheer = now() + 15
+			end)
+			local a = H3.key("ATTACK")
+			T.check(H3.look("ATTACK") == "wait" and tonumber(H3.text(a, "Count")) == math.ceil(B.cdLen.Element / 2 - 0.4) and a:GetAttribute("Lit") == 4 and H3.gold(a) > 0,
+				tag .. ": ATTACK waits: its seconds, half its edge gold", tostring(H3.text(a, "Count")) .. " / " .. tostring(a:GetAttribute("Lit")))
+			for _, c in ipairs({ { "H1", "12" }, { "BACK", "8" }, { "CHEER", "15" } }) do
+				local k = H3.key(c[1])
+				local n = H3.text(k, "Count")
+				if T.check(n == c[2] and H3.look(c[1]) == "wait", tag .. ": " .. c[1] .. " shows its seconds", tostring(n)) then
+					local l = k:FindFirstChild("Count", true)
+					whole(tag, l)
+					local w = SmokeCommon.RealWidth(l.Text, l.TextSize, l.Font, true) or 0
+					T.check(w <= k.Disc.AbsoluteSize.X - 6, tag .. ": " .. c[1] .. "'s number inside its disc", fmt("%.1f", w))
+				end
+			end
+			state(ready)
+			local last = -1
+			for _, m in ipairs({ 0, 25, 50, 90 }) do
+				b.Energy(m)
+				local h = a:GetAttribute("Meter") or 0
+				T.check(h % 2 == 0 and h > last and h <= a.Disc.AbsoluteSize.Y - 4, tag .. ": the energy at " .. m .. " %, in whole steps", fmt("%d px", h))
+				last = h
+			end
+			b.Energy(100)
+			state(function()
+				B.cd.Element = now() + 3
+			end)
+			local hold = a:FindFirstChild("HoldTag")
+			local wordW = SmokeCommon.RealWidth("HOLD", hold.Word.TextSize, hold.Word.Font, true) or 0
+			T.check(hold.AbsoluteSize.X - 4 >= wordW + 4, tag .. ": HOLD has air inside its tag", fmt("%.1f in %.0f", wordW, hold.AbsoluteSize.X))
+			T.check(H3.look("ATTACK") == "want" and shown(hold) and H3.text(a, "Count") == nil, tag .. ": a full meter lights ATTACK whatever the element's wait, HOLD over it", tostring(H3.look("ATTACK")))
+			whole(tag, hold:FindFirstChild("Word"))
+			local hr, rr = rect(hold), rect(H3.key("RUN").Disc)
+			T.check(not over(hr, rr) and hr.Y >= 58 and hr.X >= 0 and hr.R <= s[1] and hr.R - hr.X <= a.Disc.AbsoluteSize.X + 8, tag .. ": HOLD stands off RUN and on the screen", show(hr) .. " / " .. show(rr))
+			-- DASH now
+			B.cue, B.cd.Dash = "Dash", 0
+			local d, blinked, halo = H3.key("DASH"), {}, nil
+			for i = 0, 9 do
+				Hud.RingUpdate(B, i * 0.1, f)
+				halo = d.Disc:FindFirstChild("Halo") or halo
+				blinked[halo ~= nil and halo.Visible == true] = true
+			end
+			local solid = false
+			for _, c in ipairs(d.Disc:GetChildren()) do
+				solid = solid or (c.Name == "Px" and c.BackgroundColor3 == SIGN.Sky and c.BackgroundTransparency == 0)
+			end
+			T.check(d:GetAttribute("Look") == "want" and solid, tag .. ": a coming attack lights DASH in solid sky", tostring(d:GetAttribute("Look")))
+			T.check(blinked[true] == true and blinked[false] == true, tag .. ": its ring of light blinks")
+			local h = rect(halo)
+			T.check(h.X >= 0 and h.R <= s[1] and h.Y >= 58 and h.B < client("UI/TouchPad").Jump().Y0, tag .. ": the light stays on the screen and off the jump button", show(h))
+			B.cd.Dash = now() + 2
+			Hud.RingUpdate(B, now(), f)
+			T.eq(d:GetAttribute("Look"), "wait", tag .. ": a DASH that must wait never says 'now'")
+			b.Energy(0)
+			state(ready)
+			-- the swap's own wait
+			state(function()
+				B.cd.Swap = now() + 7
+			end)
+			local h2 = H3.key("H2")
+			T.check(h2.Disc.Mark.BackgroundColor3 == SIGN.NavyLip and H3.look("H2") == "ready", tag .. ": while no swap can be made the mark is grey, the buff stays ready")
+			local shakes = h2:GetAttribute("Shakes") or 0
+			local g = H3.finger(h2).Down()
+			KC.advance(0.35)
+			T.check((h2:GetAttribute("Lit") or 0) >= 1, tag .. ": a held face's edge runs round")
+			KC.advance(0.3)
+			local said, look = H3.text(h2, "Count"), H3.look("H2")
+			g.Up()
+			T.check(said == "7" and look == "wait" and h2:GetAttribute("Shakes") == shakes + 1, tag .. ": held then, it shakes and says the swap's own seconds", tostring(said) .. " / " .. tostring(look))
+			KC.advance(1.2)
+			T.eq(H3.text(h2, "Count"), nil, tag .. ": for a moment")
+			bench[1].hp = 0
+			Hud.RingUpdate(B, now(), f)
+			T.check(H3.look("H1") == "ko" and H3.text(H3.key("H1"), "Count") == "KO", tag .. ": a helper that is down says KO", tostring(H3.look("H1")))
+			state(function()
+				B.cheerUntil = now() + 5
+				B.retreated = true
+			end)
+			T.eq(H3.look("CHEER"), "on", tag .. ": CHEER glows gold while it works")
+			T.eq(H3.look("BACK"), "want", tag .. ": stepped out, BACK is the red FIGHT key")
+			state(ready)
+			T.eq(H3.look("BACK"), "ready", tag .. ": and quiet again")
+			local n = d:GetAttribute("Shakes") or 0
+			B.cd.Dash = now() + 2
+			H3.finger(d).Down().Up()
+			local red = false
+			for _, c in ipairs(d.Disc:GetChildren()) do
+				red = red or (c.Name == "PxRing" and c.BackgroundColor3 == SIGN.Red)
+			end
+			T.check(red and d:GetAttribute("Shakes") == n + 1, tag .. ": a press that must wait shakes the key, its edge red")
+			KC.advance(0.6)
+		end)
+	end
+	KC.flushErrors("hc_h3_keys_looks")
+end)
+
+----------------------------------------------------------------------------------------------------
+-- the PC world, a raid with both helpers: x, y, w, h (screen px) before the ring was built (6e23c2a5)
+H3.PC = {
+	["1280x720"] = { Fighter = "88,68 282x105", Helper1 = "88,188 98x141", Helper2 = "194,188 98x141", Cheer = "647,615 120x35", Retreat = "513,615 120x35", SpecialButton = "1186,603 70x70", TargetButton = "1114,619 51x51", ElementButton = "1195,504 51x51", DashButton = "1114,530 51x51", Row1 = "1030,125 240x35", Row2 = "1030,172 240x35" },
+	["1920x1080"] = { Fighter = "107,70 352x131", Helper1 = "107,219 122x172", Helper2 = "237,219 122x172", Cheer = "967,950 150x44", Retreat = "803,950 150x44", SpecialButton = "1802,938 88x88", TargetButton = "1712,958 64x64", ElementButton = "1814,822 64x64", DashButton = "1712,846 64x64", Row1 = "1608,136 300x44", Row2 = "1608,193 300x44" },
+}
+S.hc_h3_keys_pc = guarded("hc_h3_keys_pc", function()
+	for _, s in ipairs(only(false)) do
+		H3.fight(s, "keys pc", "Raid", { Full = true }, function(tag)
+			local root, bad = pg().NimbusBattle.Root, {}
+			for name, want in pairs(H3.PC[s[1] .. "x" .. s[2]]) do
+				local o = root:FindFirstChild(name, true)
+				local r = o and shown(o) and rect(o)
+				local got = r and fmt("%.0f,%.0f %.0fx%.0f", r.X, r.Y, r.R - r.X, r.B - r.Y) or "gone"
+				if got ~= want then
+					bad[#bad + 1] = name .. " " .. got .. ", was " .. want
+				end
+			end
+			T.check(#bad == 0, tag .. ": a PC's keys, helpers, Cheer up! and Retreat stand where they stood", table.concat(bad, "; "))
+			local ring = pg().NimbusBattle:FindFirstChild("RingKeys") -- (an earlier list's phone may have built it in this world)
+			T.check(ring == nil or not ring.Visible, tag .. ": no round key on a PC")
+			local swap = root:FindFirstChild("Swap", true)
+			T.check(swap ~= nil and shown(swap) and shown(root:FindFirstChild("SpecialButton", true):FindFirstChild("Caption")), tag .. ": its Swap keys and the keys' names stay")
+		end)
+	end
+	KC.flushErrors("hc_h3_keys_pc")
 end)
 
 return S

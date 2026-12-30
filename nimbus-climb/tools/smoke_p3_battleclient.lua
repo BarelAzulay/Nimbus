@@ -969,13 +969,13 @@ S.client_p3battle_mobile = guarded("client_p3battle_mobile", function()
 	d:run(1.5, 30)
 	local b = BC.GetBattle()
 	T.check(b and b.Layout == "Compact", "phone: the compact battle HUD", b and b.Layout or "nil")
-	-- (kit-b Pitch 2 item 1b, option C "Three buttons", the owner's pick 2026-11-20: a touch screen has MOVE (the ELEMENT key,
-	-- which also holds the special) and DASH here, RUN in MobileControls; no SPECIAL / TARGET key, TARGET is automatic)
+	-- (hc-hud3, owner decision 89: were stone keys of 48 px and more) the attack and DASH are round keys of the ring, 44 px or more
+	-- to tap; no SPECIAL / TARGET key
 	local tiny = nil
-	for _, k in ipairs({ "Element", "Dash" }) do
-		local btn = find("Root.Commands." .. k .. "Button")
+	for k, px in pairs({ ElementButton = 56, DashButton = 44 }) do
+		local btn = find("RingKeys." .. k)
 		local r = btn and shown(btn) and screenRect(btn)
-		if not r or (r.x1 - r.x0) < 48 or (r.y1 - r.y0) < 48 then
+		if not r or (r.x1 - r.x0) < px or (r.y1 - r.y0) < px then
 			tiny = k .. " " .. (r and (fmt(r.x1 - r.x0, 0) .. "x" .. fmt(r.y1 - r.y0, 0)) or "missing")
 		end
 	end
@@ -985,7 +985,7 @@ S.client_p3battle_mobile = guarded("client_p3battle_mobile", function()
 			tiny = k .. " shown on touch"
 		end
 	end
-	T.check(tiny == nil, "phone: MOVE (ELEMENT) / DASH are touch-sized (>= 48 px on the screen), no SPECIAL / TARGET key", tostring(tiny))
+	T.check(tiny == nil, "phone: ATTACK and DASH are touch-sized, no SPECIAL / TARGET key", tostring(tiny))
 	-- every battle text >= 14 px on the screen
 	local scale = find("Root.ReadScale")
 	local f = scale and scale.Scale or 1
@@ -1028,20 +1028,25 @@ S.client_p3battle_mobile = guarded("client_p3battle_mobile", function()
 		end
 	end
 	T.check(#centred == 0, "phone: nothing of the battle HUD in the screen centre", KC.describeCentred(centred))
-	-- a tap on SPECIAL (full meter) casts my fighter's special
+	-- a full meter: ATTACK held casts my fighter's special
 	local fighter = d:fighter()
 	if fighter then
 		fighter.meter = 100
 	end
 	d:step(30)
 	d:step(30)
-	local special = find("Root.Commands.SpecialButton")
+	-- (hc-hud3, owner decision 89: a touch screen has no SPECIAL key; ATTACK with a full meter, held 0.4 s, fires it)
+	local special = find("RingKeys.ElementButton")
 	local idx = #Mock.RemoteLog
 	if special then
-		Mock.Click(special)
+		local finger = Mock.NewInput("Unknown", "Touch", "Begin", { Position = Vector3.new(special.AbsolutePosition.X + 20, special.AbsolutePosition.Y + 20, 0) })
+		Mock.FireSignal(special, "InputBegan", finger, false)
+		KC.advance(0.6)
+		finger.UserInputState = Enum.UserInputState.End
+		Mock.FireSignal(special, "InputEnded", finger, false)
 	end
 	local cmds = commandsSince(idx)
-	T.check(#cmds == 1 and cmds[1].action == "Special", "phone: tapping SPECIAL casts the fighter's special")
+	T.check(#cmds == 1 and cmds[1].action == "Special", "phone: holding ATTACK casts the fighter's special")
 	d:finish({ Mode = "Dungeon", Outcome = "Loss", Won = false, Spectator = false, Reason = "Wipe", Rewards = { Dungeon = true, Cash = 0, Xp = 0, Extra = {} } })
 	step(2)
 	local res = find("Root.ResultCard")

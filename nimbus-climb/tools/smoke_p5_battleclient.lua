@@ -1156,28 +1156,21 @@ function H.phoneChecks(BC, label)
 		end
 	end
 	T.check(bad == nil, label .. ": nothing of the HUD in the centre 40% of the width", tostring(bad) .. where)
-	-- the action buttons: >= 60 design px, on the screen. (kit-b Pitch 2 item 1b, option C "Three buttons", the owner's pick
-	-- 2026-11-20: the four-key phone cluster is gone; a touch screen has MOVE (the ELEMENT key, which also holds the special)
-	-- and DASH here, RUN in MobileControls, no SPECIAL / TARGET key: keys_three_buttons checks the rest)
+	-- (hc-hud3, owner decision 89: were square keys of 60 design px and more) the attack and DASH are round keys of the ring, a thumb's
+	-- 44 px or more, on the screen; no stone key on touch
 	local small = nil
-	for _, kind in ipairs({ "Element", "Dash" }) do
-		local btn = H.find("Root.Commands." .. kind .. "Button")
-		if not (btn and H.shown(btn)) then
-			small = kind .. " missing"
-		else
-			local r = H.rect(btn)
-			if btn.Size.X.Offset < 60 or r.x0 < 0 or r.x1 > W + 1 or r.y0 < 0 or r.y1 > Hh + 1 then
-				small = kind .. " " .. btn.Size.X.Offset .. " " .. H.rectText(r)
-			end
+	for kind, px in pairs({ ElementButton = 56, DashButton = 44 }) do
+		local btn = H.find("RingKeys." .. kind)
+		local r = btn and H.shown(btn) and H.rect(btn)
+		if not r or r.x1 - r.x0 < px or r.x0 < 0 or r.x1 > W + 1 or r.y0 < 0 or r.y1 > Hh + 1 then
+			small = kind .. " " .. (r and H.rectText(r) or "missing")
 		end
 	end
-	for _, kind in ipairs({ "Target", "Special" }) do
-		local btn = H.find("Root.Commands." .. kind .. "Button")
-		if btn and H.shown(btn) then
-			small = kind .. " shown on touch"
-		end
+	local cmd = H.find("Root.Commands")
+	if cmd and H.shown(cmd) then
+		small = "the stone keys show"
 	end
-	T.check(small == nil, label .. ": MOVE (ELEMENT) / DASH >= 60 design px and on the screen, no SPECIAL / TARGET key", tostring(small))
+	T.check(small == nil, label .. ": ATTACK and DASH a thumb's size and on the screen, no stone key", tostring(small))
 	-- every text >= 14 px on the screen
 	local scale = H.find("Root.ReadScale")
 	local f = scale and scale.Scale or 1
@@ -1192,7 +1185,7 @@ function H.phoneChecks(BC, label)
 	T.check(b and b.MenuHidden == true, label .. ": the menu column is hidden while fighting")
 	-- no HUD part over another GUI's button (RUN, menu, hotbar, vitals...)
 	local mine = {}
-	for _, path in ipairs({ "Root.Team.Fighter", "Root.Team.Helpers", "Root.Enemies", "Root.TopCard", "Root.Commands.TargetButton", "Root.Commands.ElementButton", "Root.Commands.SpecialButton", "Root.Commands.DashButton" }) do
+	for _, path in ipairs({ "Root.Team.Fighter", "Root.Team.Helpers", "Root.Enemies", "Root.TopCard", "RingKeys.ElementButton", "RingKeys.DashButton", "RingKeys.Helper1", "RingKeys.Helper2", "RingKeys.Cheer" }) do
 		local o = H.find(path)
 		if o and H.shown(o) then
 			mine[#mine + 1] = { path, H.rect(o) }
@@ -1424,10 +1417,14 @@ S.client_p5battle_short = guarded("client_p5battle_short", function()
 						T.check(rows >= 1, tag .. "the enemy list keeps a row", tostring(en and H.shown(en)))
 					end
 					local bad = {}
-					for _, kind in ipairs({ "Target", "Element", "Special", "Dash" }) do
-						local b = H.find("Root.Commands." .. kind .. "Button")
+					-- (hc-hud3, owner decision 89: a touch screen's round keys; the helpers' Swap keys went, a face is held to swap)
+					for _, kind in ipairs({ "ElementButton", "DashButton", "Helper1", "Helper2", "Cheer", "Retreat" }) do
+						local b = H.find("RingKeys." .. kind)
 						if b and H.shown(b) then
 							local r = H.rect(b)
+							if r.x1 - r.x0 < 43.5 or r.y1 - r.y0 < 43.5 then
+								bad[#bad + 1] = kind .. " under 44 px " .. H.rectText(r)
+							end
 							for _, p in ipairs(list) do
 								if H.overlap(r, p[2]) then
 									bad[#bad + 1] = kind .. " " .. H.rectText(r) .. " on " .. p[1] .. " " .. H.rectText(p[2])
@@ -1444,52 +1441,7 @@ S.client_p5battle_short = guarded("client_p5battle_short", function()
 							end
 						end
 					end
-					T.check(#bad == 0, tag .. "no key on the HUD's cards, the cards clear of each other", table.concat(bad, "; "))
-					-- (P2 fix A look review r1, major 6: SWAP was 24 px tall) each helper's SWAP is a thumb's 44 screen px each
-					-- way, the block or its clear hit pad (HitFor = "Swap") over it; a pad reaches no other button (a portrait, an
-					-- enemy row, the other SWAP, a key)
-					local small, taps = {}, {}
-					for _, path in ipairs({ "Root.Team.Helpers.Helper1.Disc.Portrait", "Root.Team.Helpers.Helper2.Disc.Portrait", "Root.Commands.TargetButton",
-						"Root.Commands.ElementButton", "Root.Commands.SpecialButton", "Root.Commands.DashButton", "Root.Cheer", "Root.Retreat" }) do
-						local o = H.find(path)
-						if o and H.shown(o) then
-							taps[#taps + 1] = { path, H.rect(o) }
-						end
-					end
-					for _, row in ipairs(en and en:GetChildren() or {}) do
-						if row:IsA("GuiButton") and H.shown(row) then
-							taps[#taps + 1] = { "Root.Enemies." .. row.Name, H.rect(row) }
-						end
-					end
-					local pads = {}
-					for i = 1, 2 do
-						local swap = H.find("Root.Team.Helpers.Helper" .. i .. ".Swap")
-						if swap and H.shown(swap) then
-							local r = H.rect(swap)
-							local pad = swap.Parent:FindFirstChild("SwapHit") or swap:FindFirstChild("SwapHit")
-							local pr = pad and H.shown(pad) and pad:GetAttribute("HitFor") == "Swap" and H.rect(pad)
-							local big = function(q)
-								return q.x1 - q.x0 >= 43.5 and q.y1 - q.y0 >= 43.5
-							end
-							local area = big(r) and r or (pr and big(pr) and pr.x0 <= r.x0 + 0.5 and pr.x1 >= r.x1 - 0.5 and pr.y0 <= r.y0 + 0.5 and pr.y1 >= r.y1 - 0.5 and pr)
-							if not area then
-								small[#small + 1] = string.format("Swap%d %s%s", i, H.rectText(r), pr and (" pad " .. H.rectText(pr)) or " no pad")
-							else
-								for _, t in ipairs(taps) do
-									if H.overlap(area, t[2]) then
-										small[#small + 1] = string.format("Swap%d's 44 px %s on %s %s", i, H.rectText(area), t[1], H.rectText(t[2]))
-									end
-								end
-								for _, other in ipairs(pads) do
-									if H.overlap(area, other) then
-										small[#small + 1] = string.format("Swap%d's 44 px %s on the other's", i, H.rectText(area))
-									end
-								end
-								pads[#pads + 1] = area
-							end
-						end
-					end
-					T.check(#small == 0, tag .. "each SWAP a thumb's 44 px, clear of the other buttons", table.concat(small, "; "))
+					T.check(#bad == 0, tag .. "every key a thumb's 44 px, none on the HUD's cards, the cards clear of each other", table.concat(bad, "; "))
 					H.cleanup(BC, d)
 				end
 			end

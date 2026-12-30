@@ -11852,12 +11852,10 @@ local function clientScenarios()
 		LKC.flushErrors("vitals_dash_key")
 	end)
 
-	-- (U9-8; the owner's look bar) the touch RUN and DASH (were round see-through buttons with a dark cooldown overlay and a
-	-- rotating shake): square kit B keycaps in the layout's boxes. DASH: the sky face on its SkyLip lip, the pixel dash over
-	-- its caption; RUN: the stone tile with the pixel bolt, gold while running is on. A press sinks the face onto its lip;
-	-- while the dash cools down DASH stays sunk (the well face) with a sky charge rising from the bottom in whole px, its
-	-- caption still dark; with too little stamina it is the Off key. A refused press flashes the edge red and shakes the face
-	-- sideways in whole px (nothing rotates). The taps themselves are client_mobile's
+	-- (hc-hud3, owner decision 89: were U9-8's square stone keycaps with a word) the touch RUN and DASH are round pixel keys
+	-- (client/UI/RoundKey; their places, looks and words: smoke_hc_hud3.lua hc_h3_keys_walk). Here what a real walk does to them: a
+	-- press steps the picture down, RUN is gold while running, a dash cools down on DASH's edge, too little stamina = the faint Off
+	-- key, a refused RUN flashes its edge red and shakes in whole px. Nothing is round by a corner, a gradient or a turn
 	S.obby_keys_mobile = guarded("obby_keys_mobile", function()
 		local Theme = LoadingH.shared("Theme")
 		local Config = LoadingH.shared("Config")
@@ -11868,98 +11866,73 @@ local function clientScenarios()
 		if not T.check(mobile ~= nil and mobile.Enabled, "keys (phone): the touch controls are on screen (precondition)") then
 			return
 		end
-		local dash, run = mobile:FindFirstChild("DashButton", true), mobile:FindFirstChild("RunButton", true)
-		if not T.check(dash ~= nil and run ~= nil, "keys (phone): DASH and RUN exist") then
-			return
+		local function key(name)
+			return mobile:FindFirstChild(name)
 		end
-		local function whole(v)
-			return math.abs(v - math.floor(v + 0.5)) < 0.01
-		end
-		local function parts(b)
-			local block = b:FindFirstChild("Block")
-			return block, block and block:FindFirstChild("Lip"), block and block:FindFirstChild("Charge"), block and block:FindFirstChild("Icon"),
-				block and block:FindFirstChild("Label"), block and block:FindFirstChild("SignEdge")
-		end
-		local function flat(b)
-			local bad = {}
-			for _, d in ipairs(b:GetDescendants()) do
-				if d:IsA("UIGradient") or (d:IsA("UICorner") and (d.CornerRadius.Scale > 0 or d.CornerRadius.Offset > 0)) or (d:IsA("GuiObject") and d.Rotation ~= 0) then
-					bad[#bad + 1] = d.Name .. ":" .. d.ClassName
+		local function icon(b)
+			for _, d in ipairs(b.Disc:GetChildren()) do
+				if d:GetAttribute("PixelIcon") then
+					return d
 				end
 			end
-			if b:FindFirstChildOfClass("UICorner") or b.Rotation ~= 0 then
-				bad[#bad + 1] = b.Name
-			end
-			return #bad == 0, table.concat(bad, ", ")
+			return nil
 		end
-		local function hum()
-			return LKC.hum()
+		local function edge(b, color)
+			for _, d in ipairs(b.Disc:GetChildren()) do
+				if d.Name == "PxRing" and sameColor(d.BackgroundColor3, color) then
+					return true
+				end
+			end
+			return false
+		end
+		local function move(on)
+			local h = LKC.hum()
+			if h then
+				h.MoveDirection = Vector3.new(0, 0, on and -1 or 0)
+			end
 		end
 		for _, size in ipairs({ { 844, 390 }, { 390, 844 } }) do
 			Mock.SetViewport(size[1], size[2])
 			LKC.advance(1)
 			local tag = fmt("keys %dx%d", size[1], size[2])
-			for _, spec in ipairs({ { dash, "DASH", "dash", Sign.Sky, Sign.SkyLip }, { run, "RUN", "bolt", Sign.Tile, Sign.StoneLip } }) do
-				local b = spec[1]
-				local block, lip, _, icon, label, edge = parts(b)
-				local okFlat, why = flat(b)
-				T.check(block ~= nil and lip ~= nil and icon ~= nil and label ~= nil and edge ~= nil and b.BackgroundTransparency >= 0.99 and okFlat,
-					tag .. ": " .. spec[2] .. " is a square kit B keycap (a face in a wood edge on its lip; no corner, gradient or rotation)", why)
-				if block and lip and icon and label and edge then
-					T.check(sameColor(block.BackgroundColor3, spec[4]) and block.BackgroundTransparency == 0 and sameColor(lip.BackgroundColor3, spec[5]) and lip.AbsoluteSize.Y >= 4.5
-						and block.Position.Y.Offset == 0 and sameColor(edge.Color, Sign.Wood),
-						tag .. ": " .. spec[2] .. " at rest: its role's face raised on its lip", fmt("face %s, lip %s %.0f px", hex(block.BackgroundColor3), hex(lip.BackgroundColor3), lip.AbsoluteSize.Y))
-					local ir, lr, br, pr = U8.rect(icon), U8.rect(label), U8.rect(block), U8.rect(lip)
-					T.check(icon:GetAttribute("PixelIcon") == spec[3] and U8.shown(icon) and tostring(label.Text) == spec[2] and Theme.FontOf(label) == Theme.Fonts.Heading
-						and ir.B <= lr.Y + 0.5 and ir.Y >= br.Y and lr.B <= pr.Y + 0.5 and ir.X >= br.X and ir.R <= br.R,
-						tag .. ": " .. spec[2] .. ": the pixel " .. spec[3] .. " over its caption (FredokaOne), both on the face above the lip")
-				end
-			end
-			-- a press sinks RUN onto its lip; let go, it rises gold (running is on); tap again: back to the tile
-			local block, lip = parts(run)
-			local dBlock0, dLip0, charge0, _, dLabel0 = parts(dash)
-			if not T.check(block ~= nil and lip ~= nil and dBlock0 ~= nil and dLip0 ~= nil and charge0 ~= nil and dLabel0 ~= nil, tag .. ": the keycaps' parts (for the press checks)") then
+			local dash, run = key("DashButton"), key("RunButton")
+			if not T.check(dash ~= nil and run ~= nil and dash:GetAttribute("Round") and run:GetAttribute("Round"), tag .. ": DASH and RUN are round keys") then
 				return
 			end
-			Mock.FireSignal(run, "InputBegan", Mock.NewInput("Unknown", "Touch", "Begin"), false)
+			for name, b in pairs({ dash = dash, bolt = run }) do
+				local bad = {}
+				for _, d in ipairs(b:GetDescendants()) do
+					if d:IsA("UIGradient") or d:IsA("UICorner") or d:IsA("UIScale") or (d:IsA("GuiObject") and d.Rotation ~= 0) then
+						bad[#bad + 1] = d.Name
+					end
+				end
+				T.check(#bad == 0 and icon(b) ~= nil and icon(b):GetAttribute("PixelIcon") == name and edge(b, Sign.Wood), tag .. ": the pixel " .. name .. " in a wood edge, hard pixels only", table.concat(bad, ","))
+			end
+			local rest = icon(run).Position.Y.Offset
+			local finger = Mock.NewInput("Unknown", "Touch", "Begin")
+			Mock.FireSignal(run, "InputBegan", finger, false)
 			LKC.advance(0.05)
-			T.check(block.Position.Y.Offset >= 2 and lip.AbsoluteSize.Y <= 3 and math.abs(U8.rect(block).B - U8.rect(run).B) < 0.5,
-				tag .. ": a press sinks RUN onto its lip (the bottom kept)", fmt("down %d, lip %.0f", block.Position.Y.Offset, lip.AbsoluteSize.Y))
-			Mock.FireSignal(run, "InputEnded", Mock.NewInput("Unknown", "Touch", "End"), false)
+			T.check(icon(run).Position.Y.Offset == rest + 2, tag .. ": a press steps RUN's picture down 2 px")
+			Mock.FireSignal(run, "InputEnded", finger, false)
 			LKC.advance(0.3)
-			T.check(block.Position.Y.Offset == 0 and sameColor(block.BackgroundColor3, Sign.Gold) and sameColor(lip.BackgroundColor3, Sign.GoldLip),
-				tag .. ": let go, RUN rises gold: running is on", hex(block.BackgroundColor3))
+			T.check(icon(run).Position.Y.Offset == rest and run:GetAttribute("Look") == "on", tag .. ": let go, RUN is gold: running is on", tostring(run:GetAttribute("Look")))
 			Mock.Click(run)
 			LKC.advance(0.3)
-			T.check(sameColor(block.BackgroundColor3, Sign.Tile), tag .. ": tapped again, RUN is the tile again")
-			-- a dash: DASH stays sunk while it cools down, the sky charge rising in whole px, its caption still dark
-			local dBlock, dLip, charge, _, dLabel = parts(dash)
-			if hum() then
-				hum().MoveDirection = Vector3.new(0, 0, -1)
-			end
+			T.check(run:GetAttribute("Look") == "ready", tag .. ": tapped again, RUN is quiet again")
+			move(true)
 			Mock.Click(dash)
 			LKC.advance(0.45)
-			if hum() then
-				hum().MoveDirection = Vector3.new(0, 0, 0)
-			end
+			move(false)
 			local cd = MC and MC.GetDashCooldownFraction and MC.GetDashCooldownFraction() or -1
 			T.check(cd > 0.2 and cd < 0.95, tag .. ": the dash is cooling down (precondition)", fmt("%.2f", cd))
-			local faceH = dBlock.AbsoluteSize.Y - dLip.AbsoluteSize.Y
-			T.check(dBlock.Position.Y.Offset >= 2 and sameColor(dBlock.BackgroundColor3, Sign.Well) and U8.shown(charge) and sameColor(charge.BackgroundColor3, Sign.Sky)
-				and math.abs(charge.AbsoluteSize.Y - (1 - cd) * faceH) <= 4.5 and whole(charge.AbsoluteSize.Y) and math.abs(U8.rect(charge).B - (U8.rect(dBlock).B - dLip.AbsoluteSize.Y)) < 0.5,
-				tag .. ": cooling: DASH sunk, the well face, the sky charge rising from the bottom in whole px",
-				fmt("down %d, face %s, charge %.1f of %.1f (want %.1f)", dBlock.Position.Y.Offset, hex(dBlock.BackgroundColor3), charge.AbsoluteSize.Y, faceH, (1 - cd) * faceH))
-			T.check(sameColor(dLabel.TextColor3, Sign.Text) and dLabel.TextTransparency < 0.01, tag .. ": ...its caption still dark and solid (it reads on the charge)")
-			local okFlat, why = flat(dash)
-			T.check(okFlat, tag .. ": still flat while it cools down", why)
+			local lit = dash:GetAttribute("Lit") or -1
+			T.check(dash:GetAttribute("Look") == "wait" and math.abs(lit - (1 - cd) * 8) <= 1, tag .. ": cooling: DASH dims and its edge fills up again", fmt("%d of 8 at %.2f", lit, cd))
 			LKC.advance(2)
-			T.check(dBlock.Position.Y.Offset == 0 and sameColor(dBlock.BackgroundColor3, Sign.Sky) and not U8.shown(charge), tag .. ": ready again: DASH rises, the sky face")
-			-- run dry: DASH is the Off key; a RUN tap is refused: a red edge, a whole-px shake, nothing rotates
+			T.check(dash:GetAttribute("Look") == "ready", tag .. ": ready again")
+			-- run dry: DASH is the Off key; a RUN tap is refused
 			if size[1] == 844 then
 				Mock.Click(run)
-				if hum() then
-					hum().MoveDirection = Vector3.new(0, 0, -1)
-				end
+				move(true)
 				for _ = 1, 420 do
 					LKC.advance(1 / 30)
 					local v = lp:GetAttribute(Config.Attr.Stamina)
@@ -11968,31 +11941,21 @@ local function clientScenarios()
 					end
 				end
 				LKC.advance(0.2)
-				T.check(dBlock.Position.Y.Offset >= 2 and sameColor(dBlock.BackgroundColor3, Sign.Well) and sameColor(dLip.BackgroundColor3, Sign.Well) and not U8.shown(charge)
-					and sameColor(dLabel.TextColor3, Sign.TextMuted),
-					tag .. ": out of stamina: DASH is the sunk Off key (the well face and lip, the muted caption)",
-					fmt("stamina %s, face %s", tostring(lp:GetAttribute(Config.Attr.Stamina)), hex(dBlock.BackgroundColor3)))
-				local edge = select(6, parts(run))
+				T.check(dash:GetAttribute("Look") == "off", tag .. ": out of stamina: DASH is the faint Off key", fmt("stamina %s, %s", tostring(lp:GetAttribute(Config.Attr.Stamina)), tostring(dash:GetAttribute("Look"))))
+				local x0 = run.Disc.Position.X.Offset
 				Mock.Click(run)
-				local moved, halfPx, turned, red = 0, 0, 0, false
+				local moved, halfPx, red = 0, 0, false
 				for _ = 1, 12 do
 					LKC.advance(1 / 30)
-					moved = math.max(moved, math.abs(block.Position.X.Offset))
-					if not whole(block.Position.X.Offset) then
-						halfPx = halfPx + 1
-					end
-					if run.Rotation ~= 0 or block.Rotation ~= 0 then
-						turned = turned + 1
-					end
-					red = red or (edge.Color.R > edge.Color.G + 0.25)
+					local x = run.Disc.Position.X.Offset
+					moved = math.max(moved, math.abs(x - x0))
+					halfPx = halfPx + ((x % 1 ~= 0) and 1 or 0)
+					red = red or edge(run, Sign.Red)
 				end
-				T.check(red and moved >= 1 and halfPx == 0 and turned == 0, tag .. ": a refused RUN tap flashes the edge red and shakes the face in whole px (nothing rotates)",
-					fmt("red %s, moved %.1f, half px %d, turned %d", tostring(red), moved, halfPx, turned))
+				T.check(red and moved >= 1 and halfPx == 0, tag .. ": a refused RUN tap flashes the edge red and shakes in whole px", fmt("red %s, moved %.1f, half px %d", tostring(red), moved, halfPx))
 				LKC.advance(0.8)
-				T.check(block.Position.X.Offset == 0 and sameColor(edge.Color, Sign.Wood), tag .. ": ...then it settles, the wood edge back")
-				if hum() then
-					hum().MoveDirection = Vector3.new(0, 0, 0)
-				end
+				T.check(run.Disc.Position.X.Offset == x0 and edge(run, Sign.Wood), tag .. ": ...then it settles, the wood edge back")
+				move(false)
 				LKC.advance(5)
 			end
 		end

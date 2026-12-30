@@ -7,7 +7,7 @@
 It dumps the REAL client (tools/render_gui.py's dump: tools/dump_gui.lua in the Roblox mock, the real font metrics, a
 touch device when the screen's short side is <= 500 px) for every size x scenario below, the same data the look
 reviews render, and fails on:
-  overlap   any two of: the keys (MOVE / DASH / RUN on a phone, every Commands key on a PC), CHEER, BACK, the top card
+  overlap   any two of: the keys (the round ones on a phone, every Commands key on a PC), CHEER, BACK, the top card
             (with its Leave), the enemy list's rows, the fighter card, each helper (its cell and Swap), the vitals card
             (with its name tab), the dungeon run chip, the result card (the battle's and the dungeon's End card), the
             card between two ring rounds, the currency strip, the fight strip (held calls TOASTFIGHT: a short landscape phone's
@@ -18,8 +18,7 @@ reviews render, and fails on:
             row's gold target bracket), children past their parent (a helper's Lv tag, the hearts' pixel art), images,
             the text block, the drawn hard shadow (FinishShadow), each cut by its clipping ancestors;
   edge      one of them past the screen's edge;
-  key       a phone key (MOVE / DASH / RUN / CHEER / BACK) under 44 px on a side; CHEER / BACK / the run chip under 40 px
-            from MOVE / DASH / RUN; the run chip's Leave under 44 px (its LeaveHit pad), or that pad on another part;
+  key       a phone key's tap square under 44 px on a side; BACK / the run chip under 40 px from the other keys; the run chip's Leave under 44 px (its LeaveHit pad), or that pad on another part;
   gap       (phone) the enemy list under 8 px from the fighter card or the top card (MIN_GAP under a line in Roblox's band),
             shadows counted;
   fighter   the fighter card's own parts (name, Lv, element badge, evo stars, HP, ENERGY, hearts) under PART_GAP (1) px
@@ -94,7 +93,7 @@ SCENARIO_SIZES = {"battle:ring:next8": [(375, 667), (384, 640), (393, 852), (412
                   "battle:ring:next10:bossk": [(812, 375)], "battle:ring:next10:bossk0": [(812, 375)]}
 
 B = "NimbusBattle.Root."
-PHONE_KEYS = ("MOVE", "DASH", "RUN")
+PHONE_KEYS = ("ATTACK", "DASH", "RUN", "FACE:Helper1", "FACE:Helper2", "CHEER")
 # (keys look r4) the air between two parts' inks, screen px: the cards and keys (the mock-ups 01b C / 06 A keep 5-6 px
 # between neighbouring cards; 2 px read as glued), the run chip's from every neighbour, the fighter card's own parts
 MIN_GAP = 4.0
@@ -104,17 +103,18 @@ CARD_TEXT_IN = 2.0  # (Fable gate round 2) the between-round card's rows: text i
 # the cards and keys, by group: (group, path regex). A node matched by a group's regex joins that group's boxes; the
 # first group that matches wins. The keys' NamePlate / HoldTag ride with their key.
 GROUPS = [
-    ("MOVE", r"^NimbusBattle\.Root\.Commands\.ElementButton$"),
-    ("MOVE", r"^NimbusBattle\.Root\.Commands\.ElementButton\.(HoldTag|NamePlate)$"),
-    ("DASH", r"^NimbusBattle\.Root\.Commands\.DashButton$"),
-    ("DASH", r"^NimbusBattle\.Root\.Commands\.DashButton\.NamePlate$"),
-    ("DASH", r"^MobileControls\.DashButton$"),
-    ("RUN", r"^MobileControls\.RunButton$"),
+    # (hc-hud3, owner decision 89) a touch screen's round keys, by their drawn disc (the tap squares lie 2 px apart by design)
+    ("ATTACK", r"^NimbusBattle\.RingKeys\.ElementButton\.(Disc|HoldTag)$"),
+    ("DASH", r"^NimbusBattle\.RingKeys\.DashButton\.Disc$"),
+    ("FACE:{1}", r"^NimbusBattle\.RingKeys\.(Helper\d)\.Disc$"),
+    ("CHEER", r"^NimbusBattle\.RingKeys\.Cheer\.Disc$"),
+    ("BACK", r"^NimbusBattle\.RingKeys\.Retreat\.Disc$"),
+    ("DASH", r"^MobileControls\.DashButton\.Disc$"),
+    ("RUN", r"^MobileControls\.RunButton\.Disc$"),
     ("KEY:{1}", r"^NimbusBattle\.Root\.Commands\.(\w+Button)$"),
     # (a PC key's name tag hangs under its key: two keys' tags must not run into each other either; the render showed
     # SPECIAL's "MARSHMALLOW STAMPEDE" tag over TARGET's at 1280 x 720)
     ("KEY:{1}", r"^NimbusBattle\.Root\.Commands\.(\w+Button)\.NamePlate$"),
-    ("KEY:{1}", r"^MobileControls\.(\w+Button)$"),
     ("CHEER", r"^NimbusBattle\.Root\.Cheer$"),
     ("BACK", r"^NimbusBattle\.Root\.Retreat$"),
     ("TOP", r"^NimbusBattle\.Root\.TopCard$"),
@@ -127,7 +127,7 @@ GROUPS = [
     # (keys look r4: helper 1's Swap stood 0.8 px over helper 2's tags at 360 x 640 and 844 x 390) each helper's cell is
     # its own part, its Swap with it
     ("HELPER:{1}", r"^NimbusBattle\.Root\.Team\.Helpers\.(Helper\d+)$"),
-    ("HELPER:{1}", r"^NimbusBattle\.Root\.Team\.Helpers\.(Helper\d+)\.Swap$"),  # (its invisible 44 px SwapHit pad: not a box)
+    ("HELPER:{1}", r"^NimbusBattle\.Root\.Team\.Helpers\.(Helper\d+)\.Swap$"),
     ("VITALS", r"^NimbusHud\.\w+\.Vitals$"),
     ("VITALS", r"^NimbusHud\.\w+\.Vitals\.(NameTab|Tab|Stamp)\w*$"),
     ("RUNCHIP", r"^NimbusDungeonRun\.RunChip$"),
@@ -436,16 +436,17 @@ class Checker:
             if g.startswith("Roblox "):
                 continue
             self.check(r[0] >= -0.5 and r[1] >= -0.5 and r[2] <= w + 0.5 and r[3] <= h + 0.5, tag + "%s is on the screen" % path, fmt(r))
-        # keys: >= 44 px, CHEER / BACK 40 px off MOVE / DASH / RUN
+        # keys: a tap square >= 44 px, BACK 40 px off the right thumb's keys
         if touch:
-            for g in ("MOVE", "DASH", "RUN", "CHEER", "BACK"):
+            for g in PHONE_KEYS + ("BACK",):
                 for path, r in groups.get(g, []):
-                    if path.endswith(("HoldTag", "NamePlate")):
+                    if not path.endswith(".Disc"):
                         continue
+                    r = rect(nodes[path[:-5]])
                     self.check(min(r[2] - r[0], r[3] - r[1]) >= 44 - 0.5, tag + "%s is at least 44 px" % path, fmt(r))
             # (keys look r3: at 640 x 360 the dungeon run chip's red Leave stood 10 px above RUN, a held key, its shadow on
-            # it) the run chip keeps the team orders' 40 px off the thumbs' keys too: one press arms it
-            for t in ("CHEER", "BACK", "RUNCHIP"):
+            # it) the run chip keeps BACK's 40 px off the thumbs' keys too: one press arms it
+            for t in ("BACK", "RUNCHIP"):
                 for tp, tr in groups.get(t, []):
                     for k in PHONE_KEYS:
                         for kp, kr in groups.get(k, []):
@@ -465,20 +466,6 @@ class Checker:
                             continue
                         ov = overlap(hr, r)
                         self.check(ov is None, tag + "the run chip's LeaveHit stays off %s" % path, "%s vs %s" % (fmt(hr), fmt(r)))
-        # (keys look r3: at 640 x 360 and 667 x 375 helper 1's 44 px Swap pad reached 6 px over the fighter card and helper
-        # 2's 8 px over helper 1's buff plate) a helper's Swap pad stays off every other part: the other helper, the cards,
-        # the keys
-        for i in (1, 2):
-            cell = B + "Team.Helpers.Helper%d" % i
-            pad = nodes.get(cell + ".SwapHit")
-            if not pad or pad["w"] <= 1:
-                continue
-            pr = rect(pad)
-            for g, path, r in boxes:
-                if g.startswith("Roblox ") or path == cell or path.startswith(cell + "."):
-                    continue
-                ov = overlap(pr, r)
-                self.check(ov is None, tag + "helper %d's SwapHit stays off %s" % (i, path), "%s vs %s: %s" % (fmt(pr), fmt(r), "%.0f x %.0f px" % ov if ov else ""))
         # (keys look r3: at 390 x 844 the enemy list's first row started 0-1 px from the fighter card, over its shadow, its
         # top 0.4 px under the top card's shadow; the selected row's outline merged with both. The mock-up keeps 14-23 px)
         # on a phone the enemy list keeps 8 px off the fighter card and the top card, their shadows counted

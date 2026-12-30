@@ -4730,7 +4730,7 @@ local function clientScenarios()
 		{ "Double Rewards hour in 2 minutes! Battle tokens x2.", "info", "x2 Rewards in 2 minutes!", "server/Services/EventService.lua", '"Double Rewards hour in " .. minutesText(secondsLeft) .. "! Battle tokens x"' },
 		-- (hc-hud2: the strip's own slot is wider than the old card's span at 640 x 360, the plan's form fits)
 		{ "Step into the battle zone to fight.", "bad", "Step into the battle zone.", "server/Services/BattleService.lua", "Step into the battle zone to fight." },
-		{ "Your pet is back with you: press Engage first.", "bad", "Engage first.", "server/Services/BattleService.lua", "Your pet is back with you: press Engage first." },
+		{ "Your pet is back with you: press Engage first.", "bad", "Tap the red arrow.", "server/Services/BattleService.lua", "Your pet is back with you: press Engage first." },
 		{ "Stormfang reached Lv 5! Power 101, Health 573, Speed 273", "good", "Stormfang reached Lv 5!", "server/Services/PetCareService.lua", 'petName(def, key) .. " reached Lv " .. level' },
 		{ "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%", "good", "Storm Titan defeated!", "server/Services/EventService.lua", 'who .. " was defeated by " .. #fighters' },
 		-- (stage S fix round 1's note: the run-over toast can arrive as the fight's HUD closes)

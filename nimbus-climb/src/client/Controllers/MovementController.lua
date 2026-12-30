@@ -16,14 +16,15 @@
 --     player can never run or dash, and the server can still change the speed at any time.
 --   * The dash is velocity-based: for DashDuration seconds the horizontal velocity of the
 --     HumanoidRootPart is re-asserted every physics step while the vertical velocity is left alone.
---   * v2: stamina regenerates (1 + player attribute PerkStaminaRegen) times as fast (pet perk), and the mobile
---     RUN / DASH buttons are laid out around Roblox's jump button, the hotbar and the vitals card above it.
+--   * v2: stamina regenerates (1 + player attribute PerkStaminaRegen) times as fast (pet perk).
+--   * (hc-hud3, owner decision 89) the touch keys RUN and DASH are two small round pixel keys (client/UI/RoundKey) on their
+--     places round Roblox's jump button (client/UI/TouchPad): the same two places walking, in an obby and in a fight.
 --   * Phase 5 (ARCHITECTURE_V3.md "Phase 5 build contract" 3.9 / 4.4; battleclient): BattleController drives three
 --     battle switches on Start / Speed / End:
 --       MovementController.SetDashKeys(keys | nil)   in battle Shift = DASH (keys = { LeftShift, RightShift, ButtonB }),
 --                                                    Q is left to BattleController's SPECIAL; while Shift dashes, RUN
 --                                                    moves to Ctrl (+ L3 / the mobile RUN button) and the mobile DASH
---                                                    button hides (the battle cluster has its own); nil restores Q / B
+--                                                    button hides (the battle draws its own there); nil restores Q / B
 --       MovementController.SetFreeDash(on, cooldown) a dash costs no stamina while on (cooldown = the battle's
 --                                                    DashCooldown; Config.Physics is never touched)
 --       MovementController.SetBattleSpeed(walk, run | nil)  the character walks at `walk` (written as the base speed:
@@ -37,7 +38,7 @@
 --     is the PET's dash: the keys call fn() only (BattleController sends BattleCommand "Dash"); the character gets NO
 --     velocity impulse, spends no stamina and starts no dash cooldown (tryDash / TryDash refuse while it is set, so
 --     the vitals card's dash ring never shows a character dash); RUN moves to Ctrl (as with SetDashKeys) and the
---     mobile DASH button hides (the battle cluster's DASH sends the same command). nil restores Q / B, Shift = run.
+--     mobile DASH button hides (the battle's DASH on the same place sends the same command). nil restores Q / B, Shift = run.
 --     BattleController uses it instead of SetDashKeys / SetFreeDash / SetDashListener. EXHAUST_RESUME is 22 (15% of the
 --     150 MaxStamina). Run / dash input is ignored until UiGate.HasPlayed() (the main menu, 7.2; no UiGate = played).
 --   * Bug batch 2 (#19): MovementController.SetZoomMax(n | nil) caps LocalPlayer.CameraMaxZoomDistance at n (DungeonController:
@@ -72,7 +73,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.Config)
 local Theme = require(Shared.Theme)
 local Util = require(Shared.Util)
-local PixelIcon = require(Shared.PixelIcon) -- (kit-b U9-8) the touch keys' icons
+local RoundKey = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("RoundKey")) -- the touch keys RUN and DASH
+local TouchPad = require(script.Parent.Parent:WaitForChild("UI"):WaitForChild("TouchPad")) -- their places
 local Remotes = require(Shared.Remotes)
 
 local MovementController = {}
@@ -111,9 +113,6 @@ local DEV_SPEED_HINT = "NC_DevSpeed" -- PlayerGui attribute set by DevService (o
 local DEV_SPEED_MULT = 2
 
 local LINE_COUNT = 18 -- screen speed lines
--- (kit-b U9-8) the touch keys: the wood edge, the lip under the face, how far a press sinks the face onto it, the charge's
--- step (px), and the icon's size from this key size up (27 px, else 18)
-local KEY_EDGE, KEY_LIP, KEY_SINK, KEY_STEP, KEY_BIG = 3, 5, 3, 2, 72
 
 local FxSprites = require(Shared.FxSprites) -- the game's own particle sprites (kit B X1)
 
@@ -355,322 +354,106 @@ local function buildSpeedLines(playerGui)
 	return holder, lines
 end
 
--- (kit-b U9-8; was a round see-through button with a dark cooldown overlay and a squash) a square kit B keycap: the
--- TextButton keeps the layout's box and the input, inside it the Block (the face in a wood edge) sits on its Lip, the pixel
--- icon over the caption; Charge is the sky rising from the face's bottom while the dash cools down. look = { Face, Lip, Ink }
--- at rest; paintKey draws the state ("ready", "on" = gold, "cool", "off"), a press sinks the face onto its lip
-local function makeKeyButton(parent, name, text, iconName, size, position, look, onPress)
-	local Sign = Theme.Sign
-	local button = Instance.new("TextButton")
-	button.Name = name
-	button.AnchorPoint = Vector2.new(1, 1)
-	button.Size = UDim2.fromOffset(size, size)
-	button.Position = position
-	button.BackgroundTransparency = 1
-	button.BorderSizePixel = 0
-	button.AutoButtonColor = false
-	button.Text = ""
-	button.Parent = parent
-
-	local block = Instance.new("Frame")
-	block.Name = "Block"
-	block.BorderSizePixel = 0
-	block.BackgroundTransparency = 0
-	block.BackgroundColor3 = look.Face
-	block.Size = UDim2.fromScale(1, 1)
-	block.Parent = button
-	local edge = Theme.Stroke(block, Sign.Wood, KEY_EDGE, 0)
-	edge.Name = "SignEdge"
-	edge.LineJoinMode = Enum.LineJoinMode.Miter
-
-	local lip = Instance.new("Frame")
-	lip.Name = "Lip"
-	lip.BorderSizePixel = 0
-	lip.BackgroundColor3 = look.Lip
-	lip.AnchorPoint = Vector2.new(0, 1)
-	lip.Position = UDim2.new(0, 0, 1, 0)
-	lip.Size = UDim2.new(1, 0, 0, KEY_LIP)
-	lip.ZIndex = 2
-	lip.Parent = block
-
-	local charge = Instance.new("Frame")
-	charge.Name = "Charge"
-	charge.BorderSizePixel = 0
-	charge.BackgroundColor3 = Sign.Sky
-	charge.AnchorPoint = Vector2.new(0, 1)
-	charge.Visible = false
-	charge.ZIndex = 2
-	charge.Parent = block
-
-	local label = Theme.Label(text, "Heading", {
-		Size = math.floor(size * 0.26),
-		Color = look.Ink,
-		Props = { ZIndex = 4, TextXAlignment = Enum.TextXAlignment.Center },
-	})
-	label.Name = "Label"
-	label.Parent = block
-
-	local handle = {
-		Button = button,
-		Block = block,
-		Lip = lip,
-		Edge = edge,
-		Charge = charge,
-		Label = label,
-		Look = look,
-		IconName = iconName,
-		Icon = nil,
-		IconPx = 0,
-		Size = 0,
-		State = "ready",
-		Fill = 0,
-		Pressed = false,
-		Shake = 0,
-		Drawn = nil,
-	}
-
-	local lastPress = 0
-	button.InputBegan:Connect(function(input)
-		local kind = input.UserInputType
-		if kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1 then
-			local now = os.clock()
-			handle.Pressed = true
-			handle.Drawn = nil
-			if now - lastPress > 0.12 then -- guards against touch + emulated-mouse double events
-				lastPress = now
-				onPress()
-			end
-		end
-	end)
-	button.InputEnded:Connect(function(input)
-		local kind = input.UserInputType
-		if kind == Enum.UserInputType.Touch or kind == Enum.UserInputType.MouseButton1 then
-			handle.Pressed = false
-			handle.Drawn = nil
-		end
-	end)
-
-	return handle
-end
-
--- draws a key for its state (a no-op when nothing changed): sunk while pressed, cooling down or off; the face, lip and ink by
--- state; the icon over the caption, centred on the face above the lip; the charge (cool only) `Fill` of the face high
--- from its bottom in whole steps
-local function paintKey(h)
-	local Sign = Theme.Sign
-	local sunk = h.Pressed or h.State == "cool" or h.State == "off"
-	local sink = sunk and KEY_SINK or 0
-	local lipPx = KEY_LIP - sink
-	local faceH = h.Size - sink - lipPx
-	local chargePx = 0
-	if h.State == "cool" then
-		chargePx = math.floor(Util.Clamp(h.Fill, 0, 1) * faceH / KEY_STEP) * KEY_STEP
-	end
-	local d = h.Drawn
-	if d and d.State == h.State and d.Sink == sink and d.Charge == chargePx and d.Size == h.Size and d.Shake == h.Shake then
-		return
-	end
-	h.Drawn = { State = h.State, Sink = sink, Charge = chargePx, Size = h.Size, Shake = h.Shake }
-	local face, lip, ink = h.Look.Face, h.Look.Lip, h.Look.Ink
-	if h.State == "on" then
-		face, lip = Sign.Gold, Sign.GoldLip
-	elseif h.State == "cool" then
-		face, lip = Sign.Well, Sign.WellEdge -- (the caption stays dark: it reads on the well and on the sky charge)
-	elseif h.State == "off" then
-		face, lip, ink = Sign.Well, Sign.Well, Sign.TextMuted
-	end
-	h.Block.Position = UDim2.fromOffset(h.Shake, sink)
-	h.Block.Size = UDim2.new(1, 0, 1, -sink)
-	h.Block.BackgroundColor3 = face
-	h.Lip.Size = UDim2.new(1, 0, 0, lipPx)
-	h.Lip.BackgroundColor3 = lip
-	h.Charge.Visible = chargePx > 0
-	h.Charge.Position = UDim2.new(0, 0, 1, -lipPx)
-	h.Charge.Size = UDim2.new(1, 0, 0, chargePx)
-	local textH = h.Label.TextSize
-	local top = math.floor((faceH - (h.IconPx + 2 + textH)) / 2)
-	if h.Icon then
-		h.Icon.Position = UDim2.fromOffset(math.floor((h.Size - h.IconPx) / 2), top)
-		PixelIcon.Tint(h.Icon, ink)
-	end
-	h.Label.Position = UDim2.fromOffset(0, top + h.IconPx + 2)
-	h.Label.Size = UDim2.new(1, 0, 0, textH)
-	h.Label.TextColor3 = ink
-end
-
--- the key's size (the layout's): the button's box, the caption's size and the icon (redrawn when its size changes)
-local function fitKey(h, size)
-	h.Button.Size = UDim2.fromOffset(size, size)
-	if h.Size == size then
-		return
-	end
-	h.Size = size
-	-- (the battle's 48 px RUN, Pitch 2 item 1b: never under the 14 px phone floor)
-	h.Label.TextSize = math.max(14, math.floor(size * 0.26))
-	local px = (size >= KEY_BIG) and 27 or 18
-	if h.IconPx ~= px then
-		if h.Icon then
-			h.Icon:Destroy()
-		end
-		h.Icon = PixelIcon.New(h.Block, h.IconName, px, h.Look.Ink)
-		h.Icon.ZIndex = 4
-		h.IconPx = px
-	end
-	h.Drawn = nil
-	paintKey(h)
-end
-
-local function setKeyState(h, state, fill)
-	h.State = state
-	h.Fill = fill or 0
-	paintKey(h)
-end
-
--- (kit-b U9-8; was a rotating wobble) a refused tap: the wood edge flashes red and fades back, the face shakes sideways in
--- whole px
-local function denyFeedback(handle)
-	if not handle then
-		return
-	end
-	handle.Edge.Color = Theme.Sign.Red
-	tween(handle.Edge, 0.4, { Color = Theme.Sign.Wood })
-	handle.ShakeToken = (handle.ShakeToken or 0) + 1
-	local token = handle.ShakeToken
-	task.spawn(function()
-		for _, dx in ipairs({ 3, -3, 2, -2, 1, -1, 0 }) do
-			if handle.ShakeToken ~= token then
-				return
-			end
-			handle.Shake = dx
-			paintKey(handle)
-			task.wait(0.04)
-		end
-	end)
-end
-
 local function toggleRun()
 	if not ctx or isLocked() or cinematic then
 		return
 	end
 	if exhausted and not runToggled then
-		denyFeedback(ui and ui.mobile and ui.mobile.run)
+		if ui and ui.mobile then
+			ui.mobile.RUN:Deny()
+		end
 		return
 	end
 	runToggled = not runToggled
 end
 
--- Two footprints that steer RUN to its spot on a touch screen: the old item hotbar's and, right above it, the vitals card's
--- as it was. Neither is drawn there any more (the hotbar is gone; hc-hud2 put a smaller vitals card on the bottom edge), but
--- they decide which of RUN's three spots it takes, and the touch keys stay where they are (owner decision 88), so the
--- numbers stay. The HUD itself keeps the card clear of RUN / DASH (HudController measures them).
-local HOTBAR_W, HOTBAR_H, HOTBAR_BOTTOM = 280, 64, 16
-local VITALS_W, VITALS_H, VITALS_H_COMPACT, VITALS_GAP = 300, 100, 80, 8
+-- the touch keys. Role: the lip's colour (DASH the dash's sky, RUN stone, solid gold while it is on)
+local TOUCH_KEYS = {
+	DASH = { Name = "DashButton", Role = Theme.Sign.Sky, Icon = "dash", Press = function()
+		tryDash()
+	end },
+	RUN = { Name = "RunButton", Role = Theme.Sign.StoneLip, Icon = "bolt", Press = toggleRun },
+}
 
--- Rectangles are { left, bottom, right, top } in pixels from the screen's left / BOTTOM edge.
-local function rectsOverlap(a, b)
-	return a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4]
+-- puts DASH and RUN on their places (TouchPad: they hang on Roblox's jump button); a key is built anew only for another size
+local function layoutMobileControls(m)
+	local spots = TouchPad.Spots({})
+	for id, spec in pairs(TOUCH_KEYS) do
+		local spot, key = spots[id], m[id]
+		if not key or key.D ~= spot.D or key.Tap ~= spot.Tap then
+			if key then
+				key:Destroy()
+			end
+			local lastPress = 0
+			key = RoundKey.New(m.Gui, { Name = spec.Name, D = spot.D, Tap = spot.Tap, Role = spec.Role, Icon = spec.Icon, OnDown = function()
+				local now = os.clock()
+				if now - lastPress > 0.12 then -- guards against touch + emulated-mouse double events
+					lastPress = now
+					spec.Press()
+				end
+			end })
+			m[id] = key
+		end
+		key:Place(spot.CX, spot.CY)
+	end
+	m.DASH.Root.Visible = dashKeys == nil
 end
 
--- Places DASH and RUN around Roblox's own jump button without covering it, the hotbar (bottom centre)
--- or the vitals card right above it.
---
--- Roblox's default TouchJump is a J x J square (J = 70 when min(screen axis) <= 500, else 120) whose left edge
--- is 1.5 J + 10 px and whose right edge is 0.5 J + 10 px from the screen's right edge; its bottom edge is
--- 20 px (small) or 0.75 J (large) above the screen's bottom.
---   * DASH goes straight above the jump button (the thumb's natural "up" flick);
---   * RUN prefers the spot left of the jump button; on narrow phones that spot runs into the hotbar, so it
---     moves to the diagonal above-left, and as a last resort onto the top of the DASH button.
-local function layoutMobileControls(m)
-	local camera = workspace.CurrentCamera
-	local vp = camera and camera.ViewportSize or Vector2.new(1280, 720)
-	local w, h = vp.X, vp.Y
-	local small = math.min(w, h) <= 500
+-- the first visits' words (MenuController.FirstVisit, as beside the menu keys): RUN's left of its key, DASH's over its key
+-- (left of it stands RUN; a tall phone's health card may stand there: then DASH goes without). None in a fight
+-- and between its rounds
+local WORDS_DT = 0.5
+local function other(m, name)
+	if m[name] == nil then
+		local module = script.Parent:FindFirstChild(name)
+		local ok, t = pcall(function()
+			return module and require(module)
+		end)
+		m[name] = ok and type(t) == "table" and t or false
+	end
+	return m[name] or {}
+end
 
-	local jump = small and 70 or 120
-	local jumpRight = jump * 0.5 + 10
-	local jumpLeft = jump * 1.5 + 10
-	local jumpBottom = small and 20 or jump * 0.75
-	local jumpTop = jumpBottom + jump
+local function onHealthCard(m, word)
+	local ok, layout = pcall(function()
+		return other(m, "HudController").GetLayout()
+	end)
+	local v = ok and type(layout) == "table" and layout.Vitals
+	if not v then
+		return false
+	end
+	local inset = game:GetService("GuiService"):GetGuiInset().Y -- (the card's box is in a gui under Roblox's bar, ours is not)
+	local p, s = word.AbsolutePosition, word.AbsoluteSize
+	return p.X < v.X + v.W and p.X + s.X > v.X and p.Y - inset < v.Y + v.H and p.Y + s.Y - inset > v.Y
+end
 
-	local hotbarScale = Util.Clamp(math.min(w / 1280, h / 720), 0.75, 1.2)
-	local hotbarHalf = HOTBAR_W * hotbarScale * 0.5 + 8
-	local hotbar = {
-		w * 0.5 - hotbarHalf,
-		HOTBAR_BOTTOM - 4,
-		w * 0.5 + hotbarHalf,
-		HOTBAR_BOTTOM + HOTBAR_H * hotbarScale + 8,
-	}
-	local vitalsScale = Theme.ScreenFactor(h)
-	local vitalsHalf = VITALS_W * vitalsScale * 0.5 + 8
-	local vitalsBottom = HOTBAR_BOTTOM + HOTBAR_H * hotbarScale + VITALS_GAP
-	local vitals = {
-		w * 0.5 - vitalsHalf,
-		vitalsBottom - 4,
-		w * 0.5 + vitalsHalf,
-		vitalsBottom + (h <= 500 and VITALS_H_COMPACT or VITALS_H) * vitalsScale + 6,
-	}
-	local jumpRect = { w - jumpLeft - 4, jumpBottom - 4, w - jumpRight + 4, jumpTop + 4 }
-
-	-- DASH
-	local dashSize = small and 66 or 84
-	local dashRight = math.max(14, jump + 10 - dashSize * 0.5) -- centred over the jump button
-	local dashBottom = jumpTop + 10
-	local dashRect = { w - dashRight - dashSize, dashBottom, w - dashRight, dashBottom + dashSize }
-
-	-- RUN: first candidate that touches nothing wins; in a battle (the battle cluster has its own DASH, so the
-	-- mobile DASH hides) RUN is the right thumb's third key (Pitch 2 item 1b, option C "Three buttons", the owner's pick
-	-- 2026-11-20: .superpowers/slop-audit/round3/build/PITCH2/A_battle_hud/repitch/repitch_01b.py layout_C), 48 px (60 on a
-	-- big screen): straight above the jump button on a wide screen, left of it on a tall one; the battle's MOVE and DASH go
-	-- round it (BattleController Hud.ClusterLayout)
-	local runSize = small and 58 or 72
-	if dashKeys then
-		local s = small and 1 or 1.25
-		runSize = math.floor(48 * s + 0.5)
-		local runRight = math.max(14, jump + 10 - runSize * 0.5)
-		local runBottom = jumpTop + math.floor(16 * s + 0.5)
-		if h > w then
-			runRight = jumpLeft + math.floor(20 * s + 0.5)
-			runBottom = jumpBottom + math.floor(4 * s + 0.5)
-		end
-		fitKey(m.run, runSize)
-		m.run.Button.Position = UDim2.new(1, -runRight, 1, -runBottom)
-		m.dash.Button.Visible = false
-		m.rects = {
-			jump = { jumpRect[1] + 4, jumpRect[2] + 4, jumpRect[3] - 4, jumpRect[4] - 4 },
-			run = { w - runRight - runSize, runBottom, w - runRight, runBottom + runSize },
-		}
+local function touchWords(m, now)
+	if now < (m.WordsAt or 0) then
 		return
 	end
-	m.dash.Button.Visible = true
-	local candidates = {
-		{ jumpLeft + 12, jumpBottom + 4 }, -- beside the jump button
-		{ dashRight + dashSize + 12, jumpTop + 6 }, -- diagonal: above-left of the jump button
-		{ dashRight, dashBottom + dashSize + 10 }, -- on top of DASH
-	}
-	local runRight, runBottom = candidates[3][1], candidates[3][2]
-	for _, c in ipairs(candidates) do
-		local rect = { w - c[1] - runSize, c[2], w - c[1], c[2] + runSize }
-		local onScreen = rect[1] >= 6 and rect[4] <= h - 80
-		if onScreen
-			and not rectsOverlap(rect, hotbar)
-			and not rectsOverlap(rect, vitals)
-			and not rectsOverlap(rect, jumpRect)
-			and not rectsOverlap(rect, dashRect)
-		then
-			runRight, runBottom = c[1], c[2]
-			break
+	m.WordsAt = now + WORDS_DT
+	-- (InBattle holds between two ring rounds too: their card stands over DASH)
+	local first = dashKeys == nil and LocalPlayer:GetAttribute(ATTR.InBattle or "InBattle") == nil and other(m, "MenuController").FirstVisit
+	local want = type(first) == "function" and first() == true
+	for id in pairs(TOUCH_KEYS) do
+		local key = m[id]
+		if want and not key.Word then
+			local w = RoundKey.Word(key.Root, id)
+			local edge = (key.Tap - key.D) / 2
+			if id == "RUN" then
+				w.Root.Position = UDim2.fromOffset(math.min(0, edge - 6) - w.W, key.Tap / 2 - w.H / 2)
+			else
+				w.Root.Position = UDim2.fromOffset(key.Tap - edge - w.W, edge - 6 - w.H)
+			end
+			key.Word = w.Root
+		end
+		if key.Word then
+			local on = want and not (id == "DASH" and onHealthCard(m, key.Word))
+			if key.Word.Visible ~= on then
+				key.Word.Visible = on
+			end
 		end
 	end
-
-	fitKey(m.dash, dashSize)
-	m.dash.Button.Position = UDim2.new(1, -dashRight, 1, -dashBottom)
-	fitKey(m.run, runSize)
-	m.run.Button.Position = UDim2.new(1, -runRight, 1, -runBottom)
-	m.rects = {
-		jump = { jumpRect[1] + 4, jumpRect[2] + 4, jumpRect[3] - 4, jumpRect[4] - 4 },
-		run = { w - runRight - runSize, runBottom, w - runRight, runBottom + runSize },
-		dash = dashRect,
-	}
 end
 
 local function buildMobileControls(playerGui)
@@ -682,27 +465,11 @@ local function buildMobileControls(playerGui)
 	gui.Enabled = false
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-	-- an arc above / left of the default jump button, within thumb reach; the exact offsets depend on the
-	-- size of Roblox's jump button and on the HUD, so layoutMobileControls places (and sizes) them below
-	-- (kit-b U9-8) colour by role: DASH the sky (the dash's colour: the HUD's dash key, the battle DASH), RUN the stone tile
-	-- with the bolt of the stamina it spends (gold while it is on)
-	local Sign = Theme.Sign
-	local dashButton = makeKeyButton(gui, "DashButton", "DASH", "dash", 76, UDim2.new(1, -30, 1, -175), { Face = Sign.Sky, Lip = Sign.SkyLip, Ink = Sign.Text }, function()
-		tryDash()
-	end)
-	local runButton = makeKeyButton(gui, "RunButton", "RUN", "bolt", 64, UDim2.new(1, -120, 1, -150), { Face = Sign.Tile, Lip = Sign.StoneLip, Ink = Sign.Text }, function()
-		toggleRun()
-	end)
-
-	local controls = {
-		Gui = gui,
-		dash = dashButton,
-		run = runButton,
-		locked = nil,
-		runOn = nil,
-		lowStamina = nil,
-	}
+	local controls = { Gui = gui }
 	layoutMobileControls(controls)
+	TouchPad.Changed:Connect(function()
+		layoutMobileControls(controls)
+	end)
 
 	-- re-lay out when the viewport changes (rotation, window resize, foldables); the gui is built
 	-- once and never destroyed, so the only connection to manage is the one on the current camera
@@ -727,31 +494,29 @@ local function buildMobileControls(playerGui)
 	return controls
 end
 
--- Called every frame from the character step; only touches properties that changed (paintKey skips an unchanged key).
--- (kit-b U9-8) DASH: the Off key while locked or short of stamina, sunk with its charge while it cools down, else ready;
--- RUN: the Off key while locked, gold while running is on
+-- Called every frame from the character step; a key whose state stands is left alone.
+-- DASH: faint while locked or short of stamina, its edge fills while it cools down; RUN: faint while locked, gold while on
 local function updateMobileUi(locked)
 	local m = ui and ui.mobile
 	if not m then
 		return
 	end
+	local function set(key, look, lit)
+		if key.Shown ~= look or key.ShownLit ~= lit or key.Down then
+			key.Shown, key.ShownLit = look, lit
+			key:Set({ Look = look, Lit = lit })
+		end
+	end
 	local cd = MovementController.GetDashCooldownFraction()
-	local lowStamina = (not freeDash) and stamina < P.DashStaminaCost
-	local dashState = "ready"
-	if locked or lowStamina then
-		dashState = "off"
+	if locked or ((not freeDash) and stamina < P.DashStaminaCost) then
+		set(m.DASH, "off")
 	elseif cd > 0.001 then
-		dashState = "cool"
+		set(m.DASH, "wait", math.floor((1 - cd) * 8 + 1e-6))
+	else
+		set(m.DASH, "ready")
 	end
-	setKeyState(m.dash, dashState, 1 - cd)
-	local runState = "ready"
-	if locked then
-		runState = "off"
-	elseif runToggled then
-		runState = "on"
-	end
-	setKeyState(m.run, runState)
-	m.locked, m.runOn, m.lowStamina = locked, runToggled, lowStamina
+	set(m.RUN, locked and "off" or (runToggled and "on" or "ready"))
+	touchWords(m, os.clock())
 end
 
 local function buildGui()
@@ -1043,7 +808,9 @@ function tryDash()
 		end
 		return false
 	elseif reason == "stamina" then
-		denyFeedback(ui and ui.mobile and ui.mobile.dash)
+		if ui and ui.mobile then
+			ui.mobile.DASH:Deny()
+		end
 		return false
 	elseif reason ~= nil then
 		return false
@@ -1539,12 +1306,11 @@ function MovementController.SetDashKeys(keys)
 	if initialized then
 		pcall(bindKeys)
 	end
-	-- the battle cluster has its own DASH button: the mobile one steps aside while a battle owns the dash keys and
-	-- RUN takes its spot above the jump button (layoutMobileControls)
+	-- the battle draws its own DASH on the same place: this one steps aside while a battle owns the dash keys
 	local m = ui and ui.mobile
-	if m and m.dash and m.dash.Button then
-		m.dash.Button.Visible = dashKeys == nil
-		pcall(layoutMobileControls, m)
+	if m then
+		m.DASH.Root.Visible = dashKeys == nil
+		m.WordsAt = nil
 	end
 end
 
@@ -1559,18 +1325,11 @@ function MovementController.SetPetDash(fn)
 	MovementController.SetDashKeys(petDash and PET_DASH_KEYS or nil)
 end
 
--- the touch buttons in screen px { left, bottom, right, top } (from the left / BOTTOM edge): jump (Roblox's), run,
--- dash (nil in a battle); nil without the mobile controls
 -- (kit-b gate U9 r4) a modal card hides the RUN / DASH touch buttons while it shows: `who` names it, on = true holds them
 -- off; they come back as the movement state wants them when the last hold lets go
 function MovementController.SetMobileHidden(who, on)
 	MobileHolds[type(who) == "string" and who or "?"] = (on == true) or nil
 	setMobileVisible(MobileWanted)
-end
-
-function MovementController.MobileLayout()
-	local m = ui and ui.mobile
-	return m and m.rects or nil
 end
 
 -- (tests, kit B U9-9 review) smoke_kitb_ui runs its phone sizes in the desktop client world, where buildGui made no touch

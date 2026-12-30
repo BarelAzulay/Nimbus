@@ -79,6 +79,7 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 local Client = script.Parent.Parent
 local CloudUI = require(Client:WaitForChild("UI"):WaitForChild("CloudUI"))
 local NeonKit = require(Client:WaitForChild("UI"):WaitForChild("NeonKit"))
+local TouchPad = require(Client:WaitForChild("UI"):WaitForChild("TouchPad"))
 
 local TroveController = {}
 
@@ -99,14 +100,7 @@ local K = {
 	REST_DEG = 18, OPEN_DEG = 70, LID_TIME = 0.35,
 	COINS = 18, COIN_TIME = 0.8, COIN_FLIGHT = 0.55,
 	TWINKLE = 1, -- s each sparkle stays lit
-	-- Roblox's own touch controls (gui px; HudController's K: small = the smaller screen side <= SMALL_PHONE): the stick's
-	-- zone at the bottom left, the jump button J x J from 1.5 J + 10 to 0.5 J + 10 off the right edge, its bottom 20 px
-	-- (small) or 0.75 J over the bottom edge; the panel keeps THUMB_GAP px clear of both or the controls go
-	SMALL_PHONE = 500, STICK_W_SMALL = 110, STICK_H_SMALL = 96, STICK_H_PORTRAIT = 150, STICK_W_LARGE = 190, STICK_H_LARGE = 210,
-	JUMP_SMALL = 70, JUMP_LARGE = 120, THUMB_GAP = 6,
-	-- (U9-4 review) the game's DASH button (MovementController's layoutMobileControls; keep in sync): D x D centred over
-	-- the jump button, its bottom DASH_GAP px over the jump button's top, a DASH_STROKE px stroke round it
-	DASH_SMALL = 66, DASH_LARGE = 84, DASH_GAP = 10, DASH_STROKE = 3,
+	THUMB_GAP = 6, -- px the panel keeps clear of Roblox's thumbstick zone and jump button (client/UI/TouchPad), or the controls go
 }
 -- design px; Header = the SignKit header's height (its wood rim on top, the navy plate under it); rows from the panel's
 -- top. (U9-4 look review) the header is SignKit.Header as the Stats / My Home side panels build it: Slot = the gold icon
@@ -686,35 +680,27 @@ local function thumbZones()
 	if not area or area.X < 2 or area.Y < 2 then
 		area = Vector2.new(vp.X, vp.Y - guiInset())
 	end
-	local small = math.min(vp.X, vp.Y) <= K.SMALL_PHONE
-	local j = small and K.JUMP_SMALL or K.JUMP_LARGE
-	local jumpBottom = small and 20 or j * 0.75
-	local stickW = small and K.STICK_W_SMALL or K.STICK_W_LARGE
-	local stickH = small and K.STICK_H_SMALL or K.STICK_H_LARGE
-	if small and vp.Y > vp.X then
-		stickH = K.STICK_H_PORTRAIT
-	end
+	local dy = area.Y - vp.Y
+	local stick, J = TouchPad.Stick(), TouchPad.Jump()
 	return {
-		{ 0, area.Y - stickH, stickW, area.Y },
-		{ area.X - (1.5 * j + 10), area.Y - jumpBottom - j, area.X - (0.5 * j + 10), area.Y - jumpBottom },
+		{ stick.X0, stick.Y0 + dy, stick.X1, stick.Y1 + dy },
+		{ J.X0, J.Y0 + dy, J.X1, J.Y1 + dy },
 	}
 end
 
 -- (U9-4 review) the landscape phone panel's height: PHONE.H, unless on a touch screen (where the game's DASH button
--- shows) that box would end on DASH; then as tall as reaches THUMB_GAP px over Roblox's jump button, which lands in the
--- DASH_GAP px between the two, so DASH and its stroke lie whole under the panel and the controls stay. A screen short
--- enough that PHONE.H already passes the jump button keeps PHONE.H (DASH lies whole under it; the controls go)
+-- shows) that box would end on DASH; then as tall as reaches THUMB_GAP px over Roblox's jump button, so DASH lies whole under
+-- the panel and the controls stay. A screen short enough that PHONE.H already passes the jump button keeps PHONE.H (DASH lies
+-- whole under it; the controls go)
 local function phoneHeight()
 	if not UserInputService.TouchEnabled then
 		return PHONE.H
 	end
-	local vp = viewport()
-	local jumpTop = thumbZones()[2][2]
-	local dash = math.min(vp.X, vp.Y) <= K.SMALL_PHONE and K.DASH_SMALL or K.DASH_LARGE
-	if K.TOP_GAP + PHONE.H <= jumpTop - K.DASH_GAP - dash - K.DASH_STROKE then
+	local dash = TouchPad.Spots({}).DASH
+	if K.TOP_GAP + PHONE.H <= dash.CY - dash.Tap / 2 - guiInset() then
 		return PHONE.H -- DASH lies whole below the panel
 	end
-	return math.max(PHONE.H, math.floor(jumpTop - K.THUMB_GAP - K.TOP_GAP))
+	return math.max(PHONE.H, math.floor(thumbZones()[2][2] - K.THUMB_GAP - K.TOP_GAP))
 end
 
 -- the phone layout's metrics for a panel h design px tall (h >= PHONE.H): a quarter of the spare height to each ask's

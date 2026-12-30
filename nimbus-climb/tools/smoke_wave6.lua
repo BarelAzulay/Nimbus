@@ -1995,6 +1995,13 @@ local function clientScenarios()
 				out[#out + 1] = { "Battle.Commands." .. b.Name, rectOf(b) }
 			end
 		end
+		-- (hc-hud3, owner decision 89) a touch screen's round keys
+		local ring = H.find("RingKeys")
+		for _, b in ipairs(ring and shownIn(ring) and ring:GetChildren() or {}) do
+			if b:IsA("GuiObject") and shownIn(b) then
+				out[#out + 1] = { "Battle.RingKeys." .. b.Name, rectOf(b) }
+			end
+		end
 		if touch then
 			local vp = Mock.Viewport
 			local areaY = vp.Y - (Mock.TopInset or 0)
@@ -2143,12 +2150,10 @@ local function clientScenarios()
 		return #why > 0 and table.concat(why, "; ") or nil, r
 	end
 
-	-- (kit-b Pitch 2 item 1b, option C "Three buttons", the owner's pick 2026-11-20) on a touch screen CHEER is a team order: it
-	-- stands with the team, beside the helper portraits (a wide phone) / in a row under them (a tall one), no longer in the vitals
-	-- card's slot (the card still steps aside). keys_three_buttons checks its spot; here: shown, >= 44 px, on the screen, out of
-	-- the middle and covering nothing (the Team block by its two parts: CHEER stands in its box beside the helper column)
+	-- (hc-hud3, owner decision 89) on a touch screen CHEER is a round key of the ring (smoke_hc_hud3.lua holds its place), no longer in
+	-- the vitals card's slot (the card still steps aside); here: shown, >= 44 px, on the screen, out of the middle and covering nothing
 	local function cheerTeamProblem()
-		local b = H.find("Root.Cheer")
+		local b = H.find("RingKeys.Cheer")
 		if not b or not shownIn(b) then
 			return "Cheer not shown"
 		end
@@ -2164,15 +2169,13 @@ local function clientScenarios()
 		end
 		local obstacles = {}
 		for _, o in ipairs(cheerObstacles(true)) do
-			if o[1] ~= "Battle.Team" then
+			if o[1] ~= "Battle.Team" and o[1] ~= "Battle.RingKeys.Cheer" then
 				obstacles[#obstacles + 1] = o
 			end
 		end
-		for _, path in ipairs({ "Root.Team.Fighter", "Root.Team.Helpers.Helper1", "Root.Team.Helpers.Helper2" }) do
-			local o = H.find(path)
-			if o and shownIn(o) and o.AbsoluteSize.X > 0 then
-				obstacles[#obstacles + 1] = { "Battle." .. path:sub(6), rectOf(o) }
-			end
+		local card = H.find("Root.Team.Fighter")
+		if card and shownIn(card) then
+			obstacles[#obstacles + 1] = { "Battle.Team.Fighter", rectOf(card) }
 		end
 		for _, o in ipairs(obstacles) do
 			if overlaps(r, o[2]) then
@@ -2203,7 +2206,7 @@ local function clientScenarios()
 				else
 					why, r = cheerProblem(touch)
 				end
-				T.check(why == nil, tag .. (touch and ": CHEER stands with the team (Pitch 2 item 1b), on screen, >= 44 px, out of the middle, covering nothing"
+				T.check(why == nil, tag .. (touch and ": CHEER is a round key of the ring (owner decision 89), on screen, >= 44 px, out of the middle, covering nothing"
 					or ": Cheer up! sits in the orders' slot, centred on it, its bottom edge on the slot's bottom edge, on screen, covering nothing"),
 					tostring(why) .. (r and (" " .. rstr(r)) or ""))
 				H.cleanup(BC, d)

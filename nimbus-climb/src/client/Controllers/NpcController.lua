@@ -73,6 +73,7 @@ local PetBuilder = optionalShared("PetBuilder")
 local PetCatalog = optionalShared("PetCatalog")
 
 local Client = script.Parent.Parent
+local TouchPad = require(Client:WaitForChild("UI"):WaitForChild("TouchPad"))
 local CloudUI = nil
 do
 	local ok, result = pcall(function()
@@ -1380,8 +1381,7 @@ function NpcController.ShortLandscape()
 end
 
 -- (kit-b backlog 21 / 31) what a phone draws at the screen's foot, in our gui px: the touch RUN / DASH keys
--- (MovementController's MobileControls, their wood edge counted, as HudController measures them) and Roblox's thumb
--- stick's zone and jump button (where HudController's robloxTouchRects puts them)
+-- (MovementController's MobileControls) and Roblox's thumb stick's zone and jump button (client/UI/TouchPad)
 local function touchRects(area)
 	local out = {}
 	local pg = playerGui()
@@ -1390,23 +1390,15 @@ local function touchRects(area)
 		local dy = insetShift(mobile)
 		for _, d in ipairs(mobile:GetDescendants()) do
 			if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.AbsoluteSize.X > 0 and shownIn(d, mobile) then
-				local r = rectOf(d, dy)
-				local block = d:FindFirstChild("Block")
-				local edge = d:FindFirstChild("SignEdge") or (block and block:FindFirstChild("SignEdge"))
-				local e = (edge and edge:IsA("UIStroke")) and edge.Thickness or 0
-				r.x0, r.y0, r.x1, r.y1 = r.x0 - e, r.y0 - e, r.x1 + e, r.y1 + e
-				table.insert(out, r)
+				table.insert(out, rectOf(d, dy))
 			end
 		end
 	end
 	local cam = Workspace.CurrentCamera
-	local vp = cam and cam.ViewportSize or area
-	local small = math.min(vp.X, vp.Y) <= 500
-	local j = small and 70 or 120
-	local foot = small and 20 or j * 0.75
-	local stickH = small and (vp.Y > vp.X and 150 or 96) or 210
-	table.insert(out, { x0 = 0, y0 = area.Y - stickH, x1 = small and 110 or 190, y1 = area.Y })
-	table.insert(out, { x0 = area.X - (1.5 * j + 10), y0 = area.Y - foot - j, x1 = area.X - (0.5 * j + 10), y1 = area.Y - foot })
+	local dy = area.Y - (cam and cam.ViewportSize or area).Y
+	for _, r in ipairs({ TouchPad.Stick(), TouchPad.Jump() }) do
+		table.insert(out, { x0 = r.X0, y0 = r.Y0 + dy, x1 = r.X1, y1 = r.Y1 + dy })
+	end
 	return out
 end
 

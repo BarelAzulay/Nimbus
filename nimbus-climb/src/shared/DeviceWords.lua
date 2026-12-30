@@ -5,7 +5,7 @@
 -- and they follow the device the player is really using: a touch laptop that is tapped reads touch words, a pad picked
 -- up mid-session reads pad words.
 -- (held-calls TOUCHWORDS, the owner's pick B) the touch words are short: "press E" reads "tap" ("Tap at the gate to
--- claim this home!"), the ring / duel start toast drops its key list, "TARGET picks the enemy, DASH dodges". The world
+-- claim this home!"), the ring / duel start toast drops its key list, "Tap an enemy to pick it, the arrows button dodges". The world
 -- signs name no key and no tap any more ("Claim it at the gate", "Berries -> XP"), so no live sign is marked: Mark and
 -- Watch stay here for a future sign that must name a key.
 --   DeviceWords.Device() -> "touch" | "gamepad" | "keyboard"   the device of the newest input (UserInputService's
@@ -42,19 +42,19 @@ local SCREEN_PAD = 12
 
 -- the keyboard phrases written in the game's texts and the words a touch screen reads instead (found plainly, in order).
 -- (C4) NpcDialog's Sparky Fox lines, BattleService's duel / ring start toasts, the v6 update note; the touch words name
--- the buttons a phone shows (RUN, DASH, TARGET, the battle buttons). (held-calls TOUCHWORDS) The duel / ring start
+-- the buttons a phone shows by their picture (hc-hud3: its round keys carry no words). (held-calls TOUCHWORDS) The duel / ring start
 -- toast drops its key list on a phone (the buttons are labelled on screen; the pair takes the space before it, so
 -- "Champion Ring, round 1: Obsidian Phoenix!" ends cleanly), and the lines that read wrong with a bare "tap" ("walk to
 -- one and tap", "Walk in and tap there!", "and tap.", "tap at it") name what to tap: DungeonService's chest refusal,
 -- NpcDialog's home line and TutorialSteps' home step (the gate's prompt reads "Claim Home"), PetCareService's two
 -- renamed-station toasts
 local TOUCH = {
-	{ "Hold Shift to run (the RUN button on phones; Ctrl in a battle)", "Hold RUN to run" },
-	{ "Press Q to dash (DASH on phones)", "Tap DASH to dash" },
+	{ "Hold Shift to run (the lightning button on phones; Ctrl in a battle)", "Tap the lightning button to run" },
+	{ "Press Q to dash (the arrows button on phones)", "Tap the arrows button to dash" },
 	{ "F = SWITCH TARGET, E = ELEMENT, Q = SPECIAL, Shift = DASH, 1 or 2 = a helper, hold it to SWAP!",
-		"Tap SWITCH TARGET, ELEMENT, SPECIAL or DASH. Tap a helper, hold it to SWAP!" },
+		"Tap an enemy to pick it. The gold button is your attack: hold it when it says HOLD! Tap a helper, hold it to SWAP!" },
 	{ " F = target, E = element, Q = special, Shift = dash", "" },
-	{ "F picks who, and Shift makes your pet dash", "TARGET picks the enemy, DASH dodges" },
+	{ "F picks who, and Shift makes your pet dash", "Tap an enemy to pick it, the arrows button dodges" },
 	{ "walk to one and press E", "walk to one and tap it" },
 	{ "Walk in and press E there!", "Walk in and tap Claim Home!" },
 	{ "Walk up to a free gate and press E.", "Walk up to a free gate and tap Claim Home." },

@@ -370,18 +370,18 @@ Config.Course = {
 	},
 	-- kit-b O4 (finding 12): help text that names keys, one per device. CourseBuilder writes the Keyboard text and tags
 	-- the label (Tag, attribute HelpKey); MovementController puts the text of the player's device on it and follows a
-	-- change of device. Keys: Shift / Space / Q on a keyboard, L3 / A / B on a gamepad, the RUN / jump / DASH buttons on
-	-- touch (MovementController's bindings).
+	-- change of device. Keys: Shift / Space / Q on a keyboard, L3 / A / B on a gamepad, the RUN / jump / DASH keys on
+	-- touch (hc-hud3: those wear a picture, no word) (MovementController's bindings).
 	Help = {
 		Tag = "NC_HelpText",
 		Climb = {
 			Keyboard = "Run:  SHIFT\nJump:  SPACE\nDash:  Q\nGrab the floating clouds!",
-			Touch = "Run:  the RUN button\nJump:  the jump button\nDash:  the DASH button\nGrab the floating clouds!",
+			Touch = "Run:  the lightning button\nJump:  the jump button\nDash:  the arrows button\nGrab the floating clouds!",
 			Gamepad = "Run:  click L3\nJump:  A\nDash:  B\nGrab the floating clouds!",
 		},
 		Dash = {
 			Keyboard = "press Q to dash",
-			Touch = "tap DASH",
+			Touch = "tap the arrows button",
 			Gamepad = "press B to dash",
 		},
 	},

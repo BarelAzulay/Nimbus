@@ -134,19 +134,16 @@
 --     spectator's is the card under the band: WATCHING, the mode line or the boss's name + the timer, the boss bar, the pills.
 --   * Commands (bottom right): SPECIAL (88, the biggest), TARGET, ELEMENT, DASH (64) round buttons with cooldown rings
 --     (SPECIAL = the energy, gold at 100) and key chips on desktop. Evolved forms: SPECIAL and ELEMENT show the attack's
---     name (the form's at the pet's stage): under the button on wide screens, up to 2 lines; on touch on a stone tag over
---     the lower part of the face, the glyph above it, up to 2 lines at NAME_PX (14 px, the phone floor; kit-b U9-6: was
---     11-15 px scaled), the tag wider than the face for a long word, with SPECIAL at least SPECIAL_TOUCH_PX and ELEMENT at
---     least ELEMENT_TOUCH_PX on the screen.
+--     name (the form's at the pet's stage) under the button, up to 2 lines. A PC's; a touch screen has the ring below.
 --   * Compact layout (touch, or a screen under 900 x 600 px): a smaller fighter card, the portraits in a column, the
 --     enemy list 2 rows; the menu column hides while fighting.
---   * The three keys (Pitch 2 item 1b, option C "Three buttons", the owner's pick 2026-11-20; every touch screen): the right
---     thumb has MOVE (the ELEMENT key: a tap = the element; its gold fill is the special's meter; a full meter turns it gold
---     with the special's name and a HOLD tag, and a hold of MOVE_HOLD fires the special), DASH and MovementController's RUN,
---     placed from Roblox's jump button alone so no state moves or hides them. No SPECIAL / TARGET key: TARGET is automatic,
---     a tap on an enemy (or its row) locks it and the LOCKED marker stands over it (Units.UpdateLock). CHEER and BACK are
---     team orders beside the helper portraits (wide) / in a row under them (tall) (CheerUp.TeamSpots). Desktop and gamepad
---     keep the four keys.
+--   * The ring of round keys (hc-hud3, owner decision 89 "fight buttons A"; every touch screen; Hud.RING, client/UI/RoundKey and
+--     TouchPad): round Roblox's jump button stand ATTACK (a tap = the element; its gold fill is the special's meter; a full
+--     meter lights it gold with a HOLD tag, and a hold of MOVE_HOLD fires the special), DASH and MovementController's RUN; at the
+--     foot the two helpers' faces (a tap = the buff, a hold = the swap) and CHEER; alone over the thumbstick BACK / FIGHT
+--     (raid). The seconds stand on the key and its edge fills up again. No SPECIAL / TARGET key: TARGET is automatic, a tap on
+--     an enemy (or its row) locks it and the LOCKED marker stands over it (Units.UpdateLock). Desktop and gamepad keep the
+--     four keys, the helper portraits and the Cheer up! / Retreat planks.
 --   * LEAVE (Champion Ring and boss raids; two presses -> "Forfeit"; a raid's first press says "No reward! Tap again"), the ring's
 --     next-round side card, the result card (bottom right; top right on phones) with "Lives left" and the dungeon's lines.
 --   * AreaWarn (bug batch 6): a raid fighter out of the fight area sees "Back to the fight! 3" (+ "Or you leave the raid."), counting
@@ -203,6 +200,8 @@ local PixelIcon = require(Shared:WaitForChild("PixelIcon")) -- (kit-b U7b) the H
 local SignKit = require(Shared:WaitForChild("SignKit")) -- (LOOK-ui2) the HUD's block bars, the cards' nails
 
 local Client = script.Parent.Parent
+local RoundKey = require(Client:WaitForChild("UI"):WaitForChild("RoundKey")) -- (hc-hud3) a touch screen's round keys
+local TouchPad = require(Client:WaitForChild("UI"):WaitForChild("TouchPad")) -- and their places round Roblox's jump button
 
 -- optional modules (a build without one still draws what it can)
 local function optional(parent, name, waitSeconds)
@@ -537,37 +536,12 @@ local K = {
 	NEWS_QUIET = 2,
 	ATTACK_D = 88,
 	ACTION_D = 64,
-	-- a touch screen: the buttons are at least this big on the screen (the names sit inside SPECIAL's and ELEMENT's faces)
-	SPECIAL_TOUCH_PX = 84,
-	SPECIAL_TOUCH_MIN_PX = 72, -- ...a small landscape phone has less room: the vitals card, the enemy list
-	ELEMENT_TOUCH_PX = 68,
-	ELEMENT_TOUCH_MIN_PX = 56,
-	SMALL_TOUCH_PX = 48, -- TARGET, DASH
-	-- (Pitch 2 item 1b, option C "Three buttons", the owner's pick 2026-11-20; repitch_01b.py layout_C) a touch screen's right
-	-- thumb: MOVE (the ELEMENT key, which also holds the SPECIAL) and DASH, screen px on a phone (x THREE_BIG on a bigger
-	-- touch screen); MOVE gives up size down to MOVE_MIN_PX where it would reach a wide screen's centre 40%. A full meter: a
-	-- hold of MOVE_HOLD s fires the special (a shorter tap is still the element). CHEER / BACK: TEAM_KEY_W_PX x TEAM_KEY_H_PX
-	-- blocks TEAM_KEY_GAP_PX beside the helper portraits (wide) / in a row under them (tall)
-	MOVE_PX = 80,
-	MOVE_MIN_PX = 56,
-	DASH_TOUCH_PX = 58,
-	THREE_BIG = 1.25,
+	-- a touch screen's ATTACK with a full meter: held this long it fires the special (a shorter tap is still the element)
 	MOVE_HOLD = 0.4,
-	-- (look review r0: 6 px of an 18 px tall tag over the face hung it 8 px under DASH's name, where it read as DASH's) the HOLD
-	-- tag is pinned across MOVE's top edge, half of it over the face (Hud.PlaceHoldTag), as the mock pins it. (Look review r0:
-	-- a tall row narrowed CHEER / BACK to 45 px, where CHEER ran onto its edges) the team orders are always the mock's 52 px
-	TEAM_KEY_W_PX = 52,
-	TEAM_KEY_H_PX = 46,
-	-- (keys look r4: 6 px between the boxes left 2 px between the 2 px frames, CHEER glued to BACK and to the helpers' Swap)
-	-- the mock's 6 px of air between the frames
-	TEAM_KEY_GAP_PX = 10,
 	-- (keys look r4) screen px of air between two of the team's parts' ink (frames and hard shadows counted:
 	-- battle_hud_no_overlap's MIN_GAP is 4)
 	INK_AIR_PX = 4,
-	-- (look review r1: at 360 x 640 BACK stood 18 px over DASH, where a thumb reaching up pulls the team out mid-fight) the
-	-- team orders keep this many screen px off every right-thumb key (MOVE, DASH, RUN)
-	TEAM_OFF_KEYS_PX = 40,
-	SWAP_ICON_W = 30, -- (look review r1) a short landscape phone's SWAP, its arrows alone beside the Lv tag (design px, at least)
+	SWAP_ICON_W = 30, -- a small window's SWAP, its arrows alone beside the Lv tag (design px, at least)
 	LOCK_ARM = 14, -- the LOCKED marker (Units.UpdateLock): a corner bracket's arm and bar (px), the tag's height
 	LOCK_BAR = 4,
 	LOCK_TAG_H = 24,
@@ -585,11 +559,6 @@ local K = {
 	KEY_STEP = 2,
 	KEY_BIG = 72, -- a key this wide or wider draws its glyph at 27 px, a smaller one at 18 (the kit's two icon sizes)
 	TAG_GAP = 4, -- a wide screen's name tag under its key
-	-- (kit-b U9-6, the render gate: the names were the one text under the floor, 11-12 px) a name on touch sits on a stone
-	-- tag over the lower part of its face at NAME_PX on the screen, one size (no TextScaled), in at most 2 lines; the tag
-	-- grows past the face's width for a long word (NAME_EM: the HUD's 0.62 em estimate, as textWidth)
-	NAME_PX = 14,
-	NAME_GLYPH = 0.55, -- ...and the glyph keeps at least this top share of the face where the tag leaves it room
 	MIN_TEXT_PX = 14, -- no HUD text is ever drawn smaller on the screen (Readability rule)
 	MIN_TEXT_PX_TALL = 15, -- ...on a screen 1000 px tall or more
 	RESULT_W = 440,
@@ -609,17 +578,8 @@ local K = {
 	CHEER_W = 150,
 	CHEER_H = 44,
 	CHEER_GAP_PX = 8, -- screen px between the button's bottom and the vitals card's top
-	CHEER_TOUCH_PX = 46, -- a touch screen: the button is at least this tall (screen px; the 44 px tap rule)
-	CHEER_TOUCH_W_PX = 112,
 	CHEER_CENTRE_TOL = 0.15, -- the screen middle it never enters (HudController's CENTRE_TOL 0.145 + a margin)
 	RETREAT_PULSE = 3.5, -- evolved forms: rad/s of the Engage button's stroke
-	-- Roblox's own thumbstick zone (screen px; HudController's numbers): the Retreat button under the vitals card keeps right of it
-	STICK_SMALL_PHONE = 500, -- the smaller screen side at most this = the small controls
-	STICK_W_SMALL = 110,
-	STICK_W_LARGE = 190,
-	STICK_H_TALL = 150, -- (Pitch 2 item 1b) its height: a tall small phone, a wide one, a big screen
-	STICK_H_WIDE = 96,
-	STICK_H_LARGE = 210,
 }
 
 local STATES = (BattleSim and BattleSim.States) or { Idle = 0, Moving = 1, Attacking = 2, Benched = 3, Casting = 4, Down = 5, Stunned = 6, Dashing = 7 }
@@ -2227,11 +2187,13 @@ function Units.MeshSweep(B)
 			B.buildQueue[#B.buildQueue + 1] = u
 		end
 	end
-	-- the helpers' portraits (ViewportFrames) too
-	for _, H in ipairs(Hud.helpers or {}) do
-		if H.unit and H.model and PetBuilder.NeedsMeshRebuild(H.model) then
-			H.built = false
-			pcall(Hud.Portrait, H, H.unit)
+	-- the helpers' portraits (ViewportFrames) too: the cells' and the ring's faces
+	for _, list in ipairs({ Hud.helpers or {}, Hud.ring and Hud.ring.Faces or {} }) do
+		for _, H in ipairs(list) do
+			if H.unit and H.model and PetBuilder.NeedsMeshRebuild(H.model) then
+				H.built = false
+				pcall(Hud.Portrait, H, H.unit)
+			end
 		end
 	end
 end
@@ -6399,6 +6361,7 @@ function Hud.Ensure()
 	local root = make("Frame", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, gui)
 	Hud.scale = make("UIScale", { Name = "ReadScale", Scale = 1 }, root)
 	Hud.gui, Hud.root = gui, root
+	Hud.ring = nil -- (Hud.RingPlace builds it in the first fight of a touch screen)
 	Hud.team = make("Frame", { Name = "Team", BackgroundTransparency = 1, Visible = false }, root)
 	Hud.enemies = make("Frame", { Name = "Enemies", BackgroundTransparency = 1, Visible = false }, root)
 	Hud.top = make("Frame", { Name = "TopCard", BackgroundTransparency = 1, Visible = false, AnchorPoint = Vector2.new(0.5, 0) }, root)
@@ -6502,9 +6465,6 @@ function Hud.BuildFighter()
 	-- the helpers: a portrait each (a square pet tile with its ViewportFrame picture, the buff cooldown's blocks under it, Lv,
 	-- the buff name, the SWAP chip, the key hint); tap = buff, hold 0.5 s = swap
 	Hud.helperHolder = make("Frame", { Name = "Helpers", BackgroundTransparency = 1 }, team)
-	for i = 1, 2 do
-		Hud.helpers[i] = Hud.BuildHelper(i)
-	end
 end
 
 function Hud.BuildHelper(i)
@@ -6570,14 +6530,6 @@ function Hud.BuildHelper(i)
 	H.Swap.Activated:Connect(function()
 		Input.Helper("Swap", index)
 	end)
-	-- (P2 fix A look review r1, major 6: SWAP was 24 px tall on a phone) a thumb's 44 screen px: a clear hit pad (HitFor)
-	-- over the block, sized and placed by Hud.PlaceHelper on a touch screen
-	H.SwapHit = make("TextButton", { Name = "SwapHit", Text = "", BackgroundTransparency = 1, AutoButtonColor = false, BorderSizePixel = 0, ZIndex = 9,
-		Visible = false }, cell) -- (beside the block, not in it: the icon's lead pads the block's children)
-	H.SwapHit:SetAttribute("HitFor", "Swap")
-	H.SwapHit.Activated:Connect(function()
-		Input.Helper("Swap", index)
-	end)
 	return H
 end
 
@@ -6623,11 +6575,23 @@ function Hud.Portrait(H, u)
 end
 
 ----------------------------------------------------------------------
--- the action cluster (bottom right): SPECIAL (big), TARGET, ELEMENT, DASH; cooldown rings, key chips on desktop
+-- a PC's action cluster (bottom right): SPECIAL (big), TARGET, ELEMENT, DASH; cooldown rings, key chips (a touch screen's keys:
+-- Hud.RING)
 ----------------------------------------------------------------------
 local ACTIONS = { "Special", "Target", "Element", "Dash" }
 
 function Hud.BuildActions()
+	Hud.leave = Leave.Make(Hud.root, 20)
+	CheerUp.Make(Hud.root)
+	Retreat.Make(Hud.root)
+	AreaWarn.Make(Hud.root)
+end
+
+-- (built with the helper cells in the first fight that shows them: a touch screen has the ring instead)
+function Hud.BuildKeys()
+	for i = 1, 2 do
+		Hud.helpers[i] = Hud.BuildHelper(i)
+	end
 	for _, kind in ipairs(ACTIONS) do
 		local A = { kind = kind }
 		local b = make("TextButton", {
@@ -6654,21 +6618,13 @@ function Hud.BuildActions()
 		A.Count = label(face, "", "Display", 26, { Name = "Count", Size = UDim2.fromScale(1, 1), ZIndex = 6, Visible = false, TextXAlignment = Enum.TextXAlignment.Center })
 		A.role = base
 		Hud.PaintFace(A, base)
-		-- (kit-b U9-6) the name's stone tag: on touch over the lower part of the face (Hud.PlaceFaceName), on wide screens under
-		-- the key (LOOK-ui2: it was white text in an outline floating on the arena)
+		-- (kit-b U9-6) the name's stone tag under the key (LOOK-ui2: it was white text in an outline floating on the arena)
 		A.NamePlate = make("Frame", { Name = "NamePlate", BackgroundColor3 = KB.Face, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0), Visible = false, ZIndex = 7 }, b)
 		signEdge(A.NamePlate, KB.Edge, 2)
 		-- (Label: the narrower caption face, so "MARSHMALLOW" stays one word on one line)
 		A.Caption = label(b, string.upper(kind), "Label", K.CAPTION_TEXT, { Name = "Caption", AnchorPoint = Vector2.new(0.5, 0), ZIndex = 8, TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, TextWrapped = true, TextColor3 = KB.Ink })
 		A.Key = keyChip(b, "", { Name = "Key", AnchorPoint = Vector2.new(0.5, 0.5) })
 		Hud.SetKey(A.Key:FindFirstChild("Text"), Hud.KeyText(kind))
-		if kind == "Element" then
-			-- (Pitch 2 item 1b, the three keys' MOVE) the special's meter: GoldLight rising from the lip in whole KEY_STEP steps
-			-- under the glyph (Hud.PaintKey); a full meter's HOLD tag on the key's top edge (Hud.PlaceHoldTag)
-			A.Meter = make("Frame", { Name = "Meter", BackgroundColor3 = SIGN.GoldLight, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Visible = false, ZIndex = 4 }, face)
-			A.HoldTag = label(b, "HOLD", "Label", K.CAPTION_TEXT, { Name = "HoldTag", AnchorPoint = Vector2.new(0.5, 0.5), Visible = false, ZIndex = 9, TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, TextColor3 = KB.Ink })
-			signBlock(A.HoldTag, KB.Face, SIGN.StoneLip, KB.Ink, 3, 2)
-		end
 		Hud.buttons[kind] = A
 		local action = kind
 		b.InputBegan:Connect(function(input)
@@ -6680,8 +6636,6 @@ function Hud.BuildActions()
 					-- a tap fires on release, a hold of 0.4 s clears the lock; the hold remembers its input + button so a slide
 					-- off the button (whose own InputEnded may never fire) cancels it instead of re-targeting
 					Input.HoldStart("targetButton", 0, os.clock(), "Target", input, b)
-				elseif A.three then
-					Input.MoveBegan(input, b)
 				else
 					Input.Press(action, true)
 				end
@@ -6695,15 +6649,9 @@ function Hud.BuildActions()
 			end
 			if action == "Target" and (t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1) then
 				Input.TargetButtonEnded(input)
-			elseif action == "Element" and (t == Enum.UserInputType.Touch or t == Enum.UserInputType.MouseButton1) then
-				Input.MoveEnded(input)
 			end
 		end)
 	end
-	Hud.leave = Leave.Make(Hud.root, 20)
-	CheerUp.Make(Hud.root)
-	Retreat.Make(Hud.root)
-	AreaWarn.Make(Hud.root)
 end
 
 ----------------------------------------------------------------------
@@ -6941,19 +6889,6 @@ function Hud.LayoutEnemies(B, m)
 		bandRoom = nil
 	end
 	local reserve = (Hud.listReserve or 0) / max(0.05, m.F)
-	if reserve > 0 and keys then
-		-- (the chip hangs at the list's right end, over MovementController's RUN on a wide phone: RUN counts there too)
-		local run = Hud.TouchRects(m).run
-		if type(run) == "table" then
-			local f = max(0.05, m.F)
-			local list = {}
-			for _, k in ipairs(keys) do
-				list[#list + 1] = k
-			end
-			list[#list + 1] = { X0 = run[1] / f, X1 = run[3] / f, Y0 = m.H - run[4] / f, Y1 = m.H - run[2] / f }
-			keys = list
-		end
-	end
 	-- (review C, I11) beside the fighter card: a list-local span's room above the helpers under the card (Hud.Rebuild's
 	-- Hud.listBlocks, their holder's box), their inks apart
 	local function blockRoom(x0, x1)
@@ -7007,6 +6942,9 @@ function Hud.LayoutEnemies(B, m)
 		local beside = Hud.listX and Hud.TagBeside(m, left, top + rowTop(rows), h, more, keys, gapAfter(rows))
 		if beside then
 			return 2, beside
+		end
+		if rows == 1 and keys and not Hud.listX and not Hud.listBesideW then
+			return 3 -- (hc-hud3: at 568 x 320, the list under a dropped line, one row ends right over DASH) left of its one row
 		end
 		return false
 	end
@@ -7120,6 +7058,9 @@ function Hud.LayoutEnemies(B, m)
 			-- (P2 fix A r1) beside the last row (Hud.TagBeside): the list keeps its rows' height
 			Hud.more.AnchorPoint = Vector2.new(0, 0)
 			Hud.more.Position = UDim2.fromOffset(w + gapAfter(n), lastBottom - h + floor((h - 22) / 2))
+		elseif at == 3 then
+			Hud.more.AnchorPoint = Vector2.new(1, 0)
+			Hud.more.Position = UDim2.fromOffset(-gapAfter(n), lastBottom - h + floor((h - 22) / 2))
 		else
 			local side = at == 0 and 0 or 1
 			Hud.more.AnchorPoint = Vector2.new(side, 0)
@@ -7208,34 +7149,15 @@ function Hud.MenuRight(m)
 	return math.ceil(right)
 end
 
--- Roblox's touch jump button + MovementController's RUN button (screen px, from the left / BOTTOM edge)
+-- Roblox's jump button and MovementController's RUN and DASH (client/UI/TouchPad; screen px { left, bottom, right, top } from the
+-- left / BOTTOM edge)
 function Hud.TouchRects(m)
-	local small = min(m.VX, m.VY) <= 500
-	local jump = small and 70 or 120
-	local jb = small and 20 or jump * 0.75
-	local rects = { jump = { m.VX - jump * 1.5 - 10, jb, m.VX - jump * 0.5 - 10, jb + jump } }
-	local mc = Hud.Movement()
-	if mc and type(mc.MobileLayout) == "function" then
-		local ok, l = pcall(mc.MobileLayout)
-		if ok and type(l) == "table" and type(l.run) == "table" then
-			rects.run = l.run
-			rects.dash = type(l.dash) == "table" and l.dash or nil -- (Pitch 2 item 02 B, look review: the result card keeps off it)
-		end
-	end
-	if not rects.run then
-		local d = small and 66 or 84
-		local right = max(14, jump + 10 - d * 0.5)
-		local bottom = jb + jump + 10
-		rects.run = { m.VX - right - d, bottom, m.VX - right, bottom + d }
+	local J, spots = TouchPad.Jump(), TouchPad.Spots({})
+	local rects = { jump = { J.X0, m.VY - J.Y1, J.X1, m.VY - J.Y0 } }
+	for name, s in pairs({ run = spots.RUN, dash = spots.DASH }) do
+		rects[name] = { s.CX - s.Tap / 2, m.VY - s.CY - s.Tap / 2, s.CX + s.Tap / 2, m.VY - s.CY + s.Tap / 2 }
 	end
 	return rects
-end
-
--- (Pitch 2 item 1b, look review r1) the top of Roblox's thumbstick ring (design px from the gui area's top): its ring as
--- wide as the jump button (TouchRects' size), its foot 20 px over the area's bottom, as render_gui draws it
-function Hud.StickRingTop(m)
-	local j = (min(m.VX, m.VY) <= 500) and 70 or 120
-	return m.H - (20 + j) / max(0.05, m.F)
 end
 
 -- a caption's box under its button, two lines of the size FixText will give it (design px)
@@ -7244,73 +7166,194 @@ function Hud.CaptionH(m)
 	return 2 * math.ceil(px * 1.2)
 end
 
--- the action buttons' centres + diameters (design px, Commands-local; Commands is anchored at its bottom-right
--- corner = the gui area's bottom-right corner) and the cluster's size. Touch screens: the three keys (below), around
--- Roblox's jump button and the RUN button (MovementController: above the jump button wide, left of it tall).
+-- a PC's action buttons: their centres + diameters (design px, Commands-local; Commands is anchored at its bottom-right
+-- corner = the gui area's bottom-right corner) and the cluster's size
 function Hud.ClusterLayout(m)
 	local big, small = K.ATTACK_D, K.ACTION_D
 	local out = {}
-	if not (m.Compact and m.Touch) then
-		out.Special = { -74, -98, big }
-		out.Target = { -74 - big / 2 - 26 - small / 2, -90, small }
-		-- (Element's tag may take two lines between it and SPECIAL; LOOK-ui2: a stone tag K.TAG_GAP under the key's edge)
-		out.Element = { -74, -98 - big / 2 - max(36, Hud.CaptionH(m) + 4 + K.TAG_GAP + 2 * K.KEY_EDGE + 2) - small / 2, small }
-		out.Dash = { -74 - big / 2 - 26 - small / 2, -98 - big / 2 - 28 - small / 2, small }
-		out.w, out.h = 236, 270
-		-- (keys look r5 c05: at 1280 x 720 SPECIAL's two-line name tag would pass the screen's foot, so it took one 222 px line
-		-- and pushed TARGET's tag 67 px off its key; 06 A keeps every tag under its key) the cluster stands high enough for
-		-- a two-line tag under SPECIAL (Hud.PlaceCaptionUnder's size: the floor's design size, its 2 px frame and 2 px kept
-		-- above the foot); no name moves a key
-		local f = max(0.05, m.F)
-		local px = max(K.CAPTION_TEXT, math.ceil(Hud.FloorPx() / f - 1e-6))
-		local foot = out.Special[2] + big / 2 + K.KEY_EDGE + K.TAG_GAP + 2 * math.ceil(px * 1.2) + 2 + 4 / f
-		local lift = math.ceil(max(0, foot))
-		if lift > 0 then
-			for _, kind in ipairs({ "Special", "Target", "Element", "Dash" }) do
-				out[kind][2] = out[kind][2] - lift
-			end
-			out.h = out.h + lift
-		end
-		return out
-	end
-	-- (Pitch 2 item 1b, option C "Three buttons", the owner's pick 2026-11-20: .superpowers/slop-audit/round3/build/PITCH2/
-	-- A_battle_hud/repitch/01b_optC*.png, the spots of repitch_01b.py layout_C; it replaced the four-key phone cluster) the
-	-- right thumb has three named keys that never move or hide: MOVE (the ELEMENT key: a tap = the element; a full meter turns
-	-- it gold with a HOLD tag and a hold fires the SPECIAL, Input.MoveBegan), DASH and RUN (MovementController's, 48 px). No
-	-- SPECIAL and no TARGET key: TARGET is automatic (a tap on an enemy locks it, Units.UpdateLock's LOCKED marker). Every
-	-- spot comes from Roblox's jump button alone (never the names, the vitals or the list), so no state moves a key
+	out.Special = { -74, -98, big }
+	out.Target = { -74 - big / 2 - 26 - small / 2, -90, small }
+	-- (Element's tag may take two lines between it and SPECIAL; LOOK-ui2: a stone tag K.TAG_GAP under the key's edge)
+	out.Element = { -74, -98 - big / 2 - max(36, Hud.CaptionH(m) + 4 + K.TAG_GAP + 2 * K.KEY_EDGE + 2) - small / 2, small }
+	out.Dash = { -74 - big / 2 - 26 - small / 2, -98 - big / 2 - 28 - small / 2, small }
+	out.w, out.h = 236, 270
+	-- (keys look r5 c05: at 1280 x 720 SPECIAL's two-line name tag would pass the screen's foot, so it took one 222 px line
+	-- and pushed TARGET's tag 67 px off its key; 06 A keeps every tag under its key) the cluster stands high enough for
+	-- a two-line tag under SPECIAL (Hud.PlaceCaptionUnder's size: the floor's design size, its 2 px frame and 2 px kept
+	-- above the foot); no name moves a key
 	local f = max(0.05, m.F)
-	local jump = Hud.TouchRects(m).jump -- screen px { left, bottom, right, top } from the left / BOTTOM edge
-	local s = (min(m.VX, m.VY) <= 500) and 1 or K.THREE_BIG
-	local vx = m.VX
-	local move, dash = K.MOVE_PX * s, K.DASH_TOUCH_PX * s
-	-- screen px (x from the left, yb from the bottom, d) -> Commands-local design px
-	local function at(cx, cyb, d)
-		return { (cx - vx) / f, -cyb / f, d / f }
+	local px = max(K.CAPTION_TEXT, math.ceil(Hud.FloorPx() / f - 1e-6))
+	local foot = out.Special[2] + big / 2 + K.KEY_EDGE + K.TAG_GAP + 2 * math.ceil(px * 1.2) + 2 + 4 / f
+	local lift = math.ceil(max(0, foot))
+	if lift > 0 then
+		for _, kind in ipairs({ "Special", "Target", "Element", "Dash" }) do
+			out[kind][2] = out[kind][2] - lift
+		end
+		out.h = out.h + lift
 	end
-	if m.VY >= m.VX then
-		-- a tall phone: MOVE above the jump button (its right edge 32 px in, its foot 24 px over the jump button's top), DASH
-		-- left of MOVE (its foot 6 px over the jump button's top); RUN left of the jump button (MovementController)
-		local right = vx - 32 * s
-		out.Element = at(right - move / 2, jump[4] + 24 * s + move / 2, move)
-		local dashRight = right - move - 20 * s
-		out.Dash = at(dashRight - dash / 2, jump[4] + 6 * s + dash / 2, dash)
-	else
-		-- a wide phone: MOVE left of the jump button on its foot, DASH above MOVE (their right edges in line, 26 px between);
-		-- RUN above the jump button (MovementController). MOVE gives up size where it would reach the screen's centre 40%
-		local right = jump[1] - 16 * s
-		move = clamp(right - vx * 0.7 - 1, K.MOVE_MIN_PX * s, move)
-		out.Element = at(right - move / 2, jump[2] + move / 2, move)
-		out.Dash = at(right - dash / 2, jump[2] + move + 26 * s + dash / 2, dash)
-	end
-	out.w, out.h = 10, 10
 	return out
 end
 
--- (Pitch 2 item 1b) the three keys' layout: a touch screen (the phone layout); a desktop / laptop / gamepad keeps its four
-function Hud.ThreeKeys(m)
+-- (hc-hud3, owner decision 89 "fight buttons A") a touch screen has the ring of round keys; a desktop / laptop / gamepad keeps its
+-- four keys, the helper portraits and the planks
+function Hud.RingKeys(m)
 	m = m or Hud.m
 	return m ~= nil and m.Compact == true and m.Touch == true
+end
+
+-- the ring's keys. Id: its place (TouchPad.Spots); Role: its colour. RUN is MovementController's
+Hud.RING = {
+	{ Id = "ATTACK", Name = "ElementButton", Role = SIGN.Gold, Halo = SIGN.GoldLight },
+	{ Id = "DASH", Name = "DashButton", Role = SIGN.Sky, Halo = SIGN.Tile, Icon = "dash" },
+	{ Id = "H1", Name = "Helper1", Role = SIGN.Grass, Face = 1 },
+	{ Id = "H2", Name = "Helper2", Role = SIGN.Grass, Face = 2 },
+	{ Id = "CHEER", Name = "Cheer", Role = SIGN.Gold, Icon = "heart" },
+	{ Id = "BACK", Name = "Retreat", Role = SIGN.Red, Halo = SIGN.Tile, Icon = "down" },
+}
+Hud.RING_OF = { Element = "ATTACK", Special = "ATTACK", Dash = "DASH", Cheer = "CHEER", Retreat = "BACK", Engage = "BACK" }
+
+function Hud.RingSpots(B)
+	return TouchPad.Spots({ Fight = true, Helpers = B and #Hud.Bench(B) or 0, Cheer = CheerUp.Allowed(B), Back = Retreat.Allowed(B) })
+end
+
+-- what a finger does on each key: the commands the old keys sent
+Hud.RING_DOWN = {
+	ATTACK = function(input, root)
+		Input.MoveBegan(input, root)
+	end,
+	DASH = function()
+		Input.Press("Dash", true)
+	end,
+	H1 = function()
+		Input.HoldStart("portrait1", 1, os.clock())
+	end,
+	H2 = function()
+		Input.HoldStart("portrait2", 2, os.clock())
+	end,
+	-- BACK takes the team out of the fight: only a press that begins and ends on it and stays within BACK_MOVE px counts (a
+	-- thumb that lands there and drags off to walk does nothing)
+	BACK = function(input)
+		local p = input.Position
+		Hud.ring.BackAt = { Input = input, X = p and p.X or 0, Y = p and p.Y or 0 }
+	end,
+}
+Hud.BACK_MOVE = 12
+Hud.RING_UP = {
+	ATTACK = function(input)
+		Input.MoveEnded(input)
+	end,
+	H1 = function()
+		Input.HoldEnd("portrait1")
+	end,
+	H2 = function()
+		Input.HoldEnd("portrait2")
+	end,
+	BACK = function(input)
+		local at = Hud.ring.BackAt
+		Hud.ring.BackAt = nil
+		-- (Change: the finger left the key; it is still down)
+		if not at or input.UserInputState == Enum.UserInputState.Change or (input.UserInputType == Enum.UserInputType.Touch and at.Input ~= input) then
+			return
+		end
+		local p = input.Position
+		local dx, dy = (p and p.X or at.X) - at.X, (p and p.Y or at.Y) - at.Y
+		if dx * dx + dy * dy <= Hud.BACK_MOVE * Hud.BACK_MOVE then
+			BattleController.Retreat()
+		end
+	end,
+}
+
+function Hud.RingKey(R, spec, spot)
+	local old = R.Keys[spec.Id]
+	if old and old.D == spot.D and old.Tap == spot.Tap then
+		return old
+	end
+	if old then
+		old:Destroy() -- (the jump button turned out to be the other size)
+	end
+	local key = nil
+	local down, up = Hud.RING_DOWN[spec.Id], Hud.RING_UP[spec.Id]
+	key = RoundKey.New(R.Holder, { Name = spec.Name, D = spot.D, Tap = spot.Tap, Role = spec.Role, Icon = spec.Icon, HaloColor = spec.Halo, View = spec.Face ~= nil,
+		IconPx = spec.Id == "ATTACK" and (spot.D >= 60 and 36 or 27) or 18,
+		OnDown = down and function(input)
+			down(input, key.Root)
+		end,
+		OnUp = up and function(input)
+			up(input, key.Root)
+		end })
+	R.Keys[spec.Id] = key
+	if spec.Face then
+		-- (the element's icon until the pet's picture is built: Hud.Portrait)
+		R.Faces[spec.Face] = { View = key.View, Initial = label(key.Disc, "", "Display", 18, { Name = "Initial", Size = UDim2.fromScale(1, 1), ZIndex = 3, TextXAlignment = Enum.TextXAlignment.Center }) }
+	elseif spec.Id == "CHEER" then
+		key.Root.Activated:Connect(function()
+			BattleController.Cheer()
+		end)
+	elseif spec.Id == "ATTACK" then
+		-- the full meter's tag, over the key's top edge
+		local w = min(2 * math.ceil((RoundKey.TextW("HOLD") + 16) / 2), spot.D + 8)
+		local tag = make("Frame", { Name = "HoldTag", BackgroundColor3 = KB.Edge, BorderSizePixel = 0, Position = UDim2.fromOffset((spot.Tap - w) / 2, (spot.Tap - spot.D) / 2 - 10), Size = UDim2.fromOffset(w, 20), Visible = false, ZIndex = 9 }, key.Root)
+		make("Frame", { Name = "Face", BackgroundColor3 = KB.Face, BorderSizePixel = 0, Position = UDim2.fromOffset(2, 2), Size = UDim2.new(1, -4, 1, -4), ZIndex = 9 }, tag)
+		label(tag, "HOLD", "Heading", RoundKey.TextPx(), { Name = "Word", Size = UDim2.fromScale(1, 1), ZIndex = 10, TextXAlignment = Enum.TextXAlignment.Center, TextColor3 = KB.Ink })
+		R.Hold = tag
+	end
+	return key
+end
+
+-- the ring on its places for this battle, or put away. It hangs right under the gui: no scale over a round key
+function Hud.RingPlace(B, m, on)
+	local R = Hud.ring
+	if not on then
+		if R then
+			R.Holder.Visible = false
+			R.BackAt = nil
+		end
+		return
+	end
+	if not R then
+		R = { Keys = {}, Faces = {}, Holder = make("Frame", { Name = "RingKeys", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }, Hud.gui) }
+		Hud.ring = R
+	end
+	local spots = Hud.RingSpots(B)
+	for _, spec in ipairs(Hud.RING) do
+		local spot = spots[spec.Id]
+		if spot then
+			Hud.RingKey(R, spec, spot):Place(spot.CX, spot.CY - m.Inset)
+		end
+		if R.Keys[spec.Id] then
+			R.Keys[spec.Id].Root.Visible = spot ~= nil
+		end
+	end
+	R.Holder.Visible = true
+end
+
+-- a refused swap that must wait: the face says the swap's own seconds for a moment
+function Hud.RingNoSwap(slot)
+	if Hud.ring then
+		Hud.ring.Say = { Slot = slot, Until = os.clock() + 1 }
+		Hud.ringAt = 0
+	end
+end
+
+-- the ring's tap squares (a halo reaches further than a small key's) and RUN's, in our design px
+function Hud.RingBoxes(m)
+	local f, out = max(0.05, m.F), {}
+	for _, s in pairs(Hud.RingSpots(St.battle)) do
+		local r = max(s.Tap / 2, s.D / 2 + 4)
+		out[#out + 1] = { X0 = (s.CX - r) / f, X1 = (s.CX + r) / f, Y0 = (s.CY - r - m.Inset) / f, Y1 = (s.CY + r - m.Inset) / f }
+	end
+	return out
+end
+
+-- the shown keys' tap squares, screen px { x0, y0, x1, y1 } (none on a PC and between fights): for whoever keeps off them
+function BattleController.KeyRects()
+	local out = {}
+	if Hud.ring and Hud.ring.Holder.Visible then
+		for _, s in pairs(Hud.RingSpots(St.battle)) do
+			out[#out + 1] = { x0 = s.CX - s.Tap / 2, y0 = s.CY - s.Tap / 2, x1 = s.CX + s.Tap / 2, y1 = s.CY + s.Tap / 2 }
+		end
+	end
+	return out
 end
 
 ----------------------------------------------------------------------
@@ -7329,6 +7372,7 @@ function Hud.Rebuild()
 		Hud.top.Visible = false
 		Hud.team.Visible = false
 		Hud.cmd.Visible = false
+		Hud.RingPlace(nil, m, false)
 		Hud.enemies.Visible = false
 		Hud.SetTopReserve(nil)
 		Hud.HoldStrips("BattleKeys", false)
@@ -7341,6 +7385,9 @@ function Hud.Rebuild()
 		Retreat.Place(m, nil, false)
 		AreaWarn.Hide()
 		return
+	end
+	if B.Fighter and not Hud.RingKeys(m) and #Hud.helpers == 0 then
+		Hud.BuildKeys()
 	end
 	local isFighting = B.Fighter and not B.ended
 	-- between two ring rounds the top card and the fighter card stay (no flicker); the commands go
@@ -7567,9 +7614,9 @@ function Hud.Rebuild()
 	Hud.enemies.Visible = isFighting
 	-- (kit-b) a portrait phone: the action keys' boxes (their wood edge too) in our design px, for the list above them
 	-- (Hud.LayoutEnemies). The portrait cluster stands on Roblox's buttons and the vitals, never on the list
-	-- (Pitch 2 item 1b) a wide phone's MOVE / DASH keep their spots too: the list stops above them there as well
+	-- (hc-hud3) a touch screen's round keys
 	Hud.listKeys = nil
-	if isFighting and Hud.ThreeKeys(m) then
+	if isFighting and Hud.RingKeys(m) then
 		Hud.listKeys = Hud.KeyBoxes(m)
 	end
 	-- (P2 fix A r1: at 360 x 640 the strips under the boss strip lay on DASH and TARGET) they step aside for the fight; once
@@ -7593,9 +7640,11 @@ function Hud.Rebuild()
 		end
 	end
 	-- action cluster ---------------------------------------------------------------------------------
-	Hud.cmd.Visible = isFighting
+	local ring = isFighting and Hud.RingKeys(m)
+	Hud.RingPlace(B, m, ring)
+	Hud.cmd.Visible = isFighting and not ring
 	Hud.cluster = nil -- (the laid-out cluster: CheerUp.SlotClear keeps Cheer up! / Retreat off it)
-	if isFighting then
+	if isFighting and not ring then
 		local L = Hud.ClusterLayout(m)
 		Hud.cluster = L
 		Hud.cmd.Size = UDim2.fromOffset(L.w, L.h)
@@ -7603,22 +7652,12 @@ function Hud.Rebuild()
 		for _, kind in ipairs(ACTIONS) do
 			local A = Hud.buttons[kind]
 			local spec = L[kind]
-			-- (Pitch 2 item 1b) the three keys' layout has no SPECIAL and no TARGET key (MOVE holds the special; TARGET is
-			-- automatic): their buttons stay hidden there
-			A.Button.Visible = spec ~= nil
-			A.three = Hud.ThreeKeys(m) and kind == "Element"
-			-- (look review r0) the three keys' MOVE and DASH are one block each, as RUN: glyph over name inside the face
-			A.block = Hud.ThreeKeys(m) and (kind == "Element" or kind == "Dash")
-			if spec then
-				local d = spec[3]
-				A.Button.Size = UDim2.fromOffset(d, d)
-				A.Button.Position = UDim2.new(1, spec[1], 1, spec[2])
-				Hud.PlaceFace(A, d, m)
-				A.Key.Visible = not m.Touch
-				A.Key.Position = UDim2.new(0.15, 0, 0.15, 0)
-			end
+			local d = spec[3]
+			A.Button.Size = UDim2.fromOffset(d, d)
+			A.Button.Position = UDim2.new(1, spec[1], 1, spec[2])
+			Hud.PlaceFace(A, d, m)
+			A.Key.Position = UDim2.new(0.15, 0, 0.15, 0)
 		end
-		Hud.PlaceHoldTag(m)
 		Hud.Captions(B)
 		Hud.Keys()
 	end
@@ -7638,61 +7677,25 @@ function Hud.Rebuild()
 	Hud.Update(B, os.clock(), true)
 end
 
--- the lines `text` takes in a box `w` design px wide at `px` (greedy word wrap at the HUD's 0.62 em estimate, textWidth)
-local function wrapLines(text, w, px)
-	local lines, cur = 0, -1
-	for word in string.gmatch(tostring(text or ""), "%S+") do
-		local ww = textWidth(word, px)
-		if cur < 0 or cur + textWidth(" ", px) + ww > w then
-			lines = lines + 1
-			cur = ww
-		else
-			cur = cur + textWidth(" ", px) + ww
-		end
-	end
-	return max(1, lines)
-end
-
--- a key's glyph, countdown and name for its width d. Wide screens: the name on its stone tag under the key, up to 2 lines.
--- Touch: the name's tag lies on the lower part of the face (DASH keeps a plain face), the glyph and the countdown above it
+-- a PC key's glyph, countdown and name for its width d: the name on its stone tag under the key, up to 2 lines
 function Hud.PlaceFace(A, d, m)
-	-- (Pitch 2 item 1b: the three keys are named, DASH too, as the mock draws it)
-	local inFace = m.Touch and (A.kind ~= "Dash" or Hud.ThreeKeys(m))
 	A.size = d
-	A.blockRow = nil -- (a block key's glyph row: Hud.PlaceBlockFace sets it again)
-	-- (LOOK-ui2) the glyph in one of the kit's two icon sizes, 27 px on a big key, 18 on a small one (was 0.4 x the
-	-- diameter: 36 px cells on a touch SPECIAL)
+	-- (LOOK-ui2) the glyph in one of the kit's two icon sizes, 27 px on a big key, 18 on a small one
 	A.iconPx = (d >= K.KEY_BIG) and 27 or 18
 	PixelIcon.Set(A.Glyph, A.glyphName or ICON[A.kind], A.iconPx)
 	A.Count.TextSize = floor(d * 0.36)
 	A.Count:SetAttribute("BaseText", A.Count.TextSize)
-	local cap, plate = A.Caption, A.NamePlate
-	cap.TextScaled = false -- (kit-b U9-6) one size: the floor on touch (Hud.PlaceFaceName), CAPTION_TEXT under the key
-	A.capTop = nil -- (a tag on the face: Hud.PlaceFaceName sets it, Hud.PaintKey moves the tag down with the pressed face)
+	local cap = A.Caption
 	-- (keys look r5 c05) a new layout gives the tag its whole name again (Hud.SpreadCaptions measures the room anew)
 	A.capRoom, A.capShown = nil, nil
 	if A.capText ~= nil then
 		setText(cap, A.capText)
 	end
-	if inFace then
-		cap.Visible = true
-		cap.TextTruncate = Enum.TextTruncate.None
-		Hud.PlaceFaceName(A, d, false)
-	elseif m.Touch then
-		-- the touch DASH: no tag, its glyph says it
-		cap.Visible = false
-		plate.Visible = false
-		A.Glyph.Position = UDim2.new()
-		A.Glyph.Size = UDim2.new(1, 0, 1, -K.KEY_LIP)
-		A.Count.Position = A.Glyph.Position
-		A.Count.Size = A.Glyph.Size
-	else
-		Hud.PlaceCaptionUnder(A, d, m)
-		A.Glyph.Position = UDim2.new()
-		A.Glyph.Size = UDim2.new(1, 0, 1, -K.KEY_LIP)
-		A.Count.Position = A.Glyph.Position
-		A.Count.Size = A.Glyph.Size
-	end
+	Hud.PlaceCaptionUnder(A, d, m)
+	A.Glyph.Position = UDim2.new()
+	A.Glyph.Size = UDim2.new(1, 0, 1, -K.KEY_LIP)
+	A.Count.Position = A.Glyph.Position
+	A.Count.Size = A.Glyph.Size
 	A.drawn = nil
 	Hud.PaintKey(A, os.clock())
 end
@@ -7785,7 +7788,7 @@ function Hud.PlaceCaptionUnder(A, d, m)
 	cap.TextSize = px
 	cap:SetAttribute("BaseText", px)
 	-- (the wider tag of a long word stays on the screen: SPECIAL's sits near its right edge) moved aside only as far as the
-	-- screen's edge needs, from the cluster's own numbers (Hud.FaceTagShift's reading)
+	-- screen's edge needs, from the cluster's own numbers
 	local spec = Hud.cluster and Hud.cluster[A.kind]
 	local shift = 0
 	if type(spec) == "table" and m.VX then
@@ -7805,10 +7808,10 @@ end
 
 -- (keys lane: SPECIAL's "MARSHMALLOW" tag, as wide as the word, ran over TARGET's tag beside it at 1280 x 720) the PC tags
 -- under the keys, right to left: a tag that would touch the one on its right in the same rows moves left by what it lacks
--- (4 px apart), never into the screen's middle 40% (Hud.FaceTagShift's rule); the keys never move. Each pass starts from
+-- (4 px apart), never into the screen's middle 40%; the keys never move. Each pass starts from
 -- the tags' own places (A.capBase), so it can run after every tag placed. Design px from Commands' right edge (the screen's)
 function Hud.SpreadCaptions(m)
-	if not (m and not m.Touch and Hud.buttons and Hud.cluster) then
+	if not (m and Hud.buttons and Hud.cluster) then
 		return
 	end
 	local tags = {}
@@ -7890,15 +7893,12 @@ function Hud.PaintKey(A, now)
 	local sink = (A.pressed or cooling) and K.KEY_SINK or 0
 	local lipPx = K.KEY_LIP - sink
 	local inner = d - sink - lipPx
-	-- (Pitch 2 item 1b) the three keys' MOVE shows the special's meter (GoldLight from the lip), not the element's charge: a
-	-- cooling MOVE is the well with the meter and the seconds on it
-	local chargePx = (cooling and not A.three) and (floor(clamp(A.fill or 0, 0, 1) * inner / K.KEY_STEP) * K.KEY_STEP) or 0
-	local meterPx = (A.three and not A.full) and (floor(clamp(A.meter or 0, 0, 1) * inner / K.KEY_STEP) * K.KEY_STEP) or 0
+	local chargePx = cooling and (floor(clamp(A.fill or 0, 0, 1) * inner / K.KEY_STEP) * K.KEY_STEP) or 0
 	local cue = A.cue == true and sin(now * 8) > 0
 	local deny = (A.Button:GetAttribute("DenyUntil") or 0) > now
 	local shake = deny and ((floor(now * 30) % 2 == 0) and 2 or -2) or 0
 	local color = A.faceColor or KB.Face
-	local key = table.concat({ sink, chargePx, meterPx, cue and 1 or 0, deny and 1 or 0, shake, d, color.R, color.G, color.B }, ",")
+	local key = table.concat({ sink, chargePx, cue and 1 or 0, deny and 1 or 0, shake, d, color.R, color.G, color.B }, ",")
 	if A.drawn == key then
 		return
 	end
@@ -7906,11 +7906,6 @@ function Hud.PaintKey(A, now)
 	local cueColor = (A.kind == "Dash") and SIGN.Sky or SIGN.Gold
 	A.Face.Position = UDim2.fromOffset(shake, sink)
 	A.Face.Size = UDim2.new(1, 0, 1, -sink)
-	if A.capTop then
-		-- a touch key's name tag lies on the face: it sinks and steps with it
-		A.Caption.Position = UDim2.new(0.5, (A.capShift or 0) + shake, 0, A.capTop + sink)
-		A.NamePlate.Position = A.Caption.Position
-	end
 	A.Face.BackgroundColor3 = cooling and KB.Well or color
 	A.FaceStroke.Color = deny and SIGN.Red or (cue and cueColor or KB.Edge)
 	A.Lip.Size = UDim2.new(1, 0, 0, lipPx)
@@ -7919,190 +7914,10 @@ function Hud.PaintKey(A, now)
 	A.Charge.BackgroundColor3 = color
 	A.Charge.Position = UDim2.new(0, 0, 1, -lipPx)
 	A.Charge.Size = UDim2.new(1, 0, 0, chargePx)
-	if A.Meter then
-		A.Meter.Visible = meterPx > 0
-		A.Meter.Position = UDim2.new(0, 0, 1, -lipPx)
-		A.Meter.Size = UDim2.new(1, 0, 0, meterPx)
-	end
 	-- the ink of the glyph and the countdown: brown on the well and the charge, else the ink that reads on the face
 	local ink = cooling and KB.Ink or Theme.TextOn(color)
 	A.Glyph.TextColor3 = ink
 	A.Count.TextColor3 = ink
-end
-
--- a touch button's name tag for `text` on a button `d` design px wide (kit-b U9-6): w, h, the text size (design px). At
--- NAME_PX on the screen, one size, a little wider than the face (TARGET's: the face's width), wider still where a word or
--- the 2-line wrap needs it, 1 or 2 lines (TARGET: 1). `whole`: TARGET's flash takes the whole face. Hud.ClusterLayout
--- leaves the tags their room with it (U9-6 review)
-function Hud.FaceTag(kind, text, d, whole)
-	local f = max(0.05, Hud.m and Hud.m.F or 1)
-	local px = math.ceil(K.NAME_PX / f - 1e-6)
-	local w = d + ((kind == "Target") and 0 or 14)
-	local pad = 6
-	for word in string.gmatch(tostring(text), "%S+") do
-		w = max(w, math.ceil(textWidth(word, px)) + 2 * pad)
-	end
-	local maxLines = (whole or kind ~= "Target") and 2 or 1
-	while wrapLines(text, w - 2 * pad, px) > maxLines and w < 3 * d do
-		w = w + 2
-	end
-	local lines = min(maxLines, wrapLines(text, w - 2 * pad, px))
-	return w, whole and (d - K.KEY_LIP) or (lines * math.ceil(px * 1.2) + 4), px
-end
-
--- how far a tag `w` design px wide moves aside from the centre of its button (spec = Hud.ClusterLayout's { x, y, d }): only
--- to stay out of the screen's centre 40% (where its button is clear of it) and on the screen. From the layout's own numbers
--- (U9-6 review: it read AbsolutePosition, which can be stale before the first layout pass). Design px
-function Hud.FaceTagShift(spec, w, m)
-	if not (spec and m) or w <= spec[3] then
-		return 0
-	end
-	local f = max(0.05, m.F)
-	local vx = m.VX
-	local ax = vx + spec[1] * f -- the button's centre on the screen (Commands' right edge is the screen's)
-	local half, bhalf = w * f / 2, spec[3] * f / 2
-	local shift = 0
-	if ax >= vx / 2 and ax - bhalf >= vx * 0.7 - 0.5 and ax - half < vx * 0.7 then
-		shift = vx * 0.7 - (ax - half)
-	elseif ax < vx / 2 and ax + bhalf <= vx * 0.3 + 0.5 and ax + half > vx * 0.3 then
-		shift = vx * 0.3 - (ax + half)
-	end
-	shift = min(shift, vx - 4 - (ax + half))
-	shift = max(shift, 4 - (ax - half))
-	return shift / f
-end
-
--- a touch key's name (kit-b U9-6; was a TextScaled label at 11-15 px) on its stone tag over the lower part of the face, its
--- bottom on the lip (LOOK-ui2: a keycap's label strip; it lay on a round face with the ring's arc under it); the glyph and
--- the countdown keep the face above it. `whole`: TARGET's flash (NEXT / AUTO / ONE ENEMY) takes the whole face, no tag
-function Hud.PlaceFaceName(A, d, whole)
-	if A.block and not whole and Hud.PlaceBlockFace(A, d) then
-		return
-	end
-	local f = max(0.05, Hud.m and Hud.m.F or 1)
-	local cap, plate = A.Caption, A.NamePlate
-	local w, h, px = Hud.FaceTag(A.kind, cap.Text, d, whole)
-	cap.TextSize = px
-	cap:SetAttribute("BaseText", px)
-	local top = whole and 0 or (d - K.KEY_LIP - h)
-	local shift = Hud.FaceTagShift(Hud.cluster and Hud.cluster[A.kind], w, Hud.m)
-	cap.Position = UDim2.new(0.5, whole and 0 or shift, 0, top)
-	A.capTop, A.capShift = top, whole and 0 or shift
-	cap.Size = UDim2.fromOffset(whole and d or w, h)
-	cap.TextYAlignment = Enum.TextYAlignment.Center
-	cap.TextColor3 = whole and Theme.TextOn(A.faceColor or KB.Face) or KB.Ink
-	plate.Visible = not whole
-	plate.Position = cap.Position
-	plate.Size = cap.Size
-	-- the glyph and the countdown share what the tag leaves of the face (Pitch 2 item 1b: and what MOVE's HOLD tag leaves of
-	-- its top while it shows)
-	local skip = (A.three and A.full and A.HoldTag) and Hud.HoldTagIn() or 0
-	-- (a long special's 2-line tag on a 68 px MOVE: the small star keeps its 18 px, its top under the HOLD tag's foot)
-	skip = min(skip, max(0, top - 2 - 18))
-	local room = whole and (d - K.KEY_LIP) or max(8, top - 2 - skip)
-	A.blockRow = nil
-	A.Glyph.Position = UDim2.fromOffset(0, skip)
-	A.Glyph.Size = UDim2.new(1, 0, 0, room)
-	A.Count.Position = A.Glyph.Position
-	A.Count.Size = A.Glyph.Size
-	if room < (A.iconPx or 18) + 4 and (A.iconPx or 18) > 18 then
-		A.iconPx = 18
-		PixelIcon.Set(A.Glyph, A.glyphName or ICON[A.kind], A.iconPx)
-	elseif A.three and d >= K.KEY_BIG and A.iconPx ~= 27 and room >= 27 + 4 then
-		-- (Pitch 2 item 1b) MOVE's HOLD tag gone again: its big glyph back
-		A.iconPx = 27
-		PixelIcon.Set(A.Glyph, A.glyphName or ICON[A.kind], A.iconPx)
-	end
-	A.Count.TextSize = max(math.ceil(K.MIN_TEXT_PX / f - 1e-6), min(floor(d * 0.3), room))
-	A.Count:SetAttribute("BaseText", A.Count.TextSize)
-end
-
--- (Pitch 2 item 1b, look review r0: MOVE and DASH kept kit-b's touch tag, a stone plate wider than the face over its lower
--- part, so only RUN was one block, and a cooling MOVE showed its seconds without its glyph) the three keys' MOVE / DASH as
--- the mock draws them and MovementController's RUN is: ONE block, the glyph over the name, centred on the face above its lip
--- (and under the part of MOVE's HOLD tag over its top edge), the name at the phone floor in at most 2 lines inside the face.
--- Cooling, the seconds stand beside the glyph in its row (Hud.PlaceBlockCount). -> false where the name cannot sit inside the
--- face at the 14 px floor (a word wider than the face, or 3 lines: an 80 px MOVE holds about 8 capitals a line; 11 of the 53
--- evolved specials, THUNDERHEAD BREATH, WISH UPON THE STARS...): that one keeps kit-b's tag (Hud.PlaceFaceName), the floor
--- holding
-function Hud.PlaceBlockFace(A, d)
-	local m = Hud.m
-	local f = max(0.05, m and m.F or 1)
-	local cap = A.Caption
-	local px = math.ceil(Hud.FloorPx() / f - 1e-6)
-	local iw = d - 4 -- (the face's width less 2 px a side, as the mock's; the wood edge is drawn outside it)
-	for word in string.gmatch(tostring(cap.Text), "%S+") do
-		if textWidth(word, px) > iw then
-			return false
-		end
-	end
-	local lines = wrapLines(cap.Text, iw, px)
-	if lines > 2 then
-		return false -- (WISH UPON THE STARS: three lines and the glyph do not fit the face at the floor)
-	end
-	local capH = lines * math.ceil(px * 1.2)
-	local skip = (A.three and A.full and A.HoldTag) and Hud.HoldTagIn() or 0
-	local faceH = d - K.KEY_LIP
-	local iconPx = (d >= K.KEY_BIG) and 27 or 18
-	if iconPx > 18 and iconPx + 2 + capH > faceH - skip - 4 then
-		iconPx = 18
-	end
-	if A.iconPx ~= iconPx then
-		A.iconPx = iconPx
-		PixelIcon.Set(A.Glyph, A.glyphName or ICON[A.kind], iconPx)
-	end
-	local top = skip + max(0, floor((faceH - skip - (iconPx + 2 + capH)) / 2))
-	A.blockRow = { top = top, icon = iconPx, d = d }
-	cap.TextSize = px
-	cap:SetAttribute("BaseText", px)
-	cap.TextTruncate = Enum.TextTruncate.None
-	cap.TextYAlignment = Enum.TextYAlignment.Center
-	cap.TextColor3 = KB.Ink
-	cap.Position = UDim2.new(0.5, 0, 0, top + iconPx + 2)
-	cap.Size = UDim2.fromOffset(iw, capH)
-	A.capTop, A.capShift = top + iconPx + 2, 0
-	A.NamePlate.Visible = false
-	-- the seconds: the glyph's height at most, the floor at least
-	A.Count.TextSize = max(px, iconPx)
-	A.Count:SetAttribute("BaseText", A.Count.TextSize)
-	A.countPlaced = nil
-	Hud.PlaceBlockCount(A)
-	return true
-end
-
--- (look review r0) a block key's glyph row: the glyph alone, centred; cooling, the glyph and the seconds side by side,
--- centred together (the seconds keep the glyph's ink and stay off its pixels). A no-op while the text is the one placed
-function Hud.PlaceBlockCount(A)
-	local row = A.blockRow
-	if not row then
-		return
-	end
-	local text = (A.Count.Visible and A.Count.Text) or ""
-	if A.countPlaced == text then
-		return
-	end
-	A.countPlaced = text
-	if text == "" then
-		A.Glyph.Position = UDim2.fromOffset(0, row.top)
-		A.Glyph.Size = UDim2.new(1, 0, 0, row.icon)
-		A.Count.Position = A.Glyph.Position
-		A.Count.Size = A.Glyph.Size
-		return
-	end
-	local gap = 4
-	local cw = math.ceil(textWidth(text, A.Count.TextSize)) + 2
-	local room = row.d - 4
-	if row.icon + gap + cw > room then
-		-- (a long count on a small key: the seconds at the floor)
-		A.Count.TextSize = math.ceil(Hud.FloorPx() / max(0.05, Hud.m and Hud.m.F or 1) - 1e-6)
-		A.Count:SetAttribute("BaseText", A.Count.TextSize)
-		cw = math.ceil(textWidth(text, A.Count.TextSize)) + 2
-	end
-	local x0 = floor((row.d - (row.icon + gap + cw)) / 2)
-	A.Glyph.Position = UDim2.fromOffset(x0, row.top)
-	A.Glyph.Size = UDim2.fromOffset(row.icon, row.icon)
-	A.Count.Position = UDim2.fromOffset(x0 + row.icon + gap, row.top)
-	A.Count.Size = UDim2.fromOffset(cw, row.icon)
 end
 
 -- (keys look r4) design px for `px` screen px of air at the HUD's scale
@@ -8310,31 +8125,22 @@ function Hud.LayoutFighter(B, m, top)
 	local cardH = y
 	Hud.fighterCard.Root.Size = UDim2.fromOffset(w, cardH)
 	Hud.fighterCard.Root.Position = UDim2.fromOffset(0, 0)
+	Hud.helperHolder.Visible = not Hud.RingKeys(m)
+	if not Hud.helperHolder.Visible then
+		return w, cardH -- (hc-hud3: a touch screen's helpers are two keys of the ring)
+	end
 	-- helpers (LOOK-ui2: square tiles): side by side under the card (wide) / a column (compact)
 	local tile = compact and K.PORTRAIT_COMPACT or K.PORTRAIT
 	local cellW = compact and K.HELPER_W_COMPACT or K.HELPER_W
 	if compact then
 		-- (a phone: the column ends before the centre 40%; kit-b U9-6: a landscape phone has room for a longer buff name)
 		local room = floor(m.W * 0.3) - K.EDGE
-		if m.Landscape and Hud.ThreeKeys(m) then
-			-- (Pitch 2 item 1b) CHEER / BACK stand beside the column (CheerUp.TeamSpots): it ends that much sooner
-			room = room - math.ceil((K.TEAM_KEY_W_PX + K.TEAM_KEY_GAP_PX + 2) / max(0.05, m.F))
-		end
 		cellW = max(tile + 78, min(m.Landscape and K.HELPER_W_WIDE or cellW, room))
-		if not m.Landscape and Hud.ThreeKeys(m) and room < tile + 78 then
-			-- (Pitch 2 item 1b, look review r1: at 360 x 640 "STONE SKIN" broke as "STON / E...") a small tall phone, whose
-			-- column's least width already passes the centre 40%: the column is as wide as the CHEER / BACK row under it, so a
-			-- word of the buff's name fits beside the tile (390 x 844 keeps its column, which holds the word, inside the 30%).
-			-- (keys lane, look fixA r1 follow-up: the full raid's strip now spans 360 x 640's top, its two helpers side by side
-			-- under the fighter card broke "STON / E..." again) two helpers side by side take the same cells: the row reaches
-			-- further right, over the empty sky under the strips (battle_hud_no_overlap keeps it off every card)
-			cellW = max(cellW, math.ceil((2 * K.TEAM_KEY_W_PX + K.TEAM_KEY_GAP_PX) / max(0.05, m.F)))
-		end
 	end
 	-- (kit-b U9-6, the render gate: "Lv 34" spilled out of its 48 px pill) the tags' text stays at the floor on the screen
 	local lvPx = max(16, minSize)
 	local tall = compact and not m.Landscape
-	local L = { Px = lvPx, H = lvPx + 6, Tile = tile, CdH = 8, CellW = cellW, Compact = compact, Tall = tall, BuffH = lvPx + 6, F = m.F, Touch = m.Touch }
+	local L = { Px = lvPx, H = lvPx + 6, Tile = tile, CdH = 8, CellW = cellW, Compact = compact, Tall = tall, BuffH = lvPx + 6, F = m.F }
 	-- one cell height whatever the texts (FillFighter places the tags again once it knows them): wide, a column of the tile,
 	-- its blocks, the Lv tag, the buff's tag and SWAP; a tall phone, the tags beside the tile (the buff's on two lines) and
 	-- SWAP the cell's width under them; a landscape phone, the tags and SWAP beside the tile
@@ -8362,62 +8168,6 @@ function Hud.LayoutFighter(B, m, top)
 		-- px between the boxes stood their 2 px frames 0.8 px into each other, a 3.2 px double line
 		L.RowGap = SignKit.Px(2, m.F)
 		cellH = max(tile + 4 + L.CdH, L.H + L.RowGap + L.BuffH + L.RowGap + 30)
-		if Hud.ThreeKeys(m) then
-			-- (Pitch 2 item 1b, look review r1: at 640 x 360, 667 x 375 and 740 x 360 the second helper's SWAP lay on Roblox's
-			-- stick ring; at 667 x 375 "STONE S...", "TIDE ME...") where the column of Lv / name / SWAP rows would reach the
-			-- stick's ring, the Lv tag and SWAP (its arrows alone) share the top row and the name goes under them, on two lines
-			-- where that column still ends above the ring (Hud.PlaceHelper)
-			local colTop = (tonumber(top) or (Hud.team and Hud.team.Position.Y.Offset) or K.EDGE) + cardH + Hud.TeamGap(m)
-			-- (keys look r4: at 640 x 360 helper 2's box ended 1 design px above the ring, its name tag's 2 px frame 1.2 px
-			-- into it) the cells' ink, their frames, ends above the ring
-			local ring = Hud.StickRingTop(m) - Hud.Air(m, 2)
-			if colTop + 2 * cellH + Hud.CellGap(m) > ring then
-				-- (keys look r4: the air under the fighter card's shadow and between the cells cost 844 x 390 the mock-up's cell,
-				-- Lv / buff / Swap under each other, 5.5 design px short of the ring) first the same rows 2 px tighter each: the
-				-- tags' 14.4 px text in 17.6 px tags (the fighter card's own), SWAP 28 tall (its pad is the 44 px thumb)
-				local tH, tS = lvPx + 4, 28
-				local tight = max(tile + 4 + L.CdH, tH + L.RowGap + tH + L.RowGap + tS)
-				if colTop + 2 * tight + Hud.CellGap(m) <= ring then
-					L.H, L.BuffH, L.SwapH = tH, tH, tS
-					cellH = tight
-				end
-			end
-			if colTop + 2 * cellH + Hud.CellGap(m) > ring then
-				local nameH2 = 2 * math.ceil(lvPx * 1.2) + 2
-				local two = max(tile + 4 + L.CdH, L.H + 2 + nameH2)
-				L.LvSwap = true
-				if colTop + 2 * two + Hud.CellGap(m) > ring then
-					-- (keys lane, keys look r2: at 640 x 360 the 1.2 lines missed the ring by 6 design px and the names read
-					-- "STONE ...", "TIDE M...") the two lines set solid (a line as tall as the text, the label's LineHeight 1:
-					-- capitals have no descenders), 2 px over them
-					nameH2 = 2 * lvPx + 4
-					two = max(tile + 4 + L.CdH, L.H + 2 + nameH2)
-				end
-				if colTop + 2 * two + Hud.CellGap(m) > ring then
-					-- (keys look r4: the air under the fighter card's shadow and between the cells took 640 x 360's last 10 design
-					-- px, the names read "TIDE M...") the Lv row and the two lines 2 px tighter each: the tag's 14.4 px text in a
-					-- 17.6 px tag (the fighter card's own), the lines 1.6 px over the text
-					local h2, n2 = lvPx + 4, 2 * lvPx + 2
-					local t2 = max(tile + 4 + L.CdH, h2 + 2 + n2)
-					if colTop + 2 * t2 + Hud.CellGap(m) > ring then
-						-- (keys look r4: 640 x 360's raid, the evolved fighter's card a row taller) the two lines exactly the
-						-- text's height (capitals: the cap height leaves air inside the tag's frame)
-						n2 = 2 * lvPx
-						t2 = max(tile + 4 + L.CdH, h2 + 2 + n2)
-					end
-					if colTop + 2 * t2 + Hud.CellGap(m) <= ring then
-						L.H, nameH2, two = h2, n2, t2
-					end
-				end
-				if colTop + 2 * two + Hud.CellGap(m) <= ring then
-					L.NameH = nameH2
-					cellH = two
-				else
-					L.NameH = L.BuffH
-					cellH = max(tile + 4 + L.CdH, L.H + 2 + L.BuffH)
-				end
-			end
-		end
 	end
 	L.CellH = cellH
 	Hud.helperLevel = L
@@ -8449,7 +8199,6 @@ function Hud.LayoutFighter(B, m, top)
 		H.Buff:SetAttribute("BaseText", lvPx)
 		H.Count.TextSize = floor(tile * 0.42)
 		H.Count:SetAttribute("BaseText", H.Count.TextSize)
-		H.Key.Visible = not m.Touch
 		Hud.PlaceHelper(H)
 	end
 	local helpersH = column and (2 * cellH + cellGap) or cellH
@@ -8565,7 +8314,7 @@ function Hud.PlaceHelper(H)
 		end
 		Hud.placingAll = false
 	end
-	H.swapIcon = L.LvSwap == true or two -- (Pitch 2 item 1b, look review r1: SWAP's arrows alone, Hud.Update)
+	H.swapIcon = L.LvSwap == true or two -- (SWAP's arrows alone, Hud.Update)
 	local tile, cdH = L.Tile, L.CdH
 	H.Level.AutomaticSize = Enum.AutomaticSize.None
 	H.Level.AnchorPoint = Vector2.new(0, 0)
@@ -8599,7 +8348,6 @@ function Hud.PlaceHelper(H)
 		H.Swap.Size = UDim2.fromOffset(104, 28)
 		H.Key.Position = UDim2.fromOffset(x0 - 6, -4)
 		Hud.HelperFace(H, L)
-		Hud.PlaceSwapHit(H, L, 104, 28, nil)
 		return
 	end
 	H.Disc.Position = UDim2.fromOffset(0, 0)
@@ -8611,7 +8359,7 @@ function Hud.PlaceHelper(H)
 	local x = tile + 8
 	local room = L.CellW - x
 	if L.LvSwap or two then
-		-- (Pitch 2 item 1b, look review r1) a short landscape phone (Hud.LayoutFighter): the Lv tag, then SWAP as its arrows
+		-- a short cell (Hud.LayoutFighter): the Lv tag, then SWAP as its arrows
 		-- alone to the cell's right edge, on the top row; the buff's name under them, on two lines where it is longer than
 		-- the room and the cell has them (L.NameH; fix6b: a cell taking this form for a long name, two solid lines)
 		local sw = min(room, max(K.SWAP_ICON_W, room - lvW - 4))
@@ -8628,8 +8376,6 @@ function Hud.PlaceHelper(H)
 		end
 		H.Buff.Position = UDim2.fromOffset(x, L.H + 2)
 		H.Buff.Size = UDim2.fromOffset(min(room, buffW), bh)
-		-- (its 44 px pad stays inside the cell's right edge: CHEER / BACK stand right of it)
-		Hud.PlaceSwapHit(H, L, sw, L.H, nil, true)
 		return
 	end
 	H.Level.Position = UDim2.fromOffset(x, 0)
@@ -8662,51 +8408,10 @@ function Hud.PlaceHelper(H)
 		local sy = Hud.helpersRow and (L.CellH - 30) or (max(tile + 4 + cdH, by + bh) + 4)
 		H.Swap.Position = UDim2.fromOffset(0, sy)
 		H.Swap.Size = UDim2.fromOffset(L.CellW, 30)
-		Hud.PlaceSwapHit(H, L, L.CellW, 30, Hud.helpersRow and 4 or nil)
 	else
 		H.Swap.Position = UDim2.fromOffset(x, by + bh + (L.RowGap or 4))
-		H.Swap.Size = UDim2.fromOffset(room, L.SwapH or 30)
-		-- (a landscape phone: the second helper's SWAP sits just above the thumbstick's zone: its pad reaches up, over the
-		-- tags beside the tile, not down)
-		Hud.PlaceSwapHit(H, L, room, L.SwapH or 30, 0)
+		H.Swap.Size = UDim2.fromOffset(room, 30)
 	end
-end
-
--- (P2 fix A look review r1, major 6) SWAP's clear hit pad on a touch screen: 44 screen px each way over the w x h block,
--- centred on it, or reaching at most `below` design px under it (helpers side by side: the enemy list starts 8 px under
--- the cells) and the rest above it; right: the pad's right edge on the block's (the block ends at the cell's right edge)
-function Hud.PlaceSwapHit(H, L, w, h, below, right)
-	local pad = H.SwapHit
-	if not pad then
-		return
-	end
-	local hit = math.ceil(44 / max(0.05, L.F or 1))
-	pad.Visible = L.Touch == true and (w < hit or h < hit)
-	if not pad.Visible then
-		return
-	end
-	local pw, ph = max(w, hit), max(h, hit)
-	local under = floor((ph - h) / 2)
-	if below then
-		under = min(under, below)
-	end
-	-- (the pad is the block's sibling in the cell, placed from the block's corner)
-	local at = H.Swap.Position
-	local px0 = at.X.Offset + (right and (w - pw) or floor((w - pw) / 2))
-	local py0 = at.Y.Offset + h + under - ph
-	-- (keys look r3: at 640 x 360 / 667 x 375 helper 1's pad reached 6 px over the fighter card, helper 2's 8 px over helper
-	-- 1's buff plate; at 390 x 844 helper 1's 5 px over helper 2) the pad stays inside its own cell, which is 44 screen px
-	-- tall or more on every phone layout: it reaches over the cell's own tags (no buttons) instead
-	local cw, ch = tonumber(L.CellW) or 0, tonumber(L.CellH) or 0
-	if ch >= ph then
-		py0 = clamp(py0, 0, ch - ph)
-	end
-	if cw >= pw then
-		px0 = clamp(px0, 0, cw - pw)
-	end
-	pad.AnchorPoint = Vector2.new(0, 0)
-	pad.Position = UDim2.fromOffset(px0, py0)
-	pad.Size = UDim2.fromOffset(pw, ph)
 end
 
 -- (LOOK-ui2) the buff's tag again for a new name (a swap brings another helper)
@@ -8763,6 +8468,9 @@ function Hud.FillFighter(B)
 			pcall(Hud.fighterCard.SetColor, elementColor(f.element)) -- (kit-b U9-6) the card's lip in the fighter's element
 		end
 	end
+	if Hud.RingKeys() then
+		return -- (the ring shows the helpers: Hud.RingUpdate)
+	end
 	local bench = Hud.Bench(B)
 	for i, H in ipairs(Hud.helpers) do
 		local u = bench[i]
@@ -8809,71 +8517,25 @@ function Hud.CaptionTexts(B)
 end
 
 function Hud.Captions(B)
+	if Hud.RingKeys() then
+		return -- (a touch screen's keys have no names)
+	end
 	local f = B.fighterId and B.units[B.fighterId]
 	local caps = Hud.CaptionTexts(B)
-	local T = Hud.buttons.Target
-	if T and Hud.m and Hud.m.Touch then
-		-- (a phone: the flash takes the whole face, "ONE ENEMY" is two lines)
-		setVisible(T.Glyph, St.targetFlash == nil)
-	end
 	for kind, A in pairs(Hud.buttons) do
-		-- (Pitch 2 item 1b) the three keys' MOVE: the element's name on a stone face with the meter rising; a full meter turns it
-		-- gold with the special's name and star (a hold fires it, the HOLD tag says so)
-		local full = A.three and A.full == true
-		local want = (full and caps.Special) or caps[kind] or kind
-		-- (keys look r5 c05) a PC tag showing its name's last words (Hud.PlaceCaptionUnder, A.capRoom) keeps them while the
+		local want = caps[kind] or kind
+		-- (keys look r5 c05) a tag showing its name's last words (Hud.PlaceCaptionUnder, A.capRoom) keeps them while the
 		-- name stays the same
-		local pcTag = Hud.m and not Hud.m.Touch and A.capShown ~= nil and A.capText == want
-		setText(A.Caption, pcTag and A.capShown or want)
-		if Hud.m and Hud.m.Touch and (kind ~= "Dash" or Hud.ThreeKeys()) and A.Button.Visible then
-			-- (kit-b U9-6) the name's tag follows its text (a swap changes the attack's name)
-			Hud.PlaceFaceName(A, A.Button.Size.X.Offset, kind == "Target" and St.targetFlash ~= nil)
-		elseif Hud.m and not Hud.m.Touch and A.Button.Visible and A.capText ~= want then
-			-- (keys lane) a PC key's tag under it follows its text too
-			Hud.PlaceCaptionUnder(A, A.Button.Size.X.Offset, Hud.m)
+		setText(A.Caption, (A.capShown ~= nil and A.capText == want) and A.capShown or want)
+		if Hud.m and A.capText ~= want then
+			Hud.PlaceCaptionUnder(A, A.Button.Size.X.Offset, Hud.m) -- (keys lane) the tag follows its text
 		end
 		if kind == "Element" and f then
-			A.glyphName = full and ICON.Special or (ELEMENT_ICON[f.element] or ICON.Special)
+			A.glyphName = ELEMENT_ICON[f.element] or ICON.Special
 			PixelIcon.Set(A.Glyph, A.glyphName, A.iconPx)
-			if A.three then
-				Hud.PaintFace(A, full and SIGN.Gold or KB.Face)
-			else
-				Hud.PaintFace(A, elementColor(f.element))
-			end
+			Hud.PaintFace(A, elementColor(f.element))
 		end
 	end
-	setVisible(Hud.buttons.Element and Hud.buttons.Element.HoldTag, Hud.buttons.Element and Hud.buttons.Element.three and Hud.buttons.Element.full == true)
-end
-
--- (Pitch 2 item 1b) the HOLD tag on MOVE's top edge, centred, at the phone floor (the mock's teaching ribbon)
-function Hud.PlaceHoldTag(m)
-	local A = Hud.buttons and Hud.buttons.Element
-	local t = A and A.HoldTag
-	if not t then
-		return
-	end
-	local w, h, px = Hud.HoldTagSize(m)
-	t.TextSize = px
-	t:SetAttribute("BaseText", px)
-	t.Size = UDim2.fromOffset(min(w, A.Button.Size.X.Offset - 8), h)
-	-- (look review r0: 6 px over the face and the rest above, it hung under DASH's name and read as DASH's) pinned across the
-	-- edge, half of it over the face, as the mock pins it (Hud.PlaceBlockFace keeps the glyph under that half)
-	t.AnchorPoint = Vector2.new(0.5, 1)
-	t.Position = UDim2.new(0.5, 0, 0, Hud.HoldTagIn(m))
-	setVisible(t, A.three == true and A.full == true)
-end
-
--- the HOLD tag's size for the screen (design px): w, h, its text size (the phone floor)
-function Hud.HoldTagSize(m)
-	m = m or Hud.m
-	local px = max(K.CAPTION_TEXT, math.ceil(Hud.FloorPx() / max(0.05, m and m.F or 1) - 1e-6))
-	return math.ceil(textWidth("HOLD", px)) + 14, math.ceil(px * 1.2) + 4 + 3, px
-end
-
--- how far (design px) the HOLD tag reaches over MOVE's face: half its height
-function Hud.HoldTagIn(m)
-	local _, h = Hud.HoldTagSize(m)
-	return floor(h / 2)
 end
 
 -- the top of a tall phone's centre band in our design px (the gui area starts under the Roblox top bar: the band is 30% of
@@ -9354,14 +9016,7 @@ function Hud.LineSideGap(B, m)
 	local air = Hud.Air(m, K.SHADOW_PX + 2 + K.INK_AIR_PX)
 	local a, b = K.EDGE, m.W - K.EDGE
 	if Hud.team.Visible then
-		a = Hud.team.Position.X.Offset + Hud.team.Size.X.Offset
-		if m.Landscape and Hud.ThreeKeys(m) and (CheerUp.Allowed(B) or Retreat.Allowed(B)) then
-			local spots, kw = CheerUp.TeamSpots(m) -- (CHEER and BACK beside the helpers)
-			for _, sp in ipairs(spots or {}) do
-				a = max(a, sp[1] + kw / 2 + Hud.Air(m, 2))
-			end
-		end
-		a = a + air
+		a = Hud.team.Position.X.Offset + Hud.team.Size.X.Offset + air
 	end
 	-- (the list's column stays free while it is empty too: between two ring rounds their card stands there)
 	-- (that card keeps its 220 design px beside the line, Ring.PlaceNext)
@@ -10289,6 +9944,64 @@ local function cdLen(B, kind, slot)
 	return max(0.1, cd[kind] or 1)
 end
 
+-- the ring's keys for this moment (10 Hz; a key whose state stands is left alone). Ready, waiting (the seconds, the edge that
+-- fills up again) or wanted (solid in its colour, a blinking ring round it)
+function Hud.RingUpdate(B, now, f)
+	local R = Hud.ring
+	if not (R and R.Holder.Visible) then
+		return
+	end
+	local blink = sin(now * 8) > 0
+	local function wait(kind, slot)
+		local left = cdLeft(B, kind, slot, now)
+		if left <= 0.05 then
+			return nil
+		end
+		return { Look = "wait", Count = tostring(math.ceil(left - 0.05)), Lit = floor((1 - left / cdLen(B, kind, slot)) * 8 + 1e-6) }
+	end
+	-- ATTACK: the element; its gold fill the special's meter, a full one lights it (a hold fires the special whatever the
+	-- element's wait)
+	local full = f ~= nil and f.special ~= nil and f.meter >= METER_MAX
+	local attack = R.Keys.ATTACK
+	attack:SetIcon(full and ICON.Special or (f and ELEMENT_ICON[f.element]) or ICON.Special)
+	local st = full and { Look = "want", Halo = blink } or wait("Element") or { Look = "ready" }
+	st.Meter = f and clamp(f.meter / METER_MAX, 0, 1) or 0
+	attack:Set(st)
+	setVisible(R.Hold, full)
+	R.Keys.DASH:Set(wait("Dash") or (B.cue == "Dash" and { Look = "want", Halo = blink }) or { Look = "ready" })
+	local swapLeft = cdLeft(B, "Swap", nil, now)
+	for i, u in ipairs(Hud.Bench(B)) do
+		local key, face = R.Keys["H" .. i], R.Faces[i]
+		if key and face then
+			face.unit = u
+			Hud.Portrait(face, u) -- (a no-op while the helper is the same)
+			local down = u.hp <= 0 or u.state == S_DOWN
+			if down then
+				st = { Look = "ko", Count = "KO" }
+			elseif R.Say and R.Say.Slot == u.slot and now < R.Say.Until and swapLeft > 0.05 then
+				st = { Look = "wait", Count = tostring(math.ceil(swapLeft - 0.05)), Lit = floor((1 - swapLeft / cdLen(B, "Swap")) * 8 + 1e-6) }
+			else
+				st = wait("Buff", u.slot) or { Look = "ready" }
+			end
+			st.Mark = (down or swapLeft > 0.05) and "swapOff" or "swap"
+			local hold = Input.HoldFrac(i, now)
+			if hold > 0 then
+				st.Lit = floor(hold * 8 + 1e-6) -- (held: the edge runs round to the swap)
+			end
+			key:Set(st)
+		end
+	end
+	if R.Keys.CHEER then
+		R.Keys.CHEER:Set((now < (B.cheerUntil or 0) and { Look = "on" }) or wait("Cheer") or { Look = "ready" })
+	end
+	if R.Keys.BACK then
+		-- stepped out: the red FIGHT key, one tap goes back in
+		local back = B.retreated == true
+		R.Keys.BACK:SetIcon(back and "up" or "down")
+		R.Keys.BACK:Set((back and { Look = "want", Halo = blink or Me.LowGraphics() }) or wait("Retreat") or { Look = "ready" })
+	end
+end
+
 -- per-frame HUD values: bars / texts only when they change, rings at 10 Hz
 function Hud.Update(B, now, force)
 	if not Hud.gui or not B then
@@ -10458,6 +10171,10 @@ function Hud.Update(B, now, force)
 	Retreat.Update(B, now)
 	AreaWarn.Update(B, now)
 	News.Update(B, now)
+	if Hud.RingKeys() then
+		Hud.RingUpdate(B, now, f)
+		return
+	end
 	for kind, A in pairs(Hud.buttons) do
 		local frac, countText = 1, ""
 		if kind == "Element" or kind == "Dash" then
@@ -10470,31 +10187,13 @@ function Hud.Update(B, now, force)
 			frac = f and clamp(f.meter / METER_MAX, 0, 1) or 0
 		end
 		local ready = frac >= 1
-		if A.three then
-			-- (Pitch 2 item 1b) MOVE: the meter rises on it; a full meter (a fighter with a special) turns it gold, the HOLD
-			-- tag on, no countdown (a hold fires the special whatever the element's cooldown)
-			A.meter = f and clamp(f.meter / METER_MAX, 0, 1) or 0
-			local full = f ~= nil and f.special ~= nil and f.meter >= METER_MAX
-			if A.full ~= full then
-				A.full = full
-				A.drawn = nil
-				Hud.Captions(B)
-			end
-			if full then
-				ready, countText = true, ""
-			end
-		end
 		-- (LOOK-ui2) a key cooling down (a cooldown, the special's meter charging) sinks into the well, its colour rising
 		A.cooling = not ready
 		A.fill = frac
 		setText(A.Count, countText)
 		setVisible(A.Count, countText ~= "")
-		-- (kit-b U9-6 review: the countdown over the faded glyph's ink pixels read 2.8:1) the countdown takes the glyph's place;
-		-- (Pitch 2 item 1b, look review r0) a block key's seconds stand beside its glyph instead, both kept
-		A.Glyph.TextTransparency = (countText ~= "" and not A.blockRow) and 1 or 0
-		if A.blockRow then
-			Hud.PlaceBlockCount(A)
-		end
+		-- (kit-b U9-6 review: the countdown over the faded glyph's ink pixels read 2.8:1) the countdown takes the glyph's place
+		A.Glyph.TextTransparency = (countText ~= "") and 1 or 0
 		A.cue = (kind == "Dash" and B.cue == "Dash") or (kind == "Special" and ready and f ~= nil and f.special ~= nil)
 		Hud.PaintKey(A, now)
 		setDisabled(A.Button, kind == "Special" and not ready)
@@ -10528,8 +10227,7 @@ function Hud.Update(B, now, force)
 				H.SwapFill.Size = UDim2.fromScale(hold, 1)
 			end
 			if H.swapIcon then
-				-- (Pitch 2 item 1b, look review r1) a short landscape phone's SWAP beside the Lv tag: its arrows alone (sunk
-				-- into the well while it cannot swap)
+				-- a short cell's SWAP beside the Lv tag: its arrows alone (sunk into the well while it cannot swap)
 				setText(H.Swap, "")
 			elseif swapLeft > 0.05 and not down then
 				setText(H.Swap, tostring(math.ceil(swapLeft - 0.05)))
@@ -10645,6 +10343,12 @@ function Hud.Shake(obj)
 	-- (LOOK-ui2: was a +-7 degree wobble, a turned square off the pixel grid) U9-8's refusal: the wood edge flashes red for a
 	-- moment; an action key's face also steps sideways in whole px (Hud.PaintKey reads DenyUntil)
 	obj:SetAttribute("DenyUntil", os.clock() + 0.3)
+	for _, key in pairs(Hud.ring and Hud.ring.Keys or {}) do
+		if key.Root == obj then
+			key:Deny()
+			return
+		end
+	end
 	for _, A in pairs(Hud.buttons or {}) do
 		if A.Button == obj then
 			Hud.PaintKey(A, os.clock())
@@ -10664,6 +10368,16 @@ end
 
 -- the button of an action (shakes on a refusal)
 function Hud.ButtonOf(action, slot)
+	if Hud.RingKeys() and Hud.ring then
+		local id = Hud.RING_OF[action]
+		for i, face in ipairs((action == "Buff" or action == "Swap") and Hud.ring.Faces or {}) do
+			if face.unit and face.unit.slot == slot then
+				id = "H" .. i
+			end
+		end
+		local key = id and Hud.ring.Keys[id]
+		return key and key.Root or nil
+	end
 	if action == "Cheer" then
 		return Hud.cheer and Hud.cheer.Button or nil
 	end
@@ -11418,7 +11132,7 @@ function Hud.PaintResultRow(handle, state)
 end
 
 -- (Pitch 2 item 02 B, look review round 1) the touch buttons a phone's result card keeps off, as design px boxes { X, Y, R, B }
--- in our gui: the game's RUN and DASH (MovementController.MobileLayout, screen px from the bottom) and Roblox's jump
+-- in our gui: the game's RUN and DASH (Hud.TouchRects, screen px from the bottom) and Roblox's jump
 -- button; none without touch
 function Hud.TouchBoxes(m)
 	local out = {}
@@ -11537,7 +11251,7 @@ function Hud.WalletAway(B, m)
 end
 
 -- (P2 fix A r1) whether the HUD's currency strips, as the HUD laid them out (shown or held aside: TopRightLeft /
--- TopRightBottom), reach an action key on a portrait phone (360 x 640 under the boss strip: DASH, TARGET)
+-- TopRightBottom), reach an action key on a portrait phone
 function Hud.StripsOnKeys(m)
 	local left, bottom = Hud.HudAttr("TopRightLeft"), Hud.HudAttr("TopRightBottom")
 	if not (left and bottom and left > 0 and bottom > 0) then
@@ -11657,6 +11371,7 @@ function Hud.ShowResult(B, payload)
 	Hud.top.Visible = false
 	Hud.team.Visible = false
 	Hud.cmd.Visible = false
+	Hud.RingPlace(nil, m, false)
 	Hud.enemies.Visible = false
 	Hud.teamPlace = nil
 	Hud.SetMenuHidden(covers)
@@ -11850,6 +11565,7 @@ function Hud.SetVisible(on)
 		Hud.top.Visible = false
 		Hud.team.Visible = false
 		Hud.cmd.Visible = false
+		Hud.RingPlace(nil, Hud.m, false)
 		Hud.enemies.Visible = false
 		Hud.teamPlace = nil
 		if Hud.leave then
@@ -11922,14 +11638,16 @@ end
 -- (P2 fix A r1) the top (design px) of the vitals slot's Cheer up! / Retreat stack (stacked, the tallest it gets), the
 -- screen's foot without a vitals card
 function Hud.StackTop(B, m)
-	if Hud.ThreeKeys(m) then
-		-- (Pitch 2 item 1b) the three keys' layout: the team orders' row goes under the fighter's block (CheerUp.TeamSpots),
-		-- which ends above Roblox's stick
+	if Hud.RingKeys(m) then
+		-- (hc-hud3) a touch screen: the left column ends over Roblox's stick and BACK, the ring's column of a tall phone
 		local f = max(0.05, m.F)
-		local small = min(m.VX, m.VY) <= K.STICK_SMALL_PHONE
-		local stickH = small and ((m.VY > m.VX) and K.STICK_H_TALL or K.STICK_H_WIDE) or K.STICK_H_LARGE
-		local row = (CheerUp.Allowed(B) or Retreat.Allowed(B)) and (K.TEAM_KEY_H_PX + 10) / f or 0
-		return m.H - (stickH + 6) / f - row -- (6 px off the stick's zone: no ink there to keep air from)
+		local top = (TouchPad.Stick().Y0 - m.Inset - 6) / f -- (6 px off the stick's zone: no ink there to keep air from)
+		for _, k in ipairs(Hud.RingBoxes(m)) do
+			if k.X0 < K.EDGE + K.ROW_W_COMPACT then
+				top = min(top, k.Y0 - Hud.Air(m, K.INK_AIR_PX))
+			end
+		end
+		return top
 	end
 	local v = CheerUp.Layout()
 	if not v then
@@ -11937,9 +11655,6 @@ function Hud.StackTop(B, m)
 	end
 	local f = max(0.05, m.F)
 	local h = K.CHEER_H
-	if m.Touch then
-		h = max(h, K.CHEER_TOUCH_PX / f)
-	end
 	local gap = K.CHEER_GAP_PX / f
 	local stack = (CheerUp.Allowed(B) and (h + gap) or 0) + (Retreat.Allowed(B) and (h + gap) or 0)
 	return (v.Y + v.H) / f - stack
@@ -12008,35 +11723,6 @@ function Hud.BesideRows(m, B)
 	return min(rows, K.ROW_W_COMPACT), card
 end
 
--- (review C, I11) under a portrait phone's strip, the list beside the fighter card (`rows` design px wide at the right
--- edge): whether the room a card hanging under it asked for (the dungeon run's chip, Hud.listReserve, screen px) still
--- fits under the fighter's block (from `y`) above the keys and RUN in the list's column. True where no card asked
-function Hud.BesideChipRoom(B, m, y, rows)
-	local reserve = (Hud.listReserve or 0) / max(0.05, m.F)
-	if reserve <= 0 or not m.Touch then
-		return true
-	end
-	local _, teamH = Hud.LayoutFighter(B, m)
-	local x0, x1 = m.W - K.EDGE - rows, m.W - K.EDGE
-	local f = max(0.05, m.F)
-	local boxes = Hud.ThreeKeys(m) and Hud.KeyBoxes(m) or {}
-	local list = {}
-	for _, k in ipairs(boxes) do
-		list[#list + 1] = k
-	end
-	local run = Hud.TouchRects(m).run
-	if type(run) == "table" then
-		list[#list + 1] = { X0 = run[1] / f, X1 = run[3] / f, Y0 = m.H - run[4] / f, Y1 = m.H - run[2] / f }
-	end
-	local keysTop = math.huge
-	for _, k in ipairs(list) do
-		if k.X1 > x0 and k.X0 < x1 then
-			keysTop = min(keysTop, k.Y0)
-		end
-	end
-	return y + teamH + reserve <= keysTop
-end
-
 function Hud.ListFits(B, m, top, y)
 	local need = Hud.ListMinH(B, m)
 	if need <= 0 then
@@ -12050,9 +11736,8 @@ function Hud.ListFits(B, m, top, y)
 	if left < cardRight - 2 and top < cardBottom + 8 then
 		return false
 	end
-	-- (Pitch 2 item 1b: the three keys' team row leaves the block more room under the strip, so a 360 x 640 phone keeps the
-	-- helpers side by side there) the helpers side by side under the card reach further right than the card: clear of them too
-	if Hud.helpersRow and Hud.helperHolder then
+	-- the helpers side by side under the card reach further right than the card: clear of them too
+	if Hud.helpersRow and not Hud.RingKeys(m) then
 		local _, teamH = Hud.LayoutFighter(B, m)
 		if left < K.EDGE + Hud.helperHolder.Size.X.Offset - 2 and top < y + teamH + 8 then
 			return false
@@ -12068,8 +11753,11 @@ function Hud.ListFits(B, m, top, y)
 	return true
 end
 
--- the portrait action keys' boxes (their wood edge too) in our design px { X0, X1, Y0, Y1 } (Hud.ClusterLayout)
+-- the action keys' boxes in our design px { X0, X1, Y0, Y1 }: a touch screen's ring, else the cluster (its wood edges too)
 function Hud.KeyBoxes(m)
+	if Hud.RingKeys(m) then
+		return Hud.RingBoxes(m)
+	end
 	local keys = {}
 	for _, spec in pairs(Hud.ClusterLayout(m)) do
 		if type(spec) == "table" then
@@ -12320,8 +12008,8 @@ end
 -- CheerSeconds, cooldown CheerCooldown (BattleCatalog.Fighter; the server decides). On a PC the button sits in the battle
 -- orders' slot (HudController.GetLayout().OrdersSlot, hc-hud2: the spot the vitals card had before it went to the screen's
 -- bottom edge; the fighter's own card steps aside for the fight, Hud.SetVitalsHidden): centred on it, its bottom edge on the
--- slot's bottom edge (with Retreat: a centred row, or Retreat above). On the three keys' screens it stands with the team
--- (CheerUp.TeamSpots). The gold glow behind it shows the
+-- slot's bottom edge (with Retreat: a centred row, or Retreat above). On a touch screen it is a
+-- key of the ring (Hud.RING). The gold glow behind it shows the
 -- boost, a dark veil that shrinks to the right the cooldown. The trainer's cheer emote is Cheer.Mine (TrainerCheer) on the
 -- server's Cheer event.
 ----------------------------------------------------------------------
@@ -12357,22 +12045,11 @@ function CheerUp.Layout()
 	return nil, false
 end
 
--- (quick wins, win 4) the card's empty slot is ours only where the buttons put in it stay clear of the touch controls (RUN and
--- Roblox's jump button: a small portrait phone's narrowest card reaches the RUN button's battle spot), the action cluster and the
+-- (quick wins, win 4) the card's empty slot is ours only where the buttons put in it stay clear of the action cluster and the
 -- fighter's cards; else Cheer up! / Retreat keep the places they have around a shown card. boxes = { { cx, bottom }, ... } (design
 -- px; the buttons' anchor is 0.5, 1), each w x h
 function CheerUp.SlotClear(m, boxes, w, h)
-	local f = max(0.05, m.F)
 	local keep = {}
-	if m.Touch then
-		local r = Hud.TouchRects(m)
-		for _, t in ipairs({ r.jump, r.run }) do
-			if type(t) == "table" and tonumber(t[1]) and tonumber(t[2]) and tonumber(t[3]) and tonumber(t[4]) then
-				-- (screen px: x from the left, y up from the gui area's bottom) -> design px from the top-left
-				keep[#keep + 1] = { t[1] / f, m.H - t[4] / f, t[3] / f, m.H - t[2] / f }
-			end
-		end
-	end
 	for _, kind in ipairs(ACTIONS) do
 		local s = Hud.cluster and Hud.cluster[kind]
 		if type(s) == "table" then
@@ -12414,167 +12091,14 @@ function CheerUp.Make(parent)
 	-- brown sheet; (LOOK-ui2: was a see-through gold frame blinking behind it) while the boost lasts its edge blinks deep gold
 	local b = make("TextButton", { Name = "Cheer", Text = "Cheer up!", AutoButtonColor = false, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(K.CHEER_W, K.CHEER_H), Visible = false, ZIndex = 4 }, parent)
 	Theme.Style(b, "Button", { Size = 20 }) -- (kit-b U6: no outline)
-	-- (Pitch 2 item 1b) the three keys' CHEER keeps its word above the lip: a padding the lip follows (signBlock watches it)
-	make("UIPadding", { Name = "KeyPad" }, b)
 	signBlock(b, SIGN.Gold, SIGN.GoldLip, SIGN.Text, K.PLANK_LIP, K.PLANK_EDGE)
 	b:SetAttribute("BaseText", 20)
 	local sweep = make("Frame", { Name = "Sweep", BackgroundColor3 = SIGN.Text, BackgroundTransparency = 0.45, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromScale(0, 1), Visible = false, ZIndex = 5 }, b)
-	local glyph = label(b, "", "Display", 18, { Name = "Glyph", Visible = false, AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(22, 20), Position = UDim2.new(0.5, 0, 0, 4), ZIndex = 6, TextXAlignment = Enum.TextXAlignment.Center })
 	b.Activated:Connect(function()
 		BattleController.Cheer()
 	end)
-	Hud.cheer = { Button = b, Sweep = sweep, Edge = b:FindFirstChild("SignEdge"), Glyph = glyph }
+	Hud.cheer = { Button = b, Sweep = sweep, Edge = b:FindFirstChild("SignEdge") }
 	return b
-end
-
--- (Pitch 2 item 1b, option C "Three buttons", the owner's pick 2026-11-20) the team orders' look: on the three keys' layout a
--- keycap block (the keys' edge and lip) with its pixel glyph over a one-word name (CHEER, BACK / FIGHT) at the phone floor;
--- else the plank with its words ("Cheer up!", "Retreat" / "Engage"). b: the button, glyph: its Glyph label, word: the
--- name, icon: the glyph's PixelIcon, face / lip: its colours
-function CheerUp.Look(m, b, glyph, word, icon, face, lip)
-	local three = Hud.ThreeKeys(m)
-	local f = max(0.05, m.F)
-	local lipPx = three and K.KEY_LIP or K.PLANK_LIP
-	signBlock(b, face, lip, SIGN.Text, lipPx, three and K.KEY_EDGE or K.PLANK_EDGE)
-	setText(b, word)
-	local pad = b:FindFirstChild("KeyPad")
-	if three then
-		local px = math.ceil(Hud.FloorPx() / f - 1e-6)
-		Theme.SetRole(b, "Label")
-		b.TextSize = px
-		b:SetAttribute("BaseText", px)
-		b.TextYAlignment = Enum.TextYAlignment.Bottom
-		if pad then
-			pad.PaddingBottom = UDim.new(0, lipPx + 2)
-		end
-		if glyph then
-			glyph.Visible = true
-			glyph.TextColor3 = SIGN.Text -- (the icon's ink: the block's word's)
-			PixelIcon.Set(glyph, icon, 18)
-		end
-	else
-		Theme.SetRole(b, "Button")
-		b.TextSize = 20
-		b:SetAttribute("BaseText", 20)
-		b.TextYAlignment = Enum.TextYAlignment.Center
-		if pad then
-			pad.PaddingBottom = UDim.new(0, 0)
-		end
-		if glyph then
-			glyph.Visible = false
-		end
-	end
-end
-
--- (look review r0) whether team orders at `spots` (CheerUp.TeamSpots' form; w x h design px) stand clear: whole on the gui
--- area 4 px in from its edges, 8 px off Roblox's stick zone (StackTop's) and jump button, (look review r1) 40 px off
--- MovementController's RUN and the three keys (Hud.KeyBoxes; K.TEAM_OFF_KEYS_PX), and off the top card and the enemy list
--- (Root children, offset-placed)
-function CheerUp.SpotsClear(m, spots, w, h)
-	local f = max(0.05, m.F)
-	local edge, keep, keys = 4 / f, 8 / f, K.TEAM_OFF_KEYS_PX / f
-	local small = min(m.VX, m.VY) <= K.STICK_SMALL_PHONE
-	local stickW = small and K.STICK_W_SMALL or K.STICK_W_LARGE
-	local stickH = small and ((m.VY > m.VX) and K.STICK_H_TALL or K.STICK_H_WIDE) or K.STICK_H_LARGE
-	local avoid = { { X0 = 0, X1 = stickW / f, Y0 = m.H - stickH / f, Y1 = m.H, gap = keep } }
-	local r = Hud.TouchRects(m)
-	for _, t in ipairs({ r.jump, r.run }) do
-		avoid[#avoid + 1] = { X0 = t[1] / f, X1 = t[3] / f, Y0 = m.H - t[4] / f, Y1 = m.H - t[2] / f, gap = (t == r.run) and keys or keep }
-	end
-	for _, k in ipairs(Hud.KeyBoxes(m)) do
-		avoid[#avoid + 1] = { X0 = k.X0, X1 = k.X1, Y0 = k.Y0, Y1 = k.Y1, gap = keys }
-	end
-	for _, obj in ipairs({ Hud.top, Hud.enemies }) do
-		if obj and obj.Visible then
-			local p, s, a = obj.Position, obj.Size, obj.AnchorPoint
-			local x, y = p.X.Offset - a.X * s.X.Offset, p.Y.Offset - a.Y * s.Y.Offset
-			avoid[#avoid + 1] = { X0 = x, X1 = x + s.X.Offset, Y0 = y, Y1 = y + s.Y.Offset, gap = 2 / f }
-		end
-	end
-	for _, s in ipairs(spots) do
-		local x0, x1, y0, y1 = s[1] - w / 2, s[1] + w / 2, s[2] - h, s[2]
-		if x0 < edge or x1 > m.W - edge or y0 < edge or y1 > m.H - edge then
-			return false
-		end
-		for _, b in ipairs(avoid) do
-			if max(b.X0 - x1, x0 - b.X1, b.Y0 - y1, y0 - b.Y1) < b.gap then
-				return false
-			end
-		end
-	end
-	return true
-end
-
--- (Pitch 2 item 1b) the team orders' spots on the three keys' layout (design px; the buttons' anchor is 0.5, 1): they are team
--- orders, so they sit with the team. A wide screen: beside the helper portraits, CHEER by the first helper and BACK by the
--- second (the helper column narrows for them in Hud.LayoutFighter); a tall one: a row under the portraits (under the enemy
--- list where it lies under the fighter's block), as the mock. From the Team block alone: no fight state moves them.
--- -> { { cx, bottom }, { cx, bottom } }, w, h
-function CheerUp.TeamSpots(m)
-	local f = max(0.05, m.F)
-	local w, h = K.TEAM_KEY_W_PX / f, K.TEAM_KEY_H_PX / f
-	local gap = K.TEAM_KEY_GAP_PX / f
-	local tx, ty = Hud.team.Position.X.Offset, Hud.team.Position.Y.Offset
-	local holder = Hud.helperHolder
-	local cells = 0
-	for _, H in ipairs(Hud.helpers or {}) do
-		if H.Cell and H.Cell.Visible then
-			cells = cells + 1
-		end
-	end
-	local hx, hy = tx + (holder and holder.Position.X.Offset or 0), ty + (holder and holder.Position.Y.Offset or 0)
-	local hw, hh = holder and holder.Size.X.Offset or 0, holder and holder.Size.Y.Offset or 0
-	if m.VX > m.VY and cells > 0 and Hud.helpersRow ~= true then
-		local cellH = (Hud.helperLevel and Hud.helperLevel.CellH) or (hh - Hud.CellGap(m)) / 2
-		local spots = {}
-		for i = 1, 2 do
-			spots[i] = { hx + hw + gap + w / 2, hy + (i - 1) * (cellH + Hud.CellGap(m)) + cellH / 2 + h / 2 }
-		end
-		return spots, w, h
-	end
-	local top = (cells > 0) and (hy + hh) or (ty + Hud.team.Size.Y.Offset)
-	local fc = Hud.fighterCard and Hud.fighterCard.Root
-	if cells == 0 and fc and fc.Parent == Hud.team then
-		-- (playtest 2026-11-28 C5: a raid with no helpers put CHEER / BACK on Roblox's stick at 667 x 375; the Team block
-		-- keeps the empty helpers' height, so its foot is the screen's) no helpers: the row under the fighter card itself
-		top = ty + fc.Position.Y.Offset + fc.Size.Y.Offset
-	end
-	if Hud.listX and Hud.enemies and Hud.enemies.Visible then
-		-- (keys look r4: the "+n more" tag hangs past the list frame's height, its frame 2.8 px off CHEER's at 360 x 640) the
-		-- list's foot is its lowest shown row or tag
-		local foot = Hud.enemies.Size.Y.Offset
-		for _, c in ipairs(Hud.enemies:GetChildren()) do
-			if c:IsA("GuiObject") and c.Visible then
-				foot = max(foot, c.Position.Y.Offset - c.AnchorPoint.Y * c.Size.Y.Offset + c.Size.Y.Offset)
-			end
-		end
-		top = max(top, (Hud.listTop or 0) + foot)
-	end
-	-- (look review r0: the row narrowed them to 45-50 px to end before the screen's centre 40%, and CHEER at the 14 px floor
-	-- ran onto its edges; the mock's row is 52 px blocks and crosses that line too) the mock's 52 px
-	local bottom = top + 10 / f + h
-	local under = { { tx + w / 2, bottom }, { tx + w + gap + w / 2, bottom } }
-	if cells == 0 or CheerUp.SpotsClear(m, under, w, h) then
-		return under, w, h
-	end
-	-- (look review r0, render_gui battle:raid:full at 360 x 640: the top card stacked into its tall column under the fighter
-	-- card pushed the portraits down to Roblox's stick, and the row under them landed on it, 2 px off the screen's foot) where
-	-- the row under them has no room, the orders go beside the portraits, as on a wide phone: one by each helper, else (DASH
-	-- left of MOVE stands by the second helper) a row by the first; nothing clear (never seen): the row under them
-	local cellH = Hud.helpersRow and hh or ((Hud.helperLevel and Hud.helperLevel.CellH) or (hh - Hud.CellGap(m)) / 2)
-	local x = hx + hw + gap + w / 2
-	if not Hud.helpersRow then
-		local beside = { { x, hy + cellH / 2 + h / 2 }, { x, hy + cellH + Hud.CellGap(m) + cellH / 2 + h / 2 } }
-		if CheerUp.SpotsClear(m, beside, w, h) then
-			return beside, w, h
-		end
-	end
-	local by = hy + cellH / 2 + h / 2
-	local row = { { x, by }, { x + w + gap, by } }
-	if CheerUp.SpotsClear(m, row, w, h) then
-		return row, w, h
-	end
-	return under, w, h
 end
 
 function CheerUp.Place(m, B, isFighting)
@@ -12582,7 +12106,7 @@ function CheerUp.Place(m, B, isFighting)
 	if not C then
 		return
 	end
-	local on = B ~= nil and isFighting == true and CheerUp.Allowed(B)
+	local on = B ~= nil and isFighting == true and CheerUp.Allowed(B) and not Hud.RingKeys(m)
 	C.Button.Visible = on
 	CheerUp.beside = false
 	CheerUp.row = false
@@ -12591,25 +12115,8 @@ function CheerUp.Place(m, B, isFighting)
 		CheerUp.placed = nil
 		return
 	end
-	local three = Hud.ThreeKeys(m)
-	if C.three ~= three then
-		C.three = three
-		CheerUp.Look(m, C.Button, C.Glyph, three and "CHEER" or "Cheer up!", "heart", SIGN.Gold, SIGN.GoldLip)
-	end
-	if three then
-		-- (Pitch 2 item 1b) with the team: CheerUp.TeamSpots' first spot
-		local spots, w, h = CheerUp.TeamSpots(m)
-		C.Button.Size = UDim2.fromOffset(w, h)
-		C.Button.Position = UDim2.fromOffset(spots[1][1], spots[1][2])
-		CheerUp.placed = "three"
-		return
-	end
 	local f = max(0.05, m.F)
 	local w, h = K.CHEER_W, K.CHEER_H
-	if m.Touch then
-		w = max(w, K.CHEER_TOUCH_W_PX / f)
-		h = max(h, K.CHEER_TOUCH_PX / f)
-	end
 	-- (keys look r4) between Cheer up! and Retreat (a row or a stack): both wood edges and K.INK_AIR_PX of air (Retreat.Place)
 	local edge = C.Button:FindFirstChildOfClass("UIStroke")
 	local edgePx = (edge and edge.Enabled ~= false and edge.Transparency < 0.99) and edge.Thickness or 0
@@ -12622,8 +12129,7 @@ function CheerUp.Place(m, B, isFighting)
 		-- quick wins (win 4): the card has stepped aside for the fight; its slot is ours. Cheer up! centred on it, its bottom edge on
 		-- the slot's bottom edge; with Retreat too, a row centred on the slot (Retreat left, Cheer up! right, one gap between) where it
 		-- fits the slot plus one gap each side, else Cheer up! stays centred and Retreat stacks above it (Retreat.Place). Where the
-		-- centre would reach the touch controls, the action cluster or the fighter's cards (CheerUp.SlotClear; a small portrait
-		-- phone's narrowest card reaches the battle's RUN button) the group slides flush with the slot's left, then its right edge;
+		-- centre would reach the action cluster or the fighter's cards (CheerUp.SlotClear) the group slides flush with the slot's left, then its right edge;
 		-- where none is clear, the places around a shown card below are kept, measured against the slot
 		local sx, sb = (v.X + v.W / 2) / f, (v.Y + v.H) / f
 		local rowFits = withRetreat and 2 * w + gap <= v.W / f + 2 * gap
@@ -12694,8 +12200,7 @@ function CheerUp.Update(B, now)
 		return
 	end
 	local v, hidden = CheerUp.Layout()
-	-- (Pitch 2 item 1b) the three keys' CHEER / BACK stand with the team, whatever the vitals card does
-	local key = C.three and "three" or CheerUp.Key(v, hidden, Retreat.Allowed(B))
+	local key = CheerUp.Key(v, hidden, Retreat.Allowed(B))
 	if key ~= CheerUp.placed and Hud.m then
 		CheerUp.Place(Hud.m, B, B.Fighter and not B.ended)
 		Retreat.Place(Hud.m, B, B.Fighter and not B.ended)
@@ -12734,30 +12239,17 @@ function Retreat.Make(parent)
 	local b = make("TextButton", { Name = "Retreat", Text = "Retreat", AutoButtonColor = false, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(K.CHEER_W, K.CHEER_H), Visible = false, ZIndex = 4 }, parent)
 	-- kit B: no outline; a stone block (Engage: the red block; Retreat.Update repaints it), its wood edge the pulsing stroke
 	Theme.Style(b, "Button", { Size = 20 })
-	make("UIPadding", { Name = "KeyPad" }, b) -- (Pitch 2 item 1b: as Cheer up!'s, CheerUp.Look)
 	signBlock(b, KB.Face, SIGN.StoneLip, KB.Ink, K.PLANK_LIP, K.PLANK_EDGE)
 	local stroke = b:FindFirstChild("SignEdge")
 	b:SetAttribute("BaseText", 20)
 	local sweep = make("Frame", { Name = "Sweep", BackgroundColor3 = SIGN.Text, BackgroundTransparency = 0.45, BorderSizePixel = 0, AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromScale(0, 1), Visible = false, ZIndex = 5 }, b)
 	local key = label(b, "", "Label", 14, { Name = "Key", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(18, 18), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6, TextColor3 = b.TextColor3 })
-	local glyph = label(b, "", "Display", 18, { Name = "Glyph", Visible = false, AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(22, 20), Position = UDim2.new(0.5, 0, 0, 4), ZIndex = 6, TextXAlignment = Enum.TextXAlignment.Center })
 	b.Activated:Connect(function()
 		BattleController.Retreat()
 	end)
 	Hud.SetKey(key, Hud.KeyText("Retreat"))
-	Hud.retreat = { Button = b, Sweep = sweep, Stroke = stroke, Key = key, Glyph = glyph }
+	Hud.retreat = { Button = b, Sweep = sweep, Stroke = stroke, Key = key }
 	return b
-end
-
--- (Pitch 2 item 1b) Retreat's words and look for its state: the three keys' BACK (down) / FIGHT (up), else Retreat / Engage
-function Retreat.Paint(m, back)
-	local R = Hud.retreat
-	local three = Hud.ThreeKeys(m)
-	local word = three and (back and "FIGHT" or "BACK") or (back and "Engage" or "Retreat")
-	CheerUp.Look(m, R.Button, R.Glyph, word, back and "up" or "down", back and SIGN.Red or KB.Face, back and SIGN.RedLip or SIGN.StoneLip)
-	R.Stroke.Thickness = three and K.KEY_EDGE or 3
-	R.Key.TextColor3 = R.Button.TextColor3
-	R.look = (three and "3" or "p") .. (back and "b" or "r")
 end
 
 -- Cheer up! has been placed (Hud.Rebuild, CheerUp.Update): the row is its row
@@ -12766,22 +12258,9 @@ function Retreat.Place(m, B, isFighting)
 	if not R then
 		return
 	end
-	local on = B ~= nil and isFighting == true and Retreat.Allowed(B)
+	local on = B ~= nil and isFighting == true and Retreat.Allowed(B) and not Hud.RingKeys(m)
 	R.Button.Visible = on
 	if not on then
-		return
-	end
-	if Hud.ThreeKeys(m) then
-		-- (Pitch 2 item 1b) BACK with the team: CheerUp.TeamSpots' second spot (by the second helper / right of CHEER)
-		local back = B.retreated == true
-		if R.look ~= ("3" .. (back and "b" or "r")) then
-			Retreat.Paint(m, back)
-		end
-		local spots, w, h = CheerUp.TeamSpots(m)
-		R.Button.Size = UDim2.fromOffset(w, h)
-		R.Button.Position = UDim2.fromOffset(spots[2][1], spots[2][2])
-		Retreat.how = "team"
-		setVisible(R.Key, false)
 		return
 	end
 	local C = Hud.cheer.Button
@@ -12810,9 +12289,7 @@ function Retreat.Place(m, B, isFighting)
 			covers = x + w / 2 > tx - gap and x - w / 2 < tr + gap and y > ty - gap and y - h < tb + gap
 		end
 		if v and (covers or Retreat.inMiddle(m, x, y, w, h)) then
-			local small = min(m.VX, m.VY) <= K.STICK_SMALL_PHONE
-			local stickW = (small and K.STICK_W_SMALL or K.STICK_W_LARGE) / f
-			x = max(v.X / f, stickW + gap) + w / 2
+			x = max(v.X / f, TouchPad.Stick().X1 / f + gap) + w / 2
 			y = min((v.Y + v.H) / f + gap + h, m.H - K.EDGE) -- (never below the screen's edge, whatever the card's bottom margin becomes)
 			Retreat.how = "under"
 		end
@@ -12820,7 +12297,6 @@ function Retreat.Place(m, B, isFighting)
 	x = clamp(x, w / 2 + K.EDGE, m.W - w / 2 - K.EDGE)
 	R.Button.Size = UDim2.fromOffset(w, h)
 	R.Button.Position = UDim2.fromOffset(x, y)
-	setVisible(R.Key, not m.Touch)
 end
 
 -- a button centred on x with its bottom at y (design px) would enter the screen's middle band (HudController's CENTRE_TOL band, as CheerUp.Place)
@@ -12840,23 +12316,12 @@ function Retreat.Update(B, now)
 		return
 	end
 	local back = B.retreated == true
-	local m = Hud.m
-	if m and Hud.ThreeKeys(m) then
-		-- (Pitch 2 item 1b) the three keys' BACK / FIGHT block
-		if R.look ~= ("3" .. (back and "b" or "r")) then
-			Retreat.Paint(m, back)
-		end
-	else
-		if m and R.look and R.look:sub(1, 1) == "3" then
-			Retreat.Paint(m, back) -- (back to the plank from the three keys' block)
-		end
-		setText(R.Button, back and "Engage" or "Retreat")
-		local color = back and SIGN.Red or KB.Face
-		if R.Button.BackgroundColor3 ~= color then
-			signBlock(R.Button, color, back and SIGN.RedLip or SIGN.StoneLip, KB.Ink, K.PLANK_LIP, K.PLANK_EDGE)
-			R.Stroke.Thickness = 3
-			R.Key.TextColor3 = R.Button.TextColor3
-		end
+	setText(R.Button, back and "Engage" or "Retreat")
+	local color = back and SIGN.Red or KB.Face
+	if R.Button.BackgroundColor3 ~= color then
+		signBlock(R.Button, color, back and SIGN.RedLip or SIGN.StoneLip, KB.Ink, K.PLANK_LIP, K.PLANK_EDGE)
+		R.Stroke.Thickness = 3
+		R.Key.TextColor3 = R.Button.TextColor3
 	end
 	local left = cdLeft(B, "Retreat", nil, now)
 	setVisible(R.Sweep, left > 0.05)
@@ -13901,7 +13366,7 @@ function Ring.PlaceNext(B)
 		local r = Hud.TouchRects(m)
 		-- (kitb-matchhud look0 N2: the card's hard shadow and RUN's wood edge took 9 - 10 of the 12 screen px it kept over
 		-- RUN's box: 2 - 3 px of air at 360 x 640 .. 430 x 932) K.INK_AIR_PX more
-		above = (max(r.jump[4], r.run[4]) + 12 + K.INK_AIR_PX) / max(0.05, m.F)
+		above = (max(r.jump[4], r.run[4], r.dash[4]) + 12 + K.INK_AIR_PX) / max(0.05, m.F)
 		-- (look0 N2) under the ring's strip the card stands between the fighter card and RUN (portraitTop): where its rows
 		-- are taller than that room (384 x 640), LEAVE shares the countdown's row, as on a landscape phone
 		if Hud.bandOn and portraitTop and not inline and Leave.Allowed(B) and portraitTop + y > m.H - above then
@@ -13946,23 +13411,19 @@ function Ring.PlaceNext(B)
 end
 
 -- (review C, C21) a landscape phone's between-round card `w` design px wide at the right edge: the lowest its box may end
--- (design px from the top) so its ink keeps K.INK_AIR_PX off DASH's (the card's 2 px edge and its stroke under its box,
--- DASH's 3 px wood edge over its own; the gate tool measures the two inks); nil where DASH is not under it
+-- (design px from the top) so its ink keeps K.INK_AIR_PX off DASH's tap square (the card's 2 px edge and its shadow are under
+-- its box; the gate tool measures the two inks); nil where DASH is not under it
 function Ring.DashLimit(m, w)
-	local r = Hud.TouchRects(m)
-	local d = r and r.dash
-	if type(d) ~= "table" then
-		return nil
-	end
+	local d = Hud.TouchRects(m).dash
 	local f = max(0.05, m.F)
 	local x0, x1 = m.W - 8 - w, m.W - 8
 	if d[3] / f <= x0 or d[1] / f >= x1 then
 		return nil
 	end
 	-- (the card's ink under its box: its edge and its drawn hard shadow, as Hud.TeamGap counts the fighter card's; the
-	-- gate tool read 6.2 px at 640 x 360, where the edge alone, 2.5, left the shadow 2.2 px from DASH's wood edge)
+	-- gate tool read 6.2 px at 640 x 360, where the edge alone is 2.5)
 	local reach = SignKit.Px(3, f) + SignKit.Px(Theme.Finish.Card, f) -- (design px, whole screen px)
-	return m.H - d[4] / f - reach - (0.5 + K.INK_AIR_PX + K.KEY_EDGE + 0.5) / f
+	return m.H - d[4] / f - reach - (0.5 + K.INK_AIR_PX) / f
 end
 
 -- the countdown (a text write only when the shown second changes)
@@ -14381,7 +13842,7 @@ function Input.Press(kind, down)
 	BattleController.Command(kind)
 end
 
--- (Pitch 2 item 1b) the three keys' MOVE pressed: a meter that is not full (or no special) = the element at once, as the
+-- a touch screen's ATTACK pressed: a meter that is not full (or no special) = the element at once, as the
 -- old ELEMENT key; a full meter = a hold (MOVE_HOLD): held that long it fires the special, released sooner it is the
 -- element (a slide off the key is nothing)
 function Input.MoveBegan(input, gui)
@@ -14394,7 +13855,7 @@ function Input.MoveBegan(input, gui)
 	end
 end
 
--- MOVE's touch / click ended, over the key or anywhere (as TargetButtonEnded): a release on the key before MOVE_HOLD = the
+-- ATTACK's touch / click ended, over the key or anywhere (as TargetButtonEnded): a release on the key before MOVE_HOLD = the
 -- element; a release off it, or after the special fired, sends nothing more
 function Input.MoveEnded(input)
 	local h = St.holds and St.holds.moveButton
@@ -14407,7 +13868,7 @@ function Input.MoveEnded(input)
 	end
 end
 
--- per frame: a helper key / portrait held 0.5 s swaps; a TARGET key / button held 0.4 s clears the lock; MOVE held 0.4 s
+-- per frame: a helper key / portrait held 0.5 s swaps; a TARGET key / button held 0.4 s clears the lock; ATTACK held 0.4 s
 -- on a full meter fires the special
 function Input.Tick(B, now)
 	if not B or not fighting() then
@@ -14415,7 +13876,7 @@ function Input.Tick(B, now)
 	end
 	for key, h in pairs(St.holds or {}) do
 		if (h.kind == "Target" or h.kind == "Move") and not h.fired and h.gui and h.input and not Input.OnButton(h.input, h.gui) then
-			St.holds[key] = nil -- the touch / cursor slid off the TARGET / MOVE button: nothing the player asked for
+			St.holds[key] = nil -- the touch / cursor slid off the TARGET / ATTACK button: nothing the player asked for
 		elseif h.kind == "Move" then
 			if not h.fired and now - h.t >= K.MOVE_HOLD then
 				h.fired = true
@@ -14677,7 +14138,7 @@ function Input.OnEnded(input)
 	if ah and ((t == Enum.UserInputType.MouseButton1 and (ah.input == nil or ah.input.UserInputType == t)) or (t == Enum.UserInputType.Touch and (ah.input == nil or ah.input == input))) then
 		Input.TargetButtonEnded(input)
 	end
-	-- (Pitch 2 item 1b) so does MOVE's hold
+	-- so does ATTACK's (a touch screen's)
 	if St.holds and St.holds.moveButton and (t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch) then
 		Input.MoveEnded(input)
 	end
@@ -14764,6 +14225,10 @@ function BattleController.Command(action, arg)
 	local f = B.fighterId and B.units[B.fighterId]
 	if action == "Element" or action == "Dash" or action == "Swap" then
 		if cdLeft(B, action, nil, now) > K.CD_SLACK then
+			if action == "Swap" and Hud.RingKeys() then
+				Hud.RingNoSwap(tonumber(arg))
+				return refuse(action, tonumber(arg))
+			end
 			return refuse(action)
 		end
 		if action == "Swap" then
@@ -14868,7 +14333,7 @@ function Input.Predict(B, action, arg, now)
 				H = h
 			end
 		end
-		if H then
+		if H and not Hud.RingKeys() then
 			Hud.Pop(H.Face)
 		end
 	elseif action == "Target" then
@@ -14940,8 +14405,8 @@ end
 
 -- a small press pop (scale) on a button
 function Hud.Pop(obj)
-	if not obj or not obj.Parent then
-		return
+	if not obj or not obj.Parent or obj:GetAttribute("Round") then
+		return -- (a round key steps down under the finger instead: no scale over its pixels)
 	end
 	local s = obj:FindFirstChild("PopScale")
 	if not s then
@@ -15907,12 +15372,12 @@ function Units.FocusUnit(B)
 	return u, auto
 end
 
--- (Pitch 2 item 1b, option C "Three buttons": TARGET is automatic on the three keys' layout) the enemy I locked (a tap on it in
+-- (TARGET is automatic on a touch screen: it has no key) the enemy I locked (a tap on it in
 -- the world or on its row) wears the LOCKED marker of the mock (repitch_01b.py lock_demo): four gold corner brackets round it
 -- and the gold LOCKED tag under them, a billboard over the world on an anchor that follows the enemy's centre. The pet's own
 -- pick keeps the see-through arrow only. Built once a battle, moved only while shown (one CFrame write a frame)
 function Units.UpdateLock(B, u, auto)
-	local show = u ~= nil and not auto and not B.ended and Hud.ThreeKeys()
+	local show = u ~= nil and not auto and not B.ended and Hud.RingKeys()
 	local gui = B.lockMark
 	if not show then
 		if gui and gui.Enabled then
@@ -16358,7 +15823,7 @@ function BattleController.ReserveUnderList(px)
 end
 
 function BattleController.IsHudVisible()
-	return Hud.gui ~= nil and Hud.gui.Parent ~= nil and ((Hud.team and Hud.team.Visible) or (Hud.cmd and Hud.cmd.Visible) or (Hud.result and Hud.result.Visible)) == true
+	return Hud.gui ~= nil and Hud.gui.Parent ~= nil and ((Hud.team and Hud.team.Visible) or (Hud.cmd and Hud.cmd.Visible) or (Hud.ring and Hud.ring.Holder.Visible) or (Hud.result and Hud.result.Visible)) == true
 end
 
 function BattleController.Stop()
@@ -16404,6 +15869,7 @@ function BattleController.Stop()
 	Hud.watchCells = nil
 	Hud.leave = nil
 	Hud.cheer = nil
+	Hud.ring = nil
 	CheerUp.placed = nil
 	Hud.retreat = nil
 	Leave.buttons = {}
@@ -16502,6 +15968,11 @@ function BattleController.Init()
 			end
 		end)
 	end
+	conns[#conns + 1] = TouchPad.Changed:Connect(function()
+		if St.battle then
+			pcall(Hud.Rebuild) -- (Roblox's jump button stands elsewhere: the ring goes with it)
+		end
+	end)
 	-- wave 6: the podium cheer loop follows the server's OnPodium attribute
 	if LocalPlayer then
 		local okP, pConn = pcall(function()

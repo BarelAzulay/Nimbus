@@ -8,7 +8,8 @@
 --   TouchPad.Spots({ Fight, Helpers, Cheer, Back }) -> { [key] = { CX, CY, D, Tap } }   the ring of keys (screen px):
 --       DASH and RUN always; Fight: ATTACK; Helpers 0..2: H1, H2; Cheer: CHEER; Back: BACK
 --   TouchPad.Changed   Util.Signal: the jump button moved (the keys lay out again)
---   TouchPad.Hold(id, on)   a finger is on a key: no move meanwhile
+--   TouchPad.Hold(id, input | true | false)   a finger is on a key: no move meanwhile (its input object: a finger that was
+--                      lifted unheard holds nothing)
 --
 -- The button is PlayerGui.TouchGui.TouchControlFrame.JumpButton. It comes late, goes for a gamepad or a docked window, and a
 -- custom scheme may have none: the last good box is kept, and before there is one the box Roblox uses on that screen size.
@@ -85,6 +86,18 @@ local function viewKey(v)
 	return v.X .. "x" .. v.Y
 end
 
+local function held()
+	for id, input in pairs(S.Holds) do
+		local ok, s = pcall(function()
+			return input ~= true and input.UserInputState
+		end)
+		if ok and (s == Enum.UserInputState.End or s == Enum.UserInputState.Cancel) then
+			S.Holds[id] = nil
+		end
+	end
+	return next(S.Holds) ~= nil
+end
+
 -- takes the button's box once it has stood still
 local function look()
 	local v = viewport()
@@ -99,7 +112,7 @@ local function look()
 			return
 		end
 		local now, view = read(viewport()), viewKey(viewport())
-		if not same(now, got) or next(S.Holds) ~= nil then
+		if not same(now, got) or held() then
 			look()
 			return
 		end
@@ -179,7 +192,7 @@ function TouchPad.Tap(px)
 end
 
 function TouchPad.Hold(id, on)
-	S.Holds[id] = on and true or nil
+	S.Holds[id] = on or nil
 	if not on then
 		look()
 	end

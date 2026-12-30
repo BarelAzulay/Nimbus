@@ -85,6 +85,7 @@ local PixelIcon = require(Shared:WaitForChild("PixelIcon")) -- (kit-b U7a) the t
 local Client = script.Parent.Parent
 local CloudUI = require(Client:WaitForChild("UI"):WaitForChild("CloudUI"))
 local PixelCrisp = require(Client:WaitForChild("UI"):WaitForChild("PixelCrisp")) -- (kit B U9-9) whole-pixel icons
+local TouchPad = require(Client:WaitForChild("UI"):WaitForChild("TouchPad"))
 
 local NotifyController = {}
 
@@ -170,7 +171,7 @@ local STRIP_FORMS = {
 		return { "Step into the battle zone.", "Enter the battle zone." }
 	end },
 	{ "^Your pet is back with you: %a+ Engage first%.", function()
-		return { "Engage first." }
+		return { "Tap the red arrow to go back in.", "Tap the red arrow." } -- (hc-hud3: a phone's FIGHT key wears no word)
 	end },
 	-- PetCareService.levelUpText: "Stormfang reached Lv 5! Power ...", "... reached Lv 20: Ready to evolve! ...",
 	-- "... reached Lv 100 (max)! ..." (a raid's, a duel's, a feed's: the Ring and the Dungeon send none since C21)
@@ -230,7 +231,8 @@ local TOAST_OBSTACLES = {
 	{ "NimbusBattle", "NextRoundCard" },
 	{ "NimbusBattle", "Enemies" },
 	{ "NimbusBattle", "Team", true }, -- (C7 review) the player's own fighter card and helper cards
-	{ "NimbusBattle", "Commands", true }, -- (its keys sit round an 8 px anchor)
+	{ "NimbusBattle", "Commands", true }, -- (a PC's keys sit round an 8 px anchor)
+	{ "NimbusBattle", "RingKeys", true }, -- (hc-hud3) a touch screen's round keys
 	{ "NimbusMenu", "MenuColumn" },
 	-- (held calls O2 meets O1, the Fable gate's round 1) the tutorial's folded guide beside a docked window: the narrowed
 	-- strip or Nimbus' lone tile (TutorialController, the owner's DOCK-B A). spec[4]: only while a window is docked (with
@@ -527,19 +529,13 @@ local function hudValue(name)
 	return 0
 end
 
--- (kit B U9-9) Roblox's own jump button on a touch screen (its TouchGui is not the game's to read), as the kit's fit tests
--- place it: J = 70 px on a small screen (shorter side <= 500), from 1.5 J + 10 to 0.5 J + 10 in from the right and 20 + J
--- up from the bottom; a big screen's 120 px button sits higher (210 up). -> x0, x1, y0 in gui px; nil without touch
+-- (kit B U9-9) Roblox's own jump button on a touch screen (client/UI/TouchPad) -> x0, x1, y0 in gui px; nil without touch
 local function jumpButton()
 	if not isTouchDevice() then
 		return nil
 	end
-	local vp = viewportSize()
-	local areaY = vp.Y - topInset()
-	if math.min(vp.X, vp.Y) <= 500 then
-		return vp.X - 115, vp.X - 45, areaY - 90
-	end
-	return vp.X - 190, vp.X - 50, areaY - 210
+	local J = TouchPad.Jump()
+	return J.X0, J.X1, J.Y0 - topInset()
 end
 
 local neonKit = nil -- client/UI/NeonKit, lazy; false = unavailable
@@ -862,7 +858,7 @@ local function stripBox()
 end
 
 -- (review C) the shown action keys a fight strip keeps off, boxes in gui px { X0, Y0, X1, Y1 }: the battle HUD's keys
--- (NimbusBattle's Commands) and MovementController's (MobileControls: RUN, DASH)
+-- (NimbusBattle's Commands, a touch screen's RingKeys) and MovementController's (MobileControls: RUN, DASH)
 local function stripKeys()
 	local out = {}
 	local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -894,6 +890,7 @@ local function stripKeys()
 	end
 	local battle = playerGui:FindFirstChild("NimbusBattle")
 	add(battle, battle and battle:FindFirstChild("Commands", true))
+	add(battle, battle and battle:FindFirstChild("RingKeys"))
 	local mobile = playerGui:FindFirstChild("MobileControls")
 	add(mobile, mobile)
 	return out
@@ -1490,7 +1487,7 @@ local function trimToasts()
 		if shownFor < WAIT_MIN_SHOWN and left > MIN_DURATION and (#waiting < WAIT_MAX or (toast.KeepDrop and keepWaits < MAX_TOASTS)) then
 			-- (C4 review 3) the text as sent (Source), so addToast words it again for the device in use when it comes back
 			-- (2398361b queued the shown words: a touch laptop tapped, then typed on, read the touch line of the battle keys,
-			-- "Tap SWITCH TARGET, ELEMENT, SPECIAL or DASH. ...", DeviceWords' TOUCH pair; held calls TOASTFIGHT: the quote was
+			-- "Tap an enemy to pick it. ...", DeviceWords' TOUCH pair; held calls TOASTFIGHT: the quote was
 			-- the pre-TOUCHWORDS "Tap the battle buttons")
 			local source = type(toast.Source) == "string" and toast.Source or toast.Text
 			local entry = { Source = source, Kind = toast.Kind, Duration = left, Until = now + WAIT_SECONDS, Seq = toast.Seq or 0, Keep = toast.KeepDrop == true }
@@ -4122,7 +4119,7 @@ local function fightScreensUp()
 		end
 		return false
 	end
-	return up("NimbusBattle", { "ResultCard", "NextRoundCard", "Team", "Commands" }) or up("NimbusLoss", { "LossCard" })
+	return up("NimbusBattle", { "ResultCard", "NextRoundCard", "Team", "Commands", "RingKeys" }) or up("NimbusLoss", { "LossCard" })
 		or up("NimbusDungeonRun", { "EndCard" })
 end
 local flushReady

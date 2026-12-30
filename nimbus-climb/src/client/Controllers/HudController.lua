@@ -124,17 +124,6 @@ local K = {
 	-- the narrowest bar before it got smaller). The smaller bar would find a row beside more windows, on the foot under the menu
 	-- tiles that is the toasts' and Nimbus' tile's there (owner decisions 22, 32, 35, 36)
 	SLIM_DOCK_W = 386,
-	-- Roblox's own touch controls (gui px; small = the smaller screen side <= SMALL_PHONE): the thumbstick's zone at
-	-- the bottom-left (width, height above the bottom edge: the dynamic stick's idle ring reaches ~93 px on phones)
-	-- and the jump button (J x J square, left edge 1.5 J + 10 and right edge 0.5 J + 10 px from the right edge, bottom
-	-- 20 px (small) or 0.75 J above the bottom edge)
-	STICK_W_SMALL = 110,
-	STICK_H_SMALL = 96,
-	STICK_H_PORTRAIT = 150, -- a portrait phone's thumb roams higher: the card keeps the old raise there
-	STICK_W_LARGE = 190,
-	STICK_H_LARGE = 210,
-	JUMP_SMALL = 70,
-	JUMP_LARGE = 120,
 
 	-- bug batch 2 #1 (option A): the currencies are thin strips stacked in the top-right corner, right-aligned
 	STRIP_W = 168, -- one strip (design px); in a match the token strip grows by its "+n" chip
@@ -726,14 +715,7 @@ local function mobileRects()
 	local dy = insetShift(mobile)
 	for _, d in ipairs(mobile:GetDescendants()) do
 		if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.AbsoluteSize.X > 0 and shownIn(d, mobile) then
-			-- (LOOK-ui) a kit tile's wood edge is a Border stroke drawn outside its box: it counts. (kit-b P2 fix6b, look1 O3:
-			-- RUN / DASH draw theirs on the key's Block, so it was missed and the vitals card's ink came 3 px off RUN's)
-			local r = rectOf(d, dy)
-			local block = d:FindFirstChild("Block")
-			local edge = d:FindFirstChild("SignEdge") or (block and block:FindFirstChild("SignEdge"))
-			local e = (edge and edge:IsA("UIStroke")) and edge.Thickness or 0
-			r.x0, r.y0, r.x1, r.y1 = r.x0 - e, r.y0 - e, r.x1 + e, r.y1 + e
-			table.insert(out, r)
+			table.insert(out, rectOf(d, dy))
 		end
 	end
 	return out
@@ -843,17 +825,11 @@ end
 
 -- Roblox's own touch controls (thumbstick zone bottom-left, jump button bottom-right) in our coordinates.
 local function robloxTouchRects(area, vp)
-	local small = math.min(vp.X, vp.Y) <= K.SMALL_PHONE
-	local j = small and K.JUMP_SMALL or K.JUMP_LARGE
-	local jumpBottom = small and 20 or j * 0.75
-	local stickW = small and K.STICK_W_SMALL or K.STICK_W_LARGE
-	local stickH = small and K.STICK_H_SMALL or K.STICK_H_LARGE
-	if small and vp.Y > vp.X then
-		stickH = K.STICK_H_PORTRAIT
-	end
+	local J, stick = TouchPad.Jump(), TouchPad.Stick()
+	local dy = area.Y - vp.Y -- (screen px -> our area under Roblox's bar)
 	return {
-		{ x0 = 0, y0 = area.Y - stickH, x1 = stickW, y1 = area.Y, soft = true }, -- (the zone the thumb roams: placeVitals)
-		{ x0 = area.X - (1.5 * j + 10), y0 = area.Y - jumpBottom - j, x1 = area.X - (0.5 * j + 10), y1 = area.Y - jumpBottom },
+		{ x0 = stick.X0, y0 = stick.Y0 + dy, x1 = stick.X1, y1 = stick.Y1 + dy, soft = true }, -- (the zone the thumb roams: placeVitals)
+		{ x0 = J.X0, y0 = J.Y0 + dy, x1 = J.X1, y1 = J.Y1 + dy },
 	}
 end
 

@@ -914,11 +914,10 @@ local function clientScenarios()
 			end
 			return out
 		end
-		-- (kit-b Pitch 2 item 1b, option C "Three buttons", the owner's pick 2026-11-20: the four-key phone cluster is gone. A touch
-		-- screen's right thumb has MOVE (the ELEMENT key, which also holds the special: its name shows on it with a full meter)
-		-- and DASH here, RUN in MobileControls; no SPECIAL and no TARGET key (TARGET is automatic). The sizes, the overlaps and
-		-- the names below hold for MOVE and DASH; keys_three_buttons checks the hold, the lock and the steadiness)
-		local MIN_PX = { Element = 56, Dash = 44 }
+		-- (hc-hud3, owner decision 89 "fight buttons A": the three stone keys and their names are gone; the attack is a round key of the
+		-- ring round Roblox's jump button, no word on it. smoke_hc_hud3.lua holds its places, looks and presses; here: its size, no
+		-- SPECIAL / TARGET key, and that nothing of the HUD lies on a key with three moneys and a dungeon's list)
+		local MIN_PX = { ElementButton = 56, DashButton = 44, Cheer = 44 } -- (one pet: no helper's face)
 		-- (P2 fix A) a real player's HUD: Cash, Gems and the tokens (three strips: the narrow stack in a battle, so the right
 		-- column starts low). Alone this list ran with the tokens strip only and passed; the whole suite (whose earlier lists
 		-- set Cash and Gems) found the enemy list on DASH at 360 x 640
@@ -934,7 +933,7 @@ local function clientScenarios()
 			if T.check(d ~= nil and BC.GetBattle() ~= nil, tag .. "(setup) a dungeon fight") then
 				local rects = {}
 				for kind, px in pairs(MIN_PX) do
-					local b = H.find("Root.Commands." .. kind .. "Button")
+					local b = H.find("RingKeys." .. kind)
 					if T.check(b ~= nil and shownIn(b), tag .. kind .. " is shown") then
 						local r = rectOf(b)
 						rects[kind] = r
@@ -946,80 +945,23 @@ local function clientScenarios()
 					local b = H.find("Root.Commands." .. kind .. "Button")
 					T.check(b == nil or not shownIn(b), tag .. "no " .. string.upper(kind) .. " key on touch (the three keys)")
 				end
-				if rects.Element and rects.Dash then
-					T.check(rects.Element.x1 - rects.Element.x0 > rects.Dash.x1 - rects.Dash.x0, tag .. "MOVE (the element + the special) is the biggest")
-					local kinds = { "Element", "Dash" }
+				if rects.ElementButton and rects.DashButton then
+					T.check(rects.ElementButton.x1 - rects.ElementButton.x0 > rects.DashButton.x1 - rects.DashButton.x0, tag .. "ATTACK (the element + the special) is the biggest")
+					local kinds = { "ElementButton", "DashButton", "Cheer" }
 					local bad = {}
 					for i, a in ipairs(kinds) do
 						for j = i + 1, #kinds do
-							if overlaps(rects[a], rects[kinds[j]]) then
+							if rects[a] and rects[kinds[j]] and overlaps(rects[a], rects[kinds[j]]) then
 								bad[#bad + 1] = a .. " on " .. kinds[j]
 							end
 						end
 						for _, o in ipairs(obstacles()) do
-							if overlaps(rects[a], o[2]) then
+							if rects[a] and overlaps(rects[a], o[2]) then
 								bad[#bad + 1] = fmt("%s %s on %s %s", a, rstr(rects[a]), o[1], rstr(o[2]))
 							end
 						end
 					end
 					T.check(#bad == 0, tag .. "nothing overlaps (the buttons, the stick, the jump button, the vitals, Cheer up!, another button)", table.concat(bad, "; "))
-				end
-				-- (kit-b U9-6: the readability floor, 14 px on a phone) the names sit on a stone tag along the face's bottom edge, sized
-				-- by the HUD for the name it shows (Hud.PlaceFaceName): never TextScaled, the longest special name in 2 lines at 14 px
-				local Hud = BC._Hud
-				local function tryName(kind, capName, name)
-					local A = Hud and Hud.buttons and Hud.buttons[kind]
-					local c = H.find("Root.Commands." .. capName .. ".Caption")
-					local old = c.Text
-					c.Text = name
-					Hud.PlaceFaceName(A, A.Button.Size.X.Offset, false)
-					local r = rectOf(c)
-					c.Text = old
-					Hud.PlaceFaceName(A, A.Button.Size.X.Offset, false)
-					return r
-				end
-				-- (Pitch 2 item 1b) the special's name shows on MOVE (the Element key) once the meter is full: the same fit there
-				d.sim.teams[1].fighter.meter = 100
-				d:run(0.4)
-				local cap = H.find("Root.Commands.ElementButton.Caption")
-				local glyph = H.find("Root.Commands.ElementButton.Face.Glyph")
-				if T.check(cap ~= nil and shownIn(cap) and cap.Text == "WISH UPON THE STARS", tag .. "a full meter: MOVE shows the special's name", cap and cap.Text or "nil") then
-					local readScale = H.find("Root.ReadScale").Scale
-					T.check(cap.TextWrapped == true and cap.TextScaled == false and cap.TextSize * readScale >= 14 - 0.01, tag .. "...wrapped, not scaled, at 14 px or more",
-						fmt("%s %.1f px", tostring(cap.TextScaled), cap.TextSize * readScale))
-					for _, name in ipairs({ "WISH UPON THE STARS", "MARSHMALLOW POUNCE", "MARSHMALLOW STAMPEDE" }) do
-						local r = tryName("Element", "ElementButton", name)
-						local ok, lines, widest = H.fits(name, r.x1 - r.x0, r.y1 - r.y0, 14)
-						T.check(ok, tag .. "\"" .. name .. "\" fits MOVE's name tag in 2 lines at 14 px", fmt("%d lines, widest %.0f, box %.0fx%.0f", lines, widest, r.x1 - r.x0, r.y1 - r.y0))
-					end
-					local r = rectOf(cap)
-					local br = rects.Element
-					T.check(br ~= nil and r.y0 >= br.y0 and r.y1 <= br.y1 + 0.5, tag .. "...on the face's bottom edge", rstr(r))
-					-- (Pitch 2 item 1b: MOVE is smaller than the old SPECIAL key, so this reads the star as drawn, the PixelIcon at the
-					-- key's icon size (Hud.PlaceFaceName: 27 px, 18 where the room is short), where it read the host label's TextSize
-					-- (30), which draws nothing: the drawn star fits the room above the name)
-					local gr = glyph and rectOf(glyph)
-					local icon = glyph and glyph:FindFirstChild("Icon")
-					local ir = icon and rectOf(icon)
-					T.check(glyph ~= nil and glyph.Size.Y.Scale <= 0.56 and gr.y1 <= r.y0 + 1 and ir ~= nil and ir.y1 - ir.y0 <= gr.y1 - gr.y0 + 0.5 and ir.y0 >= gr.y0 - 0.5 and ir.y1 <= r.y0 + 1,
-						tag .. "...the star shrinks to the room above it", fmt("%s glyph %s icon %s", glyph and tostring(glyph.Size) or "nil", gr and rstr(gr) or "-", ir and rstr(ir) or "-"))
-				end
-				d.sim.teams[1].fighter.meter = 0
-				d:run(0.4)
-				local ecap = H.find("Root.Commands.ElementButton.Caption")
-				if T.check(ecap ~= nil and shownIn(ecap), tag .. "the Element face shows the name") then
-					for _, name in ipairs({ "THUNDER LANCE", "BRAMBLE LASH", "WORLDROOT", "MAELSTROM" }) do
-						local r = tryName("Element", "ElementButton", name)
-						local ok, lines, widest = H.fits(name, r.x1 - r.x0, r.y1 - r.y0, 14)
-						T.check(ok, tag .. "\"" .. name .. "\" fits the Element name tag in 2 lines at 14 px", fmt("%d lines, widest %.0f, box %.0fx%.0f", lines, widest, r.x1 - r.x0, r.y1 - r.y0))
-					end
-				end
-				-- (Pitch 2 item 1b: the TARGET key's ONE ENEMY flash is a keyboard / gamepad matter now, client_evo_target; a touch
-				-- screen has no TARGET key) the three keys are named: DASH's name sits on its face too, at 14 px or more
-				local dcap = H.find("Root.Commands.DashButton.Caption")
-				if T.check(dcap ~= nil and shownIn(dcap) and dcap.Text == "DASH", tag .. "DASH carries its name on touch (the three keys are named)", dcap and dcap.Text or "nil") then
-					local r = rectOf(dcap)
-					T.check((H.fits("DASH", r.x1 - r.x0, r.y1 - r.y0, 14)), tag .. "...and it fits at 14 px", rstr(r))
 				end
 				H.cleanup(BC, d)
 			end
@@ -1033,13 +975,11 @@ local function clientScenarios()
 	end)
 
 	------------------------------------------------------------------------------------------------
-	-- keys_three_buttons (kit-b Pitch 2 item 1b, option C "Three buttons", the owner's pick 2026-11-20; the approved mock
-	-- .superpowers/slop-audit/round3/build/PITCH2/A_battle_hud/repitch/01b_optC*.png, its positions in repitch_01b.py layout_C):
-	-- on touch the right thumb has exactly three named buttons, MOVE (the element on a tap; a full meter turns it gold with a
-	-- HOLD tag and a hold fires the special), DASH and RUN, each >= 44 px, clear of Roblox's jump button and stick, none moves
-	-- or hides from one fight state to the next; TARGET is automatic (no button; a tap on an enemy locks it, a LOCKED marker
-	-- over it); CHEER and BACK sit beside the helper portraits (a wide phone) / in a row under them (a tall one); the middle
-	-- of a wide screen stays clear
+	-- keys_three_buttons (kit-b Pitch 2 item 1b's rules, on hc-hud3's ring of round keys, owner decision 89): on touch every key of
+	-- the fight is >= 44 px, clear of Roblox's jump button and stick, none moves or hides from one fight state to the next;
+	-- TARGET is automatic (no button; a tap on an enemy locks it, a LOCKED marker over it); BACK stands 40 px or more off every
+	-- right-thumb key; the HUD's cards make room for the keys in every mode. (The names on the keys, CHEER / BACK beside the
+	-- helper portraits, the portraits and their Swap keys on a phone were the old layout: gone by decision 89)
 	------------------------------------------------------------------------------------------------
 	S.keys_three_buttons = guarded("keys_three_buttons", function()
 		local BC = H.moduleAt("client", "Controllers/BattleController")
@@ -1096,83 +1036,14 @@ local function clientScenarios()
 					fmt("%s vs %s: %.1f px", rstr(r), rstr(k), apart(r, k)))
 			end
 		end
-		-- (look review r1: at 360 x 640 the second helper's Swap lay on Roblox's stick ring; on a short landscape phone the
-		-- helper column's second Swap reached it too) each helper's cell, its Swap and the Swap's clear 44 px hit pad keep off
-		-- Roblox's stick ring: the stick takes every touch there, and a pad over it would take the stick's
-		local function helpersOffStick(tag, size)
-			local _, sr = rings(size)
-			for i = 1, 2 do
-				local cell = H.find("Root.Team.Helpers.Helper" .. i)
-				if cell and shownIn(cell) then
-					for _, part in ipairs({ { "cell", cell }, { "Swap", cell:FindFirstChild("Swap") }, { "Swap's hit pad", cell:FindFirstChild("SwapHit") } }) do
-						local o = part[2]
-						if o and shownIn(o) and o.AbsoluteSize.X > 1 then
-							local r = rectOf(o)
-							T.check(offRing(r, sr) >= 0, tag .. "helper " .. i .. "'s " .. part[1] .. " keeps off Roblox's stick ring", fmt("%s ring %.1f", rstr(r), offRing(r, sr)))
-						end
-					end
-				end
-			end
-		end
-		-- (look review r1, 667 x 375: "STONE S...", "TIDE ME..."; 360 x 640: "STON / E...") each helper's buff name is whole:
-		-- on one line where its tag holds it, else wrapped on lines its tag holds, no word broken. The mock has no font
-		-- metrics: FredokaOne's own advances (tools/fixtures/fonts, em) x 1.055, the heavier face render_gui draws ("STONE
-		-- SKIN" 89.3 px at 14.4 px there); anything else 0.75 em. render_gui is the pixel judge
-		local FREDOKA = { A = 0.765, B = 0.646, C = 0.679, D = 0.704, E = 0.638, F = 0.637, G = 0.714, H = 0.699, I = 0.257, J = 0.549,
-			K = 0.639, L = 0.587, M = 0.87, N = 0.72, O = 0.775, P = 0.632, Q = 0.83, R = 0.631, S = 0.583, T = 0.731, U = 0.726,
-			V = 0.783, W = 0.999, X = 0.741, Y = 0.686, Z = 0.643, ["0"] = 0.608, ["1"] = 0.407, ["2"] = 0.609, ["3"] = 0.608,
-			["4"] = 0.592, ["5"] = 0.53, ["6"] = 0.56, ["7"] = 0.561, ["8"] = 0.582, ["9"] = 0.56, [" "] = 0.253 }
-		local function emOf(s)
-			local e = 0
-			for ch in tostring(s):gmatch(".") do
-				e = e + (FREDOKA[ch] or 0.75) * 1.055
-			end
-			return e
-		end
-		local function namesWhole(tag)
-			local scale = H.find("Root.ReadScale")
-			local sc = scale and scale.Scale or 1
-			for i = 1, 2 do
-				local lbl = H.find("Root.Team.Helpers.Helper" .. i .. ".Buff")
-				if lbl and shownIn(lbl) and lbl.Text ~= "" then
-					local pad = lbl:FindFirstChildOfClass("UIPadding")
-					local px = lbl.TextSize * sc
-					local w = lbl.AbsoluteSize.X - (pad and (pad.PaddingLeft.Offset + pad.PaddingRight.Offset) * sc or 0)
-					local ok = emOf(lbl.Text) * px <= w + 0.5
-					local lines = 1
-					if not ok and lbl.TextWrapped then
-						ok, lines = true, 0
-						local cur = -1
-						for word in lbl.Text:gmatch("%S+") do
-							local ww = emOf(word) * px
-							ok = ok and ww <= w + 0.5
-							local sp = emOf(" ") * px
-							if cur < 0 or cur + sp + ww > w + 0.5 then
-								lines, cur = lines + 1, ww
-							else
-								cur = cur + sp + ww
-							end
-						end
-						-- (keys look r4) the lines stand TextSize x LineHeight apart: Roblox's line advance (LineHeight, default 1,
-						-- a multiple of the em) and render_gui's (step = size x lineHeight), the pixel judge above. The 1.2 em
-						-- assumed here failed whole two-line names the render draws inside their tags (360 x 640 "TIDE / MEND":
-						-- 28.8 px of lines in a 32 px tag; 667 x 375 the same): the check keeps its 1 px slack, not the 0.2 em
-						local lh = tonumber(lbl.LineHeight) or 1
-						ok = ok and lines * px * max(1, lh) <= lbl.AbsoluteSize.Y + 1
-					end
-					T.check(ok, tag .. "helper " .. i .. "'s buff name is whole ('" .. lbl.Text .. "')",
-						fmt("%.1f px of text in %.1f x %.1f, %s, %d line(s)", emOf(lbl.Text) * px, w, lbl.AbsoluteSize.Y, lbl.TextWrapped and "wrapped" or "one line", lines))
-				end
-			end
-		end
 		-- (look review r2, render_gui at 640 x 360 in every battle mode: the top card and the enemy list lay on DASH and RUN, RUN
 		-- drawn under them and hidden, DASH 58 px under the raid's boss card; in the full raid the list also ran 29 px into
 		-- Roblox's jump ring) the keys never move or hide, so the HUD's cards make room: the top card, each enemy row and the
-		-- list's "+n more" tag, the fighter card and the helpers keep 4 px clear of MOVE, DASH, RUN and MOVE's HOLD tag, and
+		-- list's "+n more" tag, the fighter card and the helpers keep 4 px clear of every key and ATTACK's HOLD tag, and
 		-- the enemy list keeps the pitch's 8 px off Roblox's jump and stick rings
 		local function hudCards()
 			local out = {}
-			for _, path in ipairs({ "TopCard", "Team.Fighter", "Team.Helpers" }) do
+			for _, path in ipairs({ "TopCard", "Team.Fighter" }) do
 				local o = H.find("Root." .. path)
 				if o and shownIn(o) and o.AbsoluteSize.X > 1 and o.AbsoluteSize.Y > 1 then
 					out[path] = rectOf(o)
@@ -1193,15 +1064,9 @@ local function clientScenarios()
 			for n, r in pairs(keys) do
 				all[n] = r
 			end
-			local hold = H.find("Root.Commands.ElementButton.HoldTag")
+			local hold = H.find("RingKeys.ElementButton.HoldTag")
 			if hold and shownIn(hold) then
-				all["MOVE's HOLD tag"] = rectOf(hold)
-			end
-			for _, kind in ipairs({ "Element", "Dash" }) do -- (a long name's tag past its face, Hud.PlaceBlockFace's fallback)
-				local plate = H.find("Root.Commands." .. kind .. "Button.NamePlate")
-				if plate and shownIn(plate) and plate.AbsoluteSize.X > 1 then
-					all[kind .. "'s name tag"] = rectOf(plate)
-				end
+				all["the HOLD tag"] = rectOf(hold)
 			end
 			local cards = hudCards()
 			local names = {}
@@ -1218,21 +1083,22 @@ local function clientScenarios()
 					end
 				end
 				table.sort(bad)
-				T.check(#bad == 0, tag .. "the " .. cn .. " keeps clear of MOVE, DASH, RUN and the HOLD tag (" .. state .. ")", rstr(cr) .. " vs " .. table.concat(bad, "; "))
+				T.check(#bad == 0, tag .. "the " .. cn .. " keeps clear of the keys and the HOLD tag (" .. state .. ")", rstr(cr) .. " vs " .. table.concat(bad, "; "))
 				if cn:sub(1, 8) == "Enemies." then
 					T.check(offRing(cr, jr) >= 8 and offRing(cr, sr) >= 8, tag .. "the " .. cn .. " keeps the pitch's 8 px off Roblox's jump and stick rings (" .. state .. ")",
 						fmt("%s jump ring %.1f stick ring %.1f", rstr(cr), offRing(cr, jr), offRing(cr, sr)))
 				end
 			end
 		end
-		-- every shown button of the right thumb: the battle's Commands and MovementController's MobileControls
+		-- every shown key of the fight: the ring (RingKeys), a stone one if one is left (Commands), MovementController's RUN
 		local function thumb()
 			local out, names = {}, {}
-			local cmd = H.find("Root.Commands")
-			for _, b in ipairs(cmd and cmd:GetChildren() or {}) do
-				if b:IsA("GuiButton") and shownIn(b) then
-					out["Commands." .. b.Name] = rectOf(b)
-					names[#names + 1] = "Commands." .. b.Name
+			for _, holder in ipairs({ { "Commands", H.find("Root.Commands") }, { "RingKeys", H.find("RingKeys") } }) do
+				for _, b in ipairs(holder[2] and holder[2]:GetChildren() or {}) do
+					if b:IsA("GuiButton") and shownIn(b) then
+						out[holder[1] .. "." .. b.Name] = rectOf(b)
+						names[#names + 1] = holder[1] .. "." .. b.Name
+					end
 				end
 			end
 			local pg = LocalPlayer:FindFirstChild("PlayerGui")
@@ -1266,7 +1132,28 @@ local function clientScenarios()
 			Mock.FireSignal(UserInputService, "InputEnded", inp, true)
 			H.step(2, 1 / 30)
 		end
-		local WANT = { "Commands.DashButton", "Commands.ElementButton", "MobileControls.RunButton" }
+		local WANT = { "MobileControls.RunButton", "RingKeys.Cheer", "RingKeys.DashButton", "RingKeys.ElementButton", "RingKeys.Helper1", "RingKeys.Helper2", "RingKeys.Retreat" }
+		local function wantFor(mode)
+			local out = {}
+			for _, n in ipairs(WANT) do
+				if (n ~= "RingKeys.Retreat" or mode == "Raid") and (n ~= "RingKeys.Cheer" or mode == "Raid" or mode == "Dungeon") then
+					out[#out + 1] = n
+				end
+			end
+			return table.concat(out, ",")
+		end
+		-- BACK off the right thumb's keys
+		local function backOff(tag, keys)
+			local rest = {}
+			for n, k in pairs(keys) do
+				if n ~= "RingKeys.Retreat" then
+					rest[n] = k
+				end
+			end
+			if keys["RingKeys.Retreat"] then
+				offKeys(tag, "BACK", keys["RingKeys.Retreat"], rest)
+			end
+		end
 		local PETS = { { PetId = "ember_phoenix" }, { PetId = "starlight_unicorn", Evo = 2 }, { PetId = "puddle_frog" } }
 		-- (look review r1: 640 x 360's team orders, helpers and names are checked in the full raid below; look review r2: its
 		-- raid too, where the boss card lay on DASH and hid RUN)
@@ -1279,59 +1166,17 @@ local function clientScenarios()
 			if T.check(d ~= nil and BC.GetBattle() ~= nil, tag .. "(setup) a boss raid with two helpers") then
 				local jump, stick = roblox(size)
 				local first, names = thumb()
-				T.check(table.concat(names, ",") == table.concat(WANT, ","), tag .. "exactly three right-thumb buttons: MOVE, DASH, RUN (no SPECIAL, no TARGET, no second DASH)", table.concat(names, ","))
+				T.check(table.concat(names, ",") == table.concat(WANT, ","), tag .. "the ring's keys and RUN (no SPECIAL, no TARGET, no second DASH)", table.concat(names, ","))
 				for _, n in ipairs(WANT) do
 					local r = first[n]
 					if r then
 						T.check(r.x1 - r.x0 >= 44 - 0.01 and r.y1 - r.y0 >= 44 - 0.01, tag .. n .. " is at least 44 px on the screen", fmt("%.1fx%.1f", r.x1 - r.x0, r.y1 - r.y0))
-						T.check(apart(r, jump) >= 4 and apart(r, stick) >= 4, tag .. n .. " keeps clear of Roblox's jump button and stick", fmt("%s jump %.0f stick %.0f", rstr(r), apart(r, jump), apart(r, stick)))
+						T.check(apart(r, jump) >= 0 and apart(r, stick) >= 4, tag .. n .. " keeps clear of Roblox's jump button and stick", fmt("%s jump %.0f stick %.0f", rstr(r), apart(r, jump), apart(r, stick)))
 						local jr, sr = rings(size)
-						T.check(offRing(r, jr) >= 8 and offRing(r, sr) >= 8, tag .. n .. " keeps the pitch's 8 px off Roblox's jump and stick rings", fmt("%s jump ring %.1f stick ring %.1f", rstr(r), offRing(r, jr), offRing(r, sr)))
+						T.check(offRing(r, jr) >= 4 and offRing(r, sr) >= 8, tag .. n .. " keeps off Roblox's jump and stick rings", fmt("%s jump ring %.1f stick ring %.1f", rstr(r), offRing(r, jr), offRing(r, sr)))
 					end
 				end
-				-- (look review r0: DASH and MOVE kept the old touch style, a separate name plate under the face and wider than it, so
-				-- only RUN carried its name inside; a cooling MOVE showed only its seconds) the approved mock draws each key as ONE
-				-- block: its glyph over its name, both inside the face, no plate; cooling, the glyph stays beside the seconds
-				local function oneBlock(kind, state)
-					local btn = H.find("Root.Commands." .. kind .. "Button")
-					local cap = btn and btn:FindFirstChild("Caption")
-					local plate = btn and btn:FindFirstChild("NamePlate")
-					local glyph = btn and btn:FindFirstChild("Glyph", true)
-					local count = btn and btn:FindFirstChild("Count", true)
-					if not T.check(btn ~= nil and cap ~= nil and glyph ~= nil and count ~= nil, tag .. kind .. " has its face parts (" .. state .. ")") then
-						return
-					end
-					local br, cr, gr = rectOf(btn), rectOf(cap), rectOf(glyph)
-					local scale = H.find("Root.ReadScale")
-					local px = cap.TextSize * (scale and scale.Scale or 1)
-					-- (look review r2: 640 x 360 joined this loop; the centre 40% caps its MOVE at 60 px, where the PHOENIX of a full
-					-- meter's PHOENIX FLARE is wider than the face at the 14 px floor) Hud.PlaceBlockFace's documented fallback for a
-					-- word wider than the face (its 0.62 em estimate, the face less 2 px a side): kit-b's tag over the face's lower
-					-- part, on the screen, the floor holding. Every name that fits keeps the one-block check below
-					local floorDesign = math.ceil(14 / ((scale and scale.Scale) or 1) - 1e-6)
-					local tooWide = false
-					for word in cap.Text:gmatch("%S+") do
-						tooWide = tooWide or #word * floorDesign * 0.62 > btn.Size.X.Offset - 4
-					end
-					if tooWide then
-						local pr = plate and shownIn(plate) and rectOf(plate)
-						T.check(shownIn(cap) and pr and inside(cr, pr) and pr.x0 >= 0 and pr.x1 <= size[1] and pr.y0 < br.y1 and pr.y1 > br.y0 and px >= 14 - 0.01,
-							tag .. kind .. "'s name (a word wider than its face at the floor) keeps kit-b's tag over the face, on the screen (" .. state .. ")",
-							fmt("'%s' %s on %s, face %s, %.1f px", cap.Text, rstr(cr), pr and rstr(pr) or "no plate", rstr(br), px))
-					else
-						T.check(shownIn(cap) and inside(cr, br) and not (plate and shownIn(plate)) and px >= 14 - 0.01,
-							tag .. kind .. "'s name lies inside its face, no plate (" .. state .. ")", fmt("'%s' %s in %s, plate %s, %.1f px", cap.Text, rstr(cr), rstr(br), tostring(plate and shownIn(plate)), px))
-					end
-					T.check(shownIn(glyph) and glyph.TextTransparency < 1 and inside(gr, br) and gr.y1 <= cr.y0 + 1,
-						tag .. kind .. "'s glyph shows above its name, inside the face (" .. state .. ")", fmt("glyph %s (t %.1f) name %s", rstr(gr), glyph.TextTransparency, rstr(cr)))
-					if shownIn(count) and count.Text ~= "" then
-						local kr = rectOf(count)
-						T.check(inside(kr, br) and not overlaps(kr, gr) and kr.y1 <= cr.y0 + 1,
-							tag .. kind .. "'s seconds stand beside its glyph, inside the face (" .. state .. ")", fmt("'%s' %s glyph %s", count.Text, rstr(kr), rstr(gr)))
-					end
-				end
-				oneBlock("Element", "at rest")
-				oneBlock("Dash", "at rest")
+				backOff(tag, first)
 				-- (look review r0, 667 x 375: DASH's face lay 8 px over the top card's bottom-right corner) the cards keep off the keys
 				local topCard = H.find("Root.TopCard")
 				if topCard and shownIn(topCard) then
@@ -1344,62 +1189,11 @@ local function clientScenarios()
 				end
 				cardsOffKeys(tag, first, size, "at rest")
 				-- MOVE: the element on a tap
-				local Hud = BC._Hud
-				local move = H.find("Root.Commands.ElementButton")
-				local caps = Hud.CaptionTexts(BC._St.battle)
-				local holdTag = H.find("Root.Commands.ElementButton.HoldTag")
-				T.check(move ~= nil and H.text("Element") == caps.Element and not (holdTag and shownIn(holdTag)), tag .. "MOVE says the element's attack, no HOLD tag while the meter fills", H.text("Element"))
-				-- CHEER and BACK with the team: beside the helper portraits (wide) / a row under them (tall)
-				local helpers = H.find("Root.Team.Helpers")
-				local cheer, back = H.find("Root.Cheer"), H.find("Root.Retreat")
-				local function team()
-					if not T.check(helpers ~= nil and shownIn(helpers) and cheer ~= nil and shownIn(cheer) and back ~= nil and shownIn(back), tag .. "the helper portraits, CHEER and BACK are shown") then
-						return
-					end
-					local hr, cr, br = rectOf(helpers), rectOf(cheer), rectOf(back)
-					T.check(cheer.Text == "CHEER" and (back.Text == "BACK" or back.Text == "FIGHT"), tag .. "the team orders read CHEER and BACK", cheer.Text .. " / " .. back.Text)
-					for _, p in ipairs({ { "CHEER", cr }, { "BACK", br } }) do
-						T.check(p[2].x1 - p[2].x0 >= 44 - 0.01 and p[2].y1 - p[2].y0 >= 44 - 0.01, tag .. p[1] .. " is at least 44 px on the screen", rstr(p[2]))
-						T.check(apart(p[2], jump) >= 4 and apart(p[2], stick) >= 4, tag .. p[1] .. " keeps clear of Roblox's jump button and stick", rstr(p[2]))
-						local jr, sr = rings(size)
-						T.check(offRing(p[2], jr) >= 8 and offRing(p[2], sr) >= 8, tag .. p[1] .. " keeps the pitch's 8 px off Roblox's jump and stick rings", fmt("%s jump ring %.1f stick ring %.1f", rstr(p[2]), offRing(p[2], jr), offRing(p[2], sr)))
-						-- (look review r0: a tall phone's row narrowed them to 45-50 px, where CHEER at the 14 px floor ran onto its edges,
-						-- render_gui's overflow) the mock's 52 px block, which holds the word
-						T.check(p[2].x1 - p[2].x0 >= 52 - 0.6, tag .. p[1] .. " is the mock's 52 px block, wide enough for its word", rstr(p[2]))
-						for n, r in pairs(first) do
-							T.check(apart(p[2], r) >= 4, tag .. p[1] .. " keeps clear of " .. n, rstr(p[2]) .. " vs " .. rstr(r))
-						end
-						offKeys(tag, p[1], p[2], first)
-					end
-					helpersOffStick(tag, size)
-					if wide then
-						local cy, by = (cr.y0 + cr.y1) / 2, (br.y0 + br.y1) / 2
-						T.check(cr.x0 >= hr.x1 - 0.5 and cr.x0 - hr.x1 <= 16 and br.x0 >= hr.x1 - 0.5 and br.x0 - hr.x1 <= 16
-							and cy >= hr.y0 and cy <= hr.y1 and by >= hr.y0 and by <= hr.y1 and br.y0 >= cr.y1,
-							tag .. "CHEER and BACK stand beside the helper portraits, one per helper", rstr(cr) .. " / " .. rstr(br) .. " | helpers " .. rstr(hr))
-					else
-						T.check(cr.y0 >= hr.y1 - 0.5 and cr.y0 - hr.y1 <= 20 and abs(br.y0 - cr.y0) < 1 and br.x0 >= cr.x1 and cr.x0 >= hr.x0 - 1,
-							tag .. "CHEER and BACK are a row under the helper portraits", rstr(cr) .. " / " .. rstr(br) .. " | helpers " .. rstr(hr))
-					end
-					return cr, br
-				end
-				local cr0, br0 = team()
-				if not (size[1] == 640 and size[2] == 360) then
-					namesWhole(tag) -- (640 x 360: one line of name each, cut where longer: the full raid below says why)
-				end
-				-- the middle of a wide screen stays clear (the HUD's centre 40% of the width, client_p5battle_landscape's box)
-				if wide then
-					local box = { x0 = size[1] * 0.3, x1 = size[1] * 0.7, y0 = size[2] * 0.35, y1 = size[2] * 0.75 }
-					for n, r in pairs(first) do
-						T.check(not overlaps(r, box), tag .. n .. " stays out of the middle of the screen", rstr(r))
-					end
-					for _, p in ipairs({ { "CHEER", cr0 }, { "BACK", br0 } }) do
-						if p[2] then
-							T.check(not overlaps(p[2], box), tag .. p[1] .. " stays out of the middle of the screen", rstr(p[2]))
-						end
-					end
-				end
-				-- none moves or hides: the same three buttons in the same boxes, and CHEER / BACK in theirs, in every state
+				local move = H.find("RingKeys.ElementButton")
+				local holdTag = H.find("RingKeys.ElementButton.HoldTag")
+				T.check(move ~= nil and not (holdTag and shownIn(holdTag)), tag .. "ATTACK: no HOLD tag while the meter fills")
+				local back = H.find("RingKeys.Retreat")
+				-- none moves or hides: the same keys in the same boxes in every state
 				local function steady(state)
 					local now = thumb()
 					local bad = {}
@@ -1412,12 +1206,6 @@ local function clientScenarios()
 					for n in pairs(now) do
 						if not first[n] then
 							bad[#bad + 1] = n .. " appeared"
-						end
-					end
-					for _, p in ipairs({ { "CHEER", cheer, cr0 }, { "BACK", back, br0 } }) do
-						local r = p[2] and shownIn(p[2]) and rectOf(p[2])
-						if p[3] and not (r and abs(r.x0 - p[3].x0) <= 0.5 and abs(r.y0 - p[3].y0) <= 0.5) then
-							bad[#bad + 1] = p[1] .. " " .. rstr(p[3]) .. " -> " .. (r and rstr(r) or "hidden")
 						end
 					end
 					T.check(#bad == 0, tag .. "nothing moves or hides: " .. state, table.concat(bad, "; "))
@@ -1446,21 +1234,13 @@ local function clientScenarios()
 				d.sim.teams[1].fighter.meter = 100
 				d:run(0.4)
 				d.noForward = true
-				local face = H.find("Root.Commands.ElementButton.Face")
-				T.check(holdTag ~= nil and shownIn(holdTag) and holdTag.Text == "HOLD" and face ~= nil and face.BackgroundColor3 == Theme.Sign.Gold and H.text("Element") == caps.Special,
-					tag .. "a full meter: MOVE turns gold, says the special's name, a HOLD tag on top", fmt("%s / %s", H.text("Element"), tostring(holdTag and shownIn(holdTag))))
+				T.check(holdTag ~= nil and shownIn(holdTag) and move:GetAttribute("Look") == "want", tag .. "a full meter: ATTACK lights up, a HOLD tag on top", tostring(move:GetAttribute("Look")))
 				if holdTag and shownIn(holdTag) then
 					local hr, mr = rectOf(holdTag), rectOf(move)
-					T.check(holdTag.TextSize * (scale and scale.Scale or 1) >= 14 - 0.01 and hr.y0 < mr.y0 and hr.y1 > mr.y0 and hr.x0 >= mr.x0 - 1 and hr.x1 <= mr.x1 + 1,
-						tag .. "...the HOLD tag sits on MOVE's top edge at 14 px or more", rstr(hr) .. " on " .. rstr(mr))
-					-- (look review r0: the tag hung 18 px over MOVE, 8 px under DASH's plate, and read as DASH's) the mock pins it
-					-- across the edge, about half in, so it reads as MOVE's top: well clear of DASH
-					local dr = rectOf(H.find("Root.Commands.DashButton"))
-					T.check(abs((hr.y0 + hr.y1) / 2 - mr.y0) <= 3 and apart(hr, dr) >= 12,
-						tag .. "...pinned across MOVE's top edge, 12 px or more from DASH", fmt("%s on %s, DASH %s %.1f px", rstr(hr), rstr(mr), rstr(dr), apart(hr, dr)))
+					local dr, rr = rectOf(H.find("RingKeys.DashButton")), first["MobileControls.RunButton"]
+					T.check(holdTag.Word.TextSize >= 14 - 0.01 and hr.y0 < mr.y0 and hr.y1 > mr.y0, tag .. "...the HOLD tag sits on ATTACK's top edge at 14 px or more", rstr(hr) .. " on " .. rstr(mr))
+					T.check(apart(hr, dr) >= 12 and rr ~= nil, tag .. "...12 px or more from DASH", fmt("%s DASH %s", rstr(hr), rstr(dr)))
 				end
-				oneBlock("Element", "the meter full")
-				oneBlock("Dash", "the meter full")
 				steady("the meter full")
 				cardsOffKeys(tag, first, size, "the meter full")
 				idx = #Mock.RemoteLog
@@ -1504,16 +1284,14 @@ local function clientScenarios()
 					Bc.cd.Element = os.clock() + 6.5
 					H.step(4, 1 / 30)
 				end
-				local cnt = H.find("Root.Commands.ElementButton.Face.Count")
-				T.check(cnt ~= nil and shownIn(cnt) and cnt.Text ~= "", tag .. "(setup) MOVE counts its cooldown down", cnt and cnt.Text or "nil")
-				oneBlock("Element", "the element cooling down")
+				local cnt = move:FindFirstChild("Count", true)
+				T.check(cnt ~= nil and shownIn(cnt) and cnt.Text ~= "", tag .. "(setup) ATTACK counts its cooldown down", cnt and cnt.Text or "nil")
 				steady("the element cooling down")
-				local dash = H.find("Root.Commands.DashButton")
+				local dash = H.find("RingKeys.DashButton")
 				if dash then
 					press(dash, 0.1)
 					d:run(0.3)
 				end
-				oneBlock("Dash", "the dash cooling down")
 				steady("the dash cooling down")
 				Mock.Click(back)
 				d:run(0.5)
@@ -1560,7 +1338,6 @@ local function clientScenarios()
 			Mock.SetViewport(size[1], size[2])
 			H.step(15, 1 / 30)
 			local tag = fmt("keys %dx%d raid full: ", size[1], size[2])
-			local wide = size[1] > size[2]
 			local mine = renderTeam(0, 30)
 			if mine[2] then
 				mine[2].Evo = 1
@@ -1596,49 +1373,15 @@ local function clientScenarios()
 					T.check(tr and (tr.x1 - tr.x0) < 0.9 * size[1], tag .. "(setup) the no-strip layout (the top card is not the strip)", tr and rstr(tr) or "hidden")
 				end
 				local areaY = size[2] - (Mock.TopInset or 0)
-				local jump, stick = roblox(size)
-				local jr, sr = rings(size)
-				local keys = thumb()
+				local keys, names = thumb()
 				-- (look review r2: at 640 x 360 the list lay 43 px on DASH and RUN, the boss card 8 px on DASH, the list 29 px in
 				-- Roblox's jump ring)
 				cardsOffKeys(tag, keys, size, "the full raid")
-				local helpers, cheer, back = H.find("Root.Team.Helpers"), H.find("Root.Cheer"), H.find("Root.Retreat")
-				if T.check(helpers ~= nil and shownIn(helpers) and cheer ~= nil and shownIn(cheer) and back ~= nil and shownIn(back), tag .. "the helper portraits, CHEER and BACK are shown") then
-					local hr = rectOf(helpers)
-					local others = { TopCard = tr or nil, Fighter = H.find("Root.Team.Fighter") and rectOf(H.find("Root.Team.Fighter")), Helpers = hr }
-					local en = H.find("Root.Enemies")
-					if en and shownIn(en) then
-						others.Enemies = rectOf(en)
-					end
-					local cr, br = rectOf(cheer), rectOf(back)
-					for _, p in ipairs({ { "CHEER", cr }, { "BACK", br } }) do
-						local r = p[2]
-						T.check(r.x1 - r.x0 >= 44 - 0.01 and r.y1 - r.y0 >= 44 - 0.01 and r.x0 >= 4 and r.x1 <= size[1] - 4 and r.y1 <= areaY - 4,
-							tag .. p[1] .. " is touch-sized and whole on the screen, off its foot", rstr(r) .. fmt(" (area foot %.0f)", areaY))
-						T.check(apart(r, stick) >= 4 and apart(r, jump) >= 4 and offRing(r, sr) >= 8 and offRing(r, jr) >= 8,
-							tag .. p[1] .. " keeps clear of Roblox's stick and jump (8 px off their rings)", fmt("%s stick %.0f ring %.1f", rstr(r), apart(r, stick), offRing(r, sr)))
-						-- (look review r1: was 8 px, BACK stood 18 px over DASH) 40 px off every key
-						offKeys(tag, p[1], r, keys)
-						for n, o in pairs(others) do
-							T.check(not overlaps(r, o), tag .. p[1] .. " covers nothing of the " .. n, rstr(r) .. " vs " .. rstr(o))
-						end
-					end
-					T.check(apart(cr, br) >= 4, tag .. "CHEER and BACK stand apart", rstr(cr) .. " / " .. rstr(br))
-					-- with the team, as the mock: beside the helper portraits (a wide phone), a row under them (a tall one; under the
-					-- enemy list where it lies under the fighter's block)
-					local foot = hr.y1
-					if others.Enemies and others.Enemies.x0 < hr.x1 and others.Enemies.y0 >= hr.y1 - 1 then
-						foot = max(foot, others.Enemies.y1)
-					end
-					local beside = cr.x0 >= hr.x1 - 0.5 and cr.x0 - hr.x1 <= 16 and cr.y0 < hr.y1 and cr.y1 > hr.y0 and br.x0 >= hr.x1 - 0.5 and br.y0 < hr.y1 and br.y1 > hr.y0
-					local under = cr.y0 >= foot - 0.5 and cr.y0 - foot <= 20 and cr.x0 >= hr.x0 - 1 and abs(br.y0 - cr.y0) < 1 and br.x0 >= cr.x1
-					T.check(wide and beside or (not wide and under), tag .. "CHEER and BACK stay with the team (" .. (wide and "beside the helper portraits" or "a row under them") .. ")",
-						rstr(cr) .. " / " .. rstr(br) .. " | helpers " .. rstr(hr))
+				T.check(table.concat(names, ",") == table.concat(WANT, ","), tag .. "every key of the ring", table.concat(names, ","))
+				backOff(tag, keys)
+				for n, k in pairs(keys) do
+					T.check(k.x0 >= 4 and k.x1 <= size[1] - 4 and k.y1 <= areaY - 4, tag .. n .. " whole on the screen, off its foot", rstr(k) .. fmt(" (area foot %.0f)", areaY))
 				end
-				helpersOffStick(tag, size)
-				-- (look review r1: at 640 x 360 one line of name each, cut where longer; keys look r4: the cells' tighter rows
-				-- give 640 x 360 two whole lines above the stick too) every size's names whole
-				namesWhole(tag)
 				Hd.BandMode = bandMode
 				H.cleanup(BC, d)
 			end
@@ -1657,21 +1400,13 @@ local function clientScenarios()
 				d:run(0.5)
 				local areaY = size[2] - (Mock.TopInset or 0)
 				local jump, stick = roblox(size)
-				local jr, sr = rings(size)
-				local keys = thumb()
-				local fighter, cheer, back = H.find("Root.Team.Fighter"), H.find("Root.Cheer"), H.find("Root.Retreat")
-				if T.check(fighter ~= nil and shownIn(fighter) and cheer ~= nil and shownIn(cheer) and back ~= nil and shownIn(back), tag .. "the fighter card, CHEER and BACK are shown") then
-					local fr = rectOf(fighter)
-					local cr, br = rectOf(cheer), rectOf(back)
-					for _, p in ipairs({ { "CHEER", cr }, { "BACK", br } }) do
-						local r = p[2]
-						T.check(r.y1 <= areaY - 4 and r.x0 >= 4, tag .. p[1] .. " whole on the screen", rstr(r))
-						T.check(apart(r, stick) >= 4 and apart(r, jump) >= 4 and offRing(r, sr) >= 8 and offRing(r, jr) >= 8,
-							tag .. p[1] .. " keeps clear of Roblox's stick and jump (8 px off their rings)", fmt("%s stick %.0f ring %.1f", rstr(r), apart(r, stick), offRing(r, sr)))
-						offKeys(tag, p[1], r, keys)
-						T.check(not overlaps(r, fr), tag .. p[1] .. " covers nothing of the fighter card", rstr(r) .. " vs " .. rstr(fr))
-					end
-					T.check(cr.y0 >= fr.y1 - 0.5 and cr.y0 - fr.y1 <= 20, tag .. "CHEER and BACK stay with the team (a row under the fighter card)", rstr(cr) .. " | fighter " .. rstr(fr))
+				local keys, names = thumb()
+				T.check(table.concat(names, ",") == "MobileControls.RunButton,RingKeys.Cheer,RingKeys.DashButton,RingKeys.ElementButton,RingKeys.Retreat", tag .. "no face key without helpers; CHEER and BACK stay", table.concat(names, ","))
+				backOff(tag, keys)
+				local fighter = H.find("Root.Team.Fighter")
+				for n, k in pairs(keys) do
+					T.check(k.y1 <= areaY - 4 and k.x0 >= 4 and apart(k, stick) >= 4 and apart(k, jump) >= 0, tag .. n .. " whole on the screen, off Roblox's stick and jump", rstr(k))
+					T.check(not (fighter and shownIn(fighter)) or not overlaps(k, rectOf(fighter)), tag .. n .. " covers nothing of the fighter card", rstr(k))
 				end
 				H.cleanup(BC, d)
 			end
@@ -1704,17 +1439,12 @@ local function clientScenarios()
 						T.check(BC._Hud.BossUnit(BC._St.battle) ~= nil, tag .. "(setup) the mini-boss's card (its boss bar)")
 					end
 					local keys, names = thumb()
-					T.check(table.concat(names, ",") == table.concat(WANT, ","), tag .. "exactly three right-thumb buttons: MOVE, DASH, RUN", table.concat(names, ","))
+					T.check(table.concat(names, ",") == wantFor(mode), tag .. "this mode's keys", table.concat(names, ","))
 					cardsOffKeys(tag, keys, size, "at rest")
-					for _, p in ipairs({ { "CHEER", H.find("Root.Cheer") }, { "BACK", H.find("Root.Retreat") } }) do
-						if p[2] and shownIn(p[2]) then
-							offKeys(tag, p[1], rectOf(p[2]), keys)
-						end
-					end
 					d.sim.teams[1].fighter.meter = 100
 					d:run(0.4)
-					local hold = H.find("Root.Commands.ElementButton.HoldTag")
-					T.check(hold ~= nil and shownIn(hold), tag .. "(setup) the meter full: MOVE's HOLD tag shows")
+					local hold = H.find("RingKeys.ElementButton.HoldTag")
+					T.check(hold ~= nil and shownIn(hold), tag .. "(setup) the meter full: the HOLD tag shows")
 					local now = thumb()
 					cardsOffKeys(tag, now, size, "the meter full")
 					H.cleanup(BC, d)

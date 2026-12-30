@@ -3220,7 +3220,8 @@ function R.menuRight(w)
 end
 
 -- (P2 fix A, look review r1) the RUN / DASH touch keys' boxes (screen px) while their gui is up, shown or held off by a
--- card (MovementController.SetMobileHidden): the End card's own hold (R.endKeys) never feeds back into its place
+-- card (MovementController.SetMobileHidden): the End card's own hold (R.endKeys) never feeds back into its place. (hc-hud3) And a
+-- fight's round keys (BattleController.KeyRects)
 function R.keyRects()
 	local out = {}
 	for _, name in ipairs({ "DashButton", "RunButton" }) do
@@ -3229,10 +3230,16 @@ function R.keyRects()
 			out[#out + 1] = R.shownRect(b, S.EndKeysHid == true)
 		end
 	end
+	local battle = H.controller("BattleController")
+	if battle and type(battle.KeyRects) == "function" then
+		for _, r in ipairs(battle.KeyRects()) do
+			out[#out + 1] = r
+		end
+	end
 	return out
 end
 
--- the top (screen px) of the highest RUN / DASH key that reaches into the span x0..x1, nil = none
+-- the top (screen px) of the highest touch key that reaches into the span x0..x1, nil = none
 function R.keysTop(x0, x1)
 	local out = nil
 	for _, r in ipairs(R.keyRects()) do

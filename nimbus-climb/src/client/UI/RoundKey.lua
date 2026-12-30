@@ -1,16 +1,25 @@
--- RoundKey (client UI, hc-hud3, owner decision 89): one small round pixel key. The touch menu keys and the Gift key are made
--- here (the fight keys, DASH and RUN come to it next).
+-- RoundKey (client UI, hc-hud3, owner decision 89): one small round pixel key. Every round key of a touch screen is made here:
+-- the menu keys, Gift, DASH, RUN and the fight keys.
 --
---   RoundKey.New(parent, { Name, D, Tap, Role, Icon, IconPx, Own }) -> key
+--   RoundKey.New(parent, { Name, D, Tap, Role, Icon, IconPx, Own, View, HaloColor, OnDown, OnUp }) -> key
 --       D    the drawn disc, Tap the square that takes the finger (screen px, both even; Tap >= 44)
 --       Role the colour of the key's lip; Icon a PixelIcon name in stone, Own = true: in its own colours in a stone keyline
+--       View true: a pet's picture stands in it on the kit's light well (key.View, a ViewportFrame for the caller to fill)
+--       OnDown(input) / OnUp(input): a finger (or the mouse) goes down on the key / leaves it. A finger that slides onto it
+--       from elsewhere is no press
 --   key.Root  the TextButton (the tap square, invisible, attribute Round = true): place it with Position
 --   key.Disc  the drawn disc in its middle (attribute D)
---   key:Set({ Look, Lit, LitColor, Badge, Halo })   what it shows; the same state again writes nothing
---       Look  "ready" | "on" (solid gold: its window is open, or the tutorial points at it) | "off" (faint, cannot be used)
---       Lit   0..8: so many eighths of the edge in LitColor (gold), clockwise from the top; nil: the plain wood edge
---       Badge "bang" (the kit's gold "!" block: something waits) | "pay" (the same block with the up arrow); Halo: a gold
---             ring round the disc (key:HaloColor(c) for its slow steps)
+--   key:Set({ Look, Lit, LitColor, Meter, Count, Mark, Badge, Halo })   what it shows; the same state again writes nothing
+--       Look  "ready" | "wait" (dimmed, its edge dark but for the lit eighths) | "want" (solid in its role's colour: press it
+--             now) | "on" (solid gold: running, its window is open, or the tutorial points at it) | "off" (faint, cannot be
+--             used) | "ko"
+--       Lit   0..8: so many eighths of the edge in LitColor (gold), clockwise from the top; nil: the plain edge
+--       Meter 0..1: a gold fill that rises in the face; Count: a short text in the middle (the seconds, "KO")
+--       Mark  "swap" | "swapOff": the small tag at the lower right
+--       Badge "bang" (the kit's gold "!" block: something waits) | "pay" (the same block with the up arrow); Halo: a ring
+--             round the disc (HaloColor, gold if none; key:HaloColor(c) for its slow steps)
+--   key:SetIcon(name)   another icon; key:Place(cx, cy)   its middle, px of its parent
+--   key:Deny()      refused: a red edge and a small shake
 --   key:Shift(dx)   the drawn disc dx px aside (a shake)
 --   RoundKey.Word(parent, text) -> { Root, Label, W, H }   a word on a see-through strip (the first visits' names)
 --   RoundKey.Chip(parent, name, x, y, w, h, z) -> Frame (attribute Chip): that strip; it follows its Size
@@ -26,6 +35,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Theme = require(Shared:WaitForChild("Theme"))
 local Util = require(Shared:WaitForChild("Util"))
 local PixelIcon = require(Shared:WaitForChild("PixelIcon"))
+local TouchPad = require(script.Parent:WaitForChild("TouchPad"))
 local SIGN = Theme.Sign
 
 local RoundKey = {}
@@ -35,6 +45,9 @@ RoundKey.SEE = 0.42 -- how see-through a resting face is
 local LOOKS = {
 	ready = { Face = SIGN.Navy, See = RoundKey.SEE, Ring = SIGN.Wood, Icon = 0 },
 	press = { Face = SIGN.Navy, See = 0.2, Ring = SIGN.Wood, Icon = 0 },
+	wait = { Face = SIGN.Navy, See = 0.3, Ring = SIGN.NavyLip, Icon = 0.72, View = 0.45 },
+	want = { See = 0, Ring = SIGN.Wood, Ink = SIGN.Text, Icon = 0 }, -- (face and lip: the role's colour)
+	ko = { Face = SIGN.Navy, See = 0.3, Ring = SIGN.Wood, Lip = SIGN.WellEdge, Icon = 0.72, View = 0.6, Grey = true },
 	on = { Face = SIGN.Gold, See = 0, Ring = SIGN.Wood, Lip = SIGN.GoldLip, Ink = SIGN.Text, Icon = 0 },
 	off = { Face = SIGN.Navy, See = 0.7, Ring = SIGN.WellEdge, Lip = SIGN.WellEdge, Ink = SIGN.TextMuted, Icon = 0.4, Grey = true },
 }
@@ -204,6 +217,69 @@ end
 local Key = {}
 Key.__index = Key
 
+-- the energy: the face once more in see-through gold behind an edge that rises in whole cells
+local function meter(key, share)
+	local m = key.MeterFrame
+	if not m then
+		if not share then
+			return
+		end
+		m = Util.Create("Frame", { Name = "Meter", BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 3, Parent = key.Disc })
+		key.MeterFrame = m
+		key.MeterIn = Util.Create("Frame", { Name = "In", BackgroundTransparency = 1, Size = UDim2.fromOffset(key.D, key.D), ZIndex = 3, Parent = m })
+		for _, r in ipairs(RoundKey.Cells(key.D).Face) do
+			block(key.MeterIn, "Px", r, SIGN.Gold, 0.25, 3)
+		end
+	end
+	local rows = math.floor((share or 0) * (key.D / CELL - 2) + 1e-6)
+	m.Visible = rows > 0
+	local top = key.D - CELL - rows * CELL
+	m.Position, m.Size = UDim2.fromOffset(0, top), UDim2.fromOffset(key.D, rows * CELL)
+	key.MeterIn.Position = UDim2.fromOffset(0, -top)
+	key.Root:SetAttribute("Meter", rows * CELL)
+end
+
+-- the small tag of a face key: two arrows, "hold me to swap" (grey while no swap can be made)
+local function swapMark(key, kind)
+	local m = key.MarkFrame
+	if not m then
+		if not kind then
+			return
+		end
+		m = Util.Create("Frame", { Name = "Mark", BackgroundColor3 = SIGN.Wood, BorderSizePixel = 0, Position = UDim2.fromOffset(key.D - 10, key.D - 11), Size = UDim2.fromOffset(15, 13), ZIndex = 7, Parent = key.Disc })
+		key.MarkFrame = m
+		key.MarkFace = Util.Create("Frame", { Name = "Face", BorderSizePixel = 0, Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(13, 11), ZIndex = 7, Parent = m })
+		key.MarkIcon = PixelIcon.New(m, "swap", 9, SIGN.Stone)
+		key.MarkIcon.Position = UDim2.fromOffset(3, 2)
+		key.MarkIcon.ZIndex = 8
+		for _, c in ipairs(key.MarkIcon:GetChildren()) do
+			c.ZIndex = 8
+		end
+	end
+	m.Visible = kind ~= nil
+	local off = kind == "swapOff"
+	m.BackgroundColor3 = off and SIGN.NavyLip or SIGN.Wood
+	key.MarkFace.BackgroundColor3 = SIGN.Navy
+	PixelIcon.Tint(key.MarkIcon, off and SIGN.TextMuted or SIGN.Stone)
+end
+
+local function count(key, text)
+	local l = key.CountLabel
+	if not l then
+		if not text then
+			return
+		end
+		l = RoundKey.Text(key.Disc, "Count", "", { Position = UDim2.fromOffset(key.D / 2 - 20, key.D / 2 - 10), Size = UDim2.fromOffset(40, 20),
+			TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, ZIndex = 6 })
+		key.CountLabel = l
+	end
+	l.Visible = text ~= nil
+	if text then
+		l.Text = text
+		RoundKey.SizeText(l, RoundKey.TextPx())
+	end
+end
+
 -- the kit's one badge (owner decision 48): a gold block in a wood edge with a small brown pixel mark
 local function badge(key, kind)
 	local b = key.Badges[kind]
@@ -247,21 +323,36 @@ function Key:Paint()
 		name = "press"
 	end
 	local lit = st.Lit
-	local id = table.concat({ name, tostring(lit), tostring(st.LitColor), tostring(st.Badge), tostring(st.Halo == true), tostring(self.Down == true) }, "|")
+	local energy = (st.Meter and name ~= "want") and math.floor(st.Meter * (self.D / CELL - 2) + 1e-6) or nil
+	local id = table.concat({ name, tostring(lit), tostring(st.LitColor), tostring(energy), tostring(st.Count), tostring(st.Mark), tostring(st.Badge), tostring(st.Halo == true),
+		tostring(self.Down == true), tostring(self.Red == true), self.IconName or "" }, "|")
 	if id == self.Drawn then
 		return
 	end
 	self.Drawn = id
 	local look = LOOKS[name] or LOOKS.ready
+	local face, see = look.Face or self.Role, look.See
+	if self.View and (name == "ready" or name == "press") then
+		face, see = SIGN.PetWell, 0.1 -- (a pet reads on the kit's light well)
+	end
+	local lip = look.Lip or (name == "want" and Theme.SignLipOf(self.Role)) or self.Role
 	for _, f in ipairs(self.Face) do
-		f.BackgroundColor3, f.BackgroundTransparency = look.Face, look.See
+		f.BackgroundColor3, f.BackgroundTransparency = face, see
 	end
 	for _, f in ipairs(self.Lip) do
-		f.BackgroundColor3 = look.Lip or self.Role
+		f.BackgroundColor3 = lip
 	end
 	for _, r in ipairs(self.Ring) do
-		r.F.BackgroundColor3 = (lit and r.Oct < lit) and (st.LitColor or SIGN.Gold) or look.Ring
+		r.F.BackgroundColor3 = self.Red and SIGN.Red or ((lit and r.Oct < lit) and (st.LitColor or SIGN.Gold) or look.Ring)
 	end
+	if self.View then
+		self.View.ImageTransparency = look.View or 0
+		self.View.ImageColor3 = look.Grey and Color3.fromRGB(120, 124, 140) or Color3.new(1, 1, 1)
+		self.View.Position = UDim2.fromOffset(4, 4 + (self.Down and CELL or 0))
+	end
+	meter(self, energy and energy / (self.D / CELL - 2))
+	count(self, st.Count)
+	swapMark(self, st.Mark)
 	if self.Icon then
 		if self.Own then
 			PixelIcon.Grey(self.Icon, look.Grey == true)
@@ -283,7 +374,7 @@ function Key:Paint()
 		self.HaloFrame = Util.Create("Frame", { Name = "Halo", BackgroundTransparency = 1, Position = UDim2.fromOffset(-4, -4), Size = UDim2.fromOffset(self.D + 8, self.D + 8), ZIndex = 1, Parent = self.Disc })
 		self.HaloCells = {}
 		for _, r in ipairs(RoundKey.Cells(self.D + 8).Ring) do
-			self.HaloCells[#self.HaloCells + 1] = block(self.HaloFrame, "Px", r, SIGN.Gold, 0, 1)
+			self.HaloCells[#self.HaloCells + 1] = block(self.HaloFrame, "Px", r, self.HaloTint, 0, 1)
 		end
 	end
 	if self.HaloFrame then
@@ -293,9 +384,88 @@ function Key:Paint()
 	self.Root:SetAttribute("Lit", lit)
 end
 
+-- a finger that was taken away unheard (its key hidden under it) presses nothing any more
+local function lifted(input)
+	local ok, s = pcall(function()
+		return input.UserInputState
+	end)
+	return ok and (s == Enum.UserInputState.End or s == Enum.UserInputState.Cancel)
+end
+
 function Key:Set(state)
 	self.State = state
+	for input in pairs(self.Fingers) do
+		if lifted(input) then
+			self:Finger(input, false)
+		end
+	end
 	self:Paint()
+end
+
+function Key:Finger(input, on)
+	self.Fingers[input] = on or nil
+	local down = next(self.Fingers) ~= nil
+	if self.Down ~= down then
+		self.Down = down
+		TouchPad.Hold(self.Root, down and input) -- (no key moves under a finger)
+		self:Paint()
+	end
+end
+
+function Key:SetIcon(name)
+	if name == self.IconName then
+		return
+	end
+	self.Icons = self.Icons or {}
+	if self.Icon then
+		self.Icon.Visible = false
+	end
+	self.IconName, self.Icon = name, self.Icons[name]
+	if name and not self.Icon then
+		local px = self.IconPx
+		local icon = PixelIcon.New(self.Disc, name, px, self.Own and PixelIcon.Own or SIGN.Stone, self.Own and SIGN.Stone or nil)
+		if icon then
+			icon.ZIndex = 5
+			for _, c in ipairs(icon:GetChildren()) do
+				c.ZIndex = 5
+			end
+			self.Icon, self.Icons[name], self.IconAt = icon, icon, math.floor((self.D - px) / 2)
+		end
+	end
+	if self.Icon then
+		self.Icon.Visible = true
+	end
+	self:Paint()
+end
+
+function Key:Place(cx, cy)
+	self.Root.Position = UDim2.fromOffset(cx - self.Tap / 2, cy - self.Tap / 2)
+end
+
+function Key:Deny()
+	local mine = {}
+	self.Denied = mine
+	self.Red = true
+	self:Paint()
+	task.spawn(function()
+		for _, dx in ipairs({ 2, -2, 2, -2, 0 }) do
+			if self.Denied ~= mine then
+				return
+			end
+			self:Shift(dx)
+			task.wait(0.05)
+		end
+		if self.Denied == mine then
+			self.Red = nil
+			self:Paint()
+		end
+	end)
+end
+
+function Key:Destroy()
+	self.Denied = nil
+	TouchPad.Hold(self.Root, false)
+	self.Root:Destroy()
 end
 
 function Key:Shift(dx)
@@ -316,44 +486,45 @@ function RoundKey.New(parent, o)
 	root:SetAttribute("Round", true)
 	local disc = Util.Create("Frame", { Name = "Disc", BackgroundTransparency = 1, Size = UDim2.fromOffset(d, d), ZIndex = 2, Parent = root })
 	disc:SetAttribute("D", d)
-	local key = setmetatable({ Root = root, Disc = disc, D = d, Tap = tap, Role = o.Role or SIGN.StoneLip, Own = o.Own == true, Face = {}, Lip = {}, Ring = {}, Badges = {}, State = {} }, Key)
+	local key = setmetatable({ Root = root, Disc = disc, D = d, Tap = tap, Role = o.Role or SIGN.StoneLip, Own = o.Own == true, IconPx = o.IconPx or 18, HaloTint = o.HaloColor or SIGN.Gold,
+		Face = {}, Lip = {}, Ring = {}, Badges = {}, State = {}, Fingers = {} }, Key)
 	local set = RoundKey.Cells(d)
 	for _, r in ipairs(set.Face) do
 		key.Face[#key.Face + 1] = block(disc, "Px", r, SIGN.Navy, RoundKey.SEE, 2)
 	end
 	for _, r in ipairs(set.Lip) do
-		key.Lip[#key.Lip + 1] = block(disc, "PxLip", r, key.Role, 0, 3)
+		key.Lip[#key.Lip + 1] = block(disc, "PxLip", r, key.Role, 0, 4)
 	end
 	for _, r in ipairs(set.Ring) do
-		key.Ring[#key.Ring + 1] = { F = block(disc, "PxRing", r, SIGN.Wood, 0, 3), Oct = r[5] }
+		key.Ring[#key.Ring + 1] = { F = block(disc, "PxRing", r, SIGN.Wood, 0, 4), Oct = r[5] }
 	end
-	if o.Icon then
-		local px = o.IconPx or 18
-		local icon = PixelIcon.New(disc, o.Icon, px, key.Own and PixelIcon.Own or SIGN.Stone, key.Own and SIGN.Stone or nil)
-		if icon then
-			icon.ZIndex = 4
-			for _, c in ipairs(icon:GetChildren()) do
-				c.ZIndex = 4
-			end
-			key.Icon, key.IconAt = icon, math.floor((d - px) / 2)
-		end
+	if o.View then
+		key.View = Util.Create("ViewportFrame", { Name = "View", BackgroundTransparency = 1, Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(d - 8, d - 8), ZIndex = 3,
+			Ambient = Color3.fromRGB(200, 205, 220), LightColor = Color3.fromRGB(255, 250, 235), Parent = disc })
 	end
+	key:SetIcon(o.Icon)
 	key:Shift(0)
 	key:Paint()
-	local function press(on)
-		if key.Down ~= on then
-			key.Down = on
-			key:Paint()
-		end
+	local function pointer(input)
+		return input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1
 	end
 	root.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			press(true)
+		if pointer(input) and input.UserInputState ~= Enum.UserInputState.Change then
+			key:Finger(input, true)
+			if o.OnDown then
+				o.OnDown(input)
+			end
 		end
 	end)
 	root.InputEnded:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			press(false)
+		if pointer(input) then
+			if not key.Fingers[input] then
+				key.Fingers = {} -- (the mouse's end can be another object than its start)
+			end
+			key:Finger(input, false)
+			if o.OnUp then
+				o.OnUp(input)
+			end
 		end
 	end)
 	root.Parent = parent

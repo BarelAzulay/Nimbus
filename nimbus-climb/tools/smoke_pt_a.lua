@@ -766,7 +766,7 @@ local function clientScenarios()
 		end
 		local function teamClear(tag)
 			local parts = battleParts("Team")
-			T.check(#parts >= 2, tag .. ": (setup) the fighter card and the helper cards show", tostring(#parts))
+			T.check(#parts >= 1, tag .. ": (setup) the fighter card shows (hc-hud3: a touch screen's helpers are round keys)", tostring(#parts))
 			for _, part in ipairs(parts) do
 				checkClear(tag, "team " .. part.Name, rect(part))
 			end
@@ -1138,13 +1138,13 @@ local function clientScenarios()
 		-- (C7 review 2) a ring fight on a landscape phone, its keys shown: the round's start toast as the server sends it
 		-- (BattleService.EnterRing, the 92-character one; touch words here) and a level-up toast, three lines each. A spot under
 		-- the top card was taken for its room for a one-line toast (50 px), so both ran onto the touch DASH and RUN (00688a4e:
-		-- 447,145 .. 647,225 at 667x375). No toast on a battle key (NimbusBattle Commands) or a touch button (MobileControls),
+		-- 447,145 .. 647,225 at 667x375). No toast on a battle key (NimbusBattle RingKeys) or a touch button (MobileControls),
 		-- every toast inside the screen. Then the toasts that waited behind the between-round card, back in the next round's
 		-- fight: on no key either
 		local function keysClear(tag, what)
 			local keys = {}
-			for _, part in ipairs(battleParts("Commands")) do
-				keys[#keys + 1] = { Name = "Commands." .. part.Name, Rect = rect(part) }
+			for _, part in ipairs(battleParts("RingKeys")) do -- (hc-hud3, owner decision 89: were the Commands' stone keys)
+				keys[#keys + 1] = { Name = "RingKeys." .. part.Name, Rect = rect(part) }
 			end
 			local mobile = pg():FindFirstChild("MobileControls")
 			local touch = 0
@@ -1224,7 +1224,7 @@ local function clientScenarios()
 					KC.advance(0.6)
 					local rg = pg():FindFirstChild("NimbusDungeonRun")
 					local chip = rg and rg:FindFirstChild("RunChip", true)
-					T.check(chip ~= nil and shown(chip) and #battleParts("Team") >= 2, tag .. ": (setup) the run chip and the fighter and helper cards show")
+					T.check(chip ~= nil and shown(chip) and #battleParts("Team") >= 1 and #battleParts("RingKeys") >= 4, tag .. ": (setup) the run chip, the fighter card and the round keys show")
 					send(DUMP_FOUR)
 					onScreen(tag, "a dungeon room on a phone")
 					d.finish({ Mode = "Dungeon", Outcome = "Win", Won = true, Spectator = false, Reason = "Cleared", Rewards = { Dungeon = true } })

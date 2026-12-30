@@ -595,19 +595,27 @@ local function landscapeChecks(BC, label, pets)
 		end
 	end
 	T.check(small == nil, label .. ": team card texts stay >= 14 px", tostring(small))
-	-- the SPECIAL button casts with a full energy bar
 	for _, u in ipairs(d:myUnits()) do
 		u.meter = 100
 	end
 	d:step()
 	d:step()
+	-- (hc-hud3, owner decision 89: a touch screen has no SPECIAL key; ATTACK with a full meter, held 0.4 s, fires it)
+	local special = find("RingKeys.ElementButton")
 	local idx = #Mock.RemoteLog
-	local hit = find("Root.Commands.SpecialButton")
-	if hit then
-		Mock.Click(hit)
+	if not (special and shown(special)) then
+		Mock.Click(find("Root.Commands.SpecialButton")) -- (a small window with a keyboard keeps the four keys)
+	else
+		local finger = Mock.NewInput("Unknown", "Touch", "Begin", { Position = Vector3.new(special.AbsolutePosition.X + 20, special.AbsolutePosition.Y + 20, 0) })
+		Mock.FireSignal(special, "InputBegan", finger, false)
+		for _ = 1, 6 do
+			KC.advance(0.1)
+		end
+		finger.UserInputState = Enum.UserInputState.End
+		Mock.FireSignal(special, "InputEnded", finger, false)
 	end
 	local cmds = commandsSince(idx)
-	T.check(#cmds == 1 and cmds[1].action == "Special", label .. ": the SPECIAL button casts with a full energy bar")
+	T.check(#cmds == 1 and cmds[1].action == "Special", label .. ": holding ATTACK casts the special with a full energy bar")
 	-- the result card hides the team: the tiles come back
 	d:finish({ Mode = "Raid", Outcome = "Win", Won = true, Spectator = false, Reason = "BossDown", Rewards = { Tier = "Gold", Share = 0.5, Tokens = 50 } })
 	step(4)

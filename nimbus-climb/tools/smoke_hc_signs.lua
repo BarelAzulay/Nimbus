@@ -13,7 +13,7 @@
 --                           x0.8 of 460x110), every line whole in its box and the
 --                           nameplate inside the phone's width with 12 px clear each side
 --   hc_touch_words          TOUCHWORDS (client world): DeviceWords.Text in touch words ("press E" reads "tap", the ring / duel
---                           start toast with no key list, "TARGET picks the enemy, DASH dodges", the lines a bare "tap" made
+--                           start toast with no key list, "Tap an enemy to pick it, the arrows button dodges", the lines a bare "tap" made
 --                           wrong name what to tap), keyboard words unchanged, gamepad "press X"; CloudUI's prompt words; no
 --                           tutorial step, NPC line, update note or server toast that names a key ends a clause on a bare "tap"
 --   hc_c54_sign_arrows      C54 (server world, booted): the Food Machine sign's Info row reads "Berries", the kit's pixel
@@ -454,9 +454,9 @@ local function clientScenarios()
 			{ "golden arrow to a free gate and press E", "to a free gate and tap to make it yours." },
 			{ "Walk up to a free gate and press E.", "Walk up to a free gate and tap Claim Home." },
 			{ "Walk in and press E there!", "Walk in and tap Claim Home!" },
-			{ "F picks who, and Shift makes your pet dash", "TARGET picks the enemy, DASH dodges." },
-			{ "Hold Shift to run (the RUN button on phones; Ctrl in a battle)", "Hold RUN to run." },
-			{ "Press Q to dash (DASH on phones)", "Tap DASH to dash." },
+			{ "F picks who, and Shift makes your pet dash", "Tap an enemy to pick it, the arrows button dodges." },
+			{ "Hold Shift to run (the lightning button on phones; Ctrl in a battle)", "Tap the lightning button to run." },
+			{ "Press Q to dash (the arrows button on phones)", "Tap the arrows button to dash." },
 		}
 		wrong = {}
 		for _, m in ipairs(MODULE) do

@@ -224,9 +224,10 @@ S.hc_h2_foot_place = guarded("hc_h2_foot_place", function()
 			T.check(shown(v) and math.abs(rect(v).B - r.B) <= 0.5, tag .. ": a match keeps it on the same foot", show(rect(v)))
 		end)
 	end
-	-- portrait phones: the stick and the jump button leave no row on the edge; the card takes the lowest row they leave, never
-	-- higher than before (its foot on 8fe44681: 540 and 684)
-	for _, s in ipairs({ { 360, 640, true, 540 }, { 390, 844, true, 684 } }) do
+	-- portrait phones: the stick and the jump button leave no row on the edge; the card takes the lowest row they leave, none
+	-- of it on another key. (Its foot on 8fe44681: 540 and 684. hc-hud3, owner decision 89: RUN stands left of DASH now, on its last spot
+	-- at 360 x 640: there the card ends over RUN)
+	for _, s in ipairs({ { 360, 640, true, 496 }, { 390, 844, true, 688 } }) do
 		at(s, "foot place", function(tag)
 			local v = vitals()
 			local r = rect(v)
@@ -930,13 +931,14 @@ end)
 -- the battle HUD's other parts at a moment: { name, rect }
 function H2.others()
 	local out = {}
+	local bg = pg():FindFirstChild("NimbusBattle")
 	for _, path in ipairs({ "Fighter", "Helper1", "Helper2", "Cheer", "Retreat", "NextRoundCard" }) do
-		local o = H2.part(path)
+		local o = bg and bg.Root:FindFirstChild(path, true)
 		if o and o:IsA("GuiObject") and shown(o) then
 			out[#out + 1] = { path, rect(o) }
 		end
 	end
-	for _, name in ipairs({ "Enemies", "Commands" }) do
+	for _, name in ipairs({ "Enemies", "Commands", "RingKeys" }) do -- (hc-hud3, owner decision 89: a touch screen's round keys)
 		local holder = H2.part(name)
 		for _, o in ipairs(holder and shown(holder) and holder:GetChildren() or {}) do
 			if o:IsA("GuiObject") and shown(o) then
@@ -1101,14 +1103,17 @@ S.hc_h2_line_out = guarded("hc_h2_line_out", function()
 end)
 
 ----------------------------------------------------------------------------------------------------
--- x, y, w, h (screen px) on 8fe44681 of what this lane must not move (owner decisions 86 and 88), a raid with both helpers
+-- x, y, w, h (screen px) of what this lane must not move, a raid with both helpers. The pet card and the list as on 8fe44681; the
+-- keys, the faces, CHEER, BACK and RUN on their places in hc-hud3's ring (owner decision 89, tap squares). (The PC sizes run in
+-- the phone world here, a touch laptop: its round menu keys and RUN keep the fighter's block further left and the list under the
+-- gift; a plain PC, every part where 8fe44681 had it: smoke_hc_hud3.lua hc_h3_keys_pc)
 local KEEPS = {
-	["640x360"] = { Fighter = "10,68 202x78", Helper1 = "10,159 118x50", Helper2 = "10,216 118x50", Cheer = "138,161 52x46", Retreat = "138,218 52x46", More = "553,151 78x18", Row1 = "462,68 168x32", Row2 = "462,111 168x32", ElementButton = "449,280 60x60", DashButton = "451,196 58x58", Run = "536,206 48x48" },
-	["667x375"] = { Fighter = "10,68 202x78", Helper1 = "10,159 126x58", Helper2 = "10,224 126x58", Cheer = "146,165 52x46", Retreat = "146,230 52x46", More = "580,151 78x18", Row1 = "489,68 168x32", Row2 = "489,111 168x32", ElementButton = "468,287 68x68", DashButton = "478,203 58x58", Run = "563,221 48x48" },
-	["780x360"] = { Fighter = "10,68 202x78", Helper1 = "10,159 144x50", Helper2 = "10,216 144x50", Cheer = "164,161 52x46", Retreat = "164,218 52x46", More = "693,151 78x18", Row1 = "602,68 168x32", Row2 = "602,111 168x32", ElementButton = "569,260 80x80", DashButton = "591,176 58x58", Run = "676,206 48x48" },
-	["844x390"] = { Fighter = "10,68 202x78", Helper1 = "10,159 144x62", Helper2 = "10,228 144x62", Cheer = "164,167 52x46", Retreat = "164,236 52x46", More = "757,151 78x18", Row1 = "666,68 168x32", Row2 = "666,111 168x32", ElementButton = "633,290 80x80", DashButton = "655,206 58x58", Run = "740,236 48x48" },
-	["1280x720"] = { Fighter = "104,68 282x105", Helper1 = "104,188 98x141", Helper2 = "210,188 98x141", Cheer = "647,615 120x35", Retreat = "513,615 120x35", Row1 = "1030,125 240x35", Row2 = "1030,172 240x35", Row3 = "1030,215 240x35", Row4 = "1030,258 240x35", Row5 = "1030,301 240x35", SpecialButton = "1186,603 70x70", TargetButton = "1114,619 51x51", ElementButton = "1195,504 51x51", DashButton = "1114,530 51x51", Run = "1120,430 60x60" },
-	["1920x1080"] = { Fighter = "115,70 352x131", Helper1 = "115,219 122x172", Helper2 = "245,219 122x172", Cheer = "967,950 150x44", Retreat = "803,950 150x44", Row1 = "1608,136 300x44", Row2 = "1608,193 300x44", Row3 = "1608,245 300x44", Row4 = "1608,297 300x44", Row5 = "1608,349 300x44", SpecialButton = "1802,938 88x88", TargetButton = "1712,958 64x64", ElementButton = "1814,822 64x64", DashButton = "1712,846 64x64", Run = "1760,790 60x60" },
+	["640x360"] = { Fighter = "10,68 202x78", Helper1 = "417,291 44x44", Helper2 = "371,291 44x44", Cheer = "325,291 44x44", Retreat = "20,212 44x44", More = "553,151 78x18", Row1 = "462,68 168x32", Row2 = "462,111 168x32", ElementButton = "463,277 56x56", DashButton = "538,214 44x44", Run = "481,226 44x44" },
+	["667x375"] = { Fighter = "10,68 202x78", Helper1 = "444,306 44x44", Helper2 = "398,306 44x44", Cheer = "352,306 44x44", Retreat = "20,227 44x44", More = "580,151 78x18", Row1 = "489,68 168x32", Row2 = "489,111 168x32", ElementButton = "490,292 56x56", DashButton = "565,229 44x44", Run = "508,241 44x44" },
+	["780x360"] = { Fighter = "10,68 202x78", Helper1 = "557,291 44x44", Helper2 = "511,291 44x44", Cheer = "465,291 44x44", Retreat = "20,212 44x44", More = "693,151 78x18", Row1 = "602,68 168x32", Row2 = "602,111 168x32", ElementButton = "603,277 56x56", DashButton = "678,214 44x44", Run = "621,226 44x44" },
+	["844x390"] = { Fighter = "10,68 202x78", Helper1 = "621,321 44x44", Helper2 = "575,321 44x44", Cheer = "529,321 44x44", Retreat = "20,242 44x44", More = "757,151 78x18", Row1 = "666,68 168x32", Row2 = "666,111 168x32", ElementButton = "667,307 56x56", DashButton = "742,244 44x44", Run = "685,256 44x44" },
+	["1280x720"] = { Fighter = "84,68 282x105", Helper1 = "84,188 98x141", Helper2 = "190,188 98x141", Cheer = "647,615 120x35", Retreat = "513,615 120x35", Row1 = "1030,186 240x35", Row2 = "1030,232 240x35", Row3 = "1030,276 240x35", Row4 = "1030,319 240x35", Row5 = "1030,362 240x35", SpecialButton = "1186,603 70x70", TargetButton = "1114,619 51x51", ElementButton = "1195,504 51x51", DashButton = "1114,530 51x51", Run = "1034,454 56x56" },
+	["1920x1080"] = { Fighter = "86,70 352x131", Helper1 = "86,219 122x172", Helper2 = "216,219 122x172", Cheer = "967,950 150x44", Retreat = "803,950 150x44", Row1 = "1608,212 300x44", Row2 = "1608,269 300x44", Row3 = "1608,321 300x44", Row4 = "1608,373 300x44", Row5 = "1608,425 300x44", SpecialButton = "1802,938 88x88", TargetButton = "1712,958 64x64", ElementButton = "1814,822 64x64", DashButton = "1712,846 64x64", Run = "1674,814 56x56" },
 }
 S.hc_h2_line_keeps = guarded("hc_h2_line_keeps", function()
 	for _, s in ipairs(sizes(false)) do

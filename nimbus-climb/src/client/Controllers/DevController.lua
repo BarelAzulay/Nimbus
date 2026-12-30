@@ -60,6 +60,7 @@ local Util = require(Shared:WaitForChild("Util"))
 
 local Client = script.Parent.Parent
 local CloudUI = require(Client:WaitForChild("UI"):WaitForChild("CloudUI"))
+local TouchPad = require(Client:WaitForChild("UI"):WaitForChild("TouchPad"))
 
 local DevController = {}
 
@@ -928,7 +929,7 @@ local function neighbours(area, factor)
 	end
 	-- bug #16: the battle HUD (BattleController's NimbusBattle): every visible top-level block of its Root (the action
 	-- cluster Commands, Team, Enemies, TopCard, LEAVE, ...), so the tile never sits on the ATTACK button; plus the
-	-- cluster's own buttons (on a phone the Commands frame is a small anchor and its buttons sit outside it)
+	-- cluster's own buttons (they sit outside the small anchor Commands) and a touch screen's round keys (RingKeys)
 	local battle = enabledGui(pg, "NimbusBattle")
 	if battle then
 		local root = battle:FindFirstChild("Root")
@@ -965,6 +966,12 @@ local function neighbours(area, factor)
 	if tutorial then
 		addRect(out, tutorial:FindFirstChild("TutorialPanel"), tutorial, insetShift(tutorial))
 	end
+	local ring = battle and battle:FindFirstChild("RingKeys")
+	if ring and ring.Visible then
+		for _, b in ipairs(ring:GetChildren()) do
+			addRect(out, b, battle, insetShift(battle), K.KEY_AIR)
+		end
+	end
 	-- touch RUN / DASH (MovementController)
 	local mobile = enabledGui(pg, "MobileControls")
 	if mobile then
@@ -975,30 +982,11 @@ local function neighbours(area, factor)
 			end
 		end
 	end
-	-- Roblox's own jump button; when it cannot be measured, the footprint MovementController assumes
-	-- (KEEP IN SYNC with MovementController.lua layoutMobileControls)
-	local measured = false
-	local touchGui = enabledGui(pg, "TouchGui")
-	if touchGui then
-		local jump = touchGui:FindFirstChild("JumpButton", true)
-		if jump then
-			local before = #out
-			addRect(out, jump, touchGui, insetShift(touchGui))
-			measured = #out > before
-		end
-	end
-	if not measured and isTouchDevice() then
-		local vp = viewportSize()
-		local small = math.min(vp.X, vp.Y) <= 500
-		local size = small and 70 or 120
-		local bottom = small and 20 or size * 0.75
-		local dy = area.Y - vp.Y -- screen -> gui area (minus the top bar)
-		out[#out + 1] = {
-			x0 = vp.X - (size * 1.5 + 10),
-			y0 = vp.Y - bottom - size + dy,
-			x1 = vp.X - (size * 0.5 + 10),
-			y1 = vp.Y - bottom + dy,
-		}
+	-- Roblox's own jump button
+	if isTouchDevice() then
+		local J = TouchPad.Jump()
+		local dy = area.Y - viewportSize().Y -- screen -> gui area (minus the top bar)
+		out[#out + 1] = { x0 = J.X0, y0 = J.Y0 + dy, x1 = J.X1, y1 = J.Y1 + dy }
 	end
 	return layout
 end
