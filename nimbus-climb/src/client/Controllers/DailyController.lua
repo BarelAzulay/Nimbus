@@ -43,23 +43,17 @@
 --
 -- Screen: ScreenGui "NimbusDaily" (DisplayOrder 19 like the Store and the Pets window: they never overlap, each Open fires
 -- MenuController.WindowOpened(id) and each closes on any other id; IgnoreGuiInset = false: the HUD attributes are gui px).
---   * TextButton "GiftsButton": (kit-b U8) a small pink kit B block (the pitch's HUD stage: the pixel gift over "Gift") docked
---     under the HUD's currency strips: the square NimbusHud publishes (GiftLeft / GiftTop / GiftSize: right-aligned with
---     the strips, 8 px x the screen factor under them, 56 px at 1080p x the factor, never under 44); without those
---     attributes (no HUD) x = NimbusHud.TopRightLeft - 8 - size, y = 6 (gui px), 56 px at 1080p (x the screen
---     factor), 44 px on a phone; hidden with the strips (InMatch / InBattle, or no top-right strips) and, with its ring and
---     pip, while any window of K.WINDOWS is open (slop audit 2026-11-12, win 5: H.windowUp; back within K.WINDOW_POLL of the
---     close), and (owner 2026-11-13) while the Gifts window itself is open (back at once on Close) or an NPC talk box
---     is up (NpcController, in K.WINDOWS); re-laid out on the HUD's
---     TopRightLeft / TopRightBottom / GiftLeft / GiftTop / GiftSize signals. Children: the Gifts icon and word, Frame "Pip"
---     (a 10 px Sign red square, kit-b U8: an unlocked
---     claim (ClaimView "Claim" / "Repair") or a ready play tier, >= Config.Daily.PipDelaySeconds after the last
---     CharacterAdded, the tutorial at its spin step or later), a 0.4 s shake when a play tier becomes Ready in a payload
---     that is not the first after a join / Loading one. (U9-4 look review: the bar census) Frame "PlayBar" in the block's
---     lip (attribute Fill = Play.Seconds / the next tier's seconds, Filled, Paused): K.BAR_SEGS blocks with K.BAR_GAP px
---     of lip between them, the first floor(Fill x BAR_SEGS) gold (the gold lip while Play.Active == false, never alpha),
---     the rest the lip's pink: the kit's block bar (it replaced a gradient-swept gold outline round the block). The
---     button and the pip stay where they were before the window redo.
+--   * TextButton "GiftsButton": a small round pixel key (client/UI/RoundKey: hc-hud3 on touch, hc-pcmenu on a PC, owner
+--     decisions 89 and 92): the gift in its own colours on a pink lip, docked under the HUD's moneys on the square NimbusHud
+--     publishes (GiftLeft / GiftTop / GiftSize); on a PC 32 u with its letter G on a cap, its right edge the moneys' own.
+--     A claim that waits (an unlocked ClaimView "Claim" / "Repair" or a ready play tier, >= Config.Daily.PipDelaySeconds
+--     after the last CharacterAdded, the tutorial at its spin step or later) is the kit's gold "!" block on it; the play
+--     clock is its edge (attributes Fill = Play.Seconds / the next tier's seconds, Filled = the lit eighths, Paused); a 0.4 s
+--     shake when a play tier becomes Ready in a payload that is not the first after a join / Loading one. Its word stands left
+--     of it on the first visits, and on a PC while a free cursor rests on it. Hidden with the moneys (InMatch / InBattle, or
+--     none), while any window of K.WINDOWS is open (slop audit 2026-11-12, win 5: H.windowUp; back within K.WINDOW_POLL of the
+--     close), while the Gifts window itself is (owner 2026-11-13) and while an NPC talk box is up (NpcController). G (a PC)
+--     opens and closes the window as a click on the key does (MenuController.LettersOn says when a letter rests).
 --   * The window: Frame "DailyHolder" (UIScale "Fit") centred in its NeonKit.BigRect box (RECT 820 x 330 at 390 px high ->
 --     1180 x 720 at 1080 px; MARGIN 12, PHONE_W 900, SHORT 560, PC_MIN_H 600, PC_MAX_W 0.76: an 820 x 330 box at 12,59 on a
 --     844 x 390 phone, "Phone" at scale 1; "PC" at the screen factor; a phone box taller than wide is "Portrait"). The PC
@@ -144,6 +138,7 @@ local Client = script.Parent.Parent
 local CloudUI = require(Client:WaitForChild("UI"):WaitForChild("CloudUI"))
 local NeonKit = require(Client:WaitForChild("UI"):WaitForChild("NeonKit"))
 local RoundKey = require(Client:WaitForChild("UI"):WaitForChild("RoundKey"))
+local KeyTag = require(Client:WaitForChild("UI"):WaitForChild("KeyTag"))
 local TouchPad = require(Client:WaitForChild("UI"):WaitForChild("TouchPad"))
 local SoundFx = require(Client:WaitForChild("SoundFx"))
 local GraphicsQuality = require(Client:WaitForChild("GraphicsQuality"))
@@ -152,11 +147,8 @@ local DailyController = {}
 
 local K = {
 	DISPLAY_ORDER = 19,
-	GAP = 8, -- the button's gap to the strips
-	TOP = 6, -- the button's y (gui px)
-	BTN = 56, -- the button at 1080p (x the screen factor) ...
-	BTN_MIN = 44, -- ... never below this
-	SMALL = 500, -- the smaller screen side at most this = a phone (the button)
+	BTN_MIN = 44, -- a touch screen's tap square, px
+	DESK_D = 32, DESK_WORD = 16, -- (hc-pcmenu) a PC's key, u, and its word's gap to it (clear of the cap)
 	-- (slop audit 2026-11-12, win 5) the button, its ring and its pip step aside while any of these controllers answers
 	-- IsOpen() == true: every window that can sit over the button's corner. Each one's IsOpen is false in ordinary play with
 	-- no window up (read 2026-11-12). Owner 2026-11-13: also NpcController (an NPC talk box up: IsOpen() -> true, npcId)
@@ -171,10 +163,6 @@ local K = {
 	},
 	WINDOW_POLL = 0.25, -- seconds: no shared close signal exists, so a watcher re-lays the button out when that answer changes
 	WINDOW_RETRY = 2, -- seconds before a K.WINDOWS module not found yet is looked up again (review round 1)
-	PIP = 18, -- (playtest 2026-11-28 C45) the menu tiles' red badge with its "!" (was a bare 10 px square), small enough
-	-- for the Gifts block: its top on the block's top edge, clear of the strip above
-	BAR_SEGS = 4, -- (U9-4 look review) the PlayBar's blocks in the button's lip ...
-	BAR_GAP = 2, -- ... and the px of lip between two
 	SHAKE = { 4, -4, 3, -3, 2, -2, 1, 0 }, -- px offsets, one per SHAKE_STEP (0.4 s)
 	SHAKE_STEP = 0.05,
 	CLAIM_GAP = 1, -- seconds between two sends of one action
@@ -818,33 +806,45 @@ function H.hud()
 	return pg and pg:FindFirstChild("NimbusHud")
 end
 
-function H.small()
-	local vp = viewport()
-	return math.min(vp.X, vp.Y) <= K.SMALL
+function H.desk()
+	return not H.touchOnly() and RoundKey.Desk() or nil
 end
 
-function H.buttonSize()
-	if H.small() then
-		return K.BTN_MIN
+-- builds the key for the screen it is on: a touch screen's by the jump button's size, a PC's in the screen's whole cells (they
+-- cannot be scaled, so another size is another key)
+function H.buildButton()
+	local desk = H.desk()
+	local tap = desk and K.DESK_D * desk.S or TouchPad.Tap(K.BTN_MIN)
+	local id = tap .. "|" .. (desk and desk.Cell or 0)
+	if U.KeyId == id then
+		return
 	end
-	return math.max(K.BTN_MIN, math.floor(K.BTN * Theme.ScreenFactor(viewport().Y)))
-end
-
--- (hc-hud3, owner decision 89 "walking B") on a touch screen the button is a small round pixel key (client/UI/RoundKey):
--- the gift in its own colours, the pink on its lip. A claim that waits is the kit's gold "!" block on it; the play clock is
--- its edge, an eighth of it gold for each eighth of the time to the next tier (the gold lip while the clock is paused).
--- Its word stands left of it on the first visits (MenuController.FirstVisit)
-function H.buildKey(tap)
-	local d = TouchPad.Even(32)
-	local key = RoundKey.New(U.Gui, { Name = "GiftsButton", D = d, Tap = tap, Role = Theme.Sign.Roof, Icon = "gift", IconPx = 18, Own = true })
+	if U.Key then
+		U.Key:Destroy()
+	end
+	local d = desk and tap or TouchPad.Even(32)
+	local key = RoundKey.New(U.Gui, { Name = "GiftsButton", D = d, Tap = tap, Role = Theme.Sign.Roof, Icon = "gift", IconPx = desk and 18 * desk.S or 18, Own = true, Cell = desk and desk.Cell, TextPx = desk and desk.Text })
 	key.Root:SetAttribute("SignLook", "Gift")
-	local word = RoundKey.Word(key.Root, "Gift")
-	word.Root.Position = UDim2.fromOffset(math.min(0, (tap - d) / 2 - 6) - word.W, (tap - word.H) / 2)
+	local word = RoundKey.Word(key.Root, "Gift", desk)
+	word.Root.Position = UDim2.fromOffset((desk and -K.DESK_WORD * desk.S or math.min(0, (tap - d) / 2 - 6)) - word.W, (tap - word.H) / 2)
 	word.Root.Visible = false
-	U.Key, U.Button, U.KeyWord = key, key.Root, word.Root
+	U.KeyId, U.Key, U.Button, U.KeyWord, U.Hover = id, key, key.Root, word.Root, nil
+	U.Cap = desk and KeyTag.New(key, { Text = "G", Desk = desk }) or nil
+	if desk then
+		key.Root.MouseEnter:Connect(function()
+			U.Hover = true
+			H.keyWord()
+		end)
+		key.Root.MouseLeave:Connect(function()
+			U.Hover = nil
+			H.keyWord()
+		end)
+	end
+	-- (owner 2026-11-13) the button only opens: it hides while its window is open (X / Esc / gamepad B close it; G on a PC)
 	key.Root.Activated:Connect(function()
 		DailyController.Open()
 	end)
+	H.keyWord()
 end
 
 function H.paintKey()
@@ -859,154 +859,26 @@ function H.paintKey()
 	U.Button:SetAttribute("Paused", paused)
 end
 
+-- the word beside the key and, on a PC, its letter
 function H.keyWord()
-	if U.Key then
-		local menu = controller("MenuController")
+	local menu = controller("MenuController")
+	if not U.Key or not menu or type(menu.FirstVisit) ~= "function" then
+		return
+	end
+	local caps = menu.CapsOn()
+	local on = menu.PointedWord(U.Hover)
+	if U.Cap then
+		U.Cap:Show(caps)
+		on = on or (menu.FirstVisit() and not menu.OwnFight())
+	else
 		local hud = H.hud()
 		-- (docked beside the moneys - a low phone - there is no room left of it)
 		local under = hud ~= nil and (tonumber(hud:GetAttribute("GiftLeft")) or 0) > (tonumber(hud:GetAttribute("TopRightLeft")) or 0)
-		local on = under and menu ~= nil and type(menu.FirstVisit) == "function" and menu.FirstVisit() == true and not menu.BattleCard()
-		if U.KeyWord.Visible ~= on then
-			U.KeyWord.Visible = on
-		end
+		on = under and menu.FirstVisit() == true and not menu.BattleCard()
 	end
-end
-
--- (kit-b U8: the pitch's HUD stage) the button is a small pink kit B block (the awning colour: face, darker lip, wood edge;
--- square) with the pixel gift over the word "Gift", both brown; H.paintButton sizes them to the block
-function H.buildButton()
-	if U.Button then
-		-- (a keyboard came or went: the other look)
-		U.Button:Destroy()
-		U.Key, U.KeyWord, U.PlayBar, U.Pip = nil, nil, nil, nil
+	if U.KeyWord.Visible ~= on then
+		U.KeyWord.Visible = on
 	end
-	if H.touchOnly() then
-		H.buildKey(TouchPad.Tap(K.BTN_MIN))
-		return
-	end
-	local size = H.buttonSize()
-	local Sign = Theme.Sign
-	local button = Instance.new("TextButton")
-	button.Name = "GiftsButton"
-	button.Text = ""
-	button.AutoButtonColor = false
-	button.BorderSizePixel = 0
-	button.BackgroundTransparency = 0
-	button.BackgroundColor3 = Sign.Roof
-	button.Size = UDim2.fromOffset(size, size)
-	button.ZIndex = 2
-	button:SetAttribute("SignLook", "Gift")
-	local edge = Instance.new("UIStroke")
-	edge.Name = "SignEdge"
-	edge.Color = Sign.Wood
-	edge.Thickness = 3
-	edge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	edge.LineJoinMode = Enum.LineJoinMode.Miter
-	edge.Parent = button
-	local lip = Instance.new("Frame")
-	lip.Name = "Lip"
-	lip.BorderSizePixel = 0
-	lip.BackgroundColor3 = Sign.RoofLip
-	lip.AnchorPoint = Vector2.new(0, 1)
-	lip.Position = UDim2.new(0, 0, 1, 0)
-	lip.Size = UDim2.new(1, 0, 0, 5)
-	lip.ZIndex = 2
-	lip.Parent = button
-	button.Parent = U.Gui
-	U.Button = button
-	U.Icon = NeonKit.Icon(button, "Gifts", 27)
-	U.Icon.TextColor3 = Sign.Text
-	U.Icon.ZIndex = 3
-	U.Word = Theme.Label("Gift", "Button", { Size = 15, Color = Sign.Text })
-	U.Word.Name = "Word"
-	U.Word.AnchorPoint = Vector2.new(0.5, 0.5)
-	U.Word.TextXAlignment = Enum.TextXAlignment.Center
-	U.Word.ZIndex = 3
-	U.Word.Parent = button
-	-- (U9-4 look review: the bar census) the play clock's progress toward the next tier (spec 8: "fills toward the next
-	-- tier") in the kit's block-bar language, inside the block: Frame "PlayBar" over the block's lip, K.BAR_SEGS blocks
-	-- with K.BAR_GAP px of the lip between them, filled left to right in gold (whole blocks, whole px), the gold lip while
-	-- the clock is paused (never alpha); the rest stays the lip's own pink. It replaced a gold outline swept by a rotating
-	-- gradient round the block (no segments, no lip, alpha-dimmed)
-	local bar = Instance.new("Frame")
-	bar.Name = "PlayBar"
-	bar.BackgroundTransparency = 1
-	bar.BorderSizePixel = 0
-	bar.Size = UDim2.fromScale(1, 1)
-	bar.ZIndex = 3
-	bar.Parent = lip
-	U.PlayBar = bar
-	U.BarSegs = {}
-	for i = 1, K.BAR_SEGS do
-		local seg = Instance.new("Frame")
-		seg.Name = "Seg" .. i
-		seg.BorderSizePixel = 0
-		seg.BackgroundColor3 = Sign.RoofLip
-		seg.ZIndex = 3
-		seg.Parent = bar
-		U.BarSegs[i] = seg
-	end
-	local pip = Instance.new("Frame")
-	pip.Name = "Pip"
-	pip.BackgroundColor3 = Theme.Sign.Red -- (kit-b U8) a small red square in a wood edge
-	pip.BorderSizePixel = 0
-	pip.AnchorPoint = Vector2.new(0.5, 0.5)
-	pip.Position = UDim2.new(1, -2, 0, K.PIP / 2) -- (C45: the bigger badge's top on the block's top, not over the strip)
-	pip.Size = UDim2.fromOffset(K.PIP, K.PIP)
-	pip.ZIndex = 5
-	pip.Visible = false
-	local pipEdge = Instance.new("UIStroke")
-	pipEdge.Color = Theme.Sign.Wood
-	pipEdge.Thickness = 2
-	pipEdge.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	pipEdge.LineJoinMode = Enum.LineJoinMode.Miter
-	pipEdge.Parent = pip
-	-- (playtest 2026-11-28 C45) the brown "!" of the menu tiles' badges (NeonKit): an empty red square read as a stray pixel
-	local pipMark = Theme.Label("!", "Button", {
-		Size = 16,
-		Color = Theme.Sign.Text,
-		Props = { Name = "Mark", Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 6 },
-	})
-	pipMark.Parent = pip
-	pip.Parent = U.Button
-	U.Pip = pip
-	-- (owner 2026-11-13) the button only opens: it hides while its window is open (X / Esc / gamepad B close it)
-	U.Button.Activated:Connect(function()
-		DailyController.Open()
-	end)
-end
-
--- the PlayBar: the segments laid out across the block's width (whole px; the last one takes the rounding), the first
--- floor(fill x K.BAR_SEGS) gold (the gold lip while paused), the rest the lip's pink; hidden with no play tiers
-function H.paintRing()
-	if U.Key then
-		H.paintKey()
-		return
-	end
-	if not U.PlayBar then
-		return
-	end
-	local st = S.State
-	local fill = ringFill(st)
-	local n = K.BAR_SEGS
-	local k = math.max(0, math.min(n, math.floor(fill * n + 1e-6)))
-	U.PlayBar:SetAttribute("Fill", fill)
-	U.PlayBar:SetAttribute("Filled", k)
-	local paused = type(st) == "table" and st.Loading ~= true and play(st).Active == false
-	U.PlayBar:SetAttribute("Paused", paused)
-	local w = U.Button and U.Button.Size.X.Offset or 0
-	local segW = math.max(1, math.floor((w - (n - 1) * K.BAR_GAP) / n))
-	-- (playtest 2026-11-28 C45) every block the same width, the row centred (the last one took the rounding: 11 vs 9 px)
-	local x0 = math.floor((w - (n * segW + (n - 1) * K.BAR_GAP)) / 2)
-	local Sign = Theme.Sign
-	for i, seg in ipairs(U.BarSegs) do
-		local x = x0 + (i - 1) * (segW + K.BAR_GAP)
-		seg.Position = UDim2.fromOffset(x, 0)
-		seg.Size = UDim2.new(0, segW, 1, 0)
-		seg.BackgroundColor3 = i <= k and (paused and Sign.GoldLip or Sign.Gold) or Sign.RoofLip
-		seg.BackgroundTransparency = 0
-	end
-	U.PlayBar.Visible = type(st) == "table" and st.Loading ~= true and #tiers(st) > 0
 end
 
 -- (lobby-shop review round 1: the Shop only; slop audit 2026-11-12, win 5: every window) a window over the button's
@@ -1061,7 +933,7 @@ end
 -- the K.WINDOW_POLL watcher's step: a layout only when the answer changed since the last one
 function H.watchWindows()
 	H.keyWord()
-	if H.windowUp() ~= S.WindowUp or (U.Button and (U.Key ~= nil) ~= H.touchOnly()) then
+	if H.windowUp() ~= S.WindowUp or (U.Cap == nil) ~= H.touchOnly() then
 		H.layoutButton()
 	end
 end
@@ -1070,71 +942,35 @@ function H.layoutButton()
 	if not U.Button then
 		return
 	end
-	if (U.Key ~= nil) ~= H.touchOnly() then
-		H.buildButton()
-	end
-	local size = H.buttonSize()
+	H.buildButton()
+	-- the HUD's dock under the moneys; a dock of 0 (a result card holding the corner) or none hides the key
 	local hud = H.hud()
-	local left = tonumber(hud and hud:GetAttribute("TopRightLeft")) or 0
+	local dock = hud and tonumber(hud:GetAttribute("GiftSize")) or 0
 	S.WindowUp = H.windowUp()
-	S.Hidden = left <= 0 or hiddenByPlay() or S.WindowUp
-	local x, y = math.floor(left - K.GAP - size + 0.5), K.TOP
-	-- (kit-b U8) the HUD's dock under the strips (GiftLeft / GiftTop / GiftSize; a HUD without them: left of the strips as
-	-- before); a dock of 0 (a result card holding the corner) hides the button
-	local dock = hud and tonumber(hud:GetAttribute("GiftSize"))
-	if dock ~= nil then
-		size = dock
-		x = tonumber(hud:GetAttribute("GiftLeft")) or x
-		y = tonumber(hud:GetAttribute("GiftTop")) or y
-		S.Hidden = S.Hidden or dock <= 0
-	end
-	if U.Key then
-		if size > 0 and size ~= U.Key.Tap then
-			U.Key.Root:Destroy()
-			H.buildKey(size) -- (the jump button turned out to be the other size)
-		end
-		U.Button.Position = UDim2.fromOffset(x, y)
-		U.Key:Shift(S.ShakeX)
-		U.Button.Visible = not S.Hidden
-		H.paintKey()
-		return
-	end
-	U.Button.Size = UDim2.fromOffset(size, size)
-	U.Button.Position = UDim2.fromOffset(x + S.ShakeX, y)
-	-- (LOOK-ui) the HUD's one edge token: the block sits at scale 1, so its 3 px edge and 5 px lip follow the screen factor
-	-- in whole px (3 / 5 at 1080p, 2 / 4 below), like the strips above it under their 0.8 scale
-	local f = Theme.ScreenFactor(viewport().Y)
-	local edge = U.Button:FindFirstChild("SignEdge")
-	if edge then
-		edge.Thickness = math.max(2, math.floor(3 * f + 0.5))
-	end
-	local lip = U.Button:FindFirstChild("Lip")
-	if lip then
-		lip.Size = UDim2.new(1, 0, 0, math.max(4, math.floor(5 * f + 0.5)))
-	end
-	-- the pixel gift over the word, sized to the block (the word never under 14 px)
-	local iconPx = math.max(18, math.floor(size * 0.48 / 9) * 9)
-	if U.Icon.TextSize ~= iconPx then
-		U.Icon.TextSize = iconPx
-	end
-	U.Icon.Size = UDim2.fromOffset(iconPx, iconPx) -- (NeonKit.Icon's own box is 1.25 x: the icon fills this one)
-	-- (U9-4 look review 2) both at whole-px offsets (the gift centred by scale sat at y .72 / .28: soft on a phone)
-	U.Icon.AnchorPoint = Vector2.new(0, 0)
-	U.Icon.Position = UDim2.fromOffset(math.floor((size - iconPx) / 2), math.floor(size * 0.38 - iconPx / 2))
-	U.Word.TextSize = math.max(14, math.floor(size * 0.27 + 0.5))
-	U.Word.Size = UDim2.new(1, 0, 0, U.Word.TextSize + 2)
-	U.Word.AnchorPoint = Vector2.new(0, 0)
-	U.Word.Position = UDim2.fromOffset(0, math.floor(size * 0.76 - (U.Word.TextSize + 2) / 2))
+	S.Hidden = (hud and tonumber(hud:GetAttribute("TopRightLeft")) or 0) <= 0 or hiddenByPlay() or S.WindowUp or dock <= 0
+	U.Button.Position = UDim2.fromOffset(hud and tonumber(hud:GetAttribute("GiftLeft")) or 0, hud and tonumber(hud:GetAttribute("GiftTop")) or 0)
+	U.Key:Shift(S.ShakeX)
 	U.Button.Visible = not S.Hidden
-	H.paintRing() -- (the PlayBar lives in the block's lip: it hides and shakes with the block)
-	H.refreshPip()
+	H.paintKey()
 end
 
 function H.refreshPip()
 	if U.Key then
 		H.paintKey()
-	elseif U.Pip then
-		U.Pip.Visible = DailyController.PipShown()
+	end
+end
+
+-- (hc-pcmenu, owner decision 92) G does what a click on the key does, and closes the window it opened
+function H.onLetter(input, processed)
+	local menu = controller("MenuController")
+	if input.KeyCode ~= Enum.KeyCode.G or not menu or not (S.Open or (U.Button.Visible and U.Gui.Enabled)) or not menu.LettersOn(processed) then
+		return
+	end
+	menu.ShowPress(U.Key)
+	if S.Open then
+		DailyController.Close()
+	else
+		DailyController.Open()
 	end
 end
 
@@ -2844,7 +2680,6 @@ function H.onState(payload)
 	S.State = payload
 	if payload.Loading == true then
 		S.Last = nil -- a (re)load: the next real payload is a join, it never pops, shakes or celebrates
-		H.paintRing()
 		H.refreshPip()
 		H.render()
 		return
@@ -2902,7 +2737,6 @@ function H.onState(payload)
 		end
 	end
 	S.Last = payload
-	H.paintRing()
 	H.refreshPip()
 	H.render()
 end
@@ -3175,10 +3009,11 @@ function DailyController.Init()
 	U.Gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		safe("relayout", H.relayout)
 	end)
-	UserInputService.InputBegan:Connect(function(input)
+	UserInputService.InputBegan:Connect(function(input, processed)
 		if input.KeyCode == Enum.KeyCode.Escape and S.Open then
 			DailyController.Close()
 		end
+		safe("letter", H.onLetter, input, processed)
 	end)
 	local menu = controller("MenuController")
 	if menu and menu.WindowOpened then

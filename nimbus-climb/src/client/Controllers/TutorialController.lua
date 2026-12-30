@@ -936,7 +936,9 @@ local function menuRect()
 	local dy = insetShift(menuGui)
 	local column = menuGui:FindFirstChild("MenuColumn", true)
 	if column and column:IsA("GuiObject") and column.AbsoluteSize.X > 0 and shownIn(column, menuGui) then
-		return rectOf(column, dy)
+		local r = rectOf(column, dy)
+		r.x1 = math.max(r.x1, tonumber(column:GetAttribute("WordsRight")) or 0) -- (hc-pcmenu: with the first visits' words beside a PC's keys)
+		return r
 	end
 	local found = nil
 	for _, d in ipairs(menuGui:GetDescendants()) do
@@ -1164,11 +1166,20 @@ end
 -- card, where the strip stands. In a narrow room the cloud and the count alone. While a toast lies over its place (owner
 -- decision 33), beside a phone spectator's card (38) and beside a docked window with no room for its words (22), Nimbus'
 -- lone tile, as the strip
-local LINE = { W = 220, H = 24, TOP = 4, OPEN = 5, ICON_X = 5, TEXT_X = 27, END = 7, GAP = 12, TAP = 44, AWNING = 24 } -- (AWNING: what a docked window draws over its box)
+-- (hc-pcmenu, owner decision 92) On a PC the folded guide is always this line, in u (RoundKey.Desk), at most W_DESK wide, and it
+-- keeps the strip's "+" (PLUS, at its right end). The whole line is one button HIT high, from the top bar down: one click opens
+-- the card, as the "+" did
+local LINE = { W = 220, H = 24, TOP = 4, OPEN = 5, ICON_X = 5, TEXT_X = 27, END = 7, GAP = 12, TAP = 44, AWNING = 24, -- (AWNING: what a docked window draws over its box)
+	W_DESK = 244, PLUS = 20, PLUS_END = 32, HIT = 32 }
 TutorialController.Line = LINE
 
 function LINE.touch()
 	return UserInputService.TouchEnabled == true and UserInputService.KeyboardEnabled ~= true
+end
+
+-- a PC's whole-pixel step, nil on a touch screen
+function LINE.desk()
+	return not LINE.touch() and LINE.Kit and LINE.Kit.Desk() or nil
 end
 
 function LINE.phone()
@@ -1184,55 +1195,96 @@ end
 
 -- the guide is at rest: not the strip's moment
 function LINE.rest()
-	return LINE.touch() and not S.finale and S.clock >= (S.lineUntil or 0)
+	return not S.finale and (LINE.desk() ~= nil or S.clock >= (S.lineUntil or 0))
 end
 
 function LINE.build(parent)
-	local kit = mod("RoundKey")
-	if not kit then
+	LINE.Kit = mod("RoundKey")
+	if not LINE.Kit then
 		return
 	end
-	local line = kit.Chip(parent, "QuestLine", 0, 0, LINE.W, LINE.H, 1)
+	local kit, desk = LINE.Kit, LINE.desk()
+	local cell = desk and desk.Cell or 2
+	local u = cell / 2
+	if UI.Line then
+		UI.Line:Destroy()
+	end
+	local line = kit.Chip(parent, "QuestLine", 0, 0, LINE.W * u, LINE.H * u, 1, cell)
 	line.Visible = false
-	local cloud = PixelIcon.New(line, "cloud", 18, SIGN.Stone)
+	local cloud = PixelIcon.New(line, "cloud", 18 * u, SIGN.Stone)
 	cloud.Name = "Cloud"
-	cloud.Position = UDim2.fromOffset(LINE.ICON_X, 1)
-	for _, cell in ipairs(cloud:GetChildren()) do
-		cell.ZIndex = 2
+	cloud.Position = UDim2.fromOffset(desk and 4 * u or LINE.ICON_X, desk and 2 * u or 1)
+	for _, c in ipairs(cloud:GetChildren()) do
+		c.ZIndex = 2
 	end
 	LINE.Title = kit.Text(line, "QuestTitle", "", { TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 3 })
 	LINE.Count = kit.Text(line, "QuestCount", "", { TextXAlignment = Enum.TextXAlignment.Right, TextYAlignment = Enum.TextYAlignment.Center, TextColor3 = SIGN.Gold, ZIndex = 3 })
 	LINE.Track = box("Track", { BackgroundColor3 = SIGN.NavyLip, BackgroundTransparency = 0.2, ZIndex = 2 }, line)
 	LINE.Done = box("Done", { BackgroundColor3 = SIGN.Gold, BackgroundTransparency = 0, ZIndex = 3 }, line)
-	LINE.Tap = make("TextButton", "Tap", { BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Text = "", ZIndex = 4 }, line)
-	LINE.Tap.Activated:Connect(function()
-		if R.tileTap() == "open" then
-			LINE.open()
-			safe("layout", R.layout)
+	LINE.Plus = nil
+	if desk then
+		-- a stone block in a wood edge of one cell with its lip and a brown plus
+		LINE.Plus = box("Plus", { BackgroundColor3 = SIGN.Wood, BackgroundTransparency = 0, Size = UDim2.fromOffset(LINE.PLUS * u, LINE.PLUS * u), ZIndex = 4 }, line)
+		for _, b in ipairs({ { 2, 2, 16, 16, SIGN.Stone }, { 2, 16, 16, 2, SIGN.StoneLip }, { 4, 8, 12, 4, SIGN.Text }, { 8, 4, 4, 12, SIGN.Text } }) do
+			box("Px", { BackgroundColor3 = b[5], BackgroundTransparency = 0, Position = UDim2.fromOffset(b[1] * u, b[2] * u), Size = UDim2.fromOffset(b[3] * u, b[4] * u), ZIndex = 5 }, LINE.Plus)
 		end
+	end
+	LINE.Tap = make("TextButton", "Tap", { BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Text = "", ZIndex = 6 }, line)
+	LINE.Tap.Activated:Connect(function()
+		if R.tileTap() ~= "open" then
+			return
+		end
+		if desk then
+			if S.canOpen == false then
+				return -- (the card has no room right now: the "+" is away too)
+			end
+			S.manual = "expanded"
+		else
+			LINE.open()
+		end
+		safe("layout", R.layout)
 	end)
-	UI.Line, LINE.Kit = line, kit
+	UI.Line, LINE.Cell, LINE.Parent = line, cell, parent
+end
+
+-- the line's cells cannot be scaled: a screen of another step (or a keyboard that came or went) builds it again
+function LINE.fit()
+	local desk = LINE.desk()
+	if UI.Line and (LINE.Cell ~= (desk and desk.Cell or 2) or (LINE.Plus ~= nil) ~= (desk ~= nil)) then
+		LINE.build(LINE.Parent)
+	end
+end
+
+-- its numbers on this screen, px: u, the text's size, and what the count keeps free at the right end (the "+" while the card can open)
+function LINE.metrics()
+	local desk = LINE.desk()
+	local u = desk and desk.S or 1
+	local plus = desk ~= nil and S.canOpen ~= false and not S.windowOpen
+	return u, desk and desk.Text or LINE.Kit.TextPx(), (plus and LINE.PLUS_END or LINE.END) * u, (desk and 28 or LINE.TEXT_X) * u, plus
 end
 
 -- where the line stands -> left, top, width, whether it is the short one; nil: no room
 function LINE.place(o)
 	local hud, area = o.Hud, o.Area
 	local text, count = UI.StripTitle.Text, UI.StripCount.Text
-	local cw = LINE.Kit.TextW(count)
-	local short = LINE.TEXT_X + cw + LINE.END
-	local full = math.min(LINE.W, LINE.TEXT_X + LINE.Kit.TextW(text) + LINE.GAP + cw + LINE.END)
+	local u, px, rest, textX = LINE.metrics()
+	local desk, high, highest = LINE.desk() ~= nil, LINE.H * u, LINE.TOP * u
+	local cw = LINE.Kit.TextW(count, px)
+	local short = textX + cw + rest
+	local full = textX + LINE.Kit.TextW(text, px) + LINE.GAP * u + cw + rest
+	full = math.min((desk and LINE.W_DESK or LINE.W) * u, desk and 2 * math.ceil(full / 2) or full)
 	local gap = K.STRIP_DOCK_GAP
 	local function spot(top, minLeft, middle)
-		local left, right = math.max(minLeft, o.LeftFor(top, LINE.H)), area.X - o.Edge
+		local left, right = math.max(minLeft, o.LeftFor(top, high)), area.X - o.Edge
 		local ring = R.stickRing(area)
-		if ring and top + LINE.H > ring.y0 - gap then
+		if ring and top + high > ring.y0 - gap then
 			left = math.max(left, ring.x1 + gap)
 		end
 		if hud.TopRightLeft > 0 and top < hud.TopRightBottom + 4 then
 			right = math.min(right, hud.TopRightLeft - gap)
 		end
 		for _, d in ipairs(Cover.blocks()) do
-			if d.y1 > top and d.y0 - LINE.AWNING < top + LINE.H and d.x1 > left then
+			if d.y1 > top and d.y0 - LINE.AWNING < top + high and d.x1 > left then
 				right = math.min(right, d.x0 - gap)
 			end
 		end
@@ -1240,7 +1292,7 @@ function LINE.place(o)
 			return nil
 		end
 		-- (under half a title's room the words say nothing: the short one)
-		local w = right - left >= math.min(full, short + LINE.GAP + 60) and math.min(full, right - left) or short
+		local w = right - left >= math.min(full, short + (LINE.GAP + 60) * u) and math.min(full, right - left) or short
 		if w <= short and #Cover.docks() > 0 then
 			return nil
 		end
@@ -1248,7 +1300,7 @@ function LINE.place(o)
 		local rects = touchButtonRects()
 		rects[#rects + 1] = R.arenaSide()
 		for _, q in pairs(rects) do
-			if q.x1 > x - 4 and q.x0 < x + w + 4 and q.y1 > top - 4 and q.y0 < top + LINE.H + 4 then
+			if q.x1 > x - 4 and q.x0 < x + w + 4 and q.y1 > top - 4 and q.y0 < top + high + 4 then
 				return nil
 			end
 		end
@@ -1256,46 +1308,61 @@ function LINE.place(o)
 	end
 	local v = o.Vitals
 	if v then
-		local top = v.y0 - gap - LINE.H
+		local top = v.y0 - gap - high
 		if hud.TopLeftBottom > 0 and top < hud.TopLeftBottom + gap then
 			return nil
 		end
 		return spot(top, v.x0, (v.x0 + v.x1) / 2)
 	end
 	if hud.TopLeftBottom > 0 then
-		-- a party or match card: under it, else beside it
+		-- a party or match card: under it, else beside it (a PC, where the middle under the top bar is free beside it: there first)
+		if desk then
+			local x, y, w, isShort = spot(highest, hud.TopLeftRight + gap + K.SHADOW * o.Scale, area.X / 2)
+			if x and not isShort then
+				return x, y, w, isShort
+			end
+		end
 		local top = hud.TopLeftBottom + gap + K.SHADOW * o.Scale
-		if top + LINE.H <= o.Floor then
+		if top + high <= o.Floor then
 			local x, y, w, isShort = spot(top, 0, area.X / 2)
 			if x then
 				return x, y, w, isShort
 			end
 		end
-		return spot(LINE.TOP, hud.TopLeftRight + gap + K.SHADOW * o.Scale, area.X / 2)
+		return spot(highest, hud.TopLeftRight + gap + K.SHADOW * o.Scale, area.X / 2)
 	end
-	return spot(LINE.TOP, 0, area.X / 2)
+	return spot(highest, 0, area.X / 2)
 end
 
 function LINE.draw(w, isShort)
-	local px = LINE.Kit.TextPx()
+	local u, px, rest, textX, plus = LINE.metrics()
+	local desk = LINE.desk() ~= nil
 	local title, count = UI.StripTitle.Text, UI.StripCount.Text
-	local cw = LINE.Kit.TextW(count)
+	local cw = LINE.Kit.TextW(count, px)
+	local textH = (desk and 20 or 21) * u
 	LINE.Kit.SizeText(LINE.Title, px)
 	LINE.Kit.SizeText(LINE.Count, px)
-	UI.Line.Size = UDim2.fromOffset(w, LINE.H)
+	UI.Line.Size = UDim2.fromOffset(w, LINE.H * u)
 	LINE.Title.Text, LINE.Count.Text = title, count
 	LINE.Title.Visible = not isShort
-	LINE.Title.Position = UDim2.fromOffset(LINE.TEXT_X, 0)
-	LINE.Title.Size = UDim2.fromOffset(math.max(10, w - LINE.TEXT_X - LINE.GAP / 2 - cw - LINE.END), 21)
-	LINE.Count.Position = UDim2.fromOffset(w - LINE.END - cw, 0)
-	LINE.Count.Size = UDim2.fromOffset(cw, 21)
+	LINE.Title.Position = UDim2.fromOffset(textX, 0)
+	LINE.Title.Size = UDim2.fromOffset(math.max(10, w - textX - LINE.GAP * u / 2 - cw - rest), textH)
+	LINE.Count.Position = UDim2.fromOffset(w - rest - cw, 0)
+	LINE.Count.Size = UDim2.fromOffset(cw, textH)
 	-- how far the chapter is ("1/9": a ninth), as its count says
 	local n = math.max(1, tonumber(S.progTotal) or 1)
 	local done = math.max(0, math.min(n, S.progDone and n or tonumber(S.progStep) or 1))
-	local tw = w - 8
-	LINE.Track.Position, LINE.Track.Size = UDim2.fromOffset(4, 20), UDim2.fromOffset(tw, 2)
-	LINE.Done.Position, LINE.Done.Size = UDim2.fromOffset(4, 20), UDim2.fromOffset(math.floor(tw * done / n), 2)
+	local tw = w - (plus and LINE.PLUS_END or 8) * u
+	LINE.Track.Position, LINE.Track.Size = UDim2.fromOffset(4 * u, 20 * u), UDim2.fromOffset(tw, 2 * u)
+	LINE.Done.Position, LINE.Done.Size = UDim2.fromOffset(4 * u, 20 * u), UDim2.fromOffset(math.floor(tw * done / n), 2 * u)
 	LINE.Done.Visible = done > 0
+	if desk then
+		LINE.Plus.Visible = plus
+		LINE.Plus.Position = UDim2.fromOffset(w - (LINE.PLUS + 2) * u, 2 * u)
+		LINE.Tap.Position, LINE.Tap.Size = UDim2.fromOffset(0, -LINE.TOP * u), UDim2.fromOffset(w, LINE.HIT * u)
+		LINE.Tap.Visible = plus and R.tileTap() ~= nil
+		return
+	end
 	local tapW = math.max(LINE.TAP, w)
 	local up = UI.Root ~= nil and S.lineUp == true
 	LINE.Tap.Position = UDim2.fromOffset(math.floor((w - tapW) / 2), up and LINE.H - LINE.TAP or -2)
@@ -1994,7 +2061,8 @@ local function layout()
 	-- RUN / DASH and below RUN's top) it sits STRIP_DOCK_GAP over RUN (it ran 58 x 22 px over RUN); a strip that would
 	-- then meet a key, the menu column, the top-right stack or the top edge folds to the portrait chip
 	local stripW, stripChip = K.STRIP_W, false
-	local line, lineW, lineShort = false, 0, false -- (hc-hud3) a touch screen's thin line, where it has room
+	local line, lineW, lineShort = false, 0, false -- the thin line, where it has room
+	LINE.fit()
 	if folded and UI.Line and LINE.rest() and not S.toastFold and not Cover.watchCard() then
 		local v = area.Y > area.X and vitalsRect() or nil
 		local ok, x, y, w, isShort = pcall(LINE.place, { Hud = hud, Area = area, Edge = edge, LeftFor = leftFor, Vitals = v, Floor = bottomLimit, Scale = k })
@@ -2291,7 +2359,7 @@ local function layout()
 	if line then
 		UI.Strip.Visible = false
 		LINE.draw(lineW, lineShort)
-		UI.Root.Size = UDim2.fromOffset(lineW, LINE.H)
+		UI.Root.Size = UDim2.fromOffset(lineW, UI.Line.Size.Y.Offset)
 	elseif folded then
 		placeStrip(stripW, stripChip)
 		UI.Root.Size = stripChip and UDim2.fromOffset(K.STRIP_CHIP, K.STRIP_CHIP) or UDim2.fromOffset(stripW, K.STRIP_H)
