@@ -1078,6 +1078,17 @@ local function toastPlacement(noGuide)
 	if UI.WatchWide and not noGuide and not (watchOnly and UI.WatchWide.W == vp.X and UI.WatchWide.H == vp.Y) then
 		UI.WatchWide = nil
 	end
+	-- (hc-hud3) the lighter moneys end higher: the corner's column began 3 px under Nimbus' tile beside a watched battle's
+	-- card. It steps down to the tile's Gap (and the toast's wood edge) under it, in the pass without the guide too
+	local function underTile(y, x0, x1)
+		for _, g in ipairs(guides or {}) do
+			if g.X1 > x0 and g.X0 < x1 and g.Y1 <= y then
+				y = math.max(y, math.ceil(g.Y1 + math.max(KEEP_CLEAR_GAP, g.Gap or 0) + math.ceil(TOAST_EDGE * k))) -- (4 whole screen px)
+			end
+		end
+		return y
+	end
+	top = underTile(top, toastLeft, vp.X - right)
 	local base = { Right = right, Top = top, Width = width }
 	local room = columnRoom(base, panels)
 	if #panels > 0 and room < (2 * MIN_TOAST_H + TOAST_GAP) * k then
@@ -1098,6 +1109,18 @@ local function toastPlacement(noGuide)
 			return r >= need or columnRoom(c, list, true) >= need
 		end
 		local best, bestRoom = holds(base, room, panels) and base or nil, room
+		-- (hc-hud3) the roomier column; beside a watched battle's card the wider one while it has room for two toasts (the
+		-- smaller round keys left a narrow, tall gap left of a duel's card, where every toast wrapped)
+		local function better(c, r)
+			local wider = (best and watchOnly) and c.Width - best.Width or 0
+			local two = (2 * MIN_TOAST_H + TOAST_GAP) * k
+			if wider > 0.5 then
+				return r >= math.min(two, bestRoom)
+			elseif wider < -0.5 then
+				return bestRoom < two and r > bestRoom
+			end
+			return r > bestRoom
+		end
 		local stackLeft = hudValue("TopRightLeft")
 		local function try(c)
 			if vp.X - c.Right - c.Width < side - 0.5 then
@@ -1107,7 +1130,7 @@ local function toastPlacement(noGuide)
 				c.Top = math.max(c.Top, hudValue("TopLeftBottom") + HUD_GAP)
 			end
 			local r = columnRoom(c, panels)
-			if r > bestRoom and holds(c, r, panels) then
+			if better(c, r) and holds(c, r, panels) then
 				best, bestRoom = c, r
 			end
 		end
@@ -1175,7 +1198,7 @@ local function toastPlacement(noGuide)
 						if r - l >= minW - 0.5 and r <= vp.X - side + 0.5 then
 							local c = { Right = vp.X - r, Top = t, Width = r - l }
 							local roomC = columnRoom(c, blockers)
-							if roomC > bestRoom and holds(c, roomC, blockers) then
+							if better(c, roomC) and holds(c, roomC, blockers) then
 								best, bestRoom = c, roomC
 							end
 						end
@@ -1213,6 +1236,7 @@ local function toastPlacement(noGuide)
 		-- Gift tile, below the tile: the tile stayed in sight beside it and the 5-line level-up lay on DASH for its 3 s
 		if best and watchOnly then
 			local wide = toastPlacement(true)
+			wide.Top = underTile(wide.Top, vp.X - wide.Right - wide.Width * k, vp.X - wide.Right)
 			local hold = UI.WatchWide ~= nil
 			local squeezed = false
 			local meets = false
@@ -1261,6 +1285,17 @@ local function toastPlacement(noGuide)
 			-- 640 x 360 / 667 x 375, the column held over the card's right part, the tile 12 px right of it)
 			if guides then
 				local fallback = toastPlacement(true)
+				fallback.Top = underTile(fallback.Top, vp.X - fallback.Right - fallback.Width * k, vp.X - fallback.Right)
+				-- (hc-hud3: left of the narrower moneys it ended 7 px inside the tile) a column whose right end alone meets the
+				-- tile beside the watch card ends left of it
+				for _, g in ipairs(watchOnly and guides or {}) do
+					local x1 = vp.X - fallback.Right
+					local x0 = x1 - fallback.Width * k
+					local to = math.floor(g.X0 - math.max(KEEP_CLEAR_GAP, g.Gap or 0) - math.ceil(TOAST_EDGE * k))
+					if to < x1 and g.X0 > (x0 + x1) / 2 and g.Y1 > fallback.Top and to - fallback.Width * k >= side then
+						fallback.Right = math.ceil(vp.X - to)
+					end
+				end
 				fallback.Guides = guides
 				return fallback
 			end

@@ -1077,6 +1077,7 @@ local function thumbstickRect(area)
 	end
 	return { x0 = 58, y0 = area.Y - 210, x1 = 206, y1 = area.Y - 90 }
 end
+R.stickRing = thumbstickRect
 
 -- The touch RUN / DASH buttons (MovementController's MobileControls) in our gui coordinates.
 local function touchButtonRects()
@@ -1223,6 +1224,10 @@ function LINE.place(o)
 	local gap = K.STRIP_DOCK_GAP
 	local function spot(top, minLeft, middle)
 		local left, right = math.max(minLeft, o.LeftFor(top, LINE.H)), area.X - o.Edge
+		local ring = R.stickRing(area)
+		if ring and top + LINE.H > ring.y0 - gap then
+			left = math.max(left, ring.x1 + gap)
+		end
 		if hud.TopRightLeft > 0 and top < hud.TopRightBottom + 4 then
 			right = math.min(right, hud.TopRightLeft - gap)
 		end
@@ -2049,6 +2054,11 @@ local function layout()
 				top = edge
 				left = math.max(hud.TopLeftRight + dockPanel, leftFor(top, h2))
 			end
+			-- (hc-hud3: right of the narrower round keys the strip under a party or match card lay on the thumbstick's ring)
+			local ring = thumbstickRect(area)
+			if ring and top + h2 > ring.y0 - K.STRIP_DOCK_GAP and left < ring.x1 + K.STRIP_DOCK_GAP + K.STRIP_EDGE * k then
+				left = ring.x1 + K.STRIP_DOCK_GAP + K.STRIP_EDGE * k
+			end
 			local rightLimit = area.X - edge
 			if hud.TopRightLeft > 0 and top < hud.TopRightBottom + K.GAP * k then
 				rightLimit = math.min(rightLimit, hud.TopRightLeft - K.STRIP_DOCK_GAP - K.STRIP_EDGE * k)
@@ -2194,11 +2204,11 @@ local function layout()
 				-- gate 2) MIN_AIR is inside a phone's home-indicator / gesture edge: safe only because the tile takes no tap
 				-- beside a docked window (R.tileTap is nil there). Should T1's answer make it take one, this spot goes back to
 				-- the touch edge (K.TOUCH_EDGE) first (R.tileTap's comment)
-				-- (pitch4 raidfold, owner decision 38 A) beside a phone spectator's card the tile stands right of it, after its own
-				-- corner (Cover.watchSpots: level with the card's top, else WATCH_GAP under the piece over it; each spot its own Gap
+				-- (pitch4 raidfold, owner decision 38 A) beside a phone spectator's card the tile stands right of it, before its own
+				-- corner (hc-hud3: the smaller round keys left that corner free, and the toasts' only room is there) (Cover.watchSpots: level with the card's top, else WATCH_GAP under the piece over it; each spot its own Gap
 				-- and highest top)
 				for i, s in ipairs(Cover.watchSpots(chipH)) do
-					table.insert(spots, 1 + i, s)
+					table.insert(spots, i, s)
 				end
 				if row then
 					spots[#spots + 1] = { edge, row.y1 + K.STRIP_DOCK_GAP } -- (hc-homepads) under that row, over the window
@@ -2298,7 +2308,8 @@ local function layout()
 	local docked = (#Cover.docks() > 0 and 1 or 0) + (wc and 2 or 0)
 	local chip = folded and stripChip
 	local jump = S.placedDocked ~= nil and (docked ~= S.placedDocked or (docked > 0 and (chip or S.placedChip ~= chip)))
-	S.placedDocked, S.placedChip = docked, chip
+	jump = jump or (S.placedLine ~= nil and S.placedLine ~= (S.line == true)) -- (hc-hud3: the strip and the thin line swap in place)
+	S.placedDocked, S.placedChip, S.placedLine = docked, chip, S.line == true
 	if S.placed ~= goal then
 		S.placed = goal
 		if UI.Root.Visible and S.hasPlaced and not jump then
@@ -5771,6 +5782,9 @@ function TutorialController.Step(dt)
 	if S.lineUntil and S.clock >= S.lineUntil then
 		S.lineUntil = nil
 		safe("layout", layout) -- (the strip's moment is over: the thin line again)
+		if G.active then
+			safe("guide chip", placeChip) -- (on a tall phone the travel chip stands on it)
+		end
 	end
 	if S.finale and S.clock >= (S.finaleUntil or 0) and S.shown then
 		setPanelShown(false)

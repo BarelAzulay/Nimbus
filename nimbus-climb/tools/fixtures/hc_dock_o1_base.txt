@@ -28,11 +28,12 @@ o1 not elsewhere, portrait 360x640 the Food Machine | 2 toasts
 o1 not elsewhere, portrait 360x640 the Food Machine | toast 1 96.0,86.0 200.0x40.0 '+25 cloud tokens'
 o1 not elsewhere, portrait 360x640 the Food Machine | toast 2 96.0,134.0 200.0x52.0 'Not enough cloud tokens'
 o1 not elsewhere, a dock that keeps the thumbstick 568x320 | 1 toasts
-o1 not elsewhere, a dock that keeps the thumbstick 568x320 | toast 1 153.0,70.0 200.0x40.0 '+25 cloud tokens'
+o1 not elsewhere, a dock that keeps the thumbstick 568x320 | toast 1 20.0,160.0 156.0x52.0 '+25 cloud tokens'
 o1 not elsewhere, a dock that keeps the thumbstick 640x360 | 1 toasts
-o1 not elsewhere, a dock that keeps the thumbstick 640x360 | toast 1 20.0,228.0 180.0x52.0 '+25 cloud tokens'
-o1 not elsewhere, a dock that keeps the thumbstick 667x375 | 1 toasts
-o1 not elsewhere, a dock that keeps the thumbstick 667x375 | toast 1 20.0,236.0 189.0x48.9 '+25 cloud tokens'
+o1 not elsewhere, a dock that keeps the thumbstick 640x360 | toast 1 20.0,160.0 180.0x52.0 '+25 cloud tokens'
+o1 not elsewhere, a dock that keeps the thumbstick 667x375 | 2 toasts
+o1 not elsewhere, a dock that keeps the thumbstick 667x375 | toast 1 20.0,160.0 189.0x48.9 '+25 cloud tokens'
+o1 not elsewhere, a dock that keeps the thumbstick 667x375 | toast 2 20.0,216.9 189.0x48.9 'Not enough cloud tokens'
 o1 not elsewhere, a dock that keeps the thumbstick 844x390 | 1 toasts
 o1 not elsewhere, a dock that keeps the thumbstick 844x390 | toast 1 178.0,70.0 200.0x40.0 '+25 cloud tokens'
 o1 not elsewhere, ring fight 640x360 level-up | 1 toasts

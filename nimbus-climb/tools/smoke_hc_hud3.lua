@@ -16,6 +16,8 @@
 --   hc_h3_gift          the round Gift key: place, badge, the play clock on its edge, hidden in a match
 --   hc_h3_goal          the thin goal line: place, whole words, the tap that brings the strip for 5 s and its card
 --   hc_h3_goal_aside    the line gives way to a toast and to a docked window, and is back after them
+--   hc_h3_watch         beside a watched battle's card: a low phone's keys two by two, no words
+--   hc_h3_panel         the match card off the round keys, the thumbstick's ring, RUN and DASH
 --   hc_h3_pc            (the PC world) the walking screen of a PC is as before
 --   hc_h3_clear         no two parts of the walking screen on each other, at every touch size; no scale over a round key
 -- Red on 1875233a: .superpowers/held-calls/evidence/hud3/. Plain Lua 5.1 syntax only; mock clock only; the screen, the
@@ -934,6 +936,60 @@ S.hc_h3_goal_aside = guarded("hc_h3_goal_aside", function()
 		end)
 	end
 	KC.flushErrors("hc_h3_goal_aside")
+end)
+
+-- the match card and the leader's pad beside the round keys: off the keys, the thumbstick's ring and RUN / DASH
+S.hc_h3_panel = guarded("hc_h3_panel", function()
+	for _, s in ipairs({ SIZES[1], SIZES[2], SIZES[3], SIZES[4], { 800, 360, true } }) do
+		at(s, "panel", function(tag, _, H)
+			match()
+			KC.advance(1)
+			local p = find("NimbusHud", "MatchPanel")
+			if T.check(p ~= nil and shown(p), tag .. ": (setup) the match card shows") then
+				local list = { { "match card", rect(p) }, { "stick ring", { X = 25, Y = H - 96, R = 104, B = H - 20 } } }
+				list[1][2].B = list[1][2].B + 6 -- (its hard shadow)
+				for _, id in ipairs(MENU) do
+					list[#list + 1] = { id, rect(menuKey(id)) }
+				end
+				for _, name in ipairs({ "RunButton", "DashButton" }) do
+					list[#list + 1] = { name, rect(find("MobileControls", name)) }
+				end
+				apart(tag, list)
+			end
+		end)
+	end
+	KC.flushErrors("hc_h3_panel")
+end)
+
+-- a watched raid: its card stands right of the round keys, no word on it
+S.hc_h3_watch = guarded("hc_h3_watch", function()
+	for _, s in ipairs({ SIZES[1], SIZES[2], SIZES[4] }) do
+		at(s, "watch", function(tag)
+			tutorial(3)
+			KC.advance(1)
+			local g = Instance.new("ScreenGui")
+			local real = gui("NimbusBattle")
+			if real then
+				real.Name = "NimbusBattleAside"
+			end
+			local root, card = Instance.new("Frame"), Instance.new("Frame")
+			g.Name, root.Name, card.Name = "NimbusBattle", "Root", "TopCard"
+			root.Size, card.Size, card.Position = UDim2.fromScale(1, 1), UDim2.fromOffset(200, 100), UDim2.fromOffset(120, 0)
+			card.Parent, root.Parent, g.Parent = root, g, pg()
+			KC.advance(8)
+			local words = 0
+			for _, id in ipairs(MENU) do
+				local w = find("NimbusMenu", "Entry_" .. id):FindFirstChild("Word")
+				words = words + ((w and shown(w)) and 1 or 0)
+			end
+			T.check(words == 0 and rect(menuKey("Stats")).R == (s[2] < 380 and 110 or 64), tag .. ": beside a battle's card a low phone's keys close up two by two and no word lies on the card", fmt("%d words", words))
+			g:Destroy()
+			if real then
+				real.Name = "NimbusBattle"
+			end
+		end)
+	end
+	KC.flushErrors("hc_h3_watch")
 end)
 
 ----------------------------------------------------------------------------------------------------

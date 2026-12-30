@@ -1251,7 +1251,7 @@ def pin_B(c, sizes):
             else:
                 tab = next((n for p, n in nodes.items() if re.match(r"^NimbusHud\.\w+\.Vitals\.Body\.NameTab$", p)), None)
                 card = next((n for p, n in nodes.items() if re.match(r"^NimbusHud\.\w+\.Vitals\.Body\.Card$", p)), None)
-                strip = next((n for p, n in nodes.items() if p.startswith("NimbusTutorial.") and p.endswith(".QuestStrip")), None)
+                strip = next((n for p, n in nodes.items() if p.startswith("NimbusTutorial.") and re.search(r"\.Quest(Strip|Line)$", p)), None)  # (hc-hud3: at rest the thin line)
                 sink = c.BH.ink_of(strip, c.RG, c.fonts) if strip else []
                 if not c.check("B0", tab is not None and card is not None, "B0 %s: (setup) the vitals card shows" % what):
                     continue
@@ -1458,7 +1458,10 @@ def pin_F8(c, sizes):
                 if (w, h) == (896, 414):
                     for t, r, n in ups:
                         wide = near(r, ref[t])
-                        c.check("F8", not (wide and tile), "F8 %s %dx%d: the level-up does not stand at its tutorial-off (wide) rect while the tile shows" % (view, w, h),
+                        # (hc-hud3, owner decision 89: the lighter moneys and Gift key end higher, so the corner's level-up is
+                        # clear of the tile and, below, of DASH: only a level-up that meets the tile is wrong there)
+                        meets = tile is not None and c.BH.gap(r, tile) < c.BH.MIN_GAP
+                        c.check("F8", not (wide and meets), "F8 %s %dx%d: the level-up does not stand at its tutorial-off (wide) rect while it meets the shown tile" % (view, w, h),
                                 "'%s...' at %s (tutorial off %s), the tile %s" % (t[:20], fmt(r), fmt(ref[t]), fmt(tile) if tile else "out of sight"))
                         ink = c.BH.ink_of(n, c.RG, c.fonts)
                         for key in ("DashButton", "RunButton"):

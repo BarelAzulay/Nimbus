@@ -1881,7 +1881,7 @@ function P5.battleCard()
 end
 
 -- a window docked beside the menu on a low landscape phone (under LowH gui px one column leaves no room for a tall toast
--- under it), or the battle a spectator there watches
+-- under it), or a battle watched there: its card is laid out right of the closed-up keys (attribute CompactRight)
 function P5.docked()
 	local area = guiSize()
 	if area.X < area.Y or area.Y >= P5.KEY.LowH then
@@ -2464,12 +2464,14 @@ function relayoutMenu()
 	while cols < P5.MAX_COLS and avail < select(2, P5.columnSize(cols)) * minScale do
 		cols = cols + 1
 	end
-	-- (hc-hud3) beside a docked window (or a watched battle's card) on a low phone the round keys close up to two by two:
+	-- (hc-hud3) beside a docked window on a low phone the round keys close up to two by two:
 	-- the room under them is the toasts' (owner decisions 22 and 36), as it was under the stone tiles
 	U.Docked = touchLayout and P5.docked()
 	if U.Docked then
 		cols = math.max(cols, 2)
 	end
+	local low = touchLayout and area.X >= area.Y and area.Y < P5.KEY.LowH
+	U.Column:SetAttribute("CompactRight", low and margin + 2 * P5.TouchPad.Tap(P5.KEY.Tap) + P5.KEY.Gap or nil) -- (gui px)
 	P5.placeTiles(cols)
 	local w, h = U.ColumnW, U.ColumnH
 	-- never into the middle of the screen (a narrow portrait phone): the column's right edge stays left of it

@@ -7181,7 +7181,11 @@ function Hud.MenuRight(m)
 	if not col or not col:IsA("GuiObject") or not col.Visible or col.AbsoluteSize.X <= 0 then
 		return 0
 	end
-	local right = (col.AbsolutePosition.X + col.AbsoluteSize.X) / max(0.05, m.F)
+	local px = col.AbsolutePosition.X + col.AbsoluteSize.X
+	if LocalPlayer:GetAttribute("InBattle") == nil then
+		px = max(px, tonumber(col:GetAttribute("CompactRight")) or 0) -- (hc-hud3: a low phone's keys close up beside a watched battle)
+	end
+	local right = px / max(0.05, m.F)
 	if right > m.W * 0.3 then
 		return 0 -- not a left column
 	end
@@ -9042,7 +9046,9 @@ function Hud.LayoutTop(B, m, teamW, listH, rightY, show)
 		-- 640 x 360 and 667 x 375: the card lay 15.8 / 2 px on it)
 		local gift = Hud.GiftBox(m)
 		if gift and gift.Top < m.H * 0.5 and gift.Right > left and gift.Left > left then
-			right = min(right, gift.Left - air)
+			-- (hc-hud3) with room for Nimbus' lone tile between them (owner decision 38 A: the card's 6 px shadow, the tile's
+			-- 45 px, 10 and 8 px of air, TutorialController's Cover.watchSpots)
+			right = min(right, gift.Left - max(air, 69 / max(0.05, m.F)))
 		end
 		-- (Fable gate round 1, I16 note 3: at 844 x 390 "Bamboo Panda" read "Panda" with free room beside the card, its cell
 		-- 0.5 design px short) a duel's card as wide as its cells need for each side's longest name, up to the room

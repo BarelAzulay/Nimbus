@@ -175,6 +175,7 @@ local K = {
 	-- ... squeezed this far on short screens (keeps their text out of the screen middle) and on a portrait screen: the
 	-- pitch's phone card, the narrowest where SAINT, its five stars and Leave share the top row (a name cuts to ~12 letters)
 	PANEL_MIN_W = 372,
+	PANEL_LOW_H = 326, PANEL_X_LOW = 162.8, PANEL_X = 96.7, -- (gui px) their left edge on a landscape phone, under / from that height
 	CENTRE_TOL = 0.145, -- the screen middle: |dx| < 14.5% of the width and |dy| < 14.5% of the height
 	TITLE_W = 300,
 	TITLE_H = 78,
@@ -1004,6 +1005,11 @@ local function applyMargins(animate, force)
 			-- a narrow portrait phone has no room beside the tile column (the panel would run off the right edge): the
 			-- panel keeps the corner and MenuController moves the tiles below it (our TopLeftBottom)
 			topLeft = side
+		end
+		-- (hc-hud3) on a landscape phone the match card and the party pad keep the place they had right of the stone tiles
+		-- (owner decision 85: "obby card as today"): beside the narrower round keys they would lie on Roblox's thumbstick
+		if hasPanel and touch and vp.X > vp.Y and math.min(vp.X, vp.Y) <= K.SMALL_PHONE then
+			topLeft = math.max(topLeft, area.Y < K.PANEL_LOW_H and K.PANEL_X_LOW or K.PANEL_X)
 		end
 		if K.EDGE + topH * k > band.y0 then
 			panelW = math.floor(Util.Clamp((band.x0 - topLeft - 4) / k, K.PANEL_MIN_W, K.PANEL_W))

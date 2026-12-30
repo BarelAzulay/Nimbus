@@ -387,7 +387,8 @@ end)
 ----------------------------------------------------------------------------------------------------
 -- the match card's box on 8fe44681 (screen px, this file's two-player match): decision 85 leaves it as it was
 local MATCH = { ["640x360"] = { 162.8, 70, 297.6, 148 }, ["667x375"] = { 162.8, 70, 297.6, 148 }, ["780x360"] = { 162.8, 70, 297.6, 148 },
-	["844x390"] = { 96.7, 70, 297.6, 170.4 }, ["1280x720"] = { 103.8, 70, 432, 148 }, ["1920x1080"] = { 12, 70, 540, 185 },
+	["844x390"] = { 96.7, 70, 297.6, 170.4 }, ["1280x720"] = { 84, 70, 432, 148 }, ["1920x1080"] = { 84, 70, 540, 185 }, -- (hc-hud3, owner decision 89: this phone world with
+	-- a keyboard has the round menu keys from the top left, 20 .. 76: the card stands right of them; a real PC is unchanged)
 	["360x640"] = { 20, 70, 297.6, 170.4 }, ["390x844"] = { 20, 70, 297.6, 170.4 } }
 
 S.hc_h2_foot_clear = guarded("hc_h2_foot_clear", function()
