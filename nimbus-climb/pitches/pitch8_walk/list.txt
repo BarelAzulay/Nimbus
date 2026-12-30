@@ -29,3 +29,7 @@ walk_Bfold_home wallet:lobby 1920x1080 m home advance(14) workspace:SetAttribute
 walk_Cfold_home wallet:lobby 1920x1080 m home advance(14) workspace:SetAttribute("PcWalk","C+fold") req("client/Controllers/PcWalkMock").Apply()
 walk_Bstates_home wallet:lobby 1920x1080 m home advance(14) workspace:SetAttribute("PcWalk","B+states") req("client/Controllers/PcWalkMock").Apply()
 walk_Cstates_home wallet:lobby 1920x1080 m home advance(14) workspace:SetAttribute("PcWalk","C+states") req("client/Controllers/PcWalkMock").Apply()
+walk_Bcard_goal tutorial:4 1920x1080 m home  workspace:SetAttribute("PcWalk","B+words+card") req("client/Controllers/PcWalkMock").Apply()
+walk_Bcard_goal tutorial:4 1280x720 m home  workspace:SetAttribute("PcWalk","B+words+card") req("client/Controllers/PcWalkMock").Apply()
+walk_Btestsharp_goal tutorial:4:fold 1920x1080 m sharp  workspace:SetAttribute("PcWalk","B+words") req("client/Controllers/PcWalkMock").Apply()
+walk_Btestwhite_goal tutorial:4:fold 1920x1080 m white  workspace:SetAttribute("PcWalk","B+words") req("client/Controllers/PcWalkMock").Apply()

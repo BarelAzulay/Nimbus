@@ -4,7 +4,7 @@
 -- One switch: the attribute workspace.PcWalk. No attribute (or "A") = the game as it is.
 --   B  the phone's family, same places     C  one foot bar with key letters
 --   with "+" after it:  words (the first visits' words)   letters (C's key letters on B's keys)   fold (the menu folded)
---   states (a row of one key's looks in the middle, for the close-up)
+--   card (the goal's card open, as after a click on the goal line)   states (a row of one key's looks in the middle, for the close-up)
 -- The keys, chips and words are the game's own client/UI/RoundKey; every number, word and state is read from the live HUD,
 -- whose own parts are then hidden. Unit u = 1 px of a 720 px tall screen; one UIScale S (1 / 1.5 / 2) makes the px, all
 -- whole (every number here is even). The keys do nothing: a picture, not a build. PC only.
@@ -154,7 +154,7 @@ local function menu()
 		y = C.H - 48
 		fx, fy = (fold and x + 3 * 48 + 4 or x - 44), y + 4
 	else
-		x, y = 12, 2 * floor((0.54 * C.H - 84) / 2 + 0.5)
+		x, y = C.opts.letters and 20 or 12, 2 * floor((0.54 * C.H - 84) / 2 + 0.5) -- (20: the letter tags 10 u off the screen's edge)
 		fx, fy = x + 2, fold and y + 3 * 44 + 2 or y + 4 * 44
 	end
 	if not fold then
@@ -253,23 +253,41 @@ local function goal()
 	local panel = find("NimbusTutorial", "TutorialPanel")
 	local strip = panel and panel:FindFirstChild("QuestStrip", true)
 	local title, count = strip and strip:FindFirstChild("QuestTitle", true), strip and strip:FindFirstChild("QuestCount", true)
+	if C.opts.card and panel then -- (today's own card stays; it stands right of the menu's words, as it stands right of the tiles today)
+		local menuRight = (12 + 42 + textW("Index") + 10 + 8) * C.S
+		local dx = menuRight - panel.AbsolutePosition.X
+		if dx > 0 and BAND + panel.AbsolutePosition.Y + panel.AbsoluteSize.Y > (2 * floor((0.54 * C.H - 84) / 2 + 0.5)) * C.S then
+			panel.Position = panel.Position + UDim2.fromOffset(ceil(dx), 0)
+		end
+		return
+	end
 	if not (title and count and shown(panel)) then
 		return
 	end
 	local g = group("Goal")
 	local cw = textW(count.Text)
-	local w = min(220, 28 + textW(title.Text) + 12 + cw + 8)
+	local w = min(244, 28 + textW(title.Text) + 12 + cw + 8 + 24)
 	local x, y = 2 * floor((C.W - w) / 4), BAND / C.S + 4
 	RoundKey.Chip(g, "Line", x, y, w, 24, 2)
 	local cloud = PixelIcon.New(g, "cloud", 18, SIGN.Stone)
 	cloud.Position = UDim2.fromOffset(x + 4, y + 2)
 	cloud.ZIndex = 5
-	local t = text(g, "Title", title.Text, x + 28, y, w - 28 - 6 - cw - 8, 20)
+	local t = text(g, "Title", title.Text, x + 28, y, w - 28 - 6 - cw - 32, 20)
 	t.TextTruncate = Enum.TextTruncate.AtEnd
-	text(g, "Count", count.Text, x + w - 8 - cw, y, cw, 20, { xa = "Right", color = SIGN.Gold })
+	text(g, "Count", count.Text, x + w - 32 - cw, y, cw, 20, { xa = "Right", color = SIGN.Gold })
 	local a, b = count.Text:match("(%d+)/(%d+)")
-	rect(g, "Track", x + 4, y + 20, w - 8, 2, SIGN.NavyLip, 0.2, 4)
-	rect(g, "Done", x + 4, y + 20, max(2, 2 * floor((w - 8) * (tonumber(a) or 0) / max(1, tonumber(b) or 1) / 2)), 2, SIGN.Gold, 0, 5)
+	rect(g, "Track", x + 4, y + 20, w - 32, 2, SIGN.NavyLip, 0.2, 4)
+	rect(g, "Done", x + 4, y + 20, max(2, 2 * floor((w - 32) * (tonumber(a) or 0) / max(1, tonumber(b) or 1) / 2)), 2, SIGN.Gold, 0, 5)
+	-- today's "+" stays, at the line's right end. The whole line is one button, 32 u high (from the band's edge down): it opens
+	-- Nimbus' card in one click, as the "+" does today
+	local px, py = x + w - 22, y + 2
+	rect(g, "PlusEdge", px, py, 20, 20, SIGN.Wood, 0, 5)
+	rect(g, "PlusFace", px + 2, py + 2, 16, 16, SIGN.Stone, 0, 6)
+	rect(g, "PlusLip", px + 2, py + 16, 16, 2, SIGN.StoneLip, 0, 7)
+	rect(g, "Plus", px + 4, py + 8, 12, 4, SIGN.Text, 0, 8)
+	rect(g, "Plus", px + 8, py + 4, 4, 12, SIGN.Text, 0, 8)
+	make("TextButton", { Name = "LineClick", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, BorderSizePixel = 0,
+		Position = UDim2.fromOffset(x, y - 4), Size = UDim2.fromOffset(w, 32), ZIndex = 12 }, g)
 	hide(panel)
 end
 

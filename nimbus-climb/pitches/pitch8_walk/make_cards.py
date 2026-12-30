@@ -19,15 +19,15 @@ OPTS = [
   "Every button has its word, all the time.", "Nothing.",
   "Nothing breaks. But on a PC the walking screen keeps the old heavy stone tiles, while the phone and the fight have round see-through buttons: two looks in one game."),
  ("B", "The phone's family, same places", "Four small round buttons where the tiles are today, and a small arrow that folds them. The money, Gift and the goal are light and see-through.",
-  "One look on the phone and on the PC. Every button stays on its side of the screen. These parts cover a third to more than a half less than today. How a new player learns: the word stands beside every button until the tutorial is done, in the first 12 seconds of every visit, and each time the mouse is free (L, or an open window).",
-  "The words, most of the time. Nimbus' face on the goal strip (a small cloud instead), and its row of small blocks (one gold line instead).",
+  "One look on the phone and on the PC. Every button stays on its side of the screen. These parts cover about a third to more than half less than today. How a new player learns: the word stands beside every button until the tutorial is done, in the first 12 seconds of every visit, and each time the mouse is free (L, or an open window).",
+  "The words, most of the time. Nimbus' face on the goal strip (a small cloud instead), and its row of small blocks (one gold line instead). The \"+\" that opens Nimbus' goal card stays, only smaller: click it, or anywhere on the line, and the card opens in one click, as today.",
   "An old player sees four pictures without words until he frees the mouse. In a small window the buttons are smaller than today (36 px against 45). As today, you press L first to click them; the picture 'B with letters' solves that."),
  ("C", "One bar at the bottom, with key letters", "The four buttons stand in a row left of the health card, Gift right of it. Every button shows the key to press: P, B, H, M and G.",
-  "You open a window with one key and never free the mouse. The left and the right edge are empty. How a new player learns: the letter is always there; the word stands over the button on the first visits.",
-  "The places you know from the phone and from today. The free bottom edge. In a fight the bar goes away (today the tiles stay on a PC).",
+  "You open these five windows with one key and never free the mouse (the goal card still needs a click). The left and the right edge are empty. How a new player learns: the letter is always there; the word stands over the button on the first visits.",
+  "The places you know from the phone and from today. The free bottom edge. In a fight the bar goes away (today the tiles stay on a PC). On the goal: Nimbus' face and the small blocks, as in B; its \"+\" stays, smaller, and a click anywhere on the line opens the card.",
   "The five keys do not exist in the game yet: they are new code and need your yes. B for Index (book) and M for Stats are not easy to guess. In a small window the bottom gets full."),
 ]
-VAR = {"Bletters": ("B", "B with letters: C's keys on B's buttons"), "Bfold": ("B", "Folded: only the arrow stays"), "Cfold": ("C", "Folded: only the arrow and Gift stay")}
+VAR = {"Bcard": ("B", "After a click on the goal line: Nimbus' card opens, the same card as today"), "Bletters": ("B", "B with letters: C's keys on B's buttons"), "Bfold": ("B", "Folded: only the arrow stays"), "Cfold": ("C", "Folded: only the arrow and Gift stay")}
 
 
 def cap(k):
@@ -47,8 +47,16 @@ def sheet(name, st, s, items, title):
     f = "walk_sheet_%s_%s_%s.png" % (name, st, s); out.save(os.path.join(I, f)); return "img/" + f
 
 
+def stack(p):  # "a|words|b" = b under a, with its words
+    ims = [q if i % 2 else Image.open(os.path.join(H, "parts", "part_%s.png" % q)).convert("RGB") for i, q in enumerate(p.split("|"))]
+    if len(ims) == 1:
+        return ims[0]
+    a, words, b = ims; out = Image.new("RGB", (max(a.width, b.width), a.height + 58 + b.height), NAVY)
+    out.paste(a, (0, 0)); ImageDraw.Draw(out).text((0, a.height + 24), words, font=f2, fill=STONE); out.paste(b, (0, a.height + 58)); return out
+
+
 def close(o, title, rows):
-    ims = [[(t, Image.open(os.path.join(H, "parts", "part_%s.png" % p)).convert("RGB")) for t, p in r] for r in rows]
+    ims = [[(t, stack(p)) for t, p in r] for r in rows]
     W = max(sum(i.width + 24 for _, i in r) for r in ims) + 24; Hh = 64 + sum(max(i.height for _, i in r) + 58 for r in ims)
     W = max(W, 900); out = Image.new("RGB", (W, Hh), NAVY); d = ImageDraw.Draw(out); d.text((24, 16), title, font=f1, fill=GOLD); y = 64
     for r in ims:
@@ -61,10 +69,11 @@ def close(o, title, rows):
 
 CL = {
  "A": close("A", "A  As today, close up", [[("Menu", "A_menu"), ("Money and Gift", "A_wallet"), ("Goal", "A_goal")]]),
- "B": close("B", "B  The phone's family, close up", [[("Menu, with words", "B_menu"), ("Money and Gift", "B_wallet"), ("Goal", "B_goal")], [("What a button can show", "B_states")]]),
+ "B": close("B", "B  The phone's family, close up", [[("Menu, with words", "B_menu"), ("Money and Gift", "B_wallet"), ("Goal (the whole line is the button)", "B_goal|After a click: Nimbus' card, as today|B_card")], [("What a button can show", "B_states")]]),
  "Bletters": close("Bletters", "B with letters, close up", [[("Menu", "BL_menu"), ("Money and Gift", "BL_wallet")]]),
- "C": close("C", "C  One bar with key letters, close up", [[("The bar, with words", "C_bar")], [("Money", "C_wallet"), ("Goal", "C_goal")], [("What a button can show", "C_states")]]),
+ "C": close("C", "C  One bar with key letters, close up", [[("The bar, with words", "C_bar")], [("Money", "C_wallet"), ("Goal (the whole line is the button)", "C_goal")], [("What a button can show", "C_states")]]),
 }
+READ = close("Bread", "B, can you read it on a sharp world?  (left the desert, right pure white)", [[("Menu", "T_menu"), ("Money and Gift", "T_wallet"), ("Menu", "W_menu"), ("Money and Gift", "W_wallet")], [("Goal", "T_goal"), ("Goal", "W_goal")]])
 sheets = []
 for st in WORD:
     for s in SIZES:
@@ -72,6 +81,8 @@ for st in WORD:
         sheets.append({"file": sheet("menu", st, s, items, "The walking screen on PC.  " + WORD[st]), "state": st, "state_words": WORD[st], "size": s})
 for st, s in (("home", "1920x1080"), ("goal", "1920x1080"), ("goal", "1280x720")):
     sheets.append({"file": sheet("letters", st, s, [("B  as drawn", "walk_B_" + st), ("B with letters", "walk_Bletters_" + st)], "B, without and with key letters"), "state": st + "_letters", "state_words": "B without and with C's key letters", "size": s})
+
+sheets.append({"file": READ, "state": "readable", "state_words": "B on a sharp backdrop and on pure white: a reading test, not a place in the game", "size": "close-up"})
 
 
 def pic(k, st, words):
@@ -98,6 +109,8 @@ json.dump({"about": "Pitch 8, topic 3 (owner words 90 and 91: 'then lets make th
   "The home is a real Roblox picture from before the buy plates on the ground were taken away.",
   "The obby is a real Roblox picture of an older version, enlarged, so it is soft, and its dark signs look different in the game now.",
   "Today's goal is drawn as the small strip. Until you fold it, Nimbus' big card is open there, which is bigger.",
+  "The home picture is enlarged too, so the world behind is softer than in the game. That can make see-through buttons look a little better, so B is also drawn on a sharp world and on pure white (img/walk_close_Bread.png). The Studio check must still confirm it.",
+  "On Nimbus' open card his picture is an empty bubble: this drawing tool cannot draw the 3D dragon. In the game he is there.",
   "2560 x 1440 of today is really drawn here, not computed.",
   "The new buttons are pictures: a click or a key does nothing yet. Numbers, words and grey buttons come from the running game code.",
   "The keys P, B, H, M and G do not exist in the game yet; they were not tested against Roblox's own keys."],

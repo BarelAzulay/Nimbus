@@ -6,6 +6,8 @@
   "The home is a real Roblox picture from before the buy plates on the ground were taken away.",
   "The obby is a real Roblox picture of an older version, enlarged, so it is soft, and its dark signs look different in the game now.",
   "Today's goal is drawn as the small strip. Until you fold it, Nimbus' big card is open there, which is bigger.",
+  "The home picture is enlarged too, so the world behind is softer than in the game. That can make see-through buttons look a little better, so B is also drawn on a sharp world and on pure white (img/walk_close_Bread.png). The Studio check must still confirm it.",
+  "On Nimbus' open card his picture is an empty bubble: this drawing tool cannot draw the 3D dragon. In the game he is there.",
   "2560 x 1440 of today is really drawn here, not computed.",
   "The new buttons are pictures: a click or a key does nothing yet. Numbers, words and grey buttons come from the running game code.",
   "The keys P, B, H, M and G do not exist in the game yet; they were not tested against Roblox's own keys."
@@ -97,6 +99,12 @@
      "state": "goal_letters",
      "state_words": "B without and with C's key letters",
      "size": "1280x720"
+    },
+    {
+     "file": "img/walk_close_Bread.png",
+     "state": "readable",
+     "state_words": "B on a sharp backdrop and on pure white: a reading test, not a place in the game",
+     "size": "close-up"
     }
    ],
    "options": [
@@ -454,8 +462,8 @@
      "id": "B",
      "name": "The phone's family, same places",
      "line": "Four small round buttons where the tiles are today, and a small arrow that folds them. The money, Gift and the goal are light and see-through.",
-     "good": "One look on the phone and on the PC. Every button stays on its side of the screen. These parts cover a third to more than a half less than today. How a new player learns: the word stands beside every button until the tutorial is done, in the first 12 seconds of every visit, and each time the mouse is free (L, or an open window).",
-     "you_lose": "The words, most of the time. Nimbus' face on the goal strip (a small cloud instead), and its row of small blocks (one gold line instead).",
+     "good": "One look on the phone and on the PC. Every button stays on its side of the screen. These parts cover about a third to more than half less than today. How a new player learns: the word stands beside every button until the tutorial is done, in the first 12 seconds of every visit, and each time the mouse is free (L, or an open window).",
+     "you_lose": "The words, most of the time. Nimbus' face on the goal strip (a small cloud instead), and its row of small blocks (one gold line instead). The \"+\" that opens Nimbus' goal card stays, only smaller: click it, or anywhere on the line, and the card opens in one click, as today.",
      "risk": "An old player sees four pictures without words until he frees the mouse. In a small window the buttons are smaller than today (36 px against 45). As today, you press L first to click them; the picture 'B with letters' solves that.",
      "closeup": "img/walk_close_B.png",
      "pictures": [
@@ -572,9 +580,9 @@
        "state": "goal",
        "state_words": "Walking with a goal (a new player: the words show)",
        "size": "1920x1080",
-       "screen_percent": 3.7,
+       "screen_percent": 3.8,
        "middle_percent": 0.0,
-       "topic_parts_percent": 1.68,
+       "topic_parts_percent": 1.74,
        "elements_px_screen_middle": {
         "name + health": [
          34102,
@@ -602,8 +610,8 @@
          0.0
         ],
         "goal strip": [
-         8388,
-         0.4,
+         9684,
+         0.47,
          0.0
         ]
        }
@@ -615,7 +623,7 @@
        "size": "1280x720",
        "screen_percent": 5.1,
        "middle_percent": 0.0,
-       "topic_parts_percent": 1.79,
+       "topic_parts_percent": 1.86,
        "elements_px_screen_middle": {
         "name + health": [
          21666,
@@ -643,8 +651,8 @@
          0.0
         ],
         "goal strip": [
-         4208,
-         0.46,
+         4784,
+         0.52,
          0.0
         ]
        }
@@ -654,9 +662,9 @@
        "state": "goal",
        "state_words": "Walking with a goal (a new player: the words show)",
        "size": "2560x1440",
-       "screen_percent": 3.4,
+       "screen_percent": 3.5,
        "middle_percent": 0.0,
-       "topic_parts_percent": 1.68,
+       "topic_parts_percent": 1.74,
        "elements_px_screen_middle": {
         "name + health": [
          54500,
@@ -684,8 +692,8 @@
          0.0
         ],
         "goal strip": [
-         14912,
-         0.4,
+         17216,
+         0.47,
          0.0
         ]
        }
@@ -799,6 +807,88 @@
        }
       },
       {
+       "file": "img/walk_Bcard_goal_1920x1080.png",
+       "state": "Bcard_goal",
+       "state_words": "After a click on the goal line: Nimbus' card opens, the same card as today",
+       "size": "1920x1080",
+       "screen_percent": 9.8,
+       "middle_percent": 1.7,
+       "topic_parts_percent": 7.72,
+       "elements_px_screen_middle": {
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         4122,
+         0.2,
+         0.0
+        ],
+        "Gift": [
+         3492,
+         0.17,
+         0.0
+        ],
+        "menu tiles": [
+         18828,
+         0.91,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.41,
+         0.0
+        ],
+        "goal strip": [
+         133570,
+         6.44,
+         1.71
+        ]
+       }
+      },
+      {
+       "file": "img/walk_Bcard_goal_1280x720.png",
+       "state": "Bcard_goal",
+       "state_words": "After a click on the goal line: Nimbus' card opens, the same card as today",
+       "size": "1280x720",
+       "screen_percent": 13.9,
+       "middle_percent": 11.3,
+       "topic_parts_percent": 10.62,
+       "elements_px_screen_middle": {
+        "name + health": [
+         21666,
+         2.35,
+         0.0
+        ],
+        "wallet": [
+         1832,
+         0.2,
+         0.0
+        ],
+        "Gift": [
+         1632,
+         0.18,
+         0.0
+        ],
+        "menu tiles": [
+         8848,
+         0.96,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.92,
+         0.0
+        ],
+        "goal strip": [
+         85592,
+         9.29,
+         11.28
+        ]
+       }
+      },
+      {
        "file": "img/walk_Bletters_home_1920x1080.png",
        "state": "Bletters_home",
        "state_words": "B with letters: C's keys on B's buttons",
@@ -839,9 +929,9 @@
        "state": "Bletters_goal",
        "state_words": "B with letters: C's keys on B's buttons",
        "size": "1920x1080",
-       "screen_percent": 3.9,
+       "screen_percent": 4.0,
        "middle_percent": 0.0,
-       "topic_parts_percent": 1.86,
+       "topic_parts_percent": 1.92,
        "elements_px_screen_middle": {
         "name + health": [
          34102,
@@ -869,8 +959,8 @@
          0.0
         ],
         "goal strip": [
-         8388,
-         0.4,
+         9684,
+         0.47,
          0.0
         ]
        }
@@ -880,9 +970,9 @@
        "state": "Bletters_goal",
        "state_words": "B with letters: C's keys on B's buttons",
        "size": "1280x720",
-       "screen_percent": 5.2,
+       "screen_percent": 5.3,
        "middle_percent": 0.0,
-       "topic_parts_percent": 1.97,
+       "topic_parts_percent": 2.03,
        "elements_px_screen_middle": {
         "name + health": [
          21666,
@@ -910,8 +1000,8 @@
          0.0
         ],
         "goal strip": [
-         4208,
-         0.46,
+         4784,
+         0.52,
          0.0
         ]
        }
@@ -959,8 +1049,8 @@
      "id": "C",
      "name": "One bar at the bottom, with key letters",
      "line": "The four buttons stand in a row left of the health card, Gift right of it. Every button shows the key to press: P, B, H, M and G.",
-     "good": "You open a window with one key and never free the mouse. The left and the right edge are empty. How a new player learns: the letter is always there; the word stands over the button on the first visits.",
-     "you_lose": "The places you know from the phone and from today. The free bottom edge. In a fight the bar goes away (today the tiles stay on a PC).",
+     "good": "You open these five windows with one key and never free the mouse (the goal card still needs a click). The left and the right edge are empty. How a new player learns: the letter is always there; the word stands over the button on the first visits.",
+     "you_lose": "The places you know from the phone and from today. The free bottom edge. In a fight the bar goes away (today the tiles stay on a PC). On the goal: Nimbus' face and the small blocks, as in B; its \"+\" stays, smaller, and a click anywhere on the line opens the card.",
      "risk": "The five keys do not exist in the game yet: they are new code and need your yes. B for Index (book) and M for Stats are not easy to guess. In a small window the bottom gets full.",
      "closeup": "img/walk_close_C.png",
      "pictures": [
@@ -1043,7 +1133,7 @@
        "size": "1920x1080",
        "screen_percent": 3.9,
        "middle_percent": 0.0,
-       "topic_parts_percent": 1.82,
+       "topic_parts_percent": 1.88,
        "elements_px_screen_middle": {
         "name + health": [
          34102,
@@ -1071,8 +1161,8 @@
          0.0
         ],
         "goal strip": [
-         8388,
-         0.4,
+         9684,
+         0.47,
          0.0
         ]
        }
@@ -1082,9 +1172,9 @@
        "state": "goal",
        "state_words": "Walking with a goal (a new player: the words show)",
        "size": "1280x720",
-       "screen_percent": 5.2,
+       "screen_percent": 5.3,
        "middle_percent": 0.0,
-       "topic_parts_percent": 1.94,
+       "topic_parts_percent": 2.0,
        "elements_px_screen_middle": {
         "name + health": [
          21666,
@@ -1112,8 +1202,8 @@
          0.0
         ],
         "goal strip": [
-         4208,
-         0.46,
+         4784,
+         0.52,
          0.0
         ]
        }

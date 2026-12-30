@@ -85,12 +85,14 @@ def close():
     """the buttons of every option at twice the screen's pixels, drawn again from the 1920x1080 dumps -> walk_part_*.png"""
     out, fonts = sys.argv[2], rg.FontBook()
     for name, src, crop in (("A_menu", "A_goal", (0, 430, 200, 290)), ("A_wallet", "A_home", (1700, 60, 220, 220)), ("A_goal", "A_goal", (0, 60, 480, 110)),
-                            ("B_menu", "B_goal", (0, 445, 200, 335)), ("B_wallet", "B_home", (1700, 60, 220, 220)), ("B_goal", "B_goal", (790, 54, 340, 60)),
+                            ("B_menu", "B_goal", (0, 445, 200, 335)), ("B_wallet", "B_home", (1700, 60, 220, 220)), ("B_goal", "B_goal", (790, 54, 340, 60)), ("B_card", "Bcard_goal", (0, 54, 470, 335)),
+                        ("T_menu", "Btestsharp_goal", (0, 445, 200, 335)), ("T_wallet", "Btestsharp_goal", (1700, 60, 220, 120)), ("T_goal", "Btestsharp_goal", (790, 54, 340, 60)),
+                        ("W_menu", "Btestwhite_goal", (0, 445, 200, 335)), ("W_wallet", "Btestwhite_goal", (1700, 60, 220, 120)), ("W_goal", "Btestwhite_goal", (790, 54, 340, 60)),
                             ("B_states", "Bstates_home", (500, 510, 920, 145)), ("BL_menu", "Bletters_goal", (0, 445, 200, 335)), ("BL_wallet", "Bletters_goal", (1700, 60, 220, 120)),
                             ("C_bar", "C_goal", (420, 930, 800, 150)), ("C_wallet", "C_home", (1700, 60, 220, 220)), ("C_goal", "C_goal", (790, 54, 340, 60)),
                             ("C_states", "Cstates_home", (500, 510, 920, 145))):
         d = json.load(open(os.path.join(out, "dump", "walk_%s_1920x1080.json" % src), encoding="utf-8"))
-        r = rg.GuiRenderer(d, fonts, ss=4, bg="home", chrome=True, labels=True, boxes=False, mark_small=None)
+        r = rg.GuiRenderer(d, fonts, ss=4, bg="sharp" if name[0] == "T" else "white" if name[0] == "W" else "home", chrome=True, labels=True, boxes=False, mark_small=None)
         r.render(2, crop).save(os.path.join(out, "part_%s.png" % name))
     print("close-ups done", flush=True)
 
