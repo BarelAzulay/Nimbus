@@ -778,7 +778,7 @@ local function clientScenarios()
 					end
 					local tile = MC.GetButton("Home")
 					for _, name in ipairs({ "PayRim", "PayChip" }) do
-						local g = tile.Parent:FindFirstChild(name)
+						local g = name == "PayRim" and tile.Disc:FindFirstChild("Halo") or tile:FindFirstChild(name) -- (hc-pcmenu: the round key's glow)
 						if g and g.Visible and meet(card, box(g, 3)) then
 							on[#on + 1] = name
 						end

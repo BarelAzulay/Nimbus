@@ -773,83 +773,34 @@ local function clientScenarios()
 		local menu = pg():FindFirstChild("NimbusMenu")
 		local tab = menu and menu:FindFirstChild("Toggle", true)
 		if T.check(MC ~= nil and tab ~= nil, "world signs: (setup) the menu column's tab") then
-			local tileBadge = nil
-			for _, d in ipairs(menu:GetDescendants()) do
-				if d.Name == "Badge" and d:IsA("GuiObject") and d.Parent ~= tab and d:FindFirstAncestor("MenuColumn") then
-					tileBadge = tileBadge or d
-				end
+			-- (hc-pcmenu, owner decision 92: the tab is the round fold key and its "!" the round keys' gold block, driven by what
+			-- waits; were a stone tab at the edge and a red block. A touch screen has no fold key)
+			local Index, State = client("Controllers/IndexController"), client("State")
+			local real = Index.ClaimableCount
+			Index.ClaimableCount = function()
+				return 1
 			end
-			if tileBadge then
-				tileBadge.Visible = true
-			end
+			State.Changed:Fire()
 			MC.SetColumnCollapsed(true, false)
 			KC.advance(0.5)
-			local badge = tab:FindFirstChild("Badge")
-			if T.check(badge ~= nil and badge.Visible, "world signs: (setup) the folded tab shows its '!' (a tile wants attention)") then
-				local b, t = rect(badge), rect(tab)
-				local okR, whyR = block(badge, Sign.Red)
-				T.check(okR and (badge:FindFirstChild("Mark", true) ~= nil or iconIn(badge, "bang") ~= nil), "world signs: the tab's '!' is a red kit block with its mark", whyR)
-				T.check(b.X >= t.X - 0.5 and b.R <= t.R + 0.5 and b.Y >= t.Y - 0.5 and b.B <= t.B + 0.5 and b.X >= 0, "world signs: the '!' lies inside the tab, wholly on screen",
-					show(b) .. " tab " .. show(t))
-				T.check(abs(t.X) <= 0.5, "world signs: the folded tab sits flush on the left edge", show(t))
-				-- (look review r0, minor 3) the 18 px bang filled the whole 18 px face and ran over its 3 px lip: the mark lies on
-				-- the face above the lip, inside the block's sides
-				local mark = badge:FindFirstChild("Mark", true)
-				local bLip = badge:FindFirstChild("Lip")
-				if T.check(mark ~= nil and bLip ~= nil, "world signs: (setup) the '!' block's mark and lip") then
-					local m, l = rect(mark), rect(bLip)
-					T.check(m.B <= l.Y + 0.5 and m.Y >= b.Y - 0.5 and m.X >= b.X - 0.5 and m.R <= b.R + 0.5,
-						"world signs: the tab's pixel '!' sits on the block's face, clear of its lip", show(m) .. " lip " .. show(l) .. " block " .. show(b))
-					-- (the new render path, lobby:fold, against the mock's tab: the "!" is the kit's brown ink on the red block, as the
-					-- NPC signs' "!" on gold; it was drawn in stone)
-					local ink = nil
-					for _, c in ipairs(mark:GetDescendants()) do
-						if c:IsA("Frame") and c.BackgroundTransparency < 0.5 then
-							ink = ink or c.BackgroundColor3
-						end
-					end
-					ink = ink or (mark:IsA("TextLabel") and mark.TextColor3) or nil
-					T.check(ink ~= nil and same(ink, Sign.Text), "world signs: the tab's '!' is in the kit's brown ink (the mock's)", hex(ink))
+			for _, vp in ipairs({ { 1920, 1080 }, { 2560, 1440 }, { 1280, 720 } }) do
+				Mock.SetViewport(vp[1], vp[2])
+				KC.advance(0.8)
+				tab = menu:FindFirstChild("Toggle", true) -- (another screen builds it again)
+				local badge = tab and tab:FindFirstChild("Badge")
+				local what = fmt("world signs: %dx%d ", vp[1], vp[2])
+				if T.check(badge ~= nil and badge.Visible and tab.Visible, what .. "the fold key shows its '!' while folded (a key wants attention)") then
+					local b, t, m = rect(badge), rect(tab), rect(badge:FindFirstChild("Mark"))
+					T.check(same(badge.Face.BackgroundColor3, Sign.Gold), what .. "a gold kit block", hex(badge.Face.BackgroundColor3))
+					T.check(b.X >= t.X - 0.5 and b.R <= t.R + 0.5 and b.Y >= t.Y - 0.5 and b.B <= t.B + 0.5 and b.X >= 0, what .. "...inside the key, wholly on screen", show(b) .. " key " .. show(t))
+					T.check(m.X >= b.X - 0.5 and m.R <= b.R + 0.5 and m.Y >= b.Y - 1.5 and m.B <= b.B + 1.5, what .. "...its mark on the block", show(m) .. " block " .. show(b))
 				end
-				-- (look review r0, minor 3; the lobby:fold render) the bang's DRAWN cells, not its box: PixelIcon draws whole
-				-- screen-px cells (never under 2 px for an 18 px icon), so under the phone column's ~0.7 scale an 18 px bang drew
-				-- 18 screen px on a 16 px face, over its top edge and its lip. Every cell lies on the face above the lip at
-				-- each screen
-				local UIS = game:GetService("UserInputService")
-				local touchWas = UIS.TouchEnabled
-				for _, vp in ipairs({ { 1920, 1080, false }, { 2560, 1440, false }, { 1280, 720, false }, { 844, 390, true }, { 390, 844, true } }) do
-					UIS.TouchEnabled = vp[3]
-					Mock.SetViewport(vp[1], vp[2])
-					KC.advance(0.6)
-					local mk, lp = badge:FindFirstChild("Mark", true), badge:FindFirstChild("Lip")
-					local ink = nil
-					for _, c in ipairs(mk and mk:GetDescendants() or {}) do
-						if c:IsA("Frame") and c.BackgroundTransparency < 0.5 and c.AbsoluteSize.X > 0 then
-							local r = rect(c)
-							ink = ink and { X = math.min(ink.X, r.X), Y = math.min(ink.Y, r.Y), R = math.max(ink.R, r.R), B = math.max(ink.B, r.B) } or { X = r.X, Y = r.Y, R = r.R, B = r.B }
-						end
-					end
-					local bb, ll = rect(badge), lp and rect(lp)
-					T.check(ink ~= nil and ll ~= nil and ink.Y >= bb.Y - 0.5 and ink.B <= ll.Y + 0.5 and ink.X >= bb.X - 0.5 and ink.R <= bb.R + 0.5 and (ink.B - ink.Y) >= 8.5,
-						fmt("world signs: %dx%d the tab's '!' cells (>= 9 px) lie on the face above the lip", vp[1], vp[2]),
-						ink and ll and fmt("ink %.1f,%.1f .. %.1f,%.1f face %s lip top %.1f", ink.X, ink.Y, ink.R, ink.B, show(bb), ll.Y) or "no cells / lip")
-				end
-				-- (look review r0, minor 3: "the tab's touch target is 30 px wide") on a touch phone the folded tab's clear hit pad
-				-- (ToggleHit, Pitch 2 F0 A) gives the thumb 44 screen px each way; the tab's look stays the slim kit tab
-				UIS.TouchEnabled = true
-				Mock.SetViewport(390, 844)
-				KC.advance(0.6)
-				local hit = tab:FindFirstChild("ToggleHit")
-				T.check(hit ~= nil and hit.Visible and hit.AbsoluteSize.X >= 44 - 0.01 and hit.AbsoluteSize.Y >= 44 - 0.01 and tab.Visible,
-					"world signs: on a touch phone the folded tab's hit pad is >= 44 x 44 screen px", hit and fmt("%.0fx%.0f visible %s", hit.AbsoluteSize.X, hit.AbsoluteSize.Y, tostring(hit.Visible)) or "no ToggleHit")
-				UIS.TouchEnabled = touchWas
-				Mock.SetViewport(1920, 1080)
-				KC.advance(0.6)
 			end
+			Mock.SetViewport(1920, 1080)
+			KC.advance(0.6)
+			Index.ClaimableCount = real
+			State.Changed:Fire()
 			MC.SetColumnCollapsed(false, false)
-			if tileBadge then
-				tileBadge.Visible = false
-			end
 			KC.advance(0.3)
 		end
 		KC.flushErrors("client_world_signs_kit")

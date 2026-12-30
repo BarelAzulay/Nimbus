@@ -681,9 +681,10 @@ local function clientScenarios()
 
 		-- the Home tile
 		local tile = MC.GetButton("Home")
-		local label = tile and tile:FindFirstChild("Label", true)
-		T.check(tile ~= nil and tile.Name == "MenuButton_Spot" and label and label.Text == "Home",
-			"p2ui menu: the Home tile is MenuButton_Spot labelled 'Home' (GetButton('Home'))")
+		-- (hc-pcmenu, owner decision 92: a round key with its letter; its word stands beside it on the first visits, hc_pcm_words)
+		local cap = tile and tile:FindFirstChild("KeyTag")
+		T.check(tile ~= nil and tile.Name == "MenuButton_Spot" and tile:GetAttribute("Round") == true and cap and cap:GetAttribute("Text") == "H",
+			"p2ui menu: the Home key is MenuButton_Spot with the letter H (GetButton('Home'))")
 		LocalPlayer:SetAttribute(Config.Attr.SpotIndex, nil)
 		LocalPlayer:SetAttribute(Config.Attr.InMatch, false)
 		advance(0.2)

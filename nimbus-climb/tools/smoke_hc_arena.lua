@@ -2771,42 +2771,13 @@ local function clientScenarios()
 							Mock.Click(foldB)
 							KC.advance(1)
 						end
-						local strip = find(root, "QuestStrip")
-						if T.check(strip ~= nil and shown(strip), tag .. ": (setup) folded, the quest strip shows") then
-							local count = strip:FindFirstChild("QuestCount")
-							T.check(count ~= nil and shown(count) and count.Text == s .. "/" .. n, tag .. ": the folded strip reads '" .. s .. "/" .. n .. "'", count and ("'" .. tostring(count.Text) .. "'") or "none")
-							local cells, current, chapters = 0, nil, 0
-							for _, d in ipairs(strip:GetDescendants()) do
-								if d:GetAttribute("Step") then
-									cells = cells + 1
-									if d:GetAttribute("State") == "Current" then
-										current = d:GetAttribute("Step")
-									end
-								elseif d.Name:match("^Chapter%d+$") then
-									chapters = chapters + 1
-								end
-							end
-							T.check(cells == n and current == s and chapters == ceil(n / 3), tag .. ": the strip shows this chapter's " .. n .. " cells in groups of three, cell " .. s .. " gold",
-								fmt("%d cells, %d groups, current %s", cells, chapters, tostring(current)))
-							-- (fix round 1, the review's minor "uneven cells") one cell width for the whole row: each block as
-							-- wide as its own cells (chapter 3's four steps: a block of three and a block of one, a third as
-							-- wide), no two cells more than 1 px apart, the row filling the strip's steps. Red on 075f176f:
-							-- every block took one width, so chapter 3's fourth cell drew about 110 px beside three of 36
-							local stepsBox = strip:FindFirstChild("QuestSteps")
-							local widths, lo, hi, rowR = {}, math.huge, 0, 0
-							for _, d in ipairs(stepsBox and stepsBox:GetDescendants() or {}) do
-								if d:IsA("GuiObject") and d:GetAttribute("Step") then
-									local w = d.AbsoluteSize.X
-									lo, hi = math.min(lo, w), math.max(hi, w)
-									widths[#widths + 1] = fmt("%.0f", w)
-								elseif d:IsA("GuiObject") and d.Name:match("^Chapter%d+$") then
-									rowR = math.max(rowR, d.AbsolutePosition.X + d.AbsoluteSize.X)
-								end
-							end
-							local roomR = stepsBox and (stepsBox.AbsolutePosition.X + stepsBox.AbsoluteSize.X) or -1
-							T.check(#widths == n and hi - lo <= 1.01 and math.abs(rowR - roomR) <= 1.01,
-								tag .. ": the strip's cells are one width (no two more than 1 px apart, each block as wide as its cells) and the row fills the steps' room",
-								fmt("cells %s px; the row ends at %.1f, the room at %.1f", table.concat(widths, " "), rowR, roomR))
+						-- (hc-pcmenu, owner decision 92: a PC's folded guide is the thin line: the count and one progress track)
+						local line = find(root, "QuestLine")
+						if T.check(line ~= nil and shown(line), tag .. ": (setup) folded, the goal line shows") then
+							local count = line:FindFirstChild("QuestCount")
+							T.check(count ~= nil and shown(count) and count.Text == s .. "/" .. n, tag .. ": the folded line reads '" .. s .. "/" .. n .. "'", count and ("'" .. tostring(count.Text) .. "'") or "none")
+							local done, track = line:FindFirstChild("Done").AbsoluteSize.X, line:FindFirstChild("Track").AbsoluteSize.X
+							T.check(math.abs(done / track - s / n) < 0.02, tag .. ": its track is filled " .. s .. "/" .. n, fmt("%.0f of %.0f px", done, track))
 						end
 					end
 				end

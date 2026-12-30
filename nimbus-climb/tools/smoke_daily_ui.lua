@@ -352,8 +352,9 @@ local function clientScenarios()
 	-- PlayBar in the block's lip now
 	function H.giftsParts()
 		local b = H.btn()
-		local ring = b and b:FindFirstChild("PlayBar", true)
-		return { H.shown(b), H.shown(ring), H.shown(H.find(b, "Pip")) }
+		-- (hc-pcmenu, owner decision 92: the clock is the round key's edge, the pip the kit's gold "!" block on it)
+		local ring = b and b:FindFirstChild("PxRing", true)
+		return { H.shown(b), H.shown(ring), H.shown(b and b:FindFirstChild("Badge")) }
 	end
 	function H.partsText(p)
 		return fmt("button %s, ring %s, pip %s", tostring(p[1]), tostring(p[2]), tostring(p[3]))
@@ -380,8 +381,8 @@ local function clientScenarios()
 		-- HUD says (GiftLeft / GiftTop / GiftSize), 56 px at 1080p (hud_gift_under_strips checks the dock itself)
 		local gl, gt, gs = hud and hud:GetAttribute("GiftLeft") or -1, hud and hud:GetAttribute("GiftTop") or -1, hud and hud:GetAttribute("GiftSize") or 0
 		local okBtn = T.check(DC ~= nil and gui ~= nil and btn ~= nil and abs(btn.AbsolutePosition.X - gl) <= 1 and abs(btn.AbsolutePosition.Y - gt) <= 1
-			and gs == 56 and btn.AbsoluteSize.X == 56 and btn.AbsoluteSize.Y == 56,
-			"daily window: the Gifts button docks under the strips (GiftLeft / GiftTop), 56 px at 1080p",
+			and gs == 48 and btn.AbsoluteSize.X == 48 and btn.AbsoluteSize.Y == 48, -- (hc-pcmenu, owner decision 92: the round key, 32 u; was the 56 px block)
+			"daily window: the Gifts button docks under the strips (GiftLeft / GiftTop), 48 px at 1080p",
 			btn and fmt("button %d,%d %dx%d, dock %s,%s %s", btn.AbsolutePosition.X, btn.AbsolutePosition.Y, btn.AbsoluteSize.X, btn.AbsoluteSize.Y, tostring(gl), tostring(gt), tostring(gs)) or "no NimbusDaily.GiftsButton")
 		if not okBtn or not DC then
 			w.restore()
@@ -748,19 +749,14 @@ local function clientScenarios()
 		Mock.Respawn(LocalPlayer)
 		KC.advance(0.2)
 		H.fire(H.base(H.now()))
-		T.check(DC.PipShown() == false and not H.shown(H.find(H.btn(), "Pip")), "daily pip: not right after a spawn (nothing is announced on join)")
+		T.check(DC.PipShown() == false and not H.shown(H.btn():FindFirstChild("Badge")), "daily pip: not right after a spawn (nothing is announced on join)")
 		KC.advance(21)
-		T.check(DC.PipShown() == true and H.shown(H.find(H.btn(), "Pip")), "daily pip: shown PipDelaySeconds after the spawn when a claim is ready")
-		local pip = H.find(H.btn(), "Pip")
-		local Theme = select(3, KC.env())
-		-- (playtest 2026-11-28 C45) the menu tiles' attention badge (a red block, a brown "!"), not an empty 10 px square; its top
-		-- on the Gifts block's top (clear of the strip above)
-		local mark = pip and pip:FindFirstChild("Mark")
-		T.check(pip ~= nil and pip.AbsoluteSize.X == 18 and pip.BackgroundColor3 == Theme.Sign.Red and pip:FindFirstChildOfClass("UICorner") == nil
-			and mark ~= nil and mark:IsA("TextLabel") and mark.Text == "!" and mark.TextColor3 == Theme.Sign.Text
-			and abs(pip.AbsolutePosition.Y - H.btn().AbsolutePosition.Y) <= 0.5,
-			"daily pip: an 18 px Sign red square with the brown '!' of the menu tiles' badges, its top on the block's (kit-b U8; was a Neon.Red dot)",
-			pip and fmt("%dpx, mark %s", pip.AbsoluteSize.X, mark and mark.Text or "none") or "no pip")
+		T.check(DC.PipShown() == true and H.shown(H.btn():FindFirstChild("Badge")), "daily pip: shown PipDelaySeconds after the spawn when a claim is ready")
+		-- (hc-pcmenu, owner decision 92) the round keys' one badge: the kit's gold block with a brown pixel "!", on the key
+		local pip = H.btn():FindFirstChild("Badge")
+		local Sign = select(3, KC.env()).Sign
+		T.check(pip ~= nil and pip.Face.BackgroundColor3 == Sign.Gold and pip:FindFirstChild("Mark") ~= nil and pip:FindFirstChildOfClass("UICorner") == nil
+			and pip.AbsolutePosition.Y >= H.btn().AbsolutePosition.Y - 0.5, "daily pip: the kit's gold '!' block, inside the key's box", pip and tostring(pip.AbsoluteSize) or "none")
 		KC.toClient("TutorialState", H.tutorial("shop"))
 		KC.advance(0.2)
 		T.eq(DC.PipShown(), false, "daily pip: not before the tutorial's spin step (Id shop, Step 3)")
@@ -779,13 +775,14 @@ local function clientScenarios()
 		-- the shake: never on the first payload after a Loading one, then when a tier becomes Ready
 		local btn = H.btn()
 		local function moves(seconds)
-			local base = btn.Position.X.Offset
+			local disc = btn:FindFirstChild("Disc") -- (the round key: its drawn disc shakes, the click box stands still)
+			local base = disc.Position.X.Offset
 			local moved = false
 			local t = 0
 			while t < seconds do
 				KC.advance(0.05)
 				t = t + 0.05
-				if btn.Position.X.Offset ~= base then
+				if disc.Position.X.Offset ~= base then
 					moved = true
 				end
 			end
@@ -802,53 +799,34 @@ local function clientScenarios()
 		local second = H.base(now)
 		second.ReadyAt = now + 3600
 		second.Play.Tiers[4].Ready, second.Play.Tiers[5].Ready = true, true
-		local settled = btn.Position.X.Offset
+		local settled = btn.Disc.Position.X.Offset
 		KC.toClient("DailyState", second)
 		T.eq(moves(0.4), true, "daily pip: a tier that becomes Ready shakes the button within 0.4 s")
 		KC.advance(0.3)
-		T.eq(btn.Position.X.Offset, settled, "daily pip: ...then it settles")
-		-- the play bar: Play.Seconds / the next tier's seconds; (U9-4 look review) the kit's block bar in the block's lip:
-		-- whole blocks gold (47/60 of 4 = 3), the gold lip while paused, never alpha, no gradient
+		T.eq(btn.Disc.Position.X.Offset, settled, "daily pip: ...then it settles")
+		-- (hc-pcmenu, owner decision 92) the play clock is the key's edge: an eighth of it gold for each eighth of the time to the next
+		-- tier (47/60: six), the gold lip while the clock is paused
 		H.fire(H.base(now))
-		local ring = H.find(btn, "PlayBar")
-		local fill = ring and ring:GetAttribute("Fill")
-		T.check(type(fill) == "number" and abs(fill - 47 / 60) <= 0.02, "daily pip: the play bar fills 47/60 toward the 60 min tier", tostring(fill))
-		local Sign = select(3, KC.env()).Sign
-		local function segs()
-			local gold, dim, rest, alpha, grad = 0, 0, 0, false, false
-			for _, d in ipairs(ring and ring:GetDescendants() or {}) do
-				if d:IsA("Frame") and d.Name:match("^Seg%d$") then
-					alpha = alpha or d.BackgroundTransparency ~= 0
-					if d.BackgroundColor3 == Sign.Gold then
-						gold = gold + 1
-					elseif d.BackgroundColor3 == Sign.GoldLip then
-						dim = dim + 1
-					else
-						rest = rest + 1
-					end
+		local fill = btn:GetAttribute("Fill")
+		T.check(type(fill) == "number" and abs(fill - 47 / 60) <= 0.02, "daily pip: the clock stands at 47/60 toward the 60 min tier", tostring(fill))
+		local function edge()
+			local n = { gold = 0, dim = 0, rest = 0 }
+			for _, d in ipairs(btn.Disc:GetChildren()) do
+				if d.Name == "PxRing" then
+					local k = d.BackgroundColor3 == Sign.Gold and "gold" or (d.BackgroundColor3 == Sign.GoldLip and "dim" or "rest")
+					n[k] = n[k] + 1
 				end
-				grad = grad or d:IsA("UIGradient") or d:IsA("UIStroke")
 			end
-			return gold, dim, rest, alpha, grad
+			return n
 		end
-		local g, d, r, a, gr = segs()
-		T.check(ring ~= nil and g == 3 and d == 0 and r == 1 and not a and not gr, "daily pip: the play bar's blocks: 3 of 4 gold while the clock counts (no alpha, no gradient)",
-			fmt("gold %d, dim %d, rest %d, alpha %s, gradient %s", g, d, r, tostring(a), tostring(gr)))
-		-- (playtest 2026-11-28 C45) the four blocks one width (the last took the rounding: 11 px beside 9), inside the block
-		local widths, inside = {}, true
-		for i = 1, 4 do
-			local s = ring and ring:FindFirstChild("Seg" .. i)
-			widths[i] = s and s.AbsoluteSize.X or -1
-			inside = inside and s ~= nil and s.AbsolutePosition.X >= ring.AbsolutePosition.X - 0.5
-				and s.AbsolutePosition.X + s.AbsoluteSize.X <= ring.AbsolutePosition.X + ring.AbsoluteSize.X + 0.5
-		end
-		T.check(widths[1] > 0 and widths[1] == widths[2] and widths[2] == widths[3] and widths[3] == widths[4] and inside,
-			"daily pip: the play bar's four blocks are one width, inside the button", table.concat(widths, " / "))
+		local n = edge()
+		T.check(btn:GetAttribute("Filled") == 6 and n.gold > n.rest and n.rest > 0 and n.dim == 0, "daily pip: six eighths of the edge are gold while the clock counts",
+			fmt("%s; gold %d, dim %d, rest %d", tostring(btn:GetAttribute("Filled")), n.gold, n.dim, n.rest))
 		local paused = H.base(now)
 		paused.Play.Active = false
 		H.fire(paused)
-		g, d, r, a = segs()
-		T.check(g == 0 and d == 3 and r == 1 and not a, "daily pip: paused, the filled blocks turn the gold lip (never faded)", fmt("gold %d, dim %d, rest %d, alpha %s", g, d, r, tostring(a)))
+		n = edge()
+		T.check(btn:GetAttribute("Filled") == 6 and n.gold == 0 and n.dim > n.rest, "daily pip: paused, they turn the gold lip", fmt("gold %d, dim %d, rest %d", n.gold, n.dim, n.rest))
 		-- the strips hide in a match: the button too
 		LocalPlayer:SetAttribute("InMatch", true)
 		KC.advance(0.3)
@@ -884,8 +862,11 @@ local function clientScenarios()
 		local bottom = hud and hud:GetAttribute("TopRightBottom") or 0
 		local chip = H.find(H.pg():FindFirstChild("NimbusBoosts"), "Chip_Cash")
 		local gui = H.pg():FindFirstChild("NimbusBoosts")
+		-- (hc-pcmenu: the moneys' own right edge, 12 u from the screen's: 18 px at 1080p; was a fixed 12 px)
+		local coin = H.find(hud, "Currency_Tokens")
+		local right = coin and coin.AbsolutePosition.X + coin.AbsoluteSize.X or -1
 		T.check(BB.Chips().Cash == true and H.shown(chip) and tostring(chip.Text) == "x2 Cash", "daily chips: OwnedPasses Cash2x -> the x2 Cash chip")
-		T.check(chip ~= nil and abs(chip.AbsolutePosition.Y - (bottom + 4)) <= 1 and abs(chip.AbsolutePosition.X + chip.AbsoluteSize.X - (gui.AbsoluteSize.X - 12)) <= 1,
+		T.check(chip ~= nil and abs(chip.AbsolutePosition.Y - (bottom + 4)) <= 1 and abs(chip.AbsolutePosition.X + chip.AbsoluteSize.X - right) <= 1,
 			"daily chips: right-aligned under the strips at TopRightBottom + 4",
 			chip and fmt("chip %d,%d %dx%d; TopRightBottom %s, gui %d", chip.AbsolutePosition.X, chip.AbsolutePosition.Y, chip.AbsoluteSize.X, chip.AbsoluteSize.Y, tostring(bottom), gui.AbsoluteSize.X) or "no chip")
 		T.check(chip ~= nil and chip.AbsoluteSize.Y == 24 and chip.AbsoluteSize.X >= 46, "daily chips: 46x24 at 1080p", chip and fmt("%dx%d", chip.AbsoluteSize.X, chip.AbsoluteSize.Y) or "")

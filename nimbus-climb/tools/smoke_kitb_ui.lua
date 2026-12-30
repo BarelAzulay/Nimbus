@@ -6875,7 +6875,9 @@ local function clientScenarios()
 				-- (hc-hud3, owner decision 89: the round Gift key's drawn disc; its tap square reaches 6 px further)
 				local disc = gift:GetAttribute("Round") and U8.rect(gift.Disc) or g
 				T.check(math.abs(disc.R - strips.R) <= 1.5, tag .. ": the gift's right edge is the strips' right edge", fmt("gift %s, strips %s", U8.show(g), U8.show(strips)))
-				T.check(g.Y >= strips.B + 2 and g.Y <= strips.B + 16, tag .. ": the gift sits a small gap under the last strip", fmt("gift %s, strips %s", U8.show(g), U8.show(strips)))
+				-- (hc-pcmenu, owner decision 92: a PC's key stands 14 u under them, its cap between: 21 px at 1080p)
+				local far = s[3] and 16 or 14 * math.max(1, math.floor(s[2] / 360) / 2)
+				T.check(g.Y >= strips.B + 2 and g.Y <= strips.B + far, tag .. ": the gift sits a small gap under the last strip", fmt("gift %s, strips %s", U8.show(g), U8.show(strips)))
 				local over = {}
 				for _, d in ipairs(hud:GetDescendants()) do
 					if d.Name:match("^Currency_") and d:IsA("GuiObject") and U8.shown(d) and U8.overlap(U8.rect(d), g) then
@@ -6885,7 +6887,8 @@ local function clientScenarios()
 				T.check(#over == 0, tag .. ": the gift covers no strip", table.concat(over, ", "))
 				T.check((tonumber(hud:GetAttribute("TopRightBottom")) or 0) >= g.B - 0.5, tag .. ": TopRightBottom (where the toasts start) is under the gift",
 					fmt("TopRightBottom %s, gift bottom %d", tostring(hud:GetAttribute("TopRightBottom")), g.B))
-				T.check(g.R - g.X >= 44 - 0.5 and g.B - g.Y >= 44 - 0.5, tag .. ": the gift is a thumb-sized target (44 px)", U8.show(g))
+				local least = s[3] and 44 or 32 -- (owner decision 92: a PC's click boxes are 32 px or more)
+				T.check(g.R - g.X >= least - 0.5 and g.B - g.Y >= least - 0.5, tag .. ": the gift is a big enough target (44 px for a thumb, 32 for a mouse)", U8.show(g))
 				-- the kit B block
 				local face = U8.faceOf(gift)
 				-- (hc-hud3, owner decision 89: a touch screen's round key wears the pink on its lip, and no word after the first visits)
@@ -16688,6 +16691,20 @@ local function clientScenarios()
 	U99.PHONES = { { 844, 390 }, { 800, 360 }, { 740, 360 }, { 667, 375 }, { 640, 360 }, { 932, 430 }, { 390, 844 } }
 	-- U8.at on a touch phone with the game's real RUN / DASH (MovementController builds them there: the client world boots as a
 	-- desktop, so it has none of its own), laid out for the size and measured by the HUD; they go again after fn
+	-- (hc-pcmenu) Roblox's thumbstick on the screen, so the menu is the phone's keys: this world booted with a keyboard, and
+	-- MenuController shows a PC's column, which no phone has, until it sees the stick. -> a function that takes it away again
+	function U99.stick()
+		local gui, frame, stick = Instance.new("ScreenGui"), Instance.new("Frame"), Instance.new("Frame")
+		gui.Name, frame.Name, stick.Name = "TouchGui", "TouchControlFrame", "DynamicThumbstickFrame"
+		frame.Size, stick.Size = UDim2.fromScale(1, 1), UDim2.fromOffset(110, 96)
+		stick.Parent, frame.Parent, gui.Parent = frame, gui, U8.pg()
+		LKC.advance(1)
+		return function()
+			gui:Destroy()
+			U7.client("Controllers/MenuController").ResetStickSeen()
+			LKC.advance(1)
+		end
+	end
 	function U99.atPhone(w, h, label, fn)
 		U8.at(w, h, true, label, function(tag)
 			local MC = U7.client("Controllers/MovementController")
@@ -18208,21 +18225,15 @@ local function clientScenarios()
 				Mock.Click(foldB)
 				LKC.advance(1)
 			end
-			local strip = root:FindFirstChild("QuestStrip", true)
-			local plus = strip and strip:FindFirstChild("QuestOpen")
-			T.check(strip and U8.shown(strip) and sameColor(strip.BackgroundColor3, Sign.Stone) and strip:FindFirstChild("SignEdge") ~= nil and strip:FindFirstChild("Lip") ~= nil
-				and plus ~= nil and sameColor(plus.BackgroundColor3, Sign.Tile) and plus:FindFirstChild("SignEdge") ~= nil and plus:FindFirstChild("Lip") ~= nil,
-				tag .. ": folded, the quest strip is a stone block in its wood edge, its + a stone tag")
-			local faces, odd = 0, {}
-			for _, d in ipairs(strip and strip:GetDescendants() or {}) do
-				if d:GetAttribute("Step") then
-					faces = faces + 1
-					if not (sameColor(d.BackgroundColor3, Sign.Grass) or sameColor(d.BackgroundColor3, Sign.Gold) or sameColor(d.BackgroundColor3, Sign.Well)) then
-						odd[#odd + 1] = d:GetFullName()
-					end
-				end
-			end
-			T.check(faces > 0 and #odd == 0, tag .. ": the strip's step cells wear the row's kit faces", table.concat(odd, ", "))
+			-- (hc-pcmenu, owner decision 92: folded, a PC's guide is the thin see-through line; its "+" a stone block in a wood edge;
+			-- hc_pcm_goal has its places)
+			local strip = root:FindFirstChild("QuestLine", true)
+			local plus = strip and strip:FindFirstChild("Plus")
+			local face = plus and plus:FindFirstChild("Px")
+			T.check(strip and U8.shown(strip) and strip:GetAttribute("Chip") == true and plus ~= nil and U8.shown(plus) and sameColor(plus.BackgroundColor3, Sign.Wood) and face ~= nil and sameColor(face.BackgroundColor3, Sign.Stone),
+				tag .. ": folded, the goal line with its + a stone block in a wood edge")
+			local done = strip and strip:FindFirstChild("Done")
+			T.check(done ~= nil and U8.shown(done) and sameColor(done.BackgroundColor3, Sign.Gold), tag .. ": its progress is gold")
 			T.check(#U94.roundOrGloss(root) == 0, tag .. ": the strip is square too", table.concat(U94.roundOrGloss(root), ", "))
 			U99.tutorialOff()
 		end)
@@ -18445,7 +18456,9 @@ local function clientScenarios()
 				total = total + 1
 			end
 		end
-		for _, s in ipairs(U8.SIZES) do
+		-- (hc-pcmenu, owner decision 92: a PC's folded guide is the thin line, hc_pcm_goal; the strip is left to the touch screens)
+		local stickOff = U99.stick()
+		for _, s in ipairs({ U8.SIZES[3], U8.SIZES[4] }) do
 			local run = s[3] and U99.atPhone or function(w, h, label, fn)
 				U8.at(w, h, false, label, fn)
 			end
@@ -18589,6 +18602,7 @@ local function clientScenarios()
 				U99.tutorialOff()
 			end)
 		end
+		stickOff()
 		-- (2026-11-28 playtest C17) a window over the guide: the Shop left 'Pick a B' of the folded strip showing, the Gifts
 		-- window and an NPC's dialog stacked on the open card, a phone's dungeon chip lay under the strip ('Door: tap Enter'
 		-- read 'Enter'); (C17 review) at 667 x 375 the Ring, Dungeon and Food Machine windows the steps send the player to lay
@@ -19005,9 +19019,10 @@ local function clientScenarios()
 				local arrow = pg and pg:FindFirstChild("Arrow")
 				local menu = U99.gui("NimbusMenu")
 				local tile = menu and menu:FindFirstChild("MenuButton_Pets", true)
-				local lip = tile and tile:FindFirstChild("Lip")
-				T.check(tile and U8.shown(tile) and sameColor(tile.BackgroundColor3, Sign.Gold) and lip and sameColor(lip.BackgroundColor3, Sign.GoldLip),
-					tag .. ": the pointed Pets tile wears the Selected look (the gold face, its gold lip)", tile and hex(tile.BackgroundColor3) or "no tile")
+				-- (hc-hud3 / hc-pcmenu, owner decisions 89 and 92: a round key; its face and lip are blocks of its disc)
+				local face, lip = tile and tile:FindFirstChild("Px", true), tile and tile:FindFirstChild("PxLip", true)
+				T.check(tile and U8.shown(tile) and face and sameColor(face.BackgroundColor3, Sign.Gold) and lip and sameColor(lip.BackgroundColor3, Sign.GoldLip),
+					tag .. ": the pointed Pets key wears the gold look (the gold face, its gold lip)", face and hex(face.BackgroundColor3) or "no key")
 				T.check(pg and pg:FindFirstChild("Ring", true) == nil and pg:FindFirstChild("Glow", true) == nil, tag .. ": no ring and no glow round the tile")
 				-- nothing the pointer draws lies over another shown menu tile (with its wood edge)
 				local over = {}
@@ -19064,13 +19079,14 @@ local function clientScenarios()
 				end
 				U99.tutorialOff()
 				LKC.advance(1.2)
-				T.check(tile and not sameColor(tile.BackgroundColor3, Sign.Gold), tag .. ": the tile's own look back once the step goes", tile and hex(tile.BackgroundColor3) or "")
+				T.check(face and not sameColor(face.BackgroundColor3, Sign.Gold), tag .. ": the key's own look back once the step goes", face and hex(face.BackgroundColor3) or "")
 			end)
 		end
 		-- (2026-11-28 playtest C51: at 640x360 the step-21 arrow to Home pointed up from inside the thumbstick's zone) on the
 		-- phones, with the game's real RUN / DASH, the arrow of step 5 (Pets) and step 21 (Home) lies over no thumb zone and
 		-- no touch button (no free side: the gold tile alone marks the button). "21 crowded": the shot's 2 x 2 grid (Stats
 		-- right of Home, Pets over it; the mock's column is one tile wide), stand-in tiles there, so only below or left is left
+		local stickOff = U99.stick()
 		for _, s in ipairs(U99.PHONES) do
 			U99.atPhone(s[1], s[2], "tutorial pointer touch", function(tag)
 				for _, step in ipairs({ 5, 21, "21 crowded" }) do
@@ -19128,6 +19144,7 @@ local function clientScenarios()
 				LKC.advance(1.2)
 			end)
 		end
+		stickOff()
 		LKC.flushErrors("tutorial_pointer_kitb")
 	end)
 

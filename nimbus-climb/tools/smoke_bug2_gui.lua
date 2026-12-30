@@ -2,12 +2,12 @@
 -- shift"). Loaded by tools/smoke.py in the client world and the phone world:
 --   client_bug2gui_layout (client, 1920x1080 + 1280x720 desktop) the menu is ONE slim column at the left edge,
 --                         vertically centred, top to bottom Pets, Index, Home, Stats (HUD cleanup: Shop / Travel /
---                         Settings are TopBarController's pill; no Items / Team tile), 56 px
---                         tiles at 1080p; the arrow tab (MenuColumn.Toggle) sits beside the last tile; the currencies are
---                         thin strips stacked top-right under Roblox's top bar, right-aligned; the vitals card sits
+--                         Settings are TopBarController's pill; no Items / Team tile), round keys (hc-pcmenu, owner decision
+--                         92: 54 px at 1080p), the fold key (MenuColumn.Toggle) under the last; the currencies are
+--                         thin chips stacked top-right under Roblox's top bar, right-aligned; the vitals card sits
 --                         bottom-centre on the screen's bottom edge (hc-hud2, decision 85), compact; the HUD publishes BottomLeftTop /
 --                         BottomCentreTop at the card and TopRightBottom under the strips; none of them overlap. The
---                         tab folds the column against the left edge (tiles hidden, only the tab at x 0, MenuCollapsed),
+--                         fold key puts the four away (only it stays, at Stats' place, MenuCollapsed),
 --                         the fold survives a relayout, the tab repeats a tile's red dot while folded, a second click
 --                         brings the column back and the Pets tile still opens the Pets window; a tutorial step that
 --                         points at a tile unfolds a folded column
@@ -99,6 +99,15 @@ function H.parts()
 	}
 end
 H.ORDER = { "Pets", "Index", "Spot", "Stats" }
+-- the shown arrow of the fold key (a RoundKey keeps the icons it has worn, one shown)
+function H.arrow(tab)
+	for _, d in ipairs(tab:FindFirstChild("Disc"):GetChildren()) do
+		if d:GetAttribute("PixelIcon") and d.Visible then
+			return d:GetAttribute("PixelIcon")
+		end
+	end
+	return nil
+end
 function H.tile(id)
 	local column = H.parts().Column
 	local e = column and (column:FindFirstChild("Entry_" .. id) or column:FindFirstChild("Gear_" .. id))
@@ -166,26 +175,23 @@ S.client_bug2gui_layout = guarded("client_bug2gui_layout", function()
 			end
 		end
 		T.check(oneColumn, label .. ": ONE column of four tiles, Pets .. Stats top to bottom")
-		local want = (W == 1920) and 56 or 44.8
+		-- (hc-pcmenu, owner decision 92: round keys, 36 u: 54 px at 1080p, 36 at 720p; were 56 / 44.8 px tiles)
+		local want = (W == 1920) and 54 or 36
 		local sizeOk = oneColumn
 		for _, r in ipairs(rects) do
-			sizeOk = sizeOk and math.abs((r.x1 - r.x0) - want) <= 2 and (r.x1 - r.x0) >= 44
+			sizeOk = sizeOk and r.x1 - r.x0 == want
 		end
-		T.check(sizeOk, label .. ": tiles are " .. want .. " px (>= 44)", rects[1] and string.format("%.1f px", rects[1].x1 - rects[1].x0) or "none")
+		T.check(sizeOk, label .. ": the keys are " .. want .. " px", rects[1] and string.format("%.1f px", rects[1].x1 - rects[1].x0) or "none")
 		local col = H.rect(p.Column)
-		local mid = inset + (Hh - inset) / 2
-		T.check(col.x0 >= 0 and col.x0 <= 16 and math.abs((col.y0 + col.y1) / 2 - mid) < 6, label .. ": the column hugs the left edge, vertically centred", H.fmt(col))
+		-- (its middle a little under the screen's, 20 u from the edge: the letters' caps stand between; hc_pcm_menu_places has the places)
+		T.check(col.x0 >= 0 and col.x0 <= 30 and math.abs((col.y0 + col.y1) / 2 - Hh * 0.567) < 6, label .. ": the column hugs the left edge, about the middle", H.fmt(col))
 		T.check(col.x1 - col.x0 <= 100, label .. ": ...and is slim (<= 100 px wide with its tab)", H.fmt(col))
-		-- 2. the arrow tab beside the last tile (Stats)
+		-- 2. the fold key under the last key (Stats)
 		local tab = H.rect(p.Tab)
-		local gear = rects[#H.ORDER]
-		T.check(H.shown(p.Tab) and gear ~= nil and tab.x0 >= gear.x1 and tab.y0 >= gear.y0 - 1 and tab.y1 <= gear.y1 + 1 and (tab.x1 - tab.x0) >= 16,
-			label .. ": the hide arrow tab sits right of the last tile", H.fmt(tab))
-		-- (LOOK-ui) the arrow is a PixelIcon ("left" out, "arrow" folded), its direction in the attribute Dir
-		local arrow = p.Tab:FindFirstChild("Arrow")
-		local icon = arrow and arrow:FindFirstChild("Icon")
-		T.check(arrow ~= nil and arrow:GetAttribute("Dir") == "<" and icon ~= nil and icon:GetAttribute("PixelIcon") == "left",
-			label .. ": ...pointing left (the pixel 'left' arrow) while the column is out", arrow and tostring(arrow:GetAttribute("Dir")) or "none")
+		local last = rects[#H.ORDER]
+		T.check(H.shown(p.Tab) and last ~= nil and tab.y0 >= last.y1 and tab.x0 >= last.x0 and tab.x1 <= last.x1 and (tab.x1 - tab.x0) >= 32,
+			label .. ": the fold key sits under the last key", H.fmt(tab))
+		T.check(H.arrow(p.Tab) == "left", label .. ": ...its arrow pointing left while the column is out", tostring(H.arrow(p.Tab)))
 		-- 3. the currencies: thin strips top-right under the top bar
 		local cur = H.rect(p.Currency)
 		local strips, stripOk = 0, true
@@ -196,7 +202,7 @@ S.client_bug2gui_layout = guarded("client_bug2gui_layout", function()
 				stripOk = stripOk and (r.y1 - r.y0) <= 36 and (r.x1 - r.x0) <= 180 and math.abs(r.x1 - cur.x1) < 1
 			end
 		end
-		T.check(strips == 3 and stripOk and cur.y0 >= inset - 0.5 and cur.x1 >= W - 16 and cur.y1 <= inset + 140,
+		T.check(strips == 3 and stripOk and cur.y0 >= inset - 0.5 and cur.x1 >= W - 18 and cur.y1 <= inset + 140, -- (hc-pcmenu: 12 u from the edge, 18 px at 1080p)
 			label .. ": three thin strips (<= 180 x 36 px) stacked top-right, right-aligned, under the top bar", H.fmt(cur))
 		-- 4. the vitals bottom-centre, compact ((hc-hud2, owner decision 85) on the screen's bottom edge, 4 px over it; was 78 + 8 px up)
 		local v = H.rect(p.Vitals)
@@ -235,45 +241,45 @@ S.client_bug2gui_layout = guarded("client_bug2gui_layout", function()
 	KC.advance(0.6)
 	T.check(MC.IsColumnCollapsed() == true and p.Menu:GetAttribute("MenuCollapsed") == true, "bug2gui fold: a click on the tab folds the column (MenuCollapsed)")
 	local tab = H.rect(p.Tab)
-	T.check(pets ~= nil and not H.shown(pets) and H.shown(p.Tab) and tab.x0 <= 1 and tab.x0 >= -1, "bug2gui fold: ...the tiles are gone, only the tab shows, flush with the left edge", H.fmt(tab))
-	local foldIcon = p.Tab.Arrow:FindFirstChild("Icon")
-	T.check(p.Tab.Arrow:GetAttribute("Dir") == ">" and foldIcon ~= nil and foldIcon:GetAttribute("PixelIcon") == "arrow",
-		"bug2gui fold: ...its arrow points right (the pixel 'arrow')", tostring(p.Tab.Arrow:GetAttribute("Dir")))
+	T.check(pets ~= nil and not H.shown(pets) and H.shown(p.Tab) and tab.x0 == 33, "bug2gui fold: ...the keys are gone, only the fold key shows, in the column's place", H.fmt(tab))
+	T.check(H.arrow(p.Tab) == "arrow", "bug2gui fold: ...its arrow points right", tostring(H.arrow(p.Tab)))
 	Mock.SetViewport(1280, 720)
 	KC.advance(0.8)
 	Mock.SetViewport(1920, 1080)
 	KC.advance(0.8)
+	p = H.parts() -- (hc-pcmenu: another screen size builds the keys again)
+	pets = H.tile("Pets")
 	tab = H.rect(p.Tab)
-	T.check(MC.IsColumnCollapsed() == true and not H.shown(pets) and tab.x0 <= 1, "bug2gui fold: the fold is remembered through a relayout (screen resize)", H.fmt(tab))
+	T.check(MC.IsColumnCollapsed() == true and not H.shown(pets) and tab.x0 == 33, "bug2gui fold: the fold is remembered through a relayout (screen resize)", H.fmt(tab))
 	local hud = p.Hud
 	local v = H.rect(p.Vitals)
 	T.check(math.abs((v.x0 + v.x1) / 2 - 960) < 4 and math.abs(v.y1 - (1080 - 4)) <= 1, "bug2gui fold: the vitals stay bottom-centre while folded", H.fmt(v))
-	-- the tab repeats a tile's red dot while folded
-	local dot = pets and pets:FindFirstChild("Badge", true)
-	local tabDot = p.Tab:FindFirstChild("Badge")
-	if T.check(dot ~= nil and tabDot ~= nil, "bug2gui fold: the Pets tile and the tab both have a badge dot") then
-		-- (earlier scenarios may have left a tile's dot on: clear them all first, put them back after)
-		local saved = {}
-		for _, id in ipairs(H.ORDER) do
-			local t = H.tile(id)
-			local d = t and t:FindFirstChild("Badge", true)
-			if d then
-				saved[d] = d.Visible
-				d.Visible = false
-			end
-		end
-		KC.advance(0.6)
-		T.check(not tabDot.Visible, "bug2gui fold: (no tile badge: no dot on the tab)")
-		dot.Visible = true
-		KC.advance(0.6)
-		T.check(tabDot.Visible, "bug2gui fold: a red dot on a tile (new pets) shows on the folded tab")
-		dot.Visible = false
-		KC.advance(0.6)
-		T.check(not tabDot.Visible, "bug2gui fold: ...and goes with it")
-		for d, was in pairs(saved) do
-			d.Visible = was
-		end
+	-- the fold key repeats a key's "!" while folded (hc-pcmenu: driven by what waits, the Index's rewards)
+	local Index, State = H.mod("IndexController"), require(Mock.GetPath(ROOTS.client .. "/State"))
+	local real = Index.ClaimableCount
+	local function dot()
+		local b = p.Tab:FindFirstChild("Badge")
+		return b ~= nil and H.shown(b)
 	end
+	local function waits(n)
+		Index.ClaimableCount = function()
+			return n
+		end
+		State.Changed:Fire()
+		KC.advance(0.6)
+	end
+	H.click = H.tile("Pets") -- (an earlier scenario may have left the "new pets" mark on: opening the window takes it off)
+	Mock.Click(H.click)
+	KC.advance(0.6)
+	H.closeAll()
+	waits(0)
+	T.check(not dot(), "bug2gui fold: (no key's '!': none on the fold key)")
+	waits(1)
+	T.check(dot(), "bug2gui fold: a key's '!' shows on the fold key")
+	waits(0)
+	T.check(not dot(), "bug2gui fold: ...and goes with it")
+	Index.ClaimableCount = real
+	State.Changed:Fire()
 	-- unfold with the tab: the tiles come back and still open their windows
 	Mock.Click(p.Tab)
 	KC.advance(0.6)
@@ -629,8 +635,8 @@ S.client_bug2gui_stickemu = guarded("client_bug2gui_stickemu", function()
 	local inset = Mock.TopInset or 58
 	pets = H.tile("Pets") -- (hc-hud3: the round key made way for the desktop's tile)
 	pr = pets and H.rect(pets)
-	T.check(pets ~= nil and H.shown(pets) and math.abs((col.y0 + col.y1) / 2 - (inset + (720 - inset) / 2)) < 6 and pr.x1 - pr.x0 <= 46,
-		"bug2gui emulator: a session that never saw the thumbstick has the desktop column (44.8 px tiles, vertically centred)", H.fmt(col))
+	T.check(pets ~= nil and H.shown(pets) and math.abs((col.y0 + col.y1) / 2 - 720 * 0.567) < 6 and pr.x1 - pr.x0 == 36 and pets:FindFirstChild("KeyTag") ~= nil,
+		"bug2gui emulator: a session that never saw the thumbstick has the PC's column (36 px keys with letters, about the middle)", H.fmt(col))
 	UIS.TouchEnabled, UIS.KeyboardEnabled = oldTouch, oldKeys
 	Mock.SetViewport(old[1], old[2])
 	KC.advance(1)

@@ -466,10 +466,11 @@ local function clientScenarios()
 		end
 		T.check(oneColumn, "p5tiles: one column (Pets, Index, Home, Stats) top to bottom")
 		local pets = btn("Pets")
-		T.check(pets and math.abs(pets.AbsoluteSize.X - 56) <= 2 and btn("Stats") and math.abs(btn("Stats").AbsoluteSize.X - 56) <= 2,
-			"p5tiles: tiles are 56 px on a 1080p screen (Stats too)", pets and tostring(pets.AbsoluteSize) or "")
-		local label = pets and pets:FindFirstChild("Label", true)
-		T.check(label and label.Text == "Pets", "p5tiles: ...with their labels")
+		-- (hc-pcmenu, owner decision 92: round keys, 36 u = 54 px at 1080p, with their letters; were 56 px stone tiles with labels)
+		T.check(pets and pets.AbsoluteSize.X == 54 and btn("Stats") and btn("Stats").AbsoluteSize.X == 54,
+			"p5tiles: the round keys are 54 px on a 1080p screen (Stats too)", pets and tostring(pets.AbsoluteSize) or "")
+		local cap = pets and pets:FindFirstChild("KeyTag")
+		T.check(cap and cap:GetAttribute("Text") == "P", "p5tiles: ...with their letters")
 		-- every window docked by the window rule, no backdrop
 		local Pets = moduleAt("client", "Controllers/PetsController")
 		for _, size in ipairs({ { 1920, 1080 }, { 390, 844 } }) do
