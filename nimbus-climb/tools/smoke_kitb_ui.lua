@@ -19255,7 +19255,12 @@ local function clientScenarios()
 				U99.npcGone()
 			end)
 		end
+		-- (hc-hud2) 375 x 667: the vitals bar on the bottom edge had let the card down onto RUN
+		local npcPhones = { { 375, 667 } }
 		for _, s in ipairs(U99.PHONES) do
+			npcPhones[#npcPhones + 1] = s
+		end
+		for _, s in ipairs(npcPhones) do
 			U99.atPhone(s[1], s[2], "npc phone", function(tag)
 				local root = U99.npc(1)
 				if T.check(root ~= nil and U8.shown(root), tag .. ": the NPC dialog opens") then

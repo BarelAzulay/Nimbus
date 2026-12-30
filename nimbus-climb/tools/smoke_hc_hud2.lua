@@ -544,7 +544,7 @@ end)
 --                      parts never on each other, every text whole and at the floor
 --   hc_h2_line_says    which chips each width shows; DASH! follows the battle's flag alone; all four bosses, enraged, with a share
 --                      of 100 %; a duel's 20-letter rival; the health number and blocks follow a hit
---   hc_h2_line_leave   Leave 50 px or more off the free band's end, 44 px to tap, two presses (the words in two rows, whole), disarmed
+--   hc_h2_line_leave   Leave 60 px or more off Roblox's "...", 44 px to tap, two presses (the words in two rows, whole), disarmed
 --                      after 3 s; none in a duel and a dungeon
 --   hc_h2_line_drop    no room in the band (a portrait phone, a wide phone with 250 px free): the line under it, nothing on it; back in
 --                      the band the moment there is room
@@ -552,6 +552,10 @@ end)
 --                      seconds, none on a PC, none for a spectator; they wait while the red sign shows
 --   hc_h2_line_out     the red sign under the line, between the fighter card and the list, words whole
 --   hc_h2_line_keeps   the pet card, the helpers, CHEER / BACK, the enemy list and the thumb keys stand where they did on 8fe44681
+--   hc_h2_line_sizes   the line (raid, dungeon, duel, ring; Leave asked too) at screens outside the six: 1440 and 2160 px tall PCs, a
+--                      small laptop, 414 x 896, 932 x 430; each chip's icon inside its chip
+--   hc_h2_line_turn    the screen turns while Leave is armed: the card stays under its parts in every mode
+--   hc_h2_dungeon_chip a wide phone's dungeon fight: the run's own chip leaves the band to the line
 --   hc_h2_line_watch   a spectator keeps the card under the band with its WATCHING tag (and none of the fighter's chips)
 ----------------------------------------------------------------------------------------------------
 local H2 = { Seq = 0 }
@@ -735,6 +739,20 @@ function H2.clean(tag)
 			end
 		end
 	end
+	for _, a in ipairs(list) do
+		local box = a[3]:FindFirstChild("LeadIcon")
+		if box and shown(box) then
+			for _, d in ipairs(box:GetDescendants()) do
+				if d:IsA("Frame") and d.BackgroundTransparency < 1 and shown(d) then
+					local i = rect(d)
+					if i.X < a[2].X - 0.75 or i.R > a[2].R + 0.75 or i.Y < a[2].Y - 0.75 or i.B > a[2].B + 0.75 then
+						bad[#bad + 1] = a[1] .. "'s icon " .. show(i) .. " sticks out of " .. show(a[2])
+						break
+					end
+				end
+			end
+		end
+	end
 	T.check(#bad == 0, tag .. ": the line's parts stand apart, inside it, their texts whole and at the floor", table.concat(bad, "; "))
 end
 function H2.pill()
@@ -768,6 +786,7 @@ S.hc_h2_line_place = guarded("hc_h2_line_place", function()
 				T.check(r.Y >= 3 and r.B <= 54, tag .. ": whole in Roblox's top band (58 px)", show(r))
 				T.check(r.X >= H2.pill() + 8 and r.R <= H2.freeEnd(s) + 0.5, tag .. ": between our pill and Roblox's '...'", fmt("%s, pill %d, free to %d", show(r), H2.pill(), H2.freeEnd(s)))
 				local cur = hudGui():FindFirstChild("Currency", true)
+				T.check(r.X - H2.pill() >= 12, tag .. ": 12 px or more of air to our pill's box", fmt("%.1f px", r.X - H2.pill()))
 				if cur and shown(cur) then
 					T.check(airOf(rect(cur), r) >= 6, tag .. ": clear of the wallet", show(rect(cur)) .. " vs " .. show(r))
 				end
@@ -778,7 +797,7 @@ S.hc_h2_line_place = guarded("hc_h2_line_place", function()
 					T.check(r.R >= H2.freeEnd(s) - 6 and r.X <= H2.pill() + 14, tag .. ": a phone's boss line takes the whole free band", show(r))
 				elseif not s[3] then
 					local off = math.abs((r.X + r.R) / 2 - s[1] / 2)
-					T.check(off <= 2 or math.abs(r.X - (H2.pill() + 12)) <= 2, tag .. ": a PC's line is centred, or starts at the pill", fmt("%.1f px off", off))
+					T.check(off <= 2 or math.abs(r.X - (H2.pill() + 22)) <= 2, tag .. ": a PC's line is centred, or starts at the pill", fmt("%.1f px off", off))
 				end
 				H2.clean(tag)
 			end)
@@ -803,6 +822,7 @@ S.hc_h2_line_says = guarded("hc_h2_line_says", function()
 			if wide then
 				T.check(n.Enraged and n.Enraged.Text == "Enraged" and n.Wave and n.Wave.Text == "Wave 2/2", tag .. ": a wide line says Enraged and the wave in words", H2.words(n.Enraged) .. H2.words(n.Wave))
 				T.check(n.Element ~= nil, tag .. ": ...and the element")
+				T.check(r.R - r.X < 520 or (n.Players and n.Players.Text == "3"), tag .. ": ...and the players from 520 px on", H2.words(n.Players))
 				T.check(n.Text.Text:find(" / ", 1, true) ~= nil, tag .. ": the health over its most", n.Text.Text)
 			else
 				T.check(n.Wave == nil and n.Players == nil and n.Enraged and n.Enraged.Text == "", tag .. ": a narrow line keeps to icons, no wave, no players", H2.words(n.Enraged))
@@ -836,6 +856,9 @@ S.hc_h2_line_says = guarded("hc_h2_line_says", function()
 				local got = H2.names()
 				T.check(got.BossName and got.BossName.Text == boss.name, tag .. ": " .. boss.name .. "'s whole name, angry, with a share of 100%", H2.words(got.BossName))
 				T.check(got.Enraged ~= nil and got.SharePill ~= nil, tag .. ": ...the skull and the share kept")
+				b.Send("Share", { Share = 0.18 })
+				KC.advance(0.3)
+				T.check(s[1] < s[2] or H2.names().Element ~= nil, tag .. ": ...and the element, at a share of 18%")
 				H2.clean(tag .. " " .. boss.name)
 			end
 			T.check(count >= 3, tag .. ": (setup) every boss", tostring(count))
@@ -844,6 +867,15 @@ S.hc_h2_line_says = guarded("hc_h2_line_says", function()
 			KC.advance(0.3)
 			H2.clean(tag .. " a 28-letter boss")
 			T.check((H2.names().BossName.Text):sub(1, 8) == "Thundero", tag .. ": a name too long keeps 8 letters or more", H2.names().BossName.Text)
+			-- Leave asks while the deadly attack comes: still 8 letters
+			B.lethalPending = true
+			Mock.Click(H2.part("LeaveButton"):FindFirstChild("LeaveHit"))
+			KC.advance(0.3)
+			H2.clean(tag .. " a 28-letter boss, DASH!, Leave asked")
+			local cut = H2.names()
+			T.check(cut.Enraged and cut.Enraged.Text == "DASH!" and cut.BossName.Text:sub(1, 8) == "Thundero", tag .. ": Leave asked under DASH!: the name keeps 8 letters", H2.words(cut.BossName) .. H2.words(cut.Enraged))
+			B.lethalPending = false
+			KC.advance(3.4)
 			-- a hit
 			boss.hp = boss.maxHp * 0.5
 			KC.advance(0.05)
@@ -887,7 +919,8 @@ S.hc_h2_line_leave = guarded("hc_h2_line_leave", function()
 					local r, top = rect(b), rect(H2.part("TopCard"))
 					T.check(r.X >= top.X and r.R <= top.R and r.Y >= top.Y and r.B <= top.B, tag .. ": on the line", show(r))
 					if top.B < 58 then
-						T.check(H2.freeEnd(s) - r.R >= 50, tag .. ": 50 px or more to the free band's end (Roblox's '...' starts past it)", fmt("%.1f px", H2.freeEnd(s) - r.R))
+						-- (Roblox's "..." starts 16 px past the free band's end)
+						T.check(H2.freeEnd(s) + 16 - r.R >= 60, tag .. ": 60 px or more to Roblox's '...'", fmt("%.1f px", H2.freeEnd(s) + 16 - r.R))
 					end
 					local pad = b:FindFirstChild("LeaveHit")
 					T.check(pad ~= nil and shown(pad) and pad.AbsoluteSize.X >= 43.9 and pad.AbsoluteSize.Y >= 43.9, tag .. ": 44 px to tap", pad and tostring(pad.AbsoluteSize) or "none")
@@ -1023,6 +1056,14 @@ S.hc_h2_line_news = guarded("hc_h2_line_news", function()
 					T.check(#got == 0, tag .. ": a PC's line says it, no toast", said(got))
 					return
 				end
+				if H2.part("TopCard").AbsoluteSize.X >= 470 then
+					-- (a wider phone's line says both in words)
+					B.enraged = true
+					KC.advance(4)
+					local n = H2.names()
+					T.check(#got == 0 and n.Wave and n.Wave.Text == "Wave 2/2" and n.Enraged and n.Enraged.Text == "Enraged", tag .. ": the line says the wave and the anger, no toast over the fight", said(got))
+					return
+				end
 				T.check(#got == 1 and got[1] == "Wave 2 of 2!", tag .. ": the wave", said(got))
 				-- the toast stands in the slot under the band, clear of the line, the fighter card and the list
 				local card = nil
@@ -1039,12 +1080,21 @@ S.hc_h2_line_news = guarded("hc_h2_line_news", function()
 					T.check(#bad == 0 and r.Y >= 58 and r.B <= 115, tag .. ": ...slim, right under the band, 4 px clear of everything", show(r) .. " vs " .. table.concat(bad, "; "))
 					local l = card:FindFirstChild("Text")
 					T.check(l ~= nil and l.Text == "Wave 2 of 2!", tag .. ": ...its words whole", H2.words(l))
+					local slot, w = rect(H2.part("NewsSlot")), shared("Theme").Measure(l.Text, "Toast", l.TextSize).X * scaleOf(l)
+					T.check(w <= l.AbsoluteSize.X + 0.5 and r.R - r.X <= w + 48, tag .. ": ...on a card as wide as they are", fmt("%.1f px of words, card %.1f", w, r.R - r.X))
+					T.check(math.abs((r.X + r.R) / 2 - (slot.X + slot.R) / 2) <= 1.5 and math.abs(r.X - math.floor(r.X + 0.5)) <= 0.02, tag .. ": ...in the middle of the slot, on whole px", show(r) .. " in " .. show(slot))
 				end
 				B.enraged = true
 				KC.advance(0.6)
 				T.check(#got == 1, tag .. ": the next one waits for it", said(got))
 				KC.advance(2.5)
 				T.check(#got == 2 and got[2] == "Enraged!", tag .. ": then the anger, once", said(got))
+				local skull = false
+				KC.advance(0.6)
+				for _, d in ipairs(pg():FindFirstChild("NimbusNotify"):GetDescendants()) do
+					skull = skull or (d:GetAttribute("PixelIcon") == "skull" and shown(d))
+				end
+				T.check(skull, tag .. ": ...with the line's own skull")
 				for _, u in ipairs(B.list) do
 					if u.owner == 78 then
 						u.owner = 77
@@ -1076,7 +1126,9 @@ end)
 
 ----------------------------------------------------------------------------------------------------
 S.hc_h2_line_out = guarded("hc_h2_line_out", function()
-	for _, s in ipairs(sizes(true)) do
+	local all = sizes(true)
+	all[#all + 1] = { 2560, 1440, false }
+	for _, s in ipairs(all) do
 		H2.fight(s, "line out", "Raid", { Full = true }, function(tag, b)
 			b.Send("Area", { BattleId = b.Id, Out = true, Left = 3 })
 			KC.advance(0.2)
@@ -1091,6 +1143,15 @@ S.hc_h2_line_out = guarded("hc_h2_line_out", function()
 			T.check(#bad == 0, tag .. ": 4 px clear of the fighter card and the list", show(r) .. " vs " .. table.concat(bad, "; "))
 			local w = SmokeCommon.RealWidth(sign.Text, sign.TextSize, sign.Font, true) * scaleOf(sign)
 			T.check(sign.Text == "BACK TO THE FIGHT! 3" and w <= r.R - r.X - 6 and sign.TextSize * scaleOf(sign) >= FLOOR - 0.05, tag .. ": its words whole", fmt("'%s' %.1f px in %.1f", sign.Text, w, r.R - r.X))
+			T.check((client("Controllers/NotifyController").IsHeld() == true) == s[3], tag .. ": a phone's toasts wait (they share the spot), a PC's go on")
+			local sub = sign:FindFirstChild("Sub")
+			if sub and shown(sub) and not s[3] then
+				local sr = rect(sub)
+				local half = sub.TextSize * scaleOf(sub) / 2
+				local pad = sign:FindFirstChildOfClass("UIPadding")
+				local words = r.Y + (pad and pad.PaddingTop.Offset or 0) * scaleOf(sign) + sign.TextSize * scaleOf(sign)
+				T.check((sr.Y + sr.B) / 2 - half >= words - 2, tag .. ": the second row under the first", fmt("%.1f vs %.1f", (sr.Y + sr.B) / 2 - half, words))
+			end
 			b.Send("Area", { BattleId = b.Id, Out = false })
 			KC.advance(0.2)
 			T.check(not shown(sign), tag .. ": back in, the sign goes")
@@ -1145,11 +1206,88 @@ S.hc_h2_line_watch = guarded("hc_h2_line_watch", function()
 			local share, leave, slot = H2.part("SharePill"), H2.part("LeaveButton"), H2.part("NewsSlot")
 			T.check(shown(H2.part("WatchTag")) and not (share and shown(share)) and not shown(leave), tag .. ": WATCHING, no share, no Leave")
 			T.check((top:GetAttribute("WatchDock") == true) == s[3], tag .. ": a phone's guide still yields to it (WatchDock)")
+			local n = H2.names()
+			local wave, text, bar = H2.part("Wave"), n.Text, H2.part("BossBar")
+			local pad = wave and wave:FindFirstChildOfClass("UIPadding")
+			T.check(wave and shown(wave) and pad and pad.PaddingLeft.Offset == 8 and pad.PaddingRight.Offset == 8, tag .. ": the wave's pill keeps the card's own insets after a fight's tighter ones",
+				pad and fmt("%d, %d", pad.PaddingLeft.Offset, pad.PaddingRight.Offset) or "no pill")
+			T.check(text and bar and text:IsDescendantOf(bar) and rect(text).Y >= rect(bar).Y - 0.5 and rect(text).B <= rect(bar).B + 0.5, tag .. ": the health number inside the card's bar", text and bar and show(rect(text)) .. " in " .. show(rect(bar)) or "none")
 			T.check(H2.part("Divider") ~= nil and shown(H2.part("Divider")), tag .. ": the number in its track behind the divider")
 			T.check(not (slot and shown(slot)), tag .. ": no fight strip slot")
 		end)
 	end
 	KC.flushErrors("hc_h2_line_watch")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_h2_line_sizes = guarded("hc_h2_line_sizes", function()
+	for _, s in ipairs({ { 2560, 1440, false }, { 3840, 2160, false }, { 1920, 1200, false }, { 1366, 768, false }, { 414, 896, true }, { 932, 430, true }, { 1024, 768, true } }) do
+		for _, mode in ipairs({ "Raid", "Dungeon", "Duel", "Ring" }) do
+			H2.fight(s, "line sizes " .. mode, mode, { Full = true }, function(tag, b)
+				b.Send("Share", { Share = 0.18 })
+				KC.advance(0.4)
+				local r = rect(H2.part("TopCard"))
+				T.check(r.B <= 55 or r.Y >= 58, tag .. ": in the 58 px band or under it", show(r))
+				local n = H2.names()
+				T.check(mode ~= "Raid" or s[3] or (n.Players and n.Players.Text == "3" and n.Element and n.Element.Text == "Storm"), tag .. ": a PC's line says the element and the players", H2.words(n.Element) .. H2.words(n.Players))
+				H2.clean(tag)
+				local hit = H2.part("LeaveButton"):FindFirstChild("LeaveHit")
+				if shown(H2.part("LeaveButton")) and hit then
+					Mock.Click(hit)
+					KC.advance(0.3)
+					H2.clean(tag .. ", Leave asked")
+				end
+			end)
+		end
+	end
+	KC.flushErrors("hc_h2_line_sizes")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_h2_line_turn = guarded("hc_h2_line_turn", function()
+	for _, mode in ipairs({ "Raid", "Ring", "Dungeon", "Duel" }) do
+		H2.fight(SMALL, "line turn " .. mode, mode, { Full = true }, function(tag)
+			for _, v in ipairs({ { 360, 640 }, { 844, 390 }, { 320, 568 }, { 640, 360 } }) do
+				local leave = H2.part("LeaveButton")
+				if shown(leave) and leave.Text == "Leave" then
+					Mock.Click(leave:FindFirstChild("LeaveHit"))
+					KC.advance(0.1)
+				end
+				Mock.TopbarInset = Rect.new(112, 0, v[1] - 72, 58)
+				Mock.SetViewport(v[1], v[2])
+				KC.advance(0.6)
+				local r = rect(H2.part("TopCard"))
+				T.check(r.R - r.X >= 120 and r.X >= 6 and r.R <= v[1] - 6, fmt("%s turned to %dx%d: the card is whole", tag, v[1], v[2]), show(r))
+				H2.clean(fmt("%s turned to %dx%d", tag, v[1], v[2]))
+			end
+		end)
+	end
+	KC.flushErrors("hc_h2_line_turn")
+end)
+
+----------------------------------------------------------------------------------------------------
+S.hc_h2_dungeon_chip = guarded("hc_h2_dungeon_chip", function()
+	for _, s in ipairs({ { 640, 360, true }, { 844, 390, true }, { 932, 430, true } }) do
+		H2.fight(s, "dungeon chip", "Dungeon", { Seconds = 0.5 }, function(tag)
+			KC.toClient("DungeonState", "Lobby", { Parties = {}, Mine = nil, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
+			KC.toClient("DungeonState", "Run", { RunId = "H2D", Floor = 3, Name = "Flooded Vaults", Element = "Water", Room = 2, RoomCount = 4, Wave = 1, Waves = 3,
+				State = "Fight", Members = { { UserId = lp.UserId, Name = lp.Name, Downed = false, Left = false } }, Joinable = true })
+			KC.advance(1)
+			local gui = pg():FindFirstChild("NimbusDungeonRun")
+			local chip = gui and gui:FindFirstChild("RunChip", true)
+			if T.check(chip ~= nil and shown(chip), tag .. ": (setup) the run's chip shows") then
+				local c, r = rect(chip), rect(H2.part("TopCard"))
+				T.check(c.Y >= 58 and airOf(c, r) >= 4, tag .. ": the band is the line's, the chip hangs under it", show(c) .. " vs " .. show(r))
+				local bad = H2.near(c, H2.others(), 0)
+				T.check(#bad == 0, tag .. ": ...on nothing of the fight's", show(c) .. " vs " .. table.concat(bad, "; "))
+			end
+			KC.toClient("DungeonState", "End", { Floor = 3, Name = "Flooded Vaults", Cleared = false, Reason = "Quit", Room = 2, Totals = { Cash = 0, Tokens = 0, Xp = 0, Gems = 0 } })
+			KC.advance(0.3)
+			KC.toClient("DungeonState", "Lobby", { Parties = {}, Mine = nil, Record = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 } })
+			KC.advance(1)
+		end)
+	end
+	KC.flushErrors("hc_h2_dungeon_chip")
 end)
 
 return S
