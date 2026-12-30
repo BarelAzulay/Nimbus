@@ -1304,8 +1304,10 @@ S.client_p5battle_mobile = guarded("client_p5battle_mobile", function()
 			end
 		end
 		H.phoneRun(BC, { { 390, 844 } }, "client_p5battle_mobile (three strips)", " (three strips)")
-		for attr, v in pairs(old) do
-			LocalPlayer:SetAttribute(attr, v)
+		for _, name in ipairs({ "Cash", "Gems", "Tokens" }) do -- (by name: a wallet that was not set before is a hole in `old`, and stayed)
+			if attrs[name] then
+				LocalPlayer:SetAttribute(attrs[name], old[attrs[name]])
+			end
 		end
 		H.step(3, 0.1)
 		H.narrowCardChecks(BC, "client_p5battle_mobile")

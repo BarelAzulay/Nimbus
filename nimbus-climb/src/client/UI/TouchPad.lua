@@ -105,12 +105,18 @@ local function look()
 	if not got or (S.View == viewKey(v) and same(got, S.Box)) then
 		return
 	end
+	-- (a fight's HUD asks ten times a second: a wait that already runs for this box goes on, it does not start anew)
+	if S.Want == viewKey(v) and same(got, S.WantBox) then
+		return
+	end
+	S.Want, S.WantBox = viewKey(v), got
 	S.Serial = (S.Serial or 0) + 1
 	local mine = S.Serial
 	task.delay(SETTLE, function()
 		if S.Serial ~= mine then
 			return
 		end
+		S.Want, S.WantBox = nil, nil
 		local now, view = read(viewport()), viewKey(viewport())
 		if not same(now, got) or held() then
 			look()
