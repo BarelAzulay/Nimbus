@@ -1000,8 +1000,8 @@ def u1_states(c, sizes):
                     bad.append("%s %.1f px%s%s" % (p, g, (" at " + fmt(b)) if b else "", (" (kit-b %.1f)" % was) if was is not None else ""))
             c.check("U1", not bad, "%s: the tutorial keeps %g px of ink off every HUD piece and the rings" % (what, c.BH.MIN_GAP), "; ".join(bad[:4]))
             # (hc-hud2, owner decision 85: the match card and the goal strip as today) in a match on a landscape phone the guide
-            # never stands under the match card as a second bar (844 x 390: the lower vitals card had opened a row for it)
-            if ":match" in scen and w > h and h <= 500:
+            # up to 394 px tall never stands under the match card as a second bar (844 x 390: the lower vitals card had opened a row for it)
+            if ":match" in scen and w > h and h <= 394:
                 t, m = nodes.get(U1_PANEL), nodes.get("NimbusHud.TopLeft.MatchPanel")
                 c.check("U1", bool(t) and bool(m) and (float(t["x"]) >= float(m["x"]) + float(m["w"]) or float(t["x"]) + float(t["w"]) <= float(m["x"])),
                         "%s: the guide stands beside the match card, not under it" % what, "guide %s, card %s" % (fmt(rect(t)) if t else None, fmt(rect(m)) if m else None))

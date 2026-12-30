@@ -306,6 +306,7 @@ local K = {
 	STRIP_CELL_H = 14,
 	STRIP_CHAPTER_GAP = 3,
 	STRIP_DOCK_GAP = 10,
+	MATCH_ROW = 37, -- (hc-hud2) screen px the phones' vitals card went down (its top edge)
 	-- (kit-b backlog items 7 / 8) a landscape chip's air off a HUD piece's box where STRIP_DOCK_GAP finds no spot (568 x 320
 	-- in a match: 59 px between the thumbstick and the panel), screen px: 4 px of ink past a touch key's 3 px edge
 	MIN_AIR = 7,
@@ -2057,10 +2058,11 @@ local function layout()
 			local dockPanel = K.STRIP_DOCK_GAP + K.SHADOW * k
 			top = hud.TopLeftBottom > 0 and (hud.TopLeftBottom + dockPanel) or edge
 			left = leftFor(top, h2)
-			-- (hc-hud2, owner decision 85: the match card and the goal strip as today) in a match on a landscape phone the guide stays
-			-- Nimbus' tile beside the match card: the lower vitals card had opened a row for the whole strip under it (844 x 390)
+			-- (hc-hud2, owner decision 85: the match card and the goal strip as today) in a match on a landscape phone the strip hangs
+			-- under the match card only where it did over the old, higher vitals card (932 x 430): the lower one had opened a row
+			-- for it at 844 x 390, where the guide is Nimbus' tile beside the card
 			local phoneMatch = UserInputService.TouchEnabled and area.X > area.Y and screenH <= 500 and inMatch()
-			if (top + h2 > bottomLimit or phoneMatch) and hud.TopLeftRight > 0 then
+			if top + h2 > bottomLimit - (phoneMatch and K.MATCH_ROW or 0) and hud.TopLeftRight > 0 then
 				top = edge
 				left = math.max(hud.TopLeftRight + dockPanel, leftFor(top, h2))
 			end
