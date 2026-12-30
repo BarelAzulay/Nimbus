@@ -796,7 +796,8 @@ S.hc_h2_line_place = guarded("hc_h2_line_place", function()
 					T.check(l[2].B <= 58, tag .. ": " .. l[1] .. " is in the band, not over the fight", show(l[2]))
 				end
 				if s[3] and (c[1] == "Raid" or (c[1] == "Dungeon" and not c[2].Plain)) then
-					T.check(r.R >= H2.freeEnd(s) - 6 and r.X <= H2.pill() + 14, tag .. ": a phone's boss line takes the whole free band", show(r))
+					-- (15: the 14 px gap ends on a whole design px, 14.4 beside hc-hud3's narrower buttons)
+					T.check(r.R >= H2.freeEnd(s) - 6 and r.X <= H2.pill() + 15, tag .. ": a phone's boss line takes the whole free band", show(r))
 				elseif not s[3] then
 					local off = math.abs((r.X + r.R) / 2 - s[1] / 2)
 					T.check(off <= 2 or math.abs(r.X - (H2.pill() + 22)) <= 2, tag .. ": a PC's line is centred, or starts at the pill", fmt("%.1f px off", off))
