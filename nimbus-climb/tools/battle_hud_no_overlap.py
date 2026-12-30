@@ -109,6 +109,7 @@ GROUPS = [
     ("FACE:{1}", r"^NimbusBattle\.RingKeys\.(Helper\d)\.Disc$"),
     ("CHEER", r"^NimbusBattle\.RingKeys\.Cheer\.Disc$"),
     ("BACK", r"^NimbusBattle\.RingKeys\.Retreat\.Disc$"),
+    ("FOOT", r"^NimbusBattle\.RingKeys\.FootLine$"),  # (hc-hud3) a touch screen's line at the foot, while it shows
     ("DASH", r"^MobileControls\.DashButton\.Disc$"),
     ("RUN", r"^MobileControls\.RunButton\.Disc$"),
     ("KEY:{1}", r"^NimbusBattle\.Root\.Commands\.(\w+Button)$"),
