@@ -1,0 +1,31 @@
+walk_A_home wallet:lobby 1920x1080 m home advance(14) 
+walk_B_home wallet:lobby 1920x1080 m home advance(14) workspace:SetAttribute("PcWalk","B") req("client/Controllers/PcWalkMock").Apply()
+walk_C_home wallet:lobby 1920x1080 m home advance(14) workspace:SetAttribute("PcWalk","C") req("client/Controllers/PcWalkMock").Apply()
+walk_A_goal tutorial:4:fold 1920x1080 m home  
+walk_B_goal tutorial:4:fold 1920x1080 m home  workspace:SetAttribute("PcWalk","B+words") req("client/Controllers/PcWalkMock").Apply()
+walk_C_goal tutorial:4:fold 1920x1080 m home  workspace:SetAttribute("PcWalk","C+words") req("client/Controllers/PcWalkMock").Apply()
+walk_A_obby match 1920x1080 m obby  
+walk_B_obby match 1920x1080 m obby  workspace:SetAttribute("PcWalk","B") req("client/Controllers/PcWalkMock").Apply()
+walk_C_obby match 1920x1080 m obby  workspace:SetAttribute("PcWalk","C") req("client/Controllers/PcWalkMock").Apply()
+walk_A_home wallet:lobby 1280x720 m home advance(14) 
+walk_B_home wallet:lobby 1280x720 m home advance(14) workspace:SetAttribute("PcWalk","B") req("client/Controllers/PcWalkMock").Apply()
+walk_C_home wallet:lobby 1280x720 m home advance(14) workspace:SetAttribute("PcWalk","C") req("client/Controllers/PcWalkMock").Apply()
+walk_A_goal tutorial:4:fold 1280x720 m home  
+walk_B_goal tutorial:4:fold 1280x720 m home  workspace:SetAttribute("PcWalk","B+words") req("client/Controllers/PcWalkMock").Apply()
+walk_C_goal tutorial:4:fold 1280x720 m home  workspace:SetAttribute("PcWalk","C+words") req("client/Controllers/PcWalkMock").Apply()
+walk_A_obby match 1280x720 m obby  
+walk_B_obby match 1280x720 m obby  workspace:SetAttribute("PcWalk","B") req("client/Controllers/PcWalkMock").Apply()
+walk_C_obby match 1280x720 m obby  workspace:SetAttribute("PcWalk","C") req("client/Controllers/PcWalkMock").Apply()
+walk_A_home wallet:lobby 2560x1440 m home advance(14) 
+walk_B_home wallet:lobby 2560x1440 m home advance(14) workspace:SetAttribute("PcWalk","B") req("client/Controllers/PcWalkMock").Apply()
+walk_A_goal tutorial:4:fold 2560x1440 m home  
+walk_B_goal tutorial:4:fold 2560x1440 m home  workspace:SetAttribute("PcWalk","B+words") req("client/Controllers/PcWalkMock").Apply()
+walk_A_obby match 2560x1440 m obby  
+walk_B_obby match 2560x1440 m obby  workspace:SetAttribute("PcWalk","B") req("client/Controllers/PcWalkMock").Apply()
+walk_Bletters_home wallet:lobby 1920x1080 m home advance(14) workspace:SetAttribute("PcWalk","B+letters") req("client/Controllers/PcWalkMock").Apply()
+walk_Bletters_goal tutorial:4:fold 1920x1080 m home  workspace:SetAttribute("PcWalk","B+letters+words") req("client/Controllers/PcWalkMock").Apply()
+walk_Bletters_goal tutorial:4:fold 1280x720 m home  workspace:SetAttribute("PcWalk","B+letters+words") req("client/Controllers/PcWalkMock").Apply()
+walk_Bfold_home wallet:lobby 1920x1080 m home advance(14) workspace:SetAttribute("PcWalk","B+fold") req("client/Controllers/PcWalkMock").Apply()
+walk_Cfold_home wallet:lobby 1920x1080 m home advance(14) workspace:SetAttribute("PcWalk","C+fold") req("client/Controllers/PcWalkMock").Apply()
+walk_Bstates_home wallet:lobby 1920x1080 m home advance(14) workspace:SetAttribute("PcWalk","B+states") req("client/Controllers/PcWalkMock").Apply()
+walk_Cstates_home wallet:lobby 1920x1080 m home advance(14) workspace:SetAttribute("PcWalk","C+states") req("client/Controllers/PcWalkMock").Apply()

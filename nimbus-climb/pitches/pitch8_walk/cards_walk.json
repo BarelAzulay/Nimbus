@@ -1,0 +1,1234 @@
+{
+ "about": "Pitch 8, topic 3 (owner words 90 and 91: 'then lets make them look good on pc too'). Drawn from the real client code with one switch on (branch hc-pcwalk, client/Controllers/PcWalkMock.lua). A mock-up, not the final build.",
+ "numbers": "screen_percent = how much of the whole screen our HUD covers; middle_percent = how much of the middle (the centre 60 % by 70 %); topic_parts_percent = only the menu, the money, Gift and the goal. A see-through part counts in full. Roblox's own buttons are not counted.",
+ "picture_notes": [
+  "Every picture is drawn at the screen's own pixels; the close-ups at twice the pixels.",
+  "The home is a real Roblox picture from before the buy plates on the ground were taken away.",
+  "The obby is a real Roblox picture of an older version, enlarged, so it is soft, and its dark signs look different in the game now.",
+  "Today's goal is drawn as the small strip. Until you fold it, Nimbus' big card is open there, which is bigger.",
+  "2560 x 1440 of today is really drawn here, not computed.",
+  "The new buttons are pictures: a click or a key does nothing yet. Numbers, words and grey buttons come from the running game code.",
+  "The keys P, B, H, M and G do not exist in the game yet; they were not tested against Roblox's own keys."
+ ],
+ "page_notes": [
+  "Use only pictures from img/walk_*.",
+  "Gemini was not asked yet (gemini_pick is null).",
+  "No reviewer has looked yet (reviewer_pick is null)."
+ ],
+ "gemini_pick": null,
+ "topics": [
+  {
+   "id": "walk",
+   "title": "The menu buttons on a PC when you walk",
+   "question": "Should the walking screen on a PC get the phone's round buttons too?",
+   "note": "The health card at the bottom, the bare Shop / Travel / Settings on top and the obby card are the same in A, B and C. The mouse is locked for every new PC player, so clicking a menu button takes L first, today and in B. Key letters are the way round that: they can be put on B's buttons too (see 'B with letters').",
+   "designer_pick": "B",
+   "reviewer_pick": null,
+   "gemini_pick": null,
+   "sheets": [
+    {
+     "file": "img/walk_sheet_menu_home_1920x1080.png",
+     "state": "home",
+     "state_words": "Walking in the home",
+     "size": "1920x1080"
+    },
+    {
+     "file": "img/walk_sheet_menu_home_1280x720.png",
+     "state": "home",
+     "state_words": "Walking in the home",
+     "size": "1280x720"
+    },
+    {
+     "file": "img/walk_sheet_menu_home_2560x1440.png",
+     "state": "home",
+     "state_words": "Walking in the home",
+     "size": "2560x1440"
+    },
+    {
+     "file": "img/walk_sheet_menu_goal_1920x1080.png",
+     "state": "goal",
+     "state_words": "Walking with a goal (a new player: the words show)",
+     "size": "1920x1080"
+    },
+    {
+     "file": "img/walk_sheet_menu_goal_1280x720.png",
+     "state": "goal",
+     "state_words": "Walking with a goal (a new player: the words show)",
+     "size": "1280x720"
+    },
+    {
+     "file": "img/walk_sheet_menu_goal_2560x1440.png",
+     "state": "goal",
+     "state_words": "Walking with a goal (a new player: the words show)",
+     "size": "2560x1440"
+    },
+    {
+     "file": "img/walk_sheet_menu_obby_1920x1080.png",
+     "state": "obby",
+     "state_words": "In an obby match",
+     "size": "1920x1080"
+    },
+    {
+     "file": "img/walk_sheet_menu_obby_1280x720.png",
+     "state": "obby",
+     "state_words": "In an obby match",
+     "size": "1280x720"
+    },
+    {
+     "file": "img/walk_sheet_menu_obby_2560x1440.png",
+     "state": "obby",
+     "state_words": "In an obby match",
+     "size": "2560x1440"
+    },
+    {
+     "file": "img/walk_sheet_letters_home_1920x1080.png",
+     "state": "home_letters",
+     "state_words": "B without and with C's key letters",
+     "size": "1920x1080"
+    },
+    {
+     "file": "img/walk_sheet_letters_goal_1920x1080.png",
+     "state": "goal_letters",
+     "state_words": "B without and with C's key letters",
+     "size": "1920x1080"
+    },
+    {
+     "file": "img/walk_sheet_letters_goal_1280x720.png",
+     "state": "goal_letters",
+     "state_words": "B without and with C's key letters",
+     "size": "1280x720"
+    }
+   ],
+   "options": [
+    {
+     "id": "A",
+     "name": "As today",
+     "line": "Four stone tiles with their words, the fold arrow, the stone money strip, the pink Gift tile and Nimbus' goal strip.",
+     "good": "Every button has its word, all the time.",
+     "you_lose": "Nothing.",
+     "risk": "Nothing breaks. But on a PC the walking screen keeps the old heavy stone tiles, while the phone and the fight have round see-through buttons: two looks in one game.",
+     "closeup": "img/walk_close_A.png",
+     "pictures": [
+      {
+       "file": "img/walk_A_home_1920x1080.png",
+       "state": "home",
+       "state_words": "Walking in the home",
+       "size": "1920x1080",
+       "screen_percent": 4.0,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.98,
+       "elements_px_screen_middle": {
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         19836,
+         0.96,
+         0.0
+        ],
+        "Gift": [
+         3844,
+         0.19,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.84,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.41,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_A_home_1280x720.png",
+       "state": "home",
+       "state_words": "Walking in the home",
+       "size": "1280x720",
+       "screen_percent": 6.0,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 2.73,
+       "elements_px_screen_middle": {
+        "name + health": [
+         21666,
+         2.35,
+         0.0
+        ],
+        "wallet": [
+         12006,
+         1.3,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.25,
+         0.0
+        ],
+        "menu tiles": [
+         10888,
+         1.18,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.92,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_A_home_2560x1440.png",
+       "state": "home",
+       "state_words": "Walking in the home",
+       "size": "2560x1440",
+       "screen_percent": 3.5,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.75,
+       "elements_px_screen_middle": {
+        "name + health": [
+         54500,
+         1.48,
+         0.0
+        ],
+        "wallet": [
+         31900,
+         0.87,
+         0.0
+        ],
+        "Gift": [
+         6084,
+         0.17,
+         0.0
+        ],
+        "menu tiles": [
+         26363,
+         0.72,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.23,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_A_goal_1920x1080.png",
+       "state": "goal",
+       "state_words": "Walking with a goal (a new player: the words show)",
+       "size": "1920x1080",
+       "screen_percent": 5.2,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 3.1,
+       "elements_px_screen_middle": {
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         6612,
+         0.32,
+         0.0
+        ],
+        "Gift": [
+         3844,
+         0.19,
+         0.0
+        ],
+        "menu tiles": [
+         17322,
+         0.84,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.41,
+         0.0
+        ],
+        "goal strip": [
+         36572,
+         1.76,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_A_goal_1280x720.png",
+       "state": "goal",
+       "state_words": "Walking with a goal (a new player: the words show)",
+       "size": "1280x720",
+       "screen_percent": 7.6,
+       "middle_percent": 0.7,
+       "topic_parts_percent": 4.38,
+       "elements_px_screen_middle": {
+        "name + health": [
+         21666,
+         2.35,
+         0.0
+        ],
+        "wallet": [
+         4002,
+         0.43,
+         0.0
+        ],
+        "Gift": [
+         2304,
+         0.25,
+         0.0
+        ],
+        "menu tiles": [
+         10888,
+         1.18,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.92,
+         0.0
+        ],
+        "goal strip": [
+         23140,
+         2.51,
+         0.71
+        ]
+       }
+      },
+      {
+       "file": "img/walk_A_goal_2560x1440.png",
+       "state": "goal",
+       "state_words": "Walking with a goal (a new player: the words show)",
+       "size": "2560x1440",
+       "screen_percent": 4.5,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 2.77,
+       "elements_px_screen_middle": {
+        "name + health": [
+         54500,
+         1.48,
+         0.0
+        ],
+        "wallet": [
+         11000,
+         0.3,
+         0.0
+        ],
+        "Gift": [
+         6084,
+         0.17,
+         0.0
+        ],
+        "menu tiles": [
+         26363,
+         0.72,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.23,
+         0.0
+        ],
+        "goal strip": [
+         58800,
+         1.6,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_A_obby_1920x1080.png",
+       "state": "obby",
+       "state_words": "In an obby match",
+       "size": "1920x1080",
+       "screen_percent": 8.8,
+       "middle_percent": 2.4,
+       "topic_parts_percent": 1.26,
+       "elements_px_screen_middle": {
+        "obby card": [
+         117180,
+         5.65,
+         2.41
+        ],
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         8968,
+         0.43,
+         0.0
+        ],
+        "menu tiles": [
+         17260,
+         0.83,
+         0.0
+        ],
+        "Shop pill": [
+         5684,
+         0.27,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_A_obby_1280x720.png",
+       "state": "obby",
+       "state_words": "In an obby match",
+       "size": "1280x720",
+       "screen_percent": 12.9,
+       "middle_percent": 6.6,
+       "topic_parts_percent": 1.76,
+       "elements_px_screen_middle": {
+        "obby card": [
+         75168,
+         8.16,
+         6.61
+        ],
+        "name + health": [
+         21666,
+         2.35,
+         0.0
+        ],
+        "wallet": [
+         5452,
+         0.59,
+         0.0
+        ],
+        "menu tiles": [
+         10728,
+         1.16,
+         0.0
+        ],
+        "Shop pill": [
+         5684,
+         0.62,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_A_obby_2560x1440.png",
+       "state": "obby",
+       "state_words": "In an obby match",
+       "size": "2560x1440",
+       "screen_percent": 7.7,
+       "middle_percent": 1.4,
+       "topic_parts_percent": 1.12,
+       "elements_px_screen_middle": {
+        "obby card": [
+         182925,
+         4.96,
+         1.41
+        ],
+        "name + health": [
+         54500,
+         1.48,
+         0.0
+        ],
+        "wallet": [
+         14850,
+         0.4,
+         0.0
+        ],
+        "menu tiles": [
+         26363,
+         0.72,
+         0.0
+        ],
+        "Shop pill": [
+         5684,
+         0.15,
+         0.0
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "B",
+     "name": "The phone's family, same places",
+     "line": "Four small round buttons where the tiles are today, and a small arrow that folds them. The money, Gift and the goal are light and see-through.",
+     "good": "One look on the phone and on the PC. Every button stays on its side of the screen. These parts cover a third to more than a half less than today. How a new player learns: the word stands beside every button until the tutorial is done, in the first 12 seconds of every visit, and each time the mouse is free (L, or an open window).",
+     "you_lose": "The words, most of the time. Nimbus' face on the goal strip (a small cloud instead), and its row of small blocks (one gold line instead).",
+     "risk": "An old player sees four pictures without words until he frees the mouse. In a small window the buttons are smaller than today (36 px against 45). As today, you press L first to click them; the picture 'B with letters' solves that.",
+     "closeup": "img/walk_close_B.png",
+     "pictures": [
+      {
+       "file": "img/walk_B_home_1920x1080.png",
+       "state": "home",
+       "state_words": "Walking in the home",
+       "size": "1920x1080",
+       "screen_percent": 3.3,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.22,
+       "elements_px_screen_middle": {
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         12366,
+         0.6,
+         0.0
+        ],
+        "Gift": [
+         1872,
+         0.09,
+         0.0
+        ],
+        "menu tiles": [
+         11088,
+         0.53,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.41,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_B_home_1280x720.png",
+       "state": "home",
+       "state_words": "Walking in the home",
+       "size": "1280x720",
+       "screen_percent": 4.5,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.22,
+       "elements_px_screen_middle": {
+        "name + health": [
+         21666,
+         2.35,
+         0.0
+        ],
+        "wallet": [
+         5496,
+         0.6,
+         0.0
+        ],
+        "Gift": [
+         832,
+         0.09,
+         0.0
+        ],
+        "menu tiles": [
+         4928,
+         0.53,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.92,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_B_home_2560x1440.png",
+       "state": "home",
+       "state_words": "Walking in the home",
+       "size": "2560x1440",
+       "screen_percent": 2.9,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.22,
+       "elements_px_screen_middle": {
+        "name + health": [
+         54500,
+         1.48,
+         0.0
+        ],
+        "wallet": [
+         21984,
+         0.6,
+         0.0
+        ],
+        "Gift": [
+         3328,
+         0.09,
+         0.0
+        ],
+        "menu tiles": [
+         19712,
+         0.53,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.23,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_B_goal_1920x1080.png",
+       "state": "goal",
+       "state_words": "Walking with a goal (a new player: the words show)",
+       "size": "1920x1080",
+       "screen_percent": 3.7,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.68,
+       "elements_px_screen_middle": {
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         4122,
+         0.2,
+         0.0
+        ],
+        "Gift": [
+         3492,
+         0.17,
+         0.0
+        ],
+        "menu tiles": [
+         18828,
+         0.91,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.41,
+         0.0
+        ],
+        "goal strip": [
+         8388,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_B_goal_1280x720.png",
+       "state": "goal",
+       "state_words": "Walking with a goal (a new player: the words show)",
+       "size": "1280x720",
+       "screen_percent": 5.1,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.79,
+       "elements_px_screen_middle": {
+        "name + health": [
+         21666,
+         2.35,
+         0.0
+        ],
+        "wallet": [
+         1832,
+         0.2,
+         0.0
+        ],
+        "Gift": [
+         1632,
+         0.18,
+         0.0
+        ],
+        "menu tiles": [
+         8848,
+         0.96,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.92,
+         0.0
+        ],
+        "goal strip": [
+         4208,
+         0.46,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_B_goal_2560x1440.png",
+       "state": "goal",
+       "state_words": "Walking with a goal (a new player: the words show)",
+       "size": "2560x1440",
+       "screen_percent": 3.4,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.68,
+       "elements_px_screen_middle": {
+        "name + health": [
+         54500,
+         1.48,
+         0.0
+        ],
+        "wallet": [
+         7328,
+         0.2,
+         0.0
+        ],
+        "Gift": [
+         6208,
+         0.17,
+         0.0
+        ],
+        "menu tiles": [
+         33472,
+         0.91,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.23,
+         0.0
+        ],
+        "goal strip": [
+         14912,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_B_obby_1920x1080.png",
+       "state": "obby",
+       "state_words": "In an obby match",
+       "size": "1920x1080",
+       "screen_percent": 8.3,
+       "middle_percent": 2.4,
+       "topic_parts_percent": 0.74,
+       "elements_px_screen_middle": {
+        "obby card": [
+         117180,
+         5.65,
+         2.41
+        ],
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         5211,
+         0.25,
+         0.0
+        ],
+        "menu tiles": [
+         10202,
+         0.49,
+         0.0
+        ],
+        "Shop pill": [
+         5684,
+         0.27,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_B_obby_1280x720.png",
+       "state": "obby",
+       "state_words": "In an obby match",
+       "size": "1280x720",
+       "screen_percent": 11.9,
+       "middle_percent": 6.6,
+       "topic_parts_percent": 0.75,
+       "elements_px_screen_middle": {
+        "obby card": [
+         75168,
+         8.16,
+         6.61
+        ],
+        "name + health": [
+         21666,
+         2.35,
+         0.0
+        ],
+        "wallet": [
+         2360,
+         0.26,
+         0.0
+        ],
+        "menu tiles": [
+         4524,
+         0.49,
+         0.0
+        ],
+        "Shop pill": [
+         5684,
+         0.62,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_B_obby_2560x1440.png",
+       "state": "obby",
+       "state_words": "In an obby match",
+       "size": "2560x1440",
+       "screen_percent": 7.3,
+       "middle_percent": 1.4,
+       "topic_parts_percent": 0.74,
+       "elements_px_screen_middle": {
+        "obby card": [
+         182925,
+         4.96,
+         1.41
+        ],
+        "name + health": [
+         54500,
+         1.48,
+         0.0
+        ],
+        "wallet": [
+         9264,
+         0.25,
+         0.0
+        ],
+        "menu tiles": [
+         18096,
+         0.49,
+         0.0
+        ],
+        "Shop pill": [
+         5684,
+         0.15,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_Bletters_home_1920x1080.png",
+       "state": "Bletters_home",
+       "state_words": "B with letters: C's keys on B's buttons",
+       "size": "1920x1080",
+       "screen_percent": 3.5,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.4,
+       "elements_px_screen_middle": {
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         12366,
+         0.6,
+         0.0
+        ],
+        "Gift": [
+         2619,
+         0.13,
+         0.0
+        ],
+        "menu tiles": [
+         14004,
+         0.68,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.41,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_Bletters_goal_1920x1080.png",
+       "state": "Bletters_goal",
+       "state_words": "B with letters: C's keys on B's buttons",
+       "size": "1920x1080",
+       "screen_percent": 3.9,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.86,
+       "elements_px_screen_middle": {
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         4122,
+         0.2,
+         0.0
+        ],
+        "Gift": [
+         4239,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         21744,
+         1.05,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.41,
+         0.0
+        ],
+        "goal strip": [
+         8388,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_Bletters_goal_1280x720.png",
+       "state": "Bletters_goal",
+       "state_words": "B with letters: C's keys on B's buttons",
+       "size": "1280x720",
+       "screen_percent": 5.2,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.97,
+       "elements_px_screen_middle": {
+        "name + health": [
+         21666,
+         2.35,
+         0.0
+        ],
+        "wallet": [
+         1832,
+         0.2,
+         0.0
+        ],
+        "Gift": [
+         1964,
+         0.21,
+         0.0
+        ],
+        "menu tiles": [
+         10144,
+         1.1,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.92,
+         0.0
+        ],
+        "goal strip": [
+         4208,
+         0.46,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_Bfold_home_1920x1080.png",
+       "state": "Bfold_home",
+       "state_words": "Folded: only the arrow stays",
+       "size": "1920x1080",
+       "screen_percent": 2.8,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 0.78,
+       "elements_px_screen_middle": {
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         12366,
+         0.6,
+         0.0
+        ],
+        "Gift": [
+         1872,
+         0.09,
+         0.0
+        ],
+        "menu tiles": [
+         1872,
+         0.09,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.41,
+         0.0
+        ]
+       }
+      }
+     ],
+     "closeup_letters": "img/walk_close_Bletters.png"
+    },
+    {
+     "id": "C",
+     "name": "One bar at the bottom, with key letters",
+     "line": "The four buttons stand in a row left of the health card, Gift right of it. Every button shows the key to press: P, B, H, M and G.",
+     "good": "You open a window with one key and never free the mouse. The left and the right edge are empty. How a new player learns: the letter is always there; the word stands over the button on the first visits.",
+     "you_lose": "The places you know from the phone and from today. The free bottom edge. In a fight the bar goes away (today the tiles stay on a PC).",
+     "risk": "The five keys do not exist in the game yet: they are new code and need your yes. B for Index (book) and M for Stats are not easy to guess. In a small window the bottom gets full.",
+     "closeup": "img/walk_close_C.png",
+     "pictures": [
+      {
+       "file": "img/walk_C_home_1920x1080.png",
+       "state": "home",
+       "state_words": "Walking in the home",
+       "size": "1920x1080",
+       "screen_percent": 3.5,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.43,
+       "elements_px_screen_middle": {
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         12366,
+         0.6,
+         0.0
+        ],
+        "Gift": [
+         2718,
+         0.13,
+         0.0
+        ],
+        "menu tiles": [
+         14580,
+         0.7,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.41,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_C_home_1280x720.png",
+       "state": "home",
+       "state_words": "Walking in the home",
+       "size": "1280x720",
+       "screen_percent": 4.7,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.43,
+       "elements_px_screen_middle": {
+        "name + health": [
+         21666,
+         2.35,
+         0.0
+        ],
+        "wallet": [
+         5496,
+         0.6,
+         0.0
+        ],
+        "Gift": [
+         1208,
+         0.13,
+         0.0
+        ],
+        "menu tiles": [
+         6480,
+         0.7,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.92,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_C_goal_1920x1080.png",
+       "state": "goal",
+       "state_words": "Walking with a goal (a new player: the words show)",
+       "size": "1920x1080",
+       "screen_percent": 3.9,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.82,
+       "elements_px_screen_middle": {
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         4122,
+         0.2,
+         0.0
+        ],
+        "Gift": [
+         4098,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         21180,
+         1.02,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.41,
+         0.0
+        ],
+        "goal strip": [
+         8388,
+         0.4,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_C_goal_1280x720.png",
+       "state": "goal",
+       "state_words": "Walking with a goal (a new player: the words show)",
+       "size": "1280x720",
+       "screen_percent": 5.2,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 1.94,
+       "elements_px_screen_middle": {
+        "name + health": [
+         21666,
+         2.35,
+         0.0
+        ],
+        "wallet": [
+         1832,
+         0.2,
+         0.0
+        ],
+        "Gift": [
+         1888,
+         0.2,
+         0.0
+        ],
+        "menu tiles": [
+         9920,
+         1.08,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.92,
+         0.0
+        ],
+        "goal strip": [
+         4208,
+         0.46,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_C_obby_1920x1080.png",
+       "state": "obby",
+       "state_words": "In an obby match",
+       "size": "1920x1080",
+       "screen_percent": 8.5,
+       "middle_percent": 2.4,
+       "topic_parts_percent": 0.91,
+       "elements_px_screen_middle": {
+        "obby card": [
+         117180,
+         5.65,
+         2.41
+        ],
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         5211,
+         0.25,
+         0.0
+        ],
+        "menu tiles": [
+         13699,
+         0.66,
+         0.0
+        ],
+        "Shop pill": [
+         5684,
+         0.27,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_C_obby_1280x720.png",
+       "state": "obby",
+       "state_words": "In an obby match",
+       "size": "1280x720",
+       "screen_percent": 12.0,
+       "middle_percent": 6.6,
+       "topic_parts_percent": 0.92,
+       "elements_px_screen_middle": {
+        "obby card": [
+         75168,
+         8.16,
+         6.61
+        ],
+        "name + health": [
+         21666,
+         2.35,
+         0.0
+        ],
+        "wallet": [
+         2360,
+         0.26,
+         0.0
+        ],
+        "menu tiles": [
+         6080,
+         0.66,
+         0.0
+        ],
+        "Shop pill": [
+         5684,
+         0.62,
+         0.0
+        ]
+       }
+      },
+      {
+       "file": "img/walk_Cfold_home_1920x1080.png",
+       "state": "Cfold_home",
+       "state_words": "Folded: only the arrow and Gift stay",
+       "size": "1920x1080",
+       "screen_percent": 2.9,
+       "middle_percent": 0.0,
+       "topic_parts_percent": 0.82,
+       "elements_px_screen_middle": {
+        "name + health": [
+         34102,
+         1.64,
+         0.0
+        ],
+        "wallet": [
+         12366,
+         0.6,
+         0.0
+        ],
+        "Gift": [
+         2718,
+         0.13,
+         0.0
+        ],
+        "menu tiles": [
+         1872,
+         0.09,
+         0.0
+        ],
+        "Shop pill": [
+         8468,
+         0.41,
+         0.0
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
