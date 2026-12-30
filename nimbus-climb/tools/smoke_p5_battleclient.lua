@@ -391,34 +391,30 @@ S.client_p5hud_fighter = guarded("client_p5hud_fighter", function()
 	local b = BC.GetBattle()
 	local team = d:team()
 	T.check(b and b.Fighter and b.FighterId == team.Fighter, "p5 hud: Start.Team names my fighter", b and tostring(b.FighterId) or "nil")
-	T.check(BC.IsHudVisible() and H.shown(H.find("Root.Team.Fighter")), "p5 hud: the fighter card shows while fighting")
-	local f = d:unit(team.Fighter)
-	local card = H.find("Root.Team.Fighter")
-	T.check(H.hasText(card, f.name), "p5 hud: the card names the fighter", f.name)
-	T.check(H.hasText(card, "Lv " .. tostring(f.level)), "p5 hud: the Lv pill", "Lv " .. tostring(f.level))
-	T.check(H.hasText(card, "ENERGY "), "p5 hud: the ENERGY line")
-	local nameLbl = H.find("Root.Team.Fighter.Body.PetName")
+	-- (hc-pc, owner decision 92: a PC has no pet card, no helper portraits and no stone keys either. My pet's health and hearts are
+	-- over its head, its energy rises in SPECIAL, the helpers are two round keys; smoke_hc_pcfight.lua holds places and looks. The
+	-- name, the level, the ENERGY number and the buff's name are no longer on the screen in a fight: the owner was told)
+	T.check(BC.IsHudVisible() and H.find("Root.Team.Fighter") == nil, "p5 hud: the battle HUD shows while fighting, with no fighter card")
 	local Theme = H.moduleAt("shared", "Theme")
-	T.check(nameLbl and Theme and nameLbl.Font == Theme.Fonts.Heading and (nameLbl:GetAttribute("BaseText") or nameLbl.TextSize) == 26, "p5 hud: the name is the Heading role at 26 (design px)")
-	-- (LOOK-ui2) HP and ENERGY are rows of ten kit blocks (SignKit.FitBlocks); the HP number sits beside the row, never on it:
-	-- row + 8 px + number = the card's 320 px line
-	local hp = H.find("Root.Team.Fighter.Body.Hp")
-	local hpText = H.find("Root.Team.Fighter.Body.HpText")
-	local hpRow = H.find("Root.Team.Fighter.Body.Hp.Blocks")
-	T.check(hp and hpText and hp.Size.Y.Offset == 22 and hp.Size.X.Offset + 8 + hpText.Size.X.Offset == 320 and hpText.Position.X.Offset >= hp.Position.X.Offset + hp.Size.X.Offset,
-		"p5 hud: HP row 22 px tall, its number beside it on the 320 px line", hp and hpText and (hp.Size.X.Offset .. "x" .. hp.Size.Y.Offset .. " + " .. hpText.Size.X.Offset) or "nil")
-	T.check(hpRow and hpRow:GetAttribute("Count") == 10 and hpRow:FindFirstChild("Block10") ~= nil, "p5 hud: the HP row is ten kit blocks", hpRow and tostring(hpRow:GetAttribute("Count")) or "nil")
-	local en = H.find("Root.Team.Fighter.Body.Energy")
-	T.check(en and hp and en.Size.X.Offset == hp.Size.X.Offset and en.Size.Y.Offset == 14 and H.find("Root.Team.Fighter.Body.Energy.Blocks") ~= nil,
-		"p5 hud: ENERGY a 14 px block row as long as the HP row", en and (en.Size.X.Offset .. "x" .. en.Size.Y.Offset) or "nil")
+	local SIGN = Theme.Sign
+	local function plate()
+		local u = BC.GetUnit(team.Fighter)
+		return u and u.Card and u.Card.Gui
+	end
+	local g = plate()
+	T.check(g and g.Enabled and g:FindFirstChild("Hearts") and g:FindFirstChild("Bar") and g.Hearts.Visible and g.Bar.Visible, "p5 hud: my fighter's plate has the hearts and the health")
+	if not (g and g:FindFirstChild("Hearts") and g:FindFirstChild("Bar")) then
+		return
+	end
 	-- hearts = lives (from the fighter's snapshot record)
 	local function litHearts()
 		local n = 0
 		for i = 1, 3 do
-			local h = H.find("Root.Team.Fighter.Body.Lives.Heart" .. i)
-			if h and h.TextTransparency == 0 then
-				n = n + 1
+			local red = false
+			for _, c in ipairs(g.Hearts["Heart" .. i]:GetChildren()) do
+				red = red or (c:IsA("GuiObject") and not c:GetAttribute("Ring") and c.BackgroundColor3 == SIGN.Red)
 			end
+			n = n + (red and 1 or 0)
 		end
 		return n
 	end
@@ -446,85 +442,71 @@ S.client_p5hud_fighter = guarded("client_p5hud_fighter", function()
 	T.eq(litHearts(), 2, "p5 hud: the hearts follow the snapshot's lives (2)")
 	d:step(30)
 	H.step(3, 1 / 30)
-	-- HP writes only on change + the loss trail
-	local stats0 = BC.GetStats()
+	-- the plate writes only on change; the blocks a hit took flash for a moment
+	local writes0 = BC.GetUnit(team.Fighter).Writes
 	H.step(30, 1 / 60) -- frames without snapshots
-	T.eq(BC.GetStats().HpWrites, stats0.HpWrites, "p5 hud: no HP write on frames without a new value")
+	T.eq(BC.GetUnit(team.Fighter).Writes, writes0, "p5 hud: no write on frames without a new value")
+	local function blocks(color)
+		local n = 0
+		for i = 1, 10 do
+			local c = g.Bar:FindFirstChild("Block" .. i)
+			n = n + ((c and c.Visible and c.BackgroundColor3 == color) and 1 or 0)
+		end
+		return n
+	end
 	local simF = d:unit(team.Fighter)
 	simF.hp = simF.hp * 0.55
 	d:step(30)
 	H.step(2, 1 / 60)
-	-- (LOOK-ui2) the loss trail: the blocks the hit took stay red (Sign.Red on its lip) for ~0.4 s, then go stone
-	T.check(BC.GetStats().HpWrites > stats0.HpWrites, "p5 hud: a loss writes the HP once it arrives")
-	local function trailRed()
-		local n = 0
-		for i = 1, 10 do
-			local face = hpRow and hpRow:FindFirstChild("Block" .. i) and hpRow["Block" .. i]:FindFirstChild("Face")
-			if face and face.BackgroundColor3 == Theme.Sign.Red then
-				n = n + 1
-			end
-		end
-		return n
-	end
-	T.check((hp:GetAttribute("Trail") or 0) > 0 and trailRed() == hp:GetAttribute("Trail"), "p5 hud: the blocks the hit took stay red right after a loss",
-		tostring(hp:GetAttribute("Trail")) .. " trail, " .. trailRed() .. " red")
+	T.check(BC.GetUnit(team.Fighter).Writes > writes0 and blocks(SIGN.Red) > 0, "p5 hud: a loss writes once it arrives, the blocks the hit took flash red", tostring(blocks(SIGN.Red)))
 	H.step(40, 1 / 60)
-	T.check((hp:GetAttribute("Trail") or 0) == 0 and trailRed() == 0, "p5 hud: ... and go stone within ~0.4 s", tostring(hp:GetAttribute("Trail")))
-	local frac = simF.hp / simF.maxHp
-	local want = math.max(1, math.ceil(frac * 10 - 1e-6))
-	T.check(hpRow and hpRow:GetAttribute("Filled") == want and hp:GetAttribute("Lit") == want, "p5 hud: HP blocks lit = ceil(hp / maxHp x 10)",
-		hpRow and (tostring(hpRow:GetAttribute("Filled")) .. " vs " .. want) or "nil")
-	-- energy
+	local want = math.max(1, math.ceil(simF.hp / simF.maxHp * 10 - 1e-6))
+	T.check(blocks(SIGN.Red) == 0 and blocks(SIGN.Grass) == want, "p5 hud: ... for ~0.4 s; blocks lit = ceil(hp / maxHp x 10)", blocks(SIGN.Grass) .. " vs " .. want)
+	-- energy: the gold fill of SPECIAL
+	local special = H.find("RingKeys.SpecialButton")
+	simF.meter = 0
+	d:step(30)
+	H.step(4, 0.05)
+	local e0 = special and special:GetAttribute("Meter") or -1
 	simF.meter = 60
 	d:step(30)
-	H.step(2, 1 / 30)
-	local okE, lblE = H.hasText(card, "ENERGY ")
-	local shownE = lblE and tonumber(tostring(lblE.Text):match("ENERGY (%d+)/100"))
-	T.check(okE and shownE and shownE >= 60 and shownE <= 62, "p5 hud: ENERGY 60/100 from the snapshot (+ the meter's own gain)", lblE and lblE.Text or "nil")
-	-- helpers: portraits, Lv, buff names, rings from the Buff event
+	H.step(4, 0.05)
+	local e1 = special and special:GetAttribute("Meter") or -1
+	T.check(special and H.shown(special) and e1 > e0 and e1 >= 0.5 * (special.AbsoluteSize.Y - 12), "p5 hud: SPECIAL fills with the energy from the snapshot", tostring(e0) .. " -> " .. tostring(e1))
+	-- helpers: their round keys, the wait from the Buff event
 	local bench = team.Bench
 	T.eq(#bench, 2, "p5 hud: two helpers on the bench")
-	local ok1 = H.shown(H.find("Root.Team.Helpers.Helper1")) and H.shown(H.find("Root.Team.Helpers.Helper2"))
-	T.check(ok1, "p5 hud: two helper portraits under the card")
+	local k1, k2 = H.find("RingKeys.Helper1"), H.find("RingKeys.Helper2")
+	T.check(H.shown(k1) and H.shown(k2), "p5 hud: two helper keys")
 	local h1 = d:unit(bench[1])
-	T.check(H.hasText(H.find("Root.Team.Helpers.Helper1"), "Lv " .. tostring(h1.level)), "p5 hud: a portrait shows its Lv")
-	local buffName = h1.buffDef and string.upper(h1.buffDef.Name) or "?"
-	T.check(H.hasText(H.find("Root.Team.Helpers.Helper1"), buffName), "p5 hud: a portrait shows its buff name", buffName)
-	T.check(H.find("Root.Team.Helpers.Helper1.Disc.Portrait.View") ~= nil, "p5 hud: the portrait is a ViewportFrame picture")
-	local vf = H.find("Root.Team.Helpers.Helper1.Disc.Portrait.View")
+	local vf = H.find("RingKeys.Helper1.Disc.View")
 	local built = 0
 	for _, c in ipairs(vf and vf:GetChildren() or {}) do
 		if c:IsA("Model") then
 			built = built + 1
 		end
 	end
-	T.check(built == 1 and vf.CurrentCamera ~= nil, "p5 hud: ... a Low PetBuilder model framed by its own camera", built .. " models")
-	local face = H.find("Root.Team.Helpers.Helper1.Disc.Portrait")
+	T.check(built == 1 and vf.CurrentCamera ~= nil, "p5 hud: a helper's key has its picture: a Low PetBuilder model framed by its own camera", built .. " models")
 	local idx = #Mock.RemoteLog
-	Mock.Click(face) -- a tap = the buff
+	Mock.Click(k1) -- a tap = the buff
 	local cmds = H.commands(idx)
-	T.check(#cmds == 1 and cmds[1].action == "Buff" and cmds[1].arg == h1.slot, "p5 hud: tapping a portrait sends its Buff (its team slot)", #cmds > 0 and (tostring(cmds[1].action) .. " " .. tostring(cmds[1].arg)) or "none")
+	T.check(#cmds == 1 and cmds[1].action == "Buff" and cmds[1].arg == h1.slot, "p5 hud: a click on a helper's key sends its Buff (its team slot)", #cmds > 0 and (tostring(cmds[1].action) .. " " .. tostring(cmds[1].arg)) or "none")
 	d:run(0.4, 30)
 	b = BC.GetBattle()
 	local left = b.Cooldowns.Buff[h1.slot] or 0
-	T.check(left > 8 and left <= 15.1, "p5 hud: the Buff event starts that helper's cooldown ring", H.fmt(left) .. " s")
+	T.check(left > 8 and left <= 15.1, "p5 hud: the Buff event starts that helper's wait", H.fmt(left) .. " s")
 	T.check(b.Pending.Buff == nil, "p5 hud: ... and confirms the prediction")
 	H.step(4, 0.1)
-	local count = H.find("Root.Team.Helpers.Helper1.Disc.Portrait.Count")
-	T.check(count and H.shown(count) and tonumber(count.Text) ~= nil, "p5 hud: the portrait counts its cooldown down", count and count.Text or "nil")
-	-- (LOOK-ui2: was a round two-half gradient pie) the buff's cooldown is four kit blocks under the square tile, lit as it
-	-- comes back
-	local cd = H.find("Root.Team.Helpers.Helper1.Cooldown")
-	T.check(cd and cd:GetAttribute("Count") == 4 and (cd:GetAttribute("Filled") or 4) < 4 and H.find("Root.Team.Helpers.Helper1.Disc.Ring") == nil,
-		"p5 hud: the buff cooldown is a 4-block row, not lit while cooling (no pie ring)", cd and tostring(cd:GetAttribute("Filled")) or "nil")
-	-- KO greys the portrait (white-box: the helper goes down)
+	local count = H.find("RingKeys.Helper1.Disc.Count")
+	T.check(count and H.shown(count) and tonumber(count.Text) ~= nil and (k1:GetAttribute("Lit") or 8) < 8, "p5 hud: the key counts it down, its edge fills up again", count and count.Text or "nil")
+	-- KO (white-box: the helper goes down)
 	local h2 = d:unit(bench[2])
 	h2.hp = 0
 	h2.alive = false
 	h2.state = 5
 	d:step(30)
 	H.step(4, 0.1)
-	T.check(H.shown(H.find("Root.Team.Helpers.Helper2.Disc.Portrait.KO")), "p5 hud: a downed helper's portrait is greyed with KO")
+	T.check(k2:GetAttribute("Look") == "ko" and H.hasText(k2, "KO"), "p5 hud: a downed helper's key says KO")
 	H.cleanup(BC, d)
 	-- a late joiner gets the running cooldowns from Start.Team.Cooldowns (Buff keyed by slot STRINGS)
 	local d2 = H.dungeon(2, false, { Team = { Cooldowns = { Element = 5, Dash = 0, Swap = 8, Buff = { ["2"] = 6, ["3"] = 0 } } } })
@@ -532,7 +514,7 @@ S.client_p5hud_fighter = guarded("client_p5hud_fighter", function()
 	b = BC.GetBattle()
 	T.check(b and abs((b.Cooldowns.Element or 0) - 4.8) < 0.5 and abs((b.Cooldowns.Buff[2] or 0) - 5.8) < 0.5 and abs((b.Cooldowns.Swap or 0) - 7.8) < 0.5,
 		"p5 hud: late-join cooldowns from Start.Team (Element 5, Swap 8, Buff['2'] 6)", b and (H.fmt(b.Cooldowns.Element) .. " / " .. H.fmt(b.Cooldowns.Swap) .. " / " .. H.fmt(b.Cooldowns.Buff[2])) or "nil")
-	local elementCount = H.find("Root.Commands.ElementButton.Face.Count")
+	local elementCount = H.find("RingKeys.ElementButton.Disc.Count")
 	T.check(elementCount and H.shown(elementCount) and tonumber(elementCount.Text) ~= nil and tonumber(elementCount.Text) >= 4, "p5 hud: the ELEMENT button counts the cooldown down", elementCount and elementCount.Text or "nil")
 	H.cleanup(BC, d2)
 	T.check(H.warnings(out0) == nil and #Mock.Errors == err0, "p5 hud: no BattleController errors or warnings", tostring(H.warnings(out0)))
@@ -554,36 +536,34 @@ S.client_p5hud_enemies = guarded("client_p5hud_enemies", function()
 	end
 	H.begin(d)
 	local ids = d:enemyIds()
-	local rows = 0
-	for i = 1, 8 do
-		if H.shown(H.find("Root.Enemies.Row" .. i)) then
-			rows = rows + 1
-		end
+	-- (hc-pc, owner decision 92 B: the stone rows are small round dots; smoke_hc_pcfight.lua holds their places and looks)
+	local function dot(id)
+		return H.find("Enemies.Dot" .. tostring(id))
 	end
-	T.eq(rows, #ids, "p5 enemies: one row per living enemy")
-	local row1 = H.find("Root.Enemies.Row1")
-	T.check(row1 and row1.Size.X.Offset == 300 and row1.Size.Y.Offset == 44, "p5 enemies: rows are 300 x 44 (design px)", row1 and (row1.Size.X.Offset .. "x" .. row1.Size.Y.Offset) or "nil")
-	T.check(H.find("Root.Enemies.Row1.Hp") ~= nil and H.find("Root.Enemies.Row1.Element") ~= nil and H.find("Root.Enemies.Row1.Icon") ~= nil, "p5 enemies: icon disc, element stripe, HP bar")
+	local function dots()
+		local n = 0
+		for _, c in ipairs(H.find("Enemies"):GetChildren()) do
+			n = n + ((c.Name:match("^Dot") and H.shown(c)) and 1 or 0)
+		end
+		return n
+	end
+	T.eq(dots(), #ids, "p5 enemies: one dot per living enemy")
+	local all = true
+	for _, id in ipairs(ids) do
+		all = all and H.shown(dot(id)) and dot(id):FindFirstChild("Fill") ~= nil and dot(id):FindFirstChild("Disc") ~= nil
+	end
+	T.check(all, "p5 enemies: a disc and its health bar each")
 	local u3 = d:unit(ids[3])
-	T.check(H.hasText(H.find("Root.Enemies"), u3.name), "p5 enemies: the rows name the enemies", u3.name)
-	-- lock: clicking the third row locks it; it moves first with the bracket + TARGET
-	local third = nil
-	for i = 1, 8 do
-		local r = H.find("Root.Enemies.Row" .. i)
-		if r and H.shown(r) and H.hasText(r, u3.name) then
-			third = r
-		end
-	end
+	-- lock: a click on the third dot; it is gold with its name under it, no dot moves
+	local place = dot(ids[3]).AbsolutePosition.X
 	local idx = #Mock.RemoteLog
-	if third then
-		Mock.Click(third)
-	end
+	Mock.Click(dot(ids[3]))
 	local cmds = H.commands(idx)
-	T.check(#cmds == 1 and cmds[1].action == "Target" and cmds[1].arg == ids[3], "p5 enemies: clicking a row locks it (Target id)", #cmds > 0 and tostring(cmds[1].arg) or "none")
+	T.check(#cmds == 1 and cmds[1].action == "Target" and cmds[1].arg == ids[3], "p5 enemies: clicking a dot locks it (Target id)", #cmds > 0 and tostring(cmds[1].arg) or "none")
 	d:run(0.4, 30)
 	T.eq(BC.GetBattle().Lock, ids[3], "p5 enemies: the Order echo keeps the lock")
-	row1 = H.find("Root.Enemies.Row1")
-	T.check(row1 and H.hasText(row1, u3.name) and H.shown(H.find("Root.Enemies.Row1.Bracket")) and H.shown(H.find("Root.Enemies.Row1.Target")), "p5 enemies: the LOCKED row comes first with the gold bracket + TARGET")
+	T.check(dot(ids[3]):GetAttribute("Lit") == 8 and H.shown(dot(ids[3]).Arrow) and H.hasText(H.find("Enemies.TargetName"), u3.name), "p5 enemies: the LOCKED dot has the gold edge, the arrow and its name", u3.name)
+	T.eq(dot(ids[3]).AbsolutePosition.X, place, "p5 enemies: ... and stays on its place")
 	-- the boss bar (a mini-boss room): top centre under the Roblox bar, never over the screen centre
 	local boss = H.find("Root.TopCard.BossBar")
 	T.check(H.shown(boss), "p5 enemies: a mini-boss room shows the boss bar")
@@ -592,26 +572,17 @@ S.client_p5hud_enemies = guarded("client_p5hud_enemies", function()
 		local vp = Mock.Viewport
 		T.check(r.y1 < vp.Y * 0.3 and not (r.x0 <= vp.X / 2 and vp.X / 2 <= r.x1 and r.y0 <= vp.Y / 2 and vp.Y / 2 <= r.y1), "p5 enemies: the boss bar sits at the top, not in the centre", H.rectText(r))
 	end
-	-- the wind-up "!": a Windup event flashes the attacker's row icon until the hit
+	-- the wind-up "!": a Windup event turns the attacker's dot red until the hit
 	local who = ids[1]
 	KC.toClient("BattleState", "Events", { { type = "Windup", unit = who, target = d:team().Fighter, at = d.sim:Time() + 0.45 } }, d.id)
-	d:step(30)
-	d:step(30)
-	local alertRow = nil
-	for i = 1, 8 do
-		local r = H.find("Root.Enemies.Row" .. i)
-		if r and H.shown(r) and H.hasText(r, d:unit(who).name) then
-			alertRow = r
-		end
-	end
-	T.check(alertRow and H.shown(alertRow:FindFirstChild("Icon") and alertRow.Icon:FindFirstChild("Alert")), "p5 enemies: a winding enemy's row flashes '!'")
-	local offOnce = false
-	for _ = 1, 20 do
+	local alert, offOnce = false, false
+	for _ = 1, 22 do
 		d:step(30)
-		if alertRow and not H.shown(alertRow.Icon.Alert) then
-			offOnce = true
-		end
+		local on = dot(who) and dot(who):GetAttribute("Look") == "alert"
+		offOnce = offOnce or (alert and not on)
+		alert = alert or on
 	end
+	T.check(alert, "p5 enemies: a winding enemy's dot turns red with its '!'")
 	T.check(offOnce, "p5 enemies: ... and stops after the hit")
 	H.cleanup(BC, d)
 	-- server order (dungeon fixes A): "Start" carries no enemies, the wave comes in a Wave event after it
@@ -620,12 +591,7 @@ S.client_p5hud_enemies = guarded("client_p5hud_enemies", function()
 		H.begin(so)
 		so:run(1.6, 30) -- (the arrival: the models pop in after the flash)
 		local soIds = so:enemyIds()
-		local soRows = 0
-		for i = 1, 8 do
-			if H.shown(H.find("Root.Enemies.Row" .. i)) then
-				soRows = soRows + 1
-			end
-		end
+		local soRows = dots()
 		local drawn = 0
 		for _, id in ipairs(soIds) do
 			local gu = BC.GetUnit(id)
@@ -633,11 +599,11 @@ S.client_p5hud_enemies = guarded("client_p5hud_enemies", function()
 				drawn = drawn + 1
 			end
 		end
-		T.check(#soIds == 3 and soRows == 3 and drawn == 3, "p5 enemies: server order: the Wave event's enemies get their rows and models",
-			#soIds .. " enemies, " .. soRows .. " rows, " .. drawn .. " drawn")
+		T.check(#soIds == 3 and soRows == 3 and drawn == 3, "p5 enemies: server order: the Wave event's enemies get their dots and models",
+			#soIds .. " enemies, " .. soRows .. " dots, " .. drawn .. " drawn")
 		H.cleanup(BC, so)
 	end
-	-- max 8 rows + "+n more"
+	-- at most 8 places: 7 dots and "+n"
 	local wave = {}
 	for i = 1, 10 do
 		local t = H.team(1, (i - 1) % 6, 3)[1]
@@ -648,14 +614,8 @@ S.client_p5hud_enemies = guarded("client_p5hud_enemies", function()
 	local big = H.driver({ Mode = "Dungeon", Teams = { { Owner = LocalPlayer.UserId, Side = 1, Pets = H.team(3, 0, 40) } }, Wave = wave, Dungeon = { Floor = 1, Room = 1 } })
 	if T.check(big ~= nil, "p5 enemies: a 10-enemy room") then
 		H.begin(big)
-		local shownRows = 0
-		for i = 1, 12 do
-			if H.shown(H.find("Root.Enemies.Row" .. i)) then
-				shownRows = shownRows + 1
-			end
-		end
-		T.eq(shownRows, 8, "p5 enemies: at most 8 rows")
-		T.check(H.hasText(H.find("Root.Enemies"), "+2 more"), "p5 enemies: ... and '+2 more'")
+		T.eq(dots(), 7, "p5 enemies: at most 8 places: 7 dots")
+		T.check(H.hasText(H.find("Enemies.More"), "+3"), "p5 enemies: ... and '+3'")
 		H.cleanup(BC, big)
 	end
 	T.check(H.warnings(out0) == nil and #Mock.Errors == err0, "p5 enemies: no BattleController errors or warnings", tostring(H.warnings(out0)))
@@ -823,14 +783,14 @@ S.client_p5input = guarded("client_p5input", function()
 	b = BC.GetBattle()
 	T.check(b.Pending.Element == nil and b.Cooldowns.Element > 5, "p5 input: the Element event confirms the prediction")
 	-- a refused press while the ring runs is held back locally (no traffic) and shakes the button
-	local btn = H.find("Root.Commands.ElementButton")
+	local btn = H.find("RingKeys.ElementButton")
 	local shakes0 = btn and (btn:GetAttribute("Shakes") or 0) or 0
 	idx = #Mock.RemoteLog
 	Mock.TriggerAction("NimbusBattleElement", "Begin", Mock.NewInput("E", "Keyboard", "Begin"))
 	T.check(#H.commands(idx) == 0 and btn and (btn:GetAttribute("Shakes") or 0) > shakes0, "p5 input: E during the cooldown is not sent and shakes ELEMENT")
 	-- a rejected Order (owner-only) puts the predicted ring back and shakes the button
 	H.step(10, 0.05)
-	local dashBtn = H.find("Root.Commands.DashButton")
+	local dashBtn = H.find("RingKeys.DashButton")
 	local dShakes = dashBtn and (dashBtn:GetAttribute("Shakes") or 0) or 0
 	d.noForward = true
 	T.check(BC.Command("Dash") == true and BC.GetBattle().Pending.Dash == true and BC.GetBattle().Cooldowns.Dash > 2, "p5 input: DASH predicted")
@@ -1174,9 +1134,11 @@ function H.phoneChecks(BC, label)
 	local scale = H.find("Root.ReadScale")
 	local f = scale and scale.Scale or 1
 	local tiny = nil
+	local scaled = H.find("Root")
 	for _, t in ipairs(H.texts(H.gui())) do
-		if t.TextSize * f < 13.99 then
-			tiny = t:GetFullName() .. " " .. H.fmt(t.TextSize * f)
+		local px = t.TextSize * (t:IsDescendantOf(scaled) and f or 1) -- (hc-pc: the round keys and the dots stand under no scale)
+		if px < 13.99 then
+			tiny = t:GetFullName() .. " " .. H.fmt(px)
 		end
 	end
 	T.check(tiny == nil, label .. ": every battle text >= 14 px on the screen", tostring(tiny))
@@ -1184,7 +1146,7 @@ function H.phoneChecks(BC, label)
 	T.check(b and b.MenuHidden == true, label .. ": the menu column is hidden while fighting")
 	-- no HUD part over another GUI's button (RUN, menu, hotbar, vitals...)
 	local mine = {}
-	for _, path in ipairs({ "Root.Team.Fighter", "Root.Team.Helpers", "Root.Enemies", "Root.TopCard", "RingKeys.ElementButton", "RingKeys.DashButton", "RingKeys.Helper1", "RingKeys.Helper2", "RingKeys.Cheer" }) do
+	for _, path in ipairs({ "Root.Team.Fighter", "Root.Team.Helpers", "Enemies", "Root.TopCard", "RingKeys.ElementButton", "RingKeys.DashButton", "RingKeys.Helper1", "RingKeys.Helper2", "RingKeys.Cheer" }) do
 		local o = H.find(path)
 		if o and H.shown(o) then
 			mine[#mine + 1] = { path, H.rect(o) }
@@ -1255,28 +1217,25 @@ function H.narrowCardChecks(BC, scenario)
 	if T.check(d ~= nil, scenario .. ": driver (Cash pills top right)") then
 		H.begin(d)
 		d:run(0.8, 30)
-		local card = H.find("Root.Team.Fighter")
-		local energy = card and card:FindFirstChild("EnergyText", true)
-		local lives = card and card:FindFirstChild("Lives", true)
-		local cardW = card and card.AbsoluteSize.X or 0
-		T.check(card ~= nil and energy ~= nil and lives ~= nil, scenario .. ": the fighter card with its energy caption and hearts")
-		if energy and lives then
-			local er, lr = H.rect(energy), H.rect(lives)
-			-- (a generous glyph estimate: 0.6 of the on-screen text size per character)
-			local scale = (energy.AbsoluteSize.X > 0 and energy.Size.X.Offset > 0) and (energy.AbsoluteSize.X / energy.Size.X.Offset) or 1
-			local textW = #energy.Text * energy.TextSize * scale * 0.6
-			T.check(not H.overlap(er, lr), scenario .. ": the energy caption's label ends before the lives hearts", H.rectText(er) .. " vs " .. H.rectText(lr))
-			T.check(textW <= (er.x1 - er.x0) + 0.5, scenario .. ": '" .. energy.Text .. "' fits its label (no run under the hearts)",
-				string.format("text ~%.1f px, label %.1f px, card %.1f px", textW, er.x1 - er.x0, cardW))
-			T.check(energy.Text:find("%d+/%d+") ~= nil, scenario .. ": the caption still shows the energy count", energy.Text)
-		end
+		-- (hc-pc, owner decision 92: no fighter card on a PC either) a small PC window keeps the corner ring on the screen, and the
+		-- enemies' dots under the pills
 		local pg = LocalPlayer:FindFirstChild("PlayerGui")
 		local cur = pg and pg:FindFirstChild("NimbusHud") and pg.NimbusHud:FindFirstChild("Currency", true)
-		-- (the case under test: the pills top right and the card narrowed to stay left of them)
 		local curR = cur and H.rect(cur)
-		T.check(curR ~= nil and cur:IsDescendantOf(pg.NimbusHud:FindFirstChild("TopRight") or pg) and card ~= nil and H.rect(card).x1 <= curR.x0 + 1,
-			scenario .. ": the currency pills sit top right and the fighter card narrows beside them",
-			string.format("card %.1f px, pills %s", cardW, curR and H.rectText(curR) or "nil"))
+		T.check(H.find("Root.Team.Fighter") == nil or not H.shown(H.find("Root.Team.Fighter")), scenario .. ": no fighter card")
+		local en = H.find("Enemies")
+		local er = en and H.shown(en) and H.rect(en)
+		T.check(curR ~= nil and er and cur:IsDescendantOf(pg.NimbusHud:FindFirstChild("TopRight") or pg) and er.y0 >= curR.y1, scenario .. ": the currency pills sit top right, the enemies' dots under them",
+			string.format("dots %s, pills %s", er and H.rectText(er) or "nil", curR and H.rectText(curR) or "nil"))
+		local bad = {}
+		for _, name in ipairs({ "SpecialButton", "ElementButton", "DashButton", "TargetButton", "Helper1", "Helper2", "Cheer" }) do
+			local k = H.find("RingKeys." .. name)
+			local r = k and H.shown(k) and H.rect(k)
+			if not r or r.x0 < 0 or r.x1 > 390 or (er and H.overlap(r, er)) then
+				bad[#bad + 1] = name .. " " .. (r and H.rectText(r) or "missing")
+			end
+		end
+		T.check(#bad == 0, scenario .. ": the corner ring is whole on it, off the dots", table.concat(bad, "; "))
 		H.cleanup(BC, d)
 	end
 	UIS.TouchEnabled, UIS.KeyboardEnabled = oldTouch, oldKeys
@@ -1338,16 +1297,17 @@ S.client_p5battle_short = guarded("client_p5battle_short", function()
 	local out0, err0 = #Mock.Output, #Mock.Errors
 	local function parts()
 		local out = {}
-		for _, path in ipairs({ "Root.TopCard", "Root.Team.Fighter", "Root.Team.Helpers.Helper1", "Root.Team.Helpers.Helper2", "Root.Cheer", "Root.Retreat", "Root.Enemies.More" }) do
+		for _, path in ipairs({ "Root.TopCard", "Root.Team.Fighter", "Root.Team.Helpers.Helper1", "Root.Team.Helpers.Helper2", "Root.Cheer", "Root.Retreat" }) do
 			local o = H.find(path)
 			if o and H.shown(o) and o.AbsoluteSize.X > 2 then
 				out[#out + 1] = { path, H.rect(o) }
 			end
 		end
-		local en = H.find("Root.Enemies")
-		for _, row in ipairs(en and en:GetChildren() or {}) do
-			if row:IsA("GuiObject") and row.Name ~= "More" and H.shown(row) and row.AbsoluteSize.X > 2 then
-				out[#out + 1] = { "Root.Enemies." .. row.Name, H.rect(row) }
+		-- (hc-pc, owner decision 92 B) the enemies' dots, the target's name, "+n"
+		local en = H.find("Enemies")
+		for _, row in ipairs(en and H.shown(en) and en:GetChildren() or {}) do
+			if row:IsA("GuiObject") and H.shown(row) and row.AbsoluteSize.X > 2 then
+				out[#out + 1] = { "Enemies." .. row.Name, H.rect(row) }
 			end
 		end
 		-- the HUD's currency strips (under the strip on a portrait phone: a raid's two pill rows put them on DASH)
@@ -1412,15 +1372,15 @@ S.client_p5battle_short = guarded("client_p5battle_short", function()
 						T.check(not (wave and H.shown(wave)) and facts.Wave == "Wave 2/2", tag .. "a narrow line has no wave chip; the wave its news tells is the minion wave", tostring(facts.Wave))
 					end
 					local list = parts()
-					local en = H.find("Root.Enemies")
+					local en = H.find("Enemies")
 					local rows = 0
 					for _, p in ipairs(list) do
-						if p[1]:find("^Root%.Enemies%.") and p[1] ~= "Root.Enemies.More" then
+						if p[1]:find("^Enemies%.Dot") then
 							rows = rows + 1
 						end
 					end
 					if case[1] ~= "raid" then
-						T.check(rows >= 1, tag .. "the enemy list keeps a row", tostring(en and H.shown(en)))
+						T.check(rows >= 1, tag .. "an enemy has its dot", tostring(en and H.shown(en)))
 					end
 					local bad = {}
 					-- (hc-hud3, owner decision 89: a touch screen's round keys; the helpers' Swap keys went, a face is held to swap)
@@ -1441,7 +1401,7 @@ S.client_p5battle_short = guarded("client_p5battle_short", function()
 					for i, a in ipairs(list) do
 						for j = i + 1, #list do
 							local b = list[j]
-							local nested = a[1]:find("^Root%.Enemies") and b[1]:find("^Root%.Enemies")
+							local nested = a[1]:find("^Enemies") and b[1]:find("^Enemies")
 							if not nested and H.overlap(a[2], b[2]) then
 								bad[#bad + 1] = a[1] .. " " .. H.rectText(a[2]) .. " on " .. b[1] .. " " .. H.rectText(b[2])
 							end

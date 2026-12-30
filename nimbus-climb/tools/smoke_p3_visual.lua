@@ -505,7 +505,7 @@ local function clientScenarios()
 						modes[card.Mode] = true
 						local thin = card.Gui:FindFirstChild("Thin")
 						local fc = thin and thin.Fill.BackgroundColor3
-						if card.Mode == "Arrow" or (fc and ((u.side == 1 and fc.G > fc.R) or (u.side ~= 1 and fc.R > fc.G))) then
+						if card.Mode == "Mine" or (fc and ((u.side == 1 and fc.G > fc.R) or (u.side ~= 1 and fc.R > fc.G))) then
 							greens = greens + 1
 						end
 						if info.Kind == "Boss" then
@@ -514,7 +514,7 @@ local function clientScenarios()
 					end
 				end
 				-- (Phase 5: my fighter + my two helpers + the teammate's FIGHTER; another player's helpers are not drawn)
-				T.check(cards >= 4 and greens == cards and modes.Arrow and modes.Thin, "visual client: my fighter wears the arrow, thin bars are green for my side, red for enemies", greens .. " of " .. cards)
+				T.check(cards >= 4 and greens == cards and modes.Mine and modes.Thin, "visual client: my fighter wears its arrow, hearts and health, thin bars are green for my side, red for enemies", greens .. " of " .. cards)
 				T.check(not bossCard, "visual client: the raid boss has no pet card (its HP bar is in the top card)")
 				-- after the hits the rims go with their telegraphs
 				for _ = 1, 60 do

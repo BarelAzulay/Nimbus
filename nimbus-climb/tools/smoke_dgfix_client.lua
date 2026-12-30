@@ -121,8 +121,9 @@ end
 
 function H.rows()
 	local n = 0
-	for i = 1, 12 do
-		if H.shown(H.find("Root.Enemies.Row" .. i)) then
+	-- (hc-pc, owner decision 92 B: a dot an enemy, was a stone row)
+	for _, c in ipairs(H.find("Enemies") and H.find("Enemies"):GetChildren() or {}) do
+		if c.Name:match("^Dot") and H.shown(c) then
 			n = n + 1
 		end
 	end
@@ -570,7 +571,7 @@ S.client_dgfix_attack = guarded("client_dgfix_attack", function()
 	-- the TARGET button: one order per press
 	H.step(10, 0.05)
 	idx = #Mock.RemoteLog
-	local btn = H.find("Root.Commands.TargetButton")
+	local btn = H.find("RingKeys.TargetButton")
 	if btn then
 		local a, s = btn.AbsolutePosition, btn.AbsoluteSize
 		local mid = Vector3.new(a.X + s.X / 2, a.Y + s.Y / 2, 0)
@@ -580,8 +581,6 @@ S.client_dgfix_attack = guarded("client_dgfix_attack", function()
 	H.step(30, 1 / 30)
 	cmds = H.commands(idx)
 	T.check(btn and #cmds == 1 and cmds[1].action == "Target" and isEnemy(cmds[1].arg), "dgfix attack: the TARGET button sends one Target order", #cmds .. " sent")
-	local cap = H.find("Root.Commands.TargetButton.Caption")
-	T.check(cap and cap.Text == "TARGET", "dgfix attack: the caption says TARGET", cap and cap.Text or "nil")
 	-- back to automatic, so the click below is a change of lock
 	Mock.TriggerAction("NimbusBattleTarget", "Begin", Mock.NewInput("T", "Keyboard", "Begin"))
 	-- a click on an enemy (the mock camera projects every unit to the screen centre): Target(its id), the arrow on it
@@ -713,7 +712,7 @@ S.client_dgfix_dash = guarded("client_dgfix_dash", function()
 	d.noForward = true
 	d:run(3, 30)
 	idx = #Mock.RemoteLog
-	local db = H.find("Root.Commands.DashButton")
+	local db = H.find("RingKeys.DashButton")
 	if db then
 		Mock.Click(db)
 	end

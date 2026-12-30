@@ -4888,14 +4888,14 @@ local function clientScenarios()
 			local en = bg and bg:FindFirstChild("Enemies", true)
 			local rows, more = {}, nil
 			for _, c in ipairs(en and en:GetChildren() or {}) do
-				if c.Name:match("^Row%d+$") and shown(c) then
+				if c.Name:match("^Dot") and shown(c) then -- (hc-pc, owner decision 92 B: dots, were stone rows)
 					rows[#rows + 1] = c
 				elseif c.Name == "More" and shown(c) then
 					more = c
 				end
 			end
 			table.sort(rows, function(a, c)
-				return rect(a).Y < rect(c).Y
+				return rect(a).X < rect(c).X
 			end)
 			return rows, more
 		end
@@ -4924,23 +4924,18 @@ local function clientScenarios()
 				end
 			end
 			T.check(#bad == 0, tag .. ": no row on a key, CHEER, BACK or the run chip", table.concat(bad, "; "))
-			-- (review C, I11: beside the fighter card under a portrait strip the first row kept 6.4 px of the 8 off the strip's
-			-- shadow, battle_hud_no_overlap's rule) the rows' selected bracket (4 design px and its 2.4 px edge) 8 px under the
-			-- top card's 6 px shadow, where the card stands above them
+			-- the discs keep 8 px under the top card's 6 px shadow, where the card stands above them (the arrow stands in that air)
 			local topCard = part("TopCard")
 			if topCard and rows[1] and rect(topCard).B <= rect(rows[1]).Y then
-				local f = rows[1].AbsoluteSize.Y / math.max(1, rows[1].Size.Y.Offset)
-				local air = rect(rows[1]).Y - (4 * f + 2.4) - (rect(topCard).B + 6)
-				T.check(air >= 8 - 0.5, tag .. ": the rows keep 8 px off the top card above them (its shadow and their bracket counted)", fmt("%.1f px", air))
+				local air = rect(rows[1].Disc).Y - (rect(topCard).B + 6)
+				T.check(air >= 8 - 0.5, tag .. ": the dots keep 8 px off the top card above them (its shadow counted)", fmt("%.1f px", air))
 			end
-			-- every row's name whole (the row's base name where the whole one has no
-			-- room: the kit's fallback, as the spectator's cells and the fight strip)
-			for _, r in ipairs(rows) do
-				local name = r:FindFirstChild("PetName")
-				if name then
-					local ok, how = whole(name)
-					T.check(ok, tag .. ": " .. r.Name .. "'s name whole", how)
-				end
+			-- the one name whole
+			local bg = battleGui()
+			local name = bg and bg:FindFirstChild("TargetName", true)
+			if name and shown(name) then
+				local ok, how = whole(name.Text)
+				T.check(ok, tag .. ": the target's name whole", how)
 			end
 		end
 		-- the real dungeon run's room fight (DungeonController's run chip shown, its room reserved under the list, as the
@@ -4957,8 +4952,8 @@ local function clientScenarios()
 			end
 			return b
 		end
-		-- 360x640, a dungeon room of five in the real run: two rows and "+3 more" in the freed spot
-		-- (PLAN I11, the approved I11_A), clear of the keys, CHEER and the run chip
+		-- 360x640, a dungeon room of five in the real run: three dots and "+2" in the freed spot
+		-- (PLAN I11, the approved I11_A; hc-pc, owner decision 92 B), clear of the keys, CHEER and the run chip
 		at(360, 640, true, "I11 dungeon list in the freed spot", function(tag)
 			local b = dungeonRoom(5, "HcfD11")
 			if not T.check(b ~= nil, tag .. ": (setup) a dungeon room of five") then
@@ -4968,8 +4963,8 @@ local function clientScenarios()
 			chip = chip and chip:FindFirstChild("RunChip", true)
 			T.check(chip ~= nil and shown(chip), tag .. ": (setup) the run's chip shows (the real dungeon:run view)")
 			local rows, more = listParts()
-			T.check(#rows == 2, tag .. ": two enemy rows", tostring(#rows))
-			T.eq(more and plain(more.Text), "+3 more", tag .. ": '+3 more' under them")
+			T.check(#rows == 3, tag .. ": three dots", tostring(#rows))
+			T.eq(more and plain(more.Text.Text), "+2", tag .. ": '+2' on the last place")
 			listClear(tag, rows, more)
 			b.End({ Mode = "Dungeon", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 		end)

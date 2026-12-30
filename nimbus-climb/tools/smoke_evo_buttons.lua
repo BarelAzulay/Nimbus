@@ -181,10 +181,6 @@ local function clientScenarios()
 		return cur
 	end
 
-	function H.text(kind)
-		local cap = H.find("Root.Commands." .. kind .. "Button.Caption")
-		return cap and cap.Text or "nil"
-	end
 
 	function H.commands(index)
 		local out = {}
@@ -473,7 +469,6 @@ local function clientScenarios()
 		H.step(6, 1 / 30) -- 0.5 s
 		cmds = H.commands(idx)
 		T.check(early == 0 and #cmds == 1 and cmds[1].action == "Target" and cmds[1].arg == nil, "evo target: hold then release: F held 0.5 s sends ONE Target(nil), none before 0.4 s", fmt("early %d, %d sent", early, #cmds))
-		T.check(H.text("Target") == "AUTO", "evo target: ...the caption says AUTO", H.text("Target"))
 		local atRelease = #Mock.RemoteLog
 		Mock.TriggerAction("NimbusBattleSwitch", "End", Mock.NewInput("F", "Keyboard", "End"))
 		H.step(30, 1 / 30)
@@ -544,27 +539,26 @@ local function clientScenarios()
 		cmds = H.commands(idx)
 		T.check(#cmds == 1 and cmds[1].arg ~= order[2] and cmds[1].arg == order[3], "evo target: dead lock: a lock at 0 HP before its KO event is never sent", #cmds > 0 and tostring(cmds[1].arg) or "none")
 		d:kill(order[2])
-		-- one enemy: the only enemy IS the lock: nothing sent, the caption says so
+		-- one enemy: the only enemy IS the lock: nothing sent, the key shakes (hc-pc, owner decision 92: the round keys have no
+		-- captions, so no NEXT / AUTO / ONE ENEMY any more; the gold dot shows what a press did)
 		H.step(12, 1 / 30)
 		d:kill(order[4])
 		T.check(BC.GetBattle().Lock == order[3], "evo target: one enemy: (setup) still locked on the third", tostring(BC.GetBattle().Lock))
 		d:kill(order[5])
-		local btn = H.find("Root.Commands.TargetButton")
+		local btn = H.find("RingKeys.TargetButton")
 		local shakes = btn and (btn:GetAttribute("Shakes") or 0) or 0
 		idx = #Mock.RemoteLog
 		pressKey("NimbusBattleSwitch", "F", "Keyboard", 0.1)
 		T.eq(#H.commands(idx), 0, "evo target: one enemy: a tap on the only enemy, the lock, sends nothing")
-		T.check(H.text("Target") == "ONE ENEMY", "evo target: one enemy: the caption says ONE ENEMY", H.text("Target"))
 		T.check(btn and (btn:GetAttribute("Shakes") or 0) == shakes + 1, "evo target: one enemy: the button shakes, the refusal's wiggle")
 		H.step(24, 1 / 30)
-		T.check(H.text("Target") == "TARGET", "evo target: one enemy: ...for a moment, then TARGET again", H.text("Target"))
 		-- the lock clears, one enemy still: nothing sent either
 		pressKey("NimbusBattleSwitch", "F", "Keyboard", 0.5)
 		H.step(24, 1 / 30)
 		T.check(BC.GetBattle().Lock == nil, "evo target: one enemy: a hold still clears the lock")
 		idx = #Mock.RemoteLog
 		pressKey("NimbusBattleSwitch", "F", "Keyboard", 0.1)
-		T.check(#H.commands(idx) == 0 and H.text("Target") == "ONE ENEMY", "evo target: one enemy: no lock: a tap sends nothing and says so too", H.text("Target"))
+		T.check(#H.commands(idx) == 0 and btn and (btn:GetAttribute("Shakes") or 0) == shakes + 2, "evo target: one enemy: no lock: a tap sends nothing and shakes too")
 		H.step(24, 1 / 30)
 		T.eq(H.count(start, "Attack"), 0, "evo target: the HUD never sends Attack any more")
 		H.cleanup(BC, d)
@@ -609,7 +603,7 @@ local function clientScenarios()
 			H.step(12, 1 / 30)
 
 			-- the TARGET button: mouse and touch, the same gesture; a slide off it sends nothing
-			btn = H.find("Root.Commands.TargetButton")
+			btn = H.find("RingKeys.TargetButton")
 			T.check(btn ~= nil and shownIn(btn), "evo target: the TARGET button is shown")
 			local function onBtn()
 				local a, s = btn.AbsolutePosition, btn.AbsoluteSize
@@ -668,12 +662,14 @@ local function clientScenarios()
 				d.noForward = true
 				local ids = d:byDistance()
 				idx = #Mock.RemoteLog
+				local tb = H.find("RingKeys.TargetButton")
+				local n0 = tb and tb:GetAttribute("Shakes") or 0
 				pressKey("NimbusBattleSwitch", "F", "Keyboard", 0.1)
 				cmds = H.commands(idx)
 				if #ids >= 2 then
 					T.check(#cmds == 1 and cmds[1].action == "Target" and cmds[1].arg == ids[1], "evo target: " .. mode .. ": a tap = Target(the nearest)", #cmds .. " sent")
 				else
-					T.check(#cmds == 0 and H.text("Target") == "ONE ENEMY", "evo target: " .. mode .. ": one enemy on the floor: says so, sends nothing", H.text("Target"))
+					T.check(#cmds == 0 and tb and (tb:GetAttribute("Shakes") or 0) == n0 + 1, "evo target: " .. mode .. ": one enemy on the floor: the key shakes, nothing sent")
 				end
 				H.step(24, 1 / 30)
 				H.cleanup(BC, d)
@@ -695,40 +691,25 @@ local function clientScenarios()
 		local err0 = #Mock.Errors
 		Mock.SetViewport(1920, 1080)
 		H.step(3, 0.1)
-		for _, case in ipairs({
-			{ Evo = 0, Special = "MARSHMALLOW POUNCE", Element = "RADIANCE", Swap = "SNOW WALL", SwapElement = "FROSTBITE" },
-			{ Evo = 1, Special = "MARSHMALLOW STAMPEDE", Element = "HALO", Swap = "SNOWSPIKE WALL", SwapElement = "DEEP FROST" },
-		}) do
-			local d = H.fight({ Spots = FIVE, Pets = {
-				{ PetId = "mallow_kitten", Evo = case.Evo }, { PetId = "pip_penguin", Evo = case.Evo }, { PetId = "pebble_pup" },
-			} })
-			local tag = "evo names (stage " .. case.Evo .. "): "
-			if T.check(d ~= nil and BC.GetBattle() ~= nil, tag .. "(setup) the fight") then
-				T.check(H.text("Special") == case.Special, tag .. "the Special button reads the attack's name", H.text("Special"))
-				T.check(H.text("Element") == case.Element, tag .. "the Element button reads the element attack's name", H.text("Element"))
-				T.check(H.text("Dash") == "DASH", tag .. "DASH stays DASH", H.text("Dash"))
-				T.check(H.text("Target") == "TARGET", tag .. "TARGET reads TARGET", H.text("Target"))
-				-- a tap flashes NEXT for NEXT_FLASH, a hold flashes AUTO
-				d.noForward = true
-				pressKey("NimbusBattleSwitch", "F", "Keyboard", 0.1)
-				T.check(H.text("Target") == "NEXT", tag .. "a tap flashes NEXT", H.text("Target"))
-				H.step(12, 1 / 30)
-				T.check(H.text("Target") == "NEXT", tag .. "...still at 0.4 s", H.text("Target"))
-				H.step(9, 1 / 30)
-				T.check(H.text("Target") == "TARGET", tag .. "...and TARGET after 0.6 s", H.text("Target"))
-				pressKey("NimbusBattleSwitch", "F", "Keyboard", 0.45)
-				T.check(H.text("Target") == "AUTO", tag .. "a hold flashes AUTO", H.text("Target"))
-				H.step(21, 1 / 30)
-				T.check(H.text("Target") == "TARGET", tag .. "...and TARGET after 0.6 s", H.text("Target"))
-				d.noForward = false
-				d.logIndex = #Mock.RemoteLog
-				-- a swap: the new fighter's names
-				T.check(BC.Command("Swap", 2) == true, tag .. "(setup) swap the Frost pet in")
-				d:run(0.6)
-				T.check(H.text("Special") == case.Swap, tag .. "a swap: the Special button reads the new fighter's attack", H.text("Special"))
-				T.check(H.text("Element") == case.SwapElement, tag .. "a swap: ...and its element attack", H.text("Element"))
-				H.cleanup(BC, d)
+		-- (hc-pc, owner decision 92 A, told to the owner: the attacks' names are no longer on the fight's keys, on any screen; ATTACK
+		-- wears the fighter's element and follows a swap)
+		local d = H.fight({ Spots = FIVE, Pets = { { PetId = "mallow_kitten", Evo = 1 }, { PetId = "pip_penguin", Evo = 1 }, { PetId = "pebble_pup" } } })
+		if T.check(d ~= nil and BC.GetBattle() ~= nil, "evo names: (setup) the fight") then
+			local captions = 0
+			for _, o in ipairs(H.find("RingKeys"):GetDescendants()) do
+				captions = captions + (o.Name == "Caption" and 1 or 0)
 			end
+			T.eq(captions, 0, "evo names: no name under a round key")
+			local function icon()
+				local St = BC._St.battle
+				return BC._Hud.ring.Keys.ATTACK.IconName, St.units[St.fighterId].element
+			end
+			local first = icon()
+			T.check(BC.Command("Swap", 2) == true, "evo names: (setup) swap the Frost pet in")
+			d:run(0.6)
+			local second, element = icon()
+			T.check(first ~= second and element == "Frost" and second == "flake", "evo names: a swap: ATTACK wears the new fighter's element", tostring(first) .. " -> " .. tostring(second))
+			H.cleanup(BC, d)
 		end
 		-- the Pets window names the form
 		local MC = (KC.M and KC.M.MenuController) or H.moduleAt("client", "Controllers/MenuController")
@@ -789,24 +770,16 @@ local function clientScenarios()
 			local tag = "evo keys " .. size[1] .. "x" .. size[2] .. ": "
 			local d = H.fight({ Spots = FIVE, Pets = { { PetId = "starlight_unicorn", Evo = 2 } } })
 			if T.check(d ~= nil and BC.GetBattle() ~= nil, tag .. "(setup) the fight") then
-				local special, target = H.find("Root.Commands.SpecialButton"), H.find("Root.Commands.TargetButton")
-				local element, dash = H.find("Root.Commands.ElementButton"), H.find("Root.Commands.DashButton")
-				T.check(special ~= nil and target ~= nil and element ~= nil and dash ~= nil and H.find("Root.Commands.AttackButton") == nil, tag .. "SPECIAL, TARGET, ELEMENT, DASH; no ATTACK")
+				local special, target = H.find("RingKeys.SpecialButton"), H.find("RingKeys.TargetButton")
+				local element, dash = H.find("RingKeys.ElementButton"), H.find("RingKeys.DashButton")
+				T.check(special ~= nil and target ~= nil and element ~= nil and dash ~= nil and H.find("RingKeys.AttackButton") == nil, tag .. "SPECIAL, TARGET, ELEMENT, DASH; no ATTACK")
 				if special and target then
-					T.eq(special.Size.X.Offset, 88, tag .. "Special is the big button (K.ATTACK_D)")
-					T.eq(target.Size.X.Offset, 64, tag .. "Target is a small one (K.ACTION_D)")
-					-- (kit-b gate, keys look r5 c05, ab11837: a PC cluster now stands high enough for a two-line name tag under
-					-- SPECIAL, so below 1920 x 1080 every key rises by the same lift, 4 design px at 1366 x 768; the pinned -98 / -90
-					-- went stale. Not weaker: X stays exact, 1920 x 1080 keeps the old spots, both keys share one lift, and the
-					-- caption checks below still hold the tag on screen) the spots Attack and Special had, raised together
-					local lift = -98 - special.Position.Y.Offset
-					T.check(special.Position.X.Offset == -74 and lift >= 0 and lift <= 12 and (size[1] < 1920 or lift == 0), tag .. "Special sits where Attack sat (the PC cluster's lift for SPECIAL's two-line tag: " .. tostring(lift) .. ")", tostring(special.Position))
-					T.check(target.Position.X.Offset == -74 - 44 - 26 - 32 and target.Position.Y.Offset == -90 - lift, tag .. "Target sits where Special sat (the same lift)", tostring(target.Position))
+					-- (hc-pc, owner decision 92 A: were stone keys of 88 and 64 px; smoke_hc_pcfight.lua holds the places)
 					T.check(special.AbsoluteSize.X > element.AbsoluteSize.X and special.AbsoluteSize.X > target.AbsoluteSize.X and special.AbsoluteSize.X > dash.AbsoluteSize.X, tag .. "Special is the biggest button")
 				end
 				local function chip(kind)
-					local t = H.find("Root.Commands." .. kind .. "Button.Key.Text")
-					return t and t.Text or "nil"
+					local t = H.find("RingKeys." .. kind .. "Button.KeyTag")
+					return t and t.Visible and t:GetAttribute("Text") or "nil"
 				end
 				T.check(chip("Target") == "F" and chip("Special") == "Q" and chip("Element") == "E", tag .. "the key chips: Target F, Special Q, Element E", chip("Target") .. " " .. chip("Special"))
 				Mock.FireSignal(UserInputService, "InputBegan", Mock.NewInput("ButtonA", "Gamepad1", "Begin"), false)
@@ -815,36 +788,6 @@ local function clientScenarios()
 				Mock.FireSignal(UserInputService, "InputBegan", Mock.NewInput("F", "Keyboard", "Begin"), false)
 				H.step(2, 1 / 30)
 				T.check(chip("Target") == "F", tag .. "...and F again on the keyboard", chip("Target"))
-				-- the longest name under the button: on screen, at most 2 lines, clear of the next button
-				local cap = H.find("Root.Commands.SpecialButton.Caption")
-				T.check(cap ~= nil and shownIn(cap) and cap.Text == "WISH UPON THE STARS", tag .. "the Special caption is the long name, shown", cap and cap.Text or "nil")
-				if cap then
-					local r = rectOf(cap)
-					local scale = H.find("Root.ReadScale")
-					local px = cap.TextSize * (scale and scale.Scale or 1)
-					local ok, lines, widest = H.fits(cap.Text, r.x1 - r.x0, r.y1 - r.y0, px)
-					T.check(ok and cap.TextWrapped == true, tag .. "...fits 2 lines under the button", fmt("%d lines, widest %.0f, box %.0fx%.0f, %.1f px", lines, widest, r.x1 - r.x0, r.y1 - r.y0, px))
-					T.check(px >= 13.99, tag .. "...at the HUD's readable size", fmt("%.1f px", px))
-					T.check(r.x0 >= 0 and r.x1 <= Mock.Viewport.X and r.y1 <= Mock.Viewport.Y - (Mock.TopInset or 0), tag .. "...whole on the screen", rstr(r))
-					local tcap = H.find("Root.Commands.TargetButton.Caption")
-					-- "MARSHMALLOW" must not break either: a 11-letter word on one line (LOOK-ui2: the tag is sized to the name it
-					-- shows, clamped to the key's width + 16 unless a word needs more, so the long name is placed and measured)
-					local Hud0 = BC._Hud
-					local A0 = Hud0 and Hud0.buttons and Hud0.buttons.Special
-					local oldText = cap.Text
-					cap.Text = "MARSHMALLOW STAMPEDE"
-					Hud0.PlaceFace(A0, A0.Button.Size.X.Offset, Hud0.m)
-					local r2 = rectOf(cap)
-					ok, lines, widest = H.fits(cap.Text, r2.x1 - r2.x0, r2.y1 - r2.y0, px)
-					cap.Text = oldText
-					Hud0.PlaceFace(A0, A0.Button.Size.X.Offset, Hud0.m)
-					T.check(ok and r2.x0 >= 0 and r2.x1 <= Mock.Viewport.X, tag .. "...and the longest word fits on one line", fmt("widest %.0f, box %.0f", widest, r2.x1 - r2.x0))
-					T.check(tcap ~= nil and tcap.Text == "TARGET", tag .. "the Target caption", tcap and tcap.Text or "nil")
-					-- Element's two lines stay above Special's top edge
-					local ecap = H.find("Root.Commands.ElementButton.Caption")
-					local er, sr = rectOf(ecap), rectOf(special)
-					T.check(er.y1 <= sr.y0 + 1, tag .. "the Element caption's box ends above the Special button", rstr(er) .. " vs " .. rstr(sr))
-				end
 				H.cleanup(BC, d)
 			end
 		end
@@ -907,10 +850,10 @@ local function clientScenarios()
 					out[#out + 1] = { "Battle." .. block.Name, rectOf(block) }
 				end
 			end
-			-- (kit-b) the enemy list's "+n more" tag by its own box (on a portrait phone it may hang under the list's left end)
-			local more = H.find("Root.Enemies.More")
+			-- (hc-pc, owner decision 92 B) the enemies' dots with the target's name
+			local more = H.find("Enemies")
 			if more and shownIn(more) and more.AbsoluteSize.X > 0 then
-				out[#out + 1] = { "Battle.Enemies.More", rectOf(more) }
+				out[#out + 1] = { "Battle.Enemies", rectOf(more) }
 			end
 			return out
 		end
@@ -942,7 +885,7 @@ local function clientScenarios()
 					end
 				end
 				for _, kind in ipairs({ "Special", "Target" }) do
-					local b = H.find("Root.Commands." .. kind .. "Button")
+					local b = H.find("RingKeys." .. kind .. "Button")
 					T.check(b == nil or not shownIn(b), tag .. "no " .. string.upper(kind) .. " key on touch (the three keys)")
 				end
 				if rects.ElementButton and rects.DashButton then
@@ -1049,7 +992,7 @@ local function clientScenarios()
 					out[path] = rectOf(o)
 				end
 			end
-			local en = H.find("Root.Enemies")
+			local en = H.find("Enemies")
 			if en and shownIn(en) then
 				for _, row in ipairs(en:GetChildren()) do
 					if row:IsA("GuiObject") and shownIn(row) and row.AbsoluteSize.X > 1 and row.AbsoluteSize.Y > 1 then
@@ -1403,7 +1346,7 @@ local function clientScenarios()
 				local tag = fmt("keys %dx%d %s: ", size[1], size[2], v[2])
 				local d = H.fight({ Mode = mode, Pets = renderTeam(0, 30), Spots = v.Spots, MiniBoss = v.MiniBoss, Round = v.Round })
 				if T.check(d ~= nil and BC.GetBattle() ~= nil, tag .. "(setup) the fight") then
-					local en = H.find("Root.Enemies")
+					local en = H.find("Enemies")
 					local rows = 0
 					for _, row in ipairs(en and en:GetChildren() or {}) do
 						if row:IsA("GuiObject") and shownIn(row) and row.Name ~= "More" and row.AbsoluteSize.Y > 1 then

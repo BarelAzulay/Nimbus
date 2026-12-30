@@ -3,8 +3,8 @@
 --   FightPlate.New(adornee, heightStuds, parent) -> plate       plate.Gui = its BillboardGui ("HpBar"; its foot stands on the
 --                                                               point heightStuds over the adornee's centre)
 --   plate:SetKind(kind, gold, foe)
---       "Mine"   the pet I fight with, on a touch screen: a gold arrow, three hearts, ten blocks in a gold edge
---       "Arrow"  the same pet on a PC, whose card shows the health: the arrow alone
+--       "Mine"   the pet I fight with: a gold arrow, three hearts, ten blocks in a gold edge
+--       "Arrow"  the arrow alone (hc-pc: no screen has a pet card any more, so nobody asks for it now)
 --       "Thin"   every other pet: a thin bar, 48 x 8; gold = a gold edge (my helpers), foe = red instead of green
 --   plate:SetHp(frac, now), plate:SetHearts(n, blink)     blink: the last lost heart white, the bar's edge red (a caller's steps)
 --   plate:Tick(now)          ends the red flash of the blocks a hit took

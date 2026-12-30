@@ -906,8 +906,6 @@ local function clientScenarios()
 		H.step(9, 1 / 30) -- 0.3 s: not yet
 		local early = H.count(idx, "Target")
 		H.step(5, 1 / 30) -- 0.47 s
-		local cap = H.find("Root.Commands.TargetButton.Caption")
-		local capHold = cap and cap.Text
 		Mock.TriggerAction("NimbusBattleSwitch", "End", Mock.NewInput("F", "Keyboard", "End"))
 		local idxRel = #Mock.RemoteLog
 		H.step(30, 1 / 30)
@@ -915,11 +913,10 @@ local function clientScenarios()
 		T.check(early == 0 and #cmds == 1 and cmds[1].action == "Target" and cmds[1].arg == nil,
 			"fight client: F held >= 0.4 s = exactly ONE Target(nil), none before 0.4 s, no Attack", fmt("%d cmds, early %d (lock %s)", #cmds, early, tostring(lock)))
 		T.check(#H.commands(idxRel) == 0, "fight client: ...and nothing on the release")
-		T.check(capHold == "AUTO", "fight client: the caption flashes AUTO after a hold", tostring(capHold))
+		-- (hc-pc, owner decision 92 A: the round keys have no captions; the gold dot moves instead)
 		H.step(15, 1 / 30)
-		T.check(cap and cap.Text == "TARGET", "fight client: ...and reads TARGET again after NEXT_FLASH", cap and cap.Text or "nil")
 		-- the TARGET button (mouse and touch) and the gamepad X: the same gesture
-		local btn = H.find("Root.Commands.TargetButton")
+		local btn = H.find("RingKeys.TargetButton")
 		local function onBtn()
 			local a, s = btn.AbsolutePosition, btn.AbsoluteSize
 			return Vector3.new(a.X + s.X / 2, a.Y + s.Y / 2, 0)
@@ -1187,14 +1184,6 @@ local function clientScenarios()
 					H.step(2, 1 / 30)
 					T.check(movedVisible and back, tag .. ": a VISIBLE Commands button blocks the tile, a HIDDEN one reserves no slot",
 						fmt("visible moved %s, hidden back %s", tostring(movedVisible), tostring(back)))
-				end
-				local cap = H.find("Root.Commands.TargetButton.Caption")
-				if cap and shownIn(cap) then
-					local cr = rectOf(cap)
-					local vp = Mock.Viewport
-					local inset = Mock.TopInset or 0
-					T.check(cr.x0 >= 0 and cr.y0 >= -inset and cr.x1 <= vp.X and cr.y1 <= vp.Y - inset and not touches(tr, cr, 0) and cap.Text == "TARGET",
-						tag .. ": the TARGET caption is whole on screen, reads TARGET and is not under the tile", fmt("%s %d,%d-%d,%d", tostring(cap.Text), cr.x0, cr.y0, cr.x1, cr.y1))
 				end
 			end
 		end

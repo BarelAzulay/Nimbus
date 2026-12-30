@@ -529,7 +529,7 @@ end
 -- what LEAVE must keep clear of: the battle HUD's other parts + every other GUI's buttons
 local function obstacles(card)
 	local out = {}
-	for _, path in ipairs({ "Root.TopCard", "Root.Commands.TargetButton", "Root.Commands.DashButton", "Root.ResultCard" }) do
+	for _, path in ipairs({ "Root.TopCard", "RingKeys.TargetButton", "RingKeys.DashButton", "Root.ResultCard" }) do
 		local o = at(path)
 		if o and shown(o) then
 			out[#out + 1] = { path, rect(o) }
@@ -670,7 +670,7 @@ S.client_p4fix_leave = guarded("client_p4fix_leave", function()
 	local du = newBattle("Duel")
 	if du then
 		du.start()
-		T.check(shown(at("Root.Commands.TargetButton")) and not shown(at("Root.LeaveButton")), "p4fix leave: a duel has no LEAVE")
+		T.check(shown(at("RingKeys.TargetButton")) and not shown(at("Root.LeaveButton")), "p4fix leave: a duel has no LEAVE")
 		du.finish({ Mode = "Duel", Outcome = "Win", Won = true, Spectator = false, Reason = "Wipe", Rewards = { Tokens = 60, Gems = 0, Xp = 60, Trophies = 25, LevelUps = 0 } })
 		closeBattle()
 	end
@@ -736,13 +736,13 @@ end
 -- every action button (SWITCH TARGET is the TARGET button), the enemy list, the fighter's cards, the vitals card and the other GUIs
 local function raidObstacles()
 	local out = obstacles(true)
-	for _, path in ipairs({ "Root.Cheer", "Root.Retreat", "Root.Commands.SpecialButton", "Root.Commands.ElementButton", "Root.TopCard.BossBar" }) do
+	for _, path in ipairs({ "RingKeys.Cheer", "RingKeys.Retreat", "RingKeys.SpecialButton", "RingKeys.ElementButton", "Root.TopCard.BossBar" }) do
 		local o = at(path)
 		if o and shown(o) then
 			out[#out + 1] = { path, rect(o) }
 		end
 	end
-	for _, holder in ipairs({ "Root.Enemies", "Root.Team" }) do
+	for _, holder in ipairs({ "Enemies", "RingKeys" }) do
 		local h = at(holder)
 		for _, c in ipairs(h and h:GetChildren() or {}) do
 			if c:IsA("GuiObject") and shown(c) and c.AbsoluteSize.X > 1 and c.AbsoluteSize.Y > 1 then

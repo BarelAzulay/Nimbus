@@ -1102,7 +1102,7 @@ end)
 --   hc_h3_keys_do       what a finger does: the same commands as before; two fingers at once; BACK only by a clean tap; a tap on
 --                       a key picks no enemy
 --   hc_h3_keys_looks    the seconds and the edge, the energy, HOLD, DASH now, KO, the swap's wait, a refusal, FIGHT
---   hc_h3_keys_pc       (the PC world) a PC's keys, helpers and planks stand where they stood
+--   hc_h3_keys_pc       (the PC world) a PC has the ring too (hc-pc), nothing of the old keys
 ----------------------------------------------------------------------------------------------------
 local H3 = { Seq = 0 }
 function H3.team(count, skip, level)
@@ -1436,14 +1436,10 @@ S.hc_h3_keys_fight = guarded("hc_h3_keys_fight", function()
 				list[#list + 1] = { "band", { X = 0, Y = 0, R = s[1], B = 58 } }
 				local root = pg().NimbusBattle.Root
 				for _, path in ipairs({ "Team", "Enemies" }) do
-					local o = root:FindFirstChild(path)
+					local o = pg().NimbusBattle:FindFirstChild(path, true) -- (hc-pc: the dots hang right under the gui)
 					if o and shown(o) and o.AbsoluteSize.X > 1 and o.AbsoluteSize.Y > 1 then
 						list[#list + 1] = { path, rect(o) }
 					end
-				end
-				local more = root.Enemies:FindFirstChild("More")
-				if more and shown(more) and not over(rect(more), rect(root.Enemies)) then
-					list[#list + 1] = { "+n more", rect(more) }
 				end
 				apart(tag, list)
 				local old = {}
@@ -1719,28 +1715,28 @@ S.hc_h3_keys_looks = guarded("hc_h3_keys_looks", function()
 end)
 
 ----------------------------------------------------------------------------------------------------
--- the PC world, a raid with both helpers: x, y, w, h (screen px) before the ring was built (6e23c2a5)
-H3.PC = {
-	["1280x720"] = { Fighter = "88,68 282x105", Helper1 = "88,188 98x141", Helper2 = "194,188 98x141", Cheer = "647,615 120x35", Retreat = "513,615 120x35", SpecialButton = "1186,603 70x70", TargetButton = "1114,619 51x51", ElementButton = "1195,504 51x51", DashButton = "1114,530 51x51", Row1 = "1030,125 240x35", Row2 = "1030,172 240x35" },
-	["1920x1080"] = { Fighter = "107,70 352x131", Helper1 = "107,219 122x172", Helper2 = "237,219 122x172", Cheer = "967,950 150x44", Retreat = "803,950 150x44", SpecialButton = "1802,938 88x88", TargetButton = "1712,958 64x64", ElementButton = "1814,822 64x64", DashButton = "1712,846 64x64", Row1 = "1608,136 300x44", Row2 = "1608,193 300x44" },
-}
+-- (hc-pc, owner decision 92 A: a PC's stone keys, helper cells and planks are gone; it has the ring in its corner, each key with
+-- its key's name. smoke_hc_pcfight.lua holds its places, looks and presses)
 S.hc_h3_keys_pc = guarded("hc_h3_keys_pc", function()
 	for _, s in ipairs(only(false)) do
 		H3.fight(s, "keys pc", "Raid", { Full = true }, function(tag)
 			local root, bad = pg().NimbusBattle.Root, {}
-			for name, want in pairs(H3.PC[s[1] .. "x" .. s[2]]) do
-				local o = root:FindFirstChild(name, true)
-				local r = o and shown(o) and rect(o)
-				local got = r and fmt("%.0f,%.0f %.0fx%.0f", r.X, r.Y, r.R - r.X, r.B - r.Y) or "gone"
-				if got ~= want then
-					bad[#bad + 1] = name .. " " .. got .. ", was " .. want
+			for _, id in ipairs({ "ATTACK", "DASH", "H1", "H2", "CHEER", "BACK" }) do
+				local k = H3.key(id)
+				if not (k and shown(k) and k:FindFirstChild("KeyTag") and shown(k.KeyTag)) then
+					bad[#bad + 1] = id
 				end
 			end
-			T.check(#bad == 0, tag .. ": a PC's keys, helpers, Cheer up! and Retreat stand where they stood", table.concat(bad, "; "))
-			local ring = pg().NimbusBattle:FindFirstChild("RingKeys") -- (an earlier list's phone may have built it in this world)
-			T.check(ring == nil or not ring.Visible, tag .. ": no round key on a PC")
-			local swap = root:FindFirstChild("Swap", true)
-			T.check(swap ~= nil and shown(swap) and shown(root:FindFirstChild("SpecialButton", true):FindFirstChild("Caption")), tag .. ": its Swap keys and the keys' names stay")
+			T.check(#bad == 0, tag .. ": a PC has the round keys too, each with its keycap", table.concat(bad, ","))
+			local old = {}
+			for _, d in ipairs(root:GetDescendants()) do
+				local n = d.Name
+				if (n == "NamePlate" or n == "Helpers" or n == "Swap" or n == "Cheer" or n == "Retreat" or n == "SpecialButton") and d:IsA("GuiObject") and shown(d) then
+					old[#old + 1] = n
+				end
+			end
+			T.check(#old == 0, tag .. ": no stone key, name tag, helper cell or plank", table.concat(old, ","))
+			T.check(find("MobileControls", "RunButton") == nil or not shown(find("MobileControls", "RunButton")), tag .. ": no touch key")
 		end)
 	end
 	KC.flushErrors("hc_h3_keys_pc")
@@ -1753,7 +1749,7 @@ end)
 --   hc_h3_heads_crowd   every other pet: a thin bar, see-through, for 2.5 s after a hit; solid on the enemy I fight; my hurt helpers
 --                       keep theirs; none on a pet that is down; quiet when nothing happens; the numbers stand over my plate
 --   hc_h3_foot          the line at the foot: my pet nearly down, out of the picture, a heart just lost; else away
---   hc_h3_heads_pc      (the PC world) the card stays, my plate is the arrow alone
+--   hc_h3_heads_pc      (the PC world) the same plates as on a phone, no card (hc-pc)
 ----------------------------------------------------------------------------------------------------
 -- time goes on, nobody fights: only what a check sets changes
 function H3.quiet(b, seconds)
@@ -2127,10 +2123,10 @@ S.hc_h3_heads_pc = guarded("hc_h3_heads_pc", function()
 	for _, s in ipairs(only(false)) do
 		H3.fight(s, "heads pc", "Dungeon", {}, function(tag, b, B, Hud)
 			local team = pg().NimbusBattle.Root:FindFirstChild("Team")
-			T.check(team and shown(team:FindFirstChild("Fighter")), tag .. ": the pet card stays")
+			T.check(not (team and shown(team)), tag .. ": no pet card (hc-pc, owner decision 92 B)")
 			H3.heal(b)
 			local g = H3.plate(B.units[B.fighterId])
-			T.check(g and g.Enabled and g.Arrow.Visible and g:FindFirstChild("Bar") == nil and g:FindFirstChild("Hearts") == nil and H3.words(g) == "", tag .. ": my pet wears the arrow alone (its health is on the card)")
+			T.check(g and g.Enabled and g.Arrow.Visible and g:FindFirstChild("Bar") and g.Bar.Visible and g:FindFirstChild("Hearts") and g.Hearts.Visible and H3.words(g) == "", tag .. ": my pet wears the arrow, its hearts and its health")
 			T.check(g.Arrow.AbsoluteSize.X >= 20, tag .. ": big enough to find", tostring(g.Arrow.AbsoluteSize.X))
 			local foes = {}
 			for _, u in ipairs(B.list) do
@@ -2146,8 +2142,7 @@ S.hc_h3_heads_pc = guarded("hc_h3_heads_pc", function()
 			H3.quiet(b, 0.6)
 			local ring = pg().NimbusBattle:FindFirstChild("RingKeys")
 			local line = ring and ring:FindFirstChild("FootLine")
-			T.check(line == nil or not shown(line), tag .. ": no line at the foot")
-			T.eq(#Hud.F.Hearts, 3, tag .. ": the hearts on the card")
+			T.check(line ~= nil and shown(line), tag .. ": nearly down: the line at the foot")
 		end)
 	end
 	KC.flushErrors("hc_h3_heads_pc")

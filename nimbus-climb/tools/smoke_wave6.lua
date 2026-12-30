@@ -2074,85 +2074,11 @@ local function clientScenarios()
 		return #why > 0 and table.concat(why, "; ") or nil
 	end
 
-	-- the placement rules at the current viewport -> problem | nil
-	local function cheerProblem(touch)
-		local b = H.find("Root.Cheer")
-		if not b or not shownIn(b) then
-			return "Cheer not shown"
-		end
-		local _, layout = vitalsState()
-		local v = layout.OrdersSlot -- (hc-hud2: the buttons' slot, the box the vitals card had before it went to the bottom edge)
-		if not isRect(v) then
-			return "HudController.GetLayout().OrdersSlot is " .. vstr(v)
-		end
-		local r = rectOf(b)
-		local why = {}
-		local vp = Mock.Viewport
-		-- quick wins (win 4): the fighter's vitals card has stepped aside, Cheer up! takes its slot: centred on it, its bottom edge on
-		-- the slot's bottom edge (2 px); where that spot is the middle of the screen (BattleController K.CHEER_CENTRE_TOL 0.15) it
-		-- goes beside the slot instead: its right edge 8 px left of the slot, its top level with the slot's top
-		local TOL = 0.15
-		local cxV, slotBottom = v.X + v.W / 2, v.Y + v.H
-		local bw, bh = r.x1 - r.x0, r.y1 - r.y0
-		local cyM = vp.Y / 2 - (Mock.TopInset or 0)
-		local slotInMiddle = cxV - bw / 2 < vp.X * (0.5 + TOL) and cxV + bw / 2 > vp.X * (0.5 - TOL) and slotBottom - bh < cyM + vp.Y * TOL and slotBottom > cyM - vp.Y * TOL
-		local beside = abs((v.X - r.x1) - 8) <= 2 and abs(r.y0 - v.Y) <= 2
-		-- where the slot's centre would cover something (a small portrait phone: the narrowest card reaches the battle's RUN button)
-		-- Cheer up! slides flush with the slot's left or right edge; where that is not clear either it keeps its place around a shown
-		-- card: 8 px above the slot, centred; beside it where that spot is the middle
-		local spot = { x0 = cxV - bw / 2, y0 = slotBottom - bh, x1 = cxV + bw / 2, y1 = slotBottom }
-		local blockedBy = nil
-		for _, o in ipairs(cheerObstacles(touch)) do
-			if not blockedBy and o[1] ~= "Battle.Retreat" and overlaps(spot, o[2]) then
-				blockedBy = o[1]
-			end
-		end
-		local centred = abs((r.x0 + r.x1) / 2 - cxV) <= 2
-		local flush = abs(r.x0 - v.X) <= 2 or abs(r.x1 - (v.X + v.W)) <= 2
-		local inSlot = abs(r.y1 - slotBottom) <= 2 and (centred or (blockedBy ~= nil and flush))
-		local aboveInMiddle = cxV - bw / 2 < vp.X * (0.5 + TOL) and cxV + bw / 2 > vp.X * (0.5 - TOL) and v.Y - 8 - bh < cyM + vp.Y * TOL and v.Y - 8 > cyM - vp.Y * TOL
-		local above = abs((v.Y - r.y1) - 8) <= 2 and abs((r.x0 + r.x1) / 2 - cxV) <= 2
-		local fallback = blockedBy ~= nil and (above or (aboveInMiddle and beside))
-		if not (inSlot or (slotInMiddle and beside) or fallback) then
-			why[#why + 1] = fmt("not in the vitals card's slot %.0f,%.0f %.0fx%.0f (centred, bottom edge on its bottom edge)%s%s", v.X, v.Y, v.W, v.H,
-				slotInMiddle and " (that spot is the middle: then 8 px left of it, top level)" or "",
-				blockedBy and (" (the slot's centre covers " .. blockedBy .. ": then flush with a slot edge, 8 px above the slot, or beside it)") or "")
-		end
-		local areaY = vp.Y - (Mock.TopInset or 0)
-		if r.x0 < 0 or r.y0 < 0 or r.x1 > vp.X or r.y1 > areaY then
-			why[#why + 1] = "off the screen " .. rstr(r)
-		end
-		if touch and (r.x1 - r.x0 < 44 or r.y1 - r.y0 < 44) then
-			why[#why + 1] = fmt("tap target %.0fx%.0f < 44x44", r.x1 - r.x0, r.y1 - r.y0)
-		end
-		-- (hc-hud2) the vitals card's own slot is the real card (its frame keeps its place while hidden), clear under the buttons
-		local vs = layout.VitalsSlot
-		local vr = { x0 = vs.X, y0 = vs.Y, x1 = vs.X + vs.W, y1 = vs.Y + vs.H }
-		local hud = LocalPlayer.PlayerGui:FindFirstChild("NimbusHud")
-		local card = hud and hud:FindFirstChild("Vitals", true)
-		if card and abs(rectOf(card).y0 - vr.y0) > 2 then
-			why[#why + 1] = fmt("GetLayout().VitalsSlot.Y %.0f but the card's top is %.0f", vr.y0, rectOf(card).y0)
-		end
-		for _, o in ipairs(cheerObstacles(touch)) do
-			if overlaps(r, o[2]) then
-				why[#why + 1] = fmt("covers %s %s (Cheer %s)", o[1], rstr(o[2]), rstr(r))
-			end
-		end
-		-- (a shown card is never covered; a hidden card's slot is Cheer up!'s place)
-		if layout.Vitals ~= nil and overlaps(r, vr) then
-			why[#why + 1] = "covers the shown vitals card"
-		end
-		-- the middle of the screen stays free (HudController's CENTRE_TOL)
-		local cx, cy = vp.X / 2, vp.Y / 2 - (Mock.TopInset or 0)
-		if r.x0 < cx + vp.X * 0.145 and r.x1 > cx - vp.X * 0.145 and r.y0 < cy + vp.Y * 0.145 and r.y1 > cy - vp.Y * 0.145 then
-			why[#why + 1] = "in the middle of the screen " .. rstr(r)
-		end
-		return #why > 0 and table.concat(why, "; ") or nil, r
-	end
-
-	-- (hc-hud3, owner decision 89) on a touch screen CHEER is a round key of the ring (smoke_hc_hud3.lua holds its place), no longer in
-	-- the vitals card's slot (the card still steps aside); here: shown, >= 44 px, on the screen, out of the middle and covering nothing
-	local function cheerTeamProblem()
+	-- (hc-hud3, owner decision 89; a PC's since hc-pc, owner decision 92 A) CHEER is a round key of the ring (smoke_hc_hud3.lua and
+	-- smoke_hc_pcfight.lua hold its place), no longer in the vitals card's slot (the card still steps aside); here: shown, >= 44 px on
+	-- touch (32 on a PC), on the screen, out of the middle and covering nothing
+	local function cheerTeamProblem(touch)
+		local least = touch and 44 or 32
 		local b = H.find("RingKeys.Cheer")
 		if not b or not shownIn(b) then
 			return "Cheer not shown"
@@ -2164,11 +2090,11 @@ local function clientScenarios()
 		if r.x0 < 0 or r.y0 < 0 or r.x1 > vp.X or r.y1 > areaY then
 			why[#why + 1] = "off the screen " .. rstr(r)
 		end
-		if r.x1 - r.x0 < 44 or r.y1 - r.y0 < 44 then
-			why[#why + 1] = fmt("tap target %.0fx%.0f < 44x44", r.x1 - r.x0, r.y1 - r.y0)
+		if r.x1 - r.x0 < least or r.y1 - r.y0 < least then
+			why[#why + 1] = fmt("tap target %.0fx%.0f < %d", r.x1 - r.x0, r.y1 - r.y0, least)
 		end
 		local obstacles = {}
-		for _, o in ipairs(cheerObstacles(true)) do
+		for _, o in ipairs(cheerObstacles(touch)) do
 			if o[1] ~= "Battle.Team" and o[1] ~= "Battle.RingKeys.Cheer" then
 				obstacles[#obstacles + 1] = o
 			end
@@ -2200,14 +2126,8 @@ local function clientScenarios()
 				d:run(0.6, 30)
 				local hiddenWhy = vitalsHiddenProblem()
 				T.check(hiddenWhy == nil, tag .. ": the vitals card steps aside for the fight (GetLayout().Vitals nil, VitalsSlot its rect, the frame hidden)", tostring(hiddenWhy))
-				local why, r
-				if touch then
-					why, r = cheerTeamProblem()
-				else
-					why, r = cheerProblem(touch)
-				end
-				T.check(why == nil, tag .. (touch and ": CHEER is a round key of the ring (owner decision 89), on screen, >= 44 px, out of the middle, covering nothing"
-					or ": Cheer up! sits in the orders' slot, centred on it, its bottom edge on the slot's bottom edge, on screen, covering nothing"),
+				local why, r = cheerTeamProblem(touch)
+				T.check(why == nil, tag .. ": CHEER is a round key of the ring (owner decisions 89 and 92), on screen, big enough, out of the middle, covering nothing",
 					tostring(why) .. (r and (" " .. rstr(r)) or ""))
 				H.cleanup(BC, d)
 				local shownWhy = vitalsShownProblem()
@@ -2236,11 +2156,11 @@ local function clientScenarios()
 			local hiddenWhy = vitalsHiddenProblem()
 			T.check(hiddenWhy == nil, "cheer button: a fighter's vitals card steps aside for the fight (GetLayout().Vitals nil, VitalsSlot its rect, NimbusHud.BottomLeft.Vitals hidden)",
 				tostring(hiddenWhy))
-			local b = H.find("Root.Cheer")
-			T.check(b ~= nil and shownIn(b) and b.Text == "Cheer up!" and b:IsA("TextButton"), "cheer button: a dungeon fight shows the TextButton \"Cheer up!\"",
-				b and tostring(b.Text) or "missing")
-			local why, r = cheerProblem(false)
-			T.check(why == nil, "cheer button 1920x1080: in the orders' slot, centred on it, its bottom edge on the slot's bottom edge, on screen, covering nothing",
+			local b = H.find("RingKeys.Cheer")
+			T.check(b ~= nil and shownIn(b) and b:IsA("TextButton") and b:GetAttribute("Look") == "ready", "cheer button: a dungeon fight shows the round key CHEER, ready",
+				b and tostring(b:GetAttribute("Look")) or "missing")
+			local why, r = cheerTeamProblem(false)
+			T.check(why == nil, "cheer button 1920x1080: in the ring, on screen, covering nothing",
 				tostring(why) .. (r and (" " .. rstr(r)) or ""))
 			-- a click -> exactly one BattleCommand("Cheer"); the server's Cheer event -> the glow + the sweep
 			local mark = #Mock.RemoteLog
@@ -2251,27 +2171,15 @@ local function clientScenarios()
 			local soundsAfter = H.sounds()
 			local B1 = BC.GetBattle()
 			T.check(H.count(mark, "Cheer") == 1, "cheer button: a click sends exactly ONE BattleCommand(\"Cheer\")", H.count(mark, "Cheer") .. " sent")
-			local sweep = b and b:FindFirstChild("Sweep")
-			-- (LOOK-ui2: was a see-through gold frame blinking behind the button, a glow) the boost blinks the button's wood edge
-			-- deep gold
-			local Sign = H.moduleAt("shared", "Theme").Sign
-			local edge = b and b:FindFirstChild("SignEdge")
-			local function edgeBlinks()
-				local lit = false
-				-- (0.6 s in 0.1 s steps: the blink's lit half is 0.52 s, so a lit frame is always seen)
-				for _ = 1, 6 do
-					d:run(0.1, 30)
-					if edge and edge.Color == Sign.GoldDeep then
-						lit = true
-					end
-				end
-				return lit
+			-- (hc-pc: the plank's blinking edge and its dark sweep are the round key's looks: solid gold while the boost lasts, then its
+			-- seconds)
+			local function seconds()
+				local c = b:FindFirstChild("Count", true)
+				return b:GetAttribute("Look") == "wait" and c ~= nil and shownIn(c) and tonumber(c.Text) or nil
 			end
-			local blinked = edgeBlinks()
-			T.check(B1.Cheering == true and b:GetAttribute("Cheering") == true and H.find("Root.CheerGlow") == nil and blinked,
-				"cheer button: the server's Cheer event blinks its edge deep gold (no see-through glow frame)", fmt("Cheering %s, blink %s", tostring(B1.Cheering), tostring(blinked)))
-			T.check(sweep ~= nil and shownIn(sweep) and abs(sweep.Size.X.Scale - B1.Cooldowns.Cheer / 20) < 0.06 and B1.Cooldowns.Cheer > 18.5,
-				"cheer button: ...and the cooldown sweep over 20 s", fmt("sweep %.2f, cooldown %.1f s", sweep and sweep.Size.X.Scale or -1, B1.Cooldowns.Cheer or -1))
+			d:run(0.6, 30)
+			T.check(B1.Cheering == true and b:GetAttribute("Look") == "on" and B1.Cooldowns.Cheer > 18.5, "cheer button: the server's Cheer event turns the key solid gold, its 20 s run",
+				fmt("Cheering %s, look %s, cooldown %.1f s", tostring(B1.Cheering), tostring(b:GetAttribute("Look")), B1.Cooldowns.Cheer or -1))
 			T.check(#calls - n0 == 1, "cheer button: ...and my avatar cheers once (TrainerCheer)", (#calls - n0) .. " plays")
 			T.check(soundsAfter == soundsAt, "cheer button: the press and the Cheer event create no Sound instance (the sound wave owns that)", soundsAt .. " -> " .. soundsAfter)
 			-- a second click during the cooldown: nothing sent, the button shakes
@@ -2284,13 +2192,12 @@ local function clientScenarios()
 			-- the blink ends after 5 s, the sweep after 20 s (the samples took 0.6 s: the times below are the press's as before)
 			d:run(3.8, 10)
 			local B2 = BC.GetBattle()
-			local still = edgeBlinks()
-			T.check(B2.Cheering == false and b:GetAttribute("Cheering") == false and not still and shownIn(sweep),
-				"cheer button: the blink is gone after 5 s, the sweep still runs", fmt("Cheering %s, blink %s", tostring(B2.Cheering), tostring(still)))
+			d:run(0.6, 30)
+			T.check(B2.Cheering == false and seconds() ~= nil and abs(seconds() - BC.GetBattle().Cooldowns.Cheer) <= 1.1, "cheer button: the gold is gone after 5 s, the key counts the rest", fmt("Cheering %s, %s s", tostring(B2.Cheering), tostring(seconds())))
 			d:run(14.0, 10)
-			T.check(shownIn(sweep) and BC.GetBattle().Cheering == false, "cheer button: 19.8 s after the press the sweep still shows")
+			T.check(seconds() ~= nil and BC.GetBattle().Cheering == false, "cheer button: 19.8 s after the press it still counts")
 			d:run(0.8, 10)
-			T.check(not shownIn(sweep) and (BC.GetBattle().Cooldowns.Cheer or 1) == 0, "cheer button: after 20 s the sweep is gone (ready again)",
+			T.check(seconds() == nil and (BC.GetBattle().Cooldowns.Cheer or 1) == 0, "cheer button: after 20 s it is ready again",
 				fmt("cooldown %.2f", BC.GetBattle().Cooldowns.Cheer or -1))
 			local mark3 = #Mock.RemoteLog
 			Mock.Click(b)
@@ -2306,7 +2213,7 @@ local function clientScenarios()
 			T.check(leftWhy == nil, "cheer button: a leave (End \"Left\") brings the vitals card back at once", tostring(leftWhy))
 			-- End -> gone
 			H.cleanup(BC, d)
-			T.check(not shownIn(b) and (H.find("Root.Cheer") == nil or not shownIn(H.find("Root.Cheer"))), "cheer button: the battle's End takes the button away",
+			T.check(not shownIn(b) and (H.find("RingKeys.Cheer") == nil or not shownIn(H.find("RingKeys.Cheer"))), "cheer button: the battle's End takes the button away",
 				fmt("visible %s, parent %s, battle %s, gui %s", tostring(b.Visible), tostring(b.Parent and b.Parent.Name), tostring(BC.GetBattle() ~= nil),
 					tostring(b:FindFirstAncestorOfClass("ScreenGui") and b:FindFirstAncestorOfClass("ScreenGui").Enabled)))
 			local cleanWhy = vitalsShownProblem()
@@ -2315,7 +2222,7 @@ local function clientScenarios()
 		-- a raid shows it too; the Ring and a duel never
 		local dr = H.fighting("Raid")
 		if T.check(dr ~= nil and BC.GetBattle() ~= nil, "cheer button: (setup) a raid fight") then
-			local b = H.find("Root.Cheer")
+			local b = H.find("RingKeys.Cheer")
 			T.check(b ~= nil and shownIn(b), "cheer button: a raid fight shows it")
 			local hiddenWhy = vitalsHiddenProblem()
 			T.check(hiddenWhy == nil, "cheer button: a raid fighter's vitals card steps aside too", tostring(hiddenWhy))
@@ -2385,7 +2292,7 @@ local function clientScenarios()
 		for _, mode in ipairs({ "Ring", "Duel" }) do
 			local dm = H.fighting(mode)
 			if T.check(dm ~= nil and BC.GetBattle() ~= nil, "cheer button: (setup) a " .. mode .. " fight") then
-				local b = H.find("Root.Cheer")
+				local b = H.find("RingKeys.Cheer")
 				local mark = #Mock.RemoteLog
 				T.check(not (b and shownIn(b)) and BC.Cheer() == false and H.count(mark, "Cheer") == 0,
 					"cheer button: a " .. mode .. " fight has no Cheer up! (the podium cheers there) and BattleController.Cheer() sends nothing")

@@ -451,20 +451,14 @@ S.client_p3battle_trial = guarded("client_p3battle_trial", function()
 	T.check(b ~= nil and b.Fighter and b.Mode == "Dungeon" and b.Id == d.id, "BattleController: Start draws the dungeon room as a fighter", b and (tostring(b.Mode) .. " " .. tostring(b.Fighter)) or "nil")
 	T.check(BC.IsHudVisible(), "BattleController: the battle HUD shows while fighting")
 	T.check(shown(find("Root.TopCard")) and hasText(find("Root.TopCard"), "Floor 2 %- Room 1"), "battle HUD: the line names the floor and room")
-	local helpers = 0
-	for i = 1, 2 do
-		if shown(find("Root.Team.Helpers.Helper" .. i)) then
-			helpers = helpers + 1
+	-- (hc-pc, owner decision 92: round keys in the corner on a PC, no pet card; the helpers are two of them)
+	local missing = {}
+	for _, name in ipairs({ "SpecialButton", "TargetButton", "ElementButton", "DashButton", "Helper1", "Helper2" }) do
+		if not shown(find("RingKeys." .. name)) then
+			missing[#missing + 1] = name
 		end
 	end
-	T.check(shown(find("Root.Team.Fighter")) and helpers == 2, "battle HUD: the fighter card + two helper portraits", helpers .. " helpers")
-	local buttons = 0
-	for _, k in ipairs({ "Target", "Element", "Special", "Dash" }) do
-		if shown(find("Root.Commands." .. k .. "Button")) then
-			buttons = buttons + 1
-		end
-	end
-	T.eq(buttons, 4, "battle HUD: SPECIAL / TARGET / ELEMENT / DASH buttons")
+	T.check(#missing == 0 and not shown(find("Root.Team.Fighter")), "battle HUD: SPECIAL / TARGET / ELEMENT / DASH and the two helpers' keys, no fighter card", table.concat(missing, ","))
 	T.check(Mock.BoundActions.NimbusBattleSpecial ~= nil and Mock.BoundActions.NimbusBattleSwitch ~= nil and Mock.BoundActions.NimbusBattleElement ~= nil and Mock.BoundActions.NimbusBattleTarget ~= nil,
 		"BattleController: F / E / Q / Tab bound while fighting")
 	ff = followerFolder()
@@ -595,9 +589,9 @@ S.client_p3battle_trial = guarded("client_p3battle_trial", function()
 	d:step(30)
 	d:step(30)
 	d:step(30) -- (past the 0.25 s command throttle: a refused press is then held back by the cooldown itself)
-	local count = find("Root.Commands.ElementButton.Face.Count")
+	local count = find("RingKeys.ElementButton.Disc.Count")
 	T.check(count and shown(count) and tonumber(count.Text) ~= nil, "battle HUD: ELEMENT counts its cooldown down", count and count.Text or "nil")
-	local elementBtn = find("Root.Commands.ElementButton")
+	local elementBtn = find("RingKeys.ElementButton")
 	local shakes0 = elementBtn and (elementBtn:GetAttribute("Shakes") or 0) or 0
 	idx = #Mock.RemoteLog
 	Mock.TriggerAction("NimbusBattleElement", "Begin", Mock.NewInput("E", "Keyboard", "Begin"))
@@ -612,14 +606,14 @@ S.client_p3battle_trial = guarded("client_p3battle_trial", function()
 	idx = #Mock.RemoteLog
 	Mock.TriggerAction("NimbusBattleSpecial", "Begin", Mock.NewInput("Q", "Keyboard", "Begin"))
 	T.eq(#commandsSince(idx), 0, "controls: SPECIAL is not sent while the meter charges")
-	local special = find("Root.Commands.SpecialButton")
-	T.check(special and special:GetAttribute("Disabled") == true, "battle HUD: SPECIAL is dimmed while the meter charges")
+	local special = find("RingKeys.SpecialButton")
+	T.check(special and special:GetAttribute("Look") == "ready" and (special:GetAttribute("Meter") or 0) > 0, "battle HUD: SPECIAL fills up while the meter charges, not lit")
 	if fighter then
 		fighter.meter = 100
 	end
 	d:step(30)
 	d:step(30)
-	T.check(special and special:GetAttribute("Disabled") ~= true, "battle HUD: a full meter lights SPECIAL")
+	T.check(special and special:GetAttribute("Look") == "want", "battle HUD: a full meter lights SPECIAL")
 	idx = #Mock.RemoteLog
 	Mock.TriggerAction("NimbusBattleSpecial", "Begin", Mock.NewInput("Q", "Keyboard", "Begin"))
 	cmds = commandsSince(idx)
@@ -628,18 +622,25 @@ S.client_p3battle_trial = guarded("client_p3battle_trial", function()
 
 	-- lock: a TARGET row (F's tap above locked the first one), then a tap on an enemy in the world
 	local enemies = d:enemyIds()
-	local row = find("Root.Enemies.Row1")
 	idx = #Mock.RemoteLog
-	if row then
-		Mock.Click(row)
+	local locked, other = nil, nil
+	for _, id in ipairs(enemies) do
+		local dot = find("Enemies.Dot" .. tostring(id))
+		if dot and id == BC.GetBattle().Lock then
+			locked = dot
+		elseif dot then
+			other = other or dot
+		end
 	end
-	T.eq(#commandsSince(idx), 0, "controls: clicking the row already locked sends nothing")
-	row = find("Root.Enemies.Row2")
-	if row then
-		Mock.Click(row)
+	if locked then
+		Mock.Click(locked)
+	end
+	T.eq(#commandsSince(idx), 0, "controls: clicking the dot already locked sends nothing")
+	if other then
+		Mock.Click(other)
 	end
 	cmds = commandsSince(idx)
-	T.check(#cmds == 1 and cmds[1].action == "Target" and type(cmds[1].arg) == "number", "controls: clicking another TARGET row locks it (Target with its unit id)", #cmds .. " calls")
+	T.check(locked ~= nil and #cmds == 1 and cmds[1].action == "Target" and type(cmds[1].arg) == "number", "controls: clicking another enemy's dot locks it (Target with its unit id)", #cmds .. " calls")
 	d:run(0.4, 30)
 	b = BC.GetBattle()
 	T.check(b.Lock ~= nil, "controls: the Order echo sets the lock", tostring(b.Lock))
@@ -824,7 +825,7 @@ S.client_p3battle_raid = guarded("client_p3battle_raid", function()
 	T.check(hasText(find("Root.TopCard"), "Storm Titan") and hasText(find("Root.TopCard"), "^High$"),
 		"raid HUD: the line names the boss and the fight's tier")
 	T.check(shown(find("Root.TopCard.BossBar")) and shown(find("Root.TopCard.BossBar.Hp.Blocks")), "raid HUD: the boss bar at the top centre")
-	T.check(shown(find("Root.Team.Fighter")) and shown(find("Root.Team.Helpers.Helper1")) and shown(find("Root.Team.Helpers.Helper2")), "raid HUD: my fighter card + two helper portraits")
+	T.check(not shown(find("Root.Team.Fighter")) and shown(find("RingKeys.Helper1")) and shown(find("RingKeys.Helper2")) and shown(find("RingKeys.Retreat")), "raid HUD: the two helpers' keys and BACK, no fighter card")
 	-- a minion wave + enrage + a leaving team
 	local unitsBefore = BC.GetBattle().Units
 	d.sim.boss.hp = d.sim.boss.maxHp * 0.6
@@ -988,7 +989,7 @@ S.client_p3battle_mobile = guarded("client_p3battle_mobile", function()
 		end
 	end
 	for _, k in ipairs({ "Target", "Special" }) do
-		local btn = find("Root.Commands." .. k .. "Button")
+		local btn = find("RingKeys." .. k .. "Button")
 		if btn and shown(btn) then
 			tiny = k .. " shown on touch"
 		end
@@ -998,15 +999,17 @@ S.client_p3battle_mobile = guarded("client_p3battle_mobile", function()
 	local scale = find("Root.ReadScale")
 	local f = scale and scale.Scale or 1
 	local small = nil
+	local scaled = battleGui():FindFirstChild("Root")
 	for _, t in ipairs(shownTexts(battleGui())) do
-		if t.TextSize * f < 13.99 then
-			small = t:GetFullName() .. " " .. fmt(t.TextSize * f)
+		local px = t.TextSize * (t:IsDescendantOf(scaled) and f or 1) -- (hc-pc: the round keys and the dots stand under no scale)
+		if px < 13.99 then
+			small = t:GetFullName() .. " " .. fmt(px)
 		end
 	end
 	T.check(small == nil, "phone: every battle HUD text is >= 14 px on the screen", tostring(small))
 	-- nothing over the RUN / DASH buttons, the vitals card or the menu column
 	local mine = {}
-	for _, path in ipairs({ "Root.TopCard", "Root.Team.Fighter", "Root.Team.Helpers.Helper1", "Root.Team.Helpers.Helper2", "Root.Enemies", "Root.Commands.TargetButton", "Root.Commands.ElementButton", "Root.Commands.SpecialButton", "Root.Commands.DashButton" }) do
+	for _, path in ipairs({ "Root.TopCard", "Root.Team.Fighter", "Root.Team.Helpers.Helper1", "Root.Team.Helpers.Helper2", "Enemies", "RingKeys.TargetButton", "RingKeys.ElementButton", "RingKeys.SpecialButton", "RingKeys.DashButton" }) do
 		local o = find(path)
 		if o and shown(o) then
 			mine[#mine + 1] = { path, screenRect(o) }
@@ -1152,7 +1155,7 @@ S.client_p3battle_cards = guarded("client_p3battle_cards", function()
 			enemyIds[#enemyIds + 1] = u.id
 		end
 	end
-	-- (hc-hud3, owner decision 89 B: no "Lv" chips in a fight) my fighter the arrow (its health is on a PC's card), everyone
+	-- (hc-hud3, owner decision 89 B: no "Lv" chips in a fight) my fighter the arrow, its hearts and its health (hc-pc: on a PC too), everyone
 	-- else a thin bar; pixel-sized
 	local bad = nil
 	local fighterId = BC.GetBattle().FighterId
@@ -1160,7 +1163,7 @@ S.client_p3battle_cards = guarded("client_p3battle_cards", function()
 		local gui, info = cardOf(BC, id)
 		if not gui then
 			bad = "no plate on unit " .. id
-		elseif gui.Name ~= "HpBar" or info.Card.Mode ~= (id == fighterId and "Arrow" or "Thin") then
+		elseif gui.Name ~= "HpBar" or info.Card.Mode ~= (id == fighterId and "Mine" or "Thin") then
 			bad = "unit " .. id .. ": " .. gui.Name .. " / " .. tostring(info.Card.Mode)
 		elseif wordsOn(gui) then
 			bad = "unit " .. id .. ": " .. wordsOn(gui)
@@ -1168,7 +1171,7 @@ S.client_p3battle_cards = guarded("client_p3battle_cards", function()
 			bad = "unit " .. id .. ": not a pixel billboard"
 		end
 	end
-	T.check(#mineIds >= 2 and fighterId ~= nil and bad == nil, "cards: every own unit carries a plate (HpBar; the fighter the arrow, a helper a thin bar), no level sign, pixel-sized, LightInfluence 0", tostring(bad))
+	T.check(#mineIds >= 2 and fighterId ~= nil and bad == nil, "cards: every own unit carries a plate (HpBar; the fighter its hearts and health, a helper a thin bar), no level sign, pixel-sized, LightInfluence 0", tostring(bad))
 	T.near(BC.GetUnit(bySlot[1].id).Xp or -1, 1000, 0.01, "cards: the XP comes from Start (level 20)")
 	bad = nil
 	for _, id in ipairs(enemyIds) do
@@ -1322,8 +1325,8 @@ S.client_p3battle_ring = guarded("client_p3battle_ring", function()
 	T.check(shown(top) and hasText(top, "CHAMPION RING") and hasText(top, "Round 1 %- Best 12"), "ring HUD: the top card reads CHAMPION RING - Round 1 - Best 12")
 	T.check(hasText(find("Root.TopCard.Pills"), "^%+%$[%d,%.KMB]+  %+33 XP"), "ring HUD: the Cash and XP of a win (RingRewards: round 1 pays 33 XP)", tostring((find("Root.TopCard.Pills.WinPay") or {}).Text))
 	T.check(not shown(find("Root.TopCard.Pills.Record")) and not shown(find("Root.TopCard.Pills.Boss")), "ring HUD: no record / boss pill on round 1 (best 12)")
-	T.check(shown(find("Root.Commands.TargetButton")) and shown(find("Root.Commands.ElementButton")) and shown(find("Root.Commands.SpecialButton")) and shown(find("Root.Commands.DashButton")) and shown(find("Root.Team.Fighter")),
-		"ring HUD: the controls (SPECIAL / TARGET / ELEMENT / DASH + the fighter card) in the ring")
+	T.check(shown(find("RingKeys.TargetButton")) and shown(find("RingKeys.ElementButton")) and shown(find("RingKeys.SpecialButton")) and shown(find("RingKeys.DashButton")) and not shown(find("Root.Team.Fighter")),
+		"ring HUD: the controls (SPECIAL / TARGET / ELEMENT / DASH, no fighter card) in the ring")
 	-- the champion: crowned, a name tag above its card
 	local ch = champion(d1)
 	local cu = ch and BC.GetUnit(ch.id)
@@ -1408,9 +1411,9 @@ S.client_p3battle_ring = guarded("client_p3battle_ring", function()
 	T.check(shown(nextCard) and hasText(nextCard, "ROUND 1 WON!") and hasText(nextCard, "%+%$22") and hasText(nextCard, "%+26 XP") and hasText(nextCard, "Round 2 in 3"),
 		"ring: the side card reads Round 1 won! +$22 +26 XP - Round 2 in 3")
 	T.check(b and b.Next == 2 and b.Ended, "ring: GetBattle().Next = 2 between the rounds", b and tostring(b.Next) or "nil")
-	T.check(shown(find("Root.TopCard")) and shown(find("Root.Team")) and not shown(find("Root.Commands")), "ring: between rounds the top card and the team stay, the commands go")
+	T.check(shown(find("Root.TopCard")) and not shown(find("RingKeys")), "ring: between rounds the top card stays, the keys go")
 	local vp = workspace.CurrentCamera.ViewportSize
-	T.check(centreFree(nextCard, vp.X, vp.Y) and not overlap(screenRect(nextCard), screenRect(find("Root.Team"))), "ring: the side card is off the screen centre and clear of the team card")
+	T.check(centreFree(nextCard, vp.X, vp.Y) and not overlap(screenRect(nextCard), screenRect(find("Root.TopCard"))), "ring: the side card is off the screen centre and clear of the line")
 	KC.advance(1.2)
 	T.check(hasText(find("Root.NextRoundCard"), "Round 2 in 2"), "ring: the countdown runs (Round 2 in 2)", tostring((find("Root.NextRoundCard.Countdown") or {}).Text))
 	local kept = true
@@ -1436,7 +1439,7 @@ S.client_p3battle_ring = guarded("client_p3battle_ring", function()
 	T.check(same == #d2:myUnits() and parented == same, "ring: End -> Start in one pocket keeps my pets' models (no rebuild, no blink)", same .. "/" .. #d2:myUnits())
 	b = BC.GetBattle()
 	T.check(b and b.Id == d2.id and b.Round == 2 and not b.Ended and b.Next == nil, "ring: the next Start is the new round", b and tostring(b.Round) or "nil")
-	T.check(not shown(find("Root.NextRoundCard")) and hasText(find("Root.TopCard"), "Round 2 %- Best 12") and shown(find("Root.Commands.TargetButton")), "ring: the side card goes, the top card says Round 2, the commands are back")
+	T.check(not shown(find("Root.NextRoundCard")) and hasText(find("Root.TopCard"), "Round 2 %- Best 12") and shown(find("RingKeys.TargetButton")), "ring: the side card goes, the top card says Round 2, the commands are back")
 	local cb = workspace:FindFirstChild("ClientBattle")
 	T.check(cb and cb:FindFirstChild("Battle_" .. d1.id) == nil, "ring: the won round's floor folder is freed (cleanup keyed by battle id)")
 	d2:run(1.0, 30)

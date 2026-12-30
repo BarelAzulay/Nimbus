@@ -1513,118 +1513,41 @@ local function clientScenarios()
 		return out
 	end
 
-	-- the placement rules at the current viewport -> problem | nil, rect, how ("row" | "stack" | "under")
-	local function placeProblem(touch)
-		local b, c = H.find("Root.Retreat"), H.find("Root.Cheer")
-		if not b or not shownIn(b) then
-			return "Retreat not shown"
+	-- (hc-pc, owner decision 92 A: on a PC RETREAT is the round key BACK in the corner ring, was a plank beside Cheer up!;
+	-- smoke_hc_pcfight.lua holds its place) what the key says: "Engage" = solid red, the way back in
+	local function says(b)
+		return b:GetAttribute("Look") == "want" and "Engage" or "Retreat"
+	end
+	local function waits(b)
+		local c = b:FindFirstChild("Count", true)
+		return b:GetAttribute("Look") == "wait" and c ~= nil and shownIn(c) and tonumber(c.Text) or nil
+	end
+	-- the ring of light round it over a second: "blinks" | "steady" | "none"
+	local function halo(b, d)
+		local on, off = false, false
+		for _ = 1, 10 do
+			d:run(0.1)
+			local h = b:FindFirstChild("Halo", true)
+			on, off = on or (h ~= nil and h.Visible), off or not (h ~= nil and h.Visible)
 		end
-		if not c or not shownIn(c) then
-			return "Cheer up! not shown"
+		return on and off and "blinks" or (on and "steady" or "none")
+	end
+	-- off every other part of the screen, on it
+	local function backProblem()
+		local b = H.find("RingKeys.Retreat")
+		if not (b and shownIn(b)) then
+			return "BACK not shown"
 		end
-		local r, rc = rectOf(b), rectOf(c)
-		local why = {}
-		local vp = Mock.Viewport
-		local areaY = vp.Y - (Mock.TopInset or 0)
-		-- the Cheer row: its left, one gap apart (below), the same height; or stacked above it where the row sits beside the vitals card; or under the
-		-- vitals card (8 px below it, from its left edge or further right) where that stack would cover the fighter's cards or the middle
-		-- (kit-b gate, keys look r4 ink rule, f004937: a PC's two buttons wear 5 px wood edges, so 8 px apart the edges lay 2 px
-		-- on each other at 1920 x 1080; Retreat.Place / CheerUp.Place now keep two plank edges (Cheer up!'s, 5 px; Retreat's own
-		-- stroke is the pulsing one, 3 px or tweening, so it never moves the pair) + 4 px of air between them, never under 8 px.
-		-- The pinned 8 went stale; the +-2 tolerance is unchanged, and the new air check below is stricter than before)
-		local function edgePx(g)
-			local s = g:FindFirstChildOfClass("UIStroke")
-			return (s and s.Enabled ~= false and s.Transparency < 0.99) and s.Thickness or 0
-		end
-		local gap = math.max(8, 2 * edgePx(c) + 4)
-		local row = abs((rc.x0 - r.x1) - gap) <= 2 and abs(r.y0 - rc.y0) <= 2 and abs(r.y1 - rc.y1) <= 2
-		local stack = abs((rc.y0 - r.y1) - gap) <= 2 and abs(r.x0 - rc.x0) <= 2 and abs(r.x1 - rc.x1) <= 2
-		local between = row and (rc.x0 - r.x1) or (stack and (rc.y0 - r.y1) or nil)
-		if between and between - edgePx(b) - edgePx(c) < 4 - 0.01 then
-			why[#why + 1] = fmt("Retreat's and Cheer up!'s wood edges keep %.1f px of air (< 4)", between - edgePx(b) - edgePx(c))
-		end
-		-- quick wins (win 4): a fighter's vitals card steps aside for the fight (GetLayout().Vitals nil) and the pair takes its slot
-		-- (GetLayout().OrdersSlot, hc-hud2): the row centred on the slot, its bottom edge on the slot's bottom edge; where the row is wider than the
-		-- slot plus 8 px each side, Cheer up! centred on the slot and Retreat stacked above it; the stack beside the slot (Cheer up! moved
-		-- out of the screen's middle) and under the slot stay the fallbacks
-		local L = H.moduleAt("client", "Controllers/HudController").GetLayout()
-		local v = L.OrdersSlot
-		if L.Vitals ~= nil then
-			why[#why + 1] = "the vitals card still shows in the fight"
-		end
-		if v == nil then
-			why[#why + 1] = "GetLayout().OrdersSlot is nil"
-		end
-		local under = v ~= nil and abs((r.y0 - (v.Y + v.H)) - 8) <= 2 and r.x0 >= v.X - 2 and r.x1 <= v.X + v.W + 2
-		local slotRow, slotStack, besideStack, aboveSlot = false, false, false, false
-		local blockedBy = nil
-		if v ~= nil then
-			local cxS, bottomS = v.X + v.W / 2, v.Y + v.H
-			local bw, bh = r.x1 - r.x0, r.y1 - r.y0
-			local rowFits = bw * 2 + gap <= v.W + 2 * gap + 2
-			besideStack = stack and abs((v.X - rc.x1) - 8) <= 2 and abs(rc.y0 - v.Y) <= 2
-			-- where the slot's centred spots would cover something (a small portrait phone: the narrowest card reaches the battle's RUN
-			-- button) the pair slides flush with the slot's left or right edge; where that is not clear either it keeps its places around
-			-- a shown card: Cheer up! 8 px above the slot, centred, Retreat in its row or above it
-			local spots
-			if rowFits then
-				spots = { { x0 = cxS - bw - gap / 2, y0 = bottomS - bh, x1 = cxS - gap / 2, y1 = bottomS }, { x0 = cxS + gap / 2, y0 = bottomS - bh, x1 = cxS + bw + gap / 2, y1 = bottomS } }
-			else
-				spots = { { x0 = cxS - bw / 2, y0 = bottomS - bh, x1 = cxS + bw / 2, y1 = bottomS }, { x0 = cxS - bw / 2, y0 = bottomS - 2 * bh - gap, x1 = cxS + bw / 2, y1 = bottomS - bh - gap } }
-			end
-			for _, o in ipairs(obstacles(touch)) do
-				for _, q in ipairs(spots) do
-					if not blockedBy and o[1] ~= "Battle.Cheer" and overlaps(q, o[2]) then
-						blockedBy = o[1]
-					end
-				end
-			end
-			local onBottom = abs(rc.y1 - bottomS) <= 2
-			local slotR = v.X + v.W
-			slotRow = row and onBottom and (abs((r.x0 + rc.x1) / 2 - cxS) <= 2 or (blockedBy ~= nil and (abs(r.x0 - v.X) <= 2 or abs(rc.x1 - slotR) <= 2)))
-			slotStack = stack and onBottom and not rowFits -- (only where the row does not fit)
-				and (abs((rc.x0 + rc.x1) / 2 - cxS) <= 2 or (blockedBy ~= nil and (abs(rc.x0 - v.X) <= 2 or abs(rc.x1 - slotR) <= 2)))
-			local cheerAbove = abs((v.Y - rc.y1) - 8) <= 2 and abs((rc.x0 + rc.x1) / 2 - cxS) <= 2
-			aboveSlot = blockedBy ~= nil and cheerAbove and (row or stack)
-		end
-		if not (slotRow or slotStack or besideStack or under or aboveSlot) then
-			why[#why + 1] = "neither a row centred in the vitals card's slot, Cheer up! centred in it with Retreat stacked above (row too wide), the stack beside the slot nor under it"
-				.. (blockedBy and (" (nor, the slot's spots covering " .. blockedBy .. ", the row / stack above the slot)") or "") .. ": "
-				.. rstr(r) .. " / Cheer " .. rstr(rc) .. (v and fmt(" / slot %.0f,%.0f %.0fx%.0f", v.X, v.Y, v.W, v.H) or "")
-		end
-		if r.x0 < 0 or r.y0 < 0 or r.x1 > vp.X or r.y1 > areaY then
+		local r, why = rectOf(b), {}
+		if r.x0 < 0 or r.y0 < 0 or r.x1 > Mock.Viewport.X or r.y1 > Mock.Viewport.Y - (Mock.TopInset or 0) then
 			why[#why + 1] = "off the screen " .. rstr(r)
 		end
-		if rc.x0 < 0 or rc.y0 < 0 or rc.x1 > vp.X or rc.y1 > areaY then
-			why[#why + 1] = "Cheer up! off the screen " .. rstr(rc)
-		end
-		if touch and (r.x1 - r.x0 < 44 or r.y1 - r.y0 < 44) then
-			why[#why + 1] = fmt("tap target %.0fx%.0f < 44x44", r.x1 - r.x0, r.y1 - r.y0)
-		end
-		if touch and (rc.x1 - rc.x0 < 44 or rc.y1 - rc.y0 < 44) then
-			why[#why + 1] = fmt("Cheer up! tap target %.0fx%.0f < 44x44", rc.x1 - rc.x0, rc.y1 - rc.y0)
-		end
-		-- (the list holds Cheer up!: the two never overlap)
-		for _, o in ipairs(obstacles(touch)) do
-			if overlaps(r, o[2]) then
-				why[#why + 1] = fmt("covers %s %s (Retreat %s)", o[1], rstr(o[2]), rstr(r))
+		for _, o in ipairs(obstacles(false)) do
+			if o[1] ~= "Battle.RingKeys.Retreat" and overlaps(r, o[2]) then
+				why[#why + 1] = "covers " .. o[1] .. " " .. rstr(o[2])
 			end
 		end
-		-- ...and Cheer up! clears the same list (the fighter's cards, the cluster, RUN / DASH, Roblox's stick and jump button)
-		for _, o in ipairs(obstacles(touch)) do
-			if o[1] ~= "Battle.Cheer" and overlaps(rc, o[2]) then
-				why[#why + 1] = fmt("Cheer up! covers %s %s (Cheer %s)", o[1], rstr(o[2]), rstr(rc))
-			end
-		end
-		-- the middle of the screen stays free (HudController's CENTRE_TOL)
-		local cx, cy = vp.X / 2, vp.Y / 2 - (Mock.TopInset or 0)
-		for _, pair in ipairs({ { "Retreat", r }, { "Cheer up!", rc } }) do
-			local q = pair[2]
-			if q.x0 < cx + vp.X * 0.145 and q.x1 > cx - vp.X * 0.145 and q.y0 < cy + vp.Y * 0.145 and q.y1 > cy - vp.Y * 0.145 then
-				why[#why + 1] = pair[1] .. " in the middle of the screen " .. rstr(q)
-			end
-		end
-		return #why > 0 and table.concat(why, "; ") or nil, r, row and "row" or (stack and "stack" or (under and "under" or "none"))
+		return why[1] and table.concat(why, "; ") or nil
 	end
 
 	------------------------------------------------------------------------------------------------
@@ -1643,8 +1566,8 @@ local function clientScenarios()
 		if not T.check(d ~= nil and BC.GetBattle() ~= nil, "evo retreat client: (setup) a raid") then
 			return
 		end
-		local b = H.find("Root.Retreat")
-		T.check(b ~= nil and b:IsA("TextButton") and shownIn(b) and b.Text == "Retreat", "evo retreat client: a raid shows the button, it reads Retreat", b and tostring(b.Text) or "missing")
+		local b = H.find("RingKeys.Retreat")
+		T.check(b ~= nil and b:IsA("TextButton") and shownIn(b) and says(b) == "Retreat", "evo retreat client: a raid shows the key BACK, ready", b and says(b) or "missing")
 		if not b then
 			H.cleanup(BC, d)
 			return
@@ -1655,36 +1578,35 @@ local function clientScenarios()
 			keys[k.Name] = true
 		end
 		T.check(keys.R and keys.DPadDown, "evo retreat client: R and D-pad down are bound while fighting a raid")
-		local why, _, how = placeProblem(false)
-		T.check(why == nil and how == "row", "evo retreat client 1920x1080: left of Cheer up!, same height, the row centred in the vitals card's slot, covering nothing", tostring(why) .. " / " .. tostring(how))
+		local why = backProblem()
+		T.check(why == nil, "evo retreat client 1920x1080: BACK is on the screen and covers nothing", tostring(why))
 		-- the key chip
-		local chip = b:FindFirstChild("Key", true)
-		T.check(chip ~= nil and chip.Text == "R" and shownIn(chip), "evo retreat client: the key chip says R", chip and tostring(chip.Text) or "missing")
+		local chip = b:FindFirstChild("KeyTag")
+		T.check(chip ~= nil and chip:GetAttribute("Text") == "R" and shownIn(chip), "evo retreat client: its keycap says R", chip and tostring(chip:GetAttribute("Text")) or "missing")
 		-- R: one remote, the echo flips the label
 		local idx = #Mock.RemoteLog
 		pressR()
 		T.eq(H.count(idx, "Retreat"), 1, "evo retreat client: R sends ONE Retreat")
 		pressR()
 		T.eq(H.count(idx, "Retreat"), 1, "evo retreat client: ...a second press in the same moment sends nothing more")
-		T.check(b.Text == "Retreat", "evo retreat client: ...the label waits for the server's echo", b.Text)
+		T.check(says(b) == "Retreat", "evo retreat client: ...the label waits for the server's echo", says(b))
 		d:run(0.3)
 		T.check(d.sim.teams[1].retreat ~= nil, "evo retreat client: (the sim took it)")
-		T.check(b.Text == "Engage" and BC.GetBattle().Retreated == true, "evo retreat client: the Order echo flips it to Engage", b.Text)
-		local sweep = b:FindFirstChild("Sweep")
-		T.check(sweep ~= nil and not shownIn(sweep), "evo retreat client: no sweep while back")
+		T.check(says(b) == "Engage" and BC.GetBattle().Retreated == true, "evo retreat client: the Order echo flips it to Engage", says(b))
+		T.check(waits(b) == nil, "evo retreat client: no wait on it while back")
 		-- a swap keeps it
 		T.check(BC.Command("Swap", 2) == true, "evo retreat client: (setup) a helper swaps in")
 		d:run(0.8)
-		T.check(b.Text == "Engage" and BC.GetBattle().Retreated == true, "evo retreat client: a swap keeps Engage")
+		T.check(says(b) == "Engage" and BC.GetBattle().Retreated == true, "evo retreat client: a swap keeps Engage")
 		-- R again: Engage, the sweep runs 10 s
 		idx = #Mock.RemoteLog
 		pressR()
 		T.check(H.count(idx, "Engage") == 1 and H.count(idx, "Retreat") == 0, "evo retreat client: R sends ONE Engage", H.count(idx, "Engage") .. " Engage, " .. H.count(idx, "Retreat") .. " Retreat")
 		d:run(0.3)
-		T.check(b.Text == "Retreat" and BC.GetBattle().Retreated == false, "evo retreat client: the echo flips it back", b.Text)
+		T.check(says(b) == "Retreat" and BC.GetBattle().Retreated == false, "evo retreat client: the echo flips it back", says(b))
 		local left = BC.GetBattle().Cooldowns.Retreat or -1
 		T.check(left > 9 and left <= 10, "evo retreat client: the 10 s wait starts", fmt("%.2f", left))
-		T.check(shownIn(sweep) and abs(sweep.Size.X.Scale - left / 10) < 0.06, "evo retreat client: ...the dark sweep shows it", fmt("%.2f", sweep.Size.X.Scale))
+		T.check(waits(b) ~= nil and abs(waits(b) - left) <= 1.1, "evo retreat client: ...the key counts it", tostring(waits(b)))
 		-- a press during the wait: nothing sent, the button shakes
 		local shakes = b:GetAttribute("Shakes") or 0
 		idx = #Mock.RemoteLog
@@ -1693,14 +1615,14 @@ local function clientScenarios()
 		-- a refused echo shakes it too
 		shakes = b:GetAttribute("Shakes") or 0
 		KC.toClient("BattleState", "Events", { { type = "Order", owner = d.me, order = "Retreat", rejected = "Cooldown" } }, d.id)
-		T.check((b:GetAttribute("Shakes") or 0) == shakes + 1 and b.Text == "Retreat", "evo retreat client: a rejected Order shakes it, the label stays")
+		T.check((b:GetAttribute("Shakes") or 0) == shakes + 1 and says(b) == "Retreat", "evo retreat client: a rejected Order shakes it, the label stays")
 		shakes = b:GetAttribute("Shakes") or 0
 		KC.toClient("BattleState", "Events", { { type = "Order", owner = d.me, order = "Engage", rejected = "NotRetreated" } }, d.id)
 		T.check((b:GetAttribute("Shakes") or 0) == shakes + 1, "evo retreat client: ...an Engage refusal too")
 		d:run(9)
-		T.check(shownIn(sweep), "evo retreat client: still sweeping at 9 s")
+		T.check(waits(b) ~= nil, "evo retreat client: still waiting at 9 s")
 		d:run(1.2)
-		T.check(not shownIn(sweep) and (BC.GetBattle().Cooldowns.Retreat or 1) == 0, "evo retreat client: after 10 s the sweep is gone", fmt("%.2f", BC.GetBattle().Cooldowns.Retreat or -1))
+		T.check(waits(b) == nil and (BC.GetBattle().Cooldowns.Retreat or 1) == 0, "evo retreat client: after 10 s the wait is gone", fmt("%.2f", BC.GetBattle().Cooldowns.Retreat or -1))
 		-- a click does the same; the gamepad's D-pad down too
 		idx = #Mock.RemoteLog
 		Mock.Click(b)
@@ -1712,10 +1634,10 @@ local function clientScenarios()
 		d:run(0.3)
 		Mock.FireSignal(game:GetService("UserInputService"), "InputBegan", Mock.NewInput("ButtonA", "Gamepad1", "Begin"), false)
 		H.step(2, 1 / 30)
-		T.check(chip.Text == "" and SmokeCommon.IconOn(chip) == "down", "evo retreat client: ...and the chip follows the gamepad (the D-pad's down arrow, a PixelIcon)", tostring(chip.Text))
+		T.check(chip:GetAttribute("Text") == "" and chip:GetAttribute("Icon") == "down", "evo retreat client: ...and the chip follows the gamepad (the D-pad's down arrow, a PixelIcon)", tostring(chip:GetAttribute("Text")))
 		Mock.FireSignal(game:GetService("UserInputService"), "InputBegan", Mock.NewInput("F", "Keyboard", "Begin"), false)
 		H.step(2, 1 / 30)
-		T.check(chip.Text == "R", "evo retreat client: ...and R again on the keyboard", tostring(chip.Text))
+		T.check(chip:GetAttribute("Text") == "R", "evo retreat client: ...and R again on the keyboard", tostring(chip:GetAttribute("Text")))
 		-- a local check: Engage with no retreat, Retreat while back: nothing sent
 		idx = #Mock.RemoteLog
 		T.check(BC.Command("Engage") == false and H.count(idx, "Engage") == 0, "evo retreat client: BattleController.Command(\"Engage\") with no retreat: false, nothing sent")
@@ -1727,7 +1649,7 @@ local function clientScenarios()
 		for _, mode in ipairs({ "Duel", "Ring", "Dungeon" }) do
 			local dm = H.fight({ Mode = mode })
 			if T.check(dm ~= nil and BC.GetBattle() ~= nil, "evo retreat client: (setup) a " .. mode) then
-				local rb = H.find("Root.Retreat")
+				local rb = H.find("RingKeys.Retreat")
 				local mark = #Mock.RemoteLog
 				T.check(not (rb and shownIn(rb)), "evo retreat client: a " .. mode .. " has no button")
 				T.check(Mock.BoundActions.NimbusBattleRetreat == nil, "evo retreat client: ...R is free there")
@@ -1739,16 +1661,15 @@ local function clientScenarios()
 		-- a late joiner's Start: the state and the wait
 		d = H.fight({ Mode = "Raid", Team = { Retreated = true } })
 		if T.check(d ~= nil, "evo retreat client: (setup) a Start with Team.Retreated") then
-			local rb = H.find("Root.Retreat")
-			T.check(rb and rb.Text == "Engage" and BC.GetBattle().Retreated == true, "evo retreat client: Start.Team.Retreated: the button says Engage", rb and rb.Text or "missing")
+			local rb = H.find("RingKeys.Retreat")
+			T.check(rb and says(rb) == "Engage" and BC.GetBattle().Retreated == true, "evo retreat client: Start.Team.Retreated: the button says Engage", rb and says(rb) or "missing")
 			H.cleanup(BC, d)
 		end
 		d = H.fight({ Mode = "Raid", Team = { Cooldowns = { Retreat = 6 } } })
 		if T.check(d ~= nil, "evo retreat client: (setup) a Start with Cooldowns.Retreat") then
-			local rb = H.find("Root.Retreat")
-			local s = rb and rb:FindFirstChild("Sweep")
+			local rb = H.find("RingKeys.Retreat")
 			local c = BC.GetBattle().Cooldowns.Retreat or -1
-			T.check(rb and rb.Text == "Retreat" and s ~= nil and shownIn(s) and c > 3 and c <= 6, "evo retreat client: Start.Team.Cooldowns.Retreat: the sweep shows the seconds left", fmt("%.2f", c))
+			T.check(rb and says(rb) == "Retreat" and waits(rb) ~= nil and c > 3 and c <= 6, "evo retreat client: Start.Team.Cooldowns.Retreat: the key shows the seconds left", fmt("%.2f", c))
 			H.cleanup(BC, d)
 		end
 
@@ -1785,26 +1706,23 @@ local function clientScenarios()
 		GQ.Apply("Low")
 		d = H.fight({ Mode = "Raid" })
 		if T.check(d ~= nil, "evo retreat client: (setup) a raid on Low") then
-			local rb = H.find("Root.Retreat")
-			T.check(rb ~= nil and shownIn(rb) and rb.Text == "Retreat", "evo retreat client: Low: the button is there")
+			local rb = H.find("RingKeys.Retreat")
+			T.check(rb ~= nil and shownIn(rb) and says(rb) == "Retreat", "evo retreat client: Low: the button is there")
 			d:run(0.2)
 			pressR()
 			d:run(0.4)
-			T.check(rb.Text == "Engage", "evo retreat client: Low: ...and works", rb.Text)
-			local stroke = rb:FindFirstChildOfClass("UIStroke")
-			local a = stroke and stroke.Transparency
-			d:run(0.4)
-			T.check(stroke ~= nil and stroke.Transparency == a and rb:GetAttribute("Pulse") ~= true, "evo retreat client: Low: ...plain: no pulse on Engage")
+			T.check(says(rb) == "Engage", "evo retreat client: Low: ...and works", says(rb))
+			T.eq(halo(rb, d), "steady", "evo retreat client: Low: ...plain: its light does not blink")
 			H.cleanup(BC, d)
 		end
 		GQ.Apply("High")
 		d = H.fight({ Mode = "Raid" })
 		if T.check(d ~= nil, "evo retreat client: (setup) a raid on High") then
-			local rb = H.find("Root.Retreat")
+			local rb = H.find("RingKeys.Retreat")
 			d:run(0.2)
 			pressR()
 			d:run(0.4)
-			T.check(rb and rb:GetAttribute("Pulse") == true, "evo retreat client: High: Engage pulses")
+			T.eq(rb and halo(rb, d), "blinks", "evo retreat client: High: the way back in blinks")
 			H.cleanup(BC, d)
 		end
 		-- a laptop's row
@@ -1812,8 +1730,8 @@ local function clientScenarios()
 		H.step(15, 1 / 30)
 		d = H.fight({ Mode = "Raid" })
 		if T.check(d ~= nil, "evo retreat client: (setup) a raid at 1366x768") then
-			local problem, _, shape = placeProblem(false)
-			T.check(problem == nil and shape == "row", "evo retreat client 1366x768: left of Cheer up!, the row centred in the vitals card's slot, covering nothing", tostring(problem) .. " / " .. tostring(shape))
+			local problem = backProblem()
+			T.check(problem == nil, "evo retreat client 1366x768: BACK is on the screen and covers nothing", tostring(problem))
 			H.cleanup(BC, d)
 		end
 		Mock.SetViewport(1920, 1080)

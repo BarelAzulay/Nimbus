@@ -187,10 +187,8 @@ local K = {
 	CHIP_RIGHT = 60, -- the band's right end kept free: Roblox's "..." button (44 px, 12 px off the edge) and 4 px
 	CHIP_EDGE = 20, -- a dropped chip's right margin (the HUD's touch margin: the strips' right edge)
 	CHIP_GAP = 6, -- between a dropped chip and what it hangs under
-	-- (keys look r3) a chip dropped under the battle HUD's enemy list in a fight: its hard shadow's reach and the team orders'
-	-- 40 px it keeps off the thumbs' keys (MOVE / DASH / RUN), screen px (R.placeChip -> BattleController.ReserveUnderList)
+	-- (keys look r3) a chip dropped under the battle HUD's enemies in a fight: its hard shadow's reach, screen px
 	CHIP_SHADOW = 6,
-	CHIP_KEYS_GAP = 40,
 	-- (keys look r4: the dropped chip hung 0.4 px under the enemy row's gold target bracket, its frame 1.2 px over it, 1.6-4.6
 	-- px from "+3 more") a fight's dropped chip is its Leave button alone (no card round it: the double frame and the purple
 	-- lip sliver went too) and keeps CHIP_AIR screen px from every part's INK: a part's ink reaches CHIP_REACH past its box (a
@@ -2411,19 +2409,16 @@ function R.fitCard()
 	if S.CardMode ~= "Card" then
 		return
 	end
-	local cmd = R.shownRect(R.guiPart("NimbusBattle", "Commands"))
-	if not cmd then
-		return
-	end
 	local f = U.CardScale.Scale
 	local root = U.Card.Root
 	local x0 = root.Position.X.Offset
 	local y0 = root.Position.Y.Offset + R.inset()
-	if cmd.x0 >= x0 + K.CARD_W * f or cmd.x1 <= x0 then
+	local keys = R.keysTop(x0, x0 + K.CARD_W * f) -- (hc-pc: the round keys in the corner, their keycaps too)
+	if not keys then
 		return
 	end
 	for _, line in ipairs({ U.CardWave, U.CardStatus, U.CardLoot, U.CardRoom, U.CardMembers }) do
-		if y0 + root.Size.Y.Offset * f <= cmd.y0 - 8 then
+		if y0 + root.Size.Y.Offset * f <= keys - 8 then
 			return
 		end
 		if line.Visible then
@@ -2431,7 +2426,7 @@ function R.fitCard()
 			R.cardHeight()
 		end
 	end
-	if y0 + root.Size.Y.Offset * f > cmd.y0 - 8 then
+	if y0 + root.Size.Y.Offset * f > keys - 8 then
 		local vp = H.viewport()
 		R.placeChip(vp.X, vp.Y, R.inset(), R.view())
 		S.CardMode = "Chip"
@@ -2983,7 +2978,6 @@ function R.placeChip(w, h, top, view)
 		band = false
 	end
 	if band then
-		R.listReserve(0)
 		R.chipSkin(false)
 		U.Chip.Root.Size = UDim2.fromOffset(bandW, K.CHIP_H)
 		U.Chip.Root.Position = UDim2.fromOffset(x0, 4 - top)
@@ -2993,15 +2987,6 @@ function R.placeChip(w, h, top, view)
 	local battle = R.battleParts()
 	S.ChipCompact = view == "Run" and R.chipFight(battle)
 	R.chipSkin(S.ChipCompact)
-	-- (keys look r3: at 640 x 360 the dropped chip's red Leave stood 10 px above RUN, a held key, between the list's "+2
-	-- more" and the keys, its shadow on RUN) in a fight the battle HUD's enemy list keeps the chip, its shadow, the gap
-	-- and the team orders' 40 px off the thumbs' keys free under it (it shows fewer rows): the chip drops into that room;
-	-- (keys look r4) the Leave button alone, the air over it from the list's ink and its own bevel and shadow
-	R.listReserve(S.ChipCompact and (K.CHIP_LEAVE_H * scale + K.CHIP_REACH + K.CHIP_AIR + 2 * K.CHIP_BTN_OUT + K.CHIP_BTN_SHADOW
-		+ K.CHIP_KEYS_GAP) or 0)
-	if S.ChipCompact then
-		battle = R.battleParts() -- (the list as it now lies)
-	end
 	local right = w - K.CHIP_EDGE
 	local width = S.ChipCompact and U.ChipButton.Size.X.Offset or K.CHIP_LEAVE_W
 	if not S.ChipCompact then
@@ -3107,19 +3092,6 @@ function R.chipSkin(compact)
 	U.ChipButton.Position = UDim2.new(1, compact and 0 or -5, 0.5, 0)
 end
 
--- (keys look r3) the room (screen px) the battle HUD's enemy list keeps free under it for the dropped chip, 0 = none
-function R.listReserve(px)
-	px = tonumber(px) or 0
-	if S.ListReserve == px then
-		return
-	end
-	S.ListReserve = px
-	local battle = H.controller("BattleController")
-	if battle and type(battle.ReserveUnderList) == "function" then
-		H.safe("listReserve", battle.ReserveUnderList, px)
-	end
-end
-
 -- a gui part by its ScreenGui's name and its own (searched below it), or nil
 function R.guiPart(guiName, partName)
 	local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -3166,33 +3138,18 @@ function R.battleParts()
 	for _, child in ipairs(root:GetChildren()) do
 		local r = R.shownRect(child)
 		if r then
-			local parts = nil
-			if child.Name == "Enemies" then
-				-- (keys look r3) the enemy list by its rows and its "+n more" tag: under the reserve the list keeps for the chip
-				-- (BattleController.ReserveUnderList) the tag goes to the left end and the chip hangs under the right one
-				parts = {}
-				for _, row in ipairs(child:GetChildren()) do
-					local rr = R.shownRect(row)
-					if rr then
-						-- (keys look r4) how far its ink reaches past the box: a row's target bracket, the "+n more" tag's frame
-						rr.reach = (row.Name == "More") and 2 or K.CHIP_REACH
-						parts[#parts + 1] = rr
-					end
-				end
-			end
-			if parts and #parts > 0 then
-				for _, rr in ipairs(parts) do
-					out.Parts[#out.Parts + 1] = rr
-				end
-			else
-				out.Parts[#out.Parts + 1] = r
-			end
+			out.Parts[#out.Parts + 1] = r
 			if child.Name == "TopCard" then
 				out.TopCard = r
-			elseif child.Name == "Enemies" then
-				out.Enemies = r
 			end
 		end
+	end
+	-- (hc-pc) the enemies' dots with the target's name under them: one box, right under the gui (no scale over round keys)
+	local dots = R.shownRect(gui:FindFirstChild("Enemies"))
+	if dots then
+		dots.reach = 2
+		out.Parts[#out.Parts + 1] = dots
+		out.Enemies = dots
 	end
 	return out
 end
@@ -3341,13 +3298,9 @@ function R.refresh()
 		R.endMenu(nil)
 		R.endKeys(false)
 		R.endTouch(false)
-		R.listReserve(0)
 		return
 	end
 	R.place(view)
-	if view == nil or S.CardMode ~= "Chip" then
-		R.listReserve(0) -- (keys look r3: no chip hangs under the battle HUD's list)
-	end
 	local toast = S.Toast and now < S.Toast.Until and S.Toast or nil
 	local chip = S.CardMode == "Chip"
 	U.Card.Root.Visible = view ~= nil and not chip

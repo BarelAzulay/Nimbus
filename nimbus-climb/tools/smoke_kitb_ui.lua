@@ -9904,7 +9904,7 @@ local function clientScenarios()
 							end
 						end
 					end
-					T.check(#over == 0, fmt("%s: the enemy list and its TARGET tab stay clear of the currency strips (%d)", tag, #over), table.concat(over, "; ", 1, math.min(#over, 6)))
+					T.check(#over == 0, fmt("%s: the enemies' dots stay clear of the currency strips (%d)", tag, #over), table.concat(over, "; ", 1, math.min(#over, 6)))
 					-- kit B's contrast rule on this view (3:1 from 18 px, 4.5:1 below; the family has no backlog lines left)
 					-- (the walk reads the whole PlayerGui, so the screens under the view are its backdrop; only this view's texts count)
 					local all, read, low = SmokeCommon.Contrast.Walk(U8.pg()), 0, {}
@@ -9990,37 +9990,27 @@ local function clientScenarios()
 					local tabs = 0
 					local list = gui:FindFirstChild("Enemies", true)
 					for _, row in ipairs(list and list:GetChildren() or {}) do
-						local tab = row:FindFirstChild("Target")
+						-- (hc-pc, owner decision 92 B: the TARGET tab is the gold arrow over the target's dot)
+						local tab = row:FindFirstChild("Arrow")
 						if tab and U8.shown(tab) then
 							tabs = tabs + 1
-							for _, other in ipairs(list:GetChildren()) do
-								local nm = other:FindFirstChild("PetName")
-								if nm and U8.shown(nm) and nm.Text ~= "" and U8.overlap(U8.rect(tab), U8.rect(nm)) then
-									hits[#hits + 1] = fmt("the TARGET tab %s on %s's name %q %s", U8.show(U8.rect(tab)), other.Name, nm.Text, U8.show(U8.rect(nm)))
-								end
-							end
 						end
 					end
-					T.check(#hits == 0, fmt("%s: no name on another button or name, no TARGET tab on an enemy's name (%d)", tag, #hits), table.concat(hits, "; ", 1, math.min(#hits, 6)))
+					T.check(#hits == 0, fmt("%s: no name on another button or name (%d)", tag, #hits), table.concat(hits, "; ", 1, math.min(#hits, 6)))
 					if f[1] == "battle:fighter" and not touch then
-						T.check(tabs == 1, tag .. ": (fixture) the locked row shows its TARGET tab", tostring(tabs))
+						T.check(tabs == 1, tag .. ": (fixture) the target's dot wears its arrow", tostring(tabs))
 					end
-					-- (U9-6 review: a white "11" on the light pet well) a helper's buff countdown reads on its veil over the well and
-					-- over a white pet (the walk above takes the pet's ViewportFrame for a picture)
-					if f[1] == "battle:fighter" and Hd then
-						local weak = {}
-						for i, H in ipairs(Hd.helpers or {}) do
-							local c = H.Count
-							local a = 1 - c.BackgroundTransparency
-							for _, base in ipairs({ Theme.Sign.PetWell, Color3.new(1, 1, 1) }) do
-								local fill = c.BackgroundColor3:Lerp(base, 1 - a)
-								local ratio = Theme.Contrast(c.TextColor3, fill)
-								if ratio < 4.5 then
-									weak[#weak + 1] = fmt("helper %d: %.2f:1 over %s", i, ratio, tostring(base))
-								end
+					-- (hc-pc, owner decision 92 A) a helper's countdown stands alone in its key on a PC, no pet behind it
+					if f[1] == "battle:fighter" and Hd and not touch then
+						local behind = {}
+						for id, k in pairs(Hd.ring and Hd.ring.Keys or {}) do
+							local c = k.Disc:FindFirstChild("Count")
+							local v = k.Disc:FindFirstChild("View")
+							if c and c.Visible and v and v.Visible then
+								behind[#behind + 1] = id
 							end
 						end
-						T.check(#(Hd.helpers or {}) > 0 and #weak == 0, tag .. ": a helper's buff countdown reads 4.5:1 over the pet well and a white pet", table.concat(weak, "; "))
+						T.check(#behind == 0, tag .. ": no pet behind a helper's countdown", table.concat(behind, ","))
 					end
 					U96.close()
 				end)
@@ -10378,7 +10368,11 @@ local function clientScenarios()
 					elseif f[1] == "dungeon:run" and not touch then
 						local card = part("NimbusDungeonRun", "RunCard")
 						clear(card, "the run card", part("NimbusBattle", "Enemies"), "the enemy list", 4)
-						clear(card, "the run card", part("NimbusBattle", "Commands"), "the ability buttons", 4)
+						for _, k in ipairs(part("NimbusBattle", "RingKeys") and part("NimbusBattle", "RingKeys"):GetChildren() or {}) do
+							if U8.shown(k) then
+								clear(card, "the run card", k, "the key " .. k.Name, 4)
+							end
+						end
 					elseif f[1] == "dungeon:end" and touch then
 						local card = part("NimbusDungeonRun", "EndCard")
 						clear(card, "the End card", part("MobileControls", "DashButton"), "DASH", 4)

@@ -356,10 +356,10 @@ S.client_p3fixcli_telegraph = guarded("client_p3fixcli_telegraph", function()
 		end
 		if bb.Threat then
 			threatSeen = true
-			-- (LOOK-ui2: was a see-through halo disc) the DASH keycap's edge and lip blink sky while the call is on
-			local db = find("Root.Commands.DashButton")
+			-- (hc-pc: a round key on a PC too) DASH is solid sky with a blinking ring while the call is on
+			local db = find("RingKeys.DashButton")
 			cues[#cues + 1] = tostring(bb.Cue)
-			if bb.Cue == "Dash" and db and db:GetAttribute("Cue") == true and db:FindFirstChild("Glow") == nil then
+			if bb.Cue == "Dash" and db and db:GetAttribute("Look") == "want" then
 				dashCue = true
 			end
 		end
@@ -419,7 +419,7 @@ S.client_p3fixcli_retreat = guarded("client_p3fixcli_retreat", function()
 	for _ = 1, 10 do
 		d:step()
 	end
-	local special = find("Root.Commands.SpecialButton")
+	local special = find("RingKeys.SpecialButton")
 	local fighter = BC.GetBattle() and BC.GetBattle().FighterId
 	local f = nil
 	for _, u in ipairs(d:myUnits()) do
@@ -433,7 +433,7 @@ S.client_p3fixcli_retreat = guarded("client_p3fixcli_retreat", function()
 	f.meter = 20
 	d:step()
 	d:step()
-	T.check(special:GetAttribute("Disabled") == true, "#8: SPECIAL is dim while the energy charges")
+	T.check(special:GetAttribute("Look") == "ready", "#8: SPECIAL is not lit while the energy charges")
 	local idx = #Mock.RemoteLog
 	local shakes = special:GetAttribute("Shakes") or 0
 	Mock.Click(special)
@@ -443,9 +443,8 @@ S.client_p3fixcli_retreat = guarded("client_p3fixcli_retreat", function()
 	d:step()
 	d:step()
 	step(4, 0.05)
-	-- (LOOK-ui2: was the gradient ring turning gold) the keycap's gold face out of the well, its edge and lip blinking gold
-	local face = find("Root.Commands.SpecialButton.Face")
-	T.check(special:GetAttribute("Disabled") ~= true and special:GetAttribute("Cue") == true and face and face.BackgroundColor3.R > 0.9 and face.BackgroundColor3.G > 0.6 and face.BackgroundColor3.B < 0.4, "#8: at 100 SPECIAL lights up gold")
+	local face = special.Disc:FindFirstChild("Px")
+	T.check(special:GetAttribute("Look") == "want" and face and face.BackgroundTransparency == 0 and face.BackgroundColor3.R > 0.9 and face.BackgroundColor3.G > 0.6 and face.BackgroundColor3.B < 0.4, "#8: at 100 SPECIAL lights up gold")
 	idx = #Mock.RemoteLog
 	Mock.Click(special)
 	local cmds = commandsSince(idx)
@@ -552,7 +551,7 @@ local function landscapeChecks(BC, label, pets)
 	T.check(column ~= nil and shown(column) and column.AbsoluteSize.X > 0, label .. ": ...while the column frame keeps its place (the HUD measures it)")
 	-- no card on the top card, the commands, the vitals, the hotbar or any other button
 	local others = {}
-	for _, p in ipairs({ { "NimbusBattle", "Root.TopCard" }, { "NimbusBattle", "Root.Commands.TargetButton" }, { "NimbusBattle", "Root.Commands.SpecialButton" }, { "NimbusBattle", "Root.Commands.ElementButton" }, { "NimbusBattle", "Root.Commands.DashButton" }, { "NimbusHud", "BottomLeft.Vitals" }, { "NimbusHud", "TopRight.Currency" } }) do
+	for _, p in ipairs({ { "NimbusBattle", "Root.TopCard" }, { "NimbusBattle", "RingKeys.TargetButton" }, { "NimbusBattle", "RingKeys.SpecialButton" }, { "NimbusBattle", "RingKeys.ElementButton" }, { "NimbusBattle", "RingKeys.DashButton" }, { "NimbusHud", "BottomLeft.Vitals" }, { "NimbusHud", "TopRight.Currency" } }) do
 		local r = namedRect(p[1], p[2])
 		if r then
 			others[#others + 1] = { p[1] .. "." .. p[2], r }
@@ -609,7 +608,7 @@ local function landscapeChecks(BC, label, pets)
 	local special = find("RingKeys.ElementButton")
 	local idx = #Mock.RemoteLog
 	if not (special and shown(special)) then
-		Mock.Click(find("Root.Commands.SpecialButton")) -- (a small window with a keyboard keeps the four keys)
+		Mock.Click(find("RingKeys.SpecialButton")) -- (a small window with a keyboard keeps the four keys)
 	else
 		local finger = Mock.NewInput("Unknown", "Touch", "Begin", { Position = Vector3.new(special.AbsolutePosition.X + 20, special.AbsolutePosition.Y + 20, 0) })
 		Mock.FireSignal(special, "InputBegan", finger, false)
