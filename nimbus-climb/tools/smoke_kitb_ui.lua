@@ -17383,19 +17383,20 @@ local function clientScenarios()
 				-- (P2 fix A, look: at 390 x 844 the card was a 196 px tower under the enemy list, the name cut to 'Storm...', the
 				-- track 50 px) a portrait phone's boss card is the pitch's strip across the top (06_boss_bar_optA; the pitch's
 				-- portrait scene draws it 470 wide at y 62 with the fighter card and the strips under it): the screen's width
-				-- less its edges, the name whole, a track of 200 px or more, the fighter card and the HUD's strips under it
+				-- less its edges, the name whole, a track of 200 px or more, the HUD's strips under it. (hc-hud3, owner decision 89 B: a
+				-- phone has no fighter card)
 				local sw = gui.AbsoluteSize.X
 				local edge = 12 * k
 				local name2 = top:FindFirstChild("BossName", true)
 				local hp2 = top:FindFirstChild("BossBar") and top.BossBar:FindFirstChild("Hp")
 				local fc = gui.Root:FindFirstChild("Team")
-				local fr = fc and U8.shown(fc) and U8.rect(fc)
+				local card = fc ~= nil and U8.shown(fc)
 				local over = U99.overTopRight(gui, cr)
 				T.check(cr.R - cr.X >= sw - 2 * edge - 2 and cr.Y <= edge + 1 and name2 and name2.Text == B.boss.name and hp2 and U8.rect(hp2).R - U8.rect(hp2).X >= 200
-					and fr and fr.Y >= cr.B and #over == 0,
-					tag .. ": a portrait phone's boss card spans the top, the name whole, the fighter card and the strips under it",
+					and not card and #over == 0,
+					tag .. ": a portrait phone's boss card spans the top, the name whole, no fighter card, the strips under it",
 					fmt("card %s of %d | name '%s' | track %.0f | team %s | strips %s", U8.show(cr), sw, name2 and name2.Text or "-", hp2 and (U8.rect(hp2).R - U8.rect(hp2).X) or 0,
-						fr and U8.show(fr) or "-", table.concat(over, "; ")))
+						tostring(card), table.concat(over, "; ")))
 			end
 		end
 		-- every size and case twice: the shipped heads (Hud.Textures nil: shared/TextureIds) and no head id (an empty table)

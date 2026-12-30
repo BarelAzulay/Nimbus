@@ -3142,8 +3142,8 @@ end
 --   hc_i11_wallet_away    I11 (owner decision 2): on a phone (360x640, 390x844, 640x360, 667x375, 844x390, touch) the wallet's
 --                         Currency frame is away for a Raid and a Dungeon fight and through its waves, and back once the fight's
 --                         HUD has closed; 1024x768 (touch) and 1280x720 keep it; a Ring fight is not this hold's; at 360x640 a
---                         dungeon room of five enemies shows two rows and "+3 more" beside the fighter card, clear of it,
---                         of the keys and of CHEER
+--                         dungeon room of five enemies shows two rows and "+3 more" in the spot the wallet left, clear
+--                         of the keys (hc-hud3, owner decision 89 B: a phone has no fighter card beside it)
 --   hc_i3_share_row       I3's row: "Your share 18%" and "Gold at 25%" for 0.18, "Gold!" for 0.30, "Bronze at 2%" for 0 (a
 --                         share of 0 is no "no reward"); a short landscape phone's pill form; clear of the boss's name, its HP
 --                         track and Leave; the full raid's card no taller with the share (640x360, 667x375, 844x390); a Share
@@ -3172,7 +3172,7 @@ end
 --                         4 px off LEAVE, the card 4 px off DASH (the boss round at 640x360: its shortest form, less on
 --                         DASH than held-calls' 5.0 px; base_reds.txt), the chevron on a pay row with the card no taller
 --                         than with none; the record
---                         round at 360x640 and 384x640 4 px off the fighter card; review C's rule back in every C21 case
+--                         round at 360x640 and 384x640 4 px off the wallet, DASH and RUN; review C's rule back in every C21 case
 --                         (chevronRule: the chevron only where every words form reaches past DASH or LEAVE, the words on a
 --                         row of their own measured at their real width); round 1's "rides a pay row" pin dropped
 -- pitch4 raidfold, owner decisions 24 / 38 pick A (lane hc-fold; red on held-calls 59e0ab36: evidence\hc-fold\t3_red_*.log):
@@ -4031,7 +4031,8 @@ local function clientScenarios()
 			end
 		end
 		-- (Fable gate round 2) a portrait phone whose LEAVE shares the countdown's row (360x640, 384x640): the record round with
-		-- three level ups keeps its ink 4 px off the fighter card's (round 1's own row took it 4.0 px onto it)
+		-- three level ups keeps its ink 4 px off its neighbours: the wallet over it and DASH / RUN under it (hc-hud3, owner
+		-- decision 89 B: a phone has no fighter card any more)
 		for _, s in ipairs({ { 360, 640 }, { 384, 640 } }) do
 			at(s[1], s[2], true, "C21 between-round card, record round, portrait", function(tag)
 				local b = battle("Ring", { Round = 8 })
@@ -4041,13 +4042,17 @@ local function clientScenarios()
 				b.End(ringWon(8, { Cash = 279, Xp = 79, Record = true, LevelUps = 3 }))
 				KC.advance(0.9)
 				local card, _, upsL = nextCard()
-				local fighter = part("Fighter")
-				if not T.check(card ~= nil and shown(card) and fighter ~= nil and shown(fighter) and upsL ~= nil and shown(upsL), tag .. ": (setup) the card, its level-up part and the fighter card show") then
+				if not T.check(card ~= nil and shown(card) and upsL ~= nil and shown(upsL), tag .. ": (setup) the card and its level-up part show") then
 					b.End(ringFinal(8))
 					return
 				end
-				local gapF = apart(inkOf(card), inkOf(fighter))
-				T.check(gapF >= 4 - 0.5, tag .. ": the card's ink keeps 4 px off the fighter card's", fmt("card %s, fighter %s: %.1f px", show(inkOf(card)), show(inkOf(fighter)), gapF))
+				local pgui = game:GetService("Players").LocalPlayer.PlayerGui
+				for _, o in ipairs({ pgui.NimbusHud:FindFirstChild("Currency", true), pgui.MobileControls:FindFirstChild("DashButton", true), pgui.MobileControls:FindFirstChild("RunButton", true) }) do
+					if shown(o) then
+						local gap = apart(inkOf(card), rect(o))
+						T.check(gap >= 4 - 0.5, tag .. ": the card's ink keeps 4 px off " .. o.Name, fmt("card %s, %s: %.1f px", show(inkOf(card)), show(rect(o)), gap))
+					end
+				end
 				local okL, howL = offLeave(card, upsL)
 				T.check(okL, tag .. ": the level-up part keeps 4 px of ink off LEAVE's edge", howL)
 				b.End(ringFinal(8))
@@ -4456,7 +4461,7 @@ local function clientScenarios()
 				out[#out + 1] = { Name = name, Rect = rect(obj) }
 			end
 		end
-		for _, holder in ipairs({ "Enemies", "Team", "Commands" }) do
+		for _, holder in ipairs({ "Enemies", "Team", "Commands", "RingKeys" }) do
 			local h = bg and bg:FindFirstChild(holder, true)
 			for _, c in ipairs(h and shown(h) and h:GetChildren() or {}) do
 				add(holder .. "." .. c.Name, c)
@@ -4559,7 +4564,7 @@ local function clientScenarios()
 				T.check(card ~= nil and shown(card), tag .. ": (setup) the between-round card shows")
 				KC.toClient("Notify", LEVEL_UP, "good", 4)
 				KC.advance(1)
-				checkStrip(tag, s[1] == 640 and "Stormfang is Lv 5!" or "Stormfang reached Lv 5!") -- (hc-hud2: the room beside the card)
+				checkStrip(tag, "Stormfang reached Lv 5!") -- (hc-hud3: no fighter card beside it, the whole form at 640 too)
 				b.End(ringFinal(3))
 			end)
 		end
@@ -4724,13 +4729,12 @@ local function clientScenarios()
 	-- the strip-form table (PLAN section 4, TOASTFIGHT), each row's server string as its sender writes it (the file and the
 	-- literal the source must still hold) and the strip form
 	local FORMS = {
-		-- (f[6]: the 640x360 form where the plan's is measured too wide for the strip there: checked below, so a wider strip
-		-- brings the plan's form back)
-		{ "Champion Ring, round 1: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash", "info", "Round 1: Obsidian Phoenix!", "server/Services/BattleService.lua", '"Champion Ring, round " .. first .. who .. "! F = target', "Round 1: Phoenix!" },
+		-- (hc-hud3, owner decision 89 B: without a fighter card the strip is wide enough at 640x360 for the plan's own forms)
+		{ "Champion Ring, round 1: Obsidian Phoenix! F = target, E = element, Q = special, Shift = dash", "info", "Round 1: Obsidian Phoenix!", "server/Services/BattleService.lua", '"Champion Ring, round " .. first .. who .. "! F = target' },
 		{ "Double Rewards hour in 2 minutes! Battle tokens x2.", "info", "x2 Rewards in 2 minutes!", "server/Services/EventService.lua", '"Double Rewards hour in " .. minutesText(secondsLeft) .. "! Battle tokens x"' },
 		-- (hc-hud2: the strip's own slot is wider than the old card's span at 640 x 360, the plan's form fits)
 		{ "Step into the battle zone to fight.", "bad", "Step into the battle zone.", "server/Services/BattleService.lua", "Step into the battle zone to fight." },
-		{ "Your pet is back with you: press Engage first.", "bad", "Tap the red arrow.", "server/Services/BattleService.lua", "Your pet is back with you: press Engage first." },
+		{ "Your pet is back with you: press Engage first.", "bad", "Tap the red arrow to go back in.", "server/Services/BattleService.lua", "Your pet is back with you: press Engage first." },
 		{ "Stormfang reached Lv 5! Power 101, Health 573, Speed 273", "good", "Stormfang reached Lv 5!", "server/Services/PetCareService.lua", 'petName(def, key) .. " reached Lv " .. level' },
 		{ "Storm Titan (Starter) was defeated by 3 raiders! Top damage: Mia, 41%", "good", "Storm Titan defeated!", "server/Services/EventService.lua", 'who .. " was defeated by " .. #fighters' },
 		-- (stage S fix round 1's note: the run-over toast can arrive as the fight's HUD closes)
@@ -4739,7 +4743,7 @@ local function clientScenarios()
 		-- (review C) the raid's start toast (BattleService, a raid fighter's Start): its one teaching sentence, the dodge, is
 		-- what the strip keeps (the first-sentence rule cut it to "You fight Storm...", the advice never shown on a phone)
 		{ "You fight Storm Titan (Starter tier)! DASH out of glowing circles and lines.", "info", "DASH out of glowing circles!", "server/Services/BattleService.lua",
-			'" (" .. tier.Id .. " tier)! DASH out of glowing circles and lines."', "DASH out of the circles!" },
+			'" (" .. tier.Id .. " tier)! DASH out of glowing circles and lines."' },
 		-- (hc-battle1, owner decision 66) the raid closed after a win: the strip keeps when to come back, never only the first sentence
 		{ "You beat the boss! Come back in 19:32.", "info", "Come back in 19:32.", "server/Services/BattleService.lua", '"You beat the boss! Come back in %d:%02d."' },
 	}
@@ -4757,14 +4761,13 @@ local function clientScenarios()
 			T.check(src:find(f[5], 1, true) ~= nil, "TOASTFIGHT forms: " .. f[4] .. " still sends '" .. f[5] .. "'", #src .. " bytes read")
 		end
 		for _, size in ipairs({ { 640, 360 }, { 667, 375 } }) do
-			local small = size[1] == 640
 			at(size[1], size[2], true, "TOASTFIGHT forms", function(tag)
 				local b = battle("Ring", { Round = 1, Seconds = 1 })
 				if not T.check(b ~= nil, tag .. ": (setup) a ring fight") then
 					return
 				end
 				for i, f in ipairs(FORMS) do
-					local want = (small and f[6]) or f[3]
+					local want = f[3]
 					if NC and type(NC.StripRow) == "function" then
 						local DW = shared("DeviceWords")
 						local words = DW and DW.Text(f[1]) or f[1]
@@ -4778,12 +4781,6 @@ local function clientScenarios()
 						T.check(plain(got.Text) == want, tag .. ": row " .. i .. " reads '" .. want .. "'", "'" .. plain(got.Text) .. "'")
 						local ok, how = whole(got.Label)
 						T.check(ok, tag .. ": row " .. i .. " whole (no '...')", how)
-						if small and f[6] then
-							-- the plan's own form really is too wide here (else the plan's form must show)
-							local room = got.Label.AbsoluteSize.X
-							local need = realW(got.Label, f[3])
-							T.check(need > room, tag .. ": row " .. i .. ": the plan's '" .. f[3] .. "' does not fit the strip here", fmt("%.1f px for %.1f", need, room))
-						end
 					end
 					KC.advance(3)
 				end
@@ -4902,28 +4899,18 @@ local function clientScenarios()
 			end)
 			return rows, more
 		end
-		-- every shown row and the tag clear of the fighter card, the keys, CHEER / BACK and the run chip; the names whole
+		-- every shown row and the tag clear of the keys, CHEER / BACK and the run chip; the names whole. (hc-hud3, owner decision
+		-- 89 B: a phone has no fighter card to stand beside)
 		local function listClear(tag, rows, more)
-			local fighter = part("Fighter")
+			T.check(not (part("Fighter") and shown(part("Fighter"))), tag .. ": no fighter card on a phone")
 			local bad = {}
 			local obstacles = {}
-			if fighter then
-				obstacles[#obstacles + 1] = { "the fighter card", rect(fighter) }
-			end
 			for _, p in ipairs(fightParts()) do
-				if p.Name:find("^Commands%.") or p.Name == "Cheer" or p.Name == "Retreat" or p.Name:find("^MobileControls%.") or p.Name == "RunChip" then
+				if p.Name:find("^RingKeys%.") or p.Name == "Cheer" or p.Name == "Retreat" or p.Name:find("^MobileControls%.") or p.Name == "RunChip" then
 					obstacles[#obstacles + 1] = { p.Name, p.Rect }
 				end
 			end
-			-- (review C) the helper cards under the fighter card (side by side they reach under the list's column)
-			local bgH = battleGui()
-			local holderH = bgH and bgH:FindFirstChild("Team", true)
-			holderH = holderH and holderH:FindFirstChild("Helpers")
-			for _, hcell in ipairs(holderH and holderH:GetChildren() or {}) do
-				if hcell:IsA("GuiObject") and hcell.Name:match("^Helper%d$") and shown(hcell) then
-					obstacles[#obstacles + 1] = { "helper " .. hcell.Name, rect(hcell) }
-				end
-			end
+			T.check(#obstacles >= 5, tag .. ": (setup) the keys show", tostring(#obstacles))
 			local list = {}
 			for _, r in ipairs(rows) do
 				list[#list + 1] = r
@@ -4936,7 +4923,7 @@ local function clientScenarios()
 					end
 				end
 			end
-			T.check(fighter ~= nil and #bad == 0, tag .. ": no row on the fighter card, a helper, a key, CHEER or the run chip", table.concat(bad, "; "))
+			T.check(#bad == 0, tag .. ": no row on a key, CHEER, BACK or the run chip", table.concat(bad, "; "))
 			-- (review C, I11: beside the fighter card under a portrait strip the first row kept 6.4 px of the 8 off the strip's
 			-- shadow, battle_hud_no_overlap's rule) the rows' selected bracket (4 design px and its 2.4 px edge) 8 px under the
 			-- top card's 6 px shadow, where the card stands above them
@@ -4946,13 +4933,8 @@ local function clientScenarios()
 				local air = rect(rows[1]).Y - (4 * f + 2.4) - (rect(topCard).B + 6)
 				T.check(air >= 8 - 0.5, tag .. ": the rows keep 8 px off the top card above them (its shadow and their bracket counted)", fmt("%.1f px", air))
 			end
-			-- the fighter's name whole beside the list, and every row's name whole (the row's base name where the whole one has no
+			-- every row's name whole (the row's base name where the whole one has no
 			-- room: the kit's fallback, as the spectator's cells and the fight strip)
-			local fname = fighter and fighter:FindFirstChild("PetName", true)
-			if fname and fname:IsA("TextLabel") then
-				local ok, how = whole(fname)
-				T.check(ok, tag .. ": the fighter's name whole", how)
-			end
 			for _, r in ipairs(rows) do
 				local name = r:FindFirstChild("PetName")
 				if name then
@@ -4960,7 +4942,6 @@ local function clientScenarios()
 					T.check(ok, tag .. ": " .. r.Name .. "'s name whole", how)
 				end
 			end
-			return fighter
 		end
 		-- the real dungeon run's room fight (DungeonController's run chip shown, its room reserved under the list, as the
 		-- dungeon:run view draws it): the run state first, then the room's battle
@@ -4976,8 +4957,8 @@ local function clientScenarios()
 			end
 			return b
 		end
-		-- 360x640, a dungeon room of five in the real run: two rows and "+3 more" in the freed spot right of the fighter card
-		-- (PLAN I11, the approved I11_A), clear of the fighter card, the keys, CHEER and the run chip
+		-- 360x640, a dungeon room of five in the real run: two rows and "+3 more" in the freed spot
+		-- (PLAN I11, the approved I11_A), clear of the keys, CHEER and the run chip
 		at(360, 640, true, "I11 dungeon list in the freed spot", function(tag)
 			local b = dungeonRoom(5, "HcfD11")
 			if not T.check(b ~= nil, tag .. ": (setup) a dungeon room of five") then
@@ -4988,41 +4969,13 @@ local function clientScenarios()
 			T.check(chip ~= nil and shown(chip), tag .. ": (setup) the run's chip shows (the real dungeon:run view)")
 			local rows, more = listParts()
 			T.check(#rows == 2, tag .. ": two enemy rows", tostring(#rows))
-			-- (review C: in the real run the helpers stand side by side under the fighter card, helper 2 reaching under the
-			-- list's column: "+3 more" at either end of the column lay on it, 8.8 px in the render) "+3 more", or its short
-			-- form "+3" (Hud.TagBeside's) only where the whole tag, at the column's right end, would reach a helper
-			local moreText = more and plain(more.Text) or nil
-			local fullFits = true
-			if moreText == "+3" and rows[1] then
-				local size = more.TextSize
-				local fullW = #"+3 more" * size * 0.53 + 18 * (more.AbsoluteSize.X / math.max(1, more.Size.X.Offset))
-				local colR = rect(rows[1]).R
-				local tagY0, tagY1 = rect(more).Y, rect(more).B
-				local holderH = battleGui() and battleGui():FindFirstChild("Team", true)
-				holderH = holderH and holderH:FindFirstChild("Helpers")
-				for _, hcell in ipairs(holderH and holderH:GetChildren() or {}) do
-					if hcell:IsA("GuiObject") and hcell.Name:match("^Helper%d$") and shown(hcell) then
-						local hr = rect(hcell)
-						if hr.R + 4 > colR - fullW and hr.Y < tagY1 + 4 and hr.B > tagY0 then
-							fullFits = false
-						end
-					end
-				end
-			end
-			T.check(moreText == "+3 more" or (moreText == "+3" and not fullFits), tag .. ": '+3 more' under them (or '+3' where the whole tag would reach a helper)",
-				tostring(moreText))
-			local fighter = listClear(tag, rows, more)
-			if fighter and rows[1] then
-				T.check(rect(rows[1]).X >= rect(fighter).R and rect(rows[1]).Y < rect(fighter).B, tag .. ": the rows stand beside the fighter card (the freed spot)",
-					show(rect(rows[1])) .. " vs " .. show(rect(fighter)))
-			end
+			T.eq(more and plain(more.Text), "+3 more", tag .. ": '+3 more' under them")
+			listClear(tag, rows, more)
 			b.End({ Mode = "Dungeon", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 		end)
-		-- (review C) the full raid at 360 x 640 and the C5 views at 320 x 568 (the base's enemy rows on the fighter card, 15.2 /
-		-- 36 to 42 px; with the wallet away they started at the top beside a wider card, 32.8 px on it): the list in the freed
-		-- spot, no row on the fighter card
+		-- (review C) the full raid at 360 x 640 and the C5 views at 320 x 568 : the list in the freed spot, off every key
 		for _, c in ipairs({ { 360, 640, "Raid" }, { 320, 568, "Raid" }, { 320, 568, "Dungeon" }, { 320, 568, "DungeonRun" } }) do
-			at(c[1], c[2], true, "I11 list beside the fighter card, " .. c[3], function(tag)
+			at(c[1], c[2], true, "I11 list in the freed spot, " .. c[3], function(tag)
 				local b
 				if c[3] == "DungeonRun" then
 					b = dungeonRoom(4, "HcfD12")
@@ -5037,10 +4990,7 @@ local function clientScenarios()
 				end
 				local rows, more = listParts()
 				T.check(#rows >= 1, tag .. ": (setup) the enemy list shows", tostring(#rows))
-				local fighter = listClear(tag, rows, more)
-				if fighter and rows[1] and rect(rows[1]).Y < rect(fighter).B then
-					T.check(rect(rows[1]).X >= rect(fighter).R, tag .. ": a row level with the fighter card stands right of it", show(rect(rows[1])) .. " vs " .. show(rect(fighter)))
-				end
+				listClear(tag, rows, more)
 				b.End({ Mode = c[3] == "Raid" and "Raid" or "Dungeon", Outcome = "Left", Won = false, Spectator = false, Reason = "Left", Rewards = {} })
 			end)
 		end
@@ -5099,11 +5049,10 @@ local function clientScenarios()
 						KC.advance(0.3)
 						local _, pill = shareParts()
 						T.check(pill ~= nil and plain(pill.Text):find("^5%%") ~= nil, tag .. ": a Share for another battle id changes nothing", pill and plain(pill.Text) or "none")
-						-- a portrait phone: the line spans the top, above the fighter card
-						local fighter = part("Fighter")
+						-- a portrait phone: the line spans the top (hc-hud3, owner decision 89 B: no fighter card under it)
 						if s[2] > s[1] then
-							local tr, fr = rect(top), fighter and rect(fighter)
-							T.check(fr ~= nil and tr.B <= fr.Y and tr.X < fr.R, tag .. ": the line spans the top, above the fighter card", show(tr) .. " vs " .. (fr and show(fr) or "no fighter card"))
+							local tr = rect(top)
+							T.check(not (part("Fighter") and shown(part("Fighter"))) and tr.X <= 12 and tr.R >= s[1] - 12, tag .. ": the line spans the top, no fighter card", show(tr))
 						end
 						-- the result card: the last Share (Final), floored, beside the medal paid (0.249 -> 24%, the payer's 0.2496 -> 25% half up)
 						b.Send("Share", { Share = 0.249, Final = true })
@@ -6631,9 +6580,13 @@ local function clientScenarios()
 					end
 					T.check(#gone == 0, tag .. ": (hc-hud2, decision 22) the level-up clear of the tile, the tile stays in its place on every frame", table.concat(gone, ", "))
 				end
-				T.check(not atWide or (restN > 0 and #shownOn == 0), tag .. ": (R, hc-small w2) while the level-up rests at its wide place the tile is out of sight",
+				-- (hc-hud3: the lighter HUD left the wide place clear of the tile) the tile gives way only to a toast that reaches it
+				-- (owner decisions 22 and 31); beside a toast that stands clear of it, it stays
+				local t, w = run.Tile, ref.Box
+				local reaches = t.X < w.R + 4 and w.X < t.R + 4 and t.Y < w.B + 4 and w.Y < t.B + 4
+				T.check(not atWide or (restN > 0 and (#shownOn == 0) == reaches), tag .. ": (R, hc-small w2) while the level-up rests at its wide place the tile is out of sight where the toast reaches it, else in its place",
 					fmt("%d frame(s) at rest there; shown on %s", restN, table.concat(shownOn, ", ")))
-				T.check(not atWide or emptyAt ~= nil and backAt ~= nil and backAt - emptyAt <= 1 + FRAME + 1e-6,
+				T.check(not (atWide and reaches) or emptyAt ~= nil and backAt ~= nil and backAt - emptyAt <= 1 + FRAME + 1e-6,
 					tag .. ": (R, hc-small w2) the tile is back in its place within 1 s after the column empties",
 					fmt("empty at t %s, back at t %s", emptyAt and fmt("%.2f", emptyAt) or "-", backAt and fmt("%.2f", backAt) or "never"))
 				w3(tag, run, mode)

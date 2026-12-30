@@ -157,18 +157,18 @@ function FightPlate.New(adornee, heightStuds, parent)
 		SizeOffset = Vector2.new(0, 0.5),
 		Enabled = false,
 	})
-	local self = setmetatable({ Gui = gui, Frac = 1, Lives = 3, Height = heightStuds }, FightPlate)
+	local self = setmetatable({ Gui = gui, Frac = 1, Lives = 3, Ghost = false }, FightPlate)
 	gui.Parent = parent
 	return self
 end
 
 function FightPlate:SetKind(kind, gold, foe)
 	local t = tier()
-	local key = kind .. t .. tostring(gold == true) .. tostring(foe == true)
-	if key == self.Key then
+	gold, foe = gold == true, foe == true
+	if kind == self.Kind and t == self.T and gold == self.Gold and foe == self.Foe then
 		return false
 	end
-	self.Key, self.Kind = key, kind
+	self.Kind, self.Gold, self.Foe = kind, gold, foe
 	if self.T ~= t then
 		-- another screen: the parts once more, in its size
 		self.T = t
@@ -269,6 +269,9 @@ end
 
 -- blink: nil no heart was lost just now; true / false the steps of its blink
 function FightPlate:SetHearts(n, blink)
+	if n == self.Lives and blink == self.Blink then
+		return false
+	end
 	self.Lives, self.Blink = n, blink
 	return self:Paint()
 end
@@ -282,7 +285,11 @@ function FightPlate:Tick(now)
 end
 
 function FightPlate:SetGhost(on)
-	self.Ghost = on == true
+	on = on == true
+	if on == self.Ghost then
+		return false
+	end
+	self.Ghost = on
 	return self:Paint()
 end
 

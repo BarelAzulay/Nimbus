@@ -6896,6 +6896,9 @@ function Hud.LayoutEnemies(B, m)
 		-- (P2 fix A r1) the list under the fighter's block (Hud.Rebuild): its rows stop above Cheer up! / Retreat
 		left = Hud.listX
 		bandRoom = Hud.listRoom or bandRoom
+	elseif bandRoom and Hud.RingKeys(m) then
+		-- (hc-hud3) a small upright phone keeps the two rows and the tag it had beside the fighter card (owner decision 2)
+		bandRoom = max(bandRoom, rowTop(2) + h + gapAfter(2) + 22)
 	end
 	-- (keys look r3: at 640 x 360 the dungeon run chip's Leave, dropped under the list, stood 10 px above RUN, its shadow on
 	-- it) the room a card that hangs under the list asked for (BattleController.ReserveUnderList, screen px) stays free

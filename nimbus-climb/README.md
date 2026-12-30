@@ -190,7 +190,8 @@ Pet Garden, food is berries now, and the Trials made way for the Dungeon (see
   than the last; every 10th is a boss round. Your pets keep their HP from round to round. Every win pays Cash and XP,
   a new record pays triple Cash, beating a boss round for the first time pays 100 Tokens. Lose once and the run ends.
   Start from round 1 or from any boss round you beat.
-- **Pet cards:** a small card above each of your pets shows its level and XP; in battles also health and SPECIAL.
+- **Pet cards:** a small card above each of your pets shows its level. In a battle a gold arrow marks
+  your fighter; on a phone its hearts and health bar float over its head too.
   Your pets now follow right **behind** you.
 - **Portal home:** **Go home** opens a small magic portal only you and your pets can use.
 - **Safe zones:** outside the Battle Arena and the battle rings, nothing can hurt you or your pets.
@@ -1600,8 +1601,15 @@ free lane right behind you so the camera never looks into a pet. A small card fl
 in big bold numbers, a star for each evolution (★ / ★★) and a blue XP bar. When a pet is ready to evolve, its card
 shows a pulsing gold **EVOLVE!** pill: click or tap it to open the Pets window on that pet. Garden pets at home show
 the same card, and a training pet shows a purple timer bar ("2:10") instead. Other players' pets show just their
-level. In a battle the cards also show health (green for yours, red for enemies), your fighter's gold SPECIAL bar
-and its lives. The cards keep the same size on screen when you zoom out.
+level. The cards keep the same size on screen when you zoom out.
+
+In a battle the level cards are off. A gold arrow marks the pet you fight with; on a touch screen three hearts and its
+health bar in a gold edge stand under the arrow (red when it is nearly down), and there is no pet card on the screen (a
+PC keeps the card, so there the arrow stands alone). Every other pet wears a thin health bar (green on your side, red
+on the other): see-through, for about two and a half seconds after a hit; solid and always on the enemy you fight; and
+on your own helpers (gold edge) as long as they are hurt. On a touch screen a line at the very foot says your pet's
+hearts and health once more when it is under 30 %, when it has been out of the picture for more than a second, or when
+a heart was just lost.
 
 ## Elements
 
@@ -1724,8 +1732,8 @@ never drops below 14 px on a phone.
   the Dungeon's end card and the loss screen name the pets that levelled up and tag "ready to evolve!" in gold for a
   pet that reached level 20; a pet the card had no room for is named by one toast once the fight's screens have closed
   ("Stormfang and 2 more are ready to evolve!"). On a phone the wallet (Cloud Cash, gems, tokens) steps aside for a
-  Raid or a Dungeon fight and comes back when the fight's screens close; on a small upright phone the enemy list then
-  stands beside your fighter card, in the spot the wallet left. In a raid the boss card shows your own share of the
+  Raid or a Dungeon fight and comes back when the fight's screens close; the enemy list then stands in the spot the
+  wallet left. In a raid the boss card shows your own share of the
   damage and the next medal ("Your share 18%", "Gold at 25%"; on a phone held sideways, or a small phone's boss strip,
   a pill: "18% · Gold at 25%", else "18% · Gold 25%", else "18%·Gold 25%" without its sword, in the tier pill's place
   where its own would add a row or leave a pill alone; "18%" only where none of those fits; or the players pill
@@ -2048,7 +2056,8 @@ src/client   Main.client.lua; State; UiGate (nothing shows before PLAY); ClientS
              UI/CloudUI; UI/NeonKit (the neon cards, tiles and side
              panels); UI/RoundKey (hc-hud3: the small round pixel keys and see-through strips of a
              touch screen), UI/TouchPad (Roblox's own jump button and thumbstick, read once for every key); UI/PixelCrisp (kit B: the side cards' pixel icons, edges and lips snapped to whole screen px at
-             every scale); UI/PetCard (the cards above pets); UI/PetBits (what the windows showing a pet share); UI/TeamFaces
+             every scale); UI/PetCard (the level cards above pets outside a battle), UI/FightPlate (hc-hud3: the arrow, hearts and health
+             bars over the pets in a battle); UI/PetBits (what the windows showing a pet share); UI/TeamFaces
              (the three faces + Edit team on every battle panel); UI/PetPicker (the one full-screen pet picker sheet
              of the Training Place and the Fusion Machine: search, sorts, filters, big cards); UI/GemIcon (the drawn
              cut gem every gem amount shows); UI/EggArt (the seven eggs drawn from frames, painted, with their rarity
