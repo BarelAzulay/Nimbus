@@ -1120,8 +1120,12 @@ function H3.team(count, skip, level)
 	end
 	return out
 end
--- a battle sent the way BattleService sends it (smoke_hc_hud2.lua's). opts: Pets (how many of mine), Seconds
+-- a battle sent the way BattleService sends it (smoke_hc_hud2.lua's). opts: Pets (how many of mine), Seconds, Before (called
+-- first), Watch (I only watch it)
 function H3.battle(mode, opts)
+	if opts.Before then
+		opts.Before()
+	end
 	local Sim, BCat = shared("BattleSim"), shared("BattleCatalog")
 	H3.Seq = H3.Seq + 1
 	local me, id = lp.UserId, "h3_" .. mode .. H3.Seq
@@ -1186,10 +1190,13 @@ function H3.battle(mode, opts)
 	for k, v in pairs(extra) do
 		d[k] = v
 	end
+	if opts.Watch then
+		d.Side, d.Spectator = nil, true
+	end
 	local team = sim:TeamOf(me)
-	d.Team = { Fighter = team.Fighter, Bench = team.Bench, Lives = team.Lives, Speed = team.Speed,
+	d.Team = not opts.Watch and { Fighter = team.Fighter, Bench = team.Bench, Lives = team.Lives, Speed = team.Speed,
 		Cooldowns = { Element = team.Cooldowns.Element, Dash = team.Cooldowns.Dash, Swap = team.Cooldowns.Swap, Buff = {} } }
-	lp:SetAttribute("InBattle", id)
+	lp:SetAttribute("InBattle", not opts.Watch and id or nil)
 	b.Send("Start", d)
 	b.Run(opts.Seconds or 1.5, function(i)
 		if opts.Full and i == 2 and sim.boss then
@@ -2145,5 +2152,20 @@ S.hc_h3_heads_pc = guarded("hc_h3_heads_pc", function()
 	end
 	KC.flushErrors("hc_h3_heads_pc")
 end)
+
+-- a dungeon run's own messages round the fight (its card on a PC, its Leave chip on a phone); returns what ends it
+function H3.dungeonRun()
+	local rec = { Best = 4, Cleared = {}, Runs = 1, Clears = 0 }
+	KC.toClient("DungeonState", "Lobby", { Parties = {}, Mine = nil, Record = rec })
+	KC.toClient("DungeonState", "Run", { RunId = "H3D", Floor = 3, Name = "Flooded Vaults", Element = "Water", Room = 2, RoomCount = 4, Wave = 1, Waves = 3,
+		State = "Fight", Members = { { UserId = lp.UserId, Name = lp.Name, Downed = false, Left = false } }, Joinable = false })
+	return function()
+		KC.toClient("DungeonState", "End", { Floor = 3, Name = "Flooded Vaults", Cleared = false, Reason = "Quit", Room = 2, Totals = { Cash = 0, Tokens = 0, Xp = 0, Gems = 0 } })
+		KC.advance(16)
+		KC.toClient("DungeonState", "Lobby", { Parties = {}, Mine = nil, Record = rec })
+	end
+end
+-- (hc-pcfight) smoke_hc_pcfight.lua fights with the same helpers
+_G.HcH3 = { H3 = H3, at = at, client = client, shared = shared, pg = pg, rect = rect, show = show, shown = shown, scaleOf = scaleOf, find = find, over = over, apart = apart, whole = whole, tutorial = tutorial }
 
 return S

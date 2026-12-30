@@ -7,35 +7,30 @@
 It dumps the REAL client (tools/render_gui.py's dump: tools/dump_gui.lua in the Roblox mock, the real font metrics, a
 touch device when the screen's short side is <= 500 px) for every size x scenario below, the same data the look
 reviews render, and fails on:
-  overlap   any two of: the keys (the round ones on a phone, every Commands key on a PC), CHEER, BACK, the top card
-            (with its Leave), the enemy list's rows, the fighter card, each helper (its cell and Swap), the vitals card
+  overlap   any two of: the round keys (a PC's with their keycaps and words), CHEER, BACK, the line at the foot, the top card
+            (with its Leave), each enemy dot, the target's name and "+n" (hc-pc, owner decision 92), the vitals card
             (with its name tab), the dungeon run chip, the result card (the battle's and the dungeon's End card), the
             card between two ring rounds, the currency strip, the fight strip (held calls TOASTFIGHT: a short landscape phone's
             toast under the top card), the tutorial's folded quest strip (held calls I16), and on a phone Roblox's own
             thumbstick and jump rings, closer than MIN_GAP (4) px; the run
             chip closer than RUNCHIP_GAP (6) px to any of them. Each part is measured by its INK (keys look r4), what
-            render_gui paints of its subtree: backgrounds, Outer / Center UIStrokes and borders past the box (the enemy
-            row's gold target bracket), children past their parent (a helper's Lv tag, the hearts' pixel art), images,
+            render_gui paints of its subtree: backgrounds, Outer / Center UIStrokes and borders past the box, children
+            past their parent (the arrow over the target's dot, the bar under it, the hearts' pixel art), images,
             the text block, the drawn hard shadow (FinishShadow), each cut by its clipping ancestors;
   edge      one of them past the screen's edge;
   key       a phone key's tap square under 44 px on a side; BACK / the run chip under 40 px from the other keys; the run chip's Leave under 44 px (its LeaveHit pad), or that pad on another part;
-  gap       (phone) the enemy list under 8 px from the fighter card or the top card (MIN_GAP under a line in Roblox's band),
-            shadows counted;
-  fighter   the fighter card's own parts (name, Lv, element badge, evo stars, HP, ENERGY, hearts) under PART_GAP (1) px
-            of each other or its lip, by their ink (a bare caption's text block may touch, not overlap);
-  tags      (PC) a key's name tag not under its own key (it spans the key's centre);
-  helpers   at 844 x 390 a helper without 01b C's cell (Lv / name / labelled Swap under each other); a name plate as tall
-            as two lines that draws one;
+  gap       (phone) the enemies' dots under 8 px from the top card (MIN_GAP under a line in Roblox's band), shadows counted;
+  old       (hc-pc, owner decision 92) a fighter's screen with a pet card, a helper cell, a stone key, a plank or a stone row;
   clock     a spectator's top card: its timer without its clock (a fighter's line has none, the owner's picture 85 A);
   leave     the card between two ring rounds: its countdown, its pay rows or its level-up part (the words or the chevron)
             closer than MIN_GAP to its LEAVE's ink; its title's or its rows' text past its box less CARD_TEXT_IN (2) px;
   cut       a name cut ("Storm Ti...") or broken mid-word: the boss name, the top card's pills and mode line ('Round 8'),
-            the fighter's and the helpers' names, the vitals name, the keys' captions;
+            the vitals name, the target's name, the keys' letters and words;
   line      (hc-hud2, owner decision 85 A) a fighter's top card is one line: at most 48 px tall, whole in Roblox's top band on a
             landscape phone and a PC, right under it on a portrait phone; its chips in at most two rows, "Enraged" as the
             mock-up writes it, on a PC the boss's head kept;
   result    on a phone the vitals card hides while a result card is up (spec 02 B: SetVitalsHidden "Result");
-  place     a portrait phone's top card spans the top above the team in every mode, the duel's as the others'.
+  place     a portrait phone's top card spans the top in every mode, the duel's as the others'.
 Exit 0 when every check passes. Each failure prints its scenario, size, the two boxes and the overlap in px.
 """
 import argparse
@@ -104,31 +99,23 @@ CARD_TEXT_IN = 2.0  # (Fable gate round 2) the between-round card's rows: text i
 # first group that matches wins. The keys' NamePlate / HoldTag ride with their key.
 GROUPS = [
     # (hc-hud3, owner decision 89) a touch screen's round keys, by their drawn disc (the tap squares lie 2 px apart by design)
-    ("ATTACK", r"^NimbusBattle\.RingKeys\.ElementButton\.(Disc|HoldTag)$"),
-    ("DASH", r"^NimbusBattle\.RingKeys\.DashButton\.Disc$"),
-    ("FACE:{1}", r"^NimbusBattle\.RingKeys\.(Helper\d)\.Disc$"),
-    ("CHEER", r"^NimbusBattle\.RingKeys\.Cheer\.Disc$"),
-    ("BACK", r"^NimbusBattle\.RingKeys\.Retreat\.Disc$"),
+    # (hc-pc, owner decision 92) a PC's have a keycap each, a part of its key
+    ("ATTACK", r"^NimbusBattle\.RingKeys\.ElementButton\.(Disc|HoldTag|KeyTag)$"),
+    ("SPECIAL", r"^NimbusBattle\.RingKeys\.SpecialButton\.(Disc|KeyTag)$"),
+    ("TARGET", r"^NimbusBattle\.RingKeys\.TargetButton\.(Disc|KeyTag)$"),
+    ("DASH", r"^NimbusBattle\.RingKeys\.DashButton\.(Disc|KeyTag)$"),
+    ("FACE:{1}", r"^NimbusBattle\.RingKeys\.(Helper\d)\.(?:Disc|KeyTag)$"),
+    ("CHEER", r"^NimbusBattle\.RingKeys\.Cheer\.(Disc|KeyTag)$"),
+    ("BACK", r"^NimbusBattle\.RingKeys\.Retreat\.(Disc|KeyTag)$"),
+    ("WORD:{1}", r"^NimbusBattle\.RingKeys\.Word(\w+)$"),  # (a new player's first fights)
     ("FOOT", r"^NimbusBattle\.RingKeys\.FootLine$"),  # (hc-hud3) a touch screen's line at the foot, while it shows
     ("DASH", r"^MobileControls\.DashButton\.Disc$"),
     ("RUN", r"^MobileControls\.RunButton\.Disc$"),
-    ("KEY:{1}", r"^NimbusBattle\.Root\.Commands\.(\w+Button)$"),
-    # (a PC key's name tag hangs under its key: two keys' tags must not run into each other either; the render showed
-    # SPECIAL's "MARSHMALLOW STAMPEDE" tag over TARGET's at 1280 x 720)
-    ("KEY:{1}", r"^NimbusBattle\.Root\.Commands\.(\w+Button)\.NamePlate$"),
-    ("CHEER", r"^NimbusBattle\.Root\.Cheer$"),
-    ("BACK", r"^NimbusBattle\.Root\.Retreat$"),
     ("TOP", r"^NimbusBattle\.Root\.TopCard$"),
     ("TOP", r"^NimbusBattle\.Root\.LeaveButton$"),
-    # (keys look r5 c06: with the whole list one part, the selected row's gold target bracket lay 2.4-3 px on row 2's top
-    # frame and on '+3 more' at every size and the rows' frames stood 0.8 px apart, and 0 failed) each row and the
-    # '+n more' tag is its own part: MIN_GAP between them, the bracket counted
-    ("ENEMY:{1}", r"^NimbusBattle\.Root\.Enemies\.(\w+)$"),
-    ("FIGHTER", r"^NimbusBattle\.Root\.Team\.Fighter$"),
-    # (keys look r4: helper 1's Swap stood 0.8 px over helper 2's tags at 360 x 640 and 844 x 390) each helper's cell is
-    # its own part, its Swap with it
-    ("HELPER:{1}", r"^NimbusBattle\.Root\.Team\.Helpers\.(Helper\d+)$"),
-    ("HELPER:{1}", r"^NimbusBattle\.Root\.Team\.Helpers\.(Helper\d+)\.Swap$"),
+    # (hc-pc, owner decision 92 B) each enemy dot (its disc, its bar, the target's arrow), the target's name and "+n" are parts
+    # of their own: MIN_GAP between them
+    ("ENEMY:{1}", r"^NimbusBattle\.Enemies\.(\w+)$"),
     ("VITALS", r"^NimbusHud\.\w+\.Vitals$"),
     ("VITALS", r"^NimbusHud\.\w+\.Vitals\.(NameTab|Tab|Stamp)\w*$"),
     ("RUNCHIP", r"^NimbusDungeonRun\.RunChip$"),
@@ -155,11 +142,9 @@ WHOLE = [
     # (kit-b backlog 9: the ring round's mode line 'Round 8' drawn 'Ro...' in a 40 px box at 360 x 640, 'Roun...' at
     # 375 x 667) the mode line reads whole (its shortest form at least: Hud.ModeText's shorts)
     r"^NimbusBattle\.Root\.TopCard\.ModeCard\.Body\.Mode$",
-    r"^NimbusBattle\.Root\.Team\.Fighter\..*PetName$",
-    r"^NimbusBattle\.Root\.Team\.Fighter\.Body\.EnergyText$",  # (keys look r3: the stars' row narrows it)
-    r"^NimbusBattle\.Root\.Team\.Helpers\.Helper\d+\..*(Buff|Name)\w*$",
     r"^NimbusHud\.\w+\.Vitals\..*Name\w*$",
-    r"^NimbusBattle\.Root\.Commands\.\w+Button\.(Caption|NamePlate)(\.\w+)?$",
+    r"^NimbusBattle\.Enemies\.(TargetName|More)\.Text$",
+    r"^NimbusBattle\.RingKeys\.(\w+\.KeyTag\.Letter|Word\w+\.Text)$",
     # (look0 N2 re-look) the next round's countdown ('Next in 3' ran past its box under LEAVE at 640 x 360)
     r"^NimbusBattle\.Root\.NextRoundCard\.Countdown$",
     # (held calls I16) the spectator's WATCHING tag and its fighters' names; (held calls I3) the share row's words
@@ -167,6 +152,7 @@ WHOLE = [
     r"^NimbusBattle\.Root\.TopCard\.Cell[AB]\.PetName$",
 ]
 WHOLE = [re.compile(p) for p in WHOLE]
+OLD_PAT = re.compile(r"^NimbusBattle\.Root\.(Team|Cheer|Retreat|Commands|Enemies)(\.|$)")
 
 
 def rect(n):
@@ -471,27 +457,17 @@ class Checker:
         # top 0.4 px under the top card's shadow; the selected row's outline merged with both. The mock-up keeps 14-23 px)
         # on a phone the enemy list keeps 8 px off the fighter card and the top card, their shadows counted
         if touch:
-            # (keys look r3: at 360 x 640 the currency strips stood 0.4 px off the fighter card's hard shadow) the strips beside
-            # the fighter card keep 4 px clear of it, its shadow counted
-            for cp, cr in groups.get("CURRENCY", []):
-                for op, orr in groups.get("FIGHTER", []):
-                    d = gap(cr, orr)
-                    self.check(d >= 4 - 0.5, tag + "%s keeps 4 px off %s" % (cp, op), "%s vs %s: %.1f px" % (fmt(cr), fmt(orr), d))
             for ep, er in [x for g in sorted(groups) if g.startswith("ENEMY:") for x in groups[g]]:
-                for g in ("FIGHTER", "TOP"):
+                for g in ("TOP",):
                     for op, orr in groups.get(g, []):
                         d = gap(er, orr)
                         # (hc-hud2, owner decisions 85 A and 86 / 88) the line stands over the list in Roblox's band and the list keeps
                         # its place: MIN_GAP there (the target bracket under the line's shadow); beside or under a dropped line 8 px
                         need = MIN_GAP if g == "TOP" and orr[3] <= 58 else 8
                         self.check(d >= need - 0.5, tag + "%s keeps %g px off %s" % (ep, need, op), "%s vs %s: %.1f px" % (fmt(er), fmt(orr), d))
-        # (keys look r3: commits 24784ca / 704fdfa put the 18 px element badge on the 14 px ENERGY caption's row: on every
-        # phone it lay 18 x 4 px on the card's gold lip, the evo star on the hearts and the lip) the fighter card's own parts
-        # never lie on each other nor on its lip
-        self.fighter(tag, nodes)
-        if not touch:
-            self.key_tags(tag, nodes)
-        self.helpers(tag, w, h, nodes)
+        # (hc-pc, owner decision 92 B) none of the old parts is left on a fighter's screen
+        old = [p for p, n in nodes.items() if OLD_PAT.match(p) and n["w"] > 1 and n["h"] > 1]
+        self.check(not old, tag + "no pet card, helper cell, stone key, plank or stone row", ", ".join(old[:4]))
         # cut: the names stay whole, laid out the way render_gui draws them (its layout_text: the real font, the wrap,
         # the truncation): no ellipsis, no word broken over two lines, no line past the box's foot
         for path, n in nodes.items():
@@ -568,19 +544,15 @@ class Checker:
                                    "'%s' %s, card %s: %.1f px" % ((text_of(un) or {}).get("text", ""), fmt(ti), fmt(cr), inside))
         if scen.startswith(("battle:raid", "battle:dungeon", "battle:duel", "battle:ring", "battle:fighter", "dungeon:run")):
             self.line(tag, w, h, nodes, touch, scen)
-        # place: a portrait phone's top card spans the top above the team (spec 06 A's 390 x 844 frame), the duel's as
-        # the raid's and the dungeon's (look fixA r1: the duel's dropped between the helpers and the list; at 360 x 640 the
-        # full raid's squeezed to a ~170-211 px column under the fighter card, its pills one per line)
-        if touch and h > w and scen.startswith("battle:"):
-            top, fighter = groups.get("TOP"), groups.get("FIGHTER")
-            card = nodes.get(B + "TopCard")
-            if top and fighter and card:
-                cr = rect(card)
-                fy = min(r[1] for _, r in fighter)
-                self.check(cr[1] < fy and cr[2] - cr[0] >= 0.85 * w, tag + "the top card spans the top of the screen, above the team",
-                           "top card %s (%.0f px wide), fighter y %.0f" % (fmt(cr), cr[2] - cr[0], fy))
+        # place: a portrait phone's top card spans the top (spec 06 A's 390 x 844 frame), the duel's as the raid's and the
+        # dungeon's (look fixA r1: the duel's dropped down the left side)
+        card = nodes.get(B + "TopCard")
+        if touch and h > w and card and scen.startswith("battle:") and not scen.startswith("battle:spectate") and card["w"] > 1:
+            cr = rect(card)
+            self.check(cr[2] - cr[0] >= 0.85 * w, tag + "the top card spans the top of the screen", "top card %s (%.0f px wide)" % (fmt(cr), cr[2] - cr[0]))
 
     def fighter(self, tag, nodes):
+        # (hc-pc: no fighter has the card any more; tools/look_pins.py C1 still calls this)
         pre = B + "Team.Fighter."
         names = ["Body.PetName", "Body.Level", "Body.Element", "Body.Stars.LeadIcon", "Body.Hp", "Body.HpText", "Body.Energy",
                  "Body.EnergyText", "Body.Lives", "Lip"]
@@ -610,46 +582,6 @@ class Checker:
                 d, a, b = ink_gap(li, lk, ui, uk, need)
                 self.check(d >= need - 0.05, tag + "the fighter card's %s and %s keep %g px apart" % (pi, pk, need),
                            "ink %s vs %s: %s" % (fmt1(a), fmt1(b), ("%.1f px apart" % d) if d >= 0 else ("%.1f px over" % -d)))
-
-    def key_tags(self, tag, nodes):
-        """(keys look r5 c05: at 1280 x 720 the one-line 'MARSHMALLOW STAMPEDE' tag pushed TARGET's tag 67 px left of its F
-        key, a label for nothing, and the gap rules passed) a PC key's name tag hangs under its own key: the tag spans the
-        key's centre (06 A: every tag under its key)"""
-        pat = re.compile(r"^NimbusBattle\.Root\.Commands\.(\w+Button)\.NamePlate$")
-        for path, n in nodes.items():
-            m = pat.match(path)
-            key = nodes.get(B + "Commands." + m.group(1)) if m else None
-            if not key or n["w"] <= 1 or key["w"] <= 1 or float(n.get("bgT", 0)) >= 0.995:
-                continue
-            t, k = rect(n), rect(key)
-            cx = (k[0] + k[2]) / 2.0
-            self.check(t[0] - 0.5 <= cx <= t[2] + 0.5, tag + "%s hangs under its key" % path,
-                       "tag x %.0f..%.0f, key x %.0f..%.0f (centre %.0f)" % (t[0], t[2], k[0], k[2], cx))
-
-    def helpers(self, tag, w, h, nodes):
-        """(keys look r5 c04: at 844 x 390, the approved 01b C's own size, the evolved fighter's card 3.2 px taller flipped both
-        helpers to the short phone's cell, an arrows-only Swap beside the Lv tag, 'STONE SKIN' on one line in a two-line
-        plate beside 'TIDE MEND' in a one-line one) at 844 x 390 each helper keeps 01b C's cell, evolved or not: the Lv tag,
-        the name plate and the labelled Swap under each other; at every size a name plate as tall as two lines draws two"""
-        for i in (1, 2):
-            pre = B + "Team.Helpers.Helper%d." % i
-            lv, buff, swap = nodes.get(pre + "Level"), nodes.get(pre + "Buff"), nodes.get(pre + "Swap")
-            if not (lv and buff and swap) or swap["w"] <= 1 or buff["w"] <= 1:
-                continue
-            if (w, h) == (844, 390):
-                lr, br, sr = rect(lv), rect(buff), rect(swap)
-                st = text_of(swap)
-                ok = bool(st and st["text"].strip()) and br[1] >= lr[3] - 0.5 and sr[1] >= br[3] - 0.5
-                self.check(ok, tag + "helper %d keeps 01b C's cell: Lv, name, a labelled Swap under each other" % i,
-                           "Lv %s, name %s, Swap %s '%s'" % (fmt(lr), fmt(br), fmt(sr), st["text"] if st else ""))
-            t = text_of(buff)
-            if t and self.rg is not None:
-                pl, pr, pt, pb = (buff.get("pad") or [0, 0, 0, 0])[:4]
-                aw, ah = float(buff["w"]) - pl - pr, float(buff["h"]) - pt - pb
-                size, lines = self.rg.layout_text(self.fonts, t, aw, ah)
-                line = size * float(t.get("lineHeight", 1) or 1)
-                self.check(not (len(lines) == 1 and ah >= 2 * line - 0.5), tag + "helper %d's name plate is as tall as its lines" % i,
-                           "'%s' on %d line(s) of %.1f px in a %.1f px plate" % (t["text"], len(lines), line, ah))
 
     def line(self, tag, w, h, nodes, touch, scen):
         # (hc-hud2, owner decision 85 A: replaces the boss card's pill-row, 45 %-of-the-height and head-slot rules of item 06 A)
