@@ -2057,7 +2057,10 @@ local function layout()
 			local dockPanel = K.STRIP_DOCK_GAP + K.SHADOW * k
 			top = hud.TopLeftBottom > 0 and (hud.TopLeftBottom + dockPanel) or edge
 			left = leftFor(top, h2)
-			if top + h2 > bottomLimit and hud.TopLeftRight > 0 then
+			-- (hc-hud2, owner decision 85: the match card and the goal strip as today) in a match on a landscape phone the guide stays
+			-- Nimbus' tile beside the match card: the lower vitals card had opened a row for the whole strip under it (844 x 390)
+			local phoneMatch = UserInputService.TouchEnabled and area.X > area.Y and screenH <= 500 and inMatch()
+			if (top + h2 > bottomLimit or phoneMatch) and hud.TopLeftRight > 0 then
 				top = edge
 				left = math.max(hud.TopLeftRight + dockPanel, leftFor(top, h2))
 			end
@@ -2170,12 +2173,22 @@ local function layout()
 				-- clear it keeps the first
 				local tiles = menuRect()
 				top = spot(left)
+				local found = false
 				for _, s in ipairs({ { left, reach }, { reach and reach.x1 + K.STRIP_DOCK_GAP, reach }, { tiles and tiles.x1 + K.STRIP_DOCK_GAP, tiles } }) do
 					local l = s[1] and math.max(left, s[1])
 					local t = l and spot(l)
 					if l and clear(l, t, s[2]) then
-						left, top = l, t
+						left, top, found = l, t, true
 						break
+					end
+				end
+				-- (hc-hud2) none clear (a full party pad at 320 - 400 x 568: the lower vitals card's top is 11 px higher there, the
+				-- tile lay on the Gift): under the menu column, over Roblox's thumbstick
+				local stick = thumbstickRect(area)
+				if not found and reach and stick then
+					local l, t = math.max(edge, reach.x0), reach.y1 + K.MIN_AIR + K.SHADOW * k
+					if t + chipH <= stick.y0 and clear(l, t, nil, K.MIN_AIR) then
+						left, top = l, t
 					end
 				end
 			else

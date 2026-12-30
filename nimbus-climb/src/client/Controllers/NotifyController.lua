@@ -1272,8 +1272,14 @@ local function toastPlacement(noGuide)
 				local narrowW = math.floor(best.Width / math.max(0.01, k) + 1e-6)
 				for _, t in ipairs(list) do
 					local text = t.Label and t.Label.Text
-					if type(text) == "string" and rows(text, narrowW) > rows(text, wide.Width) then
-						squeezed = true
+					if type(text) == "string" then
+						-- (hc-hud2: the lower vitals bar gave the narrow spot room for the toast at 844 x 390, where its card drew a line
+						-- more than the measure says) as it stood there, where it has
+						local stood = t.LiveAt and t.LiveAt[string.format("%d|%.3f|%s", narrowW, currentScale(), text)] or 0
+						local there = rows(text, wide.Width)
+						if rows(text, narrowW) > there or stood > 2 * TOAST_PAD + TOAST_LIP + math.max(TOAST_TEXT_MIN, there) + 0.5 then
+							squeezed = true
+						end
 					end
 				end
 			end
