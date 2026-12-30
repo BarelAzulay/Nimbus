@@ -356,6 +356,13 @@ local KIND_CHIP = {
 	token = { Face = SIGN.Gold, Lip = SIGN.GoldLip, Icon = "token", Ink = SIGN.Text, Sparkle = true },
 }
 NotifyController.KindChip = KIND_CHIP
+-- (hc-hud2) the raid's news on a phone (BattleController's News): the boss line's own icons and colours, and in the fight strip a
+-- card only as wide as its words, in the middle of the slot (one word on a full plank hid the boss's head for nothing)
+local NEWS_CHIP = {
+	rage = { Face = SIGN.Red, Lip = SIGN.RedLip, Icon = "skull", Ink = SIGN.Text },
+	wave = { Face = SIGN.Tile, Lip = SIGN.StoneLip, Icon = "paw", Ink = SIGN.Text },
+	players = { Face = SIGN.Sky, Lip = SIGN.SkyLip, Icon = "people", Ink = SIGN.Text },
+}
 -- (U9-9 look) the result card's difficulty stars are drawn in the ink of the difficulty's chip (buildResults)
 
 local REASON_TEXT = {
@@ -482,6 +489,10 @@ end
 
 local function kindColor(kind)
 	local name = "info"
+	local news = type(kind) == "string" and NEWS_CHIP[string.lower(kind)]
+	if news then
+		return news.Face, string.lower(kind)
+	end
 	if type(kind) == "string" and FALLBACK_KINDS[string.lower(kind)] then
 		name = string.lower(kind)
 	end
@@ -1363,6 +1374,27 @@ local function estimateToastHeight(text)
 	return math.max(TOAST_TEXT_MIN, lines * math.ceil(TOAST_TEXT_SIZE * 1.15)) + 2 * TOAST_PAD + TOAST_LIP + 2 * TOAST_EDGE
 end
 
+-- (hc-hud2) the width of a toast's slot: the column's, or a news strip's own words (whole screen px, an even rest, so the card in
+-- the middle of the slot stands on whole px too)
+local function hugSlot(toast)
+	local slot = toast.Slot
+	if not slot or toast.Dead then
+		return
+	end
+	local w = nil
+	if toast.Strip and NEWS_CHIP[toast.Kind] then
+		local ok, m = pcall(Theme.Measure, toast.Label.Text, "Toast", TOAST_TEXT_SIZE)
+		if ok and typeof(m) == "Vector2" then
+			local k = math.max(0.01, UI.StackScale and UI.StackScale.Scale or 1)
+			local all = math.floor(toastWidth * k + 0.5)
+			local px = math.ceil((m.X + 2 * STRIP.Side + STRIP.Chip + STRIP.ChipGap + 4) * k)
+			px = px + (all - px) % 2
+			w = (px < all) and px / k or nil
+		end
+	end
+	slot.Size = UDim2.new(w and 0 or 1, w or 0, slot.Size.Y.Scale, slot.Size.Y.Offset)
+end
+
 -- (U9-9 look) a toast's text row: the height its wrapped text takes (TextBounds, in the label's own px; a measure until the
 -- text is laid out), picked so the card's edges land on whole screen px (PixelCrisp.Len), at least one line's
 -- TOAST_TEXT_MIN; the card is its padding, this row and its lip, each whole px, so its height is set, not automatic
@@ -1382,8 +1414,10 @@ local function sizeToastText(toast)
 		if card.Size ~= cardH then
 			card.Size = cardH
 		end
+		hugSlot(toast)
 		return
 	end
+	hugSlot(toast)
 	local k = PixelCrisp.ScaleAbove(label)
 	local h = label.TextBounds.Y / math.max(0.01, k)
 	-- (playtest 2026-11-28 C1) TextBounds counts only the lines the label has room for (Roblox drops the rest of a
@@ -1970,8 +2004,9 @@ function dismissToast(toast)
 		local scale = UI.StackScale and UI.StackScale.Scale or 1
 		local height = slot.AbsoluteSize.Y / math.max(0.01, scale)
 		slot.AutomaticSize = Enum.AutomaticSize.None
-		slot.Size = UDim2.new(1, 0, 0, height)
-		tween(slot, 0.15, { Size = UDim2.new(1, 0, 0, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local wide = slot.Size.X
+		slot.Size = UDim2.new(wide.Scale, wide.Offset, 0, height)
+		tween(slot, 0.15, { Size = UDim2.new(wide.Scale, wide.Offset, 0, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 		task.delay(0.18, function()
 			if slot.Parent then
 				slot:Destroy()
@@ -2011,7 +2046,7 @@ end
 
 local function buildToast(text, kind)
 	local color, kindName = kindColor(kind)
-	local chip = KIND_CHIP[kindName] or KIND_CHIP.info
+	local chip = KIND_CHIP[kindName] or NEWS_CHIP[kindName] or KIND_CHIP.info
 	toastSerial = toastSerial + 1
 
 	-- the slot is the list item (it keeps its place while the card slides); the card is what moves
@@ -2368,7 +2403,7 @@ local function buildToastStack()
 	local list = Instance.new("UIListLayout")
 	list.SortOrder = Enum.SortOrder.LayoutOrder
 	list.FillDirection = Enum.FillDirection.Vertical
-	list.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	list.HorizontalAlignment = Enum.HorizontalAlignment.Center -- (every slot is as wide as the stack, but a news strip's: hugSlot)
 	list.VerticalAlignment = Enum.VerticalAlignment.Top
 	list.Padding = UDim.new(0, TOAST_GAP)
 	list.Parent = stack

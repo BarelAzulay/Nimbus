@@ -507,8 +507,9 @@ local K = {
 	-- line drops under the band (a boss's, a ring round's, words alone); LINE_WIDE: words on the chips from this width,
 	-- LINE_PLAYERS the player count, LINE_MEDAL the next medal beside my share
 	LINE_LEFT = 218,
-	LINE_RIGHT = 76,
-	LINE_GAP = 10,
+	LINE_RIGHT = 72,
+	LINE_GAP = 14, -- (the air beside our pill is near the air beside Roblox's "...")
+	LINE_GAP_PC = 22,
 	LINE_BAND_H = 40,
 	LINE_MIN = 300,
 	LINE_MIN_RING = 190,
@@ -518,7 +519,7 @@ local K = {
 	LINE_MEDAL = 600,
 	LINE_W_PC = 640,
 	LINE_H_PHONE = 45, -- (its hard shadow ends over the card between two ring rounds and the enemy list's target bracket)
-	LINE_H_PC = 46,
+	LINE_H_PC = 48, -- (the pill's own height)
 	LINE_H_WORDS = 32,
 	LINE_H_WORDS_PC = 40,
 	LINE_PHONE_BLOCK = 48, -- (the pill's own height: the line's top is level with it)
@@ -8563,22 +8564,35 @@ function Hud.LineBand(B, m)
 	local pg = LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui")
 	local bar = pg and pg:FindFirstChild("NimbusTopBar")
 	local pill = bar and bar:IsA("ScreenGui") and bar.Enabled and tonumber(bar:GetAttribute("PillRight")) or 0
-	local x0 = (pill > 0 and pill or K.LINE_LEFT) + K.LINE_GAP
+	local gap = (m.Touch or m.Compact) and K.LINE_GAP or K.LINE_GAP_PC
+	local x0 = (pill > 0 and pill or K.LINE_LEFT) + gap
 	-- (a phone's duel and ring round: the HUD puts the wallet in the band, right of the pill)
 	local curBottom, _, curRight = Hud.CurrencyTop(m)
 	if curBottom <= 0 and curRight > 0 then
-		x0 = max(x0, curRight * m.F + K.LINE_GAP)
+		x0 = max(x0, curRight * m.F + gap)
 	end
 	local ok, free = pcall(function()
 		return GuiService.TopbarInset
 	end)
 	local maxX = (ok and typeof(free) == "Rect") and free.Max.X or 0
-	local x1 = (maxX > 100 and maxX <= m.VX) and (maxX - 4) or (m.VX - K.LINE_RIGHT)
+	local x1 = (maxX > 100 and maxX <= m.VX) and maxX or (m.VX - K.LINE_RIGHT)
 	local need = K.LINE_MIN
 	if not Hud.BossUnit(B) then
 		need = (B.Mode == "Ring") and K.LINE_MIN_RING or K.LINE_MIN_WORDS
 	end
 	return { X0 = math.ceil(x0), X1 = floor(x1), H = m.Inset, Drop = x1 - x0 < need or m.Inset < K.LINE_BAND_H }
+end
+
+-- the line's text size, design px. Its rows, chips and planks are whole SCREEN px (the band is 58 px tall on every screen), so its
+-- text is too: 16 px on a PC, never under the floor, 14.4 px where the screen asks for no more (a 1440 px tall screen's 1.25
+-- scale drew 20 px words in 16 px chips)
+function Hud.LinePx(m)
+	local f = max(0.05, m.F)
+	return math.ceil(max(Hud.LineFloor(), min(16, 16 * f)) / f - 1e-6)
+end
+
+function Hud.LineFloor()
+	return max(Hud.FloorPx(), 14.4)
 end
 
 -- a text's width as this label draws it, design px (a ruler with the label's own face, outside the HUD's UIScale)
@@ -8614,7 +8628,7 @@ function Hud.PillIcon(pill, icon, inset)
 	pill:SetAttribute("LeadInsetL", inset)
 	pill:SetAttribute("LeadInsetR", inset)
 	if icon then
-		PixelIcon.Lead(pill, icon, { Px = 18, Gap = (inset < 8) and 5 or nil })
+		PixelIcon.Lead(pill, icon, { Px = 18, Gap = (inset < 8) and 5 or nil, MaxCell = (inset < 8) and 2 or nil })
 	end
 end
 
@@ -8699,16 +8713,19 @@ function Hud.LayoutLine(B, m, show)
 	Hud.lineKey, band = Hud.LineKey(B, m)
 	local u = t.Boss
 	local phone = m.Touch or m.Compact
-	local px = max(16, math.ceil(Hud.FloorPx() / f - 1e-6)) -- every text of the line: the floor's size (14.4 px on a phone)
+	local px = Hud.LinePx(m) -- every text of the line
 	local ring = B.Mode == "Ring" and not u
 	local leaveOn = Leave.Allowed(B) and not B.ended
 	local rows2 = u ~= nil or (ring and phone)
-	local hPx = (rows2 or leaveOn) and (phone and K.LINE_H_PHONE or K.LINE_H_PC) or (phone and K.LINE_H_WORDS or K.LINE_H_WORDS_PC)
+	local ink = max(2, floor(2 * f + 0.5)) -- a chip's wood edge, screen px (3 on a 1440 px tall screen: the line 2 px taller for it)
+	local tallH = K.LINE_H_PC + 2 * (ink - 2)
+	local hPx = (rows2 or leaveOn) and (phone and K.LINE_H_PHONE or tallH) or (phone and K.LINE_H_WORDS or K.LINE_H_WORDS_PC)
 	-- the place: the free band's box, or under the band
 	local x0, x1 = D(band.X0), floor(band.X1 / f)
+	local spot = table.concat({ m.VX, m.VY, band.X0, band.X1, tostring(band.Drop) }, "|") -- (a turned screen: the last box counts for nothing)
 	local y
 	if not band.Drop then
-		y = D(floor((band.H - (phone and K.LINE_PHONE_BLOCK or K.LINE_H_PC)) / 2) - m.Inset)
+		y = D(floor((band.H - (phone and K.LINE_PHONE_BLOCK or tallH)) / 2) - m.Inset)
 		if not rows2 then
 			y = D(floor((band.H - hPx) / 2) - m.Inset)
 		end
@@ -8784,7 +8801,9 @@ function Hud.LayoutLine(B, m, show)
 			function() if share and not wide then share.Icon = nil end end,
 			function() if share and not wide and t.Armed then share.Off = true end end, -- (Leave asks: "No reward!")
 			function() if wave and B.Mode ~= "Dungeon" then wave.Off = true end end,
+			function() G = D(3) end,
 			function() el.Off = true end,
+			function() if rage and t.Danger then rage.Icon = nil end end,
 		}
 	elseif ring then
 		local p = Ring.Preview(B)
@@ -8843,10 +8862,16 @@ function Hud.LayoutLine(B, m, show)
 	local w = x1 - x0
 	if u then
 		if not band.Drop then
-			w = min(w, D(K.LINE_W_PC))
+			w = min(w, D(K.LINE_W_PC * clamp(f, 1, 1.1)))
 			x0 = clamp(floor(m.W / 2 - w / 2), x0, x1 - w)
 		end
 	else
+		-- (Leave asks: it stays under the finger, so the line grows to the left, and its words give way where it cannot)
+		local pinned = t.Armed and leaveOn and Hud.lineSpot == spot
+		if pinned then
+			x1 = Hud.topRect[3]
+			w = x1 - x0
+		end
 		-- one row of words: as wide as what it says; the words' longest form that leaves the ring's pay its room
 		local room = w - P - tail
 		local payIn = ring and not phone
@@ -8878,15 +8903,12 @@ function Hud.LayoutLine(B, m, show)
 		if not (band.Drop and Hud.bandOn) then
 			local all = w
 			w = floor(min(w, need))
-			if band.Drop then
+			if pinned then
+				x0 = x1 - w
+			elseif band.Drop then
 				x0 = floor(x0 + (all - w) / 2)
 			elseif not phone then
 				x0 = clamp(floor(m.W / 2 - w / 2), x0, x1 - w)
-			end
-			if t.Armed and Hud.topRect and leaveOn then
-				-- (Leave asks: it stays under the finger. The line grows to the left where it can; the words go where it cannot)
-				w = min(w, Hud.topRect[3] - D(band.X0))
-				x0 = Hud.topRect[3] - w
 			end
 		end
 	end
@@ -8913,8 +8935,8 @@ function Hud.LayoutLine(B, m, show)
 	Hud.mode.Visible = u == nil
 	Hud.bossName.Visible = u ~= nil
 	local face = h - lip -- the face over the lip
-	local r1 = D(3)
-	local cH = D(phone and 17 or 16)
+	local r1 = max(D(3), math.ceil((ink + 0.5) / f))
+	local cH = floor(17 / f)
 	local tailX = w - P - colW
 	-- the clock: over the number on a boss's line, in the middle of the face beside Leave on a wide one and on a line of words
 	Hud.timer.Visible = timed
@@ -8961,8 +8983,8 @@ function Hud.LayoutLine(B, m, show)
 			draw(last, limit - (chipsW(last) - G), r1, cH)
 		end
 		-- row 2: the health blocks, the number, and on a wide line my share
-		local ty = D(phone and 25 or 24)
-		local th = face - ty - D(phone and 2 or 3)
+		local ty = max(D(25), r1 + cH + math.ceil((2 * ink + 0.5) / f)) -- (under the chips and both rows' wood edges)
+		local th = face - ty - D(2)
 		local rx = (wide and not leaveOn) and (w - P) or limit
 		if share and wide then
 			local full = t.Share .. " \194\183 " .. t.Medal
@@ -8970,7 +8992,7 @@ function Hud.LayoutLine(B, m, show)
 				share.Word = full
 			end
 			local sw = chipsW({ share }) - G
-			draw({ share }, rx - sw, ty, th)
+			draw({ share }, rx - sw, ty, max(th, math.ceil(14.4 / f))) -- (18 px with its edge: the sword stands inside it)
 			rx = rx - sw - D(8)
 		end
 		Hud.bossShort = not wide
@@ -9011,6 +9033,7 @@ function Hud.LayoutLine(B, m, show)
 	Hud.topH = h
 	Hud.lineDrop = band.Drop
 	Hud.lineArmed = t.Armed
+	Hud.lineSpot = spot
 	Hud.topRect = { x0, y, x0 + w, y + h }
 end
 
@@ -9741,6 +9764,12 @@ end
 -- and the count). Returns a key that changes when a pill's text or visibility does
 function Hud.SetPills(B, bossUnit, tierPill, compact, fpx)
 	local size = max(18, fpx or 0)
+	for _, pill in ipairs(Hud.PillList()) do
+		if pill:GetAttribute("LeadKey") then
+			-- (a fighter's line drew it tighter)
+			Hud.PillIcon(pill, (pill == Hud.enragePill and "skull") or (pill == Hud.playersPill and "people") or (pill == Hud.bossElement and bossUnit and ELEMENT_ICON[bossUnit.element]) or nil, 8)
+		end
+	end
 	Hud.enragePill.Visible = B.enraged == true
 	-- (keys lane, look fixA r1: the approved mock-up's pill reads "Enraged", the other pills' case; a spectator has nothing to dash)
 	paintPill(Hud.enragePill, SIGN.Red)
@@ -11960,9 +11989,9 @@ function Leave.Place(m, B, isFighting)
 	b.Position = UDim2.fromOffset(Hud.topRect[1] + s[1] + s[3], Hud.topRect[2] + s[2])
 	b.Size = UDim2.fromOffset(s[3], s[4])
 	b:SetAttribute("InCard", s[3])
-	local px = max(16, math.ceil(Hud.FloorPx() / max(0.05, m.F) - 1e-6))
+	local px = Hud.LinePx(m)
 	if Hud.lineArmed then
-		px = math.ceil(Hud.FloorPx() / max(0.05, m.F) - 1e-6) -- (two rows on the plank)
+		px = math.ceil(Hud.LineFloor() / max(0.05, m.F) - 1e-6) -- (two rows on the plank)
 	end
 	b.TextSize = px
 	b:SetAttribute("BaseText", px)
@@ -12346,7 +12375,8 @@ end
 -- 2!", "Enraged!", "4 players now" for 2.5 s as the fight's own slim toast (NotifyController), right under the band. Read from
 -- what the client already knows (B.wave, B.enraged, the owners on my side): the server sends nothing for it, and no toast of
 -- its own for any of the three. Not in a fight's first two seconds (how it starts is no news), one line per 2.5 s, the
--- newest of its kind. A PC's line carries all three as chips. NewsSlot (an unseen box) is where every fight toast of a wide
+-- newest of its kind. A line that carries one of them as a word
+-- (a wider phone's, a PC's) says it alone, no toast. NewsSlot (an unseen box) is where every fight toast of a wide
 -- phone goes: between the fighter card and the enemy list
 ----------------------------------------------------------------------
 function News.Place(m, B, isFighting)
@@ -12422,14 +12452,21 @@ function News.Update(B, now)
 	end
 	for _, kind in ipairs({ "Rage", "Wave", "Players" }) do
 		local text = s.Queue[kind]
-		if text then
+		if text and News.OnLine(kind) then
+			s.Queue[kind] = nil -- (a wider phone's line says it in words: no toast over the fight)
+		elseif text then
 			s.Queue[kind] = nil
 			s.At = now
-			News.last = text
-			News.Notify("Toast", text, "info", K.NEWS_SECONDS)
+			News.Notify("Toast", text, kind, K.NEWS_SECONDS)
 			return
 		end
 	end
+end
+
+-- whether the line itself says this piece of news in words now
+function News.OnLine(kind)
+	local pill = (kind == "Rage" and Hud.enragePill) or (kind == "Wave" and Hud.wavePill) or Hud.playersPill
+	return Hud.top.Visible and pill.Visible and pill.Text ~= ""
 end
 
 -- NotifyController's function `fn`, when it is there
@@ -12480,7 +12517,6 @@ function AreaWarn.Set(payload, battleId)
 	AreaWarn.battleId = B.Id
 	AreaWarn.untilT = os.clock() + left
 	AreaWarn.shown = nil
-	News.Notify("SetHeld", "AreaWarn", true)
 	if Hud.m then
 		AreaWarn.Place(Hud.m, B)
 		Hud.FixText(Hud.area, Hud.m.F)
@@ -12488,10 +12524,16 @@ function AreaWarn.Set(payload, battleId)
 	AreaWarn.Update(B, os.clock())
 end
 
-function AreaWarn.Hide()
-	if AreaWarn.untilT ~= nil then
-		News.Notify("SetHeld", "AreaWarn", false)
+-- the sign and a phone's toasts share one spot, so they wait while it is up; a PC's column stands elsewhere and goes on
+function AreaWarn.Hold(on)
+	if AreaWarn.held ~= on then
+		AreaWarn.held = on
+		News.Notify("SetHeld", "AreaWarn", on)
 	end
+end
+
+function AreaWarn.Hide()
+	AreaWarn.Hold(false)
 	AreaWarn.untilT = nil
 	AreaWarn.battleId = nil
 	AreaWarn.shown = nil
@@ -12513,7 +12555,9 @@ function AreaWarn.Place(m, B)
 	end
 	local f = max(0.05, m.F)
 	local phone = m.Compact
-	local w, h = K.AREA_W_PX / f, (phone and K.AREA_H_PHONE_PX or K.AREA_H_PX) / f
+	AreaWarn.Hold(phone)
+	local g = max(1, f) / f -- (a tall screen's words are bigger: its sign too)
+	local w, h = K.AREA_W_PX * g, (phone and K.AREA_H_PHONE_PX or K.AREA_H_PX) * g
 	local y = 4 / f
 	if Hud.topRect and Hud.top.Visible and Hud.topRect[4] > 0 then
 		y = Hud.topRect[4] + Hud.Air(m, K.SHADOW_PX + 2 + K.INK_AIR_PX) -- (the line dropped under the band)

@@ -1686,6 +1686,18 @@ local function layoutDialog()
 		return s, cw, ch, left, rows
 	end
 	local scale, w, h, left, rows = placeAt(bottom)
+	-- (hc-hud2: the vitals bar went to the very bottom edge, so at 375 x 667 the HUD's line lies lower than RUN's top and the card
+	-- stood 38 px over the key) a portrait phone's card ends above every touch key in its columns, its hard shadow counted
+	if touch and tall then
+		local shadow = math.floor((tonumber(Theme.Finish and Theme.Finish.Window) or 0) * f + 0.5)
+		for _, t in ipairs(touchRects(area)) do
+			local top = t.y0 - K.GAP - shadow
+			if t.x0 < left + w * math.max(scale, K.MIN_SCALE) + K.GAP and t.x1 > left - K.GAP and top < bottom and top > topLimit then
+				bottom = top
+				scale, w, h, left, rows = placeAt(bottom)
+			end
+		end
+	end
 	-- desktops: the vitals card is bottom-CENTRE now, so the dialog only has to stand above it when its x-span
 	-- actually meets the card (or the hotbar under it); otherwise it keeps its own default bottom near the edge.
 	-- (Touch keeps the HUD's line: Roblox's thumbstick owns the bottom-left corner there.)

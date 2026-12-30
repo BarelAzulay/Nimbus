@@ -725,8 +725,9 @@ end
 -- the screen px of a cell of `cell` design px under scale s: the nearest whole px (a half rounds up, as PixelIcon.Px and
 -- PixelCrisp.Px: one rounding for every cell of a screen), and never under
 -- 2 for a cell of 2 or more, so an 18 px icon stays legible and every icon of a phone screen (0.7 - 0.8) draws 2 px cells
-local function screenCellOf(cell, s)
-	return math.max(1, math.min(cell, 2), math.floor(cell * s + 0.5))
+-- (hc-hud2) `most`: the widest cell where the icon's place is whole screen px on every screen (Lead's opts.MaxCell)
+local function screenCellOf(cell, s, most)
+	return math.min(tonumber(most) or math.huge, math.max(1, math.min(cell, 2), math.floor(cell * s + 0.5)))
 end
 
 -- design px an icon of px draws past each side of its box under scale s (0 when it draws inside it)
@@ -787,7 +788,7 @@ fitCells = function(icon)
 	end
 	local px = icon.Size.X.Offset
 	local cell = math.floor(px / 9)
-	local screenCell = screenCellOf(cell, s)
+	local screenCell = screenCellOf(cell, s, icon:GetAttribute("MaxCell"))
 	local dc = screenCell / s
 	local pad = math.floor((px * s - 9 * screenCell) / 2) / s
 	for i, r in ipairs(rects) do
@@ -1291,13 +1292,17 @@ function PixelIcon.Lead(label, name, opts)
 	for i = 1, of do
 		local icon = PixelIcon.New(box, name, px, own and PixelIcon.Own or (opts.Colour or label.TextColor3))
 		icon.Position = UDim2.fromOffset((i - 1) * (px + cell), 0)
+		if opts.MaxCell then
+			icon:SetAttribute("MaxCell", opts.MaxCell)
+			fitCells(icon)
+		end
 		icons[i] = icon
 	end
 	local gapPx = gap
 	-- the box, the icons in it and the gap for rest scale s: each icon's cells from the box's left, a cell apart
 	local function metrics(s)
 		s = (s and s > 0) and s or 1
-		dc = screenCellOf(cell, s) / s -- (merge) the cell New draws (fitCells)
+		dc = screenCellOf(cell, s, opts.MaxCell) / s -- (merge) the cell New draws (fitCells)
 		iconW = 9 * dc
 		w = of * iconW + (of - 1) * dc
 		gap = opts.Gap and PixelIcon.Px(gapPx, s) or (gapPx / s)
