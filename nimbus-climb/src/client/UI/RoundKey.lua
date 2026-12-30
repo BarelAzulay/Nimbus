@@ -519,6 +519,9 @@ function RoundKey.New(parent, o)
 	root.InputEnded:Connect(function(input)
 		if pointer(input) then
 			if not key.Fingers[input] then
+				if input.UserInputType == Enum.UserInputType.Touch then
+					return -- (a finger that came from elsewhere and leaves again: none of this key's)
+				end
 				key.Fingers = {} -- (the mouse's end can be another object than its start)
 			end
 			key:Finger(input, false)

@@ -40,9 +40,16 @@ local function boxOf(x, y, w, h, measured)
 	return { X0 = x, Y0 = y, X1 = x + w, Y1 = y + h, CX = x + w / 2, CY = y + h / 2, Size = w, Measured = measured }
 end
 
+-- Roblox's PlayerModule (ControlModule/TouchJump: ResizeJumpButton) places it so in its frame, which starts under the top
+-- bar: 70 px when the frame's smaller side is 500 or less, its left edge at W - (1.5 x 70 - 10), 20 px off the foot; else
+-- 120 px at W - (1.5 x 120 - 10), its top 1.75 x 120 over the foot
 local function fallback(v)
-	local j = math.min(v.X, v.Y) <= SMALL and 70 or 120
-	return boxOf(v.X - 1.5 * j - 10, v.Y - (j == 70 and 20 or 90) - j, j, j, false)
+	local top = 0
+	pcall(function()
+		top = GuiService:GetGuiInset().Y
+	end)
+	local j = math.min(v.X, v.Y - top) <= SMALL and 70 or 120
+	return boxOf(v.X - (1.5 * j - 10), v.Y - (j == 70 and 90 or 210), j, j, false)
 end
 
 local function button()

@@ -897,7 +897,7 @@ local function clientScenarios()
 			local small = min(vp.X, vp.Y) <= 500
 			local j = small and 70 or 120
 			local jb = small and 20 or j * 0.75
-			out[#out + 1] = { "Roblox jump", { x0 = vp.X - j * 1.5 - 10, y0 = areaY - jb - j, x1 = vp.X - j * 0.5 - 10, y1 = areaY - jb } }
+			out[#out + 1] = { "Roblox jump", { x0 = vp.X - j * 1.5 + 10, y0 = areaY - jb - j, x1 = vp.X - j * 0.5 + 10, y1 = areaY - jb } }
 			local stickW = small and 110 or 190
 			local stickH = small and ((vp.Y > vp.X) and 150 or 96) or 210
 			out[#out + 1] = { "Roblox stick", { x0 = 0, y0 = areaY - stickH, x1 = stickW, y1 = areaY } }
@@ -1003,7 +1003,7 @@ local function clientScenarios()
 			local jb = small and 20 or j * 0.75
 			local stickW = small and 110 or 190
 			local stickH = small and ((size[2] > size[1]) and 150 or 96) or 210
-			return { x0 = size[1] - j * 1.5 - 10, y0 = areaY - jb - j, x1 = size[1] - j * 0.5 - 10, y1 = areaY - jb },
+			return { x0 = size[1] - j * 1.5 + 10, y0 = areaY - jb - j, x1 = size[1] - j * 0.5 + 10, y1 = areaY - jb },
 				{ x0 = 0, y0 = areaY - stickH, x1 = stickW, y1 = areaY }
 		end
 		local function apart(a, b) -- the clear px between two boxes (negative: they overlap)
@@ -1016,7 +1016,7 @@ local function clientScenarios()
 			local small = min(size[1], size[2]) <= 500
 			local j = small and 70 or 120
 			local jb = small and 20 or j * 0.75
-			return { x = size[1] - j - 10, y = areaY - jb - j / 2, r = j / 2 }, { x = j - 10, y = areaY - 20 - j / 2, r = j / 2 }
+			return { x = size[1] - j + 10, y = areaY - jb - j / 2, r = j / 2 }, { x = j - 10, y = areaY - 20 - j / 2, r = j / 2 }
 		end
 		local function offRing(r, ring)
 			local dx = max(r.x0 - ring.x, 0, ring.x - r.x1)

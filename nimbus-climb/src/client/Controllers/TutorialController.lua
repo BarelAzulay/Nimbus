@@ -267,6 +267,10 @@ local K = {
 	-- with no blink in travel_guide_plank at 30 and 60 fps (0.9 s blinked there)
 	GUIDE_SIGN_KEEP = 6,
 	GUIDE_SIGN_DWELL = 1.0,
+	-- (hc-hud3) ... and a sign that moves counts as on the spot while it could be back there within GUIDE_SIGN_BACK s at the
+	-- speed it moves now: under a camera that rocks 1 - 1.5 s each way the spot was clear just long enough for the chip to come
+	-- back for under 0.5 s, again and again
+	GUIDE_SIGN_BACK = 1.5,
 	-- confetti (gui px at factor 1)
 	CONFETTI_SMALL = 26,
 	CONFETTI_BIG = 64,
@@ -306,7 +310,7 @@ local K = {
 	STRIP_CELL_H = 14,
 	STRIP_CHAPTER_GAP = 3,
 	STRIP_DOCK_GAP = 10,
-	MATCH_ROW = 37, -- (hc-hud2) screen px the phones' vitals card went down (its top edge)
+	MATCH_ROW = 55, -- (hc-hud2) screen px the phones' vitals card went down in a match (its top edge; hc-hud3: 18 of them its name plate, not shown there)
 	-- (kit-b backlog items 7 / 8) a landscape chip's air off a HUD piece's box where STRIP_DOCK_GAP finds no spot (568 x 320
 	-- in a match: 59 px between the thumbstick and the panel), screen px: 4 px of ink past a touch key's 3 px edge
 	MIN_AIR = 7,
@@ -4814,7 +4818,7 @@ end
 -- hides, its X with it (a tap on the sign never cancels the guide), the guide still running. Read every
 -- GUIDE_NEEDLE_STEP s; back only once its spot has been SPOT_HOLD px clear of every sign for GUIDE_SIGN_DWELL s on end
 -- (no flicker: the owner's pick of 2026-11-25, was no sooner than that after it stepped aside), in the same place: it
--- never moves to dodge. A sign the camera carries is kept off by twice its move since the last read more (where it is by the next read: it never reaches the chip between two reads). Landscape screens and
+-- never moves to dodge. A sign the camera carries is kept off by twice its move since the last read more (where it is by the next read: it never reaches the chip between two reads); while the chip is aside, by its way of GUIDE_SIGN_BACK s. Landscape screens and
 -- a PC keep the band as they are: never aside there
 
 -- a shown prompt plank's rect on the screen (viewport px: the chip's ScreenGui ignores the inset) as the engine draws a
@@ -4896,9 +4900,10 @@ local function asideWanted()
 		s.x1, s.y1 = math.max(s.x1, x + p.X.Offset + z.X.Offset), math.max(s.y1, y + p.Y.Offset + z.Y.Offset)
 	end
 	local keep = K.GUIDE_SIGN_KEEP + (G.aside and SPOT_HOLD or 0)
+	local ahead = G.aside and K.GUIDE_SIGN_BACK / K.GUIDE_NEEDLE_STEP or 2 -- (reads of its move)
 	for c, r in pairs(signsNow()) do
 		local last = G.signSeen and G.signSeen[c]
-		local m = keep + 2 * (last and last.move or 0)
+		local m = keep + ahead * (last and last.move or 0)
 		if r.x0 < s.x1 + m and s.x0 - m < r.x1 and r.y0 < s.y1 + m and s.y0 - m < r.y1 then
 			G.signAt = S.clock -- (the owner's pick of 2026-11-25) the spot's last read with a sign on it
 			return true

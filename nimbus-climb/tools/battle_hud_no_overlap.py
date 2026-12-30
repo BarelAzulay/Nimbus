@@ -200,7 +200,7 @@ def rings(w, h):
     small = min(w, h) <= 500
     j = 70.0 if small else 120.0
     y1 = h - (20.0 if small else j * 0.75)
-    jx0 = w - (j * 1.5 + 10)
+    jx0 = w - (j * 1.5 - 10)
     tx0 = (j / 2.0 - 10) if small else j / 2.0
     return {"Roblox jump": ((jx0 + j / 2, y1 - j / 2), j / 2), "Roblox stick": ((tx0 + j / 2, y1 - j / 2), j / 2)}
 

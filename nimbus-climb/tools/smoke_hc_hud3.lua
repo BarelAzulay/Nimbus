@@ -423,7 +423,7 @@ S.hc_h3_touchpad = guarded("hc_h3_touchpad", function()
 		at(s, "touchpad", function(tag, W, H)
 			local J = TP.Jump()
 			local size = W == 1024 and 120 or 70
-			T.check(J.Size == size and J.X0 == W - 1.5 * size - 10 and not J.Measured, tag .. ": with no button of Roblox's yet, its usual place", fmt("%d at %d,%d", J.Size, J.X0, J.Y0))
+			T.check(J.Size == size and J.X0 == W - 1.5 * size + 10 and not J.Measured, tag .. ": with no button of Roblox's yet, its usual place", fmt("%d at %d,%d", J.Size, J.X0, J.Y0))
 			local function ringOk(t)
 				local P, jump, stick = TP.Spots(ALL), TP.Jump(), TP.Stick()
 				local list = { { "jump", { X = jump.X0, Y = jump.Y0, R = jump.X1, B = jump.Y1 } }, { "stick", { X = stick.X0, Y = stick.Y0, R = stick.X1, B = stick.Y1 } },
@@ -441,47 +441,58 @@ S.hc_h3_touchpad = guarded("hc_h3_touchpad", function()
 			end
 			local P = ringOk(tag)
 			if W == 640 then
-				local want = { ATTACK = { 491, 305 }, DASH = { 560, 236 }, RUN = { 503, 248 }, H1 = { 439, 313 }, H2 = { 393, 313 }, CHEER = { 347, 313 }, BACK = { 42, 234 } }
+				local want = { ATTACK = { 511, 305 }, DASH = { 580, 236 }, RUN = { 523, 248 }, H1 = { 459, 313 }, H2 = { 413, 313 }, CHEER = { 367, 313 }, BACK = { 42, 234 } }
 				local bad = {}
 				for name, c in pairs(want) do
 					if math.abs(P[name].CX - c[1]) > 1 or math.abs(P[name].CY - c[2]) > 1 then
 						bad[#bad + 1] = fmt("%s %d,%d", name, P[name].CX, P[name].CY)
 					end
 				end
-				T.check(#bad == 0, tag .. ": the places of the owner's picture", table.concat(bad, "; "))
+				T.check(#bad == 0, tag .. ": the owner's picture, 20 px further right (where Roblox's own script puts its button)", table.concat(bad, "; "))
 			end
-			-- the real one, 20 px further right
+			-- (last round) Roblox's own touch script: 70 px at W - 95, H - 90, or 120 px at W - 170, H - 210: the keys do not hop
+			local hops = 0
+			local still = TP.Changed:Connect(function()
+				hops = hops + 1
+			end)
+			local g1 = jumpButton(W - (size == 70 and 95 or 170), H - (size == 70 and 90 or 210), size)
+			KC.advance(1)
+			T.check(TP.Jump().Measured == true and hops == 0 and TP.Spots(ALL).DASH.CX == P.DASH.CX and TP.Spots(ALL).DASH.CY == P.DASH.CY, tag .. ": Roblox's real button changes nothing", hops .. " hops")
+			still:Disconnect()
+			g1:Destroy()
+			KC.advance(0.5)
+			-- a button elsewhere, 20 px further left
 			local moved = 0
 			local conn = TP.Changed:Connect(function()
 				moved = moved + 1
 			end)
-			local g, b = jumpButton(J.X0 + 20, J.Y0, size)
+			local g, b = jumpButton(J.X0 - 20, J.Y0, size)
 			KC.advance(0.1)
 			T.eq(TP.Jump().X0, J.X0, tag .. ": a new place counts only when it stood still")
 			KC.advance(0.6)
-			T.check(TP.Jump().Measured and TP.Jump().X0 == J.X0 + 20 and moved == 1, tag .. ": then the real button's place is taken, said once", tostring(TP.Jump().X0) .. " / " .. moved)
+			T.check(TP.Jump().Measured and TP.Jump().X0 == J.X0 - 20 and moved == 1, tag .. ": then the real button's place is taken, said once", tostring(TP.Jump().X0) .. " / " .. moved)
 			local Q = ringOk(tag .. " (measured)")
-			T.eq(Q.DASH.CX - P.DASH.CX, 20, tag .. ": the keys go with it")
+			T.eq(Q.DASH.CX - P.DASH.CX, -20, tag .. ": the keys go with it")
 			TP.Hold("x", true)
-			b.Position = UDim2.fromOffset(J.X0 + 10, J.Y0)
+			b.Position = UDim2.fromOffset(J.X0 - 10, J.Y0)
 			TP.Jump() -- (a layout asks; Roblox's own property signals do the same)
 			KC.advance(1)
-			T.eq(TP.Jump().X0, J.X0 + 20, tag .. ": nothing moves under a finger")
+			T.eq(TP.Jump().X0, J.X0 - 20, tag .. ": nothing moves under a finger")
 			TP.Hold("x", false)
 			KC.advance(1)
-			T.eq(TP.Jump().X0, J.X0 + 10, tag .. ": but after it")
-			b.Position = UDim2.fromOffset(J.X0 + 16, J.Y0)
+			T.eq(TP.Jump().X0, J.X0 - 10, tag .. ": but after it")
+			b.Position = UDim2.fromOffset(J.X0 - 16, J.Y0)
 			for _ = 1, 8 do -- (a fight's HUD asks ten times a second)
 				TP.Jump()
 				KC.advance(0.1)
 			end
-			T.eq(TP.Jump().X0, J.X0 + 16, tag .. ": asked again and again, the new place still counts")
-			b.Position = UDim2.fromOffset(J.X0 + 10, J.Y0)
+			T.eq(TP.Jump().X0, J.X0 - 16, tag .. ": asked again and again, the new place still counts")
+			b.Position = UDim2.fromOffset(J.X0 - 10, J.Y0)
 			TP.Jump()
 			KC.advance(1)
 			b.Visible = false
 			KC.advance(1)
-			T.eq(TP.Jump().X0, J.X0 + 10, tag .. ": hidden, its last place is kept")
+			T.eq(TP.Jump().X0, J.X0 - 10, tag .. ": hidden, its last place is kept")
 			b.Visible, b.Size = true, UDim2.fromOffset(10, 10)
 			TP.Jump()
 			KC.advance(1)
@@ -489,7 +500,7 @@ S.hc_h3_touchpad = guarded("hc_h3_touchpad", function()
 			b.Size, b.Position = UDim2.fromOffset(size, size), UDim2.fromOffset(W / 2 - size, H / 2 - size)
 			TP.Jump()
 			KC.advance(1)
-			T.eq(TP.Jump().X0, J.X0 + 10, tag .. ": nor one in the middle of the screen")
+			T.eq(TP.Jump().X0, J.X0 - 10, tag .. ": nor one in the middle of the screen")
 			conn:Disconnect()
 			g:Destroy()
 			KC.advance(0.5)
@@ -965,6 +976,16 @@ S.hc_h3_panel = guarded("hc_h3_panel", function()
 				end
 				apart(tag, list)
 			end
+			-- (last round, owner decision 85: the match as before) the climber's name is in the match card, not on the health bar
+			local v = find("NimbusHud", "Vitals")
+			local function plate()
+				local t = v and v:FindFirstChild("NameTab", true)
+				return t ~= nil and shown(t)
+			end
+			T.check(v ~= nil and shown(v) and not plate(), tag .. ": the health bar shows without a name plate in a match")
+			lobby()
+			KC.advance(1.5)
+			T.check(shown(v) and plate(), tag .. ": and with it again in the lobby")
 		end)
 	end
 	KC.flushErrors("hc_h3_panel")
@@ -1342,6 +1363,22 @@ S.hc_h3_keys_walk = guarded("hc_h3_keys_walk", function()
 			end
 			local J = TP.Jump()
 			apart(tag, { { "DASH", dw }, { "RUN", rw }, { "word DASH", rect(dash.Word) }, { "word RUN", rect(run.Word) }, { "jump", { X = J.X0, Y = J.Y0, R = J.X1, B = J.Y1 } } })
+			-- (last round) the guide's opened card on the keys' words: they give way, each for itself
+			local TC = client("Controllers/TutorialController")
+			local box = TC.GuideBox
+			local g0 = (Mock.TopInset or 0)
+			local wr = rect(run.Word)
+			TC.GuideBox = function()
+				return { x0 = wr.X - 60, y0 = wr.Y - g0 - 60, x1 = wr.X - 3, y1 = wr.B - g0 + 60 }
+			end
+			KC.advance(1)
+			T.check(not shown(run.Word), tag .. ": RUN's word goes while the guide's card (its frame and shadow with it) lies over it")
+			TC.GuideBox = function()
+				return { x0 = 0, y0 = 0, x1 = 40, y1 = 40 }
+			end
+			KC.advance(1)
+			T.check(shown(run.Word), tag .. ": a card elsewhere leaves it")
+			TC.GuideBox = box
 			local NPC = client("Controllers/NpcController")
 			local isOpen = NPC.IsOpen
 			NPC.IsOpen = function()
@@ -1472,7 +1509,7 @@ S.hc_h3_keys_fight = guarded("hc_h3_keys_fight", function()
 				local before = many(12) -- (each number's label is made the first time it is needed)
 				local after = many(40)
 				T.check(most <= 170 and #H3.key("DASH"):GetDescendants() <= 100 and after == before, tag .. ": few parts a key, and a state builds none", fmt("most %d, DASH %d; %d -> %d", most, #H3.key("DASH"):GetDescendants(), before, after))
-				-- the real jump button turns up 20 px further right
+				-- the real jump button turns up 20 px further left
 				local aside = gui("TouchGui")
 				if aside then
 					aside.Name = "TouchGuiAside"
@@ -1480,11 +1517,11 @@ S.hc_h3_keys_fight = guarded("hc_h3_keys_fight", function()
 				local g, fr, jb = Instance.new("ScreenGui"), Instance.new("Frame"), Instance.new("ImageButton")
 				g.Name, g.IgnoreGuiInset = "TouchGui", true
 				fr.Name, fr.Size, fr.Parent = "TouchControlFrame", UDim2.fromScale(1, 1), g
-				jb.Name, jb.Position, jb.Size, jb.Parent = "JumpButton", UDim2.fromOffset(J.X0 + 20, J.Y0), UDim2.fromOffset(J.Size, J.Size), fr
+				jb.Name, jb.Position, jb.Size, jb.Parent = "JumpButton", UDim2.fromOffset(J.X0 - 20, J.Y0), UDim2.fromOffset(J.Size, J.Size), fr
 				local a0, r0, b0 = rect(H3.key("ATTACK")).X, rect(H3.key("RUN")).X, rect(H3.key("BACK")).X
 				g.Parent = pg()
 				KC.advance(1)
-				T.check(rect(H3.key("ATTACK")).X == a0 + 20 and rect(H3.key("RUN")).X == r0 + 20 and rect(H3.key("BACK")).X == b0, tag .. ": the ring goes with the real jump button, BACK stays", show(rect(H3.key("ATTACK"))))
+				T.check(rect(H3.key("ATTACK")).X == a0 - 20 and rect(H3.key("RUN")).X == r0 - 20 and rect(H3.key("BACK")).X == b0, tag .. ": the ring goes with the real jump button, BACK stays", show(rect(H3.key("ATTACK"))))
 				jb.Position = UDim2.fromOffset(J.X0, J.Y0) -- (back: the last good place is kept)
 				KC.advance(1)
 				g:Destroy()
@@ -1549,6 +1586,65 @@ S.hc_h3_keys_do = guarded("hc_h3_keys_do", function()
 				g.Input.UserInputState = Enum.UserInputState.Change
 				g.Down().Up()
 			end), "", "nor one that slides onto it from elsewhere")
+			-- (last round) a face knows its finger
+			local f1 = function()
+				return H3.finger(H3.key("H1"))
+			end
+			is(H3.sent(function()
+				local g = f1().Down()
+				KC.advance(0.2)
+				g.To(-80, 0)
+				KC.advance(0.6)
+				g.Up()
+			end), "", "a finger that slides off a face = no swap, no buff")
+			is(H3.sent(function()
+				local g = f1().Down()
+				KC.advance(0.2)
+				g.Input.UserInputState = Enum.UserInputState.End -- (lifted, and no event told the key)
+				KC.advance(0.6)
+			end), "", "a finger lifted unheard = no swap")
+			is(H3.sent(function()
+				local g = f1().Down()
+				KC.advance(0.2)
+				g.Input.Position = g.Input.Position + Vector3.new(-120, 0, 0)
+				g.Input.UserInputState = Enum.UserInputState.End
+				Mock.FireSignal(UIS, "InputEnded", g.Input, true)
+				KC.advance(0.6)
+			end), "", "lifted beside the key, only the screen heard it = nothing")
+			is(H3.sent(function()
+				local g, two = f1().Down(), f1()
+				KC.advance(0.2)
+				two.Input.UserInputState = Enum.UserInputState.Change
+				two.Down().To(-80, 0)
+				KC.advance(0.2)
+				two.Up()
+				KC.advance(0.3)
+				g.Up()
+			end), "Swap:" .. slots[1], "a second finger that crosses the held face neither ends the hold nor sends its own")
+			is(H3.sent(function()
+				local g, two = f1().Down(), f1()
+				KC.advance(0.3)
+				two.Down()
+				KC.advance(0.1)
+				two.Up()
+				KC.advance(0.2)
+				g.Up()
+			end), "Swap:" .. slots[1], "nor one that taps on it")
+			is(H3.sent(function()
+				local two = f1()
+				two.Input.UserInputState = Enum.UserInputState.Change
+				two.Down()
+				KC.advance(0.7)
+				two.Up()
+			end), "", "a finger that comes from elsewhere and rests on a face = nothing")
+			is(H3.sent(function()
+				local g = f1().Down()
+				KC.advance(0.2)
+				g.To(0, -25) -- (3 px off the key: a thumb rolls)
+				KC.advance(0.4)
+				g.Up()
+			end), "Swap:" .. slots[1], "a thumb that rolls 3 px over the edge still swaps")
+			is(tap("H1"), "Buff:" .. slots[1], "and a tap is the buff again")
 			b.Energy(shared("BattleCatalog").Fighter.SpecialMeterMax or 100)
 			is(tap("ATTACK"), "Element", "a full meter: a short tap is still the element")
 			is(H3.sent(function()

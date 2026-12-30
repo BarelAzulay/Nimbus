@@ -486,7 +486,7 @@ local function clientScenarios()
 							end
 						end
 						local vp, small = Mock.Viewport, math.min(Mock.Viewport.X, Mock.Viewport.Y) <= 500
-						local jump = { X = vp.X - (small and 115 or 190), R = vp.X - (small and 45 or 50), Y = vp.Y - (small and 90 or 210), B = vp.Y }
+						local jump = { X = vp.X - (small and 95 or 170), R = vp.X - (small and 25 or 50), Y = vp.Y - (small and 90 or 210), B = vp.Y }
 						if overlap(cr, jump) then
 							bad[#bad + 1] = "jump " .. show(jump)
 						end

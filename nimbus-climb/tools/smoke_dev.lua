@@ -1098,7 +1098,7 @@ local function clientScenarios()
 			local size = small and 70 or 120
 			local bottom = small and 20 or size * 0.75
 			local inset = Mock.TopInset or 0
-			out[#out + 1] = { label = "jump button", r = { x0 = vp.X - (size * 1.5 + 10), y0 = vp.Y - bottom - size - inset, x1 = vp.X - (size * 0.5 + 10), y1 = vp.Y - bottom - inset } }
+			out[#out + 1] = { label = "jump button", r = { x0 = vp.X - (size * 1.5 - 10), y0 = vp.Y - bottom - size - inset, x1 = vp.X - (size * 0.5 - 10), y1 = vp.Y - bottom - inset } }
 		end
 		return out
 	end

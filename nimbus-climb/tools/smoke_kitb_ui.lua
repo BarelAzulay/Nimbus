@@ -7561,7 +7561,7 @@ local function clientScenarios()
 				-- bottom 20 px over the bottom edge), in the window's own coordinates
 				local J = 70
 				local inset = index.IgnoreGuiInset and 0 or 58
-				local jump = { X = s[1] - (1.5 * J + 10), R = s[1] - (0.5 * J + 10), Y = s[2] - 20 - J - inset, B = s[2] - 20 - inset }
+				local jump = { X = s[1] - (1.5 * J - 10), R = s[1] - (0.5 * J - 10), Y = s[2] - 20 - J - inset, B = s[2] - 20 - inset }
 				local hidden = GuiService.TouchControlsEnabled == false
 				local c = U8.rect(claim)
 				T.check(hidden or not U8.overlap(c, jump), tag .. ": Claim is never under the jump button (the touch controls hidden, or Claim clear of it)",
@@ -9637,7 +9637,7 @@ local function clientScenarios()
 					local zones = {}
 					if GuiService.TouchControlsEnabled ~= false then
 						zones[1] = { X = 25, Y = Hh - 90 - dy, R = 95, B = Hh - 20 - dy, Name = "thumbstick" }
-						zones[2] = { X = W - 115, Y = Hh - 90 - dy, R = W - 45, B = Hh - 20 - dy, Name = "jump" }
+						zones[2] = { X = W - 95, Y = Hh - 90 - dy, R = W - 25, B = Hh - 20 - dy, Name = "jump" }
 					end
 					local off, cut, tight, under = {}, {}, {}, {}
 					for _, d in ipairs(gui:GetDescendants()) do
@@ -9839,7 +9839,7 @@ local function clientScenarios()
 					local zones = {}
 					if touch and GuiService.TouchControlsEnabled ~= false then
 						zones[1] = { X = 25, Y = Hh - 90 - dy, R = 95, B = Hh - 20 - dy, Name = "thumbstick" }
-						zones[2] = { X = W - 115, Y = Hh - 90 - dy, R = W - 45, B = Hh - 20 - dy, Name = "jump" }
+						zones[2] = { X = W - 95, Y = Hh - 90 - dy, R = W - 25, B = Hh - 20 - dy, Name = "jump" }
 					end
 					for _, d in ipairs(gui:GetDescendants()) do
 						local tx = texty(d)
@@ -10268,7 +10268,7 @@ local function clientScenarios()
 					local zones = {}
 					if touch and GuiService.TouchControlsEnabled ~= false then
 						zones[1] = { X = 25, Y = Hh - 90 - dy, R = 95, B = Hh - 20 - dy, Name = "thumbstick" }
-						zones[2] = { X = W - 115, Y = Hh - 90 - dy, R = W - 45, B = Hh - 20 - dy, Name = "jump" }
+						zones[2] = { X = W - 95, Y = Hh - 90 - dy, R = W - 25, B = Hh - 20 - dy, Name = "jump" }
 					end
 					if touch and WINDOWS[f[2]] then
 						T.check(GuiService.TouchControlsEnabled == false, tag .. ": a docked window hides Roblox's thumbstick and jump button on a touch screen")
@@ -10893,7 +10893,7 @@ local function clientScenarios()
 					local zones = {}
 					if touch and GuiService.TouchControlsEnabled ~= false then
 						zones[1] = { X = 25, Y = Hh - 90 - dy, R = 95, B = Hh - 20 - dy, Name = "thumbstick" }
-						zones[2] = { X = W - 115, Y = Hh - 90 - dy, R = W - 45, B = Hh - 20 - dy, Name = "jump" }
+						zones[2] = { X = W - 95, Y = Hh - 90 - dy, R = W - 25, B = Hh - 20 - dy, Name = "jump" }
 					end
 					local small, scaled, off, cut, tight, under, onText = {}, {}, {}, {}, {}, {}, {}
 					for _, d in ipairs(root:GetDescendants()) do
@@ -12073,7 +12073,7 @@ local function clientScenarios()
 					T.info(fmt("%s: the chip %s, LEAVE %s, the HUD's strips %s", tag, U8.show(cr), U8.show(lr), tostring(hud and hud:GetAttribute("CurrencyMode"))))
 					if GuiService.TouchControlsEnabled ~= false then
 						zones[#zones + 1] = { X = 25, Y = Hh - 90, R = 95, B = Hh - 20, Name = "the thumbstick" }
-						zones[#zones + 1] = { X = W - 115, Y = Hh - 90, R = W - 45, B = Hh - 20, Name = "the jump button" }
+						zones[#zones + 1] = { X = W - 95, Y = Hh - 90, R = W - 25, B = Hh - 20, Name = "the jump button" }
 					end
 					for _, z in ipairs(zones) do
 						if U8.overlap(cr, z) then
@@ -12453,7 +12453,7 @@ local function clientScenarios()
 				-- 0.5 J + 10 off the right edge, its bottom 20 px over the bottom edge; the thumbstick's ring in the bottom-left 150 px)
 				local J = 70
 				local inset = gui.IgnoreGuiInset and 0 or 58
-				local jump = { X = s[1] - (1.5 * J + 10), R = s[1] - (0.5 * J + 10), Y = s[2] - 20 - J - inset, B = s[2] - 20 - inset }
+				local jump = { X = s[1] - (1.5 * J - 10), R = s[1] - (0.5 * J - 10), Y = s[2] - 20 - J - inset, B = s[2] - 20 - inset }
 				local stick = { X = 0, R = 150, Y = s[2] - 150 - inset, B = s[2] - inset }
 				local hidden = GuiService.TouchControlsEnabled == false
 				local under = {}
@@ -14924,7 +14924,7 @@ local function clientScenarios()
 				T.check(p.X >= -0.5 and p.Y >= -0.5 and p.R <= gui.AbsoluteSize.X + 0.5 and p.B <= gui.AbsoluteSize.Y + 0.5, tag .. ": the panel sits inside the screen", U8.show(p))
 				local J = 70
 				local area = gui.AbsoluteSize
-				local jump = { X = area.X - (1.5 * J + 10) - 6, R = area.X - (0.5 * J + 10) + 6, Y = area.Y - 20 - J - 6, B = area.Y - 20 + 6 }
+				local jump = { X = area.X - (1.5 * J - 10) - 6, R = area.X - (0.5 * J - 10) + 6, Y = area.Y - 20 - J - 6, B = area.Y - 20 + 6 }
 				local stick = { X = 0, R = 110 + 6, Y = area.Y - (s[2] > s[1] and 150 or 96) - 6, B = area.Y }
 				local kept = GuiService.TouchControlsEnabled == true
 				if keep == true then
@@ -16660,7 +16660,7 @@ local function clientScenarios()
 	function U99.zones(area, portrait)
 		local J = 70
 		return {
-			{ Name = "jump", X = area.X - (1.5 * J + 10) - 6, R = area.X - (0.5 * J + 10) + 6, Y = area.Y - 20 - J - 6, B = area.Y - 20 + 6 },
+			{ Name = "jump", X = area.X - (1.5 * J - 10) - 6, R = area.X - (0.5 * J - 10) + 6, Y = area.Y - 20 - J - 6, B = area.Y - 20 + 6 },
 			{ Name = "thumbstick", X = 0, R = 110 + 6, Y = area.Y - (portrait and 150 or 96) - 6, B = area.Y },
 		}
 	end

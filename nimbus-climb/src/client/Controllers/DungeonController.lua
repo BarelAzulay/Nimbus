@@ -2692,7 +2692,7 @@ function R.place(view)
 		-- (held-calls I2 cards, fix round 1) a touch screen's restart card (a tablet, 1024 x 600 to 1366 x 1024; the level-ups
 		-- card is taller) never reaches Roblox's jump button (a thumb for a plank lands on the jump): up to end 8 px over the
 		-- button where it stays under the strips, else left of it
-		local jb = (S.End ~= nil and R.endRecord(os.clock()) ~= nil) and H.jumpBox(w, h) or nil
+		local jb = (S.End ~= nil and R.endRecord(os.clock()) ~= nil) and H.jumpBox() or nil
 		if jb then
 			local bottom = top + y + endH * f
 			if x < jb.x1 + 8 and jb.x0 < x + K.END_W * f + 8 and top + y < jb.y1 + 8 and jb.y0 < bottom + 8 then
@@ -2728,20 +2728,17 @@ function R.place(view)
 	end
 end
 
--- (held-calls I2 cards, fix round 1) Roblox's jump button in screen px while its touch controls show, else nil:
--- MovementController's numbers (70 px on a screen whose short side is 500 or less, 20 px off the foot; else 120 px, 90 px
--- off it; 10 px in from the right past half a button)
-function H.jumpBox(w, h)
+-- (held-calls I2 cards, fix round 1) Roblox's jump button in screen px while its touch controls show, else nil
+-- (client/UI/TouchPad)
+function H.jumpBox()
 	local okG, shown = pcall(function()
 		return game:GetService("GuiService").TouchControlsEnabled
 	end)
 	if not (UserInputService.TouchEnabled and okG and shown == true) then
 		return nil
 	end
-	local small = math.min(w, h) <= 500
-	local J = small and 70 or 120
-	local bottom = h - (small and 20 or 0.75 * J)
-	return { x0 = w - (1.5 * J + 10), x1 = w - (0.5 * J + 10), y0 = bottom - J, y1 = bottom }
+	local J = require(Client:WaitForChild("UI"):WaitForChild("TouchPad")).Jump()
+	return { x0 = J.X0, x1 = J.X1, y0 = J.Y0, y1 = J.Y1 }
 end
 
 -- (U9-7 look) the End card on a landscape phone, always at the kit's 0.8 (it shrank to 0.7 under the strips: a pixel size of

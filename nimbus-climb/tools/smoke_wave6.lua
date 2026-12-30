@@ -2008,7 +2008,7 @@ local function clientScenarios()
 			local small = min(vp.X, vp.Y) <= 500
 			local j = small and 70 or 120
 			local jb = small and 20 or j * 0.75
-			out[#out + 1] = { "Roblox jump", { x0 = vp.X - j * 1.5 - 10, y0 = areaY - jb - j, x1 = vp.X - j * 0.5 - 10, y1 = areaY - jb } }
+			out[#out + 1] = { "Roblox jump", { x0 = vp.X - j * 1.5 + 10, y0 = areaY - jb - j, x1 = vp.X - j * 0.5 + 10, y1 = areaY - jb } }
 			local stickW = small and 110 or 190
 			local stickH = small and ((vp.Y > vp.X) and 150 or 96) or 210
 			out[#out + 1] = { "Roblox stick", { x0 = 0, y0 = areaY - stickH, x1 = stickW, y1 = areaY } }

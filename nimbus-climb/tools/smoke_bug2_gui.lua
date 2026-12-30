@@ -111,7 +111,7 @@ function H.robloxTouch(w, h)
 	local jumpBottom = small and 20 or j * 0.75
 	return {
 		Stick = { x0 = 0, y0 = h - (small and 96 or 210), x1 = small and 110 or 190, y1 = h },
-		Jump = { x0 = w - (1.5 * j + 10), y0 = h - jumpBottom - j, x1 = w - (0.5 * j + 10), y1 = h - jumpBottom },
+		Jump = { x0 = w - (1.5 * j - 10), y0 = h - jumpBottom - j, x1 = w - (0.5 * j - 10), y1 = h - jumpBottom },
 	}
 end
 function H.closeAll()

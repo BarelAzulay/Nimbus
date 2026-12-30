@@ -489,7 +489,7 @@ local function c3Scenarios(S, E)
 		local J = small and 70 or 120
 		local jy1 = h - (small and 20 or 0.75 * J)
 		local stick = small and { X = 25, Y = h - 96, R = 104, B = h - 19 } or { X = 58, Y = h - 210, R = 206, B = h - 38 }
-		return { { name = "Roblox's jump button", r = { X = w - (1.5 * J + 10), Y = jy1 - J, R = w - (0.5 * J + 10), B = jy1 } },
+		return { { name = "Roblox's jump button", r = { X = w - (1.5 * J - 10), Y = jy1 - J, R = w - (0.5 * J - 10), B = jy1 } },
 			{ name = "the thumbstick", r = stick } }
 	end
 	function C3.textOf(o)

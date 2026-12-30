@@ -2283,6 +2283,12 @@ local function clientScenarios()
 				{ name = "jumps 0.6 s apart", dist = 11, secs = 0.5 + 6 * (AIR + 0.6) + 1, rise = jumps(6, 0.6, 0.5), portrait = true },
 				{ name = "tilt rock 0.5 s, 0.025 s later", dist = 11, secs = 4 + 0.025 + 1, tilt = rock(20, 0.5, 4, 0.025), portrait = true },
 				{ name = "tilt rock 0.55 s", dist = 11, secs = 4.4 + 1, tilt = rock(20, 0.55, 4), portrait = true },
+				-- (hc-hud3, the lessons done on a small upright phone) the camera rocked 0.75 - 1.25 s each way, and jumps 0.8 s
+				-- apart: the spot was clear for just over the hold, so the chip came back for under 0.5 s each time
+				{ name = "tilt rock 0.75 s", dist = 11, secs = 6 + 1, tilt = rock(20, 0.75, 4), portrait = true },
+				{ name = "tilt rock 1 s", dist = 11, secs = 6 + 1, tilt = rock(20, 1, 3), portrait = true },
+				{ name = "tilt rock 1.25 s", dist = 11, secs = 7.5 + 1, tilt = rock(20, 1.25, 3), portrait = true },
+				{ name = "jumps 0.8 s apart", dist = 11, secs = 0.5 + 4 * (AIR + 0.8) + 1, rise = jumps(4, 0.8, 0.5), portrait = true },
 				{ name = "slow tilt wobble 0.7 s", dist = 11, secs = 10, tilt = function(t)
 					return 20 * t / 10 + 1.5 * math.sin(2 * math.pi * t / 0.7)
 				end, portrait = true },
@@ -2294,10 +2300,10 @@ local function clientScenarios()
 			local STRIP_AT = { ["340x640"] = true, ["360x640"] = true, ["375x640"] = true, ["375x667"] = true, ["384x640"] = true, ["400x640"] = true }
 			-- (the owner's pick of 2026-11-25) CLEAR: a chip that stepped aside comes back only once its spot has been clear of
 			-- every sign for CLEAR s on end (TutorialController's GUIDE_SIGN_DWELL; was 0.5 s counted from when it hid). DWELL
-			-- stays the owner's "each state 0.5 s or more". The hold's limit, measured and left: a sign that comes back 1.0 - 1.5 s
-			-- after it left still lets the chip show for under 0.5 s (jumps 0.7 - 1.0 s apart on the ground, rocks of 0.75 s
-			-- each way), so no run here goes there
-			local KEEP, HOLD, DWELL, READ, CLEAR = 6, 12, 0.5, 1 / 15, 1.0
+			-- stays the owner's "each state 0.5 s or more". BACK (hc-hud3; GUIDE_SIGN_BACK): a stepped-aside chip also waits for a
+			-- moving sign that could be on its spot again within BACK s at its speed, so rocks of 0.75 s each way and more do not
+			-- bring it back for a moment. Left: jumps with 1.0 - 1.5 s of standing still between them
+			local KEEP, HOLD, DWELL, READ, CLEAR, BACK = 6, 12, 0.5, 1 / 15, 1.0, 1.5
 			for _, size in ipairs(SIZES) do
 				local touch = math.min(size[1], size[2]) <= 500
 				local portrait = size[2] > size[1]
@@ -2501,7 +2507,7 @@ local function clientScenarios()
 							-- within KEEP px of its spot, so the pin became "it hides only for a sign") a sign near the chip's spot:
 							-- within KEEP + HOLD px (+ 2 for its X's 44 px target past the ink) plus twice the plank's move over the
 							-- last 1/15 s (the margin the chip keeps for a sign the camera brings in between two reads)
-							local function nearGap(i)
+							local function nearGap(i, reads)
 								local f, best = rec[i], nil
 								if not f.c then
 									return nil
@@ -2509,7 +2515,7 @@ local function clientScenarios()
 								for p, r in pairs(f.planks) do
 									local back = rec[i - 2] and rec[i - 2].planks[p]
 									local mv = back and math.max(abs(r.X - back.X), abs(r.Y - back.Y)) or 0
-									local g = gapOf(f.c, r) - 2 * mv
+									local g = gapOf(f.c, r) - reads * mv
 									if not best or g < best then
 										best = g
 									end
@@ -2518,7 +2524,7 @@ local function clientScenarios()
 							end
 							local lastNear, why, hidden = nil, nil, 0
 							for i, f in ipairs(rec) do
-								local g = nearGap(i)
+								local g = nearGap(i, f.vis and 2 or BACK / READ)
 								if g and g < KEEP + HOLD + 2 then
 									lastNear = f.t
 								end

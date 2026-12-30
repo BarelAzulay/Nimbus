@@ -427,6 +427,21 @@ local function onHealthCard(m, word)
 	return p.X < v.X + v.W and p.X + s.X > v.X and p.Y - inset < v.Y + v.H and p.Y + s.Y - inset > v.Y
 end
 
+-- the guide's opened card (or its strip) lies over the word or right beside it (TutorialController.GuideBox: gui px, as the
+-- health card's box; GUIDE_AIR: its frame and shadow are drawn outside that box)
+local GUIDE_AIR = 10
+local function underGuide(m, word)
+	local ok, g = pcall(function()
+		return other(m, "TutorialController").GuideBox()
+	end)
+	if not (ok and type(g) == "table") then
+		return false
+	end
+	local inset = game:GetService("GuiService"):GetGuiInset().Y
+	local p, s = word.AbsolutePosition, word.AbsoluteSize
+	return p.X < g.x1 + GUIDE_AIR and p.X + s.X > g.x0 - GUIDE_AIR and p.Y - inset < g.y1 + GUIDE_AIR and p.Y + s.Y - inset > g.y0 - GUIDE_AIR
+end
+
 local function touchWords(m, now)
 	if now < (m.WordsAt or 0) then
 		return
@@ -454,7 +469,7 @@ local function touchWords(m, now)
 			key.Word = w.Root
 		end
 		if key.Word then
-			local on = want and not (id == "DASH" and onHealthCard(m, key.Word))
+			local on = want and not (id == "DASH" and onHealthCard(m, key.Word)) and not underGuide(m, key.Word)
 			if key.Word.Visible ~= on then
 				key.Word.Visible = on
 			end

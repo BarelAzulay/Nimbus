@@ -1445,7 +1445,7 @@ class GuiRenderer:
         if ghosts:
             small = min(self.W, self.H) <= 500
             j = 70.0 if small else 120.0
-            jx0 = self.W - (j * 1.5 + 10)
+            jx0 = self.W - (j * 1.5 - 10)
             jy1 = self.H - (20.0 if small else j * 0.75)
             stick = j
             tx0 = (stick / 2.0 - 10) if small else stick / 2.0

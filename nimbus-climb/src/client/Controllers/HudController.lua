@@ -1135,12 +1135,13 @@ local function applyMargins(animate, force)
 	end
 	if slim then
 		-- the slim bar: on the screen's bottom edge as the card, between the stick's zone and RUN / the jump button,
-		-- centred where it can be, under the panel and its shadow (OBSTACLE_GAP of air); with its name tag where the tag fits
-		-- too and shows the whole name, else bare; where not even the bare bar has that row (568 x 320 under a two-row match
+		-- centred where it can be, under the panel and its shadow (OBSTACLE_GAP of air); with its name tag outside a match
+		-- where the tag fits too and shows the whole name, else bare; where not even the bare bar has that row (568 x 320 under a two-row match
 		-- card) the vitals step aside (the panel's gold 'you' chip shows the HP; DASH its cool-down)
 		local slimObs = obstaclesFor(panelW, topH, true)
 		local bar = nil
-		for _, g in ipairs({ VG.Slim, VG.SlimBare }) do
+		-- (hc-hud3, owner decision 85: the match as before) in a match always bare: the name is in the match card
+		for _, g in ipairs(inMatch and { VG.SlimBare } or { VG.Slim, VG.SlimBare }) do
 			local P = Vitals.SlimParts(g, k)
 			local h = math.floor(g.H * k + 0.5) / k
 			local foot = area.Y - K.VITALS_FOOT

@@ -7245,11 +7245,11 @@ Hud.RING_DOWN = {
 	DASH = function()
 		Input.Press("Dash", true)
 	end,
-	H1 = function()
-		Input.HoldStart("portrait1", 1, os.clock())
+	H1 = function(input, root)
+		Input.FaceBegan("portrait1", 1, input, root)
 	end,
-	H2 = function()
-		Input.HoldStart("portrait2", 2, os.clock())
+	H2 = function(input, root)
+		Input.FaceBegan("portrait2", 2, input, root)
 	end,
 	-- BACK takes the team out of the fight: only a press that begins and ends on it and stays within BACK_MOVE px counts (a
 	-- thumb that lands there and drags off to walk does nothing)
@@ -7263,11 +7263,11 @@ Hud.RING_UP = {
 	ATTACK = function(input)
 		Input.MoveEnded(input)
 	end,
-	H1 = function()
-		Input.HoldEnd("portrait1")
+	H1 = function(input)
+		Input.FaceEnded("portrait1", input)
 	end,
-	H2 = function()
-		Input.HoldEnd("portrait2")
+	H2 = function(input)
+		Input.FaceEnded("portrait2", input)
 	end,
 	BACK = function(input)
 		local at = Hud.ring.BackAt
@@ -14023,6 +14023,38 @@ function Input.MoveEnded(input)
 	end
 end
 
+function Input.Lifted(input)
+	local ok, s = pcall(function()
+		return input.UserInputState
+	end)
+	return ok and (s == Enum.UserInputState.End or s == Enum.UserInputState.Cancel)
+end
+
+-- a helper's round face pressed (a touch screen's ring): the hold belongs to this finger. Another one that comes while it is
+-- down changes nothing
+function Input.FaceBegan(key, index, input, gui)
+	local h = St.holds and St.holds[key]
+	if h and h.input ~= nil and h.input ~= input and not Input.Lifted(h.input) and Input.OnButton(h.input, h.gui) then
+		return
+	end
+	Input.HoldStart(key, index, os.clock(), "Face", input, gui)
+end
+
+-- that finger lifted, over the face or anywhere: on the face before SWAP_HOLD = the buff, off it nothing. (Change: it only
+-- rolled over the key's edge and is still down: Input.Tick ends the hold when it is really off)
+function Input.FaceEnded(key, input)
+	local h = St.holds and St.holds[key]
+	if not h or input.UserInputState == Enum.UserInputState.Change
+		or (h.input ~= nil and h.input ~= input and input.UserInputType ~= Enum.UserInputType.MouseButton1) then
+		return
+	end
+	if not h.fired and (input.UserInputState == Enum.UserInputState.Cancel or not Input.OnButton(input, h.gui)) then
+		Input.HoldDrop(key)
+	else
+		Input.HoldEnd(key)
+	end
+end
+
 -- per frame: a helper key / portrait held 0.5 s swaps; a TARGET key / button held 0.4 s clears the lock; ATTACK held 0.4 s
 -- on a full meter fires the special
 function Input.Tick(B, now)
@@ -14030,8 +14062,10 @@ function Input.Tick(B, now)
 		return
 	end
 	for key, h in pairs(St.holds or {}) do
-		if (h.kind == "Target" or h.kind == "Move") and not h.fired and h.gui and h.input and not Input.OnButton(h.input, h.gui) then
-			St.holds[key] = nil -- the touch / cursor slid off the TARGET / ATTACK button: nothing the player asked for
+		if (h.kind == "Target" or h.kind == "Move" or h.kind == "Face") and not h.fired and h.gui and h.input and not Input.OnButton(h.input, h.gui) then
+			St.holds[key] = nil -- the touch / cursor slid off the TARGET / ATTACK button or a helper's face: nothing the player asked for
+		elseif h.kind == "Face" and h.input and Input.Lifted(h.input) then
+			St.holds[key] = nil -- (its finger was lifted and nobody told the key)
 		elseif h.kind == "Move" then
 			if not h.fired and now - h.t >= K.MOVE_HOLD then
 				h.fired = true
@@ -14296,6 +14330,15 @@ function Input.OnEnded(input)
 	-- so does ATTACK's (a touch screen's)
 	if St.holds and St.holds.moveButton and (t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch) then
 		Input.MoveEnded(input)
+	end
+	-- and a helper's face
+	if St.holds and (t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch) then
+		for _, key in ipairs({ "portrait1", "portrait2" }) do
+			local h = St.holds[key]
+			if h and h.kind == "Face" then
+				Input.FaceEnded(key, input)
+			end
+		end
 	end
 	local tap = St.tap
 	if not tap or t ~= Enum.UserInputType.Touch then
